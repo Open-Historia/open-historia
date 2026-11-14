@@ -1,0 +1,775 @@
+/*! Open Historia — forces: the world map as the engine knows it, read from the regions' own shapes © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+// "make the world map itself house troops without grid areas" (the owner,
+// 2026-11-14). The old engine laid a sheet of square cells over a battlefield
+// and kept troops, ground, supply and fortified lines in those cells. Here
+// there are no cells of any kind. A formation is a free point on the map; a
+// piece of ground is one of the map's own regions; and everything the engine
+// has to know about the map is read from the regions' shapes, once:
+//
+//   which region a place lies in     regionAt(lng, lat)
+//   which regions touch, and where   links: a border two regions share has a
+//                                    crossing place on it; water narrow enough
+//                                    to cross without ships is a strait link
+//   how big a region is              areaKm2, spanKm, and a place inside it
+//   where its coast is               coastKm, coast places
+//   the way overland from A to B     findRoute: from crossing to crossing, each
+//                                    leg inside one region
+//
+// A map drawn so that neighbours share the very same border points (the real
+// world's, any map cleaned by the Workshop) is read by those points. One drawn
+// by hand, whose borders only lie close together, is read by closeness: free
+// borders within TOUCH_KM of each other are one border.
+//
+// Built once for a map and kept while it is played. Pure, the same on every
+// machine (globe.js), and runs in bare node.
+
+import { KM_PER_DEGREE, cosineOfDegrees, homeLng, kmBetween, measureOf, planeY, sineOfDegrees, unwrapLng } from "./globe.js";
+
+// Free borders this close together are the same border (a map drawn by hand).
+export const TOUCH_KM = 1.5;
+// Water this narrow is crossed without ships: the Bosphorus, Messina, the Sound.
+export const STRAIT_KM = 12;
+// What crossing a strait costs a route, as kilometres of road: the wait for the ferry.
+export const STRAIT_COST_KM = 40;
+// How many coast places a region keeps (where troops embark and come ashore).
+const COAST_PLACES_MOST = 8;
+const RAD = 3.141592653589793 / 180;
+const EARTH_KM = 6371.0088;
+
+const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
+
+const polygonsOf = (geometry) => {
+  if (!geometry) return [];
+  if (geometry.type === "Polygon") return [geometry.coordinates];
+  if (geometry.type === "MultiPolygon") return Array.isArray(geometry.coordinates) ? geometry.coordinates : [];
+  return [];
+};
+
+// A polygon's rings, each point's longitude followed from the one before it
+// (so that a shape drawn across the date line is one shape), without the
+// closing point a file repeats, and its bounds.
+const shapeOf = (polygon, flat) => {
+  if (!Array.isArray(polygon) || !Array.isArray(polygon[0]) || polygon[0].length < 3) return null;
+  let around = Number(polygon[0][0]?.[0]) || 0;
+  if (!flat) around = homeLng(around);
+  let west = Infinity;
+  let east = -Infinity;
+  let south = Infinity;
+  let north = -Infinity;
+  const rings = [];
+  for (const ring of polygon) {
+    if (!Array.isArray(ring) || ring.length < 3) continue;
+    const xs = [];
+    const ys = [];
+    let last = around;
+    for (const point of ring) {
+      const rawLng = Number(point?.[0]);
+      const lat = Number(point?.[1]);
+      if (!Number.isFinite(rawLng) || !Number.isFinite(lat)) continue;
+      const lng = flat ? rawLng : unwrapLng(rawLng, last);
+      last = lng;
+      if (xs.length > 0 && xs[xs.length - 1] === lng && ys[ys.length - 1] === lat) continue;
+      xs.push(lng);
+      ys.push(lat);
+    }
+    if (xs.length > 1 && xs[0] === xs[xs.length - 1] && ys[0] === ys[ys.length - 1]) {
+      xs.pop();
+      ys.pop();
+    }
+    if (xs.length < 3) continue;
+    for (let at = 0; at < xs.length; at += 1) {
+      if (xs[at] < west) west = xs[at];
+      if (xs[at] > east) east = xs[at];
+      if (ys[at] < south) south = ys[at];
+      if (ys[at] > north) north = ys[at];
+    }
+    rings.push({ xs, ys });
+  }
+  return rings.length > 0 ? { rings, west, east, south, north } : null;
+};
+
+// Whether a place is inside a shape: an odd number of its rings' edges lie to
+// the east of it along its parallel. A hole in a shape is no part of it.
+const insideShape = (shape, lng, lat) => {
+  let odd = false;
+  for (const { xs, ys } of shape.rings) {
+    for (let at = 0, before = xs.length - 1; at < xs.length; before = at, at += 1) {
+      const yAt = ys[at];
+      const yBefore = ys[before];
+      if ((yAt > lat) === (yBefore > lat)) continue;
+      const x = xs[at] + ((lat - yAt) * (xs[before] - xs[at])) / (yBefore - yAt);
+      if (lng < x) odd = !odd;
+    }
+  }
+  return odd;
+};
+
+// A ring's area in square kilometres, signed by the way it is drawn.
+const ringArea = (ring, measure) => {
+  const { xs, ys } = ring;
+  let sum = 0;
+  if (measure.flat) {
+    for (let at = 0, before = xs.length - 1; at < xs.length; before = at, at += 1) sum += xs[before] * planeY(ys[at]) - xs[at] * planeY(ys[before]);
+    return (sum / 2) * measure.scale * measure.scale;
+  }
+  for (let at = 0, before = xs.length - 1; at < xs.length; before = at, at += 1) sum += (xs[at] - xs[before]) * RAD * (sineOfDegrees(ys[at]) + sineOfDegrees(ys[before]));
+  return (sum / 2) * EARTH_KM * EARTH_KM * measure.factor * measure.factor;
+};
+const shapeArea = (shape, measure) => {
+  let area = 0;
+  shape.rings.forEach((ring, at) => {
+    const own = ringArea(ring, measure);
+    const size = own < 0 ? -own : own;
+    area += at === 0 ? size : -size;
+  });
+  return area > 0 ? area : 0;
+};
+
+// A place inside a shape: the middle of the widest stretch of it along a few
+// parallels through it. (None of them at a round share of its height: a map
+// drawn on whole degrees has edges along those.)
+const INSIDE_SHARES = [0.4871, 0.2713, 0.7129, 0.1367, 0.8633];
+const placeInside = (shape) => {
+  let found = null;
+  let widestYet = 0;
+  for (const share of INSIDE_SHARES) {
+    const lat = shape.south + (shape.north - shape.south) * share;
+    const hits = [];
+    for (const { xs, ys } of shape.rings) {
+      for (let at = 0, before = xs.length - 1; at < xs.length; before = at, at += 1) {
+        const yAt = ys[at];
+        const yBefore = ys[before];
+        if ((yAt > lat) === (yBefore > lat)) continue;
+        hits.push(xs[at] + ((lat - yAt) * (xs[before] - xs[at])) / (yBefore - yAt));
+      }
+    }
+    if (hits.length < 2) continue;
+    hits.sort((a, b) => a - b);
+    let best = -1;
+    let widest = 0;
+    for (let pair = 0; pair + 1 < hits.length; pair += 2) {
+      if (hits[pair + 1] - hits[pair] > widest) {
+        widest = hits[pair + 1] - hits[pair];
+        best = pair;
+      }
+    }
+    if (best >= 0 && widest > widestYet) {
+      widestYet = widest;
+      found = [(hits[best] + hits[best + 1]) / 2, lat];
+    }
+  }
+  return found ?? [(shape.west + shape.east) / 2, (shape.south + shape.north) / 2];
+};
+
+// How far a point is from a stretch between two others, all in kilometres on a flat patch.
+const kmFromStretch = (px, py, ax, ay, bx, by) => {
+  const ex = bx - ax;
+  const ey = by - ay;
+  const length = ex * ex + ey * ey;
+  let share = length > 0 ? ((px - ax) * ex + (py - ay) * ey) / length : 0;
+  if (share < 0) share = 0;
+  else if (share > 1) share = 1;
+  const dx = px - (ax + ex * share);
+  const dy = py - (ay + ey * share);
+  return Math.sqrt(dx * dx + dy * dy);
+};
+
+// ---- the shapes filed for looking up ----------------------------------------------------
+// Every shape of the map in the order of its west edge, and over them a tree of
+// the boxes round each half, quarter and so on: a place is tried only against
+// the shapes whose box holds it. (A list of boxes, not a sheet of cells.)
+const fileShapes = (entries) => {
+  const order = entries.map((_, at) => at).sort((a, b) => entries[a].west - entries[b].west || a - b);
+  const count = order.length;
+  let size = 1;
+  while (size < count) size *= 2;
+  const east = new Float64Array(2 * size).fill(-Infinity);
+  const south = new Float64Array(2 * size).fill(Infinity);
+  const north = new Float64Array(2 * size).fill(-Infinity);
+  for (let at = 0; at < count; at += 1) {
+    const entry = entries[order[at]];
+    east[size + at] = entry.east;
+    south[size + at] = entry.south;
+    north[size + at] = entry.north;
+  }
+  for (let node = size - 1; node >= 1; node -= 1) {
+    east[node] = Math.max(east[2 * node], east[2 * node + 1]);
+    south[node] = Math.min(south[2 * node], south[2 * node + 1]);
+    north[node] = Math.max(north[2 * node], north[2 * node + 1]);
+  }
+  const wests = Float64Array.from(order, (at) => entries[at].west);
+  // Calls `visit(entry)` for every shape whose box meets the box given; stops when it returns true.
+  const within = (west, southMost, eastMost, northMost, visit) => {
+    // The shapes that begin at or before the box's east edge are a run from the first.
+    let low = 0;
+    let high = count;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (wests[middle] <= eastMost) low = middle + 1;
+      else high = middle;
+    }
+    const last = low - 1;
+    if (last < 0) return false;
+    const stack = [1, 0, size - 1];
+    while (stack.length > 0) {
+      const to = stack.pop();
+      const from = stack.pop();
+      const node = stack.pop();
+      if (from > last || east[node] < west || south[node] > northMost || north[node] < southMost) continue;
+      if (node >= size) {
+        if (visit(entries[order[from]])) return true;
+        continue;
+      }
+      const middle = (from + to) >> 1;
+      stack.push(2 * node + 1, middle + 1, to, 2 * node, from, middle);
+    }
+    return false;
+  };
+  return { within };
+};
+
+// ---- the atlas ---------------------------------------------------------------------------
+
+// The map's regions ([{ id, name?, geometry, typeId? }], as Game/AI/frontTurn.js
+// engineRegionsOf reads them from the file the game draws) as an atlas.
+//   water   the ids of the region types that are water (regionTypes.js
+//           waterTypeIds): a region of one is sea, and no land of the atlas
+//   map     the map's measure (globe.js measureOf): a flat sheet, a projection's scale
+export const buildAtlas = (regionList, { water = null, map = null } = {}) => {
+  const measure = measureOf(map);
+  const { flat } = measure;
+  const wet = water && typeof water.has === "function" && water.size > 0 ? water : null;
+  const regions = [];
+  const indexOf = new Map();
+  for (const source of Array.isArray(regionList) ? regionList : []) {
+    const id = clean(source?.id);
+    if (!id || indexOf.has(id)) continue;
+    if (wet && wet.has(clean(source?.typeId))) continue;
+    const shapes = polygonsOf(source.geometry).map((polygon) => shapeOf(polygon, flat)).filter(Boolean);
+    if (shapes.length === 0) continue;
+    const index = regions.length;
+    indexOf.set(id, index);
+    let areaKm2 = 0;
+    let largest = shapes[0];
+    let largestArea = -1;
+    for (const shape of shapes) {
+      shape.region = index;
+      shape.areaKm2 = shapeArea(shape, measure);
+      areaKm2 += shape.areaKm2;
+      if (shape.areaKm2 > largestArea) {
+        largestArea = shape.areaKm2;
+        largest = shape;
+      }
+      const middle = (shape.south + shape.north) / 2;
+      // A degree of the map across and up, in kilometres, where this shape is.
+      shape.kx = flat ? measure.scale : Math.max(0.05, cosineOfDegrees(middle)) * KM_PER_DEGREE * measure.factor;
+      shape.ky = flat ? measure.scale : KM_PER_DEGREE * measure.factor;
+    }
+    const inside = placeInside(largest);
+    regions.push({
+      index,
+      id,
+      name: clean(source?.name) || id,
+      typeId: clean(source?.typeId),
+      shapes,
+      areaKm2,
+      spanKm: Math.sqrt(areaKm2),
+      at: [flat ? inside[0] : homeLng(inside[0]), inside[1]],
+      coastKm: 0,
+      coast: [],
+      links: [],
+    });
+  }
+
+  // Every edge of every ring, by the two points it joins. One met in two
+  // regions is a border they share; one met once is free: coast, or the edge
+  // of a map drawn by hand whose neighbour only lies close.
+  const pointIds = new Map();
+  const pointOf = (x, y) => {
+    const key = `${Math.round((flat ? x : homeLng(x)) * 1e6)},${Math.round(y * 1e6)}`;
+    let id = pointIds.get(key);
+    if (id === undefined) {
+      id = pointIds.size;
+      pointIds.set(key, id);
+    }
+    return id;
+  };
+  const edges = [];
+  const firstSeen = new Map();
+  for (const region of regions) {
+    for (const shape of region.shapes) {
+      shape.free = [];
+      for (const { xs, ys } of shape.rings) {
+        let before = pointOf(xs[xs.length - 1], ys[ys.length - 1]);
+        for (let at = 0, prior = xs.length - 1; at < xs.length; prior = at, at += 1) {
+          const here = pointOf(xs[at], ys[at]);
+          if (here !== before) {
+            const key = here < before ? here * 4294967296 + before : before * 4294967296 + here;
+            const edge = { region: region.index, shape, ax: xs[prior], ay: ys[prior], bx: xs[at], by: ys[at], other: -1, twice: false };
+            const seen = firstSeen.get(key);
+            if (seen === undefined) firstSeen.set(key, edge);
+            else if (seen.region === region.index) {
+              // (Met twice in one region: a seam between two of its own shapes.)
+              seen.twice = true;
+              edge.twice = true;
+            } else if (seen.other < 0) {
+              seen.other = region.index;
+              edge.other = seen.region;
+            }
+            edges.push(edge);
+          }
+          before = here;
+        }
+      }
+    }
+  }
+  pointIds.clear();
+  firstSeen.clear();
+
+  const links = [];
+  const linkOf = new Map();
+  const pairKey = (a, b) => (a < b ? a * 1048576 + b : b * 1048576 + a);
+  const addLink = (a, b, link) => {
+    const key = pairKey(a, b);
+    if (linkOf.has(key)) return;
+    const record = { index: links.length, a: Math.min(a, b), b: Math.max(a, b), ...link };
+    linkOf.set(key, record);
+    links.push(record);
+    regions[record.a].links.push(record.index);
+    regions[record.b].links.push(record.index);
+  };
+
+  // The borders shared point for point: how long each is, and the edges of it.
+  const shared = new Map();
+  for (const edge of edges) {
+    const mx = (edge.ax + edge.bx) / 2;
+    const my = (edge.ay + edge.by) / 2;
+    const km = kmBetween(edge.ax, edge.ay, edge.bx, edge.by, measure);
+    edge.km = km;
+    if (edge.other < 0) {
+      if (!edge.twice) edge.shape.free.push(edge);
+      continue;
+    }
+    if (edge.region > edge.other) continue;
+    const key = pairKey(edge.region, edge.other);
+    let border = shared.get(key);
+    if (!border) {
+      border = { a: edge.region, b: edge.other, km: 0, sx: 0, sy: 0, around: mx, parts: [] };
+      shared.set(key, border);
+    }
+    const x = flat ? mx : unwrapLng(mx, border.around);
+    border.km += km;
+    border.sx += x * km;
+    border.sy += my * km;
+    border.parts.push(x, my);
+  }
+  // The crossing place of a border: the middle of the edge of it nearest the middle of them all.
+  const crossingOf = (parts, sx, sy, weight) => {
+    const cx = sx / weight;
+    const cy = sy / weight;
+    let best = 0;
+    let least = Infinity;
+    for (let at = 0; at < parts.length; at += 2) {
+      const far = (parts[at] - cx) * (parts[at] - cx) + (parts[at + 1] - cy) * (parts[at + 1] - cy);
+      if (far < least) {
+        least = far;
+        best = at;
+      }
+    }
+    return [flat ? parts[best] : homeLng(parts[best]), parts[best + 1]];
+  };
+  for (const border of [...shared.values()].sort((one, other) => one.a - other.a || one.b - other.b)) {
+    if (!(border.km > 0)) continue;
+    const at = crossingOf(border.parts, border.sx, border.sy, border.km);
+    addLink(border.a, border.b, { kind: "land", at, from: at, to: at, km: border.km, gapKm: 0 });
+  }
+
+  // The free borders that lie close to another region's: the same border on a
+  // map drawn by hand (TOUCH_KM), a strait where there is water between
+  // (STRAIT_KM). Shapes are compared only where their boxes come that close.
+  const entries = [];
+  for (const region of regions) {
+    for (const shape of region.shapes) {
+      if (shape.free.length === 0) continue;
+      const padX = STRAIT_KM / shape.kx;
+      const padY = STRAIT_KM / shape.ky;
+      entries.push({ shape, shift: 0, west: shape.west - padX, east: shape.east + padX, south: shape.south - padY, north: shape.north + padY });
+      // (A shape at the western edge of the world is also a neighbour of those at its eastern edge.)
+      if (!flat && shape.west < -165) entries.push({ shape, shift: 360, west: shape.west + 360 - padX, east: shape.east + 360 + padX, south: shape.south - padY, north: shape.north + padY });
+    }
+  }
+  entries.sort((one, other) => one.west - other.west || one.shape.region - other.shape.region);
+  const near = new Map();
+  const compare = (one, other) => {
+    const S = one.shape;
+    const T = other.shape;
+    const west = Math.max(one.west, other.west);
+    const east = Math.min(one.east, other.east);
+    const south = Math.max(one.south, other.south);
+    const north = Math.min(one.north, other.north);
+    const kx = (S.kx + T.kx) / 2;
+    const ky = (S.ky + T.ky) / 2;
+    const pick = (entry) => entry.shape.free.filter((edge) => {
+      const x1 = edge.ax + entry.shift;
+      const x2 = edge.bx + entry.shift;
+      return Math.max(x1, x2) >= west && Math.min(x1, x2) <= east && Math.max(edge.ay, edge.by) >= south && Math.min(edge.ay, edge.by) <= north;
+    });
+    const mine = pick(one);
+    if (mine.length === 0) return;
+    const theirs = pick(other);
+    if (theirs.length === 0) return;
+    const key = pairKey(S.region, T.region);
+    let found = near.get(key);
+    if (!found) {
+      found = { a: Math.min(S.region, T.region), b: Math.max(S.region, T.region), gap: Infinity, from: null, to: null, touchKm: 0, sx: 0, sy: 0, around: null, parts: [] };
+      near.set(key, found);
+    }
+    const sample = (edges, shift, others, otherShift, forward) => {
+      for (const edge of edges) {
+        const mx = (edge.ax + edge.bx) / 2 + shift;
+        const my = (edge.ay + edge.by) / 2;
+        let least = Infinity;
+        let nearest = null;
+        for (const far of others) {
+          const km = kmFromStretch(0, 0, (far.ax + otherShift - mx) * kx, (far.ay - my) * ky, (far.bx + otherShift - mx) * kx, (far.by - my) * ky);
+          if (km < least) {
+            least = km;
+            nearest = far;
+          }
+        }
+        if (!nearest) continue;
+        if (least <= TOUCH_KM) {
+          if (found.around === null) found.around = mx;
+          const x = flat ? mx : unwrapLng(mx, found.around);
+          found.touchKm += edge.km;
+          found.sx += x * edge.km;
+          found.sy += my * edge.km;
+          found.parts.push(x, my);
+        }
+        if (least < found.gap) {
+          found.gap = least;
+          const there = [(nearest.ax + nearest.bx) / 2 + otherShift, (nearest.ay + nearest.by) / 2];
+          const here = [mx, my];
+          // (`from` is always on the side of the region with the lower place in the list.)
+          const lowFirst = forward ? S.region < T.region : T.region < S.region;
+          found.from = lowFirst ? here : there;
+          found.to = lowFirst ? there : here;
+        }
+      }
+    };
+    sample(mine, one.shift, theirs, other.shift, true);
+    sample(theirs, other.shift, mine, one.shift, false);
+  };
+  for (let at = 0; at < entries.length; at += 1) {
+    const one = entries[at];
+    for (let next = at + 1; next < entries.length && entries[next].west <= one.east; next += 1) {
+      const other = entries[next];
+      if (other.shape.region === one.shape.region || other.south > one.north || other.north < one.south) continue;
+      if (linkOf.has(pairKey(one.shape.region, other.shape.region))) continue;
+      compare(one, other);
+    }
+  }
+  const home = (point) => [flat ? point[0] : homeLng(point[0]), point[1]];
+  for (const found of [...near.values()].sort((one, other) => one.a - other.a || one.b - other.b)) {
+    // (Touching for a stretch, not at a corner: both sides' edges were counted, so twice TOUCH_KM.)
+    if (found.touchKm >= 2 * TOUCH_KM) {
+      const at = crossingOf(found.parts, found.sx, found.sy, found.touchKm);
+      addLink(found.a, found.b, { kind: "land", at, from: at, to: at, km: found.touchKm / 2, gapKm: 0 });
+    } else if (found.gap <= STRAIT_KM && found.from) {
+      const from = home(found.from);
+      const to = home(found.to);
+      addLink(found.a, found.b, { kind: "strait", at: [(found.from[0] + found.to[0]) / 2, (found.from[1] + found.to[1]) / 2], from, to, km: 0, gapKm: found.gap });
+      links[links.length - 1].at = home(links[links.length - 1].at);
+    }
+  }
+
+  // What is left free is coast (or the edge of the map): how much of it a
+  // region has, and a few places along it.
+  for (const region of regions) {
+    const places = [];
+    for (const shape of region.shapes) {
+      for (const edge of shape.free) {
+        region.coastKm += edge.km;
+        places.push(edge);
+      }
+      delete shape.free;
+    }
+    if (places.length > 0) {
+      const keep = Math.min(COAST_PLACES_MOST, places.length);
+      for (let pick = 0; pick < keep; pick += 1) {
+        const edge = places[Math.floor(((pick + 0.5) * places.length) / keep)];
+        region.coast.push(home([(edge.ax + edge.bx) / 2, (edge.ay + edge.by) / 2]));
+      }
+    }
+  }
+
+  const filed = fileShapes(regions.flatMap((region) => region.shapes));
+  // The region a place lies in: its place in `regions`, or -1 where it lies in none (the sea, a lake).
+  const regionAt = (lng, lat) => {
+    const x = Number(lng);
+    const y = Number(lat);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return -1;
+    let found = -1;
+    const tryAt = (px) => filed.within(px, y, px, y, (shape) => {
+      if (px < shape.west || px > shape.east || y < shape.south || y > shape.north || !insideShape(shape, px, y)) return false;
+      if (found < 0 || shape.region < found) found = shape.region;
+      return false;
+    });
+    tryAt(x);
+    if (!flat && found < 0) {
+      tryAt(x + 360);
+      if (found < 0) tryAt(x - 360);
+    }
+    return found;
+  };
+  // The regions whose box comes within `km` of a place (their places in `regions`, each once, in order).
+  const regionsNear = (lng, lat, km) => {
+    const padY = km / (KM_PER_DEGREE * measure.factor);
+    const padX = flat ? km / measure.scale : km / (Math.max(0.05, cosineOfDegrees(lat)) * KM_PER_DEGREE * measure.factor);
+    const seen = new Set();
+    const tryAt = (px) => filed.within(px - padX, lat - (flat ? km / measure.scale : padY), px + padX, lat + (flat ? km / measure.scale : padY), (shape) => {
+      seen.add(shape.region);
+      return false;
+    });
+    tryAt(Number(lng));
+    if (!flat) {
+      tryAt(Number(lng) + 360);
+      tryAt(Number(lng) - 360);
+    }
+    return [...seen].sort((a, b) => a - b);
+  };
+
+  return { regions, indexOf, links, linkOf: (a, b) => linkOf.get(pairKey(a, b)) ?? null, measure, regionAt, regionsNear, spans: new Map() };
+};
+
+// The region across a link from one of its two.
+export const acrossLink = (link, region) => (link.a === region ? link.b : link.a);
+// A link's place on the side of one of its two regions.
+export const linkPlace = (link, region) => (link.a === region ? link.from : link.to);
+
+// The neighbours of a region: [{ region, link }], in the order of the links.
+export const neighboursOf = (atlas, region) => (atlas.regions[region]?.links ?? []).map((at) => ({ region: acrossLink(atlas.links[at], region), link: atlas.links[at] }));
+
+// Whether a place lies in one given region.
+export const inRegion = (atlas, region, lng, lat) => {
+  const record = atlas.regions[region];
+  if (!record) return false;
+  const { flat } = atlas.measure;
+  for (const shape of record.shapes) {
+    const x = flat ? lng : unwrapLng(lng, (shape.west + shape.east) / 2);
+    if (x < shape.west || x > shape.east || lat < shape.south || lat > shape.north) continue;
+    if (insideShape(shape, x, lat)) return true;
+  }
+  return false;
+};
+
+// Whether the straight way between two places of a region keeps to it. A
+// border follows rivers and ridges and a straight way beside one crosses it
+// and comes back many times, which is no leaving: the way is tried at places
+// along it, and keeps to the region where all but one of them lie in it.
+const WAY_SAMPLES = 7;
+const SHORT_LEG_KM = 15;
+const placesOutside = (atlas, region, a, b) => {
+  if (!atlas.regions[region]) return WAY_SAMPLES;
+  if (kmBetween(a[0], a[1], b[0], b[1], atlas.measure) <= SHORT_LEG_KM) return 0;
+  const { flat } = atlas.measure;
+  const bx = flat ? b[0] : unwrapLng(b[0], a[0]);
+  let outside = 0;
+  for (let sample = 1; sample <= WAY_SAMPLES; sample += 1) {
+    const share = sample / (WAY_SAMPLES + 1);
+    if (!inRegion(atlas, region, a[0] + (bx - a[0]) * share, a[1] + (b[1] - a[1]) * share)) outside += 1;
+  }
+  return outside;
+};
+export const staysInside = (atlas, region, a, b) => placesOutside(atlas, region, a, b) <= 1;
+
+// The way across one region from one place of it to another, as { km, via }:
+// straight where that keeps to it, else by the region's own inside place where
+// that leaves it less (round a bay, round a neighbour's corner: `via`). The
+// kilometres are those of the way as it will be walked, so a search that
+// weighs ways by them finds the one that is really shortest.
+export const wayAcross = (atlas, region, from, to) => {
+  const { measure } = atlas;
+  const straight = kmBetween(from[0], from[1], to[0], to[1], measure);
+  const left = placesOutside(atlas, region, from, to);
+  if (left <= 1) return { km: straight, via: false };
+  const inside = atlas.regions[region].at;
+  if (placesOutside(atlas, region, from, inside) + placesOutside(atlas, region, inside, to) < left) {
+    return { km: kmBetween(from[0], from[1], inside[0], inside[1], measure) + kmBetween(inside[0], inside[1], to[0], to[1], measure), via: true };
+  }
+  return { km: straight, via: false };
+};
+
+// The way across a region between two of its crossings: worked out once and kept with the atlas.
+const spanOf = (atlas, region, one, other) => {
+  const key = one.index < other.index ? (region * 65536 + one.index) * 65536 + other.index : (region * 65536 + other.index) * 65536 + one.index;
+  let span = atlas.spans.get(key);
+  if (span === undefined) {
+    span = wayAcross(atlas, region, linkPlace(one, region), linkPlace(other, region));
+    atlas.spans.set(key, span);
+  }
+  return span;
+};
+
+// A heap of [cost, node], the least cost first and the lower node first of equals.
+const heapPush = (heap, cost, node) => {
+  let at = heap.length;
+  heap.push(cost, node);
+  while (at > 0) {
+    const parent = (((at >> 1) - 1) >> 1) << 1;
+    if (heap[parent] < cost || (heap[parent] === cost && heap[parent + 1] <= node)) break;
+    heap[at] = heap[parent];
+    heap[at + 1] = heap[parent + 1];
+    at = parent;
+  }
+  heap[at] = cost;
+  heap[at + 1] = node;
+};
+const heapPop = (heap) => {
+  const cost = heap[0];
+  const node = heap[1];
+  const lastNode = heap.pop();
+  const lastCost = heap.pop();
+  const size = heap.length;
+  if (size > 0) {
+    let at = 0;
+    for (;;) {
+      let child = 2 * at + 2;
+      if (child >= size) break;
+      if (child + 2 < size && (heap[child + 2] < heap[child] || (heap[child + 2] === heap[child] && heap[child + 3] < heap[child + 1]))) child += 2;
+      if (lastCost < heap[child] || (lastCost === heap[child] && lastNode <= heap[child + 1])) break;
+      heap[at] = heap[child];
+      heap[at + 1] = heap[child + 1];
+      at = child;
+    }
+    heap[at] = lastCost;
+    heap[at + 1] = lastNode;
+  }
+  return [cost, node];
+};
+
+// The way overland from one place to another: from crossing to crossing, each
+// leg inside one region.
+//   from, to   { lng, lat, region? }: `region` its place in atlas.regions where the caller knows it
+//   enter      (region, link, from) => false for a region the mover may not go into
+//              (what bars it: a border closed to it, a fortified line across the crossing)
+//   cost       (region) => how many times as long a kilometre of that region counts (its terrain; 1)
+//   straits    false for a mover that cannot cross water at all
+// Returns { points: [[lng, lat]...], regions: [...], km } (leg k runs from
+// points[k] to points[k + 1] inside regions[k]; a strait's crossing is -1; `km`
+// is the length of the way, whatever its regions were weighed at), or null
+// where there is no way.
+export const findRoute = (atlas, from, to, { enter = null, cost = null, straits = true } = {}) => {
+  const { measure } = atlas;
+  const start = Number.isInteger(from?.region) && from.region >= 0 ? from.region : atlas.regionAt(from?.lng, from?.lat);
+  const goal = Number.isInteger(to?.region) && to.region >= 0 ? to.region : atlas.regionAt(to?.lng, to?.lat);
+  if (start < 0 || goal < 0) return null;
+  const a = [Number(from.lng), Number(from.lat)];
+  const b = [Number(to.lng), Number(to.lat)];
+  const weigh = (region) => {
+    const own = typeof cost === "function" ? Number(cost(region)) : 1;
+    return own > 0 ? own : 1;
+  };
+  const finish = (points, regionsOf) => {
+    let km = 0;
+    for (let leg = 0; leg + 1 < points.length; leg += 1) km += kmBetween(points[leg][0], points[leg][1], points[leg + 1][0], points[leg + 1][1], measure);
+    return { points, regions: regionsOf, km };
+  };
+  if (start === goal) {
+    const across = wayAcross(atlas, start, a, b);
+    return across.via ? finish([a, atlas.regions[start].at, b], [start, start]) : finish([a, b], [start]);
+  }
+  // A node is a link taken one way: 2 * link for coming into its `b`, + 1 for coming into its `a`.
+  const best = new Map();
+  const cameBy = new Map();
+  const heap = [];
+  const GOAL = -1;
+  const relax = (node, total, by) => {
+    const known = best.get(node);
+    if (known !== undefined && known <= total) return;
+    best.set(node, total);
+    cameBy.set(node, by);
+    heapPush(heap, total, node);
+  };
+  const leave = (region, link, soFar, by) => {
+    const into = acrossLink(link, region);
+    if (link.kind === "strait" && !straits) return;
+    if (typeof enter === "function" && enter(into, link, region) === false) return;
+    relax(2 * link.index + (link.a === into ? 1 : 0), soFar + (link.kind === "strait" ? STRAIT_COST_KM + link.gapKm : 0), by);
+  };
+  const startWeight = weigh(start);
+  for (const at of atlas.regions[start].links) {
+    const link = atlas.links[at];
+    leave(start, link, wayAcross(atlas, start, a, linkPlace(link, start)).km * startWeight, -2);
+  }
+  while (heap.length > 0) {
+    const [total, node] = heapPop(heap);
+    if (node === GOAL) break;
+    if (best.get(node) !== total) continue;
+    const link = atlas.links[node >> 1];
+    const region = node & 1 ? link.a : link.b;
+    if (region === goal) {
+      relax(GOAL, total + wayAcross(atlas, goal, linkPlace(link, goal), b).km * weigh(goal), node);
+      continue;
+    }
+    const weight = weigh(region);
+    for (const at of atlas.regions[region].links) {
+      if (at === link.index) continue;
+      const next = atlas.links[at];
+      leave(region, next, total + spanOf(atlas, region, link, next).km * weight, node);
+    }
+  }
+  if (!best.has(GOAL)) return null;
+  // Back along the links taken, then forward as places.
+  const taken = [];
+  for (let node = cameBy.get(GOAL); node !== -2 && node !== undefined; node = cameBy.get(node)) taken.push(node);
+  taken.reverse();
+  const points = [a];
+  const regionsOf = [];
+  const walk = (region, across, place) => {
+    if (across.via) {
+      points.push(atlas.regions[region].at);
+      regionsOf.push(region);
+    }
+    points.push(place);
+    regionsOf.push(region);
+  };
+  let region = start;
+  let here = a;
+  let before = null;
+  for (const node of taken) {
+    const link = atlas.links[node >> 1];
+    const into = node & 1 ? link.a : link.b;
+    const out = linkPlace(link, region);
+    walk(region, before === null ? wayAcross(atlas, region, here, out) : spanOf(atlas, region, before, link), out);
+    here = out;
+    if (link.kind === "strait") {
+      here = linkPlace(link, into);
+      points.push(here);
+      regionsOf.push(-1);
+    }
+    region = into;
+    before = link;
+  }
+  walk(region, wayAcross(atlas, region, here, b), b);
+  return finish(points, regionsOf);
+};
+
+// The regions within so many links of one, nearest first: [{ region, steps }].
+export const regionsAround = (atlas, region, steps) => {
+  const seen = new Map([[region, 0]]);
+  let edge = [region];
+  for (let step = 1; step <= steps && edge.length > 0; step += 1) {
+    const next = [];
+    for (const from of edge) {
+      for (const at of atlas.regions[from]?.links ?? []) {
+        const other = acrossLink(atlas.links[at], from);
+        if (seen.has(other)) continue;
+        seen.set(other, step);
+        next.push(other);
+      }
+    }
+    edge = next;
+  }
+  return [...seen].map(([found, far]) => ({ region: found, steps: far }));
+};

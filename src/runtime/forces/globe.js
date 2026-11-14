@@ -1,0 +1,230 @@
+/*! Open Historia — forces: the globe's arithmetic, the same on every machine © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+// The forces engine (runtime/forces/) keeps every formation as a free point on
+// the world map and every piece of ground as one of the map's own regions.
+// There is no sheet of cells under it anywhere. What it needs of the globe is
+// only how far two places are apart, which way one lies from another, and the
+// place a given distance along the way: this file.
+//
+// A shared game is worked out on every player's machine and must come out the
+// same on each. A sine or an arctangent from the machine's own library may
+// differ in its last digit from one browser to the next, so they are worked
+// out here by their series: the same sum of the same terms in the same order,
+// everywhere. The engine's files use only + - * / and the square root
+// (determinism.test.js holds them to it).
+//
+// Pure, and runs in bare node.
+
+export const KM_PER_DEGREE = 111.32;
+const PI = 3.141592653589793;
+const HALF_PI = PI / 2;
+const RAD = PI / 180;
+const EARTH_KM = 6371.0088;
+const MERCATOR_MOST_LAT = 85.0511287798066;
+
+// A longitude as the copy of it nearest `around`: 179 seen from -179 is -181.
+export const unwrapLng = (lng, around = 0) => {
+  const value = Number(lng) || 0;
+  return value - Math.round((value - around) / 360) * 360;
+};
+// A longitude within the map's own turn of the world, -180 up to 180.
+export const homeLng = (lng) => unwrapLng(lng, 0);
+
+// Sine and cosine of an angle no larger than an eighth of a turn: the terms of each series, summed from the smallest.
+const SINE_TERMS = [1, -1 / 6, 1 / 120, -1 / 5040, 1 / 362880, -1 / 39916800, 1 / 6227020800, -1 / 1307674368000, 1 / 355687428096000];
+const COSINE_TERMS = [1, -1 / 2, 1 / 24, -1 / 720, 1 / 40320, -1 / 3628800, 1 / 479001600, -1 / 87178291200, 1 / 20922789888000];
+const seriesOf = (terms, square) => {
+  let sum = 0;
+  for (let at = terms.length - 1; at >= 0; at -= 1) sum = terms[at] + square * sum;
+  return sum;
+};
+const sineOfSmall = (x) => x * seriesOf(SINE_TERMS, x * x);
+const cosineOfSmall = (x) => seriesOf(COSINE_TERMS, x * x);
+
+// Sine and cosine of an angle in radians (a few turns at most: what a map has).
+export const sine = (angle) => {
+  const quarter = Math.round(angle / HALF_PI);
+  const rest = angle - quarter * HALF_PI;
+  const turn = ((quarter % 4) + 4) % 4;
+  return turn === 0 ? sineOfSmall(rest) : turn === 1 ? cosineOfSmall(rest) : turn === 2 ? -sineOfSmall(rest) : -cosineOfSmall(rest);
+};
+export const cosine = (angle) => sine(angle + HALF_PI);
+export const sineOfDegrees = (degrees) => sine(degrees * RAD);
+export const cosineOfDegrees = (degrees) => cosine(degrees * RAD);
+
+// The angle whose tangent is y / x, in radians, in the right quarter.
+const arcTanOfSmall = (x) => {
+  // Halved twice (the angle whose tangent is t is twice that whose tangent is t / (1 + sqrt(1 + t t))), then its series.
+  let t = x;
+  t /= 1 + Math.sqrt(1 + t * t);
+  t /= 1 + Math.sqrt(1 + t * t);
+  const s = t * t;
+  let sum = 0;
+  for (let odd = 27; odd >= 1; odd -= 2) sum = 1 / odd - s * sum;
+  return 4 * t * sum;
+};
+export const arcTan2 = (y, x) => {
+  if (x === 0 && y === 0) return 0;
+  const ay = y < 0 ? -y : y;
+  const ax = x < 0 ? -x : x;
+  // The angle from the nearer axis, which is at most an eighth of a turn.
+  const angle = ax >= ay ? arcTanOfSmall(ay / ax) : HALF_PI - arcTanOfSmall(ax / ay);
+  const turned = x < 0 ? PI - angle : angle;
+  return y < 0 ? -turned : turned;
+};
+
+// The height the map draws a latitude at, in degrees (Web Mercator: the angle
+// whose hyperbolic tangent is the latitude's sine): that angle halved until
+// small, then its series. A flat sheet is measured on this height.
+export const planeY = (lat) => {
+  const value = Number(lat) || 0;
+  const clamped = value > MERCATOR_MOST_LAT ? MERCATOR_MOST_LAT : value < -MERCATOR_MOST_LAT ? -MERCATOR_MOST_LAT : value;
+  let s = sine(clamped * RAD);
+  let doublings = 1;
+  for (let halving = 0; halving < 8 && (s > 0.05 || s < -0.05); halving += 1) {
+    s /= 1 + Math.sqrt(1 - s * s);
+    doublings *= 2;
+  }
+  const square = s * s;
+  let sum = 0;
+  for (let odd = 21; odd >= 1; odd -= 2) sum = 1 / odd + square * sum;
+  return (doublings * s * sum) / RAD;
+};
+
+// A map's measure as the engine is told it (server/mapDistance.js engineMapOf):
+// what every distance here is taken with.
+//   flat, scale   a freeform sheet: straight across, `scale` km a degree of it
+//   factor        a world projection's scale line: every great circle times it
+//   metric        a world projection that is not Mercator: kilometres by the map's height
+// Nothing for plain Mercator.
+export const measureOf = (map) => ({
+  flat: map?.flat === true,
+  scale: Number(map?.scale) > 0 ? Number(map.scale) : KM_PER_DEGREE,
+  factor: Number(map?.factor) > 0 ? Number(map.factor) : 1,
+  metric: map?.metric && Array.isArray(map.metric.kx) ? map.metric : null,
+});
+const PLAIN = Object.freeze({ flat: false, scale: KM_PER_DEGREE, factor: 1, metric: null });
+
+// A world projection's table read at a height y, a straight line between its rows.
+const metricAt = (column, metric, y) => {
+  const at = (y - metric.from) / metric.step;
+  const last = column.length - 1;
+  if (!(at > 0)) return column[0];
+  if (at >= last) return column[last];
+  const row = Math.floor(at);
+  return column[row] + (column[row + 1] - column[row]) * (at - row);
+};
+
+// The kilometres between two points: along the great circle on a globe, and
+// straight across a flat sheet at its own scale. On a world projection that is
+// not Mercator the places are where it draws them.
+export const kmBetween = (lngA, latA, lngB, latB, measure = PLAIN) => {
+  const { flat, scale, factor, metric } = measure;
+  if (flat) {
+    const dy = planeY(latB) - planeY(latA);
+    return Math.sqrt((lngB - lngA) * (lngB - lngA) + dy * dy) * (scale > 0 ? scale : KM_PER_DEGREE);
+  }
+  if (metric) {
+    const yA = planeY(latA);
+    const yB = planeY(latB);
+    const across = (unwrapLng(lngB, lngA) - lngA) * metricAt(metric.kx, metric, (yA + yB) / 2);
+    const up = metricAt(metric.m, metric, yB) - metricAt(metric.m, metric, yA);
+    return Math.sqrt(across * across + up * up);
+  }
+  const a = latA * RAD;
+  const b = latB * RAD;
+  const down = sine((b - a) / 2);
+  const across = sine(((lngB - lngA) * RAD) / 2);
+  const h = Math.min(1, Math.max(0, down * down + cosine(a) * cosine(b) * across * across));
+  // (Twice the angle whose sine is the root of h.)
+  const km = 2 * EARTH_KM * arcTan2(Math.sqrt(h), Math.sqrt(1 - h));
+  return factor > 0 && factor !== 1 ? km * factor : km;
+};
+
+// The point a share of the way from one place to another, as [lng, lat]: along
+// the great circle on a globe, along the straight line on a flat sheet.
+export const pointBetween = (lngA, latA, lngB, latB, share, measure = PLAIN) => {
+  if (measure.flat) return [lngA + (lngB - lngA) * share, latA + (latB - latA) * share];
+  const a = [cosine(latA * RAD) * cosine(lngA * RAD), cosine(latA * RAD) * sine(lngA * RAD), sine(latA * RAD)];
+  const b = [cosine(latB * RAD) * cosine(lngB * RAD), cosine(latB * RAD) * sine(lngB * RAD), sine(latB * RAD)];
+  const dot = Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2]));
+  const sineOfAngle = Math.sqrt(Math.max(0, 1 - dot * dot));
+  const angle = arcTan2(sineOfAngle, dot);
+  if (!(angle > 1e-9)) return [lngA, latA];
+  // (Two places opposite each other have no one short way between them: the line on the sheet stands in.)
+  if (!(sineOfAngle > 1e-9)) return [lngA + (unwrapLng(lngB, lngA) - lngA) * share, latA + (latB - latA) * share];
+  const ka = sine((1 - share) * angle) / sineOfAngle;
+  const kb = sine(share * angle) / sineOfAngle;
+  const x = ka * a[0] + kb * b[0];
+  const y = ka * a[1] + kb * b[1];
+  const z = ka * a[2] + kb * b[2];
+  return [arcTan2(y, x) / RAD, arcTan2(z, Math.sqrt(x * x + y * y)) / RAD];
+};
+
+// The way one place lies from another, in degrees clockwise from north.
+export const bearingOf = (lngA, latA, lngB, latB, measure = PLAIN) => {
+  const across = unwrapLng(lngB, lngA) - lngA;
+  const east = measure.flat ? across : across * cosine(((latA + latB) / 2) * RAD);
+  const north = measure.flat ? planeY(latB) - planeY(latA) : latB - latA;
+  return (arcTan2(east, north) / RAD + 360) % 360;
+};
+
+// How long a way ([[lng, lat]...]) is, in kilometres.
+export const wayKm = (way, measure = PLAIN) => {
+  let total = 0;
+  for (let leg = 0; leg + 1 < (Array.isArray(way) ? way.length : 0); leg += 1) total += kmBetween(way[leg][0], way[leg][1], way[leg + 1][0], way[leg + 1][1], measure);
+  return total;
+};
+
+// The place a given distance along a way, as { lng, lat, leg, left }: `leg` is
+// the stretch it is on and `left` the kilometres of the way still ahead of it.
+export const placeAlong = (way, km, measure = PLAIN) => {
+  const points = Array.isArray(way) ? way : [];
+  if (points.length === 0) return null;
+  let ahead = Math.max(0, Number(km) || 0);
+  for (let leg = 0; leg + 1 < points.length; leg += 1) {
+    const [lngA, latA] = points[leg];
+    const [lngB, latB] = points[leg + 1];
+    const length = kmBetween(lngA, latA, lngB, latB, measure);
+    if (ahead <= length) {
+      const share = length > 0 ? ahead / length : 1;
+      const [lng, lat] = pointBetween(lngA, latA, lngB, latB, share, measure);
+      let left = length - ahead;
+      for (let rest = leg + 1; rest + 1 < points.length; rest += 1) left += kmBetween(points[rest][0], points[rest][1], points[rest + 1][0], points[rest + 1][1], measure);
+      return { lng: measure.flat ? lng : homeLng(lng), lat, leg, left };
+    }
+    ahead -= length;
+  }
+  const last = points[points.length - 1];
+  return { lng: last[0], lat: last[1], leg: Math.max(0, points.length - 2), left: 0 };
+};
+
+// A place as plain east and north kilometres from another near it: what the
+// short tests of the engine (how far a point is from a border, whether two
+// stretches cross) are made on. Good for a few hundred kilometres.
+export const localKm = (lng, lat, aroundLng, aroundLat, measure = PLAIN) => {
+  if (measure.flat) return [(lng - aroundLng) * measure.scale, (planeY(lat) - planeY(aroundLat)) * measure.scale];
+  const factor = measure.factor > 0 ? measure.factor : 1;
+  return [(unwrapLng(lng, aroundLng) - aroundLng) * cosine(aroundLat * RAD) * KM_PER_DEGREE * factor, (lat - aroundLat) * KM_PER_DEGREE * factor];
+};
+
+// A run's numbers drawn from its seed: the same seed, the same numbers, on
+// every machine (whole-number arithmetic only). `next()` is from 0 up to 1.
+export const seededDraw = (seed) => {
+  let state = 2166136261;
+  const text = String(seed ?? "");
+  for (let at = 0; at < text.length; at += 1) {
+    state ^= text.charCodeAt(at);
+    state = Math.imul(state, 16777619) >>> 0;
+  }
+  if (state === 0) state = 0x9e3779b9;
+  return {
+    next: () => {
+      state ^= state << 13;
+      state >>>= 0;
+      state ^= state >>> 17;
+      state ^= state << 5;
+      state >>>= 0;
+      return state / 4294967296;
+    },
+  };
+};
