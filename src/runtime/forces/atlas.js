@@ -516,7 +516,8 @@ export const buildAtlas = (regionList, { water = null, map = null } = {}) => {
       return false;
     });
     tryAt(x);
-    if (!flat && found < 0) {
+    // (A shape drawn across the date line reaches past 180: only near that line is the other turn of the world tried.)
+    if (!flat && found < 0 && (x > 150 || x < -150)) {
       tryAt(x + 360);
       if (found < 0) tryAt(x - 360);
     }
@@ -532,11 +533,11 @@ export const buildAtlas = (regionList, { water = null, map = null } = {}) => {
       return false;
     });
     tryAt(Number(lng));
-    if (!flat) {
+    if (!flat && (Number(lng) + padX > 150 || Number(lng) - padX < -150)) {
       tryAt(Number(lng) + 360);
       tryAt(Number(lng) - 360);
     }
-    return [...seen].sort((a, b) => a - b);
+    return seen.size > 1 ? [...seen].sort((a, b) => a - b) : [...seen];
   };
 
   return { regions, indexOf, links, linkOf: (a, b) => linkOf.get(pairKey(a, b)) ?? null, measure, regionAt, regionsNear, spans: new Map() };
@@ -697,10 +698,14 @@ export const findRoute = (atlas, from, to, { enter = null, cost = null, straits 
     if (typeof enter === "function" && enter(into, link, region) === false) return;
     relax(2 * link.index + (link.a === into ? 1 : 0), soFar + (link.kind === "strait" ? STRAIT_COST_KM + link.gapKm : 0), by);
   };
+  // (From where it starts to each crossing of its region, and from the last crossing to where it ends, the
+  // search counts the straight way: whether that one keeps to the region is asked only of the way taken, below.
+  // A route is asked for by thousands of formations a day, and that asking is most of what one costs.)
   const startWeight = weigh(start);
   for (const at of atlas.regions[start].links) {
     const link = atlas.links[at];
-    leave(start, link, wayAcross(atlas, start, a, linkPlace(link, start)).km * startWeight, -2);
+    const place = linkPlace(link, start);
+    leave(start, link, kmBetween(a[0], a[1], place[0], place[1], measure) * startWeight, -2);
   }
   while (heap.length > 0) {
     const [total, node] = heapPop(heap);
@@ -709,7 +714,8 @@ export const findRoute = (atlas, from, to, { enter = null, cost = null, straits 
     const link = atlas.links[node >> 1];
     const region = node & 1 ? link.a : link.b;
     if (region === goal) {
-      relax(GOAL, total + wayAcross(atlas, goal, linkPlace(link, goal), b).km * weigh(goal), node);
+      const place = linkPlace(link, goal);
+      relax(GOAL, total + kmBetween(place[0], place[1], b[0], b[1], measure) * weigh(goal), node);
       continue;
     }
     const weight = weigh(region);

@@ -28,7 +28,19 @@
 // Pure, and runs in bare node.
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
-export const nameKey = (value) => clean(value).toLowerCase();
+// A name as it is compared. (Kept for each name once: the engine asks who is whose enemy of every pair of
+// formations near each other, every day, and a world has a few hundred names.)
+const keys = new Map();
+export const nameKey = (value) => {
+  if (typeof value !== "string") return clean(value).toLowerCase();
+  let key = keys.get(value);
+  if (key === undefined) {
+    key = clean(value).toLowerCase();
+    if (keys.size > 20000) keys.clear();
+    keys.set(value, key);
+  }
+  return key;
+};
 const list = (value) => (Array.isArray(value) ? value : []);
 
 // A war's standing: only one being fought makes enemies; a ceasefire keeps its sides apart and at peace.
@@ -59,7 +71,16 @@ export const relationsOf = ({ wars = [], access = null, kinOf = null } = {}) => 
       }
     }
   }
-  const kin = (name) => (typeof kinOf === "function" ? nameKey(kinOf(name)) : "");
+  const kins = new Map();
+  const kin = (name) => {
+    if (typeof kinOf !== "function") return "";
+    let known = kins.get(name);
+    if (known === undefined) {
+      known = nameKey(kinOf(name));
+      kins.set(name, known);
+    }
+    return known;
+  };
   const hostile = (a, b) => {
     const one = nameKey(a);
     const other = nameKey(b);
@@ -74,8 +95,8 @@ export const relationsOf = ({ wars = [], access = null, kinOf = null } = {}) => 
     return kin(a) === other || kin(b) === one || partners.get(one)?.has(other) === true;
   };
   const mayEnter = (a, host) => {
-    if (!clean(host)) return true;
-    return together(a, host) || hostile(a, host) || (typeof access === "function" && access(clean(a), clean(host)) === true);
+    if (!nameKey(host)) return true;
+    return together(a, host) || hostile(a, host) || (typeof access === "function" && access(a, host) === true);
   };
   // The wars being fought in which a name is on one side, and those it fights in them.
   const enemiesOf = (name) => [...(enemies.get(nameKey(name)) ?? [])];

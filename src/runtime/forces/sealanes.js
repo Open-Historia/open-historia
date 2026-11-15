@@ -38,6 +38,8 @@ const HARBOURS_MOST = 6;
 const LOOK_EVERY_KM = 12;
 const LOOKS_MOST = 500;
 const SHORE_KM = 8;
+// A course no longer than this is looked along as a straight line on the map.
+const STRAIGHT_KM = 400;
 // Harbours this close, on one region's coast or across a strait, are joined whatever lies between.
 const NARROWS_KM = 65;
 // From each harbour: the nearest few it can see, and the nearest it can see in each of eight directions.
@@ -69,10 +71,13 @@ export const openWater = (atlas, a, b) => {
   const km = kmBetween(a[0], a[1], b[0], b[1], atlas.measure);
   if (km <= 2 * SHORE_KM) return true;
   const looks = Math.min(LOOKS_MOST, Math.max(2, Math.ceil((km - 2 * SHORE_KM) / LOOK_EVERY_KM)));
+  // (A short course is as good as straight on the map itself: only a long one is followed round the globe.)
+  const short = km <= STRAIGHT_KM || atlas.measure.flat;
+  const bx = short && !atlas.measure.flat ? unwrapLng(b[0], a[0]) : b[0];
   for (let look = 0; look <= looks; look += 1) {
     const share = (SHORE_KM + ((km - 2 * SHORE_KM) * look) / looks) / km;
-    const [lng, lat] = pointBetween(a[0], a[1], b[0], b[1], share, atlas.measure);
-    if (atlas.regionAt(lng, lat) >= 0) return false;
+    const place = short ? [a[0] + (bx - a[0]) * share, a[1] + (b[1] - a[1]) * share] : pointBetween(a[0], a[1], b[0], b[1], share, atlas.measure);
+    if (atlas.regionAt(place[0], place[1]) >= 0) return false;
   }
   return true;
 };
