@@ -44,6 +44,7 @@ import { armySizeOf } from "../../runtime/forces/muster.js";
 import { reserveLeft } from "../../runtime/forces/ops.js";
 import { nameKey, relationsOf } from "../../runtime/forces/parties.js";
 import { bodyReport, readGround, warStanding } from "../../runtime/forces/report.js";
+import { modeOf } from "../../runtime/forces/state.js";
 import { sendForcesOp } from "../../runtime/forcesWrites.js";
 import { formatGameDateReadable } from "../../runtime/gameDates.js";
 import { useActiveFeatures } from "../../runtime/gameFeatures.js";
@@ -55,8 +56,9 @@ import { sendAirStrikeOp, sendFleetOp, sendFortifyOp } from "../../runtime/warRo
 import { warSettingsOf } from "../../runtime/warSettings.js";
 import { ADVISOR_SLIDE } from "./advisorSlide.js";
 import { ArmyPlate, CallUpPlate } from "./forcesPlates.jsx";
+import { ForcesGeneralPanel } from "./forcesGeneral.jsx";
 import { ForcesRail } from "./forcesRail.jsx";
-import { armiesOf, kindCounts, ordersOf, ownFormations, placeNamer, unlaidCount } from "./forcesRoomData.js";
+import { armiesOf, kindCounts, modeCounts, ordersOf, ownFormations, placeNamer, unlaidCount } from "./forcesRoomData.js";
 import { AircraftList, AircraftPlate } from "./warRoomAircraft.jsx";
 import { FleetsList, FleetsPlate } from "./warRoomFleets.jsx";
 import { FortifyPlate, LinesList } from "./warRoomFortify.jsx";
@@ -93,26 +95,38 @@ const KindWord = ({ kind }) => {
   return <>infantry</>;
 };
 
+// What a formation is doing in general: its mode (runtime/forces/state.js MODES), as it is said of several.
+const ModeWord = ({ mode }) => {
+  if (mode === "conquer") return <>conquering</>;
+  if (mode === "attack") return <>attacking</>;
+  if (mode === "defend") return <>defending</>;
+  if (mode === "station") return <>stationed</>;
+  return <>at ease</>;
+};
+
 // What an order asks, in words.
 const OrderWords = ({ order, names }) => {
-  const where = Array.isArray(order.to) ? names.at(order.to[0], order.to[1]) : null;
+  // (A line to form up along is told by the place its middle is at.)
+  const line = Array.isArray(order.path) && order.path.length >= 2 ? order.path[Math.floor(order.path.length / 2)] : null;
+  const spot = Array.isArray(order.to) ? order.to : line;
+  const where = spot ? names.at(spot[0], spot[1]) : null;
   const place = where ? where.town || where.region : "";
   const regions = order.regions.map((id) => names.region(id)).filter(Boolean);
   const there = place ? <Name>{place}</Name> : <>a place on the map</>;
   const those = regions.length > 0
     ? <><Name>{regions.slice(0, 3).join(", ")}</Name>{regions.length > 3 && <> and {regions.length - 3} more</>}</>
     : <>the ground marked</>;
-  if (order.kind === "move") return <>Move to {there}</>;
+  if (order.kind === "move") return line ? <>Form a line near {there}</> : <>Move to {there}</>;
   if (order.kind === "withdraw") return <>Fall back to {there}</>;
-  if (order.kind === "take") return order.regions.length > 0 ? <>Take {those}</> : <>Advance on {there}</>;
+  if (order.kind === "take") return <>Take {those}</>;
   if (order.kind === "attack") {
     if (order.regions.length > 0) return <>Attack the enemy in {those}</>;
     if (order.target) return <>Attack the troops of <Name>{order.target}</Name></>;
     return <>Attack toward {there}</>;
   }
-  if (order.kind === "dig") return <>Dig in</>;
   if (order.kind === "man") return <>Man a fortified line</>;
-  return <>Hold</>;
+  if (line) return <>Hold a line near {there}</>;
+  return spot ? <>Hold at {there}</> : <>Hold</>;
 };
 
 const OrderState = ({ state }) => {
@@ -287,6 +301,8 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [plate, setPlate] = useState("");
+  // The army whose general is being spoken to, by its id (forcesGeneral.jsx).
+  const [talking, setTalking] = useState("");
   // An order that would send troops onto ground they have no leave to be on, waiting for the player's word.
   const [asking, setAsking] = useState(null);
   const act = useCallback(async (op) => {
@@ -321,6 +337,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
       setNotice("");
       setAsking(null);
       setPlate("");
+      setTalking("");
     }
   }, [open]);
 
@@ -333,13 +350,15 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
   const giveOrder = useCallback(async (order, { asked = false } = {}) => {
     const units = pickedRef.current;
     if (units.length === 0) return;
-    const place = Array.isArray(order.to) ? order.to : null;
-    if (!asked && place && ground && player) {
-      const region = ground.atlas.regionAt(place[0], place[1]);
-      if (region >= 0) {
+    // (Every place the order names: the one place, or each end of a line to form up along.)
+    const places = Array.isArray(order.to) ? [order.to] : Array.isArray(order.path) ? order.path : [];
+    if (!asked && places.length > 0 && ground && player) {
+      const relations = relationsOf({ wars: world?.wars, access: view?.access, kinOf: view?.kinOf });
+      for (const place of places) {
+        const region = ground.atlas.regionAt(place[0], place[1]);
+        if (region < 0) continue;
         const holder = ground.ground.holderAt(place[0], place[1], region);
         const land = ground.holders.land(region);
-        const relations = relationsOf({ wars: world?.wars, access: view?.access, kinOf: view?.kinOf });
         if (!relations.mayEnter(player, holder) && !relations.mayEnter(player, land)) {
           setAsking({ order, holder: holder || land });
           return;
@@ -392,15 +411,14 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
         return index >= 0 ? atlas.regions[index].id : "";
       };
       if (named === "move" && place) {
-        await giveOrderRef.current({ kind: "move", to: place });
-      } else if (named === "advance" && place) {
-        await giveOrderRef.current({ kind: "take", to: place });
+        // A click names the place to go to; a line drawn, the line to form up along.
+        await giveOrderRef.current(way.length >= 2 ? { kind: "move", path: way } : { kind: "move", to: place });
       } else if (named === "fallback" && place) {
         await giveOrderRef.current({ kind: "withdraw", to: place });
-      } else if ((named === "take" || named === "attack") && place) {
+      } else if (named === "take" && place) {
         const region = regionAt();
         if (!region) setNotice("There is no land there.");
-        else await giveOrderRef.current({ kind: named, regions: [region] });
+        else await giveOrderRef.current({ kind: "take", regions: [region] });
       } else if (named === "fortify") {
         // A fortified line: it waits beside the rail for the level it is to be built to (warRoomFortify.jsx).
         setWarRoom({ draft: way });
@@ -412,7 +430,14 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
     });
   }, [open, orderWith]);
 
-  const orderPicked = (kind) => giveOrder({ kind });
+  // The mode the formations picked out are all in ("" where they are in several), and putting them in one. They
+  // stay picked out: what comes next is usually where to send them.
+  const pickedMode = useMemo(() => {
+    if (pickedBody.length === 0) return "";
+    const first = modeOf(pickedBody[0]);
+    return pickedBody.every((formation) => modeOf(formation) === first) ? first : "";
+  }, [pickedBody]);
+  const setMode = (mode) => act({ op: "mode", units: pickedOwn, mode });
   const releasePicked = async () => {
     if (await act({ op: "release", units: pickedOwn })) setWarRoom({ picked: [] });
   };
@@ -523,6 +548,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
   }, [onResize, onResizeEnd]);
 
   const locked = turnRunning || busy;
+  const talkArmy = talking ? armies.find((army) => army.id === talking) ?? null : null;
   const begun = mine.length > 0 || (forces?.formations?.length ?? 0) > 0;
   const panelWidth = `calc(${width || WAR_ROOM_WIDTH} + ${SAFE_RIGHT})`;
   // The tools are out while the map is in sight: always beside the drawer, and on a phone once the drawer is folded down.
@@ -569,7 +595,8 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
           setAsking(null);
           takeTool(name);
         }}
-        onOrder={orderPicked}
+        mode={pickedMode}
+        onMode={setMode}
         onRelease={releasePicked}
         onClear={() => setWarRoom({ picked: [] })}
         plate={plate}
@@ -773,7 +800,11 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
           >✕</button>
         </div>
 
-        {!foldedNow && (
+        {/* The general of one of the player's armies, spoken to: his panel takes the drawer while it is open. */}
+        {!foldedNow && talkArmy && (
+          <ForcesGeneralPanel key={talkArmy.id} army={talkArmy} world={world} game={game} locked={locked} turnRunning={turnRunning} onClose={() => setTalking("")} />
+        )}
+        {!foldedNow && !talkArmy && (
           <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "0.75rem 0.85rem 1.2rem 1rem" }}>
             {isMobile && notice && <div role="alert" data-no-translate style={{ color: ALARM, fontSize: "0.76rem", marginBottom: "0.5rem" }}>{notice}</div>}
 
@@ -826,6 +857,9 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
                         </span>
                         <button type="button" onClick={() => setWarRoom({ picked: [] })} style={{ ...linkStyle, flex: "0 0 auto" }}>Clear</button>
                       </div>
+                      <div style={softText}>
+                        {modeCounts(pickedBody).map((entry, at) => <span key={entry.mode}>{at > 0 && ", "}{entry.count} <ModeWord mode={entry.mode} /></span>)}.
+                      </div>
                       <div style={softText}>At {report.strength}% strength, with {report.stock} of {report.stockDays} days of supply.</div>
                       {report.regions.map((entry) => (
                         <div key={`${entry.name}|${entry.heldBy}`} style={softText}>
@@ -861,6 +895,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
                         <span style={{ flex: 1, fontSize: "0.8rem", fontWeight: 700, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                           {army.name ? <Name>{army.name}</Name> : <>Army</>}
                         </span>
+                        <button type="button" className="oh-tap" onClick={() => setTalking(army.id)} title="Speak to the general" style={{ ...linkStyle, flex: "0 0 auto" }}>Speak</button>
                         <button type="button" className="oh-tap" onClick={() => pickArmy(army.ids)} style={{ ...linkStyle, flex: "0 0 auto" }}>Pick</button>
                       </div>
                       <div style={softText}>

@@ -79,10 +79,11 @@ export const forcesFromBattlefields = (forces, { atlas, battlefields = [], units
       const members = list(record.sides?.[side]).map(clean);
       for (const troop of decodeTroops(text)) {
         const owner = members[troop.owner] ?? members[0];
-        // (A named troop is a formation of the world's own list standing on the battlefield: it comes with the units, below.)
+        // (A named troop is a formation of the world's own list standing on the battlefield: it comes with the units, below.
+        // One that stood on a front comes over holding it: defending, not at ease.)
         if (!owner || troop.named || !(troop.strength > 0)) continue;
         const [lng, lat] = place.toLngLat(troop.x, troop.y);
-        add({ owner, kind: TROOP_KINDS[troop.kind] ?? "infantry", strength: troop.strength, works: Math.min(FIELD_WORKS_MOST, troop.dig * FIELD_WORKS_MOST) }, lng, lat);
+        add({ owner, kind: TROOP_KINDS[troop.kind] ?? "infantry", strength: troop.strength, works: Math.min(FIELD_WORKS_MOST, troop.dig * FIELD_WORKS_MOST), mode: "defend" }, lng, lat);
       }
     });
   }

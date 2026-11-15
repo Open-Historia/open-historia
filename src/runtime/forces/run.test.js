@@ -187,8 +187,8 @@ test("troops based in a country's land take it from inside the day war breaks ou
   for (let day = 0; day < 5; day += 1) run.step();
   assert.equal(run.holders.holder(world.region(0, 2)), "Borduria");
   assert.equal(run.incidents.length, 0, "guests are no trespassers");
-  for (let day = 5; day < 12; day += 1) run.step();
-  assert.equal(run.holders.holder(world.region(0, 2)), "Aland");
+  const fell = firstDay(run, 12, () => run.holders.holder(world.region(0, 2)) === "Aland");
+  assert.ok(fell >= 0, "the region they stood in is theirs within days");
   assert.equal(run.holders.holder(world.region(0, 1)), "Borduria", "the region between is still Borduria's: the blow fell from inside");
 });
 
@@ -261,8 +261,8 @@ test("a fortified line bars an enemy until it is breached, and only at the breac
   const world = worldOf({ layout: ["ABB"], legend, wars: atWar });
   world.fortifications = [lineAcross(world, 5)];
   const troop = world.stand("Aland", 0, 0);
-  // Only moving, and told not to fight: it comes up to the line and stops.
-  world.order({ owner: "Aland", kind: "move", units: [troop.id], to: world.place(0, 2), engage: false });
+  // Only moving, at ease: it comes up to the line and stops.
+  world.order({ owner: "Aland", kind: "move", units: [troop.id], to: world.place(0, 2) });
   const result = world.run(40);
   assert.ok(result.at(troop.id).lng < world.place(0, 1)[0] - 0.05, "it never crossed");
   assert.deepEqual(result.fortifications[0].breaches, []);
@@ -282,7 +282,8 @@ test("an unmanned line falls in a share of the days it is told for; a manned one
       const garrison = world.stand("Borduria", 0, 1, { east: 0.05 });
       world.order({ owner: "Borduria", kind: "man", units: [garrison.id], line: "wall-1" });
     }
-    const troops = Array.from({ length: attackers }, (_, index) => world.stand("Aland", 0, 0, { east: 0.3, north: (index - (attackers - 1) / 2) * 0.02 }));
+    // (Attacking: they mean to pass, and assault what bars them.)
+    const troops = Array.from({ length: attackers }, (_, index) => world.stand("Aland", 0, 0, { east: 0.3, north: (index - (attackers - 1) / 2) * 0.02, mode: "attack" }));
     world.order({ owner: "Aland", kind: "move", units: troops.map((troop) => troop.id), to: world.place(0, 2) });
     const run = world.begin();
     return firstDay(run, days, () => run.lines[0].open.some((open) => open === 1));
@@ -370,6 +371,8 @@ test("by rail across its own country in days, on foot where there is none", () =
 test("an order knows what became of it, and a later order takes its formations", () => {
   const world = worldOf({ layout: ["AAA"], legend });
   const troops = [world.stand("Aland", 0, 0), world.stand("Aland", 0, 0, { north: 0.1 })];
+  const idle = world.stand("Aland", 0, 1);
+  const based = world.stand("Aland", 0, 1, { north: 0.2, mode: "station" });
   const first = world.order({ owner: "Aland", kind: "move", units: troops.map((troop) => troop.id), to: world.place(0, 2) });
   const second = world.order({ owner: "Aland", kind: "hold", units: [troops[1].id] });
   assert.equal(world.forces.orders.find((order) => order.id === first.id).state, "standing", "one of its formations still follows it");
@@ -377,8 +380,13 @@ test("an order knows what became of it, and a later order takes its formations",
   assert.equal(world.forces.orders.find((order) => order.id === first.id).state, "stopped");
   assert.match(world.forces.orders.find((order) => order.id === first.id).reason, /superseded/);
   const result = world.run(12);
-  assert.equal(result.at(troops[0].id).works, 2, "told to dig, it digs as deep as field works go");
-  assert.equal(result.at(troops[1].id).works, 1, "told only to hold, it scrapes what it can");
+  // To hold is to defend: both dig as deep as field works go. One at ease digs nothing; one stationed builds a base.
+  assert.equal(result.at(troops[0].id).works, 2);
+  assert.equal(result.at(troops[1].id).works, 2);
+  assert.equal(result.at(troops[1].id).mode, "defend");
+  assert.equal(result.at(idle.id).works, 0);
+  assert.equal(result.at(idle.id).mode, undefined, "at ease is not written into the record");
+  assert.equal(result.at(based.id).works, 3);
   assert.equal(result.order(second.id).state, "standing");
   assert.equal(result.order(third.id).state, "standing");
   // Ids are never used twice, whatever is removed.

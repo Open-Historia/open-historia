@@ -6,9 +6,13 @@
 //   - with the Select tool, a box dragged over the player's formations picks
 //     them out (Shift adds to what is picked; a click picks the one under it,
 //     or lets it go);
-//   - with a tool that gives an order (Move, Advance, Take, Attack, Fall back:
-//     warRoomStore.js FORCES_TOOLS), a click names the place the formations
-//     picked out are sent to. A drag moves the map and names nothing.
+//   - with a tool that gives an order (Move, Take, Fall back: warRoomStore.js
+//     FORCES_TOOLS), a click names the place the formations picked out are
+//     sent to. With Move a drag draws a line, from where it is pressed to
+//     where it is let go, and that is the line they are to form up along
+//     ("you should need to manually deploy them there", the owner, 2026-11-14:
+//     this is how a front is put together by hand). With the others a drag
+//     moves the map and names nothing.
 //
 // While a tool is in hand a sheet lies over the map and takes the pointer, so
 // the map does not pan under a box being dragged and a region is not opened by
@@ -62,8 +66,9 @@ const ForcesTools = () => {
   useEffect(() => {
     ownRef.current = own;
   }, [own]);
-  // The box being dragged, in px of the map: { x0, y0, x1, y1 }.
+  // The box being dragged, in px of the map: { x0, y0, x1, y1 }; and the line being drawn with Move, the same way.
   const [box, setBox] = useState(null);
+  const [line, setLine] = useState(null);
   const sheetRef = useRef(null);
 
   const mine = open && (tool === "select" || FORCES_TOOLS.includes(tool));
@@ -74,6 +79,7 @@ const ForcesTools = () => {
     const onKey = (event) => {
       if (event.key !== "Escape") return;
       setBox(null);
+      setLine(null);
       takeTool("pan");
     };
     window.addEventListener("keydown", onKey);
@@ -85,6 +91,8 @@ const ForcesTools = () => {
     const sheet = sheetRef.current;
     if (!mine || !sheet || !map) return undefined;
     const placing = tool !== "select";
+    // (Move draws: a drag is the line to form up along.)
+    const lining = tool === "move";
     let held = null;
     const at = (event) => {
       const bounds = sheet.getBoundingClientRect();
@@ -116,6 +124,11 @@ const ForcesTools = () => {
       if (!held || event.pointerId !== held.id) return;
       const point = at(event);
       held.moved += Math.abs(point[0] - held.last[0]) + Math.abs(point[1] - held.last[1]);
+      if (lining) {
+        held.last = point;
+        if (held.moved >= CLICK_PX) setLine({ x0: held.from[0], y0: held.from[1], x1: point[0], y1: point[1] });
+        return;
+      }
       if (placing) {
         // The place may be far off: dragging moves the map under the pointer, and only a click names it.
         try {
@@ -132,13 +145,17 @@ const ForcesTools = () => {
       const done = held;
       held = null;
       setBox(null);
+      setLine(null);
       const point = at(event);
       if (placing) {
-        if (done.moved >= CLICK_PX) return;
+        const dragged = done.moved >= CLICK_PX;
+        if (dragged && !lining) return;
         const place = map.unproject(point);
         const named = tool;
         takeTool("pan");
-        reportWarRoomWay(named, [[homeLng(place.lng), place.lat]], {});
+        // A click names one place; a line drawn with Move, its two ends.
+        const from = dragged ? map.unproject(done.from) : null;
+        reportWarRoomWay(named, from ? [[homeLng(from.lng), from.lat], [homeLng(place.lng), place.lat]] : [[homeLng(place.lng), place.lat]], {});
         return;
       }
       // (Read from the store now: the handlers are attached once a tool.)
@@ -163,6 +180,7 @@ const ForcesTools = () => {
       if (!held || event.pointerId !== held.id) return;
       held = null;
       setBox(null);
+      setLine(null);
     };
     // The wheel, and a right-button press, are handed to the map under the sheet (mapGestures.js passToMap).
     const wheel = (event) => {
@@ -193,6 +211,7 @@ const ForcesTools = () => {
       sheet.removeEventListener("contextmenu", menu);
       // A tool put down in the middle of a drag leaves nothing half drawn.
       setBox(null);
+      setLine(null);
     };
   }, [mine, map, tool]);
 
@@ -217,6 +236,14 @@ const ForcesTools = () => {
             strokeWidth="1.5"
             strokeDasharray="6 4"
           />
+        )}
+        {line && (
+          <g data-oh-forces-line="">
+            <line x1={line.x0} y1={line.y0} x2={line.x1} y2={line.y1} stroke="rgba(0, 0, 0, 0.55)" strokeWidth="6" strokeLinecap="round" />
+            <line x1={line.x0} y1={line.y0} x2={line.x1} y2={line.y1} stroke={ACCENT} strokeWidth="2.5" strokeLinecap="round" />
+            <circle cx={line.x0} cy={line.y0} r="4" fill={ACCENT} stroke="rgba(0, 0, 0, 0.55)" strokeWidth="1.5" />
+            <circle cx={line.x1} cy={line.y1} r="4" fill={ACCENT} stroke="rgba(0, 0, 0, 0.55)" strokeWidth="1.5" />
+          </g>
         )}
       </svg>
     </div>,

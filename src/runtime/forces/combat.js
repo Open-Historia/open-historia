@@ -5,10 +5,14 @@
 // are, and it is asked of each pair:
 //
 //   who fights     two formations whose owners are at war, in contact
-//                  (CONTACT_KM), fight when either means to: one sent to take
-//                  ground, to attack, or to move and fight what bars it. Two
-//                  that only hold stand and watch each other. Any number of
-//                  countries can be in one fight, each against its own enemies
+//                  (CONTACT_KM), fight when either means to: one that is
+//                  conquering or attacking (its mode: state.js). Two that
+//                  only hold stand and watch each other. One stopped at the
+//                  enemy's line (lines.js) fights the nearer of the two
+//                  formations that hold that stretch, however far off it
+//                  stands, and finds it the weaker the longer the stretch.
+//                  Any number of countries can be in one fight, each against
+//                  its own enemies
 //   how many       no more than FRONTAGE formations bear on one in a day: the
 //                  strongest do, the rest wait behind. A mass does not shorten
 //                  a fight past that
@@ -31,8 +35,9 @@
 // Pure, and runs in bare node.
 
 import { findRoute } from "./atlas.js";
-import { ASSAULT_LOSS_PER_LEVEL, ATTACK_STOP, BREAK_AT, CONTACT_KM, DEFENDER_EDGE, FRONTAGE, KIND_ATTACK, KIND_DEFENCE, LOSS_PER_DAY, LUCK, PURSUIT_SHARE, STARVED_ATTACK, STARVED_DEFENCE, STRAIT_ATTACK, TERRAIN_DEFENCE_PER_LEVEL, TIRED_LEAST, TIRED_PER_FIGHT } from "./constants.js";
+import { ASSAULT_LOSS_PER_LEVEL, ATTACK_STOP, BREAK_AT, CONTACT_KM, DEFENDER_EDGE, FRONTAGE, KIND_ATTACK, KIND_DEFENCE, LINE_FULL_KM, LOSS_PER_DAY, LUCK, PURSUIT_SHARE, STARVED_ATTACK, STARVED_DEFENCE, STRAIT_ATTACK, TERRAIN_DEFENCE_PER_LEVEL, THIN_LEAST, TIRED_LEAST, TIRED_PER_FIGHT } from "./constants.js";
 import { drawFrom, kmBetween } from "./globe.js";
+import { DRIVE_TILT } from "./tilt.js";
 import { stockFactor } from "./supply.js";
 import { wearLines, worksDefence } from "./works.js";
 
@@ -45,15 +50,22 @@ export const defenceOf = (run, troop, standing) => {
   const base = troop.toughness * (KIND_DEFENCE[troop.kind] ?? 1) * stockFactor(troop, STARVED_DEFENCE);
   if (!standing) return base;
   const ground = troop.region >= 0 ? 1 + TERRAIN_DEFENCE_PER_LEVEL * run.terrain[troop.region] : 1;
-  return base * DEFENDER_EDGE * worksDefence(Math.max(troop.works, troop.lineLevel)) * ground;
+  // (Troops at ease are caught as they are: the ground helps them, a defender's readiness does not.)
+  const ready = troop.mode === "ease" ? 1 : DEFENDER_EDGE;
+  return base * ready * worksDefence(Math.max(troop.works, troop.lineLevel)) * ground;
 };
 
-// Whether a formation means to fight one it is in contact with.
-const presses = (troop) => {
-  if (troop.gone || troop.out || troop.stock <= 0 || troop.strength < ATTACK_STOP) return false;
-  const kind = troop.task.kind;
-  return kind === "take" || kind === "hunt" || (kind === "go" && troop.task.engage);
+// Whether a formation means to fight one it is in contact with: it is conquering or attacking, and not breaking off.
+export const presses = (troop) => {
+  if (troop.gone || troop.out || troop.task.kind === "back") return false;
+  // (Worn down or out of supply it presses no fight, unless the story has sent it: director.js.)
+  if ((troop.stock <= 0 || troop.strength < ATTACK_STOP) && !troop.drive) return false;
+  return troop.mode === "conquer" || troop.mode === "attack";
 };
+
+// What a formation holding a stretch of line is worth where the line is struck: all of itself on a stretch
+// it can hold in full, less the longer the stretch is.
+export const thinOf = (era, km) => Math.max(THIN_LEAST, Math.min(1, LINE_FULL_KM[era] / Math.max(1, km)));
 
 // Where a broken formation makes for: the nearest ground its own side holds
 // and supplies that it can get to without crossing the enemy's. null where
@@ -105,9 +117,9 @@ export const fightDay = (run) => {
   }
   // Every pair in contact of which one means to fight. `a` comes before `b` in the list.
   const pairs = [];
-  const add = (a, b, aWants, bWants) => {
+  const add = (a, b, aWants, bWants, thin = null) => {
     if (!aWants && !bWants) return;
-    pairs.push({ a, b, aWants, bWants });
+    pairs.push({ a, b, aWants, bWants, thin });
   };
   for (const troop of run.troops) {
     if (troop.gone || troop.region < 0) continue;
@@ -119,8 +131,22 @@ export const fightDay = (run) => {
       }
     }
   }
-  // One assaulting a stretch of a line fights whoever mans it, however far along it they stand.
   const known = new Set(pairs.map((pair) => pair.a.at * 65536 + pair.b.at));
+  // One stopped at the enemy's line fights the nearer of the two that hold that stretch of it, who is the
+  // thinner there the longer the stretch.
+  for (const troop of run.troops) {
+    const bar = troop.barred;
+    if (troop.gone || !bar || !presses(troop)) continue;
+    const holder = bar.holder;
+    if (holder.gone || holder.out || !relations.hostile(troop.owner, holder.owner)) continue;
+    const first = troop.at < holder.at ? troop : holder;
+    const second = first === troop ? holder : troop;
+    const key = first.at * 65536 + second.at;
+    if (known.has(key)) continue;
+    known.add(key);
+    add(first, second, first === troop || presses(holder), second === troop || presses(holder), { of: holder, share: thinOf(run.era, bar.link.km) });
+  }
+  // One assaulting a stretch of a fortified line fights whoever mans it, however far along it they stand.
   for (const troop of run.troops) {
     if (troop.gone || !troop.wall || !presses(troop) || troop.wall.line.open[troop.wall.stretch]) continue;
     troop.wall.line.assault[troop.wall.stretch].push(troop);
@@ -155,19 +181,24 @@ export const fightDay = (run) => {
     pair.b.pairs += 1;
   }
   const date = run.dateOf(run.day);
-  const strike = (from, upon, fromWants, uponWants) => {
+  const strike = (from, upon, fromWants, uponWants, thin) => {
     // One falling back gives nothing; one harrying it takes a share of a day's toll.
     if (from.out) return 0;
     let weight = (attackOf(from) / from.pairs) * LOSS_PER_DAY;
     if (upon.out) weight *= PURSUIT_SHARE;
     if (fromWants && from.region !== upon.region && from.region >= 0 && upon.region >= 0 && atlas.linkOf(from.region, upon.region)?.kind === "strait") weight *= STRAIT_ATTACK;
+    // (Where the line was struck between two of its formations, the one that answers for that stretch is spread along it.)
+    if (thin && thin.of === from) weight *= thin.share;
+    // What the story has said is to happen: its troops strike the harder and are struck the less (director.js).
+    if (from.drive && !upon.drive) weight *= DRIVE_TILT;
+    else if (upon.drive && !from.drive) weight /= DRIVE_TILT;
     const fortune = 1 + LUCK * (2 * drawFrom(`${run.seed}|${date}|${from.id}|${upon.id}`) - 1);
-    return (weight * fortune) / defenceOf(run, upon, !uponWants && !upon.out);
+    return (weight * fortune) / (defenceOf(run, upon, !uponWants && !upon.out) * (thin && thin.of === upon ? thin.share : 1));
   };
   const toll = new Map();
   for (const pair of live) {
-    const onB = strike(pair.a, pair.b, pair.aWants, pair.bWants);
-    const onA = strike(pair.b, pair.a, pair.bWants, pair.aWants);
+    const onB = strike(pair.a, pair.b, pair.aWants, pair.bWants, pair.thin);
+    const onA = strike(pair.b, pair.a, pair.bWants, pair.aWants, pair.thin);
     toll.set(pair.b, (toll.get(pair.b) ?? 0) + onB);
     toll.set(pair.a, (toll.get(pair.a) ?? 0) + onA);
     pair.a.fought = true;

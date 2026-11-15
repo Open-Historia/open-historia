@@ -16,7 +16,10 @@
 //                  the harbour nearest where it was sent, on a friend's coast
 //                  or an enemy's. At sea it fights nobody and is fed by its ships
 //   what stops it  an enemy formation: nobody walks past one. It halts in
-//                  contact, and fights if either means to (combat.js). And a
+//                  contact, and fights if either means to (combat.js). The
+//                  enemy's line: nobody walks between two of his formations
+//                  that are linked (lines.js); it halts before the line and,
+//                  if it means to pass, fights the nearer of the two. And a
 //                  standing stretch of an enemy's fortified line: it halts
 //                  before it and, if it means to pass, assaults it (works.js)
 //
@@ -25,8 +28,9 @@
 // Pure, and runs in bare node.
 
 import { findRoute } from "./atlas.js";
-import { ADVANCE_KM, ARRIVED_KM, CONTACT_KM, FORCED_PACE, MARCH_KM, RAIL_KM, SEALIFT_KM, STARVED_PACE, TERRAIN_BARRED_LEVEL, TERRAIN_SLOW_PER_LEVEL, TIRED_LEAST } from "./constants.js";
+import { ADVANCE_KM, ARRIVED_KM, CONTACT_KM, FORCED_PACE, MARCH_KM, RAIL_KM, SEALIFT_KM, STARVED_PACE, TERRAIN_BARRED_LEVEL, TERRAIN_SLOW_PER_LEVEL, TIRED_LEAST, UNOPPOSED_PACE } from "./constants.js";
 import { kmBetween, pointBetween } from "./globe.js";
+import { lineAcross } from "./lines.js";
 import { harboursOf, nearestHarbour, seaWay } from "./sealanes.js";
 import { stockFactor } from "./supply.js";
 import { barrierBetween } from "./works.js";
@@ -107,14 +111,18 @@ export const paceIn = (run, troop, region, own = -1) => {
     const danger = run.danger.get(troop.key)?.[region] === 1;
     if (!friendly || danger) {
       // No supply left: back and sideways, never forward onto the enemy's ground.
-      if (!friendly && troop.stock <= 0 && troop.task.kind !== "back") return 0;
-      base = ADVANCE_KM[kind][era];
+      if (!friendly && troop.stock <= 0 && troop.task.kind !== "back" && !troop.drive) return 0;
+      // With the enemy about it feels its way forward; over ground of his that he has left empty it goes as
+      // fast as it can keep its order.
+      base = danger ? ADVANCE_KM[kind][era] : Math.max(ADVANCE_KM[kind][era], MARCH_KM[kind][era] * UNOPPOSED_PACE);
     } else if (RAIL_KM[era] > 0 && level[region] >= 1 && ADVANCE_KM[kind][era] > 0 && relations.together(troop.owner, holders.holder(region))) base = RAIL_KM[era];
     else base = MARCH_KM[kind][era];
   }
   const forced = troop.task.forced && base !== RAIL_KM[era] ? FORCED_PACE : 1;
   const ground = region >= 0 ? 1 / (1 + TERRAIN_SLOW_PER_LEVEL * run.terrain[region]) : 1;
-  return base * troop.speed * forced * ground * stockFactor(troop, STARVED_PACE) * tiredFactor(troop);
+  const pace = base * troop.speed * forced * ground * stockFactor(troop, STARVED_PACE) * tiredFactor(troop);
+  // (Sent by the story to be somewhere by a date, it is hurried enough to be there: director.js.)
+  return troop.drive ? Math.max(pace, troop.drive.pace) : pace;
 };
 
 // The enemy formations a place is in contact with: those within CONTACT_KM that are standing their ground.
@@ -240,6 +248,7 @@ const marchOne = (run, troop) => {
   const { measure } = atlas;
   const { task } = troop;
   troop.pinned = false;
+  troop.barred = null;
   troop.stuck = "";
   troop.forced = task.forced;
   const afloat = troop.region < 0;
@@ -294,6 +303,14 @@ const marchOne = (run, troop) => {
           halted = true;
           break;
         }
+      }
+      // The enemy's line across its way: it halts before it, in contact with the nearer of the two that hold it.
+      const bar = watch ? lineAcross(run, troop, [troop.lng, troop.lat], next) : null;
+      if (bar) {
+        troop.barred = bar;
+        troop.pinned = true;
+        halted = true;
+        break;
       }
       troop.lng = next[0];
       troop.lat = next[1];

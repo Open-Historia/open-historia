@@ -10,14 +10,15 @@
 // done ON the map is beside the map, and the drawer across the screen keeps
 // what is read. Its look is the game's own (warRoomLook.js).
 //
-// The keys are the forces engine's (runtime/forces/): a formation goes where
-// it is sent and takes ground only when it is ordered to.
+// The keys are the forces engine's (runtime/forces/). "there shuld be modes based on the general thing the
+// troops are doing like conquor to take territory, station to build a base and stay there" (the owner,
+// 2026-11-15): what a formation does is its mode, and where it goes is an order.
 //
-//   Select, Move            pick formations out; send them somewhere (no ground is taken on the way)
-//   Advance, Take, Attack   push to a place taking the ground crossed; take the whole of a region;
-//                           seek the enemy's troops and fight them (no ground is taken)
-//   Dig in, Hold            where they stand
-//   Fall back, Release      break off to a place; leave whatever order they are under
+//   Select, Move            pick formations out; send them to a place, or draw the line they are to form up along
+//   At ease, Station,       the mode of the formations picked out (runtime/forces/state.js MODES). The key of the
+//   Defend, Attack, Conquer mode they are all in is lit. Only conquering takes ground
+//   Take, Fall back,        go through a region and take the whole of it; break off to a place; leave whatever
+//   Release                 order they are under
 //   Call up, Army           more formations raised at home; an army made of those picked out
 //   Aircraft                the plate that sends an air unit to strike (warRoomAircraft.jsx)
 //   Fortify, Fleets, Supply a line drawn to be built; the fleets' plate; the supply lines shaded on the map
@@ -30,12 +31,21 @@ import { setWarRoom } from "../Map/warRoomStore.js";
 import { SAFE_BOTTOM, SAFE_LEFT } from "../../runtime/mobileUi.js";
 import { ADVISOR_SLIDE } from "./advisorSlide.js";
 import { ALARM, BONE, BONE_FAINT, BONE_SOFT, RED, RED_BRIGHT, STEEL, linkStyle, plateStyle, stencilStyle } from "./warRoomLook.js";
-import { AdvanceIcon, AircraftIcon, DeployIcon, DigInIcon, FallBackIcon, FleetIcon, FortifyIcon, HoldIcon, Icon, RAIL_WIDTH, ReleaseIcon, RouteIcon, SelectIcon, SupplyIcon } from "./warRoomRail.jsx";
+import { AircraftIcon, DeployIcon, FallBackIcon, FleetIcon, FortifyIcon, HoldIcon, Icon, RAIL_WIDTH, ReleaseIcon, RouteIcon, SelectIcon, SupplyIcon } from "./warRoomRail.jsx";
 
 const KEY_SIZE = "3.05rem";
+// A key is as tall as it is wide where the screen has the height for all of them, and lower where it has not:
+// every key is in sight on a laptop's screen, and none has to be found by scrolling a rail with no scroll bar.
+const KEY_HEIGHT = `clamp(2.2rem, calc((100vh - 19.5rem) / 16), ${KEY_SIZE})`;
 
 // A flag planted.
-const TakeIcon = () => <Icon><path d="M6 21V4" /><path d="M6 5h11l-2.4 3.5L17 12H6" /></Icon>;
+const ConquerIcon = () => <Icon><path d="M6 21V4" /><path d="M6 5h11l-2.4 3.5L17 12H6" /></Icon>;
+// A piece of the map with a flag in it.
+const TakeIcon = () => <Icon><path d="M4 9l5-5 8 1.5 3 6.5-3.5 7-8.5 1-4-6.5z" /><path d="M11 15V8.5h4.5l-1.2 1.6 1.2 1.6H11" /></Icon>;
+// Arms piled: a rest.
+const EaseIcon = () => <Icon><path d="M7 20l5-15 5 15" /><path d="M9 20l6.5-13M15 20L8.5 7" /></Icon>;
+// A base: a hut under its flag.
+const StationIcon = () => <Icon><path d="M4 20v-8l6-4 6 4v8z" /><path d="M8.5 20v-4.5h3V20" /><path d="M19 20V5h-4v3h4" /></Icon>;
 // Crossed blades.
 const AttackIcon = () => <Icon><path d="M5 4l12.5 12.5M16 19l3-3M18.2 17.8l2 2" /><path d="M19 4L6.5 16.5M8 19l-3-3M5.8 17.8l-2 2" /></Icon>;
 // Chevrons of rank.
@@ -58,7 +68,7 @@ const keyLook = (on, disabled) => ({
   fontSize: "0.5rem",
   fontWeight: 700,
   gap: "0.16rem",
-  height: KEY_SIZE,
+  height: KEY_HEIGHT,
   justifyContent: "center",
   letterSpacing: "0.03em",
   lineHeight: 1,
@@ -101,7 +111,8 @@ const plateBeside = (isMobile) => ({
 //   locked       nothing can be ordered now (a turn is running, or a write is on its way)
 //   turnRunning  it is a turn that is running
 //   notice       what the last order was refused for
-//   onTool(tool) a tool taken up, or put down; onOrder(kind), an order that needs no place ("dig", "hold")
+//   onTool(tool) a tool taken up, or put down
+//   mode         the mode the formations picked out are all in ("" where they are in several); onMode(mode), they are put in one
 //   onRelease    the formations picked out leave their order; onClear, nothing is picked out any more
 //   plate        the plate out beside the rail: "callup", "army", "" (the panel's)
 //   onPlate(name)   that plate put out, or away
@@ -114,7 +125,7 @@ const plateBeside = (isMobile) => ({
 //   supply       the map shades the supply lines; onSupply, shown or not; unlaid, how many regions of the player's
 //                ground have no line laid in full
 //   foot         how much of the screen's foot the drawer covers, in px (a phone's folded drawer)
-const ForcesRail = ({ shown, top, isMobile, tool, picked, locked, turnRunning, notice, onTool, onOrder, onRelease, onClear, plate = "", onPlate = () => {}, canFortify = false, drafted = false, navies = true, fleets = 0, fleetsOut = false, onFleets = () => {}, station = "", aircraft = true, wings = 0, aircraftOut = false, onAircraft = () => {}, supply = false, onSupply = () => {}, unlaid = 0, foot = 0 }) => {
+const ForcesRail = ({ shown, top, isMobile, tool, picked, locked, turnRunning, notice, onTool, mode = "", onMode = () => {}, onRelease, onClear, plate = "", onPlate = () => {}, canFortify = false, drafted = false, navies = true, fleets = 0, fleetsOut = false, onFleets = () => {}, station = "", aircraft = true, wings = 0, aircraftOut = false, onAircraft = () => {}, supply = false, onSupply = () => {}, unlaid = 0, foot = 0 }) => {
   const none = picked.length === 0;
   const drawing = tool !== "pan";
   // Tucked away against the edge, should the player want the map under it. It comes out again each time the room is opened.
@@ -196,13 +207,16 @@ const ForcesRail = ({ shown, top, isMobile, tool, picked, locked, turnRunning, n
           }}
         >{picked.length}</div>
         <RailKey label="Select" title="Select formations: drag a box round them on the map" on={tool === "select"} disabled={locked} onClick={() => onTool("select")}><SelectIcon /></RailKey>
-        <RailKey label="Move" title="Move: send the formations picked out to a place. They take no ground on the way" on={tool === "move"} disabled={locked || none} onClick={() => onTool("move")}><RouteIcon /></RailKey>
+        <RailKey label="Move" title="Move: click the place the formations picked out are to go to, or draw the line they are to form up along" on={tool === "move"} disabled={locked || none} onClick={() => onTool("move")}><RouteIcon /></RailKey>
         <Rule />
-        <RailKey label="Advance" title="Advance: the formations picked out push to a place, taking the ground they cross" on={tool === "advance"} disabled={locked || none} onClick={() => onTool("advance")}><AdvanceIcon /></RailKey>
-        <RailKey label="Take" title="Take: the formations picked out take the whole of a region" on={tool === "take"} disabled={locked || none} onClick={() => onTool("take")}><TakeIcon /></RailKey>
-        <RailKey label="Attack" title="Attack: the formations picked out seek the enemy's troops and fight them. No ground is taken" on={tool === "attack"} disabled={locked || none} onClick={() => onTool("attack")}><AttackIcon /></RailKey>
-        <RailKey label="Dig in" title="Dig in: these formations entrench where they stand" disabled={locked || none} onClick={() => onOrder("dig")}><DigInIcon /></RailKey>
-        <RailKey label="Hold" title="Hold: these formations keep their ground and fight what comes" disabled={locked || none} onClick={() => onOrder("hold")}><HoldIcon /></RailKey>
+        {/* What they do, wherever they are: the key of the mode they are all in is lit. */}
+        <RailKey label="At ease" title="At ease: these formations take no ground, start no fight and hold no line" on={mode === "ease"} disabled={locked || none} onClick={() => onMode("ease")}><EaseIcon /></RailKey>
+        <RailKey label="Station" title="Station: these formations build a base where they stand, or where they are sent, and stay" on={mode === "station"} disabled={locked || none} onClick={() => onMode("station")}><StationIcon /></RailKey>
+        <RailKey label="Defend" title="Defend: these formations dig in, hold a line with those beside them and fight what comes" on={mode === "defend"} disabled={locked || none} onClick={() => onMode("defend")}><HoldIcon /></RailKey>
+        <RailKey label="Attack" title="Attack: these formations go for the enemy's troops and fight them. No ground is taken" on={mode === "attack"} disabled={locked || none} onClick={() => onMode("attack")}><AttackIcon /></RailKey>
+        <RailKey label="Conquer" title="Conquer: these formations take the ground they cover, and fight what bars their way" on={mode === "conquer"} disabled={locked || none} onClick={() => onMode("conquer")}><ConquerIcon /></RailKey>
+        <Rule />
+        <RailKey label="Take" title="Take: the formations picked out go through a region and take the whole of it" on={tool === "take"} disabled={locked || none} onClick={() => onTool("take")}><TakeIcon /></RailKey>
         <RailKey label="Fall back" title="Fall back: these formations break off and go to a place" on={tool === "fallback"} disabled={locked || none} onClick={() => onTool("fallback")}><FallBackIcon /></RailKey>
         <RailKey label="Release" title="Release: these formations leave the order they are under" disabled={locked || none} onClick={onRelease}><ReleaseIcon /></RailKey>
         <Rule />
@@ -269,10 +283,8 @@ const ForcesRail = ({ shown, top, isMobile, tool, picked, locked, turnRunning, n
         >
           {turnRunning && <>A turn is being resolved. Orders are taken once it has landed.</>}
           {!turnRunning && tool === "select" && <>Drag a box round your formations on the map. Hold Shift to add to those picked.{picked.length > 0 && <> {picked.length} picked out.</>}</>}
-          {!turnRunning && tool === "move" && <>Click the place the {picked.length} picked out are to go. They take no ground on the way. Drag to move the map.</>}
-          {!turnRunning && tool === "advance" && <>Click the place the {picked.length} picked out are to push to. They take the ground they cross. Drag to move the map.</>}
+          {!turnRunning && tool === "move" && <>Click the place the {picked.length} picked out are to go to, or draw the line they are to form up along.</>}
           {!turnRunning && tool === "take" && <>Click the region the {picked.length} picked out are to take the whole of. Drag to move the map.</>}
-          {!turnRunning && tool === "attack" && <>Click where the {picked.length} picked out are to seek the enemy and fight. No ground is taken. Drag to move the map.</>}
           {!turnRunning && tool === "fallback" && <>Click the place the {picked.length} picked out are to fall back to. Drag to move the map.</>}
           {!turnRunning && tool === "fortify" && <>Draw the fortified line on the map. You choose how strong it is to be once it is drawn.</>}
           {!turnRunning && tool === "aircraft" && <>Click what the air unit is to strike. Its bombs fall inside the ring. Drag to move the map.</>}

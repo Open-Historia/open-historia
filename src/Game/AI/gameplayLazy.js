@@ -186,6 +186,10 @@ export const warRoomTransportWays = async (...args) => (await gameplay()).warRoo
 export const forcesSettingNow = async (...args) => (await gameplay()).forcesSettingNow(...args);
 export const maybeBeginForces = async (...args) => (inSharedGame() ? null : (await gameplay()).maybeBeginForces(...args));
 export const forcesRehearse = hostOnly(async (...args) => (await gameplay()).forcesRehearse(...args));
+// The general of one of the player's armies, spoken to in the war room (gameplay.js askArmyGeneral): one request
+// for one thing said, made on this page with the player's own model, in a shared game too. Nothing is written by
+// it: the orders in his answer are sent as the war room sends its own.
+export const askArmyGeneral = async (...args) => (await gameplay()).askArmyGeneral(...args);
 // The war room: what its fortified lines and fleets are held to on the map
 // (where the sea is, whose the ground). Read from the map, with no request made
 // and nothing written.

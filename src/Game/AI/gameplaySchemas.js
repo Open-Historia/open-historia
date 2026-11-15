@@ -24,6 +24,7 @@ import { CANON_KINDS } from "../../runtime/historyTiers.js";
 import { SOCIAL_POST_REACH } from "../../runtime/socialFeed.js";
 import { SAID_MARKER_FAMILIES } from "../../runtime/markerFamily.js";
 import { markerOpKind } from "../../runtime/markerOps.js";
+import { GENERAL_GIVES, GENERAL_MODES, GENERAL_WHATS } from "./armyGeneral.js";
 const textSchema = (description) => ({
   type: "string",
   description,
@@ -3789,6 +3790,53 @@ const ROSTRA_FEED_SCHEMA = {
   additionalProperties: false,
 };
 
+// An army's general (GameUI/forcesGeneral.jsx, armyGeneral.js): what he says to
+// the player, whether he is giving orders now, and the orders. Every name in an
+// order is one the briefing gave him (runtime/forces/briefing.js) and is looked
+// up exactly; an order is flat, and its list carries no count (Gemini refuses a
+// bound on a list of objects). The contract that is SENT asks for every field
+// and holds `what`, `mode` and `gives` to their closed sets; the one an answer
+// is READ by takes any text there, so that a word outside a set costs that one
+// order, said under his answer, and never the answer (armyGeneral.js
+// readGeneralAnswer).
+const armyGeneralSchema = (sent) => ({
+  type: "object",
+  description: "What the general says to the commander, whether he gives orders now, and the orders.",
+  properties: {
+    say: textSchema("What the general says to the commander, in his own voice and in the first person."),
+    gives: sent
+      ? { type: "string", enum: [...GENERAL_GIVES], description: "Whether he is giving orders to his formations now, or only answering, reporting or asking. With no orders, the list of orders is empty." }
+      : textSchema("Whether he is giving orders now."),
+    orders: {
+      type: "array",
+      description: "The orders he gives now, one entry for each thing his formations are to do. Empty when he gives none.",
+      items: {
+        type: "object",
+        properties: {
+          what: sent
+            ? { type: "string", enum: [...GENERAL_WHATS], description: "The order, or a change of mode and nothing else." }
+            : textSchema("The order."),
+          who: stringArraySchema("The formations it is for, each by its label exactly as the briefing lists it, or the one word ALL for the whole army."),
+          place: textSchema("A town or a region, exactly as the briefing lists it: where to move, to hold or to fall back to, or the place to attack round. Blank where the order has none."),
+          placeTo: textSchema("The other end of a line, written the same way, for formations that are to form up or to hold along the line from the place to it. Blank otherwise."),
+          regions: stringArraySchema("The regions to take, or to attack the enemy in, each exactly as the briefing lists it. Empty otherwise."),
+          target: textSchema("The enemy country whose formations to attack, exactly as the briefing lists it. Blank otherwise."),
+          mode: sent
+            ? { type: "string", enum: [...GENERAL_MODES], description: "The mode to put them in with the order, or that their mode stays as it is." }
+            : textSchema("The mode to put them in with the order."),
+          withoutLeave: { type: "boolean", description: "true only when the commander has said in so many words to go onto the ground of a country that has not let his troops in." },
+        },
+        required: sent ? ["what", "who", "place", "placeTo", "regions", "target", "mode", "withoutLeave"] : ["what"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: sent ? ["say", "gives", "orders"] : ["say"],
+  additionalProperties: false,
+});
+const ARMY_GENERAL_SCHEMA = armyGeneralSchema(false);
+const ARMY_GENERAL_SENT_SCHEMA = armyGeneralSchema(true);
+
 // The war room (GameUI/warRoom.jsx): what the player's generals answer when he
 // speaks to them over a battlefield, the orders they took and, the first time,
 // what they are called. A general is named by his army ("1st Army"), never by
@@ -4166,6 +4214,7 @@ export const GAMEPLAY_SCHEMAS = Object.freeze({
   goalProgress: GOAL_PROGRESS_SCHEMA,
   placeFeed: PLACE_FEED_SCHEMA,
   rostraFeed: ROSTRA_FEED_SCHEMA,
+  armyGeneral: ARMY_GENERAL_SCHEMA,
   warRoom: WAR_ROOM_SCHEMA,
   actions: ACTIONS_SCHEMA,
   jumpForward: JUMP_ANSWER_CHECKED_SCHEMA,
@@ -4432,6 +4481,12 @@ export const ROSTRA_FEED_TOOL = makeTool(
   ROSTRA_FEED_SCHEMA,
 );
 
+export const ARMY_GENERAL_TOOL = makeTool(
+  "submit_general_reply",
+  "Submit what the general says to the commander, and the orders he gives his formations.",
+  ARMY_GENERAL_SENT_SCHEMA,
+);
+
 export const WAR_ROOM_TOOL = makeTool(
   "submit_war_room_reply",
   "Submit what the generals say to the commander, and the orders they have accepted.",
@@ -4445,6 +4500,7 @@ export const GAMEPLAY_TOOLS = Object.freeze({
   goalProgress: GOAL_PROGRESS_TOOL,
   placeFeed: PLACE_FEED_TOOL,
   rostraFeed: ROSTRA_FEED_TOOL,
+  armyGeneral: ARMY_GENERAL_TOOL,
   warRoom: WAR_ROOM_TOOL,
   actions: ACTIONS_TOOL,
   jumpForward: JUMP_FORWARD_TOOL,
@@ -5242,6 +5298,36 @@ const normalizePlaceFeedShape = (value) => {
   };
 };
 
+// A general's answer (armyGeneral.js) as its schema reads it: under a wrapper, with a list written as one
+// name, a field left out or one the contract does not have, it is still his answer. Nothing here decides
+// what a word means: a field is put in its shape, and what it says is read where the names are (readGeneralAnswer).
+const normalizeArmyGeneralShape = (value) => {
+  let source = value;
+  if (isPlainRecord(value) && typeof value.say !== "string") {
+    for (const wrapper of ["result", "output", "payload", "data", "reply", "answer"]) {
+      if (isPlainRecord(value[wrapper]) && typeof value[wrapper].say === "string") {
+        source = value[wrapper];
+        break;
+      }
+    }
+  }
+  if (!isPlainRecord(source)) return value;
+  const words = (entry) => String(entry ?? "").trim();
+  const names = (entry) => (Array.isArray(entry) ? entry : typeof entry === "string" ? [entry] : []).map(words).filter(Boolean);
+  const orders = (Array.isArray(source.orders) ? source.orders : []).filter(isPlainRecord).map((order) => ({
+    what: words(order.what),
+    who: names(order.who),
+    place: words(order.place),
+    placeTo: words(order.placeTo),
+    regions: names(order.regions),
+    target: words(order.target),
+    mode: words(order.mode),
+    withoutLeave: order.withoutLeave === true,
+  }));
+  // (An answer that lists orders and does not say whether it gives them gives them: nothing in it says otherwise.)
+  return { say: typeof source.say === "string" ? source.say : "", gives: words(source.gives) || (orders.length > 0 ? "orders" : "no orders"), orders };
+};
+
 const normalizeCountryStatSheetShape = (value) => {
   if (!isPlainRecord(value)) return value;
   const version = Number(value.statsSchemaVersion);
@@ -5311,6 +5397,7 @@ export const normalizeGameplayPayload = (taskKey, value) => {
   if (taskKey === "idleDiplomacy") return normalizeIdleDiplomacyShape(value);
   if (taskKey === "projects") return normalizeProjectsShape(value);
   if (taskKey === "placeFeed") return normalizePlaceFeedShape(value);
+  if (taskKey === "armyGeneral") return normalizeArmyGeneralShape(value);
   // The posts bare, or under the skip's own name, are still the posts.
   if (taskKey === "rostraFeed") {
     if (Array.isArray(value)) return { posts: value };

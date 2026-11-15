@@ -8,17 +8,19 @@
 //     v: 1,
 //     next        the number the next id is made from. Ids are never used twice.
 //     formations  [{ id, owner, kind, unitType, name, lng, lat, strength, stock,
-//                    tired, works, army, order, state, dry }]
+//                    tired, works, mode, army, order, state, dry }]
 //     armies      [{ id, owner, name, general }]: formations a commander keeps together
-//     orders      [{ id, owner, by, issued, kind, units, army, to, regions, line,
-//                    target, pace, engage, trespass, stand, state, reason, closed }]
+//     orders      [{ id, owner, by, issued, kind, units, army, to, path, bearing, regions,
+//                    line, target, pace, trespass, stand, state, reason, closed }]
 //     lines       { regionId: 0..1 }: how far its holder's supply line is laid
 //                 through a region, for every region where it is not laid in full
 //     clock       the day the engine has reached in all, counted from its first
-//     claims      { regionId: [[owner, lngA, latA, lngB, latB, km, day], ...] }:
+//     claims      { regionId: [[owner, lngA, latA, lngB, latB, km, day, ...], ...] }:
 //                 the ground taken inside each region, as bands (ground.js): the
 //                 way a formation went on a day, how far to each side of it it
-//                 took, whose it is and the day. The newest over a place holds it
+//                 took, whose it is and the day; where a line of formations swept
+//                 ground, the further corners of what it swept follow the day
+//                 (lng, lat each). The newest over a place holds it
 //     callups     [{ owner, since, want, raised }]: formations a country is calling
 //                 up, since when, how many in all and how many have come
 //     mustered    [name, ...]: who has been given the army it keeps in peace
@@ -32,40 +34,76 @@
 //   strength   0 to 100
 //   stock      the days of supply it carries
 //   tired      0 (fresh) to 1
-//   works      the field works it has dug where it stands, 0 to FIELD_WORKS_MOST
-//   spread     how far round it the ground it has taken reaches while it stands, in kilometres (taking.js)
+//   works      the works it has dug where it stands, 0 to BASE_WORKS_MOST
+//   mode       the general thing it is doing (MODES below). Left out of the
+//              record where it is at ease
 //   army       the id of the army it is in, or ""
 //   order      the id of the order it is under, or ""
 //   state      what it was doing when the engine last ran: ready, moving,
 //              fighting, falling-back, cut-off, at-sea
 //   dry        the days it has had no supply at all
 //
-// An order is given to formations by whoever commands them: the player in the
-// war room, the staff of a country nobody plays, or the story. It has a life:
-// standing (given), under-way, done, or stopped with the reason. Moving and
-// taking are different orders: only `take` changes who holds ground.
-//   move       go to a place; `engage` whether to fight what bars the way
-//   take       occupy these regions (clearing them of their defenders first)
-//   attack     seek and fight the enemy's formations (in these regions, or
-//              `target`'s wherever they are): no ground is taken
-//   hold       stand (at a place, or where it is) and fight what comes
-//   dig        stand and dig in as deep as field works go
+// "there shuld be modes based on the general thing the troops are doing like
+// conquor to take territory, station to build a base and stay there, and more
+// general modes so the engine knows how to know if the troops are taking
+// territory or peaceful" (the owner, 2026-11-15). A formation's mode is what
+// the engine goes by, wherever the formation is and whatever order it is under:
+//   ease      at ease: it goes where it is sent, takes nothing, starts no
+//             fight, digs nothing. It defends itself where it is attacked
+//   station   it builds a base where it stands (or where it is sent) and
+//             stays: dug in as deep as a base goes, rested and kept up to
+//             strength. In a friend's country that is a base abroad
+//   defend    it holds: digs field works, stands in the line with its
+//             neighbours, and fights what comes at it. It starts no fight
+//   attack    it goes for the enemy's formations and fights them. No ground is taken
+//   conquer   it takes the ground it covers, and fights what bars its way
+// Only a formation that is conquering changes who holds ground.
+//
+// An order says where, and is given to formations by whoever commands them:
+// the player in the war room, the staff of a country nobody plays, a general,
+// or the story. It has a life: standing (given), under-way, done, or stopped
+// with the reason.
+//   move       go to a place (`to`), or form up along a line (`path`)
+//   take       go through these regions and take all of them (conquering)
+//   attack     seek and fight the enemy's formations (in these regions, round
+//              a place, or `target`'s wherever they are)
+//   hold       stand (at a place, along a line, or where it is)
+//   dig        the same
 //   man        man a fortified line
 //   withdraw   break off and go to a place
+// An order that only makes sense in one mode puts its formations in it
+// (modeForOrder): to take is to conquer, to attack is to attack, to hold is to defend.
 //
 // Pure, and runs in bare node.
 
-import { ARMIES_MOST, FIELD_WORKS_MOST, FORMATIONS_MOST, FULL_STRENGTH, LAND_KINDS, ORDERS_MOST } from "./constants.js";
+import { ARMIES_MOST, BASE_WORKS_MOST, FORMATIONS_MOST, FULL_STRENGTH, LAND_KINDS, ORDERS_MOST } from "./constants.js";
 
 export const FORCES_VERSION = 1;
+export const MODES = Object.freeze(["ease", "station", "defend", "attack", "conquer"]);
+export const modeOf = (formation) => (MODES.includes(formation?.mode) ? formation.mode : "ease");
+// The mode an order of a kind puts a formation in, from the one it is in.
+export const modeForOrder = (kind, mode) => {
+  if (kind === "take") return "conquer";
+  if (kind === "attack") return mode === "conquer" ? "conquer" : "attack";
+  if (kind === "hold" || kind === "dig" || kind === "man") return mode === "station" ? "station" : "defend";
+  return mode;
+};
+// Whether a formation in a mode can stay under an order of a kind (one whose mode is changed leaves an order it no longer fits).
+export const modeFitsOrder = (mode, kind) => {
+  if (kind === "take") return mode === "conquer";
+  if (kind === "attack") return mode === "attack" || mode === "conquer";
+  return true;
+};
 export const ORDER_KINDS = Object.freeze(["move", "take", "attack", "hold", "dig", "man", "withdraw"]);
 export const ORDER_STATES = Object.freeze(["standing", "under-way", "done", "stopped"]);
-export const ORDER_GIVERS = Object.freeze(["player", "staff", "story"]);
+export const ORDER_GIVERS = Object.freeze(["player", "staff", "story", "general"]);
 export const FORMATION_STATES = Object.freeze(["ready", "moving", "fighting", "falling-back", "cut-off", "at-sea"]);
 // Closed orders are kept this long for the war room to show what became of them.
 export const CLOSED_ORDERS_KEPT = 60;
 const ORDER_UNITS_MOST = 600;
 const ORDER_REGIONS_MOST = 200;
+// The most points a line to form up along is kept with.
+export const PATH_POINTS_MOST = 32;
 
 const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const list = (value) => (Array.isArray(value) ? value : []);
@@ -75,10 +113,22 @@ const numberIn = (value, least, most, fallback) => {
   return Number.isFinite(number) ? (number < least ? least : number > most ? most : number) : fallback;
 };
 const round = (value, places) => Math.round(value * places) / places;
-const pointOf = (value) => {
+export const pointOf = (value) => {
   const lng = Number(Array.isArray(value) ? value[0] : value?.lng);
   const lat = Number(Array.isArray(value) ? value[1] : value?.lat);
   return Number.isFinite(lng) && Number.isFinite(lat) && lat >= -90 && lat <= 90 ? [round(lng, 1e5), round(lat, 1e5)] : null;
+};
+// A line drawn on the map: two points or more, each no place twice running. null where it is none.
+export const pathOf = (value) => {
+  const points = [];
+  for (const entry of list(value)) {
+    const point = pointOf(entry);
+    const last = points[points.length - 1];
+    if (!point || (last && last[0] === point[0] && last[1] === point[1])) continue;
+    points.push(point);
+    if (points.length >= PATH_POINTS_MOST) break;
+  }
+  return points.length >= 2 ? points : null;
 };
 
 // The records this file has itself read through their bounds: one of them is not read again (a world is
@@ -100,6 +150,7 @@ export const formationRecord = (value) => {
   const kind = LAND_KINDS.includes(value.kind) ? value.kind : "infantry";
   const strength = numberIn(value.strength, 0, FULL_STRENGTH, FULL_STRENGTH);
   if (!(strength > 0)) return null;
+  const mode = modeOf(value);
   return {
     id,
     owner,
@@ -111,8 +162,8 @@ export const formationRecord = (value) => {
     strength: round(strength, 100),
     stock: round(numberIn(value.stock, 0, 60, 0), 100),
     tired: round(numberIn(value.tired, 0, 1, 0), 1000),
-    works: round(numberIn(value.works, 0, FIELD_WORKS_MOST, 0), 100),
-    spread: round(numberIn(value.spread, 0, 200, 0), 10),
+    works: round(numberIn(value.works, 0, BASE_WORKS_MOST, 0), 100),
+    ...(mode !== "ease" ? { mode } : {}),
     army: clean(value.army, 40),
     order: clean(value.order, 40),
     state: FORMATION_STATES.includes(value.state) ? value.state : "ready",
@@ -135,6 +186,8 @@ export const orderRecord = (value) => {
   if (!id || !owner || !ORDER_KINDS.includes(value.kind)) return null;
   const units = [...new Set(list(value.units).map((unit) => clean(unit, 40)).filter(Boolean))].slice(0, ORDER_UNITS_MOST);
   const to = pointOf(value.to);
+  const path = pathOf(value.path);
+  const bearing = Number(value.bearing);
   const regions = [...new Set(list(value.regions).map((region) => clean(region)).filter(Boolean))].slice(0, ORDER_REGIONS_MOST);
   const state = ORDER_STATES.includes(value.state) ? value.state : "standing";
   return {
@@ -146,11 +199,14 @@ export const orderRecord = (value) => {
     units,
     army: clean(value.army, 40),
     ...(to ? { to } : {}),
+    // A line to form up along, in place of the one place.
+    ...(path ? { path } : {}),
+    // The way its formations face as they go (degrees from north): the engine's, kept so that a line keeps its order.
+    ...(Number.isFinite(bearing) ? { bearing: round(((bearing % 360) + 360) % 360, 10) } : {}),
     regions,
     line: clean(value.line, 64),
     target: clean(value.target),
     pace: value.pace === "forced" ? "forced" : "normal",
-    engage: value.engage !== false,
     trespass: value.trespass === true,
     stand: value.stand === true,
     state,
@@ -171,6 +227,8 @@ const linesOf = (value) => {
 
 // The bands of ground taken, a region's oldest first (ground.js reads them): what cannot be one is dropped.
 const CLAIMS_MOST = 120000;
+// How many corners a band may have beyond its first two.
+const CLAIM_CORNERS_MORE = 30;
 const claimsOf = (value) => {
   const out = {};
   let kept = 0;
@@ -183,7 +241,10 @@ const claimsOf = (value) => {
       const owner = clean(row?.[0]);
       const numbers = list(row).slice(1, 7).map(Number);
       if (!owner || numbers.length < 6 || !numbers.every(Number.isFinite) || !(numbers[4] > 0) || Math.abs(numbers[1]) > 90 || Math.abs(numbers[3]) > 90) continue;
-      bands.push([owner, round(numbers[0], 1e5), round(numbers[1], 1e5), round(numbers[2], 1e5), round(numbers[3], 1e5), round(numbers[4], 100), Math.max(0, Math.round(numbers[5]))]);
+      // (The further corners of a band that has more than two: whole pairs, a few at most.)
+      const more = list(row).slice(7, 7 + 2 * CLAIM_CORNERS_MORE).map(Number);
+      const corners = more.length >= 2 && more.length % 2 === 0 && more.every((value, at) => Number.isFinite(value) && (at % 2 === 0 || Math.abs(value) <= 90)) ? more.map((value) => round(value, 1e5)) : [];
+      bands.push([owner, round(numbers[0], 1e5), round(numbers[1], 1e5), round(numbers[2], 1e5), round(numbers[3], 1e5), round(numbers[4], 100), Math.max(0, Math.round(numbers[5])), ...corners]);
       kept += 1;
     }
     if (bands.length > 0) out[id] = bands;
@@ -311,7 +372,8 @@ export const withOrder = (forces, given, { date = "" } = {}) => {
   const order = orderRecord({ ...given, id: mint(next, "o"), units: mine.map((formation) => formation.id), issued: given?.issued || date, state: "standing", reason: "", closed: "" });
   if (!order) return [forces, null];
   const taken = new Set(order.units);
-  next.formations = forces.formations.map((formation) => (taken.has(formation.id) ? { ...formation, order: order.id } : formation));
+  // (Under it they are in the mode it calls for: to take is to conquer, to attack is to attack, to hold is to defend.)
+  next.formations = forces.formations.map((formation) => (taken.has(formation.id) ? formationRecord({ ...formation, order: order.id, mode: modeForOrder(order.kind, modeOf(formation)) }) : formation));
   const followed = new Set(next.formations.map((formation) => formation.order).filter(Boolean));
   next.orders = [
     ...forces.orders.map((other) => ((other.state === "standing" || other.state === "under-way") && !followed.has(other.id)

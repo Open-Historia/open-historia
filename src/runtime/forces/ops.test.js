@@ -22,7 +22,7 @@ test("an op is cut to its own fields and sizes before a word of it is used", () 
   assert.equal(cleanForcesOp({ op: "order", kind: "teleport", units: ["f1"] }), null);
   assert.equal(cleanForcesOp({ op: "order", kind: "move", units: [] }), null, "an order is for somebody");
   assert.deepEqual(cleanForcesOp({ op: "order", kind: "move", units: ["f1", "f1", " f2 "], to: [10.5, 50.25], owner: "Borduria", extra: 1 }), {
-    op: "order", kind: "move", units: ["f1", "f2"], to: [10.5, 50.25], regions: [], line: "", target: "", pace: "normal", engage: true, trespass: false,
+    op: "order", kind: "move", units: ["f1", "f2"], to: [10.5, 50.25], regions: [], line: "", target: "", pace: "normal", trespass: false,
   });
   assert.equal(cleanForcesOp({ op: "order", kind: "move", units: ["f1"], to: [10, 95] }).to, undefined, "a place off the map is no place");
   assert.equal(cleanForcesOp({ op: "callup", count: 0 }), null);

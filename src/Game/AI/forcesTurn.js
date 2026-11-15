@@ -11,8 +11,12 @@
 //            towns, the lines and the hard ground are read from the world
 //            (forcesInput); what the story's own events and the war ledger do
 //            is laid out day by day (forcesMoments): a war begun, joined or
-//            ended, ground the story itself handed over, and how the story
-//            leans on a country's staff
+//            ended, how the story leans on a country's staff, and what the
+//            story says of the ground. "if the ai wants something to happen,
+//            the engine should make that happen" (the owner, 2026-11-15): a
+//            region the story puts in a country's hands on a date is the
+//            run's script (runtime/forces/director.js), told to it whole
+//            before its first day, and the armies are made to get there
 //   the run  a day at a time (runTurnForces), with the staff of every country
 //            nobody plays
 //   after    a region handed over in the world's records is put on the event
@@ -31,6 +35,7 @@ import { forceGroupDescription, normalizeGroupOp } from "../../runtime/groups.js
 import { unitFigures } from "../../runtime/unitTypes.js";
 import { FULL_STRENGTH, MEN_PER_FORMATION } from "../../runtime/forces/constants.js";
 import { armySizeOf } from "../../runtime/forces/muster.js";
+import { createCommander } from "../../runtime/forces/planner.js";
 import { createForcesRun } from "../../runtime/forces/run.js";
 import { createStaff } from "../../runtime/forces/staff.js";
 
@@ -71,7 +76,10 @@ export const forcesSpan = ({ fromDate, toDate, requestedDays = 0, events = [] } 
 };
 
 // What the story's events and the war ledger do during the period, by the day
-// each falls on: [{ day, wars? , holder?: { regionId, land?, group? }, posture?: { owner, posture } }].
+// each falls on: [{ day, wars?, holder?: { regionId, group }, script?: { regionId | from, land },
+// posture?: { owner, posture } }]. `script` is what the story says of whose land a region is (or, with
+// `from`, all the land a country holds): the run is told all of it before its first day and makes it so by
+// that day (runtime/forces/director.js). `holder` is a group's area, which is so from its day.
 //   events      the turn's events (those the engine wrote itself are left out)
 //   warsAfter   the wars as the ledger leaves them, where it changed them
 //   postures    [{ owner, posture, date? }]: how the story leans on a country's staff
@@ -100,12 +108,16 @@ export const forcesMoments = ({ events = [], warsBefore = [], warsAfter = null, 
     const day = Math.min(Math.max(0, days - 1), dayOf(event));
     const impacts = isRecord(event?.impacts) ? event.impacts : {};
     for (const op of list(impacts.regionControlOps)) {
-      if (op?.by === FORCES_MARK || fold(op?.op) !== "control" || op?.wholeCountry === true) continue;
-      if (clean(op?.regionId) && clean(op?.toCode)) moments.push({ day, holder: { regionId: clean(op.regionId), land: clean(op.toCode) } });
+      if (op?.by === FORCES_MARK || fold(op?.op) !== "control" || !clean(op?.toCode)) continue;
+      if (op?.wholeCountry === true) {
+        if (clean(op?.fromCode)) moments.push({ day, script: { from: clean(op.fromCode), land: clean(op.toCode) } });
+      } else if (clean(op?.regionId)) moments.push({ day, script: { regionId: clean(op.regionId), land: clean(op.toCode) } });
     }
     for (const transfer of list(impacts.regionTransfers)) {
-      if (transfer?.wholeCountry === true) continue;
-      if (clean(transfer?.regionId) && clean(transfer?.toCode)) moments.push({ day, holder: { regionId: clean(transfer.regionId), land: clean(transfer.toCode) } });
+      if (!clean(transfer?.toCode)) continue;
+      if (transfer?.wholeCountry === true) {
+        if (clean(transfer?.fromCode)) moments.push({ day, script: { from: clean(transfer.fromCode), land: clean(transfer.toCode) } });
+      } else if (clean(transfer?.regionId)) moments.push({ day, script: { regionId: clean(transfer.regionId), land: clean(transfer.toCode) } });
     }
     for (const raw of list(impacts.groupOps)) {
       const op = raw?.by === FORCES_MARK ? null : normalizeGroupOp(raw);
@@ -128,7 +140,10 @@ export const forcesMoments = ({ events = [], warsBefore = [], warsAfter = null, 
 //   access    (owner, host) => whether host lets owner's troops onto its ground
 //   seaOpen   (owner) => false where it is blockaded
 //   military  whether the scenario counts countries' own military figures (warSettings mechanics.military)
-export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, fromDate = "", requestedDays = 0, toDate = "", seed = "", era = 2, players = [], events = [], warsAfter = null, postures = [], access = null, seaOpen = null, military = true, terrainAreas = [] } = {}) => {
+//   script    more of what is to be so on which day, beside what the events say: [{ day, regionId | from, land }]
+//   command   who leads the countries nobody plays, as a staff's `command` (runtime/forces/staff.js): the
+//             commander, by what it has learnt, where none is given
+export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, fromDate = "", requestedDays = 0, toDate = "", seed = "", era = 2, players = [], events = [], warsAfter = null, postures = [], access = null, seaOpen = null, military = true, terrainAreas = [], script = [], command = null } = {}) => {
   const span = forcesSpan({ fromDate, toDate, requestedDays, events });
   const moments = forcesMoments({ events, warsBefore: world.wars, warsAfter, postures, fromDate, days: span.days, dayOf: span.dayOf });
   const byDay = new Map();
@@ -173,7 +188,11 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
       const share = military && militaryOf(owner).manpowerShare > 0 ? Math.max(MANPOWER_SHARE, militaryOf(owner).manpowerShare / 100) : MANPOWER_SHARE;
       return Math.max(0, people * share - (underArms.get(fold(owner)) ?? 0));
     },
-    staff: createStaff({ players, postureOf: (owner) => leaning.get(fold(owner)) ?? "attack" }),
+    players,
+    script: [...list(script), ...moments.filter((moment) => moment.script).map((moment) => ({ day: moment.day, ...moment.script }))],
+    // Every country nobody plays is led by the commander (runtime/forces/planner.js): it reads its war and
+    // decides, by what it has learnt, which way of fighting it calls for.
+    staff: createStaff({ players, postureOf: (owner) => leaning.get(fold(owner)) ?? "attack", command: typeof command === "function" ? command : createCommander() }),
     onDay: (run, day) => {
       for (const moment of byDay.get(day) ?? []) {
         if (moment.wars) run.setWars(moment.wars);

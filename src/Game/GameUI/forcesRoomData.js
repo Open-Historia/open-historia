@@ -8,6 +8,7 @@
 
 import { kmBetween } from "../../runtime/forces/globe.js";
 import { nameKey } from "../../runtime/forces/parties.js";
+import { modeOf } from "../../runtime/forces/state.js";
 
 const list = (value) => (Array.isArray(value) ? value : []);
 // A town names a place this near it.
@@ -89,7 +90,8 @@ export const ordersOf = (forces, player) => {
     if (order.state === "standing" || order.state === "under-way") {
       const ids = under.get(order.id) ?? [];
       if (ids.length > 0) standing.push({ ...order, ids, count: ids.length });
-    } else if (order.by === "player") ended.push(order);
+    // (What became of the player's own orders, and of those his generals gave for him: not of the staff's.)
+    } else if (order.by === "player" || order.by === "general") ended.push(order);
   }
   return { standing: standing.reverse(), ended: ended.slice(-ENDED_ORDERS_SHOWN).reverse() };
 };
@@ -126,3 +128,10 @@ export const placeNamer = ({ atlas = null, cities = [] } = {}) => {
 //   lines   world.forces.lines: { regionId: 0..1 }
 //   holds   (regionId) => whether the ground is the player's by the records
 export const unlaidCount = (lines, holds) => Object.keys(lines && typeof lines === "object" ? lines : {}).filter((id) => holds(id)).length;
+
+// How many are in each mode (runtime/forces/state.js MODES): [{ mode, count }], the most first.
+export const modeCounts = (formations) => {
+  const counts = new Map();
+  for (const formation of list(formations)) counts.set(modeOf(formation), (counts.get(modeOf(formation)) ?? 0) + 1);
+  return [...counts].map(([mode, count]) => ({ mode, count })).sort((one, other) => other.count - one.count || (one.mode < other.mode ? -1 : 1));
+};

@@ -34,14 +34,17 @@ test("a time skip's story is told the period as the engine fought it: what chang
   const block = forcesLiveBlock({ fromDate: "1941-06-22", toDate: "1941-07-22", days: 30, result }, { world, atlas: kit.atlas, cities, readers, player: "Aland" });
   const lines = block.split("\n");
   assert.equal(lines[0], "[Forces]");
-  assert.match(lines[1], /The days from 1941-06-22 to 1941-07-22 have ALREADY been fought/);
-  assert.match(lines[1], /write regionControlOps only for what is agreed or decreed/);
+  // The story is the author: it is told how the days go by themselves, and that what it says instead is made to happen.
+  assert.match(lines[1], /Below is how the days from 1941-06-22 to 1941-07-22 go if you say nothing more of the fighting: tell them that way\./);
+  assert.match(lines[1], /You are the author: where the story needs the ground to be otherwise by a date, say what is to be so, as \[Taking Ground\] tells, and the armies will fight their way to it by that day\. You move no army yourself\./);
+  assert.match(lines[1], /Only troops that are conquering take ground/);
   assert.match(lines[1], /a border runs wherever they have pushed it/);
   assert.match(block, /Towns taken: 1941-06-2\d Brod \(a capital\), taken from Borduria by Aland\./);
   assert.match(block, /Regions wholly taken: 1941-06-2\d Borduria 0-1, from Borduria by Aland\./);
-  // How the war stands, with the period's change of hands in it: Borduria has lost a region, and its capital with it.
-  assert.match(block, /- Borduria holds 3 of the 4 regions of its own land; Aland holds 1; its capital Brod is held by Aland\./);
-  assert.match(block, /- Aland holds all 2 regions of its own land; it holds 1 of Borduria's\./);
+  // How the war stands, with the period's change of hands in it: Borduria has lost a region, and its capital with
+  // it, and part of the next (troops that are conquering take the ground they cover, whatever region it is in).
+  assert.match(block, /- Borduria holds 2 of the 4 regions of its own land and part of 1 more; Aland holds 1 and part of 1; its capital Brod is held by Aland\./);
+  assert.match(block, /- Aland holds all 2 regions of its own land; it holds 1 and part of 1 of Borduria's\./);
   assert.match(block, /Aland's army as the period ends: 2 formations at \d+% strength/);
   assert.equal(forcesLiveBlock(null), "");
 });

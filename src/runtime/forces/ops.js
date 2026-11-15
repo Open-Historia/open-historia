@@ -5,7 +5,11 @@
 // another country's formation moves nobody.
 //
 //   order      an order for formations picked out (or for an army): move, take,
-//              attack, hold, dig, man or withdraw, with where and what
+//              attack, hold, dig, man or withdraw, with where and what: a place
+//              (`to`), a line to form up along (`path`), regions, a target
+//   mode       the formations picked out put in a mode (state.js MODES): at
+//              ease, stationed, defending, attacking or conquering. One under
+//              an order its new mode does not fit leaves that order
 //   release    the formations picked out leave whatever order they are under
 //   cancel     an order is called off: its formations are under none
 //   army       an army made of the formations picked out, with a name and a
@@ -23,9 +27,9 @@
 // Pure, and runs in bare node.
 
 import { nameKey } from "./parties.js";
-import { ORDER_KINDS, normalizeForces, orderRecord, withArmy, withOrder } from "./state.js";
+import { MODES, ORDER_KINDS, formationRecord, modeFitsOrder, modeOf, normalizeForces, orderRecord, pathOf, withArmy, withOrder } from "./state.js";
 
-export const FORCES_OPS = Object.freeze(["order", "release", "cancel", "army", "disperse", "name", "callup", "standdown"]);
+export const FORCES_OPS = Object.freeze(["order", "mode", "release", "cancel", "army", "disperse", "name", "callup", "standdown"]);
 const UNITS_MOST = 600;
 const REGIONS_MOST = 200;
 const CALLUP_MOST = 2000;
@@ -50,19 +54,24 @@ export const cleanForcesOp = (op) => {
     const army = clean(op.army, 40);
     if (units.length === 0 && !army) return null;
     const to = pointOf(op.to);
+    const path = pathOf(op.path);
     return {
       op: "order",
       kind: op.kind,
       units,
       ...(army ? { army } : {}),
       ...(to ? { to } : {}),
+      ...(path ? { path } : {}),
       regions: ids(op.regions, REGIONS_MOST),
       line: clean(op.line, 64),
       target: clean(op.target),
       pace: op.pace === "forced" ? "forced" : "normal",
-      engage: op.engage !== false,
       trespass: op.trespass === true,
     };
+  }
+  if (op.op === "mode") {
+    const army = clean(op.army, 40);
+    return MODES.includes(op.mode) && (units.length > 0 || army) ? { op: "mode", mode: op.mode, units, ...(army ? { army } : {}) } : null;
   }
   if (op.op === "release" || op.op === "standdown") return units.length > 0 ? { op: op.op, units } : null;
   if (op.op === "cancel") return clean(op.order, 40) ? { op: "cancel", order: clean(op.order, 40) } : null;
@@ -93,7 +102,8 @@ export const reserveLeft = (forces, owner, fieldable) => {
 //   player     the country that asks: the formations are its own or nobody's
 //   date       the game's date, for an order's day of issue and a call-up's first day
 //   fieldable  how many formations the country can field in all (runtime/forces/muster.js armySizeOf of its weight)
-export const applyForcesOp = (forces, op, { player = "", date = "", fieldable = 0 } = {}) => {
+//   by         "general" where one of the country's generals gives the order for it (it is told as his)
+export const applyForcesOp = (forces, op, { player = "", date = "", fieldable = 0, by = "player" } = {}) => {
   const sent = cleanForcesOp(op);
   if (!sent) return { error: "Nothing was asked." };
   const owner = clean(player);
@@ -109,12 +119,29 @@ export const applyForcesOp = (forces, op, { player = "", date = "", fieldable = 
   if (sent.op === "order") {
     const army = sent.army ? all.armies.find((entry) => entry.id === sent.army && nameKey(entry.owner) === key) : null;
     if (picked.length === 0 && !army) return { error: "None of your formations was picked out." };
-    if ((sent.kind === "move" || sent.kind === "withdraw") && !sent.to) return { error: "That order needs a place to go to." };
-    if (sent.kind === "take" && !sent.to && sent.regions.length === 0) return { error: "That order needs ground to take." };
+    if ((sent.kind === "move" || sent.kind === "withdraw") && !sent.to && !sent.path) return { error: "That order needs a place to go to." };
+    if (sent.kind === "take" && sent.regions.length === 0) return { error: "That order needs ground to take." };
     if (sent.kind === "attack" && !sent.to && sent.regions.length === 0 && !sent.target) return { error: "That order needs somebody to attack." };
     if (sent.kind === "man" && !sent.line) return { error: "That order needs a line to man." };
-    const [next, order] = withOrder(all, { ...sent, owner: spelled, by: "player", units: picked, army: army?.id ?? "" }, { date });
+    const [next, order] = withOrder(all, { ...sent, owner: spelled, by: by === "general" ? "general" : "player", units: picked, army: army?.id ?? "" }, { date });
     return order ? { forces: next, order } : { error: "That order could not be given." };
+  }
+
+  if (sent.op === "mode") {
+    const army = sent.army ? all.armies.find((entry) => entry.id === sent.army && nameKey(entry.owner) === key) : null;
+    const chosen = new Set(picked);
+    const wanted = (formation) => mine(formation) && (chosen.has(formation.id) || (army && formation.army === army.id));
+    if (!all.formations.some(wanted)) return { error: "None of your formations was picked out." };
+    const kindOf = new Map(all.orders.map((order) => [order.id, order.kind]));
+    // One under an order its new mode does not fit leaves it: troops told to stop conquering stop taking that region.
+    const formations = all.formations.map((formation) => (wanted(formation)
+      ? formationRecord({ ...formation, mode: sent.mode, order: formation.order && !modeFitsOrder(sent.mode, kindOf.get(formation.order)) ? "" : formation.order })
+      : formation));
+    const followed = new Set(formations.map((formation) => formation.order).filter(Boolean));
+    const orders = all.orders.map((order) => ((order.state === "standing" || order.state === "under-way") && !followed.has(order.id)
+      ? { ...order, state: "stopped", reason: "called off", closed: date }
+      : order));
+    return { forces: normalizeForces({ ...all, formations, orders }), changed: formations.filter((formation, at) => modeOf(formation) !== modeOf(all.formations[at])).length };
   }
 
   if (sent.op === "release") {

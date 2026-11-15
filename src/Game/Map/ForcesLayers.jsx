@@ -43,7 +43,7 @@ import { GROUP_AREA_TINT_OPACITY } from "./GroupAreaLayers.jsx";
 import { getGroundHeldIds, setForcesGroundIds, subscribeGroundHeldIds } from "./frontGround.js";
 import { getForcesGround, setForcesGroundJobs, subscribeForcesGround } from "./forcesGround.js";
 import { groundJobs, regionPolygons } from "./forcesGroundJobs.js";
-import { formationFeatures, groundFeatures, orderFeatures, supplyFeatures } from "./forcesFeatures.js";
+import { MODE_COLOURS, baseFeatures, formationFeatures, groundFeatures, orderFeatures, supplyFeatures } from "./forcesFeatures.js";
 import { tellForcesView, useForcesView } from "./forcesView.js";
 import { useEveryTroopShown } from "./troopDetail.js";
 import { useWarRoom } from "./warRoomStore.js";
@@ -72,6 +72,18 @@ const TROOP_RING_RADIUS = [
   7, ["case", ["get", "named"], 10.4, 8.6],
   10, ["case", ["get", "named"], 15, 12.8],
 ];
+// The ring one of the player's own wears for its mode (forcesFeatures.js MODE_COLOURS), close round its counter.
+const TROOP_MODE_RADIUS = [
+  "interpolate", ["linear"], ["zoom"],
+  2.5, ["case", ["get", "named"], 3.5, 2.9],
+  4.75, ["case", ["get", "named"], 5.4, 4.3],
+  7, ["case", ["get", "named"], 8.8, 7.2],
+  10, ["case", ["get", "named"], 13, 11],
+];
+// A base's mark, and from how far off it is shown.
+const BASE_RADIUS = ["interpolate", ["linear"], ["zoom"], 2.5, 3.5, 5.5, 8];
+const BASE_MIN_ZOOM = 2.6;
+const BASE_COUNT_MIN_ZOOM = 4;
 // The pool of light a formation stands in while the war room points at its army or its order.
 const TROOP_LIT_RADIUS = ["interpolate", ["linear"], ["zoom"], 3, 7, 7, 13, 10, 19];
 // On the map at large a formation has its counter from this close in: every country's army seen from further off
@@ -179,6 +191,7 @@ const ForcesLayers = () => {
   const groundData = useMemo(() => groundFeatures(ground, { hidden, landColor: colors.land, groupColor: colors.group }), [ground, hidden, colors]);
 
   const troopData = useMemo(() => (begun ? formationFeatures(forces, { colorOf: colors.counter, player }) : EMPTY), [begun, forces, colors, player]);
+  const baseData = useMemo(() => (begun ? baseFeatures(forces, { colorOf: colors.counter, player }) : EMPTY), [begun, forces, colors, player]);
   const orderData = useMemo(
     () => (begun && roomOpen && view?.atlas ? orderFeatures(forces, { player, placeOf: (id) => view.atlas.regions[view.atlas.indexOf.get(id)]?.at ?? null }) : EMPTY),
     [begun, roomOpen, forces, player, view],
@@ -335,9 +348,18 @@ const ForcesLayers = () => {
           id="forces-orders"
           type="line"
           beforeId={troopBefore}
-          filter={["==", ["geometry-type"], "LineString"]}
+          filter={["all", ["==", ["geometry-type"], "LineString"], ["!", ["has", "drawn"]]]}
           layout={{ "line-cap": "round", "line-join": "round" }}
           paint={{ "line-color": ["get", "colour"], "line-width": ["case", ["==", ["get", "id"], pointedOrder], 3.6, 2.2], "line-dasharray": [2, 1.6] }}
+        />
+        {/* A line the formations are to form up along, as it was drawn. */}
+        <Layer
+          id="forces-orders-line"
+          type="line"
+          beforeId={troopBefore}
+          filter={["all", ["==", ["geometry-type"], "LineString"], ["has", "drawn"]]}
+          layout={{ "line-cap": "round", "line-join": "round" }}
+          paint={{ "line-color": ["get", "colour"], "line-width": ["case", ["==", ["get", "id"], pointedOrder], 4.4, 3] }}
         />
         <Layer
           id="forces-orders-target"
@@ -350,6 +372,39 @@ const ForcesLayers = () => {
             "circle-stroke-width": 2,
             "circle-stroke-color": ["get", "colour"],
           }}
+        />
+      </Source>
+      {/* A country's bases, from too far off for the counters of those stationed in them. */}
+      <Source id="forces-bases-source" type="geojson" data={baseData}>
+        <Layer
+          id="forces-bases"
+          type="circle"
+          beforeId={troopBefore}
+          minzoom={BASE_MIN_ZOOM}
+          maxzoom={troopMinZoom}
+          paint={{
+            "circle-radius": BASE_RADIUS,
+            "circle-color": ["get", "rgb"],
+            "circle-opacity": 0.92,
+            "circle-stroke-width": ["case", ["get", "mine"], 2, 1.2],
+            "circle-stroke-color": "#ffffff",
+            "circle-pitch-alignment": "map",
+          }}
+        />
+        <Layer
+          id="forces-bases-count"
+          type="symbol"
+          beforeId={troopBefore}
+          minzoom={Math.min(BASE_COUNT_MIN_ZOOM, troopMinZoom)}
+          maxzoom={troopMinZoom}
+          layout={{
+            "text-field": ["get", "label"],
+            "text-font": ["Open Sans Bold", "Arial Unicode MS Bold"],
+            "text-size": ["interpolate", ["linear"], ["zoom"], 4, 8, 5.5, 10],
+            "text-allow-overlap": true,
+            "text-ignore-placement": true,
+          }}
+          paint={{ "text-color": "#ffffff", "text-halo-color": "rgba(0,0,0,0.7)", "text-halo-width": 1 }}
         />
       </Source>
       <Source id="forces-troops-source" type="geojson" data={troopData}>
@@ -388,6 +443,21 @@ const ForcesLayers = () => {
             "circle-stroke-width": ["case", ["get", "named"], 1.8, 1],
             "circle-stroke-color": ["case", ["get", "dry"], "#ff6b6b", ["==", ["get", "state"], "fighting"], "#ffd24a", "#ffffff"],
             "circle-stroke-opacity": 0.9,
+            "circle-pitch-alignment": "map",
+          }}
+        />
+        {/* What each of the player's own is doing: a ring in its mode's colour (none at ease). */}
+        <Layer
+          id="forces-troops-mode"
+          type="circle"
+          beforeId={troopBefore}
+          minzoom={troopMinZoom}
+          filter={["all", ["get", "mine"], ["!=", ["get", "mode"], "ease"]]}
+          paint={{
+            "circle-radius": TROOP_MODE_RADIUS,
+            "circle-color": "rgba(0, 0, 0, 0)",
+            "circle-stroke-width": 1.6,
+            "circle-stroke-color": ["match", ["get", "mode"], "station", MODE_COLOURS.station, "defend", MODE_COLOURS.defend, "attack", MODE_COLOURS.attack, "conquer", MODE_COLOURS.conquer, "#ffffff"],
             "circle-pitch-alignment": "map",
           }}
         />

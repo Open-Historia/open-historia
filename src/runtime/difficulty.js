@@ -348,6 +348,9 @@ export const difficultyPriorityBlock = (value) => {
 //   rostraFeed                   writes Rostra's first posts (its empty feed's Refresh)
 //   warRoom                      the player's own generals speaking: they advise and take
 //                                orders, and what comes of an order is the front engine's
+//   armyGeneral                  the general of one of the player's armies speaking: he reports
+//                                what the forces engine reads and gives the orders he is told
+//                                to, and what comes of an order is that engine's
 //   pregameHistory               the history before the game starts, with no player in it
 //   politicalWorldGeneration     a scenario's political world, made in the Workshop
 //   politicalWorldVerification   and its check
@@ -361,6 +364,7 @@ export const TASKS_WITHOUT_DIFFICULTY = Object.freeze(new Set([
   "placeFeed",
   "rostraFeed",
   "warRoom",
+  "armyGeneral",
   "pregameHistory",
   "politicalWorldGeneration",
   "politicalWorldVerification",

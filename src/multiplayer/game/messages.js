@@ -115,8 +115,9 @@ export const PLAYER_REQUESTS = Object.freeze({
   // And the player's army on the forces engine (runtime/forces/ops.js): an order for formations picked out, an
   // order called off, an army made or broken up, men called up, formations stood down. Plain JSON as the war
   // room's ops are: the host cuts it to an op's own fields (cleanForcesOp), and whose the formations are is the
-  // seat's country and nothing the op says.
-  forces: obj({ t: literal("forces"), id: REQUEST_ID, op: json(4) }),
+  // seat's country and nothing the op says. `general` marks an order one of the player's generals gave for him
+  // (Game/AI/armyGeneral.js): true or left out, and nothing else can be said by it.
+  forces: obj({ t: literal("forces"), id: REQUEST_ID, op: json(4), general: bool() }, ["general"]),
   // The player's agents: place one in `target`, call `spy` home, send a
   // caught one home or turn it, and say what a turned one reports.
   agent: obj({

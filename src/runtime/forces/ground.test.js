@@ -62,8 +62,9 @@ test("the ground itself: a place is held by the newest band over it, else by its
 test("a border moves with the troops, inside a region: what they have covered is theirs and the rest is not", () => {
   // Borduria's first region is some 140 km across.
   const kit = worldOf({ layout: ["ABB"], legend, step: 2, wars: atWar });
-  const troop = kit.stand("Aland", 0, 0, { east: 0.45 });
-  kit.order({ owner: "Aland", kind: "take", units: [troop.id], to: kit.place(0, 1, 0.3) });
+  // (Conquering, it takes the ground it covers on its way to where it is sent.)
+  const troop = kit.stand("Aland", 0, 0, { east: 0.45, mode: "conquer" });
+  kit.order({ owner: "Aland", kind: "move", units: [troop.id], to: kit.place(0, 1, 0.3) });
   const run = kit.begin();
   steps(run, 6);
   const region = kit.region(0, 1);
@@ -92,8 +93,8 @@ test("a town is taken the day the ground it stands on is, not when its region is
   const kit = worldOf({ layout: ["ABB"], legend, step: 2, wars: atWar, cities: [] });
   const town = kit.place(0, 1, -0.2);
   const cities = [{ name: "Mid", lng: town[0], lat: town[1], population: 90000 }, { name: "Far", lng: kit.place(0, 1, 0.4)[0], lat: kit.place(0, 1, 0.4)[1], population: 50000 }];
-  const troop = kit.stand("Aland", 0, 0, { east: 0.45 });
-  kit.order({ owner: "Aland", kind: "take", units: [troop.id], to: town });
+  const troop = kit.stand("Aland", 0, 0, { east: 0.45, mode: "conquer" });
+  kit.order({ owner: "Aland", kind: "move", units: [troop.id], to: town });
   const run = kit.begin({ cities });
   steps(run, 12);
   assert.deepEqual(run.captures.map((capture) => [capture.town, capture.from, capture.to]), [["Mid", "Borduria", "Aland"]]);
@@ -107,14 +108,14 @@ test("two formations advancing abreast leave no strip between them", () => {
   const taken = (count) => {
     const kit = worldOf({ layout: ["ABB"], legend, step: 2, wars: atWar });
     // Thirty-odd kilometres apart, north and south of the middle parallel.
-    const troops = [0.08, -0.08].slice(0, count).map((north) => kit.stand("Aland", 0, 0, { east: 0.45, north }));
-    troops.forEach((troop, index) => kit.order({ owner: "Aland", kind: "take", units: [troop.id], to: kit.place(0, 1, 0.3, index === 0 ? 0.08 : -0.08) }));
+    const troops = [0.08, -0.08].slice(0, count).map((north) => kit.stand("Aland", 0, 0, { east: 0.45, north, mode: "conquer" }));
+    troops.forEach((troop, index) => kit.order({ owner: "Aland", kind: "move", units: [troop.id], to: kit.place(0, 1, 0.3, index === 0 ? 0.08 : -0.08) }));
     const run = kit.begin();
     steps(run, 6);
     const here = troopOf(run, troops[0]);
     return run.ground.holderAt(here.lng - 0.2, kit.place(0, 1)[1]);
   };
-  assert.equal(taken(2), "Aland", "the ground between their two ways is taken");
+  assert.equal(taken(2), "Aland", "the ground between their two ways is taken: they are a line");
   assert.equal(taken(1), "Borduria", "one alone, as far off its way, takes nothing there");
 });
 
@@ -167,8 +168,8 @@ test("a region is handed over when its taker holds nearly all of it and nobody o
 
 test("ground is taken back by covering it again, and forgotten once the enemy is driven off it", () => {
   const kit = worldOf({ layout: ["ABB"], legend, step: 2, wars: atWar });
-  const raider = kit.stand("Aland", 0, 0, { east: 0.45 });
-  kit.order({ owner: "Aland", kind: "take", units: [raider.id], to: kit.place(0, 1, -0.2) });
+  const raider = kit.stand("Aland", 0, 0, { east: 0.45, mode: "conquer" });
+  kit.order({ owner: "Aland", kind: "move", units: [raider.id], to: kit.place(0, 1, -0.2) });
   const home = kit.stand("Borduria", 0, 2);
   const region = kit.region(0, 1);
   const run = kit.begin({
@@ -197,14 +198,16 @@ test("ground is taken back by covering it again, and forgotten once the enemy is
 
 test("supply comes over ground its side holds: taking the ground behind a spearhead cuts it off", () => {
   const kit = worldOf({ layout: ["ABB"], legend, step: 2, wars: atWar });
-  const spear = kit.stand("Aland", 0, 0, { east: 0.45 });
-  kit.order({ owner: "Aland", kind: "take", units: [spear.id], to: kit.place(0, 1, 0.3) });
+  const spear = kit.stand("Aland", 0, 0, { east: 0.45, mode: "conquer" });
+  kit.order({ owner: "Aland", kind: "move", units: [spear.id], to: kit.place(0, 1, 0.3) });
   // Borduria's formation waits north of the way the spearhead will take, well clear of it.
   const cutter = kit.stand("Borduria", 0, 1, { east: -0.3, north: 0.42 });
   const run = kit.begin({
     onDay: (current, day) => {
       // Once it has gone by, the ground behind it is taken: across its way, from north to south.
-      if (day === 14) current.give({ owner: "Borduria", kind: "take", units: [cutter.id], to: kit.place(0, 1, -0.3, -0.42) });
+      if (day !== 14) return;
+      current.setMode("Borduria", [cutter.id], "conquer");
+      current.give({ owner: "Borduria", kind: "move", units: [cutter.id], to: kit.place(0, 1, -0.3, -0.42) });
     },
   });
   steps(run, 14);

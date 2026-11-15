@@ -24,13 +24,12 @@ import { useSyncExternalStore } from "react";
 //              or, with `deployForm` "swarm", click the place they are to gather at as a swarm (runtime/fronts/swarms.js)
 //   aircraft   click what the air unit picked out (`wing`) is to strike: troops, a structure or a city (`strikeKind`)
 // And where the land war is the forces engine's (`forces`: formations on the world map, no battlefields), the
-// tools that give the formations picked out (`picked`) their orders (ForcesTools.jsx): each names a place with a click.
-//   move       where they are to go: they take no ground on the way
-//   advance    the place they are to push to, taking the ground they cross
-//   take       the region they are to take the whole of
-//   attack     where they are to seek the enemy's troops and fight them: no ground is taken
+// tools that give the formations picked out (`picked`) their orders (ForcesTools.jsx): each names a place with a
+// click. (What they do there is their mode, which is no tool: runtime/forces/state.js MODES.)
+//   move       where they are to go; or, drawn as a line, the line they are to form up along
+//   take       the region they are to go through and take the whole of
 //   fallback   where they are to break off to
-export const FORCES_TOOLS = Object.freeze(["move", "advance", "take", "attack", "fallback"]);
+export const FORCES_TOOLS = Object.freeze(["move", "take", "fallback"]);
 export const WAR_ROOM_TOOLS = Object.freeze(["pan", "select", "route", "diversion", "replan", "transport", "fortify", "fleet", "deploy", "aircraft", ...FORCES_TOOLS]);
 
 const CLOSED = Object.freeze({

@@ -34,7 +34,7 @@
 //
 // Pure, and runs in bare node.
 
-import { DEFENCE_PER_LEVEL, DIG_DAYS, FIELD_WORKS_HOLDING, FIELD_WORKS_MOST, FRONTAGE, LINE_DAYS, LINE_LEVEL_LEAST, LINE_LEVEL_MOST, MAN_KM, SEAL_SPEED, STRETCH_KM, UNMANNED_SHARE } from "./constants.js";
+import { BASE_WORKS_MOST, DEFENCE_PER_LEVEL, DIG_DAYS, FIELD_WORKS_HOLDING, FIELD_WORKS_MOST, FRONTAGE, LINE_DAYS, LINE_LEVEL_LEAST, LINE_LEVEL_MOST, MAN_KM, SEAL_SPEED, STRETCH_KM, UNMANNED_SHARE } from "./constants.js";
 import { kmBetween, localKm, pointBetween, unwrapLng } from "./globe.js";
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
@@ -177,12 +177,13 @@ export const barrierBetween = (lines, from, to, bars, measure) => {
 // How much a level of works multiplies the defence of those behind it.
 export const worksDefence = (level) => 1 + DEFENCE_PER_LEVEL * Math.max(0, level);
 
-// A day's digging for a formation that stood still: its field works deeper by
-// a day's work, up to what its order lets it dig to.
-export const dug = (works, era, deep) => {
-  const most = deep ? FIELD_WORKS_MOST : FIELD_WORKS_HOLDING;
-  return works >= most ? works : Math.min(most, Math.max(works, 0) + 1 / DIG_DAYS[era]);
-};
+// How deep a formation digs where it stands still, by what it is doing (state.js MODES): a base where it is
+// stationed, field works where it defends, a scrape where it halts on the attack, nothing at ease.
+export const worksMostOf = (mode) => (mode === "station" ? BASE_WORKS_MOST : mode === "defend" ? FIELD_WORKS_MOST : mode === "ease" ? 0 : FIELD_WORKS_HOLDING);
+
+// A day's digging for a formation that stood still: its works deeper by a day's work, as deep as `most`.
+// (Works deeper than that are more than it keeps up: they are let go.)
+export const dug = (works, era, most) => (works >= most ? most : Math.min(most, Math.max(works, 0) + 1 / DIG_DAYS[era]));
 
 // Who mans each stretch today, and who assaults it.
 //   troops     the run's formations: those that man a line get `line` and

@@ -1,14 +1,18 @@
 // Run: node --test src/Game/AI/forcesTurn.test.js
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createCommander } from "../../runtime/forces/planner.js";
+import { plainStaff } from "../../runtime/forces/staff.js";
 import { war, worldOf } from "../../runtime/forces/testKit.js";
 import { FORCES_MARK, forcesMoments, forcesOnEvents, forcesSpan, runTurnForces, stripForcesOps } from "./forcesTurn.js";
 
 const legend = { A: "Aland", B: "Borduria", C: "Cisland" };
 const atWar = [war("Aland", "Borduria", { startedDate: "1941-06-01" })];
 
-// A world as a turn finds it, and what the engine is told of it.
+// A world as a turn finds it, and what the engine is told of it. (Countries nobody plays are led here by the
+// plain staff, so that these tests are of the turn and not of what the commander has learnt: planner.test.js.)
 const turnOf = (kit, { wars = kit.wars, players = [], ...more } = {}) => ({
+  command: plainStaff,
   world: { forces: kit.forces, wars, fortifications: kit.fortifications, unitTypes: [] },
   atlas: kit.atlas,
   cities: more.cities ?? [],
@@ -139,4 +143,27 @@ test("what the turn takes off the countries' people is what they called up and r
   assert.equal(result.manpower.length, 1);
   assert.equal(result.manpower[0].name, "Aland");
   assert.ok(result.manpower[0].drawn > 0 && result.manpower[0].returned === 0);
+});
+
+// "if the ai wants something to happen, the engine should make that happen" (the owner, 2026-11-15).
+test("what the story says is to be so is made to happen: a region it puts in a country's hands on a date is taken by that country's armies by that date", async () => {
+  const kit = worldOf({ layout: ["ABB"], legend, step: 2, wars: atWar });
+  // Nobody has ordered Aland's army anywhere, and Borduria holds the region, dug in.
+  [0.2, 0, -0.2].forEach((north) => kit.stand("Aland", 0, 0, { north }));
+  kit.stand("Borduria", 0, 1, { mode: "defend" });
+  // The story says only this: on 21 July, the period's last day, the region is Aland's.
+  const events = [{ id: "e1", date: "1941-07-21", title: "Mid falls", impacts: { regionControlOps: [{ op: "control", regionId: kit.id(0, 1), fromCode: "Borduria", toCode: "Aland", basis: "occupation" }] } }];
+  const span = forcesSpan({ fromDate: "1941-06-22", toDate: "1941-07-22", events });
+  assert.deepEqual(forcesMoments({ events, fromDate: "1941-06-22", days: span.days, dayOf: span.dayOf }), [{ day: 29, script: { regionId: kit.id(0, 1), land: "Aland" } }]);
+  const result = await runTurnForces(turnOf(kit, { events, warsAfter: atWar }));
+  // The engine sent Aland's formations, and they stand in the region as the period ends.
+  assert.ok(result.forces.orders.some((order) => order.by === "story" && order.kind === "take" && order.owner === "Aland"));
+  assert.ok(result.forces.formations.some((formation) => formation.owner === "Aland" && kit.atlas.regionAt(formation.lng, formation.lat) === kit.region(0, 1)));
+  assert.ok(!result.forces.formations.some((formation) => formation.owner === "Borduria" && formation.state !== "falling-back" && kit.atlas.regionAt(formation.lng, formation.lat) === kit.region(0, 1)), "Borduria's troops are out of it, or leaving");
+  // The change of hands is the story's own event's to tell: the engine adds none of its own for it.
+  assert.equal(result.flips.length, 0);
+  assert.equal(kit.id(0, 1) in result.forces.claims, false, "and no half-taken ground is left behind in it");
+  // All the land of a country in one entry of the story.
+  const whole = forcesMoments({ events: [{ date: "1941-06-30", impacts: { regionControlOps: [{ op: "control", regionId: "Borduria", fromCode: "Borduria", toCode: "Aland", wholeCountry: true }] } }], fromDate: "1941-06-22", days: 30, dayOf: () => 8 });
+  assert.deepEqual(whole, [{ day: 8, script: { from: "Borduria", land: "Aland" } }]);
 });

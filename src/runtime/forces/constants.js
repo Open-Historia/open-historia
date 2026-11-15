@@ -50,6 +50,20 @@ export const CONTACT_KM = Object.freeze([8, 10, 15, 25]);
 export const SPREAD_KM = Object.freeze([4, 5, 8, 12]);
 // A formation is at its goal when it is this near it.
 export const ARRIVED_KM = 2;
+// Going forward over ground the enemy holds with none of his formations about: this share of a march.
+export const UNOPPOSED_PACE = 0.6;
+
+// ---- lines -----------------------------------------------------------------------------
+// Two formations of one side this near each other, with none of their side
+// between them, are a line: the ground between them is theirs to hold or to
+// take, and nobody of the enemy's passes between them without a fight.
+export const LINK_KM = Object.freeze([30, 40, 60, 90]);
+// A formation holds this much line at its full worth; one stretched over more
+// is the thinner for it where the line is struck, down to THIN_LEAST.
+export const LINE_FULL_KM = Object.freeze([12, 16, 24, 36]);
+export const THIN_LEAST = 0.5;
+// A formation told to attack, under no order, goes after the enemy this far from where it stands.
+export const SEEK_KM = Object.freeze([60, 80, 120, 180]);
 
 // ---- fighting --------------------------------------------------------------------------
 // The strength a full, ordinary, rested and supplied formation takes off one it
@@ -86,18 +100,11 @@ export const KIND_DEFENCE = Object.freeze({ infantry: 1, armor: 1.1, artillery: 
 export const REPLACE_PER_DAY = 0.8;
 
 // ---- taking ground ---------------------------------------------------------------------
-// Ground follows the troops. A formation ordered to take ground makes its own
-// the ground it covers: a band along the way it advances, this many kilometres
-// to each side of it at full strength...
+// Ground follows the troops. A formation that is conquering makes its own the
+// ground it covers: a band along the way it goes, this many kilometres to
+// each side of it at full strength, and the ground between it and the next
+// formation of its line (LINK_KM), as far to each side of the line between them.
 export const TAKE_KM = Object.freeze([6, 8, 12, 18]);
-// ...wider toward the next formation taking beside it, so that two advancing
-// abreast leave no strip between them, up to this many times as wide...
-export const TAKE_WIDEN = 2.5;
-// ...and where it stands, a patch round it that grows by this many square
-// kilometres a day (by its kind and strength), out to this far at most.
-export const SWEEP_KM2 = Object.freeze([400, 800, 2000, 4000]);
-export const SWEEP_BY_KIND = Object.freeze({ infantry: 1, armor: 2, artillery: 0.5, garrison: 0.5 });
-export const TAKE_SPREAD_MOST_KM = Object.freeze([25, 35, 50, 70]);
 // A region is a unit of the world's records, not of the fighting. It is
 // handed over in them when its taker holds this share of it and nobody of the
 // enemy's stands in it: the rest of it falls...
@@ -152,10 +159,13 @@ export const STARVING_LOSS = 1.5;
 export const SURRENDER_DAYS = 10;
 
 // ---- works: digging in and fortified lines --------------------------------------------
-// One scale for both. A formation that stands still builds field works where
-// it is, a level every DIG_DAYS, up to FIELD_WORKS_MOST (to 1 when only told
-// to hold). A built line is level 3 to 10. Every level is worth the same to
-// those behind it.
+// One scale for both. A formation that stands still builds works where it is,
+// a level every DIG_DAYS, as deep as what it is doing lets it (state.js MODES):
+// a base where it is stationed (BASE_WORKS_MOST), field works where it defends
+// (FIELD_WORKS_MOST), a scrape where it halts on the attack
+// (FIELD_WORKS_HOLDING), nothing at ease. A built line is level 3 to 10. Every
+// level is worth the same to those behind it.
+export const BASE_WORKS_MOST = 3;
 export const FIELD_WORKS_MOST = 2;
 export const FIELD_WORKS_HOLDING = 1;
 export const DIG_DAYS = Object.freeze([2, 3, 4, 3]);

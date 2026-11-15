@@ -494,14 +494,15 @@ export const createGameHost = ({
     // The war room on the forces engine (runtime/forces/ops.js), by the same rule: the formations are the seat's
     // country's, whatever the op says, and it can call up no more than that country can field. Nothing moves for
     // it: the engine puts orders to the formations when the round is resolved.
-    forces: async (connection, { op }, seat) => {
+    forces: async (connection, { op, general }, seat) => {
       if (round.status().phase === "resolving") return "The round is being resolved: orders are taken once it has landed.";
       const sent = cleanForcesOp(op);
       if (!sent) return "Nothing was asked.";
       let refusal = "";
       await store.updateForces(({ world, game }) => {
         const fieldable = sent.op === "callup" ? armySizeOf(frontWorldReaders(world, { groups: isActiveFeatureEnabled("groups") }).strengthOf(seat.country)) : 0;
-        const result = applyForcesOp(world?.forces, sent, { player: seat.country, date: clean(game?.gameDate), fieldable });
+        // (An order one of the seat's own generals gave for it is told as his: that, or the seat's own, and nothing else.)
+        const result = applyForcesOp(world?.forces, sent, { player: seat.country, date: clean(game?.gameDate), fieldable, by: general === true ? "general" : "player" });
         if (result.error) {
           refusal = result.error;
           return null;

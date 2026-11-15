@@ -29,11 +29,14 @@ export const FORCES_TURN_RUNNING = "A turn is being resolved: orders are taken o
 //   turnRunning  whether a turn is being resolved on this page (AI/simulationStatus.js)
 //   fieldable    how many formations the player's country can field in all, for a call-up (the host of a shared
 //                game works out its own)
-export const sendForcesOp = async (op, { turnRunning = () => false, fieldable = 0 } = {}) => {
+//   by           "general" where one of the player's generals gives the order for him (Game/AI/armyGeneral.js):
+//                the order is then told as the general's. Anything else is the player's own
+export const sendForcesOp = async (op, { turnRunning = () => false, fieldable = 0, by = "player" } = {}) => {
   const sent = cleanForcesOp(op);
   if (!sent) throw new Error("Nothing was asked.");
+  const general = by === "general";
   if (inSharedGame()) {
-    const answer = await requestFromHost("forces", { op: sent });
+    const answer = await requestFromHost("forces", { op: sent, ...(general ? { general: true } : {}) });
     if (!answer.ok) throw new Error(answer.error || "The host did not take that.");
     return {};
   }
@@ -42,7 +45,7 @@ export const sendForcesOp = async (op, { turnRunning = () => false, fieldable = 
   let refusal = "";
   let made = {};
   await mutateWorldState((world) => {
-    const result = applyForcesOp(world?.forces, sent, { player: game?.country, date: game?.gameDate || game?.startDate, fieldable });
+    const result = applyForcesOp(world?.forces, sent, { player: game?.country, date: game?.gameDate || game?.startDate, fieldable, by: general ? "general" : "player" });
     if (result.error) {
       refusal = result.error;
       return null;

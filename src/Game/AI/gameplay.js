@@ -238,7 +238,7 @@ import { placeStrikes } from "./frontTurn.js";
 import { engineerLines } from "../../runtime/fronts/engineer.js";
 import { foreseeFronts } from "./foreseenFronts.js";
 import { offPageAvailable } from "./frontWorkerClient.js";
-import { applyTurnForces, forcesAllowed, forcesSetting, forecastTurnForces, onOldBattlefields, rehearseForces, withTurnForces, worldForces } from "./forcesApply.js";
+import { applyTurnForces, forcesAllowed, forcesOn, forcesSetting, forecastTurnForces, onOldBattlefields, rehearseForces, withTurnForces, worldForces } from "./forcesApply.js";
 import { applyTurnFronts, citiesFollowCountries, withAirStrikes, withFrontManpower, withBlockadeEconomy, turnBlockades, regionHoldingsOf, forecastTurnFronts, frontsListBlock, frontPlansBlock, frontPowers, frontRegionTest, frontWarJoins, frontWarStarts, frontsLiveBlock, openScenarioFronts, routesIntoOthers, transportWaysFor, readFrontCities, scenarioFrontsPending, warRoomChartFor, warRoomIntelText, withFrontUnits, withoutFrontPowers } from "./frontApply.js";
 import { STRIKES_PER_TURN_MOST, fliesAsAircraft, withTurnStrikes } from "../../runtime/strikes.js";
 import { airStrikeVisuals } from "../../runtime/fronts/airStrike.js";
@@ -565,6 +565,8 @@ import { buildPublicPoliticalView, normalizePoliticalIntelligenceAssessment } fr
 import { placeFeedReadingLanguage, placeFeedPlace, normalizePlaceFeedPosts, normalizePlaceFeedTrends } from "../../runtime/placeFeed.js";
 import { getStoredLanguage, languageDisplayName, readingLanguageName } from "../../runtime/i18n.js";
 import { describePlaceFeedPlace, placeFeedPlaceLabel, placeFeedRequest } from "./placeFeedContext.js";
+import { generalVariables, readGeneralAnswer } from "./armyGeneral.js";
+import { buildBriefing } from "../../runtime/forces/briefing.js";
 import { buildRealHistoryDirective } from "./futureHistoryBoundary.js";
 import {
   eventsFromLegacyChat,
@@ -2837,6 +2839,14 @@ const WHAT_CHATS_BIND_HEADING = "[What Chats Bind]";
 const WHAT_CHATS_BIND = "What earlier chats agreed, promised, threatened or declared, and what still binds. Carry each through when its time comes: an agreed meeting, withdrawal or hand-over happens on its date, or an event says why it did not; a declared intention is acted on or visibly dropped; a credible threat is answered by the power it threatens, before its deadline. Where a summary and the exact words differ, follow the words, and a later pleasantry does not cancel an earlier threat or promise. A proposal nobody accepted is not an agreement.";
 const TAKING_GROUND_BLOCK = `[Taking Ground]
 An army may take a region in this period wherever what has led up to it makes that likely, or where history took it at this time and nothing in this game has turned that aside. Tell it in the event that takes it, and put the region in the taker's hands on that event: a regionControlOps control entry, basis occupation, the region by name. Move the formation that took it there in the same event when it has one on the map. A region is taken only where enough of the taker's troops stand near it, more for a larger region: where too few do, move them up first, in an earlier event, or the region stays where it was. From that event's date the map follows: the taker's nearest troops stand in the region, and the other side's fall back out of it. Only that entry moves the map: a region an event says was taken, with no entry for it, stays with its holder.`;
+// The same where the land war is the forces engine's (runtime/forces/director.js): "if the ai wants something
+// to happen, the engine should make that happen ... make the tools for the timeskip ai that writes the story
+// very easy to use and put that weight of making it happen on the engine to make it easier for weak dumb
+// models to be able to run a coherent story" (the owner, 2026-11-15). The story says what is to be so on a
+// date and nothing else: it moves no troops and need have none near. The engine is told every such entry
+// before the period's first day and makes its armies get there.
+const TAKING_GROUND_FORCES_BLOCK = `[Taking Ground]
+You are the author of this war. Where the story needs a region to be in a country's hands by a date, because what has led up to it makes that likely, or because history had it so at this time and nothing in this game has turned that aside, say only that: on the event of that date, a regionControlOps control entry, basis occupation, naming the region (by its own name, or by the name of a town in it) and the country that takes it. Everything a country holds goes in one entry with wholeCountry. That is all you do. You move no troops for it and none need be near: from the first day of the period the game's armies fight their way there, the border moving a day at a time, and on that date the region is the taker's and the other side's troops are out of it. A region you put in the hands of the country that already holds it is kept by that country until that date, whoever attacks it. Only that entry moves the map: a region an event says was taken, with no entry for it, stays with its holder. Where you say nothing, the armies fight it out by themselves.`;
 const whoSpiesOnThePlayerBlock = (spiedOn) => `[Who Spies on the Player]
 Write spiesOnPlayer: the polities, by exact name and comma-separated, that would really try to place an agent in ${spiedOn} this period. Choose them as the world stands: enemies and rivals, powers with a real stake in ${spiedOn}'s affairs, a patron keeping watch on a client. A polity with no reason to, no reach, or no intelligence service to speak of sends nobody. An empty string when none would.`;
 
@@ -2877,7 +2887,7 @@ const buildJumpStaticRules = async (variables = {}) => {
     variables?.foldedSkip ? FOLDED_SKIP_CONSEQUENCES : "",
     unitsOnTheMapBlock(game?.gameDate, eraSettingOf(world)),
     `[Military Feasibility]\n${MILITARY_FEASIBILITY}`,
-    TAKING_GROUND_BLOCK,
+    forcesOn(world) ? TAKING_GROUND_FORCES_BLOCK : TAKING_GROUND_BLOCK,
     // How the board is kept, once there is a board (projectsDirective.js).
     normalizeArray(world.projects).length > 0
       ? `${JUMP_PROJECTS_RULES_HEADING}\n${buildJumpProjectsRules({ folded: Boolean(variables?.foldedSkip) && variables?.foldedBoard !== false })}`
@@ -3091,7 +3101,7 @@ ${pending}`);
   // template has them (buildJumpStaticRules); here otherwise.
   if (!rulesAbove) {
     blocks.push(unitsOnTheMapBlock(game?.gameDate, eraSettingOf(world)));
-    blocks.push(TAKING_GROUND_BLOCK);
+    blocks.push(forcesOn(world) ? TAKING_GROUND_FORCES_BLOCK : TAKING_GROUND_BLOCK);
   }
 
   // A folded skip keeps the board itself (projectsDirective.js), unless its
@@ -7348,6 +7358,10 @@ const validateChatOpener = (chatLike, path) => {
 // nearest land formations march in, and with too few near it is not taken
 // (storyMarch.js, where the rule is told in full). The map is read here.
 const marchCapturersIn = async (containers, world, { receipt = null, renderedRegions = null, lookupContext = null } = {}) => {
+  // Where the land war is the forces engine's, nothing is asked of the story here and no capture is refused:
+  // what it says is to be so is the engine's script, and its armies are made to get there by the date
+  // (runtime/forces/director.js, by way of forcesTurn.js).
+  if (forcesOn(world)) return 0;
   const worldState = normalizeWorldState(world);
   const asks = normalizeArray(containers).some(({ impacts }) => normalizeArray(impacts?.regionControlOps)
     .some((op) => normalizeString(op?.op).toLowerCase() === "control" && op?.wholeCountry !== true && normalizeString(op?.regionId) && normalizeString(op?.toCode)));
@@ -12904,6 +12918,61 @@ export const forcesRehearse = async ({ days = 14, signal = null } = {}) => {
   if (isSimulationBusy()) throw new Error("A turn is being resolved: rehearse once it has landed.");
   const bundle = await readGameStateBundle({ force: true });
   return rehearseForces({ world: bundle.world, game: bundle.game, campaignId: activeCampaignId(), days, loadRegions: createRenderedRegionsReader(), signal });
+};
+
+// The general of one of the player's armies, spoken to in the war room
+// (GameUI/forcesGeneral.jsx; armyGeneral.js). ONE request for one thing said,
+// and no lookup functions: he is handed the engine's own reading of his army
+// and the ground it stands on (runtime/forces/briefing.js), made here from the
+// game as it stands this moment, with what the two of them have said so far.
+// His answer is repaired in place and never sent back to be written again
+// (`salvage`), and nothing is written here: the orders in it come back as ops
+// for the war room to send as it sends its own (runtime/forcesWrites.js).
+//   armyId   the army whose general is spoken to
+//   text     what the player said
+//   talk     what the two have said so far (runtime/generalTalks.js)
+// Returns { say, ops, notes } (armyGeneral.js readGeneralAnswer).
+export const askArmyGeneral = async ({ armyId = "", text = "", talk = [], signal = null } = {}) => {
+  const said = normalizeString(text);
+  if (!said) throw new Error("Nothing was said.");
+  const bundle = await readGameStateBundle({ force: true });
+  const player = normalizeString(bundle.game?.country);
+  // (The army is the player's own: a name is exact, its case and spacing aside.)
+  const army = normalizeArray(bundle.world?.forces?.armies).find((entry) => entry?.id === armyId && normalizeString(entry?.owner).toLowerCase() === player.toLowerCase());
+  if (!army) throw new Error("That army is not yours.");
+  const setting = await forcesSetting({ world: bundle.world, game: bundle.game, campaignId: activeCampaignId(), loadRegions: createRenderedRegionsReader() });
+  if (!setting) throw new Error("The map could not be read.");
+  const groupAreas = setting.readers.groupAreas ?? {};
+  const briefing = buildBriefing({
+    atlas: setting.atlas,
+    cities: setting.cities,
+    era: setting.era,
+    forces: bundle.world.forces,
+    wars: bundle.world.wars,
+    army,
+    date: normalizeString(bundle.game?.gameDate),
+    controllerOf: setting.readers.controllerOf,
+    sovereignOf: setting.readers.sovereignOf,
+    groupOf: (id) => normalizeString(groupAreas[id]),
+    isGroup: setting.readers.isGroup,
+    capitalOf: setting.readers.capitalOf,
+    kinOf: setting.readers.groupOwnerOf,
+  });
+  if (!briefing) throw new Error("That army has no formations.");
+  const variables = await buildTemplateVariables(bundle, { taskKey: "armyGeneral" });
+  const { payload } = await runJsonTask("armyGeneral", {
+    signal,
+    userMessage: said,
+    agentKind: "advisor",
+    salvage: true,
+    variables: {
+      ...variables,
+      ...generalVariables({ briefing, talk, language: readingLanguageName(normalizeString(bundle.world?.language || bundle.game?.language), { chat: true }) }),
+    },
+    // His words, or an order: an answer with neither is no answer.
+    validatePayload: (candidate) => (normalizeString(candidate?.say) || normalizeArray(candidate?.orders).length > 0 ? "" : "say must hold what the general answers."),
+  });
+  return readGeneralAnswer(payload, briefing);
 };
 
 // What the player's generals answer when he speaks to them over one battlefield

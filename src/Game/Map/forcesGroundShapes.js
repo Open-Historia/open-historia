@@ -78,6 +78,39 @@ export const bandRing = (ax, ay, bx, by, km, kx, ky) => {
   return ring;
 };
 
+// A band with more than two corners (the ground a line of formations passed over in a day: runtime/forces/taking.js)
+// as a closed ring of [lng, lat]: the shape its corners make, reaching `km` beyond it all round, with round corners.
+//   corners   [[lng, lat], ...] going round a shape that bulges nowhere inward, three or more
+export const cornersRing = (corners, km, kx, ky) => {
+  const [ox, oy] = corners[0];
+  let points = corners.map(([lng, lat]) => [(lng - ox) * kx, (lat - oy) * ky]);
+  let twice = 0;
+  for (let at = 0, before = points.length - 1; at < points.length; before = at, at += 1) twice += points[before][0] * points[at][1] - points[at][0] * points[before][1];
+  // (Against the clock: what lies outside is then to the right of every edge.)
+  if (twice < 0) points = points.reverse();
+  const count = points.length;
+  const normals = points.map(([x, y], at) => {
+    const [nx, ny] = points[(at + 1) % count];
+    const length = Math.sqrt((nx - x) * (nx - x) + (ny - y) * (ny - y)) || 1;
+    return Math.atan2(-(nx - x) / length, (ny - y) / length);
+  });
+  const pieces = km >= WIDE_KM ? END_PIECES_WIDE : END_PIECES;
+  const ring = [];
+  for (let at = 0; at < count; at += 1) {
+    const from = normals[(at + count - 1) % count];
+    let turn = normals[at] - from;
+    while (turn < 0) turn += 2 * Math.PI;
+    while (turn >= 2 * Math.PI) turn -= 2 * Math.PI;
+    const steps = Math.max(1, Math.ceil((turn / Math.PI) * pieces));
+    for (let step = 0; step <= steps; step += 1) {
+      const angle = from + (turn * step) / steps;
+      ring.push([ox + (points[at][0] + km * Math.cos(angle)) / kx, oy + (points[at][1] + km * Math.sin(angle)) / ky]);
+    }
+  }
+  ring.push([ring[0][0], ring[0][1]]);
+  return ring;
+};
+
 // Shapes joined into one, a few at a time (polygon-clipping is at its best on a few shapes with few crossings; a
 // shape it cannot join is left out, which costs a sliver and never the map).
 const joinAll = (clip, shapes) => {
@@ -189,23 +222,51 @@ const readRegion = (told, { flat, anchor, groups }) => {
     const bx = ax + across(numbers[2] - numbers[0]);
     // A group holds ground on the land of the region's country; a country makes the ground its own land.
     const side = groups.has(key) ? { land, group: owner, key: `${nameKey(land)}\u001f${key}` } : { land: owner, group: "", key: `${key}\u001f` };
-    bands.push({ ax, ay: numbers[1], bx, by: numbers[3], r: numbers[4], side });
+    // (A band with more than two corners: those after the first two follow its day.)
+    const further = list(row).slice(7).map(Number);
+    let corners = null;
+    if (further.length >= 2 && further.length % 2 === 0 && further.every(Number.isFinite)) {
+      corners = [[ax, numbers[1]], [bx, numbers[3]]];
+      for (let at = 0; at < further.length; at += 2) corners.push([ax + across(further[at] - numbers[0]), further[at + 1]]);
+    }
+    bands.push({ ax, ay: numbers[1], bx, by: numbers[3], r: numbers[4], side, corners });
   }
   const kx = Number(told.kx) || 1;
   const ky = Number(told.ky) || 1;
-  // How far a place is from a band's middle line, in kilometres (as ground.js measures it).
+  const offStretch = (px, py, ax, ay, bx, by) => {
+    const ex = bx - ax;
+    const ey = by - ay;
+    const length = ex * ex + ey * ey;
+    let share = length > 0 ? ((px - ax) * ex + (py - ay) * ey) / length : 0;
+    if (share < 0) share = 0;
+    else if (share > 1) share = 1;
+    const dx = px - (ax + ex * share);
+    const dy = py - (ay + ey * share);
+    return Math.sqrt(dx * dx + dy * dy);
+  };
+  // How far a place is from what a band covers before its breadth is added (0 inside it), in kilometres (as
+  // ground.js measures it): from its middle line, or from the shape its corners make.
   const offBand = (band, lng, lat) => {
     const px = (lng - band.ax) * kx;
     const py = (lat - band.ay) * ky;
-    const ex = (band.bx - band.ax) * kx;
-    const ey = (band.by - band.ay) * ky;
-    const length = ex * ex + ey * ey;
-    let share = length > 0 ? (px * ex + py * ey) / length : 0;
-    if (share < 0) share = 0;
-    else if (share > 1) share = 1;
-    const dx = px - ex * share;
-    const dy = py - ey * share;
-    return Math.sqrt(dx * dx + dy * dy);
+    if (!band.corners) return offStretch(px, py, 0, 0, (band.bx - band.ax) * kx, (band.by - band.ay) * ky);
+    let least = Infinity;
+    let left = 0;
+    let right = 0;
+    for (let at = 0; at < band.corners.length; at += 1) {
+      const one = band.corners[at];
+      const other = band.corners[(at + 1) % band.corners.length];
+      const ax = (one[0] - band.ax) * kx;
+      const ay = (one[1] - band.ay) * ky;
+      const bx = (other[0] - band.ax) * kx;
+      const by = (other[1] - band.ay) * ky;
+      const turn = (bx - ax) * (py - ay) - (by - ay) * (px - ax);
+      if (turn > 0) left += 1;
+      else if (turn < 0) right += 1;
+      const km = offStretch(px, py, ax, ay, bx, by);
+      if (km < least) least = km;
+    }
+    return left === band.corners.length || right === band.corners.length ? 0 : least;
   };
   return {
     id: clean(told.id),
@@ -229,6 +290,7 @@ const readRegion = (told, { flat, anchor, groups }) => {
 //                        nearest `anchor` (a longitude inside the region)
 //            land        the country whose land it is in the records; group, the group in whose area it lies, or ""
 //            bands       its bands as the world keeps them, oldest first: [owner, lngA, latA, lngB, latB, km, day]
+//                        (and, for the ground a line of formations passed over, its further corners after the day)
 //            groups      the names that are groups, of everybody who holds ground here or beside it
 //            neighbours  the regions it shares a border with, each told the same way ({ id, kx, ky, polygons, land,
 //                        group, bands }): what lies across its edge is read from them
@@ -264,7 +326,7 @@ export const regionGroundShapes = (clip, job) => {
     const band = region.bands[at];
     if (runSide && band.side.key !== runSide.key) close();
     runSide = band.side;
-    run.push(bandRing(band.ax, band.ay, band.bx, band.by, band.r, region.kx, region.ky));
+    run.push(band.corners ? cornersRing(band.corners, band.r, region.kx, region.ky) : bandRing(band.ax, band.ay, band.bx, band.by, band.r, region.kx, region.ky));
   }
   close();
 

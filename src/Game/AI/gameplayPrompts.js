@@ -305,6 +305,12 @@ export const PROMPT_SECTION_DEFINITIONS = [
     type: "task",
   },
   {
+    description: "The general of one of the player's armies: what he is told of his formations and the ground they stand on, how he answers the player in the war room, and how the orders he gives are written down.",
+    key: "armyGeneral",
+    label: "Generals",
+    type: "task",
+  },
+  {
     description: "The generals in the war room: how they answer the player over a battlefield, when they push back, and how an order they accept is written down. The war room opens from the red button that appears while the player's troops are on a battlefield.",
     key: "warRoom",
     label: "War Room",

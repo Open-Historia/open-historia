@@ -14,11 +14,14 @@
 //               (the group in whose area it lies, else the country whose land
 //               it is: parties.js). That is the ground before anybody fights
 //               over it
-//   bands       a formation ordered to take ground makes its own what it
+//   bands       a formation that is conquering makes its own what it
 //               covers: a band along the way it went that day, so many
-//               kilometres to each side of it (taking.js). A band is kept as
-//               the two ends of that day's way, its breadth, whose it is and
-//               the day it was made. Nothing else. There are no cells
+//               kilometres to each side of it, and with the next formation
+//               of its line the whole ground the line between them passed
+//               over (taking.js). A band is kept as the corners of what was
+//               covered (the two ends of a day's way; the four corners of
+//               what a line swept), how far beyond them it reaches, whose it
+//               is and the day it was made. Nothing else. There are no cells
 //   the newest  a place is held by whoever made the newest band that covers
 //               it, and where no band covers it by the region's holder in the
 //               records. So ground is retaken by covering it again, and a
@@ -56,6 +59,8 @@ export const createGround = (atlas, holders, stored = {}) => {
   const lists = new Map();
   const versions = new Map();
   const measured = new Map();
+  // (`stored.marks`: what a ground this one is a copy of had measured already.)
+  const marked = stored?.marks instanceof Map ? new Map([...stored.marks].map(([region, names]) => [region, [...names]])) : new Map();
   const touched = new Set();
   let clock = Math.max(0, Math.round(Number(stored?.clock) || 0));
 
@@ -65,20 +70,77 @@ export const createGround = (atlas, holders, stored = {}) => {
   };
   // A difference of longitudes the short way round.
   const across = (degrees) => (flat ? degrees : degrees > 180 ? degrees - 360 : degrees < -180 ? degrees + 360 : degrees);
-  // How far a place is from a band's middle line, in kilometres, on the region's own scale.
+  // How far a place is from the stretch between two others, all in kilometres from one corner.
+  const offStretch = (px, py, ax, ay, bx, by) => {
+    const ex = bx - ax;
+    const ey = by - ay;
+    const length = ex * ex + ey * ey;
+    let share = length > 0 ? ((px - ax) * ex + (py - ay) * ey) / length : 0;
+    if (share < 0) share = 0;
+    else if (share > 1) share = 1;
+    const dx = px - (ax + ex * share);
+    const dy = py - (ay + ey * share);
+    return Math.sqrt(dx * dx + dy * dy);
+  };
+  // A band's corners in kilometres from its first, on the region's own scale: [x, y, x, y...]. With them, the
+  // box it lies in (in kilometres from its first corner, its breadth added): a place outside the box is not
+  // under the band, and most places asked about are outside most bands.
+  const cornersOf = (band, region) => {
+    if (band.corners) return band.corners;
+    const { kx, ky } = atlas.regions[region];
+    const corners = [0, 0, across(band.bx - band.ax) * kx, (band.by - band.ay) * ky];
+    for (let at = 0; band.more && at < band.more.length; at += 2) corners.push(across(band.more[at] - band.ax) * kx, (band.more[at + 1] - band.ay) * ky);
+    let west = 0;
+    let east = 0;
+    let south = 0;
+    let north = 0;
+    for (let at = 2; at < corners.length; at += 2) {
+      if (corners[at] < west) west = corners[at];
+      if (corners[at] > east) east = corners[at];
+      if (corners[at + 1] < south) south = corners[at + 1];
+      if (corners[at + 1] > north) north = corners[at + 1];
+    }
+    band.west = west - band.r;
+    band.east = east + band.r;
+    band.south = south - band.r;
+    band.north = north + band.r;
+    band.corners = corners;
+    return corners;
+  };
+  // Whether a place is under a band: within its breadth of what it covers.
+  const under = (band, region, lng, lat) => {
+    const corners = cornersOf(band, region);
+    const { kx, ky } = atlas.regions[region];
+    const px = across(lng - band.ax) * kx;
+    const py = (lat - band.ay) * ky;
+    if (px < band.west || px > band.east || py < band.south || py > band.north) return false;
+    return (corners.length === 4 ? offStretch(px, py, 0, 0, corners[2], corners[3]) : offBand(band, region, lng, lat)) <= band.r;
+  };
+  // How far a place is from what a band covers before its breadth is added (0 inside it), in kilometres, on
+  // the region's own scale: from the way between its two ends, or from the shape its corners make (which
+  // bulges nowhere inward: taking.js lays them so).
   const offBand = (band, region, lng, lat) => {
     const { kx, ky } = atlas.regions[region];
     const px = across(lng - band.ax) * kx;
     const py = (lat - band.ay) * ky;
-    const ex = across(band.bx - band.ax) * kx;
-    const ey = (band.by - band.ay) * ky;
-    const length = ex * ex + ey * ey;
-    let share = length > 0 ? (px * ex + py * ey) / length : 0;
-    if (share < 0) share = 0;
-    else if (share > 1) share = 1;
-    const dx = px - ex * share;
-    const dy = py - ey * share;
-    return Math.sqrt(dx * dx + dy * dy);
+    const corners = cornersOf(band, region);
+    if (corners.length === 4) return offStretch(px, py, 0, 0, corners[2], corners[3]);
+    let least = Infinity;
+    let left = 0;
+    let right = 0;
+    for (let at = 0; at < corners.length; at += 2) {
+      const ax = corners[at];
+      const ay = corners[at + 1];
+      const bx = corners[(at + 2) % corners.length];
+      const by = corners[(at + 3) % corners.length];
+      const turn = (bx - ax) * (py - ay) - (by - ay) * (px - ax);
+      if (turn > 0) left += 1;
+      else if (turn < 0) right += 1;
+      const km = offStretch(px, py, ax, ay, bx, by);
+      if (km < least) least = km;
+    }
+    // (Inside it: to one side of every edge of it. Corners that have fallen into one line make no inside.)
+    return left * 2 === corners.length || right * 2 === corners.length ? 0 : least;
   };
 
   for (const [id, rows] of Object.entries(stored?.claims && typeof stored.claims === "object" ? stored.claims : {})) {
@@ -89,7 +151,9 @@ export const createGround = (atlas, holders, stored = {}) => {
       const owner = clean(row?.[0]);
       const numbers = list(row).slice(1, 7).map(Number);
       if (!owner || numbers.length < 6 || !numbers.every(Number.isFinite) || !(numbers[4] > 0)) continue;
-      bands.push({ o: owner, key: nameKey(owner), ax: numbers[0], ay: numbers[1], bx: numbers[2], by: numbers[3], r: numbers[4], t: numbers[5] });
+      // (A band with more than two corners: those after the first two follow its day.)
+      const more = list(row).slice(7).map(Number);
+      bands.push({ o: owner, key: nameKey(owner), ax: numbers[0], ay: numbers[1], bx: numbers[2], by: numbers[3], r: numbers[4], t: numbers[5], more: more.length >= 2 && more.length % 2 === 0 && more.every(Number.isFinite) ? more : null });
     }
     if (bands.length > 0) lists.set(region, bands);
   }
@@ -100,36 +164,46 @@ export const createGround = (atlas, holders, stored = {}) => {
     if (region < 0) return "";
     const bands = lists.get(region);
     if (bands) {
-      for (let at = bands.length - 1; at >= 0; at -= 1) if (offBand(bands[at], region, lng, lat) <= bands[at].r) return bands[at].o;
+      for (let at = bands.length - 1; at >= 0; at -= 1) if (under(bands[at], region, lng, lat)) return bands[at].o;
     }
     return holders.holder(region);
   };
 
   // How much of a region each holder has: Map of a holder's name as it is
   // compared -> { owner, share }, the shares adding up to 1. Measured again only when its ground has changed.
-  const sharesOf = (region) => {
-    const version = `${versions.get(region) ?? 0}|${holders.holder(region)}`;
+  const measure = (region) => {
+    const version = versions.get(region) ?? 0;
+    const base = holders.holder(region);
     const kept = measured.get(region);
-    if (kept && kept.version === version) return kept.shares;
+    if (kept && kept.version === version && kept.base === base) return kept;
     const shares = new Map();
     const bands = lists.get(region);
-    if (!bands) {
-      const holder = holders.holder(region);
-      shares.set(nameKey(holder), { owner: holder, share: 1 });
-    } else {
+    // Who holds each of its places, in the order of samplesOf (null where no band lies on it: all its holder's).
+    // They are kept as bands are laid (`claim` marks the places a new band covers: the newest holds them), so
+    // that a region is asked place by place of all its bands only the first time, and after bands were let go.
+    let names = null;
+    if (!bands) shares.set(nameKey(base), { owner: base, share: 1 });
+    else {
       const places = samplesOf(atlas, region);
       const each = 2 / places.length;
-      for (let at = 0; at < places.length; at += 2) {
-        const holder = holderAt(places[at], places[at + 1], region);
+      names = marked.get(region);
+      if (!names || kept?.base !== base) {
+        names = new Array(places.length / 2);
+        for (let at = 0; at < places.length; at += 2) names[at / 2] = holderAt(places[at], places[at + 1], region);
+        marked.set(region, names);
+      }
+      for (const holder of names) {
         const key = nameKey(holder);
         const entry = shares.get(key);
         if (entry) entry.share += each;
         else shares.set(key, { owner: holder, share: each });
       }
     }
-    measured.set(region, { version, shares });
-    return shares;
+    const made = { version, base, shares, names };
+    measured.set(region, made);
+    return made;
   };
+  const sharesOf = (region) => measure(region).shares;
   // The share of a region held by those a test says yes to.
   const shareOf = (region, wanted) => {
     let total = 0;
@@ -162,21 +236,24 @@ export const createGround = (atlas, holders, stored = {}) => {
     return best;
   };
 
-  // Whether a band from one place to another, so many kilometres to each side, would cover any of a region.
-  const reaches = (region, from, to, km) => {
-    const band = { ax: from[0], ay: from[1], bx: to[0], by: to[1] };
+  // Whether a band from one place to another (or, with `more`, over the shape those corners make with them),
+  // so many kilometres to each side, would cover any of a region.
+  const reaches = (region, from, to, km, more = null) => {
+    const band = { ax: from[0], ay: from[1], bx: to[0], by: to[1], more };
     const places = samplesOf(atlas, region);
     for (let at = 0; at < places.length; at += 2) if (offBand(band, region, places[at], places[at + 1]) <= km) return true;
     return false;
   };
 
-  // A band taken: from one place to another, so many kilometres to each side,
-  // in each of the regions given (those its taker may take ground in). A band
-  // an older one lies wholly under takes that one's place.
-  const claim = (owner, from, to, km, regions) => {
+  // A band taken: from one place to another, so many kilometres to each side
+  // (with `more`, a flat list of further corners [lng, lat...] going round: the
+  // whole shape those corners make, and so many kilometres beyond it), in each
+  // of the regions given (those its taker may take ground in). A band an older
+  // one lies wholly under takes that one's place.
+  const claim = (owner, from, to, km, regions, more = null) => {
     const name = clean(owner);
     if (!name || !(km > 0)) return;
-    const band = { o: name, key: nameKey(name), ax: from[0], ay: from[1], bx: to[0], by: to[1], r: km, t: clock };
+    const band = { o: name, key: nameKey(name), ax: from[0], ay: from[1], bx: to[0], by: to[1], r: km, t: clock, more: more && more.length >= 2 ? [...more] : null };
     for (const region of regions) {
       let bands = lists.get(region);
       if (!bands) {
@@ -185,10 +262,25 @@ export const createGround = (atlas, holders, stored = {}) => {
         bands = [];
         lists.set(region, bands);
       }
-      // (Wholly under the new one: both its ends lie inside the new band by more than its own breadth.)
-      const kept = bands.filter((older) => !(offBand(band, region, older.ax, older.ay) + older.r <= band.r && offBand(band, region, older.bx, older.by) + older.r <= band.r));
-      kept.push({ ...band });
-      if (kept.length > CLAIMS_PER_REGION_MOST) kept.splice(0, kept.length - CLAIMS_PER_REGION_MOST);
+      // (Wholly under the new one: every corner of it lies inside the new band by more than its own breadth.)
+      const fresh = { ...band, corners: null };
+      const covered = (older) => {
+        if (!(offBand(fresh, region, older.ax, older.ay) + older.r <= band.r && offBand(fresh, region, older.bx, older.by) + older.r <= band.r)) return false;
+        for (let at = 0; older.more && at < older.more.length; at += 2) if (!(offBand(fresh, region, older.more[at], older.more[at + 1]) + older.r <= band.r)) return false;
+        return true;
+      };
+      const kept = bands.filter((older) => !covered(older));
+      kept.push(fresh);
+      // The places of the region it is measured at that the new band covers are its taker's now. (Bands let go
+      // for being too many may have held places nothing newer covers: those are asked again.)
+      const names = marked.get(region);
+      if (kept.length > CLAIMS_PER_REGION_MOST) {
+        kept.splice(0, kept.length - CLAIMS_PER_REGION_MOST);
+        marked.delete(region);
+      } else if (names) {
+        const places = samplesOf(atlas, region);
+        for (let at = 0; at < places.length; at += 2) if (under(fresh, region, places[at], places[at + 1])) names[at / 2] = fresh.o;
+      }
       lists.set(region, kept);
       touch(region);
     }
@@ -202,11 +294,22 @@ export const createGround = (atlas, holders, stored = {}) => {
     nearestHeld,
     reaches,
     claim,
+    // How far a place of a region is from a shape (as `claim` is given one), in kilometres: 0 inside it.
+    offShape: (region, from, to, more, lng, lat) => offBand({ ax: from[0], ay: from[1], bx: to[0], by: to[1], more }, region, lng, lat),
+    // Who holds each of the places a region is measured at (atlas.js samplesOf), in their order; null where no
+    // band lies on it. Measured with its shares, once a change of its ground.
+    namesOf: (region) => measure(region).names,
+    // What has been measured of the regions with bands, to hand to a copy of this ground made from what
+    // `write` gives (planner.js): the copy then asks nothing again that is known here.
+    marks: () => new Map([...marked].map(([region, names]) => [region, [...names]])),
+    // How many times a region's ground has changed.
+    version: (region) => versions.get(region) ?? 0,
     // Whether any band lies on a region, and the regions that have any.
     has: (region) => lists.has(region),
     regions: () => [...lists.keys()].sort((a, b) => a - b),
     // A region's bands let go: its ground is its holder's in the records again, all of it.
     drop: (region) => {
+      marked.delete(region);
       if (lists.delete(region)) touch(region);
     },
     // Its holder in the records changed (taking.js, a treaty): what was measured of it is measured again.
@@ -226,7 +329,7 @@ export const createGround = (atlas, holders, stored = {}) => {
     write: () => {
       const claims = {};
       for (const region of [...lists.keys()].sort((a, b) => a - b)) {
-        claims[atlas.regions[region].id] = lists.get(region).map((band) => [band.o, round(band.ax, 1e5), round(band.ay, 1e5), round(band.bx, 1e5), round(band.by, 1e5), round(band.r, 100), band.t]);
+        claims[atlas.regions[region].id] = lists.get(region).map((band) => [band.o, round(band.ax, 1e5), round(band.ay, 1e5), round(band.bx, 1e5), round(band.by, 1e5), round(band.r, 100), band.t, ...(band.more ? band.more.map((value) => round(value, 1e5)) : [])]);
       }
       return { clock, claims };
     },

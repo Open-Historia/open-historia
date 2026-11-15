@@ -48,7 +48,8 @@ test("air units and navies off: no air unit or fleet is raised, and the skip is 
 
 test("the skip's prompt carries the block after [Fronts], and the turn's run is given the switches", () => {
   const gameplay = read("./gameplay.js");
-  assert.match(gameplay, /if \(fronts\) blocks\.push\(fronts\);\n\s*\/\/ What its wars are fought without[^\n]*\n\s*const warParts = warPartsOffBlock\(\);\n\s*if \(warParts\) blocks\.push\(warParts\);/);
+  // (Between the two, where the land war is the forces engine's: the period as that engine fought it.)
+  assert.match(gameplay, /if \(fronts\) blocks\.push\(fronts\);\n\s*\/\/ And where the land war is the forces engine's[^\n]*\n\s*if \(variables\.forcesForecast\?\.block\) blocks\.push\(variables\.forcesForecast\.block\);\n\s*\/\/ What its wars are fought without[^\n]*\n\s*const warParts = warPartsOffBlock\(\);\n\s*if \(warParts\) blocks\.push\(warParts\);/);
   const apply = read("./frontApply.js");
   assert.match(apply, /mechanics: airOn\(\) \? warSettingsOf\(world\)\.mechanics : \{ \.\.\.warSettingsOf\(world\)\.mechanics, air: false \},/);
   assert.match(apply, /naval: naviesOn\(\),\n\s*air: airOn\(\),/);

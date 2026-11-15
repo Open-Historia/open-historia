@@ -78,19 +78,24 @@ test("the tool bar keeps its layout: a rail at the left edge, a count at its hea
     assert.match(text, /transform: out \? "translateX\(0\)" : "translateX\(-100%\)",/);
     assert.match(text, /aria-expanded=\{!tucked\}/);
     assert.match(text, /flexDirection: "column",\s*alignItems: "center",\s*gap: "0\.28rem",/);
-    assert.match(text, /flexDirection: "column",\s*fontFamily: [^\n]+\n(?:\s*\/\/[^\n]*\n)*\s*fontSize: "0\.5\d?rem",\s*fontWeight: 700,\s*gap: "0\.16rem",\s*height: KEY_SIZE,/, "a key is a picture over a word");
+    assert.match(text, /flexDirection: "column",\s*fontFamily: [^\n]+\n(?:\s*\/\/[^\n]*\n)*\s*fontSize: "0\.5\d?rem",\s*fontWeight: 700,\s*gap: "0\.16rem",\s*height: KEY_(?:SIZE|HEIGHT),/, "a key is a picture over a word");
     assert.match(text, /role="toolbar"\s*aria-label="Troop tools"\s*aria-orientation="vertical"/);
     assert.match(text, /data-oh-war-room-rail-tab=""/);
     assert.match(text, /data-oh-war-room-hint=""/);
     assert.match(text, />Troops<\/div>/);
   }
-  // Its keys, top to bottom, with a rule between each group: picking and moving; what troops are told; what an
-  // army is made of; what is built and what sails.
+  // Its keys, top to bottom, with a rule between each group: picking and moving; the mode troops are in; where
+  // they are sent; what an army is made of; what is built and what sails.
   const keys = [...rail.matchAll(/<RailKey label="([^"]+)"|<(Rule) \/>/g)].map((match) => match[1] ?? "|");
-  assert.deepEqual(keys, ["Select", "Move", "|", "Advance", "Take", "Attack", "Dig in", "Hold", "Fall back", "Release", "|", "Call up", "Army", "Aircraft", "|", "Fortify", "Fleets", "Supply"]);
-  // Moving and taking are different keys: only Advance and Take take ground.
-  assert.match(rail, /label="Move" title="Move: send the formations picked out to a place\. They take no ground on the way"/);
-  assert.match(rail, /label="Attack" title="Attack: the formations picked out seek the enemy's troops and fight them\. No ground is taken"/);
+  assert.deepEqual(keys, ["Select", "Move", "|", "At ease", "Station", "Defend", "Attack", "Conquer", "|", "Take", "Fall back", "Release", "|", "Call up", "Army", "Aircraft", "|", "Fortify", "Fleets", "Supply"]);
+  // What troops do is their mode, a key each, and the key of the mode those picked out are all in is lit. Only
+  // conquering takes ground; moving takes none.
+  assert.match(rail, /label="Move" title="Move: click the place the formations picked out are to go to, or draw the line they are to form up along"/);
+  assert.match(rail, /label="Conquer" title="Conquer: these formations take the ground they cover, and fight what bars their way" on=\{mode === "conquer"\} disabled=\{locked \|\| none\} onClick=\{\(\) => onMode\("conquer"\)\}/);
+  assert.match(rail, /label="Attack" title="Attack: these formations go for the enemy's troops and fight them\. No ground is taken" on=\{mode === "attack"\}/);
+  assert.match(rail, /label="At ease" title="At ease: these formations take no ground, start no fight and hold no line" on=\{mode === "ease"\}/);
+  assert.match(panel, /const setMode = \(mode\) => act\(\{ op: "mode", units: pickedOwn, mode \}\);/);
+  assert.match(panel, /await giveOrderRef\.current\(way\.length >= 2 \? \{ kind: "move", path: way \} : \{ kind: "move", to: place \}\);/, "a line drawn with Move is the line to form up along");
   // What a key cannot do it says why, and the plate beside the rail speaks only while there is something to say.
   assert.match(rail, /const says = shown && \(turnRunning \|\| drawing \|\| !none \|\| Boolean\(notice\) \|\| supply\);/);
   assert.match(rail, /\{turnRunning && <>A turn is being resolved\. Orders are taken once it has landed\.<\/>\}/);
@@ -105,13 +110,14 @@ test("the room writes through its own seam, and a shared game's host writes the 
   assert.match(panel, /return await sendForcesOp\(op, \{ turnRunning: isSimulationBusy, fieldable \}\);/);
   assert.doesNotMatch(panel, /mutateWorldState|writeWorldState|readWorldState\(/, "the panel never writes the world itself");
   const writes = read("../../runtime/forcesWrites.js");
-  assert.match(writes, /if \(inSharedGame\(\)\) \{\s*const answer = await requestFromHost\("forces", \{ op: sent \}\);/);
+  // (An order one of the player's generals gave for him is told as the general's: forcesGeneralWiring.test.js.)
+  assert.match(writes, /if \(inSharedGame\(\)\) \{\s*const answer = await requestFromHost\("forces", \{ op: sent, \.\.\.\(general \? \{ general: true \} : \{\}\) \}\);/);
   assert.match(writes, /if \(turnRunning\(\)\) throw new Error\(FORCES_TURN_RUNNING\);/);
-  assert.match(writes, /const result = applyForcesOp\(world\?\.forces, sent, \{ player: game\?\.country, date: game\?\.gameDate \|\| game\?\.startDate, fieldable \}\);/);
+  assert.match(writes, /const result = applyForcesOp\(world\?\.forces, sent, \{ player: game\?\.country, date: game\?\.gameDate \|\| game\?\.startDate, fieldable, by: general \? "general" : "player" \}\);/);
   const host = read("../../multiplayer/host/gameHost.js");
-  assert.match(host, /forces: async \(connection, \{ op \}, seat\) => \{\s*if \(round\.status\(\)\.phase === "resolving"\) return "The round is being resolved: orders are taken once it has landed\.";\s*const sent = cleanForcesOp\(op\);/);
-  assert.match(host, /const result = applyForcesOp\(world\?\.forces, sent, \{ player: seat\.country, date: clean\(game\?\.gameDate\), fieldable \}\);/, "whose formations they are is the seat's country");
-  assert.match(read("../../multiplayer/game/messages.js"), /forces: obj\(\{ t: literal\("forces"\), id: REQUEST_ID, op: json\(4\) \}\),/);
+  assert.match(host, /forces: async \(connection, \{ op, general \}, seat\) => \{\s*if \(round\.status\(\)\.phase === "resolving"\) return "The round is being resolved: orders are taken once it has landed\.";\s*const sent = cleanForcesOp\(op\);/);
+  assert.match(host, /const result = applyForcesOp\(world\?\.forces, sent, \{ player: seat\.country, date: clean\(game\?\.gameDate\), fieldable, by: general === true \? "general" : "player" \}\);/, "whose formations they are is the seat's country");
+  assert.match(read("../../multiplayer/game/messages.js"), /forces: obj\(\{ t: literal\("forces"\), id: REQUEST_ID, op: json\(4\), general: bool\(\) \}, \["general"\]\),/);
   // Troops are sent onto ground they have no leave to be on only on the player's word.
   assert.match(panel, /if \(!relations\.mayEnter\(player, holder\) && !relations\.mayEnter\(player, land\)\) \{\s*setAsking\(\{ order, holder: holder \|\| land \}\);\s*return;/);
   assert.match(panel, /await act\(\{ op: "order", \.\.\.order, units, \.\.\.\(asked \? \{ trespass: true \} : \{\}\) \}\)/);
@@ -165,7 +171,7 @@ test("which game is fought on the forces engine: every one but a game still stan
 
 test("the room's store: the forces engine's tools, and what is picked out by id", () => {
   for (const tool of FORCES_TOOLS) assert.ok(WAR_ROOM_TOOLS.includes(tool));
-  assert.deepEqual([...FORCES_TOOLS], ["move", "advance", "take", "attack", "fallback"]);
+  assert.deepEqual([...FORCES_TOOLS], ["move", "take", "fallback"]);
   closeWarRoom();
   openForcesRoom();
   assert.equal(getWarRoom().open, true);
@@ -173,9 +179,9 @@ test("the room's store: the forces engine's tools, and what is picked out by id"
   assert.equal(getWarRoom().battlefield, "", "no battlefield is shown: the whole map is its ground");
   setWarRoom({ picked: ["f2", "f1"] });
   assert.deepEqual([...getWarRoom().picked], ["f2", "f1"]);
-  takeTool("advance");
-  assert.equal(getWarRoom().tool, "advance");
-  takeTool("advance");
+  takeTool("take");
+  assert.equal(getWarRoom().tool, "take");
+  takeTool("take");
   assert.equal(getWarRoom().tool, "pan", "taking up the tool in hand puts it down");
   // A battlefield's room is not the forces engine's, and nothing picked out there is carried over.
   openWarRoom("The Alba Front", 0);

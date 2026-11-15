@@ -79,3 +79,6 @@ electron/channel.json
 
 # Relocatable wiki preview (scripts/build-wiki-preview.mjs) — a build output, like dist-site.
 dist-wiki-preview/
+
+# What the forces arena writes while it trains (tools/forces-arena): logs, and each round's weights.
+/tools/forces-arena/runs/

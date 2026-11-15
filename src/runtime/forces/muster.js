@@ -10,8 +10,14 @@
 //                  its forces have to spend: runtime/countryWeight.js) times
 //                  FORMATIONS_PER_POINT. In peace it keeps STANDING_SHARE of
 //                  that under arms
-//   where          at home: in its own towns, its capital first, more in the
-//                  larger. Never along a border. Whoever commands it sends it
+//   where          at home, in bases: "the random scattered troops is super
+//                  wierd. there is no organization seemingly" (the owner,
+//                  2026-11-15). An army is not sprinkled a formation a town.
+//                  It stands in a few bases, a body of formations each
+//                  (BASE_SIZE), at its capital first and then its largest
+//                  towns, drawn up in ranks and stationed there (state.js
+//                  MODES): dug in as a base is, and one mark on the map from
+//                  afar. Never along a border. Whoever commands it sends it
 //                  where it is wanted, and it has to march there
 //   calling up     the rest is called up when its commander says (the player,
 //                  or the staff of a country nobody plays when it goes to
@@ -21,8 +27,8 @@
 //
 // Pure, and runs in bare node.
 
-import { SPREAD_KM } from "./constants.js";
-import { cosine, offsetBy, sine } from "./globe.js";
+import { BASE_WORKS_MOST, SPREAD_KM } from "./constants.js";
+import { offsetBy } from "./globe.js";
 import { nameKey } from "./parties.js";
 
 // The formations a country fields for each point of its weight when all are called up, and the share it keeps in peace.
@@ -34,9 +40,11 @@ export const ARMOUR_SHARE = Object.freeze([0.15, 0.15, 0.1, 0.3]);
 export const ARTILLERY_SHARE = Object.freeze([0.1, 0.1, 0.15, 0.15]);
 // The capital counts as this many people more, when troops are shared out among a country's towns.
 const CAPITAL_PEOPLE = 2000000;
-// How many of its towns a country's army stands in.
+// How many of its towns a country's army stands in at most, how many formations a base holds, and how many
+// stand abreast in one.
 const STATIONS_MOST = 12;
-const SPIRAL_TURN = 2.399963229728653;
+export const BASE_SIZE = 4;
+const BASE_RANK = 3;
 
 // All a country can field, and what it keeps in peace.
 export const armySizeOf = (weight) => Math.max(ARMY_LEAST, Math.round((Number(weight) > 0 ? Number(weight) : 1) * FORMATIONS_PER_POINT));
@@ -103,20 +111,27 @@ export const stationsOf = (atlas, owner, { cities = [], holderOf } = {}) => {
   return stations.slice(0, STATIONS_MOST);
 };
 
-// Where the `index`th formation at a station stands: on it, then on a spiral
-// round it, kept inside the station's own region.
+// The stations an army of so many formations stands in: its bases. As many as hold it a body of BASE_SIZE
+// each, the first of its stations first.
+export const basesFor = (stations, count) => {
+  const places = Array.isArray(stations) ? stations : [];
+  return places.slice(0, Math.max(1, Math.min(places.length, Math.ceil(count / BASE_SIZE))));
+};
+
+// Where the `index`th formation at a station stands: drawn up in ranks, three abreast, the first rank on the
+// station and the next behind it, kept inside the station's own region.
 export const stationPlace = (atlas, station, index, era) => {
-  if (index === 0) return [station.lng, station.lat];
-  const radius = SPREAD_KM[era] * Math.sqrt(index);
-  const place = offsetBy(station.lng, station.lat, radius * cosine(index * SPIRAL_TURN), radius * sine(index * SPIRAL_TURN), atlas.measure);
+  const gap = SPREAD_KM[era];
+  const place = offsetBy(station.lng, station.lat, ((index % BASE_RANK) - (BASE_RANK - 1) / 2) * gap, -Math.floor(index / BASE_RANK) * gap, atlas.measure);
   return atlas.regionAt(place[0], place[1]) === station.region ? place : [station.lng, station.lat];
 };
 
 // The formations of a country's army as it stands at home, to be added to a
-// world's forces: [{ owner, kind, lng, lat }], `count` of them, shared among
-// its stations by their weight. [] where it has nowhere to stand them.
+// world's forces: [{ owner, kind, lng, lat, mode, works }], `count` of them,
+// shared among its bases by their weight, stationed there. [] where it has
+// nowhere to stand them.
 export const armyAtHome = (atlas, owner, count, { stations, era = 2, mix = null, already = null } = {}) => {
-  const places = Array.isArray(stations) ? stations : [];
+  const places = basesFor(stations, count);
   if (places.length === 0 || !(count > 0)) return [];
   const shares = shareOut(count, places.map((station) => station.weight));
   const kinds = kindsOf(count, era, mix);
@@ -126,7 +141,7 @@ export const armyAtHome = (atlas, owner, count, { stations, era = 2, mix = null,
     const taken = already instanceof Map ? already.get(station) ?? 0 : 0;
     for (let index = 0; index < shares[at]; index += 1) {
       const [lng, lat] = stationPlace(atlas, station, taken + index, era);
-      formations.push({ owner, kind: kinds[formations.length], lng, lat });
+      formations.push({ owner, kind: kinds[formations.length], lng, lat, mode: "station", works: BASE_WORKS_MOST });
     }
   });
   return formations;

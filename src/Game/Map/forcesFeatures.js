@@ -3,9 +3,14 @@
 // state.js) and the shapes of the ground taken (forcesGround.js). Each is a
 // plain GeoJSON collection, made again only when what it is made from changes.
 //
-//   formationFeatures   a counter a formation, where it stands
+//   formationFeatures   a counter a formation, where it stands, with the
+//                       mode it is in
+//   baseFeatures        a mark a base: the formations of one country stationed
+//                       together, told as one with how many they are (what the
+//                       map shows of an army from too far off for its counters)
 //   orderFeatures       what the player has ordered: a line from each body of
-//                       formations under an order to where it sends them
+//                       formations under an order to where it sends them, and
+//                       the line they are to form up along where one was drawn
 //   groundFeatures      the regions with ground taken inside them: the part
 //                       each holder has, the country's border where the troops
 //                       have pushed it, and a group's outline
@@ -14,7 +19,9 @@
 //
 // Pure, and runs in bare node.
 
+import { kmBetween } from "../../runtime/forces/globe.js";
 import { nameKey } from "../../runtime/forces/parties.js";
+import { modeOf } from "../../runtime/forces/state.js";
 
 const EMPTY = Object.freeze({ type: "FeatureCollection", features: [] });
 const list = (value) => (Array.isArray(value) ? value : []);
@@ -23,7 +30,11 @@ const collection = (features) => (features.length > 0 ? { type: "FeatureCollecti
 // The letter a counter carries for its kind, as a battlefield's troops carried it.
 export const FORMATION_GLYPH = Object.freeze({ infantry: "I", armor: "A", artillery: "G", garrison: "F" });
 // Orders that send formations somewhere, and the colour their line is drawn in.
-export const ORDER_COLOURS = Object.freeze({ move: "#2bc1f3", withdraw: "#2bc1f3", take: "#3ddc84", attack: "#ff6b6b" });
+export const ORDER_COLOURS = Object.freeze({ move: "#2bc1f3", withdraw: "#2bc1f3", hold: "#2bc1f3", dig: "#2bc1f3", take: "#3ddc84", attack: "#ff6b6b" });
+// The colour of the ring a formation of the player's wears for its mode (none at ease).
+export const MODE_COLOURS = Object.freeze({ station: "#d4d4d8", defend: "#2bc1f3", attack: "#ff6b6b", conquer: "#3ddc84" });
+// Formations stationed this near one another are one base.
+export const BASE_NEAR_KM = 40;
 const LIVE = new Set(["standing", "under-way"]);
 
 // A counter a formation.
@@ -45,6 +56,7 @@ export const formationFeatures = (forces, { colorOf = () => "rgb(120, 120, 120)"
         rgb: colorOf(formation.owner),
         strength: formation.strength,
         state: formation.state,
+        mode: modeOf(formation),
         dug: formation.works > 0,
         // With no supply left at all, or cut off from its country.
         dry: formation.dry > 0 || formation.state === "cut-off",
@@ -57,8 +69,45 @@ export const formationFeatures = (forces, { colorOf = () => "rgb(120, 120, 120)"
   return collection(features);
 };
 
+// A mark a base: the formations of one country that are stationed near one another, as one, where their middle
+// is, with how many they are.
+//   colorOf   (owner) => the CSS colour its mark is drawn in
+export const baseFeatures = (forces, { colorOf = () => "rgb(120, 120, 120)", player = "" } = {}) => {
+  const own = nameKey(player);
+  const bases = new Map();
+  for (const formation of list(forces?.formations)) {
+    if (modeOf(formation) !== "station" || !Number.isFinite(formation?.lng) || !Number.isFinite(formation?.lat)) continue;
+    const key = nameKey(formation.owner);
+    const known = bases.get(key) ?? [];
+    let base = known.find((entry) => kmBetween(entry.first[0], entry.first[1], formation.lng, formation.lat) <= BASE_NEAR_KM);
+    if (!base) {
+      base = { owner: formation.owner, first: [formation.lng, formation.lat], lng: 0, lat: 0, count: 0 };
+      known.push(base);
+      bases.set(key, known);
+    }
+    // (Longitudes are added up the short way round from the first.)
+    let lng = formation.lng;
+    while (lng - base.first[0] > 180) lng -= 360;
+    while (lng - base.first[0] < -180) lng += 360;
+    base.lng += lng;
+    base.lat += formation.lat;
+    base.count += 1;
+  }
+  const features = [];
+  for (const [key, known] of bases) {
+    for (const base of known) {
+      features.push({
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [base.lng / base.count, base.lat / base.count] },
+        properties: { owner: base.owner, mine: Boolean(own) && key === own, rgb: colorOf(base.owner), count: base.count, label: String(base.count) },
+      });
+    }
+  }
+  return collection(features);
+};
+
 // What the player has ordered, drawn: a line from the middle of the formations under an order to where it sends
-// them, and a mark there.
+// them, and a mark there. Where the order names a line to form up along, that line too.
 //   placeOf   (regionId) => [lng, lat] of a place inside a region, or null (the map: runtime/forces/atlas.js)
 export const orderFeatures = (forces, { player = "", placeOf = () => null } = {}) => {
   const own = nameKey(player);
@@ -82,7 +131,8 @@ export const orderFeatures = (forces, { player = "", placeOf = () => null } = {}
     const colour = ORDER_COLOURS[order.kind];
     const from = standing.get(order.id);
     if (!colour || !from) continue;
-    const to = Array.isArray(order.to) ? order.to : placeOf(list(order.regions)[0] ?? "");
+    const path = Array.isArray(order.path) && order.path.length >= 2 ? order.path : null;
+    const to = path ? path[Math.floor(path.length / 2)] : Array.isArray(order.to) ? order.to : placeOf(list(order.regions)[0] ?? "");
     if (!to) continue;
     const start = [from.lng / from.count, from.lat / from.count];
     let end = to[0];
@@ -90,7 +140,11 @@ export const orderFeatures = (forces, { player = "", placeOf = () => null } = {}
     while (end - start[0] < -180) end += 360;
     const properties = { id: order.id, kind: order.kind, colour, count: from.count };
     features.push({ type: "Feature", properties, geometry: { type: "LineString", coordinates: [start, [end, to[1]]] } });
-    features.push({ type: "Feature", properties, geometry: { type: "Point", coordinates: [end, to[1]] } });
+    if (path) {
+      // The line itself, drawn whole: in the copy of the world its middle is drawn in.
+      const shift = end - to[0];
+      features.push({ type: "Feature", properties: { ...properties, drawn: true }, geometry: { type: "LineString", coordinates: path.map(([lng, lat]) => [lng + shift, lat]) } });
+    } else features.push({ type: "Feature", properties, geometry: { type: "Point", coordinates: [end, to[1]] } });
   }
   return collection(features);
 };

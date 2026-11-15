@@ -5,44 +5,91 @@
 // gives its own formations the same orders a player could (state.js), and
 // they have to march to where they are sent like anybody's.
 //
-// What it does, in this order, each time it looks:
+// This file is two things:
 //
-//   calls up       at war, it calls up all it has left to call (muster.js)
-//   clears         enemy formations standing on its own ground are attacked
-//   defends        each region of its own with the enemy next to it is given
-//                  formations to hold it, by how much of the enemy is near,
-//                  standing a little back from the border, digging in
-//   attacks        with what is left, less a reserve kept at home, it takes
-//                  the enemy's regions next to its own: its own lawful ground
-//                  first, then where the enemy is thinnest, and only where it
-//                  can mass the odds that break a defence (STAFF_ATTACK_ODDS):
-//                  a few blows it can win, not a push everywhere
+//   the reading    what a staff sees of its war (readWar): where the enemy is,
+//                  which of its own regions he stands in or next to, the line
+//                  along each threatened border, what of his it could take
+//   the plain way  a staff that goes by habit (plainStaff): call up, clear its
+//                  own ground of intruders, hold a line along every threatened
+//                  border, and with what is left take the enemy's regions next
+//                  to its own where it can mass the odds
 //
-// It leaves alone whatever is in the middle of a fight or of an attack already
-// ordered: an order is carried through or stopped by the engine, not second
-// guessed every five days. In peace it does nothing: an army stays in its towns.
+// The commander countries are really led by (planner.js) reads the war the
+// same way and weighs several plans against each other before it gives one;
+// the plain way is the habit it measures itself against, and what a country
+// falls back on.
+//
+// In peace a staff does nothing: an army stays in its towns, at ease.
 //
 // `postureOf(owner)` lets the story lean on it: "defend" (no attacks),
 // "attack" (as above), or "all-out" (no reserve, lower odds).
 //
 // Pure, the same on every machine, and runs in bare node.
 
-import { STAFF_ALL_OUT_ODDS, STAFF_ATTACK_ODDS, STAFF_EVERY_DAYS, STAFF_HOLDS_AGAINST, STAFF_RESERVE } from "./constants.js";
-import { kmBetween, pointBetween } from "./globe.js";
+import { linkPlace } from "./atlas.js";
+import { CLEAR_SHARE, LINK_KM, STAFF_ALL_OUT_ODDS, STAFF_ATTACK_ODDS, STAFF_EVERY_DAYS, STAFF_HOLDS_AGAINST, STAFF_RESERVE, TAKE_KM } from "./constants.js";
+import { bearingOf, kmBetween, pointBetween } from "./globe.js";
 import { shareOut } from "./muster.js";
 import { nameKey } from "./parties.js";
-import { CLEAR_SHARE } from "./constants.js";
+import { PATH_POINTS_MOST, pathOf, pointOf } from "./state.js";
 import { takeable } from "./taking.js";
-import { takePlace } from "./tasks.js";
 
-// How far back from the border, toward the middle of its region, a defence stands (a share of the way).
-const STAND_BACK = 0.35;
+// A line of formations is held with one to this share of the farthest two may stand apart and still be linked.
+const LINE_DENSITY = 0.6;
 
-const review = (run, owner, posture) => {
+// The line a country holds a region's border with the enemy on: the places that
+// border may be crossed at, in the order they lie round the region, each a
+// little back from the border on its own ground. null where it has no such border.
+export const borderLine = (run, region, enemys) => {
+  const { atlas, era } = run;
+  const { measure } = atlas;
+  const inside = atlas.regions[region].at;
+  const found = [];
+  let km = 0;
+  for (const at of atlas.regions[region].links) {
+    const link = atlas.links[at];
+    const other = link.a === region ? link.b : link.a;
+    if (!enemys(other)) continue;
+    km += link.km > 0 ? link.km : 0;
+    const places = link.kind === "land" && Array.isArray(link.places) && link.places.length > 0 ? link.places : [linkPlace(link, region)];
+    for (const place of places) found.push({ place, turn: bearingOf(inside[0], inside[1], place[0], place[1], measure) });
+  }
+  if (found.length === 0) return null;
+  found.sort((one, other) => one.turn - other.turn || one.place[0] - other.place[0] || one.place[1] - other.place[1]);
+  // (It begins after the widest stretch of the region's edge that the enemy is not on.)
+  let start = 0;
+  let widest = -1;
+  for (let at = 0; at < found.length; at += 1) {
+    const gap = found.length === 1 ? 360 : (found[(at + 1) % found.length].turn - found[at].turn + 360) % 360;
+    if (gap > widest) {
+      widest = gap;
+      start = (at + 1) % found.length;
+    }
+  }
+  const every = Math.max(1, Math.ceil(found.length / PATH_POINTS_MOST));
+  const path = [];
+  for (let step = 0; step < found.length; step += every) {
+    const { place } = found[(start + step) % found.length];
+    const far = kmBetween(place[0], place[1], inside[0], inside[1], measure);
+    path.push(far > 0 ? pointBetween(place[0], place[1], inside[0], inside[1], Math.min(0.4, TAKE_KM[era] / far), measure) : place);
+  }
+  return { path, km };
+};
+
+// What a staff sees of its war today.
+//   own          its formations on land
+//   free         those of them it may give something new: not broken, not fixed in place, not in a fight, and
+//                not under an order somebody else gave or an attack already ordered
+//   foe          formations' worth of the enemy's strength standing in each region
+//   intruded     [{ region, foe }]: its own regions the enemy stands in
+//   threatened   [{ region, threat, path, km }]: its own regions with the enemy's ground next to them, how much
+//                of him is near, and the line along that border
+//   targets      what it could take: its own ground he has taken of it, and his regions next to its own
+export const readWar = (run, owner) => {
   const { atlas, holders, relations } = run;
   const key = nameKey(owner);
   const count = atlas.regions.length;
-  // Where the enemy is, in formations' worth of strength, and its own formations.
   const foe = new Float64Array(count);
   const own = [];
   for (const troop of run.troops) {
@@ -50,9 +97,6 @@ const review = (run, owner, posture) => {
     if (troop.key === key) own.push(troop);
     else if (!troop.out && relations.hostile(owner, troop.owner)) foe[troop.region] += troop.strength / 100;
   }
-  if (own.length === 0) return;
-  if (run.reserveOf(owner) > 0) run.callUp(owner, run.reserveOf(owner));
-
   const mine = (region) => nameKey(holders.holder(region)) === key;
   const enemys = (region) => {
     const holder = holders.holder(region);
@@ -69,81 +113,99 @@ const review = (run, owner, posture) => {
       targets.set(region, { region, foe: foe[region], lawful: true, town: run.cityRegions[region] === 1, capital: run.capitalIn(region) });
     }
     let near = 0;
-    let towards = null;
-    let most = -1;
     for (const at of atlas.regions[region].links) {
       const link = atlas.links[at];
       const other = link.a === region ? link.b : link.a;
       if (!enemys(other)) continue;
       near += foe[other];
-      if (foe[other] > most) {
-        most = foe[other];
-        towards = link.a === region ? link.from : link.to;
-      }
       if (takeable(run, owner, other) && !targets.has(other)) {
         targets.set(other, { region: other, foe: foe[other], lawful: nameKey(holders.sovereign(other)) === key, town: run.cityRegions[other] === 1, capital: run.capitalIn(other) });
       }
     }
-    if (towards) {
-      const inside = atlas.regions[region].at;
-      threatened.push({ region, threat: near, place: pointBetween(towards[0], towards[1], inside[0], inside[1], STAND_BACK, atlas.measure) });
-    }
+    const line = borderLine(run, region, enemys);
+    if (line) threatened.push({ region, threat: near, path: line.path, km: line.km });
   }
-
-  // Free to be given something new: not broken, not fixed in place, not in a fight, and not on an attack already ordered.
   const live = new Map(run.orders.filter((order) => order.state === "standing" || order.state === "under-way").map((order) => [order.id, order]));
   const free = own.filter((troop) => {
     if (troop.out || troop.kind === "garrison" || troop.fought) return false;
     const order = live.get(troop.orderId);
     return !order || (order.by === "staff" && (order.kind === "hold" || order.kind === "dig"));
   });
-  const take = (place, wanted) => {
-    const picked = [];
-    while (picked.length < wanted && free.length > 0) {
-      let best = 0;
-      let least = Infinity;
-      for (let at = 0; at < free.length; at += 1) {
-        const km = kmBetween(free[at].lng, free[at].lat, place[0], place[1], atlas.measure);
-        if (km < least) {
-          least = km;
-          best = at;
-        }
-      }
-      picked.push(free.splice(best, 1)[0]);
-    }
-    return picked;
-  };
-  const ids = (troops) => troops.map((troop) => troop.id);
+  return { own, free, foe, intruded, threatened, targets: [...targets.values()], mine, enemys };
+};
 
-  for (const { region, foe: there } of intruded.sort((one, other) => other.foe - one.foe || one.region - other.region)) {
-    const picked = take(atlas.regions[region].at, Math.max(2, Math.ceil(there * STAFF_ALL_OUT_ODDS)));
+// The nearest `wanted` of the formations still free to a place, taken out of the list.
+export const nearestFree = (run, free, place, wanted) => {
+  const picked = [];
+  while (picked.length < wanted && free.length > 0) {
+    let best = 0;
+    let least = Infinity;
+    for (let at = 0; at < free.length; at += 1) {
+      const km = kmBetween(free[at].lng, free[at].lat, place[0], place[1], run.atlas.measure);
+      if (km < least) {
+        least = km;
+        best = at;
+      }
+    }
+    picked.push(free.splice(best, 1)[0]);
+  }
+  return picked;
+};
+
+const ids = (troops) => troops.map((troop) => troop.id);
+const middleOf = (path) => path[Math.floor(path.length / 2)];
+
+// A line held along a region's threatened border by the formations given: dug in along it, or at its one place.
+export const holdBorder = (run, owner, entry, troops, by = "staff") => {
+  if (troops.length === 0) return null;
+  // (Those already holding that very line under one order are left to it: an order is not given twice.)
+  const standing = run.orders.find((order) => order.id === troops[0].orderId && (order.state === "standing" || order.state === "under-way"));
+  if (standing && standing.kind === "dig" && standing.troops.length === troops.length && troops.every((troop) => troop.orderId === standing.id)
+    && JSON.stringify(standing.path ?? standing.to ?? null) === JSON.stringify(entry.path.length >= 2 ? pathOf(entry.path) : pointOf(entry.path[0]))) return standing;
+  return entry.path.length >= 2
+    ? run.give({ owner, by, kind: "dig", units: ids(troops), path: entry.path })
+    : run.give({ owner, by, kind: "dig", units: ids(troops), to: entry.path[0] });
+};
+
+// How many formations hold a border of so many kilometres as one line.
+export const lineWants = (run, km) => Math.max(1, Math.ceil(km / (LINK_KM[run.era] * LINE_DENSITY)));
+
+// The plain way: what a staff does by habit.
+export const plainStaff = (run, owner, posture = "attack") => {
+  const { atlas } = run;
+  const war = readWar(run, owner);
+  if (war.own.length === 0) return;
+  if (run.reserveOf(owner) > 0) run.callUp(owner, run.reserveOf(owner));
+  const { free } = war;
+
+  for (const { region, foe: there } of war.intruded.sort((one, other) => other.foe - one.foe || one.region - other.region)) {
+    const picked = nearestFree(run, free, atlas.regions[region].at, Math.max(2, Math.ceil(there * STAFF_ALL_OUT_ODDS)));
     if (picked.length > 0) run.give({ owner, by: "staff", kind: "attack", units: ids(picked), regions: [atlas.regions[region].id] });
   }
 
   const allOut = posture === "all-out";
-  const reserve = allOut ? 0 : Math.floor(own.length * STAFF_RESERVE);
-  // The defence: by how much of the enemy is near each region, and never fewer than one where he is at the border.
-  threatened.sort((one, other) => other.threat - one.threat || one.region - other.region);
-  const wantedIn = threatened.map((entry) => Math.max(1, Math.ceil(entry.threat / STAFF_HOLDS_AGAINST)));
+  const reserve = allOut ? 0 : Math.floor(war.own.length * STAFF_RESERVE);
+  // The defence: a line along every threatened border, as many as hold it as one line and more where the enemy is massed.
+  const threatened = war.threatened.sort((one, other) => other.threat - one.threat || other.km - one.km || one.region - other.region);
+  const wantedIn = threatened.map((entry) => Math.max(lineWants(run, entry.km), Math.ceil(entry.threat / STAFF_HOLDS_AGAINST)));
   const wantedAll = wantedIn.reduce((sum, value) => sum + value, 0);
   const forDefence = Math.max(0, Math.min(wantedAll, free.length - (posture === "defend" ? 0 : Math.floor(free.length / 3))));
-  // (Too few for every region's want: shared out by the wants, the most threatened first.)
+  // (Too few for every border's want: shared out by the wants, the most threatened first.)
   const shares = wantedAll > forDefence ? shareOut(forDefence, wantedIn) : wantedIn;
   threatened.forEach((entry, at) => {
     if (!(shares[at] > 0)) return;
-    const picked = take(entry.place, shares[at]);
-    if (picked.length > 0) run.give({ owner, by: "staff", kind: "dig", units: ids(picked), to: entry.place });
+    holdBorder(run, owner, entry, nearestFree(run, free, middleOf(entry.path), shares[at]));
   });
 
   if (posture === "defend") return;
   const odds = allOut ? STAFF_ALL_OUT_ODDS : STAFF_ATTACK_ODDS;
-  const ranked = [...targets.values()].sort((one, other) => (other.lawful ? 1 : 0) - (one.lawful ? 1 : 0) || one.foe - other.foe || (other.capital ? 1 : 0) - (one.capital ? 1 : 0) || (other.town ? 1 : 0) - (one.town ? 1 : 0) || one.region - other.region);
+  const ranked = war.targets.sort((one, other) => (other.lawful ? 1 : 0) - (one.lawful ? 1 : 0) || one.foe - other.foe || (other.capital ? 1 : 0) - (one.capital ? 1 : 0) || (other.town ? 1 : 0) - (one.town ? 1 : 0) || one.region - other.region);
   let spare = free.length - reserve;
   for (const target of ranked) {
     if (spare < 2) break;
     const wanted = Math.max(2, Math.ceil(target.foe * odds));
     if (wanted > spare) continue;
-    const picked = take(takePlace(run, target.region), wanted);
+    const picked = nearestFree(run, free, atlas.regions[target.region].at, wanted);
     if (picked.length === 0) break;
     spare -= picked.length;
     run.give({ owner, by: "staff", kind: "take", units: ids(picked), regions: [atlas.regions[target.region].id] });
@@ -154,7 +216,8 @@ const review = (run, owner, posture) => {
 //   players     the names of the countries (and groups) that players command: those are left alone
 //   every       how many days between a staff's looks at its war
 //   postureOf   (owner) => "defend" | "attack" | "all-out"
-export const createStaff = ({ players = [], every = STAFF_EVERY_DAYS, postureOf = null } = {}) => {
+//   command     (run, owner, posture) => what a staff does when it looks (the plain way where none is given)
+export const createStaff = ({ players = [], every = STAFF_EVERY_DAYS, postureOf = null, command = plainStaff } = {}) => {
   const played = new Set((Array.isArray(players) ? players : []).map(nameKey));
   const last = new Map();
   let seen = null;
@@ -169,7 +232,7 @@ export const createStaff = ({ players = [], every = STAFF_EVERY_DAYS, postureOf 
       if (!run.relations.atWar(owner)) continue;
       if (!changed && last.has(key) && day - last.get(key) < every) continue;
       last.set(key, day);
-      review(run, owner, typeof postureOf === "function" ? postureOf(owner) : "attack");
+      command(run, owner, typeof postureOf === "function" ? postureOf(owner) : "attack");
     }
   };
 };
