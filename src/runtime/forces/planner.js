@@ -418,8 +418,9 @@ export const copyOf = (run, theatre, { staff = null, seed = "" } = {}) => {
     groupOf: (id) => holders.group(atlas.indexOf.get(id)),
     isGroup: holders.isGroup,
     fortifications: writeLines(input.fortifications, run.lines),
-    // (What the story has still to make happen goes on happening in the copy.)
+    // (What the story has still to make happen goes on happening in the copy, and what it has settled stands there.)
     script: (Array.isArray(input.script) ? input.script : []).filter((entry) => Number(entry?.day) > base).map((entry) => ({ ...entry, day: Number(entry.day) - base })),
+    settled: [...run.driven].filter(([, said]) => said.settled).map(([region, said]) => ({ regionId: atlas.regions[region].id, land: said.to })),
     players: [],
     onDay: null,
     staff,

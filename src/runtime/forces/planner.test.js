@@ -143,6 +143,17 @@ test("the teacher tries every plan on a copy of the war, which the war itself ne
   assert.equal(JSON.stringify(run.troops.map((troop) => [troop.id, troop.lng, troop.lat, troop.strength, troop.stock, troop.mode, troop.orderId])), before);
 });
 
+test("a copy of a war is told what the story has still to make happen, and what it has settled already", () => {
+  const { kit, begin } = theatre();
+  const run = begin({ script: [{ day: 2, regionId: kit.id(0, 0), land: "Aland" }, { day: 9, regionId: kit.id(0, 3), land: "Borduria" }] });
+  steps(run, 4);
+  assert.equal(run.driven.get(kit.region(0, 0)).settled, true);
+  const copy = copyOf(run, new Map([["aland", "Aland"], ["borduria", "Borduria"]]), { staff: createStaff() });
+  copy.step();
+  assert.deepEqual(copy.driven.get(kit.region(0, 0)), { to: "Aland", settled: true }, "what was settled before the copy was made stands in it");
+  assert.deepEqual(copy.driven.get(kit.region(0, 3)), { to: "Borduria", day: 5 }, "and what is still to come is to come in it, as many days on");
+});
+
 test("in training the commander can be made to give what the teacher found best, and says what it would have decided itself", () => {
   const { begin } = theatre();
   const told = [];

@@ -28,6 +28,14 @@
 //                enemy had taken of a region that was kept is given up
 //   until then   a region the script names does not change hands by the
 //                engine's own rules: the story has said when it does
+//   from then on a region the story has spoken for stays as the story left it
+//                for the rest of the period: nobody at war with the country it
+//                was given to takes ground of it or marches into it, those of
+//                his formations still in it go on falling back until they are
+//                out, and it does not change hands, until the story speaks of
+//                it again (a later line of the script) or the period is over. A story that says a region is
+//                one country's on the sixteenth is not to find it another's on
+//                the twentieth, of the engine's own doing
 //
 // What the story does not speak of is left to the engine: the armies fight it
 // out as they are commanded, and the story is told how that went.
@@ -68,16 +76,29 @@ const readScript = (script) => list(script)
 // The director of a run: (run) => void, asked each morning once the day's own changes are in.
 //   script    what the story says is so, and from which day
 //   players   the countries people play: the script orders none of their formations
-export const createDirector = ({ script = [], players = [] } = {}) => {
+//   settled   what the story had settled before this run began ([{ regionId, land }]): a copy of a run that
+//             is under way is told it (planner.js copyOf)
+export const createDirector = ({ script = [], players = [], settled = [] } = {}) => {
   const entries = readScript(script);
   const played = new Set(list(players).map(nameKey));
   const drives = new Map();
+  // What the story has settled so far: region => whose it is.
+  const stands = new Map();
+  let begun = false;
 
   return (run) => {
     const { atlas, holders, relations, ground, era } = run;
     run.driven = new Map();
     for (const troop of run.troops) troop.drive = null;
-    if (entries.every((entry) => entry.done)) return;
+    if (!begun) {
+      begun = true;
+      for (const entry of list(settled)) {
+        const region = atlas.indexOf.get(clean(entry?.regionId));
+        if (region !== undefined && clean(entry?.land)) stands.set(region, clean(entry.land));
+      }
+    }
+    // What the story has settled stands, until it speaks of that region again or the period is over.
+    for (const [region, land] of stands) run.driven.set(region, { to: land, settled: true });
     const { measure } = atlas;
     const regionsOf = (entry) => {
       if (entry.regionId) {
@@ -91,7 +112,8 @@ export const createDirector = ({ script = [], players = [] } = {}) => {
     };
     const foes = (region, owner) => run.troops.filter((troop) => !troop.gone && troop.region === region && relations.hostile(owner, troop.owner));
     // A formation gives way: it falls back to ground its own side holds, or lays down its arms where it has none.
-    const giveWay = (troop, last) => {
+    // (`leaving`: one only on its way out of a region settled before today, which costs it nothing more.)
+    const giveWay = (troop, last, leaving = false) => {
       if (troop.gone) return;
       const refuge = refugeOf(run, troop);
       if (!refuge) {
@@ -104,24 +126,29 @@ export const createDirector = ({ script = [], players = [] } = {}) => {
         troop.route = null;
         return;
       }
-      run.lose(troop, GIVE_WAY_LOSS);
+      if (!leaving) run.lose(troop, GIVE_WAY_LOSS);
       if (troop.gone) return;
       troop.refuge = refuge;
       troop.out = true;
       troop.quiet = 0;
       troop.works = 0;
       troop.route = null;
-      run.say({ k: "gave-way", id: troop.id, owner: troop.owner, at: troop.region });
+      if (!leaving) run.say({ k: "gave-way", id: troop.id, owner: troop.owner, at: troop.region });
     };
+    // Nobody at war with the one a region was settled on stays in it: he goes on falling back until he is out.
+    for (const [region, land] of stands) for (const troop of foes(region, land)) giveWay(troop, true, true);
+    if (entries.every((entry) => entry.done)) return;
 
-    // The date has come: it is so.
+    // The date has come: it is so. Every region whose day it is first, and then those it leaves on the wrong
+    // side of it: nobody falls back onto ground that changes hands the same day.
     const today = new Map();
+    const fallen = [];
     for (const entry of entries) {
       if (entry.done) continue;
       const regions = regionsOf(entry);
       if (run.day >= entry.day) {
         for (const region of regions) {
-          for (const troop of foes(region, entry.land)) giveWay(troop, true);
+          fallen.push([region, entry.land]);
           if (nameKey(holders.land(region)) !== nameKey(entry.land) || (holders.group(region) && relations.hostile(entry.land, holders.group(region)))) {
             run.setHolder(atlas.regions[region].id, { land: entry.land, ...(holders.group(region) && relations.hostile(entry.land, holders.group(region)) ? { group: "" } : {}) });
           } else if (ground.has(region)) {
@@ -129,6 +156,8 @@ export const createDirector = ({ script = [], players = [] } = {}) => {
             ground.drop(region);
             run.networksStale = true;
           }
+          stands.set(region, entry.land);
+          run.driven.set(region, { to: entry.land, settled: true });
         }
         entry.done = true;
         continue;
@@ -140,6 +169,7 @@ export const createDirector = ({ script = [], players = [] } = {}) => {
       group.regions.push(...regions);
       today.set(key, group);
     }
+    for (const [region, land] of fallen) for (const troop of foes(region, land)) giveWay(troop, true);
 
     for (const group of today.values()) {
       const { to, day } = group;

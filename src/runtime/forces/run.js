@@ -258,6 +258,10 @@ export const createForcesRun = (input = {}) => {
       leg: 0,
       refuge: null,
       sweepGoal: null,
+      // The enemy formation it is going for (tasks.js preyFor): kept from day to day while he stands there.
+      quarry: null,
+      // Its place round him among those that go for him with it (tasks.js formUp).
+      post: null,
       fromLng: formation.lng,
       fromLat: formation.lat,
       fromRegion: -1,
@@ -556,7 +560,7 @@ export const createForcesRun = (input = {}) => {
     }
   };
 
-  const direct = createDirector({ script: input.script, players: input.players });
+  const direct = createDirector({ script: input.script, players: input.players, settled: input.settled });
 
   run.step = () => {
     if (typeof input.onDay === "function") input.onDay(run, run.day);

@@ -69,6 +69,10 @@ export const markDanger = (run) => {
 // Whether a formation may go onto a region's ground.
 export const mayStand = (run, troop, region) => {
   if (run.terrain[region] >= TERRAIN_BARRED_LEVEL) return false;
+  // A region the story has settled on its enemy is not gone into for the rest of the period (director.js).
+  // One falling back may cross it: it is leaving.
+  const said = run.driven.get(region);
+  if (said?.settled && troop.task.kind !== "back" && run.relations.hostile(troop.owner, said.to)) return false;
   if (troop.task.trespass) return true;
   const { holders, relations } = run;
   return relations.mayEnter(troop.owner, holders.holder(region)) || relations.mayEnter(troop.owner, holders.land(region));

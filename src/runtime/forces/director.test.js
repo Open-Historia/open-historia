@@ -54,6 +54,40 @@ test("a region the story keeps is not lost before its day, and what was taken of
   assert.equal(run.holders.holder(region), "Borduria");
   assert.equal(run.ground.has(region), false, "what was taken of it is given up");
   assert.equal(run.flips.length, 0);
+  // And it stays so for the rest of the period: the order to take it is stopped, and says why; those sent
+  // are out of it and take nothing more of it.
+  steps(run, 6);
+  assert.equal(run.holders.holder(region), "Borduria");
+  assert.equal(run.ground.has(region), false, "nothing of it is taken again");
+  const order = run.orders.find((entry) => entry.kind === "take");
+  assert.equal(order.state, "stopped");
+  assert.match(order.reason, /is Borduria's by what has just happened there/);
+  for (const taker of takers) assert.notEqual(run.troops.find((troop) => troop.id === taker.id).region, region, "they have fallen back out of it");
+  assert.equal(run.flips.length, 0);
+});
+
+test("what the story has settled stands for the rest of the period: nobody at war with its holder takes ground of it or marches into it", () => {
+  const kit = worldOf({ layout: ["ABB"], legend, step: 2, wars: atWar });
+  [0.2, 0, -0.2].forEach((north) => kit.stand("Aland", 0, 0, { north }));
+  const guard = kit.stand("Borduria", 0, 2, { mode: "defend" });
+  const region = kit.region(0, 1);
+  const run = kit.begin({ script: [{ day: 6, regionId: kit.id(0, 1), land: "Aland" }] });
+  steps(run, 8);
+  assert.equal(run.holders.holder(region), "Aland");
+  assert.deepEqual(run.driven.get(region), { to: "Aland", settled: true });
+  // Borduria sends its formation to take the region back, and then only to march into it: neither is done.
+  const take = run.give({ owner: "Borduria", by: "player", kind: "take", units: [guard.id], regions: [kit.id(0, 1)] });
+  steps(run, 2);
+  assert.equal(run.orders.find((entry) => entry.id === take.id).state, "stopped");
+  assert.match(run.orders.find((entry) => entry.id === take.id).reason, /is Aland's by what has just happened there/);
+  run.give({ owner: "Borduria", by: "player", kind: "move", units: [guard.id], to: kit.place(0, 1) });
+  steps(run, 12);
+  const there = run.troops.find((troop) => troop.id === guard.id);
+  assert.notEqual(there.region, region, "it has not gone into the region");
+  assert.equal(run.ground.has(region), false);
+  assert.equal(run.holders.holder(region), "Aland");
+  // A region the story has not spoken of is as open as ever to the same formation.
+  assert.equal(run.driven.has(kit.region(0, 0)), false);
 });
 
 test("all the land of a country in one line of the script, and its army lays down its arms where it has nowhere left to go", () => {

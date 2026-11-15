@@ -56,10 +56,17 @@ import { networkOf } from "./supply.js";
 
 // Whether a formation's country may take ground in a region: nobody holds it,
 // or its holder is one it is at war with, or it is its own side's with ground
-// an enemy has taken of it (that is taken back).
+// an enemy has taken of it (that is taken back). Never of a region the story
+// has settled on somebody it is not with: that stands for the rest of the
+// period. And of a region the story is handing from one country to another,
+// only by those two and whoever is with either: it is theirs to fight over
+// until its date, and nobody else's to take a piece of (director.js).
 export const takeable = (run, owner, region) => {
   const { holders, relations, ground } = run;
+  const said = run.driven.get(region);
+  if (said?.settled && !relations.together(owner, said.to)) return false;
   const holder = holders.holder(region);
+  if (said && !said.settled && holder && !relations.together(said.to, holder) && !relations.together(owner, said.to) && !relations.together(owner, holder)) return false;
   if (!holder) return true;
   if (relations.hostile(owner, holder) || relations.hostile(owner, holders.land(region))) return true;
   return relations.together(owner, holder) && ground.has(region) && ground.shareOf(region, (name) => relations.hostile(owner, name)) > 0;
@@ -394,8 +401,19 @@ export const settleGround = (run) => {
 
   // The regions with ground taken on them: finished, or cleared.
   for (const region of ground.regions()) {
-    // (A region the story has spoken of changes hands on its date and not before: director.js.)
-    if (run.driven.has(region)) continue;
+    // A region the story has spoken of changes hands on its date and not before (director.js). Until then,
+    // where the one it is to go to has all but the last of it and nobody of the enemy's stands in it, the rest
+    // of its ground falls to him as the rest of any region does: only the records wait for the date.
+    const said = run.driven.get(region);
+    if (said) {
+      if (said.settled) continue;
+      const theirs = ground.shareOf(region, (name) => Boolean(name) && relations.together(said.to, name));
+      if (theirs >= FINISH_SHARE && theirs < 1 && standingIn(region, (owner) => relations.hostile(said.to, owner)).length === 0) {
+        const record = atlas.regions[region];
+        ground.claim(said.to, record.at, record.at, 3 * record.spanKm, [region]);
+      }
+      continue;
+    }
     const holder = holders.holder(region);
     const shares = [...ground.sharesOf(region).values()].filter((entry) => entry.owner && (!holder || relations.hostile(entry.owner, holder) || relations.hostile(entry.owner, holders.land(region))));
     shares.sort((one, other) => other.share - one.share || (nameKey(one.owner) < nameKey(other.owner) ? -1 : 1));
