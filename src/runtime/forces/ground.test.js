@@ -59,6 +59,38 @@ test("the ground itself: a place is held by the newest band over it, else by its
   assert.equal(ground.holderAt(lng, lat), "Borduria");
 });
 
+test("a band laid along a region's border paints both sides of it, where its brush lies over it", () => {
+  // In a staged war the strokes of troops that went along a region's border were laid in the region their way lay
+  // in and not in the one across it, where none of its measured places lay under them: a strip of the old
+  // holder's ground was left all along the border, drawn with a border round it.
+  const kit = worldOf({ layout: ["BB"], legend, step: 2 });
+  const [west, east] = [kit.region(0, 0), kit.region(0, 1)];
+  const ground = createGround(kit.atlas, holdersOf(kit.atlas, kit.input()), {});
+  const { kx } = kit.atlas.regions[west];
+  // A way 1.5 km inside the western region, 8 km along its border with the eastern, 4 km to each side, where none
+  // of the eastern region's places lies under it.
+  const { ky } = kit.atlas.regions[west];
+  const border = kit.place(0, 0, 0.5, 0)[0];
+  const places = samplesOf(kit.atlas, east);
+  const clear = (lat) => {
+    for (let at = 0; at < places.length; at += 2) {
+      const x = (places[at] - border) * kx + 1.5;
+      const y = Math.max(0, Math.abs(places[at + 1] - lat) * ky - 4);
+      if (Math.sqrt(x * x + y * y) <= 4) return false;
+    }
+    return true;
+  };
+  let middle = null;
+  for (let north = -0.4; north <= 0.4 && middle === null; north += 0.01) if (clear(kit.place(0, 0, 0, north)[1])) middle = kit.place(0, 0, 0, north)[1];
+  assert.ok(middle !== null, "(a stretch of the border with no place of the eastern region near it)");
+  const from = [border - 1.5 / kx, middle - 4 / ky];
+  const to = [border - 1.5 / kx, middle + 4 / ky];
+  assert.equal(ground.reaches(east, from, to, 4), true, "its brush lies 2.5 km over the border");
+  assert.equal(ground.reaches(east, from, to, 1), false, "a narrower one stays on its side");
+  ground.claim("Aland", from, to, 4, [west, east]);
+  assert.equal(ground.holderAt(border + 1 / kx, middle, east), "Aland", "a kilometre across the border it is painted");
+});
+
 test("a border moves with the troops, inside a region: what they have covered is theirs and the rest is not", () => {
   // Borduria's first region is some 140 km across.
   const kit = worldOf({ layout: ["ABB"], legend, step: 2, wars: atWar });

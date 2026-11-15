@@ -44,6 +44,9 @@ const publish = () => {
 
 // The regions being drawn now: [{ id, key, shapes }], shapes as forcesGroundShapes.js regionGroundShapes gives them.
 export const getForcesGround = () => shown;
+// Whether every region asked for is drawn as it now is (or could not be cut, and keeps the map's own fill): what is
+// on the map is the ground as the world has it, not as it was.
+export const forcesGroundSettled = () => wanted.every((entry) => held.get(entry.id)?.key === entry.key || failed.has(entry.key));
 export const subscribeForcesGround = (listener) => {
   listeners.add(listener);
   return () => listeners.delete(listener);

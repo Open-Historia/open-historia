@@ -41,7 +41,7 @@ import { getShownRelief, subscribeShownRelief } from "./scenarioTerrain.js";
 import { POLITICAL_FILL_OPACITY_STOPS, POLITY_BOUNDARY_SHADOW_BLUR_STOPS, POLITY_BOUNDARY_SHADOW_WIDTH_STOPS, POLITY_BOUNDARY_WIDTH_STOPS } from "./vnext/presentationPolicy.js";
 import { GROUP_AREA_TINT_OPACITY } from "./GroupAreaLayers.jsx";
 import { getGroundHeldIds, setForcesGroundIds, subscribeGroundHeldIds } from "./frontGround.js";
-import { getForcesGround, setForcesGroundJobs, subscribeForcesGround } from "./forcesGround.js";
+import { forcesGroundSettled, getForcesGround, setForcesGroundJobs, subscribeForcesGround } from "./forcesGround.js";
 import { groundJobs, regionPolygons } from "./forcesGroundJobs.js";
 import { MODE_COLOURS, baseFeatures, formationFeatures, groundFeatures, orderFeatures, supplyFeatures } from "./forcesFeatures.js";
 import { CLOSE_IN_MS, closedAt, closingOf, fillingFeatures, fillingPockets, netsFor } from "./forcesFilling.js";
@@ -250,10 +250,16 @@ const ForcesLayers = () => {
         return null;
       }
     };
-    // (It closes in where the player sees it: it waits while the loading cover, the vault door or the notice of an
-    // update is over the map, or the page is hidden, and begins as the map comes into view. A wait past
-    // FILLING_WAIT_MOST_MS lets it go.)
-    const covered = () => document.hidden || Boolean(document.querySelector(".oh-loading-screen, [data-oh-vault], .ohr-root, .oh-upd-anim"));
+    // (It closes in where the player sees it, over the ground as it now is: it waits while the loading cover, the
+    // vault door or the notice of an update is over the map, or the page is hidden, and while the ground taken is
+    // still being drawn, or drawn as it was (forcesGround.js), and begins as the map comes into view with it. A
+    // wait past FILLING_WAIT_MOST_MS lets it go.)
+    const drawnAsItIs = () => {
+      if (!forcesGroundSettled()) return false;
+      const handed = getGroundHeldIds();
+      return getForcesGround().every((region) => handed.has(region.id));
+    };
+    const covered = () => document.hidden || Boolean(document.querySelector(".oh-loading-screen, [data-oh-vault], .ohr-root, .oh-upd-anim")) || !drawnAsItIs();
     const asked = performance.now();
     let started = -1;
     let frame = 0;

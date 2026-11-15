@@ -394,6 +394,57 @@ const partsOf = (clip, region) => {
   return parts;
 };
 
+// A piece of a part smaller than this, in square kilometres, is too small to be seen apart from what lies round it
+// (a sliver left between strokes that met at an angle, or along a region's edge): it is drawn as the part it lies
+// against most, as paint closes over such a gap, and no border is drawn round a speck.
+const PIECE_SEEN_KM2 = 1;
+// How far off a piece's edge it is asked what lies there, in kilometres.
+const PIECE_ASIDE_KM = 0.03;
+const pieceKm2 = (polygon, kx, ky) => polygon.reduce((sum, ring, at) => sum + (at === 0 ? 1 : -1) * areaKm2Of(ring, kx, ky), 0);
+const unseenGoOver = (clip, parts, region) => {
+  const tests = parts.map((part) => fileEdges(part.polygons));
+  for (let from = 0; from < parts.length; from += 1) {
+    const kept = [];
+    for (const polygon of parts[from].polygons) {
+      if (pieceKm2(polygon, region.kx, region.ky) >= PIECE_SEEN_KM2) {
+        kept.push(polygon);
+        continue;
+      }
+      // What lies just off its edge, all round it: the part it lies against most takes it.
+      const own = fileEdges([polygon]);
+      const against = new Map();
+      const ring = polygon[0];
+      for (let at = 1; at < ring.length; at += 1) {
+        const mx = (ring[at - 1][0] + ring[at][0]) / 2;
+        const my = (ring[at - 1][1] + ring[at][1]) / 2;
+        const dx = (ring[at][0] - ring[at - 1][0]) * region.kx;
+        const dy = (ring[at][1] - ring[at - 1][1]) * region.ky;
+        const length = Math.sqrt(dx * dx + dy * dy);
+        if (!(length > 0)) continue;
+        for (const side of [1, -1]) {
+          const px = mx + ((side * dy) / length) * (PIECE_ASIDE_KM / region.kx);
+          const py = my - ((side * dx) / length) * (PIECE_ASIDE_KM / region.ky);
+          if (own.inside(px, py)) continue;
+          const other = tests.findIndex((test, index) => index !== from && test.inside(px, py));
+          if (other >= 0) against.set(other, (against.get(other) ?? 0) + length);
+        }
+      }
+      const to = [...against].sort((one, two) => two[1] - one[1] || one[0] - two[0])[0]?.[0];
+      if (to === undefined) {
+        kept.push(polygon);
+        continue;
+      }
+      try {
+        parts[to].polygons = clipped(clip, "union", [parts[to].polygons, [polygon]]);
+      } catch {
+        kept.push(polygon);
+      }
+    }
+    parts[from].polygons = kept;
+  }
+  return parts.filter((part) => part.polygons.length > 0);
+};
+
 // Whether a place lies inside some polygons (a MultiPolygon's coordinates), holes and all.
 export const insideOf = (polygons) => fileEdges(polygons).inside;
 
@@ -419,8 +470,9 @@ export const regionGroundShapes = (clip, job) => {
   const whole = region.polygons;
   if (whole.length === 0) return { id: region.id, fills: [], borders: [], outlines: [] };
 
-  // The parts: each taker's inside the region, and the rest of it for whoever has it by the records.
-  const parts = partsOf(clip, region);
+  // The parts: each taker's inside the region, and the rest of it for whoever has it by the records; a speck of
+  // one drawn as the part round it.
+  const parts = unseenGoOver(clip, partsOf(clip, region), region);
 
   // What lies across each edge of each part: another part of the region, a neighbour, or nothing (the coast).
   // Inside the region that is read from the parts themselves, as they are drawn: a band's round end is drawn

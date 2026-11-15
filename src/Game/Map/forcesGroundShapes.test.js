@@ -248,3 +248,21 @@ test("where polygon-clipping fails on a region it is asked again on a grid, and 
   const failing = { ...clip, difference: () => { throw new Error("Unable to complete output ring"); } };
   assert.throws(() => regionGroundShapes(failing, job), /Unable to complete output ring/);
 });
+
+test("a piece too small to be seen apart is drawn as the part it lies against, with no border round it", () => {
+  // A Polish region painted over by Germany's troops in a staged war: where strokes met at an angle by the
+  // region's edge, slivers of a few hundred square metres were left, each drawn with a border round it, specks
+  // all along the region's edge.
+  const job = JSON.parse(fs.readFileSync(new URL("./fixtures/forcesGroundSpecks.json", import.meta.url), "utf8"));
+  const km2 = (polygon) => polygon.reduce((sum, ring, at) => {
+    let twice = 0;
+    for (let one = 1; one < ring.length; one += 1) twice += ring[one - 1][0] * job.kx * ring[one][1] * job.ky - ring[one][0] * job.kx * ring[one - 1][1] * job.ky;
+    return sum + (at === 0 ? 1 : -1) * Math.abs(twice / 2);
+  }, 0);
+  const shapes = regionGroundShapes(clip, job);
+  const pieces = shapes.fills.flatMap((fill) => fill.polygons.map((polygon) => ({ land: fill.land, km2: km2(polygon) })));
+  assert.deepEqual(pieces.filter((piece) => piece.km2 < 1), [], "no speck is drawn apart");
+  const whole = job.polygons.reduce((sum, polygon) => sum + km2(polygon), 0);
+  const drawn = pieces.reduce((sum, piece) => sum + piece.km2, 0);
+  assert.ok(Math.abs(drawn / whole - 1) < 0.002, `and every part of the region is drawn once: ${(100 * drawn) / whole}%`);
+});

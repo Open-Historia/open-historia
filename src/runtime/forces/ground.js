@@ -435,10 +435,45 @@ export const createGround = (atlas, holders, stored = {}) => {
     return best;
   };
 
+  // Whether a region's outline comes within a band's breadth of what it covers: the band's brush lies over the
+  // border into the region. Asked along the outline every half of the breadth (a kilometre at most), of the
+  // stretches of it that lie near the band.
+  const outlineNear = (region, band, km) => {
+    const record = atlas.regions[region];
+    const { kx, ky } = record;
+    const xs = [band.ax, band.bx];
+    const ys = [band.ay, band.by];
+    for (let at = 0; band.more && at < band.more.length; at += 2) {
+      xs.push(band.ax + across(band.more[at] - band.ax));
+      ys.push(band.more[at + 1]);
+    }
+    const west = Math.min(...xs) - km / kx;
+    const east = Math.max(...xs) + km / kx;
+    const south = Math.min(...ys) - km / ky;
+    const north = Math.max(...ys) + km / ky;
+    const step = Math.min(1, km / 2);
+    for (const shape of record.shapes) {
+      for (const { xs: lngs, ys: lats } of shape.rings) {
+        for (let at = 0; at < lngs.length; at += 1) {
+          const ax = band.ax + across(lngs[at] - band.ax);
+          const ay = lats[at];
+          const bx = ax + across(lngs[(at + 1) % lngs.length] - lngs[at]);
+          const by = lats[(at + 1) % lats.length];
+          if ((ax < west && bx < west) || (ax > east && bx > east) || (ay < south && by < south) || (ay > north && by > north)) continue;
+          const ex = (bx - ax) * kx;
+          const ey = (by - ay) * ky;
+          const pieces = Math.max(1, Math.ceil(Math.sqrt(ex * ex + ey * ey) / step));
+          for (let piece = 0; piece <= pieces; piece += 1) if (offBand(band, region, ax + ((bx - ax) * piece) / pieces, ay + ((by - ay) * piece) / pieces) <= km) return true;
+        }
+      }
+    }
+    return false;
+  };
   // Whether a band from one place to another (or, with `more`, over the shape those corners make with them),
-  // so many kilometres to each side, would cover any of a region: its own way goes through the region, or it
-  // reaches one of the places the region is measured at. (A narrow band, as a part of a formation paints, may
-  // lie between those places: its way says where it is.)
+  // so many kilometres to each side, would cover any of a region: its own way goes through the region, it
+  // reaches one of the places the region is measured at, or its brush lies over the region's border. (A narrow
+  // band, as a part of a formation paints, may lie between those places: its way says where it is. And a band
+  // laid along a border paints both sides of it, never the one and not the other.)
   const reaches = (region, from, to, km, more = null) => {
     const { kx, ky } = atlas.regions[region];
     const dx = across(to[0] - from[0]);
@@ -450,7 +485,7 @@ export const createGround = (atlas, holders, stored = {}) => {
     const band = { ax: from[0], ay: from[1], bx: to[0], by: to[1], more };
     const places = samplesOf(atlas, region);
     for (let at = 0; at < places.length; at += 2) if (offBand(band, region, places[at], places[at + 1]) <= km) return true;
-    return false;
+    return outlineNear(region, band, km);
   };
 
   // A band taken: from one place to another, so many kilometres to each side
