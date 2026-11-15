@@ -53,6 +53,8 @@ const EMPTY = Object.freeze({ type: "FeatureCollection", features: [] });
 const NO_FORMATIONS = Object.freeze([]);
 // The fills of surrounded ground shown already, this session: each closes in once (forcesFilling.js).
 const SHOWN_FILLS = new Set();
+// How long the closing-in waits for the map to come into view before it lets it go.
+const FILLING_WAIT_MOST_MS = 600000;
 // The colour of land nobody's colour is known for, as the political map draws it (Nations.jsx).
 const NEUTRAL_LAND_COLOR = "rgb(88, 98, 110)";
 const UNOWNED_COLOR = "rgb(120, 120, 120)";
@@ -246,9 +248,20 @@ const ForcesLayers = () => {
         return null;
       }
     };
-    const started = performance.now();
+    // (It closes in where the player sees it: it waits while the loading cover or the vault door is over the map,
+    // or the page is hidden, and begins as the map comes into view. A wait past WAIT_MOST_MS lets it go.)
+    const covered = () => document.hidden || Boolean(document.querySelector(".oh-loading-screen, [data-oh-vault]"));
+    const asked = performance.now();
+    let started = -1;
     let frame = 0;
     const draw = (now) => {
+      if (started < 0) {
+        if (covered()) {
+          frame = now - asked < FILLING_WAIT_MOST_MS ? requestAnimationFrame(draw) : 0;
+          return;
+        }
+        started = now;
+      }
       const closed = closedAt(now - started, CLOSE_IN_MS);
       source()?.setData(fillingFeatures(shapes, closed, { colourOf: paint.land, rimOf: () => "#ffffff" }));
       if (closed < 1) frame = requestAnimationFrame(draw);
