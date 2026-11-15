@@ -1,0 +1,142 @@
+// Run: node --test src/Game/AI/forcesTurn.test.js
+import test from "node:test";
+import assert from "node:assert/strict";
+import { war, worldOf } from "../../runtime/forces/testKit.js";
+import { FORCES_MARK, forcesMoments, forcesOnEvents, forcesSpan, runTurnForces, stripForcesOps } from "./forcesTurn.js";
+
+const legend = { A: "Aland", B: "Borduria", C: "Cisland" };
+const atWar = [war("Aland", "Borduria", { startedDate: "1941-06-01" })];
+
+// A world as a turn finds it, and what the engine is told of it.
+const turnOf = (kit, { wars = kit.wars, players = [], ...more } = {}) => ({
+  world: { forces: kit.forces, wars, fortifications: kit.fortifications, unitTypes: [] },
+  atlas: kit.atlas,
+  cities: more.cities ?? [],
+  readers: {
+    controllerOf: (id) => kit.map.owners.get(id) ?? "",
+    sovereignOf: (id) => kit.map.owners.get(id) ?? "",
+    groupAreas: {},
+    isGroup: () => false,
+    groupOwnerOf: () => "",
+    strengthOf: () => 0,
+    militaryOf: () => null,
+  },
+  fromDate: "1941-06-22",
+  toDate: "1941-07-22",
+  seed: "campaign|4|1941-06-22",
+  era: 2,
+  players,
+  ...more,
+});
+
+const invasion = () => {
+  const kit = worldOf({ layout: ["ABB"], legend, wars: atWar });
+  const troops = [kit.stand("Aland", 0, 0, { north: 0.1 }), kit.stand("Aland", 0, 0, { north: -0.1 })];
+  kit.order({ owner: "Aland", kind: "take", units: troops.map((troop) => troop.id), regions: [kit.id(0, 1)] });
+  return kit;
+};
+
+test("a turn's span: its days, their dates, and the day each event falls on", () => {
+  const span = forcesSpan({ fromDate: "1941-06-22", toDate: "1941-07-22", events: [] });
+  assert.equal(span.days, 30);
+  assert.equal(span.dateOf(0), "1941-06-22");
+  assert.equal(span.dateOf(9), "1941-07-01");
+  assert.equal(span.dayOf({ date: "1941-07-01" }), 9);
+  assert.equal(span.daysSince("1941-06-12"), 10);
+  // A calendar the game cannot read: as long as the skip asked for, the events spread through it in order.
+  const events = [{ date: "3rd of Rain" }, { date: "9th of Rain" }];
+  const own = forcesSpan({ fromDate: "1st of Rain", toDate: "?", requestedDays: 30, events });
+  assert.equal(own.days, 30);
+  assert.deepEqual(events.map(own.dayOf), [10, 20]);
+});
+
+test("the run made before the story and the run that applies it are the same run when the story changes nothing", async () => {
+  const forecast = await runTurnForces(turnOf(invasion(), { players: ["Aland"] }));
+  const applied = await runTurnForces(turnOf(invasion(), { players: ["Aland"], events: [{ id: "e1", date: "1941-07-01", title: "Harvest fails", impacts: {} }], warsAfter: atWar }));
+  assert.deepEqual(applied.forces, forecast.forces);
+  assert.deepEqual(applied.flips, forecast.flips);
+  assert.equal(forecast.days, 30);
+  assert.equal(forecast.flips.length, 1);
+  assert.equal(forecast.flips[0].date, forecast.dateOf(forecast.flips[0].day));
+});
+
+test("a war the ledger begins part way through the turn is fought from its own day", async () => {
+  const kit = invasion();
+  const started = [war("Aland", "Borduria", { startedDate: "1941-07-10" })];
+  const result = await runTurnForces(turnOf(kit, { wars: [], warsAfter: started, players: ["Aland"] }));
+  // Until the 10th of July Borduria's ground cannot be taken: the order waits... and is stopped for it.
+  assert.equal(result.flips.length, 0);
+  assert.match(result.forces.orders[0].reason, /not at war with Borduria/);
+  // Given after the war begins, the same order is carried out.
+  const moments = forcesMoments({ warsBefore: [], warsAfter: started, fromDate: "1941-06-22", days: 30 });
+  assert.deepEqual(moments.map((moment) => [moment.day, moment.wars.length]), [[18, 1]]);
+});
+
+test("ground the story itself hands over is so from its event's day, and the engine fights on from there", async () => {
+  const kit = invasion();
+  // A treaty on the 23rd of June gives Borduria's first region to Cisland, with whom Aland is at peace.
+  const events = [{ id: "e1", date: "1941-06-23", title: "The Treaty of Mid", impacts: { regionTransfers: [{ regionId: kit.id(0, 1), toCode: "Cisland" }] } }];
+  const result = await runTurnForces(turnOf(kit, { events, warsAfter: atWar, players: ["Aland"] }));
+  assert.equal(result.flips.length, 0, "it is Cisland's now, and Aland is not at war with Cisland");
+  assert.match(result.forces.orders[0].reason, /not at war with Cisland/);
+});
+
+test("the story may lean on a country's staff: told to defend, it does not attack", async () => {
+  const build = () => {
+    const kit = worldOf({ layout: ["AAB", "AAB"], legend, wars: atWar });
+    for (const row of [0, 1]) for (const north of [-0.3, -0.1, 0.1, 0.3]) kit.stand("Aland", row, 0, { north });
+    kit.stand("Borduria", 0, 2);
+    return kit;
+  };
+  const attacking = await runTurnForces(turnOf(build(), { toDate: "1941-09-20" }));
+  const defending = await runTurnForces(turnOf(build(), { toDate: "1941-09-20", postures: [{ owner: "Aland", posture: "defend" }] }));
+  assert.ok(attacking.forces.orders.some((order) => order.owner === "Aland" && order.kind === "take"));
+  assert.ok(!defending.forces.orders.some((order) => order.owner === "Aland" && order.kind === "take"));
+  assert.ok(defending.forces.orders.some((order) => order.owner === "Aland" && order.kind === "dig"));
+});
+
+test("a change of hands rides on the event that tells that place, and the engine tells the rest itself", async () => {
+  const kit = worldOf({ layout: ["ABB", "ABB"], legend, wars: atWar });
+  const north = [kit.stand("Aland", 0, 0, { north: 0.1 }), kit.stand("Aland", 0, 0, { north: -0.1 })];
+  const south = [kit.stand("Aland", 1, 0, { north: 0.1 }), kit.stand("Aland", 1, 0, { north: -0.1 })];
+  kit.order({ owner: "Aland", kind: "take", units: north.map((troop) => troop.id), regions: [kit.id(0, 1)] });
+  kit.order({ owner: "Aland", kind: "take", units: south.map((troop) => troop.id), regions: [kit.id(1, 1)] });
+  const cities = [{ name: "Brod", lng: kit.place(1, 1)[0], lat: kit.place(1, 1)[1], population: 500000, capital: true }];
+  const told = { id: "e1", date: "1941-07-15", title: "Aland's Summer Offensive", places: [{ kind: "region", name: kit.atlas.regions[kit.region(0, 1)].name, regionId: kit.id(0, 1) }], impacts: { relationOps: [{ op: "worsen" }] } };
+  const elsewhere = { id: "e2", date: "1941-06-30", title: "Harvest fails in Cisland", places: [{ kind: "region", name: "Cisland 9-9", regionId: "C9-9" }], impacts: {} };
+  const turn = turnOf(kit, { cities, events: [elsewhere, told], warsAfter: atWar, players: ["Aland"] });
+  const result = await runTurnForces(turn);
+  assert.equal(result.flips.length, 2);
+  const span = forcesSpan(turn);
+  const { events, reports, untold } = forcesOnEvents(turn.events, result.flips, { dayOf: span.dayOf, players: ["Aland"], warOf: () => atWar[0].id });
+  // The northern region is told by the story's own event, which now carries its change of hands.
+  const carrier = events.find((event) => event.id === "e1");
+  assert.deepEqual(carrier.impacts.regionControlOps, [{ op: "control", regionId: kit.id(0, 1), fromCode: "Borduria", toCode: "Aland", basis: "occupation", note: kit.atlas.regions[kit.region(0, 1)].name, by: FORCES_MARK }]);
+  assert.deepEqual(carrier.impacts.relationOps, [{ op: "worsen" }], "what the event already did is kept");
+  assert.equal(events.find((event) => event.id === "e2").impacts.regionControlOps, undefined);
+  // The southern one, with the capital in it, no event told: the engine tells it, by its town.
+  assert.equal(untold.length, 1);
+  assert.equal(reports.length, 1);
+  const [report] = reports;
+  assert.equal(report.title, "Aland takes Brod");
+  assert.equal(report.source, FORCES_MARK);
+  assert.equal(report.importance, "major");
+  assert.equal(report.playerRelated, true);
+  assert.equal(report.warId, atWar[0].id);
+  assert.deepEqual(report.combatants, ["Aland", "Borduria"]);
+  assert.equal(report.impacts.regionControlOps[0].regionId, kit.id(1, 1));
+  assert.match(report.description, /^Aland's troops took the region of .+ from Borduria on 1941-0[67]-\d\d\.$/);
+  // Applied a second time, the turn takes out what the engine added and what it wrote.
+  const stripped = stripForcesOps(events);
+  assert.deepEqual(stripped.map((event) => event.id), ["e2", "e1"]);
+  assert.deepEqual(stripped.find((event) => event.id === "e1").impacts.regionControlOps, []);
+});
+
+test("what the turn takes off the countries' people is what they called up and replaced", async () => {
+  const kit = worldOf({ layout: ["AAB"], legend, wars: atWar });
+  kit.stand("Aland", 0, 0, { strength: 60 });
+  const result = await runTurnForces(turnOf(kit, { players: ["Aland"] }));
+  assert.equal(result.manpower.length, 1);
+  assert.equal(result.manpower[0].name, "Aland");
+  assert.ok(result.manpower[0].drawn > 0 && result.manpower[0].returned === 0);
+});

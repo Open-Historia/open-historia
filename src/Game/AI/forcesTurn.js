@@ -1,0 +1,320 @@
+/*! Open Historia — a turn's land war, handed to the forces engine and brought back © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+// The forces engine (runtime/forces/run.js) knows nothing of a turn: it is
+// given a world's forces, a number of days and what happens on which day, and
+// it answers with the forces afterwards and the regions that changed hands.
+// This is the turn's side of that conversation, and it is the same whoever
+// asks: a rehearsal in the war room, the run made before a time skip's story is
+// written (so that the story is told how the war went), and the run that
+// applies the story. The same world, days and seed are the same run.
+//
+//   before   who holds what, each country's weight, quality and mustering, the
+//            towns, the lines and the hard ground are read from the world
+//            (forcesInput); what the story's own events and the war ledger do
+//            is laid out day by day (forcesMoments): a war begun, joined or
+//            ended, ground the story itself handed over, and how the story
+//            leans on a country's staff
+//   the run  a day at a time (runTurnForces), with the staff of every country
+//            nobody plays
+//   after    each change of hands is put on the event that tells that place,
+//            or told by the engine itself where none does, as an ordinary
+//            control operation marked by: "front" (forcesOnEvents), so the
+//            reveal, the region's history and every reader of who holds what
+//            need nothing new
+//
+// Nothing here needs the map or the model, and it loads in plain Node.
+
+import { addGameDays, diffGameDays } from "../../runtime/gameDates.js";
+import { landWorth, mixOf, readMilitary } from "../../runtime/fronts/military.js";
+import { forceGroupDescription, normalizeGroupOp } from "../../runtime/groups.js";
+import { unitFigures } from "../../runtime/unitTypes.js";
+import { FULL_STRENGTH, MEN_PER_FORMATION } from "../../runtime/forces/constants.js";
+import { armySizeOf } from "../../runtime/forces/muster.js";
+import { createForcesRun } from "../../runtime/forces/run.js";
+import { createStaff } from "../../runtime/forces/staff.js";
+
+// The mark on what the engine itself wrote into a turn's events: the same as
+// the old engine's, so that a turn applied a second time takes it out again
+// (frontTurn.js stripFrontOps) and the world applies it as it always did.
+export const FORCES_MARK = "front";
+// How a country's staff may be leaned on by the story.
+export const POSTURES = Object.freeze(["defend", "attack", "all-out"]);
+// The share of a country's people that can bear arms, where nobody says.
+const MANPOWER_SHARE = 0.12;
+// The engine's own reports gather the changes of hands of so many days into one event.
+export const REPORT_DAYS = 30;
+export const REPORT_NAMES_MOST = 3;
+
+const list = (value) => (Array.isArray(value) ? value : []);
+const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
+const fold = (value) => clean(value).toLowerCase();
+const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
+
+// How many days a turn's run covers, the date of each of its days, and the day
+// an event falls on. A calendar the game cannot read (a fantasy scenario's
+// own) gives no dates to count between: the run is then as long as the skip
+// asked for, and the events are spread evenly through it in the order told.
+export const forcesSpan = ({ fromDate, toDate, requestedDays = 0, events = [] } = {}) => {
+  const counted = diffGameDays(fromDate, toDate);
+  const days = counted !== null && counted >= 0 ? counted : Math.max(0, Math.round(Number(requestedDays) || 0));
+  const told = list(events);
+  const dayOf = (event) => {
+    const day = diffGameDays(fromDate, event?.date);
+    if (day !== null) return Math.max(0, Math.min(days, day));
+    const index = told.indexOf(event);
+    return index < 0 ? days : Math.round(((index + 1) * days) / (told.length + 1));
+  };
+  const dateOf = (day) => addGameDays(fromDate, day) ?? `day ${day + 1}`;
+  const daysSince = (date) => diffGameDays(date, fromDate) ?? 0;
+  return { days, dayOf, dateOf, daysSince };
+};
+
+// What the story's events and the war ledger do during the period, by the day
+// each falls on: [{ day, wars? , holder?: { regionId, land?, group? }, posture?: { owner, posture } }].
+//   events      the turn's events (those the engine wrote itself are left out)
+//   warsAfter   the wars as the ledger leaves them, where it changed them
+//   postures    [{ owner, posture, date? }]: how the story leans on a country's staff
+export const forcesMoments = ({ events = [], warsBefore = [], warsAfter = null, postures = [], fromDate = "", days = 0, dayOf = () => 0 } = {}) => {
+  const moments = [];
+  const dayOn = (date) => {
+    const day = diffGameDays(fromDate, date);
+    return day === null ? 0 : Math.max(0, Math.min(Math.max(0, days - 1), day));
+  };
+  // The wars: each record the ledger added or changed takes effect on its own day, in the order of those days.
+  if (Array.isArray(warsAfter)) {
+    const before = new Map(list(warsBefore).map((war) => [clean(war?.id), JSON.stringify([war?.status, war?.sideA, war?.sideB])]));
+    const changed = warsAfter.filter((war) => before.get(clean(war?.id)) !== JSON.stringify([war?.status, war?.sideA, war?.sideB]))
+      .map((war) => ({ war, day: dayOn(war?.status === "ended" ? war?.endedDate || war?.lastUpdatedDate : before.has(clean(war?.id)) ? war?.lastUpdatedDate || war?.startedDate : war?.startedDate || war?.lastUpdatedDate) }))
+      .sort((one, other) => one.day - other.day);
+    let standing = list(warsBefore);
+    for (const { war, day } of changed) {
+      standing = [...standing.filter((other) => clean(other?.id) !== clean(war?.id)), war];
+      moments.push({ day, wars: standing });
+    }
+    const gone = list(warsBefore).filter((war) => !warsAfter.some((other) => clean(other?.id) === clean(war?.id)));
+    if (gone.length > 0) moments.push({ day: 0, wars: warsAfter });
+  }
+  for (const event of list(events)) {
+    if (clean(event?.source) === FORCES_MARK) continue;
+    const day = Math.min(Math.max(0, days - 1), dayOf(event));
+    const impacts = isRecord(event?.impacts) ? event.impacts : {};
+    for (const op of list(impacts.regionControlOps)) {
+      if (op?.by === FORCES_MARK || fold(op?.op) !== "control" || op?.wholeCountry === true) continue;
+      if (clean(op?.regionId) && clean(op?.toCode)) moments.push({ day, holder: { regionId: clean(op.regionId), land: clean(op.toCode) } });
+    }
+    for (const transfer of list(impacts.regionTransfers)) {
+      if (transfer?.wholeCountry === true) continue;
+      if (clean(transfer?.regionId) && clean(transfer?.toCode)) moments.push({ day, holder: { regionId: clean(transfer.regionId), land: clean(transfer.toCode) } });
+    }
+    for (const raw of list(impacts.groupOps)) {
+      const op = raw?.by === FORCES_MARK ? null : normalizeGroupOp(raw);
+      if (!op || (op.op !== "take" && op.op !== "create" && op.op !== "release")) continue;
+      for (const regionId of op.regionIds) moments.push({ day, holder: { regionId, group: op.op === "release" ? "" : op.name } });
+    }
+  }
+  for (const entry of list(postures)) {
+    const owner = clean(entry?.owner);
+    if (!owner || !POSTURES.includes(entry?.posture)) continue;
+    moments.push({ day: entry.date ? dayOn(entry.date) : 0, posture: { owner, posture: entry.posture } });
+  }
+  return moments.sort((one, other) => one.day - other.day);
+};
+
+// What the engine is given of a world.
+//   readers   who holds and owns each region, each country's weight, military figures, mustering and people
+//             (frontTurn.js frontWorldReaders)
+//   players   the countries and groups people play: their formations are theirs to command
+//   access    (owner, host) => whether host lets owner's troops onto its ground
+//   seaOpen   (owner) => false where it is blockaded
+//   military  whether the scenario counts countries' own military figures (warSettings mechanics.military)
+export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, fromDate = "", requestedDays = 0, toDate = "", seed = "", era = 2, players = [], events = [], warsAfter = null, postures = [], access = null, seaOpen = null, military = true, terrainAreas = [] } = {}) => {
+  const span = forcesSpan({ fromDate, toDate, requestedDays, events });
+  const moments = forcesMoments({ events, warsBefore: world.wars, warsAfter, postures, fromDate, days: span.days, dayOf: span.dayOf });
+  const byDay = new Map();
+  for (const moment of moments) (byDay.get(moment.day) ?? byDay.set(moment.day, []).get(moment.day)).push(moment);
+  const leaning = new Map();
+  const militaryOf = (name) => readMilitary(typeof readers.militaryOf === "function" ? readers.militaryOf(name) : null);
+  const groupAreas = isRecord(readers.groupAreas) ? readers.groupAreas : {};
+  const underArms = new Map();
+  for (const formation of list(world.forces?.formations)) underArms.set(fold(formation.owner), (underArms.get(fold(formation.owner)) ?? 0) + (formation.strength / FULL_STRENGTH) * MEN_PER_FORMATION[era]);
+  return {
+    atlas,
+    forces: world.forces,
+    wars: world.wars,
+    days: span.days,
+    date: fromDate,
+    dateOf: span.dateOf,
+    daysSince: span.daysSince,
+    seed,
+    era,
+    cities,
+    controllerOf: readers.controllerOf,
+    sovereignOf: readers.sovereignOf,
+    groupOf: (id) => clean(groupAreas[id]),
+    isGroup: readers.isGroup,
+    kinOf: readers.groupOwnerOf,
+    access,
+    seaOpen,
+    fortifications: world.fortifications,
+    terrainAreas,
+    qualityOf: (owner) => (military ? landWorth(militaryOf(owner)) || 1 : 1),
+    figuresOf: (formation) => unitFigures(world.unitTypes, formation),
+    mixOf: (owner) => (military ? mixOf(militaryOf(owner)) : null),
+    armySizeOf: (owner) => armySizeOf(typeof readers.strengthOf === "function" ? readers.strengthOf(owner) : 1),
+    musterOf: readers.musterOf,
+    // The men it can still call on: the share of its people that can bear arms, less those under arms already.
+    // A country whose people nobody knows is held to nothing.
+    menLeft: (owner) => {
+      const people = typeof readers.peopleOf === "function" ? Number(readers.peopleOf(owner)) : 0;
+      if (!(people > 0)) return Infinity;
+      const share = military && militaryOf(owner).manpowerShare > 0 ? Math.max(MANPOWER_SHARE, militaryOf(owner).manpowerShare / 100) : MANPOWER_SHARE;
+      return Math.max(0, people * share - (underArms.get(fold(owner)) ?? 0));
+    },
+    staff: createStaff({ players, postureOf: (owner) => leaning.get(fold(owner)) ?? "attack" }),
+    onDay: (run, day) => {
+      for (const moment of byDay.get(day) ?? []) {
+        if (moment.wars) run.setWars(moment.wars);
+        if (moment.holder) run.setHolder(moment.holder.regionId, moment.holder);
+        if (moment.posture) leaning.set(fold(moment.posture.owner), moment.posture.posture);
+      }
+    },
+  };
+};
+
+// A turn's land war: the run, stepped (yielding to the page every few days
+// where `pause` is given), and its result.
+export const runTurnForces = async ({ pause = null, pauseEvery = 10, ...given } = {}) => {
+  const input = forcesInput(given);
+  const run = createForcesRun(input);
+  for (let day = 0; day < input.days; day += 1) {
+    run.step();
+    if (typeof pause === "function" && (day + 1) % pauseEvery === 0) await pause();
+  }
+  const result = run.result();
+  // What the turn takes off the countries' people (frontApply.js withFrontManpower reads it as the old engine's).
+  return { ...result, manpower: result.drawn.map((entry) => ({ name: entry.owner, drawn: entry.men, returned: 0 })), fromDate: given.fromDate, dateOf: input.dateOf };
+};
+
+const listed = (names) => (names.length <= REPORT_NAMES_MOST
+  ? names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0] ?? ""
+  : `${names.slice(0, REPORT_NAMES_MOST).join(", ")} and ${names.length - REPORT_NAMES_MOST} more`);
+const slugOf = (value) => fold(value).replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "") || "x";
+
+// A change of hands as an operation on an event.
+const opsOf = (flip) => {
+  const regionId = clean(flip.regionId);
+  if (flip.kind === "groupTake" || flip.kind === "groupRelease") {
+    const name = clean(flip.kind === "groupTake" ? flip.to : flip.from);
+    const owner = flip.kind === "groupTake" ? clean(flip.owner) : "";
+    return { groupOp: { op: flip.kind === "groupTake" ? "take" : "release", name, regionIds: [regionId], note: clean(flip.name), by: FORCES_MARK, ...(owner ? { owner, description: forceGroupDescription(owner, flip.land, flip.from) } : {}) } };
+  }
+  return { controlOp: { op: "control", regionId, fromCode: clean(flip.from), toCode: clean(flip.to), basis: "occupation", note: clean(flip.name), by: FORCES_MARK } };
+};
+
+// Whether an event tells the place a change of hands was at: one of its
+// `places` is that region, by its id or its name, or one of its towns. Its
+// title and text are never read for a name.
+const tellsPlace = (event, flip) => {
+  const names = [clean(flip.name), ...list(flip.towns).map(clean)].filter(Boolean).map(fold);
+  const regionId = clean(flip.regionId);
+  return list(event?.places).some((place) => isRecord(place) && ((regionId && clean(place.regionId) === regionId) || names.includes(fold(place.name))));
+};
+
+// The events with the run's changes of hands on them. A change is carried by
+// the event of the story that tells that very place, on its day or the first
+// after; what no event tells, the engine tells itself: an event for each
+// taker and loser and stretch of days, dated the last of them, naming what was
+// taken. Force groups the run founded are created by the first event that
+// takes ground into them.
+//   flips     the run's (ground.js), each with the towns of its region
+//   dayOf     (event) => the day of the run it falls on
+//   players   the countries and groups people play
+//   warOf     (from, to) => the id of the war the two fight, where there is one
+export const forcesOnEvents = (events, flips, { dayOf = () => 0, players = [], warOf = null, capitalOf = null } = {}) => {
+  const told = list(events);
+  const carriers = told.map((event, index) => ({ index, day: dayOf(event), open: clean(event?.source) !== FORCES_MARK && list(event?.audience).length === 0 && !clean(event?.audience) })).filter((entry) => entry.open)
+    .sort((one, other) => one.day - other.day || one.index - other.index);
+  const added = new Map();
+  const untold = [];
+  for (const flip of list(flips)) {
+    if (!clean(flip?.regionId)) continue;
+    const telling = carriers.filter((entry) => tellsPlace(told[entry.index], flip));
+    const carrier = telling.find((entry) => entry.day >= flip.day) ?? telling[telling.length - 1];
+    if (!carrier) {
+      untold.push(flip);
+      continue;
+    }
+    if (!added.has(carrier.index)) added.set(carrier.index, { regionControlOps: [], groupOps: [] });
+    const { controlOp, groupOp } = opsOf(flip);
+    if (controlOp) added.get(carrier.index).regionControlOps.push(controlOp);
+    if (groupOp) added.get(carrier.index).groupOps.push(groupOp);
+  }
+  const next = told.map((event, index) => {
+    const ops = added.get(index);
+    if (!ops) return event;
+    const impacts = isRecord(event?.impacts) ? event.impacts : {};
+    return {
+      ...event,
+      impacts: {
+        ...impacts,
+        ...(ops.regionControlOps.length ? { regionControlOps: [...list(impacts.regionControlOps), ...ops.regionControlOps] } : {}),
+        ...(ops.groupOps.length ? { groupOps: [...list(impacts.groupOps), ...ops.groupOps] } : {}),
+      },
+    };
+  });
+  // The engine's own reports of the rest.
+  const human = new Set(list(players).map(fold).filter(Boolean));
+  const gathered = new Map();
+  for (const flip of untold) {
+    const key = `${fold(flip.to)}|${fold(flip.from)}|${Math.floor(flip.day / REPORT_DAYS)}`;
+    (gathered.get(key) ?? gathered.set(key, []).get(key)).push(flip);
+  }
+  const reports = [];
+  for (const group of gathered.values()) {
+    const taker = clean(group[0].to);
+    const loser = clean(group[0].from);
+    const last = group.reduce((latest, flip) => (flip.day >= latest.day ? flip : latest), group[0]);
+    const dates = [...new Set(group.map((flip) => clean(flip.date)).filter(Boolean))];
+    const isCapital = (flip) => (typeof capitalOf === "function" ? capitalOf(flip) : flip.capital === true);
+    // A capital first, then the towns, then the regions by name: never an id.
+    const ordered = [...group].sort((one, other) => (isCapital(other) ? 1 : 0) - (isCapital(one) ? 1 : 0) || one.day - other.day);
+    const regions = [...new Set(ordered.map((flip) => clean(flip.name)).filter(Boolean))];
+    const headline = [...new Set(ordered.map((flip) => clean(list(flip.towns)[0]) || clean(flip.name)).filter(Boolean))];
+    const capital = group.some(isCapital);
+    const when = dates.length > 1 ? `between ${dates[0]} and ${dates.at(-1)}` : dates.length ? `on ${dates[0]}` : "";
+    const grouped = group.filter((flip) => flip.kind !== "control");
+    const control = group.filter((flip) => flip.kind === "control");
+    const warId = typeof warOf === "function" ? clean(warOf(loser, taker)) : "";
+    reports.push({
+      id: `front-${slugOf(taker)}-${slugOf(loser)}-${clean(last.date) || "end"}`,
+      date: clean(last.date),
+      title: `${taker} takes ${listed(headline)}`,
+      description: `${taker}'s troops took ${regions.length === 1 ? "the region of" : "the regions of"} ${listed(regions)}${loser ? ` from ${loser}` : ""}${when ? ` ${when}` : ""}.`,
+      kind: "military",
+      importance: capital ? "major" : "minor",
+      notable: capital,
+      playerRelated: human.has(fold(taker)) || human.has(fold(loser)),
+      ...(warId ? { warId } : {}),
+      ...(loser && grouped.length === 0 ? { combatants: [taker, loser] } : {}),
+      places: ordered.filter((flip) => clean(flip.name)).slice(0, 4).map((flip) => ({ kind: "region", name: clean(flip.name), regionId: clean(flip.regionId) })),
+      source: FORCES_MARK,
+      impacts: {
+        ...(control.length ? { regionControlOps: control.map((flip) => opsOf(flip).controlOp) } : {}),
+        ...(grouped.length ? { groupOps: grouped.map((flip) => opsOf(flip).groupOp) } : {}),
+      },
+    });
+  }
+  reports.sort((one, other) => (diffGameDays(one.date, other.date) ?? 0) > 0 ? -1 : (diffGameDays(one.date, other.date) ?? 0) < 0 ? 1 : one.id < other.id ? -1 : 1);
+  return { events: [...next, ...reports], reports, untold };
+};
+
+// The events without what the engine added to them, and without the events it
+// wrote itself: a turn applied a second time works the land war out afresh.
+export const stripForcesOps = (events) => list(events).filter((event) => clean(event?.source) !== FORCES_MARK).map((event) => {
+  const impacts = event?.impacts;
+  if (!isRecord(impacts)) return event;
+  const control = list(impacts.regionControlOps);
+  const groups = list(impacts.groupOps);
+  const own = (op) => op?.by !== FORCES_MARK;
+  if (control.every(own) && groups.every(own)) return event;
+  return { ...event, impacts: { ...impacts, regionControlOps: control.filter(own), groupOps: groups.filter(own) } };
+});

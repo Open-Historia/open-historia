@@ -50,7 +50,7 @@ const changeHands = (run, region, taker, by) => {
   const captor = captorOf(run, taker, region);
   const againstGroup = Boolean(group) && relations.hostile(taker, group);
   const againstLand = Boolean(land) && relations.hostile(taker, land);
-  const flip = { day: run.day, date: run.dateOf(run.day), regionId: id, name: atlas.regions[region].name, by };
+  const flip = { day: run.day, date: run.dateOf(run.day), regionId: id, name: atlas.regions[region].name, towns: run.townsOf(region), capital: run.capitalIn(region), by };
   const before = holders.holder(region);
   if (holders.isGroup(captor)) {
     // A group takes an area: never one of a group it is not at war with.
