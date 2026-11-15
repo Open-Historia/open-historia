@@ -79,6 +79,7 @@ import { noteMapMeasure } from "./mapMeasure.js";
 import { compareGameDates, normalizeGameDate } from "./gameDates.js";
 import { normalizeBattlefields, withWarIdFrontsRenamed } from "./fronts/record.js";
 import { normalizeTransports } from "./fronts/transports.js";
+import { normalizeForces, renameInForces } from "./forces/state.js";
 import { normalizeStrikes } from "./strikes.js";
 import { normalizeAirStrikeOrders, normalizeAirStrikes } from "./fronts/airStrike.js";
 import { battlefieldHeldClaimants } from "./fronts/heldRegions.js";
@@ -289,6 +290,10 @@ export const WORLD_DEFAULTS = {
   // front line between what each holds (runtime/fronts/record.js). Written by
   // the front engine and by nothing else.
   battlefields: [],
+  // Every country's army: its formations as points on the world map, their
+  // armies and orders, the supply lines laid and the regions being occupied
+  // (runtime/forces/state.js). Written by the forces engine and the war room.
+  forces: null,
   // The transporters carrying troops to where their side holds no land
   // (fronts/transports.js): ordered, under way, and those that ended last turn.
   transports: [],
@@ -4668,6 +4673,8 @@ export const normalizeWorldState = (world) => {
     // Shape and length only: the engine wrote every record, and this runs on
     // every read of the world.
     battlefields: normalizeBattlefields(nextWorld.battlefields),
+    // (Read through its bounds once: a record already read is handed back as it is.)
+    forces: normalizeForces(nextWorld.forces),
     transports: normalizeTransports(nextWorld.transports),
     strikes: normalizeStrikes(nextWorld.strikes),
     airStrikeOrders: normalizeAirStrikeOrders(nextWorld.airStrikeOrders),
@@ -6165,6 +6172,7 @@ export const applyEventImpactsToWorld = ({
         if (change.op === "rename") {
           nextWorld.battlefields = renameInBattlefields(nextWorld.battlefields, change.from, change.name);
           nextWorld.transports = renameInTransports(nextWorld.transports, change.from, change.name);
+          nextWorld.forces = renameInForces(nextWorld.forces, change.from, change.name);
         }
         if (change.op === "refused") console.warn(`[groups] "${change.name}" was not created on event "${event.title}": the ${MAX_GROUPS}-group limit is reached.`);
       }

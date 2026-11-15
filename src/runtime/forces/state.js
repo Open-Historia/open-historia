@@ -73,7 +73,15 @@ const pointOf = (value) => {
   return Number.isFinite(lng) && Number.isFinite(lat) && lat >= -90 && lat <= 90 ? [round(lng, 1e5), round(lat, 1e5)] : null;
 };
 
-export const emptyForces = () => ({ v: FORCES_VERSION, next: 1, formations: [], armies: [], orders: [], lines: {}, taking: {}, callups: [] });
+// The records this file has itself read through their bounds: one of them is not read again (a world is
+// normalised on every read of it, and its forces may be thousands of formations).
+const READ = new WeakSet();
+const read = (forces) => {
+  READ.add(forces);
+  return forces;
+};
+
+export const emptyForces = () => read({ v: FORCES_VERSION, next: 1, formations: [], armies: [], orders: [], lines: {}, taking: {}, callups: [] });
 
 export const formationRecord = (value) => {
   if (!isRecord(value)) return null;
@@ -183,6 +191,7 @@ const callupsOf = (value) => {
 // promised: compare what matters.
 export const normalizeForces = (value) => {
   if (!isRecord(value)) return emptyForces();
+  if (READ.has(value)) return value;
   const seen = new Set();
   const formations = [];
   for (const entry of list(value.formations)) {
@@ -221,7 +230,7 @@ export const normalizeForces = (value) => {
     const number = Number(/(\d+)$/.exec(id)?.[1]);
     if (Number.isFinite(number) && number >= next) next = number + 1;
   }
-  return { v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), taking: takingOf(value.taking), callups: callupsOf(value.callups) };
+  return read({ v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), taking: takingOf(value.taking), callups: callupsOf(value.callups) });
 };
 
 // A new id of a kind ("f" a formation, "a" an army, "o" an order), and the forces with the number spent.
@@ -237,7 +246,7 @@ export const withFormation = (forces, given) => {
   const formation = formationRecord({ ...given, id: mint(next, "f") });
   if (!formation || next.formations.length >= FORMATIONS_MOST) return [forces, null];
   next.formations.push(formation);
-  return [next, formation];
+  return [READ.has(forces) ? read(next) : next, formation];
 };
 
 // The forces with an army made of some of a country's formations: [forces, army].
@@ -251,7 +260,7 @@ export const withArmy = (forces, { owner, name = "", general = "", units = [] } 
   next.formations = forces.formations.map((formation) => (taken.has(formation.id) ? { ...formation, army: army.id } : formation));
   const manned = new Set(next.formations.map((formation) => formation.army));
   next.armies = [...forces.armies.filter((other) => manned.has(other.id)), army];
-  return [next, army];
+  return [READ.has(forces) ? read(next) : next, army];
 };
 
 // The forces with an order given: [forces, order]. The formations it names (those
@@ -275,7 +284,57 @@ export const withOrder = (forces, given, { date = "" } = {}) => {
       : other)),
     order,
   ];
-  return [next, order];
+  return [READ.has(forces) ? read(next) : next, order];
+};
+
+// Many formations added at once (a new game's armies): [forces, formations].
+export const withFormations = (forces, given) => {
+  const next = { ...forces, formations: [...forces.formations] };
+  const added = [];
+  for (const entry of list(given)) {
+    if (next.formations.length >= FORMATIONS_MOST) break;
+    const formation = formationRecord({ ...entry, id: mint(next, "f") });
+    if (!formation) continue;
+    next.formations.push(formation);
+    added.push(formation);
+  }
+  return [READ.has(forces) ? read(next) : next, added];
+};
+
+// The forces as one government may have them in a shared game. Formations are
+// seen by everybody, as the units on the map are: where they stand, whose they
+// are, how strong. What a country has ordered its own, what it is calling up
+// and who commands its armies are its own.
+export const forcesForViewer = (forces, viewer) => {
+  const all = normalizeForces(forces);
+  const mine = (owner) => clean(owner).toLowerCase() === clean(viewer).toLowerCase();
+  return read({
+    ...all,
+    formations: all.formations.map((formation) => (mine(formation.owner) ? formation : { ...formation, order: "", army: "" })),
+    armies: all.armies.filter((army) => mine(army.owner)),
+    orders: all.orders.filter((order) => mine(order.owner)),
+    callups: all.callups.filter((callup) => mine(callup.owner)),
+  });
+};
+
+// The forces with a country or a group renamed: everything of the old name's is the new name's.
+export const renameInForces = (forces, from, to) => {
+  const all = normalizeForces(forces);
+  const old = clean(from).toLowerCase();
+  const name = clean(to);
+  if (!old || !name) return all;
+  const is = (owner) => clean(owner).toLowerCase() === old;
+  const swap = (entry, field = "owner") => (is(entry[field]) ? { ...entry, [field]: name } : entry);
+  const taking = {};
+  for (const [region, progress] of Object.entries(all.taking)) taking[region] = swap(progress, "by");
+  return read({
+    ...all,
+    formations: all.formations.map((formation) => swap(formation)),
+    armies: all.armies.map((army) => swap(army)),
+    orders: all.orders.map((order) => swap(swap(order), "target")),
+    callups: all.callups.map((callup) => swap(callup)),
+    taking,
+  });
 };
 
 // A country's formations, and those of one of its armies.

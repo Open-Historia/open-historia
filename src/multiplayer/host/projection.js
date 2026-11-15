@@ -42,6 +42,7 @@ import { normalizeReports } from "../../runtime/reports.js";
 import { visiblePuppetsFor } from "../../runtime/puppets.js";
 import { buildPublicPoliticalView } from "../../runtime/politicalKnowledge.js";
 import { battlefieldsForViewer } from "../../runtime/fronts/view.js";
+import { forcesForViewer } from "../../runtime/forces/state.js";
 import { polityMatches, spyAsSeenBy, viewerAudience } from "../../Game/AI/audience.js";
 import { eventNamesPolity } from "../../runtime/eventConcerns.js";
 import { formerNamesOf } from "./foundings.js";
@@ -158,6 +159,8 @@ const FILTERED_WORLD_KEYS = Object.freeze({
   // what has been taken. A side's standing orders and its reserves are its own
   // (runtime/fronts/view.js), and the engine's bookkeeping stays with the host.
   battlefields: (world, viewer) => battlefieldsForViewer(world.battlefields, viewer),
+  // Every formation is seen, as units are; a country's orders, call-ups and armies are its own (runtime/forces/state.js).
+  forces: (world, viewer) => forcesForViewer(world.forces, viewer),
 
   // An agent is known to its owner (who never learns it was turned) and to the
   // country that caught it; to nobody else.
