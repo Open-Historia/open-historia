@@ -22,11 +22,11 @@ import React, { useEffect, useState } from "react";
 import { kmOnMap } from "../../runtime/unitMotion.js";
 import { useWarRoom } from "../Map/warRoomStore.js";
 import { besideRailStyle } from "./warRoomFortify.jsx";
-import { BONE, BONE_SOFT, STEEL, keyStyle, linkStyle, stencilStyle, trayStyle } from "./warRoomTheme.js";
+import { BONE, BONE_SOFT, STEEL, keyStyle, linkStyle, stencilStyle, trayStyle } from "./warRoomLook.js";
 
 const softText = { color: BONE_SOFT, fontSize: "0.72rem", lineHeight: 1.4 };
 const smallKey = (on, disabled) => ({ ...keyStyle(on, disabled), fontSize: "0.7rem", padding: "0.34rem 0.45rem" });
-const selectStyle = { backgroundColor: "rgba(0,0,0,0.5)", border: `1px solid ${STEEL.sunkLine}`, borderRadius: "3px", color: BONE, flex: 1, fontFamily: "inherit", fontSize: "0.78rem", minWidth: 0, padding: "0.3rem 0.4rem" };
+const selectStyle = { backgroundColor: "rgba(0,0,0,0.5)", border: `1px solid ${STEEL.sunkLine}`, borderRadius: "8px", color: BONE, flex: 1, fontFamily: "inherit", fontSize: "0.78rem", minWidth: 0, padding: "0.3rem 0.4rem" };
 
 // The postures the war room gives, each with its key.
 const POSTURE_KEYS = Object.freeze(["patrol", "blockade", "assaulting", "holding", "withdrawing", "transit"]);
@@ -66,7 +66,7 @@ const OrderLine = ({ fleet }) => {
 const Heading = ({ children, style = null }) => (
   <div style={{ alignItems: "center", display: "flex", gap: "0.55rem", ...style }}>
     <div style={stencilStyle}>{children}</div>
-    <div aria-hidden="true" style={{ background: "rgba(201,165,76,0.3)", flex: 1, height: "1px" }} />
+    <div aria-hidden="true" style={{ background: "var(--oh-grey-border)", flex: 1, height: "1px" }} />
   </div>
 );
 

@@ -20,7 +20,7 @@ import { AIR_STRIKE_RADIUS_LEAST, AIR_STRIKE_RADIUS_MOST, AIR_STRIKE_RADIUS_STEP
 import { useWarRoom } from "../Map/warRoomStore.js";
 import { placeName } from "./warRoomData.js";
 import { besideRailStyle } from "./warRoomFortify.jsx";
-import { AMBER, BONE, BONE_SOFT, RED, keyStyle, linkStyle, stencilStyle, trayStyle } from "./warRoomTheme.js";
+import { AMBER, BONE, BONE_SOFT, keyStyle, linkStyle, stencilStyle, trayStyle } from "./warRoomLook.js";
 
 const softText = { color: BONE_SOFT, fontSize: "0.72rem", lineHeight: 1.4 };
 const smallKey = (on, disabled) => ({ ...keyStyle(on, disabled), fontSize: "0.7rem", padding: "0.34rem 0.45rem" });
@@ -76,7 +76,7 @@ const TargetName = ({ order }) => <span data-no-translate>{placeName(order.targe
 const Heading = ({ children, style = null }) => (
   <div style={{ alignItems: "center", display: "flex", gap: "0.55rem", ...style }}>
     <div style={stencilStyle}>{children}</div>
-    <div aria-hidden="true" style={{ background: "rgba(201,165,76,0.3)", flex: 1, height: "1px" }} />
+    <div aria-hidden="true" style={{ background: "var(--oh-grey-border)", flex: 1, height: "1px" }} />
   </div>
 );
 
@@ -140,7 +140,7 @@ const RadiusSlider = ({ radius, disabled, onRadius, onRadiusSet, onSizing }) => 
         if (!pointing.current && !holding.current) onSizing(false);
         onRadiusSet(valueOf());
       }}
-      style={{ accentColor: RED, cursor: disabled ? "default" : "pointer", margin: 0, width: "100%" }}
+      style={{ accentColor: AMBER, cursor: disabled ? "default" : "pointer", margin: 0, width: "100%" }}
     />
   );
 };
@@ -155,11 +155,13 @@ const RadiusSlider = ({ radius, disabled, onRadius, onRadiusSet, onSizing }) => 
 //              runs: the slider is not taken out of the player's hand while one of its own orders is being sent,
 //              which would take the keyboard's focus off it at every step)
 //   tool       the tool in hand
+//   kinds      what there is to strike here (all of STRIKE_KINDS unless the room has no troops of that kind to
+//              strike: on the forces engine a strike on troops is not flown yet)
 //   onPick(id), onKind(kind), onAim(), onCallOff(id), onClose()
 //   onRadius(radius)     the slider moved: as it moves (the circles on the map follow it)
 //   onRadiusSet(radius)  the slider let go: what is to be ordered
 //   onSizing(on)         the slider pointed at, held or focused, or no longer
-export const AircraftPlate = ({ isMobile, wings, picked, kind, radius = 1, blast = 0, reach, flown, locked, radiusLocked = locked, tool, onPick, onKind, onRadius = () => {}, onRadiusSet = () => {}, onSizing = () => {}, onAim, onCallOff, onClose }) => {
+export const AircraftPlate = ({ isMobile, wings, picked, kind, kinds = STRIKE_KINDS, radius = 1, blast = 0, reach, flown, locked, radiusLocked = locked, tool, onPick, onKind, onRadius = () => {}, onRadiusSet = () => {}, onSizing = () => {}, onAim, onCallOff, onClose }) => {
   const rail = useWarRoom((state) => state.rail);
   const wing = wings.find((entry) => entry.id === picked) ?? null;
   // The first is picked out while none is (and when the one picked is gone).
@@ -199,7 +201,7 @@ export const AircraftPlate = ({ isMobile, wings, picked, kind, radius = 1, blast
           <div style={softText}>It reaches {reach.toLocaleString()} km from its base.</div>
           <Heading>Strike</Heading>
           <div role="radiogroup" aria-label="What to strike" style={{ display: "flex", flexWrap: "wrap", gap: "0.25rem" }}>
-            {STRIKE_KINDS.map((entry) => (
+            {kinds.map((entry) => (
               <button
                 key={entry}
                 type="button"

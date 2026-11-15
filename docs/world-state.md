@@ -629,6 +629,30 @@ Each morning of a battle's day (`runtime/fronts/dawn.js`) what the day makes of 
 
 ---
 
+### 2e-quinquies. Forces: every country's army on the world map (`world.forces`)
+
+Where a game's land war is the forces engine's (`runtime/forces/`; `AI/frontsGate.js forcesOn(world)`: every game but one still standing on the old engine's battlefields) the world keeps one record of every army, `world.forces` (`runtime/forces/state.js`, read through `normalizeForces`):
+
+| Field | What it is |
+|---|---|
+| `formations[]` | `{ id, owner, kind, unitType, name, lng, lat, strength, stock, tired, works, spread, army, order, state, dry }`: a formation belongs to a country or a group and stands at a place on the world map. There are no battlefields and no cells. |
+| `armies[]` | `{ id, owner, name, general }`: formations a commander keeps together. |
+| `orders[]` | `{ id, owner, by, issued, kind, units, army, to?, regions, line, target, pace, engage, trespass, state, reason, closed }`; `kind` is `move`, `take`, `attack`, `hold`, `dig`, `man` or `withdraw`. Only `take` changes who holds ground. An order has a life: `standing`, `under-way`, `done`, or `stopped` with the reason. |
+| `claims` | `{ regionId: [[owner, lngA, latA, lngB, latB, km, day], ...] }`: the ground taken inside each region, as bands (`ground.js`): the way a formation went on a day, how far to each side of it it took, whose it is and the day. A place is held by whoever made the newest band over it, else by the region's holder in the records. So a border runs wherever troops have pushed it, inside a region as readily as between two. |
+| `lines` | `{ regionId: 0..1 }`: how far its holder's supply line is laid through a region, where it is not laid in full. |
+| `callups[]` | `{ owner, since, want, raised }`: formations a country is calling up. |
+| `mustered[]` | Who has been given the army it keeps in peace (`begin.js`). Nobody is given one twice: an army that is destroyed is not there again the next turn. |
+| `clock`, `next` | The day the engine has reached in all, and the number the next id is made from (ids are never used twice). |
+
+**A region is a unit of the records, not of the fighting.** It is handed over (`regionOwnershipOverrides`, `groupAreas`) when its taker has all but the last of it, or when what is left is cut off and empty for some days (`taking.js`); until then it is its holder's in the records with the taker's bands inside it. Everything that asks who holds a place asks `ground.js`: the map, a rule, a general, supply.
+
+**Who may write it.** The engine, when a turn is applied (`AI/forcesApply.js applyTurnForces`); the player, through ops (`runtime/forces/ops.js` via `runtime/forcesWrites.js`, or the host of a shared game); and `gameplay.js maybeBeginForces`, which makes a game's armies when it is entered. In a shared game every government sees every formation, and only its own orders, armies and call-ups (`state.js forcesForViewer`).
+
+**Land units are formations.** Where a world has formations, the land kinds of `world.units` are no longer shown or deployed (`Map/unitsController.js`): they were carried over once (`begin.js`), and a turn fought on the engine lets them and the battlefields go (`forcesApply.js withTurnForces`). Fleets and air units stay `world.units`.
+
+---
+
+
 ## 3. `normalizeWorldState` — the single normalizer
 
 `normalizeWorldState(world)` (`src/runtime/gameState.js`) is called on **every** read and write of `world.json`, so no downstream code has to defend against missing/malformed fields. Behavior:

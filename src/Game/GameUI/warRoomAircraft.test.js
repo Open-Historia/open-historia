@@ -104,7 +104,7 @@ test("the strike radius: a slider with no figure, carried by the click, a waitin
   assert.match(plate, /type="range"\s*aria-label="Strike radius"[\s\S]*?min=\{AIR_STRIKE_RADIUS_LEAST\}\s*max=\{AIR_STRIKE_RADIUS_MOST\}\s*step=\{AIR_STRIKE_RADIUS_STEP\}\s*value=\{radius\}/);
   assert.doesNotMatch(plate, /AIR_STRIKE_RADII|role="radiogroup" aria-label="Strike radius"|blast \* /, "no keys and no kilometres");
   assert.doesNotMatch(plate, /aria-valuetext/, "nor a size read out");
-  assert.match(plate, /style=\{\{ accentColor: RED, cursor: disabled \? "default" : "pointer", margin: 0, width: "100%" \}\}/, "styled as the game's other sliders, in the war room's red");
+  assert.match(plate, /style=\{\{ accentColor: AMBER, cursor: disabled \? "default" : "pointer", margin: 0, width: "100%" \}\}/, "styled as the game's other sliders, in the game's accent (warRoomLook.js)");
   assert.match(plate, /\{blast > 0 && \(/, "none in an era whose bombs fall nowhere");
   // As it moves the store follows (and the circles with it); let go, the order; pointed at, held or focused, the circle.
   assert.match(plate, /onChange=\{\(event\) => onRadius\(Number\(event\.target\.value\)\)\}/);

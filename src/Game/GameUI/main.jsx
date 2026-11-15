@@ -13,6 +13,7 @@ import { useActiveFeatures, activeWars } from "../../runtime/gameFeatures.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { brushedMetalUrl } from "./brushedMetal.js";
 import { fightingIn, playerFrontsKey } from "./warRoomData.js";
+import { forcesAllowed } from "../AI/frontsGate.js";
 import { presenceFor, useDiscordPresence } from "../../runtime/discordPresence.js";
 import { musicSceneOf, noteGameDrawn, reopensDrawnGame, setMusicScene } from "../../runtime/ambientMusic.js";
 import { followScenarioMusic } from "../../runtime/scenarioMusic.js";
@@ -121,6 +122,11 @@ const LazyAfterActionReports = lazy(() =>
 );
 const LazyWarRoomPanel = lazy(() =>
   import("./warRoom.jsx").then((module) => ({ default: module.WarRoomPanel })),
+);
+// The war room where the land war is the forces engine's (forcesRoom.jsx): the player's army on the world map,
+// organised and commanded at any time.
+const LazyForcesRoomPanel = lazy(() =>
+  import("./forcesRoom.jsx").then((module) => ({ default: module.ForcesRoomPanel })),
 );
 const LazyCheatsPanel = lazy(() =>
   import("./cheats").then((module) => ({ default: module.CheatsPanel })),
@@ -312,6 +318,52 @@ const WarRoomButton = ({ open, isMobile, onToggle }) => {
   >
     <WarRoomIcon />
   </button>
+  );
+};
+
+// The war room's button where the land war is the forces engine's (forcesRoom.jsx): "the war room should always be
+// visible to control and or deploy troops and it shouldnt just be made for war but for organizing your troops"
+// (the owner, 2026-11-14). It is there in every game, in peace too, and it is one of the game's own buttons: the
+// glass of the dock it stands beside, with crossed swords drawn as the HUD's other icons are.
+const ForcesRoomIcon = () => (
+  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M5 4l12.5 12.5M16 19l3-3M18.2 17.8l2 2" />
+    <path d="M19 4L6.5 16.5M8 19l-3-3M5.8 17.8l-2 2" />
+  </svg>
+);
+const ForcesRoomButton = ({ open, isMobile, onToggle }) => {
+  const buttonSize = isMobile ? "3rem" : `${WAR_ROOM_BUTTON_REM}rem`;
+  const dock = useDockGeometry();
+  return (
+    <button
+      type="button"
+      title="War room"
+      aria-label="War room"
+      aria-pressed={open}
+      data-oh-war-room-button=""
+      data-oh-theme-hud=""
+      onClick={onToggle}
+      style={{
+        ...baseStyle,
+        // While the war room is open the dock it stood beside is out of sight, so it goes to the corner of the screen.
+        left: `calc(${open ? `${WAR_ROOM_OPEN_INSET_REM}rem` : isMobile ? `${DOCK_LEFT_REM}rem` : dock.besideDockLeft} + ${SAFE_LEFT})`,
+        bottom: `calc(${open ? WAR_ROOM_OPEN_INSET_REM : isMobile ? DOCK_BOTTOM_REM + DOCK_HEIGHT_REM + 0.35 : DOCK_BOTTOM_REM}rem + ${SAFE_BOTTOM})`,
+        height: buttonSize,
+        width: buttonSize,
+        borderRadius: isMobile ? "12px" : "14px",
+        cursor: "pointer",
+        background: open
+          ? "var(--oh-ui-glass-active, rgba(255,255,255,0.085))"
+          : "var(--oh-ui-glass-pill, rgba(35,35,39,0.53))",
+        borderColor: open ? "var(--oh-ui-glass-active-line, var(--oh-hud-border-strong))" : "var(--oh-hud-border)",
+        transition: "left 0.3s ease, bottom 0.3s ease, background 0.15s ease",
+        // Under an open Actions, Projects or Diplomacy panel (9998), as the advisor's button is. Over everything
+        // while the war room is open.
+        zIndex: open ? 9999 : 9997,
+      }}
+    >
+      <ForcesRoomIcon />
+    </button>
   );
 };
 
@@ -687,6 +739,9 @@ const Main = ({
   const playerCountry = gameEntered ? activeGame?.country || "" : "";
   const warFronts = useRuntimeState("world", (world) => playerFrontsKey(world?.battlefields, playerCountry, world?.wars), playerCountry);
   const hasFronts = Boolean(warFronts) && activeWars().battlefields;
+  // Where the land war is the forces engine's, the war room is the player's army's and is there in every game
+  // (forcesRoom.jsx): the button does not wait for a battlefield.
+  const forcesRoom = gameEntered && forcesAllowed();
   // (Forces built up in peace are no war: the music does not go to war for them.)
   const atWar = hasFronts && fightingIn(warFronts);
   // For the music, at war is wider than the war room's button: the player's
@@ -852,7 +907,7 @@ const Main = ({
               active={isCountryOpen}
               onToggle={toggleCountry}
             />
-            <Search mapRef={mapRef} besideWarRoom={hasFronts} />
+            <Search mapRef={mapRef} besideWarRoom={forcesRoom || hasFronts} />
             <ForcesPanel
               mapRef={mapRef}
               topOffset={TOP_BAR_OFFSET}
@@ -872,14 +927,24 @@ const Main = ({
           </>
         )}
       </div>
-      {(hasFronts || isWarRoomOpen) && (
+      {forcesRoom && <ForcesRoomButton open={warRoomShown} isMobile={isMobile} onToggle={toggleWarRoom} />}
+      {!forcesRoom && (hasFronts || isWarRoomOpen) && (
         <WarRoomButton open={warRoomShown} isMobile={isMobile} onToggle={toggleWarRoom} />
       )}
       <Suspense fallback={null}>
         <LazyAfterActionReports />
       </Suspense>
       <Suspense fallback={null}>
-        {shouldLoadWarRoom && (
+        {shouldLoadWarRoom && forcesRoom && (
+          <LazyForcesRoomPanel
+            open={warRoomShown}
+            onClose={closeWarRoomPanel}
+            width={advisorCssWidth}
+            onResize={handleAdvisorResize}
+            onResizeEnd={handleAdvisorResizeEnd}
+          />
+        )}
+        {shouldLoadWarRoom && !forcesRoom && (
           <LazyWarRoomPanel
             open={warRoomShown}
             onClose={closeWarRoomPanel}

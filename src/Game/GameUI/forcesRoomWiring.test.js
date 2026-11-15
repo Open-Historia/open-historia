@@ -1,0 +1,232 @@
+/*! Open Historia — the war room on the forces engine: where it is wired into the game: tests © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+// Run: node --test src/Game/GameUI/forcesRoomWiring.test.js
+//
+// The room's parts are tested where they live (runtime/forces/ops, Map/
+// forcesGroundShapes, forcesFeatures). This is what holds them together: that
+// the room is always there, in the game's own style, with its tool bar laid
+// out as it always was; what it reads and what it writes through; and which
+// game is fought on the forces engine. The components cannot be loaded under
+// plain node, so where they are wired is read as text.
+
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { forcesAllowed, forcesOn, onOldBattlefields } from "../AI/frontsGate.js";
+import { emptyForces, withFormations } from "../../runtime/forces/state.js";
+import { FORCES_TOOLS, WAR_ROOM_TOOLS, closeWarRoom, getWarRoom, openForcesRoom, openWarRoom, setWarRoom, takeTool } from "../Map/warRoomStore.js";
+import { armiesOf, kindCounts, ordersOf, ownFormations, placeNamer, unlaidCount } from "./forcesRoomData.js";
+import { applyForcesOp } from "../../runtime/forces/ops.js";
+import { worldOf } from "../../runtime/forces/testKit.js";
+import * as look from "./warRoomLook.js";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const read = (relative) => fs.readFileSync(path.join(here, relative), "utf8").replace(/\r\n/g, "\n");
+const main = read("main.jsx");
+const panel = read("forcesRoom.jsx");
+const rail = read("forcesRail.jsx");
+const oldRail = read("warRoomRail.jsx");
+
+test("the war room is always there: its button does not wait for a battlefield, and is one of the game's own", () => {
+  // In every game that is entered, where the land war is the forces engine's.
+  assert.match(main, /const forcesRoom = gameEntered && forcesAllowed\(\);/);
+  assert.match(main, /\{forcesRoom && <ForcesRoomButton open=\{warRoomShown\} isMobile=\{isMobile\} onToggle=\{toggleWarRoom\} \/>\}/);
+  assert.match(main, /\{shouldLoadWarRoom && forcesRoom && \(\s*<LazyForcesRoomPanel\s+open=\{warRoomShown\}/);
+  assert.match(main, /const LazyForcesRoomPanel = lazy\(\(\) =>\s*import\("\.\/forcesRoom\.jsx"\)/, "nothing of it loads until it is opened");
+  // It stands where the war room's button stood, and Search begins beyond it.
+  assert.match(main, /<Search mapRef=\{mapRef\} besideWarRoom=\{forcesRoom \|\| hasFronts\} \/>/);
+  const from = main.indexOf("const ForcesRoomButton = ");
+  const button = main.slice(from, main.indexOf("\n};\n", from));
+  assert.match(button, /\.\.\.baseStyle,/, "the HUD's own glass");
+  assert.match(button, /isMobile \? `\$\{DOCK_LEFT_REM\}rem` : dock\.besideDockLeft\}/);
+  assert.match(button, /background: open\s*\? "var\(--oh-ui-glass-active, rgba\(255,255,255,0\.085\)\)"\s*: "var\(--oh-ui-glass-pill, rgba\(35,35,39,0\.53\)\)",/, "as the advisor's button is");
+  assert.doesNotMatch(button, /brushedMetal|backgroundImage|#a8181e/, "no red metal");
+  assert.match(button, /data-oh-war-room-button=""/);
+});
+
+test("the room is in the game's own style: glass and flat grey, nothing of steel, and no gradient anywhere", () => {
+  for (const file of ["forcesRoom.jsx", "forcesRail.jsx", "forcesPlates.jsx", "warRoomLook.js"]) {
+    const text = read(file);
+    assert.doesNotMatch(text, /(?:linear|radial|conic)-gradient\s*\(|create(?:Linear|Radial|Conic)Gradient/, `${file} has a gradient`);
+    assert.doesNotMatch(text, /from "\.\/(?:warRoomTheme|roughMetal|brushedMetal)\.js"/, `${file} still wears the old look`);
+    assert.doesNotMatch(text, /purple|violet|#[89a-f][0-9a-f]5cf6|rgba?\((?:1[2-9]\d|2\d\d), ?\d{1,2}, ?2[0-5]\d/i, `${file} has purple in it`);
+  }
+  // The plates that stand beside the rail read their look from the same place.
+  for (const file of ["warRoomFortify.jsx", "warRoomFleets.jsx", "warRoomAircraft.jsx"]) assert.match(read(file), /from "\.\/warRoomLook\.js";/);
+  // The look: the game's glass for what has the map behind it, a darker grey with a lighter edge for what is chosen.
+  assert.deepEqual(look.plateStyle(), { backgroundColor: "var(--oh-hud-bg-strong)", backdropFilter: "var(--oh-hud-blur)", WebkitBackdropFilter: "var(--oh-hud-blur)" });
+  assert.equal(look.keyStyle(true, false).background, "rgba(0,0,0,0.42)");
+  assert.equal(look.keyStyle(true, false).border, "1px solid rgba(255,255,255,0.28)");
+  assert.equal(look.keyStyle(true, false).color, "#f4f4f5");
+  assert.equal(look.keyStyle(false, false).border, "1px solid var(--oh-grey-border)");
+  assert.equal(look.linkStyle.color, "#2bc1f3", "the accent for what can be pressed in a line");
+  assert.deepEqual(look.rivetStyle(), { display: "none" }, "there are no rivets on glass");
+  // The drawer is a drawer of the game's, as the country's is.
+  assert.match(panel, /backgroundColor: "rgba\(24, 24, 27, 0\.95\)",\s*backdropFilter: "blur\(8px\)",/);
+  assert.match(read("countryPanel.jsx"), /backgroundColor: "rgba\(24, 24, 27, 0\.95\)",\s*backdropFilter: "blur\(8px\)",/);
+});
+
+test("the tool bar keeps its layout: a rail at the left edge, a count at its head, a key a tool, a rule a group, a tab to tuck it", () => {
+  // The same sizes and the same place as the rail it takes after.
+  assert.match(rail, /import \{[^}]*\bRAIL_WIDTH\b[^}]*\} from "\.\/warRoomRail\.jsx";/);
+  assert.match(rail, /const KEY_SIZE = "3\.05rem";/);
+  assert.match(oldRail, /const KEY_SIZE = "3\.05rem";/);
+  for (const text of [rail, oldRail]) {
+    assert.match(text, /left: 0,/);
+    assert.match(text, /transform: out \? "translateX\(0\)" : "translateX\(-100%\)",/);
+    assert.match(text, /aria-expanded=\{!tucked\}/);
+    assert.match(text, /flexDirection: "column",\s*alignItems: "center",\s*gap: "0\.28rem",/);
+    assert.match(text, /flexDirection: "column",\s*fontFamily: [^\n]+\n(?:\s*\/\/[^\n]*\n)*\s*fontSize: "0\.5\d?rem",\s*fontWeight: 700,\s*gap: "0\.16rem",\s*height: KEY_SIZE,/, "a key is a picture over a word");
+    assert.match(text, /role="toolbar"\s*aria-label="Troop tools"\s*aria-orientation="vertical"/);
+    assert.match(text, /data-oh-war-room-rail-tab=""/);
+    assert.match(text, /data-oh-war-room-hint=""/);
+    assert.match(text, />Troops<\/div>/);
+  }
+  // Its keys, top to bottom, with a rule between each group: picking and moving; what troops are told; what an
+  // army is made of; what is built and what sails.
+  const keys = [...rail.matchAll(/<RailKey label="([^"]+)"|<(Rule) \/>/g)].map((match) => match[1] ?? "|");
+  assert.deepEqual(keys, ["Select", "Move", "|", "Advance", "Take", "Attack", "Dig in", "Hold", "Fall back", "Release", "|", "Call up", "Army", "Aircraft", "|", "Fortify", "Fleets", "Supply"]);
+  // Moving and taking are different keys: only Advance and Take take ground.
+  assert.match(rail, /label="Move" title="Move: send the formations picked out to a place\. They take no ground on the way"/);
+  assert.match(rail, /label="Attack" title="Attack: the formations picked out seek the enemy's troops and fight them\. No ground is taken"/);
+  // What a key cannot do it says why, and the plate beside the rail speaks only while there is something to say.
+  assert.match(rail, /const says = shown && \(turnRunning \|\| drawing \|\| !none \|\| Boolean\(notice\) \|\| supply\);/);
+  assert.match(rail, /\{turnRunning && <>A turn is being resolved\. Orders are taken once it has landed\.<\/>\}/);
+  assert.match(rail, /setWarRoom\(\{ rail: Math\.round\(railRef\.current\?\.getBoundingClientRect\(\)\.right \?\? 0\) \}\)/);
+  // The rail only shows and asks: it writes nothing itself.
+  assert.doesNotMatch(rail, /sendForcesOp|mutateWorldState|writeWorldState/);
+  assert.match(panel, /<ForcesRail\s+shown=\{railShown\}\s+top=\{railTop\}/);
+  assert.match(panel, /const railShown = open && begun && \(!isMobile \|\| foldedNow\);/);
+});
+
+test("the room writes through its own seam, and a shared game's host writes the same op for the asker's country only", () => {
+  assert.match(panel, /return await sendForcesOp\(op, \{ turnRunning: isSimulationBusy, fieldable \}\);/);
+  assert.doesNotMatch(panel, /mutateWorldState|writeWorldState|readWorldState\(/, "the panel never writes the world itself");
+  const writes = read("../../runtime/forcesWrites.js");
+  assert.match(writes, /if \(inSharedGame\(\)\) \{\s*const answer = await requestFromHost\("forces", \{ op: sent \}\);/);
+  assert.match(writes, /if \(turnRunning\(\)\) throw new Error\(FORCES_TURN_RUNNING\);/);
+  assert.match(writes, /const result = applyForcesOp\(world\?\.forces, sent, \{ player: game\?\.country, date: game\?\.gameDate \|\| game\?\.startDate, fieldable \}\);/);
+  const host = read("../../multiplayer/host/gameHost.js");
+  assert.match(host, /forces: async \(connection, \{ op \}, seat\) => \{\s*if \(round\.status\(\)\.phase === "resolving"\) return "The round is being resolved: orders are taken once it has landed\.";\s*const sent = cleanForcesOp\(op\);/);
+  assert.match(host, /const result = applyForcesOp\(world\?\.forces, sent, \{ player: seat\.country, date: clean\(game\?\.gameDate\), fieldable \}\);/, "whose formations they are is the seat's country");
+  assert.match(read("../../multiplayer/game/messages.js"), /forces: obj\(\{ t: literal\("forces"\), id: REQUEST_ID, op: json\(4\) \}\),/);
+  // Troops are sent onto ground they have no leave to be on only on the player's word.
+  assert.match(panel, /if \(!relations\.mayEnter\(player, holder\) && !relations\.mayEnter\(player, land\)\) \{\s*setAsking\(\{ order, holder: holder \|\| land \}\);\s*return;/);
+  assert.match(panel, /await act\(\{ op: "order", \.\.\.order, units, \.\.\.\(asked \? \{ trespass: true \} : \{\}\) \}\)/);
+});
+
+test("the room and the map read the engine's own reading of the game, and a game's armies are made when it is entered", () => {
+  // What is shown is what the engine fights on: one reading, made by the AI stack and loaded only when asked for.
+  const view = read("../Map/forcesView.js");
+  assert.match(view, /import \{ forcesSettingNow \} from "\.\.\/AI\/gameplayLazy\.js";/);
+  assert.match(panel, /const view = useForcesView\(\);/);
+  assert.match(read("../Map/ForcesLayers.jsx"), /const view = useForcesView\(\);/);
+  const lazy = read("../AI/gameplayLazy.js");
+  assert.match(lazy, /export const forcesSettingNow = async \(\.\.\.args\) => \(await gameplay\(\)\)\.forcesSettingNow\(\.\.\.args\);/);
+  assert.match(lazy, /export const maybeBeginForces = async \(\.\.\.args\) => \(inSharedGame\(\) \? null : \(await gameplay\(\)\)\.maybeBeginForces\(\.\.\.args\)\);/, "a page playing a shared game makes no armies: the host's does");
+  assert.match(lazy, /export const forcesRehearse = hostOnly\(/);
+  // Made when the game is entered, after the scenario's own fronts; and tried again when something else was at work.
+  const time = read("time.jsx");
+  assert.match(time, /maybeBeginForces\(\)\s*\.then\(\(outcome\) => \{\s*if \(outcome === "later"\) forcesBegunRef\.current = "";/);
+  assert.match(time, /if \(Array\.isArray\(worldState\.scenarioFronts\) && worldState\.scenarioFronts\.length > 0\) \{\s*return;/);
+  const gameplay = read("../AI/gameplay.js");
+  const start = gameplay.indexOf("export const maybeBeginForces = ");
+  const body = gameplay.slice(start, gameplay.indexOf("\n};\n", start));
+  assert.match(body, /if \(!forcesAllowed\(\)\) return null;\s*if \(isSimulationBusy\(\)\) return "later";/);
+  assert.match(body, /if \(scenarioFrontsPending\(world\)\) return "later";/);
+  // A game that has been played on battlefields is never moved behind its player's back.
+  assert.match(body, /const unplayed = \(Number\(bundle\.game\?\.round\) \|\| 1\) === 1 && normalizeArray\(world\.simulationHistory\)\.length === 0;/);
+  assert.match(body, /if \(onBattlefields && !move && !unplayed\) return null;/);
+  assert.match(body, /return onBattlefields \? withTurnForces\(current, made\) : \{ \.\.\.current, forces: made\.forces \};/, "one that only begins keeps its record as it was");
+  assert.match(panel, /const outcome = await maybeBeginForces\(\{ move: true \}\);/, "moved from the room, when the player says so");
+  assert.match(panel, /\{moving === "sure" && \(/, "and asked twice, in the page");
+  assert.doesNotMatch(panel, /window\.confirm|confirm\(/);
+});
+
+test("which game is fought on the forces engine: every one but a game still standing on the old engine's battlefields", () => {
+  // (Outside a page it is off unless switched on: this is one.)
+  assert.equal(forcesAllowed(), false);
+  assert.equal(forcesOn({}), false);
+  const [armed] = withFormations(emptyForces(), [{ owner: "Aland", kind: "infantry", lng: 1, lat: 1, strength: 100 }]);
+  assert.equal(onOldBattlefields({ battlefields: [] }), false, "a game with no battlefield has nothing to move");
+  assert.equal(onOldBattlefields({}), false);
+  assert.equal(onOldBattlefields({ battlefields: [{ name: "The Alba Front" }] }), true);
+  assert.equal(onOldBattlefields({ battlefields: [{ name: "The Alba Front" }], forces: emptyForces() }), true, "forces with nobody in them are none");
+  assert.equal(onOldBattlefields({ battlefields: [{ name: "The Alba Front" }], forces: armed }), false, "a game that has its formations is on the forces engine");
+  const gate = read("../AI/frontsGate.js");
+  assert.match(gate, /export const forcesOn = \(world = null\) => forcesAllowed\(\) && !onOldBattlefields\(world\);/);
+  assert.match(gate, /if \(stored === "off"\) return false;\s*return typeof globalThis\.window !== "undefined" && Boolean\(globalThis\.localStorage\);/, "in a page it is on unless it was switched off");
+  // The turn asks with the world it is about to fight.
+  assert.match(read("../AI/frontApply.js"), /land: !forcesOn\(world\),/);
+  assert.match(read("../AI/forcesApply.js"), /if \(!forcesOn\(baseWorld\)\) return null;/);
+});
+
+test("the room's store: the forces engine's tools, and what is picked out by id", () => {
+  for (const tool of FORCES_TOOLS) assert.ok(WAR_ROOM_TOOLS.includes(tool));
+  assert.deepEqual([...FORCES_TOOLS], ["move", "advance", "take", "attack", "fallback"]);
+  closeWarRoom();
+  openForcesRoom();
+  assert.equal(getWarRoom().open, true);
+  assert.equal(getWarRoom().forces, true);
+  assert.equal(getWarRoom().battlefield, "", "no battlefield is shown: the whole map is its ground");
+  setWarRoom({ picked: ["f2", "f1"] });
+  assert.deepEqual([...getWarRoom().picked], ["f2", "f1"]);
+  takeTool("advance");
+  assert.equal(getWarRoom().tool, "advance");
+  takeTool("advance");
+  assert.equal(getWarRoom().tool, "pan", "taking up the tool in hand puts it down");
+  // A battlefield's room is not the forces engine's, and nothing picked out there is carried over.
+  openWarRoom("The Alba Front", 0);
+  assert.equal(getWarRoom().forces, false);
+  assert.deepEqual([...getWarRoom().picked], []);
+  closeWarRoom();
+  assert.equal(getWarRoom().open, false);
+  // The old sheet leaves the forces engine's tools to the forces engine's sheet, and the scene mounts both.
+  assert.match(read("../Map/WarRoomTools.jsx"), /const drawing = open && tool !== "pan" && !FORCES_TOOLS\.includes\(tool\) && !\(forcesRoom && tool === "select"\);/);
+  assert.match(read("../Map/ForcesTools.jsx"), /const mine = open && \(tool === "select" \|\| FORCES_TOOLS\.includes\(tool\)\);/);
+  const scene = read("../Map/MapScene.jsx");
+  assert.ok(scene.includes("<ForcesLayers />") && scene.includes("<ForcesTools />"));
+});
+
+test("what the drawer reads of the player's army: its formations, its armies, its orders, and what places are called", () => {
+  const [forces, made] = withFormations(emptyForces(), [
+    { owner: "Aland", kind: "infantry", lng: 20.2, lat: 51.8, strength: 100 },
+    { owner: "Aland", kind: "infantry", lng: 20.3, lat: 51.8, strength: 60, state: "fighting" },
+    { owner: "Aland", kind: "armor", lng: 20.4, lat: 51.8, strength: 80, dry: 3 },
+    { owner: "Borduria", kind: "infantry", lng: 21, lat: 51.8, strength: 100 },
+  ]);
+  const ids = made.map((formation) => formation.id);
+  const context = { player: "Aland", date: "1941-06-22", fieldable: 9 };
+  assert.deepEqual(ownFormations(forces, "aland").map((formation) => formation.id), ids.slice(0, 3));
+  assert.deepEqual(ownFormations(forces, ""), []);
+  assert.deepEqual(kindCounts(ownFormations(forces, "Aland")), [{ kind: "infantry", count: 2 }, { kind: "armor", count: 1 }]);
+  const withArmy = applyForcesOp(forces, { op: "army", units: ids.slice(0, 2), name: "First Army", general: "von Bock" }, context).forces;
+  const ordered = applyForcesOp(withArmy, { op: "order", kind: "take", units: ids.slice(0, 2), regions: ["B0-1"] }, context);
+  const { armies, loose } = armiesOf(ordered.forces, "Aland");
+  assert.equal(armies.length, 1);
+  assert.deepEqual({ name: armies[0].name, general: armies[0].general, count: armies[0].count, strength: armies[0].strength, fighting: armies[0].fighting, dry: armies[0].dry }, { name: "First Army", general: "von Bock", count: 2, strength: 80, fighting: 1, dry: 0 });
+  assert.deepEqual(armies[0].orders, [ordered.order.id]);
+  assert.deepEqual({ count: loose.count, strength: loose.strength, dry: loose.dry, ids: loose.ids }, { count: 1, strength: 80, dry: 1, ids: [ids[2]] });
+  // Orders: what stands, the newest first, with who is under it; and what became of those that ended.
+  const later = applyForcesOp(ordered.forces, { op: "order", kind: "hold", units: [ids[2]] }, context);
+  const off = applyForcesOp(later.forces, { op: "cancel", order: ordered.order.id }, { ...context, date: "1941-06-30" });
+  const lines = ordersOf(off.forces, "Aland");
+  assert.deepEqual(lines.standing.map((order) => [order.kind, order.count, order.ids]), [["hold", 1, [ids[2]]]]);
+  assert.deepEqual(lines.ended.map((order) => [order.kind, order.state, order.reason]), [["take", "stopped", "called off"]]);
+  assert.deepEqual(ordersOf(off.forces, "Borduria"), { standing: [], ended: [] }, "another country's orders are not the player's to read");
+  // Places: a town where one is near, and the region by its own name. A region with no name of its own is known by
+  // its id, which nobody is ever shown.
+  const kit = worldOf({ layout: ["AB"], legend: { A: "Aland", B: "Borduria" }, step: 2 });
+  const [lng, lat] = kit.place(0, 1);
+  const names = placeNamer({ atlas: kit.atlas, cities: [{ name: "Brod", lng: lng + 0.1, lat }, { name: "Far Town", lng: lng + 5, lat }] });
+  assert.deepEqual(names.at(lng, lat), { town: "Brod", region: "Borduria 0-1" });
+  assert.deepEqual(names.at(lng - 2, lat), { town: "", region: "Aland 0-0" });
+  assert.deepEqual(names.at(0, 0), { town: "", region: "" }, "the sea has no name here");
+  assert.equal(names.region(kit.id(0, 1)), "Borduria 0-1");
+  const unnamed = { ...kit.atlas, regions: kit.atlas.regions.map((region) => ({ ...region, name: region.id })) };
+  assert.equal(placeNamer({ atlas: unnamed }).region(kit.id(0, 1)), "", "an id is never shown as a name");
+  assert.equal(unlaidCount({ a: 0.2, b: 0, c: 0.5 }, (id) => id !== "c"), 2);
+  assert.equal(unlaidCount(null, () => true), 0);
+});

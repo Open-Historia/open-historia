@@ -484,6 +484,20 @@ A structure's card also shows **Formerly** (its `aliases`, the names it had befo
 
 ---
 
+### The forces engine's troops and ground — `ForcesLayers.jsx`
+
+Where a game's land war is the forces engine's ([world-state.md §2e-quinquies](world-state.md)) the map shows its formations and the ground they have taken.
+
+- **The ground.** A region with ground taken inside it (`world.forces.claims`) is drawn here in place of its own fill, cut into the part each holder has (`forcesGroundShapes.js regionGroundShapes`): a band is drawn as what it is, a line made as thick as it is with round ends, and the parts are those shapes cut against one another (the newest over a place holds it) and against the region's own outline, with polygon-clipping. Nothing is a grid. Each part is filled in its holder's colour at the political fill's own strength (`forces-ground-fill`); a group's ground keeps the land's colour and carries the group's tint (`forces-ground-tint`).
+- **The border** between two countries is drawn where the troops have pushed it, inside the region and along its edge wherever the country across it is another, in the map's own border (`forces-border` and its shadow, the paint of `polity-boundaries`); a group's ground has the group's outline (`forces-outline`). What lies across an edge is read a stretch at a time from the parts as they are drawn, and from the neighbouring regions, which are told with the region.
+- **What the political map leaves to it** (`frontGround.js` forces channel → `Nations.jsx`): of the regions drawn here it hides the fill (with the battlefields', one feature-state), leaves every border that touches one out of its own (the boundaries worker's `battlefield-ground` request carries `forcesRegions`), and leaves them out of a group's tint and outline (`group-areas` request, `openRegions`; `vnext/groupAreas.js` `open`). A region is filled here only once the map says its own fill is hidden, so none is ever drawn twice over.
+- **The work is done off the page.** `forcesGroundJobs.js` tells each region with ground taken in it as a piece of work with a key (its bands, whose it is by the records, and the same of every region it shares a border with); `forcesGround.js` keeps the shapes by key, asks `forcesGroundWorker.js` only for regions whose key has changed, and goes on drawing a region as it was until its new shapes are in. (Measured on the stock map: 3 to 90 ms a region, 0.4 s for one fought over to its limit of 1,500 bands.)
+- **The troops.** A counter a formation (`forcesFeatures.js formationFeatures`), drawn as a battlefield's troops were: its country's colour, a ring round one that is dug in, a red edge on one cut off from its supplies, its kind and its name from close in. On the map at large from zoom 5.5; from 2.5 while the war room is open or the Events panel is (`troopDetail.js`). The war room's marks: a ring round those picked out, a pool of light under the army or the order the drawer points at, a line from each body under an order to where it is sent, and the player's ground with no supply line laid in full while the Supply key is down.
+- **What they read.** `forcesView.js` holds the engine's own reading of the game (the map as it knows it, who holds each region in the records, the towns), made by the AI stack (`gameplayLazy.js forcesSettingNow`) and read again a moment after the game's record changes. The war room reads the same, so what is on the screen is what the engine fights on.
+
+---
+
+
 ## 10. The decorative globe (`GlobeEffects.jsx`)
 
 Active only when `projection === "globe"` (`active` prop). It drives four things, all outside MapLibre's own render: the sun sprite (`#oh-globe-sun`), the starfield canvas (`#oh-globe-stars`), the day/night lighting canvas (`#oh-globe-lighting`), and idle auto-rotation. Those DOM elements are declared in `World.jsx` around the transparent `<Map>` canvas so the globe provides correct sun occlusion.

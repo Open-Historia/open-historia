@@ -454,3 +454,5 @@ const WarRoomRail = ({ shown, top, isMobile, tool, selected, locked, turnRunning
 };
 
 export { WarRoomRail };
+// The keys' pictures, for the rail of the forces engine's room (forcesRail.jsx), which is laid out as this one is.
+export { AdvanceIcon, AircraftIcon, DeployIcon, DigInIcon, FallBackIcon, FleetIcon, FortifyIcon, HoldIcon, Icon, ReleaseIcon, RouteIcon, SelectIcon, SupplyIcon };

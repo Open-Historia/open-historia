@@ -26,7 +26,7 @@ import { SAFE_BOTTOM, SAFE_LEFT } from "../../runtime/mobileUi.js";
 import { normalizeFortifications } from "../../runtime/warGeography.js";
 import { lineColour, stillBuilding } from "../Map/warRoomMarks.js";
 import { useWarRoom } from "../Map/warRoomStore.js";
-import { AMBER, BONE, BONE_SOFT, BRASS, STEEL, keyStyle, linkStyle, plateStyle, stencilStyle, trayStyle } from "./warRoomTheme.js";
+import { AMBER, BONE, BONE_SOFT, BRASS, STEEL, keyStyle, linkStyle, plateStyle, stencilStyle, trayStyle } from "./warRoomLook.js";
 
 // The levels a line may be built to: a line nobody passes (10) is the
 // scenario's to draw, not a country's to build (runtime/fortifyCost.js FORTIFY_LEVEL_MOST).
@@ -67,10 +67,10 @@ export const BuildTime = ({ days }) => {
 // rail (however far it is out) and, on a phone, of the drawer folded under it.
 export const besideRailStyle = (rail, isMobile) => ({
   ...plateStyle(),
-  border: `2px solid ${STEEL.seam}`,
-  borderRadius: "4px",
+  border: `1px solid ${STEEL.seam}`,
+  borderRadius: "14px",
   bottom: isMobile ? `calc(7.5rem + ${SAFE_BOTTOM})` : `calc(1.6rem + ${SAFE_BOTTOM})`,
-  boxShadow: `inset 0 1px 0 ${STEEL.lip}, 0 3px 12px rgba(0,0,0,0.5)`,
+  boxShadow: "var(--oh-hud-shadow-soft)",
   boxSizing: "border-box",
   color: BONE,
   display: "flex",
@@ -146,7 +146,7 @@ export const FortifyPlate = ({ isMobile, draft, level, world, country, gameDate,
         maxLength={80}
         placeholder="Name the line (if you wish)"
         aria-label="Name the line"
-        style={{ backgroundColor: "rgba(0,0,0,0.5)", border: `1px solid ${STEEL.sunkLine}`, borderRadius: "3px", boxSizing: "border-box", color: BONE, fontFamily: "inherit", fontSize: "0.8rem", outline: "none", padding: "0.35rem 0.5rem", width: "100%" }}
+        style={{ backgroundColor: "rgba(0,0,0,0.5)", border: `1px solid ${STEEL.sunkLine}`, borderRadius: "8px", boxSizing: "border-box", color: BONE, fontFamily: "inherit", fontSize: "0.8rem", outline: "none", padding: "0.35rem 0.5rem", width: "100%" }}
       />
       <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.45rem" }}>
         <button type="button" className="oh-tap" disabled={locked} onClick={() => onConfirm(name)} style={keyStyle(true, locked)}>Confirm</button>
@@ -161,7 +161,7 @@ export const FortifyPlate = ({ isMobile, draft, level, world, country, gameDate,
 const Heading = ({ children }) => (
   <div style={{ alignItems: "center", display: "flex", gap: "0.55rem", marginTop: "0.8rem" }}>
     <div style={stencilStyle}>{children}</div>
-    <div aria-hidden="true" style={{ background: "rgba(201,165,76,0.3)", flex: 1, height: "1px" }} />
+    <div aria-hidden="true" style={{ background: "var(--oh-grey-border)", flex: 1, height: "1px" }} />
   </div>
 );
 

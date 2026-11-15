@@ -1,0 +1,112 @@
+/*! Open Historia — the war room on the forces engine: calling men up, and making an army © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+// Two plates that stand beside the rail (forcesRail.jsx), as the fortified
+// line's, the fleets' and the aircraft's do (warRoomFortify.jsx besideRailStyle):
+//
+//   Call up   a country keeps a part of its army under arms in peace and calls
+//             up the rest when its commander says (runtime/forces/muster.js):
+//             here the player says how many formations more. They form up in
+//             its own towns as the weeks pass, never on a border
+//   Army      the formations picked out put under one general, with a name: an
+//             army is picked out and ordered as one
+//
+// Both only show and ask: the panel (forcesRoom.jsx) writes.
+
+import React, { useEffect, useState } from "react";
+import { useWarRoom } from "../Map/warRoomStore.js";
+import { besideRailStyle } from "./warRoomFortify.jsx";
+import { BONE, BONE_SOFT, STEEL, keyStyle, linkStyle, stencilStyle } from "./warRoomLook.js";
+
+const softText = { color: BONE_SOFT, fontSize: "0.72rem", lineHeight: 1.4 };
+const fieldStyle = { backgroundColor: "rgba(0,0,0,0.3)", border: `1px solid ${STEEL.sunkLine}`, borderRadius: "8px", boxSizing: "border-box", color: BONE, fontFamily: "inherit", fontSize: "0.8rem", outline: "none", padding: "0.35rem 0.5rem", width: "100%" };
+
+//   under      how many formations the player's country has under arms
+//   coming     how many it is calling up that have not come yet
+//   reserve    how many more it could still call up
+//   locked     nothing can be ordered now
+//   onCall(count), onClose()
+export const CallUpPlate = ({ isMobile, under, coming, reserve, locked, onCall, onClose }) => {
+  const rail = useWarRoom((state) => state.rail);
+  const most = Math.max(0, reserve);
+  const [asked, setCount] = useState(() => Math.min(most, Math.max(1, Math.round(most / 4))));
+  // (What is left to call changes as men are called: the number asked for is never more than it.)
+  const count = Math.max(most > 0 ? 1 : 0, Math.min(asked, most));
+  const off = locked || most === 0;
+  const step = (by) => setCount(Math.max(1, Math.min(most, count + by)));
+  return (
+    <div role="dialog" aria-label="Call up" data-oh-war-room-callup="" style={besideRailStyle(rail, isMobile)}>
+      <div style={{ alignItems: "center", display: "flex", gap: "0.5rem" }}>
+        <div style={{ ...stencilStyle, flex: 1 }}>Call up</div>
+        <button type="button" onClick={onClose} style={linkStyle}>Close</button>
+      </div>
+      <div style={softText}>
+        {under} formations under arms.
+        {coming > 0 && <> {coming} more are on their way.</>}
+        {most > 0 ? <> {most} more can be called up.</> : <> Your country has nobody left to call up.</>}
+      </div>
+      {most > 0 && (
+        <>
+          <div style={{ alignItems: "center", display: "flex", gap: "0.35rem" }}>
+            <button type="button" className="oh-tap" aria-label="Fewer" disabled={off || count <= 1} onClick={() => step(-1)} style={{ ...keyStyle(false, off || count <= 1), justifyContent: "center", minWidth: "2.1rem" }}>−</button>
+            <input
+              type="number"
+              aria-label="Formations to call up"
+              data-oh-war-room-callup-count=""
+              min={1}
+              max={most}
+              value={count}
+              disabled={off}
+              onChange={(event) => {
+                const value = Math.round(Number(event.target.value));
+                if (Number.isFinite(value)) setCount(Math.max(1, Math.min(most, value)));
+              }}
+              style={{ ...fieldStyle, textAlign: "center", width: "4.6rem" }}
+            />
+            <button type="button" className="oh-tap" aria-label="More" disabled={off || count >= most} onClick={() => step(1)} style={{ ...keyStyle(false, off || count >= most), justifyContent: "center", minWidth: "2.1rem" }}>+</button>
+            <button type="button" className="oh-tap" disabled={off} onClick={() => setCount(most)} style={{ ...linkStyle, marginLeft: "0.2rem" }}>All</button>
+          </div>
+          <div style={softText}>They form up in your own towns as the weeks pass.</div>
+          <div style={{ display: "flex", gap: "0.3rem" }}>
+            <button type="button" className="oh-tap" disabled={off || count < 1} onClick={() => onCall(count)} style={keyStyle(true, off || count < 1)}>Call them up</button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+};
+
+//   picked     how many formations are picked out
+//   army       the army they are all of, where they are of one: { id, name, general }; null otherwise
+//   locked     nothing can be ordered now
+//   onForm({ name, general })   those picked out are made an army (or, of one already, it is renamed)
+//   onDisperse()                the army they are of is broken up: its formations stay
+//   onClose()
+export const ArmyPlate = ({ isMobile, picked, army, locked, onForm, onDisperse, onClose }) => {
+  const rail = useWarRoom((state) => state.rail);
+  const [name, setName] = useState(army?.name ?? "");
+  const [general, setGeneral] = useState(army?.general ?? "");
+  // (Another army picked out: its own name and general are what is shown.)
+  const armyId = army?.id ?? "";
+  useEffect(() => {
+    setName(army?.name ?? "");
+    setGeneral(army?.general ?? "");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [armyId]);
+  const off = locked || picked === 0;
+  return (
+    <div role="dialog" aria-label="Army" data-oh-war-room-army="" style={besideRailStyle(rail, isMobile)}>
+      <div style={{ alignItems: "center", display: "flex", gap: "0.5rem" }}>
+        <div style={{ ...stencilStyle, flex: 1 }}>Army</div>
+        <button type="button" onClick={onClose} style={linkStyle}>Close</button>
+      </div>
+      <div style={softText}>
+        {army ? <>The {picked} picked out are one army.</> : <>The {picked} picked out become one army, under one general.</>}
+      </div>
+      <input type="text" aria-label="The army's name" placeholder="Name" maxLength={80} value={name} disabled={off} onChange={(event) => setName(event.target.value)} style={fieldStyle} />
+      <input type="text" aria-label="Its general" placeholder="General" maxLength={80} value={general} disabled={off} onChange={(event) => setGeneral(event.target.value)} style={fieldStyle} />
+      <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.3rem" }}>
+        <button type="button" className="oh-tap" disabled={off} onClick={() => onForm({ name, general })} style={keyStyle(true, off)}>{army ? <>Rename</> : <>Form the army</>}</button>
+        {army && <button type="button" className="oh-tap" disabled={locked} onClick={onDisperse} style={keyStyle(false, locked)}>Break it up</button>}
+      </div>
+    </div>
+  );
+};
