@@ -33,7 +33,7 @@ import { foldBattlefieldName, normalizeBattlefield } from "../../runtime/fronts/
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { lineColour } from "./warRoomMarks.js";
 import { passToMap } from "./mapGestures.js";
-import { getWarRoom, reportWarRoomWay, setWarRoom, takeTool, useWarRoom } from "./warRoomStore.js";
+import { FORCES_TOOLS, getWarRoom, reportWarRoomWay, setWarRoom, takeTool, useWarRoom } from "./warRoomStore.js";
 
 const NONE = Object.freeze([]);
 const selectCountry = (game) => String(game?.country ?? "");
@@ -171,8 +171,10 @@ const WarRoomTools = () => {
     if (!open) fittedRef.current = "";
   }, [open]);
 
-  // Esc puts the tool down.
-  const drawing = open && tool !== "pan";
+  // Esc puts the tool down. (Where the room is the forces engine's, picking formations out and the tools that
+  // send them somewhere are ForcesTools.jsx's: this sheet is for a line drawn to be built, a fleet and an air unit.)
+  const forcesRoom = useWarRoom((state) => state.forces);
+  const drawing = open && tool !== "pan" && !FORCES_TOOLS.includes(tool) && !(forcesRoom && tool === "select");
   useEffect(() => {
     if (!drawing) return undefined;
     const onKey = (event) => {

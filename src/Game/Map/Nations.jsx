@@ -46,8 +46,10 @@ import {
   CUSTOM_FILL_SOURCE,
   REPAIR_FILL_SOURCE,
   TILE_FILL_SOURCE,
+  getForcesGroundIds,
   getGroundAreas,
   getGroundWantedIds,
+  subscribeForcesGroundIds,
   hiddenFillChanges,
   hiddenFillTargets,
   setGroundHeldIds,
@@ -1523,7 +1525,8 @@ const WorldMap = ({ isGlobe = false }) => {
         return;
       }
       const colors = Object.fromEntries(Object.entries(registry ?? {}).map(([name, group]) => [name, { color: group?.color }]));
-      worker.postMessage({ type: "group-areas", requestId: `group-areas-${groupAreaRequest}`, geometryEpoch, groupAreas: areas, groups: colors });
+      // (The regions the forces engine's own layers draw are left out of the tint and the outline: ForcesLayers.jsx.)
+      worker.postMessage({ type: "group-areas", requestId: `group-areas-${groupAreaRequest}`, geometryEpoch, groupAreas: areas, groups: colors, openRegions: [...getForcesGroundIds()] });
     };
     groupAreaRequestRef.current = requestGroupAreas;
 
@@ -1539,15 +1542,19 @@ const WorldMap = ({ isGlobe = false }) => {
     const requestBattlefieldGround = (force = false) => {
       if (!groundReady || worker !== polityBoundaryWorkerRef.current) return;
       const areas = getGroundAreas();
+      // The regions with ground taken inside them, which the forces engine's own layers draw with the borders
+      // round and inside them (ForcesLayers.jsx): the map leaves every border that touches one out of its own.
+      const forcesRegions = [...getForcesGroundIds()];
       // Nothing on the map, and nothing left out of its borders: nothing to ask.
-      if (!areas.length && !groundAsked) return;
-      groundAsked = areas.length > 0;
+      if (!areas.length && !forcesRegions.length && !groundAsked) return;
+      groundAsked = areas.length > 0 || forcesRegions.length > 0;
       groundRequest += 1;
       worker.postMessage({
         type: "battlefield-ground",
         requestId: `battlefield-ground-${groundRequest}`,
         geometryEpoch,
         areas: areas.map(({ key, bounds, members, sides, touched, grid }) => ({ key, bounds, members, sides, touched, grid })),
+        forcesRegions,
         known: [...groundMeshes.keys()],
         force: force === true,
       });
@@ -1875,8 +1882,11 @@ const WorldMap = ({ isGlobe = false }) => {
         if (isOwnershipUpdate) {
           releaseOwnershipPresentation(request?.payload?.changedRegionIds ?? []);
         }
-        // New owners may draw other regions of a battlefield.
-        if (isOwnershipUpdate || request?.payload?.type === "initialize") requestBattlefieldGround();
+        // New owners may draw other regions of a battlefield. And the borders just published were worked out
+        // before any answer about the borders left out since (a battlefield's, or those round ground the forces
+        // engine's layers draw: a region's ground can be told while the first borders are still being made, and
+        // their snapshot then put back what had been left out): those are sent again, whole.
+        if (isOwnershipUpdate || request?.payload?.type === "initialize") requestBattlefieldGround(Boolean(result.boundaryPatch));
       }
 
       recordMapTrace("nations:cartography-ack", {
@@ -1962,6 +1972,11 @@ const WorldMap = ({ isGlobe = false }) => {
 
   // The battlefields on the map, as their layers can draw them (frontGround.js).
   useEffect(() => subscribeGroundAreas(() => battlefieldGroundRequestRef.current?.()), []);
+  // And the regions the forces engine's layers draw: their borders left out, and the groups' areas without them.
+  useEffect(() => subscribeForcesGroundIds(() => {
+    battlefieldGroundRequestRef.current?.();
+    groupAreaRequestRef.current?.();
+  }), []);
 
   // The fills hidden: the sweep's regions and the ground's, written together.
   // The battlefields are told which of theirs are hidden, and draw a
@@ -2003,11 +2018,17 @@ const WorldMap = ({ isGlobe = false }) => {
       if (!frame) frame = requestAnimationFrame(write);
     };
     const wanted = () => {
-      hiddenFillRef.current.ground = [...getGroundWantedIds()];
+      // (The battlefields' regions, and those the forces engine's layers draw in place of their fills.)
+      hiddenFillRef.current.ground = [...new Set([...getGroundWantedIds(), ...getForcesGroundIds()])];
       writeHiddenFillsRef.current();
     };
     wanted();
-    const unsubscribe = subscribeGroundWantedIds(wanted);
+    const unsubscribeBattlefields = subscribeGroundWantedIds(wanted);
+    const unsubscribeForces = subscribeForcesGroundIds(wanted);
+    const unsubscribe = () => {
+      unsubscribeBattlefields();
+      unsubscribeForces();
+    };
     // (A source not there yet when a region was held is written once it is.)
     mapInstance?.on?.("styledata", soon);
     return () => {

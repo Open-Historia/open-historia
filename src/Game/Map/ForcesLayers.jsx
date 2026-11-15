@@ -1,0 +1,444 @@
+/*! Open Historia — the forces engine on the map: its troops, and the ground they have taken © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+// Where a game's land war is the forces engine's (runtime/forces/) there are
+// no battlefields: every country's army is its formations, standing on the
+// world map itself, and ground is taken where formations ordered to take it
+// go. "it should be fully dynamic with how troops take territory with dynamic
+// country borders" (the owner, 2026-11-14). This is what the map shows of it:
+//
+//   the ground     a region with ground taken inside it is drawn here in place
+//                  of its own fill, cut into the part each holder has, each in
+//                  its holder's colour as any region is (forcesGroundShapes.js).
+//                  The border between two countries is drawn where the troops
+//                  have pushed it, in the map's own border, and the map leaves
+//                  its own borders round such a region out (Nations.jsx); a
+//                  group's ground is tinted and outlined as a group's area is
+//   the troops     a counter a formation, in its country's colour, as a
+//                  battlefield's troops were drawn: a ring round one that is
+//                  dug in, a red edge on one cut off from its supplies, and its
+//                  kind and its name from close in
+//   the orders     while the war room is open, what the player has ordered:
+//                  a line from each body of formations to where it is sent
+//   supply         while the war room's Supply key is down, the player's
+//                  ground where its supply line is not laid in full
+//
+// Stacking is MAP_LAYER_ORDER's (mapLayerOrder.js): the ground with the fills,
+// its border with the map's borders, the troops over the cities and under the
+// unit counters.
+
+import React, { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { Layer, Source, useMap } from "react-map-gl/maplibre";
+import { getNationColors } from "../../runtime/assets.js";
+import { MAP_SETTING_KEYS, useMapSettingValue } from "../../runtime/mapSettings.js";
+import { buildDiplomaticStanceMap, getDiplomaticOwnerColor } from "../../runtime/diplomaticStance.js";
+import { useActiveGameCountry } from "../../runtime/library.js";
+import { useRuntimeState } from "../../runtime/useRuntimeState.js";
+import { nameKey } from "../../runtime/forces/parties.js";
+import { forcesAllowed } from "../AI/frontsGate.js";
+import { useWorldState } from "./useWorldState.js";
+import { createOwnerRgbResolver, ownerDisplayCss } from "./ownerColors.js";
+import { enforceMapLayerOrder } from "./mapLayerOrder.js";
+import { getShownRelief, subscribeShownRelief } from "./scenarioTerrain.js";
+import { POLITICAL_FILL_OPACITY_STOPS, POLITY_BOUNDARY_SHADOW_BLUR_STOPS, POLITY_BOUNDARY_SHADOW_WIDTH_STOPS, POLITY_BOUNDARY_WIDTH_STOPS } from "./vnext/presentationPolicy.js";
+import { GROUP_AREA_TINT_OPACITY } from "./GroupAreaLayers.jsx";
+import { getGroundHeldIds, setForcesGroundIds, subscribeGroundHeldIds } from "./frontGround.js";
+import { getForcesGround, setForcesGroundJobs, subscribeForcesGround } from "./forcesGround.js";
+import { groundJobs, regionPolygons } from "./forcesGroundJobs.js";
+import { formationFeatures, groundFeatures, orderFeatures, supplyFeatures } from "./forcesFeatures.js";
+import { tellForcesView, useForcesView } from "./forcesView.js";
+import { useEveryTroopShown } from "./troopDetail.js";
+import { useWarRoom } from "./warRoomStore.js";
+
+const EMPTY = Object.freeze({ type: "FeatureCollection", features: [] });
+const NO_FORMATIONS = Object.freeze([]);
+// The colour of land nobody's colour is known for, as the political map draws it (Nations.jsx).
+const NEUTRAL_LAND_COLOR = "rgb(88, 98, 110)";
+const UNOWNED_COLOR = "rgb(120, 120, 120)";
+const GROUP_COLOR = "#e11d48";
+const ACCENT = "#2bc1f3";
+
+// A counter, in px, as a battlefield's troops were drawn (FrontLayers.jsx): one with a name of its own draws larger.
+const TROOP_RADIUS = [
+  "interpolate", ["linear"], ["zoom"],
+  2.5, ["case", ["get", "named"], 2.6, 2],
+  4.75, ["case", ["get", "named"], 4.2, 3.1],
+  7, ["case", ["get", "named"], 7.2, 5.6],
+  10, ["case", ["get", "named"], 11, 9],
+];
+// The rampart round one that is dug in, and the ring round one picked out: this much wider than its counter.
+const TROOP_RING_RADIUS = [
+  "interpolate", ["linear"], ["zoom"],
+  2.5, ["case", ["get", "named"], 4.4, 3.6],
+  4.75, ["case", ["get", "named"], 6.4, 5.2],
+  7, ["case", ["get", "named"], 10.4, 8.6],
+  10, ["case", ["get", "named"], 15, 12.8],
+];
+// The pool of light a formation stands in while the war room points at its army or its order.
+const TROOP_LIT_RADIUS = ["interpolate", ["linear"], ["zoom"], 3, 7, 7, 13, 10, 19];
+// On the map at large a formation has its counter from this close in: every country's army seen from further off
+// is a swarm that hides the map. In the war room, and while the Events panel is open (troopDetail.js), from far off.
+const TROOP_MIN_ZOOM = 5.5;
+const TROOP_KIND_MIN_ZOOM = 8;
+const TROOP_NAME_MIN_ZOOM = 7.5;
+const ROOM_TROOP_MIN_ZOOM = 2.5;
+const ROOM_TROOP_KIND_MIN_ZOOM = 6.5;
+const ROOM_TROOP_NAME_MIN_ZOOM = 6;
+
+const OUTLINE_WIDTH = ["interpolate", ["linear"], ["zoom"], 1, 1.1, 3, 1.6, 6, 2.4, 9, 3, 12, 3.6];
+const OUTLINE_CASING_WIDTH = ["interpolate", ["linear"], ["zoom"], 1, 2.4, 3, 3.2, 6, 4.4, 9, 5.4, 12, 6.4];
+
+const selectForces = (world) => world?.forces ?? null;
+const selectWorld = (world) => world ?? null;
+const selectGame = (game) => game ?? null;
+
+const ForcesLayers = () => {
+  const { current: mapRef } = useMap();
+  const map = mapRef?.getMap?.() ?? mapRef ?? null;
+  const allowed = useMemo(() => forcesAllowed(), []);
+  const player = useActiveGameCountry();
+  const world = useRuntimeState("world", selectWorld);
+  const game = useRuntimeState("game", selectGame);
+  const forces = useRuntimeState("world", selectForces);
+  const formations = forces?.formations ?? NO_FORMATIONS;
+  const view = useForcesView();
+  const { polityOverrides, groups, wars, relations, agreements, puppets } = useWorldState();
+  const mapMode = useMapSettingValue(MAP_SETTING_KEYS.mapMode, "political");
+  const roomOpen = useWarRoom((state) => state.open && state.forces);
+  const picked = useWarRoom((state) => state.picked);
+  const pointedOrder = useWarRoom((state) => state.pointedOrder);
+  const pointedArmy = useWarRoom((state) => state.pointedArmy);
+  const supplyShown = useWarRoom((state) => state.open && state.forces && state.supply);
+  const everyTroopWanted = useEveryTroopShown();
+
+  // The engine's own reading of the game (forcesView.js), told the game as it stands while it has armies to show.
+  const begun = allowed && formations.length > 0;
+  useEffect(() => {
+    tellForcesView(begun ? { world, game } : {});
+  }, [begun, world, game]);
+  useEffect(() => () => tellForcesView({}), []);
+
+  // The owners' colours, as every other layer of the map reads them.
+  const [colorMap, setColorMap] = useState({});
+  useEffect(() => {
+    let cancelled = false;
+    let generation = 0;
+    const refresh = () => {
+      generation += 1;
+      const mine = generation;
+      getNationColors()
+        .then((next) => {
+          if (!cancelled && mine === generation) setColorMap(next);
+        })
+        .catch((error) => console.error("Failed to load colors for the forces:", error));
+    };
+    refresh();
+    window.addEventListener("oh:colors-updated", refresh);
+    window.addEventListener("oh:active-game-changed", refresh);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("oh:colors-updated", refresh);
+      window.removeEventListener("oh:active-game-changed", refresh);
+    };
+  }, []);
+  const stances = useMemo(
+    () => (mapMode === "diplomatic" ? buildDiplomaticStanceMap({ playerCountry: player, wars, agreements, relations, puppets }) : null),
+    [mapMode, player, wars, agreements, relations, puppets],
+  );
+  const colors = useMemo(() => {
+    const resolveOwnerRgb = createOwnerRgbResolver(colorMap, polityOverrides);
+    return {
+      // A counter: its country's colour, or a group's own.
+      counter: (name) => groups?.[name]?.color || ownerDisplayCss(resolveOwnerRgb, name, UNOWNED_COLOR),
+      // Land: as the political map colours a region of that country's (on the diplomatic map, by where it stands with the player).
+      land: (name) => {
+        if (!name) return NEUTRAL_LAND_COLOR;
+        return stances ? getDiplomaticOwnerColor(name, stances) : ownerDisplayCss(resolveOwnerRgb, name, NEUTRAL_LAND_COLOR);
+      },
+      group: (name) => String(groups?.[name]?.color || GROUP_COLOR),
+    };
+  }, [colorMap, polityOverrides, groups, stances]);
+
+  // The ground taken, asked for as pieces of work a region (forcesGroundJobs.js) and drawn as they come back.
+  const claims = forces?.claims ?? null;
+  useEffect(() => {
+    if (!begun || !view?.atlas || !claims) {
+      setForcesGroundJobs([]);
+      return;
+    }
+    setForcesGroundJobs(groundJobs({ atlas: view.atlas, claims, landOf: view.landOf, groupOf: view.groupOf, isGroup: view.isGroup }));
+  }, [begun, view, claims]);
+  const ground = useSyncExternalStore(subscribeForcesGround, getForcesGround, getForcesGround);
+  // The regions drawn here are told to the political map, which hides their fills and leaves their borders out.
+  useEffect(() => {
+    setForcesGroundIds(ground.map((region) => region.id));
+  }, [ground]);
+  useEffect(() => () => {
+    setForcesGroundIds([]);
+    setForcesGroundJobs([]);
+  }, []);
+  const hidden = useSyncExternalStore(subscribeGroundHeldIds, getGroundHeldIds, getGroundHeldIds);
+  const groundData = useMemo(() => groundFeatures(ground, { hidden, landColor: colors.land, groupColor: colors.group }), [ground, hidden, colors]);
+
+  const troopData = useMemo(() => (begun ? formationFeatures(forces, { colorOf: colors.counter, player }) : EMPTY), [begun, forces, colors, player]);
+  const orderData = useMemo(
+    () => (begun && roomOpen && view?.atlas ? orderFeatures(forces, { player, placeOf: (id) => view.atlas.regions[view.atlas.indexOf.get(id)]?.at ?? null }) : EMPTY),
+    [begun, roomOpen, forces, player, view],
+  );
+  const supplyData = useMemo(() => {
+    if (!begun || !supplyShown || !view?.atlas) return EMPTY;
+    const own = nameKey(player);
+    return supplyFeatures(forces?.lines, {
+      holds: (id) => nameKey(view.groupOf(id) || view.landOf(id)) === own,
+      polygonsOf: (id) => regionPolygons(view.atlas, id),
+    });
+  }, [begun, supplyShown, forces, view, player]);
+
+  // A scenario's own lighter fill ramp, while its relief tiles are shown (Nations.jsx draws its fills by the same).
+  const shownRelief = useSyncExternalStore(subscribeShownRelief, getShownRelief, getShownRelief);
+  const fillOpacity = useMemo(
+    () => ["interpolate", ["linear"], ["zoom"], ...(shownRelief?.fillOpacity || POLITICAL_FILL_OPACITY_STOPS).flat()],
+    [shownRelief],
+  );
+
+  // The layers mount with a best-guess beforeId; the canonical stack settles them once they exist.
+  const drawing = begun || ground.length > 0;
+  useEffect(() => {
+    if (!drawing || !map?.on) return undefined;
+    let frame = 0;
+    const settle = () => {
+      frame = 0;
+      try {
+        if (map.style && map.getLayer("forces-troops")) enforceMapLayerOrder(map);
+      } catch {
+        // The style is being rebuilt; the next change settles the stack.
+      }
+    };
+    const soon = () => {
+      if (!frame) frame = requestAnimationFrame(settle);
+    };
+    soon();
+    map.on("styledata", soon);
+    return () => {
+      map.off("styledata", soon);
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [drawing, map]);
+
+  if (!drawing) return null;
+
+  const hasMapLayer = (id) => {
+    try {
+      return Boolean(map?.style && map.getLayer(id));
+    } catch {
+      return false;
+    }
+  };
+  const firstPresent = (ids) => ids.find((id) => hasMapLayer(id));
+  const fillBefore = firstPresent(["polity-boundaries-shadow", "polity-boundaries"]);
+  const lineBefore = firstPresent([
+    "units-heading", "units-station", "country-curved-labels", "country-line-labels-live-world",
+    "country-labels-live-managed", "country-labels", "polity-text-renderer", "cities-shapes",
+  ]);
+  const troopBefore = firstPresent(["units-fill", "units-icons", "units-name"]);
+  const everyTroop = roomOpen || everyTroopWanted;
+  const troopMinZoom = everyTroop ? ROOM_TROOP_MIN_ZOOM : TROOP_MIN_ZOOM;
+  const kindMinZoom = everyTroop ? ROOM_TROOP_KIND_MIN_ZOOM : TROOP_KIND_MIN_ZOOM;
+  const nameMinZoom = everyTroop ? ROOM_TROOP_NAME_MIN_ZOOM : TROOP_NAME_MIN_ZOOM;
+  const pickedFilter = ["in", ["get", "id"], ["literal", [...picked]]];
+  // The formations of the army, or under the order, the war room points at.
+  const litFilter = roomOpen && pointedArmy
+    ? ["all", ["get", "mine"], ["==", ["get", "army"], pointedArmy]]
+    : roomOpen && pointedOrder
+      ? ["all", ["get", "mine"], ["==", ["get", "order"], pointedOrder]]
+      : ["==", ["get", "id"], ""];
+
+  return (
+    <>
+      <Source id="forces-ground-source" type="geojson" data={groundData.fills} tolerance={0.25}>
+        <Layer
+          id="forces-ground-fill"
+          type="fill"
+          beforeId={fillBefore}
+          paint={{ "fill-color": ["get", "color"], "fill-opacity": fillOpacity, "fill-antialias": false }}
+        />
+        <Layer
+          id="forces-ground-tint"
+          type="fill"
+          beforeId={fillBefore}
+          filter={["!=", ["get", "tint"], ""]}
+          paint={{ "fill-color": ["get", "tint"], "fill-opacity": GROUP_AREA_TINT_OPACITY, "fill-antialias": false }}
+        />
+      </Source>
+      <Source id="forces-supply-source" type="geojson" data={supplyData} tolerance={0.4}>
+        <Layer
+          id="forces-supply-fill"
+          type="fill"
+          beforeId={fillBefore}
+          paint={{
+            // Amber where the line is partly laid, red where there is none.
+            "fill-color": ["interpolate", ["linear"], ["get", "level"], 0, "#e5484d", 0.5, "#f5a524", 1, "#f5a524"],
+            "fill-opacity": ["interpolate", ["linear"], ["get", "level"], 0, 0.5, 1, 0.12],
+            "fill-antialias": false,
+          }}
+        />
+      </Source>
+      <Source id="forces-border-source" type="geojson" data={groundData.borders} tolerance={0.25}>
+        <Layer
+          id="forces-border-shadow"
+          type="line"
+          beforeId={lineBefore}
+          layout={{ "line-cap": "round", "line-join": "round" }}
+          paint={{
+            "line-color": "rgba(1, 4, 8, 0.72)",
+            "line-width": ["interpolate", ["linear"], ["zoom"], ...POLITY_BOUNDARY_SHADOW_WIDTH_STOPS.flat()],
+            "line-blur": ["interpolate", ["linear"], ["zoom"], ...POLITY_BOUNDARY_SHADOW_BLUR_STOPS.flat()],
+            "line-opacity": 0.52,
+          }}
+        />
+        <Layer
+          id="forces-border"
+          type="line"
+          beforeId={lineBefore}
+          layout={{ "line-cap": "round", "line-join": "round" }}
+          paint={{
+            "line-color": "rgba(5, 8, 13, 0.96)",
+            "line-width": ["interpolate", ["linear"], ["zoom"], ...POLITY_BOUNDARY_WIDTH_STOPS.flat()],
+            "line-opacity": 0.94,
+          }}
+        />
+      </Source>
+      <Source id="forces-outline-source" type="geojson" data={groundData.outlines} tolerance={0.3}>
+        <Layer
+          id="forces-outline-casing"
+          type="line"
+          beforeId={lineBefore}
+          layout={{ "line-cap": "round", "line-join": "round" }}
+          paint={{ "line-color": "rgba(5, 8, 13, 0.9)", "line-width": OUTLINE_CASING_WIDTH, "line-blur": 0.6, "line-opacity": 0.4 }}
+        />
+        <Layer
+          id="forces-outline"
+          type="line"
+          beforeId={lineBefore}
+          layout={{ "line-cap": "round", "line-join": "round" }}
+          paint={{ "line-color": ["get", "color"], "line-width": OUTLINE_WIDTH, "line-opacity": 0.95 }}
+        />
+      </Source>
+      <Source id="forces-orders-source" type="geojson" data={orderData}>
+        <Layer
+          id="forces-orders-casing"
+          type="line"
+          beforeId={troopBefore}
+          filter={["==", ["geometry-type"], "LineString"]}
+          layout={{ "line-cap": "round", "line-join": "round" }}
+          paint={{ "line-color": "rgba(5, 8, 13, 0.85)", "line-width": ["case", ["==", ["get", "id"], pointedOrder], 6.5, 4.5] }}
+        />
+        <Layer
+          id="forces-orders"
+          type="line"
+          beforeId={troopBefore}
+          filter={["==", ["geometry-type"], "LineString"]}
+          layout={{ "line-cap": "round", "line-join": "round" }}
+          paint={{ "line-color": ["get", "colour"], "line-width": ["case", ["==", ["get", "id"], pointedOrder], 3.6, 2.2], "line-dasharray": [2, 1.6] }}
+        />
+        <Layer
+          id="forces-orders-target"
+          type="circle"
+          beforeId={troopBefore}
+          filter={["==", ["geometry-type"], "Point"]}
+          paint={{
+            "circle-radius": ["case", ["==", ["get", "id"], pointedOrder], 7.5, 5.5],
+            "circle-color": "rgba(5, 8, 13, 0.55)",
+            "circle-stroke-width": 2,
+            "circle-stroke-color": ["get", "colour"],
+          }}
+        />
+      </Source>
+      <Source id="forces-troops-source" type="geojson" data={troopData}>
+        <Layer
+          id="forces-troops-lit"
+          type="circle"
+          beforeId={troopBefore}
+          minzoom={troopMinZoom}
+          filter={litFilter}
+          paint={{ "circle-radius": TROOP_LIT_RADIUS, "circle-color": ACCENT, "circle-opacity": 0.3, "circle-blur": 0.6, "circle-pitch-alignment": "map" }}
+        />
+        <Layer
+          id="forces-troops-dug"
+          type="circle"
+          beforeId={troopBefore}
+          minzoom={troopMinZoom}
+          filter={["get", "dug"]}
+          paint={{
+            "circle-radius": TROOP_RING_RADIUS,
+            "circle-color": "rgba(0, 0, 0, 0)",
+            "circle-stroke-width": 1.4,
+            "circle-stroke-color": "rgba(255, 255, 255, 0.75)",
+            "circle-pitch-alignment": "map",
+          }}
+        />
+        <Layer
+          id="forces-troops"
+          type="circle"
+          beforeId={troopBefore}
+          minzoom={troopMinZoom}
+          paint={{
+            "circle-radius": TROOP_RADIUS,
+            "circle-color": ["get", "rgb"],
+            // A formation worn down fades; one at sea is a ghost of itself until it lands.
+            "circle-opacity": ["case", ["==", ["get", "state"], "at-sea"], 0.45, ["interpolate", ["linear"], ["get", "strength"], 0, 0.5, 60, 0.95]],
+            "circle-stroke-width": ["case", ["get", "named"], 1.8, 1],
+            "circle-stroke-color": ["case", ["get", "dry"], "#ff6b6b", ["==", ["get", "state"], "fighting"], "#ffd24a", "#ffffff"],
+            "circle-stroke-opacity": 0.9,
+            "circle-pitch-alignment": "map",
+          }}
+        />
+        {/* The formations picked out in the war room: a ring round each. */}
+        <Layer
+          id="forces-troops-picked"
+          type="circle"
+          beforeId={troopBefore}
+          minzoom={ROOM_TROOP_MIN_ZOOM}
+          filter={pickedFilter}
+          paint={{
+            "circle-radius": TROOP_RING_RADIUS,
+            "circle-color": "rgba(0, 0, 0, 0)",
+            "circle-stroke-width": 2.2,
+            "circle-stroke-color": "#ffffff",
+            "circle-pitch-alignment": "map",
+          }}
+        />
+        <Layer
+          id="forces-troops-kind"
+          type="symbol"
+          beforeId={troopBefore}
+          minzoom={kindMinZoom}
+          layout={{
+            "text-field": ["get", "glyph"],
+            "text-font": ["Open Sans Bold", "Arial Unicode MS Bold"],
+            "text-size": ["interpolate", ["linear"], ["zoom"], 6.5, 7, 10, 11],
+            "text-allow-overlap": true,
+            "text-ignore-placement": true,
+          }}
+          paint={{ "text-color": "#ffffff", "text-halo-color": "rgba(0,0,0,0.65)", "text-halo-width": 1 }}
+        />
+        <Layer
+          id="forces-troops-name"
+          type="symbol"
+          beforeId={troopBefore}
+          minzoom={nameMinZoom}
+          filter={["all", ["get", "named"], ["!=", ["get", "label"], ""]]}
+          layout={{
+            "symbol-sort-key": ["-", ["get", "strength"]],
+            "text-field": ["get", "label"],
+            "text-font": ["Open Sans Bold", "Arial Unicode MS Bold"],
+            "text-padding": 2,
+            "text-offset": [0, 1.2],
+            "text-size": ["interpolate", ["linear"], ["zoom"], 6, 9, 10, 12],
+          }}
+          paint={{ "text-color": "#ffffff", "text-halo-color": "rgba(0,0,0,0.85)", "text-halo-width": 1.2 }}
+        />
+      </Source>
+    </>
+  );
+};
+
+export default ForcesLayers;

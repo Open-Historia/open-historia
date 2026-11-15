@@ -1,0 +1,103 @@
+/*! Open Historia — the ground troops have taken: what the map is asked to draw of it © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+// The regions with ground taken inside them (world.forces.claims, as
+// runtime/forces/ground.js keeps it), each told as one piece of work for
+// forcesGroundShapes.js: its own shape, its bands, whose it is by the records,
+// and the same of every region it shares a border with (what lies across its
+// edge is read from them). A piece of work carries a key: the same key is the
+// same shapes, so a region is worked out again only when its ground, or a
+// neighbour's, has changed.
+//
+// Pure, and runs in bare node: the map (runtime/forces/atlas.js) is handed in.
+
+const list = (value) => (Array.isArray(value) ? value : []);
+const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
+
+// A region's shapes as closed rings of [lng, lat], kept by the map they are read from.
+const shapesKept = new WeakMap();
+const polygonsOf = (atlas, index) => {
+  let kept = shapesKept.get(atlas);
+  if (!kept) {
+    kept = new Map();
+    shapesKept.set(atlas, kept);
+  }
+  let polygons = kept.get(index);
+  if (!polygons) {
+    polygons = atlas.regions[index].shapes.map((shape) => ({
+      middle: (shape.west + shape.east) / 2,
+      rings: shape.rings.map(({ xs, ys }) => {
+        const ring = [];
+        for (let at = 0; at < xs.length; at += 1) ring.push([xs[at], ys[at]]);
+        ring.push([xs[0], ys[0]]);
+        return ring;
+      }),
+    }));
+    kept.set(index, polygons);
+  }
+  return polygons;
+};
+// ...in the copy of the world nearest a longitude (a region across the date line is told whole).
+const polygonsNear = (atlas, index, anchor) => polygonsOf(atlas, index).map(({ middle, rings }) => {
+  const turns = atlas.measure.flat ? 0 : Math.round((anchor - middle) / 360);
+  return turns === 0 ? rings : rings.map((ring) => ring.map(([lng, lat]) => [lng + turns * 360, lat]));
+});
+
+// A region's shape as the coordinates of a GeoJSON MultiPolygon, by its id: null where the map has no such region.
+export const regionPolygons = (atlas, id) => {
+  const index = atlas?.indexOf?.get(String(id));
+  return index === undefined ? null : polygonsOf(atlas, index).map(({ rings }) => rings);
+};
+
+const hashOf = (text) => {
+  let hash = 2166136261;
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36);
+};
+
+// The work to be done for a world's taken ground: [{ id, key, job }], a region each.
+//   atlas     the map (runtime/forces/atlas.js buildAtlas)
+//   claims    world.forces.claims: { regionId: [[owner, lngA, latA, lngB, latB, km, day], ...] }
+//   landOf    (regionId) => the country whose land it is in the records
+//   groupOf   (regionId) => the group in whose area it lies, or ""
+//   isGroup   (name) => whether a holder is a group
+export const groundJobs = ({ atlas, claims = {}, landOf = () => "", groupOf = () => "", isGroup = () => false } = {}) => {
+  if (!atlas?.regions?.length) return [];
+  const bandsOf = (id) => list(claims?.[id]);
+  const told = (index, anchor) => {
+    const region = atlas.regions[index];
+    return {
+      id: region.id,
+      kx: region.kx,
+      ky: region.ky,
+      polygons: polygonsNear(atlas, index, anchor),
+      land: clean(landOf(region.id)),
+      group: clean(groupOf(region.id)),
+      bands: bandsOf(region.id),
+    };
+  };
+  const jobs = [];
+  for (const id of Object.keys(claims && typeof claims === "object" ? claims : {}).sort()) {
+    const index = atlas.indexOf.get(id);
+    if (index === undefined || bandsOf(id).length === 0) continue;
+    const region = atlas.regions[index];
+    const anchor = region.at[0];
+    const own = told(index, anchor);
+    const neighbours = [];
+    for (const at of region.links) {
+      const link = atlas.links[at];
+      if (link.kind !== "land") continue;
+      neighbours.push(told(link.a === index ? link.b : link.a, anchor));
+    }
+    const names = new Set();
+    for (const entry of [own, ...neighbours]) {
+      if (entry.group) names.add(entry.group);
+      for (const band of entry.bands) names.add(clean(band?.[0]));
+    }
+    const groups = [...names].filter((name) => name && isGroup(name)).sort();
+    const key = hashOf(JSON.stringify([own.land, own.group, own.bands, groups, neighbours.map((entry) => [entry.id, entry.land, entry.group, entry.bands])]));
+    jobs.push({ id, key: `${id}|${key}`, job: { ...own, flat: atlas.measure.flat === true, anchor, groups, neighbours } });
+  }
+  return jobs;
+};

@@ -23,7 +23,15 @@ import { useSyncExternalStore } from "react";
 //   deploy     draw the line the player's new troops on the battlefield are to come in on (runtime/fronts/deploy.js),
 //              or, with `deployForm` "swarm", click the place they are to gather at as a swarm (runtime/fronts/swarms.js)
 //   aircraft   click what the air unit picked out (`wing`) is to strike: troops, a structure or a city (`strikeKind`)
-export const WAR_ROOM_TOOLS = Object.freeze(["pan", "select", "route", "diversion", "replan", "transport", "fortify", "fleet", "deploy", "aircraft"]);
+// And where the land war is the forces engine's (`forces`: formations on the world map, no battlefields), the
+// tools that give the formations picked out (`picked`) their orders (ForcesTools.jsx): each names a place with a click.
+//   move       where they are to go: they take no ground on the way
+//   advance    the place they are to push to, taking the ground they cross
+//   take       the region they are to take the whole of
+//   attack     where they are to seek the enemy's troops and fight them: no ground is taken
+//   fallback   where they are to break off to
+export const FORCES_TOOLS = Object.freeze(["move", "advance", "take", "attack", "fallback"]);
+export const WAR_ROOM_TOOLS = Object.freeze(["pan", "select", "route", "diversion", "replan", "transport", "fortify", "fleet", "deploy", "aircraft", ...FORCES_TOOLS]);
 
 const CLOSED = Object.freeze({
   open: false,
@@ -33,6 +41,13 @@ const CLOSED = Object.freeze({
   tool: "pan",
   // The player's troops picked out, by their places in the record's list.
   selected: Object.freeze([]),
+  // The room is the forces engine's: no battlefield is shown, and what is picked out are formations of the
+  // world's own list, by their ids (`picked`).
+  forces: false,
+  picked: Object.freeze([]),
+  // The order of the player's the panel points at, by its id, and the army (the map lights their formations).
+  pointedOrder: "",
+  pointedArmy: "",
   // The general whose troops are lit (his command), or -1.
   highlight: -1,
   // The Board operation whose arrow is being redrawn, by its id.
@@ -124,7 +139,9 @@ export const setWarRoom = (patch) => {
   emit();
 };
 
-export const openWarRoom = (battlefield, side) => setWarRoom({ open: true, battlefield, side, tool: "pan", selected: [], highlight: -1, replan: "", pointed: "", fit: state.fit + 1 });
+export const openWarRoom = (battlefield, side) => setWarRoom({ open: true, forces: false, picked: [], battlefield, side, tool: "pan", selected: [], highlight: -1, replan: "", pointed: "", fit: state.fit + 1 });
+// The room opened on the forces engine: the whole map is its ground, and nothing is fitted or picked for it.
+export const openForcesRoom = () => setWarRoom({ open: true, forces: true, battlefield: "", side: -1, tool: "pan", selected: [], picked: [], highlight: -1, replan: "", pointed: "", pointedOrder: "", pointedArmy: "" });
 export const closeWarRoom = () => {
   if (state === CLOSED) return;
   state = CLOSED;

@@ -113,3 +113,29 @@ test("the regions worker answers a group-areas request from its caches, outside 
   assert.equal(out[0].outlines.features.length, 1);
   assert.equal(out[0].labels.features.length, 1);
 });
+
+test("a region whose ground the forces engine's layers draw is left out of the tint and of the outline along it", () => {
+  // Three regions of the Cartel's in a row, with land of another's at each end. The middle one has ground taken
+  // inside it by troops: who holds what there is drawn part by part by its own layers (ForcesLayers.jsx), so
+  // nothing of the group's area is drawn over it or along its edges.
+  const regions = collection(box("w", "A", 0, 1), box("c1", "A", 1, 2), box("c2", "A", 2, 3), box("c3", "A", 3, 4), box("e", "B", 4, 5));
+  const areas = { c1: "Cartel", c2: "Cartel", c3: "Cartel" };
+  const whole = derive(regions, areas);
+  assert.equal(whole.fills.features[0].geometry.coordinates.length, 3);
+  assert.ok(lines(whole).some((line) => onVertical(line, 1)) && lines(whole).some((line) => onVertical(line, 4)));
+  const topology = buildPoliticalBoundaryTopology(regions);
+  const open = new Set([topology.regionIndexById.get("c2")]);
+  const cut = derive(regions, areas, undefined, { open });
+  assert.equal(cut.fills.features[0].geometry.coordinates.length, 2, "c1 and c3 are tinted; c2 is not");
+  const drawn = lines(cut);
+  assert.ok(drawn.some((line) => onVertical(line, 1)), "the frontier with the land to the west stays");
+  assert.ok(drawn.some((line) => onVertical(line, 4)), "and with the land to the east");
+  assert.equal(drawn.some((line) => onVertical(line, 2) || onVertical(line, 3)), false, "no outline along the edges of the region left out");
+  assert.equal(drawn.some((line) => line.some(([x]) => x > 2 + 1e-9 && x < 3 - 1e-9)), false, "nor round it");
+  // A region beside the group's area that is left out: the group's outline does not run along it either.
+  const beside = derive(regions, areas, undefined, { open: new Set([topology.regionIndexById.get("e")]) });
+  assert.equal(lines(beside).some((line) => onVertical(line, 4)), false);
+  assert.ok(lines(beside).some((line) => onVertical(line, 1)));
+  // Its name stays on the group's land.
+  assert.equal(cut.labels.features.length, whole.labels.features.length);
+});

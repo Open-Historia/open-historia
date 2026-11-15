@@ -1,0 +1,34 @@
+/*! Open Historia — the ground troops have taken, worked into shapes off the page © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+// forcesGroundShapes.js cuts each region with ground taken inside it into the
+// part each holder has. A region fought over for long has hundreds of bands,
+// and cutting them against one another takes a moment the page should not
+// stand still for: it is done here. The page sends the regions that have
+// changed (forcesGround.js) and is sent their shapes back.
+
+import { regionGroundShapes } from "./forcesGroundShapes.js";
+
+let clipper = null;
+const loadClipper = () => {
+  if (!clipper) clipper = import("polygon-clipping").then((module) => module.default ?? module);
+  return clipper;
+};
+
+self.onmessage = async ({ data }) => {
+  const { requestId, jobs } = data ?? {};
+  if (!requestId) return;
+  try {
+    const clip = await loadClipper();
+    const results = [];
+    for (const entry of Array.isArray(jobs) ? jobs : []) {
+      try {
+        results.push({ id: entry.id, key: entry.key, shapes: regionGroundShapes(clip, entry.job) });
+      } catch (error) {
+        // One region that cannot be cut keeps the map's own fill: the others are drawn.
+        results.push({ id: entry.id, key: entry.key, error: error instanceof Error ? error.message : String(error) });
+      }
+    }
+    self.postMessage({ requestId, results });
+  } catch (error) {
+    self.postMessage({ requestId, error: error instanceof Error ? error.message : String(error) });
+  }
+};

@@ -1,0 +1,402 @@
+/*! Open Historia — the ground troops have taken, as shapes the map can draw © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+// The forces engine keeps taken ground as bands (runtime/forces/ground.js): the
+// way a formation went on a day, so many kilometres to each side of it, whose
+// it is and the day. A place is held by whoever made the newest band over it,
+// and where no band lies by the region's holder in the world's records. That
+// is asked a place at a time. The map needs it as shapes: which part of a
+// region each holder has, and the line where two of them meet.
+//
+// This turns one region's bands into exactly that, with the same rule:
+//
+//   fills     the region cut into the part each holder has. The region's own
+//             fill is hidden while these are drawn in its place, so every part
+//             is here, the part nobody has taken too
+//   borders   the lines where the country changes: inside the region, where
+//             the troops have pushed the border to, and along the region's own
+//             edge wherever the country across it is another
+//   outlines  the lines where a group's ground ends, group by group (a group
+//             holds ground on a country's land: the land keeps the country's
+//             colour, tinted, with the group's outline round it)
+//
+// A holder is a country or a group. What is drawn for it is a pair: the
+// country whose land the ground is (its colour) and the group holding it, if
+// one does (its tint and outline). A country that takes ground makes it its
+// own land; a group that takes ground holds it on the land of the region's
+// country.
+//
+// The shapes are worked out with polygon-clipping, handed in by the caller
+// (the worker loads it; a test hands in the real one). Nothing here is a grid:
+// a band is drawn as what it is, a line made thick, and the parts are those
+// shapes cut against one another and against the region's own outline.
+
+import { nameKey } from "../../runtime/forces/parties.js";
+
+// How far off an edge a place is asked about, to learn what lies to that side of it, in kilometres.
+const ASIDE_KM = 0.03;
+// The round end of a band is drawn with this many straight pieces to the half circle (more for a wide one).
+const END_PIECES = 12;
+const END_PIECES_WIDE = 16;
+const WIDE_KM = 25;
+// What lies across an edge is asked a stretch of it at a time: every so many kilometres, and no more often than this on one edge.
+const STRETCH_KM = 1.5;
+const STRETCHES_MOST = 256;
+// Shapes are joined this many at a time.
+const JOIN_AT_ONCE = 24;
+
+const list = (value) => (Array.isArray(value) ? value : []);
+const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
+
+const circles = new Map();
+const circleOf = (pieces) => {
+  let made = circles.get(pieces);
+  if (!made) {
+    made = [];
+    for (let at = 0; at <= pieces; at += 1) {
+      const angle = -Math.PI / 2 + (Math.PI * at) / pieces;
+      made.push([Math.cos(angle), Math.sin(angle)]);
+    }
+    circles.set(pieces, made);
+  }
+  return made;
+};
+
+// A band as a closed ring of [lng, lat]: its middle line made as thick as it is, with round ends. `kx` and `ky`
+// are the kilometres to a degree across and up where the region is: the band is as wide on the map as
+// ground.js measures it.
+export const bandRing = (ax, ay, bx, by, km, kx, ky) => {
+  const ex = (bx - ax) * kx;
+  const ey = (by - ay) * ky;
+  const length = Math.sqrt(ex * ex + ey * ey);
+  const turn = circleOf(km >= WIDE_KM ? END_PIECES_WIDE : END_PIECES);
+  const ring = [];
+  // (A band with no length is a round patch.)
+  const ux = length > 1e-6 ? ex / length : 1;
+  const uy = length > 1e-6 ? ey / length : 0;
+  for (const [along, aside] of turn) ring.push([bx + (km * (along * ux - aside * uy)) / kx, by + (km * (along * uy + aside * ux)) / ky]);
+  for (const [along, aside] of turn) ring.push([ax - (km * (along * ux - aside * uy)) / kx, ay - (km * (along * uy + aside * ux)) / ky]);
+  ring.push([ring[0][0], ring[0][1]]);
+  return ring;
+};
+
+// Shapes joined into one, a few at a time (polygon-clipping is at its best on a few shapes with few crossings; a
+// shape it cannot join is left out, which costs a sliver and never the map).
+const joinAll = (clip, shapes) => {
+  let level = shapes.filter((shape) => shape.length > 0);
+  while (level.length > 1) {
+    const next = [];
+    for (let at = 0; at < level.length; at += JOIN_AT_ONCE) {
+      const some = level.slice(at, at + JOIN_AT_ONCE);
+      try {
+        next.push(clip.union(some[0], ...some.slice(1)));
+      } catch {
+        let joined = some[0];
+        for (const shape of some.slice(1)) {
+          try {
+            joined = clip.union(joined, shape);
+          } catch { /* left out */ }
+        }
+        next.push(joined);
+      }
+    }
+    level = next;
+  }
+  return level[0] ?? [];
+};
+const cut = (clip, shape, away) => {
+  if (shape.length === 0 || away.length === 0) return shape;
+  try {
+    return clip.difference(shape, away);
+  } catch {
+    return shape;
+  }
+};
+const common = (clip, shape, other) => {
+  if (shape.length === 0 || other.length === 0) return [];
+  try {
+    return clip.intersection(shape, other);
+  } catch {
+    return [];
+  }
+};
+
+// The edges of some polygons filed by latitude, so that whether a place is inside them is asked of a few edges
+// and not of all of them. (Strips of latitude an edge lies in: a way to look an edge up, in which nothing is kept.)
+const fileEdges = (polygons) => {
+  let west = Infinity;
+  let east = -Infinity;
+  let south = Infinity;
+  let north = -Infinity;
+  const edges = [];
+  for (const polygon of polygons) {
+    for (const ring of polygon) {
+      for (let at = 0, before = ring.length - 1; at < ring.length; before = at, at += 1) {
+        const [x1, y1] = ring[before];
+        const [x2, y2] = ring[at];
+        if (x1 < west) west = x1;
+        if (x1 > east) east = x1;
+        if (y1 < south) south = y1;
+        if (y1 > north) north = y1;
+        // (An edge along a parallel is never crossed by one.)
+        if (y1 === y2) continue;
+        edges.push(x1, y1, x2, y2);
+      }
+    }
+  }
+  const count = edges.length / 4;
+  const strips = Math.max(1, Math.min(512, Math.round(Math.sqrt(count) * 2)));
+  const height = (north - south) / strips || 1;
+  const filed = Array.from({ length: strips }, () => []);
+  for (let edge = 0; edge < count; edge += 1) {
+    const y1 = edges[edge * 4 + 1];
+    const y2 = edges[edge * 4 + 3];
+    const from = Math.max(0, Math.min(strips - 1, Math.floor((Math.min(y1, y2) - south) / height)));
+    const to = Math.max(0, Math.min(strips - 1, Math.floor((Math.max(y1, y2) - south) / height)));
+    for (let strip = from; strip <= to; strip += 1) filed[strip].push(edge);
+  }
+  return {
+    west, east, south, north,
+    inside: (x, y) => {
+      if (!(count > 0) || x < west || x > east || y < south || y > north) return false;
+      const strip = filed[Math.max(0, Math.min(strips - 1, Math.floor((y - south) / height)))];
+      let odd = false;
+      for (const edge of strip) {
+        const y1 = edges[edge * 4 + 1];
+        const y2 = edges[edge * 4 + 3];
+        if ((y1 > y) === (y2 > y)) continue;
+        const x1 = edges[edge * 4];
+        if (x < x1 + ((y - y1) * (edges[edge * 4 + 2] - x1)) / (y2 - y1)) odd = !odd;
+      }
+      return odd;
+    },
+  };
+};
+
+// A region as the shapes are worked out from it: its bands read, and who its ground is by the records.
+//   told   { id, kx, ky, polygons, land, group, bands }
+const readRegion = (told, { flat, anchor, groups }) => {
+  const across = (degrees) => (flat ? degrees : degrees > 180 ? degrees - 360 : degrees < -180 ? degrees + 360 : degrees);
+  const land = clean(told.land);
+  const group = clean(told.group);
+  const base = { land, group, key: `${nameKey(land)}\u001f${nameKey(group)}` };
+  const bands = [];
+  for (const row of list(told.bands)) {
+    const owner = clean(row?.[0]);
+    const numbers = list(row).slice(1, 7).map(Number);
+    if (!owner || numbers.length < 6 || !numbers.every(Number.isFinite) || !(numbers[4] > 0)) continue;
+    const key = nameKey(owner);
+    // (In the frame the shapes are told in: the copy of the world nearest the region.)
+    const ax = anchor + across(numbers[0] - anchor);
+    const bx = ax + across(numbers[2] - numbers[0]);
+    // A group holds ground on the land of the region's country; a country makes the ground its own land.
+    const side = groups.has(key) ? { land, group: owner, key: `${nameKey(land)}\u001f${key}` } : { land: owner, group: "", key: `${key}\u001f` };
+    bands.push({ ax, ay: numbers[1], bx, by: numbers[3], r: numbers[4], side });
+  }
+  const kx = Number(told.kx) || 1;
+  const ky = Number(told.ky) || 1;
+  // How far a place is from a band's middle line, in kilometres (as ground.js measures it).
+  const offBand = (band, lng, lat) => {
+    const px = (lng - band.ax) * kx;
+    const py = (lat - band.ay) * ky;
+    const ex = (band.bx - band.ax) * kx;
+    const ey = (band.by - band.ay) * ky;
+    const length = ex * ex + ey * ey;
+    let share = length > 0 ? (px * ex + py * ey) / length : 0;
+    if (share < 0) share = 0;
+    else if (share > 1) share = 1;
+    const dx = px - ex * share;
+    const dy = py - ey * share;
+    return Math.sqrt(dx * dx + dy * dy);
+  };
+  return {
+    id: clean(told.id),
+    kx,
+    ky,
+    polygons: list(told.polygons),
+    base,
+    bands,
+    // Whose a place of it is: the newest band over it, else the records.
+    sideAt: (lng, lat) => {
+      for (let at = bands.length - 1; at >= 0; at -= 1) if (offBand(bands[at], lng, lat) <= bands[at].r) return bands[at].side;
+      return base;
+    },
+  };
+};
+
+// One region's ground as shapes.
+//   clip   polygon-clipping ({ union, difference, intersection })
+//   job    { id, flat, anchor, kx, ky, polygons, land, group, bands, groups, neighbours }
+//            polygons    the region's own shapes as [[ring, ...], ...], each ring closed, in the copy of the world
+//                        nearest `anchor` (a longitude inside the region)
+//            land        the country whose land it is in the records; group, the group in whose area it lies, or ""
+//            bands       its bands as the world keeps them, oldest first: [owner, lngA, latA, lngB, latB, km, day]
+//            groups      the names that are groups, of everybody who holds ground here or beside it
+//            neighbours  the regions it shares a border with, each told the same way ({ id, kx, ky, polygons, land,
+//                        group, bands }): what lies across its edge is read from them
+// Returns { id, fills: [{ land, group, polygons }], borders: [line, ...], outlines: [{ group, lines }] }, lines as
+// [[lng, lat], ...].
+export const regionGroundShapes = (clip, job) => {
+  const flat = job?.flat === true;
+  const anchor = Number(job?.anchor) || 0;
+  const groups = new Set(list(job?.groups).map((name) => nameKey(name)));
+  const frame = { flat, anchor, groups };
+  const region = readRegion(job ?? {}, frame);
+  const whole = region.polygons;
+  if (whole.length === 0) return { id: region.id, fills: [], borders: [], outlines: [] };
+
+  // What each holder has, newest first: a band holds what no newer band of another's covers.
+  const seen = new Map();
+  let covered = [];
+  let run = [];
+  let runSide = null;
+  const close = () => {
+    if (!runSide || run.length === 0) return;
+    const joined = joinAll(clip, run.map((ring) => [[ring]]));
+    const shown = cut(clip, joined, covered);
+    if (shown.length > 0) {
+      const entry = seen.get(runSide.key) ?? { side: runSide, shapes: [] };
+      entry.shapes.push(shown);
+      seen.set(runSide.key, entry);
+    }
+    covered = covered.length > 0 ? joinAll(clip, [covered, joined]) : joined;
+    run = [];
+  };
+  for (let at = region.bands.length - 1; at >= 0; at -= 1) {
+    const band = region.bands[at];
+    if (runSide && band.side.key !== runSide.key) close();
+    runSide = band.side;
+    run.push(bandRing(band.ax, band.ay, band.bx, band.by, band.r, region.kx, region.ky));
+  }
+  close();
+
+  // The parts: each taker's inside the region, and the rest of it for whoever has it by the records.
+  const parts = [];
+  const taken = [];
+  for (const [key, entry] of seen) {
+    if (key === region.base.key) continue;
+    const mine = common(clip, joinAll(clip, entry.shapes), whole);
+    if (mine.length === 0) continue;
+    parts.push({ side: entry.side, polygons: mine });
+    taken.push(mine);
+  }
+  const rest = taken.length > 0 ? cut(clip, whole, joinAll(clip, taken)) : whole;
+  if (rest.length > 0) parts.push({ side: region.base, polygons: rest });
+
+  // What lies across each edge of each part: another part of the region, a neighbour, or nothing (the coast).
+  // Inside the region that is read from the parts themselves, as they are drawn: a band's round end is drawn
+  // with straight pieces, and the place just across one of them is still inside the band as it is measured.
+  const own = fileEdges(whole);
+  const filedParts = parts.map((part) => fileEdges(part.polygons));
+  const near = list(job?.neighbours).map((told) => {
+    const read = readRegion(told, frame);
+    return { ...read, filed: fileEdges(read.polygons), moving: read.bands.length > 0 };
+  });
+  const borders = [];
+  const outlines = new Map();
+  const outline = (group, line) => {
+    const key = nameKey(group);
+    const entry = outlines.get(key) ?? { group, lines: [] };
+    entry.lines.push(line);
+    outlines.set(key, entry);
+  };
+  // What is drawn along an edge of a part is read a stretch at a time (a long straight edge may have one holder
+  // across it for a way and another beyond), as a word: the same word along a run of stretches is one line.
+  for (const part of parts) {
+    for (const polygon of part.polygons) {
+      for (let ringAt = 0; ringAt < polygon.length; ringAt += 1) {
+        const ring = polygon[ringAt];
+        // What lies across an edge is to the right of a ring drawn against the clock and to the left of one
+        // drawn with it; for a hole, which the part lies round, the other way about.
+        let twice = 0;
+        for (let at = 0, before = ring.length - 1; at < ring.length; before = at, at += 1) twice += ring[before][0] * ring[at][1] - ring[at][0] * ring[before][1];
+        const outward = (twice >= 0) === (ringAt === 0) ? 1 : -1;
+        let line = null;
+        let word = "";
+        const flush = () => {
+          if (line && line.points.length > 1) {
+            if (line.border) borders.push(line.points);
+            for (const group of line.groups) outline(group, line.points);
+          }
+          line = null;
+          word = "";
+        };
+        for (let at = 1; at < ring.length; at += 1) {
+          const [x1, y1] = ring[at - 1];
+          const [x2, y2] = ring[at];
+          const dx = (x2 - x1) * region.kx;
+          const dy = (y2 - y1) * region.ky;
+          const length = Math.sqrt(dx * dx + dy * dy);
+          if (!(length > 0)) continue;
+          // A little way off the edge, to the side that is not the part's.
+          const ox = (((dy / length) * ASIDE_KM) / region.kx) * outward;
+          const oy = (((-dx / length) * ASIDE_KM) / region.ky) * outward;
+          const stretches = Math.max(1, Math.min(STRETCHES_MOST, Math.ceil(length / STRETCH_KM)));
+          // (Whether the line's last point is a stretch's end on this same edge: it is moved along, not added to.)
+          let along = false;
+          for (let stretch = 0; stretch < stretches; stretch += 1) {
+            const ax = x1 + ((x2 - x1) * stretch) / stretches;
+            const ay = y1 + ((y2 - y1) * stretch) / stretches;
+            const bx = stretch + 1 === stretches ? x2 : x1 + ((x2 - x1) * (stretch + 1)) / stretches;
+            const by = stretch + 1 === stretches ? y2 : y1 + ((y2 - y1) * (stretch + 1)) / stretches;
+            const px = (ax + bx) / 2 + ox;
+            const py = (ay + by) / 2 + oy;
+            let other = null;
+            let moving = false;
+            let otherId = "";
+            let inside = false;
+            if (own.inside(px, py)) {
+              inside = true;
+              // (Where no other part is across it, it is a seam of the part's own: nothing is drawn along it.)
+              other = part.side;
+              for (let index = 0; index < parts.length; index += 1) {
+                if (parts[index] === part || !filedParts[index].inside(px, py)) continue;
+                other = parts[index].side;
+                break;
+              }
+            } else {
+              for (const neighbour of near) {
+                if (!neighbour.filed.inside(px, py)) continue;
+                other = neighbour.sideAt(px, py);
+                moving = neighbour.moving;
+                otherId = neighbour.id;
+                break;
+              }
+            }
+            // The country's border: where the land across is another country's. Drawn once: by the part whose
+            // country comes first by name inside the region, and by the region whose id comes first where the
+            // region across has ground taken in it too (it is told the same edge).
+            const landDiffers = Boolean(other) && nameKey(other.land) !== nameKey(part.side.land);
+            const mine = landDiffers && (inside ? nameKey(part.side.land) < nameKey(other.land) : !moving || region.id < otherId);
+            // A group's outline: where its ground ends, at another's ground or at the coast. Each part draws its
+            // own group's; and where the region across has no ground taken in it, the outline of the group across
+            // too, which nobody else draws along this edge.
+            const groupDiffers = !other || nameKey(other.group) !== nameKey(part.side.group);
+            const drawn = [];
+            if (groupDiffers && part.side.group) drawn.push(part.side.group);
+            if (groupDiffers && other?.group && !inside && !moving) drawn.push(other.group);
+            const next = `${mine ? 1 : 0}|${drawn.map((name) => nameKey(name)).join("\u001f")}`;
+            if (next !== word || !line) {
+              flush();
+              along = false;
+              if (!mine && drawn.length === 0) continue;
+              word = next;
+              line = { border: mine, groups: drawn, points: [[ax, ay]] };
+            }
+            if (along) line.points[line.points.length - 1] = [bx, by];
+            else line.points.push([bx, by]);
+            along = true;
+          }
+        }
+        flush();
+      }
+    }
+  }
+
+  // One fill a pair of country and group.
+  const fills = new Map();
+  for (const part of parts) {
+    const entry = fills.get(part.side.key) ?? { land: part.side.land, group: part.side.group, polygons: [] };
+    entry.polygons.push(...part.polygons);
+    fills.set(part.side.key, entry);
+  }
+  return { id: region.id, fills: [...fills.values()], borders, outlines: [...outlines.values()] };
+};

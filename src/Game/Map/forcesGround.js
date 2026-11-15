@@ -1,0 +1,152 @@
+/*! Open Historia — the ground troops have taken: the shapes the map is drawing of it © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+// The regions with ground taken inside them, each as the shapes its layers
+// draw (forcesGroundShapes.js). What is to be drawn is told here as pieces of
+// work (forcesGroundJobs.js), each with a key: a region whose key has not
+// changed keeps the shapes it has, one whose key has changed is worked out
+// again in the worker (forcesGroundWorker.js), and one no longer told is let
+// go. A region goes on being drawn as it was until its new shapes are in, so
+// the map never shows a region with no ground at all.
+//
+// Nothing here is saved, and nothing here writes the game.
+
+const NONE = Object.freeze([]);
+
+let wanted = NONE;
+// The shapes held, by region id: { key, shapes }.
+const held = new Map();
+// The pieces of work that could not be done, by their keys: not asked for again as they are.
+const failed = new Set();
+let shown = NONE;
+const listeners = new Set();
+
+let worker = null;
+let workerFailed = false;
+let request = 0;
+let inFlight = "";
+
+const emit = () => {
+  for (const listener of [...listeners]) {
+    try {
+      listener(shown);
+    } catch (error) {
+      console.error("A listener for the taken ground failed:", error);
+    }
+  }
+};
+const publish = () => {
+  const wantedIds = new Set(wanted.map((entry) => entry.id));
+  for (const id of [...held.keys()]) if (!wantedIds.has(id)) held.delete(id);
+  const next = [...held.entries()].map(([id, entry]) => ({ id, key: entry.key, shapes: entry.shapes })).sort((one, other) => (one.id < other.id ? -1 : 1));
+  if (next.length === shown.length && next.every((entry, at) => entry.key === shown[at].key && entry.id === shown[at].id)) return;
+  shown = next.length > 0 ? Object.freeze(next) : NONE;
+  emit();
+};
+
+// The regions being drawn now: [{ id, key, shapes }], shapes as forcesGroundShapes.js regionGroundShapes gives them.
+export const getForcesGround = () => shown;
+export const subscribeForcesGround = (listener) => {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+};
+
+const take = (results) => {
+  const keys = new Map(wanted.map((entry) => [entry.id, entry.key]));
+  for (const result of Array.isArray(results) ? results : []) {
+    if (result.error || !result.shapes) {
+      console.warn(`The ground taken in a region could not be drawn (${result.error ?? "no shapes"}); the map's own fill stays.`);
+      failed.add(result.key);
+      if (keys.get(result.id) === result.key) held.delete(result.id);
+      continue;
+    }
+    // (An answer for a region whose ground has changed again since is out of date: the newer one is on its way.)
+    if (keys.get(result.id) === result.key) held.set(result.id, { key: result.key, shapes: result.shapes });
+  }
+  publish();
+};
+
+// Worked out on the page itself, where there is no worker to do it (a test, a browser without module workers).
+const workHere = async (jobs) => {
+  const [{ regionGroundShapes }, module] = await Promise.all([import("./forcesGroundShapes.js"), import("polygon-clipping")]);
+  const clip = module.default ?? module;
+  return jobs.map((entry) => {
+    try {
+      return { id: entry.id, key: entry.key, shapes: regionGroundShapes(clip, entry.job) };
+    } catch (error) {
+      return { id: entry.id, key: entry.key, error: error instanceof Error ? error.message : String(error) };
+    }
+  });
+};
+
+let pump = () => {};
+const settle = (requestId, results) => {
+  if (inFlight !== requestId) return;
+  inFlight = "";
+  take(results);
+  pump();
+};
+// The worker cannot do it (it would not start, or could not load its tools): the page does it itself from here on.
+const abandonWorker = () => {
+  workerFailed = true;
+  try {
+    worker?.terminate();
+  } catch { /* gone already */ }
+  worker = null;
+  inFlight = "";
+  pump();
+};
+const workerOf = () => {
+  if (workerFailed || typeof Worker !== "function") return null;
+  if (worker) return worker;
+  try {
+    worker = new Worker(new URL("./forcesGroundWorker.js", import.meta.url), { type: "module", name: "openhistoria-forces-ground" });
+  } catch {
+    workerFailed = true;
+    worker = null;
+    return null;
+  }
+  worker.onmessage = ({ data }) => {
+    if (!data?.requestId || data.requestId !== inFlight) return;
+    if (data.error) abandonWorker();
+    else settle(data.requestId, data.results);
+  };
+  worker.onerror = abandonWorker;
+  return worker;
+};
+
+pump = () => {
+  if (inFlight) return;
+  const due = wanted.filter((entry) => held.get(entry.id)?.key !== entry.key && !failed.has(entry.key));
+  if (due.length === 0) return;
+  request += 1;
+  const requestId = `forces-ground-${request}`;
+  inFlight = requestId;
+  const off = workerOf();
+  if (off) {
+    off.postMessage({ requestId, jobs: due });
+    return;
+  }
+  workHere(due).then((results) => settle(requestId, results)).catch((error) => {
+    console.warn("The ground troops have taken could not be drawn:", error);
+    for (const entry of due) failed.add(entry.key);
+    if (inFlight === requestId) inFlight = "";
+  });
+};
+
+// What is to be drawn: the pieces of work forcesGroundJobs.js groundJobs gives, a region each. The same again
+// asks for nothing.
+export const setForcesGroundJobs = (jobs) => {
+  const next = (Array.isArray(jobs) ? jobs : []).filter((entry) => entry?.id && entry.key && entry.job);
+  if (next.length === wanted.length && next.every((entry, at) => entry.key === wanted[at].key)) return;
+  wanted = next.length > 0 ? next : NONE;
+  publish();
+  pump();
+};
+
+export const resetForcesGroundForTest = () => {
+  wanted = NONE;
+  held.clear();
+  failed.clear();
+  shown = NONE;
+  listeners.clear();
+  inFlight = "";
+};

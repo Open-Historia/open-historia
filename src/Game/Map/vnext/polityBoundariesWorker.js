@@ -945,7 +945,7 @@ const updateOwnershipCartography = ({
 // answered on its own, from the caches the political pipeline already holds,
 // and never enters that pipeline's revisions. Nations asks only once this
 // worker has published catalog-ready, and again when repaired shapes land.
-const answerGroupAreas = ({ requestId, geometryEpoch, groupAreas, groups }) => {
+const answerGroupAreas = ({ requestId, geometryEpoch, groupAreas, groups, openRegions = [] }) => {
   const startedAt = performance.now();
   ensureTopology();
   groupAreaIndex ??= buildGroupAreaIndex(cachedTopology);
@@ -964,6 +964,9 @@ const answerGroupAreas = ({ requestId, geometryEpoch, groupAreas, groups }) => {
     regions: cachedRegions,
     groupAreas,
     groups,
+    // The regions whose ground the forces engine's own layers draw (ForcesLayers.jsx): no tint over them and no
+    // outline along them here, since those layers draw both where the troops have pushed them.
+    open: new Set(openRegions.map((id) => cachedTopology.regionIndexById?.get(String(id))).filter((index) => index != null)),
     geometryFor: (id, feature) => renderRepairGeometryById.get(String(id)) ?? feature?.geometry,
     pointFor: (regionIndex) => groupLabelPoints[regionIndex],
   });
@@ -991,7 +994,7 @@ const hashOf = (text) => {
   }
   return (hash >>> 0).toString(36);
 };
-const answerBattlefieldGround = ({ requestId, geometryEpoch, areas = [], known = [], force = false }) => {
+const answerBattlefieldGround = ({ requestId, geometryEpoch, areas = [], forcesRegions = [], known = [], force = false }) => {
   const startedAt = performance.now();
   ensureTopology();
   if (!groundRegionIndex) {
@@ -1052,6 +1055,13 @@ const answerBattlefieldGround = ({ requestId, geometryEpoch, areas = [], known =
         touchedAt: touchedTester(area.grid, area.touched),
       };
     }));
+    // And every border that touches a region with ground taken inside it by the forces engine's troops: its own
+    // layers draw the border there, wherever the troops have pushed it (ForcesLayers.jsx).
+    for (const id of forcesRegions) {
+      const regionIndex = cachedTopology?.regionIndexById?.get(String(id));
+      if (regionIndex == null) continue;
+      for (const segmentId of segmentIdsOfRegion(boundaryState, regionIndex)) segments.add(segmentId);
+    }
     const same = segments.size === battlefieldExcluded.size && [...segments].every((id) => battlefieldExcluded.has(id));
     if (force || !same) {
       boundaryPatch = setExcludedBoundarySegments(boundaryState, segments, currentOwnershipOverrides, { force }).patch;
@@ -1085,7 +1095,7 @@ self.onmessage = async ({ data: message }) => {
 
   if (type === "battlefield-ground") {
     try {
-      answerBattlefieldGround({ requestId, geometryEpoch, areas: message.areas ?? [], known: message.known ?? [], force: message.force === true });
+      answerBattlefieldGround({ requestId, geometryEpoch, areas: message.areas ?? [], forcesRegions: message.forcesRegions ?? [], known: message.known ?? [], force: message.force === true });
     } catch (error) {
       self.postMessage({
         messageType: "battlefield-ground-result",
@@ -1099,7 +1109,7 @@ self.onmessage = async ({ data: message }) => {
 
   if (type === "group-areas") {
     try {
-      answerGroupAreas({ requestId, geometryEpoch, groupAreas: message.groupAreas ?? {}, groups: message.groups ?? {} });
+      answerGroupAreas({ requestId, geometryEpoch, groupAreas: message.groupAreas ?? {}, groups: message.groups ?? {}, openRegions: message.openRegions ?? [] });
     } catch (error) {
       self.postMessage({
         messageType: "group-areas-result",

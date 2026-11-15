@@ -101,6 +101,23 @@ export const getGroundHeldIds = heldIds.get;
 export const subscribeGroundHeldIds = heldIds.subscribe;
 export const setGroundHeldIds = heldIds.set;
 
+// ---- the forces engine's taken ground ---------------------------------------------
+//
+// Where the land war is the forces engine's there are no battlefields: troops
+// take ground on the world map itself, and a border runs wherever they have
+// pushed it, inside a region as readily as between two (runtime/forces/
+// ground.js). The regions with ground taken inside them are drawn by their own
+// layers (ForcesLayers.jsx), each cut into the part each holder has. So of
+// those regions the political map (Nations.jsx) hides the fill, leaves the
+// borders round them out of its own, and leaves them out of a group's tint and
+// outline: the layers draw all three themselves. Which regions those are is
+// told here; the fills hidden come back through `held`, with the battlefields'.
+const forcesRegionsKept = channel(NO_IDS);
+const forcesRegions = idChannel(forcesRegionsKept);
+export const getForcesGroundIds = forcesRegions.get;
+export const subscribeForcesGroundIds = forcesRegions.subscribe;
+export const setForcesGroundIds = forcesRegions.set;
+
 // ---- the map's fills hidden, by whoever asks ------------------------------------
 //
 // The hand-over sweep and the battlefields both hide regions' fills, with the
@@ -152,4 +169,5 @@ export const resetFrontGroundForTest = () => {
   meshes.reset();
   wanted.reset();
   held.reset();
+  forcesRegionsKept.reset();
 };

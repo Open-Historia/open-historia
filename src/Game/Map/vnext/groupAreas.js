@@ -68,8 +68,9 @@ const polygonsOf = (geometry) => {
   return [];
 };
 
-// The segments of one group's outline, in the topology's snapped units.
-const outlineSegments = (topology, index, members) => {
+// The segments of one group's outline, in the topology's snapped units. An edge of a region in `open`, or along
+// one, is left out: who holds what there is drawn by the layers that draw that region's ground.
+const outlineSegments = (topology, index, members, open = null) => {
   const tolerance = seamTolerance(topology.precision);
   const segments = [];
   const seen = new Set();
@@ -80,6 +81,7 @@ const outlineSegments = (topology, index, members) => {
     segments.push({ a: [ax, ay], b: [bx, by] });
   };
   for (const regionIndex of members) {
+    if (open?.has(regionIndex)) continue;
     const internalRuns = (index.runsByRegion[regionIndex] ?? []).filter((run) => {
       const other = topology.recoveredRegion1[run] === regionIndex ? topology.recoveredRegion2[run] : topology.recoveredRegion1[run];
       return other !== regionIndex && members.has(other);
@@ -91,6 +93,7 @@ const outlineSegments = (topology, index, members) => {
       const by = topology.pointY[topology.b[edge]];
       const second = topology.region2[edge];
       const more = topology.extra?.get(edge);
+      if (open?.size && ((second !== -1 && open.has(second)) || open.has(topology.region1[edge]) || [...(more ?? [])].some((regionOnEdge) => open.has(regionOnEdge)))) continue;
       if (second !== -1 || more) {
         const outside = !members.has(topology.region1[edge])
           || (second !== -1 && !members.has(second))
@@ -154,6 +157,8 @@ const labelPoint = (members, pointFor) => {
  * @param regions    the FeatureCollection the topology was built from
  * @param groupAreas { [regionId]: groupName }
  * @param groups     { [groupName]: { color } }
+ * @param open       optional Set of region indexes left out of the tint and the outline: the regions whose
+ *                   ground is drawn, part by part, by the forces engine's own layers (ForcesLayers.jsx)
  * @param geometryFor optional (regionId, feature) => geometry, for repaired shapes
  * @param pointFor   optional (regionIndex) => { lng, lat, weight } for the label
  */
@@ -163,6 +168,7 @@ export const deriveGroupAreas = ({
   regions,
   groupAreas = {},
   groups = {},
+  open = null,
   geometryFor = null,
   pointFor = null,
 } = {}) => {
@@ -185,6 +191,7 @@ export const deriveGroupAreas = ({
 
     const polygons = [];
     for (const regionIndex of members) {
+      if (open?.has(regionIndex)) continue;
       const feature = regions?.features?.[regionIndex];
       const geometry = geometryFor ? geometryFor(topology.regionIds[regionIndex], feature) : feature?.geometry;
       polygons.push(...polygonsOf(geometry));
@@ -193,7 +200,7 @@ export const deriveGroupAreas = ({
       fills.push({ type: "Feature", properties, geometry: { type: "MultiPolygon", coordinates: polygons } });
     }
 
-    const coordinates = stitchSegments(outlineSegments(topology, index, members), topology.precision);
+    const coordinates = stitchSegments(outlineSegments(topology, index, members, open), topology.precision);
     if (coordinates.length) {
       outlines.push({ type: "Feature", properties, geometry: { type: "MultiLineString", coordinates } });
     }

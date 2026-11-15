@@ -1,0 +1,164 @@
+/*! Open Historia — the forces engine's troops and ground, as the map's features: tests © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+// Run: node --test src/Game/Map/forcesFeatures.test.js
+import test from "node:test";
+import assert from "node:assert/strict";
+import { emptyForces, withFormations, withOrder } from "../../runtime/forces/state.js";
+import { FORMATION_GLYPH, ORDER_COLOURS, formationFeatures, groundFeatures, orderFeatures, supplyFeatures } from "./forcesFeatures.js";
+import { getForcesGround, resetForcesGroundForTest, setForcesGroundJobs, subscribeForcesGround } from "./forcesGround.js";
+import { getForcesGroundIds, getGroundWantedIds, resetFrontGroundForTest, setForcesGroundIds, setGroundWantedIds, subscribeForcesGroundIds } from "./frontGround.js";
+import { MAP_LAYER_ORDER } from "./mapLayerOrder.js";
+import { groundJobs } from "./forcesGroundJobs.js";
+import { worldOf } from "../../runtime/forces/testKit.js";
+
+const army = () => {
+  const [forces, made] = withFormations(emptyForces(), [
+    { owner: "Aland", kind: "infantry", lng: 10, lat: 50, strength: 100 },
+    { owner: "Aland", kind: "armor", lng: 12, lat: 50, strength: 40, name: "1st Armoured", works: 1 },
+    { owner: "Borduria", kind: "artillery", lng: 20, lat: 51, strength: 80, dry: 2 },
+    { owner: "Borduria", kind: "garrison", lng: 21, lat: 51, strength: 80, state: "cut-off" },
+  ]);
+  return { forces, ids: made.map((formation) => formation.id) };
+};
+
+test("a counter a formation: in its country's colour, with its kind, its name, and what state it is in", () => {
+  const { forces, ids } = army();
+  const data = formationFeatures(forces, { colorOf: (owner) => (owner === "Aland" ? "rgb(1, 2, 3)" : "rgb(9, 9, 9)"), player: " aland " });
+  assert.equal(data.features.length, 4);
+  const [first, armour, guns, garrison] = data.features.map((feature) => feature.properties);
+  assert.deepEqual(data.features[0].geometry, { type: "Point", coordinates: [10, 50] });
+  assert.equal(first.id, ids[0]);
+  assert.equal(first.rgb, "rgb(1, 2, 3)");
+  assert.equal(first.mine, true);
+  assert.equal(guns.mine, false);
+  assert.deepEqual([first.glyph, armour.glyph, guns.glyph, garrison.glyph], ["I", "A", "G", "F"]);
+  assert.equal(FORMATION_GLYPH.infantry, "I");
+  assert.equal(armour.named, true);
+  assert.equal(armour.label, "1st Armoured");
+  assert.equal(first.named, false);
+  assert.equal(armour.dug, true, "one that has dug in carries its rampart");
+  assert.equal(first.dug, false);
+  assert.equal(guns.dry, true, "with nothing left to eat");
+  assert.equal(garrison.dry, true, "or cut off from its country");
+  assert.equal(first.dry, false);
+  assert.equal(formationFeatures(null).features.length, 0);
+  assert.equal(formationFeatures(forces, { player: "" }).features.every((feature) => feature.properties.mine === false), true, "with nobody playing, none is the player's");
+});
+
+test("what the player has ordered is drawn from the middle of the formations under it to where it sends them", () => {
+  const { forces, ids } = army();
+  const [moved] = withOrder(forces, { owner: "Aland", kind: "move", units: ids.slice(0, 2), to: [15, 52] }, { date: "d0" });
+  const [taking, order] = withOrder(moved, { owner: "Aland", kind: "take", units: [ids[1]], regions: ["r7"] }, { date: "d1" });
+  const [all] = withOrder(taking, { owner: "Borduria", kind: "move", units: [ids[2]], to: [1, 1] }, { date: "d1" });
+  const data = orderFeatures(all, { player: "Aland", placeOf: (id) => (id === "r7" ? [13, 49] : null) });
+  const lines = data.features.filter((feature) => feature.geometry.type === "LineString");
+  const marks = data.features.filter((feature) => feature.geometry.type === "Point");
+  assert.equal(lines.length, 2, "its own two orders, and nothing of Borduria's");
+  assert.equal(marks.length, 2, "a mark where each sends them");
+  const move = lines.find((feature) => feature.properties.kind === "move");
+  assert.deepEqual(move.geometry.coordinates, [[10, 50], [15, 52]], "from the one formation still under it");
+  assert.equal(move.properties.colour, ORDER_COLOURS.move);
+  const take = lines.find((feature) => feature.properties.kind === "take");
+  assert.equal(take.properties.id, order.id);
+  assert.deepEqual(take.geometry.coordinates, [[12, 50], [13, 49]], "to a place inside the region it names");
+  assert.equal(take.properties.colour, ORDER_COLOURS.take);
+  // An order to hold has nowhere to point, and one whose place the map does not know is not drawn.
+  const [held] = withOrder(forces, { owner: "Aland", kind: "hold", units: ids.slice(0, 2) }, { date: "d0" });
+  assert.equal(orderFeatures(held, { player: "Aland" }).features.length, 0);
+  assert.equal(orderFeatures(taking, { player: "Aland", placeOf: () => null }).features.length, 2, "only the move, which names its own place");
+  assert.equal(orderFeatures(all, { player: "" }).features.length, 0);
+  // A body astride the date line has its middle on it, and its line goes the short way round.
+  const [far, farIds] = withFormations(emptyForces(), [{ owner: "Aland", kind: "infantry", lng: 179, lat: 0, strength: 100 }, { owner: "Aland", kind: "infantry", lng: -179, lat: 0, strength: 100 }]);
+  const [farOrder] = withOrder(far, { owner: "Aland", kind: "move", units: farIds.map((formation) => formation.id), to: [-178, 0] }, { date: "d0" });
+  const [farLine] = orderFeatures(farOrder, { player: "Aland" }).features;
+  assert.deepEqual(farLine.geometry.coordinates, [[180, 0], [182, 0]]);
+});
+
+test("the ground taken is drawn part by part: filled only where the map has hidden its own fill, bordered and outlined always", () => {
+  const ground = [
+    { id: "r1", key: "r1|a", shapes: {
+      fills: [{ land: "Aland", group: "", polygons: [[[[0, 0], [1, 0], [1, 1], [0, 0]]]] }, { land: "Borduria", group: "The Rising", polygons: [[[[2, 0], [3, 0], [3, 1], [2, 0]]]] }],
+      borders: [[[0, 0], [1, 1]], [[5, 5]]],
+      outlines: [{ group: "The Rising", lines: [[[2, 0], [3, 1]]] }],
+    } },
+    { id: "r2", key: "r2|a", shapes: { fills: [{ land: "Aland", group: "", polygons: [[[[4, 0], [5, 0], [5, 1], [4, 0]]]] }], borders: [[[4, 0], [5, 1]]], outlines: [{ group: "the rising", lines: [[[6, 0], [7, 1]]] }] } },
+  ];
+  const paint = { landColor: (name) => `land:${name}`, groupColor: (name) => `group:${name}` };
+  const none = groundFeatures(ground, { ...paint, hidden: new Set() });
+  assert.equal(none.fills.features.length, 0, "a region whose own fill still shows is not drawn over it");
+  assert.equal(none.borders.features[0].geometry.coordinates.length, 2, "the borders are drawn all the same (a line of one point is none)");
+  const some = groundFeatures(ground, { ...paint, hidden: new Set(["r1"]) });
+  assert.deepEqual(some.fills.features.map((feature) => feature.properties), [
+    { region: "r1", color: "land:Aland", tint: "" },
+    { region: "r1", color: "land:Borduria", tint: "group:The Rising" },
+  ], "a group's ground keeps the land's colour and carries the group's tint");
+  assert.equal(some.outlines.features.length, 1, "one outline a group, whichever regions it runs through");
+  assert.deepEqual(some.outlines.features[0].properties, { group: "The Rising", color: "group:The Rising" });
+  assert.equal(some.outlines.features[0].geometry.coordinates.length, 2);
+  assert.equal(groundFeatures([]).fills.features.length, 0);
+});
+
+test("the player's ground with no supply line laid in full is shaded, a region each", () => {
+  const data = supplyFeatures({ r1: 0.25, r2: 0, r3: 0.9 }, { holds: (id) => id !== "r3", polygonsOf: (id) => (id === "r2" ? null : [[[[0, 0], [1, 0], [1, 1], [0, 0]]]]) });
+  assert.deepEqual(data.features.map((feature) => feature.properties), [{ region: "r1", level: 0.25 }], "its own, and only where the map has the shape");
+  assert.equal(supplyFeatures(null).features.length, 0);
+});
+
+test("the regions drawn here are told to the political map beside the battlefields', and their shapes worked out once", async () => {
+  resetFrontGroundForTest();
+  resetForcesGroundForTest();
+  const heard = [];
+  const stop = subscribeForcesGroundIds((ids) => heard.push([...ids].sort()));
+  assert.equal(setForcesGroundIds(["r1", "r2"]), true);
+  assert.equal(setForcesGroundIds(["r2", "r1"]), false, "the same again tells nobody");
+  setGroundWantedIds(["b1"]);
+  assert.deepEqual([...getForcesGroundIds()].sort(), ["r1", "r2"]);
+  assert.deepEqual([...getGroundWantedIds()], ["b1"], "a battlefield's regions are its own list");
+  assert.deepEqual(heard, [["r1", "r2"]]);
+  stop();
+  resetFrontGroundForTest();
+  assert.equal(getForcesGroundIds().size, 0);
+
+  // (With no worker under node, the shapes are worked out here.)
+  const kit = worldOf({ layout: ["AB"], legend: { A: "Aland", B: "Borduria" }, step: 2 });
+  const id = kit.id(0, 1);
+  const [lng, lat] = kit.place(0, 1);
+  const jobs = (bands) => groundJobs({ atlas: kit.atlas, claims: { [id]: bands }, landOf: (region) => kit.map.owners.get(region) ?? "" });
+  const shown = [];
+  const unsubscribe = subscribeForcesGround((regions) => shown.push(regions.map((region) => region.key)));
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 150));
+  setForcesGroundJobs(jobs([["Aland", lng, lat, lng + 0.3, lat, 10, 1]]));
+  assert.equal(getForcesGround().length, 0, "nothing is drawn of a region until its shapes are in");
+  await settled();
+  assert.equal(getForcesGround().length, 1);
+  assert.deepEqual(getForcesGround()[0].shapes.fills.map((fill) => fill.land).sort(), ["Aland", "Borduria"]);
+  const first = getForcesGround()[0];
+  setForcesGroundJobs(jobs([["Aland", lng, lat, lng + 0.3, lat, 10, 1]]));
+  await settled();
+  assert.equal(getForcesGround()[0], first, "the same ground is not worked out again");
+  setForcesGroundJobs(jobs([["Aland", lng, lat, lng + 0.3, lat, 10, 1], ["Aland", lng, lat, lng, lat + 0.3, 10, 2]]));
+  assert.equal(getForcesGround()[0], first, "it goes on being drawn as it was until its new shapes are in");
+  await settled();
+  assert.notEqual(getForcesGround()[0].key, first.key);
+  setForcesGroundJobs([]);
+  assert.equal(getForcesGround().length, 0, "a region with no ground taken in it any more is let go at once");
+  assert.equal(shown.length, 3);
+  unsubscribe();
+  resetForcesGroundForTest();
+});
+
+test("the forces engine's layers have their place on the map", () => {
+  const index = (id) => MAP_LAYER_ORDER.indexOf(id);
+  const all = ["forces-ground-fill", "forces-ground-tint", "forces-supply-fill", "forces-border-shadow", "forces-border", "forces-outline-casing", "forces-outline", "forces-orders-casing", "forces-orders", "forces-orders-target", "forces-troops-lit", "forces-troops-dug", "forces-troops", "forces-troops-picked", "forces-troops-kind", "forces-troops-name"];
+  for (const id of all) assert.ok(index(id) >= 0, `${id} is missing from the map's order`);
+  // The ground with the fills, under the hairlines and the stripes of a dispute; its tint with the groups' tint.
+  assert.ok(index("forces-ground-fill") > index("custom-regions-fill") && index("forces-ground-fill") < index("custom-regions-local-outline"));
+  assert.ok(index("forces-ground-tint") > index("group-areas-tint") && index("forces-ground-tint") < index("polity-boundaries-shadow"));
+  // Its border is the map's own border carried on: right over it, under the groups' outlines and every name.
+  assert.ok(index("forces-border") > index("polity-boundaries") && index("forces-border") < index("group-areas-outline-casing"));
+  assert.ok(index("forces-outline") > index("group-areas-outline") && index("forces-outline") < index("country-curved-labels"));
+  assert.ok(index("forces-supply-fill") < index("polity-boundaries-shadow"));
+  // The troops over the cities, under the unit counters; what is ordered of them under them; the ring over the counter.
+  assert.ok(index("forces-troops") > index("cities-labels") && index("forces-troops") < index("units-fill"));
+  assert.ok(index("forces-orders") < index("forces-troops"));
+  assert.ok(index("forces-troops-lit") < index("forces-troops") && index("forces-troops-picked") > index("forces-troops"));
+});
