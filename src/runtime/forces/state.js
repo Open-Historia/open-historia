@@ -15,6 +15,8 @@
 //     lines       { regionId: 0..1 }: how far its holder's supply line is laid
 //                 through a region, for every region where it is not laid in full
 //     taking      { regionId: { by, share } }: regions being occupied, and how far along
+//     callups     [{ owner, since, want, raised }]: formations a country is calling
+//                 up, since when, how many in all and how many have come
 //   }
 //
 // A formation:
@@ -71,7 +73,7 @@ const pointOf = (value) => {
   return Number.isFinite(lng) && Number.isFinite(lat) && lat >= -90 && lat <= 90 ? [round(lng, 1e5), round(lat, 1e5)] : null;
 };
 
-export const emptyForces = () => ({ v: FORCES_VERSION, next: 1, formations: [], armies: [], orders: [], lines: {}, taking: {} });
+export const emptyForces = () => ({ v: FORCES_VERSION, next: 1, formations: [], armies: [], orders: [], lines: {}, taking: {}, callups: [] });
 
 export const formationRecord = (value) => {
   if (!isRecord(value)) return null;
@@ -161,6 +163,20 @@ const takingOf = (value) => {
   return out;
 };
 
+const callupsOf = (value) => {
+  const out = [];
+  const seen = new Set();
+  for (const entry of list(value)) {
+    const owner = clean(entry?.owner);
+    const want = Math.round(numberIn(entry?.want, 0, FORMATIONS_MOST, 0));
+    const raised = Math.round(numberIn(entry?.raised, 0, FORMATIONS_MOST, 0));
+    if (!owner || seen.has(owner) || !(want > raised)) continue;
+    seen.add(owner);
+    out.push({ owner, since: clean(entry?.since, 40), want, raised });
+  }
+  return out;
+};
+
 // The forces of a world as they are kept: every part read through its bounds,
 // a formation under an order that is gone under none, an army with nobody in
 // it dropped. The same record back when nothing in it had to change is not
@@ -205,7 +221,7 @@ export const normalizeForces = (value) => {
     const number = Number(/(\d+)$/.exec(id)?.[1]);
     if (Number.isFinite(number) && number >= next) next = number + 1;
   }
-  return { v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), taking: takingOf(value.taking) };
+  return { v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), taking: takingOf(value.taking), callups: callupsOf(value.callups) };
 };
 
 // A new id of a kind ("f" a formation, "a" an army, "o" an order), and the forces with the number spent.

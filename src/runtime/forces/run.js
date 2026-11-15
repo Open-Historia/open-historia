@@ -29,10 +29,11 @@
 //
 // Pure, and runs in bare node.
 
-import { FULL_STRENGTH, GONE_AT, MEN_PER_FORMATION, RALLY_AT, RALLY_DAYS, REPLACE_PER_DAY, REST_PER_DAY, STRETCH_KM, TIRED_PER_MARCH, FORCED_COST } from "./constants.js";
+import { FULL_STRENGTH, GONE_AT, MEN_PER_FORMATION, RALLY_AT, RALLY_DAYS, REPLACE_PER_DAY, REST_PER_DAY, STOCK_DAYS, STRETCH_KM, TIRED_PER_MARCH, FORCED_COST } from "./constants.js";
 import { fightDay } from "./combat.js";
 import { occupy } from "./ground.js";
 import { markDanger, moveTroops } from "./march.js";
+import { calledUp, kindsOf, stationPlace, stationsOf } from "./muster.js";
 import { holdersOf, nameKey, relationsOf } from "./parties.js";
 import { FORCES_VERSION, formationRecord, normalizeForces, orderRecord } from "./state.js";
 import { consume, feedTroops, readLevels, writeLevels } from "./supply.js";
@@ -94,6 +95,9 @@ const terrainOf = (atlas, areas) => {
 //   figuresOf        (formation) => { attack, toughness, speed } of its unit type
 //   menLeft          (owner) => the men it can still call on for replacements (Infinity where nobody counts)
 //   seaOpen          (owner) => false where it cannot bring supply in by sea (a blockade)
+//   armySizeOf       (owner) => all the formations it can field (muster.js armySizeOf of its weight)
+//   musterOf         (owner) => { table }: the share of a call-up that has come in on each day since it began
+//   mixOf            (owner) => { armour, artillery }: its own shares of each kind, or null for its era's
 //   onDay            (run, day) => what the caller puts on this day (orders through run.give, wars through run.setWars)
 //   staff            (run, day) => the orders of countries nobody plays
 export const createForcesRun = (input = {}) => {
@@ -279,6 +283,63 @@ export const createForcesRun = (input = {}) => {
     run.networksStale = true;
   };
 
+  // ---- calling up -----------------------------------------------------------------------------
+
+  const worked = (since) => {
+    const days = daysSince ? Number(daysSince(since)) : 0;
+    return Number.isFinite(days) ? days : 0;
+  };
+  run.callups = stored.callups.map((callup) => ({ ...callup, began: -worked(callup.since) }));
+  // (A run that is not told how big a country's army may be has nothing more to call up.)
+  const fieldable = typeof input.armySizeOf === "function" ? input.armySizeOf : () => 0;
+  // How many more formations a country could still call up: all it can field, less those under arms and those coming.
+  run.reserveOf = (owner) => {
+    const key = nameKey(owner);
+    const under = run.troops.reduce((count, troop) => count + (!troop.gone && troop.key === key ? 1 : 0), 0);
+    const coming = run.callups.reduce((count, callup) => count + (nameKey(callup.owner) === key ? callup.want - callup.raised : 0), 0);
+    return Math.max(0, Math.floor(Number(fieldable(owner)) - under - coming));
+  };
+  // A country calls up so many formations more, from today: as many of them as it has left to call. Returns how many.
+  run.callUp = (owner, count) => {
+    const more = Math.min(Math.max(0, Math.round(Number(count) || 0)), run.reserveOf(owner));
+    if (!(more > 0)) return 0;
+    const key = nameKey(owner);
+    const known = run.callups.find((callup) => nameKey(callup.owner) === key);
+    if (known) known.want += more;
+    else run.callups.push({ owner: clean(owner), since: dateOf(run.day), want: more, raised: 0, began: run.day });
+    return more;
+  };
+  // The day's levies: each call-up brings in what its country's mustering curve says has come by now, formed up in its towns.
+  const muster = () => {
+    if (run.callups.length === 0) return;
+    for (const callup of run.callups) {
+      const table = typeof input.musterOf === "function" ? input.musterOf(callup.owner)?.table : null;
+      const due = Math.min(callup.want, Math.floor(callup.want * calledUp(table, run.day - callup.began) + 1e-9)) - callup.raised;
+      if (!(due > 0)) continue;
+      const stations = stationsOf(atlas, callup.owner, { cities: input.cities, holderOf: run.holders.holder });
+      if (stations.length === 0) continue;
+      const kinds = kindsOf(callup.want, era, typeof input.mixOf === "function" ? input.mixOf(callup.owner) : null);
+      const key = nameKey(callup.owner);
+      const standing = stations.map((station) => run.troops.reduce((count, troop) => count + (!troop.gone && troop.key === key && troop.region === station.region ? 1 : 0), 0));
+      const entry = run.drawn.get(key) ?? { owner: callup.owner, men: 0 };
+      let came = 0;
+      for (let turn = 0; turn < due; turn += 1) {
+        if (menLeft(callup.owner) - entry.men < MEN_PER_FORMATION[era]) break;
+        const at = (callup.raised + came) % stations.length;
+        const [lng, lat] = stationPlace(atlas, stations[at], standing[at], era);
+        standing[at] += 1;
+        if (!run.raise({ owner: callup.owner, kind: kinds[callup.raised + came], lng, lat, strength: FULL_STRENGTH, stock: STOCK_DAYS[era] })) break;
+        entry.men += MEN_PER_FORMATION[era];
+        came += 1;
+      }
+      if (came === 0) continue;
+      run.drawn.set(key, entry);
+      callup.raised += came;
+      run.say({ k: "called-up", owner: callup.owner, count: came, left: callup.want - callup.raised });
+    }
+    run.callups = run.callups.filter((callup) => callup.raised < callup.want);
+  };
+
   // ---- what the day's parts tell the run ---------------------------------------------------
 
   const ledger = (map, troop) => {
@@ -400,6 +461,7 @@ export const createForcesRun = (input = {}) => {
   run.step = () => {
     if (typeof input.onDay === "function") input.onDay(run, run.day);
     if (typeof input.staff === "function") input.staff(run, run.day);
+    muster();
     index();
     markDanger(run);
     feedTroops(run);
@@ -441,6 +503,7 @@ export const createForcesRun = (input = {}) => {
       orders: run.orders.map(({ troops: _troops, ...order }) => order),
       lines: writeLevels(atlas, run.level),
       taking,
+      callups: run.callups.map(({ began: _began, ...callup }) => callup),
     });
     const losses = [...run.losses.values()].map((entry) => ({ owner: entry.owner, strength: Math.round(entry.strength * 100) / 100, men: Math.round((entry.strength / FULL_STRENGTH) * MEN_PER_FORMATION[era]), destroyed: entry.destroyed, surrendered: entry.surrendered }));
     return {

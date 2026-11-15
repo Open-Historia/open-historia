@@ -151,8 +151,12 @@ export const ASSAULT_LOSS_PER_LEVEL = 0.3;
 export const SEAL_SPEED = 2;
 
 // ---- the staff of a country nobody plays ---------------------------------------------
-// How often it looks at its war again, and the odds it wants before it attacks.
+// How often it looks at its war again, and the odds it wants at the place it attacks: three to one,
+// which is what breaks a defender that has had time to dig (two to one when it throws everything in).
 export const STAFF_EVERY_DAYS = 5;
-export const STAFF_ATTACK_ODDS = 1.3;
+export const STAFF_ATTACK_ODDS = 3;
+export const STAFF_ALL_OUT_ODDS = 2;
+// One formation holds a stretch of border against this many of the enemy's near it.
+export const STAFF_HOLDS_AGAINST = 3;
 // The share of its army it keeps back from the front, at home.
-export const STAFF_RESERVE = 0.2;
+export const STAFF_RESERVE = 0.1;

@@ -1,0 +1,127 @@
+// Run: node --test src/runtime/forces/staff.test.js
+import test from "node:test";
+import assert from "node:assert/strict";
+import { MEN_PER_FORMATION } from "./constants.js";
+import { kmBetween } from "./globe.js";
+import { armyAtHome, armySizeOf, calledUp, kindsOf, shareOut, standingSizeOf, stationsOf } from "./muster.js";
+import { createStaff } from "./staff.js";
+import { war, worldOf } from "./testKit.js";
+
+const legend = { A: "Aland", B: "Borduria", N: "Neutralia" };
+const atWar = [war("Aland", "Borduria")];
+
+test("a country's army: what it can field, what it keeps in peace, and of which kinds", () => {
+  assert.equal(armySizeOf(24), 144);
+  assert.equal(standingSizeOf(24), 36);
+  assert.equal(armySizeOf(0.1), 2);
+  assert.equal(standingSizeOf(0.1), 1);
+  const kinds = kindsOf(20, 2);
+  assert.equal(kinds.length, 20);
+  assert.equal(kinds.filter((kind) => kind === "armor").length, 2);
+  assert.equal(kinds.filter((kind) => kind === "artillery").length, 3);
+  // A horde nearly all horse.
+  assert.equal(kindsOf(10, 0, { armour: 0.9, artillery: 0 }).filter((kind) => kind === "armor").length, 9);
+  assert.deepEqual(shareOut(10, [3, 1, 1]), [6, 2, 2]);
+  assert.deepEqual(shareOut(2, [1, 1, 1]), [1, 1, 0]);
+  assert.equal(shareOut(7, [5, 2, 9]).reduce((sum, value) => sum + value, 0), 7);
+});
+
+test("an army stands at home in its own towns, the capital first, and never along a border", () => {
+  const world = worldOf({ layout: ["AAAB"], legend, step: 1 });
+  const cities = [
+    { name: "Alba", lng: world.place(0, 0)[0], lat: world.place(0, 0)[1], population: 800000, capital: true },
+    { name: "Mid", lng: world.place(0, 1)[0], lat: world.place(0, 1)[1], population: 300000 },
+    { name: "Brod", lng: world.place(0, 3)[0], lat: world.place(0, 3)[1], population: 900000, capital: true },
+  ];
+  const holderOf = (region) => world.map.owners.get(world.atlas.regions[region].id);
+  const stations = stationsOf(world.atlas, "Aland", { cities, holderOf });
+  assert.deepEqual(stations.map((station) => station.name), ["Alba", "Mid"]);
+  const army = armyAtHome(world.atlas, "Aland", 9, { stations, era: 2 });
+  assert.equal(army.length, 9);
+  const near = (name) => army.filter((formation) => kmBetween(formation.lng, formation.lat, cities.find((city) => city.name === name).lng, cities.find((city) => city.name === name).lat) < 40).length;
+  assert.ok(near("Alba") > near("Mid"));
+  assert.equal(near("Alba") + near("Mid"), 9);
+  // The region at the border, which has no town, has nobody in it.
+  assert.equal(army.filter((formation) => world.atlas.regionAt(formation.lng, formation.lat) === world.region(0, 2)).length, 0);
+  // Every formation stands on its own country's ground.
+  assert.ok(army.every((formation) => holderOf(world.atlas.regionAt(formation.lng, formation.lat)) === "Aland"));
+  // A country with no town on the map stands its army in the middle of its largest regions.
+  assert.equal(stationsOf(world.atlas, "Aland", { cities: [], holderOf }).length, 3);
+});
+
+test("a call-up comes in over the days its country's curve gives, never more than it has left to call", () => {
+  const world = worldOf({ layout: ["AA"], legend });
+  world.stand("Aland", 0, 0);
+  // A tenth has come on the first day, half by the fifth, all by the tenth.
+  const table = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1];
+  const run = world.begin({ armySizeOf: () => 11, musterOf: () => ({ table }) });
+  assert.equal(run.reserveOf("Aland"), 10);
+  assert.equal(run.callUp("Aland", 40), 10, "it has ten more to call, whatever is asked");
+  assert.equal(run.reserveOf("Aland"), 0);
+  const under = () => run.troops.filter((troop) => !troop.gone).length;
+  run.step();
+  assert.equal(under(), 2);
+  for (let day = 1; day < 5; day += 1) run.step();
+  assert.equal(under(), 6);
+  for (let day = 5; day < 12; day += 1) run.step();
+  assert.equal(under(), 11);
+  const result = run.result();
+  assert.deepEqual(result.forces.callups, []);
+  assert.equal(result.drawn.find((entry) => entry.owner === "Aland").men, 10 * MEN_PER_FORMATION[2]);
+  // Half way through, what is still to come is kept with the world.
+  const half = world.begin({ armySizeOf: () => 11, musterOf: () => ({ table }) });
+  half.callUp("Aland", 10);
+  for (let day = 0; day < 5; day += 1) half.step();
+  assert.deepEqual(half.result().forces.callups, [{ owner: "Aland", since: "d0", want: 10, raised: 5 }]);
+  assert.equal(calledUp(table, 3), 0.4);
+  assert.equal(calledUp(null, 0), 1);
+});
+
+test("a staff does nothing in peace, and leaves a player's formations alone in war", () => {
+  const world = worldOf({ layout: ["AAB"], legend });
+  const ours = [world.stand("Aland", 0, 0), world.stand("Aland", 0, 0, { north: 0.1 })];
+  const theirs = [world.stand("Borduria", 0, 2)];
+  const peace = world.run(20, { staff: createStaff() });
+  assert.equal(peace.forces.orders.length, 0);
+  assert.ok(ours.every((troop) => peace.at(troop.id).lng === troop.lng));
+  world.wars = atWar;
+  const played = world.run(20, { staff: createStaff({ players: ["Aland"] }) });
+  assert.ok(played.forces.orders.length > 0);
+  assert.ok(played.forces.orders.every((order) => order.owner === "Borduria" && order.by === "staff"));
+  assert.ok(ours.every((troop) => played.at(troop.id).order === ""));
+  assert.ok(theirs.length === 1);
+});
+
+test("a staff defends its border, masses where the enemy is thin, and takes ground with it", () => {
+  // Aland, three times Borduria's size, on a border three regions long.
+  const world = worldOf({ layout: ["AAB", "AAB", "AAB"], legend, wars: atWar });
+  for (let row = 0; row < 3; row += 1) for (const north of [-0.2, 0, 0.2]) world.stand("Aland", row, 0, { north });
+  for (let row = 0; row < 3; row += 1) world.stand("Borduria", row, 2);
+  const result = world.run(120, { staff: createStaff(), armySizeOf: () => 0 });
+  const taken = result.flips.filter((flip) => flip.to === "Aland").length;
+  assert.ok(taken >= 1, `the stronger takes ground (${taken} regions in 120 days)`);
+  assert.equal(result.flips.filter((flip) => flip.to === "Borduria").length, 0, "the weaker does not: it has not the odds, and its staff does not throw it away");
+  const kinds = new Set(result.forces.orders.map((order) => `${order.owner}:${order.kind}`));
+  assert.ok(kinds.has("Aland:take"));
+  assert.ok(kinds.has("Borduria:dig"));
+  assert.ok(!kinds.has("Borduria:take"));
+  // And the same again is the same.
+  const again = world.run(120, { staff: createStaff(), armySizeOf: () => 0 });
+  assert.deepEqual(again.flips, result.flips);
+});
+
+test("a staff at war calls up what its country has left, and throws intruders off its ground", () => {
+  const world = worldOf({ layout: ["AAB"], legend, wars: atWar });
+  world.stand("Aland", 0, 0);
+  world.stand("Aland", 0, 0, { north: 0.1 });
+  world.stand("Aland", 0, 0, { north: -0.1 });
+  // One of Borduria's stands on Aland's ground, far from its own.
+  const raider = world.stand("Borduria", 0, 0, { east: 0.3 });
+  const run = world.begin({ staff: createStaff({ players: ["Borduria"] }), armySizeOf: (owner) => (owner === "Aland" ? 8 : 1), musterOf: () => ({ table: [1] }) });
+  run.step();
+  assert.equal(run.troops.filter((troop) => troop.owner === "Aland").length, 8, "all it had left to call has come");
+  assert.ok(run.orders.some((order) => order.owner === "Aland" && order.kind === "attack"), "the raider is to be attacked");
+  for (let day = 1; day < 40; day += 1) run.step();
+  const there = run.troops.find((troop) => troop.id === raider.id);
+  assert.ok(there.gone || there.out || there.strength < 60, "and is");
+});

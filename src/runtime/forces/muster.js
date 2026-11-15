@@ -1,0 +1,143 @@
+/*! Open Historia — forces: the army a country keeps, and calling up the rest © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+// "troops shouldnt just be deployed along borders for stuff, you should need to
+// manually deploy them there" (the owner, 2026-11-14). The old engine raised an
+// army for each battlefield the day a war touched a border, lined up along it,
+// and a country in three wars had three armies.
+//
+// Here a country has one army, in the world, in peace as in war:
+//
+//   how big        what it can field in all is its weight (its people and what
+//                  its forces have to spend: runtime/countryWeight.js) times
+//                  FORMATIONS_PER_POINT. In peace it keeps STANDING_SHARE of
+//                  that under arms
+//   where          at home: in its own towns, its capital first, more in the
+//                  larger. Never along a border. Whoever commands it sends it
+//                  where it is wanted, and it has to march there
+//   calling up     the rest is called up when its commander says (the player,
+//                  or the staff of a country nobody plays when it goes to
+//                  war). The men come in over weeks, by the country's
+//                  mustering curve (runtime/mustering.js), and each new
+//                  formation forms up in one of its towns
+//
+// Pure, and runs in bare node.
+
+import { SPREAD_KM } from "./constants.js";
+import { cosine, offsetBy, sine } from "./globe.js";
+import { nameKey } from "./parties.js";
+
+// The formations a country fields for each point of its weight when all are called up, and the share it keeps in peace.
+export const FORMATIONS_PER_POINT = 6;
+export const STANDING_SHARE = 0.25;
+export const ARMY_LEAST = 2;
+// The share of a country's formations that are armour (horse, before the tank) and artillery, by era.
+export const ARMOUR_SHARE = Object.freeze([0.15, 0.15, 0.1, 0.3]);
+export const ARTILLERY_SHARE = Object.freeze([0.1, 0.1, 0.15, 0.15]);
+// The capital counts as this many people more, when troops are shared out among a country's towns.
+const CAPITAL_PEOPLE = 2000000;
+// How many of its towns a country's army stands in.
+const STATIONS_MOST = 12;
+const SPIRAL_TURN = 2.399963229728653;
+
+// All a country can field, and what it keeps in peace.
+export const armySizeOf = (weight) => Math.max(ARMY_LEAST, Math.round((Number(weight) > 0 ? Number(weight) : 1) * FORMATIONS_PER_POINT));
+export const standingSizeOf = (weight) => Math.max(1, Math.round(armySizeOf(weight) * STANDING_SHARE));
+
+// A key that spreads equal things evenly: the fractional part of a multiple of the golden ratio.
+const spread = (index) => {
+  const turned = (index + 1) * 0.6180339887498949;
+  return turned - Math.floor(turned);
+};
+
+// The kinds of `count` formations: so many armour and so many artillery,
+// spread through the list rather than bunched at one end, the rest infantry.
+//   mix   a country's own shares ({ armour, artillery }, each 0 to 1 or null for the era's)
+export const kindsOf = (count, era, mix = null) => {
+  const armourShare = mix && Number.isFinite(mix.armour) && mix.armour !== null ? mix.armour : ARMOUR_SHARE[era];
+  const artilleryShare = mix && Number.isFinite(mix.artillery) && mix.artillery !== null ? mix.artillery : ARTILLERY_SHARE[era];
+  const armour = Math.min(count, Math.round(count * armourShare));
+  const artillery = Math.min(count - armour, Math.round(count * artilleryShare));
+  const ranked = Array.from({ length: count }, (_, index) => index).sort((a, b) => spread(a) - spread(b) || a - b);
+  const kinds = new Array(count).fill("infantry");
+  ranked.forEach((rank, turn) => {
+    if (turn < armour) kinds[rank] = "armor";
+    else if (turn < armour + artillery) kinds[rank] = "artillery";
+  });
+  return kinds;
+};
+
+// `count` things shared among holders by their weights, whole numbers that add
+// up to it: what is left over goes to the largest remainders, the earlier first.
+export const shareOut = (count, weights) => {
+  const total = weights.reduce((sum, weight) => sum + Math.max(0, weight), 0);
+  if (!(total > 0) || !(count > 0)) return weights.map(() => 0);
+  const exact = weights.map((weight) => (count * Math.max(0, weight)) / total);
+  const shares = exact.map((value) => Math.floor(value));
+  let left = count - shares.reduce((sum, value) => sum + value, 0);
+  const order = exact.map((value, index) => index).sort((a, b) => (exact[b] - shares[b]) - (exact[a] - shares[a]) || a - b);
+  for (let turn = 0; left > 0; turn += 1, left -= 1) shares[order[turn % order.length]] += 1;
+  return shares;
+};
+
+// The places a country's army stands at home: its own towns on ground it
+// holds (its capital first, then the larger), or, on a map with no towns of
+// its, the middles of its largest regions. [{ lng, lat, weight, region }]
+//   cities     [{ name, lng, lat, population, capital }]
+//   holderOf   (region index) => who holds it
+export const stationsOf = (atlas, owner, { cities = [], holderOf } = {}) => {
+  const key = nameKey(owner);
+  const mine = (region) => region >= 0 && nameKey(holderOf(region)) === key;
+  const stations = [];
+  for (const city of Array.isArray(cities) ? cities : []) {
+    const lng = Number(city?.lng);
+    const lat = Number(city?.lat);
+    const region = atlas.regionAt(lng, lat);
+    if (!mine(region)) continue;
+    stations.push({ lng, lat, region, weight: Math.sqrt(Math.max(10000, Number(city.population) || 0) + (city.capital ? CAPITAL_PEOPLE : 0)), name: String(city.name ?? "") });
+  }
+  if (stations.length === 0) {
+    for (const region of atlas.regions) {
+      if (mine(region.index)) stations.push({ lng: region.at[0], lat: region.at[1], region: region.index, weight: Math.sqrt(Math.max(1, region.areaKm2)), name: region.name });
+    }
+  }
+  stations.sort((one, other) => other.weight - one.weight || (one.name < other.name ? -1 : one.name > other.name ? 1 : one.region - other.region));
+  return stations.slice(0, STATIONS_MOST);
+};
+
+// Where the `index`th formation at a station stands: on it, then on a spiral
+// round it, kept inside the station's own region.
+export const stationPlace = (atlas, station, index, era) => {
+  if (index === 0) return [station.lng, station.lat];
+  const radius = SPREAD_KM[era] * Math.sqrt(index);
+  const place = offsetBy(station.lng, station.lat, radius * cosine(index * SPIRAL_TURN), radius * sine(index * SPIRAL_TURN), atlas.measure);
+  return atlas.regionAt(place[0], place[1]) === station.region ? place : [station.lng, station.lat];
+};
+
+// The formations of a country's army as it stands at home, to be added to a
+// world's forces: [{ owner, kind, lng, lat }], `count` of them, shared among
+// its stations by their weight. [] where it has nowhere to stand them.
+export const armyAtHome = (atlas, owner, count, { stations, era = 2, mix = null, already = null } = {}) => {
+  const places = Array.isArray(stations) ? stations : [];
+  if (places.length === 0 || !(count > 0)) return [];
+  const shares = shareOut(count, places.map((station) => station.weight));
+  const kinds = kindsOf(count, era, mix);
+  const formations = [];
+  places.forEach((station, at) => {
+    // (Those already standing there keep their places: the newcomers form up beyond them.)
+    const taken = already instanceof Map ? already.get(station) ?? 0 : 0;
+    for (let index = 0; index < shares[at]; index += 1) {
+      const [lng, lat] = stationPlace(atlas, station, taken + index, era);
+      formations.push({ owner, kind: kinds[formations.length], lng, lat });
+    }
+  });
+  return formations;
+};
+
+// The share of a call-up that has come in after so many days: by the country's
+// mustering table (the share of its levy called up on each day since the
+// call-up began), or all at once where it has none.
+export const calledUp = (table, days) => {
+  if (!Array.isArray(table) || table.length === 0) return 1;
+  if (!(days >= 0)) return 0;
+  const day = Math.floor(days);
+  return day >= table.length ? 1 : table[day];
+};
