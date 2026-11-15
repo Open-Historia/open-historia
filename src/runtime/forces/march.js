@@ -11,6 +11,10 @@
 //   where it may   onto its own ground, its partners', an enemy's, and that of
 //                  any country that has given it leave. Onto anybody else's
 //                  only when its order says to trespass, and that is told
+//   by sea         where there is no way overland it marches to a harbour,
+//                  sails from coast to coast (sealanes.js) and comes ashore at
+//                  the harbour nearest where it was sent, on a friend's coast
+//                  or an enemy's. At sea it fights nobody and is fed by its ships
 //   what stops it  an enemy formation: nobody walks past one. It halts in
 //                  contact, and fights if either means to (combat.js). And a
 //                  standing stretch of an enemy's fortified line: it halts
@@ -21,13 +25,19 @@
 // Pure, and runs in bare node.
 
 import { findRoute } from "./atlas.js";
-import { ADVANCE_KM, ARRIVED_KM, CONTACT_KM, FORCED_PACE, MARCH_KM, RAIL_KM, STARVED_PACE, TERRAIN_BARRED_LEVEL, TERRAIN_SLOW_PER_LEVEL, TIRED_LEAST } from "./constants.js";
+import { ADVANCE_KM, ARRIVED_KM, CONTACT_KM, FORCED_PACE, MARCH_KM, RAIL_KM, SEALIFT_KM, STARVED_PACE, TERRAIN_BARRED_LEVEL, TERRAIN_SLOW_PER_LEVEL, TIRED_LEAST } from "./constants.js";
 import { kmBetween, pointBetween } from "./globe.js";
+import { harboursOf, nearestHarbour, seaWay } from "./sealanes.js";
 import { stockFactor } from "./supply.js";
 import { barrierBetween } from "./works.js";
 
 // A goal that has moved less than this keeps the way already found to it.
 const SAME_GOAL_KM = 4;
+// The mark of a leg over the sea in a way's list of regions (-1 is a strait's crossing).
+export const SEA_LEG = -2;
+// How many borders from where it is, and from where it is going, a harbour is looked for.
+const HARBOUR_STEPS = 8;
+const HARBOURS_TRIED = 5;
 
 // The regions in which each country at war has the enemy about: one holding an
 // enemy formation, or next to one that does. There a march is an advance and
@@ -67,6 +77,7 @@ export const paceIn = (run, troop, region) => {
   const { era, holders, relations, level } = run;
   const kind = Object.hasOwn(MARCH_KM, troop.kind) ? troop.kind : "infantry";
   let base;
+  if (region === SEA_LEG) return SEALIFT_KM[era];
   if (region < 0) base = ADVANCE_KM[kind][era];
   else {
     const friendly = relations.together(troop.owner, holders.holder(region));
@@ -96,15 +107,107 @@ export const inContactAt = (run, troop, lng, lat) => {
   return found;
 };
 
+const overland = (run, troop, from, to) => findRoute(run.atlas, from, to, {
+  enter: (region) => mayStand(run, troop, region),
+  cost: (region) => 1 + TERRAIN_SLOW_PER_LEVEL * run.terrain[region],
+});
+
+// The regions with a harbour that can be got to overland from one, the nearest first (itself first of all).
+const harbourRegions = (run, troop, start) => {
+  const { atlas } = run;
+  const sea = harboursOf(atlas);
+  const found = [];
+  const seen = new Set([start]);
+  let edge = [start];
+  for (let step = 0; step <= HARBOUR_STEPS && edge.length > 0 && found.length < HARBOURS_TRIED; step += 1) {
+    const next = [];
+    for (const region of edge) {
+      if (sea.byRegion.has(region)) found.push(region);
+      for (const at of atlas.regions[region].links) {
+        const link = atlas.links[at];
+        const other = link.a === region ? link.b : link.a;
+        if (seen.has(other) || !mayStand(run, troop, other)) continue;
+        seen.add(other);
+        next.push(other);
+      }
+    }
+    edge = next.sort((a, b) => a - b);
+  }
+  return found.slice(0, HARBOURS_TRIED);
+};
+
+// A way that goes by sea: overland to a harbour, from coast to coast, and overland on from where it lands.
+// A formation already at sea (afloat) sails from where it is, by the nearest harbour it has open water to.
+const bySea = (run, troop, goal, afloat) => {
+  const { atlas } = run;
+  const goalRegion = atlas.regionAt(goal[0], goal[1]);
+  if (goalRegion < 0) return null;
+  const landings = harbourRegions(run, troop, goalRegion).filter((region) => mayStand(run, troop, region));
+  const first = afloat ? nearestHarbour(atlas, troop.lng, troop.lat) : null;
+  if (afloat && !first) return null;
+  const ports = afloat ? [first.region] : harbourRegions(run, troop, troop.region);
+  for (const port of ports) {
+    for (const landing of landings) {
+      // The legs before the landing: the march to the quay and the voyage, or for one afloat the voyage alone.
+      const points = [[troop.lng, troop.lat]];
+      const regions = [];
+      const sail = (place) => {
+        const last = points[points.length - 1];
+        if (last[0] === place[0] && last[1] === place[1]) return;
+        points.push(place);
+        regions.push(SEA_LEG);
+      };
+      if (afloat) sail([first.lng, first.lat]);
+      if (port !== landing) {
+        const way = seaWay(atlas, port, landing, { near: [troop.lng, troop.lat], toward: goal });
+        if (!way) continue;
+        if (afloat) sail(way.points[0]);
+        else {
+          const quay = way.points[0];
+          const ashore = overland(run, troop, { lng: troop.lng, lat: troop.lat, region: troop.region }, { lng: quay[0], lat: quay[1], region: port });
+          if (!ashore) continue;
+          for (let leg = 0; leg < ashore.regions.length; leg += 1) {
+            points.push(ashore.points[leg + 1]);
+            regions.push(ashore.regions[leg]);
+          }
+        }
+        for (let leg = 1; leg < way.points.length; leg += 1) sail(way.points[leg]);
+      } else if (!afloat) continue;
+      if (regions.length === 0) continue;
+      const beach = points[points.length - 1];
+      const inland = overland(run, troop, { lng: beach[0], lat: beach[1], region: landing }, { lng: goal[0], lat: goal[1] });
+      // (Where it cannot get on from the beach it has at least landed.)
+      if (inland) {
+        for (let leg = 0; leg < inland.regions.length; leg += 1) {
+          points.push(inland.points[leg + 1]);
+          regions.push(inland.regions[leg]);
+        }
+      } else {
+        points.push(beach);
+        regions.push(landing);
+      }
+      return { points, regions, landing };
+    }
+  }
+  return null;
+};
+
 const planRoute = (run, troop, goal) => {
-  const route = findRoute(run.atlas, { lng: troop.lng, lat: troop.lat, region: troop.region }, { lng: goal[0], lat: goal[1] }, {
-    enter: (region) => mayStand(run, troop, region),
-    cost: (region) => 1 + TERRAIN_SLOW_PER_LEVEL * run.terrain[region],
-  });
+  const afloat = troop.region < 0;
+  const route = (afloat ? null : overland(run, troop, { lng: troop.lng, lat: troop.lat, region: troop.region }, { lng: goal[0], lat: goal[1] })) ?? bySea(run, troop, goal, afloat);
   troop.route = route;
   troop.leg = 0;
   troop.routeGoal = goal;
   return route;
+};
+
+// Where a formation left at sea with nowhere to go makes for: the nearest harbour of its own side's.
+const homePort = (run, troop) => {
+  const port = nearestHarbour(run.atlas, troop.lng, troop.lat, (region) => run.relations.together(troop.owner, run.holders.holder(region)));
+  if (!port) return null;
+  // (A little in from the quay: the quay itself is on the very edge of the land.)
+  const inside = run.atlas.regions[port.region].at;
+  return pointBetween(port.lng, port.lat, inside[0], inside[1], 0.1, run.atlas.measure);
 };
 
 // One formation's day on the road. Sets where it is, how far it went, and
@@ -116,21 +219,24 @@ const marchOne = (run, troop) => {
   troop.pinned = false;
   troop.stuck = "";
   troop.forced = task.forced;
-  if (!task.goal || troop.region < 0) return;
-  if (kmBetween(troop.lng, troop.lat, task.goal[0], task.goal[1], measure) <= ARRIVED_KM) {
+  const afloat = troop.region < 0;
+  // At sea with nowhere to go, it makes for the nearest harbour of its own side's.
+  const goal = task.goal ?? (afloat ? homePort(run, troop) : null);
+  if (!goal) return;
+  if (!afloat && kmBetween(troop.lng, troop.lat, goal[0], goal[1], measure) <= ARRIVED_KM) {
     troop.route = null;
     return;
   }
   const leaving = task.kind === "back";
   // In contact already: it stays where it is and fights, or stands off.
-  if (!leaving && run.danger.get(troop.key)?.[troop.region] === 1 && inContactAt(run, troop, troop.lng, troop.lat).length > 0) {
+  if (!afloat && !leaving && run.danger.get(troop.key)?.[troop.region] === 1 && inContactAt(run, troop, troop.lng, troop.lat).length > 0) {
     troop.pinned = true;
     return;
   }
   let route = troop.route;
-  if (!route || !troop.routeGoal || kmBetween(troop.routeGoal[0], troop.routeGoal[1], task.goal[0], task.goal[1], measure) > SAME_GOAL_KM) route = planRoute(run, troop, task.goal);
+  if (!route || !troop.routeGoal || kmBetween(troop.routeGoal[0], troop.routeGoal[1], goal[0], goal[1], measure) > SAME_GOAL_KM) route = planRoute(run, troop, goal);
   if (!route) {
-    troop.stuck = "there is no way overland to where it was sent";
+    troop.stuck = "there is no way to where it was sent, overland or by sea";
     return;
   }
   const bars = (line) => run.standing(line) && run.relations.hostile(troop.owner, line.owner);
@@ -148,14 +254,14 @@ const marchOne = (run, troop) => {
     const left = kmBetween(troop.lng, troop.lat, end[0], end[1], measure);
     const reach = Math.min(left, pace * share);
     const watch = region >= 0 && !leaving && run.danger.get(troop.key)?.[region] === 1;
-    // Watching for the enemy it goes a little at a time; with nobody about, the day's stretch in one.
-    const pieces = watch || run.lines.length > 0 ? Math.max(1, Math.ceil(reach / step)) : 1;
+    // Watching for the enemy it goes a little at a time; with nobody about, and at sea, the day's stretch in one.
+    const pieces = region !== SEA_LEG && (watch || run.lines.length > 0) ? Math.max(1, Math.ceil(reach / step)) : 1;
     let gone = 0;
     let halted = false;
     for (let piece = 1; piece <= pieces; piece += 1) {
       const upTo = (reach * piece) / pieces;
       const next = left > 0 ? pointBetween(troop.lng, troop.lat, end[0], end[1], Math.min(1, (upTo - gone) / (left - gone)), measure) : end;
-      if (run.lines.length > 0) {
+      if (run.lines.length > 0 && region !== SEA_LEG) {
         const barrier = barrierBetween(run.lines, [troop.lng, troop.lat], next, bars, measure);
         if (barrier) {
           troop.wall = { line: barrier.line, stretch: barrier.stretch };
@@ -177,10 +283,18 @@ const marchOne = (run, troop) => {
     if (halted) break;
     if (gone >= left - 1e-9) {
       troop.leg += 1;
-      const into = troop.leg < route.regions.length ? route.regions[troop.leg] : troop.region;
-      const entered = into >= 0 ? into : atlas.regionAt(troop.lng, troop.lat);
-      if (entered >= 0 && entered !== troop.region) run.entered(troop, entered);
-      if (entered >= 0) troop.region = entered;
+      const into = troop.leg < route.regions.length ? route.regions[troop.leg] : region === SEA_LEG ? route.landing ?? -1 : troop.region;
+      if (into === SEA_LEG) {
+        // Embarked: at sea it stands in no region.
+        if (troop.region >= 0) run.say({ k: "embarked", id: troop.id, owner: troop.owner, at: troop.region });
+        troop.region = -1;
+        troop.works = 0;
+      } else {
+        const entered = into >= 0 ? into : atlas.regionAt(troop.lng, troop.lat);
+        if (entered >= 0 && troop.region < 0) run.say({ k: "landed", id: troop.id, owner: troop.owner, at: entered, on: run.holders.holder(entered) });
+        if (entered >= 0 && entered !== troop.region) run.entered(troop, entered);
+        if (entered >= 0) troop.region = entered;
+      }
     }
   }
   if (troop.leg + 1 >= route.points.length) troop.route = null;

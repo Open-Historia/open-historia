@@ -79,7 +79,7 @@ test("troops keep off ground they have no leave to enter, unless told to trespas
   };
   const barred = march(false);
   assert.equal(barred.order.state, "stopped");
-  assert.match(barred.order.reason, /no way overland/);
+  assert.match(barred.order.reason, /no way to where it was sent/);
   assert.equal(barred.result.incidents.length, 0);
   const trespasser = march(true);
   assert.equal(trespasser.order.state, "done");

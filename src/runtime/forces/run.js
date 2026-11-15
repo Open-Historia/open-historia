@@ -443,7 +443,7 @@ export const createForcesRun = (input = {}) => {
     consume(run);
     for (const troop of run.troops) {
       if (troop.gone) continue;
-      troop.state = troop.out ? "falling-back" : troop.fought ? "fighting" : troop.dry > 0 && !(troop.feed > 0) ? "cut-off" : troop.moved > 2 ? "moving" : "ready";
+      troop.state = troop.region < 0 ? "at-sea" : troop.out ? "falling-back" : troop.fought ? "fighting" : troop.dry > 0 && !(troop.feed > 0) ? "cut-off" : troop.moved > 2 ? "moving" : "ready";
     }
     // An order that cannot be carried out says why, once: nobody under it can get anywhere.
     for (const order of run.orders) {

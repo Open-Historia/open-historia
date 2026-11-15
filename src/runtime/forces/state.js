@@ -29,7 +29,7 @@
 //   army       the id of the army it is in, or ""
 //   order      the id of the order it is under, or ""
 //   state      what it was doing when the engine last ran: ready, moving,
-//              fighting, falling-back, cut-off
+//              fighting, falling-back, cut-off, at-sea
 //   dry        the days it has had no supply at all
 //
 // An order is given to formations by whoever commands them: the player in the
@@ -53,7 +53,7 @@ export const FORCES_VERSION = 1;
 export const ORDER_KINDS = Object.freeze(["move", "take", "attack", "hold", "dig", "man", "withdraw"]);
 export const ORDER_STATES = Object.freeze(["standing", "under-way", "done", "stopped"]);
 export const ORDER_GIVERS = Object.freeze(["player", "staff", "story"]);
-export const FORMATION_STATES = Object.freeze(["ready", "moving", "fighting", "falling-back", "cut-off"]);
+export const FORMATION_STATES = Object.freeze(["ready", "moving", "fighting", "falling-back", "cut-off", "at-sea"]);
 // Closed orders are kept this long for the war room to show what became of them.
 export const CLOSED_ORDERS_KEPT = 60;
 const ORDER_UNITS_MOST = 600;

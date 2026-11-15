@@ -33,6 +33,8 @@ export const ADVANCE_KM = Object.freeze({
 });
 // By rail, along a supply line its own country has laid, with no enemy near. None before the railway.
 export const RAIL_KM = Object.freeze([0, 0, 300, 500]);
+// By sea, harbour to harbour: galleys and coasters, sail, steam, sealift. Loading and landing are in the figure.
+export const SEALIFT_KM = Object.freeze([110, 170, 400, 650]);
 // A forced march: this much faster, and it tires and eats this much more.
 export const FORCED_PACE = 1.3;
 export const FORCED_COST = 1.5;
