@@ -248,9 +248,10 @@ const ForcesLayers = () => {
         return null;
       }
     };
-    // (It closes in where the player sees it: it waits while the loading cover or the vault door is over the map,
-    // or the page is hidden, and begins as the map comes into view. A wait past WAIT_MOST_MS lets it go.)
-    const covered = () => document.hidden || Boolean(document.querySelector(".oh-loading-screen, [data-oh-vault]"));
+    // (It closes in where the player sees it: it waits while the loading cover, the vault door or the notice of an
+    // update is over the map, or the page is hidden, and begins as the map comes into view. A wait past
+    // FILLING_WAIT_MOST_MS lets it go.)
+    const covered = () => document.hidden || Boolean(document.querySelector(".oh-loading-screen, [data-oh-vault], .ohr-root, .oh-upd-anim"));
     const asked = performance.now();
     let started = -1;
     let frame = 0;
