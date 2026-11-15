@@ -1,0 +1,268 @@
+// Run: node --test src/runtime/forces/ground.test.js
+import test from "node:test";
+import assert from "node:assert/strict";
+import { samplesOf } from "./atlas.js";
+import { CONTACT_KM, FINISH_SHARE, MOP_UP_DAYS, STOCK_DAYS, TAKE_KM } from "./constants.js";
+import { kmBetween } from "./globe.js";
+import { createGround } from "./ground.js";
+import { holdersOf } from "./parties.js";
+import { war, worldOf } from "./testKit.js";
+
+const legend = { A: "Aland", B: "Borduria", N: "Neutralia" };
+const atWar = [war("Aland", "Borduria")];
+const troopOf = (run, formation) => run.troops.find((troop) => troop.id === formation.id);
+const steps = (run, days) => {
+  for (let day = 0; day < days; day += 1) run.step();
+};
+const share = (run, region, name) => run.ground.sharesOf(region).get(name.toLowerCase())?.share ?? 0;
+
+test("the ground itself: a place is held by the newest band over it, else by its region's holder in the records", () => {
+  const kit = worldOf({ layout: ["AB"], legend, step: 2 });
+  const holders = holdersOf(kit.atlas, kit.input());
+  const ground = createGround(kit.atlas, holders);
+  const region = kit.region(0, 1);
+  const [lng, lat] = kit.place(0, 1);
+  assert.equal(ground.holderAt(lng, lat), "Borduria");
+  assert.equal(ground.holderAt(10, 10), "", "the sea is nobody's");
+  assert.equal(ground.has(region), false);
+  // Aland takes a band 20 km to each side of a way through the middle of the region.
+  ground.claim("Aland", [lng - 0.5, lat], [lng + 0.5, lat], 20, [region]);
+  assert.equal(ground.holderAt(lng, lat), "Aland");
+  assert.equal(ground.holderAt(lng, lat + 0.1), "Aland", "eleven kilometres off its middle line is inside it");
+  assert.equal(ground.holderAt(lng, lat + 0.3), "Borduria", "thirty-three is not");
+  assert.equal(ground.holderAt(lng + 0.7, lat), "Aland", "round its end as far as it is broad");
+  assert.equal(ground.holderAt(lng + 0.9, lat), "Borduria");
+  // How much of the region each holds is measured at places spread through it, and adds up to all of it.
+  const shares = ground.sharesOf(region);
+  const aland = shares.get("aland").share;
+  assert.ok(aland > 0.1 && aland < 0.4, `${aland}`);
+  assert.ok(Math.abs(aland + shares.get("borduria").share - 1) < 1e-9);
+  assert.ok(samplesOf(kit.atlas, region).length >= 48);
+  // Borduria takes part of it back: the newer band holds where the two overlap.
+  ground.tick();
+  ground.claim("Borduria", [lng, lat - 0.3], [lng, lat + 0.3], 10, [region]);
+  assert.equal(ground.holderAt(lng, lat), "Borduria");
+  assert.equal(ground.holderAt(lng - 0.4, lat), "Aland");
+  // A band wholly under a newer one is let go; its own holder's band on untouched ground is never kept.
+  ground.claim("Aland", [lng - 0.5, lat], [lng + 0.5, lat], 60, [region]);
+  assert.equal(ground.write().claims[kit.id(0, 1)].length, 1);
+  ground.claim("Aland", kit.place(0, 0), kit.place(0, 0), 20, [kit.region(0, 0)]);
+  assert.equal(ground.has(kit.region(0, 0)), false);
+  // Kept by a world and read again, it is the same ground.
+  const kept = ground.write();
+  assert.equal(kept.clock, 1);
+  const again = createGround(kit.atlas, holders, JSON.parse(JSON.stringify(kept)));
+  assert.equal(again.holderAt(lng, lat), "Aland");
+  assert.deepEqual(again.write(), kept);
+  // Let go, the region is its holder's in the records again, all of it.
+  ground.drop(region);
+  assert.equal(ground.holderAt(lng, lat), "Borduria");
+});
+
+test("a border moves with the troops, inside a region: what they have covered is theirs and the rest is not", () => {
+  // Borduria's first region is some 140 km across.
+  const kit = worldOf({ layout: ["ABB"], legend, step: 2, wars: atWar });
+  const troop = kit.stand("Aland", 0, 0, { east: 0.45 });
+  kit.order({ owner: "Aland", kind: "take", units: [troop.id], to: kit.place(0, 1, 0.3) });
+  const run = kit.begin();
+  steps(run, 6);
+  const region = kit.region(0, 1);
+  const here = troopOf(run, troop);
+  assert.equal(run.holders.holder(region), "Borduria", "in the world's records the region is still Borduria's");
+  assert.equal(run.flips.length, 0);
+  assert.equal(run.ground.holderAt(here.lng, here.lat), "Aland", "the ground it stands on is its own");
+  const border = kit.place(0, 1, -0.5);
+  assert.equal(run.ground.holderAt((border[0] + here.lng) / 2, here.lat), "Aland", "and so is the way it came");
+  assert.equal(run.ground.holderAt(...kit.place(0, 1, 0.45)), "Borduria", "the far side of the region it has not reached is not");
+  assert.equal(run.ground.holderAt(here.lng, here.lat + 0.6), "Borduria", "nor is ground sixty kilometres off its way");
+  const taken = share(run, region, "Aland");
+  assert.ok(taken > 0.03 && taken < 0.6, `it holds part of the region (${taken})`);
+  // The world keeps it.
+  const kept = run.result().forces;
+  assert.ok(kept.claims[kit.id(0, 1)].length > 0);
+  assert.equal(kept.clock, 6);
+  // And a turn later it goes on from there: the border is where it was left.
+  kit.forces = kept;
+  const next = kit.begin();
+  assert.equal(next.ground.holderAt((border[0] + here.lng) / 2, here.lat), "Aland");
+  assert.equal(next.ground.clock(), 6);
+});
+
+test("a town is taken the day the ground it stands on is, not when its region is finished", () => {
+  const kit = worldOf({ layout: ["ABB"], legend, step: 2, wars: atWar, cities: [] });
+  const town = kit.place(0, 1, -0.2);
+  const cities = [{ name: "Mid", lng: town[0], lat: town[1], population: 90000 }, { name: "Far", lng: kit.place(0, 1, 0.4)[0], lat: kit.place(0, 1, 0.4)[1], population: 50000 }];
+  const troop = kit.stand("Aland", 0, 0, { east: 0.45 });
+  kit.order({ owner: "Aland", kind: "take", units: [troop.id], to: town });
+  const run = kit.begin({ cities });
+  steps(run, 12);
+  assert.deepEqual(run.captures.map((capture) => [capture.town, capture.from, capture.to]), [["Mid", "Borduria", "Aland"]]);
+  assert.equal(run.holders.holder(kit.region(0, 1)), "Borduria", "its region is not finished");
+  assert.equal(run.flips.length, 0);
+  assert.ok(run.log.some((entry) => entry.k === "town" && entry.town === "Mid"));
+  assert.ok(!run.captures.some((capture) => capture.town === "Far"));
+});
+
+test("two formations advancing abreast leave no strip between them", () => {
+  const taken = (count) => {
+    const kit = worldOf({ layout: ["ABB"], legend, step: 2, wars: atWar });
+    // Thirty-odd kilometres apart, north and south of the middle parallel.
+    const troops = [0.08, -0.08].slice(0, count).map((north) => kit.stand("Aland", 0, 0, { east: 0.45, north }));
+    troops.forEach((troop, index) => kit.order({ owner: "Aland", kind: "take", units: [troop.id], to: kit.place(0, 1, 0.3, index === 0 ? 0.08 : -0.08) }));
+    const run = kit.begin();
+    steps(run, 6);
+    const here = troopOf(run, troops[0]);
+    return run.ground.holderAt(here.lng - 0.2, kit.place(0, 1)[1]);
+  };
+  assert.equal(taken(2), "Aland", "the ground between their two ways is taken");
+  assert.equal(taken(1), "Borduria", "one alone, as far off its way, takes nothing there");
+});
+
+test("in contact with the enemy a formation holds only half way to him", () => {
+  const kit = worldOf({ layout: ["ABB"], legend, step: 2, wars: atWar });
+  const defender = kit.stand("Borduria", 0, 1, { east: -0.2 });
+  kit.order({ owner: "Borduria", kind: "hold", units: [defender.id] });
+  const troop = kit.stand("Aland", 0, 0, { east: 0.45 });
+  kit.order({ owner: "Aland", kind: "take", units: [troop.id], regions: [kit.id(0, 1)] });
+  const run = kit.begin();
+  steps(run, 14);
+  const here = troopOf(run, troop);
+  const there = troopOf(run, defender);
+  const apart = kmBetween(here.lng, here.lat, there.lng, there.lat);
+  assert.ok(apart <= CONTACT_KM[2] + 1, `they are in contact (${apart} km)`);
+  assert.equal(run.ground.holderAt(here.lng, here.lat), "Aland");
+  assert.equal(run.ground.holderAt(there.lng, there.lat), "Borduria", "the ground the defender stands on is still his");
+  assert.equal(run.ground.holderAt(here.lng + (there.lng - here.lng) * 0.8, here.lat), "Borduria");
+  assert.equal(run.holders.holder(kit.region(0, 1)), "Borduria");
+});
+
+test("a region is handed over when its taker holds nearly all of it and nobody of the enemy's stands in it", () => {
+  const finished = (defended) => {
+    const kit = worldOf({ layout: ["ABB"], legend, wars: atWar });
+    const troops = [0.2, -0.2].map((north) => kit.stand("Aland", 0, 0, { north }));
+    kit.order({ owner: "Aland", kind: "take", units: troops.map((troop) => troop.id), regions: [kit.id(0, 1)] });
+    // A garrison that cannot move or be driven off stands in a corner of it, told to stand to the last.
+    const garrison = defended ? kit.stand("Borduria", 0, 1, { east: 0.4, north: 0.4, kind: "garrison" }) : null;
+    if (garrison) kit.order({ owner: "Borduria", kind: "hold", units: [garrison.id], stand: true });
+    const run = kit.begin();
+    let day = -1;
+    for (let at = 0; at < 20 && day < 0; at += 1) {
+      run.step();
+      if (run.holders.holder(kit.region(0, 1)) === "Aland") day = at;
+    }
+    return { run, day, kit };
+  };
+  const empty = finished(false);
+  assert.ok(empty.day >= 0, "with nobody in it, it is handed over");
+  assert.deepEqual(empty.run.flips.map((flip) => [flip.kind, flip.from, flip.to, flip.how]), [["control", "Borduria", "Aland", "taken"]]);
+  assert.equal(empty.run.ground.has(empty.kit.region(0, 1)), false, "and its bands are let go: all of it is Aland's in the records");
+  const held = finished(true);
+  if (held.day < 0) {
+    // While the garrison stands, the region is not handed over however much of it is taken.
+    assert.ok(share(held.run, held.kit.region(0, 1), "Aland") < 1);
+    assert.equal(held.run.holders.holder(held.kit.region(0, 1)), "Borduria");
+  } else assert.ok(held.run.troops.every((troop) => troop.owner !== "Borduria" || troop.gone || troop.out), "it fell only once the garrison was beaten");
+  assert.ok(FINISH_SHARE < 1);
+});
+
+test("ground is taken back by covering it again, and forgotten once the enemy is driven off it", () => {
+  const kit = worldOf({ layout: ["ABB"], legend, step: 2, wars: atWar });
+  const raider = kit.stand("Aland", 0, 0, { east: 0.45 });
+  kit.order({ owner: "Aland", kind: "take", units: [raider.id], to: kit.place(0, 1, -0.2) });
+  const home = kit.stand("Borduria", 0, 2);
+  const region = kit.region(0, 1);
+  const run = kit.begin({
+    onDay: (current, day) => {
+      if (day !== 8) return;
+      // Aland's formation goes home, and Borduria's is sent to take its own region back.
+      current.give({ owner: "Aland", kind: "withdraw", units: [raider.id], to: kit.place(0, 0) });
+      current.give({ owner: "Borduria", kind: "take", units: [home.id], regions: [kit.id(0, 1)] });
+    },
+  });
+  steps(run, 8);
+  const lost = share(run, region, "Aland");
+  assert.ok(lost > 0.03, `Aland holds some of it (${lost})`);
+  let cleared = -1;
+  for (let day = 8; day < 70 && cleared < 0; day += 1) {
+    run.step();
+    if (!run.ground.has(region)) cleared = day;
+  }
+  assert.ok(cleared > 8, "Borduria's troops covered it again and the region is whole");
+  run.step();
+  assert.equal(run.holders.holder(region), "Borduria");
+  assert.equal(run.flips.length, 0, "it never changed hands in the records");
+  assert.equal(share(run, region, "Borduria"), 1);
+  assert.equal(run.orders.find((order) => order.owner === "Borduria" && order.kind === "take").state, "done");
+});
+
+test("supply comes over ground its side holds: taking the ground behind a spearhead cuts it off", () => {
+  const kit = worldOf({ layout: ["ABB"], legend, step: 2, wars: atWar });
+  const spear = kit.stand("Aland", 0, 0, { east: 0.45 });
+  kit.order({ owner: "Aland", kind: "take", units: [spear.id], to: kit.place(0, 1, 0.3) });
+  // Borduria's formation waits north of the way the spearhead will take, well clear of it.
+  const cutter = kit.stand("Borduria", 0, 1, { east: -0.3, north: 0.42 });
+  const run = kit.begin({
+    onDay: (current, day) => {
+      // Once it has gone by, the ground behind it is taken: across its way, from north to south.
+      if (day === 14) current.give({ owner: "Borduria", kind: "take", units: [cutter.id], to: kit.place(0, 1, -0.3, -0.42) });
+    },
+  });
+  steps(run, 14);
+  const before = troopOf(run, spear);
+  assert.ok(before.feed > 0.3, `while the ground behind it is its own it is supplied (${before.feed})`);
+  assert.ok(before.lng > kit.place(0, 1, -0.1)[0], "it is well into the region");
+  steps(run, 16);
+  const after = troopOf(run, spear);
+  assert.equal(run.ground.holderAt(...kit.place(0, 1, -0.3)), "Borduria", "the ground behind it has been taken back");
+  assert.equal(after.feed, 0, "and nothing reaches it");
+  assert.ok(after.stock < STOCK_DAYS[2], "it is living on what it carries");
+});
+
+test("troops sent to fight without taking ground are supplied close to their own ground, and not deep beyond it", () => {
+  const kit = worldOf({ layout: ["ABB"], legend, step: 2, wars: atWar });
+  const near = kit.stand("Aland", 0, 0, { east: 0.45 });
+  kit.order({ owner: "Aland", kind: "move", units: [near.id], to: kit.place(0, 1, -0.4) });
+  const deep = kit.stand("Aland", 0, 0, { east: 0.45, north: 0.2 });
+  kit.order({ owner: "Aland", kind: "move", units: [deep.id], to: kit.place(0, 1, 0.3, 0.2) });
+  const run = kit.begin();
+  steps(run, 25);
+  assert.ok(troopOf(run, near).feed > 0, "fourteen kilometres over the border it is still reached");
+  assert.equal(troopOf(run, near).stock, STOCK_DAYS[2]);
+  assert.equal(troopOf(run, deep).feed, 0, "a hundred kilometres in, on ground nobody has taken, it is not");
+  assert.ok(troopOf(run, deep).stock < STOCK_DAYS[2] / 2);
+  assert.deepEqual(run.result().forces.claims, {}, "and neither took anything: they were only told to move");
+});
+
+test("a base in a country that gives leave is fed by its host; with no leave it is not", () => {
+  const based = (access) => {
+    const kit = worldOf({ layout: ["ANN"], legend, step: 2, access });
+    const guest = kit.stand("Aland", 0, 2, { stock: 4 });
+    const run = kit.begin();
+    steps(run, 12);
+    return troopOf(run, guest);
+  };
+  assert.equal(based((owner, host) => owner === "Aland" && host === "Neutralia").stock, STOCK_DAYS[2]);
+  assert.equal(based(null).stock, 0);
+});
+
+test("a region cut off from its holder's country, with none of its troops in it, falls", () => {
+  // Borduria's land in the west, and one region of it far off with Aland's ground all round it.
+  const kit = worldOf({ layout: ["BBAAA", "BBABA", "BBAAA"], legend, wars: atWar });
+  const pocket = kit.region(1, 3);
+  const run = kit.begin();
+  steps(run, MOP_UP_DAYS - 1);
+  assert.equal(run.holders.holder(pocket), "Borduria");
+  run.step();
+  assert.equal(run.holders.holder(pocket), "Aland");
+  assert.deepEqual(run.flips.map((flip) => [flip.regionId, flip.from, flip.to, flip.how]), [[kit.id(1, 3), "Borduria", "Aland", "fell"]]);
+  // With a formation of its own standing in it, it does not fall: it is a pocket, and holds while its troops do.
+  const held = worldOf({ layout: ["BBAAA", "BBABA", "BBAAA"], legend, wars: atWar });
+  const garrison = held.stand("Borduria", 1, 3);
+  const standing = held.begin();
+  steps(standing, MOP_UP_DAYS + 3);
+  assert.equal(standing.holders.holder(held.region(1, 3)), "Borduria");
+  assert.equal(troopOf(standing, garrison).feed, 0, "though nothing reaches its troops there");
+  // The rest of Borduria, joined to itself, is in no danger of it.
+  assert.equal(run.holders.holder(kit.region(0, 0)), "Borduria");
+  assert.ok(TAKE_KM[2] > 0);
+});

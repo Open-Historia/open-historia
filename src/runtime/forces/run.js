@@ -20,7 +20,8 @@
 //   4. orders become tasks     each formation learns what it is to do today (tasks.js)
 //   5. marching                everybody moves, and halts at the enemy and at fortified lines (march.js)
 //   6. fighting                those in contact fight; lines assaulted wear (combat.js, works.js)
-//   7. taking ground           regions their takers have cleared and occupied change hands (ground.js)
+//   7. taking ground           formations ordered to take ground make their own what they covered today; towns
+//                              on it are taken, regions finished or cut off are handed over (taking.js, ground.js)
 //   8. the evening             digging in, rest, replacements, the day's supply used, the broken rally
 //
 // Its result is the forces as they now stand, the regions that changed hands,
@@ -29,14 +30,16 @@
 //
 // Pure, and runs in bare node.
 
-import { FULL_STRENGTH, GONE_AT, MEN_PER_FORMATION, RALLY_AT, RALLY_DAYS, REPLACE_PER_DAY, REST_PER_DAY, STOCK_DAYS, STRETCH_KM, TIRED_PER_MARCH, FORCED_COST } from "./constants.js";
+import { CONTACT_KM, FULL_STRENGTH, GONE_AT, MEN_PER_FORMATION, RALLY_AT, RALLY_DAYS, REPLACE_PER_DAY, REST_PER_DAY, STOCK_DAYS, STRETCH_KM, TIRED_PER_MARCH, FORCED_COST } from "./constants.js";
 import { fightDay } from "./combat.js";
-import { occupy } from "./ground.js";
+import { kmBetween } from "./globe.js";
+import { createGround } from "./ground.js";
 import { markDanger, moveTroops } from "./march.js";
 import { calledUp, kindsOf, stationPlace, stationsOf } from "./muster.js";
 import { holdersOf, nameKey, relationsOf } from "./parties.js";
 import { FORCES_VERSION, formationRecord, normalizeForces, orderRecord } from "./state.js";
 import { consume, feedTroops, readLevels, writeLevels } from "./supply.js";
+import { claimGround, settleGround } from "./taking.js";
 import { assignTasks } from "./tasks.js";
 import { dug, manLines, placeOnLine, readLines, writeLines } from "./works.js";
 
@@ -116,7 +119,9 @@ export const createForcesRun = (input = {}) => {
     level: readLevels(atlas, stored.lines),
     lines: readLines(input.fortifications, atlas.measure),
     terrain: terrainOf(atlas, input.terrainAreas),
-    taking: new Map(),
+    cutOff: new Map(),
+    captures: [],
+    openPlaces: new Map(),
     networks: new Map(),
     networksStale: false,
     railheads: new Map(),
@@ -158,10 +163,25 @@ export const createForcesRun = (input = {}) => {
   run.townsOf = (region) => (towns.get(region) ?? []).slice(0, 3).map((town) => town.name);
   run.capitalIn = (region) => (towns.get(region) ?? []).some((town) => town.capital);
 
-  for (const [id, progress] of Object.entries(stored.taking)) {
-    const region = atlas.indexOf.get(id);
-    if (region !== undefined) run.taking.set(region, { by: progress.by, share: progress.share, pressed: -1 });
-  }
+  // The ground: who holds each region in the records, with what has been taken inside them (ground.js).
+  run.ground = createGround(atlas, run.holders, { clock: stored.clock, claims: stored.claims });
+  // Each town with who holds the ground it stands on, to tell the day that changes.
+  for (const [region, found] of towns) for (const town of found) town.holder = run.ground.holderAt(town.lng, town.lat, region);
+  run.townsIn = (region) => towns.get(region) ?? [];
+  // The region a country's capital is in: the town the game names, else one marked a capital on its lawful land. -1 where none is known.
+  const seats = new Map();
+  run.capitalRegionOf = (name) => {
+    const key = nameKey(name);
+    if (seats.has(key)) return seats.get(key);
+    const said = typeof input.capitalOf === "function" ? nameKey(input.capitalOf(name)) : "";
+    let seat = -1;
+    for (const [region, found] of towns) {
+      if (seat >= 0) break;
+      if (found.some((town) => (said ? nameKey(town.name) === said : town.capital && nameKey(run.holders.sovereign(region)) === key))) seat = region;
+    }
+    seats.set(key, seat);
+    return seat;
+  };
 
   // A line still being built stands from the day it is done.
   const daysSince = typeof input.daysSince === "function" ? input.daysSince : null;
@@ -172,6 +192,14 @@ export const createForcesRun = (input = {}) => {
   }));
   run.standing = (line) => run.day >= readyOn.get(line);
   run.stretchPlace = (line, stretch) => placeOnLine(line, (stretch + 0.5) * STRETCH_KM, atlas.measure);
+  run.stretchRegion = (line, stretch) => {
+    if (!line.regions) line.regions = new Int32Array(line.count).fill(-2);
+    if (line.regions[stretch] === -2) {
+      const place = run.stretchPlace(line, stretch);
+      line.regions[stretch] = atlas.regionAt(place[0], place[1]);
+    }
+    return line.regions[stretch];
+  };
 
   const qualityOf = typeof input.qualityOf === "function" ? input.qualityOf : () => 1;
   const figuresOf = typeof input.figuresOf === "function" ? input.figuresOf : () => ORDINARY;
@@ -200,6 +228,10 @@ export const createForcesRun = (input = {}) => {
       routeGoal: null,
       leg: 0,
       refuge: null,
+      sweepGoal: null,
+      fromLng: formation.lng,
+      fromLat: formation.lat,
+      fromRegion: -1,
       wall: null,
       line: null,
       lineLevel: 0,
@@ -279,7 +311,10 @@ export const createForcesRun = (input = {}) => {
     if (nameKey(run.holders.holder(region)) === nameKey(before)) return;
     // (Handed over, not fought for: where it goes to one who was beside its old holder the line stands.)
     if (!run.relations.together(before, run.holders.holder(region))) run.level[region] = 0;
-    run.taking.delete(region);
+    // (The records say whose it is now: what troops had taken of it is let go.)
+    run.ground.drop(region);
+    run.ground.touch(region);
+    run.cutOff.delete(region);
     run.networksStale = true;
   };
 
@@ -358,6 +393,17 @@ export const createForcesRun = (input = {}) => {
     ledger(run.losses, troop).strength += lost;
     // With no supply reaching it and nowhere to go it is made prisoner; else it is destroyed in the field.
     if (troop.strength <= GONE_AT) run.finish(troop, troop.feed > 0 ? "destroyed" : "surrendered");
+  };
+  // Whether an enemy formation is at hand: within three times the distance of contact.
+  run.enemyNear = (troop) => {
+    if (troop.region < 0) return false;
+    const reach = 3 * CONTACT_KM[era];
+    for (const region of atlas.regionsNear(troop.lng, troop.lat, reach)) {
+      for (const other of run.byRegion.get(region) ?? []) {
+        if (!other.gone && run.relations.hostile(troop.owner, other.owner) && kmBetween(troop.lng, troop.lat, other.lng, other.lat, atlas.measure) <= reach) return true;
+      }
+    }
+    return false;
   };
   // A formation is no more: destroyed, or surrendered. What was left of it is lost with it.
   run.finish = (troop, fate) => {
@@ -470,8 +516,10 @@ export const createForcesRun = (input = {}) => {
     index();
     manLines(run.lines, run.troops, { friendly: run.relations.together, standing: run.standing, measure: atlas.measure });
     fightDay(run);
-    occupy(run);
+    claimGround(run);
+    settleGround(run);
     evening();
+    run.ground.tick();
     run.day += 1;
   };
 
@@ -488,13 +536,13 @@ export const createForcesRun = (input = {}) => {
       stock: troop.stock,
       tired: troop.tired,
       works: troop.works,
+      spread: troop.spread,
       army: troop.army,
       order: troop.orderId,
       state: troop.state,
       dry: troop.dry,
     })).filter(Boolean);
-    const taking = {};
-    for (const [region, progress] of run.taking) taking[atlas.regions[region].id] = { by: progress.by, share: Math.round(progress.share * 1000) / 1000 };
+    const kept = run.ground.write();
     const forces = normalizeForces({
       v: FORCES_VERSION,
       next: run.next,
@@ -502,7 +550,8 @@ export const createForcesRun = (input = {}) => {
       armies: run.armies,
       orders: run.orders.map(({ troops: _troops, ...order }) => order),
       lines: writeLevels(atlas, run.level),
-      taking,
+      clock: kept.clock,
+      claims: kept.claims,
       callups: run.callups.map(({ began: _began, ...callup }) => callup),
     });
     const losses = [...run.losses.values()].map((entry) => ({ owner: entry.owner, strength: Math.round(entry.strength * 100) / 100, men: Math.round((entry.strength / FULL_STRENGTH) * MEN_PER_FORMATION[era]), destroyed: entry.destroyed, surrendered: entry.surrendered }));
@@ -510,6 +559,7 @@ export const createForcesRun = (input = {}) => {
       days: run.day,
       forces,
       flips: run.flips,
+      captures: run.captures,
       founded: run.founded,
       log: run.log,
       incidents: run.incidents,

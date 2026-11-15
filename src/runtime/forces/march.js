@@ -72,21 +72,44 @@ export const mayStand = (run, troop, region) => {
 
 const tiredFactor = (troop) => 1 - (1 - TIRED_LEAST) * troop.tired;
 
+// How far ahead of a formation, along its way to a place in the region it is in, the ground is its own
+// side's: 0 where it stands on ground that is not, Infinity where nothing of the region has been taken and
+// the region is its side's. Asked a few kilometres at a time, as far as `most`.
+const AHEAD_STEP_KM = 4;
+const ownAhead = (run, troop, region, end, most) => {
+  const { ground, relations, atlas } = run;
+  if (!relations.together(troop.owner, ground.holderAt(troop.lng, troop.lat, region))) return 0;
+  if (!ground.has(region)) return Infinity;
+  const left = kmBetween(troop.lng, troop.lat, end[0], end[1], atlas.measure);
+  const far = Math.min(left, most);
+  let km = 0;
+  while (km < far) {
+    const next = Math.min(far, km + AHEAD_STEP_KM);
+    const [lng, lat] = pointBetween(troop.lng, troop.lat, end[0], end[1], left > 0 ? next / left : 1, atlas.measure);
+    if (!relations.together(troop.owner, ground.holderAt(lng, lat, region))) break;
+    km = next;
+  }
+  return km;
+};
+
 // How many kilometres a day a formation makes in a region today (-1 is a strait's crossing).
-export const paceIn = (run, troop, region) => {
+//   own   in the region it stands in: how far ahead of it the ground is its side's (ownAhead); -1 where not asked
+export const paceIn = (run, troop, region, own = -1) => {
   const { era, holders, relations, level } = run;
   const kind = Object.hasOwn(MARCH_KM, troop.kind) ? troop.kind : "infantry";
   let base;
   if (region === SEA_LEG) return SEALIFT_KM[era];
   if (region < 0) base = ADVANCE_KM[kind][era];
   else {
-    const friendly = relations.together(troop.owner, holders.holder(region));
+    // Whose the ground it goes over is: where it stands and just ahead of it, the ground itself says
+    // (ground.js); in a region farther along its way, the region's holder in the records.
+    const friendly = own >= 0 ? own > 1 : relations.together(troop.owner, region === troop.region ? run.ground.holderAt(troop.lng, troop.lat, region) : holders.holder(region));
     const danger = run.danger.get(troop.key)?.[region] === 1;
     if (!friendly || danger) {
       // No supply left: back and sideways, never forward onto the enemy's ground.
       if (!friendly && troop.stock <= 0 && troop.task.kind !== "back") return 0;
       base = ADVANCE_KM[kind][era];
-    } else if (RAIL_KM[era] > 0 && level[region] >= 1 && ADVANCE_KM[kind][era] > 0) base = RAIL_KM[era];
+    } else if (RAIL_KM[era] > 0 && level[region] >= 1 && ADVANCE_KM[kind][era] > 0 && relations.together(troop.owner, holders.holder(region))) base = RAIL_KM[era];
     else base = MARCH_KM[kind][era];
   }
   const forced = troop.task.forced && base !== RAIL_KM[era] ? FORCED_PACE : 1;
@@ -245,14 +268,17 @@ const marchOne = (run, troop) => {
   troop.wall = null;
   while (share > 1e-6 && troop.leg + 1 < route.points.length) {
     const region = route.regions[troop.leg];
-    const pace = paceIn(run, troop, region);
+    const end = route.points[troop.leg + 1];
+    const left = kmBetween(troop.lng, troop.lat, end[0], end[1], measure);
+    // On ground its side holds it goes at the road's pace, as far as that ground reaches ahead of it; past
+    // its edge, at an advance's.
+    const own = region >= 0 && region === troop.region ? ownAhead(run, troop, region, end, left) : -1;
+    const pace = paceIn(run, troop, region, own);
     if (!(pace > 0)) {
       if (region >= 0 && troop.stock <= 0) troop.stuck = "it has no supply left to go forward on";
       break;
     }
-    const end = route.points[troop.leg + 1];
-    const left = kmBetween(troop.lng, troop.lat, end[0], end[1], measure);
-    const reach = Math.min(left, pace * share);
+    const reach = Math.min(left, pace * share, own > 1 ? own : Infinity);
     const watch = region >= 0 && !leaving && run.danger.get(troop.key)?.[region] === 1;
     // Watching for the enemy it goes a little at a time; with nobody about, and at sea, the day's stretch in one.
     const pieces = region !== SEA_LEG && (watch || run.lines.length > 0) ? Math.max(1, Math.ceil(reach / step)) : 1;
@@ -305,6 +331,10 @@ export const moveTroops = (run) => {
   for (const troop of run.troops) {
     if (troop.gone) continue;
     troop.moved = 0;
+    // (Where its day began: the ground it takes today is along the way from there. taking.js)
+    troop.fromLng = troop.lng;
+    troop.fromLat = troop.lat;
+    troop.fromRegion = troop.region;
     marchOne(run, troop);
   }
 };

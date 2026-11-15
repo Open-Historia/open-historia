@@ -86,13 +86,34 @@ export const KIND_DEFENCE = Object.freeze({ infantry: 1, armor: 1.1, artillery: 
 export const REPLACE_PER_DAY = 0.8;
 
 // ---- taking ground ---------------------------------------------------------------------
-// The square kilometres one full formation ordered to take a region makes its
-// own in a day, once nobody stands against it there.
+// Ground follows the troops. A formation ordered to take ground makes its own
+// the ground it covers: a band along the way it advances, this many kilometres
+// to each side of it at full strength...
+export const TAKE_KM = Object.freeze([6, 8, 12, 18]);
+// ...wider toward the next formation taking beside it, so that two advancing
+// abreast leave no strip between them, up to this many times as wide...
+export const TAKE_WIDEN = 2.5;
+// ...and where it stands, a patch round it that grows by this many square
+// kilometres a day (by its kind and strength), out to this far at most.
 export const SWEEP_KM2 = Object.freeze([400, 800, 2000, 4000]);
 export const SWEEP_BY_KIND = Object.freeze({ infantry: 1, armor: 2, artillery: 0.5, garrison: 0.5 });
-// A region is never taken in less than this many days, and an occupation nobody presses is lost at this share a day.
-export const TAKE_DAYS_LEAST = 1;
-export const TAKE_LAPSE_PER_DAY = 0.25;
+export const TAKE_SPREAD_MOST_KM = Object.freeze([25, 35, 50, 70]);
+// A region is a unit of the world's records, not of the fighting. It is
+// handed over in them when its taker holds this share of it and nobody of the
+// enemy's stands in it: the rest of it falls...
+export const FINISH_SHARE = 0.85;
+// ...or when it is cut off from its holder's country, with none of its troops
+// in it, for this many days...
+export const MOP_UP_DAYS = 5;
+// ...and ground an enemy took of a region is forgotten when he holds no more than this share of it.
+export const CLEAR_SHARE = 0.02;
+// How much of a region each holder has is measured at places spread through
+// it: one to this many square kilometres, no fewer and no more than these.
+export const SAMPLE_KM2 = 120;
+export const SAMPLES_LEAST = 24;
+export const SAMPLES_MOST = 300;
+// The most bands of taken ground kept for one region (the oldest are let go past it).
+export const CLAIMS_PER_REGION_MOST = 1500;
 
 // ---- supply ----------------------------------------------------------------------------
 // The days of supply a formation carries, what a day costs it, and how fast it
@@ -111,6 +132,9 @@ export const HOME_RELINK = 2;
 export const LINE_WORKS_AT = 0.5;
 // How far carts and lorries carry from the end of the line to the troops.
 export const HAUL_KM = Object.freeze([50, 80, 200, 350]);
+// A formation standing on ground its side does not hold (one sent to attack, or only to move) is still
+// reached from ground its side does hold when that is no farther off than this. Past it, it lives on its stock.
+export const FORWARD_KM = Object.freeze([20, 25, 40, 60]);
 // A line delivers in full this far from its source, falling to SUPPLY_LEAST at SUPPLY_FAR times as far.
 export const SUPPLY_FULL_KM = Object.freeze([150, 250, 500, 800]);
 export const SUPPLY_FAR = 3;

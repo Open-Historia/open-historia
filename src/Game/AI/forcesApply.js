@@ -202,7 +202,7 @@ export const applyTurnForces = async ({ baseGame = {}, baseWorld = {}, campaignI
     const span = forcesSpan({ fromDate, toDate, requestedDays, events: told });
     const wars = list(warsAfter ?? baseWorld?.wars);
     const warOf = (from, to) => wars.find((war) => clean(war?.status) !== "ended" && [[war.sideA, war.sideB], [war.sideB, war.sideA]].some(([one, other]) => list(one).some((name) => fold(name) === fold(from)) && list(other).some((name) => fold(name) === fold(to))))?.id ?? "";
-    const attached = forcesOnEvents(told, result.flips, { dayOf: span.dayOf, players: setting.players, warOf });
+    const attached = forcesOnEvents(told, result.flips, { dayOf: span.dayOf, players: setting.players, warOf, captures: result.captures });
     const line = `${result.forces.formations.length} formations under arms; ${result.flips.length} regions changed hands and ${result.battles.length} fights were fought over ${result.days} days (${Date.now() - startedAt} ms).`;
     console.info(`[OH forces] ${line}`);
     logDebugEvent("turn", `Forces: ${line}`, { flips: result.flips.length, reports: attached.reports.length, incidents: result.incidents.length }, { verbose: true });
@@ -244,10 +244,12 @@ export const forcesLiveBlock = (forecast, { world = {}, atlas = null, cities = [
   const { result } = forecast;
   const lines = [
     "[Forces]",
-    `The land war is fought by the game itself, on the map: every country's army is its formations, which move, fight and take ground only as they are ordered, and a region changes hands only when troops sent to take it have cleared and occupied it. The days from ${forecast.fromDate} to ${forecast.toDate} have ALREADY been fought, as below. Tell them as they went. Hand no region over for fighting and move no army yourself: write regionControlOps only for what is agreed or decreed (a treaty, an annexation, a cession).`,
+    `The land war is fought by the game itself, on the map: every country's army is its formations, which move, fight and take ground only as they are ordered. Ground is taken where troops ordered to take it go, so a border runs wherever they have pushed it, inside a region as readily as between two, and a town is taken the day the ground it stands on is. The days from ${forecast.fromDate} to ${forecast.toDate} have ALREADY been fought, as below. Tell them as they went. Hand no region over for fighting and move no army yourself: write regionControlOps only for what is agreed or decreed (a treaty, an annexation, a cession).`,
   ];
-  if (result.flips.length > 0) lines.push(`Regions that changed hands: ${some(result.flips, (flip) => `${flip.date} ${flip.name}${list(flip.towns)[0] ? ` (${flip.towns[0]})` : ""}, taken from ${flip.from || "nobody"} by ${flip.to}`)}.`);
-  else lines.push("No region changed hands.");
+  const towns = list(result.captures);
+  if (towns.length > 0) lines.push(`Towns taken: ${some(towns, (capture) => `${capture.date} ${capture.town}${capture.capital ? " (a capital)" : ""}, taken from ${capture.from} by ${capture.to}`)}.`);
+  if (result.flips.length > 0) lines.push(`Regions wholly taken: ${some(result.flips, (flip) => `${flip.date} ${flip.name}, from ${flip.from || "nobody"} by ${flip.to}`)}.`);
+  if (towns.length === 0 && result.flips.length === 0) lines.push("No town and no whole region changed hands.");
   const fights = [...result.battles].sort((one, other) => other.sides.reduce((sum, side) => sum + side.lost, 0) - one.sides.reduce((sum, side) => sum + side.lost, 0));
   if (fights.length > 0) lines.push(`The heaviest fighting: ${some(fights, (battle) => `${battle.name}${battle.towns[0] ? ` (${battle.towns[0]})` : ""}, ${battle.fromDate} to ${battle.toDate}: ${battle.sides.map((side) => `${side.owner}${side.attacked ? " attacking" : " defending"} with ${side.formations === 1 ? "1 formation" : `${side.formations} formations`}`).join(", ")}`)}.`);
   if (result.losses.length > 0) lines.push(`Losses: ${some([...result.losses].sort((one, other) => other.men - one.men), (loss) => `${loss.owner} about ${loss.men.toLocaleString("en-US")} men${loss.destroyed + loss.surrendered > 0 ? `, ${loss.destroyed + loss.surrendered === 1 ? "1 formation" : `${loss.destroyed + loss.surrendered} formations`} destroyed or surrendered` : ""}`)}.`);
@@ -263,6 +265,8 @@ export const forcesLiveBlock = (forecast, { world = {}, atlas = null, cities = [
     const ground = readGround({
       atlas,
       cities,
+      // (With the ground troops have taken inside regions, as the period leaves it.)
+      forces: result.forces,
       controllerOf: (id) => land.get(id) ?? readers.controllerOf(id),
       sovereignOf: readers.sovereignOf,
       groupOf: (id) => (group.has(id) ? group.get(id) : clean(readers.groupAreas?.[id])),

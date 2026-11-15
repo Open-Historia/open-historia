@@ -31,7 +31,9 @@ import { STAFF_ALL_OUT_ODDS, STAFF_ATTACK_ODDS, STAFF_EVERY_DAYS, STAFF_HOLDS_AG
 import { kmBetween, pointBetween } from "./globe.js";
 import { shareOut } from "./muster.js";
 import { nameKey } from "./parties.js";
-import { mayTake, takePlace } from "./tasks.js";
+import { CLEAR_SHARE } from "./constants.js";
+import { takeable } from "./taking.js";
+import { takePlace } from "./tasks.js";
 
 // How far back from the border, toward the middle of its region, a defence stands (a share of the way).
 const STAND_BACK = 0.35;
@@ -62,6 +64,10 @@ const review = (run, owner, posture) => {
   for (let region = 0; region < count; region += 1) {
     if (!mine(region)) continue;
     if (foe[region] > 0) intruded.push({ region, foe: foe[region] });
+    // Ground the enemy has taken of its own region is to be taken back, before anything of his.
+    if (run.ground.has(region) && run.ground.shareOf(region, (name) => Boolean(name) && relations.hostile(owner, name)) > CLEAR_SHARE) {
+      targets.set(region, { region, foe: foe[region], lawful: true, town: run.cityRegions[region] === 1, capital: run.capitalIn(region) });
+    }
     let near = 0;
     let towards = null;
     let most = -1;
@@ -74,7 +80,7 @@ const review = (run, owner, posture) => {
         most = foe[other];
         towards = link.a === region ? link.from : link.to;
       }
-      if (mayTake(run, owner, other) && !targets.has(other)) {
+      if (takeable(run, owner, other) && !targets.has(other)) {
         targets.set(other, { region: other, foe: foe[other], lawful: nameKey(holders.sovereign(other)) === key, town: run.cityRegions[other] === 1, capital: run.capitalIn(other) });
       }
     }

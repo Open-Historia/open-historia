@@ -108,7 +108,7 @@ test("a change of hands rides on the event that tells that place, and the engine
   const result = await runTurnForces(turn);
   assert.equal(result.flips.length, 2);
   const span = forcesSpan(turn);
-  const { events, reports, untold } = forcesOnEvents(turn.events, result.flips, { dayOf: span.dayOf, players: ["Aland"], warOf: () => atWar[0].id });
+  const { events, reports, untold } = forcesOnEvents(turn.events, result.flips, { dayOf: span.dayOf, players: ["Aland"], warOf: () => atWar[0].id, captures: result.captures });
   // The northern region is told by the story's own event, which now carries its change of hands.
   const carrier = events.find((event) => event.id === "e1");
   assert.deepEqual(carrier.impacts.regionControlOps, [{ op: "control", regionId: kit.id(0, 1), fromCode: "Borduria", toCode: "Aland", basis: "occupation", note: kit.atlas.regions[kit.region(0, 1)].name, by: FORCES_MARK }]);

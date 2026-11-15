@@ -14,7 +14,11 @@
 //                    target, pace, engage, trespass, stand, state, reason, closed }]
 //     lines       { regionId: 0..1 }: how far its holder's supply line is laid
 //                 through a region, for every region where it is not laid in full
-//     taking      { regionId: { by, share } }: regions being occupied, and how far along
+//     clock       the day the engine has reached in all, counted from its first
+//     claims      { regionId: [[owner, lngA, latA, lngB, latB, km, day], ...] }:
+//                 the ground taken inside each region, as bands (ground.js): the
+//                 way a formation went on a day, how far to each side of it it
+//                 took, whose it is and the day. The newest over a place holds it
 //     callups     [{ owner, since, want, raised }]: formations a country is calling
 //                 up, since when, how many in all and how many have come
 //   }
@@ -26,6 +30,7 @@
 //   stock      the days of supply it carries
 //   tired      0 (fresh) to 1
 //   works      the field works it has dug where it stands, 0 to FIELD_WORKS_MOST
+//   spread     how far round it the ground it has taken reaches while it stands, in kilometres (taking.js)
 //   army       the id of the army it is in, or ""
 //   order      the id of the order it is under, or ""
 //   state      what it was doing when the engine last ran: ready, moving,
@@ -81,7 +86,7 @@ const read = (forces) => {
   return forces;
 };
 
-export const emptyForces = () => read({ v: FORCES_VERSION, next: 1, formations: [], armies: [], orders: [], lines: {}, taking: {}, callups: [] });
+export const emptyForces = () => read({ v: FORCES_VERSION, next: 1, formations: [], armies: [], orders: [], lines: {}, clock: 0, claims: {}, callups: [] });
 
 export const formationRecord = (value) => {
   if (!isRecord(value)) return null;
@@ -104,6 +109,7 @@ export const formationRecord = (value) => {
     stock: round(numberIn(value.stock, 0, 60, 0), 100),
     tired: round(numberIn(value.tired, 0, 1, 0), 1000),
     works: round(numberIn(value.works, 0, FIELD_WORKS_MOST, 0), 100),
+    spread: round(numberIn(value.spread, 0, 200, 0), 10),
     army: clean(value.army, 40),
     order: clean(value.order, 40),
     state: FORMATION_STATES.includes(value.state) ? value.state : "ready",
@@ -160,13 +166,24 @@ const linesOf = (value) => {
   return out;
 };
 
-const takingOf = (value) => {
+// The bands of ground taken, a region's oldest first (ground.js reads them): what cannot be one is dropped.
+const CLAIMS_MOST = 120000;
+const claimsOf = (value) => {
   const out = {};
-  for (const [region, entry] of Object.entries(isRecord(value) ? value : {})) {
+  let kept = 0;
+  for (const [region, rows] of Object.entries(isRecord(value) ? value : {})) {
     const id = clean(region);
-    const by = clean(entry?.by);
-    const share = numberIn(entry?.share, 0, 1, null);
-    if (id && by && share !== null && share > 0) out[id] = { by, share: round(share, 1000) };
+    if (!id) continue;
+    const bands = [];
+    for (const row of list(rows)) {
+      if (kept >= CLAIMS_MOST) break;
+      const owner = clean(row?.[0]);
+      const numbers = list(row).slice(1, 7).map(Number);
+      if (!owner || numbers.length < 6 || !numbers.every(Number.isFinite) || !(numbers[4] > 0) || Math.abs(numbers[1]) > 90 || Math.abs(numbers[3]) > 90) continue;
+      bands.push([owner, round(numbers[0], 1e5), round(numbers[1], 1e5), round(numbers[2], 1e5), round(numbers[3], 1e5), round(numbers[4], 100), Math.max(0, Math.round(numbers[5]))]);
+      kept += 1;
+    }
+    if (bands.length > 0) out[id] = bands;
   }
   return out;
 };
@@ -230,7 +247,7 @@ export const normalizeForces = (value) => {
     const number = Number(/(\d+)$/.exec(id)?.[1]);
     if (Number.isFinite(number) && number >= next) next = number + 1;
   }
-  return read({ v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), taking: takingOf(value.taking), callups: callupsOf(value.callups) });
+  return read({ v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), clock: Math.round(numberIn(value.clock, 0, 1e7, 0)), claims: claimsOf(value.claims), callups: callupsOf(value.callups) });
 };
 
 // A new id of a kind ("f" a formation, "a" an army, "o" an order), and the forces with the number spent.
@@ -325,15 +342,15 @@ export const renameInForces = (forces, from, to) => {
   if (!old || !name) return all;
   const is = (owner) => clean(owner).toLowerCase() === old;
   const swap = (entry, field = "owner") => (is(entry[field]) ? { ...entry, [field]: name } : entry);
-  const taking = {};
-  for (const [region, progress] of Object.entries(all.taking)) taking[region] = swap(progress, "by");
+  const claims = {};
+  for (const [region, bands] of Object.entries(all.claims)) claims[region] = bands.map((band) => (is(band[0]) ? [name, ...band.slice(1)] : band));
   return read({
     ...all,
     formations: all.formations.map((formation) => swap(formation)),
     armies: all.armies.map((army) => swap(army)),
     orders: all.orders.map((order) => swap(swap(order), "target")),
     callups: all.callups.map((callup) => swap(callup)),
-    taking,
+    claims,
   });
 };
 

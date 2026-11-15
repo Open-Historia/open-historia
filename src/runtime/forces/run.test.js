@@ -219,17 +219,19 @@ test("ground taken has no supply line until one is laid through it, region by re
   // A region 140 km across at ten kilometres a day is two weeks' laying.
   assert.ok(laid - first >= 10 && laid - first <= 20, `${laid - first} days to lay the line through it`);
   // And the next region's line cannot be begun before this one's is done.
-  assert.equal(run.holders.holder(world.region(1, 3)), "Aland", "the troops are a region ahead of their line");
-  assert.ok(run.level[world.region(1, 3)] < 0.2, `${run.level[world.region(1, 3)]}`);
+  const next = world.region(1, 3);
+  const ahead = run.holders.holder(next) === "Aland" ? run.level[next] < 1 : (run.ground.sharesOf(next).get("aland")?.share ?? 0) > 0;
+  assert.ok(ahead, "the troops are taking ground a region ahead of their line");
   const stored = run.result().forces.lines;
   assert.ok(Object.keys(stored).every((id) => stored[id] < 1));
 });
 
-test("troops cut off from their country go dry and surrender", () => {
-  // Aland's pocket: one region of its own with Borduria's ground all round it and no coast.
+test("troops cut off from their country go dry and surrender to the enemy at hand", () => {
+  // Aland's pocket: one region of its own with Borduria's ground all round it and no coast, and one of Borduria's watching it.
   const world = worldOf({ layout: ["BBB", "BAB", "BBB"], legend, wars: atWar, sovereign: {} });
   const pocket = world.stand("Aland", 1, 1);
   world.order({ owner: "Aland", kind: "hold", units: [pocket.id] });
+  world.stand("Borduria", 1, 0);
   const run = world.begin({ sovereignOf: (id) => (id === world.id(1, 1) ? "Borduria" : world.map.owners.get(id)) });
   const dry = firstDay(run, 60, () => troopOf(run, pocket).stock <= 0);
   assert.ok(dry >= STOCK_DAYS[2] && dry <= STOCK_DAYS[2] * 2 + 2, `it lives on its stock for a while (${dry})`);
@@ -237,6 +239,13 @@ test("troops cut off from their country go dry and surrender", () => {
   assert.ok(gone - dry >= SURRENDER_DAYS - 1 && gone - dry <= SURRENDER_DAYS + 12, `then it gives up (${gone - dry} days later)`);
   assert.equal(troopOf(run, pocket).fate, "surrendered");
   assert.equal(run.result().losses.find((entry) => entry.owner === "Aland").surrendered, 1);
+  // With nobody of the enemy's near to give itself up to, it wastes away where it stands instead.
+  const alone = worldOf({ layout: ["BBB", "BAB", "BBB"], legend, wars: atWar });
+  const lost = alone.stand("Aland", 1, 1);
+  const lonely = alone.begin({ sovereignOf: (id) => (id === alone.id(1, 1) ? "Borduria" : alone.map.owners.get(id)) });
+  for (let day = 0; day < 45; day += 1) lonely.step();
+  assert.equal(troopOf(lonely, lost).gone, false);
+  assert.ok(troopOf(lonely, lost).strength < 80, `${troopOf(lonely, lost).strength}`);
 });
 
 test("on its own soil with its lines open a formation is always supplied", () => {

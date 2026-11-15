@@ -6,35 +6,45 @@
 // home ground or landing place. Nothing was laid, carried or stocked, so ground
 // taken in the morning supplied as well as ground held for a year.
 //
-// Here supply is three things that each take time:
+// Here supply is three things that each take time, and it runs only over
+// ground its own side holds (ground.js):
 //
 //   the line    Every region has a level, 0 to 1: how far its holder's supply
 //               line is laid through it. A region held all along is at 1. One
-//               that changes hands starts again at 0, and its new holder lays
-//               the line forward from a neighbour already laid (or in from the
-//               sea, where it has a port to bring it from), RAILHEAD_KM a day:
-//               slower than a fast advance. Only a region laid in full passes
-//               the line on to the next.
-//   the source  A country's lines begin on its home soil (its cities, where
-//               the map has them) and run through every laid region it, or
-//               one fighting beside it, holds. The farther from a source, the
-//               less arrives. What comes in by sea is limited by its ports.
+//               that changes hands in the world's records starts again at 0,
+//               and its new holder lays the line forward from a neighbour
+//               already laid (or in from the sea, where it has a port to bring
+//               it from), RAILHEAD_KM a day: slower than a fast advance. Only
+//               a region laid in full passes the line on to the next, and only
+//               over a crossing its side holds.
+//   the source  A country's lines begin on its home soil: in the part of its
+//               laid ground that its capital is in (or a partner's capital),
+//               and in any other part large enough to live on by itself (a
+//               good share of its home towns: half a country cut off from the
+//               other half fights on). Ground joined to such a part by held
+//               crossings, or by sea, is supplied, and the farther from a
+//               source the less arrives. A small part cut off is a pocket,
+//               whatever towns it has. What comes in by sea is limited by its ports.
 //   the stock   A formation carries days of supply (STOCK_DAYS). Resting,
 //               marching and fighting use it; it is refilled from the nearest
 //               laid ground, or the railhead of ground being laid, by cart and
-//               lorry over at most HAUL_KM, and only through ground its own
-//               side holds. So a formation sent deep without taking ground
-//               lives on what it carries; one that is cut off goes dry; and
-//               without stock it cannot attack, wastes away, and in the end
+//               lorry over at most HAUL_KM, by crossings and ground its side
+//               holds. One standing on ground its side does not hold (sent
+//               to attack, or only to move) is still reached while its side's
+//               ground is close behind it (FORWARD_KM). So troops that go deep
+//               without taking ground live on what they carry; a spearhead
+//               whose ground behind it is retaken is cut off; and without
+//               stock a formation cannot attack, wastes away, and in the end
 //               surrenders.
 //
-// Moving is not taking (orders.js), and this is where that matters: to supply
-// an advance its ground has to be taken, and the line laid through it.
+// Its side, for supply, is its own country, those fighting beside it, and a
+// country that has given its troops leave to be there: a base in an ally's
+// country is fed by its host.
 //
 // Pure, and runs in bare node.
 
 import { acrossLink, heapPop, heapPush, linkPlace } from "./atlas.js";
-import { HAUL_KM, HOME_RELINK, LOW_STOCK_DAYS, PORT_FEEDS, RAILHEAD_KM, REFILL_PER_DAY, STARVING_LOSS, STOCK_DAYS, SUPPLY_FAR, SUPPLY_FULL_KM, SUPPLY_LEAST, SURRENDER_DAYS, USE_FIGHT, USE_MARCH, USE_REST, FORCED_COST } from "./constants.js";
+import { FORCED_COST, FORWARD_KM, HAUL_KM, HOME_RELINK, TAKE_KM, LOW_STOCK_DAYS, PORT_FEEDS, RAILHEAD_KM, REFILL_PER_DAY, STARVING_LOSS, STOCK_DAYS, SUPPLY_FAR, SUPPLY_FULL_KM, SUPPLY_LEAST, SURRENDER_DAYS, USE_FIGHT, USE_MARCH, USE_REST } from "./constants.js";
 import { kmBetween, pointBetween } from "./globe.js";
 import { nameKey } from "./parties.js";
 
@@ -44,6 +54,10 @@ const SEA_END_KM = 150;
 const PORT_COAST_KM = 3;
 // A region counts as at least this far across when a line is laid through it (a city state is not linked in an hour).
 const SPAN_LEAST_KM = 20;
+// A part of a country's laid ground with no capital in it still lives on itself when it has at least this
+// share of the country's home towns, and no fewer than this many.
+const LIVES_ON_SHARE = 0.25;
+const LIVES_ON_LEAST = 3;
 // How many borders out a formation's carts look for laid ground.
 const HAUL_STEPS_MOST = 6;
 
@@ -86,9 +100,26 @@ export const arrivesAt = (far, era) => {
   return far >= most ? SUPPLY_LEAST : 1 - ((1 - SUPPLY_LEAST) * (far - full)) / (most - full);
 };
 
+// The places a border may be crossed at (a strait's one crossing has an end on each shore).
+const crossingsOf = (link) => (link.kind === "land" && Array.isArray(link.places) && link.places.length > 0 ? link.places : null);
+// Whether a place of a border is held, on both sides of it, by those a test says yes to.
+const heldAt = (run, link, place, friend) => friend(run.ground.holderAt(place[0], place[1], link.a)) && friend(run.ground.holderAt(place[0], place[1], link.b));
+
+// Whether the border between two regions can be crossed over ground held, on
+// both sides of it, by those a test says yes to: at any one place along it.
+// (Where nothing has been taken of either region it is their holders' in the
+// records, whom the caller has already asked about.)
+export const crossingHeld = (run, link, friend) => {
+  const { ground } = run;
+  if (!ground.has(link.a) && !ground.has(link.b)) return true;
+  const places = crossingsOf(link);
+  if (places) return places.some((place) => heldAt(run, link, place, friend));
+  return friend(ground.holderAt(link.from[0], link.from[1], link.a)) && friend(ground.holderAt(link.to[0], link.to[1], link.b));
+};
+
 // A country's supply net today: how far every region it can use is from a
-// source along laid ground (Infinity where none reaches), and which of them
-// are fed across the sea. Kept for the day; made again when ground or a line changes.
+// source along laid ground (Infinity where none reaches: a pocket), and which
+// of them are fed across the sea. Kept for the day; made again when ground or a line changes.
 //   { far, sea, seaFar, ports, usable }
 export const networkOf = (run, owner) => {
   const key = nameKey(owner);
@@ -101,24 +132,99 @@ export const networkOf = (run, owner) => {
     if (!name) return false;
     let known = friends.get(name);
     if (known === undefined) {
-      known = relations.together(owner, name);
+      known = relations.feeds(owner, name);
       friends.set(name, known);
     }
     return known;
   };
   const usable = new Uint8Array(count);
-  const home = [];
+  const laid = new Uint8Array(count);
+  const home = new Uint8Array(count);
   const isGroup = holders.isGroup(owner);
   for (let region = 0; region < count; region += 1) {
     if (!friend(holders.holder(region))) continue;
     usable[region] = 1;
     if (level[region] < 1) continue;
+    laid[region] = 1;
     // Home soil: its own or a partner's lawful land; for a group, its own area.
-    if (friend(holders.sovereign(region)) || (isGroup && nameKey(holders.group(region)) === key)) home.push(region);
+    if (friend(holders.sovereign(region)) || (isGroup && nameKey(holders.group(region)) === key)) home[region] = 1;
   }
-  let sources = run.anyCity ? home.filter((region) => run.cityRegions[region] === 1) : home;
-  if (sources.length === 0) sources = home;
+  const open = typeof run.seaOpen === "function" ? run.seaOpen(owner) !== false : true;
   const SEA = count;
+  const joined = (region, link, next) => laid[next] === 1 && crossingHeld(run, link, friend);
+
+  // The parts its laid ground falls into: each a stretch joined by held crossings, or by the sea.
+  const part = new Int32Array(count + 1).fill(-1);
+  let parts = 0;
+  for (let first = 0; first < count; first += 1) {
+    if (!laid[first] || part[first] >= 0) continue;
+    const stack = [first];
+    part[first] = parts;
+    while (stack.length > 0) {
+      const node = stack.pop();
+      if (node === SEA) {
+        for (let region = 0; region < count; region += 1) {
+          if (laid[region] && part[region] < 0 && coastal(atlas, region)) {
+            part[region] = parts;
+            stack.push(region);
+          }
+        }
+        continue;
+      }
+      if (open && part[SEA] < 0 && coastal(atlas, node)) {
+        part[SEA] = parts;
+        stack.push(SEA);
+      }
+      for (const at of atlas.regions[node].links) {
+        const link = atlas.links[at];
+        const next = acrossLink(link, node);
+        if (part[next] >= 0 || !joined(node, link, next)) continue;
+        part[next] = parts;
+        stack.push(next);
+      }
+    }
+    parts += 1;
+  }
+  // The parts with a capital of its own or of one beside it in them are supplied. With no capital on laid
+  // ground (lost, or none known), the part with the most of its home soil is.
+  const core = new Uint8Array(Math.max(1, parts));
+  let any = false;
+  for (const name of new Set([owner, ...friends.keys()])) {
+    if (!friend(name) && nameKey(name) !== key) continue;
+    const seat = run.capitalRegionOf(name);
+    if (seat >= 0 && laid[seat] && part[seat] >= 0) {
+      core[part[seat]] = 1;
+      any = true;
+    }
+  }
+  if (parts > 0) {
+    // How much of its home soil each part has: its home towns (its home regions, on a map with no towns),
+    // and its home regions in all.
+    const weight = new Float64Array(parts);
+    const soil = new Float64Array(parts);
+    let all = 0;
+    for (let region = 0; region < count; region += 1) {
+      if (!home[region] || part[region] < 0) continue;
+      soil[part[region]] += 1;
+      if (run.anyCity && run.cityRegions[region] !== 1) continue;
+      weight[part[region]] += 1;
+      all += 1;
+    }
+    let best = 0;
+    for (let index = 0; index < parts; index += 1) {
+      if (weight[index] >= LIVES_ON_LEAST && weight[index] >= all * LIVES_ON_SHARE) core[index] = 1;
+      if (weight[index] > weight[best] || (weight[index] === weight[best] && soil[index] > soil[best])) best = index;
+    }
+    // With no capital on laid ground (lost, or none known) and no part that large, the part with the most of
+    // its home soil: a country of one region lives on that region.
+    if (!any && !core.some((value) => value === 1) && soil[best] > 0) core[best] = 1;
+  }
+  // Its sources: the towns of its home soil in a supplied part (all its home soil there, on a map with no towns of its).
+  const inCore = [];
+  for (let region = 0; region < count; region += 1) if (home[region] && part[region] >= 0 && core[part[region]]) inCore.push(region);
+  let sources = run.anyCity ? inCore.filter((region) => run.cityRegions[region] === 1) : inCore;
+  if (sources.length === 0) sources = inCore;
+
   const far = new Float64Array(count + 1).fill(Infinity);
   const sea = new Uint8Array(count + 1);
   const heap = [];
@@ -126,13 +232,12 @@ export const networkOf = (run, owner) => {
     far[region] = 0;
     heapPush(heap, 0, region);
   }
-  const open = typeof run.seaOpen === "function" ? run.seaOpen(owner) !== false : true;
   while (heap.length > 0) {
     const [d, node] = heapPop(heap);
     if (d > far[node]) continue;
     if (node === SEA) {
       for (let region = 0; region < count; region += 1) {
-        if (!usable[region] || level[region] < 1 || !coastal(atlas, region) || d + SEA_END_KM >= far[region]) continue;
+        if (!laid[region] || !coastal(atlas, region) || d + SEA_END_KM >= far[region]) continue;
         far[region] = d + SEA_END_KM;
         sea[region] = 1;
         heapPush(heap, far[region], region);
@@ -146,7 +251,7 @@ export const networkOf = (run, owner) => {
     for (const at of atlas.regions[node].links) {
       const link = atlas.links[at];
       const next = acrossLink(link, node);
-      if (!usable[next] || level[next] < 1) continue;
+      if (!joined(node, link, next)) continue;
       const total = d + spokeOf(atlas, node, link) + spokeOf(atlas, next, link) + link.gapKm;
       if (total >= far[next]) continue;
       far[next] = total;
@@ -162,9 +267,9 @@ export const networkOf = (run, owner) => {
 };
 
 // A day's laying of lines: every region not laid in full, whose holder has
-// laid ground next to it (or a port to bring the line in by), is laid a day's
-// work further. The end of each such line, its railhead, is where troops are
-// fed from until it is done.
+// laid ground next to it across a crossing it holds (or a port to bring the
+// line in by), is laid a day's work further. The end of each such line, its
+// railhead, is where troops are fed from until it is done.
 export const layLines = (run) => {
   const { atlas, holders, relations, level, era } = run;
   run.railheads.clear();
@@ -173,13 +278,14 @@ export const layLines = (run) => {
     const holder = holders.holder(region);
     if (!holder) continue;
     const net = networkOf(run, holder);
+    const friend = (name) => Boolean(name) && relations.together(holder, name);
     let best = Infinity;
     let entry = null;
     let bySea = false;
     for (const at of atlas.regions[region].links) {
       const link = atlas.links[at];
       const next = acrossLink(link, region);
-      if (!(net.far[next] < Infinity) || level[next] < 1) continue;
+      if (!(net.far[next] < Infinity) || level[next] < 1 || !crossingHeld(run, link, friend)) continue;
       const total = net.far[next] + spokeOf(atlas, next, link) + link.gapKm;
       if (total < best) {
         best = total;
@@ -206,50 +312,84 @@ export const layLines = (run) => {
   }
 };
 
+// Whether the straight way between two places lies on ground held by those a test says yes to: asked at
+// places along it no farther apart than a band of taken ground is broad, so that a band taken across it is found.
+const LOOKS_MOST = 16;
+const heldWay = (run, from, to, friend) => {
+  const { atlas, ground } = run;
+  const km = kmBetween(from[0], from[1], to[0], to[1], atlas.measure);
+  const looks = Math.min(LOOKS_MOST, Math.max(1, Math.ceil(km / TAKE_KM[run.era])));
+  let across = to[0] - from[0];
+  if (!atlas.measure.flat) across = across > 180 ? across - 360 : across < -180 ? across + 360 : across;
+  for (let look = 1; look <= looks; look += 1) {
+    const share = look / (looks + 1);
+    if (!friend(ground.holderAt(from[0] + across * share, from[1] + (to[1] - from[1]) * share))) return false;
+  }
+  return true;
+};
+
 // What reaches one formation today, 0 to 1, and whether it comes by sea.
 const feedOf = (run, troop, net) => {
-  const { atlas, level, era, holders, relations } = run;
+  const { atlas, level, era, ground, holders, relations } = run;
   const start = troop.region;
   if (start < 0) return { feed: 1, sea: false };
-  if (net.usable[start] && level[start] >= 1 && net.far[start] < Infinity) return { feed: arrivesAt(net.far[start], era), sea: net.sea[start] === 1 };
+  const friend = (name) => Boolean(name) && relations.feeds(troop.owner, name);
+  const here = friend(ground.holderAt(troop.lng, troop.lat, start));
+  // On laid ground its own side holds, the line itself feeds it.
+  if (here && net.usable[start] && level[start] >= 1 && net.far[start] < Infinity) return { feed: arrivesAt(net.far[start], era), sea: net.sea[start] === 1 };
+  // Not standing on ground its side holds: it is reached from the nearest such ground, in the region it is in
+  // or the next, while that is close behind it. Past that, nothing reaches it: it lives on what it carries.
+  let from = { region: start, at: [troop.lng, troop.lat], km: 0 };
+  if (!here) {
+    let anchor = null;
+    for (const region of [start, ...atlas.regions[start].links.map((index) => acrossLink(atlas.links[index], start))]) {
+      const found = ground.nearestHeld(region, troop.lng, troop.lat, friend, anchor ? anchor.km : FORWARD_KM[era]);
+      if (found) anchor = { region, at: found.at, km: found.km };
+    }
+    if (!anchor) return { feed: 0, sea: false };
+    from = anchor;
+  }
   const haul = HAUL_KM[era];
   let best = 0;
   let sea = false;
-  const seen = new Set([start]);
-  let edge = [start];
-  const weigh = (region) => {
-    if (level[region] >= 1) {
-      if (!(net.far[region] < Infinity)) return;
-      const record = atlas.regions[region];
-      const off = region === start ? 0 : Math.max(0, kmBetween(troop.lng, troop.lat, record.at[0], record.at[1], atlas.measure) - record.spanKm / 2);
-      const feed = arrivesAt(net.far[region], era) * Math.max(0, 1 - off / haul);
-      if (feed > best) {
-        best = feed;
-        sea = net.sea[region] === 1;
-      }
-      return;
-    }
-    const head = run.railheads.get(region);
-    if (!head || !relations.together(troop.owner, holders.holder(region))) return;
-    const feed = arrivesAt(head.far, era) * Math.max(0, 1 - kmBetween(troop.lng, troop.lat, head.at[0], head.at[1], atlas.measure) / haul);
+  const offer = (far, off, bySea) => {
+    const feed = arrivesAt(far, era) * Math.max(0, 1 - off / haul);
     if (feed > best) {
       best = feed;
-      sea = head.sea;
+      sea = bySea;
     }
   };
+  // Carts come from the nearest laid ground, or the railhead of ground being laid, crossing by crossing
+  // over ground its side holds: looked for outward from where it stands.
+  const reached = new Map([[from.region, from.km]]);
+  let edge = [from];
   for (let step = 0; step <= HAUL_STEPS_MOST && edge.length > 0; step += 1) {
     const next = [];
-    for (const region of edge) {
-      // Carts go only through ground its own side holds (and the ground it stands on).
-      if (region !== start && !net.usable[region]) continue;
-      weigh(region);
-      for (const at of atlas.regions[region].links) {
-        const other = acrossLink(atlas.links[at], region);
-        if (seen.has(other)) continue;
-        seen.add(other);
-        const record = atlas.regions[other];
-        if (kmBetween(troop.lng, troop.lat, record.at[0], record.at[1], atlas.measure) - record.spanKm / 2 > haul) continue;
-        next.push(other);
+    for (const { region, at, km } of edge) {
+      if (net.usable[region] && level[region] >= 1 && net.far[region] < Infinity) {
+        offer(net.far[region], km, net.sea[region] === 1);
+      } else {
+        const head = run.railheads.get(region);
+        if (head && friend(holders.holder(region))) offer(head.far, km + kmBetween(at[0], at[1], head.at[0], head.at[1], atlas.measure), head.sea);
+      }
+      for (const index of atlas.regions[region].links) {
+        const link = atlas.links[index];
+        const other = acrossLink(link, region);
+        // By the nearest place of the border that its side holds on both sides, with the way to it its side's too.
+        const places = crossingsOf(link);
+        let place = null;
+        let total = Infinity;
+        for (const tried of places ?? [linkPlace(link, region)]) {
+          const far = km + kmBetween(at[0], at[1], tried[0], tried[1], atlas.measure) + link.gapKm;
+          if (far >= total || far > haul) continue;
+          const held = places ? heldAt(run, link, tried, friend) : friend(ground.holderAt(tried[0], tried[1], region)) && friend(ground.holderAt(linkPlace(link, other)[0], linkPlace(link, other)[1], other));
+          if (!held || !heldWay(run, at, tried, friend)) continue;
+          place = tried;
+          total = far;
+        }
+        if (!place || (reached.has(other) && reached.get(other) <= total)) continue;
+        reached.set(other, total);
+        next.push({ region: other, at: places ? place : linkPlace(link, other), km: total });
       }
     }
     edge = next;
@@ -288,7 +428,7 @@ export const feedTroops = (run) => {
 export const stockFactor = (troop, least) => (troop.stock >= LOW_STOCK_DAYS ? 1 : least + ((1 - least) * Math.max(0, troop.stock)) / LOW_STOCK_DAYS);
 
 // The evening: what the day used, what came up, and what going without does:
-// a formation with nothing left wastes, and one cut off for long surrenders.
+// a formation with nothing left wastes, and one cut off for long, with the enemy at hand, surrenders.
 export const consume = (run) => {
   const most = STOCK_DAYS[run.era];
   for (const troop of run.troops) {
@@ -303,6 +443,7 @@ export const consume = (run) => {
     troop.dry += 1;
     if (before > 0) run.say({ k: "dry", id: troop.id, owner: troop.owner, at: troop.region });
     run.lose(troop, STARVING_LOSS);
-    if (troop.dry >= SURRENDER_DAYS && !(troop.feed > 0)) run.finish(troop, "surrendered");
+    // (Cut off for long, with the enemy at hand to give itself up to. With nobody near it goes on wasting.)
+    if (troop.dry >= SURRENDER_DAYS && !(troop.feed > 0) && run.enemyNear(troop)) run.finish(troop, "surrendered");
   }
 };

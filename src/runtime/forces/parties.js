@@ -10,6 +10,8 @@
 //     hostile(a, b)     at war with each other, the war being fought
 //     together(a, b)    one and the same, kin (a group and the country whose
 //                       force it is), or on the same side of a war still open
+//     feeds(a, host)    whether host's ground and supply lines feed a's troops:
+//                       its own side's, or a host that has given it leave
 //     mayEnter(a, host) whether a's troops may go onto host's ground: its own,
 //                       its kin's, an enemy's (that is what an invasion is), a
 //                       co-belligerent's, or one that has given it leave
@@ -98,10 +100,13 @@ export const relationsOf = ({ wars = [], access = null, kinOf = null } = {}) => 
     if (!nameKey(host)) return true;
     return together(a, host) || hostile(a, host) || (typeof access === "function" && access(a, host) === true);
   };
+  // Whether a host's ground and lines feed a's troops: one of its own side's, or one that has given it leave
+  // to be there (a base in an ally's country) and is not its enemy.
+  const feeds = (a, host) => together(a, host) || (typeof access === "function" && Boolean(nameKey(host)) && !hostile(a, host) && access(a, host) === true);
   // The wars being fought in which a name is on one side, and those it fights in them.
   const enemiesOf = (name) => [...(enemies.get(nameKey(name)) ?? [])];
   const atWar = (name) => (enemies.get(nameKey(name))?.size ?? 0) > 0;
-  return { hostile, together, mayEnter, enemiesOf, atWar, fought };
+  return { hostile, together, feeds, mayEnter, enemiesOf, atWar, fought };
 };
 
 // Who holds each region as a run begins, and as the run changes it.

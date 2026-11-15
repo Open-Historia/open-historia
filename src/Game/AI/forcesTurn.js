@@ -15,11 +15,13 @@
 //            leans on a country's staff
 //   the run  a day at a time (runTurnForces), with the staff of every country
 //            nobody plays
-//   after    each change of hands is put on the event that tells that place,
-//            or told by the engine itself where none does, as an ordinary
-//            control operation marked by: "front" (forcesOnEvents), so the
-//            reveal, the region's history and every reader of who holds what
-//            need nothing new
+//   after    a region handed over in the world's records is put on the event
+//            that tells that place, or told by the engine itself where none
+//            does, as an ordinary control operation marked by: "front"
+//            (forcesOnEvents), so the reveal, the region's history and every
+//            reader of who holds what need nothing new. A town is told taken
+//            on the day the ground it stands on is, which may be long before
+//            its region is finished: ground follows the troops (ground.js)
 //
 // Nothing here needs the map or the model, and it loads in plain Node.
 
@@ -229,7 +231,9 @@ const tellsPlace = (event, flip) => {
 //   dayOf     (event) => the day of the run it falls on
 //   players   the countries and groups people play
 //   warOf     (from, to) => the id of the war the two fight, where there is one
-export const forcesOnEvents = (events, flips, { dayOf = () => 0, players = [], warOf = null, capitalOf = null } = {}) => {
+//   captures  the run's towns taken ([{ day, date, town, capital, regionId, name, from, to }]): one no event tells
+//             is told by the engine, with its region's hand-over where that came in the same stretch of days
+export const forcesOnEvents = (events, flips, { dayOf = () => 0, players = [], warOf = null, capitalOf = null, captures = [] } = {}) => {
   const told = list(events);
   const carriers = told.map((event, index) => ({ index, day: dayOf(event), open: clean(event?.source) !== FORCES_MARK && list(event?.audience).length === 0 && !clean(event?.audience) })).filter((entry) => entry.open)
     .sort((one, other) => one.day - other.day || one.index - other.index);
@@ -268,6 +272,10 @@ export const forcesOnEvents = (events, flips, { dayOf = () => 0, players = [], w
     const key = `${fold(flip.to)}|${fold(flip.from)}|${Math.floor(flip.day / REPORT_DAYS)}`;
     (gathered.get(key) ?? gathered.set(key, []).get(key)).push(flip);
   }
+  // The towns taken that no event of the story tells (one of its places is that town, by name).
+  const tellsTown = (event, capture) => list(event?.places).some((place) => isRecord(place) && fold(place.name) === fold(capture.town));
+  const towns = list(captures).filter((capture) => clean(capture?.town) && clean(capture?.to) && !carriers.some((entry) => tellsTown(told[entry.index], capture)));
+  const used = new Set();
   const reports = [];
   for (const group of gathered.values()) {
     const taker = clean(group[0].to);
@@ -278,7 +286,14 @@ export const forcesOnEvents = (events, flips, { dayOf = () => 0, players = [], w
     // A capital first, then the towns, then the regions by name: never an id.
     const ordered = [...group].sort((one, other) => (isCapital(other) ? 1 : 0) - (isCapital(one) ? 1 : 0) || one.day - other.day);
     const regions = [...new Set(ordered.map((flip) => clean(flip.name)).filter(Boolean))];
-    const headline = [...new Set(ordered.map((flip) => clean(list(flip.towns)[0]) || clean(flip.name)).filter(Boolean))];
+    // Each region by the town taken in it in the same stretch of days, where one was ("takes Berlin"), else by its name.
+    const window = Math.floor(group[0].day / REPORT_DAYS);
+    const headline = [...new Set(ordered.map((flip) => {
+      const taken = towns.filter((capture) => capture.regionId === flip.regionId && fold(capture.to) === fold(flip.to) && Math.floor(capture.day / REPORT_DAYS) === window)
+        .sort((one, other) => (other.capital ? 1 : 0) - (one.capital ? 1 : 0) || one.day - other.day);
+      for (const capture of taken) used.add(capture);
+      return taken.length > 0 ? clean(taken[0].town) : clean(flip.name) ? `the region of ${clean(flip.name)}` : "";
+    }).filter(Boolean))];
     const capital = group.some(isCapital);
     const when = dates.length > 1 ? `between ${dates[0]} and ${dates.at(-1)}` : dates.length ? `on ${dates[0]}` : "";
     const grouped = group.filter((flip) => flip.kind !== "control");
@@ -301,6 +316,39 @@ export const forcesOnEvents = (events, flips, { dayOf = () => 0, players = [], w
         ...(control.length ? { regionControlOps: control.map((flip) => opsOf(flip).controlOp) } : {}),
         ...(grouped.length ? { groupOps: grouped.map((flip) => opsOf(flip).groupOp) } : {}),
       },
+    });
+  }
+  // The towns taken whose region has not been handed over with them: each taker's, a stretch of days to an event.
+  const fallen = new Map();
+  for (const capture of towns) {
+    if (used.has(capture)) continue;
+    const key = `${fold(capture.to)}|${fold(capture.from)}|${Math.floor(capture.day / REPORT_DAYS)}`;
+    (fallen.get(key) ?? fallen.set(key, []).get(key)).push(capture);
+  }
+  for (const group of fallen.values()) {
+    const taker = clean(group[0].to);
+    const loser = clean(group[0].from);
+    const ordered = [...group].sort((one, other) => (other.capital ? 1 : 0) - (one.capital ? 1 : 0) || one.day - other.day);
+    const last = group.reduce((latest, capture) => (capture.day >= latest.day ? capture : latest), group[0]);
+    const dates = [...new Set(group.map((capture) => clean(capture.date)).filter(Boolean))];
+    const names = [...new Set(ordered.map((capture) => clean(capture.town)))];
+    const capital = group.some((capture) => capture.capital === true);
+    const when = dates.length > 1 ? `between ${dates[0]} and ${dates.at(-1)}` : dates.length ? `on ${dates[0]}` : "";
+    const warId = typeof warOf === "function" ? clean(warOf(loser, taker)) : "";
+    reports.push({
+      id: `front-town-${slugOf(taker)}-${slugOf(names[0])}-${clean(last.date) || "end"}`,
+      date: clean(last.date),
+      title: `${taker} takes ${listed(names)}`,
+      description: `${taker}'s troops took ${listed(names)}${loser ? ` from ${loser}` : ""}${when ? ` ${when}` : ""}.`,
+      kind: "military",
+      importance: capital ? "major" : "minor",
+      notable: capital,
+      playerRelated: human.has(fold(taker)) || human.has(fold(loser)),
+      ...(warId ? { warId } : {}),
+      ...(loser ? { combatants: [taker, loser] } : {}),
+      places: ordered.slice(0, 4).map((capture) => ({ kind: "city", name: clean(capture.town) })),
+      source: FORCES_MARK,
+      impacts: {},
     });
   }
   reports.sort((one, other) => (diffGameDays(one.date, other.date) ?? 0) > 0 ? -1 : (diffGameDays(one.date, other.date) ?? 0) < 0 ? 1 : one.id < other.id ? -1 : 1);

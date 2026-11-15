@@ -36,6 +36,10 @@ test("what a world keeps of its forces is read through its bounds, and read once
   assert.equal(orphan.formations.find((formation) => formation.id === first.id).order, "");
   assert.ok(orphan.next > Number(order.id.slice(1)));
   assert.deepEqual(normalizeForces(null), emptyForces());
+  // The ground taken is kept as bands, a region's oldest first, with the day the engine has reached; what cannot be a band is dropped.
+  const ground = normalizeForces({ ...kept, clock: 41.2, claims: { "B0-1": [["Aland", 20.61234567, 51.5, 20.8, 51.5, 12.345, 3], ["", 1, 1, 1, 1, 5, 2], ["Aland", 1, 95, 1, 1, 5, 2], ["Aland", 1, 1, 1, 1, 0, 2], "junk"], "": [["Aland", 1, 1, 1, 1, 5, 2]] } });
+  assert.equal(ground.clock, 41);
+  assert.deepEqual(ground.claims, { "B0-1": [["Aland", 20.61235, 51.5, 20.8, 51.5, 12.35, 3]] });
 });
 
 test("many formations are added at once for a new game's armies", () => {
@@ -69,11 +73,11 @@ test("in a shared game everybody sees every formation, and only its owner its or
 
 test("a country renamed keeps its army", () => {
   const { forces } = build();
-  const renamed = renameInForces({ ...forces, taking: { "B0-1": { by: "Aland", share: 0.4 } } }, "Aland", "Greater Aland");
+  const renamed = renameInForces({ ...forces, claims: { "B0-1": [["Aland", 20.6, 51.5, 20.8, 51.5, 12, 3], ["Borduria", 20.9, 51.5, 20.9, 51.6, 8, 4]] } }, "Aland", "Greater Aland");
   assert.ok(renamed.formations.filter((formation) => formation.owner === "Greater Aland").length === 2);
   assert.ok(renamed.formations.every((formation) => formation.owner !== "Aland"));
   assert.equal(renamed.armies[0].owner, "Greater Aland");
   assert.equal(renamed.orders.find((order) => order.kind === "take").owner, "Greater Aland");
-  assert.equal(renamed.taking["B0-1"].by, "Greater Aland");
+  assert.deepEqual(renamed.claims["B0-1"].map((band) => band[0]), ["Greater Aland", "Borduria"], "and the ground its troops have taken");
   assert.equal(renamed.orders.find((order) => order.kind === "hold").owner, "Borduria");
 });

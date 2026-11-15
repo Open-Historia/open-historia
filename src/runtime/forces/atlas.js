@@ -7,9 +7,12 @@
 // has to know about the map is read from the regions' shapes, once:
 //
 //   which region a place lies in     regionAt(lng, lat)
-//   which regions touch, and where   links: a border two regions share has a
-//                                    crossing place on it; water narrow enough
-//                                    to cross without ships is a strait link
+//   which regions touch, and where   links: a border two regions share has
+//                                    places all along it where it may be
+//                                    crossed (a way crosses at the one on its
+//                                    own line, so a broad advance stays broad);
+//                                    water narrow enough to cross without
+//                                    ships is a strait link
 //   how big a region is              areaKm2, spanKm, and a place inside it
 //   where its coast is               coastKm, coast places
 //   the way overland from A to B     findRoute: from crossing to crossing, each
@@ -23,6 +26,7 @@
 // Built once for a map and kept while it is played. Pure, the same on every
 // machine (globe.js), and runs in bare node.
 
+import { SAMPLES_LEAST, SAMPLES_MOST, SAMPLE_KM2 } from "./constants.js";
 import { KM_PER_DEGREE, cosineOfDegrees, homeLng, kmBetween, measureOf, planeY, sineOfDegrees, unwrapLng } from "./globe.js";
 
 // Free borders this close together are the same border (a map drawn by hand).
@@ -31,6 +35,10 @@ export const TOUCH_KM = 1.5;
 export const STRAIT_KM = 12;
 // What crossing a strait costs a route, as kilometres of road: the wait for the ferry.
 export const STRAIT_COST_KM = 40;
+// How many places along a shared border a link keeps for crossing it at.
+const CROSSINGS_MOST = 9;
+// A long straight stretch of border has a place to cross it every so many kilometres (a map drawn with few points).
+const CROSSING_EVERY_KM = 25;
 // How many coast places a region keeps (where troops embark and come ashore).
 const COAST_PLACES_MOST = 8;
 const RAD = 3.141592653589793 / 180;
@@ -275,6 +283,9 @@ export const buildAtlas = (regionList, { water = null, map = null } = {}) => {
       areaKm2,
       spanKm: Math.sqrt(areaKm2),
       at: [flat ? inside[0] : homeLng(inside[0]), inside[1]],
+      // A degree of the map across and up, in kilometres, where this region is (its largest shape's).
+      kx: largest.kx,
+      ky: largest.ky,
       coastKm: 0,
       coast: [],
       links: [],
@@ -361,7 +372,12 @@ export const buildAtlas = (regionList, { water = null, map = null } = {}) => {
     border.km += km;
     border.sx += x * km;
     border.sy += my * km;
-    border.parts.push(x, my);
+    const pieces = Math.max(1, Math.ceil(km / CROSSING_EVERY_KM));
+    for (let piece = 0; piece < pieces; piece += 1) {
+      const along = (piece + 0.5) / pieces;
+      const px = edge.ax + (edge.bx - edge.ax) * along;
+      border.parts.push(flat ? px : unwrapLng(px, border.around), edge.ay + (edge.by - edge.ay) * along);
+    }
   }
   // The crossing place of a border: the middle of the edge of it nearest the middle of them all.
   const crossingOf = (parts, sx, sy, weight) => {
@@ -378,10 +394,35 @@ export const buildAtlas = (regionList, { water = null, map = null } = {}) => {
     }
     return [flat ? parts[best] : homeLng(parts[best]), parts[best + 1]];
   };
+  // A few places along a border, from one end of it to the other: where it may be crossed.
+  const placesAlong = (parts) => {
+    const count = parts.length / 2;
+    let west = Infinity;
+    let east = -Infinity;
+    let south = Infinity;
+    let north = -Infinity;
+    for (let at = 0; at < parts.length; at += 2) {
+      if (parts[at] < west) west = parts[at];
+      if (parts[at] > east) east = parts[at];
+      if (parts[at + 1] < south) south = parts[at + 1];
+      if (parts[at + 1] > north) north = parts[at + 1];
+    }
+    // (Along whichever way it runs the longer.)
+    const wide = (east - west) * (flat ? 1 : Math.max(0.05, cosineOfDegrees((south + north) / 2))) >= north - south;
+    const order = Array.from({ length: count }, (_, index) => index)
+      .sort((one, other) => (wide ? parts[2 * one] - parts[2 * other] || parts[2 * one + 1] - parts[2 * other + 1] : parts[2 * one + 1] - parts[2 * other + 1] || parts[2 * one] - parts[2 * other]));
+    const keep = Math.min(CROSSINGS_MOST, count);
+    const places = [];
+    for (let pick = 0; pick < keep; pick += 1) {
+      const at = order[Math.floor(((pick + 0.5) * count) / keep)];
+      places.push([flat ? parts[2 * at] : homeLng(parts[2 * at]), parts[2 * at + 1]]);
+    }
+    return places;
+  };
   for (const border of [...shared.values()].sort((one, other) => one.a - other.a || one.b - other.b)) {
     if (!(border.km > 0)) continue;
     const at = crossingOf(border.parts, border.sx, border.sy, border.km);
-    addLink(border.a, border.b, { kind: "land", at, from: at, to: at, km: border.km, gapKm: 0 });
+    addLink(border.a, border.b, { kind: "land", at, from: at, to: at, places: placesAlong(border.parts), km: border.km, gapKm: 0 });
   }
 
   // The free borders that lie close to another region's: the same border on a
@@ -474,7 +515,7 @@ export const buildAtlas = (regionList, { water = null, map = null } = {}) => {
     // (Touching for a stretch, not at a corner: both sides' edges were counted, so twice TOUCH_KM.)
     if (found.touchKm >= 2 * TOUCH_KM) {
       const at = crossingOf(found.parts, found.sx, found.sy, found.touchKm);
-      addLink(found.a, found.b, { kind: "land", at, from: at, to: at, km: found.touchKm / 2, gapKm: 0 });
+      addLink(found.a, found.b, { kind: "land", at, from: at, to: at, places: placesAlong(found.parts), km: found.touchKm / 2, gapKm: 0 });
     } else if (found.gap <= STRAIT_KM && found.from) {
       const from = home(found.from);
       const to = home(found.to);
@@ -543,6 +584,44 @@ export const buildAtlas = (regionList, { water = null, map = null } = {}) => {
   return { regions, indexOf, links, linkOf: (a, b) => linkOf.get(pairKey(a, b)) ?? null, measure, regionAt, regionsNear, spans: new Map() };
 };
 
+// A number from 0 up to 1 that fills its range evenly as the index grows: the index written in a base, mirrored.
+const evenly = (index, base) => {
+  let share = 1;
+  let value = 0;
+  for (let rest = index; rest > 0; rest = Math.floor(rest / base)) {
+    share /= base;
+    value += share * (rest % base);
+  }
+  return value;
+};
+
+// The places of a region at which who holds how much of it is measured: spread
+// evenly through its shapes, more of them the larger it is, as a flat list
+// [lng, lat, lng, lat...]. They are places to ask at, and nothing is kept in
+// them: the ground itself is free shapes (ground.js). Worked out once a region.
+export const samplesOf = (atlas, region) => {
+  const record = atlas.regions[region];
+  if (!record) return new Float64Array(0);
+  if (record.samples) return record.samples;
+  const { flat } = atlas.measure;
+  const wanted = Math.max(SAMPLES_LEAST, Math.min(SAMPLES_MOST, Math.round(record.areaKm2 / SAMPLE_KM2)));
+  const places = [];
+  for (const shape of record.shapes) {
+    const count = Math.round(wanted * (record.areaKm2 > 0 ? shape.areaKm2 / record.areaKm2 : 1 / record.shapes.length));
+    let found = 0;
+    for (let turn = 1; turn <= count * 40 && found < count; turn += 1) {
+      const x = shape.west + (shape.east - shape.west) * evenly(turn, 2);
+      const y = shape.south + (shape.north - shape.south) * evenly(turn, 3);
+      if (!insideShape(shape, x, y)) continue;
+      places.push(flat ? x : homeLng(x), y);
+      found += 1;
+    }
+  }
+  if (places.length === 0) places.push(record.at[0], record.at[1]);
+  record.samples = Float64Array.from(places);
+  return record.samples;
+};
+
 // The region across a link from one of its two.
 export const acrossLink = (link, region) => (link.a === region ? link.b : link.a);
 // A link's place on the side of one of its two regions.
@@ -599,6 +678,22 @@ export const wayAcross = (atlas, region, from, to) => {
     return { km: kmBetween(from[0], from[1], inside[0], inside[1], measure) + kmBetween(inside[0], inside[1], to[0], to[1], measure), via: true };
   }
   return { km: straight, via: false };
+};
+
+// The place of a border a way crosses it at: of the places along it, the one that lengthens the way least
+// from where it comes to where it goes next. (A strait is crossed where it is narrowest: its one place.)
+export const crossingPlace = (atlas, link, region, from, toward) => {
+  if (link.kind !== "land" || !Array.isArray(link.places) || link.places.length < 2) return linkPlace(link, region);
+  let best = link.places[0];
+  let least = Infinity;
+  for (const place of link.places) {
+    const km = kmBetween(from[0], from[1], place[0], place[1], atlas.measure) + kmBetween(place[0], place[1], toward[0], toward[1], atlas.measure);
+    if (km < least) {
+      least = km;
+      best = place;
+    }
+  }
+  return best;
 };
 
 // The way across a region between two of its crossings: worked out once and kept with the atlas.
@@ -740,14 +835,16 @@ export const findRoute = (atlas, from, to, { enter = null, cost = null, straits 
     points.push(place);
     regionsOf.push(region);
   };
+  // (The search weighed each border by the one place in the middle of it. The way itself crosses each at
+  // whichever of its places lies most nearly on its own line: from where it is, toward the border after.)
   let region = start;
   let here = a;
-  let before = null;
-  for (const node of taken) {
+  taken.forEach((node, at) => {
     const link = atlas.links[node >> 1];
     const into = node & 1 ? link.a : link.b;
-    const out = linkPlace(link, region);
-    walk(region, before === null ? wayAcross(atlas, region, here, out) : spanOf(atlas, region, before, link), out);
+    const toward = at + 1 < taken.length ? linkPlace(atlas.links[taken[at + 1] >> 1], into) : b;
+    const out = crossingPlace(atlas, link, region, here, toward);
+    walk(region, wayAcross(atlas, region, here, out), out);
     here = out;
     if (link.kind === "strait") {
       here = linkPlace(link, into);
@@ -755,8 +852,7 @@ export const findRoute = (atlas, from, to, { enter = null, cost = null, straits 
       regionsOf.push(-1);
     }
     region = into;
-    before = link;
-  }
+  });
   walk(region, wayAcross(atlas, region, here, b), b);
   return finish(points, regionsOf);
 };

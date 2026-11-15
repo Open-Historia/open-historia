@@ -15,20 +15,20 @@ test("a country that a group has taken nearly all of is told so, and so is the g
   const ground = readGround({ ...world.input(), cities });
   const country = holdingsOf(ground, "Borduria");
   assert.equal(country.own, 4);
-  assert.equal(country.ownHeld, 1);
+  assert.equal(country.ownWhole, 1);
+  assert.equal(country.ownPart, 0);
   assert.equal(country.ownShare, 0.25);
-  assert.deepEqual(country.lost, [{ name: "Free Army", regions: 3 }]);
+  assert.deepEqual(country.lost, [{ name: "Free Army", whole: 3, part: 0 }]);
   assert.deepEqual(country.capital, { name: "Brod", heldBy: "Free Army", stands: false });
   assert.equal(holdingsText(country), "Borduria holds 1 of the 4 regions of its own land; Free Army holds 3; its capital Brod is held by Free Army.");
   const group = holdingsOf(ground, "Free Army");
-  assert.equal(group.holds, 3);
   assert.equal(group.own, 0);
-  assert.deepEqual(group.taken, [{ name: "Borduria", regions: 3 }]);
+  assert.deepEqual(group.taken, [{ name: "Borduria", whole: 3, part: 0 }]);
   assert.equal(holdingsText(group), "Free Army owns no land of its own; it holds 3 of Borduria's.");
   // And the war says the same of each of them, against the other.
   const [[free], [borduria]] = warStanding(ground, war("Free Army", "Borduria"), world.forces);
-  assert.equal(free.takenFromThem, 3);
-  assert.equal(borduria.lostToThem, 3);
+  assert.deepEqual(free.takenFromThem, { whole: 3, part: 0 });
+  assert.deepEqual(borduria.lostToThem, { whole: 3, part: 0 });
   assert.equal(borduria.capital.stands, false);
 });
 
