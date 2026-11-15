@@ -49,14 +49,17 @@ test("a region changes hands when troops told to take it have occupied it, and i
 test("a big region takes longer to occupy, and more troops take it sooner", () => {
   const taken = (count) => {
     const world = worldOf({ layout: ["AB"], legend, step: 2, wars: atWar });
-    const troops = Array.from({ length: count }, (_, index) => world.stand("Aland", 0, 1, { east: -0.45, north: (index - count / 2) * 0.05 }));
+    // (From their own side of the border: what they take begins where they cross it.)
+    const troops = Array.from({ length: count }, (_, index) => world.stand("Aland", 0, 0, { east: 0.45, north: (index - count / 2) * 0.05 }));
     world.order({ owner: "Aland", kind: "take", units: troops.map((troop) => troop.id), regions: [world.id(0, 1)] });
-    return firstDay(world.begin(), 80, (run) => run.holders.holder(world.region(0, 1)) === "Aland");
+    return firstDay(world.begin(), 240, (run) => run.holders.holder(world.region(0, 1)) === "Aland");
   };
-  const alone = taken(1);
-  const four = taken(4);
-  assert.ok(alone >= 10, `one formation needs many days for 30,000 square kilometres (${alone})`);
-  assert.ok(four > 1 && four < alone / 2, `four take it much sooner (${four} against ${alone})`);
+  // (What is taken is what is walked over: a few formations walk a region as large as a country over and over,
+  // and one alone outruns what can be brought up to it before it is done.)
+  const two = taken(2);
+  const six = taken(6);
+  assert.ok(two >= 15, `two formations need many days for 30,000 square kilometres (${two})`);
+  assert.ok(six > 1 && six < two / 2, `six take it much sooner (${six} against ${two})`);
 });
 
 test("ground of a country it is not at war with cannot be taken, and the order says why", () => {
@@ -319,7 +322,8 @@ test("a line's stretches on ground its enemy takes stand no longer", () => {
   world.fortifications = [{ id: "wall-1", name: "the Line", owner: "Borduria", level: 5, points: [[world.place(0, 1)[0], 51.99], [world.place(0, 1)[0], 51.51]], breaches: [], wear: [] }];
   const behind = world.stand("Aland", 0, 1, { east: 0.3 });
   world.order({ owner: "Aland", kind: "take", units: [behind.id], regions: [world.id(0, 1)] });
-  const result = world.run(10);
+  // (Alone it paints a column's strip at a time: it takes the region in a fortnight or so.)
+  const result = world.run(20);
   assert.equal(result.holder(0, 1), "Aland");
   assert.ok(result.fortifications[0].breaches.length > 0);
 });
@@ -345,9 +349,11 @@ test("a group holds an area without owning the land, and a country takes it back
   assert.equal(result.holder(0, 1), "Aland");
   assert.deepEqual(result.flips.map((flip) => [flip.kind, flip.from, flip.to]), [["groupRelease", "Rebels", "Aland"]]);
   // And the Rebels, taking a region of Aland's, take it into their area: the land stays Aland's.
+  // (Two bands of them: nothing supplies a rising, and one alone paints too narrow a strip to cover a region
+  // before what it carries runs out.)
   const rising = worldOf({ layout: ["AA"], legend, wars: [war("Aland", "Rebels")], groupOwners: { Rebels: "" } });
-  const band = rising.stand("Rebels", 0, 1);
-  rising.order({ owner: "Rebels", kind: "take", units: [band.id], regions: [rising.id(0, 1)] });
+  const bands = [0.15, -0.15].map((north) => rising.stand("Rebels", 0, 1, { north }));
+  rising.order({ owner: "Rebels", kind: "take", units: bands.map((band) => band.id), regions: [rising.id(0, 1)] });
   const risen = rising.run(20);
   assert.equal(risen.holder(0, 1), "Rebels");
   assert.equal(risen.run.holders.land(rising.region(0, 1)), "Aland");

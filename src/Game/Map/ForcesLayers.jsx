@@ -25,7 +25,7 @@
 // its border with the map's borders, the troops over the cities and under the
 // unit counters.
 
-import React, { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Layer, Source, useMap } from "react-map-gl/maplibre";
 import { getNationColors } from "../../runtime/assets.js";
 import { MAP_SETTING_KEYS, useMapSettingValue } from "../../runtime/mapSettings.js";
@@ -44,12 +44,15 @@ import { getGroundHeldIds, setForcesGroundIds, subscribeGroundHeldIds } from "./
 import { getForcesGround, setForcesGroundJobs, subscribeForcesGround } from "./forcesGround.js";
 import { groundJobs, regionPolygons } from "./forcesGroundJobs.js";
 import { MODE_COLOURS, baseFeatures, formationFeatures, groundFeatures, orderFeatures, supplyFeatures } from "./forcesFeatures.js";
+import { CLOSE_IN_MS, closedAt, fillingFeatures, fillingShapes } from "./forcesFilling.js";
 import { tellForcesView, useForcesView } from "./forcesView.js";
 import { useEveryTroopShown } from "./troopDetail.js";
 import { useWarRoom } from "./warRoomStore.js";
 
 const EMPTY = Object.freeze({ type: "FeatureCollection", features: [] });
 const NO_FORMATIONS = Object.freeze([]);
+// The fills of surrounded ground shown already, this session: each closes in once (forcesFilling.js).
+const SHOWN_FILLS = new Set();
 // The colour of land nobody's colour is known for, as the political map draws it (Nations.jsx).
 const NEUTRAL_LAND_COLOR = "rgb(88, 98, 110)";
 const UNOWNED_COLOR = "rgb(120, 120, 120)";
@@ -212,6 +215,52 @@ const ForcesLayers = () => {
     [shownRelief],
   );
 
+  // Ground that fell for being surrounded closes in on the map, each once (forcesFilling.js): the colour it had
+  // shrinks to nothing toward its middle over the new holder's, with a bright edge going in with it. (The view and
+  // the colours are read as they are when it begins: a change of either does not cut it short.)
+  const filled = forces?.filled ?? null;
+  const viewReady = Boolean(view?.atlas);
+  const lookRef = useRef({ view, colors });
+  useEffect(() => {
+    lookRef.current = { view, colors };
+  }, [view, colors]);
+  useEffect(() => {
+    const { view: seen, colors: paint } = lookRef.current;
+    if (!begun || !viewReady || !map?.getSource || !Array.isArray(filled) || filled.length === 0) return undefined;
+    const shapes = fillingShapes(filled, {
+      shown: SHOWN_FILLS,
+      regionOf: (id) => {
+        const index = seen.atlas.indexOf.get(String(id));
+        if (index === undefined) return null;
+        const record = seen.atlas.regions[index];
+        return { polygons: regionPolygons(seen.atlas, id) ?? [], kx: record.kx, ky: record.ky };
+      },
+    });
+    if (shapes.length === 0) return undefined;
+    for (const shape of shapes) SHOWN_FILLS.add(shape.key);
+    if (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) return undefined;
+    const source = () => {
+      try {
+        return map.getSource("forces-filling-source") ?? null;
+      } catch {
+        return null;
+      }
+    };
+    const started = performance.now();
+    let frame = 0;
+    const draw = (now) => {
+      const closed = closedAt(now - started, CLOSE_IN_MS);
+      source()?.setData(fillingFeatures(shapes, closed, { colourOf: paint.land, rimOf: () => "#ffffff" }));
+      if (closed < 1) frame = requestAnimationFrame(draw);
+      else source()?.setData(EMPTY);
+    };
+    frame = requestAnimationFrame(draw);
+    return () => {
+      cancelAnimationFrame(frame);
+      source()?.setData(EMPTY);
+    };
+  }, [begun, viewReady, filled, map]);
+
   // The layers mount with a best-guess beforeId; the canonical stack settles them once they exist.
   const drawing = begun || ground.length > 0;
   useEffect(() => {
@@ -279,6 +328,22 @@ const ForcesLayers = () => {
           beforeId={fillBefore}
           filter={["!=", ["get", "tint"], ""]}
           paint={{ "fill-color": ["get", "tint"], "fill-opacity": GROUP_AREA_TINT_OPACITY, "fill-antialias": false }}
+        />
+      </Source>
+      {/* Ground that fell for being surrounded, closing in (forcesFilling.js): drawn by the frames, empty between. */}
+      <Source id="forces-filling-source" type="geojson" data={EMPTY}>
+        <Layer
+          id="forces-filling"
+          type="fill"
+          beforeId={fillBefore}
+          paint={{ "fill-color": ["get", "rgb"], "fill-opacity": fillOpacity, "fill-antialias": false }}
+        />
+        <Layer
+          id="forces-filling-rim"
+          type="line"
+          beforeId={fillBefore}
+          layout={{ "line-join": "round" }}
+          paint={{ "line-color": ["get", "rim"], "line-width": 2.4, "line-blur": 0.8, "line-opacity": ["*", 0.85, ["get", "fade"]] }}
         />
       </Source>
       <Source id="forces-supply-source" type="geojson" data={supplyData} tolerance={0.4}>

@@ -100,11 +100,18 @@ export const KIND_DEFENCE = Object.freeze({ infantry: 1, armor: 1.1, artillery: 
 export const REPLACE_PER_DAY = 0.8;
 
 // ---- taking ground ---------------------------------------------------------------------
-// Ground follows the troops. A formation that is conquering makes its own the
-// ground it covers: a band along the way it goes, this many kilometres to
-// each side of it at full strength, and the ground between it and the next
-// formation of its line (LINK_KM), as far to each side of the line between them.
-export const TAKE_KM = Object.freeze([6, 8, 12, 18]);
+// Ground follows the troops, and only as they go forward. A formation that is
+// conquering paints the ground it walks over (taking.js): its parts abreast
+// across its front, each along its own way, about this many kilometres to
+// each side of the formation at full strength, the front a formation of its
+// time can hold; crowded by its own side's, half the way to the nearest of
+// them (never under half of this), so that a line paints its whole front and
+// no more. Where it stands still, or is locked in a fight, it paints nothing
+// more: the front stays where it is until somebody gives way.
+export const TAKE_KM = Object.freeze([5, 6, 10, 12]);
+// Formations of one line stand no farther apart than this many times TAKE_KM (abreast, in lanes, in rows): near
+// enough that what they paint meets, and no strip of the enemy's is left between them.
+export const LINE_GAP = 1.6;
 // A region is a unit of the world's records, not of the fighting. It is
 // handed over in them when its taker holds this share of it and nobody of the
 // enemy's stands in it: the rest of it falls...
@@ -120,7 +127,7 @@ export const SAMPLE_KM2 = 120;
 export const SAMPLES_LEAST = 24;
 export const SAMPLES_MOST = 300;
 // The most bands of taken ground kept for one region (the oldest are let go past it).
-export const CLAIMS_PER_REGION_MOST = 1500;
+export const CLAIMS_PER_REGION_MOST = 3000;
 
 // ---- supply ----------------------------------------------------------------------------
 // The days of supply a formation carries, what a day costs it, and how fast it

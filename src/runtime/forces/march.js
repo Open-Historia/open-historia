@@ -25,11 +25,19 @@
 //
 // One falling back or withdrawing is not held by contact: it is leaving.
 //
+// Every formation goes by itself ("make sure all troops move independantly
+// and dynamically", the owner, 2026-11-15): each day it makes its own pace, a
+// little more or less than its kind's (STRIDE), and on the first day of an
+// order each sets off when it is ready (tasks.js `wait`), so that those sent
+// together do not go in step. Its way is its own too: it crosses each border
+// where that suits its own course (atlas.js crossingPlace), and where it is
+// sent is its own place there (tasks.js).
+//
 // Pure, and runs in bare node.
 
 import { findRoute } from "./atlas.js";
 import { ADVANCE_KM, ARRIVED_KM, CONTACT_KM, FORCED_PACE, MARCH_KM, RAIL_KM, SEALIFT_KM, STARVED_PACE, TERRAIN_BARRED_LEVEL, TERRAIN_SLOW_PER_LEVEL, TIRED_LEAST, UNOPPOSED_PACE } from "./constants.js";
-import { kmBetween, pointBetween } from "./globe.js";
+import { drawFrom, kmBetween, pointBetween } from "./globe.js";
 import { lineAcross } from "./lines.js";
 import { harboursOf, nearestHarbour, seaWay } from "./sealanes.js";
 import { stockFactor } from "./supply.js";
@@ -37,6 +45,8 @@ import { barrierBetween } from "./works.js";
 
 // A goal that has moved less than this keeps the way already found to it.
 const SAME_GOAL_KM = 4;
+// How much more or less than its kind's pace a formation makes on a day, at most, as a share of it.
+export const STRIDE = 0.15;
 // The mark of a leg over the sea in a way's list of regions (-1 is a strait's crossing).
 export const SEA_LEG = -2;
 // How many borders from where it is, and from where it is going, a harbour is looked for.
@@ -124,7 +134,7 @@ export const paceIn = (run, troop, region, own = -1) => {
   }
   const forced = troop.task.forced && base !== RAIL_KM[era] ? FORCED_PACE : 1;
   const ground = region >= 0 ? 1 / (1 + TERRAIN_SLOW_PER_LEVEL * run.terrain[region]) : 1;
-  const pace = base * troop.speed * forced * ground * stockFactor(troop, STARVED_PACE) * tiredFactor(troop);
+  const pace = base * troop.speed * (troop.stride > 0 ? troop.stride : 1) * forced * ground * stockFactor(troop, STARVED_PACE) * tiredFactor(troop);
   // (Sent by the story to be somewhere by a date, it is hurried enough to be there: director.js.)
   return troop.drive ? Math.max(pace, troop.drive.pace) : pace;
 };
@@ -277,7 +287,8 @@ const marchOne = (run, troop) => {
   }
   const bars = (line) => run.standing(line) && run.relations.hostile(troop.owner, line.owner);
   const step = CONTACT_KM[run.era] / 2;
-  let share = 1;
+  // (On an order's first day it sets off when it is ready: tasks.js.)
+  let share = troop.wait > 0 && troop.wait < 1 ? 1 - troop.wait : 1;
   troop.wall = null;
   while (share > 1e-6 && troop.leg + 1 < route.points.length) {
     const region = route.regions[troop.leg];
@@ -288,7 +299,9 @@ const marchOne = (run, troop) => {
     const own = region >= 0 && region === troop.region ? ownAhead(run, troop, region, end, left) : -1;
     const pace = paceIn(run, troop, region, own);
     if (!(pace > 0)) {
-      if (region >= 0 && troop.stock <= 0) troop.stuck = "it has no supply left to go forward on";
+      // (With what it carries spent it goes no further onto the enemy's ground. Where supply still reaches it,
+      // it waits for that to come up and goes on; where nothing does, it is stuck, and its order is given up.)
+      if (region >= 0 && troop.stock <= 0 && !(troop.feed > 0)) troop.stuck = "it has no supply left to go forward on";
       break;
     }
     const reach = Math.min(left, pace * share, own > 1 ? own : Infinity);
@@ -352,6 +365,8 @@ export const moveTroops = (run) => {
   for (const troop of run.troops) {
     if (troop.gone) continue;
     troop.moved = 0;
+    // Its own pace today, by chance from the run's seed.
+    troop.stride = 1 + STRIDE * (2 * drawFrom(`${run.seed}|stride|${troop.id}|${run.day}`) - 1);
     // (Where its day began: the ground it takes today is along the way from there. taking.js)
     troop.fromLng = troop.lng;
     troop.fromLat = troop.lat;

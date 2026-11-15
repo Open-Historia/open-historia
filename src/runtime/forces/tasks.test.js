@@ -1,7 +1,7 @@
 // Run: node --test src/runtime/forces/tasks.test.js
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CONTACT_KM, FRONTAGE, TAKE_KM } from "./constants.js";
+import { CONTACT_KM, FRONTAGE, LINE_GAP, TAKE_KM } from "./constants.js";
 import { kmBetween } from "./globe.js";
 import { war, worldOf } from "./testKit.js";
 
@@ -64,6 +64,28 @@ test("they share themselves out among the enemy: no more go for one than can bea
   for (const troop of of(run, "Aland")) assert.equal(troop.task.prey.id, each.get(troop.id), "nobody has changed his man");
 });
 
+test("formations sent together go each by itself: its own pace, its own moment to set off, its own place at the end", () => {
+  // "make sure all troops move independantly and dynamically" (the owner, 2026-11-15).
+  const kit = worldOf({ layout: ["AAAA"], legend, step: 1 });
+  const troops = [0.2, 0.1, 0, -0.1, -0.2].map((north) => kit.stand("Aland", 0, 0, { north }));
+  const order = kit.order({ owner: "Aland", kind: "move", units: troops.map((troop) => troop.id), to: kit.place(0, 3) });
+  const run = kit.begin();
+  run.step();
+  const gone = troops.map((troop) => run.troops.find((other) => other.id === troop.id).moved);
+  assert.equal(new Set(gone.map((km) => km.toFixed(2))).size, troops.length, `none went as far as another on the first day (${gone.map((km) => km.toFixed(1))})`);
+  assert.ok(Math.max(...gone) - Math.min(...gone) > 3, "and not by a hair");
+  for (let day = 1; day < 20; day += 1) run.step();
+  assert.equal(run.orders.find((entry) => entry.id === order.id).state, "done");
+  const ends = troops.map((troop) => run.troops.find((other) => other.id === troop.id));
+  const far = ends.map((one) => Math.min(...ends.filter((other) => other !== one).map((other) => kmBetween(one.lng, one.lat, other.lng, other.lat))));
+  assert.ok(far.every((km) => km > 1), "nobody stands on another at the end");
+  // Each on its own place round the one they were sent to, not on a spiral laid out by rule: the same order given
+  // again to the same formations puts them in the same places, and another order elsewhere.
+  const again = kit.begin();
+  for (let day = 0; day < 20; day += 1) again.step();
+  assert.deepEqual(again.troops.map((troop) => [troop.lng, troop.lat]), run.troops.map((troop) => [troop.lng, troop.lat]), "the same on every machine");
+});
+
 test("an advance has no more lanes than its ground takes: the rest follow behind and close up, nobody is marched back, and it ends as a line with its reserve behind it", () => {
   // A strip three regions deep and some fifty kilometres across: room for three abreast, with six sent.
   const kit = worldOf({ layout: ["ABBBB"], legend, wars: atWar });
@@ -78,14 +100,17 @@ test("an advance has no more lanes than its ground takes: the rest follow behind
     west = new Map(of(run, "Aland").map((troop) => [troop.id, troop.lng]));
   };
   for (let count = 0; count < 3; count += 1) day();
-  // Three days in: three go abreast in front, and the others are behind them.
+  // Three days in: three go about abreast in front, each at its own pace, and the others are behind them.
+  const gap = LINE_GAP * TAKE_KM[ERA];
+  const gapLng = gap / (111.32 * Math.cos((52 * Math.PI) / 180));
   const byLng = of(run, "Aland").sort((one, other) => other.lng - one.lng);
   const front = byLng.slice(0, 3);
-  assert.ok(front[0].lng - front[2].lng < 0.1, `the three in front are abreast (${front.map((troop) => troop.lng.toFixed(2))})`);
-  assert.ok(byLng.slice(3).every((troop) => troop.lng < front[2].lng - 0.25), "the rest are behind the line, not in it");
+  assert.ok(front[0].lng - front[2].lng < 1.2 * gapLng, `the three in front are about abreast (${front.map((troop) => troop.lng.toFixed(2))})`);
+  assert.ok(byLng.slice(3).every((troop) => troop.lng < front[0].lng - 0.4 * gapLng), "the rest are behind the line, not in it");
   for (let count = 0; count < 9; count += 1) day();
   assert.equal(run.orders.find((entry) => entry.id === order.id).state, "done");
   assert.deepEqual([1, 2, 3].map((col) => run.holders.holder(kit.region(0, col))), ["Aland", "Aland", "Aland"]);
-  assert.ok(back > -0.01, `nobody was marched back to be behind another (${back.toFixed(3)})`);
-  assert.ok(closest(run, of(run, "Aland")) > TAKE_KM[ERA], `they end spread out, not in a heap (${closest(run, of(run, "Aland")).toFixed(1)} km)`);
+  // (A step aside to its own place is no march back: a few kilometres at most.)
+  assert.ok(back > -0.05, `nobody was marched back to be behind another (${back.toFixed(3)})`);
+  assert.ok(closest(run, of(run, "Aland")) > 0.3 * gap, `they end spread out, not in a heap (${closest(run, of(run, "Aland")).toFixed(1)} km)`);
 });

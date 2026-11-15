@@ -42,9 +42,10 @@ test("water with no way out of it leads nowhere", () => {
 });
 
 test("with no way overland, troops march to a harbour, sail, and come ashore: an invasion across the sea", () => {
-  // Aland and the island it is at war with, 200 km of sea between them.
+  // Aland and the island it is at war with, 200 km of sea between them. (Three formations: nothing brings them
+  // supply once they are ashore, and the ground they take is the ground they walk before what they carry runs out.)
   const world = worldOf({ layout: ["AA~~~I", "AA~~~I"], legend, step: 1, wars: [war("Aland", "Isla")] });
-  const troops = [world.stand("Aland", 0, 0), world.stand("Aland", 1, 0)];
+  const troops = [world.stand("Aland", 0, 0), world.stand("Aland", 1, 0), world.stand("Aland", 0, 1)];
   const order = world.order({ owner: "Aland", kind: "take", units: troops.map((troop) => troop.id), regions: [world.id(0, 5)] });
   const run = world.begin();
   let sailed = -1;

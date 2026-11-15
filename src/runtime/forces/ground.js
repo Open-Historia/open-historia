@@ -40,7 +40,7 @@
 //
 // Pure, the same on every machine, and runs in bare node.
 
-import { samplesOf } from "./atlas.js";
+import { inRegion, samplesOf } from "./atlas.js";
 import { CLAIMS_PER_REGION_MOST } from "./constants.js";
 import { nameKey } from "./parties.js";
 
@@ -237,8 +237,17 @@ export const createGround = (atlas, holders, stored = {}) => {
   };
 
   // Whether a band from one place to another (or, with `more`, over the shape those corners make with them),
-  // so many kilometres to each side, would cover any of a region.
+  // so many kilometres to each side, would cover any of a region: its own way goes through the region, or it
+  // reaches one of the places the region is measured at. (A narrow band, as a part of a formation paints, may
+  // lie between those places: its way says where it is.)
   const reaches = (region, from, to, km, more = null) => {
+    const { kx, ky } = atlas.regions[region];
+    const dx = across(to[0] - from[0]);
+    const dy = to[1] - from[1];
+    const length = Math.sqrt(dx * kx * dx * kx + dy * ky * dy * ky);
+    const pieces = Math.min(64, Math.max(1, Math.ceil(length / Math.max(1, km))));
+    for (let piece = 0; piece <= pieces; piece += 1) if (inRegion(atlas, region, from[0] + (dx * piece) / pieces, from[1] + (dy * piece) / pieces)) return true;
+    for (let at = 0; more && at < more.length; at += 2) if (inRegion(atlas, region, more[at], more[at + 1])) return true;
     const band = { ax: from[0], ay: from[1], bx: to[0], by: to[1], more };
     const places = samplesOf(atlas, region);
     for (let at = 0; at < places.length; at += 2) if (offBand(band, region, places[at], places[at + 1]) <= km) return true;
@@ -307,6 +316,16 @@ export const createGround = (atlas, holders, stored = {}) => {
     // Whether any band lies on a region, and the regions that have any.
     has: (region) => lists.has(region),
     regions: () => [...lists.keys()].sort((a, b) => a - b),
+    // The ways the bands of a region were laid along, of those a test says yes to: [lng, lat...], each band's
+    // two ends and its middle. Where troops went (supply.js: carts go the way they came).
+    waysOf: (region, wanted) => {
+      const found = [];
+      for (const band of lists.get(region) ?? []) {
+        if (!wanted(band.o)) continue;
+        found.push(band.ax, band.ay, (band.ax + band.bx) / 2, (band.ay + band.by) / 2, band.bx, band.by);
+      }
+      return found;
+    },
     // A region's bands let go: its ground is its holder's in the records again, all of it.
     drop: (region) => {
       marked.delete(region);

@@ -47,8 +47,8 @@
 //
 // Pure, and runs in bare node.
 
-import { ARRIVED_KM, ATTACK_STOP, CONTACT_KM, FRONTAGE, SEEK_KM, SPREAD_KM, TAKE_KM } from "./constants.js";
-import { arcTan2, bearingOf, cosine, homeLng, kmBetween, localKm, offsetBy, placeAlong, sine, unwrapLng, wayKm } from "./globe.js";
+import { ARRIVED_KM, ATTACK_STOP, CONTACT_KM, FRONTAGE, LINE_GAP, SEEK_KM, SPREAD_KM, TAKE_KM } from "./constants.js";
+import { arcTan2, bearingOf, cosine, drawFrom, homeLng, kmBetween, localKm, offsetBy, placeAlong, sine, unwrapLng, wayKm } from "./globe.js";
 import { nameKey } from "./parties.js";
 import { takeable, whollyOurs } from "./taking.js";
 import { placeOnLine } from "./works.js";
@@ -59,19 +59,34 @@ export const HUNT_KM = 300;
 export const ABREAST_MOST = 12;
 // A formation is in its lane when ground of it still to be taken is no farther from it than this many breadths.
 const LANE_ENTRY = 1.5;
+// Ground no farther behind a formation than this many breadths is beside it: what lies farther back the line has gone past.
+const BESIDE = 0.25;
 // The turn of the spiral formations sent to one place stand on round it, in radians.
 const SPIRAL_TURN = 2.399963229728653;
 const RAD = 3.141592653589793 / 180;
+// Nobody is sent to a place laid out by rule: each takes its own place near the one the order gives it, by
+// chance ("make sure all troops move independantly and dynamically", the owner, 2026-11-15). How far off it,
+// at most, as a share of the room between two of them; and how much of the order's first day each waits, at
+// most, before it sets off.
+const STRAY = 0.3;
+const WAIT_MOST = 0.6;
 
 const STANDING = Object.freeze({ kind: "stand", goal: null, region: -1, regions: null, prey: null, forced: false, trespass: false });
 
+// What a formation makes of its place in an order, by chance: a number from -1 to 1, kept for the order's life
+// (the same order and formation give the same, on every machine), so that it does not change its mind daily.
+const strayOf = (order, troop, what) => 2 * drawFrom(`${order.id}|${troop.id}|${what}`) - 1;
+
 // The place the `index`th of several formations sent to one place stands at:
-// the first on it, the rest on a spiral round it. A place that would be in the
-// sea, or in another region than the one aimed at, is given up for the place itself.
-export const spreadPlace = (run, to, index) => {
-  if (index === 0) return to;
-  const radius = SPREAD_KM[run.era] * Math.sqrt(index);
-  const place = offsetBy(to[0], to[1], radius * cosine(index * SPIRAL_TURN), radius * sine(index * SPIRAL_TURN), run.atlas.measure);
+// the first on it, the rest round it, each at its own place on a spiral that
+// widens (`stray`: a formation's own chances, strayOf, to put it a little off
+// the spiral). A place that would be in the sea, or in another region than the
+// one aimed at, is given up for the place itself.
+export const spreadPlace = (run, to, index, stray = null) => {
+  if (index === 0 && !stray) return to;
+  const radius = SPREAD_KM[run.era] * Math.sqrt(index + (stray ? 0.5 : 0)) * (stray ? 1 + STRAY * stray.far : 1);
+  const turn = index * SPIRAL_TURN + (stray ? STRAY * 2 * stray.turn : 0);
+  const place = offsetBy(to[0], to[1], radius * cosine(turn), radius * sine(turn), run.atlas.measure);
   const wanted = run.atlas.regionAt(to[0], to[1]);
   return wanted >= 0 && run.atlas.regionAt(place[0], place[1]) === wanted ? place : to;
 };
@@ -151,9 +166,10 @@ const facing = (run, order, toward) => {
 };
 
 // Where each of an order's formations is to stand when they are sent to one
-// place as a line: abreast across the way they face, a breadth apart, those
-// nearest the place in front and the rest in rows behind. Each keeps the
-// side of the line it is already on, so nobody's way crosses another's.
+// place as a line: abreast across the way they face, about a breadth apart,
+// those nearest the place in front and the rest in rows behind, each a little
+// ahead or behind, to one side or the other, as it comes. Each keeps the side
+// of the line it is already on, so nobody's way crosses another's.
 const abreast = (run, order) => {
   const { atlas, era } = run;
   const { measure } = atlas;
@@ -161,18 +177,18 @@ const abreast = (run, order) => {
   const bearing = facing(run, order, to);
   const fx = sine(bearing * RAD);
   const fy = cosine(bearing * RAD);
-  const gap = 2 * TAKE_KM[era];
+  const gap = LINE_GAP * TAKE_KM[era];
   const placed = order.troops.map((troop, index) => {
     const [x, y] = localKm(troop.lng, troop.lat, to[0], to[1], measure);
-    return { index, at: troop.at, across: x * fy - y * fx, along: x * fx + y * fy };
+    return { index, troop, at: troop.at, across: x * fy - y * fx, along: x * fx + y * fy };
   });
   const front = [...placed].sort((one, other) => other.along - one.along || one.at - other.at);
   const goals = new Array(order.troops.length).fill(null);
   for (let row = 0; row * ABREAST_MOST < front.length; row += 1) {
     const rank = front.slice(row * ABREAST_MOST, (row + 1) * ABREAST_MOST).sort((one, other) => one.across - other.across || one.at - other.at);
     rank.forEach((entry, slot) => {
-      const across = (slot - (rank.length - 1) / 2) * gap;
-      const back = row * gap;
+      const across = (slot - (rank.length - 1) / 2 + STRAY * strayOf(order, entry.troop, "across")) * gap;
+      const back = (row + STRAY * strayOf(order, entry.troop, "back")) * gap;
       const place = offsetBy(to[0], to[1], across * fy - back * fx, -across * fx - back * fy, measure);
       goals[entry.index] = atlas.regionAt(place[0], place[1]) >= 0 ? place : to;
     });
@@ -181,7 +197,8 @@ const abreast = (run, order) => {
 };
 
 // Where each of an order's formations is to stand along a line drawn on the
-// map: evenly down it, in the order they already stand along it.
+// map: spread down it, in the order they already stand along it, each a little
+// up or down it and to one side of it from its even share, as it comes.
 const alongPath = (run, order) => {
   const { measure } = run.atlas;
   const { path } = order;
@@ -208,11 +225,21 @@ const alongPath = (run, order) => {
     }
     return best;
   };
-  const ranked = order.troops.map((troop, index) => ({ index, at: troop.at, along: nearestAlong(troop) })).sort((one, other) => one.along - other.along || one.at - other.at);
+  const ranked = order.troops.map((troop, index) => ({ index, troop, at: troop.at, along: nearestAlong(troop) })).sort((one, other) => one.along - other.along || one.at - other.at);
   const goals = new Array(order.troops.length).fill(null);
+  const share = total / ranked.length;
+  const aside = TAKE_KM[run.era];
   ranked.forEach((entry, slot) => {
-    const place = placeAlong(path, ((slot + 0.5) * total) / ranked.length, measure);
-    goals[entry.index] = place ? [place.lng, place.lat] : null;
+    const km = Math.min(total, Math.max(0, (slot + 0.5 + STRAY * strayOf(order, entry.troop, "along")) * share));
+    const place = placeAlong(path, km, measure);
+    if (!place) return;
+    // (To one side of the line, across its own stretch of it.)
+    const leg = Math.min(path.length - 2, Math.max(0, place.leg));
+    const [lx, ly] = localKm(path[leg + 1][0], path[leg + 1][1], path[leg][0], path[leg][1], measure);
+    const length = Math.sqrt(lx * lx + ly * ly);
+    const off = STRAY * aside * strayOf(order, entry.troop, "aside");
+    const moved = length > 0 ? offsetBy(place.lng, place.lat, (ly / length) * off, (-lx / length) * off, measure) : [place.lng, place.lat];
+    goals[entry.index] = run.atlas.regionAt(moved[0], moved[1]) >= 0 ? moved : [place.lng, place.lat];
   });
   return goals;
 };
@@ -222,7 +249,8 @@ const goalsOf = (run, order) => {
   if (order.path) return alongPath(run, order);
   if (!order.to) return order.troops.map(() => null);
   if (order.troops.length > 1 && order.troops.some((troop) => troop.mode === "conquer")) return abreast(run, order);
-  return order.troops.map((troop, index) => spreadPlace(run, order.to, index));
+  if (order.troops.length === 1) return [order.to];
+  return order.troops.map((troop, index) => spreadPlace(run, order.to, index, { far: strayOf(order, troop, "far"), turn: strayOf(order, troop, "turn") }));
 };
 
 const taskOfTake = (run, order) => {
@@ -248,7 +276,19 @@ const taskOfTake = (run, order) => {
   const friend = (name) => Boolean(name) && relations.together(order.owner, name);
   const forced = order.pace === "forced";
   const give = (troop, goal, prey) => {
-    troop.task = { kind: "take", goal, region: goal ? goal[2] ?? prey?.region ?? -1 : -1, regions: named, prey, forced, trespass: order.trespass };
+    // Ground is taken by walking over it (taking.js): sent to ground still open that it stands at already (it
+    // came there with nothing left to take it with), it goes on through it, the way the order faces.
+    let way = goal;
+    if (goal && !prey && kmBetween(troop.lng, troop.lat, goal[0], goal[1], measure) <= 2 * ARRIVED_KM) {
+      const ahead = Number.isFinite(order.bearing) ? order.bearing : 0;
+      for (const turn of [0, 180, 90, 270]) {
+        const place = offsetBy(goal[0], goal[1], TAKE_KM[run.era] * sine((ahead + turn) * RAD), TAKE_KM[run.era] * cosine((ahead + turn) * RAD), measure);
+        if (atlas.regionAt(place[0], place[1]) < 0) continue;
+        way = [place[0], place[1], goal[2]];
+        break;
+      }
+    }
+    troop.task = { kind: "take", goal: way, region: way ? way[2] ?? prey?.region ?? -1 : -1, regions: named, prey, forced, trespass: order.trespass };
   };
   order.state = "under-way";
   // The regions gone at now are those that lie on the ground its side holds already (or that its formations
@@ -326,7 +366,7 @@ const taskOfTake = (run, order) => {
   // where there is no room for it only stands on another. The lanes go to the formations nearest the ground
   // still to be taken, those fit to press first (one worn out or out of supply hands its lane on); the rest
   // are the order's reserve. (One that is broken is falling back, whatever the order says.)
-  const gap = 2 * TAKE_KM[run.era];
+  const gap = LINE_GAP * TAKE_KM[run.era];
   const standing = order.troops.filter((troop) => !troop.out).map((troop) => {
     const [x, y] = localKm(troop.lng, troop.lat, middle[0], middle[1], measure);
     // (How near it is to that ground: the square of the kilometres, which ranks the same.)
@@ -346,6 +386,10 @@ const taskOfTake = (run, order) => {
     const [x, y] = localKm(other.lng, other.lat, middle[0], middle[1], measure);
     return { other, across: x * fy - y * fx };
   });
+  // The places the order's formations make for today (in kilometres from the middle), and whether a place is
+  // within half a line's spacing of one of them: two are never sent to one place.
+  const chosen = [];
+  const near = ([ox, oy], px, py) => (ox - px) * (ox - px) + (oy - py) * (oy - py) < 0.25 * gap * gap;
   ranked.forEach(({ troop, x, y }, lane) => {
     const from = lane === 0 ? -Infinity : least + lane * width;
     const upTo = lane === ranked.length - 1 ? Infinity : least + (lane + 1) * width;
@@ -355,18 +399,42 @@ const taskOfTake = (run, order) => {
       hunt(troop, preyFor(run, troop, inLane));
       return;
     }
-    // It keeps to the place it was making for while that is still to be taken.
+    // It keeps to the place it was making for while that is still to be taken, and is not well behind it: ground
+    // the line has gone past is the reserve's to see to, and falls by itself once it is cut off.
+    const behindOf = (gx, gy) => (gx - x) * fx + (gy - y) * fy;
     const kept = troop.sweepGoal;
     if (kept && kmBetween(troop.lng, troop.lat, kept[0], kept[1], measure) > ARRIVED_KM && !friend(ground.holderAt(kept[0], kept[1], kept[2]))) {
-      give(troop, kept, null);
-      return;
+      const [kx, ky] = localKm(kept[0], kept[1], middle[0], middle[1], measure);
+      if (behindOf(kx, ky) >= -BESIDE * TAKE_KM[run.era] && !chosen.some((other) => near(other, kx, ky))) {
+        chosen.push([kx, ky]);
+        give(troop, kept, null);
+        return;
+      }
     }
     // First into its lane, at the end of it nearest where it stands; then to the far end of it: the place of
-    // its lane farthest from where it stands.
-    let best = -1;
-    let farthest = -1;
-    let entry = -1;
-    let entryKm = Infinity;
+    // its lane farthest from where it stands. Of its lane, what lies ahead of it or beside it first (it turns
+    // back only where all that is left of its lane is behind it), and never the place another is making for.
+    const pick = (ahead) => {
+      let best = -1;
+      let farthest = -1;
+      let entry = -1;
+      let entryKm = Infinity;
+      for (let at = 0; at < places.length; at += 1) {
+        if (across[at] < from || across[at] >= upTo) continue;
+        if (ahead && behindOf(xs[at], ys[at]) < -BESIDE * TAKE_KM[run.era]) continue;
+        if (chosen.some((other) => near(other, xs[at], ys[at]))) continue;
+        const km = Math.sqrt((xs[at] - x) * (xs[at] - x) + (ys[at] - y) * (ys[at] - y));
+        if (km < entryKm) {
+          entryKm = km;
+          entry = at;
+        }
+        if (km > farthest) {
+          farthest = km;
+          best = at;
+        }
+      }
+      return best < 0 ? -1 : entryKm > LANE_ENTRY * TAKE_KM[run.era] ? entry : best;
+    };
     let nearest = -1;
     let nearestKm = Infinity;
     for (let at = 0; at < places.length; at += 1) {
@@ -375,25 +443,36 @@ const taskOfTake = (run, order) => {
         nearestKm = km;
         nearest = at;
       }
-      if (across[at] < from || across[at] >= upTo) continue;
-      if (km < entryKm) {
-        entryKm = km;
-        entry = at;
-      }
-      if (km > farthest) {
-        farthest = km;
-        best = at;
-      }
     }
-    if (best >= 0) {
-      troop.sweepGoal = places[entryKm > LANE_ENTRY * TAKE_KM[run.era] ? entry : best];
+    const goal = pick(true) >= 0 ? pick(true) : pick(false);
+    if (goal >= 0) {
+      chosen.push([xs[goal], ys[goal]]);
+      troop.sweepGoal = places[goal];
       give(troop, troop.sweepGoal, null);
       return;
     }
-    // Its own lane is taken: it goes for the enemy still in those regions, else to the nearest ground still open.
+    // Its own lane is taken: it goes for the enemy still in those regions; else to the nearest ground still open
+    // ahead of it or beside it; else, all that is left lying behind it, to the nearest ground still open at all.
     const prey = pool.size > 0 ? preyFor(run, troop, pool) : null;
-    troop.sweepGoal = prey ? null : places[nearest];
-    give(troop, prey ? [prey.lng, prey.lat] : places[nearest], prey);
+    if (prey) {
+      troop.sweepGoal = null;
+      give(troop, [prey.lng, prey.lat], prey);
+      return;
+    }
+    let ahead = -1;
+    let aheadKm = Infinity;
+    for (let at = 0; at < places.length; at += 1) {
+      if (behindOf(xs[at], ys[at]) < -BESIDE * TAKE_KM[run.era] || chosen.some((other) => near(other, xs[at], ys[at]))) continue;
+      const km = Math.sqrt((xs[at] - x) * (xs[at] - x) + (ys[at] - y) * (ys[at] - y));
+      if (km < aheadKm) {
+        aheadKm = km;
+        ahead = at;
+      }
+    }
+    const goalAt = ahead >= 0 ? ahead : nearest;
+    chosen.push([xs[goalAt], ys[goalAt]]);
+    troop.sweepGoal = places[goalAt];
+    give(troop, places[goalAt], null);
   });
   // The reserve. It goes for the enemy still standing in those regions, as many as can still bear on each;
   // the others follow the line, each behind the formation of it nearest across the way they face, in rows a
@@ -408,11 +487,14 @@ const taskOfTake = (run, order) => {
     const row = (rows.get(lead) ?? 0) + 1;
     rows.set(lead, row);
     entry.troop.sweepGoal = null;
-    if (entry.along >= lead.along - row * gap) {
+    // (Each a little off its place behind the line, as it comes.)
+    const back = (row + STRAY * strayOf(order, entry.troop, "back")) * gap;
+    if (entry.along >= lead.along - back) {
       give(entry.troop, null, null);
       return;
     }
-    const place = offsetBy(lead.troop.lng, lead.troop.lat, -row * gap * fx, -row * gap * fy, measure);
+    const aside = STRAY * strayOf(order, entry.troop, "across") * gap;
+    const place = offsetBy(lead.troop.lng, lead.troop.lat, -back * fx + aside * fy, -back * fy - aside * fx, measure);
     give(entry.troop, atlas.regionAt(place[0], place[1]) >= 0 ? place : null, null);
   };
   const entryOf = new Map(reserve.map((entry) => [entry.troop, entry]));
@@ -518,7 +600,7 @@ const formUp = (run) => {
   const reach = CONTACT_KM[era];
   // Those that bear on him stand where they are in contact with him even a little short of their place.
   const ring = Math.max(0.5 * reach, reach - ARRIVED_KM - 0.25);
-  const gap = 2 * TAKE_KM[era];
+  const gap = LINE_GAP * TAKE_KM[era];
   // The places of a row, as the turn of each from the side they come from: the middle one first, then out
   // to either hand by turns.
   const rows = [];
@@ -604,8 +686,13 @@ const formUp = (run) => {
     if (seen.length < 2) continue;
     for (const entry of seen) {
       const { radius, angles } = rowOf(entry.troop.post.row);
-      const at = toward + angles[entry.troop.post.slot];
-      const place = offsetBy(prey.lng, prey.lat, radius * sine(at), radius * cosine(at), measure);
+      // (Each a little off its place round him, as it comes: never further in than contact, nor round past the
+      // next place.)
+      const chance = (what) => 2 * drawFrom(`${prey.id}|${entry.troop.id}|${what}`) - 1;
+      const step = angles.length > 1 ? Math.abs(angles[1] - angles[0]) : gap / radius;
+      const at = toward + angles[entry.troop.post.slot] + 0.4 * STRAY * step * chance("turn");
+      const far = entry.troop.post.row === 0 ? radius * (1 - 0.5 * STRAY * Math.abs(chance("far"))) : radius + STRAY * gap * chance("far");
+      const place = offsetBy(prey.lng, prey.lat, far * sine(at), far * cosine(at), measure);
       entry.troop.task.goal = atlas.regionAt(place[0], place[1]) >= 0 ? place : [prey.lng, prey.lat];
     }
   }
@@ -617,7 +704,11 @@ export const assignTasks = (run) => {
   run.openPlaces = new Map();
   // Who goes for which of the enemy's formations this morning, and how many for each (preyFor).
   run.upon = new Map();
-  for (const troop of run.troops) troop.task = STANDING;
+  const today = run.dateOf(run.day);
+  for (const troop of run.troops) {
+    troop.task = STANDING;
+    troop.wait = 0;
+  }
   for (const order of run.orders) {
     if (order.state !== "standing" && order.state !== "under-way") continue;
     order.troops = order.troops.filter((troop) => !troop.gone && troop.orderId === order.id);
@@ -625,6 +716,8 @@ export const assignTasks = (run) => {
       close(run, order, "stopped", "none of the formations it was given to is left under it");
       continue;
     }
+    // On the day it is given, each of its formations sets off when it is ready: not all at once.
+    if (order.troops.length > 1 && order.issued === today) for (const troop of order.troops) troop.wait = WAIT_MOST * drawFrom(`${order.id}|${troop.id}|wait`);
     if (order.kind === "take") taskOfTake(run, order);
     else if (order.kind === "attack") taskOfAttack(run, order);
     else if (order.kind === "move") taskOfPlace(run, order, "go");

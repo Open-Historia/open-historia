@@ -111,6 +111,31 @@ export const cornersRing = (corners, km, kx, ky) => {
   return ring;
 };
 
+// What one side painted, drawn as paint (the troops of the old engine were drawn so, and "that looked much
+// better", the owner, 2026-11-15): a hole in it smaller than FILL_HOLES_KM2 that nobody walked over is filled
+// (small empty patches enclosed by one side's ground fill by themselves), and its edge is softened once, a
+// corner cut off each bend (Chaikin), so that where the parts' strokes overlap it runs round and not to a point.
+const FILL_HOLES_KM2 = 40;
+const areaKm2Of = (ring, kx, ky) => {
+  let twice = 0;
+  for (let at = 0, before = ring.length - 1; at < ring.length; before = at, at += 1) twice += ring[before][0] * kx * ring[at][1] * ky - ring[at][0] * kx * ring[before][1] * ky;
+  return Math.abs(twice) / 2;
+};
+const softened = (ring) => {
+  // (A ring as polygon-clipping gives it is closed: its last point is its first.)
+  const open = ring.length > 1 && ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1] ? ring.slice(0, -1) : ring;
+  if (open.length < 4) return ring;
+  const cut = [];
+  for (let at = 0; at < open.length; at += 1) {
+    const [ax, ay] = open[at];
+    const [bx, by] = open[(at + 1) % open.length];
+    cut.push([ax * 0.75 + bx * 0.25, ay * 0.75 + by * 0.25], [ax * 0.25 + bx * 0.75, ay * 0.25 + by * 0.75]);
+  }
+  cut.push([cut[0][0], cut[0][1]]);
+  return cut;
+};
+const paintLike = (shape, kx, ky) => shape.map((polygon) => polygon.filter((ring, at) => at === 0 || areaKm2Of(ring, kx, ky) >= FILL_HOLES_KM2).map(softened));
+
 // Shapes joined into one, a few at a time (polygon-clipping is at its best on a few shapes with few crossings; a
 // shape it cannot join is left out, which costs a sliver and never the map).
 const joinAll = (clip, shapes) => {
@@ -312,7 +337,7 @@ export const regionGroundShapes = (clip, job) => {
   let runSide = null;
   const close = () => {
     if (!runSide || run.length === 0) return;
-    const joined = joinAll(clip, run.map((ring) => [[ring]]));
+    const joined = paintLike(joinAll(clip, run.map((ring) => [[ring]])), region.kx, region.ky);
     const shown = cut(clip, joined, covered);
     if (shown.length > 0) {
       const entry = seen.get(runSide.key) ?? { side: runSide, shapes: [] };

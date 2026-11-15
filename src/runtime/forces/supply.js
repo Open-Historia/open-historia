@@ -43,7 +43,7 @@
 //
 // Pure, and runs in bare node.
 
-import { acrossLink, heapPop, heapPush, linkPlace } from "./atlas.js";
+import { acrossLink, heapPop, heapPush, linkPlace, samplesOf } from "./atlas.js";
 import { FORCED_COST, FORWARD_KM, HAUL_KM, HOME_RELINK, TAKE_KM, LOW_STOCK_DAYS, PORT_FEEDS, RAILHEAD_KM, REFILL_PER_DAY, STARVING_LOSS, STOCK_DAYS, SUPPLY_FAR, SUPPLY_FULL_KM, SUPPLY_LEAST, SURRENDER_DAYS, USE_FIGHT, USE_MARCH, USE_REST } from "./constants.js";
 import { kmBetween, pointBetween } from "./globe.js";
 import { nameKey } from "./parties.js";
@@ -328,6 +328,93 @@ const heldWay = (run, from, to, friend) => {
   return true;
 };
 
+// The pieces of a region's ground a side holds: the places the region is measured at (atlas.js samplesOf), and
+// the places its troops went (the ways its bands were laid along: ground.js waysOf), that it holds, joined where
+// they lie no farther apart than PIECE_NEAR of the places' spacing. Worked out once a day for a side and a state
+// of the region's ground. Ground taken by troops winds where they went, and carts go along it, the way the troops
+// came: they do not cross ground the enemy holds, and they do not need a straight way either.
+const PIECE_NEAR = 1.8;
+const piecesOf = (run, region, friend, side) => {
+  const { atlas, ground, holders } = run;
+  const base = holders.holder(region);
+  const key = `${region}|${side}|${ground.version(region)}|${base}`;
+  const kept = run.heldPieces.get(key);
+  if (kept) return kept;
+  const samples = samplesOf(atlas, region);
+  const names = ground.has(region) ? ground.namesOf(region) : null;
+  const ways = ground.has(region) ? ground.waysOf(region, friend) : [];
+  const places = new Float64Array(samples.length + ways.length);
+  places.set(samples, 0);
+  places.set(ways, samples.length);
+  const count = places.length / 2;
+  const sampled = samples.length / 2;
+  const held = new Uint8Array(count);
+  for (let at = 0; at < count; at += 1) held[at] = (at < sampled ? friend(names?.[at] ?? base) : friend(ground.holderAt(places[at * 2], places[at * 2 + 1], region))) ? 1 : 0;
+  const { kx, ky, areaKm2 } = atlas.regions[region];
+  const spacing = Math.sqrt(areaKm2 / sampled);
+  const reach = PIECE_NEAR * spacing;
+  // (Each place filed by the square of `reach` it lies in, so that only those beside it are asked.)
+  const file = new Map();
+  const cellOf = (at) => `${Math.floor((places[at * 2] * kx) / reach)}|${Math.floor((places[at * 2 + 1] * ky) / reach)}`;
+  for (let at = 0; at < count; at += 1) {
+    if (!held[at]) continue;
+    const cell = cellOf(at);
+    const filed = file.get(cell);
+    if (filed) filed.push(at);
+    else file.set(cell, [at]);
+  }
+  const piece = new Int32Array(count).fill(-1);
+  let pieces = 0;
+  for (let first = 0; first < count; first += 1) {
+    if (!held[first] || piece[first] >= 0) continue;
+    piece[first] = pieces;
+    const stack = [first];
+    while (stack.length > 0) {
+      const at = stack.pop();
+      const cx = Math.floor((places[at * 2] * kx) / reach);
+      const cy = Math.floor((places[at * 2 + 1] * ky) / reach);
+      for (let dx = -1; dx <= 1; dx += 1) {
+        for (let dy = -1; dy <= 1; dy += 1) {
+          for (const other of file.get(`${cx + dx}|${cy + dy}`) ?? []) {
+            if (piece[other] >= 0) continue;
+            const ex = (places[at * 2] - places[other * 2]) * kx;
+            const ey = (places[at * 2 + 1] - places[other * 2 + 1]) * ky;
+            if (ex * ex + ey * ey > reach * reach) continue;
+            piece[other] = pieces;
+            stack.push(other);
+          }
+        }
+      }
+    }
+    pieces += 1;
+  }
+  const made = { places, held, piece, spacing, kx, ky };
+  run.heldPieces.set(key, made);
+  return made;
+};
+// Whether two places of a region are joined over ground a side holds: the held places nearest each, within a
+// spacing and a half of it, lie in one piece of it.
+const joinedOver = (run, region, from, to, friend, side) => {
+  const { places, held, piece, spacing, kx, ky } = piecesOf(run, region, friend, side);
+  const pieceNear = (point) => {
+    let best = -1;
+    let least = 2.25 * spacing * spacing;
+    for (let at = 0; at < held.length; at += 1) {
+      if (!held[at]) continue;
+      const dx = (places[at * 2] - point[0]) * kx;
+      const dy = (places[at * 2 + 1] - point[1]) * ky;
+      const square = dx * dx + dy * dy;
+      if (square < least) {
+        least = square;
+        best = at;
+      }
+    }
+    return best >= 0 ? piece[best] : -1;
+  };
+  const one = pieceNear(from);
+  return one >= 0 && one === pieceNear(to);
+};
+
 // What reaches one formation today, 0 to 1, and whether it comes by sea.
 const feedOf = (run, troop, net) => {
   const { atlas, level, era, ground, holders, relations } = run;
@@ -383,7 +470,7 @@ const feedOf = (run, troop, net) => {
           const far = km + kmBetween(at[0], at[1], tried[0], tried[1], atlas.measure) + link.gapKm;
           if (far >= total || far > haul) continue;
           const held = places ? heldAt(run, link, tried, friend) : friend(ground.holderAt(tried[0], tried[1], region)) && friend(ground.holderAt(linkPlace(link, other)[0], linkPlace(link, other)[1], other));
-          if (!held || !heldWay(run, at, tried, friend)) continue;
+          if (!held || !(heldWay(run, at, tried, friend) || joinedOver(run, region, at, tried, friend, troop.key))) continue;
           place = tried;
           total = far;
         }
@@ -403,6 +490,8 @@ export const feedTroops = (run) => {
     run.networks.clear();
     run.networksStale = false;
   }
+  // (The pieces of held ground carts go along, worked out afresh each morning: piecesOf.)
+  run.heldPieces = new Map();
   layLines(run);
   const bySea = new Map();
   for (const troop of run.troops) {

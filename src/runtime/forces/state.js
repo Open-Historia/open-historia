@@ -139,7 +139,7 @@ const read = (forces) => {
   return forces;
 };
 
-export const emptyForces = () => read({ v: FORCES_VERSION, next: 1, formations: [], armies: [], orders: [], lines: {}, clock: 0, claims: {}, callups: [], mustered: [] });
+export const emptyForces = () => read({ v: FORCES_VERSION, next: 1, formations: [], armies: [], orders: [], lines: {}, clock: 0, claims: {}, callups: [], mustered: [], filled: [] });
 
 export const formationRecord = (value) => {
   if (!isRecord(value)) return null;
@@ -267,6 +267,24 @@ const callupsOf = (value) => {
 };
 
 // Who has been given its peacetime army: each name once, however it is spelled.
+// What fell in the last turn for being surrounded (taking.js fillSurrounded): [{ at, from, to, region, whole,
+// corners?, km? }], the date it fell, who lost it and who took it, the region, whether all of it, and for a part
+// of one the corners of the shape that fell and how far beyond them it reaches. Only the last turn's are kept: the
+// map shows each closing in once (Game/Map/ForcesLayers.jsx).
+const FILLED_MOST = 200;
+const filledOf = (value) => {
+  const out = [];
+  for (const entry of list(value)) {
+    const at = clean(entry?.at, 40);
+    const from = clean(entry?.from);
+    const to = clean(entry?.to);
+    const region = clean(entry?.region, 80);
+    if (!to || !region || out.length >= FILLED_MOST) continue;
+    const corners = list(entry?.corners).map((corner) => [Number(corner?.[0]), Number(corner?.[1])]).filter(([lng, lat]) => Number.isFinite(lng) && Number.isFinite(lat)).slice(0, 64);
+    out.push({ at, from, to, region, whole: entry?.whole === true, ...(corners.length > 0 ? { corners, km: numberIn(entry?.km, 0, 500, 0) } : {}) });
+  }
+  return out;
+};
 const MUSTERED_MOST = 4000;
 const musteredOf = (value) => {
   const out = [];
@@ -326,7 +344,7 @@ export const normalizeForces = (value) => {
     const number = Number(/(\d+)$/.exec(id)?.[1]);
     if (Number.isFinite(number) && number >= next) next = number + 1;
   }
-  return read({ v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), clock: Math.round(numberIn(value.clock, 0, 1e7, 0)), claims: claimsOf(value.claims), callups: callupsOf(value.callups), mustered: musteredOf(value.mustered) });
+  return read({ v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), clock: Math.round(numberIn(value.clock, 0, 1e7, 0)), claims: claimsOf(value.claims), callups: callupsOf(value.callups), mustered: musteredOf(value.mustered), filled: filledOf(value.filled) });
 };
 
 // A new id of a kind ("f" a formation, "a" an army, "o" an order), and the forces with the number spent.
@@ -432,6 +450,7 @@ export const renameInForces = (forces, from, to) => {
     callups: all.callups.map((callup) => swap(callup)),
     claims,
     mustered: musteredOf(all.mustered.map((entry) => (is(entry) ? name : entry))),
+    filled: all.filled.map((entry) => swap(swap(entry, "from"), "to")),
   });
 };
 

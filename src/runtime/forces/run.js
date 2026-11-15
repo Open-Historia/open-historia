@@ -133,7 +133,8 @@ export const createForcesRun = (input = {}) => {
     lines: readLines(input.fortifications, atlas.measure),
     terrain: terrainOf(atlas, input.terrainAreas),
     cutOff: new Map(),
-    pocketsSeen: new Map(),
+    // What fell this run for being surrounded (taking.js fillSurrounded), for the map to show closing in.
+    filled: [],
     captures: [],
     openPlaces: new Map(),
     networks: new Map(),
@@ -616,6 +617,7 @@ export const createForcesRun = (input = {}) => {
       clock: kept.clock,
       claims: kept.claims,
       callups: run.callups.map(({ began: _began, ...callup }) => callup),
+      filled: run.filled,
     });
     const losses = [...run.losses.values()].map((entry) => ({ owner: entry.owner, strength: Math.round(entry.strength * 100) / 100, men: Math.round((entry.strength / FULL_STRENGTH) * MEN_PER_FORMATION[era]), destroyed: entry.destroyed, surrendered: entry.surrendered }));
     return {

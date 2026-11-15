@@ -1,9 +1,10 @@
 // Run: node --test src/runtime/forces/lines.test.js
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CONTACT_KM, LINK_KM, SEEK_KM, TAKE_KM } from "./constants.js";
+import { CONTACT_KM, LINE_GAP, LINK_KM, SEEK_KM, TAKE_KM } from "./constants.js";
 import { kmBetween } from "./globe.js";
 import { hullOf } from "./lines.js";
+import { PARTS } from "./taking.js";
 import { applyForcesOp } from "./ops.js";
 import { MODES, modeFitsOrder, modeForOrder, modeOf, normalizeForces } from "./state.js";
 import { war, worldOf } from "./testKit.js";
@@ -110,23 +111,27 @@ test("nobody walks between two linked formations: he is stopped at the line and 
   assert.ok(open.holders.every((holder) => holder.strength === 100));
 });
 
-test("a line that is conquering takes all the ground it passes over, as one shape", () => {
+test("conquering troops paint the ground they walk over, each by itself: two far apart leave the ground between them", () => {
+  // "make it draw it dynamically like it did before" (the owner, 2026-11-15): what is taken is what the troops'
+  // ways went over, and nothing is swept between them. Forty kilometres apart, north and south of the middle
+  // parallel: farther apart than a line's formations stand (LINE_GAP), so they are two columns and not a line.
   const kit = worldOf({ layout: ["ABB"], legend, step: 2, wars: atWar });
-  // Forty kilometres apart, north and south of the middle parallel: farther than their own breadths reach.
   const troops = [0.09, -0.09].map((north) => kit.stand("Aland", 0, 0, { east: 0.45, north, mode: "conquer" }));
   troops.forEach((troop, index) => kit.order({ owner: "Aland", kind: "move", units: [troop.id], to: kit.place(0, 1, 0.2, index === 0 ? 0.09 : -0.09) }));
   const run = kit.begin();
   steps(run, 4);
   const here = troopOf(run, troops[0]);
   const [, middle] = kit.place(0, 1);
-  assert.ok(2 * TAKE_KM[2] < 40);
-  assert.equal(run.ground.holderAt(here.lng - 0.15, middle), "Aland", "the ground between their two ways is theirs");
-  assert.equal(run.ground.holderAt(here.lng - 0.15, middle + 0.5), "Borduria", "the ground off to the side of the line is not");
+  assert.ok(LINE_GAP * TAKE_KM[2] < 40);
+  assert.equal(run.ground.holderAt(here.lng - 0.15, here.lat), "Aland", "the ground its way went over is its own");
+  assert.equal(run.ground.holderAt(here.lng - 0.15, middle), "Borduria", "the ground between two columns is not");
+  // What each part of a formation walked over is kept as a band of its own: a body of men, not one stamp.
   const rows = run.result().forces.claims[kit.id(0, 1)];
-  assert.ok(rows.some((row) => row.length > 7), "what the line passed over is kept as the shape it is: its corners");
+  assert.ok(rows.every((row) => row.length === 7), "a part's way is kept as two ends, a breadth and a day");
+  assert.ok(rows.length >= 2 * PARTS, "each of a formation's parts paints its own way");
   // Kept by the world and read again, it is the same ground.
   kit.forces = run.result().forces;
-  assert.equal(kit.begin().ground.holderAt(here.lng - 0.15, middle), "Aland");
+  assert.equal(kit.begin().ground.holderAt(here.lng - 0.15, here.lat), "Aland");
 });
 
 test("the smallest shape round some places is told by its corners, going round", () => {
@@ -159,7 +164,7 @@ test("at ease troops start no fight and take nothing; attacking they fight and t
   assert.equal(fight.run.flips.length, 0);
 });
 
-test("a front is tied to the border behind it: no strip of the enemy's is left between them", () => {
+test("a column takes the strip it walks and no more; the ground it went by is the enemy's until it is cut off", () => {
   // Aland in the north, Borduria south of it. A formation goes east through Borduria, 22 km south of the border.
   const kit = worldOf({ layout: ["AAA", "BBB"], legend, step: 1, wars: atWar });
   const troop = kit.stand("Aland", 1, 0, { north: 0.3, mode: "conquer" });
@@ -168,10 +173,13 @@ test("a front is tied to the border behind it: no strip of the enemy's is left b
   steps(run, 9);
   const here = troopOf(run, troop);
   assert.ok(here.lng > kit.place(1, 1, 0.3)[0], "it has gone by the middle region");
-  // Its own breadth reaches no nearer the border than ten kilometres; the three by the border are taken with it.
-  assert.ok(0.3 * 111 - TAKE_KM[2] > 3 * 2);
-  assert.equal(run.ground.holderAt(...kit.place(1, 1, 0, 0.47)), "Aland");
-  assert.equal(run.ground.holderAt(...kit.place(1, 1, 0, -0.2)), "Borduria", "the ground beyond its way is not");
+  // (Its way crosses each border where that suits its course: somewhere near the line it set out along.)
+  assert.ok([0.2, 0.25, 0.3, 0.35, 0.4].some((north) => run.ground.holderAt(...kit.place(1, 1, 0, north)) === "Aland"), "its way is its own");
+  // Alone it paints half the breadth a line does, and nobody walked the ground between its way and the border:
+  // that is still open to the rest of Borduria's ground behind it, so it is no pocket.
+  assert.ok(0.2 * 111 > 1.3 * TAKE_KM[2] * 0.5 + 3);
+  assert.equal(run.ground.holderAt(...kit.place(1, 1, 0, 0.47)), "Borduria", "the strip between it and the border is not its own");
+  assert.equal(run.ground.holderAt(...kit.place(1, 1, 0, -0.2)), "Borduria", "nor the ground beyond its way");
 });
 
 test("ground cut off with nobody on it falls to the enemy round it; held by a formation it stands", () => {
@@ -181,7 +189,7 @@ test("ground cut off with nobody on it falls to the enemy round it; held by a fo
     if (garrisoned) kit.stand("Borduria", 0, 1, { east: 0.42, north: 0.42, mode: "defend" });
     // Aland has taken a broad band across the region's north-east corner, from its north edge to its east
     // edge, and one of its formations stands on it.
-    if (occupied) kit.stand("Aland", 0, 1, { east: 0.3, north: 0.3 });
+    if (occupied) kit.stand("Aland", 0, 1, { east: 0.3, north: 0.3, mode: "conquer" });
     const run = kit.begin();
     run.ground.claim("Aland", kit.place(0, 1, 0.1, 0.5), kit.place(0, 1, 0.5, 0.1), 18, [kit.region(0, 1)]);
     assert.equal(run.ground.holderAt(...corner), "Borduria", "the corner beyond the band is still Borduria's");
@@ -202,20 +210,58 @@ test("ground cut off with nobody on it falls to the enemy round it; held by a fo
   assert.ok(left.run.log.some((entry) => entry.k === "pocket" && entry.from === "Aland" && entry.to === "Borduria"));
 });
 
-test("sent to one place, conquering formations go abreast and arrive as a line; along a drawn line they spread evenly", () => {
+test("ground surrounded by conquering troops, with nobody of the enemy's in it, fills in at once: regions and all, and the map is told", () => {
+  // "make it so if you surround an area and there are no enemy troops in it it just fills it in with a nice
+  // animation in conqour mode" (the owner, 2026-11-15). Borduria's middle region, with Aland's ground all round
+  // it: Aland's land to the west, ground Aland has taken of the regions north, east and south of it.
+  const legend3 = { A: "Aland", B: "Borduria", C: "Cisland" };
+  const ring = (mode, guarded = false) => {
+    const kit = worldOf({ layout: ["BBB", "ABB", "BBB"], legend: legend3, wars: atWar });
+    // Borduria's seat is far off, in the north-east: the middle region is no part of it.
+    const cities = [{ name: "Brod", lng: kit.place(0, 2)[0], lat: kit.place(0, 2)[1], population: 500000, capital: true }];
+    for (const [row, col] of [[0, 0], [0, 1], [2, 0], [2, 1], [1, 2]]) kit.stand("Aland", row, col, { mode });
+    if (guarded) kit.stand("Borduria", 1, 1, { mode: "defend" });
+    const run = kit.begin({ cities });
+    // What lies round the middle region on the north, the east and the south is Aland's, taken.
+    for (const [row, col] of [[0, 0], [0, 1], [0, 2], [2, 0], [2, 1], [2, 2], [1, 2]]) {
+      const [lng, lat] = kit.place(row, col);
+      if (row === 0 && col === 2) continue;
+      run.ground.claim("Aland", [lng, lat], [lng, lat], 200, [kit.region(row, col)]);
+    }
+    run.step();
+    return { kit, run };
+  };
+  const closed = ring("conquer");
+  assert.equal(closed.run.holders.holder(closed.kit.region(1, 1)), "Aland", "the region surrounded is Aland's that day");
+  const filled = closed.run.result().forces.filled;
+  assert.ok(filled.some((entry) => entry.region === closed.kit.id(1, 1) && entry.whole && entry.from === "Borduria" && entry.to === "Aland"), JSON.stringify(filled));
+  assert.equal(closed.run.holders.holder(closed.kit.region(0, 2)), "Borduria", "its seat is no pocket: the country is fought for region by region");
+  // With a formation of Borduria's in it, it is a pocket to be fought for: it stands.
+  assert.equal(ring("conquer", true).run.holders.holder(closed.kit.region(1, 1)), "Borduria");
+  // A ring of troops standing at ease takes nothing.
+  assert.equal(ring("ease").run.holders.holder(closed.kit.region(1, 1)), "Borduria");
+});
+
+test("sent to one place, conquering formations go abreast and arrive as a line, each at its own place in it; along a drawn line they spread down it", () => {
+  // "make sure all troops move independantly and dynamically" (the owner, 2026-11-15): each has its own place, a
+  // little off the even one, and its own pace, so none goes in step with another.
   const kit = worldOf({ layout: ["AB"], legend, step: 2, wars: atWar });
   const troops = [0.02, 0, -0.02].map((north) => kit.stand("Aland", 0, 0, { east: 0.3, north, mode: "conquer" }));
   const order = kit.order({ owner: "Aland", kind: "move", units: troops.map((troop) => troop.id), to: kit.place(0, 1, -0.2) });
   const result = kit.run(14);
   const at = troops.map((troop) => result.at(troop.id));
   assert.equal(result.order(order.id).state, "done");
-  // Going east, they stand north to south a breadth apart, and kept the order they set out in.
+  // Going east, they stand north to south about a line's spacing apart, never on one another, and kept the order
+  // they set out in.
+  const gap = LINE_GAP * TAKE_KM[2];
   const gaps = [kmBetween(at[0].lng, at[0].lat, at[1].lng, at[1].lat), kmBetween(at[1].lng, at[1].lat, at[2].lng, at[2].lat)];
-  assert.ok(gaps.every((gap) => Math.abs(gap - 2 * TAKE_KM[2]) < 3), `${gaps}`);
+  assert.ok(gaps.every((km) => km > 0.35 * gap && km < 1.7 * gap), `${gaps}`);
+  assert.ok(gaps[0] !== gaps[1], "and not as if by a ruler");
   assert.ok(at[0].lat > at[1].lat && at[1].lat > at[2].lat);
-  assert.ok(at.every((formation) => Math.abs(formation.lng - at[1].lng) < 0.05));
+  assert.ok(at.every((formation) => kmBetween(formation.lng, formation.lat, at[1].lng, formation.lat) < gap), "abreast, give or take");
   assert.ok(Math.abs(result.order(order.id).bearing - 90) < 3, "the way they faced is kept with the order");
-  // Formations told to hold along a line drawn from north to south stand evenly down it, where each already was nearest.
+  // Formations told to hold along a line drawn from north to south stand down it, in the order they already
+  // stood, each near its share of it.
   const front = worldOf({ layout: ["AB"], legend, step: 2 });
   const line = [front.place(0, 0, 0.4, 0.3), front.place(0, 0, 0.4, -0.3)];
   const three = [-0.25, 0.25, 0].map((north) => front.stand("Aland", 0, 0, { north }));
@@ -223,6 +269,8 @@ test("sent to one place, conquering formations go abreast and arrive as a line; 
   const held = front.run(12);
   const lats = three.map((troop) => held.at(troop.id).lat);
   const [top, bottom] = [line[0][1], line[1][1]];
-  assert.ok(Math.abs(lats[1] - (top + (bottom - top) / 6)) < 0.03 && Math.abs(lats[2] - (top + bottom) / 2) < 0.03 && Math.abs(lats[0] - (top + (5 * (bottom - top)) / 6)) < 0.03, `${lats}`);
+  const share = (bottom - top) / 3;
+  assert.ok(lats[1] > lats[2] && lats[2] > lats[0], `${lats}`);
+  assert.ok(Math.abs(lats[1] - (top + share / 2)) < 0.45 * Math.abs(share) && Math.abs(lats[2] - (top + bottom) / 2) < 0.45 * Math.abs(share) && Math.abs(lats[0] - (bottom - share / 2)) < 0.45 * Math.abs(share), `${lats}`);
   assert.ok(three.every((troop) => held.at(troop.id).mode === "defend"), "to hold is to defend");
 });

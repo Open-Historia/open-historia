@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { samplesOf } from "./atlas.js";
-import { CONTACT_KM, FINISH_SHARE, MOP_UP_DAYS, STOCK_DAYS, TAKE_KM } from "./constants.js";
+import { CONTACT_KM, FINISH_SHARE, LINE_GAP, MOP_UP_DAYS, STOCK_DAYS, TAKE_KM } from "./constants.js";
 import { kmBetween } from "./globe.js";
 import { createGround } from "./ground.js";
 import { holdersOf } from "./parties.js";
@@ -104,19 +104,23 @@ test("a town is taken the day the ground it stands on is, not when its region is
   assert.ok(!run.captures.some((capture) => capture.town === "Far"));
 });
 
-test("two formations advancing abreast leave no strip between them", () => {
-  const taken = (count) => {
+test("two formations advancing abreast at a line's spacing leave no strip between them; one alone paints its own front and no more", () => {
+  // As far apart as a line's formations stand (constants.js LINE_GAP), north and south of the middle parallel: the
+  // north offset is in squares of two degrees.
+  const half = (0.9 * LINE_GAP * TAKE_KM[2]) / 2 / (2 * 111.32);
+  const taken = (count, off) => {
     const kit = worldOf({ layout: ["ABB"], legend, step: 2, wars: atWar });
-    // Thirty-odd kilometres apart, north and south of the middle parallel.
-    const troops = [0.08, -0.08].slice(0, count).map((north) => kit.stand("Aland", 0, 0, { east: 0.45, north, mode: "conquer" }));
-    troops.forEach((troop, index) => kit.order({ owner: "Aland", kind: "move", units: [troop.id], to: kit.place(0, 1, 0.3, index === 0 ? 0.08 : -0.08) }));
+    const troops = [half, -half].slice(0, count).map((north) => kit.stand("Aland", 0, 0, { east: 0.45, north, mode: "conquer" }));
+    troops.forEach((troop, index) => kit.order({ owner: "Aland", kind: "move", units: [troop.id], to: kit.place(0, 1, 0.3, index === 0 ? half : -half) }));
     const run = kit.begin();
     steps(run, 6);
     const here = troopOf(run, troops[0]);
-    return run.ground.holderAt(here.lng - 0.2, kit.place(0, 1)[1]);
+    return run.ground.holderAt(here.lng - 0.2, here.lat - off / 111.32);
   };
-  assert.equal(taken(2), "Aland", "the ground between their two ways is taken: they are a line");
-  assert.equal(taken(1), "Borduria", "one alone, as far off its way, takes nothing there");
+  const between = half * 2 * 111.32;
+  assert.equal(taken(2, between), "Aland", "the ground between their two ways is taken: they are a line");
+  assert.equal(taken(1, TAKE_KM[2] * 0.6), "Aland", "one alone holds the front a formation of its time can hold");
+  assert.equal(taken(1, TAKE_KM[2] * 2), "Borduria", "and nothing beyond it");
 });
 
 test("in contact with the enemy a formation holds only half way to him", () => {
@@ -181,8 +185,10 @@ test("ground is taken back by covering it again, and forgotten once the enemy is
     },
   });
   steps(run, 8);
+  // (One formation alone paints a strip as broad as a column's: a little of a region thirty thousand square
+  // kilometres large.)
   const lost = share(run, region, "Aland");
-  assert.ok(lost > 0.03, `Aland holds some of it (${lost})`);
+  assert.ok(lost > 0.015, `Aland holds some of it (${lost})`);
   let cleared = -1;
   for (let day = 8; day < 70 && cleared < 0; day += 1) {
     run.step();

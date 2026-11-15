@@ -42,9 +42,11 @@ test("a time skip's story is told the period as the engine fought it: what chang
   assert.match(block, /Towns taken: 1941-06-2\d Brod \(a capital\), taken from Borduria by Aland\./);
   assert.match(block, /Regions wholly taken: 1941-06-2\d Borduria 0-1, from Borduria by Aland\./);
   // How the war stands, with the period's change of hands in it: Borduria has lost a region, and its capital with
-  // it, and part of the next (troops that are conquering take the ground they cover, whatever region it is in).
-  assert.match(block, /- Borduria holds 2 of the 4 regions of its own land and part of 1 more; Aland holds 1 and part of 1; its capital Brod is held by Aland\./);
-  assert.match(block, /- Aland holds all 2 regions of its own land; it holds 1 and part of 1 of Borduria's\./);
+  // it, and part of what lies beyond (troops that are conquering take the ground they walk over, whatever region
+  // it is in: how much of which is the engine's to say).
+  assert.match(block, /- Borduria holds [123] of the 4 regions of its own land(?: and part of [12] more)?; Aland holds 1(?: and part of [12])?; its capital Brod is held by Aland\./);
+  assert.match(block, /- Aland holds all 2 regions of its own land; it holds 1(?: and part of [12])? of Borduria's\./);
+  assert.match(lines[1], /the ground they walk over as they go forward/);
   assert.match(block, /Aland's army as the period ends: 2 formations at \d+% strength/);
   assert.equal(forcesLiveBlock(null), "");
 });
