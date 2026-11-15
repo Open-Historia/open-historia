@@ -65,7 +65,7 @@ test("a time skip calls the forces engine where it calls the old one: before its
   };
   // Applied after the rest of the turn's war, on the events that left; written with the world; its men taken off.
   assert.ok(at("const turnFronts = await applyTurnFronts({") < at("const turnForces = await applyTurnForces({"));
-  assert.ok(at("const turnForces = await applyTurnForces({") < at("...(turnForces ? { forces: turnForces.forces, battlefields: [], fortifications: turnForces.fortifications } : null),"));
+  assert.ok(at("const turnForces = await applyTurnForces({") < at("...(turnForces ? { forces: turnForces.forces, battlefields: [], fortifications: turnForces.fortifications, units: withTurnForces(baseWorld, turnForces).units } : null),"));
   at("if (turnForces) impactedWorld = withFrontManpower(impactedWorld, turnForces, applyCountryStatPatchToWorld);");
   // Fought before the story is asked for, and told in its prompt.
   assert.ok(at("const foughtBefore = await forecastTurnFronts({") < at("const forcesForecast = await forecastTurnForces({"));

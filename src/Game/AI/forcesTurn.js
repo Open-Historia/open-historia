@@ -154,6 +154,8 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
     groupOf: (id) => clean(groupAreas[id]),
     isGroup: readers.isGroup,
     kinOf: readers.groupOwnerOf,
+    // The town the game names as a country's capital, where it names one (its sheet of statistics).
+    capitalOf: typeof readers.capitalOf === "function" ? readers.capitalOf : null,
     access,
     seaOpen,
     fortifications: world.fortifications,

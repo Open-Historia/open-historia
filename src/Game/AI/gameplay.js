@@ -238,7 +238,7 @@ import { placeStrikes } from "./frontTurn.js";
 import { engineerLines } from "../../runtime/fronts/engineer.js";
 import { foreseeFronts } from "./foreseenFronts.js";
 import { offPageAvailable } from "./frontWorkerClient.js";
-import { applyTurnForces, forecastTurnForces } from "./forcesApply.js";
+import { applyTurnForces, forcesAllowed, forcesSetting, forecastTurnForces, onOldBattlefields, rehearseForces, withTurnForces, worldForces } from "./forcesApply.js";
 import { applyTurnFronts, citiesFollowCountries, withAirStrikes, withFrontManpower, withBlockadeEconomy, turnBlockades, regionHoldingsOf, forecastTurnFronts, frontsListBlock, frontPlansBlock, frontPowers, frontRegionTest, frontWarJoins, frontWarStarts, frontsLiveBlock, openScenarioFronts, routesIntoOthers, transportWaysFor, readFrontCities, scenarioFrontsPending, warRoomChartFor, warRoomIntelText, withFrontUnits, withoutFrontPowers } from "./frontApply.js";
 import { STRIKES_PER_TURN_MOST, fliesAsAircraft, withTurnStrikes } from "../../runtime/strikes.js";
 import { airStrikeVisuals } from "../../runtime/fronts/airStrike.js";
@@ -9091,7 +9091,7 @@ const applySimulationResult = async ({
       ...(turnFronts?.battlefields ? { battlefields: turnFronts.battlefields } : null),
       // And the armies as the forces engine left them, with the lines as its fighting left them. (Its troops
       // are not on battlefields: an old save's are carried over once, and its battlefields let go.)
-      ...(turnForces ? { forces: turnForces.forces, battlefields: [], fortifications: turnForces.fortifications } : null),
+      ...(turnForces ? { forces: turnForces.forces, battlefields: [], fortifications: turnForces.fortifications, units: withTurnForces(baseWorld, turnForces).units } : null),
       // And the transporters as the run left them, with those the answer ordered.
       ...(turnFronts?.transports ? { transports: turnFronts.transports } : null),
       // The missiles and bombing runs this answer told of, for the map to play; those of older turns are let go.
@@ -12832,6 +12832,78 @@ export const warRoomTransportWays = ({ world, game } = {}) =>
 export const warRoomChart = async ({ world = null, game = null } = {}) => {
   const bundle = world && game ? { world, game } : await readGameStateBundle({ force: true });
   return warRoomChartFor({ world: bundle.world, game: bundle.game, campaignId: activeCampaignId(), loadRegions: createRenderedRegionsReader() });
+};
+
+// ---- the forces engine, for the war room and the map (forcesApply.js) -------------
+
+// What the forces engine fights on, of the game as it stands: the map as it
+// knows it, who holds what, the towns (forcesApply.js forcesSetting). The war
+// room and the map read it so that what they show is what the engine fights
+// on. Read from the map, with no request made and nothing written.
+export const forcesSettingNow = async ({ world = null, game = null } = {}) => {
+  const bundle = world && game ? { world, game } : await readGameStateBundle({ force: true });
+  return forcesSetting({ world: bundle.world, game: bundle.game, campaignId: activeCampaignId(), loadRegions: createRenderedRegionsReader() });
+};
+
+// A game's armies made (runtime/forces/begin.js): every country's army at
+// home, and what the old engine kept of them carried over. A game with no
+// armies yet is given them when it is first entered; one that has not been
+// played yet has the fronts its scenario begins with carried over too (they
+// are built first: maybeOpenScenarioFronts). One that HAS been played on the
+// old engine's battlefields is left as it is, and moved only when its player
+// asks for that in the war room (`move`): its battlefields are then let go,
+// and it cannot be played on the old engine again. Returns true when they were
+// written, "later" when something else is at work on the game or the map could
+// not be read (the caller tries again), and null when there is nothing to do.
+export const maybeBeginForces = async ({ move = false } = {}) => {
+  if (!forcesAllowed()) return null;
+  if (isSimulationBusy()) return "later";
+  // The lock before the first read, as the backstory takes it (issue #724).
+  beginSimulation();
+  try {
+    const campaignId = activeCampaignId();
+    const campaignRuntimeGameUrl = String(JSON_URLS.game || "");
+    const sameGame = () => (!campaignId || activeCampaignId() === campaignId) && String(JSON_URLS.game || "") === campaignRuntimeGameUrl;
+    const bundle = await readGameStateBundle({ force: true });
+    if (!sameGame()) return null;
+    const world = normalizeWorldState(bundle.world);
+    const begun = (candidate) => normalizeArray(candidate?.forces?.formations).length > 0;
+    if (begun(world)) return null;
+    if (scenarioFrontsPending(world)) return "later";
+    const unplayed = (Number(bundle.game?.round) || 1) === 1 && normalizeArray(world.simulationHistory).length === 0;
+    const onBattlefields = onOldBattlefields(world);
+    if (onBattlefields && !move && !unplayed) return null;
+    const made = await worldForces({ world, game: bundle.game, campaignId, loadRegions: createRenderedRegionsReader() });
+    if (!made) return "later";
+    if (!sameGame()) return null;
+    let written = false;
+    await mutateWorldState((current) => {
+      // Made already by another page of this game, or the game was changed.
+      if (!sameGame() || begun(current)) return null;
+      written = true;
+      // (A game moved over lets go its battlefields and the land units that are formations now; one that
+      // only begins keeps its record as it was, with its forces beside it, until a turn is fought.)
+      return onBattlefields ? withTurnForces(current, made) : { ...current, forces: made.forces };
+    });
+    if (written) {
+      logDebugEvent("turn", `Forces: ${made.forces.formations.length} formations stand on the map: ${made.carried.taken} carried over from the old engine, ${made.raised} raised at home.`, {
+        carried: made.carried,
+        raised: made.raised,
+      }, { verbose: true });
+    }
+    return written ? true : null;
+  } finally {
+    endSimulation();
+  }
+};
+
+// The war room's rehearsal on the forces engine: the days ahead as they go
+// under the orders that stand (forcesApply.js rehearseForces), the very run a
+// skip of that length makes. Nothing is written and no model is asked.
+export const forcesRehearse = async ({ days = 14, signal = null } = {}) => {
+  if (isSimulationBusy()) throw new Error("A turn is being resolved: rehearse once it has landed.");
+  const bundle = await readGameStateBundle({ force: true });
+  return rehearseForces({ world: bundle.world, game: bundle.game, campaignId: activeCampaignId(), days, loadRegions: createRenderedRegionsReader(), signal });
 };
 
 // What the player's generals answer when he speaks to them over one battlefield

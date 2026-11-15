@@ -95,7 +95,10 @@ export const forcesFromBattlefields = (forces, { atlas, battlefields = [], units
   return [next, { taken: added.length, left }];
 };
 
-// The forces with a peacetime army, at home, for every holder of ground that has no formation yet.
+// The forces with a peacetime army, at home, for every holder of ground that has never had one. Who has been
+// given one is kept (state.js `mustered`): a country whose army has been destroyed, or stood down, is not given
+// another for nothing the next time this is asked. One that has formations already (carried over from an old
+// save, raised by a call-up) has its army, and is given none.
 //   holderOf   (region index) => who holds it (the group in whose area it lies, else its country)
 //   weightOf   (name) => its weight in a land war (runtime/countryWeight.js)
 //   mixOf      (name) => its own shares of armour and artillery, or null
@@ -107,15 +110,21 @@ export const raiseStandingArmies = (forces, { atlas, cities = [], holderOf, weig
     const holder = clean(holderOf(region.index));
     if (holder && !holders.has(nameKey(holder))) holders.set(nameKey(holder), holder);
   }
+  const known = new Set(all.mustered.map((name) => nameKey(name)));
   const seeds = [];
+  const mustered = [...all.mustered];
   for (const key of [...holders.keys()].sort()) {
-    if (armed.has(key)) continue;
+    if (known.has(key)) continue;
     const owner = holders.get(key);
+    known.add(key);
+    mustered.push(owner);
+    if (armed.has(key)) continue;
     const stations = stationsOf(atlas, owner, { cities, holderOf });
     const army = armyAtHome(atlas, owner, standingSizeOf(typeof weightOf === "function" ? weightOf(owner) : 1), { stations, era, mix: typeof mixOf === "function" ? mixOf(owner) : null });
     for (const seed of army) seeds.push({ ...seed, strength: 100, stock: STOCK_DAYS[era] });
   }
-  return withFormations(all, seeds)[0];
+  if (seeds.length === 0 && mustered.length === all.mustered.length) return all;
+  return normalizeForces({ ...withFormations(all, seeds)[0], mustered });
 };
 
 // A world's forces as the engine first finds them: what it already keeps, else

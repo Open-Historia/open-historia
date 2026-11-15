@@ -179,6 +179,13 @@ export const warRoomRouteAttacks = async (...args) => (await gameplay()).warRoom
 // The war room: the way each transporter deployed there would take. Read from
 // the map, with no request made and nothing written.
 export const warRoomTransportWays = async (...args) => (await gameplay()).warRoomTransportWays(...args);
+// The forces engine, for the war room and the map (gameplay.js): what it fights on, read from the map with no
+// request made; a game's armies made when it is first entered, or moved over from the old engine's battlefields
+// when its player asks (the game's own record: a page playing a shared game makes none); and the rehearsal of
+// the days ahead, which is the host's to run.
+export const forcesSettingNow = async (...args) => (await gameplay()).forcesSettingNow(...args);
+export const maybeBeginForces = async (...args) => (inSharedGame() ? null : (await gameplay()).maybeBeginForces(...args));
+export const forcesRehearse = hostOnly(async (...args) => (await gameplay()).forcesRehearse(...args));
 // The war room: what its fortified lines and fleets are held to on the map
 // (where the sea is, whose the ground). Read from the map, with no request made
 // and nothing written.

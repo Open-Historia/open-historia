@@ -5,7 +5,7 @@ import { encodeTroops } from "../fronts/codec.js";
 import { projectorOf } from "../fronts/frame.js";
 import { beginForces, forcesFromBattlefields, raiseStandingArmies } from "./begin.js";
 import { standingSizeOf } from "./muster.js";
-import { emptyForces } from "./state.js";
+import { emptyForces, normalizeForces, renameInForces } from "./state.js";
 import { worldOf } from "./testKit.js";
 
 const legend = { A: "Aland", B: "Borduria", C: "Cisland" };
@@ -82,4 +82,31 @@ test("a world comes to the engine once: an old save is carried over, and whoever
   assert.deepEqual(again.forces, began.forces);
   assert.equal(again.carried.taken, 0);
   assert.equal(again.raised, 0);
+});
+
+test("nobody is given a peacetime army twice: one that is destroyed, or stood down, is not there again the next turn", () => {
+  const kit = worldOf({ layout: ["AAB", "AAB"], legend });
+  const holderOf = (region) => kit.map.owners.get(kit.atlas.regions[region].id);
+  const began = beginForces({ world: {}, atlas: kit.atlas, holderOf, weightOf: () => 2, era: 2 });
+  assert.deepEqual([...began.forces.mustered].sort(), ["Aland", "Borduria"]);
+  assert.equal(began.raised, 2 * standingSizeOf(2));
+  // Borduria's army is destroyed to the last formation.
+  const beaten = normalizeForces({ ...began.forces, formations: began.forces.formations.filter((formation) => formation.owner !== "Borduria") });
+  assert.deepEqual([...beaten.mustered].sort(), ["Aland", "Borduria"], "who was given an army is kept with the forces");
+  const next = beginForces({ world: { forces: beaten }, atlas: kit.atlas, holderOf, weightOf: () => 2, era: 2 });
+  assert.equal(next.raised, 0);
+  assert.equal(next.forces.formations.some((formation) => formation.owner === "Borduria"), false, "it has no army, and is given none for nothing");
+  // A country that comes to hold ground for the first time is given its own.
+  const risen = beginForces({ world: { forces: beaten }, atlas: kit.atlas, holderOf: (region) => (region === kit.region(0, 2) ? "Cisland" : holderOf(region)), weightOf: () => 2, era: 2 });
+  assert.equal(risen.raised, standingSizeOf(2));
+  assert.ok(risen.forces.formations.some((formation) => formation.owner === "Cisland"));
+  assert.ok(risen.forces.mustered.includes("Cisland"));
+  // A save from before this was kept: whoever has formations has its army, and is written down as having it.
+  const old = normalizeForces({ ...began.forces, mustered: undefined });
+  assert.deepEqual(old.mustered, []);
+  const read = beginForces({ world: { forces: old }, atlas: kit.atlas, holderOf, weightOf: () => 2, era: 2 });
+  assert.equal(read.raised, 0);
+  assert.deepEqual([...read.forces.mustered].sort(), ["Aland", "Borduria"]);
+  // And a country renamed keeps its place in the list.
+  assert.deepEqual([...renameInForces(began.forces, "Borduria", "Syldavia").mustered].sort(), ["Aland", "Syldavia"]);
 });

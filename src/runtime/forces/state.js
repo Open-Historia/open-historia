@@ -21,6 +21,9 @@
 //                 took, whose it is and the day. The newest over a place holds it
 //     callups     [{ owner, since, want, raised }]: formations a country is calling
 //                 up, since when, how many in all and how many have come
+//     mustered    [name, ...]: who has been given the army it keeps in peace
+//                 (begin.js). Nobody is given one twice: an army that is
+//                 destroyed is not there again the next turn
 //   }
 //
 // A formation:
@@ -86,7 +89,7 @@ const read = (forces) => {
   return forces;
 };
 
-export const emptyForces = () => read({ v: FORCES_VERSION, next: 1, formations: [], armies: [], orders: [], lines: {}, clock: 0, claims: {}, callups: [] });
+export const emptyForces = () => read({ v: FORCES_VERSION, next: 1, formations: [], armies: [], orders: [], lines: {}, clock: 0, claims: {}, callups: [], mustered: [] });
 
 export const formationRecord = (value) => {
   if (!isRecord(value)) return null;
@@ -202,6 +205,21 @@ const callupsOf = (value) => {
   return out;
 };
 
+// Who has been given its peacetime army: each name once, however it is spelled.
+const MUSTERED_MOST = 4000;
+const musteredOf = (value) => {
+  const out = [];
+  const seen = new Set();
+  for (const entry of list(value)) {
+    const name = clean(entry);
+    const key = name.toLowerCase();
+    if (!name || seen.has(key) || out.length >= MUSTERED_MOST) continue;
+    seen.add(key);
+    out.push(name);
+  }
+  return out;
+};
+
 // The forces of a world as they are kept: every part read through its bounds,
 // a formation under an order that is gone under none, an army with nobody in
 // it dropped. The same record back when nothing in it had to change is not
@@ -247,7 +265,7 @@ export const normalizeForces = (value) => {
     const number = Number(/(\d+)$/.exec(id)?.[1]);
     if (Number.isFinite(number) && number >= next) next = number + 1;
   }
-  return read({ v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), clock: Math.round(numberIn(value.clock, 0, 1e7, 0)), claims: claimsOf(value.claims), callups: callupsOf(value.callups) });
+  return read({ v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), clock: Math.round(numberIn(value.clock, 0, 1e7, 0)), claims: claimsOf(value.claims), callups: callupsOf(value.callups), mustered: musteredOf(value.mustered) });
 };
 
 // A new id of a kind ("f" a formation, "a" an army, "o" an order), and the forces with the number spent.
@@ -351,6 +369,7 @@ export const renameInForces = (forces, from, to) => {
     orders: all.orders.map((order) => swap(swap(order), "target")),
     callups: all.callups.map((callup) => swap(callup)),
     claims,
+    mustered: musteredOf(all.mustered.map((entry) => (is(entry) ? name : entry))),
   });
 };
 

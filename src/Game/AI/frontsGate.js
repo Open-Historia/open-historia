@@ -20,18 +20,32 @@ export const FRONTS_FEATURE = "fronts";
 // air units and navies (server/gameFeatures.js warsOf).
 export const frontsOn = () => FEATURE_KEYS.includes(FRONTS_FEATURE) && activeWars().battlefields;
 // The land war fought by the forces engine (runtime/forces/: formations on the
-// world map, no battlefields) in place of the battlefields. While the game is
-// being rebuilt on it, it is on only where a developer has switched it on for
-// this browser: localStorage "oh:forces-engine" = "on". Everywhere else the
-// land war is the battlefields', as it was.
+// world map, no battlefields) in place of the battlefields.
+//
+//   forcesAllowed   this build may fight a land war on it: the Wars feature's
+//                   land war is on, and nobody has switched the engine off in
+//                   this browser (localStorage "oh:forces-engine" = "off").
+//                   Outside a page (a test, a tool) it is off unless switched
+//                   on there ("on")
+//   onOldBattlefields  a game begun on the old engine that has not been moved
+//                   over: its armies still stand on battlefields and it has no
+//                   forces. Such a game goes on being fought on battlefields
+//                   until its player moves it in the war room, which is asked
+//                   for and never done behind his back
+//   forcesOn        this game's land war IS the forces engine's
 const forcesSwitch = () => {
   try {
-    return globalThis.localStorage?.getItem("oh:forces-engine") === "on";
+    const stored = globalThis.localStorage?.getItem("oh:forces-engine");
+    if (stored === "on") return true;
+    if (stored === "off") return false;
+    return typeof globalThis.window !== "undefined" && Boolean(globalThis.localStorage);
   } catch {
     return false;
   }
 };
-export const forcesOn = () => frontsOn() && forcesSwitch();
+export const forcesAllowed = () => frontsOn() && forcesSwitch();
+export const onOldBattlefields = (world) => Array.isArray(world?.battlefields) && world.battlefields.length > 0 && !(Array.isArray(world?.forces?.formations) && world.forces.formations.length > 0);
+export const forcesOn = (world = null) => forcesAllowed() && !onOldBattlefields(world);
 // Air units: raised, flown over battlefields and sent to strike. Off, none is.
 export const airOn = () => !FEATURE_KEYS.includes(FRONTS_FEATURE) || activeWars().air;
 // Navies: fleets raised, fighting, blockading and carrying troops by sea. Off, none is.

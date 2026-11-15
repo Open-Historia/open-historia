@@ -33,6 +33,9 @@ import { applyWarRoomOp, cleanWarRoomOp } from "../../runtime/fronts/warRoomOps.
 import { applyFortifyOp, cleanFortifyOp } from "../../runtime/fronts/fortifyOps.js";
 import { applyFleetOp, cleanFleetOp } from "../../runtime/naval/fleetOps.js";
 import { applyAirStrikeOp, cleanAirStrikeOp } from "../../runtime/fronts/airStrikeOps.js";
+import { applyForcesOp, cleanForcesOp } from "../../runtime/forces/ops.js";
+import { armySizeOf } from "../../runtime/forces/muster.js";
+import { frontWorldReaders } from "../../Game/AI/frontTurn.js";
 import { activeTransportMedia, activeWars, isActiveFeatureEnabled } from "../../runtime/gameFeatures.js";
 import { transportFiguresOf } from "../../runtime/militaryStats.js";
 import { eraSettingOf } from "../../runtime/warSettings.js";
@@ -484,6 +487,26 @@ export const createGameHost = ({
           return null;
         }
         return { world: result.world };
+      });
+      round.touch(seat.country);
+      return refusal;
+    },
+    // The war room on the forces engine (runtime/forces/ops.js), by the same rule: the formations are the seat's
+    // country's, whatever the op says, and it can call up no more than that country can field. Nothing moves for
+    // it: the engine puts orders to the formations when the round is resolved.
+    forces: async (connection, { op }, seat) => {
+      if (round.status().phase === "resolving") return "The round is being resolved: orders are taken once it has landed.";
+      const sent = cleanForcesOp(op);
+      if (!sent) return "Nothing was asked.";
+      let refusal = "";
+      await store.updateForces(({ world, game }) => {
+        const fieldable = sent.op === "callup" ? armySizeOf(frontWorldReaders(world, { groups: isActiveFeatureEnabled("groups") }).strengthOf(seat.country)) : 0;
+        const result = applyForcesOp(world?.forces, sent, { player: seat.country, date: clean(game?.gameDate), fieldable });
+        if (result.error) {
+          refusal = result.error;
+          return null;
+        }
+        return { world: { ...world, forces: result.forces } };
       });
       round.touch(seat.country);
       return refusal;

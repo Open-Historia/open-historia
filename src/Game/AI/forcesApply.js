@@ -35,11 +35,11 @@ import { beginForces } from "../../runtime/forces/begin.js";
 import { LAND_KINDS } from "../../runtime/forces/constants.js";
 import { bodyReport, bodyText, holdingsOf, holdingsText, readGround } from "../../runtime/forces/report.js";
 import { readFrontMap, warStagesOf } from "./frontApply.js";
-import { forcesOn } from "./frontsGate.js";
+import { forcesAllowed, forcesOn, onOldBattlefields } from "./frontsGate.js";
 import { engineRegionsOf, frontWorldReaders } from "./frontTurn.js";
 import { forcesOnEvents, forcesSpan, runTurnForces, stripForcesOps } from "./forcesTurn.js";
 
-export { forcesOn };
+export { forcesAllowed, forcesOn, onOldBattlefields };
 
 const list = (value) => (Array.isArray(value) ? value : []);
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
@@ -60,13 +60,25 @@ const atlasOf = async (front, world, loadRegions) => {
   return atlas;
 };
 
+// The town a country's sheet of statistics names as its capital, by the country's name: "" where it names none.
+const capitalsOf = (world) => {
+  const named = new Map();
+  for (const [name, sheet] of Object.entries(world?.countryStats && typeof world.countryStats === "object" ? world.countryStats : {})) {
+    const capital = clean(sheet?.capital);
+    if (capital) named.set(fold(name), capital);
+  }
+  return (owner) => named.get(fold(owner)) ?? "";
+};
+
 // Everything the engine is told of a world that is not its forces: the map,
-// who holds what, the towns, each country's figures, who plays what.
+// who holds what, the towns, each country's figures, who plays what. The war
+// room and the map read the same (forcesSetting), so what they show is what
+// the engine fights on.
 const settingOf = async ({ world, game, campaignId, loadRegions }) => {
   const front = await readFrontMap(world, game, campaignId);
   const atlas = await atlasOf(front, world, loadRegions);
   if (!atlas) return null;
-  const readers = frontWorldReaders(world, { baseOwners: front.baseOwners, groups: isActiveFeatureEnabled("groups") });
+  const readers = { ...frontWorldReaders(world, { baseOwners: front.baseOwners, groups: isActiveFeatureEnabled("groups") }), capitalOf: capitalsOf(world) };
   const settings = warSettingsOf(world);
   const military = settings.mechanics.military === true;
   const era = eraOf(clean(game?.gameDate), eraSettingOf(world));
@@ -87,6 +99,8 @@ const settingOf = async ({ world, game, campaignId, loadRegions }) => {
   };
 };
 
+export const forcesSetting = settingOf;
+
 // A world's forces as the engine first finds them, with what was done to make
 // them: { forces, carried, raised }. null where the map cannot be read.
 export const worldForces = async ({ world = {}, game = {}, campaignId = "", loadRegions = null } = {}) => {
@@ -100,7 +114,7 @@ const pauseFor = (signal) => async () => {
   if (signal?.aborted) throw (signal.reason instanceof Error ? signal.reason : new DOMException("Timeline jump cancelled.", "AbortError"));
 };
 
-const fight = async ({ world, game, campaignId, loadRegions, signal, fromDate, toDate, requestedDays, round, events = [], warsAfter = null, postures = [] }) => {
+const fight = async ({ world, game, campaignId, loadRegions, signal, fromDate, toDate, requestedDays, round, events = [], warsAfter = null, postures = [], pauseEvery = 10 }) => {
   const setting = await settingOf({ world, game, campaignId, loadRegions });
   if (!setting) return null;
   const began = beginForces({ world, atlas: setting.atlas, cities: setting.cities, holderOf: setting.holderOf, weightOf: setting.weightOf, mixOf: setting.mixOf, era: setting.era });
@@ -123,6 +137,7 @@ const fight = async ({ world, game, campaignId, loadRegions, signal, fromDate, t
     military: setting.military,
     terrainAreas: setting.terrainAreas,
     pause: pauseFor(signal),
+    pauseEvery,
   });
   return { result, setting, began };
 };
@@ -144,7 +159,7 @@ const hashOf = (text) => {
 // Nothing is written. Returns { fromDate, toDate, days, result, standing } or
 // null (the engine is off, there is no whole day to run, or the map could not be read).
 export const forecastTurnForces = async ({ world = {}, game = {}, campaignId = "", toDate = "", requestedDays = 0, loadRegions = null, signal = null } = {}) => {
-  if (!forcesOn()) return null;
+  if (!forcesOn(world)) return null;
   const fromDate = clean(game?.gameDate);
   const target = clean(toDate) || fromDate;
   const round = (Number(game?.round) || 1) + 1;
@@ -175,9 +190,10 @@ export const forecastTurnForces = async ({ world = {}, game = {}, campaignId = "
 // The war room's rehearsal: the days ahead as they go under the orders that
 // stand, for as many days as asked. The very run a skip of that length makes.
 export const rehearseForces = async ({ world = {}, game = {}, campaignId = "", days = 30, loadRegions = null, signal = null } = {}) => {
-  if (!forcesOn()) return null;
+  if (!forcesOn(world)) return null;
   const fromDate = clean(game?.gameDate);
-  const fought = await fight({ world, game, campaignId, loadRegions, signal, fromDate, toDate: "", requestedDays: days, round: (Number(game?.round) || 1) + 1 });
+  // (Run from the war room, on the page: it gives way to the page after every day, so the room stays in hand.)
+  const fought = await fight({ world, game, campaignId, loadRegions, signal, fromDate, toDate: "", requestedDays: days, round: (Number(game?.round) || 1) + 1, pauseEvery: 1 });
   return fought ? { fromDate, days: fought.result.days, result: fought.result } : null;
 };
 
@@ -188,7 +204,7 @@ export const rehearseForces = async ({ world = {}, game = {}, campaignId = "", d
 // Returns { events, forces, fortifications, manpower, flips, battles, losses, incidents, days }
 // or null (the engine is off, or could not be run: the turn goes on without it and the forces stand).
 export const applyTurnForces = async ({ baseGame = {}, baseWorld = {}, campaignId = "", events = [], warUpdates = [], postures = [], loadRegions = null, nextGame = {}, requestedDays = 0, signal = null } = {}) => {
-  if (!forcesOn()) return null;
+  if (!forcesOn(baseWorld)) return null;
   const fromDate = clean(baseGame?.gameDate);
   const toDate = clean(nextGame?.gameDate) || fromDate;
   const round = Number(nextGame?.round) || (Number(baseGame?.round) || 1) + 1;
@@ -267,6 +283,7 @@ export const forcesLiveBlock = (forecast, { world = {}, atlas = null, cities = [
       cities,
       // (With the ground troops have taken inside regions, as the period leaves it.)
       forces: result.forces,
+      capitalOf: readers.capitalOf,
       controllerOf: (id) => land.get(id) ?? readers.controllerOf(id),
       sovereignOf: readers.sovereignOf,
       groupOf: (id) => (group.has(id) ? group.get(id) : clean(readers.groupAreas?.[id])),

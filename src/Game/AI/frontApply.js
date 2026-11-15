@@ -246,7 +246,7 @@ const turnRunInput = ({ world, game, campaignId, loadRegions, signal, round, fro
     // The era the scenario set, if it set one (runtime/warSettings.js).
     era: eraSettingOf(world),
     // Where the land war is the forces engine's (forcesApply.js), no battlefield is fought here.
-    land: !forcesOn(),
+    land: !forcesOn(world),
     // Which of the engine's newer mechanics it has on: all of them unless it turned one off.
     // (With no air units in the scenario, the Wars feature, no wing flies over a battlefield.)
     mechanics: airOn() ? warSettingsOf(world).mechanics : { ...warSettingsOf(world).mechanics, air: false },
@@ -331,7 +331,7 @@ const foreseen = new globalThis.Map();
 // as it always was and the engine runs after it.
 export const forecastTurnFronts = async ({ world = {}, game = {}, campaignId = "", toDate = "", requestedDays = 0, loadRegions = null, signal = null, given = [] } = {}) => {
   // (Where the land war is the forces engine's, that engine fights the period ahead: forcesApply.js forecastTurnForces.)
-  if (!frontsOn() || forcesOn() || !fighting(world)) return null;
+  if (!frontsOn() || forcesOn(world) || !fighting(world)) return null;
   const fromDate = clean(game?.gameDate);
   const target = clean(toDate) || fromDate;
   const round = (Number(game?.round) || 1) + 1;

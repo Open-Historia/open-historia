@@ -14,7 +14,7 @@ import {
     loadRollbackSnapshotIndex,
 } from "../../runtime/assets.js";
 import { undoableTurns } from "../../runtime/turnCommit.js";
-import { applyParkedTurn, canInterveneInLastTurn, declineInteractiveOffer, discardKeptTurn, heldSkipToRerun, interveneAfterEvent, loadParkedTurn, maybeGeneratePregameHistory, maybeOpenScenarioFronts, retryHeldPlayerEvents, retryPendingJumpSegment, retryPendingProjectsJump, retryPendingChecksJump, rollBackToSnapshot, simulateAutoJump, simulateTimelineJump } from "../AI/gameplayLazy.js";
+import { applyParkedTurn, canInterveneInLastTurn, declineInteractiveOffer, discardKeptTurn, heldSkipToRerun, interveneAfterEvent, loadParkedTurn, maybeBeginForces, maybeGeneratePregameHistory, maybeOpenScenarioFronts, retryHeldPlayerEvents, retryPendingJumpSegment, retryPendingProjectsJump, retryPendingChecksJump, rollBackToSnapshot, simulateAutoJump, simulateTimelineJump } from "../AI/gameplayLazy.js";
 import { HELD_TURN, PARKED_TURN_STALE_NOTE, discardHeldTurn, discardParkedTurn, getHeldTurn, getParkedTurn, isResponseBodyNote } from "../AI/simulationStatus.js";
 import { checksHeldError } from "../AI/turnChecks.js";
 import { describePlayerTurnFailures } from "../AI/playerTurnFailures.js";
@@ -2734,6 +2734,36 @@ const DateWidget = ({
             })
             .catch(() => {});
     }, [gameData, worldState, events, mainMenuOpen]);
+
+    // The armies a game is fought with on the forces engine (runtime/forces/begin.js)
+    // are made when it is entered: every country's army at home, in its own
+    // towns. No request is made. After the scenario's fronts, which a game that
+    // has not been played yet carries over; a game that HAS been played on the
+    // old engine's battlefields is left as it is until its player moves it in
+    // the war room (AI/gameplay.js maybeBeginForces). When something else is at
+    // work on the game it is tried again with the next change of the world.
+    const forcesBegunRef = React.useRef("");
+    useEffect(() => {
+        if (!gameData || !worldState || isMainMenuOpen()) {
+            return;
+        }
+        if ((worldState.forces?.formations?.length ?? 0) > 0) {
+            return;
+        }
+        if (Array.isArray(worldState.scenarioFronts) && worldState.scenarioFronts.length > 0) {
+            return;
+        }
+        const key = String(gameData.id ?? "") + "|" + String(gameData.round ?? "");
+        if (forcesBegunRef.current === key) {
+            return;
+        }
+        forcesBegunRef.current = key;
+        maybeBeginForces()
+            .then((outcome) => {
+                if (outcome === "later") forcesBegunRef.current = "";
+            })
+            .catch(() => {});
+    }, [gameData, worldState, mainMenuOpen]);
 
     function setPanel(panelName) {
         // Where the player was looking, in detailed mode. On its own a panel
