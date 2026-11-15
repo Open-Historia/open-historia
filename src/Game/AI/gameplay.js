@@ -238,6 +238,7 @@ import { placeStrikes } from "./frontTurn.js";
 import { engineerLines } from "../../runtime/fronts/engineer.js";
 import { foreseeFronts } from "./foreseenFronts.js";
 import { offPageAvailable } from "./frontWorkerClient.js";
+import { applyTurnForces, forecastTurnForces } from "./forcesApply.js";
 import { applyTurnFronts, citiesFollowCountries, withAirStrikes, withFrontManpower, withBlockadeEconomy, turnBlockades, regionHoldingsOf, forecastTurnFronts, frontsListBlock, frontPlansBlock, frontPowers, frontRegionTest, frontWarJoins, frontWarStarts, frontsLiveBlock, openScenarioFronts, routesIntoOthers, transportWaysFor, readFrontCities, scenarioFrontsPending, warRoomChartFor, warRoomIntelText, withFrontUnits, withoutFrontPowers } from "./frontApply.js";
 import { STRIKES_PER_TURN_MOST, fliesAsAircraft, withTurnStrikes } from "../../runtime/strikes.js";
 import { airStrikeVisuals } from "../../runtime/fronts/airStrike.js";
@@ -3165,6 +3166,8 @@ ${brief}`);
   // what happened on them by date.
   const fronts = frontsLiveBlock(world, game, variables.frontsForecast ?? null, { orderLines: !rulesAbove });
   if (fronts) blocks.push(fronts);
+  // And where the land war is the forces engine's, the period as that engine fought it (forcesApply.js forcesLiveBlock).
+  if (variables.forcesForecast?.block) blocks.push(variables.forcesForecast.block);
   // What its wars are fought without (the Wars feature): "" when the scenario has air units and navies.
   const warParts = warPartsOffBlock();
   if (warParts) blocks.push(warParts);
@@ -9031,6 +9034,21 @@ const applySimulationResult = async ({
     warUpdates,
   });
   if (turnFronts) freshEvents.splice(0, freshEvents.length, ...turnFronts.events);
+  // The land war, where this game fights it on the forces engine (forcesApply.js): every country's formations on
+  // the world map, moved and fought a day at a time, and its changes of hands put on the events like the old
+  // engine's. Null where the game is still on battlefields.
+  const turnForces = await applyTurnForces({
+    baseGame,
+    baseWorld,
+    campaignId,
+    events: freshEvents,
+    loadRegions: createRenderedRegionsReader(),
+    nextGame,
+    requestedDays: result.requestedDays,
+    signal: projects?.signal,
+    warUpdates,
+  });
+  if (turnForces) freshEvents.splice(0, freshEvents.length, ...turnForces.events);
   if (phaseBeforeWar) phases?.enter(phaseBeforeWar);
 
   // The missiles and bombing runs the events tell of (impacts.strikes), placed for the map like those of the
@@ -9071,6 +9089,9 @@ const applySimulationResult = async ({
       // events are applied, so that a country or a group an event renames is
       // renamed on its battlefields with everything else.
       ...(turnFronts?.battlefields ? { battlefields: turnFronts.battlefields } : null),
+      // And the armies as the forces engine left them, with the lines as its fighting left them. (Its troops
+      // are not on battlefields: an old save's are carried over once, and its battlefields let go.)
+      ...(turnForces ? { forces: turnForces.forces, battlefields: [], fortifications: turnForces.fortifications } : null),
       // And the transporters as the run left them, with those the answer ordered.
       ...(turnFronts?.transports ? { transports: turnFronts.transports } : null),
       // The missiles and bombing runs this answer told of, for the map to play; those of older turns are let go.
@@ -9186,6 +9207,8 @@ const applySimulationResult = async ({
   // the men who came home (runtime/fronts/manpower.js): "military recruitment
   // directly draws from and reduces the available population pool."
   impactedWorld = withFrontManpower(impactedWorld, turnFronts, applyCountryStatPatchToWorld);
+  // (And what the forces engine's call-ups and replacements took of them.)
+  if (turnForces) impactedWorld = withFrontManpower(impactedWorld, turnForces, applyCountryStatPatchToWorld);
   // And what a blockade cost the country it was laid on, off its economy
   // (runtime/naval/blockade.js): "make blockades affect the economy".
   impactedWorld = withBlockadeEconomy(impactedWorld, turnFronts, applyCountryStatPatchToWorld);
@@ -17883,6 +17906,18 @@ export const simulateTimelineJump = async ({ days, mode = "jump", onEvents, onPr
     loadRegions: createRenderedRegionsReader(),
     signal,
   });
+  // And where this game's land war is the forces engine's, that engine fights the period (forcesApply.js).
+  const forcesForecast = await forecastTurnForces({
+    world: bundle.world,
+    game: bundle.game,
+    campaignId: activeCampaignId(),
+    toDate: targetDate,
+    requestedDays: safeDays,
+    loadRegions: createRenderedRegionsReader(),
+    signal,
+  });
+  // (It rides with the variables the skip's prompt is built from.)
+  if (forcesForecast) variables.forcesForecast = forcesForecast;
   phases.enter("reading");
   // (For the map, which plays it at each event while the story is written: foreseenFronts.js.)
   foreseeFronts(foughtBefore);

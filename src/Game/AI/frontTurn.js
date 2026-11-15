@@ -1241,6 +1241,9 @@ export const runTurnFronts = async ({
   manpower = true,
   // false leaves the fleets alone: the war at sea is not fought (runtime/naval/engine.js).
   naval = true,
+  // false: the land war is fought by the forces engine (runtime/forces/; Game/AI/forcesApply.js), not here. No
+  // battlefield is opened or fought, and the rest of the turn's war (the sea, air strikes, strikes) goes on as it does.
+  land = true,
   // false: the scenario has no air units (the Wars feature): nothing is airlifted, and no aircraft is drawn striking.
   air = true,
   // What may carry troops ("sea", "land", "air": frontsGate.js transportMediaOn), or null for all: the Wars feature's switches.
@@ -1490,7 +1493,9 @@ export const runTurnFronts = async ({
     : [];
   // (The rough ground and the ice the arenas are drawn with: the same again when an arena is looked up after the run.)
   const ground = { ...(mechanics?.terrain === true && terrainOf(world) ? { terrain: terrainOf(world) } : {}), ...(frozen.length > 0 ? { frozen: frozen.map((entry) => entry.id) } : {}) };
-  const result = await runFrontTurn({
+  const result = land === false ? {
+    battlefields: [], unitChanges: [], notes: [], voyages: [], flips: [], transports: world?.transports, stats: { days }, starts: [], staffCalls: [], news: [], manpower: [], joins: [], fortifications: [], effort: [], attrition: [],
+  } : await runFrontTurn({
     createFrontRun,
     input: {
       battlefields: saved,

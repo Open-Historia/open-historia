@@ -54,7 +54,7 @@ import { engineMapOf, worldMeasureOf } from "../../../server/mapDistance.js";
 import { stolenPlansBlock, turnPlanned, warRoomIntel } from "./frontPlans.js";
 import { battlefieldPowers, buildFrontsBlock } from "./frontPrompt.js";
 import { buildScenarioFronts, scenarioFrontsPending } from "./frontScenario.js";
-import { airOn, frontsOn, frontsPace, naviesOn, strategyNetOn, transportMediaOn } from "./frontsGate.js";
+import { airOn, forcesOn, frontsOn, frontsPace, naviesOn, strategyNetOn, transportMediaOn } from "./frontsGate.js";
 import { labStaffPolicy, trainedStaffPolicy } from "../../runtime/fronts/mind/trained.js";
 import { applyFrontUnitChanges, battlefieldRegionTest, engineRegionsOf, frontWorldReaders, runTurnFronts, stripFrontOps } from "./frontTurn.js";
 import { applyWarUpdates } from "./nativeWarLedger.js";
@@ -97,7 +97,7 @@ export { frontCitiesOf, readFrontCities };
 // names this map. Read from what the game already keeps in hand (the compact
 // region catalog, the cities file); the shapes themselves are read only when
 // the engine asks for them.
-const readFrontMap = async (world, game, campaignId) => {
+export const readFrontMap = async (world, game, campaignId) => {
   const [catalogRows, citiesGeojson] = await Promise.all([
     loadRegionCatalog().catch(() => []),
     readJson(JSON_URLS.citiesGeojson, { defaultValue: null }).catch(() => null),
@@ -147,7 +147,7 @@ const readFrontMap = async (world, game, campaignId) => {
 // record: what tells the engine on which day a war began, was joined, froze or
 // ended. The ledger's own merge, a record at a time, so a record it refuses
 // moves nothing here either. It reads only the wars, so they are all it is given.
-const warStagesOf = ({ wars, updates, events, stopDate, round }) => {
+export const warStagesOf = ({ wars, updates, events, stopDate, round }) => {
   const stages = [asArray(wars)];
   for (const update of asArray(updates)) {
     try {
@@ -245,6 +245,8 @@ const turnRunInput = ({ world, game, campaignId, loadRegions, signal, round, fro
     ...(strategyNetOn() && trainedStaffPolicy() ? { staffConfig: { outcomes: warSettingsOf(world).outcomes, difficulty: normalizeDifficulty(game?.difficulty), players: humanCountriesOf(game) } } : {}),
     // The era the scenario set, if it set one (runtime/warSettings.js).
     era: eraSettingOf(world),
+    // Where the land war is the forces engine's (forcesApply.js), no battlefield is fought here.
+    land: !forcesOn(),
     // Which of the engine's newer mechanics it has on: all of them unless it turned one off.
     // (With no air units in the scenario, the Wars feature, no wing flies over a battlefield.)
     mechanics: airOn() ? warSettingsOf(world).mechanics : { ...warSettingsOf(world).mechanics, air: false },
@@ -328,7 +330,8 @@ const foreseen = new globalThis.Map();
 // whole day to run, or the map could not be read). Then the turn is asked for
 // as it always was and the engine runs after it.
 export const forecastTurnFronts = async ({ world = {}, game = {}, campaignId = "", toDate = "", requestedDays = 0, loadRegions = null, signal = null, given = [] } = {}) => {
-  if (!frontsOn() || !fighting(world)) return null;
+  // (Where the land war is the forces engine's, that engine fights the period ahead: forcesApply.js forecastTurnForces.)
+  if (!frontsOn() || forcesOn() || !fighting(world)) return null;
   const fromDate = clean(game?.gameDate);
   const target = clean(toDate) || fromDate;
   const round = (Number(game?.round) || 1) + 1;

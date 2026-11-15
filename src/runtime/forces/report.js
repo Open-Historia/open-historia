@@ -212,7 +212,7 @@ export const holdingsText = (holdings) => {
 // A body of troops in a line or two, for a prompt: where it is, on whose ground, by which towns and whose they are.
 export const bodyText = (report) => {
   if (report.count === 0) return "no formations";
-  const parts = [`${report.count} formations at ${report.strength}% strength with ${report.stock} of ${report.stockDays} days of supply`];
+  const parts = [`${report.count === 1 ? "1 formation" : `${report.count} formations`} at ${report.strength}% strength with ${report.stock} of ${report.stockDays} days of supply`];
   if (report.regions.length > 0) parts.push(`standing in ${listed(report.regions.map((row) => `${row.name} (${row.heldBy ? `held by ${row.heldBy}` : "held by nobody"}: ${row.formations})`))}`);
   if (report.towns.length > 0) parts.push(`within reach of ${listed(report.towns.map((town) => `${town.name} (${town.capital ? "a capital, " : ""}${town.heldBy ? `held by ${town.heldBy}` : "held by nobody"}, ${town.km} km)`))}`);
   parts.push(report.facing.length > 0 ? `in contact with ${listed(report.facing.map((row) => `${row.formations} of ${row.owner}'s`))}` : "not in contact with the enemy");

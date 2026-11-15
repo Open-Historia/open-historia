@@ -19,6 +19,19 @@ export const FRONTS_FEATURE = "fronts";
 // The Wars feature (key "fronts") has a switch for each part: battlefields,
 // air units and navies (server/gameFeatures.js warsOf).
 export const frontsOn = () => FEATURE_KEYS.includes(FRONTS_FEATURE) && activeWars().battlefields;
+// The land war fought by the forces engine (runtime/forces/: formations on the
+// world map, no battlefields) in place of the battlefields. While the game is
+// being rebuilt on it, it is on only where a developer has switched it on for
+// this browser: localStorage "oh:forces-engine" = "on". Everywhere else the
+// land war is the battlefields', as it was.
+const forcesSwitch = () => {
+  try {
+    return globalThis.localStorage?.getItem("oh:forces-engine") === "on";
+  } catch {
+    return false;
+  }
+};
+export const forcesOn = () => frontsOn() && forcesSwitch();
 // Air units: raised, flown over battlefields and sent to strike. Off, none is.
 export const airOn = () => !FEATURE_KEYS.includes(FRONTS_FEATURE) || activeWars().air;
 // Navies: fleets raised, fighting, blockading and carrying troops by sea. Off, none is.
