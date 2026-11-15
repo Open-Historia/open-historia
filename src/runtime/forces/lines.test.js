@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { CONTACT_KM, LINE_GAP, LINK_KM, SEEK_KM, TAKE_KM } from "./constants.js";
 import { kmBetween } from "./globe.js";
+import { createGround } from "./ground.js";
 import { hullOf } from "./lines.js";
 import { PARTS } from "./taking.js";
 import { applyForcesOp } from "./ops.js";
@@ -200,6 +201,19 @@ test("ground cut off with nobody on it falls to the enemy round it; held by a fo
   assert.equal(empty.run.ground.holderAt(...empty.corner), "Aland");
   assert.ok(empty.run.log.some((entry) => entry.k === "pocket" && entry.from === "Borduria" && entry.to === "Aland"));
   assert.equal(empty.run.ground.holderAt(...empty.kit.place(0, 1, -0.2, -0.2)), "Borduria", "the body of the region is no pocket");
+  // "why is it using circles like that at all" (the owner, 2026-11-15): what fell is kept as a fill, the places it
+  // took and who it took them from, and no band is made up for it.
+  const rows = empty.run.result().forces.claims[empty.kit.id(0, 1)];
+  assert.equal(rows.filter((row) => row[1] !== "fill").length, 1, "the one band Aland took, and no other");
+  const [fill] = rows.filter((row) => row[1] === "fill");
+  assert.deepEqual([fill[0], fill[3]], ["Aland", ["Borduria"]]);
+  assert.ok(fill[4].length >= 2 && fill.length === 5, "its places, and no shape: the turn works that out (forcesFillShapes.js)");
+  // Between the strokes it reaches as far as the corner did; it never reaches past the band into the body.
+  assert.equal(empty.run.ground.holderAt(...empty.kit.place(0, 1, 0.47, 0.47)), "Aland");
+  assert.equal(empty.run.ground.holderAt(...empty.kit.place(0, 1, 0.05, 0.05)), "Borduria");
+  // And read back from the world it is the same.
+  const again = createGround(empty.kit.atlas, empty.run.holders, empty.run.ground.write());
+  for (const place of [empty.corner, empty.kit.place(0, 1, 0.47, 0.47), empty.kit.place(0, 1, -0.2, -0.2)]) assert.equal(again.holderAt(...place), empty.run.ground.holderAt(...place));
   const held = cut(true);
   assert.equal(held.run.ground.holderAt(...held.corner), "Borduria");
   assert.equal(held.run.log.some((entry) => entry.k === "pocket"), false);
@@ -234,7 +248,7 @@ test("ground surrounded by conquering troops, with nobody of the enemy's in it, 
   const closed = ring("conquer");
   assert.equal(closed.run.holders.holder(closed.kit.region(1, 1)), "Aland", "the region surrounded is Aland's that day");
   const filled = closed.run.result().forces.filled;
-  assert.ok(filled.some((entry) => entry.region === closed.kit.id(1, 1) && entry.whole && entry.from === "Borduria" && entry.to === "Aland"), JSON.stringify(filled));
+  assert.ok(filled.some((entry) => entry.regions.includes(closed.kit.id(1, 1)) && entry.whole.includes(closed.kit.id(1, 1)) && entry.from === "Borduria" && entry.to === "Aland"), JSON.stringify(filled));
   assert.equal(closed.run.holders.holder(closed.kit.region(0, 2)), "Borduria", "its seat is no pocket: the country is fought for region by region");
   // With a formation of Borduria's in it, it is a pocket to be fought for: it stands.
   assert.equal(ring("conquer", true).run.holders.holder(closed.kit.region(1, 1)), "Borduria");

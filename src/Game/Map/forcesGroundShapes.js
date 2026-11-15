@@ -27,7 +27,10 @@
 // The shapes are worked out with polygon-clipping, handed in by the caller
 // (the worker loads it; a test hands in the real one). Nothing here is a grid:
 // a band is drawn as what it is, a line made thick, and the parts are those
-// shapes cut against one another and against the region's own outline.
+// shapes cut against one another and against the region's own outline. Ground
+// a ring closed round (a fill) is drawn as the outline the engine traced for it
+// when it fell, by its own rule of what the fill holds (runtime/forces/ground.js
+// traceFill).
 
 import { nameKey } from "../../runtime/forces/parties.js";
 
@@ -236,17 +239,27 @@ const readRegion = (told, { flat, anchor, groups }) => {
   const land = clean(told.land);
   const group = clean(told.group);
   const base = { land, group, key: `${nameKey(land)}\u001f${nameKey(group)}` };
+  // A group holds ground on the land of the region's country; a country makes the ground its own land.
+  const sideOf = (owner) => {
+    const key = nameKey(owner);
+    return groups.has(key) ? { land, group: owner, key: `${nameKey(land)}\u001f${key}` } : { land: owner, group: "", key: `${key}\u001f` };
+  };
   const bands = [];
   for (const row of list(told.bands)) {
     const owner = clean(row?.[0]);
+    // A fill is drawn as its shape (a fill whose shape the turn has not worked out is not drawn).
+    if (row?.[1] === "fill") {
+      if (!owner || !Array.isArray(row?.[5]) || row[5].length === 0) continue;
+      const shape = row[5].map((polygon) => list(polygon).map((ring) => list(ring).map((point) => [anchor + across(Number(point?.[0]) - anchor), Number(point?.[1])])));
+      bands.push({ fill: true, side: sideOf(owner), shape, filed: fileEdges(shape) });
+      continue;
+    }
     const numbers = list(row).slice(1, 7).map(Number);
     if (!owner || numbers.length < 6 || !numbers.every(Number.isFinite) || !(numbers[4] > 0)) continue;
-    const key = nameKey(owner);
     // (In the frame the shapes are told in: the copy of the world nearest the region.)
     const ax = anchor + across(numbers[0] - anchor);
     const bx = ax + across(numbers[2] - numbers[0]);
-    // A group holds ground on the land of the region's country; a country makes the ground its own land.
-    const side = groups.has(key) ? { land, group: owner, key: `${nameKey(land)}\u001f${key}` } : { land: owner, group: "", key: `${key}\u001f` };
+    const side = sideOf(owner);
     // (A band with more than two corners: those after the first two follow its day.)
     const further = list(row).slice(7).map(Number);
     let corners = null;
@@ -300,13 +313,61 @@ const readRegion = (told, { flat, anchor, groups }) => {
     polygons: list(told.polygons),
     base,
     bands,
-    // Whose a place of it is: the newest band over it, else the records.
+    // Whose a place of it is: the newest band over it or fill round it, else the records.
     sideAt: (lng, lat) => {
-      for (let at = bands.length - 1; at >= 0; at -= 1) if (offBand(bands[at], lng, lat) <= bands[at].r) return bands[at].side;
+      for (let at = bands.length - 1; at >= 0; at -= 1) {
+        const band = bands[at];
+        if (band.fill ? band.filed.inside(lng, lat) : offBand(band, lng, lat) <= band.r) return band.side;
+      }
       return base;
     },
   };
 };
+
+// A region cut into the part each holder has: the newest band or fill holds what no newer one of another's covers,
+// and the rest of it is whoever's it is by the records. [{ side, polygons }].
+const partsOf = (clip, region) => {
+  const whole = region.polygons;
+  const seen = new Map();
+  let covered = [];
+  let run = [];
+  let runSide = null;
+  const close = () => {
+    if (!runSide || run.length === 0) return;
+    const joined = paintLike(joinAll(clip, run), region.kx, region.ky);
+    const shown = cut(clip, joined, covered);
+    if (shown.length > 0) {
+      const entry = seen.get(runSide.key) ?? { side: runSide, shapes: [] };
+      entry.shapes.push(shown);
+      seen.set(runSide.key, entry);
+    }
+    covered = covered.length > 0 ? joinAll(clip, [covered, joined]) : joined;
+    run = [];
+  };
+  for (let at = region.bands.length - 1; at >= 0; at -= 1) {
+    const band = region.bands[at];
+    if (runSide && band.side.key !== runSide.key) close();
+    runSide = band.side;
+    if (band.fill) run.push(band.shape);
+    else run.push([[band.corners ? cornersRing(band.corners, band.r, region.kx, region.ky) : bandRing(band.ax, band.ay, band.bx, band.by, band.r, region.kx, region.ky)]]);
+  }
+  close();
+  const parts = [];
+  const taken = [];
+  for (const [key, entry] of seen) {
+    if (key === region.base.key) continue;
+    const mine = common(clip, joinAll(clip, entry.shapes), whole);
+    if (mine.length === 0) continue;
+    parts.push({ side: entry.side, polygons: mine });
+    taken.push(mine);
+  }
+  const rest = taken.length > 0 ? cut(clip, whole, joinAll(clip, taken)) : whole;
+  if (rest.length > 0) parts.push({ side: region.base, polygons: rest });
+  return parts;
+};
+
+// Whether a place lies inside some polygons (a MultiPolygon's coordinates), holes and all.
+export const insideOf = (polygons) => fileEdges(polygons).inside;
 
 // One region's ground as shapes.
 //   clip   polygon-clipping ({ union, difference, intersection })
@@ -330,43 +391,8 @@ export const regionGroundShapes = (clip, job) => {
   const whole = region.polygons;
   if (whole.length === 0) return { id: region.id, fills: [], borders: [], outlines: [] };
 
-  // What each holder has, newest first: a band holds what no newer band of another's covers.
-  const seen = new Map();
-  let covered = [];
-  let run = [];
-  let runSide = null;
-  const close = () => {
-    if (!runSide || run.length === 0) return;
-    const joined = paintLike(joinAll(clip, run.map((ring) => [[ring]])), region.kx, region.ky);
-    const shown = cut(clip, joined, covered);
-    if (shown.length > 0) {
-      const entry = seen.get(runSide.key) ?? { side: runSide, shapes: [] };
-      entry.shapes.push(shown);
-      seen.set(runSide.key, entry);
-    }
-    covered = covered.length > 0 ? joinAll(clip, [covered, joined]) : joined;
-    run = [];
-  };
-  for (let at = region.bands.length - 1; at >= 0; at -= 1) {
-    const band = region.bands[at];
-    if (runSide && band.side.key !== runSide.key) close();
-    runSide = band.side;
-    run.push(band.corners ? cornersRing(band.corners, band.r, region.kx, region.ky) : bandRing(band.ax, band.ay, band.bx, band.by, band.r, region.kx, region.ky));
-  }
-  close();
-
   // The parts: each taker's inside the region, and the rest of it for whoever has it by the records.
-  const parts = [];
-  const taken = [];
-  for (const [key, entry] of seen) {
-    if (key === region.base.key) continue;
-    const mine = common(clip, joinAll(clip, entry.shapes), whole);
-    if (mine.length === 0) continue;
-    parts.push({ side: entry.side, polygons: mine });
-    taken.push(mine);
-  }
-  const rest = taken.length > 0 ? cut(clip, whole, joinAll(clip, taken)) : whole;
-  if (rest.length > 0) parts.push({ side: region.base, polygons: rest });
+  const parts = partsOf(clip, region);
 
   // What lies across each edge of each part: another part of the region, a neighbour, or nothing (the coast).
   // Inside the region that is read from the parts themselves, as they are drawn: a band's round end is drawn

@@ -143,7 +143,9 @@ export const forcesMoments = ({ events = [], warsBefore = [], warsAfter = null, 
 //   script    more of what is to be so on which day, beside what the events say: [{ day, regionId | from, land }]
 //   command   who leads the countries nobody plays, as a staff's `command` (runtime/forces/staff.js): the
 //             commander, by what it has learnt, where none is given
-export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, fromDate = "", requestedDays = 0, toDate = "", seed = "", era = 2, players = [], events = [], warsAfter = null, postures = [], access = null, seaOpen = null, military = true, terrainAreas = [], script = [], command = null } = {}) => {
+//   drawFills whether what falls for being surrounded is to be drawn: the run traces each fill's outline
+//             (runtime/forces/ground.js traceFill) for the map
+export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, fromDate = "", requestedDays = 0, toDate = "", seed = "", era = 2, players = [], events = [], warsAfter = null, postures = [], access = null, seaOpen = null, military = true, terrainAreas = [], script = [], command = null, drawFills = false } = {}) => {
   const span = forcesSpan({ fromDate, toDate, requestedDays, events });
   const moments = forcesMoments({ events, warsBefore: world.wars, warsAfter, postures, fromDate, days: span.days, dayOf: span.dayOf });
   const byDay = new Map();
@@ -157,6 +159,7 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
     atlas,
     forces: world.forces,
     wars: world.wars,
+    drawFills: drawFills === true,
     days: span.days,
     date: fromDate,
     dateOf: span.dateOf,

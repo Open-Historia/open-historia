@@ -423,6 +423,8 @@ export const copyOf = (run, theatre, { staff = null, seed = "" } = {}) => {
     settled: [...run.driven].filter(([, said]) => said.settled).map(([region, said]) => ({ regionId: atlas.regions[region].id, land: said.to })),
     players: [],
     onDay: null,
+    // (A copy tries a plan: what fell in it is never drawn.)
+    drawFills: false,
     staff,
   });
   copy.copied = true;

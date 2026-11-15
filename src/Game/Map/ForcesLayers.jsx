@@ -44,17 +44,21 @@ import { getGroundHeldIds, setForcesGroundIds, subscribeGroundHeldIds } from "./
 import { getForcesGround, setForcesGroundJobs, subscribeForcesGround } from "./forcesGround.js";
 import { groundJobs, regionPolygons } from "./forcesGroundJobs.js";
 import { MODE_COLOURS, baseFeatures, formationFeatures, groundFeatures, orderFeatures, supplyFeatures } from "./forcesFeatures.js";
-import { CLOSE_IN_MS, closedAt, fillingFeatures, fillingShapes } from "./forcesFilling.js";
+import { CLOSE_IN_MS, closedAt, closingOf, fillingFeatures, fillingPockets, netsFor } from "./forcesFilling.js";
+import { createGround } from "../../runtime/forces/ground.js";
 import { tellForcesView, useForcesView } from "./forcesView.js";
 import { useEveryTroopShown } from "./troopDetail.js";
 import { useWarRoom } from "./warRoomStore.js";
 
 const EMPTY = Object.freeze({ type: "FeatureCollection", features: [] });
 const NO_FORMATIONS = Object.freeze([]);
-// The fills of surrounded ground shown already, this session: each closes in once (forcesFilling.js).
+// The pockets of surrounded ground shown already, this session: each closes in once (forcesFilling.js).
 const SHOWN_FILLS = new Set();
 // How long the closing-in waits for the map to come into view before it lets it go.
 const FILLING_WAIT_MOST_MS = 600000;
+// The points of the nets laid over the pockets closing in at once, all of them together, shared out by their size
+// (forcesFilling.js netsFor): what a frame works through.
+const FILLING_NET_MOST = 90000;
 // The colour of land nobody's colour is known for, as the political map draws it (Nations.jsx).
 const NEUTRAL_LAND_COLOR = "rgb(88, 98, 110)";
 const UNOWNED_COLOR = "rgb(120, 120, 120)";
@@ -217,30 +221,28 @@ const ForcesLayers = () => {
     [shownRelief],
   );
 
-  // Ground that fell for being surrounded closes in on the map, each once (forcesFilling.js): the colour it had
-  // shrinks to nothing toward its middle over the new holder's, with a bright edge going in with it. (The view and
-  // the colours are read as they are when it begins: a change of either does not cut it short.)
+  // Ground that fell for being surrounded closes in on the map, each pocket once (forcesFilling.js): the colour it
+  // had, as it was, and the border round it moving in from the side that took it until nothing of it is left.
+  // (The view, the colours and the ground are read as they are when it begins: a change of any does not cut it short.)
   const filled = forces?.filled ?? null;
   const viewReady = Boolean(view?.atlas);
-  const lookRef = useRef({ view, colors });
+  const lookRef = useRef({ view, colors, claims });
   useEffect(() => {
-    lookRef.current = { view, colors };
-  }, [view, colors]);
+    lookRef.current = { view, colors, claims };
+  }, [view, colors, claims]);
   useEffect(() => {
-    const { view: seen, colors: paint } = lookRef.current;
+    const { view: seen, colors: paint, claims: held } = lookRef.current;
     if (!begun || !viewReady || !map?.getSource || !Array.isArray(filled) || filled.length === 0) return undefined;
-    const shapes = fillingShapes(filled, {
-      shown: SHOWN_FILLS,
-      regionOf: (id) => {
-        const index = seen.atlas.indexOf.get(String(id));
-        if (index === undefined) return null;
-        const record = seen.atlas.regions[index];
-        return { polygons: regionPolygons(seen.atlas, id) ?? [], kx: record.kx, ky: record.ky };
-      },
-    });
-    if (shapes.length === 0) return undefined;
-    for (const shape of shapes) SHOWN_FILLS.add(shape.key);
+    const pockets = fillingPockets(filled, { shown: SHOWN_FILLS });
+    if (pockets.length === 0) return undefined;
+    for (const pocket of pockets) SHOWN_FILLS.add(pocket.key);
     if (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) return undefined;
+    // Who holds each place now, as the engine has it: the border comes in from the side that took the pocket.
+    const { atlas } = seen;
+    const now = createGround(atlas, { holder: (index) => seen.groupOf(atlas.regions[index].id) || seen.landOf(atlas.regions[index].id) }, { claims: held ?? {} });
+    const nets = netsFor(pockets, FILLING_NET_MOST);
+    const shapes = pockets.map((pocket, at) => closingOf(pocket, { holderAt: (lng, lat) => now.holderAt(lng, lat), netMost: nets[at] })).filter(Boolean);
+    if (shapes.length === 0) return undefined;
     const source = () => {
       try {
         return map.getSource("forces-filling-source") ?? null;
@@ -255,16 +257,26 @@ const ForcesLayers = () => {
     const asked = performance.now();
     let started = -1;
     let frame = 0;
-    const draw = (now) => {
+    const draw = (at) => {
       if (started < 0) {
         if (covered()) {
-          frame = now - asked < FILLING_WAIT_MOST_MS ? requestAnimationFrame(draw) : 0;
+          frame = at - asked < FILLING_WAIT_MOST_MS ? requestAnimationFrame(draw) : 0;
           return;
         }
-        started = now;
+        started = at;
       }
-      const closed = closedAt(now - started, CLOSE_IN_MS);
-      source()?.setData(fillingFeatures(shapes, closed, { colourOf: paint.land, rimOf: () => "#ffffff" }));
+      const closed = closedAt(at - started, CLOSE_IN_MS);
+      // (Only what is on the screen, and a little round it, is worked out.)
+      let seen = null;
+      try {
+        const bounds = map.getBounds();
+        const padX = (bounds.getEast() - bounds.getWest()) * 0.1;
+        const padY = (bounds.getNorth() - bounds.getSouth()) * 0.1;
+        seen = [bounds.getWest() - padX, bounds.getSouth() - padY, bounds.getEast() + padX, bounds.getNorth() + padY];
+      } catch {
+        seen = null;
+      }
+      source()?.setData(fillingFeatures(shapes, closed, { colourOf: paint.land, seen }));
       if (closed < 1) frame = requestAnimationFrame(draw);
       else source()?.setData(EMPTY);
     };
@@ -344,20 +356,40 @@ const ForcesLayers = () => {
           paint={{ "fill-color": ["get", "tint"], "fill-opacity": GROUP_AREA_TINT_OPACITY, "fill-antialias": false }}
         />
       </Source>
-      {/* Ground that fell for being surrounded, closing in (forcesFilling.js): drawn by the frames, empty between. */}
+      {/* Ground that fell for being surrounded, its border closing in (forcesFilling.js): drawn by the frames, empty
+          between. The old colour with the fills; the border moving in with the borders, drawn as they are. */}
       <Source id="forces-filling-source" type="geojson" data={EMPTY}>
         <Layer
           id="forces-filling"
           type="fill"
           beforeId={fillBefore}
+          filter={["==", ["get", "kind"], "fill"]}
           paint={{ "fill-color": ["get", "rgb"], "fill-opacity": fillOpacity, "fill-antialias": false }}
         />
         <Layer
-          id="forces-filling-rim"
+          id="forces-filling-front-shadow"
           type="line"
-          beforeId={fillBefore}
-          layout={{ "line-join": "round" }}
-          paint={{ "line-color": ["get", "rim"], "line-width": 2.4, "line-blur": 0.8, "line-opacity": ["*", 0.85, ["get", "fade"]] }}
+          beforeId={lineBefore}
+          filter={["==", ["get", "kind"], "front"]}
+          layout={{ "line-cap": "round", "line-join": "round" }}
+          paint={{
+            "line-color": "rgba(1, 4, 8, 0.72)",
+            "line-width": ["interpolate", ["linear"], ["zoom"], ...POLITY_BOUNDARY_SHADOW_WIDTH_STOPS.flat()],
+            "line-blur": ["interpolate", ["linear"], ["zoom"], ...POLITY_BOUNDARY_SHADOW_BLUR_STOPS.flat()],
+            "line-opacity": 0.52,
+          }}
+        />
+        <Layer
+          id="forces-filling-front"
+          type="line"
+          beforeId={lineBefore}
+          filter={["==", ["get", "kind"], "front"]}
+          layout={{ "line-cap": "round", "line-join": "round" }}
+          paint={{
+            "line-color": "rgba(5, 8, 13, 0.96)",
+            "line-width": ["interpolate", ["linear"], ["zoom"], ...POLITY_BOUNDARY_WIDTH_STOPS.flat()],
+            "line-opacity": 0.94,
+          }}
         />
       </Source>
       <Source id="forces-supply-source" type="geojson" data={supplyData} tolerance={0.4}>

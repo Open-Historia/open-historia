@@ -133,8 +133,13 @@ export const createForcesRun = (input = {}) => {
     lines: readLines(input.fortifications, atlas.measure),
     terrain: terrainOf(atlas, input.terrainAreas),
     cutOff: new Map(),
-    // What fell this run for being surrounded (taking.js fillSurrounded), for the map to show closing in.
+    // What fell this run for being surrounded (taking.js fillSurrounded), for the map to show closing in: a
+    // pocket each. With `drawFills` each fill's outline is traced (ground.js traceFill), and handed out in
+    // fillsMade with its pocket's place in `filled`, for the turn to join a pocket's into one
+    // (Game/Map/forcesFillShapes.js).
     filled: [],
+    drawFills: input.drawFills === true,
+    fillsMade: [],
     captures: [],
     openPlaces: new Map(),
     networks: new Map(),
@@ -640,6 +645,8 @@ export const createForcesRun = (input = {}) => {
       losses,
       drawn: [...run.drawn.values()].map((entry) => ({ owner: entry.owner, men: Math.round(entry.men) })),
       fortifications: writeLines(input.fortifications, run.lines),
+      // (Not kept in the world: the outlines of each pocket's fills, for the turn to join, forcesApply.js.)
+      fillsMade: run.fillsMade,
     };
   };
 

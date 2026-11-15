@@ -138,7 +138,19 @@ const fight = async ({ world, game, campaignId, loadRegions, signal, fromDate, t
     terrainAreas: setting.terrainAreas,
     pause: pauseFor(signal),
     pauseEvery,
+    drawFills: true,
   });
+  // What fell for being surrounded, each pocket made one shape for the map to close in on (its fills' outlines the
+  // engine traced, and the regions it took whole).
+  if (result.forces?.filled?.length > 0) {
+    try {
+      const [{ drawPockets }, clipping] = await Promise.all([import("../Map/forcesFillShapes.js"), import("polygon-clipping")]);
+      drawPockets(clipping.default ?? clipping, { result, atlas: setting.atlas });
+    } catch (error) {
+      console.warn("What fell for being surrounded could not be drawn:", error);
+    }
+  }
+  result.fillsMade = [];
   return { result, setting, began };
 };
 

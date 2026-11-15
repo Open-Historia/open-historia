@@ -20,7 +20,11 @@
 //                 way a formation went on a day, how far to each side of it it
 //                 took, whose it is and the day; where a line of formations swept
 //                 ground, the further corners of what it swept follow the day
-//                 (lng, lat each). The newest over a place holds it
+//                 (lng, lat each). Ground a ring closed round is a fill:
+//                 [taker, "fill", day, [taken from...], [lng, lat, ...the places
+//                 it took], shape?], the shape as the map draws it, a
+//                 MultiPolygon's coordinates (forcesFillShapes.js). The newest
+//                 that holds a place holds it
 //     callups     [{ owner, since, want, raised }]: formations a country is calling
 //                 up, since when, how many in all and how many have come
 //     mustered    [name, ...]: who has been given the army it keeps in peace
@@ -229,6 +233,53 @@ const linesOf = (value) => {
 const CLAIMS_MOST = 120000;
 // How many corners a band may have beyond its first two.
 const CLAIM_CORNERS_MORE = 30;
+// A fill: how many of a region's places it may have taken (a region is measured at 300 at most), and the names it
+// was taken from.
+const FILL_PLACES_MOST = 400;
+const FILL_FROM_MOST = 8;
+// A shape as the map draws it (a MultiPolygon's coordinates): its points in all, its polygons, a polygon's rings.
+const SHAPE_POINTS_MOST = 12000;
+const SHAPE_POLYGONS_MOST = 200;
+const SHAPE_RINGS_MOST = 64;
+// A drawn shape kept whole and rounded (to about a metre), or null where it cannot be one. An empty one is kept
+// as []: worked out, and nothing to draw.
+export const shapeOf = (value) => {
+  if (!Array.isArray(value)) return null;
+  const out = [];
+  let points = 0;
+  for (const polygon of value.slice(0, SHAPE_POLYGONS_MOST)) {
+    const rings = [];
+    for (const ring of list(polygon).slice(0, SHAPE_RINGS_MOST)) {
+      const kept = [];
+      for (const point of list(ring)) {
+        const lng = Number(point?.[0]);
+        const lat = Number(point?.[1]);
+        if (!Number.isFinite(lng) || !Number.isFinite(lat) || Math.abs(lat) > 90) continue;
+        kept.push([round(lng, 1e5), round(lat, 1e5)]);
+      }
+      if (kept.length < 4) {
+        if (rings.length === 0) break;
+        continue;
+      }
+      if (points + kept.length > SHAPE_POINTS_MOST) return null;
+      points += kept.length;
+      rings.push(kept);
+    }
+    if (rings.length > 0) out.push(rings);
+  }
+  return out;
+};
+const fillRowOf = (owner, row) => {
+  const from = [...new Set(list(row?.[3]).map((name) => clean(name)).filter(Boolean))].slice(0, FILL_FROM_MOST);
+  const at = list(row?.[4]).slice(0, 2 * FILL_PLACES_MOST).map(Number);
+  const places = [];
+  for (let index = 0; index + 1 < at.length; index += 2) {
+    if (Number.isFinite(at[index]) && Number.isFinite(at[index + 1]) && Math.abs(at[index + 1]) <= 90) places.push(round(at[index], 1e5), round(at[index + 1], 1e5));
+  }
+  if (!owner || from.length === 0 || places.length === 0) return null;
+  const shape = row?.length > 5 ? shapeOf(row[5]) : null;
+  return [owner, "fill", Math.max(0, Math.round(Number(row?.[2]) || 0)), from, places, ...(shape ? [shape] : [])];
+};
 const claimsOf = (value) => {
   const out = {};
   let kept = 0;
@@ -239,6 +290,14 @@ const claimsOf = (value) => {
     for (const row of list(rows)) {
       if (kept >= CLAIMS_MOST) break;
       const owner = clean(row?.[0]);
+      if (row?.[1] === "fill") {
+        const made = fillRowOf(owner, row);
+        if (made) {
+          bands.push(made);
+          kept += 1;
+        }
+        continue;
+      }
       const numbers = list(row).slice(1, 7).map(Number);
       if (!owner || numbers.length < 6 || !numbers.every(Number.isFinite) || !(numbers[4] > 0) || Math.abs(numbers[1]) > 90 || Math.abs(numbers[3]) > 90) continue;
       // (The further corners of a band that has more than two: whole pairs, a few at most.)
@@ -266,25 +325,27 @@ const callupsOf = (value) => {
   return out;
 };
 
-// Who has been given its peacetime army: each name once, however it is spelled.
-// What fell in the last turn for being surrounded (taking.js fillSurrounded): [{ at, from, to, region, whole,
-// corners?, km? }], the date it fell, who lost it and who took it, the region, whether all of it, and for a part
-// of one the corners of the shape that fell and how far beyond them it reaches. Only the last turn's are kept: the
-// map shows each closing in once (Game/Map/ForcesLayers.jsx).
+// What fell in the last turn for being surrounded (taking.js fillSurrounded), a pocket each: [{ at, from, to,
+// regions, whole, shape? }], the date it fell, who lost it and who took it, the regions it took in and of those
+// the ones it took wholly, and the shape of all of it as the map draws it (forcesFillShapes.js, a MultiPolygon's
+// coordinates). Only the last turn's are kept: the map shows each closing in once (Game/Map/ForcesLayers.jsx).
 const FILLED_MOST = 200;
+const FILLED_REGIONS_MOST = 64;
 const filledOf = (value) => {
   const out = [];
   for (const entry of list(value)) {
     const at = clean(entry?.at, 40);
     const from = clean(entry?.from);
     const to = clean(entry?.to);
-    const region = clean(entry?.region, 80);
-    if (!to || !region || out.length >= FILLED_MOST) continue;
-    const corners = list(entry?.corners).map((corner) => [Number(corner?.[0]), Number(corner?.[1])]).filter(([lng, lat]) => Number.isFinite(lng) && Number.isFinite(lat)).slice(0, 64);
-    out.push({ at, from, to, region, whole: entry?.whole === true, ...(corners.length > 0 ? { corners, km: numberIn(entry?.km, 0, 500, 0) } : {}) });
+    const regions = [...new Set(list(entry?.regions).map((id) => clean(id, 80)).filter(Boolean))].slice(0, FILLED_REGIONS_MOST);
+    if (!to || regions.length === 0 || out.length >= FILLED_MOST) continue;
+    const whole = [...new Set(list(entry?.whole).map((id) => clean(id, 80)))].filter((id) => regions.includes(id));
+    const shape = shapeOf(entry?.shape);
+    out.push({ at, from, to, regions, whole, ...(shape ? { shape } : {}) });
   }
   return out;
 };
+// Who has been given its peacetime army: each name once, however it is spelled.
 const MUSTERED_MOST = 4000;
 const musteredOf = (value) => {
   const out = [];
@@ -441,7 +502,13 @@ export const renameInForces = (forces, from, to) => {
   const is = (owner) => clean(owner).toLowerCase() === old;
   const swap = (entry, field = "owner") => (is(entry[field]) ? { ...entry, [field]: name } : entry);
   const claims = {};
-  for (const [region, bands] of Object.entries(all.claims)) claims[region] = bands.map((band) => (is(band[0]) ? [name, ...band.slice(1)] : band));
+  for (const [region, bands] of Object.entries(all.claims)) {
+    claims[region] = bands.map((band) => {
+      const owned = is(band[0]) ? [name, ...band.slice(1)] : band;
+      // (A fill names those it was taken from as well.)
+      return owned[1] === "fill" && owned[3].some(is) ? [...owned.slice(0, 3), [...new Set(owned[3].map((other) => (is(other) ? name : other)))], ...owned.slice(4)] : owned;
+    });
+  }
   return read({
     ...all,
     formations: all.formations.map((formation) => swap(formation)),

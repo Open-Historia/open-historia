@@ -66,7 +66,7 @@ import { forceGroupName } from "../groups.js";
 import { acrossLink, linkPlace, samplesOf } from "./atlas.js";
 import { CLEAR_SHARE, CONTACT_KM, FINISH_SHARE, LINK_KM, MOP_UP_DAYS, TAKE_KM } from "./constants.js";
 import { drawFrom, kmBetween, localKm, offsetBy, pointBetween } from "./globe.js";
-import { enemyNearShape, hullOf } from "./lines.js";
+import { enemyNearShape } from "./lines.js";
 import { nameKey } from "./parties.js";
 import { crossingHeld, networkOf } from "./supply.js";
 
@@ -321,9 +321,14 @@ const SURROUNDED_MOST = 40;
 //                nobody on it, goes back to him whatever his troops are doing)
 //
 // It falls to the enemy that holds the most of what lies round it. A region
-// that was wholly within it is his in the records that day; the part of one
-// it was is taken as one shape. Each is noted in run.filled, for the map to
-// show it closing in (Game/Map/ForcesLayers.jsx).
+// that was wholly within it is his in the records that day; of a region it
+// was a part of, what it held there falls as one fill (ground.js): the places
+// it held, and the ground between them as far as the strokes round it. No
+// shape is made up for it ("why is it using circles like that at all", the
+// owner, 2026-11-15): where the run is to be drawn its outline is traced by
+// the ground's own rule (ground.js traceFill). The whole of it is noted in
+// run.filled as one, for the map to show its border closing in
+// (Game/Map/forcesFillShapes.js, ForcesLayers.jsx).
 //   painted   the regions that had ground taken in them as the evening began (some may have been handed over since)
 const fillSurrounded = (run, painted = []) => {
   const { atlas, ground, relations, holders, era } = run;
@@ -636,37 +641,31 @@ const fillSurrounded = (run, painted = []) => {
       // (Where the story has said who a region goes to, or settled it, it is the story's: director.js. A part of
       // one may fall to the one the story gives it to; the region itself changes hands on the story's day.)
       if (area.some((node) => !takeable(run, to, node.region) || (run.driven.get(node.region) && (node.members === null || !relations.together(to, run.driven.get(node.region).to))))) continue;
+      // What falls, as one: { at, from, to, regions, whole }, the regions it took in, and of those the ones wholly.
+      const fallen = { at: run.dateOf(run.day), from: start.holder, to, regions: [], whole: [] };
+      const parts = new Map();
       for (const node of area) {
-        const record = atlas.regions[node.region];
         if (node.members === null) {
-          if (changeHands(run, node.region, to, [], "surrounded")) run.filled.push({ at: run.dateOf(run.day), from: node.holder, to, region: record.id, whole: true });
+          if (changeHands(run, node.region, to, [], "surrounded")) {
+            fallen.regions.push(atlas.regions[node.region].id);
+            fallen.whole.push(atlas.regions[node.region].id);
+          }
           continue;
         }
-        // The part of a region that falls is taken as one shape where that takes in nothing else: the smallest
-        // shape round its places, and a little beyond them. Where something else lies inside that shape, place by place.
-        const read = readRegion(node.region);
-        const spots = node.members.map((at) => [read.places[at * 2], read.places[at * 2 + 1]]);
-        const hull = hullOf(spots, measure);
-        const from = hull[0];
-        const upTo = hull[1] ?? hull[0];
-        const more = hull.length > 2 ? hull.slice(2).flat() : null;
-        const beyond = 0.9 * read.spacing;
-        let clean = more === null || more.length <= 60;
-        for (let at = 0; clean && at < read.places.length / 2; at += 1) {
-          if (read.piece[at] === node.index || relations.together(to, read.nodes[read.piece[at]].holder)) continue;
-          if (ground.offShape(node.region, from, upTo, more, read.places[at * 2], read.places[at * 2 + 1]) <= beyond) clean = false;
-        }
-        if (clean) ground.claim(to, from, upTo, beyond, [node.region], more);
-        else {
-          const laid = [];
-          for (const spot of spots) {
-            if (laid.some((other) => kmBetween(spot[0], spot[1], other[0], other[1], measure) < 0.7 * read.spacing)) continue;
-            laid.push(spot);
-            ground.claim(to, spot, spot, 1.2 * read.spacing, [node.region]);
-          }
-        }
-        run.filled.push({ at: run.dateOf(run.day), from: node.holder, to, region: record.id, whole: false, corners: hull.map(([lng, lat]) => [Math.round(lng * 1e4) / 1e4, Math.round(lat * 1e4) / 1e4]), km: Math.round(beyond * 10) / 10 });
+        // (The pieces of one region in it fall as one fill.)
+        const part = parts.get(node.region) ?? { places: [], from: new Set() };
+        part.places.push(...node.members);
+        part.from.add(node.holder);
+        parts.set(node.region, part);
       }
+      for (const [region, part] of [...parts].sort((one, other) => one[0] - other[0])) {
+        // (Its outline traced for the map where the run is to be drawn, forcesApply.js: ground.js traceFill.)
+        const made = ground.fill(to, region, part.places, [...part.from], { outline: run.drawFills });
+        if (!made) continue;
+        fallen.regions.push(atlas.regions[region].id);
+        if (made.shape?.length > 0) run.fillsMade.push({ pocket: run.filled.length, region: atlas.regions[region].id, shape: made.shape });
+      }
+      if (fallen.regions.length > 0) run.filled.push(fallen);
       run.say({ k: "pocket", region: atlas.regions[area[0].region].id, name: atlas.regions[area[0].region].name, from: start.holder, to, regions: [...new Set(area.map((node) => atlas.regions[node.region].id))] });
     }
   }

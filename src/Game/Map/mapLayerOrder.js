@@ -42,9 +42,8 @@ export const MAP_LAYER_ORDER = [
   "group-areas-tint",
   // ...and the same tint over the ground a group's troops have taken inside a region (ForcesLayers.jsx).
   "forces-ground-tint",
-  // Ground that fell for being surrounded, closing in over its new colour for a moment (forcesFilling.js).
+  // Ground that fell for being surrounded, in the colour it had for a moment over its new one (forcesFilling.js)...
   "forces-filling",
-  "forces-filling-rim",
   // The ground a battlefield's troops have taken, painted in their colour
   // over the bare map put back under it: one picture a battlefield. (The
   // "under" layers clear the ground to a pale grey instead, and are drawn only
@@ -101,6 +100,9 @@ export const MAP_LAYER_ORDER = [
   // own borders leave those stretches out, so the two are one line.
   "forces-border-shadow",
   "forces-border",
+  // ...with the border round it moving in, drawn as the map draws a border.
+  "forces-filling-front-shadow",
+  "forces-filling-front",
   // ...and its outline sits above the sovereign borders it may run along.
   "group-areas-outline-casing",
   "group-areas-outline",

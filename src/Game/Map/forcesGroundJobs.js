@@ -47,6 +47,21 @@ export const regionPolygons = (atlas, id) => {
   return index === undefined ? null : polygonsOf(atlas, index).map(({ rings }) => rings);
 };
 
+// A region as forcesGroundShapes.js is told it, in the copy of the world nearest a longitude: { id, kx, ky,
+// polygons, land, group, bands }.
+const regionTold = (atlas, index, anchor, { landOf = () => "", groupOf = () => "", bands = [] } = {}) => {
+  const region = atlas.regions[index];
+  return {
+    id: region.id,
+    kx: region.kx,
+    ky: region.ky,
+    polygons: polygonsNear(atlas, index, anchor),
+    land: clean(landOf(region.id)),
+    group: clean(groupOf(region.id)),
+    bands: list(bands),
+  };
+};
+
 const hashOf = (text) => {
   let hash = 2166136261;
   for (let index = 0; index < text.length; index += 1) {
@@ -65,18 +80,7 @@ const hashOf = (text) => {
 export const groundJobs = ({ atlas, claims = {}, landOf = () => "", groupOf = () => "", isGroup = () => false } = {}) => {
   if (!atlas?.regions?.length) return [];
   const bandsOf = (id) => list(claims?.[id]);
-  const told = (index, anchor) => {
-    const region = atlas.regions[index];
-    return {
-      id: region.id,
-      kx: region.kx,
-      ky: region.ky,
-      polygons: polygonsNear(atlas, index, anchor),
-      land: clean(landOf(region.id)),
-      group: clean(groupOf(region.id)),
-      bands: bandsOf(region.id),
-    };
-  };
+  const told = (index, anchor) => regionTold(atlas, index, anchor, { landOf, groupOf, bands: bandsOf(atlas.regions[index].id) });
   const jobs = [];
   for (const id of Object.keys(claims && typeof claims === "object" ? claims : {}).sort()) {
     const index = atlas.indexOf.get(id);
