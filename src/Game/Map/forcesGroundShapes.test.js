@@ -1,5 +1,6 @@
 /*! Open Historia — the ground troops have taken, as shapes the map can draw: tests © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 // Run: node --test src/Game/Map/forcesGroundShapes.test.js
+import fs from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import clip from "polygon-clipping";
@@ -221,4 +222,29 @@ test("a region is worked out again only when its ground, or a neighbour's, has c
   assert.deepEqual(groundJobs({ atlas: kit.atlas, claims: { nowhere: [["Aland", 0, 0, 1, 1, 5, 1]], [middle]: [] }, landOf }), [], "a region the map has not, or with no band, is no work");
   assert.equal(regionPolygons(kit.atlas, middle).length, 1);
   assert.equal(regionPolygons(kit.atlas, "nowhere"), null);
+});
+
+test("where polygon-clipping fails on a region it is asked again on a grid, and the region is never drawn in one colour with another's borders on it", () => {
+  // "whats up here, the color and the borders are not synced" (the owner, 2026-11-15): a Polish region with
+  // Belarus's strokes across it, from a staged war. Cutting Poland's part out of it threw, and the cut answered
+  // with the whole region: drawn in Poland's colour over Belarus's ground, with the border round that ground.
+  const job = JSON.parse(fs.readFileSync(new URL("./fixtures/forcesGroundThrowingCut.json", import.meta.url), "utf8"));
+  const area = (polygons) => polygons.reduce((sum, polygon) => sum + polygon.reduce((inner, ring, at) => {
+    let twice = 0;
+    for (let one = 1; one < ring.length; one += 1) twice += ring[one - 1][0] * ring[one][1] - ring[one][0] * ring[one - 1][1];
+    return inner + (at === 0 ? 1 : -1) * Math.abs(twice / 2);
+  }, 0), 0);
+  const shapes = regionGroundShapes(clip, job);
+  const parts = shapes.fills.reduce((sum, fill) => sum + area(fill.polygons), 0);
+  assert.ok(Math.abs(parts / area(job.polygons) - 1) < 0.002, `every part of it once: ${(100 * parts) / area(job.polygons)}%`);
+  const strip = [21.852, 49.872];
+  const belarus = shapes.fills.find((fill) => fill.land === "Belarus");
+  const poland = shapes.fills.find((fill) => fill.land === "Poland");
+  assert.ok(inside(belarus.polygons, ...strip), "a strip Belarus's troops took is drawn in Belarus's colour");
+  assert.ok(!inside(poland.polygons, ...strip), "and not in Poland's");
+  assert.ok(shapes.borders.length > 0);
+  // What cannot be cut on any grid is told, not answered with the whole region: the region keeps the map's own
+  // fill and borders (forcesGroundWorker.js).
+  const failing = { ...clip, difference: () => { throw new Error("Unable to complete output ring"); } };
+  assert.throws(() => regionGroundShapes(failing, job), /Unable to complete output ring/);
 });

@@ -139,8 +139,50 @@ const softened = (ring) => {
 };
 const paintLike = (shape, kx, ky) => shape.map((polygon) => polygon.filter((ring, at) => at === 0 || areaKm2Of(ring, kx, ky) >= FILL_HOLES_KM2).map(softened));
 
-// Shapes joined into one, a few at a time (polygon-clipping is at its best on a few shapes with few crossings; a
-// shape it cannot join is left out, which costs a sliver and never the map).
+// polygon-clipping, made to hold. It works in plain floating point and can fail where edges nearly meet ("Unable
+// to complete output ring", seen on a region with a hundred strokes in it). Where it fails, the same is asked again
+// with every point snapped to a grid (a tenth of a metre, then a metre, then ten: nothing the map can show), which
+// makes points that should be one exactly one. What still fails is told to the caller: never answered with
+// something else, as a cut that failed once answered with the whole region, drawn in its holder's colour over the
+// ground taken in it while the border was drawn round that ground.
+const SNAP_DEGREES = [1e-6, 1e-5, 1e-4];
+const snapped = (shape, step) => {
+  const out = [];
+  for (const polygon of shape) {
+    const rings = [];
+    for (const ring of polygon) {
+      const kept = [];
+      for (const point of ring) {
+        const next = [Math.round(point[0] / step) * step, Math.round(point[1] / step) * step];
+        const last = kept[kept.length - 1];
+        if (!last || last[0] !== next[0] || last[1] !== next[1]) kept.push(next);
+      }
+      if (kept.length > 1 && (kept[0][0] !== kept[kept.length - 1][0] || kept[0][1] !== kept[kept.length - 1][1])) kept.push([kept[0][0], kept[0][1]]);
+      // (A ring too small to be one at that grid is let go; with its outer ring, its polygon.)
+      if (kept.length >= 4) rings.push(kept);
+      else if (rings.length === 0) break;
+    }
+    if (rings.length > 0) out.push(rings);
+  }
+  return out;
+};
+const clipped = (clip, operation, shapes) => {
+  try {
+    return clip[operation](...shapes);
+  } catch (error) {
+    for (const step of SNAP_DEGREES) {
+      try {
+        return clip[operation](...shapes.map((shape) => snapped(shape, step)));
+      } catch {
+        // (Asked again on a coarser grid.)
+      }
+    }
+    throw error;
+  }
+};
+
+// Shapes joined into one, a few at a time (polygon-clipping is at its best on a few shapes with few crossings). A
+// shape that cannot be joined even so is left out: a stroke missing, its border drawn round what is there.
 const joinAll = (clip, shapes) => {
   let level = shapes.filter((shape) => shape.length > 0);
   while (level.length > 1) {
@@ -148,12 +190,12 @@ const joinAll = (clip, shapes) => {
     for (let at = 0; at < level.length; at += JOIN_AT_ONCE) {
       const some = level.slice(at, at + JOIN_AT_ONCE);
       try {
-        next.push(clip.union(some[0], ...some.slice(1)));
+        next.push(clipped(clip, "union", some));
       } catch {
         let joined = some[0];
         for (const shape of some.slice(1)) {
           try {
-            joined = clip.union(joined, shape);
+            joined = clipped(clip, "union", [joined, shape]);
           } catch { /* left out */ }
         }
         next.push(joined);
@@ -163,22 +205,8 @@ const joinAll = (clip, shapes) => {
   }
   return level[0] ?? [];
 };
-const cut = (clip, shape, away) => {
-  if (shape.length === 0 || away.length === 0) return shape;
-  try {
-    return clip.difference(shape, away);
-  } catch {
-    return shape;
-  }
-};
-const common = (clip, shape, other) => {
-  if (shape.length === 0 || other.length === 0) return [];
-  try {
-    return clip.intersection(shape, other);
-  } catch {
-    return [];
-  }
-};
+const cut = (clip, shape, away) => (shape.length === 0 || away.length === 0 ? shape : clipped(clip, "difference", [shape, away]));
+const common = (clip, shape, other) => (shape.length === 0 || other.length === 0 ? [] : clipped(clip, "intersection", [shape, other]));
 
 // The edges of some polygons filed by latitude, so that whether a place is inside them is asked of a few edges
 // and not of all of them. (Strips of latitude an edge lies in: a way to look an edge up, in which nothing is kept.)
