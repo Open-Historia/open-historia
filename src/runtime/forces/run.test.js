@@ -1,0 +1,405 @@
+// Run: node --test src/runtime/forces/run.test.js
+import test from "node:test";
+import assert from "node:assert/strict";
+import { FRONTAGE, LINE_DAYS, STOCK_DAYS, SURRENDER_DAYS, UNMANNED_SHARE } from "./constants.js";
+import { kmBetween } from "./globe.js";
+import { normalizeForces } from "./state.js";
+import { war, worldOf } from "./testKit.js";
+
+const legend = { A: "Aland", B: "Borduria", C: "Cisland", N: "Neutralia" };
+const atWar = [war("Aland", "Borduria")];
+// The first day on which something is true of a run, stepping it up to `most` days (-1 when never).
+const firstDay = (run, most, isSo) => {
+  for (let day = 0; day < most; day += 1) {
+    run.step();
+    if (isSo(run)) return day;
+  }
+  return -1;
+};
+const troopOf = (run, formation) => run.troops.find((troop) => troop.id === formation.id);
+
+test("moving is not taking: troops that march through an enemy's region leave it his", () => {
+  const world = worldOf({ layout: ["ABB"], legend, wars: atWar });
+  const troop = world.stand("Aland", 0, 0);
+  const order = world.order({ owner: "Aland", kind: "move", units: [troop.id], to: world.place(0, 2) });
+  const result = world.run(30);
+  const there = result.at(troop.id);
+  assert.ok(kmBetween(there.lng, there.lat, ...world.place(0, 2)) < 3, "it got there");
+  assert.equal(result.holder(0, 1), "Borduria");
+  assert.equal(result.holder(0, 2), "Borduria");
+  assert.deepEqual(result.flips, []);
+  assert.equal(result.order(order.id).state, "done");
+  assert.equal(result.order(order.id).reason, "arrived");
+});
+
+test("a region changes hands when troops told to take it have occupied it, and is theirs from that day", () => {
+  const world = worldOf({ layout: ["ABB"], legend, wars: atWar });
+  const troop = world.stand("Aland", 0, 0);
+  const order = world.order({ owner: "Aland", kind: "take", units: [troop.id], regions: [world.id(0, 1)] });
+  const result = world.run(30);
+  assert.equal(result.holder(0, 1), "Aland");
+  assert.equal(result.holder(0, 2), "Borduria", "the region beyond was not named and is not taken");
+  assert.equal(result.flips.length, 1);
+  assert.deepEqual({ kind: result.flips[0].kind, from: result.flips[0].from, to: result.flips[0].to, regionId: result.flips[0].regionId }, { kind: "control", from: "Borduria", to: "Aland", regionId: world.id(0, 1) });
+  assert.deepEqual(result.flips[0].by, [troop.id]);
+  assert.equal(result.order(order.id).state, "done");
+  assert.ok(result.log.some((entry) => entry.k === "taken" && entry.to === "Aland"));
+});
+
+test("a big region takes longer to occupy, and more troops take it sooner", () => {
+  const taken = (count) => {
+    const world = worldOf({ layout: ["AB"], legend, step: 2, wars: atWar });
+    const troops = Array.from({ length: count }, (_, index) => world.stand("Aland", 0, 1, { east: -0.45, north: (index - count / 2) * 0.05 }));
+    world.order({ owner: "Aland", kind: "take", units: troops.map((troop) => troop.id), regions: [world.id(0, 1)] });
+    return firstDay(world.begin(), 80, (run) => run.holders.holder(world.region(0, 1)) === "Aland");
+  };
+  const alone = taken(1);
+  const four = taken(4);
+  assert.ok(alone >= 10, `one formation needs many days for 30,000 square kilometres (${alone})`);
+  assert.ok(four > 1 && four < alone / 2, `four take it much sooner (${four} against ${alone})`);
+});
+
+test("ground of a country it is not at war with cannot be taken, and the order says why", () => {
+  const world = worldOf({ layout: ["AN"], legend });
+  const troop = world.stand("Aland", 0, 0);
+  const order = world.order({ owner: "Aland", kind: "take", units: [troop.id], regions: [world.id(0, 1)] });
+  const result = world.run(10);
+  assert.equal(result.holder(0, 1), "Neutralia");
+  assert.equal(result.order(order.id).state, "stopped");
+  assert.match(result.order(order.id).reason, /not at war with Neutralia/);
+});
+
+test("troops keep off ground they have no leave to enter, unless told to trespass, and then it is told", () => {
+  const march = (trespass, access = null) => {
+    const world = worldOf({ layout: ["AN"], legend, access });
+    const troop = world.stand("Aland", 0, 0);
+    const order = world.order({ owner: "Aland", kind: "move", units: [troop.id], to: world.place(0, 1), trespass });
+    const result = world.run(15);
+    return { result, there: result.at(troop.id), order: result.order(order.id), world };
+  };
+  const barred = march(false);
+  assert.equal(barred.order.state, "stopped");
+  assert.match(barred.order.reason, /no way overland/);
+  assert.equal(barred.result.incidents.length, 0);
+  const trespasser = march(true);
+  assert.equal(trespasser.order.state, "done");
+  assert.deepEqual(trespasser.result.incidents.map((entry) => [entry.owner, entry.on]), [["Aland", "Neutralia"]]);
+  // With leave (a base in an ally's country) it is no trespass at all.
+  const guest = march(false, (owner, host) => owner === "Aland" && host === "Neutralia");
+  assert.equal(guest.order.state, "done");
+  assert.equal(guest.result.incidents.length, 0);
+});
+
+test("a defender attacked three to one is worn down, breaks and falls back; the attackers lose less", () => {
+  const world = worldOf({ layout: ["ABB"], legend, step: 1, wars: atWar });
+  const defender = world.stand("Borduria", 0, 1);
+  world.order({ owner: "Borduria", kind: "hold", units: [defender.id] });
+  const attackers = [-1, 0, 1].map((row) => world.stand("Aland", 0, 0, { north: row * 0.2 }));
+  world.order({ owner: "Aland", kind: "attack", units: attackers.map((troop) => troop.id), regions: [world.id(0, 1)] });
+  const run = world.begin();
+  const broke = firstDay(run, 60, () => troopOf(run, defender).out || troopOf(run, defender).gone);
+  assert.ok(broke > 8 && broke < 40, `it holds for a while and then breaks (${broke})`);
+  const weakest = Math.min(...attackers.map((troop) => troopOf(run, troop).strength));
+  assert.ok(weakest > 70, `the attackers are still strong (${weakest})`);
+  const result = run.result();
+  // An attack takes no ground: a battle fought to beat an army.
+  assert.deepEqual(result.flips, []);
+  assert.equal(result.battles.length, 1);
+  assert.equal(result.battles[0].regionId, world.id(0, 1));
+  const sides = Object.fromEntries(result.battles[0].sides.map((side) => [side.owner, side]));
+  assert.equal(sides.Aland.attacked, true);
+  assert.equal(sides.Borduria.attacked, false);
+  assert.ok(sides.Borduria.lost > sides.Aland.lost);
+});
+
+test("more attackers than can come at one defender do not break it sooner", () => {
+  const breaks = (count) => {
+    const world = worldOf({ layout: ["ABB"], legend, step: 1, wars: atWar });
+    const defender = world.stand("Borduria", 0, 1);
+    world.order({ owner: "Borduria", kind: "hold", units: [defender.id] });
+    const attackers = Array.from({ length: count }, (_, index) => world.stand("Aland", 0, 1, { east: -0.3, north: (index - (count - 1) / 2) * 0.03 }));
+    world.order({ owner: "Aland", kind: "attack", units: attackers.map((troop) => troop.id), regions: [world.id(0, 1)] });
+    const run = world.begin();
+    return firstDay(run, 80, () => troopOf(run, defender).out || troopOf(run, defender).gone);
+  };
+  const atFrontage = breaks(FRONTAGE);
+  const mass = breaks(FRONTAGE * 3);
+  assert.ok(atFrontage > 0 && mass > 0);
+  assert.ok(Math.abs(mass - atFrontage) <= 2, `nine break it in ${mass} days, three in ${atFrontage}`);
+  const one = breaks(1);
+  assert.ok(one === -1 || one > atFrontage * 2, `one alone does not, or far later (${one})`);
+});
+
+test("a formation that has dug in holds longer than one caught on the march", () => {
+  const breaks = (kind, restDays) => {
+    const world = worldOf({ layout: ["ABB"], legend, step: 1, wars: [] });
+    const defender = world.stand("Borduria", 0, 1);
+    world.order({ owner: "Borduria", kind, units: [defender.id] });
+    const attackers = [-1, 0, 1].map((row) => world.stand("Aland", 0, 1, { east: -0.3, north: row * 0.03 }));
+    const run = world.begin({ access: () => true });
+    for (let day = 0; day < restDays; day += 1) run.step();
+    run.setWars(atWar);
+    run.give({ owner: "Aland", kind: "attack", units: attackers.map((troop) => troop.id), regions: [world.id(0, 1)] });
+    return firstDay(run, 120, () => troopOf(run, defender).out || troopOf(run, defender).gone);
+  };
+  const fresh = breaks("hold", 0);
+  const dug = breaks("dig", 12);
+  assert.ok(fresh > 0 && dug > fresh * 1.2, `dug in it lasts ${dug} days, not ${fresh}`);
+});
+
+test("any number of parties: each formation fights its own enemies and nobody else", () => {
+  // Aland is at war with Borduria and with Cisland. Borduria and Cisland are at peace with each other.
+  const world = worldOf({ layout: ["BAC"], legend, wars: [war("Aland", "Borduria"), war("Aland", "Cisland")] });
+  const middle = world.stand("Aland", 0, 1);
+  world.order({ owner: "Aland", kind: "hold", units: [middle.id] });
+  const west = world.stand("Borduria", 0, 1, { east: -0.2 });
+  const east = world.stand("Cisland", 0, 1, { east: 0.2 });
+  world.order({ owner: "Borduria", kind: "attack", units: [west.id], target: "Aland" });
+  world.order({ owner: "Cisland", kind: "attack", units: [east.id], target: "Aland" });
+  const result = world.run(10);
+  const sides = result.battles[0].sides.map((side) => side.owner).sort();
+  assert.deepEqual(sides, ["Aland", "Borduria", "Cisland"]);
+  // The one in the middle was hit by both; each of the others only by it.
+  assert.ok(result.at(middle.id).strength < result.at(west.id).strength);
+  assert.ok(result.at(middle.id).strength < result.at(east.id).strength);
+  // Borduria and Cisland stand eight kilometres apart on Aland's ground and never fight each other.
+  const world2 = worldOf({ layout: ["BAC"], legend, wars: [war("Aland", "Borduria"), war("Aland", "Cisland")] });
+  const b = world2.stand("Borduria", 0, 1, { east: -0.05 });
+  const c = world2.stand("Cisland", 0, 1, { east: 0.05 });
+  world2.order({ owner: "Borduria", kind: "attack", units: [b.id], target: "Cisland" });
+  const quiet = world2.run(10);
+  assert.equal(quiet.battles.length, 0);
+  assert.equal(quiet.at(b.id).strength, 100);
+  assert.equal(quiet.at(c.id).strength, 100);
+});
+
+test("troops based in a country's land take it from inside the day war breaks out", () => {
+  const world = worldOf({ layout: ["ABB"], legend, wars: [], access: (owner, host) => owner === "Aland" && host === "Borduria" });
+  // Aland's formations sit deep in Borduria as guests, with nobody of Borduria's near.
+  const guests = [world.stand("Aland", 0, 2, { north: 0.1 }), world.stand("Aland", 0, 2, { north: -0.1 })];
+  const run = world.begin({
+    onDay: (current, day) => {
+      if (day !== 5) return;
+      current.setWars(atWar);
+      current.give({ owner: "Aland", kind: "take", units: guests.map((troop) => troop.id), regions: [world.id(0, 2)] });
+    },
+  });
+  for (let day = 0; day < 5; day += 1) run.step();
+  assert.equal(run.holders.holder(world.region(0, 2)), "Borduria");
+  assert.equal(run.incidents.length, 0, "guests are no trespassers");
+  for (let day = 5; day < 12; day += 1) run.step();
+  assert.equal(run.holders.holder(world.region(0, 2)), "Aland");
+  assert.equal(run.holders.holder(world.region(0, 1)), "Borduria", "the region between is still Borduria's: the blow fell from inside");
+});
+
+test("an advance outruns its supply: the line is laid slower than troops can go", () => {
+  // Six regions of Borduria in a row, each about 140 km across, nobody defending them.
+  const world = worldOf({ layout: ["ABBBBBB"], legend, step: 2, wars: atWar });
+  const tanks = [0.1, -0.1].map((north) => world.stand("Aland", 0, 0, { kind: "armor", east: 0.45, north }));
+  world.order({ owner: "Aland", kind: "move", units: tanks.map((troop) => troop.id), to: world.place(0, 6), pace: "forced" });
+  const run = world.begin();
+  const dry = firstDay(run, 120, () => tanks.every((troop) => troopOf(run, troop).stock <= 0));
+  assert.ok(dry > STOCK_DAYS[2] * 0.5 && dry < 60, `moving without taking, it lives on what it carries and runs dry (${dry})`);
+  const reached = troopOf(run, tanks[0]).lng;
+  for (let day = 0; day < 30; day += 1) run.step();
+  assert.ok(troopOf(run, tanks[0]).lng - reached < 0.2, "with nothing left it goes no farther forward");
+  assert.ok(run.orders[0].state === "stopped" && /no supply/.test(run.orders[0].reason), run.orders[0].reason);
+});
+
+test("ground taken has no supply line until one is laid through it, region by region", () => {
+  // (Neutral ground all round: no region of the war has a coast to bring a line in by.)
+  const world = worldOf({ layout: ["NNNNNN", "NABBBN", "NNNNNN"], legend, step: 2, wars: atWar });
+  const troops = [-0.2, -0.1, 0, 0.1, 0.2].map((north) => world.stand("Aland", 1, 1, { east: 0.45, north }));
+  world.order({ owner: "Aland", kind: "take", units: troops.map((troop) => troop.id), regions: [world.id(1, 2), world.id(1, 3), world.id(1, 4)] });
+  const run = world.begin();
+  const first = firstDay(run, 60, () => run.holders.holder(world.region(1, 2)) === "Aland");
+  assert.ok(first >= 0);
+  assert.equal(run.level[world.region(1, 2)] < 0.2, true, "the day it is taken its line is hardly begun");
+  const laid = first + 1 + firstDay(run, 80, () => run.level[world.region(1, 2)] >= 1);
+  // A region 140 km across at ten kilometres a day is two weeks' laying.
+  assert.ok(laid - first >= 10 && laid - first <= 20, `${laid - first} days to lay the line through it`);
+  // And the next region's line cannot be begun before this one's is done.
+  assert.equal(run.holders.holder(world.region(1, 3)), "Aland", "the troops are a region ahead of their line");
+  assert.ok(run.level[world.region(1, 3)] < 0.2, `${run.level[world.region(1, 3)]}`);
+  const stored = run.result().forces.lines;
+  assert.ok(Object.keys(stored).every((id) => stored[id] < 1));
+});
+
+test("troops cut off from their country go dry and surrender", () => {
+  // Aland's pocket: one region of its own with Borduria's ground all round it and no coast.
+  const world = worldOf({ layout: ["BBB", "BAB", "BBB"], legend, wars: atWar, sovereign: {} });
+  const pocket = world.stand("Aland", 1, 1);
+  world.order({ owner: "Aland", kind: "hold", units: [pocket.id] });
+  const run = world.begin({ sovereignOf: (id) => (id === world.id(1, 1) ? "Borduria" : world.map.owners.get(id)) });
+  const dry = firstDay(run, 60, () => troopOf(run, pocket).stock <= 0);
+  assert.ok(dry >= STOCK_DAYS[2] && dry <= STOCK_DAYS[2] * 2 + 2, `it lives on its stock for a while (${dry})`);
+  const gone = dry + 1 + firstDay(run, 60, () => troopOf(run, pocket).gone);
+  assert.ok(gone - dry >= SURRENDER_DAYS - 1 && gone - dry <= SURRENDER_DAYS + 12, `then it gives up (${gone - dry} days later)`);
+  assert.equal(troopOf(run, pocket).fate, "surrendered");
+  assert.equal(run.result().losses.find((entry) => entry.owner === "Aland").surrendered, 1);
+});
+
+test("on its own soil with its lines open a formation is always supplied", () => {
+  const world = worldOf({ layout: ["AAA"], legend });
+  const troop = world.stand("Aland", 0, 2, { stock: 2 });
+  const result = world.run(10);
+  assert.equal(result.at(troop.id).stock, STOCK_DAYS[2]);
+});
+
+const lineAcross = (world, level, extra = {}) => ({ id: "wall-1", name: "the Line", owner: "Borduria", level, points: [[world.place(0, 1)[0] - 0.05, 52.2], [world.place(0, 1)[0] - 0.05, 51.3]], breaches: [], wear: [], ...extra });
+
+test("a fortified line bars an enemy until it is breached, and only at the breach", () => {
+  const world = worldOf({ layout: ["ABB"], legend, wars: atWar });
+  world.fortifications = [lineAcross(world, 5)];
+  const troop = world.stand("Aland", 0, 0);
+  // Only moving, and told not to fight: it comes up to the line and stops.
+  world.order({ owner: "Aland", kind: "move", units: [troop.id], to: world.place(0, 2), engage: false });
+  const result = world.run(40);
+  assert.ok(result.at(troop.id).lng < world.place(0, 1)[0] - 0.05, "it never crossed");
+  assert.deepEqual(result.fortifications[0].breaches, []);
+  // Borduria's own troops cross it freely.
+  const home = worldOf({ layout: ["ABB"], legend, wars: atWar });
+  home.fortifications = [lineAcross(home, 5)];
+  const own = home.stand("Borduria", 0, 2);
+  home.order({ owner: "Borduria", kind: "move", units: [own.id], to: home.place(0, 0, 0.4) });
+  assert.ok(home.run(40).at(own.id).lng < home.place(0, 1)[0] - 0.05);
+});
+
+test("an unmanned line falls in a share of the days it is told for; a manned one stands them; level ten never falls", () => {
+  const breached = (level, { manned = false, attackers = FRONTAGE, days = 200 } = {}) => {
+    const world = worldOf({ layout: ["ABB"], legend, wars: atWar });
+    world.fortifications = [lineAcross(world, level)];
+    if (manned) {
+      const garrison = world.stand("Borduria", 0, 1, { east: 0.05 });
+      world.order({ owner: "Borduria", kind: "man", units: [garrison.id], line: "wall-1" });
+    }
+    const troops = Array.from({ length: attackers }, (_, index) => world.stand("Aland", 0, 0, { east: 0.3, north: (index - (attackers - 1) / 2) * 0.02 }));
+    world.order({ owner: "Aland", kind: "move", units: troops.map((troop) => troop.id), to: world.place(0, 2) });
+    const run = world.begin();
+    return firstDay(run, days, () => run.lines[0].open.some((open) => open === 1));
+  };
+  const empty = breached(5);
+  assert.ok(Math.abs(empty - LINE_DAYS[5] * UNMANNED_SHARE) <= 3, `an unmanned level 5 line: ${empty} days`);
+  // Three times the attackers gain nothing: only so many can come at one stretch.
+  assert.ok(Math.abs(breached(5, { attackers: FRONTAGE * 3 }) - empty) <= 1);
+  const held = breached(5, { manned: true });
+  assert.ok(held === -1 || held >= LINE_DAYS[5] - 1, `a manned one stands its days or outlasts its attackers (${held})`);
+  const strong = breached(9);
+  assert.ok(strong > empty * 3, `level 9 unmanned: ${strong} days against ${empty}`);
+  assert.equal(breached(10, { days: 120 }), -1);
+});
+
+test("a breach lets troops through there, and is sealed again by the line's own side once the enemy is off it", () => {
+  const world = worldOf({ layout: ["ABB"], legend, wars: atWar });
+  // A line 100 km long with its fourth stretch already broken.
+  world.fortifications = [lineAcross(world, 5, { breaches: [[30, 40]] })];
+  const run = world.begin();
+  assert.equal(run.lines[0].open[3], 1);
+  // A garrison standing on the breach, with nobody attacking, mends it.
+  const mender = run.raise({ owner: "Borduria", kind: "infantry", strength: 100, stock: 10, lng: world.place(0, 1)[0] - 0.02, lat: 51.89 });
+  assert.ok(mender);
+  const sealed = firstDay(run, 60, () => run.lines[0].open[3] === 0);
+  assert.ok(sealed > 0 && sealed < LINE_DAYS[5], `sealed in ${sealed} days`);
+  assert.ok(run.log.some((entry) => entry.k === "sealed"));
+});
+
+test("a line's stretches on ground its enemy takes stand no longer", () => {
+  const world = worldOf({ layout: ["ABB"], legend, wars: atWar });
+  // The line runs down the middle of Borduria's first region; Aland's guests start behind it.
+  world.fortifications = [{ id: "wall-1", name: "the Line", owner: "Borduria", level: 5, points: [[world.place(0, 1)[0], 51.99], [world.place(0, 1)[0], 51.51]], breaches: [], wear: [] }];
+  const behind = world.stand("Aland", 0, 1, { east: 0.3 });
+  world.order({ owner: "Aland", kind: "take", units: [behind.id], regions: [world.id(0, 1)] });
+  const result = world.run(10);
+  assert.equal(result.holder(0, 1), "Aland");
+  assert.ok(result.fortifications[0].breaches.length > 0);
+});
+
+test("a country fighting beside the lawful owner gives a liberated region back to it", () => {
+  // Borduria holds a region that is lawfully Cisland's. Aland, Cisland's partner in the war, takes it.
+  const world = worldOf({ layout: ["ABC"], legend, wars: [war(["Aland", "Cisland"], "Borduria")] });
+  const troop = world.stand("Aland", 0, 0);
+  world.order({ owner: "Aland", kind: "take", units: [troop.id], regions: [world.id(0, 1)] });
+  const result = world.run(20, { sovereignOf: (id) => (id === world.id(0, 1) ? "Cisland" : world.map.owners.get(id)) });
+  assert.equal(result.holder(0, 1), "Cisland");
+  assert.deepEqual(result.flips.map((flip) => [flip.kind, flip.from, flip.to]), [["control", "Borduria", "Cisland"]]);
+});
+
+test("a group holds an area without owning the land, and a country takes it back from one", () => {
+  // The Rebels, at war with Aland, hold an area of Aland's own land.
+  const groups = {};
+  const world = worldOf({ layout: ["AA"], legend, wars: [war("Aland", "Rebels")], groups, groupOwners: { Rebels: "" } });
+  groups[world.id(0, 1)] = "Rebels";
+  const troop = world.stand("Aland", 0, 0);
+  world.order({ owner: "Aland", kind: "take", units: [troop.id], regions: [world.id(0, 1)] });
+  const result = world.run(20);
+  assert.equal(result.holder(0, 1), "Aland");
+  assert.deepEqual(result.flips.map((flip) => [flip.kind, flip.from, flip.to]), [["groupRelease", "Rebels", "Aland"]]);
+  // And the Rebels, taking a region of Aland's, take it into their area: the land stays Aland's.
+  const rising = worldOf({ layout: ["AA"], legend, wars: [war("Aland", "Rebels")], groupOwners: { Rebels: "" } });
+  const band = rising.stand("Rebels", 0, 1);
+  rising.order({ owner: "Rebels", kind: "take", units: [band.id], regions: [rising.id(0, 1)] });
+  const risen = rising.run(20);
+  assert.equal(risen.holder(0, 1), "Rebels");
+  assert.equal(risen.run.holders.land(rising.region(0, 1)), "Aland");
+  assert.deepEqual(risen.flips.map((flip) => [flip.kind, flip.from, flip.to]), [["groupTake", "Aland", "Rebels"]]);
+});
+
+test("by rail across its own country in days, on foot where there is none", () => {
+  const cross = (era) => {
+    const world = worldOf({ layout: ["AAAAAAAAAA"], legend, step: 1, era });
+    const troop = world.stand("Aland", 0, 0);
+    world.order({ owner: "Aland", kind: "move", units: [troop.id], to: world.place(0, 9) });
+    const run = world.begin();
+    return firstDay(run, 120, () => run.orders[0].state === "done");
+  };
+  const rail = cross(2);
+  const foot = cross(1);
+  assert.ok(rail <= 3, `about 620 km by rail: ${rail} days`);
+  assert.ok(foot >= 18, `on foot: ${foot} days`);
+});
+
+test("an order knows what became of it, and a later order takes its formations", () => {
+  const world = worldOf({ layout: ["AAA"], legend });
+  const troops = [world.stand("Aland", 0, 0), world.stand("Aland", 0, 0, { north: 0.1 })];
+  const first = world.order({ owner: "Aland", kind: "move", units: troops.map((troop) => troop.id), to: world.place(0, 2) });
+  const second = world.order({ owner: "Aland", kind: "hold", units: [troops[1].id] });
+  assert.equal(world.forces.orders.find((order) => order.id === first.id).state, "standing", "one of its formations still follows it");
+  const third = world.order({ owner: "Aland", kind: "dig", units: [troops[0].id] });
+  assert.equal(world.forces.orders.find((order) => order.id === first.id).state, "stopped");
+  assert.match(world.forces.orders.find((order) => order.id === first.id).reason, /superseded/);
+  const result = world.run(12);
+  assert.equal(result.at(troops[0].id).works, 2, "told to dig, it digs as deep as field works go");
+  assert.equal(result.at(troops[1].id).works, 1, "told only to hold, it scrapes what it can");
+  assert.equal(result.order(second.id).state, "standing");
+  assert.equal(result.order(third.id).state, "standing");
+  // Ids are never used twice, whatever is removed.
+  const next = normalizeForces(result.forces).next;
+  assert.ok(next > Number(third.id.slice(1)));
+});
+
+test("the same world, orders and seed give the same days, and the first days of a long run are a short run", () => {
+  const build = () => {
+    const world = worldOf({ layout: ["AABB", "AABB"], legend, step: 1, wars: atWar, seed: "campaign|7|1941-06-22" });
+    const defenders = [world.stand("Borduria", 0, 2), world.stand("Borduria", 1, 2)];
+    world.order({ owner: "Borduria", kind: "hold", units: defenders.map((troop) => troop.id) });
+    const attackers = [0, 1].flatMap((row) => [-0.2, 0, 0.2].map((north) => world.stand("Aland", row, 1, { north })));
+    world.order({ owner: "Aland", kind: "take", units: attackers.map((troop) => troop.id), regions: [world.id(0, 2), world.id(1, 2)] });
+    return world;
+  };
+  const long = build().run(40);
+  const again = build().run(40);
+  assert.deepEqual(long.forces, again.forces);
+  assert.deepEqual(long.log, again.log);
+  const short = build().run(15);
+  assert.deepEqual(long.log.filter((entry) => entry.day < 15), short.log);
+  // Another seed is another fortune.
+  const other = worldOf({ layout: ["AABB", "AABB"], legend, step: 1, wars: atWar, seed: "campaign|8|1941-06-22" });
+  const d = other.stand("Borduria", 0, 2);
+  const a = other.stand("Aland", 0, 2, { east: -0.1 });
+  other.order({ owner: "Aland", kind: "attack", units: [a.id], target: "Borduria" });
+  const same = worldOf({ layout: ["AABB", "AABB"], legend, step: 1, wars: atWar, seed: "campaign|9|1941-06-22" });
+  const d2 = same.stand("Borduria", 0, 2);
+  const a2 = same.stand("Aland", 0, 2, { east: -0.1 });
+  same.order({ owner: "Aland", kind: "attack", units: [a2.id], target: "Borduria" });
+  assert.notEqual(other.run(5).at(d.id).strength, same.run(5).at(d2.id).strength);
+});

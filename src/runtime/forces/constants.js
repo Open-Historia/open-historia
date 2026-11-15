@@ -1,0 +1,158 @@
+/*! Open Historia — forces: every number of the engine, in one place © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+// Every figure the forces engine goes by, each said in kilometres, days and
+// strength, never in cells: there are none. A list of four is by era (before
+// 1500, 1500 to 1849, 1850 to 1944, from 1945: runtime/unitMotion.js eraOf).
+
+// ---- formations ------------------------------------------------------------------------
+// The kinds of formation that walk the map. (Fleets and air wings are the
+// world's units and other engines'.)
+export const LAND_KINDS = Object.freeze(["infantry", "armor", "artillery", "garrison"]);
+// What a formation at full strength is, and how many men that stands for.
+export const FULL_STRENGTH = 100;
+export const MEN_PER_FORMATION = Object.freeze([2000, 5000, 12000, 10000]);
+// The most formations a world keeps, and the most one country fields.
+export const FORMATIONS_MOST = 6000;
+export const FORMATIONS_PER_OWNER_MOST = 900;
+export const ARMIES_MOST = 600;
+export const ORDERS_MOST = 1200;
+
+// ---- moving ----------------------------------------------------------------------------
+// Kilometres a day on the march, with no enemy near: on foot and by road.
+export const MARCH_KM = Object.freeze({
+  infantry: [25, 28, 30, 45],
+  armor: [40, 45, 60, 90],
+  artillery: [18, 22, 30, 45],
+  garrison: [0, 0, 0, 0],
+});
+// Going forward on ground the enemy holds, or with the enemy within reach.
+export const ADVANCE_KM = Object.freeze({
+  infantry: [8, 8, 8, 12],
+  armor: [12, 14, 14, 20],
+  artillery: [5, 6, 7, 12],
+  garrison: [0, 0, 0, 0],
+});
+// By rail, along a supply line its own country has laid, with no enemy near. None before the railway.
+export const RAIL_KM = Object.freeze([0, 0, 300, 500]);
+// A forced march: this much faster, and it tires and eats this much more.
+export const FORCED_PACE = 1.3;
+export const FORCED_COST = 1.5;
+// The slowest and fastest the ground makes a march (a terrain level of 0 to 10; 10 is not crossed at all).
+export const TERRAIN_SLOW_PER_LEVEL = 0.15;
+export const TERRAIN_BARRED_LEVEL = 10;
+// What a level of terrain adds to the defence of troops standing on it.
+export const TERRAIN_DEFENCE_PER_LEVEL = 0.05;
+// How close two hostile formations come before they are in contact: neither
+// passes the other, and they fight if either means to.
+export const CONTACT_KM = Object.freeze([8, 10, 15, 25]);
+// Formations sent to one place stand this far apart round it.
+export const SPREAD_KM = Object.freeze([4, 5, 8, 12]);
+// A formation is at its goal when it is this near it.
+export const ARRIVED_KM = 2;
+
+// ---- fighting --------------------------------------------------------------------------
+// The strength a full, ordinary, rested and supplied formation takes off one it
+// fights in a day in the open, before anything is weighed.
+export const LOSS_PER_DAY = 4;
+// What standing its ground is worth to the one attacked.
+export const DEFENDER_EDGE = 1.25;
+// No more than this many formations can bear on one in a day: the rest wait
+// their turn behind. More attackers do not shorten a fight past this.
+export const FRONTAGE = 3;
+// A day's fighting goes this much better or worse by fortune (drawn from the run's seed).
+export const LUCK = 0.15;
+// Below this strength a formation breaks off and falls back; an attacker gives up its attack below ATTACK_STOP.
+export const BREAK_AT = 30;
+export const ATTACK_STOP = 45;
+// At or below this it is finished: destroyed, or surrendered where it was cut off.
+export const GONE_AT = 8;
+// A formation falling back with the enemy still on it takes this share of a day's losses, and gives none.
+export const PURSUIT_SHARE = 0.5;
+// It stands again when it is this strong, or has had this many days out of contact.
+export const RALLY_AT = 50;
+export const RALLY_DAYS = 6;
+// Tiredness: a day's fighting adds, a day's march adds less, a day's rest takes off; at its worst a formation fights at TIRED_LEAST.
+export const TIRED_PER_FIGHT = 0.04;
+export const TIRED_PER_MARCH = 0.01;
+export const REST_PER_DAY = 0.05;
+export const TIRED_LEAST = 0.6;
+// Attacking across a strait.
+export const STRAIT_ATTACK = 0.6;
+// What each kind is worth attacking and defending, against infantry at 1.
+export const KIND_ATTACK = Object.freeze({ infantry: 1, armor: 1.5, artillery: 1.3, garrison: 0.6 });
+export const KIND_DEFENCE = Object.freeze({ infantry: 1, armor: 1.1, artillery: 0.7, garrison: 1.1 });
+// A formation at rest in supply is made good this much strength a day, from its country's men.
+export const REPLACE_PER_DAY = 0.8;
+
+// ---- taking ground ---------------------------------------------------------------------
+// The square kilometres one full formation ordered to take a region makes its
+// own in a day, once nobody stands against it there.
+export const SWEEP_KM2 = Object.freeze([400, 800, 2000, 4000]);
+export const SWEEP_BY_KIND = Object.freeze({ infantry: 1, armor: 2, artillery: 0.5, garrison: 0.5 });
+// A region is never taken in less than this many days, and an occupation nobody presses is lost at this share a day.
+export const TAKE_DAYS_LEAST = 1;
+export const TAKE_LAPSE_PER_DAY = 0.25;
+
+// ---- supply ----------------------------------------------------------------------------
+// The days of supply a formation carries, what a day costs it, and how fast it
+// is refilled where supply reaches it in full.
+export const STOCK_DAYS = Object.freeze([6, 8, 10, 12]);
+export const USE_REST = 0.5;
+export const USE_MARCH = 1;
+export const USE_FIGHT = 2;
+export const REFILL_PER_DAY = 2;
+// How fast a supply line is laid forward through ground newly held, in
+// kilometres a day: the cart road, the railway relaid, the pipeline.
+export const RAILHEAD_KM = Object.freeze([4, 6, 10, 20]);
+// Ground that was its country's own all along is relinked this much faster.
+export const HOME_RELINK = 2;
+// A region feeds troops once its line is laid this far (0 to 1).
+export const LINE_WORKS_AT = 0.5;
+// How far carts and lorries carry from the end of the line to the troops.
+export const HAUL_KM = Object.freeze([50, 80, 200, 350]);
+// A line delivers in full this far from its source, falling to SUPPLY_LEAST at SUPPLY_FAR times as far.
+export const SUPPLY_FULL_KM = Object.freeze([150, 250, 500, 800]);
+export const SUPPLY_FAR = 3;
+export const SUPPLY_LEAST = 0.35;
+// A line that comes in by sea feeds this many formations in full for each port it has; more share it out.
+export const PORT_FEEDS = Object.freeze([6, 10, 20, 40]);
+// Below this many days of stock a formation fights and moves the worse for it, down to these at none.
+export const LOW_STOCK_DAYS = 3;
+export const STARVED_ATTACK = 0.25;
+export const STARVED_DEFENCE = 0.6;
+export const STARVED_PACE = 0.4;
+// With none it cannot attack or take ground, and loses this much strength a day.
+export const STARVING_LOSS = 1.5;
+// Cut off with none for this long, it surrenders.
+export const SURRENDER_DAYS = 10;
+
+// ---- works: digging in and fortified lines --------------------------------------------
+// One scale for both. A formation that stands still builds field works where
+// it is, a level every DIG_DAYS, up to FIELD_WORKS_MOST (to 1 when only told
+// to hold). A built line is level 3 to 10. Every level is worth the same to
+// those behind it.
+export const FIELD_WORKS_MOST = 2;
+export const FIELD_WORKS_HOLDING = 1;
+export const DIG_DAYS = Object.freeze([2, 3, 4, 3]);
+export const DEFENCE_PER_LEVEL = 0.3;
+export const LINE_LEVEL_LEAST = 3;
+export const LINE_LEVEL_MOST = 10;
+// A line is kept and fought for in stretches this long.
+export const STRETCH_KM = 10;
+// A formation within this of a stretch mans it.
+export const MAN_KM = 15;
+// The days a manned stretch stands against as many attackers as can come at it
+// (FRONTAGE), by its level: the figure a player is told. Level 10 is never broken.
+export const LINE_DAYS = Object.freeze({ 3: 4, 4: 7, 5: 10, 6: 16, 7: 25, 8: 36, 9: 50, 10: Infinity });
+// A stretch nobody mans is obstacles without defenders: it stands this share of that.
+export const UNMANNED_SHARE = 0.4;
+// What attacking a stretch costs each formation that does, in strength a day, by the line's level.
+export const ASSAULT_LOSS_PER_LEVEL = 0.3;
+// A breach is sealed this many times faster than it was made, by a formation manning it with no enemy on it.
+export const SEAL_SPEED = 2;
+
+// ---- the staff of a country nobody plays ---------------------------------------------
+// How often it looks at its war again, and the odds it wants before it attacks.
+export const STAFF_EVERY_DAYS = 5;
+export const STAFF_ATTACK_ODDS = 1.3;
+// The share of its army it keeps back from the front, at home.
+export const STAFF_RESERVE = 0.2;

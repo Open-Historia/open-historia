@@ -612,7 +612,7 @@ const spanOf = (atlas, region, one, other) => {
 };
 
 // A heap of [cost, node], the least cost first and the lower node first of equals.
-const heapPush = (heap, cost, node) => {
+export const heapPush = (heap, cost, node) => {
   let at = heap.length;
   heap.push(cost, node);
   while (at > 0) {
@@ -625,7 +625,7 @@ const heapPush = (heap, cost, node) => {
   heap[at] = cost;
   heap[at + 1] = node;
 };
-const heapPop = (heap) => {
+export const heapPop = (heap) => {
   const cost = heap[0];
   const node = heap[1];
   const lastNode = heap.pop();

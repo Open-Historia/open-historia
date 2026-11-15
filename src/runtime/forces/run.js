@@ -1,0 +1,477 @@
+/*! Open Historia — forces: the one run, a day at a time © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+// "lets architecturally reconstruct the war engine and how it works" (the
+// owner, 2026-11-14). The old engine had a battlefield for each war, each with
+// its own cells, its own two sides, its own supply and its own troops, and
+// three different loops that fought a day (a turn's, a rehearsal's, peace's).
+//
+// This is the whole of the new one. There is one world: every formation of
+// every country is a point on the world map, the map's own regions are the
+// ground, and the wars the world records say who is whose enemy. There is one
+// run: given the world and a number of days it works them out one at a time,
+// and it is the same run whether it is a rehearsal in the war room, the
+// forecast a time skip's story is written from, or the turn itself. The same
+// world, the same orders and the same seed give the same days on every
+// machine, and the first k days of a run of n are a run of k.
+//
+// A day:
+//   1. what happens today      the orders, wars and changes the caller put on this day (`onDay`)
+//   2. the staffs              a country nobody plays looks at its war and orders its own formations (`staff`)
+//   3. supply comes up         lines are laid a day further, every formation's supply is worked out (supply.js)
+//   4. orders become tasks     each formation learns what it is to do today (tasks.js)
+//   5. marching                everybody moves, and halts at the enemy and at fortified lines (march.js)
+//   6. fighting                those in contact fight; lines assaulted wear (combat.js, works.js)
+//   7. taking ground           regions their takers have cleared and occupied change hands (ground.js)
+//   8. the evening             digging in, rest, replacements, the day's supply used, the broken rally
+//
+// Its result is the forces as they now stand, the regions that changed hands,
+// what there is to tell (the fights, by place; the log), and what it cost each
+// country. Nothing in it is a battlefield.
+//
+// Pure, and runs in bare node.
+
+import { FULL_STRENGTH, GONE_AT, MEN_PER_FORMATION, RALLY_AT, RALLY_DAYS, REPLACE_PER_DAY, REST_PER_DAY, STRETCH_KM, TIRED_PER_MARCH, FORCED_COST } from "./constants.js";
+import { fightDay } from "./combat.js";
+import { occupy } from "./ground.js";
+import { markDanger, moveTroops } from "./march.js";
+import { holdersOf, nameKey, relationsOf } from "./parties.js";
+import { FORCES_VERSION, formationRecord, normalizeForces, orderRecord } from "./state.js";
+import { consume, feedTroops, readLevels, writeLevels } from "./supply.js";
+import { assignTasks } from "./tasks.js";
+import { dug, manLines, placeOnLine, readLines, writeLines } from "./works.js";
+
+const list = (value) => (Array.isArray(value) ? value : []);
+const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
+const ORDINARY = Object.freeze({ attack: 1, toughness: 1, speed: 1 });
+
+// The terrain level of each region: the hardest of the scenario's terrain
+// areas ([{ level, rings }], runtime/warGeography.js) that its inside place lies in.
+const terrainOf = (atlas, areas) => {
+  const terrain = new Float64Array(atlas.regions.length);
+  for (const area of list(areas)) {
+    const level = Number(area?.level);
+    const rings = list(area?.rings).filter((ring) => Array.isArray(ring) && ring.length >= 3);
+    if (!(level > 0) || rings.length === 0) continue;
+    let west = Infinity;
+    let east = -Infinity;
+    let south = Infinity;
+    let north = -Infinity;
+    for (const point of rings[0]) {
+      if (point[0] < west) west = point[0];
+      if (point[0] > east) east = point[0];
+      if (point[1] < south) south = point[1];
+      if (point[1] > north) north = point[1];
+    }
+    for (const region of atlas.regions) {
+      const [lng, lat] = region.at;
+      if (lng < west || lng > east || lat < south || lat > north || terrain[region.index] >= level) continue;
+      let odd = false;
+      for (const ring of rings) {
+        for (let at = 0, before = ring.length - 1; at < ring.length; before = at, at += 1) {
+          if ((ring[at][1] > lat) === (ring[before][1] > lat)) continue;
+          if (lng < ring[at][0] + ((lat - ring[at][1]) * (ring[before][0] - ring[at][0])) / (ring[before][1] - ring[at][1])) odd = !odd;
+        }
+      }
+      if (odd) terrain[region.index] = level;
+    }
+  }
+  return terrain;
+};
+
+// A run over a world.
+//   atlas            the map (atlas.js buildAtlas)
+//   forces           the world's forces (state.js)
+//   wars             the world's wars ([{ id, status, sideA, sideB }])
+//   date, dateOf     the day the run begins on; (day) => the date of the run's day `day`, as the game writes dates
+//   daysSince        (date) => how many days before the run's first day a date was (for a line still being built)
+//   seed             what the run's fortune is drawn from
+//   era              0 to 3 (runtime/unitMotion.js eraOf)
+//   cities           [{ name, lng, lat, population, capital }]
+//   controllerOf, sovereignOf, groupOf, isGroup, kinOf   who holds what as the run begins (parties.js)
+//   access           (owner, host) => whether host lets owner's troops onto its ground
+//   fortifications   the world's fortified lines (runtime/warGeography.js)
+//   terrainAreas     the scenario's hard ground
+//   qualityOf        (owner) => what its troops are worth against an ordinary country's (1)
+//   figuresOf        (formation) => { attack, toughness, speed } of its unit type
+//   menLeft          (owner) => the men it can still call on for replacements (Infinity where nobody counts)
+//   seaOpen          (owner) => false where it cannot bring supply in by sea (a blockade)
+//   onDay            (run, day) => what the caller puts on this day (orders through run.give, wars through run.setWars)
+//   staff            (run, day) => the orders of countries nobody plays
+export const createForcesRun = (input = {}) => {
+  const { atlas } = input;
+  const era = Math.max(0, Math.min(3, Math.round(Number(input.era) || 0)));
+  const stored = normalizeForces(input.forces);
+  const dateOf = typeof input.dateOf === "function" ? input.dateOf : (day) => `day ${day}`;
+  const run = {
+    atlas,
+    era,
+    seed: clean(input.seed),
+    day: 0,
+    dateOf,
+    relations: relationsOf({ wars: input.wars, access: input.access, kinOf: input.kinOf }),
+    holders: holdersOf(atlas, input),
+    level: readLevels(atlas, stored.lines),
+    lines: readLines(input.fortifications, atlas.measure),
+    terrain: terrainOf(atlas, input.terrainAreas),
+    taking: new Map(),
+    networks: new Map(),
+    networksStale: false,
+    railheads: new Map(),
+    seaOpen: typeof input.seaOpen === "function" ? input.seaOpen : null,
+    danger: new Map(),
+    byRegion: new Map(),
+    troops: [],
+    orders: [],
+    armies: stored.armies,
+    next: stored.next,
+    flips: [],
+    founded: [],
+    log: [],
+    incidents: [],
+    battles: [],
+    openBattles: new Map(),
+    losses: new Map(),
+    drawn: new Map(),
+    trespassed: new Set(),
+  };
+
+  // The towns of each region: the place a taker makes for, and the names an event can say.
+  const towns = new Map();
+  run.cityRegions = new Uint8Array(atlas.regions.length);
+  for (const city of list(input.cities)) {
+    const region = atlas.regionAt(Number(city?.lng), Number(city?.lat));
+    const name = clean(city?.name);
+    if (region < 0 || !name) continue;
+    run.cityRegions[region] = 1;
+    if (!towns.has(region)) towns.set(region, []);
+    towns.get(region).push({ name, lng: Number(city.lng), lat: Number(city.lat), weight: (Number(city.population) || 0) + (city.capital ? 1e12 : 0), capital: city.capital === true });
+  }
+  for (const found of towns.values()) found.sort((one, other) => other.weight - one.weight || (one.name < other.name ? -1 : 1));
+  run.anyCity = towns.size > 0;
+  run.townOf = atlas.regions.map((region) => {
+    const first = towns.get(region.index)?.[0];
+    return first ? [first.lng, first.lat] : null;
+  });
+  run.townsOf = (region) => (towns.get(region) ?? []).slice(0, 3).map((town) => town.name);
+  run.capitalIn = (region) => (towns.get(region) ?? []).some((town) => town.capital);
+
+  for (const [id, progress] of Object.entries(stored.taking)) {
+    const region = atlas.indexOf.get(id);
+    if (region !== undefined) run.taking.set(region, { by: progress.by, share: progress.share, pressed: -1 });
+  }
+
+  // A line still being built stands from the day it is done.
+  const daysSince = typeof input.daysSince === "function" ? input.daysSince : null;
+  const readyOn = new Map(run.lines.map((line) => {
+    if (!line.building || !daysSince) return [line, 0];
+    const worked = Number(daysSince(line.building.since));
+    return [line, Number.isFinite(worked) ? Math.max(0, line.building.days - worked) : 0];
+  }));
+  run.standing = (line) => run.day >= readyOn.get(line);
+  run.stretchPlace = (line, stretch) => placeOnLine(line, (stretch + 0.5) * STRETCH_KM, atlas.measure);
+
+  const qualityOf = typeof input.qualityOf === "function" ? input.qualityOf : () => 1;
+  const figuresOf = typeof input.figuresOf === "function" ? input.figuresOf : () => ORDINARY;
+  const menLeft = typeof input.menLeft === "function" ? input.menLeft : () => Infinity;
+
+  run.say = (entry) => run.log.push({ day: run.day, date: dateOf(run.day), ...entry });
+
+  const enlist = (formation) => {
+    const figures = figuresOf(formation) ?? ORDINARY;
+    const quality = Number(qualityOf(formation.owner));
+    const troop = {
+      ...formation,
+      at: run.troops.length,
+      key: nameKey(formation.owner),
+      region: atlas.regionAt(formation.lng, formation.lat),
+      quality: quality > 0 ? quality : 1,
+      attack: Number(figures.attack) > 0 ? Number(figures.attack) : 1,
+      toughness: Number(figures.toughness) > 0 ? Number(figures.toughness) : 1,
+      speed: Number(figures.speed) > 0 ? Number(figures.speed) : 1,
+      orderId: formation.order,
+      out: formation.state === "falling-back",
+      gone: false,
+      fate: "",
+      task: null,
+      route: null,
+      routeGoal: null,
+      leg: 0,
+      refuge: null,
+      wall: null,
+      line: null,
+      lineLevel: 0,
+      stand: false,
+      feed: 1,
+      seaFed: false,
+      moved: 0,
+      forced: false,
+      fought: false,
+      pinned: false,
+      stuck: "",
+      pairs: 0,
+      quiet: 0,
+    };
+    run.troops.push(troop);
+    return troop;
+  };
+  for (const formation of stored.formations) enlist(formation);
+  const byId = new Map(run.troops.map((troop) => [troop.id, troop]));
+  for (const order of stored.orders) {
+    const troops = order.units.map((id) => byId.get(id)).filter((troop) => troop && troop.orderId === order.id);
+    run.orders.push({ ...order, troops });
+    if (order.stand) for (const troop of troops) troop.stand = true;
+  }
+
+  // ---- what the caller and the staffs may do on a day ------------------------------------
+
+  // An order given during the run: the formations it names leave whatever they were under.
+  run.give = (given) => {
+    const owner = clean(given?.owner);
+    const wanted = new Set(list(given?.units));
+    const army = clean(given?.army);
+    const troops = run.troops.filter((troop) => !troop.gone && troop.owner === owner && (wanted.has(troop.id) || (army && troop.army === army)));
+    if (troops.length === 0) return null;
+    const record = orderRecord({ ...given, id: `o${run.next}`, units: troops.map((troop) => troop.id), issued: given?.issued || dateOf(run.day), state: "standing", reason: "", closed: "" });
+    if (!record) return null;
+    run.next += 1;
+    const left = new Set(troops.map((troop) => troop.orderId).filter(Boolean));
+    for (const troop of troops) {
+      troop.orderId = record.id;
+      troop.stand = record.stand;
+      troop.route = null;
+    }
+    for (const other of run.orders) {
+      if (!left.has(other.id) || (other.state !== "standing" && other.state !== "under-way")) continue;
+      other.troops = other.troops.filter((troop) => troop.orderId === other.id);
+      if (other.troops.length > 0) continue;
+      other.state = "stopped";
+      other.reason = "superseded by a later order";
+      other.closed = dateOf(run.day);
+    }
+    const order = { ...record, troops };
+    run.orders.push(order);
+    return order;
+  };
+  // A formation raised during the run.
+  run.raise = (given) => {
+    const record = formationRecord({ stock: 0, ...given, id: `f${run.next}` });
+    if (!record) return null;
+    run.next += 1;
+    const troop = enlist(record);
+    byId.set(troop.id, troop);
+    return troop;
+  };
+  // The wars as they now stand (a war begun, joined, ended or stilled during the run).
+  run.setWars = (wars) => {
+    run.relations = relationsOf({ wars, access: input.access, kinOf: input.kinOf });
+    run.networksStale = true;
+  };
+  // Ground the story itself moved (an annexation, a treaty): it is so from this day.
+  run.setHolder = (regionId, { land, group } = {}) => {
+    const region = atlas.indexOf.get(clean(regionId));
+    if (region === undefined) return;
+    const before = run.holders.holder(region);
+    if (land !== undefined) run.holders.setLand(region, land);
+    if (group !== undefined) run.holders.setGroup(region, group);
+    if (nameKey(run.holders.holder(region)) === nameKey(before)) return;
+    // (Handed over, not fought for: where it goes to one who was beside its old holder the line stands.)
+    if (!run.relations.together(before, run.holders.holder(region))) run.level[region] = 0;
+    run.taking.delete(region);
+    run.networksStale = true;
+  };
+
+  // ---- what the day's parts tell the run ---------------------------------------------------
+
+  const ledger = (map, troop) => {
+    let entry = map.get(troop.key);
+    if (!entry) {
+      entry = { owner: troop.owner, strength: 0, destroyed: 0, surrendered: 0 };
+      map.set(troop.key, entry);
+    }
+    return entry;
+  };
+  // Strength lost. One worn to nothing is gone.
+  run.lose = (troop, points) => {
+    if (troop.gone || !(points > 0)) return;
+    const lost = Math.min(troop.strength, points);
+    troop.strength -= lost;
+    ledger(run.losses, troop).strength += lost;
+    // With no supply reaching it and nowhere to go it is made prisoner; else it is destroyed in the field.
+    if (troop.strength <= GONE_AT) run.finish(troop, troop.feed > 0 ? "destroyed" : "surrendered");
+  };
+  // A formation is no more: destroyed, or surrendered. What was left of it is lost with it.
+  run.finish = (troop, fate) => {
+    if (troop.gone) return;
+    troop.gone = true;
+    troop.fate = fate;
+    ledger(run.losses, troop)[fate] += 1;
+    ledger(run.losses, troop).strength += troop.strength;
+    troop.strength = 0;
+    run.say({ k: fate, id: troop.id, owner: troop.owner, at: troop.region });
+  };
+  // A formation that went onto ground it had no leave to be on: told once for each country it does it to.
+  run.entered = (troop, region) => {
+    const holder = run.holders.holder(region);
+    if (!holder || run.relations.mayEnter(troop.owner, holder) || run.relations.mayEnter(troop.owner, run.holders.land(region))) return;
+    const key = `${troop.key}|${nameKey(holder)}`;
+    if (run.trespassed.has(key)) return;
+    run.trespassed.add(key);
+    run.incidents.push({ day: run.day, date: dateOf(run.day), owner: troop.owner, on: holder, regionId: atlas.regions[region].id, name: atlas.regions[region].name });
+  };
+  // A day's fight between two formations, kept by the place it was at: the region of the one attacked.
+  run.noteFight = (pair, onA, onB) => {
+    const region = pair.aWants && !pair.bWants ? pair.b.region : pair.bWants && !pair.aWants ? pair.a.region : pair.b.region;
+    let battle = run.openBattles.get(region);
+    if (!battle || battle.to < run.day - 1) {
+      battle = { region, regionId: atlas.regions[region]?.id ?? "", name: atlas.regions[region]?.name ?? "", towns: region >= 0 ? run.townsOf(region) : [], from: run.day, to: run.day, fromDate: dateOf(run.day), toDate: dateOf(run.day), sides: new Map() };
+      run.openBattles.set(region, battle);
+      run.battles.push(battle);
+    }
+    battle.to = run.day;
+    battle.toDate = dateOf(run.day);
+    for (const [troop, lost, pressed] of [[pair.a, onA, pair.aWants], [pair.b, onB, pair.bWants]]) {
+      let side = battle.sides.get(troop.key);
+      if (!side) {
+        side = { owner: troop.owner, lost: 0, formations: new Set(), attacked: false };
+        battle.sides.set(troop.key, side);
+      }
+      side.lost += Math.min(troop.strength, lost);
+      side.formations.add(troop.id);
+      if (pressed) side.attacked = true;
+    }
+  };
+
+  const index = () => {
+    run.byRegion = new Map();
+    for (const troop of run.troops) {
+      if (troop.gone || troop.region < 0) continue;
+      const here = run.byRegion.get(troop.region);
+      if (here) here.push(troop);
+      else run.byRegion.set(troop.region, [troop]);
+    }
+  };
+
+  const evening = () => {
+    for (const troop of run.troops) {
+      if (troop.gone) continue;
+      const still = troop.moved <= 2;
+      // Field works: dug where it stands still and is not under fire, lost where it leaves them.
+      if (!still) troop.works = 0;
+      else if (!troop.fought && !troop.out && troop.task.kind === "stand") troop.works = dug(troop.works, era, troop.task.deep);
+      if (troop.fought) troop.quiet = 0;
+      else troop.quiet += 1;
+      if (!troop.fought) {
+        troop.tired = still ? Math.max(0, troop.tired - REST_PER_DAY) : Math.min(1, troop.tired + TIRED_PER_MARCH * (troop.forced ? FORCED_COST : 1));
+      }
+      // Replacements reach one at rest where supply does.
+      if (!troop.fought && still && troop.feed >= 0.5 && troop.strength < FULL_STRENGTH) {
+        const wanted = Math.min(FULL_STRENGTH - troop.strength, REPLACE_PER_DAY * troop.feed);
+        const men = (wanted / FULL_STRENGTH) * MEN_PER_FORMATION[era];
+        const entry = run.drawn.get(troop.key) ?? { owner: troop.owner, men: 0 };
+        if (menLeft(troop.owner) - entry.men >= men) {
+          troop.strength += wanted;
+          entry.men += men;
+          run.drawn.set(troop.key, entry);
+        }
+      }
+      if (troop.out && (troop.strength >= RALLY_AT || troop.quiet >= RALLY_DAYS)) {
+        troop.out = false;
+        troop.refuge = null;
+        troop.route = null;
+      }
+    }
+    consume(run);
+    for (const troop of run.troops) {
+      if (troop.gone) continue;
+      troop.state = troop.out ? "falling-back" : troop.fought ? "fighting" : troop.dry > 0 && !(troop.feed > 0) ? "cut-off" : troop.moved > 2 ? "moving" : "ready";
+    }
+    // An order that cannot be carried out says why, once: nobody under it can get anywhere.
+    for (const order of run.orders) {
+      if (order.state !== "under-way" || order.troops.length === 0) continue;
+      const stuck = order.troops.filter((troop) => !troop.gone && troop.stuck);
+      if (stuck.length < order.troops.filter((troop) => !troop.gone).length || stuck.length === 0) continue;
+      order.state = "stopped";
+      order.reason = stuck[0].stuck;
+      order.closed = dateOf(run.day);
+      for (const troop of order.troops) troop.orderId = "";
+      run.say({ k: "order", order: order.id, owner: order.owner, state: "stopped", reason: order.reason, what: order.kind });
+    }
+  };
+
+  run.step = () => {
+    if (typeof input.onDay === "function") input.onDay(run, run.day);
+    if (typeof input.staff === "function") input.staff(run, run.day);
+    index();
+    markDanger(run);
+    feedTroops(run);
+    assignTasks(run);
+    moveTroops(run);
+    index();
+    manLines(run.lines, run.troops, { friendly: run.relations.together, standing: run.standing, measure: atlas.measure });
+    fightDay(run);
+    occupy(run);
+    evening();
+    run.day += 1;
+  };
+
+  run.result = () => {
+    const formations = run.troops.filter((troop) => !troop.gone).map((troop) => formationRecord({
+      id: troop.id,
+      owner: troop.owner,
+      kind: troop.kind,
+      unitType: troop.unitType,
+      name: troop.name,
+      lng: troop.lng,
+      lat: troop.lat,
+      strength: troop.strength,
+      stock: troop.stock,
+      tired: troop.tired,
+      works: troop.works,
+      army: troop.army,
+      order: troop.orderId,
+      state: troop.state,
+      dry: troop.dry,
+    })).filter(Boolean);
+    const taking = {};
+    for (const [region, progress] of run.taking) taking[atlas.regions[region].id] = { by: progress.by, share: Math.round(progress.share * 1000) / 1000 };
+    const forces = normalizeForces({
+      v: FORCES_VERSION,
+      next: run.next,
+      formations,
+      armies: run.armies,
+      orders: run.orders.map(({ troops: _troops, ...order }) => order),
+      lines: writeLevels(atlas, run.level),
+      taking,
+    });
+    const losses = [...run.losses.values()].map((entry) => ({ owner: entry.owner, strength: Math.round(entry.strength * 100) / 100, men: Math.round((entry.strength / FULL_STRENGTH) * MEN_PER_FORMATION[era]), destroyed: entry.destroyed, surrendered: entry.surrendered }));
+    return {
+      days: run.day,
+      forces,
+      flips: run.flips,
+      founded: run.founded,
+      log: run.log,
+      incidents: run.incidents,
+      battles: run.battles.map((battle) => ({
+        regionId: battle.regionId,
+        name: battle.name,
+        towns: battle.towns,
+        fromDate: battle.fromDate,
+        toDate: battle.toDate,
+        days: battle.to - battle.from + 1,
+        sides: [...battle.sides.values()].map((side) => ({ owner: side.owner, attacked: side.attacked, formations: side.formations.size, lost: Math.round(side.lost * 100) / 100 })),
+      })),
+      losses,
+      drawn: [...run.drawn.values()].map((entry) => ({ owner: entry.owner, men: Math.round(entry.men) })),
+      fortifications: writeLines(input.fortifications, run.lines),
+    };
+  };
+
+  return run;
+};
+
+// A world's forces over so many days: the run, stepped, and its result.
+export const runForces = (input = {}) => {
+  const run = createForcesRun(input);
+  const days = Math.max(0, Math.round(Number(input.days) || 0));
+  for (let day = 0; day < days; day += 1) run.step();
+  return run.result();
+};

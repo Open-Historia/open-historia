@@ -228,3 +228,26 @@ export const seededDraw = (seed) => {
     },
   };
 };
+
+// The place so many kilometres east and north of another (a short way: a few tens of kilometres).
+export const offsetBy = (lng, lat, eastKm, northKm, measure = PLAIN) => {
+  if (measure.flat) return [lng + eastKm / measure.scale, lat + northKm / measure.scale];
+  const perDegree = KM_PER_DEGREE * (measure.factor > 0 ? measure.factor : 1);
+  return [homeLng(lng + eastKm / (perDegree * Math.max(0.05, cosine(lat * RAD)))), lat + northKm / perDegree];
+};
+
+// A number from 0 up to 1 made from a text alone: the same text, the same number, on every machine.
+export const drawFrom = (text) => {
+  let state = 2166136261;
+  const value = String(text ?? "");
+  for (let at = 0; at < value.length; at += 1) {
+    state ^= value.charCodeAt(at);
+    state = Math.imul(state, 16777619) >>> 0;
+  }
+  state ^= state >>> 15;
+  state = Math.imul(state, 2246822519) >>> 0;
+  state ^= state >>> 13;
+  state = Math.imul(state, 3266489917) >>> 0;
+  state ^= state >>> 16;
+  return (state >>> 0) / 4294967296;
+};
