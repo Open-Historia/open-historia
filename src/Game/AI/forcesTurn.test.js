@@ -74,8 +74,8 @@ test("a war the ledger begins part way through the turn is fought from its own d
 
 test("ground the story itself hands over is so from its event's day, and the engine fights on from there", async () => {
   const kit = invasion();
-  // A treaty on the 23rd of June gives Borduria's first region to Cisland, with whom Aland is at peace.
-  const events = [{ id: "e1", date: "1941-06-23", title: "The Treaty of Mid", impacts: { regionTransfers: [{ regionId: kit.id(0, 1), toCode: "Cisland" }] } }];
+  // A treaty on the turn's first day gives Borduria's first region to Cisland, with whom Aland is at peace.
+  const events = [{ id: "e1", date: "1941-06-22", title: "The Treaty of Mid", impacts: { regionTransfers: [{ regionId: kit.id(0, 1), toCode: "Cisland" }] } }];
   const result = await runTurnForces(turnOf(kit, { events, warsAfter: atWar, players: ["Aland"] }));
   assert.equal(result.flips.length, 0, "it is Cisland's now, and Aland is not at war with Cisland");
   assert.match(result.forces.orders[0].reason, /not at war with Cisland/);
