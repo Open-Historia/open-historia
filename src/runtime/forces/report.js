@@ -49,7 +49,7 @@ const list = (value) => (Array.isArray(value) ? value : []);
 //   capitalOf   (owner) => the name of its capital, where the game knows it (else a town marked `capital` on its lawful land)
 export const readGround = ({ atlas, cities = [], capitalOf = null, forces = null, ...holding } = {}) => {
   const holders = holdersOf(atlas, holding);
-  const ground = createGround(atlas, holders, { clock: forces?.clock, claims: forces?.claims });
+  const ground = createGround(atlas, holders, { clock: forces?.clock, claims: forces?.claims, bases: forces?.bases });
   const towns = [];
   for (const city of list(cities)) {
     const name = clean(city?.name);

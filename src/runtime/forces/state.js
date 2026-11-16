@@ -23,8 +23,16 @@
 //                 (lng, lat each). Ground a ring closed round is a fill:
 //                 [taker, "fill", day, [taken from...], [lng, lat, ...the places
 //                 it took], shape?], the shape as the map draws it, a
-//                 MultiPolygon's coordinates (forcesFillShapes.js). The newest
-//                 that holds a place holds it
+//                 MultiPolygon's coordinates (forcesFillShapes.js). A region
+//                 settled (taking.js settleRegion) keeps each holder's ground
+//                 but its holder's in the records as a part: [owner, "part",
+//                 day, shape]. The newest that holds a place holds it
+//     bases       { regionId: holder }: the holder in the records each region's
+//                 claims were laid over; a region handed over whole since is
+//                 all its new holder's (ground.js)
+//     shares      { regionId: { holder: share } }: how much of each region with
+//                 claims each holds, written with them: what the rest of the
+//                 game reads who owns how much of a divided region from
 //     callups     [{ owner, since, want, raised }]: formations a country is calling
 //                 up, since when, how many in all and how many have come
 //     mustered    [name, ...]: who has been given the army it keeps in peace
@@ -143,7 +151,7 @@ const read = (forces) => {
   return forces;
 };
 
-export const emptyForces = () => read({ v: FORCES_VERSION, next: 1, formations: [], armies: [], orders: [], lines: {}, clock: 0, claims: {}, callups: [], mustered: [], filled: [] });
+export const emptyForces = () => read({ v: FORCES_VERSION, next: 1, formations: [], armies: [], orders: [], lines: {}, clock: 0, claims: {}, bases: {}, shares: {}, callups: [], mustered: [], filled: [] });
 
 export const formationRecord = (value) => {
   if (!isRecord(value)) return null;
@@ -290,6 +298,14 @@ const claimsOf = (value) => {
     for (const row of list(rows)) {
       if (kept >= CLAIMS_MOST) break;
       const owner = clean(row?.[0]);
+      if (row?.[1] === "part") {
+        const shape = shapeOf(row?.[3]);
+        if (owner && shape && shape.length > 0) {
+          bands.push([owner, "part", Math.max(0, Math.round(Number(row?.[2]) || 0)), shape]);
+          kept += 1;
+        }
+        continue;
+      }
       if (row?.[1] === "fill") {
         const made = fillRowOf(owner, row);
         if (made) {
@@ -307,6 +323,33 @@ const claimsOf = (value) => {
       kept += 1;
     }
     if (bands.length > 0) out[id] = bands;
+  }
+  return out;
+};
+
+// Each region's holder in the records its claims were laid over, and how much of it each holds: only for regions
+// with claims.
+const basesOf = (value, claims) => {
+  const out = {};
+  for (const [region, holder] of Object.entries(isRecord(value) ? value : {})) {
+    const id = clean(region);
+    if (id && claims[id]) out[id] = clean(holder);
+  }
+  return out;
+};
+const SHARES_HOLDERS_MOST = 16;
+const sharesOf = (value, claims) => {
+  const out = {};
+  for (const [region, split] of Object.entries(isRecord(value) ? value : {})) {
+    const id = clean(region);
+    if (!id || !claims[id] || !isRecord(split)) continue;
+    const each = {};
+    for (const [name, share] of Object.entries(split).slice(0, SHARES_HOLDERS_MOST)) {
+      const holder = clean(name);
+      const amount = Number(share);
+      if (holder && amount > 0 && amount <= 1) each[holder] = round(amount, 1e4);
+    }
+    if (Object.keys(each).length > 0) out[id] = each;
   }
   return out;
 };
@@ -405,7 +448,8 @@ export const normalizeForces = (value) => {
     const number = Number(/(\d+)$/.exec(id)?.[1]);
     if (Number.isFinite(number) && number >= next) next = number + 1;
   }
-  return read({ v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), clock: Math.round(numberIn(value.clock, 0, 1e7, 0)), claims: claimsOf(value.claims), callups: callupsOf(value.callups), mustered: musteredOf(value.mustered), filled: filledOf(value.filled) });
+  const claims = claimsOf(value.claims);
+  return read({ v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), clock: Math.round(numberIn(value.clock, 0, 1e7, 0)), claims, bases: basesOf(value.bases, claims), shares: sharesOf(value.shares, claims), callups: callupsOf(value.callups), mustered: musteredOf(value.mustered), filled: filledOf(value.filled) });
 };
 
 // A new id of a kind ("f" a formation, "a" an army, "o" an order), and the forces with the number spent.
@@ -502,6 +546,12 @@ export const renameInForces = (forces, from, to) => {
   const is = (owner) => clean(owner).toLowerCase() === old;
   const swap = (entry, field = "owner") => (is(entry[field]) ? { ...entry, [field]: name } : entry);
   const claims = {};
+  const bases = Object.fromEntries(Object.entries(all.bases).map(([region, holder]) => [region, is(holder) ? name : holder]));
+  const shares = {};
+  for (const [region, split] of Object.entries(all.shares)) {
+    shares[region] = {};
+    for (const [holder, share] of Object.entries(split)) shares[region][is(holder) ? name : holder] = (shares[region][is(holder) ? name : holder] ?? 0) + share;
+  }
   for (const [region, bands] of Object.entries(all.claims)) {
     claims[region] = bands.map((band) => {
       const owned = is(band[0]) ? [name, ...band.slice(1)] : band;
@@ -516,6 +566,8 @@ export const renameInForces = (forces, from, to) => {
     orders: all.orders.map((order) => swap(swap(order), "target")),
     callups: all.callups.map((callup) => swap(callup)),
     claims,
+    bases,
+    shares,
     mustered: musteredOf(all.mustered.map((entry) => (is(entry) ? name : entry))),
     filled: all.filled.map((entry) => swap(swap(entry, "from"), "to")),
   });

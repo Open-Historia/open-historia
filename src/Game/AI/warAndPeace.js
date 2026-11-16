@@ -91,9 +91,22 @@ const settleable = (war) => ["active", "ceasefire"].includes(fold(war?.status ||
 // (frontApply.js regionHoldingsOf).
 export const regionHoldingsFromWorld = (world) => {
   const held = new Map();
-  for (const holder of Object.values(record(world?.regionOwnershipOverrides))) {
-    const key = fold(holder);
-    if (key) held.set(key, (held.get(key) ?? 0) + 1);
+  // A region divided by a war (world.forces.shares, the forces engine's: runtime/forces/ground.js) counts for each
+  // of its holders as much of it as each holds: a country holding parts of regions holds land.
+  const shared = record(world?.forces?.shares);
+  const add = (name, amount) => {
+    const key = fold(name);
+    if (key && amount > 0) held.set(key, (held.get(key) ?? 0) + amount);
+  };
+  const ownership = record(world?.regionOwnershipOverrides);
+  for (const [regionId, holder] of Object.entries(ownership)) {
+    const split = record(shared[regionId]);
+    if (Object.keys(split).length > 0) for (const [name, share] of Object.entries(split)) add(name, Number(share));
+    else add(holder, 1);
+  }
+  for (const [regionId, split] of Object.entries(shared)) {
+    if (regionId in ownership) continue;
+    for (const [name, share] of Object.entries(record(split))) add(name, Number(share));
   }
   // (`complete` where the world lists every region: a country it gives none holds no land at all.)
   return world?.customRegions === true ? Object.assign(held, { complete: true }) : held;
@@ -107,7 +120,25 @@ export const regionHoldingsFromWorld = (world) => {
 export const groundReader = (world, held = null) => {
   const holdings = held instanceof Map ? held : regionHoldingsFromWorld(world);
   const ownership = record(world?.regionOwnershipOverrides);
-  const occupied = Object.entries(record(world?.regionSovereigntyOverrides)).map(([regionId, sovereign]) => [fold(sovereign), fold(ownership[regionId])]).filter(([sovereign, holder]) => sovereign && holder && sovereign !== holder);
+  const sovereignty = record(world?.regionSovereigntyOverrides);
+  const shared = record(world?.forces?.shares);
+  // [lawful owner, holder, how much]: a region held whole by another than its lawful owner, or of a divided one
+  // (world.forces.shares) what each but its lawful owner holds of it.
+  const occupied = [];
+  for (const [regionId, sovereign] of Object.entries(sovereignty)) {
+    if (Object.keys(record(shared[regionId])).length > 0) continue;
+    const lawful = fold(sovereign);
+    const holder = fold(ownership[regionId]);
+    if (lawful && holder && lawful !== holder) occupied.push([lawful, holder, 1]);
+  }
+  for (const [regionId, split] of Object.entries(shared)) {
+    const lawful = fold(sovereignty[regionId] ?? ownership[regionId]);
+    if (!lawful) continue;
+    for (const [name, share] of Object.entries(record(split))) {
+      const holder = fold(name);
+      if (holder && holder !== lawful && Number(share) > 0) occupied.push([lawful, holder, Number(share)]);
+    }
+  }
   const cache = new Map();
   const read = (warId) => {
     if (cache.has(warId)) return cache.get(warId);
@@ -116,12 +147,12 @@ export const groundReader = (world, held = null) => {
     const sideOf = (name) => (sides[0].has(name) ? 0 : sides[1].has(name) ? 1 : -1);
     const lost = new Map();
     const taken = new Map();
-    for (const [sovereign, holder] of occupied) {
+    for (const [sovereign, holder, amount] of occupied) {
       const from = sideOf(sovereign);
       const to = sideOf(holder);
       if (from < 0 || to < 0 || from === to) continue;
-      lost.set(sovereign, (lost.get(sovereign) ?? 0) + 1);
-      taken.set(holder, (taken.get(holder) ?? 0) + 1);
+      lost.set(sovereign, (lost.get(sovereign) ?? 0) + amount);
+      taken.set(holder, (taken.get(holder) ?? 0) + amount);
     }
     // A country's own regions: those it holds, less what it holds of others', and what others hold of its own.
     const own = (name) => Math.max(1, (holdings.get(name) ?? 0) - (taken.get(name) ?? 0) + (lost.get(name) ?? 0));

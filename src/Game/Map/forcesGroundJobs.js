@@ -74,12 +74,16 @@ const hashOf = (text) => {
 // The work to be done for a world's taken ground: [{ id, key, job }], a region each.
 //   atlas     the map (runtime/forces/atlas.js buildAtlas)
 //   claims    world.forces.claims: { regionId: [[owner, lngA, latA, lngB, latB, km, day], ...] }
+//   bases     world.forces.bases: { regionId: the holder in the records its claims were laid over }. A region handed
+//             over whole in the records since is all its new holder's: its claims are not drawn (ground.js)
 //   landOf    (regionId) => the country whose land it is in the records
 //   groupOf   (regionId) => the group in whose area it lies, or ""
 //   isGroup   (name) => whether a holder is a group
-export const groundJobs = ({ atlas, claims = {}, landOf = () => "", groupOf = () => "", isGroup = () => false } = {}) => {
+export const groundJobs = ({ atlas, claims = {}, bases = null, landOf = () => "", groupOf = () => "", isGroup = () => false } = {}) => {
   if (!atlas?.regions?.length) return [];
-  const bandsOf = (id) => list(claims?.[id]);
+  const fold = (name) => clean(name).toLowerCase();
+  const stale = (id) => Boolean(bases) && typeof bases[id] === "string" && fold(bases[id]) !== fold(clean(groupOf(id)) || clean(landOf(id)));
+  const bandsOf = (id) => (stale(id) ? [] : list(claims?.[id]));
   const told = (index, anchor) => regionTold(atlas, index, anchor, { landOf, groupOf, bands: bandsOf(atlas.regions[index].id) });
   const jobs = [];
   for (const id of Object.keys(claims && typeof claims === "object" ? claims : {}).sort()) {

@@ -51,6 +51,15 @@
 //               country with none of its troops in it for MOP_UP_DAYS
 //   cleared     ground an enemy took of a region is forgotten once he is
 //               driven off it
+//   settled     a region no longer fought over (none of those holding
+//               ground in it at war with another of them, and no enemy of
+//               theirs in it) keeps its ground as the war left it, owned: each
+//               holder's traced into one outline, the records following
+//               whoever holds the most of it and every other keeping its part
+//               (settleRegion). "a war can end or territory can be taken
+//               without having full ownership of all the land in a region ...
+//               the drawn territory is ACTUALLY owned by that country" (the
+//               owner, 2026-11-16). Peace never gives ground back
 //
 // Who a region goes to in the records: its lawful owner where that country
 // fights beside the taker (a liberation); else the taker. A group holds an
@@ -107,8 +116,9 @@ const captorOf = (run, taker, region) => {
 // the game applies them (a `control` of the land, a `groupTake` or
 // `groupRelease` of an area), and lets the region's bands go: all of it is its
 // new holder's.
-//   how   "taken" (its taker held nearly all of it), "fell" (it was cut off and empty) or "surrounded" (its
-//         enemy closed a ring round it with nobody of its side in it: fillSurrounded)
+//   how   "taken" (its taker held nearly all of it), "fell" (it was cut off and empty), "surrounded" (its
+//         enemy closed a ring round it with nobody of its side in it: fillSurrounded) or "settled" (no longer
+//         fought over, and the most of it another's: settleRegion)
 const changeHands = (run, region, taker, by, how) => {
   const { atlas, holders, relations, ground } = run;
   const id = atlas.regions[region].id;
@@ -153,6 +163,23 @@ const changeHands = (run, region, taker, by, how) => {
   run.cutOff.delete(region);
   run.say({ k: how, region: id, name: atlas.regions[region].name, from: before, to: after, by: taker, towns: run.townsOf(region) });
   return true;
+};
+
+// A region no longer fought over is settled: what each holds of it is its own, as the war left it. Each holder's
+// ground in it is traced into one outline (ground.js trace) in place of the strokes it was painted with, before
+// anything changes; the records follow whoever holds the most of it (a change of hands, "settled"); and every
+// holder but the one the records then name keeps its ground as a part (ground.settle). So the border stays where
+// the war left it, wherever that is, and is the border of the game from then on, not a picture of a war.
+const settleRegion = (run, region, present) => {
+  const { ground, holders } = run;
+  const holder = holders.holder(region);
+  const first = (one, other) => other.share - one.share
+    || (nameKey(one.owner) === nameKey(holder) ? -1 : nameKey(other.owner) === nameKey(holder) ? 1 : nameKey(one.owner) < nameKey(other.owner) ? -1 : 1);
+  const [most] = [...present].sort(first);
+  const parts = present.map((entry) => ({ owner: entry.owner, shape: ground.trace(region, entry.owner) }));
+  if (nameKey(most.owner) !== nameKey(holder)) changeHands(run, region, most.owner, [], "settled");
+  const now = holders.holder(region);
+  ground.settle(region, parts.filter((part) => nameKey(part.owner) !== nameKey(now)));
 };
 
 // Whether a region is joined to its holder's country: reached by its laid lines (supply.js networkOf), or joined
@@ -679,7 +706,7 @@ export const settleGround = (run) => {
   const painted = ground.regions();
   const standingIn = (region, wanted) => (run.byRegion.get(region) ?? []).filter((troop) => !troop.gone && !troop.out && wanted(troop.owner));
 
-  // The regions with ground taken on them: finished, or cleared.
+  // The regions with ground taken on them: while fought over, finished or cleared; once no longer, settled.
   for (const region of ground.regions()) {
     // A region the story has spoken of changes hands on its date and not before (director.js). Until then,
     // where the one it is to go to has all but the last of it and nobody of the enemy's stands in it, the rest
@@ -695,7 +722,20 @@ export const settleGround = (run) => {
       continue;
     }
     const holder = holders.holder(region);
-    const shares = [...ground.sharesOf(region).values()].filter((entry) => entry.owner && (!holder || relations.hostile(entry.owner, holder) || relations.hostile(entry.owner, holders.land(region))));
+    const present = [...ground.sharesOf(region).values()].filter((entry) => entry.owner && entry.share > 0);
+    // Nothing of anyone else's on it: all of it is its holder's in the records.
+    if (present.every((entry) => nameKey(entry.owner) === nameKey(holder))) {
+      ground.drop(region);
+      continue;
+    }
+    // Fought over: two of those holding ground in it are at war, or one of them has an enemy standing in it.
+    const fought = present.some((one) => present.some((other) => relations.hostile(one.owner, other.owner)))
+      || standingIn(region, (owner) => present.some((entry) => relations.hostile(owner, entry.owner))).length > 0;
+    if (!fought) {
+      if (!ground.settled(region)) settleRegion(run, region, present);
+      continue;
+    }
+    const shares = present.filter((entry) => !holder || relations.hostile(entry.owner, holder) || relations.hostile(entry.owner, holders.land(region)));
     shares.sort((one, other) => other.share - one.share || (nameKey(one.owner) < nameKey(other.owner) ? -1 : 1));
     const taker = shares[0];
     if (taker) {

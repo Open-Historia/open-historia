@@ -666,6 +666,19 @@ const RegionPopup = () => {
         claimants,
         displayName: displayPolity,
     });
+    // A region a war divided: who holds how much of it (world.forces.shares, the forces engine's own count:
+    // runtime/forces/ground.js), as long as it is held over the holder its pieces were laid over. The ground is
+    // owned, not only drawn.
+    const divided = (() => {
+        if (!regionId) return [];
+        const split = worldState?.forces?.shares?.[regionId];
+        const base = worldState?.forces?.bases?.[regionId];
+        const holderNow = String(territoryState.groupAreas?.[regionId] || controllerCode || "").trim().toLowerCase();
+        if (!split || typeof split !== "object" || (typeof base === "string" && base.trim().toLowerCase() !== holderNow)) return [];
+        return Object.entries(split)
+            .filter(([, share]) => Number(share) > 0)
+            .sort((one, other) => Number(other[1]) - Number(one[1]));
+    })();
     // header stays on the current administrator/controller. legal title goes below.
     const displayCountry = isUnclaimed ? "Unclaimed Territory" : displayPolity(controllerCode);
     // The same summary the country panel shows (runtime/puppets.js), and for an
@@ -918,11 +931,19 @@ const RegionPopup = () => {
             </>
         )}
 
-        {controlStatus && (
+        {(controlStatus || divided.length > 1) && (
             <>
             <div style={{ borderTop: "1px solid rgba(255,255,255,0.08)", margin: "7px 0 5px" }} />
             <div style={{ display: "grid", gridTemplateColumns: "76px minmax(0, 1fr)", gap: "3px 7px", fontSize: "11px", lineHeight: 1.35 }}>
-            {!isUnclaimed && (
+            {divided.length > 1 && (
+                <>
+                <span style={{ color: "rgba(255,255,255,0.42)" }}>Divided</span>
+                <span style={{ color: "rgba(255,255,255,0.84)", wordBreak: "break-word" }}>
+                {divided.map(([name, share]) => `${displayPolity(name)} ${Math.max(1, Math.round(Number(share) * 100))}%`).join(", ")}
+                </span>
+                </>
+            )}
+            {controlStatus && !isUnclaimed && (
                 <>
                 <span style={{ color: "rgba(255,255,255,0.42)" }}>Sovereign</span>
                 <span style={{ color: "rgba(255,255,255,0.84)", wordBreak: "break-word" }}>{displayPolity(sovereignCode)}</span>
@@ -930,8 +951,12 @@ const RegionPopup = () => {
                 <span style={{ color: "rgba(255,255,255,0.84)", wordBreak: "break-word" }}>{displayPolity(controllerCode)}</span>
                 </>
             )}
-            <span style={{ color: "rgba(255,255,255,0.42)" }}>Status</span>
-            <span style={{ color: isOccupied ? "#fbbf24" : "rgba(255,255,255,0.84)", fontWeight: 700 }}>{controlStatus}</span>
+            {controlStatus && (
+                <>
+                <span style={{ color: "rgba(255,255,255,0.42)" }}>Status</span>
+                <span style={{ color: isOccupied ? "#fbbf24" : "rgba(255,255,255,0.84)", fontWeight: 700 }}>{controlStatus}</span>
+                </>
+            )}
             {claimants.length > 0 && (
                 <>
                 <span style={{ color: "rgba(255,255,255,0.42)" }}>Claimants</span>

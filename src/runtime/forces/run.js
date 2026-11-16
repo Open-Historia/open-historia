@@ -197,7 +197,7 @@ export const createForcesRun = (input = {}) => {
   run.capitalIn = (region) => (towns.get(region) ?? []).some((town) => town.capital);
 
   // The ground: who holds each region in the records, with what has been taken inside them (ground.js).
-  run.ground = createGround(atlas, run.holders, { clock: stored.clock, claims: stored.claims, marks: input.marks });
+  run.ground = createGround(atlas, run.holders, { clock: stored.clock, claims: stored.claims, bases: stored.bases, marks: input.marks });
   // Each town with who holds the ground it stands on, to tell the day that changes.
   for (const [region, found] of towns) for (const town of found) town.holder = run.ground.holderAt(town.lng, town.lat, region);
   run.townsIn = (region) => towns.get(region) ?? [];
@@ -621,6 +621,8 @@ export const createForcesRun = (input = {}) => {
       lines: writeLevels(atlas, run.level),
       clock: kept.clock,
       claims: kept.claims,
+      bases: kept.bases,
+      shares: kept.shares,
       callups: run.callups.map(({ began: _began, ...callup }) => callup),
       filled: run.filled,
     });

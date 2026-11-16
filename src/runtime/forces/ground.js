@@ -36,6 +36,21 @@
 //               agree. (Not traced, in a copy trying a plan or the arena, it
 //               holds what lies nearer the places it took than any other
 //               place its side held)
+//   parts       ground is owned, not only held while a war lasts: "a war can
+//               end or territory can be taken without having full ownership
+//               of all the land in a region ... the drawn territory is
+//               ACTUALLY owned by that country" (the owner, 2026-11-16). A
+//               region no longer fought over is settled (taking.js
+//               settleRegion): each holder's ground in it is traced into one
+//               outline (`trace`), and kept as a part, [owner, "part", day,
+//               shape], in place of the strokes it was painted with, so its
+//               border stays where the war left it however long the game
+//               goes on, and never wears away as old strokes are let go. A
+//               part holds what lies within its outline
+//   the base    the holder in the records each region's ground was laid over
+//               is kept with it (`bases`): a region handed over whole in the
+//               records since (a treaty, the story, the editor) is all its new
+//               holder's, and its ground is let go when the world is read
 //   the newest  a place is held by the newest band or fill that holds it,
 //               and where none does by the region's holder in the records.
 //               So ground is retaken by covering it again, and a border
@@ -67,6 +82,8 @@ const round = (value, places) => Math.round(value * places) / places;
 // shape?]. The shape is its outline as the map draws it (traceFill), kept with it and handed on: it is never read
 // here.
 export const FILL = "fill";
+// A part as a world keeps it: [owner, "part", day, shape], the shape a MultiPolygon's coordinates.
+export const PART = "part";
 // How many spacings of a region's places out a place is looked for round a point.
 const PLACE_NEAR_STEPS = 8;
 // A fill's outline is traced over a net of about this many points (outline.js), no closer together than this
@@ -241,11 +258,26 @@ export const createGround = (atlas, holders, stored = {}) => {
     return { fill: true, o: owner, key: nameKey(owner), t: Math.max(0, Math.round(Number(row?.[2]) || 0)), from: new Set(fromNames.map(nameKey)), fromNames, places, at, shape, inside: null, rivals: null };
   };
 
+  // A part read from a world's row (PART).
+  const readPart = (row) => {
+    const owner = clean(row?.[0]);
+    if (!owner || !Array.isArray(row?.[3]) || row[3].length === 0) return null;
+    return { part: true, o: owner, key: nameKey(owner), t: Math.max(0, Math.round(Number(row?.[2]) || 0)), shape: row[3], inside: null };
+  };
+
+  const bases = stored?.bases && typeof stored.bases === "object" ? stored.bases : null;
   for (const [id, rows] of Object.entries(stored?.claims && typeof stored.claims === "object" ? stored.claims : {})) {
     const region = atlas.indexOf.get(id);
     if (region === undefined) continue;
+    // (Handed over whole in the records since its ground was laid: all of it is its new holder's.)
+    if (bases && typeof bases[id] === "string" && nameKey(bases[id]) !== nameKey(holders.holder(region))) continue;
     const bands = [];
     for (const row of list(rows)) {
+      if (row?.[1] === PART) {
+        const made = readPart(row);
+        if (made) bands.push(made);
+        continue;
+      }
       if (row?.[1] === FILL) {
         const made = readFill(region, row);
         if (made) bands.push(made);
@@ -288,7 +320,7 @@ export const createGround = (atlas, holders, stored = {}) => {
       let c1 = cols - 1;
       let r0 = 0;
       let r1 = rows - 1;
-      if (!band.fill) {
+      if (!band.fill && !band.part) {
         cornersOf(band, region);
         const x = across(band.ax - west) * kx;
         const y = (band.ay - south) * ky;
@@ -329,6 +361,11 @@ export const createGround = (atlas, holders, stored = {}) => {
         next -= 1;
       }
       const record = records[at];
+      if (record.part) {
+        if (!record.inside) record.inside = insideOutline(record.shape);
+        if (record.inside(lng, lat)) return record.o;
+        continue;
+      }
       if (!record.fill) {
         if (under(record, region, lng, lat)) return record.o;
         continue;
@@ -513,7 +550,7 @@ export const createGround = (atlas, holders, stored = {}) => {
         return true;
       };
       // (A fill is never let go for a band over it: it holds places between the band's edges and the ring's.)
-      const kept = bands.filter((older) => older.fill || !covered(older));
+      const kept = bands.filter((older) => older.fill || older.part || !covered(older));
       kept.push(fresh);
       // The places of the region it is measured at that the new band covers are its taker's now. (Bands let go
       // for being too many may have held places nothing newer covers: those are asked again.)
@@ -590,10 +627,39 @@ export const createGround = (atlas, holders, stored = {}) => {
     touch(region);
     return made;
   };
-  // A band or fill as a world keeps it.
-  const rowOf = (record) => (record.fill
-    ? [record.o, FILL, record.t, [...record.fromNames], [...record.at], ...(record.shape ? [record.shape] : [])]
-    : [record.o, round(record.ax, 1e5), round(record.ay, 1e5), round(record.bx, 1e5), round(record.by, 1e5), round(record.r, 100), record.t, ...(record.more ? record.more.map((value) => round(value, 1e5)) : [])]);
+  // A band, fill or part as a world keeps it.
+  const rowOf = (record) => (record.part
+    ? [record.o, PART, record.t, record.shape]
+    : record.fill
+      ? [record.o, FILL, record.t, [...record.fromNames], [...record.at], ...(record.shape ? [record.shape] : [])]
+      : [record.o, round(record.ax, 1e5), round(record.ay, 1e5), round(record.bx, 1e5), round(record.by, 1e5), round(record.r, 100), record.t, ...(record.more ? record.more.map((value) => round(value, 1e5)) : [])]);
+  // The outline of what one holder holds of a region now, traced from the places it holds through its ground as
+  // the region's bands, fills and parts give it (outline.js), exactly at its edge: a region settled again and
+  // again keeps its borders where they were.
+  const trace = (region, name) => {
+    const records = lists.get(region) ?? [];
+    const record = atlas.regions[region];
+    const { places, spacing } = placesFiled(region);
+    const key = nameKey(name);
+    const names = records.length > 0 ? measure(region).names : null;
+    const starts = [];
+    for (let place = 0; place < places.length / 2; place += 1) {
+      if (nameKey(names ? names[place] : holders.holder(region)) === key) starts.push([places[place * 2], places[place * 2 + 1]]);
+    }
+    if (starts.length === 0) return [];
+    const area = Math.min(record.areaKm2, 1.5 * (starts.length + 1) * spacing * spacing);
+    const filed = records.length > 0 ? fileRecords(records, records.length - 1, region) : null;
+    return traceOutline({
+      starts,
+      holds: (lng, lat) => inRegion(atlas, region, lng, lat)
+        && nameKey(records.length > 0 ? holderAmong(records, records.length - 1, region, lng, lat, -1, filed) : holders.holder(region)) === key,
+      km: Math.max(TRACE_KM_LEAST, Math.sqrt(area / TRACE_POINTS)),
+      kx: record.kx,
+      ky: record.ky,
+      most: 4 * TRACE_POINTS,
+      past: 0,
+    });
+  };
 
   return {
     holderAt,
@@ -604,6 +670,24 @@ export const createGround = (atlas, holders, stored = {}) => {
     reaches,
     claim,
     fill,
+    trace,
+    // A region settled (taking.js settleRegion): its bands and fills let go, and in their place what each holder but
+    // its holder in the records holds of it, a part each ([{ owner, shape }], shapes as `trace` gives them). With
+    // none, all of it is its holder's.
+    settle: (region, parts) => {
+      const kept = list(parts)
+        .filter((part) => clean(part?.owner) && Array.isArray(part?.shape) && part.shape.length > 0)
+        .map((part) => ({ part: true, o: clean(part.owner), key: nameKey(part.owner), t: clock, shape: part.shape, inside: null }));
+      marked.delete(region);
+      if (kept.length === 0) {
+        if (lists.delete(region)) touch(region);
+        return;
+      }
+      lists.set(region, kept);
+      touch(region);
+    },
+    // Whether a region's ground is all parts: settled, with nothing on it of a war since.
+    settled: (region) => (lists.get(region) ?? []).every((record) => record.part),
     // Who holds each of the places a region is measured at (atlas.js samplesOf), in their order; null where no
     // band lies on it. Measured with its shares, once a change of its ground.
     namesOf: (region) => measure(region).names,
@@ -620,7 +704,7 @@ export const createGround = (atlas, holders, stored = {}) => {
     waysOf: (region, wanted) => {
       const found = [];
       for (const band of lists.get(region) ?? []) {
-        if (band.fill || !wanted(band.o)) continue;
+        if (band.fill || band.part || !wanted(band.o)) continue;
         found.push(band.ax, band.ay, (band.ax + band.bx) / 2, (band.ay + band.by) / 2, band.bx, band.by);
       }
       return found;
@@ -643,11 +727,22 @@ export const createGround = (atlas, holders, stored = {}) => {
     tick: () => {
       clock += 1;
     },
-    // The ground as a world keeps it.
+    // The ground as a world keeps it: each region's bands, fills and parts; the holder in the records they were
+    // laid over (`bases`); and how much of it each holds (`shares`: { regionId: { holder: share } }), what every
+    // other part of the game reads who owns how much of a region from.
     write: () => {
       const claims = {};
-      for (const region of [...lists.keys()].sort((a, b) => a - b)) claims[atlas.regions[region].id] = lists.get(region).map(rowOf);
-      return { clock, claims };
+      const based = {};
+      const shares = {};
+      for (const region of [...lists.keys()].sort((a, b) => a - b)) {
+        const id = atlas.regions[region].id;
+        claims[id] = lists.get(region).map(rowOf);
+        based[id] = holders.holder(region);
+        const each = {};
+        for (const entry of sharesOf(region).values()) if (entry.owner && entry.share > 0) each[entry.owner] = round(entry.share, 1e4);
+        shares[id] = each;
+      }
+      return { clock, claims, bases: based, shares };
     },
   };
 };

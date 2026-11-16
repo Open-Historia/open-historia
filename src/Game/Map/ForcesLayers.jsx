@@ -185,8 +185,8 @@ const ForcesLayers = () => {
       setForcesGroundJobs([]);
       return;
     }
-    setForcesGroundJobs(groundJobs({ atlas: view.atlas, claims, landOf: view.landOf, groupOf: view.groupOf, isGroup: view.isGroup }));
-  }, [begun, view, claims]);
+    setForcesGroundJobs(groundJobs({ atlas: view.atlas, claims, bases: forces?.bases ?? null, landOf: view.landOf, groupOf: view.groupOf, isGroup: view.isGroup }));
+  }, [begun, view, claims, forces?.bases]);
   const ground = useSyncExternalStore(subscribeForcesGround, getForcesGround, getForcesGround);
   // The regions drawn here are told to the political map, which hides their fills and leaves their borders out.
   useEffect(() => {
@@ -226,12 +226,13 @@ const ForcesLayers = () => {
   // (The view, the colours and the ground are read as they are when it begins: a change of any does not cut it short.)
   const filled = forces?.filled ?? null;
   const viewReady = Boolean(view?.atlas);
-  const lookRef = useRef({ view, colors, claims });
+  const bases = forces?.bases ?? null;
+  const lookRef = useRef({ view, colors, claims, bases });
   useEffect(() => {
-    lookRef.current = { view, colors, claims };
-  }, [view, colors, claims]);
+    lookRef.current = { view, colors, claims, bases };
+  }, [view, colors, claims, bases]);
   useEffect(() => {
-    const { view: seen, colors: paint, claims: held } = lookRef.current;
+    const { view: seen, colors: paint, claims: held, bases: laidOver } = lookRef.current;
     if (!begun || !viewReady || !map?.getSource || !Array.isArray(filled) || filled.length === 0) return undefined;
     const pockets = fillingPockets(filled, { shown: SHOWN_FILLS });
     if (pockets.length === 0) return undefined;
@@ -239,7 +240,7 @@ const ForcesLayers = () => {
     if (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) return undefined;
     // Who holds each place now, as the engine has it: the border comes in from the side that took the pocket.
     const { atlas } = seen;
-    const now = createGround(atlas, { holder: (index) => seen.groupOf(atlas.regions[index].id) || seen.landOf(atlas.regions[index].id) }, { claims: held ?? {} });
+    const now = createGround(atlas, { holder: (index) => seen.groupOf(atlas.regions[index].id) || seen.landOf(atlas.regions[index].id) }, { claims: held ?? {}, bases: laidOver });
     const nets = netsFor(pockets, FILLING_NET_MOST);
     const shapes = pockets.map((pocket, at) => closingOf(pocket, { holderAt: (lng, lat) => now.holderAt(lng, lat), netMost: nets[at] })).filter(Boolean);
     if (shapes.length === 0) return undefined;

@@ -266,3 +266,19 @@ test("a piece too small to be seen apart is drawn as the part it lies against, w
   const drawn = pieces.reduce((sum, piece) => sum + piece.km2, 0);
   assert.ok(Math.abs(drawn / whole - 1) < 0.002, `and every part of the region is drawn once: ${(100 * drawn) / whole}%`);
 });
+
+test("a settled region's parts are drawn as their own shapes, each its holder's", () => {
+  const kit = worldOf({ layout: ["AB"], legend, step: 2 });
+  const id = kit.id(0, 1);
+  const [cx, cy] = kit.place(0, 1);
+  const part = [[[cx + 0.2, cy - 0.5], [cx + 0.9, cy - 0.5], [cx + 0.9, cy + 0.5], [cx + 0.2, cy + 0.5], [cx + 0.2, cy - 0.5]]];
+  const claims = { [id]: [["Aland", "part", 3, [part]]] };
+  const job = groundJobs({ atlas: kit.atlas, claims, landOf: (regionId) => (regionId === id ? "Borduria" : "Aland") }).find((entry) => entry.id === id).job;
+  const shapes = regionGroundShapes(clip, job);
+  const aland = shapes.fills.find((fill) => fill.land === "Aland");
+  assert.ok(inside(aland.polygons, cx + 0.5, cy), "the part is Aland's");
+  assert.ok(!inside(aland.polygons, cx - 0.5, cy));
+  // A region handed over whole in the records since its parts were laid is drawn whole.
+  const handed = groundJobs({ atlas: kit.atlas, claims, bases: { [id]: "Aland" }, landOf: (regionId) => (regionId === id ? "Borduria" : "Aland") });
+  assert.equal(handed.length, 0);
+});

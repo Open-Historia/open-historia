@@ -33,7 +33,9 @@ const CASES = [[], [[0, 3]], [[1, 0]], [[1, 3]], [[2, 1]], [[0, 1], [2, 3]], [[2
 //   holds    (lng, lat) => whether it holds a place
 //   km       the net's spacing; kx, ky: kilometres to a degree across and up where it lies
 //   most     how many points the net may have: past them it is spread no farther
-export const traceOutline = ({ starts = [], holds, km, kx, ky, most = 20000 } = {}) => {
+//   past     how far past the edge the outline is drawn, in kilometres (PAST_KM: a fill's, over the strokes round
+//            it); 0 for ground kept as it lies, which may be traced again and again
+export const traceOutline = ({ starts = [], holds, km, kx, ky, most = 20000, past = PAST_KM } = {}) => {
   if (starts.length === 0 || !(km > 0) || !(kx > 0) || !(ky > 0)) return [];
   const [ox, oy] = starts[0];
   const stepX = km / kx;
@@ -108,7 +110,7 @@ export const traceOutline = ({ starts = [], holds, km, kx, ky, most = 20000 } = 
       if (inside(hx + (nx - hx) * middle, hy + (ny - hy) * middle)) low = middle;
       else high = middle;
     }
-    const share = Math.min(PAST_SHARE_MOST, (low + high) / 2 + PAST_KM / km);
+    const share = Math.min(PAST_SHARE_MOST, (low + high) / 2 + past / km);
     const point = [Math.round((hx + (nx - hx) * share) * 1e5) / 1e5, Math.round((hy + (ny - hy) * share) * 1e5) / 1e5];
     crossed.set(side, point);
     return point;

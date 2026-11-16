@@ -540,3 +540,24 @@ test("a skip's line accepting a player's offer is taken in whichever twin war th
   assert.deepEqual(made.wars.map((entry) => [entry.id, entry.status]).sort(), [["war-1", "ended"], ["war-2", "ended"]]);
   assert.equal(made.peaceOffers.find((entry) => entry.id === "peace:war-2:aland:3")?.status, "accepted");
 });
+
+test("a country holding only parts of regions holds land: its war is not over, and its standing counts its parts", async () => {
+  // "a war can end or territory can be taken without having full ownership of all the land in a region" (the
+  // owner, 2026-11-16): the forces engine keeps how much of a divided region each holds (world.forces.shares).
+  const { regionHoldingsFromWorld, endConqueredWars, groundReader } = await import("./warAndPeace.js");
+  const world = {
+    customRegions: true,
+    regionOwnershipOverrides: { r1: "Aland", r2: "Aland", r3: "Aland" },
+    regionSovereigntyOverrides: { r1: "Borduria" },
+    forces: { shares: { r2: { Aland: 0.7, Borduria: 0.3 } } },
+    wars: [{ id: "w1", status: "active", sideA: ["Aland"], sideB: ["Borduria"] }],
+  };
+  const held = regionHoldingsFromWorld(world);
+  assert.equal(held.get("aland"), 2.7);
+  assert.equal(held.get("borduria"), 0.3);
+  const after = endConqueredWars(world, { date: "1941-07-01", round: 3 });
+  assert.equal(after.wars.find((war) => war.id === "w1").status, "active", "Borduria still holds land");
+  // Its standing: r1 whole and seven tenths of r2, of its own regions, held by Aland.
+  const standing = groundReader(world)("w1", "Aland");
+  assert.ok(standing.taken > 0);
+});

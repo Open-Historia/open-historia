@@ -275,10 +275,12 @@ const readRegion = (told, { flat, anchor, groups }) => {
   const bands = [];
   for (const row of list(told.bands)) {
     const owner = clean(row?.[0]);
-    // A fill is drawn as its shape (a fill whose shape the turn has not worked out is not drawn).
-    if (row?.[1] === "fill") {
-      if (!owner || !Array.isArray(row?.[5]) || row[5].length === 0) continue;
-      const shape = row[5].map((polygon) => list(polygon).map((ring) => list(ring).map((point) => [anchor + across(Number(point?.[0]) - anchor), Number(point?.[1])])));
+    // A fill is drawn as its shape (a fill whose shape the turn has not worked out is not drawn), and a part of a
+    // settled region as its own.
+    const shaped = row?.[1] === "fill" ? row?.[5] : row?.[1] === "part" ? row?.[3] : null;
+    if (row?.[1] === "fill" || row?.[1] === "part") {
+      if (!owner || !Array.isArray(shaped) || shaped.length === 0) continue;
+      const shape = shaped.map((polygon) => list(polygon).map((ring) => list(ring).map((point) => [anchor + across(Number(point?.[0]) - anchor), Number(point?.[1])])));
       bands.push({ fill: true, side: sideOf(owner), shape, filed: fileEdges(shape) });
       continue;
     }

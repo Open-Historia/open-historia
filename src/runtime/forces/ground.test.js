@@ -307,3 +307,49 @@ test("a region cut off from its holder's country, with none of its troops in it,
   assert.equal(run.holders.holder(kit.region(0, 0)), "Borduria");
   assert.ok(TAKE_KM[2] > 0);
 });
+
+test("a war ends with the ground as the troops left it: settled, owned, and read back the same in the next turn", () => {
+  // "make sure things are designed so there can be persistant dynamic borders meaning that a war can end or
+  // territory can be taken without having full ownership of all the land in a region ... so the drawn territory is
+  // ACTUALLY owned by that country and not just a visual thing" (the owner, 2026-11-16).
+  const kit = worldOf({ layout: ["AB"], legend, step: 2, wars: atWar });
+  const id = kit.id(0, 1);
+  const region = kit.region(0, 1);
+  const run = kit.begin();
+  // Aland has taken the western three fifths of Borduria's region.
+  for (const north of [-0.4, -0.2, 0, 0.2, 0.4]) run.ground.claim("Aland", kit.place(0, 1, -0.45, north), kit.place(0, 1, 0.05, north), 30, [region]);
+  const west = kit.place(0, 1, -0.3, 0);
+  const east = kit.place(0, 1, 0.4, 0);
+  assert.equal(run.ground.holderAt(...west), "Aland");
+  assert.equal(run.ground.holderAt(...east), "Borduria");
+  // Peace, and an evening: nothing is given back.
+  run.setWars([]);
+  run.step();
+  assert.equal(run.ground.holderAt(...west), "Aland", "what Aland's troops took is Aland's");
+  assert.equal(run.ground.holderAt(...east), "Borduria", "and what they did not, Borduria's");
+  // Settled: the records follow the most of it, and the rest is kept as a part, traced from the strokes.
+  assert.equal(run.holders.holder(region), "Aland", "the region is Aland's in the records: it holds the most of it");
+  const forces = run.result().forces;
+  assert.ok(forces.claims[id].every((row) => row[1] === "part"), "kept as parts, not strokes");
+  assert.deepEqual(forces.claims[id].map((row) => row[0]), ["Borduria"]);
+  assert.equal(forces.bases[id], "Aland");
+  assert.ok(forces.shares[id].Aland > 0.5 && forces.shares[id].Borduria > 0.2, JSON.stringify(forces.shares[id]));
+  // Another evening changes nothing: settled ground stays as it is.
+  run.step();
+  assert.deepEqual(run.result().forces.claims[id], forces.claims[id]);
+  // The next turn, the world's records as this one left them: the same border.
+  const next = worldOf({ layout: ["AB"], legend, step: 2, control: { [id]: "Aland" } });
+  next.forces = forces;
+  const later = next.begin();
+  for (let day = 0; day < 3; day += 1) later.step();
+  assert.equal(later.ground.holderAt(...east), "Borduria");
+  assert.equal(later.ground.holderAt(...west), "Aland");
+  assert.equal(later.holders.holder(region), "Aland");
+  // And a region handed over whole in the records since (a treaty giving it all back to Borduria): all of it is
+  // Borduria's, and its parts are let go.
+  const given = worldOf({ layout: ["AB"], legend, step: 2 });
+  given.forces = forces;
+  const back = given.begin();
+  assert.equal(back.ground.holderAt(...west), "Borduria");
+  assert.equal(back.ground.has(region), false);
+});
