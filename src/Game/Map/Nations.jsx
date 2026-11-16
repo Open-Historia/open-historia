@@ -57,6 +57,7 @@ import {
   subscribeGroundAreas,
   subscribeGroundWantedIds,
 } from "./frontGround.js";
+import { getForcesGround, subscribeForcesGround } from "./forcesGround.js";
 import { useActiveFeatures } from "../../runtime/gameFeatures.js";
 import { useActiveGameCountry } from "../../runtime/library.js";
 import { buildDiplomaticStanceMap, getDiplomaticOwnerColor } from "../../runtime/diplomaticStance.js";
@@ -1545,6 +1546,12 @@ const WorldMap = ({ isGlobe = false }) => {
       // The regions with ground taken inside them, which the forces engine's own layers draw with the borders
       // round and inside them (ForcesLayers.jsx): the map leaves every border that touches one out of its own.
       const forcesRegions = [...getForcesGroundIds()];
+      // ...and the pieces each holder has of them (forcesGroundShapes.js), for the countries' names to lie on.
+      const forcesParts = getForcesGround().map(({ id, key, shapes }) => ({
+        id,
+        key,
+        parts: (shapes?.fills ?? []).map((fill) => ({ owner: fill.land, polygons: fill.polygons })),
+      }));
       // Nothing on the map, and nothing left out of its borders: nothing to ask.
       if (!areas.length && !forcesRegions.length && !groundAsked) return;
       groundAsked = areas.length > 0 || forcesRegions.length > 0;
@@ -1555,6 +1562,7 @@ const WorldMap = ({ isGlobe = false }) => {
         geometryEpoch,
         areas: areas.map(({ key, bounds, members, sides, touched, grid }) => ({ key, bounds, members, sides, touched, grid })),
         forcesRegions,
+        forcesParts,
         known: [...groundMeshes.keys()],
         force: force === true,
       });
@@ -1659,6 +1667,15 @@ const WorldMap = ({ isGlobe = false }) => {
         }
         const patch = result.boundaryPatch;
         if (patch && (patch.removeAll || (patch.removeIds?.length ?? 0) + (patch.upsert?.length ?? 0) > 0)) updateBoundarySourceFromPatch(patch);
+        // The countries' names, where the ground the troops have taken has moved them.
+        if (result.labels?.labelData?.features) {
+          setPolityLabelCollections({
+            ...EMPTY_POLITY_LABEL_COLLECTIONS,
+            ...result.labels,
+            curvedLabelData: EMPTY_FEATURE_COLLECTION,
+            glyphLabelData: EMPTY_FEATURE_COLLECTION,
+          });
+        }
         const kept = new Map();
         const meshes = [];
         for (const area of Array.isArray(result.areas) ? result.areas : []) {
@@ -1977,6 +1994,8 @@ const WorldMap = ({ isGlobe = false }) => {
     battlefieldGroundRequestRef.current?.();
     groupAreaRequestRef.current?.();
   }), []);
+  // ...and as their ground is drawn again: the countries' names follow it.
+  useEffect(() => subscribeForcesGround(() => battlefieldGroundRequestRef.current?.()), []);
 
   // The fills hidden: the sweep's regions and the ground's, written together.
   // The battlefields are told which of theirs are hidden, and draw a
