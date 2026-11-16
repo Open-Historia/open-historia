@@ -260,6 +260,7 @@ import { marchStoryCapturers } from "./storyMarch.js";
 import { countryClaimWithdrawals } from "./claimsByCountry.js";
 import { describeUndeployedPost, isMilitaryPost, postWantsFormation } from "./militaryPosts.js";
 import { findUnitByRef, newestTwinByRef, readNameRef, stripKindTags } from "./nameRefs.js";
+import { divisionOf, markHandedParts, partOf } from "../../runtime/dividedRegions.js";
 import { areaRegionsFor, buildAreaIndex, findArea, readAreaName } from "./namedAreas.js";
 import { EVENT_PLACES_RULE, findEventPlace, findEventPlaces, placesAsWritten, readEventPlace } from "./eventPlaces.js";
 import { normalizeEventPlaces } from "../../runtime/eventPlaces.js";
@@ -2086,6 +2087,35 @@ const buildPlacementGazetteer = (context, world) => {
       || normalizeString(countryGidFromIdentity(row.owner)).toUpperCase() === want.iso3
       || baseIso3(row) === want.iso3 ? 1 : 0;
   };
+  // Regions held in parts (runtime/dividedRegions.js: where a war or a peace left the border inside one): each
+  // holder's part is its own land. "region: Ohio, country: Canada" is Canada's part of Ohio, and a thing put in it
+  // stands at one of the places the engine marked deep inside Canada's ground there; a region said without a
+  // country, or with one that holds none of it, is the part of the polity placing it, else of its holder in the
+  // records.
+  const divisions = new Map();
+  const divisionAt = (region) => {
+    const id = normalizeString(region?.id);
+    if (!id) return null;
+    if (!divisions.has(id)) divisions.set(id, divisionOf(world, id, normalizeString(world?.groupAreas?.[id]) || normalizeString(region.owner)));
+    return divisions.get(id);
+  };
+  const samePart = (one, other) => fold(context.resolveOwner(one) || one) === fold(context.resolveOwner(other) || other);
+  const asPart = (thing, ...names) => {
+    if (thing?.kind !== "region" || !thing.region) return thing;
+    const division = divisionAt(thing.region);
+    if (!division) return thing;
+    const part = [...names, thing.region.owner].map((name) => partOf(division, normalizeString(name), samePart)).find(Boolean);
+    return part && part.spots.length ? { ...thing, part: part.name, points: part.spots } : thing;
+  };
+  // Of a region held in parts, the places deep inside one holder's part (else its holder's in the records): for an
+  // operation that names its region by the map's key (placement.js resolveRegionPlacement). null for a region one
+  // holder has all of.
+  const partPoints = (regionId, name = "") => {
+    const row = withGeometry.find((candidate) => normalizeString(candidate.id) === normalizeString(regionId));
+    const thing = row ? asPart({ kind: "region", name: row.name, region: asRegion(row) }, name) : null;
+    return thing?.points ?? null;
+  };
+
   // Every lookup here is EXACT: a name as the map spells it, or one of its
   // aliases, folded only for case, accents, spacing and punctuation
   // (regionMatch.js foldRegionKey). Nothing is found by a near miss, a word
@@ -2108,8 +2138,9 @@ const buildPlacementGazetteer = (context, world) => {
     const city = kind === "region" ? null : best(context.cityRows.filter(named(key)), (entry) => countryRank(context.regionOfCity(entry), want));
     if (city) return { kind: "city", name: city.name, point: city.coordinates };
     if (kind === "city") return null;
-    const region = best(withGeometry.filter(named(key)), (row) => countryRank(row, want));
-    return region ? { kind: "region", name: region.name, region: asRegion(region) } : null;
+    // (A region held in parts is its holders' each: "region: Ohio, country: Canada" is Canada's part.)
+    const region = best(withGeometry.filter(named(key)), (row) => countryRank(row, want) || (want.label && partOf(divisionAt(row), want.label, samePart) ? 2 : 0));
+    return region ? asPart({ kind: "region", name: region.name, region: asRegion(region) }, want.label) : null;
   };
   // Every country holding a place of this name, for telling the model to say which.
   // Cached: one payload asks for the same handful of names several times over.
@@ -2181,7 +2212,7 @@ const buildPlacementGazetteer = (context, world) => {
     const owned = owner ? (context.ownerRows.get(owner) ?? []).filter((row) => row.geometry) : [];
     const exact = withGeometry.find(named(key));
     if (owned.length && !(exact && owned.length === 1)) return { kind: "polity", name: owner, regions: owned.map(asRegion) };
-    if (exact) return { kind: "region", name: exact.name, region: asRegion(exact) };
+    if (exact) return asPart({ kind: "region", name: exact.name, region: asRegion(exact) }, countryOf(prefer)?.label ?? "");
     // A territory by its own name: "Greenland" is the eighteen regions of
     // Greenland. Said to be a region, a name that is also a country stays
     // unfound: Georgia the region is never Georgia the country.
@@ -2307,7 +2338,7 @@ const buildPlacementGazetteer = (context, world) => {
     unanswered = false;
     return true;
   };
-  return { find, findRegionId, suggest, sharedName, regionAt, nearestLand, seas, seaPoint, holdsLand, capitalOf, samePolity, worldCities: worldCitiesNamed, worldCitiesArrived };
+  return { find, findRegionId, partPoints, suggest, sharedName, regionAt, nearestLand, seas, seaPoint, holdsLand, capitalOf, samePolity, worldCities: worldCitiesNamed, worldCitiesArrived };
 };
 
 const LAND_UNIT_TYPES = new Set(["infantry", "armor", "artillery", "garrison"]);
@@ -2498,7 +2529,7 @@ const resolvePlacements = async (containers, world, { receipt = null, renderedRe
     // field naming a region of that country: the region (placement.js).
     byPhrase = regionWithinContainer(byPhrase, entry.regionId, gazetteer, { seedText: entry.name }) ?? byPhrase;
     const byRegion = !(byPhrase && !byPhrase.error) && entry.regionId
-      ? resolveRegionPlacement(entry.regionId, gazetteer, { seedText: entry.name })
+      ? resolveRegionPlacement(entry.regionId, gazetteer, { seedText: entry.name, owner: entry.owner })
       : null;
     const resolved = [byPhrase, byRegion].find((attempt) => attempt && !attempt.error) ?? null;
     const givenLng = Number(target[lngKey]); const givenLat = Number(target[latKey]);
@@ -6289,9 +6320,9 @@ const resolveRegionTransfers = async (containers, world, {
   const claimedCountries = new WeakMap();
   const plainRegionRef = (value) => {
     const raw = normalizeString(value);
-    if (!raw || byId.has(raw) || byAliasId.has(raw)) return { text: raw, kind: "", bracket: "" };
+    if (!raw || byId.has(raw) || byAliasId.has(raw)) return { text: raw, kind: "", bracket: "", country: "" };
     const ref = readNameRef(raw);
-    return { text: ref.name, kind: ref.kind, bracket: ref.bracket };
+    return { text: ref.name, kind: ref.kind, bracket: ref.bracket, country: ref.country };
   };
   for (const { impacts } of containers) {
     for (const transfer of normalizeArray(impacts?.regionTransfers)) {
@@ -6300,8 +6331,11 @@ const resolveRegionTransfers = async (containers, world, {
       const name = plainRegionRef(transfer.regionName);
       if (typeof transfer.regionId === "string") transfer.regionId = id.text;
       if (typeof transfer.regionName === "string") transfer.regionName = name.text;
-      const bracket = id.bracket || name.bracket;
+      // "region: Ohio, country: Canada": the country it is in, where two regions share the name; and of a region
+      // held in parts, the holder of the part meant (markDividedParts, once the region is known).
+      const bracket = id.bracket || name.bracket || id.country || name.country;
       if (bracket) bracketHints.set(transfer, bracket);
+      if (id.country || name.country) transfer.__partHolder = id.country || name.country;
       // "country: North Korea" is the whole of that country's land: what
       // wholeCountry says, said the way every other place is said. A contest
       // or a claim's withdrawal is of one region and is left to its name.
@@ -6993,6 +7027,7 @@ const resolveRegionTransfers = async (containers, world, {
 
     impacts.regionTransfers = resolved;
   }
+  markDividedParts(containers, worldState);
 
   // Claims name regions the same way transfers do — an exact id when the model
   // has one, otherwise a plain name — but a claim is never worth a retry or a
@@ -7132,6 +7167,13 @@ const resolveRegionTransfers = async (containers, world, {
     console.info(`[ai] ${entry.path}: founded "${entry.name}" — it received territory without being on the map.`);
   }
   return unresolved;
+};
+
+// Of a region held in parts, which holder's part a hand-over moves (runtime/dividedRegions.js markHandedParts).
+const markDividedParts = (containers, worldState) => {
+  const same = (one, other) => normalizeString(toCountryName(normalizeString(one)) || one).toLowerCase() === normalizeString(toCountryName(normalizeString(other)) || other).toLowerCase();
+  const holderOf = (regionId) => normalizeString(worldState?.groupAreas?.[regionId]) || normalizeString(worldState?.regionOwnershipOverrides?.[regionId]);
+  for (const { impacts } of containers) markHandedParts(normalizeArray(impacts?.regionTransfers), worldState, { holderOf, same });
 };
 
 // regionControlOps use the SAME geography vocabulary and exact-name resolver as

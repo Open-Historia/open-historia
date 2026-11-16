@@ -40,6 +40,7 @@ import { renderRelatedPastEvents } from "./relatedEvents.js";
 import { chatArchiveContext, partitionChats, renderArchivedChats } from "./chatArchive.js";
 import { openConversationId } from "../../runtime/openConversation.js";
 import { leaderOf } from "../../runtime/socialFeed.js";
+import { divisionOf, divisionText, divisionsOf, partOf } from "../../runtime/dividedRegions.js";
 
 const normalizeString = (value) => String(value ?? "").trim();
 const normalizeArray = (value) => (Array.isArray(value) ? value : []);
@@ -1767,13 +1768,50 @@ export const buildPlayerPolityRegionsText = async (bundle, regionCatalog = null,
   const lookup = new Map(regions.map((region) => [region.id, region]));
   const owned = entries
     .filter(([, ownerCode]) => normalizeString(ownerCode).toLowerCase() === playerCode.toLowerCase());
+  // A region held in parts (runtime/dividedRegions.js) with how much of it is the player's, and the parts the
+  // player holds of regions that are others' in the records.
+  const holderOf = (regionId) => normalizeString(world.groupAreas?.[regionId]) || normalizeString(world.regionOwnershipOverrides?.[regionId]);
+  const percentOf = (regionId) => partOf(divisionOf(world, regionId, holderOf(regionId)), playerCode)?.percent ?? null;
   const names = owned
     .slice(0, 24)
-    .map(([regionId]) => lookup.get(regionId)?.name || regionId);
+    .map(([regionId]) => {
+      const percent = percentOf(regionId);
+      return `${lookup.get(regionId)?.name || regionId}${percent !== null ? ` (${percent}%)` : ""}`;
+    });
   // The same suffix the region lists use (regionVocab.js), so a cut list is
   // not read as the whole holding.
   const more = owned.length - names.length;
-  return `${names.join(", ")}${more > 0 ? `, (+${more} more)` : ""}`;
+  const parts = [...divisionsOf(world, holderOf)]
+    .filter(([regionId]) => lookup.has(regionId) && (holderOf(regionId) || normalizeString(lookup.get(regionId).country)).toLowerCase() !== playerCode.toLowerCase())
+    .map(([regionId, division]) => [regionId, partOf(division, playerCode)])
+    .filter(([, part]) => part)
+    .map(([regionId, part]) => `${lookup.get(regionId).name} (${part.percent}%)`);
+  return `${names.join(", ")}${more > 0 ? `, (+${more} more)` : ""}${parts.length ? `; and parts of ${parts.slice(0, 24).join(", ")}${parts.length > 24 ? `, (+${parts.length - 24} more)` : ""}` : ""}`;
+};
+
+// The regions held in parts (runtime/dividedRegions.js), for a prompt: each with how much of it each holder has, in
+// whole percentages, the regions of the powers named in `first` first; and how a part is named. "" where there are
+// none.
+export const DIVIDED_REGIONS_LISTED = 30;
+export const buildDividedRegionsText = (worldLike, regions, { first = [] } = {}) => {
+  const world = normalizeWorldState(worldLike);
+  const lookup = new Map(normalizeArray(regions).map((region) => [region.id, region]));
+  const holderOf = (regionId) => normalizeString(world.groupAreas?.[regionId]) || normalizeString(world.regionOwnershipOverrides?.[regionId]);
+  const divided = [...divisionsOf(world, holderOf)].filter(([regionId]) => lookup.has(regionId));
+  if (divided.length === 0) return "";
+  const wanted = new Set(normalizeArray(first).map((name) => normalizeString(name).toLowerCase()).filter(Boolean));
+  const inFocus = (division) => division.parts.some((part) => wanted.has(part.name.toLowerCase()));
+  const ordered = [...divided.filter(([, division]) => inFocus(division)), ...divided.filter(([, division]) => !inFocus(division))];
+  const lines = ordered.slice(0, DIVIDED_REGIONS_LISTED).map(([regionId, division]) => `- ${divisionText(lookup.get(regionId)?.name || regionId, division)}`);
+  const [regionId, example] = ordered[0];
+  const exampleName = lookup.get(regionId)?.name || regionId;
+  const minor = example.parts[example.parts.length - 1];
+  return [
+    "Regions held in parts (each holder's part is its own land, the border running inside the region where a war or a peace left it):",
+    ...lines,
+    ...(ordered.length > DIVIDED_REGIONS_LISTED ? [`(+${ordered.length - DIVIDED_REGIONS_LISTED} more regions held in parts)`] : []),
+    `A part is said as its region with its holder: "region: ${exampleName}, country: ${minor.name}" is ${minor.name}'s ${minor.percent}% of ${exampleName}. A unit, a structure or an event placed there stands in that part, and a regionControlOps or regionTransfers entry naming it hands over that part alone, the rest of the region staying with its holders. Said without a holder, the region is the part of the country placing a thing there, else of the first holder listed.`,
+  ].join("\n");
 };
 
 // What a prompt calls a region its record keys by id (an event's impact notes,
@@ -2308,6 +2346,7 @@ const buildTieredWorldSummary = async (bundle, world, regions, { regionListsViaT
     ? await regionBordersOfThisMap()
     : null;
   const unruledBorders = buildUnruledBordersText(regionRows, world.regionOwnershipOverrides, { waterTypes, touching, firstOwners: inView });
+  const dividedRegions = buildDividedRegionsText(world, regions, { first: [...inView] });
 
   // A polity's code, its other names and its lore: the lore is in the cached
   // opening (buildPolityLoreReference) unless it moved since; a code that is
@@ -2381,6 +2420,7 @@ const buildTieredWorldSummary = async (bundle, world, regions, { regionListsViaT
     ...(regionListsViaTools ? [] : ["", unlisted > 0
       ? `A region named nowhere in this description is held by the power it belongs to on the scenario's map, unless it is one of the ${unlisted} changed regions left out of the territorial changes above.`
       : "A region named nowhere in this description is held by the power it belongs to on the scenario's map: every region that changed hands is among the territorial changes above."]),
+    ...(dividedRegions ? ["", dividedRegions] : []),
     ...(unruledBorders ? ["", unruledBorders] : []),
     ...(politySummary
       ? ["", "Polity codes and other names for the powers in view, and any lore written since the [Polity Lore] above:", politySummary]
@@ -2530,6 +2570,7 @@ export const buildWorldSummary = async (bundle, regionCatalog = null, {
   // The map's shapes say which regions share a border, the sea's among them:
   // wild land across a strait from a power is its neighbour by ship. Worked
   // out only on a map with unruled land.
+  const dividedRegions = buildDividedRegionsText(world, regions, { first: conversation ? [playerName, toCountryName(normalizeString(speakingAs))] : focusCodes });
   let unruledBorders = "";
   if (!conversation) {
     const regionRows = await loadScenarioRegionCatalog().catch(() => null) ?? regions;
@@ -2564,6 +2605,7 @@ export const buildWorldSummary = async (bundle, regionCatalog = null, {
       : "Map ownership (this IS the comma-separated region list referenced above — the "
         + "region vocabulary for regionTransfers):",
     regionOwnershipCatalog,
+    ...(dividedRegions ? ["", dividedRegions] : []),
     ...(unruledBorders ? ["", unruledBorders] : []),
     "",
     "Dynamic polity overrides:",

@@ -51,6 +51,12 @@
 //               is kept with it (`bases`): a region handed over whole in the
 //               records since (a treaty, the story, the editor) is all its new
 //               holder's, and its ground is let go when the world is read
+//   spots       of a region held in parts, a few places deep inside each
+//               holder's ground (`spots`): where a thing put in one holder's
+//               part of it stands (AI/placement.js, runtime/dividedRegions.js)
+//   handing over  the story may hand one holder's ground in a region to
+//               another (`handOver`, director.js): its bands, fills and parts
+//               are the other's from then, the rest of the region as it was
 //   the newest  a place is held by the newest band or fill that holds it,
 //               and where none does by the region's holder in the records.
 //               So ground is retaken by covering it again, and a border
@@ -92,6 +98,8 @@ const TRACE_POINTS = 20000;
 const TRACE_KM_LEAST = 0.6;
 // While a fill is traced, the bands of its region are filed by squares this many kilometres across.
 const FILE_KM = 5;
+// Of a region held in parts, so many places deep inside each holder's ground are written (`spots`).
+export const SPOTS_MOST = 4;
 
 // The ground of a world: its base (who holds each region in the records) with
 // the bands and fills taken on it.
@@ -627,6 +635,116 @@ export const createGround = (atlas, holders, stored = {}) => {
     touch(region);
     return made;
   };
+  // How far each of a region's places (samplesOf) lies from the region's own edge, in kilometres: measured once a
+  // map is played, and kept with the region as its places are.
+  const edgeKm = (region) => {
+    const record = atlas.regions[region];
+    if (record.edgeKm) return record.edgeKm;
+    const places = samplesOf(atlas, region);
+    const out = new Float64Array(places.length / 2);
+    for (let place = 0; place < out.length; place += 1) {
+      const px = places[place * 2];
+      const py = places[place * 2 + 1];
+      let least = Infinity;
+      for (const shape of record.shapes) {
+        for (const { xs, ys } of shape.rings) {
+          for (let at = 0, before = xs.length - 1; at < xs.length; before = at, at += 1) {
+            const km = offStretch(across(px - xs[before]) * record.kx, (py - ys[before]) * record.ky, 0, 0, across(xs[at] - xs[before]) * record.kx, (ys[at] - ys[before]) * record.ky);
+            if (km < least) least = km;
+          }
+        }
+      }
+      out[place] = least;
+    }
+    record.edgeKm = out;
+    return out;
+  };
+  // Of a region held in parts, a few of its places deep inside each holder's ground: Map of a holder as it is
+  // compared -> { owner, spots: [[lng, lat], ...] }, or null for a region one holder has all of. The first is the
+  // deepest: the furthest from the region's edge and from the places the others hold (the border between lies
+  // half way to those). Then, of its places at least half as deep, each the furthest from those already chosen.
+  // Measured again only when its ground has changed.
+  const spotsMade = new Map();
+  const spotsOf = (region) => {
+    if (!lists.has(region)) return null;
+    const { version, base, names } = measure(region);
+    const kept = spotsMade.get(region);
+    if (kept && kept.version === version && kept.base === base) return kept.made;
+    const places = samplesOf(atlas, region);
+    const record = atlas.regions[region];
+    const edge = edgeKm(region);
+    const held = new Map();
+    for (let place = 0; place < names.length; place += 1) {
+      const key = nameKey(names[place]);
+      const entry = held.get(key) ?? held.set(key, { owner: names[place], places: [] }).get(key);
+      entry.places.push(place);
+    }
+    let made = null;
+    if (held.size > 1) {
+      made = new Map();
+      const apart = (one, other) => {
+        const dx = across(places[one * 2] - places[other * 2]) * record.kx;
+        const dy = (places[one * 2 + 1] - places[other * 2 + 1]) * record.ky;
+        return dx * dx + dy * dy;
+      };
+      for (const [key, { owner, places: mine }] of held) {
+        // How deep each of its places lies, squared.
+        const deep = mine.map((place) => {
+          let least = edge[place] * edge[place];
+          for (let other = 0; other < names.length; other += 1) {
+            if (nameKey(names[other]) === key) continue;
+            const half = apart(place, other) / 4;
+            if (half < least) least = half;
+          }
+          return least;
+        });
+        let first = 0;
+        for (let at = 1; at < mine.length; at += 1) if (deep[at] > deep[first]) first = at;
+        const chosen = [mine[first]];
+        const deepEnough = mine.filter((place, at) => deep[at] * 4 >= deep[first]);
+        while (chosen.length < SPOTS_MOST) {
+          let best = -1;
+          let bestKm = 0;
+          for (const place of deepEnough) {
+            let least = Infinity;
+            for (const already of chosen) least = Math.min(least, apart(place, already));
+            if (least > bestKm) {
+              bestKm = least;
+              best = place;
+            }
+          }
+          if (best < 0) break;
+          chosen.push(best);
+        }
+        made.set(key, { owner, spots: chosen.map((place) => [round(places[place * 2], 1e4), round(places[place * 2 + 1], 1e4)]) });
+      }
+    }
+    spotsMade.set(region, { version, base, made });
+    return made;
+  };
+  // One holder's ground in a region handed to another (the story: director.js): its bands, fills and parts are the
+  // other's from now on, and what a fill was taken from it was taken from the other. The rest of the region is as
+  // it was. (Handed to the region's holder in the records, it is that holder's as the rest of the region is.)
+  const handOver = (region, from, to) => {
+    const records = lists.get(region);
+    const fromKey = nameKey(from);
+    const name = clean(to);
+    if (!records || !fromKey || !name) return;
+    const toKey = nameKey(name);
+    for (const record of records) {
+      if (record.key === fromKey) {
+        record.o = name;
+        record.key = toKey;
+      }
+      if (record.fill && record.from.has(fromKey)) {
+        record.from.delete(fromKey);
+        record.from.add(toKey);
+        record.fromNames = [...new Set(record.fromNames.map((other) => (nameKey(other) === fromKey ? name : other)))];
+      }
+    }
+    marked.delete(region);
+    touch(region);
+  };
   // A band, fill or part as a world keeps it.
   const rowOf = (record) => (record.part
     ? [record.o, PART, record.t, record.shape]
@@ -671,6 +789,20 @@ export const createGround = (atlas, holders, stored = {}) => {
     claim,
     fill,
     trace,
+    handOver,
+    // Of each region held in parts, a few places deep inside each holder's ground (spotsOf), as a world keeps them:
+    // { regionId: { holder: [[lng, lat], ...] } }.
+    spots: () => {
+      const out = {};
+      for (const region of [...lists.keys()].sort((a, b) => a - b)) {
+        const made = spotsOf(region);
+        if (!made) continue;
+        const each = {};
+        for (const { owner, spots } of made.values()) if (owner) each[owner] = spots;
+        if (Object.keys(each).length > 1) out[atlas.regions[region].id] = each;
+      }
+      return out;
+    },
     // A region settled (taking.js settleRegion): its bands and fills let go, and in their place what each holder but
     // its holder in the records holds of it, a part each ([{ owner, shape }], shapes as `trace` gives them). With
     // none, all of it is its holder's.

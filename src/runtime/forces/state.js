@@ -33,6 +33,9 @@
 //     shares      { regionId: { holder: share } }: how much of each region with
 //                 claims each holds, written with them: what the rest of the
 //                 game reads who owns how much of a divided region from
+//     spots       { regionId: { holder: [[lng, lat], ...] } }: of a region held
+//                 in parts, a few places deep inside each holder's ground,
+//                 where a thing put in that holder's part stands
 //     callups     [{ owner, since, want, raised }]: formations a country is calling
 //                 up, since when, how many in all and how many have come
 //     mustered    [name, ...]: who has been given the army it keeps in peace
@@ -151,7 +154,7 @@ const read = (forces) => {
   return forces;
 };
 
-export const emptyForces = () => read({ v: FORCES_VERSION, next: 1, formations: [], armies: [], orders: [], lines: {}, clock: 0, claims: {}, bases: {}, shares: {}, callups: [], mustered: [], filled: [] });
+export const emptyForces = () => read({ v: FORCES_VERSION, next: 1, formations: [], armies: [], orders: [], lines: {}, clock: 0, claims: {}, bases: {}, shares: {}, spots: {}, callups: [], mustered: [], filled: [] });
 
 export const formationRecord = (value) => {
   if (!isRecord(value)) return null;
@@ -354,6 +357,23 @@ const sharesOf = (value, claims) => {
   return out;
 };
 
+const SPOTS_MOST = 4;
+const spotsOf = (value, claims) => {
+  const out = {};
+  for (const [region, split] of Object.entries(isRecord(value) ? value : {})) {
+    const id = clean(region);
+    if (!id || !claims[id] || !isRecord(split)) continue;
+    const each = {};
+    for (const [name, spots] of Object.entries(split).slice(0, SHARES_HOLDERS_MOST)) {
+      const holder = clean(name);
+      const kept = list(spots).filter((spot) => Array.isArray(spot) && spot.length === 2 && spot.every(Number.isFinite)).slice(0, SPOTS_MOST).map(([lng, lat]) => [round(lng, 1e4), round(lat, 1e4)]);
+      if (holder && kept.length > 0) each[holder] = kept;
+    }
+    if (Object.keys(each).length > 1) out[id] = each;
+  }
+  return out;
+};
+
 const callupsOf = (value) => {
   const out = [];
   const seen = new Set();
@@ -449,7 +469,7 @@ export const normalizeForces = (value) => {
     if (Number.isFinite(number) && number >= next) next = number + 1;
   }
   const claims = claimsOf(value.claims);
-  return read({ v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), clock: Math.round(numberIn(value.clock, 0, 1e7, 0)), claims, bases: basesOf(value.bases, claims), shares: sharesOf(value.shares, claims), callups: callupsOf(value.callups), mustered: musteredOf(value.mustered), filled: filledOf(value.filled) });
+  return read({ v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), clock: Math.round(numberIn(value.clock, 0, 1e7, 0)), claims, bases: basesOf(value.bases, claims), shares: sharesOf(value.shares, claims), spots: spotsOf(value.spots, claims), callups: callupsOf(value.callups), mustered: musteredOf(value.mustered), filled: filledOf(value.filled) });
 };
 
 // A new id of a kind ("f" a formation, "a" an army, "o" an order), and the forces with the number spent.
@@ -552,6 +572,11 @@ export const renameInForces = (forces, from, to) => {
     shares[region] = {};
     for (const [holder, share] of Object.entries(split)) shares[region][is(holder) ? name : holder] = (shares[region][is(holder) ? name : holder] ?? 0) + share;
   }
+  const spots = {};
+  for (const [region, split] of Object.entries(all.spots)) {
+    spots[region] = {};
+    for (const [holder, points] of Object.entries(split)) spots[region][is(holder) ? name : holder] = [...(spots[region][is(holder) ? name : holder] ?? []), ...points];
+  }
   for (const [region, bands] of Object.entries(all.claims)) {
     claims[region] = bands.map((band) => {
       const owned = is(band[0]) ? [name, ...band.slice(1)] : band;
@@ -568,6 +593,7 @@ export const renameInForces = (forces, from, to) => {
     claims,
     bases,
     shares,
+    spots,
     mustered: musteredOf(all.mustered.map((entry) => (is(entry) ? name : entry))),
     filled: all.filled.map((entry) => swap(swap(entry, "from"), "to")),
   });

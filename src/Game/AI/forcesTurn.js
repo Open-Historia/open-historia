@@ -111,13 +111,13 @@ export const forcesMoments = ({ events = [], warsBefore = [], warsAfter = null, 
       if (op?.by === FORCES_MARK || fold(op?.op) !== "control" || !clean(op?.toCode)) continue;
       if (op?.wholeCountry === true) {
         if (clean(op?.fromCode)) moments.push({ day, script: { from: clean(op.fromCode), land: clean(op.toCode) } });
-      } else if (clean(op?.regionId)) moments.push({ day, script: { regionId: clean(op.regionId), land: clean(op.toCode) } });
+      } else if (clean(op?.regionId)) moments.push({ day, script: { regionId: clean(op.regionId), land: clean(op.toCode), ...(clean(op?.heldBy) ? { heldBy: clean(op.heldBy) } : {}) } });
     }
     for (const transfer of list(impacts.regionTransfers)) {
       if (!clean(transfer?.toCode)) continue;
       if (transfer?.wholeCountry === true) {
         if (clean(transfer?.fromCode)) moments.push({ day, script: { from: clean(transfer.fromCode), land: clean(transfer.toCode) } });
-      } else if (clean(transfer?.regionId)) moments.push({ day, script: { regionId: clean(transfer.regionId), land: clean(transfer.toCode) } });
+      } else if (clean(transfer?.regionId)) moments.push({ day, script: { regionId: clean(transfer.regionId), land: clean(transfer.toCode), ...(clean(transfer?.heldBy) ? { heldBy: clean(transfer.heldBy) } : {}) } });
     }
     for (const raw of list(impacts.groupOps)) {
       const op = raw?.by === FORCES_MARK ? null : normalizeGroupOp(raw);

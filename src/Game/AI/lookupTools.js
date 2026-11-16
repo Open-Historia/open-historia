@@ -15,6 +15,7 @@
 
 import { containsWords, editDistance, foldRegionKey, matchRegionName, nearestRegionNames, spellingDistance } from "./regionMatch.js";
 import { readNameRef, regionNamer } from "./nameRefs.js";
+import { divisionOf } from "../../runtime/dividedRegions.js";
 import { baseCountryOf, buildAreaIndex, findArea, splitTerritories } from "./namedAreas.js";
 import { eventPartyNames } from "./eventParties.js";
 import { readEventPlace } from "./eventPlaces.js";
@@ -691,7 +692,7 @@ const regionOfRef = (context, written, ownerHint = "") => {
   const named = context.rows.filter((row) => foldRegionKey(row.name) === key || row.aliases.some((alias) => foldRegionKey(alias) === key));
   if (named.length === 1) return { row: named[0] };
   if (named.length > 1) {
-    for (const hint of [ref.bracket, ownerHint].map(clean).filter(Boolean)) {
+    for (const hint of [ref.bracket, ref.country, ownerHint].map(clean).filter(Boolean)) {
       const owner = context.resolveOwner(hint) || hint;
       const held = named.filter((row) => clean(row.owner).toLowerCase() === clean(owner).toLowerCase());
       if (held.length === 1) return { row: held[0] };
@@ -1214,8 +1215,11 @@ export const executeLookup = (context, name, args = {}) => {
     case "region_info": {
       const { row, error: unknownRegion } = regionOfRef(context, a.region ?? a.regionId ?? a.name, a.owner);
       if (!row) return { error: unknownRegion };
+      // Held in parts (runtime/dividedRegions.js): each holder's share, in whole percentages.
+      const division = divisionOf(context.world ?? {}, row.id, clean(context.world?.groupAreas?.[row.id]) || row.owner);
       return {
         ...regionBrief(row),
+        ...(division ? { heldInParts: division.parts.map((part) => `${part.name} ${part.percent}%`).join(", ") } : {}),
         sovereign: row.sovereign || row.owner || "unowned",
         claimants: array(context.claimants[row.id]).map(clean).filter(Boolean),
         ...groupOf(context, row.id),

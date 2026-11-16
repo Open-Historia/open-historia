@@ -361,8 +361,9 @@ export const createForcesRun = (input = {}) => {
     run.relations = relationsOf({ wars, access: input.access, kinOf: input.kinOf });
     run.networksStale = true;
   };
-  // Ground the story itself moved (an annexation, a treaty): it is so from this day.
-  run.setHolder = (regionId, { land, group } = {}) => {
+  // Ground the story itself moved (an annexation, a treaty): it is so from this day. (`keep`: the ground others hold
+  // in it stays theirs: one holder's part of a region was handed over, not the region: director.js.)
+  run.setHolder = (regionId, { land, group, keep = false } = {}) => {
     const region = atlas.indexOf.get(clean(regionId));
     if (region === undefined) return;
     const before = run.holders.holder(region);
@@ -372,7 +373,7 @@ export const createForcesRun = (input = {}) => {
     // (Handed over, not fought for: where it goes to one who was beside its old holder the line stands.)
     if (!run.relations.together(before, run.holders.holder(region))) run.level[region] = 0;
     // (The records say whose it is now: what troops had taken of it is let go.)
-    run.ground.drop(region);
+    if (!keep) run.ground.drop(region);
     run.ground.touch(region);
     run.cutOff.delete(region);
     run.networksStale = true;
@@ -623,6 +624,7 @@ export const createForcesRun = (input = {}) => {
       claims: kept.claims,
       bases: kept.bases,
       shares: kept.shares,
+      spots: run.ground.spots(),
       callups: run.callups.map(({ began: _began, ...callup }) => callup),
       filled: run.filled,
     });

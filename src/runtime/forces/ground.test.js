@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { samplesOf } from "./atlas.js";
 import { CONTACT_KM, FINISH_SHARE, LINE_GAP, MOP_UP_DAYS, STOCK_DAYS, TAKE_KM } from "./constants.js";
 import { kmBetween } from "./globe.js";
-import { createGround } from "./ground.js";
+import { SPOTS_MOST, createGround } from "./ground.js";
 import { holdersOf } from "./parties.js";
 import { war, worldOf } from "./testKit.js";
 
@@ -352,4 +352,69 @@ test("a war ends with the ground as the troops left it: settled, owned, and read
   const back = given.begin();
   assert.equal(back.ground.holderAt(...west), "Borduria");
   assert.equal(back.ground.has(region), false);
+});
+
+// "regions with dual ownership ... told whole number percentages like Ohio 64% United states 36% Canada and then the
+// placement of things and everything" (the owner, 2026-11-16): of a region held in parts the engine marks a few
+// places deep inside each holder's ground, where a thing put in that part stands (runtime/dividedRegions.js).
+test("a region held in parts has places marked deep inside each holder's ground", () => {
+  const kit = worldOf({ layout: ["AB"], legend, step: 2, wars: atWar });
+  const id = kit.id(0, 1);
+  const region = kit.region(0, 1);
+  const run = kit.begin();
+  for (const north of [-0.4, -0.2, 0, 0.2, 0.4]) run.ground.claim("Aland", kit.place(0, 1, -0.45, north), kit.place(0, 1, 0.05, north), 30, [region]);
+  const spots = run.ground.spots();
+  assert.deepEqual(Object.keys(spots[id]).sort(), ["Aland", "Borduria"]);
+  for (const [holder, points] of Object.entries(spots[id])) {
+    assert.ok(points.length >= 2 && points.length <= SPOTS_MOST, `${holder}: ${points.length}`);
+    for (const point of points) assert.equal(run.ground.holderAt(point[0], point[1], region), holder, `${holder} ${point}`);
+    assert.equal(new Set(points.map((point) => point.join())).size, points.length, "spread, never twice the same place");
+  }
+  // The deepest first: Aland's first is further from Borduria's ground than its others.
+  const fromBorder = (point) => Math.abs(point[0] - kit.place(0, 1, 0.05, 0)[0]);
+  assert.ok(spots[id].Aland.slice(1).every((point) => fromBorder(spots[id].Aland[0]) >= fromBorder(point) - 0.25), JSON.stringify(spots[id].Aland));
+  // Written with the forces; a region one holder has all of has none.
+  assert.deepEqual(run.result().forces.spots[id], spots[id]);
+  assert.equal(spots[kit.id(0, 0)], undefined);
+});
+
+// The story hands one holder's part of a region to another (director.js, a `heldBy` line of the script): that part
+// is the other's on the date, and the rest of the region stays as it was.
+test("the story hands one holder's part of a region to another, and the rest stays as it was", () => {
+  const settledKit = () => {
+    const kit = worldOf({ layout: ["ABN"], legend, step: 2 });
+    const run = kit.begin();
+    for (const north of [-0.4, -0.2, 0, 0.2, 0.4]) run.ground.claim("Aland", kit.place(0, 1, -0.45, north), kit.place(0, 1, 0.05, north), 30, [kit.region(0, 1)]);
+    run.step();
+    return { kit, forces: run.result().forces };
+  };
+  const { kit, forces } = settledKit();
+  const id = kit.id(0, 1);
+  const region = kit.region(0, 1);
+  const west = kit.place(0, 1, -0.3, 0);
+  const east = kit.place(0, 1, 0.4, 0);
+  assert.equal(forces.bases[id], "Aland", "settled at peace: the records follow the most of it");
+  // Borduria's part (not the region's holder in the records) to Neutralia on the second day.
+  const again = worldOf({ layout: ["ABN"], legend, step: 2, control: { [id]: "Aland" } });
+  again.forces = forces;
+  const run = again.begin({ script: [{ day: 2, regionId: id, land: "Neutralia", heldBy: "Borduria" }] });
+  run.step();
+  assert.equal(run.ground.holderAt(...east, region), "Borduria", "not before its date");
+  run.step();
+  run.step();
+  assert.equal(run.ground.holderAt(...east, region), "Neutralia");
+  assert.equal(run.ground.holderAt(...west, region), "Aland", "the rest of the region as it was");
+  assert.equal(run.holders.holder(region), "Aland", "and the records with it");
+  assert.equal(run.flips.length, 0);
+  // Aland's part, which is the region's in the records, to Neutralia: the records follow, and Borduria keeps its part.
+  const third = worldOf({ layout: ["ABN"], legend, step: 2, control: { [id]: "Aland" } });
+  third.forces = forces;
+  const other = third.begin({ script: [{ day: 1, regionId: id, land: "Neutralia", heldBy: "Aland" }] });
+  other.step();
+  other.step();
+  assert.equal(other.holders.holder(region), "Neutralia");
+  assert.equal(other.ground.holderAt(...west, region), "Neutralia");
+  assert.equal(other.ground.holderAt(...east, region), "Borduria", "Borduria's part stays Borduria's");
+  const shares = other.result().forces.shares[id];
+  assert.ok(shares.Neutralia > 0.5 && shares.Borduria > 0.2, JSON.stringify(shares));
 });

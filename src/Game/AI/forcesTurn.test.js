@@ -166,4 +166,7 @@ test("what the story says is to be so is made to happen: a region it puts in a c
   // All the land of a country in one entry of the story.
   const whole = forcesMoments({ events: [{ date: "1941-06-30", impacts: { regionControlOps: [{ op: "control", regionId: "Borduria", fromCode: "Borduria", toCode: "Aland", wholeCountry: true }] } }], fromDate: "1941-06-22", days: 30, dayOf: () => 8 });
   assert.deepEqual(whole, [{ day: 8, script: { from: "Borduria", land: "Aland" } }]);
+  // One holder's part of a region held in parts (runtime/dividedRegions.js): that part, to the taker, on the date.
+  const part = forcesMoments({ events: [{ date: "1941-06-30", impacts: { regionControlOps: [{ op: "control", regionId: kit.id(0, 1), fromCode: "Borduria", toCode: "Aland", heldBy: "Borduria" }], regionTransfers: [{ regionId: kit.id(0, 2), fromCode: "Borduria", toCode: "Aland", heldBy: "Borduria" }] } }], fromDate: "1941-06-22", days: 30, dayOf: () => 8 });
+  assert.deepEqual(part, [{ day: 8, script: { regionId: kit.id(0, 1), land: "Aland", heldBy: "Borduria" } }, { day: 8, script: { regionId: kit.id(0, 2), land: "Aland", heldBy: "Borduria" } }]);
 });

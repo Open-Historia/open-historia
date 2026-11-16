@@ -24,6 +24,7 @@ import { clampAnchoredCardTop, isSameRegionSelection, regionControlStatus, useCa
 import { regionInfoFor } from "./regionInfo.js";
 import { getWorldPlaceIndex } from "../../runtime/placeSearch.js";
 import { resolveRegionName } from "../../runtime/regionNameFixes.js";
+import { divisionOf } from "../../runtime/dividedRegions.js";
 
 let _setSelection = null;
 let _currentSelection = null;
@@ -666,19 +667,12 @@ const RegionPopup = () => {
         claimants,
         displayName: displayPolity,
     });
-    // A region a war divided: who holds how much of it (world.forces.shares, the forces engine's own count:
-    // runtime/forces/ground.js), as long as it is held over the holder its pieces were laid over. The ground is
-    // owned, not only drawn.
-    const divided = (() => {
-        if (!regionId) return [];
-        const split = worldState?.forces?.shares?.[regionId];
-        const base = worldState?.forces?.bases?.[regionId];
-        const holderNow = String(territoryState.groupAreas?.[regionId] || controllerCode || "").trim().toLowerCase();
-        if (!split || typeof split !== "object" || (typeof base === "string" && base.trim().toLowerCase() !== holderNow)) return [];
-        return Object.entries(split)
-            .filter(([, share]) => Number(share) > 0)
-            .sort((one, other) => Number(other[1]) - Number(one[1]));
-    })();
+    // A region held in parts: who holds how much of it, in the whole percentages the model is told too
+    // (runtime/dividedRegions.js, from the forces engine's own count), as long as it is held over the holder its
+    // ground was laid over. The ground is owned, not only drawn.
+    const divided = regionId
+        ? divisionOf(worldState, regionId, String(territoryState.groupAreas?.[regionId] || controllerCode || ""))?.parts ?? []
+        : [];
     // header stays on the current administrator/controller. legal title goes below.
     const displayCountry = isUnclaimed ? "Unclaimed Territory" : displayPolity(controllerCode);
     // The same summary the country panel shows (runtime/puppets.js), and for an
@@ -939,7 +933,7 @@ const RegionPopup = () => {
                 <>
                 <span style={{ color: "rgba(255,255,255,0.42)" }}>Divided</span>
                 <span style={{ color: "rgba(255,255,255,0.84)", wordBreak: "break-word" }}>
-                {divided.map(([name, share]) => `${displayPolity(name)} ${Math.max(1, Math.round(Number(share) * 100))}%`).join(", ")}
+                {divided.map((part) => `${displayPolity(part.name)} ${part.percent}%`).join(", ")}
                 </span>
                 </>
             )}

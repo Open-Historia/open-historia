@@ -42,6 +42,7 @@
 
 import { TREATY_BROKEN_REPUTATION, agreementsWithout, callsForTurn, defendersOf, honoursCall, normalizeCallsToArms, reputationAfterBreaking } from "../../runtime/alliances.js";
 import { diffGameDays } from "../../runtime/gameDates.js";
+import { sharesHeld } from "../../runtime/dividedRegions.js";
 import { applyCountryStatPatchToWorld, applyEventImpactsToWorld } from "../../runtime/gameState.js";
 import {
   TERRITORY_AS_HELD,
@@ -89,24 +90,27 @@ const settleable = (war) => ["active", "ceasefire"].includes(fold(war?.status ||
 // in lower case to the count. Right for a map whose every region the world
 // lists (a hand-drawn one); the turn counts them from the map itself
 // (frontApply.js regionHoldingsOf).
+// A region held in parts (world.forces.shares, the forces engine's: runtime/dividedRegions.js), as long as it stands:
+// { holder: share }, or {} for one held whole.
+const splitOf = (world, regionId) => record(sharesHeld(world, regionId, clean(world?.groupAreas?.[regionId]) || clean(world?.regionOwnershipOverrides?.[regionId])));
+
 export const regionHoldingsFromWorld = (world) => {
   const held = new Map();
-  // A region divided by a war (world.forces.shares, the forces engine's: runtime/forces/ground.js) counts for each
-  // of its holders as much of it as each holds: a country holding parts of regions holds land.
-  const shared = record(world?.forces?.shares);
+  // A region held in parts counts for each of its holders as much of it as each holds: a country holding parts of
+  // regions holds land.
   const add = (name, amount) => {
     const key = fold(name);
     if (key && amount > 0) held.set(key, (held.get(key) ?? 0) + amount);
   };
   const ownership = record(world?.regionOwnershipOverrides);
   for (const [regionId, holder] of Object.entries(ownership)) {
-    const split = record(shared[regionId]);
+    const split = splitOf(world, regionId);
     if (Object.keys(split).length > 0) for (const [name, share] of Object.entries(split)) add(name, Number(share));
     else add(holder, 1);
   }
-  for (const [regionId, split] of Object.entries(shared)) {
+  for (const regionId of Object.keys(record(world?.forces?.shares))) {
     if (regionId in ownership) continue;
-    for (const [name, share] of Object.entries(record(split))) add(name, Number(share));
+    for (const [name, share] of Object.entries(splitOf(world, regionId))) add(name, Number(share));
   }
   // (`complete` where the world lists every region: a country it gives none holds no land at all.)
   return world?.customRegions === true ? Object.assign(held, { complete: true }) : held;
@@ -121,20 +125,19 @@ export const groundReader = (world, held = null) => {
   const holdings = held instanceof Map ? held : regionHoldingsFromWorld(world);
   const ownership = record(world?.regionOwnershipOverrides);
   const sovereignty = record(world?.regionSovereigntyOverrides);
-  const shared = record(world?.forces?.shares);
-  // [lawful owner, holder, how much]: a region held whole by another than its lawful owner, or of a divided one
-  // (world.forces.shares) what each but its lawful owner holds of it.
+  // [lawful owner, holder, how much]: a region held whole by another than its lawful owner, or of one held in parts
+  // what each but its lawful owner holds of it.
   const occupied = [];
   for (const [regionId, sovereign] of Object.entries(sovereignty)) {
-    if (Object.keys(record(shared[regionId])).length > 0) continue;
+    if (Object.keys(splitOf(world, regionId)).length > 0) continue;
     const lawful = fold(sovereign);
     const holder = fold(ownership[regionId]);
     if (lawful && holder && lawful !== holder) occupied.push([lawful, holder, 1]);
   }
-  for (const [regionId, split] of Object.entries(shared)) {
+  for (const regionId of Object.keys(record(world?.forces?.shares))) {
     const lawful = fold(sovereignty[regionId] ?? ownership[regionId]);
     if (!lawful) continue;
-    for (const [name, share] of Object.entries(record(split))) {
+    for (const [name, share] of Object.entries(splitOf(world, regionId))) {
       const holder = fold(name);
       if (holder && holder !== lawful && Number(share) > 0) occupied.push([lawful, holder, Number(share)]);
     }

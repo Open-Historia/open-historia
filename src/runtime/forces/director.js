@@ -37,6 +37,13 @@
 //                one country's on the sixteenth is not to find it another's on
 //                the twentieth, of the engine's own doing
 //
+// A region held in parts (ground.js) may be spoken of a part at a time: the
+// part one holder has is another's on the date (`heldBy`, the holder whose
+// part it is), and the rest of the region stays as it was. Until then, where
+// the two are at war, the taker's nearest formations are sent to take it as
+// for a region; nothing is kept or settled for the region, which others still
+// hold parts of.
+//
 // What the story does not speak of is left to the engine: the armies fight it
 // out as they are commanded, and the story is told how that went.
 //
@@ -66,10 +73,10 @@ const GIVE_WAY_LOSS = 10;
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 const list = (value) => (Array.isArray(value) ? value : []);
 
-// The script as a run reads it: [{ day, regionId, land }] and [{ day, from, land }] (every region `from`
+// The script as a run reads it: [{ day, regionId, land, heldBy? }] and [{ day, from, land }] (every region `from`
 // holds), the earliest first.
 const readScript = (script) => list(script)
-  .map((entry) => ({ day: Math.max(0, Math.round(Number(entry?.day) || 0)), regionId: clean(entry?.regionId), from: clean(entry?.from), land: clean(entry?.land), done: false }))
+  .map((entry) => ({ day: Math.max(0, Math.round(Number(entry?.day) || 0)), regionId: clean(entry?.regionId), from: clean(entry?.from), land: clean(entry?.land), heldBy: entry?.regionId ? clean(entry?.heldBy) : "", done: false }))
   .filter((entry) => entry.land && (entry.regionId || entry.from))
   .sort((one, other) => one.day - other.day);
 
@@ -146,6 +153,25 @@ export const createDirector = ({ script = [], players = [], settled = [] } = {})
     for (const entry of entries) {
       if (entry.done) continue;
       const regions = regionsOf(entry);
+      if (entry.heldBy) {
+        // One holder's part of a region: on the date it is the taker's, and the rest of the region as it was. Where
+        // it is the part of the region's holder in the records, the records follow and the others keep their parts.
+        if (run.day >= entry.day) {
+          for (const region of regions) {
+            if (nameKey(entry.heldBy) === nameKey(entry.land)) continue;
+            if (!holders.group(region) && nameKey(holders.land(region)) === nameKey(entry.heldBy)) run.setHolder(atlas.regions[region].id, { land: entry.land, keep: true });
+            ground.handOver(region, entry.heldBy, entry.land);
+            run.networksStale = true;
+          }
+          entry.done = true;
+          continue;
+        }
+        const key = `${nameKey(entry.land)}|${entry.day}|${nameKey(entry.heldBy)}`;
+        const group = today.get(key) ?? { key, to: entry.land, day: entry.day, heldBy: entry.heldBy, regions: [] };
+        group.regions.push(...regions);
+        today.set(key, group);
+        continue;
+      }
       if (run.day >= entry.day) {
         for (const region of regions) {
           fallen.push([region, entry.land]);
@@ -176,11 +202,12 @@ export const createDirector = ({ script = [], players = [], settled = [] } = {})
       // What is still to be taken: the regions named that an enemy of the country holds. (One held by somebody
       // it is not at war with waits for its date: that is a handing over, not a campaign.)
       const wanted = group.regions.filter((region) => {
-        const holder = holders.holder(region);
-        return Boolean(holder) && !relations.together(to, holder) && (relations.hostile(to, holder) || relations.hostile(to, holders.land(region)));
+        const holder = group.heldBy || holders.holder(region);
+        return Boolean(holder) && !relations.together(to, holder) && (relations.hostile(to, holder) || (!group.heldBy && relations.hostile(to, holders.land(region))));
       });
       // The regions of its own that are named: kept. Its side's formations standing in them have the story behind them.
-      const kept = new Set(group.regions.filter((region) => relations.together(to, holders.holder(region))));
+      // (Not a part: the rest of the region is others'.)
+      const kept = new Set(group.heldBy ? [] : group.regions.filter((region) => relations.together(to, holders.holder(region))));
       for (const troop of run.troops) {
         if (!troop.gone && kept.has(troop.region) && relations.together(troop.owner, to)) troop.drive = { day, pace: 0 };
       }

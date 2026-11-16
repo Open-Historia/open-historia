@@ -1148,10 +1148,15 @@ const normalizeRegionTransfer = (entry) => {
   // has one, so a transfer written before the field existed round-trips
   // byte-for-byte and reads as it always did.
   const basis = normalizeTerritoryBasis(entry.basis);
+  // Of a region held in parts (runtime/dividedRegions.js), the holder whose part this is: that part moves, not the
+  // region (the forces engine moves it: forces/director.js), and the records move only where it is the part of the
+  // region's holder in them.
+  const heldBy = toCountryName(normalizeOptionalString(entry.heldBy));
 
   return {
     ...(basis ? { basis } : {}),
     fromCode,
+    ...(heldBy ? { heldBy } : {}),
     note: normalizeOptionalString(entry.note || entry.reason),
     regionId,
     regionName: normalizeOptionalString(entry.regionName || entry.name),
@@ -1243,6 +1248,8 @@ const normalizeRegionControlOp = (entry) => {
     const toCode = toCountryName(normalizeOptionalString(entry.toCode || entry.controllerCode || entry.ownerCode));
     if (!fromCode || !toCode || fromCode.toLowerCase() === toCode.toLowerCase()) return null;
     const basis = normalizeTerritoryBasis(entry.basis);
+    // (One holder's part of a region held in parts: normalizeRegionTransfer.)
+    const heldBy = toCountryName(normalizeOptionalString(entry.heldBy));
     return {
       op: "control",
       regionId,
@@ -1251,6 +1258,7 @@ const normalizeRegionControlOp = (entry) => {
       toCode,
       note,
       ...(basis ? { basis } : {}),
+      ...(heldBy ? { heldBy } : {}),
       ...(entry.wholeCountry === true ? { wholeCountry: true } : {}),
       // A change the front engine worked out from where the line stands, not
       // one the model wrote: a turn applied a second time takes these out and
@@ -5740,6 +5748,9 @@ const applyPolityAndTerritoryImpacts = ({
     const regionId = transfer.regionId;
     const toCode = resolveOwner(transfer.toCode) || normalizeOptionalString(transfer.toCode);
     if (!toCode) continue;
+    // A part of a region held in parts that is not its holder's in the records: the ground moves (the forces engine
+    // moved it), the records do not.
+    if (transfer.heldBy && !samePolity(transfer.heldBy, normalizeOptionalString(world.regionOwnershipOverrides[regionId]) || transfer.fromCode)) continue;
     // A receiver the world does not know is founded on the spot (polityFounding.js):
     // territory given to a polity that does not exist yet brings it into being.
     foundPolityIfUnknown(world, colors, toCode);
@@ -5799,6 +5810,9 @@ const applyPolityAndTerritoryImpacts = ({
     if (op.op === "control") {
       const toCode = resolveOwner(op.toCode) || normalizeOptionalString(op.toCode);
       if (!toCode) continue;
+      // A part of a region held in parts that is not its holder's in the records: the ground moves (the forces engine
+      // moved it), the records do not.
+      if (op.heldBy && !samePolity(op.heldBy, currentController)) continue;
       foundPolityIfUnknown(world, colors, toCode);
       world.regionOwnershipOverrides[regionId] = toCode;
       writeRegionSovereign(world, regionId, legalSovereign);
