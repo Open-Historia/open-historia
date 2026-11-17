@@ -49,3 +49,33 @@ test("a hand-over keeps the part it names when its event is read", () => {
   const [plain] = normalizeEvents([event({ regionControlOps: [{ op: "control", regionId: "OHIO", fromCode: "Canada", toCode: "Mexico" }] })]);
   assert.equal("heldBy" in plain.impacts.regionControlOps[0], false, "an entry that names no part reads as it always did");
 });
+
+// A state dissolved (an event's dissolve, or in defeat: runtime/warEndings.js) leaves by one door, dissolvePolity. On
+// the forces engine its formations go with it, and its ground goes as its land went: in a region of its that went to
+// an heir, to that heir, the others keeping their parts; in another's region, back to that region's holder.
+test("a dissolved state's armies and ground leave the forces map with it", async () => {
+  const { dissolvePolity } = await import("./gameState.js");
+  const part = (owner) => [owner, "part", 3, [[[[10, 50], [11, 50], [11, 51], [10, 50]]]]];
+  const world = {
+    polityOverrides: { Ruritania: { code: "Ruritania", name: "Ruritania", aliases: [], color: "", note: "" } },
+    regionOwnershipOverrides: { R1: "Ruritania", R2: "Borduria" },
+    regionSovereigntyOverrides: {},
+    regionClaimants: {},
+    forces: {
+      formations: [{ id: "f1", owner: "Ruritania", lng: 10.5, lat: 50.5 }, { id: "f2", owner: "Borduria", lng: 12, lat: 50.5 }],
+      claims: { R1: [part("Borduria")], R2: [part("Ruritania")] },
+      bases: { R1: "Ruritania", R2: "Borduria" },
+      shares: { R1: { Ruritania: 0.7, Borduria: 0.3 }, R2: { Borduria: 0.6, Ruritania: 0.4 } },
+      spots: { R1: { Ruritania: [[10.2, 50.2]], Borduria: [[10.8, 50.8]] }, R2: { Borduria: [[12.2, 50.2]], Ruritania: [[11.8, 50.8]] } },
+    },
+  };
+  assert.equal(dissolvePolity(world, "Ruritania", { heirOf: (id) => (id === "R1" ? "Aland" : "") }), true);
+  assert.equal(world.regionOwnershipOverrides.R1, "Aland");
+  assert.deepEqual(world.forces.formations.map((formation) => formation.id), ["f2"], "its armies leave with it");
+  assert.deepEqual(world.forces.claims.R1.map((row) => row[0]), ["Borduria"], "Borduria keeps its part of the region that went to Aland");
+  assert.equal(world.forces.bases.R1, "Aland", "laid over its heir now, not let go as a region handed over whole");
+  assert.deepEqual(world.forces.shares.R1, { Aland: 0.7, Borduria: 0.3 });
+  assert.deepEqual(Object.keys(world.forces.spots.R1).sort(), ["Aland", "Borduria"]);
+  assert.equal(world.forces.claims.R2, undefined, "its part of Borduria's region is Borduria's again: the region whole");
+  assert.equal(world.forces.shares.R2, undefined);
+});

@@ -86,6 +86,13 @@ test("the ground taken is drawn part by part: filled only where the map has hidd
   const none = groundFeatures(ground, { ...paint, hidden: new Set() });
   assert.equal(none.fills.features.length, 0, "a region whose own fill still shows is not drawn over it");
   assert.equal(none.borders.features[0].geometry.coordinates.length, 2, "the borders are drawn all the same (a line of one point is none)");
+  // A border told with the two countries either side of it is drawn with their pair, as the map's own borders are
+  // (ownerKey, the names sorted and joined by U+001F; ownerList): the diplomatic map lights it by the pair.
+  const owned = groundFeatures([{ id: "r3", shapes: { fills: [], borders: [[[0, 0], [1, 1]], [[1, 1], [2, 2]], [[3, 3], [4, 4]]], borderOwners: [["Borduria", "Aland"], ["Aland", "Borduria"], ["Aland", "Carpathia"]], outlines: [] } }], paint);
+  assert.deepEqual(owned.borders.features.map((feature) => [feature.properties.ownerKey, feature.properties.ownerList, feature.geometry.coordinates.length]), [
+    ["Aland\u001fBorduria", ["Aland", "Borduria"], 2],
+    ["Aland\u001fCarpathia", ["Aland", "Carpathia"], 1],
+  ]);
   const some = groundFeatures(ground, { ...paint, hidden: new Set(["r1"]) });
   assert.deepEqual(some.fills.features.map((feature) => feature.properties), [
     { region: "r1", color: "land:Aland", tint: "" },

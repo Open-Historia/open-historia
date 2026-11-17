@@ -101,7 +101,7 @@ import { noteMapMeasure } from "./mapMeasure.js";
 import { compareGameDates, diffGameDays, normalizeGameDate } from "./gameDates.js";
 import { normalizeBattlefields, withWarIdFrontsRenamed } from "./fronts/record.js";
 import { normalizeTransports } from "./fronts/transports.js";
-import { normalizeForces, renameInForces } from "./forces/state.js";
+import { normalizeForces, renameInForces, withoutPolityInForces } from "./forces/state.js";
 import { normalizeStrikes } from "./strikes.js";
 import { normalizeAirStrikeOrders, normalizeAirStrikes } from "./fronts/airStrike.js";
 import { battlefieldHeldClaimants } from "./fronts/heldRegions.js";
@@ -5688,6 +5688,15 @@ export const dissolvePolity = (world, code, { heir = "", heirOf = null, date = "
     return false;
   }
   applyDissolvedPolityLand(world, code, settlement);
+  // Its armies on the forces engine leave with it, and its ground goes as its land went: to the heir of each region,
+  // else back to the region's holder (forces/state.js withoutPolityInForces).
+  if (world.forces && typeof world.forces === "object") {
+    const heirs = new Map(settlement.control.map(({ regionId, to }) => [regionId, to]));
+    world.forces = withoutPolityInForces(world.forces, code, {
+      heirOf: (regionId) => heirs.get(regionId) || (typeof heirOf === "function" ? normalizeOptionalString(heirOf(regionId)) : "") || heir,
+      holderOf: (regionId) => normalizeOptionalString(world.groupAreas?.[regionId]) || normalizeOptionalString(world.regionOwnershipOverrides?.[regionId]),
+    });
+  }
   world.polityOverrides[code] = {
     ...(world.polityOverrides[code] ?? { aliases: [], code, color: "", name: "", note: "" }),
     status: "dissolved",

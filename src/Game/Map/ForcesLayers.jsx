@@ -28,8 +28,9 @@
 import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Layer, Source, useMap } from "react-map-gl/maplibre";
 import { getNationColors } from "../../runtime/assets.js";
-import { MAP_SETTING_KEYS, useMapSettingValue } from "../../runtime/mapSettings.js";
-import { buildDiplomaticStanceMap, getDiplomaticOwnerColor } from "../../runtime/diplomaticStance.js";
+import { useDiplomaticMapState, useDiplomaticView } from "./useDiplomaticView.js";
+import { diplomaticBorderPaint } from "./DiplomaticLayers.jsx";
+import { focusFilter, frontFilter } from "./diplomaticBorderFilters.js";
 import { useActiveGameCountry } from "../../runtime/library.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { nameKey } from "../../runtime/forces/parties.js";
@@ -38,7 +39,7 @@ import { useWorldState } from "./useWorldState.js";
 import { createOwnerRgbResolver, ownerDisplayCss } from "./ownerColors.js";
 import { enforceMapLayerOrder } from "./mapLayerOrder.js";
 import { getShownRelief, subscribeShownRelief } from "./scenarioTerrain.js";
-import { POLITICAL_FILL_OPACITY_STOPS, POLITY_BOUNDARY_SHADOW_BLUR_STOPS, POLITY_BOUNDARY_SHADOW_WIDTH_STOPS, POLITY_BOUNDARY_WIDTH_STOPS } from "./vnext/presentationPolicy.js";
+import { DIPLOMATIC_DIMMED_SHARE, DIPLOMATIC_FILL_OPACITY_STOPS, POLITICAL_FILL_OPACITY_STOPS, POLITY_BOUNDARY_SHADOW_BLUR_STOPS, POLITY_BOUNDARY_SHADOW_WIDTH_STOPS, POLITY_BOUNDARY_WIDTH_STOPS } from "./vnext/presentationPolicy.js";
 import { GROUP_AREA_TINT_OPACITY } from "./GroupAreaLayers.jsx";
 import { getGroundHeldIds, setForcesGroundIds, subscribeGroundHeldIds } from "./frontGround.js";
 import { forcesGroundSettled, getForcesGround, setForcesGroundJobs, subscribeForcesGround } from "./forcesGround.js";
@@ -121,8 +122,11 @@ const ForcesLayers = () => {
   const forces = useRuntimeState("world", selectForces);
   const formations = forces?.formations ?? NO_FORMATIONS;
   const view = useForcesView();
-  const { polityOverrides, groups, wars, relations, agreements, puppets } = useWorldState();
-  const mapMode = useMapSettingValue(MAP_SETTING_KEYS.mapMode, "political");
+  const { polityOverrides, groups } = useWorldState();
+  // On the diplomatic map the ground is painted as the regions round it are (Nations.jsx, FrontLayers.jsx): in the
+  // colour the view chosen gives its holder (useDiplomaticView.js: relations, wars, blocs or government), at the
+  // diplomatic map's own strength.
+  const diplomaticView = useDiplomaticView();
   const roomOpen = useWarRoom((state) => state.open && state.forces);
   const picked = useWarRoom((state) => state.picked);
   const pointedOrder = useWarRoom((state) => state.pointedOrder);
@@ -160,23 +164,19 @@ const ForcesLayers = () => {
       window.removeEventListener("oh:active-game-changed", refresh);
     };
   }, []);
-  const stances = useMemo(
-    () => (mapMode === "diplomatic" ? buildDiplomaticStanceMap({ playerCountry: player, wars, agreements, relations, puppets }) : null),
-    [mapMode, player, wars, agreements, relations, puppets],
-  );
   const colors = useMemo(() => {
     const resolveOwnerRgb = createOwnerRgbResolver(colorMap, polityOverrides);
     return {
       // A counter: its country's colour, or a group's own.
       counter: (name) => groups?.[name]?.color || ownerDisplayCss(resolveOwnerRgb, name, UNOWNED_COLOR),
-      // Land: as the political map colours a region of that country's (on the diplomatic map, by where it stands with the player).
+      // Land: as the map colours a region of that country's (on the diplomatic map, as the view colours it).
       land: (name) => {
         if (!name) return NEUTRAL_LAND_COLOR;
-        return stances ? getDiplomaticOwnerColor(name, stances) : ownerDisplayCss(resolveOwnerRgb, name, NEUTRAL_LAND_COLOR);
+        return diplomaticView ? diplomaticView.colorOf(name) || NEUTRAL_LAND_COLOR : ownerDisplayCss(resolveOwnerRgb, name, NEUTRAL_LAND_COLOR);
       },
       group: (name) => String(groups?.[name]?.color || GROUP_COLOR),
     };
-  }, [colorMap, polityOverrides, groups, stances]);
+  }, [colorMap, polityOverrides, groups, diplomaticView]);
 
   // The ground taken, asked for as pieces of work a region (forcesGroundJobs.js) and drawn as they come back.
   const claims = forces?.claims ?? null;
@@ -216,9 +216,19 @@ const ForcesLayers = () => {
 
   // A scenario's own lighter fill ramp, while its relief tiles are shown (Nations.jsx draws its fills by the same).
   const shownRelief = useSyncExternalStore(subscribeShownRelief, getShownRelief, getShownRelief);
+  // On the diplomatic map, its ramp; and a legend entry picked out keeps its colours' strength and dims every other,
+  // as Nations.jsx buildDiplomaticFillOpacity does for the regions round them.
+  const diplomatic = Boolean(diplomaticView);
+  const highlight = useDiplomaticMapState().highlight?.colors ?? null;
   const fillOpacity = useMemo(
-    () => ["interpolate", ["linear"], ["zoom"], ...(shownRelief?.fillOpacity || POLITICAL_FILL_OPACITY_STOPS).flat()],
-    [shownRelief],
+    () => ["interpolate", ["linear"], ["zoom"], ...(diplomatic ? DIPLOMATIC_FILL_OPACITY_STOPS : shownRelief?.fillOpacity || POLITICAL_FILL_OPACITY_STOPS).flat()],
+    [shownRelief, diplomatic],
+  );
+  const groundOpacity = useMemo(
+    () => (diplomatic && highlight?.length
+      ? ["interpolate", ["linear"], ["zoom"], ...DIPLOMATIC_FILL_OPACITY_STOPS.flatMap(([zoom, opacity]) => [zoom, ["case", ["in", ["to-string", ["get", "color"]], ["literal", highlight]], opacity, opacity * DIPLOMATIC_DIMMED_SHARE]])]
+      : fillOpacity),
+    [diplomatic, highlight, fillOpacity],
   );
 
   // Ground that fell for being surrounded closes in on the map, each pocket once (forcesFilling.js): the colour it
@@ -353,7 +363,7 @@ const ForcesLayers = () => {
           id="forces-ground-fill"
           type="fill"
           beforeId={fillBefore}
-          paint={{ "fill-color": ["get", "color"], "fill-opacity": fillOpacity, "fill-antialias": false }}
+          paint={{ "fill-color": ["get", "color"], "fill-opacity": groundOpacity, "fill-antialias": false }}
         />
         <Layer
           id="forces-ground-tint"
@@ -435,6 +445,32 @@ const ForcesLayers = () => {
             "line-width": ["interpolate", ["linear"], ["zoom"], ...POLITY_BOUNDARY_WIDTH_STOPS.flat()],
             "line-opacity": 0.94,
           }}
+        />
+        {/* On the diplomatic map, where the troops have pushed the border between two countries at war, or the focus
+            country's, it is lit as the map's own borders are (DiplomaticLayers.jsx), by the pair either side. */}
+        <Layer
+          id="forces-diplomatic-fronts-casing"
+          type="line"
+          beforeId={lineBefore}
+          filter={frontFilter(diplomaticView ? diplomaticView.frontPairs : null)}
+          layout={{ "line-cap": "round", "line-join": "round" }}
+          paint={diplomaticBorderPaint(diplomatic).frontCasing}
+        />
+        <Layer
+          id="forces-diplomatic-fronts"
+          type="line"
+          beforeId={lineBefore}
+          filter={frontFilter(diplomaticView ? diplomaticView.frontPairs : null)}
+          layout={{ "line-cap": "round", "line-join": "round" }}
+          paint={diplomaticBorderPaint(diplomatic).front}
+        />
+        <Layer
+          id="forces-diplomatic-focus-outline"
+          type="line"
+          beforeId={lineBefore}
+          filter={focusFilter(diplomaticView?.view === "relations" ? diplomaticView.focusOwners : null)}
+          layout={{ "line-cap": "round", "line-join": "round" }}
+          paint={diplomaticBorderPaint(diplomatic).focus}
         />
       </Source>
       <Source id="forces-outline-source" type="geojson" data={groundData.outlines} tolerance={0.3}>

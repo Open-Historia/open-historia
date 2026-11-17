@@ -461,7 +461,9 @@ export const insideOf = (polygons) => fileEdges(polygons).inside;
 //            groups      the names that are groups, of everybody who holds ground here or beside it
 //            neighbours  the regions it shares a border with, each told the same way ({ id, kx, ky, polygons, land,
 //                        group, bands }): what lies across its edge is read from them
-// Returns { id, fills: [{ land, group, polygons }], borders: [line, ...], outlines: [{ group, lines }] }, lines as
+// Returns { id, fills: [{ land, group, polygons }], borders: [line, ...], borderOwners: [[land, land], ...] (the two
+// countries either side of each border, as the map's own borders carry them: the diplomatic map lights them by the
+// pair, ForcesLayers.jsx), outlines: [{ group, lines }] }, lines as
 // [[lng, lat], ...].
 export const regionGroundShapes = (clip, job) => {
   const flat = job?.flat === true;
@@ -470,7 +472,7 @@ export const regionGroundShapes = (clip, job) => {
   const frame = { flat, anchor, groups };
   const region = readRegion(job ?? {}, frame);
   const whole = region.polygons;
-  if (whole.length === 0) return { id: region.id, fills: [], borders: [], outlines: [] };
+  if (whole.length === 0) return { id: region.id, fills: [], borders: [], borderOwners: [], outlines: [] };
 
   // The parts: each taker's inside the region, and the rest of it for whoever has it by the records; a speck of
   // one drawn as the part round it.
@@ -486,6 +488,7 @@ export const regionGroundShapes = (clip, job) => {
     return { ...read, filed: fileEdges(read.polygons), moving: read.bands.length > 0 };
   });
   const borders = [];
+  const borderOwners = [];
   const outlines = new Map();
   const outline = (group, line) => {
     const key = nameKey(group);
@@ -508,7 +511,10 @@ export const regionGroundShapes = (clip, job) => {
         let word = "";
         const flush = () => {
           if (line && line.points.length > 1) {
-            if (line.border) borders.push(line.points);
+            if (line.border) {
+              borders.push(line.points);
+              borderOwners.push(line.lands);
+            }
             for (const group of line.groups) outline(group, line.points);
           }
           line = null;
@@ -568,13 +574,14 @@ export const regionGroundShapes = (clip, job) => {
             const drawn = [];
             if (groupDiffers && part.side.group) drawn.push(part.side.group);
             if (groupDiffers && other?.group && !inside && !moving) drawn.push(other.group);
-            const next = `${mine ? 1 : 0}|${drawn.map((name) => nameKey(name)).join("\u001f")}`;
+            // (A border is one line while the country across it stays the same.)
+            const next = `${mine ? `1|${nameKey(other.land)}` : 0}|${drawn.map((name) => nameKey(name)).join("\u001f")}`;
             if (next !== word || !line) {
               flush();
               along = false;
               if (!mine && drawn.length === 0) continue;
               word = next;
-              line = { border: mine, groups: drawn, points: [[ax, ay]] };
+              line = { border: mine, lands: mine ? [part.side.land, other.land] : null, groups: drawn, points: [[ax, ay]] };
             }
             if (along) line.points[line.points.length - 1] = [bx, by];
             else line.points.push([bx, by]);
@@ -593,5 +600,5 @@ export const regionGroundShapes = (clip, job) => {
     entry.polygons.push(...part.polygons);
     fills.set(part.side.key, entry);
   }
-  return { id: region.id, fills: [...fills.values()], borders, outlines: [...outlines.values()] };
+  return { id: region.id, fills: [...fills.values()], borders, borderOwners, outlines: [...outlines.values()] };
 };

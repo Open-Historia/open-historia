@@ -599,6 +599,66 @@ export const renameInForces = (forces, from, to) => {
   });
 };
 
+// The forces once a country or a group has ended (gameState.js dissolvePolity, the one door a polity leaves by: an
+// event's dissolve, a state dissolved in defeat). Its formations, armies, orders and call-ups leave the map with it.
+// Its ground, region by region, is its heir's there (`heirOf(regionId)`: the power its land in that region went
+// to, "" for none), else its holder's in the records now (`holderOf(regionId)`, read after its land was settled):
+// ground it held in another's region goes back to that region's holder. A region of its that went to an heir keeps
+// the parts others hold in it: its ground is laid over the heir from now on (bases), not handed over whole.
+export const withoutPolityInForces = (forces, code, { heirOf = () => "", holderOf = () => "" } = {}) => {
+  const all = normalizeForces(forces);
+  const gone = clean(code).toLowerCase();
+  if (!gone) return all;
+  const is = (owner) => clean(owner).toLowerCase() === gone;
+  const claims = {};
+  const bases = {};
+  const shares = {};
+  const spots = {};
+  for (const [region, rows] of Object.entries(all.claims)) {
+    const holder = clean(holderOf(region));
+    const to = clean(heirOf(region)) || holder;
+    const kept = [];
+    for (const row of rows) {
+      // Its own ground: its heir's, or let go where that is the region's holder's anyway.
+      if (is(row[0]) && (!to || to.toLowerCase() === holder.toLowerCase())) continue;
+      const owned = is(row[0]) ? [to, ...row.slice(1)] : row;
+      // (A fill names those it was taken from as well.)
+      kept.push(owned[1] === "fill" && owned[3].some(is) ? [...owned.slice(0, 3), [...new Set(owned[3].map((other) => (is(other) ? to || holder : other)).filter(Boolean))], ...owned.slice(4)] : owned);
+    }
+    if (kept.length === 0 || kept.every((row) => holder && clean(row[0]).toLowerCase() === holder.toLowerCase())) continue;
+    claims[region] = kept;
+    bases[region] = is(all.bases[region]) ? holder : all.bases[region];
+    if (all.shares[region]) {
+      shares[region] = {};
+      for (const [name, share] of Object.entries(all.shares[region])) {
+        const into = is(name) ? to || holder : name;
+        if (into) shares[region][into] = (shares[region][into] ?? 0) + share;
+      }
+    }
+    if (all.spots[region]) {
+      spots[region] = {};
+      for (const [name, points] of Object.entries(all.spots[region])) {
+        // (Its places are still deep inside that ground, whoever holds it now.)
+        if (is(name) && !to) continue;
+        const into = is(name) ? to : name;
+        spots[region][into] = [...(spots[region][into] ?? []), ...points];
+      }
+    }
+  }
+  return read({
+    ...all,
+    formations: all.formations.filter((formation) => !is(formation.owner)),
+    armies: all.armies.filter((army) => !is(army.owner)),
+    orders: all.orders.filter((order) => !is(order.owner)),
+    callups: all.callups.filter((callup) => !is(callup.owner)),
+    claims,
+    bases,
+    shares,
+    spots,
+    mustered: all.mustered.filter((entry) => !is(entry)),
+  });
+};
+
 // A country's formations, and those of one of its armies.
-export const formationsOf = (forces, owner) => list(forces?.formations).filter((formation) => formation.owner === owner);
+export const formationsOf =(forces, owner) => list(forces?.formations).filter((formation) => formation.owner === owner);
 export const armyFormations = (forces, armyId) => list(forces?.formations).filter((formation) => formation.army === armyId);

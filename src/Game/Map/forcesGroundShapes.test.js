@@ -101,6 +101,10 @@ test("a region with ground taken inside it is cut into the part each holder has,
   const [west] = kit.place(0, 1, -0.5, 0);
   assert.ok(passes(region.borders, west, lat + 0.7), "Borduria's part still meets Aland's land there");
   assert.equal(region.outlines.length, 0, "no group holds ground here");
+  // Each border says the two countries either side of it, as the map's own borders do (the diplomatic map lights
+  // the ones where countries at war meet by the pair).
+  assert.equal(region.borderOwners.length, region.borders.length);
+  assert.ok(region.borderOwners.every((owners) => [...owners].sort().join() === "Aland,Borduria"), JSON.stringify(region.borderOwners));
 });
 
 test("where troops have pushed across a region's edge, the border has gone with them: none is drawn behind them", () => {

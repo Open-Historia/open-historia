@@ -118,6 +118,10 @@ export const MAP_LAYER_ORDER = [
   "diplomatic-focus-outline",
   "diplomatic-bloc-outline-casing",
   "diplomatic-bloc-outline",
+  // ...and the same, lit along the borders the forces engine draws where troops have pushed them (ForcesLayers.jsx).
+  "forces-diplomatic-fronts-casing",
+  "forces-diplomatic-fronts",
+  "forces-diplomatic-focus-outline",
   // A scenario's fortified lines (WarGeographyLayers.jsx), over the borders
   // they so often follow: the rubble of a breach, a line still being built,
   // and a standing line with its core and its teeth.

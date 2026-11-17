@@ -157,7 +157,9 @@ export const orderFeatures = (forces, { player = "", placeOf = () => null } = {}
 //   groupColor  (group) => the CSS colour of its tint and outline
 export const groundFeatures = (ground, { hidden = new Set(), landColor = () => "rgb(88, 98, 110)", groupColor = () => "#e11d48" } = {}) => {
   const fills = [];
-  const borders = [];
+  // The borders by the pair of countries either side, as the map's own borders carry it (ownerKey: the two names
+  // sorted, joined by U+001F; ownerList): the diplomatic map lights them by it (ForcesLayers.jsx).
+  const borders = new Map();
   const outlines = new Map();
   for (const region of list(ground)) {
     const shapes = region?.shapes;
@@ -172,7 +174,13 @@ export const groundFeatures = (ground, { hidden = new Set(), landColor = () => "
         });
       }
     }
-    for (const line of list(shapes.borders)) if (line.length > 1) borders.push(line);
+    list(shapes.borders).forEach((line, at) => {
+      if (line.length < 2) return;
+      const owners = list(shapes.borderOwners?.[at]).map((name) => String(name ?? "").trim()).filter(Boolean).sort();
+      const key = owners.join("\u001f");
+      const entry = borders.get(key) ?? borders.set(key, { owners, lines: [] }).get(key);
+      entry.lines.push(line);
+    });
     for (const outline of list(shapes.outlines)) {
       const key = nameKey(outline.group);
       const entry = outlines.get(key) ?? { group: outline.group, lines: [] };
@@ -182,7 +190,11 @@ export const groundFeatures = (ground, { hidden = new Set(), landColor = () => "
   }
   return {
     fills: collection(fills),
-    borders: collection(borders.length > 0 ? [{ type: "Feature", properties: {}, geometry: { type: "MultiLineString", coordinates: borders } }] : []),
+    borders: collection([...borders].map(([ownerKey, entry]) => ({
+      type: "Feature",
+      properties: { ownerKey, ownerList: entry.owners },
+      geometry: { type: "MultiLineString", coordinates: entry.lines },
+    }))),
     outlines: collection([...outlines.values()].filter((entry) => entry.lines.length > 0).map((entry) => ({
       type: "Feature",
       properties: { group: entry.group, color: groupColor(entry.group) },
