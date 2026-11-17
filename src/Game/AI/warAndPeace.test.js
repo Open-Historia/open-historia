@@ -561,3 +561,20 @@ test("a country holding only parts of regions holds land: its war is not over, a
   const standing = groundReader(world)("w1", "Aland");
   assert.ok(standing.taken > 0);
 });
+
+test("a treaty cession uses the map's baked donor when the old World override is sparse", () => {
+  const state = world();
+  delete state.regionOwnershipOverrides.b1;
+  const catalog = [
+    { id: "b1", name: "Klow", country: "Borduria", bakedOwner: "Borduria" },
+  ];
+  const terms = readTermsLine("as held; cede~Klow~Aland", { from: "Aland", to: "Borduria" });
+  const next = makePeace(state, {
+    warId: "war-1", from: "Aland", to: "Borduria",
+    terms, regions: catalog, date: "1915-01-10", round: 9,
+  });
+  assert.equal(next.regionOwnershipOverrides.b1, "Aland");
+  assert.equal(next.countryStats.Borduria.continuity.progressionBlocked, true,
+    "the map's seed legal donor must not retain a pre-cession statistics baseline");
+  assert.equal(next.countryStats.Aland.continuity.progressionBlocked, true);
+});

@@ -30,7 +30,7 @@ import { militaryLookup } from "../../runtime/militaryStats.js";
 import { applyCountryCapabilityPatchToWorld, validateCountryCapabilityPatch } from "../../runtime/countryCapabilities.js";
 import { MILITARY_CHANGE_RULE, describeMilitaryStanding } from "../../runtime/militaryStanding.js";
 import { warSettingsOf } from "../../runtime/warSettings.js";
-import { STATS_BACKEND_FIELD, conflictSheetTargets, hasStatsBackend, statsBackendInstruction, statsBackendOf, statsBackendPatch, statsBackendTurnRule } from "../../runtime/statsBackend.js";
+import { STATS_BACKEND_FIELD, conflictSheetTargets, hasStatsBackend, readableFigure, statsBackendInstruction, statsBackendOf, statsBackendPatch, statsBackendTurnRule } from "../../runtime/statsBackend.js";
 import { CONFLICT_BACKENDS_MOST, conflictBackendsRequest, readConflictBackends } from "./conflictBackends.js";
 import { MILITARY_BATCH_MOST, militaryRatingRequest, militaryTargets, ratedScaleOf, readMilitaryRatings, wantsRating } from "./militaryRating.js";
 import { peopleFor } from "../../runtime/militaryPower.js";
@@ -74,7 +74,6 @@ import {
   normalizePlayerFocus,
   playerFocusShortfall,
   settleOrders,
-  slipPassedMilestones,
   trimWorldForFocus,
 } from "./playerFocus.js";
 import { expandWholeCountryTransfer, wholeCountrySourceToken } from "./territoryTransferScope.js";
@@ -149,6 +148,7 @@ import {
 import { validateGameMasterRequestedPuppetCompleteness } from "./gameMasterRequestCompleteness.js";
 import { GAME_MASTER_MODES, GM_AUTO_MODE, validateGameMasterModeSelection } from "./gameMasterAutoMode.js";
 import { STATS_DEMOGRAPHIC_TAGS, STATS_ECONOMIC_TAGS, eventConcernsTarget, eventHasAnyTag } from "./statsEventEvidence.js";
+import { mayReuseCountryStatsAssessment } from "./statsRefreshEligibility.js";
 import { eventPartyNames } from "./eventParties.js";
 import { GAME_MASTER_EDIT_TOOL, applyGameMasterPreviewEdits, validateGameMasterEditResponse } from "./gameMasterPreviewEdit.js";
 import { POLITICAL_TRAIT_KEYS } from "../../runtime/politicalTraitRegistry.js";
@@ -170,13 +170,24 @@ import {
 } from "./jumpSegments.js";
 import { collapseRepeatedWorldContext, collapseRepeatsInsideJob, templateAlreadySays } from "./promptDedupe.js";
 import {
-  HIGH_PRIORITY_ASSESSMENT_MARKER,
-  HIGH_PRIORITY_ASSESSMENT_RULE,
-  buildBoardPassDirective,
+  PROJECT_EFFECTS_RULE,
   buildJumpProjectsDirective,
   buildJumpProjectsRules,
   JUMP_PROJECTS_RULES_HEADING,
 } from "./projectsDirective.js";
+import {
+  AI_OPEN_PER_COUNTRY_MOST,
+  COST_SHARE_OF_BUDGET_MOST,
+  DURATION_LEAST,
+  DURATION_MOST,
+  boundPlanForOwner,
+  describeOutcomes,
+  normalizeProjectPlan,
+  ownerMeans,
+  sheetOf,
+  tickProjects,
+  worldProjectGate,
+} from "../../runtime/projectEngine.js";
 import { filterBoundLedgerUpdatesToKeptEvents, keepWarRecordsBeyondEvents } from "./ledgerEventBinding.js";
 import { giveSegmentEventIds, pinLedgersToEvents } from "./ledgerPins.js";
 import { createTurnReplay, replayAnswer } from "./heldTurnReplay.js";
@@ -196,6 +207,11 @@ import { SIMULATION_AUDIENCE, audienceSeesReport, audienceStoleReport, viewerAud
 import { buildTargetDossierKernel, buildTargetStatsTerritorialBasisKernel } from "./countryStatsWorkerKernel.js";
 import { buildTargetLedgerLines } from "./targetDossier.js";
 import { buildCustomStatContinuity, customStatRefreshDecision, describeFreshCustomStatEvidence } from "./customStatContinuity.js";
+import {
+  standardStatsMutationError,
+  standardStatsPreviousSummary,
+  standardGameMasterPatchForApply,
+} from "../../runtime/countryStatsOwnership.js";
 import { IO_CONFIG, IO_REQUEST, serveWorkerIo } from "./runtimeIoBridge.js";
 import {
   AGENT_REPORTS_FIELD,
@@ -207,6 +223,7 @@ import {
   getGameplayTool,
   getGameplayToolForCustomStatSheet,
   getGameplayToolForStatIndices,
+  withRequiredCountryStatsCalibration,
   HISTORY_FIELD,
   INTELLIGENCE_RATING_FIELD,
   NO_SKIP_HISTORY_JOB,
@@ -221,6 +238,7 @@ import {
   withFrontOrders,
   withOccupationSettlements,
   withScriptedBeat,
+  withWarEndings,
   withWarFigures,
   withIntelligenceRating,
   withSocialPosts,
@@ -248,6 +266,7 @@ import { chatMessageTags } from "./chatTags.js";
 import { PEACE_BLOCK_HEADING, buildPeaceBlock } from "./peacePrompt.js";
 import { WAR_FIGURES_WANTED_MOST, buildWarFiguresBlock, readWarFigures } from "./warFiguresPrompt.js";
 import { applyOccupationSettlements, occupationAnswerPolity, planOccupationSettlements, readOccupationAnswers, readOccupationSettlements } from "../../runtime/occupationSettlements.js";
+import { divideLand, readWarEndings, recordWarEndings, warsAwaitingOutcome } from "../../runtime/warEndings.js";
 import { reshelveJumpAnswer } from "./jumpAnswerShelves.js";
 import { readPeaceVerdict, readTreatyLines, termsOfLetter } from "../../runtime/peaceTerms.js";
 import { PEACE_ANSWERS_FIELD, buildWarStatsBlock, describePeaceTalk, warsOf } from "./warStatsPrompt.js";
@@ -306,7 +325,6 @@ import {
   boardPassReasons,
   isProjectOpen,
   spyProvenanceOps,
-  unassessedHighPriorityEntries,
 } from "../../runtime/projects.js";
 import { activeSpies, applySpyOps, espionageBrief, intelligenceOf, isIntelligenceRated, normalizeIntelligenceRating, normalizeIntercepts, normalizeSpies, planCovertOperations, redactText, resolveEspionage, signalClarity } from "../../runtime/spycraft.js";
 import { assertPoliticalLandscapeConsistency, describeElectionsDue, normalizePoliticalLandscape } from "../../runtime/politics.js";
@@ -332,6 +350,7 @@ import { isSeal, newSeal, newSpyReportId, openExchange, openPoliticalAssessment,
 import {
   buildActionHistoryText,
   buildDetailedChatHistoryText,
+  buildProjectsSummaryText,
   buildEventHistoryText,
   buildPromptContext,
   buildWorldPromptSnapshot,
@@ -385,7 +404,10 @@ import {
   advanceStandingOrders,
   standingOrdersAskWater,
   applyEventImpactsToWorld,
+  advanceProjectsInWorld,
   applyProjectOpsToWorld,
+  applyProjectOutcomesToWorld,
+  findProjectIndexForOp,
   confirmResolvedDeployments,
   lastUnitMoveDates,
   linkStructuresToProjects,
@@ -427,6 +449,7 @@ import {
   writeCanonicalTurnState,
   PROJECT_OPS,
   projectOpKind,
+  dissolvePolity,
 } from "../../runtime/gameState.js";
 import { advancePoliticalBackgroundSimulation, describePoliticalBackgroundResult } from "../../runtime/politicalBackground.js";
 import { refreshPowerStatusForTurn } from "../../runtime/powerStatus.js";
@@ -483,6 +506,8 @@ import {
   decodeCountryStatMacroEstimates,
   normalizeNearBoundaryHistoricalNominalScale,
   validateNativeEconomicCalibration,
+  shouldPreserveLegacyStartStatsBaseline,
+  countryStatsValidationFailure,
 } from "../../runtime/countryStatsCalibration.js";
 import {
   DEFAULT_STAT_INDEX_ROWS,
@@ -548,6 +573,7 @@ import {
   describeIntelligenceStanding,
   describeLeaderStanding,
   describeOccupationsAfterTheirWar,
+  describeWarsAwaitingOutcome,
   occupationGroups,
   describeReputationStanding,
   describeTerritorialRows,
@@ -1253,52 +1279,129 @@ const perfNow = () =>
 const LEAN_TERRITORIAL_ROWS = 12;
 // A time skip's `inView` (promptContext.js buildPromptFocus): the rows grouped
 // by who holds what, those of the powers in view in full.
-// Occupations whose war is over (standingContext.js occupationsAfterTheirWar), for the time skip to settle. Issue
-// #1000: Germany surrendered in 1945 and Poland was still German on the map in 1947.
-// { text, groups }: the block, and the groups the answer's keys are (standingContext.js occupationGroups).
-const buildOccupationsAfterWarContext = async (worldLike) => {
-  const world = normalizeWorldState(worldLike);
-  const catalog = await loadRegionCatalog().catch(() => []);
-  const rows = occupationsAfterTheirWar(territorialControlRows(world, catalog), world);
-  if (!rows.length) return { text: "", groups: [] };
-  const namer = await promptRegionNamer(world, catalog).catch(() => null);
-  return {
-    text: describeOccupationsAfterTheirWar(rows, { world, regionName: namer ? (id, name) => namer(id) || name : null }),
-    groups: occupationGroups(rows, world).map(({ key, controller, sovereign, rows: held, war }) => ({ key, controller, sovereign, count: held.length, war })),
-  };
-};
-
-// The skip's occupationSettlements (runtime/occupationSettlements.js), applied to the occupations that outlived
-// their war when it was asked (`baseWorld`) and are still held as they were then (an event of this turn may have
-// settled one already). Issue #1000.
-const settleOccupationsAfterWar = async (world, baseWorld, answer) => {
-  const keyed = readOccupationAnswers(answer);
-  const written = readOccupationSettlements(answer);
-  if (!keyed.length && !written.length) return world;
-  const before = normalizeWorldState(baseWorld);
-  const catalog = await loadRegionCatalog().catch(() => []);
-  const pending = occupationsAfterTheirWar(territorialControlRows(before, catalog), before);
-  if (!pending.length) return world;
-  // A key stands for every region of its group, as the prompt listed them.
-  const groups = new Map(occupationGroups(pending).map((group) => [group.key, group]));
-  const lines = [
-    ...keyed.flatMap(({ key, to }) => (groups.get(key)?.rows ?? []).map((row) => ({ region: row.regionId, to: occupationAnswerPolity(to, groups.get(key)) }))),
-    ...written,
-  ];
-  const namer = await promptRegionNamer(before, catalog).catch(() => null);
+// The polities on the map by name, folded: every holder, owner code, polity record and catalog country, each as
+// the map writes it.
+const knownPolitiesOf = (world, catalog) => {
   const polities = new Map();
   for (const name of [
     ...Object.values(world?.regionOwnershipOverrides ?? {}),
     ...normalizeArray(world?.ownerCodes),
     ...Object.keys(world?.polityOverrides ?? {}),
-    ...catalog.map((region) => region?.country),
+    ...normalizeArray(catalog).map((region) => region?.country),
   ]) {
     const text = normalizeString(name);
     if (text && !polities.has(text.toLowerCase())) polities.set(text.toLowerCase(), text);
   }
-  const plan = planOccupationSettlements(lines, pending, {
+  return (name) => polities.get(normalizeString(toCountryName(name) || name).toLowerCase()) || "";
+};
+
+// What the time skip is asked to settle of the wars that are over. Issue #1000: Germany surrendered in 1945, and in
+// 1947 Poland was still German on the map and the German Reich still a great power.
+//   - the ended wars with no outcome on record (runtime/warEndings.js warsAwaitingOutcome), for warEndings;
+//   - the occupations that outlived their war (standingContext.js occupationsAfterTheirWar) that no recorded or
+//     awaited outcome settles, for occupationSettlements.
+// { warsText, wars, text, groups }: the blocks, and what the answer's keys are.
+const buildOccupationsAfterWarContext = async (worldLike) => {
+  const world = normalizeWorldState(worldLike);
+  const wars = warsAwaitingOutcome(world);
+  const awaiting = new Set(wars.map((entry) => entry.id));
+  const warsText = describeWarsAwaitingOutcome(wars);
+  const catalog = await loadRegionCatalog().catch(() => []);
+  const rows = occupationsAfterTheirWar(territorialControlRows(world, catalog), world);
+  if (!rows.length) return { warsText, wars, text: "", groups: [] };
+  const namer = await promptRegionNamer(world, catalog).catch(() => null);
+  return {
+    warsText,
+    wars,
+    text: describeOccupationsAfterTheirWar(rows, { world, awaiting, regionName: namer ? (id, name) => namer(id) || name : null }),
+    groups: occupationGroups(rows, world, { awaiting }).filter((group) => group.key)
+      .map(({ key, controller, sovereign, rows: held }) => ({ key, controller, sovereign, count: held.length })),
+  };
+};
+
+// The skip's warEndings (runtime/warEndings.js), for the wars it was asked about (`baseWorld`): recorded on each
+// war, and a state whose government it says was dissolved ends through the one door every polity ends by
+// (gameState.js dissolvePolity). Its occupations go back to their sovereigns; its own land is divided among the
+// powers the answer names (naming none: the side that beat it), each region to the one standing nearest it.
+const settleWarEndings = async (world, baseWorld, answer, { date = "" } = {}) => {
+  const entries = warsAwaitingOutcome(normalizeWorldState(baseWorld));
+  if (!entries.length || !answer) return world;
+  const catalog = await loadRegionCatalog().catch(() => []);
+  const knownPolity = knownPolitiesOf(world, catalog);
+  const read = readWarEndings(answer, entries, { knownPolity });
+  if (!read.length) return world;
+  let next = { ...world, wars: recordWarEndings(world?.wars, read, { date }) };
+  logDebugEvent("turn", `Wars' outcomes recorded: ${read.map((entry) => `${entry.warId}: ${entry.lost.length ? `${entry.lost.join(", ")} lost` : "neither side lost"}${entry.dissolved ? `, ${entry.dissolved} dissolved` : ""}`).join("; ")}.`, read);
+  const gone = (name) => normalizeString(next?.polityOverrides?.[name]?.status).toLowerCase() === "dissolved";
+  const toEnd = read.filter((entry) => entry.dissolved && knownPolity(entry.dissolved) && !gone(knownPolity(entry.dissolved)));
+  if (!toEnd.length) return next;
+  next = normalizeWorldState(structuredClone(next));
+  for (const entry of toEnd) {
+    const code = knownPolity(entry.dissolved);
+    if (gone(code)) continue;
+    const heirs = (entry.landTo.length ? entry.landTo : entry.won.map(knownPolity))
+      .filter((name) => name && !gone(name) && name.toLowerCase() !== code.toLowerCase());
+    if (!heirs.length) {
+      logDebugEvent("turn", `${code} was told dissolved, but no power on the map took its land: it stands.`);
+      continue;
+    }
+    // Who holds what, and where, as the game's own map reads it (the regions placed by their geometry, as a
+    // country split places them: countrySplit.js), read again for each state ended, the last one's land moved.
+    const context = await lazyLookupContext({ world: next })();
+    const rowsOf = (name) => normalizeArray(context.ownerRows.get(context.resolveOwner(name) || name));
+    // (Only its own land: what it occupies goes back to its sovereign as it ends, gameState.js dissolvedPolityLand.)
+    const ownLand = (row) => !normalizeString(row.sovereign) || normalizeString(row.sovereign).toLowerCase() === code.toLowerCase();
+    const land = rowsOf(code).filter(ownLand).map((row) => ({ id: row.id, centroid: row.centroid }));
+    const shares = divideLand(land, heirs, (heir) => rowsOf(heir).map((row) => row.centroid).filter(Boolean));
+    // (Land the catalog gives it with no row of its own gets one, so the dissolution can hand it over.)
+    for (const { id } of land) if (!next.regionOwnershipOverrides[id]) next.regionOwnershipOverrides[id] = code;
+    const ended = dissolvePolity(next, code, { heir: heirs[0], heirOf: (id) => shares.get(id) || "", date });
+    logDebugEvent("turn", ended
+      ? `${code} dissolved after its defeat: ${land.length} region(s) to ${heirs.join(", ")}.`
+      : `${code} was told dissolved, and its dissolution was refused.`);
+  }
+  return next;
+};
+
+// The skip's occupationSettlements (runtime/occupationSettlements.js) and its wars' recorded outcomes, applied to
+// the occupations that outlived their war and are still held as they were (an event of this turn may have settled
+// one already):
+//   - an occupation whose war has a recorded outcome with a loser, on the world as this turn left it (its outcome
+//     may have been recorded this very turn): back to the sovereign where the occupier lost, the occupier's own
+//     where the sovereign did;
+//   - one the skip was asked about (`baseWorld`, by its key), as the answer says.
+// Issue #1000.
+const settleOccupationsAfterWar = async (world, baseWorld, answer) => {
+  const catalog = await loadRegionCatalog().catch(() => []);
+  const lines = [];
+  const rows = new Map();
+  const now = normalizeWorldState(world);
+  for (const group of occupationGroups(occupationsAfterTheirWar(territorialControlRows(now, catalog), now), now)) {
+    if (!group.ruling) continue;
+    for (const row of group.rows) {
+      rows.set(row.regionId, row);
+      lines.push({ region: row.regionId, to: group.ruling === "returned" ? group.sovereign : group.controller });
+    }
+  }
+  const keyed = readOccupationAnswers(answer);
+  const written = readOccupationSettlements(answer);
+  if (keyed.length || written.length) {
+    const before = normalizeWorldState(baseWorld);
+    const awaiting = new Set(warsAwaitingOutcome(before).map((entry) => entry.id));
+    // A key stands for every region of its group, as the prompt listed them.
+    const asked = occupationGroups(occupationsAfterTheirWar(territorialControlRows(before, catalog), before), before, { awaiting }).filter((group) => group.key);
+    const groups = new Map(asked.map((group) => [group.key, group]));
+    for (const group of asked) for (const row of group.rows) if (!rows.has(row.regionId)) rows.set(row.regionId, row);
+    lines.push(
+      ...keyed.flatMap(({ key, to }) => (groups.get(key)?.rows ?? []).map((row) => ({ region: row.regionId, to: occupationAnswerPolity(to, groups.get(key)) }))),
+      ...written,
+    );
+  }
+  if (!lines.length) return world;
+  const namer = await promptRegionNamer(now, catalog).catch(() => null);
+  const plan = planOccupationSettlements(lines, [...rows.values()], {
     namesOf: (row) => [row.regionId, row.name, namer?.(row.regionId)],
-    knownPolity: (name) => polities.get(normalizeString(toCountryName(name) || name).toLowerCase()) || "",
+    knownPolity: knownPolitiesOf(world, catalog),
   });
   const held = world?.regionOwnershipOverrides ?? {};
   const live = plan.filter((entry) => normalizeString(held[entry.regionId]).toLowerCase() === normalizeString(entry.from).toLowerCase());
@@ -1552,6 +1655,8 @@ const buildTemplateVariables = async (bundle, options = {}) => {
       inView: variables.promptFocus?.inView ?? null,
     });
     const occupations = await buildOccupationsAfterWarContext(bundle.world);
+    variables.warsAwaitingOutcomeContext = occupations.warsText;
+    variables.warEndingEntries = occupations.wars;
     variables.occupationsAfterWarContext = occupations.text;
     variables.occupationGroups = occupations.groups;
   }
@@ -1628,7 +1733,7 @@ const JUMP_LEVERS = [
   `When an election or a new government is the first settled politics of a young polity, set up its parties, governing force, system, goals and traits in the same event; while results are still being counted, narrate the count, not a result. Traits use only these keys: ${POLITICAL_TRAIT_KEYS.join(", ")}. Never use set-political-pressures or set-behavioral-disposition.`,
   "• institutionLifecycleOps: found, invite, apply, respond, withdraw, expel, suspend, reinstate or dissolve, each naming its actorPolity by exact current name; an existing institution by its exact institutionId, and respond with the pending caseId. Governments join, refuse or leave by their own interests and politics, never because relations are friendly, and never for the human player's own membership. An invitation or application is not membership: the institution's own rules decide it. A government that is already an observer, candidate, participant or associate may be invited to, or apply for, a higher status in the same institution; one that holds that status already, a full member and a suspended member may not.",
   "• markerOps: build (a specific name, a short kind such as city, military base, port, embassy or airfield, the owner's full name, `at`, a note), remove, rename (to newName) and population (the new total), each naming its place exactly. rename and population work on every city on the map.",
-  "• strikes: a missile launch or a bombing run the event tells of, one line each: side~weapon~from~target~count~shot down. weapon: silo missile | submarine missile | nuclear bomber (these three are nuclear) | missile strike | bombing run | drone strike. Use drone strike for kamikaze drones, drone swarms, Shaheds or UAV attacks. from: where it is launched (city: X, structure: X, unit: X) or blank for the game to pick; target: the place hit; count: how many missiles or aircraft; shot down: how many were intercepted on the way, a number or all | most | half | some | none, which an event telling of interceptions owes. It is drawn on the map and changes nothing itself: what it destroyed or took is the event's other operations. Example: A~missile strike~~city: X~12~some",
+  "• strikes: a missile launch or a bombing run the event tells of, one line each: side~weapon~from~target~count~shot down. weapon: silo missile | submarine missile | nuclear bomber (these three are nuclear) | missile strike | bombing run. from: where it is launched (city: X, structure: X, unit: X) or blank for the game to pick; target: the place hit; count: how many missiles or aircraft; shot down: how many were intercepted on the way, a number or all | most | half | some | none, which an event telling of interceptions owes. It is drawn on the map and changes nothing itself: what it destroyed or took is the event's other operations. Example: A~missile strike~~city: X~12~some",
   "• groupOps: create founds a group (with its first regions if it holds any), update changes its name, description or colour, take adds regions to its area, release gives them back (all of them when regionIds is empty), dissolve erases it; regions as \"region: <name>\".",
   "• A civil war splits a country in ONE entry, never region by region: a regionControlOps control with regionId \"country: <the country>\", fromCode that country, toCode the breakaway state (a new name founds it), and part: the side it holds as one compass word (north, southeast) or the place its half centres on (\"city: Aleppo\"), with a share when it is not half (\"east 30%\"). The game picks the regions, leaves the government its capital, and starts the civil war; the government still claims what the breakaway holds.",
   "• regionClaims: the claimant by full name, and drop true when a claim is given up; the region stays striped until a transfer or a drop settles it.",
@@ -1958,6 +2063,8 @@ const validateStatContract = (taskKey, parsed, contract = {}) => {
   const { customFullStatSheet = false, customStatKeys = [], statSheetDefinition = null, statIndexRows = [] } = contract ?? {};
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return "";
   if (!customFullStatSheet) {
+    const ownershipError = standardStatsMutationError(taskKey, parsed);
+    if (ownershipError) return ownershipError;
     return normalizeArray(statIndexRows).length ? validateTaskStatIndexKeys(taskKey, parsed, statIndexRows) : "";
   }
   const validateCustomObject = (customStats, path, { complete = false } = {}) => {
@@ -2919,10 +3026,9 @@ const buildJumpStaticRules = async (variables = {}) => {
     unitsOnTheMapBlock(game?.gameDate, eraSettingOf(world)),
     `[Military Feasibility]\n${MILITARY_FEASIBILITY}`,
     forcesOn(world) ? TAKING_GROUND_FORCES_BLOCK : TAKING_GROUND_BLOCK,
-    // How the board is kept, once there is a board (projectsDirective.js).
-    normalizeArray(world.projects).length > 0
-      ? `${JUMP_PROJECTS_RULES_HEADING}\n${buildJumpProjectsRules({ folded: Boolean(variables?.foldedSkip) && variables?.foldedBoard !== false })}`
-      : "",
+    // How the board is kept (projectsDirective.js): always, since the engine runs
+    // it and an empty board is where the first projects are opened.
+    `${JUMP_PROJECTS_RULES_HEADING}\n${buildJumpProjectsRules({ folded: Boolean(variables?.foldedSkip) && variables?.foldedBoard !== false })}`,
     isActiveFeatureEnabled("groups") ? `${GROUPS_RULE_HEADING}\n${GROUPS_RULE}` : "",
     `${WAR_LEDGER_RULES_HEADING}\n${warLedgerRules(playerName)}`,
     `${DIPLOMATIC_LEDGER_RULES_HEADING}\n${diplomaticLedgerRules(playerName)}`,
@@ -2978,7 +3084,7 @@ const jumpLevers = () => {
   return airOn() ? grouped : grouped
     .replace("a missile launch or a bombing run the event tells of", "a missile launch the event tells of")
     .replace(" | nuclear bomber (these three are nuclear)", " (these two are nuclear)")
-    .replace(" | bombing run | drone strike. Use drone strike for kamikaze drones, drone swarms, Shaheds or UAV attacks.", ".")
+    .replace(" | bombing run.", ".")
     .replace("how many missiles or aircraft", "how many missiles");
 };
 let gameMasterPromptNoGroups = null;
@@ -3049,6 +3155,8 @@ const buildJumpLiveState = async ({ variables = {}, lookups = null, reminders = 
   // priority line opens the system prompt (main.jsx callAI).
 
   blocks.push(`[Occupied and Contested Regions]\n${normalizeString(variables.territorialControlContext) || "None."}`);
+  const warsOver = normalizeString(variables.warsAwaitingOutcomeContext);
+  if (warsOver) blocks.push(warsOver);
   const afterWar = normalizeString(variables.occupationsAfterWarContext);
   if (afterWar) blocks.push(afterWar);
   if (isActiveFeatureEnabled("groups")) blocks.push(buildJumpGroupsBlock(variables.groupsContext, { rulesAbove }));
@@ -3142,10 +3250,12 @@ ${pending}`);
   const foldedBoard = foldedSkip && variables.foldedBoard !== false;
   const board = buildJumpProjectsDirective(variables.projectsSummary, {
     folded: foldedBoard,
-    // The rules are above, among the standing ones, when the board had entries
-    // as the opening was built (buildJumpStaticRules).
-    rulesAbove: rulesAbove && normalizeArray(world.projects).length > 0,
+    // The rules are above, among the standing ones (buildJumpStaticRules).
+    rulesAbove,
     doubted: normalizeString(variables.foldedBoardDoubts),
+    // What the engine decided for this period, worked out before this prompt.
+    forecast: normalizeString(variables.projectsForecast),
+    players: humanCountriesOf(game),
   });
   if (board) blocks.push(board);
 
@@ -3304,6 +3414,21 @@ const loadTaskStatContract = async (taskKey) => {
   return { statSheetDefinition, customFullStatSheet, customStatRows, customStatKeys, statIndexRows, statIndexKeys, customStatIndices };
 };
 
+// Apply per-request Stats audit requirements to both synchronous and batched
+// output tools. The shared helper preserves the upstream per-feature tool
+// construction and does not mutate the frozen global tool schema.
+const withRequestedStatSheetTool = (taskKey, tool, variables, { customFullStatSheet = false } = {}) => {
+  const ratedTool = taskKey === "countryStatSheet" && variables?.statsRateIntelligence
+    ? withIntelligenceRating(tool)
+    : tool;
+  return taskKey === "countryStatSheet" && !customFullStatSheet
+    ? withRequiredCountryStatsCalibration(ratedTool, {
+        population: variables?.statsPopulationCalibrationRequested === true,
+        economic: variables?.statsEconomicCalibrationRequested === true,
+      })
+    : ratedTool;
+};
+
 // The output function a task is sent, before any reshaping of the call's own
 // (runJsonTask toolTransform): the task's tool for the scenario's statistics
 // and this game's features, the players' advice and the social posts on a time
@@ -3317,7 +3442,9 @@ const taskToolFor = (taskKey, { customFullStatSheet, customStatRows, statIndexRo
   // scripted events, on every skip of it, so the function stays the same from turn to turn.
   const beatTool = JUMP_TASK_KEYS.has(taskKey) && normalizeArray(getActiveWorldDirection()?.scriptedEvents).length ? withScriptedBeat(featureTool) : featureTool;
   // Occupations that outlived their war (issue #1000): settled in a field the answer must hold, when there are any.
-  const settlingTool = JUMP_TASK_KEYS.has(taskKey) && normalizeArray(variables?.occupationGroups).length ? withOccupationSettlements(beatTool, variables.occupationGroups) : beatTool;
+  const occupyingTool = JUMP_TASK_KEYS.has(taskKey) && normalizeArray(variables?.occupationGroups).length ? withOccupationSettlements(beatTool, variables.occupationGroups) : beatTool;
+  // And how each ended war with no outcome on record ended (runtime/warEndings.js), when there are any.
+  const settlingTool = JUMP_TASK_KEYS.has(taskKey) && normalizeArray(variables?.warEndingEntries).length ? withWarEndings(occupyingTool, variables.warEndingEntries) : occupyingTool;
   // The players' advice, asked of the time skip whose prompt asks for it.
   const advisedTool = JUMP_TASK_KEYS.has(taskKey) && normalizeString(variables?.seatAdviceDirective) ? withSeatAdvice(settlingTool) : settlingTool;
   // And the social posts after all of it, or none where the game has no Rostra
@@ -3328,12 +3455,9 @@ const taskToolFor = (taskKey, { customFullStatSheet, customStatRows, statIndexRo
     // polls that are not open are dropped (socialFeed.js readSkipPollResults).
     ? withSocialPosts(advisedTool, isActiveFeatureEnabled("socialMedia"), { polls: true })
     : advisedTool;
-  // A first reading's sheet can carry the service's rating, in the same request
-  // (generateCountryStatSheet rateIntelligence, gameplaySchemas.js
-  // withIntelligenceRating).
-  return taskKey === "countryStatSheet" && variables?.statsRateIntelligence
-    ? withIntelligenceRating(taskTool)
-    : taskTool;
+  // Both normal requests and background batches use the same Stats tool
+  // requirements; only the task-specific feature layers above differ.
+  return withRequestedStatSheetTool(taskKey, taskTool, variables, { customFullStatSheet });
 };
 
 // The function a time skip's request would carry before it is folded, so the
@@ -3420,7 +3544,7 @@ const buildTaskSystemPrompt = async (taskKey, { variables, lookups = null, remin
       const [world, game] = await Promise.all([readWorldState({ force: false }), readGameData()]);
       const brief = espionageBrief(normalizeWorldState(world), await readOpenedIntercepts(), { playerPolity: normalizeString(game.country) });
       if (brief) {
-        const framing = "\n\n[Espionage]\nWhat the player's service has read, uncensored — the player sees only what it could decode. This is the ONE source that can put another power's long-term work on the board: when an intercept reveals a programme a rival is running (a weapon, a canal, a mobilisation, a covert operation of their own), open it as a FOREIGN entry with ownerCode set to that polity's full name, and move it as later intercepts say it moved. Reach for this only when the traffic genuinely shows a sustained effort — a rival grumbling about a treaty is not a programme.\nA report from a TURNED agent is marked as planted, and what it describes may be a fabrication. Open it anyway if it reads as a programme: the board records what the player's service believes, and a phantom entry that never delivers is exactly what a successful deception looks like from this side. Never write that an agent has been turned, or that an entry came from a spy at all.\nWhere the brief says the service no longer has an agent somewhere, every foreign entry for that polity is now UNCONFIRMED. Do not advance it, and do not invent a reason it went quiet: mark it stalled with a lastUpdate saying plainly that nothing has been heard since that date. Losing the source IS the blocker, and an honest entry says so.\n[Doubted intelligence]\nAn entry marked doubted was sourced from an agent the service no longer trusts, and may be a fabrication it was fed. Where the board below says a FRESH agent is now inside that polity, settle it from what that new source shows: set verification \"confirmed\" and let the entry run on if the programme is real, or \"refuted\" and fail it if the new material shows there was never anything there. Settle it only when the new source actually bears on it — leave it doubted otherwise, because guessing is what put the phantom on the board to begin with. Never write that any of this came from a spy, or that an agent was turned.\n";
+        const framing = "\n\n[Espionage]\nWhat the player's service has read, uncensored — the player sees only what it could decode. Never write that an agent has been turned, or that an entry came from a spy at all.\n[Doubted intelligence]\nAn entry marked doubted was sourced from an agent the service no longer trusts, and may be a fabrication it was fed. Where the board below says a FRESH agent is now inside that polity, settle it from what that new source shows: set verification \"confirmed\" with op update and let the entry run on if the programme is real, or \"refuted\" and fail it if the new material shows there was never anything there. Settle it only when the new source actually bears on it — leave it doubted otherwise, because guessing is what put the phantom on the board to begin with. Never write that any of this came from a spy, or that an agent was turned.\n";
         systemPrompt = systemPrompt + framing + brief;
       }
     } catch {
@@ -3462,35 +3586,15 @@ const buildTaskSystemPrompt = async (taskKey, { variables, lookups = null, remin
     systemPrompt = `${systemPrompt}\n\n[Unit Coordinates]\nPlace every unit you move with \`at\`, as [Placing Things] below describes. If you give lng and lat at all, write each as a plain decimal number, using a POINT for the decimal mark and no other characters: lng 37.06, not "37,06", not "37.06\u00b0E". Never 0,0: it is open ocean off West Africa, never a valid position, and a unit placed there is discarded.`;
   }
 
-  // The Projects & Operations board. It exists precisely so long-running work
-  // does not vanish between rounds, which only holds if the jump that narrates a
-  // programme also MOVES it — otherwise the board freezes at whatever the advisor
-  // last said and the player stops trusting it. Only the game master moves the
-  // board inline: the jump hands it to the separate `projects` task
-  // (generateProjectOps), whose whole prompt is the board and whose schema is the
-  // only place projectOps now appears for a jump.
+  // The Projects & Operations board, for the Game Master: the engine runs every
+  // project (runtime/projectEngine.js), and the Game Master's events say what they
+  // did to one, under the same rules a time skip keeps (projectsDirective.js).
   if (taskKey === "gameMaster") {
     const projects = normalizeString(variables.projectsSummary);
     const board = projects && !projects.startsWith("No projects")
       ? `\n\nThe board as it stands:\n${projects}`
       : "";
-    systemPrompt = `${systemPrompt}\n\n[Projects & Operations]\nThe player keeps a board of long-running efforts - research and industrial programmes, construction projects, military and covert operations, sustained political campaigns - each with a status, progress, timeline and next milestone. Keep it in step with what you narrate, using impacts.projectOps.\nWhen an event advances, delays, funds, starves, exposes or ends one of the efforts below, that SAME event must carry a projectOps entry moving it: op update for progress or a change of status, op milestone when a checkpoint is reached or missed, op complete when it finishes. A checkpoint is reached when it happens, not on its date: the FIRST event that reports a pending checkpoint done carries op milestone for it, even weeks early, and once the board's Last reported line says a checkpoint is done, its date arriving later is not news - never narrate it a second time. Copy the id and name EXACTLY as they appear below - an op that names something not on the board is dropped. When an event STARTS a new multi-round effort (a power lays down a programme, opens a construction project, mounts an operation), open it with op create, including a foreign power's programme the player's services have learned of - set ownerCode to that country's full name.\nBe proportionate. A programme does not move every jump, and inventing progress is worse than reporting none: if nothing happened to it this period, leave it alone. A long jump should move the things that plausibly advanced over that span; a six-hour jump almost never moves any of them. Never open a project for an internal act - a rename, a recolour, a flag, a title, a proclamation, a reshuffle - or for a transfer the other side has already agreed to: those are enacted outright by the event that narrates them (see [Sovereign Acts and What Needs Consent]), and a progress bar for one is always wrong.${board}
-
-Whose project it is. Entries marked THEIRS belong to another power; everything else is the player's own. A foreign programme moves because ITS OWNER moved it and the player's services observed as much - never because the player wished it stopped or ordered it stopped. The player has no priority dial and no cancel over another government's work, so an order of theirs is not a reason to touch a foreign entry: if their orders this period were aimed at a rival's programme, what happens is that THEIR OWN counter-effort advances - the sabotage, the embargo, the covert operation, the race to build first - and the rival's entry then moves only insofar as that effort actually bit, narrated as an event with the consequences that follow. Retaliation is the same rule, not an exception to it: a wrecked programme is wrecked by an event that says who did what and at what cost, and if the operation failed then the rival's programme carries right on. Never close, cancel or deprioritise a foreign entry to satisfy an instruction; close it only when the story genuinely ended it, and say what ended it.
-
-The board above carries a \"Needs a decision this jump\" list. It is worked out from the calendar rather than from anyone's memory: these are efforts whose target date has passed, whose milestone slipped, or that nothing has reported on for several rounds. Deal with EVERY entry on it. There are exactly four ways to deal with one, and inventing progress is not among them:
-- It advanced: op update with a real progress figure and a lastUpdate saying what actually happened.
-- It is stuck: op update with status stalled and a lastUpdate NAMING the blocker - the money, the shortage, the strike, the rival, the weather. \"Progress continues\" is not an answer. A stalled project with a named cause is, and it gives the player something they can act on.
-- It reached or missed a checkpoint: op milestone.
-- It is over: op complete, cancel or fail, with a note.
-${HIGH_PRIORITY_ASSESSMENT_RULE} A project marked low priority may be left drifting with a one-line note, and that is a correct answer for it. Everything else is normal: move it when the story plausibly moved it, and say so plainly when it did not. Never raise a progress figure that nothing in this jump's events justifies - a board of quietly inflating percentages is worth less than an honest one full of stalls.`;
-  }
-  // The board pass's rules live in its template, which every campaign keeps a
-  // frozen copy of; the HIGH PRIORITY rule changed, so it is appended here to
-  // reach games whose copy still demands movement — and skipped for one whose
-  // template already carries the new rule.
-  if (taskKey === "projects" && !templateAlreadySays(systemPrompt, HIGH_PRIORITY_ASSESSMENT_MARKER)) {
-    systemPrompt = `${systemPrompt}\n\n${buildBoardPassDirective()}`;
+    systemPrompt = `${systemPrompt}\n\n[Projects & Operations]\n${buildJumpProjectsRules({ folded: true })}${board}`;
   }
   // The between-rounds pulse may now move the world's forces a little, so it needs
   // the same discipline the jump gets — injected here so it reaches existing games
@@ -3771,6 +3875,7 @@ ${buildStatsComponentSplitContract(variables?.statsComponentSplitBuckets)}- Do n
 - gdpPerCapita inside each macro bucket is NOMINAL output per person expressed in constant 2026-USD accounting terms so components and eras can be aggregated. It is NOT PPP/international-dollar purchasing power and does NOT import 2026 technology, institutions, productivity, or living standards.
 - population totals and GDP aggregates are DERIVED by native JavaScript after regional expansion.
 - economy.gdpGrowth, inflation, unemployment, publicDebt and budgetBalance are percentages expressed as plain numbers; budgetBalance is negative for deficit and positive for surplus.
+- population.annualGrowthRate is OPTIONAL: an evidence-backed annual net population change estimate (%), including migration, independent of GDP growth. Supply it only where scenario/historical/campaign evidence supports it; otherwise omit it. The native calendar only advances population automatically when this rate is known.
 - economy.currency is the polity's actual current domestic currency/medium, even though GDP accounting uses 2026-USD-equivalent values.
 - GDP breakdown must sum to exactly 100.
 - Never invent a war, reform, boom, depression, trade bloc, annexation, reconstruction program, tax change, loan, or fiscal shock absent from supplied campaign evidence.
@@ -3994,7 +4099,8 @@ const runJsonTask = async (taskKey, {
     const batchTool = withUnitTypeNames(forActiveFeatures(customFullStatSheet
       ? getGameplayToolForCustomStatSheet(taskKey, customStatRows, { custom: true })
       : getGameplayToolForStatIndices(taskKey, statIndexRows, { custom: customStatIndices })), variables?.unitTypeNames);
-    if (batchTool && providerSupportsBatch(taskKey)) {
+    const requestedBatchTool = withRequestedStatSheetTool(taskKey, batchTool, variables, { customFullStatSheet });
+    if (requestedBatchTool && providerSupportsBatch(taskKey)) {
       const customId = `oh_${taskKey}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`.slice(0, 64);
       const submitted = await submitAIBatch({
         customId,
@@ -4004,7 +4110,7 @@ const runJsonTask = async (taskKey, {
         // read from the cache on top of that (main.jsx submitAIBatch).
         staticPrefixEnd: staticPrefixEndOf(systemPrompt, staticPromptPrefix),
         taskKey,
-        tool: batchTool,
+        tool: requestedBatchTool,
       });
       if (submitted) {
         registerPendingBatch({
@@ -4711,11 +4817,15 @@ const runJsonTask = async (taskKey, {
           logDebugEvent("ai", `Task "${taskKey}" attempt ${outputAttempt}: ${salvaged.removed.length} malformed part(s) left out instead of asking again.`, salvaged.removed, { verbose: true });
         }
       }
-      if (validation.valid && (statsCoverageError || statsCalibrationError || statsEconomicCalibrationError || statsSplitError)) {
-        validation = {
-          valid: false,
-          error: [statsCoverageError, statsCalibrationError, statsEconomicCalibrationError, statsSplitError].filter(Boolean).join(" "),
-        };
+      if (taskKey === "countryStatSheet" && !customFullStatSheet) {
+        const primaryFailure = countryStatsValidationFailure({
+          schemaError: validation.valid ? "" : validation.error,
+          coverageError: statsCoverageError,
+          calibrationError: statsCalibrationError,
+          economicCalibrationError: statsEconomicCalibrationError,
+          splitError: statsSplitError,
+        });
+        if (primaryFailure) validation = { valid: false, error: primaryFailure };
       }
       if (transportDecodeError) {
         validation = { valid: false, error: transportDecodeError };
@@ -5009,8 +5119,8 @@ const runJsonTask = async (taskKey, {
 // does not point the player at a timeline card that is not there.
 // The board's ops when a review already holds them: the folded skip's own
 // answer (foldedTurnReview), or a Scene's map check (runSceneReview).
-// `skipped` is what it is for generateProjectOps below: the board was not looked
-// at, so nothing on it moves and nothing is proven against it.
+// `skipped`: the board was not looked at, so nothing on it moves and nothing is
+// proven against it.
 const reviewedProjectOps = ({ review, visibleEvents, hiddenEvents, idMap }) => {
   const part = review?.parts?.board;
   if (!part) return { ops: [], skipped: true };
@@ -5025,60 +5135,6 @@ const reviewedProjectOps = ({ review, visibleEvents, hiddenEvents, idMap }) => {
     logDebugEvent("turn", `Projects board: ${dropped} op(s) dropped because the event they rested on was withheld from the record.`, undefined, { verbose: true });
   }
   return { ops, skipped: false };
-};
-
-const generateProjectOps = async (bundle, events, { signal, hiddenEvents = [] } = {}) => {
-  const board = normalizeArray(bundle.world?.projects);
-  const hidden = normalizeArray(hiddenEvents);
-  // Nothing to keep in step, and nothing an event could plausibly open against
-  // an empty board that is worth a whole extra request.
-  if (board.length === 0 || (events.length === 0 && hidden.length === 0)) return { ops: [], skipped: true };
-
-  const variables = await buildTemplateVariables(bundle, { taskKey: "projects", lookups: true });
-  // The events, numbered, because eventIndex is how an op says which one moved
-  // the effort. Impacts are deliberately left out: this call decides what the
-  // STORY did to the board, and the other levers are noise for that question.
-  const eventList = [
-    ...events.map((event, index) => `[${index}] ${event.date || "undated"} — ${event.title}\n${event.description}`),
-    ...hidden.map((event, index) =>
-      `[${events.length + index}] ${event.date || "undated"} — ${event.title} (kept off the timeline)\n${event.description}`),
-  ].join("\n\n");
-  const hiddenNote = hidden.length
-    ? "\n\nEvents marked (kept off the timeline) happened, but were too routine to show the player as a card. "
-      + "Move the board from them exactly like any other event, and write lastUpdate so it stands on its own "
-      + "without pointing at a timeline entry."
-    : "";
-
-  // Doubted entries the player now has a clean pair of eyes on. Named explicitly
-  // rather than left for the model to notice, because settling one is only honest
-  // when a fresh source genuinely exists — and that is a fact about world state,
-  // not something readable from the board text. The sealed file is enough: only
-  // `planted` is read, so nothing has to be decrypted.
-  const gathered = await readInterceptsState({ force: false }).catch(() => ({}));
-  const pendingDoubts = doubtedAwaitingFreshSource(
-    normalizeSpies(bundle.world?.spies),
-    board,
-    {
-      playerPolity: normalizeString(bundle.game?.country),
-      intercepts: normalizeIntercepts(gathered),
-    },
-  );
-  const doubtBlock = pendingDoubts.length
-    ? `\n\nThese doubted entries can now be settled — a fresh agent is in place:\n${describeDoubtedForPrompt(pendingDoubts)}`
-    : "";
-
-  const { generation, payload } = await runJsonTask("projects", {
-    lookups: buildTaskLookups(bundle),
-    signal,
-    userMessage:
-      `These events have just been simulated. Move the board to match them, and return `
-      + `{"projectOps":[]} if nothing on it genuinely moved.${BOARD_MILESTONE_NOTE}${hiddenNote}\n\n${eventList}${doubtBlock}`,
-    variables,
-    // No fallback: an empty board is exactly what a failed call should leave
-    // behind, and runJsonTask throwing is what lets the caller tell the player
-    // the board did not update rather than pretending it did.
-  });
-  return { generation, ops: normalizeArray(payload?.projectOps) };
 };
 
 // The turn is generated and waiting, not lost. Flagged so the UI can tell this
@@ -7593,6 +7649,13 @@ export const validateGeneratedWorldChanges = async (candidate, world, {
   // Null outside timeline jumps: their events are held to what their own ops
   // and a scripted beat's impacts change, as every event is (no prose is read).
   politicalClaimContext = null,
+  // The projects a time skip (or a scene) may open: only for countries nobody
+  // plays, each with a plan, and no more than the engine's caps
+  // (projectEngine.js AI_OPEN_PER_COUNTRY_MOST, AI_OPEN_TOTAL_MOST,
+  // SKIP_CREATES_MOST). `players` are the countries people play. False for the
+  // Game Master, whose word is the administrator's.
+  worldProjects = false,
+  players = null,
   // Final-attempt-only bounded AI bridge supplied by the timeline jump. It may
   // complete a structured political decision with canonical operations, but the
   // operations still pass native shape/reference/dry-run validation before they
@@ -7695,14 +7758,24 @@ export const validateGeneratedWorldChanges = async (candidate, world, {
     }
   }
   // Every project an op could legitimately address: what is already on the
-  // board, plus anything a create earlier in this same payload opens.
+  // board, plus anything a create earlier in this same payload opens. Found as
+  // the board finds it (gameState.js findProjectIndexForOp): by id, else by its
+  // name, so an op with a wrong id and the right name is the right project's.
   const knownProjects = new Map();
-  for (const project of normalizeArray(world?.projects)) {
-    const name = normalizeString(project?.name);
-    if (!name) continue;
-    knownProjects.set(name.toLowerCase(), name);
-    if (normalizeString(project?.id)) knownProjects.set(normalizeString(project.id), name);
-  }
+  const boardForOps = normalizeArray(world?.projects)
+    .filter((project) => normalizeString(project?.name))
+    .map((project) => ({ id: normalizeString(project.id), name: normalizeString(project.name), ownerCode: normalizeString(project.ownerCode), status: normalizeString(project.status) || "active" }));
+  for (const project of boardForOps) knownProjects.set(project.name.toLowerCase(), project.name);
+  const projectKnown = (operation) => findProjectIndexForOp(boardForOps, {
+    projectId: normalizeString(operation?.projectId || operation?.id),
+    name: normalizeString(operation?.name || operation?.project),
+  }) !== -1;
+  // The engine's caps on what the world opens, counted over the board as it is
+  // and what this answer has opened so far.
+  const admitWorldCreate = worldProjectGate({
+    board: boardForOps,
+    players: normalizeArray(players ?? [playerCountry]).map((name) => toCountryName(normalizeString(name)) || normalizeString(name)).filter(Boolean),
+  });
 
   // The map read at most once for the whole pass (createRenderedRegionsReader).
   const renderedRegions = createRenderedRegionsReader();
@@ -8125,27 +8198,45 @@ export const validateGeneratedWorldChanges = async (candidate, world, {
 
       if (op === "create") {
         const project = operation.project ?? operation;
-        if (!normalizeString(project?.name)) {
+        const projectName = normalizeString(project?.name);
+        if (!projectName) {
           if (strict) return `${operationPath} must name the project it is opening.`;
           drop(path, "a project was not opened — the create operation gave it no name.", "projectUnnamed");
           continue;
         }
+        // What the world opens (a time skip, a scene): another country's, with
+        // a plan, within the caps. Never the work of a country a person plays:
+        // that is theirs to open, from the Projects tab.
+        if (worldProjects && !projectKnown(project)) {
+          const refusal = admitWorldCreate(project);
+          if (refusal === "theirs") {
+            drop(path, `the project "${projectName}" was not opened — a country a person plays opens its own projects, from the Projects tab.`, "projectNotTheirs", { name: projectName });
+            continue;
+          }
+          if (refusal === "plan") {
+            drop(path, `the project "${projectName}" was not opened — it came with no plan (durationDays and monthlyCost).`, "projectNoPlan", { name: projectName });
+            continue;
+          }
+          if (refusal) {
+            drop(path, `the project "${projectName}" was not opened — its country runs as many projects as a country may at once (${AI_OPEN_PER_COUNTRY_MOST}), or the world has opened its share this period.`, "projectCap", { name: projectName });
+            continue;
+          }
+        }
         // A create is also how a project first appears, so remember it: a later
         // op in the SAME turn may legitimately reference something opened above.
-        knownProjects.set(normalizeString(project.name).toLowerCase(), normalizeString(project.name));
-        if (normalizeString(project.id)) knownProjects.set(normalizeString(project.id), normalizeString(project.name));
+        boardForOps.push({ id: normalizeString(project.id), name: projectName, ownerCode: normalizeString(project.ownerCode), status: "active" });
+        knownProjects.set(projectName.toLowerCase(), projectName);
         keptProjectOps.push(operation);
         continue;
       }
 
-      const target = normalizeString(operation?.projectId || operation?.id).toLowerCase()
-        || normalizeString(operation?.name || operation?.project).toLowerCase();
+      const target = normalizeString(operation?.projectId || operation?.id || operation?.name || operation?.project);
       if (!target) {
         if (strict) return `${operationPath} must carry the name (or id) of the project it changes.`;
         drop(path, `a project ${op || "update"} was dropped — it named no project.`, "projectChangeNoProject");
         continue;
       }
-      if (!knownProjects.has(target)) {
+      if (!projectKnown(operation)) {
         if (strict) return buildProjectFeedback(operationPath, operation, knownProjects);
         drop(path, `the project ${op || "update"} on "${normalizeString(operation?.projectId || operation?.id || operation?.name || operation?.project)}" was dropped — nothing on the board has that name, so the board did not move.`, "projectChangeUnknown", { name: normalizeString(operation?.projectId || operation?.id || operation?.name || operation?.project) });
         continue;
@@ -8713,6 +8804,79 @@ export const waterTestFor = async (world) => {
 // retried. Callers with no board story (advanceActiveInteractive) simply omit
 // it and are unchanged; the GM console never comes through here
 // (applyGameMasterPreview writes its own previewed transaction).
+// ---- The projects engine in a turn ---------------------------------------------------
+// The country a blank owner on the board means: the game's own.
+const projectsHost = (game) => toCountryName(normalizeString(game?.country)) || normalizeString(game?.country);
+
+// The period a time skip of `bundle` to `toDate` runs for the board, as the
+// engine runs it (projectEngine.js tickProjects): the same inputs before the
+// prompt (the forecast) and after the answer (the apply), so the same days.
+const projectsPeriod = (bundle, toDate, fromDate = normalizeString(bundle?.game?.gameDate)) => tickProjects({
+  projects: normalizeWorldState(bundle?.world).projects,
+  world: bundle?.world,
+  fromDate,
+  toDate,
+  host: projectsHost(bundle?.game),
+  round: (Number(bundle?.game?.round) || 1) + 1,
+});
+
+// What the engine decided for a skip's period, as its prompt is told it.
+const projectsForecastText = (outcomes) => describeOutcomes(outcomes);
+
+// The engine's turn (see applySimulationResult): the tick, the effects it
+// releases, and the territory a completion moves, found on the map by name and
+// enacted through the event path like any other border change.
+//   regionCatalog  an async reader of the active map's region catalog: a cession
+//                  whose donor holds the region only on the map itself (no World
+//                  override) has its legal title settled from it, as an event's is
+//                  (gameState.js applyEventImpactsToWorld), and a region it does
+//                  not list is refused rather than guessed.
+const runProjectsEngine = async ({ baseWorld, world, colors, fromDate, toDate, host, round, regionCatalog = null }) => {
+  const advanced = advanceProjectsInWorld({ baseWorld, world, fromDate, toDate, host, round });
+  if (!advanced.days) return { world, colors, renamedPolities: [] };
+  const released = applyProjectOutcomesToWorld({ world: advanced.world, outcomes: advanced.outcomes, date: toDate, round, host });
+  let nextWorld = released.world;
+  let nextColors = colors;
+  const renamedPolities = [];
+  if (released.territory.length) {
+    const containers = released.territory.map((entry, index) => ({
+      event: { title: entry.project },
+      impacts: { regionTransfers: entry.regionTransfers.map((transfer) => ({ ...transfer })), regionClaims: entry.regionClaims.map((claim) => ({ ...claim })), groupOps: [] },
+      path: `projects[${index}]`,
+    }));
+    try {
+      const unresolved = await resolveRegionTransfers(containers, nextWorld, { renderedRegions: createRenderedRegionsReader() });
+      for (const entry of normalizeArray(unresolved)) {
+        console.warn(`[projects] "${normalizeString(entry?.label)}" was not found on the map; that part of a project's completion was left out.`);
+      }
+      const events = released.territory.map((entry, index) => ({
+        id: `project-done-${index}-${normalizeString(entry.date)}`,
+        date: entry.date,
+        title: entry.project,
+        description: "",
+        impacts: { polityChanges: entry.polityChanges, regionTransfers: containers[index].impacts.regionTransfers, regionClaims: containers[index].impacts.regionClaims },
+      }));
+      const catalog = regionCatalog && events.some((event) => event.impacts.regionTransfers.length)
+        ? await regionCatalog()
+        : null;
+      const merged = applyEventImpactsToWorld({ colors: nextColors, events, world: nextWorld, motion: null, round, boardOnlyEventIds: events.map((event) => event.id), regionCatalog: catalog });
+      nextWorld = merged.world;
+      nextColors = merged.colors;
+      renamedPolities.push(...normalizeArray(merged.renamedPolities));
+    } catch (error) {
+      console.warn("[projects] a completed project's territory could not be applied; the rest of the turn stands.", error);
+    }
+  }
+  const told = advanced.outcomes.filter((outcome) => outcome.type !== "yield");
+  if (told.length || released.applied.length) {
+    logDebugEvent("turn", `Projects engine: ${advanced.days} day(s), ${told.length} outcome(s), ${released.applied.length} effect(s) applied.`, {
+      outcomes: told.map((outcome) => `${outcome.date} ${outcome.owner} · ${outcome.project}: ${outcome.type}${outcome.milestone ? ` (${outcome.milestone})` : ""}`),
+      effects: released.applied.map((entry) => `${entry.owner} · ${entry.project}: ${entry.effect.type} ${entry.effect.stat ?? entry.effect.name ?? entry.effect.country ?? ""} ${entry.effect.change ?? ""}`),
+    }, { verbose: true });
+  }
+  return { world: nextWorld, colors: nextColors, renamedPolities };
+};
+
 const applySimulationResult = async ({
   baseActions,
   baseChats,
@@ -8827,7 +8991,7 @@ const applySimulationResult = async ({
   // its place among the events the board was shown; they are read back by event.
   const applyFocus = await readPlayerFocusContext({ game: baseGame, world: baseWorld });
   const focusMaterial = playerMaterialFor(
-    { actions: baseActions, chats: baseChats, events: baseEvents, world: baseWorld },
+    { actions: baseActions, chats: baseChats, events: baseEvents, world: baseWorld, game: baseGame },
     applyFocus,
     { originDate: baseGame.gameDate, targetDate: normalizeString(result.stopDate) || baseGame.gameDate },
   );
@@ -9130,15 +9294,52 @@ const applySimulationResult = async ({
     })
     : [];
 
+  // The World stores sparse region overrides; a first legal cession can leave
+  // its donor entirely in the rendered map's baked political ownership. The
+  // resolver already primes this compact catalog when resolving region IDs.
+  // A Project's territory is not released on this path: the projects engine
+  // moves it after the events (runProjectsEngine), and asks for the same
+  // catalog there. The catalog remains a conditional read.
+  const hasUnrecordedLegalOwner = (transfers, world) => normalizeArray(transfers)
+    .some((transfer) => {
+      const id = normalizeString(transfer?.regionId);
+      return id && !world?.regionSovereigntyOverrides?.[id]
+        && !world?.regionOwnershipOverrides?.[id];
+    });
+  const needsSeedLegalOwners = ["jump", "auto"].includes(result.mode)
+    && (freshEvents.some((event) => hasUnrecordedLegalOwner(event?.impacts?.regionTransfers, baseWorld)));
+  let statsRegionCatalog = null;
+  const ensureStatsRegionCatalog = async () => {
+    if (statsRegionCatalog) return statsRegionCatalog;
+    let catalog = await loadScenarioRegionCatalog({ force: false }).catch(() => []);
+    // The resolver itself falls back to the stock catalog only when no active
+    // scenario features exist. Do not merge unrelated stock IDs into a custom map.
+    if (!catalog.length) catalog = await loadRegionCatalog({ force: false }).catch(() => []);
+    if (!catalog.length) {
+      throw new Error("The active map's legal region ownership could not be read; this turn was not applied.");
+    }
+    statsRegionCatalog = catalog;
+    return catalog;
+  };
+  if (needsSeedLegalOwners) await ensureStatsRegionCatalog();
+
   const impactMerge = applyEventImpactsToWorld({
     colors: baseColors,
     events: freshEvents,
+    regionCatalog: statsRegionCatalog,
     // Give every unit op a travel budget of the days between the previous event
     // and its own, so a move op advances a formation as far as it could actually
     // have got rather than teleporting it. An over-long move becomes a partial
     // advance plus a standing order the engine keeps working on later turns.
     //
-    motion: { originDate: baseGame.gameDate, round: nextGame.round, tick: 0 },
+    motion: {
+      originDate: baseGame.gameDate,
+      round: nextGame.round,
+      tick: 0,
+      // Only accepted time-advancing turns run the native national clock.
+      // GM, previews, board carriers and same-day interactions do not.
+      ...(["jump", "auto"].includes(result.mode) ? { statsToDate: nextGame.gameDate } : {}),
+    },
     world: {
       ...baseWorld,
       // The battlefields as the front engine left them. Written before the
@@ -9542,7 +9743,8 @@ const applySimulationResult = async ({
   // attacked; every country's weariness moves by what the turn did to it; and
   // the peaces the skip says two sides nobody plays made are made. Nobody
   // offers anybody peace here: a country does in the skip's letters (below).
-  // Occupations that outlived their war, as the skip settled them (issue #1000).
+  // How the wars that were over ended (runtime/warEndings.js), then the occupations they left (issue #1000).
+  worldWithImpacts = await settleWarEndings(worldWithImpacts, baseWorld, result.warEndings, { date: nextGame.gameDate });
   worldWithImpacts = await settleOccupationsAfterWar(worldWithImpacts, baseWorld, result.occupationSettlements);
   const toldTreaties = readTreatyLines(result.peaceTreaties);
   const samePair = (line, entry) => [line.from, line.to].map((name) => normalizeString(name).toLowerCase()).sort().join("|") === [entry.from, entry.to].map((name) => normalizeString(name).toLowerCase()).sort().join("|");
@@ -9667,6 +9869,7 @@ const applySimulationResult = async ({
   ];
   if (spySync.length) {
     worldWithImpacts = applyProjectOpsToWorld({
+      actor: "engine",
       date: nextGame.gameDate,
       ops: spySync,
       playerCountry: playerPolity,
@@ -9682,6 +9885,7 @@ const applySimulationResult = async ({
   });
   if (doubtOps.length) {
     worldWithImpacts = applyProjectOpsToWorld({
+      actor: "engine",
       date: nextGame.gameDate,
       ops: doubtOps,
       playerCountry: playerPolity,
@@ -9732,31 +9936,13 @@ const applySimulationResult = async ({
       .map((event, index) => (provisionalIds.has(event.id) && !eventCarriesOwnConsequence(event) ? index : -1))
       .filter((index) => index >= 0));
     try {
-      const { ops, skipped } = review
-        // Answered already, by the review's board part — which numbered the
-        // events as the skip WROTE them, so its ops are moved onto the list the
-        // turn ended with (turnReview.js remapBoardOps). No board part means the
-        // board does not move this turn; it never holds the turn, because the
-        // only way to un-hold it would be another request.
-        ? reviewedProjectOps({ review, visibleEvents: freshEvents, hiddenEvents: boardHiddenEvents, idMap: canonicalEventIdentity.idMap })
-        // Kept in the replay once it answers, so a turn kept for its campaign
-        // is written later without asking the board again. A failure is not
-        // kept: it holds the turn, and the retry is exactly this call again.
-        // Kept with the turn's checks too, only so that retrying another check
-        // (which starts a new replay) does not ask the board again; its own
-        // failure throws and holds the turn on the board (HELD_TURN.board), as
-        // before.
-        : await replayAnswer(replay, "projectsBoard", () => boardCheck(() => generateProjectOps(
-          // The LIVE world, not projects.bundle's pre-turn copy: the bundle was
-          // read before the turn ran, so its board carries none of this turn's
-          // impacts and none of the covert-operation sync just above.
-          { ...projects.bundle, game: nextGame, world: worldWithImpacts },
-          freshEvents,
-          { signal: projects.signal, hiddenEvents: boardHiddenEvents },
-        )), { rememberFailure: false });
-      // The board was looked at this round, whatever it found (projects.js
-      // boardPassReasons counts the quiet rounds from here).
-      if (!skipped) worldWithImpacts = { ...worldWithImpacts, boardReviewedRound: nextGame.round };
+      // Answered already, by the review's board part — which numbered the events
+      // as the skip WROTE them, so its ops are moved onto the list the turn ended
+      // with (turnReview.js remapBoardOps). No board part means the board takes
+      // nothing from this turn's story; it never holds the turn, because the only
+      // way to un-hold it would be another request. (The engine still runs it,
+      // below.)
+      const { ops, skipped } = reviewedProjectOps({ review, visibleEvents: freshEvents, hiddenEvents: boardHiddenEvents, idMap: canonicalEventIdentity.idMap });
       // One carrier per event, in date order across the visible and Hidden lists,
       // so an entry a Hidden event opens exists before a later event moves it.
       const carriers = boardPassCarriers({
@@ -9775,6 +9961,7 @@ const applySimulationResult = async ({
         world: worldWithImpacts,
         colors: nextColors,
         carriers,
+        regionCatalog: statsRegionCatalog,
         visibleEvents: freshEvents,
         hiddenEvents: boardHiddenEvents,
         provisionalIndexes,
@@ -9805,13 +9992,10 @@ const applySimulationResult = async ({
         }
         worldWithImpacts = withLatestTurnEventIds(worldWithImpacts, (ids) => ids.filter((id) => !unbackedIds.has(id)));
       }
-      const unassessed = skipped ? [] : unassessedHighPriorityEntries(worldWithImpacts.projects, ops, { playerCountry: playerPolity });
       console.info(
         `[OH board] ${boardHiddenEvents.length} Hidden event(s) read, ${hiddenEventsThatMoved} of them moved `
         + `${movedByHidden.size} Board entr${movedByHidden.size === 1 ? "y" : "ies"}; `
-        + `${provisionalIndexes.size} provisional major event(s), ${unbackedIds.size} unbacked and kept off the timeline; `
-        + `${unassessed.length} HIGH PRIORITY entr${unassessed.length === 1 ? "y" : "ies"} not assessed`
-        + `${unassessed.length ? ` (${unassessed.map((entry) => entry.name).join(", ")})` : ""}.`,
+        + `${provisionalIndexes.size} provisional major event(s), ${unbackedIds.size} unbacked and kept off the timeline.`,
       );
     } catch (error) {
       // A deliberate cancel is the player's and aborts the turn like any other.
@@ -9829,13 +10013,28 @@ const applySimulationResult = async ({
   // the map and the board are final (nativeStructureDirector.js).
   worldWithImpacts = linkStructuresToProjects(worldWithImpacts, result.structureLinks);
 
-  // A milestone whose date this skip passed with nothing said about it is late,
-  // not still pending (playerFocus.js): the Board says so, and the next skip is
-  // asked to answer it. After the board pass, so a milestone the model reached
-  // or missed this turn keeps the outcome it was given.
-  const slippedProjects = slipPassedMilestones(normalizeArray(worldWithImpacts.projects), { date: nextGame.gameDate });
-  if (slippedProjects.some((project, index) => project !== normalizeArray(worldWithImpacts.projects)[index])) {
-    worldWithImpacts = { ...worldWithImpacts, projects: slippedProjects };
+  // The projects engine (runtime/projectEngine.js): the days this turn covers,
+  // run on the board as the turn BEGAN — the board the skip's prompt was told
+  // about, so what it was told happens — and laid over the board the turn's ops
+  // left. Each owner's budget pays its projects, the work moves, checkpoints are
+  // reached on their days, a project starved of money stalls and one that has
+  // money again resumes; a project done this period changes the world, once,
+  // and a programme that runs on pays its yields. No request is made.
+  const projectsRun = await runProjectsEngine({
+    baseWorld,
+    world: worldWithImpacts,
+    colors: nextColors,
+    fromDate: baseGame.gameDate,
+    toDate: nextGame.gameDate,
+    host: projectsHost(baseGame),
+    round: nextGame.round,
+    regionCatalog: ensureStatsRegionCatalog,
+  });
+  worldWithImpacts = projectsRun.world;
+  nextColors = projectsRun.colors;
+  if (projectsRun.renamedPolities.length) {
+    renamedPolities.push(...projectsRun.renamedPolities);
+    worldWithImpacts = await rekeyRenamedPolities(worldWithImpacts, projectsRun.renamedPolities);
   }
 
   // The documents that changed hands this turn, delivered to the player the way
@@ -12768,6 +12967,93 @@ export const generateRostraPosts = async ({ signal } = {}) => {
   return { kept };
 };
 
+// ---- Planning a project -----------------------------------------------------------
+// "Panel plus an instant plan" (the owner's choice, 2026-11-15): the player names
+// a project and its goal in the Projects tab (GameUI/projects.jsx), and ONE
+// request, the projectPlan task, drafts its plan at once: how many days of work,
+// what it costs a month, its checkpoints, and what it does to the world. The
+// player sees the plan and starts it or throws it away. Asked because the
+// player pressed the button, so it goes through the request budget and the
+// fallback list like any task the player asks for, and through nothing else.
+
+// What the planner is told of the country it plans for: its economy and its
+// project budget (projectEngine.js), how fast it can work, the figures a plan
+// may move (as their stat paths, with their values now), and the unit types it
+// knows of.
+const projectMeansText = (world, owner) => {
+  const sheet = sheetOf(world, owner) ?? {};
+  const means = ownerMeans(world, owner, world.projects, owner);
+  const lines = [`${owner}.`];
+  const gdp = Number(sheet?.economy?.gdp);
+  const currency = normalizeString(sheet?.economy?.currency);
+  if (gdp > 0) {
+    lines.push(`GDP ${readableFigure(gdp)}${currency ? ` ${currency}` : ""} a year. Project budget ${readableFigure(means.budget)} a month, of which its running projects take ${readableFigure(means.committed)}; one project may cost at most ${readableFigure(means.budget * COST_SHARE_OF_BUDGET_MOST)} a month.`);
+  } else {
+    lines.push("Its economy is not on record: give the monthly cost in whatever unit this world counts money in; it is paid in full.");
+  }
+  lines.push(`How fast it can work, from its economy and stability: ${means.capacity} (1 is an ordinary state).`);
+  const figures = [];
+  if (Number.isFinite(Number(sheet?.stability))) figures.push(`stability ${sheet.stability}`);
+  for (const [key, value] of Object.entries(sheet?.indices ?? {})) figures.push(`indices.${key} ${value}`);
+  for (const [key, value] of Object.entries(sheet?.military ?? {})) if (["quality", "technology", "land", "sea", "air", "spending"].includes(key)) figures.push(`military.${key} ${value}`);
+  for (const key of ["gdpGrowth", "inflation", "unemployment", "budgetBalance", "publicDebt"]) {
+    if (Number.isFinite(Number(sheet?.economy?.[key]))) figures.push(`economy.${key} ${sheet.economy[key]}`);
+  }
+  for (const [key, value] of Object.entries(sheet?.customStats ?? {})) figures.push(`customStats.${key} ${value}`);
+  lines.push(figures.length ? `Its figures now: ${figures.join(", ")}.` : "Its sheet has no figures yet: a stat effect on it changes nothing.");
+  const types = normalizeArray(world.unitTypes).map((type) => normalizeString(type?.name)).filter(Boolean);
+  if (types.length) lines.push(`Unit types this world has: ${types.join(", ")}.`);
+  return lines.join("\n");
+};
+
+const PROJECT_PLAN_RULES = [
+  `durationDays: the days of work at normal funding (${DURATION_LEAST} to ${DURATION_MOST}), as long as this would really take in this era and this country. The engine runs it every day; the player may fund it low (half the cost, half the speed), high (one and a half of each) or not at all.`,
+  "monthlyCost: what it costs a month at normal funding, in the country's GDP currency: what this would really cost, within its project budget. A budget that cannot pay for everything slows every project it pays for.",
+  "milestones: two to five checkpoints on the way, each at the share of the work (atProgress, 1-99) when it is reached.",
+  "effects: what it does to the world, once, when done. Set ongoing true for a programme that runs on once set up (a standing patrol, an intelligence service, a subsidy), and give it yields: small stat or relation changes it makes every month it is paid for.",
+  PROJECT_EFFECTS_RULE,
+  "Be honest: a grand project takes years and money, and a plan that promises too much is capped by the engine anyway. Never plan an internal act the government simply decides (a rename, a flag, a reshuffle): plan the effort, not a decree.",
+].join("\n");
+
+// The plan for a project the player has named: { name, summary, kind, secrecy,
+// tags, focus, plan, owner } with `plan` bounded to the country's means
+// (projectEngine.js boundPlanForOwner). Throws when no usable plan came back.
+export const planProject = async ({ name = "", goal = "", signal = null } = {}) => {
+  const wanted = normalizeString(name);
+  if (!wanted) throw new Error("Give the project a name.");
+  if (isSimulationBusy()) throw new Error("A turn is being resolved: plan the project once it has landed.");
+  const bundle = await readGameStateBundle({ force: true });
+  const world = normalizeWorldState(bundle.world);
+  const owner = projectsHost(bundle.game);
+  const variables = await buildTemplateVariables(bundle, { taskKey: "projectPlan" });
+  const { payload } = await runJsonTask("projectPlan", {
+    signal,
+    userMessage: `Plan this project.\nName: ${wanted}\nWhat it is for: ${normalizeString(goal) || "as its name says"}`,
+    variables: {
+      ...variables,
+      projectPlanRules: PROJECT_PLAN_RULES,
+      projectMeans: projectMeansText(world, owner),
+      projectsSummary: buildProjectsSummaryText(world, bundle.game, { compact: true }),
+    },
+    validatePayload: (candidate) => (normalizeProjectPlan(candidate) ? "" : "durationDays and monthlyCost are required."),
+  });
+  const plan = boundPlanForOwner(payload, sheetOf(world, owner), { sheetFor: (country) => sheetOf(world, country) });
+  if (!plan) throw new Error("The plan came back without its days and its cost.");
+  const focus = payload?.focus && Number.isFinite(Number(payload.focus.lng)) && Number.isFinite(Number(payload.focus.lat))
+    ? { lng: Number(payload.focus.lng), lat: Number(payload.focus.lat) }
+    : null;
+  return {
+    name: normalizeString(payload?.name) || wanted,
+    summary: normalizeString(payload?.summary) || normalizeString(goal),
+    kind: normalizeString(payload?.kind) === "operation" ? "operation" : "project",
+    secrecy: ["public", "restricted", "covert"].includes(normalizeString(payload?.secrecy)) ? normalizeString(payload.secrecy) : "public",
+    tags: normalizeArray(payload?.tags).map(normalizeString).filter(Boolean).slice(0, 6),
+    ...(focus ? { focus } : {}),
+    plan: { ...plan, plannedAt: normalizeString(bundle.game?.gameDate) },
+    owner,
+  };
+};
+
 // The fronts a scenario begins with (runtime/fronts/scenarioFronts.js), built
 // into battlefields the first time its game is entered: the engine opens them
 // where the two sides' ground meets and stands the troops along the line, the
@@ -14320,15 +14606,14 @@ export const generateCountryStatSheet = async ({ code, name, forceReassess = fal
     !territorialCoverageMatches
   );
 
-  // 8B.2.18 population calibration is deliberately a START-STATE migration only.
-  // A mature alternate-history campaign whose old ledger predates this feature must
-  // NOT be silently dragged toward history. At Round One/start date we can safely
-  // rebuild the newly-created baseline once; later campaigns preserve canon unless
-  // the user explicitly requests a hard audit.
+  // Calibration-version metadata alone is NOT evidence that an authored numeric
+  // ledger is wrong. Rebuild at Round One only when actual native geography
+  // coverage disagrees; otherwise preserve its canonical population and GDP.
   const startPopulationCalibrationUpgrade = Boolean(
     previousComplete &&
     hasAuthoritativeTerritorialFingerprint &&
     atScenarioStartState &&
+    !territorialCoverageMatches &&
     previousPopulationCalibrationVersion < COUNTRY_STATS_POPULATION_CALIBRATION_VERSION
   );
   const rebuildNumericBaseline = Boolean(
@@ -14374,16 +14659,38 @@ export const generateCountryStatSheet = async ({ code, name, forceReassess = fal
       }
     : rawEconomicEvidence;
 
+  // Fingerprint evidence, not the calendar: a date/round change by itself
+  // never calls AI again now that the native economic clock owns progression.
   const stateFingerprint = `stats-${stableStatsHash(JSON.stringify({
-    date: currentDate,
-    round: currentRound,
     territory: territorialFingerprint,
     economicEvents: rawEconomicEvidence.relevantIds,
   }))}`;
 
+  // A scenario can author complete economic and demographic components before
+  // this continuity fingerprint existed. When every native geography still
+  // matches and no post-baseline event needs evaluation, preserve those actual
+  // scenario facts instead of silently substituting an AI-generated economy.
+  if (statCode && shouldPreserveLegacyStartStatsBaseline({
+    previousComplete,
+    atScenarioStartState,
+    hasAuthoritativeTerritorialFingerprint,
+    territorialCoverageMatches,
+    previousStateFingerprint,
+    unaccountedEconomicEvents: rawEconomicEvidence.unaccountedCount,
+    forceReassess,
+  })) {
+    // Do not even stamp continuity onto an author-owned legacy sheet: native
+    // normalization may otherwise discard older scenario-only metadata while
+    // copying its numerical values. Return the existing canonical record.
+    console.info("[stats 7A.2] complete mapped starting baseline retained for " + statCode +
+      "; exact native geography matches; no AI call or world write.");
+    return previous;
+  }
+
   // Only preserve the old zero-AI migration behavior when we have NO authoritative
   // map-derived territorial fingerprint at all (for example a landless/custom scenario).
-  // If a mapped territorial basis exists, the one-time bootstrap must reassess it.
+  // A mapped sheet with mismatched native geography still needs reassessment;
+  // a complete matching Day-One sheet above is reused without mutation.
   if (statCode && legacyContinuityBootstrap && !hasAuthoritativeTerritorialFingerprint) {
     try {
       let migrated = null;
@@ -14420,13 +14727,16 @@ export const generateCountryStatSheet = async ({ code, name, forceReassess = fal
   // where a new border fingerprint could be stamped onto stale pre-annexation totals.
   // An explicit manual hard audit (Stats ↻ > Rebuild baseline) is the deliberate escape hatch:
   // it bypasses this zero-call guard so a suspect baseline can be rebuilt from live canon.
-  if (
-    !rebuildNumericBaseline &&
-    previousComplete &&
-    territorialCoverageMatches &&
-    previousStateFingerprint === stateFingerprint &&
-    economicEvidence.unaccountedCount === 0
-  ) {
+  if (mayReuseCountryStatsAssessment({
+    forceReassess,
+    rebuildNumericBaseline,
+    previousComplete,
+    territorialCoverageMatches,
+    previousStateFingerprint,
+    previousTerritorialFingerprint,
+    territorialFingerprint,
+    unaccountedEconomicEvents: economicEvidence.unaccountedCount,
+  })) {
     console.info(`[stats 7A.2] same-state refresh for ${statCode}; canonical baseline reused with zero AI calls.`);
     return previous;
   }
@@ -14456,7 +14766,7 @@ export const generateCountryStatSheet = async ({ code, name, forceReassess = fal
     : !rebuildNumericBaseline && previous
       ? (() => {
           const normalizedPrevious = normalizeCountryStatSheet(previous) || previous;
-          const { territorialComponents: _previousComponents = [], ...previousSummary } = normalizedPrevious;
+          const previousSummary = standardStatsPreviousSummary(normalizedPrevious);
           const macroSummary = buildStatsPreviousMacroContext(normalizedPrevious, territorialMacroPlan);
           return [
             "Previous whole-sheet metadata / derived aggregates:",
@@ -16120,6 +16430,9 @@ const readPlayerFocusContext = async (bundle) => {
 };
 
 // What the player has going on over one window, from this campaign's own state.
+// The Projects' outcomes in the window are the engine's, worked out from the
+// skip's own start (bundle.game.gameDate) so a later segment sees the same days
+// the whole skip does, and only those in the window kept.
 const playerMaterialFor = (bundle, focusContext, { originDate, targetDate }) => collectPlayerMaterial({
   playerNames: focusContext.playerNames,
   isPlayerEvent: focusContext.isPlayerEvent,
@@ -16127,6 +16440,8 @@ const playerMaterialFor = (bundle, focusContext, { originDate, targetDate }) => 
   targetDate,
   actions: normalizeArray(bundle?.actions),
   projects: normalizeArray(bundle?.world?.projects),
+  projectOutcomes: projectsPeriod(bundle, targetDate).outcomes
+    .filter((outcome) => !originDate || normalizeString(outcome.date) > normalizeString(originDate)),
   storylines: normalizeArray(bundle?.world?.storylines),
   wars: normalizeArray(bundle?.world?.wars),
   relations: normalizeArray(bundle?.world?.relations),
@@ -16213,10 +16528,10 @@ const skipDeclaredChars = (tool, beside = []) => geminiDeclaredChars([tool, ...b
 const prepareFoldedSkip = async ({ bundle, originDate, variables, campaignId }) => {
   const world = normalizeWorldState(bundle.world);
   const playerCountry = normalizeString(bundle.game?.country);
-  // The skip keeps the board exactly when it is shown one: an empty board has
-  // no directive (projectsDirective.js), and then nothing asks for board ops.
-  const boardShown = Boolean(buildJumpProjectsDirective(variables?.projectsSummary, { folded: true }));
-  const board = boardShown ? normalizeArray(bundle.world?.projects) : [];
+  // The board is always the skip's: the engine runs it, and an empty one is
+  // where the countries nobody plays open their first projects.
+  const boardShown = true;
+  const board = normalizeArray(bundle.world?.projects);
   const espionage = isActiveFeatureEnabled("espionage");
   const filed = board.length || espionage
     ? normalizeIntercepts(await readInterceptsState({ force: false }).catch(() => ({})))
@@ -16897,6 +17212,8 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
             receipt: draft,
             actions: bundle.actions,
             playerCountry: bundle.game.country,
+            worldProjects: true,
+            players: humanCountriesOf(bundle.game),
             politicalClaimContext,
             politicalClaimRepair: finalAttempt && Number(attempt) >= 2 && politicalClaimContext.mode === "structured"
               ? async ({ candidate: repairCandidate, world: repairWorld, claimContext, validationError, validationFailure }) => {
@@ -17577,7 +17894,7 @@ const boardEventList = (events, hidden) => [
 // Every running entry needs dates to be paced against: Player focus asks the
 // skip to answer a milestone whose date it passes (playerFocus.js), and an entry
 // with no milestones at all can never come due.
-const BOARD_MILESTONE_NOTE = " Any running entry with no milestones at all gets two or three dated checkpoints on its way to its target date, so its progress has something to be measured against; a standing effort with no end (an agent in place, a permanent patrol) gets none.";
+
 
 const BOARD_HIDDEN_NOTE = "\n\nEvents marked (kept off the timeline) happened, but were too routine to show the player as a card. "
   + "Move the board from them exactly like any other event, and write lastUpdate so it stands on its own "
@@ -17652,14 +17969,7 @@ const runSceneReview = async ({ context, merged, signal, state, agentKind = "", 
       playerPolity: playerCountry,
       intercepts: normalizeIntercepts(gathered),
     });
-    const boardReasons = boardPassReasons({
-      board,
-      events: [...candidates, ...segmentHidden],
-      gameDate: stopDate,
-      round,
-      reviewedRound: normalizeWorldState(bundle.world).boardReviewedRound,
-      playerCountry,
-    });
+    const boardReasons = boardPassReasons({ board, events: [...candidates, ...segmentHidden] });
     if (pendingDoubts.length) boardReasons.push(`${pendingDoubts.length} doubted entr${pendingDoubts.length === 1 ? "y" : "ies"} can now be settled`);
     if (boardReasons.length) reasons.push(`the Projects board: ${boardReasons.slice(0, 3).join("; ")}${boardReasons.length > 3 ? `; and ${boardReasons.length - 3} more` : ""}`);
   }
@@ -17681,8 +17991,8 @@ const runSceneReview = async ({ context, merged, signal, state, agentKind = "", 
       key: "board",
       taskKey: "projects",
       title: "the Projects board",
-      instruction: `These events have just been simulated. Move the board to match them, and return `
-        + `{"projectOps":[]} if nothing on it genuinely moved.${BOARD_MILESTONE_NOTE}${segmentHidden.length ? BOARD_HIDDEN_NOTE : ""}\n\n`
+      instruction: `These events have just been simulated. Record what they did to the board — a project an event set back, brought on or ended, or a line about one — and return `
+        + `{"projectOps":[]} when they did nothing to it: the engine moves every project by itself.${segmentHidden.length ? BOARD_HIDDEN_NOTE : ""}\n\n`
         + `${boardEventList(candidates, segmentHidden)}${doubtBlock}`,
     }, await buildTemplateVariables(boardBundle, { taskKey: "projects" }));
   }
@@ -17916,6 +18226,8 @@ const finishTimelineJump = async ({ context, signal, state }) => {
     warFigures: merged.warFigures,
     // Who each occupation that outlived its war goes to (runtime/occupationSettlements.js).
     occupationSettlements: merged.occupationSettlements,
+    // How each ended war with no outcome on record ended (runtime/warEndings.js).
+    warEndings: merged.warEndings,
     // What was posted on Rostra in the period (runtime/socialFeed.js), read when the turn is written.
     socialPosts: merged.socialPosts,
     // What the public answered to the player's open polls (runtime/socialFeed.js readSkipPollResults).
@@ -18105,6 +18417,11 @@ export const simulateTimelineJump = async ({ days, mode = "jump", onEvents, onPr
   // (For the map, which plays it at each event while the story is written: foreseenFronts.js.)
   foreseeFronts(foughtBefore);
   const frontsForecast = foughtBefore ? { ...foughtBefore } : null;
+  // The Projects of the period are run BEFORE its story too (projectEngine.js):
+  // what the engine decides — checkpoints, completions and their effects, stalls
+  // — goes into the prompt, so the events tell what happens to them instead of
+  // guessing. The same days are run again when the answer is applied.
+  const projectsForecast = projectsForecastText(projectsPeriod(bundle, targetDate).outcomes);
   // Guarantee at least one event per queued action, so each planned action has a
   // slot to resolve into (bounded so a huge queue can't demand absurd counts).
   const plannedActionCount = normalizeActions(bundle.actions).filter((action) => action.status === "planned").length;
@@ -18149,7 +18466,7 @@ export const simulateTimelineJump = async ({ days, mode = "jump", onEvents, onPr
     safeDays,
     segmentDays,
     targetDate,
-    variables: frontsForecast ? { ...variables, frontsForecast } : variables,
+    variables: { ...variables, projectsForecast, ...(frontsForecast ? { frontsForecast } : {}) },
     // Settings, AI: "Stop when my events fail" (playerTurnFailures.js). Read
     // once, at the start, so a toggle mid-skip does not change the skip.
     // The host's own setting, read from the host's device, is not the other
@@ -18932,6 +19249,12 @@ const validateGameMasterPreviewPayload = async (candidate, {
   if (worldChangeError) return worldChangeError;
   territoryNotes.forEach(note);
 
+  // Recheck the scenario-specific Stats field ownership before Preview and
+  // again at Apply. A generic GM transport can contain customStats even when
+  // the campaign uses a standard country sheet (Brazil inflation regression).
+  const statsContractError = validateStatContract(
+    "gameMaster", candidate, await loadTaskStatContract("gameMaster"));
+  if (statsContractError) return statsContractError;
   const statError = validateGameMasterStatPatches(candidate.countryStatPatches, world, candidate.events);
   if (statError) return statError;
 
@@ -19574,11 +19897,16 @@ export const applyGameMasterPreview = async (preview) => {
     }
 
     const statCountries = [];
+    const gmStatContract = normalizeArray(transaction.countryStatPatches).length
+      ? await loadTaskStatContract("gameMaster")
+      : null;
     for (const entry of normalizeArray(transaction.countryStatPatches)) {
       const country = normalizeString(entry?.country);
       const requestedPatch = cloneValue(entry?.patch);
       const capability = {};
-      const statsOnlyPatch = { ...requestedPatch };
+      const statsOnlyPatch = gmStatContract?.customFullStatSheet
+        ? { ...requestedPatch }
+        : standardGameMasterPatchForApply(requestedPatch);
       for (const key of ["intelligence", "military", "warWeariness", "warResources"]) {
         if (!Object.prototype.hasOwnProperty.call(requestedPatch, key)) continue;
         capability[key] = requestedPatch[key];

@@ -346,6 +346,8 @@ export const difficultyPriorityBlock = (value) => {
 //   demandCheck                  reads whether a reply made or answered a demand
 //   placeFeed                    writes what people are saying in a place (Rostra's Search)
 //   rostraFeed                   writes Rostra's first posts (its empty feed's Refresh)
+//   projectPlan                  plans a project the player names: what it would honestly take;
+//                                what then becomes of it is the projects engine's
 //   warRoom                      the player's own generals speaking: they advise and take
 //                                orders, and what comes of an order is the front engine's
 //   armyGeneral                  the general of one of the player's armies speaking: he reports
@@ -363,6 +365,7 @@ export const TASKS_WITHOUT_DIFFICULTY = Object.freeze(new Set([
   "demandCheck",
   "placeFeed",
   "rostraFeed",
+  "projectPlan",
   "warRoom",
   "armyGeneral",
   "pregameHistory",
