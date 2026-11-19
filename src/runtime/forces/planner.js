@@ -718,7 +718,13 @@ export const shortlistOf = (policy, features, allowed = () => true, size = 3, de
 //             and is worth `robust` of its worst outcome and the rest of the mean of them all. A plan that holds
 //             whatever he does is worth more than one that pays only if he fights the plain way. With none given,
 //             the enemy fights the plain way (the plain staff)
-export const rehearsePlans = (run, owner, posture = "attack", { weights = PLANNER_WEIGHTS, days = LOOK_DAYS, plans = PLANS, replies = null, robust = 0.5 } = {}) => {
+//   common    every plan tried with the same fortune (the same seed for each, so the same luck in the same fights
+//             and the same pace for the same formation on the same day): what tells two plans apart is then what
+//             they do, not their luck. Each plan tried with a fortune of its own, the best of them was the same plan
+//             at one look in five when the fortune was drawn again (rank agreement 0.28); with the same fortune for
+//             all, at 22 of 24 (0.89): the search's judgement had been mostly luck, and nothing could learn it
+//             (2026-11-18, six theatres, four looks each)
+export const rehearsePlans = (run, owner, posture = "attack", { weights = PLANNER_WEIGHTS, days = LOOK_DAYS, plans = PLANS, replies = null, robust = 0.5, common = true } = {}) => {
   const theatre = theatreOf(run, owner);
   const before = standingOf(run, owner);
   const answers = Array.isArray(replies) && replies.length > 0 ? replies.filter((name) => HABITS[name]) : [];
@@ -727,7 +733,7 @@ export const rehearsePlans = (run, owner, posture = "attack", { weights = PLANNE
     if (posture === "defend" && plan.attacks) continue;
     const values = (answers.length > 0 ? answers : [""]).map((reply) => {
       const staff = createStaff({ players: [owner], ...(reply ? { command: HABITS[reply] } : {}) });
-      const copy = copyOf(run, theatre, { staff, seed: `${run.seed}|look|${run.day}|${nameKey(owner)}|${plan.name}${reply ? `|${reply}` : ""}` });
+      const copy = copyOf(run, theatre, { staff, seed: `${run.seed}|look|${run.day}|${nameKey(owner)}${common ? "" : `|${plan.name}`}${reply ? `|${reply}` : ""}` });
       plan.give(copy, owner, readWar(copy, owner), posture);
       for (let day = 0; day < days; day += 1) copy.step();
       return valueOf(weights, before, standingOf(copy, owner));
