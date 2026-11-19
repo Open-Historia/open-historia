@@ -2,7 +2,7 @@
 // © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE).
 //
 //   node tools/forces-arena/forge2.mjs --run forge-2 [--gens 8] [--pairs 8] [--days 60] [--size 12] [--workers 8]
-//        [--shortlist 3] [--search-days 4] [--look-days 8]
+//        [--shortlist 3] [--search-days 4] [--look-days 8] [--replies plain,straight] [--robust 0.5] [--gate 24]
 //
 // forge.mjs taught a commander that reads the war as twenty sums. It followed the search at fewer than one look in
 // five on wars it had not seen (plan-net-check.mjs, 2026-11-18): the sums do not hold what the search sees. Asked
@@ -47,7 +47,10 @@ const DAYS = Number(args.value("days", 60));
 const SIZE = Number(args.value("size", 12));
 const WORKERS = Number(args.value("workers", Math.min(8, Math.max(1, os.availableParallelism() - 6))));
 const HABIT_NAMES = ["advance", "straight", "dig", "encircle", "plain"];
-const TEACHER = { days: Number(args.value("look-days", 8)) };
+// The full search: with --replies, each plan tried against each of those ways the enemy may answer (a path straight
+// into its capital is the one the plain search does not see coming: it broke even against it, forge-3 generation 0).
+const replies = args.value("replies", "none");
+const TEACHER = { days: Number(args.value("look-days", 8)), ...(replies === "none" ? {} : { replies: replies.split(",").map((name) => name.trim()).filter(Boolean), robust: Number(args.value("robust", 0.5)) }) };
 const SEARCH = { shortlist: Number(args.value("shortlist", 3)), days: Number(args.value("search-days", 4)) };
 const SETTINGS = [{ hidden: 32, temper: 0.3 }, { hidden: 64, temper: 0.3 }, { hidden: 32, temper: 0.1 }, { hidden: 16, temper: 0.5 }];
 const EPOCHS = Number(args.value("epochs", 200));
@@ -57,7 +60,12 @@ const PLAN_NAMES = PLANS.map((plan) => plan.name);
 
 const sets = theatresFor();
 const TRAIN = sets.fit.slice(0, Number(args.value("pairs", 8)));
-const GATE = sets.test;
+// The gate: the theatres the arena keeps back, and as many more of those training does not use. On twelve, the same
+// commander scored 63% against the plain staff in one table and 46% in another on other seeds (forge-3,
+// generation 0): too few to tell two commanders apart by.
+const trained = new Set(TRAIN.map((pair) => pair.join("|")));
+const GATE = [...sets.test, ...sets.train.filter((pair) => !trained.has(pair.join("|")))].slice(0, Number(args.value("gate", 24)));
+const GATE_KEY = GATE.map((pair) => pair.join("|")).join(",");
 const out = path.join(here, "runs", RUN);
 fs.mkdirSync(out, { recursive: true });
 const statePath = path.join(out, "state.json");
@@ -129,7 +137,12 @@ const looksFrom = (records) => looksOf(records.map((record) => ({ ...record, f: 
 // ---- a generation -----------------------------------------------------------------------
 const started = Date.now();
 const since = () => `${Math.round((Date.now() - started) / 60000)} min`;
-say(`${RUN}: from generation ${state.gen}, ${GENS} in all; training on ${TRAIN.length} theatres, gated on ${GATE.length} it never sees; ${DAYS} days a war, ${SIZE} formations a side; the full search looks ${TEACHER.days} days ahead; in a game, the network's ${SEARCH.shortlist} first plans tried ${SEARCH.days} days ahead; ${WORKERS} threads`);
+// (A gate of other theatres than the champion was measured on: measured again.)
+if (state.gateKey !== GATE_KEY) {
+  state.gateKey = GATE_KEY;
+  delete state.championTable;
+}
+say(`${RUN}: from generation ${state.gen}, ${GENS} in all; training on ${TRAIN.length} theatres, gated on ${GATE.length} it never sees; ${DAYS} days a war, ${SIZE} formations a side; the full search looks ${TEACHER.days} days ahead${TEACHER.replies ? ` against ${TEACHER.replies.join(", ")} (robust ${TEACHER.robust})` : ""}; in a game, the network's ${SEARCH.shortlist} first plans tried ${SEARCH.days} days ahead; ${WORKERS} threads`);
 const strength = createStrengthPool(WORKERS);
 const collector = collectPool(WORKERS);
 // A fair match's table (strength.mjs), the gate's wars on the same seeds every generation.
@@ -180,7 +193,7 @@ for (; state.gen < GENS; ) {
   // 3. the gate
   const versus = await fairTable(GATE, HABIT_NAMES, { policy: challenger, search: SEARCH }, `${RUN}|gate`);
   const alone = await fairTable(GATE, HABIT_NAMES, { policy: challenger, search: null }, `${RUN}|gate`);
-  const head = (await fairTable(GATE, ["policy"], { policy: challenger, search: SEARCH, rivalPolicy: champion ?? undefined, rivalSearch: champion ? SEARCH : null }, `${RUN}|head|${gen}`))[0];
+  const head = (await fairTable(GATE, ["policy"], { policy: challenger, search: SEARCH, rivalPolicy: champion ?? undefined, rivalSearch: champion ? SEARCH : null }, `${RUN}|gate`))[0];
   if (!state.championTable) state.championTable = await fairTable(GATE, HABIT_NAMES, { policy: champion ?? undefined, search: champion ? SEARCH : null }, `${RUN}|gate`);
   const reference = state.championTable;
   sayRows(`generation ${gen}: the challenger as a game has it (its network, its first ${SEARCH.shortlist} plans tried) on the theatres training never sees (${since()})`, versus);
