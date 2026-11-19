@@ -76,10 +76,20 @@ test("it gives the plan worth most by what it has learnt, where that is worth mo
   assert.equal(choosePlan(null, [1]), "keep");
   // What a game ships with is of the shape the commander reads.
   const names = new Set(PLANS.map((plan) => plan.name));
-  assert.equal(PLANNER_POLICY.plans.length, PLANNER_POLICY.weights.length);
   assert.ok(PLANNER_POLICY.plans.every((name) => names.has(name)), "every plan it has learnt is one the commander knows");
-  assert.ok(PLANNER_POLICY.weights.every((row) => row.length <= FEATURE_NAMES.length && row.every((value) => Number.isFinite(value))));
   assert.ok(Number.isFinite(PLANNER_POLICY.margin) && PLANNER_POLICY.margin >= 0);
+  const finite = (row) => row.every((value) => Number.isFinite(value));
+  if (PLANNER_POLICY.kind === "net") {
+    // A network: from the summary and the detail together, a layer, a worth a plan.
+    const size = FEATURE_NAMES.length + DETAIL_NAMES.length;
+    assert.equal(PLANNER_POLICY.mean.length, size);
+    assert.ok(PLANNER_POLICY.scale.length === size && PLANNER_POLICY.scale.every((value) => value > 0));
+    assert.ok(PLANNER_POLICY.hidden.every((row) => row.length === size && finite(row)) && PLANNER_POLICY.hiddenBias.length === PLANNER_POLICY.hidden.length);
+    assert.ok(PLANNER_POLICY.out.length === PLANNER_POLICY.plans.length && PLANNER_POLICY.out.every((row) => row.length === PLANNER_POLICY.hidden.length && finite(row)));
+  } else {
+    assert.equal(PLANNER_POLICY.plans.length, PLANNER_POLICY.weights.length);
+    assert.ok(PLANNER_POLICY.weights.every((row) => row.length <= FEATURE_NAMES.length && finite(row)));
+  }
 });
 
 test("in a game the commander decides and tries nothing out; its orders are those a player could give", () => {

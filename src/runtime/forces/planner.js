@@ -389,24 +389,52 @@ const theatreOf = (run, owner) => {
 // A copy of a run as it stands this morning, with only the formations of those its war touches, to be run on
 // by itself: nothing done to it reaches the run it was made from.
 //   staff   who commands in the copy; seed, its own fortune
-export const copyOf = (run, theatre, { staff = null, seed = "" } = {}) => {
-  const { atlas, holders, input } = run;
+// What a copy of a war is made from (copyOf): everything of it that is data, and how to make the copy. Two moments
+// of a war with the same data make the same copy, and the same copy given the same plan comes to the same end.
+const copyDataOf = (run, theatre) => {
+  const { atlas, holders } = run;
   const base = run.day;
   const kept = run.ground.write();
   const live = run.troops.filter((troop) => !troop.gone && theatre.has(troop.key));
+  const forces = {
+    v: 1,
+    next: run.next,
+    formations: live.map((troop) => ({ id: troop.id, owner: troop.owner, kind: troop.kind, unitType: troop.unitType, name: troop.name, lng: troop.lng, lat: troop.lat, strength: troop.strength, stock: troop.stock, tired: troop.tired, works: troop.works, mode: troop.mode, army: troop.army, order: troop.orderId, state: troop.out ? "falling-back" : "ready", dry: troop.dry })),
+    armies: [],
+    orders: run.orders.filter((order) => (order.state === "standing" || order.state === "under-way") && theatre.has(nameKey(order.owner))).map((order) => ({ ...order, troops: undefined, units: order.troops.filter((troop) => !troop.gone).map((troop) => troop.id) })),
+    lines: writeLevels(atlas, run.level),
+    clock: kept.clock,
+    claims: kept.claims,
+    callups: run.callups.filter((callup) => theatre.has(nameKey(callup.owner))).map((callup) => ({ owner: callup.owner, since: callup.since, want: callup.want, raised: callup.raised })),
+  };
+  // (What each was in the middle of this morning.)
+  const midst = live.map((troop) => [troop.id, troop.fought, troop.pinned]);
+  const script = (Array.isArray(run.input.script) ? run.input.script : []).filter((entry) => Number(entry?.day) > base).map((entry) => ({ ...entry, day: Number(entry.day) - base }));
+  const settled = [...run.driven].filter(([, said]) => said.settled).map(([region, said]) => ({ regionId: atlas.regions[region].id, land: said.to }));
+  const lines = writeLines(run.input.fortifications, run.lines);
+  // Who holds each region in the records, and whose it is: what the copy is told of them.
+  const held = atlas.regions.map((_, region) => `${holders.land(region)}\u001f${holders.sovereign(region)}\u001f${holders.group(region)}`);
+  return { base, forces, live, midst, script, settled, lines, held };
+};
+// A short print of everything a copy is made from, and of the war it is made in: the same print, the same copy.
+const printOf = (run, data) => {
+  const text = JSON.stringify([run.seed, run.day, run.wars, data.forces, data.midst, data.script, data.settled, data.lines, data.held]);
+  // (FNV-1a, twice over with two offsets: 64 bits of it.)
+  let one = 0x811c9dc5;
+  let two = 0x01000193 ^ 0x5bd1e995;
+  for (let at = 0; at < text.length; at += 1) {
+    const code = text.charCodeAt(at);
+    one = Math.imul(one ^ code, 0x01000193) >>> 0;
+    two = Math.imul(two ^ code, 0x01000193 ^ 0x2545f491) >>> 0;
+  }
+  return `${one.toString(36)}${two.toString(36)}${text.length.toString(36)}`;
+};
+export const copyOf = (run, theatre, { staff = null, seed = "", data = copyDataOf(run, theatre) } = {}) => {
+  const { atlas, holders, input } = run;
+  const { base, forces, live } = data;
   const copy = createForcesRun({
     ...input,
-    forces: {
-      v: 1,
-      next: run.next,
-      formations: live.map((troop) => ({ id: troop.id, owner: troop.owner, kind: troop.kind, unitType: troop.unitType, name: troop.name, lng: troop.lng, lat: troop.lat, strength: troop.strength, stock: troop.stock, tired: troop.tired, works: troop.works, mode: troop.mode, army: troop.army, order: troop.orderId, state: troop.out ? "falling-back" : "ready", dry: troop.dry })),
-      armies: [],
-      orders: run.orders.filter((order) => (order.state === "standing" || order.state === "under-way") && theatre.has(nameKey(order.owner))).map((order) => ({ ...order, troops: undefined, units: order.troops.filter((troop) => !troop.gone).map((troop) => troop.id) })),
-      lines: writeLevels(atlas, run.level),
-      clock: kept.clock,
-      claims: kept.claims,
-      callups: run.callups.filter((callup) => theatre.has(nameKey(callup.owner))).map((callup) => ({ owner: callup.owner, since: callup.since, want: callup.want, raised: callup.raised })),
-    },
+    forces,
     wars: run.wars,
     marks: run.ground.marks(),
     placed: new Map(live.map((troop) => [troop.id, troop.region])),
@@ -417,10 +445,10 @@ export const copyOf = (run, theatre, { staff = null, seed = "" } = {}) => {
     sovereignOf: (id) => holders.sovereign(atlas.indexOf.get(id)),
     groupOf: (id) => holders.group(atlas.indexOf.get(id)),
     isGroup: holders.isGroup,
-    fortifications: writeLines(input.fortifications, run.lines),
+    fortifications: data.lines,
     // (What the story has still to make happen goes on happening in the copy, and what it has settled stands there.)
-    script: (Array.isArray(input.script) ? input.script : []).filter((entry) => Number(entry?.day) > base).map((entry) => ({ ...entry, day: Number(entry.day) - base })),
-    settled: [...run.driven].filter(([, said]) => said.settled).map(([region, said]) => ({ regionId: atlas.regions[region].id, land: said.to })),
+    script: data.script,
+    settled: data.settled,
     players: [],
     onDay: null,
     // (A copy tries a plan: what fell in it is never drawn.)
@@ -712,6 +740,12 @@ export const shortlistOf = (policy, features, allowed = () => true, size = 3, de
 
 // ---- the teacher: trying every plan on a copy of the war (training only) --------------------
 
+// What plans came to on copies of wars, by the print of the copy (printOf), the plan and how long: a time skip fights
+// its war twice, once to tell the story how it goes and once with the story's own events, and up to where the story
+// changes something the two are the same war. The second asks only what the first did not. The newest kept.
+const TRYOUTS_KEPT = 4000;
+const tryouts = new Map();
+
 // What each plan would be worth here, found out the long way: tried on a copy of the war for `days` days and
 // weighed against how the war stands now. [{ name, value, values }]. A game never asks this: it costs a war a plan.
 //   replies   what the enemy may do meanwhile, by the names of HABITS: each plan is tried against each of them,
@@ -728,15 +762,29 @@ export const rehearsePlans = (run, owner, posture = "attack", { weights = PLANNE
   const theatre = theatreOf(run, owner);
   const before = standingOf(run, owner);
   const answers = Array.isArray(replies) && replies.length > 0 ? replies.filter((name) => HABITS[name]) : [];
+  const data = copyDataOf(run, theatre);
+  const print = printOf(run, data);
   const tried = [];
   for (const plan of plans) {
     if (posture === "defend" && plan.attacks) continue;
     const values = (answers.length > 0 ? answers : [""]).map((reply) => {
+      const seed = `${run.seed}|look|${run.day}|${nameKey(owner)}${common ? "" : `|${plan.name}`}${reply ? `|${reply}` : ""}`;
+      // (Where the very same copy has had this plan tried on it already, it came to the same.)
+      const key = `${print}|${seed}|${posture}|${plan.name}|${days}|${weights.join(",")}`;
+      const known = tryouts.get(key);
+      if (known) {
+        tryouts.delete(key);
+        tryouts.set(key, known);
+        return valueOf(weights, before, known);
+      }
       const staff = createStaff({ players: [owner], ...(reply ? { command: HABITS[reply] } : {}) });
-      const copy = copyOf(run, theatre, { staff, seed: `${run.seed}|look|${run.day}|${nameKey(owner)}${common ? "" : `|${plan.name}`}${reply ? `|${reply}` : ""}` });
+      const copy = copyOf(run, theatre, { staff, seed, data });
       plan.give(copy, owner, readWar(copy, owner), posture);
       for (let day = 0; day < days; day += 1) copy.step();
-      return valueOf(weights, before, standingOf(copy, owner));
+      const after = standingOf(copy, owner);
+      tryouts.set(key, after);
+      while (tryouts.size > TRYOUTS_KEPT) tryouts.delete(tryouts.keys().next().value);
+      return valueOf(weights, before, after);
     });
     let worst = Infinity;
     let sum = 0;
