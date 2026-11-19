@@ -4,7 +4,7 @@
 //   node tools/forces-arena/strength.mjs --who teacher [--against advance,straight,dig,encircle,plain]
 //        [--theatres test|train|all] [--most 12] [--days 60] [--size 12] [--workers 8] [--tag name]
 //        [--look-days 8] [--replies plain,advance,straight,dig,encircle] [--robust 0.5]
-//        [--weights file.json] [--policy file.json]
+//        [--weights file.json] [--policy file.json] [--shortlist 3 --search-days 4 --search-replies plain,straight]
 //
 // "with army sizes unequal the bigger army wins ~100% whatever the strategy; strategy only shows with even armies"
 // (what the arena found, 2026-11-15). So a match here is fair: the armies even, and every theatre fought twice,
@@ -132,8 +132,12 @@ const main = async () => {
   const readJson = (file) => (file ? JSON.parse(fs.readFileSync(file, "utf8")) : null);
   const weights = readJson(args.value("weights", ""));
   const policy = readJson(args.value("policy", ""));
+  // The small search of the commander as a game has it (planner.js createCommander `search`), for --who policy.
+  const shortlist = Number(args.value("shortlist", 0));
+  const searchReplies = args.value("search-replies", "");
+  const search = shortlist > 1 ? { shortlist, days: Number(args.value("search-days", 4)), ...(searchReplies ? { replies: searchReplies.split(",").map((name) => name.trim()), robust: Number(args.value("robust", 0.5)) } : {}) } : null;
   const pool = createStrengthPool(Number(args.value("workers", Math.min(8, Math.max(1, os.availableParallelism() - 6)))));
-  const jobs = matchJobs({ who, rivals, pairs, days, size, tag, teacher, weights, policy });
+  const jobs = matchJobs({ who, rivals, pairs, days, size, tag, teacher, weights, policy, search });
   const started = Date.now();
   console.log(`${who}${who === "teacher" ? ` (looks ${teacher.days} days ahead${teacher.replies ? `, against ${teacher.replies.join(", ")}, robust ${teacher.robust}` : ", against the plain way"})` : ""}: ${jobs.length} wars of ${days} days, ${size} formations a side, on ${pairs.length} theatres, ${pool.size} threads`);
   let shown = 0;

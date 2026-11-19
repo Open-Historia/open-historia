@@ -808,7 +808,7 @@ export const rehearsePlans = (run, owner, posture = "attack", { weights = PLANNE
 //             would have decided itself
 //   tell      ({ owner, day, features, chosen, decided, values }) => void: what it read, what it would have
 //             decided, what it gave, and what the teacher found, for whoever is watching (a trainer, a test)
-//   search    { shortlist, days }: the plans its judgement puts first, so many, each tried on a copy of the war for
+//   search    { shortlist, days, replies?, robust? }: the plans its judgement puts first, so many, each tried on a copy of the war for
 //             so many days (rehearsePlans), and the best of them given. The owner, 2026-11-18, of a commander
 //             that could not learn from its reading what the search sees: "Both": the reading made detailed, and a
 //             small search in a game. Only where what it has learnt is a network; null for none
@@ -834,7 +834,7 @@ export const createCommander = ({ policy = PLANNER_POLICY, teacher = null, follo
     // A game's small search: its judgement's first few, tried and weighed.
     if (search && policy?.kind === "net" && Number(search.shortlist) > 1) {
       const shortlist = shortlistOf(policy, features, allowed, Number(search.shortlist), detail);
-      const tried = rehearsePlans(run, owner, posture, { days: Number(search.days) || LOOK_DAYS, plans: shortlist.map((name) => byName.get(name)) });
+      const tried = rehearsePlans(run, owner, posture, { days: Number(search.days) || LOOK_DAYS, plans: shortlist.map((name) => byName.get(name)), replies: search.replies ?? null, robust: Number(search.robust ?? 0.5) });
       let most = -Infinity;
       for (const entry of tried) {
         if (entry.value > most + 1e-9) {
