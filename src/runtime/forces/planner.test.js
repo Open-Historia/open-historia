@@ -1,7 +1,7 @@
 // Run: node --test src/runtime/forces/planner.test.js
 import test from "node:test";
 import assert from "node:assert/strict";
-import { FEATURE_NAMES, HABITS, PLANS, WEIGHT_NAMES, choosePlan, copyOf, createCommander, rehearsePlans, situationOf, standingOf, valueOf, worthOf } from "./planner.js";
+import { DETAIL_NAMES, FEATURE_NAMES, HABITS, PLANS, WEIGHT_NAMES, choosePlan, copyOf, createCommander, detailOf, rehearsePlans, shortlistOf, situationOf, standingOf, valueOf, worthOf } from "./planner.js";
 import { PLANNER_POLICY } from "./plannerPolicy.js";
 import { PLANNER_WEIGHTS } from "./plannerWeights.js";
 import { createStaff } from "./staff.js";
@@ -181,4 +181,72 @@ test("the basic strategies it is measured against each always do their one thing
   assert.ok(dug.length > 0 && dug.every((entry) => entry.startsWith("dig:") || entry.startsWith("attack:")), JSON.stringify(dug));
   // A path straight into the enemy: everything it has, in one column.
   assert.deepEqual(kinds(HABITS.straight), ["take:3"]);
+});
+
+// "Both" (the owner, 2026-11-18): the commander reads the war in detail and decides with a small network; in a game
+// it tries the few plans its network puts first on a copy of the war before it gives one.
+const netPolicy = (plans, size, favourite) => ({
+  kind: "net",
+  plans,
+  margin: 0,
+  mean: Array.from({ length: size }, () => 0),
+  scale: Array.from({ length: size }, () => 1),
+  // One unit that is the bias reading itself: each plan worth as much as its own weight on it.
+  hidden: [Array.from({ length: size }, (_, at) => (at === 0 ? 1 : 0))],
+  hiddenBias: [0],
+  out: plans.map((name) => [name === favourite ? 2 : name === "keep" ? 0 : 1]),
+  outBias: plans.map(() => 0),
+});
+
+test("the commander reads its war in detail too: so many numbers, each of them in its range", () => {
+  const { begin } = theatre({ deep: false });
+  const told = [];
+  const run = begin({ staff: createStaff({ command: createCommander({ tell: (entry) => told.push(entry) }) }) });
+  run.step();
+  const mine = told.find((entry) => entry.owner === "Aland");
+  assert.equal(mine.detail.length, DETAIL_NAMES.length);
+  const named = (name) => mine.detail[DETAIL_NAMES.indexOf(name)];
+  assert.ok(mine.detail.every((value) => Number.isFinite(value) && value >= -1 && value <= 1), JSON.stringify(mine.detail));
+  // Borduria's formation stands on the border, beside Aland's three: its most threatened border has him beside it.
+  assert.ok(named("border1Foe") > 0);
+  assert.ok(named("ownNearSeat600") > 0, "its own troops are near its capital");
+  assert.equal(named("homeMoved"), 0, "at its first look nothing has moved since");
+  // The same reading the same way twice.
+  assert.deepEqual(detailOf(run, "Aland"), detailOf(run, "Aland"));
+});
+
+test("a commander that has learnt a network decides by it, and its worth is the sums the trainer makes", async () => {
+  const names = PLANS.map((plan) => plan.name);
+  const size = FEATURE_NAMES.length + DETAIL_NAMES.length;
+  const policy = netPolicy(names, size, "hold");
+  const features = Array.from({ length: FEATURE_NAMES.length }, (_, at) => (at === 0 ? 1 : 0.3));
+  const detail = Array.from({ length: DETAIL_NAMES.length }, () => 0.2);
+  assert.equal(choosePlan(policy, features, () => true, detail), "hold");
+  assert.deepEqual(shortlistOf(policy, features, (name) => name !== "keep", 3, detail), ["hold", "advance", "counter"], "the worth most first, by name where equal");
+  // The tool that teaches it works the same sums.
+  const { forward } = await import("../../../tools/forces-arena/plan-net.mjs");
+  const worth = worthOf(policy, features, detail).map((entry) => entry.worth);
+  assert.deepEqual(forward(policy, [...features, ...detail]), worth);
+});
+
+test("in a game it tries the plans its network puts first on a copy of the war, and gives the best of them", () => {
+  const names = PLANS.map((plan) => plan.name);
+  const size = FEATURE_NAMES.length + DETAIL_NAMES.length;
+  const policy = netPolicy(names, size, "advance");
+  const decide = () => {
+    const { begin } = theatre();
+    const told = [];
+    const run = begin({ staff: createStaff({ command: createCommander({ policy, search: { shortlist: 3, days: 2 }, tell: (entry) => told.push(entry) }) }) });
+    run.step();
+    return told.find((entry) => entry.owner === "Aland");
+  };
+  const first = decide();
+  // One of the three its network put first, not necessarily the first of them; and the same every time.
+  assert.ok(["advance", "counter", "gap"].includes(first.decided), first.decided);
+  assert.equal(decide().decided, first.decided);
+  // Without a search it gives what its network puts first.
+  const { begin } = theatre();
+  const told = [];
+  begin({ staff: createStaff({ command: createCommander({ policy, tell: (entry) => told.push(entry) }) }) }).step();
+  assert.equal(told.find((entry) => entry.owner === "Aland").decided, "advance");
 });

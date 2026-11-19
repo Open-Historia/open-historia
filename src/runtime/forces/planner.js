@@ -540,30 +540,175 @@ export const situationOf = (run, owner, war = readWar(run, owner), standing = st
   ];
 };
 
+// The war read in detail, where its parts are, for a commander that decides by a network (worthOf, kind "net"):
+// what the summary above cannot say. A search sees where every enemy column is going; a sum of the whole front
+// does not, and a commander fitted to that alone followed the search at fewer than one look in five
+// (tools/forces-arena/plan-net-check.mjs, 2026-11-18). Strengths are shares of all the strength in the war, and
+// distances in thousands of kilometres, so that a small war and a large one read alike.
+//   round its own capital   enemy strength within 150, 300 and 600 km, its own, and the enemy's conquering
+//                           within 300
+//   round the enemy's       (the capital of its strongest enemy) its own strength within the same, and his
+//   its threatened borders  the three with most of the enemy beside them: the enemy beside, its own in it, how far
+//                           from its capital, how dug in its own there are
+//   his weakest ground      the three of his regions on its border with least of him in them: him in it, how far
+//                           from his capital, a town, a capital
+//   massed                  the largest share of each side's strength in one region
+//   since its last look     how its own ground, what it has taken and its share of the strength have moved
+//                           (`last`: the standing at its last look, or none)
+//   free                    the share of its formations free to be given orders
+export const DETAIL_NAMES = Object.freeze([
+  "foeNearSeat150", "foeNearSeat300", "foeNearSeat600", "ownNearSeat150", "ownNearSeat300", "ownNearSeat600", "foeDriveNearSeat",
+  "ownNearFoeSeat150", "ownNearFoeSeat300", "ownNearFoeSeat600", "foeNearFoeSeat150", "foeNearFoeSeat300", "foeNearFoeSeat600",
+  "border1Foe", "border1Own", "border1Seat", "border1Dug", "border2Foe", "border2Own", "border2Seat", "border2Dug", "border3Foe", "border3Own", "border3Seat", "border3Dug",
+  "soft1Foe", "soft1Seat", "soft1Town", "soft1Capital", "soft2Foe", "soft2Seat", "soft2Town", "soft2Capital", "soft3Foe", "soft3Seat", "soft3Town", "soft3Capital",
+  "foeMassed", "ownMassed", "homeMoved", "takenMoved", "strengthMoved", "free",
+]);
+const RINGS_KM = [150, 300, 600];
+const DRIVE_KM = 300;
+export const detailOf = (run, owner, war = readWar(run, owner), standing = standingOf(run, owner), last = null) => {
+  const { atlas, relations } = run;
+  const { measure } = atlas;
+  const key = nameKey(owner);
+  const clamp = (value, least = 0, most = 1) => (value < least ? least : value > most ? most : value);
+  // The strongest enemy, whose capital is the one that counts.
+  const foeBy = new Map();
+  let own = 0;
+  let foe = 0;
+  const ownIn = new Float64Array(atlas.regions.length);
+  const ownDug = new Float64Array(atlas.regions.length);
+  const ownCount = new Float64Array(atlas.regions.length);
+  const live = [];
+  for (const troop of run.troops) {
+    if (troop.gone || troop.region < 0) continue;
+    const weight = troop.strength / 100;
+    if (troop.key === key) {
+      own += weight;
+      ownIn[troop.region] += weight;
+      ownDug[troop.region] += Math.min(1, troop.works || 0);
+      ownCount[troop.region] += 1;
+      live.push({ troop, weight, mine: true });
+    } else if (relations.hostile(owner, troop.owner)) {
+      foe += weight;
+      foeBy.set(troop.owner, (foeBy.get(troop.owner) ?? 0) + weight);
+      live.push({ troop, weight, mine: false });
+    }
+  }
+  const total = own + foe > 0 ? own + foe : 1;
+  let strongest = "";
+  let most = -1;
+  for (const [name, weight] of [...foeBy].sort((one, other) => (one[0] < other[0] ? -1 : 1))) {
+    if (weight > most) {
+      most = weight;
+      strongest = name;
+    }
+  }
+  const seatAt = (region) => (region >= 0 ? atlas.regions[region].at : null);
+  const seat = seatAt(run.capitalRegionOf(owner));
+  const foeSeat = strongest ? seatAt(run.capitalRegionOf(strongest)) : null;
+  const near = (place, wanted) => {
+    const sums = RINGS_KM.map(() => 0);
+    if (!place) return sums;
+    for (const { troop, weight, mine } of live) {
+      if (mine !== wanted) continue;
+      const km = kmBetween(troop.lng, troop.lat, place[0], place[1], measure);
+      RINGS_KM.forEach((ring, at) => {
+        if (km <= ring) sums[at] += weight;
+      });
+    }
+    return sums.map((value) => clamp(value / total));
+  };
+  let drive = 0;
+  if (seat) {
+    for (const { troop, weight, mine } of live) {
+      if (mine || troop.mode !== "conquer") continue;
+      if (kmBetween(troop.lng, troop.lat, seat[0], seat[1], measure) <= DRIVE_KM) drive += weight;
+    }
+  }
+  const kmTo = (region, place) => (place ? clamp(kmBetween(atlas.regions[region].at[0], atlas.regions[region].at[1], place[0], place[1], measure) / 1000) : 1);
+  // Its threatened borders, the most threatened first.
+  const borders = [...war.threatened].sort((one, other) => other.threat - one.threat || one.region - other.region).slice(0, 3);
+  const borderRows = [0, 1, 2].flatMap((at) => {
+    const entry = borders[at];
+    if (!entry) return [0, 0, 1, 0];
+    return [clamp(entry.threat / total), clamp(ownIn[entry.region] / total), kmTo(entry.region, seat), ownCount[entry.region] > 0 ? ownDug[entry.region] / ownCount[entry.region] : 0];
+  });
+  // His weakest ground on its border.
+  const soft = war.targets.filter((target) => !target.lawful).sort((one, other) => one.foe - other.foe || one.region - other.region).slice(0, 3);
+  const softRows = [0, 1, 2].flatMap((at) => {
+    const target = soft[at];
+    if (!target) return [0, 1, 0, 0];
+    return [clamp(target.foe / total), kmTo(target.region, foeSeat), target.town ? 1 : 0, target.capital ? 1 : 0];
+  });
+  let foeMost = 0;
+  for (let region = 0; region < war.foe.length; region += 1) if (war.foe[region] > foeMost) foeMost = war.foe[region];
+  let ownMost = 0;
+  for (let region = 0; region < ownIn.length; region += 1) if (ownIn[region] > ownMost) ownMost = ownIn[region];
+  const moved = (name) => (last ? clamp(standing[name] - last[name], -1, 1) : 0);
+  return [
+    ...near(seat, false), ...near(seat, true), clamp(drive / total),
+    ...near(foeSeat, true), ...near(foeSeat, false),
+    ...borderRows,
+    ...softRows,
+    foe > 0 ? clamp(foeMost / foe) : 0, own > 0 ? clamp(ownMost / own) : 0,
+    moved("home"), moved("taken"), moved("strength"),
+    war.own.length > 0 ? war.free.length / war.own.length : 0,
+  ];
+};
+
 // ---- deciding ----------------------------------------------------------------------------
 
 // What each plan is worth in a situation, by what has been learnt: [{ name, worth }] for the plans the policy
 // knows. A plan's worth is how much better than going on as it is the war is expected to stand for it.
-//   policy   { plans: [name...], weights: [[a number a feature]... a row a plan], margin }
-export const worthOf = (policy, features) => (Array.isArray(policy?.plans) ? policy.plans : []).map((name, at) => {
-  const row = policy.weights?.[at] ?? [];
-  let worth = 0;
-  for (let feature = 0; feature < features.length; feature += 1) worth += (Number(row[feature]) || 0) * features[feature];
-  return { name, worth };
-});
+//   policy   { plans: [name...], weights: [[a number a feature]... a row a plan], margin }; or a network,
+//            { kind: "net", plans, mean, scale, hidden, hiddenBias, out, outBias, margin }, read from the summary
+//            and the detail together (FEATURE_NAMES then DETAIL_NAMES): each reading scaled, through a layer of
+//            units that are nothing below nothing and themselves above it, to a worth a plan. Only sums and
+//            products: the same on every machine (tools/forces-arena/plan-net.mjs teaches it)
+export const worthOf = (policy, features, detail = null) => {
+  const plans = Array.isArray(policy?.plans) ? policy.plans : [];
+  if (policy?.kind === "net") {
+    const x = detail ? [...features, ...detail] : features;
+    const h = policy.hidden.map((row, unit) => {
+      let sum = Number(policy.hiddenBias[unit]) || 0;
+      for (let at = 0; at < x.length; at += 1) sum += (Number(row[at]) || 0) * ((x[at] - policy.mean[at]) / policy.scale[at]);
+      return sum > 0 ? sum : 0;
+    });
+    return plans.map((name, at) => {
+      const row = policy.out[at] ?? [];
+      let worth = Number(policy.outBias[at]) || 0;
+      for (let unit = 0; unit < h.length; unit += 1) worth += (Number(row[unit]) || 0) * h[unit];
+      return { name, worth };
+    });
+  }
+  return plans.map((name, at) => {
+    const row = policy.weights?.[at] ?? [];
+    let worth = 0;
+    for (let feature = 0; feature < features.length; feature += 1) worth += (Number(row[feature]) || 0) * features[feature];
+    return { name, worth };
+  });
+};
 
 // The plan a commander gives: the one worth most, where that is more than `margin` better than leaving things
 // as they are (a staff that changed its mind at every look would carry nothing through). Of those it may give.
-export const choosePlan = (policy, features, allowed = () => true) => {
+export const choosePlan = (policy, features, allowed = () => true, detail = null) => {
+  // (A network says how much better than going on each plan is by its worth for going on: the plan worth most.)
+  if (policy?.kind === "net") return shortlistOf(policy, features, allowed, 1, detail)[0] ?? "keep";
   let best = "keep";
   let most = Number(policy?.margin) || 0;
-  for (const { name, worth } of worthOf(policy, features)) {
+  for (const { name, worth } of worthOf(policy, features, detail)) {
     if (name === "keep" || !allowed(name) || !(worth > most)) continue;
     most = worth;
     best = name;
   }
   return best;
 };
+
+// The `size` plans worth most, of those it may give, the most first (by name where two are worth the same).
+export const shortlistOf = (policy, features, allowed = () => true, size = 3, detail = null) => worthOf(policy, features, detail)
+  .filter((entry) => allowed(entry.name))
+  .sort((one, other) => other.worth - one.worth || (one.name < other.name ? -1 : 1))
+  .slice(0, Math.max(1, size))
+  .map((entry) => entry.name);
 
 // ---- the teacher: trying every plan on a copy of the war (training only) --------------------
 
@@ -609,31 +754,54 @@ export const rehearsePlans = (run, owner, posture = "attack", { weights = PLANNE
 //             would have decided itself
 //   tell      ({ owner, day, features, chosen, decided, values }) => void: what it read, what it would have
 //             decided, what it gave, and what the teacher found, for whoever is watching (a trainer, a test)
-export const createCommander = ({ policy = PLANNER_POLICY, teacher = null, follow = "policy", plans = PLANS, tell = null } = {}) => (run, owner, posture = "attack") => {
-  // (In a copy nobody thinks twice: a plan is tried against the plain way of fighting.)
-  if (run.copied) {
-    plainStaff(run, owner, posture);
-    return;
-  }
-  if (!run.troops.some((troop) => !troop.gone && troop.key === nameKey(owner) && troop.region >= 0)) return;
-  if (run.reserveOf(owner) > 0) run.callUp(owner, run.reserveOf(owner));
-  const byName = new Map(plans.map((plan) => [plan.name, plan]));
-  const allowed = (name) => byName.has(name) && !(posture === "defend" && byName.get(name).attacks);
-  const war = readWar(run, owner);
-  const features = situationOf(run, owner, war);
-  const decided = choosePlan(policy, features, allowed);
-  const values = teacher ? rehearsePlans(run, owner, posture, { ...teacher, plans }) : null;
-  let chosen = decided;
-  if (values && follow === "teacher") {
-    chosen = "keep";
-    let most = -Infinity;
-    for (const entry of values) {
-      if (entry.value > most + 1e-9) {
-        most = entry.value;
-        chosen = entry.name;
+//   search    { shortlist, days }: the plans its judgement puts first, so many, each tried on a copy of the war for
+//             so many days (rehearsePlans), and the best of them given. The owner, 2026-11-18, of a commander
+//             that could not learn from its reading what the search sees: "Both": the reading made detailed, and a
+//             small search in a game. Only where what it has learnt is a network; null for none
+export const createCommander = ({ policy = PLANNER_POLICY, teacher = null, follow = "policy", plans = PLANS, tell = null, search = null } = {}) => {
+  // (What each country's war stood at its last look: how it has moved since is part of its reading.)
+  const lastLook = new Map();
+  return (run, owner, posture = "attack") => {
+    // (In a copy nobody thinks twice: a plan is tried against the plain way of fighting.)
+    if (run.copied) {
+      plainStaff(run, owner, posture);
+      return;
+    }
+    if (!run.troops.some((troop) => !troop.gone && troop.key === nameKey(owner) && troop.region >= 0)) return;
+    if (run.reserveOf(owner) > 0) run.callUp(owner, run.reserveOf(owner));
+    const byName = new Map(plans.map((plan) => [plan.name, plan]));
+    const allowed = (name) => byName.has(name) && !(posture === "defend" && byName.get(name).attacks);
+    const war = readWar(run, owner);
+    const standing = standingOf(run, owner);
+    const features = situationOf(run, owner, war, standing);
+    const detail = detailOf(run, owner, war, standing, lastLook.get(nameKey(owner)) ?? null);
+    lastLook.set(nameKey(owner), standing);
+    let decided = choosePlan(policy, features, allowed, detail);
+    // A game's small search: its judgement's first few, tried and weighed.
+    if (search && policy?.kind === "net" && Number(search.shortlist) > 1) {
+      const shortlist = shortlistOf(policy, features, allowed, Number(search.shortlist), detail);
+      const tried = rehearsePlans(run, owner, posture, { days: Number(search.days) || LOOK_DAYS, plans: shortlist.map((name) => byName.get(name)) });
+      let most = -Infinity;
+      for (const entry of tried) {
+        if (entry.value > most + 1e-9) {
+          most = entry.value;
+          decided = entry.name;
+        }
       }
     }
-  }
-  byName.get(chosen)?.give(run, owner, war, posture);
-  if (typeof tell === "function") tell({ owner, day: run.day, features, chosen, decided, values });
+    const values = teacher ? rehearsePlans(run, owner, posture, { ...teacher, plans }) : null;
+    let chosen = decided;
+    if (values && follow === "teacher") {
+      chosen = "keep";
+      let most = -Infinity;
+      for (const entry of values) {
+        if (entry.value > most + 1e-9) {
+          most = entry.value;
+          chosen = entry.name;
+        }
+      }
+    }
+    byName.get(chosen)?.give(run, owner, war, posture);
+    if (typeof tell === "function") tell({ owner, day: run.day, features, detail, chosen, decided, values });
+  };
 };

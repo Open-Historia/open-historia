@@ -20,10 +20,11 @@ parentPort.on("message", (job) => {
       policy: job.policy,
       teacher: job.teacher ?? null,
       follow: job.follow ?? "policy",
-      tell: job.teacher ? ({ features, values, chosen }) => records.push({ features, values, chosen }) : null,
+      search: job.search ?? null,
+      tell: job.teacher ? ({ features, detail, values, chosen }) => records.push({ features, detail, values, chosen }) : null,
     });
     // (One commander against another, where the job names a rival's policy in place of a habit.)
-    const rival = job.rival ? createCommander({ policy: job.rival }) : HABITS[job.habit];
+    const rival = job.rival ? createCommander({ policy: job.rival, search: job.rivalSearch ?? job.search ?? null }) : HABITS[job.habit];
     const commands = job.learner === 0 ? [commander, rival] : [rival, commander];
     const fought = duel({ theatre, commands, sizes: job.sizes, days: job.days, era: job.era, seed: job.seed });
     parentPort.postMessage({ id: job.id, margin: job.learner === 0 ? fought.margin : -fought.margin, records });

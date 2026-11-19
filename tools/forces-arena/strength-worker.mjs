@@ -2,8 +2,9 @@
 // © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE).
 //
 // A job: { id, pair, learner (0 or 1: which country `who` leads), who, rival, size, days, era, seed, teacher,
-// weights, rivalWeights }. `who` and `rival` each name a commander (commanderOf). Answers { id, margin, ms }, the
-// margin as `who` stands, or { id, skipped } where the pair is no theatre.
+// weights, rivalWeights, policy, rivalPolicy, search, rivalSearch }. `who` and `rival` each name a commander
+// (commanderOf). Answers { id, margin, ms }, the margin as `who` stands, or { id, skipped } where the pair is no
+// theatre.
 
 import { pathToFileURL } from "node:url";
 import path from "node:path";
@@ -18,9 +19,9 @@ const mind = await import(pathToFileURL(path.join(REPO, "src/runtime/forces/mind
 //   "policy"       the plan picker as the game has it (plannerPolicy.js), or `policy` given
 //   "mind"         the network (mind.js), with `weights`
 //   a habit's name (planner.js HABITS)
-export const commanderOf = (name, { teacher = null, weights = null, policy = null } = {}) => {
+export const commanderOf = (name, { teacher = null, weights = null, policy = null, search = null } = {}) => {
   if (name === "teacher") return createCommander({ teacher, follow: "teacher" });
-  if (name === "policy") return createCommander(policy ? { policy } : {});
+  if (name === "policy") return createCommander({ ...(policy ? { policy } : {}), search });
   if (name === "mind") return mind.createMindCommander(weights ? { weights } : {});
   if (HABITS[name]) return HABITS[name];
   throw new Error(`no commander called "${name}"`);
@@ -34,8 +35,8 @@ parentPort?.on("message", (job) => {
       return;
     }
     const started = Date.now();
-    const learner = commanderOf(job.who, { teacher: job.teacher, weights: job.weights, policy: job.policy });
-    const rival = commanderOf(job.rival, { teacher: job.rivalTeacher ?? job.teacher, weights: job.rivalWeights, policy: job.rivalPolicy });
+    const learner = commanderOf(job.who, { teacher: job.teacher, weights: job.weights, policy: job.policy, search: job.search ?? null });
+    const rival = commanderOf(job.rival, { teacher: job.rivalTeacher ?? job.teacher, weights: job.rivalWeights, policy: job.rivalPolicy, search: job.rivalSearch ?? null });
     const commands = job.learner === 0 ? [learner, rival] : [rival, learner];
     const fought = duel({ theatre, commands, sizes: [job.size, job.size], days: job.days, era: job.era, seed: job.seed });
     parentPort.postMessage({ id: job.id, margin: job.learner === 0 ? fought.margin : -fought.margin, ms: Date.now() - started });
