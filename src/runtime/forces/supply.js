@@ -315,7 +315,16 @@ export const layLines = (run) => {
 // Whether the straight way between two places lies on ground held by those a test says yes to: asked at
 // places along it no farther apart than a band of taken ground is broad, so that a band taken across it is found.
 const LOOKS_MOST = 16;
-const heldWay = (run, from, to, friend) => {
+// (Within a morning the ground does not change, and the same ways are asked again and again: every formation of a
+// side going out from the same crossings. Each is worked out once a morning for a side: run.heldWays, feedTroops.)
+const heldWay = (run, from, to, friend, side = "") => {
+  const key = side ? `${side}|${from[0]}|${from[1]}|${to[0]}|${to[1]}` : "";
+  if (key && run.heldWays?.has(key)) return run.heldWays.get(key);
+  const held = wayHeld(run, from, to, friend);
+  if (key && run.heldWays) run.heldWays.set(key, held);
+  return held;
+};
+const wayHeld = (run, from, to, friend) => {
   const { atlas, ground } = run;
   const km = kmBetween(from[0], from[1], to[0], to[1], atlas.measure);
   const looks = Math.min(LOOKS_MOST, Math.max(1, Math.ceil(km / TAKE_KM[run.era])));
@@ -388,25 +397,32 @@ const piecesOf = (run, region, friend, side) => {
     }
     pieces += 1;
   }
-  const made = { places, held, piece, spacing, kx, ky };
+  const made = { places, held, piece, spacing, kx, ky, file, reach };
   run.heldPieces.set(key, made);
   return made;
 };
 // Whether two places of a region are joined over ground a side holds: the held places nearest each, within a
 // spacing and a half of it, lie in one piece of it.
 const joinedOver = (run, region, from, to, friend, side) => {
-  const { places, held, piece, spacing, kx, ky } = piecesOf(run, region, friend, side);
+  const { places, piece, spacing, kx, ky, file, reach } = piecesOf(run, region, friend, side);
+  // The nearest held place within a spacing and a half (the first of the nearest, by its number): asked of the
+  // squares of `reach` round it, which take in all of them (a spacing and a half is less than `reach`).
   const pieceNear = (point) => {
     let best = -1;
     let least = 2.25 * spacing * spacing;
-    for (let at = 0; at < held.length; at += 1) {
-      if (!held[at]) continue;
-      const dx = (places[at * 2] - point[0]) * kx;
-      const dy = (places[at * 2 + 1] - point[1]) * ky;
-      const square = dx * dx + dy * dy;
-      if (square < least) {
-        least = square;
-        best = at;
+    const cx = Math.floor((point[0] * kx) / reach);
+    const cy = Math.floor((point[1] * ky) / reach);
+    for (let dx = -1; dx <= 1; dx += 1) {
+      for (let dy = -1; dy <= 1; dy += 1) {
+        for (const at of file.get(`${cx + dx}|${cy + dy}`) ?? []) {
+          const ex = (places[at * 2] - point[0]) * kx;
+          const ey = (places[at * 2 + 1] - point[1]) * ky;
+          const square = ex * ex + ey * ey;
+          if (square < least || (square === least && best >= 0 && at < best)) {
+            least = square;
+            best = at;
+          }
+        }
       }
     }
     return best >= 0 ? piece[best] : -1;
@@ -470,7 +486,7 @@ const feedOf = (run, troop, net) => {
           const far = km + kmBetween(at[0], at[1], tried[0], tried[1], atlas.measure) + link.gapKm;
           if (far >= total || far > haul) continue;
           const held = places ? heldAt(run, link, tried, friend) : friend(ground.holderAt(tried[0], tried[1], region)) && friend(ground.holderAt(linkPlace(link, other)[0], linkPlace(link, other)[1], other));
-          if (!held || !(heldWay(run, at, tried, friend) || joinedOver(run, region, at, tried, friend, troop.key))) continue;
+          if (!held || !(heldWay(run, at, tried, friend, troop.key) || joinedOver(run, region, at, tried, friend, troop.key))) continue;
           place = tried;
           total = far;
         }
@@ -490,8 +506,10 @@ export const feedTroops = (run) => {
     run.networks.clear();
     run.networksStale = false;
   }
-  // (The pieces of held ground carts go along, worked out afresh each morning: piecesOf.)
+  // (The pieces of held ground carts go along, and the straight ways over it, worked out afresh each morning:
+  // piecesOf, heldWay.)
   run.heldPieces = new Map();
+  run.heldWays = new Map();
   layLines(run);
   const bySea = new Map();
   for (const troop of run.troops) {

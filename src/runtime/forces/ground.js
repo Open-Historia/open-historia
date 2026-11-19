@@ -400,17 +400,30 @@ export const createGround = (atlas, holders, stored = {}) => {
     }
     return holders.holder(region);
   };
+  // Each region's records filed by squares (fileRecords), kept until its ground changes: every place asked about
+  // is asked only of what may lie on it. Asked of every record, newest first, a war fought hard was most of its time
+  // asking (63% of a month in which both sides attacked, with a commander trying its plans on copies of it,
+  // 2026-11-18); the answers are the same.
+  const filedNow = new Map();
+  const filedFor = (region, records) => {
+    const version = versions.get(region) ?? 0;
+    const kept = filedNow.get(region);
+    if (kept && kept.version === version && kept.records === records && kept.count === records.length) return kept.filed;
+    const filed = fileRecords(records, records.length - 1, region);
+    filedNow.set(region, { version, records, count: records.length, filed });
+    return filed;
+  };
   // Who holds a place: the newest band over it or fill that holds it, else the region's holder in the records.
   // "" in the sea. `region` is the place's region where the caller already knows it.
   const holderAt = (lng, lat, region = atlas.regionAt(lng, lat)) => {
     if (region < 0) return "";
     const records = lists.get(region);
-    return records ? holderAmong(records, records.length - 1, region, lng, lat, -1) : holders.holder(region);
+    return records ? holderAmong(records, records.length - 1, region, lng, lat, -1, filedFor(region, records)) : holders.holder(region);
   };
   // Who holds one of the places a region is measured at (its index in samplesOf).
   const holderOfPlace = (region, place, places = samplesOf(atlas, region)) => {
     const records = lists.get(region);
-    return records ? holderAmong(records, records.length - 1, region, places[place * 2], places[place * 2 + 1], place) : holders.holder(region);
+    return records ? holderAmong(records, records.length - 1, region, places[place * 2], places[place * 2 + 1], place, filedFor(region, records)) : holders.holder(region);
   };
 
   // How much of a region each holder has: Map of a holder's name as it is
