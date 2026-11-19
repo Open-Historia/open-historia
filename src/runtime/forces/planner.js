@@ -568,17 +568,33 @@ export const choosePlan = (policy, features, allowed = () => true) => {
 // ---- the teacher: trying every plan on a copy of the war (training only) --------------------
 
 // What each plan would be worth here, found out the long way: tried on a copy of the war for `days` days and
-// weighed against how the war stands now. [{ name, value }]. A game never asks this: it costs a war a plan.
-export const rehearsePlans = (run, owner, posture = "attack", { weights = PLANNER_WEIGHTS, days = LOOK_DAYS, plans = PLANS } = {}) => {
+// weighed against how the war stands now. [{ name, value, values }]. A game never asks this: it costs a war a plan.
+//   replies   what the enemy may do meanwhile, by the names of HABITS: each plan is tried against each of them,
+//             and is worth `robust` of its worst outcome and the rest of the mean of them all. A plan that holds
+//             whatever he does is worth more than one that pays only if he fights the plain way. With none given,
+//             the enemy fights the plain way (the plain staff)
+export const rehearsePlans = (run, owner, posture = "attack", { weights = PLANNER_WEIGHTS, days = LOOK_DAYS, plans = PLANS, replies = null, robust = 0.5 } = {}) => {
   const theatre = theatreOf(run, owner);
   const before = standingOf(run, owner);
+  const answers = Array.isArray(replies) && replies.length > 0 ? replies.filter((name) => HABITS[name]) : [];
   const tried = [];
   for (const plan of plans) {
     if (posture === "defend" && plan.attacks) continue;
-    const copy = copyOf(run, theatre, { staff: createStaff({ players: [owner] }), seed: `${run.seed}|look|${run.day}|${nameKey(owner)}|${plan.name}` });
-    plan.give(copy, owner, readWar(copy, owner), posture);
-    for (let day = 0; day < days; day += 1) copy.step();
-    tried.push({ name: plan.name, value: valueOf(weights, before, standingOf(copy, owner)) });
+    const values = (answers.length > 0 ? answers : [""]).map((reply) => {
+      const staff = createStaff({ players: [owner], ...(reply ? { command: HABITS[reply] } : {}) });
+      const copy = copyOf(run, theatre, { staff, seed: `${run.seed}|look|${run.day}|${nameKey(owner)}|${plan.name}${reply ? `|${reply}` : ""}` });
+      plan.give(copy, owner, readWar(copy, owner), posture);
+      for (let day = 0; day < days; day += 1) copy.step();
+      return valueOf(weights, before, standingOf(copy, owner));
+    });
+    let worst = Infinity;
+    let sum = 0;
+    for (const value of values) {
+      if (value < worst) worst = value;
+      sum += value;
+    }
+    const value = values.length === 1 ? values[0] : robust * worst + (1 - robust) * (sum / values.length);
+    tried.push({ name: plan.name, value, values });
   }
   return tried;
 };
@@ -587,7 +603,8 @@ export const rehearsePlans = (run, owner, posture = "attack", { weights = PLANNE
 
 // A commander, as a staff's `command`: (run, owner, posture) => void.
 //   policy    what it has learnt (plannerPolicy.js): it decides by this, and tries nothing out
-//   teacher   training only: { weights, days } has every plan tried on a copy at every look (rehearsePlans),
+//   teacher   training only: { weights, days, replies, robust } has every plan tried on a copy at every look
+//             (rehearsePlans), against each of the enemy's `replies`,
 //             and `follow: "teacher"` has the commander give what the teacher found best in place of what it
 //             would have decided itself
 //   tell      ({ owner, day, features, chosen, decided, values }) => void: what it read, what it would have
