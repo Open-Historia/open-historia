@@ -45,3 +45,29 @@ test("custom Stats travel through campaign history samples", () => {
   assert.deepEqual(sample.customStats, { timber: 72, silver: 4210.5 });
   assert.deepEqual(normalizeCountryStatHistorySample(sample).customStats, { timber: 72, silver: 4210.5 });
 });
+
+
+test("optional annual demographic growth is archived in compact history without inventing rates in older saves", () => {
+  const current = buildCountryStatHistorySample({
+    population: { total: 1_000_000, annualGrowthRate: -0.75 },
+    economy: { gdp: 11_000_000_000, gdpGrowth: 2.5 },
+  }, { date: "2026-04-01", round: 4 });
+  assert.equal(current.population, 1_000_000);
+  assert.equal(current.annualPopulationGrowth, -0.75);
+  assert.equal(current.gdpGrowth, 2.5);
+  const serialized = JSON.parse(JSON.stringify(current));
+  assert.equal(normalizeCountryStatHistorySample(serialized).annualPopulationGrowth, -0.75);
+
+  const zero = normalizeCountryStatHistorySample({
+    date: "2026-04-01", population: 1_000_000, annualPopulationGrowth: 0,
+  });
+  assert.equal(zero.annualPopulationGrowth, 0, "known zero is not the same as an absent annual trend");
+  const older = normalizeCountryStatHistorySample({ date: "2025-01-01", round: 1, population: 950_000 });
+  assert.equal(Object.hasOwn(older, "annualPopulationGrowth"), false,
+    "loading an old time series cannot synthesize a population growth observation");
+  const impossible = normalizeCountryStatHistorySample({
+    date: "2025-01-01", round: 1, population: 950_000, annualPopulationGrowth: 60,
+  });
+  assert.equal(Object.hasOwn(impossible, "annualPopulationGrowth"), false,
+    "history must refuse annual growth outside the native demographic range");
+});

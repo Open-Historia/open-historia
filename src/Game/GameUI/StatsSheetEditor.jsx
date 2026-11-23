@@ -227,7 +227,7 @@ const StatEditor = ({ stat, onPatch }) => (
         <option value="">Scenario-defined (AI-assessed)</option>
         {Object.entries(NATIONAL_NATIVE_METRICS)
           .filter(([, native]) => native.kind === stat.kind)
-          .map(([id]) => <option key={id} value={id}>Native: {id}</option>)}
+          .map(([id, native]) => <option key={id} value={id}>Native: {native.label || id}</option>)}
       </select>
       <div style={{ color: "rgba(186,217,249,0.74)", fontSize: "0.63rem", lineHeight: 1.45, marginTop: "0.3rem" }}>
         {stat.nativeMetric
@@ -236,6 +236,11 @@ const StatEditor = ({ stat, onPatch }) => (
         {["gdp", "gdpPerCapita"].includes(stat.nativeMetric) && " Native GDP is in the engine's 2026-USD accounting units; the display-currency selector controls conversion."}
         {stat.nativeMetric === "gdpGrowth" && " Native GDP growth is an annual rate, not monthly."}
       </div>
+      {stat.nativeMetric === "annualPopulationGrowth" && (
+        <div style={{ color: "rgba(186,217,249,0.74)", fontSize: "0.63rem", lineHeight: 1.45, marginTop: "0.25rem" }}>
+          Native population growth is an optional annual net rate, including migration. Unassessed does not mean zero; this is not monthly growth.
+        </div>
+      )}
     </div>
     <div>
       <label style={labelStyle}>Icon</label>

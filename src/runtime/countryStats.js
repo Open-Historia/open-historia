@@ -1287,6 +1287,13 @@ export const normalizeCountryStatHistorySample = (value) => {
   copyNumber("population");
   copyNumber("corePopulation");
   copyNumber("otherPopulation");
+  // This is the optional annual *rate*, not the population count. Old
+  // snapshots without a rate remain unknown; invalid imported rates are
+  // rejected, never clamped into a plausible historical trend.
+  const annualPopulationGrowth = historyNumber(value.annualPopulationGrowth);
+  if (annualPopulationGrowth !== null && annualPopulationGrowth >= -20 && annualPopulationGrowth <= 20) {
+    out.annualPopulationGrowth = annualPopulationGrowth;
+  }
   for (const key of HISTORY_ECONOMY_KEYS) copyNumber(key);
   for (const key of HISTORY_BREAKDOWN_KEYS) copyNumber(key);
   const customStats = normalizeCustomCountryStats(value.customStats);
@@ -1316,6 +1323,7 @@ export const buildCountryStatHistorySample = (sheetInput, { date = "", round = 0
     population: sheet.population?.total,
     corePopulation: sheet.population?.coreIntegrated,
     otherPopulation: sheet.population?.otherTerritories,
+    annualPopulationGrowth: sheet.population?.annualGrowthRate,
     gdp: sheet.economy?.gdp,
     gdpPerCapita: sheet.economy?.gdpPerCapita,
     gdpGrowth: sheet.economy?.gdpGrowth,

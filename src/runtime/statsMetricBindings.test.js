@@ -6,7 +6,7 @@ import {
   normalizeCustomStatValues,
   serializeStatSheet,
 } from "./statIndexDefinitions.js";
-import { assertNoLegacyNativeStatCopies, nationalStatsAuthoringContract, nationalStatsPresentationCoverage, resolveNationalStatReading } from "./statsMetricBindings.js";
+import { assertNoLegacyNativeStatCopies, nationalStatsAuthoringContract, nationalStatsPresentationCoverage, resolveNationalStatHistoryReading, resolveNationalStatReading } from "./statsMetricBindings.js";
 
 const fixture = (rows) => ({ custom: true, version: 2, sections: [{ key: "national", label: "National", stats: rows }] });
 const row = (key, kind, nativeMetric) => ({ key, label: key, kind, ...(nativeMetric ? { nativeMetric } : {}) });
@@ -24,7 +24,7 @@ test("native bindings survive normalized scenario sheet and serialized export/im
 });
 
 test("explicit binding types and allowlist fail closed rather than turning bad native readers into custom values", () => {
-  assert.deepEqual(Object.keys(NATIONAL_NATIVE_METRICS).sort(), ["budgetBalance", "gdp", "gdpGrowth", "gdpPerCapita", "inflation", "nationalStability", "publicDebt", "totalPopulation", "unemployment", "sovereignty", "foodAutonomy", "energyAutonomy", "economicIndependence", "internalSecurity"].sort());
+  assert.deepEqual(Object.keys(NATIONAL_NATIVE_METRICS).sort(), ["budgetBalance", "gdp", "gdpGrowth", "gdpPerCapita", "inflation", "nationalStability", "publicDebt", "totalPopulation", "annualPopulationGrowth", "unemployment", "sovereignty", "foodAutonomy", "energyAutonomy", "economicIndependence", "internalSecurity"].sort());
   // Reputation also has a world-level authority in Beta; do not expose a
   // misleading countryStats-only "native" binding before that is reconciled.
   for (const unsafe of ["economy.gdp", "__proto__", "GDP", 1, {}, "personHealth", "internationalReputation"]) {
@@ -140,4 +140,52 @@ test("native strategic indices are read-only canonical national bindings, never 
   assert.deepEqual(resolveNationalStatReading(row("independence", "index", "economicIndependence"), sample),
     {source: "native", status: "ready", value: 80});
   assert.equal(resolveNationalStatReading(row("energy", "index", "energyAutonomy"), sample).status, "unavailable");
+});
+
+
+test("annual demographic growth is an optional, typed and read-only native rate, not a copied custom stat", () => {
+  const definition = fixture([row("demographicTrend", "percentage", "annualPopulationGrowth")]);
+  const normalized = normalizeStatSheetDefinition(definition);
+  const stat = normalized.sections[0].stats[0];
+  assert.equal(NATIONAL_NATIVE_METRICS.annualPopulationGrowth.label, "Annual population growth (%/year)");
+  assert.deepEqual([stat.minimum, stat.maximum], [-20, 20]);
+  assert.equal(normalizeStatSheetDefinition(serializeStatSheet(normalized)).sections[0].stats[0].nativeMetric, "annualPopulationGrowth");
+  assert.deepEqual(nationalStatsAuthoringContract(definition).customKeys, [], "native growth does not become a second AI-written customStats field");
+  const native = { population: { total: 1_000_000, annualGrowthRate: -0.6 } };
+  assert.deepEqual(resolveNationalStatReading(stat, native), { source: "native", status: "ready", value: -0.6 });
+  assert.deepEqual(resolveNationalStatReading(stat, { population: { total: 1_000_000, annualGrowthRate: 0 } }), { source: "native", status: "ready", value: 0 });
+  assert.equal(resolveNationalStatReading(stat, { population: { total: 1_000_000 } }).status, "unavailable",
+    "unknown annual trend must never be inferred from population headcount or silently treated as zero");
+  assert.equal(resolveNationalStatReading(stat, { population: { total: 1_000_000, annualGrowthRate: "3" } }).status, "unavailable",
+    "noncanonical string readings must not silently become numeric growth");
+  assert.deepEqual(resolveNationalStatReading(stat, { ...native, customStats: { demographicTrend: 5 } }),
+    { source: "native", status: "review-required", value: null });
+  assert.throws(() => assertNoLegacyNativeStatCopies(definition, {
+    ...native, customStats: { annualPopulationGrowth: 2 },
+  }), /review its migration/);
+  assert.deepEqual(normalizeCustomStatValues({ demographicTrend: 3, grain: 9 }, definition), {},
+    "native rate binding never creates a parallel writable custom metric");
+  assert.throws(() => normalizeStatSheetDefinition(fixture([row("trend", "number", "annualPopulationGrowth")])), /requires the percentage display type/);
+  assert.throws(() => normalizeStatSheetDefinition(fixture([{
+    ...row("trend", "percentage", "annualPopulationGrowth"), minimum: 0,
+  }])), /fixed value bounds/);
+});
+
+test("annual population trend history reads its own persisted series field, never the historical population count", () => {
+  const binding = row("demographicTrend", "percentage", "annualPopulationGrowth");
+  assert.deepEqual(resolveNationalStatHistoryReading(binding, {
+    date: "2026-01-01", population: 1_000_000, annualPopulationGrowth: -1.2,
+  }), { source: "native", status: "ready", value: -1.2 });
+  assert.deepEqual(resolveNationalStatHistoryReading(binding, {
+    date: "2026-01-01", population: 1_000_000, annualPopulationGrowth: 0,
+  }), { source: "native", status: "ready", value: 0 });
+  assert.deepEqual(resolveNationalStatHistoryReading(binding, {
+    date: "2026-01-01", population: 1_000_000,
+  }), { source: "native", status: "unavailable", value: null });
+  assert.deepEqual(resolveNationalStatHistoryReading(row("populationHero", "number", "totalPopulation"), {
+    date: "2026-01-01", population: 1_000_000, annualPopulationGrowth: -1.2,
+  }), { source: "native", status: "ready", value: 1_000_000 });
+  assert.deepEqual(resolveNationalStatHistoryReading(binding, {
+    date: "2026-01-01", annualPopulationGrowth: -1.2, customStats: { demographicTrend: -1.2 },
+  }), { source: "native", status: "review-required", value: null });
 });

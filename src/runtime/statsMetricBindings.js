@@ -98,8 +98,11 @@ export const resolveNationalStatHistoryReading = (stat, sample) => {
     return { source: "native", status: "review-required", value: null };
   }
   const [root, field] = native.path;
+  // Historical samples are intentionally flat. Each population binding must
+  // declare its own history key: a new annual-rate card must NEVER read the
+  // historical population COUNT by accident.
   const value = root === "economy" ? sample?.[field]
-    : root === "population" ? sample?.population
+    : root === "population" ? (native.historyKey ? sample?.[native.historyKey] : undefined)
       : root === "indices" ? sample?.indices?.[field] ?? sample?.[field]
         : sample?.[root];
   return { source: "native", status: finite(value) ? "ready" : "unavailable", value: finite(value) ? value : null };

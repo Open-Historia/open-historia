@@ -15,7 +15,13 @@ export const STAT_KINDS = Object.freeze(["index", "number", "percentage", "curre
 export const NATIONAL_NATIVE_METRICS = Object.freeze({
   gdp: Object.freeze({ path: Object.freeze(["economy", "gdp"]), kind: "currency", minimum: 0 }),
   gdpPerCapita: Object.freeze({ path: Object.freeze(["economy", "gdpPerCapita"]), kind: "currency", minimum: 0 }),
-  totalPopulation: Object.freeze({ path: Object.freeze(["population", "total"]), kind: "number", minimum: 0 }),
+  totalPopulation: Object.freeze({ path: Object.freeze(["population", "total"]), historyKey: "population", kind: "number", minimum: 0 }),
+  annualPopulationGrowth: Object.freeze({
+    path: Object.freeze(["population", "annualGrowthRate"]),
+    historyKey: "annualPopulationGrowth",
+    label: "Annual population growth (%/year)",
+    kind: "percentage", minimum: -20, maximum: 20,
+  }),
   gdpGrowth: Object.freeze({ path: Object.freeze(["economy", "gdpGrowth"]), kind: "percentage", minimum: -100, maximum: 100 }),
   inflation: Object.freeze({ path: Object.freeze(["economy", "inflation"]), kind: "percentage", minimum: -100, maximum: 1000 }),
   unemployment: Object.freeze({ path: Object.freeze(["economy", "unemployment"]), kind: "percentage", minimum: 0, maximum: 100 }),
