@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 
 import { backstoryPending, finishGameStart } from "./gameStart.js";
+import { nationalTreasurySettlementEnabled } from "../../runtime/nationalTreasury.js";
 
 const PREHISTORY = { version: 1, events: [{ date: "1913-06-28", title: "A shot in Sarajevo", description: "x" }], facts: [] };
 const fresh = () => ({ world: { prehistory: PREHISTORY, simulationHistory: [] }, game: { round: 1 }, events: [] });
@@ -75,4 +76,19 @@ test("the host's engine finishes the start before anyone joins, and the fronts b
   assert.match(open, /failure = startProblems\.join\(" "\);/, "what could not be done is said to the host");
   const round = open.slice(open.indexOf("resolveRound: async"), open.indexOf("await enterSimulation({ signal });"));
   assert.match(round, /await openPendingFronts\(\);/, "before the round's skip takes the game's lock");
+});
+
+test("shared host refuses any activated treasury cash settlement before gameplay starts", () => {
+  assert.equal(nationalTreasurySettlementEnabled({}), false);
+  assert.equal(nationalTreasurySettlementEnabled({ nationalTreasury: {
+    version: 1, accountingUnit: "USD_2026_CENTS", accounts: [],
+  } }), false);
+  assert.equal(nationalTreasurySettlementEnabled({ nationalTreasury: {
+    version: 1, accountingUnit: "USD_2026_CENTS", accounts: [],
+    settlement: { version: 1, receipts: [] },
+  } }), true);
+  const source = fs.readFileSync(new URL("./engineMain.js", import.meta.url), "utf8");
+  const open = source.slice(source.indexOf("const openGame = async"), source.indexOf("const control = async"));
+  assert.match(open, /nationalTreasurySettlementEnabled\(docs\.world\)/);
+  assert.match(open, /live national treasury settlement cannot be hosted/i);
 });

@@ -183,6 +183,23 @@ test("every world key is public, filtered for the viewer, or the host's alone, a
   assert.deepEqual(missing, [], "classify these world keys in projection.js");
 });
 
+test("optional national treasury cash stays host-only in multiplayer projections", () => {
+  assert.ok(HOST_ONLY_WORLD_KEYS.includes("nationalTreasury"), "new cash records must be classified as host-only");
+  const docs = state();
+  docs.world.nationalTreasury = {
+    version: 1, accountingUnit: "USD_2026_CENTS",
+    accounts: [{
+      owner: LATVIA, cashAsOfDate: "2026-01-01", liquidCashMinor: 250000,
+      source: { kind: "scenario", id: "CANARY-TREASURY-LV" },
+    }],
+  };
+  for (const seat of [LATVIA, RUSSIA]) {
+    const projected = projectForViewer(docs, seat).world;
+    assert.equal(Object.hasOwn(projected, "nationalTreasury"), false);
+    assert.equal(JSON.stringify(projected).includes("CANARY-TREASURY-LV"), false);
+  }
+});
+
 test("nothing private of the second player reaches the host's view", () => {
   const view = text(projectForViewer(state(), LATVIA));
   for (const canary of [

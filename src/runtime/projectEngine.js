@@ -597,7 +597,7 @@ export const normalizeAdjustment = (value) => {
 // Finance is an explicit receipt-ledger input, not an unchecked world field.
 // The live turn writer must supply an authorized ledger and commit its result
 // atomically. Until that authority seam is connected, ordinary turns are unchanged.
-export const tickProjects = ({ projects = [], world = {}, fromDate = "", toDate = "", host = "", round = 0, finance } = {}) => {
+export const tickProjects = ({ projects = [], world = {}, fromDate = "", toDate = "", host = "", round = 0, finance, auditPayments = false } = {}) => {
   const start = gameDateDayNumber(fromDate);
   const end = gameDateDayNumber(toDate);
   // A copy deep enough to work on: the tick dates checkpoints and appends to
@@ -611,12 +611,13 @@ export const tickProjects = ({ projects = [], world = {}, fromDate = "", toDate 
     }
     : project));
   const outcomes = [];
+  const payments = auditPayments ? [] : null;
   const nonmonetary = projectFundingMode(world) === "nonmonetary";
   const hasFinanceReceipts = Boolean(finance?.receipts?.length);
   if (hasFinanceReceipts && nonmonetary) throw new Error("Project Finance is not available in non-monetary scenarios.");
   const financeClock = finance === undefined || nonmonetary ? null : openProjectFinanceClock(finance, { fromDate, toDate });
   const financeOwners = new Set(financeClock?.borrowers ?? []);
-  if (start === null || end === null || end <= start) return { projects: board, outcomes, days: 0, ...(financeClock?{finance:financeClock.finish()}: {}) };
+  if (start === null || end === null || end <= start) return { projects: board, outcomes, days: 0, ...(payments ? { payments } : {}), ...(financeClock?{finance:financeClock.finish()}: {}) };
   const days = end - start;
 
   // The adjustments told before this turn take hold now, in the order told.
@@ -677,6 +678,23 @@ export const tickProjects = ({ projects = [], world = {}, fromDate = "", toDate 
     return cents;
   };
   const hasFinance = owner => financeClock && financeOwners.has(owner);
+  // Only an explicitly opted-in fiscal clock requests native daily receipts.
+  // The existing Project path does not gain a second money writer.
+  const payAndAudit = (project, paid, loan, owner, date) => {
+    const before = Number(project.spent) || 0;
+    bookProjectPayment(project, paid);
+    if (!payments) return;
+    const first = Math.round(before * 100), last = Math.round(project.spent * 100);
+    const loanMinor = Math.round(loan * 100);
+    if (!Number.isSafeInteger(first) || !Number.isSafeInteger(last) || last < first
+      || !Number.isSafeInteger(loanMinor) || loanMinor < 0 || loanMinor > last - first) {
+      throw new Error("Treasury: Project daily payment cannot reconcile to exact cents.");
+    }
+    if (last > first) payments.push({
+      date, owner, projectId: project.id,
+      paidMinor: last - first, loanFundedMinor: loanMinor,
+    });
+  };
   const paidThisPeriod = new Map();
   const dueThisPeriod = new Map();
   const note = (map, index, amount) => map.set(index, (map.get(index) ?? 0) + amount);
@@ -718,7 +736,7 @@ export const tickProjects = ({ projects = [], world = {}, fromDate = "", toDate 
         const credit=creditOf.get(index) ?? 0;
         const paid = nonmonetary ? 0 : credit + (due-credit)*baseShare;
         const share = financed && due>0 ? within(paid/due,0,1) : baseShare;
-        bookProjectPayment(project, paid);
+        payAndAudit(project, paid, credit, owner, date);
         note(paidThisPeriod, index, paid);
         note(dueThisPeriod, index, due);
         advanceOne(project, { date, share, capacity, owner, outcomes, due });
@@ -740,7 +758,7 @@ export const tickProjects = ({ projects = [], world = {}, fromDate = "", toDate 
         project.stallReason = "";
         project.starvedDays = 0;
         outcomes.push({ type: "resume", date, projectId: project.id, project: project.name, owner });
-        bookProjectPayment(project, paid);
+        payAndAudit(project, paid, credit, owner, date);
         note(paidThisPeriod, index, paid);
         note(dueThisPeriod, index, due);
         advanceOne(project, { date, share: nonmonetary ? 1 : due > 0 ? paid / due : 1, capacity, owner, outcomes, due });
@@ -767,7 +785,7 @@ export const tickProjects = ({ projects = [], world = {}, fromDate = "", toDate 
       project.targetDate = hasFinance(owner) ? "" : expectedFinish(project, { from: toDate, capacity, share: Number(project.paidShare ?? 1) }) || "";
     }
   }
-  return { projects: board, outcomes, days, ...(financeClock?{finance:financeClock.finish()}: {}) };
+  return { projects: board, outcomes, days, ...(payments ? { payments } : {}), ...(financeClock?{finance:financeClock.finish()}: {}) };
 };
 
 // One day's work on one project. Mutates the copy tickProjects made.

@@ -340,6 +340,59 @@ test("a link keeps the checked copy it was downloaded from, and an Update gives 
 const newGame = async (name, body = {}) =>
   ok(await games("POST", "", { name, scenarioId: "default", setActive: true, ...body })).game.id;
 
+const treasuryScenarioSeed = async ({ dirty = false, settlement = { version: 1, receipts: [] } } = {}) => {
+  const scenarioId = ok(await scenarios("POST", "", { name: "Fiscal Source" })).scenario.id;
+  const source = db.get("scenarios").get(scenarioId);
+  const date = source.json.game.gameDate;
+  const treasury = {
+    version: 1, accountingUnit: "USD_2026_CENTS",
+    accounts: [{
+      owner: source.json.game.country, cashAsOfDate: date, liquidCashMinor: 321000,
+      source: { kind: "scenario", id: "web-fiscal-opening" },
+      monthlyCashFlows: { revenueMinor: 3000, ordinaryExpenditureMinor: 600 },
+    }],
+    settlement,
+  };
+  source.json.world = { ...source.json.world, nationalTreasury: treasury,
+    ...(dirty ? { lastJumpSummary: "previous run" } : {}) };
+  return { scenarioId, treasury, date };
+};
+
+test("web clean/dirty scenarios and their fresh scenario forks retain authored cash, not historical events", async () => {
+  await reset();
+  const { scenarioId, treasury } = await treasuryScenarioSeed();
+  const clean = await newGame("Fiscal Clean", { scenarioId });
+  assert.deepEqual(db.get("games").get(clean).json.world.nationalTreasury, treasury);
+  db.get("scenarios").get(scenarioId).json.world.lastJumpSummary = "previous run";
+  const dirty = await newGame("Fiscal Dirty", { scenarioId });
+  assert.deepEqual(db.get("games").get(dirty).json.world.nationalTreasury, treasury);
+  const fork = ok(await scenarios("POST", "", { name: "Fiscal Fork", seedScenarioId: scenarioId })).scenario.id;
+  const fromFork = await newGame("Fiscal Fork Game", { scenarioId: fork });
+  assert.deepEqual(db.get("games").get(fromFork).json.world.nationalTreasury, treasury);
+  assert.equal(db.get("games").get(dirty).json.world.lastJumpSummary, undefined);
+});
+
+test("web fresh games refuse to launder old fiscal receipts even from superficially clean scenarios", async () => {
+  await reset();
+  const { scenarioId } = await treasuryScenarioSeed({ settlement: { version: 1, receipts: [{ id: "old" }] } });
+  const count = db.get("games").size;
+  const refused = await games("POST", "", { name: "Never Settled", scenarioId });
+  assert.equal(refused.status, 400);
+  assert.match(refused.data.error, /Treasury:.*(receipt|settlement|history)/i);
+  assert.equal(db.get("games").size, count);
+});
+
+test("web cash settlement opening must match the chosen game start date, without inventing a new baseline", async () => {
+  await reset();
+  const { scenarioId } = await treasuryScenarioSeed();
+  const refused = await games("POST", "", {
+    name: "Wrong Start", scenarioId, gamePatch: { gameDate: "2016-01-02" },
+  });
+  assert.equal(refused.status, 400);
+  assert.match(refused.data.error, /Treasury:.*(opening|date|clock)/i);
+});
+
+
 test("a game export carries the campaign's own colours, flags, tags and institution logos", async () => {
   await reset();
   const id = await newGame("Colours");
@@ -1676,4 +1729,38 @@ test("web/Android game recovery clones a 121-active Projects save without losing
   assert.equal(recovered.data.world.projectRecoveryArchive[0].project.secrecy, "covert");
   assert.deepEqual(recovered.data.world.projectRecoveryArchive[0].project.historicalEvidence, { original: 23 });
   assert.deepEqual(ok(await games("GET", `${recoveredGameId}/snapshots`)), [SNAPSHOT]);
+});
+
+test("web dirty sources without cash do not inherit the built-in scenario's later cash", async () => {
+  await reset();
+  const source = ok(await scenarios("POST", "", { name: "No Fiscal Source" })).scenario.id;
+  const record = db.get("scenarios").get(source);
+  record.json.world.lastJumpSummary = "former run";
+  const fallback = db.get("scenarios").get("default");
+  fallback.json.world.nationalTreasury = {
+    version: 1, accountingUnit: "USD_2026_CENTS",
+    accounts: [{
+      owner: fallback.json.game.country, cashAsOfDate: fallback.json.game.gameDate,
+      liquidCashMinor: 999999, source: { kind: "scenario", id: "unrelated-default" },
+      monthlyCashFlows: { revenueMinor: 100, ordinaryExpenditureMinor: 50 },
+    }],
+    settlement: { version: 1, receipts: [] },
+  };
+  const game = await newGame("Unfunded", { scenarioId: source });
+  assert.equal(Object.hasOwn(db.get("games").get(game).json.world, "nationalTreasury"), false);
+  const fork = ok(await scenarios("POST", "", { name: "No Fiscal Fork", seedScenarioId: source })).scenario.id;
+  const forkGame = await newGame("Unfunded Fork", { scenarioId: fork });
+  assert.equal(Object.hasOwn(db.get("games").get(forkGame).json.world, "nationalTreasury"), false);
+});
+
+test("web refuses a scenario fork with old fiscal receipts without storing the fork", async () => {
+  await reset();
+  const { scenarioId } = await treasuryScenarioSeed({
+    dirty: true, settlement: { version: 1, receipts: [{ id: "old" }] },
+  });
+  const count = db.get("scenarios").size;
+  const refused = await scenarios("POST", "", { name: "Should Not Fork", seedScenarioId: scenarioId });
+  assert.equal(refused.status, 400);
+  assert.match(refused.data.error, /Treasury:.*(receipt|settlement|history)/i);
+  assert.equal(db.get("scenarios").size, count);
 });

@@ -2635,6 +2635,7 @@
  "Campaign round changed while institutional governance reasoning was in flight.",
  "Campaigns that start on the same date no longer get their offers on the same skips.",
  "Campaigns with Project Finance records cannot be hosted yet; financing requires single-player authority.",
+ "Campaigns with live national treasury settlement cannot be hosted yet; fiscal cash requires single-player authority.",
  "Campbell Island",
  "Campeche City",
  "Campina Grande",

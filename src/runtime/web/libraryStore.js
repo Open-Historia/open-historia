@@ -32,6 +32,7 @@ import {
 } from "./models.js";
 import { normalizeFeatureOverrides, normalizeFeatureSettings } from "../../../server/gameFeatures.js";
 import { assertEconomicDisplayCurrencyChoice } from "../economicDisplayCurrency.js";
+import { assertFreshScenarioTreasurySeed } from "../../../server/scenarioTreasurySeed.js";
 // Imported, not mirrored: server/ownerMigration.js is pure ESM with no node
 // imports, so Vite bundles it into the web build. One implementation of the
 // resolver rather than two hand-kept copies that drift.
@@ -1327,6 +1328,9 @@ const createScenario = async (body = {}) => {
     record.geojson = { ...(baseRecord.geojson ?? {}) };
   }
 
+  // A scenario fork is a fresh authoring source, not an archived cash run.
+  assertFreshScenarioTreasurySeed(record.json.world, record.json.game?.gameDate);
+
   // Meta cascade + seed inheritance, byte-faithful to server createScenario (:1260).
   const createdAt = nowIso();
   record.meta = {
@@ -1515,6 +1519,12 @@ const createGame = async (body = {}) => {
   // active one (server twin: createGame's gamePatch).
   if (body.gamePatch && typeof body.gamePatch === "object") {
     record.json.game = canonicalizeGameCountry({ ...jsonAsset(record, "game"), ...body.gamePatch }, jsonAsset(record, "world"));
+  }
+
+  // Deliberate seedGameId duplicates retain their save history; new campaigns
+  // from scenarios must never inherit a former run's fiscal journal.
+  if (sourceScenarioSummary) {
+    assertFreshScenarioTreasurySeed(record.json.world, record.json.game?.gameDate);
   }
 
   // Meta cascade + seed inheritance, byte-faithful to server createGame (:1343).

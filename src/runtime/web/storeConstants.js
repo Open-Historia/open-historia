@@ -77,6 +77,7 @@ export const TEMPLATE_WORLD_OVERRIDE_KEYS = [
   "canonContext",
   // Mirror the desktop scenario-to-campaign funding basis.
   "projectFundingMode",
+  "nationalTreasury",
   "customCities",
   "customGeometry",
   "customRegions",

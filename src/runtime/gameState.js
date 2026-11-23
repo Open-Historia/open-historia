@@ -77,6 +77,9 @@ import { eventsFromLegacyChat, normalizeChatEvents, projectChatThread, withUnlog
 import { latestTurnEventIds, unseenEvents, withoutUnseenChats, withoutUnseenEvents, withoutUnseenReports } from "./unseenEvents.js";
 import { COUNTRY_STATS_EVENT_RESCALE_LIMIT, normalizeCountryStatSheet } from "./countryStats.js";
 import { financeWorldFields, mergeFinanceAwareCountryStat, refreshFinanceDebtRatios, settleFinanceClockWorld } from "./projectFinanceWorld.js";
+import { normalizeNationalTreasury } from "./nationalTreasury.js";
+import { reconcileProjectSpending } from "./projectSpendReconciliation.js";
+import { settleNationalTreasuryPeriod } from "./nationalTreasurySettlement.js";
 import { advanceCountryStatsInterval } from "./countryStatsProgression.js";
 import {
   canonicalInstitutionIdentity,
@@ -4424,14 +4427,28 @@ export const normalizeWorldState = (world) => {
 
   // The ledgers resolve their polity names against the overrides computed above,
   // not the raw input, so a renamed polity folds onto one identity.
+  // A present-but-undefined treasury key is not an authored cash baseline.
+  if (Object.hasOwn(nextWorld, "nationalTreasury") && nextWorld.nationalTreasury === undefined) {
+    throw new Error("Treasury: explicit undefined baseline");
+  }
   const diplomaticIdentityWorld = { ...nextWorld, polityOverrides, regionOwnershipOverrides };
+  const financeFields = financeWorldFields({ ...nextWorld, countryStats });
 
   return {
     ...WORLD_DEFAULTS,
     ...nextWorld,
     countryTags,
     countryStats,
-    ...financeWorldFields({ ...nextWorld, countryStats }),
+    ...financeFields,
+    // An optional actual cash baseline is separate from GDP-based project
+    // allowance and N010 restricted loan proceeds. No inferred zero on old saves.
+    ...(Object.hasOwn(nextWorld, "nationalTreasury") ? {
+      nationalTreasury: normalizeNationalTreasury(nextWorld.nationalTreasury, {
+        resolveOwner,
+        nonmonetary: projectFundingMode(nextWorld) === "nonmonetary",
+        projectFinance: financeFields.projectFinance,
+      }),
+    } : {}),
     politicalActors: formerPolitics && typeof formerPolitics === "object" && Object.keys(formerPolitics).length > 0
       ? foldPoliticsIntoActors(nextWorld.politicalActors, formerPolitics)
       : normalizePoliticalActors(nextWorld.politicalActors),
@@ -6605,10 +6622,54 @@ export const applyProjectOpsToWorld = ({
 export const advanceProjectsInWorld = ({ baseWorld, world, fromDate = "", toDate = "", host = "", round = 0 } = {}) => {
   const base = normalizeWorldState(baseWorld ?? world);
   const after = normalizeWorldState(world);
-  const tick = tickProjects({ projects: base.projects, world: base, fromDate, toDate, host, round, finance: base.projectFinance });
+  const hasCash = Object.hasOwn(base, "nationalTreasury");
+  if (hasCash !== Object.hasOwn(after, "nationalTreasury")) {
+    throw new Error("Treasury: baseline introduced or removed during accepted time");
+  }
+  if (hasCash) {
+    // As with N010, the event/AI phase cannot rewrite an accepted financial
+    // baseline. A legal polity rename may rekey the owner, but not its cash.
+    const resolveOwner = createOwnerResolver(buildOwnerAliasMap(after.polityOverrides));
+    const rebased = normalizeNationalTreasury(base.nationalTreasury, {
+      resolveOwner, nonmonetary: projectFundingMode(after) === "nonmonetary",
+    });
+    if (JSON.stringify(rebased) !== JSON.stringify(after.nationalTreasury)) {
+      throw new Error("Treasury: baseline changed during accepted time");
+    }
+  }
+  const cashSettlementEnabled = hasCash && Boolean(base.nationalTreasury.settlement);
+  const tick = tickProjects({
+    projects: base.projects, world: base, fromDate, toDate, host, round,
+    finance: base.projectFinance, auditPayments: cashSettlementEnabled,
+  });
   if (!tick.days) return { world: after, outcomes: [], days: 0 };
+  // Reconciliation never itself debits cash. Only the explicit opt-in
+  // accepted national treasury settlement below can write fiscal receipts.
+  const projectSpending = hasCash ? reconcileProjectSpending({
+    projectsBefore: base.projects, projectsAfter: tick.projects,
+    financeBefore: base.projectFinance, financeAfter: tick.finance?.ledger,
+    fromDate, toDate, host,
+  }) : undefined;
+  // Only a source-authored explicit settlement opt-in enables debits. The
+  // existing P2B2a treasury-only and legacy paths remain non-spending.
+  const settledCash = cashSettlementEnabled ? settleNationalTreasuryPeriod(base.nationalTreasury, {
+    fromDate, toDate, projectSpending, dailyPayments: tick.payments,
+    financeBefore: base.projectFinance, financeAfter: tick.finance?.ledger,
+  }) : undefined;
+  const resolveAfterOwner = createOwnerResolver(buildOwnerAliasMap(after.polityOverrides));
+  const nextTreasury = settledCash ? normalizeNationalTreasury(settledCash, {
+    resolveOwner: resolveAfterOwner, nonmonetary: projectFundingMode(after) === "nonmonetary",
+    projectFinance: tick.finance?.ledger ?? base.projectFinance,
+  }) : undefined;
   const merged = mergeTickedBoard({ base: base.projects, ticked: tick.projects, current: after.projects });
-  return { world: settleFinanceClockWorld(base, { ...after, projects: normalizeProjects(merged) }, tick.finance), outcomes: tick.outcomes, days: tick.days };
+  return {
+    world: settleFinanceClockWorld(base, {
+      ...after, projects: normalizeProjects(merged),
+      ...(nextTreasury ? { nationalTreasury: nextTreasury } : {}),
+    }, tick.finance),
+    outcomes: tick.outcomes, days: tick.days,
+    ...(projectSpending ? { projectSpending } : {}),
+  };
 };
 
 // The yields a programme that runs on has banked as fractions of a point, by

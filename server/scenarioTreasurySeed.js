@@ -1,0 +1,31 @@
+/*! Open Historia - fresh-scenario national cash intake policy. AGPL-3.0-or-later. */
+// Shared by the packaged desktop server and the browser/Android store.
+// The full fiscal schema/replay validator remains normalizeNationalTreasury
+// in the runtime; the server cannot import src/ (it is absent in desktop apps).
+// This guard enforces the separate *fresh-seed* history and clock policy.
+const fail = (message) => { throw new Error(`Treasury: ${message}`); };
+const record = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+const own = (value, key) => Object.hasOwn(value ?? {}, key);
+
+export const assertFreshScenarioTreasurySeed = (world, gameDate) => {
+  if (!own(world, "nationalTreasury")) return;
+  const treasury = world.nationalTreasury;
+  if (!record(treasury) || !Array.isArray(treasury.accounts)) {
+    fail("malformed scenario cash opening");
+  }
+  // No existing fiscal journal may masquerade as a new campaign's opening,
+  // including when an old scenario has no other runtime-snapshot markers.
+  if (!own(treasury, "settlement")) return;
+  const settlement = treasury.settlement;
+  if (!record(settlement) || settlement.version !== 1 || !Array.isArray(settlement.receipts)) {
+    fail("malformed fresh fiscal settlement");
+  }
+  if (settlement.receipts.length) {
+    fail("settlement receipt history cannot seed a fresh scenario or campaign");
+  }
+  if (!treasury.accounts.length || typeof gameDate !== "string" || !gameDate
+    || treasury.accounts.some((account) => !record(account)
+      || account.cashAsOfDate !== gameDate || !record(account.monthlyCashFlows))) {
+    fail("settlement opening date and flow pair must match the fresh campaign game date");
+  }
+};
