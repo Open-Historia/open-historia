@@ -33,6 +33,7 @@ import {
 import { normalizeFeatureOverrides, normalizeFeatureSettings } from "../../../server/gameFeatures.js";
 import { assertEconomicDisplayCurrencyChoice } from "../economicDisplayCurrency.js";
 import { assertFreshScenarioTreasurySeed } from "../../../server/scenarioTreasurySeed.js";
+import { assertTreasuryIntakeReview } from "../../../server/treasuryIntakeReview.js";
 // Imported, not mirrored: server/ownerMigration.js is pure ESM with no node
 // imports, so Vite bundles it into the web build. One implementation of the
 // resolver rather than two hand-kept copies that drift.
@@ -1499,6 +1500,7 @@ const createGame = async (body = {}) => {
   const baseRecord = (await getScenario(DEFAULT_SCENARIO_ID)) ?? await defaultScenarioSeedRecord();
   let sourceScenarioSummary = null;
   let sourceGameSummary = null;
+  let sourceTreasuryWorld = null;
 
   if (body.seedGameId && (await getGame(body.seedGameId))) {
     sourceGameSummary = await getGameSummary(body.seedGameId);
@@ -1512,6 +1514,7 @@ const createGame = async (body = {}) => {
     // Server calls getScenarioSummary here, which THROWS on an unknown id → 400.
     sourceScenarioSummary = await getScenarioSummary(nextScenarioId);
     const sourceScenario = await getScenario(nextScenarioId);
+    sourceTreasuryWorld = jsonAsset(sourceScenario, "world");
     seedGameJsonFromScenario(record, sourceScenario, baseRecord);
     copyOptionalJsonAssets(record, sourceScenario);
   }
@@ -1525,6 +1528,8 @@ const createGame = async (body = {}) => {
   // from scenarios must never inherit a former run's fiscal journal.
   if (sourceScenarioSummary) {
     assertFreshScenarioTreasurySeed(record.json.world, record.json.game?.gameDate);
+    assertTreasuryIntakeReview(sourceTreasuryWorld, sourceScenarioSummary.id,
+      record.json.game?.gameDate, body.treasuryReview);
   }
 
   // Meta cascade + seed inheritance, byte-faithful to server createGame (:1343).

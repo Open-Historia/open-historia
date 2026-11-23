@@ -4,6 +4,7 @@ import { scenarioFilesFingerprint } from "./scenarioFingerprint.js";
 import { normalizeFeatureOverrides, normalizeFeatureSettings } from "./gameFeatures.js";
 import { assertEconomicDisplayCurrencyChoice } from "./economicDisplayCurrency.js";
 import { assertFreshScenarioTreasurySeed } from "./scenarioTreasurySeed.js";
+import { assertTreasuryIntakeReview } from "./treasuryIntakeReview.js";
 import { standInOf } from "./sharedGameStandIn.js";
 import { layOutScenarioBundle } from "./mapProjection.js";
 import path from "path";
@@ -2445,6 +2446,7 @@ const createGame = ({
   seedGameId,
   setActive,
   subtitle,
+  treasuryReview,
 } = {}) => {
   ensureGameStore();
 
@@ -2500,9 +2502,14 @@ const createGame = ({
   // Seed copies (not deliberate game-to-game clones) cannot import a prior
   // fiscal settlement or start an activated ledger on a different date.
   if (!cloning) {
-    assertFreshScenarioTreasurySeed(
-      readJsonFile(getGameJsonPath(resolvedGameId, "world"), JSON_ASSET_DEFAULTS.world),
-      readJsonFile(getGameJsonPath(resolvedGameId, "game"), JSON_ASSET_DEFAULTS.game)?.gameDate,
+    const freshWorld = readJsonFile(getGameJsonPath(resolvedGameId, "world"), JSON_ASSET_DEFAULTS.world);
+    const freshDate = readJsonFile(getGameJsonPath(resolvedGameId, "game"), JSON_ASSET_DEFAULTS.game)?.gameDate;
+    assertFreshScenarioTreasurySeed(freshWorld, freshDate);
+    // The scenario's claim alone is not consent to run a cash-settling game.
+    // Check the new-game request against its CURRENT authored source.
+    assertTreasuryIntakeReview(
+      readJsonFile(getScenarioJsonPath(nextScenarioId, "world"), JSON_ASSET_DEFAULTS.world),
+      nextScenarioId, freshDate, treasuryReview,
     );
   }
 

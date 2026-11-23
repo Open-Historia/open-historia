@@ -13,6 +13,7 @@
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import test from "node:test";
+import { treasuryIntakeReviewFor } from "../../../server/treasuryIntakeReview.js";
 
 const db = new Map();
 const getAllLog = [];
@@ -358,16 +359,21 @@ const treasuryScenarioSeed = async ({ dirty = false, settlement = { version: 1, 
   return { scenarioId, treasury, date };
 };
 
+const reviewTreasurySource = (id) => {
+  const source = db.get("scenarios").get(id);
+  return treasuryIntakeReviewFor(source.json.world, id, source.json.game.gameDate);
+};
+
 test("web clean/dirty scenarios and their fresh scenario forks retain authored cash, not historical events", async () => {
   await reset();
   const { scenarioId, treasury } = await treasuryScenarioSeed();
-  const clean = await newGame("Fiscal Clean", { scenarioId });
+  const clean = await newGame("Fiscal Clean", { scenarioId, treasuryReview: reviewTreasurySource(scenarioId) });
   assert.deepEqual(db.get("games").get(clean).json.world.nationalTreasury, treasury);
   db.get("scenarios").get(scenarioId).json.world.lastJumpSummary = "previous run";
-  const dirty = await newGame("Fiscal Dirty", { scenarioId });
+  const dirty = await newGame("Fiscal Dirty", { scenarioId, treasuryReview: reviewTreasurySource(scenarioId) });
   assert.deepEqual(db.get("games").get(dirty).json.world.nationalTreasury, treasury);
   const fork = ok(await scenarios("POST", "", { name: "Fiscal Fork", seedScenarioId: scenarioId })).scenario.id;
-  const fromFork = await newGame("Fiscal Fork Game", { scenarioId: fork });
+  const fromFork = await newGame("Fiscal Fork Game", { scenarioId: fork, treasuryReview: reviewTreasurySource(fork) });
   assert.deepEqual(db.get("games").get(fromFork).json.world.nationalTreasury, treasury);
   assert.equal(db.get("games").get(dirty).json.world.lastJumpSummary, undefined);
 });
@@ -1763,4 +1769,54 @@ test("web refuses a scenario fork with old fiscal receipts without storing the f
   assert.equal(refused.status, 400);
   assert.match(refused.data.error, /Treasury:.*(receipt|settlement|history)/i);
   assert.equal(db.get("scenarios").size, count);
+});
+
+test("web cannot activate an authored fiscal settlement without separate player review", async () => {
+  await reset();
+  const { scenarioId } = await treasuryScenarioSeed();
+  const before = db.get("games").size;
+  const response = await games("POST", "", { scenarioId, name: "Unreviewed" });
+  assert.equal(response.status, 400);
+  assert.match(response.data.error, /Treasury:.*(review|accept|authoriz)/i);
+  assert.equal(db.get("games").size, before);
+});
+
+test("web cannot activate fiscal settlement with forged review for the source", async () => {
+  await reset();
+  const { scenarioId } = await treasuryScenarioSeed();
+  const response = await games("POST", "", {
+    scenarioId, name: "Forged approval",
+    treasuryReview: { version: 1, scenarioId, digest: "0".repeat(64) },
+  });
+  assert.equal(response.status, 400);
+  assert.match(response.data.error, /Treasury:.*(review|accept|authoriz)/i);
+});
+
+test("web rejects stale scenario review after source cash changes and creates no new game", async () => {
+  await reset();
+  const { scenarioId, treasury } = await treasuryScenarioSeed();
+  const review = reviewTreasurySource(scenarioId);
+  const source = db.get("scenarios").get(scenarioId);
+  source.json.world.nationalTreasury = {
+    ...treasury, accounts: [{ ...treasury.accounts[0], liquidCashMinor: 321001 }],
+  };
+  const before = db.get("games").size;
+  const rejected = await games("POST", "", {
+    scenarioId, name: "Stale consent", treasuryReview: review,
+  });
+  assert.equal(rejected.status, 400);
+  assert.match(rejected.data.error, /Treasury:.*review/);
+  assert.equal(db.get("games").size, before);
+});
+
+test("web accepts an exact review only for new-game intake; save duplication retains history", async () => {
+  await reset();
+  const { scenarioId, treasury } = await treasuryScenarioSeed();
+  const first = await newGame("Approved fiscal", {
+    scenarioId, treasuryReview: reviewTreasurySource(scenarioId),
+  });
+  assert.deepEqual(db.get("games").get(first).json.world.nationalTreasury, treasury);
+  const copy = ok(await games("POST", "", { seedGameId: first, name: "Full save copy" })).game.id;
+  assert.deepEqual(db.get("games").get(copy).json.world.nationalTreasury, treasury);
+  assert.equal("treasuryReview" in db.get("games").get(first).meta, false);
 });

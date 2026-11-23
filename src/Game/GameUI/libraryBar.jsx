@@ -16,6 +16,7 @@ import {
 import { guidanceSegmentsFor, promptCharCount } from "../AI/promptGuidance.js";
 import { promptTranslationsVersion, subscribePromptTranslations } from "../../runtime/promptTranslations.js";
 import { toCountryName } from "../../runtime/ownerNames.js";
+import { treasuryIntakeReviewFor } from "../../../server/treasuryIntakeReview.js";
 import {
   activateGame,
   clearGameAsset,
@@ -2967,6 +2968,51 @@ const LibraryTopBar = ({ onOpenSettings }) => {
     }
   };
 
+
+  // A scenario bundle may CLAIM cash and even label its own source "reviewed".
+  // Neither claim can authorize native cash settlement. The player consents
+  // separately before the new-game API receives a source-bound acknowledgment;
+  // on the server that acknowledgment is rechecked against the current source
+  // (race/stale source -> refusal). This is not independent historical verification.
+  const reviewTreasuryForFreshGame = async (scenario) => {
+    const details = await loadScenarioDetails(scenario.id);
+    const world = details?.data?.world;
+    const treasury = world?.nationalTreasury;
+    if (!Object.hasOwn(treasury ?? {}, "settlement")) return undefined;
+    const date = details?.data?.game?.gameDate;
+    const accounts = Array.isArray(treasury.accounts) ? treasury.accounts : [];
+    // Imported strings are untrusted. Do not let control characters or long
+    // source labels impersonate another confirmation line or bury the warning.
+    const shown = (value) => String(value ?? "unknown").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 120);
+    const sample = accounts.slice(0, 8).map((account) => {
+      const source = account?.source;
+      return `- ${shown(account?.owner)}: ${shown(account?.liquidCashMinor)} cents opening,
+  monthly revenue ${shown(account?.monthlyCashFlows?.revenueMinor)} cents,
+  ordinary expenses ${shown(account?.monthlyCashFlows?.ordinaryExpenditureMinor)} cents,
+  source ${shown(source?.kind)} / ${shown(source?.id)}`;
+    }).join("\n");
+    const warning = [
+      "Activate scenario-authored national cash accounting?",
+      "",
+      "These figures are supplied by the scenario author. Their historical accuracy",
+      "and any 'reviewed' source label have NOT been independently verified.",
+      "Amounts are in constant-2026-USD cents, not local or historical currency.",
+      "",
+      `Scenario: ${scenario.name}`,
+      `Cash opening date: ${String(date ?? "unknown")}`,
+      `Accounts: ${accounts.length}`,
+      sample,
+      ...(accounts.length > 8 ? [`... plus ${accounts.length - 8} additional accounts covered by this decision.`] : []),
+      "",
+      "Accepted Projects payments, ordinary fiscal flows and N010 loan service",
+      "will affect cash. A time skip may fail if obligations cannot be paid.",
+      "",
+      "Accept this scenario's cash model for the new game?",
+    ].join("\n");
+    if (!window.confirm(warning)) return null;
+    return treasuryIntakeReviewFor(world, scenario.id, date);
+  };
+
   // Create the game from the scenario with the starting country and difficulty
   // the player chose in the two-step picker, and go straight into it.
   const startGameForCountry = async (scenario, countryCode, difficulty, displayCurrency) => {
@@ -2983,11 +3029,14 @@ const LibraryTopBar = ({ onOpenSettings }) => {
       // itself: patched in a second request, after `setActive` had switched to
       // the game, the opening cover and the HUD named the scenario's default
       // country until it landed.
+      const treasuryReview = await reviewTreasuryForFreshGame(scenario);
+      if (treasuryReview === null) { setMenuOpen(true); return; }
       const canonicalCountry = toCountryName(countryCode);
       const gamePatch = { ...(canonicalCountry ? { country: canonicalCountry } : null), ...(difficulty ? { difficulty } : null) };
       await createGame({
         name: `${scenario.name} Session`,
         scenarioId: scenario.id,
+        ...(treasuryReview ? { treasuryReview } : null),
         ...(Object.keys(gamePatch).length ? { gamePatch } : null),
         setActive: true,
       });
@@ -3018,8 +3067,11 @@ const LibraryTopBar = ({ onOpenSettings }) => {
     setMenuOpen(false);
     let gameId = null;
     try {
+      const treasuryReview = await reviewTreasuryForFreshGame(scenario);
+      if (treasuryReview === null) { setMenuOpen(true); return; }
       const details = await createGame({
         name: `${faction.name} — ${scenario.name}`,
+        ...(treasuryReview ? { treasuryReview } : null),
         scenarioId: scenario.id,
         // The faction's name from the first moment the game is active (the
         // opening cover reads it); the save below writes it again once the
@@ -3089,8 +3141,11 @@ const LibraryTopBar = ({ onOpenSettings }) => {
     setMenuOpen(false);
     let gameId = null;
     try {
+      const treasuryReview = await reviewTreasuryForFreshGame(scenario);
+      if (treasuryReview === null) { setMenuOpen(true); return; }
       const name = String(group.name ?? "").trim();
       const details = await createGame({
+        ...(treasuryReview ? { treasuryReview } : null),
         name: `${name} — ${scenario.name}`,
         scenarioId: scenario.id,
         gamePatch: { country: name, ...(difficulty ? { difficulty } : null), economicDisplayCurrency: normalizeEconomicDisplayCurrency(displayCurrency) },

@@ -17,6 +17,7 @@ const run = (body) => {
   roots.push(root);
   const script = `
     const store = await import(${JSON.stringify(STORE)});
+    const { treasuryIntakeReviewFor } = await import(new URL("./treasuryIntakeReview.js", ${JSON.stringify(STORE)}));
     const fs = await import("node:fs");
     const path = await import("node:path");
     const dir = process.env.OH_DATA_DIR;
@@ -33,6 +34,7 @@ const run = (body) => {
       settlement: { version: 1, receipts: [] },
     };
     store.updateScenario(scenario, { worldPatch: { nationalTreasury: treasury } });
+    const review = (id) => treasuryIntakeReviewFor(read("scenarios", id, "world"), id, read("scenarios", id, "game").gameDate);
     ${body}
   `;
   const output = execFileSync(process.execPath, ["--input-type=module", "-e", script], {
@@ -45,11 +47,11 @@ after(() => { for (const dir of roots) rmSync(dir, { recursive: true, force: tru
 
 test("desktop clean and runtime-derived scenarios seed the same authored opening cash, no fake movement", () => {
   const result = run(`
-    const clean = store.createGame({ id: "cash-clean", scenarioId: scenario });
+    const clean = store.createGame({ id: "cash-clean", scenarioId: scenario, treasuryReview: review(scenario) });
     store.updateScenario(scenario, { worldPatch: { lastJumpSummary: "previous run" } });
-    const dirty = store.createGame({ id: "cash-dirty", scenarioId: scenario });
+    const dirty = store.createGame({ id: "cash-dirty", scenarioId: scenario, treasuryReview: review(scenario) });
     const fork = store.createScenario({ id: "fiscal-fork", seedScenarioId: scenario }).scenario.id;
-    const forkGame = store.createGame({ id: "cash-fork", scenarioId: fork });
+    const forkGame = store.createGame({ id: "cash-fork", scenarioId: fork, treasuryReview: review(fork) });
     ${report(`({
       baseline: treasury,
       clean: read("games", clean.game.id, "world").nationalTreasury,
@@ -131,4 +133,64 @@ test("desktop refuses a fresh scenario copy containing old fiscal receipt histor
 test("explicitly present but undefined treasury source fails with a controlled error", async () => {
   const { assertFreshScenarioTreasurySeed } = await import("./scenarioTreasurySeed.js");
   assert.throws(() => assertFreshScenarioTreasurySeed({ nationalTreasury: undefined }, "2016-01-01"), /Treasury:/);
+});
+
+// RED-first P2B2d2a: an authored scenario's claim is not the player's
+// permission to activate an ongoing national cash writer.
+test("desktop refuses activating a cash-settling scenario without separate player review", () => {
+  const result = run(`
+    const before = fs.readdirSync(path.join(dir, "games")).sort();
+    let error = "";
+    try { store.createGame({ id: "unreviewed", scenarioId: scenario }); }
+    catch (e) { error = e.message; }
+    ${report(`({
+      error, before, after: fs.readdirSync(path.join(dir, "games")).sort(),
+      exists: fs.existsSync(path.join(dir, "games", "unreviewed")),
+    })`)}
+  `);
+  assert.match(result.error, /Treasury:.*(review|accept|authoriz)/i);
+  assert.deepEqual(result.after, result.before);
+  assert.equal(result.exists, false);
+});
+
+test("desktop does not accept a fabricated or stale cash-source review token", () => {
+  const result = run(`
+    let error = "";
+    try { store.createGame({ id: "bogus-review", scenarioId: scenario,
+      treasuryReview: { version: 1, scenarioId: scenario, digest: "0".repeat(64) } }); }
+    catch (e) { error = e.message; }
+    ${report(`({error, exists: fs.existsSync(path.join(dir, "games", "bogus-review"))})`)}
+  `);
+  assert.match(result.error, /Treasury:.*(review|accept|authoriz)/i);
+  assert.equal(result.exists, false);
+});
+
+test("desktop source edit invalidates a prior review before any game is stored", () => {
+  const result = run(`
+    const prior = review(scenario);
+    store.updateScenario(scenario, { worldPatch: {
+      nationalTreasury: { ...treasury, accounts: [
+        { ...treasury.accounts[0], liquidCashMinor: 999000 },
+      ] },
+    } });
+    const before = fs.readdirSync(path.join(dir, "games")).sort();
+    let error = "";
+    try { store.createGame({ id: "stale-review", scenarioId: scenario, treasuryReview: prior }); }
+    catch (e) { error = e.message; }
+    ${report(`({ error, before, after: fs.readdirSync(path.join(dir, "games")).sort() })`)}
+  `);
+  assert.match(result.error, /Treasury:.*review/);
+  assert.deepEqual(result.after, result.before);
+});
+
+test("desktop reviewed new game can be deliberately duplicated without a second scenario intake", () => {
+  const result = run(`
+    const first = store.createGame({ id: "approved-source", scenarioId: scenario, treasuryReview: review(scenario) });
+    const clone = store.createGame({ id: "approved-copy", seedGameId: first.game.id });
+    ${report(`({ first: read("games", first.game.id, "world").nationalTreasury,
+      clone: read("games", clone.game.id, "world").nationalTreasury,
+      metadata: fs.readFileSync(path.join(dir, "games", first.game.id, "game-instance.json"), "utf8") })`)}
+  `);
+  assert.deepEqual(result.clone, result.first);
+  assert.equal(result.metadata.includes("treasuryReview"), false, "request acknowledgement is not a saved money claim");
 });
