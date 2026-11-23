@@ -109,6 +109,33 @@ const finite = (value) => {
   return Number.isFinite(number) ? number : NaN;
 };
 const round2 = (value) => Math.round(value * 100) / 100;
+// Projects pay daily, but their public paid-to-date value is in cents. Rounding
+// that value on EVERY day used to discard the fractional cents forever: a
+// $1/month project recorded $0.90 after 30 fully paid days. Carry the sub-cent
+// remainder as part of the canonical Project, including through save/Undo.
+const bookProjectPayment = (project, paid) => {
+  // Preserve the old engine's explicit zero-paid value for unassessed owners.
+  // Missing cash still authorizes no payment; it must not disappear from the
+  // board as an undefined display value.
+  if (paid === 0) {
+    project.spent = Number(project.spent) || 0;
+    return;
+  }
+  if (!(paid > 0)) throw new RangeError("Project payment amount is invalid.");
+  const prior = Number(project.spent) || 0;
+  const carry = project.spentRemainder === undefined ? 0 : project.spentRemainder;
+  if (typeof carry !== "number" || !Number.isFinite(carry) || Math.abs(carry) > 0.00500001) {
+    throw new RangeError("Project payment remainder is invalid.");
+  }
+  const accrued = prior + carry + paid;
+  const booked = round2(accrued);
+  const remainder = accrued - booked;
+  if (!Number.isFinite(booked) || booked < 0 || !Number.isFinite(remainder) || Math.abs(remainder) > 0.00500001) {
+    throw new RangeError("Project payment amount cannot be represented safely.");
+  }
+  project.spent = booked;
+  project.spentRemainder = Math.abs(remainder) < 1e-10 ? 0 : remainder;
+};
 // Progress is kept to four places: a ten-year programme moves a few hundredths a
 // day, and a tick works unrounded and rounds once, at its end.
 export const roundProgress = (value) => Math.round(value * 10000) / 10000;
@@ -691,7 +718,7 @@ export const tickProjects = ({ projects = [], world = {}, fromDate = "", toDate 
         const credit=creditOf.get(index) ?? 0;
         const paid = nonmonetary ? 0 : credit + (due-credit)*baseShare;
         const share = financed && due>0 ? within(paid/due,0,1) : baseShare;
-        project.spent = round2((Number(project.spent) || 0) + paid);
+        bookProjectPayment(project, paid);
         note(paidThisPeriod, index, paid);
         note(dueThisPeriod, index, due);
         advanceOne(project, { date, share, capacity, owner, outcomes, due });
@@ -713,7 +740,7 @@ export const tickProjects = ({ projects = [], world = {}, fromDate = "", toDate 
         project.stallReason = "";
         project.starvedDays = 0;
         outcomes.push({ type: "resume", date, projectId: project.id, project: project.name, owner });
-        project.spent = round2((Number(project.spent) || 0) + paid);
+        bookProjectPayment(project, paid);
         note(paidThisPeriod, index, paid);
         note(dueThisPeriod, index, due);
         advanceOne(project, { date, share: nonmonetary ? 1 : due > 0 ? paid / due : 1, capacity, owner, outcomes, due });
@@ -953,7 +980,7 @@ export const describeOutcomes = (outcomes) => asArray(outcomes)
 //   - a project the turn opened is as the turn left it: it starts working next
 //     period.
 const ENGINE_FIELDS = Object.freeze([
-  "progress", "spent", "paidShare", "starvedDays", "costOverrun", "established",
+  "progress", "spent", "spentRemainder", "paidShare", "starvedDays", "costOverrun", "established",
   "yieldDays", "yieldShare", "lastYieldAt", "completedAt", "targetDate",
 ]);
 const adjustmentKey = (entry) => JSON.stringify([entry?.kind, entry?.days, entry?.overrun ?? 0, entry?.round, entry?.date]);

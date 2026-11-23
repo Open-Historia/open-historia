@@ -2111,6 +2111,16 @@ export const normalizeProjectEntry = (entry, index = 0, { ownerScope = "" } = {}
   const adjustments = normalizeArray(entry.adjustments).map(normalizeAdjustment).filter(Boolean).slice(-ADJUSTMENTS_KEPT);
   const costOverrun = Math.min(OVERRUN_TOTAL_MOST, finiteAtLeastZero(entry.costOverrun));
   const paidShare = Number(entry.paidShare);
+  const hasSpentRemainder = Object.prototype.hasOwnProperty.call(entry, "spentRemainder");
+  // Strictly validate newly minted payment carry: accepting malformed or
+  // oversized fractions would let an untrusted save silently change costs.
+  if (hasSpentRemainder && (
+    typeof entry.spentRemainder !== "number"
+    || !Number.isFinite(entry.spentRemainder)
+    || Math.abs(entry.spentRemainder) > 0.00500001
+  )) {
+    throw new RangeError("Project payment remainder is invalid.");
+  }
   const yieldCarry = entry.yieldCarry && typeof entry.yieldCarry === "object" && !Array.isArray(entry.yieldCarry)
     ? Object.fromEntries(Object.entries(entry.yieldCarry).filter(([key, value]) => statMeasure(key) && Number.isFinite(Number(value)) && Number(value) !== 0).slice(0, 8).map(([key, value]) => [key, Number(value)]))
     : null;
@@ -2140,6 +2150,7 @@ export const normalizeProjectEntry = (entry, index = 0, { ownerScope = "" } = {}
     // What the owner has paid for it so far, and the share of its due it was
     // paid over the last period (1: in full).
     spent: finiteAtLeastZero(entry.spent),
+    ...(hasSpentRemainder ? { spentRemainder: entry.spentRemainder } : {}),
     paidShare: Number.isFinite(paidShare) ? Math.max(0, Math.min(1, paidShare)) : 1,
     starvedDays: Math.trunc(finiteAtLeastZero(entry.starvedDays)),
     costOverrun,
