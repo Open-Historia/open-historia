@@ -4557,7 +4557,7 @@ export const STATS_BACKEND_SCHEMA = Object.freeze({
   description: "Hidden engine figures the player never sees: what this polity's armies are raised from and paid with. Worked out first; the scenario's own values then say the same thing.",
   properties: {
     population: { type: "number", description: "Its people, as a plain count." },
-    gdp: { type: "number", description: "The size of its economy in a year, in one unit used for every polity of this world (any unit, as long as it is the same for all)." },
+    gdp: { type: "number", maximum: 1e18, description: "Annual NOMINAL GDP as a full absolute number in the native ledger's constant 2026-USD accounting unit, not PPP, international dollars, domestic currency, or shorthand in millions/billions. No invented conversion of preexisting saved GDP." },
     budgetBalance: { type: "number", description: "Its treasury's balance for the year as a percentage of that economy: above 0 a surplus, below 0 a deficit." },
     publicDebt: { type: "number", description: "What its treasury owes, as a percentage of that economy." },
   },
@@ -4590,11 +4590,12 @@ const looksLikeStatsUpdateSchema = (schema) => Boolean(
 // any other modern field merely because those exist in the stock UI.
 export const getGameplayToolForCustomStatSheet = (taskKey, rows, { custom = false } = {}) => {
   const tool = getGameplayTool(taskKey);
-  if (!tool || !custom || !Array.isArray(rows) || !rows.length) return tool;
+  if (!tool || !custom || !Array.isArray(rows)) return tool;
 
-  const properties = customStatsProperties(rows);
+  // A native-bound presentation row is never a writable customStats schema
+  // property, including when a caller accidentally supplies the full layout.
+  const properties = customStatsProperties(rows.filter((row) => !row.nativeMetric));
   const keys = Object.keys(properties);
-  if (!keys.length) return tool;
 
   if (taskKey === "countryStatSheet") {
     return {
@@ -4603,20 +4604,20 @@ export const getGameplayToolForCustomStatSheet = (taskKey, rows, { custom = fals
       schema: {
         type: "object",
         properties: {
-          customStats: {
+          ...(keys.length ? { customStats: {
             type: "object",
-            description: "Complete scenario-defined Stats values using exactly the supplied machine keys.",
+            description: "Complete independently AI-authored scenario Stats values using exactly the supplied machine keys. Never include native-bound display cards.",
             properties,
             required: keys,
             minProperties: keys.length,
             maxProperties: keys.length,
             additionalProperties: false,
-          },
-          // What the game's own arithmetic reads, which this scenario's player
-          // never sees (runtime/statsBackend.js): worked out with the sheet.
+          } } : {}),
+          // Native-only presentation sheets still require a canonical backend,
+          // not the stock modern stats tool or a fictional customStats object.
           [STATS_BACKEND_FIELD]: STATS_BACKEND_SCHEMA,
         },
-        required: ["customStats", STATS_BACKEND_FIELD],
+        required: keys.length ? ["customStats", STATS_BACKEND_FIELD] : [STATS_BACKEND_FIELD],
         additionalProperties: false,
       },
     };
@@ -4628,6 +4629,29 @@ export const getGameplayToolForCustomStatSheet = (taskKey, rows, { custom = fals
   // impacts.polityChanges[].stats. Put the live scenario contract on those string
   // fields themselves so providers see the exact custom machine keys before they
   // author the JSON text. Native validation still owns the decoded transaction.
+  if (taskKey === "gameMaster" && keys.length === 0) {
+    // A native-only custom layout has no writable customStats. The Game Master
+    // may still submit an explicitly supported backend transaction, but the
+    // default modern index/economy fields are not scenario custom values.
+    return {
+      ...tool,
+      description: `${tool.description} This scenario's display cards are all native-backed; never author customStats aliases.`,
+      schema: {
+        ...tool.schema,
+        properties: {
+          ...tool.schema.properties,
+          countryStatPatchesJson: {
+            ...tool.schema.properties?.countryStatPatchesJson,
+            description: `JSON array text of canonical country patches. This native-backed custom layout has NO independently AI-authored customStats keys. Only supported patch.${STATS_BACKEND_FIELD} fields (population, gdp, budgetBalance, publicDebt) may change; avoid hidden duplicate display values. Use [] when none.`,
+          },
+          eventsJson: {
+            ...tool.schema.properties?.eventsJson,
+            description: `JSON array text of canonical events. No independently writable customStats exist in this scenario. Event impacts may use only the separately authorized canonical backend; ${GM_EVENTS_POSTURE_NOTE}`,
+          },
+        },
+      },
+    };
+  }
   if (taskKey === "gameMaster") {
     const keyList = keys.join(", ");
     const sampleKey = keys[0];
@@ -4636,7 +4660,7 @@ export const getGameplayToolForCustomStatSheet = (taskKey, rows, { custom = fals
       + `Numeric Stats MUST be written only as patch.customStats using these exact machine keys: ${keyList}. `
       + `Do not use population, economy, indices, stability, or gdpBreakdown. `
       + `Live capabilities are separate and allowed: patch.intelligence (0..100), patch.military (quality, technology, spending, manpowerShare, land, sea, air), patch.warWeariness and patch.warResources (0..100). These do not invent customStats or a total Military Power figure. `
-      + `The hidden backend the game's own arithmetic reads may be corrected in the same patch, as patch.${STATS_BACKEND_FIELD}: {"population":0,"gdp":0,"budgetBalance":0,"publicDebt":0}, any of the four. `
+      + `The hidden backend the game's own arithmetic reads may be corrected in the same patch, as patch.${STATS_BACKEND_FIELD}, with any subset of population (whole people count), gdp (full absolute annual nominal output in constant 2026 USD), budgetBalance (% of GDP), and publicDebt (% of GDP). Only submit a backend correction justified by the approved edit. `
       + `Example: [{"country":"Full Polity Name","patch":{"customStats":{"${sampleKey}":1}},"eventIndexes":[],"reason":""}]. `
       + "Use only the requested customStats keys; values are absolute, not deltas.";
     const eventDescription =

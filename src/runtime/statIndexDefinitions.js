@@ -9,6 +9,26 @@ export const MAX_CUSTOM_STATS = 60;
 export const STAT_INDEX_KEY_PATTERN = /^[A-Za-z][A-Za-z0-9]{0,39}$/;
 export const STAT_KINDS = Object.freeze(["index", "number", "percentage", "currency"]);
 
+// An opt-in presentation source, never a second writer of the native value.
+// GDP/population are read from their existing territorial/national authority.
+// Current economy.gdpGrowth is an ANNUAL rate; publicDebt/budgetBalance are %GDP.
+export const NATIONAL_NATIVE_METRICS = Object.freeze({
+  gdp: Object.freeze({ path: Object.freeze(["economy", "gdp"]), kind: "currency", minimum: 0 }),
+  gdpPerCapita: Object.freeze({ path: Object.freeze(["economy", "gdpPerCapita"]), kind: "currency", minimum: 0 }),
+  totalPopulation: Object.freeze({ path: Object.freeze(["population", "total"]), kind: "number", minimum: 0 }),
+  gdpGrowth: Object.freeze({ path: Object.freeze(["economy", "gdpGrowth"]), kind: "percentage", minimum: -100, maximum: 100 }),
+  inflation: Object.freeze({ path: Object.freeze(["economy", "inflation"]), kind: "percentage", minimum: -100, maximum: 1000 }),
+  unemployment: Object.freeze({ path: Object.freeze(["economy", "unemployment"]), kind: "percentage", minimum: 0, maximum: 100 }),
+  publicDebt: Object.freeze({ path: Object.freeze(["economy", "publicDebt"]), kind: "percentage", minimum: 0, maximum: 1000 }),
+  budgetBalance: Object.freeze({ path: Object.freeze(["economy", "budgetBalance"]), kind: "percentage", minimum: -1000, maximum: 1000 }),
+  nationalStability: Object.freeze({ path: Object.freeze(["stability"]), kind: "index", minimum: 0, maximum: 100 }),
+  sovereignty: Object.freeze({ path: Object.freeze(["indices", "sovereignty"]), kind: "index", minimum: 0, maximum: 100 }),
+  foodAutonomy: Object.freeze({ path: Object.freeze(["indices", "foodAutonomy"]), kind: "index", minimum: 0, maximum: 100 }),
+  energyAutonomy: Object.freeze({ path: Object.freeze(["indices", "energyAutonomy"]), kind: "index", minimum: 0, maximum: 100 }),
+  economicIndependence: Object.freeze({ path: Object.freeze(["indices", "economicIndependence"]), kind: "index", minimum: 0, maximum: 100 }),
+  internalSecurity: Object.freeze({ path: Object.freeze(["indices", "internalSecurity"]), kind: "index", minimum: 0, maximum: 100 }),
+});
+
 export const DEFAULT_STAT_INDEX_ROWS = Object.freeze([
   Object.freeze({ key: "sovereignty", label: "Sovereignty", kind: "index", icon: "⚑", color: "#f97316", description: "Practical political sovereignty and freedom of action." }),
   Object.freeze({ key: "foodAutonomy", label: "Food autonomy", kind: "index", icon: "🌾", color: "#22c55e", description: "Ability to meet food needs without vulnerable external supply." }),
@@ -147,6 +167,18 @@ export const normalizeStatDefinition = (item, { used = new Set(), fallbackKind =
   key = uniqueKey(key, used);
   const requestedKind = clean(item.kind).toLowerCase();
   const kind = STAT_KINDS.includes(requestedKind) ? requestedKind : fallbackKind;
+  // Explicit stable-ID bindings are the ONLY way a custom card may read native
+  // state. A label such as "GDP" never grants native ownership.
+  const requestedNative = item.nativeMetric;
+  const nativeMetric = requestedNative === undefined || requestedNative === null || requestedNative === ""
+    ? null : requestedNative;
+  if (nativeMetric !== null && (typeof nativeMetric !== "string" || !Object.hasOwn(NATIONAL_NATIVE_METRICS, nativeMetric))) {
+    throw new Error(`Unsupported national Statistics native metric binding: ${String(nativeMetric).slice(0, 80)}.`);
+  }
+  const native = nativeMetric === null ? null : NATIONAL_NATIVE_METRICS[nativeMetric];
+  if (native && native.kind !== kind) {
+    throw new Error(`Native statistic ${nativeMetric} requires the ${native.kind} display type, not ${kind}.`);
+  }
   const decimals = clamp(Math.trunc(Number(item.decimals) || 0), 0, 4);
   let minimum = normalizeBound(item.minimum ?? item.min);
   let maximum = normalizeBound(item.maximum ?? item.max);
@@ -154,16 +186,23 @@ export const normalizeStatDefinition = (item, { used = new Set(), fallbackKind =
     minimum = 0;
     maximum = 100;
   } else if (kind === "percentage") {
-    if (minimum === undefined) minimum = 0;
-    if (maximum === undefined) maximum = 100;
+    if (minimum === undefined) minimum = native?.minimum ?? 0;
+    if (maximum === undefined) maximum = native?.maximum ?? 100;
   }
+  if (native && minimum === undefined) minimum = native.minimum;
+  if (native && maximum === undefined) maximum = native.maximum;
   if (minimum !== undefined && maximum !== undefined && minimum > maximum) {
     [minimum, maximum] = [maximum, minimum];
+  }
+  // A native alias does not get to redefine the canonical value's numeric range.
+  if (native && (minimum !== native.minimum || maximum !== native.maximum)) {
+    throw new Error(`Native statistic ${nativeMetric} has fixed value bounds.`);
   }
   return {
     key,
     label,
     kind,
+    ...(nativeMetric ? { nativeMetric } : {}),
     icon: clean(item.icon).slice(0, 8) || "◆",
     color: validColor(item.color) ? clean(item.color).toLowerCase() : DEFAULT_COLOR,
     description: clean(item.description).slice(0, 360),
@@ -280,7 +319,10 @@ export const flattenStatSheetRows = (definitionInput) => {
   return definition.sections.flatMap((section) => section.stats.map((stat) => ({ ...stat, sectionKey: section.key, sectionLabel: section.label })));
 };
 
-export const statSheetKeys = (definitionInput) => flattenStatSheetRows(definitionInput).map((stat) => stat.key);
+// An explicit native card is only a view; the AI and customStats ledger never
+// independently author its value. Existing unbound/legacy cards are unchanged.
+export const statSheetKeys = (definitionInput) => flattenStatSheetRows(definitionInput)
+  .filter((stat) => !stat.nativeMetric).map((stat) => stat.key);
 
 // Custom values are numbers, never JavaScript truthiness/coercion defaults.
 // Missing values stay omitted; zero is a recorded observation.
@@ -293,7 +335,7 @@ export const readCustomStatNumber = (value) => {
 
 // Display can use a partial saved sheet; generation/tracking still require completeness.
 export const hasRecordedCustomStatValues = (values, definition) =>
-  flattenStatSheetRows(definition).some((stat) => readCustomStatNumber(values?.[stat.key]) !== null);
+  flattenStatSheetRows(definition).some((stat) => !stat.nativeMetric && readCustomStatNumber(values?.[stat.key]) !== null);
 
 export const normalizeCustomStatValues = (value, definitionInput, { partial = false } = {}) => {
   const definition = normalizeStatSheetDefinition(definitionInput);
@@ -301,6 +343,7 @@ export const normalizeCustomStatValues = (value, definitionInput, { partial = fa
   const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
   const out = {};
   for (const stat of flattenStatSheetRows(definition)) {
+    if (stat.nativeMetric) continue; // Native aliases never become AI-authored customStats.
     if (!Object.prototype.hasOwnProperty.call(source, stat.key)) {
       if (!partial) continue;
       continue;
@@ -327,7 +370,7 @@ export const describeStatSheetDefinition = (definitionInput) => {
         ? ` range ${Number.isFinite(stat.minimum) ? stat.minimum : "unbounded"}..${Number.isFinite(stat.maximum) ? stat.maximum : "unbounded"}`
         : "";
       const display = [stat.prefix, stat.suffix].filter(Boolean).join(" / ");
-      return `${stat.key} = ${stat.label} [${stat.kind}${range}${display ? `; display ${display}` : ""}]${stat.description ? ` — ${stat.description}` : ""}`;
+      return `${stat.key} = ${stat.label} [${stat.kind}${range}${display ? `; display ${display}` : ""}]${stat.nativeMetric ? ` READ-ONLY native:${stat.nativeMetric}; do NOT author customStats.${stat.key}` : ""}${stat.description ? ` — ${stat.description}` : ""}`;
     }).join("; ");
     return `${section.label}: ${stats}`;
   }).join("\n");

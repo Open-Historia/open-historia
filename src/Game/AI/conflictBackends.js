@@ -26,6 +26,7 @@
 
 import { normalizeMilitaryStats } from "../../runtime/militaryStats.js";
 import { readStatsBackend } from "../../runtime/statsBackend.js";
+import { initialStatsBackendCalibrationError } from "../../runtime/statsBackendCalibration.js";
 import { MILITARY_EXAMPLE, MILITARY_FIGURE_LINES, MILITARY_RELATIVE_LINE, describeMilitary } from "./militaryRating.js";
 
 // The most countries one such request asks of.
@@ -58,22 +59,24 @@ const isRecord = (value) => Boolean(value) && typeof value === "object" && !Arra
 export const conflictBackendsRequest = ({ date = "", rules = "", player = "", countries = [], known = [], sheet = null, military = false, rated = [] } = {}) => {
   const custom = isRecord(sheet) && list(sheet.keys).length > 0;
   const asked = list(countries)
-    .map((entry) => ({ name: clean(entry?.name), population: Number(entry?.population), values: custom && isRecord(entry?.values) && Object.keys(entry.values).length > 0 ? entry.values : null, rated: entry?.rated === true }))
+    .map((entry) => ({ name: clean(entry?.name), population: Number(entry?.population), canonicalPopulation: Number(entry?.canonicalPopulation), values: custom && isRecord(entry?.values) && Object.keys(entry.values).length > 0 ? entry.values : null, rated: entry?.rated === true }))
     .filter((entry) => entry.name)
     .slice(0, CONFLICT_BACKENDS_MOST);
   const both = custom ? asked.filter((entry) => !entry.values) : [];
   const rating = military && asked.some((entry) => !entry.rated);
   const militaryExample = rating ? `,"military":${MILITARY_EXAMPLE}` : "";
   const example = both.length > 0
-    ? `{"countries":[{"country":"the exact name you were given","population":0,"gdp":0,"budgetBalance":0,"publicDebt":0,"customStats":{"${clean(sheet.keys[0])}":0}${militaryExample}}]}`
-    : `{"countries":[{"country":"the exact name you were given","population":0,"gdp":0,"budgetBalance":0,"publicDebt":0${militaryExample}}]}`;
+    ? `{"countries":[{"country":"the exact name you were given","population":5000000,"gdp":30000000000,"budgetBalance":-2,"publicDebt":40,"customStats":{"${clean(sheet.keys[0])}":0}${militaryExample}}]}`
+    : `{"countries":[{"country":"the exact name you were given","population":5000000,"gdp":30000000000,"budgetBalance":-2,"publicDebt":40${militaryExample}}]}`;
   const systemPrompt = [
     "You are Open Historia's national-statistics estimator. For each polity you are given, estimate four figures the game's own arithmetic needs and no player sees:",
     "population: its people, as a plain count.",
     "gdp: the size of its economy in a year, in ONE unit that you use for every polity of this world (the unit of the polities already known, where some are shown).",
+    "The engine's national GDP accounting unit is constant 2026 USD: write FULL absolute annual NOMINAL output, not domestic currency, PPP, international dollars, or shorthand as a number of millions/billions. Historic and fictional polities keep their era's productivity, not today's living standards.",
     "budgetBalance: its treasury's balance for the year as a percentage of that economy (a surplus above 0, a deficit below).",
     "publicDebt: what its treasury owes, as a percentage of that economy.",
     "Go by the era, the world as described, and each polity's size and place in it. They are estimates for the game date given, not modern figures unless the game is modern. A polity whose scenario gives its people is given that figure: keep it.",
+    "When a polity has an established canonical population, keep its canonical population unchanged. Echo that exact population in your backend answer; estimate its missing GDP without regenerating its people or changing its existing independently authored statistics.",
     ...(custom ? [
       "",
       "This scenario shows its players a sheet of its own, described below, and those four figures are the hidden layer under it. The two layers are written TOGETHER, in this one answer.",
@@ -98,7 +101,10 @@ export const conflictBackendsRequest = ({ date = "", rules = "", player = "", co
   const shown = list(known).filter((entry) => clean(entry?.name) && entry?.backend).slice(0, CONFLICT_BACKENDS_KNOWN_MOST);
   const scale = rating ? list(rated).map((entry) => ({ name: clean(entry?.name), line: describeMilitary(entry?.military, entry?.population) })).filter((entry) => entry.name && entry.line) : [];
   const line = (entry) => {
-    const said = entry.population >= 1 ? ` (its scenario gives its people as ${Math.round(entry.population)})` : "";
+    const established = entry.canonicalPopulation >= 1
+      ? ` (its canonical country population is ${Math.round(entry.canonicalPopulation)}; return it unchanged)`
+      : "";
+    const said = established || (entry.population >= 1 ? ` (its scenario gives its people as ${Math.round(entry.population)})` : "");
     const armed = rating && !entry.rated ? "; and its military" : "";
     if (!custom) return `- ${entry.name}${said}${armed}`;
     return entry.values ? `- ${entry.name}${said}; its sheet: ${JSON.stringify(entry.values)}${armed}` : `- ${entry.name}${said}; and its sheet${armed}`;
@@ -122,7 +128,7 @@ export const conflictBackendsRequest = ({ date = "", rules = "", player = "", co
 // `customStats` is what was written of the scenario's own sheet, as it was
 // written: whoever keeps it holds it to the sheet's definition. A country
 // nobody asked of is left out, and so is one answered twice after the first.
-export const readConflictBackends = (payload, asked) => {
+export const readConflictBackends = (payload, asked, { calibration = null, onReject = null } = {}) => {
   const wanted = new Map(list(asked).map((name) => [fold(name), clean(name)]));
   const read = [];
   const seen = new Set();
@@ -131,6 +137,28 @@ export const readConflictBackends = (payload, asked) => {
     if (!wanted.has(key) || seen.has(key)) continue;
     const backend = readStatsBackend(entry);
     if (!backend) continue;
+    // The caller explicitly supplies canonical source evidence for this FIRST
+    // reading. Legacy direct readers remain unchanged. Fail closed on a bad
+    // proposed unit/magnitude; do not write a scaled or invented correction.
+    if (calibration) {
+      const country = wanted.get(key);
+      const knownPopulation = Number(calibration.canonicalPopulationByName?.[country]);
+      // A population-only canonical sheet is NOT permission for a weak model to
+      // rewrite its established headcount while first estimating missing GDP.
+      const disagreement = knownPopulation >= 1 && Math.abs(Number(entry.population) - knownPopulation) / knownPopulation > 0.05;
+      const reason = disagreement
+        ? `Proposed population conflicts with the existing canonical population of ${knownPopulation}; do not rebase established demographic canon during GDP assessment.`
+        : initialStatsBackendCalibrationError(knownPopulation >= 1
+          ? { ...entry, population: knownPopulation }
+          : entry, {
+          authoritativePopulation: knownPopulation >= 1 ? knownPopulation : calibration.authoritativePopulationByName?.[country],
+          comparableBackends: calibration.comparableBackends,
+        });
+      if (reason) {
+        if (typeof onReject === "function") onReject({ country, reason });
+        continue;
+      }
+    }
     seen.add(key);
     // (And its military figures, where it was asked for them and gave any: runtime/militaryStats.js.)
     const military = normalizeMilitaryStats(entry.military);

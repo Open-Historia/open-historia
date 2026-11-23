@@ -1,0 +1,184 @@
+/*! Open Historia — explicitly approved, lossless migration of national Stats display ownership. */
+import { isGameDate } from "./gameDates.js";
+import { normalizeCountryStatSheet, appendCountryStatHistorySample } from "./countryStats.js";
+import { NATIONAL_NATIVE_METRICS, normalizeStatSheetDefinition } from "./statIndexDefinitions.js";
+import { nationalStatsAuthoringContract, assertNoLegacyNativeStatCopies } from "./statsMetricBindings.js";
+import {
+  KEEP_NATIVE_DECISION,
+  MAX_STAT_SOURCE_RECONCILIATIONS,
+  STAT_SOURCE_RECONCILIATION_VERSION,
+} from "./statsSourceReconciliationRecord.js";
+
+const own = (obj, key) => Object.prototype.hasOwnProperty.call(obj ?? {}, key);
+const finite = (v) => typeof v === "number" && Number.isFinite(v);
+const snapshot = (sheet) => JSON.stringify(normalizeCountryStatSheet(sheet));
+const nativeValue = (sheet, id) => NATIONAL_NATIVE_METRICS[id].path.reduce((obj, part) => obj?.[part], sheet);
+
+/**
+ * Read-only preview. A game's countryStats are NOT the scenario's stats.json
+ * definition. This review is for one canonical campaign polity only.
+ * No decision is inferred from equal, rounded, or converted amounts.
+ */
+export const previewNationalStatsSourceReconciliation = ({
+  definition: sourceDefinition, country, sheet: sourceSheet, date, round,
+} = {}) => {
+  if (typeof country !== "string" || !country.trim() || country.length > 160
+      || !isGameDate(date) || !Number.isSafeInteger(round) || round < 0) {
+    throw new Error("Stats source review requires a stable country identity, game date and round.");
+  }
+  const definition = normalizeStatSheetDefinition(sourceDefinition, { fallbackStandard: false });
+  if (!definition.custom) throw new Error("Only a scenario's custom Stats sheet can have source binding conflicts.");
+  const sheet = normalizeCountryStatSheet(sourceSheet);
+  if (!sheet) throw new Error("The canonical country Stats sheet does not exist.");
+  const contract = nationalStatsAuthoringContract(definition);
+  const independent = new Set(contract.customKeys);
+  const reviewKeys = new Map();
+  const blockers = [];
+  const warnings = [];
+
+  for (const { key: cardKey, nativeMetric } of contract.boundRows) {
+    for (const legacyKey of new Set([cardKey, nativeMetric])) {
+      if (!own(sheet.customStats, legacyKey)) continue;
+      const old = reviewKeys.get(legacyKey);
+      if (old && old.nativeMetric !== nativeMetric) {
+        blockers.push(`Legacy key ${legacyKey} is referenced by incompatible native sources.`);
+        continue;
+      }
+      if (independent.has(legacyKey)) {
+        blockers.push(`Legacy key ${legacyKey} still belongs to an independently authored scenario metric. Redefine that metric before migration.`);
+        continue;
+      }
+      const currentNative = nativeValue(sheet, nativeMetric);
+      if (!finite(currentNative)) {
+        blockers.push(`Native source ${nativeMetric} has no authoritative value for ${country}.`);
+        continue;
+      }
+      // Numeric GDP/population in mapped nations derive from the component
+      // ledger. An isolated hidden backend cannot be promoted to a trusted
+      // native economic baseline just by clicking "retain native".
+      if (["gdp", "gdpPerCapita", "totalPopulation"].includes(nativeMetric)
+          && sheet.territorialScope !== "nonterritorial"
+          && (!Array.isArray(sheet.territorialComponents) || sheet.territorialComponents.length === 0)) {
+        blockers.push(`Native ${nativeMetric} lacks a mapped territorial component baseline. Calibrate the native source before choosing it.`);
+        continue;
+      }
+      const legacyValue = sheet.customStats[legacyKey];
+      if (!finite(legacyValue)) {
+        blockers.push(`Legacy source ${legacyKey} is not a finite canonical measurement.`);
+        continue;
+      }
+      if (currentNative !== legacyValue) {
+        const larger = Math.max(Math.abs(currentNative), Math.abs(legacyValue));
+        const smaller = Math.min(Math.abs(currentNative), Math.abs(legacyValue));
+        if (larger > 0 && (smaller === 0 || larger / smaller > 100)) {
+          warnings.push(`Large discrepancy: ${legacyKey}=${legacyValue}, native ${nativeMetric}=${currentNative}. No numeric conversion will be inferred.`);
+        }
+      }
+      if (!old) reviewKeys.set(legacyKey, { legacyKey, cardKey, nativeMetric, legacyValue, nativeValueAtReview: currentNative });
+    }
+  }
+
+  const entries = [...reviewKeys.values()];
+  if (entries.length && (sheet.statSourceReconciliations?.length ?? 0) + entries.length > MAX_STAT_SOURCE_RECONCILIATIONS) {
+    blockers.push("The lossless national Stats source archive is full; refusing to drop older readings.");
+  }
+  return {
+    version: STAT_SOURCE_RECONCILIATION_VERSION,
+    country: country.trim(), date, round,
+    definition,
+    expectedSheetSnapshot: snapshot(sheet),
+    entries, blockers: [...new Set(blockers)], warnings: [...new Set(warnings)],
+    canApply: entries.length > 0 && blockers.length === 0,
+  };
+};
+
+/**
+ * Only explicit keep-native approval is supported. "Adopt custom as native"
+ * requires an independent map-aware economic recalibration; applying that here
+ * would overwrite authoritative territorial GDP/population.
+ */
+export const applyReviewedNationalStatsSourceReconciliation = ({
+  review, sheet: currentSheet, currentDefinition, approval,
+} = {}) => {
+  if (approval !== KEEP_NATIVE_DECISION) {
+    throw new Error("Stats migration needs explicit retain-native-and-archive-legacy approval.");
+  }
+  if (!review || review.version !== STAT_SOURCE_RECONCILIATION_VERSION || !review.canApply || !review.entries?.length) {
+    throw new Error("No approved and unblocked national Stats source review.");
+  }
+  const normalized = normalizeCountryStatSheet(currentSheet);
+  if (!normalized || snapshot(normalized) !== review.expectedSheetSnapshot) {
+    throw new Error("Country Stats changed since the review; refresh and approve a new preview.");
+  }
+  const refreshedDefinition = normalizeStatSheetDefinition(currentDefinition, { fallbackStandard: false });
+  if (JSON.stringify(refreshedDefinition) !== JSON.stringify(review.definition)) {
+    throw new Error("The scenario Statistics definition changed since the review; re-open the review.");
+  }
+  const fresh = previewNationalStatsSourceReconciliation({
+    definition: refreshedDefinition, country: review.country, sheet: normalized, date: review.date, round: review.round,
+  });
+  if (!fresh.canApply || JSON.stringify(fresh.entries) !== JSON.stringify(review.entries)) {
+    throw new Error("The source review is no longer valid; no change was saved.");
+  }
+  const previousArchive = normalized.statSourceReconciliations || [];
+  const archivalRecords = fresh.entries.map((entry, index) => ({
+    version: STAT_SOURCE_RECONCILIATION_VERSION,
+    id: `nsr1:${review.date}:${review.round}:${entry.nativeMetric}:${entry.legacyKey}:${previousArchive.length + index}`,
+    country: review.country, cardKey: entry.cardKey, legacyKey: entry.legacyKey,
+    nativeMetric: entry.nativeMetric, legacyValue: entry.legacyValue,
+    nativeValueAtReview: entry.nativeValueAtReview,
+    date: review.date, round: review.round, decision: KEEP_NATIVE_DECISION,
+  }));
+  const nextCustom = { ...(normalized.customStats || {}) };
+  for (const entry of fresh.entries) delete nextCustom[entry.legacyKey];
+  const next = normalizeCountryStatSheet({
+    ...normalized,
+    ...(Object.keys(nextCustom).length ? { customStats: nextCustom } : { customStats: undefined }),
+    statSourceReconciliations: [...previousArchive, ...archivalRecords],
+  });
+  assertNoLegacyNativeStatCopies(refreshedDefinition, next);
+  if ((next.statSourceReconciliations?.length ?? 0) !== previousArchive.length + archivalRecords.length) {
+    throw new Error("Lossless source migration failed archive-integrity validation.");
+  }
+  return next;
+};
+
+/**
+ * Pure world-level transaction for the existing queued mutateWorldState seam.
+ * Never operate on a name lookup, unknown country, or stale preview. Preserve
+ * every other world field and country unchanged, including historical samples.
+ */
+export const applyNationalStatsSourceReviewToWorld = (world, review, currentDefinition, approval) => {
+  if (!world || !own(world.countryStats, review?.country)) {
+    throw new Error("The reviewed country no longer exists at its stable campaign identity.");
+  }
+  const revisedSheet = applyReviewedNationalStatsSourceReconciliation({
+    review, sheet: world.countryStats[review.country], currentDefinition, approval,
+  });
+  return {
+    ...world,
+    countryStats: { ...world.countryStats, [review.country]: revisedSheet },
+    countryStatsHistory: appendCountryStatHistorySample(
+      world.countryStatsHistory, review.country, revisedSheet, { date: review.date, round: review.round },
+    ),
+  };
+};
+
+/**
+ * A country, date and identical data snapshot do NOT identify the campaign:
+ * fresh games created from one scenario often start with identical countries
+ * and figures. This invariant belongs to the source approval boundary, not
+ * to React and not to a heuristic using the country display name.
+ */
+export const assertNationalStatsReviewCampaign = (review, {
+  activeGameId = "",
+  activeGameUrl = "",
+} = {}) => {
+  const reviewedId = String(review?.gameId || "");
+  const reviewedUrl = String(review?.gameUrl || "");
+  if (!reviewedId || !reviewedUrl
+      || reviewedId !== String(activeGameId || "")
+      || reviewedUrl !== String(activeGameUrl || "")) {
+    throw new Error("The active campaign changed since this source review. Reopen its Statistics before approving.");
+  }
+};

@@ -1,6 +1,7 @@
 /*! Open Historia — hot-path helpers for Advanced Stats historical tracking. */
 import { buildPolityIdentityIndex, resolvePolityIdentity } from "../../runtime/polityIdentity.js";
 import { readCustomStatNumber } from "../../runtime/statIndexDefinitions.js";
+import { resolveNationalStatHistoryReading } from "../../runtime/statsMetricBindings.js";
 import { gameDateDayNumber } from "../../runtime/gameDates.js";
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
@@ -151,14 +152,16 @@ export const historySamplesInRange = (samples, range = "all") => {
 };
 
 // A missing observation is not zero, in cards, chart paths, or trend summaries.
-export const historyMetricValue = (sample, key) =>
-  readCustomStatNumber(sample?.[key] ?? sample?.indices?.[key] ?? sample?.customStats?.[key]);
+export const historyMetricValue = (sample, key, stat = null) =>
+  stat?.nativeMetric
+    ? resolveNationalStatHistoryReading(stat, sample).value
+    : readCustomStatNumber(sample?.[key] ?? sample?.indices?.[key] ?? sample?.customStats?.[key]);
 
-export const historyMetricPath = (samples, key, xFor, yFor) => {
+export const historyMetricPath = (samples, key, xFor, yFor, stat = null) => {
   let path = "";
   let started = false;
   for (const sample of samples) {
-    const value = historyMetricValue(sample, key);
+    const value = historyMetricValue(sample, key, stat);
     if (value === null) {
       started = false;
       continue;
@@ -169,8 +172,8 @@ export const historyMetricPath = (samples, key, xFor, yFor) => {
   return path.trim();
 };
 
-export const historyMetricChange = (samples, key) => {
-  const values = samples.map((sample) => historyMetricValue(sample, key)).filter((value) => value !== null);
+export const historyMetricChange = (samples, key, stat = null) => {
+  const values = samples.map((sample) => historyMetricValue(sample, key, stat)).filter((value) => value !== null);
   const end = values.length ? values.at(-1) : null;
   return { end, delta: values.length >= 2 ? end - values[0] : null };
 };

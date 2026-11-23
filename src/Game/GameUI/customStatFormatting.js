@@ -30,6 +30,9 @@ const GDP_SOURCE_BY_PREFIX = Object.freeze({
 const GDP_KEYS = new Set(["gdp", "gdpPerCapita"]);
 export const customGdpSourceCurrency = (stat) => {
     if (stat?.kind !== "currency" || String(stat?.suffix || "").trim()) return null;
+    // An explicitly native-bound GDP value is stored in the engine's standard
+    // 2026-USD units regardless of its presentation key or authored prefix.
+    if (stat?.nativeMetric === "gdp" || stat?.nativeMetric === "gdpPerCapita") return "USD";
     return GDP_KEYS.has(stat.key) ? GDP_SOURCE_BY_PREFIX[String(stat.prefix || "")] || null : null;
 };
 
@@ -47,7 +50,9 @@ const formatCompactNumber = (value, { digits = 1, locale } = {}) => {
 export const formatCustomStatValue = (stat, value, { locale, economicDisplayCurrency } = {}) => {
     let number = readCustomStatNumber(value);
     if (number === null) return "—";
-    let prefix = String(stat?.prefix || "");
+    // Do not mislabel native USD amounts with an old creator's arbitrary unit.
+    const nativeGdp = stat?.nativeMetric === "gdp" || stat?.nativeMetric === "gdpPerCapita";
+    let prefix = nativeGdp ? "$" : String(stat?.prefix || "");
     const sourceCurrency = customGdpSourceCurrency(stat);
     if (sourceCurrency && validEconomicDisplayCurrency(economicDisplayCurrency)) {
         // Preserve the author's numeric source denomination for existing custom

@@ -2,6 +2,7 @@
 import React, { useMemo, useRef, useState } from "react";
 import {
   MAX_CUSTOM_STATS,
+  NATIONAL_NATIVE_METRICS,
   MAX_STAT_SECTIONS,
   MAX_STATS_PER_SECTION,
   STAT_KINDS,
@@ -207,12 +208,34 @@ const StatEditor = ({ stat, onPatch }) => (
     </div>
     <div>
       <label style={labelStyle}>Type</label>
-      <select value={stat.kind || "index"} onChange={(event) => onPatch({ kind: event.target.value })} style={inputStyle}>
+      <select value={stat.kind || "index"} disabled={Boolean(stat.nativeMetric)} onChange={(event) => onPatch({ kind: event.target.value })} style={inputStyle}>
         <option value="index">0–100 index</option>
         <option value="number">Number</option>
         <option value="percentage">Percentage</option>
         <option value="currency">Currency/value</option>
       </select>
+    </div>
+    <div style={{ gridColumn: "1 / -1" }}>
+      <label style={labelStyle}>Value source — Stats v1.5</label>
+      <select value={stat.nativeMetric || ""} onChange={(event) => {
+        const id = event.target.value;
+        const native = NATIONAL_NATIVE_METRICS[id];
+        onPatch(native
+          ? { nativeMetric: id, minimum: native.minimum, maximum: native.maximum }
+          : { nativeMetric: undefined });
+      }} style={inputStyle}>
+        <option value="">Scenario-defined (AI-assessed)</option>
+        {Object.entries(NATIONAL_NATIVE_METRICS)
+          .filter(([, native]) => native.kind === stat.kind)
+          .map(([id]) => <option key={id} value={id}>Native: {id}</option>)}
+      </select>
+      <div style={{ color: "rgba(186,217,249,0.74)", fontSize: "0.63rem", lineHeight: 1.45, marginTop: "0.3rem" }}>
+        {stat.nativeMetric
+          ? "Read-only native country value. The AI cannot maintain an independent copy. Existing saved custom values must be reviewed before this binding can display."
+          : "Independent scenario value, still assessed by AI. Linking to native state will not migrate or overwrite any saved value."}
+        {["gdp", "gdpPerCapita"].includes(stat.nativeMetric) && " Native GDP is in the engine's 2026-USD accounting units; the display-currency selector controls conversion."}
+        {stat.nativeMetric === "gdpGrowth" && " Native GDP growth is an annual rate, not monthly."}
+      </div>
     </div>
     <div>
       <label style={labelStyle}>Icon</label>
@@ -244,11 +267,11 @@ const StatEditor = ({ stat, onPatch }) => (
         </div>
         <div>
           <label style={labelStyle}>Minimum</label>
-          <input type="number" value={stat.minimum ?? ""} onChange={(event) => onPatch({ minimum: event.target.value === "" ? undefined : Number(event.target.value) })} placeholder="unbounded" style={inputStyle} />
+          <input type="number" value={stat.minimum ?? ""} disabled={Boolean(stat.nativeMetric)} onChange={(event) => onPatch({ minimum: event.target.value === "" ? undefined : Number(event.target.value) })} placeholder="unbounded" style={inputStyle} />
         </div>
         <div>
           <label style={labelStyle}>Maximum</label>
-          <input type="number" value={stat.maximum ?? ""} onChange={(event) => onPatch({ maximum: event.target.value === "" ? undefined : Number(event.target.value) })} placeholder="unbounded" style={inputStyle} />
+          <input type="number" value={stat.maximum ?? ""} disabled={Boolean(stat.nativeMetric)} onChange={(event) => onPatch({ maximum: event.target.value === "" ? undefined : Number(event.target.value) })} placeholder="unbounded" style={inputStyle} />
         </div>
       </>
     )}

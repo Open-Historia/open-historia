@@ -87,6 +87,7 @@ export const statsBackendTurnRule = (countryStats, { most = 10 } = {}) => {
     + `The two are moved TOGETHER, in this one answer: when an event changes a polity's values above for a reason that also moves its people or its economy (a war's losses, a plague, a famine, a boom, a default), write the backend's new figures in the same stats patch, as \`${STATS_BACKEND_FIELD}\`, beside its customStats. `
     + "Absolute values, only the figures that changed, and only for a polity whose backend is shown here.",
     "Each polity: population, gdp, budgetBalance, publicDebt (figures rounded to three digits; write exact ones back).",
+    "Native GDP amounts, including any newly established baseline, are full absolute annual nominal economic output in constant 2026 USD. Do not use millions/billions shorthand, domestic currency, PPP or international-dollar living-standard figures. A previously saved GDP stands unless canonical changes justify revisiting it.",
     ...known.map((entry) => `- ${entry.name}: ${[
       readableFigure(entry.backend.population),
       entry.backend.gdp !== undefined ? readableFigure(entry.backend.gdp) : "?",
@@ -122,8 +123,30 @@ export const statsBackendOf = (sheet) => {
   return backend;
 };
 
-// Whether a sheet has what the war reads.
+// A demographic reading is sufficient for the manpower-only callers. Keep
+// this historical contract: forcing GDP on nonmonetary worlds would invent an
+// economy and could turn a legitimate population-only assessment into a loop.
 export const hasStatsBackend = (sheet) => statsBackendOf(sheet) !== null;
+
+// Conflict readiness is a different question from manpower readiness.
+// Monetary war funding and GDP-proxy Projects require a positive canonical
+// annual GDP. A scenario explicitly using nonmonetary funding does not.
+export const hasConflictStatsBackend = (sheet, fundingMode = "gdp-proxy") => {
+  const backend = statsBackendOf(sheet);
+  return Boolean(backend && (fundingMode === "nonmonetary" || backend.gdp > 0));
+};
+
+// Complete a partial old backend without allowing a new estimate to rewrite
+// known population, GDP, budget balance or debt. Explicit zero is known, not
+// absent. This returns the usual countryStats patch; never mutates its input.
+export const missingConflictBackendPatch = (sheet, proposed) => {
+  const prior = statsBackendOf(sheet);
+  if (!prior) return statsBackendPatch(proposed);
+  const additions = Object.fromEntries(STATS_BACKEND_KEYS
+    .filter((key) => prior[key] === undefined && proposed?.[key] !== undefined)
+    .map((key) => [key, proposed[key]]));
+  return statsBackendPatch(additions, { partial: true });
+};
 
 // (The backend in a request's schema is with the other schemas: Game/AI/gameplaySchemas.js STATS_BACKEND_SCHEMA.)
 
@@ -135,6 +158,7 @@ export const statsBackendInstruction = (previous = null) => [
   + "budgetBalance: its treasury's balance as a percentage of that economy (a surplus above 0, a deficit below). publicDebt: what it owes, as a percentage of that economy. "
   + "Armies are raised from the first and paid from the rest. Work these four out FIRST, from the era, the world and this polity's place in it; "
   + "then write the scenario's own values so that they say the same thing: a polity its backend makes populous and rich is not poor and empty on its sheet, and one that has lost a tenth of its people shows it.",
+  "For every NEW hidden economic baseline, annual GDP must be a full absolute nominal output number expressed in the native constant 2026-USD accounting unit (not PPP, domestic currency, a number of billions, or an arbitrary consistent unit). If historic or fictional, express only the accounting value, not modern productivity or living standards.",
   previous
     ? `Its backend as it stands (campaign canon; move it only by what has happened since): ${JSON.stringify(previous)}`
     : "It has no backend yet: establish one that fits the era and this polity's size.",
@@ -170,7 +194,7 @@ export const conflictSheetTargets = (world, players, { extra = [] } = {}) => {
     const key = fold(name);
     if (!key || seen.has(key) || groups.has(key)) return;
     seen.add(key);
-    if (!hasStatsBackend(sheets.get(key))) wanted.push(String(name).replace(/\s+/g, " ").trim());
+    if (!hasConflictStatsBackend(sheets.get(key), world?.projectFundingMode)) wanted.push(String(name).replace(/\s+/g, " ").trim());
   };
   const fought = list(world?.battlefields).filter((record) => record && record.status !== "closed" && Array.isArray(record.sides));
   const mineOf = (record) => record.sides.findIndex((members) => list(members).some((member) => human.has(fold(member))));

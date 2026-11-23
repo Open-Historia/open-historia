@@ -112,18 +112,20 @@ const world = (extra = {}) => ({
 
 test("a country the player's own is on a battlefield with is asked for its sheet when it has nothing the war can read", () => {
   // Those it fights first, then those a route of its troops goes into, then its own side as that side lists it.
-  assert.deepEqual(conflictSheetTargets(world(), ["Aland"]), ["Borduria", "Dacia", "Neutralia", "Aland", "Cisland"]);
-  // Syldavia has a sheet with its people on it: nothing to ask. Dacia's is the scenario's own with no backend: it is asked.
-  assert.equal(conflictSheetTargets(world(), ["Aland"]).includes("Syldavia"), false);
+  assert.deepEqual(conflictSheetTargets(world(), ["Aland"]), ["Borduria", "Syldavia", "Dacia", "Neutralia", "Aland", "Cisland"]);
+  // Syldavia already has people for manpower, but the default monetary
+  // economy still needs GDP. Nonmonetary funding must leave it alone.
+  assert.equal(conflictSheetTargets(world(), ["Aland"]).includes("Syldavia"), true);
+  assert.equal(conflictSheetTargets(world({ projectFundingMode: "nonmonetary" }), ["Aland"]).includes("Syldavia"), false);
   // A route drawn and not yet marched names who it goes into.
-  assert.deepEqual(conflictSheetTargets(world(), ["Aland"], { extra: ["Ruritania", "borduria"] }), ["Borduria", "Dacia", "Neutralia", "Ruritania", "Aland", "Cisland"]);
+  assert.deepEqual(conflictSheetTargets(world(), ["Aland"], { extra: ["Ruritania", "borduria"] }), ["Borduria", "Syldavia", "Dacia", "Neutralia", "Ruritania", "Aland", "Cisland"]);
   // A group is not a country; a war nobody plays in is nobody's to ask for; and with nobody playing, nothing.
   assert.equal(conflictSheetTargets(world({ groups: { Borduria: { name: "Borduria" } } }), ["Aland"]).includes("Borduria"), false);
   assert.deepEqual(conflictSheetTargets(world(), ["Zembla"]), []);
   assert.deepEqual(conflictSheetTargets(world(), []), []);
   assert.deepEqual(conflictSheetTargets(null, ["Aland"]), []);
   // Once every one of them has its backend there is nothing left to ask.
-  const known = Object.fromEntries(["Aland", "Cisland", "Borduria", "Syldavia", "Dacia", "Neutralia"].map((name) => [name, { population: { total: 1e6 } }]));
+  const known = Object.fromEntries(["Aland", "Cisland", "Borduria", "Syldavia", "Dacia", "Neutralia"].map((name) => [name, { population: { total: 1e6 }, economy: { gdp: 1e9 } }]));
   assert.deepEqual(conflictSheetTargets(world({ countryStats: known }), ["Aland"]), []);
 });
 

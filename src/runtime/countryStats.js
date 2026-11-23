@@ -3,6 +3,7 @@ import { astronomicalYear, compareGameDates, isGameDate, parseGameDate } from ".
 import { STATS_BACKEND_FIELD, statsBackendPatch } from "./statsBackend.js";
 import { normalizeMilitaryStats } from "./militaryStats.js";
 import { DEFAULT_STAT_INDEX_KEYS, DEFAULT_STAT_INDEX_ROWS, MAX_STAT_INDICES, STAT_INDEX_KEY_PATTERN } from "./statIndexDefinitions.js";
+import { normalizeStatSourceReconciliations } from "./statsSourceReconciliationRecord.js";
 
 /*! Open Historia — native persistent country statistics and economic aggregation. */
 
@@ -472,6 +473,10 @@ export const normalizeCountryStatSheet = (value, { indexKeys: expectedIndexKeys 
 
   const customStats = normalizeCustomCountryStats(value.customStats);
   if (customStats) out.customStats = customStats;
+  // Keep the exact legacy readings when a creator explicitly selects a native
+  // source; the active customStats entries are archived, not thrown away.
+  const sourceArchive = normalizeStatSourceReconciliations(value.statSourceReconciliations);
+  if (sourceArchive) out.statSourceReconciliations = sourceArchive;
 
   const indexKeys = normalizeIndexKeys(value.indexKeys);
   const indices = normalizeCountryStatIndices(value.indices, { allowedKeys: normalizeIndexKeys(expectedIndexKeys) || indexKeys || INDEX_KEYS });
@@ -530,6 +535,10 @@ export const finalizeCountryStatSheet = (value, { indexKeys: expectedIndexKeys }
 
   const customStats = normalizeCustomCountryStats(value.customStats);
   if (customStats) out.customStats = customStats;
+  // Keep the exact legacy readings when a creator explicitly selects a native
+  // source; the active customStats entries are archived, not thrown away.
+  const sourceArchive = normalizeStatSourceReconciliations(value.statSourceReconciliations);
+  if (sourceArchive) out.statSourceReconciliations = sourceArchive;
 
   const indexKeys = normalizeIndexKeys(value.indexKeys);
   const indices = normalizeCountryStatIndices(value.indices, { allowedKeys: normalizeIndexKeys(expectedIndexKeys) || indexKeys || INDEX_KEYS });
@@ -1474,9 +1483,13 @@ export const isCompleteCountryStatSheet = (value) => {
 
 export const isCompleteCustomCountryStatSheet = (value, expectedKeys = []) => {
   const sheet = normalizeCountryStatSheet(value);
-  if (!sheet || !sheet.customStats) return false;
+  if (!sheet) return false;
   const keys = (Array.isArray(expectedKeys) ? expectedKeys : []).map(clean).filter(Boolean);
-  return keys.length > 0 && keys.every((key) => Number.isFinite(Number(sheet.customStats?.[key])));
+  // An explicitly native-only custom presentation has no independent custom
+  // numbers to complete. It is ready only once its hidden native backend exists.
+  if (!keys.length) return Number.isSafeInteger(sheet.population?.total) && sheet.population.total >= 1;
+  if (!sheet.customStats) return false;
+  return keys.every((key) => Number.isFinite(Number(sheet.customStats?.[key])));
 };
 
 // Whether a tracked polity's sheet is complete enough for the periodic refresh

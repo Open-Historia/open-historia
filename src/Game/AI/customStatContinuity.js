@@ -52,7 +52,9 @@ export const customStatRefreshDecision = ({
   previousValues = {}, requiredKeys = [], prior = null, current = null, hardAudit = false,
 } = {}) => {
   if (hardAudit) return { regenerate: true, reason: "authorized-hard-audit" };
-  if (!requiredKeys.length || requiredKeys.some((key) => !Object.hasOwn(previousValues, key))) {
+  // Native-only presentation cards have no AI-authored custom values. Their
+  // country's backend is initialized separately; no empty-key reroll loop.
+  if (requiredKeys.length && requiredKeys.some((key) => !Object.hasOwn(previousValues, key))) {
     return { regenerate: true, reason: "incomplete-baseline" };
   }
   if (!clean(prior?.customStatFingerprint)) return { regenerate: false, migrate: true, reason: "legacy-baseline" };
