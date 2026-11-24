@@ -6632,6 +6632,7 @@ export const advanceProjectsInWorld = ({ baseWorld, world, fromDate = "", toDate
     const resolveOwner = createOwnerResolver(buildOwnerAliasMap(after.polityOverrides));
     const rebased = normalizeNationalTreasury(base.nationalTreasury, {
       resolveOwner, nonmonetary: projectFundingMode(after) === "nonmonetary",
+      projectFinance: base.projectFinance,
     });
     if (JSON.stringify(rebased) !== JSON.stringify(after.nationalTreasury)) {
       throw new Error("Treasury: baseline changed during accepted time");

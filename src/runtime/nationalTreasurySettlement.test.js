@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { normalizeWorldState, advanceProjectsInWorld } from "./gameState.js";
 import { appendProjectFinanceCommand } from "./projectFinance.js";
 import { normalizeNationalTreasury } from "./nationalTreasury.js";
-import { fiscalCashBalances } from "./nationalTreasurySettlement.js";
+import { fiscalCashBalances, appendNationalTreasuryRateAmendment } from "./nationalTreasurySettlement.js";
 
 const project = (id, owner = "France", monthlyCost = 1, overrides = {}) => ({
   id, name: id, ownerCode: owner, status: "active", funding: "normal",
@@ -356,4 +356,29 @@ test("P2B2c: save reload refuses omission of N010 debt service even when altered
   fiscal.debtServiceMinor = 0;
   fiscal.closingCashMinor += 100;
   assert.throws(() => normalizeWorldState(changed), /Treasury:.*N010|Treasury:.*financ/i);
+});
+
+test("P2B2d3a: a rate amendment after native loan-funded project receipts preserves both books on the next jump", () => {
+  const original = normalizeWorldState({
+    ...economic(), projects: [project("roads", "France", 60)],
+    nationalTreasury: treasury([account("France", {
+      cashAsOfDate: "1912-02-15", liquidCashMinor: 10000,
+      monthlyCashFlows: { revenueMinor: 0, ordinaryExpenditureMinor: 0 },
+    })]),
+    projectFinance: funded(),
+    projectFinanceDebt: [{ owner: "France", otherMinor: 0 }],
+  });
+  const first = run(original, "1912-02-15", "1912-02-17");
+  const approved = { ...first, nationalTreasury: appendNationalTreasuryRateAmendment(first.nationalTreasury, {
+    owner: "France", effectiveDate: "1912-02-18", sourceEventId: "fixture:rate-after-loan",
+    monthlyCashFlows: { revenueMinor: 30, ordinaryExpenditureMinor: 0 },
+  }, { gameDate: "1912-02-17", projectFinance: first.projectFinance, authorize: () => true }) };
+  const next = run(approved, "1912-02-17", "1912-02-18");
+  const fiscal = next.nationalTreasury.settlement.receipts;
+  assert.deepEqual(fiscal[0], first.nationalTreasury.settlement.receipts[0]);
+  assert.deepEqual(next.projectFinance.receipts.slice(0, first.projectFinance.receipts.length), first.projectFinance.receipts);
+  assert.equal(fiscal[1].revenueMinor, 1);
+  assert.equal(fiscal[1].ordinaryProjectMinor, 200);
+  assert.equal(fiscal[1].closingCashMinor, fiscal[0].closingCashMinor + 1 - 200);
+  assert.deepEqual(normalizeWorldState(JSON.parse(JSON.stringify(next))).nationalTreasury, next.nationalTreasury);
 });

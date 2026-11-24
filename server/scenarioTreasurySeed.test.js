@@ -194,3 +194,31 @@ test("desktop reviewed new game can be deliberately duplicated without a second 
   assert.deepEqual(result.clone, result.first);
   assert.equal(result.metadata.includes("treasuryReview"), false, "request acknowledgement is not a saved money claim");
 });
+
+test("desktop refuses a pending runtime rate amendment even with exact source review; full game duplication preserves it", () => {
+  const result = run(`
+    const game = store.createGame({ id: "approved", scenarioId: scenario, treasuryReview: review(scenario) }).game.id;
+    const amended = { ...treasury, settlement: { version: 1, receipts: [], rateAmendments: [{ id: "pending" }] } };
+    // Store-level structural fixture; the engine's canonical journal is tested separately.
+    const gamePath = path.join(dir, "games", game, "world.json");
+    fs.writeFileSync(gamePath, JSON.stringify({ ...read("games", game, "world"), nationalTreasury: amended }));
+    const clone = store.createGame({ id: "clone", seedGameId: game }).game.id;
+    store.updateScenario(scenario, { worldPatch: { nationalTreasury: amended } });
+    const errors = [];
+    for (const dirty of [false, true]) {
+      if (dirty) store.updateScenario(scenario, { worldPatch: { lastJumpSummary: "prior play" } });
+      try { store.createGame({ id: "refused", scenarioId: scenario, treasuryReview: review(scenario) }); }
+      catch (e) { errors.push(e.message); }
+      try { store.createScenario({ id: "refused-fork", seedScenarioId: scenario }); }
+      catch (e) { errors.push(e.message); }
+    }
+    ${report(`({ errors, clone: read("games", clone, "world").nationalTreasury,
+      gameExists: fs.existsSync(path.join(dir, "games", "refused")),
+      forkExists: fs.existsSync(path.join(dir, "scenarios", "refused-fork")) })`)}
+  `);
+  assert.equal(result.errors.length, 4);
+  for (const error of result.errors) assert.match(error, /Treasury:.*amendment/);
+  assert.equal(result.gameExists, false);
+  assert.equal(result.forkExists, false);
+  assert.deepEqual(result.clone.settlement.rateAmendments, [{ id: "pending" }]);
+});

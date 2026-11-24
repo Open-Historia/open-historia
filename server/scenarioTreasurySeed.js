@@ -23,6 +23,10 @@ export const assertFreshScenarioTreasurySeed = (world, gameDate) => {
   if (settlement.receipts.length) {
     fail("settlement receipt history cannot seed a fresh scenario or campaign");
   }
+  if (own(settlement, "rateAmendments")
+    && (!Array.isArray(settlement.rateAmendments) || settlement.rateAmendments.length)) {
+    fail("rate amendment history cannot seed a fresh scenario or campaign");
+  }
   if (!treasury.accounts.length || typeof gameDate !== "string" || !gameDate
     || treasury.accounts.some((account) => !record(account)
       || account.cashAsOfDate !== gameDate || !record(account.monthlyCashFlows))) {

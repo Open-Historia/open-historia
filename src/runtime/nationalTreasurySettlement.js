@@ -4,10 +4,13 @@
 // Its daily Project inputs must come from the native accepted Projects clock.
 import { addGameDays, gameDateDayNumber, isCanonicalGameDate } from "./gameDates.js";
 import { normalizeProjectFinance } from "./projectFinance.js";
+import { sha256 } from "@noble/hashes/sha2.js";
 
 export const TREASURY_SETTLEMENT_VERSION = 1;
 export const TREASURY_SETTLEMENT_RECEIPT_LIMIT = 65_536;
 export const TREASURY_SETTLEMENT_CHARGE_LIMIT = 8_192;
+export const TREASURY_RATE_AMENDMENT_LIMIT = 4_096;
+export const TREASURY_ACCOUNT_AMENDMENT_LIMIT = 256;
 const DAY_DENOMINATOR = 30n;
 const MAX_MINOR = 10n ** 30n - 1n;
 const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
@@ -15,9 +18,9 @@ const fail = (message) => { throw new Error(`Treasury: ${message}`); };
 const isRecord = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const has = (value, key) => Object.hasOwn(value ?? {}, key);
 
-const exactKeys = (value, fields) => {
+const exactKeys = (value, fields, optional = []) => {
   if (!isRecord(value) || fields.some((key) => !has(value, key))
-    || Object.keys(value).some((key) => !fields.includes(key))) fail("invalid fiscal settlement fields");
+    || Object.keys(value).some((key) => !fields.includes(key) && !optional.includes(key))) fail("invalid fiscal settlement fields");
 };
 const identifier = (value) => {
   if (typeof value !== "string" || !value.trim() || value !== value.trim()
@@ -57,6 +60,70 @@ const emptyState = (account) => ({
 const receiptId = (account, fromDate, toDate) =>
   JSON.stringify(["national-cash-v1", account.source.kind, account.source.id, fromDate, toDate]);
 
+// A rate is a native accepted command, never a replacement opening baseline.
+const normalizeRates = (raw) => {
+  exactKeys(raw, ["revenueMinor", "ordinaryExpenditureMinor"]);
+  return {
+    revenueMinor: minorOut(minor(raw.revenueMinor)),
+    ordinaryExpenditureMinor: minorOut(minor(raw.ordinaryExpenditureMinor)),
+  };
+};
+const rateId = (account, entry) => {
+  const data = JSON.stringify(["national-rate-v1", account.source.kind, account.source.id,
+    entry.acceptedAt, entry.afterReceiptId, entry.previousAmendmentId,
+    entry.effectiveDate, entry.sourceEventId, entry.monthlyCashFlows]);
+  const digest = Array.from(sha256(new TextEncoder().encode(data)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return `rate-v1:${digest}`;
+};
+const normalizeRateAmendments = (accounts, settlement) => {
+  const schedules = accounts.map(() => []);
+  if (!has(settlement, "rateAmendments")) return { schedules, amendments: [] };
+  const raw = settlement.rateAmendments;
+  if (!Array.isArray(raw) || raw.length > TREASURY_RATE_AMENDMENT_LIMIT) fail("invalid or oversized rate amendment journal");
+  if (!raw.length) return { schedules, amendments: [] };
+  const owners = new Map(accounts.map((account, index) => [account.owner, index]));
+  // The receipt boundary itself is independently validated by replay below.
+  const boundaries = accounts.map((account) => new Map([[account.cashAsOfDate, null]]));
+  for (let i = 0; i < settlement.receipts.length; i += 1) {
+    const receipt = settlement.receipts[i];
+    const index = i % accounts.length;
+    boundaries[index].set(receipt?.toDate, receipt?.id);
+  }
+  const amendments = [], seenEvents = accounts.map(() => new Set());
+  let lastAccepted = -Infinity;
+  for (const entry of raw) {
+    exactKeys(entry, ["id", "owner", "acceptedAt", "afterReceiptId", "previousAmendmentId",
+      "effectiveDate", "sourceEventId", "monthlyCashFlows"]);
+    const owner = identifier(entry.owner), index = owners.get(owner);
+    if (index === undefined) fail("rate amendment has no sourced account");
+    const account = accounts[index], schedule = schedules[index], previous = schedule.at(-1);
+    if (schedule.length >= TREASURY_ACCOUNT_AMENDMENT_LIMIT) fail("account rate amendment capacity exceeded");
+    const accepted = dateOf(entry.acceptedAt), effective = dateOf(entry.effectiveDate);
+    if (accepted < dateOf(account.cashAsOfDate) || accepted < lastAccepted
+      || effective <= accepted || (previous && effective <= dateOf(previous.effectiveDate))) {
+      fail("retroactive or out-of-order rate amendment");
+    }
+    if (!boundaries[index].has(entry.acceptedAt)
+      || boundaries[index].get(entry.acceptedAt) !== entry.afterReceiptId
+      || entry.previousAmendmentId !== (previous?.id ?? null)) {
+      fail("rate amendment does not follow its accepted receipt boundary");
+    }
+    const sourceEventId = identifier(entry.sourceEventId);
+    if (seenEvents[index].has(sourceEventId)) fail("duplicate rate amendment source event");
+    seenEvents[index].add(sourceEventId);
+    const normalized = {
+      id: entry.id, owner, acceptedAt: entry.acceptedAt, afterReceiptId: entry.afterReceiptId,
+      previousAmendmentId: entry.previousAmendmentId, effectiveDate: entry.effectiveDate,
+      sourceEventId, monthlyCashFlows: normalizeRates(entry.monthlyCashFlows),
+    };
+    if (normalized.id !== rateId(account, normalized)) fail("rate amendment identity conflicts with accepted content");
+    amendments.push(normalized);
+    schedule.push(normalized);
+    lastAccepted = accepted;
+  }
+  return { schedules, amendments };
+};
+
 const normalizeCharges = (raw, fromDay, toDay, type) => {
   if (!Array.isArray(raw) || raw.length > TREASURY_SETTLEMENT_CHARGE_LIMIT) fail("fiscal charges capacity exceeded");
   const rows = [];
@@ -95,17 +162,30 @@ const normalizeCharges = (raw, fromDay, toDay, type) => {
 // Shared deterministic calculation for BOTH accepted writes and save replay.
 // No period-total approximation: a positive closing balance cannot excuse a
 // transient cash overdraft at any earlier day of the interval.
-const simulateCashDays = (account, state, { fromDate, toDate, projectCharges, serviceCharges }) => {
+const simulateCashDays = (account, state, { fromDate, toDate, projectCharges, serviceCharges }, schedule) => {
   const days = dateOf(toDate) - dateOf(fromDate);
   if (days < 1 || days > 366) fail("unsupported or overlapping fiscal period");
-  const monthlyRevenue = minor(account.monthlyCashFlows.revenueMinor);
-  const monthlyExpenditure = minor(account.monthlyCashFlows.ordinaryExpenditureMinor);
+  let rateIndex = state.rateIndex ?? 0;
+  let active = schedule[rateIndex - 1];
+  let monthlyRevenue = minor((active?.monthlyCashFlows ?? account.monthlyCashFlows).revenueMinor);
+  let monthlyExpenditure = minor((active?.monthlyCashFlows ?? account.monthlyCashFlows).ordinaryExpenditureMinor);
+  const rateAmendmentIds = [];
   let cash = state.cash;
   let revenueCarry = state.revenueCarry, expenditureCarry = state.expenditureCarry;
   let revenue = 0n, expenditure = 0n, project = 0n, service = 0n;
   let pi = 0, si = 0;
   for (let i = 1; i <= days; i += 1) {
     const date = addGameDays(fromDate, i);
+    // Apply the new complete pair on its effective day; fractional carries
+    // belong to the account, not the rate regime, and are never reset.
+    if (schedule[rateIndex]?.effectiveDate === date) {
+      active = schedule[rateIndex++];
+      monthlyRevenue = minor(active.monthlyCashFlows.revenueMinor);
+      monthlyExpenditure = minor(active.monthlyCashFlows.ordinaryExpenditureMinor);
+      rateAmendmentIds.push(active.id);
+    } else if (i === 1 && active) {
+      rateAmendmentIds.push(active.id);
+    }
     const revenueBase = monthlyRevenue + revenueCarry;
     const expenditureBase = monthlyExpenditure + expenditureCarry;
     const dailyRevenue = revenueBase / DAY_DENOMINATOR;
@@ -134,20 +214,20 @@ const simulateCashDays = (account, state, { fromDate, toDate, projectCharges, se
   }
   if (pi !== projectCharges.length || si !== serviceCharges.length) fail("unsettled dated charges");
   return {
-    revenue, expenditure, project, service, cash, revenueCarry, expenditureCarry,
-    state: { asOfDate: toDate, cash, revenueCarry, expenditureCarry },
+    revenue, expenditure, project, service, cash, revenueCarry, expenditureCarry, rateAmendmentIds,
+    state: { asOfDate: toDate, cash, revenueCarry, expenditureCarry, rateIndex },
   };
 };
 
 // One exact interval on a single canonical account. Revenue is credited at
 // day start; ordinary spending, Projects and loan service are then charged.
 // No negative intraday cash is allowed, even if later days could refill it.
-const replayPeriod = (account, state, receipt) => {
+const replayPeriod = (account, state, receipt, schedule) => {
   exactKeys(receipt, [
     "id", "owner", "fromDate", "toDate", "projectCharges", "serviceCharges",
     "revenueMinor", "ordinaryExpenditureMinor", "ordinaryProjectMinor",
     "debtServiceMinor", "closingCashMinor", "revenueCarry", "expenditureCarry",
-  ]);
+  ], ["rateAmendmentIds"]);
   const fromDay = dateOf(receipt.fromDate), toDay = dateOf(receipt.toDate);
   if (receipt.owner !== account.owner || receipt.fromDate !== state.asOfDate
     || receipt.id !== receiptId(account, receipt.fromDate, receipt.toDate)) {
@@ -159,7 +239,14 @@ const replayPeriod = (account, state, receipt) => {
   const serviceCharges = normalizeCharges(receipt.serviceCharges, fromDay, toDay, "service");
   const computed = simulateCashDays(account, state, {
     fromDate: receipt.fromDate, toDate: receipt.toDate, projectCharges, serviceCharges,
-  });
+  }, schedule);
+  const expectedRates = computed.rateAmendmentIds;
+  if (expectedRates.length ? !Array.isArray(receipt.rateAmendmentIds)
+    || receipt.rateAmendmentIds.length !== expectedRates.length
+    || expectedRates.some((id, i) => receipt.rateAmendmentIds[i] !== id)
+    : has(receipt, "rateAmendmentIds")) {
+    fail("stored receipt does not bind the accepted rate amendments");
+  }
   if (minor(receipt.revenueMinor) !== computed.revenue
     || minor(receipt.ordinaryExpenditureMinor) !== computed.expenditure
     || minor(receipt.ordinaryProjectMinor) !== computed.project
@@ -177,13 +264,14 @@ const replayPeriod = (account, state, receipt) => {
       ordinaryProjectMinor: minorOut(computed.project), debtServiceMinor: minorOut(computed.service),
       closingCashMinor: minorOut(computed.cash),
       revenueCarry: Number(computed.revenueCarry), expenditureCarry: Number(computed.expenditureCarry),
+      ...(expectedRates.length ? { rateAmendmentIds: expectedRates } : {}),
     },
     state: computed.state,
   };
 };
 
 const settlementSnapshot = (accounts, settlement) => {
-  exactKeys(settlement, ["version", "receipts"]);
+  exactKeys(settlement, ["version", "receipts"], ["rateAmendments"]);
   if (settlement.version !== TREASURY_SETTLEMENT_VERSION || !Array.isArray(settlement.receipts)
     || settlement.receipts.length > TREASURY_SETTLEMENT_RECEIPT_LIMIT) {
     fail("unsupported or oversized fiscal settlement journal");
@@ -199,6 +287,7 @@ const settlementSnapshot = (accounts, settlement) => {
     sources.add(source);
   }
   if (settlement.receipts.length % accounts.length !== 0) fail("incomplete fiscal receipt period");
+  const { schedules, amendments } = normalizeRateAmendments(accounts, settlement);
   const states = accounts.map(emptyState), receipts = [];
   for (let index = 0; index < settlement.receipts.length; index += accounts.length) {
     const fromDate = settlement.receipts[index]?.fromDate;
@@ -208,12 +297,18 @@ const settlementSnapshot = (accounts, settlement) => {
       if (receipt?.fromDate !== fromDate || receipt?.toDate !== toDate) {
         fail("fiscal receipt period is incomplete or misordered");
       }
-      const result = replayPeriod(accounts[accountIndex], states[accountIndex], receipt);
+      const result = replayPeriod(accounts[accountIndex], states[accountIndex], receipt, schedules[accountIndex]);
       states[accountIndex] = result.state;
       receipts.push(result.receipt);
     }
   }
-  return { settlement: { version: TREASURY_SETTLEMENT_VERSION, receipts }, states };
+  return {
+    settlement: {
+      version: TREASURY_SETTLEMENT_VERSION, receipts,
+      ...(amendments.length ? { rateAmendments: amendments } : {}),
+    },
+    states, schedules,
+  };
 };
 
 // Canonical World read boundary must agree with BOTH immutable money books.
@@ -292,14 +387,51 @@ export const normalizeNationalTreasurySettlement = (
   // immutable source-derived receipt ID or its accepted cash transactions.
   // Resolve before replay; an ambiguous or spoofed identity still refuses.
   const rekeyed = isRecord(settlement) && Array.isArray(settlement.receipts)
-    ? { ...settlement, receipts: settlement.receipts.map((receipt) =>
-      isRecord(receipt) && has(receipt, "owner")
-        ? { ...receipt, owner: resolveOwner(identifier(receipt.owner)) }
-        : receipt) }
+    ? {
+      ...settlement,
+      receipts: settlement.receipts.map((receipt) =>
+        isRecord(receipt) && has(receipt, "owner")
+          ? { ...receipt, owner: resolveOwner(identifier(receipt.owner)) } : receipt),
+      ...(Array.isArray(settlement.rateAmendments) ? {
+        rateAmendments: settlement.rateAmendments.map((entry) =>
+          isRecord(entry) && has(entry, "owner")
+            ? { ...entry, owner: resolveOwner(identifier(entry.owner)) } : entry),
+      } : {}),
+    }
     : settlement;
   const result = settlementSnapshot(accounts, rekeyed);
   assertFinanceReceiptIntegrity(accounts, result.settlement, result.states, projectFinance, resolveOwner);
   return result.settlement;
+};
+
+// Native command contract only. Caller must supply a trusted authorization
+// callback and the live campaign clock; no AI/world patch or scenario approval
+// string is authorization. Does not persist state or authenticate a reviewer.
+export const appendNationalTreasuryRateAmendment = (treasury, raw, {
+  gameDate, authorize, projectFinance,
+} = {}) => {
+  if (!treasury?.settlement || typeof authorize !== "function") fail("no authorized rate amendment command");
+  exactKeys(raw, ["owner", "effectiveDate", "sourceEventId", "monthlyCashFlows"]);
+  const current = settlementSnapshot(treasury.accounts, treasury.settlement);
+  assertFinanceReceiptIntegrity(treasury.accounts, current.settlement, current.states, projectFinance, (owner) => owner);
+  dateOf(gameDate);
+  if (current.states.some((state) => state.asOfDate !== gameDate)) fail("rate amendment clock does not match accepted fiscal date");
+  const owner = identifier(raw.owner), index = treasury.accounts.findIndex((account) => account.owner === owner);
+  if (index < 0) fail("rate amendment has no sourced account");
+  const account = treasury.accounts[index], schedule = current.schedules[index];
+  const afterReceipt = current.settlement.receipts.at(index - treasury.accounts.length);
+  const entry = {
+    owner, acceptedAt: gameDate, afterReceiptId: afterReceipt?.id ?? null,
+    previousAmendmentId: schedule.at(-1)?.id ?? null,
+    effectiveDate: raw.effectiveDate, sourceEventId: identifier(raw.sourceEventId),
+    monthlyCashFlows: normalizeRates(raw.monthlyCashFlows),
+  };
+  const candidate = { id: rateId(account, entry), ...entry };
+  const result = settlementSnapshot(treasury.accounts, {
+    ...current.settlement, rateAmendments: [...(current.settlement.rateAmendments ?? []), candidate],
+  });
+  if (authorize(structuredClone(candidate), structuredClone(account)) !== true) fail("rate amendment mandate refused");
+  return { ...treasury, settlement: result.settlement };
 };
 
 export const fiscalCashBalances = (treasury) => {
@@ -334,7 +466,7 @@ export const settleNationalTreasuryPeriod = (treasury, {
   fromDate, toDate, projectSpending, dailyPayments, financeBefore, financeAfter,
 } = {}) => {
   if (!treasury?.settlement) fail("cash settlement has not been enabled");
-  const { states } = settlementSnapshot(treasury.accounts, treasury.settlement);
+  const { states, schedules } = settlementSnapshot(treasury.accounts, treasury.settlement);
   const fromDay = dateOf(fromDate), toDay = dateOf(toDate);
   if (toDay <= fromDay || toDay - fromDay > 366) fail("invalid accepted fiscal period");
   if (states.some((state) => state.asOfDate !== fromDate)) fail("fiscal clock overlaps, skips or predates its baseline");
@@ -428,18 +560,20 @@ export const settleNationalTreasuryPeriod = (treasury, {
     };
     const projectCharges = normalizeCharges(rows.projects, fromDay, toDay, "project");
     const serviceCharges = normalizeCharges(rows.services, fromDay, toDay, "service");
-    const computed = simulateCashDays(account, prior, { fromDate, toDate, projectCharges, serviceCharges });
+    const computed = simulateCashDays(account, prior, { fromDate, toDate, projectCharges, serviceCharges }, schedules[index]);
     return {
       ...base, projectCharges, serviceCharges,
       revenueMinor: minorOut(computed.revenue), ordinaryExpenditureMinor: minorOut(computed.expenditure),
       ordinaryProjectMinor: minorOut(computed.project), debtServiceMinor: minorOut(computed.service),
       closingCashMinor: minorOut(computed.cash),
       revenueCarry: Number(computed.revenueCarry), expenditureCarry: Number(computed.expenditureCarry),
+      ...(computed.rateAmendmentIds.length ? { rateAmendmentIds: computed.rateAmendmentIds } : {}),
     };
   });
   const result = {
     ...treasury,
     settlement: {
+      ...treasury.settlement,
       version: TREASURY_SETTLEMENT_VERSION,
       receipts: [...treasury.settlement.receipts, ...newReceipts],
     },

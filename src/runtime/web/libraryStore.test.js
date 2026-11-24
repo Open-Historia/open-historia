@@ -1820,3 +1820,28 @@ test("web accepts an exact review only for new-game intake; save duplication ret
   assert.deepEqual(db.get("games").get(copy).json.world.nationalTreasury, treasury);
   assert.equal("treasuryReview" in db.get("games").get(first).meta, false);
 });
+
+test("web refuses pending runtime rate amendment intake on clean and dirty paths even with exact review", async () => {
+  await reset();
+  const { scenarioId, treasury } = await treasuryScenarioSeed();
+  const approved = await newGame("Approved", { scenarioId, treasuryReview: reviewTreasurySource(scenarioId) });
+  // Store-level structural fixture; canonical journal replay is tested separately.
+  const amended = { ...treasury, settlement: { version: 1, receipts: [], rateAmendments: [{ id: "pending" }] } };
+  db.get("games").get(approved).json.world.nationalTreasury = amended;
+  const copy = ok(await games("POST", "", { seedGameId: approved, name: "Full copy" })).game.id;
+  assert.deepEqual(db.get("games").get(copy).json.world.nationalTreasury, amended);
+  const source = db.get("scenarios").get(scenarioId);
+  source.json.world.nationalTreasury = amended;
+  const gameCount = db.get("games").size, scenarioCount = db.get("scenarios").size;
+  for (const dirty of [false, true]) {
+    if (dirty) source.json.world.lastJumpSummary = "prior play";
+    const refused = await games("POST", "", { scenarioId, name: "Refused", treasuryReview: reviewTreasurySource(scenarioId) });
+    assert.equal(refused.status, 400);
+    assert.match(refused.data.error, /Treasury:.*amendment/);
+    const fork = await scenarios("POST", "", { name: "Refused Fork", seedScenarioId: scenarioId });
+    assert.equal(fork.status, 400);
+    assert.match(fork.data.error, /Treasury:.*amendment/);
+  }
+  assert.equal(db.get("games").size, gameCount);
+  assert.equal(db.get("scenarios").size, scenarioCount);
+});
