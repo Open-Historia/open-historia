@@ -761,7 +761,7 @@ const ProjectCard = memo(({ project, fundingMode, displayCurrency, statDefinitio
 
 // ---- a new project: a name, a goal, one request for its plan ------------------------
 
-const PlanCard = ({ draft, owner, fundingMode, displayCurrency, statDefinition, busy, onStart, onDiscard }) => (
+const PlanCard = ({ draft, owner, fundingMode, displayCurrency, statDefinition, busy, editing, onStart, onDiscard, onEdit }) => (
   <div style={{ ...cardStyle, border: `1px solid ${ACCENT_EDGE}`, marginTop: "0.55rem" }}>
     <div style={{ alignItems: "baseline", display: "flex", gap: "0.4rem" }}>
       <span aria-hidden="true">{draft.kind === "operation" ? "⚔" : "🔬"}</span>
@@ -771,28 +771,34 @@ const PlanCard = ({ draft, owner, fundingMode, displayCurrency, statDefinition, 
       <p style={{ color: "rgba(255,255,255,0.72)", fontSize: "0.75rem", lineHeight: 1.45, margin: "0.35rem 0 0" }}>{draft.summary}</p>
     )}
     <PlanFacts plan={draft.plan} owner={owner} displayCurrency={displayCurrency} statDefinition={statDefinition} costShown={fundingMode === "nonmonetary"} />
+    {!draft.plan.effects?.length && !draft.plan.yields?.length && <div style={{ fontSize: "0.72rem", marginTop: "0.45rem", color: "var(--oh-ui-muted, rgba(255,255,255,0.65))" }}>{uiString("No effects written")}</div>}
     <Milestones plan={draft.plan} />
-    <div style={{ display: "flex", gap: "0.4rem", marginTop: "0.65rem" }}>
-      <button type="button" className="oh-tap-row" disabled={busy} style={{ ...accentButtonStyle, opacity: busy ? 0.5 : 1 }} onClick={onStart}>
+    <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem", marginTop: "0.65rem" }}>
+      <button type="button" className="oh-tap-row" disabled={busy || editing} style={{ ...accentButtonStyle, opacity: busy || editing ? 0.5 : 1 }} onClick={onStart}>
         {uiString("Start")}
       </button>
-      <button type="button" className="oh-tap-row" disabled={busy} style={{ ...ghostButtonStyle, opacity: busy ? 0.5 : 1 }} onClick={onDiscard}>
+      <button type="button" className="oh-tap-row" disabled={busy || editing} style={{ ...ghostButtonStyle, opacity: busy || editing ? 0.5 : 1 }} onClick={onEdit}>
+        {uiString("Edit")}
+      </button>
+      <button type="button" className="oh-tap-row" disabled={busy || editing} style={{ ...ghostButtonStyle, opacity: busy || editing ? 0.5 : 1 }} onClick={onDiscard}>
         {uiString("Discard")}
       </button>
     </div>
   </div>
 );
 
-const NewProject = ({ open, active, onClose, owner, fundingMode, displayCurrency, statDefinition, onStarted, writeOps }) => {
-  const [name, setName] = useState("");
-  const [goal, setGoal] = useState("");
+const NewProject = ({ open, active, onClose, owner, fundingMode, displayCurrency, statDefinition, onStarted, writeOps, existingProject = null, gameDate, round }) => {
+  const [name, setName] = useState(existingProject?.name || "");
+  const [goal, setGoal] = useState(existingProject?.summary || "");
+  const [editing, setEditing] = useState(false);
+  const [revision, setRevision] = useState("");
   const [planning, setPlanning] = useState(false);
   const [error, setError] = useState("");
   const [draft, setDraft] = useState(null);
   const [saving, setSaving] = useState(false);
   // By default retain the planner's proposed classification; the owner can
   // explicitly override it before the project is written to canonical state.
-  const [secrecyChoice, setSecrecyChoice] = useState("auto");
+  const [secrecyChoice, setSecrecyChoice] = useState(existingProject?.secrecy || "auto");
   const alive = useRef(false);
   const planController = useRef(null);
   const savingRef = useRef(false);
@@ -808,22 +814,31 @@ const NewProject = ({ open, active, onClose, owner, fundingMode, displayCurrency
   useBackToClose(open && active, close);
 
   const reset = () => {
-    setName("");
-    setGoal("");
+    setName(existingProject?.name || "");
+    setGoal(existingProject?.summary || "");
     setDraft(null);
     setError("");
-    setSecrecyChoice("auto");
+    setEditing(false);
+    setRevision("");
+    setSecrecyChoice(existingProject?.secrecy || "auto");
   };
 
   const plan = async () => {
     if (!name.trim() || planController.current || savingRef.current) return;
+    if (draft && (!editing || !revision.trim())) return;
     const controller = new AbortController();
     planController.current = controller;
     setPlanning(true);
     setError("");
     try {
-      const planned = await planProject({ name: name.trim(), goal: goal.trim(), signal: controller.signal });
-      if (alive.current && !controller.signal.aborted) setDraft(planned);
+      const planned = draft
+        ? await planProject({ name: name.trim(), goal: goal.trim(), previousDraft: draft, revision: revision.trim(), signal: controller.signal })
+        : await planProject({ name: name.trim(), goal: goal.trim(), signal: controller.signal });
+      if (alive.current && !controller.signal.aborted) {
+        setDraft(existingProject ? { ...planned, name: existingProject.name } : planned);
+        setEditing(false);
+        setRevision("");
+      }
     } catch (failure) {
       if (alive.current && !controller.signal.aborted) setError(String(failure?.message || failure || "").trim() || uiString("The plan could not be made."));
     } finally {
@@ -836,10 +851,20 @@ const NewProject = ({ open, active, onClose, owner, fundingMode, displayCurrency
 
   const start = async () => {
     if (!draft || savingRef.current || planController.current) return;
+    if (editing) return;
+    if (draft.plan.plannedAt !== gameDate || draft.plannedRound !== round) {
+      setError(uiString("Campaign changed. Refresh before reviewing again."));
+      return;
+    }
     savingRef.current = true;
     setSaving(true);
     try {
-      await writeOps([{
+      const secrecy = secrecyChoice === "auto" ? draft.secrecy : secrecyChoice;
+      if (existingProject) await writeOps([{
+        op: "update", projectId: existingProject.id, name: existingProject.name,
+        patch: { plan: draft.plan, summary: draft.summary, secrecy },
+      }]);
+      else await writeOps([{
         op: "create",
         name: draft.name,
         summary: draft.summary,
@@ -863,7 +888,7 @@ const NewProject = ({ open, active, onClose, owner, fundingMode, displayCurrency
   return (
     <section className="oh-project-create oh-government-scroll" aria-label={uiString("New project")} style={{ display: "flex", flex: 1, flexDirection: "column", minHeight: 0, overflowY: "auto", padding: "0.85rem", gap: "0.8rem" }} onKeyDown={event => { if (event.key === "Escape" && !event.isComposing) { event.stopPropagation(); event.preventDefault(); close(); } }}>
       <header style={{display:"flex",flexWrap:"wrap",alignItems:"center",justifyContent:"space-between",gap:"0.65rem"}}>
-        <strong style={{fontSize:"1rem"}}>{uiString("New project")}</strong>
+        <strong style={{fontSize:"1rem"}}>{existingProject?.name || uiString("New project")}</strong>
         <button type="button" className="oh-tap-row" disabled={planning || saving} style={ghostButtonStyle} onClick={close}>{uiString("Back to projects")}</button>
       </header>
       <div style={{ ...cardStyle, display: "flex", flexDirection: "column", gap: "0.7rem" }}>
@@ -875,7 +900,7 @@ const NewProject = ({ open, active, onClose, owner, fundingMode, displayCurrency
             placeholder={uiString("Name")}
             aria-label={uiString("Name")}
             maxLength={120}
-            disabled={planning}
+            disabled={planning || Boolean(existingProject)}
             style={inputStyle}
           />
           <textarea
@@ -914,7 +939,19 @@ const NewProject = ({ open, active, onClose, owner, fundingMode, displayCurrency
           <option value="covert">{uiString("Covert")}</option>
         </select>
       </label>
-      {draft && <PlanCard draft={draft} owner={owner} fundingMode={fundingMode} displayCurrency={displayCurrency} statDefinition={statDefinition} busy={saving} onStart={start} onDiscard={() => { setDraft(null); }} />}
+      {draft && <PlanCard draft={draft} owner={owner} fundingMode={fundingMode} displayCurrency={displayCurrency} statDefinition={statDefinition}
+        busy={saving || planning} editing={editing} onStart={start}
+        onEdit={() => { setEditing(true); setError(""); }}
+        onDiscard={() => { setDraft(null); setRevision(""); setEditing(false); setError(""); }} />}
+      {draft && editing && <>
+        <textarea value={revision} onChange={event => setRevision(event.target.value)}
+          placeholder={uiString("What should change?")} aria-label={uiString("What should change?")}
+          rows={3} maxLength={600} disabled={planning} style={{ ...inputStyle, resize: "vertical" }} />
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
+          <button type="button" className="oh-tap-row" style={accentButtonStyle} disabled={planning || !revision.trim()} onClick={plan}>{planning ? uiString("Planning…") : uiString("Plan it")}</button>
+          <button type="button" className="oh-tap-row" style={ghostButtonStyle} disabled={planning} onClick={() => { setEditing(false); setRevision(""); setError(""); }}>{uiString("Cancel")}</button>
+        </div>
+      </>}
       {error && <div role="alert" style={{ color: "#fca5a5", fontSize: "0.75rem" }}>{error}</div>}
       </div>
     </section>
@@ -1351,6 +1388,12 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef }) => {
   const [creationScope, setCreationScope] = useState("");
   const creationOpen = creationScope === creationKey;
   const closeCreation = useCallback(() => setCreationScope(""), []);
+  // Retain the normal new-project draft while separately reviewing a waiting
+  // board entry. Neither preview is part of the canonical board.
+  const [planningSelection, setPlanningSelection] = useState(null);
+  const reviewTarget = planningSelection?.scope === creationKey ? planningSelection.project : null;
+  const reviewOpen = Boolean(reviewTarget && planningSelection.open);
+  const closeReview = useCallback(() => setPlanningSelection(prior => prior ? { ...prior, open: false } : null), []);
   const displayCurrency = useSyncExternalStore(subscribeEconomicDisplayCurrency, getActiveEconomicDisplayCurrency);
   const [eventTitles, setEventTitles] = useState(() => new Map());
   const [hasLoaded, setHasLoaded] = useState(false);
@@ -1382,8 +1425,7 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef }) => {
   const [showClosed, setShowClosed] = useState(false);
   const [expandedId, setExpandedId] = useState(null);
   const [pendingId, setPendingId] = useState("");
-  const [planningId, setPlanningId] = useState("");
-  const [planError, setPlanError] = useState("");
+  const planningId = reviewOpen ? reviewTarget.id : "";
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [archiveSelection, setArchiveSelection] = useState("");
   const [archiveBusy, setArchiveBusy] = useState(false);
@@ -1538,6 +1580,13 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef }) => {
     // worker handoff, and rejects a queued edit after a campaign switch.
     await mutateWorldState(async (world) => {
       const statDefinition = projectOpsContainPlan(ops) ? await loadStatSheetDefinition() : null;
+      if (projectOpsContainPlan(ops)) {
+        const current = await readGameData({ force: true });
+        if (String(current?.gameDate ?? "") !== gameDate || (Number(current?.round) || 0) !== round
+          || toCountryName(String(current?.country ?? "")) !== playerCountry) {
+          throw new Error(uiString("Campaign changed. Refresh before reviewing again."));
+        }
+      }
       const { refusedProjectIds, world: nextWorld } = applyProjectOpsToWorld({
         actor: "player",
         date: gameDate,
@@ -1641,19 +1690,12 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef }) => {
     }
   }, [archiveBusy, archiveSelection, gameDate]);
 
-  // A project the advisor opened without a plan: one request plans it, and it starts.
-  const planEntry = useCallback(async (project) => {
-    setPlanningId(project.id);
-    setPlanError("");
-    try {
-      const draft = await planProject({ name: project.name, goal: project.summary });
-      await writeOps([{ op: "update", projectId: project.id, name: project.name, plan: draft.plan }]);
-    } catch (failure) {
-      setPlanError(String(failure?.message || failure || "").trim() || uiString("The plan could not be made."));
-    } finally {
-      setPlanningId("");
-    }
-  }, [writeOps]);
+  // A waiting entry receives the same explicit draft review as new work.
+  // Opening this subview never writes or starts the project.
+  const planEntry = useCallback((project) => {
+    setPlanningSelection(prior => prior?.scope === creationKey && prior.project.id === project.id
+      ? { ...prior, open: true } : { scope: creationKey, project, open: true });
+  }, [creationKey]);
 
   const showOnMap = useCallback(async (project) => {
     const map = mapRef?.current;
@@ -1706,9 +1748,12 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef }) => {
 
   return (
     <div style={{ display: "flex", flex: 1, flexDirection: "column", minHeight: 0 }}>
-      <NewProject key={creationKey} open={creationOpen} active={isOpen} onClose={closeCreation} owner={playerCountry} fundingMode={means.mode} displayCurrency={displayCurrency} statDefinition={statDefinition} writeOps={writeOps} onStarted={() => setShowClosed(false)} />
-      {showFinance && !creationOpen && <ProjectFinancePanel displayCurrency={displayCurrency} onClose={closeFinance} />}
-      <div style={creationOpen || showFinance ? { display: "none" } : scrollAsOne
+      <NewProject key={creationKey} open={creationOpen} active={isOpen} onClose={closeCreation} owner={playerCountry} fundingMode={means.mode} displayCurrency={displayCurrency} statDefinition={statDefinition} writeOps={writeOps} gameDate={gameDate} round={round} onStarted={() => setShowClosed(false)} />
+      {reviewTarget && <NewProject key={JSON.stringify([creationKey, reviewTarget.id])} open={reviewOpen} active={isOpen} onClose={closeReview}
+        existingProject={reviewTarget} owner={playerCountry} fundingMode={means.mode} displayCurrency={displayCurrency} statDefinition={statDefinition}
+        writeOps={writeOps} gameDate={gameDate} round={round} onStarted={() => { setPlanningSelection(null); setShowClosed(false); }} />}
+      {showFinance && !creationOpen && !reviewOpen && <ProjectFinancePanel displayCurrency={displayCurrency} onClose={closeFinance} />}
+      <div style={creationOpen || reviewOpen || showFinance ? { display: "none" } : scrollAsOne
         ? { display: "flex", flex: 1, flexDirection: "column", minHeight: 0, overflowY: "auto", scrollbarWidth: "thin", scrollbarColor: "rgba(255,255,255,0.22) transparent" }
         : { display: "contents" }}
       >
@@ -1857,7 +1902,6 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef }) => {
             Loading…
           </div>
         )}
-        {planError && <div style={{ color: "#fca5a5", fontSize: "0.7rem" }}>{planError}</div>}
         {hasLoaded && known.length > 0 && visible.length === 0 && (
           <div style={{ border: "1px dashed rgba(255,255,255,0.14)", borderRadius: "10px", color: "rgba(255,255,255,0.4)", fontSize: "0.73rem", fontStyle: "italic", padding: "0.9rem", textAlign: "center" }}>
             {showClosed ? "No closed entries match those filters." : "Nothing matches those filters."}

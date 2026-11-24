@@ -659,7 +659,8 @@ export const describeProjectStatTargets = (definitionInput) => {
   const definition = normalizeStatSheetDefinition(definitionInput, { fallbackStandard: false });
   if (!definition.custom) return "";
   return definition.sections.flatMap(section => section.stats).map(row => {
-    if (!row.nativeMetric) return `customStats.${row.key} = ${row.label} (${row.kind}; additive units)`;
+    if (!row.nativeMetric) return `customStats.${row.key} = ${row.label} (${row.kind}; additive units)`
+      + `, ${row.decimals} decimal places${Number.isFinite(row.minimum) ? `, min ${row.minimum}` : ""}${Number.isFinite(row.maximum) ? `, max ${row.maximum}` : ""}${row.description ? `: ${row.description}` : ""}`;
     const path = NATIONAL_NATIVE_METRICS[row.nativeMetric].path.join(".");
     return `${row.label}: ${statMeasure(path) ? path + (row.nativeMetric === "gdpGrowthMonthly" ? " (annual percentage points; monthly display only)" : "") : "read-only; no direct Project effect"}`;
   }).join("; ");
@@ -851,8 +852,10 @@ export const acceptProjectPlanInWorld = (plan, world, owner, statDefinition = nu
 export const assertReviewedProjectPrice = (proposed, accepted) => {
   if (proposed?.benefitVersion !== PROJECT_BENEFIT_VERSION || !proposed.plannedAt) return;
   const statTerms = plan => JSON.stringify([
-    asArray(plan?.effects).filter(effect => effect.type === "stat"),
-    asArray(plan?.yields).filter(effect => effect.type === "stat"),
+    asArray(plan?.effects),
+    asArray(plan?.yields),
+    Boolean(plan?.ongoing),
+    asArray(plan?.milestones),
     plan?.customMetricContracts ?? null,
   ]);
   if (!accepted || accepted.benefitVersion !== proposed.benefitVersion

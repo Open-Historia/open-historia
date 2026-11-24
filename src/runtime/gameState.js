@@ -2591,6 +2591,11 @@ export const applyProjectOps = (projects, ops, ctx = {}) => {
     const op = normalizeProjectOp(raw);
     if (!op) continue;
     if (op.op === "create") {
+      const reviewed = op.project.plan?.plannedAt;
+      if (reviewed && date && reviewed !== date) {
+        onRefusal(op.project.id, "reviewed project date changed");
+        continue;
+      }
       const existingIndex = findProjectIndexForOp(next, {
         projectId: op.project.id, name: op.project.name,
       }, { owner: op.project.ownerCode, host });
@@ -2599,6 +2604,10 @@ export const applyProjectOps = (projects, ops, ctx = {}) => {
         // only what it said is taken, and never its progress or its course. A
         // plan is taken only by an entry still waiting for one.
         const existing = next[existingIndex];
+        if (reviewed) {
+          onRefusal(existing.id, "reviewed project already exists");
+          continue;
+        }
         const merged = { ...existing };
         for (const field of op.provided ?? []) {
           if (field === "name" || field === "ownerCode" || field === "believedBy") continue;
@@ -2639,7 +2648,12 @@ export const applyProjectOps = (projects, ops, ctx = {}) => {
     // An op against a project that does not exist is dropped rather than
     // creating one: a phantom project spawned from a typo is worse than a
     // missed update.
-    const index = indexOf(op);
+    const reviewed = op.op === "update" && op.patch?.plan?.plannedAt;
+    const index = reviewed ? next.findIndex(project => project.id === op.projectId) : indexOf(op);
+    if (reviewed && (index === -1 || next[index].status !== "planning" || next[index].plan || (date && reviewed !== date))) {
+      onRefusal(op.projectId || op.name, "reviewed project no longer waiting for this plan");
+      continue;
+    }
     if (index === -1) continue;
     const current = next[index];
 
@@ -6671,7 +6685,7 @@ export const applyProjectOpsToWorld = ({
     const patch = op.patch && typeof op.patch === "object" ? op.patch : {};
     return {
       op: "update", projectId: op.projectId, name: op.name,
-      patch: Object.fromEntries(["funding", "plan", "secrecy"]
+      patch: Object.fromEntries(["funding", "plan", "secrecy", ...(patch.plan?.plannedAt ? ["summary"] : [])]
         .filter((field) => patch[field] !== undefined).map((field) => [field, patch[field]])),
     };
   }) : allowed;

@@ -5,7 +5,7 @@ const read = file => fs.readFileSync(new URL(file,import.meta.url),"utf8");
 const finance = read("./projectFinance.jsx"), projects=read("./projects.jsx");
 test("Finance is a responsive Projects subview with three ledger views, not a portal dialog",()=>{
  assert.match(projects,/const showFinance = isOpen && financeOpen && !sharedSession/);
- assert.match(projects,/\{showFinance && !creationOpen && <ProjectFinancePanel/);
+ assert.match(projects,/\{showFinance && !creationOpen && !reviewOpen && <ProjectFinancePanel/);
  assert.match(finance,/className="oh-finance-view oh-government-scroll"/);
  assert.doesNotMatch(finance,/createPortal|\.showModal\(/);
  assert.match(finance,/tab === "overview"/);

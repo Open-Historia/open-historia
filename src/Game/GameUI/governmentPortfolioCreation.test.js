@@ -6,8 +6,8 @@ const form=source.slice(source.indexOf("const NewProject ="),source.indexOf("// 
 test("creation is a dedicated controlled subview whose form persists through the board and financing",()=>{
  assert.match(source,/const creationKey = JSON.stringify\(\[activeGameId, token, country\]\)/);
  assert.match(source,/<NewProject key=\{creationKey\} open=\{creationOpen\} active=\{isOpen\}/);
- assert.match(source,/\{showFinance && !creationOpen && <ProjectFinancePanel/);
- assert.match(source,/style=\{creationOpen \|\| showFinance \? \{ display: "none" \}/);
+ assert.match(source,/\{showFinance && !creationOpen && !reviewOpen && <ProjectFinancePanel/);
+ assert.match(source,/style=\{creationOpen \|\| reviewOpen \|\| showFinance \? \{ display: "none" \}/);
  assert.match(form,/if \(!open\) return null/);
  assert.match(form,/useBackToClose\(open && active, close\)/);
  assert.match(form,/className="oh-project-create oh-government-scroll"/);
@@ -20,8 +20,27 @@ test("the creation planner and writer retain native operations and do not publis
  assert.match(form,/const controller = new AbortController\(\)/);
  assert.match(form,/planController.current\?\.abort\(\)/);
  assert.match(form,/planProject\(\{ name: name.trim\(\), goal: goal.trim\(\), signal: controller.signal \}\)/);
- assert.match(form,/alive.current && !controller.signal.aborted\) setDraft\(planned\)/);
+ assert.match(form,/if \(alive.current && !controller.signal.aborted\) \{\s*setDraft\(existingProject \? \{ \.\.\.planned, name: existingProject.name \} : planned\)/);
  assert.match(form,/await writeOps\(\[\{[\s\S]*?op: "create"[\s\S]*?plan: draft.plan/);
  assert.match(form,/secrecy: secrecyChoice === "auto" \? draft.secrecy : secrecyChoice/);
  assert.match(form,/if \(!draft \|\| savingRef.current \|\| planController.current\) return/);
+});
+
+test("draft edits are preview-only, retain a failed revision, and require explicit Start",()=>{
+ const planner=form.slice(form.indexOf("const plan = async"),form.indexOf("const start = async"));
+ assert.match(planner,/previousDraft: draft, revision: revision.trim\(\)/);
+ assert.match(planner,/if \(draft && \(!editing \|\| !revision.trim\(\)\)\) return/);
+ assert.doesNotMatch(planner,/writeOps\(|setDraft\(null\)/);
+ assert.match(form,/busy=\{saving \|\| planning\} editing=\{editing\}/);
+ assert.match(form,/if \(editing\) return/);
+ assert.match(form,/draft.plan.plannedAt !== gameDate \|\| draft.plannedRound !== round/);
+ assert.match(form,/onClick=\{\(\) => \{ setEditing\(false\); setRevision\(""\); setError\(""\); \}\}/);
+});
+test("waiting Projects use the same explicit review and exact-ID update without starting on Plan it",()=>{
+ const open=source.slice(source.indexOf("const planEntry ="),source.indexOf("const showOnMap ="));
+ assert.match(open,/setPlanningSelection\(/);
+ assert.doesNotMatch(open,/writeOps\(|planProject\(/);
+ assert.match(source,/existingProject=\{reviewTarget\}/);
+ assert.match(form,/if \(existingProject\) await writeOps\(\[\{\s*op: "update", projectId: existingProject.id, name: existingProject.name,\s*patch: \{ plan: draft.plan, summary: draft.summary, secrecy \}/);
+ assert.match(source,/const reviewTarget = planningSelection\?\.scope === creationKey/);
 });

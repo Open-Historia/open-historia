@@ -206,6 +206,7 @@ import {
   worldProjectGate,
 } from "../../runtime/projectEngine.js";
 import { publicProjectOutcomes } from "../../runtime/projectDisclosure.js";
+import { buildProjectPlanRequest, reviewProjectPlanCandidate } from "./projectPlanReview.js";
 import { settleProjectTerritoryWorld } from "../../runtime/projectTerritorySettlement.js";
 import { filterBoundLedgerUpdatesToKeptEvents, keepWarRecordsBeyondEvents } from "./ledgerEventBinding.js";
 import { giveSegmentEventIds, pinLedgersToEvents } from "./ledgerPins.js";
@@ -13347,18 +13348,26 @@ export const assessTreasuryOpening = ({ expectedOwner, expectedScope, signal } =
 // The plan for a project the player has named: { name, summary, kind, secrecy,
 // tags, focus, plan, owner } with `plan` bounded to the country's means
 // (projectEngine.js boundPlanForOwner). Throws when no usable plan came back.
-export const planProject = async ({ name = "", goal = "", signal = null } = {}) => {
+export const planProject = async ({ name = "", goal = "", previousDraft = null, revision = "", signal = null } = {}) => {
   const wanted = normalizeString(name);
   if (!wanted) throw new Error("Give the project a name.");
   if (isSimulationBusy()) throw new Error("A turn is being resolved: plan the project once it has landed.");
+  const campaign = activeCampaignId(), gameUrl = String(JSON_URLS.game || "");
+  const assertScope = () => {
+    assertCampaignUnchanged(campaign, activeCampaignId(), "Project plan");
+    if (String(JSON_URLS.game || "") !== gameUrl) throw new Error("The campaign changed while planning.");
+  };
   const bundle = await readGameStateBundle({ force: true });
+  assertScope();
   const world = normalizeWorldState(bundle.world);
   const owner = projectsHost(bundle.game);
   const statDefinition = await loadStatSheetDefinition();
   const variables = await buildTemplateVariables(bundle, { taskKey: "projectPlan" });
+  assertScope();
   const { payload } = await runJsonTask("projectPlan", {
     signal,
-    userMessage: `Plan this project.\nName: ${wanted}\nWhat it is for: ${normalizeString(goal) || "as its name says"}`,
+    userMessage: buildProjectPlanRequest({ name: wanted, goal, previousDraft, revision }),
+    systemPromptSuffix: "Prioritize the government's requested objective and the relevant assessed scenario metrics. Do not pad the plan with unrelated gains. Describe the undertaking and any unmet objective honestly; the effect rows, not numerical promises in prose, specify the mechanical benefits. If an exact target is unrealistic or unsupported, explain the limitation instead of promising it. Use annual GDP growth points for native growth, not a duplicate monthly display (annual rate = ((1 + monthly rate/100)^12 - 1) * 100). On revision preserve unaffected objectives and follow the newest requested change.",
     variables: {
       ...variables,
       projectPlanRules: PROJECT_PLAN_RULES,
@@ -13366,18 +13375,23 @@ export const planProject = async ({ name = "", goal = "", signal = null } = {}) 
       projectsSummary: buildProjectsSummaryText(world, bundle.game, { compact: true }),
     },
     validatePayload: (candidate) => {
-      const targetIssue = projectStatTargetIssue(candidate, statDefinition);
-      if (targetIssue) return targetIssue;
       try {
-        return acceptProjectPlanInWorld({ ...candidate, benefitVersion: PROJECT_BENEFIT_VERSION }, world, owner, statDefinition)
-          ? "" : "durationDays and monthlyCost are required.";
+        reviewProjectPlanCandidate(candidate, { world, owner, statDefinition });
+        return "";
       } catch (error) {
         return normalizeString(error?.message || error);
       }
     },
   });
-  const plan = acceptProjectPlanInWorld({ ...payload, benefitVersion: PROJECT_BENEFIT_VERSION }, world, owner, statDefinition);
-  if (!plan) throw new Error("The plan came back without its days and its cost.");
+  assertScope();
+  const current = await readGameStateBundle({ force: true });
+  assertScope();
+  if (isSimulationBusy() || projectsHost(current.game) !== owner
+    || normalizeString(current.game?.gameDate) !== normalizeString(bundle.game?.gameDate)
+    || Number(current.game?.round) !== Number(bundle.game?.round)) {
+    throw new Error("The campaign advanced while planning. Review a new plan before starting.");
+  }
+  const plan = reviewProjectPlanCandidate(payload, { world, owner, statDefinition });
   const focus = payload?.focus && Number.isFinite(Number(payload.focus.lng)) && Number.isFinite(Number(payload.focus.lat))
     ? { lng: Number(payload.focus.lng), lat: Number(payload.focus.lat) }
     : null;
@@ -13390,6 +13404,7 @@ export const planProject = async ({ name = "", goal = "", signal = null } = {}) 
     ...(focus ? { focus } : {}),
     plan: { ...plan, plannedAt: normalizeString(bundle.game?.gameDate) },
     owner,
+    plannedRound: Number(bundle.game?.round) || 0,
   };
 };
 

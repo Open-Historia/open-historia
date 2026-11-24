@@ -219,7 +219,8 @@ export const seatProjectOps = (ops, { board = [], world = {}, country = "", mint
         refuse("story");
         continue;
       }
-      out.push({ op: "update", ...target, patch: { ...(funding ? { funding } : {}), ...(secrecy ? { secrecy } : {}), ...(plan ? { plan } : {}) } });
+      out.push({ op: "update", ...target, patch: { ...(funding ? { funding } : {}), ...(secrecy ? { secrecy } : {}), ...(plan ? { plan } : {}),
+        ...(plan?.plannedAt && typeof patch.summary === "string" ? { summary: patch.summary.slice(0, 1200) } : {}) } });
       continue;
     }
     if (op === "cancel") {
