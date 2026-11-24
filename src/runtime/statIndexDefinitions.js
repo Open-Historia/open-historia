@@ -35,6 +35,12 @@ export const NATIONAL_NATIVE_METRICS = Object.freeze({
   internalSecurity: Object.freeze({ path: Object.freeze(["indices", "internalSecurity"]), kind: "index", minimum: 0, maximum: 100 }),
 });
 
+// Optional native readings requested only by explicit presentation bindings.
+// GDP/population/fiscal ratios retain their existing backend authority.
+export const CUSTOM_NATIVE_ADDITIONAL_METRIC_KEYS = Object.freeze(
+  Object.keys(NATIONAL_NATIVE_METRICS).filter(key => !["gdp", "gdpPerCapita", "totalPopulation", "publicDebt", "budgetBalance"].includes(key)),
+);
+export const CUSTOM_NATIVE_OPTIONAL_METRIC_KEYS = Object.freeze([...CUSTOM_NATIVE_ADDITIONAL_METRIC_KEYS, "publicDebt", "budgetBalance"]);
 export const DEFAULT_STAT_INDEX_ROWS = Object.freeze([
   Object.freeze({ key: "sovereignty", label: "Sovereignty", kind: "index", icon: "⚑", color: "#f97316", description: "Practical political sovereignty and freedom of action." }),
   Object.freeze({ key: "foodAutonomy", label: "Food autonomy", kind: "index", icon: "🌾", color: "#22c55e", description: "Ability to meet food needs without vulnerable external supply." }),

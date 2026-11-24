@@ -2,7 +2,7 @@ import { normalizeCapitalMap, mergeCapitalMap } from "./capitalSeats.js";
 import { astronomicalYear, compareGameDates, isGameDate, parseGameDate } from "./gameDates.js";
 import { STATS_BACKEND_FIELD, statsBackendPatch } from "./statsBackend.js";
 import { normalizeMilitaryStats } from "./militaryStats.js";
-import { DEFAULT_STAT_INDEX_KEYS, DEFAULT_STAT_INDEX_ROWS, MAX_STAT_INDICES, STAT_INDEX_KEY_PATTERN } from "./statIndexDefinitions.js";
+import { CUSTOM_NATIVE_OPTIONAL_METRIC_KEYS, DEFAULT_STAT_INDEX_KEYS, DEFAULT_STAT_INDEX_ROWS, MAX_STAT_INDICES, STAT_INDEX_KEY_PATTERN } from "./statIndexDefinitions.js";
 import { normalizeStatSourceReconciliations } from "./statsSourceReconciliationRecord.js";
 
 /*! Open Historia — native persistent country statistics and economic aggregation. */
@@ -399,6 +399,10 @@ export const normalizeCountryStatContinuity = (value) => {
   if (customStatFingerprint) out.customStatFingerprint = customStatFingerprint;
   if (Array.isArray(value.customStatEvidenceIds)) {
     out.customStatEvidenceIds = [...new Set(value.customStatEvidenceIds.map((id) => clean(id).slice(0, 160)).filter(Boolean))].slice(-96);
+  }
+  if (Array.isArray(value.customNativeAssessmentKeys)) {
+    const keys = [...new Set(value.customNativeAssessmentKeys.filter(key => CUSTOM_NATIVE_OPTIONAL_METRIC_KEYS.includes(key)))].sort();
+    if (keys.length) out.customNativeAssessmentKeys = keys;
   }
   if (territorialFingerprint) out.territorialFingerprint = territorialFingerprint;
   if (Number.isInteger(populationCalibrationVersion) && populationCalibrationVersion > 0) {

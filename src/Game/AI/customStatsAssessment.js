@@ -1,5 +1,6 @@
 /*! Open Historia - scoped custom Stats assessment authority. AGPL-3.0-or-later. */
-import { flattenStatSheetRows, normalizeCustomStatValues, readCustomStatNumber, statSheetKeys } from "../../runtime/statIndexDefinitions.js";
+import { CUSTOM_NATIVE_ADDITIONAL_METRIC_KEYS, CUSTOM_NATIVE_OPTIONAL_METRIC_KEYS, DEFAULT_STAT_INDEX_KEYS, MAX_STAT_INDICES, NATIONAL_NATIVE_METRICS, flattenStatSheetRows, normalizeCustomStatValues, readCustomStatNumber, statSheetKeys } from "../../runtime/statIndexDefinitions.js";
+import { resolveNationalStatReading } from "../../runtime/statsMetricBindings.js";
 import { STATS_BACKEND_BOUNDS, STATS_BACKEND_KEYS, statsBackendFieldsOf, statsBackendPatch } from "../../runtime/statsBackend.js";
 import { initialStatsBackendCalibrationError } from "../../runtime/statsBackendCalibration.js";
 
@@ -15,25 +16,64 @@ export const buildCustomStatsAssessment = ({ previous, definition, decision, fun
   // Nonmonetary project funding does not override an explicit creator choice
   // to display a native monetary metric; no inference from labels or prose.
   const bound = new Set(flattenStatSheetRows(definition).map(row => row.nativeMetric));
-  const needsGdp = !nonmonetary || ["gdp", "gdpPerCapita", "publicDebt", "budgetBalance"].some(key => bound.has(key));
+  const needsGdp = !nonmonetary || ["gdp", "gdpPerCapita", "gdpGrowth", "publicDebt", "budgetBalance"].some(key => bound.has(key));
   const nativeRequired = needsGdp ? ["population", "gdp"] : ["population"];
   const requiredBackendKeys = nativeRequired.filter(key => !Object.hasOwn(previousBackend, key));
   const refresh = ["changed-canonical-evidence", "authorized-hard-audit"].includes(decision?.reason);
   // A nonmonetary scenario does not need an invented dollar economy. Its
   // existing assessed monetary fields may still be updated on actual evidence.
   const applicable = needsGdp ? STATS_BACKEND_KEYS : STATS_BACKEND_KEYS.filter(key => key === "population" || Object.hasOwn(previousBackend, key));
-  const backendKeys = requiredBackendKeys.length ? applicable.filter(key => !Object.hasOwn(previousBackend, key)) : refresh ? applicable : [];
+  const backendKeys = requiredBackendKeys.length ? applicable.filter(key => !Object.hasOwn(previousBackend, key)) : refresh ? [...applicable] : [];
   const customKeys = refresh ? statSheetKeys(definition) : requiredCustomKeys;
+  const attempted = new Set(previous?.continuity?.customNativeAssessmentKeys ?? []);
+  const boundRows = flattenStatSheetRows(definition).filter(row => CUSTOM_NATIVE_OPTIONAL_METRIC_KEYS.includes(row.nativeMetric));
+  const blocked = new Set(boundRows.filter(row => resolveNationalStatReading(row, previous).status === "review-required").map(row => row.nativeMetric));
+  const optional = [...new Set(boundRows.map(row => row.nativeMetric))].filter(key => !blocked.has(key));
+  const priorIndexKeys = previous?.indexKeys ?? DEFAULT_STAT_INDEX_KEYS;
+  const availableIndexKeys = [...priorIndexKeys];
+  const previousNativeReadings = {};
+  const nativeReadingKeys = [];
+  const optionalAttemptKeys = [];
+  for (const key of optional) {
+    const metric = NATIONAL_NATIVE_METRICS[key];
+    const current = metric.path.reduce((node, part) => node?.[part], previous);
+    const known = typeof current === "number" && Number.isFinite(current);
+    if (known) previousNativeReadings[key] = current;
+    const repair = !known && !attempted.has(key);
+    const mayAssess = repair || (refresh && (!requiredBackendKeys.length || !known));
+    if (!mayAssess) continue;
+    if (metric.path[0] === "indices" && !availableIndexKeys.includes(key)) {
+      // Preserve existing explicit index contracts. Extend only for an explicitly
+      // bound metric, without displacing an existing key or exceeding its cap.
+      if (availableIndexKeys.length >= MAX_STAT_INDICES || availableIndexKeys.some(other => other.toLowerCase() === key.toLowerCase())) continue;
+      availableIndexKeys.push(key);
+    }
+    if (CUSTOM_NATIVE_ADDITIONAL_METRIC_KEYS.includes(key)) nativeReadingKeys.push(key);
+    else if (!backendKeys.includes(key)) backendKeys.push(key);
+    if (!known) optionalAttemptKeys.push(key);
+  }
   return {
     previousValues, previousBackend, customKeys, requiredCustomKeys, backendKeys, requiredBackendKeys,
-    needsStats: Boolean(customKeys.length || backendKeys.length),
+    previousNativeReadings, nativeReadingKeys, optionalAttemptKeys, priorIndexKeys,
+    needsStats: Boolean(customKeys.length || backendKeys.length || nativeReadingKeys.length),
   };
+};
+
+// Record assessment coverage, never manufacture a value for an omitted optional
+// reading. Only called by the native writer after the assessment is accepted.
+export const customNativeAssessmentContinuity = (plan, previous) => {
+  if (!plan.optionalAttemptKeys?.length) return {};
+  return { customNativeAssessmentKeys: [...new Set([...(previous?.continuity?.customNativeAssessmentKeys ?? []), ...plan.optionalAttemptKeys])].sort() };
 };
 
 export const describeCustomStatsAssessment = plan => [
   "STAT ASSESSMENT AUTHORITY (native contract; omitted values remain unchanged):",
   "Independent custom fields allowed: " + (plan.customKeys.join(", ") || "none") + ". Required missing: " + (plan.requiredCustomKeys.join(", ") || "none") + ".",
   "Hidden backend fields allowed: " + (plan.backendKeys.join(", ") || "none") + ". Required missing: " + (plan.requiredBackendKeys.join(", ") || "none") + ".",
+  ...(plan.nativeReadingKeys?.length ? [
+    "Optional nativeReadings keys: " + plan.nativeReadingKeys.join(", ") + ". Use these canonical metric IDs, not presentation aliases. Known values: " + JSON.stringify(plan.previousNativeReadings),
+    "Only supply evidence-supported native readings. Growth rates are annual percentages. Omission leaves an unknown field unknown; zero means a real assessed zero.",
+  ] : []),
   "Fill required missing readings; otherwise return only materially changed authorized fields supported by new evidence. Do not repeat old values to fill a sheet.",
 ].join("\n");
 
@@ -44,12 +84,13 @@ export const readCustomStatsAssessment = (payload, plan, definition, {
 } = {}) => {
   const fail = error => ({ error, patch: null });
   if (!record(payload)) return fail("Stats assessment must be an object.");
-  const rootKeys = ["customStats", "backend", ...(allowIntelligence ? ["intelligenceService"] : [])];
+  const rootKeys = ["customStats", "backend", "nativeReadings", ...(allowIntelligence ? ["intelligenceService"] : [])];
   const unknown = Object.keys(payload).filter(key => !rootKeys.includes(key));
   if (unknown.length) return fail("Unexpected Stats assessment field(s): " + unknown.join(", "));
   for (const [key, allowed, required] of [
     ["customStats", plan.customKeys, plan.requiredCustomKeys],
     ["backend", plan.backendKeys, plan.requiredBackendKeys],
+    ["nativeReadings", plan.nativeReadingKeys ?? [], []],
   ]) {
     const raw = payload[key];
     if (raw !== undefined && !allowed.length) return fail(key + " is not authorized for this assessment.");
@@ -91,5 +132,20 @@ export const readCustomStatsAssessment = (payload, plan, definition, {
   const changedCustom = Object.fromEntries(Object.entries(custom).filter(([key, value]) => plan.previousValues[key] !== value));
   const changedBackend = Object.fromEntries(Object.entries(proposed).filter(([key, value]) => prior[key] !== (key === "population" ? Math.round(value) : value)
     || key === "gdp" && Object.hasOwn(proposed, "population") && Math.round(proposed.population) !== prior.population));
-  return { error: "", patch: { ...(Object.keys(changedCustom).length ? { customStats: changedCustom } : {}), ...statsBackendPatch(changedBackend, { partial: true }) } };
+  const patch = { ...(Object.keys(changedCustom).length ? { customStats: changedCustom } : {}), ...statsBackendPatch(changedBackend, { partial: true }) };
+  const indexKeys = [...(plan.priorIndexKeys ?? DEFAULT_STAT_INDEX_KEYS)];
+  for (const [key, raw] of Object.entries(payload.nativeReadings ?? {})) {
+    const metric = NATIONAL_NATIVE_METRICS[key];
+    const n = readCustomStatNumber(raw);
+    if (!metric || !CUSTOM_NATIVE_ADDITIONAL_METRIC_KEYS.includes(key) || n === null || n < metric.minimum || n > metric.maximum) return fail("nativeReadings." + key + " is outside its native numeric range.");
+    const value = metric.kind === "index" ? Math.round(n) : key === "annualPopulationGrowth" ? Math.round(n * 10000) / 10000 : n;
+    if (plan.previousNativeReadings?.[key] === value) continue;
+    const [root, field] = metric.path;
+    if (field) patch[root] = { ...(patch[root] ?? {}), [field]: value };
+    else patch[root] = value;
+    if (root === "indices" && !indexKeys.includes(key)) indexKeys.push(key);
+  }
+  if (indexKeys.length > MAX_STAT_INDICES) return fail("Native index contract capacity exceeded.");
+  if (indexKeys.length !== (plan.priorIndexKeys ?? DEFAULT_STAT_INDEX_KEYS).length) patch.indexKeys = indexKeys;
+  return { error: "", patch };
 };

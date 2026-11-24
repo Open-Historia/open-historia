@@ -270,7 +270,7 @@ export const statsRefreshRequest = ({ date = "", rules = "", countries = [], she
         "A standard update may contain stability, scenario indices, population.total or population.annualGrowthRate, economy.gdp/gdpGrowth/inflation/unemployment/publicDebt/budgetBalance, and a complete GDP sector breakdown. Return only fields that changed; do not add other fields.",
       ].filter(Boolean).join("\n"),
     scoped ? "Include each assessed country, including an empty country update if no figure changed. Complete required missing readings. Write each country's name exactly as it is given." : custom ? "Include a country only when one of its figures changed, and only the figures that changed. Write each country's name exactly as it is given." : "Include each assessed country, even if its figures need no change (a country-only update). Write each country's name exactly as it is given.",
-    ...(scoped ? ["The illustrative empty update is valid ONLY for a country with no required missing fields and no changed figures. Use customStats and backend objects for the fields each country actually authorizes."] : []),
+    ...(scoped ? ["The illustrative empty update is valid ONLY for a country with no required missing fields and no changed figures. Use customStats, backend and optional nativeReadings objects only for the fields each country actually authorizes."] : []),
     "Return exactly one JSON object and nothing else:",
     example,
   ].join("\n\n");

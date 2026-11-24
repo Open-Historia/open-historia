@@ -42,7 +42,7 @@ import { compactStatSheet, describeStatsRefreshEvidence, deviceStorage, lastStat
 import { MILITARY_BATCH_MOST, militaryRatingRequest, militaryTargets, nextRatingBatch, ratedFigures, ratedScaleOf, readMilitaryRatings, waitForRating, wantsRating } from "./militaryRating.js";
 import { peopleFor } from "../../runtime/militaryPower.js";
 import { populationFigureOf } from "../../runtime/populationFigure.js";
-import { buildCustomStatsAssessment, describeCustomStatsAssessment, readCustomStatsAssessment } from "./customStatsAssessment.js";
+import { buildCustomStatsAssessment, customNativeAssessmentContinuity, describeCustomStatsAssessment, readCustomStatsAssessment } from "./customStatsAssessment.js";
 import { statsDoctrineForTask } from "../../runtime/statsDoctrine.js";
 import {
   createApplicationReceipt,
@@ -14682,7 +14682,7 @@ export const refreshStaleStatSheets = ({ reason = "after a time skip" } = {}) =>
             logDebugEvent("turn", `Background Stats refresh for ${name} withheld an invalid assessment: ${reading.error}`);
             continue;
           }
-          continuity = { assessedDate: currentDate, assessedRound: round, customStatFingerprint: evidence.fingerprint, customStatEvidenceIds: evidence.evidenceIds };
+          continuity = { assessedDate: currentDate, assessedRound: round, customStatFingerprint: evidence.fingerprint, customStatEvidenceIds: evidence.evidenceIds, ...customNativeAssessmentContinuity(assessment, previous) };
           assessmentPatch = reading.patch;
           sheet = mergeCountryStatPatch(previous, assessmentPatch, { continuity });
           if (!isCompleteCustomCountryStatSheet(sheet, keys) || !hasConflictStatsBackend(sheet, projectFundingMode(latestWorld))) continue;
@@ -15055,6 +15055,7 @@ Reassess existing values only as a response to newly changed canonical evidence.
   if (reading.error) throw new Error(reading.error);
   // Rating-only calls never touch Stats continuity or numeric state.
   if (!assessment.needsStats) return previous;
+  Object.assign(continuity, customNativeAssessmentContinuity(assessment, previous));
   const sheet = mergeCountryStatPatch(previous, reading.patch, { continuity });
   if (!isCompleteCustomCountryStatSheet(sheet, requiredKeys) || !hasConflictStatsBackend(sheet, projectFundingMode(worldAtStart))) {
     throw new Error("The authorized Stats assessment did not complete the required baseline.");

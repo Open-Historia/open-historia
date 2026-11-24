@@ -1,6 +1,7 @@
 import { DEMAND_CHECK_OUTCOMES } from "../../runtime/demandCheck.js";
 import { MAX_SEMANTIC_DAY_ONE_FACTS } from "../../runtime/scenarioPrehistory.js";
 import { STATS_BACKEND_BOUNDS, STATS_BACKEND_FIELD, STATS_BACKEND_KEYS } from "../../runtime/statsBackend.js";
+import { CUSTOM_NATIVE_ADDITIONAL_METRIC_KEYS, NATIONAL_NATIVE_METRICS } from "../../runtime/statIndexDefinitions.js";
 import { BUDGET_BALANCE_DEFINITION, PUBLIC_DEBT_DEFINITION } from "../../runtime/statsDoctrine.js";
 import { EVENT_TAG_ENUM, MAX_EVENT_TAGS } from "../../runtime/eventTags.js";
 import { PROCESS_STORYLINE_KINDS, STORYLINE_KINDS } from "../../runtime/storylineKinds.js";
@@ -3215,6 +3216,11 @@ export const COUNTRY_STAT_GENERATION_SCHEMA = {
       maxProperties: 12,
       additionalProperties: percentageSchema("A scenario-defined strategic index value (0-100)."),
     },
+    population: {
+      type: "object",
+      properties: { annualGrowthRate: statNumberSchema("Optional evidence-supported annual net population change in percent, including migration.", { minimum: -20, maximum: 20 }) },
+      additionalProperties: false,
+    },
     populationCalibration: {
       type: "object",
       description:
@@ -4638,6 +4644,11 @@ export const getGameplayToolForCustomStatSheet = (taskKey, rows, { custom = fals
     };
     field("customStats", customProperties, assessment.requiredCustomKeys, "Only authorized independent values: fill required missing readings; otherwise changed values only.");
     field(STATS_BACKEND_FIELD, backendProperties, assessment.requiredBackendKeys, "Only authorized native backend fields. Required fields complete an absent baseline; optional fields are supported changes, never a second independent ledger.");
+    const nativeProperties = Object.fromEntries(CUSTOM_NATIVE_ADDITIONAL_METRIC_KEYS.filter(key => assessment.nativeReadingKeys?.includes(key)).map(key => {
+      const metric = NATIONAL_NATIVE_METRICS[key];
+      return [key, { type: "number", minimum: metric.minimum, maximum: metric.maximum, description: metric.label ?? key }];
+    }));
+    field("nativeReadings", nativeProperties, [], "Optional evidence-supported native metrics. Omit an unsupported reading; do not invent zero.");
     return {
       ...tool,
       description: "Submit the authorized scenario Stats assessment patch. Preserve every omitted canonical reading.",
