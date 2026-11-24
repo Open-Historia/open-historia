@@ -481,12 +481,18 @@ test("G4B1: restricted proceeds remain usable without unrestricted cash", () => 
   assert.equal(r.projectCharges.reduce((n, row) => n + row.paidMinor, 0), 100);
 });
 
-test("G4B1: ordinary expenditure is reserved first; unresolved ordinary shortfall refuses the whole turn", () => {
+test("G4B2: ordinary expenditure is reserved first; unmet ordinary obligations become arrears", () => {
   const start = normalizeWorldState({ ...economic(), projects: [project("roads", "France", 30)],
     nationalTreasury: treasury([account("France", { liquidCashMinor: 0,
       monthlyCashFlows: { revenueMinor: 30, ordinaryExpenditureMinor: 60 } })]) });
   const before = structuredClone(start);
-  assert.throws(() => run(start, "1912-01-01", "1912-01-02"), /Treasury:.*ordinary expenditure.*1912-01-02/i);
+  const next = run(start, "1912-01-01", "1912-01-02");
+  const r = next.nationalTreasury.settlement.receipts[0];
+  assert.equal(r.ordinaryDueMinor, 2);
+  assert.equal(r.ordinaryExpenditureMinor, 1);
+  assert.equal(r.closingOrdinaryArrearsMinor, 1);
+  assert.equal(r.closingCashMinor, 0);
+  assert.equal(next.projects[0].spent, 0);
   assert.deepEqual(start, before);
 });
 
@@ -549,6 +555,17 @@ test("G4B1: debt service receives exact cash cents after ordinary expenses, leav
   assert.equal(loan.arrearsPrincipalMinor, 100000);
   assert.equal(loan.remainingMinor, 100000);
   assert.deepEqual(normalizeWorldState(JSON.parse(JSON.stringify(next))).nationalTreasury, next.nationalTreasury);
+  const short = run(next, "1912-02-01", "1912-02-02");
+  const s = short.nationalTreasury.settlement.receipts[1];
+  assert.equal(s.ordinaryDueMinor, 1);
+  assert.equal(s.ordinaryExpenditureMinor, 0);
+  assert.equal(s.closingOrdinaryArrearsMinor, 1);
+  assert.equal(s.debtServiceMinor, 0);
+  assert.equal(s.ordinaryProjectMinor, 0);
+  assert.equal(short.projectFinance.receipts.filter(row => row.type === "service").length, 1);
+  const [unpaid] = projectFinanceSnapshot(short.projectFinance, "1912-02-02");
+  assert.equal(unpaid.arrearsPrincipalMinor, 100000);
+  assert.ok(unpaid.arrearsInterestMinor >= loan.arrearsInterestMinor);
 });
 
 test("G4B1: loan-only payments preserve fractional ordinary carry without minting a cash debit", () => {
@@ -605,4 +622,153 @@ test("G4B1: forecast and accepted tick agree under cash starvation, with no cash
   assert.equal(estimateProjectFinish(start.projects[0], { world: start, projects: start.projects,
     host: "France", date: period.fromDate }), "");
   assert.deepEqual(start, before);
+});
+
+test("G4B2: ordinary shortfall advances without imaginary payment, then revenue clears arrears before Projects", () => {
+  const start = normalizeWorldState({ ...economic(), projects: [project("roads", "France", 30)],
+    nationalTreasury: treasury([account("France", { liquidCashMinor: 0,
+      monthlyCashFlows: { revenueMinor: 30, ordinaryExpenditureMinor: 90 } })]) });
+  start.nationalTreasury = appendNationalTreasuryRateAmendment(start.nationalTreasury, {
+    owner: "France", effectiveDate: "1912-01-04", sourceEventId: "fixture:recovery",
+    monthlyCashFlows: { revenueMinor: 120, ordinaryExpenditureMinor: 30 },
+  }, { gameDate: "1912-01-01", authorize: () => true });
+  const before = structuredClone(start);
+  const first = run(start, "1912-01-01", "1912-01-03");
+  const r = first.nationalTreasury.settlement.receipts[0];
+  assert.equal(r.ordinaryDueMinor, 6);
+  assert.equal(r.ordinaryExpenditureMinor, 2);
+  assert.equal(r.openingOrdinaryArrearsMinor, 0);
+  assert.equal(r.closingOrdinaryArrearsMinor, 4);
+  assert.equal(r.closingCashMinor, 0);
+  assert.equal(r.ordinaryProjectMinor, 0);
+  assert.equal(first.projects[0].spent, 0);
+  const second = run(normalizeWorldState(JSON.parse(JSON.stringify(first))), "1912-01-03", "1912-01-05");
+  const s = second.nationalTreasury.settlement.receipts[1];
+  assert.equal(s.openingOrdinaryArrearsMinor, 4);
+  assert.equal(s.ordinaryDueMinor, 2);
+  assert.equal(s.ordinaryExpenditureMinor, 6);
+  assert.equal(s.closingOrdinaryArrearsMinor, 0);
+  assert.equal(s.ordinaryProjectMinor, 2);
+  assert.equal(s.closingCashMinor, 0);
+  const full = run(start, "1912-01-01", "1912-01-05");
+  assert.deepEqual(full.nationalTreasury.settlement.receipts[0].projectCharges,
+    second.nationalTreasury.settlement.receipts.flatMap(row => row.projectCharges));
+  assert.deepEqual(start, before);
+  assert.deepEqual(normalizeWorldState(JSON.parse(JSON.stringify(second))).nationalTreasury, second.nationalTreasury);
+});
+
+test("G4B2: preserve a real V1-shaped receipt and activate V2 only at the accepted next boundary", () => {
+  const legacy = treasury();
+  const old = {
+    id: JSON.stringify(["national-cash-v1", "scenario", "synthetic:France", "1912-01-01", "1912-01-02"]),
+    owner: "France", fromDate: "1912-01-01", toDate: "1912-01-02",
+    projectCharges: [], serviceCharges: [], revenueMinor: 3, ordinaryExpenditureMinor: 1,
+    ordinaryProjectMinor: 0, debtServiceMinor: 0, closingCashMinor: 302,
+    revenueCarry: 11, expenditureCarry: 3,
+  };
+  legacy.settlement.receipts.push(old);
+  const base = normalizeWorldState({ ...economic(), projects: [], nationalTreasury: legacy });
+  assert.deepEqual(base.nationalTreasury, legacy);
+  const before = structuredClone(base);
+  const next = run(base, "1912-01-02", "1912-01-03");
+  const journal = next.nationalTreasury.settlement;
+  assert.equal(journal.version, 2);
+  assert.equal(journal.ordinaryArrearsSince, "1912-01-02");
+  assert.deepEqual(journal.receipts[0], old);
+  assert.equal(JSON.stringify(journal.receipts[0]), JSON.stringify(old));
+  assert.equal(JSON.parse(journal.receipts[1].id)[0], "national-cash-v2");
+  assert.equal(journal.receipts[1].openingOrdinaryArrearsMinor, 0);
+  assert.equal(journal.receipts[1].ordinaryDueMinor, 1);
+  assert.equal(journal.receipts[1].closingOrdinaryArrearsMinor, 0);
+  assert.deepEqual(base, before);
+  assert.deepEqual(normalizeWorldState(JSON.parse(JSON.stringify(next))).nationalTreasury, next.nationalTreasury);
+  for (const mutate of [
+    j => {j.ordinaryArrearsSince = "1912-01-01";},
+    j => {j.ordinaryArrearsSince = "1912-01-03";},
+    j => {j.receipts[0].ordinaryDueMinor = 1;},
+    j => {j.receipts[1].id = old.id;},
+    j => {delete j.receipts[1].closingOrdinaryArrearsMinor;},
+    j => {j.receipts[1].ordinaryDueMinor += 1;},
+    j => {j.receipts[1].closingOrdinaryArrearsMinor += 1;},
+    j => {j.receipts[1].openingOrdinaryArrearsMinor += 1;},
+  ]) {
+    const bad = structuredClone(next);
+    mutate(bad.nationalTreasury.settlement);
+    assert.throws(() => normalizeWorldState(bad), /Treasury:/);
+  }
+  const badLegacy = structuredClone(base);
+  badLegacy.nationalTreasury.accounts[0].liquidCashMinor = 0;
+  badLegacy.nationalTreasury.accounts[0].monthlyCashFlows = { revenueMinor: 0, ordinaryExpenditureMinor: 30 };
+  assert.throws(() => normalizeWorldState(badLegacy), /Treasury:.*insufficient/);
+});
+
+test("G4B2: ordinary arrears do not consume earmarked credit or create a second loan liability", () => {
+  const start = normalizeWorldState({ ...economic(), projects: [project("roads", "France", 60)],
+    nationalTreasury: treasury([account("France", { cashAsOfDate: "1912-02-15",
+      liquidCashMinor: 0, monthlyCashFlows: { revenueMinor: 0, ordinaryExpenditureMinor: 300 } })]),
+    projectFinance: funded(), projectFinanceDebt: [{ owner: "France", otherMinor: 0 }] });
+  const next = run(start, "1912-02-15", "1912-02-17");
+  const r = next.nationalTreasury.settlement.receipts[0];
+  assert.equal(r.ordinaryDueMinor, 20);
+  assert.equal(r.ordinaryExpenditureMinor, 0);
+  assert.equal(r.closingOrdinaryArrearsMinor, 20);
+  assert.equal(r.ordinaryProjectMinor, 0);
+  assert.equal(r.debtServiceMinor, 0);
+  assert.equal(r.closingCashMinor, 0);
+  assert.equal(next.projects[0].spent, 1);
+  assert.equal(r.projectCharges.reduce((n, row) => n + row.loanFundedMinor, 0), 100);
+  const [loan] = projectFinanceSnapshot(next.projectFinance, "1912-02-17");
+  assert.equal(loan.remainingMinor, 0, "earmarked proceeds were used");
+  assert.equal(loan.outstandingMinor, 100, "the actual loan liability is unchanged");
+  assert.equal(loan.costAppliedMinor, 100);
+  assert.deepEqual(next.projectFinanceDebt, start.projectFinanceDebt);
+  assert.equal(next.countryStats.France.economy.budgetBalance, start.countryStats.France.economy.budgetBalance);
+});
+
+test("G4B2: exact large arrears remain independently scoped by owner and forecast is pure", () => {
+  const huge = "9007199254740993";
+  const start = normalizeWorldState({ ...economic(["France", "Germany"]), projects: [
+    project("roads", "France", 30), project("rail", "Germany", 30)],
+    nationalTreasury: treasury([
+      account("France", { liquidCashMinor: 0, monthlyCashFlows: { revenueMinor: 0, ordinaryExpenditureMinor: huge } }),
+      account("Germany", { liquidCashMinor: 3000, monthlyCashFlows: { revenueMinor: 30, ordinaryExpenditureMinor: 30 } }),
+    ]) });
+  const before = structuredClone(start);
+  const period = { fromDate: "1912-01-01", toDate: "1912-01-31", host: "France", round: 3 };
+  const forecast = tickProjects({ projects: start.projects, world: start, treasury: start.nationalTreasury, ...period });
+  const result = advanceProjectsInWorld({ baseWorld: start, world: start, ...period });
+  const [f, g] = result.world.nationalTreasury.settlement.receipts;
+  assert.equal(f.closingOrdinaryArrearsMinor, huge);
+  assert.equal(f.ordinaryDueMinor, huge);
+  assert.equal(f.ordinaryExpenditureMinor, 0);
+  assert.equal(f.closingCashMinor, 0);
+  assert.equal(g.closingOrdinaryArrearsMinor, 0);
+  assert.equal(g.ordinaryProjectMinor, 3000);
+  assert.equal(g.closingCashMinor, 0);
+  assert.deepEqual(forecast.outcomes, result.outcomes);
+  assert.deepEqual(start, before);
+  assert.deepEqual(normalizeWorldState(JSON.parse(JSON.stringify(result.world))).nationalTreasury, result.world.nationalTreasury);
+  const poisoned = structuredClone(result.world);
+  poisoned.nationalTreasury.settlement.receipts[1].id = JSON.stringify(["national-cash-v1", "scenario", "synthetic:Germany", period.fromDate, period.toDate]);
+  assert.throws(() => normalizeWorldState(poisoned), /Treasury:/);
+});
+
+test("G4B2: arrears are bounded and cannot be laundered into a zero-cash receipt with discretionary debit", () => {
+  const start = normalizeWorldState({ ...economic(), projects: [],
+    nationalTreasury: treasury([account("France", { liquidCashMinor: 0,
+      monthlyCashFlows: { revenueMinor: 30, ordinaryExpenditureMinor: 60 } })]) });
+  const next = run(start, "1912-01-01", "1912-01-02");
+  const poisoned = structuredClone(next);
+  const r = poisoned.nationalTreasury.settlement.receipts[0];
+  r.ordinaryExpenditureMinor = 0;
+  r.closingOrdinaryArrearsMinor = 2;
+  r.projectCharges.push({ date: "1912-01-02", projectId: "roads", paidMinor: 1, loanFundedMinor: 0 });
+  r.ordinaryProjectMinor = 1;
+  assert.throws(() => normalizeWorldState(poisoned), /Treasury:/);
+  const max = normalizeWorldState({ ...economic(), projects: [],
+    nationalTreasury: treasury([account("France", { liquidCashMinor: 0,
+      monthlyCashFlows: { revenueMinor: 0, ordinaryExpenditureMinor: "999999999999999999999999999999" } })]) });
+  const before = structuredClone(max);
+  assert.throws(() => run(max, "1912-01-01", "1912-03-01"), /Treasury:.*arrears.*bounds/);
+  assert.deepEqual(max, before);
 });

@@ -27,6 +27,11 @@ export const modeledFiscalResult = (receipt) => {
     interestMinor: interest.toString(), principalMinor: principal.toString(),
     modeledNetMinor: net.toString(), cashDeltaMinor: (net + restricted - principal).toString(),
     closingCashMinor: String(receipt.closingCashMinor),
+    ...(Object.hasOwn(receipt, "ordinaryDueMinor") ? {
+      ordinaryDueMinor: String(receipt.ordinaryDueMinor),
+      openingOrdinaryArrearsMinor: String(receipt.openingOrdinaryArrearsMinor),
+      closingOrdinaryArrearsMinor: String(receipt.closingOrdinaryArrearsMinor),
+    } : {}),
   };
 };
 
@@ -50,6 +55,7 @@ export const treasuryFiscalContext = (world, game, options = {}) => {
   return [
     "[Own-government modeled fiscal settlement]",
     "Latest accepted interval only; exact constant-2026 USD cents. Partial coverage, not the national annual budget balance. Project expense includes restricted loan-funded costs; interest is expense, principal is financing. Cash change is distinct from the modeled result. Already settled: do not book these flows again, infer missing fiscal coverage, annualize the result, or rewrite Treasury cash.",
+    ...(Object.hasOwn(result, "ordinaryDueMinor") ? ["Ordinary expenditure is cash paid, including clearance of prior ordinary arrears. Ordinary due is newly incurred this interval. Closing modeled ordinary arrears are unpaid obligations since " + view.ordinaryArrearsSince + ", not N010 loan arrears or assessed total public debt. The modeled result is paid-basis for ordinary expenditure; unpaid obligations are not savings."] : []),
     JSON.stringify(result),
   ].join("\n");
 };

@@ -6,7 +6,8 @@ import { addGameDays, gameDateDayNumber, isCanonicalGameDate } from "./gameDates
 import { normalizeProjectFinance } from "./projectFinance.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 
-export const TREASURY_SETTLEMENT_VERSION = 1;
+const LEGACY_SETTLEMENT_VERSION = 1;
+export const TREASURY_SETTLEMENT_VERSION = 2;
 export const TREASURY_SETTLEMENT_RECEIPT_LIMIT = 65_536;
 export const TREASURY_SETTLEMENT_CHARGE_LIMIT = 8_192;
 export const TREASURY_RATE_AMENDMENT_LIMIT = 4_096;
@@ -55,10 +56,10 @@ const carryOf = (value) => {
 };
 const emptyState = (account) => ({
   asOfDate: account.cashAsOfDate, cash: minor(account.liquidCashMinor),
-  revenueCarry: 0n, expenditureCarry: 0n,
+  revenueCarry: 0n, expenditureCarry: 0n, ordinaryArrears: 0n,
 });
-const receiptId = (account, fromDate, toDate) =>
-  JSON.stringify(["national-cash-v1", account.source.kind, account.source.id, fromDate, toDate]);
+const receiptId = (account, fromDate, toDate, version) =>
+  JSON.stringify([`national-cash-v${version}`, account.source.kind, account.source.id, fromDate, toDate]);
 
 // A rate is a native accepted command, never a replacement opening baseline.
 const normalizeRates = (raw) => {
@@ -162,7 +163,7 @@ const normalizeCharges = (raw, fromDay, toDay, type) => {
 // Single daily ordinary-flow calculation used by the transient payment clock
 // and the independent accepted receipt writer/replay. Carries belong to the
 // account, including across a rate change.
-const ordinaryCashDay = (account, state, schedule, date) => {
+const ordinaryCashDay = (account, state, schedule, date, version) => {
   let rateIndex = state.rateIndex ?? 0;
   if (schedule[rateIndex]?.effectiveDate === date) rateIndex += 1;
   const active = schedule[rateIndex - 1];
@@ -170,29 +171,40 @@ const ordinaryCashDay = (account, state, schedule, date) => {
   const revenueBase = minor(rates.revenueMinor) + state.revenueCarry;
   const expenditureBase = minor(rates.ordinaryExpenditureMinor) + state.expenditureCarry;
   const revenue = revenueBase / DAY_DENOMINATOR;
-  const expenditure = expenditureBase / DAY_DENOMINATOR;
-  return { revenue, expenditure, active,
-    state: { asOfDate: date, rateIndex, cash: state.cash + revenue - expenditure,
+  const due = expenditureBase / DAY_DENOMINATOR;
+  const cash = state.cash + revenue;
+  const obligation = state.ordinaryArrears + due;
+  // V1 history retains its original full-payment/no-overdraft rule.
+  // V2 pays existing and newly incurred ordinary obligations before any
+  // unrestricted discretionary charge. Unpaid amounts are not cash or N010 debt.
+  const expenditure = version === LEGACY_SETTLEMENT_VERSION ? due
+    : cash < obligation ? cash : obligation;
+  const ordinaryArrears = version === LEGACY_SETTLEMENT_VERSION ? 0n : obligation - expenditure;
+  if (ordinaryArrears < 0n || ordinaryArrears > MAX_MINOR) fail("ordinary arrears outside supported bounds");
+  return { revenue, expenditure, due, active,
+    state: { asOfDate: date, rateIndex, cash: cash - expenditure, ordinaryArrears,
       revenueCarry: revenueBase % DAY_DENOMINATOR, expenditureCarry: expenditureBase % DAY_DENOMINATOR } };
 };
 
 // Shared deterministic calculation for BOTH accepted writes and save replay.
 // No period-total approximation: a positive closing balance cannot excuse a
 // transient cash overdraft at any earlier day of the interval.
-const simulateCashDays = (account, state, { fromDate, toDate, projectCharges, serviceCharges }, schedule) => {
+const simulateCashDays = (account, state, { fromDate, toDate, projectCharges, serviceCharges }, schedule, version) => {
   const days = dateOf(toDate) - dateOf(fromDate);
   if (days < 1 || days > 366) fail("unsupported or overlapping fiscal period");
   let current = state;
   const rateAmendmentIds = [];
-  let revenue = 0n, expenditure = 0n, project = 0n, service = 0n;
+  let revenue = 0n, expenditure = 0n, ordinaryDue = 0n, project = 0n, service = 0n;
+  const openingOrdinaryArrears = state.ordinaryArrears;
   let pi = 0, si = 0;
   for (let i = 1; i <= days; i += 1) {
     const date = addGameDays(fromDate, i);
-    const day = ordinaryCashDay(account, current, schedule, date);
+    const day = ordinaryCashDay(account, current, schedule, date, version);
     if (day.active && (i === 1 || day.state.rateIndex !== (current.rateIndex ?? 0))) rateAmendmentIds.push(day.active.id);
     current = day.state;
     revenue += day.revenue;
     expenditure += day.expenditure;
+    ordinaryDue += day.due;
     while (pi < projectCharges.length && projectCharges[pi].date === date) {
       const charge = projectCharges[pi];
       const ordinary = minor(charge.paidMinor) - minor(charge.loanFundedMinor);
@@ -212,24 +224,32 @@ const simulateCashDays = (account, state, { fromDate, toDate, projectCharges, se
   }
   if (pi !== projectCharges.length || si !== serviceCharges.length) fail("unsettled dated charges");
   return {
-    revenue, expenditure, project, service, cash: current.cash,
+    revenue, expenditure, ordinaryDue, openingOrdinaryArrears, project, service, cash: current.cash,
     revenueCarry: current.revenueCarry, expenditureCarry: current.expenditureCarry, rateAmendmentIds,
     state: current,
   };
 };
 
+const ordinaryArrearsFields = (computed, version) => version === LEGACY_SETTLEMENT_VERSION ? {} : ({
+  ordinaryDueMinor: minorOut(computed.ordinaryDue),
+  openingOrdinaryArrearsMinor: minorOut(computed.openingOrdinaryArrears),
+  closingOrdinaryArrearsMinor: minorOut(computed.state.ordinaryArrears),
+});
+
 // One exact interval on a single canonical account. Revenue is credited at
 // day start; ordinary spending, Projects and loan service are then charged.
 // No negative intraday cash is allowed, even if later days could refill it.
-const replayPeriod = (account, state, receipt, schedule) => {
+const replayPeriod = (account, state, receipt, schedule, version) => {
   exactKeys(receipt, [
     "id", "owner", "fromDate", "toDate", "projectCharges", "serviceCharges",
     "revenueMinor", "ordinaryExpenditureMinor", "ordinaryProjectMinor",
     "debtServiceMinor", "closingCashMinor", "revenueCarry", "expenditureCarry",
+    ...(version === TREASURY_SETTLEMENT_VERSION
+      ? ["ordinaryDueMinor", "openingOrdinaryArrearsMinor", "closingOrdinaryArrearsMinor"] : []),
   ], ["rateAmendmentIds"]);
   const fromDay = dateOf(receipt.fromDate), toDay = dateOf(receipt.toDate);
   if (receipt.owner !== account.owner || receipt.fromDate !== state.asOfDate
-    || receipt.id !== receiptId(account, receipt.fromDate, receipt.toDate)) {
+    || receipt.id !== receiptId(account, receipt.fromDate, receipt.toDate, version)) {
     fail("settlement owner, period or identity conflicts with its baseline");
   }
   const days = toDay - fromDay;
@@ -238,7 +258,11 @@ const replayPeriod = (account, state, receipt, schedule) => {
   const serviceCharges = normalizeCharges(receipt.serviceCharges, fromDay, toDay, "service");
   const computed = simulateCashDays(account, state, {
     fromDate: receipt.fromDate, toDate: receipt.toDate, projectCharges, serviceCharges,
-  }, schedule);
+  }, schedule, version);
+  const expectedArrears = ordinaryArrearsFields(computed, version);
+  if (Object.entries(expectedArrears).some(([key, amount]) => minor(receipt[key]) !== minor(amount))) {
+    fail("stored receipt does not reconcile to deterministic ordinary obligations");
+  }
   const expectedRates = computed.rateAmendmentIds;
   if (expectedRates.length ? !Array.isArray(receipt.rateAmendmentIds)
     || receipt.rateAmendmentIds.length !== expectedRates.length
@@ -264,17 +288,21 @@ const replayPeriod = (account, state, receipt, schedule) => {
       closingCashMinor: minorOut(computed.cash),
       revenueCarry: Number(computed.revenueCarry), expenditureCarry: Number(computed.expenditureCarry),
       ...(expectedRates.length ? { rateAmendmentIds: expectedRates } : {}),
+      ...expectedArrears,
     },
     state: computed.state,
   };
 };
 
 const settlementSnapshot = (accounts, settlement) => {
-  exactKeys(settlement, ["version", "receipts"], ["rateAmendments"]);
-  if (settlement.version !== TREASURY_SETTLEMENT_VERSION || !Array.isArray(settlement.receipts)
+  exactKeys(settlement, ["version", "receipts"], ["rateAmendments", "ordinaryArrearsSince"]);
+  if (![LEGACY_SETTLEMENT_VERSION, TREASURY_SETTLEMENT_VERSION].includes(settlement.version) || !Array.isArray(settlement.receipts)
     || settlement.receipts.length > TREASURY_SETTLEMENT_RECEIPT_LIMIT) {
     fail("unsupported or oversized fiscal settlement journal");
   }
+  const upgraded = settlement.version === TREASURY_SETTLEMENT_VERSION;
+  if (upgraded !== has(settlement, "ordinaryArrearsSince")) fail("invalid ordinary arrears activation");
+  const activationDay = upgraded ? dateOf(settlement.ordinaryArrearsSince) : null;
   if (accounts.length === 0) fail("a live fiscal settlement needs at least one sourced account");
   if (accounts.some((account) => !account.monthlyCashFlows)) {
     fail("complete ordinary monthly revenue/expenditure rates are required to settle cash");
@@ -288,23 +316,33 @@ const settlementSnapshot = (accounts, settlement) => {
   if (settlement.receipts.length % accounts.length !== 0) fail("incomplete fiscal receipt period");
   const { schedules, amendments } = normalizeRateAmendments(accounts, settlement);
   const states = accounts.map(emptyState), receipts = [];
+  let activated = false;
   for (let index = 0; index < settlement.receipts.length; index += accounts.length) {
     const fromDate = settlement.receipts[index]?.fromDate;
     const toDate = settlement.receipts[index]?.toDate;
+    const fromDay = dateOf(fromDate), toDay = dateOf(toDate);
+    const version = upgraded && fromDay >= activationDay ? TREASURY_SETTLEMENT_VERSION : LEGACY_SETTLEMENT_VERSION;
+    if (version === TREASURY_SETTLEMENT_VERSION && !activated) {
+      if (fromDay !== activationDay) fail("ordinary arrears activation must begin at an accepted period boundary");
+      activated = true;
+    }
+    if (upgraded && version === LEGACY_SETTLEMENT_VERSION && toDay > activationDay) fail("receipt crosses ordinary arrears activation");
     for (let accountIndex = 0; accountIndex < accounts.length; accountIndex += 1) {
       const receipt = settlement.receipts[index + accountIndex];
       if (receipt?.fromDate !== fromDate || receipt?.toDate !== toDate) {
         fail("fiscal receipt period is incomplete or misordered");
       }
-      const result = replayPeriod(accounts[accountIndex], states[accountIndex], receipt, schedules[accountIndex]);
+      const result = replayPeriod(accounts[accountIndex], states[accountIndex], receipt, schedules[accountIndex], version);
       states[accountIndex] = result.state;
       receipts.push(result.receipt);
     }
   }
+  if (upgraded && !activated) fail("ordinary arrears activation has no accepted period");
   return {
     settlement: {
-      version: TREASURY_SETTLEMENT_VERSION, receipts,
+      version: settlement.version, receipts,
       ...(amendments.length ? { rateAmendments: amendments } : {}),
+      ...(upgraded ? { ordinaryArrearsSince: settlement.ordinaryArrearsSince } : {}),
     },
     states, schedules,
   };
@@ -451,10 +489,8 @@ export const openTreasuryPaymentClock = (treasury, { fromDate, toDate } = {}) =>
     if (date !== addGameDays(currentDate, 1) || dateOf(date) > toDay) fail("payment clock day out of order");
     checkClose();
     for (const [index, account] of treasury.accounts.entries()) {
-      states[index] = ordinaryCashDay(account, states[index], schedules[index], date).state;
-      // V1 has no unpaid ordinary-expenditure/arrears contract. Do not pretend
-      // that scheduled ordinary obligations were paid, or create free borrowing.
-      if (states[index].cash < 0n) fail(`insufficient cash for ordinary expenditure on ${date} (${account.owner})`);
+      states[index] = ordinaryCashDay(account, states[index], schedules[index], date, TREASURY_SETTLEMENT_VERSION).state;
+      if (states[index].cash < 0n) fail("negative cash after ordinary settlement");
     }
     currentDate = date;
   };
@@ -594,12 +630,12 @@ export const settleNationalTreasuryPeriod = (treasury, {
   const newReceipts = byOwner.map((rows, index) => {
     const account = treasury.accounts[index], prior = states[index];
     const base = {
-      id: receiptId(account, fromDate, toDate), owner: account.owner, fromDate, toDate,
+      id: receiptId(account, fromDate, toDate, TREASURY_SETTLEMENT_VERSION), owner: account.owner, fromDate, toDate,
       projectCharges: rows.projects, serviceCharges: rows.services,
     };
     const projectCharges = normalizeCharges(rows.projects, fromDay, toDay, "project");
     const serviceCharges = normalizeCharges(rows.services, fromDay, toDay, "service");
-    const computed = simulateCashDays(account, prior, { fromDate, toDate, projectCharges, serviceCharges }, schedules[index]);
+    const computed = simulateCashDays(account, prior, { fromDate, toDate, projectCharges, serviceCharges }, schedules[index], TREASURY_SETTLEMENT_VERSION);
     return {
       ...base, projectCharges, serviceCharges,
       revenueMinor: minorOut(computed.revenue), ordinaryExpenditureMinor: minorOut(computed.expenditure),
@@ -607,6 +643,7 @@ export const settleNationalTreasuryPeriod = (treasury, {
       closingCashMinor: minorOut(computed.cash),
       revenueCarry: Number(computed.revenueCarry), expenditureCarry: Number(computed.expenditureCarry),
       ...(computed.rateAmendmentIds.length ? { rateAmendmentIds: computed.rateAmendmentIds } : {}),
+      ...ordinaryArrearsFields(computed, TREASURY_SETTLEMENT_VERSION),
     };
   });
   const result = {
@@ -614,6 +651,7 @@ export const settleNationalTreasuryPeriod = (treasury, {
     settlement: {
       ...treasury.settlement,
       version: TREASURY_SETTLEMENT_VERSION,
+      ordinaryArrearsSince: treasury.settlement.ordinaryArrearsSince ?? fromDate,
       receipts: [...treasury.settlement.receipts, ...newReceipts],
     },
   };

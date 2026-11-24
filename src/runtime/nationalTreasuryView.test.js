@@ -68,3 +68,13 @@ test("opening assessment launch is restricted to an assessed own monetary govern
  assert.notEqual(view.nationalTreasuryView({...w,nationalTreasury:world(false).nationalTreasury},game()).openingAvailable,true);
  assert.notEqual(view.nationalTreasuryView({},game()).openingAvailable,true);
 });
+
+test("G4B2: ordinary arrears are unset before activation and explicit after accepted settlement", () => {
+  const base = world();
+  assert.equal(view.nationalTreasuryView(base, game()).ordinaryArrearsMinor, undefined);
+  const next = advanceProjectsInWorld({ baseWorld: base, world: base, fromDate: date, toDate: "1912-01-02", host: "France" }).world;
+  const actual = view.nationalTreasuryView(next, game("France", "1912-01-02"));
+  assert.equal(actual.ordinaryArrearsMinor, 0);
+  assert.equal(actual.ordinaryArrearsSince, date);
+  assert.equal(view.nationalTreasuryView(next, game("France", "1912-01-02"), { target: "Germany" }).ordinaryArrearsMinor, undefined);
+});

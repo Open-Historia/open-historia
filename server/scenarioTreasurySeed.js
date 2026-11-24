@@ -21,7 +21,8 @@ export const assertFreshScenarioTreasurySeed = (world, gameDate) => {
   // including when an old scenario has no other runtime-snapshot markers.
   if (!own(treasury, "settlement")) return;
   const settlement = treasury.settlement;
-  if (!record(settlement) || settlement.version !== 1 || !Array.isArray(settlement.receipts)) {
+  if (!record(settlement) || settlement.version !== 1 || own(settlement, "ordinaryArrearsSince")
+    || !Array.isArray(settlement.receipts)) {
     fail("malformed fresh fiscal settlement");
   }
   if (settlement.receipts.length) {

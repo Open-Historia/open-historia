@@ -23,3 +23,14 @@ test("latest settled interval shows partial modeled result separately from cash 
     assert.match(card, new RegExp("formatFiscalMinor\\(fiscal\\." + field + "\\)"));
   }
 });
+
+test("G4B2: ordinary arrears are visible outside details and due and paid are separately labeled", () => {
+  assert.match(card, /Outstanding ordinary arrears/);
+  assert.match(card, /formatTreasuryMinor\(view\.ordinaryArrearsMinor\)/);
+  assert.match(card, /Tracked since \{\{date\}\}; earlier liabilities are not assessed\./);
+  assert.match(card, /Ordinary obligations incurred/);
+  assert.match(card, /Ordinary expenditure paid/);
+  assert.match(card, /Modeled fiscal result \(paid basis\)/);
+  assert.match(card, /formatFiscalMinor\(fiscal\.openingOrdinaryArrearsMinor\)/);
+  assert.match(card, /formatFiscalMinor\(fiscal\.closingOrdinaryArrearsMinor\)/);
+});

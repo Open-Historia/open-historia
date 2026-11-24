@@ -45,6 +45,10 @@ export default function NationalTreasuryCard({ target, shared, own }) {
       </header>
       <div className="oh-portfolio-value" data-no-translate>{formatTreasuryMinor(view.liquidCashMinor)}</div>
       {view.asOfDate && <div className="oh-treasury-muted" data-no-translate>{view.asOfDate} · USD 2026</div>}
+      {view.ordinaryArrearsMinor !== undefined && <div className="oh-treasury-source">
+        <strong>{uiString("Outstanding ordinary arrears")}: <span data-no-translate>{formatTreasuryMinor(view.ordinaryArrearsMinor)}</span></strong>
+        <div className="oh-treasury-muted">{uiString("Tracked since {{date}}; earlier liabilities are not assessed.", { date: view.ordinaryArrearsSince })}</div>
+      </div>}
       {view.openingAvailable && !reviewing && <button type="button" className="oh-treasury-review-launch oh-tap-row" onClick={() => setReviewKey(scopeKey)}>{uiString("Assess Treasury opening")}</button>}
       {view.openingAvailable && reviewing && <TreasuryOpeningReview owner={view.openingOwner} onClose={closeReview} />}
       {view.status === "settled" && !reviewing && <button type="button" className="oh-treasury-review-launch oh-tap-row" onClick={() => setReviewKey(scopeKey)}>{uiString("Review future fiscal rates")}</button>}
@@ -72,12 +76,17 @@ export default function NationalTreasuryCard({ target, shared, own }) {
           <p className="oh-treasury-muted">{uiString("Partial coverage; not the annual national budget balance.")}</p>
           <dl className="oh-treasury-rows">
             <dt>{uiString("Revenue")}</dt><dd data-no-translate>{formatFiscalMinor(fiscal.revenueMinor)}</dd>
-            <dt>{uiString("Ordinary expenditure")}</dt><dd data-no-translate>{formatFiscalMinor(fiscal.ordinaryExpenditureMinor)}</dd>
+            {fiscal.ordinaryDueMinor !== undefined && <><dt>{uiString("Ordinary obligations incurred")}</dt><dd data-no-translate>{formatFiscalMinor(fiscal.ordinaryDueMinor)}</dd></>}
+            <dt>{uiString("Ordinary expenditure paid")}</dt><dd data-no-translate>{formatFiscalMinor(fiscal.ordinaryExpenditureMinor)}</dd>
+            {fiscal.openingOrdinaryArrearsMinor !== undefined && <>
+              <dt>{uiString("Opening ordinary arrears")}</dt><dd data-no-translate>{formatFiscalMinor(fiscal.openingOrdinaryArrearsMinor)}</dd>
+              <dt>{uiString("Closing ordinary arrears")}</dt><dd data-no-translate>{formatFiscalMinor(fiscal.closingOrdinaryArrearsMinor)}</dd>
+            </>}
             <dt>{uiString("Total paid Project expense")}</dt><dd data-no-translate>{formatFiscalMinor(fiscal.projectExpenseMinor)}</dd>
             <dt>{uiString("Restricted loan-funded portion")}</dt><dd data-no-translate>{formatFiscalMinor(fiscal.restrictedProjectFundingMinor)}</dd>
             <dt>{uiString("Interest paid")}</dt><dd data-no-translate>{formatFiscalMinor(fiscal.interestMinor)}</dd>
             <dt>{uiString("Principal repaid (financing)")}</dt><dd data-no-translate>{formatFiscalMinor(fiscal.principalMinor)}</dd>
-            <dt>{uiString("Modeled fiscal result")}</dt><dd data-no-translate>{formatFiscalMinor(fiscal.modeledNetMinor)}</dd>
+            <dt>{fiscal.ordinaryDueMinor !== undefined ? uiString("Modeled fiscal result (paid basis)") : uiString("Modeled fiscal result")}</dt><dd data-no-translate>{formatFiscalMinor(fiscal.modeledNetMinor)}</dd>
             <dt>{uiString("Change in liquid cash")}</dt><dd data-no-translate>{formatFiscalMinor(fiscal.cashDeltaMinor)}</dd>
           </dl>
         </section>}
@@ -87,7 +96,9 @@ export default function NationalTreasuryCard({ target, shared, own }) {
             <strong data-no-translate>{receipt.fromDate} → {receipt.toDate}</strong>
             <dl className="oh-treasury-rows">
               <dt>{uiString("Revenue")}</dt><dd data-no-translate>{formatTreasuryMinor(receipt.revenueMinor)}</dd>
-              <dt>{uiString("Ordinary expenditure")}</dt><dd data-no-translate>{formatTreasuryMinor(receipt.ordinaryExpenditureMinor)}</dd>
+              {receipt.ordinaryDueMinor !== undefined && <><dt>{uiString("Ordinary obligations incurred")}</dt><dd data-no-translate>{formatTreasuryMinor(receipt.ordinaryDueMinor)}</dd></>}
+              <dt>{uiString("Ordinary expenditure paid")}</dt><dd data-no-translate>{formatTreasuryMinor(receipt.ordinaryExpenditureMinor)}</dd>
+              {receipt.closingOrdinaryArrearsMinor !== undefined && <><dt>{uiString("Closing ordinary arrears")}</dt><dd data-no-translate>{formatTreasuryMinor(receipt.closingOrdinaryArrearsMinor)}</dd></>}
               <dt>{uiString("Project spending from Treasury")}</dt><dd data-no-translate>{formatTreasuryMinor(receipt.ordinaryProjectMinor)}</dd>
               <dt>{uiString("Debt service")}</dt><dd data-no-translate>{formatTreasuryMinor(receipt.debtServiceMinor)}</dd>
               <dt>{uiString("Closing cash")}</dt><dd data-no-translate>{formatTreasuryMinor(receipt.closingCashMinor)}</dd>

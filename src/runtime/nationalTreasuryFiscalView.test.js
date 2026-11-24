@@ -81,3 +81,26 @@ test("context reads the latest accepted interval only, including canonical owner
   assert.equal(last.countryStats.France.economy.budgetBalance, -2);
   assert.deepEqual(last, before);
 });
+
+test("G4B2: own current fiscal context differentiates paid result from newly incurred obligations and arrears", () => {
+  const base = normalizeWorldState({ projects: [], nationalTreasury: {
+    version: 1, accountingUnit: "USD_2026_CENTS", settlement: { version: 1, receipts: [] },
+    accounts: [{ owner: "France", cashAsOfDate: "1912-01-01", liquidCashMinor: 0,
+      source: { kind: "scenario", id: "fixture:shortfall" },
+      monthlyCashFlows: { revenueMinor: 30, ordinaryExpenditureMinor: 90 } }] } });
+  const next = advanceProjectsInWorld({ baseWorld: base, world: base, fromDate: "1912-01-01", toDate: "1912-01-03", host: "France" }).world;
+  const game = { country: "France", gameDate: "1912-01-03" };
+  const context = fiscal.treasuryFiscalContext(next, game);
+  const r = JSON.parse(context.split("\n").at(-1));
+  assert.equal(r.ordinaryDueMinor, "6");
+  assert.equal(r.ordinaryExpenditureMinor, "2");
+  assert.equal(r.openingOrdinaryArrearsMinor, "0");
+  assert.equal(r.closingOrdinaryArrearsMinor, "4");
+  assert.equal(r.modeledNetMinor, "0");
+  assert.equal(r.cashDeltaMinor, "0");
+  assert.match(context, /unpaid obligations are not savings/i);
+  assert.match(context, /since 1912-01-01/);
+  assert.ok(context.length < 2000);
+  assert.equal(fiscal.treasuryFiscalContext(next, game, { shared: true }), "");
+  assert.equal(fiscal.treasuryFiscalContext(next, game, { target: "Germany" }), "");
+});

@@ -56,5 +56,9 @@ export const nationalTreasuryView = (world, game, { target = game?.country, shar
     ...base, status: asOfDate === game.gameDate ? "settled" : "clock-mismatch",
     asOfDate, liquidCashMinor, monthlyCashFlows: activeRate?.monthlyCashFlows ?? account.monthlyCashFlows,
     activeRate: activeRate ?? null, pendingRates, receipts,
+    ...(Object.hasOwn(last ?? {}, "closingOrdinaryArrearsMinor") ? {
+      ordinaryArrearsMinor: last.closingOrdinaryArrearsMinor,
+      ordinaryArrearsSince: treasury.settlement.ordinaryArrearsSince,
+    } : {}),
   };
 };

@@ -19922,5 +19922,12 @@
  "Restricted loan-funded portion",
  "Principal repaid (financing)",
  "Modeled fiscal result",
- "Change in liquid cash"
+ "Change in liquid cash",
+ "Outstanding ordinary arrears",
+ "Tracked since {{date}}; earlier liabilities are not assessed.",
+ "Ordinary obligations incurred",
+ "Ordinary expenditure paid",
+ "Opening ordinary arrears",
+ "Closing ordinary arrears",
+ "Modeled fiscal result (paid basis)"
 ]

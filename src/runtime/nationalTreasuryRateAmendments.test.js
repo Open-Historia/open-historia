@@ -118,14 +118,19 @@ test("multiple forward changes, owner isolation and legal owner rekeys preserve 
   assert.equal(settlement.fiscalCashBalances(renamed)[0].liquidCashMinor, balance(settled)[0].liquidCashMinor);
 });
 
-test("BCE amendment and actual-day insolvency remain deterministic", () => {
+test("BCE amendment and actual-day ordinary arrears remain deterministic", () => {
   const base = world([opening("France", "-0218-03-01")]);
   const ancient = amend(base, command({ effectiveDate: "-0218-03-02",
     monthlyCashFlows: { revenueMinor: 60, ordinaryExpenditureMinor: 0 } }), { gameDate: "-0218-03-01" });
   assert.equal(balance(jump(ancient, "-0218-03-01", "-0218-03-03"))[0].liquidCashMinor, 1004);
   const insolvent = amend(world(), command({ effectiveDate: "1912-01-02",
     monthlyCashFlows: { revenueMinor: 0, ordinaryExpenditureMinor: 60000 } }));
-  assert.throws(() => jump(insolvent, "1912-01-01", "1912-01-02"), /Treasury:.*insufficient/);
+  const short = jump(insolvent, "1912-01-01", "1912-01-02");
+  const receipt = journal(short).receipts[0];
+  assert.equal(receipt.ordinaryDueMinor, 2000);
+  assert.equal(receipt.ordinaryExpenditureMinor, 1000);
+  assert.equal(receipt.closingOrdinaryArrearsMinor, 1000);
+  assert.equal(receipt.closingCashMinor, 0);
   assert.equal(journal(insolvent).receipts.length, 0);
 });
 
@@ -176,4 +181,16 @@ test("accepted rate authorizer receives detached canonical record and cannot mut
   } });
   assert.deepEqual(journal(result).rateAmendments[0], observed);
   assert.equal(result.nationalTreasury.accounts[0].liquidCashMinor, 1000);
+});
+
+test("G4B2: fresh seeds reject both V2 history and forged activation on V1", () => {
+  const base = world();
+  const advanced = jump(base, "1912-01-01", "1912-01-02");
+  assert.throws(() => assertFreshScenarioTreasurySeed(advanced, "1912-01-01"), /Treasury:/);
+  const forged = structuredClone(base);
+  forged.nationalTreasury.settlement.ordinaryArrearsSince = "1912-01-01";
+  assert.throws(() => assertFreshScenarioTreasurySeed(forged, "1912-01-01"), /Treasury:/);
+  assert.throws(() => normalizeWorldState(forged), /Treasury:/);
+  forged.nationalTreasury.settlement.version = 2;
+  assert.throws(() => normalizeWorldState(forged), /Treasury:.*no accepted period/);
 });
