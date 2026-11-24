@@ -38,6 +38,7 @@
 import { addGameDays, diffGameDays, gameDateDayNumber, normalizeGameDate } from "./gameDates.js";
 import { treasuryFactor } from "./militaryFunding.js";
 import { openProjectFinanceClock } from "./projectFinance.js";
+import { openTreasuryPaymentClock } from "./nationalTreasurySettlement.js";
 import { nameKey, sameName } from "../../server/nameKey.js";
 
 // ---- the vocabulary ---------------------------------------------------------
@@ -113,7 +114,7 @@ const round2 = (value) => Math.round(value * 100) / 100;
 // that value on EVERY day used to discard the fractional cents forever: a
 // $1/month project recorded $0.90 after 30 fully paid days. Carry the sub-cent
 // remainder as part of the canonical Project, including through save/Undo.
-const bookProjectPayment = (project, paid) => {
+const bookProjectPayment = (project, paid, cash = null, loanMinor = 0) => {
   // Preserve the old engine's explicit zero-paid value for unassessed owners.
   // Missing cash still authorizes no payment; it must not disappear from the
   // board as an undefined display value.
@@ -127,9 +128,31 @@ const bookProjectPayment = (project, paid) => {
   if (typeof carry !== "number" || !Number.isFinite(carry) || Math.abs(carry) > 0.00500001) {
     throw new RangeError("Project payment remainder is invalid.");
   }
-  const accrued = prior + carry + paid;
-  const booked = round2(accrued);
-  const remainder = accrued - booked;
+  let booked, remainder;
+  if (cash === null) {
+    const accrued = prior + carry + paid;
+    booked = round2(accrued);
+    remainder = accrued - booked;
+  } else {
+    // In a settled account the restricted loan portion is already an exact
+    // receipt. Round only the ordinary payment plus its existing carry, then
+    // bound that increment by the actual remaining liquid cents. A loan-only
+    // day must not convert a previous fractional carry into a new cash debit.
+    const first = Math.round(prior * 100);
+    if (!Number.isSafeInteger(first) || first < 0 || !Number.isSafeInteger(loanMinor) || loanMinor < 0) {
+      throw new RangeError("Treasury: Project payment cannot reconcile to exact cents.");
+    }
+    const ordinary = Math.max(0, paid - loanMinor / 100);
+    const accrued = carry + ordinary;
+    const rounded = ordinary === 0 ? 0 : Math.max(0, Math.round(accrued * 100));
+    if (!Number.isSafeInteger(rounded)) throw new RangeError("Treasury: Project payment exceeds exact cents.");
+    const increment = BigInt(rounded) > cash ? cash : BigInt(rounded);
+    const exact = BigInt(first) + BigInt(loanMinor) + increment;
+    if (exact > BigInt(Number.MAX_SAFE_INTEGER)) throw new RangeError("Treasury: Project payment exceeds exact cents.");
+    booked = Number(exact) / 100;
+    if (Math.round(booked * 100) !== Number(exact)) throw new RangeError("Treasury: Project payment cannot represent exact cents.");
+    remainder = accrued - Number(increment) / 100;
+  }
   if (!Number.isFinite(booked) || booked < 0 || !Number.isFinite(remainder) || Math.abs(remainder) > 0.00500001) {
     throw new RangeError("Project payment amount cannot be represented safely.");
   }
@@ -597,7 +620,7 @@ export const normalizeAdjustment = (value) => {
 // Finance is an explicit receipt-ledger input, not an unchecked world field.
 // The live turn writer must supply an authorized ledger and commit its result
 // atomically. Until that authority seam is connected, ordinary turns are unchanged.
-export const tickProjects = ({ projects = [], world = {}, fromDate = "", toDate = "", host = "", round = 0, finance, auditPayments = false } = {}) => {
+export const tickProjects = ({ projects = [], world = {}, fromDate = "", toDate = "", host = "", round = 0, finance, treasury, auditPayments = false } = {}) => {
   const start = gameDateDayNumber(fromDate);
   const end = gameDateDayNumber(toDate);
   // A copy deep enough to work on: the tick dates checkpoints and appends to
@@ -619,6 +642,15 @@ export const tickProjects = ({ projects = [], world = {}, fromDate = "", toDate 
   const financeOwners = new Set(financeClock?.borrowers ?? []);
   if (start === null || end === null || end <= start) return { projects: board, outcomes, days: 0, ...(payments ? { payments } : {}), ...(financeClock?{finance:financeClock.finish()}: {}) };
   const days = end - start;
+  if (treasury?.settlement && nonmonetary) throw new Error("Treasury: cash settlement requires monetary funding.");
+  const cashClock = openTreasuryPaymentClock(treasury, { fromDate, toDate });
+  const available = owner => cashClock?.available(owner) ?? null;
+  const cashLimitedPool = (owner, pool) => {
+    const cash = available(owner);
+    // The existing Project/Finance numeric envelope is much smaller than
+    // Treasury's exact stock domain. Never convert a large stock to Number.
+    return cash === null || cash > BigInt(Number.MAX_SAFE_INTEGER) ? pool : Math.min(pool, Number(cash) / 100);
+  };
 
   // The adjustments told before this turn take hold now, in the order told.
   for (const project of board) {
@@ -682,18 +714,22 @@ export const tickProjects = ({ projects = [], world = {}, fromDate = "", toDate 
   // The existing Project path does not gain a second money writer.
   const payAndAudit = (project, paid, loan, owner, date) => {
     const before = Number(project.spent) || 0;
-    bookProjectPayment(project, paid);
-    if (!payments) return;
-    const first = Math.round(before * 100), last = Math.round(project.spent * 100);
-    const loanMinor = Math.round(loan * 100);
+    const first = Math.round(before * 100), loanMinor = Math.round(loan * 100);
+    const cash = available(owner);
+    if (cash !== null) paid = loan + cashLimitedPool(owner, Math.max(0, paid - loan));
+    bookProjectPayment(project, paid, cash, loanMinor);
+    if (cash === null && !payments) return paid;
+    const last = Math.round(project.spent * 100);
     if (!Number.isSafeInteger(first) || !Number.isSafeInteger(last) || last < first
       || !Number.isSafeInteger(loanMinor) || loanMinor < 0 || loanMinor > last - first) {
       throw new Error("Treasury: Project daily payment cannot reconcile to exact cents.");
     }
-    if (last > first) payments.push({
+    if (cash !== null) cashClock.spend(owner, last - first - loanMinor);
+    if (payments && last > first) payments.push({
       date, owner, projectId: project.id,
       paidMinor: last - first, loanFundedMinor: loanMinor,
     });
+    return paid;
   };
   const paidThisPeriod = new Map();
   const dueThisPeriod = new Map();
@@ -701,14 +737,25 @@ export const tickProjects = ({ projects = [], world = {}, fromDate = "", toDate 
 
   for (let day = 1; day <= days; day += 1) {
     const date = addGameDays(fromDate, day);
+    cashClock?.advanceDay(date);
     for (const { owner, daily, capacity, indexes } of owners.values()) {
       // Unknown GDP is not proof of unlimited public funds. With no assessed
       // allowance only work explicitly costing zero may advance.
-      let pool = nonmonetary ? Infinity : daily === null ? 0 : daily;
+      const allowance = nonmonetary ? Infinity : daily === null ? 0 : daily;
+      let pool = cashLimitedPool(owner, allowance);
       const financed=hasFinance(owner);
       // Service consumes only the already-authorized recurring envelope.
       // No loan proceeds or unknown GDP can create a repayment.
-      if(financed)pool=Math.max(0,pool-financeClock.service(owner,date,toMinor(pool))/100);
+      if (financed) {
+        const cash = available(owner);
+        // When cash itself is the tighter bound, pass the exact cents, not
+        // floor(major * 100), which can lose a cent through binary rounding.
+        const serviceBudget = cash !== null && cash <= BigInt(Number.MAX_SAFE_INTEGER)
+          && allowance >= Number(cash) / 100 ? Number(cash) : toMinor(pool);
+        const service = financeClock.service(owner, date, serviceBudget);
+        cashClock?.spend(owner, service);
+        pool = Math.max(0, pool - service / 100);
+      }
       const working = indexes.filter((index) => {
         const project = board[index];
         return isOpen(project) && asText(project.status) === "active";
@@ -717,6 +764,7 @@ export const tickProjects = ({ projects = [], world = {}, fromDate = "", toDate 
       // projects of one level by what each is due.
       const shareOf = new Map();
       const creditOf = new Map();
+      const booked = new Map();
       if(financed)for(const index of working){
         const project=board[index];
         if(projectOwnerOf(project,host)!==owner)throw new Error("Project Finance project owner identity mismatch.");
@@ -725,8 +773,16 @@ export const tickProjects = ({ projects = [], world = {}, fromDate = "", toDate 
       for (const level of PAYING_ORDER) {
         const tier = working.filter((index) => resolveFunding(board[index].funding) === level || (!resolveFunding(board[index].funding) && level === "normal"));
         const due = tier.reduce((sum, index) => sum + Math.max(0,dailyCostOf(board[index])-(creditOf.get(index) ?? 0)), 0);
+        pool = cashLimitedPool(owner, pool);
         const share = due <= 0 ? 1 : Math.min(1, pool / due);
-        for (const index of tier) shareOf.set(index, share);
+        for (const index of tier) {
+          shareOf.set(index, share);
+          if (available(owner) !== null) {
+            const project = board[index], credit = creditOf.get(index) ?? 0;
+            const paid = credit + (dailyCostOf(project) - credit) * share;
+            booked.set(index, payAndAudit(project, paid, credit, owner, date));
+          }
+        }
         if (due > 0) pool = Math.max(0, pool - due * share);
       }
       for (const index of working) {
@@ -734,9 +790,9 @@ export const tickProjects = ({ projects = [], world = {}, fromDate = "", toDate 
         const due = dailyCostOf(project);
         const baseShare = shareOf.get(index) ?? 1;
         const credit=creditOf.get(index) ?? 0;
-        const paid = nonmonetary ? 0 : credit + (due-credit)*baseShare;
-        const share = financed && due>0 ? within(paid/due,0,1) : baseShare;
-        payAndAudit(project, paid, credit, owner, date);
+        const proposed = nonmonetary ? 0 : credit + (due-credit)*baseShare;
+        const paid = booked.has(index) ? booked.get(index) : payAndAudit(project, proposed, credit, owner, date);
+        const share = (financed || available(owner) !== null) && due>0 ? within(paid/due,0,1) : baseShare;
         note(paidThisPeriod, index, paid);
         note(dueThisPeriod, index, due);
         advanceOne(project, { date, share, capacity, owner, outcomes, due });
@@ -748,23 +804,25 @@ export const tickProjects = ({ projects = [], world = {}, fromDate = "", toDate 
         if (asText(project.status) !== "stalled" || asText(project.stallReason) !== "funds") continue;
         const due = dailyCostOf(project);
         if(financed && projectOwnerOf(project,host)!==owner)throw new Error("Project Finance project owner identity mismatch.");
-        const available=financed?Math.min(toMinor(due),financeClock.available(owner,project.id,date))/100:0;
-        if (due > 0 && pool+available < due * RESUME_SHARE) continue;
+        pool = cashLimitedPool(owner, pool);
+        const restrictedAvailable=financed?Math.min(toMinor(due),financeClock.available(owner,project.id,date))/100:0;
+        if (due > 0 && pool+restrictedAvailable < due * RESUME_SHARE) continue;
         const credit=financed?financeClock.fund(owner,project.id,date,toMinor(due))/100:0;
         const basePaid = nonmonetary ? 0 : Math.min(Math.max(0,due-credit), pool);
-        const paid=basePaid+credit;
-        pool = Math.max(0, pool - basePaid);
+        const paid=payAndAudit(project, basePaid+credit, credit, owner, date);
+        pool = Math.max(0, pool - (available(owner) === null ? basePaid : paid - credit));
         project.status = "active";
         project.stallReason = "";
         project.starvedDays = 0;
         outcomes.push({ type: "resume", date, projectId: project.id, project: project.name, owner });
-        payAndAudit(project, paid, credit, owner, date);
         note(paidThisPeriod, index, paid);
         note(dueThisPeriod, index, due);
         advanceOne(project, { date, share: nonmonetary ? 1 : due > 0 ? paid / due : 1, capacity, owner, outcomes, due });
       }
     }
   }
+
+  cashClock?.finish();
 
   // Progress rounded once, now the days are done.
   for (const project of board) {
@@ -780,9 +838,9 @@ export const tickProjects = ({ projects = [], world = {}, fromDate = "", toDate 
     for (const index of indexes) {
       const project = board[index];
       if (!isOpen(project) || project.plan?.ongoing) continue;
-      // A temporary credit stock cannot be extrapolated as a recurring flow.
-      // The live finance UI must calculate a bounded depletion forecast.
-      project.targetDate = hasFinance(owner) ? "" : expectedFinish(project, { from: toDate, capacity, share: Number(project.paidShare ?? 1) }) || "";
+      // A temporary credit or cash stock cannot be extrapolated as a recurring
+      // flow. A bounded depletion forecast is a separate read projection.
+      project.targetDate = hasFinance(owner) || available(owner) !== null ? "" : expectedFinish(project, { from: toDate, capacity, share: Number(project.paidShare ?? 1) }) || "";
     }
   }
   return { projects: board, outcomes, days, ...(payments ? { payments } : {}), ...(financeClock?{finance:financeClock.finish()}: {}) };
@@ -875,10 +933,14 @@ export const ownerMeans = (world, owner, projects = [], host = "") => {
 // A project's expected finish as the board shows it between turns: a one-day
 // look at its owner's budget from today. "" for a closed one, one not moving,
 // or a programme that runs on and is already set up.
+export const hasSettledProjectTreasury = (world, owner) =>
+  Boolean(world?.nationalTreasury?.settlement && world.nationalTreasury.accounts.some(account => account.owner === owner));
+
 export const estimateProjectFinish = (project, { world = {}, projects = [], host = "", date = "" } = {}) => {
   if (!isRecord(project) || !isOpen(project) || !project.plan || (project.plan.ongoing && project.established)) return "";
   if (!ticks(project) || asText(project.status) === "stalled") return "";
   const owner = projectOwnerOf(project, host);
+  if (hasSettledProjectTreasury(world, owner)) return "";
   const next = addGameDays(date, 1);
   const peek = tickProjects({
     projects: asArray(projects).filter((entry) => isRecord(entry) && sameName(projectOwnerOf(entry, host), owner)),

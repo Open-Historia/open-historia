@@ -25,7 +25,7 @@ import { regionNamer, unitHandles } from "./nameRefs.js";
 import { describePlayerGroupForPrompt } from "../../runtime/groups.js";
 import { isActiveFeatureEnabled } from "../../runtime/gameFeatures.js";
 import { deriveProjectFlags, isBelief, isPlayerProject, isProjectOpen } from "../../runtime/projects.js";
-import { describeEffects, estimateProjectFinish } from "../../runtime/projectEngine.js";
+import { describeEffects, estimateProjectFinish, hasSettledProjectTreasury, projectOwnerOf } from "../../runtime/projectEngine.js";
 import { readableFigure } from "../../runtime/statsBackend.js";
 import { buildTerritoryIndex } from "./territoryOutlines.js";
 import { compareGameDates, compareGameDatesNewestFirst, diffGameDays, formatGameDateReadable, isGameDate } from "../../runtime/gameDates.js";
@@ -1532,7 +1532,8 @@ export const buildProjectsSummaryText = (world, game, { compact = false, closedL
     const status = normalizeString(project.status);
     if (status === "complete") return `done ${normalizeString(project.completedAt) || ""}`.trim();
     if (!isProjectOpen(project)) return "";
-    const date = normalizeString(project.targetDate) || estimateProjectFinish(project, { world, projects, host: player, date: gameDate });
+    const date = hasSettledProjectTreasury(world, projectOwnerOf(project, player))
+      ? "" : normalizeString(project.targetDate) || estimateProjectFinish(project, { world, projects, host: player, date: gameDate });
     return date ? `done ~${date}` : "no finish in sight";
   };
   const row = (project) => {

@@ -8887,7 +8887,7 @@ const projectsHost = (game) => toCountryName(normalizeString(game?.country)) || 
 const projectsPeriod = (bundle, toDate, fromDate = normalizeString(bundle?.game?.gameDate)) => {
   const world=normalizeWorldState(bundle?.world);
   return tickProjects({
-    projects:world.projects,world,finance:world.projectFinance,fromDate,toDate,
+    projects:world.projects,world,finance:world.projectFinance,treasury:world.nationalTreasury,fromDate,toDate,
     host:projectsHost(bundle?.game),round:(Number(bundle?.game?.round)||1)+1,
   });
 };

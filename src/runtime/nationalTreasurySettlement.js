@@ -159,63 +159,62 @@ const normalizeCharges = (raw, fromDay, toDay, type) => {
   return rows;
 };
 
+// Single daily ordinary-flow calculation used by the transient payment clock
+// and the independent accepted receipt writer/replay. Carries belong to the
+// account, including across a rate change.
+const ordinaryCashDay = (account, state, schedule, date) => {
+  let rateIndex = state.rateIndex ?? 0;
+  if (schedule[rateIndex]?.effectiveDate === date) rateIndex += 1;
+  const active = schedule[rateIndex - 1];
+  const rates = active?.monthlyCashFlows ?? account.monthlyCashFlows;
+  const revenueBase = minor(rates.revenueMinor) + state.revenueCarry;
+  const expenditureBase = minor(rates.ordinaryExpenditureMinor) + state.expenditureCarry;
+  const revenue = revenueBase / DAY_DENOMINATOR;
+  const expenditure = expenditureBase / DAY_DENOMINATOR;
+  return { revenue, expenditure, active,
+    state: { asOfDate: date, rateIndex, cash: state.cash + revenue - expenditure,
+      revenueCarry: revenueBase % DAY_DENOMINATOR, expenditureCarry: expenditureBase % DAY_DENOMINATOR } };
+};
+
 // Shared deterministic calculation for BOTH accepted writes and save replay.
 // No period-total approximation: a positive closing balance cannot excuse a
 // transient cash overdraft at any earlier day of the interval.
 const simulateCashDays = (account, state, { fromDate, toDate, projectCharges, serviceCharges }, schedule) => {
   const days = dateOf(toDate) - dateOf(fromDate);
   if (days < 1 || days > 366) fail("unsupported or overlapping fiscal period");
-  let rateIndex = state.rateIndex ?? 0;
-  let active = schedule[rateIndex - 1];
-  let monthlyRevenue = minor((active?.monthlyCashFlows ?? account.monthlyCashFlows).revenueMinor);
-  let monthlyExpenditure = minor((active?.monthlyCashFlows ?? account.monthlyCashFlows).ordinaryExpenditureMinor);
+  let current = state;
   const rateAmendmentIds = [];
-  let cash = state.cash;
-  let revenueCarry = state.revenueCarry, expenditureCarry = state.expenditureCarry;
   let revenue = 0n, expenditure = 0n, project = 0n, service = 0n;
   let pi = 0, si = 0;
   for (let i = 1; i <= days; i += 1) {
     const date = addGameDays(fromDate, i);
-    // Apply the new complete pair on its effective day; fractional carries
-    // belong to the account, not the rate regime, and are never reset.
-    if (schedule[rateIndex]?.effectiveDate === date) {
-      active = schedule[rateIndex++];
-      monthlyRevenue = minor(active.monthlyCashFlows.revenueMinor);
-      monthlyExpenditure = minor(active.monthlyCashFlows.ordinaryExpenditureMinor);
-      rateAmendmentIds.push(active.id);
-    } else if (i === 1 && active) {
-      rateAmendmentIds.push(active.id);
-    }
-    const revenueBase = monthlyRevenue + revenueCarry;
-    const expenditureBase = monthlyExpenditure + expenditureCarry;
-    const dailyRevenue = revenueBase / DAY_DENOMINATOR;
-    const dailyExpenditure = expenditureBase / DAY_DENOMINATOR;
-    revenueCarry = revenueBase % DAY_DENOMINATOR;
-    expenditureCarry = expenditureBase % DAY_DENOMINATOR;
-    revenue += dailyRevenue;
-    expenditure += dailyExpenditure;
-    cash += dailyRevenue - dailyExpenditure;
+    const day = ordinaryCashDay(account, current, schedule, date);
+    if (day.active && (i === 1 || day.state.rateIndex !== (current.rateIndex ?? 0))) rateAmendmentIds.push(day.active.id);
+    current = day.state;
+    revenue += day.revenue;
+    expenditure += day.expenditure;
     while (pi < projectCharges.length && projectCharges[pi].date === date) {
       const charge = projectCharges[pi];
       const ordinary = minor(charge.paidMinor) - minor(charge.loanFundedMinor);
       project += ordinary;
-      cash -= ordinary;
+      current.cash -= ordinary;
       pi += 1;
     }
     while (si < serviceCharges.length && serviceCharges[si].date === date) {
       const charge = serviceCharges[si];
       const paid = minor(charge.interestMinor) + minor(charge.principalMinor);
       service += paid;
-      cash -= paid;
+      current.cash -= paid;
       si += 1;
     }
-    if (cash < 0n) fail(`insufficient cash for accepted obligations on ${date}`);
-    if (cash > MAX_MINOR) fail("cash stock overflow");
+    if (current.cash < 0n) fail(`insufficient cash for accepted obligations on ${date}`);
+    if (current.cash > MAX_MINOR) fail("cash stock overflow");
   }
   if (pi !== projectCharges.length || si !== serviceCharges.length) fail("unsettled dated charges");
   return {
-    revenue, expenditure, project, service, cash, revenueCarry, expenditureCarry, rateAmendmentIds,
-    state: { asOfDate: toDate, cash, revenueCarry, expenditureCarry, rateIndex },
+    revenue, expenditure, project, service, cash: current.cash,
+    revenueCarry: current.revenueCarry, expenditureCarry: current.expenditureCarry, rateAmendmentIds,
+    state: current,
   };
 };
 
@@ -432,6 +431,46 @@ export const appendNationalTreasuryRateAmendment = (treasury, raw, {
   });
   if (authorize(structuredClone(candidate), structuredClone(account)) !== true) fail("rate amendment mandate refused");
   return { ...treasury, settlement: result.settlement };
+};
+
+// Ephemeral native payment authority for a single forecast or accepted tick.
+// No receipts are written here. The independent settlement writer still
+// reconciles actual Project/N010 charges and replays the same ordinary flows.
+export const openTreasuryPaymentClock = (treasury, { fromDate, toDate } = {}) => {
+  if (!treasury?.settlement) return null;
+  const { states, schedules } = settlementSnapshot(treasury.accounts, treasury.settlement);
+  const fromDay = dateOf(fromDate), toDay = dateOf(toDate);
+  if (toDay <= fromDay || toDay - fromDay > 366) fail("invalid accepted fiscal period");
+  if (states.some(state => state.asOfDate !== fromDate)) fail("fiscal clock overlaps, skips or predates its baseline");
+  const owners = new Map(treasury.accounts.map((account, index) => [account.owner, index]));
+  let currentDate = fromDate;
+  const checkClose = () => {
+    if (states.some(state => state.cash < 0n || state.cash > MAX_MINOR)) fail("cash stock outside supported bounds");
+  };
+  const advanceDay = (date) => {
+    if (date !== addGameDays(currentDate, 1) || dateOf(date) > toDay) fail("payment clock day out of order");
+    checkClose();
+    for (const [index, account] of treasury.accounts.entries()) {
+      states[index] = ordinaryCashDay(account, states[index], schedules[index], date).state;
+      // V1 has no unpaid ordinary-expenditure/arrears contract. Do not pretend
+      // that scheduled ordinary obligations were paid, or create free borrowing.
+      if (states[index].cash < 0n) fail(`insufficient cash for ordinary expenditure on ${date} (${account.owner})`);
+    }
+    currentDate = date;
+  };
+  const available = (owner) => owners.has(owner) ? states[owners.get(owner)].cash : null;
+  const spend = (owner, cents) => {
+    if (!owners.has(owner)) return;
+    if (currentDate === fromDate) fail("payment clock has not advanced");
+    const state = states[owners.get(owner)], amount = minor(cents);
+    if (amount > state.cash) fail("payment exceeds available Treasury cash");
+    state.cash -= amount;
+  };
+  const finish = () => {
+    if (currentDate !== toDate) fail("payment clock did not finish its period");
+    checkClose();
+  };
+  return { advanceDay, available, spend, finish };
 };
 
 export const fiscalCashBalances = (treasury) => {

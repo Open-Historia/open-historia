@@ -6641,7 +6641,7 @@ export const advanceProjectsInWorld = ({ baseWorld, world, fromDate = "", toDate
   const cashSettlementEnabled = hasCash && Boolean(base.nationalTreasury.settlement);
   const tick = tickProjects({
     projects: base.projects, world: base, fromDate, toDate, host, round,
-    finance: base.projectFinance, auditPayments: cashSettlementEnabled,
+    finance: base.projectFinance, treasury: base.nationalTreasury, auditPayments: cashSettlementEnabled,
   });
   if (!tick.days) return { world: after, outcomes: [], days: 0 };
   // Reconciliation never itself debits cash. Only the explicit opt-in

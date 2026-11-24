@@ -31,3 +31,8 @@ test("the portfolio reads the native own-account Treasury, not the GDP capacity 
  assert.match(source,/uiString\("Estimated project allowance"\)/);
  assert.match(source,/uiString\("Planned monthly commitments"\)/);
 });
+
+test("a sourced settled account does not extrapolate a finite cash stock into an open-ended completion date", () => {
+  assert.match(source, /hasSettledProjectTreasury\(engineWorld, projectOwnerOf\(project, playerCountry\)\)/);
+  assert.match(source, /nationalTreasury: treasury/);
+});
