@@ -31,6 +31,7 @@ import { renameInBattlefields, renameInTransports } from "../../server/battlefie
 import { canPlayerDirect } from "./projects.js";
 import {
   ADJUSTMENTS_KEPT,
+  DAYS_PER_MONTH,
   ENGINE_STATUSES,
   FUNDING_FROM_PRIORITY,
   OPEN_ENGINE_STATUSES,
@@ -40,6 +41,8 @@ import {
   acceptProjectPlanInWorld,
   assertReviewedProjectPrice,
   boundStatChange,
+  boundProjectYield,
+  normalizeProjectYieldSettlement,
   isBelief,
   legacyPlanFor,
   mergeTickedBoard,
@@ -2169,9 +2172,12 @@ export const normalizeProjectEntry = (entry, index = 0, { ownerScope = "" } = {}
     yieldDays: Math.trunc(finiteAtLeastZero(entry.yieldDays)),
     yieldShare: finiteAtLeastZero(entry.yieldShare),
     lastYieldAt: canonicalizeDateString(entry.lastYieldAt),
-    // The fractions of a point a programme's monthly yields have banked, by stat
-    // (gameState.js applyProjectOutcomesToWorld).
+    // Legacy carry remains readable for the one-time, unambiguous migration.
+    // New settlements use a target-scoped cursor and carry, not this field.
     ...(yieldCarry && Object.keys(yieldCarry).length ? { yieldCarry } : {}),
+    ...(Object.hasOwn(entry, "yieldSettlement") ? {
+      yieldSettlement: normalizeProjectYieldSettlement(entry.yieldSettlement, canonicalizeDateString(entry.lastYieldAt)),
+    } : {}),
     completedAt: canonicalizeDateString(entry.completedAt),
     // The one-way latch that makes a completion's effects land exactly ONCE
     // (applyProjectOutcomesToWorld): the date they were applied.
@@ -6102,6 +6108,7 @@ export const dissolvePolity = (world, code, { heir = "", heirOf = null, date = "
 export const applyEventImpactsToWorld = ({
   colors = {}, events = [], world, motion = null, round = 0, boardOnlyEventIds = [],
   regionCatalog = null, recordDatedStatEffects = false, statDefinition = null,
+  projectTurn = null,
 }) => {
   const boardOnly = new Set(normalizeArray(boardOnlyEventIds).map(normalizeOptionalString).filter(Boolean));
   let nextColors = cloneValue(colors) ?? {};
@@ -6122,6 +6129,11 @@ export const applyEventImpactsToWorld = ({
       return true;
     });
   statsCursor = statsStart;
+  const datedProjects = projectTurn ? preparedProjectTurns.get(projectTurn) : null;
+  if (projectTurn && (!datedProjects || !validStatsChronology)) {
+    throw new Error("Project Stats chronology requires a valid accepted turn.");
+  }
+  datedProjects?.begin(statsStart, statsEnd, motion?.round);
   // Opt-in exclusively from the accepted solo jump/auto transaction. The
   // default remains read-only provenance for previews, GM and board carriers.
   const trackDatedStats = recordDatedStatEffects === true && validStatsChronology
@@ -6149,14 +6161,46 @@ export const applyEventImpactsToWorld = ({
     const owner = normalizeOptionalString(baked);
     return { found: true, owner: toCountryName(owner) || owner };
   };
+  // Ordinary event boundaries retain their existing national-clock semantics.
+  // A Project-only boundary advances only its actual target sheets; otherwise
+  // hundreds of unrelated projects would introduce extra rounding boundaries.
+  const projectStatCursors = new Map();
+  const progressSheets = (keys, date) => {
+    const groups = new Map();
+    for (const key of keys) {
+      if (!Object.hasOwn(nextWorld.countryStats ?? {}, key)) continue;
+      const from = projectStatCursors.get(key) || statsCursor;
+      if (!(diffGameDays(from, date) > 0)) continue;
+      if (!groups.has(from)) groups.set(from, []);
+      groups.get(from).push(key);
+    }
+    for (const [fromDate, group] of groups) {
+      const sheets = Object.fromEntries(group.map(key => [key, nextWorld.countryStats[key]]));
+      const settled = advanceCountryStatsInterval(sheets, {
+        fromDate, toDate: date, fundingMode: projectFundingMode(nextWorld),
+        customGrowthRules: nextWorld.customStatGrowthRules ?? [],
+      });
+      Object.assign(nextWorld.countryStats, settled.countryStats);
+    }
+    if (groups.size) refreshFinanceDebtRatios(nextWorld);
+  };
+  const progressProjectTargets = (keys, date) => {
+    progressSheets(keys, date);
+    for (const key of keys) projectStatCursors.set(key, date);
+  };
   const progressTo = (date) => {
     if (!validStatsChronology || !date || !(diffGameDays(statsCursor, date) > 0)) return;
-    const settled = advanceCountryStatsInterval(nextWorld.countryStats, {
-      fromDate: statsCursor, toDate: date, fundingMode: projectFundingMode(nextWorld),
-      customGrowthRules: nextWorld.customStatGrowthRules ?? [],
-    });
-    nextWorld.countryStats = settled.countryStats;
-    refreshFinanceDebtRatios(nextWorld);
+    if (projectStatCursors.size) {
+      progressSheets(Object.keys(nextWorld.countryStats ?? {}), date);
+      projectStatCursors.clear();
+    } else {
+      const settled = advanceCountryStatsInterval(nextWorld.countryStats, {
+        fromDate: statsCursor, toDate: date, fundingMode: projectFundingMode(nextWorld),
+        customGrowthRules: nextWorld.customStatGrowthRules ?? [],
+      });
+      nextWorld.countryStats = settled.countryStats;
+      refreshFinanceDebtRatios(nextWorld);
+    }
     statsCursor = date;
   };
   // Every polity renamed by this apply, for gameplay.js to carry into what the
@@ -6187,6 +6231,9 @@ export const applyEventImpactsToWorld = ({
   for (const event of turnEvents) {
     // Rates and demographic totals evolve until this event, BEFORE its dated
     // GDP/population shock or growth-rate change becomes canonical.
+    // All events on a shared date keep their existing order, then the
+    // native Project benefits for that date land before the next interval.
+    datedProjects?.applyThrough(nextWorld, event.date, false, progressProjectTargets);
     progressTo(normalizeGameDate(event.date));
     // Resolve this event's polity changes first — both to fold the renames they
     // make into the alias map before any owner is read through it, and so a
@@ -6500,7 +6547,9 @@ export const applyEventImpactsToWorld = ({
 
   // The days after the last event also belong to the interval. Settlement
   // stays in the same accepted World transaction as history and power tiers.
+  datedProjects?.applyThrough(nextWorld, statsEnd, true, progressProjectTargets);
   progressTo(statsEnd);
+  datedProjects?.seal();
 
   return {
     colors: nextColors,
@@ -6641,8 +6690,19 @@ export const applyProjectOpsToWorld = ({
 // advanced and the outcomes, in date order, for applyProjectOutcomesToWorld.
 //   host    the country a blank owner means (the game's own)
 //   round   the turn being applied (adjustments told before it take hold)
+const tickProjectPeriod = (base, { fromDate, toDate, host, round }) => tickProjects({
+  projects: base.projects, world: base, fromDate, toDate, host, round,
+  finance: base.projectFinance, treasury: base.nationalTreasury,
+  auditPayments: Boolean(base.nationalTreasury?.settlement),
+});
+
 export const advanceProjectsInWorld = ({ baseWorld, world, fromDate = "", toDate = "", host = "", round = 0 } = {}) => {
   const base = normalizeWorldState(baseWorld ?? world);
+  const period = { fromDate, toDate, host, round };
+  return settleProjectPeriod(base, world, null, period);
+};
+
+const settleProjectPeriod = (base, world, preparedTick, { fromDate, toDate, host, round }) => {
   const after = normalizeWorldState(world);
   const hasCash = Object.hasOwn(base, "nationalTreasury");
   if (hasCash !== Object.hasOwn(after, "nationalTreasury")) {
@@ -6661,10 +6721,7 @@ export const advanceProjectsInWorld = ({ baseWorld, world, fromDate = "", toDate
     }
   }
   const cashSettlementEnabled = hasCash && Boolean(base.nationalTreasury.settlement);
-  const tick = tickProjects({
-    projects: base.projects, world: base, fromDate, toDate, host, round,
-    finance: base.projectFinance, treasury: base.nationalTreasury, auditPayments: cashSettlementEnabled,
-  });
+  const tick = preparedTick ?? tickProjectPeriod(base, { fromDate, toDate, host, round });
   if (!tick.days) return { world: after, outcomes: [], days: 0 };
   // Reconciliation never itself debits cash. Only the explicit opt-in
   // accepted national treasury settlement below can write fiscal receipts.
@@ -6695,11 +6752,6 @@ export const advanceProjectsInWorld = ({ baseWorld, world, fromDate = "", toDate
   };
 };
 
-// The yields a programme that runs on has banked as fractions of a point, by
-// stat path, so a monthly yield of half a point lands one whole point every
-// second month instead of rounding to nothing.
-const YIELD_CARRY_KEY = "yieldCarry";
-
 // A stat effect as a patch for mergeCountryStatPatch, against the sheet as it is:
 // { patch, applied } with `applied` the change actually made, or null where the
 // sheet has no such figure to move.
@@ -6708,7 +6760,15 @@ export const statEffectPatch = (sheet, effect, scale, share = 1, benefitVersion)
   const current = statValueOf(sheet, effect.stat);
   if (!measure || !Number.isFinite(current)) return null;
   const change = boundStatChange(effect.stat, effect.change * share, sheet, scale, benefitVersion);
-  if (!change) return null;
+  return statPatchForEarnedChange(sheet, effect, change);
+};
+
+// Native patch shaping with the magnitude already authorized by the caller.
+// Recurring carry is not a second monthly entitlement.
+const statPatchForEarnedChange = (sheet, effect, change) => {
+  const measure = statMeasure(effect.stat);
+  const current = statValueOf(sheet, effect.stat);
+  if (!measure || !Number.isFinite(current) || !Number.isFinite(change) || !change) return null;
   const [head, key] = effect.stat.split(".");
   const percent = measure === "percentGdp" || measure === "percentPopulation";
   let value = percent ? current * (1 + change / 100) : current + change;
@@ -6732,45 +6792,62 @@ export const statEffectPatch = (sheet, effect, scale, share = 1, benefitVersion)
 // (gameplay.js) to resolve and apply.
 export const applyProjectOutcomesToWorld = ({ world, outcomes = [], date = "", round = 0, host = "" } = {}) => {
   const nextWorld = normalizeWorldState(world);
+  const result = applyProjectOutcomeBatch(nextWorld, nextWorld.projects, outcomes, { date, round, host });
+  assertSettledProjectYields(result.projects);
+  nextWorld.projects = result.projects;
+  return { world: normalizeWorldState(nextWorld), applied: result.applied, territory: result.territory };
+};
+
+const assertSettledProjectYields = projects => {
+  if (projects.some(project => project.yieldSettlement
+    && project.yieldSettlement.generated !== project.yieldSettlement.settled)) {
+    throw new Error("Project yield sequence is incomplete.");
+  }
+};
+
+// The turn-private chronological pass and the ordinary late release share
+// exactly the same effect validation, carry logic and canonical Stats writer.
+// Only the selected effect family is changed in either chronological phase.
+const applyProjectOutcomeBatch = (nextWorld, projectBoard, outcomes, {
+  date = "", round = 0, host = "", phase = "all",
+} = {}) => {
+  let projects = projectBoard;
+  const includesEffect = effect => phase === "all" || (phase === "stats") === (effect.type === "stat");
   const applied = [];
   const territory = [];
+  const resolveOwner = createOwnerResolver(buildOwnerAliasMap(nextWorld.polityOverrides));
   const findProject = (outcome) => {
     const projectId = normalizeOptionalString(outcome?.projectId);
-    const owner = normalizeOptionalString(outcome?.owner) || normalizeOptionalString(host);
+    const named = normalizeOptionalString(outcome?.owner) || normalizeOptionalString(host);
+    const owner = resolveOwner(named) || named;
     const matchesOwner = (project) => {
-      const actual = normalizeOptionalString(project.ownerCode) || normalizeOptionalString(host);
+      const named = normalizeOptionalString(project.ownerCode) || normalizeOptionalString(host);
+      const actual = resolveOwner(named) || named;
       return !owner || Boolean(actual && samePolityName(actual, owner));
     };
     // Native tick outcomes carry canonical project IDs. A stale/mismatched ID
     // must never silently fall back to a same-title project.
-    if (projectId) return nextWorld.projects.findIndex((project) =>
+    if (projectId) return projects.findIndex((project) =>
       project.id === projectId && matchesOwner(project));
     // Older serialized/hand-authored outcomes have no ID. Only an unambiguous
     // title *within the intended polity* is safe to apply.
     const title = normalizeOptionalString(outcome?.project);
     if (!title || !owner) return -1;
-    const matches = nextWorld.projects
+    const matches = projects
       .map((project, index) => ({ project, index }))
       .filter(({ project }) => project.name === title && matchesOwner(project));
     return matches.length === 1 ? matches[0].index : -1;
   };
-  const resolveOwner = createOwnerResolver(buildOwnerAliasMap(nextWorld.polityOverrides));
   const relationOf = (a, b) => nextWorld.relations.findIndex((entry) => (samePolityName(entry.a, a) && samePolityName(entry.b, b)) || (samePolityName(entry.a, b) && samePolityName(entry.b, a)));
 
-  const applyStat = (owner, effect, scale, share, carry = null, benefitVersion) => {
+  const applyStat = (owner, effect, scale, share, benefitVersion, earned = null) => {
     const country = resolveOwner(effect.country || owner) || effect.country || owner;
     const sheetKey = Object.keys(nextWorld.countryStats ?? {}).find((name) => samePolityName(name, country));
     if (!sheetKey) return 0;
-    let wanted = effect.change * share;
-    // Whole points of a fractional monthly yield, the rest banked.
-    if (carry && statMeasure(effect.stat) !== "percentGdp" && statMeasure(effect.stat) !== "percentPopulation") {
-      const banked = (Number(carry[effect.stat]) || 0) + wanted;
-      wanted = Math.trunc(banked);
-      carry[effect.stat] = Math.round((banked - wanted) * 1000) / 1000;
-      if (!wanted) return 0;
-    }
     const before = statValueOf(nextWorld.countryStats[sheetKey], effect.stat);
-    const result = statEffectPatch(nextWorld.countryStats[sheetKey], { ...effect, change: wanted }, scale, 1, benefitVersion);
+    const result = earned === null
+      ? statEffectPatch(nextWorld.countryStats[sheetKey], effect, scale, share, benefitVersion)
+      : statPatchForEarnedChange(nextWorld.countryStats[sheetKey], effect, earned);
     if (!result) return 0;
     const accepted = applyCountryStatPatchToWorld(nextWorld, sheetKey, result.patch);
     const after = statValueOf(accepted, effect.stat);
@@ -6783,40 +6860,101 @@ export const applyProjectOutcomesToWorld = ({ world, outcomes = [], date = "", r
     }
     return after - before;
   };
-  const applyRelation = (owner, effect, scale, share) => {
+  const applyRelation = (owner, effect, scale, share, earned = null, effectiveDate = date) => {
     const other = resolveOwner(effect.country) || effect.country;
     const mine = resolveOwner(owner) || owner;
     if (!other || !mine || samePolityName(other, mine)) return 0;
-    const change = Math.max(-RELATION_BOUNDS[scale], Math.min(RELATION_BOUNDS[scale], effect.change * share));
+    const change = earned === null
+      ? Math.max(-RELATION_BOUNDS[scale], Math.min(RELATION_BOUNDS[scale], effect.change * share))
+      : earned;
     const rounded = Math.round(change);
     if (!rounded) return 0;
     const index = relationOf(mine, other);
     if (index === -1) {
-      nextWorld.relations = [...nextWorld.relations, { a: mine, b: other, score: rounded, lastUpdatedDate: date, updatedRound: round, createdRound: round }];
-    } else {
-      const entry = nextWorld.relations[index];
-      nextWorld.relations = nextWorld.relations.map((row, i) => (i === index
-        ? { ...row, score: Math.max(-100, Math.min(100, Number(entry.score || 0) + rounded)), status: "", lastUpdatedDate: date || row.lastUpdatedDate, updatedRound: round || row.updatedRound }
-        : row));
+      nextWorld.relations = [...nextWorld.relations, { a: mine, b: other, score: rounded, lastUpdatedDate: effectiveDate, updatedRound: round, createdRound: round }];
+      return rounded;
     }
-    return rounded;
+    const before = Number(nextWorld.relations[index].score || 0);
+    const after = Math.max(-100, Math.min(100, before + rounded));
+    nextWorld.relations = nextWorld.relations.map((row, i) => (i === index
+      ? { ...row, score: after, status: "", lastUpdatedDate: effectiveDate || row.lastUpdatedDate, updatedRound: round || row.updatedRound }
+      : row));
+    return after - before;
   };
 
   for (const outcome of normalizeArray(outcomes)) {
     const index = findProject(outcome);
     if (index === -1) continue;
-    const project = nextWorld.projects[index];
-    const owner = normalizeOptionalString(project.ownerCode) || normalizeOptionalString(host);
+    const project = projects[index];
+    const named = normalizeOptionalString(project.ownerCode) || normalizeOptionalString(host);
+    const owner = resolveOwner(named) || named;
 
     if (outcome.type === "yield") {
-      const carry = { ...(project[YIELD_CARRY_KEY] && typeof project[YIELD_CARRY_KEY] === "object" ? project[YIELD_CARRY_KEY] : {}) };
-      for (const effect of normalizeArray(project.plan?.yields)) {
-        const share = Math.max(0, Math.min(1, Number(outcome.share) || 0));
-        const done = effect.type === "stat" ? applyStat(owner, effect, "month", share, carry)
-          : effect.type === "relation" ? applyRelation(owner, effect, "month", share) : 0;
-        if (done) applied.push({ project: project.name, owner, date: outcome.date, effect: { ...effect, change: done }, monthly: true });
+      if (isBelief(project) || !project.established || !project.plan?.ongoing) continue;
+      const settlement = project.yieldSettlement;
+      const at = normalizeGameDate(outcome.date);
+      // Old clock dates are historical fences. Never reconstruct old payments
+      // or accept a legacy outcome as a newly generated entitlement.
+      const through = settlement?.through || (!settlement ? project.lastYieldAt : "");
+      if (at && through && diffGameDays(at, through) >= 0) {
+        if (outcome.sequence === undefined || (Number.isSafeInteger(outcome.sequence)
+          && outcome.sequence > 0 && outcome.sequence <= (settlement?.settled ?? 0))) continue;
+        throw new Error("Project yield sequence or date order is invalid.");
       }
-      nextWorld.projects = nextWorld.projects.map((entry, i) => (i === index ? { ...entry, [YIELD_CARRY_KEY]: carry } : entry));
+      if (!settlement || !at || at !== outcome.date || outcome.projectId !== project.id
+        || !Number.isSafeInteger(outcome.sequence) || outcome.sequence !== settlement.settled + 1
+        || outcome.sequence > settlement.generated || !project.lastYieldAt
+        || diffGameDays(at, project.lastYieldAt) < 0
+        || (through && diffGameDays(through, at) < DAYS_PER_MONTH)
+        || (outcome.sequence === settlement.generated && at !== project.lastYieldAt)
+        || typeof outcome.share !== "number" || !Number.isFinite(outcome.share)
+        || outcome.share <= 0 || outcome.share > 1) {
+        throw new Error("Project yield sequence or date order is invalid.");
+      }
+      // Canonical target identity separates different countries' fractions.
+      // Aggregate explicit self aliases before applying the monthly cap.
+      const carry = settlement.carry.map(row => ({ ...row, country: resolveOwner(row.country) || row.country }));
+      const targets = [];
+      for (const effect of normalizeArray(project.plan.yields)) {
+        const country = resolveOwner(effect.country || owner) || effect.country || owner;
+        if (!country || !["stat", "relation"].includes(effect.type)) continue;
+        const stat = effect.type === "relation" ? "relation" : effect.stat;
+        const existing = targets.find(row => row.stat === stat && samePolityName(row.country, country));
+        if (existing) existing.change += effect.change;
+        else targets.push({ ...effect, country, stat });
+      }
+      if (carry.some(row => !targets.some(target => target.stat === row.stat && samePolityName(target.country, row.country)))) {
+        throw new Error("Project yield carry no longer identifies an approved target.");
+      }
+      for (const effect of targets.filter(includesEffect)) {
+        const sheetKey = Object.keys(nextWorld.countryStats ?? {}).find(name => samePolityName(name, effect.country));
+        const sheet = sheetKey ? nextWorld.countryStats[sheetKey] : null;
+        if (effect.type === "stat" && !Number.isFinite(statValueOf(sheet, effect.stat))) continue;
+        if (effect.type === "relation" && samePolityName(owner, effect.country)) continue;
+        const earned = effect.type === "stat" ? boundProjectYield(effect.stat, effect.change, sheet) * outcome.share
+          : Math.max(-RELATION_BOUNDS.month, Math.min(RELATION_BOUNDS.month, effect.change)) * outcome.share;
+        const matching = carry.filter(row => row.stat === effect.stat && samePolityName(row.country, effect.country));
+        const previous = matching.reduce((sum, row) => sum + row.amount, 0);
+        for (const row of matching) carry.splice(carry.indexOf(row), 1);
+        const integer = effect.type === "relation" || statMeasure(effect.stat) === "points";
+        let amount = earned + previous;
+        if (integer) {
+          const banked = Math.round(amount * 1e12) / 1e12;
+          amount = Math.trunc(banked);
+          const remainder = Math.round((banked - amount) * 1e12) / 1e12;
+          if (remainder) carry.push({ country: effect.country, stat: effect.stat, amount: remainder });
+        }
+        const done = effect.type === "stat" ? applyStat(owner, effect, "month", 1, undefined, amount)
+          : applyRelation(owner, effect, "month", 1, amount, date || at);
+        if (done) {
+          const reported = effect.type === "relation" ? { type: "relation", country: effect.country, change: done }
+            : { type: "stat", stat: effect.stat, change: done, ...(!samePolityName(effect.country, owner) ? { country: effect.country } : {}) };
+          applied.push({ project: project.name, owner, date: at, effect: reported, monthly: true });
+        }
+      }
+      projects = projects.map((entry, i) => (i === index ? {
+        ...entry, yieldSettlement: { ...settlement, settled: outcome.sequence, through: at, carry },
+      } : entry));
       continue;
     }
     if (outcome.type !== "complete" && outcome.type !== "established") continue;
@@ -6825,9 +6963,9 @@ export const applyProjectOutcomesToWorld = ({ world, outcomes = [], date = "", r
     const structures = [];
     const regionTransfers = [];
     const regionClaims = [];
-    for (const effect of normalizeArray(project.plan?.effects)) {
+    for (const effect of normalizeArray(project.plan?.effects).filter(includesEffect)) {
       if (effect.type === "stat") {
-        const done = applyStat(owner, effect, "once", 1, null, project.plan?.benefitVersion);
+        const done = applyStat(owner, effect, "once", 1, project.plan?.benefitVersion);
         if (done) applied.push({ project: project.name, owner, date: outcome.date, effect: { ...effect, change: done } });
       } else if (effect.type === "relation") {
         const done = applyRelation(owner, effect, "once", 1);
@@ -6858,7 +6996,7 @@ export const applyProjectOutcomesToWorld = ({ world, outcomes = [], date = "", r
     }
     if (structures.length) nextWorld.markers = applyMarkerOps(nextWorld.markers, structures, { gameDate: outcome.date });
     // A project from before the engine may carry its own completion effects.
-    const legacy = project.onComplete && !project.onCompleteAppliedAt ? project.onComplete : null;
+    const legacy = phase !== "stats" && project.onComplete && !project.onCompleteAppliedAt ? project.onComplete : null;
     if (regionTransfers.length || regionClaims.length || legacy) {
       territory.push({
         project: project.name,
@@ -6869,10 +7007,136 @@ export const applyProjectOutcomesToWorld = ({ world, outcomes = [], date = "", r
         polityChanges: normalizeArray(legacy?.polityChanges),
       });
     }
-    nextWorld.projects = nextWorld.projects.map((entry, i) => (i === index
+    projects = projects.map((entry, i) => (i === index
       ? { ...entry, effectsAppliedAt: outcome.date || date, ...(legacy ? { onCompleteAppliedAt: outcome.date || date } : {}) }
       : entry));
   }
+  return { projects, applied, territory };
+};
 
-  return { world: normalizeWorldState(nextWorld), applied, territory };
+// A prepared accepted turn is an in-memory capability, not a serializable
+// World field or an AI-supplied list of effects. The frozen-base native tick
+// runs once. Its date-ordered stat effects are released during the existing
+// event clock, and its financial result/remaining effects are merged once at
+// the established late Projects seam. No partial board is ever published.
+const preparedProjectTurns = new WeakMap();
+
+export const prepareProjectTurn = ({ baseWorld, fromDate, toDate, host = "", round = 0 }) => {
+  const base = normalizeWorldState(baseWorld);
+  if (normalizeGameDate(fromDate) !== fromDate || normalizeGameDate(toDate) !== toDate
+    || !(diffGameDays(fromDate, toDate) > 0) || !Number.isSafeInteger(round) || round < 0) {
+    throw new Error("Project turn requires canonical dates, positive elapsed time and a valid round.");
+  }
+  const period = { fromDate, toDate, host, round };
+  const tick = tickProjectPeriod(base, period);
+  const dated = tick.outcomes.filter(outcome => ["complete", "established", "yield"].includes(outcome.type));
+  const approved = new Map(tick.projects.map(project => [project.id, project]));
+  let priorDate = fromDate;
+  for (const outcome of dated) {
+    if (!approved.has(outcome.projectId) || normalizeGameDate(outcome.date) !== outcome.date
+      || diffGameDays(fromDate, outcome.date) <= 0 || diffGameDays(priorDate, outcome.date) < 0
+      || diffGameDays(outcome.date, toDate) < 0) {
+      throw new Error("Project outcome chronology is invalid.");
+    }
+    priorDate = outcome.date;
+  }
+  let shadow = tick.projects;
+  let cursor = 0;
+  let begun = false;
+  let sealed = false;
+  let finished = false;
+  const earlyApplied = [];
+  const token = Object.freeze({
+    finish(world) {
+      if (!sealed || finished) throw new Error("Project turn was not fully prepared or has already settled.");
+      const advanced = settleProjectPeriod(base, world, tick, period);
+      const nextWorld = advanced.world;
+      const resolve = createOwnerResolver(buildOwnerAliasMap(nextWorld.polityOverrides));
+      const terms = project => JSON.stringify([
+        project.plan?.benefitVersion ?? null,
+        normalizeArray(project.plan?.effects), normalizeArray(project.plan?.yields),
+      ]);
+      // Every early effect must still identify the same approved project. A
+      // missing or rewritten board entry holds the entire unwritten turn.
+      for (const id of new Set(dated.map(outcome => outcome.projectId))) {
+        const source = approved.get(id);
+        const matches = nextWorld.projects.filter(project => project.id === id);
+        const current = matches[0];
+        const ownerOf = project => {
+          const name = project.ownerCode || host;
+          return resolve(name) || name;
+        };
+        if (matches.length !== 1 || !samePolityName(ownerOf(source), ownerOf(current))
+          || terms(source) !== terms(current) || source.effectsAppliedAt !== current.effectsAppliedAt
+          || isBelief(source) !== isBelief(current)) {
+          throw new Error("Project approved benefit identity changed during the accepted turn.");
+        }
+      }
+      const late = applyProjectOutcomeBatch(nextWorld, nextWorld.projects, dated, {
+        host, date: toDate, round, phase: "remaining",
+      });
+      assertSettledProjectYields(late.projects);
+      const earlyById = new Map(shadow.map(project => [project.id, project]));
+      const datedIds = new Set(dated.map(outcome => outcome.projectId));
+      nextWorld.projects = late.projects.map(project => {
+        if (!datedIds.has(project.id)) return project;
+        const early = earlyById.get(project.id);
+        if (early.effectsAppliedAt !== project.effectsAppliedAt) throw new Error("Project completion settlement disagrees.");
+        const a = early.yieldSettlement, b = project.yieldSettlement;
+        if (!a && !b) return project;
+        if (!a || !b || a.generated !== b.generated || a.settled !== b.settled || a.through !== b.through) {
+          throw new Error("Project yield settlement phases disagree.");
+        }
+        // Each target's carry is owned by only one phase. Relation carry
+        // stays at its prior late seam; stat carry follows the dated clock.
+        const carry = [...a.carry.filter(row => row.stat !== "relation"), ...b.carry.filter(row => row.stat === "relation")]
+          .map(row => ({ ...row, country: resolve(row.country) || row.country }));
+        return { ...project, yieldSettlement: { ...b, carry } };
+      });
+      const released = { world: normalizeWorldState(nextWorld), applied: [...earlyApplied, ...late.applied], territory: late.territory };
+      finished = true;
+      return { advanced, released };
+    },
+  });
+  preparedProjectTurns.set(token, {
+    begin(start, end, acceptedRound) {
+      if (begun || start !== fromDate || end !== toDate || acceptedRound !== round) {
+        throw new Error("Project turn window or round does not match Stats chronology.");
+      }
+      begun = true;
+    },
+    applyThrough(world, date, inclusive, progressTargets) {
+      if (!begun || sealed) throw new Error("Project turn chronology is not active.");
+      while (cursor < dated.length) {
+        const outcome = dated[cursor];
+        const difference = diffGameDays(outcome.date, date);
+        if (difference < 0 || (!inclusive && difference === 0)) break;
+        const source = approved.get(outcome.projectId);
+        const resolve = createOwnerResolver(buildOwnerAliasMap(world.polityOverrides));
+        const targets = new Set();
+        const effects = outcome.type === "yield" ? source.plan?.yields
+          : source.effectsAppliedAt ? [] : source.plan?.effects;
+        for (const effect of normalizeArray(effects)) {
+          if (effect.type !== "stat") continue;
+          const name = effect.country || source.ownerCode || host;
+          const country = resolve(name) || name;
+          const key = Object.keys(world.countryStats ?? {}).find(key => samePolityName(key, country));
+          if (key) targets.add(key);
+        }
+        progressTargets([...targets], outcome.date);
+        const settled = applyProjectOutcomeBatch(world, shadow, [outcome], {
+          host, date: outcome.date, round, phase: "stats",
+        });
+        shadow = settled.projects;
+        earlyApplied.push(...settled.applied);
+        cursor += 1;
+      }
+    },
+    seal() {
+      if (!begun || sealed || cursor !== dated.length) throw new Error("Project dated settlement is incomplete.");
+      assertSettledProjectYields(shadow);
+      sealed = true;
+    },
+  });
+  return token;
 };

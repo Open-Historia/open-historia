@@ -442,6 +442,7 @@ import {
   standingOrdersAskWater,
   applyEventImpactsToWorld,
   advanceProjectsInWorld,
+  prepareProjectTurn,
   applyProjectOutcomesToWorld,
   findProjectIndexForOp,
   confirmResolvedDeployments,
@@ -8973,10 +8974,11 @@ const projectsForecastText = (outcomes, world, host) =>
 //                  override) has its legal title settled from it, as an event's is
 //                  (gameState.js applyEventImpactsToWorld), and a region it does
 //                  not list is refused rather than guessed.
-const runProjectsEngine = async ({ baseWorld, world, colors, fromDate, toDate, host, round, regionCatalog = null, people = [] }) => {
-  const advanced = advanceProjectsInWorld({ baseWorld, world, fromDate, toDate, host, round });
+const runProjectsEngine = async ({ baseWorld, world, colors, fromDate, toDate, host, round, regionCatalog = null, people = [], projectTurn = null }) => {
+  const prepared = projectTurn?.finish(world);
+  const advanced = prepared?.advanced ?? advanceProjectsInWorld({ baseWorld, world, fromDate, toDate, host, round });
   if (!advanced.days) return { world, colors, renamedPolities: [] };
-  const released = applyProjectOutcomesToWorld({ world: advanced.world, outcomes: advanced.outcomes, date: toDate, round, host });
+  const released = prepared?.released ?? applyProjectOutcomesToWorld({ world: advanced.world, outcomes: advanced.outcomes, date: toDate, round, host });
   let nextWorld = released.world;
   let nextColors = colors;
   const renamedPolities = [];
@@ -9312,9 +9314,14 @@ const applySimulationResult = async ({
   // across the whole save, so a ledger or history reference is never ambiguous.
   // Existing history is never renamed. The ledger records were bound to the
   // segments' temporary ids; they follow the rename here.
+  // Curation can concatenate supplemental events from earlier in the
+  // window. Restore the existing stable calendar order after the ledger
+  // bindings have been retained, before IDs/fronts/accepted Stats consume it.
+  const acceptedTimeline = { events: curatedEvents };
+  if (["jump", "auto"].includes(result.mode)) sortTimelineEventsChronologically(acceptedTimeline);
   const canonicalEventIdentity = allocateCanonicalTurnEventIds({
     existingEvents: priorEvents,
-    newEvents: curatedEvents,
+    newEvents: acceptedTimeline.events,
     round: (baseGame.round || 1) + 1,
   });
   const freshEvents = canonicalEventIdentity.events;
@@ -9413,6 +9420,11 @@ const applySimulationResult = async ({
     warUpdates,
   });
   if (turnFronts) freshEvents.splice(0, freshEvents.length, ...turnFronts.events);
+  // The final native event carriers must observe the same calendar order.
+  const acceptedFrontTimeline = { events: freshEvents };
+  if (["jump", "auto"].includes(result.mode) && sortTimelineEventsChronologically(acceptedFrontTimeline)) {
+    freshEvents.splice(0, freshEvents.length, ...acceptedFrontTimeline.events);
+  }
   if (phaseBeforeWar) phases?.enter(phaseBeforeWar);
 
   // The missiles and bombing runs the events tell of (impacts.strikes), placed for the map like those of the
@@ -9467,9 +9479,13 @@ const applySimulationResult = async ({
   };
   if (needsSeedLegalOwners) await ensureStatsRegionCatalog();
 
+  const projectTurn = ["jump", "auto"].includes(result.mode) && diffGameDays(baseGame.gameDate, nextGame.gameDate) > 0
+    ? prepareProjectTurn({ baseWorld, fromDate: baseGame.gameDate, toDate: nextGame.gameDate, host: projectsHost(baseGame), round: nextGame.round })
+    : null;
   const impactMerge = applyEventImpactsToWorld({
     colors: baseColors,
     events: freshEvents,
+    projectTurn,
     regionCatalog: statsRegionCatalog,
     statDefinition: freshEvents.some(event => projectOpsContainPlan(event?.impacts?.projectOps)) ? await loadStatSheetDefinition() : null,
     recordDatedStatEffects: ["jump", "auto"].includes(result.mode) && !inSharedGame() && !hostingSharedGame(),
@@ -10207,6 +10223,7 @@ const applySimulationResult = async ({
     round: nextGame.round,
     regionCatalog: ensureStatsRegionCatalog,
     people: humanCountriesOf(baseGame),
+    projectTurn,
   });
   worldWithImpacts = projectsRun.world;
   nextColors = projectsRun.colors;

@@ -473,6 +473,59 @@ export const statValueOf = (sheet, path) => {
 // A stat change held to its bound against the figure it moves: points and rates
 // on their scale, a custom figure off the 0-100 footing as a share of its value.
 // `scale` "once" or "month".
+// The monthly entitlement is bounded before it enters carry. Its release
+// may be larger than one month's cap, but only from already earned fractions.
+export const boundProjectYield = (path, change, sheet) => {
+  const measure = statMeasure(path);
+  const current = statValueOf(sheet, path);
+  if (!measure || !Number.isFinite(current) || !Number.isFinite(change)) return 0;
+  const most = boundOf(measure, "month", current);
+  return within(change, -most, most);
+};
+
+export const normalizeProjectYieldSettlement = (value, lastYieldAt) => {
+  if (!isRecord(value) || value.version !== 1
+    || !Number.isSafeInteger(value.generated) || value.generated < 0
+    || !Number.isSafeInteger(value.settled) || value.settled < 0 || value.settled > value.generated
+    || typeof value.through !== "string" || (value.through && normalizeGameDate(value.through) !== value.through)
+    || (lastYieldAt && normalizeGameDate(lastYieldAt) !== lastYieldAt)
+    || (value.through && (!lastYieldAt || diffGameDays(value.through, lastYieldAt) < 0))
+    || (value.settled > 0 && !value.through)
+    || (value.generated > value.settled && !lastYieldAt)
+    || (value.generated === value.settled && value.through !== (lastYieldAt || ""))
+    || !Array.isArray(value.carry) || value.carry.length > YIELDS_MOST) {
+    throw new Error("Project yield settlement is invalid.");
+  }
+  const seen = new Set();
+  const carry = value.carry.map(row => {
+    const key = JSON.stringify([nameKey(row?.country), row?.stat]);
+    if (!isRecord(row) || typeof row.country !== "string" || !nameKey(row.country)
+      || row.country.length > 120 || !(row.stat === "relation" || statMeasure(row.stat))
+      || typeof row.amount !== "number" || !Number.isFinite(row.amount) || Math.abs(row.amount) >= 1
+      || seen.has(key)) throw new Error("Project yield carry is invalid.");
+    seen.add(key);
+    return { country: row.country, stat: row.stat, amount: row.amount };
+  }).filter(row => row.amount !== 0);
+  return { version: 1, generated: value.generated, settled: value.settled, through: value.through, carry };
+};
+
+// Only the native clock opens this migration. The old lastYieldAt is a
+// historical fence, never a request to recreate previously paid benefits.
+// Keep the raw legacy carry on the record, but transfer only unambiguous,
+// bounded fractions belonging to one still-approved target.
+const beginYieldSettlement = (project, owner) => {
+  if (project.yieldSettlement) return project.yieldSettlement;
+  const carry = [];
+  for (const [stat, amount] of Object.entries(project.yieldCarry ?? {})) {
+    const effects = asArray(project.plan?.yields).filter(effect => effect.type === "stat" && effect.stat === stat);
+    if (effects.length !== 1 || !Number.isFinite(amount) || !amount || Math.abs(amount) >= 1
+      || ["percentGdp", "percentPopulation"].includes(statMeasure(stat))) continue;
+    const country = effects[0].country || owner;
+    if (nameKey(country)) carry.push({ country, stat, amount });
+  }
+  return { version: 1, generated: 0, settled: 0, through: normalizeGameDate(project.lastYieldAt) || "", carry };
+};
+
 export const boundStatChange = (path, change, sheet, scale = "once", benefitVersion) => {
   const measure = statMeasure(path);
   const number = Number(change);
@@ -760,7 +813,7 @@ export const normalizeAdjustment = (value) => {
 //   { type: "established", date, project, owner, effects }   (a programme now running)
 //   { type: "stall", date, project, owner, reason }
 //   { type: "resume", date, project, owner }
-//   { type: "yield", date, project, owner, yields, share }
+//   { type: "yield", date, project, owner, yields, share, sequence }
 // `world` is read for the owners' sheets only (countryStats), as it stood when
 // the period began: the forecast and the apply read the same world and so come
 // to the same days. `host` is the country a blank owner means (the game's own).
@@ -794,6 +847,11 @@ export const tickProjects = ({ projects = [], world = {}, fromDate = "", toDate 
   const financeOwners = new Set(financeClock?.borrowers ?? []);
   if (start === null || end === null || end <= start) return { projects: board, outcomes, days: 0, ...(payments ? { payments } : {}), ...(financeClock?{finance:financeClock.finish()}: {}) };
   const days = end - start;
+  for (const project of board) {
+    if (!project?.yieldSettlement) continue;
+    const settlement = normalizeProjectYieldSettlement(project.yieldSettlement, project.lastYieldAt);
+    if (settlement.generated !== settlement.settled) throw new Error("Project yields must be settled before advancing time.");
+  }
   if (treasury?.settlement && nonmonetary) throw new Error("Treasury: cash settlement requires monetary funding.");
   const cashClock = openTreasuryPaymentClock(treasury, { fromDate, toDate });
   const available = owner => cashClock?.available(owner) ?? null;
@@ -1018,12 +1076,16 @@ const advanceOne = (project, { date, share, capacity, owner, outcomes, due }) =>
     project.yieldDays = (Number(project.yieldDays) || 0) + 1;
     project.yieldShare = (Number(project.yieldShare) || 0) + share;
     if (project.yieldDays >= DAYS_PER_MONTH) {
-      const monthShare = round2(project.yieldShare / project.yieldDays);
+      const monthShare = within(project.yieldShare / project.yieldDays, 0, 1);
       project.yieldDays = 0;
       project.yieldShare = 0;
       if (asArray(plan.yields).length && monthShare > 0) {
+        const prior = beginYieldSettlement(project, owner);
+        const sequence = prior.generated + 1;
+        if (!Number.isSafeInteger(sequence)) throw new Error("Project yield sequence exceeds safe range.");
+        project.yieldSettlement = { ...prior, generated: sequence };
         project.lastYieldAt = date;
-        outcomes.push({ type: "yield", date, projectId: project.id, project: project.name, owner, yields: plan.yields, share: monthShare });
+        outcomes.push({ type: "yield", date, projectId: project.id, project: project.name, owner, yields: plan.yields, share: monthShare, sequence });
       }
     }
     return;
@@ -1213,7 +1275,7 @@ export const describeOutcomes = (outcomes) => asArray(outcomes)
 //     period.
 const ENGINE_FIELDS = Object.freeze([
   "progress", "spent", "spentRemainder", "paidShare", "starvedDays", "costOverrun", "established",
-  "yieldDays", "yieldShare", "lastYieldAt", "completedAt", "targetDate",
+  "yieldDays", "yieldShare", "lastYieldAt", "yieldSettlement", "completedAt", "targetDate",
 ]);
 const adjustmentKey = (entry) => JSON.stringify([entry?.kind, entry?.days, entry?.overrun ?? 0, entry?.round, entry?.date]);
 
