@@ -1,5 +1,6 @@
 /*! Open Historia - bounded provenance of accepted national Stats assessments. */
 import { isCanonicalGameDate } from "./gameDates.js";
+import { isCanonicalTurnEventId } from "./eventIdentity.js";
 import { sha256HexPure } from "./sha256.js";
 import { MAX_CUSTOM_STATS, MAX_STAT_INDICES, STAT_INDEX_KEY_PATTERN, NATIONAL_NATIVE_METRICS } from "./statIndexDefinitions.js";
 import { resolveNationalStatReading } from "./statsMetricBindings.js";
@@ -9,6 +10,7 @@ const MAX_RECEIPT_CHARS = 32768;
 const MAX_EVENT_REFS = 12;
 const MAX_EVENT_ID_LENGTH = 512;
 const KINDS = new Set(["manual-custom", "manual-standard", "background-custom", "background-standard"]);
+const DATED_EVENT = "dated-event";
 const NATIVE_PATHS = [
   "stability", "population.total", "population.annualGrowthRate",
   "economy.gdp", "economy.gdpGrowth", "economy.inflation", "economy.unemployment",
@@ -24,6 +26,12 @@ const eventId = value => typeof value === "string" && value.length > 0 && value.
 // Bind references to the canonical event text, not just a reusable ID.
 // Digest is content integrity, not proof of independent historical truth.
 export const statAssessmentEventDigest = event => sha256HexPure(JSON.stringify([event?.id, event?.date ?? "", event?.title ?? "", event?.description ?? ""]));
+// Dated effects additionally bind the explicit polity patch payload, while
+// retaining the original text-only digest contract for assessment evidence.
+// Stable object key order permits a JSON round trip, not content substitution.
+const datedEventDigest = event => sha256HexPure(JSON.stringify([
+  statAssessmentEventDigest(event), event?.impacts?.polityChanges ?? [],
+], (_key, value) => record(value) ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value));
 const evidenceRef = value => exactKeys(value, ["id", "digest"]) && eventId(value.id) && typeof value.digest === "string" && /^[0-9a-f]{64}$/.test(value.digest);
 const metricId = value => {
   if (typeof value !== "string") return false;
@@ -38,10 +46,11 @@ const ordinalOf = value => {
   return Number.isSafeInteger(ordinal) ? ordinal : null;
 };
 const validContext = value => exactKeys(value, ["kind", "shownCount", "evidenceRefs"])
-  && KINDS.has(value.kind)
+  && (KINDS.has(value.kind) || value.kind === DATED_EVENT)
   && Number.isInteger(value.shownCount) && value.shownCount >= 0 && value.shownCount <= MAX_EVENT_REFS
   && Array.isArray(value.evidenceRefs) && value.evidenceRefs.length <= value.shownCount
-  && value.evidenceRefs.every(evidenceRef) && new Set(value.evidenceRefs.map(ref => ref.id)).size === value.evidenceRefs.length;
+  && value.evidenceRefs.every(evidenceRef) && new Set(value.evidenceRefs.map(ref => ref.id)).size === value.evidenceRefs.length
+  && (value.kind !== DATED_EVENT || (value.shownCount === 1 && value.evidenceRefs.length === 1));
 
 // Selected events are already bounded by the native request builder. Only an
 // exact unique ID in the accepted event collection can be linked. Legacy
@@ -60,6 +69,16 @@ export const statAssessmentContext = (kind, shown, events) => {
   };
 };
 
+// The accepted-turn caller supplies a normalized, unique public event. This
+// does not authorize any effect: it only labels the existing canonical writer.
+export const datedStatEffectContext = (event, round) => {
+  if (!eventId(event?.id) || !isCanonicalGameDate(event.date)
+      || !isCanonicalTurnEventId(event.id, event.date, round) || event.audience?.length
+      || !Array.isArray(event.impacts?.polityChanges)
+      || !event.impacts.polityChanges.some(change => record(change?.stats))) return undefined;
+  return { kind: DATED_EVENT, shownCount: 1, evidenceRefs: [{ id: event.id, digest: datedEventDigest(event) }] };
+};
+
 // Runtime-only metadata, never a provider-authored patch or a chart sample.
 // The IDs are scoped to this country's retained history, not global events.
 // A bounded tail may evict only complete older accepted batches.
@@ -75,6 +94,7 @@ export const normalizeStatAssessmentReceipts = value => {
         || typeof row.date !== "string" || row.date.trim() !== row.date || !isCanonicalGameDate(row.date)
         || !Number.isSafeInteger(row.round) || row.round < 0
         || !validContext({ kind: row.kind, shownCount: row.shownCount, evidenceRefs: row.evidenceRefs })
+        || (row.kind === DATED_EVENT && !isCanonicalTurnEventId(row.evidenceRefs[0].id, row.date, row.round))
         || !Array.isArray(row.changes) || row.changes.length < 1 || row.changes.length > MAX_CHANGES) fail();
     const seen = new Set();
     const changes = row.changes.map(change => {
@@ -148,7 +168,10 @@ export const resolveStatAssessmentEvidence = (receipt, events, hiddenIds = new S
   }
   return [...wanted].flatMap(([id, digest]) => {
     const event = found.get(id);
-    return event && !hiddenIds.has(id) && statAssessmentEventDigest(event) === digest
+    if (!event || hiddenIds.has(id)) return [];
+    const direct = receipt.kind === DATED_EVENT;
+    const currentDigest = direct ? datedStatEffectContext(event, receipt.round)?.evidenceRefs[0].digest : statAssessmentEventDigest(event);
+    return currentDigest === digest
       ? [{ id, title: event.title, date: event.date }] : [];
   });
 };

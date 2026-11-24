@@ -9420,6 +9420,7 @@ const applySimulationResult = async ({
     colors: baseColors,
     events: freshEvents,
     regionCatalog: statsRegionCatalog,
+    recordDatedStatEffects: ["jump", "auto"].includes(result.mode) && !inSharedGame() && !hostingSharedGame(),
     // Give every unit op a travel budget of the days between the previous event
     // and its own, so a move op advances a formation as far as it could actually
     // have got rather than teleporting it. An over-long move becomes a partial

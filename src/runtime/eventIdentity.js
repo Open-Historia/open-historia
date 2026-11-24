@@ -14,6 +14,16 @@ const roundToken = (value) => {
 
 const sequenceToken = (value) => String(Math.max(1, Math.trunc(Number(value) || 1))).padStart(3, "0");
 
+// Only the allocator's canonical identity for this exact round/date qualifies.
+export const isCanonicalTurnEventId = (id, date, round) => {
+  if (typeof id !== "string" || !Number.isSafeInteger(round) || round < 0) return false;
+  const prefix = "event-ai-r" + roundToken(round) + "-" + dateToken(date) + "-";
+  if (!id.startsWith(prefix)) return false;
+  const suffix = id.slice(prefix.length);
+  const sequence = Number(suffix);
+  return Number.isSafeInteger(sequence) && sequence >= 1 && sequenceToken(sequence) === suffix;
+};
+
 export const duplicateEventIds = (events) => {
   const seen = new Set();
   const duplicates = new Set();

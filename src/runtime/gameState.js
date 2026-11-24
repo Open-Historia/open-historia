@@ -76,7 +76,8 @@ import { normalizeSpyOp, spyTasking } from "./spycraft.js";
 import { eventsFromLegacyChat, normalizeChatEvents, projectChatThread, withUnloggedMessages } from "./chatThreads.js";
 import { latestTurnEventIds, unseenEvents, withoutUnseenChats, withoutUnseenEvents, withoutUnseenReports } from "./unseenEvents.js";
 import { COUNTRY_STATS_EVENT_RESCALE_LIMIT, normalizeCountryStatSheet } from "./countryStats.js";
-import { appendStatAssessmentReceipt } from "./statAssessmentReceipts.js";
+import { appendStatAssessmentReceipt, datedStatEffectContext } from "./statAssessmentReceipts.js";
+import { duplicateEventIds } from "./eventIdentity.js";
 import { financeWorldFields, mergeFinanceAwareCountryStat, refreshFinanceDebtRatios, settleFinanceClockWorld } from "./projectFinanceWorld.js";
 import { normalizeNationalTreasury } from "./nationalTreasury.js";
 import { reconcileProjectSpending } from "./projectSpendReconciliation.js";
@@ -5687,6 +5688,7 @@ export const applyDissolvedPolityLand = (world, code, { control = [], title = []
 
 const applyPolityAndTerritoryImpacts = ({
   colors, eventDate = "", eventId = "", polityChanges = [], regionClaims = [], regionControlOps = [], regionTransfers = [], resolveOwner, world,
+  datedStatsContext, datedStatsRound,
 }) => {
   // The net under the turn validator (runtime/territoryBasis.js). A transfer or
   // a control flip that says its own basis is a claim, a threat or a raid moves
@@ -5968,6 +5970,7 @@ const applyPolityAndTerritoryImpacts = ({
         continuity: eventId ? { accountedEventIds: [eventId] } : null,
         maxAggregateRescale: COUNTRY_STATS_EVENT_RESCALE_LIMIT,
         allowPerCapitaRescale: false,
+        ...(datedStatsContext ? { assessmentContext: datedStatsContext, date: eventDate, round: datedStatsRound } : {}),
       });
       const rep = Number(merged?.indices?.internationalReputation);
       if (Number.isFinite(rep)) {
@@ -6095,7 +6098,7 @@ export const dissolvePolity = (world, code, { heir = "", heirOf = null, date = "
 // not stamped into an entry's activity, which lists timeline events only.
 export const applyEventImpactsToWorld = ({
   colors = {}, events = [], world, motion = null, round = 0, boardOnlyEventIds = [],
-  regionCatalog = null,
+  regionCatalog = null, recordDatedStatEffects = false,
 }) => {
   const boardOnly = new Set(normalizeArray(boardOnlyEventIds).map(normalizeOptionalString).filter(Boolean));
   let nextColors = cloneValue(colors) ?? {};
@@ -6116,6 +6119,11 @@ export const applyEventImpactsToWorld = ({
       return true;
     });
   statsCursor = statsStart;
+  // Opt-in exclusively from the accepted solo jump/auto transaction. The
+  // default remains read-only provenance for previews, GM and board carriers.
+  const trackDatedStats = recordDatedStatEffects === true && validStatsChronology
+    && Number.isSafeInteger(motion?.round) && motion.round >= 0;
+  const ambiguousStatSources = trackDatedStats ? new Set(duplicateEventIds(turnEvents)) : new Set();
   // The live map's compact catalog is the seed-title authority when a region
   // has no sparse World override. Do not confuse historical base geography
   // with the map's baked political owner, or trust an optional AI fromCode.
@@ -6205,6 +6213,9 @@ export const applyEventImpactsToWorld = ({
       colors: nextColors,
       eventDate: event.date,
       eventId: event.id,
+      datedStatsContext: trackDatedStats && !boardOnly.has(event.id) && !ambiguousStatSources.has(event.id)
+        ? datedStatEffectContext(event, motion.round) : undefined,
+      datedStatsRound: motion?.round,
       polityChanges,
       regionClaims: event.impacts.regionClaims,
       regionControlOps: event.impacts.regionControlOps,
