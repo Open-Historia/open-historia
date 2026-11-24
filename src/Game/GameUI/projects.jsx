@@ -55,9 +55,9 @@ import { nationalTreasuryView, formatTreasuryMinor } from "../../runtime/nationa
 import { projectFinanceSnapshot } from "../../runtime/projectFinance.js";
 import { projectOwnerOf, DAYS_PER_MONTH, dailyCostOf, estimateProjectFinish, hasSettledProjectTreasury, ownerMeans, statMeasure, projectOpsContainPlan, projectCustomContractOf } from "../../runtime/projectEngine.js";
 import { actualProjectStatBenefitChange } from "../../runtime/projectBenefitReceipts.js";
+import { ownProjectBenefitRecords, latestOwnProjectBenefitResult } from "./projectBenefitPresentation.js";
 import { loadStatSheetDefinition } from "../../runtime/statsSheet.js";
 import { DEFAULT_STAT_INDEX_ROWS } from "../../runtime/statIndexDefinitions.js";
-import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { uiString } from "../../runtime/translator.js";
 import { TAG_SEARCH_FROM, searchTags, stepTagFocus, tickedFirst } from "./projectTagMenu.js";
 import { formatGameDateReadable } from "../../runtime/gameDates.js";
@@ -427,11 +427,48 @@ const FundingSwitch = ({ busy, onSelect, value }) => (
 
 // costShown: the card says the cost already (at the project's own funding), so
 // the plan's is left out.
+// Shared benefit tiles: an explicit plan or an accepted receipt, never an
+// inferred result. Values do not get red/green sentiment from their sign.
+const BenefitValues = ({ rows, compact = false }) => (
+  <div className="oh-project-benefit-values">
+    {(compact ? rows.slice(0, 2) : rows).map((row, index) => (
+      <div key={index} className="oh-project-benefit-value" data-no-translate>
+        <span>{row.label}</span>
+        {row.value !== undefined && <strong>{row.value}</strong>}
+      </div>
+    ))}
+    {compact && rows.length > 2 && <span className="oh-project-benefit-more" data-no-translate>+{rows.length - 2}</span>}
+  </div>
+);
+
+const benefitLabel = (stat, country, owner, statDefinition) => {
+  const label = statLabel(stat, statDefinition);
+  return country && country !== owner ? `${country} · ${label}` : label;
+};
+
+const PlannedEffects = ({ plan, owner, statDefinition, settled = false, compact = false }) => {
+  if (!plan) return null;
+  const rowsOf = effects => (effects ?? []).map(effect => effect.type === "stat"
+    ? { label: benefitLabel(effect.stat, effect.country, owner, statDefinition),
+        value: changeText(effect, projectCustomContractOf(plan, effect.stat)) }
+    : { label: describeEffectForPlayer(effect, owner, statDefinition) }).filter(row => row.label);
+  const effects = rowsOf(plan.effects), yields = rowsOf(plan.yields);
+  // An established programme has already released its completion effects.
+  // Its compact plan only describes the recurring benefit; full detail retains both.
+  return <>
+    {effects.length > 0 && !(compact && settled) && <div className="oh-project-benefit-block">
+      <span style={smallLabel}>{settled ? uiString("Planned") : uiString("When done")}</span>
+      <BenefitValues rows={effects} compact={compact}/>
+    </div>}
+    {yields.length > 0 && <div className="oh-project-benefit-block">
+      <span style={smallLabel}>{uiString("Every month")}</span>
+      <BenefitValues rows={yields} compact={compact}/>
+    </div>}
+  </>;
+};
+
 const PlanFacts = ({ plan, owner, costShown = false, displayCurrency, statDefinition, settled = false }) => {
   if (!plan) return null;
-  const describe = effect => describeEffectForPlayer(effect, owner, statDefinition, projectCustomContractOf(plan, effect.stat));
-  const effects = (plan.effects ?? []).map(describe).filter(Boolean);
-  const yields = (plan.yields ?? []).map(describe).filter(Boolean);
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem", marginTop: "0.5rem" }}>
       <div style={{ display: "flex", flexWrap: "wrap", gap: "0.8rem", fontSize: "0.72rem", color: "rgba(255,255,255,0.8)" }}>
@@ -439,45 +476,33 @@ const PlanFacts = ({ plan, owner, costShown = false, displayCurrency, statDefini
         {!costShown && <span>{uiString("{{amount}} a month", { amount: formatMoney(plan.monthlyCost, displayCurrency) })}</span>}
         {plan.ongoing && <span>{uiString("Runs on once set up")}</span>}
       </div>
-      {effects.length > 0 && (
-        <div style={{ fontSize: "0.7rem", color: "rgba(255,255,255,0.72)" }}>
-          <span style={smallLabel}>{settled ? uiString("Planned") : uiString("When done")}</span>
-          <div data-no-translate style={{ marginTop: "0.15rem" }}>{effects.join(" · ")}</div>
-        </div>
-      )}
-      {yields.length > 0 && (
-        <div style={{ fontSize: "0.7rem", color: "rgba(255,255,255,0.72)" }}>
-          <span style={smallLabel}>{uiString("Every month")}</span>
-          <div data-no-translate style={{ marginTop: "0.15rem" }}>{yields.join(" · ")}</div>
-        </div>
-      )}
+      <PlannedEffects plan={plan} owner={owner} statDefinition={statDefinition} settled={settled}/>
     </div>
   );
 };
 
-// A result is a simple read-only line in the existing details. Show the
-// completion and latest monthly statistical results, not a second ledger UI.
-const BenefitResults = ({ project, owner, statDefinition }) => {
-  const receipts = project.benefitReceipts;
-  const records = [receipts?.completion, receipts?.yields?.at(-1)].filter(Boolean);
-  if (!records.length) return null;
-  const describe = row => {
+const BenefitResultStrip = ({ project, record, owner, statDefinition, compact = false, showName = false }) => {
+  const rows = record.rows.map(row => {
     const actual = actualProjectStatBenefitChange(row);
-    // Remove floating-point noise from accepted deltas, not the receipt itself.
-    const change = actual === null ? uiString("Not assessed")
+    const value = actual === null ? uiString("Not assessed")
       : row.pending ? uiString("Pending")
       : changeText({ stat: row.stat, change: Number(actual.toFixed(4)) || Number(actual.toPrecision(4)) },
         projectCustomContractOf(project.plan, row.stat));
-    const stat = statLabel(row.stat, statDefinition);
-    return row.country !== owner
-      ? uiString("{{country}}: {{stat}} {{change}}", { country: row.country, stat, change })
-      : `${stat} ${change}`;
-  };
-  return records.map(record => (
-    <div key={record.sequence ?? "completion"} style={{ fontSize: "0.7rem", color: "var(--oh-ui-text, rgba(255,255,255,0.8))", marginTop: "0.5rem" }}>
+    return { label: benefitLabel(row.stat, row.country, owner, statDefinition), value };
+  });
+  return <div className="oh-project-benefit-block oh-project-benefit-applied">
+    <div className="oh-project-benefit-heading">
       <span style={smallLabel}>{uiString("Applied:")} {readableDate(record.date)}</span>
-      <div data-no-translate style={{ marginTop: "0.15rem" }}>{record.rows.map(describe).join(" \u00b7 ")}</div>
+      {showName && <strong data-no-translate>{project.name}</strong>}
     </div>
+    <BenefitValues rows={rows} compact={compact}/>
+  </div>;
+};
+
+const BenefitResults = ({ project, owner, statDefinition, compact = false }) => {
+  const records = ownProjectBenefitRecords(project, owner);
+  return (compact ? records.slice(-1) : records).map(record => (
+    <BenefitResultStrip key={record.sequence ?? "completion"} project={project} record={record} owner={owner} statDefinition={statDefinition} compact={compact}/>
   ));
 };
 
@@ -641,8 +666,9 @@ const ProjectCard = memo(({ project, fundingMode, displayCurrency, statDefinitio
         </div>
       )}
 
+      {!detailsOpen && mine && open && project.plan && <PlannedEffects plan={project.plan} owner={ownerKey} statDefinition={statDefinition} settled={Boolean(project.effectsAppliedAt)} compact />}
       {detailsOpen && project.plan && <PlanFacts costShown displayCurrency={displayCurrency} statDefinition={statDefinition} owner={ownerKey} plan={project.plan} settled={Boolean(project.effectsAppliedAt)} />}
-      {detailsOpen && mine && <BenefitResults project={project} owner={ownerKey} statDefinition={statDefinition} />}
+      {mine && <BenefitResults project={project} owner={ownerKey} statDefinition={statDefinition} compact={!detailsOpen} />}
       {detailsOpen && project.plan && <Milestones plan={project.plan} />}
 
       {project.lastUpdate && (
@@ -977,17 +1003,8 @@ const NewProject = ({ open, active, onClose, owner, fundingMode, displayCurrency
 // closes it, and so does the focus leaving it, or a keyboard would walk on
 // into the cards underneath an open menu.
 
-// How tall the open menu may grow. The panel clips whatever leaves it, so the
-// menu has to end above the panel's bottom edge: 12rem is what stands over the
-// menu when the chips have wrapped onto three lines (the header, the search
-// box, the chips), with a little to spare. With fewer lines the menu only ends
-// higher. At the panel's usual 30rem and up this is the 18rem.
-const TAG_MENU_MAX_HEIGHT = `min(18rem, calc(${PANEL_HEIGHT} - 12rem))`;
-// On a phone the filters scroll with the cards (scrollAsOne) and the menu with
-// them, so nothing is clipped. There it is sized to be seen whole with the
-// board scrolled to its top (finger-sized chips stand taller, hence 14rem),
-// and never so short that a phone on its side, or the keyboard, leaves no room
-// for a row of tags: past that the sheet scrolls to the rest of it.
+// The board scrolls as one surface, so the tag menu can be reached even
+// when the portfolio header is taller than the available viewport.
 const TAG_MENU_MAX_HEIGHT_SCROLLING = `min(18rem, max(11rem, calc(${PANEL_HEIGHT} - 14rem)))`;
 
 const TAG_ITEM_SELECTOR = "[role=\"menuitemcheckbox\"]";
@@ -1438,9 +1455,6 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef }) => {
     setCardError({ id: project.id, text: String(failure?.message || failure || "").trim() || uiString("The host did not take that.") });
   }, []);
 
-  const isMobile = useIsMobile();
-  const isTouch = useTouchPrimary();
-  const scrollAsOne = isMobile || isTouch;
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -1504,6 +1518,7 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef }) => {
   // Only the projects the player knows of: their own, and those abroad their
   // services have learned of (isKnownToPlayer). The rest run unseen.
   const known = useMemo(() => projects.filter((project) => isKnownToPlayer(project, playerCountry)), [projects, playerCountry]);
+  const latestBenefit = useMemo(() => latestOwnProjectBenefitResult(known, playerCountry), [known, playerCountry]);
   const availableTags = useMemo(() => collectProjectTags(known), [known]);
   useEffect(() => {
     setActiveTags((current) => {
@@ -1753,15 +1768,15 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef }) => {
         existingProject={reviewTarget} owner={playerCountry} fundingMode={means.mode} displayCurrency={displayCurrency} statDefinition={statDefinition}
         writeOps={writeOps} gameDate={gameDate} round={round} onStarted={() => { setPlanningSelection(null); setShowClosed(false); }} />}
       {showFinance && !creationOpen && !reviewOpen && <ProjectFinancePanel displayCurrency={displayCurrency} onClose={closeFinance} />}
-      <div style={creationOpen || reviewOpen || showFinance ? { display: "none" } : scrollAsOne
-        ? { display: "flex", flex: 1, flexDirection: "column", minHeight: 0, overflowY: "auto", scrollbarWidth: "thin", scrollbarColor: "rgba(255,255,255,0.22) transparent" }
-        : { display: "contents" }}
+      <div className="oh-government-scroll oh-projects-board-scroll" style={creationOpen || reviewOpen || showFinance ? { display: "none" } : { display: "flex" }}
       >
       <div style={{ borderBottom: "1px solid rgba(255,255,255,0.07)", display: "flex", flexDirection: "column", gap: "0.5rem", padding: "0.6rem 1rem 0.7rem" }}>
         <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:"0.65rem",flexWrap:"wrap"}}>
           <div style={{fontSize:"1rem",fontWeight:750}}>{uiString("Your projects")}</div>
           <button type="button" className="oh-tap-row" style={{ ...accentButtonStyle, alignSelf: "flex-start" }} onClick={() => setCreationScope(creationKey)}>＋ {uiString("New project")}</button>
         </div>
+        {latestBenefit && <BenefitResultStrip project={latestBenefit.project} record={latestBenefit.record}
+          owner={playerCountry} statDefinition={statDefinition} compact showName />}
         {!sharedSession && means.mode !== "nonmonetary" && playerCountry && <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
           <button type="button" onClick={()=>setFinanceOpen(true)} style={{...selectStyle,cursor:"pointer",fontWeight:700}}>{uiString("Financing")}</button>
           <span style={{fontSize:"0.68rem",color:"rgba(255,255,255,0.55)"}}>{uiString("Agreements, disbursements and finite project funds")}</span>
@@ -1836,7 +1851,7 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef }) => {
                   selected={activeTags}
                   onToggle={toggleTag}
                   onClear={clearTags}
-                  maxHeight={scrollAsOne ? TAG_MENU_MAX_HEIGHT_SCROLLING : TAG_MENU_MAX_HEIGHT}
+                  maxHeight={TAG_MENU_MAX_HEIGHT_SCROLLING}
                 />
               )}
             </div>
@@ -1896,7 +1911,7 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef }) => {
         </div>
       )}
 
-      <div style={{ display: "flex", flexDirection: "column", gap: "0.55rem", ...(scrollAsOne ? { flexShrink: 0 } : { flex: 1, overflowY: "auto", scrollbarWidth: "thin", scrollbarColor: "rgba(255,255,255,0.22) transparent" }), padding: "0.75rem 1rem 1rem" }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: "0.55rem", padding: "0.75rem 1rem 1rem" }}>
         {!hasLoaded && (
           <div style={{ color: "rgba(255,255,255,0.35)", fontSize: "0.75rem", padding: "1rem 0", textAlign: "center" }}>
             Loading…
@@ -1912,7 +1927,7 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef }) => {
         {abroad.length > 0 && <SectionTitle count={abroad.length}>{uiString("Known projects abroad")}</SectionTitle>}
         {abroad.map(card)}
       </div>
-      </div>{/* the phone scroller */}
+      </div>{/* the board scroller */}
     </div>
   );
 };

@@ -48,3 +48,21 @@
 .oh-treasury-review button:disabled { opacity:.5; cursor:not-allowed; }
 .oh-treasury-error { color:#fca5a5; }
 @media(pointer:coarse){.oh-treasury-review button,.oh-treasury-review-launch,.oh-treasury-review select,.oh-treasury-review input:not([type="checkbox"]){min-height:44px;}}
+
+
+/* Planned and applied Project effects are values, not another control panel.
+   Use the game's chrome tokens; a signed delta is not necessarily good/bad. */
+.oh-project-benefit-block { display:grid; gap:.35rem; margin-top:.45rem; min-width:0; }
+.oh-project-benefit-heading { display:flex; align-items:baseline; flex-wrap:wrap; justify-content:space-between; gap:.25rem .6rem; min-width:0; }
+.oh-project-benefit-heading strong { font-size:.75rem; font-weight:700; overflow-wrap:anywhere; min-width:0; color:var(--oh-ui-text,#eef3f7); }
+.oh-project-benefit-values { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.35rem; min-width:0; }
+.oh-project-benefit-value { display:flex; flex-direction:column; justify-content:center; gap:.2rem; min-width:0; padding:.45rem .55rem; border:1px solid var(--oh-ui-line,rgba(255,255,255,.10)); background:var(--oh-ui-surface,rgba(255,255,255,.04)); border-radius:8px; overflow-wrap:anywhere; }
+.oh-project-benefit-value span { color:var(--oh-ui-muted,rgba(255,255,255,.72)); font-size:.72rem; line-height:1.35; }
+.oh-project-benefit-value strong { color:var(--oh-ui-text,#eef3f7); font-size:1rem; font-weight:750; font-variant-numeric:tabular-nums; line-height:1.2; }
+.oh-project-benefit-applied { padding:.5rem .55rem; border-left:2px solid var(--oh-ui-accent,#7dd3fc); background:var(--oh-ui-overlay-card,rgba(255,255,255,.045)); border-radius:7px; }
+.oh-project-benefit-more { color:var(--oh-ui-muted,#a3b2c3); font-size:.68rem; grid-column:1/-1; text-align:right; }
+@media (max-width:370px) { .oh-project-benefit-values { grid-template-columns:minmax(0,1fr); } }
+
+/* The portfolio header and cards share one usable viewport at every width. */
+.oh-projects-board-scroll { flex:1; flex-direction:column; min-height:0; overflow-y:auto; }
+.oh-projects-board-scroll > * { flex-shrink:0; }
