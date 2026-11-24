@@ -38,7 +38,7 @@ import { MILITARY_CHANGE_RULE, describeMilitaryStanding } from "../../runtime/mi
 import { warSettingsOf } from "../../runtime/warSettings.js";
 import { conflictSheetTargets, hasConflictStatsBackend, missingConflictBackendPatch, readableFigure, statsBackendOf, statsBackendPatch, statsBackendTurnRule } from "../../runtime/statsBackend.js";
 import { CONFLICT_BACKENDS_MOST, conflictBackendsRequest, readConflictBackends } from "./conflictBackends.js";
-import { compactStatSheet, describeStatsRefreshEvidence, deviceStorage, lastStatsRefreshDate, pickStatsRefreshCountries, readStatsRefreshMonths, readStatsRefreshUpdates, rememberStatsRefreshDate, statsRefreshPatch, statsRefreshRequest, statsRefreshRunDue } from "./statsRefresh.js";
+import { compactStatSheet, describeStatsRefreshEvidence, deviceStorage, lastStatsRefreshDate, pickStatsRefreshCountries, readStatsRefreshMonths, readStatsRefreshUpdates, rememberStatsRefreshDate, readStandardStatsRefresh, selectStatsRefreshEvidence, statsRefreshRequest, statsRefreshRunDue } from "./statsRefresh.js";
 import { MILITARY_BATCH_MOST, militaryRatingRequest, militaryTargets, nextRatingBatch, ratedFigures, ratedScaleOf, readMilitaryRatings, waitForRating, wantsRating } from "./militaryRating.js";
 import { peopleFor } from "../../runtime/militaryPower.js";
 import { populationFigureOf } from "../../runtime/populationFigure.js";
@@ -3906,7 +3906,7 @@ TERRITORIAL ACCOUNTING CONTRACT — REQUIRED:
 CONTINUITY CONTRACT — REQUIRED:
 - The previous persistent sheet is the numeric baseline, not a suggestion, EXCEPT where the authoritative territorial mode/coverage has changed and the old component layout no longer represents the current scope.
 - Events already accounted in the baseline may still appear elsewhere in broad history/context. Do NOT apply them a second time. Only the FRESH evidence block above is newly account-able evidence for this reassessment.
-- If the authoritative territorial basis is unchanged and there is little/no fresh evidence, surviving component populations/productivity and macro indicators should remain close to their previous values. Slow demographic/productivity drift over elapsed time is fine; unexplained discontinuities are not.
+- If the authoritative territorial basis is unchanged and there is little/no fresh evidence, surviving component populations/productivity and macro indicators should remain close to their previous values. The native clock already settled elapsed GDP and population growth; do not apply it again. New unaccounted evidence or a genuine map reconstruction may warrant a different level.
 - A short-span component population or GDP/capita re-baseline of roughly 50% or more needs either a real supplied campaign cause OR an authoritative territorial coverage/mode change that makes the old component non-comparable. Native JavaScript applies a conservative final guard as a second line of defense.
 - Legal annexation/cession can add/remove/change normal legal components. In explicitly selected DE-FACTO STATE ADMINISTRATION mode, de-facto control changes can add/remove/change administrative components because control is the native accounting basis for that special polity.
 - Never use modern-country wealth/population stereotypes to overwrite the campaign baseline.
@@ -14587,10 +14587,10 @@ export const refreshStaleStatSheets = ({ reason = "after a time skip" } = {}) =>
         fresh = assessment.needsStats ? Math.max(1, evidence.newEventCount) : 0;
         looked.set(name, { previous, evidence, assessment });
       } else {
-        if (!isCompleteCountryStatSheet(previous)) continue;
+        if (!isCompleteCountryStatSheet(previous) || previous.continuity?.progressionBlocked === true) continue;
         const economic = buildTargetEconomicEvidence({ bundle, statCode: name, previous, normalizedWorld: world });
         fresh = economic.unaccountedCount;
-        looked.set(name, { previous, economic });
+        looked.set(name, { previous, shown: selectStatsRefreshEvidence(economic.freshEvents) });
       }
       candidates.push({ name, assessedDate: normalizeString(previous?.continuity?.assessedDate), fresh });
     }
@@ -14619,7 +14619,7 @@ export const refreshStaleStatSheets = ({ reason = "after a time skip" } = {}) =>
       indices: definition.custom ? "" : describeStatIndexRows(rows),
       indexKeys: rows.map((row) => row?.key),
       countries: names.map((name) => {
-        const { previous, economic, evidence, assessment } = looked.get(name);
+        const { previous, shown, evidence, assessment } = looked.get(name);
         return {
           name,
           since: normalizeString(previous?.continuity?.assessedDate),
@@ -14628,7 +14628,7 @@ export const refreshStaleStatSheets = ({ reason = "after a time skip" } = {}) =>
             : compactStatSheet(finalizeCountryStatSheet(previous), rows),
           backend: definition.custom ? assessment.previousBackend : null,
           ...(assessment ? { assessment } : {}),
-          evidence: describeStatsRefreshEvidence(definition.custom ? evidence.freshEvents : economic.freshEvents),
+          evidence: describeStatsRefreshEvidence(definition.custom ? evidence.freshEvents : shown),
         };
       }),
     });
@@ -14652,7 +14652,7 @@ export const refreshStaleStatSheets = ({ reason = "after a time skip" } = {}) =>
           || normalizeString(latest.game?.gameDate || latest.game?.startDate) !== currentDate) return null;
       const latestWorld = normalizeWorldState(latest.world);
       for (const { name, update } of read) {
-        const { previous, economic, evidence, assessment } = looked.get(name);
+        const { previous, shown, evidence, assessment } = looked.get(name);
         // A sheet refreshed meanwhile (its own Refresh) stands.
         const now = normalizeCountryStatSheet(latestWorld.countryStats?.[name]);
         if (JSON.stringify(now ?? null) !== JSON.stringify(previous ?? null)) continue;
@@ -14677,18 +14677,20 @@ export const refreshStaleStatSheets = ({ reason = "after a time skip" } = {}) =>
           sheet = mergeCountryStatPatch(previous, assessmentPatch, { continuity });
           if (!isCompleteCustomCountryStatSheet(sheet, keys) || !hasConflictStatsBackend(sheet, projectFundingMode(latestWorld))) continue;
         } else {
-          const patch = statsRefreshPatch(update, rows);
-          if (!patch) continue;
-          continuity = { assessedDate: currentDate, assessedRound: round, accountedEventIds: economic.selectedFreshIds };
-          const merged = mergeCountryStatPatch(previous, patch, { continuity });
-          // Held to the same band as the Stats pane's Refresh: no reroll, no
-          // territory, only what the developments shown it warrant.
-          sheet = guardCountryStatContinuity(previous, merged, {
+          const liveEconomic = buildTargetEconomicEvidence({ bundle: latest, statCode: name, previous: now, normalizedWorld: latestWorld });
+          if (JSON.stringify(selectStatsRefreshEvidence(liveEconomic.freshEvents)) !== JSON.stringify(shown)) continue;
+          continuity = { assessedDate: currentDate, assessedRound: round, accountedEventIds: shown.map(event => event.id) };
+          const reading = readStandardStatsRefresh(update, previous, rows, {
+            evidence: shown,
             elapsedYears: statsElapsedYears(previous?.continuity?.assessedDate, currentDate),
-            evidenceText: economic.text,
-            territoryChanged: false,
-          })?.sheet || merged;
-          if (!isCompleteCountryStatSheet(sheet)) continue;
+            continuity,
+          });
+          if (reading.error) {
+            logDebugEvent("turn", "Background Stats refresh for " + name + " withheld an invalid assessment: " + reading.error);
+            continue;
+          }
+          assessmentPatch = reading.patch;
+          sheet = reading.sheet;
         }
         await persistStatSheet({
           code: name,
@@ -14696,8 +14698,9 @@ export const refreshStaleStatSheets = ({ reason = "after a time skip" } = {}) =>
           continuity,
           date: currentDate,
           round,
-          replaceComponents: !definition.custom,
-          ...(definition.custom ? { assessmentPatch, expectedPrevious: previous ?? null } : {}),
+          replaceComponents: false,
+          assessmentPatch,
+          expectedPrevious: previous ?? null,
           source: "stats-refresh",
           inEntry,
           fence,
@@ -15412,7 +15415,7 @@ export const generateCountryStatSheet = async ({ code, name, forceReassess = fal
     if (previousComplete) {
       return [
         "The PREVIOUS PERSISTENT STATS ledger is the numeric scale authority for established campaign state; later real-world history is not an attractor and must not pull the simulation back toward our timeline.",
-        "Carry surviving component population/productivity forward from that ledger, modified only by elapsed time, supplied fresh campaign evidence, donor transfers, or actual authoritative territorial changes.",
+        "Carry surviving component population/productivity forward from that ledger, modified only by supplied fresh campaign evidence, donor transfers, or actual authoritative territorial changes. The native clock already settled elapsed growth.",
         "If the map partition changes while canonical territory/economic reality does not, conserve the previous whole-polity demographic/economic scale and reallocate it across the CURRENT authoritative components rather than re-looking-up the country historically.",
         "If territory is legally added or lost, preserve surviving components and add/subtract the transferred geography using donor references and campaign evidence where available. Do not substitute the historical fate of the polity at the current calendar date.",
         "Historical knowledge may still fill a genuinely unresolved local fact, but it may not overwrite an already canonical value or manufacture an event that the campaign did not record.",

@@ -32,7 +32,7 @@
 // the writing are gameplay.js refreshStaleStatSheets, which writes through the
 // same stat-sheet write the Stats pane's Refresh uses (persistStatSheet).
 
-import { countryStatsTrackingMonthsElapsed } from "../../runtime/countryStats.js";
+import { countryStatsTrackingMonthsElapsed, guardCountryStatContinuity, isCompleteCountryStatSheet, mergeCountryStatPatch } from "../../runtime/countryStats.js";
 import { diffGameDays } from "../../runtime/gameDates.js";
 import { STATS_CORE_DOCTRINE } from "../../runtime/statsDoctrine.js";
 import { treasuryFiscalContext } from "../../runtime/nationalTreasuryFiscalView.js";
@@ -200,7 +200,7 @@ export const compactStatSheet = (sheet, indexRows = []) => {
   return {
     stability: number(sheet.stability),
     indices,
-    population: { total: number(sheet.population?.total) },
+    population: { total: number(sheet.population?.total), annualGrowthRate: number(sheet.population?.annualGrowthRate) },
     economy: Object.fromEntries(["gdp", "gdpPerCapita", "gdpGrowth", "inflation", "unemployment", "publicDebt", "budgetBalance"]
       .map((key) => [key, number(sheet.economy?.[key])])
       .filter(([, value]) => value !== undefined)),
@@ -212,8 +212,10 @@ export const compactStatSheet = (sheet, indexRows = []) => {
 
 // The developments a country's sheet rests on, as lines: dated, by title and
 // what happened. Never their ids.
-export const describeStatsRefreshEvidence = (events, { most = STATS_REFRESH_EVIDENCE_MOST } = {}) => list(events)
-  .slice(-Math.max(1, whole(most) ?? STATS_REFRESH_EVIDENCE_MOST))
+export const selectStatsRefreshEvidence = (events, { most = STATS_REFRESH_EVIDENCE_MOST } = {}) => list(events)
+  .slice(-Math.max(1, whole(most) ?? STATS_REFRESH_EVIDENCE_MOST));
+
+export const describeStatsRefreshEvidence = (events, options = {}) => selectStatsRefreshEvidence(events, options)
   .map((event) => {
     const detail = clean(event?.description);
     return `- ${clean(event?.date) || "undated"}: ${clean(event?.title) || "A development"}${detail ? `: ${detail.length > 320 ? `${detail.slice(0, 319).trimEnd()}…` : detail}` : ""}`;
@@ -263,9 +265,10 @@ export const statsRefreshRequest = ({ date = "", rules = "", countries = [], she
       : [
         "Keep macroeconomic assessments causally consistent. Strategic indices are 0 to 100 and move gradually unless a development is a real shock. GDP sector shares sum to 100 if you give them.",
         indices ? `The scenario's strategic indices (use only these keys):\n${indices}` : "",
-        "Do not change territory: borders are the map's, and this refresh keeps each country's territorial ledger as it is.",
+        "Do not change territory or replace component ledgers. GDP and population are already advanced to the current date by the native clock. Adjust annual rates prospectively; change absolute GDP or population only for a new, unaccounted material shock. GDP per capita is a derived reading, never an output field. Omit unchanged values.",
+        "A standard update may contain stability, scenario indices, population.total or population.annualGrowthRate, economy.gdp/gdpGrowth/inflation/unemployment/publicDebt/budgetBalance, and a complete GDP sector breakdown. Return only fields that changed; do not add other fields.",
       ].filter(Boolean).join("\n"),
-    scoped ? "Include each assessed country, including an empty country update if no figure changed. Complete required missing readings. Write each country's name exactly as it is given." : "Include a country only when one of its figures changed, and only the figures that changed. Write each country's name exactly as it is given.",
+    scoped ? "Include each assessed country, including an empty country update if no figure changed. Complete required missing readings. Write each country's name exactly as it is given." : custom ? "Include a country only when one of its figures changed, and only the figures that changed. Write each country's name exactly as it is given." : "Include each assessed country, even if its figures need no change (a country-only update). Write each country's name exactly as it is given.",
     ...(scoped ? ["The illustrative empty update is valid ONLY for a country with no required missing fields and no changed figures. Use customStats and backend objects for the fields each country actually authorizes."] : []),
     "Return exactly one JSON object and nothing else:",
     example,
@@ -306,56 +309,83 @@ export const readStatsRefreshUpdates = (payload, asked = []) => {
   return out;
 };
 
-// A standard sheet's update as a patch the stat sheet's merge takes
-// (runtime/countryStats.js mergeCountryStatPatch): only finite numbers, in
-// their ranges, and only the scenario's own strategic indices. Null when it
-// carries nothing usable.
+// A strict standard assessment is an atomic patch for one country, not a new
+// component ledger. Missing fields are unchanged, not unknown zeros.
 export const statsRefreshPatch = (value, indexRows = []) => {
   if (!isRecord(value)) return null;
-  const finite = (raw) => {
+  const fields = (object, keys) => isRecord(object) && Object.keys(object).every(key => keys.includes(key));
+  const bounded = (raw, min, max) => {
     if (typeof raw !== "number" && (typeof raw !== "string" || !raw.trim())) return null;
     const number = Number(raw);
-    return Number.isFinite(number) ? number : null;
+    return Number.isFinite(number) && number >= min && number <= max ? number : null;
   };
-  const percent = (raw) => {
-    const number = finite(raw);
-    return number === null ? null : Math.max(0, Math.min(100, number));
-  };
-  const signed = (raw) => {
-    const number = finite(raw);
-    return number === null ? null : Math.max(-1000, Math.min(1000, number));
-  };
-  const positive = (raw) => {
-    const number = finite(raw);
-    return number !== null && number > 0 ? number : null;
-  };
+  if (!fields(value, ["country", "name", "stability", "indices", "population", "economy", "gdpBreakdown"])) return null;
   const patch = {};
-  const stability = percent(value.stability);
-  if (stability !== null) patch.stability = stability;
-  const indices = {};
-  for (const row of list(indexRows)) {
-    const key = clean(row?.key);
-    const number = key ? percent(value.indices?.[key]) : null;
-    if (number !== null) indices[key] = number;
+  if (Object.hasOwn(value, "stability")) {
+    const n = bounded(value.stability, 0, 100);
+    if (n === null) return null;
+    patch.stability = Math.round(n);
   }
-  if (Object.keys(indices).length) patch.indices = indices;
-  const total = positive(value.population?.total);
-  if (total !== null) patch.population = { total: Math.round(total) };
-  const economy = {};
-  const gdp = positive(value.economy?.gdp);
-  const gdpPerCapita = positive(value.economy?.gdpPerCapita);
-  if (gdp !== null) economy.gdp = gdp;
-  else if (gdpPerCapita !== null) economy.gdpPerCapita = gdpPerCapita;
-  for (const key of ["gdpGrowth", "inflation", "unemployment", "publicDebt", "budgetBalance"]) {
-    const number = signed(value.economy?.[key]);
-    if (number !== null) economy[key] = number;
+  const groups = {
+    indices: Object.fromEntries(list(indexRows).map(row => [clean(row?.key), [0, 100, Math.round]]).filter(([key]) => key)),
+    population: { total: [1, Number.MAX_SAFE_INTEGER, Math.round], annualGrowthRate: [-20, 20, n => Math.round(n * 10000) / 10000] },
+    economy: { gdp: [1, Number.MAX_VALUE], gdpGrowth: [-100, 100], inflation: [-1000, 1000], unemployment: [0, 100], publicDebt: [0, 1000], budgetBalance: [-1000, 1000] },
+    gdpBreakdown: { agriculture: [0, 100], industry: [0, 100], services: [0, 100] },
+  };
+  for (const [group, limits] of Object.entries(groups)) {
+    if (!Object.hasOwn(value, group)) continue;
+    if (!fields(value[group], Object.keys(limits))) return null;
+    const changed = {};
+    for (const [key, raw] of Object.entries(value[group])) {
+      const [min, max, round] = limits[key];
+      const number = bounded(raw, min, max);
+      if (number === null) return null;
+      changed[key] = round ? round(number) : number;
+    }
+    if (group === "gdpBreakdown" && (Object.keys(changed).length !== 3 || Math.abs(Object.values(changed).reduce((a, b) => a + b, 0) - 100) > 1e-6)) return null;
+    if (Object.keys(changed).length) patch[group] = changed;
   }
-  if (Object.keys(economy).length) patch.economy = economy;
-  const breakdown = {};
-  for (const key of ["agriculture", "industry", "services"]) {
-    const number = percent(value.gdpBreakdown?.[key]);
-    if (number !== null) breakdown[key] = number;
+  return patch;
+};
+
+// Prove the exact patch against the same continuity guard used for full
+// assessments. Never write the guarded full sheet over a native ledger.
+export const readStandardStatsRefresh = (update, previous, indexRows, { evidence = [], elapsedYears = 0, continuity = null } = {}) => {
+  const fail = error => ({ error, patch: null, sheet: null });
+  if (!isCompleteCountryStatSheet(previous)) return fail("No complete standard baseline.");
+  if (previous.continuity?.progressionBlocked === true) return fail("The territorial ledger requires a map-backed reassessment.");
+  if (!list(evidence).length) return fail("No fresh canonical evidence was shown.");
+  const candidate = statsRefreshPatch(update, indexRows);
+  if (!candidate) return fail("Invalid or unauthorized standard assessment fields.");
+  // Establishing an absent aggregate needs the baseline/calibration route.
+  // A nonterritorial sheet may intentionally have neither GDP nor population.
+  if ((candidate.population?.total !== undefined && !(previous.population?.total > 0))
+      || (candidate.economy?.gdp !== undefined && !(previous.economy?.gdp > 0))) {
+    return fail("An absent aggregate requires a calibrated baseline assessment.");
   }
-  if (Object.keys(breakdown).length === 3) patch.gdpBreakdown = breakdown;
-  return Object.keys(patch).length ? patch : null;
+  const patch = {};
+  for (const [key, value] of Object.entries(candidate)) {
+    if (!isRecord(value)) {
+      if (previous[key] !== value) patch[key] = value;
+      continue;
+    }
+    // A sector breakdown is a complete vector. GDP may be repeated on
+    // purpose with an actual population correction to preserve output.
+    const changed = key === "gdpBreakdown"
+      ? Object.entries(value).some(([field, n]) => n !== previous[key]?.[field]) ? value : {}
+      : Object.fromEntries(Object.entries(value).filter(([field, n]) => previous[key]?.[field] !== n
+        || key === "economy" && field === "gdp" && candidate.population?.total !== undefined && candidate.population.total !== previous.population?.total));
+    if (Object.keys(changed).length) patch[key] = changed;
+  }
+  const sheet = mergeCountryStatPatch(previous, patch, { continuity, allowPerCapitaRescale: false });
+  const guarded = guardCountryStatContinuity(previous, sheet, {
+    elapsedYears,
+    evidenceText: describeStatsRefreshEvidence(evidence),
+    territoryChanged: false,
+  });
+  // A rejected candidate cannot consume the evidence and then appear
+  // accepted through the remaining fields. The original sheet stands.
+  if (guarded.restored.length) return fail("Unsupported discontinuity in standard assessment.");
+  if (!isCompleteCountryStatSheet(sheet)) return fail("The assessment would invalidate the standard baseline.");
+  return { error: "", patch, sheet };
 };

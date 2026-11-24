@@ -27,6 +27,8 @@ import {
   readStatsRefreshUpdates,
   rememberStatsRefreshDate,
   statsRefreshPatch,
+  readStandardStatsRefresh,
+  selectStatsRefreshEvidence,
   statsRefreshRequest,
   statsRefreshRunDue,
   writeStatsRefreshMonths,
@@ -130,22 +132,64 @@ test("the request names every country as it is given and never sends an event's 
   assert.deepEqual(read.map((entry) => [entry.name, entry.update.stability]), [["Kingdom of Prussia", 40]], "the same name only, once; never a near one");
 });
 
-test("an update is a bounded patch of the figures a refresh may move, and nothing of the map ledger", () => {
+test("an update is a strict bounded patch, never an independent derived reading or map rewrite", () => {
   const rows = [{ key: "militaryStrength" }];
   assert.deepEqual(statsRefreshPatch({
-    stability: 140,
-    indices: { militaryStrength: 55, invented: 3 },
-    population: { total: 1234.6 },
-    economy: { gdp: 9, gdpPerCapita: 2, inflation: "4", unemployment: null },
-    gdpBreakdown: { agriculture: 30, industry: 30 },
-    territorialComponents: [{ geography: "Silesia" }],
-  }, rows), {
-    stability: 100,
+    stability: 70,
     indices: { militaryStrength: 55 },
-    population: { total: 1235 },
-    economy: { gdp: 9, inflation: 4 },
+    population: { total: 1234.6, annualGrowthRate: -0.5 },
+    economy: { gdp: 9000000, inflation: "4", unemployment: 0 },
+    gdpBreakdown: { agriculture: 30, industry: 30, services: 40 },
+  }, rows), {
+    stability: 70,
+    indices: { militaryStrength: 55 },
+    population: { total: 1235, annualGrowthRate: -0.5 },
+    economy: { gdp: 9000000, inflation: 4, unemployment: 0 },
+    gdpBreakdown: { agriculture: 30, industry: 30, services: 40 },
   });
-  assert.equal(statsRefreshPatch({ country: "Prussia" }, rows), null);
+  for (const invalid of [
+    { stability: 140 }, { indices: { invented: 3 } }, { economy: { gdpPerCapita: 2 } },
+    { economy: { gdp: 9, unemployment: null } }, { gdpBreakdown: { agriculture: 30, industry: 30 } },
+    { gdpBreakdown: { agriculture: 0, industry: 0, services: 0 } },
+    { territorialComponents: [{ geography: "Silesia" }] }, { population: { annualGrowthRate: 21 } },
+    { economy: { gdpGrowth: 101 } }, { economy: { publicDebt: -1 } },
+  ]) assert.equal(statsRefreshPatch(invalid, rows), null, JSON.stringify(invalid));
+  assert.deepEqual(statsRefreshPatch({ country: "Prussia" }, rows), {});
+});
+
+test("standard background assessment retains native carries and holds, refuses unsupported shocks and accounts only shown events", () => {
+  const rows = [{ key: "militaryStrength" }];
+  const prior = {
+    statsSchemaVersion: 1, capital: "Berlin", continent: "Europe", government: "Monarchy", leader: "King",
+    stability: 70, indexKeys: ["militaryStrength"], indices: { militaryStrength: 55 },
+    territorialComponents: [{ geography: "Brandenburg", group: "core", population: 1000000, gdpPerCapita: 10000 }],
+    population: { total: 1000000, annualGrowthRate: 1 },
+    economy: { currency: "Mark", gdp: 10000000000, gdpPerCapita: 10000, gdpGrowth: 2, inflation: 2, unemployment: 5, publicDebt: 40, budgetBalance: 0 },
+    gdpBreakdown: { agriculture: 30, industry: 30, services: 40 },
+    continuity: { lastProgressedDate: "1912-07-01", populationRemainder: 0.4, gdpRemainder: 0.7, progressionBlocked: false },
+  };
+  const events = Array.from({ length: 12 }, (_, i) => ({ id: "event-" + i, title: "Trade development " + i, date: "1912-06-01" }));
+  const evidence = selectStatsRefreshEvidence(events);
+  assert.deepEqual(evidence.map(event => event.id), events.slice(-8).map(event => event.id));
+  const continuity = { assessedDate: "1912-07-01", accountedEventIds: evidence.map(event => event.id) };
+  const result = readStandardStatsRefresh({ economy: { gdp: 10000000000, inflation: 3 }, population: { total: 1000000, annualGrowthRate: 0.5 } }, prior, rows, { evidence, continuity });
+  assert.equal(result.error, "");
+  assert.deepEqual(result.patch, { population: { annualGrowthRate: 0.5 }, economy: { inflation: 3 } });
+  assert.deepEqual(result.sheet.territorialComponents, prior.territorialComponents);
+  assert.equal(result.sheet.continuity.populationRemainder, 0.4);
+  assert.equal(result.sheet.continuity.gdpRemainder, 0.7);
+  assert.equal(result.sheet.continuity.lastProgressedDate, "1912-07-01");
+  assert.deepEqual(result.sheet.continuity.accountedEventIds, evidence.map(event => event.id));
+  assert.deepEqual(readStandardStatsRefresh({ country: "Prussia" }, prior, rows, { evidence, continuity }).patch, {});
+  assert.match(readStandardStatsRefresh({ economy: { inflation: 3 } }, { ...prior, continuity: { ...prior.continuity, progressionBlocked: true } }, rows, { evidence }).error, /map-backed/);
+  assert.match(readStandardStatsRefresh({ economy: { gdp: 4 } }, prior, rows, { evidence }).error, /discontinuity/);
+  assert.match(readStandardStatsRefresh({ economy: { inflation: 3 } }, prior, rows).error, /No fresh/);
+  const nonterritorial = { ...prior, territorialScope: "nonterritorial", territorialComponents: [], population: {}, economy: { ...prior.economy } };
+  delete nonterritorial.economy.gdp;
+  delete nonterritorial.economy.gdpPerCapita;
+  assert.match(readStandardStatsRefresh({ economy: { gdp: 4 } }, nonterritorial, rows, { evidence }).error, /calibrated baseline/);
+  assert.match(readStandardStatsRefresh({ population: { total: 20 } }, nonterritorial, rows, { evidence }).error, /calibrated baseline/);
+  assert.equal(readStandardStatsRefresh({ economy: { inflation: 3 } }, nonterritorial, rows, { evidence }).error, "");
 });
 
 // gameplay.js does not load in node: how the refresh is asked and written is pinned from the source.
@@ -176,7 +220,10 @@ test("it writes through the stat sheet's own write, the one the Stats pane's Ref
   const gameplay = withoutComments(source("./gameplay.js"));
   const refresh = gameplay.slice(gameplay.indexOf("export const refreshStaleStatSheets"), gameplay.indexOf("export const assessPoliticalLandscape"));
   assert.match(refresh, /await persistStatSheet\(\{/);
-  assert.match(refresh, /guardCountryStatContinuity\(previous, merged/);
+  assert.match(refresh, /readStandardStatsRefresh\(update, previous, rows,/);
+  assert.match(refresh, /assessmentPatch = reading.patch;/);
+  assert.match(refresh, /replaceComponents: false,\s*assessmentPatch,\s*expectedPrevious:/);
+  assert.match(source("./statsRefresh.js"), /guardCountryStatContinuity\(previous, sheet,/);
   assert.doesNotMatch(refresh, /mutateWorldState|persistCountryStatsBackground/, "no writer of its own");
   const generate = gameplay.slice(gameplay.indexOf("export const generateCountryStatSheet"), gameplay.indexOf("export const refinePlayerAction"));
   assert.match(generate, /persisted = await persistStatSheet\(\{/, "the standard sheet's Refresh");
