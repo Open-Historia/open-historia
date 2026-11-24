@@ -38,7 +38,7 @@ import { MILITARY_CHANGE_RULE, describeMilitaryStanding } from "../../runtime/mi
 import { warSettingsOf } from "../../runtime/warSettings.js";
 import { conflictSheetTargets, hasConflictStatsBackend, missingConflictBackendPatch, readableFigure, statsBackendOf, statsBackendPatch, statsBackendTurnRule } from "../../runtime/statsBackend.js";
 import { CONFLICT_BACKENDS_MOST, conflictBackendsRequest, readConflictBackends } from "./conflictBackends.js";
-import { compactStatSheet, describeStatsRefreshEvidence, deviceStorage, lastStatsRefreshDate, pickStatsRefreshCountries, readStatsRefreshMonths, readStatsRefreshUpdates, rememberStatsRefreshDate, readStandardStatsRefresh, selectStatsRefreshEvidence, statsRefreshRequest, statsRefreshRunDue } from "./statsRefresh.js";
+import { compactStatSheet, describeStatsRefreshEvidence, deviceStorage, lastStatsRefreshDate, pickStatsRefreshCountries, readStatsRefreshMonths, readStatsRefreshUpdates, rememberStatsRefreshDate, readStandardManualAssessment, readStandardStatsRefresh, selectStatsRefreshEvidence, statsRefreshRequest, statsRefreshRunDue } from "./statsRefresh.js";
 import { MILITARY_BATCH_MOST, militaryRatingRequest, militaryTargets, nextRatingBatch, ratedFigures, ratedScaleOf, readMilitaryRatings, waitForRating, wantsRating } from "./militaryRating.js";
 import { peopleFor } from "../../runtime/militaryPower.js";
 import { populationFigureOf } from "../../runtime/populationFigure.js";
@@ -158,7 +158,7 @@ import {
 import { validateGameMasterRequestedPuppetCompleteness } from "./gameMasterRequestCompleteness.js";
 import { GAME_MASTER_MODES, GM_AUTO_MODE, validateGameMasterModeSelection } from "./gameMasterAutoMode.js";
 import { STATS_DEMOGRAPHIC_TAGS, STATS_ECONOMIC_TAGS, eventConcernsTarget, eventHasAnyTag } from "./statsEventEvidence.js";
-import { mayReuseCountryStatsAssessment } from "./statsRefreshEligibility.js";
+import { mayReuseCountryStatsAssessment, mayScopeStandardStatsAssessment } from "./statsRefreshEligibility.js";
 import { eventPartyNames } from "./eventParties.js";
 import { GAME_MASTER_EDIT_TOOL, applyGameMasterPreviewEdits, validateGameMasterEditResponse } from "./gameMasterPreviewEdit.js";
 import { POLITICAL_TRAIT_KEYS } from "../../runtime/politicalTraitRegistry.js";
@@ -241,6 +241,7 @@ import {
   getGameplayTool,
   getGameplayToolForCustomStatSheet,
   getGameplayToolForStatIndices,
+  getStandardStatsAssessmentTool,
   withRequiredCountryStatsCalibration,
   HISTORY_FIELD,
   INTELLIGENCE_RATING_FIELD,
@@ -2133,7 +2134,10 @@ const validateTaskStatIndexKeys = (taskKey, payload, expectedRows) => {
 // offending stats out instead of losing the answer; "" when the answer keeps it.
 // Normalizes a custom sheet's values in place, as the check always has.
 const validateStatContract = (taskKey, parsed, contract = {}) => {
-  const { customFullStatSheet = false, customStatKeys = [], statSheetDefinition = null, statIndexRows = [], customAssessment = null, customAssessmentOptions = {} } = contract ?? {};
+  const { customFullStatSheet = false, customStatKeys = [], statSheetDefinition = null, statIndexRows = [], customAssessment = null, customAssessmentOptions = {}, standardAssessment = null } = contract ?? {};
+  if (taskKey === "countryStatSheet" && !customFullStatSheet && standardAssessment) {
+    return readStandardManualAssessment(parsed, standardAssessment.previous, statIndexRows, standardAssessment).error;
+  }
   if (taskKey === "countryStatSheet" && customFullStatSheet && customAssessment) {
     return readCustomStatsAssessment(parsed, customAssessment, statSheetDefinition, customAssessmentOptions).error;
   }
@@ -3490,11 +3494,13 @@ const loadTaskStatContract = async (taskKey) => {
 // Apply per-request Stats audit requirements to both synchronous and batched
 // output tools. The shared helper preserves the upstream per-feature tool
 // construction and does not mutate the frozen global tool schema.
-const withRequestedStatSheetTool = (taskKey, tool, variables, { customFullStatSheet = false } = {}) => {
+const withRequestedStatSheetTool = (taskKey, tool, variables, { customFullStatSheet = false, statIndexRows = [] } = {}) => {
+  const scoped = taskKey === "countryStatSheet" && !customFullStatSheet && variables?.statsStandardAssessment;
+  const selectedTool = scoped ? getStandardStatsAssessmentTool(statIndexRows, scoped.previous) : tool;
   const ratedTool = taskKey === "countryStatSheet" && variables?.statsRateIntelligence
-    ? withIntelligenceRating(tool)
-    : tool;
-  return taskKey === "countryStatSheet" && !customFullStatSheet
+    ? withIntelligenceRating(selectedTool)
+    : selectedTool;
+  return taskKey === "countryStatSheet" && !customFullStatSheet && !scoped
     ? withRequiredCountryStatsCalibration(ratedTool, {
         population: variables?.statsPopulationCalibrationRequested === true,
         economic: variables?.statsEconomicCalibrationRequested === true,
@@ -3530,7 +3536,7 @@ const taskToolFor = (taskKey, { customFullStatSheet, customStatRows, statIndexRo
     : advisedTool;
   // Both normal requests and background batches use the same Stats tool
   // requirements; only the task-specific feature layers above differ.
-  return withRequestedStatSheetTool(taskKey, taskTool, variables, { customFullStatSheet });
+  return withRequestedStatSheetTool(taskKey, taskTool, variables, { customFullStatSheet, statIndexRows });
 };
 
 // The function a time skip's request would carry before it is folded, so the
@@ -3545,6 +3551,8 @@ const buildTaskSystemPrompt = async (taskKey, { variables, lookups = null, remin
   // Groups switched off for this game: the contract without its groups rule.
   const promptTemplate = withoutEspionageWords(taskKey === "gameMaster"
     ? (isActiveFeatureEnabled("groups") ? NATIVE_GAME_MASTER_PROMPT : gameMasterPromptWithoutGroups())
+    : taskKey === "countryStatSheet" && !customFullStatSheet && variables?.statsStandardAssessment
+      ? "You are the statistics bureau of an alternate-history strategy game. Current date: ${ORIGIN_ROUND_DATE}. Language: ${language}. Assess only changed national readings supported by the fresh evidence. The established territorial ledger and elapsed native progression are authoritative. Return the scoped patch tool, including an empty patch if no change is justified. Simulation rules: ${HISTORICAL_PRESET_SIMULATION_RULES}"
     : taskKey === "countryStatSheet" && customFullStatSheet && variables?.statsCustomAssessment
       ? "You are the statistics bureau of an alternate-history strategy game. Current date: ${ORIGIN_ROUND_DATE}. Language: ${language}. Treat campaign evidence as canon. Use the scoped assessment tool; never invent a full modern sheet. Simulation rules: ${HISTORICAL_PRESET_SIMULATION_RULES}"
       : guardPromptTemplate(taskKey, prompts.tasks[taskKey], prompts.bypassLengthLimit === true));
@@ -3878,7 +3886,7 @@ So use the wider picture to choose the sender and the moment — never to give t
     systemPrompt = `${systemPrompt}\n\n${scenarioStatIndicesDirective(statIndexRows)}`;
   }
 
-  if (taskKey === "countryStatSheet" && !customFullStatSheet) {
+  if (taskKey === "countryStatSheet" && !customFullStatSheet && !variables?.statsStandardAssessment) {
     systemPrompt = `${systemPrompt}
 
 [Native Country Stats — LIVE 7A.2 / 8B.2.18.1]
@@ -4047,7 +4055,7 @@ This live instruction supersedes older frozen country-stat prompts and all earli
 
   // The scenario's stats contract, loaded above for the prompt; runJsonTask
   // picks the tool and checks the answer by it.
-  const statContract = { statSheetDefinition, customFullStatSheet, customStatRows, customStatKeys, statIndexRows, statIndexKeys, customStatIndices, customAssessment: variables?.statsCustomAssessment, customAssessmentOptions: variables?.statsCustomAssessmentOptions };
+  const statContract = { statSheetDefinition, customFullStatSheet, customStatRows, customStatKeys, statIndexRows, statIndexKeys, customStatIndices, customAssessment: variables?.statsCustomAssessment, customAssessmentOptions: variables?.statsCustomAssessmentOptions, standardAssessment: variables?.statsStandardAssessment };
   return { prompts, promptTemplate, staticPromptPrefix, sharedPromptPrefix, systemPrompt, statContract };
 };
 
@@ -4183,6 +4191,8 @@ const runJsonTask = async (taskKey, {
     ? validateToolPayload(candidate)
     : validateGameplayPayload(taskKey, candidate));
   const { customFullStatSheet, customStatRows, statIndexRows, statIndexKeys, customStatIndices } = statContract;
+  const scopedStandard = Boolean(statContract.standardAssessment);
+  const scopedAssessment = scopedStandard || Boolean(statContract.customAssessment);
 
   // Batch routing (see the parameter): a deferred task leaves here with no
   // answer and no attempt loop; its result arrives through pollPendingBatches.
@@ -4190,7 +4200,7 @@ const runJsonTask = async (taskKey, {
     const batchTool = withUnitTypeNames(forActiveFeatures(customFullStatSheet
       ? getGameplayToolForCustomStatSheet(taskKey, customStatRows, { custom: true, assessment: variables?.statsCustomAssessment })
       : getGameplayToolForStatIndices(taskKey, statIndexRows, { custom: customStatIndices })), variables?.unitTypeNames);
-    const requestedBatchTool = withRequestedStatSheetTool(taskKey, batchTool, variables, { customFullStatSheet });
+    const requestedBatchTool = withRequestedStatSheetTool(taskKey, batchTool, variables, { customFullStatSheet, statIndexRows });
     if (requestedBatchTool && providerSupportsBatch(taskKey)) {
       const customId = `oh_${taskKey}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`.slice(0, 64);
       const submitted = await submitAIBatch({
@@ -4536,13 +4546,13 @@ const runJsonTask = async (taskKey, {
       const WHOLE_ANSWER = contractKeys.length + 1;
       const contractFit = (value) => {
         const unwrapped = unwrapMimickedToolCall(value, tool?.name);
-        const shaped = statContract.customAssessment ? unwrapped : normalizeGameplayPayload(taskKey, unwrapped);
+        const shaped = scopedAssessment ? unwrapped : normalizeGameplayPayload(taskKey, unwrapped);
         if (!shaped || typeof shaped !== "object" || Array.isArray(shaped)) return 0;
         const held = contractKeys.filter((key) => shaped[key] !== undefined).length;
         if (!held) return 0;
         let whole = false;
         try {
-          if (statContract.customAssessment) whole = !validateStatContract(taskKey, shaped, statContract);
+          if (scopedAssessment) whole = !validateStatContract(taskKey, shaped, statContract);
           else if (customToolPayload) whole = checkToolPayload(shaped).valid === true;
           else whole = validateGameplayPayload(taskKey, shaped).valid === true;
         } catch { whole = false; }
@@ -4606,7 +4616,7 @@ const runJsonTask = async (taskKey, {
       // envelope, a singular event, synonym keys, doubled impacts wrappers —
       // rewritten to the canonical shape before the schema sees them.
       // It also drops the `interactive event` a time skip no longer proposes.
-      if (!statContract.customAssessment) parsed = normalizeGameplayPayload(taskKey, parsed);
+      if (!scopedAssessment) parsed = normalizeGameplayPayload(taskKey, parsed);
       if (taskKey === "pregameHistory" && outputAttempt > 1 && pregamePreservedTransportSections) {
         parsed = mergePregameHistoryTransportSections(parsed, pregamePreservedTransportSections);
         logDebugEvent("ai", 'Task "pregameHistory" corrective attempt preserved stable Round-Zero sections.', {
@@ -4629,7 +4639,7 @@ const runJsonTask = async (taskKey, {
       let statsCalibrationError = "";
       let statsEconomicCalibrationError = "";
       let statsSplitError = "";
-      if (taskKey === "countryStatSheet" && !customFullStatSheet && parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      if (taskKey === "countryStatSheet" && !customFullStatSheet && !scopedStandard && parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
         const macroPlan = normalizeArray(variables?.statsTerritorialMacroPlan);
         const decoded = decodeCountryStatMacroEstimates(
           parsed.territorialMacroComponentsText ?? parsed.territorialComponentsText,
@@ -4815,7 +4825,7 @@ const runJsonTask = async (taskKey, {
         }
       }
       let validation = parsed
-        ? (taskKey === "countryStatSheet" && customFullStatSheet
+        ? (taskKey === "countryStatSheet" && (customFullStatSheet || scopedStandard)
           ? { valid: true, error: "" }
           : checkToolPayload(parsed))
         : {
@@ -4835,7 +4845,7 @@ const runJsonTask = async (taskKey, {
       // What the salvage validates against: the schema and the scenario's stats
       // contract, so an answer is saved by leaving out a bad stats block too.
       const checkAnswer = (candidate) => {
-        const verdict = taskKey === "countryStatSheet" && statContract.customFullStatSheet
+        const verdict = taskKey === "countryStatSheet" && (statContract.customFullStatSheet || scopedStandard)
           ? { valid: true, error: "" }
           : checkToolPayload(candidate);
         if (!verdict.valid) return verdict;
@@ -4857,7 +4867,7 @@ const runJsonTask = async (taskKey, {
         // operation of one event, whole, so one malformed op no longer costs the
         // administrator everything, while its events, ledgers and patches stay
         // all or nothing.
-        const salvaged = salvageTaskAnswer(taskKey, cloneValue(parsed), checkAnswer);
+        const salvaged = salvageTaskAnswer(taskKey, cloneValue(parsed), checkAnswer, { atomic: scopedAssessment });
         if (salvaged.valid && salvaged.removed.length) {
           parsed = salvaged.value;
           removedThisAttempt = [...markerOpsLeftOut, ...salvaged.removed];
@@ -4865,7 +4875,7 @@ const runJsonTask = async (taskKey, {
           logDebugEvent("ai", `Task "${taskKey}" attempt ${outputAttempt}: ${salvaged.removed.length} malformed part(s) left out instead of asking again.`, salvaged.removed, { verbose: true });
         }
       }
-      if (taskKey === "countryStatSheet" && !customFullStatSheet) {
+      if (taskKey === "countryStatSheet" && !customFullStatSheet && !scopedStandard) {
         const primaryFailure = countryStatsValidationFailure({
           schemaError: validation.valid ? "" : validation.error,
           coverageError: statsCoverageError,
@@ -4907,7 +4917,7 @@ const runJsonTask = async (taskKey, {
         // provider/schema/task validation so the model never authors or alters it.
         // Mutate the accepted object rather than cloning it because Country Stats
         // uses the payload object as a WeakMap key for component-split outcomes.
-        if (taskKey === "countryStatSheet" && customStatIndices && parsed && typeof parsed === "object") {
+        if (taskKey === "countryStatSheet" && customStatIndices && !scopedStandard && parsed && typeof parsed === "object") {
           parsed.indexKeys = [...statIndexKeys];
         }
         attachAttemptOutcome(attemptSink.record, { ok: true, parsedSummary: normalizeParsedSummary(taskKey, parsed) });
@@ -15172,6 +15182,9 @@ export const generateCountryStatSheet = async ({ code, name, forceReassess = fal
   const era = normalizeString(bundle.world?.simulationRules).slice(0, 700);
   const previous = normalizeCountryStatSheet(worldAtStart.countryStats?.[statCode]);
   const previousComplete = isCompleteCountryStatSheet(previous);
+  const progressionBlocked = previous?.continuity?.progressionBlocked === true;
+  const { statIndexRows: assessmentRows, statIndexKeys: assessmentIndexKeys } = await loadTaskStatContract("countryStatSheet");
+  const indexContractMatches = JSON.stringify(Object.keys(previous?.indices || {}).sort()) === JSON.stringify([...assessmentIndexKeys].sort());
   const currentDate = normalizeString(bundle?.game?.gameDate || bundle?.game?.startDate);
   const campaignStartDate = normalizeString(bundle?.game?.startDate) || currentDate;
   const currentRound = Math.max(0, Math.trunc(Number(bundle?.game?.round) || 0));
@@ -15278,7 +15291,7 @@ export const generateCountryStatSheet = async ({ code, name, forceReassess = fal
     territorialCoverageMatches,
     previousStateFingerprint,
     unaccountedEconomicEvents: rawEconomicEvidence.unaccountedCount,
-    forceReassess,
+    forceReassess, progressionBlocked, indexContractMatches,
   })) {
     // Do not even stamp continuity onto an author-owned legacy sheet: native
     // normalization may otherwise discard older scenario-only metadata while
@@ -15292,7 +15305,7 @@ export const generateCountryStatSheet = async ({ code, name, forceReassess = fal
   // map-derived territorial fingerprint at all (for example a landless/custom scenario).
   // A mapped sheet with mismatched native geography still needs reassessment;
   // a complete matching Day-One sheet above is reused without mutation.
-  if (statCode && legacyContinuityBootstrap && !hasAuthoritativeTerritorialFingerprint) {
+  if (statCode && legacyContinuityBootstrap && !hasAuthoritativeTerritorialFingerprint && !forceReassess && !progressionBlocked && indexContractMatches && !commit) {
     try {
       let migrated = null;
       await mutateWorldState((world) => {
@@ -15337,6 +15350,7 @@ export const generateCountryStatSheet = async ({ code, name, forceReassess = fal
     previousTerritorialFingerprint,
     territorialFingerprint,
     unaccountedEconomicEvents: economicEvidence.unaccountedCount,
+    progressionBlocked, indexContractMatches,
   })) {
     console.info(`[stats 7A.2] same-state refresh for ${statCode}; canonical baseline reused with zero AI calls.`);
     return previous;
@@ -15506,6 +15520,73 @@ export const generateCountryStatSheet = async ({ code, name, forceReassess = fal
         members: normalizeArray(bucket.members).map((member) => ({ componentId: member.componentId, geography: member.geography })),
       }))
     : [];
+
+  // A same-map, already calibrated ledger needs only a bounded assessment
+  // of new evidence. Full macro generation remains available for genuine
+  // territorial repair, hard audits, missing baselines and pending splits.
+  if (statCode && mayScopeStandardStatsAssessment({
+    forceReassess, rebuildNumericBaseline, previousComplete, territorialCoverageMatches,
+    previousStateFingerprint, previousTerritorialFingerprint, territorialFingerprint,
+    progressionBlocked, indexContractMatches,
+    needsComponentSplit: componentSplitBuckets.length > 0,
+    sharedGuestCommit: Boolean(commit),
+    unaccountedEconomicEvents: economicEvidence.unaccountedCount,
+  })) {
+    // The worker's compact evidence result has IDs/text only. Build the same
+    // bounded structured records used by periodic refresh from the actual bundle.
+    const economic = buildTargetEconomicEvidence({ bundle, statCode, previous, normalizedWorld: worldAtStart });
+    const shown = selectStatsRefreshEvidence(economic.freshEvents);
+    if (!shown.length) return previous;
+    const continuity = {
+      assessedDate: currentDate, assessedRound: currentRound, stateFingerprint, territorialFingerprint,
+      accountedEventIds: shown.map(event => event.id),
+    };
+    const standardAssessment = { previous, evidence: shown, elapsedYears: statsElapsedYears(previous?.continuity?.assessedDate, currentDate),
+      continuity, allowIntelligence: rateIntelligence };
+    const { payload } = await runJsonTask("countryStatSheet", {
+      lookups: buildTaskLookups(bundle),
+      signal,
+      ...(requestKind ? { requestKind } : {}),
+      ...(agentKind ? { agentKind } : {}),
+      ...(budget ? { budget, spender: "stats" } : {}),
+      ...(typeof onRequest === "function" ? { onRequest } : {}),
+      userMessage: [
+        "Assess changed national readings for " + target + " (canonical polity " + statCode + ").",
+        era ? "ERA & WORLD RULES:\n" + era : "",
+        "CURRENT CANONICAL SHEET:\n" + JSON.stringify({
+          ...compactStatSheet(previous, assessmentRows), capital: previous.capital, continent: previous.continent,
+          government: previous.government, leader: previous.leader, currency: previous.economy?.currency,
+        }),
+        "FRESH UNACCOUNTED EVIDENCE:\n" + describeStatsRefreshEvidence(shown),
+        "Do not regenerate regional components or reapply elapsed growth. Change annual rates prospectively. Only new material evidence justifies absolute GDP/population changes. Return patch:{} if no changed reading is warranted. Do not replace a map-linked capital; GDP per capita and continuity are native.",
+        treasuryFiscalContext(worldAtStart, bundle.game, { target: statCode || target, shared: inSharedGame() || hostingSharedGame() }),
+        rateIntelligence ? intelligenceRatingInstruction(target, currentDate) : "",
+      ].filter(Boolean).join("\n\n"),
+      variables: { ...variables, statsStandardAssessment: standardAssessment, ...(rateIntelligence ? { statsRateIntelligence: true } : {}) },
+    });
+    const reading = readStandardManualAssessment(payload, previous, assessmentRows, standardAssessment);
+    if (reading.error) throw new Error(reading.error);
+    const persisted = await statsWrite(campaign, signal, { inOrder: "stat-sheet" }, async ({ inEntry, fence }) => {
+      const live = await readGameStateBundle({ force: true });
+      const latestWorld = normalizeWorldState(live.world);
+      const now = normalizeCountryStatSheet(latestWorld.countryStats?.[statCode]);
+      const stale = () => new Error("The campaign statistics or territorial basis changed while the assessment was running. No stale figures were written.");
+      if (normalizeString(live.game?.gameDate || live.game?.startDate) !== currentDate
+          || Math.max(0, Math.trunc(Number(live.game?.round) || 0)) !== currentRound
+          || JSON.stringify(now ?? null) !== JSON.stringify(previous ?? null)) throw stale();
+      const currentBasis = await buildTargetStatsTerritorialBasis(live, statCode, latestWorld, { signal });
+      const liveEvidence = buildTargetEconomicEvidence({ bundle: live, statCode, previous: now, normalizedWorld: latestWorld });
+      if (normalizeString(currentBasis.fingerprint) !== territorialFingerprint
+          || !statsTerritorialPlanMatchesSheet(now, currentBasis.plan)
+          || JSON.stringify(selectStatsRefreshEvidence(liveEvidence.freshEvents)) !== JSON.stringify(shown)) throw stale();
+      return persistStatSheet({ code: statCode, sheet: reading.sheet, assessmentPatch: reading.patch,
+        expectedPrevious: previous, continuity, date: currentDate, round: currentRound, signal,
+        source: "native-standard-stats-assessment", inEntry, fence });
+    });
+    if (rateIntelligence) onIntelligenceRating?.(payload?.[INTELLIGENCE_RATING_FIELD] ?? null);
+    return persisted;
+  }
+
   const componentSplitOutcome = new WeakMap();
   // The service's rating, when this sheet was asked for one; keyed like the split.
   const intelligenceOutcome = new WeakMap();
@@ -15646,11 +15727,29 @@ export const generateCountryStatSheet = async ({ code, name, forceReassess = fal
     let written = false;
     await statsWrite(campaign, signal, { inOrder: "stat-sheet" }, async ({ inEntry, fence }) => {
       try {
+        // Full reconstructions have the same stale-write boundary: a first sheet
+        // can have no prior numeric record yet, even when its map changes.
+        const live = await readGameStateBundle({ force: true });
+        const latestWorld = normalizeWorldState(live.world);
+        const now = normalizeCountryStatSheet(latestWorld.countryStats?.[statCode]);
+        if (normalizeString(live.game?.gameDate || live.game?.startDate) !== currentDate
+            || Math.max(0, Math.trunc(Number(live.game?.round) || 0)) !== currentRound
+            || JSON.stringify(now ?? null) !== JSON.stringify(previous ?? null)) {
+          throw new Error("The campaign changed while the Stats reconstruction was running. No stale figures were written.");
+        }
+        const currentBasis = await buildTargetStatsTerritorialBasis(live, statCode, latestWorld, { signal });
+        const latestEconomic = buildTargetEconomicEvidence({ bundle: live, statCode, previous: now, normalizedWorld: latestWorld });
+        if (normalizeString(currentBasis.fingerprint) !== territorialFingerprint
+            || JSON.stringify(latestEconomic.relevantIds) !== JSON.stringify(rawEconomicEvidence.relevantIds)
+            || JSON.stringify(latestEconomic.selectedFreshIds) !== JSON.stringify(rawEconomicEvidence.selectedFreshIds)) {
+          throw new Error("The territorial basis or evidence changed during the Stats reconstruction. No stale figures were written.");
+        }
         // The same write as a scenario's own sheet and the refresh after skips
         // (persistStatSheet): the Stats worker's, or the main thread's when it fails.
         persisted = await persistStatSheet({
           code: statCode,
           sheet: guarded.sheet,
+          expectedPrevious: previous ?? null,
           continuity,
           date: currentDate,
           round: currentRound,
@@ -15664,6 +15763,7 @@ export const generateCountryStatSheet = async ({ code, name, forceReassess = fal
       } catch (error) {
         if (signal?.aborted || error?.name === "AbortError") throw error;
         console.warn("[ai] failed to persist native country stats:", error);
+        throw error;
       }
     });
     if (written) return persisted;

@@ -4367,6 +4367,29 @@ export const COUNTRY_STAT_SHEET_TOOL = makeTool(
   COUNTRY_STAT_GENERATION_SCHEMA,
 );
 
+// Ordinary same-map reassessment uses the canonical field schema, but the
+// model cannot author component rows, derived totals, continuity or calibration.
+// Required patch envelope distinguishes an explicit no-change from no answer.
+export const getStandardStatsAssessmentTool = (rows, previous) => {
+  const base = COUNTRY_STAT_SHEET_SCHEMA.properties;
+  const partial = properties => ({ type: "object", properties, additionalProperties: false });
+  const economy = Object.fromEntries(["gdp", "gdpGrowth", "inflation", "unemployment", "publicDebt", "budgetBalance", "currency"]
+    .filter(key => key !== "gdp" || previous?.economy?.gdp > 0).map(key => [key, base.economy.properties[key]]));
+  const population = { annualGrowthRate: base.population.properties.annualGrowthRate,
+    ...(previous?.population?.total > 0 ? { total: { ...base.population.properties.total, minimum: 1, maximum: Number.MAX_SAFE_INTEGER } } : {}) };
+  const indices = Object.fromEntries((Array.isArray(rows) ? rows : []).map(row => [String(row.key), {
+    type: "integer", minimum: 0, maximum: 100, description: String(row.description || row.label || row.key),
+  }]));
+  const patch = {
+    ...(previous?.capitalMap?.current ? {} : { capital: base.capital }),
+    continent: base.continent, government: base.government, leader: base.leader, stability: base.stability,
+    indices: partial(indices), population: partial(population), economy: partial(economy), gdpBreakdown: base.gdpBreakdown,
+  };
+  return makeTool(COUNTRY_STAT_SHEET_TOOL.name,
+    "Assess changed national readings in the established ledger. Return patch:{} for no justified change. Never replace territorial components or independently author derived readings.",
+    { type: "object", properties: { patch: partial(patch) }, required: ["patch"], additionalProperties: false });
+};
+
 export const IDLE_DIPLOMACY_TOOL = makeTool(
   "submit_idle_diplomacy",
   "Submit the quiet-moment world pulse: at most one short unprompted diplomatic note, "

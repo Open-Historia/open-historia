@@ -33,9 +33,9 @@ export const shouldPreserveLegacyStartStatsBaseline = ({
   previousComplete = false, atScenarioStartState = false,
   hasAuthoritativeTerritorialFingerprint = false, territorialCoverageMatches = false,
   previousStateFingerprint = "", unaccountedEconomicEvents = null,
-  forceReassess = false,
+  forceReassess = false, progressionBlocked = false, indexContractMatches = true,
 } = {}) => Boolean(
-  previousComplete && atScenarioStartState &&
+  previousComplete && atScenarioStartState && !progressionBlocked && indexContractMatches &&
   hasAuthoritativeTerritorialFingerprint && territorialCoverageMatches &&
   !normalizeString(previousStateFingerprint) && !forceReassess &&
   Number(unaccountedEconomicEvents) === 0 && unaccountedEconomicEvents !== null &&

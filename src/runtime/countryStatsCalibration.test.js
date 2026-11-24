@@ -90,7 +90,7 @@ test("complete matching scenario stats preserve their numeric canon without a fo
     { previousComplete: false }, { atScenarioStartState: false },
     { hasAuthoritativeTerritorialFingerprint: false }, { territorialCoverageMatches: false },
     { previousStateFingerprint: "stats-already-stamped" }, { unaccountedEconomicEvents: 1 },
-    { forceReassess: true },
+    { forceReassess: true }, { progressionBlocked: true }, { indexContractMatches: false },
   ]) {
     assert.equal(shouldPreserveLegacyStartStatsBaseline({ ...original, ...patch }), false, JSON.stringify(patch));
   }

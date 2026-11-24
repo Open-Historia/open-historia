@@ -276,6 +276,6 @@ test("refresh serializes actual fiscal evidence only under the matching own-gove
 test("the live Stats and jump routes use the shared fiscal projection, never as refresh eligibility", () => {
   const gameplay = source("./gameplay.js");
   assert.match(gameplay, /treasuryFiscalContext\(world, game, \{ shared: inSharedGame\(\) \|\| hostingSharedGame\(\) \}\)/);
-  assert.equal((gameplay.match(/treasuryFiscalContext\(worldAtStart, bundle\.game, \{ target: statCode \|\| target, shared: inSharedGame\(\) \|\| hostingSharedGame\(\) \}\)/g) || []).length, 2);
+  assert.equal((gameplay.match(/treasuryFiscalContext\(worldAtStart, bundle\.game, \{ target: statCode \|\| target, shared: inSharedGame\(\) \|\| hostingSharedGame\(\) \}\)/g) || []).length, 3);
   assert.match(gameplay, /statsRefreshRequest\(\{\s*date: currentDate,\s*fiscalWorld: world,\s*fiscalGame: bundle\.game,\s*shared: inSharedGame\(\) \|\| hostingSharedGame\(\)/);
 });

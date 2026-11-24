@@ -90,9 +90,11 @@ export const impactOperationPath = (segments) => (
 //                   of it: an op without its field is another op than the one
 //                   written. Anything else stays a failed transaction.
 //   pregameHistory  never its canonical updates (the campaign's starting state).
+//   scoped Stats    atomic assessment; no field deletion may turn a rejected
+//                   patch into an accepted assessment that consumes evidence.
 //   every other     the smallest thing at the fault, as always.
-export const salvageTaskAnswer = (taskKey, value, validate) => salvageBySchema(value, validate, {
-  protectedPathPrefixes: taskKey === "pregameHistory" ? ["$.canonicalUpdates"] : [],
+export const salvageTaskAnswer = (taskKey, value, validate, { atomic = false } = {}) => salvageBySchema(value, validate, {
+  protectedPathPrefixes: atomic ? ["$"] : taskKey === "pregameHistory" ? ["$.canonicalUpdates"] : [],
   ...(taskKey === "gameMaster" ? { confineTo: impactOperationPath } : {}),
   describe: (candidate, path) => (path[0] === "events" && typeof path[1] === "number"
     ? `"${text(candidate?.events?.[path[1]]?.title) || `event ${path[1] + 1}`}"`

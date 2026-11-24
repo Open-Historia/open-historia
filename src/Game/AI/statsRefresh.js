@@ -37,6 +37,7 @@ import { diffGameDays } from "../../runtime/gameDates.js";
 import { STATS_CORE_DOCTRINE } from "../../runtime/statsDoctrine.js";
 import { treasuryFiscalContext } from "../../runtime/nationalTreasuryFiscalView.js";
 import { describeCustomStatsAssessment } from "./customStatsAssessment.js";
+import { validateGameplayPayload } from "./gameplaySchemas.js";
 
 // How often, in game months. 0 is Off. The old cadence's choices, so its
 // words are the ones the language packs already carry.
@@ -311,7 +312,7 @@ export const readStatsRefreshUpdates = (payload, asked = []) => {
 
 // A strict standard assessment is an atomic patch for one country, not a new
 // component ledger. Missing fields are unchanged, not unknown zeros.
-export const statsRefreshPatch = (value, indexRows = []) => {
+export const statsRefreshPatch = (value, indexRows = [], { allowMetadata = false, nativeCapital = false } = {}) => {
   if (!isRecord(value)) return null;
   const fields = (object, keys) => isRecord(object) && Object.keys(object).every(key => keys.includes(key));
   const bounded = (raw, min, max) => {
@@ -319,8 +320,14 @@ export const statsRefreshPatch = (value, indexRows = []) => {
     const number = Number(raw);
     return Number.isFinite(number) && number >= min && number <= max ? number : null;
   };
-  if (!fields(value, ["country", "name", "stability", "indices", "population", "economy", "gdpBreakdown"])) return null;
+  const metadata = allowMetadata ? ["continent", "government", "leader", ...(!nativeCapital ? ["capital"] : [])] : [];
+  if (!fields(value, ["country", "name", "stability", "indices", "population", "economy", "gdpBreakdown", ...metadata])) return null;
   const patch = {};
+  for (const key of metadata) {
+    if (!Object.hasOwn(value, key)) continue;
+    if (typeof value[key] !== "string" || !value[key].trim()) return null;
+    patch[key] = value[key].trim();
+  }
   if (Object.hasOwn(value, "stability")) {
     const n = bounded(value.stability, 0, 100);
     if (n === null) return null;
@@ -334,9 +341,15 @@ export const statsRefreshPatch = (value, indexRows = []) => {
   };
   for (const [group, limits] of Object.entries(groups)) {
     if (!Object.hasOwn(value, group)) continue;
-    if (!fields(value[group], Object.keys(limits))) return null;
+    const allowCurrency = group === "economy" && allowMetadata;
+    if (!fields(value[group], [...Object.keys(limits), ...(allowCurrency ? ["currency"] : [])])) return null;
     const changed = {};
     for (const [key, raw] of Object.entries(value[group])) {
+      if (key === "currency" && allowCurrency) {
+        if (typeof raw !== "string" || !raw.trim()) return null;
+        changed[key] = raw.trim();
+        continue;
+      }
       const [min, max, round] = limits[key];
       const number = bounded(raw, min, max);
       if (number === null) return null;
@@ -350,12 +363,12 @@ export const statsRefreshPatch = (value, indexRows = []) => {
 
 // Prove the exact patch against the same continuity guard used for full
 // assessments. Never write the guarded full sheet over a native ledger.
-export const readStandardStatsRefresh = (update, previous, indexRows, { evidence = [], elapsedYears = 0, continuity = null } = {}) => {
+export const readStandardStatsRefresh = (update, previous, indexRows, { evidence = [], elapsedYears = 0, continuity = null, allowMetadata = false } = {}) => {
   const fail = error => ({ error, patch: null, sheet: null });
   if (!isCompleteCountryStatSheet(previous)) return fail("No complete standard baseline.");
   if (previous.continuity?.progressionBlocked === true) return fail("The territorial ledger requires a map-backed reassessment.");
   if (!list(evidence).length) return fail("No fresh canonical evidence was shown.");
-  const candidate = statsRefreshPatch(update, indexRows);
+  const candidate = statsRefreshPatch(update, indexRows, { allowMetadata, nativeCapital: Boolean(previous.capitalMap?.current) });
   if (!candidate) return fail("Invalid or unauthorized standard assessment fields.");
   // Establishing an absent aggregate needs the baseline/calibration route.
   // A nonterritorial sheet may intentionally have neither GDP nor population.
@@ -388,4 +401,20 @@ export const readStandardStatsRefresh = (update, previous, indexRows, { evidence
   if (guarded.restored.length) return fail("Unsupported discontinuity in standard assessment.");
   if (!isCompleteCountryStatSheet(sheet)) return fail("The assessment would invalidate the standard baseline.");
   return { error: "", patch, sheet };
+};
+
+// The manual tool has an explicit patch envelope. An empty patch is a genuine
+// no-change assessment, not a missing/invalid tool result or an inner fragment.
+export const readStandardManualAssessment = (payload, previous, indexRows, options = {}) => {
+  const fail = error => ({ error, patch: null, sheet: null });
+  if (!isRecord(payload) || !isRecord(payload.patch)) return fail("An explicit standard Stats patch object is required.");
+  if (Object.keys(payload).some(key => key !== "patch" && !(options.allowIntelligence && key === "intelligenceService"))) {
+    return fail("Unexpected standard Stats assessment field.");
+  }
+  if (Object.hasOwn(payload.patch, "country") || Object.hasOwn(payload.patch, "name")) return fail("The target polity is native, not an assessment field.");
+  if (Object.hasOwn(payload, "intelligenceService")) {
+    const result = validateGameplayPayload("intelligenceAssessment", payload.intelligenceService);
+    if (!result.valid) return fail("Invalid intelligence assessment: " + result.error);
+  }
+  return readStandardStatsRefresh(payload.patch, previous, indexRows, { ...options, allowMetadata: true });
 };

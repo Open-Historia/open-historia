@@ -28,9 +28,9 @@ test("the Stats runtime selects a per-call tool contract for both synchronous an
   assert.match(engine, /statsPopulationCalibrationRequested/);
   assert.match(engine, /const batchTool = withUnitTypeNames\(forActiveFeatures\(/,
     "the batch retains the upstream feature and scenario-unit-type schema");
-  assert.match(engine, /return withRequestedStatSheetTool\(taskKey, taskTool, variables, \{ customFullStatSheet \}\)/,
+  assert.match(engine, /return withRequestedStatSheetTool\(taskKey, taskTool, variables, \{ customFullStatSheet, statIndexRows \}\)/,
     "synchronous requests use the shared Stats audit requirement");
-  assert.match(engine, /const requestedBatchTool = withRequestedStatSheetTool\(taskKey, batchTool, variables, \{ customFullStatSheet \}\)/,
+  assert.match(engine, /const requestedBatchTool = withRequestedStatSheetTool\(taskKey, batchTool, variables, \{ customFullStatSheet, statIndexRows \}\)/,
     "background batches use the same Stats calibration and rating requirements");
   assert.match(engine, /tool: requestedBatchTool,/);
   assert.match(engine, /if \(requestedBatchTool && providerSupportsBatch\(taskKey\)\)/);

@@ -175,7 +175,8 @@ test("G5A: production request parsing and both persistence paths honor the same 
   const source=readFileSync(new URL("./gameplay.js",import.meta.url),"utf8");
   const worker=readFileSync(new URL("./countryStatsWorker.js",import.meta.url),"utf8");
   assert.equal((source.match(/assessment: variables\?\.statsCustomAssessment/g)||[]).length,2);
-  assert.match(source,/if \(!statContract\.customAssessment\) parsed = normalizeGameplayPayload/);
+  assert.match(source,/const scopedAssessment = scopedStandard \|\| Boolean\(statContract\.customAssessment\)/);
+  assert.match(source,/if \(!scopedAssessment\) parsed = normalizeGameplayPayload/);
   assert.match(source,/return readCustomStatsAssessment\(parsed, customAssessment, statSheetDefinition, customAssessmentOptions\)\.error/);
   assert.match(source,/const write = scoped \? assessmentPatch : sheet/);
   assert.match(source,/persistCountryStatsBackground\(\{ code, sheet: write, replaceComponents: !scoped, expectedPrevious/);
