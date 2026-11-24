@@ -26,6 +26,7 @@ function ReceiptHistory({ receipts }) {
   return <>
     <p className="oh-treasury-muted">{uiString("Recent accepted assessments and direct event effects only. This is not a complete history of changes.")}</p>
     <p className="oh-treasury-muted">{uiString("Canonical readings; GDP in USD 2026.")}</p>
+    {receipts.some(row => row.changes.some(change => change.evidenceIndexes?.length)) && <p className="oh-treasury-muted">{uiString("AI-cited evidence links a reading to the assessment source; it does not prove causation.")}</p>}
     {[...receipts].reverse().map(receipt => {
       const sources = resolveStatAssessmentEvidence(receipt, events);
       const direct = receipt.kind === "dated-event";
@@ -34,7 +35,17 @@ function ReceiptHistory({ receipts }) {
         <dl className="oh-treasury-rows">
           {receipt.changes.map(change => <React.Fragment key={change.metric}>
             <dt>{Object.hasOwn(labels, change.metric) ? uiString(labels[change.metric]) : <span data-no-translate>{change.metric}</span>}</dt>
-            <dd>{change.before === null ? uiString("Not assessed") : <span data-no-translate>{String(change.before)}</span>} <span aria-hidden="true">{"\u2192"}</span> <span data-no-translate>{String(change.after)}</span></dd>
+            <dd>{change.before === null ? uiString("Not assessed") : <span data-no-translate>{String(change.before)}</span>} <span aria-hidden="true">{"\u2192"}</span> <span data-no-translate>{String(change.after)}</span>
+              {change.evidenceIndexes?.length > 0 && <div>
+                <span className="oh-treasury-muted">{uiString("AI-cited evidence")}</span>
+                {change.evidenceIndexes.map(index => {
+                  const ref = receipt.evidenceRefs[index];
+                  const source = sources.find(item => item.id === ref?.id);
+                  return source ? <button type="button" className="oh-treasury-review-launch oh-tap-row" key={index} onClick={() => showEventOnTimeline(source.id)}><span data-no-translate>{source.date} - {source.title}</span></button>
+                    : <p key={index} className="oh-treasury-muted">{uiString("Some source references are no longer available or visible.")}</p>;
+                })}
+              </div>}
+            </dd>
           </React.Fragment>)}
         </dl>
         {receipt.shownCount > 0 ? <>

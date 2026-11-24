@@ -243,6 +243,7 @@ import {
   getGameplayToolForCustomStatSheet,
   getGameplayToolForStatIndices,
   getStandardStatsAssessmentTool,
+  withStatMetricEvidence,
   withRequiredCountryStatsCalibration,
   HISTORY_FIELD,
   INTELLIGENCE_RATING_FIELD,
@@ -3498,9 +3499,11 @@ const loadTaskStatContract = async (taskKey) => {
 const withRequestedStatSheetTool = (taskKey, tool, variables, { customFullStatSheet = false, statIndexRows = [] } = {}) => {
   const scoped = taskKey === "countryStatSheet" && !customFullStatSheet && variables?.statsStandardAssessment;
   const selectedTool = scoped ? getStandardStatsAssessmentTool(statIndexRows, scoped.previous) : tool;
+  const citedTool = taskKey === "countryStatSheet" && !inSharedGame() && !hostingSharedGame() && (scoped || variables?.statsCustomAssessment)
+    ? withStatMetricEvidence(selectedTool, scoped ? scoped.evidence : variables?.statsCustomAssessmentOptions?.evidence) : selectedTool;
   const ratedTool = taskKey === "countryStatSheet" && variables?.statsRateIntelligence
-    ? withIntelligenceRating(selectedTool)
-    : selectedTool;
+    ? withIntelligenceRating(citedTool)
+    : citedTool;
   return taskKey === "countryStatSheet" && !customFullStatSheet && !scoped
     ? withRequiredCountryStatsCalibration(ratedTool, {
         population: variables?.statsPopulationCalibrationRequested === true,
@@ -14673,7 +14676,7 @@ export const refreshStaleStatSheets = ({ reason = "after a time skip" } = {}) =>
         if (JSON.stringify(now ?? null) !== JSON.stringify(previous ?? null)) continue;
         let sheet = null;
         let continuity = null;
-        let assessmentPatch;
+        let assessmentPatch, metricEvidence;
         if (definition.custom) {
           const liveEvidence = customStatEvidenceOf({ bundle: latest, world: latestWorld, statCode: name, previous: now, currentDate });
           if (liveEvidence.fingerprint !== evidence.fingerprint
@@ -14682,6 +14685,7 @@ export const refreshStaleStatSheets = ({ reason = "after a time skip" } = {}) =>
           delete candidate.country;
           delete candidate.name;
           const reading = readCustomStatsAssessment(candidate, assessment, definition, {
+            evidence: inSharedGame() || hostingSharedGame() ? [] : shown,
             authoritativePopulation: currentDate === normalizeString(latest.game?.startDate) ? populationFigureOf(latestWorld.polityOverrides?.[name]) : null,
             comparableBackends: Object.entries(latestWorld.countryStats || {}).filter(([key]) => key !== name).map(([, value]) => statsBackendOf(value)).filter(Boolean),
           });
@@ -14691,6 +14695,7 @@ export const refreshStaleStatSheets = ({ reason = "after a time skip" } = {}) =>
           }
           continuity = { assessedDate: currentDate, assessedRound: round, ...acceptedCustomStatContinuity(evidence, shown, { prior: previous?.continuity, reason: decision.reason }), ...customNativeAssessmentContinuity(assessment, previous) };
           assessmentPatch = reading.patch;
+          metricEvidence = reading.metricEvidence;
           sheet = mergeCountryStatPatch(previous, assessmentPatch, { continuity });
           if (!isCompleteCustomCountryStatSheet(sheet, keys) || !hasConflictStatsBackend(sheet, projectFundingMode(latestWorld))) continue;
         } else {
@@ -14699,6 +14704,7 @@ export const refreshStaleStatSheets = ({ reason = "after a time skip" } = {}) =>
           continuity = { assessedDate: currentDate, assessedRound: round, accountedEventIds: shown.map(event => event.id) };
           const reading = readStandardStatsRefresh(update, previous, rows, {
             evidence: shown,
+            allowMetricEvidence: !inSharedGame() && !hostingSharedGame(),
             elapsedYears: statsElapsedYears(previous?.continuity?.assessedDate, currentDate),
             continuity,
           });
@@ -14707,7 +14713,15 @@ export const refreshStaleStatSheets = ({ reason = "after a time skip" } = {}) =>
             continue;
           }
           assessmentPatch = reading.patch;
+          metricEvidence = reading.metricEvidence;
           sheet = reading.sheet;
+        }
+        let assessmentContext;
+        try {
+          assessmentContext = statAssessmentContext(definition.custom ? "background-custom" : "background-standard", shown, latest.events, metricEvidence);
+        } catch (error) {
+          logDebugEvent("turn", "Background Stats refresh withheld ambiguous metric evidence for " + name, error);
+          continue;
         }
         await persistStatSheet({
           code: name,
@@ -14718,7 +14732,7 @@ export const refreshStaleStatSheets = ({ reason = "after a time skip" } = {}) =>
           replaceComponents: false,
           assessmentPatch,
           expectedPrevious: previous ?? null,
-          assessmentContext: statAssessmentContext(definition.custom ? "background-custom" : "background-standard", shown, latest.events),
+          assessmentContext,
           source: "stats-refresh",
           inEntry,
           fence,
@@ -15024,6 +15038,7 @@ const generateScenarioCustomStatSheet = async ({
   // The native plan is the same for tool shape, retry validation, and merge.
   const startDate = normalizeString(bundle?.game?.startDate);
   const assessmentOptions = {
+    evidence: commit || inSharedGame() || hostingSharedGame() ? [] : shown,
     authoritativePopulation: startDate && currentDate === startDate ? populationFigureOf(worldAtStart?.polityOverrides?.[statCode]) : null,
     comparableBackends: Object.entries(worldAtStart?.countryStats || {})
       .filter(([key]) => key !== statCode).map(([, value]) => statsBackendOf(value)).filter(Boolean),
@@ -15054,6 +15069,7 @@ Reassess existing values only as a response to newly changed canonical evidence.
         : "",
       "PREVIOUS NATIVE BACKEND: " + JSON.stringify(assessment.previousBackend),
       describeCustomStatsAssessment(assessment),
+      assessmentOptions.evidence.length ? "Optional metricEvidence: cite numbered new evidence lines for changed established canonical numeric paths only. Each row has metric (e.g. customStats.cohesion) and events (e.g. [1]). Omit unsupported citations." : "",
       treasuryFiscalContext(worldAtStart, bundle.game, { target: statCode || target, shared: inSharedGame() || hostingSharedGame() }),
       rateIntelligence ? intelligenceRatingInstruction(target, currentDate) : "",
     ].filter(Boolean).join("\n\n"),
@@ -15086,7 +15102,7 @@ Reassess existing values only as a response to newly changed canonical evidence.
       throw new Error("The campaign statistics changed while the assessment was running. No stale figures were written.");
     }
     return persistStatSheet({ code: statCode, sheet, assessmentPatch: reading.patch, expectedPrevious: previous ?? null, continuity,
-      assessmentContext: statAssessmentContext("manual-custom", shown, live.events), date: currentDate, round: currentRound, signal, source: "scenario-custom-stats", inEntry, fence });
+      assessmentContext: statAssessmentContext("manual-custom", shown, live.events, reading.metricEvidence), date: currentDate, round: currentRound, signal, source: "scenario-custom-stats", inEntry, fence });
   });
 };
 
@@ -15556,7 +15572,7 @@ export const generateCountryStatSheet = async ({ code, name, forceReassess = fal
       assessedDate: currentDate, assessedRound: currentRound, stateFingerprint, territorialFingerprint,
       accountedEventIds: shown.map(event => event.id),
     };
-    const standardAssessment = { previous, evidence: shown, elapsedYears: statsElapsedYears(previous?.continuity?.assessedDate, currentDate),
+    const standardAssessment = { previous, evidence: shown, allowMetricEvidence: !inSharedGame() && !hostingSharedGame(), elapsedYears: statsElapsedYears(previous?.continuity?.assessedDate, currentDate),
       continuity, allowIntelligence: rateIntelligence };
     const { payload } = await runJsonTask("countryStatSheet", {
       lookups: buildTaskLookups(bundle),
@@ -15573,6 +15589,7 @@ export const generateCountryStatSheet = async ({ code, name, forceReassess = fal
           government: previous.government, leader: previous.leader, currency: previous.economy?.currency,
         }),
         "FRESH UNACCOUNTED EVIDENCE:\n" + describeStatsRefreshEvidence(shown),
+        standardAssessment.allowMetricEvidence ? "Optional metricEvidence: cite numbered fresh evidence lines for changed established canonical numeric paths only. Each row has metric (e.g. economy.inflation) and events (e.g. [1]). Omit unsupported citations." : "",
         "Do not regenerate regional components or reapply elapsed growth. Change annual rates prospectively. Only new material evidence justifies absolute GDP/population changes. Return patch:{} if no changed reading is warranted. Do not replace a map-linked capital; GDP per capita and continuity are native.",
         treasuryFiscalContext(worldAtStart, bundle.game, { target: statCode || target, shared: inSharedGame() || hostingSharedGame() }),
         rateIntelligence ? intelligenceRatingInstruction(target, currentDate) : "",
@@ -15596,7 +15613,7 @@ export const generateCountryStatSheet = async ({ code, name, forceReassess = fal
           || JSON.stringify(selectStatsRefreshEvidence(liveEvidence.freshEvents)) !== JSON.stringify(shown)) throw stale();
       return persistStatSheet({ code: statCode, sheet: reading.sheet, assessmentPatch: reading.patch,
         expectedPrevious: previous, continuity, date: currentDate, round: currentRound, signal,
-        assessmentContext: statAssessmentContext("manual-standard", shown, live.events),
+        assessmentContext: statAssessmentContext("manual-standard", shown, live.events, reading.metricEvidence),
         source: "native-standard-stats-assessment", inEntry, fence });
     });
     if (rateIntelligence) onIntelligenceRating?.(payload?.[INTELLIGENCE_RATING_FIELD] ?? null);

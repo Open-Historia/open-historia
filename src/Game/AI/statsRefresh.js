@@ -37,6 +37,7 @@ import { diffGameDays } from "../../runtime/gameDates.js";
 import { STATS_CORE_DOCTRINE } from "../../runtime/statsDoctrine.js";
 import { treasuryFiscalContext } from "../../runtime/nationalTreasuryFiscalView.js";
 import { describeCustomStatsAssessment } from "./customStatsAssessment.js";
+import { readStatMetricEvidence } from "../../runtime/statAssessmentReceipts.js";
 import { validateGameplayPayload } from "./gameplaySchemas.js";
 
 // How often, in game months. 0 is Off. The old cadence's choices, so its
@@ -217,9 +218,9 @@ export const selectStatsRefreshEvidence = (events, { most = STATS_REFRESH_EVIDEN
   .slice(-Math.max(1, whole(most) ?? STATS_REFRESH_EVIDENCE_MOST));
 
 export const describeStatsRefreshEvidence = (events, options = {}) => selectStatsRefreshEvidence(events, options)
-  .map((event) => {
+  .map((event, index) => {
     const detail = clean(event?.description);
-    return `- ${clean(event?.date) || "undated"}: ${clean(event?.title) || "A development"}${detail ? `: ${detail.length > 320 ? `${detail.slice(0, 319).trimEnd()}…` : detail}` : ""}`;
+    return `- [${index + 1}] ${clean(event?.date) || "undated"}: ${clean(event?.title) || "A development"}${detail ? `: ${detail.length > 320 ? `${detail.slice(0, 319).trimEnd()}…` : detail}` : ""}`;
   })
   .join("\n");
 
@@ -271,6 +272,7 @@ export const statsRefreshRequest = ({ date = "", rules = "", countries = [], she
       ].filter(Boolean).join("\n"),
     scoped ? "Include each assessed country, including an empty country update if no figure changed. Complete required missing readings. Write each country's name exactly as it is given." : custom ? "Include a country only when one of its figures changed, and only the figures that changed. Write each country's name exactly as it is given." : "Include each assessed country, even if its figures need no change (a country-only update). Write each country's name exactly as it is given.",
     ...(scoped ? ["The illustrative empty update is valid ONLY for a country with no required missing fields and no changed figures. Use customStats, backend and optional nativeReadings objects only for the fields each country actually authorizes."] : []),
+    ...(!shared ? ["Optional metricEvidence per country: list metric (canonical path, e.g. economy.inflation or customStats.cohesion) and events (array of numbered development lines, e.g. [1]). Cite only changed established numeric readings for that country. Omit unsupported citations, missing baselines and derived readings."] : []),
     "Return exactly one JSON object and nothing else:",
     example,
   ].join("\n\n");
@@ -363,12 +365,15 @@ export const statsRefreshPatch = (value, indexRows = [], { allowMetadata = false
 
 // Prove the exact patch against the same continuity guard used for full
 // assessments. Never write the guarded full sheet over a native ledger.
-export const readStandardStatsRefresh = (update, previous, indexRows, { evidence = [], elapsedYears = 0, continuity = null, allowMetadata = false } = {}) => {
+export const readStandardStatsRefresh = (update, previous, indexRows, { evidence = [], elapsedYears = 0, continuity = null, allowMetadata = false, allowMetricEvidence = true } = {}) => {
   const fail = error => ({ error, patch: null, sheet: null });
   if (!isCompleteCountryStatSheet(previous)) return fail("No complete standard baseline.");
   if (previous.continuity?.progressionBlocked === true) return fail("The territorial ledger requires a map-backed reassessment.");
   if (!list(evidence).length) return fail("No fresh canonical evidence was shown.");
-  const candidate = statsRefreshPatch(update, indexRows, { allowMetadata, nativeCapital: Boolean(previous.capitalMap?.current) });
+  if (!isRecord(update)) return fail("Invalid or unauthorized standard assessment fields.");
+  const { metricEvidence, ...numericUpdate } = update;
+  if (Object.hasOwn(update, "metricEvidence") && !allowMetricEvidence) return fail("Metric evidence is not authorized for this assessment.");
+  const candidate = statsRefreshPatch(numericUpdate, indexRows, { allowMetadata, nativeCapital: Boolean(previous.capitalMap?.current) });
   if (!candidate) return fail("Invalid or unauthorized standard assessment fields.");
   // Establishing an absent aggregate needs the baseline/calibration route.
   // A nonterritorial sheet may intentionally have neither GDP nor population.
@@ -400,7 +405,9 @@ export const readStandardStatsRefresh = (update, previous, indexRows, { evidence
   // accepted through the remaining fields. The original sheet stands.
   if (guarded.restored.length) return fail("Unsupported discontinuity in standard assessment.");
   if (!isCompleteCountryStatSheet(sheet)) return fail("The assessment would invalidate the standard baseline.");
-  return { error: "", patch, sheet };
+  const citations = readStatMetricEvidence(metricEvidence, patch, previous, evidence);
+  if (citations.error) return fail(citations.error);
+  return { error: "", patch, sheet, ...(citations.metricEvidence === undefined ? {} : { metricEvidence: citations.metricEvidence }) };
 };
 
 // The manual tool has an explicit patch envelope. An empty patch is a genuine
@@ -408,13 +415,14 @@ export const readStandardStatsRefresh = (update, previous, indexRows, { evidence
 export const readStandardManualAssessment = (payload, previous, indexRows, options = {}) => {
   const fail = error => ({ error, patch: null, sheet: null });
   if (!isRecord(payload) || !isRecord(payload.patch)) return fail("An explicit standard Stats patch object is required.");
-  if (Object.keys(payload).some(key => key !== "patch" && !(options.allowIntelligence && key === "intelligenceService"))) {
+  if (Object.keys(payload).some(key => key !== "patch" && key !== "metricEvidence" && !(options.allowIntelligence && key === "intelligenceService"))) {
     return fail("Unexpected standard Stats assessment field.");
   }
+  if (Object.hasOwn(payload.patch, "metricEvidence")) return fail("metricEvidence belongs beside the patch, not inside it.");
   if (Object.hasOwn(payload.patch, "country") || Object.hasOwn(payload.patch, "name")) return fail("The target polity is native, not an assessment field.");
   if (Object.hasOwn(payload, "intelligenceService")) {
     const result = validateGameplayPayload("intelligenceAssessment", payload.intelligenceService);
     if (!result.valid) return fail("Invalid intelligence assessment: " + result.error);
   }
-  return readStandardStatsRefresh(payload.patch, previous, indexRows, { ...options, allowMetadata: true });
+  return readStandardStatsRefresh({ ...payload.patch, ...(Object.hasOwn(payload, "metricEvidence") ? { metricEvidence: payload.metricEvidence } : {}) }, previous, indexRows, { ...options, allowMetadata: true });
 };

@@ -2,6 +2,7 @@ import { DEMAND_CHECK_OUTCOMES } from "../../runtime/demandCheck.js";
 import { MAX_SEMANTIC_DAY_ONE_FACTS } from "../../runtime/scenarioPrehistory.js";
 import { STATS_BACKEND_BOUNDS, STATS_BACKEND_FIELD, STATS_BACKEND_KEYS } from "../../runtime/statsBackend.js";
 import { CUSTOM_NATIVE_ADDITIONAL_METRIC_KEYS, NATIONAL_NATIVE_METRICS } from "../../runtime/statIndexDefinitions.js";
+import { MAX_STAT_METRIC_EVIDENCE } from "../../runtime/statAssessmentReceipts.js";
 import { BUDGET_BALANCE_DEFINITION, PUBLIC_DEBT_DEFINITION } from "../../runtime/statsDoctrine.js";
 import { EVENT_TAG_ENUM, MAX_EVENT_TAGS } from "../../runtime/eventTags.js";
 import { PROCESS_STORYLINE_KINDS, STORYLINE_KINDS } from "../../runtime/storylineKinds.js";
@@ -4376,6 +4377,18 @@ export const COUNTRY_STAT_SHEET_TOOL = makeTool(
 // Ordinary same-map reassessment uses the canonical field schema, but the
 // model cannot author component rows, derived totals, continuity or calibration.
 // Required patch envelope distinguishes an explicit no-change from no answer.
+export const withStatMetricEvidence = (tool, evidence) => {
+  if (!tool?.schema || !Array.isArray(evidence) || !evidence.length) return tool;
+  return { ...tool, schema: { ...tool.schema, properties: { ...tool.schema.properties,
+    metricEvidence: { type: "array", maxItems: MAX_STAT_METRIC_EVIDENCE,
+      description: "Optional source citations for changed established canonical numeric readings. Use canonical paths, not display labels. Numbered shown development lines only. Omit unsupported citations.",
+      items: { type: "object", properties: {
+        metric: { type: "string", description: "Canonical numeric path, e.g. economy.inflation, customStats.cohesion, population.total." },
+        events: { type: "array", minItems: 1, maxItems: evidence.length, items: { type: "integer", minimum: 1, maximum: evidence.length } },
+      }, required: ["metric", "events"], additionalProperties: false },
+    },
+  } } };
+};
 export const getStandardStatsAssessmentTool = (rows, previous) => {
   const base = COUNTRY_STAT_SHEET_SCHEMA.properties;
   const partial = properties => ({ type: "object", properties, additionalProperties: false });

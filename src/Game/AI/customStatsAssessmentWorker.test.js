@@ -25,7 +25,7 @@ test("G5A: the real Stats worker writes only the assessed patch, retains native 
       return Response.json(world);
     };
     await import("./countryStatsWorker.js");
-    const context=statAssessmentContext("manual-custom",[{id:"event-1"}],[{id:"event-1"}]);
+    const context=statAssessmentContext("manual-custom",[{id:"event-1"}],[{id:"event-1"}],[{metric:"customStats.cohesion",value:72,events:[1]}]);
     const commit=async (expectedPrevious,patch)=>{
       messages.length=0;
       await globalThis.self.onmessage({data:{type:"persist",id:42,payload:{
@@ -50,7 +50,7 @@ test("G5A: the real Stats worker writes only the assessed patch, retains native 
     assert.deepEqual(world.countryStats.France,{customStats:{grain:40}});
     assert.deepEqual(world.otherCanon,{unchanged:true});
     assert.ok(accepted.historySeries.length);
-    assert.deepEqual(accepted.sheet.statAssessmentReceipts, [{version:1,id:"stat-assessment-v1:1",date:"2026-01-09",round:2,kind:"manual-custom",shownCount:1,evidenceRefs:context.evidenceRefs,changes:[{metric:"customStats.cohesion",before:70,after:72}]}]);
+    assert.deepEqual(accepted.sheet.statAssessmentReceipts, [{version:1,id:"stat-assessment-v1:1",date:"2026-01-09",round:2,kind:"manual-custom",shownCount:1,evidenceRefs:context.evidenceRefs,changes:[{metric:"customStats.cohesion",before:70,after:72,evidenceIndexes:[0]}]}]);
     assert.deepEqual(writes[0].countryStats.Germany.statAssessmentReceipts,accepted.sheet.statAssessmentReceipts);
     const beforeStale=structuredClone(world);
     assert.deepEqual(await commit(previous,{economy:{gdp:4}}),{staleAssessment:true});

@@ -19949,5 +19949,7 @@
  "Recent accepted assessments and direct event effects only. This is not a complete history of changes.",
  "Applied event effect",
  "Source event",
- "Readings changed by the accepted event patch, before later elapsed progression."
+ "Readings changed by the accepted event patch, before later elapsed progression.",
+ "AI-cited evidence",
+ "AI-cited evidence links a reading to the assessment source; it does not prove causation."
 ]

@@ -3,6 +3,7 @@ import { CUSTOM_NATIVE_ADDITIONAL_METRIC_KEYS, CUSTOM_NATIVE_OPTIONAL_METRIC_KEY
 import { resolveNationalStatReading } from "../../runtime/statsMetricBindings.js";
 import { STATS_BACKEND_BOUNDS, STATS_BACKEND_KEYS, statsBackendFieldsOf, statsBackendPatch } from "../../runtime/statsBackend.js";
 import { initialStatsBackendCalibrationError } from "../../runtime/statsBackendCalibration.js";
+import { readStatMetricEvidence } from "../../runtime/statAssessmentReceipts.js";
 
 const record = value => value && typeof value === "object" && !Array.isArray(value);
 
@@ -80,11 +81,11 @@ export const describeCustomStatsAssessment = plan => [
 // The same pure validator/patch builder serves tool-based manual assessment and
 // the JSON batch refresh. Neither accepts unrequested keys or coerced zeroes.
 export const readCustomStatsAssessment = (payload, plan, definition, {
-  authoritativePopulation = null, comparableBackends = [], allowIntelligence = false,
+  authoritativePopulation = null, comparableBackends = [], allowIntelligence = false, evidence = [],
 } = {}) => {
   const fail = error => ({ error, patch: null });
   if (!record(payload)) return fail("Stats assessment must be an object.");
-  const rootKeys = ["customStats", "backend", "nativeReadings", ...(allowIntelligence ? ["intelligenceService"] : [])];
+  const rootKeys = ["customStats", "backend", "nativeReadings", ...(evidence.length ? ["metricEvidence"] : []), ...(allowIntelligence ? ["intelligenceService"] : [])];
   const unknown = Object.keys(payload).filter(key => !rootKeys.includes(key));
   if (unknown.length) return fail("Unexpected Stats assessment field(s): " + unknown.join(", "));
   for (const [key, allowed, required] of [
@@ -147,5 +148,13 @@ export const readCustomStatsAssessment = (payload, plan, definition, {
   }
   if (indexKeys.length > MAX_STAT_INDICES) return fail("Native index contract capacity exceeded.");
   if (indexKeys.length !== (plan.priorIndexKeys ?? DEFAULT_STAT_INDEX_KEYS).length) patch.indexKeys = indexKeys;
-  return { error: "", patch };
+  const before = { ...statsBackendPatch(prior, { partial: true }), customStats: plan.previousValues };
+  for (const [key, value] of Object.entries(plan.previousNativeReadings ?? {})) {
+    const [root, field] = NATIONAL_NATIVE_METRICS[key].path;
+    if (field) before[root] = { ...(before[root] ?? {}), [field]: value };
+    else before[root] = value;
+  }
+  const citations = readStatMetricEvidence(payload.metricEvidence, patch, before, evidence);
+  if (citations.error) return fail(citations.error);
+  return { error: "", patch, ...(citations.metricEvidence === undefined ? {} : { metricEvidence: citations.metricEvidence }) };
 };

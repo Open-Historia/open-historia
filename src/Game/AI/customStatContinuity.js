@@ -109,12 +109,12 @@ export const customStatRefreshDecision = ({
 
 // Even a very long title must not starve all later pending events. An
 // individual line always fits the minimum supported 500-character budget.
-const evidenceLine = event => ("- [" + clean(event?.id) + "] " + clean(event?.date) + ": " + clean(event?.title).slice(0, 160) + " — " + clean(event?.description).slice(0, 360)).slice(0, 499);
+const evidenceLine = (event, index) => ("- [" + (index + 1) + "] [" + clean(event?.id) + "] " + clean(event?.date) + ": " + clean(event?.title).slice(0, 160) + " — " + clean(event?.description).slice(0, 360)).slice(0, 499);
 export const selectFreshCustomStatEvidence = (events, { maxChars = 4400, most = MAX_NEW_EVIDENCE } = {}) => {
   let remaining = Math.max(500, maxChars);
   const out = [];
   for (const event of array(events).slice(0, most)) {
-    const text = evidenceLine(event);
+    const text = evidenceLine(event, out.length);
     if (text.length + 1 > remaining) break;
     out.push(event);
     remaining -= text.length + 1;

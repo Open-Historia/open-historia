@@ -18,7 +18,8 @@ const NATIVE_PATHS = [
   "gdpBreakdown.agriculture", "gdpBreakdown.industry", "gdpBreakdown.services",
 ];
 const NATIVE = new Set(NATIVE_PATHS);
-const MAX_CHANGES = NATIVE.size + MAX_CUSTOM_STATS + MAX_STAT_INDICES;
+export const MAX_STAT_METRIC_EVIDENCE = NATIVE.size + MAX_CUSTOM_STATS + MAX_STAT_INDICES;
+const MAX_CHANGES = MAX_STAT_METRIC_EVIDENCE;
 const record = value => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const exactKeys = (value, keys) => record(value) && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
 const finite = value => typeof value === "number" && Number.isFinite(value);
@@ -45,28 +46,53 @@ const ordinalOf = value => {
   const ordinal = match ? Number(match[1]) : NaN;
   return Number.isSafeInteger(ordinal) ? ordinal : null;
 };
-const validContext = value => exactKeys(value, ["kind", "shownCount", "evidenceRefs"])
+const validIndexes = (indexes, count) => Array.isArray(indexes) && indexes.length > 0
+  && indexes.length <= count && indexes.every((index, i) => Number.isInteger(index) && index >= 0
+    && index < count && (!i || indexes[i - 1] < index));
+const validMetricContext = (rows, count) => Array.isArray(rows) && rows.length <= MAX_CHANGES
+  && new Set(rows.map(row => row?.metric)).size === rows.length
+  && rows.every(row => exactKeys(row, ["metric", "value", "evidenceIndexes"])
+    && metricId(row.metric) && finite(row.value) && validIndexes(row.evidenceIndexes, count));
+const validContext = value => exactKeys(value, ["kind", "shownCount", "evidenceRefs", ...(Object.hasOwn(value ?? {}, "metricEvidence") ? ["metricEvidence"] : [])])
   && (KINDS.has(value.kind) || value.kind === DATED_EVENT)
   && Number.isInteger(value.shownCount) && value.shownCount >= 0 && value.shownCount <= MAX_EVENT_REFS
   && Array.isArray(value.evidenceRefs) && value.evidenceRefs.length <= value.shownCount
   && value.evidenceRefs.every(evidenceRef) && new Set(value.evidenceRefs.map(ref => ref.id)).size === value.evidenceRefs.length
-  && (value.kind !== DATED_EVENT || (value.shownCount === 1 && value.evidenceRefs.length === 1));
+  && (value.kind !== DATED_EVENT || (value.shownCount === 1 && value.evidenceRefs.length === 1))
+  && (!Object.hasOwn(value, "metricEvidence") || (KINDS.has(value.kind) && validMetricContext(value.metricEvidence, value.evidenceRefs.length)));
 
 // Selected events are already bounded by the native request builder. Only an
 // exact unique ID in the accepted event collection can be linked. Legacy
 // ambiguous or oversized IDs stay unlinked rather than guessed or truncated.
-export const statAssessmentContext = (kind, shown, events) => {
+export const statAssessmentContext = (kind, shown, events, citations) => {
   if (!Array.isArray(shown) || shown.length > MAX_EVENT_REFS || !Array.isArray(events) || !KINDS.has(kind)) fail();
   const wanted = new Set(shown.map(event => event?.id).filter(eventId));
   const unique = new Map();
   for (const event of events) {
     if (wanted.has(event?.id)) unique.set(event.id, unique.has(event.id) ? null : event);
   }
-  return {
-    kind,
-    shownCount: shown.length,
-    evidenceRefs: [...wanted].filter(id => unique.get(id)).map(id => ({ id, digest: statAssessmentEventDigest(unique.get(id)) })),
-  };
+  const evidenceRefs = [...wanted].filter(id => unique.get(id)).map(id => ({ id, digest: statAssessmentEventDigest(unique.get(id)) }));
+  const context = { kind, shownCount: shown.length, evidenceRefs };
+  if (citations !== undefined) {
+    if (!Array.isArray(citations) || citations.length > MAX_CHANGES) fail();
+    const metricEvidence = citations.map(row => {
+      if (!exactKeys(row, ["metric", "value", "events"]) || !metricId(row.metric) || !finite(row.value)
+          || !Array.isArray(row.events) || !row.events.length || row.events.length > MAX_EVENT_REFS) fail();
+      const indexes = row.events.map(ordinal => {
+        const source = Number.isInteger(ordinal) && ordinal >= 1 ? shown[ordinal - 1] : null;
+        const index = source ? evidenceRefs.findIndex(ref => ref.id === source.id) : -1;
+        // An ordinal must resolve to the same unique canonical source, never
+        // an edited or ambiguous event that happened to reuse its ID.
+        if (index < 0 || shown.filter(e => e?.id === source.id).length !== 1
+            || evidenceRefs[index].digest !== statAssessmentEventDigest(source)) fail();
+        return index;
+      }).sort((a, b) => a - b);
+      return { metric: row.metric, value: row.value, evidenceIndexes: indexes };
+    });
+    if (metricEvidence.length) context.metricEvidence = metricEvidence;
+  }
+  if (!validContext(context)) fail();
+  return context;
 };
 
 // The accepted-turn caller supplies a normalized, unique public event. This
@@ -98,10 +124,12 @@ export const normalizeStatAssessmentReceipts = value => {
         || !Array.isArray(row.changes) || row.changes.length < 1 || row.changes.length > MAX_CHANGES) fail();
     const seen = new Set();
     const changes = row.changes.map(change => {
-      if (!exactKeys(change, ["metric", "before", "after"]) || !metricId(change.metric) || seen.has(change.metric)
+      const cited = Object.hasOwn(change ?? {}, "evidenceIndexes");
+      if (!exactKeys(change, ["metric", "before", "after", ...(cited ? ["evidenceIndexes"] : [])]) || !metricId(change.metric) || seen.has(change.metric)
+          || (cited && (!KINDS.has(row.kind) || change.before === null || !validIndexes(change.evidenceIndexes, row.evidenceRefs.length)))
           || !(change.before === null || finite(change.before)) || !finite(change.after) || change.before === change.after) fail();
       seen.add(change.metric);
-      return { metric: change.metric, before: change.before, after: change.after };
+      return { metric: change.metric, before: change.before, after: change.after, ...(cited ? { evidenceIndexes: [...change.evidenceIndexes] } : {}) };
     });
     out.push({
       version: 1, id: row.id, date: row.date, round: row.round, kind: row.kind,
@@ -113,6 +141,29 @@ export const normalizeStatAssessmentReceipts = value => {
   return out.length ? out : undefined;
 };
 const at = (sheet, path) => path.split(".").reduce((value, key) => value && Object.hasOwn(value, key) ? value[key] : undefined, sheet);
+// Provider metadata is accepted only for an explicitly authorized numeric
+// patch of an established reading. It is not a mutation or a new evidence query.
+export const readStatMetricEvidence = (raw, patch, previous, shown = []) => {
+  if (raw === undefined) return { error: "", metricEvidence: undefined };
+  const invalid = { error: "Invalid metricEvidence: cite only changed established canonical readings and numbered shown events.", metricEvidence: undefined };
+  if (!Array.isArray(raw) || raw.length > MAX_CHANGES || !Array.isArray(shown) || shown.length > MAX_EVENT_REFS) return invalid;
+  const seen = new Set();
+  const metricEvidence = [];
+  for (const row of raw) {
+    if (!exactKeys(row, ["metric", "events"]) || !metricId(row.metric) || seen.has(row.metric)
+        || !Array.isArray(row.events) || !row.events.length || row.events.length > MAX_EVENT_REFS
+        || new Set(row.events).size !== row.events.length) return invalid;
+    const value = at(patch, row.metric), before = at(previous, row.metric);
+    if (!finite(value) || !finite(before) || before === value) return invalid;
+    for (const ordinal of row.events) {
+      const source = Number.isInteger(ordinal) && ordinal >= 1 ? shown[ordinal - 1] : null;
+      if (!eventId(source?.id) || shown.filter(e => e?.id === source.id).length !== 1) return invalid;
+    }
+    seen.add(row.metric);
+    metricEvidence.push({ metric: row.metric, value, events: [...row.events] });
+  }
+  return { error: "", metricEvidence };
+};
 const numericPaths = sheet => [
   ...NATIVE_PATHS,
   ...["indices", "customStats"].flatMap(root => Object.keys(sheet?.[root] ?? {}).sort().filter(key => STAT_INDEX_KEY_PATTERN.test(key)).map(key => root + "." + key)),
@@ -131,7 +182,9 @@ export const appendStatAssessmentReceipt = (before, after, context, { date, roun
     const next = at(after, metric);
     const old = at(before, metric);
     if (!finite(next) || old === next) continue;
-    changes.push({ metric, before: finite(old) ? old : null, after: next });
+    const citation = context.metricEvidence?.find(row => row.metric === metric && row.value === next);
+    changes.push({ metric, before: finite(old) ? old : null, after: next,
+      ...(citation && finite(old) ? { evidenceIndexes: citation.evidenceIndexes } : {}) });
   }
   if (!changes.length) return after;
   const ordinal = prior.length ? ordinalOf(prior.at(-1).id) + 1 : 1;
