@@ -222,3 +222,32 @@ test("desktop refuses a pending runtime rate amendment even with exact source re
   assert.equal(result.forkExists, false);
   assert.deepEqual(result.clone.settlement.rateAmendments, [{ id: "pending" }]);
 });
+
+test("desktop preserves a reviewed runtime opening when cloning but refuses it as a fresh scenario opening", () => {
+  const result = run(`
+    const first = store.createGame({ id: "approved", scenarioId: scenario, treasuryReview: review(scenario) }).game.id;
+    const opened = { ...treasury, accounts: [{ ...treasury.accounts[0],
+      source: { kind: "reviewed", id: "opening-v1:" + "a".repeat(64) },
+      openingAssessment: { version: 1, method: "reviewed-estimate" },
+    }] };
+    // Structural store fixture: the canonical provenance hash is independently
+    // validated by the runtime opening-review regressions.
+    fs.writeFileSync(path.join(dir, "games", first, "world.json"),
+      JSON.stringify({ ...read("games", first, "world"), nationalTreasury: opened }));
+    const clone = store.createGame({ id: "copy", seedGameId: first }).game.id;
+    store.updateScenario(scenario, { worldPatch: { nationalTreasury: opened } });
+    const errors = [];
+    try { store.createGame({ id: "refused", scenarioId: scenario, treasuryReview: review(scenario) }); }
+    catch (e) { errors.push(e.message); }
+    try { store.createScenario({ id: "refused-fork", seedScenarioId: scenario }); }
+    catch (e) { errors.push(e.message); }
+    ${report(`({ errors, opened, clone: read("games", clone, "world").nationalTreasury,
+      gameExists: fs.existsSync(path.join(dir, "games", "refused")),
+      forkExists: fs.existsSync(path.join(dir, "scenarios", "refused-fork")) })`)}
+  `);
+  assert.equal(result.errors.length, 2);
+  for (const error of result.errors) assert.match(error, /Treasury:.*opening assessment/i);
+  assert.deepEqual(result.clone, result.opened);
+  assert.equal(result.gameExists, false);
+  assert.equal(result.forkExists, false);
+});

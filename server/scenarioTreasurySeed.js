@@ -13,6 +13,10 @@ export const assertFreshScenarioTreasurySeed = (world, gameDate) => {
   if (!record(treasury) || !Array.isArray(treasury.accounts)) {
     fail("malformed scenario cash opening");
   }
+  if (treasury.accounts.some(account => own(account, "openingAssessment")
+    || (typeof account?.source?.id === "string" && account.source.id.startsWith("opening-v1:")))) {
+    fail("a runtime opening assessment cannot seed a fresh scenario or campaign");
+  }
   // No existing fiscal journal may masquerade as a new campaign's opening,
   // including when an old scenario has no other runtime-snapshot markers.
   if (!own(treasury, "settlement")) return;

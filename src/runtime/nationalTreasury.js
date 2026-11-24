@@ -6,6 +6,7 @@
 import { isCanonicalGameDate } from "./gameDates.js";
 import { nameKey } from "../../server/nameKey.js";
 import { normalizeNationalTreasurySettlement } from "./nationalTreasurySettlement.js";
+import { normalizeOpeningAssessment, openingAssessmentSourceId, OPENING_SOURCE_PREFIX } from "./nationalTreasuryOpeningProvenance.js";
 
 export const NATIONAL_TREASURY_VERSION = 1;
 export const NATIONAL_TREASURY_ACCOUNT_LIMIT = 256;
@@ -46,7 +47,7 @@ const identifier = (value) => {
 };
 
 const normalizeAccount = (raw, resolveOwner) => {
-  exactKeys(raw, ["owner", "cashAsOfDate", "liquidCashMinor", "source"], ["monthlyCashFlows"]);
+  exactKeys(raw, ["owner", "cashAsOfDate", "liquidCashMinor", "source"], ["monthlyCashFlows", "openingAssessment"]);
   const rawOwner = identifier(raw.owner);
   const owner = identifier(resolveOwner(rawOwner));
   if (typeof raw.cashAsOfDate !== "string" || raw.cashAsOfDate !== raw.cashAsOfDate.trim()
@@ -75,6 +76,11 @@ const normalizeAccount = (raw, resolveOwner) => {
       ordinaryExpenditureMinor: minorAmount(raw.monthlyCashFlows.ordinaryExpenditureMinor),
     };
   }
+  if (own(raw, "openingAssessment")) {
+    if (source.kind !== "reviewed" || !normalized.monthlyCashFlows) fail("invalid reviewed opening assessment");
+    normalized.openingAssessment = normalizeOpeningAssessment(raw.openingAssessment, normalized.cashAsOfDate);
+    if (source.id !== openingAssessmentSourceId(normalized, normalized.openingAssessment)) fail("opening assessment identity conflicts with accepted content");
+  } else if (source.id.startsWith(OPENING_SOURCE_PREFIX)) fail("missing opening assessment provenance");
   return normalized;
 };
 

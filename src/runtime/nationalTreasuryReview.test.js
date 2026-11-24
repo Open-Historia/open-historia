@@ -211,3 +211,92 @@ test("a switch after the store accepted the World write does not publish the old
   assert.equal((await readWorldState({ force: true })).notes, "b");
   assert.equal(isSimulationBusy(), false);
 });
+
+const openingApprove = "confirm-treasury-opening-estimate";
+const resetOpening = async () => {
+  await reset();
+  for (const doc of docs.values()) {
+    delete doc.world.nationalTreasury;
+    doc.world.countryStats = { France: { population: { total: 1000000 }, economy: { gdp: 500000000, budgetBalance: -2, publicDebt: 35 } } };
+  }
+};
+const openingCommand = {
+  liquidCashMinor: 1000,
+  monthlyCashFlows: { revenueMinor: 101, ordinaryExpenditureMinor: 33 },
+  basis: "Player-reviewed estimate.",
+  uncertainty: "No audited balance available.",
+  sources: [{ sourceId: policy.id, expectedSource: governmentSourceText(policy) }],
+};
+const openingTicket = async () => controller.previewCapturedTreasuryOpening(await controller.captureTreasuryOpeningReview(), openingCommand);
+const commitOpening = (review, approval = openingApprove) => controller.commitTreasuryOpeningReview(review, approval);
+
+test("initial assessment capture and preview are read-only; explicit acceptance writes one fenced World", async () => {
+  await resetOpening();
+  const before = structuredClone(docs.get("a"));
+  const capture = await controller.captureTreasuryOpeningReview();
+  assert.equal(capture.macroContext.gdp, 500000000);
+  assert.deepEqual(capture.events.map(event => event.id), ["policy"]);
+  const review = controller.previewCapturedTreasuryOpening(capture, openingCommand);
+  assert.deepEqual(writes, []);
+  await assert.rejects(commitOpening(review, APPROVE), /Treasury:/);
+  assert.deepEqual(writes, []);
+  const result = await commitOpening(review);
+  assert.equal(result.published, true);
+  assert.deepEqual(attempts, [{ key: "world", expected: "a" }]);
+  assert.deepEqual(writes, [{ key: "world", id: "a" }]);
+  assert.deepEqual(result.world.nationalTreasury.accounts, [review.review.account]);
+  assert.deepEqual(docs.get("a").game, before.game);
+  assert.deepEqual(docs.get("a").events, before.events);
+  await assert.rejects(commitOpening(review), /Treasury:.*existing/);
+  assert.equal(writes.length, 1);
+  assert.equal(isSimulationBusy(), false);
+});
+
+test("opening approval cannot replace a changed macro baseline or changed evidence", async () => {
+  await resetOpening();
+  const review = await openingTicket();
+  docs.get("a").world.countryStats.France.economy.gdp = 600000000;
+  await assert.rejects(commitOpening(review), /Treasury:/);
+  docs.get("a").world.countryStats.France.economy.gdp = 500000000;
+  docs.get("a").events = [{ ...policy, description: "changed" }];
+  await assert.rejects(commitOpening(review), /Treasury:/);
+  assert.deepEqual(writes, []);
+  assert.equal(isSimulationBusy(), false);
+});
+
+test("opening approval cannot cross campaign or runtime generation", async () => {
+  await resetOpening();
+  const review = await openingTicket();
+  await switchTo("b");
+  await assert.rejects(commitOpening(review), /Treasury:.*campaign/);
+  await switchTo("a");
+  const next = await openingTicket();
+  setRuntimeAssetEndpoints({ token: "different-opening-generation" });
+  await assert.rejects(commitOpening(next), /Treasury:.*campaign/);
+  assert.deepEqual(writes, []);
+});
+
+test("opening write is refused by store after campaign switches across HTTP", async () => {
+  await resetOpening();
+  const review = await openingTicket();
+  const originalB = structuredClone(docs.get("b"));
+  beforePut = async () => { active = "b"; };
+  await assert.rejects(commitOpening(review), /HTTP 400/);
+  assert.deepEqual(attempts, [{ key: "world", expected: "a" }]);
+  assert.deepEqual(writes, []);
+  assert.deepEqual(docs.get("b"), originalB);
+  assert.equal(isSimulationBusy(), false);
+});
+
+test("opening result is not published into another campaign after a successful write", async () => {
+  await resetOpening();
+  const review = await openingTicket();
+  const originalB = structuredClone(docs.get("b"));
+  afterPut = async () => { await switchTo("b"); };
+  const result = await commitOpening(review);
+  assert.equal(result.campaignId, "a");
+  assert.equal(result.published, false);
+  assert.deepEqual(writes, [{ key: "world", id: "a" }]);
+  assert.deepEqual(docs.get("b"), originalB);
+  assert.equal(isSimulationBusy(), false);
+});

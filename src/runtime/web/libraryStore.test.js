@@ -1883,3 +1883,30 @@ test("a fenced Web World request cannot auto-create a replacement for a removed 
   assert.equal(refused.status, 400);
   assert.equal(db.get("games").size, 0);
 });
+
+test("web clones runtime reviewed opening but refuses fresh intake of it", async () => {
+  await reset();
+  const { scenarioId, treasury } = await treasuryScenarioSeed();
+  const approved = await newGame("Approved", { scenarioId, treasuryReview: reviewTreasurySource(scenarioId) });
+  const opened = { ...treasury, accounts: [{ ...treasury.accounts[0],
+    source: { kind: "reviewed", id: "opening-v1:" + "a".repeat(64) },
+    openingAssessment: { version: 1, method: "reviewed-estimate" },
+  }] };
+  db.get("games").get(approved).json.world.nationalTreasury = opened;
+  const copy = ok(await games("POST", "", { seedGameId: approved, name: "Full copy" })).game.id;
+  assert.deepEqual(db.get("games").get(copy).json.world.nationalTreasury, opened);
+  const source = db.get("scenarios").get(scenarioId);
+  source.json.world.nationalTreasury = opened;
+  const gameCount = db.get("games").size, scenarioCount = db.get("scenarios").size;
+  for (const dirty of [false, true]) {
+    if (dirty) source.json.world.lastJumpSummary = "prior play";
+    const refused = await games("POST", "", { scenarioId, name: "Refused", treasuryReview: reviewTreasurySource(scenarioId) });
+    assert.equal(refused.status, 400);
+    assert.match(refused.data.error, /Treasury:.*opening assessment/i);
+    const fork = await scenarios("POST", "", { name: "Refused fork", seedScenarioId: scenarioId });
+    assert.equal(fork.status, 400);
+    assert.match(fork.data.error, /Treasury:.*opening assessment/i);
+  }
+  assert.equal(db.get("games").size, gameCount);
+  assert.equal(db.get("scenarios").size, scenarioCount);
+});
