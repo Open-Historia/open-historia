@@ -1,0 +1,89 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { normalizeStatSheetDefinition, serializeStatSheet } from "../../runtime/statIndexDefinitions.js";
+import { advancedStatsValue, moveStatsItem, stepStatsItem, addStatsSection, addStatsMetric, patchStatsMetric, patchStatsSection, removeStatsItem, statsDraftSaveIssue, suggestStatsBindings, applyStatsBindingSuggestions } from "./advancedStatsDraft.js";
+const fixture = () => normalizeStatSheetDefinition({sections:[
+ {key:"economy",label:"Economy",stats:[
+  {key:"gdp",label:"GDP",kind:"currency",nativeMetric:"gdp"},
+  {key:"cash",label:"Treasury",kind:"currency",nativeMetric:"treasuryCash"},
+  {key:"factories",label:"Factories",kind:"number"},
+ ]},
+ {key:"population",label:"Population",stats:[{key:"people",label:"Population",kind:"number",nativeMetric:"totalPopulation"}]},
+]}).sections;
+const order = sections => sections.map(s=>[s.key,s.stats.map(r=>r.key)]);
+test("metric moves before and after visible targets, including downward and cross-section",()=>{
+ const base=fixture(),moved=moveStatsItem(base,{type:"metric",key:"gdp"},{type:"metric",section:"economy",key:"factories",after:true});
+ assert.deepEqual(order(moved),[["economy",["cash","factories","gdp"]],["population",["people"]]]);
+ const crossed=moveStatsItem(moved,{type:"metric",key:"gdp"},{type:"metric",section:"population",key:"people",after:false});
+ assert.deepEqual(order(crossed),[["economy",["cash","factories"]],["population",["gdp","people"]]]);
+ assert.equal(crossed[1].stats[0],base[0].stats[0]);
+ assert.deepEqual(order(base),[["economy",["gdp","cash","factories"]],["population",["people"]]]);
+ assert.deepEqual(order(normalizeStatSheetDefinition(serializeStatSheet(advancedStatsValue(crossed))).sections),order(crossed));
+});
+test("section reorder and keyboard movement share the same operation",()=>{
+ const base=fixture(),moved=stepStatsItem(base,{type:"section",key:"economy"},1);
+ assert.deepEqual(moved.map(s=>s.key),["population","economy"]);
+ assert.deepEqual(order(stepStatsItem(base,{type:"metric",key:"factories"},1)),[["economy",["gdp","cash"]],["population",["factories","people"]]]);
+ assert.equal(moveStatsItem(base,{type:"metric",key:"cash"},{type:"metric",section:"missing"}),base);
+});
+test("full sections and self drops do not mutate the draft",()=>{
+ const base=fixture();base[1].stats=Array.from({length:20},(_,i)=>({key:"a"+i,label:"A"+i,kind:"number"}));
+ assert.equal(moveStatsItem(base,{type:"metric",key:"cash"},{type:"metric",section:"population"}),base);
+ assert.equal(moveStatsItem(base,{type:"metric",key:"cash"},{type:"metric",section:"economy",key:"cash"}),base);
+});
+test("empty groups are visible draft destinations, explicitly blocked at Save",()=>{
+ const base=fixture(),added=addStatsSection(base,"Industry");
+ assert.match(statsDraftSaveIssue(advancedStatsValue(added.sections)),/at least one statistic/);
+ const created=addStatsMetric(added.sections,added.key,"Factories","number");
+ assert.equal(created.key,"factories2");
+ assert.equal(statsDraftSaveIssue(advancedStatsValue(created.sections)),"");
+ assert.equal(patchStatsSection(created.sections,added.key,{label:"Manufacturing",key:"other"}).at(-1).key,added.key);
+});
+test("identity is stable and native constraints cannot be changed by an inspector",()=>{
+ const base=fixture(),renamed=patchStatsMetric(base,"gdp",{label:"Economic output",key:"other"});
+ assert.equal(renamed[0].stats[0].key,"gdp");
+ assert.equal(renamed[0].stats[0].nativeMetric,"gdp");
+ assert.throws(()=>patchStatsMetric(base,"gdp",{minimum:1}),/fixed value bounds/);
+ assert.throws(()=>patchStatsMetric(base,"cash",{kind:"number"}),/Disconnect/);
+ assert.throws(()=>patchStatsMetric(base,"factories",{nativeMetric:"gdp"}),/matching statistic type/);
+ assert.equal(patchStatsMetric(base,"factories",{nativeMetric:"totalPopulation"})[0].stats[2].nativeMetric,"totalPopulation");
+ assert.equal(base[0].stats[2].nativeMetric,undefined);
+});
+test("growth dependencies survive reorder and invalid removal or binding is rejected",()=>{
+ const base=normalizeStatSheetDefinition({sections:[{key:"e",label:"Economy",stats:[
+  {key:"stock",label:"Stock",kind:"number",compoundGrowth:{rateKey:"rate",period:"year"}},
+  {key:"rate",label:"Rate",kind:"percentage",minimum:-10,maximum:20}
+ ]}]}).sections;
+ const moved=stepStatsItem(base,{type:"metric",key:"stock"},1);
+ assert.deepEqual(advancedStatsValue(moved).sections[0].stats[1].compoundGrowth,{rateKey:"rate",period:"year"});
+ assert.throws(()=>removeStatsItem(base,{type:"metric",key:"rate"}));
+ assert.throws(()=>patchStatsMetric(base,"stock",{nativeMetric:"totalPopulation"}));
+ assert.throws(()=>removeStatsItem(base,{type:"section",key:"e"}));
+});
+
+test("inspector refuses reversed bounds and fractional decimals",()=>{
+ const base=fixture();
+ assert.throws(()=>patchStatsMetric(base,"factories",{minimum:10,maximum:2}),/Minimum cannot exceed maximum/);
+ assert.throws(()=>patchStatsMetric(base,"factories",{decimals:1.5}),/whole number/);
+});
+
+test("reviewed binding suggestions use compatible exact keys and explicit time units, never fuzzy labels",()=>{
+ const base=normalizeStatSheetDefinition({sections:[{key:"e",label:"Economy",stats:[
+  {key:"gdp",label:"GDP",kind:"currency"},
+  {key:"gdpGrowthPerMonth",label:"Monthly",kind:"percentage"},
+  {key:"populationGrowthRate",label:"Population growth",description:"Calculated each year.",kind:"percentage"},
+  {key:"foo",label:"GDP",kind:"currency"},
+  {key:"treasuryCash",label:"Private cash",kind:"currency",nativeMetric:"treasuryCash"},
+  {key:"unemployment",label:"Other",kind:"number"},
+ ]}]}).sections;
+ const suggested=suggestStatsBindings(base);
+ assert.deepEqual(suggested.map(x=>[x.key,x.nativeMetric]),[["gdp","gdp"],["gdpGrowthPerMonth","gdpGrowthMonthly"],["populationGrowthRate","annualPopulationGrowth"]]);
+ const next=applyStatsBindingSuggestions(base,["gdpGrowthPerMonth","gdp"]);
+ assert.equal(next[0].stats[0].nativeMetric,"gdp");
+ assert.equal(next[0].stats[1].nativeMetric,"gdpGrowthMonthly");
+ assert.equal(next[0].stats[2].nativeMetric,undefined);
+ assert.equal(base[0].stats[0].nativeMetric,undefined);
+ assert.throws(()=>applyStatsBindingSuggestions(base,["gdp","foo"]),/Review the current/);
+ const ambiguous=base.map(s=>({...s,stats:s.stats.map(r=>r.key==="populationGrowthRate"?{...r,description:"Population changes."}:r)}));
+ assert.ok(!suggestStatsBindings(ambiguous).some(r=>r.key==="populationGrowthRate"));
+});

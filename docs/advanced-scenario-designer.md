@@ -21,3 +21,20 @@ native widgets (including Treasury), reviewed binding suggestions and explicit
 source reconciliation. No mandatory visible widgets. Do not introduce a second
 AI writer, second save mechanism or independent copy of a scenario draft. The
 remaining workspaces stay out of scope until their own implementation milestone.
+
+
+## Statistics workbench (second implementation milestone)
+
+The Advanced Statistics workspace now replaces the ported basic-editor list.
+Both the card view and compact metric catalog support pointer dragging with a
+floating ghost and live rearrangement, group-to-group movement, keyboard moves,
+and a shared properties inspector. Dragging previews a transient ordering;
+only a valid completed drop commits to the existing scenario draft. Stable
+metric keys and all canonical data/source/growth rules are preserved. Empty
+groups are draft-only destinations and block Save until populated or removed.
+Explicit, reviewed native binding suggestions use compatible stable keys and
+known temporal aliases; no automatic migration or existing campaign mutation.
+
+This milestone edits the existing version-2 section order. It does not yet
+introduce independent widget IDs or dimensions, the geometry schema, or the
+shared in-game renderer. Those remain the next architectural milestone.

@@ -5,6 +5,8 @@ const read = name => fs.readFileSync(new URL(name, import.meta.url), "utf8");
 const drawer = read("./libraryBar.jsx");
 const designer = read("./AdvancedScenarioDesigner.jsx");
 const css = read("./advancedScenarioDesigner.css");
+const stats = read("./AdvancedStatsWorkspace.jsx");
+const statsCss = read("./advancedStatsWorkspace.css");
 
 test("Advanced Designer opens only for scenario editing, using the existing draft and save door", () => {
   assert.match(drawer, /kind === "scenario" && advancedOpen\) return <AdvancedScenarioDesigner/);
@@ -15,19 +17,20 @@ test("Advanced Designer opens only for scenario editing, using the existing draf
   assert.match(drawer, /formDiffers\(editorStats, editorStatsSavedRef.current\)/);
   assert.doesNotMatch(designer, /saveScenario\(|uploadScenarioAsset\(|writeJson\(|localStorage/);
   assert.match(designer, /onChange=\{value => change\(key, value\)\}/);
-  assert.match(designer, /disabled=\{busy \|\| saveBlocked \|\| !dirty\} onClick=\{onSave\}/);
+  assert.match(designer, /disabled=\{busy \|\| saveBlocked \|\| Boolean\(statsSaveIssue\) \|\| !dirty\} onClick=\{onSave\}/);
 });
 test("Scenario identity is functional; Stats uses existing draft; unfinished workspaces are placeholders", () => {
   for (const key of ["name", "eyebrow", "subtitle", "description", "heroTitle", "heroSubtitle"]) {
     assert.ok(designer.includes('field("' + key + '"'), key);
   }
   assert.match(designer, /useState\("scenario"\)/);
-  assert.match(designer, /<StatsSheetEditor value=\{value\} onChange=\{onChange\}/);
-  assert.match(designer, /failed \? <div className="oh-ad-card" role="alert"/);
+  assert.match(designer, /<AdvancedStatsWorkspace value=\{statsValue\} onChange=\{onStatsChange\} failed=\{statsFailed\}/);
+  assert.doesNotMatch(designer, /<StatsSheetEditor/);
+  assert.match(stats, /if\(failed\)return <div className="oh-ad-card" role="alert"/);
   assert.match(designer, /: <Placeholder page=\{page\} Icon=\{Icon\}/);
   assert.match(designer, /Lorem ipsum/);
-  assert.match(designer, /Illustrative values only/);
-  assert.match(designer, /Drag, resize and independent widget placement are not implemented/);
+  assert.match(stats, /Illustrative values only/);
+  assert.match(stats, /Free widget placement and resizing come next/);
 });
 test("full-screen workspace uses theme chrome and responsive layout", () => {
   assert.match(css, /\.oh-ad-shell \{ position:fixed; inset:0;/);
@@ -36,4 +39,19 @@ test("full-screen workspace uses theme chrome and responsive layout", () => {
   assert.match(designer, /aria-modal="true"/);
   assert.match(designer, /e.key === "Escape" && !busy/);
   assert.match(drawer, /if \(advancedDesignerOpen\) \{ if \(isBusy\) return false; setAdvancedDesignerOpen\(false\); return false; \}/);
+});
+
+test("Advanced Stats uses live drag previews, a single commit door and editable themed properties", () => {
+  assert.match(stats,/visible=dragPreview\?\.sections\?\?sections/);
+  assert.match(stats,/root.current.setPointerCapture\(event.pointerId\)/);
+  assert.match(stats,/current.next=moveStatsItem\(current.base,current.item,destination\)/);
+  assert.match(stats,/current.valid&&current.next!==current.base&&current.value===value/);
+  assert.match(stats,/onChange\(advancedStatsValue\(operation\(\)\)\)/);
+  assert.match(stats,/onPointerCancel=/);
+  assert.match(stats,/stepStatsItem\(sections,item,direction\)/);
+  assert.match(stats,/patchStatsMetric\(sections,key,patch\)/);
+  assert.match(stats,/onChange=\{e=>patch\("nativeMetric",e.target.value\|\|undefined\)\}/);
+  assert.match(stats,/data-dragging=\{dragging\("metric",row.key\)\}/);
+  assert.match(statsCss,/\.oh-ads-drag-ghost \{ position:fixed;.*pointer-events:none/);
+  assert.doesNotMatch(stats,/saveScenario\(|uploadScenarioAsset\(|writeJson\(|localStorage/);
 });
