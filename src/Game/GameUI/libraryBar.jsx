@@ -54,6 +54,7 @@ import FactionCreator from "./FactionCreator.jsx";
 import { groupRegions, normalizeGroupAreas, normalizeGroups } from "../../runtime/groups.js";
 import FeaturesSectionEditor from "./FeaturesSectionEditor.jsx";
 import StatsSheetEditor, { normalizeStatsEditorValue } from "./StatsSheetEditor.jsx";
+import AdvancedScenarioDesigner from "./AdvancedScenarioDesigner.jsx";
 import InstitutionAuthoringPanel from "./InstitutionAuthoringPanel.jsx";
 import DiplomaticRelationsAuthoringPanel from "./DiplomaticRelationsAuthoringPanel.jsx";
 import { authoringCardStyle } from "./scenarioAuthoringStyles.js";
@@ -2058,6 +2059,11 @@ const EditorDrawer = ({
   setPromptSectionKey,
   statsValue,
   onStatsChange,
+  advancedOpen,
+  onOpenAdvanced,
+  onReturnFromAdvanced,
+  editorStatsFailed,
+  draftDirty,
   communityCard = null,
   onSuggestChanges = null,
   countryOptions = [],
@@ -2092,6 +2098,12 @@ const EditorDrawer = ({
     : details.game?.coverImageUrl || details.scenario?.coverImageUrl;
   const accent = record.accentColor || "#a1a1aa";
   const promptsTooLong = promptsOverLimit(formState.prompts);
+  if (kind === "scenario" && advancedOpen) return <AdvancedScenarioDesigner
+    form={formState} change={onChange} coverUrl={coverUrl} statsValue={statsValue}
+    onStatsChange={onStatsChange} statsFailed={editorStatsFailed} busy={isBusy}
+    dirty={draftDirty} saveBlocked={promptsTooLong} error={editorError}
+    onSave={onSave} onReturn={onReturnFromAdvanced} Icon={EditorSectionIcon}
+  />;
 
   const actions = (
     <div style={{ display: "flex", flexDirection: isMobile ? "row" : "column", flexWrap: isMobile ? "wrap" : undefined, gap: "0.45rem" }}>
@@ -2266,6 +2278,11 @@ const EditorDrawer = ({
             </div>
           )}
 
+          {kind === "scenario" && <button type="button" disabled={isBusy} className="oh-tap-row"
+            onClick={onOpenAdvanced}
+            style={touchFit({ ...editorNavButtonStyle(false), borderColor: "var(--oh-ui-accent)", background: "var(--oh-ui-active)", padding: "0.6rem 0.7rem" }, touch)}>
+            <EditorSectionIcon kind="stats" /> <span style={{ flex: 1 }}>Advanced Designer</span><span aria-hidden="true">&#8599;</span>
+          </button>}
           {!isMobile && actions}
         </nav>
 
@@ -2853,6 +2870,7 @@ const LibraryTopBar = ({ onOpenSettings }) => {
   const [trash, setTrash] = useState(null);
   const refreshTrash = () => listTrash().then(setTrash, () => setTrash(null));
   const [editorSection, setEditorSection] = useState("overview");
+  const [advancedDesignerOpen, setAdvancedDesignerOpen] = useState(false);
   const [promptSectionKey, setPromptSectionKey] = useState("leader");
   const [isBusy, setIsBusy] = useState(false);
   // Save-owner maintenance, accessible even when an over-cap old save cannot
@@ -2885,6 +2903,7 @@ const LibraryTopBar = ({ onOpenSettings }) => {
   }, [gameEntered, runtimeScenario]);
 
   const resetEditor = () => {
+    setAdvancedDesignerOpen(false);
     setEditorKind(null);
     setEditorDetails(null);
     setEditorState(null);
@@ -2909,6 +2928,7 @@ const LibraryTopBar = ({ onOpenSettings }) => {
   };
 
   const openScenarioEditor = async (scenarioId) => {
+    setAdvancedDesignerOpen(false);
     setEditorError(null);
     setIsBusy(true);
 
@@ -2951,6 +2971,7 @@ const LibraryTopBar = ({ onOpenSettings }) => {
   };
 
   const openGameEditor = async (gameId) => {
+    setAdvancedDesignerOpen(false);
     setEditorError(null);
     setIsBusy(true);
 
@@ -4358,7 +4379,10 @@ const LibraryTopBar = ({ onOpenSettings }) => {
   // (Back to the game the menu was opened over, which is entered already: the
   // menu has no way to be closed at startup but by opening a game.)
   useBackToClose(menuOpen && menuOverGame && Boolean(activeGame), enterActiveGame);
-  useBackToClose(Boolean(editorKind && editorDetails && editorState) && !isMapEditorOpen, closeEditor);
+  useBackToClose(Boolean(editorKind && editorDetails && editorState) && !isMapEditorOpen, () => {
+    if (advancedDesignerOpen) { if (isBusy) return false; setAdvancedDesignerOpen(false); return false; }
+    return closeEditor();
+  });
   useBackToClose(Boolean(countryPicker), closeCountryPicker);
   // The difficulty step goes back to the country step, as its own Back does.
   useBackToClose(Boolean(countryPicker && difficultyPick), () => setDifficultyPick(null));
@@ -5899,6 +5923,13 @@ const LibraryTopBar = ({ onOpenSettings }) => {
         setPromptSectionKey={setPromptSectionKey}
         statsValue={editorStats}
         onStatsChange={setEditorStats}
+        advancedOpen={advancedDesignerOpen}
+        onOpenAdvanced={() => setAdvancedDesignerOpen(true)}
+        onReturnFromAdvanced={() => setAdvancedDesignerOpen(false)}
+        editorStatsFailed={editorStatsFailed}
+        draftDirty={Boolean(editorKind === "scenario" && editorDetails && editorState && (
+          formDiffers(editorState, buildScenarioEditorState(editorDetails)) || formDiffers(editorStats, editorStatsSavedRef.current)
+        ))}
       />
 
       {/* Until the library has come the Games and Scenarios tabs show their
