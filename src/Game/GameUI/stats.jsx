@@ -34,6 +34,7 @@ import { assessPoliticalLandscape, ensureCountryAssessed, ensureIntelligenceRate
 import { wantsRating } from "../AI/militaryRating.js";
 import { militaryLookup } from "../../runtime/militaryStats.js";
 import PoliticalOverview from "./PoliticalOverview.jsx";
+import NationalTreasuryCard from "./NationalTreasuryCard.jsx";
 import { filterAndSortCountryRelations } from "./countryDiplomacyView.js";
 import { buildRanking, openingMetric, rankingMetricsFor } from "./countryRanking.js";
 import { MANPOWER_PERCENT, formatMilitaryPower, militaryProfile } from "../../runtime/militaryPower.js";
@@ -2800,6 +2801,8 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                 Loading diplomatic state…
                 </p>
             )}
+
+            {statsView === "economy" && <NationalTreasuryCard target={resolvedTargetKey || targetCountry} shared={sharedGame} own={isPlayer} />}
 
             {statsView === "economy" && sourceReview && state.status === "ready" && (
                 <section data-oh-stat-source-review role="region" aria-label="Statistics source review" style={{

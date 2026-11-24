@@ -1,0 +1,37 @@
+/* Shared Actions / Projects presentation. Canonical state stays in the existing runtime. */
+.oh-government-portfolio { --oh-portfolio-accent: var(--oh-ui-accent, #7dd3fc); }
+.oh-government-portfolio :focus-visible { outline: 2px solid var(--oh-ui-focus, #7dd3fc); outline-offset: 2px; }
+.oh-government-scroll { overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.22) transparent; }
+.oh-order-body, .oh-goal-summary { color: var(--oh-ui-muted, rgba(255,255,255,.78)); font-size: .82rem; line-height: 1.55; overflow-wrap: anywhere; white-space: pre-wrap; }
+.oh-order-body[data-expanded="false"], .oh-goal-summary[data-expanded="false"] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.oh-order-disclosure { align-self: flex-start; display: inline-flex; align-items: center; gap: .4rem; border: 0; background: transparent; color: var(--oh-portfolio-accent); padding: .25rem 0; font-size: .75rem; font-weight: 650; cursor: pointer; text-align: left; }
+.oh-order-card button:disabled { cursor: not-allowed; }
+@media (max-width: 700px) { .oh-government-portfolio { border-radius: 12px !important; } .oh-order-card { padding: .7rem !important; } }
+@media (pointer: coarse) { .oh-order-card .oh-tap, .oh-order-disclosure { min-height: 44px; } .oh-order-card .oh-tap { min-width: 44px; } }
+
+.oh-project-card { display: flex; flex-direction: column; min-width: 0; }
+.oh-project-title { background: none; border: 0; color: var(--oh-ui-text, #f1f5f9); padding: 0; display: flex; align-items: center; text-align: left; font-size: .94rem; font-weight: 750; gap: .55rem; cursor: pointer; width: 100%; min-width: 0; line-height: 1.4; }
+.oh-project-update[data-expanded="false"] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.oh-project-milestones { border-left: 1px solid var(--oh-ui-line, rgba(255,255,255,.16)); margin-left: .3rem; padding-left: .6rem; }
+.oh-project-milestone { overflow-wrap: anywhere; line-height: 1.45; }
+.oh-portfolio-metrics { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .9rem; }
+.oh-portfolio-value { font-size: 1.22rem; line-height: 1.35; font-weight: 750; margin-top: .25rem; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+@media (max-width: 370px) { .oh-portfolio-metrics { grid-template-columns: minmax(0,1fr); gap: .7rem; } }
+@media (pointer: coarse) { .oh-project-card .oh-tap, .oh-project-card .oh-tap-row { min-height: 44px; } }
+
+.oh-finance-tabs { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.35rem; }
+.oh-finance-tabs button { border:1px solid var(--oh-ui-line,#394653); color:var(--oh-ui-text,#eef3f7); background:var(--oh-ui-overlay-card,#202c38); font:inherit; font-size:.75rem; font-weight:650; min-height:2.5rem; border-radius:8px; padding:.4rem .25rem; cursor:pointer; overflow-wrap:anywhere; }
+.oh-finance-tabs button[aria-pressed="true"] { color:var(--oh-ui-accent,#85cbe6); background:var(--oh-ui-active,#294657); border-color:var(--oh-ui-accent,#85cbe6); }
+.oh-finance-view main { min-width:0; overflow-wrap:anywhere; }
+.oh-finance-view input, .oh-finance-view select { max-width:100%; }
+@media (pointer: coarse) { .oh-finance-view button { min-height:44px; } }
+
+.oh-treasury-card { margin-top:.85rem; border:1px solid var(--oh-ui-line,#394653); background:var(--oh-ui-overlay-card,rgba(30,41,59,.75)); color:var(--oh-ui-text,#e2e8f0); border-radius:12px; padding:.85rem; min-width:0; overflow-wrap:anywhere; font-size:.78rem; }
+.oh-treasury-card header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.4rem; }
+.oh-treasury-muted { color:var(--oh-ui-muted,#a3b2c3); font-size:.7rem; line-height:1.45; }
+.oh-treasury-card summary { cursor:pointer; color:var(--oh-ui-accent,#85cbe6); font-weight:650; padding:.55rem 0; }
+.oh-treasury-rows { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:.4rem; margin:.5rem 0; font-size:.73rem; }
+.oh-treasury-rows dt { color:var(--oh-ui-muted,#a3b2c3); }
+.oh-treasury-rows dd { margin:0; text-align:right; font-variant-numeric:tabular-nums; }
+.oh-treasury-receipt { border-top:1px solid var(--oh-ui-line,#394653); padding:.6rem 0; }
+@media(pointer:coarse) { .oh-treasury-card summary { min-height:44px; box-sizing:border-box; } }

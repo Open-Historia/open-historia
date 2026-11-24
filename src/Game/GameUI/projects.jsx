@@ -50,6 +50,7 @@ import {
   sortProjects,
 } from "../../runtime/projects.js";
 import { ProjectFinancePanel } from "./projectFinance.jsx";
+import { nationalTreasuryView, formatTreasuryMinor } from "../../runtime/nationalTreasuryView.js";
 import { projectFinanceSnapshot } from "../../runtime/projectFinance.js";
 import { projectOwnerOf, DAYS_PER_MONTH, dailyCostOf, estimateProjectFinish, ownerMeans, statMeasure } from "../../runtime/projectEngine.js";
 import { DEFAULT_STAT_INDEX_ROWS } from "../../runtime/statIndexDefinitions.js";
@@ -93,7 +94,9 @@ const buildCounterPrompt = (project, owner) => (owner
 
 const ACCENT = "#2bc1f3";
 const ACCENT_SOFT = "rgba(43,193,243,0.14)";
-const ACCENT_EDGE = "rgba(43,193,243,0.45)";
+const ACCENT_EDGE = "var(--oh-ui-accent, rgba(43,193,243,0.45))";
+const CHROME_ACCENT = "var(--oh-ui-accent, #2bc1f3)";
+const CHROME_ACTIVE = "var(--oh-ui-active, rgba(43,193,243,0.14))";
 
 // Same sizing rule as the Actions panel (actionsPanelLayout.js PANEL_HEIGHT_VAR).
 const PANEL_HEIGHT = `var(--oh-actions-panel-height, min(calc(${APP_HEIGHT} - 9rem), max(calc(${APP_HEIGHT} - 16rem), 30rem)))`;
@@ -121,7 +124,7 @@ const progressColor = (project) => {
   if (project.status === "failed" || project.status === "cancelled") return "rgba(255,255,255,0.25)";
   if (project.status === "stalled") return "#f59e0b";
   if (project.status === "paused" || project.status === "planning") return "rgba(255,255,255,0.35)";
-  return ACCENT;
+  return CHROME_ACCENT;
 };
 
 const SECRECY_GLYPH = { restricted: "🔒", covert: "🕵" };
@@ -136,9 +139,10 @@ const VERIFICATION_BADGE = {
 
 const cardStyle = {
   backgroundColor: "var(--oh-ui-surface, rgba(255,255,255,0.05))",
-  border: "1px solid rgba(255,255,255,0.08)",
+  border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.08))",
   borderRadius: "12px",
-  padding: "0.7rem 0.8rem",
+  padding: "0.85rem",
+  minWidth: 0,
 };
 
 const chipBase = {
@@ -178,9 +182,9 @@ const ghostButtonStyle = {
 
 const accentButtonStyle = {
   ...ghostButtonStyle,
-  background: ACCENT_SOFT,
+  background: CHROME_ACTIVE,
   border: `1px solid ${ACCENT_EDGE}`,
-  color: ACCENT,
+  color: CHROME_ACCENT,
 };
 
 const inputStyle = {
@@ -395,9 +399,9 @@ const FundingSwitch = ({ busy, onSelect, value }) => (
           onClick={() => onSelect(option.key)}
           style={{
             ...ghostButtonStyle,
-            background: active ? ACCENT_SOFT : "rgba(255,255,255,0.06)",
+            background: active ? CHROME_ACTIVE : "var(--oh-ui-raised, rgba(255,255,255,0.06))",
             border: `1px solid ${active ? ACCENT_EDGE : "rgba(255,255,255,0.12)"}`,
-            color: active ? ACCENT : "rgba(255,255,255,0.55)",
+            color: active ? CHROME_ACCENT : "var(--oh-ui-muted, rgba(255,255,255,0.55))",
             cursor: busy ? "default" : "pointer",
             opacity: busy ? 0.5 : 1,
             padding: "0.28rem 0.5rem",
@@ -447,10 +451,10 @@ const Milestones = ({ plan }) => {
   return (
     <div style={{ marginTop: "0.5rem" }}>
       <span style={smallLabel}>{uiString("Checkpoints")}</span>
-      <div style={{ display: "flex", flexDirection: "column", gap: "0.15rem", marginTop: "0.2rem" }}>
+      <div className="oh-project-milestones" style={{ display: "flex", flexDirection: "column", gap: "0.45rem", marginTop: "0.4rem" }}>
         {list.map((milestone) => (
-          <div key={milestone.id || milestone.title} style={{ display: "flex", fontSize: "0.7rem", gap: "0.4rem" }}>
-            <span aria-hidden="true" style={{ color: milestone.reached ? ACCENT : milestone.missed ? "#f87171" : "rgba(255,255,255,0.35)" }}>
+          <div key={milestone.id || milestone.title} className="oh-project-milestone" style={{ display: "flex", fontSize: "0.76rem", gap: "0.5rem" }}>
+            <span aria-hidden="true" style={{ color: milestone.reached ? "#86efac" : milestone.missed ? "#f87171" : "rgba(255,255,255,0.35)" }}>
               {milestone.reached ? "✓" : milestone.missed ? "✕" : "○"}
             </span>
             <span data-no-translate style={{ color: milestone.reached ? "rgba(255,255,255,0.8)" : "rgba(255,255,255,0.55)", flex: 1, minWidth: 0 }}>{milestone.title}</span>
@@ -476,6 +480,12 @@ const ProjectCard = memo(({ project, fundingMode, displayCurrency, eventTitles, 
   const tone = STATUS_TONES[toneKey] || STATUS_TONES.active;
   const toneLabel = project.status === "stalled" ? (STALL_REASON_LABELS[project.stallReason] || tone.label) : tone.label;
   const [confirmingAbandon, setConfirmingAbandon] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const toggleDetails = () => {
+    if (detailsOpen && expanded) onToggleExpand(project.id);
+    if (detailsOpen) setConfirmingAbandon(false);
+    setDetailsOpen(!detailsOpen);
+  };
   useEffect(() => {
     if (!open) setConfirmingAbandon(false);
   }, [open]);
@@ -506,13 +516,14 @@ const ProjectCard = memo(({ project, fundingMode, displayCurrency, eventTitles, 
   })();
 
   return (
-    <div style={cardStyle}>
-      <div style={{ alignItems: "baseline", display: "flex", gap: "0.4rem", justifyContent: "space-between" }}>
-        <div style={{ alignItems: "baseline", display: "flex", flexWrap: "wrap", gap: "0.35rem", minWidth: 0 }}>
-          <span aria-hidden="true">{project.kind === "operation" ? "⚔" : "🔬"}</span>
-          <span data-no-translate style={{ fontSize: "0.86rem", fontWeight: 700, wordBreak: "break-word" }}>
-            {project.name}
-          </span>
+    <article className="oh-project-card" style={cardStyle}>
+      <div style={{ alignItems: "flex-start", display: "flex", flexWrap: "wrap", gap: "0.5rem", justifyContent: "space-between" }}>
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.35rem", minWidth: 0, flex: "1 1 13rem" }}>
+          <button type="button" className="oh-tap-row oh-project-title" aria-expanded={detailsOpen} onClick={toggleDetails}>
+            <span aria-hidden="true">{project.kind === "operation" ? "⚔" : "🔬"}</span>
+            <span data-no-translate style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{project.name}</span>
+            <TagMenuChevron open={detailsOpen} />
+          </button>
           {secrecy && <span title={project.secrecy}>{secrecy}</span>}
           {VERIFICATION_BADGE[project.verification] && (
             <span
@@ -547,7 +558,7 @@ const ProjectCard = memo(({ project, fundingMode, displayCurrency, eventTitles, 
         />
       )}
 
-      {project.summary && (
+      {detailsOpen && project.summary && (
         <p style={{ color: "rgba(255,255,255,0.72)", fontSize: "0.75rem", lineHeight: 1.45, margin: "0.4rem 0 0" }}>
           {project.summary}
         </p>
@@ -594,16 +605,16 @@ const ProjectCard = memo(({ project, fundingMode, displayCurrency, eventTitles, 
         </div>
       )}
 
-      {project.plan && <PlanFacts costShown displayCurrency={displayCurrency} owner={ownerKey} plan={project.plan} />}
-      {project.plan && <Milestones plan={project.plan} />}
+      {detailsOpen && project.plan && <PlanFacts costShown displayCurrency={displayCurrency} owner={ownerKey} plan={project.plan} />}
+      {detailsOpen && project.plan && <Milestones plan={project.plan} />}
 
       {project.lastUpdate && (
-        <div style={{ color: "rgba(255,255,255,0.5)", fontSize: "0.7rem", fontStyle: "italic", marginTop: "0.4rem" }}>
+        <div className="oh-project-update" data-expanded={detailsOpen} style={{ color: "var(--oh-ui-muted, rgba(255,255,255,0.6))", fontSize: "0.76rem", lineHeight: 1.45, marginTop: "0.55rem" }}>
           {project.lastUpdate}
         </div>
       )}
 
-      <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem", marginTop: "0.6rem" }}>
+      {detailsOpen && <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem", marginTop: "0.6rem" }}>
         <button
           type="button"
           className="oh-tap-row"
@@ -627,9 +638,9 @@ const ProjectCard = memo(({ project, fundingMode, displayCurrency, eventTitles, 
             {expanded ? "▾" : "▸"} Activity ({project.eventIds.length})
           </button>
         )}
-      </div>
+      </div>}
 
-      {open && mine && (
+      {detailsOpen && open && mine && (
         <div style={{
           alignItems: "center",
           borderTop: "1px solid rgba(255,255,255,0.07)",
@@ -686,11 +697,11 @@ const ProjectCard = memo(({ project, fundingMode, displayCurrency, eventTitles, 
           </button>
           {/* Why a change of funding, or an abandon, did not happen: the host's
               reason in a shared game, a failed save alone. */}
-          {error && <div role="alert" style={{ color: "#fca5a5", flexBasis: "100%", fontSize: "0.68rem" }}>{error}</div>}
         </div>
       )}
+      {error && <div role="alert" style={{ color: "#fca5a5", fontSize: "0.75rem", marginTop: "0.5rem" }}>{error}</div>}
 
-      {expanded && (
+      {detailsOpen && expanded && (
         <div style={{ borderTop: "1px solid rgba(255,255,255,0.07)", marginTop: "0.6rem", paddingTop: "0.5rem" }}>
           {activity.length === 0 ? (
             <div style={{ color: "rgba(255,255,255,0.35)", fontSize: "0.68rem", fontStyle: "italic" }}>
@@ -704,7 +715,10 @@ const ProjectCard = memo(({ project, fundingMode, displayCurrency, eventTitles, 
           ))}
         </div>
       )}
-    </div>
+      <button type="button" className="oh-tap-row oh-order-disclosure" aria-expanded={detailsOpen} onClick={toggleDetails} style={{ marginTop: "0.45rem" }}>
+        {detailsOpen ? uiString("Collapse") : uiString("Project details")} <TagMenuChevron open={detailsOpen} />
+      </button>
+    </article>
   );
 });
 
@@ -1261,7 +1275,9 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef }) => {
   const countryStats = useRuntimeState("world", selectCountryStats);
   const projectFundingMode = useRuntimeState("world", selectProjectFundingMode);
   const financing = useRuntimeState("world", world=>world?.projectFinance ?? null);
+  const treasury = useRuntimeState("world", world=>world?.nationalTreasury ?? null);
   const [financeOpen,setFinanceOpen]=useState(false);
+  const closeFinance = useCallback(() => setFinanceOpen(false), []);
   const { country, gameDate, round } = useRuntimeState("game", selectGameStamp);
   const displayCurrency = useSyncExternalStore(subscribeEconomicDisplayCurrency, getActiveEconomicDisplayCurrency);
   const [eventTitles, setEventTitles] = useState(() => new Map());
@@ -1426,6 +1442,7 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef }) => {
   ])), [visible, engineWorld, projects, playerCountry, gameDate, financedOwners]);
 
   const sharedSession = useSyncExternalStore(subscribeSharedGameRole, isSharedMultiplayerSession, () => false);
+  const treasuryView = useMemo(() => nationalTreasuryView({ nationalTreasury: treasury, polityOverrides, projectFundingMode }, { country, gameDate, round }, { shared: sharedSession }), [treasury, polityOverrides, projectFundingMode, country, gameDate, round, sharedSession]);
   const toggleTag = useCallback((tag) => {
     setActiveTags((current) => (current.includes(tag) ? current.filter((entry) => entry !== tag) : [...current, tag]));
   }, []);
@@ -1609,6 +1626,10 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef }) => {
     />
   );
 
+  if (isOpen && financeOpen && !sharedSession && means.mode !== "nonmonetary" && playerCountry) {
+    return <ProjectFinancePanel displayCurrency={displayCurrency} onClose={closeFinance} />;
+  }
+
   return (
     <div style={{ display: "flex", flex: 1, flexDirection: "column", minHeight: 0 }}>
       <div style={scrollAsOne
@@ -1616,30 +1637,51 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef }) => {
         : { display: "contents" }}
       >
       <div style={{ borderBottom: "1px solid rgba(255,255,255,0.07)", display: "flex", flexDirection: "column", gap: "0.5rem", padding: "0.6rem 1rem 0.7rem" }}>
-        <NewProject owner={playerCountry} fundingMode={means.mode} displayCurrency={displayCurrency} writeOps={writeOps} onStarted={() => setShowClosed(false)} />
+        <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:"0.65rem",flexWrap:"wrap"}}>
+          <div style={{fontSize:"1rem",fontWeight:750}}>{uiString("Your projects")}</div>
+          <NewProject owner={playerCountry} fundingMode={means.mode} displayCurrency={displayCurrency} writeOps={writeOps} onStarted={() => setShowClosed(false)} />
+        </div>
         {!sharedSession && means.mode !== "nonmonetary" && playerCountry && <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
           <button type="button" onClick={()=>setFinanceOpen(true)} style={{...selectStyle,cursor:"pointer",fontWeight:700}}>{uiString("Financing")}</button>
           <span style={{fontSize:"0.68rem",color:"rgba(255,255,255,0.55)"}}>{uiString("Agreements, disbursements and finite project funds")}</span>
-          {financeOpen&&<ProjectFinancePanel displayCurrency={displayCurrency} onClose={()=>setFinanceOpen(false)}/>}
+
         </div>}
-        <div
-          style={{ color: "rgba(255,255,255,0.5)", display: "flex", flexWrap: "wrap", fontSize: "0.68rem", gap: "0.6rem" }}
-          title={means.mode === "nonmonetary"
-            ? uiString("Projects consume time and capacity, without claiming money or a national treasury.")
-            : `${uiString("The project allowance is an estimate from GDP, budget balance and public debt. Spending is not reconciled to a national treasury.")} ${economicDisplayUnitLabel(displayCurrency)}.`}
-        >
+        <section className="oh-project-portfolio-summary" style={{...cardStyle, display:"grid", gap:"0.8rem"}}>
           {means.mode === "nonmonetary" ? (
-            <span>{uiString("Non-monetary project funding: time and capacity only; no GDP or cash payments required")}</span>
-          ) : means.budget === null ? (
-            <span style={{ color: "#fbbf24" }}>{uiString("No native GDP baseline: paid projects cannot receive funding until assessed")}</span>
+            <div style={{fontSize:"0.8rem"}}>{uiString("Non-monetary project funding: time and capacity only; no GDP or cash payments required")}</div>
           ) : (
             <>
-              <span>{uiString("Estimated project allowance: {{amount}} per month", { amount: formatMoney(means.budget, displayCurrency) })}</span>
-              <span>{uiString("Planned monthly commitments: {{amount}}", { amount: formatMoney(means.committed, displayCurrency) })}</span>
-              {means.covered < 1 && <span style={{ color: "#fbbf24" }}>{uiString("Underfunded: planned costs exceed allowance")}</span>}
+              <div className="oh-portfolio-metrics">
+                <div>
+                  <span style={smallLabel}>{uiString("National Treasury")}</span>
+                  <div className="oh-portfolio-value" data-no-translate>{treasuryView.status === "settled" || treasuryView.status === "opening" || treasuryView.status === "clock-mismatch" ? formatTreasuryMinor(treasuryView.liquidCashMinor) : "—"}</div>
+                  <div style={{fontSize:"0.7rem",color:"var(--oh-ui-muted, rgba(255,255,255,0.6))"}}>
+                    {treasuryView.status === "settled" ? uiString("Settled cash") : treasuryView.status === "opening" ? uiString("Opening balance only") : treasuryView.status === "clock-mismatch" ? uiString("Last settled balance") : uiString("Not assessed")}
+                    {treasuryView.asOfDate && <span data-no-translate> · {treasuryView.asOfDate} · USD 2026</span>}
+                  </div>
+                </div>
+                <div>
+                  <span style={smallLabel}>{uiString("Planned monthly commitments")}</span>
+                  <div className="oh-portfolio-value" data-no-translate>{formatMoney(means.committed, displayCurrency)}</div>
+                  <span style={{fontSize:"0.7rem",color:"var(--oh-ui-muted, rgba(255,255,255,0.6))"}}>{economicDisplayUnitLabel(displayCurrency)}</span>
+                </div>
+              </div>
+              <div style={{borderTop:"1px solid var(--oh-ui-line, rgba(255,255,255,0.1))",paddingTop:"0.7rem",display:"grid",gap:"0.45rem"}}>
+                <div style={{display:"flex",justifyContent:"space-between",gap:"0.5rem",flexWrap:"wrap",fontSize:"0.77rem"}}>
+                  <span>{uiString("Estimated project allowance")}</span>
+                  <strong data-no-translate>{means.budget === null ? "—" : formatMoney(means.budget, displayCurrency)}</strong>
+                </div>
+                {means.budget === null ? <span style={{color:"#fbbf24",fontSize:"0.72rem"}}>{uiString("No native GDP baseline: paid projects cannot receive funding until assessed")}</span> : (
+                  <>
+                    <Bar value={means.budget > 0 ? means.committed / means.budget * 100 : means.committed > 0 ? 100 : 0} color={means.covered < 1 ? "#fbbf24" : CHROME_ACCENT} />
+                    <span style={{fontSize:"0.7rem",color:"var(--oh-ui-muted, rgba(255,255,255,0.6))"}}>{uiString("Monthly spending capacity, not liquid cash")}</span>
+                    {means.covered < 1 && <span style={{color:"#fbbf24",fontSize:"0.72rem"}}>{uiString("Underfunded: planned costs exceed allowance")}</span>}
+                  </>
+                )}
+              </div>
             </>
           )}
-        </div>
+        </section>
         {known.length > 0 && (
           <>
             <div style={{ position: "relative" }}>
@@ -1657,7 +1699,7 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef }) => {
             <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.35rem", position: "relative" }}>
               <select className="oh-tap-row" value={sortKey} onChange={(event) => setSortKey(event.target.value)} style={selectStyle} data-no-translate>
                 {PROJECT_SORTS.map((sort) => (
-                  <option key={sort.key} value={sort.key} style={{ backgroundColor: "#18181b" }}>{sort.label}</option>
+                  <option key={sort.key} value={sort.key} style={{ backgroundColor: "var(--oh-ui-bg, #18181b)" }}>{sort.label}</option>
                 ))}
               </select>
               {closedCount > 0 && (

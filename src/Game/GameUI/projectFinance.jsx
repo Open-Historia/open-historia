@@ -1,6 +1,7 @@
 /*! Open Historia - Projects financing review and ledger. AGPL-3.0-or-later. */
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useBackToClose } from "../../runtime/backToClose.js";
+import { nationalTreasuryView, formatTreasuryMinor } from "../../runtime/nationalTreasuryView.js";
 import { captureFinanceReview, commitFinanceReview } from "../../runtime/projectFinanceReview.js";
 import { financeLenderOptions, financeSourceText } from "../../runtime/projectFinanceWorld.js";
 import { projectFinanceSnapshot, projectFinanceDrawAmount } from "../../runtime/projectFinance.js";
@@ -10,7 +11,7 @@ import { formatEconomicDisplayValue } from "../../runtime/economicDisplayCurrenc
 import { compareGameDates, addGameDays } from "../../runtime/gameDates.js";
 import { reviewRecordedLoan } from "../AI/projectFinanceReview.js";
 import { uiString } from "../../runtime/translator.js";
-import { APP_HEIGHT, SAFE_TOP, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT } from "../../runtime/mobileUi.js";
+
 
 const fieldStyle = {
   border: "1px solid var(--oh-ui-line, #394653)",
@@ -36,6 +37,7 @@ const cardStyle = {
 const flexStyle = { display: "flex", alignItems: "center", gap: "0.55rem", flexWrap: "wrap" };
 const gridStyle = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 205px), 1fr))", gap: "0.7rem" };
 
+const TAB_LABELS = { overview: "Overview", agreements: "Agreements", history: "Receipt history" };
 const BLANK_FORM = {
   sourceId: "",
   lenderKey: "",
@@ -91,7 +93,7 @@ const FieldLabel = ({ name, children }) => (
 );
 
 export const ProjectFinancePanel = ({ displayCurrency, onClose }) => {
-  const dialogRef = useRef(null);
+  const viewRef = useRef(null);
   const mountedRef = useRef(false);
   const abortRef = useRef(null);
   const committingRef = useRef(false);
@@ -100,6 +102,7 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose }) => {
   const [busy, setBusy] = useState(true);
   const [status, setStatus] = useState("");
   const [mode, setMode] = useState("list");
+  const [tab, setTab] = useState("overview");
   const [facilityId, setFacilityId] = useState("");
   const [form, setForm] = useState(BLANK_FORM);
   const [query, setQuery] = useState("");
@@ -132,14 +135,13 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose }) => {
   };
 
   useEffect(() => {
-    const dialogElement = dialogRef.current;
     mountedRef.current = true;
-    dialogElement?.showModal();
+    viewRef.current?.focus();
     void refresh();
     return () => {
       mountedRef.current = false;
       abortRef.current?.abort();
-      if (dialogElement?.open) dialogElement.close();
+
     };
   }, []);
 
@@ -241,6 +243,7 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose }) => {
   };
 
   const switchMode = (nextMode, facility = null, bucket = null) => {
+    if (nextMode !== "list") setTab("agreements");
     setMode(nextMode);
     setFacilityId(facility?.terms.facilityId || "");
     setQuery("");
@@ -260,7 +263,7 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose }) => {
   };
 
   const amountDisplay = (minorValue) => formatEconomicDisplayValue(minorValue / 100, displayCurrency, { compact: false });
-  const canonicalDisplay = (minorValue) => `$${(minorValue / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const canonicalDisplay = formatTreasuryMinor;
   const projectName = (projectId) => review?.world.projects?.find((project) => project.id === projectId)?.name || projectId;
 
   const drawPreview = () => {
@@ -410,49 +413,53 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose }) => {
   const mayEdit = Boolean(review && !stale && !busy && !aiBusy);
   const means = review ? ownerMeans(review.world, review.actor, review.world.projects, review.actor) : null;
 
-  return createPortal(
-    <dialog
-      ref={dialogRef}
+  const treasuryView = review ? nationalTreasuryView(review.world, review.game) : { status: "unavailable" };
+  const totalDisplay = (select) => canonicalDisplay(facilities.reduce((sum, entry) => sum + BigInt(select(entry)), 0n).toString());
+  const nextMaturity = facilities.filter(entry => entry.outstandingMinor > 0 && compareGameDates(entry.terms.maturity, review?.game.gameDate) >= 0)
+    .sort((a,b) => compareGameDates(a.terms.maturity,b.terms.maturity))[0];
+  const ids = new Set(facilities.map(entry => entry.terms.facilityId));
+  const history = (review?.world.projectFinance?.receipts ?? []).filter(receipt => ids.has(receipt.facilityId)).slice(-30).reverse();
+  const closeView = () => {
+    if (committingRef.current) return false;
+    onClose();
+    return true;
+  };
+  useBackToClose(true, closeView);
+  return (
+    <section
+      ref={viewRef}
+      className="oh-finance-view oh-government-scroll"
+      tabIndex={-1}
       aria-label="Project Finance"
-      onCancel={(event) => {
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || event.isComposing) return;
+        event.stopPropagation();
         event.preventDefault();
-        if (!committingRef.current) onClose();
+        closeView();
       }}
       style={{
-        border: "1px solid var(--oh-ui-line, #394653)",
-        borderRadius: 14,
-        background: "var(--oh-ui-panel, #14202d)",
         color: "var(--oh-ui-text, #f1f5f9)",
-        position: "fixed",
-        inset: 0,
-        margin: "auto",
-        width: "51.25rem",
-        maxWidth: `calc(100vw - 1.5rem - ${SAFE_LEFT} - ${SAFE_RIGHT})`,
-        maxHeight: `calc(${APP_HEIGHT} - 1.5rem - ${SAFE_TOP} - ${SAFE_BOTTOM})`,
-        padding: 0,
-        overflow: "auto",
-        boxShadow: "0 24px 80px #0008",
-        fontFamily: "inherit",
+        display: "flex", flexDirection: "column", flex: 1,
+        minWidth: 0, minHeight: 0, overflowY: "auto",
       }}
     >
-      <style>{'dialog[aria-label="Project Finance"]::backdrop { background: rgba(0,0,0,.66); }'}</style>
       <header
         style={{
           ...flexStyle,
           position: "sticky",
           top: 0,
           zIndex: 2,
-          background: "var(--oh-ui-panel, #14202d)",
+          background: "var(--oh-ui-header, #14202d)",
           borderBottom: "1px solid var(--oh-ui-line, #394653)",
           padding: "0.9rem 1.1rem",
           justifyContent: "space-between",
         }}
       >
-        <div>
+        <div style={{ minWidth: 0 }}>
           <strong style={{ fontSize: "1.1rem" }}>Project Finance</strong>
           <div style={mutedStyle}>Recorded agreements, finite funds and debt service</div>
         </div>
-        <button style={buttonStyle} disabled={committingRef.current} onClick={onClose}>Close</button>
+        <button style={buttonStyle} disabled={committingRef.current} onClick={closeView}>Back to projects</button>
       </header>
 
       <main style={{ padding: "1rem 1.1rem", display: "grid", gap: "0.85rem", fontSize: "0.88rem" }}>
@@ -474,7 +481,17 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose }) => {
         {!review && !busy && <button style={buttonStyle} onClick={refresh}>Refresh record</button>}
 
         {review && mode === "list" && (
+          <div role="group" aria-label="Financing views" className="oh-finance-tabs">
+            {["overview","agreements","history"].map((key) => <button type="button" key={key} aria-pressed={tab === key} className="oh-tap-row" onClick={() => setTab(key)}>{uiString(TAB_LABELS[key])}</button>)}
+          </div>
+        )}
+        {review && mode === "list" && tab === "overview" && (
           <>
+            <div style={cardStyle}>
+              <span style={mutedStyle}>{uiString("National Treasury")}</span>
+              <strong className="oh-portfolio-value" data-no-translate>{formatTreasuryMinor(treasuryView.liquidCashMinor)}</strong>
+              <span style={mutedStyle}>{treasuryView.status === "settled" ? uiString("Settled cash") : treasuryView.status === "opening" ? uiString("Opening balance only") : treasuryView.status === "clock-mismatch" ? uiString("Last settled balance") : uiString("Not assessed")}{treasuryView.asOfDate && <span data-no-translate> · {treasuryView.asOfDate} · USD 2026</span>}</span>
+            </div>
             <div style={gridStyle}>
               <div style={cardStyle}>
                 <span style={mutedStyle}>Estimated recurring allowance / month</span>
@@ -482,12 +499,23 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose }) => {
               </div>
               <div style={cardStyle}>
                 <span style={mutedStyle}>Outstanding tracked loan principal</span>
-                <strong>{amountDisplay(facilities.reduce((sum, entry) => sum + entry.outstandingMinor, 0))}</strong>
+                <strong data-no-translate>{totalDisplay(entry => entry.outstandingMinor)}</strong>
+                <span style={mutedStyle}>USD 2026</span>
               </div>
             </div>
-            <div style={mutedStyle}>
-              Loan proceeds are a finite stock, not an increase to the monthly allowance. At maturity, recorded interest and principal are serviced from the authorized project allowance. Shortfalls remain arrears. Only recorded agreements may be booked; negotiations alone do not create funds. Completion estimates are withheld while finite funding or debt service can change the pace. Campaigns with finance records cannot be hosted as shared games yet.
+            <div className="oh-portfolio-metrics">
+              {[[uiString("Restricted project funds"), totalDisplay(entry => entry.remainingMinor)], [uiString("Undrawn credit"), totalDisplay(entry => entry.undrawnMinor)], [uiString("Principal and interest arrears"), totalDisplay(entry => BigInt(entry.arrearsPrincipalMinor) + BigInt(entry.arrearsInterestMinor))]].map(([label,value]) => <div style={cardStyle} key={label}><span style={mutedStyle}>{label}</span><strong data-no-translate style={{overflowWrap:"anywhere"}}>{value}</strong><span style={mutedStyle}>USD 2026</span></div>)}
             </div>
+            {nextMaturity && <div style={cardStyle}><span style={mutedStyle}>{uiString("Next recorded maturity")}</span><strong>{lenderLabelOf(nextMaturity.terms)}</strong><span data-no-translate>{nextMaturity.terms.maturity} · {canonicalDisplay(nextMaturity.outstandingMinor)} USD 2026</span><span style={mutedStyle}>{uiString("Outstanding principal, excluding future accrued interest")}</span></div>}
+            <button style={buttonStyle} onClick={() => setTab("agreements")}>{uiString("View agreements")}</button>
+            <details style={mutedStyle}>
+              <summary>{uiString("How funding works")}</summary>
+              <p>Loan proceeds are a finite stock, not an increase to the monthly allowance. At maturity, recorded interest and principal are serviced from the authorized project allowance. Shortfalls remain arrears. Only recorded agreements may be booked; negotiations alone do not create funds. Completion estimates are withheld while finite funding or debt service can change the pace. Campaigns with finance records cannot be hosted as shared games yet.</p>
+            </details>
+          </>
+        )}
+        {review && mode === "list" && tab === "agreements" && (
+          <>
             {facilities.map((facility) => (
               <section style={cardStyle} key={facility.terms.facilityId}>
                 <div style={{ ...flexStyle, justifyContent: "space-between" }}>
@@ -584,6 +612,13 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose }) => {
           </>
         )}
 
+        {review && mode === "list" && tab === "history" && (
+          <>
+            {history.length === 0 && <div style={cardStyle}>{uiString("No recorded financing transactions")}</div>}
+            {history.map(receipt => <div key={receipt.id} style={cardStyle}><span data-no-translate style={mutedStyle}>{receipt.date}</span><strong>{lenderLabelOf(facilities.find(entry => entry.terms.facilityId === receipt.facilityId).terms)}</strong><div data-no-translate>{receipt.type} · {receipt.amountMinor !== undefined ? canonicalDisplay(receipt.amountMinor) : receipt.type === "service" ? canonicalDisplay((BigInt(receipt.interestMinor) + BigInt(receipt.principalMinor)).toString()) : receipt.sourceEventId || ""}</div></div>)}
+            <span style={mutedStyle}>Showing up to 30 latest receipts; all are retained in the save.</span>
+          </>
+        )}
         {review && mode !== "list" && (
           <>
             <div style={flexStyle}>
@@ -781,7 +816,6 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose }) => {
           </>
         )}
       </main>
-    </dialog>,
-    document.body,
+    </section>
   );
 };

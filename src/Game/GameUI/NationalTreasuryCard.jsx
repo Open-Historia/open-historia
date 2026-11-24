@@ -1,0 +1,65 @@
+/*! Open Historia - native Treasury presentation. AGPL-3.0-or-later. */
+import React, { useMemo } from "react";
+import { useRuntimeState } from "../../runtime/useRuntimeState.js";
+import { nationalTreasuryView, formatTreasuryMinor } from "../../runtime/nationalTreasuryView.js";
+import { uiString } from "../../runtime/translator.js";
+import "./governmentPortfolio.css";
+
+const selectGame = game => ({ country: game?.country, gameDate: game?.gameDate });
+const selectWorld = world => ({
+  nationalTreasury: world?.nationalTreasury,
+  polityOverrides: world?.polityOverrides,
+  projectFundingMode: world?.projectFundingMode,
+});
+const RateRows = ({ rates }) => (
+  <dl className="oh-treasury-rows">
+    <dt>{uiString("Revenue per 30 days")}</dt><dd data-no-translate>{formatTreasuryMinor(rates.revenueMinor)}</dd>
+    <dt>{uiString("Ordinary expenditure per 30 days")}</dt><dd data-no-translate>{formatTreasuryMinor(rates.ordinaryExpenditureMinor)}</dd>
+  </dl>
+);
+
+export default function NationalTreasuryCard({ target, shared, own }) {
+  const game = useRuntimeState("game", selectGame);
+  const world = useRuntimeState("world", selectWorld);
+  const view = useMemo(() => nationalTreasuryView(world, game, { target, shared }), [world, game, target, shared]);
+  if (shared || view.status === "nonmonetary" || (!view.owner && !own)) return null;
+  const status = view.status === "settled" ? uiString("Settled cash")
+    : view.status === "opening" ? uiString("Opening balance only")
+      : view.status === "clock-mismatch" ? uiString("Last settled balance") : uiString("Not assessed");
+  return (
+    <section className="oh-treasury-card" aria-label={uiString("National Treasury")}>
+      <header>
+        <strong>{uiString("National Treasury")}</strong>
+        <span className="oh-treasury-muted">{status}</span>
+      </header>
+      <div className="oh-portfolio-value" data-no-translate>{formatTreasuryMinor(view.liquidCashMinor)}</div>
+      {view.asOfDate && <div className="oh-treasury-muted" data-no-translate>{view.asOfDate} · USD 2026</div>}
+      {view.owner && <details>
+        <summary>{uiString("Treasury details")}</summary>
+        {view.monthlyCashFlows && <RateRows rates={view.monthlyCashFlows} />}
+        {view.source && <p className="oh-treasury-muted">{uiString("Opening balance source")}: <span data-no-translate>{view.source.kind} · {view.source.id}</span></p>}
+        {view.pendingRates?.length > 0 && <div>
+          <strong>{uiString("Scheduled fiscal rates")}</strong>
+          {view.pendingRates.map(rate => <section className="oh-treasury-receipt" key={rate.sourceEventId}>
+            <strong data-no-translate>{rate.effectiveDate}</strong>
+            <RateRows rates={rate.monthlyCashFlows} />
+            <span className="oh-treasury-muted" data-no-translate>{rate.sourceEventId}</span>
+          </section>)}
+        </div>}
+        {view.receipts?.length > 0 && <div>
+          <strong>{uiString("Recent fiscal settlements")}</strong>
+          {view.receipts.map(receipt => <section className="oh-treasury-receipt" key={receipt.id}>
+            <strong data-no-translate>{receipt.fromDate} → {receipt.toDate}</strong>
+            <dl className="oh-treasury-rows">
+              <dt>{uiString("Revenue")}</dt><dd data-no-translate>{formatTreasuryMinor(receipt.revenueMinor)}</dd>
+              <dt>{uiString("Ordinary expenditure")}</dt><dd data-no-translate>{formatTreasuryMinor(receipt.ordinaryExpenditureMinor)}</dd>
+              <dt>{uiString("Project spending from Treasury")}</dt><dd data-no-translate>{formatTreasuryMinor(receipt.ordinaryProjectMinor)}</dd>
+              <dt>{uiString("Debt service")}</dt><dd data-no-translate>{formatTreasuryMinor(receipt.debtServiceMinor)}</dd>
+              <dt>{uiString("Closing cash")}</dt><dd data-no-translate>{formatTreasuryMinor(receipt.closingCashMinor)}</dd>
+            </dl>
+          </section>)}
+        </div>}
+      </details>}
+    </section>
+  );
+}
