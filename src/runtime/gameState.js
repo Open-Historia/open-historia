@@ -6141,7 +6141,7 @@ export const applyEventImpactsToWorld = ({
   const progressTo = (date) => {
     if (!validStatsChronology || !date || !(diffGameDays(statsCursor, date) > 0)) return;
     const settled = advanceCountryStatsInterval(nextWorld.countryStats, {
-      fromDate: statsCursor, toDate: date,
+      fromDate: statsCursor, toDate: date, fundingMode: projectFundingMode(nextWorld),
     });
     nextWorld.countryStats = settled.countryStats;
     refreshFinanceDebtRatios(nextWorld);
