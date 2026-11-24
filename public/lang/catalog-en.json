@@ -19951,5 +19951,11 @@
  "Source event",
  "Readings changed by the accepted event patch, before later elapsed progression.",
  "AI-cited evidence",
- "AI-cited evidence links a reading to the assessment source; it does not prove causation."
+ "AI-cited evidence links a reading to the assessment source; it does not prove causation.",
+ "The host did not provide a supported Stats reading grant. Both players need the same game version.",
+ "The Stats reading grant is no longer current. Open the country again.",
+ "The campaign changed during the Stats reading. Open the country again.",
+ "Your seat changed. Ask again.",
+ "Those figures were not left to your device under this grant.",
+ "The Stats reading is no longer current. Ask again; no figures were written."
 ]

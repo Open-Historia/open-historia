@@ -40,7 +40,7 @@ import { setHostingSharedGame } from "../../runtime/humanPolities.js";
 import { beginSimulation, discardHeldTurns, endSimulation } from "../../Game/AI/simulationStatus.js";
 import { getDebugLogEntries, logDebugEvent, setDebugLogPersistence, subscribeToDebugLog } from "../../runtime/debugLog.js";
 import { GENERATION_COMPLETE_EVENT } from "../../Game/AI/telemetry.js";
-import { applyGameMasterPreview, assessPoliticalLandscape, checkDemandReply, declineInteractiveOffer, ensureMilitaryFigures, hasCompiledParties, hasCountryStatSheet, maybeGeneratePregameHistory, maybeOpenScenarioFronts, previewGameMasterCommand, readCountryForPlayer, runChatActionBatch, setAsideActiveInteractive, simulateTimelineJump, takeCountryStatSheet, takeMilitaryRatings, takePoliticalLandscape, warRoomChart } from "../../Game/AI/gameplay.js";
+import { applyGameMasterPreview, assessPoliticalLandscape, buildSharedStatSheetBasis, checkDemandReply, declineInteractiveOffer, ensureMilitaryFigures, hasCompiledParties, hasCountryStatSheet, maybeGeneratePregameHistory, maybeOpenScenarioFronts, previewGameMasterCommand, readCountryForPlayer, runChatActionBatch, setAsideActiveInteractive, simulateTimelineJump, takeCountryStatSheet, takeMilitaryRatings, takePoliticalLandscape, warRoomChart } from "../../Game/AI/gameplay.js";
 import { finishGameStart } from "./gameStart.js";
 import { installRoundCarrier } from "../../Game/AI/roundCarrier.js";
 import { createLoopbackEngineSide } from "../transport/loopback.js";
@@ -598,10 +598,11 @@ const boot = async () => {
         await readCountryForPlayer(await countryOfGame(country));
       },
       hasSheet: async (country) => hasCountryStatSheet(await countryOfGame(country)),
+      sheetBasis: (country, docs, viewer) => buildSharedStatSheetBasis(country, docs, viewer),
       // The sheet a player's own device wrote, on its own AI key.
       // (In the request's own entry of the host's queue: the queue is the lock,
       // and every write goes through the entry's fence.)
-      takeSheet: async ({ country, sheet, continuity, rating, fence }) => takeCountryStatSheet({ name: await countryOfGame(country), sheet, continuity, rating, inEntry: true, fence }),
+      takeSheet: async ({ country, sheet, continuity, rating, expectedBasis, viewer, fence }) => takeCountryStatSheet({ name: await countryOfGame(country), sheet, continuity, rating, expectedBasis, viewer, inEntry: true, fence }),
       // Countries' military figures a player's Stats pane wants, rated on the
       // host's AI: each request's figures written in the host's one order, so
       // every view follows as they come. And those a player's own device

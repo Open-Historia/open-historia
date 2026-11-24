@@ -127,7 +127,7 @@ test("every reading the game makes out of turn writes in the host's order; the h
   assert.match(engine, /writeInOrder = \(label, write\) => write\(\{ fence: null \}\);\n\s*setReadingsOrder\(null\);/, "and cleared as it stops");
   // Every entry of the engine's that takes the lock takes it at once: the round, and what the host takes in a request's entry.
   assert.equal((engine.match(/enterSimulation/g) ?? []).length, 0, "no entry waits on the lock");
-  assert.match(engine, /takeCountryStatSheet\(\{ name: await countryOfGame\(country\), sheet, continuity, rating, inEntry: true, fence \}\)/);
+  assert.match(engine, /takeCountryStatSheet\(\{ name: await countryOfGame\(country\), sheet, continuity, rating, expectedBasis, viewer, inEntry: true, fence \}\)/);
   assert.match(engine, /writeInOrder\("ratings", \(\{ fence \}\) => takeMilitaryRatings\(read, \{ inEntry: true, fence \}\), \{ fenced: true \}\)/);
   assert.match(engine, /takeRatings: \(ratings, \{ fence = null \} = \{\}\) => takeMilitaryRatings\(ratings, \{ inEntry: true, fence \}\)/);
 });

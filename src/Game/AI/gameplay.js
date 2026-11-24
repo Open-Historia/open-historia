@@ -43,6 +43,9 @@ import { MILITARY_BATCH_MOST, militaryRatingRequest, militaryTargets, nextRating
 import { peopleFor } from "../../runtime/militaryPower.js";
 import { populationFigureOf } from "../../runtime/populationFigure.js";
 import { buildCustomStatsAssessment, customNativeAssessmentContinuity, describeCustomStatsAssessment, readCustomStatsAssessment } from "./customStatsAssessment.js";
+import { applySharedStatSheetToWorld, completeSharedStatSheetOf, readSharedStatSheet } from "./sharedStatSheetAuthority.js";
+import { sharedStatSheetClaim, sharedStatSheetEvidenceDigest } from "../../runtime/sharedStatSheetClaim.js";
+import { projectForViewer } from "../../multiplayer/host/projection.js";
 import { statsDoctrineForTask } from "../../runtime/statsDoctrine.js";
 import {
   createApplicationReceipt,
@@ -14441,13 +14444,7 @@ export const ensureCountryStatSheet = (target, { reason = "", rateIntelligence =
 const playerReadingsInFlight = new Map();
 // A polity's sheet when it is whole by the scenario's own definition of one
 // (a custom-stats scenario's keys, or the standard sheet's); null otherwise.
-const completeStatSheetOf = (world, name, definition) => {
-  const sheet = normalizeCountryStatSheet(world?.countryStats?.[name]);
-  const complete = definition.custom
-    ? isCompleteCustomCountryStatSheet(sheet, statSheetKeys(definition))
-    : isCompleteCountryStatSheet(sheet);
-  return complete ? sheet : null;
-};
+const completeStatSheetOf = completeSharedStatSheetOf;
 const readStatSheetBasis = () => Promise.all([
   readWorldState({ force: true }).then(normalizeWorldState),
   loadStatSheetDefinition(),
@@ -14491,6 +14488,58 @@ export const hasCountryStatSheet = async (target) => {
   return Boolean(completeStatSheetOf(world, name, definition));
 };
 
+const hasAnySharedStatRecord = (world, target) => {
+  const sameTarget = statsTargetTest(world, target);
+  return Object.keys(world?.countryStats ?? {}).some(sameTarget);
+};
+
+const sharedStatSheetScenarioContext = world => ({ rules: world.simulationRules, startingTimelineText: world.startingTimelineText, reminders: world.simulationReminders });
+const sharedStatSheetEvidence = (bundle, world, statCode, currentDate) => {
+  const custom = customStatEvidenceOf({ bundle, world, statCode, previous: null, currentDate });
+  const economic = buildTargetEconomicEvidence({ bundle, statCode, previous: null, normalizedWorld: world });
+  const ids = [...new Set([...custom.evidenceIds, ...economic.relevantIds])];
+  return { custom, economic, digest: sharedStatSheetEvidenceDigest(normalizeEvents(bundle?.events), ids, { sourceState: custom.currentState, scenario: sharedStatSheetScenarioContext(world) }) };
+};
+const claimSharedStatSheet = (bundle, world, statCode, currentDate, continuity) => sharedStatSheetClaim({ ...continuity, evidenceDigest: sharedStatSheetEvidence(bundle, world, statCode, currentDate).digest });
+
+// A grant's basis is private to the host. Reuse the real Stats geography and
+// evidence planners rather than inventing a second definition of freshness.
+export const buildSharedStatSheetBasis = async (target, bundle, viewer) => {
+  const world = normalizeWorldState(bundle?.world);
+  const name = canonicalStatsPolity(target, world);
+  const date = normalizeString(bundle?.game?.gameDate || bundle?.game?.startDate);
+  const round = bundle?.game?.round;
+  if (!name || !date || !Number.isInteger(round) || round < 0 || !viewer || hasAnySharedStatRecord(world, name)) return null;
+  const { statSheetDefinition: definition, statIndexRows: indexRows } = await loadTaskStatContract("countryStatSheet");
+  const fundingMode = projectFundingMode(world);
+  const territorial = await buildTargetStatsTerritorialBasis(bundle, name, world);
+  // A standard delegated sheet must have a host-verifiable map/scope. When
+  // the map is unavailable, the existing host-owned reading remains the path.
+  if (!definition.custom && (territorial.mode === "none" || territorial.mode !== "nonterritorial" && !territorial.fingerprint)) return null;
+  const territory = { mode: territorial.mode, fingerprint: normalizeString(territorial.fingerprint), plan: territorial.plan, context: territorial.context, referenceContext: territorial.referenceContext };
+  const actualBundle = { ...bundle, world };
+  const fullEvidence = sharedStatSheetEvidence(actualBundle, world, name, date);
+  // The full host state is used only for staleness; the accepted checkpoint
+  // accounts for the guest's actual projected evidence, not private events.
+  const projected = projectForViewer({ ...actualBundle, chat: bundle.chat ?? bundle.chats }, viewer);
+  const visibleWorld = normalizeWorldState(projected.world);
+  const visibleBundle = { ...projected, world: visibleWorld };
+  const { custom: visibleEvidence, economic: visibleEconomic, digest: visibleDigest } = sharedStatSheetEvidence(visibleBundle, visibleWorld, name, date);
+  const visibleContinuity = { assessedDate: date, assessedRound: round,
+    ...(definition.custom
+      ? acceptedCustomStatContinuity(visibleEvidence, [], { prior: null, reason: "incomplete-baseline" })
+      : { territorialFingerprint: territory.fingerprint, stateFingerprint: "stats-" + stableStatsHash(JSON.stringify({ territory: territory.fingerprint, economicEvents: visibleEconomic.relevantIds })),
+          accountedEventIds: visibleEconomic.relevantIds }),
+  };
+  return { name, date, round, definition, indexRows, fundingMode, territory, visibleContinuity,
+    visibleClaim: sharedStatSheetClaim({ ...visibleContinuity, evidenceDigest: visibleDigest }),
+    authoritativePopulation: date === normalizeString(bundle?.game?.startDate) ? populationFigureOf(world.polityOverrides?.[name]) : null,
+    sourceDigest: fullEvidence.digest,
+    visibleEvidenceIds: visibleEvidence.evidenceIds,
+    visibleEconomicIds: visibleEconomic.relevantIds,
+  };
+};
+
 // A shared game's host, taking the sheet a player's own device wrote on its
 // own AI key (settings.replies "own"): figures for a polity with no whole sheet
 // yet, merged as the game merges its own reading (runtime/countryStats.js),
@@ -14500,32 +14549,26 @@ export const hasCountryStatSheet = async (target) => {
 // Rejects with the reason when what came is no whole sheet. `inEntry`: taken in
 // the request's own entry of the host's queue, where the queue is the lock, and
 // `fence` that entry's, which every write carries (statsWrite).
-export const takeCountryStatSheet = async ({ name: target, sheet, continuity = null, rating = null, inEntry = false, fence = null } = {}) => {
+export const takeCountryStatSheet = async ({ name: target, sheet, continuity = null, rating = null, expectedBasis = null, viewer = "", inEntry = false, fence = null } = {}) => {
   const name = normalizeString(target);
-  if (!name) throw new Error("There is no country to read.");
-  const [world, definition] = await readStatSheetBasis();
-  if (completeStatSheetOf(world, name, definition)) return { taken: false };
-  const options = { ...(definition.custom ? {} : { replaceComponents: true }) };
-  const given = mergeCountryStatPatch(null, sheet, options);
-  if (!completeStatSheetOf({ countryStats: { [name]: given } }, name, definition)) {
-    throw new Error("Those figures are not a whole stat sheet.");
-  }
+  if (!name || !expectedBasis || !viewer) throw new Error("A current host Stats grant is required.");
   const campaign = activeCampaignId();
   let taken = false;
   await statsWrite(campaign, null, { inEntry, fence }, async ({ fence: given }) => {
-    const game = await readGameData();
-    const date = normalizeString(game?.gameDate || game?.startDate);
-    const round = Math.max(0, Math.trunc(Number(game?.round) || 0));
+    const live = await readGameStateBundle({ force: true });
+    const world = normalizeWorldState(live.world);
+    const definition = await loadStatSheetDefinition();
+    if (completeStatSheetOf(world, name, definition)) return;
+    const basis = await buildSharedStatSheetBasis(name, live, viewer);
+    const stale = () => new Error("The Stats reading is no longer current. Ask again; no figures were written.");
+    if (!basis || JSON.stringify(basis) !== JSON.stringify(expectedBasis)) throw stale();
+    const reading = readSharedStatSheet(sheet, continuity, basis, {
+      comparableBackends: Object.entries(world.countryStats ?? {}).filter(([key]) => key !== name).map(([,value]) => statsBackendOf(value)).filter(Boolean),
+    });
+    if (reading.error) throw new Error(reading.error);
     await mutateWorldState((latest) => {
-      // A sheet that landed meanwhile stands.
-      if (completeStatSheetOf(latest, name, definition)) return null;
-      const next = applyCountryStatPatchToWorld(latest, name, sheet, {
-        ...options,
-        continuity: { ...(continuity && typeof continuity === "object" ? continuity : {}), assessedDate: date, assessedRound: round },
-      });
-      latest.countryStatsHistory = appendCountryStatHistorySample(latest.countryStatsHistory, name, next, { date, round });
-      taken = true;
-      return latest;
+      taken = Boolean(applySharedStatSheetToWorld(latest, basis, reading, hasAnySharedStatRecord));
+      return taken ? latest : null;
     }, { emitEvents: false, fence: given });
   });
   if (taken && normalizeIntelligenceRating(rating) !== null) {
@@ -15089,7 +15132,7 @@ Reassess existing values only as a response to newly changed canonical evidence.
   }
 
   if (!statCode || !sheet) return sheet;
-  if (commit) return commit({ code: statCode, sheet, continuity });
+  if (commit) return commit({ code: statCode, sheet, continuity, claim: claimSharedStatSheet(bundle, worldAtStart, statCode, currentDate, continuity) });
 
   return statsWrite(campaign, signal, { inOrder: "stat-sheet" }, async ({ inEntry, fence }) => {
     const live = await readGameStateBundle({ force: true });
@@ -15754,7 +15797,7 @@ export const generateCountryStatSheet = async ({ code, name, forceReassess = fal
             && storedSplitRegions.get(splitKey(member?.geography)) === heldRegionCount(member)))
         .map((member) => ({ geography: member.geography, regions: heldRegionCount(member) })),
     };
-    if (commit) return commit({ code: statCode, sheet: guarded.sheet, continuity });
+    if (commit) return commit({ code: statCode, sheet: guarded.sheet, continuity, claim: claimSharedStatSheet(bundle, worldAtStart, statCode, currentDate, continuity) });
 
     let persisted = null;
     let written = false;
