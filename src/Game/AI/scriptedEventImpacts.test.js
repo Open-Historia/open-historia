@@ -292,3 +292,25 @@ test("the time skip marks its scripted events before it counts the map's tempo",
   const tempo = gameplay.indexOf("applyTerritoryTempo(candidate?.events");
   assert.ok(ensure > 0 && tempo > ensure);
 });
+
+test("troop orders an author attaches reach the event, give way to none of the model's of the same kind, and are told by name", () => {
+  const authored = compileImpactRows([
+    { type: "send", polity: "Germany", count: "6", regions: [{ id: "POL.11_1", name: "Pomorskie" }], aim: "take" },
+    { type: "posture", polity: "Poland", posture: "defend" },
+  ]);
+  const merged = mergeAuthoredImpacts({ forces: ["send~Germany~2~region: Pomorskie~hold", "raise~Germany~4", "posture~Poland~all-out"] }, authored);
+  assert.deepEqual(merged.forces, [
+    "raise~Germany~4",
+    "send~Germany~6~region: Pomorskie #POL.11_1~take",
+    "posture~Poland~defend",
+  ]);
+  const words = describeScriptedImpacts(authored);
+  assert.equal(words, "Germany sends 6 formations to take Pomorskie; Poland's armies go over to the defence");
+  assert.doesNotMatch(words, /POL\.11_1/, "names, never ids");
+  assert.deepEqual(scriptedImpactsOf({ impacts: authored }).forces, authored.forces);
+});
+
+test("a kept event keeps its troop orders, each as one line, and drops what says nothing", () => {
+  const [event] = normalizeEvents([{ id: "e1", date: "1941-07-02", title: "The order to cross", description: "x", impacts: { forces: ["send~Germany~6~region: Pomorskie #POL.11_1~take", "march~Germany~6", "posture~Poland~Defend"] } }]);
+  assert.deepEqual(event.impacts.forces, ["send~Germany~6~region: Pomorskie #POL.11_1~take", "posture~Poland~defend"]);
+});

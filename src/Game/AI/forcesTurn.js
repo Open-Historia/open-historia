@@ -33,11 +33,14 @@ import { addGameDays, diffGameDays } from "../../runtime/gameDates.js";
 import { landWorth, mixOf, readMilitary } from "../../runtime/fronts/military.js";
 import { forceGroupDescription, normalizeGroupOp } from "../../runtime/groups.js";
 import { unitFigures } from "../../runtime/unitTypes.js";
-import { FULL_STRENGTH, MEN_PER_FORMATION } from "../../runtime/forces/constants.js";
+import { FULL_STRENGTH, LAND_KINDS, MEN_PER_FORMATION } from "../../runtime/forces/constants.js";
 import { armySizeOf } from "../../runtime/forces/muster.js";
 import { createCommander } from "../../runtime/forces/planner.js";
 import { createForcesRun } from "../../runtime/forces/run.js";
 import { createStaff } from "../../runtime/forces/staff.js";
+import { carryOutStoryOrder } from "../../runtime/forces/storyOrders.js";
+import { nameKey } from "../../runtime/forces/parties.js";
+import { forceOrderWords, readForceOrder } from "../../runtime/forceOrders.js";
 
 // The small search a country nobody plays makes before it gives a plan (planner.js createCommander): the first
 // three plans its network puts first, each tried four days ahead on a copy of the war. Only where what it has learnt
@@ -124,6 +127,11 @@ export const forcesMoments = ({ events = [], warsBefore = [], warsAfter = null, 
         if (clean(transfer?.fromCode)) moments.push({ day, script: { from: clean(transfer.fromCode), land: clean(transfer.toCode) } });
       } else if (clean(transfer?.regionId)) moments.push({ day, script: { regionId: clean(transfer.regionId), land: clean(transfer.toCode), ...(clean(transfer?.heldBy) ? { heldBy: clean(transfer.heldBy) } : {}) } });
     }
+    // What the story tells the armies (runtime/forceOrders.js), on the event's day: storyOrders.js carries it out.
+    for (const line of list(impacts.forces)) {
+      const order = readForceOrder(line);
+      if (order) moments.push({ day, order });
+    }
     for (const raw of list(impacts.groupOps)) {
       const op = raw?.by === FORCES_MARK ? null : normalizeGroupOp(raw);
       if (!op || (op.op !== "take" && op.op !== "create" && op.op !== "release")) continue;
@@ -159,6 +167,7 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
   const militaryOf = (name) => readMilitary(typeof readers.militaryOf === "function" ? readers.militaryOf(name) : null);
   const groupAreas = isRecord(readers.groupAreas) ? readers.groupAreas : {};
   const underArms = new Map();
+  const played = new Set(list(players).map((name) => nameKey(name)));
   for (const formation of list(world.forces?.formations)) underArms.set(fold(formation.owner), (underArms.get(fold(formation.owner)) ?? 0) + (formation.strength / FULL_STRENGTH) * MEN_PER_FORMATION[era]);
   return {
     atlas,
@@ -206,6 +215,11 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
         if (moment.wars) run.setWars(moment.wars);
         if (moment.holder) run.setHolder(moment.holder.regionId, moment.holder);
         if (moment.posture) leaning.set(fold(moment.posture.owner), moment.posture.posture);
+        if (moment.order) {
+          const came = carryOutStoryOrder(run, moment.order, { played });
+          if (came.posture) leaning.set(fold(moment.order.country), came.posture);
+          run.storyOrders.push({ day, line: forceOrderWords(moment.order), ...came });
+        }
       }
     },
   };
@@ -383,6 +397,32 @@ export const forcesOnEvents = (events, flips, { dayOf = () => 0, players = [], w
   reports.sort((one, other) => (diffGameDays(one.date, other.date) ?? 0) > 0 ? -1 : (diffGameDays(one.date, other.date) ?? 0) < 0 ? 1 : one.id < other.id ? -1 : 1);
   return { events: [...next, ...reports], reports, untold };
 };
+
+// The events with every land formation they raise the old way (a unitOps spawn of a land kind: forces/constants.js
+// LAND_KINDS) raised the engine's way: a call-up of one, forming up where the old one was placed
+// (runtime/forceOrders.js `raise`). On the forces engine a land unit of the world's own list is no formation, and was
+// let go the next turn (forcesApply.js withTurnForces): the army the story raised was never there. Everything else
+// the events carry is as it was.
+export const landSpawnsAsOrders = (events) => list(events).map((event) => {
+  const impacts = isRecord(event?.impacts) ? event.impacts : null;
+  if (!impacts || !list(impacts.unitOps).length) return event;
+  const kept = [];
+  const raised = [];
+  for (const op of list(impacts.unitOps)) {
+    const unit = isRecord(op?.unit) ? op.unit : op;
+    const owner = clean(unit?.ownerCode ?? unit?.owner);
+    const land = fold(op?.op) === "spawn" && LAND_KINDS.includes(unit?.type) && owner;
+    if (!land) {
+      kept.push(op);
+      continue;
+    }
+    const lng = Number(unit.lng);
+    const lat = Number(unit.lat);
+    raised.push(`raise~${owner}~1${Number.isFinite(lng) && Number.isFinite(lat) ? `~[${lng}, ${lat}]` : ""}`);
+  }
+  if (raised.length === 0) return event;
+  return { ...event, impacts: { ...impacts, unitOps: kept, forces: [...list(impacts.forces), ...raised] } };
+});
 
 // The events without what the engine added to them, and without the events it
 // wrote itself: a turn applied a second time works the land war out afresh.

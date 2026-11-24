@@ -2981,10 +2981,20 @@ An army may take a region in this period wherever what has led up to it makes th
 // to happen, the engine should make that happen ... make the tools for the timeskip ai that writes the story
 // very easy to use and put that weight of making it happen on the engine to make it easier for weak dumb
 // models to be able to run a coherent story" (the owner, 2026-11-15). The story says what is to be so on a
-// date and nothing else: it moves no troops and need have none near. The engine is told every such entry
-// before the period's first day and makes its armies get there.
-const TAKING_GROUND_FORCES_BLOCK = `[Taking Ground]
-You are the author of this war. Where the story needs a region to be in a country's hands by a date, because what has led up to it makes that likely, or because history had it so at this time and nothing in this game has turned that aside, say only that: on the event of that date, a regionControlOps control entry, basis occupation, naming the region (by its own name, or by the name of a town in it) and the country that takes it. Everything a country holds goes in one entry with wholeCountry. That is all you do. You move no troops for it and none need be near: from the first day of the period the game's armies fight their way there, the border moving a day at a time, and on that date the region is the taker's and the other side's troops are out of it. A region you put in the hands of the country that already holds it is kept by that country until that date, whoever attacks it. Only that entry moves the map: a region an event says was taken, with no entry for it, stays with its holder. Where you say nothing, the armies fight it out by themselves.`;
+// date, and what the armies are to do (raise, send, posture, withdraw, lose: runtime/forceOrders.js), and the
+// engine carries it out: it places no troop and need have none near. A region-by-date entry is told the engine
+// before the period's first day, so its armies get there by then; an order is carried out on its event's day.
+const TAKING_GROUND_FORCES_BLOCK = `[Directing the War]
+You are the author of this war; the game's armies carry out what you say, on the date of the event that says it. You move no troop yourself and need prove nothing.
+- A region in a country's hands by a date (because what led up to it makes that likely, or history had it so and nothing here turned that aside): on that event, a regionControlOps control entry, basis occupation, naming the region (by its name, or a town in it) and the country that takes it; all a country holds in one entry with wholeCountry. From the period's first day the armies fight their way there, and on that date it is the taker's. A region put in the hands of the one that already holds it is kept until that date, whoever attacks it. A region held in parts: its region with the holder whose part it is ("region: Ohio, country: Canada").
+- What the armies do, in the event's forces, one line each:
+  raise~Germany~8~city: Berlin   8 formations called up, forming up near the place (the place may be left out)
+  send~Germany~6~region: Pomorskie~take   its 6 formations nearest there go: take its ground, attack the enemy there, or hold it
+  posture~Poland~defend   how its staff fights from then: defend, attack or all-out
+  withdraw~Germany~region: Pomorskie   its troops there fall back to its own ground
+  lose~Germany~3~city: Kyiv   3 of its formations, those nearest the place, are lost (the place may be left out)
+  A count may be all. A place is any name the map has, said with its kind and country. Land armies are raised and moved only so, never by unitOps (which are for fleets and aircraft).
+Only these move the map and the armies: a region an event says was taken, with no entry for it, stays with its holder. Where you say nothing, the armies fight it out by themselves. The player's own country is the player's: you send, raise, lean on and pull back none of its troops.`;
 const whoSpiesOnThePlayerBlock = (spiedOn) => `[Who Spies on the Player]
 Write spiesOnPlayer: the polities, by exact name and comma-separated, that would really try to place an agent in ${spiedOn} this period. Choose them as the world stands: enemies and rivals, powers with a real stake in ${spiedOn}'s affairs, a patron keeping watch on a client. A polity with no reason to, no reach, or no intelligence service to speak of sends nobody. An empty string when none would.`;
 
@@ -9269,6 +9279,13 @@ const applySimulationResult = async ({
     warUpdates,
   });
   if (turnForces) freshEvents.splice(0, freshEvents.length, ...turnForces.events);
+  // What the story told the armies that could not be done (a place the map has not, no formations left), told the
+  // model at the top of its next turn with what it wrote (runtime/forces/storyOrders.js).
+  if (receipt && turnForces) {
+    for (const entry of normalizeArray(turnForces.storyOrders).filter((row) => row && row.done === false && row.reason !== "a player commands it").slice(0, 6)) {
+      noteReceipt(receipt, "dropped", `forces "${entry.line}": not carried out, ${entry.reason}.`);
+    }
+  }
   if (phaseBeforeWar) phases?.enter(phaseBeforeWar);
 
   // The missiles and bombing runs the events tell of (impacts.strikes), placed for the map like those of the

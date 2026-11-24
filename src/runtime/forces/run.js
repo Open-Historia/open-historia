@@ -141,6 +141,8 @@ export const createForcesRun = (input = {}) => {
     drawFills: input.drawFills === true,
     fillsMade: [],
     captures: [],
+    // What came of the story's orders (storyOrders.js), as the turn carried them out: [{ day, line, done, reason? }].
+    storyOrders: [],
     openPlaces: new Map(),
     networks: new Map(),
     networksStale: false,
@@ -396,13 +398,22 @@ export const createForcesRun = (input = {}) => {
     return Math.max(0, Math.floor(Number(fieldable(owner)) - under - coming));
   };
   // A country calls up so many formations more, from today: as many of them as it has left to call. Returns how many.
-  run.callUp = (owner, count) => {
-    const more = Math.min(Math.max(0, Math.round(Number(count) || 0)), run.reserveOf(owner));
-    if (!(more > 0)) return 0;
+  // The most formations one call-up of the story's asks for at once.
+  const FORMATIONS_MOST_CALLED = 200;
+  // (The story's call-up, storyOrders.js: `near`, a place to form up nearest; `beyond`, as many as its people can
+  // give, past the army it keeps in peace. "all" is Infinity: every man it can still call on.)
+  run.callUp = (owner, count, { near = null, beyond = false } = {}) => {
     const key = nameKey(owner);
+    const coming = run.callups.reduce((sum, callup) => sum + (nameKey(callup.owner) === key ? callup.want - callup.raised : 0), 0);
+    const people = Math.floor(Math.max(0, Number(menLeft(owner)) / MEN_PER_FORMATION[era] - coming));
+    const room = beyond ? Math.min(FORMATIONS_MOST_CALLED, people) : run.reserveOf(owner);
+    const asked = count === Infinity ? room : Math.round(Number(count) || 0);
+    const more = Math.min(Math.max(0, asked), room);
+    if (!(more > 0)) return 0;
     const known = run.callups.find((callup) => nameKey(callup.owner) === key);
     if (known) known.want += more;
     else run.callups.push({ owner: clean(owner), since: dateOf(run.day), want: more, raised: 0, began: run.day });
+    if (Array.isArray(near)) (known ?? run.callups[run.callups.length - 1]).near = near;
     return more;
   };
   // The day's levies: each call-up brings in what its country's mustering curve says has come by now, formed up in its towns.
@@ -415,7 +426,10 @@ export const createForcesRun = (input = {}) => {
       const key = nameKey(callup.owner);
       // (They form up in the country's bases: as many of its stations as its whole army, with those coming, fills.)
       const under = run.troops.reduce((count, troop) => count + (!troop.gone && troop.key === key ? 1 : 0), 0);
-      const stations = basesFor(stationsOf(atlas, callup.owner, { cities: input.cities, holderOf: run.holders.holder }), under + callup.want - callup.raised);
+      // (Where the story said, those of its towns nearest that place first.)
+      const towns = stationsOf(atlas, callup.owner, { cities: input.cities, holderOf: run.holders.holder });
+      if (Array.isArray(callup.near)) towns.sort((one, other) => kmBetween(one.lng, one.lat, callup.near[0], callup.near[1], atlas.measure) - kmBetween(other.lng, other.lat, callup.near[0], callup.near[1], atlas.measure) || one.region - other.region);
+      const stations = basesFor(towns, under + callup.want - callup.raised);
       if (stations.length === 0) continue;
       const kinds = kindsOf(callup.want, era, typeof input.mixOf === "function" ? input.mixOf(callup.owner) : null);
       const standing = stations.map((station) => run.troops.reduce((count, troop) => count + (!troop.gone && troop.key === key && troop.region === station.region ? 1 : 0), 0));
@@ -634,6 +648,7 @@ export const createForcesRun = (input = {}) => {
       forces,
       flips: run.flips,
       captures: run.captures,
+      storyOrders: run.storyOrders,
       founded: run.founded,
       log: run.log,
       incidents: run.incidents,

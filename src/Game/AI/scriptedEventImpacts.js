@@ -6,13 +6,14 @@
 // it is. The model is told what each event carries so its story agrees.
 
 import { normalizeScriptedImpacts } from "../../../server/scriptedImpacts.js";
+import { placeNameOf, readForceOrder } from "../../runtime/forceOrders.js";
 import { SCRIPTED_EVENT, beatIsWritten, ensureScriptedEvents } from "./worldDirection.js";
 
 const text = (value) => String(value ?? "").trim();
 const lower = (value) => text(value).toLowerCase();
 const array = (value) => (Array.isArray(value) ? value : []);
 const clone = (value) => JSON.parse(JSON.stringify(value));
-const FAMILIES = ["polityChanges", "regionTransfers", "regionControlOps", "regionClaims"];
+const FAMILIES = ["polityChanges", "regionTransfers", "regionControlOps", "regionClaims", "forces"];
 
 // The impacts a fired beat carries: its own, then its selected outcome's.
 export const scriptedImpactsOf = (beat) => {
@@ -32,6 +33,12 @@ const bareName = (value) => lower(value).normalize("NFD").replace(/[̀-ͯ]/g, ""
 const regionKeys = (entry) => [bareName(entry?.regionId), bareName(entry?.regionName)].filter(Boolean);
 const claimKey = (entry) => `${bareName(entry?.regionId)}|${entry?.allClaimants ? "*" : lower(entry?.claimantCode)}`;
 const polityKey = (entry) => `${lower(entry?.operation)}|${lower(entry?.code)}`;
+// A troop order (runtime/forceOrders.js) by what it does and whose: the model's of the same kind for the same
+// country gives way to the author's.
+const forceKey = (line) => {
+  const order = readForceOrder(line);
+  return order ? `${order.op}|${lower(order.country)}` : `?|${lower(line)}`;
+};
 
 // The answer's impacts with the author's added: what the model wrote for the
 // same region, claim or polity operation gives way to the author's.
@@ -47,6 +54,9 @@ export const mergeAuthoredImpacts = (impactsInput, authoredInput) => {
     if (family === "regionTransfers" || family === "regionControlOps") {
       const taken = new Set(mine.flatMap(regionKeys));
       kept = theirs.filter((entry) => !regionKeys(entry).some((key) => taken.has(key)));
+    } else if (family === "forces") {
+      const taken = new Set(mine.map(forceKey));
+      kept = theirs.filter((line) => !taken.has(forceKey(line)));
     } else if (family === "regionClaims") {
       const taken = new Set(mine.map(claimKey));
       kept = theirs.filter((entry) => !taken.has(claimKey(entry)));
@@ -123,6 +133,21 @@ const groupBy = (entries, keyOf) => {
   return [...groups.values()];
 };
 
+// A troop order in words, its places by name.
+const placeWords = (place) => placeNameOf(place).replace(/^(region|city|country)\s*:\s*/i, "");
+const formations = (count) => (count === 0 ? "all its formations" : count === 1 ? "1 formation" : `${count} formations`);
+const forceOrderInWords = (line) => {
+  const order = readForceOrder(line);
+  if (!order) return "";
+  const where = order.place ? placeWords(order.place) : "";
+  if (order.op === "raise") return `${order.country} raises ${order.count === 0 ? "every formation it can" : formations(order.count)}${where ? ` near ${where}` : ""}`;
+  if (order.op === "send") return `${order.country} sends ${formations(order.count)} to ${order.aim === "take" ? "take" : order.aim === "attack" ? "attack the enemy in" : "hold"} ${where}`;
+  if (order.op === "posture") return `${order.country}'s armies ${order.posture === "defend" ? "go over to the defence" : order.posture === "all-out" ? "go all out" : "go over to the attack"}`;
+  if (order.op === "withdraw") return `${order.country} pulls its troops out of ${where}`;
+  if (order.op === "lose") return `${order.country} loses ${formations(order.count)}${where ? ` near ${where}` : ""}`;
+  return "";
+};
+
 // One line in words: names only, never an id.
 export const describeScriptedImpacts = (impactsInput) => {
   const impacts = normalizeScriptedImpacts(impactsInput);
@@ -157,6 +182,10 @@ export const describeScriptedImpacts = (impactsInput) => {
       parts.push(claimant ? `${claimant} gives up every claim on ${countries}` : `every claim on ${countries} is removed`);
     } else if (group[0].drop) parts.push(`${claimant} drops its claim to ${listNames(group.map(regionName))}`);
     else parts.push(`${claimant} claims ${listNames(group.map(regionName))}`);
+  }
+  for (const line of array(impacts.forces)) {
+    const words = forceOrderInWords(line);
+    if (words) parts.push(words);
   }
   return parts.join("; ");
 };

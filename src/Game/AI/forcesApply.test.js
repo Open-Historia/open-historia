@@ -36,7 +36,7 @@ test("a time skip's story is told the period as the engine fought it: what chang
   assert.equal(lines[0], "[Forces]");
   // The story is the author: it is told how the days go by themselves, and that what it says instead is made to happen.
   assert.match(lines[1], /Below is how the days from 1941-06-22 to 1941-07-22 go if you say nothing more of the fighting: tell them that way\./);
-  assert.match(lines[1], /You are the author: where the story needs the ground to be otherwise by a date, say what is to be so, as \[Taking Ground\] tells, and the armies will fight their way to it by that day\. You move no army yourself\./);
+  assert.match(lines[1], /You are the author: where the story needs the ground to be otherwise by a date, say what is to be so, and where it needs an army raised, sent, held back or lost, say so, as \[Directing the War\] tells: the armies make it so\. You place no troop yourself\./);
   assert.match(lines[1], /Only troops that are conquering take ground/);
   assert.match(lines[1], /a border runs wherever they have pushed it/);
   assert.match(block, /Towns taken: 1941-06-2\d Brod \(a capital\), taken from Borduria by Aland\./);

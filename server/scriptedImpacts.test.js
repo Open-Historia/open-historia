@@ -53,6 +53,7 @@ test("an annexation and a dissolution hand over the whole country and then disso
     regionControlOps: [],
     regionClaims: [],
     polityChanges: [{ operation: "dissolve", code: "Moldova" }],
+    forces: [],
   });
   assert.deepEqual(compileImpactRows([{ type: "dissolve", polity: "Moldova" }]).polityChanges, [{ operation: "dissolve", code: "Moldova" }]);
   assert.deepEqual(compileImpactRows([{ type: "dissolve", polity: "Moldova" }]).regionTransfers, []);
@@ -121,4 +122,39 @@ test("impacts written by hand keep only the four families and their own fields",
     regionTransfers: [{ regionId: "MDA.1_1", toCode: "Romania", bogus: true }, { regionId: "MDA.2_1" }],
     unitOps: [{ op: "spawn" }],
   }), { regionTransfers: [{ regionId: "MDA.1_1", toCode: "Romania" }] });
+});
+
+test("troop rows compile to the war engine's order lines: picked regions by name, with their map id to find them exactly", () => {
+  const pomorskie = { id: "POL.11_1", name: "Pomorskie" };
+  const warmia = { id: "POL.14_1", name: "Warmińsko-Mazurskie" };
+  const impacts = compileImpactRows([
+    { type: "raise", polity: "Germany", count: "8", regions: [{ id: "DEU.3_1", name: "Berlin" }] },
+    { type: "send", polity: "Germany", count: "3", regions: [pomorskie, warmia], aim: "take" },
+    { type: "posture", polity: "Poland", posture: "defend" },
+    { type: "withdraw", polity: "Poland", regions: [pomorskie] },
+    { type: "lose", polity: "Poland", count: "all" },
+  ]);
+  assert.deepEqual(impacts.forces, [
+    "raise~Germany~8~region: Berlin #DEU.3_1",
+    "send~Germany~3~region: Pomorskie #POL.11_1~take",
+    "send~Germany~3~region: Warmińsko-Mazurskie #POL.14_1~take",
+    "posture~Poland~defend",
+    "withdraw~Poland~region: Pomorskie #POL.11_1",
+    "lose~Poland~all",
+  ]);
+  // Kept as they are by the stores.
+  assert.deepEqual(normalizeScriptedImpacts(impacts).forces, impacts.forces);
+  // A send with no aim holds the place.
+  assert.equal(compileImpactRows([{ type: "send", polity: "Germany", count: "2", regions: [pomorskie] }]).forces[0], "send~Germany~2~region: Pomorskie #POL.11_1~hold");
+  // What a row still needs: a count that is a number or "all", a way to fight, and "all" sent to one place only.
+  const problems = scriptedImpactProblems([
+    { type: "raise", polity: "Germany", count: "many" },
+    { type: "posture", polity: "Poland", posture: "panic" },
+    { type: "send", polity: "Germany", count: "all", regions: [pomorskie, warmia] },
+    { type: "send", polity: "Germany", count: "all", regions: [pomorskie] },
+  ]);
+  assert.deepEqual(problems.map((entry) => entry.missing), [["count"], ["posture"], ["allToOne"], []]);
+  assert.deepEqual(compileImpactRows([{ type: "send", polity: "Germany", count: "all", regions: [pomorskie, warmia] }]).forces, []);
+  // Every troop row is one an author can choose.
+  for (const type of ["raise", "send", "posture", "withdraw", "lose"]) assert.ok(SCRIPTED_IMPACT_TYPES.some((entry) => entry.type === type), type);
 });

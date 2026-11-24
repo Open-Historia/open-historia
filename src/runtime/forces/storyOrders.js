@@ -1,0 +1,187 @@
+/*! Open Historia — forces: what the story tells the armies, carried out © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+// The story's orders (runtime/forceOrders.js: raise, send, posture, withdraw, lose), each on its event's day, made to
+// happen by the engine as a staff would carry out an order: formations called up, sent, pulled back or lost. The
+// story says what and where; which formations, by which way, and when they get there are the engine's.
+//
+//   raise      a call-up of so many (all it can still call on for "all"), forming up in its own towns nearest the
+//              place where one is named; as many as its people can give, whatever the size of its peacetime army
+//   send       its formations nearest the place, so many (all of them for "all"), given the order the aim says:
+//              take the place's region, attack the enemy in it, or dig in at the place and hold it. An order the
+//              story gives is the story's: no staff takes those formations back for its own plans while it stands
+//   posture    how its staff fights from then (forcesTurn.js: the staff leaning)
+//   withdraw   its formations in the place's region, or within WITHDRAW_KM of the place, fall back to the nearest
+//              ground of its own
+//   lose       so many of its formations are lost, those nearest the place, or its weakest where none is named
+//
+// A country somebody plays is commanded by its player: the story raises, sends, leans on and pulls back none of its
+// formations. What befalls it (lose) still befalls it.
+//
+// Places are found by name on the engine's own map (its regions and towns), by a region's own key, or by the key a
+// scripted event's map pick carries ("region: Pomorskie #PL-22"): placeOf.
+//
+// Pure, the same on every machine, and runs in bare node.
+
+import { placeKeyOf, readForceOrder } from "../forceOrders.js";
+import { refugeOf } from "./combat.js";
+import { kmBetween } from "./globe.js";
+import { nameKey } from "./parties.js";
+
+export const WITHDRAW_KM = 80;
+
+const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
+// A name as two spellings of it are told to be one: case, accents and punctuation aside.
+const fold = (value) => clean(value).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+const KINDS = new Set(["city", "region", "country"]);
+
+// The map's names, kept with the run: region names and town names, folded, to where they are.
+const namesOf = (run) => {
+  if (run.storyNames) return run.storyNames;
+  const regions = new Map();
+  run.atlas.regions.forEach((region, index) => {
+    const key = fold(region.name);
+    if (!key) return;
+    if (!regions.has(key)) regions.set(key, []);
+    regions.get(key).push(index);
+  });
+  const towns = new Map();
+  for (const town of Array.isArray(run.input.cities) ? run.input.cities : []) {
+    const key = fold(town?.name);
+    const lng = Number(town?.lng);
+    const lat = Number(town?.lat);
+    if (!key || !Number.isFinite(lng) || !Number.isFinite(lat)) continue;
+    const region = run.atlas.regionAt(lng, lat);
+    if (region < 0) continue;
+    if (!towns.has(key)) towns.set(key, []);
+    towns.get(key).push({ at: [lng, lat], region, capital: Boolean(town.capital) });
+  }
+  run.storyNames = { regions, towns };
+  return run.storyNames;
+};
+
+// Where a place the story names is: { region, at: [lng, lat] }, or null where the map has no such place. A region's
+// own key; else the name, with its kind where it was said ("city: Kharkiv", "region: Pomorskie", "country: Poland")
+// and the country it was said to be in. Of several of one name, the one in the country said, else in the country
+// giving the order, else the first.
+export const placeOf = (run, written, owner = "") => {
+  const { atlas, holders } = run;
+  const { name: said, key: picked } = placeKeyOf(written);
+  // A map pick's exact key, where it is one of the map's.
+  const byPick = picked ? atlas.indexOf.get(picked) : undefined;
+  if (byPick !== undefined) return { region: byPick, at: atlas.regions[byPick].at };
+  const text = clean(said);
+  if (!text) return null;
+  const byKey = atlas.indexOf.get(text);
+  if (byKey !== undefined) return { region: byKey, at: atlas.regions[byKey].at };
+  // A point, [lng, lat], where the story knows it (a formation the old way of raising them placed).
+  const point = text.match(/^\[?\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\]?$/);
+  if (point) {
+    const at = [Number(point[1]), Number(point[2])];
+    const region = atlas.regionAt(at[0], at[1]);
+    return region >= 0 ? { region, at } : null;
+  }
+  const parts = text.split(",").map((part) => clean(part)).filter(Boolean);
+  let kind = "";
+  let name = parts[0] ?? "";
+  const tagged = name.match(/^([a-z]+)\s*:\s*(.+)$/i);
+  if (tagged && KINDS.has(tagged[1].toLowerCase())) {
+    kind = tagged[1].toLowerCase();
+    name = tagged[2];
+  }
+  let country = "";
+  for (const part of parts.slice(1)) {
+    const said = part.match(/^country\s*:\s*(.+)$/i);
+    country = said ? said[1] : country || part;
+  }
+  const key = fold(name);
+  if (!key) return null;
+  const prefer = [country, owner].map(nameKey).filter(Boolean);
+  const rank = (region) => {
+    const at = prefer.findIndex((wanted) => nameKey(holders.holder(region)) === wanted || nameKey(holders.land(region)) === wanted || nameKey(holders.sovereign(region)) === wanted);
+    return at < 0 ? prefer.length : at;
+  };
+  const best = (list, regionOf) => [...list].sort((one, other) => rank(regionOf(one)) - rank(regionOf(other)))[0];
+  const { regions, towns } = namesOf(run);
+  if (kind === "" || kind === "city") {
+    const found = towns.get(key);
+    if (found?.length) {
+      const town = best(found, (entry) => entry.region);
+      return { region: town.region, at: town.at };
+    }
+    if (kind === "city") return null;
+  }
+  if (kind === "" || kind === "region") {
+    const found = regions.get(key);
+    if (found?.length) {
+      const region = best(found, (index) => index);
+      return { region, at: atlas.regions[region].at };
+    }
+    if (kind === "region") return null;
+  }
+  // A country: its capital, where it has one, else its largest region.
+  const seat = run.capitalRegionOf(name);
+  if (seat >= 0) return { region: seat, at: atlas.regions[seat].at };
+  let largest = -1;
+  for (let region = 0; region < atlas.regions.length; region += 1) {
+    if (nameKey(holders.land(region)) !== nameKey(name)) continue;
+    if (largest < 0 || atlas.regions[region].areaKm2 > atlas.regions[largest].areaKm2) largest = region;
+  }
+  return largest >= 0 ? { region: largest, at: atlas.regions[largest].at } : null;
+};
+
+// Its formations, nearest a point first (by id where two are as near): those on the map and in the field.
+const nearest = (run, owner, at) => {
+  const key = nameKey(owner);
+  return run.troops
+    .filter((troop) => !troop.gone && troop.key === key && troop.region >= 0)
+    .map((troop) => ({ troop, km: at ? kmBetween(troop.lng, troop.lat, at[0], at[1], run.atlas.measure) : troop.strength }))
+    .sort((one, other) => one.km - other.km || (one.troop.id < other.troop.id ? -1 : 1))
+    .map((entry) => entry.troop);
+};
+
+// One of the story's orders, carried out today. Returns what came of it: { done, posture? } with `done` false and a
+// `reason` where nothing could be done (no such place, none of its formations, its player commands it).
+//   played   the names of the countries people play, as compared
+export const carryOutStoryOrder = (run, input, { played = new Set() } = {}) => {
+  const order = typeof input === "string" || !input?.country ? readForceOrder(input) : input;
+  if (!order) return { done: false, reason: "not an order" };
+  const owner = clean(order.country);
+  const key = nameKey(owner);
+  if (order.op !== "lose" && played.has(key)) return { done: false, reason: "a player commands it" };
+  if (order.op === "posture") return { done: true, posture: order.posture };
+  const place = order.place ? placeOf(run, order.place, owner) : null;
+  if (order.place && !place) return { done: false, reason: `no place on the map called ${placeKeyOf(order.place).name}` };
+  if (order.op === "raise") {
+    const raised = run.callUp(owner, order.count === 0 ? Infinity : order.count, { near: place?.at ?? null, beyond: true });
+    return raised > 0 ? { done: true, raised } : { done: false, reason: "it has nobody left to call up" };
+  }
+  if (order.op === "send") {
+    const mine = nearest(run, owner, place.at).filter((troop) => !troop.out && troop.kind !== "garrison");
+    const sent = order.count === 0 ? mine : mine.slice(0, order.count);
+    if (sent.length === 0) return { done: false, reason: "none of its formations to send" };
+    const units = sent.map((troop) => troop.id);
+    const regionId = run.atlas.regions[place.region].id;
+    const given = order.aim === "take"
+      ? run.give({ owner, by: "story", kind: "take", units, regions: [regionId] })
+      : order.aim === "attack"
+        ? run.give({ owner, by: "story", kind: "attack", units, regions: [regionId] })
+        : run.give({ owner, by: "story", kind: "dig", units, to: place.at });
+    return given ? { done: true, sent: sent.length } : { done: false, reason: "the order could not be given" };
+  }
+  if (order.op === "withdraw") {
+    const leaving = nearest(run, owner, place.at).filter((troop) => troop.region === place.region || kmBetween(troop.lng, troop.lat, place.at[0], place.at[1], run.atlas.measure) <= WITHDRAW_KM);
+    let pulled = 0;
+    for (const troop of leaving) {
+      const refuge = refugeOf(run, troop);
+      if (!refuge) continue;
+      if (run.give({ owner, by: "story", kind: "withdraw", units: [troop.id], to: refuge })) pulled += 1;
+    }
+    return pulled > 0 ? { done: true, pulled } : { done: false, reason: "none of its formations there" };
+  }
+  if (order.op === "lose") {
+    const mine = nearest(run, owner, place?.at ?? null);
+    const lost = order.count === 0 ? mine : mine.slice(0, order.count);
+    for (const troop of lost) run.finish(troop, "destroyed");
+    return lost.length > 0 ? { done: true, lost: lost.length } : { done: false, reason: "none of its formations" };
+  }
+  return { done: false, reason: "not an order" };
+};

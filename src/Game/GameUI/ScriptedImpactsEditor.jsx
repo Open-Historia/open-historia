@@ -1,6 +1,8 @@
 /*! Open Historia — a scripted event's impacts, written as rows instead of prose © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import React from "react";
 import {
+  SCRIPTED_FORCE_AIMS,
+  SCRIPTED_FORCE_POSTURES,
   SCRIPTED_IMPACT_TYPES,
   scriptedImpactProblems,
   scriptedImpactType,
@@ -24,9 +26,34 @@ const TYPE_LABELS = {
   create: "A new country is founded",
   rename: "A country is renamed",
   leader: "New leader or government",
+  raise: "A country raises troops",
+  send: "A country sends troops",
+  posture: "A country changes how it fights",
+  withdraw: "A country pulls its troops out",
+  lose: "A country loses troops",
 };
 
+// The war's rows: what their choices are called.
+const TROOP_TYPES = new Set(["raise", "send", "posture", "withdraw", "lose"]);
+const CHOICE_LABELS = {
+  aim: { hold: "Hold it", attack: "Attack the enemy there", take: "Take it" },
+  posture: { defend: "Defend", attack: "Attack", "all-out": "Go all out" },
+};
+const CHOICES = { aim: SCRIPTED_FORCE_AIMS, posture: SCRIPTED_FORCE_POSTURES };
+
 const fieldLabel = (type, field) => {
+  if (field === "allToOne") return "one place to send all its troops to, or a number for each";
+  if (TROOP_TYPES.has(type)) {
+    if (field === "count") return "How many (a number, or all)";
+    if (field === "aim") return "There they";
+    if (field === "posture") return "It fights to";
+    if (field === "regions") {
+      if (type === "send") return "Where to (each place gets that many)";
+      if (type === "withdraw") return "Out of";
+      if (type === "raise") return "Formed up near (optional)";
+      return "Near (optional)";
+    }
+  }
   if (field === "regions") return "Regions";
   if (field === "from") return "From (optional)";
   if (field === "color") return "Colour";
@@ -116,6 +143,17 @@ const ScriptedImpactsEditor = ({ idPrefix, rows: rowsInput, polityOptions = [], 
                     <div key={field} style={{ flex: "0 0 4.5rem" }}>
                       <label style={styles.fieldLabelStyle}>{label}</label>
                       <input aria-label={label} type="color" style={{ ...styles.inputStyle, boxSizing: "border-box", cursor: "pointer", padding: "0.1rem", width: "100%" }} value={row.color || "#808080"} onChange={(event) => patchRow(index, { color: event.target.value })} />
+                    </div>
+                  );
+                }
+                if (CHOICES[field]) {
+                  return (
+                    <div key={field} style={{ flex: "1 1 10rem", minWidth: 0 }}>
+                      <label style={styles.fieldLabelStyle}>{label}</label>
+                      <select aria-label={label} style={{ ...styles.inputStyle, boxSizing: "border-box", colorScheme: "dark", cursor: "pointer", minWidth: 0, width: "100%" }} value={row[field] || ""} onChange={(event) => patchRow(index, { [field]: event.target.value })}>
+                        {field === "posture" && !row[field] ? <option style={optionStyle} value="">Choose</option> : null}
+                        {CHOICES[field].map((choice) => <option key={choice} style={optionStyle} value={choice}>{CHOICE_LABELS[field][choice]}</option>)}
+                      </select>
                     </div>
                   );
                 }

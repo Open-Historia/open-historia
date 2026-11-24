@@ -102,6 +102,7 @@ import { compareGameDates, diffGameDays, normalizeGameDate } from "./gameDates.j
 import { normalizeBattlefields, withWarIdFrontsRenamed } from "./fronts/record.js";
 import { normalizeTransports } from "./fronts/transports.js";
 import { normalizeForces, renameInForces, withoutPolityInForces } from "./forces/state.js";
+import { normalizeForceOrders } from "./forceOrders.js";
 import { normalizeStrikes } from "./strikes.js";
 import { normalizeAirStrikeOrders, normalizeAirStrikes } from "./fronts/airStrike.js";
 import { battlefieldHeldClaimants } from "./fronts/heldRegions.js";
@@ -3410,6 +3411,7 @@ const normalizeEventImpacts = (value, event = null) => {
       reports: [],
       spyOps: [],
       strikes: [],
+      forces: [],
       unitOps: [],
     };
   }
@@ -3440,6 +3442,9 @@ const normalizeEventImpacts = (value, event = null) => {
       .map((line) => (typeof line === "string" ? line.replace(/\s+/g, " ").trim().slice(0, 300) : ""))
       .filter((line) => line.includes("~"))
       .slice(0, 8),
+    // What the story tells the armies on the forces engine, one line an order (runtime/forceOrders.js: raise, send,
+    // posture, withdraw, lose), carried out on the event's day (runtime/forces/storyOrders.js).
+    forces: normalizeForceOrders(value.forces),
     // Say WHY a unit op was thrown away. A dropped op is the difference between an
     // event that narrates a deployment and troops that actually appear on the map,
     // and it used to vanish into .filter(Boolean) without a word — leaving no way

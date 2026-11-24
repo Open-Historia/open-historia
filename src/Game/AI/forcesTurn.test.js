@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { createCommander } from "../../runtime/forces/planner.js";
 import { plainStaff } from "../../runtime/forces/staff.js";
 import { war, worldOf } from "../../runtime/forces/testKit.js";
-import { FORCES_MARK, forcesMoments, forcesOnEvents, forcesSpan, runTurnForces, stripForcesOps } from "./forcesTurn.js";
+import { FORCES_MARK, forcesMoments, forcesOnEvents, forcesSpan, landSpawnsAsOrders, runTurnForces, stripForcesOps } from "./forcesTurn.js";
 
 const legend = { A: "Aland", B: "Borduria", C: "Cisland" };
 const atWar = [war("Aland", "Borduria", { startedDate: "1941-06-01" })];
@@ -169,4 +169,40 @@ test("what the story says is to be so is made to happen: a region it puts in a c
   // One holder's part of a region held in parts (runtime/dividedRegions.js): that part, to the taker, on the date.
   const part = forcesMoments({ events: [{ date: "1941-06-30", impacts: { regionControlOps: [{ op: "control", regionId: kit.id(0, 1), fromCode: "Borduria", toCode: "Aland", heldBy: "Borduria" }], regionTransfers: [{ regionId: kit.id(0, 2), fromCode: "Borduria", toCode: "Aland", heldBy: "Borduria" }] } }], fromDate: "1941-06-22", days: 30, dayOf: () => 8 });
   assert.deepEqual(part, [{ day: 8, script: { regionId: kit.id(0, 1), land: "Aland", heldBy: "Borduria" } }, { day: 8, script: { regionId: kit.id(0, 2), land: "Aland", heldBy: "Borduria" } }]);
+});
+
+test("an event's troop orders are carried out on its day: one line each, by the story, never for a played country", async () => {
+  const kit = worldOf({ layout: ["ABB"], legend, step: 2, wars: atWar });
+  const home = [kit.stand("Aland", 0, 0, { north: 0.2 }), kit.stand("Aland", 0, 0, { north: -0.2 })];
+  kit.stand("Borduria", 0, 2);
+  // Aland's staff is told to defend; the story alone sends its army to take the region beside it, ten days in.
+  const events = [{
+    id: "e1",
+    date: "1941-07-02",
+    title: "The order to cross",
+    impacts: { forces: ["posture~Aland~defend", `send~Aland~all~${kit.id(0, 1)}~take`, "raise~Borduria~2", "send~Aland~1~city: Atlantis~hold"] },
+  }];
+  const span = forcesSpan({ fromDate: "1941-06-22", toDate: "1941-07-22", events });
+  const moments = forcesMoments({ events, fromDate: "1941-06-22", days: span.days, dayOf: span.dayOf });
+  assert.deepEqual(moments.map((moment) => [moment.day, moment.order.op]), [[10, "posture"], [10, "send"], [10, "raise"], [10, "send"]]);
+  const result = await runTurnForces(turnOf(kit, { events, warsAfter: atWar }));
+  const take = result.forces.orders.find((order) => order.by === "story" && order.kind === "take" && order.owner === "Aland");
+  assert.ok(take, "Aland's army was sent by the story");
+  assert.ok(home.every((troop) => take.units.includes(troop.id)), "all of it: those it stood with and those called up since");
+  assert.deepEqual(result.storyOrders.map((entry) => [entry.day, entry.done]), [[10, true], [10, true], [10, true], [10, false]]);
+  assert.match(result.storyOrders[3].reason, /Atlantis/, "an order that could not be carried out says why");
+  assert.equal(result.storyOrders[2].raised, 2, "Borduria's call-up");
+  // A played country's army is its player's: the story's send is refused.
+  const played = await runTurnForces(turnOf(kit, { events, warsAfter: atWar, players: ["Aland"] }));
+  assert.ok(!played.forces.orders.some((order) => order.by === "story" && order.owner === "Aland"));
+  assert.equal(played.storyOrders[1].reason, "a player commands it");
+});
+
+test("a land formation an event raises the old way (unitOps spawn) is raised by the engine instead", () => {
+  const [event] = landSpawnsAsOrders([{ id: "e1", impacts: { unitOps: [
+    { op: "spawn", unit: { type: "infantry", ownerCode: "Aland", lng: 10.5, lat: 50.25 } },
+    { op: "spawn", unit: { type: "fleet", ownerCode: "Aland", lng: 3, lat: 3 } },
+  ] } }]);
+  assert.deepEqual(event.impacts.forces, ["raise~Aland~1~[10.5, 50.25]"]);
+  assert.deepEqual(event.impacts.unitOps.map((op) => op.unit.type), ["fleet"]);
 });

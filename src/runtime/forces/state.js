@@ -383,7 +383,9 @@ const callupsOf = (value) => {
     const raised = Math.round(numberIn(entry?.raised, 0, FORMATIONS_MOST, 0));
     if (!owner || seen.has(owner) || !(want > raised)) continue;
     seen.add(owner);
-    out.push({ owner, since: clean(entry?.since, 40), want, raised });
+    // (Where the story said they are to form up: its towns nearest there first. run.js callUp.)
+    const near = pointOf(entry?.near);
+    out.push({ owner, since: clean(entry?.since, 40), want, raised, ...(near ? { near } : {}) });
   }
   return out;
 };

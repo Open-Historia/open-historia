@@ -37,7 +37,7 @@ import { bodyReport, bodyText, holdingsOf, holdingsText, readGround } from "../.
 import { readFrontMap, warStagesOf } from "./frontApply.js";
 import { forcesAllowed, forcesOn, onOldBattlefields } from "./frontsGate.js";
 import { engineRegionsOf, frontWorldReaders } from "./frontTurn.js";
-import { forcesOnEvents, forcesSpan, runTurnForces, stripForcesOps } from "./forcesTurn.js";
+import { forcesOnEvents, forcesSpan, landSpawnsAsOrders, runTurnForces, stripForcesOps } from "./forcesTurn.js";
 
 export { forcesAllowed, forcesOn, onOldBattlefields };
 
@@ -220,7 +220,8 @@ export const applyTurnForces = async ({ baseGame = {}, baseWorld = {}, campaignI
   const fromDate = clean(baseGame?.gameDate);
   const toDate = clean(nextGame?.gameDate) || fromDate;
   const round = Number(nextGame?.round) || (Number(baseGame?.round) || 1) + 1;
-  const told = stripForcesOps(events);
+  // (A land formation an event raises the old way is raised the engine's way: forcesTurn.js landSpawnsAsOrders.)
+  const told = landSpawnsAsOrders(stripForcesOps(events));
   const warsAfter = list(warUpdates).length > 0 ? list(warStagesOf({ wars: baseWorld?.wars, updates: warUpdates, events: told, stopDate: toDate, round })).at(-1) ?? null : null;
   try {
     const startedAt = Date.now();
@@ -272,7 +273,7 @@ export const forcesLiveBlock = (forecast, { world = {}, atlas = null, cities = [
   const { result } = forecast;
   const lines = [
     "[Forces]",
-    `The land war is fought by the game itself, on the map: every country's army is its formations, each doing one thing: standing at ease, stationed in a base, defending a line, attacking the enemy's troops, or conquering. Only troops that are conquering take ground: the ground they walk over as they go forward, so a border runs wherever they have pushed it, inside a region as readily as between two, and a town is taken the day the ground it stands on is. Below is how the days from ${forecast.fromDate} to ${forecast.toDate} go if you say nothing more of the fighting: tell them that way. You are the author: where the story needs the ground to be otherwise by a date, say what is to be so, as [Taking Ground] tells, and the armies will fight their way to it by that day. You move no army yourself.`,
+    `The land war is fought by the game itself, on the map: every country's army is its formations, each doing one thing: standing at ease, stationed in a base, defending a line, attacking the enemy's troops, or conquering. Only troops that are conquering take ground: the ground they walk over as they go forward, so a border runs wherever they have pushed it, inside a region as readily as between two, and a town is taken the day the ground it stands on is. Below is how the days from ${forecast.fromDate} to ${forecast.toDate} go if you say nothing more of the fighting: tell them that way. You are the author: where the story needs the ground to be otherwise by a date, say what is to be so, and where it needs an army raised, sent, held back or lost, say so, as [Directing the War] tells: the armies make it so. You place no troop yourself.`,
   ];
   const towns = list(result.captures);
   if (towns.length > 0) lines.push(`Towns taken: ${some(towns, (capture) => `${capture.date} ${capture.town}${capture.capital ? " (a capital)" : ""}, taken from ${capture.from} by ${capture.to}`)}.`);
@@ -307,6 +308,13 @@ export const forcesLiveBlock = (forecast, { world = {}, atlas = null, cities = [
       for (const name of [...list(war.sideA), ...list(war.sideB)]) if (clean(name)) fighting.set(fold(name), clean(name));
     }
     for (const name of [...fighting.values()].slice(0, 24)) lines.push(`- ${holdingsText(holdingsOf(ground, name))}`);
+    // How many formations each side has, as the period ends: what a send or a raise ([Directing the War]) has to go by.
+    const counts = new Map();
+    for (const formation of result.forces.formations) {
+      if (!fighting.has(fold(formation.owner))) continue;
+      counts.set(fold(formation.owner), (counts.get(fold(formation.owner)) ?? 0) + 1);
+    }
+    if (counts.size > 0) lines.push(`Under arms as the period ends: ${[...fighting].filter(([key]) => counts.has(key)).slice(0, 24).map(([key, name]) => `${name} ${counts.get(key) === 1 ? "1 formation" : `${counts.get(key)} formations`}`).join(", ")}.`);
     const own = result.forces.formations.filter((formation) => fold(formation.owner) === fold(player));
     if (own.length > 0) lines.push(`${clean(player)}'s army as the period ends: ${bodyText(bodyReport(ground, own, { forces: result.forces, wars: world?.wars }))}`);
   }

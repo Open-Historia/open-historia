@@ -28,7 +28,30 @@ export const SCRIPTED_IMPACT_TYPES = [
   { type: "create", label: "A new country is founded", fields: ["name", "color"], required: ["name"] },
   { type: "rename", label: "A country is renamed", fields: ["polity", "name"], required: ["polity", "name"] },
   { type: "leader", label: "New leader or government", fields: ["polity", "leader", "government"], required: ["polity"] },
+  // The land armies (src/runtime/forceOrders.js): what the story has them do, carried out by the war engine.
+  { type: "raise", label: "A country raises troops", fields: ["polity", "count", "regions"], required: ["polity", "count"] },
+  { type: "send", label: "A country sends troops", fields: ["polity", "count", "regions", "aim"], required: ["polity", "count", "regions"] },
+  { type: "posture", label: "A country changes how it fights", fields: ["polity", "posture"], required: ["polity", "posture"] },
+  { type: "withdraw", label: "A country pulls its troops out", fields: ["polity", "regions"], required: ["polity", "regions"] },
+  { type: "lose", label: "A country loses troops", fields: ["polity", "count", "regions"], required: ["polity", "count"] },
 ];
+
+// The words the troop rows take, as the war engine reads them (src/runtime/forceOrders.js, which server code
+// cannot import): a count is a whole number from 1, or "all".
+export const SCRIPTED_FORCE_AIMS = ["hold", "attack", "take"];
+export const SCRIPTED_FORCE_POSTURES = ["defend", "attack", "all-out"];
+export const SCRIPTED_FORCES_MOST = 12;
+const FORCE_OPS = new Set(["raise", "send", "posture", "withdraw", "lose"]);
+const forceCount = (value) => {
+  const word = text(value).toLowerCase();
+  if (word === "all") return "all";
+  const number = Math.round(Number(word));
+  return word && Number.isFinite(number) && number >= 1 ? String(Math.min(60, number)) : "";
+};
+// A name as a field of a line: no "~" in it.
+const lineField = (value) => text(value, 160).replace(/~/g, " ").replace(/\s+/g, " ").trim();
+// A picked region as a line's place: its name, and its key after " #" so it is found exactly.
+const placeOfRegion = (region) => `region: ${lineField(region.name || region.id)} #${lineField(region.id)}`;
 
 const TYPE_BY_KEY = Object.fromEntries(SCRIPTED_IMPACT_TYPES.map((entry) => [entry.type, entry]));
 export const scriptedImpactType = (type) => TYPE_BY_KEY[text(type)] || null;
@@ -56,6 +79,8 @@ export const normalizeImpactRow = (input) => {
   for (const field of definition.fields) {
     if (field === "regions") row.regions = regionList(source.regions);
     else if (field === "color") { const color = hexColor(source.color); if (color) row.color = color; }
+    else if (field === "aim") row.aim = SCRIPTED_FORCE_AIMS.includes(text(source.aim).toLowerCase()) ? text(source.aim).toLowerCase() : "hold";
+    else if (field === "posture") row.posture = SCRIPTED_FORCE_POSTURES.includes(text(source.posture).toLowerCase()) ? text(source.posture).toLowerCase() : "";
     else row[field] = text(source[field], 160);
   }
   return row;
@@ -82,7 +107,7 @@ export const clearCountryClaimsEntry = ({ country, claimant = "" } = {}) => {
 const regionRefs = (row) => array(row.regions).map((region) => ({ regionId: region.id, regionName: region.name }));
 const wholeCountry = (polity) => ({ regionId: `country: ${polity}`, regionName: polity, fromCode: polity, wholeCountry: true });
 
-const EMPTY_IMPACTS = () => ({ regionTransfers: [], regionControlOps: [], regionClaims: [], polityChanges: [] });
+const EMPTY_IMPACTS = () => ({ regionTransfers: [], regionControlOps: [], regionClaims: [], polityChanges: [], forces: [] });
 
 // A row that is missing what it needs compiles to nothing.
 export const compileImpactRows = (rowsInput) => {
@@ -139,10 +164,29 @@ export const compileImpactRows = (rowsInput) => {
       out.polityChanges.push({ operation: "update", code: row.polity, stats });
       break;
     }
+    // The land armies: one line an order. Troops are sent to, and pulled out of, each region picked (so many to
+    // each; "all" only to one, impactRowProblems); troops raised
+    // or lost are found nearest the first one picked (at home, or the weakest, where none is).
+    case "raise":
+    case "lose": {
+      const place = array(row.regions)[0];
+      out.forces.push([row.type, lineField(row.polity), forceCount(row.count), ...(place ? [placeOfRegion(place)] : [])].join("~"));
+      break;
+    }
+    case "send":
+      for (const region of array(row.regions)) out.forces.push(["send", lineField(row.polity), forceCount(row.count), placeOfRegion(region), row.aim || "hold"].join("~"));
+      break;
+    case "posture":
+      out.forces.push(["posture", lineField(row.polity), row.posture].join("~"));
+      break;
+    case "withdraw":
+      for (const region of array(row.regions)) out.forces.push(["withdraw", lineField(row.polity), placeOfRegion(region)].join("~"));
+      break;
     default:
       break;
     }
   }
+  out.forces = out.forces.slice(0, SCRIPTED_FORCES_MOST);
   return out;
 };
 
@@ -154,6 +198,10 @@ export const impactRowProblems = (rowInput) => {
   const missing = definition.required.filter((field) => (field === "regions" ? !array(row.regions).length : !text(row[field])));
   if (row.type === "leader" && !text(row.leader) && !text(row.government)) missing.push("leader");
   if (row.type === "annex" && text(row.polity) && text(row.polity) === text(row.to)) missing.push("to");
+  if (definition.fields.includes("count") && text(row.count) && !forceCount(row.count)) missing.push("count");
+  // "All" its troops go to one place; to several, each is sent a number.
+  if (row.type === "send" && forceCount(row.count) === "all" && array(row.regions).length > 1) missing.push("allToOne");
+  if (row.type === "posture" && text(row.posture) && !SCRIPTED_FORCE_POSTURES.includes(text(row.posture).toLowerCase())) missing.push("posture");
   return missing;
 };
 
@@ -219,6 +267,12 @@ export const normalizeScriptedImpacts = (value) => {
       .slice(0, SCRIPTED_IMPACT_REGION_LIMIT);
     if (entries.length) out[family] = entries;
   }
+  // The land armies' orders: lines (src/runtime/forceOrders.js reads them in full when the event is kept).
+  const forces = array(source.forces)
+    .map((line) => text(line, 400))
+    .filter((line) => FORCE_OPS.has(line.split("~")[0].trim().toLowerCase()) && line.split("~").length >= 3)
+    .slice(0, SCRIPTED_FORCES_MOST);
+  if (forces.length) out.forces = forces;
   return out;
 };
 
