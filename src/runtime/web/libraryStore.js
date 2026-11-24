@@ -34,6 +34,7 @@ import { normalizeFeatureOverrides, normalizeFeatureSettings } from "../../../se
 import { assertEconomicDisplayCurrencyChoice } from "../economicDisplayCurrency.js";
 import { assertFreshScenarioTreasurySeed } from "../../../server/scenarioTreasurySeed.js";
 import { assertTreasuryIntakeReview } from "../../../server/treasuryIntakeReview.js";
+import { assertExpectedRuntimeWorldGame } from "../../../server/runtimeWorldWriteGuard.js";
 // Imported, not mirrored: server/ownerMigration.js is pure ESM with no node
 // imports, so Vite bundles it into the web build. One implementation of the
 // resolver rather than two hand-kept copies that drift.
@@ -1226,12 +1227,19 @@ const runtimeWorldOf = async (activeGame) => {
   return scenario?.json?.world ?? null;
 };
 
-const writeRuntimeJsonAssetLocked = async (assetKey, value, { readBack = true } = {}) => {
+const writeRuntimeJsonAssetLocked = async (assetKey, value, { readBack = true, expectedGameId } = {}) => {
+  // Resolve once INSIDE the serialized write. A guarded mutation must neither
+  // create a new game nor re-read a different active game after validation.
+  let activeGame;
+  if (expectedGameId !== undefined) {
+    activeGame = await getActiveGameRecord();
+    assertExpectedRuntimeWorldGame(assetKey, expectedGameId, activeGame?.id);
+  }
   if (SCENARIO_GEOJSON_ASSET_KEYS.includes(assetKey)) return writeRuntimeScenarioGeojson(assetKey, value);
   if (!JSON_ASSET_KEYS.includes(assetKey) && !OPTIONAL_JSON_ASSET_KEYS.includes(assetKey) && !RUNTIME_ONLY_JSON_ASSET_KEYS.includes(assetKey)) {
     throw new Error(`Unsupported JSON asset key: ${assetKey}`);
   }
-  let activeGame = await getActiveGameRecord();
+  activeGame ??= await getActiveGameRecord();
   if (!activeGame) {
     const scenario = await getSelectedScenarioRecord();
     if (!scenario) throw new Error("No active game — start a game from a scenario first.");
@@ -2739,20 +2747,22 @@ export const handleRuntimeTurnCommit = async ({ method, body }) => {
   }
 };
 
-export const handleRuntimeJson = async ({ method, segments, body, prefer }) => {
+export const handleRuntimeJson = async ({ method, segments, body, prefer, query }) => {
   const key = segments[1] ? decodeURIComponent(segments[1]) : null;
   if (!key) return null;
   try {
     if (method === "GET") return jsonResponse(await readRuntimeJsonAsset(key));
     if (method === "PUT") {
+      const expected = query?.getAll("expectedGameId") ?? [];
+      const expectedGameId = expected.length === 1 ? expected[0] : expected.length ? expected : undefined;
       // Prefer: return=minimal (RFC 7240), as server.js honours it: the rollback
       // archive is written whole every turn and nothing needs it echoed, so do
       // not read it back and serialise it only for the page to discard.
       if (/\breturn=minimal\b/i.test(String(prefer ?? ""))) {
-        await writeRuntimeJsonAsset(key, body ?? {}, { readBack: false });
+        await writeRuntimeJsonAsset(key, body ?? {}, { readBack: false, expectedGameId });
         return new Response(null, { status: 204, headers: { "Cache-Control": "no-store", "Preference-Applied": "return=minimal" } });
       }
-      return jsonResponse(await writeRuntimeJsonAsset(key, body ?? {}));
+      return jsonResponse(await writeRuntimeJsonAsset(key, body ?? {}, { expectedGameId }));
     }
     return null;
   } catch (error) {

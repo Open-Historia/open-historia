@@ -5,6 +5,7 @@ import { normalizeFeatureOverrides, normalizeFeatureSettings } from "./gameFeatu
 import { assertEconomicDisplayCurrencyChoice } from "./economicDisplayCurrency.js";
 import { assertFreshScenarioTreasurySeed } from "./scenarioTreasurySeed.js";
 import { assertTreasuryIntakeReview } from "./treasuryIntakeReview.js";
+import { assertExpectedRuntimeWorldGame } from "./runtimeWorldWriteGuard.js";
 import { standInOf } from "./sharedGameStandIn.js";
 import { layOutScenarioBundle } from "./mapProjection.js";
 import path from "path";
@@ -4075,9 +4076,10 @@ const readRuntimeJsonAssetAsStored = (assetKey) => {
 // `readBack: false` skips reading the stored record back for the reply (the
 // route's Prefer: return=minimal): the rollback archive is written whole every
 // turn, 8-21 MB on a long game, and nothing on the page needs it echoed.
-const writeRuntimeJsonAsset = (assetKey, value, { readBack = true } = {}) => {
+const writeRuntimeJsonAsset = (assetKey, value, { readBack = true, expectedGameId } = {}) => {
   ensureGameStore();
   const pendingGameId = getActiveGameId();
+  assertExpectedRuntimeWorldGame(assetKey, expectedGameId, pendingGameId);
   if (pendingGameId) recoverPendingTurnCommit(pendingGameId);
 
   // Custom region/city geometry is scenario-scoped, and readRuntimeJsonAsset

@@ -1845,3 +1845,41 @@ test("web refuses pending runtime rate amendment intake on clean and dirty paths
   assert.equal(db.get("games").size, gameCount);
   assert.equal(db.get("scenarios").size, scenarioCount);
 });
+
+test("campaign-fenced World writes refuse stale, empty or ambiguous game identity inside the web queue", async () => {
+  await reset();
+  const a = await newGame("Original A");
+  const b = await newGame("Active B");
+  const priorA = structuredClone(db.get("games").get(a));
+  const priorB = structuredClone(db.get("games").get(b));
+  const putWorld = (query, body, key = "world") => store.handleRuntimeJson({
+    method: "PUT", segments: ["json", key], body, query: new URLSearchParams(query),
+  });
+  for (const query of [`expectedGameId=${a}`, "expectedGameId=", `expectedGameId=${b}&expectedGameId=${a}`]) {
+    const refused = await putWorld(query, { ...priorB.json.world, notes: "wrong target" });
+    assert.equal(refused.status, 400);
+    assert.match(await refused.text(), /campaign|game/i);
+    assert.deepEqual(db.get("games").get(b), priorB);
+  }
+  assert.equal((await putWorld(`expectedGameId=${b}`, [], "events")).status, 400);
+  assert.deepEqual(db.get("games").get(b), priorB);
+  const saved = await putWorld(`expectedGameId=${b}`, { ...priorB.json.world, notes: "correct target" });
+  assert.equal(saved.status, 200);
+  assert.equal(db.get("games").get(b).json.world.notes, "correct target");
+  assert.deepEqual(db.get("games").get(b).json.game, priorB.json.game);
+  assert.deepEqual(db.get("games").get(b).json.events, priorB.json.events);
+  assert.deepEqual(db.get("games").get(a), priorA);
+});
+
+test("a fenced Web World request cannot auto-create a replacement for a removed campaign", async () => {
+  await reset();
+  const reviewed = await newGame("Reviewed");
+  for (const game of (await library()).games) ok(await games("DELETE", game.id));
+  assert.equal(db.get("games").size, 0);
+  const refused = await store.handleRuntimeJson({
+    method: "PUT", segments: ["json", "world"], body: { notes: "stale" },
+    query: new URLSearchParams({ expectedGameId: reviewed }),
+  });
+  assert.equal(refused.status, 400);
+  assert.equal(db.get("games").size, 0);
+});

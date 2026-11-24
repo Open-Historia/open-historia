@@ -1182,13 +1182,22 @@ export const writeJson = async (
     // saved value was parsed from, so the store can tell a no-op write by
     // comparing texts rather than deep-comparing the whole document.
     normalized = false,
+    // Optional server-side fence for a queued single-document World mutation.
+    // Keep the request target separate from the canonical cache/event URL.
+    expectedGameId,
   } = {},
 ) => {
+  if (expectedGameId !== undefined && (url !== JSON_URLS.world
+    || typeof expectedGameId !== "string" || !expectedGameId || expectedGameId !== expectedGameId.trim())) {
+    throw new Error("Invalid expected game identity for a World write.");
+  }
+  const requestUrl = expectedGameId === undefined ? url
+    : `${url}${String(url).includes("?") ? "&" : "?"}expectedGameId=${encodeURIComponent(expectedGameId)}`;
   const stringifyStartedAt = perfNow();
   const payload = JSON.stringify(data, null, pretty ? 2 : 0);
   warnSlowJson("stringify", url, stringifyStartedAt, `${Math.round(payload.length / 1024)} KiB`);
   const startedAt = Date.now();
-  const response = await fetch(url, {
+  const response = await fetch(requestUrl, {
     body: payload,
     headers: echo ? JSON_HEADERS : { ...JSON_HEADERS, Prefer: "return=minimal" },
     method: "PUT",

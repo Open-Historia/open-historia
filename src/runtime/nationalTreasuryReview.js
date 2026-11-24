@@ -1,0 +1,121 @@
+/*! Open Historia - campaign-scoped Treasury rate review controller. AGPL-3.0-or-later. */
+import { JSON_URLS } from "./assets.js";
+import { getLibraryState } from "./library.js";
+import { readGameData, readWorldState, readEventsState, mutateWorldState } from "./gameState.js";
+import { isSharedMultiplayerSession } from "../multiplayer/client/sharedGameBridge.js";
+import { isSimulationBusy, enterSimulation, endSimulation } from "../Game/AI/simulationStatus.js";
+import { unseenEvents } from "./unseenEvents.js";
+import { buildOwnerAliasMap, createOwnerResolver, toCountryName } from "./ownerNames.js";
+import { isCanonicalGameDate, compareGameDates } from "./gameDates.js";
+import { projectFundingMode } from "./projectEngine.js";
+import { eligibleGovernmentSource } from "./recordedGovernmentSource.js";
+import {
+  CONFIRM_FUTURE_FISCAL_RATES,
+  previewTreasuryRateAmendment,
+  applyReviewedTreasuryRateAmendment,
+} from "./nationalTreasuryWorld.js";
+
+const fail = (message) => { throw new Error(`Treasury: ${message}`); };
+const currentScope = () => ({
+  campaignId: getLibraryState()?.activeGameId,
+  gameUrl: String(JSON_URLS.game || ""),
+});
+const matchesScope = (scope) => {
+  const current = currentScope();
+  return Boolean(scope?.campaignId && scope.gameUrl
+    && current.campaignId === scope.campaignId && current.gameUrl === scope.gameUrl
+    && !isSharedMultiplayerSession());
+};
+const assertScope = (scope) => {
+  if (!matchesScope(scope)) fail("review requires the same active single-player campaign");
+};
+const assertIdle = () => {
+  if (isSimulationBusy()) fail("finish the current simulation before reviewing fiscal rates");
+};
+const assertReady = (world) => {
+  if (world?.activeInteractive || unseenEvents.unseenFor(world).size) {
+    fail("finish revealing the turn or interactive scene before reviewing fiscal rates");
+  }
+  if (projectFundingMode(world) !== "gdp-proxy") fail("fiscal review requires a monetary campaign");
+};
+const sameGame = (first, last) => first.country === last.country
+  && first.round === last.round && first.gameDate === last.gameDate;
+
+export const captureTreasuryRateReview = async () => {
+  const scope = currentScope();
+  assertScope(scope);
+  assertIdle();
+  const first = await readGameData({ force: true });
+  const [world, events] = await Promise.all([
+    readWorldState({ force: true }), readEventsState({ force: true }),
+  ]);
+  const game = await readGameData({ force: true });
+  assertScope(scope);
+  assertIdle();
+  assertReady(world);
+  if (!sameGame(first, game)) fail("campaign clock changed; reopen the rate review");
+  const resolve = createOwnerResolver(buildOwnerAliasMap(world.polityOverrides));
+  const actor = resolve(toCountryName(game.country));
+  const treasury = world.nationalTreasury;
+  if (!actor || !isCanonicalGameDate(game.gameDate) || !treasury?.settlement
+    || !treasury.accounts.some((account) => account.owner === actor)) fail("no live sourced Treasury account for the current government");
+  const lastReceipt = treasury.settlement.receipts.at(-1);
+  if (lastReceipt ? lastReceipt.toDate !== game.gameDate
+    : treasury.accounts.some((account) => account.cashAsOfDate !== game.gameDate)) {
+    fail("current game date does not match the settled fiscal clock");
+  }
+  const used = new Set((treasury.settlement.rateAmendments ?? [])
+    .filter((entry) => entry.owner === actor).map((entry) => entry.sourceEventId));
+  const counts = new Map();
+  for (const event of events) counts.set(event.id, (counts.get(event.id) ?? 0) + 1);
+  return {
+    ...scope, game, world, actor,
+    events: events.filter((event) => counts.get(event.id) === 1 && !used.has(event.id)
+      && eligibleGovernmentSource(event, actor, resolve)
+      && isCanonicalGameDate(event.date) && compareGameDates(event.date, game.gameDate) <= 0),
+  };
+};
+
+// Pure candidate only; the captured source and clock are checked again in the
+// canonical write queue at confirmation. No automatic source-text parsing.
+export const previewCapturedTreasuryRateAmendment = (capture, command) => {
+  assertScope(capture);
+  assertIdle();
+  assertReady(capture.world);
+  return {
+    campaignId: capture.campaignId, gameUrl: capture.gameUrl,
+    review: previewTreasuryRateAmendment({
+      world: capture.world, game: capture.game, events: capture.events, command,
+    }),
+  };
+};
+
+// Only a reviewed candidate and an explicit human-facing approval token enter
+// the persistence path. The single-document store also fences the game ID so a
+// switch that occurs after the PUT leaves this page cannot retarget the write.
+export const commitTreasuryRateReview = async (ticket, approval) => {
+  if (approval !== CONFIRM_FUTURE_FISCAL_RATES) fail("explicit future fiscal rate review approval required");
+  const accepted = structuredClone(ticket);
+  assertScope(accepted);
+  assertIdle();
+  await enterSimulation();
+  try {
+    assertScope(accepted);
+    const saved = await mutateWorldState(async (world) => {
+      assertScope(accepted);
+      assertReady(world);
+      const [game, events] = await Promise.all([
+        readGameData({ force: true }), readEventsState({ force: true }),
+      ]);
+      assertScope(accepted);
+      assertReady(world);
+      return applyReviewedTreasuryRateAmendment({
+        world, game, events, review: accepted.review, approval,
+        shared: isSharedMultiplayerSession(), unseen: unseenEvents.unseenFor(world).size > 0,
+      });
+    }, { expectedGameId: accepted.campaignId });
+    return { campaignId: accepted.campaignId, world: saved, published: matchesScope(accepted) };
+  } finally {
+    endSimulation();
+  }
+};

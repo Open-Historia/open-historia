@@ -230,3 +230,117 @@ test("P1B: the actual queued client mutation persists through the isolated HTTP 
   assert.equal(parent.countryStats[country].customStats.gdp, 11_000_000_000);
   assert.equal(parent.countryStats[country].statSourceReconciliations, undefined);
 });
+
+test("a campaign-fenced World PUT cannot target another active game or rewrite other documents", async () => {
+  store.setActiveGame(originalId);
+  const priorA = await get("world");
+  store.setActiveGame(cloneId);
+  const priorB = await get("world"), gameB = await get("game"), eventsB = await get("events");
+  const guarded = (query, value, key = "world") => fetch(`${base}/api/runtime/json/${key}?${query}`, {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(value),
+  });
+  const wrong = await guarded(`expectedGameId=${originalId}`, { ...priorA, notes: "wrong target" });
+  assert.equal(wrong.status, 400);
+  assert.match(await wrong.text(), /campaign|game/i);
+  assert.deepEqual(await get("world"), priorB);
+  for (const query of ["expectedGameId=", `expectedGameId=${cloneId}&expectedGameId=${originalId}`]) {
+    assert.equal((await guarded(query, { ...priorB, notes: "invalid fence" })).status, 400);
+    assert.deepEqual(await get("world"), priorB);
+  }
+  assert.equal((await guarded(`expectedGameId=${cloneId}`, [], "events")).status, 400);
+  assert.deepEqual(await get("events"), eventsB);
+  const saved = await guarded(`expectedGameId=${cloneId}`, { ...priorB, notes: "correct target" });
+  assert.equal(saved.status, 200);
+  assert.equal((await get("world")).notes, "correct target");
+  assert.deepEqual(await get("game"), gameB);
+  assert.deepEqual(await get("events"), eventsB);
+  store.setActiveGame(originalId);
+  assert.deepEqual(await get("world"), priorA);
+});
+
+test("Treasury review uses the actual HTTP queue and target fence even if the store switches campaigns during PUT", async () => {
+  const { refreshLibraryCatalog } = await import("../src/runtime/library.js");
+  const { captureTreasuryRateReview, previewCapturedTreasuryRateAmendment, commitTreasuryRateReview } =
+    await import("../src/runtime/nationalTreasuryReview.js");
+  const { governmentSourceText } = await import("../src/runtime/recordedGovernmentSource.js");
+  const { CONFIRM_FUTURE_FISCAL_RATES } = await import("../src/runtime/nationalTreasuryWorld.js");
+  const { isSimulationBusy } = await import("../src/Game/AI/simulationStatus.js");
+  const fiscalA = "stats15-fiscal-a", fiscalB = "stats15-fiscal-b", date = "1912-01-01";
+  store.createGame({ id: fiscalA, name: "Fiscal Fixture A", scenarioId: "stats15-disposable-scenario", setActive: true });
+  const opening = normalizeWorldState({
+    projects: [], notes: "isolated treasury fixture",
+    nationalTreasury: {
+      version: 1, accountingUnit: "USD_2026_CENTS",
+      accounts: [{ owner: "France", cashAsOfDate: date, liquidCashMinor: 1000,
+        source: { kind: "scenario", id: "test:source" },
+        monthlyCashFlows: { revenueMinor: 101, ordinaryExpenditureMinor: 33 } }],
+      settlement: { version: 1, receipts: [] },
+    },
+  });
+  const event = { id: "fiscal-source", title: "Budget adopted", description: "France adopts a new ordinary fiscal plan.",
+    date, playerRelated: true, agency: { principal: "France" } };
+  assert.equal((await put("game", { ...(await get("game")), country: "France", startDate: date, gameDate: date, round: 1 })).status, 200);
+  assert.equal((await put("world", opening)).status, 200);
+  assert.equal((await put("events", [event])).status, 200);
+  const priorA = await get("world"), gameA = await get("game"), eventsA = await get("events");
+  store.createGame({ id: fiscalB, name: "Fiscal Fixture B", seedGameId: fiscalA, setActive: true });
+  const priorB = await get("world");
+  store.setActiveGame(fiscalA);
+
+  const nativeFetch = globalThis.fetch;
+  let switchOnPut = false, requests = [];
+  globalThis.fetch = (request, options) => {
+    const url = typeof request === "string" && request.startsWith("/") ? new URL(request, base).href : request;
+    if (typeof url === "string" && url.startsWith(base + "/api/runtime/json/world")
+      && options?.method === "PUT") {
+      requests.push(new URL(url).searchParams.get("expectedGameId"));
+      if (switchOnPut) { switchOnPut = false; store.setActiveGame(fiscalB); }
+    }
+    return nativeFetch(url, options);
+  };
+  try {
+    await refreshLibraryCatalog({ force: true });
+    const captured = await captureTreasuryRateReview();
+    assert.equal(captured.campaignId, fiscalA);
+    assert.equal(captured.events.length, 1);
+    const source = captured.events[0];
+    const ticket = previewCapturedTreasuryRateAmendment(captured, {
+      sourceId: source.id, expectedSource: governmentSourceText(source), effectiveDate: "1912-01-12",
+      monthlyCashFlows: { revenueMinor: 203, ordinaryExpenditureMinor: 61 },
+    });
+    switchOnPut = true;
+    await assert.rejects(commitTreasuryRateReview(ticket, CONFIRM_FUTURE_FISCAL_RATES), /HTTP 400/);
+    assert.equal(isSimulationBusy(), false);
+    assert.deepEqual(await get("world"), priorB);
+    store.setActiveGame(fiscalA);
+    assert.deepEqual(await get("world"), priorA);
+    const result = await commitTreasuryRateReview(ticket, CONFIRM_FUTURE_FISCAL_RATES);
+    assert.equal(result.published, true);
+    assert.deepEqual(requests, [fiscalA, fiscalA]);
+    const saved = await get("world");
+    assert.deepEqual(saved.nationalTreasury.settlement.rateAmendments, [ticket.review.entry]);
+    assert.deepEqual(saved.nationalTreasury.accounts, priorA.nationalTreasury.accounts);
+    assert.deepEqual(await get("game"), gameA);
+    assert.deepEqual(await get("events"), eventsA);
+    store.setActiveGame(fiscalB);
+    assert.deepEqual(await get("world"), priorB);
+  } finally {
+    setRuntimeAssetEndpoints({ token: "" });
+    globalThis.fetch = nativeFetch;
+    store.setActiveGame(originalId);
+  }
+});
+
+test("a fenced World request never auto-creates a game after the reviewed campaign was removed", async () => {
+  // All catalog games in this process belong exclusively to the disposable
+  // OH_DATA_DIR set at the top of this test file.
+  for (const fixture of store.getGameCatalog().games) store.deleteGame(fixture.id);
+  const empty = store.getGameCatalog();
+  assert.equal(empty.games.length, 0);
+  assert.ok(!empty.activeGameId);
+  const refused = await fetch(`${base}/api/runtime/json/world?expectedGameId=${cloneId}`, {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ notes: "stale" }),
+  });
+  assert.equal(refused.status, 400);
+  assert.equal(store.getGameCatalog().games.length, 0);
+});

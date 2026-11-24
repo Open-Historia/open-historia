@@ -1327,7 +1327,9 @@ app.put("/api/runtime/json/:assetKey", oneWriter((req) => theOpenGame(req.params
     // record back. The rollback archive asks for this — reading it back and
     // sending all of it every turn cost this process and the page a copy each.
     const minimal = /\breturn=minimal\b/i.test(String(req.get("prefer") ?? ""));
-    const asset = writeRuntimeJsonAsset(req.params.assetKey, req.body, { readBack: !minimal });
+    const asset = writeRuntimeJsonAsset(req.params.assetKey, req.body, {
+      readBack: !minimal, expectedGameId: req.query.expectedGameId,
+    });
     res.setHeader("Cache-Control", "no-store");
     if (minimal) {
       res.setHeader("Preference-Applied", "return=minimal");
