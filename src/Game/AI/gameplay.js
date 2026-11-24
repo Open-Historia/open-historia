@@ -38,7 +38,7 @@ import { MILITARY_CHANGE_RULE, describeMilitaryStanding } from "../../runtime/mi
 import { warSettingsOf } from "../../runtime/warSettings.js";
 import { conflictSheetTargets, hasConflictStatsBackend, missingConflictBackendPatch, readableFigure, statsBackendOf, statsBackendPatch, statsBackendTurnRule } from "../../runtime/statsBackend.js";
 import { CONFLICT_BACKENDS_MOST, conflictBackendsRequest, readConflictBackends } from "./conflictBackends.js";
-import { compactStatSheet, describeStatsRefreshEvidence, deviceStorage, lastStatsRefreshDate, pickStatsRefreshCountries, readStatsRefreshMonths, readStatsRefreshUpdates, rememberStatsRefreshDate, readStandardManualAssessment, readStandardStatsRefresh, selectStatsRefreshEvidence, statsRefreshRequest, statsRefreshRunDue } from "./statsRefresh.js";
+import { STATS_REFRESH_EVIDENCE_MOST, compactStatSheet, describeStatsRefreshEvidence, deviceStorage, lastStatsRefreshDate, pickStatsRefreshCountries, readStatsRefreshMonths, readStatsRefreshUpdates, rememberStatsRefreshDate, readStandardManualAssessment, readStandardStatsRefresh, selectStatsRefreshEvidence, statsRefreshRequest, statsRefreshRunDue } from "./statsRefresh.js";
 import { MILITARY_BATCH_MOST, militaryRatingRequest, militaryTargets, nextRatingBatch, ratedFigures, ratedScaleOf, readMilitaryRatings, waitForRating, wantsRating } from "./militaryRating.js";
 import { peopleFor } from "../../runtime/militaryPower.js";
 import { populationFigureOf } from "../../runtime/populationFigure.js";
@@ -222,7 +222,7 @@ import { isChatVisibleTo, withoutPlayerParticipant } from "./chatVisibility.js";
 import { SIMULATION_AUDIENCE, audienceSeesReport, audienceStoleReport, viewerAudience } from "./audience.js";
 import { buildTargetDossierKernel, buildTargetStatsTerritorialBasisKernel } from "./countryStatsWorkerKernel.js";
 import { buildTargetLedgerLines } from "./targetDossier.js";
-import { buildCustomStatContinuity, customStatRefreshDecision, describeFreshCustomStatEvidence } from "./customStatContinuity.js";
+import { acceptedCustomStatContinuity, buildCustomStatContinuity, customStatRefreshDecision, describeFreshCustomStatEvidence, selectFreshCustomStatEvidence } from "./customStatContinuity.js";
 import {
   standardStatsMutationError,
   standardStatsPreviousSummary,
@@ -14595,7 +14595,8 @@ export const refreshStaleStatSheets = ({ reason = "after a time skip" } = {}) =>
         });
         const assessment = buildCustomStatsAssessment({ previous, definition, decision, fundingMode: projectFundingMode(world) });
         fresh = assessment.needsStats ? Math.max(1, evidence.newEventCount) : 0;
-        looked.set(name, { previous, evidence, assessment });
+        const shown = selectFreshCustomStatEvidence(evidence.freshEvents, { most: STATS_REFRESH_EVIDENCE_MOST });
+        looked.set(name, { previous, evidence, assessment, shown, decision });
       } else {
         if (!isCompleteCountryStatSheet(previous) || previous.continuity?.progressionBlocked === true) continue;
         const economic = buildTargetEconomicEvidence({ bundle, statCode: name, previous, normalizedWorld: world });
@@ -14638,7 +14639,7 @@ export const refreshStaleStatSheets = ({ reason = "after a time skip" } = {}) =>
             : compactStatSheet(finalizeCountryStatSheet(previous), rows),
           backend: definition.custom ? assessment.previousBackend : null,
           ...(assessment ? { assessment } : {}),
-          evidence: describeStatsRefreshEvidence(definition.custom ? evidence.freshEvents : shown),
+          evidence: definition.custom ? describeFreshCustomStatEvidence(shown) : describeStatsRefreshEvidence(shown),
         };
       }),
     });
@@ -14662,7 +14663,7 @@ export const refreshStaleStatSheets = ({ reason = "after a time skip" } = {}) =>
           || normalizeString(latest.game?.gameDate || latest.game?.startDate) !== currentDate) return null;
       const latestWorld = normalizeWorldState(latest.world);
       for (const { name, update } of read) {
-        const { previous, shown, evidence, assessment } = looked.get(name);
+        const { previous, shown, evidence, assessment, decision } = looked.get(name);
         // A sheet refreshed meanwhile (its own Refresh) stands.
         const now = normalizeCountryStatSheet(latestWorld.countryStats?.[name]);
         if (JSON.stringify(now ?? null) !== JSON.stringify(previous ?? null)) continue;
@@ -14670,7 +14671,9 @@ export const refreshStaleStatSheets = ({ reason = "after a time skip" } = {}) =>
         let continuity = null;
         let assessmentPatch;
         if (definition.custom) {
-          if (customStatEvidenceOf({ bundle: latest, world: latestWorld, statCode: name, previous: now, currentDate }).fingerprint !== evidence.fingerprint) continue;
+          const liveEvidence = customStatEvidenceOf({ bundle: latest, world: latestWorld, statCode: name, previous: now, currentDate });
+          if (liveEvidence.fingerprint !== evidence.fingerprint
+              || JSON.stringify(selectFreshCustomStatEvidence(liveEvidence.freshEvents, { most: STATS_REFRESH_EVIDENCE_MOST })) !== JSON.stringify(shown)) continue;
           const candidate = { ...update };
           delete candidate.country;
           delete candidate.name;
@@ -14682,7 +14685,7 @@ export const refreshStaleStatSheets = ({ reason = "after a time skip" } = {}) =>
             logDebugEvent("turn", `Background Stats refresh for ${name} withheld an invalid assessment: ${reading.error}`);
             continue;
           }
-          continuity = { assessedDate: currentDate, assessedRound: round, customStatFingerprint: evidence.fingerprint, customStatEvidenceIds: evidence.evidenceIds, ...customNativeAssessmentContinuity(assessment, previous) };
+          continuity = { assessedDate: currentDate, assessedRound: round, ...acceptedCustomStatContinuity(evidence, shown, { prior: previous?.continuity, reason: decision.reason }), ...customNativeAssessmentContinuity(assessment, previous) };
           assessmentPatch = reading.patch;
           sheet = mergeCountryStatPatch(previous, assessmentPatch, { continuity });
           if (!isCompleteCustomCountryStatSheet(sheet, keys) || !hasConflictStatsBackend(sheet, projectFundingMode(latestWorld))) continue;
@@ -14984,11 +14987,12 @@ const generateScenarioCustomStatSheet = async ({
     hardAudit: forceReassess,
   });
   const assessment = buildCustomStatsAssessment({ previous, definition, decision, fundingMode: projectFundingMode(worldAtStart) });
+  const includesNewEvidence = decision.regenerate && (Object.keys(previousValues).length || Object.keys(assessment.previousBackend).length);
+  const shown = includesNewEvidence ? selectFreshCustomStatEvidence(evidence.freshEvents) : [];
   const continuity = {
     assessedDate: currentDate,
     assessedRound: currentRound,
-    customStatFingerprint: evidence.fingerprint,
-    customStatEvidenceIds: evidence.evidenceIds,
+    ...acceptedCustomStatContinuity(evidence, shown, { prior: previous?.continuity, reason: decision.reason }),
   };
 
   if (!assessment.needsStats && !rateIntelligence) {
@@ -15037,7 +15041,7 @@ ${JSON.stringify(previousValues)}`
         : "No previous custom Stats baseline exists; establish scenario-appropriate initial values from the supplied canon.",
       decision.regenerate && (Object.keys(previousValues).length || Object.keys(assessment.previousBackend).length)
         ? `NEW EVIDENCE SINCE THE LAST ASSESSMENT:
-${describeFreshCustomStatEvidence(evidence.freshEvents)}
+${describeFreshCustomStatEvidence(shown)}
 
 Reassess existing values only as a response to newly changed canonical evidence. Historical crises already incorporated in the previous sheet are NOT new events. Preserve any index for which no relevant new evidence justifies a difference. Changes can be positive or negative; do not assume ongoing decline.`
         : "",
@@ -15066,10 +15070,12 @@ Reassess existing values only as a response to newly changed canonical evidence.
 
   return statsWrite(campaign, signal, { inOrder: "stat-sheet" }, async ({ inEntry, fence }) => {
     const live = await readGameStateBundle({ force: true });
+    const liveEvidence = customStatEvidenceOf({ bundle: live, world: live.world, statCode, previous, currentDate });
     if (normalizeString(live.game?.gameDate || live.game?.startDate) !== currentDate
         || Math.max(0, Math.trunc(Number(live.game?.round) || 0)) !== currentRound
         || JSON.stringify(normalizeCountryStatSheet(live.world?.countryStats?.[statCode]) ?? null) !== JSON.stringify(previous ?? null)
-        || customStatEvidenceOf({ bundle: live, world: live.world, statCode, previous, currentDate }).fingerprint !== evidence.fingerprint) {
+        || liveEvidence.fingerprint !== evidence.fingerprint
+        || (includesNewEvidence && JSON.stringify(selectFreshCustomStatEvidence(liveEvidence.freshEvents)) !== JSON.stringify(shown))) {
       throw new Error("The campaign statistics changed while the assessment was running. No stale figures were written.");
     }
     return persistStatSheet({ code: statCode, sheet, assessmentPatch: reading.patch, expectedPrevious: previous ?? null, continuity, date: currentDate, round: currentRound, signal, source: "scenario-custom-stats", inEntry, fence });

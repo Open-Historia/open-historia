@@ -6,6 +6,20 @@ const array = (value) => Array.isArray(value) ? value : [];
 const MAX_EVIDENCE_IDS = 96;
 const MAX_NEW_EVIDENCE = 12;
 
+// Retain every accepted ID still in the bounded live window before evicting
+// compacted or older IDs. Preserve the v1 order for ordinary chronological
+// history so existing fingerprints remain compatible.
+const retainEvidenceIds = (ids, trackedIds) => {
+  const unique = [...new Set(ids)];
+  if (unique.length <= MAX_EVIDENCE_IDS) return unique;
+  const tracked = new Set(trackedIds);
+  let remove = unique.length - MAX_EVIDENCE_IDS;
+  return unique.filter(id => {
+    if (remove > 0 && !tracked.has(id)) { remove--; return false; }
+    return true;
+  }).slice(-MAX_EVIDENCE_IDS);
+};
+
 const hash = (value) => {
   let n = 2166136261;
   for (const ch of String(value)) {
@@ -28,19 +42,48 @@ export const buildCustomStatContinuity = ({
     if (!concernsTarget(event)) continue;
     eligible.push(event);
   }
-  const tracked = eligible.slice(-MAX_EVIDENCE_IDS);
+  const tracked = [...new Map(eligible.map(event => [clean(event.id), event])).values()].slice(-MAX_EVIDENCE_IDS);
+  const trackedIds = tracked.map(event => clean(event.id));
   const priorIds = array(prior?.customStatEvidenceIds).map(clean).filter(Boolean);
   const before = new Set(priorIds);
   const newEvents = tracked.filter((event) => !before.has(clean(event.id)));
   // Consolidation removes old individual events from the live events list.
   // Never mistake that compaction for a reversal of country conditions.
-  const ids = [...new Set([...priorIds, ...tracked.map((event) => clean(event.id))])].slice(-MAX_EVIDENCE_IDS);
+  const ids = retainEvidenceIds([...priorIds, ...trackedIds], trackedIds);
   const fingerprint = `custom-stats-v1-${hash(JSON.stringify({ ids, state: currentState }))}`;
   return {
     fingerprint,
     evidenceIds: ids,
-    freshEvents: newEvents.slice(-MAX_NEW_EVIDENCE),
+    // Drain bounded pending evidence oldest first, rather than starving an earlier event.
+    freshEvents: newEvents.slice(0, MAX_NEW_EVIDENCE),
+    priorEvidenceIds: priorIds,
+    trackedIds,
+    currentState,
     newEventCount: newEvents.length,
+  };
+};
+
+// An accepted incremental assessment consumes only the native-selected events
+// actually sent. Its fingerprint still uses the old v1 hash shape; untouched
+// prior saves need no migration. First baseline establishment is different:
+// the current canon is its anchor, not a historical sequence to replay.
+export const acceptedCustomStatContinuity = (evidence, shown, { prior = null, reason = "" } = {}) => {
+  if (!clean(prior?.customStatFingerprint)) return {
+    customStatFingerprint: evidence.fingerprint,
+    customStatEvidenceIds: evidence.evidenceIds,
+  };
+  // Repairing missing independent readings is not a reassessment of already
+  // established values. Keep pending evidence available for a later assessment.
+  if (reason === "incomplete-baseline") return {
+    customStatFingerprint: prior.customStatFingerprint,
+    customStatEvidenceIds: array(prior.customStatEvidenceIds),
+  };
+  const allowed = new Set(array(evidence.freshEvents).map(event => clean(event.id)));
+  const accepted = array(shown).map(event => clean(event?.id)).filter(id => allowed.has(id));
+  const ids = retainEvidenceIds([...evidence.priorEvidenceIds, ...accepted], evidence.trackedIds);
+  return {
+    customStatFingerprint: "custom-stats-v1-" + hash(JSON.stringify({ ids, state: evidence.currentState })),
+    customStatEvidenceIds: ids,
   };
 };
 
@@ -58,20 +101,26 @@ export const customStatRefreshDecision = ({
     return { regenerate: true, reason: "incomplete-baseline" };
   }
   if (!clean(prior?.customStatFingerprint)) return { regenerate: false, migrate: true, reason: "legacy-baseline" };
-  if (prior.customStatFingerprint === current?.fingerprint) {
+  if (!current?.newEventCount && prior.customStatFingerprint === current?.fingerprint) {
     return { regenerate: false, migrate: false, reason: "unchanged-canonical-evidence" };
   }
   return { regenerate: true, reason: "changed-canonical-evidence" };
 };
 
-export const describeFreshCustomStatEvidence = (events, { maxChars = 4400 } = {}) => {
+// Even a very long title must not starve all later pending events. An
+// individual line always fits the minimum supported 500-character budget.
+const evidenceLine = event => ("- [" + clean(event?.id) + "] " + clean(event?.date) + ": " + clean(event?.title).slice(0, 160) + " — " + clean(event?.description).slice(0, 360)).slice(0, 499);
+export const selectFreshCustomStatEvidence = (events, { maxChars = 4400, most = MAX_NEW_EVIDENCE } = {}) => {
   let remaining = Math.max(500, maxChars);
   const out = [];
-  for (const event of array(events)) {
-    const text = `- [${clean(event?.id)}] ${clean(event?.date)}: ${clean(event?.title)} — ${clean(event?.description).slice(0, 360)}`;
+  for (const event of array(events).slice(0, most)) {
+    const text = evidenceLine(event);
     if (text.length + 1 > remaining) break;
-    out.push(text);
+    out.push(event);
     remaining -= text.length + 1;
   }
-  return out.join("\n") || "No new event text in this bounded window; evaluate only the newly changed canonical state.";
+  return out;
 };
+
+export const describeFreshCustomStatEvidence = (events, options = {}) =>
+  selectFreshCustomStatEvidence(events, options).map(evidenceLine).join("\n") || "No new event text in this bounded window; evaluate only the newly changed canonical state.";
