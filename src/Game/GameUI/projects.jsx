@@ -53,7 +53,8 @@ import {
 import { ProjectFinancePanel } from "./projectFinance.jsx";
 import { nationalTreasuryView, formatTreasuryMinor } from "../../runtime/nationalTreasuryView.js";
 import { projectFinanceSnapshot } from "../../runtime/projectFinance.js";
-import { projectOwnerOf, DAYS_PER_MONTH, dailyCostOf, estimateProjectFinish, hasSettledProjectTreasury, ownerMeans, statMeasure, projectOpsContainPlan } from "../../runtime/projectEngine.js";
+import { projectOwnerOf, DAYS_PER_MONTH, dailyCostOf, estimateProjectFinish, hasSettledProjectTreasury, ownerMeans, statMeasure, projectOpsContainPlan, projectCustomContractOf } from "../../runtime/projectEngine.js";
+import { actualProjectStatBenefitChange } from "../../runtime/projectBenefitReceipts.js";
 import { loadStatSheetDefinition } from "../../runtime/statsSheet.js";
 import { DEFAULT_STAT_INDEX_ROWS } from "../../runtime/statIndexDefinitions.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
@@ -301,20 +302,20 @@ const statLabel = (path, statDefinition) => {
   return key || path;
 };
 const signed = (value) => `${value > 0 ? "+" : ""}${value}`;
-const changeText = (effect) => {
+const changeText = (effect, customContract = null) => {
   const measure = statMeasure(effect.stat);
   if (measure === "percentGdp" || measure === "percentPopulation") return `${signed(effect.change)}%`;
-  if (measure === "rate" || measure === "debt") return uiString("{{change}} pts", { change: signed(effect.change) });
+  if (measure === "rate" || measure === "debt" || customContract?.kind === "percentage") return uiString("{{change}} pts", { change: signed(effect.change) });
   return signed(effect.change);
 };
 
 // One effect as the card says it.
-const describeEffectForPlayer = (effect, owner, statDefinition) => {
+const describeEffectForPlayer = (effect, owner, statDefinition, customContract = null) => {
   if (!effect) return "";
   if (effect.type === "stat") {
     return effect.country && effect.country !== owner
-      ? uiString("{{country}}: {{stat}} {{change}}", { country: effect.country, stat: statLabel(effect.stat, statDefinition), change: changeText(effect) })
-      : `${statLabel(effect.stat, statDefinition)} ${changeText(effect)}`;
+      ? uiString("{{country}}: {{stat}} {{change}}", { country: effect.country, stat: statLabel(effect.stat, statDefinition), change: changeText(effect, customContract) })
+      : `${statLabel(effect.stat, statDefinition)} ${changeText(effect, customContract)}`;
   }
   if (effect.type === "relation") return uiString("Relations with {{country}} {{change}}", { country: effect.country, change: signed(effect.change) });
   if (effect.type === "structure") return uiString("Builds {{name}}", { name: effect.name });
@@ -426,10 +427,11 @@ const FundingSwitch = ({ busy, onSelect, value }) => (
 
 // costShown: the card says the cost already (at the project's own funding), so
 // the plan's is left out.
-const PlanFacts = ({ plan, owner, costShown = false, displayCurrency, statDefinition }) => {
+const PlanFacts = ({ plan, owner, costShown = false, displayCurrency, statDefinition, settled = false }) => {
   if (!plan) return null;
-  const effects = (plan.effects ?? []).map((effect) => describeEffectForPlayer(effect, owner, statDefinition)).filter(Boolean);
-  const yields = (plan.yields ?? []).map((effect) => describeEffectForPlayer(effect, owner, statDefinition)).filter(Boolean);
+  const describe = effect => describeEffectForPlayer(effect, owner, statDefinition, projectCustomContractOf(plan, effect.stat));
+  const effects = (plan.effects ?? []).map(describe).filter(Boolean);
+  const yields = (plan.yields ?? []).map(describe).filter(Boolean);
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem", marginTop: "0.5rem" }}>
       <div style={{ display: "flex", flexWrap: "wrap", gap: "0.8rem", fontSize: "0.72rem", color: "rgba(255,255,255,0.8)" }}>
@@ -439,7 +441,7 @@ const PlanFacts = ({ plan, owner, costShown = false, displayCurrency, statDefini
       </div>
       {effects.length > 0 && (
         <div style={{ fontSize: "0.7rem", color: "rgba(255,255,255,0.72)" }}>
-          <span style={smallLabel}>{uiString("When done")}</span>
+          <span style={smallLabel}>{settled ? uiString("Planned") : uiString("When done")}</span>
           <div data-no-translate style={{ marginTop: "0.15rem" }}>{effects.join(" · ")}</div>
         </div>
       )}
@@ -451,6 +453,32 @@ const PlanFacts = ({ plan, owner, costShown = false, displayCurrency, statDefini
       )}
     </div>
   );
+};
+
+// A result is a simple read-only line in the existing details. Show the
+// completion and latest monthly statistical results, not a second ledger UI.
+const BenefitResults = ({ project, owner, statDefinition }) => {
+  const receipts = project.benefitReceipts;
+  const records = [receipts?.completion, receipts?.yields?.at(-1)].filter(Boolean);
+  if (!records.length) return null;
+  const describe = row => {
+    const actual = actualProjectStatBenefitChange(row);
+    // Remove floating-point noise from accepted deltas, not the receipt itself.
+    const change = actual === null ? uiString("Not assessed")
+      : row.pending ? uiString("Pending")
+      : changeText({ stat: row.stat, change: Number(actual.toFixed(4)) || Number(actual.toPrecision(4)) },
+        projectCustomContractOf(project.plan, row.stat));
+    const stat = statLabel(row.stat, statDefinition);
+    return row.country !== owner
+      ? uiString("{{country}}: {{stat}} {{change}}", { country: row.country, stat, change })
+      : `${stat} ${change}`;
+  };
+  return records.map(record => (
+    <div key={record.sequence ?? "completion"} style={{ fontSize: "0.7rem", color: "var(--oh-ui-text, rgba(255,255,255,0.8))", marginTop: "0.5rem" }}>
+      <span style={smallLabel}>{uiString("Applied:")} {readableDate(record.date)}</span>
+      <div data-no-translate style={{ marginTop: "0.15rem" }}>{record.rows.map(describe).join(" \u00b7 ")}</div>
+    </div>
+  ));
 };
 
 const Milestones = ({ plan }) => {
@@ -613,7 +641,8 @@ const ProjectCard = memo(({ project, fundingMode, displayCurrency, statDefinitio
         </div>
       )}
 
-      {detailsOpen && project.plan && <PlanFacts costShown displayCurrency={displayCurrency} statDefinition={statDefinition} owner={ownerKey} plan={project.plan} />}
+      {detailsOpen && project.plan && <PlanFacts costShown displayCurrency={displayCurrency} statDefinition={statDefinition} owner={ownerKey} plan={project.plan} settled={Boolean(project.effectsAppliedAt)} />}
+      {detailsOpen && mine && <BenefitResults project={project} owner={ownerKey} statDefinition={statDefinition} />}
       {detailsOpen && project.plan && <Milestones plan={project.plan} />}
 
       {project.lastUpdate && (

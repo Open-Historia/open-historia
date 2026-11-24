@@ -48,6 +48,8 @@ import {
   mergeTickedBoard,
   normalizeAdjustment,
   normalizeProjectPlan,
+  projectCustomContractOf,
+  quantizeProjectCustomAmount,
   projectFundingMode,
   resolveFunding,
   roundProgress,
@@ -56,6 +58,7 @@ import {
   statValueOf,
   tickProjects,
 } from "./projectEngine.js";
+import { actualProjectStatBenefitChange, normalizeProjectBenefitReceipts, projectBenefitReceiptPatch } from "./projectBenefitReceipts.js";
 import { dedupeEventLog, eventCanonicalKey } from "./eventDedup.js";
 import { normalizeEventTags } from "./eventTags.js";
 import { normalizeEventPlaces } from "./eventPlaces.js";
@@ -2065,7 +2068,7 @@ const legacyProjectSeed = (entry, ownerScope = "") => JSON.stringify([
 const legacyProjectId = (entry, index = 0, ownerScope = "") =>
   `legacy-project-${nameId(`legacy-project|${legacyProjectSeed(entry, ownerScope)}|${index}`, () => "")}`;
 
-export const normalizeProjectEntry = (entry, index = 0, { ownerScope = "" } = {}) => {
+export const normalizeProjectEntry = (entry, index = 0, { ownerScope = "", proposalPlan = false } = {}) => {
   if (!entry || typeof entry !== "object") return null;
 
   // The name IS the identity here, exactly as it is for markers and polities: it
@@ -2090,7 +2093,7 @@ export const normalizeProjectEntry = (entry, index = 0, { ownerScope = "" } = {}
   // The plan. An entry from before the engine has none, and is given one that
   // takes up where it stood (projectEngine.js legacyPlanFor). Only an entry
   // opened as "planning" waits for one.
-  let plan = normalizeProjectPlan(entry.plan);
+  let plan = normalizeProjectPlan(entry.plan, { proposal: proposalPlan });
   // (Another country's entry from before the engine was on the player's board
   // because their services had learned of it: it stays known.)
   const fromBefore = !plan && status !== "planning";
@@ -2182,6 +2185,11 @@ export const normalizeProjectEntry = (entry, index = 0, { ownerScope = "" } = {}
     // The one-way latch that makes a completion's effects land exactly ONCE
     // (applyProjectOutcomesToWorld): the date they were applied.
     effectsAppliedAt: normalizeOptionalString(entry.effectsAppliedAt),
+    ...(Object.hasOwn(entry, "benefitReceipts") ? {
+      benefitReceipts: normalizeProjectBenefitReceipts(entry.benefitReceipts, {
+        completionDate: normalizeOptionalString(entry.effectsAppliedAt), yieldSettlement: entry.yieldSettlement,
+      }),
+    } : {}),
     lastUpdate: normalizeTextLike(entry.lastUpdate),
     // A project from before the engine whose completion changes the map or a
     // polity (normalizeProjectOnComplete); null for the great majority.
@@ -2423,7 +2431,7 @@ const normalizeProjectOp = (entry) => {
     const given = Object.fromEntries(["id", "priority", ...Object.values(PROJECT_FIELD_ALIASES).flat()]
       .filter((key) => source[key] !== undefined)
       .map((key) => [key, source[key]]));
-    const planned = normalizeProjectPlan(source.plan);
+    const planned = normalizeProjectPlan(source.plan, { proposal: true });
     const project = normalizeProjectEntry({
       ...given,
       progress: 0,
@@ -2433,7 +2441,7 @@ const normalizeProjectOp = (entry) => {
       spent: 0,
       // When it should be done is the engine's to say, from its plan.
       targetDate: "",
-    }, 0);
+    }, 0, { proposalPlan: true });
     if (!project) return null;
     // Re-normalizing an op that has already been through here (events.json is
     // replayed by the staged reveal) must not widen the field list to everything.
@@ -2655,7 +2663,7 @@ export const applyProjectOps = (projects, ops, ctx = {}) => {
       }
       // A plan, for an entry still waiting for one.
       if (current.status === "planning" && patch.plan && typeof patch.plan === "object") {
-        const planned = normalizeProjectPlan(patch.plan);
+        const planned = normalizeProjectPlan(patch.plan, { proposal: true });
         if (planned) Object.assign(merged, withPlan({ ...merged, plan: planned }), { status: "active", startedAt: current.startedAt || date });
       }
       const normalized = renormalize(merged, index);
@@ -6765,14 +6773,21 @@ export const statEffectPatch = (sheet, effect, scale, share = 1, benefitVersion)
 
 // Native patch shaping with the magnitude already authorized by the caller.
 // Recurring carry is not a second monthly entitlement.
-const statPatchForEarnedChange = (sheet, effect, change) => {
+const statPatchForEarnedChange = (sheet, effect, change, customContract = null) => {
   const measure = statMeasure(effect.stat);
   const current = statValueOf(sheet, effect.stat);
   if (!measure || !Number.isFinite(current) || !Number.isFinite(change) || !change) return null;
   const [head, key] = effect.stat.split(".");
   const percent = measure === "percentGdp" || measure === "percentPopulation";
   let value = percent ? current * (1 + change / 100) : current + change;
-  if (measure === "points" || (measure === "custom" && current >= 0 && current <= 100)) value = Math.max(0, Math.min(100, value));
+  if (customContract && measure === "custom") {
+    value = Number(Math.max(customContract.minimum, Math.min(customContract.maximum, value)).toFixed(customContract.decimals));
+    // A malformed/out-of-range old reading is not permission to repair it by
+    // awarding more than the approved benefit or moving the opposite way.
+    const actual = value - current;
+    const tolerance = Math.max(1e-12, Number.EPSILON * Math.max(Math.abs(current), Math.abs(value)) * 2);
+    if (Math.sign(actual) !== Math.sign(change) || Math.abs(actual) > Math.abs(change) + tolerance) return null;
+  } else if (measure === "points" || (measure === "custom" && current >= 0 && current <= 100)) value = Math.max(0, Math.min(100, value));
   if (measure === "rate" && key === "unemployment") value = Math.max(0, Math.min(100, value));
   if (measure === "debt") value = Math.max(0, value);
   if (measure === "percentPopulation") value = Math.round(value);
@@ -6840,25 +6855,30 @@ const applyProjectOutcomeBatch = (nextWorld, projectBoard, outcomes, {
   };
   const relationOf = (a, b) => nextWorld.relations.findIndex((entry) => (samePolityName(entry.a, a) && samePolityName(entry.b, b)) || (samePolityName(entry.a, b) && samePolityName(entry.b, a)));
 
-  const applyStat = (owner, effect, scale, share, benefitVersion, earned = null) => {
+  const applyStat = (owner, effect, {
+    scale, share = 1, benefitVersion, earned = null, customContract = null,
+    requestedChange = effect.change * share, pending = false,
+  }) => {
     const country = resolveOwner(effect.country || owner) || effect.country || owner;
     const sheetKey = Object.keys(nextWorld.countryStats ?? {}).find((name) => samePolityName(name, country));
-    if (!sheetKey) return 0;
-    const before = statValueOf(nextWorld.countryStats[sheetKey], effect.stat);
-    const result = earned === null
-      ? statEffectPatch(nextWorld.countryStats[sheetKey], effect, scale, share, benefitVersion)
-      : statPatchForEarnedChange(nextWorld.countryStats[sheetKey], effect, earned);
-    if (!result) return 0;
+    const before = statValueOf(sheetKey ? nextWorld.countryStats[sheetKey] : null, effect.stat);
+    const receipt = { stat: effect.stat, country: sheetKey || country, requestedChange,
+      before: Number.isFinite(before) ? before : null, after: Number.isFinite(before) ? before : null, pending: false };
+    if (!Number.isFinite(before)) return receipt;
+    // Newly admitted typed custom terms were already bounded and priced at
+    // approval. Later changes to the target's value are not a second pricing
+    // gate. Only the authored range/precision and paid entitlement limit release.
+    const result = customContract
+      ? statPatchForEarnedChange(nextWorld.countryStats[sheetKey], effect, earned ?? effect.change * share, customContract)
+      : earned === null
+        ? statEffectPatch(nextWorld.countryStats[sheetKey], effect, scale, share, benefitVersion)
+        : statPatchForEarnedChange(nextWorld.countryStats[sheetKey], effect, earned);
+    if (!result) return { ...receipt, pending };
     const accepted = applyCountryStatPatchToWorld(nextWorld, sheetKey, result.patch);
     const after = statValueOf(accepted, effect.stat);
-    // The native writer can round, saturate or otherwise constrain a proposed
-    // patch. Report the actual accepted movement, not the requested amount.
-    if (!Number.isFinite(before) || !Number.isFinite(after) || before === after) return 0;
-    const measure = statMeasure(effect.stat);
-    if (measure === "percentGdp" || measure === "percentPopulation") {
-      return before > 0 ? ((after - before) / before) * 100 : 0;
-    }
-    return after - before;
+    if (!Number.isFinite(after)) throw new Error("Project benefit target disappeared during native settlement.");
+    // Preserve actual readings, including a saturated or rounded no-op.
+    return { ...receipt, after, pending: pending && before === after };
   };
   const applyRelation = (owner, effect, scale, share, earned = null, effectiveDate = date) => {
     const other = resolveOwner(effect.country) || effect.country;
@@ -6926,26 +6946,36 @@ const applyProjectOutcomeBatch = (nextWorld, projectBoard, outcomes, {
       if (carry.some(row => !targets.some(target => target.stat === row.stat && samePolityName(target.country, row.country)))) {
         throw new Error("Project yield carry no longer identifies an approved target.");
       }
+      const benefitRows = [];
       for (const effect of targets.filter(includesEffect)) {
         const sheetKey = Object.keys(nextWorld.countryStats ?? {}).find(name => samePolityName(name, effect.country));
         const sheet = sheetKey ? nextWorld.countryStats[sheetKey] : null;
-        if (effect.type === "stat" && !Number.isFinite(statValueOf(sheet, effect.stat))) continue;
+        if (effect.type === "stat" && !Number.isFinite(statValueOf(sheet, effect.stat))) {
+          benefitRows.push(applyStat(owner, effect, { scale: "month", earned: 0, requestedChange: effect.change * outcome.share }));
+          continue;
+        }
         if (effect.type === "relation" && samePolityName(owner, effect.country)) continue;
-        const earned = effect.type === "stat" ? boundProjectYield(effect.stat, effect.change, sheet) * outcome.share
+        const customContract = projectCustomContractOf(project.plan, effect.stat);
+        const earned = effect.type === "stat" ? (customContract ? effect.change : boundProjectYield(effect.stat, effect.change, sheet)) * outcome.share
           : Math.max(-RELATION_BOUNDS.month, Math.min(RELATION_BOUNDS.month, effect.change)) * outcome.share;
         const matching = carry.filter(row => row.stat === effect.stat && samePolityName(row.country, effect.country));
         const previous = matching.reduce((sum, row) => sum + row.amount, 0);
         for (const row of matching) carry.splice(carry.indexOf(row), 1);
         const integer = effect.type === "relation" || statMeasure(effect.stat) === "points";
         let amount = earned + previous;
-        if (integer) {
-          const banked = Math.round(amount * 1e12) / 1e12;
-          amount = Math.trunc(banked);
-          const remainder = Math.round((banked - amount) * 1e12) / 1e12;
+        let pending = false;
+        if (customContract || integer) {
+          const banked = customContract ? Number(amount.toFixed(12)) : Math.round(amount * 1e12) / 1e12;
+          amount = customContract ? quantizeProjectCustomAmount(banked, customContract.decimals) : Math.trunc(banked);
+          const remainder = customContract ? Number((banked - amount).toFixed(12)) : Math.round((banked - amount) * 1e12) / 1e12;
           if (remainder) carry.push({ country: effect.country, stat: effect.stat, amount: remainder });
+          pending = !amount && Boolean(remainder);
         }
-        const done = effect.type === "stat" ? applyStat(owner, effect, "month", 1, undefined, amount)
-          : applyRelation(owner, effect, "month", 1, amount, date || at);
+        const row = effect.type === "stat" ? applyStat(owner, effect, {
+          scale: "month", earned: amount, customContract, pending, requestedChange: effect.change * outcome.share,
+        }) : null;
+        if (row) benefitRows.push(row);
+        const done = row ? actualProjectStatBenefitChange(row) : applyRelation(owner, effect, "month", 1, amount, date || at);
         if (done) {
           const reported = effect.type === "relation" ? { type: "relation", country: effect.country, change: done }
             : { type: "stat", stat: effect.stat, change: done, ...(!samePolityName(effect.country, owner) ? { country: effect.country } : {}) };
@@ -6954,6 +6984,7 @@ const applyProjectOutcomeBatch = (nextWorld, projectBoard, outcomes, {
       }
       projects = projects.map((entry, i) => (i === index ? {
         ...entry, yieldSettlement: { ...settlement, settled: outcome.sequence, through: at, carry },
+        ...projectBenefitReceiptPatch(project, outcome, benefitRows),
       } : entry));
       continue;
     }
@@ -6963,9 +6994,13 @@ const applyProjectOutcomeBatch = (nextWorld, projectBoard, outcomes, {
     const structures = [];
     const regionTransfers = [];
     const regionClaims = [];
+    const benefitRows = [];
     for (const effect of normalizeArray(project.plan?.effects).filter(includesEffect)) {
       if (effect.type === "stat") {
-        const done = applyStat(owner, effect, "once", 1, project.plan?.benefitVersion);
+        const row = applyStat(owner, effect, { scale: "once", benefitVersion: project.plan?.benefitVersion,
+          customContract: projectCustomContractOf(project.plan, effect.stat) });
+        benefitRows.push(row);
+        const done = actualProjectStatBenefitChange(row);
         if (done) applied.push({ project: project.name, owner, date: outcome.date, effect: { ...effect, change: done } });
       } else if (effect.type === "relation") {
         const done = applyRelation(owner, effect, "once", 1);
@@ -7008,7 +7043,8 @@ const applyProjectOutcomeBatch = (nextWorld, projectBoard, outcomes, {
       });
     }
     projects = projects.map((entry, i) => (i === index
-      ? { ...entry, effectsAppliedAt: outcome.date || date, ...(legacy ? { onCompleteAppliedAt: outcome.date || date } : {}) }
+      ? { ...entry, effectsAppliedAt: outcome.date || date, ...projectBenefitReceiptPatch(project, outcome, benefitRows, date),
+        ...(legacy ? { onCompleteAppliedAt: outcome.date || date } : {}) }
       : entry));
   }
   return { projects, applied, territory };
@@ -7055,6 +7091,7 @@ export const prepareProjectTurn = ({ baseWorld, fromDate, toDate, host = "", rou
       const terms = project => JSON.stringify([
         project.plan?.benefitVersion ?? null,
         normalizeArray(project.plan?.effects), normalizeArray(project.plan?.yields),
+        project.plan?.customMetricContracts ?? null,
       ]);
       // Every early effect must still identify the same approved project. A
       // missing or rewritten board entry holds the entire unwritten turn.
@@ -7068,6 +7105,7 @@ export const prepareProjectTurn = ({ baseWorld, fromDate, toDate, host = "", rou
         };
         if (matches.length !== 1 || !samePolityName(ownerOf(source), ownerOf(current))
           || terms(source) !== terms(current) || source.effectsAppliedAt !== current.effectsAppliedAt
+          || JSON.stringify(source.benefitReceipts ?? null) !== JSON.stringify(current.benefitReceipts ?? null)
           || isBelief(source) !== isBelief(current)) {
           throw new Error("Project approved benefit identity changed during the accepted turn.");
         }
@@ -7082,8 +7120,9 @@ export const prepareProjectTurn = ({ baseWorld, fromDate, toDate, host = "", rou
         if (!datedIds.has(project.id)) return project;
         const early = earlyById.get(project.id);
         if (early.effectsAppliedAt !== project.effectsAppliedAt) throw new Error("Project completion settlement disagrees.");
+        const withReceipts = early.benefitReceipts ? { ...project, benefitReceipts: early.benefitReceipts } : project;
         const a = early.yieldSettlement, b = project.yieldSettlement;
-        if (!a && !b) return project;
+        if (!a && !b) return withReceipts;
         if (!a || !b || a.generated !== b.generated || a.settled !== b.settled || a.through !== b.through) {
           throw new Error("Project yield settlement phases disagree.");
         }
@@ -7091,7 +7130,7 @@ export const prepareProjectTurn = ({ baseWorld, fromDate, toDate, host = "", rou
         // stays at its prior late seam; stat carry follows the dated clock.
         const carry = [...a.carry.filter(row => row.stat !== "relation"), ...b.carry.filter(row => row.stat === "relation")]
           .map(row => ({ ...row, country: resolve(row.country) || row.country }));
-        return { ...project, yieldSettlement: { ...b, carry } };
+        return { ...withReceipts, yieldSettlement: { ...b, carry } };
       });
       const released = { world: normalizeWorldState(nextWorld), applied: [...earlyApplied, ...late.applied], territory: late.territory };
       finished = true;

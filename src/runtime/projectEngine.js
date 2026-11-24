@@ -267,10 +267,85 @@ const boundOf = (measure, scale, current = NaN) => {
   return STAT_BOUNDS[measure]?.[scale] ?? 0;
 };
 
+// The scenario already defines the meaning of independent custom metrics.
+// Freeze just the numeric contract used by a newly approved plan, not the
+// creator's display settings, current value, or a second writable statistic.
+// Old plans without this optional contract keep their original interpretation.
+const CUSTOM_METRIC_LIMIT = 1e18;
+const CUSTOM_METRIC_KINDS = new Set(["index", "percentage", "number", "currency"]);
+const invalidCustomContract = () => { throw new Error("Invalid Project custom metric contract."); };
+const roundCustom = (value, decimals) => Number(value.toFixed(decimals));
+
+const normalizeCustomMetricContract = value => {
+  if (!isRecord(value) || Object.keys(value).length !== 4
+    || !CUSTOM_METRIC_KINDS.has(value.kind)
+    || !Number.isInteger(value.decimals) || value.decimals < 0 || value.decimals > 4
+    || typeof value.minimum !== "number" || typeof value.maximum !== "number"
+    || !Number.isFinite(value.minimum) || !Number.isFinite(value.maximum)
+    || value.minimum < -CUSTOM_METRIC_LIMIT || value.maximum > CUSTOM_METRIC_LIMIT
+    || value.minimum > value.maximum
+    || roundCustom(value.minimum, value.decimals) !== value.minimum
+    || roundCustom(value.maximum, value.decimals) !== value.maximum
+    || (value.kind === "index" && (value.minimum !== 0 || value.maximum !== 100))) {
+    invalidCustomContract();
+  }
+  return { kind: value.kind, decimals: value.decimals, minimum: value.minimum, maximum: value.maximum };
+};
+
+const customContractFromRow = row => {
+  const { kind, decimals } = row;
+  const rawMin = Math.max(-CUSTOM_METRIC_LIMIT, row.minimum ?? -CUSTOM_METRIC_LIMIT);
+  const rawMax = Math.min(CUSTOM_METRIC_LIMIT, row.maximum ?? CUSTOM_METRIC_LIMIT);
+  // Bounds must be representable at the author's precision. Round inwards,
+  // never create a value outside the author's range merely by rounding.
+  let minimum = roundCustom(rawMin, decimals), maximum = roundCustom(rawMax, decimals);
+  const quantum = 10 ** -decimals;
+  if (minimum < rawMin) minimum = roundCustom(minimum + quantum, decimals);
+  if (maximum > rawMax) maximum = roundCustom(maximum - quantum, decimals);
+  if (minimum < rawMin || maximum > rawMax) invalidCustomContract();
+  return normalizeCustomMetricContract({ kind, decimals, minimum, maximum });
+};
+
+const customKeysOf = (effects, yields) => [...new Set([...effects, ...asArray(yields)]
+  .filter(effect => effect.type === "stat" && statMeasure(effect.stat) === "custom")
+  .map(effect => effect.stat.slice("customStats.".length)))].sort();
+
+const normalizeCustomMetricContracts = (value, keys) => {
+  if (!isRecord(value) || !keys.length || Object.keys(value).length !== keys.length
+    || !keys.every(key => Object.hasOwn(value, key))) invalidCustomContract();
+  return Object.fromEntries(keys.map(key => [key, normalizeCustomMetricContract(value[key])]));
+};
+
+export const projectCustomContractOf = (plan, path) => {
+  if (statMeasure(path) !== "custom") return null;
+  const key = path.slice("customStats.".length);
+  return Object.hasOwn(plan?.customMetricContracts ?? {}, key) ? plan.customMetricContracts[key] : null;
+};
+
+// The existing anti-exploit limits still govern admission and price. Indices
+// and percentages are additive points; stocks use a bounded relative scale
+// with the existing small-value allowance as a floor, not a cliff at 100.
+const customEffectLimit = (contract, scale, current) => {
+  const points = STAT_BOUNDS.points[scale];
+  return ["number", "currency"].includes(contract.kind) && Number.isFinite(current)
+    ? Math.min(1e15, Math.max(points, Math.abs(current) * STAT_BOUNDS.percentCustom[scale] / 100))
+    : points;
+};
+
+// Quantize toward zero. A rounded displayed value must not consume more
+// entitlement than was approved/paid; tiny fractional yields can accumulate.
+export const quantizeProjectCustomAmount = (amount, decimals) => {
+  const rounded = roundCustom(amount, decimals);
+  const tolerance = Math.max(1e-12, Number.EPSILON * Math.abs(amount) * 2);
+  return Math.abs(rounded) <= Math.abs(amount) + tolerance
+    ? rounded
+    : roundCustom(rounded - Math.sign(amount) * 10 ** -decimals, decimals);
+};
+
 // One effect as a plan keeps it, bounded on its own scale; null for one the
 // engine cannot carry out. `scale` "once" for a completion's effects, "month"
 // for a programme's yields (stat and relation only).
-export const normalizeProjectEffect = (value, { scale = "once", benefitVersion } = {}) => {
+export const normalizeProjectEffect = (value, { scale = "once", benefitVersion, customPrecision = false } = {}) => {
   if (!isRecord(value)) return null;
   const named = asText(value.type || value.system, 20);
   const type = named || (EFFECT_TYPES.includes(asText(value.kind, 20)) ? asText(value.kind, 20) : "");
@@ -283,7 +358,8 @@ export const normalizeProjectEffect = (value, { scale = "once", benefitVersion }
     // Custom figures are bounded against their value when applied; here only by
     // the widest a plan can say.
     const most = measure === "custom" ? Math.max(STAT_BOUNDS.points[scale], 1e15) : boundOf(measure, scale) * completionMultiplier(benefitVersion, scale);
-    const held = round2(within(change, -most, most));
+    const bounded = within(change, -most, most);
+    const held = measure === "custom" && customPrecision ? roundCustom(bounded, 4) : round2(bounded);
     if (held === 0) return null;
     return { type, stat, change: held, ...(country ? { country } : {}) };
   }
@@ -334,19 +410,19 @@ export const normalizeProjectEffect = (value, { scale = "once", benefitVersion }
 // A list of effects as a plan keeps it: each bounded, a stat or a relation said
 // twice summed and bounded again, at most `most` of them, at most
 // STRUCTURES_MOST structures, one unit type and TERRITORY_MOST regions.
-export const normalizeProjectEffects = (list, { scale = "once", most = scale === "once" ? EFFECTS_MOST : YIELDS_MOST, benefitVersion } = {}) => {
+export const normalizeProjectEffects = (list, { scale = "once", most = scale === "once" ? EFFECTS_MOST : YIELDS_MOST, benefitVersion, customPrecision = false } = {}) => {
   const out = [];
   let structures = 0;
   let unitTypes = 0;
   let territory = 0;
   for (const raw of asArray(list)) {
-    const effect = normalizeProjectEffect(raw, { scale, benefitVersion });
+    const effect = normalizeProjectEffect(raw, { scale, benefitVersion, customPrecision });
     if (!effect) continue;
     if (effect.type === "stat" || effect.type === "relation") {
       const keyOf = (entry) => `${entry.type}|${entry.stat ?? ""}|${nameKey(entry.country ?? "")}`;
       const same = out.find((other) => keyOf(other) === keyOf(effect));
       if (same) {
-        const merged = normalizeProjectEffect({ ...same, change: same.change + effect.change }, { scale, benefitVersion });
+        const merged = normalizeProjectEffect({ ...same, change: same.change + effect.change }, { scale, benefitVersion, customPrecision });
         out.splice(out.indexOf(same), 1, ...(merged ? [merged] : []));
         continue;
       }
@@ -398,7 +474,7 @@ export const normalizePlanMilestones = (list) => {
 
 // A plan as a project keeps it, held to the engine's absolute bounds; null for
 // no plan. What is bounded against the owner's own budget is boundPlanForOwner.
-export const normalizeProjectPlan = (value) => {
+export const normalizeProjectPlan = (value, { proposal = false } = {}) => {
   if (!isRecord(value)) return null;
   const days = finite(value.durationDays ?? value.days ?? value.duration);
   const cost = finite(value.monthlyCost ?? value.costPerMonth ?? value.cost);
@@ -408,14 +484,24 @@ export const normalizeProjectPlan = (value) => {
     throw new Error("Unsupported Project benefit contract version.");
   }
   const benefitVersion = value.benefitVersion === PROJECT_BENEFIT_VERSION ? PROJECT_BENEFIT_VERSION : undefined;
+  // A proposal may pass through generic op normalization before its scenario
+  // is loaded. Preserve four places for proposals and typed saved plans;
+  // untyped saved plans retain their original two-place normalization.
+  const customPrecision = proposal || Object.hasOwn(value, "customMetricContracts");
+  const effects = normalizeProjectEffects(value.effects, { scale: "once", benefitVersion, customPrecision });
+  const yields = ongoing ? normalizeProjectEffects(value.yields, { scale: "month", customPrecision }) : undefined;
+  const customMetricContracts = Object.hasOwn(value, "customMetricContracts")
+    ? normalizeCustomMetricContracts(value.customMetricContracts, customKeysOf(effects, yields))
+    : null;
   return {
     ...(benefitVersion ? { benefitVersion } : {}),
     durationDays: Math.round(within(days, DURATION_LEAST, DURATION_MOST)),
     monthlyCost: Number.isFinite(cost) && cost > 0 ? Math.min(cost, 1e15) : 0,
     ...(ongoing ? { ongoing: true } : {}),
     milestones: normalizePlanMilestones(value.milestones),
-    effects: normalizeProjectEffects(value.effects, { scale: "once", benefitVersion }),
-    ...(ongoing ? { yields: normalizeProjectEffects(value.yields, { scale: "month" }) } : {}),
+    effects,
+    ...(ongoing ? { yields } : {}),
+    ...(customMetricContracts ? { customMetricContracts } : {}),
     ...(normalizeGameDate(value.plannedAt) ? { plannedAt: normalizeGameDate(value.plannedAt) } : {}),
     ...(value.legacy === true ? { legacy: true } : {}),
   };
@@ -587,6 +673,15 @@ export const boundPlanForOwner = (plan, sheet, { sheetFor = () => sheet, statDef
   const issue = projectStatTargetIssue(plan, statDefinition);
   if (issue) throw new Error(issue);
   const expanded = plan?.benefitVersion === PROJECT_BENEFIT_VERSION;
+  const definition = statDefinition ? normalizeStatSheetDefinition(statDefinition, { fallbackStandard: false }) : null;
+  const rows = definition?.custom ? definition.sections.flatMap(section => section.stats).filter(row => !row.nativeMetric) : [];
+  const rowByKey = new Map(rows.map(row => [row.key, row]));
+  // A fresh admission never accepts a client's/AI's asserted metric contract.
+  // A reviewed typed draft without its authoritative definition must be replanned.
+  if (Object.hasOwn(plan ?? {}, "customMetricContracts") && !definition?.custom) {
+    throw new Error("Project custom metric contract requires the current scenario definition.");
+  }
+  const { customMetricContracts: _proposedContracts, ...rawPlan } = plan ?? {};
   const canonicalEffects = effects => asArray(effects).map(effect => {
     if (!isRecord(effect) || !asText(effect.country)) return effect;
     const type = asText(effect.type || effect.system || effect.kind, 20);
@@ -594,9 +689,9 @@ export const boundPlanForOwner = (plan, sheet, { sheetFor = () => sheet, statDef
     const target = resolveOwner(effect.country) || effect.country;
     return { ...effect, country: owner && sameName(target, owner) ? "" : target };
   });
-  const normalized = normalizeProjectPlan(expanded ? {
-    ...plan, effects: canonicalEffects(plan.effects), yields: canonicalEffects(plan.yields),
-  } : plan);
+  const normalized = normalizeProjectPlan(expanded || definition?.custom ? {
+    ...rawPlan, effects: canonicalEffects(rawPlan.effects), yields: canonicalEffects(rawPlan.yields),
+  } : rawPlan, { proposal: Boolean(definition?.custom) });
   if (!normalized) return null;
   const targetSheet = effect => effect.country ? sheetFor(effect.country) : sheet;
   if (expanded) {
@@ -609,17 +704,30 @@ export const boundPlanForOwner = (plan, sheet, { sheetFor = () => sheet, statDef
       }
     }
   }
-  const bound = (effects, scale) => effects
-    .map((effect) => (effect.type === "stat"
-      ? { ...effect, change: boundStatChange(effect.stat, effect.change, targetSheet(effect), scale, normalized.benefitVersion) }
-      : effect))
-    .filter((effect) => effect.type !== "stat" || effect.change !== 0);
+  const contracts = new Map(customKeysOf(normalized.effects, normalized.yields)
+    .filter(key => rowByKey.has(key)).map(key => [key, customContractFromRow(rowByKey.get(key))]));
+  const bound = (effects, scale) => effects.map(effect => {
+    if (effect.type !== "stat") return effect;
+    const contract = statMeasure(effect.stat) === "custom" ? contracts.get(effect.stat.slice("customStats.".length)) : null;
+    if (!contract) return { ...effect, change: boundStatChange(effect.stat, effect.change, targetSheet(effect), scale, normalized.benefitVersion) };
+    const most = customEffectLimit(contract, scale, statValueOf(targetSheet(effect), effect.stat))
+      * completionMultiplier(normalized.benefitVersion, scale);
+    // Monthly fractions are legitimate paid entitlement even for a count.
+    const change = quantizeProjectCustomAmount(within(effect.change, -most, most), scale === "month" ? 4 : contract.decimals);
+    if (!change) throw new Error("Project benefit " + effect.stat + " is smaller than its supported precision.");
+    return { ...effect, change };
+  }).filter(effect => effect.type !== "stat" || effect.change !== 0);
   const budget = monthlyProjectBudget(sheet);
+  const effects = bound(normalized.effects, "once");
+  const yields = normalized.yields ? bound(normalized.yields, "month") : undefined;
+  const keys = customKeysOf(effects, yields);
   return {
     ...normalized,
     ...(budget === null ? {} : { monthlyCost: Math.min(normalized.monthlyCost, budget * COST_SHARE_OF_BUDGET_MOST) }),
-    effects: bound(normalized.effects, "once"),
-    ...(normalized.yields ? { yields: bound(normalized.yields, "month") } : {}),
+    effects,
+    ...(yields ? { yields } : {}),
+    ...(contracts.size ? { customMetricContracts: normalizeCustomMetricContracts(
+      Object.fromEntries(keys.map(key => [key, contracts.get(key)])), keys) } : {}),
   };
 };
 
@@ -646,9 +754,10 @@ export const boundPlanForOwner = (plan, sheet, { sheetFor = () => sheet, statDef
 // whether or not the owner's economy is on record.
 export const PLAN_WORTH_BUDGET_MONTHS = 1;
 
-const effectWorth = (effect, sheet, expanded = false) => {
+const effectWorth = (effect, sheet, expanded = false, contract = null) => {
   if (effect?.type === "stat") {
-    const most = boundOf(statMeasure(effect.stat), "once", statValueOf(sheet, effect.stat));
+    const most = contract ? customEffectLimit(contract, "once", statValueOf(sheet, effect.stat))
+      : boundOf(statMeasure(effect.stat), "once", statValueOf(sheet, effect.stat));
     return most > 0 ? (expanded ? Math.abs(Number(effect.change) || 0) / most : Math.min(1, Math.abs(Number(effect.change) || 0) / most)) : 0;
   }
   if (effect?.type === "relation") return Math.min(1, Math.abs(Number(effect.change) || 0) / RELATION_BOUNDS.once);
@@ -658,11 +767,13 @@ const effectWorth = (effect, sheet, expanded = false) => {
 // { once, monthly }: what a plan's completion and its monthly yields are worth.
 export const planWorth = (plan, sheet = null, { sheetFor = () => sheet } = {}) => {
   const expanded = plan?.benefitVersion === PROJECT_BENEFIT_VERSION;
-  const sum = effects => asArray(effects).reduce((total, effect) =>
-    total + effectWorth(effect, expanded && effect.country && effect.type === "stat" ? sheetFor(effect.country) : sheet, expanded), 0);
-  // The price of a positive expanded benefit must not round down to free.
+  const sum = effects => asArray(effects).reduce((total, effect) => {
+    const contract = projectCustomContractOf(plan, effect.stat);
+    return total + effectWorth(effect, (expanded || contract) && effect.country && effect.type === "stat" ? sheetFor(effect.country) : sheet, expanded, contract);
+  }, 0);
+  // A positive expanded or precision-aware benefit must not round down to free.
   const once = sum(plan?.effects), monthly = sum(plan?.yields);
-  return expanded ? { once, monthly } : { once: roundProgress(once), monthly: roundProgress(monthly) };
+  return expanded || plan?.customMetricContracts ? { once, monthly } : { once: roundProgress(once), monthly: roundProgress(monthly) };
 };
 
 // A plan held to its owner's means (boundPlanForOwner) and priced by what it
@@ -725,7 +836,7 @@ export const acceptProjectPlanForOwner = (plan, sheet, options = {}) =>
 // Shared preview and acceptance context. Legacy plans retain their old
 // owner lookup; versioned plans resolve every target before pricing.
 export const acceptProjectPlanInWorld = (plan, world, owner, statDefinition = null) => {
-  const resolveOwner = plan?.benefitVersion === PROJECT_BENEFIT_VERSION
+  const resolveOwner = plan?.benefitVersion === PROJECT_BENEFIT_VERSION || statDefinition
     ? createOwnerResolver(buildOwnerAliasMap(world?.polityOverrides))
     : value => value;
   const canonical = resolveOwner(owner) || owner;
@@ -742,6 +853,7 @@ export const assertReviewedProjectPrice = (proposed, accepted) => {
   const statTerms = plan => JSON.stringify([
     asArray(plan?.effects).filter(effect => effect.type === "stat"),
     asArray(plan?.yields).filter(effect => effect.type === "stat"),
+    plan?.customMetricContracts ?? null,
   ]);
   if (!accepted || accepted.benefitVersion !== proposed.benefitVersion
     || accepted.monthlyCost !== proposed.monthlyCost || accepted.durationDays !== proposed.durationDays
