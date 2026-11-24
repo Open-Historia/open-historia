@@ -9,8 +9,14 @@ import { eventHasAnyTag, STATS_ECONOMIC_TAGS } from "./statsEventEvidence.js";
 
 const fail = message => { throw new Error(`Treasury: ${message}`); };
 const record = value => value !== null && typeof value === "object" && !Array.isArray(value);
-const exact = (value, keys) => {
-  if (!record(value) || Object.keys(value).length !== keys.length || keys.some(key => !Object.hasOwn(value,key))) fail("invalid assessment response fields");
+const exact = (value, keys, path) => {
+  if (!record(value)) fail(`invalid assessment response fields at ${path}: expected object`);
+  const missing = keys.filter(key => !Object.hasOwn(value,key));
+  const extra = Object.keys(value).filter(key => !keys.includes(key)).length;
+  if (missing.length || extra) fail(`invalid assessment response fields at ${path}: ${[
+    missing.length ? "missing " + missing.join(", ") : "",
+    extra ? "unexpected field(s): " + extra : "",
+  ].filter(Boolean).join("; ")}`);
 };
 const text = (value, limit) => {
   if (typeof value !== "string" || !value.trim() || value.length > limit) fail("missing or oversized assessment text");
@@ -84,14 +90,14 @@ export const readTreasuryOpeningAssessment = (value,request) => {
   if (!record(value)) fail("invalid assessment response");
   const reason=text(value.reason,1000);
   if (value.status==="insufficient") {
-    exact(value,["status","reason"]);
+    exact(value,["status","reason"],"response");
     return {status:"insufficient",reason};
   }
-  exact(value,["status","reason","estimate"]);
+  exact(value,["status","reason","estimate"],"response");
   if (value.status!=="estimate") fail("unknown assessment result");
   const {estimate}=value;
-  exact(estimate,["liquidCashMinor","monthlyCashFlows","basis","uncertainty","sourceIds"]);
-  exact(estimate.monthlyCashFlows,["revenueMinor","ordinaryExpenditureMinor"]);
+  exact(estimate,["liquidCashMinor","monthlyCashFlows","basis","uncertainty","sourceIds"],"estimate");
+  exact(estimate.monthlyCashFlows,["revenueMinor","ordinaryExpenditureMinor"],"estimate.monthlyCashFlows");
   if (!Array.isArray(estimate.sourceIds) || estimate.sourceIds.length>OPENING_EVIDENCE_LIMIT
     || new Set(estimate.sourceIds).size!==estimate.sourceIds.length) fail("invalid assessment source IDs");
   const sources=estimate.sourceIds.map(id=>{
@@ -106,7 +112,8 @@ export const readTreasuryOpeningAssessment = (value,request) => {
   }};
 };
 
-// One player-requested assessment, no fallback that invents a fiscal baseline.
+// One assessment plus at most one corrective request for malformed output.
+// No fallback invents or books a fiscal baseline.
 // The fresh capture and native preview must describe exactly the same
 // authoritative input before a candidate can reach a review screen.
 export const requestTreasuryOpeningAssessment = async ({
@@ -121,18 +128,39 @@ export const requestTreasuryOpeningAssessment = async ({
   }
   const context = treasuryOpeningContext(first);
   const request = treasuryOpeningAssessmentRequest(first);
+  const checkCapture = async () => {
+    const latest = await capture();
+    signal?.throwIfAborted();
+    const latestContext = treasuryOpeningContext(latest);
+    const latestRequest = treasuryOpeningAssessmentRequest(latest);
+    if (first.campaignId !== latest.campaignId || first.gameUrl !== latest.gameUrl
+      || JSON.stringify(context.stamp) !== JSON.stringify(latestContext.stamp)
+      || request.userMessage !== latestRequest.userMessage) fail("campaign changed during assessment; request a fresh estimate");
+    return latest;
+  };
+  const decode = response => {
+    const raw = typeof response === "string" ? response : response?.rawText;
+    const value = response?.toolInput ?? unwrapMimickedToolCall(extractJsonPayload(raw), request.tool.name);
+    return readTreasuryOpeningAssessment(value, request);
+  };
   const response = await ask(request, signal);
   signal?.throwIfAborted();
-  const raw = typeof response === "string" ? response : response?.rawText;
-  const value = response?.toolInput ?? unwrapMimickedToolCall(extractJsonPayload(raw), request.tool.name);
-  const proposal = readTreasuryOpeningAssessment(value, request);
-  const latest = await capture();
-  signal?.throwIfAborted();
-  const latestContext = treasuryOpeningContext(latest);
-  const latestRequest = treasuryOpeningAssessmentRequest(latest);
-  if (first.campaignId !== latest.campaignId || first.gameUrl !== latest.gameUrl
-    || JSON.stringify(context.stamp) !== JSON.stringify(latestContext.stamp)
-    || request.userMessage !== latestRequest.userMessage) fail("campaign changed during assessment; request a fresh estimate");
+  let proposal;
+  try {
+    proposal = decode(response);
+  } catch (failure) {
+    // Never send the rejected answer back as instructions. The validator's
+    // message contains only fixed field names, counts and contract errors.
+    const error = String(failure?.message ?? "");
+    if (!error.startsWith("Treasury: ")) throw failure;
+    await checkCapture();
+    const correction = { ...request, systemPrompt: request.systemPrompt + "\nThe previous draft was rejected: " + error
+      + ". Return one complete response matching the tool contract. Do not include extra fields or invent sources or amounts." };
+    const retry = await ask(correction, signal);
+    signal?.throwIfAborted();
+    proposal = decode(retry);
+  }
+  const latest = await checkCapture();
   if (proposal.status === "insufficient") return proposal;
   const review = previewTreasuryOpening({...latest,command:proposal.command});
   return {status:"estimate",reason:proposal.reason,

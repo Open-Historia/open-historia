@@ -76,3 +76,39 @@ test("raw JSON transport and insufficient response use same contract",async()=>{
  const insufficient=await proposal.requestTreasuryOpeningAssessment({capture:async()=>capture(),ask:async()=>({toolInput:{status:"insufficient",reason:"No defensible basis"}})});
  assert.deepEqual(insufficient,{status:"insufficient",reason:"No defensible basis"});
 });
+
+test("one malformed provider answer is corrected against the unchanged capture, without booking money",async()=>{
+ const c=capture(),calls=[];
+ const result=await proposal.requestTreasuryOpeningAssessment({
+   capture:async()=>structuredClone(c),
+   ask:async request=>{calls.push(request);return {toolInput:calls.length===1?answer({estimate:{...answer().estimate,owner:"France"}}):answer()};},
+   expectedOwner:"France",
+ });
+ assert.equal(calls.length,2);
+ assert.equal(calls[1].userMessage,calls[0].userMessage);
+ assert.match(calls[1].systemPrompt,/estimate.*unexpected field/i);
+ assert.equal(result.ticket.review.account.liquidCashMinor,"9007199254740993");
+ assert.equal(Object.hasOwn(c.world,"nationalTreasury"),false);
+});
+test("invalid second draft stays unassessed; stale context prevents correction",async()=>{
+ let calls=0;
+ await assert.rejects(proposal.requestTreasuryOpeningAssessment({
+   capture:async()=>capture(),ask:async()=>{calls++;return {toolInput:answer({estimate:{...answer().estimate,liquidCashMinor:"1e9"}})};}
+ }),/invalid exact assessment amount/);
+ assert.equal(calls,2);
+ const c=capture(),changed=structuredClone(c);changed.game.round++;
+ let reads=0;calls=0;
+ await assert.rejects(proposal.requestTreasuryOpeningAssessment({
+   capture:async()=>reads++===0?c:changed,
+   ask:async()=>{calls++;return {toolInput:{status:"estimate",reason:"Incomplete"}};}
+ }),/campaign changed during assessment/);
+ assert.equal(calls,1);
+});
+test("correction is not repeated for a valid insufficient response or transport error",async()=>{
+ let calls=0;
+ const result=await proposal.requestTreasuryOpeningAssessment({capture:async()=>capture(),ask:async()=>{calls++;return {toolInput:{status:"insufficient",reason:"No defensible basis"}};}});
+ assert.equal(result.status,"insufficient");assert.equal(calls,1);
+ calls=0;
+ await assert.rejects(proposal.requestTreasuryOpeningAssessment({capture:async()=>capture(),ask:async()=>{calls++;throw Error("provider offline");}}),/provider offline/);
+ assert.equal(calls,1);
+});

@@ -27,9 +27,33 @@ export default function TreasuryOpeningReview({ owner, onClose }) {
   const [stale, setStale] = useState(false);
   const [error, setError] = useState("");
 
+  const assess = useCallback(async (captured) => {
+    if (!captured || !alive.current || staleRef.current || pending.current || committing.current) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    const seq = ++sequence.current;
+    setBusy(true); setError(""); setReason(""); setTicket(null); setConfirmed(false);
+    try {
+      const result = await assessTreasuryOpening({
+        expectedOwner:owner,
+        expectedScope:{campaignId:captured.campaignId,gameUrl:captured.gameUrl},
+        signal: controller.signal,
+      });
+      if (!alive.current || seq !== sequence.current || staleRef.current) return;
+      setReason(result.reason);
+      if (result.status === "estimate") setTicket(result.ticket);
+    } catch (failure) {
+      if (alive.current && seq === sequence.current && !controller.signal.aborted) setError(message(failure));
+    } finally {
+      if (pending.current === controller) pending.current = null;
+      if (alive.current && seq === sequence.current) setBusy(false);
+    }
+  }, [owner]);
+
   const load = useCallback(async () => {
     if (committing.current) return;
     pending.current?.abort();
+    pending.current = null;
     const seq = ++sequence.current;
     staleRef.current = false;
     setBusy(true); setStale(false); setError(""); setReason("");
@@ -39,12 +63,13 @@ export default function TreasuryOpeningReview({ owner, onClose }) {
       if (!alive.current || seq !== sequence.current || staleRef.current) return;
       if (next.actor !== owner) throw new Error(uiString("The selected government has changed."));
       setCapture(next);
+      await assess(next);
     } catch (failure) {
       if (alive.current && seq === sequence.current) setError(message(failure));
     } finally {
       if (alive.current && seq === sequence.current) setBusy(false);
     }
-  }, [owner]);
+  }, [owner, assess]);
 
   useEffect(() => {
     alive.current = true;
@@ -71,29 +96,6 @@ export default function TreasuryOpeningReview({ owner, onClose }) {
   };
   useBackToClose(true,close);
   const blocked = busy || stale;
-
-  const assess = async () => {
-    if (!capture || blocked || staleRef.current || pending.current || committing.current) return;
-    const controller = new AbortController();
-    pending.current = controller;
-    const seq = ++sequence.current;
-    setBusy(true); setError(""); setReason(""); setTicket(null); setConfirmed(false);
-    try {
-      const result = await assessTreasuryOpening({
-        expectedOwner:owner,
-        expectedScope:{campaignId:capture.campaignId,gameUrl:capture.gameUrl},
-        signal: controller.signal,
-      });
-      if (!alive.current || seq !== sequence.current || staleRef.current) return;
-      setReason(result.reason);
-      if (result.status === "estimate") setTicket(result.ticket);
-    } catch (failure) {
-      if (alive.current && seq === sequence.current && !controller.signal.aborted) setError(message(failure));
-    } finally {
-      if (pending.current === controller) pending.current = null;
-      if (alive.current && seq === sequence.current) setBusy(false);
-    }
-  };
 
   const confirm = async () => {
     if (!ticket || !confirmed || blocked || staleRef.current || committing.current) return;
@@ -126,7 +128,7 @@ export default function TreasuryOpeningReview({ owner, onClose }) {
     {capture && !stale && <>
       <p className="oh-treasury-muted">{uiString("The Stats model can propose an estimated opening balance and ordinary fiscal rates. Nothing is recorded until you approve the exact estimate.")}</p>
       <p data-no-translate>{owner} · {capture.game.gameDate} · USD 2026</p>
-      <button type="button" disabled={blocked} onClick={assess}>{uiString("Request Treasury estimate")}</button>
+      {!busy && <button type="button" disabled={blocked} onClick={() => assess(capture)}>{uiString("Request Treasury estimate")}</button>}
       {reason && <p data-no-translate role="status">{reason}</p>}
       {account && assessment && <div className="oh-treasury-source">
         <strong>{uiString("Review estimated Treasury opening")}</strong>

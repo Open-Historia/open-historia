@@ -356,8 +356,9 @@ const CustomStatCard = ({ stat, value, displayCurrency, growthRule, growthDriver
 };
 
 // `hiddenKeys`: stat keys not to draw. A section left with nothing is skipped.
-const CustomStatsSheet = ({ definition, sheet, hiddenKeys = [], displayCurrency, growthRules = [], target, own, shared, intelligence }) => {
+const CustomStatsSheet = ({ definition, sheet, hiddenKeys = [], displayCurrency, growthRules = [], target, own, shared, intelligence, autoOpening, onAutoOpeningConsumed }) => {
     const values = sheet?.customStats || {};
+    const firstTreasuryKey = definition.sections.flatMap(section => section.stats).find(stat => stat.nativeMetric === "treasuryCash")?.key;
     const rows = new Map(definition.sections.flatMap(section => section.stats).map(stat => [stat.key, stat]));
     const sections = definition.sections
         .map((section) => ({ ...section, stats: section.stats.filter((stat) => !hiddenKeys.includes(stat.key) && (stat.nativeMetric !== "treasuryCash" || (own && !shared))) }))
@@ -372,7 +373,7 @@ const CustomStatsSheet = ({ definition, sheet, hiddenKeys = [], displayCurrency,
                     <div style={{ display: "grid", gap: "0.55rem", gridTemplateColumns: "repeat(auto-fit, minmax(min(12rem, 100%), 1fr))" }}>
                         {section.stats.map((stat) => {
                             const reading = stat.nativeMetric ? resolveNationalStatReading(stat, sheet) : null;
-                            if (stat.nativeMetric === "treasuryCash" && reading?.status === "context-required") return <NationalTreasuryCard key={stat.key} target={target} own={own} shared={shared} widget={stat} />;
+                            if (stat.nativeMetric === "treasuryCash" && reading?.status === "context-required") return <NationalTreasuryCard key={stat.key} target={target} own={own} shared={shared} widget={stat} autoOpening={autoOpening && stat.key === firstTreasuryKey} onAutoOpeningConsumed={onAutoOpeningConsumed} />;
                             // Keep the existing live intelligence alias at its authored
                             // position rather than injecting a second compulsory card.
                             if (!stat.nativeMetric && stat.key === "intelligenceService" && stat.kind === "index" && intelligence !== null && intelligence !== undefined)
@@ -1819,6 +1820,8 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
     const generatingRef = useRef(null);
     const [statsView, setStatsView] = useState("politics");
     const [advancedOpen, setAdvancedOpen] = useState(false);
+    const [autoTreasuryOpening, setAutoTreasuryOpening] = useState(null);
+    const consumeAutoTreasuryOpening = useCallback(() => setAutoTreasuryOpening(null), []);
     // The ↻ menu, open for one polity only: `step` is "open" or "confirm" (the
     // rebuild asked for, not yet confirmed). Pointing the pane elsewhere closes it.
     const [refreshMenu, setRefreshMenu] = useState({ target: "", step: "" });
@@ -2035,6 +2038,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
         // The AI's partial stat changes, kept aside so they can be layered over
         // whichever full sheet we end up with (cached or freshly generated).
         let aiOverride = null;
+        let firstOwnTreasury = false;
         if (!force) {
             // The persisted, AI-maintained sheet in world state wins and SURVIVES date
             // changes — it changes only when the AI changes it (polityChanges.stats).
@@ -2043,6 +2047,9 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
             try {
                 const world = worldSnapshotRef.current || await readWorldStateView({ force: false });
                 const persisted = world?.countryStats?.[code];
+                firstOwnTreasury = !persisted && generate && !sharedGame
+                    && code.toUpperCase() === String(player.code).toUpperCase()
+                    && statSheetDefinition.custom && statSheetDefinition.sections.some(section => section.stats.some(stat => stat.nativeMetric === "treasuryCash"));
                 const persistedIsValid = persisted && isDisplayableStatSheet(persisted, statSheetDefinition);
                 const persistedNeedsCapAudit = !statSheetDefinition.custom && persistedIsValid && needsLegacyComponentCapAudit(persisted);
                 const persistedNeedsCoverageCheck = !statSheetDefinition.custom && persistedIsValid &&
@@ -2118,7 +2125,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                     const sheet = finalizeCountryStatSheet(pending);
                     rememberSheet(cacheKey, { date: player.date, sheet });
                     setState((current) => (targetCountry === code ? { status: "ready", sheet, error: "" } : current));
-                    return;
+                    return firstOwnTreasury;
                 }
             }
 
@@ -2155,6 +2162,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                 setState((current) =>
                     targetCountry === code ? { status: "ready", sheet, error: "" } : current);
             });
+            return firstOwnTreasury;
         } catch (error) {
             if (controller.signal.aborted || error?.name === "AbortError") return;
             if (statsLoadRef.current.sequence !== sequence) return;
@@ -2166,7 +2174,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
             if (generatingRef.current?.sequence === sequence) generatingRef.current = null;
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [targetCountry, player.gameKey, player.date, player.startDate, player.round, displayName, statSheetDefinition]);
+    }, [targetCountry, player.gameKey, player.date, player.startDate, player.round, player.code, displayName, statSheetDefinition, sharedGame]);
 
     useEffect(() => () => {
         statsLoadRef.current.controller?.abort?.(
@@ -2291,8 +2299,12 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
         if (!active || !targetCountry || !statSheetDefinitionReady) return undefined;
         let cancelled = false;
         if (statsView === "economy") {
-            loadSheet().finally(() => {
-                if (!cancelled) void ensureIntelligenceRated(targetCountry, { reason: "stats pane" });
+            loadSheet().then(async firstOwnTreasury => {
+                if (cancelled) return;
+                // The initial authored Treasury widget opts into one estimate
+                // after the first own Stats reading and intelligence work.
+                await ensureIntelligenceRated(targetCountry, { reason: "stats pane" }).catch(() => {});
+                if (!cancelled && firstOwnTreasury) setAutoTreasuryOpening(JSON.stringify([player.gameKey, player.date, player.round, targetCountry]));
             });
         } else if (statsView === "ranking") {
             // (Going down a ranking is not asking for each country it lists to be assessed: no request is made.)
@@ -2304,7 +2316,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
             });
         }
         return () => { cancelled = true; };
-    }, [active, targetCountry, loadSheet, statSheetDefinitionReady, statsView]);
+    }, [active, targetCountry, loadSheet, statSheetDefinitionReady, statsView, player.gameKey, player.date, player.round]);
 
     useEffect(() => {
         if (!active || typeof window === "undefined") return undefined;
@@ -2835,6 +2847,8 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                     own={isPlayer}
                     shared={sharedGame}
                     intelligence={intelligence}
+                    autoOpening={autoTreasuryOpening === JSON.stringify([player.gameKey, player.date, player.round, targetCountry])}
+                    onAutoOpeningConsumed={consumeAutoTreasuryOpening}
                     displayCurrency={displayCurrency}
                     />
                     </>

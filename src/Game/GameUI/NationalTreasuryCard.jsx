@@ -1,5 +1,5 @@
 /*! Open Historia - native Treasury presentation. AGPL-3.0-or-later. */
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import TreasuryRateReview from "./TreasuryRateReview.jsx";
 import TreasuryOpeningReview from "./TreasuryOpeningReview.jsx";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
@@ -25,7 +25,7 @@ const RateRows = ({ rates }) => (
   </dl>
 );
 
-export default function NationalTreasuryCard({ target, shared, own, widget = null }) {
+export default function NationalTreasuryCard({ target, shared, own, widget = null, autoOpening = false, onAutoOpeningConsumed }) {
   const game = useRuntimeState("game", selectGame);
   const world = useRuntimeState("world", selectWorld);
   const view = useMemo(() => nationalTreasuryView(world, game, { target, shared }), [world, game, target, shared]);
@@ -34,6 +34,14 @@ export default function NationalTreasuryCard({ target, shared, own, widget = nul
   const closeReview = useCallback(() => setReviewKey(""), []);
   const scopeKey = JSON.stringify([target, view.owner, game.country, game.gameDate]);
   const reviewing = reviewKey === scopeKey;
+  useEffect(() => {
+    if (!widget || !own || shared || !autoOpening || !view.openingAvailable) return undefined;
+    const id = setTimeout(() => {
+      setReviewKey(scopeKey);
+      onAutoOpeningConsumed?.();
+    }, 0);
+    return () => clearTimeout(id);
+  }, [widget, own, shared, autoOpening, view.openingAvailable, scopeKey, onAutoOpeningConsumed]);
   if (shared || view.status === "nonmonetary" || (!view.owner && !view.openingAvailable && !own)) return null;
   if (widget && !own) return null;
   const status = view.status === "settled" ? uiString("Settled cash")

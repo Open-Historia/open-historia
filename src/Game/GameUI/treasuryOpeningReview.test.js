@@ -22,3 +22,16 @@ test("opening review only books the exact candidate after separate explicit appr
  assert.match(review,/formatTreasuryMinor\(account.liquidCashMinor\)/);
  assert.doesNotMatch(review,/mutateWorldState|writeWorldState|runJsonTask/);
 });
+
+test("opening an eligible review prepares an estimate immediately and only fresh own authored Stats can auto-open it",()=>{
+ const review=read("./TreasuryOpeningReview.jsx"),stats=read("./stats.jsx");
+ assert.match(review,/setCapture\(next\);\s*await assess\(next\)/);
+ assert.match(review,/pending.current = null/);
+ assert.match(review,/!busy && <button type="button" disabled=\{blocked\} onClick=\{\(\) => assess\(capture\)\}/);
+ assert.match(stats,/firstOwnTreasury = !persisted && generate && !sharedGame/);
+ assert.match(stats,/stat.nativeMetric === "treasuryCash"/);
+ assert.match(stats,/!cancelled && firstOwnTreasury/);
+ assert.match(stats,/autoOpening=\{autoOpening && stat.key === firstTreasuryKey\}/);
+ assert.match(card,/!widget \|\| !own \|\| shared \|\| !autoOpening \|\| !view.openingAvailable/);
+ assert.match(card,/onAutoOpeningConsumed\?\.\(\)/);
+});
