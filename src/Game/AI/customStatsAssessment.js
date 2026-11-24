@@ -1,5 +1,5 @@
 /*! Open Historia - scoped custom Stats assessment authority. AGPL-3.0-or-later. */
-import { CUSTOM_NATIVE_ADDITIONAL_METRIC_KEYS, CUSTOM_NATIVE_OPTIONAL_METRIC_KEYS, DEFAULT_STAT_INDEX_KEYS, MAX_STAT_INDICES, NATIONAL_NATIVE_METRICS, flattenStatSheetRows, normalizeCustomStatValues, readCustomStatNumber, statSheetKeys } from "../../runtime/statIndexDefinitions.js";
+import { CUSTOM_NATIVE_ADDITIONAL_METRIC_KEYS, CUSTOM_NATIVE_OPTIONAL_METRIC_KEYS, DEFAULT_STAT_INDEX_KEYS, MAX_STAT_INDICES, NATIONAL_NATIVE_METRICS, nativeStatOwnerMetric, flattenStatSheetRows, normalizeCustomStatValues, readCustomStatNumber, statSheetKeys } from "../../runtime/statIndexDefinitions.js";
 import { resolveNationalStatReading } from "../../runtime/statsMetricBindings.js";
 import { STATS_BACKEND_BOUNDS, STATS_BACKEND_KEYS, statsBackendFieldsOf, statsBackendPatch } from "../../runtime/statsBackend.js";
 import { initialStatsBackendCalibrationError } from "../../runtime/statsBackendCalibration.js";
@@ -16,7 +16,7 @@ export const buildCustomStatsAssessment = ({ previous, definition, decision, fun
   const nonmonetary = fundingMode === "nonmonetary";
   // Nonmonetary project funding does not override an explicit creator choice
   // to display a native monetary metric; no inference from labels or prose.
-  const bound = new Set(flattenStatSheetRows(definition).map(row => row.nativeMetric));
+  const bound = new Set(flattenStatSheetRows(definition).map(row => nativeStatOwnerMetric(row.nativeMetric)));
   const needsGdp = !nonmonetary || ["gdp", "gdpPerCapita", "gdpGrowth", "publicDebt", "budgetBalance"].some(key => bound.has(key));
   const nativeRequired = needsGdp ? ["population", "gdp"] : ["population"];
   const requiredBackendKeys = nativeRequired.filter(key => !Object.hasOwn(previousBackend, key));
@@ -33,9 +33,9 @@ export const buildCustomStatsAssessment = ({ previous, definition, decision, fun
   // assessments may change drivers, not re-estimate the stock a second time.
   const customKeys = refresh ? statSheetKeys(definition).filter(key => decision?.reason === "authorized-hard-audit" || !growthTargets.includes(key) || requiredCustomKeys.includes(key)) : requiredCustomKeys;
   const attempted = new Set(previous?.continuity?.customNativeAssessmentKeys ?? []);
-  const boundRows = flattenStatSheetRows(definition).filter(row => CUSTOM_NATIVE_OPTIONAL_METRIC_KEYS.includes(row.nativeMetric));
-  const blocked = new Set(boundRows.filter(row => resolveNationalStatReading(row, previous).status === "review-required").map(row => row.nativeMetric));
-  const optional = [...new Set(boundRows.map(row => row.nativeMetric))].filter(key => !blocked.has(key));
+  const boundRows = flattenStatSheetRows(definition).filter(row => CUSTOM_NATIVE_OPTIONAL_METRIC_KEYS.includes(nativeStatOwnerMetric(row.nativeMetric)));
+  const blocked = new Set(boundRows.filter(row => resolveNationalStatReading(row, previous).status === "review-required").map(row => nativeStatOwnerMetric(row.nativeMetric)));
+  const optional = [...new Set(boundRows.map(row => nativeStatOwnerMetric(row.nativeMetric)))].filter(key => !blocked.has(key));
   const priorIndexKeys = previous?.indexKeys ?? DEFAULT_STAT_INDEX_KEYS;
   const availableIndexKeys = [...priorIndexKeys];
   const previousNativeReadings = {};

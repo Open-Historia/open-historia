@@ -4,7 +4,7 @@ import { scenarioFilesFingerprint } from "./scenarioFingerprint.js";
 import { normalizeFeatureOverrides, normalizeFeatureSettings } from "./gameFeatures.js";
 import { assertEconomicDisplayCurrencyChoice } from "./economicDisplayCurrency.js";
 import { assertFreshScenarioTreasurySeed } from "./scenarioTreasurySeed.js";
-import { assertCustomStatGrowthAsset, seedCustomStatGrowth } from "./statIndexDefinitions.js";
+import { assertCustomStatsAsset, seedCustomStatGrowth } from "./statIndexDefinitions.js";
 import { assertTreasuryIntakeReview } from "./treasuryIntakeReview.js";
 import { assertExpectedRuntimeWorldGame } from "./runtimeWorldWriteGuard.js";
 import { standInOf } from "./sharedGameStandIn.js";
@@ -3160,7 +3160,7 @@ const uploadScenarioAsset = (scenarioId, assetKey, dataBuffer, contentType = "")
     throw new Error(`Scenario not found: ${scenarioId}`);
   }
 
-  if (assetKey === "stats") assertCustomStatGrowthAsset(JSON.parse(dataBuffer.toString("utf8")));
+  if (assetKey === "stats") assertCustomStatsAsset(JSON.parse(dataBuffer.toString("utf8")));
   const targetPath = getScenarioUploadPath(scenarioId, assetKey);
   ensureDirectory(path.dirname(targetPath));
   fs.writeFileSync(targetPath, dataBuffer);
@@ -4557,7 +4557,7 @@ const importScenarioBundle = (bundle, { setSelected = true } = {}) => {
     throw new Error("Unsupported scenario bundle schema.");
   }
   assertBundleHasBasicMap(bundle.data, bundle.assets);
-  if (bundle.assets?.stats?.mode === "embedded") assertCustomStatGrowthAsset(bundle.assets.stats.data);
+  if (bundle.assets?.stats?.mode === "embedded") assertCustomStatsAsset(bundle.assets.stats.data);
 
   // A file that declares its map's projection is laid out here, once
   // (mapProjection.js); any other bundle passes through untouched.
@@ -4689,7 +4689,7 @@ const updateScenarioFromBundle = (scenarioId, bundle) => {
     throw new Error(`Scenario not found: ${scenarioId}`);
   }
   assertBundleHasBasicMap(bundle.data, bundle.assets);
-  if (bundle.assets?.stats?.mode === "embedded") assertCustomStatGrowthAsset(bundle.assets.stats.data);
+  if (bundle.assets?.stats?.mode === "embedded") assertCustomStatsAsset(bundle.assets.stats.data);
 
   const scenario = bundle.scenario && typeof bundle.scenario === "object" ? bundle.scenario : {};
   const data = bundle.data && typeof bundle.data === "object" ? bundle.data : {};

@@ -208,3 +208,24 @@ test("G5L: scenario edits cannot widen an active campaign's driver authorization
  assert.match(readCustomStatsAssessment({customStats:{rate:11}},plan,def).error,/frozen campaign growth range/);
  assert.equal(readCustomStatsAssessment({customStats:{rate:10}},plan,def).error,"");
 });
+
+test("G5M monthly and annual cards share exactly one annual assessment authority",()=>{
+ const definition=normalizeStatSheetDefinition({sections:[{key:"economy",label:"Economy",stats:[{key:"monthly",label:"Monthly GDP",kind:"percentage",nativeMetric:"gdpGrowthMonthly"},{key:"annual",label:"Annual GDP",kind:"percentage",nativeMetric:"gdpGrowth"}]}]});
+ const previous=mergeCountryStatPatch(null,{population:{total:1000000},economy:{gdp:5000000000,gdpGrowth:2}});
+ const plan=buildCustomStatsAssessment({previous,definition,decision:{reason:"changed-canonical-evidence"}});
+ assert.deepEqual(plan.nativeReadingKeys,["gdpGrowth"]);
+ assert.deepEqual(plan.previousNativeReadings,{gdpGrowth:2});
+ assert.deepEqual(plan.customKeys,[]);
+ const tool=getGameplayToolForCustomStatSheet("countryStatSheet",flattenStatSheetRows(definition),{custom:true,assessment:plan});
+ assert.deepEqual(Object.keys(tool.schema.properties.nativeReadings.properties),["gdpGrowth"]);
+ assert.equal(tool.schema.properties.customStats,undefined);
+ assert.match(readCustomStatsAssessment({nativeReadings:{gdpGrowthMonthly:.4}},plan,definition).error,/unauthorized/);
+ assert.deepEqual(readCustomStatsAssessment({nativeReadings:{gdpGrowth:4}},plan,definition).patch,{economy:{gdpGrowth:4}});
+ const blocked=buildCustomStatsAssessment({previous:{...previous,customStats:{monthly:.4}},definition,decision:{reason:"changed-canonical-evidence"}});
+ assert.deepEqual(blocked.nativeReadingKeys,[]);
+ const only=normalizeStatSheetDefinition({sections:[{key:"economy",label:"Economy",stats:[{key:"monthly",label:"Monthly GDP",kind:"percentage",nativeMetric:"gdpGrowthMonthly"}]}]});
+ const missing=buildCustomStatsAssessment({previous:null,definition:only,fundingMode:"nonmonetary"});
+ assert.deepEqual(missing.requiredBackendKeys,["population","gdp"]);
+ assert.deepEqual(missing.nativeReadingKeys,["gdpGrowth"]);
+ assert.deepEqual(missing.optionalAttemptKeys,["gdpGrowth"]);
+});

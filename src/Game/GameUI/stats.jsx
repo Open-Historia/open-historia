@@ -342,6 +342,7 @@ const CustomStatCard = ({ stat, value, displayCurrency, growthRule, growthDriver
             <div data-no-translate style={{ color: stat.color || "#e7e7e9", fontSize: "1.05rem", fontWeight: 800, overflowWrap: "anywhere" }}>
                 {formatted}
             </div>
+            {stat.nativeMetric === "gdpGrowthMonthly" && <div style={{ color: "rgba(186,217,249,0.74)", fontSize: "0.63rem", lineHeight: 1.4, marginTop: "0.25rem" }}>Effective monthly equivalent of annual GDP growth</div>}
             {growthRule && (
                 <div style={{ color: "rgba(186,217,249,0.74)", fontSize: "0.63rem", lineHeight: 1.4, marginTop: "0.25rem" }}>
                     Native compound growth: {growthDriver?.label ?? growthRule.rateKey} · {growthRule.period === "month" ? "Monthly" : "Annual"}
@@ -1134,6 +1135,7 @@ const advancedMetricGroupsFor = (indexRows = INDEX_ROWS, definition = null, disp
             icon: section.icon || "◆",
             metrics: section.stats.map((stat) => ({
                 key: stat.key,
+                stat,
                 label: stat.label,
                 unit: customMetricUnit(stat),
                 unitLabel: customMetricUnitLabel(stat, displayCurrency),
@@ -2421,6 +2423,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
         try {
             const review = previewNationalStatsSourceReconciliation({
                 definition: statSheetDefinition, country: targetCountry, sheet, date: player.date, round: player.round,
+                growthRules: worldSnapshot?.customStatGrowthRules ?? [],
             });
             // A custom sheet without any source collision needs no migration
             // panel at all, including while game identity is still loading.
@@ -2444,7 +2447,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
         } catch (error) {
             return { canApply: false, entries: [], blockers: [error?.message || "Source review failed."] };
         }
-    }, [sheet, statSheetDefinition, targetCountry, player.date, player.round, player.gameKey, activeGameId]);
+    }, [sheet, statSheetDefinition, targetCountry, player.date, player.round, player.gameKey, activeGameId, worldSnapshot?.customStatGrowthRules]);
     const activeSourceReviewAction = sourceReviewAction.target === targetCountry ? sourceReviewAction : null;
     const applySourceReview = async () => {
         if (!sourceReview?.canApply || sharedGame || isSimulationBusy() || sourceReviewAction.busy) return;
@@ -2842,6 +2845,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                             {sourceReview.entries.map((entry) => (
                                 <div key={`${entry.nativeMetric}:${entry.legacyKey}`} data-no-translate style={{ fontSize: "0.69rem", overflowWrap: "anywhere" }}>
                                     {entry.legacyKey}: {entry.legacyValue.toLocaleString()} → native {entry.nativeMetric}: {entry.nativeValueAtReview.toLocaleString()}
+                                    {entry.nativeMetric === "gdpGrowthMonthly" && <span> (effective %/month; annual source: {entry.nativeAnnualGrowthAtReview.toLocaleString()}%)</span>}
                                 </div>
                             ))}
                         </div>
@@ -2911,6 +2915,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                                     <div key={entry.id} data-no-translate style={{ fontSize: "0.66rem", overflowWrap: "anywhere" }}>
                                         {entry.date} · {entry.legacyKey}: {entry.legacyValue.toLocaleString()} ·
                                         native {entry.nativeMetric}: {entry.nativeValueAtReview.toLocaleString()} · {entry.decision}
+                                        {entry.nativeMetric === "gdpGrowthMonthly" && <span> (effective %/month; annual source: {entry.nativeAnnualGrowthAtReview.toLocaleString()}%)</span>}
                                     </div>
                                 ))}
                             </div>

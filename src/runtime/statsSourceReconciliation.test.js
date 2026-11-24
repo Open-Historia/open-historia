@@ -192,3 +192,38 @@ test("P1B/P1C: identical country, date and sheet across two campaigns can never 
     activeGameId: "game-A", activeGameUrl: reviewed.gameUrl,
   }), /active campaign changed/);
 });
+
+test("G5M explicit monthly review archives original value and records annual source without promoting it",()=>{
+ const definition=definitionOf(bound("gdpGrowthPerMonth","gdpGrowthMonthly","percentage"),unbound("loyalty"));
+ const source=mapped({gdpGrowthPerMonth:.4,loyalty:70});
+ const review=preview(source,definition);
+ assert.equal(review.canApply,true);
+ assert.equal(review.entries[0].legacyValue,.4);
+ assert.equal(review.entries[0].nativeAnnualGrowthAtReview,2);
+ assert.equal(review.entries[0].nativeValueAtReview,Math.expm1(Math.log1p(.02)/12)*100);
+ const next=apply(review,source,definition);
+ assert.equal(next.economy.gdpGrowth,2);
+ assert.deepEqual(next.customStats,{loyalty:70});
+ assert.equal(next.statSourceReconciliations[0].nativeAnnualGrowthAtReview,2);
+ assert.deepEqual(normalizeCountryStatSheet(JSON.parse(JSON.stringify(next))),next);
+ assert.equal(resolveNationalStatReading(definition.sections[0].stats[0],next).value,review.entries[0].nativeValueAtReview);
+ const bad=structuredClone(next);bad.statSourceReconciliations[0].nativeAnnualGrowthAtReview=99;
+ assert.throws(()=>normalizeCountryStatSheet(bad),/reconciliation archive/);
+ assert.equal(preview({...source,economy:{...source.economy,gdpGrowth:undefined}},definition).canApply,false);
+ assert.throws(()=>apply(review,{...source,economy:{...source.economy,gdpGrowth:3}},definition),/changed since the review/);
+});
+
+test("G5M approval cannot delete a legacy rate or stock used by a frozen campaign rule",()=>{
+ const definition=definitionOf(bound("gdpGrowthPerMonth","gdpGrowthMonthly","percentage"),unbound("loyalty"));
+ const sheet=mapped({gdpGrowthPerMonth:.4,loyalty:70});
+ const growthRules=[{targetKey:"output",rateKey:"gdpGrowthPerMonth",period:"month"}];
+ const review=preview(sheet,definition);
+ assert.equal(review.canApply,true);
+ const blocked=preview(sheet,definition,{growthRules});
+ assert.equal(blocked.canApply,false);
+ assert.match(blocked.blockers.join(" "),/frozen compound growth contract/);
+ const world={countryStats:{[country]:sheet},customStatGrowthRules:growthRules};
+ const original=structuredClone(world);
+ assert.throws(()=>applyNationalStatsSourceReviewToWorld(world,review,definition,KEEP_NATIVE_DECISION),/no longer valid/);
+ assert.deepEqual(world,original);
+});

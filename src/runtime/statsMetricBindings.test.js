@@ -24,7 +24,7 @@ test("native bindings survive normalized scenario sheet and serialized export/im
 });
 
 test("explicit binding types and allowlist fail closed rather than turning bad native readers into custom values", () => {
-  assert.deepEqual(Object.keys(NATIONAL_NATIVE_METRICS).sort(), ["budgetBalance", "gdp", "gdpGrowth", "gdpPerCapita", "inflation", "nationalStability", "publicDebt", "totalPopulation", "annualPopulationGrowth", "unemployment", "sovereignty", "foodAutonomy", "energyAutonomy", "economicIndependence", "internalSecurity"].sort());
+  assert.deepEqual(Object.keys(NATIONAL_NATIVE_METRICS).sort(), ["budgetBalance", "gdp", "gdpGrowth", "gdpGrowthMonthly", "gdpPerCapita", "inflation", "nationalStability", "publicDebt", "totalPopulation", "annualPopulationGrowth", "unemployment", "sovereignty", "foodAutonomy", "energyAutonomy", "economicIndependence", "internalSecurity"].sort());
   // Reputation also has a world-level authority in Beta; do not expose a
   // misleading countryStats-only "native" binding before that is reconciled.
   for (const unsafe of ["economy.gdp", "__proto__", "GDP", 1, {}, "personHealth", "internationalReputation"]) {
@@ -188,4 +188,27 @@ test("annual population trend history reads its own persisted series field, neve
   assert.deepEqual(resolveNationalStatHistoryReading(binding, {
     date: "2026-01-01", annualPopulationGrowth: -1.2, customStats: { demographicTrend: -1.2 },
   }), { source: "native", status: "review-required", value: null });
+});
+
+test("G5M monthly GDP projection is opt-in, typed, unrounded and never a second writable reading",()=>{
+  const def=fixture([row("gdpGrowthPerMonth","percentage","gdpGrowthMonthly"),row("annual","percentage","gdpGrowth")]);
+  const normalized=normalizeStatSheetDefinition(def);
+  assert.deepEqual(normalizeStatSheetDefinition(serializeStatSheet(normalized)),normalized);
+  const monthly=normalized.sections[0].stats[0];
+  const annual=(Math.pow(1.004,12)-1)*100;
+  const native={economy:{gdpGrowth:annual}};
+  const value=resolveNationalStatReading(monthly,native).value;
+  assert.ok(Math.abs(value-.4)<1e-12);
+  assert.equal(resolveNationalStatHistoryReading(monthly,{gdpGrowth:annual}).value,value);
+  assert.equal(resolveNationalStatReading(monthly,{economy:{gdpGrowth:0}}).value,0);
+  assert.equal(resolveNationalStatReading(monthly,{economy:{gdpGrowth:-100}}).value,-100);
+  assert.ok(resolveNationalStatReading(monthly,{economy:{gdpGrowth:-12}}).value<0);
+  for(const invalid of [null,undefined,"4",NaN,101,-101])assert.equal(resolveNationalStatReading(monthly,{economy:{gdpGrowth:invalid}}).status,"unavailable");
+  assert.equal(resolveNationalStatHistoryReading(monthly,{gdpGrowthMonthly:3}).status,"unavailable");
+  assert.equal(resolveNationalStatReading(monthly,{...native,customStats:{gdpGrowthPerMonth:.4}}).status,"review-required");
+  assert.equal(resolveNationalStatHistoryReading(monthly,{gdpGrowth:annual,customStats:{gdpGrowthPerMonth:.4}}).status,"review-required");
+  assert.equal(resolveNationalStatReading(row("gdpGrowthPerMonth","percentage"),{...native,customStats:{gdpGrowthPerMonth:.4}}).value,.4);
+  assert.deepEqual(normalizeCustomStatValues({gdpGrowthPerMonth:.4,annual},def),{});
+  assert.throws(()=>normalizeStatSheetDefinition(fixture([{...row("monthly","percentage","gdpGrowthMonthly"),maximum:100}])),/fixed value bounds/);
+  assert.throws(()=>normalizeStatSheetDefinition(fixture([row("monthly","number","gdpGrowthMonthly")])),/percentage display type/);
 });

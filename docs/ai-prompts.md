@@ -602,3 +602,5 @@ The native Treasury fiscal projection is appended to the existing jump live bloc
 
 
 **Stats v1.5 G5L:** custom Stats assessment plans receive the active campaign's frozen compound rules. Ordinary refreshes omit established elapsed-clock stocks and assess materially changed drivers or other authorized readings, with missing baseline and hard-audit exceptions. Frozen driver bounds survive scenario edits; the turn's existing live context describes the native elapsed-time contract and reserves explicit dated stock shocks for actual canonical changes. No additional AI request. Existing native metric aliases are not independently writable.
+
+**Stats v1.5 G5M:** explicit `gdpGrowthMonthly` presentation alias is a read-only effective monthly projection of annual `nativeReadings.gdpGrowth`. The scoped assessment plan maps both monthly and annual aliases to one canonical annual field, with existing bounds, conflict and optional-attempt semantics. Do not author monthly rates in nativeReadings or duplicate customStats; no additional model task. Existing independent custom monthly values are not reinterpreted.

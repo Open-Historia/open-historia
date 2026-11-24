@@ -1,5 +1,5 @@
 /*! Open Historia - read-only, single-owner national Statistics presentation bindings. */
-import { NATIONAL_NATIVE_METRICS, normalizeStatSheetDefinition } from "./statIndexDefinitions.js";
+import { NATIONAL_NATIVE_METRICS, normalizeStatSheetDefinition, projectNativeStatValue } from "./statIndexDefinitions.js";
 
 const own = (object, key) => Object.prototype.hasOwnProperty.call(object ?? {}, key);
 const finite = (value) => typeof value === "number" && Number.isFinite(value);
@@ -61,7 +61,7 @@ export const resolveNationalStatReading = (stat, sheet) => {
   if (own(sheet?.customStats, key) || own(sheet?.customStats, stat.nativeMetric)) {
     return { source: "native", status: "review-required", value: null };
   }
-  const value = nativeAt(sheet, native.path);
+  const value = projectNativeStatValue(stat.nativeMetric, nativeAt(sheet, native.path));
   return { source: "native", status: finite(value) ? "ready" : "unavailable", value: finite(value) ? value : null };
 };
 
@@ -101,9 +101,10 @@ export const resolveNationalStatHistoryReading = (stat, sample) => {
   // Historical samples are intentionally flat. Each population binding must
   // declare its own history key: a new annual-rate card must NEVER read the
   // historical population COUNT by accident.
-  const value = root === "economy" ? sample?.[field]
+  const raw = root === "economy" ? sample?.[field]
     : root === "population" ? (native.historyKey ? sample?.[native.historyKey] : undefined)
       : root === "indices" ? sample?.indices?.[field] ?? sample?.[field]
         : sample?.[root];
+  const value = projectNativeStatValue(stat.nativeMetric, raw);
   return { source: "native", status: finite(value) ? "ready" : "unavailable", value: finite(value) ? value : null };
 };

@@ -1932,3 +1932,17 @@ test("G5L: hosted game creation freezes the same explicit relationship and inval
  const reply=await scenarios("POST","import",scenarioBundle("Invalid",{stats:asset(bad)}));
  assert.ok(reply.status>=400);assert.equal((await library()).scenarios.length,count);
 });
+
+test("G5M hosted import retains explicit monthly binding and invalid projection bounds fail before creation",async()=>{
+ await reset();
+ const def={version:2,sections:[{key:"economy",label:"Economy",stats:[{key:"monthly",label:"Monthly GDP",kind:"percentage",nativeMetric:"gdpGrowthMonthly"}]}]};
+ const asset=data=>({contentType:"application/json",data,fileName:"stats.json",mode:"embedded"});
+ const id=ok(await scenarios("POST","import",scenarioBundle("Monthly QA",{stats:asset(def)}))).scenario.id;
+ ok(await games("POST","",{scenarioId:id,setActive:true}));
+ assert.deepEqual(ok(await runtime("GET","stats")),def);
+ assert.equal(ok(await runtime("GET","world")).customStatGrowthRules,undefined);
+ const bad=structuredClone(def);bad.sections[0].stats[0].maximum=100;
+ const count=(await library()).scenarios.length;
+ const reply=await scenarios("POST","import",scenarioBundle("Invalid monthly",{stats:asset(bad)}));
+ assert.ok(reply.status>=400);assert.equal((await library()).scenarios.length,count);
+});

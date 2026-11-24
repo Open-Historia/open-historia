@@ -23,7 +23,8 @@ export const NATIONAL_NATIVE_METRICS = Object.freeze({
     label: "Annual population growth (%/year)",
     kind: "percentage", minimum: -20, maximum: 20,
   }),
-  gdpGrowth: Object.freeze({ path: Object.freeze(["economy", "gdpGrowth"]), kind: "percentage", minimum: -100, maximum: 100 }),
+  gdpGrowth: Object.freeze({ path: Object.freeze(["economy", "gdpGrowth"]), label: "Annual GDP growth (%/year)", kind: "percentage", minimum: -100, maximum: 100 }),
+  gdpGrowthMonthly: Object.freeze({ path: Object.freeze(["economy", "gdpGrowth"]), ownerMetric: "gdpGrowth", label: "Effective monthly GDP growth (%/month)", kind: "percentage", minimum: -100, maximum: 5.94630943593 }),
   inflation: Object.freeze({ path: Object.freeze(["economy", "inflation"]), kind: "percentage", minimum: -100, maximum: 1000 }),
   unemployment: Object.freeze({ path: Object.freeze(["economy", "unemployment"]), kind: "percentage", minimum: 0, maximum: 100 }),
   publicDebt: Object.freeze({ path: Object.freeze(["economy", "publicDebt"]), kind: "percentage", minimum: 0, maximum: 1000 }),
@@ -36,10 +37,22 @@ export const NATIONAL_NATIVE_METRICS = Object.freeze({
   internalSecurity: Object.freeze({ path: Object.freeze(["indices", "internalSecurity"]), kind: "index", minimum: 0, maximum: 100 }),
 });
 
+// A display projection never becomes a new canonical assessment key.
+export const nativeStatOwnerMetric = id => Object.hasOwn(NATIONAL_NATIVE_METRICS, id)
+  ? NATIONAL_NATIVE_METRICS[id].ownerMetric ?? id : null;
+
+export const projectNativeStatValue = (id, value) => {
+  if (typeof value !== "number" || !Number.isFinite(value)) return null;
+  if (id !== "gdpGrowthMonthly") return value;
+  const owner = NATIONAL_NATIVE_METRICS.gdpGrowth;
+  if (value < owner.minimum || value > owner.maximum) return null;
+  return Math.expm1(Math.log1p(value / 100) / 12) * 100;
+};
+
 // Optional native readings requested only by explicit presentation bindings.
 // GDP/population/fiscal ratios retain their existing backend authority.
 export const CUSTOM_NATIVE_ADDITIONAL_METRIC_KEYS = Object.freeze(
-  Object.keys(NATIONAL_NATIVE_METRICS).filter(key => !["gdp", "gdpPerCapita", "totalPopulation", "publicDebt", "budgetBalance"].includes(key)),
+  Object.keys(NATIONAL_NATIVE_METRICS).filter(key => nativeStatOwnerMetric(key) === key && !["gdp", "gdpPerCapita", "totalPopulation", "publicDebt", "budgetBalance"].includes(key)),
 );
 export const CUSTOM_NATIVE_OPTIONAL_METRIC_KEYS = Object.freeze([...CUSTOM_NATIVE_ADDITIONAL_METRIC_KEYS, "publicDebt", "budgetBalance"]);
 export const DEFAULT_STAT_INDEX_ROWS = Object.freeze([
@@ -333,10 +346,20 @@ const hasCustomGrowthRules = raw => (Array.isArray(raw?.sections) && raw.section
 
 export const seedCustomStatGrowth = (world, definition) => seedGrowthWorld(world, hasCustomGrowthRules(definition) ? compileCustomStatGrowthRules(definition) : []);
 
-// Optional JSON assets are byte-faithful; only the new executable contract
-// adds a strict validation boundary to legacy definitions.
-export const assertCustomStatGrowthAsset = (raw) => {
+// Optional JSON assets are byte-faithful. Validate newly supported explicit
+// contracts without rewriting unrelated legacy definitions.
+export const assertCustomStatsAsset = (raw) => {
   if (hasCustomGrowthRules(raw)) compileCustomStatGrowthRules(raw);
+  const rows = Array.isArray(raw?.sections)
+    ? raw.sections.flatMap(section => Array.isArray(section?.stats) ? section.stats : [])
+    : Array.isArray(raw?.indices) ? raw.indices : Array.isArray(raw) ? raw : [];
+  const count = rows.filter(row => row?.nativeMetric === "gdpGrowthMonthly").length;
+  if (count) {
+    const normalized = normalizeStatSheetDefinition(raw, { fallbackStandard: false });
+    if (normalized.sections.flatMap(section => section.stats).filter(row => row.nativeMetric === "gdpGrowthMonthly").length !== count) {
+      throw new Error("Monthly GDP growth projection is outside the saved Stats definition.");
+    }
+  }
 };
 
 export const defaultCustomStatSheetDefinition = () => ({
@@ -411,7 +434,7 @@ export const describeStatSheetDefinition = (definitionInput) => {
         ? ` range ${Number.isFinite(stat.minimum) ? stat.minimum : "unbounded"}..${Number.isFinite(stat.maximum) ? stat.maximum : "unbounded"}`
         : "";
       const display = [stat.prefix, stat.suffix].filter(Boolean).join(" / ");
-      return `${stat.key} = ${stat.label} [${stat.kind}${range}${display ? `; display ${display}` : ""}]${stat.nativeMetric ? ` READ-ONLY native:${stat.nativeMetric}; do NOT author customStats.${stat.key}` : ""}${stat.description ? ` — ${stat.description}` : ""}`;
+      return `${stat.key} = ${stat.label} [${stat.kind}${range}${display ? `; display ${display}` : ""}]${stat.nativeMetric ? ` READ-ONLY native:${stat.nativeMetric}${stat.nativeMetric === "gdpGrowthMonthly" ? " (effective monthly projection of annual nativeReadings.gdpGrowth; never submit monthly rate as a writable reading)" : ""}; do NOT author customStats.${stat.key}` : ""}${stat.description ? ` — ${stat.description}` : ""}`;
     }).join("; ");
     return `${section.label}: ${stats}`;
   }).join("\n");

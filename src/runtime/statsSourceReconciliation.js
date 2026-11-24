@@ -1,7 +1,7 @@
 /*! Open Historia — explicitly approved, lossless migration of national Stats display ownership. */
 import { isGameDate } from "./gameDates.js";
 import { normalizeCountryStatSheet, appendCountryStatHistorySample } from "./countryStats.js";
-import { NATIONAL_NATIVE_METRICS, normalizeStatSheetDefinition } from "./statIndexDefinitions.js";
+import { NATIONAL_NATIVE_METRICS, normalizeStatSheetDefinition, projectNativeStatValue } from "./statIndexDefinitions.js";
 import { nationalStatsAuthoringContract, assertNoLegacyNativeStatCopies } from "./statsMetricBindings.js";
 import {
   KEEP_NATIVE_DECISION,
@@ -20,7 +20,7 @@ const nativeValue = (sheet, id) => NATIONAL_NATIVE_METRICS[id].path.reduce((obj,
  * No decision is inferred from equal, rounded, or converted amounts.
  */
 export const previewNationalStatsSourceReconciliation = ({
-  definition: sourceDefinition, country, sheet: sourceSheet, date, round,
+  definition: sourceDefinition, country, sheet: sourceSheet, date, round, growthRules = [],
 } = {}) => {
   if (typeof country !== "string" || !country.trim() || country.length > 160
       || !isGameDate(date) || !Number.isSafeInteger(round) || round < 0) {
@@ -32,6 +32,7 @@ export const previewNationalStatsSourceReconciliation = ({
   if (!sheet) throw new Error("The canonical country Stats sheet does not exist.");
   const contract = nationalStatsAuthoringContract(definition);
   const independent = new Set(contract.customKeys);
+  const frozenGrowthKeys = new Set(growthRules.flatMap(rule => [rule.targetKey, rule.rateKey]));
   const reviewKeys = new Map();
   const blockers = [];
   const warnings = [];
@@ -44,11 +45,16 @@ export const previewNationalStatsSourceReconciliation = ({
         blockers.push(`Legacy key ${legacyKey} is referenced by incompatible native sources.`);
         continue;
       }
+      if (frozenGrowthKeys.has(legacyKey)) {
+        blockers.push(`Legacy key ${legacyKey} is required by this campaign's frozen compound growth contract. The rule cannot be migrated by a source review.`);
+        continue;
+      }
       if (independent.has(legacyKey)) {
         blockers.push(`Legacy key ${legacyKey} still belongs to an independently authored scenario metric. Redefine that metric before migration.`);
         continue;
       }
-      const currentNative = nativeValue(sheet, nativeMetric);
+      const rawNative = nativeValue(sheet, nativeMetric);
+      const currentNative = projectNativeStatValue(nativeMetric, rawNative);
       if (!finite(currentNative)) {
         blockers.push(`Native source ${nativeMetric} has no authoritative value for ${country}.`);
         continue;
@@ -74,7 +80,8 @@ export const previewNationalStatsSourceReconciliation = ({
           warnings.push(`Large discrepancy: ${legacyKey}=${legacyValue}, native ${nativeMetric}=${currentNative}. No numeric conversion will be inferred.`);
         }
       }
-      if (!old) reviewKeys.set(legacyKey, { legacyKey, cardKey, nativeMetric, legacyValue, nativeValueAtReview: currentNative });
+      if (!old) reviewKeys.set(legacyKey, { legacyKey, cardKey, nativeMetric, legacyValue, nativeValueAtReview: currentNative,
+        ...(nativeMetric === "gdpGrowthMonthly" ? { nativeAnnualGrowthAtReview: rawNative } : {}) });
     }
   }
 
@@ -98,7 +105,7 @@ export const previewNationalStatsSourceReconciliation = ({
  * would overwrite authoritative territorial GDP/population.
  */
 export const applyReviewedNationalStatsSourceReconciliation = ({
-  review, sheet: currentSheet, currentDefinition, approval,
+  review, sheet: currentSheet, currentDefinition, approval, growthRules = [],
 } = {}) => {
   if (approval !== KEEP_NATIVE_DECISION) {
     throw new Error("Stats migration needs explicit retain-native-and-archive-legacy approval.");
@@ -115,7 +122,7 @@ export const applyReviewedNationalStatsSourceReconciliation = ({
     throw new Error("The scenario Statistics definition changed since the review; re-open the review.");
   }
   const fresh = previewNationalStatsSourceReconciliation({
-    definition: refreshedDefinition, country: review.country, sheet: normalized, date: review.date, round: review.round,
+    definition: refreshedDefinition, country: review.country, sheet: normalized, date: review.date, round: review.round, growthRules,
   });
   if (!fresh.canApply || JSON.stringify(fresh.entries) !== JSON.stringify(review.entries)) {
     throw new Error("The source review is no longer valid; no change was saved.");
@@ -127,6 +134,7 @@ export const applyReviewedNationalStatsSourceReconciliation = ({
     country: review.country, cardKey: entry.cardKey, legacyKey: entry.legacyKey,
     nativeMetric: entry.nativeMetric, legacyValue: entry.legacyValue,
     nativeValueAtReview: entry.nativeValueAtReview,
+    ...(entry.nativeMetric === "gdpGrowthMonthly" ? { nativeAnnualGrowthAtReview: entry.nativeAnnualGrowthAtReview } : {}),
     date: review.date, round: review.round, decision: KEEP_NATIVE_DECISION,
   }));
   const nextCustom = { ...(normalized.customStats || {}) };
@@ -154,6 +162,7 @@ export const applyNationalStatsSourceReviewToWorld = (world, review, currentDefi
   }
   const revisedSheet = applyReviewedNationalStatsSourceReconciliation({
     review, sheet: world.countryStats[review.country], currentDefinition, approval,
+    growthRules: world.customStatGrowthRules ?? [],
   });
   return {
     ...world,

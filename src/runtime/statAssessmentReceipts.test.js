@@ -146,3 +146,16 @@ test("G5F: custom receipt presentation respects explicit bindings and hidden key
   assert.equal(sheet.statAssessmentReceipts[0].changes.length, 4);
   assert.equal(visibleStatAssessmentReceipts(sheet, { custom: false })[0].changes.length, 4);
 });
+
+test("G5M monthly alias exposes the canonical annual receipt exactly once; no derived receipt is written",()=>{
+ const canonical={...receipt,changes:[{metric:"economy.gdpGrowth",before:2,after:4}]};
+ const sheet={...base(),economy:{gdpGrowth:4},statAssessmentReceipts:[canonical]};
+ const monthly={key:"monthly",nativeMetric:"gdpGrowthMonthly",kind:"percentage"};
+ const definition={custom:true,sections:[{stats:[monthly]}]};
+ assert.deepEqual(visibleStatAssessmentReceipts(sheet,definition),[canonical]);
+ const both={custom:true,sections:[{stats:[monthly,{key:"annual",nativeMetric:"gdpGrowth",kind:"percentage"}]}]};
+ assert.deepEqual(visibleStatAssessmentReceipts(sheet,both),[canonical]);
+ assert.deepEqual(visibleStatAssessmentReceipts({...sheet,customStats:{monthly:.4}},definition),[]);
+ assert.deepEqual(visibleStatAssessmentReceipts(sheet,definition,["monthly"]),[]);
+ assert.deepEqual(sheet.statAssessmentReceipts,[canonical]);
+});

@@ -1,6 +1,6 @@
 /*! Open Historia — lossless national Stats source-ownership review records. */
 import { isGameDate } from "./gameDates.js";
-import { NATIONAL_NATIVE_METRICS, STAT_INDEX_KEY_PATTERN } from "./statIndexDefinitions.js";
+import { NATIONAL_NATIVE_METRICS, STAT_INDEX_KEY_PATTERN, projectNativeStatValue } from "./statIndexDefinitions.js";
 
 export const STAT_SOURCE_RECONCILIATION_VERSION = 1;
 export const MAX_STAT_SOURCE_RECONCILIATIONS = 120;
@@ -8,6 +8,13 @@ export const KEEP_NATIVE_DECISION = "retain-native-and-archive-legacy";
 
 const record = (v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
 const finite = (v) => typeof v === "number" && Number.isFinite(v);
+const matchesMonthlyProjection = entry => {
+  const projected = projectNativeStatValue(entry.nativeMetric, entry.nativeAnnualGrowthAtReview);
+  // Persist the exact original readings; tolerate only floating-point library
+  // rounding differences between browser engines when reopening the archive.
+  return projected !== null && Math.abs(projected - entry.nativeValueAtReview)
+    <= 16 * Number.EPSILON * Math.max(1, Math.abs(projected));
+};
 
 /**
  * Canonical, lossless archival records. Never silently truncate, coerce,
@@ -32,6 +39,9 @@ export const normalizeStatSourceReconciliations = (value) => {
         || typeof entry.cardKey !== "string" || !STAT_INDEX_KEY_PATTERN.test(entry.cardKey)
         || typeof entry.nativeMetric !== "string" || !Object.hasOwn(NATIONAL_NATIVE_METRICS, entry.nativeMetric)
         || !finite(entry.legacyValue) || !finite(entry.nativeValueAtReview)
+        || (entry.nativeMetric === "gdpGrowthMonthly"
+          ? !matchesMonthlyProjection(entry)
+          : Object.hasOwn(entry, "nativeAnnualGrowthAtReview"))
         || !isGameDate(entry.date)
         || !Number.isSafeInteger(entry.round) || entry.round < 0
     ) {
@@ -47,6 +57,7 @@ export const normalizeStatSourceReconciliations = (value) => {
       nativeMetric: entry.nativeMetric,
       legacyValue: entry.legacyValue,
       nativeValueAtReview: entry.nativeValueAtReview,
+      ...(entry.nativeMetric === "gdpGrowthMonthly" ? { nativeAnnualGrowthAtReview: entry.nativeAnnualGrowthAtReview } : {}),
       date: entry.date,
       round: entry.round,
       decision: KEEP_NATIVE_DECISION,

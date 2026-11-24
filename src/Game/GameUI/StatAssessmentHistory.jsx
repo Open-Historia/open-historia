@@ -11,7 +11,7 @@ const labels = {
   "population.total": "Population",
   "population.annualGrowthRate": "Annual population growth (%)",
   "economy.gdp": "GDP (USD 2026)",
-  "economy.gdpGrowth": "GDP growth (%)",
+  "economy.gdpGrowth": "Annual GDP growth (%)",
   "economy.inflation": "Inflation (%)",
   "economy.unemployment": "Unemployment (%)",
   "economy.publicDebt": "Public debt (% of GDP)",
