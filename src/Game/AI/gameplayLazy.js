@@ -246,6 +246,8 @@ export const generateCountryStatSheet = async (...args) => (inSharedGame()
   : (await gameplay()).generateCountryStatSheet(...args));
 // Settles with that reading's sheet (or null), or at once with null when none is running.
 export const pendingCountryStatSheet = async (...args) => (await gameplay()).pendingCountryStatSheet(...args);
+export const proposeNativeStatsCalibration = hostOnly(async (...args) => (await gameplay()).proposeNativeStatsCalibration(...args));
+export const confirmNativeStatsCalibration = hostOnly(async (...args) => (await gameplay()).confirmNativeStatsCalibration(...args));
 // A country's parties filled in, kept in its Political World record. In a
 // shared game the record is the host's: the page asks ("parties"), and the
 // host fills them in on its AI or leaves them to this device's own key, as a

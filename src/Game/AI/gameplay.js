@@ -227,6 +227,8 @@ import { buildTargetDossierKernel, buildTargetStatsTerritorialBasisKernel } from
 import { buildTargetLedgerLines } from "./targetDossier.js";
 import { acceptedCustomStatContinuity, buildCustomStatContinuity, customStatRefreshDecision, describeFreshCustomStatEvidence, selectFreshCustomStatEvidence } from "./customStatContinuity.js";
 import { statAssessmentContext } from "../../runtime/statAssessmentReceipts.js";
+import { nativeStatsCalibrationEligible, previewNativeStatsCalibration, applyReviewedNativeStatsCalibration } from "../../runtime/nativeStatsCalibrationReview.js";
+import { assertNationalStatsReviewCampaign } from "../../runtime/statsSourceReconciliation.js";
 import {
   standardStatsMutationError,
   standardStatsPreviousSummary,
@@ -3470,13 +3472,20 @@ const PLAYER_GROUP_TASKS = new Set([
 // scenario's own sheet or indices where it has them. Read by
 // buildTaskSystemPrompt, and by a time skip that weighs its function before
 // asking (jumpToolSent).
-const loadTaskStatContract = async (taskKey) => {
+// Internal-only capability: the reviewed custom backend repair reuses the
+// standard territorial estimator, but never persists its unrelated readings.
+const NATIVE_BACKEND_CALIBRATION = Symbol("native-backend-calibration");
+const loadTaskStatContract = async (taskKey, nativeCalibration = null) => {
   // No fallback to the standard sheet when a scenario's stats.json cannot be
   // read: a custom-stats scenario would then be asked for, and would write,
   // the wrong statistics. The task fails before any request is sent instead.
   const statSheetDefinition = STAT_INDEX_CONTEXT_TASKS.has(taskKey)
     ? await loadStatSheetDefinition()
     : null;
+  if (taskKey === "countryStatSheet" && nativeCalibration === NATIVE_BACKEND_CALIBRATION) {
+    if (!statSheetDefinition?.custom) throw new Error("The custom Statistics definition changed before calibration.");
+    return { statSheetDefinition, customFullStatSheet: false, customStatRows: [], customStatKeys: [], statIndexRows: DEFAULT_STAT_INDEX_ROWS, statIndexKeys: DEFAULT_STAT_INDEX_ROWS.map(row => row.key), customStatIndices: false };
+  }
   const customFullStatSheet = Boolean(statSheetDefinition?.custom);
   // Native-bound cards are read-only views of countryStats, not extra AI fields.
   const customStatRows = customFullStatSheet
@@ -3552,12 +3561,14 @@ const jumpToolSent = async (taskKey, variables) => taskToolFor(taskKey, await lo
 
 const buildTaskSystemPrompt = async (taskKey, { variables, lookups = null, reminders = true, promptPack = null } = {}) => {
   const prompts = promptPack ?? await loadPromptCatalog();
-  const { statSheetDefinition, customFullStatSheet, customStatRows, customStatKeys, statIndexRows, statIndexKeys, customStatIndices } = await loadTaskStatContract(taskKey);
+  const { statSheetDefinition, customFullStatSheet, customStatRows, customStatKeys, statIndexRows, statIndexKeys, customStatIndices } = await loadTaskStatContract(taskKey, variables?.nativeBackendCalibration);
   // The GM operational contract is native behaviour: a campaign's frozen
   // gameMaster prompt would silently roll the transaction semantics back.
   // Groups switched off for this game: the contract without its groups rule.
   const promptTemplate = withoutEspionageWords(taskKey === "gameMaster"
     ? (isActiveFeatureEnabled("groups") ? NATIVE_GAME_MASTER_PROMPT : gameMasterPromptWithoutGroups())
+    : taskKey === "countryStatSheet" && variables?.nativeBackendCalibration === NATIVE_BACKEND_CALIBRATION
+      ? "You are the statistics bureau of an alternate-history strategy game. Current date: ${ORIGIN_ROUND_DATE}. Language: ${language}. Propose a native territorial population and GDP baseline for explicit player review. The required standard response envelope is transport only: no independent custom readings, fiscal rates, politics or other indicators will be replaced. Use the native calibration contract below. Simulation rules: ${HISTORICAL_PRESET_SIMULATION_RULES}"
     : taskKey === "countryStatSheet" && !customFullStatSheet && variables?.statsStandardAssessment
       ? "You are the statistics bureau of an alternate-history strategy game. Current date: ${ORIGIN_ROUND_DATE}. Language: ${language}. Assess only changed national readings supported by the fresh evidence. The established territorial ledger and elapsed native progression are authoritative. Return the scoped patch tool, including an empty patch if no change is justified. Simulation rules: ${HISTORICAL_PRESET_SIMULATION_RULES}"
     : taskKey === "countryStatSheet" && customFullStatSheet && variables?.statsCustomAssessment
@@ -4807,6 +4818,9 @@ const runJsonTask = async (taskKey, {
         // Keyed by the payload itself: the answer runJsonTask returns may be an
         // earlier attempt's (the salvage pass), and only that answer's split counts.
         variables?.statsComponentSplitOutcome?.set?.(parsed, splitGeographies);
+        if (variables?.nativeBackendCalibration === NATIVE_BACKEND_CALIBRATION && !statsCoverageError && !statsCalibrationError && !statsEconomicCalibrationError) {
+          variables.statsCalibrationOutcome?.set(parsed, { populationCalibration: calibration, economicCalibration });
+        }
         // And the service's rating a first reading asked for alongside the sheet.
         if (statsIntelligenceService !== undefined) variables?.statsIntelligenceOutcome?.set?.(parsed, statsIntelligenceService);
 
@@ -15157,7 +15171,9 @@ Reassess existing values only as a response to newly changed canonical evidence.
 // ({ code, sheet, continuity }) => the sheet as it then stands. A page playing
 // a shared game whose host leaves the figures to each player's own AI key
 // hands its sheet to the host there (gameplayLazy.js), and writes nothing.
-export const generateCountryStatSheet = async ({ code, name, forceReassess = false, signal, requestKind, agentKind = "", budget = null, onRequest, rateIntelligence = false, onIntelligenceRating = null, commit = null } = {}) => {
+export const generateCountryStatSheet = async ({ code, name, forceReassess = false, signal, requestKind, agentKind = "", budget = null, onRequest, rateIntelligence = false, onIntelligenceRating = null, commit = null, nativeBackendCalibration = null } = {}) => {
+  const calibrationOnly = nativeBackendCalibration === NATIVE_BACKEND_CALIBRATION;
+  if (calibrationOnly && (!forceReassess || commit || inSharedGame() || hostingSharedGame())) throw new Error("Native calibration is a solo reviewed repair.");
   // Issue #724: wait out any running simulation before reading the world.
   // The Stats pane calls this directly, not through ensureCountryStatSheet, so
   // it skipped the idle wait every other out-of-turn writer takes — on a fresh
@@ -15183,7 +15199,8 @@ export const generateCountryStatSheet = async ({ code, name, forceReassess = fal
   // A failed read is the Stats panel's error, never a standard sheet written
   // over a custom-stats scenario.
   const statSheetDefinition = await loadStatSheetDefinition();
-  if (statSheetDefinition.custom) {
+  if (calibrationOnly && (!nativeStatsCalibrationEligible(worldAtStart.countryStats?.[statCode], statSheetDefinition) || canonicalStatsPolity(bundle.game?.country, worldAtStart) !== statCode)) throw new Error("The native backend is not eligible for this calibration.");
+  if (statSheetDefinition.custom && !calibrationOnly) {
     return generateScenarioCustomStatSheet({
       bundle,
       definition: statSheetDefinition,
@@ -15213,6 +15230,7 @@ export const generateCountryStatSheet = async ({ code, name, forceReassess = fal
     { signal, forceReassess },
   );
   const territorialBasis = statsPreparation.territorialBasis;
+  if (calibrationOnly && (!territorialBasis.fingerprint || !territorialBasis.plan.length || !["legal", "de_facto_state"].includes(territorialBasis.mode))) throw new Error("A mapped territorial basis is required for native calibration.");
   // The worker's lines, and the ledgers' beside them — without the old sheet,
   // which this request is writing.
   const dossier = [
@@ -15257,7 +15275,7 @@ export const generateCountryStatSheet = async ({ code, name, forceReassess = fal
   const previous = normalizeCountryStatSheet(worldAtStart.countryStats?.[statCode]);
   const previousComplete = isCompleteCountryStatSheet(previous);
   const progressionBlocked = previous?.continuity?.progressionBlocked === true;
-  const { statIndexRows: assessmentRows, statIndexKeys: assessmentIndexKeys } = await loadTaskStatContract("countryStatSheet");
+  const { statIndexRows: assessmentRows, statIndexKeys: assessmentIndexKeys } = await loadTaskStatContract("countryStatSheet", nativeBackendCalibration);
   const indexContractMatches = JSON.stringify(Object.keys(previous?.indices || {}).sort()) === JSON.stringify([...assessmentIndexKeys].sort());
   const currentDate = normalizeString(bundle?.game?.gameDate || bundle?.game?.startDate);
   const campaignStartDate = normalizeString(bundle?.game?.startDate) || currentDate;
@@ -15666,6 +15684,8 @@ export const generateCountryStatSheet = async ({ code, name, forceReassess = fal
   const componentSplitOutcome = new WeakMap();
   // The service's rating, when this sheet was asked for one; keyed like the split.
   const intelligenceOutcome = new WeakMap();
+  const calibrationOutcome = new WeakMap();
+  const repairBasis = calibrationOnly ? nativeCalibrationBasisOf(bundle, statCode, statSheetDefinition, territorialBasis, rawEconomicEvidence) : null;
 
   const statsAiStartedAt = typeof performance !== "undefined" && typeof performance.now === "function" ? performance.now() : Date.now();
   const { payload } = await runJsonTask("countryStatSheet", {
@@ -15688,6 +15708,7 @@ export const generateCountryStatSheet = async ({ code, name, forceReassess = fal
     variables: {
       ...variables,
       ...(rateIntelligence ? { statsRateIntelligence: true, statsIntelligenceOutcome: intelligenceOutcome } : {}),
+      ...(calibrationOnly ? { nativeBackendCalibration, statsCalibrationOutcome: calibrationOutcome } : {}),
       statsTerritorialContext: territorialContext,
       statsTerritorialPlan: territorialPlan,
       statsTerritorialMacroPlan: territorialMacroPlan,
@@ -15797,6 +15818,15 @@ export const generateCountryStatSheet = async ({ code, name, forceReassess = fal
             && storedSplitRegions.get(splitKey(member?.geography)) === heldRegionCount(member)))
         .map((member) => ({ geography: member.geography, regions: heldRegionCount(member) })),
     };
+    if (calibrationOnly) {
+      const provenance = calibrationOutcome.get(payload);
+      if (!provenance) throw new Error("The native calibration estimate has no validated provenance.");
+      const live = await readGameStateBundle({ force: true });
+      assertNationalStatsReviewCampaign(repairBasis, { activeGameId: getLibraryState()?.activeGameId, activeGameUrl: JSON_URLS.game });
+      const currentBasis = await readNativeCalibrationBasis(live, statCode, { signal });
+      if (JSON.stringify(repairBasis) !== JSON.stringify(currentBasis) || JSON.stringify(normalizeCountryStatSheet(live.world?.countryStats?.[statCode])) !== JSON.stringify(previous)) throw new Error("The campaign or native calibration basis changed. Review it again.");
+      return previewNativeStatsCalibration({ world: live.world, basis: repairBasis, estimate: { components: guarded.sheet.territorialComponents, ...provenance, continuity } });
+    }
     if (commit) return commit({ code: statCode, sheet: guarded.sheet, continuity, claim: claimSharedStatSheet(bundle, worldAtStart, statCode, currentDate, continuity) });
 
     let persisted = null;
@@ -15845,7 +15875,65 @@ export const generateCountryStatSheet = async ({ code, name, forceReassess = fal
     if (written) return persisted;
   }
 
+  if (calibrationOnly) throw new Error("No native calibration estimate was produced.");
   return guarded.sheet || finalized;
+};
+
+// All approval inputs are native, not a second source of territorial truth.
+// Hash the relevant calibration canon as well as the actual event content,
+// so edits under the same date/round cannot authorize a stale reconstruction.
+const nativeCalibrationBasisOf = (bundle, country, definition, territory, economic) => {
+  const world = bundle.world;
+  const date = normalizeString(bundle.game?.gameDate || bundle.game?.startDate);
+  const events = normalizeEvents(bundle.events);
+  const sourceDigest = sharedStatSheetEvidenceDigest(events, events.map(event => event.id), {
+    source: sharedStatSheetEvidence(bundle, world, country, date).digest,
+    canon: buildStatsPopulationCalibrationCanon({ bundle, statCode: country, normalizedWorld: world }),
+  });
+  return { country, date, round: bundle.game?.round, definition, gameId: String(getLibraryState()?.activeGameId || ""), gameUrl: String(JSON_URLS.game || ""),
+    territory: { mode: territory.mode, fingerprint: territory.fingerprint, plan: territory.plan, context: territory.context, referenceContext: territory.referenceContext },
+    sourceDigest, economicEvidenceIds: normalizeArray(economic.selectedFreshIds) };
+};
+const readNativeCalibrationBasis = async (bundle, country, { signal } = {}) => {
+  const world = bundle.world;
+  const definition = await loadStatSheetDefinition({ force: true });
+  if (!nativeStatsCalibrationEligible(world.countryStats?.[country], definition) || canonicalStatsPolity(bundle.game?.country, world) !== country) throw new Error("The native backend is not eligible for this calibration.");
+  const territory = await buildTargetStatsTerritorialBasis(bundle, country, world, { signal });
+  const previous = normalizeCountryStatSheet(world.countryStats[country]);
+  const economic = buildTargetEconomicEvidence({ bundle, statCode: country, previous, normalizedWorld: world });
+  return nativeCalibrationBasisOf(bundle, country, definition, territory, economic);
+};
+export const proposeNativeStatsCalibration = async ({ code, name, signal } = {}) => {
+  if (inSharedGame() || hostingSharedGame()) throw new Error("Native calibration is a solo reviewed repair.");
+  return generateCountryStatSheet({ code, name, signal, forceReassess: true, nativeBackendCalibration: NATIVE_BACKEND_CALIBRATION });
+};
+export const confirmNativeStatsCalibration = async ({ review, approved, signal } = {}) => {
+  if (approved !== true || inSharedGame() || hostingSharedGame()) throw new Error("Native calibration requires explicit solo approval.");
+  const campaign = activeCampaignId();
+  const country = review?.basis?.country;
+  const assertCampaign = () => {
+    if (inSharedGame() || hostingSharedGame()) throw new Error("Native calibration requires explicit solo approval.");
+    assertNationalStatsReviewCampaign(review?.basis, { activeGameId: getLibraryState()?.activeGameId, activeGameUrl: JSON_URLS.game });
+  };
+  assertCampaign();
+  let accepted;
+  await statsWrite(campaign, signal, { inOrder: "stat-sheet" }, async ({ fence }) => {
+    // Use the existing native mutation queue, not a write of the previewed
+    // world. Re-read the date, map, definition and prior inside that queue.
+    await mutateWorldState(async world => {
+      assertCampaign();
+      throwIfAborted(signal);
+      const live = await readGameStateBundle({ force: true });
+      const basis = await readNativeCalibrationBasis({ ...live, world }, country, { signal });
+      assertCampaign();
+      throwIfAborted(signal);
+      const next = applyReviewedNativeStatsCalibration({ world, basis, review, approved });
+      accepted = next.countryStats[country];
+      return next;
+    }, { fence });
+  });
+  announceStatSheet(country, accepted, "reviewed-native-calibration");
+  return accepted;
 };
 
 

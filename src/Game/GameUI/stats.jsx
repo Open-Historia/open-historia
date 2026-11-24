@@ -35,6 +35,7 @@ import { wantsRating } from "../AI/militaryRating.js";
 import { militaryLookup } from "../../runtime/militaryStats.js";
 import PoliticalOverview from "./PoliticalOverview.jsx";
 import NationalTreasuryCard from "./NationalTreasuryCard.jsx";
+import NativeStatsCalibrationReview from "./NativeStatsCalibrationReview.jsx";
 import StatAssessmentHistory from "./StatAssessmentHistory.jsx";
 import { filterAndSortCountryRelations } from "./countryDiplomacyView.js";
 import { buildRanking, openingMetric, rankingMetricsFor } from "./countryRanking.js";
@@ -2805,6 +2806,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
             )}
 
             {statsView === "economy" && <NationalTreasuryCard target={resolvedTargetKey || targetCountry} shared={sharedGame} own={isPlayer} />}
+            {statsView === "economy" && state.status === "ready" && !statSheetDefinitionError && <NativeStatsCalibrationReview key={JSON.stringify([player.gameKey, resolvedTargetKey || targetCountry, player.date, player.round])} target={resolvedTargetKey || targetCountry} sheet={sheet} definition={statSheetDefinition} own={isPlayer} shared={sharedGame} gameKey={player.gameKey} date={player.date} round={player.round} />}
             {statsView === "economy" && state.status === "ready" && !statSheetDefinitionError && isPlayer && !sharedGame && <StatAssessmentHistory key={resolvedTargetKey || targetCountry} sheet={sheet} own={isPlayer} shared={sharedGame} definition={statSheetDefinition} hiddenKeys={intelligence !== null ? LIVE_INTELLIGENCE_STAT_KEYS : []} />}
 
             {statsView === "economy" && sourceReview && state.status === "ready" && (

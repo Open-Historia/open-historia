@@ -19957,5 +19957,22 @@
  "The campaign changed during the Stats reading. Open the country again.",
  "Your seat changed. Ask again.",
  "Those figures were not left to your device under this grant.",
- "The Stats reading is no longer current. Ask again; no figures were written."
+ "The Stats reading is no longer current. Ask again; no figures were written.",
+ "Aggregate only",
+ "Approval replaces only the native territorial population and GDP baseline. Existing booked debt amounts and cash are preserved; a debt ratio may change with GDP. Independent custom readings remain separate.",
+ "Approve native calibration",
+ "Assessing native baseline.",
+ "Calibration evidence",
+ "Current → proposed. These are estimates, not independently verified historical measurements.",
+ "Mapped baseline",
+ "Native calibration could not be completed.",
+ "Native economic baseline",
+ "Native GDP (USD 2026)",
+ "Native population",
+ "Proposed native calibration",
+ "Requests a new map-aware estimate for review. No figures are saved until approval.",
+ "Review mapped native baseline",
+ "Saving native baseline.",
+ "The campaign or native calibration basis changed. Review it again.",
+ "These are the native backend readings used by the simulation. Independent custom Statistics are not changed by this repair."
 ]

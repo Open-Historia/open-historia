@@ -9,7 +9,7 @@ export const MAX_STAT_ASSESSMENT_RECEIPTS = 16;
 const MAX_RECEIPT_CHARS = 32768;
 const MAX_EVENT_REFS = 12;
 const MAX_EVENT_ID_LENGTH = 512;
-const KINDS = new Set(["manual-custom", "manual-standard", "background-custom", "background-standard"]);
+const KINDS = new Set(["manual-custom", "manual-standard", "manual-native-calibration", "background-custom", "background-standard"]);
 const DATED_EVENT = "dated-event";
 const NATIVE_PATHS = [
   "stability", "population.total", "population.annualGrowthRate",
