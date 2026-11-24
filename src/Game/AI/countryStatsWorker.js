@@ -8,6 +8,7 @@ import {
   normalizeCountryStatSheet,
 } from "../../runtime/countryStats.js";
 import { IO_CONFIG, createWorkerIoClient } from "./runtimeIoBridge.js";
+import { appendStatAssessmentReceipt } from "../../runtime/statAssessmentReceipts.js";
 
 let cachedRegionUrl = "";
 let cachedScenarioCatalog = null;
@@ -98,8 +99,9 @@ const persistCountryStats = async (payload = {}) => {
   // Delegate finance-owned sheets before any PUT, to the normal canonical
   // main-thread fallback which can publish the whole reconciled World.
   if (world.projectFinanceDebt?.some(row=>row.owner===country)) return { delegatedToCanonical:true };
-  const nextSheet = mergeCountryStatPatch(
-    world.countryStats[country],
+  const prior = world.countryStats[country];
+  const mergedSheet = mergeCountryStatPatch(
+    prior,
     payload?.sheet || {},
     {
       replaceComponents: payload.replaceComponents !== false,
@@ -109,10 +111,11 @@ const persistCountryStats = async (payload = {}) => {
           : null,
     },
   );
-  if (!nextSheet || typeof nextSheet !== "object") {
+  if (!mergedSheet || typeof mergedSheet !== "object") {
     throw new Error(`Stats worker could not merge the canonical sheet for ${country}.`);
   }
 
+  const nextSheet = appendStatAssessmentReceipt(payload.assessmentContext ? normalizeCountryStatSheet(prior) : null, mergedSheet, payload.assessmentContext, { date: payload.date, round: payload.round });
   world.countryStats[country] = nextSheet;
   world.countryStatsHistory = appendCountryStatHistorySample(
     world.countryStatsHistory,

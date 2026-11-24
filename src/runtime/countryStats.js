@@ -4,6 +4,7 @@ import { STATS_BACKEND_FIELD, statsBackendPatch } from "./statsBackend.js";
 import { normalizeMilitaryStats } from "./militaryStats.js";
 import { CUSTOM_NATIVE_OPTIONAL_METRIC_KEYS, DEFAULT_STAT_INDEX_KEYS, DEFAULT_STAT_INDEX_ROWS, MAX_STAT_INDICES, STAT_INDEX_KEY_PATTERN } from "./statIndexDefinitions.js";
 import { normalizeStatSourceReconciliations } from "./statsSourceReconciliationRecord.js";
+import { normalizeStatAssessmentReceipts } from "./statAssessmentReceipts.js";
 
 /*! Open Historia — native persistent country statistics and economic aggregation. */
 
@@ -481,6 +482,8 @@ export const normalizeCountryStatSheet = (value, { indexKeys: expectedIndexKeys 
   // source; the active customStats entries are archived, not thrown away.
   const sourceArchive = normalizeStatSourceReconciliations(value.statSourceReconciliations);
   if (sourceArchive) out.statSourceReconciliations = sourceArchive;
+  const assessmentReceipts = normalizeStatAssessmentReceipts(value.statAssessmentReceipts);
+  if (assessmentReceipts) out.statAssessmentReceipts = assessmentReceipts;
 
   const indexKeys = normalizeIndexKeys(value.indexKeys);
   const indices = normalizeCountryStatIndices(value.indices, { allowedKeys: normalizeIndexKeys(expectedIndexKeys) || indexKeys || INDEX_KEYS });
@@ -543,6 +546,8 @@ export const finalizeCountryStatSheet = (value, { indexKeys: expectedIndexKeys }
   // source; the active customStats entries are archived, not thrown away.
   const sourceArchive = normalizeStatSourceReconciliations(value.statSourceReconciliations);
   if (sourceArchive) out.statSourceReconciliations = sourceArchive;
+  const assessmentReceipts = normalizeStatAssessmentReceipts(value.statAssessmentReceipts);
+  if (assessmentReceipts) out.statAssessmentReceipts = assessmentReceipts;
 
   const indexKeys = normalizeIndexKeys(value.indexKeys);
   const indices = normalizeCountryStatIndices(value.indices, { allowedKeys: normalizeIndexKeys(expectedIndexKeys) || indexKeys || INDEX_KEYS });

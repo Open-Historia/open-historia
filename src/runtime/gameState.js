@@ -76,6 +76,7 @@ import { normalizeSpyOp, spyTasking } from "./spycraft.js";
 import { eventsFromLegacyChat, normalizeChatEvents, projectChatThread, withUnloggedMessages } from "./chatThreads.js";
 import { latestTurnEventIds, unseenEvents, withoutUnseenChats, withoutUnseenEvents, withoutUnseenReports } from "./unseenEvents.js";
 import { COUNTRY_STATS_EVENT_RESCALE_LIMIT, normalizeCountryStatSheet } from "./countryStats.js";
+import { appendStatAssessmentReceipt } from "./statAssessmentReceipts.js";
 import { financeWorldFields, mergeFinanceAwareCountryStat, refreshFinanceDebtRatios, settleFinanceClockWorld } from "./projectFinanceWorld.js";
 import { normalizeNationalTreasury } from "./nationalTreasury.js";
 import { reconcileProjectSpending } from "./projectSpendReconciliation.js";
@@ -5505,7 +5506,9 @@ export const applyCountryStatPatchToWorld = (world, canonicalName, patch, option
   if (!world || typeof world !== "object" || !canonicalName) return null;
   if (!world.countryStats || typeof world.countryStats !== "object") world.countryStats = {};
 
-  const next = mergeFinanceAwareCountryStat(world, canonicalName, patch, options);
+  const prior = options.assessmentContext ? normalizeCountryStatSheet(world.countryStats[canonicalName]) : null;
+  const merged = mergeFinanceAwareCountryStat(world, canonicalName, patch, options);
+  const next = appendStatAssessmentReceipt(prior, merged, options.assessmentContext, { date: options.date, round: options.round });
   if (next && typeof next === "object") world.countryStats[canonicalName] = next;
   return next;
 };

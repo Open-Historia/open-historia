@@ -223,6 +223,7 @@ import { SIMULATION_AUDIENCE, audienceSeesReport, audienceStoleReport, viewerAud
 import { buildTargetDossierKernel, buildTargetStatsTerritorialBasisKernel } from "./countryStatsWorkerKernel.js";
 import { buildTargetLedgerLines } from "./targetDossier.js";
 import { acceptedCustomStatContinuity, buildCustomStatContinuity, customStatRefreshDecision, describeFreshCustomStatEvidence, selectFreshCustomStatEvidence } from "./customStatContinuity.js";
+import { statAssessmentContext } from "../../runtime/statAssessmentReceipts.js";
 import {
   standardStatsMutationError,
   standardStatsPreviousSummary,
@@ -12449,6 +12450,7 @@ const persistCountryStatsBackground = async ({
   replaceComponents = true,
   expectedPrevious,
   continuity,
+  assessmentContext,
   date,
   round,
   signal,
@@ -12528,6 +12530,7 @@ const persistCountryStatsBackground = async ({
         replaceComponents,
         expectedPrevious,
         continuity,
+        assessmentContext,
         date,
         round,
         urls: { world: JSON_URLS.world },
@@ -14714,6 +14717,7 @@ export const refreshStaleStatSheets = ({ reason = "after a time skip" } = {}) =>
           replaceComponents: false,
           assessmentPatch,
           expectedPrevious: previous ?? null,
+          assessmentContext: statAssessmentContext(definition.custom ? "background-custom" : "background-standard", shown, latest.events),
           source: "stats-refresh",
           inEntry,
           fence,
@@ -14879,12 +14883,14 @@ const announceStatSheet = (country, sheet, source) => {
   if (typeof window === "undefined") return;
   window.dispatchEvent(new CustomEvent("oh:country-stats-updated", { detail: { country, sheet, source } }));
 };
-const persistStatSheet = async ({ code, sheet, assessmentPatch, expectedPrevious, continuity, date, round, signal = null, replaceComponents = false, source = "country-stats", inEntry = false, fence = null } = {}) => {
+const persistStatSheet = async ({ code, sheet, assessmentPatch, expectedPrevious, continuity, assessmentContext, date, round, signal = null, replaceComponents = false, source = "country-stats", inEntry = false, fence = null } = {}) => {
   // A scoped assessment is a patch, not a replacement numerical baseline.
   const scoped = assessmentPatch !== undefined;
   const write = scoped ? assessmentPatch : sheet;
+  // Shared sessions retain their existing authority and receive no private receipt.
+  const receiptContext = scoped && !inSharedGame() && !hostingSharedGame() ? assessmentContext : undefined;
   if (!inEntry) try {
-    const persisted = await persistCountryStatsBackground({ code, sheet: write, replaceComponents: !scoped, expectedPrevious, continuity, date, round, signal });
+    const persisted = await persistCountryStatsBackground({ code, sheet: write, replaceComponents: !scoped, expectedPrevious, continuity, assessmentContext: receiptContext, date, round, signal });
     if (persisted?.staleAssessment) throw Object.assign(new Error("The campaign statistics changed while the assessment was running."), { staleAssessment: true });
     if (persisted?.sheet && typeof persisted.sheet === "object") {
       await primeCountryStatsWorkerCommit({ country: code, sheet: persisted.sheet, historySeries: persisted.historySeries });
@@ -14900,7 +14906,7 @@ const persistStatSheet = async ({ code, sheet, assessmentPatch, expectedPrevious
     if (expectedPrevious !== undefined && JSON.stringify(normalizeCountryStatSheet(world.countryStats?.[code]) ?? null) !== JSON.stringify(expectedPrevious)) {
       throw new Error("The campaign statistics changed while the assessment was running. No stale figures were written.");
     }
-    nextSheet = applyCountryStatPatchToWorld(world, code, write, { ...(replaceComponents && !scoped ? { replaceComponents: true } : {}), continuity });
+    nextSheet = applyCountryStatPatchToWorld(world, code, write, { ...(replaceComponents && !scoped ? { replaceComponents: true } : {}), continuity, assessmentContext: receiptContext, date, round });
     world.countryStatsHistory = appendCountryStatHistorySample(world.countryStatsHistory, code, nextSheet, { date, round });
     return world;
   }, { emitEvents: false, fence });
@@ -15078,7 +15084,8 @@ Reassess existing values only as a response to newly changed canonical evidence.
         || (includesNewEvidence && JSON.stringify(selectFreshCustomStatEvidence(liveEvidence.freshEvents)) !== JSON.stringify(shown))) {
       throw new Error("The campaign statistics changed while the assessment was running. No stale figures were written.");
     }
-    return persistStatSheet({ code: statCode, sheet, assessmentPatch: reading.patch, expectedPrevious: previous ?? null, continuity, date: currentDate, round: currentRound, signal, source: "scenario-custom-stats", inEntry, fence });
+    return persistStatSheet({ code: statCode, sheet, assessmentPatch: reading.patch, expectedPrevious: previous ?? null, continuity,
+      assessmentContext: statAssessmentContext("manual-custom", shown, live.events), date: currentDate, round: currentRound, signal, source: "scenario-custom-stats", inEntry, fence });
   });
 };
 
@@ -15588,6 +15595,7 @@ export const generateCountryStatSheet = async ({ code, name, forceReassess = fal
           || JSON.stringify(selectStatsRefreshEvidence(liveEvidence.freshEvents)) !== JSON.stringify(shown)) throw stale();
       return persistStatSheet({ code: statCode, sheet: reading.sheet, assessmentPatch: reading.patch,
         expectedPrevious: previous, continuity, date: currentDate, round: currentRound, signal,
+        assessmentContext: statAssessmentContext("manual-standard", shown, live.events),
         source: "native-standard-stats-assessment", inEntry, fence });
     });
     if (rateIntelligence) onIntelligenceRating?.(payload?.[INTELLIGENCE_RATING_FIELD] ?? null);

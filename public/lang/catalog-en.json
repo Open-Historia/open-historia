@@ -19929,5 +19929,21 @@
  "Ordinary expenditure paid",
  "Opening ordinary arrears",
  "Closing ordinary arrears",
- "Modeled fiscal result (paid basis)"
+ "Modeled fiscal result (paid basis)",
+ "Annual population growth (%)",
+ "GDP (USD 2026)",
+ "Public debt (% of GDP)",
+ "Budget balance (% of GDP)",
+ "Agriculture (%)",
+ "Industry (%)",
+ "Services (%)",
+ "Recent accepted assessments only. This is not a complete history of changes.",
+ "Canonical readings; GDP in USD 2026.",
+ "Manual assessment",
+ "Background assessment",
+ "Evidence considered",
+ "This evidence was considered together; no individual cause is asserted.",
+ "Some source references are no longer available or visible.",
+ "No new event references.",
+ "What changed?"
 ]

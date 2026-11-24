@@ -1,0 +1,61 @@
+import React, { useState } from "react";
+import { useRuntimeState } from "../../runtime/useRuntimeState.js";
+import { resolveStatAssessmentEvidence, visibleStatAssessmentReceipts } from "../../runtime/statAssessmentReceipts.js";
+import { uiString } from "../../runtime/translator.js";
+import { showEventOnTimeline } from "./turnReveal.js";
+import { useUnseenEventIds } from "./useUnseenEvents.js";
+import "./governmentPortfolio.css";
+
+const labels = {
+  stability: "Stability",
+  "population.total": "Population",
+  "population.annualGrowthRate": "Annual population growth (%)",
+  "economy.gdp": "GDP (USD 2026)",
+  "economy.gdpGrowth": "GDP growth (%)",
+  "economy.inflation": "Inflation (%)",
+  "economy.unemployment": "Unemployment (%)",
+  "economy.publicDebt": "Public debt (% of GDP)",
+  "economy.budgetBalance": "Budget balance (% of GDP)",
+  "gdpBreakdown.agriculture": "Agriculture (%)",
+  "gdpBreakdown.industry": "Industry (%)",
+  "gdpBreakdown.services": "Services (%)",
+};
+
+function ReceiptHistory({ receipts }) {
+  const events = useRuntimeState("events");
+  return <>
+    <p className="oh-treasury-muted">{uiString("Recent accepted assessments only. This is not a complete history of changes.")}</p>
+    <p className="oh-treasury-muted">{uiString("Canonical readings; GDP in USD 2026.")}</p>
+    {[...receipts].reverse().map(receipt => {
+      const sources = resolveStatAssessmentEvidence(receipt, events);
+      return <section className="oh-treasury-receipt" key={receipt.id}>
+        <header><strong>{receipt.kind.startsWith("manual-") ? uiString("Manual assessment") : uiString("Background assessment")}</strong><span className="oh-treasury-muted" data-no-translate>{receipt.date} / #{receipt.round}</span></header>
+        <dl className="oh-treasury-rows">
+          {receipt.changes.map(change => <React.Fragment key={change.metric}>
+            <dt>{Object.hasOwn(labels, change.metric) ? uiString(labels[change.metric]) : <span data-no-translate>{change.metric}</span>}</dt>
+            <dd>{change.before === null ? uiString("Not assessed") : <span data-no-translate>{String(change.before)}</span>} <span aria-hidden="true">{"\u2192"}</span> <span data-no-translate>{String(change.after)}</span></dd>
+          </React.Fragment>)}
+        </dl>
+        {receipt.shownCount > 0 ? <>
+          <strong>{uiString("Evidence considered")}</strong>
+          <p className="oh-treasury-muted">{uiString("This evidence was considered together; no individual cause is asserted.")}</p>
+          {sources.map(source => <button type="button" className="oh-treasury-review-launch oh-tap-row" key={source.id} onClick={() => showEventOnTimeline(source.id)}><span data-no-translate>{source.date} - {source.title}</span></button>)}
+          {sources.length < receipt.shownCount && <p className="oh-treasury-muted">{uiString("Some source references are no longer available or visible.")}</p>}
+        </> : <p className="oh-treasury-muted">{uiString("No new event references.")}</p>}
+      </section>;
+    })}
+  </>;
+}
+
+// A receipt describes accepted values, not a new assessment or a prediction.
+// Keep this private own-government view closed during event reveal.
+export default function StatAssessmentHistory({ sheet, own, shared, definition, hiddenKeys }) {
+  const unseen = useUnseenEventIds();
+  const [open, setOpen] = useState(false);
+  const receipts = visibleStatAssessmentReceipts(sheet, definition, hiddenKeys);
+  if (!own || shared || unseen.size || !receipts?.length) return null;
+  return <details className="oh-treasury-card" data-oh-stat-assessment-history onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary>{uiString("What changed?")}</summary>
+    {open && <ReceiptHistory receipts={receipts} />}
+  </details>;
+}

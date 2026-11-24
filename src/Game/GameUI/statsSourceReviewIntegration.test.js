@@ -43,7 +43,8 @@ test("P1B: commit operates inside the canonical generation write queue, never fr
 test("P1B: both normalizers preserve source archive, including the worker's merge path", () => {
   assert.match(country, /const sourceArchive = normalizeStatSourceReconciliations\(value\.statSourceReconciliations\)/);
   assert.match(country, /out\.statSourceReconciliations = sourceArchive/);
-  assert.match(worker, /const nextSheet = mergeCountryStatPatch\(/);
+  assert.match(worker, /const mergedSheet = mergeCountryStatPatch\(/);
+  assert.match(worker, /const nextSheet = appendStatAssessmentReceipt\([^;]*, mergedSheet,/);
   assert.match(worker, /world\.countryStats\[country\] = nextSheet/);
 });
 

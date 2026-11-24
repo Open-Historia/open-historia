@@ -769,3 +769,20 @@ test("the Game Master's standing reminders reach every view, so every device's A
   assert.ok(Array.isArray(whole) && whole.length === 1, "the save keeps them");
   for (const viewer of [LATVIA, RUSSIA, ESTONIA]) assert.deepEqual(projectForViewer(docs, viewer).world.simulationReminders, whole);
 });
+
+test("G5F: solo assessment provenance cannot leak through public shared country sheets", () => {
+  const docs = state();
+  docs.world.countryStats[RUSSIA].statAssessmentReceipts = [{
+    version: 1, id: "stat-assessment-v1:1", date: "2014-01-01", round: 1,
+    kind: "manual-custom", shownCount: 1, evidenceRefs: [{ id: "CANARY-PRIVATE-ASSESSMENT-EVENT", digest: "a".repeat(64) }],
+    changes: [{ metric: "customStats.prestige", before: 4000, after: 4242 }],
+  }];
+  const canonical = normalizeWorldState(docs.world);
+  assert.equal(canonical.countryStats[RUSSIA].statAssessmentReceipts.length, 1);
+  for (const seat of [LATVIA, RUSSIA]) {
+    const projected = projectForViewer(docs, seat);
+    assert.equal(projected.world.countryStats[RUSSIA].statAssessmentReceipts, undefined);
+    assert.equal(projected.world.countryStats[RUSSIA].customStats.prestige, 4242);
+    assert.equal(JSON.stringify(projected).includes("CANARY-PRIVATE-ASSESSMENT-EVENT"), false);
+  }
+});

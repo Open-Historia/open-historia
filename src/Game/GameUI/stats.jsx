@@ -35,6 +35,7 @@ import { wantsRating } from "../AI/militaryRating.js";
 import { militaryLookup } from "../../runtime/militaryStats.js";
 import PoliticalOverview from "./PoliticalOverview.jsx";
 import NationalTreasuryCard from "./NationalTreasuryCard.jsx";
+import StatAssessmentHistory from "./StatAssessmentHistory.jsx";
 import { filterAndSortCountryRelations } from "./countryDiplomacyView.js";
 import { buildRanking, openingMetric, rankingMetricsFor } from "./countryRanking.js";
 import { MANPOWER_PERCENT, formatMilitaryPower, militaryProfile } from "../../runtime/militaryPower.js";
@@ -117,9 +118,10 @@ const POWER_TIER_LABELS = Object.freeze({
 // game keeps on it in the backend (runtime/militaryStats.js), which the schema does not list. Checked with them, every
 // sheet that had them "failed validation: $.military is not allowed" and the Economy tab could not open.
 const withoutBackendFields = (sheet) => {
-    if (!sheet || typeof sheet !== "object" || !("military" in sheet)) return sheet;
+    if (!sheet || typeof sheet !== "object") return sheet;
     const checked = { ...sheet };
     delete checked.military;
+    delete checked.statAssessmentReceipts;
     return checked;
 };
 
@@ -2803,6 +2805,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
             )}
 
             {statsView === "economy" && <NationalTreasuryCard target={resolvedTargetKey || targetCountry} shared={sharedGame} own={isPlayer} />}
+            {statsView === "economy" && state.status === "ready" && !statSheetDefinitionError && isPlayer && !sharedGame && <StatAssessmentHistory key={resolvedTargetKey || targetCountry} sheet={sheet} own={isPlayer} shared={sharedGame} definition={statSheetDefinition} hiddenKeys={intelligence !== null ? LIVE_INTELLIGENCE_STAT_KEYS : []} />}
 
             {statsView === "economy" && sourceReview && state.status === "ready" && (
                 <section data-oh-stat-source-review role="region" aria-label="Statistics source review" style={{

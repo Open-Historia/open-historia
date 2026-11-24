@@ -461,6 +461,13 @@ export const projectWorld = (world, viewer, { host = "", hiddenEventIds = new Se
   const full = normalizeWorldState(world);
   const out = {};
   for (const key of PUBLIC_WORLD_KEYS) if (full[key] !== undefined) out[key] = full[key];
+  // Readings remain public; assessment provenance may reference private events.
+  // Never transmit the private receipt metadata, even when a solo save is hosted.
+  if (out.countryStats) out.countryStats = Object.fromEntries(Object.entries(out.countryStats).map(([key, sheet]) => {
+    const projected = { ...sheet };
+    delete projected.statAssessmentReceipts;
+    return [key, projected];
+  }));
   for (const [key, filter] of Object.entries(FILTERED_WORLD_KEYS)) out[key] = filter(full, viewer, { host, hiddenEventIds, readers, actions, date });
   if (same(host, viewer)) for (const key of HOST_SEAT_WORLD_KEYS) if (full[key] !== undefined) out[key] = full[key];
   // The seal of the viewer's own agents' traffic, which its intercepts view is
