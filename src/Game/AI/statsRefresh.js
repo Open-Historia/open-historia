@@ -35,6 +35,7 @@
 import { countryStatsTrackingMonthsElapsed } from "../../runtime/countryStats.js";
 import { diffGameDays } from "../../runtime/gameDates.js";
 import { STATS_CORE_DOCTRINE } from "../../runtime/statsDoctrine.js";
+import { treasuryFiscalContext } from "../../runtime/nationalTreasuryFiscalView.js";
 
 // How often, in game months. 0 is Off. The old cadence's choices, so its
 // words are the ones the language packs already carry.
@@ -232,7 +233,7 @@ export const describeStatsRefreshEvidence = (events, { most = STATS_REFRESH_EVID
 //              their keys
 // Returns { systemPrompt, userMessage, asked }: `asked` the countries' names as
 // the answer must write them.
-export const statsRefreshRequest = ({ date = "", rules = "", countries = [], sheet = null, indices = "", indexKeys = [] } = {}) => {
+export const statsRefreshRequest = ({ date = "", rules = "", countries = [], sheet = null, indices = "", indexKeys = [], fiscalWorld = null, fiscalGame = null, shared = false } = {}) => {
   // A custom scenario may display ONLY native-bound readings. Its absence of
   // independently AI-authored keys does not turn it into a standard sheet.
   const custom = isRecord(sheet);
@@ -274,6 +275,7 @@ export const statsRefreshRequest = ({ date = "", rules = "", countries = [], she
       `Last assessed: ${clean(entry.since) || "at the start of the campaign"}.`,
       `CURRENT SHEET: ${JSON.stringify(entry.values ?? {})}`,
       custom ? `HIDDEN BACKEND: ${isRecord(entry.backend) ? JSON.stringify(entry.backend) : "none yet"}` : "",
+      fiscalGame?.gameDate === date ? treasuryFiscalContext(fiscalWorld, fiscalGame, { target: entry.name, shared }) : "",
       `DEVELOPMENTS SINCE:\n${clean(entry.evidence) ? entry.evidence : "None recorded."}`,
     ].filter(Boolean).join("\n")),
   ].filter(Boolean).join("\n\n");

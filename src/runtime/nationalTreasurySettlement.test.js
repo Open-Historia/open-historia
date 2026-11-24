@@ -6,6 +6,7 @@ import { normalizeWorldState, advanceProjectsInWorld } from "./gameState.js";
 import { appendProjectFinanceCommand } from "./projectFinance.js";
 import { normalizeNationalTreasury } from "./nationalTreasury.js";
 import { fiscalCashBalances, appendNationalTreasuryRateAmendment } from "./nationalTreasurySettlement.js";
+import { modeledFiscalResult } from "./nationalTreasuryFiscalView.js";
 
 const project = (id, owner = "France", monthlyCost = 1, overrides = {}) => ({
   id, name: id, ownerCode: owner, status: "active", funding: "normal",
@@ -102,6 +103,12 @@ test("P2B2c: N010 restricted supplier money does not become national cash or get
   assert.equal(record.closingCashMinor, 9500);
   assert.equal(next.projectFinance.receipts.filter((entry) => entry.type === "cost").length, 1);
   assert.equal(record.projectCharges.reduce((sum, entry) => sum + entry.loanFundedMinor, 0), 100);
+  const modeled = modeledFiscalResult(record);
+  assert.equal(modeled.projectExpenseMinor, "600");
+  assert.equal(modeled.restrictedProjectFundingMinor, "100");
+  assert.equal(modeled.modeledNetMinor, "-600");
+  assert.equal(modeled.cashDeltaMinor, "-500");
+  assert.equal(modeled.closingCashMinor, "9500");
 });
 
 test("P2B2c: missing flows, claimed receipts, forged closes, and duplicate source identities fail closed", () => {
@@ -203,6 +210,11 @@ test("P2B2c: paid N010 principal is cash outflow, while signed or drawn credit i
   assert.equal(r.ordinaryProjectMinor, 0);
   assert.equal(r.debtServiceMinor, 100);
   assert.equal(r.closingCashMinor, 900);
+  const modeled = modeledFiscalResult(r);
+  assert.equal(modeled.principalMinor, "100");
+  assert.equal(modeled.interestMinor, "0");
+  assert.equal(modeled.modeledNetMinor, "0");
+  assert.equal(modeled.cashDeltaMinor, "-100");
   assert.equal(next.projectFinance.receipts.filter((row) => row.type === "service").length, 1);
 });
 
@@ -216,6 +228,7 @@ test("P2B2c: polymorphic owner renames preserve immutable fiscal receipt IDs and
   assert.equal(renamed.accounts[0].owner, "French Republic");
   assert.equal(renamed.settlement.receipts[0].owner, "French Republic");
   assert.equal(renamed.settlement.receipts[0].id, oldId);
+  assert.deepEqual(modeledFiscalResult(renamed.settlement.receipts[0]), modeledFiscalResult(next.nationalTreasury.settlement.receipts[0]));
   assert.equal(fiscalCashBalances(renamed)[0].liquidCashMinor, fiscalCashBalances(next.nationalTreasury)[0].liquidCashMinor);
 });
 
@@ -381,4 +394,42 @@ test("P2B2d3a: a rate amendment after native loan-funded project receipts preser
   assert.equal(fiscal[1].ordinaryProjectMinor, 200);
   assert.equal(fiscal[1].closingCashMinor, fiscal[0].closingCashMinor + 1 - 200);
   assert.deepEqual(normalizeWorldState(JSON.parse(JSON.stringify(next))).nationalTreasury, next.nationalTreasury);
+});
+
+test("G4A: native interest and principal service are classified from actual accepted receipts", () => {
+  const contract = apply(undefined, {
+    id: "s", type: "authorize", facilityId: "facility", date: "1912-01-01",
+    mandateId: "signed", sourceEventId: "source-signed", borrower: "France",
+    lenderKind: "polity", lenderId: "Germany", currency: "Synthetic franc",
+    minorDigits: 2, originalLimitMinor: 100000, limitMinor: 100000,
+    equivalenceBasis: "Synthetic, independently reviewed fixture",
+    annualRateBps: 3650, maturity: "1912-02-01", repaymentSource: "projectAllowance",
+    projectIds: ["roads"],
+  });
+  const financed = apply(contract, {
+    id: "d", type: "draw", facilityId: "facility", date: "1912-01-01",
+    mandateId: "drawn", sourceEventId: "source-drawn",
+    originalMinor: 100000, amountMinor: 100000, eligibleFrom: "1912-01-02",
+    supplierId: "SyntheticSupplier", projectId: "roads",
+  });
+  const original = normalizeWorldState({
+    countryStats: { France: { economy: { gdp: 1200000000, budgetBalance: -2, publicDebt: 1 } } },
+    projects: [], projectFinance: financed,
+    projectFinanceDebt: [{ owner: "France", otherMinor: 0 }],
+    nationalTreasury: treasury([account("France", {
+      cashAsOfDate: "1912-01-31", liquidCashMinor: 200000,
+      monthlyCashFlows: { revenueMinor: 0, ordinaryExpenditureMinor: 0 },
+    })]),
+  });
+  const next = run(original, "1912-01-31", "1912-02-02");
+  const receipt = next.nationalTreasury.settlement.receipts[0];
+  const result = modeledFiscalResult(receipt);
+  assert.equal(result.interestMinor, "3100");
+  assert.equal(result.principalMinor, "100000");
+  assert.equal(result.modeledNetMinor, "-3100");
+  assert.equal(result.cashDeltaMinor, "-103100");
+  assert.equal(result.closingCashMinor, "96900");
+  assert.equal(next.countryStats.France.economy.budgetBalance, -2);
+  const reloaded = normalizeWorldState(JSON.parse(JSON.stringify(next)));
+  assert.deepEqual(modeledFiscalResult(reloaded.nationalTreasury.settlement.receipts[0]), result);
 });

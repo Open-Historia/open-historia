@@ -3,6 +3,7 @@ import { nextTask } from "../../runtime/nextTask.js";
 import { requestTreasuryOpeningAssessment } from "./treasuryOpeningAssessment.js";
 import { captureTreasuryOpeningReview } from "../../runtime/nationalTreasuryReview.js";
 import { projectFinancePrompt } from "../../runtime/projectFinanceWorld.js";
+import { treasuryFiscalContext } from "../../runtime/nationalTreasuryFiscalView.js";
 import { PUBLICATION_SOURCE, publicStatementContext, nextPublicStatementCursor } from "../../runtime/publicCommunications.js";
 import { callAI, geminiDeclaresTaskFunction, providerSupportsBatch, restoreAIBatch, retrieveAIBatch, sendDiplomaticMessageOnceOff, submitAIBatch } from "./main.jsx";
 import { forgetBatch, readStoredBatches, rememberBatch } from "./batchRegistry.js";
@@ -3302,6 +3303,8 @@ ${pending}`);
   if (board) blocks.push(board);
   const financeContext = projectFinancePrompt(world?.projectFinance);
   if (financeContext) blocks.push(financeContext);
+  const fiscalContext = treasuryFiscalContext(world, game, { shared: inSharedGame() || hostingSharedGame() });
+  if (fiscalContext) blocks.push(fiscalContext);
 
   if (isActiveFeatureEnabled("espionage")) {
     // Every player's service: its agents, the agents inside it and what it has
@@ -14596,6 +14599,9 @@ export const refreshStaleStatSheets = ({ reason = "after a time skip" } = {}) =>
     const rows = definition.custom ? [] : loadedRows.length ? loadedRows : DEFAULT_STAT_INDEX_ROWS;
     const { systemPrompt, userMessage, asked } = statsRefreshRequest({
       date: currentDate,
+      fiscalWorld: world,
+      fiscalGame: bundle.game,
+      shared: inSharedGame() || hostingSharedGame(),
       rules: normalizeString(world.simulationRules),
       sheet: definition.custom ? { description: describeStatSheetDefinition(definition), keys } : null,
       indices: definition.custom ? "" : describeStatIndexRows(rows),
@@ -15030,6 +15036,7 @@ Reassess existing values only as a response to newly changed canonical evidence.
         : "",
       // The layer under the scenario's own sheet (runtime/statsBackend.js).
       statsBackendInstruction(statsBackendOf(previous)),
+      treasuryFiscalContext(worldAtStart, bundle.game, { target: statCode || target, shared: inSharedGame() || hostingSharedGame() }),
       rateIntelligence ? intelligenceRatingInstruction(target, currentDate) : "",
     ].filter(Boolean).join("\n\n"),
     variables: rateIntelligence ? { ...variables, statsRateIntelligence: true } : variables,
@@ -15519,6 +15526,7 @@ export const generateCountryStatSheet = async ({ code, name, forceReassess = fal
       `AUTHORITATIVE TERRITORIAL BASIS:\n${territorialContext}`,
       previousContext ? `PREVIOUS PERSISTENT STATS:\n${previousContext}` : "",
       `FRESH ECONOMIC / DEMOGRAPHIC EVIDENCE:\n${evidenceContext || "None newly unaccounted."}`,
+      treasuryFiscalContext(worldAtStart, bundle.game, { target: statCode || target, shared: inSharedGame() || hostingSharedGame() }),
       rateIntelligence ? intelligenceRatingInstruction(target, currentDate) : "",
     ].filter(Boolean).join("\n\n"),
     variables: {

@@ -19915,5 +19915,12 @@
  "No recorded source cited. This is an estimate.",
  "Accepting activates native cash settlement from the current game date. Ordinary expenditure excludes Project payments and loan service. This is not an audited historical balance.",
  "I accept this estimated opening balance and both exact rates and authorize future cash settlement.",
- "Confirm Treasury opening"
+ "Confirm Treasury opening",
+ "Latest modeled fiscal result",
+ "Partial coverage; not the annual national budget balance.",
+ "Total paid Project expense",
+ "Restricted loan-funded portion",
+ "Principal repaid (financing)",
+ "Modeled fiscal result",
+ "Change in liquid cash"
 ]

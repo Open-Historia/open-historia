@@ -203,3 +203,32 @@ test("the interval is in Advanced Statistics only: nothing in Settings, and a gu
   assert.match(card, /STATS_REFRESH_MONTH_CHOICES\.map/);
   assert.match(card, /if \(role === "guest"\) return null;/);
 });
+
+test("refresh serializes actual fiscal evidence only under the matching own-government target", () => {
+  const date = "1912-01-01", toDate = "1912-01-31";
+  const fiscalGame = { country: "France", gameDate: toDate };
+  const fiscalWorld = { nationalTreasury: { accountingUnit: "USD_2026_CENTS",
+    accounts: ["France", "Germany"].map(owner => ({ owner, cashAsOfDate: date, liquidCashMinor: 1000 })),
+    settlement: { receipts: ["France", "Germany"].map(owner => ({ owner, id: owner + "-receipt",
+      fromDate: date, toDate, revenueMinor: 100, ordinaryExpenditureMinor: 40,
+      ordinaryProjectMinor: 0, debtServiceMinor: 0, closingCashMinor: 1060,
+      projectCharges: [], serviceCharges: [] })) } } };
+  const countries = [{ name: "Germany" }, { name: "France" }];
+  const input = { date: toDate, fiscalWorld, fiscalGame, countries };
+  const request = statsRefreshRequest(input);
+  assert.deepEqual(request.asked, ["Germany", "France"]);
+  const [foreign, own] = request.userMessage.split("=== France ===");
+  assert.doesNotMatch(foreign, /modeled fiscal settlement|Germany-receipt/);
+  assert.match(own, /modeled fiscal settlement/);
+  assert.match(own, /France-receipt/);
+  assert.doesNotMatch(request.userMessage, /Germany-receipt/);
+  assert.doesNotMatch(statsRefreshRequest({ ...input, shared: true }).userMessage, /modeled fiscal settlement/);
+  assert.doesNotMatch(statsRefreshRequest({ ...input, date }).userMessage, /modeled fiscal settlement/);
+});
+
+test("the live Stats and jump routes use the shared fiscal projection, never as refresh eligibility", () => {
+  const gameplay = source("./gameplay.js");
+  assert.match(gameplay, /treasuryFiscalContext\(world, game, \{ shared: inSharedGame\(\) \|\| hostingSharedGame\(\) \}\)/);
+  assert.equal((gameplay.match(/treasuryFiscalContext\(worldAtStart, bundle\.game, \{ target: statCode \|\| target, shared: inSharedGame\(\) \|\| hostingSharedGame\(\) \}\)/g) || []).length, 2);
+  assert.match(gameplay, /statsRefreshRequest\(\{\s*date: currentDate,\s*fiscalWorld: world,\s*fiscalGame: bundle\.game,\s*shared: inSharedGame\(\) \|\| hostingSharedGame\(\)/);
+});

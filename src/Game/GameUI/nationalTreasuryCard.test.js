@@ -14,3 +14,12 @@ test("Treasury is a native own-government National Stats card outside custom or 
  assert.match(card,/view.pendingRates/);
  assert.doesNotMatch(card,/mutateWorldState|writeWorldState|customStats/);
 });
+
+test("latest settled interval shows partial modeled result separately from cash movement", () => {
+  assert.match(card, /modeledFiscalResult\(view\.receipts\?\.\[0\]\)/);
+  assert.match(card, /Latest modeled fiscal result/);
+  assert.match(card, /Partial coverage; not the annual national budget balance\./);
+  for (const field of ["projectExpenseMinor", "restrictedProjectFundingMinor", "interestMinor", "principalMinor", "modeledNetMinor", "cashDeltaMinor"]) {
+    assert.match(card, new RegExp("formatFiscalMinor\\(fiscal\\." + field + "\\)"));
+  }
+});

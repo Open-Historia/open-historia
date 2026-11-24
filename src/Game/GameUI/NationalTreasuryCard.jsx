@@ -4,6 +4,7 @@ import TreasuryRateReview from "./TreasuryRateReview.jsx";
 import TreasuryOpeningReview from "./TreasuryOpeningReview.jsx";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { nationalTreasuryView, formatTreasuryMinor } from "../../runtime/nationalTreasuryView.js";
+import { modeledFiscalResult, formatFiscalMinor } from "../../runtime/nationalTreasuryFiscalView.js";
 import { uiString } from "../../runtime/translator.js";
 import "./governmentPortfolio.css";
 
@@ -27,6 +28,7 @@ export default function NationalTreasuryCard({ target, shared, own }) {
   const game = useRuntimeState("game", selectGame);
   const world = useRuntimeState("world", selectWorld);
   const view = useMemo(() => nationalTreasuryView(world, game, { target, shared }), [world, game, target, shared]);
+  const fiscal = useMemo(() => modeledFiscalResult(view.receipts?.[0]), [view]);
   const [reviewKey, setReviewKey] = useState("");
   const closeReview = useCallback(() => setReviewKey(""), []);
   const scopeKey = JSON.stringify([target, view.owner, game.country, game.gameDate]);
@@ -64,6 +66,21 @@ export default function NationalTreasuryCard({ target, shared, own }) {
             <span className="oh-treasury-muted" data-no-translate>{rate.sourceEventId}</span>
           </section>)}
         </div>}
+        {fiscal && <section className="oh-treasury-receipt">
+          <strong>{uiString("Latest modeled fiscal result")}</strong>
+          <div className="oh-treasury-muted" data-no-translate>{fiscal.fromDate} - {fiscal.toDate} / USD 2026</div>
+          <p className="oh-treasury-muted">{uiString("Partial coverage; not the annual national budget balance.")}</p>
+          <dl className="oh-treasury-rows">
+            <dt>{uiString("Revenue")}</dt><dd data-no-translate>{formatFiscalMinor(fiscal.revenueMinor)}</dd>
+            <dt>{uiString("Ordinary expenditure")}</dt><dd data-no-translate>{formatFiscalMinor(fiscal.ordinaryExpenditureMinor)}</dd>
+            <dt>{uiString("Total paid Project expense")}</dt><dd data-no-translate>{formatFiscalMinor(fiscal.projectExpenseMinor)}</dd>
+            <dt>{uiString("Restricted loan-funded portion")}</dt><dd data-no-translate>{formatFiscalMinor(fiscal.restrictedProjectFundingMinor)}</dd>
+            <dt>{uiString("Interest paid")}</dt><dd data-no-translate>{formatFiscalMinor(fiscal.interestMinor)}</dd>
+            <dt>{uiString("Principal repaid (financing)")}</dt><dd data-no-translate>{formatFiscalMinor(fiscal.principalMinor)}</dd>
+            <dt>{uiString("Modeled fiscal result")}</dt><dd data-no-translate>{formatFiscalMinor(fiscal.modeledNetMinor)}</dd>
+            <dt>{uiString("Change in liquid cash")}</dt><dd data-no-translate>{formatFiscalMinor(fiscal.cashDeltaMinor)}</dd>
+          </dl>
+        </section>}
         {view.receipts?.length > 0 && <div>
           <strong>{uiString("Recent fiscal settlements")}</strong>
           {view.receipts.map(receipt => <section className="oh-treasury-receipt" key={receipt.id}>

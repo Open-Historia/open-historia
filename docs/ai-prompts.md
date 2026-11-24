@@ -594,3 +594,8 @@ Jump payloads also carry a top-level `diplomaticOutreach[]` (same shape as `crea
 
 ### Stats v1.5 G3: Treasury opening proposal
 `treasuryOpeningAssessment.js` builds a bounded draft-only structured request through the configured `countryStatSheet` model route (direct `callAIWithTaskLimit`, separate tool `submit_treasury_opening_assessment`). No full-sheet regeneration or background scheduler. Native context, exact supplied source IDs, decimal-string minor units and explicit insufficient-evidence outcome are required. After the request, fresh campaign/source context is compared, and native G2 preview validates the candidate. Only a separate reviewed acceptance in the own-government Treasury panel can initialize the cash ledger. No automatic new game or first-sheet opening booking.
+
+
+### Stats v1.5 G4A: actual modeled fiscal context
+
+The native Treasury fiscal projection is appended to the existing jump live block and standard/custom National Stats requests; periodic refresh includes it only within the matching own-government target section. Context is one accepted receipt at the current settled clock, exact USD 2026 cents, explicitly partial coverage. Shared games and foreign targets receive no Treasury receipt context. It distinguishes operating result, total Project expenses (including restricted funding), interest, principal, cash change and closing cash. These are already-settled facts for reasoning, not a new model output contract or authority to apply the payments again. No automatic reassessment from receipt existence, whole-budget derivation or annualization. Existing authority and continuity remain intact.
