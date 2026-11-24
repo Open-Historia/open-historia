@@ -14,6 +14,7 @@ export const STAT_KINDS = Object.freeze(["index", "number", "percentage", "curre
 // GDP/population are read from their existing territorial/national authority.
 // Current economy.gdpGrowth is an ANNUAL rate; publicDebt/budgetBalance are %GDP.
 export const NATIONAL_NATIVE_METRICS = Object.freeze({
+  treasuryCash: Object.freeze({ label: "National Treasury (liquid cash)", kind: "currency", minimum: 0, presentationOnly: true }),
   gdp: Object.freeze({ path: Object.freeze(["economy", "gdp"]), kind: "currency", minimum: 0 }),
   gdpPerCapita: Object.freeze({ path: Object.freeze(["economy", "gdpPerCapita"]), kind: "currency", minimum: 0 }),
   totalPopulation: Object.freeze({ path: Object.freeze(["population", "total"]), historyKey: "population", kind: "number", minimum: 0 }),
@@ -39,7 +40,7 @@ export const NATIONAL_NATIVE_METRICS = Object.freeze({
 
 // A display projection never becomes a new canonical assessment key.
 export const nativeStatOwnerMetric = id => Object.hasOwn(NATIONAL_NATIVE_METRICS, id)
-  ? NATIONAL_NATIVE_METRICS[id].ownerMetric ?? id : null;
+  ? (NATIONAL_NATIVE_METRICS[id].presentationOnly ? null : NATIONAL_NATIVE_METRICS[id].ownerMetric ?? id) : null;
 
 export const projectNativeStatValue = (id, value) => {
   if (typeof value !== "number" || !Number.isFinite(value)) return null;
@@ -353,11 +354,14 @@ export const assertCustomStatsAsset = (raw) => {
   const rows = Array.isArray(raw?.sections)
     ? raw.sections.flatMap(section => Array.isArray(section?.stats) ? section.stats : [])
     : Array.isArray(raw?.indices) ? raw.indices : Array.isArray(raw) ? raw : [];
-  const count = rows.filter(row => row?.nativeMetric === "gdpGrowthMonthly").length;
-  if (count) {
+  for (const metric of ["gdpGrowthMonthly", "treasuryCash"]) {
+    const count = rows.filter(row => row?.nativeMetric === metric).length;
+    if (!count) continue;
     const normalized = normalizeStatSheetDefinition(raw, { fallbackStandard: false });
-    if (normalized.sections.flatMap(section => section.stats).filter(row => row.nativeMetric === "gdpGrowthMonthly").length !== count) {
-      throw new Error("Monthly GDP growth projection is outside the saved Stats definition.");
+    if (normalized.sections.flatMap(section => section.stats).filter(row => row.nativeMetric === metric).length !== count) {
+      throw new Error(metric === "gdpGrowthMonthly"
+        ? "Monthly GDP growth projection is outside the saved Stats definition."
+        : "Treasury cash binding is outside the saved Stats definition.");
     }
   }
 };
@@ -434,7 +438,7 @@ export const describeStatSheetDefinition = (definitionInput) => {
         ? ` range ${Number.isFinite(stat.minimum) ? stat.minimum : "unbounded"}..${Number.isFinite(stat.maximum) ? stat.maximum : "unbounded"}`
         : "";
       const display = [stat.prefix, stat.suffix].filter(Boolean).join(" / ");
-      return `${stat.key} = ${stat.label} [${stat.kind}${range}${display ? `; display ${display}` : ""}]${stat.nativeMetric ? ` READ-ONLY native:${stat.nativeMetric}${stat.nativeMetric === "gdpGrowthMonthly" ? " (effective monthly projection of annual nativeReadings.gdpGrowth; never submit monthly rate as a writable reading)" : ""}; do NOT author customStats.${stat.key}` : ""}${stat.description ? ` — ${stat.description}` : ""}`;
+      return `${stat.key} = ${stat.label} [${stat.kind}${range}${display ? `; display ${display}` : ""}]${stat.nativeMetric ? ` READ-ONLY native:${stat.nativeMetric}${stat.nativeMetric === "gdpGrowthMonthly" ? " (effective monthly projection of annual nativeReadings.gdpGrowth; never submit monthly rate as a writable reading)" : stat.nativeMetric === "treasuryCash" ? " (private native fiscal ledger; no writable Stats reading)" : ""}; do NOT author customStats.${stat.key}` : ""}${stat.description ? ` — ${stat.description}` : ""}`;
     }).join("; ");
     return `${section.label}: ${stats}`;
   }).join("\n");

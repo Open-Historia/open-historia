@@ -236,6 +236,11 @@ const StatEditor = ({ stat, allStats, onPatch }) => (
         {["gdp", "gdpPerCapita"].includes(stat.nativeMetric) && " Native GDP is in the engine's 2026-USD accounting units; the display-currency selector controls conversion."}
         {stat.nativeMetric === "gdpGrowth" && " Native GDP growth is an annual rate, not monthly."}
       </div>
+      {stat.nativeMetric === "treasuryCash" && (
+        <div style={{ color: "rgba(186,217,249,0.74)", fontSize: "0.63rem", lineHeight: 1.45, marginTop: "0.25rem" }}>
+          Private government cash in USD 2026. The Treasury ledger is its only source; no independent AI value, ranking or chart.
+        </div>
+      )}
       {stat.nativeMetric === "gdpGrowthMonthly" && (
         <div style={{ color: "rgba(186,217,249,0.74)", fontSize: "0.63rem", lineHeight: 1.45, marginTop: "0.25rem" }}>
           Effective monthly GDP growth is compounded from the same native annual rate. It is not an observed monthly change or a second AI reading.

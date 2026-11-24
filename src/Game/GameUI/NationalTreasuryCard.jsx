@@ -6,6 +6,7 @@ import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { nationalTreasuryView, formatTreasuryMinor } from "../../runtime/nationalTreasuryView.js";
 import { modeledFiscalResult, formatFiscalMinor } from "../../runtime/nationalTreasuryFiscalView.js";
 import { uiString } from "../../runtime/translator.js";
+import { formatTreasuryWidgetValue } from "./customStatFormatting.js";
 import "./governmentPortfolio.css";
 
 const selectGame = game => ({ country: game?.country, gameDate: game?.gameDate, round: game?.round, startDate: game?.startDate });
@@ -24,7 +25,7 @@ const RateRows = ({ rates }) => (
   </dl>
 );
 
-export default function NationalTreasuryCard({ target, shared, own }) {
+export default function NationalTreasuryCard({ target, shared, own, widget = null }) {
   const game = useRuntimeState("game", selectGame);
   const world = useRuntimeState("world", selectWorld);
   const view = useMemo(() => nationalTreasuryView(world, game, { target, shared }), [world, game, target, shared]);
@@ -34,26 +35,28 @@ export default function NationalTreasuryCard({ target, shared, own }) {
   const scopeKey = JSON.stringify([target, view.owner, game.country, game.gameDate]);
   const reviewing = reviewKey === scopeKey;
   if (shared || view.status === "nonmonetary" || (!view.owner && !view.openingAvailable && !own)) return null;
+  if (widget && !own) return null;
   const status = view.status === "settled" ? uiString("Settled cash")
     : view.status === "opening" ? uiString("Opening balance only")
       : view.status === "clock-mismatch" ? uiString("Last settled balance") : uiString("Not assessed");
+  const cardClass = widget ? ["oh-country-economic-datum", "oh-treasury-widget"].join(" ") : "oh-treasury-card";
   return (
-    <section className="oh-treasury-card" aria-label={uiString("National Treasury")}>
+    <section className={cardClass} aria-label={widget?.label || uiString("National Treasury")}>
       <header>
-        <strong>{uiString("National Treasury")}</strong>
+        <strong>{widget ? `${widget.icon || ""} ${widget.label}` : uiString("National Treasury")}</strong>
         <span className="oh-treasury-muted">{status}</span>
       </header>
-      <div className="oh-portfolio-value" data-no-translate>{formatTreasuryMinor(view.liquidCashMinor)}</div>
+      <div className="oh-portfolio-value" data-no-translate style={widget ? { color: widget.color || "inherit", overflowWrap: "anywhere" } : undefined}>{widget ? formatTreasuryWidgetValue(widget, view.liquidCashMinor) : formatTreasuryMinor(view.liquidCashMinor)}</div>
       {view.asOfDate && <div className="oh-treasury-muted" data-no-translate>{view.asOfDate} · USD 2026</div>}
-      {view.ordinaryArrearsMinor !== undefined && <div className="oh-treasury-source">
+      {!widget && view.ordinaryArrearsMinor !== undefined && <div className="oh-treasury-source">
         <strong>{uiString("Outstanding ordinary arrears")}: <span data-no-translate>{formatTreasuryMinor(view.ordinaryArrearsMinor)}</span></strong>
         <div className="oh-treasury-muted">{uiString("Tracked since {{date}}; earlier liabilities are not assessed.", { date: view.ordinaryArrearsSince })}</div>
       </div>}
       {view.openingAvailable && !reviewing && <button type="button" className="oh-treasury-review-launch oh-tap-row" onClick={() => setReviewKey(scopeKey)}>{uiString("Assess Treasury opening")}</button>}
       {view.openingAvailable && reviewing && <TreasuryOpeningReview owner={view.openingOwner} onClose={closeReview} />}
-      {view.status === "settled" && !reviewing && <button type="button" className="oh-treasury-review-launch oh-tap-row" onClick={() => setReviewKey(scopeKey)}>{uiString("Review future fiscal rates")}</button>}
-      {view.status === "settled" && reviewing && <TreasuryRateReview target={target} owner={view.owner} onClose={closeReview} />}
-      {view.owner && <details>
+      {!widget && view.status === "settled" && !reviewing && <button type="button" className="oh-treasury-review-launch oh-tap-row" onClick={() => setReviewKey(scopeKey)}>{uiString("Review future fiscal rates")}</button>}
+      {!widget && view.status === "settled" && reviewing && <TreasuryRateReview target={target} owner={view.owner} onClose={closeReview} />}
+      {!widget && view.owner && <details>
         <summary>{uiString("Treasury details")}</summary>
         {view.monthlyCashFlows && <RateRows rates={view.monthlyCashFlows} />}
         {view.source && <p className="oh-treasury-muted">{uiString("Opening balance source")}: <span data-no-translate>{view.source.kind} · {view.source.id}</span></p>}

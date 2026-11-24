@@ -205,7 +205,10 @@ test("Live Intelligence Service matches National ledger without replacing its ca
   assert.match(css, /\.oh-country-intelligence-stat-value\s*\{[\s\S]*?color: var\(--dossier-text\)/);
   assert.match(stats, /const intelligence = targetCountry && worldSnapshot \? intelligenceOf\(worldSnapshot, targetCountry\) : null;/);
   assert.equal((stats.match(/intelligence !== null && <IntelligenceServiceCard value=\{intelligence\}/g) || []).length, 2,
-    "both custom and standard National sheets must retain the live service rating");
-  assert.match(stats, /hiddenKeys=\{intelligence !== null \? LIVE_INTELLIGENCE_STAT_KEYS : \[\]\}/,
-    "the live rating must not be doubled with a generated custom metric");
+    "standard National and optional Advanced inspection retain the live service rating");
+  const custom=stats.slice(stats.indexOf("const CustomStatsSheet ="),stats.indexOf("const IntelligenceServiceCard ="));
+  assert.match(custom,/stat.key === "intelligenceService".*stat.kind === "index"/);
+  assert.match(custom,/<CustomStatCard key=\{stat.key\} stat=\{stat\} value=\{intelligence\}/);
+  assert.doesNotMatch(custom,/<IntelligenceServiceCard/,
+    "the live rating occupies its authored widget, not an additional compulsory card");
 });

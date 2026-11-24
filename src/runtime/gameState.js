@@ -4909,7 +4909,9 @@ export const primeCountryStatsWorkerCommit = async ({
   country,
   sheet,
   historySeries,
+  expectedWorldUrl = JSON_URLS.world,
 } = {}) => {
+  if (JSON_URLS.world !== expectedWorldUrl) return null;
   const key = normalizeOptionalString(country);
   if (!key || !sheet || typeof sheet !== "object") return null;
 
@@ -4919,7 +4921,7 @@ export const primeCountryStatsWorkerCommit = async ({
     clone: false,
   });
 
-  if (!raw || typeof raw !== "object") return null;
+  if (JSON_URLS.world !== expectedWorldUrl || !raw || typeof raw !== "object") return null;
   if (!raw.countryStats || typeof raw.countryStats !== "object") raw.countryStats = {};
   raw.countryStats[key] = sheet;
 

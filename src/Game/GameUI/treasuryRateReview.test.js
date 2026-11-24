@@ -5,7 +5,7 @@ const read = name => fs.readFileSync(new URL(name,import.meta.url),"utf8");
 const card=read("./NationalTreasuryCard.jsx");
 const review=read("./TreasuryRateReview.jsx");
 test("Treasury review is available only for settled owned accounts and cannot reopen after target/clock changes",()=>{
- assert.match(card,/view.status === "settled" &&/);
+ assert.match(card,/!widget && view.status === "settled" &&/);
  assert.match(card,/reviewKey === scopeKey/);
  assert.match(card,/JSON.stringify\(\[target, view.owner, game.country, game.gameDate\]\)/);
  assert.match(card,/<TreasuryRateReview target=\{target\} owner=\{view.owner\} onClose=\{closeReview\}/);

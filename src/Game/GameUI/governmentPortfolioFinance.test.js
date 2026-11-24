@@ -15,7 +15,8 @@ test("Finance is a responsive Projects subview with three ledger views, not a po
 });
 test("Finance summaries consume actual native facilities and receipts, preserving source review",()=>{
  assert.match(finance,/projectFinanceSnapshot\(review.world.projectFinance, review.game.gameDate\)/);
- assert.match(finance,/nationalTreasuryView\(review.world, review.game\)/);
+ assert.match(finance,/<NationalTreasuryCard target=\{review.actor\} shared=\{false\} own \/>/);
+ assert.match(read("./NationalTreasuryCard.jsx"),/nationalTreasuryView\(world, game, \{ target, shared \}\)/);
  assert.match(finance,/entry.terms.borrower === review.actor/);
  assert.match(finance,/remainingMinor/);
  assert.match(finance,/undrawnMinor/);

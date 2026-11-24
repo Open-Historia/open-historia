@@ -13,6 +13,7 @@ import {
   __resetRuntimeStoreForTests,
   isStaleGameRead,
   primeRuntimeValue,
+  primeRuntimeCountryStats,
   runtimeGameStamp,
   subscribeRuntime,
 } from "./runtimeStore.js";
@@ -86,4 +87,22 @@ test("a read behind the published turn is refused, an equal or newer one is not"
   assert.equal(isStaleGameRead({ round: 4, gameDate: "1914-08-01" }, published), false);
   // The turn after it.
   assert.equal(isStaleGameRead({ round: 5, gameDate: "1914-09-01" }, published), false);
+});
+
+
+test("accepted worker Stats immediately publishes only the affected country slice", t => {
+  t.after(__resetRuntimeStoreForTests);
+  __resetRuntimeStoreForTests();
+  primeRuntimeValue("world", { countryStats: {} });
+  const stats = [], projects = [], history = [];
+  subscribeRuntime("world", v => stats.push(v), {select: w => w?.countryStats});
+  subscribeRuntime("world", v => projects.push(v), {select: w => w?.projects});
+  subscribeRuntime("world", v => history.push(v), {select: w => w?.countryStatsHistory});
+  const sheet = { economy: { gdp: 45000000000 }, population: { total: 1845000 } };
+  primeRuntimeCountryStats({country:"Republic of Latvia",sheet,historySeries:[]});
+  assert.equal(stats.length,2);
+  assert.equal(stats[1]["Republic of Latvia"],sheet);
+  assert.equal(projects.length,1);
+  assert.equal(history.length,2);
+  assert.deepEqual(history[1]["Republic of Latvia"],[]);
 });

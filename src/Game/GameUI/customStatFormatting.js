@@ -1,5 +1,6 @@
 /*! Open Historia — scenario-defined metric display, AGPL-3.0-or-later. */
 import { readCustomStatNumber } from "../../runtime/statIndexDefinitions.js";
+import { formatTreasuryMinor } from "../../runtime/nationalTreasuryView.js";
 import {
     economicCurrencySymbol,
     fromDisplayCurrency,
@@ -73,4 +74,14 @@ export const formatCustomStatValue = (stat, value, { locale, economicDisplayCurr
     const suffix = String(stat?.suffix || "");
     const suffixText = suffix ? (/^[%°]/.test(suffix) ? suffix : ` ${suffix}`) : "";
     return `${prefix}${body}${suffixText}`;
+};
+
+// Exact cents remain in the native ledger. Only the optional compact
+// presentation is rounded; large values keep their exact representation.
+export const formatTreasuryWidgetValue = (stat, minor) => {
+    const exact = formatTreasuryMinor(minor);
+    if (!stat?.compact || !/^(?:0|[1-9][0-9]{0,29})$/.test(String(minor))) return exact;
+    const cents = Number(minor);
+    if (!Number.isSafeInteger(cents) || cents < 0) return exact;
+    return formatCustomStatValue({ ...stat, prefix: "$", suffix: "", decimals: Math.min(2, stat.decimals ?? 2) }, cents / 100);
 };

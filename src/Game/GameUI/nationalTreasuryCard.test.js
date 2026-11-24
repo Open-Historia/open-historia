@@ -3,12 +3,16 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 const card = fs.readFileSync(new URL("./NationalTreasuryCard.jsx", import.meta.url),"utf8");
 const stats = fs.readFileSync(new URL("./stats.jsx",import.meta.url),"utf8");
-test("Treasury is a native own-government National Stats card outside custom or generated stat sheet readiness",()=>{
- assert.match(stats, /statsView === "economy" && <NationalTreasuryCard target=\{resolvedTargetKey \|\| targetCountry\} shared=\{sharedGame\} own=\{isPlayer\} \/>/);
+test("Treasury is an optional own-government widget; full management remains in Finance",()=>{
+ assert.match(stats, /stat.nativeMetric === "treasuryCash" && reading\?\.status === "context-required".*<NationalTreasuryCard/);
+ assert.match(stats, /widget=\{stat\}/);
+ assert.match(card,/if \(widget && !own\) return null/);
+ assert.match(fs.readFileSync(new URL("./projectFinance.jsx", import.meta.url),"utf8"), /<NationalTreasuryCard target=\{review.actor\} shared=\{false\} own \/>/);
  assert.match(card,/nationalTreasuryView\(world, game, \{ target, shared \}\)/);
  assert.match(card,/shared \|\| view.status === "nonmonetary" \|\| \(!view.owner && !view.openingAvailable && !own\)/);
  assert.match(card,/useRuntimeState\("world", selectWorld\)/);
  assert.match(card,/formatTreasuryMinor\(view.liquidCashMinor\)/);
+ assert.match(card,/formatTreasuryWidgetValue\(widget, view.liquidCashMinor\)/);
  assert.match(card,/receipt.ordinaryProjectMinor/);
  assert.match(card,/receipt.debtServiceMinor/);
  assert.match(card,/view.pendingRates/);

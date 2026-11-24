@@ -61,7 +61,7 @@ export const rankingMetricsFor = ({ definition = null, rows = [], world = null }
   const standing = RANKING_METRICS.filter((metric) => metric.key !== "weariness" || weary);
   if (!definition?.custom) return standing;
   const own = (Array.isArray(rows) ? rows : [])
-    .filter((row) => clean(row?.key) && clean(row?.label))
+    .filter((row) => clean(row?.key) && clean(row?.label) && row.nativeMetric !== "treasuryCash")
     .map((row) => ({ key: `${CUSTOM_PREFIX}${row.key}`, label: clean(row.label), kind: row.kind === "index" || row.kind === "percentage" ? "index" : "number", sheet: true, stat: row }));
   return [...own, ...standing.filter((metric) => EVERY_SCENARIO.includes(metric.key))];
 };

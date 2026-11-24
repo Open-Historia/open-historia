@@ -61,6 +61,7 @@ export const resolveNationalStatReading = (stat, sheet) => {
   if (own(sheet?.customStats, key) || own(sheet?.customStats, stat.nativeMetric)) {
     return { source: "native", status: "review-required", value: null };
   }
+  if (native.presentationOnly) return { source: "native", status: "context-required", value: null };
   const value = projectNativeStatValue(stat.nativeMetric, nativeAt(sheet, native.path));
   return { source: "native", status: finite(value) ? "ready" : "unavailable", value: finite(value) ? value : null };
 };
@@ -97,6 +98,7 @@ export const resolveNationalStatHistoryReading = (stat, sample) => {
   if (own(sample?.customStats, key) || own(sample?.customStats, stat.nativeMetric)) {
     return { source: "native", status: "review-required", value: null };
   }
+  if (native.presentationOnly) return { source: "native", status: "unavailable", value: null };
   const [root, field] = native.path;
   // Historical samples are intentionally flat. Each population binding must
   // declare its own history key: a new annual-rate card must NEVER read the

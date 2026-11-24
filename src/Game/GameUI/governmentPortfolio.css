@@ -66,3 +66,6 @@
 /* The portfolio header and cards share one usable viewport at every width. */
 .oh-projects-board-scroll { flex:1; flex-direction:column; min-height:0; overflow-y:auto; }
 .oh-projects-board-scroll > * { flex-shrink:0; }
+
+.oh-treasury-widget { display:grid; align-content:start; gap:.3rem; min-width:0; padding:.64rem .48rem; border-bottom:1px solid var(--oh-ui-line,rgba(156,188,211,.13)); font-size:.72rem; }
+.oh-treasury-widget header { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:.25rem; }

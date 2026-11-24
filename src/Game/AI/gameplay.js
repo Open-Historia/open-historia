@@ -1,5 +1,6 @@
 /*! Open Historia — portions (briefing dossiers + timeout/fallback hardening) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import { nextTask } from "../../runtime/nextTask.js";
+import { primeRuntimeCountryStats } from "../../runtime/runtimeStore.js";
 import { requestTreasuryOpeningAssessment } from "./treasuryOpeningAssessment.js";
 import { captureTreasuryOpeningReview } from "../../runtime/nationalTreasuryReview.js";
 import { projectFinancePrompt } from "../../runtime/projectFinanceWorld.js";
@@ -15041,11 +15042,21 @@ const persistStatSheet = async ({ code, sheet, assessmentPatch, expectedPrevious
   const write = scoped ? assessmentPatch : sheet;
   // Shared sessions retain their existing authority and receive no private receipt.
   const receiptContext = scoped && !inSharedGame() && !hostingSharedGame() ? assessmentContext : undefined;
+  const persistedWorldUrl = JSON_URLS.world;
+  const persistedCampaign = activeCampaignId();
   if (!inEntry) try {
     const persisted = await persistCountryStatsBackground({ code, sheet: write, replaceComponents: !scoped, expectedPrevious, continuity, assessmentContext: receiptContext, date, round, signal });
     if (persisted?.staleAssessment) throw Object.assign(new Error("The campaign statistics changed while the assessment was running."), { staleAssessment: true });
     if (persisted?.sheet && typeof persisted.sheet === "object") {
-      await primeCountryStatsWorkerCommit({ country: code, sheet: persisted.sheet, historySeries: persisted.historySeries });
+      if (JSON_URLS.world !== persistedWorldUrl || activeCampaignId() !== persistedCampaign) {
+        throw Object.assign(new Error("The campaign changed while saving statistics."), { staleAssessment: true });
+      }
+      const acceptedSlice = { country: code, sheet: persisted.sheet, historySeries: persisted.historySeries };
+      await primeCountryStatsWorkerCommit({ ...acceptedSlice, expectedWorldUrl: persistedWorldUrl });
+      if (JSON_URLS.world !== persistedWorldUrl || activeCampaignId() !== persistedCampaign) {
+        throw Object.assign(new Error("The campaign changed while publishing statistics."), { staleAssessment: true });
+      }
+      primeRuntimeCountryStats(acceptedSlice);
       announceStatSheet(code, persisted.sheet, `${source}-worker-persist`);
       return persisted.sheet;
     }

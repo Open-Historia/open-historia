@@ -15,7 +15,7 @@ import {
 const own = (obj, key) => Object.prototype.hasOwnProperty.call(obj ?? {}, key);
 const finite = (v) => typeof v === "number" && Number.isFinite(v);
 const snapshot = (sheet) => JSON.stringify(normalizeCountryStatSheet(sheet));
-const nativeValue = (sheet, id) => NATIONAL_NATIVE_METRICS[id].path.reduce((obj, part) => obj?.[part], sheet);
+const nativeValue = (sheet, id) => NATIONAL_NATIVE_METRICS[id].path?.reduce((obj, part) => obj?.[part], sheet);
 
 // Existing contracts may target an independent reading in additive units.
 // Archiving that source cannot silently convert their approved benefits into

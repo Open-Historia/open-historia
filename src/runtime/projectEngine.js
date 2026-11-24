@@ -645,7 +645,8 @@ export const projectStatTargetIssue = (plan, definitionInput) => {
     if (independent.has(key)) continue;
     const metric = bound.get(key);
     if (metric) {
-      const path = NATIONAL_NATIVE_METRICS[metric].path.join(".");
+      const path = NATIONAL_NATIVE_METRICS[metric].path?.join(".");
+      if (!path) return `Project statistic ${key} is a read-only native binding; Treasury cash changes only through native fiscal settlement.`;
       return `Project statistic ${key} is a read-only native binding; use ${path}${metric === "gdpGrowthMonthly" ? " in annual percentage points" : ""} where supported, not a second custom effect.`;
     }
     return `Project statistic ${key} is not an independently authored scenario metric.`;
@@ -661,7 +662,7 @@ export const describeProjectStatTargets = (definitionInput) => {
   return definition.sections.flatMap(section => section.stats).map(row => {
     if (!row.nativeMetric) return `customStats.${row.key} = ${row.label} (${row.kind}; additive units)`
       + `, ${row.decimals} decimal places${Number.isFinite(row.minimum) ? `, min ${row.minimum}` : ""}${Number.isFinite(row.maximum) ? `, max ${row.maximum}` : ""}${row.description ? `: ${row.description}` : ""}`;
-    const path = NATIONAL_NATIVE_METRICS[row.nativeMetric].path.join(".");
+    const path = NATIONAL_NATIVE_METRICS[row.nativeMetric].path?.join(".");
     return `${row.label}: ${statMeasure(path) ? path + (row.nativeMetric === "gdpGrowthMonthly" ? " (annual percentage points; monthly display only)" : "") : "read-only; no direct Project effect"}`;
   }).join("; ");
 };

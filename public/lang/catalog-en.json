@@ -19993,5 +19993,7 @@
  "Effective monthly GDP growth is compounded from the same native annual rate. It is not an observed monthly change or a second AI reading.",
  "Annual GDP growth (%/year)",
  "Effective monthly GDP growth (%/month)",
- "{{label}} (customStats.{{key}})"
+ "{{label}} (customStats.{{key}})",
+ "No chartable statistics in this layout.",
+ "Private government cash in USD 2026. The Treasury ledger is its only source; no independent AI value, ranking or chart."
 ]

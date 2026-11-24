@@ -135,7 +135,7 @@ const isDisplayableStatSheet = (value, definition) => {
         return flattenStatSheetRows(definition).some((stat) => {
             if (!stat.nativeMetric) return false;
             const status = resolveNationalStatReading(stat, sheet).status;
-            return status === "ready" || status === "review-required";
+            return status === "ready" || status === "review-required" || (status === "context-required" && Boolean(sheet));
         });
     }
     return isCompleteCountryStatSheet(sheet) && validateGameplayPayload("countryStatSheet", withoutBackendFields(sheet)).valid;
@@ -355,18 +355,12 @@ const CustomStatCard = ({ stat, value, displayCurrency, growthRule, growthDriver
     );
 };
 
-// The custom-sheet row the default layout calls "Intelligence service" is a
-// separate value generated with the sheet. Beside the live rating espionage
-// actually uses (world.intelligence, IntelligenceServiceCard) it would show a
-// second, different number under the same name, so it is not drawn then.
-const LIVE_INTELLIGENCE_STAT_KEYS = Object.freeze(["intelligenceService"]);
-
 // `hiddenKeys`: stat keys not to draw. A section left with nothing is skipped.
-const CustomStatsSheet = ({ definition, sheet, hiddenKeys = [], displayCurrency, growthRules = [] }) => {
+const CustomStatsSheet = ({ definition, sheet, hiddenKeys = [], displayCurrency, growthRules = [], target, own, shared, intelligence }) => {
     const values = sheet?.customStats || {};
     const rows = new Map(definition.sections.flatMap(section => section.stats).map(stat => [stat.key, stat]));
     const sections = definition.sections
-        .map((section) => ({ ...section, stats: section.stats.filter((stat) => !hiddenKeys.includes(stat.key)) }))
+        .map((section) => ({ ...section, stats: section.stats.filter((stat) => !hiddenKeys.includes(stat.key) && (stat.nativeMetric !== "treasuryCash" || (own && !shared))) }))
         .filter((section) => section.stats.length > 0);
     return (
         <>
@@ -378,6 +372,11 @@ const CustomStatsSheet = ({ definition, sheet, hiddenKeys = [], displayCurrency,
                     <div style={{ display: "grid", gap: "0.55rem", gridTemplateColumns: "repeat(auto-fit, minmax(min(12rem, 100%), 1fr))" }}>
                         {section.stats.map((stat) => {
                             const reading = stat.nativeMetric ? resolveNationalStatReading(stat, sheet) : null;
+                            if (stat.nativeMetric === "treasuryCash" && reading?.status === "context-required") return <NationalTreasuryCard key={stat.key} target={target} own={own} shared={shared} widget={stat} />;
+                            // Keep the existing live intelligence alias at its authored
+                            // position rather than injecting a second compulsory card.
+                            if (!stat.nativeMetric && stat.key === "intelligenceService" && stat.kind === "index" && intelligence !== null && intelligence !== undefined)
+                                return <CustomStatCard key={stat.key} stat={stat} value={intelligence} displayCurrency={displayCurrency} />;
                             if (reading && reading.status !== "ready") {
                                 return (
                                     <div key={stat.key} data-oh-stat-source-state={reading.status} style={{ ...cardStyle, padding: "0.64rem 0.48rem" }}>
@@ -1133,7 +1132,7 @@ const advancedMetricGroupsFor = (indexRows = INDEX_ROWS, definition = null, disp
             key: section.key,
             label: section.label,
             icon: section.icon || "◆",
-            metrics: section.stats.map((stat) => ({
+            metrics: section.stats.filter(stat => stat.nativeMetric !== "treasuryCash").map((stat) => ({
                 key: stat.key,
                 stat,
                 label: stat.label,
@@ -1451,6 +1450,7 @@ const AdvancedStatsModal = ({
     indexRows,
     statSheetDefinition,
     displayCurrency,
+    management,
 }) => {
     const [metricKeys, setMetricKeys] = useState(["gdp"]);
     const [range, setRange] = useState("all");
@@ -1553,7 +1553,9 @@ const AdvancedStatsModal = ({
                         </div>
 
                         <div style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: "12px", display: "flex", flex: 1, minHeight: isMobile ? "10rem" : fit ? 0 : "390px", overflow: "hidden", padding: "0.35rem" }}>
-                            {status === "loading" ? (
+                            {!selectedMetrics.length ? (
+                                <div style={{ margin: "auto", fontSize: "0.8rem", opacity: 0.6 }}>No chartable statistics in this layout.</div>
+                            ) : status === "loading" ? (
                                 <div style={{ alignItems: "center", color: "rgba(255,255,255,0.42)", display: "flex", flex: 1, fontSize: "0.82rem", justifyContent: "center" }}>Loading campaign history…</div>
                             ) : status === "error" ? (
                                 <div style={{ alignItems: "center", color: "#fca5a5", display: "flex", flex: 1, fontSize: "0.8rem", justifyContent: "center", padding: "2rem", textAlign: "center" }}>{error || "Historical Stats could not be loaded."}</div>
@@ -1562,7 +1564,7 @@ const AdvancedStatsModal = ({
                             )}
                         </div>
 
-                        {first && last && (
+                        {first && last && selectedMetrics.length > 0 && (
                             <div style={{ display: "grid", gap: "0.55rem", gridTemplateColumns: `repeat(${Math.min(isMobile ? 2 : 4, selectedMetrics.length)}, minmax(0, 1fr))`, marginTop: "0.7rem" }}>
                                 {selectedMetrics.map((metric) => {
                                     const { end, delta } = historyMetricChange(visibleSamples, metric.key, metric.stat);
@@ -1591,6 +1593,7 @@ const AdvancedStatsModal = ({
 
                     <aside style={{ backgroundColor: "rgba(9,9,10,0.24)", borderLeft: "1px solid rgba(255,255,255,0.07)", minHeight: 0, overflowY: "auto", padding: "0.9rem 0.85rem 1rem", ...(isMobile ? { borderLeft: "none", borderTop: "1px solid rgba(255,255,255,0.07)", overflowY: "visible" } : null) }}>
                         <StatsRefreshCadence />
+                        {management}
                         <div style={{ color: "rgba(255,255,255,0.42)", fontSize: "0.58rem", fontWeight: 900, letterSpacing: "0.08em", textTransform: "uppercase" }}>Time range</div>
                         <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem", marginTop: "0.5rem" }}>
                             {[['all', 'All'], ['1y', '1 year'], ['5y', '5 years'], ['10y', '10 years']].map(([key, label]) => <button key={key} type="button" className="oh-tap-row" onClick={() => setRange(key)} style={advancedRangeStyle(range === key)}>{label}</button>)}
@@ -2820,108 +2823,20 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                 </p>
             )}
 
-            {statsView === "economy" && <NationalTreasuryCard target={resolvedTargetKey || targetCountry} shared={sharedGame} own={isPlayer} />}
-            {statsView === "economy" && state.status === "ready" && !statSheetDefinitionError && <NativeStatsCalibrationReview key={JSON.stringify([player.gameKey, resolvedTargetKey || targetCountry, player.date, player.round])} target={resolvedTargetKey || targetCountry} sheet={sheet} definition={statSheetDefinition} own={isPlayer} shared={sharedGame} gameKey={player.gameKey} date={player.date} round={player.round} />}
-            {statsView === "economy" && state.status === "ready" && !statSheetDefinitionError && isPlayer && !sharedGame && <StatAssessmentHistory key={resolvedTargetKey || targetCountry} sheet={sheet} own={isPlayer} shared={sharedGame} definition={statSheetDefinition} hiddenKeys={intelligence !== null ? LIVE_INTELLIGENCE_STAT_KEYS : []} />}
-
-            {statsView === "economy" && sourceReview && state.status === "ready" && (
-                <section data-oh-stat-source-review role="region" aria-label="Statistics source review" style={{
-                    background: "var(--oh-ui-overlay-card, rgba(30,41,59,0.75))",
-                    border: "1px solid var(--oh-ui-border, rgba(148,163,184,0.24))",
-                    borderRadius: "10px", color: "var(--oh-ui-text, #e2e8f0)",
-                    marginTop: "0.9rem", padding: "0.7rem 0.8rem",
-                }}>
-                    <div style={{ fontSize: "0.78rem", fontWeight: 800 }}>Statistics source review — this campaign only</div>
-                    <p style={{ fontSize: "0.69rem", lineHeight: 1.5, margin: "0.4rem 0" }}>
-                        A creator-defined reading overlaps a newly selected native source. Values are not merged or converted automatically.
-                    </p>
-                    {sourceReview.blockers.map((reason, index) => (
-                        <p key={index} role="alert" style={{ fontSize: "0.68rem", lineHeight: 1.45, margin: "0.3rem 0" }}>{reason}</p>
-                    ))}
-                    {sourceReview.warnings?.map((warning, index) => (
-                        <p key={index} style={{ fontSize: "0.68rem", lineHeight: 1.45, margin: "0.3rem 0" }}>{warning}</p>
-                    ))}
-                    {sourceReview.entries.length > 0 && (
-                        <div style={{ display: "grid", gap: "0.3rem", margin: "0.5rem 0" }}>
-                            {sourceReview.entries.map((entry) => (
-                                <div key={`${entry.nativeMetric}:${entry.legacyKey}`} data-no-translate style={{ fontSize: "0.69rem", overflowWrap: "anywhere" }}>
-                                    {entry.legacyKey}: {entry.legacyValue.toLocaleString()} → native {entry.nativeMetric}: {entry.nativeValueAtReview.toLocaleString()}
-                                    {entry.nativeMetric === "gdpGrowthMonthly" && <span> (effective %/month; annual source: {entry.nativeAnnualGrowthAtReview.toLocaleString()}%)</span>}
-                                </div>
-                            ))}
-                        </div>
-                    )}
-                    <p style={{ fontSize: "0.67rem", lineHeight: 1.5, margin: "0.4rem 0" }}>
-                        Approval retains existing canonical native values and archives each legacy value in this country's save. It never rescales territorial GDP, population, loans or Projects.
-                    </p>
-                    {sharedGame ? (
-                        <p style={{ fontSize: "0.67rem", lineHeight: 1.5 }}>Source migration is unavailable inside shared games.</p>
-                    ) : sourceReview.canApply ? (
-                        <div style={{ display: "flex", flexWrap: "wrap", gap: "0.45rem", marginTop: "0.6rem" }}>
-                            {activeSourceReviewAction?.step !== "confirm" ? (
-                                <button type="button" className="oh-tap-row" style={refreshMenuButtonStyle}
-                                    onClick={() => setSourceReviewAction({ target: targetCountry, step: "confirm", busy: false, error: "" })}>
-                                    Review and choose native source
-                                </button>
-                            ) : (
-                                <>
-                                    <button type="button" className="oh-tap-row" style={refreshMenuButtonStyle}
-                                        disabled={Boolean(activeSourceReviewAction?.busy) || isSimulationBusy()}
-                                        onClick={applySourceReview}>
-                                        {activeSourceReviewAction?.busy ? "Saving source review…" : "Keep native values and archive legacy values"}
-                                    </button>
-                                    <button type="button" className="oh-tap-row" style={refreshMenuButtonStyle}
-                                        disabled={Boolean(activeSourceReviewAction?.busy)}
-                                        onClick={() => setSourceReviewAction({ target: "", step: "", busy: false, error: "" })}>
-                                        Cancel
-                                    </button>
-                                </>
-                            )}
-                        </div>
-                    ) : (
-                        <p style={{ fontSize: "0.68rem", lineHeight: 1.5 }}>Resolve the blocked native baseline or independent source ownership before migration can be approved.</p>
-                    )}
-                    {activeSourceReviewAction?.error && (
-                        <p role="alert" style={{ fontSize: "0.69rem", margin: "0.5rem 0 0" }}>{activeSourceReviewAction.error}</p>
-                    )}
-                </section>
-            )}
             {statsView === "economy" && !statSheetDefinitionError && sheet && state.status === "ready" && (
                 <>
                 {statSheetDefinition.custom ? (
                     <>
-                    {intelligence !== null && <IntelligenceServiceCard value={intelligence} style={{ marginTop: "1rem" }} />}
                     <CustomStatsSheet
                     definition={statSheetDefinition}
                     sheet={sheet}
                     growthRules={worldSnapshot?.customStatGrowthRules ?? []}
-                    hiddenKeys={intelligence !== null ? LIVE_INTELLIGENCE_STAT_KEYS : []}
+                    target={resolvedTargetKey || targetCountry}
+                    own={isPlayer}
+                    shared={sharedGame}
+                    intelligence={intelligence}
                     displayCurrency={displayCurrency}
                     />
-                    {Boolean(sheet.statSourceReconciliations?.length) && (
-                        <details data-oh-stat-source-archive style={{
-                            background: "var(--oh-ui-overlay-card, rgba(30,41,59,0.75))",
-                            border: "1px solid var(--oh-ui-border, rgba(148,163,184,0.24))",
-                            borderRadius: "10px", color: "var(--oh-ui-text, #e2e8f0)",
-                            marginTop: "0.8rem", padding: "0.65rem 0.8rem",
-                        }}>
-                            <summary style={{ cursor: "pointer", fontSize: "0.73rem", fontWeight: 750 }}>
-                                Archived statistics source decisions ({sheet.statSourceReconciliations.length})
-                            </summary>
-                            <p style={{ fontSize: "0.67rem", lineHeight: 1.5 }}>
-                                These original readings were preserved when native source ownership was approved. They are historical evidence, not additional live statistics.
-                            </p>
-                            <div style={{ display: "grid", gap: "0.35rem" }}>
-                                {sheet.statSourceReconciliations.map((entry) => (
-                                    <div key={entry.id} data-no-translate style={{ fontSize: "0.66rem", overflowWrap: "anywhere" }}>
-                                        {entry.date} · {entry.legacyKey}: {entry.legacyValue.toLocaleString()} ·
-                                        native {entry.nativeMetric}: {entry.nativeValueAtReview.toLocaleString()} · {entry.decision}
-                                        {entry.nativeMetric === "gdpGrowthMonthly" && <span> (effective %/month; annual source: {entry.nativeAnnualGrowthAtReview.toLocaleString()}%)</span>}
-                                    </div>
-                                ))}
-                            </div>
-                        </details>
-                    )}
                     </>
                 ) : (
                     <>
@@ -3017,10 +2932,9 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                     </>
                 )}
 
-                {/* Its military power and the figures it is read from, on the
-                    standard sheet and on a scenario's own alike: the game works
-                    them out for every country (MilitaryCard). */}
-                {worldSnapshot && (
+                {/* Standard layout retains its military overview; custom
+                    layouts can inspect the native figures in Advanced. */}
+                {!statSheetDefinition.custom && worldSnapshot && (
                     <>
                     <div className="oh-country-stat-category" style={{ ...sectionTitleStyle, margin: undefined }}>⚔ Military</div>
                     <MilitaryCard world={worldSnapshot} country={resolvedTargetKey || targetCountry} />
@@ -3067,6 +2981,100 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
             indexRows={indexRows}
             statSheetDefinition={statSheetDefinition}
             displayCurrency={displayCurrency}
+            management={<div data-oh-stat-management>
+            {state.status === "ready" && !statSheetDefinitionError && <NativeStatsCalibrationReview key={JSON.stringify([player.gameKey, resolvedTargetKey || targetCountry, player.date, player.round])} target={resolvedTargetKey || targetCountry} sheet={sheet} definition={statSheetDefinition} own={isPlayer} shared={sharedGame} gameKey={player.gameKey} date={player.date} round={player.round} />}
+            {state.status === "ready" && !statSheetDefinitionError && isPlayer && !sharedGame && <StatAssessmentHistory key={resolvedTargetKey || targetCountry} sheet={sheet} own={isPlayer} shared={sharedGame} definition={statSheetDefinition} hiddenKeys={intelligence !== null ? ["intelligenceService"] : []} displayCurrency={displayCurrency} />}
+
+            {sourceReview && state.status === "ready" && (
+                <section data-oh-stat-source-review role="region" aria-label="Statistics source review" style={{
+                    background: "var(--oh-ui-overlay-card, rgba(30,41,59,0.75))",
+                    border: "1px solid var(--oh-ui-border, rgba(148,163,184,0.24))",
+                    borderRadius: "10px", color: "var(--oh-ui-text, #e2e8f0)",
+                    marginTop: "0.9rem", padding: "0.7rem 0.8rem",
+                }}>
+                    <div style={{ fontSize: "0.78rem", fontWeight: 800 }}>Statistics source review — this campaign only</div>
+                    <p style={{ fontSize: "0.69rem", lineHeight: 1.5, margin: "0.4rem 0" }}>
+                        A creator-defined reading overlaps a newly selected native source. Values are not merged or converted automatically.
+                    </p>
+                    {sourceReview.blockers.map((reason, index) => (
+                        <p key={index} role="alert" style={{ fontSize: "0.68rem", lineHeight: 1.45, margin: "0.3rem 0" }}>{reason}</p>
+                    ))}
+                    {sourceReview.warnings?.map((warning, index) => (
+                        <p key={index} style={{ fontSize: "0.68rem", lineHeight: 1.45, margin: "0.3rem 0" }}>{warning}</p>
+                    ))}
+                    {sourceReview.entries.length > 0 && (
+                        <div style={{ display: "grid", gap: "0.3rem", margin: "0.5rem 0" }}>
+                            {sourceReview.entries.map((entry) => (
+                                <div key={`${entry.nativeMetric}:${entry.legacyKey}`} data-no-translate style={{ fontSize: "0.69rem", overflowWrap: "anywhere" }}>
+                                    {entry.legacyKey}: {entry.legacyValue.toLocaleString()} → native {entry.nativeMetric}: {entry.nativeValueAtReview.toLocaleString()}
+                                    {entry.nativeMetric === "gdpGrowthMonthly" && <span> (effective %/month; annual source: {entry.nativeAnnualGrowthAtReview.toLocaleString()}%)</span>}
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                    <p style={{ fontSize: "0.67rem", lineHeight: 1.5, margin: "0.4rem 0" }}>
+                        Approval retains existing canonical native values and archives each legacy value in this country's save. It never rescales territorial GDP, population, loans or Projects.
+                    </p>
+                    {sharedGame ? (
+                        <p style={{ fontSize: "0.67rem", lineHeight: 1.5 }}>Source migration is unavailable inside shared games.</p>
+                    ) : sourceReview.canApply ? (
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: "0.45rem", marginTop: "0.6rem" }}>
+                            {activeSourceReviewAction?.step !== "confirm" ? (
+                                <button type="button" className="oh-tap-row" style={refreshMenuButtonStyle}
+                                    onClick={() => setSourceReviewAction({ target: targetCountry, step: "confirm", busy: false, error: "" })}>
+                                    Review and choose native source
+                                </button>
+                            ) : (
+                                <>
+                                    <button type="button" className="oh-tap-row" style={refreshMenuButtonStyle}
+                                        disabled={Boolean(activeSourceReviewAction?.busy) || isSimulationBusy()}
+                                        onClick={applySourceReview}>
+                                        {activeSourceReviewAction?.busy ? "Saving source review…" : "Keep native values and archive legacy values"}
+                                    </button>
+                                    <button type="button" className="oh-tap-row" style={refreshMenuButtonStyle}
+                                        disabled={Boolean(activeSourceReviewAction?.busy)}
+                                        onClick={() => setSourceReviewAction({ target: "", step: "", busy: false, error: "" })}>
+                                        Cancel
+                                    </button>
+                                </>
+                            )}
+                        </div>
+                    ) : (
+                        <p style={{ fontSize: "0.68rem", lineHeight: 1.5 }}>Resolve the blocked native baseline or independent source ownership before migration can be approved.</p>
+                    )}
+                    {activeSourceReviewAction?.error && (
+                        <p role="alert" style={{ fontSize: "0.69rem", margin: "0.5rem 0 0" }}>{activeSourceReviewAction.error}</p>
+                    )}
+                </section>
+            )}
+                    {Boolean(sheet?.statSourceReconciliations?.length) && (
+                        <details data-oh-stat-source-archive style={{
+                            background: "var(--oh-ui-overlay-card, rgba(30,41,59,0.75))",
+                            border: "1px solid var(--oh-ui-border, rgba(148,163,184,0.24))",
+                            borderRadius: "10px", color: "var(--oh-ui-text, #e2e8f0)",
+                            marginTop: "0.8rem", padding: "0.65rem 0.8rem",
+                        }}>
+                            <summary style={{ cursor: "pointer", fontSize: "0.73rem", fontWeight: 750 }}>
+                                Archived statistics source decisions ({sheet.statSourceReconciliations.length})
+                            </summary>
+                            <p style={{ fontSize: "0.67rem", lineHeight: 1.5 }}>
+                                These original readings were preserved when native source ownership was approved. They are historical evidence, not additional live statistics.
+                            </p>
+                            <div style={{ display: "grid", gap: "0.35rem" }}>
+                                {sheet.statSourceReconciliations.map((entry) => (
+                                    <div key={entry.id} data-no-translate style={{ fontSize: "0.66rem", overflowWrap: "anywhere" }}>
+                                        {entry.date} · {entry.legacyKey}: {entry.legacyValue.toLocaleString()} ·
+                                        native {entry.nativeMetric}: {entry.nativeValueAtReview.toLocaleString()} · {entry.decision}
+                                        {entry.nativeMetric === "gdpGrowthMonthly" && <span> (effective %/month; annual source: {entry.nativeAnnualGrowthAtReview.toLocaleString()}%)</span>}
+                                    </div>
+                                ))}
+                            </div>
+                        </details>
+                    )}
+
+            {statSheetDefinition.custom && intelligence !== null && <IntelligenceServiceCard value={intelligence} style={{ marginTop: "0.6rem" }} />}
+            {statSheetDefinition.custom && worldSnapshot && <MilitaryCard world={worldSnapshot} country={resolvedTargetKey || targetCountry} />}
+            </div>}
             />
         )}
         </div>

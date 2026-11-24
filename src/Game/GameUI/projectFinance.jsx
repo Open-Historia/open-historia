@@ -1,7 +1,8 @@
 /*! Open Historia - Projects financing review and ledger. AGPL-3.0-or-later. */
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useBackToClose } from "../../runtime/backToClose.js";
-import { nationalTreasuryView, formatTreasuryMinor } from "../../runtime/nationalTreasuryView.js";
+import { formatTreasuryMinor } from "../../runtime/nationalTreasuryView.js";
+import NationalTreasuryCard from "./NationalTreasuryCard.jsx";
 import { captureFinanceReview, commitFinanceReview } from "../../runtime/projectFinanceReview.js";
 import { financeLenderOptions, financeSourceText } from "../../runtime/projectFinanceWorld.js";
 import { projectFinanceSnapshot, projectFinanceDrawAmount } from "../../runtime/projectFinance.js";
@@ -413,7 +414,6 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose }) => {
   const mayEdit = Boolean(review && !stale && !busy && !aiBusy);
   const means = review ? ownerMeans(review.world, review.actor, review.world.projects, review.actor) : null;
 
-  const treasuryView = review ? nationalTreasuryView(review.world, review.game) : { status: "unavailable" };
   const totalDisplay = (select) => canonicalDisplay(facilities.reduce((sum, entry) => sum + BigInt(select(entry)), 0n).toString());
   const nextMaturity = facilities.filter(entry => entry.outstandingMinor > 0 && compareGameDates(entry.terms.maturity, review?.game.gameDate) >= 0)
     .sort((a,b) => compareGameDates(a.terms.maturity,b.terms.maturity))[0];
@@ -487,11 +487,7 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose }) => {
         )}
         {review && mode === "list" && tab === "overview" && (
           <>
-            <div style={cardStyle}>
-              <span style={mutedStyle}>{uiString("National Treasury")}</span>
-              <strong className="oh-portfolio-value" data-no-translate>{formatTreasuryMinor(treasuryView.liquidCashMinor)}</strong>
-              <span style={mutedStyle}>{treasuryView.status === "settled" ? uiString("Settled cash") : treasuryView.status === "opening" ? uiString("Opening balance only") : treasuryView.status === "clock-mismatch" ? uiString("Last settled balance") : uiString("Not assessed")}{treasuryView.asOfDate && <span data-no-translate> · {treasuryView.asOfDate} · USD 2026</span>}</span>
-            </div>
+            <NationalTreasuryCard target={review.actor} shared={false} own />
             <div style={gridStyle}>
               <div style={cardStyle}>
                 <span style={mutedStyle}>Estimated recurring allowance / month</span>
