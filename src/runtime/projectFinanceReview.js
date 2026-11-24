@@ -1,5 +1,6 @@
 /*! Open Historia - source-linked Project Finance player review. AGPL-3.0-or-later. */
 import { readWorldState, readGameData, readEventsState, mutateWorldState } from "./gameState.js";
+import { JSON_URLS } from "./assets.js";
 import { getLibraryState } from "./library.js";
 import { unseenEvents } from "./unseenEvents.js";
 import { isSharedMultiplayerSession } from "../multiplayer/client/sharedGameBridge.js";
@@ -7,8 +8,9 @@ import { isSimulationBusy, enterSimulation, endSimulation } from "../Game/AI/sim
 import { bookProjectFinance, eligibleFinanceSource, financeReviewStamp } from "./projectFinanceWorld.js";
 import { buildOwnerAliasMap, createOwnerResolver, toCountryName } from "./ownerNames.js";
 
-const assertActiveSinglePlayerCampaign = (campaignId) => {
-  if (!campaignId || getLibraryState().activeGameId !== campaignId || isSharedMultiplayerSession()) {
+const assertActiveSinglePlayerCampaign = (scope) => {
+  if (!scope?.campaignId || !scope.gameUrl || getLibraryState().activeGameId !== scope.campaignId
+    || String(JSON_URLS.game || "") !== scope.gameUrl || isSharedMultiplayerSession()) {
     throw new Error("Project Finance requires the same active single-player campaign.");
   }
 };
@@ -23,14 +25,14 @@ const assertWorldReady = (world) => {
 };
 
 export const captureFinanceReview = async () => {
-  const campaignId = getLibraryState().activeGameId;
-  assertActiveSinglePlayerCampaign(campaignId);
+  const scope = { campaignId: getLibraryState().activeGameId, gameUrl: String(JSON_URLS.game || "") };
+  assertActiveSinglePlayerCampaign(scope);
   if (isSimulationBusy()) throw new Error("Finish the current simulation before reviewing financing.");
 
   const first = await readGameData({ force: true });
   const [world, events] = await Promise.all([readWorldState({ force: true }), readEventsState({ force: true })]);
   const game = await readGameData({ force: true });
-  assertActiveSinglePlayerCampaign(campaignId);
+  assertActiveSinglePlayerCampaign(scope);
   assertWorldReady(world);
 
   if (isSimulationBusy() || first.round !== game.round || first.country !== game.country || first.gameDate !== game.gameDate) {
@@ -39,7 +41,7 @@ export const captureFinanceReview = async () => {
   const resolve = createOwnerResolver(buildOwnerAliasMap(world.polityOverrides));
   const actor = resolve(toCountryName(game.country));
   return {
-    campaignId,
+    ...scope,
     game,
     world,
     actor,
@@ -49,29 +51,31 @@ export const captureFinanceReview = async () => {
 };
 
 export const commitFinanceReview = async (review, command) => {
-  assertActiveSinglePlayerCampaign(review.campaignId);
+  const accepted = { campaignId: review?.campaignId, gameUrl: review?.gameUrl, stamp: structuredClone(review?.stamp) };
+  const approvedCommand = structuredClone(command);
+  assertActiveSinglePlayerCampaign(accepted);
   if (isSimulationBusy()) throw new Error("Finish the current simulation before confirming financing.");
   // Acquire the same simulation lock as Stats and time advancement before
   // entering the canonical queue. No model call while holding either lock.
   await enterSimulation();
   try {
-    assertActiveSinglePlayerCampaign(review.campaignId);
+    assertActiveSinglePlayerCampaign(accepted);
     return await mutateWorldState(async (world) => {
-      assertActiveSinglePlayerCampaign(review.campaignId);
+      assertActiveSinglePlayerCampaign(accepted);
       assertWorldReady(world);
       const [game, events] = await Promise.all([readGameData({ force: true }), readEventsState({ force: true })]);
-      assertActiveSinglePlayerCampaign(review.campaignId);
+      assertActiveSinglePlayerCampaign(accepted);
       assertWorldReady(world);
       return bookProjectFinance({
         world,
         game,
         events,
-        command,
-        expected: review.stamp,
+        command: approvedCommand,
+        expected: accepted.stamp,
         shared: isSharedMultiplayerSession(),
         unseen: unseenEvents.unseenFor(world).size > 0,
       });
-    });
+    }, { expectedGameId: accepted.campaignId });
   } finally {
     endSimulation();
   }

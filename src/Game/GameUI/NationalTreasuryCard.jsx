@@ -1,5 +1,6 @@
 /*! Open Historia - native Treasury presentation. AGPL-3.0-or-later. */
-import React, { useMemo } from "react";
+import React, { useCallback, useMemo, useState } from "react";
+import TreasuryRateReview from "./TreasuryRateReview.jsx";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { nationalTreasuryView, formatTreasuryMinor } from "../../runtime/nationalTreasuryView.js";
 import { uiString } from "../../runtime/translator.js";
@@ -22,6 +23,10 @@ export default function NationalTreasuryCard({ target, shared, own }) {
   const game = useRuntimeState("game", selectGame);
   const world = useRuntimeState("world", selectWorld);
   const view = useMemo(() => nationalTreasuryView(world, game, { target, shared }), [world, game, target, shared]);
+  const [reviewKey, setReviewKey] = useState("");
+  const closeReview = useCallback(() => setReviewKey(""), []);
+  const scopeKey = JSON.stringify([target, view.owner, game.country, game.gameDate]);
+  const reviewing = reviewKey === scopeKey;
   if (shared || view.status === "nonmonetary" || (!view.owner && !own)) return null;
   const status = view.status === "settled" ? uiString("Settled cash")
     : view.status === "opening" ? uiString("Opening balance only")
@@ -34,6 +39,8 @@ export default function NationalTreasuryCard({ target, shared, own }) {
       </header>
       <div className="oh-portfolio-value" data-no-translate>{formatTreasuryMinor(view.liquidCashMinor)}</div>
       {view.asOfDate && <div className="oh-treasury-muted" data-no-translate>{view.asOfDate} · USD 2026</div>}
+      {view.status === "settled" && !reviewing && <button type="button" className="oh-treasury-review-launch oh-tap-row" onClick={() => setReviewKey(scopeKey)}>{uiString("Review future fiscal rates")}</button>}
+      {view.status === "settled" && reviewing && <TreasuryRateReview target={target} owner={view.owner} onClose={closeReview} />}
       {view.owner && <details>
         <summary>{uiString("Treasury details")}</summary>
         {view.monthlyCashFlows && <RateRows rates={view.monthlyCashFlows} />}
