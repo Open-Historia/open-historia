@@ -23,6 +23,8 @@
 //
 // Pure, and loads in plain Node.
 
+import { BUDGET_BALANCE_DEFINITION, PUBLIC_DEBT_DEFINITION } from "./statsDoctrine.js";
+
 export const STATS_BACKEND_FIELD = "backend";
 export const STATS_BACKEND_KEYS = Object.freeze(["population", "gdp", "budgetBalance", "publicDebt"]);
 
@@ -86,6 +88,8 @@ export const statsBackendTurnRule = (countryStats, { most = 10 } = {}) => {
     "Under the sheet above every polity has a hidden backend the player never sees, which the game's own arithmetic reads (armies are raised from its people and paid from its economy): population, gdp, budgetBalance (% of gdp) and publicDebt (% of gdp). "
     + `The two are moved TOGETHER, in this one answer: when an event changes a polity's values above for a reason that also moves its people or its economy (a war's losses, a plague, a famine, a boom, a default), write the backend's new figures in the same stats patch, as \`${STATS_BACKEND_FIELD}\`, beside its customStats. `
     + "Absolute values, only the figures that changed, and only for a polity whose backend is shown here.",
+    BUDGET_BALANCE_DEFINITION,
+    PUBLIC_DEBT_DEFINITION,
     "Each polity: population, gdp, budgetBalance, publicDebt (figures rounded to three digits; write exact ones back).",
     "Native GDP amounts, including any newly established baseline, are full absolute annual nominal economic output in constant 2026 USD. Do not use millions/billions shorthand, domestic currency, PPP or international-dollar living-standard figures. A previously saved GDP stands unless canonical changes justify revisiting it.",
     ...known.map((entry) => `- ${entry.name}: ${[
@@ -155,7 +159,7 @@ export const missingConflictBackendPatch = (sheet, proposed) => {
 export const statsBackendInstruction = (previous = null) => [
   `HIDDEN BACKEND (\`${STATS_BACKEND_FIELD}\`), the one exception to the rule that nothing modern is kept: the game's own arithmetic needs four figures for every polity, which this scenario's player never sees. `
   + "population: its people, as a count. gdp: the size of its economy in a year, in one unit you use for every polity of this world. "
-  + "budgetBalance: its treasury's balance as a percentage of that economy (a surplus above 0, a deficit below). publicDebt: what it owes, as a percentage of that economy. "
+  + `budgetBalance: ${BUDGET_BALANCE_DEFINITION} publicDebt: ${PUBLIC_DEBT_DEFINITION} `
   + "Armies are raised from the first and paid from the rest. Work these four out FIRST, from the era, the world and this polity's place in it; "
   + "then write the scenario's own values so that they say the same thing: a polity its backend makes populous and rich is not poor and empty on its sheet, and one that has lost a tenth of its people shows it.",
   "For every NEW hidden economic baseline, annual GDP must be a full absolute nominal output number expressed in the native constant 2026-USD accounting unit (not PPP, domestic currency, a number of billions, or an arbitrary consistent unit). If historic or fictional, express only the accounting value, not modern productivity or living standards.",

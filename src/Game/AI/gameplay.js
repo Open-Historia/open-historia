@@ -40,6 +40,7 @@ import { MILITARY_BATCH_MOST, militaryRatingRequest, militaryTargets, nextRating
 import { peopleFor } from "../../runtime/militaryPower.js";
 import { populationFigureOf } from "../../runtime/populationFigure.js";
 import { initialHiddenBackendUpdateError, initialStatsBackendCalibrationError } from "../../runtime/statsBackendCalibration.js";
+import { statsDoctrineForTask } from "../../runtime/statsDoctrine.js";
 import {
   createApplicationReceipt,
   firstComplaintLine,
@@ -3573,6 +3574,10 @@ const buildTaskSystemPrompt = async (taskKey, { variables, lookups = null, remin
     ...helperValues,
   });
   let systemPrompt = rendered.text;
+  // Live semantics also cover campaigns carrying older frozen prompt templates.
+  if (STAT_INDEX_CONTEXT_TASKS.has(taskKey)) {
+    systemPrompt = `${systemPrompt}\n\n${statsDoctrineForTask(taskKey)}`;
+  }
   const staticPromptPrefix = rendered.text.slice(0, rendered.staticPrefixEnd);
   // The part of that prefix another task opens with too (the time skip and the
   // auto-jump: promptLayout.js CACHE_BREAK_KEY), or "" where there is none.

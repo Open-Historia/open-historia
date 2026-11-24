@@ -26,6 +26,7 @@
 
 import { normalizeMilitaryStats } from "../../runtime/militaryStats.js";
 import { readStatsBackend } from "../../runtime/statsBackend.js";
+import { STATS_CORE_DOCTRINE } from "../../runtime/statsDoctrine.js";
 import { initialStatsBackendCalibrationError } from "../../runtime/statsBackendCalibration.js";
 import { MILITARY_EXAMPLE, MILITARY_FIGURE_LINES, MILITARY_RELATIVE_LINE, describeMilitary } from "./militaryRating.js";
 
@@ -71,10 +72,7 @@ export const conflictBackendsRequest = ({ date = "", rules = "", player = "", co
   const systemPrompt = [
     "You are Open Historia's national-statistics estimator. For each polity you are given, estimate four figures the game's own arithmetic needs and no player sees:",
     "population: its people, as a plain count.",
-    "gdp: the size of its economy in a year, in ONE unit that you use for every polity of this world (the unit of the polities already known, where some are shown).",
-    "The engine's national GDP accounting unit is constant 2026 USD: write FULL absolute annual NOMINAL output, not domestic currency, PPP, international dollars, or shorthand as a number of millions/billions. Historic and fictional polities keep their era's productivity, not today's living standards.",
-    "budgetBalance: its treasury's balance for the year as a percentage of that economy (a surplus above 0, a deficit below).",
-    "publicDebt: what its treasury owes, as a percentage of that economy.",
+    STATS_CORE_DOCTRINE,
     "Go by the era, the world as described, and each polity's size and place in it. They are estimates for the game date given, not modern figures unless the game is modern. A polity whose scenario gives its people is given that figure: keep it.",
     "When a polity has an established canonical population, keep its canonical population unchanged. Echo that exact population in your backend answer; estimate its missing GDP without regenerating its people or changing its existing independently authored statistics.",
     ...(custom ? [
@@ -116,7 +114,7 @@ export const conflictBackendsRequest = ({ date = "", rules = "", player = "", co
     custom ? `THE SCENARIO'S OWN SHEET:\n${String(sheet.description ?? "").trim().slice(0, 2400)}` : "",
     shown.length
       ? `ALREADY KNOWN (for the unit and the scale; do not return these):\n${shown.map((entry) => `- ${clean(entry.name)}: ${JSON.stringify(entry.backend)}`).join("\n")}`
-      : "No polity's figures are known yet: choose one unit for gdp and use it for all of these.",
+      : "No comparable backend is supplied: use the native constant 2026 USD accounting unit for all GDP estimates.",
     scale.length ? `MILITARIES ALREADY RATED (the scale every military you rate keeps to; do not return these):\n${scale.map((entry) => `- ${entry.name}: ${entry.line}`).join("\n")}` : "",
     `ESTIMATE THESE:\n${asked.map(line).join("\n")}`,
   ].filter(Boolean).join("\n\n");

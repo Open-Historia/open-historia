@@ -1,6 +1,7 @@
 import { DEMAND_CHECK_OUTCOMES } from "../../runtime/demandCheck.js";
 import { MAX_SEMANTIC_DAY_ONE_FACTS } from "../../runtime/scenarioPrehistory.js";
 import { STATS_BACKEND_FIELD, STATS_BACKEND_KEYS } from "../../runtime/statsBackend.js";
+import { BUDGET_BALANCE_DEFINITION, PUBLIC_DEBT_DEFINITION } from "../../runtime/statsDoctrine.js";
 import { EVENT_TAG_ENUM, MAX_EVENT_TAGS } from "../../runtime/eventTags.js";
 import { PROCESS_STORYLINE_KINDS, STORYLINE_KINDS } from "../../runtime/storylineKinds.js";
 import { normalizeEventPresentation } from "../../runtime/eventQuote.js";
@@ -3323,8 +3324,8 @@ export const COUNTRY_STAT_GENERATION_SCHEMA = {
         currency: nonEmptyTextSchema("Current domestic currency or dominant medium of exchange."),
         inflation: statNumberSchema("Annual inflation estimate in percent; negative is deflation.", { minimum: -100, maximum: 1000 }),
         unemployment: statNumberSchema("Unemployment estimate in percent.", { minimum: 0, maximum: 100 }),
-        publicDebt: statNumberSchema("Public debt as percent of GDP.", { minimum: 0, maximum: 1000 }),
-        budgetBalance: statNumberSchema("Budget balance as percent of GDP; negative is deficit, positive is surplus.", { minimum: -1000, maximum: 1000 }),
+        publicDebt: statNumberSchema(PUBLIC_DEBT_DEFINITION, { minimum: 0, maximum: 1000 }),
+        budgetBalance: statNumberSchema(BUDGET_BALANCE_DEFINITION, { minimum: -1000, maximum: 1000 }),
       },
       required: ["gdpGrowth", "currency", "inflation", "unemployment", "publicDebt", "budgetBalance"],
       additionalProperties: false,
@@ -3478,8 +3479,8 @@ export const COUNTRY_STAT_SHEET_SCHEMA = {
         currency: nonEmptyTextSchema("Current domestic currency or dominant medium of exchange."),
         inflation: statNumberSchema("Annual inflation estimate in percent; negative is deflation.", { minimum: -1000, maximum: 1000 }),
         unemployment: statNumberSchema("Unemployment estimate in percent.", { minimum: 0, maximum: 100 }),
-        publicDebt: statNumberSchema("Public debt as percent of GDP.", { minimum: 0, maximum: 1000 }),
-        budgetBalance: statNumberSchema("Budget balance as percent of GDP; negative is deficit, positive is surplus.", { minimum: -1000, maximum: 1000 }),
+        publicDebt: statNumberSchema(PUBLIC_DEBT_DEFINITION, { minimum: 0, maximum: 1000 }),
+        budgetBalance: statNumberSchema(BUDGET_BALANCE_DEFINITION, { minimum: -1000, maximum: 1000 }),
       },
       required: ["gdpGrowth", "currency", "inflation", "unemployment", "publicDebt", "budgetBalance"],
       additionalProperties: false,
@@ -4558,8 +4559,8 @@ export const STATS_BACKEND_SCHEMA = Object.freeze({
   properties: {
     population: { type: "number", description: "Its people, as a plain count." },
     gdp: { type: "number", maximum: 1e18, description: "Annual NOMINAL GDP as a full absolute number in the native ledger's constant 2026-USD accounting unit, not PPP, international dollars, domestic currency, or shorthand in millions/billions. No invented conversion of preexisting saved GDP." },
-    budgetBalance: { type: "number", description: "Its treasury's balance for the year as a percentage of that economy: above 0 a surplus, below 0 a deficit." },
-    publicDebt: { type: "number", description: "What its treasury owes, as a percentage of that economy." },
+    budgetBalance: { type: "number", description: BUDGET_BALANCE_DEFINITION },
+    publicDebt: { type: "number", description: PUBLIC_DEBT_DEFINITION },
   },
   required: [...STATS_BACKEND_KEYS],
   additionalProperties: false,

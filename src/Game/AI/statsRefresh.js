@@ -34,6 +34,7 @@
 
 import { countryStatsTrackingMonthsElapsed } from "../../runtime/countryStats.js";
 import { diffGameDays } from "../../runtime/gameDates.js";
+import { STATS_CORE_DOCTRINE } from "../../runtime/statsDoctrine.js";
 
 // How often, in game months. 0 is Off. The old cadence's choices, so its
 // words are the ones the language packs already carry.
@@ -184,6 +185,7 @@ export const pickStatsRefreshCountries = ({ candidates = [], players = [], oppon
 export const compactStatSheet = (sheet, indexRows = []) => {
   if (!isRecord(sheet)) return null;
   const number = (value) => {
+    if (typeof value !== "number" && (typeof value !== "string" || !value.trim())) return undefined;
     const parsed = Number(value);
     return Number.isFinite(parsed) ? parsed : undefined;
   };
@@ -245,17 +247,18 @@ export const statsRefreshRequest = ({ date = "", rules = "", countries = [], she
     "Each country's current sheet is campaign canon. Move it only as far as the developments listed since its last assessment warrant, over the time that has passed. With nothing to go on, a figure stays as it is.",
     "Respect the campaign date and the campaign's own events: what happened in real history after the campaign began is not canon.",
     "A development already reflected in a sheet is not applied again.",
+    STATS_CORE_DOCTRINE,
     custom
       ? [
         list(sheet.keys).length
           ? "The scenario defines independent statistics. Only the listed independent customStats keys may be authored, exactly as written. READ-ONLY native-bound cards are not separate customStats values."
           : "This custom scenario defines NO independently writable customStats; only reassess the existing canonical backend when accepted changed evidence warrants it. Do not invent stock modern sheet fields or customStats keys.",
         clean(sheet.description) ? String(sheet.description) : "",
-        "Each country also has a HIDDEN BACKEND the player never sees: population (a count), gdp (its economy in a year, in the one unit used for every country of this world), budgetBalance and publicDebt (percentages of that economy). Move it first by what happened, and return it whole in \"backend\"; the scenario's own values then say the same thing. A country shown with no backend has none yet: establish one that fits the era and its size.",
+        "Each country also has a HIDDEN BACKEND the player never sees: population (a count), gdp (its economy in a year, in the one unit used for every country of this world), budgetBalance and publicDebt (percentages of that economy). For an existing backend, return only changed absolute fields in \"backend\"; the scenario's own values then say the same thing. A country shown with no backend has none yet: establish a complete applicable baseline that fits the era and its size.",
         "Hidden GDP is the same native nominal accounting amount as Projects: a full annual GDP in constant 2026 USD, NOT PPP, domestic-currency money, a number of billions, or a modernized living-standard estimate. Existing canonical GDP is preserved unless recorded developments justify change.",
       ].filter(Boolean).join("\n")
       : [
-        "Keep GDP, population, GDP per capita, growth, inflation, unemployment, debt and budget balance consistent with each other. Strategic indices are 0 to 100 and move gradually unless a development is a real shock. GDP sector shares sum to 100 if you give them.",
+        "Keep macroeconomic assessments causally consistent. Strategic indices are 0 to 100 and move gradually unless a development is a real shock. GDP sector shares sum to 100 if you give them.",
         indices ? `The scenario's strategic indices (use only these keys):\n${indices}` : "",
         "Do not change territory: borders are the map's, and this refresh keeps each country's territorial ledger as it is.",
       ].filter(Boolean).join("\n"),
@@ -304,7 +307,7 @@ export const readStatsRefreshUpdates = (payload, asked = []) => {
 export const statsRefreshPatch = (value, indexRows = []) => {
   if (!isRecord(value)) return null;
   const finite = (raw) => {
-    if (raw === null || raw === undefined || raw === "") return null;
+    if (typeof raw !== "number" && (typeof raw !== "string" || !raw.trim())) return null;
     const number = Number(raw);
     return Number.isFinite(number) ? number : null;
   };
