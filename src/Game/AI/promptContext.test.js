@@ -210,6 +210,9 @@ test("the regions held in parts are told with each holder's whole percentage, an
   assert.equal(listed, "Michigan; and parts of Ohio (36%)");
   const theirs = await buildPlayerPolityRegionsText({ game: { country: "United States" }, world }, regions);
   assert.equal(theirs, "Ohio (64%)");
+  // A country that holds only parts of others' regions holds land: its parts are its list.
+  const mexico = await buildPlayerPolityRegionsText({ game: { country: "Mexico" }, world: { ...world, polityOverrides: { Mexico: { code: "Mexico", name: "Mexico" } } } }, regions);
+  assert.equal(mexico, "Parts of Ontario (20%)");
 });
 
 const occupationAndGroup = (extra = {}) => ({

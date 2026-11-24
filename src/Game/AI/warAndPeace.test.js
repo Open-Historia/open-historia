@@ -578,3 +578,31 @@ test("a treaty cession uses the map's baked donor when the old World override is
     "the map's seed legal donor must not retain a pre-cession statistics baseline");
   assert.equal(next.countryStats.Aland.continuity.progressionBlocked, true);
 });
+
+test("a peace and a treaty's terms settle regions held in parts part by part", async () => {
+  // "fix the region-level readers" (the owner, 2026-11-24): the enemy's part of a region goes back at a peace that
+  // restores the ground, and a cession or an annexation hands over the giver's part, not the region.
+  const { peaceImpacts, termsImpacts } = await import("./warAndPeace.js");
+  const war = { id: "w1", title: "The war", status: "active", sideA: ["Aland"], sideB: ["Borduria"] };
+  const world = {
+    regionOwnershipOverrides: { r1: "Borduria", r2: "Borduria", r3: "Aland" },
+    regionSovereigntyOverrides: {},
+    forces: { shares: { r1: { Borduria: 0.6, Aland: 0.4 }, r3: { Aland: 0.8, Borduria: 0.2 } }, bases: { r1: "Borduria", r3: "Aland" } },
+  };
+  const restored = peaceImpacts(world, war, TERRITORY_RESTORED);
+  assert.deepEqual(restored.regionControlOps.map((op) => [op.regionId, op.heldBy, op.toCode]).sort(), [["r1", "Aland", "Borduria"], ["r3", "Borduria", "Aland"]]);
+  assert.deepEqual(restored.regionTransfers, []);
+  // As held: the parts are their holders' already, and stay so.
+  const held = peaceImpacts(world, war, TERRITORY_AS_HELD);
+  assert.deepEqual([held.regionTransfers, held.regionControlOps], [[], []]);
+  const regions = [{ id: "r1", name: "Klow", country: "Borduria" }, { id: "r2", name: "Wesk", country: "Borduria" }, { id: "r3", name: "Dospad", country: "Aland" }];
+  // Aland cedes its part of Klow to Borduria: that part moves, by name.
+  const ceded = termsImpacts(world, readTermsLine("as held; cede~Klow~Borduria", { from: "Aland", to: "Borduria" }), { from: "Aland", to: "Borduria", regions });
+  assert.deepEqual(ceded.impacts.regionTransfers.map((entry) => [entry.regionId, entry.heldBy, entry.toCode]), [["r1", "Aland", "Borduria"]]);
+  assert.deepEqual(ceded.ceded, [{ region: "Klow", to: "Borduria" }]);
+  // Borduria annexed: Wesk whole, and its parts of Klow and Dospad, are Aland's.
+  const annexed = termsImpacts(world, readTermsLine("annex~Borduria~Aland", { from: "Aland", to: "Borduria" }), { from: "Aland", to: "Borduria", regions });
+  const parts = annexed.impacts.regionTransfers.filter((entry) => entry.heldBy).map((entry) => [entry.regionId, entry.heldBy, entry.toCode]).sort();
+  assert.deepEqual(parts, [["r1", "Borduria", "Aland"], ["r3", "Borduria", "Aland"]]);
+  assert.ok(annexed.impacts.regionTransfers.some((entry) => entry.regionId === "r2" && !entry.heldBy && entry.toCode === "Aland"));
+});

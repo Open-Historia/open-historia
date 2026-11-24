@@ -1640,11 +1640,16 @@ export const buildPlayerPolityRegionsText = async (bundle, regionCatalog = null,
   const world = normalizeWorldState(bundle.world);
   const entries = Object.entries(world.regionOwnershipOverrides);
   const owns = entries.some(([, ownerCode]) => normalizeString(ownerCode).toLowerCase() === playerCode.toLowerCase());
+  // A region held in parts (runtime/dividedRegions.js) with how much of it is the player's, and the parts the
+  // player holds of regions that are others' in the records: a part is land it owns.
+  const holderOf = (regionId) => normalizeString(world.groupAreas?.[regionId]) || normalizeString(world.regionOwnershipOverrides?.[regionId]);
+  const divided = [...divisionsOf(world, holderOf)];
+  const holdsParts = divided.some(([, division]) => partOf(division, playerCode));
   // Zero regions AND the polity exists = deliberately landless. Distinguish that
   // from a scenario that simply ships no override list (a stock modern map, where
   // the player owns their country through the base tiles, not an override).
   // isPolityLandless is the shared source of truth for that line (see gameState).
-  if (!owns) {
+  if (!owns && !holdsParts) {
     // Leading a group rather than a country (runtime/groups.js): no land, an
     // area it controls, and what it is.
     const groupCatalog = groups && world.groups && Object.keys(world.groups).length ? (regionCatalog ?? await loadRegions()) : [];
@@ -1660,9 +1665,6 @@ export const buildPlayerPolityRegionsText = async (bundle, regionCatalog = null,
   const lookup = new Map(regions.map((region) => [region.id, region]));
   const owned = entries
     .filter(([, ownerCode]) => normalizeString(ownerCode).toLowerCase() === playerCode.toLowerCase());
-  // A region held in parts (runtime/dividedRegions.js) with how much of it is the player's, and the parts the
-  // player holds of regions that are others' in the records.
-  const holderOf = (regionId) => normalizeString(world.groupAreas?.[regionId]) || normalizeString(world.regionOwnershipOverrides?.[regionId]);
   const percentOf = (regionId) => partOf(divisionOf(world, regionId, holderOf(regionId)), playerCode)?.percent ?? null;
   const names = owned
     .slice(0, 24)
@@ -1673,12 +1675,14 @@ export const buildPlayerPolityRegionsText = async (bundle, regionCatalog = null,
   // The same suffix the region lists use (regionVocab.js), so a cut list is
   // not read as the whole holding.
   const more = owned.length - names.length;
-  const parts = [...divisionsOf(world, holderOf)]
+  const parts = divided
     .filter(([regionId]) => lookup.has(regionId) && (holderOf(regionId) || normalizeString(lookup.get(regionId).country)).toLowerCase() !== playerCode.toLowerCase())
     .map(([regionId, division]) => [regionId, partOf(division, playerCode)])
     .filter(([, part]) => part)
     .map(([regionId, part]) => `${lookup.get(regionId).name} (${part.percent}%)`);
-  return `${names.join(", ")}${more > 0 ? `, (+${more} more)` : ""}${parts.length ? `; and parts of ${parts.slice(0, 24).join(", ")}${parts.length > 24 ? `, (+${parts.length - 24} more)` : ""}` : ""}`;
+  const partsText = parts.length ? `${parts.slice(0, 24).join(", ")}${parts.length > 24 ? `, (+${parts.length - 24} more)` : ""}` : "";
+  if (names.length === 0) return partsText ? `Parts of ${partsText}` : "No explicit player region override list is currently recorded.";
+  return `${names.join(", ")}${more > 0 ? `, (+${more} more)` : ""}${partsText ? `; and parts of ${partsText}` : ""}`;
 };
 
 // The regions held in parts (runtime/dividedRegions.js), for a prompt: each with how much of it each holder has, in

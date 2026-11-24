@@ -2391,7 +2391,8 @@ const buildPlacementGazetteer = (context, world) => {
   const holdsLand = (name) => {
     const owner = context.resolveOwner(name);
     if (!owner) return null;
-    return (context.ownerRows.get(owner) ?? []).length > 0;
+    // (A part of a region held in parts is land it holds: runtime/dividedRegions.js.)
+    return (context.ownerRows.get(owner) ?? []).length > 0 || (context.partRows?.get(owner) ?? []).length > 0;
   };
   // A country's capital as the Scenario's cities mark it ("primary"), held by that
   // country now: where approximate placement (AI/placement.js) puts a thing whose

@@ -45,6 +45,7 @@ import { buildWorldGrid, measureOptions, worldSheetKey } from "../../runtime/fro
 import { regionLocatorOf } from "../../runtime/regionLocator.js";
 import { waterTypeIds } from "../../runtime/regionTypes.js";
 import { chartOf } from "../../runtime/warRoomChart.js";
+import { sharesHeld } from "../../runtime/dividedRegions.js";
 import { logDebugEvent } from "../../runtime/debugLog.js";
 import { createFrontRun } from "../../runtime/fronts/engine.js";
 import { getActiveWorldDirection, isActiveFeatureEnabled } from "../../runtime/gameFeatures.js";
@@ -164,22 +165,28 @@ export const warStagesOf = ({ wars, updates, events, stopDate, round }) => {
   // Map of a name in lower case to the count. For what a war has cost a country
   // of its own ground (warAndPeace.js). From the world alone when the map
   // cannot be read.
+// A region held in parts (runtime/dividedRegions.js) counts for each of its holders as much of it as each holds.
 export const regionHoldingsOf = async (world, game, campaignId) => {
   const held = new globalThis.Map();
-  const add = (name) => {
+  const add = (name, amount = 1) => {
     const key = fold(name);
-    if (key) held.set(key, (held.get(key) ?? 0) + 1);
+    if (key && amount > 0) held.set(key, (held.get(key) ?? 0) + amount);
+  };
+  const count = (id, holder) => {
+    const split = sharesHeld(world, id, clean(world?.groupAreas?.[id]) || holder);
+    if (split) for (const [name, share] of Object.entries(split)) add(name, Number(share));
+    else add(holder);
   };
   try {
     const front = await readFrontMap(world, game, campaignId);
     const readers = frontWorldReaders(world, { baseOwners: front.baseOwners, groups: false });
-    for (const id of front.regionIds) add(readers.controllerOf(id));
+    for (const id of front.regionIds) count(id, readers.controllerOf(id));
     // (Every region of the map counted: a country with none holds no land at all.)
     if (held.size > 0) return Object.assign(held, { complete: true });
   } catch (error) {
     console.warn("[peace] the map's regions could not be counted; the world's own list is used.", error);
   }
-  for (const holder of Object.values(world?.regionOwnershipOverrides && typeof world.regionOwnershipOverrides === "object" ? world.regionOwnershipOverrides : {})) add(holder);
+  for (const [id, holder] of Object.entries(world?.regionOwnershipOverrides && typeof world.regionOwnershipOverrides === "object" ? world.regionOwnershipOverrides : {})) count(id, holder);
   return held;
 };
 

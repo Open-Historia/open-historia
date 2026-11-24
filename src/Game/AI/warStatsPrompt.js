@@ -27,6 +27,7 @@
 // Pure, and loads in plain Node.
 
 import { describeBonds, normalizeCallsToArms } from "../../runtime/alliances.js";
+import { sharesHeld } from "../../runtime/dividedRegions.js";
 import { isOpenBattlefield, normalizeBattlefields } from "../../runtime/fronts/record.js";
 import { normalizeBlockades } from "../../runtime/naval/blockade.js";
 import { TERMS_FORM, TERRITORY_AS_HELD, TERRITORY_RESTORED, describeReparation, describeTerms, normalizePeaceOffers, normalizeReparations, openOfferBetween, standingOf, warBetween, wouldAccept } from "../../runtime/peaceTerms.js";
@@ -61,21 +62,31 @@ export const warsOf = (world, country) => list(world?.wars).filter((war) => sett
 export const isAtWar = (world, country) => warsOf(world, country).length > 0;
 
 // How many regions of whose each holds in one war: { taken, lost } for a country,
-// counted from the regions held by one country and lawfully another's.
+// counted from the regions held by one country and lawfully another's. Of a region held in parts
+// (runtime/dividedRegions.js), as much of it as each holds: whole numbers where they are whole, else to a tenth.
 const regionsCount = (world, war, country) => {
   const sides = sidesOf(war).map((members) => new Set(members.map(fold)));
   const mine = sides[0].has(fold(country)) ? 0 : 1;
   const ownership = record(world?.regionOwnershipOverrides);
+  const sovereignty = record(world?.regionSovereigntyOverrides);
+  const splitOf = (regionId) => record(sharesHeld(world, regionId, clean(world?.groupAreas?.[regionId]) || clean(ownership[regionId])));
   let taken = 0;
   let lost = 0;
-  for (const [regionId, sovereign] of Object.entries(record(world?.regionSovereigntyOverrides))) {
-    const holder = fold(ownership[regionId]);
-    const lawful = fold(sovereign);
-    if (!holder || !lawful || holder === lawful) continue;
-    if (holder === fold(country) && sides[1 - mine].has(lawful)) taken += 1;
-    if (lawful === fold(country) && sides[1 - mine].has(holder)) lost += 1;
+  const count = (holder, lawful, amount) => {
+    if (!holder || !lawful || holder === lawful) return;
+    if (holder === fold(country) && sides[1 - mine].has(lawful)) taken += amount;
+    if (lawful === fold(country) && sides[1 - mine].has(holder)) lost += amount;
+  };
+  for (const [regionId, sovereign] of Object.entries(sovereignty)) {
+    if (Object.keys(splitOf(regionId)).length > 0) continue;
+    count(fold(ownership[regionId]), fold(sovereign), 1);
   }
-  return { taken, lost };
+  for (const regionId of Object.keys(record(world?.forces?.shares))) {
+    const lawful = fold(sovereignty[regionId] ?? ownership[regionId]);
+    for (const [name, share] of Object.entries(splitOf(regionId))) count(fold(name), lawful, Number(share) || 0);
+  }
+  const shown = (amount) => Math.round(amount * 10) / 10;
+  return { taken: shown(taken), lost: shown(lost) };
 };
 
 // One battlefield as a country at war on it sees it: its side and the enemy's.

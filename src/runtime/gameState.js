@@ -101,7 +101,8 @@ import { noteMapMeasure } from "./mapMeasure.js";
 import { compareGameDates, diffGameDays, normalizeGameDate } from "./gameDates.js";
 import { normalizeBattlefields, withWarIdFrontsRenamed } from "./fronts/record.js";
 import { normalizeTransports } from "./fronts/transports.js";
-import { normalizeForces, renameInForces, withoutPolityInForces } from "./forces/state.js";
+import { normalizeForces, renameInForces, withPartHandedOver, withoutPolityInForces } from "./forces/state.js";
+import { sharesHeld } from "./dividedRegions.js";
 import { normalizeForceOrders } from "./forceOrders.js";
 import { normalizeStrikes } from "./strikes.js";
 import { normalizeAirStrikeOrders, normalizeAirStrikes } from "./fronts/airStrike.js";
@@ -4450,6 +4451,12 @@ export const isPolityLandless = (world, code) => {
     ([, ownerCode]) => isPolity(ownerCode),
   );
   if (owns) return false;
+  // So does a part of a region held in parts (runtime/dividedRegions.js): ground it owns.
+  for (const regionId of Object.keys(source.forces?.shares && typeof source.forces.shares === "object" ? source.forces.shares : {})) {
+    const holderNow = normalizeOptionalString(source.groupAreas?.[regionId]) || normalizeOptionalString(source.regionOwnershipOverrides?.[regionId]);
+    const split = sharesHeld(source, regionId, holderNow);
+    if (split && Object.entries(split).some(([name, share]) => share > 0 && isPolity(name))) return false;
+  }
   const isKnownPolity = Boolean(polityOverrides[polityCode]);
   // No override list AND not a declared polity = stock map, owns via base tiles.
   if (entries.length === 0 && !isKnownPolity) return false;
@@ -5346,6 +5353,18 @@ export const applyDissolvedPolityLand = (world, code, { control = [], title = []
   }
 };
 
+// One holder's part of a region held in parts handed over (an entry's `heldBy`: runtime/dividedRegions.js): its
+// ground is the receiver's (forces/state.js withPartHandedOver), whoever made the entry: the story, a peace, a
+// treaty. Where the forces engine already moved it in its run, nothing is left to move. `recordsMove`: the part is
+// the region's holder's in the records, which move to the receiver with it.
+const handPartOver = (world, regionId, heldBy, toCode, recordsMove) => {
+  if (!world.forces || typeof world.forces !== "object") return;
+  const group = normalizeOptionalString(world.groupAreas?.[regionId]);
+  const holderNow = group || normalizeOptionalString(world.regionOwnershipOverrides[regionId]);
+  if (!sharesHeld(world, regionId, holderNow)) return;
+  world.forces = withPartHandedOver(world.forces, regionId, heldBy, toCode, { holder: recordsMove && !group ? toCode : holderNow });
+};
+
 const applyPolityAndTerritoryImpacts = ({
   colors, eventDate = "", eventId = "", polityChanges = [], regionClaims = [], regionControlOps = [], regionTransfers = [], resolveOwner, world,
 }) => {
@@ -5433,9 +5452,13 @@ const applyPolityAndTerritoryImpacts = ({
     const regionId = transfer.regionId;
     const toCode = resolveOwner(transfer.toCode) || normalizeOptionalString(transfer.toCode);
     if (!toCode) continue;
-    // A part of a region held in parts that is not its holder's in the records: the ground moves (the forces engine
-    // moved it), the records do not.
-    if (transfer.heldBy && !samePolity(transfer.heldBy, normalizeOptionalString(world.regionOwnershipOverrides[regionId]) || transfer.fromCode)) continue;
+    // A part of a region held in parts: its ground is the receiver's (handPartOver); the records move only where it
+    // is the part of the region's holder in them.
+    if (transfer.heldBy) {
+      const recordsMove = samePolity(transfer.heldBy, normalizeOptionalString(world.regionOwnershipOverrides[regionId]) || transfer.fromCode);
+      handPartOver(world, regionId, transfer.heldBy, toCode, recordsMove);
+      if (!recordsMove) continue;
+    }
     // A receiver the world does not know is founded on the spot (polityFounding.js):
     // territory given to a polity that does not exist yet brings it into being.
     foundPolityIfUnknown(world, colors, toCode);
@@ -5495,9 +5518,13 @@ const applyPolityAndTerritoryImpacts = ({
     if (op.op === "control") {
       const toCode = resolveOwner(op.toCode) || normalizeOptionalString(op.toCode);
       if (!toCode) continue;
-      // A part of a region held in parts that is not its holder's in the records: the ground moves (the forces engine
-      // moved it), the records do not.
-      if (op.heldBy && !samePolity(op.heldBy, currentController)) continue;
+      // A part of a region held in parts: its ground is the receiver's (handPartOver); the records move only where
+      // it is the part of the region's holder in them.
+      if (op.heldBy) {
+        const recordsMove = samePolity(op.heldBy, currentController);
+        handPartOver(world, regionId, op.heldBy, toCode, recordsMove);
+        if (!recordsMove) continue;
+      }
       foundPolityIfUnknown(world, colors, toCode);
       world.regionOwnershipOverrides[regionId] = toCode;
       writeRegionSovereign(world, regionId, legalSovereign);

@@ -79,3 +79,34 @@ test("a dissolved state's armies and ground leave the forces map with it", async
   assert.equal(world.forces.claims.R2, undefined, "its part of Borduria's region is Borduria's again: the region whole");
   assert.equal(world.forces.shares.R2, undefined);
 });
+
+// "fix the region-level readers" (the owner, 2026-11-24): a part handed over by anything but the forces engine's own
+// run (a peace, a treaty's cession, an annexation) moves on the ground too, through the same door.
+test("a part handed over outside the forces engine's run moves its ground, and a region all its holder's is whole again", () => {
+  const moved = applyEventImpactsToWorld({ colors: {}, world: divided(), events: [event({ regionTransfers: [{ regionId: "OHIO", fromCode: "Canada", toCode: "Mexico", heldBy: "Canada", basis: "treaty" }] })] }).world;
+  assert.deepEqual(moved.forces.claims.OHIO.map((row) => row[0]), ["Mexico"]);
+  assert.deepEqual(moved.forces.shares.OHIO, { "United States": 0.64, Mexico: 0.36 });
+  assert.equal(moved.forces.bases.OHIO, "United States");
+  // Given back to the region's holder: the region is whole.
+  const back = applyEventImpactsToWorld({ colors: {}, world: divided(), events: [event({ regionControlOps: [{ op: "control", regionId: "OHIO", fromCode: "Canada", toCode: "United States", heldBy: "Canada", basis: "treaty" }] })] }).world;
+  assert.equal(back.forces.claims?.OHIO, undefined);
+  assert.equal(back.forces.shares?.OHIO, undefined);
+  // The holder's own part, with the records: the ground is laid over the new holder, and the other part stands.
+  const records = applyEventImpactsToWorld({ colors: {}, world: divided(), events: [event({ regionControlOps: [{ op: "control", regionId: "OHIO", fromCode: "United States", toCode: "Mexico", heldBy: "United States", basis: "occupation" }] })] }).world;
+  assert.equal(records.forces.bases.OHIO, "Mexico");
+  assert.deepEqual(records.forces.shares.OHIO, { Mexico: 0.64, Canada: 0.36 });
+  // A part its giver no longer holds (the engine's run already moved it): nothing more moves.
+  const already = divided();
+  already.forces.claims.OHIO[0][0] = "Mexico";
+  already.forces.shares.OHIO = { "United States": 0.64, Mexico: 0.36 };
+  const again = applyEventImpactsToWorld({ colors: {}, world: already, events: [event({ regionTransfers: [{ regionId: "OHIO", fromCode: "Canada", toCode: "Mexico", heldBy: "Canada", basis: "treaty" }] })] }).world;
+  assert.deepEqual(again.forces.shares.OHIO, { "United States": 0.64, Mexico: 0.36 });
+});
+
+test("a country that holds only parts of regions is not landless", async () => {
+  const { isPolityLandless } = await import("./gameState.js");
+  const world = { ...divided(), polityOverrides: { Canada: { code: "Canada", name: "Canada" } } };
+  assert.equal(isPolityLandless(world, "Canada"), false);
+  // Once the region is handed over whole in the records, the parts no longer stand.
+  assert.equal(isPolityLandless({ ...world, regionOwnershipOverrides: { OHIO: "Mexico" } }, "Canada"), true);
+});
