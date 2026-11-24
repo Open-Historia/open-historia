@@ -7,6 +7,8 @@ const designer = read("./AdvancedScenarioDesigner.jsx");
 const css = read("./advancedScenarioDesigner.css");
 const stats = read("./AdvancedStatsWorkspace.jsx");
 const statsCss = read("./advancedStatsWorkspace.css");
+const canvas = read("./AdvancedStatsCanvas.jsx");
+const grid = read("./StatsWidgetGrid.jsx");
 
 test("Advanced Designer opens only for scenario editing, using the existing draft and save door", () => {
   assert.match(drawer, /kind === "scenario" && advancedOpen\) return <AdvancedScenarioDesigner/);
@@ -30,7 +32,8 @@ test("Scenario identity is functional; Stats uses existing draft; unfinished wor
   assert.match(designer, /: <Placeholder page=\{page\} Icon=\{Icon\}/);
   assert.match(designer, /Lorem ipsum/);
   assert.match(stats, /Illustrative values only/);
-  assert.match(stats, /Free widget placement and resizing come next/);
+  assert.match(stats, /<AdvancedStatsCanvas sections=\{sections\} layout=\{value\?\.layout\}/);
+  assert.match(canvas, /<StatsWidgetGrid/);
 });
 test("full-screen workspace uses theme chrome and responsive layout", () => {
   assert.match(css, /\.oh-ad-shell \{ position:fixed; inset:0;/);
@@ -46,7 +49,7 @@ test("Advanced Stats uses live drag previews, a single commit door and editable 
   assert.match(stats,/root.current.setPointerCapture\(event.pointerId\)/);
   assert.match(stats,/current.next=moveStatsItem\(current.base,current.item,destination\)/);
   assert.match(stats,/current.valid&&current.next!==current.base&&current.value===value/);
-  assert.match(stats,/onChange\(advancedStatsValue\(operation\(\)\)\)/);
+  assert.match(stats,/onChange\(advancedStatsValue\(operation\(\),value\?\.layout\)\)/);
   assert.match(stats,/onPointerCancel=/);
   assert.match(stats,/stepStatsItem\(sections,item,direction\)/);
   assert.match(stats,/patchStatsMetric\(sections,key,patch\)/);
@@ -54,4 +57,25 @@ test("Advanced Stats uses live drag previews, a single commit door and editable 
   assert.match(stats,/data-dragging=\{dragging\("metric",row.key\)\}/);
   assert.match(statsCss,/\.oh-ads-drag-ghost \{ position:fixed;.*pointer-events:none/);
   assert.doesNotMatch(stats,/saveScenario\(|uploadScenarioAsset\(|writeJson\(|localStorage/);
+});
+
+test("authored widget canvas and National view use the same geometry and reading components",()=>{
+ const player=read("./stats.jsx"),card=read("./NationalTreasuryCard.jsx"),basic=read("./StatsSheetEditor.jsx");
+ assert.match(canvas,/updateStatsWidget\(s.base,sections,base.id,patch\)/);
+ assert.match(canvas,/s.next&&s.layout===layout&&s.sections===sections/);
+ assert.match(canvas,/onLayoutChange\(next===undefined\?undefined:validateStatsLayout\(next,sections\)\)/);
+ assert.match(canvas,/data-valid=\{landing.valid\}/);
+ assert.match(canvas,/aria-label=\{uiString\("Resize widget"\)\}/);
+ assert.match(canvas,/StatsWidgetReading stat=\{row\}/);
+ assert.match(player,/if \(definition.layout\) return/);
+ assert.match(player,/<StatsWidgetGrid section=\{section\} widgets=\{widgets\}/);
+ assert.match(player,/visibleKeys.has\(widget.metricKey\)/);
+ assert.match(player,/widget.id === firstTreasuryWidget\?\.id/);
+ assert.match(card,/if \(!openingControl\) return undefined/);
+ assert.match(card,/layoutWidget && widget\) return <StatsWidgetReading/);
+ assert.match(grid,/gridStyle|statsWidgetGridStyle/);
+ assert.match(basic,/layout: structuredClone\(definition.layout\)/);
+ assert.match(drawer,/statsValue\?\.layout \? <div/);
+ assert.match(drawer,/adoptSavedStats\(definition\)/);
+ assert.match(statsCss,/\.oh-ad-main\[data-stats-workspace\]/);
 });

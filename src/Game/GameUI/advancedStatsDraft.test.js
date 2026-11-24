@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalizeStatSheetDefinition, serializeStatSheet } from "../../runtime/statIndexDefinitions.js";
+import { normalizeStatSheetDefinition, serializeStatSheet, defaultStatsLayout, addStatsWidget } from "../../runtime/statIndexDefinitions.js";
 import { advancedStatsValue, moveStatsItem, stepStatsItem, addStatsSection, addStatsMetric, patchStatsMetric, patchStatsSection, removeStatsItem, statsDraftSaveIssue, suggestStatsBindings, applyStatsBindingSuggestions } from "./advancedStatsDraft.js";
 const fixture = () => normalizeStatSheetDefinition({sections:[
  {key:"economy",label:"Economy",stats:[
@@ -86,4 +86,17 @@ test("reviewed binding suggestions use compatible exact keys and explicit time u
  assert.throws(()=>applyStatsBindingSuggestions(base,["gdp","foo"]),/Review the current/);
  const ambiguous=base.map(s=>({...s,stats:s.stats.map(r=>r.key==="populationGrowthRate"?{...r,description:"Population changes."}:r)}));
  assert.ok(!suggestStatsBindings(ambiguous).some(r=>r.key==="populationGrowthRate"));
+});
+
+test("metric edits retain authored layout while explicitly deleting a source removes its widget references",()=>{
+ const base=fixture(),layout=addStatsWidget(defaultStatsLayout(base),base,"gdp","population").layout;
+ const renamed=patchStatsMetric(base,"gdp",{label:"Economic output"});
+ assert.deepEqual(advancedStatsValue(renamed,layout).layout,layout);
+ const moved=moveStatsItem(renamed,{type:"metric",key:"gdp"},{type:"metric",section:"population",key:"people",after:true});
+ assert.deepEqual(advancedStatsValue(moved,layout).layout,layout);
+ const removed=removeStatsItem(base,{type:"metric",key:"gdp"});
+ const next=advancedStatsValue(removed,layout);
+ assert.ok(next.layout.widgets.every(w=>w.metricKey!=="gdp"));
+ assert.deepEqual(serializeStatSheet(next).layout,next.layout);
+ assert.match(statsDraftSaveIssue({...next,layout}),/unknown metric/);
 });

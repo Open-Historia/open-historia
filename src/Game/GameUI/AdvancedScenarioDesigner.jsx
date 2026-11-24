@@ -117,7 +117,7 @@ export default function AdvancedScenarioDesigner({ form, change, coverUrl, stats
           {item.key !== "scenario" && item.key !== "stats" && <span className="oh-ad-nav-dot" aria-label={uiString("Placeholder workspace")}/>}
         </button>)}
       </nav>
-      <main ref={scroll} className="oh-ad-main">
+      <main ref={scroll} className="oh-ad-main" data-stats-workspace={page.key === "stats" || undefined}>
         {error && <div role="alert" className="oh-ad-error">{error}</div>}
         {saveBlocked && <div role="alert" className="oh-ad-error">Review the existing prompt limits before saving.</div>}
         {statsSaveIssue && <div role="alert" className="oh-ad-error">{uiString(statsSaveIssue)}</div>}
@@ -126,6 +126,6 @@ export default function AdvancedScenarioDesigner({ form, change, coverUrl, stats
           : <Placeholder page={page} Icon={Icon}/>}
       </main>
     </div>
-    <footer className="oh-ad-footer"><span>Shared scenario draft</span><span>Statistics authoring - widget geometry in development</span></footer>
+    <footer className="oh-ad-footer"><span>Shared scenario draft</span><span>Statistics authoring</span></footer>
   </div>;
 }

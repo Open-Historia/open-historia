@@ -1,0 +1,24 @@
+/* One geometry renderer for the editor artboard and the player National panel. */
+.oh-swg-container { container-type:inline-size; min-width:0; }
+.oh-swg-grid { --sw-gap:6px; --sw-row:82px; display:grid; grid-template-columns:repeat(12,minmax(0,1fr)); grid-auto-rows:minmax(var(--sw-row),auto); gap:var(--sw-gap); min-width:0; }
+.oh-swg-cell { grid-column:var(--sw-x)/span var(--sw-w); grid-row:var(--sw-y)/span var(--sw-h); min-width:0; min-height:0; display:flex; flex-direction:column; position:relative; }
+.oh-swg-reading { display:flex; flex-direction:column; gap:.38rem; height:100%; min-width:0; justify-content:center; border-bottom:1px solid var(--oh-grey-border); padding:.65rem .5rem; }
+.oh-swg-label { font-size:.72rem; color:var(--oh-grey-muted); overflow-wrap:anywhere; line-height:1.3; }
+.oh-swg-value { font-size:1.15rem; font-weight:800; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; line-height:1.1; }
+.oh-swg-meter { width:100%; height:5px; background:var(--oh-grey-border-strong); border-radius:4px; overflow:hidden; margin-top:.2rem; }
+.oh-swg-meter>span { height:100%; display:block; border-radius:inherit; }
+.oh-swg-note { font-size:.66rem; color:var(--oh-grey-muted); line-height:1.4; overflow-wrap:anywhere; }
+.oh-swg-grid[data-editor] { grid-template-rows:repeat(var(--sw-rows),var(--sw-row)); grid-auto-rows:var(--sw-row); background:var(--oh-grey-bg); }
+.oh-swg-grid[data-editor] .oh-swg-cell { z-index:1; }
+@container (max-width:479px) {
+  .oh-swg-grid { grid-template-columns:repeat(2,minmax(0,1fr)); grid-auto-rows:minmax(var(--sw-row),auto); }
+  .oh-swg-grid .oh-swg-cell { grid-column:auto/span var(--sw-narrow); grid-row:auto; }
+  .oh-swg-grid[data-editor] { grid-template-rows:none; grid-auto-rows:minmax(var(--sw-row),auto); }
+}
+@container (max-width:259px) {
+  .oh-swg-grid { grid-template-columns:minmax(0,1fr); }
+  .oh-swg-grid .oh-swg-cell { grid-column:1; }
+}
+
+.oh-swg-grid { direction:ltr; }
+.oh-swg-reading { text-align:start; }

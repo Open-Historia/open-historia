@@ -69,3 +69,8 @@
 
 .oh-treasury-widget { display:grid; align-content:start; gap:.3rem; min-width:0; padding:.64rem .48rem; border-bottom:1px solid var(--oh-ui-line,rgba(156,188,211,.13)); font-size:.72rem; }
 .oh-treasury-widget header { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:.25rem; }
+
+/* A grid widget must not grow into an assessment form. */
+.oh-treasury-widget-dialog { width:min(620px,calc(100vw - 2rem)); max-height:calc(100dvh - 2rem); overflow:auto; background:var(--oh-grey-surface); color:var(--oh-grey-text); border:1px solid var(--oh-grey-border); border-radius:12px; padding:1rem; }
+.oh-treasury-widget-dialog::backdrop { background:rgba(0,0,0,.55); }
+.oh-treasury-widget-dialog .oh-treasury-review { margin:0; border:0; padding:0; }

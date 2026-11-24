@@ -2556,7 +2556,7 @@ const EditorDrawer = ({
           <div style={{ color: "rgba(255,255,255,0.46)", fontSize: "0.7rem", lineHeight: 1.45, marginBottom: "0.8rem" }}>
             Define the entire National Stats sheet for this scenario. Sections, values, units, order, icons, colours and AI guidance are scenario data and travel with exports.
           </div>
-          <StatsSheetEditor value={statsValue} onChange={onStatsChange} />
+          {statsValue?.layout ? <div style={{ padding: "1rem" }}><p>Custom widget layout is managed in the Advanced Designer.</p><button type="button" onClick={onOpenAdvanced}>Open Advanced Designer</button></div> : <StatsSheetEditor value={statsValue} onChange={onStatsChange} />}
         </div>
       )}
 
@@ -3964,7 +3964,7 @@ const LibraryTopBar = ({ onOpenSettings }) => {
           }
           const blob = new Blob([JSON.stringify(serializeStatSheet(definition), null, 2)], { type: "application/json" });
           details = await uploadScenarioAsset(editorDetails.scenario.id, "stats", blob);
-          adoptSavedStats({ custom: true, version: definition.version, sections: definition.sections });
+          adoptSavedStats(definition);
         } else {
           if (editorDetails.assetStatus?.stats || details.assetStatus?.stats) {
             details = await clearScenarioAsset(editorDetails.scenario.id, "stats");

@@ -35,6 +35,7 @@ import { wantsRating } from "../AI/militaryRating.js";
 import { militaryLookup } from "../../runtime/militaryStats.js";
 import PoliticalOverview from "./PoliticalOverview.jsx";
 import NationalTreasuryCard from "./NationalTreasuryCard.jsx";
+import { StatsWidgetGrid, StatsWidgetReading } from "./StatsWidgetGrid.jsx";
 import NativeStatsCalibrationReview from "./NativeStatsCalibrationReview.jsx";
 import StatAssessmentHistory from "./StatAssessmentHistory.jsx";
 import { filterAndSortCountryRelations } from "./countryDiplomacyView.js";
@@ -358,11 +359,55 @@ const CustomStatCard = ({ stat, value, displayCurrency, growthRule, growthDriver
 // `hiddenKeys`: stat keys not to draw. A section left with nothing is skipped.
 const CustomStatsSheet = ({ definition, sheet, hiddenKeys = [], displayCurrency, growthRules = [], target, own, shared, intelligence, autoOpening, onAutoOpeningConsumed }) => {
     const values = sheet?.customStats || {};
-    const firstTreasuryKey = definition.sections.flatMap(section => section.stats).find(stat => stat.nativeMetric === "treasuryCash")?.key;
     const rows = new Map(definition.sections.flatMap(section => section.stats).map(stat => [stat.key, stat]));
     const sections = definition.sections
         .map((section) => ({ ...section, stats: section.stats.filter((stat) => !hiddenKeys.includes(stat.key) && (stat.nativeMetric !== "treasuryCash" || (own && !shared))) }))
         .filter((section) => section.stats.length > 0);
+
+    const visibleKeys = new Set(sections.flatMap(section => section.stats).map(stat => stat.key));
+    const widgets = definition.layout?.widgets.filter(widget => visibleKeys.has(widget.metricKey));
+    const firstTreasuryWidget = widgets?.find(widget => rows.get(widget.metricKey)?.nativeMetric === "treasuryCash" && resolveNationalStatReading(rows.get(widget.metricKey), sheet).status === "context-required");
+    const firstTreasuryKey = definition.layout ? firstTreasuryWidget?.metricKey : definition.sections.flatMap(section => section.stats).find(stat => stat.nativeMetric === "treasuryCash")?.key;
+    const renderStat = (stat, widget = null, allowOpening = true) => {
+        const reading = stat.nativeMetric ? resolveNationalStatReading(stat, sheet) : null;
+        if (stat.nativeMetric === "treasuryCash" && reading?.status === "context-required") return <NationalTreasuryCard key={stat.key} target={target} own={own} shared={shared} widget={stat} autoOpening={autoOpening && stat.key === firstTreasuryKey} layoutWidget={Boolean(widget)} openingControl={allowOpening} onAutoOpeningConsumed={onAutoOpeningConsumed} />;
+        // Keep the existing live intelligence alias at its authored
+        // position rather than injecting a second compulsory card.
+        if (!stat.nativeMetric && stat.key === "intelligenceService" && stat.kind === "index" && intelligence !== null && intelligence !== undefined)
+            return widget ? <StatsWidgetReading stat={stat} value={intelligence} appearance={widget.appearance} displayCurrency={displayCurrency}/> : <CustomStatCard key={stat.key} stat={stat} value={intelligence} displayCurrency={displayCurrency} />;
+        if (reading && reading.status !== "ready") {
+            if (widget) return <StatsWidgetReading stat={stat} value={null} appearance={widget.appearance} displayCurrency={displayCurrency}><div className="oh-swg-note" data-oh-stat-source-state={reading.status}>{reading.status === "review-required" ? "Legacy value requires author review before this native source can be shown." : reading.status === "unavailable" ? "Native value not yet assessed." : "Invalid native statistic binding."}</div></StatsWidgetReading>;
+            return (
+                <div key={stat.key} data-oh-stat-source-state={reading.status} style={{ ...cardStyle, padding: "0.64rem 0.48rem" }}>
+                    <div style={{ fontSize: "0.7rem", fontWeight: 750 }}>{stat.icon} {stat.label}</div>
+                    <div style={{ fontSize: "0.7rem", marginTop: "0.35rem", opacity: 0.76 }}>
+                        {reading.status === "review-required"
+                            ? "Legacy value requires author review before this native source can be shown."
+                            : reading.status === "unavailable" ? "Native value not yet assessed." : "Invalid native statistic binding."}
+                    </div>
+                </div>
+            );
+        }
+        const growthRule = stat.nativeMetric ? null : growthRules.find(rule => rule.targetKey === stat.key);
+        if (widget) {
+            const value = reading ? reading.value : values[stat.key], driverValue = growthRule ? values[growthRule.rateKey] : undefined;
+            const paused = growthRule && (typeof driverValue !== "number" || !Number.isFinite(driverValue) || driverValue < growthRule.rateMinimum || driverValue > growthRule.rateMaximum || typeof value !== "number" || !Number.isFinite(value) || value < growthRule.minimum || value > growthRule.maximum);
+            return <StatsWidgetReading stat={stat} value={value} displayCurrency={displayCurrency} appearance={widget.appearance}>
+                {stat.nativeMetric === "gdpGrowthMonthly" && <div className="oh-swg-note">Effective monthly equivalent of annual GDP growth</div>}
+                {growthRule && <div className="oh-swg-note">Native compound growth: {rows.get(growthRule.rateKey)?.label ?? growthRule.rateKey} / {growthRule.period === "month" ? "Monthly" : "Annual"}{paused && <div>Paused - valid stock and rate required.</div>}</div>}
+            </StatsWidgetReading>;
+        }
+        return <CustomStatCard key={stat.key} stat={stat} value={reading ? reading.value : values[stat.key]} displayCurrency={displayCurrency}
+            growthRule={growthRule} growthDriver={rows.get(growthRule?.rateKey)} driverValue={growthRule ? values[growthRule.rateKey] : undefined} />;
+    };
+    if (definition.layout) return <>
+        {definition.sections.filter(section => widgets.some(widget => widget.sectionKey === section.key)).map((section, sectionIndex) => (
+            <React.Fragment key={section.key}>
+                <div className="oh-country-stat-category" data-first={sectionIndex === 0 ? "true" : undefined} style={{ ...sectionTitleStyle, margin: undefined }}>{section.icon} {section.label}</div>
+                <StatsWidgetGrid section={section} widgets={widgets} renderWidget={widget => renderStat(rows.get(widget.metricKey), widget, widget.id === firstTreasuryWidget?.id)} />
+            </React.Fragment>
+        ))}
+    </>;
     return (
         <>
             {sections.map((section, sectionIndex) => (
@@ -372,27 +417,7 @@ const CustomStatsSheet = ({ definition, sheet, hiddenKeys = [], displayCurrency,
                     </div>
                     <div style={{ display: "grid", gap: "0.55rem", gridTemplateColumns: "repeat(auto-fit, minmax(min(12rem, 100%), 1fr))" }}>
                         {section.stats.map((stat) => {
-                            const reading = stat.nativeMetric ? resolveNationalStatReading(stat, sheet) : null;
-                            if (stat.nativeMetric === "treasuryCash" && reading?.status === "context-required") return <NationalTreasuryCard key={stat.key} target={target} own={own} shared={shared} widget={stat} autoOpening={autoOpening && stat.key === firstTreasuryKey} onAutoOpeningConsumed={onAutoOpeningConsumed} />;
-                            // Keep the existing live intelligence alias at its authored
-                            // position rather than injecting a second compulsory card.
-                            if (!stat.nativeMetric && stat.key === "intelligenceService" && stat.kind === "index" && intelligence !== null && intelligence !== undefined)
-                                return <CustomStatCard key={stat.key} stat={stat} value={intelligence} displayCurrency={displayCurrency} />;
-                            if (reading && reading.status !== "ready") {
-                                return (
-                                    <div key={stat.key} data-oh-stat-source-state={reading.status} style={{ ...cardStyle, padding: "0.64rem 0.48rem" }}>
-                                        <div style={{ fontSize: "0.7rem", fontWeight: 750 }}>{stat.icon} {stat.label}</div>
-                                        <div style={{ fontSize: "0.7rem", marginTop: "0.35rem", opacity: 0.76 }}>
-                                            {reading.status === "review-required"
-                                                ? "Legacy value requires author review before this native source can be shown."
-                                                : reading.status === "unavailable" ? "Native value not yet assessed." : "Invalid native statistic binding."}
-                                        </div>
-                                    </div>
-                                );
-                            }
-                            const growthRule = stat.nativeMetric ? null : growthRules.find(rule => rule.targetKey === stat.key);
-                            return <CustomStatCard key={stat.key} stat={stat} value={reading ? reading.value : values[stat.key]} displayCurrency={displayCurrency}
-                                growthRule={growthRule} growthDriver={rows.get(growthRule?.rateKey)} driverValue={growthRule ? values[growthRule.rateKey] : undefined} />;
+                            return renderStat(stat);
                         })}
                     </div>
                 </React.Fragment>
@@ -2049,7 +2074,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                 const persisted = world?.countryStats?.[code];
                 firstOwnTreasury = !persisted && generate && !sharedGame
                     && code.toUpperCase() === String(player.code).toUpperCase()
-                    && statSheetDefinition.custom && statSheetDefinition.sections.some(section => section.stats.some(stat => stat.nativeMetric === "treasuryCash"));
+                    && statSheetDefinition.custom && statSheetDefinition.sections.some(section => section.stats.some(stat => stat.nativeMetric === "treasuryCash" && (!statSheetDefinition.layout || statSheetDefinition.layout.widgets.some(widget => widget.metricKey === stat.key))));
                 const persistedIsValid = persisted && isDisplayableStatSheet(persisted, statSheetDefinition);
                 const persistedNeedsCapAudit = !statSheetDefinition.custom && persistedIsValid && needsLegacyComponentCapAudit(persisted);
                 const persistedNeedsCoverageCheck = !statSheetDefinition.custom && persistedIsValid &&

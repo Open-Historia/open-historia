@@ -38,3 +38,30 @@ known temporal aliases; no automatic migration or existing campaign mutation.
 This milestone edits the existing version-2 section order. It does not yet
 introduce independent widget IDs or dimensions, the geometry schema, or the
 shared in-game renderer. Those remain the next architectural milestone.
+
+## Docked canvas and independent widgets (third implementation milestone)
+
+Optional Stats asset `layout: {version: 1, widgets: [...]}` is presentation-only.
+Each stable widget ID references a stable metric key and a display section;
+geometry uses a 12-column grid with bounded integer x/y/w/h, no overlaps and
+up to 120 widgets. Metric identity, native bindings, AI assessment targets and
+growth rules are unchanged. Multiple widgets may reference one metric and
+removing a widget never deletes its metric. Deleting a metric or section
+explicitly removes its invalidated display references. Legacy definitions
+without a layout continue to use the existing player renderer. The first
+explicit canvas edit opts into the layout; reset restores automatic rendering.
+Basic editor routes layout-bearing drafts to Advanced instead of dropping
+geometry. The parent Save pipeline serializes and adopts the full definition.
+
+The canvas uses docked layers and widget properties, a 360/540/700/900px
+artboard, pointer move/resize with snapped collision preview, coordinate
+fields, cross-section placement, keyboard movement/resize and bounded local
+Undo/Redo. The same grid and reading components are used in gameplay, with
+deterministic two-column narrow reflow and existing native reading/status
+checks; Treasury remains own-government private and only one displayed
+instance can launch its native opening review in a dialog. No generated
+sample values are stored. Provisional geometry limits and breakpoints are
+design decisions, not a finalized responsive contract. Additional chart/delta
+widgets, drag between arbitrary tabs, narrow overrides, full RTL/a11y and
+real campaign acceptance remain open. No changes to the original simulation
+ownership or fiscal/project engines.

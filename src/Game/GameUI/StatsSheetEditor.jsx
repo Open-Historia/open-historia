@@ -136,6 +136,7 @@ const statsEditorControlCss = `
 const deepCloneDefinition = (definition) => ({
   custom: Boolean(definition?.custom),
   version: definition?.version || 2,
+  ...(definition?.layout === undefined ? {} : { layout: structuredClone(definition.layout) }),
   sections: (definition?.sections || []).map((section) => ({
     ...section,
     stats: (section.stats || []).map((stat) => ({ ...stat })),

@@ -1,5 +1,7 @@
 /*! Open Historia — scenario-defined national Stats sheet definitions © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import { isLatinName } from "./nameId.js";
+import { validateStatsLayout } from "./statWidgetLayout.js";
+export * from "./statWidgetLayout.js";
 import { normalizeCompoundGrowth, compileGrowthRulesFromRows, seedGrowthWorld } from "./customStatGrowthRules.js";
 
 export const STAT_SHEET_VERSION = 2;
@@ -324,6 +326,7 @@ export const normalizeStatSheetDefinition = (value, { fallbackStandard = true } 
   // V1 compatibility: yesterday's experimental stats.json was {indices:[...]};
   // migrate it into a real section rather than losing the author's work.
   const legacyIndices = normalizeStatIndexRows(value, { fallback: false });
+  if (value?.layout !== undefined && !Array.isArray(value?.sections)) throw new Error("Stats layout requires a custom section definition.");
   if (!Array.isArray(value?.sections) && legacyIndices.length) {
     return {
       custom: true,
@@ -333,7 +336,8 @@ export const normalizeStatSheetDefinition = (value, { fallbackStandard = true } 
   }
 
   const sections = normalizeStatSheetSections(value, { fallback: false });
-  if (sections.length) return { custom: true, version: STAT_SHEET_VERSION, sections };
+  if (sections.length) return { custom: true, version: STAT_SHEET_VERSION, sections, ...(value?.layout === undefined ? {} : { layout: validateStatsLayout(value.layout, sections) }) };
+  if (value?.layout !== undefined) throw new Error("Stats layout requires a valid custom section definition.");
   return fallbackStandard
     ? { custom: false, version: STAT_SHEET_VERSION, sections: cloneDefaultSections() }
     : { custom: false, version: STAT_SHEET_VERSION, sections: [] };
@@ -350,6 +354,7 @@ export const seedCustomStatGrowth = (world, definition) => seedGrowthWorld(world
 // Optional JSON assets are byte-faithful. Validate newly supported explicit
 // contracts without rewriting unrelated legacy definitions.
 export const assertCustomStatsAsset = (raw) => {
+  if (raw?.layout !== undefined) normalizeStatSheetDefinition(raw, { fallbackStandard: false });
   if (hasCustomGrowthRules(raw)) compileCustomStatGrowthRules(raw);
   const rows = Array.isArray(raw?.sections)
     ? raw.sections.flatMap(section => Array.isArray(section?.stats) ? section.stats : [])
@@ -379,6 +384,7 @@ export const serializeStatSheet = (value) => {
   return {
     version: STAT_SHEET_VERSION,
     sections: definition.sections,
+    ...(definition.layout === undefined ? {} : { layout: definition.layout }),
   };
 };
 

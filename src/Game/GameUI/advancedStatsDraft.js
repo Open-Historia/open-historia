@@ -2,7 +2,7 @@
 import {
   MAX_CUSTOM_STATS, MAX_STAT_SECTIONS, MAX_STATS_PER_SECTION, STAT_KINDS,
   STAT_INDEX_KEY_PATTERN, NATIONAL_NATIVE_METRICS, normalizeStatSheetDefinition,
-  defaultCustomStatSheetDefinition, toStatIndexKey,
+  defaultCustomStatSheetDefinition, toStatIndexKey, reconcileStatsLayout, validateStatsLayout,
 } from "../../runtime/statIndexDefinitions.js";
 
 const fail = message => { throw new Error(message); };
@@ -22,6 +22,10 @@ export const editableStatsSections = value => Array.isArray(value?.sections)
 export const statsDraftSaveIssue = value => {
   if (!value?.custom) return "";
   if (editableStatsSections(value).some(section => !section.stats.length)) return "Each custom Stats section needs at least one statistic before saving.";
+  if (value.layout !== undefined) {
+    try { validateStatsLayout(value.layout, editableStatsSections(value)); }
+    catch (error) { return String(error.message); }
+  }
   return "";
 };
 
@@ -48,7 +52,7 @@ export function validateAdvancedStatsSections(sections) {
     fail("Invalid Stats definition; no changes were applied.");
   return sections;
 }
-export const advancedStatsValue = sections => ({ custom: true, version: 2, sections: validateAdvancedStatsSections(sections) });
+export const advancedStatsValue = (sections, layout) => ({ custom: true, version: 2, sections: validateAdvancedStatsSections(sections), ...(layout === undefined ? {} : { layout: reconcileStatsLayout(layout, sections) }) });
 export const customizeStats = () => defaultCustomStatSheetDefinition();
 export const standardStats = () => ({ ...defaultCustomStatSheetDefinition(), custom: false });
 

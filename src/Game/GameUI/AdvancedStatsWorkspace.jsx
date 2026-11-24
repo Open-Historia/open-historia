@@ -4,6 +4,7 @@ import { MAX_CUSTOM_STATS, MAX_STAT_SECTIONS, MAX_STATS_PER_SECTION, NATIONAL_NA
 import { formatCustomStatValue, formatTreasuryWidgetValue } from "./customStatFormatting.js";
 import { uiString } from "../../runtime/translator.js";
 import { editableStatsSections, advancedStatsValue, customizeStats, standardStats, moveStatsItem, stepStatsItem, addStatsSection, addStatsMetric, patchStatsSection, patchStatsMetric, removeStatsItem, suggestStatsBindings, applyStatsBindingSuggestions } from "./advancedStatsDraft.js";
+import AdvancedStatsCanvas from "./AdvancedStatsCanvas.jsx";
 import "./advancedStatsWorkspace.css";
 
 const itemOf = (type,key) => ({type,key});
@@ -86,7 +87,7 @@ export default function AdvancedStatsWorkspace({value,onChange,failed}) {
   const activeSection=selected?.type==="section"?sections.find(s=>s.key===selected.key):null;
   const commit=operation=>{
     if(!editingAllowed)return false;
-    try{onChange(advancedStatsValue(operation()));setError("");return true;}
+    try{onChange(advancedStatsValue(operation(),value?.layout));setError("");return true;}
     catch(e){setError(String(e?.message||e));return false;}
   };
   const editRow=(key,patch)=>commit(()=>patchStatsMetric(sections,key,patch));
@@ -129,7 +130,7 @@ export default function AdvancedStatsWorkspace({value,onChange,failed}) {
   const paint=current=>setDragPreview({sections:current.next,item:current.item,label:current.label,x:current.x,y:current.y,valid:current.valid});
   const tick=()=>{
     const current=session.current;if(!current?.started)return;
-    const scroller=root.current?.closest(".oh-ad-main");
+    const scroller=root.current?.querySelector(".oh-ads-columns");
     if(scroller){
       const r=scroller.getBoundingClientRect(),speed=current.y>r.bottom-48?12:current.y<r.top+48?-12:0;
       if(speed&&current.y>=r.top&&current.y<=r.bottom){const before=scroller.scrollTop;scroller.scrollTop+=speed;if(scroller.scrollTop!==before){hit(current,current.x,current.y);paint(current);}}
@@ -167,12 +168,12 @@ export default function AdvancedStatsWorkspace({value,onChange,failed}) {
     root.current?.querySelector('.oh-ads-group[data-ads-group="'+key+'"]')?.scrollIntoView({block:"start",behavior:"auto"});
   };
   if(failed)return <div className="oh-ad-card" role="alert">The Stats asset could not be loaded. Reopen the Scenario Editor before editing it.</div>;
-  return <div className="oh-ads-workbench" ref={root} tabIndex={-1} onPointerMove={move}
+  return <div className="oh-ads-workbench" data-mode={mode} ref={root} tabIndex={-1} onPointerMove={move}
     onPointerUp={event=>{if(session.current?.pointerId===event.pointerId){const current=session.current;if(current.started&&(event.clientX!==current.x||event.clientY!==current.y))hit(current,event.clientX,event.clientY);finish(true);}}}
     onPointerCancel={event=>{if(session.current?.pointerId===event.pointerId)finish();}} onLostPointerCapture={event=>{if(session.current?.pointerId===event.pointerId)finish();}}
     onClickCapture={event=>{if(suppressClick.current){event.preventDefault();event.stopPropagation();}}}
     onKeyDownCapture={event=>{if(event.key==="Escape"&&session.current){event.preventDefault();event.stopPropagation();finish();}}}>
-    <section className="oh-ad-intro oh-ads-intro"><div><div className="oh-ad-kicker">Statistics workspace</div><h1>National statistics</h1><p>Organize your dashboard and edit the data behind each statistic.</p></div><div className="oh-ads-count" data-no-translate>{total}/{MAX_CUSTOM_STATS} <span>{uiString("statistics")}</span></div></section>
+    <section className="oh-ads-workbench-title"><div><h1>National statistics</h1><p>Design the dashboard and manage its underlying readings.</p></div><div className="oh-ads-count" data-no-translate>{total}/{MAX_CUSTOM_STATS} <span>{uiString("statistics")}</span></div></section>
     <div className="oh-ads-toolbar">
       <div className="oh-ad-tabs"><button type="button" aria-pressed={mode==="layout"} onClick={()=>setMode("layout")}>Layout</button><button type="button" aria-pressed={mode==="metrics"} onClick={()=>setMode("metrics")}>Metric definitions</button></div>
       <div className="oh-ads-toolbar-actions">{custom?<><button type="button" className="oh-ads-quiet" disabled={!suggestions.length} onClick={()=>{setReview(!review);setChecked([]);}}>{uiString("Review native sources")} ({suggestions.length})</button><button type="button" className="oh-ads-quiet" disabled={sections.length>=MAX_STAT_SECTIONS} onClick={()=>beginCreate("section")}>+ Add section</button><button type="button" className="oh-ads-quiet" onClick={()=>{if(window.confirm(uiString("Replace custom statistics with the standard sheet?"))){lastCustom.current=value;onChange(standardStats());setSelected(null);setCreate(null);}}}>Use standard sheet</button></>:<button type="button" className="oh-ad-primary" onClick={()=>{onChange(lastCustom.current||customizeStats());setSelected(null);}}>Customize full sheet</button>}</div>
@@ -192,6 +193,9 @@ export default function AdvancedStatsWorkspace({value,onChange,failed}) {
       {create.type==="metric"&&<label className="oh-ads-field"><span>Type</span><select value={kind} onChange={e=>setKind(e.target.value)}>{STAT_KINDS.map(k=><option key={k} value={k}>{k}</option>)}</select></label>}
       <button type="submit" className="oh-ad-primary" disabled={!name.trim()}>Add</button><button type="button" className="oh-ads-quiet" onClick={()=>setCreate(null)}>Cancel</button>
     </form>}
+    {mode==="layout"?<AdvancedStatsCanvas sections={sections} layout={value?.layout} readOnly={!editingAllowed}
+      onLayoutChange={layout=>{if(editingAllowed)onChange(advancedStatsValue(sections,layout));}}
+      editMetric={key=>{setSelected(itemOf("metric",key));setMode("metrics");}}/>:
     <div className="oh-ads-columns">
       <aside className="oh-ads-outline oh-ad-card"><header><div><h2>Sections</h2><p>Drag to arrange</p></div></header>
         {visible.map(section=><div key={section.key} className="oh-ads-outline-row" data-ads-section={section.key} data-ads-group={section.key} data-dragging={dragging("section",section.key)} data-selected={isItem(selected,"section",section.key)||undefined}>{grip(itemOf("section",section.key),section.label)}<button type="button" onClick={()=>chooseSection(section.key)}><span>{section.icon} {section.label}</span><small>{section.stats.length}</small></button></div>)}
@@ -212,8 +216,8 @@ export default function AdvancedStatsWorkspace({value,onChange,failed}) {
         </section>)}
       </section>
       <Inspector key={selected ? selected.type + ":" + selected.key : "none"} selected={selected} section={activeSection} row={activeRow} sections={sections} editRow={editRow} editSection={editSection} remove={remove} step={step} select={setSelected} readOnly={!editingAllowed}/>
-    </div>
-    <div className="oh-ads-bottom"><span>Order and metric settings are saved with the scenario. Free widget placement and resizing come next.</span><span role="status" aria-live="polite">{notice}</span></div>
+    </div>}
+    <div className="oh-ads-bottom"><span>Metric definitions and widget placement are saved with the scenario.</span><span role="status" aria-live="polite">{notice}</span></div>
     {dragPreview&&<div className="oh-ads-drag-ghost" style={{left:dragPreview.x+14,top:dragPreview.y+14}} data-valid={dragPreview.valid}><span aria-hidden="true">&#8942;&#8942;</span><strong>{dragPreview.label}</strong><small>{dragPreview.valid?uiString("Move"):uiString("Cannot drop here")}</small></div>}
   </div>;
 }

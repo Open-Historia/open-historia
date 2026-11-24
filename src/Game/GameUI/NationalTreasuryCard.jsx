@@ -1,5 +1,5 @@
 /*! Open Historia - native Treasury presentation. AGPL-3.0-or-later. */
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import TreasuryRateReview from "./TreasuryRateReview.jsx";
 import TreasuryOpeningReview from "./TreasuryOpeningReview.jsx";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
@@ -7,6 +7,7 @@ import { nationalTreasuryView, formatTreasuryMinor } from "../../runtime/nationa
 import { modeledFiscalResult, formatFiscalMinor } from "../../runtime/nationalTreasuryFiscalView.js";
 import { uiString } from "../../runtime/translator.js";
 import { formatTreasuryWidgetValue } from "./customStatFormatting.js";
+import { StatsWidgetReading } from "./StatsWidgetGrid.jsx";
 import "./governmentPortfolio.css";
 
 const selectGame = game => ({ country: game?.country, gameDate: game?.gameDate, round: game?.round, startDate: game?.startDate });
@@ -25,7 +26,19 @@ const RateRows = ({ rates }) => (
   </dl>
 );
 
-export default function NationalTreasuryCard({ target, shared, own, widget = null, autoOpening = false, onAutoOpeningConsumed }) {
+const WidgetOpeningDialog = ({ owner, onClose }) => {
+  const ref = useRef(null);
+  useEffect(() => {
+    const dialog = ref.current;
+    if (dialog && !dialog.open) dialog.showModal();
+    return () => { if (dialog?.open) dialog.close(); };
+  }, []);
+  return <dialog ref={ref} className="oh-treasury-widget-dialog" aria-label={uiString("Assess Treasury opening")} onCancel={e=>e.preventDefault()}>
+    <TreasuryOpeningReview owner={owner} onClose={onClose}/>
+  </dialog>;
+};
+
+export default function NationalTreasuryCard({ target, shared, own, widget = null, autoOpening = false, onAutoOpeningConsumed, layoutWidget = false, openingControl = true }) {
   const game = useRuntimeState("game", selectGame);
   const world = useRuntimeState("world", selectWorld);
   const view = useMemo(() => nationalTreasuryView(world, game, { target, shared }), [world, game, target, shared]);
@@ -36,17 +49,23 @@ export default function NationalTreasuryCard({ target, shared, own, widget = nul
   const reviewing = reviewKey === scopeKey;
   useEffect(() => {
     if (!widget || !own || shared || !autoOpening || !view.openingAvailable) return undefined;
+    if (!openingControl) return undefined;
     const id = setTimeout(() => {
       setReviewKey(scopeKey);
       onAutoOpeningConsumed?.();
     }, 0);
     return () => clearTimeout(id);
-  }, [widget, own, shared, autoOpening, view.openingAvailable, scopeKey, onAutoOpeningConsumed]);
+  }, [widget, own, shared, autoOpening, view.openingAvailable, scopeKey, onAutoOpeningConsumed, openingControl]);
   if (shared || view.status === "nonmonetary" || (!view.owner && !view.openingAvailable && !own)) return null;
   if (widget && !own) return null;
   const status = view.status === "settled" ? uiString("Settled cash")
     : view.status === "opening" ? uiString("Opening balance only")
       : view.status === "clock-mismatch" ? uiString("Last settled balance") : uiString("Not assessed");
+  if (layoutWidget && widget) return <StatsWidgetReading stat={widget} treasuryMinor={view.liquidCashMinor} appearance="number">
+    <div className="oh-swg-note">{status}</div>
+    {openingControl && view.openingAvailable && !reviewing && <button type="button" className="oh-treasury-review-launch oh-tap-row" onClick={()=>setReviewKey(scopeKey)}>{uiString("Assess Treasury opening")}</button>}
+    {openingControl && view.openingAvailable && reviewing && <WidgetOpeningDialog owner={view.openingOwner} onClose={closeReview}/>}
+  </StatsWidgetReading>;
   const cardClass = widget ? ["oh-country-economic-datum", "oh-treasury-widget"].join(" ") : "oh-treasury-card";
   return (
     <section className={cardClass} aria-label={widget?.label || uiString("National Treasury")}>
