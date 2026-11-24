@@ -54,3 +54,17 @@ test("exact fiscal amount display and input never pass through an unsafe Number"
   assert.equal(view.parseTreasuryMajorInput("12.3"), 1230);
   for(const invalid of ["","-1","1.001","1e9","1,000","12345678901234567890123456789"]) assert.throws(()=>view.parseTreasuryMajorInput(invalid), /Treasury:/);
 });
+
+test("opening assessment launch is restricted to an assessed own monetary government without an existing ledger",()=>{
+ const w=normalizeWorldState({countryStats:{France:{population:{total:1000000},economy:{gdp:500000000}}}});
+ const reading=view.nationalTreasuryView(w,game());
+ assert.equal(reading.status,"unavailable");
+ assert.equal(reading.openingAvailable,true);
+ assert.equal(reading.openingOwner,"France");
+ assert.notEqual(view.nationalTreasuryView(w,game(),{target:"Germany"}).openingAvailable,true);
+ assert.notEqual(view.nationalTreasuryView(w,game(),{shared:true}).openingAvailable,true);
+ assert.notEqual(view.nationalTreasuryView({...w,activeInteractive:{id:"scene"}},game()).openingAvailable,true);
+ assert.notEqual(view.nationalTreasuryView({...w,groups:{France:{name:"France"}}},game()).openingAvailable,true);
+ assert.notEqual(view.nationalTreasuryView({...w,nationalTreasury:world(false).nationalTreasury},game()).openingAvailable,true);
+ assert.notEqual(view.nationalTreasuryView({},game()).openingAvailable,true);
+});

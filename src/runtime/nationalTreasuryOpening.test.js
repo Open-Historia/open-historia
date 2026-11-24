@@ -60,6 +60,7 @@ test("stale macro, project, source, campaign clock and edited approval fail clos
  for(const changed of [
   {...world,countryStats:{France:{...world.countryStats.France,economy:{...world.countryStats.France.economy,gdp:501_000_000}}}},
   {...world,simulationRules:"New economic canon"},
+  {...world,startingTimelineText:"Changed scenario briefing"},
   {...world,projects:[{id:"new",ownerCode:"France"}]},
  ]) assert.throws(()=>apply(changed,review),/Treasury:/);
  for(const override of [{game:{...game,round:9}},{game:{...game,gameDate:"1912-03-02"}},{events:[]},{events:[event,event]},{events:[{...event,description:"Changed"}]},{events:[{...event,audience:["France"]}]},{events:[{...event,agency:{principal:"Germany"}}]}])assert.throws(()=>apply(world,review,override),/Treasury:/);

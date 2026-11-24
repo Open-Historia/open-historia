@@ -1,5 +1,7 @@
 /*! Open Historia — portions (briefing dossiers + timeout/fallback hardening) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import { nextTask } from "../../runtime/nextTask.js";
+import { requestTreasuryOpeningAssessment } from "./treasuryOpeningAssessment.js";
+import { captureTreasuryOpeningReview } from "../../runtime/nationalTreasuryReview.js";
 import { projectFinancePrompt } from "../../runtime/projectFinanceWorld.js";
 import { PUBLICATION_SOURCE, publicStatementContext, nextPublicStatementCursor } from "../../runtime/publicCommunications.js";
 import { callAI, geminiDeclaresTaskFunction, providerSupportsBatch, restoreAIBatch, retrieveAIBatch, sendDiplomaticMessageOnceOff, submitAIBatch } from "./main.jsx";
@@ -13227,6 +13229,17 @@ const PROJECT_PLAN_RULES = [
   PROJECT_EFFECTS_RULE,
   "Be honest: a grand project takes years and money, and a plan that promises too much is capped by the engine anyway. Never plan an internal act the government simply decides (a rename, a flag, a reshuffle): plan the effort, not a decree.",
 ].join("\n");
+
+// A player-requested draft using the configured Stats model, but never the
+// full-sheet decoder: the opening proposal cannot modify macroeconomic canon.
+export const assessTreasuryOpening = ({ expectedOwner, expectedScope, signal } = {}) => requestTreasuryOpeningAssessment({
+  capture: captureTreasuryOpeningReview,
+  expectedOwner, expectedScope, signal,
+  ask: ({ systemPrompt, userMessage, tool }, requestSignal) => callAIWithTaskLimit(
+    systemPrompt, [{ role: "user", parts: [{ text: userMessage }] }],
+    { taskKey: "countryStatSheet", tool, signal: requestSignal, reasoningEnabled: false, logLabel: "Treasury opening assessment" },
+  ),
+});
 
 // The plan for a project the player has named: { name, summary, kind, secrecy,
 // tags, focus, plan, owner } with `plan` bounded to the country's means

@@ -6,7 +6,7 @@ const stats = fs.readFileSync(new URL("./stats.jsx",import.meta.url),"utf8");
 test("Treasury is a native own-government National Stats card outside custom or generated stat sheet readiness",()=>{
  assert.match(stats, /statsView === "economy" && <NationalTreasuryCard target=\{resolvedTargetKey \|\| targetCountry\} shared=\{sharedGame\} own=\{isPlayer\} \/>/);
  assert.match(card,/nationalTreasuryView\(world, game, \{ target, shared \}\)/);
- assert.match(card,/shared \|\| view.status === "nonmonetary" \|\| \(!view.owner && !own\)/);
+ assert.match(card,/shared \|\| view.status === "nonmonetary" \|\| \(!view.owner && !view.openingAvailable && !own\)/);
  assert.match(card,/useRuntimeState\("world", selectWorld\)/);
  assert.match(card,/formatTreasuryMinor\(view.liquidCashMinor\)/);
  assert.match(card,/receipt.ordinaryProjectMinor/);

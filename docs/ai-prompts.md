@@ -591,3 +591,6 @@ Jump payloads also carry a top-level `diplomaticOutreach[]` (same shape as `crea
 
 
 **PWv2 ideology field guidance (Beta, 2026-11-15).** `buildPoliticalWorldGenerationPrompt` now asks for short, historically grounded political ideology labels, not long narratives about the founder, campaign or party program. Policy descriptions belong in `goals`, `publicPriorities`, `publicForeignPolicy` and private/internal-strategy fields. There is no rigid character cap or forced ideology taxonomy: only targeted generation guidance, with unchanged native world-state validation.
+
+### Stats v1.5 G3: Treasury opening proposal
+`treasuryOpeningAssessment.js` builds a bounded draft-only structured request through the configured `countryStatSheet` model route (direct `callAIWithTaskLimit`, separate tool `submit_treasury_opening_assessment`). No full-sheet regeneration or background scheduler. Native context, exact supplied source IDs, decimal-string minor units and explicit insufficient-evidence outcome are required. After the request, fresh campaign/source context is compared, and native G2 preview validates the candidate. Only a separate reviewed acceptance in the own-government Treasury panel can initialize the cash ledger. No automatic new game or first-sheet opening booking.

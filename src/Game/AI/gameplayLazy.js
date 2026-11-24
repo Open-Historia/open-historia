@@ -294,6 +294,7 @@ const goalReadingForHost = (reading) => {
   };
 };
 export const generateCountryStats = async (...args) => (await gameplay()).generateCountryStats(...args);
+export const assessTreasuryOpening = hostOnly(async (...args) => (await gameplay()).assessTreasuryOpening(...args));
 // Rostra's empty feed: one request for its first posts, written into the
 // feed (gameplay.js generateRostraPosts).
 export const generateRostraPosts = async (...args) => (await gameplay()).generateRostraPosts(...args);

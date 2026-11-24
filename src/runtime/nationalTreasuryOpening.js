@@ -34,7 +34,7 @@ export const treasuryOpeningContext = ({world,game,shared=false,unseen=false}={}
     stats:JSON.stringify(stats),treasury:JSON.stringify(existing??null),
     finance:JSON.stringify(world.projectFinance??null),
     projects:JSON.stringify((world.projects??[]).filter(row=>resolve(toCountryName(row.ownerCode||actor))===actor)),
-    scenario:JSON.stringify([world.simulationRules??null,world.prehistory??null]),
+    scenario:JSON.stringify([world.simulationRules??null,world.startingTimelineText??null,world.prehistory??null]),
   };
   return {resolve,actor,macroContext,stamp};
 };

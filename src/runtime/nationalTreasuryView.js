@@ -2,6 +2,7 @@
 import { buildOwnerAliasMap, createOwnerResolver, toCountryName } from "./ownerNames.js";
 import { compareGameDates, isCanonicalGameDate } from "./gameDates.js";
 import { projectFundingMode } from "./projectEngine.js";
+import { treasuryOpeningContext } from "./nationalTreasuryOpening.js";
 
 const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
 const validMinor = (value) => (typeof value === "number" && Number.isSafeInteger(value) && value >= 0)
@@ -32,8 +33,14 @@ export const nationalTreasuryView = (world, game, { target = game?.country, shar
   if (shared || !actor || owner !== actor || !isCanonicalGameDate(game?.gameDate)) return { status: "unavailable" };
   const treasury = world?.nationalTreasury;
   const account = treasury?.accounts?.find((entry) => entry.owner === actor);
-  if (!account) return { status: "unavailable" };
-  const base = { owner: actor, accountingUnit: treasury.accountingUnit, source: account.source };
+  if (!account) {
+    try {
+      treasuryOpeningContext({ world, game, shared });
+      return { status: "unavailable", openingAvailable: true, openingOwner: actor };
+    } catch { return { status: "unavailable" }; }
+  }
+  const base = { owner: actor, accountingUnit: treasury.accountingUnit, source: account.source,
+    ...(account.openingAssessment ? { openingAssessment: account.openingAssessment } : {}) };
   if (!treasury.settlement) return {
     ...base, status: "opening", asOfDate: account.cashAsOfDate, liquidCashMinor: account.liquidCashMinor,
     monthlyCashFlows: account.monthlyCashFlows ?? null, pendingRates: [], receipts: [],

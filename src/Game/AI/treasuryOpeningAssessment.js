@@ -1,0 +1,140 @@
+/*! Open Historia - bounded, non-authoritative Treasury assessment. AGPL-3.0-or-later. */
+import { treasuryOpeningContext, previewTreasuryOpening } from "../../runtime/nationalTreasuryOpening.js";
+import { extractJsonPayload, unwrapMimickedToolCall } from "./jsonSalvage.js";
+import { governmentSourceText, findExactGovernmentSource } from "../../runtime/recordedGovernmentSource.js";
+import { OPENING_EVIDENCE_LIMIT, OPENING_EVIDENCE_TEXT_LIMIT } from "../../runtime/nationalTreasuryOpeningProvenance.js";
+import { compareGameDates } from "../../runtime/gameDates.js";
+import { STATS_CORE_DOCTRINE } from "../../runtime/statsDoctrine.js";
+import { eventHasAnyTag, STATS_ECONOMIC_TAGS } from "./statsEventEvidence.js";
+
+const fail = message => { throw new Error(`Treasury: ${message}`); };
+const record = value => value !== null && typeof value === "object" && !Array.isArray(value);
+const exact = (value, keys) => {
+  if (!record(value) || Object.keys(value).length !== keys.length || keys.some(key => !Object.hasOwn(value,key))) fail("invalid assessment response fields");
+};
+const text = (value, limit) => {
+  if (typeof value !== "string" || !value.trim() || value.length > limit) fail("missing or oversized assessment text");
+  return value.trim();
+};
+const minor = value => {
+  // The provider contract is a decimal string, including for small numbers.
+  // Never repair scientific notation or unsafe floating-point money.
+  if (typeof value !== "string" || !/^(?:0|[1-9][0-9]{0,29})$/.test(value)) fail("invalid exact assessment amount");
+  return value;
+};
+const amountSchema = {type:"string",description:"Exact nonnegative 2026 USD cents as a plain decimal string, no separators, decimals or exponent."};
+export const TREASURY_OPENING_ASSESSMENT_TOOL = {
+  name:"submit_treasury_opening_assessment",
+  description:"Propose an explicitly uncertain opening estimate or report insufficient evidence. No state changes.",
+  schema:{
+    type:"object",additionalProperties:false,required:["status","reason"],
+    properties:{
+      status:{type:"string",enum:["estimate","insufficient"]},
+      reason:{type:"string",maxLength:1000},
+      estimate:{type:"object",additionalProperties:false,required:["liquidCashMinor","monthlyCashFlows","basis","uncertainty","sourceIds"],
+        properties:{
+          liquidCashMinor:amountSchema,
+          monthlyCashFlows:{type:"object",additionalProperties:false,required:["revenueMinor","ordinaryExpenditureMinor"],properties:{revenueMinor:amountSchema,ordinaryExpenditureMinor:amountSchema}},
+          basis:{type:"string",maxLength:2000},
+          uncertainty:{type:"string",maxLength:1000},
+          sourceIds:{type:"array",maxItems:OPENING_EVIDENCE_LIMIT,items:{type:"string"}},
+        },
+      },
+    },
+  },
+};
+
+export const treasuryOpeningAssessmentRequest = capture => {
+  const {actor,resolve,macroContext} = treasuryOpeningContext(capture);
+  const {world,game} = capture;
+  const events = Array.isArray(capture.events) ? capture.events : [];
+  const counts = new Map();
+  for (const event of events) counts.set(event?.id,(counts.get(event?.id)??0)+1);
+  const sources = events.filter(event => counts.get(event?.id)===1
+    && typeof event?.id==="string" && event.id.length<=240
+    && governmentSourceText(event).length<=OPENING_EVIDENCE_TEXT_LIMIT
+    && findExactGovernmentSource({events:[event],sourceId:event.id,expectedSource:governmentSourceText(event),currentDate:game.gameDate,actor,resolve}))
+    .sort((a,b)=>Number(eventHasAnyTag(b,STATS_ECONOMIC_TAGS))-Number(eventHasAnyTag(a,STATS_ECONOMIC_TAGS)) || compareGameDates(b.date,a.date))
+    .slice(0,OPENING_EVIDENCE_LIMIT)
+    .map(event=>({id:event.id,expectedSource:governmentSourceText(event)}));
+  const projects = (world.projects??[]).filter(row=>resolve(row.ownerCode)===actor)
+    .slice(0,12).map(row=>({name:row.name,status:row.status,monthlyCost:row.plan?.monthlyCost}));
+  return {
+    tool:TREASURY_OPENING_ASSESSMENT_TOOL,sources,
+    systemPrompt:[
+      "You assess one government's proposed opening Treasury in a strategy simulation. This is a draft, never a mutation or authorization.",
+      STATS_CORE_DOCTRINE,
+      "Estimate unrestricted liquid government cash as of the supplied date and ordinary recurring revenue/expenditure per 30 game days. All amounts are exact decimal strings of constant 2026 USD cents. Do not derive a cash stock from GDP, debt or a budget ratio. GDP is an annual output flow, not government cash.",
+      "The scenario author's starting briefing is pre-start canon. No briefing does not prove that real-world history is canonical. Prefer evidence of actual government accounts and fiscal arrangements consistent with this timeline. Do not treat central-bank reserves, sovereign wealth, private assets, credit limits or restricted loans as unrestricted cash. Ordinary expenditure excludes separately booked Project payments and loan service. Never count their costs twice.",
+      "If evidence is limited, clearly distinguish estimates from facts, identify the basis and uncertainty. Do not claim audited or sourced exact amounts when only an approximation is possible. If no defensible estimate is possible, return status insufficient and a reason, with no estimate field. Never use zero as a missing-value fallback.",
+      "Return status estimate, reason, and estimate with liquidCashMinor, monthlyCashFlows {revenueMinor, ordinaryExpenditureMinor}, basis, uncertainty and sourceIds. Cite only the exact supplied event IDs, or [] if none support the estimate. No owner, date, ledger, Stats patch or extra fields.",
+    ].join("\n"),
+    userMessage:JSON.stringify({
+      government:actor,date:game.gameDate,scenarioStart:game.startDate??null,macroContext,
+      scenarioRules:String(world.simulationRules??"").slice(0,4000),
+      authorStartingBriefing:String(world.startingTimelineText??"").slice(0,5000),
+      prehistorySummary:String(world.prehistory?.summary??"").slice(0,2000),
+      ownProjectContext:projects,
+      recordedEvidence:sources.map(source=>JSON.parse(source.expectedSource)),
+    }),
+  };
+};
+
+export const readTreasuryOpeningAssessment = (value,request) => {
+  if (!record(value)) fail("invalid assessment response");
+  const reason=text(value.reason,1000);
+  if (value.status==="insufficient") {
+    exact(value,["status","reason"]);
+    return {status:"insufficient",reason};
+  }
+  exact(value,["status","reason","estimate"]);
+  if (value.status!=="estimate") fail("unknown assessment result");
+  const {estimate}=value;
+  exact(estimate,["liquidCashMinor","monthlyCashFlows","basis","uncertainty","sourceIds"]);
+  exact(estimate.monthlyCashFlows,["revenueMinor","ordinaryExpenditureMinor"]);
+  if (!Array.isArray(estimate.sourceIds) || estimate.sourceIds.length>OPENING_EVIDENCE_LIMIT
+    || new Set(estimate.sourceIds).size!==estimate.sourceIds.length) fail("invalid assessment source IDs");
+  const sources=estimate.sourceIds.map(id=>{
+    const source=request.sources.find(row=>row.id===id);
+    if (!source) fail("assessment cited an unavailable source");
+    return {sourceId:source.id,expectedSource:source.expectedSource};
+  });
+  return {status:"estimate",reason,command:{
+    liquidCashMinor:minor(estimate.liquidCashMinor),
+    monthlyCashFlows:{revenueMinor:minor(estimate.monthlyCashFlows.revenueMinor),ordinaryExpenditureMinor:minor(estimate.monthlyCashFlows.ordinaryExpenditureMinor)},
+    basis:text(estimate.basis,2000),uncertainty:text(estimate.uncertainty,1000),sources,
+  }};
+};
+
+// One player-requested assessment, no fallback that invents a fiscal baseline.
+// The fresh capture and native preview must describe exactly the same
+// authoritative input before a candidate can reach a review screen.
+export const requestTreasuryOpeningAssessment = async ({
+  capture, ask, expectedOwner, expectedScope, signal,
+}) => {
+  signal?.throwIfAborted();
+  const first = await capture();
+  signal?.throwIfAborted();
+  if ((expectedOwner && first.actor !== expectedOwner)
+    || (expectedScope && (first.campaignId !== expectedScope.campaignId || first.gameUrl !== expectedScope.gameUrl))) {
+    fail("selected government or campaign changed before assessment");
+  }
+  const context = treasuryOpeningContext(first);
+  const request = treasuryOpeningAssessmentRequest(first);
+  const response = await ask(request, signal);
+  signal?.throwIfAborted();
+  const raw = typeof response === "string" ? response : response?.rawText;
+  const value = response?.toolInput ?? unwrapMimickedToolCall(extractJsonPayload(raw), request.tool.name);
+  const proposal = readTreasuryOpeningAssessment(value, request);
+  const latest = await capture();
+  signal?.throwIfAborted();
+  const latestContext = treasuryOpeningContext(latest);
+  const latestRequest = treasuryOpeningAssessmentRequest(latest);
+  if (first.campaignId !== latest.campaignId || first.gameUrl !== latest.gameUrl
+    || JSON.stringify(context.stamp) !== JSON.stringify(latestContext.stamp)
+    || request.userMessage !== latestRequest.userMessage) fail("campaign changed during assessment; request a fresh estimate");
+  if (proposal.status === "insufficient") return proposal;
+  const review = previewTreasuryOpening({...latest,command:proposal.command});
+  return {status:"estimate",reason:proposal.reason,
+    ticket:{campaignId:latest.campaignId,gameUrl:latest.gameUrl,review}};
+};

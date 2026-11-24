@@ -1,16 +1,20 @@
 /*! Open Historia - native Treasury presentation. AGPL-3.0-or-later. */
 import React, { useCallback, useMemo, useState } from "react";
 import TreasuryRateReview from "./TreasuryRateReview.jsx";
+import TreasuryOpeningReview from "./TreasuryOpeningReview.jsx";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { nationalTreasuryView, formatTreasuryMinor } from "../../runtime/nationalTreasuryView.js";
 import { uiString } from "../../runtime/translator.js";
 import "./governmentPortfolio.css";
 
-const selectGame = game => ({ country: game?.country, gameDate: game?.gameDate });
+const selectGame = game => ({ country: game?.country, gameDate: game?.gameDate, round: game?.round, startDate: game?.startDate });
 const selectWorld = world => ({
-  nationalTreasury: world?.nationalTreasury,
+  ...(Object.hasOwn(world ?? {}, "nationalTreasury") ? { nationalTreasury: world.nationalTreasury } : {}),
   polityOverrides: world?.polityOverrides,
   projectFundingMode: world?.projectFundingMode,
+  countryStats: world?.countryStats,
+  groups: world?.groups,
+  activeInteractive: world?.activeInteractive,
 });
 const RateRows = ({ rates }) => (
   <dl className="oh-treasury-rows">
@@ -27,7 +31,7 @@ export default function NationalTreasuryCard({ target, shared, own }) {
   const closeReview = useCallback(() => setReviewKey(""), []);
   const scopeKey = JSON.stringify([target, view.owner, game.country, game.gameDate]);
   const reviewing = reviewKey === scopeKey;
-  if (shared || view.status === "nonmonetary" || (!view.owner && !own)) return null;
+  if (shared || view.status === "nonmonetary" || (!view.owner && !view.openingAvailable && !own)) return null;
   const status = view.status === "settled" ? uiString("Settled cash")
     : view.status === "opening" ? uiString("Opening balance only")
       : view.status === "clock-mismatch" ? uiString("Last settled balance") : uiString("Not assessed");
@@ -39,12 +43,19 @@ export default function NationalTreasuryCard({ target, shared, own }) {
       </header>
       <div className="oh-portfolio-value" data-no-translate>{formatTreasuryMinor(view.liquidCashMinor)}</div>
       {view.asOfDate && <div className="oh-treasury-muted" data-no-translate>{view.asOfDate} · USD 2026</div>}
+      {view.openingAvailable && !reviewing && <button type="button" className="oh-treasury-review-launch oh-tap-row" onClick={() => setReviewKey(scopeKey)}>{uiString("Assess Treasury opening")}</button>}
+      {view.openingAvailable && reviewing && <TreasuryOpeningReview owner={view.openingOwner} onClose={closeReview} />}
       {view.status === "settled" && !reviewing && <button type="button" className="oh-treasury-review-launch oh-tap-row" onClick={() => setReviewKey(scopeKey)}>{uiString("Review future fiscal rates")}</button>}
       {view.status === "settled" && reviewing && <TreasuryRateReview target={target} owner={view.owner} onClose={closeReview} />}
       {view.owner && <details>
         <summary>{uiString("Treasury details")}</summary>
         {view.monthlyCashFlows && <RateRows rates={view.monthlyCashFlows} />}
         {view.source && <p className="oh-treasury-muted">{uiString("Opening balance source")}: <span data-no-translate>{view.source.kind} · {view.source.id}</span></p>}
+        {view.openingAssessment && <div className="oh-treasury-source">
+          <strong>{uiString("Reviewed opening estimate")}</strong>
+          <p data-no-translate>{view.openingAssessment.basis}</p>
+          <p data-no-translate>{view.openingAssessment.uncertainty}</p>
+        </div>}
         {view.pendingRates?.length > 0 && <div>
           <strong>{uiString("Scheduled fiscal rates")}</strong>
           {view.pendingRates.map(rate => <section className="oh-treasury-receipt" key={rate.sourceEventId}>

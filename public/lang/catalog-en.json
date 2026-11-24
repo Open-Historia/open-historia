@@ -19900,5 +19900,20 @@
  "🧭 Ask your advisor to populate this",
  "🧭 What do we know?",
  "＋ Found institution",
- "＋ Table a matter"
+ "＋ Table a matter",
+ "Assess Treasury opening",
+ "Reviewed opening estimate",
+ "Unable to assess the Treasury opening.",
+ "Loading, assessing or saving Treasury opening…",
+ "The Stats model can propose an estimated opening balance and ordinary fiscal rates. Nothing is recorded until you approve the exact estimate.",
+ "Request Treasury estimate",
+ "Review estimated Treasury opening",
+ "Opening balance",
+ "Assessment basis",
+ "Uncertainty",
+ "Recorded evidence",
+ "No recorded source cited. This is an estimate.",
+ "Accepting activates native cash settlement from the current game date. Ordinary expenditure excludes Project payments and loan service. This is not an audited historical balance.",
+ "I accept this estimated opening balance and both exact rates and authorize future cash settlement.",
+ "Confirm Treasury opening"
 ]
