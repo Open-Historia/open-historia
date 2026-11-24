@@ -36,6 +36,7 @@ import { countryStatsTrackingMonthsElapsed } from "../../runtime/countryStats.js
 import { diffGameDays } from "../../runtime/gameDates.js";
 import { STATS_CORE_DOCTRINE } from "../../runtime/statsDoctrine.js";
 import { treasuryFiscalContext } from "../../runtime/nationalTreasuryFiscalView.js";
+import { describeCustomStatsAssessment } from "./customStatsAssessment.js";
 
 // How often, in game months. 0 is Off. The old cadence's choices, so its
 // words are the ones the language packs already carry.
@@ -238,7 +239,8 @@ export const statsRefreshRequest = ({ date = "", rules = "", countries = [], she
   // independently AI-authored keys does not turn it into a standard sheet.
   const custom = isRecord(sheet);
   const asked = list(countries).map((entry) => ({ ...entry, name: clean(entry?.name) })).filter((entry) => entry.name);
-  const example = custom
+  const scoped = custom && asked.length > 0 && asked.every(entry => entry.assessment);
+  const example = scoped ? JSON.stringify({ updates: [{ country: "a country's name exactly as given" }] }) : custom
     ? list(sheet.keys).length
       ? `{"updates":[{"country":"a country's name exactly as given","customStats":{"${clean(list(sheet.keys)[0])}":0},"backend":{"population":5000000,"gdp":30000000000,"budgetBalance":-2,"publicDebt":40}}]}`
       : `{"updates":[{"country":"a country's name exactly as given","backend":{"population":5000000,"gdp":30000000000,"budgetBalance":-2,"publicDebt":40}}]}`
@@ -253,9 +255,9 @@ export const statsRefreshRequest = ({ date = "", rules = "", countries = [], she
       ? [
         list(sheet.keys).length
           ? "The scenario defines independent statistics. Only the listed independent customStats keys may be authored, exactly as written. READ-ONLY native-bound cards are not separate customStats values."
-          : "This custom scenario defines NO independently writable customStats; only reassess the existing canonical backend when accepted changed evidence warrants it. Do not invent stock modern sheet fields or customStats keys.",
+          : "This custom scenario defines NO independently writable customStats; complete only required native readings or reassess authorized changes warranted by canonical evidence. Do not invent stock modern sheet fields or customStats keys.",
         clean(sheet.description) ? String(sheet.description) : "",
-        "Each country also has a HIDDEN BACKEND the player never sees: population (a count), gdp (its economy in a year, in the one unit used for every country of this world), budgetBalance and publicDebt (percentages of that economy). For an existing backend, return only changed absolute fields in \"backend\"; the scenario's own values then say the same thing. A country shown with no backend has none yet: establish a complete applicable baseline that fits the era and its size.",
+        scoped ? "For each country obey its native assessment authority. Return required missing fields and only authorized changed absolute fields. Do not invent monetary values for nonmonetary worlds." : "Each country also has a HIDDEN BACKEND the player never sees: population (a count), gdp (annual nominal output in constant 2026 USD), budgetBalance and publicDebt (percentages of that economy). For an existing backend, return only changed absolute fields in \"backend\"; the scenario's own values then say the same thing. Establish an applicable missing baseline that fits the era and its size.",
         "Hidden GDP is the same native nominal accounting amount as Projects: a full annual GDP in constant 2026 USD, NOT PPP, domestic-currency money, a number of billions, or a modernized living-standard estimate. Existing canonical GDP is preserved unless recorded developments justify change.",
       ].filter(Boolean).join("\n")
       : [
@@ -263,7 +265,8 @@ export const statsRefreshRequest = ({ date = "", rules = "", countries = [], she
         indices ? `The scenario's strategic indices (use only these keys):\n${indices}` : "",
         "Do not change territory: borders are the map's, and this refresh keeps each country's territorial ledger as it is.",
       ].filter(Boolean).join("\n"),
-    "Include a country only when one of its figures changed, and only the figures that changed. Write each country's name exactly as it is given.",
+    scoped ? "Include each assessed country, including an empty country update if no figure changed. Complete required missing readings. Write each country's name exactly as it is given." : "Include a country only when one of its figures changed, and only the figures that changed. Write each country's name exactly as it is given.",
+    ...(scoped ? ["The illustrative empty update is valid ONLY for a country with no required missing fields and no changed figures. Use customStats and backend objects for the fields each country actually authorizes."] : []),
     "Return exactly one JSON object and nothing else:",
     example,
   ].join("\n\n");
@@ -275,6 +278,7 @@ export const statsRefreshRequest = ({ date = "", rules = "", countries = [], she
       `Last assessed: ${clean(entry.since) || "at the start of the campaign"}.`,
       `CURRENT SHEET: ${JSON.stringify(entry.values ?? {})}`,
       custom ? `HIDDEN BACKEND: ${isRecord(entry.backend) ? JSON.stringify(entry.backend) : "none yet"}` : "",
+      entry.assessment ? describeCustomStatsAssessment(entry.assessment) : "",
       fiscalGame?.gameDate === date ? treasuryFiscalContext(fiscalWorld, fiscalGame, { target: entry.name, shared }) : "",
       `DEVELOPMENTS SINCE:\n${clean(entry.evidence) ? entry.evidence : "None recorded."}`,
     ].filter(Boolean).join("\n")),

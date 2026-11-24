@@ -108,7 +108,9 @@ test("every reading the game makes out of turn writes in the host's order; the h
   }
   // In the host's entry a sheet is the main thread's commit: the Stats worker's minute held Start behind it.
   const persist = between("const persistStatSheet = ", "// What a scenario's own sheet rests on");
-  assert.match(persist, /source = "country-stats", inEntry = false, fence = null \} = \{\}\) => \{\n\s*if \(!inEntry\) try \{/);
+  assert.match(persist, /source = "country-stats", inEntry = false, fence = null \} = \{\}\) => \{/);
+  assert.equal((persist.match(/await persistCountryStatsBackground\(/g) ?? []).length, 1);
+  assert.match(persist, /if \(!inEntry\) try \{\n\s*const persisted = await persistCountryStatsBackground\(/, "the host entry never waits for the worker");
   assert.match(persist, /\}, \{ emitEvents: false, fence \}\);/, "and carries the entry's fence");
   const rating = between("const storeFirstIntelligenceRating = ", "const intelligenceRatingInstruction");
   assert.match(rating, /if \(!inEntry\) await waitForSimulationIdle\(\{ signal \}\);/);

@@ -27,9 +27,16 @@ import { BUDGET_BALANCE_DEFINITION, PUBLIC_DEBT_DEFINITION } from "./statsDoctri
 
 export const STATS_BACKEND_FIELD = "backend";
 export const STATS_BACKEND_KEYS = Object.freeze(["population", "gdp", "budgetBalance", "publicDebt"]);
+// Existing native backend bounds, shared by provider schemas and strict assessment readers.
+export const STATS_BACKEND_BOUNDS = Object.freeze({
+  population: Object.freeze([1, 2e10]),
+  gdp: Object.freeze([1, 1e18]),
+  budgetBalance: Object.freeze([-100, 100]),
+  publicDebt: Object.freeze([0, 1000]),
+});
 
 const number = (value) => {
-  if (value === null || value === undefined || value === "") return NaN;
+  if (typeof value !== "number" && (typeof value !== "string" || !value.trim())) return NaN;
   const read = Number(value);
   return Number.isFinite(read) ? read : NaN;
 };
@@ -43,13 +50,13 @@ export const readStatsBackend = (value, { partial = false } = {}) => {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const population = number(value.population);
   if (!(population >= 1) && !partial) return null;
-  const backend = population >= 1 ? { population: Math.round(within(population, 1, 2e10)) } : {};
+  const backend = population >= 1 ? { population: Math.round(within(population, ...STATS_BACKEND_BOUNDS.population)) } : {};
   const gdp = number(value.gdp);
-  if (gdp > 0) backend.gdp = within(gdp, 1, 1e18);
+  if (gdp > 0) backend.gdp = within(gdp, ...STATS_BACKEND_BOUNDS.gdp);
   const balance = number(value.budgetBalance);
-  if (!Number.isNaN(balance)) backend.budgetBalance = within(balance, -100, 100);
+  if (!Number.isNaN(balance)) backend.budgetBalance = within(balance, ...STATS_BACKEND_BOUNDS.budgetBalance);
   const debt = number(value.publicDebt);
-  if (!Number.isNaN(debt)) backend.publicDebt = within(debt, 0, 1000);
+  if (!Number.isNaN(debt)) backend.publicDebt = within(debt, ...STATS_BACKEND_BOUNDS.publicDebt);
   return Object.keys(backend).length > 0 ? backend : null;
 };
 
@@ -113,11 +120,10 @@ export const readableFigure = (value) => {
   return String(Math.round(n));
 };
 
-// The backend a sheet carries, as the four figures; null for a sheet with no people on it.
-export const statsBackendOf = (sheet) => {
+// Independent assessed fields; GDP and fiscal canon need not wait for a headcount.
+export const statsBackendFieldsOf = (sheet) => {
   const population = number(sheet?.population?.total);
-  if (!(population >= 1)) return null;
-  const backend = { population: Math.round(population) };
+  const backend = population >= 1 ? { population: Math.round(population) } : {};
   const gdp = number(sheet?.economy?.gdp);
   if (gdp > 0) backend.gdp = gdp;
   const balance = number(sheet?.economy?.budgetBalance);
@@ -125,6 +131,12 @@ export const statsBackendOf = (sheet) => {
   const debt = number(sheet?.economy?.publicDebt);
   if (!Number.isNaN(debt)) backend.publicDebt = debt;
   return backend;
+};
+
+// The legacy manpower view requires a positive headcount. Keep this contract.
+export const statsBackendOf = (sheet) => {
+  const backend = statsBackendFieldsOf(sheet);
+  return backend.population === undefined ? null : backend;
 };
 
 // A demographic reading is sufficient for the manpower-only callers. Keep
@@ -144,8 +156,8 @@ export const hasConflictStatsBackend = (sheet, fundingMode = "gdp-proxy") => {
 // known population, GDP, budget balance or debt. Explicit zero is known, not
 // absent. This returns the usual countryStats patch; never mutates its input.
 export const missingConflictBackendPatch = (sheet, proposed) => {
-  const prior = statsBackendOf(sheet);
-  if (!prior) return statsBackendPatch(proposed);
+  const prior = statsBackendFieldsOf(sheet);
+  if (!Object.keys(prior).length) return statsBackendPatch(proposed);
   const additions = Object.fromEntries(STATS_BACKEND_KEYS
     .filter((key) => prior[key] === undefined && proposed?.[key] !== undefined)
     .map((key) => [key, proposed[key]]));

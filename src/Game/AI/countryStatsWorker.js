@@ -5,6 +5,7 @@ import {
 import {
   appendCountryStatHistorySample,
   mergeCountryStatPatch,
+  normalizeCountryStatSheet,
 } from "../../runtime/countryStats.js";
 import { IO_CONFIG, createWorkerIoClient } from "./runtimeIoBridge.js";
 
@@ -89,6 +90,10 @@ const persistCountryStats = async (payload = {}) => {
     world.countryStats = {};
   }
 
+  // A scoped assessment was based on one specific canonical sheet.
+  if (payload.expectedPrevious !== undefined && JSON.stringify(normalizeCountryStatSheet(world.countryStats[country]) ?? null) !== JSON.stringify(payload.expectedPrevious)) {
+    return { staleAssessment: true };
+  }
   // The worker's cache echo carries one sheet, not finance debt state.
   // Delegate finance-owned sheets before any PUT, to the normal canonical
   // main-thread fallback which can publish the whole reconciled World.
@@ -97,7 +102,7 @@ const persistCountryStats = async (payload = {}) => {
     world.countryStats[country],
     payload?.sheet || {},
     {
-      replaceComponents: true,
+      replaceComponents: payload.replaceComponents !== false,
       continuity:
         payload?.continuity && typeof payload.continuity === "object"
           ? payload.continuity

@@ -120,10 +120,12 @@ test("P1C: first conflict estimate respects author population at campaign start"
 test("P1C: source wiring uses first-reading canonical evidence, not a destructive after-the-fact multiplier", () => {
   const source = readFileSync(new URL("../Game/AI/gameplay.js", import.meta.url), "utf8");
   const custom = source.slice(source.indexOf("const generateScenarioCustomStatSheet = async"), source.indexOf("// Structured national stat sheet"));
-  assert.match(custom, /const initialBackendAssessment = !hasStatsBackend\(previous\) && decision\.regenerate/);
-  assert.match(custom, /validatePayload: initialBackendAssessment/);
-  assert.match(custom, /initialStatsBackendCalibrationError\(candidate\?\.\[STATS_BACKEND_FIELD\]/);
-  assert.match(custom, /currentDate === startDate\s*\? populationFigureOf/);
+  assert.match(custom, /buildCustomStatsAssessment\(\{ previous, definition, decision, fundingMode: projectFundingMode\(worldAtStart\)/);
+  assert.match(custom, /statsCustomAssessment: assessment, statsCustomAssessmentOptions: assessmentOptions/);
+  assert.match(source, /readCustomStatsAssessment\(parsed, customAssessment, statSheetDefinition, customAssessmentOptions\)\.error/);
+  assert.match(custom, /currentDate === startDate \? populationFigureOf/);
+  const validator = readFileSync(new URL("../Game/AI/customStatsAssessment.js", import.meta.url), "utf8");
+  assert.match(validator, /initialStatsBackendCalibrationError\(\{ population: proposed\.population \?\? prior\.population, gdp: proposed\.gdp \}/);
   const conflicts = source.slice(source.indexOf("export const ensureConflictBackends"), source.indexOf("// The figures of the countries the game needs"));
   assert.match(conflicts, /readConflictBackends\(response\?\.toolInput \?\? extractJsonPayload\(rawText\), asked, \{/);
   assert.match(conflicts, /onReject: \(failure\) => rejectedBackendSources\.push\(failure\)/);
@@ -206,12 +208,13 @@ test("P1C: background refresh rejects an invalid INITIAL hidden economic update 
   const source = readFileSync(new URL("../Game/AI/gameplay.js", import.meta.url), "utf8");
   const scope = source.slice(source.indexOf("export const refreshStaleStatSheets = "),
     source.indexOf("export const assessPoliticalLandscape = "));
-  const guard = scope.indexOf("const firstBackendError = initialHiddenBackendUpdateError(");
+  const guard = scope.indexOf("const reading = readCustomStatsAssessment(");
   const mutation = scope.indexOf("sheet = mergeCountryStatPatch(previous");
   const commit = scope.indexOf("await persistStatSheet({");
   assert.ok(guard > 0 && guard < mutation && mutation < commit);
-  assert.match(scope, /if \(firstBackendError\) \{\s*logDebugEvent\("turn"/);
-  assert.match(scope, /if \(firstBackendError\) \{[\s\S]*?continue;/);
+  assert.match(scope, /if \(reading\.error\) \{\s*logDebugEvent\("turn"/);
+  assert.match(scope, /if \(reading\.error\) \{[\s\S]*?continue;/);
+  assert.match(scope, /assessmentPatch = reading\.patch/);
   assert.match(scope, /authoritativePopulation: currentDate === normalizeString\(latest\.game\?\.startDate\)/);
   assert.match(scope, /comparableBackends: Object\.entries\(latestWorld\.countryStats \|\| \{\}\)/);
 });

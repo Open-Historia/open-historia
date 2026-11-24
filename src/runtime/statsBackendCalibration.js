@@ -7,7 +7,7 @@
 export const STATS_BACKEND_ACCOUNTING_UNIT = "constant-2026-USD";
 
 const valueNumber = (value) => {
-  if (value === null || value === undefined || value === "") return null;
+  if (typeof value !== "number" && (typeof value !== "string" || !value.trim())) return null;
   const number = Number(value);
   return Number.isFinite(number) ? number : null;
 };

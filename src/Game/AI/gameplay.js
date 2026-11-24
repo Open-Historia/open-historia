@@ -36,13 +36,13 @@ import { militaryLookup } from "../../runtime/militaryStats.js";
 import { applyCountryCapabilityPatchToWorld, validateCountryCapabilityPatch } from "../../runtime/countryCapabilities.js";
 import { MILITARY_CHANGE_RULE, describeMilitaryStanding } from "../../runtime/militaryStanding.js";
 import { warSettingsOf } from "../../runtime/warSettings.js";
-import { STATS_BACKEND_FIELD, conflictSheetTargets, hasConflictStatsBackend, hasStatsBackend, missingConflictBackendPatch, readableFigure, statsBackendInstruction, statsBackendOf, statsBackendPatch, statsBackendTurnRule } from "../../runtime/statsBackend.js";
+import { conflictSheetTargets, hasConflictStatsBackend, missingConflictBackendPatch, readableFigure, statsBackendOf, statsBackendPatch, statsBackendTurnRule } from "../../runtime/statsBackend.js";
 import { CONFLICT_BACKENDS_MOST, conflictBackendsRequest, readConflictBackends } from "./conflictBackends.js";
 import { compactStatSheet, describeStatsRefreshEvidence, deviceStorage, lastStatsRefreshDate, pickStatsRefreshCountries, readStatsRefreshMonths, readStatsRefreshUpdates, rememberStatsRefreshDate, statsRefreshPatch, statsRefreshRequest, statsRefreshRunDue } from "./statsRefresh.js";
 import { MILITARY_BATCH_MOST, militaryRatingRequest, militaryTargets, nextRatingBatch, ratedFigures, ratedScaleOf, readMilitaryRatings, waitForRating, wantsRating } from "./militaryRating.js";
 import { peopleFor } from "../../runtime/militaryPower.js";
 import { populationFigureOf } from "../../runtime/populationFigure.js";
-import { initialHiddenBackendUpdateError, initialStatsBackendCalibrationError } from "../../runtime/statsBackendCalibration.js";
+import { buildCustomStatsAssessment, describeCustomStatsAssessment, readCustomStatsAssessment } from "./customStatsAssessment.js";
 import { statsDoctrineForTask } from "../../runtime/statsDoctrine.js";
 import {
   createApplicationReceipt,
@@ -2133,7 +2133,10 @@ const validateTaskStatIndexKeys = (taskKey, payload, expectedRows) => {
 // offending stats out instead of losing the answer; "" when the answer keeps it.
 // Normalizes a custom sheet's values in place, as the check always has.
 const validateStatContract = (taskKey, parsed, contract = {}) => {
-  const { customFullStatSheet = false, customStatKeys = [], statSheetDefinition = null, statIndexRows = [] } = contract ?? {};
+  const { customFullStatSheet = false, customStatKeys = [], statSheetDefinition = null, statIndexRows = [], customAssessment = null, customAssessmentOptions = {} } = contract ?? {};
+  if (taskKey === "countryStatSheet" && customFullStatSheet && customAssessment) {
+    return readCustomStatsAssessment(parsed, customAssessment, statSheetDefinition, customAssessmentOptions).error;
+  }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return "";
   if (!customFullStatSheet) {
     const ownershipError = standardStatsMutationError(taskKey, parsed);
@@ -2977,7 +2980,7 @@ const noteUndeployedPosts = ({ placing, world, gazetteer, formations, receipt })
 // A scenario's own stats sheet, or its own strategic indices, as every task that
 // authors stats is told them.
 const scenarioStatSheetDirective = (statSheetDefinition) => `[Scenario National Stats Sheet — LIVE]
-This scenario REPLACES Open Historia's standard modern visible National Stats sheet with a scenario-defined sheet. Do not invent unlisted modern statistics. Independently authored values are persistent campaign canon and use their exact machine keys. Values are ABSOLUTE, never deltas. On ordinary turns update only independently authored values that genuinely changed; for the countryStatSheet task return every INDEPENDENT value. Rows marked READ-ONLY native are projections of the canonical country backend and must NEVER be written as customStats, regardless of their label or machine key.
+This scenario REPLACES Open Historia's standard modern visible National Stats sheet with a scenario-defined sheet. Do not invent unlisted modern statistics. Independently authored values are persistent campaign canon and use their exact machine keys. Values are ABSOLUTE, never deltas. On ordinary turns update only independently authored values that genuinely changed; for countryStatSheet follow the native assessment authority: required missing readings and only authorized changed fields. Rows marked READ-ONLY native are projections of the canonical country backend and must NEVER be written as customStats, regardless of their label or machine key.
 
 ${describeStatSheetDefinition(statSheetDefinition)}
 
@@ -3506,7 +3509,7 @@ const withRequestedStatSheetTool = (taskKey, tool, variables, { customFullStatSh
 const taskToolFor = (taskKey, { customFullStatSheet, customStatRows, statIndexRows, customStatIndices }, variables) => {
   // (A spawned unit's unitType as the scenario's own unit types have it: buildTemplateVariables unitTypeNames.)
   const featureTool = withUnitTypeNames(forActiveFeatures(customFullStatSheet
-    ? getGameplayToolForCustomStatSheet(taskKey, customStatRows, { custom: true })
+    ? getGameplayToolForCustomStatSheet(taskKey, customStatRows, { custom: true, assessment: variables?.statsCustomAssessment })
     : getGameplayToolForStatIndices(taskKey, statIndexRows, { custom: customStatIndices })), variables?.unitTypeNames);
   // The scripted beat an event tells, by its id (worldDirection.js beatIsWritten): in a game whose scenario has
   // scripted events, on every skip of it, so the function stays the same from turn to turn.
@@ -3542,7 +3545,9 @@ const buildTaskSystemPrompt = async (taskKey, { variables, lookups = null, remin
   // Groups switched off for this game: the contract without its groups rule.
   const promptTemplate = withoutEspionageWords(taskKey === "gameMaster"
     ? (isActiveFeatureEnabled("groups") ? NATIVE_GAME_MASTER_PROMPT : gameMasterPromptWithoutGroups())
-    : guardPromptTemplate(taskKey, prompts.tasks[taskKey], prompts.bypassLengthLimit === true));
+    : taskKey === "countryStatSheet" && customFullStatSheet && variables?.statsCustomAssessment
+      ? "You are the statistics bureau of an alternate-history strategy game. Current date: ${ORIGIN_ROUND_DATE}. Language: ${language}. Treat campaign evidence as canon. Use the scoped assessment tool; never invent a full modern sheet. Simulation rules: ${HISTORICAL_PRESET_SIMULATION_RULES}"
+      : guardPromptTemplate(taskKey, prompts.tasks[taskKey], prompts.bypassLengthLimit === true));
   // A time skip's live records go INTO its template, at ${JUMP_LIVE_STATE}.
   const jumpTask = JUMP_TASK_KEYS.has(taskKey);
   if (jumpTask) {
@@ -4042,7 +4047,7 @@ This live instruction supersedes older frozen country-stat prompts and all earli
 
   // The scenario's stats contract, loaded above for the prompt; runJsonTask
   // picks the tool and checks the answer by it.
-  const statContract = { statSheetDefinition, customFullStatSheet, customStatRows, customStatKeys, statIndexRows, statIndexKeys, customStatIndices };
+  const statContract = { statSheetDefinition, customFullStatSheet, customStatRows, customStatKeys, statIndexRows, statIndexKeys, customStatIndices, customAssessment: variables?.statsCustomAssessment, customAssessmentOptions: variables?.statsCustomAssessmentOptions };
   return { prompts, promptTemplate, staticPromptPrefix, sharedPromptPrefix, systemPrompt, statContract };
 };
 
@@ -4183,7 +4188,7 @@ const runJsonTask = async (taskKey, {
   // answer and no attempt loop; its result arrives through pollPendingBatches.
   if (!sync && typeof onBatchResult === "function" && batchBackgroundTasksEnabled()) {
     const batchTool = withUnitTypeNames(forActiveFeatures(customFullStatSheet
-      ? getGameplayToolForCustomStatSheet(taskKey, customStatRows, { custom: true })
+      ? getGameplayToolForCustomStatSheet(taskKey, customStatRows, { custom: true, assessment: variables?.statsCustomAssessment })
       : getGameplayToolForStatIndices(taskKey, statIndexRows, { custom: customStatIndices })), variables?.unitTypeNames);
     const requestedBatchTool = withRequestedStatSheetTool(taskKey, batchTool, variables, { customFullStatSheet });
     if (requestedBatchTool && providerSupportsBatch(taskKey)) {
@@ -4530,13 +4535,15 @@ const runJsonTask = async (taskKey, {
       // check does not insist on, and an answer without it is still complete.
       const WHOLE_ANSWER = contractKeys.length + 1;
       const contractFit = (value) => {
-        const shaped = normalizeGameplayPayload(taskKey, unwrapMimickedToolCall(value, tool?.name));
+        const unwrapped = unwrapMimickedToolCall(value, tool?.name);
+        const shaped = statContract.customAssessment ? unwrapped : normalizeGameplayPayload(taskKey, unwrapped);
         if (!shaped || typeof shaped !== "object" || Array.isArray(shaped)) return 0;
         const held = contractKeys.filter((key) => shaped[key] !== undefined).length;
         if (!held) return 0;
         let whole = false;
         try {
-          if (customToolPayload) whole = checkToolPayload(shaped).valid === true;
+          if (statContract.customAssessment) whole = !validateStatContract(taskKey, shaped, statContract);
+          else if (customToolPayload) whole = checkToolPayload(shaped).valid === true;
           else whole = validateGameplayPayload(taskKey, shaped).valid === true;
         } catch { whole = false; }
         return whole ? WHOLE_ANSWER : held;
@@ -4599,7 +4606,7 @@ const runJsonTask = async (taskKey, {
       // envelope, a singular event, synonym keys, doubled impacts wrappers —
       // rewritten to the canonical shape before the schema sees them.
       // It also drops the `interactive event` a time skip no longer proposes.
-      parsed = normalizeGameplayPayload(taskKey, parsed);
+      if (!statContract.customAssessment) parsed = normalizeGameplayPayload(taskKey, parsed);
       if (taskKey === "pregameHistory" && outputAttempt > 1 && pregamePreservedTransportSections) {
         parsed = mergePregameHistoryTransportSections(parsed, pregamePreservedTransportSections);
         logDebugEvent("ai", 'Task "pregameHistory" corrective attempt preserved stable Round-Zero sections.', {
@@ -12429,6 +12436,8 @@ const buildCountryStatsPreparationBackground = async (
 const persistCountryStatsBackground = async ({
   code,
   sheet,
+  replaceComponents = true,
+  expectedPrevious,
   continuity,
   date,
   round,
@@ -12506,6 +12515,8 @@ const persistCountryStatsBackground = async ({
       payload: {
         code,
         sheet,
+        replaceComponents,
+        expectedPrevious,
         continuity,
         date,
         round,
@@ -14382,7 +14393,7 @@ export const ensureCountryStatSheet = (target, { reason = "", rateIntelligence =
     const complete = definition.custom
       ? isCompleteCustomCountryStatSheet(persisted, statSheetKeys(definition))
       : isCompleteCountryStatSheet(persisted);
-    if (complete && (!needBackend || hasStatsBackend(persisted))) return persisted;
+    if (complete && (!needBackend || hasConflictStatsBackend(persisted, projectFundingMode(world)))) return persisted;
     await waitForSimulationIdle();
     const rate = rateIntelligence && !isIntelligenceRated(world, name);
     const campaign = activeCampaignId();
@@ -14572,8 +14583,9 @@ export const refreshStaleStatSheets = ({ reason = "after a time skip" } = {}) =>
           prior: previous?.continuity,
           current: evidence,
         });
-        fresh = decision.regenerate ? Math.max(1, evidence.newEventCount) : 0;
-        looked.set(name, { previous, evidence });
+        const assessment = buildCustomStatsAssessment({ previous, definition, decision, fundingMode: projectFundingMode(world) });
+        fresh = assessment.needsStats ? Math.max(1, evidence.newEventCount) : 0;
+        looked.set(name, { previous, evidence, assessment });
       } else {
         if (!isCompleteCountryStatSheet(previous)) continue;
         const economic = buildTargetEconomicEvidence({ bundle, statCode: name, previous, normalizedWorld: world });
@@ -14607,14 +14619,15 @@ export const refreshStaleStatSheets = ({ reason = "after a time skip" } = {}) =>
       indices: definition.custom ? "" : describeStatIndexRows(rows),
       indexKeys: rows.map((row) => row?.key),
       countries: names.map((name) => {
-        const { previous, economic, evidence } = looked.get(name);
+        const { previous, economic, evidence, assessment } = looked.get(name);
         return {
           name,
           since: normalizeString(previous?.continuity?.assessedDate),
           values: definition.custom
             ? normalizeCustomStatValues(previous?.customStats, definition, { partial: true })
             : compactStatSheet(finalizeCountryStatSheet(previous), rows),
-          backend: definition.custom ? statsBackendOf(previous) : null,
+          backend: definition.custom ? assessment.previousBackend : null,
+          ...(assessment ? { assessment } : {}),
           evidence: describeStatsRefreshEvidence(definition.custom ? evidence.freshEvents : economic.freshEvents),
         };
       }),
@@ -14635,48 +14648,34 @@ export const refreshStaleStatSheets = ({ reason = "after a time skip" } = {}) =>
       // A skip that landed meanwhile wrote a world this answer never saw: it
       // is let go, and the refresh is due again on its own schedule.
       const latest = await readGameStateBundle({ force: true });
-      if (Math.max(0, Math.trunc(Number(latest.game?.round) || 0)) !== round) return null;
+      if (Math.max(0, Math.trunc(Number(latest.game?.round) || 0)) !== round
+          || normalizeString(latest.game?.gameDate || latest.game?.startDate) !== currentDate) return null;
       const latestWorld = normalizeWorldState(latest.world);
       for (const { name, update } of read) {
-        const { previous, economic, evidence } = looked.get(name);
+        const { previous, economic, evidence, assessment } = looked.get(name);
         // A sheet refreshed meanwhile (its own Refresh) stands.
         const now = normalizeCountryStatSheet(latestWorld.countryStats?.[name]);
-        if (JSON.stringify(now?.continuity ?? null) !== JSON.stringify(previous?.continuity ?? null)) continue;
+        if (JSON.stringify(now ?? null) !== JSON.stringify(previous ?? null)) continue;
         let sheet = null;
         let continuity = null;
+        let assessmentPatch;
         if (definition.custom) {
-          // A refresh may encounter a complete scenario-owned sheet with no
-          // hidden native GDP yet. Do not accept an uncalibrated new GDP from a
-          // cheap background provider while keeping its unrelated custom
-          // changes: that would split the two canonical layers immediately.
-          // A GDP which ALREADY exists is campaign canon, not a first reading
-          // to be retroactively re-scaled by these checks.
-          const firstBackendError = initialHiddenBackendUpdateError(
-            update?.[STATS_BACKEND_FIELD],
-            now,
-            {
-              authoritativePopulation: currentDate === normalizeString(latest.game?.startDate)
-                ? populationFigureOf(latestWorld.polityOverrides?.[name])
-                : null,
-              comparableBackends: Object.entries(latestWorld.countryStats || {})
-                .filter(([key]) => key !== name)
-                .map(([, sheet]) => statsBackendOf(sheet))
-                .filter(Boolean),
-            },
-          );
-          if (firstBackendError) {
-            logDebugEvent("turn", `Background Stats refresh for ${name} withheld an invalid initial hidden backend: ${firstBackendError}`);
+          if (customStatEvidenceOf({ bundle: latest, world: latestWorld, statCode: name, previous: now, currentDate }).fingerprint !== evidence.fingerprint) continue;
+          const candidate = { ...update };
+          delete candidate.country;
+          delete candidate.name;
+          const reading = readCustomStatsAssessment(candidate, assessment, definition, {
+            authoritativePopulation: currentDate === normalizeString(latest.game?.startDate) ? populationFigureOf(latestWorld.polityOverrides?.[name]) : null,
+            comparableBackends: Object.entries(latestWorld.countryStats || {}).filter(([key]) => key !== name).map(([, value]) => statsBackendOf(value)).filter(Boolean),
+          });
+          if (reading.error) {
+            logDebugEvent("turn", `Background Stats refresh for ${name} withheld an invalid assessment: ${reading.error}`);
             continue;
           }
-          const values = normalizeCustomStatValues(update.customStats, definition, { partial: true });
-          // A refresh is a PATCH ("only figures that changed"), not a new
-          // four-field baseline. Without partial:true, a GDP-only update is
-          // silently dropped by readStatsBackend's full-backend rule.
-          const backend = statsBackendPatch(update[STATS_BACKEND_FIELD], { partial: true });
-          if (!Object.keys(values).length && !Object.keys(backend).length) continue;
           continuity = { assessedDate: currentDate, assessedRound: round, customStatFingerprint: evidence.fingerprint, customStatEvidenceIds: evidence.evidenceIds };
-          sheet = mergeCountryStatPatch(previous, { ...(Object.keys(values).length ? { customStats: values } : {}), ...backend }, { continuity });
-          if (!isCompleteCustomCountryStatSheet(sheet, keys)) continue;
+          assessmentPatch = reading.patch;
+          sheet = mergeCountryStatPatch(previous, assessmentPatch, { continuity });
+          if (!isCompleteCustomCountryStatSheet(sheet, keys) || !hasConflictStatsBackend(sheet, projectFundingMode(latestWorld))) continue;
         } else {
           const patch = statsRefreshPatch(update, rows);
           if (!patch) continue;
@@ -14698,6 +14697,7 @@ export const refreshStaleStatSheets = ({ reason = "after a time skip" } = {}) =>
           date: currentDate,
           round,
           replaceComponents: !definition.custom,
+          ...(definition.custom ? { assessmentPatch, expectedPrevious: previous ?? null } : {}),
           source: "stats-refresh",
           inEntry,
           fence,
@@ -14863,21 +14863,28 @@ const announceStatSheet = (country, sheet, source) => {
   if (typeof window === "undefined") return;
   window.dispatchEvent(new CustomEvent("oh:country-stats-updated", { detail: { country, sheet, source } }));
 };
-const persistStatSheet = async ({ code, sheet, continuity, date, round, signal = null, replaceComponents = false, source = "country-stats", inEntry = false, fence = null } = {}) => {
+const persistStatSheet = async ({ code, sheet, assessmentPatch, expectedPrevious, continuity, date, round, signal = null, replaceComponents = false, source = "country-stats", inEntry = false, fence = null } = {}) => {
+  // A scoped assessment is a patch, not a replacement numerical baseline.
+  const scoped = assessmentPatch !== undefined;
+  const write = scoped ? assessmentPatch : sheet;
   if (!inEntry) try {
-    const persisted = await persistCountryStatsBackground({ code, sheet, continuity, date, round, signal });
+    const persisted = await persistCountryStatsBackground({ code, sheet: write, replaceComponents: !scoped, expectedPrevious, continuity, date, round, signal });
+    if (persisted?.staleAssessment) throw Object.assign(new Error("The campaign statistics changed while the assessment was running."), { staleAssessment: true });
     if (persisted?.sheet && typeof persisted.sheet === "object") {
       await primeCountryStatsWorkerCommit({ country: code, sheet: persisted.sheet, historySeries: persisted.historySeries });
       announceStatSheet(code, persisted.sheet, `${source}-worker-persist`);
       return persisted.sheet;
     }
   } catch (workerPersistError) {
-    if (signal?.aborted || workerPersistError?.name === "AbortError") throw workerPersistError;
+    if (signal?.aborted || workerPersistError?.name === "AbortError" || workerPersistError?.staleAssessment) throw workerPersistError;
     console.warn("[OH PERF] Country Stats worker persistence failed; using main-thread canonical fallback.", workerPersistError);
   }
   let nextSheet = null;
   await mutateWorldState((world) => {
-    nextSheet = applyCountryStatPatchToWorld(world, code, sheet, { ...(replaceComponents ? { replaceComponents: true } : {}), continuity });
+    if (expectedPrevious !== undefined && JSON.stringify(normalizeCountryStatSheet(world.countryStats?.[code]) ?? null) !== JSON.stringify(expectedPrevious)) {
+      throw new Error("The campaign statistics changed while the assessment was running. No stale figures were written.");
+    }
+    nextSheet = applyCountryStatPatchToWorld(world, code, write, { ...(replaceComponents && !scoped ? { replaceComponents: true } : {}), continuity });
     world.countryStatsHistory = appendCountryStatHistorySample(world.countryStatsHistory, code, nextSheet, { date, round });
     return world;
   }, { emitEvents: false, fence });
@@ -14961,10 +14968,9 @@ const generateScenarioCustomStatSheet = async ({
     requiredKeys,
     prior: previous?.continuity,
     current: evidence,
-    // A native-only custom layout still needs one initial canonical backend,
-    // but may not repeatedly reroll it merely because no custom keys exist.
-    hardAudit: forceReassess || (!requiredKeys.length && !hasStatsBackend(previous)),
+    hardAudit: forceReassess,
   });
+  const assessment = buildCustomStatsAssessment({ previous, definition, decision, fundingMode: projectFundingMode(worldAtStart) });
   const continuity = {
     assessedDate: currentDate,
     assessedRound: currentRound,
@@ -14972,7 +14978,7 @@ const generateScenarioCustomStatSheet = async ({
     customStatEvidenceIds: evidence.evidenceIds,
   };
 
-  if (!decision.regenerate && !rateIntelligence) {
+  if (!assessment.needsStats && !rateIntelligence) {
     // Existing saves have no custom fingerprint. Seal the current evidence
     // without silently revisiting three years of already-assessed history.
     if (decision.migrate && statCode) {
@@ -14991,35 +14997,23 @@ const generateScenarioCustomStatSheet = async ({
     requiredKeys: ["date", "playerPolity", "language", "simulationRules", "worldSummary", "recentEvents"],
   });
 
-  // Baseline coherence is checked in the existing tool retry path BEFORE
-  // persistence. A previously assessed canonical backend is never revalued
-  // merely because a new model proposes another currency or magnitude.
-  const initialBackendAssessment = !hasStatsBackend(previous) && decision.regenerate;
+  // The native plan is the same for tool shape, retry validation, and merge.
   const startDate = normalizeString(bundle?.game?.startDate);
-  const authoredStartPopulation = initialBackendAssessment && startDate && currentDate === startDate
-    ? populationFigureOf(worldAtStart?.polityOverrides?.[statCode])
-    : 0;
-  const comparisonBackends = initialBackendAssessment
-    ? Object.entries(worldAtStart?.countryStats || {})
-      .filter(([key]) => key !== statCode)
-      .map(([, value]) => statsBackendOf(value))
-      .filter(Boolean)
-    : [];
+  const assessmentOptions = {
+    authoritativePopulation: startDate && currentDate === startDate ? populationFigureOf(worldAtStart?.polityOverrides?.[statCode]) : null,
+    comparableBackends: Object.entries(worldAtStart?.countryStats || {})
+      .filter(([key]) => key !== statCode).map(([, value]) => statsBackendOf(value)).filter(Boolean),
+    allowIntelligence: rateIntelligence,
+  };
   const { payload } = await runJsonTask("countryStatSheet", {
     lookups: buildTaskLookups(bundle),
     signal,
-    validatePayload: initialBackendAssessment
-      ? (candidate) => initialStatsBackendCalibrationError(candidate?.[STATS_BACKEND_FIELD], {
-          authoritativePopulation: authoredStartPopulation,
-          comparableBackends: comparisonBackends,
-        })
-      : null,
     ...(requestKind ? { requestKind } : {}),
     ...(agentKind ? { agentKind } : {}),
     ...(budget ? { budget, spender: "stats" } : {}),
     ...(typeof onRequest === "function" ? { onRequest } : {}),
     userMessage: [
-      `Compile the complete scenario-defined National Stats sheet for ${target}${statCode ? ` (canonical polity ${statCode})` : ""}.`,
+      `Assess the authorized scenario-defined National Stats fields for ${target}${statCode ? ` (canonical polity ${statCode})` : ""}.`,
       normalizeString(bundle?.world?.simulationRules) ? `ERA & WORLD RULES:
 ${normalizeString(bundle.world.simulationRules).slice(0, 1800)}` : "",
       `TARGET DOSSIER:
@@ -15028,42 +15022,44 @@ ${dossier || "(nothing recorded)"}`,
         ? `PREVIOUS PERSISTENT CUSTOM STATS (campaign canon; preserve continuity unless supplied events justify change):
 ${JSON.stringify(previousValues)}`
         : "No previous custom Stats baseline exists; establish scenario-appropriate initial values from the supplied canon.",
-      decision.regenerate && Object.keys(previousValues).length
+      decision.regenerate && (Object.keys(previousValues).length || Object.keys(assessment.previousBackend).length)
         ? `NEW EVIDENCE SINCE THE LAST ASSESSMENT:
 ${describeFreshCustomStatEvidence(evidence.freshEvents)}
 
 Reassess existing values only as a response to newly changed canonical evidence. Historical crises already incorporated in the previous sheet are NOT new events. Preserve any index for which no relevant new evidence justifies a difference. Changes can be positive or negative; do not assume ongoing decline.`
         : "",
-      // The layer under the scenario's own sheet (runtime/statsBackend.js).
-      statsBackendInstruction(statsBackendOf(previous)),
+      "PREVIOUS NATIVE BACKEND: " + JSON.stringify(assessment.previousBackend),
+      describeCustomStatsAssessment(assessment),
       treasuryFiscalContext(worldAtStart, bundle.game, { target: statCode || target, shared: inSharedGame() || hostingSharedGame() }),
       rateIntelligence ? intelligenceRatingInstruction(target, currentDate) : "",
     ].filter(Boolean).join("\n\n"),
-    variables: rateIntelligence ? { ...variables, statsRateIntelligence: true } : variables,
+    variables: { ...variables, statsCustomAssessment: assessment, statsCustomAssessmentOptions: assessmentOptions, ...(rateIntelligence ? { statsRateIntelligence: true } : {}) },
   });
   if (rateIntelligence) onIntelligenceRating?.(payload?.[INTELLIGENCE_RATING_FIELD] ?? null);
 
   throwIfAborted(signal);
-  // An intelligence-rating-only request has no permission to reassess a
-  // previously complete scenario sheet. Never accept incidental numeric drift.
-  const customStats = decision.regenerate
-    ? normalizeCustomStatValues(payload?.customStats, definition)
-    : previousValues;
-  const missing = requiredKeys.filter((key) => !Object.prototype.hasOwnProperty.call(customStats, key));
-  if (missing.length) {
-    throw new Error(`Scenario Stats generation omitted required value(s): ${missing.join(", ")}.`);
+  const reading = readCustomStatsAssessment(payload, assessment, definition, assessmentOptions);
+  if (reading.error) throw new Error(reading.error);
+  // Rating-only calls never touch Stats continuity or numeric state.
+  if (!assessment.needsStats) return previous;
+  const sheet = mergeCountryStatPatch(previous, reading.patch, { continuity });
+  if (!isCompleteCustomCountryStatSheet(sheet, requiredKeys) || !hasConflictStatsBackend(sheet, projectFundingMode(worldAtStart))) {
+    throw new Error("The authorized Stats assessment did not complete the required baseline.");
   }
-
-  // (A backend the answer left out, or wrote unusably, leaves the one the sheet had.)
-  const sheet = mergeCountryStatPatch(previous, {
-    customStats,
-    ...(decision.regenerate ? statsBackendPatch(payload?.[STATS_BACKEND_FIELD]) : {}),
-  }, { continuity });
 
   if (!statCode || !sheet) return sheet;
   if (commit) return commit({ code: statCode, sheet, continuity });
 
-  return statsWrite(campaign, signal, { inOrder: "stat-sheet" }, ({ inEntry, fence }) => persistStatSheet({ code: statCode, sheet, continuity, date: currentDate, round: currentRound, signal, source: "scenario-custom-stats", inEntry, fence }));
+  return statsWrite(campaign, signal, { inOrder: "stat-sheet" }, async ({ inEntry, fence }) => {
+    const live = await readGameStateBundle({ force: true });
+    if (normalizeString(live.game?.gameDate || live.game?.startDate) !== currentDate
+        || Math.max(0, Math.trunc(Number(live.game?.round) || 0)) !== currentRound
+        || JSON.stringify(normalizeCountryStatSheet(live.world?.countryStats?.[statCode]) ?? null) !== JSON.stringify(previous ?? null)
+        || customStatEvidenceOf({ bundle: live, world: live.world, statCode, previous, currentDate }).fingerprint !== evidence.fingerprint) {
+      throw new Error("The campaign statistics changed while the assessment was running. No stale figures were written.");
+    }
+    return persistStatSheet({ code: statCode, sheet, assessmentPatch: reading.patch, expectedPrevious: previous ?? null, continuity, date: currentDate, round: currentRound, signal, source: "scenario-custom-stats", inEntry, fence });
+  });
 };
 
 // Structured national stat sheet for the Stats tab, grounded in the same

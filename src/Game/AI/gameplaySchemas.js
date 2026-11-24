@@ -1,6 +1,6 @@
 import { DEMAND_CHECK_OUTCOMES } from "../../runtime/demandCheck.js";
 import { MAX_SEMANTIC_DAY_ONE_FACTS } from "../../runtime/scenarioPrehistory.js";
-import { STATS_BACKEND_FIELD, STATS_BACKEND_KEYS } from "../../runtime/statsBackend.js";
+import { STATS_BACKEND_BOUNDS, STATS_BACKEND_FIELD, STATS_BACKEND_KEYS } from "../../runtime/statsBackend.js";
 import { BUDGET_BALANCE_DEFINITION, PUBLIC_DEBT_DEFINITION } from "../../runtime/statsDoctrine.js";
 import { EVENT_TAG_ENUM, MAX_EVENT_TAGS } from "../../runtime/eventTags.js";
 import { PROCESS_STORYLINE_KINDS, STORYLINE_KINDS } from "../../runtime/storylineKinds.js";
@@ -4589,7 +4589,7 @@ const looksLikeStatsUpdateSchema = (schema) => Boolean(
 // schema. They expose only generic numeric values defined by the scenario, so a
 // medieval/custom setting is not forced to generate GDP, unemployment, debt, or
 // any other modern field merely because those exist in the stock UI.
-export const getGameplayToolForCustomStatSheet = (taskKey, rows, { custom = false } = {}) => {
+export const getGameplayToolForCustomStatSheet = (taskKey, rows, { custom = false, assessment = null } = {}) => {
   const tool = getGameplayTool(taskKey);
   if (!tool || !custom || !Array.isArray(rows)) return tool;
 
@@ -4597,6 +4597,30 @@ export const getGameplayToolForCustomStatSheet = (taskKey, rows, { custom = fals
   // property, including when a caller accidentally supplies the full layout.
   const properties = customStatsProperties(rows.filter((row) => !row.nativeMetric));
   const keys = Object.keys(properties);
+
+  if (taskKey === "countryStatSheet" && assessment) {
+    const select = (source, allowed) => Object.fromEntries(Object.entries(source).filter(([key]) => allowed.includes(key)));
+    const customProperties = select(properties, assessment.customKeys);
+    const backendProperties = Object.fromEntries(Object.entries(select(STATS_BACKEND_SCHEMA.properties, assessment.backendKeys)).map(([key, schema]) => {
+      const [minimum, maximum] = STATS_BACKEND_BOUNDS[key];
+      return [key, { ...schema, minimum, maximum }];
+    }));
+    const fields = {};
+    const required = [];
+    const field = (key, properties, requiredKeys, description) => {
+      if (!Object.keys(properties).length) return;
+      const needed = requiredKeys.filter((name) => Object.hasOwn(properties, name));
+      fields[key] = { type: "object", description, properties, required: needed, additionalProperties: false };
+      if (needed.length) required.push(key);
+    };
+    field("customStats", customProperties, assessment.requiredCustomKeys, "Only authorized independent values: fill required missing readings; otherwise changed values only.");
+    field(STATS_BACKEND_FIELD, backendProperties, assessment.requiredBackendKeys, "Only authorized native backend fields. Required fields complete an absent baseline; optional fields are supported changes, never a second independent ledger.");
+    return {
+      ...tool,
+      description: "Submit the authorized scenario Stats assessment patch. Preserve every omitted canonical reading.",
+      schema: { type: "object", properties: fields, required, additionalProperties: false },
+    };
+  }
 
   if (taskKey === "countryStatSheet") {
     return {

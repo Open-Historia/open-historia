@@ -85,8 +85,11 @@ test("P1D: GDP-only background refresh uses the existing partial transaction wri
   assert.deepEqual(statsBackendPatch(singleField, { partial: true }), { economy: { gdp: 30_000_000_000 } });
   const source = readFileSync(new URL("./gameplay.js", import.meta.url), "utf8");
   const refresh = source.slice(source.indexOf("export const refreshStaleStatSheets ="), source.indexOf("export const assessPoliticalLandscape ="));
-  assert.match(refresh, /const backend = statsBackendPatch\(update\[STATS_BACKEND_FIELD\], \{ partial: true \}\)/,
-    "the refresh must apply GDP-only changes instead of silently dropping them");
-  assert.match(refresh, /const firstBackendError = initialHiddenBackendUpdateError\(/,
-    "new GDP without an existing backend must still pass P1C first-reading checks");
+  assert.match(refresh, /const reading = readCustomStatsAssessment\(candidate, assessment, definition,/,
+    "the refresh must apply the same scoped patch validator as manual reading");
+  assert.match(refresh, /if \(reading\.error\) \{[\s\S]*?continue;/);
+  assert.match(refresh, /assessmentPatch = reading\.patch/);
+  const assessment = readFileSync(new URL("./customStatsAssessment.js", import.meta.url), "utf8");
+  assert.match(assessment, /initialStatsBackendCalibrationError\(/);
+  assert.match(assessment, /statsBackendPatch\(changedBackend, \{ partial: true \}\)/);
 });

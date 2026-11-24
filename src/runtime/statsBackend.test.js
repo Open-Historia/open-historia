@@ -72,11 +72,13 @@ test("a scenario's own sheet is asked for WITH its backend, in the same request"
   assert.match(statsBackendInstruction({ population: 5200000, gdp: 3e9 }), /Its backend as it stands \(campaign canon; move it only by what has happened since\): \{"population":5200000,"gdp":3000000000\}$/);
 
   const turn = read("../Game/AI/gameplay.js");
-  assert.ok(turn.includes("      statsBackendInstruction(statsBackendOf(previous)),"));
-  // Fresh assessments still write the numeric backend together with scenario
-  // values. A continuity-only refresh must NOT rewrite a settled backend.
-  assert.match(turn, /const sheet = mergeCountryStatPatch\(previous, \{\s*customStats,\s*\.\.\.\(decision\.regenerate \? statsBackendPatch\(payload\?\.\[STATS_BACKEND_FIELD\]\) : \{\}\),\s*\}, \{ continuity \}\);/);
-  assert.match(turn, /decision\.regenerate\s*\? normalizeCustomStatValues\(payload\?\.customStats, definition\)\s*:\s*previousValues/);
+  // Both layers use a single scoped tool, with independently validated patch
+  // authority. A rating-only read cannot rewrite an established baseline.
+  assert.match(turn, /describeCustomStatsAssessment\(assessment\)/);
+  assert.match(turn, /const reading = readCustomStatsAssessment\(payload, assessment, definition, assessmentOptions\)/);
+  assert.match(turn, /if \(!assessment\.needsStats\) return previous;/);
+  assert.match(turn, /const sheet = mergeCountryStatPatch\(previous, reading\.patch, \{ continuity \}\)/);
+  assert.match(turn, /assessmentPatch: reading\.patch, expectedPrevious: previous \?\? null/);
   // (The periodic refresh of a scenario's own sheets moved it too, until that refresh went, 2026-11-07.)
   assert.equal(turn.includes("refreshTrackedCustomStatsIfDue"), false);
 });
@@ -140,7 +142,7 @@ test("it is asked after a turn, when a scenario's fronts are built, and when a r
   assert.ok(turn.includes("    if (written) requestConflictSheets({ ...world, battlefields: built.battlefields }, bundle.game);"), "when a scenario's fronts are built");
   assert.ok(turn.includes("    if (ask && attacked.length > 0) requestConflictSheets(world, game, attacked);"), "when a route is drawn into a country");
   // A sheet wanted for the war is one with a backend: a scenario's own sheet written before it kept one is written again.
-  assert.ok(turn.includes("if (complete && (!needBackend || hasStatsBackend(persisted))) return persisted;"));
+  assert.ok(turn.includes("if (complete && (!needBackend || hasConflictStatsBackend(persisted, projectFundingMode(world)))) return persisted;"));
   // (The player's own country, tracked from the first skip, was asked for the same, until tracking went, 2026-11-07.)
   assert.equal(turn.includes('reason: "historical tracking"'), false);
 });
