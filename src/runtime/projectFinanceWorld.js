@@ -1,7 +1,8 @@
 /*! Open Historia - native Project Finance world and debt ownership. AGPL-3.0-or-later. */
 import { appendProjectFinanceCommand, normalizeProjectFinance, projectFinanceSnapshot } from "./projectFinance.js";
 import { mergeCountryStatPatch } from "./countryStats.js";
-import { addGameDays, compareGameDates, normalizeGameDate } from "./gameDates.js";
+import { addGameDays, compareGameDates } from "./gameDates.js";
+import { findExactGovernmentSource } from "./recordedGovernmentSource.js";
 import { buildOwnerAliasMap, createOwnerResolver, toCountryName } from "./ownerNames.js";
 import { projectFundingMode, projectOwnerOf } from "./projectEngine.js";
 import { isBelief, isProjectOpen } from "./projects.js";
@@ -266,25 +267,7 @@ export const financeReviewStamp = (world, game) => {
   };
 };
 
-export const financeSourceText = (event) => JSON.stringify([event?.id, event?.date, event?.title, event?.description]);
-
-export const eligibleFinanceSource = (event, actor, resolve = (value) => value) => Boolean(
-  event?.id
-  && event?.date
-  && typeof event.description === "string"
-  && event.description.trim()
-  && event.playerRelated
-  && !event.audience?.length
-  && event.kind !== "espionage"
-  && (
-    !event.agency?.principal
-    || [
-      event.agency.principal,
-      event.agency.sovereignPolity,
-      ...(event.agency.sovereignActors ?? []).map((row) => row.polity),
-    ].some((name) => name && resolve(name) === actor)
-  ),
-);
+export { governmentSourceText as financeSourceText, eligibleGovernmentSource as eligibleFinanceSource } from "./recordedGovernmentSource.js";
 
 const requireOwnedPaidProject = (world, projectId, actor) => {
   const rows = (world.projects ?? []).filter(
@@ -296,18 +279,9 @@ const requireOwnedPaidProject = (world, projectId, actor) => {
   return rows[0];
 };
 
-const requireExactSource = ({ events, sourceId, expectedSource, currentDate, actor, resolve }) => {
-  const matches = events.filter((event) => event.id === sourceId);
-  const event = matches[0];
-  if (
-    matches.length !== 1
-    || !eligibleFinanceSource(event, actor, resolve)
-    || financeSourceText(event) !== expectedSource
-    || normalizeGameDate(event.date) !== event.date
-    || compareGameDates(event.date, currentDate) > 0
-  ) {
-    fail("source event is unavailable, changed or not a recorded event of your government");
-  }
+const requireExactSource = (input) => {
+  const event = findExactGovernmentSource(input);
+  if (!event) fail("source event is unavailable, changed or not a recorded event of your government");
   return event;
 };
 
