@@ -193,9 +193,12 @@ import {
   COST_SHARE_OF_BUDGET_MOST,
   DURATION_LEAST,
   DURATION_MOST,
-  boundPlanForOwner,
+  acceptProjectPlanInWorld,
+  PROJECT_BENEFIT_VERSION,
   describeOutcomes,
-  normalizeProjectPlan,
+  projectStatTargetIssue,
+  describeProjectStatTargets,
+  projectOpsContainPlan,
   ownerMeans,
   projectFundingMode,
   sheetOf,
@@ -7737,6 +7740,7 @@ export const validateGeneratedWorldChanges = async (candidate, world, {
   // Game Master, whose word is the administrator's.
   worldProjects = false,
   players = null,
+  loadProjectStatDefinition = null,
   // Final-attempt-only bounded AI bridge supplied by the timeline jump. It may
   // complete a structured political decision with canonical operations, but the
   // operations still pass native shape/reference/dry-run validation before they
@@ -7760,6 +7764,8 @@ export const validateGeneratedWorldChanges = async (candidate, world, {
         impacts: candidate?.impacts,
         path: "$.impacts",
       }];
+  const projectStatDefinition = loadProjectStatDefinition && containers.some(({ impacts }) => projectOpsContainPlan(impacts?.projectOps))
+    ? await loadProjectStatDefinition() : null;
   const titleAt = (path) => normalizeString(containers.find((container) => container.path === path)?.event?.title);
   // `key` and `params`: the player's sentence (runtime/receiptPlayerNotes.js).
   const drop = (path, text, key, params = {}) => {
@@ -8287,6 +8293,30 @@ export const validateGeneratedWorldChanges = async (candidate, world, {
         continue;
       }
 
+      const proposedPlan = op === "create" ? (operation.project ?? operation)?.plan
+        : op === "update" ? (operation.patch ?? operation.project ?? operation)?.plan : null;
+      let targetIssue = proposedPlan && projectStatTargetIssue(proposedPlan, projectStatDefinition);
+      if (!targetIssue && proposedPlan?.benefitVersion === PROJECT_BENEFIT_VERSION) {
+        const source = operation.project ?? operation;
+        const index = findProjectIndexForOp(boardForOps, {
+          projectId: normalizeString(operation.projectId || source.id),
+          name: normalizeString(source.name || operation.name || (typeof operation.project === "string" ? operation.project : "")),
+        }, op === "create" ? { owner: normalizeString(source.ownerCode) } : {});
+        const existing = boardForOps[index];
+        if (!existing || existing.status === "planning") {
+          const owner = existing?.ownerCode || normalizeString(source.ownerCode);
+          try {
+            acceptProjectPlanInWorld(proposedPlan, world, owner, projectStatDefinition);
+          } catch (error) {
+            targetIssue = normalizeString(error?.message || error);
+          }
+        }
+      }
+      if (targetIssue) {
+        if (strictOps) return `${operationPath}: ${targetIssue}`;
+        drop(path, `A Project plan was refused: ${targetIssue}`, "malformedOne");
+        continue;
+      }
       if (op === "create") {
         const project = operation.project ?? operation;
         const projectName = normalizeString(project?.name);
@@ -9441,6 +9471,7 @@ const applySimulationResult = async ({
     colors: baseColors,
     events: freshEvents,
     regionCatalog: statsRegionCatalog,
+    statDefinition: freshEvents.some(event => projectOpsContainPlan(event?.impacts?.projectOps)) ? await loadStatSheetDefinition() : null,
     recordDatedStatEffects: ["jump", "auto"].includes(result.mode) && !inSharedGame() && !hostingSharedGame(),
     // Give every unit op a travel budget of the days between the previous event
     // and its own, so a move op advances a formation as far as it could actually
@@ -10107,6 +10138,7 @@ const applySimulationResult = async ({
         colors: nextColors,
         carriers,
         regionCatalog: statsRegionCatalog,
+        statDefinition: carriers.some(carrier => projectOpsContainPlan(carrier.ops)) ? await loadStatSheetDefinition() : null,
         visibleEvents: freshEvents,
         hiddenEvents: boardHiddenEvents,
         provisionalIndexes,
@@ -12041,7 +12073,7 @@ const runWorldBreadthRepair = async ({
     const worldChangeError = await validateGeneratedWorldChanges(
       parsed,
       bundle?.world,
-      { strictTransfers: false, playerCountry: bundle?.game?.country || "" },
+      { strictTransfers: false, playerCountry: bundle?.game?.country || "", loadProjectStatDefinition: loadStatSheetDefinition },
     );
     if (worldChangeError) throw new Error(worldChangeError);
 
@@ -13241,7 +13273,7 @@ export const generateRostraPosts = async ({ signal } = {}) => {
 // project budget (projectEngine.js), how fast it can work, the figures a plan
 // may move (as their stat paths, with their values now), and the unit types it
 // knows of.
-const projectMeansText = (world, owner) => {
+const projectMeansText = (world, owner, statDefinition) => {
   const sheet = sheetOf(world, owner) ?? {};
   const means = ownerMeans(world, owner, world.projects, owner);
   const lines = [`${owner}.`];
@@ -13263,7 +13295,12 @@ const projectMeansText = (world, owner) => {
   for (const key of ["gdpGrowth", "inflation", "unemployment", "budgetBalance", "publicDebt"]) {
     if (Number.isFinite(Number(sheet?.economy?.[key]))) figures.push(`economy.${key} ${sheet.economy[key]}`);
   }
-  for (const [key, value] of Object.entries(sheet?.customStats ?? {})) figures.push(`customStats.${key} ${value}`);
+  const independent = statDefinition?.custom ? new Set(statDefinition.sections.flatMap(section => section.stats.filter(row => !row.nativeMetric).map(row => row.key))) : null;
+  for (const [key, value] of Object.entries(sheet?.customStats ?? {})) {
+    if (!independent || independent.has(key)) figures.push(`customStats.${key} ${value}`);
+  }
+  const targets = describeProjectStatTargets(statDefinition);
+  if (targets) lines.push(`Scenario Project metric targets: ${targets}. Native bindings are one canonical source, not additional custom effects.`);
   lines.push(figures.length ? `Its figures now: ${figures.join(", ")}.` : "Its sheet has no figures yet: a stat effect on it changes nothing.");
   const types = normalizeArray(world.unitTypes).map((type) => normalizeString(type?.name)).filter(Boolean);
   if (types.length) lines.push(`Unit types this world has: ${types.join(", ")}.`);
@@ -13276,7 +13313,7 @@ const PROJECT_PLAN_RULES = [
   "milestones: two to five checkpoints on the way, each at the share of the work (atProgress, 1-99) when it is reached.",
   "effects: what it does to the world, once, when done. Set ongoing true for a programme that runs on once set up (a standing patrol, an intelligence service, a subsidy), and give it yields: small stat or relation changes it makes every month it is paid for.",
   PROJECT_EFFECTS_RULE,
-  "Be honest: a grand project takes years and money, and a plan that promises too much is capped by the engine anyway. Never plan an internal act the government simply decides (a rename, a flag, a reshuffle): plan the effort, not a decree.",
+  "New plans use the size-priced benefit contract. Propose plausible outcomes; the engine sets minimum time and cost from their magnitude. Do not promise a statistical benefit without an assessed target baseline. Never plan an internal act the government simply decides (a rename, a flag, a reshuffle): plan the effort, not a decree.",
 ].join("\n");
 
 // A player-requested draft using the configured Stats model, but never the
@@ -13300,6 +13337,7 @@ export const planProject = async ({ name = "", goal = "", signal = null } = {}) 
   const bundle = await readGameStateBundle({ force: true });
   const world = normalizeWorldState(bundle.world);
   const owner = projectsHost(bundle.game);
+  const statDefinition = await loadStatSheetDefinition();
   const variables = await buildTemplateVariables(bundle, { taskKey: "projectPlan" });
   const { payload } = await runJsonTask("projectPlan", {
     signal,
@@ -13307,12 +13345,21 @@ export const planProject = async ({ name = "", goal = "", signal = null } = {}) 
     variables: {
       ...variables,
       projectPlanRules: PROJECT_PLAN_RULES,
-      projectMeans: projectMeansText(world, owner),
+      projectMeans: projectMeansText(world, owner, statDefinition),
       projectsSummary: buildProjectsSummaryText(world, bundle.game, { compact: true }),
     },
-    validatePayload: (candidate) => (normalizeProjectPlan(candidate) ? "" : "durationDays and monthlyCost are required."),
+    validatePayload: (candidate) => {
+      const targetIssue = projectStatTargetIssue(candidate, statDefinition);
+      if (targetIssue) return targetIssue;
+      try {
+        return acceptProjectPlanInWorld({ ...candidate, benefitVersion: PROJECT_BENEFIT_VERSION }, world, owner, statDefinition)
+          ? "" : "durationDays and monthlyCost are required.";
+      } catch (error) {
+        return normalizeString(error?.message || error);
+      }
+    },
   });
-  const plan = boundPlanForOwner(payload, sheetOf(world, owner), { sheetFor: (country) => sheetOf(world, country) });
+  const plan = acceptProjectPlanInWorld({ ...payload, benefitVersion: PROJECT_BENEFIT_VERSION }, world, owner, statDefinition);
   if (!plan) throw new Error("The plan came back without its days and its cost.");
   const focus = payload?.focus && Number.isFinite(Number(payload.focus.lng)) && Number.isFinite(Number(payload.focus.lat))
     ? { lng: Number(payload.focus.lng), lat: Number(payload.focus.lat) }
@@ -18435,6 +18482,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
             playerCountry: bundle.game.country,
             worldProjects: true,
             players: humanCountriesOf(bundle.game),
+            loadProjectStatDefinition: loadStatSheetDefinition,
             politicalClaimContext,
             politicalClaimRepair: finalAttempt && Number(attempt) >= 2 && politicalClaimContext.mode === "structured"
               ? async ({ candidate: repairCandidate, world: repairWorld, claimContext, validationError, validationFailure }) => {
@@ -20516,6 +20564,7 @@ const validateGameMasterPreviewPayload = async (candidate, {
     resolvedRegionIdsOnly,
     playerCountry: game?.country || "",
     institutionLifecycleAuthority: "admin",
+    loadProjectStatDefinition: loadStatSheetDefinition,
     territoryNotes,
   });
   if (worldChangeError) return worldChangeError;
@@ -21105,6 +21154,7 @@ export const applyGameMasterPreview = async (preview, { fence = null } = {}) => 
     const impactMerge = applyEventImpactsToWorld({
       colors,
       events,
+      statDefinition: events.some(event => projectOpsContainPlan(event?.impacts?.projectOps)) ? await loadStatSheetDefinition() : null,
       round: bundle.game.round || 0,
       world: liveWorld,
     });

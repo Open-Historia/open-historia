@@ -92,7 +92,7 @@ test("a minister's authorized group Project uses the same native world mutation 
   let world = { projects: [] };
   const run = () => route(text, {
     mutateWorldState: async (mutator) => {
-      const updated = mutator(world);
+      const updated = await mutator(world);
       if (updated) { world = updated; mutations++; }
     },
     applyProjectOpsToWorld: ({ world: previous }) => ({

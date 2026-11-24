@@ -22,6 +22,7 @@ import { describeReplyProblems, extractFencedJson, looksLikeProjectOps } from ".
 import { reviewAdvisorActionProposals, advisorActionCardState, mergeAdvisorActionReceiptIntoView } from "./advisorActionReview.js";
 import { approveAdvisorAction, cancelApprovedAdvisorAction } from "./advisorActionApproval.js";
 import { applyAdvisorProjectProposal, canAdvisorApplyProjectOps } from "./advisorProjectRouting.js";
+import { loadStatSheetDefinition } from "../../runtime/statsSheet.js";
 import { draftIdOf, sentLetterDate, splitAtBlockquotes } from "./advisorDrafts.js";
 import { repeatedOrder } from "../AI/playerFocus.js";
 import { institutionDraftButtonLabel } from "./advisorInstitutionDrafts.js";
@@ -1564,7 +1565,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
                             : await prepareAdvisorGroupMemberReply({
                                 ...record, replyId, recipient: currentRecipient,
                                 allowedUnitTypes: Array.isArray(moment.world?.allowedUnitTypes) ? moment.world.allowedUnitTypes : null,
-                                gameDate, round: gameRound, mutateWorldState, applyProjectOpsToWorld,
+                                gameDate, round: gameRound, mutateWorldState, applyProjectOpsToWorld, loadStatDefinition: loadStatSheetDefinition,
                                 currentActions: await readJson(JSON_URLS.actions, { force: true }),
                             })),
                         time: askedOn, at: new Date().toISOString(),
@@ -1618,7 +1619,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
                         entries: staged.map((record) => ({
                             speakerId: record.speakerId, proposal: record.projectOps,
                         })),
-                        gameDate, round: gameRound, mutateWorldState, applyProjectOpsToWorld,
+                        gameDate, round: gameRound, mutateWorldState, applyProjectOpsToWorld, loadStatDefinition: loadStatSheetDefinition,
                         onRefused: (speakerId, reason) => refusedBySpeaker.set(speakerId, reason),
                     });
                     const at = new Date().toISOString();
@@ -1713,6 +1714,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
                     round: gameRound,
                     mutateWorldState,
                     applyProjectOpsToWorld,
+                    loadStatDefinition: loadStatSheetDefinition,
                 }).catch((error) => {
                     if (error?.refusedByHost) projectsRefusal = String(error.message || "");
                     else console.error("Failed to apply advisor-proposed projects:", error);

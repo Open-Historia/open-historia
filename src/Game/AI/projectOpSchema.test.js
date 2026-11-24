@@ -226,7 +226,9 @@ test("a skip's board op is the board's own, lean: no yields, no unit type, no co
   const jump = foldJumpTool(GAMEPLAY_TOOLS.jumpForward, { board: true }).schema;
   const op = jump.properties.events.items.properties.impacts.properties.projectOps.items;
   assert.deepEqual(op.properties.op.enum, ["create", "update", "setback", "boost", "cancel", "fail"]);
-  assert.deepEqual(Object.keys(op.properties.plan.properties), ["durationDays", "monthlyCost", "milestones", "effects"]);
+  assert.deepEqual(Object.keys(op.properties.plan.properties), ["benefitVersion", "durationDays", "monthlyCost", "milestones", "effects"]);
+  assert.deepEqual(op.properties.plan.properties.benefitVersion.enum, [2]);
+  assert.equal(op.properties.plan.required.includes("benefitVersion"), false, "legacy transport is still understood");
   assert.deepEqual(op.properties.plan.properties.effects.items.properties.type.enum, ["stat", "relation", "structure", "territory"]);
   for (const absent of ["projectId", "progress", "status", "focus", "approach"]) assert.equal(absent in op.properties, false, absent);
 });

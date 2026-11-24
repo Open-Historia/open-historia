@@ -6,6 +6,7 @@ import {
 } from "../../runtime/advisorThreads.js";
 import { inSharedGame, requestFromHost } from "../../multiplayer/client/sharedGameBridge.js";
 import { PROJECT_OPS_MAX } from "../../multiplayer/game/messages.js";
+import { projectOpsContainPlan } from "../../runtime/projectEngine.js";
 
 // A typed minister contact may author Project operations during a conversation.
 // This is deliberately NOT proof of a political appointment or broader
@@ -46,11 +47,11 @@ const askHostForOps = async (ops, { settle = false } = {}) => {
   }
   return { taken: ops.length, refusal: "" };
 };
-const projectOutcome = ({ world, proposal, gameDate, round, applyProjectOpsToWorld }) => {
+const projectOutcome = ({ world, proposal, gameDate, round, applyProjectOpsToWorld, statDefinition }) => {
   const before = Array.isArray(world.projects) ? world.projects : [];
   const previousById = new Map(before.map((project) => [project.id, project]));
   const { world: nextWorld } = applyProjectOpsToWorld({
-    actor: "ai", date: String(gameDate || ""), ops: proposal, round: Number(round) || 0, world,
+    actor: "ai", date: String(gameDate || ""), ops: proposal, round: Number(round) || 0, world, statDefinition,
   });
   const next = nextWorld.projects;
   const changes = [];
@@ -70,13 +71,14 @@ const projectOutcome = ({ world, proposal, gameDate, round, applyProjectOpsToWor
 // The current world must be transformed while holding the canonical write
 // queue. Never write a snapshot captured before the model response.
 export const applyAdvisorProjectProposal = async ({
-  proposal, gameDate, round, mutateWorldState, applyProjectOpsToWorld,
+  proposal, gameDate, round, mutateWorldState, applyProjectOpsToWorld, loadStatDefinition = null,
 } = {}) => {
   if (!Array.isArray(proposal) || proposal.length === 0) return null;
   let items = [];
   const shared = inSharedGame();
-  await mutateWorldState((world) => {
-    const result = projectOutcome({ world, proposal, gameDate, round, applyProjectOpsToWorld });
+  await mutateWorldState(async (world) => {
+    const statDefinition = loadStatDefinition && projectOpsContainPlan(proposal) ? await loadStatDefinition() : null;
+    const result = projectOutcome({ world, proposal, gameDate, round, applyProjectOpsToWorld, statDefinition });
     items = result.changes;
     return result.changed && !shared ? result.nextWorld : null;
   });
@@ -95,7 +97,7 @@ export const applyAdvisorProjectProposal = async ({
 // `onRefused(speakerId, reason)`, with nothing of theirs reported as applied,
 // and the replies are kept.
 export const applyAdvisorGroupProjectBatch = async ({
-  entries, gameDate, round, mutateWorldState, applyProjectOpsToWorld, onRefused = () => {},
+  entries, gameDate, round, mutateWorldState, applyProjectOpsToWorld, loadStatDefinition = null, onRefused = () => {},
 } = {}) => {
   const pending = (Array.isArray(entries) ? entries : []).filter((entry) =>
     Array.isArray(entry.proposal) && entry.proposal.length > 0);
@@ -103,12 +105,13 @@ export const applyAdvisorGroupProjectBatch = async ({
   const changesBySpeaker = new Map();
   const shared = inSharedGame();
   let anyChange = false;
-  await mutateWorldState((world) => {
+  await mutateWorldState(async (world) => {
+    const statDefinition = loadStatDefinition && pending.some(entry => projectOpsContainPlan(entry.proposal)) ? await loadStatDefinition() : null;
     let staged = world;
     let changed = false;
     for (const entry of pending) {
       const result = projectOutcome({
-        world: staged, proposal: entry.proposal, gameDate, round, applyProjectOpsToWorld,
+        world: staged, proposal: entry.proposal, gameDate, round, applyProjectOpsToWorld, statDefinition,
       });
       changesBySpeaker.set(entry.speakerId, result.changes);
       if (result.changed) { staged = result.nextWorld; changed = true; }

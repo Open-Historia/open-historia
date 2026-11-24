@@ -48,7 +48,7 @@ export const stageAdvisorGroupBatch = (records, { allowedUnitTypes, makeReplyId,
 
 export const prepareAdvisorGroupMemberReply = async ({
   speakerId, recipient, replyId, text, memory = "", allowedUnitTypes,
-  gameDate, round, mutateWorldState, applyProjectOpsToWorld, currentActions,
+  gameDate, round, mutateWorldState, applyProjectOpsToWorld, currentActions, loadStatDefinition = null,
 } = {}) => {
   if (!speakerId || !replyId || !String(text || "").trim()) {
     throw new Error("A group Advisor reply must identify its speaker and message.");
@@ -70,7 +70,7 @@ export const prepareAdvisorGroupMemberReply = async ({
   if (projectsProposal) {
     try {
       projectsSummary = await applyAdvisorProjectProposal({
-        proposal: projectsProposal, gameDate, round, mutateWorldState, applyProjectOpsToWorld,
+        proposal: projectsProposal, gameDate, round, mutateWorldState, applyProjectOpsToWorld, loadStatDefinition,
       });
     } catch (error) {
       projectsFailure = error?.message || String(error);

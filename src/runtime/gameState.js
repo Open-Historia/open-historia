@@ -37,7 +37,8 @@ import {
   OVERRUN_TOTAL_MOST,
   RELATION_BOUNDS,
   STALL_REASONS,
-  boundPlanForOwner,
+  acceptProjectPlanInWorld,
+  assertReviewedProjectPrice,
   boundStatChange,
   isBelief,
   legacyPlanFor,
@@ -6100,7 +6101,7 @@ export const dissolvePolity = (world, code, { heir = "", heirOf = null, date = "
 // not stamped into an entry's activity, which lists timeline events only.
 export const applyEventImpactsToWorld = ({
   colors = {}, events = [], world, motion = null, round = 0, boardOnlyEventIds = [],
-  regionCatalog = null, recordDatedStatEffects = false,
+  regionCatalog = null, recordDatedStatEffects = false, statDefinition = null,
 }) => {
   const boardOnly = new Set(normalizeArray(boardOnlyEventIds).map(normalizeOptionalString).filter(Boolean));
   let nextColors = cloneValue(colors) ?? {};
@@ -6492,7 +6493,7 @@ export const applyEventImpactsToWorld = ({
         nextWorld.projects,
         event.impacts.projectOps.map((op) => resolveProjectOpOwner(op, resolveOwner)),
         // A plan an event opens is held to its owner's means as the world stands.
-        { date: event.date, eventId: boardOnly.has(event.id) ? "" : event.id, round, boundPlan: projectPlanBounder(nextWorld) },
+        { date: event.date, eventId: boardOnly.has(event.id) ? "" : event.id, round, boundPlan: projectPlanBounder(nextWorld, "", statDefinition) },
       );
     }
   }
@@ -6524,9 +6525,11 @@ const withoutBelief = (raw) => {
 // A plan held to its owner's means, against a world's sheets: what every door
 // that opens or plans a project passes to applyProjectOps as `boundPlan`. A
 // blank owner is `host`, the country a blank owner means.
-const projectPlanBounder = (world, host = "") => (plan, owner) => {
+const projectPlanBounder = (world, host = "", statDefinition = null, reviewed = false) => (plan, owner) => {
   const named = normalizeOptionalString(owner) || normalizeOptionalString(host);
-  return boundPlanForOwner(plan, named ? sheetOf(world, named) : null, { sheetFor: (country) => sheetOf(world, country) });
+  const accepted = acceptProjectPlanInWorld(plan, world, named, statDefinition);
+  if (reviewed) assertReviewedProjectPrice(plan, accepted);
+  return accepted;
 };
 
 // The door every NON-EVENT writer to the projects board goes through: the
@@ -6555,6 +6558,8 @@ export const applyProjectOpsToWorld = ({
   playerCountry = "",
   round = 0,
   world,
+  statDefinition = null,
+  reviewedPlan = false,
 }) => {
   const nextWorld = normalizeWorldState(world);
   const resolveOwner = createOwnerResolver(buildOwnerAliasMap(nextWorld.polityOverrides));
@@ -6620,7 +6625,7 @@ export const applyProjectOpsToWorld = ({
     round,
     host: player,
     engine: actor === "engine",
-    boundPlan: projectPlanBounder(nextWorld, player),
+    boundPlan: projectPlanBounder(nextWorld, player, statDefinition, reviewedPlan && actor === "player"),
     onRefusal: (id) => refused.add(id),
   });
 
@@ -6698,11 +6703,11 @@ const YIELD_CARRY_KEY = "yieldCarry";
 // A stat effect as a patch for mergeCountryStatPatch, against the sheet as it is:
 // { patch, applied } with `applied` the change actually made, or null where the
 // sheet has no such figure to move.
-export const statEffectPatch = (sheet, effect, scale, share = 1) => {
+export const statEffectPatch = (sheet, effect, scale, share = 1, benefitVersion) => {
   const measure = statMeasure(effect.stat);
   const current = statValueOf(sheet, effect.stat);
   if (!measure || !Number.isFinite(current)) return null;
-  const change = boundStatChange(effect.stat, effect.change * share, sheet, scale);
+  const change = boundStatChange(effect.stat, effect.change * share, sheet, scale, benefitVersion);
   if (!change) return null;
   const [head, key] = effect.stat.split(".");
   const percent = measure === "percentGdp" || measure === "percentPopulation";
@@ -6752,7 +6757,7 @@ export const applyProjectOutcomesToWorld = ({ world, outcomes = [], date = "", r
   const resolveOwner = createOwnerResolver(buildOwnerAliasMap(nextWorld.polityOverrides));
   const relationOf = (a, b) => nextWorld.relations.findIndex((entry) => (samePolityName(entry.a, a) && samePolityName(entry.b, b)) || (samePolityName(entry.a, b) && samePolityName(entry.b, a)));
 
-  const applyStat = (owner, effect, scale, share, carry = null) => {
+  const applyStat = (owner, effect, scale, share, carry = null, benefitVersion) => {
     const country = resolveOwner(effect.country || owner) || effect.country || owner;
     const sheetKey = Object.keys(nextWorld.countryStats ?? {}).find((name) => samePolityName(name, country));
     if (!sheetKey) return 0;
@@ -6764,10 +6769,19 @@ export const applyProjectOutcomesToWorld = ({ world, outcomes = [], date = "", r
       carry[effect.stat] = Math.round((banked - wanted) * 1000) / 1000;
       if (!wanted) return 0;
     }
-    const result = statEffectPatch(nextWorld.countryStats[sheetKey], { ...effect, change: wanted }, scale, 1);
+    const before = statValueOf(nextWorld.countryStats[sheetKey], effect.stat);
+    const result = statEffectPatch(nextWorld.countryStats[sheetKey], { ...effect, change: wanted }, scale, 1, benefitVersion);
     if (!result) return 0;
-    applyCountryStatPatchToWorld(nextWorld, sheetKey, result.patch);
-    return result.applied;
+    const accepted = applyCountryStatPatchToWorld(nextWorld, sheetKey, result.patch);
+    const after = statValueOf(accepted, effect.stat);
+    // The native writer can round, saturate or otherwise constrain a proposed
+    // patch. Report the actual accepted movement, not the requested amount.
+    if (!Number.isFinite(before) || !Number.isFinite(after) || before === after) return 0;
+    const measure = statMeasure(effect.stat);
+    if (measure === "percentGdp" || measure === "percentPopulation") {
+      return before > 0 ? ((after - before) / before) * 100 : 0;
+    }
+    return after - before;
   };
   const applyRelation = (owner, effect, scale, share) => {
     const other = resolveOwner(effect.country) || effect.country;
@@ -6813,7 +6827,7 @@ export const applyProjectOutcomesToWorld = ({ world, outcomes = [], date = "", r
     const regionClaims = [];
     for (const effect of normalizeArray(project.plan?.effects)) {
       if (effect.type === "stat") {
-        const done = applyStat(owner, effect, "once", 1);
+        const done = applyStat(owner, effect, "once", 1, null, project.plan?.benefitVersion);
         if (done) applied.push({ project: project.name, owner, date: outcome.date, effect: { ...effect, change: done } });
       } else if (effect.type === "relation") {
         const done = applyRelation(owner, effect, "once", 1);

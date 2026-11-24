@@ -227,3 +227,50 @@ test("G5M approval cannot delete a legacy rate or stock used by a frozen campaig
  assert.throws(()=>applyNationalStatsSourceReviewToWorld(world,review,definition,KEEP_NATIVE_DECISION),/no longer valid/);
  assert.deepEqual(world,original);
 });
+
+test("active Project benefit dependencies block archival at preview and queued approval", () => {
+  const def = definitionOf(bound("gdpGrowthPerMonth", "gdpGrowthMonthly", "percentage"), unbound("loyalty"));
+  const sheet = mapped({ gdpGrowthPerMonth: .4, loyalty: 70 });
+  const review = preview(sheet, def);
+  assert.equal(review.canApply, true);
+  const effect = { type: "stat", stat: "customStats.gdpGrowthPerMonth", change: .1 };
+  const project = { id: "p1", name: "Growth programme", ownerCode: country, status: "active",
+    plan: { durationDays: 365, monthlyCost: 1, effects: [effect] } };
+  const world = { countryStats: { [country]: sheet }, projects: [project] };
+  const before = structuredClone(world);
+  const blocked = preview(sheet, def, { projectWorld: world, projectHost: country });
+  assert.equal(blocked.canApply, false);
+  assert.match(blocked.blockers.join(" "), /Project.*benefit/);
+  assert.throws(() => applyNationalStatsSourceReviewToWorld(world, review, def, KEEP_NATIVE_DECISION, { projectHost: country }), /no longer valid/);
+  assert.deepEqual(world, before);
+
+  for (const status of ["planning", "paused", "stalled"]) {
+    const other = { ...world, projects: [{ ...project, status }] };
+    assert.equal(preview(sheet, def, { projectWorld: other, projectHost: country }).canApply, false, status);
+  }
+  for (const status of ["complete", "cancelled", "failed"]) {
+    const other = { ...world, projects: [{ ...project, status }] };
+    assert.equal(preview(sheet, def, { projectWorld: other, projectHost: country }).canApply, true, status);
+  }
+  const programme = { ...project, effectsAppliedAt: date, established: true,
+    plan: { ...project.plan, ongoing: true, effects: [effect], yields: [effect] } };
+  assert.equal(preview(sheet, def, { projectWorld: { ...world, projects: [programme] } }).canApply, false);
+  assert.equal(preview(sheet, def, { projectWorld: { ...world, projects: [{ ...programme, plan: { ...programme.plan, yields: [] } }] } }).canApply, true);
+});
+
+test("Project source dependencies follow target polity, canonical aliases and blank host ownership", () => {
+  const effect = { type: "stat", stat: "customStats.gdp", change: 1e8 };
+  const project = { id: "p", ownerCode: "France", status: "active", plan: { effects: [effect] } };
+  const sheet = mapped();
+  const world = { countryStats: { [country]: sheet }, polityOverrides: {
+    [country]: { code: country, name: "Imperial Germany" },
+  }, projects: [project] };
+  const can = (p, host = country) => preview(sheet, definition, { projectWorld: { ...world, projects: [{ ...p, plan: { durationDays: 365, monthlyCost: 1, ...p.plan } }] }, projectHost: host }).canApply;
+  assert.equal(can(project), true, "foreign-owned self effect is unrelated");
+  assert.equal(can({ ...project, plan: { effects: [{ ...effect, country: "Imperial Germany" }] } }), false);
+  assert.equal(can({ ...project, ownerCode: "" }), false);
+  assert.equal(can({ ...project, ownerCode: "" }, "France"), true);
+  assert.equal(can({ ...project, ownerCode: "" }, ""), false, "unresolved blank owner fails closed");
+  assert.equal(can({ ...project, ownerCode: country, believedBy: "France" }), true, "belief is not real work");
+  assert.equal(can({ ...project, ownerCode: country, plan: { effects: [{ ...effect, stat: "economy.gdp" }] } }), true, "native effect does not depend on legacy storage");
+});

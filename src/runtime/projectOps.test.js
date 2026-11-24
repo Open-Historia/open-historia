@@ -382,6 +382,29 @@ test("a completion's effects are bounded against the world as it stands when the
   assert.equal(after.countryStats.France.military.sea, 100, "and never past the scale");
 });
 
+test("completion reports only the stat changes the canonical writer actually accepted", () => {
+  const original = statsWorld([finished({ plan: {
+    durationDays: 100, monthlyCost: 1,
+    effects: [
+      { type: "stat", stat: "military.sea", change: 6 },
+      { type: "stat", stat: "stability", change: 4 },
+      { type: "stat", stat: "economy.gdp", change: 2 },
+    ],
+  } })]);
+  original.countryStats.France.military.sea = 98;
+  original.countryStats.France.stability = 100;
+  const advanced = advanceProjectsInWorld({ baseWorld: original, world: original, fromDate: "1936-01-01", toDate: "1936-01-03", host: "France", round: 2 });
+  const released = applyProjectOutcomesToWorld({ world: advanced.world, outcomes: advanced.outcomes, host: "France" });
+  assert.equal(released.world.countryStats.France.military.sea, 100);
+  assert.equal(released.world.countryStats.France.stability, 100);
+  assert.equal(released.world.countryStats.France.economy.gdp, 1.224e12);
+  assert.deepEqual(released.applied.map(row => [row.effect.stat, row.effect.change]), [
+    ["military.sea", 2], ["economy.gdp", 2],
+  ]);
+  const replay = applyProjectOutcomesToWorld({ world: released.world, outcomes: advanced.outcomes, host: "France" });
+  assert.equal(replay.applied.length, 0);
+});
+
 test("a programme that runs on pays its yields every month it is paid for, whole points as they bank", () => {
   const programme = normalizeProjectEntry({
     id: "p9",

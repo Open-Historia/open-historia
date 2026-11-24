@@ -15,6 +15,7 @@
 // until then this page waits.
 
 import { getLibraryState, refreshLibraryCatalog } from "../../runtime/library.js";
+import { loadStatSheetDefinition } from "../../runtime/statsSheet.js";
 import { JSON_URLS, loadRegionCatalog, readJson } from "../../runtime/assets.js";
 import { setPolityFlag } from "../../runtime/polityFlags.js";
 import { eventsFromLegacyChat, projectChatThread } from "../../runtime/chatThreads.js";
@@ -622,6 +623,7 @@ const boot = async () => {
       takeRatings: (ratings, { fence = null } = {}) => takeMilitaryRatings(ratings, { inEntry: true, fence }),
       // The map as this game's own engine reads it, for the war room's lines and fleets.
       readChart: () => warRoomChart(),
+      readProjectStatDefinition: () => loadStatSheetDefinition(),
       // Its cities, for a city struck from the air: the host's own, never a page's.
       readCities: () => readJson(JSON_URLS.citiesGeojson, { defaultValue: null }),
       // A country's parties filled in on the host's AI, when they are not.

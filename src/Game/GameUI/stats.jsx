@@ -2424,6 +2424,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
             const review = previewNationalStatsSourceReconciliation({
                 definition: statSheetDefinition, country: targetCountry, sheet, date: player.date, round: player.round,
                 growthRules: worldSnapshot?.customStatGrowthRules ?? [],
+                projectWorld: { projects: worldSnapshot?.projects, polityOverrides: worldSnapshot?.polityOverrides }, projectHost: player.code,
             });
             // A custom sheet without any source collision needs no migration
             // panel at all, including while game identity is still loading.
@@ -2447,7 +2448,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
         } catch (error) {
             return { canApply: false, entries: [], blockers: [error?.message || "Source review failed."] };
         }
-    }, [sheet, statSheetDefinition, targetCountry, player.date, player.round, player.gameKey, activeGameId, worldSnapshot?.customStatGrowthRules]);
+    }, [sheet, statSheetDefinition, targetCountry, player.date, player.round, player.gameKey, activeGameId, player.code, worldSnapshot?.customStatGrowthRules, worldSnapshot?.projects, worldSnapshot?.polityOverrides]);
     const activeSourceReviewAction = sourceReviewAction.target === targetCountry ? sourceReviewAction : null;
     const applySourceReview = async () => {
         if (!sourceReview?.canApply || sharedGame || isSimulationBusy() || sourceReviewAction.busy) return;
@@ -2473,7 +2474,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                 }
                 const definition = await loadStatSheetDefinition({ force: true });
                 assertReviewedCampaign();
-                return applyNationalStatsSourceReviewToWorld(world, sourceReview, definition, KEEP_NATIVE_DECISION);
+                return applyNationalStatsSourceReviewToWorld(world, sourceReview, definition, KEEP_NATIVE_DECISION, { projectHost: currentGame.country });
             });
             const current = await readWorldStateView({ force: true });
             assertReviewedCampaign();

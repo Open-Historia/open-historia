@@ -40,6 +40,8 @@ import { treasuryFactor } from "./militaryFunding.js";
 import { openProjectFinanceClock } from "./projectFinance.js";
 import { openTreasuryPaymentClock } from "./nationalTreasurySettlement.js";
 import { nameKey, sameName } from "../../server/nameKey.js";
+import { NATIONAL_NATIVE_METRICS, normalizeStatSheetDefinition } from "./statIndexDefinitions.js";
+import { buildOwnerAliasMap, createOwnerResolver } from "./ownerNames.js";
 
 // ---- the vocabulary ---------------------------------------------------------
 
@@ -212,6 +214,15 @@ export const STAT_BOUNDS = Object.freeze({
 });
 export const RELATION_BOUNDS = Object.freeze({ once: 15, month: 1 });
 
+// Version 2 is a new Project-plan contract, not a wider treaty or legacy
+// effect normalizer. One old completion unit remains the pricing denominator;
+// a large one-off benefit may request up to five such units. Recurring and
+// non-stat benefits retain their existing ceilings.
+export const PROJECT_BENEFIT_VERSION = 2;
+export const PROJECT_COMPLETION_UNITS_MOST = 5;
+const completionMultiplier = (version, scale) =>
+  version === PROJECT_BENEFIT_VERSION && scale === "once" ? PROJECT_COMPLETION_UNITS_MOST : 1;
+
 // The kind of figure a stat path names, or "" for none the engine can move.
 export const statMeasure = (path) => {
   const [head, key, ...rest] = asText(path, 80).split(".");
@@ -259,7 +270,7 @@ const boundOf = (measure, scale, current = NaN) => {
 // One effect as a plan keeps it, bounded on its own scale; null for one the
 // engine cannot carry out. `scale` "once" for a completion's effects, "month"
 // for a programme's yields (stat and relation only).
-export const normalizeProjectEffect = (value, { scale = "once" } = {}) => {
+export const normalizeProjectEffect = (value, { scale = "once", benefitVersion } = {}) => {
   if (!isRecord(value)) return null;
   const named = asText(value.type || value.system, 20);
   const type = named || (EFFECT_TYPES.includes(asText(value.kind, 20)) ? asText(value.kind, 20) : "");
@@ -271,7 +282,7 @@ export const normalizeProjectEffect = (value, { scale = "once" } = {}) => {
     if (!measure || !Number.isFinite(change) || change === 0) return null;
     // Custom figures are bounded against their value when applied; here only by
     // the widest a plan can say.
-    const most = measure === "custom" ? Math.max(STAT_BOUNDS.points[scale], 1e15) : boundOf(measure, scale);
+    const most = measure === "custom" ? Math.max(STAT_BOUNDS.points[scale], 1e15) : boundOf(measure, scale) * completionMultiplier(benefitVersion, scale);
     const held = round2(within(change, -most, most));
     if (held === 0) return null;
     return { type, stat, change: held, ...(country ? { country } : {}) };
@@ -323,19 +334,19 @@ export const normalizeProjectEffect = (value, { scale = "once" } = {}) => {
 // A list of effects as a plan keeps it: each bounded, a stat or a relation said
 // twice summed and bounded again, at most `most` of them, at most
 // STRUCTURES_MOST structures, one unit type and TERRITORY_MOST regions.
-export const normalizeProjectEffects = (list, { scale = "once", most = scale === "once" ? EFFECTS_MOST : YIELDS_MOST } = {}) => {
+export const normalizeProjectEffects = (list, { scale = "once", most = scale === "once" ? EFFECTS_MOST : YIELDS_MOST, benefitVersion } = {}) => {
   const out = [];
   let structures = 0;
   let unitTypes = 0;
   let territory = 0;
   for (const raw of asArray(list)) {
-    const effect = normalizeProjectEffect(raw, { scale });
+    const effect = normalizeProjectEffect(raw, { scale, benefitVersion });
     if (!effect) continue;
     if (effect.type === "stat" || effect.type === "relation") {
       const keyOf = (entry) => `${entry.type}|${entry.stat ?? ""}|${nameKey(entry.country ?? "")}`;
       const same = out.find((other) => keyOf(other) === keyOf(effect));
       if (same) {
-        const merged = normalizeProjectEffect({ ...same, change: same.change + effect.change }, { scale });
+        const merged = normalizeProjectEffect({ ...same, change: same.change + effect.change }, { scale, benefitVersion });
         out.splice(out.indexOf(same), 1, ...(merged ? [merged] : []));
         continue;
       }
@@ -393,12 +404,17 @@ export const normalizeProjectPlan = (value) => {
   const cost = finite(value.monthlyCost ?? value.costPerMonth ?? value.cost);
   if (!Number.isFinite(days)) return null;
   const ongoing = value.ongoing === true || value.ongoing === "true";
+  if (value.benefitVersion != null && value.benefitVersion !== PROJECT_BENEFIT_VERSION) {
+    throw new Error("Unsupported Project benefit contract version.");
+  }
+  const benefitVersion = value.benefitVersion === PROJECT_BENEFIT_VERSION ? PROJECT_BENEFIT_VERSION : undefined;
   return {
+    ...(benefitVersion ? { benefitVersion } : {}),
     durationDays: Math.round(within(days, DURATION_LEAST, DURATION_MOST)),
     monthlyCost: Number.isFinite(cost) && cost > 0 ? Math.min(cost, 1e15) : 0,
     ...(ongoing ? { ongoing: true } : {}),
     milestones: normalizePlanMilestones(value.milestones),
-    effects: normalizeProjectEffects(value.effects, { scale: "once" }),
+    effects: normalizeProjectEffects(value.effects, { scale: "once", benefitVersion }),
     ...(ongoing ? { yields: normalizeProjectEffects(value.yields, { scale: "month" }) } : {}),
     ...(normalizeGameDate(value.plannedAt) ? { plannedAt: normalizeGameDate(value.plannedAt) } : {}),
     ...(value.legacy === true ? { legacy: true } : {}),
@@ -457,24 +473,92 @@ export const statValueOf = (sheet, path) => {
 // A stat change held to its bound against the figure it moves: points and rates
 // on their scale, a custom figure off the 0-100 footing as a share of its value.
 // `scale` "once" or "month".
-export const boundStatChange = (path, change, sheet, scale = "once") => {
+export const boundStatChange = (path, change, sheet, scale = "once", benefitVersion) => {
   const measure = statMeasure(path);
   const number = Number(change);
   if (!measure || !Number.isFinite(number)) return 0;
-  const most = boundOf(measure, scale, statValueOf(sheet, path));
+  const most = boundOf(measure, scale, statValueOf(sheet, path)) * completionMultiplier(benefitVersion, scale);
   return round2(within(number, -most, most));
+};
+
+// Project benefits target canonical fields, not display aliases. Do not
+// reinterpret an additive legacy custom amount as a native percentage, or a
+// monthly growth delta as an annual delta. Existing stored plans remain intact;
+// a definition-aware new plan must use the exact independent or native path.
+export const projectOpsContainPlan = ops => asArray(ops).some(op => {
+  if (!isRecord(op)) return false;
+  return isRecord(op.plan) || isRecord(op.project?.plan) || isRecord(op.patch?.plan);
+});
+
+export const projectStatTargetIssue = (plan, definitionInput) => {
+  if (!definitionInput) return "";
+  const definition = normalizeStatSheetDefinition(definitionInput, { fallbackStandard: false });
+  const rows = definition.custom ? definition.sections.flatMap(section => section.stats) : [];
+  const independent = new Set(rows.filter(row => !row.nativeMetric).map(row => row.key));
+  const bound = new Map(rows.filter(row => row.nativeMetric).map(row => [row.key, row.nativeMetric]));
+  for (const effect of [...asArray(plan?.effects), ...(plan?.ongoing === true || plan?.ongoing === "true" ? asArray(plan?.yields) : [])]) {
+    const type = asText(effect?.type || effect?.system || effect?.kind, 20);
+    if (type !== "stat") continue;
+    const stat = canonicalStatPath(effect.stat || effect.path || effect.field);
+    if (!statMeasure(stat)) return "Unsupported Project statistic: use an existing canonical stat path.";
+    if (!definition.custom || !stat.startsWith("customStats.")) continue;
+    const key = stat.slice("customStats.".length);
+    if (independent.has(key)) continue;
+    const metric = bound.get(key);
+    if (metric) {
+      const path = NATIONAL_NATIVE_METRICS[metric].path.join(".");
+      return `Project statistic ${key} is a read-only native binding; use ${path}${metric === "gdpGrowthMonthly" ? " in annual percentage points" : ""} where supported, not a second custom effect.`;
+    }
+    return `Project statistic ${key} is not an independently authored scenario metric.`;
+  }
+  return "";
+};
+
+// Only relevant current scenario rows, with one writable path per native
+// authority. This is context for an existing planning request, not a new task.
+export const describeProjectStatTargets = (definitionInput) => {
+  const definition = normalizeStatSheetDefinition(definitionInput, { fallbackStandard: false });
+  if (!definition.custom) return "";
+  return definition.sections.flatMap(section => section.stats).map(row => {
+    if (!row.nativeMetric) return `customStats.${row.key} = ${row.label} (${row.kind}; additive units)`;
+    const path = NATIONAL_NATIVE_METRICS[row.nativeMetric].path.join(".");
+    return `${row.label}: ${statMeasure(path) ? path + (row.nativeMetric === "gdpGrowthMonthly" ? " (annual percentage points; monthly display only)" : "") : "read-only; no direct Project effect"}`;
+  }).join("; ");
 };
 
 // A plan held to its owner's means: its monthly cost at most
 // COST_SHARE_OF_BUDGET_MOST of the owner's budget, and each custom figure it
 // moves bounded against what that figure is now. `sheetFor(country)` gives the
 // sheet of a country another effect names (the owner's when it names none).
-export const boundPlanForOwner = (plan, sheet, { sheetFor = () => sheet } = {}) => {
-  const normalized = normalizeProjectPlan(plan);
+export const boundPlanForOwner = (plan, sheet, { sheetFor = () => sheet, statDefinition = null, owner = "", resolveOwner = value => value } = {}) => {
+  const issue = projectStatTargetIssue(plan, statDefinition);
+  if (issue) throw new Error(issue);
+  const expanded = plan?.benefitVersion === PROJECT_BENEFIT_VERSION;
+  const canonicalEffects = effects => asArray(effects).map(effect => {
+    if (!isRecord(effect) || !asText(effect.country)) return effect;
+    const type = asText(effect.type || effect.system || effect.kind, 20);
+    if (type !== "stat") return effect;
+    const target = resolveOwner(effect.country) || effect.country;
+    return { ...effect, country: owner && sameName(target, owner) ? "" : target };
+  });
+  const normalized = normalizeProjectPlan(expanded ? {
+    ...plan, effects: canonicalEffects(plan.effects), yields: canonicalEffects(plan.yields),
+  } : plan);
   if (!normalized) return null;
+  const targetSheet = effect => effect.country ? sheetFor(effect.country) : sheet;
+  if (expanded) {
+    for (const effect of [...normalized.effects, ...asArray(normalized.yields)]) {
+      if (effect.type !== "stat") continue;
+      const measure = statMeasure(effect.stat);
+      const baseline = statValueOf(targetSheet(effect), effect.stat);
+      if (!Number.isFinite(baseline) || (["percentGdp", "percentPopulation"].includes(measure) && baseline <= 0)) {
+        throw new Error(`Project benefit ${effect.stat} requires an assessed target baseline.`);
+      }
+    }
+  }
   const bound = (effects, scale) => effects
     .map((effect) => (effect.type === "stat"
-      ? { ...effect, change: boundStatChange(effect.stat, effect.change, effect.country ? sheetFor(effect.country) : sheet, scale) }
+      ? { ...effect, change: boundStatChange(effect.stat, effect.change, targetSheet(effect), scale, normalized.benefitVersion) }
       : effect))
     .filter((effect) => effect.type !== "stat" || effect.change !== 0);
   const budget = monthlyProjectBudget(sheet);
@@ -509,20 +593,24 @@ export const boundPlanForOwner = (plan, sheet, { sheetFor = () => sheet } = {}) 
 // whether or not the owner's economy is on record.
 export const PLAN_WORTH_BUDGET_MONTHS = 1;
 
-const effectWorth = (effect, sheet) => {
+const effectWorth = (effect, sheet, expanded = false) => {
   if (effect?.type === "stat") {
     const most = boundOf(statMeasure(effect.stat), "once", statValueOf(sheet, effect.stat));
-    return most > 0 ? Math.min(1, Math.abs(Number(effect.change) || 0) / most) : 0;
+    return most > 0 ? (expanded ? Math.abs(Number(effect.change) || 0) / most : Math.min(1, Math.abs(Number(effect.change) || 0) / most)) : 0;
   }
   if (effect?.type === "relation") return Math.min(1, Math.abs(Number(effect.change) || 0) / RELATION_BOUNDS.once);
   return ["structure", "unitType", "territory"].includes(effect?.type) ? 1 : 0;
 };
 
 // { once, monthly }: what a plan's completion and its monthly yields are worth.
-export const planWorth = (plan, sheet = null) => ({
-  once: roundProgress(asArray(plan?.effects).reduce((sum, effect) => sum + effectWorth(effect, sheet), 0)),
-  monthly: roundProgress(asArray(plan?.yields).reduce((sum, effect) => sum + effectWorth(effect, sheet), 0)),
-});
+export const planWorth = (plan, sheet = null, { sheetFor = () => sheet } = {}) => {
+  const expanded = plan?.benefitVersion === PROJECT_BENEFIT_VERSION;
+  const sum = effects => asArray(effects).reduce((total, effect) =>
+    total + effectWorth(effect, expanded && effect.country && effect.type === "stat" ? sheetFor(effect.country) : sheet, expanded), 0);
+  // The price of a positive expanded benefit must not round down to free.
+  const once = sum(plan?.effects), monthly = sum(plan?.yields);
+  return expanded ? { once, monthly } : { once: roundProgress(once), monthly: roundProgress(monthly) };
+};
 
 // A plan held to its owner's means (boundPlanForOwner) and priced by what it
 // does: its monthly cost raised to its price, as far as the most a project may
@@ -530,7 +618,36 @@ export const planWorth = (plan, sheet = null) => ({
 export const pricePlanForOwner = (plan, sheet, options = {}) => {
   const bounded = boundPlanForOwner(plan, sheet, options);
   if (!bounded) return null;
-  const worth = planWorth(bounded, sheet);
+  const worth = planWorth(bounded, sheet, options);
+  if (bounded.benefitVersion === PROJECT_BENEFIT_VERSION) {
+    // The cost floor is measured at maximum productive capacity, so faster
+    // funding/work cannot buy the same completion for less than its base
+    // commitment. A legitimate boost is still an event-authorized change.
+    const units = worth.once * PLAN_WORTH_BUDGET_MONTHS;
+    const minimumDays = Math.ceil(units * CAPACITY_MOST * DAYS_PER_MONTH / COST_SHARE_OF_BUDGET_MOST);
+    let days = Math.max(bounded.durationDays, minimumDays);
+    if (days > DURATION_MOST) throw new Error("Project benefits exceed the maximum funded duration.");
+    if (options.fundingMode === "nonmonetary") return { ...bounded, durationDays: days, monthlyCost: 0 };
+    const budget = monthlyProjectBudget(sheet);
+    if (budget === null) {
+      if (units > 0 || worth.monthly > 0) throw new Error("Project benefits require an assessed monetary Project allowance.");
+      return { ...bounded, durationDays: days };
+    }
+    // In an established programme even low funding pays the same monthly
+    // yield when fully funded. Price that yield at the lowest active rate.
+    const ceiling = Math.floor(Math.min(1e15, budget * COST_SHARE_OF_BUDGET_MOST) * 100) / 100;
+    const whole = units * budget * CAPACITY_MOST;
+    const recurring = worth.monthly * PLAN_WORTH_BUDGET_MONTHS * budget / FUNDING_RATE.low;
+    if (recurring > ceiling || (whole > 0 && ceiling <= 0)) {
+      throw new Error("Project benefits exceed the available monthly Project allowance.");
+    }
+    if (whole > 0) days = Math.max(days, Math.ceil(whole * DAYS_PER_MONTH / ceiling));
+    if (days > DURATION_MOST) throw new Error("Project benefits exceed the maximum funded duration.");
+    const required = Math.max(whole * DAYS_PER_MONTH / days, recurring);
+    const minimum = required > 0 ? Math.max(.01, Math.ceil(required * 100 - 1e-8) / 100) : 0;
+    if (minimum > ceiling) throw new Error("Project benefits exceed the available monthly Project allowance.");
+    return { ...bounded, durationDays: days, monthlyCost: Math.min(ceiling, Math.max(bounded.monthlyCost, minimum)) };
+  }
   const share = PLAN_WORTH_BUDGET_MONTHS / COST_SHARE_OF_BUDGET_MOST;
   let days = Math.max(bounded.durationDays, Math.ceil(worth.once * share * DAYS_PER_MONTH));
   let cost = bounded.monthlyCost;
@@ -543,6 +660,41 @@ export const pricePlanForOwner = (plan, sheet, options = {}) => {
     if (whole > 0 && cost > 0) days = Math.max(days, Math.ceil((whole * DAYS_PER_MONTH) / cost));
   }
   return { ...bounded, durationDays: Math.min(DURATION_MOST, days), monthlyCost: round2(cost) };
+};
+
+// Fresh expanded plans use the same native pricing at every canonical door.
+// Existing accepted plans are not repriced on load, tick or ordinary updates.
+export const acceptProjectPlanForOwner = (plan, sheet, options = {}) =>
+  plan?.benefitVersion === PROJECT_BENEFIT_VERSION
+    ? pricePlanForOwner(plan, sheet, options)
+    : boundPlanForOwner(plan, sheet, options);
+
+// Shared preview and acceptance context. Legacy plans retain their old
+// owner lookup; versioned plans resolve every target before pricing.
+export const acceptProjectPlanInWorld = (plan, world, owner, statDefinition = null) => {
+  const resolveOwner = plan?.benefitVersion === PROJECT_BENEFIT_VERSION
+    ? createOwnerResolver(buildOwnerAliasMap(world?.polityOverrides))
+    : value => value;
+  const canonical = resolveOwner(owner) || owner;
+  return acceptProjectPlanForOwner(plan, canonical ? sheetOf(world, canonical) : null, {
+    owner: canonical, resolveOwner, sheetFor: country => sheetOf(world, resolveOwner(country) || country),
+    statDefinition, fundingMode: projectFundingMode(world),
+  });
+};
+
+// A draft already reviewed by the player cannot silently become a dearer
+// or longer commitment when the world changes between Plan and Start.
+export const assertReviewedProjectPrice = (proposed, accepted) => {
+  if (proposed?.benefitVersion !== PROJECT_BENEFIT_VERSION || !proposed.plannedAt) return;
+  const statTerms = plan => JSON.stringify([
+    asArray(plan?.effects).filter(effect => effect.type === "stat"),
+    asArray(plan?.yields).filter(effect => effect.type === "stat"),
+  ]);
+  if (!accepted || accepted.benefitVersion !== proposed.benefitVersion
+    || accepted.monthlyCost !== proposed.monthlyCost || accepted.durationDays !== proposed.durationDays
+    || statTerms(normalizeProjectPlan(proposed)) !== statTerms(accepted)) {
+    throw new Error("Project means changed since planning. Review a new plan before starting.");
+  }
 };
 
 // ---- a project's place on the clock ----------------------------------------------

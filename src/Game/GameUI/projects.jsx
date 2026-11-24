@@ -53,7 +53,8 @@ import {
 import { ProjectFinancePanel } from "./projectFinance.jsx";
 import { nationalTreasuryView, formatTreasuryMinor } from "../../runtime/nationalTreasuryView.js";
 import { projectFinanceSnapshot } from "../../runtime/projectFinance.js";
-import { projectOwnerOf, DAYS_PER_MONTH, dailyCostOf, estimateProjectFinish, hasSettledProjectTreasury, ownerMeans, statMeasure } from "../../runtime/projectEngine.js";
+import { projectOwnerOf, DAYS_PER_MONTH, dailyCostOf, estimateProjectFinish, hasSettledProjectTreasury, ownerMeans, statMeasure, projectOpsContainPlan } from "../../runtime/projectEngine.js";
+import { loadStatSheetDefinition } from "../../runtime/statsSheet.js";
 import { DEFAULT_STAT_INDEX_ROWS } from "../../runtime/statIndexDefinitions.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { uiString } from "../../runtime/translator.js";
@@ -280,16 +281,22 @@ const STAT_LABELS = {
   "military.air": "Air forces",
   "military.spending": "Military spending",
   "economy.gdp": "GDP",
-  "economy.gdpGrowth": "GDP growth",
+  "economy.gdpGrowth": "Annual GDP growth (%)",
   "economy.inflation": "Inflation",
   "economy.unemployment": "Unemployment",
   "economy.budgetBalance": "Budget balance",
   "economy.publicDebt": "Public debt",
   "population.total": "Population",
 };
-const statLabel = (path) => {
+const statLabel = (path, statDefinition) => {
   if (STAT_LABELS[path]) return uiString(STAT_LABELS[path]);
   const [head, key] = String(path ?? "").split(".");
+  if (head === "customStats") {
+    const row = statDefinition?.sections?.flatMap(section => section.stats).find(stat => stat.key === key);
+    // A previously approved legacy path must remain identifiable as such,
+    // even after its matching display card becomes a native projection.
+    if (row?.label) return row.nativeMetric ? `${row.label} (customStats.${key})` : row.label;
+  }
   if (head === "indices") return uiString(DEFAULT_STAT_INDEX_ROWS.find((row) => row.key === key)?.label || key);
   return key || path;
 };
@@ -302,12 +309,12 @@ const changeText = (effect) => {
 };
 
 // One effect as the card says it.
-const describeEffectForPlayer = (effect, owner) => {
+const describeEffectForPlayer = (effect, owner, statDefinition) => {
   if (!effect) return "";
   if (effect.type === "stat") {
     return effect.country && effect.country !== owner
-      ? uiString("{{country}}: {{stat}} {{change}}", { country: effect.country, stat: statLabel(effect.stat), change: changeText(effect) })
-      : `${statLabel(effect.stat)} ${changeText(effect)}`;
+      ? uiString("{{country}}: {{stat}} {{change}}", { country: effect.country, stat: statLabel(effect.stat, statDefinition), change: changeText(effect) })
+      : `${statLabel(effect.stat, statDefinition)} ${changeText(effect)}`;
   }
   if (effect.type === "relation") return uiString("Relations with {{country}} {{change}}", { country: effect.country, change: signed(effect.change) });
   if (effect.type === "structure") return uiString("Builds {{name}}", { name: effect.name });
@@ -419,10 +426,10 @@ const FundingSwitch = ({ busy, onSelect, value }) => (
 
 // costShown: the card says the cost already (at the project's own funding), so
 // the plan's is left out.
-const PlanFacts = ({ plan, owner, costShown = false, displayCurrency }) => {
+const PlanFacts = ({ plan, owner, costShown = false, displayCurrency, statDefinition }) => {
   if (!plan) return null;
-  const effects = (plan.effects ?? []).map((effect) => describeEffectForPlayer(effect, owner)).filter(Boolean);
-  const yields = (plan.yields ?? []).map((effect) => describeEffectForPlayer(effect, owner)).filter(Boolean);
+  const effects = (plan.effects ?? []).map((effect) => describeEffectForPlayer(effect, owner, statDefinition)).filter(Boolean);
+  const yields = (plan.yields ?? []).map((effect) => describeEffectForPlayer(effect, owner, statDefinition)).filter(Boolean);
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem", marginTop: "0.5rem" }}>
       <div style={{ display: "flex", flexWrap: "wrap", gap: "0.8rem", fontSize: "0.72rem", color: "rgba(255,255,255,0.8)" }}>
@@ -473,7 +480,7 @@ const Milestones = ({ plan }) => {
 
 // ---- one card --------------------------------------------------------------
 
-const ProjectCard = memo(({ project, fundingMode, displayCurrency, eventTitles, expanded, busy, error = "", playerCountry, playerLandless, ownerFlags, ownerNames, finish, planning, onToggleExpand, onAskAdvisor, onShowOnMap, onSetFunding, onSetSecrecy, onAbandon, onPlan }) => {
+const ProjectCard = memo(({ project, fundingMode, displayCurrency, statDefinition, eventTitles, expanded, busy, error = "", playerCountry, playerLandless, ownerFlags, ownerNames, finish, planning, onToggleExpand, onAskAdvisor, onShowOnMap, onSetFunding, onSetSecrecy, onAbandon, onPlan }) => {
   const flags = deriveProjectFlags(project);
   const open = isProjectOpen(project);
   const mine = isPlayerProject(project, playerCountry);
@@ -606,7 +613,7 @@ const ProjectCard = memo(({ project, fundingMode, displayCurrency, eventTitles, 
         </div>
       )}
 
-      {detailsOpen && project.plan && <PlanFacts costShown displayCurrency={displayCurrency} owner={ownerKey} plan={project.plan} />}
+      {detailsOpen && project.plan && <PlanFacts costShown displayCurrency={displayCurrency} statDefinition={statDefinition} owner={ownerKey} plan={project.plan} />}
       {detailsOpen && project.plan && <Milestones plan={project.plan} />}
 
       {project.lastUpdate && (
@@ -725,7 +732,7 @@ const ProjectCard = memo(({ project, fundingMode, displayCurrency, eventTitles, 
 
 // ---- a new project: a name, a goal, one request for its plan ------------------------
 
-const PlanCard = ({ draft, owner, fundingMode, displayCurrency, busy, onStart, onDiscard }) => (
+const PlanCard = ({ draft, owner, fundingMode, displayCurrency, statDefinition, busy, onStart, onDiscard }) => (
   <div style={{ ...cardStyle, border: `1px solid ${ACCENT_EDGE}`, marginTop: "0.55rem" }}>
     <div style={{ alignItems: "baseline", display: "flex", gap: "0.4rem" }}>
       <span aria-hidden="true">{draft.kind === "operation" ? "⚔" : "🔬"}</span>
@@ -734,7 +741,7 @@ const PlanCard = ({ draft, owner, fundingMode, displayCurrency, busy, onStart, o
     {draft.summary && (
       <p style={{ color: "rgba(255,255,255,0.72)", fontSize: "0.75rem", lineHeight: 1.45, margin: "0.35rem 0 0" }}>{draft.summary}</p>
     )}
-    <PlanFacts plan={draft.plan} owner={owner} displayCurrency={displayCurrency} costShown={fundingMode === "nonmonetary"} />
+    <PlanFacts plan={draft.plan} owner={owner} displayCurrency={displayCurrency} statDefinition={statDefinition} costShown={fundingMode === "nonmonetary"} />
     <Milestones plan={draft.plan} />
     <div style={{ display: "flex", gap: "0.4rem", marginTop: "0.65rem" }}>
       <button type="button" className="oh-tap-row" disabled={busy} style={{ ...accentButtonStyle, opacity: busy ? 0.5 : 1 }} onClick={onStart}>
@@ -747,7 +754,7 @@ const PlanCard = ({ draft, owner, fundingMode, displayCurrency, busy, onStart, o
   </div>
 );
 
-const NewProject = ({ open, active, onClose, owner, fundingMode, displayCurrency, onStarted, writeOps }) => {
+const NewProject = ({ open, active, onClose, owner, fundingMode, displayCurrency, statDefinition, onStarted, writeOps }) => {
   const [name, setName] = useState("");
   const [goal, setGoal] = useState("");
   const [planning, setPlanning] = useState(false);
@@ -878,7 +885,7 @@ const NewProject = ({ open, active, onClose, owner, fundingMode, displayCurrency
           <option value="covert">{uiString("Covert")}</option>
         </select>
       </label>
-      {draft && <PlanCard draft={draft} owner={owner} fundingMode={fundingMode} displayCurrency={displayCurrency} busy={saving} onStart={start} onDiscard={() => { setDraft(null); }} />}
+      {draft && <PlanCard draft={draft} owner={owner} fundingMode={fundingMode} displayCurrency={displayCurrency} statDefinition={statDefinition} busy={saving} onStart={start} onDiscard={() => { setDraft(null); }} />}
       {error && <div role="alert" style={{ color: "#fca5a5", fontSize: "0.75rem" }}>{error}</div>}
       </div>
     </section>
@@ -1300,6 +1307,18 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef }) => {
   const { country, gameDate, round } = useRuntimeState("game", selectGameStamp);
   const { activeGameId, token } = useLibraryState();
   const creationKey = JSON.stringify([activeGameId, token, country]);
+  const [statPresentation, setStatPresentation] = useState(null);
+  const statDefinition = statPresentation?.scope === creationKey ? statPresentation.definition : null;
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    let cancelled = false;
+    loadStatSheetDefinition().then(definition => {
+      if (!cancelled) setStatPresentation({ scope: creationKey, definition });
+    }).catch(() => {
+      if (!cancelled) setStatPresentation(null);
+    });
+    return () => { cancelled = true; };
+  }, [isOpen, creationKey]);
   const [creationScope, setCreationScope] = useState("");
   const creationOpen = creationScope === creationKey;
   const closeCreation = useCallback(() => setCreationScope(""), []);
@@ -1488,7 +1507,8 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef }) => {
     // Shared canonical queue: read the latest world *inside* the mutation.
     // This serializes Projects edits with other page writers and the Stats
     // worker handoff, and rejects a queued edit after a campaign switch.
-    await mutateWorldState((world) => {
+    await mutateWorldState(async (world) => {
+      const statDefinition = projectOpsContainPlan(ops) ? await loadStatSheetDefinition() : null;
       const { refusedProjectIds, world: nextWorld } = applyProjectOpsToWorld({
         actor: "player",
         date: gameDate,
@@ -1496,6 +1516,8 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef }) => {
         playerCountry,
         round,
         world,
+        statDefinition,
+        reviewedPlan: true,
       });
       if (refusedProjectIds.length > 0) throw new Error(uiString("Project change refused: not authorized or the board is full."));
       return nextWorld;
@@ -1630,6 +1652,7 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef }) => {
       project={project}
       fundingMode={means.mode}
       displayCurrency={displayCurrency}
+      statDefinition={statDefinition}
       eventTitles={eventTitles}
       expanded={expandedId === project.id}
       onToggleExpand={toggleExpand}
@@ -1654,7 +1677,7 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef }) => {
 
   return (
     <div style={{ display: "flex", flex: 1, flexDirection: "column", minHeight: 0 }}>
-      <NewProject key={creationKey} open={creationOpen} active={isOpen} onClose={closeCreation} owner={playerCountry} fundingMode={means.mode} displayCurrency={displayCurrency} writeOps={writeOps} onStarted={() => setShowClosed(false)} />
+      <NewProject key={creationKey} open={creationOpen} active={isOpen} onClose={closeCreation} owner={playerCountry} fundingMode={means.mode} displayCurrency={displayCurrency} statDefinition={statDefinition} writeOps={writeOps} onStarted={() => setShowClosed(false)} />
       {showFinance && !creationOpen && <ProjectFinancePanel displayCurrency={displayCurrency} onClose={closeFinance} />}
       <div style={creationOpen || showFinance ? { display: "none" } : scrollAsOne
         ? { display: "flex", flex: 1, flexDirection: "column", minHeight: 0, overflowY: "auto", scrollbarWidth: "thin", scrollbarColor: "rgba(255,255,255,0.22) transparent" }

@@ -3,6 +3,9 @@ import { isGameDate } from "./gameDates.js";
 import { normalizeCountryStatSheet, appendCountryStatHistorySample } from "./countryStats.js";
 import { NATIONAL_NATIVE_METRICS, normalizeStatSheetDefinition, projectNativeStatValue } from "./statIndexDefinitions.js";
 import { nationalStatsAuthoringContract, assertNoLegacyNativeStatCopies } from "./statsMetricBindings.js";
+import { isProjectOpen, isBelief } from "./projects.js";
+import { normalizeProjectPlan } from "./projectEngine.js";
+import { buildOwnerAliasMap, createOwnerResolver, ownerIdentityKey } from "./ownerNames.js";
 import {
   KEEP_NATIVE_DECISION,
   MAX_STAT_SOURCE_RECONCILIATIONS,
@@ -14,13 +17,39 @@ const finite = (v) => typeof v === "number" && Number.isFinite(v);
 const snapshot = (sheet) => JSON.stringify(normalizeCountryStatSheet(sheet));
 const nativeValue = (sheet, id) => NATIONAL_NATIVE_METRICS[id].path.reduce((obj, part) => obj?.[part], sheet);
 
+// Existing contracts may target an independent reading in additive units.
+// Archiving that source cannot silently convert their approved benefits into
+// native effects (GDP uses relative percent; monthly growth is a projection).
+const liveProjectStatKeys = (world, country, host) => {
+  const keys = new Set();
+  const resolve = createOwnerResolver(buildOwnerAliasMap(world?.polityOverrides));
+  const reviewed = ownerIdentityKey(resolve(country));
+  for (const project of Array.isArray(world?.projects) ? world.projects : []) {
+    if (!isProjectOpen(project) || isBelief(project) || !project?.plan) continue;
+    const plan = normalizeProjectPlan(project.plan);
+    if (!plan) continue;
+    const remaining = [
+      ...(project.effectsAppliedAt ? [] : plan.effects),
+      ...(plan.ongoing ? plan.yields || [] : []),
+    ];
+    for (const effect of remaining) {
+      if (effect.type !== "stat" || !effect.stat.startsWith("customStats.")) continue;
+      const target = ownerIdentityKey(resolve(effect.country || project.ownerCode || host));
+      // A blank legacy owner means the game host; without that identity we
+      // cannot certify that removing the reading is safe.
+      if (!target || target === reviewed) keys.add(effect.stat.slice("customStats.".length));
+    }
+  }
+  return keys;
+};
+
 /**
  * Read-only preview. A game's countryStats are NOT the scenario's stats.json
  * definition. This review is for one canonical campaign polity only.
  * No decision is inferred from equal, rounded, or converted amounts.
  */
 export const previewNationalStatsSourceReconciliation = ({
-  definition: sourceDefinition, country, sheet: sourceSheet, date, round, growthRules = [],
+  definition: sourceDefinition, country, sheet: sourceSheet, date, round, growthRules = [], projectWorld = null, projectHost = "",
 } = {}) => {
   if (typeof country !== "string" || !country.trim() || country.length > 160
       || !isGameDate(date) || !Number.isSafeInteger(round) || round < 0) {
@@ -33,6 +62,7 @@ export const previewNationalStatsSourceReconciliation = ({
   const contract = nationalStatsAuthoringContract(definition);
   const independent = new Set(contract.customKeys);
   const frozenGrowthKeys = new Set(growthRules.flatMap(rule => [rule.targetKey, rule.rateKey]));
+  const projectStatKeys = liveProjectStatKeys(projectWorld, country, projectHost);
   const reviewKeys = new Map();
   const blockers = [];
   const warnings = [];
@@ -47,6 +77,10 @@ export const previewNationalStatsSourceReconciliation = ({
       }
       if (frozenGrowthKeys.has(legacyKey)) {
         blockers.push(`Legacy key ${legacyKey} is required by this campaign's frozen compound growth contract. The rule cannot be migrated by a source review.`);
+        continue;
+      }
+      if (projectStatKeys.has(legacyKey)) {
+        blockers.push(`Legacy key ${legacyKey} is required by an active Project benefit. Resolve that Project's existing plan before archiving its source.`);
         continue;
       }
       if (independent.has(legacyKey)) {
@@ -105,7 +139,7 @@ export const previewNationalStatsSourceReconciliation = ({
  * would overwrite authoritative territorial GDP/population.
  */
 export const applyReviewedNationalStatsSourceReconciliation = ({
-  review, sheet: currentSheet, currentDefinition, approval, growthRules = [],
+  review, sheet: currentSheet, currentDefinition, approval, growthRules = [], projectWorld = null, projectHost = "",
 } = {}) => {
   if (approval !== KEEP_NATIVE_DECISION) {
     throw new Error("Stats migration needs explicit retain-native-and-archive-legacy approval.");
@@ -122,7 +156,7 @@ export const applyReviewedNationalStatsSourceReconciliation = ({
     throw new Error("The scenario Statistics definition changed since the review; re-open the review.");
   }
   const fresh = previewNationalStatsSourceReconciliation({
-    definition: refreshedDefinition, country: review.country, sheet: normalized, date: review.date, round: review.round, growthRules,
+    definition: refreshedDefinition, country: review.country, sheet: normalized, date: review.date, round: review.round, growthRules, projectWorld, projectHost,
   });
   if (!fresh.canApply || JSON.stringify(fresh.entries) !== JSON.stringify(review.entries)) {
     throw new Error("The source review is no longer valid; no change was saved.");
@@ -156,13 +190,13 @@ export const applyReviewedNationalStatsSourceReconciliation = ({
  * Never operate on a name lookup, unknown country, or stale preview. Preserve
  * every other world field and country unchanged, including historical samples.
  */
-export const applyNationalStatsSourceReviewToWorld = (world, review, currentDefinition, approval) => {
+export const applyNationalStatsSourceReviewToWorld = (world, review, currentDefinition, approval, { projectHost = "" } = {}) => {
   if (!world || !own(world.countryStats, review?.country)) {
     throw new Error("The reviewed country no longer exists at its stable campaign identity.");
   }
   const revisedSheet = applyReviewedNationalStatsSourceReconciliation({
     review, sheet: world.countryStats[review.country], currentDefinition, approval,
-    growthRules: world.customStatGrowthRules ?? [],
+    growthRules: world.customStatGrowthRules ?? [], projectWorld: world, projectHost,
   });
   return {
     ...world,

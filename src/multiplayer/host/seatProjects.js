@@ -52,7 +52,7 @@
 // means from, its own chart of the map (runtime/warRoomChart.js chartOf), and a
 // maker of ids.
 
-import { EFFECT_TYPES, normalizeProjectPlan, pricePlanForOwner, sheetOf } from "../../runtime/projectEngine.js";
+import { EFFECT_TYPES, assertReviewedProjectPrice, normalizeProjectPlan, pricePlanForOwner, projectFundingMode, sheetOf } from "../../runtime/projectEngine.js";
 import { isProjectOpen } from "../../runtime/projects.js";
 // The sea off a country's own land, as a structure may be moved to it.
 import { STRUCTURE_SEA_KM } from "../../runtime/structurePlacement.js";
@@ -121,7 +121,7 @@ export const opsPlaceStructures = (ops) => list(ops).some((raw) => {
 // or the project's `focus`). null for no plan. `owner`: the seat's country;
 // `world`: the host's, for its means; `chart`: the host's map (a plan that
 // builds at a point is refused when it could not be read: seatProjectOps).
-export const seatPlanOf = (plan, { owner = "", world = {}, chart = null, focus = null } = {}) => {
+export const seatPlanOf = (plan, { owner = "", world = {}, chart = null, focus = null, statDefinition = null } = {}) => {
   if (!isRecord(plan) || !normalizeProjectPlan(plan)) return null;
   const own = (effect) => {
     if (!isRecord(effect)) return [];
@@ -147,14 +147,16 @@ export const seatPlanOf = (plan, { owner = "", world = {}, chart = null, focus =
     ...(Array.isArray(plan.yields) ? { yields: plan.yields.flatMap(own) } : {}),
   };
   const sheet = sheetOf(world, owner);
-  return pricePlanForOwner(shaped, sheet, { sheetFor: (country) => sheetOf(world, country) });
+  const accepted = pricePlanForOwner(shaped, sheet, { owner, sheetFor: (country) => sheetOf(world, country), statDefinition, fundingMode: projectFundingMode(world) });
+  assertReviewedProjectPrice(plan, accepted);
+  return accepted;
 };
 
 // The ops the host applies for a page's `ops`, on the seat's own `board`:
 // { ops, refusal }, `refusal` the first reason one was left out ("" for none).
 // `mint()` makes a project's id; `chart` is the host's map, read when the ops
 // build a structure at a point (opsPlaceStructures).
-export const seatProjectOps = (ops, { board = [], world = {}, country = "", mint = () => "", chart = null } = {}) => {
+export const seatProjectOps = (ops, { board = [], world = {}, country = "", mint = () => "", chart = null, statDefinition = null } = {}) => {
   const out = [];
   let refusal = "";
   const refuse = (reason) => {
@@ -194,7 +196,7 @@ export const seatProjectOps = (ops, { board = [], world = {}, country = "", mint
         continue;
       }
       const project = Object.fromEntries(CREATE_FIELDS.filter((key) => source[key] !== undefined).map((key) => [key, source[key]]));
-      const plan = seatPlanOf(source.plan, { owner: country, world, chart, focus: source.focus });
+      const plan = seatPlanOf(source.plan, { owner: country, world, chart, focus: source.focus, statDefinition });
       out.push({ op: "create", project: { ...project, name, id: restated ? clean(restated.id) : mint(), ...(plan ? { plan } : {}) } });
       if (!restated) open += 1;
       continue;
@@ -210,7 +212,7 @@ export const seatProjectOps = (ops, { board = [], world = {}, country = "", mint
         refuse("chart");
         continue;
       }
-      const plan = isRecord(patch.plan) ? seatPlanOf(patch.plan, { owner: country, world, chart, focus }) : null;
+      const plan = isRecord(patch.plan) ? seatPlanOf(patch.plan, { owner: country, world, chart, focus, statDefinition }) : null;
       const funding = clean(patch.funding);
       const secrecy = SECRECY_LEVELS.has(clean(patch.secrecy).toLowerCase()) ? clean(patch.secrecy).toLowerCase() : "";
       if (!funding && !plan && !secrecy) {

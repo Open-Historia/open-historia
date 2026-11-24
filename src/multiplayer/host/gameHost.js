@@ -49,6 +49,7 @@ import { withGoalProgress, withPlayerGoal } from "../../runtime/playerGoal.js";
 import { normalizeSocialFeed, withPlayerPost } from "../../runtime/socialFeed.js";
 import { applyProjectOpsToWorld, normalizeProjects } from "../../runtime/gameState.js";
 import { opsPlaceStructures, seatProjectOps } from "./seatProjects.js";
+import { projectOpsContainPlan } from "../../runtime/projectEngine.js";
 import { deployFor, disbandFor, revertOrderFor } from "./forces.js";
 import { orderCapRefusal } from "./orderCap.js";
 import { rewordAction } from "../../runtime/actionEdit.js";
@@ -268,6 +269,7 @@ export const createGameHost = ({
   // is, whose the ground), which the war room's fortified lines and fleets
   // are held to; resolves with null when the map could not be read.
   readChart = async () => null,
+  readProjectStatDefinition = async () => null,
   // The map's cities file as the host's game serves it (GeoJSON), which a city
   // struck from the air is looked up on (runtime/frontCities.js): where it
   // stands and how many live there, never a page's count; resolves with null
@@ -1967,6 +1969,7 @@ export const createGameHost = ({
       const turn = Number(docs?.game?.round) || 0;
       // A structure a plan builds is held to the host's own map (seatProjects.js).
       const chart = opsPlaceStructures(list(ops)) ? await hold(Promise.resolve().then(readChart).catch(() => null)) : null;
+      const statDefinition = projectOpsContainPlan(ops) ? await hold(Promise.resolve().then(readProjectStatDefinition)) : null;
       let refusal = "";
       await store.updateWorld((world) => {
         const mine = same(seat.country, hostCountry);
@@ -1977,7 +1980,7 @@ export const createGameHost = ({
         // its own work (host/seatProjects.js): ids the host's, a plan priced
         // and held to the seat's own country. And the player's, whoever on the
         // page wrote it: `by` is the page's word, and lifted nothing.
-        const door = seatProjectOps(list(ops), { board, world, country: seat.country, mint: () => mintId("project", now), chart });
+        const door = seatProjectOps(list(ops), { board, world, country: seat.country, mint: () => mintId("project", now), chart, statDefinition });
         if (!door.ops.length) {
           refusal = door.refusal;
           return null;
@@ -1989,6 +1992,7 @@ export const createGameHost = ({
           playerCountry: seat.country,
           round: turn,
           world: { ...world, projects: board },
+          statDefinition,
         });
         const changed = JSON.stringify(next.projects) !== JSON.stringify(normalizeProjects(board));
         if (!changed) {

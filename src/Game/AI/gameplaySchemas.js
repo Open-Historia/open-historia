@@ -707,6 +707,7 @@ const projectPlanSchema = {
   type: "object",
   description: "The plan: what it takes and costs, its checkpoints, and what it does to the world.",
   properties: {
+    benefitVersion: { type: "integer", enum: [2], description: "2 for size-priced new plans with assessed targets." },
     durationDays: { type: "integer", description: "Days of work at normal funding, 14-3650." },
     monthlyCost: { type: "number", description: "Monthly cost at normal funding in canonical constant 2026 USD, not the polity's domestic or the player's display currency. Zero for non-monetary scenarios." },
     ongoing: { type: "boolean", description: "A programme that runs on once set up, paying its yields every month." },
@@ -1107,6 +1108,7 @@ const foldedEffectSchema = {
 const foldedPlanSchema = {
   ...projectPlanSchema,
   properties: {
+    benefitVersion: projectPlanSchema.properties.benefitVersion,
     durationDays: projectPlanSchema.properties.durationDays,
     monthlyCost: projectPlanSchema.properties.monthlyCost,
     milestones: projectPlanSchema.properties.milestones,

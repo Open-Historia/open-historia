@@ -37,7 +37,7 @@ test("in a shared game the advisor's projects are worked out on the view for its
   await inSharedGame(async (asked) => {
     let wrote = 0;
     const mutateWorldState = async (change) => {
-      const next = change({ projects: [] });
+      const next = await change({ projects: [] });
       if (next) wrote += 1;
     };
     const proposal = [{ op: "create", name: "Northern Fleet refit", plan }];
