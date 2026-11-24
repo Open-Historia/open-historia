@@ -19974,5 +19974,18 @@
  "Review mapped native baseline",
  "Saving native baseline.",
  "The campaign or native calibration basis changed. Review it again.",
- "These are the native backend readings used by the simulation. Independent custom Statistics are not changed by this repair."
+ "These are the native backend readings used by the simulation. Independent custom Statistics are not changed by this repair.",
+ "Native compound growth",
+ "Compound growth relationship",
+ "No automatic growth",
+ "New campaigns freeze this independent stock relationship. The clock compounds its selected percentage over elapsed time (a year is 365.2425 days; a month is one twelfth). Rate bounds must be above -100 and at most 100. Native-bound GDP and population keep their existing annual drivers instead.",
+ "Invalid compound growth relationship.",
+ "Native compound growth:",
+ "Paused — valid stock and rate required.",
+ "Monthly",
+ "Annual",
+ "— per",
+ "Native compound growth: {{value}} · Monthly{{value2}}",
+ "Native compound growth: {{value}} · Annual{{value2}}",
+ "{{label}} — per {{period}}"
 ]

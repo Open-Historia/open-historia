@@ -1910,3 +1910,25 @@ test("web clones runtime reviewed opening but refuses fresh intake of it", async
   assert.equal(db.get("games").size, gameCount);
   assert.equal(db.get("scenarios").size, scenarioCount);
 });
+
+test("G5L: hosted game creation freezes the same explicit relationship and invalid imports fail before creation",async()=>{
+ await reset();
+ const definition={version:2,sections:[{key:"economy",label:"Economy",stats:[{key:"stock",label:"Stock",kind:"number",minimum:0,compoundGrowth:{rateKey:"rate",period:"month"}},{key:"rate",label:"Rate",kind:"percentage",minimum:-20,maximum:20}]}]};
+ const asset=raw=>({contentType:"application/json",data:raw,fileName:"stats.json",mode:"embedded"});
+ const bundle=scenarioBundle("Growth QA",{stats:asset(definition)});
+ const id=ok(await scenarios("POST","import",bundle)).scenario.id;
+ const first=ok(await games("POST","",{id:"growth-first",scenarioId:id,setActive:true})).game.id;
+ const before=ok(await runtime("GET","world")).customStatGrowthRules;
+ assert.equal(before[0].period,"month");
+ const changed=structuredClone(definition);changed.sections[0].stats[0].compoundGrowth.period="year";
+ ok(await scenarios("PUT",id+"/import",scenarioBundle("Growth QA",{stats:asset(changed)})));
+ assert.deepEqual(ok(await runtime("GET","world")).customStatGrowthRules,before);
+ ok(await games("POST","",{id:"growth-clone",seedGameId:first,setActive:true}));
+ assert.deepEqual(ok(await runtime("GET","world")).customStatGrowthRules,before);
+ ok(await games("POST","",{id:"growth-second",scenarioId:id,setActive:true}));
+ assert.equal(ok(await runtime("GET","world")).customStatGrowthRules[0].period,"year");
+ const bad=structuredClone(definition);bad.sections[0].stats[0].compoundGrowth.rateKey="missing";
+ const count=(await library()).scenarios.length;
+ const reply=await scenarios("POST","import",scenarioBundle("Invalid",{stats:asset(bad)}));
+ assert.ok(reply.status>=400);assert.equal((await library()).scenarios.length,count);
+});

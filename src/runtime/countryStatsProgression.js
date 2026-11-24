@@ -3,6 +3,7 @@
 // independent economy store, or automatic historical re-baselining.
 import { diffGameDays, normalizeGameDate } from "./gameDates.js";
 import { aggregateTerritorialEconomy, normalizeCountryStatSheet } from "./countryStats.js";
+import { advanceCustomGrowthSheet, normalizeFrozenCustomGrowthRules } from "./customStatGrowth.js";
 
 const DAYS_PER_YEAR = 365.2425;
 const MAX_GROWTH = 100;
@@ -141,18 +142,21 @@ const advanceSheet = (source, { fromDate, toDate, fundingMode }) => {
 // Advance each valid national ledger from its latest persisted cursor, or from
 // the beginning of the FIRST eligible post-upgrade turn for older saves.
 // Events may change a growth rate at their own date between these calls.
-export const advanceCountryStatsInterval = (countryStats, { fromDate, toDate, fundingMode = "gdp-proxy" } = {}) => {
+export const advanceCountryStatsInterval = (countryStats, { fromDate, toDate, fundingMode = "gdp-proxy", customGrowthRules = [] } = {}) => {
   const from = normalizeGameDate(fromDate);
   const to = normalizeGameDate(toDate);
   const days = from && to ? diffGameDays(from, to) : null;
   if (!from || !to || !(days > 0) || !countryStats || typeof countryStats !== "object" || Array.isArray(countryStats)) {
     return { countryStats, advanced: [] };
   }
+  const growthRules = normalizeFrozenCustomGrowthRules(customGrowthRules);
   let next = countryStats;
   const advanced = [];
   for (const [code, sheet] of Object.entries(countryStats)) {
     if (!code || !sheet || typeof sheet !== "object") continue;
-    const updated = advanceSheet(sheet, { fromDate: from, toDate: to, fundingMode });
+    const native = advanceSheet(sheet, { fromDate: from, toDate: to, fundingMode });
+    const custom = advanceCustomGrowthSheet(native || sheet, growthRules, { fromDate: from, toDate: to });
+    const updated = custom ? normalizeCountryStatSheet(custom) : native;
     if (!updated) continue;
     if (next === countryStats) next = { ...countryStats };
     next[code] = updated;

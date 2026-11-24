@@ -200,7 +200,7 @@ const StatPreview = ({ stat, minWidth = 0 }) => (
   </div>
 );
 
-const StatEditor = ({ stat, onPatch }) => (
+const StatEditor = ({ stat, allStats, onPatch }) => (
   <div className="oh-stats-stat-editor" style={{ borderTop: "1px solid rgba(255,255,255,0.07)", display: "grid", gap: "0.58rem", gridTemplateColumns: "repeat(auto-fit, minmax(min(7rem, 100%), 1fr))", marginTop: "0.62rem", maxWidth: "100%", minWidth: 0, paddingTop: "0.62rem", width: "100%" }}>
     <div>
       <label style={labelStyle}>Name</label>
@@ -242,6 +242,25 @@ const StatEditor = ({ stat, onPatch }) => (
         </div>
       )}
     </div>
+    {!stat.nativeMetric && ["number", "currency"].includes(stat.kind) && (
+      <div style={{ gridColumn: "1 / -1" }}>
+        <label style={labelStyle}>Native compound growth</label>
+        <select aria-label="Compound growth relationship" value={stat.compoundGrowth ? stat.compoundGrowth.period + ":" + stat.compoundGrowth.rateKey : ""} onChange={event => {
+          const [period, rateKey] = event.target.value.split(":");
+          onPatch({ compoundGrowth: rateKey ? { rateKey, period } : undefined });
+        }} style={inputStyle}>
+          <option value="">No automatic growth</option>
+          {allStats.filter(row => !row.nativeMetric && row.kind === "percentage").flatMap(row => ["month", "year"].map(period => (
+            <option key={period + ":" + row.key} value={period + ":" + row.key} disabled={!Number.isFinite(row.minimum) || !Number.isFinite(row.maximum) || row.minimum <= -100 || row.maximum > 100}>
+              {row.label} — per {period}
+            </option>
+          )))}
+        </select>
+        <div style={{ color: "rgba(186,217,249,0.74)", fontSize: "0.63rem", lineHeight: 1.45, marginTop: "0.3rem" }}>
+          New campaigns freeze this independent stock relationship. The clock compounds its selected percentage over elapsed time (a year is 365.2425 days; a month is one twelfth). Rate bounds must be above -100 and at most 100. Native-bound GDP and population keep their existing annual drivers instead.
+        </div>
+      </div>
+    )}
     <div>
       <label style={labelStyle}>Icon</label>
       <input value={stat.icon || ""} maxLength={8} onChange={(event) => onPatch({ icon: event.target.value })} style={{ ...inputStyle, textAlign: "center" }} />
@@ -312,6 +331,7 @@ const StatsSheetEditor = ({ value, onChange }) => {
   const [editingStatKey, setEditingStatKey] = useState("");
   const [editingSectionKey, setEditingSectionKey] = useState("");
   const [dragItem, setDragItem] = useState(null);
+  const [growthError, setGrowthError] = useState("");
   const touch = useTouchPrimary();
   const isMobile = useIsMobile();
   // The custom sheet "Use standard sheet" last replaced. The editor has no undo
@@ -319,7 +339,18 @@ const StatsSheetEditor = ({ value, onChange }) => {
   // sheet" brings this back rather than the default layout.
   const lastCustomSectionsRef = useRef(null);
 
-  const emitSections = (nextSections) => onChange?.({ custom: true, version: 2, sections: nextSections });
+  const emitSections = (nextSections) => {
+    const next = { custom: true, version: 2, sections: nextSections };
+    try {
+      if (nextSections.some(section => section.stats.some(stat => stat.compoundGrowth !== undefined))) normalizeStatSheetDefinition(next);
+    } catch (error) {
+      setGrowthError(error.message || "Invalid compound growth relationship.");
+      return false;
+    }
+    setGrowthError("");
+    onChange?.(next);
+    return true;
+  };
 
   const enableCustom = () => {
     setEditingStatKey("");
@@ -435,7 +466,7 @@ const StatsSheetEditor = ({ value, onChange }) => {
         }),
       };
     });
-    emitSections(next);
+    if (!emitSections(next)) return;
     if (editingStatKey === statKey && nextKey !== statKey) setEditingStatKey(nextKey);
   };
 
@@ -521,6 +552,7 @@ const StatsSheetEditor = ({ value, onChange }) => {
   return (
     <div className="oh-stats-sheet-editor" style={{ display: "grid", gap: "0.8rem", maxWidth: "100%", minWidth: 0, width: "100%" }}>
       <style>{statsEditorControlCss}</style>
+      {growthError && <div role="alert" style={{ color: "#fca5a5", fontSize: "0.7rem" }}>{growthError}</div>}
       <div style={{ background: "rgba(59,130,246,0.07)", border: "1px solid rgba(96,165,250,0.15)", borderRadius: "12px", color: "rgba(219,234,254,0.74)", fontSize: "0.7rem", lineHeight: 1.5, padding: "0.72rem 0.78rem" }}>
         The standard sheet is Open Historia&apos;s modern audited economy/statistics model. Customize it to make the entire National Stats panel scenario-defined: add, remove and reorder sections and values for any era. Custom sheets use general-purpose persistent numeric stats, so a medieval scenario can track timber, silver, grain, ships or legitimacy without being forced to generate modern GDP or unemployment.
       </div>
@@ -661,7 +693,7 @@ const StatsSheetEditor = ({ value, onChange }) => {
                         <button type="button" className="oh-tap" aria-label={`Edit ${stat.label}`} title="Edit" onClick={() => setEditingStatKey(editing ? "" : stat.key)} style={touchFit({ ...buttonStyle(false), minWidth: "2rem", padding: 0 }, touch, { icon: true })}>✎</button>
                         <button type="button" className="oh-tap" aria-label={`Delete ${stat.label}`} title={totalStats <= 1 ? "A custom sheet needs at least one statistic" : "Delete"} disabled={totalStats <= 1} onClick={() => removeStat(section.key, stat.key)} style={touchFit({ ...buttonStyle(false), color: "#fca5a5", minWidth: "2rem", opacity: totalStats <= 1 ? 0.4 : 1, padding: 0 }, touch, { icon: true })}>🗑</button>                      </div>
                     </div>
-                    {editing && <StatEditor stat={stat} onPatch={(patch) => patchStat(section.key, stat.key, patch)} />}
+                    {editing && <StatEditor stat={stat} allStats={sections.flatMap(section => section.stats)} onPatch={(patch) => patchStat(section.key, stat.key, patch)} />}
                   </div>
                 );
               })}

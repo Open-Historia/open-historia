@@ -185,3 +185,26 @@ test("G5A: production request parsing and both persistence paths honor the same 
   assert.match(worker,/payload\.expectedPrevious !== undefined[\s\S]*?return \{ staleAssessment: true \}/);
   assert.match(source,/if \(expectedPrevious !== undefined[\s\S]*?No stale figures were written/);
 });
+
+test("G5L: ordinary custom assessment cannot replace an elapsed-clock stock; explicit audit and missing baseline still can",()=>{
+ const def=normalizeStatSheetDefinition({sections:[{key:"economy",label:"Economy",stats:[{key:"stock",label:"Stock",kind:"number",minimum:0,compoundGrowth:{rateKey:"rate",period:"month"}},{key:"rate",label:"Rate",kind:"percentage",minimum:-20,maximum:20}]}]});
+ const growthRules=[{targetKey:"stock",rateKey:"rate",period:"month"}];
+ const previous=mergeCountryStatPatch(null,{population:{total:1000000},economy:{gdp:5000000000},customStats:{stock:100,rate:2}});
+ const plan=buildCustomStatsAssessment({previous,definition:def,decision:{reason:"changed-canonical-evidence"},growthRules});
+ assert.deepEqual(plan.customKeys,["rate"]);
+ assert.match(readCustomStatsAssessment({customStats:{stock:102}},plan,def).error,/unauthorized/);
+ assert.equal(readCustomStatsAssessment({customStats:{rate:3}},plan,def).error,"");
+ const audit=buildCustomStatsAssessment({previous,definition:def,decision:{reason:"authorized-hard-audit"},growthRules});
+ assert.ok(audit.customKeys.includes("stock"));
+ const missing=buildCustomStatsAssessment({previous:{...previous,customStats:{rate:2}},definition:def,decision:{reason:"incomplete-baseline"},growthRules});
+ assert.deepEqual(missing.requiredCustomKeys,["stock"]);
+});
+
+
+test("G5L: scenario edits cannot widen an active campaign's driver authorization",()=>{
+ const def=normalizeStatSheetDefinition({sections:[{key:"economy",label:"Economy",stats:[{key:"stock",label:"Stock",kind:"number"},{key:"rate",label:"Rate",kind:"percentage",minimum:-99,maximum:100}]}]});
+ const previous=mergeCountryStatPatch(null,{population:{total:1000000},economy:{gdp:5000000000},customStats:{stock:100,rate:2}});
+ const plan=buildCustomStatsAssessment({previous,definition:def,decision:{reason:"changed-canonical-evidence"},growthRules:[{targetKey:"stock",rateKey:"rate",rateMinimum:-10,rateMaximum:10}]});
+ assert.match(readCustomStatsAssessment({customStats:{rate:11}},plan,def).error,/frozen campaign growth range/);
+ assert.equal(readCustomStatsAssessment({customStats:{rate:10}},plan,def).error,"");
+});

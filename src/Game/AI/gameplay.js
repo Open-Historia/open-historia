@@ -1682,6 +1682,7 @@ const buildTemplateVariables = async (bundle, options = {}) => {
   // Background work hands in nextTask: nobody is waiting on it, and the map may be moving.
   const pause = options?.pause;
   const variables = await buildPromptContext(bundle, { ...options, lookups, leanLookups, requiredKeys, taskKey });
+  if (bundle.world?.customStatGrowthRules?.length) variables.customStatGrowthRules = bundle.world.customStatGrowthRules;
   await nextTask();
   // The diplomatic slice is bounded to the player plus, for a chat task, the
   // polities in the thread; wars are few enough to show whole.
@@ -2990,10 +2991,10 @@ const noteUndeployedPosts = ({ placing, world, gazetteer, formations, receipt })
 // of once per job.
 // A scenario's own stats sheet, or its own strategic indices, as every task that
 // authors stats is told them.
-const scenarioStatSheetDirective = (statSheetDefinition) => `[Scenario National Stats Sheet — LIVE]
+const scenarioStatSheetDirective = (statSheetDefinition, growthRules = []) => `[Scenario National Stats Sheet — LIVE]
 This scenario REPLACES Open Historia's standard modern visible National Stats sheet with a scenario-defined sheet. Do not invent unlisted modern statistics. Independently authored values are persistent campaign canon and use their exact machine keys. Values are ABSOLUTE, never deltas. On ordinary turns update only independently authored values that genuinely changed; for countryStatSheet follow the native assessment authority: required missing readings and only authorized changed fields. Rows marked READ-ONLY native are projections of the canonical country backend and must NEVER be written as customStats, regardless of their label or machine key.
 
-${describeStatSheetDefinition(statSheetDefinition)}
+${describeStatSheetDefinition(statSheetDefinition)}${growthRules.length ? "\n\nFrozen campaign compound relationships (native clock, not a new AI task): " + growthRules.map(rule => rule.rateKey + " (%/" + rule.period + ") -> " + rule.targetKey).join("; ") + ". The clock already compounds elapsed growth. Do not write routine elapsed stock changes. Only explicit dated exceptional absolute shocks or missing baselines may change those stock readings; assess changed drivers prospectively." : ""}
 
 Formatting prefixes/suffixes are display metadata only; return plain JSON numbers. Respect each value's declared min/max range and meaning.`;
 
@@ -3378,7 +3379,7 @@ ${briefs[0]}`);
   }
 
   if (stats.customFullStatSheet) {
-    blocks.push(scenarioStatSheetDirective(stats.statSheetDefinition));
+    blocks.push(scenarioStatSheetDirective(stats.statSheetDefinition, world.customStatGrowthRules));
     // Both layers are moved by the one answer (runtime/statsBackend.js): the backends it may write beside customStats.
     const backends = statsBackendTurnRule(world?.countryStats);
     if (backends) blocks.push(backends);
@@ -3899,7 +3900,7 @@ So use the wider picture to choose the sender and the moment — never to give t
 
   // A time skip carries the scenario's own sheet in its live records instead.
   if (!jumpTask && customFullStatSheet) {
-    systemPrompt = `${systemPrompt}\n\n${scenarioStatSheetDirective(statSheetDefinition)}`;
+    systemPrompt = `${systemPrompt}\n\n${scenarioStatSheetDirective(statSheetDefinition, variables?.customStatGrowthRules)}`;
   } else if (!jumpTask && customStatIndices) {
     systemPrompt = `${systemPrompt}\n\n${scenarioStatIndicesDirective(statIndexRows)}`;
   }
@@ -14657,7 +14658,7 @@ export const refreshStaleStatSheets = ({ reason = "after a time skip" } = {}) =>
           prior: previous?.continuity,
           current: evidence,
         });
-        const assessment = buildCustomStatsAssessment({ previous, definition, decision, fundingMode: projectFundingMode(world) });
+        const assessment = buildCustomStatsAssessment({ previous, definition, decision, fundingMode: projectFundingMode(world), growthRules: world.customStatGrowthRules });
         fresh = assessment.needsStats ? Math.max(1, evidence.newEventCount) : 0;
         const shown = selectFreshCustomStatEvidence(evidence.freshEvents, { most: STATS_REFRESH_EVIDENCE_MOST });
         looked.set(name, { previous, evidence, assessment, shown, decision });
@@ -15064,7 +15065,7 @@ const generateScenarioCustomStatSheet = async ({
     current: evidence,
     hardAudit: forceReassess,
   });
-  const assessment = buildCustomStatsAssessment({ previous, definition, decision, fundingMode: projectFundingMode(worldAtStart) });
+  const assessment = buildCustomStatsAssessment({ previous, definition, decision, fundingMode: projectFundingMode(worldAtStart), growthRules: worldAtStart.customStatGrowthRules });
   const includesNewEvidence = decision.regenerate && (Object.keys(previousValues).length || Object.keys(assessment.previousBackend).length);
   const shown = includesNewEvidence ? selectFreshCustomStatEvidence(evidence.freshEvents) : [];
   const continuity = {

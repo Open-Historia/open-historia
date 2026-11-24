@@ -4,6 +4,7 @@ import { scenarioFilesFingerprint } from "./scenarioFingerprint.js";
 import { normalizeFeatureOverrides, normalizeFeatureSettings } from "./gameFeatures.js";
 import { assertEconomicDisplayCurrencyChoice } from "./economicDisplayCurrency.js";
 import { assertFreshScenarioTreasurySeed } from "./scenarioTreasurySeed.js";
+import { assertCustomStatGrowthAsset, seedCustomStatGrowth } from "./statIndexDefinitions.js";
 import { assertTreasuryIntakeReview } from "./treasuryIntakeReview.js";
 import { assertExpectedRuntimeWorldGame } from "./runtimeWorldWriteGuard.js";
 import { standInOf } from "./sharedGameStandIn.js";
@@ -2506,6 +2507,8 @@ const createGame = ({
     const freshWorld = readJsonFile(getGameJsonPath(resolvedGameId, "world"), JSON_ASSET_DEFAULTS.world);
     const freshDate = readJsonFile(getGameJsonPath(resolvedGameId, "game"), JSON_ASSET_DEFAULTS.game)?.gameDate;
     assertFreshScenarioTreasurySeed(freshWorld, freshDate);
+    const growthSeed = seedCustomStatGrowth(freshWorld, readJsonFile(getGameJsonPath(resolvedGameId, "stats"), null));
+    if (growthSeed !== freshWorld) writeJsonFile(getGameJsonPath(resolvedGameId, "world"), growthSeed);
     // The scenario's claim alone is not consent to run a cash-settling game.
     // Check the new-game request against its CURRENT authored source.
     assertTreasuryIntakeReview(
@@ -3157,6 +3160,7 @@ const uploadScenarioAsset = (scenarioId, assetKey, dataBuffer, contentType = "")
     throw new Error(`Scenario not found: ${scenarioId}`);
   }
 
+  if (assetKey === "stats") assertCustomStatGrowthAsset(JSON.parse(dataBuffer.toString("utf8")));
   const targetPath = getScenarioUploadPath(scenarioId, assetKey);
   ensureDirectory(path.dirname(targetPath));
   fs.writeFileSync(targetPath, dataBuffer);
@@ -4553,6 +4557,7 @@ const importScenarioBundle = (bundle, { setSelected = true } = {}) => {
     throw new Error("Unsupported scenario bundle schema.");
   }
   assertBundleHasBasicMap(bundle.data, bundle.assets);
+  if (bundle.assets?.stats?.mode === "embedded") assertCustomStatGrowthAsset(bundle.assets.stats.data);
 
   // A file that declares its map's projection is laid out here, once
   // (mapProjection.js); any other bundle passes through untouched.
@@ -4684,6 +4689,7 @@ const updateScenarioFromBundle = (scenarioId, bundle) => {
     throw new Error(`Scenario not found: ${scenarioId}`);
   }
   assertBundleHasBasicMap(bundle.data, bundle.assets);
+  if (bundle.assets?.stats?.mode === "embedded") assertCustomStatGrowthAsset(bundle.assets.stats.data);
 
   const scenario = bundle.scenario && typeof bundle.scenario === "object" ? bundle.scenario : {};
   const data = bundle.data && typeof bundle.data === "object" ? bundle.data : {};

@@ -329,7 +329,7 @@ const IndexMetricCard = ({ icon = "", label, value, color = "#a1a1aa" }) => {
     );
 };
 
-const CustomStatCard = ({ stat, value, displayCurrency }) => {
+const CustomStatCard = ({ stat, value, displayCurrency, growthRule, growthDriver, driverValue }) => {
     const formatted = formatCustomStatValue(stat, value, { economicDisplayCurrency: displayCurrency });
     if (stat.kind === "index") {
         return <IndexMetricCard icon={stat.icon} label={stat.label} value={value} color={stat.color || "#a1a1aa"} />;
@@ -342,6 +342,14 @@ const CustomStatCard = ({ stat, value, displayCurrency }) => {
             <div data-no-translate style={{ color: stat.color || "#e7e7e9", fontSize: "1.05rem", fontWeight: 800, overflowWrap: "anywhere" }}>
                 {formatted}
             </div>
+            {growthRule && (
+                <div style={{ color: "rgba(186,217,249,0.74)", fontSize: "0.63rem", lineHeight: 1.4, marginTop: "0.25rem" }}>
+                    Native compound growth: {growthDriver?.label ?? growthRule.rateKey} · {growthRule.period === "month" ? "Monthly" : "Annual"}
+                    {typeof driverValue !== "number" || !Number.isFinite(driverValue) || driverValue < growthRule.rateMinimum || driverValue > growthRule.rateMaximum
+                        || typeof value !== "number" || !Number.isFinite(value) || value < growthRule.minimum || value > growthRule.maximum
+                        ? <div>Paused — valid stock and rate required.</div> : null}
+                </div>
+            )}
         </div>
     );
 };
@@ -353,8 +361,9 @@ const CustomStatCard = ({ stat, value, displayCurrency }) => {
 const LIVE_INTELLIGENCE_STAT_KEYS = Object.freeze(["intelligenceService"]);
 
 // `hiddenKeys`: stat keys not to draw. A section left with nothing is skipped.
-const CustomStatsSheet = ({ definition, sheet, hiddenKeys = [], displayCurrency }) => {
+const CustomStatsSheet = ({ definition, sheet, hiddenKeys = [], displayCurrency, growthRules = [] }) => {
     const values = sheet?.customStats || {};
+    const rows = new Map(definition.sections.flatMap(section => section.stats).map(stat => [stat.key, stat]));
     const sections = definition.sections
         .map((section) => ({ ...section, stats: section.stats.filter((stat) => !hiddenKeys.includes(stat.key)) }))
         .filter((section) => section.stats.length > 0);
@@ -380,7 +389,9 @@ const CustomStatsSheet = ({ definition, sheet, hiddenKeys = [], displayCurrency 
                                     </div>
                                 );
                             }
-                            return <CustomStatCard key={stat.key} stat={stat} value={reading ? reading.value : values[stat.key]} displayCurrency={displayCurrency} />;
+                            const growthRule = stat.nativeMetric ? null : growthRules.find(rule => rule.targetKey === stat.key);
+                            return <CustomStatCard key={stat.key} stat={stat} value={reading ? reading.value : values[stat.key]} displayCurrency={displayCurrency}
+                                growthRule={growthRule} growthDriver={rows.get(growthRule?.rateKey)} driverValue={growthRule ? values[growthRule.rateKey] : undefined} />;
                         })}
                     </div>
                 </React.Fragment>
@@ -2878,6 +2889,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                     <CustomStatsSheet
                     definition={statSheetDefinition}
                     sheet={sheet}
+                    growthRules={worldSnapshot?.customStatGrowthRules ?? []}
                     hiddenKeys={intelligence !== null ? LIVE_INTELLIGENCE_STAT_KEYS : []}
                     displayCurrency={displayCurrency}
                     />

@@ -5,6 +5,7 @@ import { normalizeMilitaryStats } from "./militaryStats.js";
 import { CUSTOM_NATIVE_OPTIONAL_METRIC_KEYS, DEFAULT_STAT_INDEX_KEYS, DEFAULT_STAT_INDEX_ROWS, MAX_STAT_INDICES, STAT_INDEX_KEY_PATTERN } from "./statIndexDefinitions.js";
 import { normalizeStatSourceReconciliations } from "./statsSourceReconciliationRecord.js";
 import { normalizeStatAssessmentReceipts } from "./statAssessmentReceipts.js";
+import { normalizeCustomGrowthAnchors, resetChangedCustomGrowthAnchors } from "./customStatGrowth.js";
 
 /*! Open Historia — native persistent country statistics and economic aggregation. */
 
@@ -394,6 +395,7 @@ export const normalizeCountryStatContinuity = (value) => {
     out.assessedRound = Math.trunc(assessedRound);
   }
   if (stateFingerprint) out.stateFingerprint = stateFingerprint;
+  if (value.customGrowthAnchors !== undefined) out.customGrowthAnchors = normalizeCustomGrowthAnchors(value.customGrowthAnchors);
   // Independent causal checkpoint for scenario-defined custom values; never
   // overwrite the standard economic/territorial state fingerprint.
   const customStatFingerprint = clean(value.customStatFingerprint).slice(0, 128);
@@ -1037,10 +1039,18 @@ export const mergeCountryStatPatch = (
   if(capitalMap)merged.capitalMap=capitalMap;
   else delete merged.capitalMap;
 
+  // The elapsed custom clock is native-only. A provider/guest sheet or a
+  // general Stats patch cannot supply or replace its numerical anchors.
+  const withoutCustomGrowthAnchors = value => {
+    if (!value || !Object.hasOwn(value, "customGrowthAnchors")) return value;
+    const copy = {...value};
+    delete copy.customGrowthAnchors;
+    return copy;
+  };
   const mergedContinuity = mergeCountryStatContinuity(
     base.continuity,
-    patch.continuity,
-    continuity,
+    withoutCustomGrowthAnchors(patch.continuity),
+    withoutCustomGrowthAnchors(continuity),
   );
   if (mergedContinuity) merged.continuity = mergedContinuity;
 
@@ -1053,6 +1063,7 @@ export const mergeCountryStatPatch = (
       ...(base.customStats || {}),
       ...customStatsPatch,
     };
+    if (merged.continuity?.customGrowthAnchors) merged.continuity = resetChangedCustomGrowthAnchors(merged.continuity, base.customStats, customStatsPatch);
   }
 
   // Its military figures in the backend (militaryStats.js), field by field over what it had.

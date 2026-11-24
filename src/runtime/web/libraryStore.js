@@ -33,6 +33,7 @@ import {
 import { normalizeFeatureOverrides, normalizeFeatureSettings } from "../../../server/gameFeatures.js";
 import { assertEconomicDisplayCurrencyChoice } from "../economicDisplayCurrency.js";
 import { assertFreshScenarioTreasurySeed } from "../../../server/scenarioTreasurySeed.js";
+import { assertCustomStatGrowthAsset, seedCustomStatGrowth } from "../statIndexDefinitions.js";
 import { assertTreasuryIntakeReview } from "../../../server/treasuryIntakeReview.js";
 import { assertExpectedRuntimeWorldGame } from "../../../server/runtimeWorldWriteGuard.js";
 // Imported, not mirrored: server/ownerMigration.js is pure ESM with no node
@@ -1536,6 +1537,7 @@ const createGame = async (body = {}) => {
   // from scenarios must never inherit a former run's fiscal journal.
   if (sourceScenarioSummary) {
     assertFreshScenarioTreasurySeed(record.json.world, record.json.game?.gameDate);
+    record.json.world = seedCustomStatGrowth(record.json.world, typeof record.stats === "string" ? parseJsonValue(record.stats, null) : record.stats);
     assertTreasuryIntakeReview(sourceTreasuryWorld, sourceScenarioSummary.id,
       record.json.game?.gameDate, body.treasuryReview);
   }
@@ -1825,7 +1827,9 @@ const uploadScenarioAsset = async (id, key, bytes, contentType) => {
   } else if (OPTIONAL_JSON_ASSET_KEYS.includes(key)) {
     // Optional JSON assets are scenario-owned author data. Store the uploaded
     // text byte-faithfully, matching desktop; runtime reads parse it lazily.
-    record[key] = new TextDecoder().decode(bytes);
+    const text = new TextDecoder().decode(bytes);
+    if (key === "stats") assertCustomStatGrowthAsset(JSON.parse(text));
+    record[key] = text;
     writeScenarioMeta(record, {});
   } else if (PMTILES_ASSET_KEYS.includes(key)) {
     record.pmtiles = { ...record.pmtiles, [key]: bytes };
@@ -1992,6 +1996,7 @@ const importScenarioBundle = async (bundle) => {
   // A file that declares its map's projection is laid out here, once
   // (mapProjection.js); any other bundle passes through untouched.
   bundle = layOutScenarioBundle(bundle);
+  if (bundle.assets?.stats?.mode === "embedded") assertCustomStatGrowthAsset(bundle.assets.stats.data);
   // Hub provenance the community tab attaches to a direct import — stamped
   // LAST so the import's own meta writes don't clear it.
   const hubOrigin = normalizeHubOrigin(bundle.hubOrigin);
@@ -2044,6 +2049,7 @@ const updateScenarioFromBundleNow = async (scenarioId, bundle) => {
   // A file that declares its map's projection is laid out here, once
   // (mapProjection.js); any other bundle passes through untouched.
   bundle = layOutScenarioBundle(bundle);
+  if (bundle.assets?.stats?.mode === "embedded") assertCustomStatGrowthAsset(bundle.assets.stats.data);
   const existing = await getScenario(scenarioId);
   if (!existing) throw new Error(`Scenario not found: ${scenarioId}`);
   const scenario = bundle.scenario && typeof bundle.scenario === "object" ? bundle.scenario : {};

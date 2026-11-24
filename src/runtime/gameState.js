@@ -83,6 +83,7 @@ import { normalizeNationalTreasury } from "./nationalTreasury.js";
 import { reconcileProjectSpending } from "./projectSpendReconciliation.js";
 import { settleNationalTreasuryPeriod } from "./nationalTreasurySettlement.js";
 import { advanceCountryStatsInterval } from "./countryStatsProgression.js";
+import { normalizeFrozenCustomGrowthRules } from "./customStatGrowth.js";
 import {
   canonicalInstitutionIdentity,
   institutionChannelParticipants,
@@ -4441,6 +4442,7 @@ export const normalizeWorldState = (world) => {
     ...nextWorld,
     countryTags,
     countryStats,
+    ...(Object.hasOwn(nextWorld, "customStatGrowthRules") ? { customStatGrowthRules: normalizeFrozenCustomGrowthRules(nextWorld.customStatGrowthRules) } : {}),
     ...financeFields,
     // An optional actual cash baseline is separate from GDP-based project
     // allowance and N010 restricted loan proceeds. No inferred zero on old saves.
@@ -6150,6 +6152,7 @@ export const applyEventImpactsToWorld = ({
     if (!validStatsChronology || !date || !(diffGameDays(statsCursor, date) > 0)) return;
     const settled = advanceCountryStatsInterval(nextWorld.countryStats, {
       fromDate: statsCursor, toDate: date, fundingMode: projectFundingMode(nextWorld),
+      customGrowthRules: nextWorld.customStatGrowthRules ?? [],
     });
     nextWorld.countryStats = settled.countryStats;
     refreshFinanceDebtRatios(nextWorld);

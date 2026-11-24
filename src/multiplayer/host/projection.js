@@ -105,7 +105,7 @@ export const PUBLIC_WORLD_KEYS = Object.freeze([
   // Rostra, the social network (runtime/socialFeed.js): posts are public.
   "socialFeed", "publicStatementCursor",
   // The stat sheets, and how each has moved: public figures (see the limits above).
-  "countryStats", "countryStatsHistory",
+  "countryStats", "countryStatsHistory", "customStatGrowthRules",
   // The map itself, as the scenario draws it: how it is projected, its region
   // types (a sea, a wasteland), its seas, whether it is drawn by hand, how its
   // cities' people are counted, its countries' common names, and which built-in

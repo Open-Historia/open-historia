@@ -9,7 +9,7 @@ const record = value => value && typeof value === "object" && !Array.isArray(val
 
 // Native readiness and evidence-based reassessment are separate permissions.
 // A missing baseline must never authorize rerolling already accepted values.
-export const buildCustomStatsAssessment = ({ previous, definition, decision, fundingMode = "gdp-proxy" } = {}) => {
+export const buildCustomStatsAssessment = ({ previous, definition, decision, fundingMode = "gdp-proxy", growthRules = [] } = {}) => {
   const previousValues = normalizeCustomStatValues(previous?.customStats, definition, { partial: true });
   const previousBackend = statsBackendFieldsOf(previous);
   const requiredCustomKeys = statSheetKeys(definition).filter(key => !Object.hasOwn(previousValues, key));
@@ -25,7 +25,13 @@ export const buildCustomStatsAssessment = ({ previous, definition, decision, fun
   // existing assessed monetary fields may still be updated on actual evidence.
   const applicable = needsGdp ? STATS_BACKEND_KEYS : STATS_BACKEND_KEYS.filter(key => key === "population" || Object.hasOwn(previousBackend, key));
   const backendKeys = requiredBackendKeys.length ? applicable.filter(key => !Object.hasOwn(previousBackend, key)) : refresh ? [...applicable] : [];
-  const customKeys = refresh ? statSheetKeys(definition) : requiredCustomKeys;
+  const growthTargets = growthRules.map(rule => rule.targetKey).filter(key => statSheetKeys(definition).includes(key));
+  const growthDriverBounds = Object.fromEntries(growthRules
+    .filter(rule => Number.isFinite(rule.rateMinimum) && Number.isFinite(rule.rateMaximum))
+    .map(rule => [rule.rateKey, [rule.rateMinimum, rule.rateMaximum]]));
+  // The native clock already advanced existing linked stocks. Ordinary
+  // assessments may change drivers, not re-estimate the stock a second time.
+  const customKeys = refresh ? statSheetKeys(definition).filter(key => decision?.reason === "authorized-hard-audit" || !growthTargets.includes(key) || requiredCustomKeys.includes(key)) : requiredCustomKeys;
   const attempted = new Set(previous?.continuity?.customNativeAssessmentKeys ?? []);
   const boundRows = flattenStatSheetRows(definition).filter(row => CUSTOM_NATIVE_OPTIONAL_METRIC_KEYS.includes(row.nativeMetric));
   const blocked = new Set(boundRows.filter(row => resolveNationalStatReading(row, previous).status === "review-required").map(row => row.nativeMetric));
@@ -56,6 +62,8 @@ export const buildCustomStatsAssessment = ({ previous, definition, decision, fun
   return {
     previousValues, previousBackend, customKeys, requiredCustomKeys, backendKeys, requiredBackendKeys,
     previousNativeReadings, nativeReadingKeys, optionalAttemptKeys, priorIndexKeys,
+    ...(growthTargets.length ? { growthTargets } : {}),
+    ...(Object.keys(growthDriverBounds).length ? { growthDriverBounds } : {}),
     needsStats: Boolean(customKeys.length || backendKeys.length || nativeReadingKeys.length),
   };
 };
@@ -75,6 +83,8 @@ export const describeCustomStatsAssessment = plan => [
     "Optional nativeReadings keys: " + plan.nativeReadingKeys.join(", ") + ". Use these canonical metric IDs, not presentation aliases. Known values: " + JSON.stringify(plan.previousNativeReadings),
     "Only supply evidence-supported native readings. Growth rates are annual percentages. Omission leaves an unknown field unknown; zero means a real assessed zero.",
   ] : []),
+  ...(plan.growthTargets?.length ? ["Native elapsed-time stock targets: " + plan.growthTargets.join(", ") + ". The clock has already applied elapsed compound growth. Only missing baselines or explicitly authorized hard audits may replace these targets in this assessment; exceptional absolute changes belong to dated events."] : []),
+  ...(Object.keys(plan.growthDriverBounds ?? {}).length ? ["Frozen campaign growth-driver bounds: " + JSON.stringify(plan.growthDriverBounds) + ". These continue to apply even if the scenario display definition is edited."] : []),
   "Fill required missing readings; otherwise return only materially changed authorized fields supported by new evidence. Do not repeat old values to fill a sheet.",
 ].join("\n");
 
@@ -107,6 +117,8 @@ export const readCustomStatsAssessment = (payload, plan, definition, {
     const n = readCustomStatNumber(raw), row = rows.get(key);
     if (n === null || !row || !Object.hasOwn(custom, key)) return fail("customStats." + key + " is not a valid number.");
     if (Number.isFinite(row.minimum) && n < row.minimum || Number.isFinite(row.maximum) && n > row.maximum) return fail("customStats." + key + " is outside its scenario range.");
+    const frozenBounds = Object.hasOwn(plan.growthDriverBounds ?? {}, key) ? plan.growthDriverBounds[key] : null;
+    if (frozenBounds && (n < frozenBounds[0] || n > frozenBounds[1] || custom[key] < frozenBounds[0] || custom[key] > frozenBounds[1])) return fail("customStats." + key + " is outside its frozen campaign growth range.");
   }
   const proposed = {};
   for (const [key, raw] of Object.entries(payload.backend ?? {})) {
