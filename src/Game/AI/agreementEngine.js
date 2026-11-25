@@ -24,13 +24,14 @@
 // Pure: takes a world and returns one.
 
 import { applyCountryStatPatchToWorld, statEffectPatch } from "../../runtime/gameState.js";
-import { diffGameDays } from "../../runtime/gameDates.js";
+import { addGameDays, diffGameDays } from "../../runtime/gameDates.js";
+import { agreementPaymentQuote, agreementPaymentOccurrence } from "../../runtime/agreementPaymentSource.js";
 import { applyGroupOps, normalizeGroupAreas, normalizeGroups } from "../../runtime/groups.js";
 import { normalizeMilitaryStats } from "../../runtime/militaryStats.js";
 import { toCountryName } from "../../runtime/ownerNames.js";
 import { statMeasure } from "../../runtime/projectEngine.js";
 import { relationBandForScore } from "../../runtime/diplomaticStance.js";
-import { BREAKER, EFFECT_CAPS, MONTHS_A_YEAR, PAYMENT_MOST, normalizeAgreementEffects, scaleOfList } from "../../runtime/agreementEffects.js";
+import { BREAKER, MONTHS_A_YEAR, normalizeAgreementEffects, scaleOfList } from "../../runtime/agreementEffects.js";
 import { dealsBetween, groupPartyKey, isDirectedGroupDeal, relationBetween } from "../../runtime/groupParties.js";
 import { applyWarUpdates } from "./nativeWarLedger.js";
 
@@ -127,14 +128,16 @@ const withDebt = (world, name, points) => {
 // the receiver's down by the same sum against its own GDP. When the payer has no GDP on
 // record (a group, or an unassessed country), cap against the receiver's GDP so a group
 // payment can never wipe out a country's entire public debt.
-const withPayment = (world, effect, scale) => {
+const withPayment = (world, agreement, effect, {scale,date,phase,effectIndex,contractAmount,dueDate,onPayment,breaker}) => {
   const payerGdp = gdpOf(world, effect.from);
   const theirs = gdpOf(world, effect.to);
-  // (A month's share is a twelfth of the year's cap.)
-  const share = scale === "month" ? EFFECT_CAPS.payment.year / MONTHS_A_YEAR : EFFECT_CAPS.payment[scale];
-  const baseGdp = payerGdp > 0 ? payerGdp : theirs;
-  const most = baseGdp > 0 ? baseGdp * share : PAYMENT_MOST;
-  const amount = Math.min(effect.amount, most);
+  const quote=agreementPaymentQuote({amount:effect.amount,payerGdp,receiverGdp:theirs,scale});
+  const {amount}=quote;
+  // Optional internal observation only. A missing stable occurrence never
+  // invents an identity and does not alter legacy effect execution.
+  if(typeof onPayment==="function")onPayment(agreementPaymentOccurrence({agreement,phase,effectIndex,
+    contractAmount,payer:resolveEffectParty(world,effect.from),receiver:resolveEffectParty(world,effect.to),
+    appliedDate:date,dueDate:dueDate??date,quote,breaker:phase==="onBreak"?resolveEffectParty(world,breaker):undefined}));
   let next = world;
   if (payerGdp > 0) next = withDebt(next, effect.from, (amount / payerGdp) * 100);
   if (theirs > 0) next = withDebt(next, effect.to, -(amount / theirs) * 100);
@@ -228,7 +231,7 @@ const isAgreementParty = (world, agreement, name) => {
 // One effect carried out. `breaker`: who broke the agreement, for an onBreak effect naming "breaker".
 // Every target party/group must be a participant of `agreement` so a treaty can never mutate
 // an unrelated country's or group's canonical state.
-export const applyAgreementEffect = (world, agreement, effect, { scale = "once", date = "", round = 0, regions = [], breaker = "" } = {}) => {
+export const applyAgreementEffect = (world, agreement, effect, { scale = "once", date = "", round = 0, regions = [], breaker = "", phase, effectIndex, contractAmount, dueDate, onPayment } = {}) => {
   const who = (name) => (fold(name) === BREAKER ? clean(breaker) : clean(name));
   const named = {
     ...effect,
@@ -249,7 +252,7 @@ export const applyAgreementEffect = (world, agreement, effect, { scale = "once",
       return isAgreementParty(world, agreement, named.party) ? withReputation(world, named.party, named.change) : world;
     case "payment":
       return isAgreementParty(world, agreement, named.from) && isAgreementParty(world, agreement, named.to)
-        ? withPayment(world, named, scale)
+        ? withPayment(world, agreement, named, {scale,date,phase,effectIndex,contractAmount,dueDate,onPayment,breaker})
         : world;
     case "strength":
       return isAgreementParty(world, agreement, named.party) ? withGroupFigure(world, named.party, named.figure, named.change) : world;
@@ -262,10 +265,13 @@ export const applyAgreementEffect = (world, agreement, effect, { scale = "once",
   }
 };
 
-const applyList = (world, agreement, name, options) => {
+export const applyAgreementEffectList = (world, agreement, name, options = {}) => {
   const effects = normalizeAgreementEffects(agreement?.effects);
   let next = world;
-  for (const effect of list(effects?.[name])) next = applyAgreementEffect(next, agreement, effect, { ...options, scale: scaleOfList(name) });
+  for (const [effectIndex,effect] of list(effects?.[name]).entries()) {
+    next = applyAgreementEffect(next, agreement, effect, { ...options, scale: scaleOfList(name),
+      phase:name,effectIndex,contractAmount:effect.type==="payment"?effect.amount:undefined });
+  }
   return next;
 };
 
@@ -303,7 +309,7 @@ const sameAgreementParties = (a, b) => {
 // that carries effects. Oldest first (the world lists its agreements newest first), so the newer of
 // two of the same type between the same parties is the one that stands.
 // Returns { world, started: [agreement] }.
-export const settleAgreementStarts = (world, { date = "", round = 0, regions = [] } = {}) => {
+export const settleAgreementStarts = (world, { date = "", round = 0, regions = [], onPayment } = {}) => {
   let next = world;
   const started = [];
   const pending = list(world?.agreements)
@@ -322,7 +328,7 @@ export const settleAgreementStarts = (world, { date = "", round = 0, regions = [
       if (normalizeAgreementEffects(prior.effects) && prior.effectsApplied !== true) continue;
       next = replaceAgreement(next, { ...endedRecord(prior, { date, round }), endApplied: true });
     }
-    next = applyList(next, agreement, "onSign", { date, round, regions });
+    next = applyAgreementEffectList(next, agreement, "onSign", { date, round, regions, onPayment });
     const done = { ...(list(next.agreements).find((entry) => entry?.id === agreement.id) ?? agreement), effectsApplied: true };
     next = replaceAgreement(next, done);
     started.push(done);
@@ -334,7 +340,7 @@ export const settleAgreementStarts = (world, { date = "", round = 0, regions = [
 
 // Carries out the end of every agreement that ended (or expired) with effects whose end has not been
 // carried out: its onBreak effects when a party broke it, else its onEnd. Returns { world, ended }.
-export const settleAgreementEnds = (world, { date = "", round = 0, regions = [] } = {}) => {
+export const settleAgreementEnds = (world, { date = "", round = 0, regions = [], onPayment } = {}) => {
   let next = world;
   const ended = [];
   for (const agreement of list(world?.agreements)) {
@@ -342,8 +348,8 @@ export const settleAgreementEnds = (world, { date = "", round = 0, regions = [] 
     const breaker = clean(agreement.brokenBy);
     const which = breaker && normalizeAgreementEffects(agreement.effects)?.onBreak ? "onBreak" : "onEnd";
     // (Its making's effects first, if it ended before they were ever carried out.)
-    if (agreement.effectsApplied !== true) next = applyList(next, agreement, "onSign", { date, round, regions });
-    next = applyList(next, agreement, which, { date, round, regions, breaker });
+    if (agreement.effectsApplied !== true) next = applyAgreementEffectList(next, agreement, "onSign", { date, round, regions, onPayment });
+    next = applyAgreementEffectList(next, agreement, which, { date, round, regions, breaker, onPayment });
     next = replaceAgreement(next, { ...agreement, effectsApplied: true, endApplied: true });
     ended.push({ ...agreement, by: which });
   }
@@ -352,12 +358,12 @@ export const settleAgreementEnds = (world, { date = "", round = 0, regions = [] 
 
 // A party breaks an agreement it is in: it ends, and its onBreak effects (or onEnd, when it has no
 // breach written) are carried out. Returns { world, agreement, reason }.
-export const breakAgreement = (world, { id = "", by = "", date = "", round = 0, regions = [] } = {}) => {
+export const breakAgreement = (world, { id = "", by = "", date = "", round = 0, regions = [], onPayment } = {}) => {
   const agreement = list(world?.agreements).find((entry) => clean(entry?.id) === clean(id));
   if (!agreement || !["active", "suspended"].includes(fold(agreement.status || "active"))) return { world, agreement: null, reason: "not-open" };
   if (!list(agreement.parties).some((party) => fold(party) === fold(by))) return { world, agreement: null, reason: "not-yours" };
   const broken = endedRecord(agreement, { date, round, by });
-  const settled = settleAgreementEnds(replaceAgreement(world, broken), { date, round, regions });
+  const settled = settleAgreementEnds(replaceAgreement(world, broken), { date, round, regions, onPayment });
   return { world: settled.world, agreement: broken, reason: "" };
 };
 
@@ -381,9 +387,9 @@ const activeDaysFor = (agreement, period, date) => {
 //   days      how long the period was
 //   regions   the map's catalog, for an effect that moves a group's area
 // Returns { world, notes: [string] } for the turn's log.
-export const turnAgreements = ({ world = {}, days = 0, date = "", round = 0, regions = [] } = {}) => {
+export const turnAgreements = ({ world = {}, days = 0, date = "", round = 0, regions = [], onPayment } = {}) => {
   const notes = [];
-  const starts = settleAgreementStarts(world, { date, round, regions });
+  const starts = settleAgreementStarts(world, { date, round, regions, onPayment });
   let next = starts.world;
   for (const agreement of starts.started) notes.push(`made: ${clean(agreement.title) || agreement.type}`);
 
@@ -408,12 +414,14 @@ export const turnAgreements = ({ world = {}, days = 0, date = "", round = 0, reg
       // fractional stats are banked to 0.01 steps so sub-0.06/yr changes aren't lost.
       const banked = { ...record(agreement.figureCarry) };
       for (let month = 0; month < months; month += 1) {
-        for (const effect of list(effects.perYear)) {
+        for (const [effectIndex,effect] of list(effects.perYear).entries()) {
           const twelfth = effect.type === "payment"
             ? { ...effect, amount: effect.amount / MONTHS_A_YEAR }
             : { ...effect, change: effect.change / MONTHS_A_YEAR };
           if (effect.type === "payment") {
-            next = applyAgreementEffect(next, agreement, twelfth, { scale: "month", date, round, regions });
+            const dueDate=typeof onPayment==="function"?addGameDays(date,-(carried-(month+1)*DAYS_PER_MONTH)):undefined;
+            next = applyAgreementEffect(next, agreement, twelfth, { scale: "month", date, round, regions,
+              phase:"perYear",effectIndex,contractAmount:effect.amount,dueDate,onPayment });
             continue;
           }
           if (effect.type === "stat") {
@@ -455,7 +463,7 @@ export const turnAgreements = ({ world = {}, days = 0, date = "", round = 0, reg
     }
   }
 
-  const ends = settleAgreementEnds(next, { date, round, regions });
+  const ends = settleAgreementEnds(next, { date, round, regions, onPayment });
   for (const agreement of ends.ended) notes.push(`${agreement.by === "onBreak" ? "broken" : "ended"}: ${clean(agreement.title) || agreement.type}`);
   return { world: ends.world, notes };
 };
