@@ -6,9 +6,10 @@
 // and account sources before any result can be published.
 import { compareGameDates, isCanonicalGameDate } from "./gameDates.js";
 import { sha256 } from "@noble/hashes/sha2.js";
+import { MAX_BILATERAL_CASH_MINOR, openBilateralCashPhase } from "./bilateralCashPhase.js";
 
 const DENOMINATOR = 365n * 10_000n;
-const MAX_MINOR = 10n ** 30n - 1n;
+const MAX_MINOR = MAX_BILATERAL_CASH_MINOR;
 const fail = message => { throw new Error("Reparation cash: " + message); };
 const identity = value => {
   if (typeof value !== "string" || !value || value !== value.trim()
@@ -100,12 +101,13 @@ export function settleReparationCashDay({date,claims,cashByOwner} = {}) {
   const cash = new Map();
   for (const [owner,amount] of cashByOwner) cash.set(identity(owner),minor(amount));
   const ordered = normalizeReparationCashClaims(claims,cash);
-  const credits = new Map(), rows = [], next = [], externalDebt=new Map();
+  const rows = [], next = [], externalDebt=new Map();
   for(const claim of ordered)if(claim.externalPayer!==undefined){
     const prior=externalDebt.get(claim.payer),basis={gdp:BigInt(claim.gdpMinor),debt:BigInt(claim.externalDebtMinor)};
     if(prior&&(prior.gdp!==basis.gdp||prior.debt!==basis.debt))fail("inconsistent modeled payer funding basis");
     externalDebt.set(claim.payer,basis);
   }
+  const phase=openBilateralCashPhase({cashByOwner:cash,externalDebtByPayer:externalDebt,fail});
   for (const claim of ordered) {
     if (compareGameDates(date,claim.since) <= 0) {
       if (claim.elapsedDays || claim.carry || claim.arrearsMinor !== "0") fail("obligation progress predates peace");
@@ -125,19 +127,16 @@ export function settleReparationCashDay({date,claims,cashByOwner} = {}) {
     const carry = Number(numerator % DENOMINATOR);
     const obligation = openingArrears + due;
     if (obligation > MAX_MINOR) fail("reparation arrears exceed exact accounting capacity");
-    const funding=externalDebt.get(claim.payer);
-    const available = funding?(funding.gdp*10n<MAX_MINOR?funding.gdp*10n:MAX_MINOR)-funding.debt:cash.get(claim.payer);
-    const paid = available < obligation ? available : obligation;
-    const arrears = obligation - paid;
-    if(funding)funding.debt+=paid;
-    else cash.set(claim.payer,available-paid);
-    if(claim.externalReceiver===undefined)credits.set(claim.receiver,(credits.get(claim.receiver)??0n)+paid);
+    const paid=phase.pay({payer:claim.payer,receiver:claim.receiver,obligationMinor:obligation,
+      externalRecipient:claim.externalReceiver!==undefined});
+    const arrears=obligation-paid;
     const elapsedDays = claim.elapsedDays + (accrues ? 1 : 0);
     next.push({...claim,elapsedDays,carry,arrearsMinor:arrears.toString()});
     rows.push({id:claim.id,date,payer:claim.payer,receiver:claim.receiver,
       elapsedDays,carry,openingArrearsMinor:openingArrears.toString(),dueMinor:due.toString(),
       paidMinor:paid.toString(),closingArrearsMinor:arrears.toString()});
   }
-  for (const [owner,amount] of credits) cash.set(owner,minor(cash.get(owner)+amount));
-  return {claims:next.map(c=>c.externalPayer!==undefined?{...c,externalDebtMinor:externalDebt.get(c.payer).debt.toString()}:c),cashByOwner:cash,rows};
+  const settled=phase.finish();
+  return {claims:next.map(c=>c.externalPayer!==undefined?{...c,externalDebtMinor:settled.externalDebtByPayer.get(c.payer).debt.toString()}:c),
+    cashByOwner:settled.cashByOwner,rows};
 }
