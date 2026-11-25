@@ -280,7 +280,7 @@ export function addBuiltInStatsMetric(sections,sectionKey,id,label) {
   const spec=NATIONAL_NATIVE_METRICS[id];
   if(!spec)fail("Unknown game statistic.");
   const added=addStatsMetric(sections,sectionKey,label,spec.kind);
-  return {key:added.key,sections:patchStatsMetric(added.sections,added.key,{nativeMetric:id,compact:spec.kind==="currency",decimals:spec.kind==="percentage"?1:0})};
+  return {key:added.key,sections:patchStatsMetric(added.sections,added.key,{nativeMetric:id,compact:spec.kind==="currency",decimals:spec.kind==="percentage"||id==="militaryPower"?1:0})};
 }
 export function repeatedStatsConnections(sections) {
   const groups=new Map();

@@ -37,7 +37,7 @@ test("custom intelligence appears in the native capabilities row, not as a secon
   assert.match(editor, /COUNTRY_CAPABILITY_FIELDS\.map\(\(field\) =>/);
   assert.match(editor, /field\.key === "intelligence" && customHasIntelligence\s*\? \(customStatForm\.intelligenceService \?\? ""\)/);
   assert.match(editor, /changeCustomStat\("intelligenceService", event\.target\.value\)/);
-  assert.match(editor, /section\.stats\.map\(\(stat\) => stat\.key === "intelligenceService" \|\| stat\.nativeMetric === "intelligenceService" \? null : stat\.kind==="composition"\?\(/);
+  assert.match(editor, /section\.stats\.map\(\(stat\) => stat\.key === "intelligenceService" \|\| \["intelligenceService", "militaryPower"\]\.includes\(stat\.nativeMetric\) \? null : stat\.kind==="composition"\?\(/);
   assert.doesNotMatch(editor, /if \(field\.key === "intelligence" && customHasIntelligence\) return null/);
 });
 

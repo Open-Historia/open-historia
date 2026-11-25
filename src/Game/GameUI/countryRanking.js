@@ -140,7 +140,10 @@ export const rankingValue = (metric, world, key, context = {}) => {
   }
   if (clean(metric?.key).startsWith(CUSTOM_PREFIX)) {
     if (metric?.stat?.nativeMetric) {
-      const read = resolveNationalStatReading(metric.stat, sheet, { intelligence: ratedIntelligenceOf(world, key) });
+      const read = resolveNationalStatReading(metric.stat, sheet, {
+        intelligence: ratedIntelligenceOf(world, key),
+        ...(metric.stat.nativeMetric === "militaryPower" ? { militaryPower: militaryPower(world, key, { middle: context.middle ?? null, lookup: context.military ?? null }) } : {}),
+      });
       // No ranking a conflicted legacy value as if it were the native figure.
       return read.status === "ready" ? read.value : null;
     }

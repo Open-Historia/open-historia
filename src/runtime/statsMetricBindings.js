@@ -71,6 +71,12 @@ export const resolveNationalStatReading = (stat, sheet, context = {}) => {
     const ready = Number.isInteger(value) && value >= 0 && value <= 100;
     return { source: "native", status: ready ? "ready" : "unavailable", value: ready ? value : null };
   }
+  if (stat.nativeMetric === "militaryPower") {
+    if (!own(context, "militaryPower")) return { source: "native", status: "context-required", value: null };
+    const value = context.militaryPower;
+    const ready = finite(value) && value >= 0;
+    return { source: "native", status: ready ? "ready" : "unavailable", value: ready ? value : null };
+  }
   if (native.presentationOnly) return { source: "native", status: "context-required", value: null };
   const value = projectNativeStatValue(stat.nativeMetric, nativeAt(sheet, native.path));
   return { source: "native", status: finite(value) ? "ready" : "unavailable", value: finite(value) ? value : null };

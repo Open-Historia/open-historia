@@ -362,7 +362,7 @@ const CustomStatCard = ({ stat, value, displayCurrency, growthRule, growthDriver
 };
 
 // `hiddenKeys`: stat keys not to draw. A section left with nothing is skipped.
-const CustomStatsSheet = ({ definition, sheet, hiddenKeys = [], displayCurrency, growthRules = [], target, own, shared, intelligence, historicalSamples, date, round, monetary = true, ratedIntelligence = null }) => {
+const CustomStatsSheet = ({ definition, sheet, hiddenKeys = [], displayCurrency, growthRules = [], target, own, shared, intelligence, historicalSamples, date, round, monetary = true, ratedIntelligence = null, world = null }) => {
     const unseen=useUnseenEventIds();
     // Read-only display: use accepted persistent history plus the visible current
     // sheet, never the snapshot backfill writer or a new provider assessment.
@@ -383,6 +383,9 @@ const CustomStatsSheet = ({ definition, sheet, hiddenKeys = [], displayCurrency,
 
     const visibleKeys = new Set(sections.flatMap(section => section.stats).map(stat => stat.key));
     const widgets = definition.layout?.widgets.filter(widget => visibleKeys.has(widget.metricKey)||(widget.system==="assessmentHistory"&&own&&!shared&&!unseen.size)||(widget.system===STATS_FINANCE_WIDGET&&own&&!shared&&monetary));
+    const powerVisible = sections.some(section => section.stats.some(stat =>
+        stat.nativeMetric === "militaryPower" && (!definition.layout || widgets.some(widget => widget.metricKey === stat.key))));
+    const nativeMilitaryProfile = useMilitaryProfile(powerVisible ? world : null, target);
     // One expanded review in the section flow, outside fixed-size widgets.
     const [treasurySection,setTreasurySection]=useState(null);
     const treasuryScope=JSON.stringify([target,date,round]);
@@ -392,7 +395,7 @@ const CustomStatsSheet = ({ definition, sheet, hiddenKeys = [], displayCurrency,
     const treasuryDetails=section=>activeTreasurySection===section.key&&<NationalTreasuryCard target={target} own={own} shared={shared} inlineDetails onCloseDetails={closeTreasury}/>;
     const renderStat = (stat, widget = null, sectionKey) => {
         if(stat.kind==="composition")return <StatsWidgetReading key={stat.key} stat={stat} value={values[stat.key]} appearance={widget?.appearance??"donut"} options={widget?.options} denominator={resolveCompositionDenominator(stat,[...rows.values()],sheet)} displayCurrency={displayCurrency}/>;
-        const reading = stat.nativeMetric ? resolveNationalStatReading(stat, sheet, { intelligence: ratedIntelligence }) : null;
+        const reading = stat.nativeMetric ? resolveNationalStatReading(stat, sheet, { intelligence: ratedIntelligence, militaryPower: nativeMilitaryProfile?.power ?? null }) : null;
         if (stat.nativeMetric === "treasuryCash" && reading?.status === "context-required") return <NationalTreasuryCard key={stat.key} target={target} own={own} shared={shared} widget={stat} layoutWidget={Boolean(widget)} widgetOptions={widget?.options} onDetails={()=>openTreasury(sectionKey)} detailsOpen={Boolean(activeTreasurySection)} />;
         // Keep the existing live intelligence alias at its authored
         // position rather than injecting a second compulsory card.
@@ -503,7 +506,7 @@ const MilitaryBar = ({ value, mark, color }) => (
     </div>
 );
 
-const MilitaryCard = ({ world, country, style }) => {
+const useMilitaryProfile = (world, country) => {
     const profile = useMemo(() => {
         if (!world || !country) return null;
         return militaryProfile(world, country);
@@ -515,6 +518,10 @@ const MilitaryCard = ({ world, country, style }) => {
     useEffect(() => {
         if (unrated) void ensureMilitaryFigures([country], { reason: "its Military card" });
     }, [unrated, country]);
+    return profile;
+};
+const MilitaryCard = ({ world, country, style }) => {
+    const profile = useMilitaryProfile(world, country);
     if (!profile) return null;
     const { figures, own } = profile;
     // What attrition has cost it in its war (runtime/attrition.js), where the scenario counts it.
@@ -1183,7 +1190,7 @@ const advancedMetricGroupsFor = (indexRows = INDEX_ROWS, definition = null, disp
             key: section.key,
             label: section.label,
             icon: section.icon || "◆",
-            metrics: section.stats.filter(stat => stat.nativeMetric !== "treasuryCash" && stat.kind!=="composition").map((stat) => ({
+            metrics: section.stats.filter(stat => !["treasuryCash", "intelligenceService", "militaryPower"].includes(stat.nativeMetric) && stat.kind!=="composition").map((stat) => ({
                 key: stat.key,
                 stat,
                 label: stat.label,
@@ -1741,11 +1748,11 @@ const RankingSection = ({ world, definition, index, playerCode, targetCountry, o
     // not pregenerated, it should just generate it whenever it is needed for the game for a country" (the owner,
     // 2026-10-16). Nobody's sheet is assessed.
     const unrated = useMemo(() => {
-        if (metric?.key !== "military" || !ranking) return [];
+        if ((metric?.key !== "military" && metric?.stat?.nativeMetric !== "militaryPower") || !ranking) return [];
         const ranked = new Set(ranking.rows.map((row) => row.key));
         const lookup = warSettingsOf(world ?? {}).mechanics.military ? militaryLookup(world ?? {}) : null;
         return countries.map((country) => country.key).filter((key) => !ranked.has(key) || (lookup !== null && wantsRating(lookup(key))));
-    }, [metric?.key, ranking, countries, world]);
+    }, [metric?.key, metric?.stat?.nativeMetric, ranking, countries, world]);
     const unratedKey = unrated.join("|");
     // What a shared game's host said it did not rate, and why (gameplayLazy.js ratingsFromHost): the ranking stayed
     // part empty with nothing to say for it (the review of 2026-11-18, wars 9).
@@ -2481,7 +2488,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
             const review = previewNationalStatsSourceReconciliation({
                 definition: statSheetDefinition, country: targetCountry, sheet, date: player.date, round: player.round,
                 growthRules: worldSnapshot?.customStatGrowthRules ?? [],
-                projectWorld: { projects: worldSnapshot?.projects, polityOverrides: worldSnapshot?.polityOverrides, intelligence: worldSnapshot?.intelligence }, projectHost: player.code,
+                projectWorld: worldSnapshot, projectHost: player.code,
             });
             // A custom sheet without any source collision needs no migration
             // panel at all, including while game identity is still loading.
@@ -2505,7 +2512,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
         } catch (error) {
             return { canApply: false, entries: [], blockers: [error?.message || "Source review failed."] };
         }
-    }, [sheet, statSheetDefinition, targetCountry, player.date, player.round, player.gameKey, activeGameId, player.code, worldSnapshot?.customStatGrowthRules, worldSnapshot?.projects, worldSnapshot?.polityOverrides, worldSnapshot?.intelligence]);
+    }, [sheet, statSheetDefinition, targetCountry, player.date, player.round, player.gameKey, activeGameId, player.code, worldSnapshot]);
     const activeSourceReviewAction = sourceReviewAction.target === targetCountry ? sourceReviewAction : null;
     const applySourceReview = async () => {
         if (!sourceReview?.canApply || sharedGame || isSimulationBusy() || sourceReviewAction.busy) return;
@@ -2902,6 +2909,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                     monetary={projectFundingMode(worldSnapshot)!=="nonmonetary"}
                     intelligence={intelligence}
                     ratedIntelligence={ratedIntelligenceOf(worldSnapshot, targetCountry)}
+                    world={worldSnapshot}
                     displayCurrency={displayCurrency}
                     />
                     </>

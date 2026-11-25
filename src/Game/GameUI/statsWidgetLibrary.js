@@ -37,7 +37,7 @@ export function addLibraryWidget(layout,sections,entry,sectionKey){
 
 export const sampleValue = stat => {
   if(stat.kind==="composition")return illustrativeComposition(stat.composition);
-  const n=stat.kind==="index"?67:stat.kind==="currency"?(stat.key==="gdp"||stat.nativeMetric==="gdp"?45000000000:stat.key==="gdpPerCapita"||stat.nativeMetric==="gdpPerCapita"?24500:4200):stat.kind==="percentage"?3.2:1845000;
+  const n=stat.nativeMetric==="militaryPower"?35.4:stat.kind==="index"?67:stat.kind==="currency"?(stat.key==="gdp"||stat.nativeMetric==="gdp"?45000000000:stat.key==="gdpPerCapita"||stat.nativeMetric==="gdpPerCapita"?24500:4200):stat.kind==="percentage"?3.2:1845000;
   return Math.max(stat.minimum??-Infinity,Math.min(stat.maximum??Infinity,n));
 };
 

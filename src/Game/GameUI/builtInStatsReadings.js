@@ -14,6 +14,7 @@ const descriptions=Object.freeze({
  unemployment:["The share of the workforce without employment.","%","Game-assessed economic reading","economy"],
  publicDebt:["Public debt relative to the size of the economy.","% of GDP","Game fiscal reading","economy"],
  budgetBalance:["The government budget surplus or deficit relative to the economy.","% of GDP","Game fiscal reading","economy"],
+ militaryPower:["Military strength, not a readiness percentage.","Equivalent thousands of ordinary soldiers","Calculated from existing military ratings and scenario settings.","national"],
  intelligenceService:["Capability of the polity\u0027s intelligence and counter-intelligence apparatus.","0-100","A first reading of a polity\u0027s intelligence service, asked the moment that service matters.","national"],
  nationalStability:["Political and social stability inside the country.","0-100","Game-assessed national index","national"],
  sovereignty:["Independence in making political and strategic decisions.","0-100","Game-assessed national index","national"],

@@ -150,6 +150,7 @@ import { collapseRepeatedWorldContext } from "./promptDedupe.js";
 import { promptVariableDemand } from "./contextDiagnostics.js";
 import { filterChatsVisibleTo, isChatVisibleTo } from "./chatVisibility.js";
 import { foreignAgentBrief, ratedIntelligenceOf } from "../../runtime/spycraft.js";
+import { militaryPower } from "../../runtime/militaryPower.js";
 import { describeCountryStatsForAdvisor, normalizeCountryStatsHistory } from "../../runtime/countryStats.js";
 import { describeWorldLedgersForAdvisor, polityEntry } from "./advisorLedgers.js";
 import { loadStatSheetDefinition } from "../../runtime/statsSheet.js";
@@ -3727,6 +3728,7 @@ async function describePlayerStatsForAdvisor(worldData, country, displayCurrency
         definition,
         displayCurrency,
         intelligence: ratedIntelligenceOf(worldData, name),
+        militaryPower: definition?.custom && definition.sections?.some(section => section.stats?.some(stat => stat.nativeMetric === "militaryPower")) ? militaryPower(worldData, name) : null,
         history: polityEntry(normalizeCountryStatsHistory(worldData?.countryStatsHistory), name),
     });
 }

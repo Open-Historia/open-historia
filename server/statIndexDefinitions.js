@@ -44,6 +44,7 @@ export const NATIONAL_NATIVE_METRICS = Object.freeze({
   unemployment: Object.freeze({ path: Object.freeze(["economy", "unemployment"]), kind: "percentage", minimum: 0, maximum: 100 }),
   publicDebt: Object.freeze({ path: Object.freeze(["economy", "publicDebt"]), kind: "percentage", minimum: 0, maximum: 1000 }),
   budgetBalance: Object.freeze({ path: Object.freeze(["economy", "budgetBalance"]), kind: "percentage", minimum: -1000, maximum: 1000 }),
+  militaryPower: Object.freeze({ label: "Military power", kind: "number", minimum: 0, presentationOnly: true }),
   intelligenceService: Object.freeze({ label: "Intelligence service", kind: "index", minimum: 0, maximum: 100, presentationOnly: true }),
   nationalStability: Object.freeze({ path: Object.freeze(["stability"]), kind: "index", minimum: 0, maximum: 100 }),
   sovereignty: Object.freeze({ path: Object.freeze(["indices", "sovereignty"]), kind: "index", minimum: 0, maximum: 100 }),
@@ -517,7 +518,7 @@ export const describeStatSheetDefinition = (definitionInput) => {
         ? ` range ${Number.isFinite(stat.minimum) ? stat.minimum : "unbounded"}..${Number.isFinite(stat.maximum) ? stat.maximum : "unbounded"}`
         : "";
       const display = [stat.prefix, stat.suffix].filter(Boolean).join(" / ");
-      return `${stat.key} = ${stat.label} [${stat.kind}${range}${display ? `; display ${display}` : ""}]${stat.nativeMetric ? ` READ-ONLY native:${stat.nativeMetric}${stat.nativeMetric === "gdpGrowthMonthly" ? " (effective monthly projection of annual nativeReadings.gdpGrowth; never submit monthly rate as a writable reading)" : stat.nativeMetric === "treasuryCash" ? " (private native fiscal ledger; no writable Stats reading)" : stat.nativeMetric === "intelligenceService" ? " (live espionage capability; no writable Stats reading)" : ""}; do NOT author customStats.${stat.key}` : ""}${stat.description ? ` — ${stat.description}` : ""}`;
+      return `${stat.key} = ${stat.label} [${stat.kind}${range}${display ? `; display ${display}` : ""}]${stat.nativeMetric ? ` READ-ONLY native:${stat.nativeMetric}${stat.nativeMetric === "gdpGrowthMonthly" ? " (effective monthly projection of annual nativeReadings.gdpGrowth; never submit monthly rate as a writable reading)" : stat.nativeMetric === "treasuryCash" ? " (private native fiscal ledger; no writable Stats reading)" : stat.nativeMetric === "intelligenceService" ? " (live espionage capability; no writable Stats reading)" : stat.nativeMetric === "militaryPower" ? " (calculated native military strength; no writable Stats reading)" : ""}; do NOT author customStats.${stat.key}` : ""}${stat.description ? ` — ${stat.description}` : ""}`;
     }).join("; ");
     return `${section.label}: ${stats}`;
   }).join("\n");

@@ -20,7 +20,7 @@ const nativeName=id=>uiString(nativeReadingName(id));
 const denominatorOption=(source,key)=>source+":"+key;
 const sourceLabel = row => row.nativeMetric ? nativeName(row.nativeMetric) : uiString("Custom statistic");
 const sampleNumber=row=>{
-  const n=row.kind==="index"?67:row.kind==="currency"?(row.key==="gdp"||row.nativeMetric==="gdp"?45000000000:row.key==="gdpPerCapita"||row.nativeMetric==="gdpPerCapita"?24500:4200):row.kind==="percentage"?3.2:1845000;
+  const n=row.nativeMetric==="militaryPower"?35.4:row.kind==="index"?67:row.kind==="currency"?(row.key==="gdp"||row.nativeMetric==="gdp"?45000000000:row.key==="gdpPerCapita"||row.nativeMetric==="gdpPerCapita"?24500:4200):row.kind==="percentage"?3.2:1845000;
   return Math.max(row.minimum??-Infinity,Math.min(row.maximum??Infinity,n));
 };
 const sampleColor=row=>conditionalStatColor(row,sampleNumber(row),{illustrative:true})||row.color||undefined;

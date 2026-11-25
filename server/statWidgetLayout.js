@@ -19,7 +19,7 @@ export function statsWidgetAppearances(metric) {
   if(metric?.kind==="composition")return ["donut","pie","stacked","table"];
   if(!metric||metric.nativeMetric==="treasuryCash")return ["number"];
   const bounded=metric.kind==="index"||(Number.isFinite(metric.minimum)&&Number.isFinite(metric.maximum)&&metric.minimum<metric.maximum);
-  return ["number",...STATS_HISTORY_APPEARANCES,...(bounded?["meter","gauge"]:[])];
+  return ["number",...(["intelligenceService","militaryPower"].includes(metric.nativeMetric)?[]:STATS_HISTORY_APPEARANCES),...(bounded?["meter","gauge"]:[])];
 }
 const optionRules={
   color:v=>typeof v==="string"&&/^#[0-9a-f]{6}$/i.test(v),
