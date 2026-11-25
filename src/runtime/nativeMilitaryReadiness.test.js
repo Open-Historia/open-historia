@@ -31,7 +31,8 @@ test("readiness is a strict optional canonical fact, preserved through world and
  assert.equal(militaryReadinessOf(normalizeWorldState(world),"A"),73);
  assert.equal(militaryReadinessOf(normalizeWorldState(world),"B"),0);
  assert.equal(militaryReadinessOf({...world,countryStats:{...world.countryStats,A:{...sheet,military:{...full,readiness:0}}}},"A"),0);
- assert.equal(shiftedMilitary(world,"A",{readiness:10}),null,"MR2 not yet authorized in turn shift contract");
+ assert.deepEqual(shiftedMilitary(world,"A",{readiness:10}),{readiness:83});
+ assert.equal(shiftedMilitary(world,"Unknown",{readiness:10}),null);
  assert.equal(militaryPower(world,"A"),militaryPower({...world,polityOverrides:{A:{military:{readiness:0}}}},"A"));
 });
 test("readiness can arrive in existing ratings but does not make legacy ratings incomplete unless explicitly requested",()=>{

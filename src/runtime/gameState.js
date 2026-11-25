@@ -17,7 +17,7 @@ import { eraSettingOf, normalizeWarSettings } from "./warSettings.js";
 import { UNIT_TYPES, findUnitType, mayFieldUnitType, normalizeUnitTypes, unitFigures, unitTypeRef, withUnitTypesApplied } from "./unitTypes.js";
 import { AIR_ROLES as UNIT_AIR_ROLES, OPERATION_APPROACHES } from "./fronts/constants.js";
 import { normalizeClimateZones, normalizeFortifications, normalizeFreezingRegions, normalizeTerrainAreas, normalizeZoneWeather } from "./warGeography.js";
-import { normalizeMilitaryShift, normalizeMilitaryStats, shiftedMilitary } from "./militaryStats.js";
+import { normalizeMilitaryShift, normalizeMilitaryStats, readinessEventShiftIssue, shiftedMilitary } from "./militaryStats.js";
 import { MAX_GROUPS, applyGroupOps, canRenameGroup, findGroupKey, normalizeGroupAreas, normalizeGroupOp, normalizeGroups } from "./groups.js";
 import { GROUP_DEAL_TYPES, groupPartyKey } from "./groupParties.js";
 import { normalizeAgreementEffects } from "./agreementEffects.js";
@@ -5979,6 +5979,8 @@ const applyPolityAndTerritoryImpacts = ({
     // runtime/militaryStats.js), into the game's own sheet, which stands over
     // the figures the scenario's author gave it.
     if (change.military) {
+      const readinessIssue = readinessEventShiftIssue(world, { ...change, code });
+      if (readinessIssue) throw new Error(readinessIssue);
       const military = shiftedMilitary(world, code, change.military);
       if (military) applyCountryStatPatchToWorld(world, code, { military });
     }

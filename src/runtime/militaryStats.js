@@ -23,6 +23,8 @@
 //   muster                                its own mustering curve (warSettings.js normalizeMusterPoints)
 
 import { normalizeMusterPoints, warSettingsOf } from "./warSettings.js";
+import { buildOwnerAliasMap, canonicalOwnerName } from "./ownerNames.js";
+import { resolvePolityIdentity } from "./polityIdentity.js";
 
 export const MILITARY_STAT_FIELDS = Object.freeze(["quality", "technology", "land", "sea", "air", "spending", "weariness", "manpowerShare", "cavalryShare", "siegeShare", "menPerCounter", "muster", "readiness"]);
 const RANGES = Object.freeze({
@@ -91,7 +93,24 @@ export const militaryReadinessOf = (world, name, lookup = null) =>
 // share (the model calls it `manpower`). Null for none. The model is shown
 // the figures it changes (militaryStanding.js): "i spent a decade as ukraine
 // to prepare against russia ... AND IT DIDNT MOVE" (a player, 2026-10-17).
-export const MILITARY_SHIFT_FIELDS = Object.freeze(["quality", "technology", "land", "sea", "air", "spending", "manpowerShare"]);
+export const MILITARY_SHIFT_FIELDS = Object.freeze(["quality", "technology", "land", "sea", "air", "spending", "manpowerShare", "readiness"]);
+export const READINESS_SHIFT_MOST = 40;
+export const validReadinessShift = value => Number.isInteger(value) && Math.abs(value) <= READINESS_SHIFT_MOST;
+
+// Readiness is an assessed fact, not a neutral combat default.
+export const readinessEventShiftIssue = (world, change) => {
+  if (!Object.hasOwn(change?.military ?? {}, "readiness")) return "";
+  const delta = change.military.readiness;
+  if (!validReadinessShift(delta)) return "Military readiness change must be an integer between -40 and 40 points.";
+  if (delta === 0) return "";
+  if (!["update", "rename"].includes(change.operation)) return "Military readiness changes require an existing polity, not a founding or dissolution operation.";
+  const identity = resolvePolityIdentity(change.code, world, { allowUnknown: false, requireActive: false, allowStockBase: true });
+  const owner = canonicalOwnerName(change.code, buildOwnerAliasMap(world?.polityOverrides));
+  if (!identity.resolved || identity.resolved !== owner) return "Military readiness change requires the polity's unambiguous canonical identity.";
+  if (["dissolved", "dormant"].includes(world?.polityOverrides?.[owner]?.status)) return "Military readiness change requires an existing active polity.";
+  if (militaryReadinessOf(world, owner) === null) return "Military readiness change requires a recorded native readiness baseline; leave it unassessed rather than inventing a starting value.";
+  return "";
+};
 // The most of its people a country can keep under arms, in percent.
 export const MANPOWER_SHARE_MOST = 50;
 export const normalizeMilitaryShift = (value) => {
@@ -99,6 +118,10 @@ export const normalizeMilitaryShift = (value) => {
   const out = {};
   for (const field of MILITARY_SHIFT_FIELDS) {
     const raw = field === "manpowerShare" ? value.manpowerShare ?? value.manpower : value[field];
+    if (field === "readiness") {
+      if (validReadinessShift(raw) && raw !== 0) out[field] = raw;
+      continue;
+    }
     if (raw === null || raw === undefined || raw === "") continue;
     const number = Number(raw);
     if (!Number.isFinite(number) || number === 0) continue;
@@ -117,6 +140,7 @@ export const shiftedMilitary = (world, name, shift) => {
   const out = {};
   for (const [field, by] of Object.entries(moves)) {
     const has = now[field] !== null && now[field] !== undefined && Number.isFinite(Number(now[field]));
+    if (field === "readiness" && !has) continue;
     if (field === "manpowerShare") {
       // (From the scenario's share, or the game's twelve, where it has none of its own.)
       const from = has ? Number(now[field]) : warSettingsOf(world).manpowerShare ?? 12;
@@ -128,7 +152,7 @@ export const shiftedMilitary = (world, name, shift) => {
     const to = from + by;
     out[field] = to < 0 ? 0 : to > 100 ? 100 : to;
   }
-  return out;
+  return Object.keys(out).length ? out : null;
 };
 
 // How weary of war each country goes to war (warWeariness.js wearinessGoingIn),

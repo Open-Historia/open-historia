@@ -37,7 +37,7 @@ import { uiString } from "../../runtime/translator.js";
 import { withTurnSeaBattles } from "../../runtime/naval/record.js";
 import { withFrontFortifications } from "../../runtime/warGeography.js";
 import { zoneWeatherFor } from "../../runtime/zoneWeather.js";
-import { militaryLookup } from "../../runtime/militaryStats.js";
+import { militaryLookup, readinessEventShiftIssue } from "../../runtime/militaryStats.js";
 import { applyCountryCapabilityPatchToWorld, validateCountryCapabilityPatch } from "../../runtime/countryCapabilities.js";
 import { MILITARY_CHANGE_RULE, describeMilitaryStanding } from "../../runtime/militaryStanding.js";
 import { warSettingsOf } from "../../runtime/warSettings.js";
@@ -7781,6 +7781,13 @@ export const validateGeneratedWorldChanges = async (candidate, world, {
       }];
   const projectStatDefinition = loadProjectStatDefinition && containers.some(({ impacts }) => projectOpsContainPlan(impacts?.projectOps))
     ? await loadProjectStatDefinition() : null;
+  // Readiness changes require a real opening baseline even during salvage.
+  for (const { impacts, path } of containers) {
+    for (const [index, change] of normalizeArray(impacts?.polityChanges).entries()) {
+      const issue = readinessEventShiftIssue(world, change);
+      if (issue) return path + ".polityChanges[" + index + "].military.readiness: " + issue;
+    }
+  }
   const titleAt = (path) => normalizeString(containers.find((container) => container.path === path)?.event?.title);
   // `key` and `params`: the player's sentence (runtime/receiptPlayerNotes.js).
   const drop = (path, text, key, params = {}) => {

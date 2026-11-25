@@ -1,4 +1,5 @@
 import { DEMAND_CHECK_OUTCOMES } from "../../runtime/demandCheck.js";
+import { validReadinessShift } from "../../runtime/militaryStats.js";
 import { MAX_SEMANTIC_DAY_ONE_FACTS } from "../../runtime/scenarioPrehistory.js";
 import { STATS_BACKEND_BOUNDS, STATS_BACKEND_FIELD, STATS_BACKEND_KEYS } from "../../runtime/statsBackend.js";
 import { CUSTOM_NATIVE_ADDITIONAL_METRIC_KEYS, NATIONAL_NATIVE_METRICS, compositionValueSchema, readCompositionValue, illustrativeComposition, compositionContractDescription } from "../../runtime/statIndexDefinitions.js";
@@ -5590,6 +5591,19 @@ export const validateGameplayPayload = (taskKey, value) => {
   const error = validateAgainstSchema(schema, value, "$");
   if (error) {
     return { valid: false, error };
+  }
+
+  // The compact military transport already accepts numeric deltas. Apply
+  // the narrower readiness contract locally without expanding the sent schema.
+  const readinessContainers = Array.isArray(value.events)
+    ? value.events.map((event, index) => ({ impacts: event?.impacts, path: "$.events[" + index + "].impacts" }))
+    : [{ impacts: value.impacts, path: "$.impacts" }];
+  for (const { impacts, path } of readinessContainers) {
+    for (const [index, change] of (Array.isArray(impacts?.polityChanges) ? impacts.polityChanges : []).entries()) {
+      if (Object.hasOwn(change?.military ?? {}, "readiness") && !validReadinessShift(change.military.readiness)) {
+        return { valid: false, error: path + ".polityChanges[" + index + "].military.readiness must be an integer between -40 and 40." };
+      }
+    }
   }
 
   if (taskKey === "jumpForward" || taskKey === "autoJumpForward") {
