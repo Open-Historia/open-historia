@@ -31,7 +31,7 @@ import { ADVANCE_KM_PER_DAY, OVERLAND_KM_PER_DAY, eraOf, yearInEra } from "../un
 import { arenaFor } from "./arena.js";
 import { dawn } from "./dawn.js";
 import { anyMechanic, readMechanics } from "./mechanics.js";
-import { levyOwed, musterShare } from "./muster.js";
+import { levyOwed, musterDurationOf, musterElapsedDay, MUSTER_DURATION_NEUTRAL, musterShare } from "./muster.js";
 import { DEPLOY_USUAL, DEPLOY_WHY, deployCells } from "./deploy.js";
 import { CALL_UP_FULL_DAYS, marchKmOf, marchOn, marchesFor, sendInland, walkRoute } from "./march.js";
 import { liveOrder } from "./closing.js";
@@ -596,7 +596,7 @@ const musterDay = (run, battle, day) => {
       const member = battle.sides[side][entry.o];
       if (entry.r >= entry.t || !member || battle.gone[side].has(entry.o)) continue;
       const days = diffGameDays(entry.f, run.dateOf(day));
-      const share = days === null ? 1 : musterShare(run, member, days);
+      const share = days === null ? 1 : musterShare(run, member, days, entry.d);
       const military = run.mech.military;
       const whole = formationsLeft(run, member);
       const part = military ? partLeft(run, member) : 0;
@@ -1233,7 +1233,7 @@ export const callUpSize = (run, battle, side, member) => {
   const usual = Math.max(troopsLeast(run.troops), Math.round(troopsWanted(memberWeights(battle, run, side)[owner] ?? 0, battle.effort[side], run.troops)));
   const days = Math.max(1, run.days);
   const table = run.musterOf(member)?.table;
-  const called = Array.isArray(table) && table.length > 0 ? table[Math.min(table.length - 1, days)] : Math.min(1, days / CALL_UP_FULL_DAYS);
+  const called = Array.isArray(table) && table.length > 0 ? table[Math.min(table.length - 1, musterElapsedDay(days, musterDurationOf(run, member)))] : Math.min(1, days / CALL_UP_FULL_DAYS);
   return Math.max(1, Math.floor(usual * called * (1 - run.shortageOf(member))));
 };
 
@@ -1490,7 +1490,10 @@ const callUpAtHome = (run, battle, moment, day) => {
   const before = battle.troops[HOLDER_SIDE_A].length;
   reinforceOnFront(run, battle, { ...moment, battlefield: battle.name, sector: "all", given: true, deployed: true, count: now }, day);
   const came = battle.troops[HOLDER_SIDE_A].length - before;
-  if (mustering && came > 0 && count > came) battle.levy[HOLDER_SIDE_A].push({ o: 0, t: count, r: came, f: date });
+  if (mustering && came > 0 && count > came) {
+    const d = musterDurationOf(run, member);
+    battle.levy[HOLDER_SIDE_A].push({ o: 0, t: count, r: came, f: date, ...(d !== MUSTER_DURATION_NEUTRAL ? { d } : {}) });
+  }
   battle.calledOn = date;
 };
 

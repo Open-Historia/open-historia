@@ -257,6 +257,17 @@ const ScenarioWarSettings = ({ value, gameDate = "", onChange }) => {
         fieldStyle={{ ...inputStyle, padding: "0.4rem 0.5rem", textAlign: "right" }}
       />
 
+      <div style={{ marginTop: "0.65rem" }}>
+        <button
+          aria-pressed={settings.readinessMuster === true}
+          className="oh-tap"
+          onClick={() => onChange(withWarSettings(value, { readinessMuster: settings.readinessMuster !== true }))}
+          style={touchFit(switchStyle(settings.readinessMuster === true), touch)}
+          type="button"
+        >Readiness affects mobilization</button>
+        <div style={{ ...hintStyle, marginTop: "0.35rem" }}>Requires Mustering and Countries' military figures. New call-ups take up to 25% less or more time; existing call-ups keep their original pace.</div>
+      </div>
+
       <WarOutcomes value={value} onChange={onChange} touch={touch} />
 
       <label style={{ ...labelStyle, marginTop: "0.9rem" }}>Mechanics</label>

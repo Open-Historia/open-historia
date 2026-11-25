@@ -165,3 +165,21 @@ test("how many cores: two are left to the page and the run, none on a machine of
   assert.equal(rehearserCount(3), 0);
   assert.equal(rehearserCount(undefined), 0);
 });
+
+test("readiness-scaled mobilization is identical with worker rehearsals", async () => {
+  const levy = { table: Array.from({ length: 91 }, (_, i) => i / 90), head: 21 };
+  const setup = () => war({
+    days: 8, gameBegan: "2024-01-01",
+    wars: [{ id: "war-1", title: "aland-war", status: "active", sideA: ["Aland"], sideB: ["Borduria"], startedDate: "2024-03-01" }],
+    musterOf: name => ({ ...levy, readinessDuration: name === "Aland" ? 150 : 250 }),
+    staffPolicy: createPlanner({ ahead: 2 }),
+  });
+  const alone = runFronts(setup());
+  assert.ok(alone.battlefields.some(b => b.brief.carry.levy?.flat().some(row => row[4] === 150 || row[4] === 250)));
+  const pool = createRehearsers({ size: 2, spawn: () => testCore(), idleMs: 0 });
+  try {
+    const { result, waits } = await fightWaiting({ ...setup(), rehearsers: pool });
+    assert.ok(waits > 0);
+    assert.deepEqual(result, alone);
+  } finally { pool.close(); }
+});
