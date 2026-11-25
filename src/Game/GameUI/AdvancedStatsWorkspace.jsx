@@ -7,7 +7,7 @@ import { uiString } from "../../runtime/translator.js";
 import { editableStatsSections, advancedStatsValue, customizeStats, standardStats, moveStatsItem, stepStatsItem, addStatsSection, addStatsMetric, patchStatsSection, patchStatsMetric, removeStatsItem, suggestStatsBindings, applyStatsBindingSuggestions, addBuiltInStatsMetric, repeatedStatsConnections, addCompositionCategories, copyMetricDraft, pasteMetricDraft } from "./advancedStatsDraft.js";
 import { designerShortcut } from "./designerEditHistory.js";
 import AdvancedStatsCanvas from "./AdvancedStatsCanvas.jsx";
-import { builtInStatsReadings,nativeReadingName } from "./builtInStatsReadings.js";
+import { builtInReadingCategories,filterBuiltInStatsReadings,nativeReadingName } from "./builtInStatsReadings.js";
 import "./advancedStatsWorkspace.css";
 
 const itemOf = (type,key) => ({type,key});
@@ -130,13 +130,13 @@ export default function AdvancedStatsWorkspace({value,onChange,failed,busy,edito
   const [name,setName]=useState(""),[kind,setKind]=useState("index"),[error,setError]=useState(""),[notice,setNotice]=useState("");
   const [dragPreview,setDragPreview]=useState(null),[checked,setChecked]=useState([]);
   const root=useRef(null),session=useRef(null),suppressClick=useRef(false);
-  const [lastCustom,setLastCustom]=useState(null),[readingGroup,setReadingGroup]=useState(""),[readingSearch,setReadingSearch]=useState("");
+  const [lastCustom,setLastCustom]=useState(null),[readingGroup,setReadingGroup]=useState(""),[readingSearch,setReadingSearch]=useState(""),[readingCategory,setReadingCategory]=useState("");
   const sections=editableStatsSections(value),custom=Boolean(value?.custom),visible=dragPreview?.sections??sections;
   const rows=allRows(sections),total=rows.length,editingAllowed=custom&&!failed&&!busy;
   const suggestions=editingAllowed?suggestStatsBindings(sections):[];
   const repeated=repeatedStatsConnections(sections),repeatedIds=new Set(repeated.map(([id])=>id));
   const catalogGroup=sections.find(s=>s.key===readingGroup)??sections[0];
-  const filteredReadings=builtInStatsReadings().filter(reading=>[nativeName(reading.id),uiString(reading.description),reading.id].some(text=>text.toLocaleLowerCase().includes(readingSearch.trim().toLocaleLowerCase())));
+  const filteredReadings=filterBuiltInStatsReadings({category:readingCategory,search:readingSearch,translate:uiString});
   const addReading=id=>{
     if(!editingAllowed||!catalogGroup)return;
     try{
@@ -295,9 +295,12 @@ export default function AdvancedStatsWorkspace({value,onChange,failed,busy,edito
     </div>}
     {mode==="readings"&&<div className="oh-ads-connections"><div className="oh-ads-connections-inner">
       <header className="oh-ads-connections-head"><h2>Built-in readings</h2><p>These are the game values you can display in your own dashboard. Adding a reading does not create another simulation value.</p></header>
+      <div className="oh-ads-reading-filters">
+        <label className="oh-ads-field"><span>{uiString("Search readings")}</span><input type="search" value={readingSearch} onChange={e=>setReadingSearch(e.target.value)} placeholder={uiString("Search readings")}/></label>
+        <label className="oh-ads-field"><span>{uiString("Category")}</span><select value={readingCategory} onChange={e=>setReadingCategory(e.target.value)}><option value="">{uiString("All categories")}</option>{builtInReadingCategories().map(category=><option key={category} value={category}>{category==="economy"?uiString("Economy"):category==="population"?uiString("Population"):category==="national"?uiString("National"):category}</option>)}</select></label>
+      </div>
       {editingAllowed&&<label className="oh-ads-field oh-ads-reading-group"><span>{uiString("Add to section")}</span><select value={catalogGroup?.key||""} onChange={e=>setReadingGroup(e.target.value)}>{sections.map(s=><option key={s.key} value={s.key}>{s.label}</option>)}</select></label>}
       {editingAllowed&&<p className="oh-ads-help">{uiString("New statistics are added to the selected section. The catalog lists all native readings.")}</p>}
-      <label className="oh-ads-field oh-ads-reading-group"><span>{uiString("Search readings")}</span><input type="search" value={readingSearch} onChange={e=>setReadingSearch(e.target.value)} placeholder={uiString("Search readings")}/></label>
       <div className="oh-ads-reading-catalog">{filteredReadings.length===0&&<p className="oh-ads-help" role="status">{uiString("No matching readings")}</p>}{filteredReadings.map(reading=>{
         const linked=custom?rows.filter(r=>r.nativeMetric===reading.id):[];
         return <article key={reading.id} className="oh-ads-reading-entry">

@@ -165,6 +165,9 @@
 .oh-ads-reading-entry button { flex-shrink:0; }
 .oh-ads-reading-linked { color:var(--oh-ui-accent); font-size:.72rem; margin-top:.5rem; overflow-wrap:anywhere; }
 .oh-ads-reading-group { max-width:250px; }
+.oh-ads-reading-filters { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1fr); gap:.8rem; margin-bottom:1rem; }
+.oh-ads-reading-filters .oh-ads-field { min-width:0; }
+@media(max-width:500px){.oh-ads-reading-filters{grid-template-columns:1fr;gap:.4rem}}
 .oh-ads-reading-link { font-size:.72rem; }
 .oh-ads-connection-section summary { cursor:pointer; font-size:.85rem; font-weight:700; }
 @media(max-width:650px){.oh-ads-reading-entry{flex-wrap:wrap}.oh-ads-modebar .oh-ad-tabs{flex-wrap:wrap}}
