@@ -4,16 +4,17 @@ import ColorPicker from "../../runtime/ColorPicker.jsx";
 import { uiString } from "../../runtime/translator.js";
 import { supportsStatColorBands,supportsStatChangeColor,statColorChangeRelative,STAT_COLOR_THRESHOLD_LIMIT } from "../../runtime/statIndexDefinitions.js";
 import { customGdpSourceCurrency } from "./customStatFormatting.js";
-import { colorEditorDomain, colorEditorStep, colorEditorSnap, colorEditorNumber, colorEditorBandLabels, colorEditorExample, initialColorEditorRule, colorEditorPreviewValue, reverseColorEditorBands, clampColorEditorNumber as clamp } from "./statColorEditorModel.js";
+import { colorEditorDomain, colorEditorStep, colorEditorSnap, colorEditorNumber, colorEditorBandLabels, colorEditorExample, initialColorEditorRule, colorEditorPreviewValue, reverseColorEditorBands, copyStatColorStyle, statColorStylePatch, clampColorEditorNumber as clamp } from "./statColorEditorModel.js";
 import "./statsColorBands.css";
 
 const limit=STAT_COLOR_THRESHOLD_LIMIT;
 
 
-export default function StatsColorBandsEditor({stat,onChange,disabled=false}){
+export default function StatsColorBandsEditor({stat,onChange,disabled=false,styleClipboard,onCopyStyle,onPasteStyle}){
  const rail=useRef(null),drag=useRef(null),[preview,setPreview]=useState(null),[exampleFraction,setExampleFraction]=useState(50),[zoom,setZoom]=useState(1);
  const rule=stat.colorBands;
  if(!supportsStatColorBands(stat))return null;
+ const copyStyle=copyStatColorStyle(stat),pasteStyle=statColorStylePatch(stat,styleClipboard);
  const active=preview??rule?.thresholds;
  const domain=active?(drag.current?.domain??colorEditorDomain(active,{zoom,...(rule.mode==="value"?{minimum:stat.minimum,maximum:stat.maximum}:{})})):[0,1];
  const pos=n=>100*(n-domain[0])/(domain[1]-domain[0]);
@@ -50,6 +51,11 @@ export default function StatsColorBandsEditor({stat,onChange,disabled=false}){
  const number=n=>colorEditorNumber(n);
  const valueText=n=>number(n).text+(stat.kind==="percentage"?"%":"");
  return <div className="oh-stat-color-bands">
+   {onCopyStyle&&onPasteStyle&&<div className="oh-stat-color-clipboard">
+     <div><button className="oh-stat-color-swap" type="button" disabled={disabled||preview!==null||!copyStyle} onClick={()=>onCopyStyle(copyStyle)}>{uiString("Copy style")}</button>
+     <button className="oh-stat-color-swap" type="button" disabled={disabled||preview!==null||!pasteStyle} onClick={()=>{if(pasteStyle){onPasteStyle(pasteStyle);setExampleFraction(50);setZoom(1);}}}>{uiString("Paste style")}</button></div>
+     {styleClipboard&&<span className="oh-stat-color-help" role="status">{uiString("Style copied")}: <span data-no-translate>{styleClipboard.label}</span></span>}
+   </div>}
    <label className="oh-stat-color-mode"><span>{uiString("Colour based on")}</span><select disabled={disabled} value={rule?.mode??"fixed"} onChange={e=>updateMode(e.target.value)}>
      <option value="fixed">{uiString("Fixed colour")}</option><option value="value">{uiString("Current value")}</option>{supportsStatChangeColor(stat)&&<option value="change">{uiString("Change since previous reading")}</option>}
    </select></label>

@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { normalizeStatSheetDefinition, serializeStatSheet, defaultStatsLayout, addStatsWidget } from "../../runtime/statIndexDefinitions.js";
 import { advancedStatsValue, moveStatsItem, stepStatsItem, addStatsSection, addStatsMetric, patchStatsMetric, patchStatsSection, removeStatsItem, statsRemovalDependencies, statsDraftSaveIssue, suggestStatsBindings, applyStatsBindingSuggestions, addCompositionCategories, rememberCompositionModes, compositionModeDraft } from "./advancedStatsDraft.js";
+import {copyStatColorStyle,statColorStylePatch} from "./statColorEditorModel.js";
+import {initialDesignerHistory,recordDesignerEdit,replayDesignerEdit} from "./designerEditHistory.js";
 const fixture = () => normalizeStatSheetDefinition({sections:[
  {key:"economy",label:"Economy",stats:[
   {key:"gdp",label:"GDP",kind:"currency",nativeMetric:"gdp"},
@@ -195,4 +197,22 @@ test("dependency review requires explicit per-stat resolution, keeps keys and va
  assert.equal(disconnected[0].stats[0].compoundGrowth,undefined);
  assert.equal(disconnected[0].stats[3].composition.totalStatKey,undefined);
  assert.deepEqual(base,before);
+});
+
+test("pasting a percentage style is one undoable draft edit and preserves source, layout and all non-style fields",()=>{
+ const sections=normalizeStatSheetDefinition({sections:[{key:"econ",label:"Economy",stats:[
+  {key:"inflation",label:"Inflation",kind:"percentage",nativeMetric:"inflation",color:"#34d399",colorBands:{mode:"value",thresholds:[10,20],colors:["#34d399","#eab308","#ef4444"]}},
+  {key:"rate",label:"Custom rate",kind:"percentage",minimum:-20,maximum:80,description:"Keep this description",icon:"R",color:"#ffffff"},
+ ]}]}).sections;
+ const before=advancedStatsValue(sections,defaultStatsLayout(sections));
+ const [source,target]=before.sections[0].stats;
+ const patch=statColorStylePatch(target,copyStatColorStyle(source));
+ const after=advancedStatsValue(patchStatsMetric(before.sections,target.key,patch),before.layout);
+ assert.deepEqual(after.layout,before.layout);
+ assert.deepEqual(after.sections[0].stats[0],source);
+ assert.deepEqual(after.sections[0].stats[1],{...target,...patch});
+ assert.deepEqual(normalizeStatSheetDefinition(serializeStatSheet(after)).sections[0].stats[1].colorBands,source.colorBands);
+ const history=recordDesignerEdit(initialDesignerHistory(),{kind:"stats",before,after});
+ assert.equal(history.past.length,1);
+ assert.deepEqual(replayDesignerEdit(history,true,()=>after).value,before);
 });

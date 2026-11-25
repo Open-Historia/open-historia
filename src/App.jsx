@@ -1,6 +1,7 @@
 /*! Open Historia — portions (standalone map-editor mode) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import { Component, lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import UI from "./Game/GameUI/main.jsx";
+import { useDiscordPresence } from "./runtime/discordPresence.js";
 import { enterActiveGameFromOutside } from "./Game/GameUI/libraryBar.jsx";
 
 // Lazy so OpenLayers is only fetched when the editor is actually opened.
@@ -321,6 +322,16 @@ function GameApp() {
   );
 }
 
+// The standalone route has no game HUD to publish its activity.
+function StandaloneMapEditor() {
+  useDiscordPresence({ scene: "map-editor" });
+  return (
+    <Suspense fallback={<div style={{ position: "fixed", inset: 0, background: "#111113" }} />}>
+      <MapEditor />
+    </Suspense>
+  );
+}
+
 // Standalone modes are isolated behind URL flags so the real game is untouched:
 //   ?editor=1  -> the OpenLayers map editor (author custom maps)
 // Flags are read once at render time, so hook order stays consistent.
@@ -330,11 +341,7 @@ function App() {
       ? new URLSearchParams(window.location.search)
       : new URLSearchParams();
   if (params.has("editor")) {
-    return (
-      <Suspense fallback={<div style={{ position: "fixed", inset: 0, background: "#111113" }} />}>
-        <MapEditor />
-      </Suspense>
-    );
+    return <StandaloneMapEditor />;
   }
   // Wrap the game view (not the editor route, which has its own Suspense fallback)
   // so a render/lifecycle throw in the map, UI or panels shows a recoverable Reload

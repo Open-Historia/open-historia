@@ -1,5 +1,6 @@
 /*! Authoring-only helpers; do not quantize stored rules or game readings. */
 import { STAT_COLOR_THRESHOLD_LIMIT, statColorChangeRelative, statColorBandMagnitude, statColorBandColor } from "../../runtime/statIndexDefinitions.js";
+import { normalizeStatColorBands,supportsStatColorBands } from "../../../server/statColorBands.js";
 const limit=STAT_COLOR_THRESHOLD_LIMIT;
 export const clampColorEditorNumber=(n,a,b)=>Math.min(b,Math.max(a,n));
 export function colorEditorDomain([a,b],{zoom=1,minimum,maximum}={}){
@@ -63,4 +64,18 @@ export function colorEditorExample(stat,rule,magnitude){
 }
 export function reverseColorEditorBands(rule){
  return {...rule,colors:[...rule.colors].reverse()};
+}
+
+// A session clipboard is display metadata only, independent of metric copies.
+export function copyStatColorStyle(stat){
+ if(!supportsStatColorBands(stat))return null;
+ const color=stat.color||"#94a3b8";
+ if(typeof color!=="string"||!/^#[0-9a-f]{6}$/i.test(color))return null;
+ try{return {kind:stat.kind,label:stat.label,color,colorBands:normalizeStatColorBands(stat.colorBands,stat)};}
+ catch{return null;}
+}
+export function statColorStylePatch(stat,style){
+ if(!style||!supportsStatColorBands(stat)||stat.kind!==style.kind||typeof style.color!=="string"||!/^#[0-9a-f]{6}$/i.test(style.color))return null;
+ try{return {color:style.color,colorBands:normalizeStatColorBands(style.colorBands,stat)};}
+ catch{return null;}
 }

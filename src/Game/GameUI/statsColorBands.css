@@ -29,3 +29,8 @@
 .oh-stat-color-zoom { display:flex; gap:.3rem; }
 .oh-stat-color-zoom button { width:28px; height:26px; padding:0; font:inherit; font-size:1rem; color:var(--oh-grey-text); border:1px solid var(--oh-grey-border); background:var(--oh-grey-surface); border-radius:5px; }
 .oh-stat-color-zoom button:disabled { opacity:.4; }
+
+.oh-stat-color-clipboard { display:grid; gap:.25rem; min-width:0; }
+.oh-stat-color-clipboard > div { display:flex; flex-wrap:wrap; gap:.35rem; }
+.oh-stat-color-clipboard button:disabled { opacity:.45; cursor:not-allowed; }
+.oh-stat-color-clipboard > span { overflow-wrap:anywhere; }

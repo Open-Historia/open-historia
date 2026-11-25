@@ -3,6 +3,7 @@ import ColorPicker from "../../runtime/ColorPicker.jsx";
 import React, { lazy, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { APP_HEIGHT, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP, SCREEN_HEIGHT, useTouchPrimary } from "../../runtime/mobileUi.js";
 import { useBackToClose } from "../../runtime/backToClose.js";
+import { editorPresenceScene, useEditorPresence } from "../../runtime/discordPresence.js";
 import { Presence } from "./presence.jsx";
 import {
   PROMPT_EDITOR_SECTIONS,
@@ -4191,6 +4192,10 @@ const LibraryTopBar = ({ onOpenSettings }) => {
   const touch = useTouchPrimary();
 
   const [isMapEditorOpen, setIsMapEditorOpen] = useState(false);
+  useEditorPresence(editorPresenceScene({
+    mapOpen: isMapEditorOpen,
+    scenarioOpen: editorKind === "scenario" && Boolean(editorDetails && editorState),
+  }));
   const [mapEditorScenario, setMapEditorScenario] = useState(null);
   const [mapEditorSeed, setMapEditorSeed] = useState(null); // the scenario's current map, loaded async
   // A suggestion being reviewed in the Workshop (openMapReview), or null.

@@ -80,7 +80,7 @@ function CompositionFields({row,patch,readOnly,sections,compositionForMode}){
     {!dynamic&&<p className="oh-ads-help">{uiString("Changing category identities after a campaign starts requires review. Names and colours may be edited without changing IDs.")}</p>}
   </div>;
 }
-const Inspector=({selected,section,row,sections,editRow,editSection,remove,step,select,readOnly,openReadings,compositionForMode})=>{
+const Inspector=({selected,section,row,sections,editRow,editSection,remove,step,select,readOnly,openReadings,compositionForMode,styleClipboard,onCopyStyle})=>{
   const [connecting,setConnecting]=useState(false);
   const compatible=row?Object.entries(NATIONAL_NATIVE_METRICS).filter(([,spec])=>spec.kind===row.kind):[];
   if(!selected||(!row&&!section))return <aside className="oh-ads-inspector oh-ad-card"><header><h2>Properties</h2></header><p>Select a statistic or section to edit its properties.</p></aside>;
@@ -95,7 +95,7 @@ const Inspector=({selected,section,row,sections,editRow,editSection,remove,step,
       {field(uiString("Name"),"label",{maxLength:60})}
       <div className="oh-ads-two">{field(uiString("Icon"),"icon",{maxLength:8})}{row&&<label className="oh-ads-field"><span>{uiString("Fixed colour")}</span><ColorPicker disabled={readOnly} value={row.color||"#94a3b8"} onChange={nextColor =>patch("color",nextColor)}/></label>}</div>
       {row&&<>
-        <StatsColorBandsEditor key={row.key+":"+row.kind+":"+row.nativeMetric} stat={row} disabled={readOnly} onChange={rule=>patch("colorBands",rule)}/>
+        <StatsColorBandsEditor key={row.key+":"+row.kind+":"+row.nativeMetric} stat={row} disabled={readOnly} onChange={rule=>patch("colorBands",rule)} styleClipboard={styleClipboard} onCopyStyle={onCopyStyle} onPasteStyle={style=>editRow(row.key,style)}/>
         <div className="oh-ads-subhead">How the value works</div>
         <label className="oh-ads-field"><span>Type</span><select disabled={readOnly||native} value={row.kind} onChange={e=>{if(patch("kind",e.target.value))setConnecting(false);}}>{STAT_KINDS.map(k=><option key={k} value={k}>{uiString(k==="composition"?"composition":k==="index"?"Index (0-100)":k==="percentage"?"Percentage":k==="currency"?"Currency/value":"Number")}</option>)}</select></label>
         {row.kind==="composition"?<CompositionFields row={row} patch={patch} readOnly={readOnly} sections={sections} compositionForMode={compositionForMode}/>:<fieldset className="oh-ads-source-choice">
@@ -138,7 +138,7 @@ const Inspector=({selected,section,row,sections,editRow,editSection,remove,step,
   </aside>;
 };
 
-export default function AdvancedStatsWorkspace({value,onChange,failed,busy,editorHistory,clipboardRef,compositionForMode}) {
+export default function AdvancedStatsWorkspace({value,onChange,failed,busy,editorHistory,clipboardRef,compositionForMode,styleClipboard,onCopyStyle}) {
   const [mode,setMode]=useState("layout"),[selected,setSelected]=useState(null),[create,setCreate]=useState(null);
   const [name,setName]=useState(""),[kind,setKind]=useState("index"),[error,setError]=useState(""),[notice,setNotice]=useState("");
   const [deletion,setDeletion]=useState(null);
@@ -369,7 +369,7 @@ export default function AdvancedStatsWorkspace({value,onChange,failed,busy,edito
           </div>
         </section>)}
       </section>
-      <Inspector key={selected ? selected.type + ":" + selected.key : "none"} selected={selected} section={activeSection} row={activeRow} sections={sections} editRow={editRow} editSection={editSection} remove={remove} step={step} select={setSelected} readOnly={!editingAllowed} openReadings={()=>setMode("readings")} compositionForMode={compositionForMode}/>
+      <Inspector key={selected ? selected.type + ":" + selected.key : "none"} selected={selected} section={activeSection} row={activeRow} sections={sections} editRow={editRow} editSection={editSection} remove={remove} step={step} select={setSelected} readOnly={!editingAllowed} openReadings={()=>setMode("readings")} compositionForMode={compositionForMode} styleClipboard={styleClipboard} onCopyStyle={onCopyStyle}/>
     </div>:null}
     <span className="oh-ads-announcement" role="status" aria-live="polite">{notice}</span>
     {dragPreview&&<div className="oh-ads-drag-ghost" style={{left:dragPreview.x+14,top:dragPreview.y+14}} data-valid={dragPreview.valid}><span aria-hidden="true">&#8942;&#8942;</span><strong>{dragPreview.label}</strong><small>{dragPreview.valid?uiString("Move"):uiString("Cannot drop here")}</small></div>}

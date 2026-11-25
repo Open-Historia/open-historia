@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {colorEditorDomain,colorEditorStep,colorEditorSnap,colorEditorNumber,colorEditorBandLabels,colorEditorExample,initialColorEditorRule,colorEditorPreviewValue,reverseColorEditorBands} from "./statColorEditorModel.js";
+import {colorEditorDomain,colorEditorStep,colorEditorSnap,colorEditorNumber,colorEditorBandLabels,colorEditorExample,initialColorEditorRule,colorEditorPreviewValue,reverseColorEditorBands,copyStatColorStyle,statColorStylePatch} from "./statColorEditorModel.js";
 const colors=["#ef4444","#94a3b8","#34d399"];
 const rule={mode:"change",thresholds:[-.1,.1],colors};
 test("pointer and keyboard edits snap to human-friendly increments without changing imported rules",()=>{
@@ -66,4 +66,29 @@ test("scale expansion and zoom preserve thresholds, including imported out-of-ra
  assert.equal(colorEditorPreviewValue(opts,{mode:"value"},-420),-100);
  assert.equal(colorEditorPreviewValue(opts,{mode:"value"},1200),1000);
  assert.equal(colorEditorPreviewValue(opts,{mode:"change"},-420),-420);
+});
+
+test("colour style snapshots copy only display metadata and preserve exact thresholds independently",()=>{
+ const source={kind:"percentage",key:"inflation",nativeMetric:"inflation",label:"Inflation",color:"#34d399",colorBands:{mode:"value",thresholds:[10,20.123456789],colors:["#34d399","#eab308","#ef4444"]}};
+ const target={kind:"percentage",key:"growth",label:"Growth",minimum:-90,maximum:100,nativeMetric:"gdpGrowthMonthly",icon:"G",description:"growth guidance",color:"#ffffff"};
+ const style=copyStatColorStyle(source);
+ const patch=statColorStylePatch(target,style);
+ assert.deepEqual(Object.keys(patch).sort(),["color","colorBands"]);
+ assert.deepEqual(patch,{color:source.color,colorBands:source.colorBands});
+ patch.colorBands.thresholds[0]=5;
+ source.colorBands.colors[0]="#000000";
+ assert.deepEqual(statColorStylePatch(target,style).colorBands,{mode:"value",thresholds:[10,20.123456789],colors:["#34d399","#eab308","#ef4444"]});
+ assert.deepEqual({...target,...statColorStylePatch(target,style)},{...target,color:"#34d399",colorBands:style.colorBands});
+ assert.equal(statColorStylePatch({...target,kind:"number"},style),null);
+ assert.equal(statColorStylePatch({...target,kind:"currency",nativeMetric:"treasuryCash"},style),null);
+});
+test("fixed style clears conditional bands; unsupported or malformed styles cannot paste",()=>{
+ const fixed=copyStatColorStyle({kind:"index",label:"Fixed",color:"#112233"});
+ const target={kind:"index",key:"readiness",nativeMetric:"militaryReadiness",colorBands:{mode:"value",thresholds:[30,60],colors}};
+ assert.deepEqual(statColorStylePatch(target,fixed),{color:"#112233",colorBands:undefined});
+ const change=copyStatColorStyle({kind:"index",label:"Other",color:"#123456",colorBands:rule});
+ assert.equal(statColorStylePatch(target,change),null);
+ assert.equal(statColorStylePatch(target,{...fixed,color:"invalid"}),null);
+ assert.equal(copyStatColorStyle({kind:"composition"}),null);
+ assert.equal(copyStatColorStyle({kind:"currency",nativeMetric:"treasuryCash"}),null);
 });

@@ -207,7 +207,7 @@ const StatPreview = ({ stat, minWidth = 0 }) => (
   </div>
 );
 
-const StatEditor = ({ stat, allStats, onPatch }) => (
+const StatEditor = ({ stat, allStats, onPatch,styleClipboard,onCopyStyle }) => (
   <div className="oh-stats-stat-editor" style={{ borderTop: "1px solid rgba(255,255,255,0.07)", display: "grid", gap: "0.58rem", gridTemplateColumns: "repeat(auto-fit, minmax(min(7rem, 100%), 1fr))", marginTop: "0.62rem", maxWidth: "100%", minWidth: 0, paddingTop: "0.62rem", width: "100%" }}>
     <div>
       <label style={labelStyle}>Name</label>
@@ -286,7 +286,7 @@ const StatEditor = ({ stat, allStats, onPatch }) => (
       <label style={labelStyle}>{uiString("Fixed colour")}</label>
       <ColorPicker value={stat.color || "#94a3b8"} onChange={nextColor => onPatch({ color: nextColor })} style={{ ...inputStyle, height: "2.25rem", padding: "0.16rem" }} />
     </div>
-    <div style={{gridColumn:"1 / -1"}}><StatsColorBandsEditor key={stat.key+":"+stat.kind+":"+stat.nativeMetric} stat={stat} onChange={colorBands=>onPatch({colorBands})}/></div>
+    <div style={{gridColumn:"1 / -1"}}><StatsColorBandsEditor key={stat.key+":"+stat.kind+":"+stat.nativeMetric} stat={stat} onChange={colorBands=>onPatch({colorBands})} styleClipboard={styleClipboard} onCopyStyle={onCopyStyle} onPasteStyle={onPatch}/></div>
 
     {stat.kind !== "index" && (
       <>
@@ -351,6 +351,7 @@ const StatsSheetEditor = ({ value, onChange }) => {
     }
     return deepCloneDefinition(normalized).sections;
   }, [custom, normalized, value]);
+  const [styleClipboard,setStyleClipboard]=useState(null);
   const [editingStatKey, setEditingStatKey] = useState("");
   const [editingSectionKey, setEditingSectionKey] = useState("");
   const [dragItem, setDragItem] = useState(null);
@@ -729,7 +730,7 @@ const StatsSheetEditor = ({ value, onChange }) => {
                         <button type="button" className="oh-tap" aria-label={`Edit ${stat.label}`} title="Edit" onClick={() => setEditingStatKey(editing ? "" : stat.key)} style={touchFit({ ...buttonStyle(false), minWidth: "2rem", padding: 0 }, touch, { icon: true })}>✎</button>
                         <button type="button" className="oh-tap" aria-label={`Delete ${stat.label}`} title={totalStats <= 1 ? "A custom sheet needs at least one statistic" : "Delete"} disabled={totalStats <= 1} onClick={() => removeStat(section.key, stat.key)} style={touchFit({ ...buttonStyle(false), color: "#fca5a5", minWidth: "2rem", opacity: totalStats <= 1 ? 0.4 : 1, padding: 0 }, touch, { icon: true })}>🗑</button>                      </div>
                     </div>
-                    {editing && <StatEditor stat={stat} allStats={sections.flatMap(section => section.stats)} onPatch={(patch) => patchStat(section.key, stat.key, patch)} />}
+                    {editing && <StatEditor stat={stat} allStats={sections.flatMap(section => section.stats)} onPatch={(patch) => patchStat(section.key, stat.key, patch)} styleClipboard={styleClipboard} onCopyStyle={setStyleClipboard} />}
                   </div>
                 );
               })}

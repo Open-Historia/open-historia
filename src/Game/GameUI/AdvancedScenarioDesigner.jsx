@@ -97,6 +97,7 @@ const Placeholder = ({ page, Icon }) => <div className="oh-ad-overview">
 export default function AdvancedScenarioDesigner({ form, change, coverUrl, statsValue, onStatsChange, statsFailed, busy, dirty, saveBlocked, error, onSave, onReturn, Icon }) {
   const [pageKey, setPageKey] = useState("scenario");
   const [history,setHistory]=useState(initialDesignerHistory),[preferences,setPreferences]=useState(false),[redoMode,setRedoMode]=useState(readDesignerRedoPreference);
+  const [styleClipboard,setStyleClipboard]=useState(null);
   const clipboardRef=useRef(null),typing=useRef(null),saveButton=useRef(null),compositionModes=useRef(new Map());
   const compositionForMode=(row,mode)=>compositionModeDraft(row.composition,mode,compositionModes.current.get(row.key));
   const recordStats=next=>{
@@ -163,7 +164,7 @@ export default function AdvancedScenarioDesigner({ form, change, coverUrl, stats
         {saveBlocked && <div role="alert" className="oh-ad-error">Review the existing prompt limits before saving.</div>}
         {statsSaveIssue && <div role="alert" className="oh-ad-error">{uiString(statsSaveIssue)}</div>}
         {page.key === "scenario" ? <ScenarioWorkspace form={form} change={recordField} coverUrl={coverUrl} onNavigate={setPageKey} statsCount={statsCount} Icon={Icon}/>
-          : page.key === "stats" ? <AdvancedStatsWorkspace value={statsValue} onChange={recordStats} failed={statsFailed} busy={busy} editorHistory={editorHistory} clipboardRef={clipboardRef} compositionForMode={compositionForMode}/>
+          : page.key === "stats" ? <AdvancedStatsWorkspace value={statsValue} onChange={recordStats} failed={statsFailed} busy={busy} editorHistory={editorHistory} clipboardRef={clipboardRef} compositionForMode={compositionForMode} styleClipboard={styleClipboard} onCopyStyle={setStyleClipboard}/>
           : <Placeholder page={page} Icon={Icon}/>}
       </main>
     </div>
