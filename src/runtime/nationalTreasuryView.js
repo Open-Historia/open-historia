@@ -4,6 +4,7 @@ import { compareGameDates, isCanonicalGameDate } from "./gameDates.js";
 import { projectFundingMode } from "./projectEngine.js";
 import { formatEconomicDisplayMinor } from "./economicDisplayCurrency.js";
 import { treasuryOpeningContext } from "./nationalTreasuryOpening.js";
+import { fiscalCashBalances } from "./nationalTreasurySettlement.js";
 import { recordedReparationClaims,treasuryReparationAccountId } from "./treasuryReparationPeriod.js";
 
 const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
@@ -47,7 +48,11 @@ export const nationalTreasuryView = (world, game, { target = game?.country, shar
   const receipts = treasury.settlement.receipts.filter((receipt) => receipt.owner === actor).slice(-12).reverse();
   const last = receipts[0];
   const asOfDate = last?.toDate ?? account.cashAsOfDate;
-  const liquidCashMinor = last?.closingCashMinor ?? account.liquidCashMinor;
+  // Boundary payments are accepted at the same date, outside ordinary period
+  // receipts. Read the actual replayed balance, never the preceding close.
+  const liquidCashMinor = treasury.settlement.agreementBoundaries?.length
+    ? fiscalCashBalances(treasury).find(row=>row.owner===actor).liquidCashMinor
+    : last?.closingCashMinor ?? account.liquidCashMinor;
   const schedule = (treasury.settlement.rateAmendments ?? []).filter((entry) => entry.owner === actor);
   const pendingRates = schedule.filter((entry) => compareGameDates(entry.effectiveDate, asOfDate) > 0);
   const activeRate = schedule.filter((entry) => compareGameDates(entry.effectiveDate, asOfDate) <= 0).at(-1);

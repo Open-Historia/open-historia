@@ -57,24 +57,16 @@
 // Pure and import-light: the world normalizer keeps these on every agreement.
 
 import { READINESS_PROJECT_STAT, STAT_BOUNDS, normalizeProjectEffect, statMeasure } from "./projectEngine.js";
+import { MONTHS_A_YEAR, EFFECTS_MOST, PAYMENT_MOST, EFFECT_CAPS } from "./agreementEffectLimits.js";
+export { MONTHS_A_YEAR, EFFECTS_MOST, PAYMENT_MOST, EFFECT_CAPS } from "./agreementEffectLimits.js";
 
 export const AGREEMENT_EFFECT_TYPES = Object.freeze(["stat", "relation", "reputation", "payment", "strength", "area", "war"]);
 export const AGREEMENT_EFFECT_LISTS = Object.freeze(["onSign", "perYear", "onEnd", "onBreak"]);
-export const MONTHS_A_YEAR = 12;
 export const GROUP_STRENGTH_FIGURES = Object.freeze(["spending", "technology", "quality", "land", "sea", "air"]);
 // The one word a breach's effect may name its party by.
 export const BREAKER = "breaker";
-export const EFFECTS_MOST = 8;
 export const AREA_MOST = 6;
 export const MONTHS_MOST = 600;
-export const PAYMENT_MOST = 1e13;
-export const EFFECT_CAPS = Object.freeze({
-  relation: { once: 25, year: 24 },
-  reputation: { once: 10, year: 6 },
-  // A share of the payer's GDP.
-  payment: { once: 0.05, year: 0.06 },
-  strength: { once: 15, year: 12 },
-});
 
 const asArray = (value) => (Array.isArray(value) ? value : []);
 const asText = (value, most = 160) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, most).trim();

@@ -4,7 +4,7 @@
 // cash, borrowing, or a retroactive receipt.
 import { sha256 } from "@noble/hashes/sha2.js";
 import { compareGameDates, diffGameDays, gameDateDayNumber, isCanonicalGameDate } from "./gameDates.js";
-import { EFFECT_CAPS, EFFECTS_MOST, MONTHS_A_YEAR, PAYMENT_MOST } from "./agreementEffects.js";
+import { EFFECT_CAPS, EFFECTS_MOST, MONTHS_A_YEAR, PAYMENT_MOST } from "./agreementEffectLimits.js";
 
 const RATE_DENOMINATOR = 10000n;
 const DENOMINATOR = BigInt(MONTHS_A_YEAR)*RATE_DENOMINATOR;

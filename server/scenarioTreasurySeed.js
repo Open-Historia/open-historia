@@ -26,6 +26,7 @@ export const assertFreshScenarioTreasurySeed = (world, gameDate) => {
     || !Array.isArray(settlement.receipts)) {
     fail("malformed fresh fiscal settlement");
   }
+  if (own(settlement, "agreementBoundaries")) fail("Agreement payment history cannot seed a fresh scenario or campaign");
   if (own(settlement, "reparationPeriods")) {
     fail("reparation history cannot seed a fresh scenario or campaign");
   }

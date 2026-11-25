@@ -8,6 +8,9 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { treasuryReparationAccountId, prepareReparationClaims, applyReparationCashPhase,
   rememberReparationClaims, assertReparationPeriod, verifyReparationRows } from "./treasuryReparationPeriod.js";
 
+import { AGREEMENT_BOUNDARY_LIMIT, emptyAgreementBoundaryState, computeAgreementBoundary,
+  replayAgreementBoundary, bindAgreementBoundarySources } from "./treasuryAgreementBoundary.js";
+
 const LEGACY_SETTLEMENT_VERSION = 1;
 export const TREASURY_SETTLEMENT_VERSION = 2;
 export const TREASURY_SETTLEMENT_RECEIPT_LIMIT = 65_536;
@@ -433,7 +436,7 @@ const replayPeriod = (account, state, receipt, schedule, version, sharedComputed
 };
 
 const settlementSnapshot = (accounts, settlement) => {
-  exactKeys(settlement, ["version", "receipts"], ["rateAmendments", "ordinaryArrearsSince", "reparationPeriods"]);
+  exactKeys(settlement, ["version", "receipts"], ["rateAmendments", "ordinaryArrearsSince", "reparationPeriods", "agreementBoundaries"]);
   if (![LEGACY_SETTLEMENT_VERSION, TREASURY_SETTLEMENT_VERSION].includes(settlement.version) || !Array.isArray(settlement.receipts)
     || settlement.receipts.length > TREASURY_SETTLEMENT_RECEIPT_LIMIT) {
     fail("unsupported or oversized fiscal settlement journal");
@@ -459,6 +462,21 @@ const settlementSnapshot = (accounts, settlement) => {
     ||rawReparations.length>settlement.receipts.length/accounts.length))fail("invalid reparation period journal capacity");
   const reparationPeriods=[],reparationHistory=new Map();
   let reparationIndex=0;
+  const rawBoundaries=settlement.agreementBoundaries??[];
+  if(has(settlement,"agreementBoundaries")&&(!Array.isArray(rawBoundaries)||!rawBoundaries.length
+    ||rawBoundaries.length>AGREEMENT_BOUNDARY_LIMIT))fail("invalid Agreement boundary journal capacity");
+  const agreementBoundaries=[];
+  let agreementProgress=emptyAgreementBoundaryState(),boundaryIndex=0;
+  const applyBoundaries=(reparationRows=[])=>{
+    while(rawBoundaries[boundaryIndex]?.afterReceiptCount===receipts.length){
+      const raw=rawBoundaries[boundaryIndex++];
+      const result=replayAgreementBoundary(raw,{accounts,states,receipts,
+        previous:agreementBoundaries.at(-1),progress:agreementProgress,reparationRows});
+      for(const [i,state] of result.states.entries())states[i]=state;
+      agreementProgress=result.progress;agreementBoundaries.push(result.entry);
+    }
+  };
+  applyBoundaries();
   let activated = false;
   for (let index = 0; index < settlement.receipts.length; index += accounts.length) {
     const fromDate = settlement.receipts[index]?.fromDate;
@@ -498,7 +516,9 @@ const settlementSnapshot = (accounts, settlement) => {
       exceptionalCount += result.receipt.exceptionalTransactions?.length ?? 0;
     }
     if (exceptionalCount > TREASURY_EXCEPTIONAL_PERIOD_LIMIT) fail("exceptional transaction capacity exceeded in accepted period");
+    applyBoundaries(transfer?.rows??[]);
   }
+  if(boundaryIndex!==rawBoundaries.length)fail("unmatched or misordered Agreement boundary");
   if(reparationIndex!==rawReparations.length)fail("unmatched or misordered reparation period");
   exceptionalSeen(receipts, amendments);
   if (upgraded && !activated) fail("ordinary arrears activation has no accepted period");
@@ -508,8 +528,9 @@ const settlementSnapshot = (accounts, settlement) => {
       ...(amendments.length ? { rateAmendments: amendments } : {}),
       ...(upgraded ? { ordinaryArrearsSince: settlement.ordinaryArrearsSince } : {}),
       ...(reparationPeriods.length ? {reparationPeriods} : {}),
+      ...(agreementBoundaries.length ? {agreementBoundaries} : {}),
     },
-    states, schedules, reparationHistory,
+    states, schedules, reparationHistory,agreementProgress,
   };
 };
 
@@ -636,6 +657,30 @@ export const appendNationalTreasuryRateAmendment = (treasury, raw, {
   });
   if (authorize(structuredClone(candidate), structuredClone(account)) !== true) fail("rate amendment mandate refused");
   return { ...treasury, settlement: result.settlement };
+};
+
+// Native-only boundary writer. A trusted controller must verify each source
+// against actual accepted Agreement lifecycle execution. No caller in
+// gameplay uses this command yet. No generic World patch or AI authorization.
+export const appendNationalTreasuryAgreementBoundary=(treasury,occurrences,{
+  gameDate,authorize,projectFinance,
+}={})=>{
+  if(!treasury?.settlement||typeof authorize!=="function")fail("no authorized Agreement boundary command");
+  const current=settlementSnapshot(treasury.accounts,treasury.settlement);
+  assertFinanceReceiptIntegrity(treasury.accounts,current.settlement,current.states,projectFinance,owner=>owner);
+  dateOf(gameDate);
+  if(current.states.some(s=>s.asOfDate!==gameDate))fail("Agreement boundary clock mismatch");
+  const boundaries=current.settlement.agreementBoundaries??[];
+  if(boundaries.length>=AGREEMENT_BOUNDARY_LIMIT)fail("Agreement boundary journal capacity exceeded");
+  const sources=bindAgreementBoundarySources(treasury.accounts,occurrences);
+  const latest=current.settlement.reparationPeriods?.at(-1);
+  const result=computeAgreementBoundary({accounts:treasury.accounts,states:current.states,
+    receipts:current.settlement.receipts,previous:boundaries.at(-1),progress:current.agreementProgress,
+    date:gameDate,occurrences:sources,reparationRows:latest?.toDate===gameDate?latest.rows:[]});
+  if(authorize(structuredClone(result.entry))!==true)fail("Agreement boundary mandate refused");
+  const validated=settlementSnapshot(treasury.accounts,{...current.settlement,
+    agreementBoundaries:[...boundaries,result.entry]});
+  return {...treasury,settlement:validated.settlement};
 };
 
 // Ephemeral native payment authority for a single forecast or accepted tick.
