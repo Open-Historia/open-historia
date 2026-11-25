@@ -1,4 +1,4 @@
-/*! Open Historia - connect reviewed Actions to existing native fiscal rate settlement. AGPL-3.0-or-later. */
+/*! Open Historia - connect reviewed Actions to existing native fiscal settlement. AGPL-3.0-or-later. */
 import { compareGameDates,isCanonicalGameDate } from "./gameDates.js";
 import { nationalTreasuryView } from "./nationalTreasuryView.js";
 import { eligibleGovernmentSource,governmentSourceText } from "./recordedGovernmentSource.js";
@@ -31,6 +31,7 @@ export function acceptedFiscalActionReview({world,game,events,actions,mode,share
       ||!event.impacts?.actionIds?.includes(action.id)||!eligibleGovernmentSource(event,owner,resolve)
       ||!isCanonicalGameDate(event.date)||compareGameDates(event.date,game.gameDate)<0||compareGameDates(event.date,toDate)>0
       ||compareGameDates(result.effectiveDate,event.date)<0||compareGameDates(result.effectiveDate,game.gameDate)<=0
+      ||(action.fiscalIntent.metric==="cashDeltaMinor"&&compareGameDates(result.effectiveDate,toDate)>0)
       ||!withinFiscalLimit(action.fiscalIntent,result.deltaMinor))fail("unapproved, ambiguous or out-of-bounds fiscal outcome");
     byAction.set(action.id,{action,event,result});captured.set(event.id,fingerprint(event));
   }
@@ -41,10 +42,14 @@ export function acceptedFiscalActionReview({world,game,events,actions,mode,share
     .sort((a,b)=>compareGameDates(a.result.effectiveDate,b.result.effectiveDate));
   let rates=view.pendingRates.at(-1)?.monthlyCashFlows??view.monthlyCashFlows;
   let lastDate=view.pendingRates.at(-1)?.effectiveDate??game.gameDate;
-  const outcomes=[],expected=new Map();
+  const outcomes=[],cashOutcomes=[],expected=new Map(),expectedCash=new Map();
   for(const {action,event,result} of changes){
-    if(compareGameDates(result.effectiveDate,lastDate)<=0)fail("fiscal effective dates conflict with an existing or accepted schedule");
     const {metric}=normalizeFiscalIntent(action.fiscalIntent);
+    if(metric==="cashDeltaMinor"){
+      const outcome={actionId:action.id,sourceEventId:event.id,effectiveDate:result.effectiveDate,deltaMinor:result.deltaMinor};
+      cashOutcomes.push(outcome);expectedCash.set(event.id,{outcome,action,event});continue;
+    }
+    if(compareGameDates(result.effectiveDate,lastDate)<=0)fail("fiscal effective dates conflict with an existing or accepted schedule");
     const next=BigInt(rates[metric])+BigInt(result.deltaMinor);
     if(next<0n||next>=10n**30n)fail("realized fiscal rate outside native accounting bounds");
     rates={...rates,[metric]:minorOut(next)};
@@ -57,10 +62,15 @@ export function acceptedFiscalActionReview({world,game,events,actions,mode,share
       if(matches.length!==1||fingerprint(matches[0])!==value)fail("accepted fiscal outcome source changed or was removed");
     }
   };
-  return {verifyEvents,review:outcomes.length?{game,mode,shared,unseen,events,actions,outcomes,authorize:({entry,action,event})=>{
+  return {verifyEvents,review:outcomes.length||cashOutcomes.length?{game,mode,shared,unseen,events,actions,outcomes,cashOutcomes,authorize:({entry,action,event})=>{
     const source=expected.get(event.id);
     return Boolean(source&&source.action.id===action.id&&sameFiscalIntent(source.action.fiscalIntent,action.fiscalIntent)
       &&fingerprint(source.event)===fingerprint(event)&&entry.sourceEventId===event.id
       &&entry.owner===owner&&entry.effectiveDate===source.outcome.effectiveDate&&exactRate(entry.monthlyCashFlows,source.outcome.monthlyCashFlows));
+  },authorizeCash:({entry,action,event})=>{
+    const source=expectedCash.get(event.id);
+    return Boolean(source&&source.action.id===action.id&&sameFiscalIntent(source.action.fiscalIntent,action.fiscalIntent)
+      &&fingerprint(source.event)===fingerprint(event)&&entry.sourceEventId===event.id&&entry.actionId===action.id
+      &&entry.owner===owner&&entry.date===source.outcome.effectiveDate&&entry.deltaMinor===source.outcome.deltaMinor);
   }}:null};
 }

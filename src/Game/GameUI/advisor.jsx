@@ -377,7 +377,11 @@ const AdvisorActionProposalCard = ({ proposal, receipt, queueAction, targetActio
             <div data-no-translate style={{ fontSize: "0.73rem", opacity: 0.77, marginTop: "0.3rem" }}>{proposal.text}</div>
         )}
         {proposal.fiscalIntent&&<div style={{fontSize:"0.73rem",marginTop:"0.4rem"}}>
-            {BigInt(proposal.fiscalIntent.maxDeltaMinor)<0n?"Reduce":"Increase"} {proposal.fiscalIntent.metric==="revenueMinor"?"revenue":"ordinary expenditure"} by up to {formatEconomicDisplayMinor(proposal.fiscalIntent.maxDeltaMinor.replace(/^-/,""),currency)} / 30 days
+            {proposal.fiscalIntent.metric==="cashDeltaMinor" ? <>
+              {BigInt(proposal.fiscalIntent.maxDeltaMinor)<0n?uiString("One-off expenditure"):uiString("One-off income")} · {uiString("Maximum")}: <span data-no-translate>{formatEconomicDisplayMinor(proposal.fiscalIntent.maxDeltaMinor.replace(/^-/,""),currency)}</span>
+            </> : <>
+              {BigInt(proposal.fiscalIntent.maxDeltaMinor)<0n?"Reduce":"Increase"} {proposal.fiscalIntent.metric==="revenueMinor"?"revenue":"ordinary expenditure"} by up to {formatEconomicDisplayMinor(proposal.fiscalIntent.maxDeltaMinor.replace(/^-/,""),currency)} / 30 days
+            </>}
         </div>}
         {proposal.operation === "edit" && targetAction?.status === "planned" && (
             <div style={{ marginTop: "0.4rem", fontSize: "0.7rem", color: "#fde68a" }}>

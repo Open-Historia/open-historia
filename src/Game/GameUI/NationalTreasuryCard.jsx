@@ -123,6 +123,10 @@ export default function NationalTreasuryCard({ target, shared, own, financeWidge
             <dt>{uiString("Revenue")}</dt><dd data-no-translate>{formatFiscalMinor(fiscal.revenueMinor, displayCurrency)}</dd>
             {fiscal.ordinaryDueMinor !== undefined && <><dt>{uiString("Ordinary obligations incurred")}</dt><dd data-no-translate>{formatFiscalMinor(fiscal.ordinaryDueMinor, displayCurrency)}</dd></>}
             <dt>{uiString("Ordinary expenditure paid")}</dt><dd data-no-translate>{formatFiscalMinor(fiscal.ordinaryExpenditureMinor, displayCurrency)}</dd>
+            {fiscal.exceptionalIncomeMinor !== undefined && <>
+              <dt>{uiString("One-off income")}</dt><dd data-no-translate>{formatFiscalMinor(fiscal.exceptionalIncomeMinor, displayCurrency)}</dd>
+              <dt>{uiString("One-off expenditure")}</dt><dd data-no-translate>{formatFiscalMinor(fiscal.exceptionalExpenditureMinor, displayCurrency)}</dd>
+            </>}
             {fiscal.openingOrdinaryArrearsMinor !== undefined && <>
               <dt>{uiString("Opening ordinary arrears")}</dt><dd data-no-translate>{formatFiscalMinor(fiscal.openingOrdinaryArrearsMinor, displayCurrency)}</dd>
               <dt>{uiString("Closing ordinary arrears")}</dt><dd data-no-translate>{formatFiscalMinor(fiscal.closingOrdinaryArrearsMinor, displayCurrency)}</dd>
@@ -143,6 +147,10 @@ export default function NationalTreasuryCard({ target, shared, own, financeWidge
               <dt>{uiString("Revenue")}</dt><dd data-no-translate>{formatTreasuryMinor(receipt.revenueMinor, displayCurrency)}</dd>
               {receipt.ordinaryDueMinor !== undefined && <><dt>{uiString("Ordinary obligations incurred")}</dt><dd data-no-translate>{formatTreasuryMinor(receipt.ordinaryDueMinor, displayCurrency)}</dd></>}
               <dt>{uiString("Ordinary expenditure paid")}</dt><dd data-no-translate>{formatTreasuryMinor(receipt.ordinaryExpenditureMinor, displayCurrency)}</dd>
+              {receipt.exceptionalTransactions?.length > 0 && <>
+                <dt>{uiString("One-off income")}</dt><dd data-no-translate>{formatFiscalMinor(modeledFiscalResult(receipt).exceptionalIncomeMinor, displayCurrency)}</dd>
+                <dt>{uiString("One-off expenditure")}</dt><dd data-no-translate>{formatFiscalMinor(modeledFiscalResult(receipt).exceptionalExpenditureMinor, displayCurrency)}</dd>
+              </>}
               {receipt.closingOrdinaryArrearsMinor !== undefined && <><dt>{uiString("Closing ordinary arrears")}</dt><dd data-no-translate>{formatTreasuryMinor(receipt.closingOrdinaryArrearsMinor, displayCurrency)}</dd></>}
               <dt>{uiString("Project spending from Treasury")}</dt><dd data-no-translate>{formatTreasuryMinor(receipt.ordinaryProjectMinor, displayCurrency)}</dd>
               <dt>{uiString("Debt service")}</dt><dd data-no-translate>{formatTreasuryMinor(receipt.debtServiceMinor, displayCurrency)}</dd>

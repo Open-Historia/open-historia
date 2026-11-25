@@ -149,3 +149,84 @@ test("actual checked jump contract retains the optional fiscal outcome through p
   assert.equal(validateGameplayPayload(task,{...normalized,events:[{...normalized.events[0],fiscalOutcome:{...outcome,approved:true}}]}).valid,false);
  }
 });
+
+test("one-off reviewed Actions settle actual income/expense once, with zero leaving no cash movement",()=>{
+ for(const [limit,actual,expected] of [["90","60",410],["-90","-60",290],["90","90",440],["-90","-90",260],["-90","0",350]]){
+   const world=base(),before=structuredClone(world),actions=queue("cashDeltaMinor",limit),events=eventFor(actions[0],actual);
+   assert.match(fiscalActionPrompt(actions[0]),/once, positive income\/negative expense/);
+   assert.doesNotMatch(fiscalActionPrompt(actions[0]),/per 30 days/);
+   const fiscal=acceptedFiscalActionReview(inputs(world,actions,events));
+   const next=run(world,actions,events),receipt=next.nationalTreasury.settlement.receipts[0];
+   assert.equal(receipt.closingCashMinor,expected);
+   assert.equal(receipt.revenueMinor,300);assert.equal(receipt.ordinaryExpenditureMinor,150);
+   assert.equal(receipt.ordinaryProjectMinor,100);
+   assert.equal(next.nationalTreasury.settlement.rateAmendments,undefined);
+   if(actual==="0"){
+     assert.equal(fiscal.review,null);assert.equal(receipt.exceptionalTransactions,undefined);
+   }else{
+     assert.equal(fiscal.review.cashOutcomes.length,1);
+     assert.equal(fiscal.review.outcomes.length,0);
+     assert.deepEqual(receipt.exceptionalTransactions.map(({actionId,sourceEventId,date,deltaMinor})=>({actionId,sourceEventId,date,deltaMinor})),
+       [{actionId:actions[0].id,sourceEventId:"reform",date:"1912-01-12",deltaMinor:actual}]);
+   }
+   assert.equal(next.countryStats.France.economy.publicDebt,world.countryStats.France.economy.publicDebt);
+   assert.deepEqual(normalizeWorldState(JSON.parse(JSON.stringify(next))).nationalTreasury,next.nationalTreasury);
+   assert.deepEqual(world,before);
+   assert.deepEqual(run(world,actions,events).nationalTreasury,next.nationalTreasury);
+ }
+});
+test("same-day cash and recurring outcomes remain distinct in the same accepted settlement",()=>{
+ const world=base(),cash=queue("cashDeltaMinor","50")[0],rate={...queue("revenueMinor","60")[0],id:"other-reviewed-rate"};
+ const events=[...eventFor(cash,"40"),...eventFor(rate,"60",{id:"second"})];
+ const fiscal=acceptedFiscalActionReview(inputs(world,[cash,rate],events));
+ assert.equal(fiscal.review.outcomes.length,1);assert.equal(fiscal.review.cashOutcomes.length,1);
+ const next=run(world,[cash,rate],events),receipt=next.nationalTreasury.settlement.receipts[0];
+ assert.equal(receipt.revenueMinor,340);assert.equal(receipt.closingCashMinor,430);
+ assert.equal(next.nationalTreasury.settlement.rateAmendments.length,1);
+ assert.equal(receipt.exceptionalTransactions.length,1);
+ assert.equal(receipt.exceptionalTransactions[0].sourceEventId,"reform");
+ assert.equal(next.nationalTreasury.settlement.rateAmendments[0].sourceEventId,"second");
+});
+test("one-off limits, date, scope, source and native review cannot be forged",()=>{
+ const world=base(),actions=queue("cashDeltaMinor","-90"),events=eventFor(actions[0],"-60");
+ const inputsFor=(events,patch={})=>inputs(world,actions,events,patch);
+ for(const candidate of [
+   inputsFor(eventFor(actions[0],"-91")),inputsFor(eventFor(actions[0],"1")),
+   inputsFor(eventFor(actions[0],"-60",{fiscalOutcome:{actionId:actions[0].id,deltaMinor:"-60",effectiveDate:"1912-02-01"}})),
+   inputsFor(events,{shared:true}),inputsFor(events,{unseen:true}),inputsFor(events,{mode:"gm"}),
+   inputsFor([...events,...eventFor(actions[0],"-20",{id:"second"})])
+ ])assert.throws(()=>acceptedFiscalActionReview(candidate),/Fiscal Action:/);
+ const fiscal=acceptedFiscalActionReview(inputsFor(events)),r=fiscal.review;
+ const prepare=review=>prepareProjectTurn({baseWorld:world,...period,fiscalRateReview:review});
+ for(const review of [
+   {...r,authorizeCash:undefined},{...r,authorizeCash:()=>false},
+   {...r,cashOutcomes:[{...r.cashOutcomes[0],deltaMinor:"-80"}]},
+   {...r,events:[{...events[0],description:"Rejected"}]},
+   {...r,actions:[{...actions[0],fiscalIntent:{metric:"revenueMinor",maxDeltaMinor:"-90"}}]},
+   {...r,cashOutcomes:[],outcomes:[{actionId:actions[0].id,sourceEventId:"reform",effectiveDate:"1912-01-12",monthlyCashFlows:{revenueMinor:1,ordinaryExpenditureMinor:1}}],authorize:()=>true}
+ ])assert.throws(()=>prepare(review),/Treasury:|Fiscal Action:/);
+ const token=prepare(r);
+ const eventWorld=applyEventImpactsToWorld({world,events,motion:{originDate:fromDate,statsToDate:toDate,round},projectTurn:token}).world;
+ assert.deepEqual(eventWorld.nationalTreasury,world.nationalTreasury);
+ assert.throws(()=>token.finish(eventWorld,{events:[]}),/fiscal source changed/);
+ assert.throws(()=>fiscal.verifyEvents([{...events[0],fiscalOutcome:{...events[0].fiscalOutcome,deltaMinor:"-80"}}]),/source changed/);
+ assert.equal(token.finish(eventWorld,{events}).released.world.nationalTreasury.settlement.receipts[0].closingCashMinor,290);
+});
+test("one-off authorization stays conditional and describes a single cash movement, not a rate",()=>{
+ const actions=queue("cashDeltaMinor","100"),lean=getGameplayTool("jumpForward");
+ const directive=fiscalActionDirective(actions,[],{liquidCashMinor:"12345",monthlyCashFlows:{revenueMinor:10,ordinaryExpenditureMinor:10},asOfDate:fromDate});
+ assert.match(directive,/One-off cashDeltaMinor/);assert.match(directive,/12345/);
+ assert.match(directive,/effective within this accepted time advance/);
+ assert.doesNotMatch(directive,/Native fiscal rates/);
+ assert.equal(fiscalActionDirective(actions,eventFor(actions[0],"0")),"");
+ const sent=withFiscalActionOutcomes(lean,Boolean(directive));
+ assert.deepEqual(sent.schema.properties.events.items.properties.fiscalOutcome.required,["actionId","deltaMinor","effectiveDate"]);
+});
+test("unaffordable accepted exceptional expense holds the entire prepared turn without changing the base",()=>{
+ const world=base();
+ world.nationalTreasury.accounts[0].liquidCashMinor=0;
+ world.nationalTreasury.accounts[0].monthlyCashFlows={revenueMinor:0,ordinaryExpenditureMinor:0};
+ const before=structuredClone(world),actions=queue("cashDeltaMinor","-5"),events=eventFor(actions[0],"-5");
+ assert.throws(()=>run(world,actions,events),/insufficient cash for accepted exceptional expenditure/);
+ assert.deepEqual(world,before);
+});

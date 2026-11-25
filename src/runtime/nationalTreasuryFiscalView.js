@@ -19,7 +19,13 @@ export const modeledFiscalResult = (receipt) => {
     interest += BigInt(charge.interestMinor);
     principal += BigInt(charge.principalMinor);
   }
-  const net = revenue - ordinary - projects - interest;
+  let exceptionalIncome = 0n, exceptionalExpense = 0n;
+  for (const row of receipt.exceptionalTransactions ?? []) {
+    const delta = BigInt(row.deltaMinor);
+    if (delta > 0n) exceptionalIncome += delta;
+    else exceptionalExpense -= delta;
+  }
+  const net = revenue + exceptionalIncome - ordinary - projects - interest - exceptionalExpense;
   return {
     receiptId: receipt.id, fromDate: receipt.fromDate, toDate: receipt.toDate,
     coverage: "partial", accountingUnit: NATIONAL_TREASURY_UNIT,
@@ -28,6 +34,9 @@ export const modeledFiscalResult = (receipt) => {
     interestMinor: interest.toString(), principalMinor: principal.toString(),
     modeledNetMinor: net.toString(), cashDeltaMinor: (net + restricted - principal).toString(),
     closingCashMinor: String(receipt.closingCashMinor),
+    ...(receipt.exceptionalTransactions?.length ? {
+      exceptionalIncomeMinor: exceptionalIncome.toString(), exceptionalExpenditureMinor: exceptionalExpense.toString(),
+    } : {}),
     ...(Object.hasOwn(receipt, "ordinaryDueMinor") ? {
       ordinaryDueMinor: String(receipt.ordinaryDueMinor),
       openingOrdinaryArrearsMinor: String(receipt.openingOrdinaryArrearsMinor),
@@ -54,6 +63,7 @@ export const treasuryFiscalContext = (world, game, options = {}) => {
     "[Own-government modeled fiscal settlement]",
     "Latest accepted interval only; exact constant-2026 USD cents. Partial coverage, not the national annual budget balance. Project expense includes restricted loan-funded costs; interest is expense, principal is financing. Cash change is distinct from the modeled result. Already settled: do not book these flows again, infer missing fiscal coverage, annualize the result, or rewrite Treasury cash.",
     ...(Object.hasOwn(result, "ordinaryDueMinor") ? ["Ordinary expenditure is cash paid, including clearance of prior ordinary arrears. Ordinary due is newly incurred this interval. Closing modeled ordinary arrears are unpaid obligations since " + view.ordinaryArrearsSince + ", not N010 loan arrears or assessed total public debt. The modeled result is paid-basis for ordinary expenditure; unpaid obligations are not savings."] : []),
+    ...(result.exceptionalIncomeMinor !== undefined ? ["One-off income/expenditure are accepted domestic non-financing cash movements, not recurring rates or a second Project/loan payment."] : []),
     JSON.stringify(result),
   ].join("\n");
 };

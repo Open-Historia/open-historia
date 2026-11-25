@@ -12,6 +12,7 @@ export const TREASURY_SETTLEMENT_RECEIPT_LIMIT = 65_536;
 export const TREASURY_SETTLEMENT_CHARGE_LIMIT = 8_192;
 export const TREASURY_RATE_AMENDMENT_LIMIT = 4_096;
 export const TREASURY_ACCOUNT_AMENDMENT_LIMIT = 256;
+export const TREASURY_EXCEPTIONAL_PERIOD_LIMIT = 16;
 const DAY_DENOMINATOR = 30n;
 const MAX_MINOR = 10n ** 30n - 1n;
 const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
@@ -160,6 +161,66 @@ const normalizeCharges = (raw, fromDay, toDay, type) => {
   return rows;
 };
 
+// One-off cash is not a rate, loan, Project charge or debt adjustment.
+// Identity is tied to the immutable account source, not its renameable owner.
+const exceptionalId = (account, row) => {
+  const data = JSON.stringify(["national-exceptional-v1", account.source.kind, account.source.id,
+    row.actionId, row.sourceEventId, row.date, row.deltaMinor]);
+  return "exceptional-v1:" + Array.from(sha256(new TextEncoder().encode(data)), byte => byte.toString(16).padStart(2, "0")).join("");
+};
+const exceptionalOrder = (a, b) => dateOf(a.date) - dateOf(b.date)
+  || a.sourceEventId.localeCompare(b.sourceEventId, "en") || a.actionId.localeCompare(b.actionId, "en");
+const normalizeExceptionalRow = (account, row, fromDay, toDay, persisted) => {
+  exactKeys(row, ["actionId", "sourceEventId", "date", "deltaMinor", ...(persisted ? ["id"] : [])]);
+  const day = dateOf(row.date);
+  if (day <= fromDay || day > toDay) fail("exceptional transaction outside accepted period");
+  if (typeof row.deltaMinor !== "string" || !/^-?[1-9][0-9]{0,29}$/.test(row.deltaMinor)) fail("invalid exceptional cash delta");
+  const normalized = { actionId: identifier(row.actionId), sourceEventId: identifier(row.sourceEventId),
+    date: row.date, deltaMinor: row.deltaMinor };
+  const id = exceptionalId(account, normalized);
+  if (persisted && row.id !== id) fail("exceptional transaction identity conflicts with accepted content");
+  return { id, ...normalized };
+};
+const exceptionalSeen = (receipts, rateAmendments = []) => {
+  const actions = new Set(), events = new Set(rateAmendments.map(row => row.sourceEventId));
+  for (const receipt of receipts) for (const row of receipt.exceptionalTransactions ?? []) {
+    if (actions.has(row.actionId) || events.has(row.sourceEventId)) fail("duplicate exceptional transaction source");
+    actions.add(row.actionId); events.add(row.sourceEventId);
+  }
+  return { actions, events };
+};
+// Native controller input only. Both forecast and writer check accepted history.
+const prepareExceptionalRows = (accounts, settlement, raw, fromDay, toDay) => {
+  if (!Array.isArray(raw) || raw.length > TREASURY_EXCEPTIONAL_PERIOD_LIMIT) fail("invalid exceptional transaction capacity");
+  const groups = accounts.map(() => []);
+  const seen = exceptionalSeen(settlement.receipts, settlement.rateAmendments);
+  const owners = new Map(accounts.map((account, index) => [account.owner, index]));
+  for (const item of raw) {
+    exactKeys(item, ["owner", "actionId", "sourceEventId", "date", "deltaMinor"]);
+    const { owner, ...row } = item;
+    const index = owners.get(identifier(owner));
+    if (index === undefined) fail("exceptional transaction has no sourced account");
+    const entry = normalizeExceptionalRow(accounts[index], row, fromDay, toDay, false);
+    if (seen.actions.has(entry.actionId) || seen.events.has(entry.sourceEventId)) fail("duplicate exceptional transaction source");
+    seen.actions.add(entry.actionId); seen.events.add(entry.sourceEventId);
+    groups[index].push(entry);
+  }
+  for (const group of groups) group.sort(exceptionalOrder);
+  return groups;
+};
+const applyExceptionalDay = (state, rows, date, incoming) => {
+  let cash = state.cash;
+  for (const row of rows) {
+    if (row.date !== date) continue;
+    const delta = BigInt(row.deltaMinor);
+    if ((delta > 0n) !== incoming) continue;
+    cash += delta;
+    if (cash < 0n) fail("insufficient cash for accepted exceptional expenditure on " + date);
+    if (cash > MAX_MINOR) fail("exceptional cash stock overflow");
+  }
+  return cash === state.cash ? state : { ...state, cash };
+};
+
 // Single daily ordinary-flow calculation used by the transient payment clock
 // and the independent accepted receipt writer/replay. Carries belong to the
 // account, including across a rate change.
@@ -189,7 +250,7 @@ const ordinaryCashDay = (account, state, schedule, date, version) => {
 // Shared deterministic calculation for BOTH accepted writes and save replay.
 // No period-total approximation: a positive closing balance cannot excuse a
 // transient cash overdraft at any earlier day of the interval.
-const simulateCashDays = (account, state, { fromDate, toDate, projectCharges, serviceCharges }, schedule, version) => {
+const simulateCashDays = (account, state, { fromDate, toDate, projectCharges, serviceCharges, exceptionalTransactions = [] }, schedule, version) => {
   const days = dateOf(toDate) - dateOf(fromDate);
   if (days < 1 || days > 366) fail("unsupported or overlapping fiscal period");
   let current = state;
@@ -199,6 +260,7 @@ const simulateCashDays = (account, state, { fromDate, toDate, projectCharges, se
   let pi = 0, si = 0;
   for (let i = 1; i <= days; i += 1) {
     const date = addGameDays(fromDate, i);
+    current = applyExceptionalDay(current, exceptionalTransactions, date, true);
     const day = ordinaryCashDay(account, current, schedule, date, version);
     if (day.active && (i === 1 || day.state.rateIndex !== (current.rateIndex ?? 0))) rateAmendmentIds.push(day.active.id);
     current = day.state;
@@ -220,6 +282,7 @@ const simulateCashDays = (account, state, { fromDate, toDate, projectCharges, se
       si += 1;
     }
     if (current.cash < 0n) fail(`insufficient cash for accepted obligations on ${date}`);
+    current = applyExceptionalDay(current, exceptionalTransactions, date, false);
     if (current.cash > MAX_MINOR) fail("cash stock overflow");
   }
   if (pi !== projectCharges.length || si !== serviceCharges.length) fail("unsettled dated charges");
@@ -237,7 +300,8 @@ const ordinaryArrearsFields = (computed, version) => version === LEGACY_SETTLEME
 });
 
 // One exact interval on a single canonical account. Revenue is credited at
-// day start; ordinary spending, Projects and loan service are then charged.
+// day start, including accepted exceptional income; ordinary spending,
+// Projects and loan service precede exceptional expenditure at day close.
 // No negative intraday cash is allowed, even if later days could refill it.
 const replayPeriod = (account, state, receipt, schedule, version) => {
   exactKeys(receipt, [
@@ -246,7 +310,7 @@ const replayPeriod = (account, state, receipt, schedule, version) => {
     "debtServiceMinor", "closingCashMinor", "revenueCarry", "expenditureCarry",
     ...(version === TREASURY_SETTLEMENT_VERSION
       ? ["ordinaryDueMinor", "openingOrdinaryArrearsMinor", "closingOrdinaryArrearsMinor"] : []),
-  ], ["rateAmendmentIds"]);
+  ], ["rateAmendmentIds", ...(version === TREASURY_SETTLEMENT_VERSION ? ["exceptionalTransactions"] : [])]);
   const fromDay = dateOf(receipt.fromDate), toDay = dateOf(receipt.toDate);
   if (receipt.owner !== account.owner || receipt.fromDate !== state.asOfDate
     || receipt.id !== receiptId(account, receipt.fromDate, receipt.toDate, version)) {
@@ -256,8 +320,13 @@ const replayPeriod = (account, state, receipt, schedule, version) => {
   if (days < 1 || days > 366) fail("unsupported or overlapping fiscal period");
   const projectCharges = normalizeCharges(receipt.projectCharges, fromDay, toDay, "project");
   const serviceCharges = normalizeCharges(receipt.serviceCharges, fromDay, toDay, "service");
+  const rawExceptional = receipt.exceptionalTransactions;
+  if (has(receipt, "exceptionalTransactions") && (!Array.isArray(rawExceptional) || !rawExceptional.length
+    || rawExceptional.length > TREASURY_EXCEPTIONAL_PERIOD_LIMIT)) fail("invalid exceptional receipt rows");
+  const exceptionalTransactions = (rawExceptional ?? []).map(row => normalizeExceptionalRow(account, row, fromDay, toDay, true));
+  if (exceptionalTransactions.some((row, i) => i > 0 && exceptionalOrder(exceptionalTransactions[i - 1], row) >= 0)) fail("unsorted exceptional receipt rows");
   const computed = simulateCashDays(account, state, {
-    fromDate: receipt.fromDate, toDate: receipt.toDate, projectCharges, serviceCharges,
+    fromDate: receipt.fromDate, toDate: receipt.toDate, projectCharges, serviceCharges, exceptionalTransactions,
   }, schedule, version);
   const expectedArrears = ordinaryArrearsFields(computed, version);
   if (Object.entries(expectedArrears).some(([key, amount]) => minor(receipt[key]) !== minor(amount))) {
@@ -283,6 +352,7 @@ const replayPeriod = (account, state, receipt, schedule, version) => {
     receipt: {
       id: receipt.id, owner: account.owner, fromDate: receipt.fromDate, toDate: receipt.toDate,
       projectCharges, serviceCharges,
+      ...(exceptionalTransactions.length ? { exceptionalTransactions } : {}),
       revenueMinor: minorOut(computed.revenue), ordinaryExpenditureMinor: minorOut(computed.expenditure),
       ordinaryProjectMinor: minorOut(computed.project), debtServiceMinor: minorOut(computed.service),
       closingCashMinor: minorOut(computed.cash),
@@ -327,6 +397,7 @@ const settlementSnapshot = (accounts, settlement) => {
       activated = true;
     }
     if (upgraded && version === LEGACY_SETTLEMENT_VERSION && toDay > activationDay) fail("receipt crosses ordinary arrears activation");
+    let exceptionalCount = 0;
     for (let accountIndex = 0; accountIndex < accounts.length; accountIndex += 1) {
       const receipt = settlement.receipts[index + accountIndex];
       if (receipt?.fromDate !== fromDate || receipt?.toDate !== toDate) {
@@ -335,8 +406,11 @@ const settlementSnapshot = (accounts, settlement) => {
       const result = replayPeriod(accounts[accountIndex], states[accountIndex], receipt, schedules[accountIndex], version);
       states[accountIndex] = result.state;
       receipts.push(result.receipt);
+      exceptionalCount += result.receipt.exceptionalTransactions?.length ?? 0;
     }
+    if (exceptionalCount > TREASURY_EXCEPTIONAL_PERIOD_LIMIT) fail("exceptional transaction capacity exceeded in accepted period");
   }
+  exceptionalSeen(receipts, amendments);
   if (upgraded && !activated) fail("ordinary arrears activation has no accepted period");
   return {
     settlement: {
@@ -361,7 +435,7 @@ const assertFinanceReceiptIntegrity = (accounts, settlement, states, projectFina
       });
     }
   }
-  const expectedCosts = new Map(), expectedService = new Map();
+  const expectedCosts = new Map(), expectedService = new Map(), exceptionalEvents = new Set();
   const addCost = (owner, projectId, date, value) => {
     const key = JSON.stringify([owner, projectId, date]);
     expectedCosts.set(key, (expectedCosts.get(key) ?? 0n) + value);
@@ -374,6 +448,7 @@ const assertFinanceReceiptIntegrity = (accounts, settlement, states, projectFina
     expectedService.set(key, total);
   };
   for (const fiscal of settlement.receipts) {
+    for (const row of fiscal.exceptionalTransactions ?? []) exceptionalEvents.add(row.sourceEventId);
     for (const charge of fiscal.projectCharges) {
       const loan = minor(charge.loanFundedMinor);
       if (loan) addCost(fiscal.owner, charge.projectId, charge.date, loan);
@@ -384,6 +459,7 @@ const assertFinanceReceiptIntegrity = (accounts, settlement, states, projectFina
   }
   const borrowers = new Map(), actualCosts = new Map(), actualService = new Map();
   for (const receipt of normalizeProjectFinance(projectFinance).receipts) {
+    if (exceptionalEvents.has(receipt.sourceEventId)) fail("exceptional transaction shares an N010 finance source");
     if (receipt.type === "authorize") {
       borrowers.set(receipt.facilityId, resolveOwner(receipt.borrower));
       continue;
@@ -473,37 +549,54 @@ export const appendNationalTreasuryRateAmendment = (treasury, raw, {
 
 // Ephemeral native payment authority for a single forecast or accepted tick.
 // No receipts are written here. The independent settlement writer still
-// reconciles actual Project/N010 charges and replays the same ordinary flows.
-export const openTreasuryPaymentClock = (treasury, { fromDate, toDate } = {}) => {
-  if (!treasury?.settlement) return null;
-  const { states, schedules } = settlementSnapshot(treasury.accounts, treasury.settlement);
+// reconciles actual Project/N010 charges and replays ordinary and exceptional flows.
+export const openTreasuryPaymentClock = (treasury, { fromDate, toDate, exceptionalTransactions = [] } = {}) => {
+  if (!treasury?.settlement) {
+    if (!Array.isArray(exceptionalTransactions) || exceptionalTransactions.length) fail("exceptional cash requires enabled settlement");
+    return null;
+  }
+  const { states, schedules, settlement } = settlementSnapshot(treasury.accounts, treasury.settlement);
   const fromDay = dateOf(fromDate), toDay = dateOf(toDate);
   if (toDay <= fromDay || toDay - fromDay > 366) fail("invalid accepted fiscal period");
   if (states.some(state => state.asOfDate !== fromDate)) fail("fiscal clock overlaps, skips or predates its baseline");
   const owners = new Map(treasury.accounts.map((account, index) => [account.owner, index]));
+  const exceptional = prepareExceptionalRows(treasury.accounts, settlement, exceptionalTransactions, fromDay, toDay);
   let currentDate = fromDate;
+  let closed = false;
+  const closeDay = () => {
+    if (currentDate === fromDate || closed) return;
+    const next = states.map((state, index) => applyExceptionalDay(state, exceptional[index], currentDate, false));
+    for (const [index, state] of next.entries()) states[index] = state;
+    closed = true;
+  };
   const checkClose = () => {
     if (states.some(state => state.cash < 0n || state.cash > MAX_MINOR)) fail("cash stock outside supported bounds");
   };
   const advanceDay = (date) => {
     if (date !== addGameDays(currentDate, 1) || dateOf(date) > toDay) fail("payment clock day out of order");
+    closeDay();
     checkClose();
-    for (const [index, account] of treasury.accounts.entries()) {
-      states[index] = ordinaryCashDay(account, states[index], schedules[index], date, TREASURY_SETTLEMENT_VERSION).state;
-      if (states[index].cash < 0n) fail("negative cash after ordinary settlement");
-    }
+    const next = treasury.accounts.map((account, index) => {
+      const credited = applyExceptionalDay(states[index], exceptional[index], date, true);
+      const state = ordinaryCashDay(account, credited, schedules[index], date, TREASURY_SETTLEMENT_VERSION).state;
+      if (state.cash < 0n) fail("negative cash after ordinary settlement");
+      return state;
+    });
+    for (const [index, state] of next.entries()) states[index] = state;
     currentDate = date;
+    closed = false;
   };
   const available = (owner) => owners.has(owner) ? states[owners.get(owner)].cash : null;
   const spend = (owner, cents) => {
     if (!owners.has(owner)) return;
-    if (currentDate === fromDate) fail("payment clock has not advanced");
+    if (currentDate === fromDate || closed) fail("payment clock is not open for spending");
     const state = states[owners.get(owner)], amount = minor(cents);
     if (amount > state.cash) fail("payment exceeds available Treasury cash");
     state.cash -= amount;
   };
   const finish = () => {
     if (currentDate !== toDate) fail("payment clock did not finish its period");
+    closeDay();
     checkClose();
   };
   return { advanceDay, available, spend, finish };
@@ -538,10 +631,10 @@ const financeNewReceipts = (before, after) => {
 // rounded daily payments and the same accepted N010 receipt suffix. The normal
 // World read boundary will replay every persisted receipt independently.
 export const settleNationalTreasuryPeriod = (treasury, {
-  fromDate, toDate, projectSpending, dailyPayments, financeBefore, financeAfter,
+  fromDate, toDate, projectSpending, dailyPayments, financeBefore, financeAfter, exceptionalTransactions = [],
 } = {}) => {
   if (!treasury?.settlement) fail("cash settlement has not been enabled");
-  const { states, schedules } = settlementSnapshot(treasury.accounts, treasury.settlement);
+  const { states, schedules, settlement } = settlementSnapshot(treasury.accounts, treasury.settlement);
   const fromDay = dateOf(fromDate), toDay = dateOf(toDate);
   if (toDay <= fromDay || toDay - fromDay > 366) fail("invalid accepted fiscal period");
   if (states.some((state) => state.asOfDate !== fromDate)) fail("fiscal clock overlaps, skips or predates its baseline");
@@ -551,6 +644,7 @@ export const settleNationalTreasuryPeriod = (treasury, {
     || !Array.isArray(dailyPayments)) fail("missing native Project settlement evidence");
 
   const owners = new Map(treasury.accounts.map((account, index) => [account.owner, index]));
+  const exceptional = prepareExceptionalRows(treasury.accounts, settlement, exceptionalTransactions, fromDay, toDay);
   const byOwner = treasury.accounts.map(() => ({ projects: [], services: [] }));
   const projectSums = new Map();
   for (const row of dailyPayments) {
@@ -635,9 +729,11 @@ export const settleNationalTreasuryPeriod = (treasury, {
     };
     const projectCharges = normalizeCharges(rows.projects, fromDay, toDay, "project");
     const serviceCharges = normalizeCharges(rows.services, fromDay, toDay, "service");
-    const computed = simulateCashDays(account, prior, { fromDate, toDate, projectCharges, serviceCharges }, schedules[index], TREASURY_SETTLEMENT_VERSION);
+    const transactions = exceptional[index];
+    const computed = simulateCashDays(account, prior, { fromDate, toDate, projectCharges, serviceCharges, exceptionalTransactions: transactions }, schedules[index], TREASURY_SETTLEMENT_VERSION);
     return {
       ...base, projectCharges, serviceCharges,
+      ...(transactions.length ? { exceptionalTransactions: transactions } : {}),
       revenueMinor: minorOut(computed.revenue), ordinaryExpenditureMinor: minorOut(computed.expenditure),
       ordinaryProjectMinor: minorOut(computed.project), debtServiceMinor: minorOut(computed.service),
       closingCashMinor: minorOut(computed.cash),

@@ -1,9 +1,10 @@
-/*! Open Historia - native accepted-turn fiscal rate preparation. AGPL-3.0-or-later. */
+/*! Open Historia - native accepted-turn fiscal preparation. AGPL-3.0-or-later. */
 import { compareGameDates, isCanonicalGameDate } from "./gameDates.js";
 import { buildOwnerAliasMap, createOwnerResolver, toCountryName } from "./ownerNames.js";
 import { projectFundingMode } from "./projectEngine.js";
 import { appendNationalTreasuryRateAmendment } from "./nationalTreasurySettlement.js";
 import { eligibleGovernmentSource, governmentSourceText } from "./recordedGovernmentSource.js";
+import { normalizeFiscalIntent, normalizeFiscalOutcome, withinFiscalLimit } from "./fiscalAction.js";
 
 const fail = message => { throw new Error("Treasury: "+message); };
 const exact = (value, keys) => value && typeof value==="object" && !Array.isArray(value)
@@ -26,12 +27,13 @@ const unique = (list,id) => {
 export function prepareAcceptedFiscalRates(base,period,review){
   if(!review)return null;
   const {fromDate,toDate,host,round}=period;
-  const {game,mode,shared,unseen,events,actions,outcomes,authorize}=review;
+  const {game,mode,shared,unseen,events,actions,outcomes,authorize,cashOutcomes=[],authorizeCash}=review;
   if(!["jump","auto"].includes(mode)||shared!==false||unseen!==false||base.activeInteractive
     ||projectFundingMode(base)!=="gdp-proxy"||!base.nationalTreasury?.settlement
     ||!game||game.gameDate!==fromDate||!Number.isSafeInteger(game.round)||round!==game.round+1
     ||!Array.isArray(events)||!Array.isArray(actions)||!Array.isArray(outcomes)
-    ||outcomes.length<1||outcomes.length>16||typeof authorize!=="function"){
+    ||!Array.isArray(cashOutcomes)||outcomes.length+cashOutcomes.length<1||outcomes.length+cashOutcomes.length>16
+    ||typeof authorize!=="function"||(cashOutcomes.length&&typeof authorizeCash!=="function")){
     fail("accepted fiscal outcomes require a trusted, fully revealed solo turn and explicit authority");
   }
   const resolve=createOwnerResolver(buildOwnerAliasMap(base.polityOverrides));
@@ -40,11 +42,11 @@ export function prepareAcceptedFiscalRates(base,period,review){
     fail("accepted fiscal outcome has no own-government account");
   }
   let treasury=base.nationalTreasury;
-  const sources=new Map(),usedActions=new Set();
+  const sources=new Map(),usedActions=new Set(),exceptionalTransactions=[];
   // Preserve caller chronology. Existing schedule ordering is authoritative;
   // do not silently sort contradictory policy decisions or replace a rate.
-  for(const outcome of outcomes){
-    if(!exact(outcome,["actionId","sourceEventId","effectiveDate","monthlyCashFlows"])
+  for(const [outcome,cash] of [...outcomes.map(row=>[row,false]),...cashOutcomes.map(row=>[row,true])]){
+    if(!exact(outcome,["actionId","sourceEventId","effectiveDate",cash?"deltaMinor":"monthlyCashFlows"])
       ||!identity(outcome.actionId)||!identity(outcome.sourceEventId)
       ||!isCanonicalGameDate(outcome.effectiveDate)||usedActions.has(outcome.actionId)||sources.has(outcome.sourceEventId)){
       fail("invalid or duplicate accepted fiscal outcome");
@@ -61,8 +63,21 @@ export function prepareAcceptedFiscalRates(base,period,review){
       ||compareGameDates(outcome.effectiveDate,event.date)<0){
       fail("fiscal outcome has no eligible dated Action source");
     }
+    if(!cash&&action.fiscalIntent?.metric==="cashDeltaMinor")fail("one-off cash is not a recurring rate");
     const captured=sameSource(event);
-    treasury=appendNationalTreasuryRateAmendment(treasury,{
+    if(cash){
+      const intent=normalizeFiscalIntent(action.fiscalIntent);
+      const result=normalizeFiscalOutcome(event.fiscalOutcome);
+      if(action.source!=="advisor"||intent.metric!=="cashDeltaMinor"||result.actionId!==action.id
+        ||result.deltaMinor!==outcome.deltaMinor||result.effectiveDate!==outcome.effectiveDate
+        ||outcome.deltaMinor==="0"||!withinFiscalLimit(intent,outcome.deltaMinor)
+        ||compareGameDates(outcome.effectiveDate,fromDate)<=0||compareGameDates(outcome.effectiveDate,toDate)>0){
+        fail("invalid exceptional cash outcome");
+      }
+      const entry={owner,actionId:action.id,sourceEventId:event.id,date:outcome.effectiveDate,deltaMinor:outcome.deltaMinor};
+      if(authorizeCash(structuredClone({entry,action,event}))!==true)fail("exceptional transaction not authorized");
+      exceptionalTransactions.push(entry);
+    }else treasury=appendNationalTreasuryRateAmendment(treasury,{
       owner,effectiveDate:outcome.effectiveDate,sourceEventId:event.id,monthlyCashFlows:outcome.monthlyCashFlows,
     },{
       gameDate:fromDate,projectFinance:base.projectFinance,
@@ -77,5 +92,5 @@ export function prepareAcceptedFiscalRates(base,period,review){
       if(!event||sameSource(event)!==expected)fail("accepted fiscal source changed or was removed");
     }
   };
-  return {treasury,verifyEvents};
+  return {treasury,verifyEvents,exceptionalTransactions};
 }

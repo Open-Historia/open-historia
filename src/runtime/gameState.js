@@ -6721,10 +6721,10 @@ export const applyProjectOpsToWorld = ({
 // advanced and the outcomes, in date order, for applyProjectOutcomesToWorld.
 //   host    the country a blank owner means (the game's own)
 //   round   the turn being applied (adjustments told before it take hold)
-const tickProjectPeriod = (base, { fromDate, toDate, host, round }) => tickProjects({
+const tickProjectPeriod = (base, { fromDate, toDate, host, round }, exceptionalTransactions = []) => tickProjects({
   projects: base.projects, world: base, fromDate, toDate, host, round,
   finance: base.projectFinance, treasury: base.nationalTreasury,
-  auditPayments: Boolean(base.nationalTreasury?.settlement),
+  auditPayments: Boolean(base.nationalTreasury?.settlement), exceptionalTransactions,
 });
 
 export const advanceProjectsInWorld = ({ baseWorld, world, fromDate = "", toDate = "", host = "", round = 0 } = {}) => {
@@ -6766,6 +6766,7 @@ const settleProjectPeriod = (base, world, preparedTick, { fromDate, toDate, host
   const settledCash = cashSettlementEnabled ? settleNationalTreasuryPeriod(fiscalRates?.treasury ?? base.nationalTreasury, {
     fromDate, toDate, projectSpending, dailyPayments: tick.payments,
     financeBefore: base.projectFinance, financeAfter: tick.finance?.ledger,
+    exceptionalTransactions: fiscalRates?.exceptionalTransactions ?? [],
   }) : undefined;
   const resolveAfterOwner = createOwnerResolver(buildOwnerAliasMap(after.polityOverrides));
   const nextTreasury = settledCash ? normalizeNationalTreasury(settledCash, {
@@ -7094,7 +7095,7 @@ export const prepareProjectTurn = ({ baseWorld, fromDate, toDate, host = "", rou
   // Private schedule affects the same native payment forecast and replay.
   // The event world still has to match the ORIGINAL Treasury baseline.
   const tickBase = fiscalRates ? { ...base, nationalTreasury: fiscalRates.treasury } : base;
-  const tick = tickProjectPeriod(tickBase, period);
+  const tick = tickProjectPeriod(tickBase, period, fiscalRates?.exceptionalTransactions);
   const dated = tick.outcomes.filter(outcome => ["complete", "established", "yield"].includes(outcome.type));
   const approved = new Map(tick.projects.map(project => [project.id, project]));
   let priorDate = fromDate;

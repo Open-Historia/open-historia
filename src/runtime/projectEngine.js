@@ -981,7 +981,7 @@ export const normalizeAdjustment = (value) => {
 // Finance is an explicit receipt-ledger input, not an unchecked world field.
 // The live turn writer must supply an authorized ledger and commit its result
 // atomically. Until that authority seam is connected, ordinary turns are unchanged.
-export const tickProjects = ({ projects = [], world = {}, fromDate = "", toDate = "", host = "", round = 0, finance, treasury, auditPayments = false } = {}) => {
+export const tickProjects = ({ projects = [], world = {}, fromDate = "", toDate = "", host = "", round = 0, finance, treasury, auditPayments = false, exceptionalTransactions = [] } = {}) => {
   const start = gameDateDayNumber(fromDate);
   const end = gameDateDayNumber(toDate);
   // A copy deep enough to work on: the tick dates checkpoints and appends to
@@ -1009,7 +1009,7 @@ export const tickProjects = ({ projects = [], world = {}, fromDate = "", toDate 
     if (settlement.generated !== settlement.settled) throw new Error("Project yields must be settled before advancing time.");
   }
   if (treasury?.settlement && nonmonetary) throw new Error("Treasury: cash settlement requires monetary funding.");
-  const cashClock = openTreasuryPaymentClock(treasury, { fromDate, toDate });
+  const cashClock = openTreasuryPaymentClock(treasury, { fromDate, toDate, exceptionalTransactions });
   const available = owner => cashClock?.available(owner) ?? null;
   const cashLimitedPool = (owner, pool) => {
     const cash = available(owner);

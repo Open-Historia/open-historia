@@ -432,7 +432,7 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose, onOpenProject, o
     if(nationalTreasuryView(review.world,review.game).status==="clock-mismatch")return null;
     return governmentFinanceHistory(review.world,review.game);
   },[review,stale,snapshotError,tab]);
-  const historyLabels={revenue:"Government revenue",ordinary:"Ordinary government spending",project:"Project payment",service:"Debt repayment",authorize:"Loan agreement",draw:"Restricted loan disbursement",allocate:"Funds reserved for project",release:"Released reserved funds",return:"Returned loan funds",cost:"Restricted project payment"};
+  const historyLabels={revenue:"Government revenue",ordinary:"Ordinary government spending",exceptionalIncome:"One-off income",exceptionalExpenditure:"One-off expenditure",project:"Project payment",service:"Debt repayment",authorize:"Loan agreement",draw:"Restricted loan disbursement",allocate:"Funds reserved for project",release:"Released reserved funds",return:"Returned loan funds",cost:"Restricted project payment"};
   const closeView = () => {
     if (committingRef.current) return false;
     onClose();
