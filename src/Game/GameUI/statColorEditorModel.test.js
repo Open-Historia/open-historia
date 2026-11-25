@@ -1,0 +1,43 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {colorEditorDomain,colorEditorStep,colorEditorSnap,colorEditorNumber,colorEditorBandLabels,colorEditorExample,reverseColorEditorBands} from "./statColorEditorModel.js";
+const colors=["#ef4444","#94a3b8","#34d399"];
+const rule={mode:"change",thresholds:[-.1,.1],colors};
+test("pointer and keyboard edits snap to human-friendly increments without changing imported rules",()=>{
+ const domain=colorEditorDomain(rule.thresholds);
+ assert.equal(colorEditorStep(domain),.01);
+ assert.equal(colorEditorSnap(-.1444444444,domain),-.14);
+ assert.equal(colorEditorSnap(.1444444444,domain),.14);
+ assert.deepEqual(rule.thresholds,[-.1,.1]);
+ const large=colorEditorDomain([1e9,2e9]);
+ assert.equal(colorEditorSnap(1.23456789e9,large),1.25e9);
+ assert.ok(colorEditorSnap(1e19,large)<=large[1]);
+});
+test("labels expose boundary direction and preserve exact imported values",()=>{
+ const labels=colorEditorBandLabels([-.1444444444,.1],"en-US");
+ assert.equal(labels[0].exact,"< -0.1444444444");
+ assert.equal(labels[1].exact,"-0.1444444444 <= x < 0.1");
+ assert.equal(labels[2].exact,">= 0.1");
+ assert.match(labels[0].text,/\u2248-0.14444/);
+ assert.equal(colorEditorNumber(0,"en-US").text,"0");
+ assert.equal(colorEditorBandLabels([1.000001,1.000002],"en-US")[1].text,"1.000001 \u2264 x < 1.000002");
+});
+test("preview uses native magnitude and colour semantics; swap only reverses swatches",()=>{
+ const pct={kind:"percentage"};
+ const sample=colorEditorExample(pct,rule,.4);
+ assert.equal(sample.previous,3.2);
+ assert.equal(sample.current,3.6);
+ assert.equal(sample.color,colors[2]);
+ const relative=colorEditorExample({kind:"currency"},rule,-2);
+ assert.equal(relative.previous,100);
+ assert.equal(relative.current,98);
+ assert.equal(relative.magnitude,-2);
+ assert.equal(relative.color,colors[0]);
+ const reversed=reverseColorEditorBands(rule);
+ assert.deepEqual(reversed.thresholds,rule.thresholds);
+ assert.deepEqual(reversed.colors,[colors[2],colors[1],colors[0]]);
+ assert.equal(colorEditorExample(pct,reversed,.4).color,colors[0]);
+ assert.deepEqual(rule.colors,colors);
+ const valueRule={...rule,mode:"value",thresholds:[3,8]};
+ assert.deepEqual(colorEditorExample(pct,valueRule,6.5),{previous:null,current:6.5,magnitude:6.5,color:colors[1]});
+});
