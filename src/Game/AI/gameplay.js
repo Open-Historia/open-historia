@@ -207,6 +207,7 @@ import {
   projectOpsContainPlan,
   ownerMeans,
   projectFundingMode,
+  projectStatSheetOf,
   sheetOf,
   tickProjects,
   worldProjectGate,
@@ -13342,7 +13343,7 @@ export const generateRostraPosts = async ({ signal } = {}) => {
 // may move (as their stat paths, with their values now), and the unit types it
 // knows of.
 const projectMeansText = (world, owner, statDefinition) => {
-  const sheet = sheetOf(world, owner) ?? {};
+  const sheet = projectStatSheetOf(world, owner) ?? {};
   const means = ownerMeans(world, owner, world.projects, owner);
   const lines = [`${owner}.`];
   const gdp = Number(sheet?.economy?.gdp);
@@ -13359,7 +13360,7 @@ const projectMeansText = (world, owner, statDefinition) => {
   const figures = [];
   if (Number.isFinite(Number(sheet?.stability))) figures.push(`stability ${sheet.stability}`);
   for (const [key, value] of Object.entries(sheet?.indices ?? {})) figures.push(`indices.${key} ${value}`);
-  for (const [key, value] of Object.entries(sheet?.military ?? {})) if (["quality", "technology", "land", "sea", "air", "spending"].includes(key)) figures.push(`military.${key} ${value}`);
+  for (const [key, value] of Object.entries(sheet?.military ?? {})) if (["quality", "technology", "land", "sea", "air", "spending", "readiness"].includes(key)) figures.push(`military.${key} ${value}`);
   for (const key of ["gdpGrowth", "inflation", "unemployment", "budgetBalance", "publicDebt"]) {
     if (Number.isFinite(Number(sheet?.economy?.[key]))) figures.push(`economy.${key} ${sheet.economy[key]}`);
   }

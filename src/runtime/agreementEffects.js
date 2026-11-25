@@ -56,7 +56,7 @@
 //
 // Pure and import-light: the world normalizer keeps these on every agreement.
 
-import { STAT_BOUNDS, normalizeProjectEffect, statMeasure } from "./projectEngine.js";
+import { READINESS_PROJECT_STAT, STAT_BOUNDS, normalizeProjectEffect, statMeasure } from "./projectEngine.js";
 
 export const AGREEMENT_EFFECT_TYPES = Object.freeze(["stat", "relation", "reputation", "payment", "strength", "area", "war"]);
 export const AGREEMENT_EFFECT_LISTS = Object.freeze(["onSign", "perYear", "onEnd", "onBreak"]);
@@ -104,13 +104,13 @@ export const normalizeAgreementEffect = (value, { scale = "once" } = {}) => {
     if (!party || !Number.isFinite(change)) return null;
     if (year) {
       const probe = normalizeProjectEffect({ type: "stat", stat: value.stat, change: 1 }, { scale: "once" });
-      if (!probe) return null;
+      if (!probe || probe.stat === READINESS_PROJECT_STAT) return null;
       const cap = statCapOf(probe.stat, "year");
       const held = round2(within(change, -cap, cap));
       return held ? { type, party, stat: probe.stat, change: held } : null;
     }
     const held = normalizeProjectEffect({ type: "stat", stat: value.stat, change }, { scale });
-    if (!held) return null;
+    if (!held || held.stat === READINESS_PROJECT_STAT) return null;
     return { type, party, stat: held.stat, change: held.change };
   }
   if (type === "relation" || type === "reputation" || type === "strength") {

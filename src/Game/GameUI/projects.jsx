@@ -276,6 +276,7 @@ const readableDate = (date) => formatGameDateReadable(date) || date || "";
 const STAT_LABELS = {
   stability: "Stability",
   "military.quality": "Military quality",
+  "military.readiness": "Military readiness",
   "military.technology": "Military technology",
   "military.land": "Land forces",
   "military.sea": "Naval forces",

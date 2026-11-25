@@ -52,7 +52,7 @@
 // means from, its own chart of the map (runtime/warRoomChart.js chartOf), and a
 // maker of ids.
 
-import { EFFECT_TYPES, assertReviewedProjectPrice, normalizeProjectPlan, pricePlanForOwner, projectFundingMode, sheetOf } from "../../runtime/projectEngine.js";
+import { EFFECT_TYPES, assertReviewedProjectPrice, normalizeProjectPlan, pricePlanForOwner, projectFundingMode, projectPlanHasReadiness, projectStatSheetOf, sheetOf } from "../../runtime/projectEngine.js";
 import { isProjectOpen } from "../../runtime/projects.js";
 // The sea off a country's own land, as a structure may be moved to it.
 import { STRUCTURE_SEA_KM } from "../../runtime/structurePlacement.js";
@@ -146,8 +146,9 @@ export const seatPlanOf = (plan, { owner = "", world = {}, chart = null, focus =
     effects: list(plan.effects).flatMap(own),
     ...(Array.isArray(plan.yields) ? { yields: plan.yields.flatMap(own) } : {}),
   };
-  const sheet = sheetOf(world, owner);
-  const accepted = pricePlanForOwner(shaped, sheet, { owner, sheetFor: (country) => sheetOf(world, country), statDefinition, fundingMode: projectFundingMode(world) });
+  const readSheet = projectPlanHasReadiness(shaped) ? projectStatSheetOf : sheetOf;
+  const sheet = readSheet(world, owner);
+  const accepted = pricePlanForOwner(shaped, sheet, { owner, sheetFor: (country) => readSheet(world, country), statDefinition, fundingMode: projectFundingMode(world) });
   assertReviewedProjectPrice(plan, accepted);
   return accepted;
 };

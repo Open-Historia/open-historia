@@ -51,6 +51,8 @@ import {
   projectCustomContractOf,
   quantizeProjectCustomAmount,
   projectFundingMode,
+  projectStatSheetOf,
+  READINESS_PROJECT_STAT,
   resolveFunding,
   roundProgress,
   sheetOf,
@@ -6798,6 +6800,7 @@ const statPatchForEarnedChange = (sheet, effect, change, customContract = null) 
   const measure = statMeasure(effect.stat);
   const current = statValueOf(sheet, effect.stat);
   if (!measure || !Number.isFinite(current) || !Number.isFinite(change) || !change) return null;
+  if (effect.stat === READINESS_PROJECT_STAT && !Number.isInteger(change)) return null;
   const [head, key] = effect.stat.split(".");
   const percent = measure === "percentGdp" || measure === "percentPopulation";
   let value = percent ? current * (1 + change / 100) : current + change;
@@ -6881,8 +6884,10 @@ const applyProjectOutcomeBatch = (nextWorld, projectBoard, outcomes, {
     requestedChange = effect.change * share, pending = false,
   }) => {
     const country = resolveOwner(effect.country || owner) || effect.country || owner;
-    const sheetKey = Object.keys(nextWorld.countryStats ?? {}).find((name) => samePolityName(name, country));
-    const before = statValueOf(sheetKey ? nextWorld.countryStats[sheetKey] : null, effect.stat);
+    const readiness = effect.stat === READINESS_PROJECT_STAT;
+    const sheetKey = Object.keys(nextWorld.countryStats ?? {}).find((name) => samePolityName(name, country)) || (readiness ? country : "");
+    const sheet = readiness ? projectStatSheetOf(nextWorld, sheetKey) : sheetKey ? nextWorld.countryStats[sheetKey] : null;
+    const before = statValueOf(sheet, effect.stat);
     const receipt = { stat: effect.stat, country: sheetKey || country, requestedChange,
       before: Number.isFinite(before) ? before : null, after: Number.isFinite(before) ? before : null, pending: false };
     if (!Number.isFinite(before)) return receipt;
@@ -6890,10 +6895,10 @@ const applyProjectOutcomeBatch = (nextWorld, projectBoard, outcomes, {
     // approval. Later changes to the target's value are not a second pricing
     // gate. Only the authored range/precision and paid entitlement limit release.
     const result = customContract
-      ? statPatchForEarnedChange(nextWorld.countryStats[sheetKey], effect, earned ?? effect.change * share, customContract)
+      ? statPatchForEarnedChange(sheet, effect, earned ?? effect.change * share, customContract)
       : earned === null
-        ? statEffectPatch(nextWorld.countryStats[sheetKey], effect, scale, share, benefitVersion)
-        : statPatchForEarnedChange(nextWorld.countryStats[sheetKey], effect, earned);
+        ? statEffectPatch(sheet, effect, scale, share, benefitVersion)
+        : statPatchForEarnedChange(sheet, effect, earned);
     if (!result) return { ...receipt, pending };
     const accepted = applyCountryStatPatchToWorld(nextWorld, sheetKey, result.patch);
     const after = statValueOf(accepted, effect.stat);
@@ -6970,7 +6975,7 @@ const applyProjectOutcomeBatch = (nextWorld, projectBoard, outcomes, {
       const benefitRows = [];
       for (const effect of targets.filter(includesEffect)) {
         const sheetKey = Object.keys(nextWorld.countryStats ?? {}).find(name => samePolityName(name, effect.country));
-        const sheet = sheetKey ? nextWorld.countryStats[sheetKey] : null;
+        const sheet = effect.stat === READINESS_PROJECT_STAT ? projectStatSheetOf(nextWorld, sheetKey || effect.country) : sheetKey ? nextWorld.countryStats[sheetKey] : null;
         if (effect.type === "stat" && !Number.isFinite(statValueOf(sheet, effect.stat))) {
           benefitRows.push(applyStat(owner, effect, { scale: "month", earned: 0, requestedChange: effect.change * outcome.share }));
           continue;

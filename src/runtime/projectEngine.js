@@ -37,6 +37,7 @@
 
 import { addGameDays, diffGameDays, gameDateDayNumber, normalizeGameDate } from "./gameDates.js";
 import { treasuryFactor } from "./militaryFunding.js";
+import { militaryReadinessOf, readinessTargetIssue } from "./militaryStats.js";
 import { openProjectFinanceClock } from "./projectFinance.js";
 import { openTreasuryPaymentClock } from "./nationalTreasurySettlement.js";
 import { nameKey, sameName } from "../../server/nameKey.js";
@@ -197,7 +198,8 @@ export const EFFECT_TYPES = Object.freeze(["stat", "relation", "structure", "uni
 export const UNIT_FIGURE_LEAST = 0.5;
 export const UNIT_FIGURE_MOST = 1.6;
 const UNIT_BASES = Object.freeze(["infantry", "armor", "air", "naval", "artillery", "garrison"]);
-const MILITARY_FIGURES = Object.freeze(["quality", "technology", "land", "sea", "air", "spending"]);
+export const READINESS_PROJECT_STAT = "military.readiness";
+const MILITARY_FIGURES = Object.freeze(["quality", "technology", "land", "sea", "air", "spending", "readiness"]);
 const ECONOMY_RATES = Object.freeze(["gdpGrowth", "inflation", "unemployment", "budgetBalance"]);
 const KEY = /^[A-Za-z][A-Za-z0-9]{0,39}$/;
 
@@ -353,7 +355,9 @@ export const normalizeProjectEffect = (value, { scale = "once", benefitVersion, 
   if (type === "stat") {
     const stat = canonicalStatPath(value.stat || value.path || value.field);
     const measure = statMeasure(stat);
-    const change = finite(value.change ?? value.delta ?? value.amount);
+    const rawChange = value.change ?? value.delta ?? value.amount;
+    const change = finite(rawChange);
+    if (stat === READINESS_PROJECT_STAT && (typeof rawChange !== "number" || (scale === "once" && !Number.isInteger(rawChange)))) return null;
     if (!measure || !Number.isFinite(change) || change === 0) return null;
     // Custom figures are bounded against their value when applied; here only by
     // the widest a plan can say.
@@ -524,6 +528,21 @@ export const sheetOf = (world, owner) => {
   return key ? sheets[key] : null;
 };
 
+// Read projection for Project admission/settlement. The scenario's recorded
+// readiness counts before any live sheet exists; never materialize a default.
+export const projectStatSheetOf = (world, owner) => {
+  const sheet = sheetOf(world, owner);
+  const readiness = militaryReadinessOf(world, owner);
+  if (readiness === null || readinessTargetIssue(world, owner)) {
+    if (!Object.hasOwn(sheet?.military ?? {}, "readiness")) return sheet;
+    const military = { ...sheet.military };
+    delete military.readiness;
+    return { ...sheet, military };
+  }
+  if (sheet?.military?.readiness === readiness) return sheet;
+  return { ...sheet, military: { ...sheet?.military, readiness } };
+};
+
 // What an owner has for its projects per month in the native GDP unit.
 // Null means UNASSESSED, never zero GDP or unlimited money; funded work
 // cannot claim payments until the authoritative economic baseline exists.
@@ -553,6 +572,10 @@ export const statValueOf = (sheet, path) => {
   if (!isRecord(sheet)) return NaN;
   if (head === "stability") return finite(sheet.stability);
   const group = sheet[head];
+  if (path === READINESS_PROJECT_STAT) {
+    const value = group?.[key];
+    return Number.isInteger(value) && value >= 0 && value <= 100 ? value : NaN;
+  }
   return isRecord(group) ? finite(group[key]) : NaN;
 };
 
@@ -629,7 +652,20 @@ export const projectOpsContainPlan = ops => asArray(ops).some(op => {
   return isRecord(op.plan) || isRecord(op.project?.plan) || isRecord(op.patch?.plan);
 });
 
+const projectNativePath = metric => metric === "militaryReadiness" ? READINESS_PROJECT_STAT : NATIONAL_NATIVE_METRICS[metric]?.path?.join(".");
+const readinessEffect = effect => asText(effect?.type || effect?.system || effect?.kind, 20) === "stat"
+  && canonicalStatPath(effect?.stat || effect?.path || effect?.field) === READINESS_PROJECT_STAT;
+export const projectPlanHasReadiness = plan => [...asArray(plan?.effects), ...asArray(plan?.yields)].some(readinessEffect);
+
 export const projectStatTargetIssue = (plan, definitionInput) => {
+  for (const [scale, list] of [["once", plan?.effects], ["month", plan?.yields]]) {
+    for (const effect of asArray(list).filter(readinessEffect)) {
+      const change = effect.change ?? effect.delta ?? effect.amount;
+      if (typeof change !== "number" || !Number.isFinite(change) || change === 0 || (scale === "once" && !Number.isInteger(change))) {
+        return "Military readiness Project benefits require whole nonzero completion points or numeric monthly fractions.";
+      }
+    }
+  }
   if (!definitionInput) return "";
   const definition = normalizeStatSheetDefinition(definitionInput, { fallbackStandard: false });
   const rows = definition.custom ? definition.sections.flatMap(section => section.stats) : [];
@@ -647,7 +683,7 @@ export const projectStatTargetIssue = (plan, definitionInput) => {
     if (independent.has(key)) continue;
     const metric = bound.get(key);
     if (metric) {
-      const path = NATIONAL_NATIVE_METRICS[metric].path?.join(".");
+      const path = projectNativePath(metric);
       if (!path) return `Project statistic ${key} is a read-only native binding; ${metric === "treasuryCash" ? "Treasury cash changes only through native fiscal settlement." : "Use the existing capability system, not a separate custom effect."}`;
       return `Project statistic ${key} is a read-only native binding; use ${path}${metric === "gdpGrowthMonthly" ? " in annual percentage points" : ""} where supported, not a second custom effect.`;
     }
@@ -665,7 +701,7 @@ export const describeProjectStatTargets = (definitionInput) => {
     if(row.kind==="composition")return row.label+": composition; no direct additive Project effect";
     if (!row.nativeMetric) return `customStats.${row.key} = ${row.label} (${row.kind}; additive units)`
       + `, ${row.decimals} decimal places${Number.isFinite(row.minimum) ? `, min ${row.minimum}` : ""}${Number.isFinite(row.maximum) ? `, max ${row.maximum}` : ""}${row.description ? `: ${row.description}` : ""}`;
-    const path = NATIONAL_NATIVE_METRICS[row.nativeMetric].path?.join(".");
+    const path = projectNativePath(row.nativeMetric);
     return `${row.label}: ${statMeasure(path) ? path + (row.nativeMetric === "gdpGrowthMonthly" ? " (annual percentage points; monthly display only)" : "") : "read-only; no direct Project effect"}`;
   }).join("; ");
 };
@@ -699,9 +735,9 @@ export const boundPlanForOwner = (plan, sheet, { sheetFor = () => sheet, statDef
   } : rawPlan, { proposal: Boolean(definition?.custom) });
   if (!normalized) return null;
   const targetSheet = effect => effect.country ? sheetFor(effect.country) : sheet;
-  if (expanded) {
+  if (expanded || projectPlanHasReadiness(normalized)) {
     for (const effect of [...normalized.effects, ...asArray(normalized.yields)]) {
-      if (effect.type !== "stat") continue;
+      if (effect.type !== "stat" || (!expanded && effect.stat !== READINESS_PROJECT_STAT)) continue;
       const measure = statMeasure(effect.stat);
       const baseline = statValueOf(targetSheet(effect), effect.stat);
       if (!Number.isFinite(baseline) || (["percentGdp", "percentPopulation"].includes(measure) && baseline <= 0)) {
@@ -841,12 +877,13 @@ export const acceptProjectPlanForOwner = (plan, sheet, options = {}) =>
 // Shared preview and acceptance context. Legacy plans retain their old
 // owner lookup; versioned plans resolve every target before pricing.
 export const acceptProjectPlanInWorld = (plan, world, owner, statDefinition = null) => {
-  const resolveOwner = plan?.benefitVersion === PROJECT_BENEFIT_VERSION || statDefinition
+  const readSheet = projectPlanHasReadiness(plan) ? projectStatSheetOf : sheetOf;
+  const resolveOwner = plan?.benefitVersion === PROJECT_BENEFIT_VERSION || statDefinition || projectPlanHasReadiness(plan)
     ? createOwnerResolver(buildOwnerAliasMap(world?.polityOverrides))
     : value => value;
   const canonical = resolveOwner(owner) || owner;
-  return acceptProjectPlanForOwner(plan, canonical ? sheetOf(world, canonical) : null, {
-    owner: canonical, resolveOwner, sheetFor: country => sheetOf(world, resolveOwner(country) || country),
+  return acceptProjectPlanForOwner(plan, canonical ? readSheet(world, canonical) : null, {
+    owner: canonical, resolveOwner, sheetFor: country => readSheet(world, resolveOwner(country) || country),
     statDefinition, fundingMode: projectFundingMode(world),
   });
 };

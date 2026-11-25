@@ -1,6 +1,6 @@
 /*! Open Historia - native statistical benefit results, bounded per Project. */
 import { normalizeGameDate, diffGameDays } from "./gameDates.js";
-import { DAYS_PER_MONTH, EFFECTS_MOST, YIELDS_MOST, statMeasure } from "./projectEngine.js";
+import { DAYS_PER_MONTH, EFFECTS_MOST, READINESS_PROJECT_STAT, YIELDS_MOST, statMeasure } from "./projectEngine.js";
 
 export const PROJECT_YIELD_RESULTS_KEPT = 6;
 const record = value => Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -30,6 +30,7 @@ const rowsOf = (rows, limit) => {
       || row.country.trim() !== row.country
       || !finite(row.requestedChange) || typeof row.pending !== "boolean"
       || !((row.before === null && row.after === null && !row.pending) || (finite(row.before) && finite(row.after)))
+      || (row.stat === READINESS_PROJECT_STAT && row.before !== null && ![row.before, row.after].every(value => Number.isInteger(value) && value >= 0 && value <= 100))
       || (row.pending && row.before !== row.after)
       || (row.before !== null && !finite(actualProjectStatBenefitChange(row)))) fail();
     return { stat: row.stat, country: row.country, requestedChange: row.requestedChange,

@@ -104,11 +104,20 @@ export const readinessEventShiftIssue = (world, change) => {
   if (!validReadinessShift(delta)) return "Military readiness change must be an integer between -40 and 40 points.";
   if (delta === 0) return "";
   if (!["update", "rename"].includes(change.operation)) return "Military readiness changes require an existing polity, not a founding or dissolution operation.";
-  const identity = resolvePolityIdentity(change.code, world, { allowUnknown: false, requireActive: false, allowStockBase: true });
-  const owner = canonicalOwnerName(change.code, buildOwnerAliasMap(world?.polityOverrides));
+  return readinessTargetIssue(world, change.code);
+};
+
+export const readinessTargetIssue = (world, name) => {
+  const identity = resolvePolityIdentity(name, world, { allowUnknown: false, requireActive: false, allowStockBase: true });
+  const owner = canonicalOwnerName(name, buildOwnerAliasMap(world?.polityOverrides));
   if (!identity.resolved || identity.resolved !== owner) return "Military readiness change requires the polity's unambiguous canonical identity.";
   if (["dissolved", "dormant"].includes(world?.polityOverrides?.[owner]?.status)) return "Military readiness change requires an existing active polity.";
-  if (militaryReadinessOf(world, owner) === null) return "Military readiness change requires a recorded native readiness baseline; leave it unassessed rather than inventing a starting value.";
+  // The player-as-group polity wrapper intentionally shares its group's name.
+  // Keep that existing military lookup, but never mint a stock polity from a
+  // group-only rating when there is no actual polity record or sheet.
+  const hasPolityRecord = [world?.polityOverrides, world?.countryStats].some(records =>
+    Object.keys(records ?? {}).some(key => fold(key) === fold(owner)));
+  if (!hasPolityRecord || militaryReadinessOf(world, owner) === null) return "Military readiness change requires a recorded native readiness baseline; leave it unassessed rather than inventing a starting value.";
   return "";
 };
 // The most of its people a country can keep under arms, in percent.
