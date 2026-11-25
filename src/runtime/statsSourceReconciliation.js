@@ -2,6 +2,7 @@
 import { isGameDate } from "./gameDates.js";
 import { ratedIntelligenceOf } from "./spycraft.js";
 import { militaryPower } from "./militaryPower.js";
+import { militaryReadinessOf } from "./militaryStats.js";
 import { normalizeCountryStatSheet, appendCountryStatHistorySample } from "./countryStats.js";
 import { NATIONAL_NATIVE_METRICS, normalizeStatSheetDefinition, projectNativeStatValue } from "./statIndexDefinitions.js";
 import { nationalStatsAuthoringContract, assertNoLegacyNativeStatCopies } from "./statsMetricBindings.js";
@@ -90,6 +91,7 @@ export const previewNationalStatsSourceReconciliation = ({
         continue;
       }
       const rawNative = nativeMetric === "intelligenceService" ? ratedIntelligenceOf(projectWorld, country)
+        : nativeMetric === "militaryReadiness" ? militaryReadinessOf(projectWorld, country)
         : nativeMetric === "militaryPower" ? militaryPower(projectWorld, country)
           : nativeValue(sheet, nativeMetric);
       const currentNative = projectNativeStatValue(nativeMetric, rawNative);

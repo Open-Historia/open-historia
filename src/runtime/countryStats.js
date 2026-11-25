@@ -1657,7 +1657,7 @@ const describeStatsTrend = (samples, { limit = 6 } = {}) => {
   }).filter(Boolean).join("\n");
 };
 
-export const describeCountryStatsForAdvisor = (value, { name = "", definition = null, intelligence = null, militaryPower = null, history = null, displayCurrency = "USD" } = {}) => {
+export const describeCountryStatsForAdvisor = (value, { name = "", definition = null, intelligence = null, militaryPower = null, militaryReadiness = null, history = null, displayCurrency = "USD" } = {}) => {
   const sheet = finalizeCountryStatSheet(value);
   if (!sheet || typeof sheet !== "object") return "";
   const lines = [];
@@ -1676,7 +1676,7 @@ export const describeCountryStatsForAdvisor = (value, { name = "", definition = 
     for (const section of definition.sections) {
       const rows = (section.stats || [])
         .map((stat) => {
-          const resolved=resolveNationalStatReading(stat,sheet,{intelligence,militaryPower});
+          const resolved=resolveNationalStatReading(stat,sheet,{intelligence,militaryPower,militaryReadiness});
           if(resolved.status==="context-required")return stat.label+" (see own-government financial context, if available)";
           if(resolved.status!=="ready")return stat.label+" ("+(resolved.status==="review-required"?"source review required; do not quote a conflicting reading":"not assessed")+")";
           if(stat.kind==="composition"){

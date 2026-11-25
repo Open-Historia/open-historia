@@ -205,6 +205,7 @@ const setup = (options = {}) => {
       return { taken: true };
     },
     ...(options.rateMilitary ? { rateMilitary: options.rateMilitary } : {}),
+    ...(options.readProjectStatDefinition ? { readProjectStatDefinition: options.readProjectStatDefinition } : {}),
     ...(options.takeRatings ? { takeRatings: options.takeRatings } : {}),
     ...(options.readChart ? { readChart: options.readChart } : {}),
     ...(options.readCities ? { readCities: options.readCities } : {}),
@@ -4138,4 +4139,30 @@ test("G5J: different viewer evidence cannot displace another seat's live grant",
  assert.equal(s.ack(s.hostPlayer,id(3)).ok,false);
  await s.request(s.guest,{t:"ownSheet",id:id(4),country:ESTONIA,grant:first,sheet:{capital:"Tallinn"}});
  assert.equal(s.ack(s.guest,id(4)).ok,true);
+});
+
+test("native readiness binding admits missing readiness through the same host rating path without re-rating established zero", async () => {
+  const rated = [];
+  const figures = { quality: 50, technology: 50, land: 50, sea: 50, air: 50, spending: 50, manpowerShare: 10, cavalryShare: 0.1, siegeShare: 0.1 };
+  const s = setup({
+    readProjectStatDefinition: async () => ({ custom: true, sections: [{ stats: [{ nativeMetric: "militaryReadiness" }] }] }),
+    rateMilitary: async ({ countries }) => {
+      rated.push(...countries);
+      for (const country of countries) s.store.docs.world.countryStats[country].military.readiness = 70;
+    },
+  });
+  s.store.docs.world.countryStats = {
+    [ESTONIA]: { population: { total: 1.3e6 }, military: { ...figures } },
+    [LATVIA]: { population: { total: 1.8e6 }, military: { ...figures, readiness: 0 } },
+  };
+  s.host.join(s.hostPlayer);
+  s.host.join(s.guest);
+  await s.request(s.guest, { t: "pick", id: id(1), country: RUSSIA });
+  await s.host.control.start();
+  await s.request(s.guest, { t: "ratings", id: id(2), countries: [ESTONIA, LATVIA] });
+  assert.equal(s.ack(s.guest, id(2)).ok, true);
+  assert.deepEqual(rated, [ESTONIA]);
+  assert.equal(s.store.docs.world.countryStats[LATVIA].military.readiness, 0);
+  await s.request(s.guest, { t: "ratings", id: id(3), countries: [ESTONIA, LATVIA] });
+  assert.deepEqual(rated, [ESTONIA]);
 });

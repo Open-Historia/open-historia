@@ -38,8 +38,8 @@ export const normalizeStatSourceReconciliations = (value) => {
         || typeof entry.legacyKey !== "string" || !STAT_INDEX_KEY_PATTERN.test(entry.legacyKey)
         || typeof entry.cardKey !== "string" || !STAT_INDEX_KEY_PATTERN.test(entry.cardKey)
         || typeof entry.nativeMetric !== "string" || !Object.hasOwn(NATIONAL_NATIVE_METRICS, entry.nativeMetric)
-        || (NATIONAL_NATIVE_METRICS[entry.nativeMetric].presentationOnly && !["intelligenceService", "militaryPower"].includes(entry.nativeMetric))
-        || (entry.nativeMetric === "intelligenceService" && (!Number.isInteger(entry.nativeValueAtReview) || entry.nativeValueAtReview < 0 || entry.nativeValueAtReview > 100))
+        || (NATIONAL_NATIVE_METRICS[entry.nativeMetric].presentationOnly && !["intelligenceService", "militaryPower", "militaryReadiness"].includes(entry.nativeMetric))
+        || (["intelligenceService", "militaryReadiness"].includes(entry.nativeMetric) && (!Number.isInteger(entry.nativeValueAtReview) || entry.nativeValueAtReview < 0 || entry.nativeValueAtReview > 100))
         || (entry.nativeMetric === "militaryPower" && entry.nativeValueAtReview < 0)
         || !finite(entry.legacyValue) || !finite(entry.nativeValueAtReview)
         || (entry.nativeMetric === "gdpGrowthMonthly"

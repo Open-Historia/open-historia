@@ -44,7 +44,7 @@ import { warSettingsOf } from "../../runtime/warSettings.js";
 import { conflictSheetTargets, hasConflictStatsBackend, missingConflictBackendPatch, readableFigure, statsBackendOf, statsBackendPatch, statsBackendTurnRule } from "../../runtime/statsBackend.js";
 import { CONFLICT_BACKENDS_MOST, conflictBackendsRequest, readConflictBackends } from "./conflictBackends.js";
 import { STATS_REFRESH_EVIDENCE_MOST, compactStatSheet, describeStatsRefreshEvidence, deviceStorage, lastStatsRefreshDate, pickStatsRefreshCountries, readStatsRefreshMonths, readStatsRefreshUpdates, rememberStatsRefreshDate, readStandardManualAssessment, readStandardStatsRefresh, selectStatsRefreshEvidence, statsRefreshRequest, statsRefreshRunDue } from "./statsRefresh.js";
-import { MILITARY_BATCH_MOST, militaryRatingRequest, militaryTargets, nextRatingBatch, ratedFigures, ratedScaleOf, readMilitaryRatings, waitForRating, wantsRating } from "./militaryRating.js";
+import { MILITARY_BATCH_MOST, hasMilitaryFigures, militaryRatingRequest, militaryTargets, missingInitialMilitaryFigures, nextRatingBatch, ratedFigures, ratedScaleOf, readMilitaryRatings, readinessBindingEnabled, waitForRating, wantsRating } from "./militaryRating.js";
 import { peopleFor } from "../../runtime/militaryPower.js";
 import { populationFigureOf } from "../../runtime/populationFigure.js";
 import { buildCustomStatInfluenceContext } from "./customStatInfluence.js";
@@ -14330,7 +14330,7 @@ export const ensureConflictBackends = (targets, { reason = "" } = {}) => {
           // For a partial backend, even an incomplete existing custom sheet is
           // campaign-owned. Never ask the AI to overwrite its earlier readings.
           values: authoredValues && Object.keys(authoredValues).length ? authoredValues : ownSheet(world, name),
-          rated: Boolean(figuresOf(name)),
+          rated: hasMilitaryFigures(figuresOf(name)),
         };
       }),
       // A wanted population-only country must not also appear in the list
@@ -14394,7 +14394,8 @@ export const ensureConflictBackends = (targets, { reason = "" } = {}) => {
             : null;
           const whole = values && keys.every((stat) => Object.prototype.hasOwnProperty.call(values, stat));
           // Its military figures, where it was rated and has none of its own yet.
-          const rated = rateMilitary && military && !militaryLookup(latest)(name) ? { military } : {};
+          const initialMilitary = rateMilitary ? missingInitialMilitaryFigures(military, militaryLookup(latest)(name)) : null;
+          const rated = initialMilitary ? { military: initialMilitary } : {};
           const missing = missingConflictBackendPatch(latest.countryStats?.[key], backend);
           if (!Object.keys(missing).length && !whole && !Object.keys(rated).length) continue;
           applyCountryStatPatchToWorld(latest, key, { ...(whole ? { customStats: values } : {}), ...missing, ...rated }, whole
@@ -14480,7 +14481,8 @@ export const ensureMilitaryFigures = (targets, { reason = "", commit = null } = 
       const lookup = militaryLookup(world);
       // (A group's are its scenario designer's: a group is no country with a sheet.)
       const groupNames = new Set(Object.keys(world.groups || {}).map((key) => key.toLowerCase()));
-      const needs = (name) => !groupNames.has(name.toLowerCase()) && (wantsRating(lookup(name)) || !(peopleFor(world, name) > 0));
+      const includeReadiness = readinessBindingEnabled(await loadStatSheetDefinition());
+      const needs = (name) => !groupNames.has(name.toLowerCase()) && (wantsRating(lookup(name), { includeReadiness }) || !(peopleFor(world, name) > 0));
       const waiting = [...militaryWanted.values()].filter(({ name }) => !asked.has(name.toLowerCase()) && needs(name));
       if (waiting.length === 0) {
         militaryWanted.clear();

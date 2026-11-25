@@ -39,7 +39,7 @@ test("existing custom-sheet GDP uses the selected currency in Country, Ranking a
   // Legacy custom GDP keeps its existing independently authored numeric value
   // and currency path; explicit native GDP instead reads its canonical backend.
   assert.match(stats, /value=\{reading \? reading\.value : values\[stat\.key\]\} displayCurrency=\{displayCurrency\}/);
-  assert.match(stats, /resolveNationalStatReading\(stat, sheet, \{ intelligence: ratedIntelligence, militaryPower: nativeMilitaryProfile\?\.power \?\? null \}\)/);
+  assert.match(stats, /resolveNationalStatReading\(stat, sheet, \{ intelligence: ratedIntelligence, militaryPower: nativeMilitaryProfile\?\.power \?\? null, militaryReadiness: nativeMilitaryReadiness \}\)/);
   assert.match(stats, /<StatsWidgetReading stat=\{stat\} value=\{value\} displayCurrency=\{displayCurrency\} appearance=\{widget.appearance\} options=\{widget.options\} history=\{history\} historyScope=\{historyScope\}/);
   assert.match(read("./StatsWidgetGrid.jsx"), /formatCustomStatValue\(displayStat,value,\{economicDisplayCurrency:displayCurrency\}\)/);
   assert.match(stats, /const formatRankingValue = \(metric, value, displayCurrency\)/);

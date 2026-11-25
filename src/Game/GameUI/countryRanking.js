@@ -23,7 +23,7 @@ import { resolveNationalStatReading } from "../../runtime/statsMetricBindings.js
 import { ratedIntelligenceOf } from "../../runtime/spycraft.js";
 import { middleFundingPerHead } from "../../runtime/militaryFunding.js";
 import { militaryPower } from "../../runtime/militaryPower.js";
-import { militaryLookup } from "../../runtime/militaryStats.js";
+import { militaryLookup, militaryReadinessOf } from "../../runtime/militaryStats.js";
 import { buildOwnerAliasMap, createOwnerResolver, regionBaseOwner } from "../../runtime/ownerNames.js";
 import { populationFigureOf } from "../../runtime/populationFigure.js";
 import { wearinessOf } from "../../runtime/warWeariness.js";
@@ -142,6 +142,7 @@ export const rankingValue = (metric, world, key, context = {}) => {
     if (metric?.stat?.nativeMetric) {
       const read = resolveNationalStatReading(metric.stat, sheet, {
         intelligence: ratedIntelligenceOf(world, key),
+        ...(metric.stat.nativeMetric === "militaryReadiness" ? { militaryReadiness: militaryReadinessOf(world, key, context.military) } : {}),
         ...(metric.stat.nativeMetric === "militaryPower" ? { militaryPower: militaryPower(world, key, { middle: context.middle ?? null, lookup: context.military ?? null }) } : {}),
       });
       // No ranking a conflicted legacy value as if it were the native figure.
@@ -172,7 +173,7 @@ export const buildRanking = ({ world = {}, countries = [], metric = null, catalo
   const context = {
     regions: regionCountsOf(catalog, world),
     middle: middleFundingPerHead(record(world?.countryStats)),
-    military: metric?.key === "military" ? militaryLookup(world) : null,
+    military: metric?.key === "military" || ["militaryPower", "militaryReadiness"].includes(metric?.stat?.nativeMetric) ? militaryLookup(world) : null,
   };
   const seen = new Set();
   const ranked = [];

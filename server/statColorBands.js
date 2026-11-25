@@ -1,7 +1,7 @@
 /*! Authored scalar display metadata, never a simulation modifier. */
 export const STAT_COLOR_THRESHOLD_LIMIT=1e18;
 export const supportsStatColorBands=stat=>Boolean(stat&&["number","currency","percentage","index"].includes(stat.kind)&&stat.nativeMetric!=="treasuryCash");
-export const supportsStatChangeColor=stat=>supportsStatColorBands(stat)&&!["intelligenceService","militaryPower"].includes(stat.nativeMetric)&&!(stat.key==="intelligenceService"&&!stat.nativeMetric);
+export const supportsStatChangeColor=stat=>supportsStatColorBands(stat)&&!["intelligenceService","militaryPower","militaryReadiness"].includes(stat.nativeMetric)&&!(stat.key==="intelligenceService"&&!stat.nativeMetric);
 export const statColorChangeRelative=stat=>stat.kind==="number"||stat.kind==="currency";
 const finite=n=>typeof n==="number"&&Number.isFinite(n);
 export function normalizeStatColorBands(raw,stat){

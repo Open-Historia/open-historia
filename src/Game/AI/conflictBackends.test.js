@@ -150,5 +150,6 @@ test("weighing countries' military figures, the same request rates those of a co
   // In the game: rated only where the scenario weighs military figures and the country has none.
   const gameplay = fs.readFileSync(path.join(here, "gameplay.js"), "utf8");
   assert.ok(gameplay.includes("const rateMilitary = warSettingsOf(world).mechanics.military;"));
-  assert.ok(gameplay.includes("const rated = rateMilitary && military && !militaryLookup(latest)(name) ? { military } : {};"));
+  assert.ok(gameplay.includes("rated: hasMilitaryFigures(figuresOf(name))"));
+  assert.ok(gameplay.includes("const initialMilitary = rateMilitary ? missingInitialMilitaryFigures(military, militaryLookup(latest)(name)) : null;"));
 });

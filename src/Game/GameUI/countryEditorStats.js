@@ -121,7 +121,7 @@ export const countryCustomStatFormFromSheet = ({
 } = {}) => {
     if (!definition?.custom) return {};
     return Object.fromEntries(flattenStatSheetRows(definition).flatMap(({ key,kind,composition,nativeMetric }) => {
-        if(["intelligenceService","militaryPower"].includes(nativeMetric))return [];
+        if(["intelligenceService","militaryPower","militaryReadiness"].includes(nativeMetric))return [];
         if(kind==="composition"){
             const reading=readCompositionValue(sheet?.customStats?.[key],composition);
             if(composition.mode==="dynamic")return [[compositionEditorKey(key,"dynamic"),reading?Object.entries(reading.shares).map(([label,bps])=>label+": "+bps/100).join("\n"):""]];
@@ -145,7 +145,7 @@ export const countryCustomStatEditFromForm = ({
     const customStats = {};
     let intelligenceRating = null;
     for (const stat of flattenStatSheetRows(definition)) {
-        if(["intelligenceService","militaryPower"].includes(stat.nativeMetric))continue;
+        if(["intelligenceService","militaryPower","militaryReadiness"].includes(stat.nativeMetric))continue;
         if(stat.kind==="composition"){
             if(stat.composition.mode==="dynamic"){
                 const field=compositionEditorKey(stat.key,"dynamic");

@@ -24,7 +24,7 @@
 
 import { normalizeMusterPoints, warSettingsOf } from "./warSettings.js";
 
-export const MILITARY_STAT_FIELDS = Object.freeze(["quality", "technology", "land", "sea", "air", "spending", "weariness", "manpowerShare", "cavalryShare", "siegeShare", "menPerCounter", "muster"]);
+export const MILITARY_STAT_FIELDS = Object.freeze(["quality", "technology", "land", "sea", "air", "spending", "weariness", "manpowerShare", "cavalryShare", "siegeShare", "menPerCounter", "muster", "readiness"]);
 const RANGES = Object.freeze({
   quality: [0, 100, 1],
   technology: [0, 100, 1],
@@ -54,6 +54,9 @@ export const normalizeMilitaryStats = (value) => {
     const kept = number < least ? least : number > most ? most : number;
     out[key] = Math.round(kept * places) / places;
   }
+  // Readiness is a distinct assessed fact, not a neutral combat default.
+  // Never clamp a malformed new assessment into a valid rating.
+  if (Number.isInteger(value.readiness) && value.readiness >= 0 && value.readiness <= 100) out.readiness = value.readiness;
   const muster = normalizeMusterPoints(value.muster);
   if (muster) out.muster = muster;
   return Object.keys(out).length > 0 ? out : null;
@@ -77,6 +80,10 @@ export const militaryLookup = (world) => {
   for (const [key, sheet] of Object.entries(isRecord(world?.countryStats) ? world.countryStats : {})) add(key, normalizeMilitaryStats(sheet?.military));
   return (name) => found.get(fold(name)) ?? null;
 };
+
+// A recorded preparedness index; no inference from power, size or default figures.
+export const militaryReadinessOf = (world, name, lookup = null) =>
+  (lookup ?? militaryLookup(world))(name)?.readiness ?? null;
 
 // A turn's lasting change to how a country makes war (a time skip's
 // polityChanges[].military, Game/AI/gameplaySchemas.js): by how much each of

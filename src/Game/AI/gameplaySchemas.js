@@ -2401,6 +2401,7 @@ const gmCountryStatPatchSchema = {
           type: "object",
           description: "Live military capability ratings; Military Power is derived, not independently stored.",
           properties: {
+            readiness: { type: "integer", minimum: 0, maximum: 100, description: "Assessed preparedness of existing forces for deployment; not relative military strength." },
             quality: { type: "integer", minimum: 0, maximum: 100 },
             technology: { type: "integer", minimum: 0, maximum: 100 },
             spending: { type: "integer", minimum: 0, maximum: 100 },

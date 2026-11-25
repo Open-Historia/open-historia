@@ -67,7 +67,7 @@ import { transportFiguresOf } from "../../runtime/militaryStats.js";
 import { eraSettingOf } from "../../runtime/warSettings.js";
 import { humanCountriesOf } from "../../runtime/humanPolities.js";
 import { playerDiplomacy } from "../../Game/AI/warAndPeace.js";
-import { unratedOf } from "../../Game/AI/militaryRating.js";
+import { readinessBindingEnabled, unratedOf } from "../../Game/AI/militaryRating.js";
 import { warBetween } from "../../runtime/peaceTerms.js";
 import { answerTreaty, proposeTreaty } from "../../runtime/treatyOffers.js";
 import { featureRefusal } from "./featureGates.js";
@@ -1760,7 +1760,8 @@ export const createGameHost = ({
     ratings: async (connection, { countries }, seat) => {
       const known = list(countries).map((name) => countriesNow.find((country) => same(country, name))).filter(Boolean);
       const world = known.length ? (await store.read())?.world ?? {} : {};
-      const wanted = known.length ? unratedOf(world, known) : [];
+      const includeReadiness = known.length > 0 && readinessBindingEnabled(await readProjectStatDefinition());
+      const wanted = known.length ? unratedOf(world, known, { includeReadiness }) : [];
       if (!wanted.length) return "";
       // With each player's own AI: what no other person plays and the asker has
       // no stake in (host/ownReadings.js) is left to its device; its own
@@ -1787,7 +1788,7 @@ export const createGameHost = ({
       // empty with nothing to say for it (the review of 2026-11-18, wars 9). The
       // host's AI may decline (its day's background readings spent), or leave a
       // country out, which it is not asked of again this sitting.
-      const missed = unratedOf((await store.read())?.world ?? {}, wanted);
+      const missed = unratedOf((await store.read())?.world ?? {}, wanted, { includeReadiness });
       if (!missed.length) return "";
       if (refused) return refused;
       const count = missed.length;

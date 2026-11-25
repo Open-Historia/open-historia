@@ -47,27 +47,41 @@ export const MILITARY_SCALE_MOST = 260;
 export const MILITARY_RATED_FIELDS = Object.freeze(["quality", "technology", "land", "sea", "air", "spending", "manpowerShare", "cavalryShare", "siegeShare"]);
 
 // What each figure means, as every request that rates them says it (conflictBackends.js too).
+// The optional readiness sidecar does not make old military ratings incomplete.
+export const readinessBindingEnabled = definition => Boolean(definition?.custom &&
+  definition.sections?.some(section => section.stats?.some(stat => stat.nativeMetric === "militaryReadiness")));
+
+// Preserve the legacy conflict-backend gate: readiness alone is not a
+// comparative military record. Existing partial legacy figures still stand.
+export const hasMilitaryFigures = military => Object.keys(military ?? {}).some(field => field !== "readiness");
+export const missingInitialMilitaryFigures = (incoming, existing) =>
+  !incoming || hasMilitaryFigures(existing) ? null
+    : normalizeMilitaryStats(Object.fromEntries(Object.entries(incoming).filter(([field]) => existing?.[field] == null)));
+
 export const MILITARY_RELATIVE_LINE = "Rate every polity AGAINST THE OTHERS, on one scale for the whole world: those you rate now and those already rated. Of two polities, the one whose soldiers fight better has the higher quality; the better armed, the higher technology; the stronger on land, at sea or in the air, the higher figure there; the better funded, the higher spending. The strongest of the world in a respect is 85 to 95 in it.";
 export const MILITARY_FIGURE_LINES = Object.freeze([
   "quality: how well its soldiers fight (a peasant levy or raw conscripts about 20, professional regulars 60 to 70, a renowned elite such as knights, legions or guards 80 and up).",
   "technology: what they fight with, against the best of its era (backward 20, ordinary 50, the most advanced 80 and up).",
   "land, sea, air: what it can do on land, at sea and in the air. 0 means it cannot fight there at all: a people that never goes to sea has sea 0; before aircraft every polity has air 0.",
   "spending: what its forces have to spend for each soldier, against the other polities' (the best funded of the world 85 and up, an ordinary army 50, a poor one 20).",
+  "Optional readiness: 0-100 preparedness of existing forces for deployment, from critical to exceptional, not their relative strength, troop quality, technology or supply. Omit when evidence does not support a rating; do not infer 50.",
   "And: manpowerShare, the percent of its people it could call up in a war: every man fit to serve, not the army it keeps now (12 is ordinary, and few are below 8; a warrior people or an order of fighting men far more); cavalryShare and siegeShare, the shares of its army that are horse (armour in modern times) and siege engines (artillery), each from 0 to 1.",
 ]);
-export const MILITARY_EXAMPLE = '{"quality":50,"technology":50,"land":50,"sea":50,"air":50,"spending":50,"manpowerShare":12,"cavalryShare":0.15,"siegeShare":0.1}';
+export const MILITARY_EXAMPLE = '{"quality":50,"technology":50,"land":50,"sea":50,"air":50,"spending":50,"manpowerShare":12,"cavalryShare":0.15,"siegeShare":0.1,"readiness":65}';
 
 // Only the figures the AI rates, held to what the game keeps; null for none.
 export const ratedFigures = (value) => {
   const figures = normalizeMilitaryStats(value);
   if (!figures) return null;
   const out = {};
-  for (const field of MILITARY_RATED_FIELDS) if (figures[field] !== undefined) out[field] = figures[field];
+  for (const field of [...MILITARY_RATED_FIELDS, "readiness"]) if (figures[field] !== undefined) out[field] = figures[field];
   return Object.keys(out).length > 0 ? out : null;
 };
 
 // Whether a polity's figures want rating: one of those the AI rates is missing.
-export const wantsRating = (military) => MILITARY_RATED_FIELDS.some((field) => military?.[field] === undefined || military?.[field] === null || military?.[field] === "");
+export const wantsRating = (military, { includeReadiness = false } = {}) =>
+  MILITARY_RATED_FIELDS.some((field) => military?.[field] === undefined || military?.[field] === null || military?.[field] === "")
+  || (includeReadiness && !(Number.isInteger(military?.readiness) && military.readiness >= 0 && military.readiness <= 100));
 
 const people = (value) => {
   const count = Number(value);
@@ -228,7 +242,7 @@ export const nextRatingBatch = (entries) => {
 // Of `names`, those the game has no figures for yet: a polity whose figures were never rated, or whose people nobody
 // knows (gameplay.js ensureMilitaryFigures asks for these). Groups are left out: a group's figures are its scenario
 // designer's, and a group is no country with a sheet. Exact names, each once, in the order given.
-export const unratedOf = (world, names) => {
+export const unratedOf = (world, names, { includeReadiness = false } = {}) => {
   const lookup = militaryLookup(world);
   const groups = new Set(Object.keys(world?.groups && typeof world.groups === "object" ? world.groups : {}).map(fold));
   const seen = new Set();
@@ -236,7 +250,7 @@ export const unratedOf = (world, names) => {
     const key = fold(name);
     if (!key || seen.has(key) || groups.has(key)) return false;
     seen.add(key);
-    return wantsRating(lookup(name)) || !(peopleFor(world, name) > 0);
+    return wantsRating(lookup(name), { includeReadiness }) || !(peopleFor(world, name) > 0);
   });
 };
 

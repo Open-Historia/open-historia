@@ -24,7 +24,7 @@ test("native bindings survive normalized scenario sheet and serialized export/im
 });
 
 test("explicit binding types and allowlist fail closed rather than turning bad native readers into custom values", () => {
-  assert.deepEqual(Object.keys(NATIONAL_NATIVE_METRICS).sort(), ["budgetBalance", "gdp", "gdpGrowth", "gdpGrowthMonthly", "gdpPerCapita", "inflation", "nationalStability", "publicDebt", "totalPopulation", "annualPopulationGrowth", "unemployment", "sovereignty", "foodAutonomy", "energyAutonomy", "economicIndependence", "internalSecurity", "treasuryCash", "intelligenceService", "militaryPower"].sort());
+  assert.deepEqual(Object.keys(NATIONAL_NATIVE_METRICS).sort(), ["budgetBalance", "gdp", "gdpGrowth", "gdpGrowthMonthly", "gdpPerCapita", "inflation", "nationalStability", "publicDebt", "totalPopulation", "annualPopulationGrowth", "unemployment", "sovereignty", "foodAutonomy", "energyAutonomy", "economicIndependence", "internalSecurity", "treasuryCash", "intelligenceService", "militaryPower", "militaryReadiness"].sort());
   // Reputation also has a world-level authority in Beta; do not expose a
   // misleading countryStats-only "native" binding before that is reconciled.
   for (const unsafe of ["economy.gdp", "__proto__", "GDP", 1, {}, "personHealth", "internationalReputation"]) {

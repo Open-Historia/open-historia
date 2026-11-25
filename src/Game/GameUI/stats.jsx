@@ -32,7 +32,7 @@ import { relationBandForScore } from "../../runtime/diplomaticStance.js";
 import { RELATION_CATEGORY_LABELS } from "../../runtime/diplomaticViews.js";
 import { assessPoliticalLandscape, ensureCountryAssessed, ensureIntelligenceRated, ensureMilitaryFigures, generateCountryStatSheet, pendingCountryStatSheet, readOpenedIntercepts } from "../AI/gameplayLazy.js";
 import { wantsRating } from "../AI/militaryRating.js";
-import { militaryLookup } from "../../runtime/militaryStats.js";
+import { militaryLookup, militaryReadinessOf } from "../../runtime/militaryStats.js";
 import PoliticalOverview from "./PoliticalOverview.jsx";
 import NationalTreasuryCard from "./NationalTreasuryCard.jsx";
 import { STATS_FINANCE_WIDGET, statsSectionLimit } from "../../runtime/statIndexDefinitions.js";
@@ -385,7 +385,10 @@ const CustomStatsSheet = ({ definition, sheet, hiddenKeys = [], displayCurrency,
     const widgets = definition.layout?.widgets.filter(widget => visibleKeys.has(widget.metricKey)||(widget.system==="assessmentHistory"&&own&&!shared&&!unseen.size)||(widget.system===STATS_FINANCE_WIDGET&&own&&!shared&&monetary));
     const powerVisible = sections.some(section => section.stats.some(stat =>
         stat.nativeMetric === "militaryPower" && (!definition.layout || widgets.some(widget => widget.metricKey === stat.key))));
-    const nativeMilitaryProfile = useMilitaryProfile(powerVisible ? world : null, target);
+    const readinessVisible = sections.some(section => section.stats.some(stat =>
+        stat.nativeMetric === "militaryReadiness" && (!definition.layout || widgets.some(widget => widget.metricKey === stat.key))));
+    const nativeMilitaryProfile = useMilitaryProfile(powerVisible || readinessVisible ? world : null, target, readinessVisible);
+    const nativeMilitaryReadiness = readinessVisible ? militaryReadinessOf(world, target) : null;
     // One expanded review in the section flow, outside fixed-size widgets.
     const [treasurySection,setTreasurySection]=useState(null);
     const treasuryScope=JSON.stringify([target,date,round]);
@@ -395,7 +398,7 @@ const CustomStatsSheet = ({ definition, sheet, hiddenKeys = [], displayCurrency,
     const treasuryDetails=section=>activeTreasurySection===section.key&&<NationalTreasuryCard target={target} own={own} shared={shared} inlineDetails onCloseDetails={closeTreasury}/>;
     const renderStat = (stat, widget = null, sectionKey) => {
         if(stat.kind==="composition")return <StatsWidgetReading key={stat.key} stat={stat} value={values[stat.key]} appearance={widget?.appearance??"donut"} options={widget?.options} denominator={resolveCompositionDenominator(stat,[...rows.values()],sheet)} displayCurrency={displayCurrency}/>;
-        const reading = stat.nativeMetric ? resolveNationalStatReading(stat, sheet, { intelligence: ratedIntelligence, militaryPower: nativeMilitaryProfile?.power ?? null }) : null;
+        const reading = stat.nativeMetric ? resolveNationalStatReading(stat, sheet, { intelligence: ratedIntelligence, militaryPower: nativeMilitaryProfile?.power ?? null, militaryReadiness: nativeMilitaryReadiness }) : null;
         if (stat.nativeMetric === "treasuryCash" && reading?.status === "context-required") return <NationalTreasuryCard key={stat.key} target={target} own={own} shared={shared} widget={stat} layoutWidget={Boolean(widget)} widgetOptions={widget?.options} onDetails={()=>openTreasury(sectionKey)} detailsOpen={Boolean(activeTreasurySection)} />;
         // Keep the existing live intelligence alias at its authored
         // position rather than injecting a second compulsory card.
@@ -506,7 +509,7 @@ const MilitaryBar = ({ value, mark, color }) => (
     </div>
 );
 
-const useMilitaryProfile = (world, country) => {
+const useMilitaryProfile = (world, country, includeReadiness = false) => {
     const profile = useMemo(() => {
         if (!world || !country) return null;
         return militaryProfile(world, country);
@@ -514,7 +517,8 @@ const useMilitaryProfile = (world, country) => {
     // A country with no people known, or figures never rated, is rated against the others now that it is looked at
     // (militaryRating.js): "if it is not pregenerated, it should just generate it whenever it is needed for the game
     // for a country" (the owner, 2026-10-16). Background AI, once a sitting.
-    const unrated = Boolean(profile) && (profile.power === null || (profile.counted && wantsRating(militaryLookup(world)(country))));
+    const unrated = Boolean(profile) && (profile.power === null || (profile.counted && wantsRating(militaryLookup(world)(country)))
+        || (includeReadiness && militaryReadinessOf(world, country) === null));
     useEffect(() => {
         if (unrated) void ensureMilitaryFigures([country], { reason: "its Military card" });
     }, [unrated, country]);
@@ -1190,7 +1194,7 @@ const advancedMetricGroupsFor = (indexRows = INDEX_ROWS, definition = null, disp
             key: section.key,
             label: section.label,
             icon: section.icon || "◆",
-            metrics: section.stats.filter(stat => !["treasuryCash", "intelligenceService", "militaryPower"].includes(stat.nativeMetric) && stat.kind!=="composition").map((stat) => ({
+            metrics: section.stats.filter(stat => !["treasuryCash", "intelligenceService", "militaryPower", "militaryReadiness"].includes(stat.nativeMetric) && stat.kind!=="composition").map((stat) => ({
                 key: stat.key,
                 stat,
                 label: stat.label,
@@ -1748,7 +1752,7 @@ const RankingSection = ({ world, definition, index, playerCode, targetCountry, o
     // not pregenerated, it should just generate it whenever it is needed for the game for a country" (the owner,
     // 2026-10-16). Nobody's sheet is assessed.
     const unrated = useMemo(() => {
-        if ((metric?.key !== "military" && metric?.stat?.nativeMetric !== "militaryPower") || !ranking) return [];
+        if ((metric?.key !== "military" && !["militaryPower", "militaryReadiness"].includes(metric?.stat?.nativeMetric)) || !ranking) return [];
         const ranked = new Set(ranking.rows.map((row) => row.key));
         const lookup = warSettingsOf(world ?? {}).mechanics.military ? militaryLookup(world ?? {}) : null;
         return countries.map((country) => country.key).filter((key) => !ranked.has(key) || (lookup !== null && wantsRating(lookup(key))));
