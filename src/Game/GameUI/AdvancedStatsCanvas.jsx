@@ -4,6 +4,7 @@ import { STATS_GRID_COLUMNS, MAX_STATS_GRID_ROWS, MAX_STATS_WIDGETS, defaultStat
 import { StatsWidgetGrid, StatsWidgetReading, statsWidgetGridStyle } from "./StatsWidgetGrid.jsx";
 import { uiString } from "../../runtime/translator.js";
 import { moveCanvasSection, moveCanvasLayer } from "./statsCanvasLayers.js";
+import { fitStatsCanvasScale } from "./statsCanvasViewport.js";
 import "./advancedStatsCanvas.css";
 
 const sampleValue = stat => {
@@ -63,7 +64,17 @@ export default function AdvancedStatsCanvas({sections,layout,onLayoutChange,onSe
     previousLayers.current=next;
   },[effective,sections,collapsed]);
   const scale=zoom==="fit"?fit:Number(zoom);
-  useEffect(()=>{const el=scroll.current;if(!el)return;const measure=()=>setFit(Math.max(.5,Math.min(1.5,(el.clientWidth-64)/width)));const observer=new ResizeObserver(measure);observer.observe(el);measure();return ()=>observer.disconnect();},[width]);
+  useLayoutEffect(()=>{
+    const el=scroll.current;if(!el)return;
+    const measure=()=>{
+      const style=getComputedStyle(el);
+      const paddingX=parseFloat(style.paddingLeft)+parseFloat(style.paddingRight);
+      const paddingY=parseFloat(style.paddingTop)+parseFloat(style.paddingBottom);
+      setFit(fitStatsCanvasScale(width,el.clientWidth-paddingX,el.clientHeight-paddingY));
+    };
+    const observer=new ResizeObserver(measure);observer.observe(el);measure();
+    return ()=>observer.disconnect();
+  },[width]);
   const metrics=new Map(sections.flatMap(s=>s.stats).map(r=>[r.key,r]));
   const widget=effective.widgets.find(w=>w.id===selected),metric=widget&&metrics.get(widget.metricKey);
   const editable=!readOnly&&!preview,canDrag=editable&&width>=520;

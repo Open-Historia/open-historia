@@ -53,7 +53,9 @@ test("Advanced Stats uses live drag previews, a single commit door and editable 
   assert.match(stats,/onPointerCancel=/);
   assert.match(stats,/stepStatsItem\(sections,item,direction\)/);
   assert.match(stats,/patchStatsMetric\(sections,key,patch\)/);
-  assert.match(stats,/onChange=\{e=>patch\("nativeMetric",e.target.value\|\|undefined\)\}/);
+  assert.match(stats,/patch\("nativeMetric",e.target.value\)/);
+  assert.match(stats,/patch\("nativeMetric",undefined\)/);
+  assert.match(stats,/spec.kind===row.kind/);
   assert.match(stats,/data-dragging=\{dragging\("metric",row.key\)\}/);
   assert.match(statsCss,/\.oh-ads-drag-ghost \{ position:fixed;.*pointer-events:none/);
   assert.doesNotMatch(stats,/saveScenario\(|uploadScenarioAsset\(|writeJson\(|localStorage/);

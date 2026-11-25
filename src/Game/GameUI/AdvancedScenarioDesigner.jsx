@@ -106,7 +106,7 @@ export default function AdvancedScenarioDesigner({ form, change, coverUrl, stats
   }}>
     <header className="oh-ad-top">
       <button ref={focus} className="oh-ad-back" type="button" disabled={busy} onClick={onReturn}><span aria-hidden="true">&#8592;</span> Scenario Editor</button>
-      <div className="oh-ad-brand"><span>Advanced Scenario Designer</span><small>{form.name}</small></div>
+      <div className="oh-ad-brand"><span>{uiString("Advanced Scenario Designer")}{page.key==="stats"&&<><span className="oh-ad-brand-separator" aria-hidden="true"> / </span><span className="oh-ad-brand-workspace">{uiString("National statistics")}</span></>}</span><small>{form.name}</small></div>
       <div className="oh-ad-top-actions"><span className="oh-ad-status">{dirty ? uiString("Unsaved changes") : uiString("No unsaved changes")}</span><button type="button" className="oh-ad-primary" disabled={busy || saveBlocked || Boolean(statsSaveIssue) || !dirty} onClick={onSave}>{busy ? uiString("Saving...") : uiString("Save")}</button></div>
     </header>
     <div className="oh-ad-body">

@@ -38,6 +38,8 @@ function TextField({label,value,update,maxLength,multiline=false,numeric=false,d
   return <label className="oh-ads-field"><span>{label}</span>{multiline?<textarea key={String(current)} {...common} rows={4}/>:<input key={String(current)} {...common} type={numeric?"number":"text"} min={minimum} max={maximum} step={numeric?"any":undefined} onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.blur();}}/>}</label>;
 }
 const Inspector=({selected,section,row,sections,editRow,editSection,remove,step,select,readOnly})=>{
+  const [connecting,setConnecting]=useState(false);
+  const compatible=row?Object.entries(NATIONAL_NATIVE_METRICS).filter(([,spec])=>spec.kind===row.kind):[];
   if(!selected||(!row&&!section))return <aside className="oh-ads-inspector oh-ad-card"><header><h2>Properties</h2></header><p>Select a statistic or section to edit its properties.</p></aside>;
   const patch=(name,value)=>row?editRow(row.key,{[name]:value}):editSection(section.key,{[name]:value});
   const field=(label,name,options={})=><TextField label={label} value={(row||section)[name]} update={v=>patch(name,v)} disabled={readOnly} {...options}/>;
@@ -51,9 +53,18 @@ const Inspector=({selected,section,row,sections,editRow,editSection,remove,step,
       <div className="oh-ads-two">{field(uiString("Icon"),"icon",{maxLength:8})}{row&&<label className="oh-ads-field"><span>Colour</span><input type="color" disabled={readOnly} value={row.color||"#94a3b8"} onChange={e=>patch("color",e.target.value)}/></label>}</div>
       {row&&<>
         <div className="oh-ads-subhead">How the value works</div>
-        <label className="oh-ads-field"><span>Type</span><select disabled={readOnly||native} value={row.kind} onChange={e=>patch("kind",e.target.value)}>{STAT_KINDS.map(k=><option key={k} value={k}>{uiString(k==="index"?"Index (0-100)":k==="percentage"?"Percentage":k==="currency"?"Currency/value":"Number")}</option>)}</select></label>
-        <label className="oh-ads-field"><span>Where does the value come from?</span><select disabled={readOnly} value={row.nativeMetric||""} onChange={e=>patch("nativeMetric",e.target.value||undefined)}><option value="">{uiString("Custom statistic")}</option>{Object.entries(NATIONAL_NATIVE_METRICS).filter(([,spec])=>spec.kind===row.kind).map(([id])=><option key={id} value={id}>{nativeName(id)}</option>)}</select></label>
-        <p className="oh-ads-help">{native?uiString("Uses the same reading as the built-in game system. Older saved values may need review."):uiString("The AI estimates and updates this statistic using your scenario guidance.")}</p>
+        <label className="oh-ads-field"><span>Type</span><select disabled={readOnly||native} value={row.kind} onChange={e=>{if(patch("kind",e.target.value))setConnecting(false);}}>{STAT_KINDS.map(k=><option key={k} value={k}>{uiString(k==="index"?"Index (0-100)":k==="percentage"?"Percentage":k==="currency"?"Currency/value":"Number")}</option>)}</select></label>
+        <fieldset className="oh-ads-source-choice">
+          <legend>{uiString("Where does the value come from?")}</legend>
+          <button type="button" aria-pressed={!native&&!connecting} disabled={readOnly} onClick={()=>{if(!native||patch("nativeMetric",undefined))setConnecting(false);}}>
+            <span className="oh-ads-choice-dot" aria-hidden="true"/><span><strong>{uiString("Custom statistic")}</strong><small>{uiString("The AI estimates and updates this statistic using your scenario guidance.")}</small></span>
+          </button>
+          <button type="button" aria-pressed={native||connecting} disabled={readOnly||!compatible.length} onClick={()=>setConnecting(true)}>
+            <span className="oh-ads-choice-dot" aria-hidden="true"/><span><strong>Connect to a game statistic</strong><small>{uiString("Display a built-in game reading, rather than a separate copy.")}</small></span>
+          </button>
+          {(native||connecting)&&<label className="oh-ads-field"><span>{uiString("Connections")}</span><select disabled={readOnly} value={row.nativeMetric||""} onChange={e=>{if(e.target.value&&patch("nativeMetric",e.target.value))setConnecting(false);}}><option value="" disabled>{uiString("Choose a statistic")}</option>{compatible.map(([id])=><option key={id} value={id}>{nativeName(id)}</option>)}</select></label>}
+          {native&&<p className="oh-ads-help">{uiString("Existing campaign values stay unchanged. Conflicting saved values may need review in-game.")}</p>}
+        </fieldset>
         {row.nativeMetric==="treasuryCash"&&<p className="oh-ads-help">Private government cash; the native ledger is its only source.</p>}
         {row.nativeMetric==="gdpGrowthMonthly"&&<p className="oh-ads-help">Effective monthly GDP growth is compounded from the same native annual rate.</p>}
         {row.nativeMetric==="annualPopulationGrowth"&&<p className="oh-ads-help">Annual net population growth, including migration.</p>}
@@ -63,7 +74,7 @@ const Inspector=({selected,section,row,sections,editRow,editSection,remove,step,
           <label className="oh-ads-check"><input type="checkbox" disabled={readOnly} checked={Boolean(row.compact)} onChange={e=>patch("compact",e.target.checked)}/>Compact K/M/B/T</label>
           {field(uiString("Minimum"),"minimum",{numeric:true,disabled:readOnly||native})}{field(uiString("Maximum"),"maximum",{numeric:true,disabled:readOnly||native})}
         </div></>}
-        {field(uiString("What it tracks / AI guidance"),"description",{multiline:true,maxLength:360})}
+        {field((native?uiString("Description"):uiString("Instructions for the AI")),"description",{multiline:true,maxLength:360})}
       </>}
       <details className="oh-ads-key"><summary>Advanced details</summary><span>Stable key</span><code data-no-translate>{(row||section).key}</code></details>
       {!readOnly&&<div className="oh-ads-inspector-actions">
@@ -174,23 +185,23 @@ export default function AdvancedStatsWorkspace({value,onChange,failed}) {
     onPointerCancel={event=>{if(session.current?.pointerId===event.pointerId)finish();}} onLostPointerCapture={event=>{if(session.current?.pointerId===event.pointerId)finish();}}
     onClickCapture={event=>{if(suppressClick.current){event.preventDefault();event.stopPropagation();}}}
     onKeyDownCapture={event=>{if(event.key==="Escape"&&session.current){event.preventDefault();event.stopPropagation();finish();}}}>
-    <section className="oh-ads-workbench-title"><div><h1>National statistics</h1><p>Design the dashboard and manage its underlying readings.</p></div><div className="oh-ads-count" data-no-translate>{custom&&<>{total}/{MAX_CUSTOM_STATS} <span>{uiString("statistics")}</span></>}</div></section>
-    <div className="oh-ads-toolbar">
+    <div className="oh-ads-toolbar oh-ads-modebar">
       <div className="oh-ad-tabs"><button type="button" disabled={!custom} aria-pressed={mode==="layout"} onClick={()=>{setMode("layout");setCreate(null);}}>Layout</button><button type="button" disabled={!custom} aria-pressed={mode==="metrics"} onClick={()=>setMode("metrics")}>Statistics</button><button type="button" disabled={!custom} aria-pressed={mode==="connections"} onClick={()=>{setMode("connections");setCreate(null);setChecked([]);}}>{uiString("Connections")}{suggestions.length>0&&<small className="oh-ads-tab-count" data-no-translate>{suggestions.length}</small>}</button></div>
-      <div className="oh-ads-toolbar-actions">{custom?<>{mode==="metrics"&&<button type="button" className="oh-ads-quiet" disabled={sections.length>=MAX_STAT_SECTIONS} onClick={()=>beginCreate("section")}>+ Add section</button>}<button type="button" className="oh-ads-quiet" onClick={()=>{if(window.confirm(uiString("Restore the built-in statistics? This replaces your custom definitions and widget layout in this draft. Existing campaign readings are not erased."))){setLastCustom(value);onChange(standardStats());setSelected(null);setCreate(null);setChecked([]);}}}>Restore built-in statistics</button></>:<button type="button" className="oh-ad-primary" onClick={()=>{onChange(lastCustom||customizeStats());setSelected(null);setMode("layout");}}>{lastCustom?uiString("Restore custom draft"):uiString("Edit custom statistics")}</button>}</div>
+      <div className="oh-ads-toolbar-actions">{custom?<><span className="oh-ads-count"><span data-no-translate>{total}/{MAX_CUSTOM_STATS}</span> {uiString("statistics")}</span>{mode==="metrics"&&<button type="button" className="oh-ads-quiet" disabled={sections.length>=MAX_STAT_SECTIONS} onClick={()=>beginCreate("section")}>+ Add section</button>}<details className="oh-ads-options"><summary aria-label={uiString("Options")} title={uiString("Options")}>&#8943;</summary><div className="oh-ads-options-menu"><button type="button" className="oh-ads-quiet" onClick={e=>{e.currentTarget.closest("details").open=false;if(window.confirm(uiString("Restore the built-in statistics? This replaces your custom definitions and widget layout in this draft. Existing campaign readings are not erased."))){setLastCustom(value);onChange(standardStats());setSelected(null);setCreate(null);setChecked([]);}}}>Restore built-in statistics</button></div></details></>:<button type="button" className="oh-ad-primary" onClick={()=>{onChange(lastCustom||customizeStats());setSelected(null);setMode("layout");}}>{lastCustom?uiString("Restore custom draft"):uiString("Edit custom statistics")}</button>}</div>
     </div>
     {!custom&&<div className="oh-ads-standard"><div><h2>Built-in dashboard</h2><p>This scenario uses OpenHistoria's built-in dashboard.</p><p>Choose Edit custom statistics to design your own.</p></div></div>}
     {error&&<div role="alert" className="oh-ad-error">{error}</div>}
     {custom&&mode==="connections"&&<div className="oh-ads-connections">
       <div className="oh-ads-connections-inner">
-        <header className="oh-ads-connections-head"><h2>Connect statistics to game systems</h2><p>Connect a statistic to a reading the game already tracks. Projects, events and the dashboard then share the same reading.</p></header>
-        <div className="oh-ads-connection-explainer">
-          <div><strong>Custom statistics</strong><p>{uiString("The AI estimates and updates this statistic using your scenario guidance.")}</p></div>
-          <div><strong>Connected statistics</strong><p>Display a built-in game reading, rather than a separate copy.</p></div>
+        <header className="oh-ads-connections-head"><h2>Connections</h2><p>Link your statistics to values the game already tracks.</p></header>
+        <div className="oh-ads-connection-example">
+          <small>{uiString("Example")}</small>
+          <div className="oh-ads-example-pair"><div><strong>GDP</strong><small>{uiString("Custom statistic")}</small></div><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="M10 13.5a4 4 0 0 0 5.7 0l4-4a4 4 0 0 0-5.7-5.7l-2 2M14 10.5a4 4 0 0 0-5.7 0l-4 4a4 4 0 0 0 5.7 5.7l2-2"/></svg><div><strong>GDP</strong><small>{uiString("Built-in game system")}</small></div></div>
+          <p>When GDP changes in the game, your dashboard shows that change automatically.</p>
         </div>
         {editingAllowed&&<section className="oh-ads-connection-section">
-          <div className="oh-ads-connection-head"><div><h3>{uiString("Suggested connections")} <small data-no-translate>{suggestions.length}</small></h3><p>Check the meaning and units before connecting. Suggestions are not automatic changes.</p></div>{suggestions.length>0&&<button type="button" className="oh-ads-quiet" onClick={()=>setChecked(checked.length===suggestions.length?[]:suggestions.map(s=>s.key))}>{checked.length===suggestions.length?uiString("Clear selection"):uiString("Select all")}</button>}</div>
-          {suggestions.length===0?<p className="oh-ads-help">No suggested connections remain. You can still choose a compatible game reading in a statistic's properties.</p>:<div className="oh-ads-connection-list">
+          <div className="oh-ads-connection-head"><div><h3>{uiString("Suggested connections")} <small data-no-translate>{suggestions.length}</small></h3>{suggestions.length>0&&<p>Check the meaning and units before connecting. Suggestions are not automatic changes.</p>}</div>{suggestions.length>0&&<button type="button" className="oh-ads-quiet" onClick={()=>setChecked(checked.length===suggestions.length?[]:suggestions.map(s=>s.key))}>{checked.length===suggestions.length?uiString("Clear selection"):uiString("Select all")}</button>}</div>
+          {suggestions.length===0?<div className="oh-ads-connection-empty"><strong>No additional suggestions</strong><p>Connect other statistics from their properties.</p></div>:<div className="oh-ads-connection-list">
             {suggestions.map(s=><label key={s.key} className="oh-ads-connection-row" data-checked={checked.includes(s.key)||undefined}><input type="checkbox" checked={checked.includes(s.key)} onChange={e=>setChecked(old=>e.target.checked?[...old,s.key]:old.filter(key=>key!==s.key))}/><div><strong>{s.label}</strong><small>{uiString("Custom statistic")}</small></div><span className="oh-ads-connect-arrow" aria-hidden="true">&#8594;</span><div><strong>{nativeName(s.nativeMetric)}</strong><small>{uiString("Built-in game system")}</small></div></label>)}
           </div>}
           {suggestions.length>0&&<div className="oh-ads-connection-footer"><p>Existing campaign values stay unchanged. Conflicting saved values may need review in-game.</p><button type="button" className="oh-ad-primary" disabled={!checked.length} onClick={()=>{if(commit(()=>applyStatsBindingSuggestions(sections,checked)))setChecked([]);}}>{uiString("Connect selected")} <span data-no-translate>{checked.length}</span></button></div>}
@@ -233,7 +244,7 @@ export default function AdvancedStatsWorkspace({value,onChange,failed}) {
       </section>
       <Inspector key={selected ? selected.type + ":" + selected.key : "none"} selected={selected} section={activeSection} row={activeRow} sections={sections} editRow={editRow} editSection={editSection} remove={remove} step={step} select={setSelected} readOnly={!editingAllowed}/>
     </div>:null}
-    <div className="oh-ads-bottom"><span>Metric definitions and widget placement are saved with the scenario.</span><span role="status" aria-live="polite">{notice}</span></div>
+    <span className="oh-ads-announcement" role="status" aria-live="polite">{notice}</span>
     {dragPreview&&<div className="oh-ads-drag-ghost" style={{left:dragPreview.x+14,top:dragPreview.y+14}} data-valid={dragPreview.valid}><span aria-hidden="true">&#8942;&#8942;</span><strong>{dragPreview.label}</strong><small>{dragPreview.valid?uiString("Move"):uiString("Cannot drop here")}</small></div>}
   </div>;
 }

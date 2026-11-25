@@ -124,3 +124,34 @@
 .oh-ads-standard { flex:1; min-height:0; display:grid; place-items:center; border-top:1px solid var(--oh-grey-border); text-align:center; padding:2rem; }
 .oh-ads-standard>div { max-width:400px; }
 .oh-ads-standard p { color:var(--oh-grey-muted); line-height:1.6; }
+
+/* One compact mode bar; editing controls belong to their contextual docks. */
+.oh-ads-toolbar.oh-ads-modebar { min-height:44px; padding:0 1rem; align-items:stretch; flex-shrink:0; gap:.75rem; }
+.oh-ads-modebar .oh-ad-tabs { align-items:stretch; gap:.35rem; }
+.oh-ads-modebar .oh-ad-tabs button { border:0; border-bottom:2px solid transparent; border-radius:0; background:transparent; padding:.7rem .9rem; font-size:.82rem; font-weight:700; text-transform:uppercase; letter-spacing:.035em; color:var(--oh-grey-muted); }
+.oh-ads-modebar .oh-ad-tabs button[aria-pressed=true] { color:var(--oh-ui-accent); border-bottom-color:var(--oh-ui-accent); background:transparent; }
+.oh-ads-modebar .oh-ad-tabs button:hover:not(:disabled) { background:var(--oh-ui-hover,var(--oh-grey-surface)); }
+.oh-ads-modebar .oh-ads-toolbar-actions { align-items:center; gap:.8rem; }
+.oh-ads-options { position:relative; }
+.oh-ads-options summary { display:grid; place-items:center; cursor:pointer; width:30px; height:30px; border-radius:4px; font-size:1.3rem; list-style:none; }
+.oh-ads-options summary::-webkit-details-marker { display:none; }
+.oh-ads-options summary:hover,.oh-ads-options[open] summary { background:var(--oh-ui-active); }
+.oh-ads-options-menu { position:absolute; z-index:10; right:0; top:calc(100% + 4px); padding:.4rem; border:1px solid var(--oh-grey-border); border-radius:6px; background:var(--oh-grey-surface); box-shadow:0 6px 20px rgba(0,0,0,.25); white-space:nowrap; }
+.oh-ads-source-choice { display:grid; gap:.45rem; min-width:0; margin:0; padding:0; border:0; }
+.oh-ads-source-choice legend { font-size:.73rem; color:var(--oh-grey-muted); margin-bottom:.5rem; }
+.oh-ads-source-choice>button { display:flex; gap:.55rem; align-items:flex-start; text-align:left; background:var(--oh-grey-bg); border:1px solid var(--oh-grey-border); border-radius:5px; padding:.65rem; }
+.oh-ads-source-choice>button[aria-pressed=true] { border-color:var(--oh-ui-accent); background:var(--oh-ui-active); }
+.oh-ads-choice-dot { width:12px; height:12px; flex:0 0 12px; border:1px solid var(--oh-grey-muted); border-radius:50%; margin-top:.15rem; }
+.oh-ads-source-choice>button[aria-pressed=true] .oh-ads-choice-dot { border:3px solid var(--oh-ui-accent); }
+.oh-ads-source-choice strong { display:block; font-size:.77rem; }
+.oh-ads-source-choice small { display:block; margin-top:.25rem; color:var(--oh-grey-muted); font-size:.69rem; line-height:1.4; }
+.oh-ads-source-choice .oh-ads-help { margin:0; }
+.oh-ads-connection-example { background:var(--oh-grey-surface); border:1px solid var(--oh-grey-border); padding:1.1rem; border-radius:6px; }
+.oh-ads-connection-example small { display:block; color:var(--oh-grey-muted); font-size:.72rem; }
+.oh-ads-example-pair { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); gap:1.2rem; align-items:center; margin:.7rem 0; max-width:640px; }
+.oh-ads-example-pair>div { background:var(--oh-grey-bg); border:1px solid var(--oh-grey-border); border-radius:5px; padding:.8rem; }
+.oh-ads-example-pair svg { color:var(--oh-ui-accent); }
+.oh-ads-connection-empty { padding:1rem 0; }
+.oh-ads-announcement { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+.oh-ad-brand-separator,.oh-ad-brand-workspace { font-weight:500; color:var(--oh-grey-muted); }
+@media(max-width:650px){.oh-ads-toolbar.oh-ads-modebar{flex-wrap:wrap;padding:0 .5rem}.oh-ads-modebar .oh-ad-tabs button{padding:.65rem .4rem;font-size:.72rem}.oh-ads-modebar .oh-ads-toolbar-actions{padding-bottom:.4rem}.oh-ad-brand-workspace{font-size:.88em}.oh-ads-example-pair{gap:.4rem}}

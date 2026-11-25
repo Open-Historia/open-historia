@@ -20153,5 +20153,15 @@
  "Connect selected",
  "Already connected",
  "View statistic",
- "No statistics connected yet."
+ "No statistics connected yet.",
+ "Connect to a game statistic",
+ "Choose a statistic",
+ "Instructions for the AI",
+ "Options",
+ "Link your statistics to values the game already tracks.",
+ "Example",
+ "GDP",
+ "When GDP changes in the game, your dashboard shows that change automatically.",
+ "No additional suggestions",
+ "Connect other statistics from their properties."
 ]
