@@ -12,7 +12,7 @@ const place = name => [{kind:"country",name}];
 test("Jan 15 regression: valid IDs with unrelated declared scope cannot contaminate storyline or puppet provenance",()=>{
  const candidate = {
   events:[
-   {date:"2026-01-02",title:"Administrative control",places:[{kind:"city",name:"Daugavpils"}]},
+   {date:"2026-01-02",title:"Administrative control",concerns:[names[1]],places:[{kind:"city",name:"Daugavpils"}]},
    {date:"2026-01-02",title:"Yemen referendum",places:place(names[2]),storylineIds:["secession"]},
    {date:"2026-01-13",title:"Syrian offensive",combatants:[names[3]],places:place(names[3])},
    {date:"2026-01-09",title:"Iranian crackdown",places:place(names[4])},
@@ -32,7 +32,7 @@ test("Jan 15 regression: valid IDs with unrelated declared scope cannot contamin
  normalizeWorldStorylineEventLinks(candidate);
  assert.deepEqual(candidate.storylineUpdates[0].eventIndexes,[0]);
 });
-test("scope evidence is positive, cross-border links survive, unknown/city-only scope is not guessed, and baseline rows stay baseline",()=>{
+test("scope evidence is positive, cross-border links survive, ambiguous scope is withheld, and baseline rows stay baseline",()=>{
  const candidate = {
   events:[
    {id:"foreign",places:place(names[4]),concerns:[names[5]]},
@@ -50,15 +50,27 @@ test("scope evidence is positive, cross-border links survive, unknown/city-only 
   ],
  };
  const notes=screenBoundLedgerProvenance(candidate,world);
- assert.deepEqual(notes.map(n=>n.recordId),["bad","linked"]);
- assert.deepEqual(candidate.storylineUpdates.map(r=>r.id),["secession"]);
- assert.deepEqual(candidate.storylineUpdates[0].eventIds,["city","unknown"]);
+ assert.deepEqual(notes.map(n=>n.recordId),["secession","secession","bad","linked"]);
+ assert.deepEqual(candidate.storylineUpdates,[]);
  assert.deepEqual(candidate.puppetUpdates.map(r=>r.eventIds),[["foreign"],[]]);
+});
+test("raw explicit country places work before map resolution; cities do not imply sovereignty",()=>{
+ const candidate={events:[{id:"raw",places:["country: Republic of Latgale"]},{id:"city",places:["city: Daugavpils, Republic of Latgale"]}],storylineUpdates:[{id:"secession",eventIds:["raw","city"]}]};
+ const notes=screenBoundLedgerProvenance(candidate,world);
+ assert.deepEqual(notes.map(n=>n.eventId),["city"]);
+ assert.deepEqual(candidate.storylineUpdates[0].eventIds,["raw"]);
+});
+test("exact native scripted install preserves authored authority but not other rows",()=>{
+ const req={type:"install_puppet",beatId:"b",key:"p",eventId:"e",date:"2026-01-02",a:names[6],b:names[5],kind:"client",loyalty:60,secrecy:"open"};
+ const row={id:"scripted-puppet:b:p",op:"install",overlord:req.a,puppet:req.b,kind:req.kind,loyalty:req.loyalty,secrecy:req.secrecy,eventIds:["e"]};
+ const candidate={events:[{id:"e",date:req.date,places:place(names[4])}],puppetUpdates:[row,{...row,id:"generated"},{...row,loyalty:61}]};
+ assert.equal(screenBoundLedgerProvenance(candidate,world,{authoredNativeOutcomes:[req]}).length,2);
+ assert.deepEqual(candidate.puppetUpdates,[row]);
 });
 test("skip performs scope check after native event changes and before ledger validation/authority",()=>{
  const source=readFileSync(new URL("./gameplay.js",import.meta.url),"utf8");
  const start=source.indexOf("const politicalClaimContext = preparePoliticalClaimContext(candidate)");
- const guard=source.indexOf("screenBoundLedgerProvenance(candidate, ledgerWorld)",start);
+ const guard=source.indexOf("screenBoundLedgerProvenance(candidate, ledgerWorld,",start);
  assert.ok(start>=0 && guard>source.indexOf("if (worldChangeError) return worldChangeError;",start));
  assert.ok(guard<source.indexOf("const ledgerError = validateSegmentLedgers(candidate",start));
 });

@@ -110,3 +110,32 @@ test("what is put into an event's impacts is what a skip's impacts take, the fol
   const jump = getGameplayTool("jumpForward");
   assert.deepEqual([...EVENT_IMPACT_KEYS].sort(), [...new Set([...impacts(jump), ...impacts(foldJumpTool(jump))])].sort());
 });
+
+test("native local claims and causal rows cannot point at a different event by counting",()=>{
+ const a=answer([
+  {date:"2026-01-09",title:"Iran",description:"Iran",places:["country: Iran"]},
+  {date:"2026-01-08",title:"Venezuela",description:"Venezuela",concerns:["Venezuela","United States"],politicalClaims:"Venezuela~leadership",puppetUpdates:"install~United States~Venezuela~client~60~open~1~Client"},
+  {date:"2026-01-02",title:"Latgale",description:"Latgale",concerns:["Latgale"],storylineUpdates:"secession~active~65~50~2026-01-01~unrest~Secession~Latgale~1~Control"},
+ ]);
+ const {payload}=reshelveJumpAnswer(a);
+ assert.equal(payload.politicalClaims,"2~Venezuela~leadership");
+ assert.equal(payload.puppetUpdates.split("~")[6],"2");
+ assert.equal(payload.storylineUpdates.split("~")[8],"3");
+ assert.equal(validateGameplayPayload("jumpForward",payload).valid,true);
+ assert.equal(reshelveJumpAnswer(payload).moved.length,0);
+ assert.ok(!Object.hasOwn(payload.events[1],"politicalClaims"));
+ assert.ok(!Object.hasOwn(payload.events[1],"puppetUpdates"));
+ const tool=getGameplayTool("jumpForward").schema;
+ for(const key of ["politicalClaims","puppetUpdates","storylineUpdates"])assert.equal(tool.properties.events.items.properties[key].type,"string");
+ assert.equal(tool.properties.puppetUpdates,undefined);
+ assert.equal(tool.properties.politicalClaims,undefined);
+});
+test("event-local objects use enclosing event even if provider supplied conflicting ids",()=>{
+ const {payload}=reshelveJumpAnswer(answer([
+  {id:"e1",date:"2026-01-02",title:"First",description:"First"},
+  {id:"e2",date:"2026-01-03",title:"Second",description:"Second",puppetUpdates:{op:"install",overlord:"A",puppet:"B",eventIds:["e1"],eventIndexes:[0]},politicalClaims:""},
+ ]));
+ assert.deepEqual(payload.puppetUpdates[0].eventIds,["e2"]);
+ assert.equal(payload.puppetUpdates[0].eventIndexes,undefined);
+ assert.equal(payload.events[1].politicalClaims,undefined);
+});

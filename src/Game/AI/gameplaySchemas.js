@@ -1610,13 +1610,24 @@ const JUMP_FORWARD_LEAN_SCHEMA = (() => {
     [SEAT_ADVICE_FIELD]: _seatAdvice,
     [SOCIAL_POSTS_FIELD]: _socialPosts,
     [POLL_RESULTS_FIELD]: _pollResults,
+    puppetUpdates: _puppetUpdates,
+    politicalClaims: _politicalClaims,
     ...properties
   } = JUMP_FORWARD_SCHEMA.properties;
   return {
     ...JUMP_FORWARD_SCHEMA,
     properties: {
       ...properties,
-      events: { ...properties.events, items: leanJumpEventSchema },
+      events: { ...properties.events, items: {
+        ...leanJumpEventSchema,
+        properties: {
+          ...leanJumpEventSchema.properties,
+          politicalClaims: { type: "string", description: "Claims." },
+          puppetUpdates: { type: "string", description: "Client state." },
+          storylineUpdates: { type: "string", description: "Storylines." },
+        },
+      } },
+      storylineUpdates: { type: "string", description: "Quiet only." },
       [SOCIAL_POSTS_FIELD]: SOCIAL_POSTS_SENT_SCHEMA,
     },
   };

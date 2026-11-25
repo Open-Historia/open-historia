@@ -3166,9 +3166,9 @@ export const buildWorldInitiativeContext = (
     diplomaticAttention.text,
     "",
     "[Storyline Records]",
-    "storylineUpdates is ONE string: one record per line, at most 16, fields separated by ~ (never inside a field):",
+    "Put storylineUpdates on the event that moves the process, one record per line, at most 16 in the answer, fields separated by ~ (never inside a field):",
     "id~status~pressure~momentum~startedDate~kind~title~participantsCSV~eventNumbersCSV~state",
-    `status is active, dormant or resolved. kind is one of ${STORYLINE_KIND_LIST_TEXT}. pressure (how much is at stake) and momentum (how fast it is changing) run 0-100. startedDate is YYYY-MM-DD for a new storyline; an existing one may leave kind, title and participants blank; eventNumbersCSV names the events that move it; state says what is true on the stop date. Open a new storyline when an event starts something that will run over several turns — a crisis, an insurgency, a standoff, a war — never for a one-off announcement, and never for an effort on the Projects board.`,
+    `status is active, dormant or resolved. kind is one of ${STORYLINE_KIND_LIST_TEXT}. pressure (how much is at stake) and momentum (how fast it is changing) run 0-100. startedDate is YYYY-MM-DD for a new storyline; an existing one may leave kind, title and participants blank; Leave eventNumbersCSV empty; native code binds the enclosing event. One update per storyline ID on the latest causal event. Quiet updates with no causal event may go at answer level, also with a blank event slot. State says what is true on the stop date. Open a new storyline when an event starts something that will run over several turns — a crisis, an insurgency, a standoff, a war — never for a one-off announcement, and never for an effort on the Projects board.`,
     `An active war or high-pressure storyline with no visible development for ${STAGNATION_BACKSTOP_DAYS} days may not stand still: it must ${describeAntiStasisObjectiveRule()}.`,
   ].join("\n");
 

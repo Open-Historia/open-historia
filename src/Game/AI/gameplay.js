@@ -818,8 +818,8 @@ ${rulesAbove ? `A war is opened, joined, left, halted or ended as ${WAR_LEDGER_R
 const DIPLOMATIC_LEDGER_RULES_HEADING = "[How Relations and Agreements Are Recorded]";
 const diplomaticLedgerRules = (playerName) => `A relation is the lasting political climate between two polities — friendly, cordial, neutral, cautious, strained, hostile or rival. It is a strong prior for how they deal with each other, never a veto: a friendly government can refuse a dangerous demand and a hostile one can cooperate under necessity. Formal agreements, warmth and war are separate facts. Other powers make their own diplomacy with each other, without waiting for ${playerName}, and it goes on the timeline as events.
 relationUpdates is one string, one record per line: A~B~score~status~eventNumbersCSV~summary — the new absolute score from -100 to 100, status blank to derive it from the score — only when an event changes the climate, never because time passed. agreementUpdates is one string, one record per line: agreementId~op~type~partiesCSV~eventNumbersCSV~title~terms~effects, where op is start, update, suspend, resume, end, expire or break (a party breaks it: partiesCSV names that party), effects the agreement's effects as JSON on a start line, and type is alliance, mutual_defense, guarantee, non_aggression, friendship_consultation, trade_economic, military_cooperation, military_access, neutrality, peace_settlement or other; give it a stable id (franco-russian-alliance-1894) and reuse it; only start needs the type, parties, title and effects. ${AGREEMENT_EFFECTS_FORMAT} Every record needs an event that causes it, named by its number in this answer's events (1 for the first) in eventNumbersCSV: never a date or an id there.
-puppetUpdates is one string, one record per line: op~overlord~puppet~kind~loyalty~secrecy~eventNumbersCSV~note, for one polity directing another's will while it stays a separate country with its own land. op is install, reclassify (a new kind), loyalty (move the score), reveal (covert becomes open, for good), release, annex, revolt (thrown off) or suppress (a rising crushed; loyalty forced up, the overlord's reputation down). kind is protectorate (surrenders foreign policy), satellite (formal sovereignty, no real independence) or client (a bought or installed government) — which powers the overlord holds, not how tightly; loyalty is 0-100; secrecy is open or covert; only install needs kind, loyalty and secrecy. A polity has one overlord at most, and a puppet holds no puppets of its own. A puppet is a separate country with its own interests: it may refuse its overlord, loyalty says how likely that is, and a puppet whose loyalty has collapsed may rise (revolt) or be crushed (suppress) — unrest an overlord with an agent inside it or a strong service would see coming. The engine already charges an overlord's reputation for annexing its own puppet and a puppet's loyalty for refusing a demand in a chat; do not charge either again. A covert puppet acts as a fully independent country toward everyone outside the arrangement.
-Any event that makes one polity the puppet, vassal, protectorate, satellite, client state or tributary of another — by treaty, surrender terms, an installed government, a forced submission, or the player's own order succeeding — gets the matching install line in puppetUpdates, with that event's number; a polity founded in the same event as someone's puppet is installed there too. An event that frees, annexes or sees a puppet throw off its overlord gets a release, annex or revolt line the same way. These lines, like every relation, agreement and war record, are the answer's own, beside its events: never inside an event or its impacts. Without the line the story says it and the world never records it: the overlord has no puppet.
+Each causal event's puppetUpdates is one string, one record per line: op~overlord~puppet~kind~loyalty~secrecy~eventNumbersCSV~note, for one polity directing another's will while it stays a separate country with its own land. op is install, reclassify (a new kind), loyalty (move the score), reveal (covert becomes open, for good), release, annex, revolt (thrown off) or suppress (a rising crushed; loyalty forced up, the overlord's reputation down). kind is protectorate (surrenders foreign policy), satellite (formal sovereignty, no real independence) or client (a bought or installed government) — which powers the overlord holds, not how tightly; loyalty is 0-100; secrecy is open or covert; only install needs kind, loyalty and secrecy. A polity has one overlord at most, and a puppet holds no puppets of its own. A puppet is a separate country with its own interests: it may refuse its overlord, loyalty says how likely that is, and a puppet whose loyalty has collapsed may rise (revolt) or be crushed (suppress) — unrest an overlord with an agent inside it or a strong service would see coming. The engine already charges an overlord's reputation for annexing its own puppet and a puppet's loyalty for refusing a demand in a chat; do not charge either again. A covert puppet acts as a fully independent country toward everyone outside the arrangement.
+Any event that makes one polity the puppet, vassal, protectorate, satellite, client state or tributary of another — by treaty, surrender terms, an installed government, a forced submission, or the player's own order succeeding — gets the matching install line in that event's puppetUpdates, with the event-number slot empty; a polity founded in the same event as someone's puppet is installed there too. An event that frees, annexes or sees a puppet throw off its overlord gets a release, annex or revolt line the same way. These puppet lines belong directly on the causal event, not in impacts or beside the events. Leave the event-number slot empty; native code binds it. Without the line the story says it and the world never records it: the overlord has no puppet.
 A deal both sides accepted in a chat is an agreement from the moment it is made: an agreementUpdates start records it, naming by number the event that reports it, unless the ledger above already has it, with the terms written out in full — what each side does and by when. Chats fade from view after a while; the ledger does not, so a deal left out of it is forgotten.
 The terms of an active agreement are commitments. One that promises something still to happen (a hand-over or annexation, a withdrawal, a payment, a delivery, a vote, a meeting) happens when it falls due, in an event whose impacts carry the operations that make it real (an impacts.regionTransfers entry for land, an impacts.unitOps move for troops), or an event says why it did not and the agreement is suspended or ended with a record. Never let a due term pass in silence. Once every term is carried out, an update records it in the terms.
 Empty strings when nothing changes.`;
@@ -1792,10 +1792,10 @@ const JUMP_LEVERS = [
   "[Levers]",
   // Said where each change goes because models put them anywhere else (2026-11-03: Gemma, beam and an unheld
   // Gemini wrote client states, wars and relations into an event's impacts, and the check cut them out).
-  "Every change to the map, the units, the structures, a country or its politics rides in an event's impacts object, and no event's text may claim a change its impacts do not make. Wars, relations, agreements, client states and storylines are not impacts: they are the answer's own lines (warUpdates, relationUpdates, agreementUpdates, puppetUpdates, storylineUpdates), beside the events and never inside an event, each naming its events by number (1 for the first). The output function describes each field; these need a word more, and every one of them is a list in an event's impacts:",
+  "Every change to the map, the units, the structures, a country or its politics rides in an event's impacts object, and no event's text may claim a change its impacts do not make. Wars, relations and agreements use the answer's own lines by event number. Client-state and storyline records belong directly on their causal event (puppetUpdates, storylineUpdates), outside impacts, with the event-number slot empty. Name the affected polities in concerns. Quiet storyline updates may be written at answer level with no event numbers. The output function describes each field; these need a word more, and every one of them is a list in an event's impacts:",
   "• polityChanges: after a rename the country IS the new name everywhere, so address the change to its current name, never the new one; stats carry only the fields that changed, tags the complete new list. A government overthrown across the whole country (a coup, a revolution or a movement that takes power, a new republic or regime proclaimed in its place) leaves the same country under a new regime: rename it to the name the event gives and replace its government, never create a second country beside it that holds no land. A country founded with land gets that land in the same event, as transfer or control entries to it; one that replaces another country outright takes all of it, with dissolve for the old one. A better intelligence service is built over time: open it as a project, never as an instant rating.",
   "• politicalActorOps {\"op\":\"<operation>\",\"polityKey\":\"<current full name; the new one if this event also renames it>\",\"argsJson\":\"<one JSON object, as a string>\"}: set-government, replace-leader, form-coalition / leave-coalition, create / update / set-party-*, create / update / set-power-bloc-*, set-political-system, set-strategy, set-traits, set-perceptions / remove-perception. Never guess the decoded argsJson shape: use the one given for the op below. Every change of government, leader or party carries these ops, or it changes only the story; stats.leader and stats.government never carry it.",
-  "• Always return politicalClaims: transient validation only, never world state. One line per event that COMPLETES a national Political World structural change: eventNumber~polity~effectsCSV. Effects: election (final national result), government, coalition, leadership, system, parties (founding/split/merger/reorganization). Use the same polityKey as that event's politicalActorOps (new key after a same-event rename). No line for campaigns, policy, subnational politics, references or later consequences. Empty string when none. Claims never replace politicalActorOps.",
+  "• On an event that COMPLETES a national Political World structural change, write politicalClaims directly on that event: transient validation only, never world state. One line per polity: polity~effectsCSV (no event number). Effects: election (final national result), government, coalition, leadership, system, parties (founding/split/merger/reorganization). Use the same polityKey as that event's politicalActorOps (new key after a same-event rename). No line for campaigns, policy, subnational politics, references or later consequences. Empty string when none. Claims never replace politicalActorOps.",
   POLITICAL_ACTOR_GENERATED_ARG_GUIDANCE,
   `When an election or a new government is the first settled politics of a young polity, set up its parties, governing force, system, goals and traits in the same event; while results are still being counted, narrate the count, not a result. Traits use only these keys: ${POLITICAL_TRAIT_KEYS.join(", ")}. Never use set-political-pressures or set-behavioral-disposition.`,
   "• institutionLifecycleOps: found, invite, apply, respond, withdraw, expel, suspend, reinstate or dissolve, each naming its actorPolity by exact current name; an existing institution by its exact institutionId, and respond with the pending caseId. Governments join, refuse or leave by their own interests and politics, never because relations are friendly, and never for the human player's own membership. An invitation or application is not membership: the institution's own rules decide it. A government that is already an observer, candidate, participant or associate may be invited to, or apply for, a higher status in the same institution; one that holds that status already, a full member and a suspended member may not.",
@@ -4580,7 +4580,8 @@ const runJsonTask = async (taskKey, {
       const WHOLE_ANSWER = contractKeys.length + 1;
       const contractFit = (value) => {
         const unwrapped = unwrapMimickedToolCall(value, tool?.name);
-        const shaped = scopedAssessment ? unwrapped : normalizeGameplayPayload(taskKey, unwrapped);
+        let shaped = scopedAssessment ? unwrapped : normalizeGameplayPayload(taskKey, unwrapped);
+        if (JUMP_TASK_KEYS.has(taskKey)) shaped = reshelveJumpAnswer(shaped).payload;
         if (!shaped || typeof shaped !== "object" || Array.isArray(shaped)) return 0;
         const held = contractKeys.filter((key) => shaped[key] !== undefined).length;
         if (!held) return 0;
@@ -11956,7 +11957,7 @@ const runWorldBreadthRepair = async ({
     `EVENT WRITING: each event is a headline and the story under it. The title says in one sentence what happened; the description tells how it happened — who acted, what they did and in what order, where, with what, and what came of it — never the headline again in more words.
 
 ` +
-    `OUTPUT CONTRACT: call the normal jump-result tool once. stopDate=${targetDate}. clearActions=false. diplomaticOutreach must be empty. warUpdates, relationUpdates and agreementUpdates must be empty strings. Return at most ${maxEvents} visible event(s), but there is NO minimum and no preferred exact count. Search all supplied lanes first, then return every independently worthwhile, date-valid outcome you found up to the ceiling. storylineUpdates may contain only NEW storyline ids created by a returned event, never an existing storyline.\n`;
+    `OUTPUT CONTRACT: call the normal jump-result tool once. stopDate=${targetDate}. clearActions=false. diplomaticOutreach must be empty. warUpdates, relationUpdates and agreementUpdates must be empty strings. Return at most ${maxEvents} visible event(s), but there is NO minimum and no preferred exact count. Search all supplied lanes first, then return every independently worthwhile, date-valid outcome you found up to the ceiling. Put storylineUpdates directly on the event that opens a NEW storyline; use the usual line format with the event-number slot empty. Never update an existing storyline or use puppetUpdates.\n`;
 
   try {
     const game = normalizeGameData(bundle?.game || {});
@@ -12023,7 +12024,7 @@ const runWorldBreadthRepair = async ({
     });
 
     const rawText = typeof response === "string" ? response : normalizeString(response?.rawText);
-    const parsed = response?.toolInput ?? extractJsonPayload(rawText);
+    const parsed = reshelveJumpAnswer(normalizeGameplayPayload("jumpForward", response?.toolInput ?? extractJsonPayload(rawText))).payload;
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       throw new Error("breadth repair response did not contain a structured jump payload");
     }
@@ -12036,6 +12037,9 @@ const runWorldBreadthRepair = async ({
     const schemaValidation = validateGameplayPayload("jumpForward", parsed);
     if (!schemaValidation.valid) throw new Error(schemaValidation.error);
 
+    // Bind all generated references before the supplemental event list moves.
+    const repairClaims = preparePoliticalClaimContext(parsed);
+    pinLedgersToEvents(parsed);
     if (sortTimelineEventsChronologically(parsed)) {
       console.info(
         `[OH timeline order R3.6] sorted ${normalizeArray(parsed?.events).length} breadth candidate(s) chronologically without a retry.`,
@@ -12050,9 +12054,10 @@ const runWorldBreadthRepair = async ({
     if (
       normalizeArray(parsed.warUpdates).length ||
       normalizeArray(parsed.relationUpdates).length ||
-      normalizeArray(parsed.agreementUpdates).length
+      normalizeArray(parsed.agreementUpdates).length ||
+      normalizeArray(parsed.puppetUpdates).length
     ) {
-      throw new Error("breadth repair attempted to mutate war/relation/agreement ledgers");
+      throw new Error("breadth repair attempted to mutate war/relation/agreement/puppet ledgers");
     }
 
     const existingStorylineIds = new Set(
@@ -12066,10 +12071,12 @@ const runWorldBreadthRepair = async ({
         throw new Error(`breadth repair attempted to update existing storyline ${id}`);
       }
     }
-    // A new storyline here must name the event that opens it, by its number:
+    // A new storyline here must name the event that opens it:
     // one that names none is left out, and the events stand. It used to be
     // tied to whichever event its words matched best (bindNewStorylineEvents),
     // in English only, and the whole search was thrown away when none did.
+    screenBoundLedgerProvenance(parsed, bundle?.world);
+    normalizeWorldStorylineEventLinks(parsed);
     const decodedStorylines = decodeWorldStorylineUpdates(parsed.storylineUpdates)
       .filter((update) => normalizeArray(update?.eventIndexes).length > 0);
     parsed.storylineUpdates = decodedStorylines;
@@ -12108,9 +12115,11 @@ const runWorldBreadthRepair = async ({
     const worldChangeError = await validateGeneratedWorldChanges(
       parsed,
       bundle?.world,
-      { strictTransfers: false, playerCountry: bundle?.game?.country || "", loadProjectStatDefinition: loadStatSheetDefinition },
+      { strictTransfers: false, playerCountry: bundle?.game?.country || "", loadProjectStatDefinition: loadStatSheetDefinition, politicalClaimContext: repairClaims },
     );
     if (worldChangeError) throw new Error(worldChangeError);
+    clearPoliticalClaimBindings(parsed);
+    delete parsed.politicalClaims;
 
     return {
       events: repairEvents,
@@ -18580,8 +18589,8 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
           // Pinned IDs are addresses, not evidence of a causal relationship.
           // Refuse explicitly disjoint scope before a ledger can grant authority
           // or become the source of a persisted storyline/diplomatic record.
-          for (const issue of screenBoundLedgerProvenance(candidate, ledgerWorld)) {
-            noteReceipt(draft, "dropped", `${issue.field} record ${issue.recordId}: citation to "${issue.title}" refused; its declared polity scope (${issue.declared.join(", ")}) does not overlap the record's participants (${issue.expected.join(", ")}). The event itself stands.`);
+          for (const issue of screenBoundLedgerProvenance(candidate, ledgerWorld, { authoredNativeOutcomes: boundNativeOutcomes })) {
+            noteReceipt(draft, "dropped", `${issue.field} record ${issue.recordId}: citation to "${issue.title}" refused; its declared polity scope (${issue.declared.join(", ") || "none"}) does not establish overlap with the record's participants (${issue.expected.join(", ")}). The event itself stands.`);
           }
           const ledgerError = validateSegmentLedgers(candidate, { world: ledgerWorld, strict, segmentIndex, receipt: draft });
           if (ledgerError) return ledgerError;

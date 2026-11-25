@@ -69,10 +69,10 @@ test("jump quote guidance stays compact while Game Master keeps the full quotati
 
 test("Political World claims stay a compact optional jump transport", () => {
   const jumpSchema = GAMEPLAY_TOOLS.jumpForward.schema;
-  const claims = jumpSchema.properties.politicalClaims;
+  const claims = jumpSchema.properties.events.items.properties.politicalClaims;
 
   assert.equal(claims.type, "string");
-  assert.equal(jumpSchema.required.includes("politicalClaims"), false, "migration metadata must not discard an otherwise valid provider answer when omitted");
+  assert.equal(jumpSchema.properties.events.items.required.includes("politicalClaims"), false, "migration metadata must not discard an otherwise valid provider answer when omitted");
   assert.ok(claims.description.length < 80, "politicalClaims schema guidance should stay in the live prompt, not bloat the tool schema");
 
   const verdict = validateGameplayPayload("jumpForward", {
@@ -103,7 +103,7 @@ test("the board no longer costs the jump anything", () => {
   // REQUEST may raise it, on purpose, here — which is what reports did
   // (26,363: ~1,450 chars for impacts.reports, against a whole request per turn
   // if documents had taken a call of their own, as the board did). The transient
-  // Political World claim ledger stays top-level and compact rather than adding
+  // Political World claim ledger stays compact rather than adding
   // a nested semantic object to every event. Wars and Fronts Pt.2 (lab)
   // raised it by 200, on purpose, for polityChanges[].military (~160 chars,
   // its five keys named in words): a country's military figures move with the

@@ -53,6 +53,10 @@ export const LEDGER_ALIASES = Object.freeze({
   warOps: "warUpdates", relationOps: "relationUpdates", agreementOps: "agreementUpdates", puppetOps: "puppetUpdates", storylineOps: "storylineUpdates",
 });
 const LEDGER_NAMES = [...ANSWER_LEDGER_KEYS, ...Object.keys(LEDGER_ALIASES)];
+// For these records the enclosing event is the causal address, not a number
+// the model has to count. Legacy answer-level records still use their reader.
+export const EVENT_LOCAL_LEDGER_KEYS = Object.freeze(["puppetUpdates", "storylineUpdates"]);
+const LOCAL_LEDGER_SET = new Set(EVENT_LOCAL_LEDGER_KEYS);
 const ledgerOf = (name) => LEDGER_ALIASES[name] ?? name;
 
 const isRecord = (value) => Boolean(value && typeof value === "object" && !Array.isArray(value));
@@ -101,15 +105,35 @@ export const reshelveJumpAnswer = (payload) => {
   if (!isRecord(payload) || !Array.isArray(payload.events)) return { payload, moved: [] };
   const moved = [];
   const ledgers = {};
+  const localClaims = [];
   const lifted = (key, value, event, index) => {
     // A ledger record: a line as it was written, citing this event where it cites none; an object bound to
     // this event where it names none.
     const records = linesOf(value).map((record) => {
+      if (LOCAL_LEDGER_SET.has(key)) {
+        if (typeof record === "string") {
+          const parts = record.split("~"), at = LEDGER_EVENT_FIELD[key];
+          // Keep the existing line layout (empty event slot on the wire).
+          // A number written in that slot never overrides the enclosing event.
+          if (parts.length <= at) {
+            moved.push({ event: index, field: key, to: "refused malformed local record" });
+            return null;
+          }
+          parts[at] = String(index + 1);
+          return parts.join("~");
+        }
+        if (isRecord(record)) {
+          const { eventIds: _ids, eventIndexes: _indexes, ...fields } = record;
+          return { ...fields, ...(event.id ? { eventIds: [event.id] } : { eventIndexes: [index] }) };
+        }
+        moved.push({ event: index, field: key, to: "refused malformed local record" });
+        return null;
+      }
       if (typeof record === "string") return withEventNumbers(record, key, payload.events, [index + 1]);
       return isRecord(record) && !asList(record.eventIndexes).length && !asList(record.eventIds).length
         ? { ...record, ...(event.id ? { eventIds: [event.id] } : { eventIndexes: [index] }) }
         : record;
-    });
+    }).filter(record => record !== null);
     if (records.length === 0) return false;
     ledgers[key] = [...(ledgers[key] ?? []), ...records];
     return true;
@@ -118,13 +142,27 @@ export const reshelveJumpAnswer = (payload) => {
     if (!isRecord(event)) return event;
     const misplaced = [...EVENT_IMPACT_KEYS, ...LEDGER_NAMES].filter((key) => event[key] !== undefined);
     const inImpacts = isRecord(event.impacts) ? LEDGER_NAMES.filter((key) => event.impacts[key] !== undefined) : [];
-    if (misplaced.length === 0 && inImpacts.length === 0) return event;
+    const hasLocalClaims = Object.hasOwn(event, "politicalClaims");
+    if (misplaced.length === 0 && inImpacts.length === 0 && !hasLocalClaims) return event;
     const next = { ...event };
     const impacts = isRecord(event.impacts) ? { ...event.impacts } : {};
+    if (hasLocalClaims) {
+      // Native numbering is assigned while the answer is still in write order.
+      // The same existing claim reader/limits validate the lifted rows.
+      const raw = next.politicalClaims;
+      delete next.politicalClaims;
+      if (typeof raw === "string") {
+        for (const line of linesOf(raw)) localClaims.push(String(index + 1) + "~" + line);
+      } else {
+        // Preserve the existing malformed-metadata diagnostic, not fake claims.
+        localClaims.push("malformed local claim");
+      }
+      moved.push({ event: index, field: "politicalClaims", to: "politicalClaims" });
+    }
     for (const key of inImpacts) {
       const value = impacts[key];
       delete impacts[key];
-      if (lifted(ledgerOf(key), value, event, index)) moved.push({ event: index, field: `impacts.${key}`, to: ledgerOf(key) });
+      if (lifted(ledgerOf(key), value, event, index) || LOCAL_LEDGER_SET.has(ledgerOf(key))) moved.push({ event: index, field: `impacts.${key}`, to: ledgerOf(key) });
     }
     for (const key of misplaced) {
       const value = next[key];
@@ -136,13 +174,16 @@ export const reshelveJumpAnswer = (payload) => {
         moved.push({ event: index, field: key, to: `impacts.${key}` });
         continue;
       }
-      if (lifted(ledgerOf(key), value, event, index)) moved.push({ event: index, field: key, to: ledgerOf(key) });
+      if (lifted(ledgerOf(key), value, event, index) || LOCAL_LEDGER_SET.has(ledgerOf(key))) moved.push({ event: index, field: key, to: ledgerOf(key) });
     }
     if (Object.keys(impacts).length > 0 || isRecord(event.impacts)) next.impacts = impacts;
     return next;
   });
   const next = { ...payload, events };
   let changed = moved.length > 0;
+  if (localClaims.length && (payload.politicalClaims === undefined || typeof payload.politicalClaims === "string")) {
+    next.politicalClaims = [text(payload.politicalClaims), ...localClaims].filter(Boolean).join("\n");
+  }
   // A made-up ledger name at the answer's top level is its ledger too.
   const aliased = {};
   for (const [alias, key] of Object.entries(LEDGER_ALIASES)) {
