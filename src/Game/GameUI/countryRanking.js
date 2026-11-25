@@ -20,6 +20,7 @@
 
 import { readCustomStatNumber } from "../../runtime/statIndexDefinitions.js";
 import { resolveNationalStatReading } from "../../runtime/statsMetricBindings.js";
+import { ratedIntelligenceOf } from "../../runtime/spycraft.js";
 import { middleFundingPerHead } from "../../runtime/militaryFunding.js";
 import { militaryPower } from "../../runtime/militaryPower.js";
 import { militaryLookup } from "../../runtime/militaryStats.js";
@@ -139,7 +140,7 @@ export const rankingValue = (metric, world, key, context = {}) => {
   }
   if (clean(metric?.key).startsWith(CUSTOM_PREFIX)) {
     if (metric?.stat?.nativeMetric) {
-      const read = resolveNationalStatReading(metric.stat, sheet);
+      const read = resolveNationalStatReading(metric.stat, sheet, { intelligence: ratedIntelligenceOf(world, key) });
       // No ranking a conflicted legacy value as if it were the native figure.
       return read.status === "ready" ? read.value : null;
     }

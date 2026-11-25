@@ -79,7 +79,7 @@ import { normalizePlayerGoals } from "./playerGoal.js";
 import { normalizeInteractiveOffer } from "./interactiveOffer.js";
 import { normalizeInteractiveTranscript, assertInteractiveTranscriptsRetained } from "./interactiveTranscript.js";
 import { normalizePublicStatement, assertPublicStatementsRetained, normalizeCancelledPublicDrafts } from "./publicCommunications.js";
-import { normalizeSpyOp, spyTasking } from "./spycraft.js";
+import { normalizeSpyOp, spyTasking, normalizeIntelligenceRating } from "./spycraft.js";
 import { eventsFromLegacyChat, normalizeChatEvents, projectChatThread, withUnloggedMessages } from "./chatThreads.js";
 import { latestTurnEventIds, unseenEvents, withoutUnseenChats, withoutUnseenEvents, withoutUnseenReports } from "./unseenEvents.js";
 import { COUNTRY_STATS_EVENT_RESCALE_LIMIT, normalizeCountryStatSheet } from "./countryStats.js";
@@ -4403,12 +4403,11 @@ export const normalizeWorldState = (world) => {
       .map(([polityCode, value]) => [polityCode, Math.max(0, Math.min(100, Math.round(value)))]),
   );
 
-  // Same treatment as reputation: name-keyed, integer, 0-100.
+  // Use the intelligence owner's rating parser, not Number(null/blank).
   const intelligence = Object.fromEntries(
     Object.entries(nextWorld.intelligence ?? {})
-      .map(([polityCode, value]) => [normalizeOptionalString(polityCode), Number(value)])
-      .filter(([polityCode, value]) => polityCode && Number.isFinite(value))
-      .map(([polityCode, value]) => [polityCode, Math.max(0, Math.min(100, Math.round(value)))]),
+      .map(([polityCode, value]) => [normalizeOptionalString(polityCode), normalizeIntelligenceRating(value)])
+      .filter(([polityCode, value]) => polityCode && value !== null),
   );
   const SPY_STATUSES = ["active", "discovered", "turned", "exposed", "recalled", "dead"];
   const spies = normalizeArray(nextWorld.spies)

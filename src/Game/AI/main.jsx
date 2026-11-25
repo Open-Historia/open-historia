@@ -149,7 +149,7 @@ import { findPastTalks } from "./relatedEventsSearch.js";
 import { collapseRepeatedWorldContext } from "./promptDedupe.js";
 import { promptVariableDemand } from "./contextDiagnostics.js";
 import { filterChatsVisibleTo, isChatVisibleTo } from "./chatVisibility.js";
-import { foreignAgentBrief, intelligenceOf } from "../../runtime/spycraft.js";
+import { foreignAgentBrief, ratedIntelligenceOf } from "../../runtime/spycraft.js";
 import { describeCountryStatsForAdvisor, normalizeCountryStatsHistory } from "../../runtime/countryStats.js";
 import { describeWorldLedgersForAdvisor, polityEntry } from "./advisorLedgers.js";
 import { loadStatSheetDefinition } from "../../runtime/statsSheet.js";
@@ -3726,7 +3726,7 @@ async function describePlayerStatsForAdvisor(worldData, country, displayCurrency
         name,
         definition,
         displayCurrency,
-        intelligence: intelligenceOf(worldData, name),
+        intelligence: ratedIntelligenceOf(worldData, name),
         history: polityEntry(normalizeCountryStatsHistory(worldData?.countryStatsHistory), name),
     });
 }

@@ -648,7 +648,7 @@ export const projectStatTargetIssue = (plan, definitionInput) => {
     const metric = bound.get(key);
     if (metric) {
       const path = NATIONAL_NATIVE_METRICS[metric].path?.join(".");
-      if (!path) return `Project statistic ${key} is a read-only native binding; Treasury cash changes only through native fiscal settlement.`;
+      if (!path) return `Project statistic ${key} is a read-only native binding; ${metric === "treasuryCash" ? "Treasury cash changes only through native fiscal settlement." : "Use the existing capability system, not a separate custom effect."}`;
       return `Project statistic ${key} is a read-only native binding; use ${path}${metric === "gdpGrowthMonthly" ? " in annual percentage points" : ""} where supported, not a second custom effect.`;
     }
     return `Project statistic ${key} is not an independently authored scenario metric.`;

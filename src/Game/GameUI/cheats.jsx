@@ -911,7 +911,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
     const hasComponentBaseline = baseline?.statsDefinition?.custom === false && Boolean(baseline?.componentCount);
     const hasCustomStatDefinition = baseline?.statsDefinition?.custom === true;
     const customHasIntelligence = hasCustomStatDefinition && (baseline.statsDefinition.sections || []).some((section) =>
-        (section.stats || []).some((stat) => stat.key === "intelligenceService"));
+        (section.stats || []).some((stat) => stat.key === "intelligenceService" && !stat.nativeMetric));
     const composition = useMemo(() => {
         try { return { ...politicalEditorComposition(politicsForm, { asRecorded: baseline?.politics || null }), error: "" }; }
         catch (error) { return { error: error?.message || "Invalid political landscape." }; }
@@ -1533,7 +1533,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                                         {section.icon || ""} {section.label}
                                     </div>
                                     <div style={{ display: "grid", gap: "0.5rem", gridTemplateColumns: "repeat(auto-fit, minmax(min(9.5rem, 100%), 1fr))" }}>
-                                        {section.stats.map((stat) => stat.key === "intelligenceService" ? null : stat.kind==="composition"?(
+                                        {section.stats.map((stat) => stat.key === "intelligenceService" || stat.nativeMetric === "intelligenceService" ? null : stat.kind==="composition"?(
                                             <div key={stat.key} style={{gridColumn:"1/-1",minWidth:0}}>
                                                 <strong>{stat.label}</strong>
                                                 <div style={{fontSize:"0.65rem",opacity:0.7}}>{uiString("Enter every category share; total must be 100%.")}</div>

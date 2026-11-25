@@ -20,7 +20,7 @@ import { buildPlayerPoliticalKnowledgeView, buildPublicPoliticalView, buildPubli
 import { resolveCountryTags } from "../../runtime/countryTags.js";
 import { powerTierForPolity } from "../../runtime/powerStatus.js";
 import { livePuppetsFor, puppetKindLabel, puppetSummaryFor } from "../../runtime/puppets.js";
-import { intelligenceOf } from "../../runtime/spycraft.js";
+import { intelligenceOf, ratedIntelligenceOf } from "../../runtime/spycraft.js";
 import { bundledFlagUrl } from "../../runtime/countryFlags.js";
 import COUNTRY_NAMES from "../../runtime/generated/countryNames.js";
 import { REGION_SELECTED_EVENT } from "../Selection/Regions.jsx";
@@ -362,7 +362,7 @@ const CustomStatCard = ({ stat, value, displayCurrency, growthRule, growthDriver
 };
 
 // `hiddenKeys`: stat keys not to draw. A section left with nothing is skipped.
-const CustomStatsSheet = ({ definition, sheet, hiddenKeys = [], displayCurrency, growthRules = [], target, own, shared, intelligence, historicalSamples, date, round, monetary = true }) => {
+const CustomStatsSheet = ({ definition, sheet, hiddenKeys = [], displayCurrency, growthRules = [], target, own, shared, intelligence, historicalSamples, date, round, monetary = true, ratedIntelligence = null }) => {
     const unseen=useUnseenEventIds();
     // Read-only display: use accepted persistent history plus the visible current
     // sheet, never the snapshot backfill writer or a new provider assessment.
@@ -392,7 +392,7 @@ const CustomStatsSheet = ({ definition, sheet, hiddenKeys = [], displayCurrency,
     const treasuryDetails=section=>activeTreasurySection===section.key&&<NationalTreasuryCard target={target} own={own} shared={shared} inlineDetails onCloseDetails={closeTreasury}/>;
     const renderStat = (stat, widget = null, sectionKey) => {
         if(stat.kind==="composition")return <StatsWidgetReading key={stat.key} stat={stat} value={values[stat.key]} appearance={widget?.appearance??"donut"} options={widget?.options} denominator={resolveCompositionDenominator(stat,[...rows.values()],sheet)} displayCurrency={displayCurrency}/>;
-        const reading = stat.nativeMetric ? resolveNationalStatReading(stat, sheet) : null;
+        const reading = stat.nativeMetric ? resolveNationalStatReading(stat, sheet, { intelligence: ratedIntelligence }) : null;
         if (stat.nativeMetric === "treasuryCash" && reading?.status === "context-required") return <NationalTreasuryCard key={stat.key} target={target} own={own} shared={shared} widget={stat} layoutWidget={Boolean(widget)} widgetOptions={widget?.options} onDetails={()=>openTreasury(sectionKey)} detailsOpen={Boolean(activeTreasurySection)} />;
         // Keep the existing live intelligence alias at its authored
         // position rather than injecting a second compulsory card.
@@ -2481,7 +2481,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
             const review = previewNationalStatsSourceReconciliation({
                 definition: statSheetDefinition, country: targetCountry, sheet, date: player.date, round: player.round,
                 growthRules: worldSnapshot?.customStatGrowthRules ?? [],
-                projectWorld: { projects: worldSnapshot?.projects, polityOverrides: worldSnapshot?.polityOverrides }, projectHost: player.code,
+                projectWorld: { projects: worldSnapshot?.projects, polityOverrides: worldSnapshot?.polityOverrides, intelligence: worldSnapshot?.intelligence }, projectHost: player.code,
             });
             // A custom sheet without any source collision needs no migration
             // panel at all, including while game identity is still loading.
@@ -2505,7 +2505,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
         } catch (error) {
             return { canApply: false, entries: [], blockers: [error?.message || "Source review failed."] };
         }
-    }, [sheet, statSheetDefinition, targetCountry, player.date, player.round, player.gameKey, activeGameId, player.code, worldSnapshot?.customStatGrowthRules, worldSnapshot?.projects, worldSnapshot?.polityOverrides]);
+    }, [sheet, statSheetDefinition, targetCountry, player.date, player.round, player.gameKey, activeGameId, player.code, worldSnapshot?.customStatGrowthRules, worldSnapshot?.projects, worldSnapshot?.polityOverrides, worldSnapshot?.intelligence]);
     const activeSourceReviewAction = sourceReviewAction.target === targetCountry ? sourceReviewAction : null;
     const applySourceReview = async () => {
         if (!sourceReview?.canApply || sharedGame || isSimulationBusy() || sourceReviewAction.busy) return;
@@ -2901,6 +2901,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                     shared={sharedGame}
                     monetary={projectFundingMode(worldSnapshot)!=="nonmonetary"}
                     intelligence={intelligence}
+                    ratedIntelligence={ratedIntelligenceOf(worldSnapshot, targetCountry)}
                     displayCurrency={displayCurrency}
                     />
                     </>

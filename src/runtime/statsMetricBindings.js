@@ -47,7 +47,7 @@ export const assertNoLegacyNativeStatCopies = (definitionInput, sheet) => {
  * customStats entry. Even equal legacy readings need author review before
  * the new presentation can be activated. This function changes no state.
  */
-export const resolveNationalStatReading = (stat, sheet) => {
+export const resolveNationalStatReading = (stat, sheet, context = {}) => {
   const key = typeof stat?.key === "string" ? stat.key : "";
   if (!key) return { source: "invalid", status: "invalid-definition", value: null };
   if (!stat.nativeMetric) {
@@ -65,19 +65,25 @@ export const resolveNationalStatReading = (stat, sheet) => {
   if (own(sheet?.customStats, key) || own(sheet?.customStats, stat.nativeMetric)) {
     return { source: "native", status: "review-required", value: null };
   }
+  if (stat.nativeMetric === "intelligenceService") {
+    if (!own(context, "intelligence")) return { source: "native", status: "context-required", value: null };
+    const value = context.intelligence;
+    const ready = Number.isInteger(value) && value >= 0 && value <= 100;
+    return { source: "native", status: ready ? "ready" : "unavailable", value: ready ? value : null };
+  }
   if (native.presentationOnly) return { source: "native", status: "context-required", value: null };
   const value = projectNativeStatValue(stat.nativeMetric, nativeAt(sheet, native.path));
   return { source: "native", status: finite(value) ? "ready" : "unavailable", value: finite(value) ? value : null };
 };
 
 /** Display readiness is not the same as native economic/demographic readiness. */
-export const nationalStatsPresentationCoverage = (definitionInput, sheet) => {
+export const nationalStatsPresentationCoverage = (definitionInput, sheet, context = {}) => {
   const definition = normalizeStatSheetDefinition(definitionInput, { fallbackStandard: false });
   if (!definition.custom) return { ready: false, rows: [] };
   const rows = definition.sections.flatMap((section) => section.stats.map((stat) => ({
     key: stat.key,
     nativeMetric: stat.nativeMetric ?? null,
-    ...resolveNationalStatReading(stat, sheet),
+    ...resolveNationalStatReading(stat, sheet, context),
   })));
   return { ready: rows.length > 0 && rows.every((row) => row.status === "ready"), rows };
 };

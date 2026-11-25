@@ -15,7 +15,7 @@ test("catalogue categories cover every native reading independently of dashboard
  assert.deepEqual(builtInReadingCategories(),["economy","population","national"]);
  assert.deepEqual(filterBuiltInStatsReadings({category:"population"}).map(r=>r.id),["totalPopulation","annualPopulationGrowth"]);
  assert.equal(filterBuiltInStatsReadings({category:"economy"}).length,9);
- assert.equal(filterBuiltInStatsReadings({category:"national"}).length,6);
+ assert.equal(filterBuiltInStatsReadings({category:"national"}).length,7);
  assert.deepEqual(builtInReadingCategories().flatMap(category=>filterBuiltInStatsReadings({category}).map(r=>r.id)).sort(),rows.map(r=>r.id).sort());
 });
 test("search intersects category and can match localized labels, with no selection returning all readings",()=>{

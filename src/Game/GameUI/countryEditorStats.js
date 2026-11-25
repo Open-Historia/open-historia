@@ -120,7 +120,8 @@ export const countryCustomStatFormFromSheet = ({
     sheet = null, definition = null, liveIntelligence = null,
 } = {}) => {
     if (!definition?.custom) return {};
-    return Object.fromEntries(flattenStatSheetRows(definition).flatMap(({ key,kind,composition }) => {
+    return Object.fromEntries(flattenStatSheetRows(definition).flatMap(({ key,kind,composition,nativeMetric }) => {
+        if(nativeMetric==="intelligenceService")return [];
         if(kind==="composition"){
             const reading=readCompositionValue(sheet?.customStats?.[key],composition);
             if(composition.mode==="dynamic")return [[compositionEditorKey(key,"dynamic"),reading?Object.entries(reading.shares).map(([label,bps])=>label+": "+bps/100).join("\n"):""]];
@@ -144,6 +145,7 @@ export const countryCustomStatEditFromForm = ({
     const customStats = {};
     let intelligenceRating = null;
     for (const stat of flattenStatSheetRows(definition)) {
+        if(stat.nativeMetric==="intelligenceService")continue;
         if(stat.kind==="composition"){
             if(stat.composition.mode==="dynamic"){
                 const field=compositionEditorKey(stat.key,"dynamic");

@@ -1,5 +1,6 @@
 /*! Open Historia — explicitly approved, lossless migration of national Stats display ownership. */
 import { isGameDate } from "./gameDates.js";
+import { ratedIntelligenceOf } from "./spycraft.js";
 import { normalizeCountryStatSheet, appendCountryStatHistorySample } from "./countryStats.js";
 import { NATIONAL_NATIVE_METRICS, normalizeStatSheetDefinition, projectNativeStatValue } from "./statIndexDefinitions.js";
 import { nationalStatsAuthoringContract, assertNoLegacyNativeStatCopies } from "./statsMetricBindings.js";
@@ -87,7 +88,7 @@ export const previewNationalStatsSourceReconciliation = ({
         blockers.push(`Legacy key ${legacyKey} still belongs to an independently authored scenario metric. Redefine that metric before migration.`);
         continue;
       }
-      const rawNative = nativeValue(sheet, nativeMetric);
+      const rawNative = nativeMetric === "intelligenceService" ? ratedIntelligenceOf(projectWorld, country) : nativeValue(sheet, nativeMetric);
       const currentNative = projectNativeStatValue(nativeMetric, rawNative);
       if (!finite(currentNative)) {
         blockers.push(`Native source ${nativeMetric} has no authoritative value for ${country}.`);

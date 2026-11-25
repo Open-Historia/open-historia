@@ -33,8 +33,9 @@ export const intelligenceOf = (world, polity) =>
 // Whether anything has ever put a number on this service. intelligenceOf()
 // answers "ordinary" for an unrated one — right for the maths, wrong for the
 // question "does this polity still need its first reading".
-export const isIntelligenceRated = (world, polity) =>
-  Number.isFinite(Number(world?.intelligence?.[String(polity ?? "").trim()]));
+export const ratedIntelligenceOf = (world, polity) =>
+  normalizeIntelligenceRating(world?.intelligence?.[String(polity ?? "").trim()]);
+export const isIntelligenceRated = (world, polity) => ratedIntelligenceOf(world, polity) !== null;
 
 // A rating as the model wrote it -> what goes in the world, or null for junk.
 export const normalizeIntelligenceRating = (value) => {

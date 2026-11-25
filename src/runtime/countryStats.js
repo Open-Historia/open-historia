@@ -1668,14 +1668,15 @@ export const describeCountryStatsForAdvisor = (value, { name = "", definition = 
   ].filter(Boolean);
   if (identity.length) lines.push(`Government: ${identity.join("; ")}`);
   if (finite(sheet.stability)) lines.push(`National stability: ${Math.round(sheet.stability)}/100`);
-  if (intelligence != null && finite(intelligence)) lines.push(`Intelligence service: ${Math.round(Number(intelligence))}/100`);
+  const hasExplicitIntelligence = definition?.custom && definition.sections?.some(section => section.stats?.some(stat => stat.nativeMetric === "intelligenceService"));
+  if (!hasExplicitIntelligence && intelligence != null && finite(intelligence)) lines.push(`Intelligence service: ${Math.round(Number(intelligence))}/100`);
 
   if (definition?.custom && Array.isArray(definition.sections)) {
     const allRows=definition.sections.flatMap(section=>section.stats??[]);
     for (const section of definition.sections) {
       const rows = (section.stats || [])
         .map((stat) => {
-          const resolved=resolveNationalStatReading(stat,sheet);
+          const resolved=resolveNationalStatReading(stat,sheet,{intelligence});
           if(resolved.status==="context-required")return stat.label+" (see own-government financial context, if available)";
           if(resolved.status!=="ready")return stat.label+" ("+(resolved.status==="review-required"?"source review required; do not quote a conflicting reading":"not assessed")+")";
           if(stat.kind==="composition"){
