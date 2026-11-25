@@ -44,7 +44,7 @@
 // Everything here takes a world and returns one: nothing is read or written
 // but what it is handed, so the same turn applied twice is the same world.
 
-import { TREATY_BROKEN_REPUTATION, agreementsWithout, callsForTurn, defendersOf, honoursCall, normalizeCallsToArms, reputationAfterBreaking } from "../../runtime/alliances.js";
+import { TREATY_BROKEN_REPUTATION, agreementsWithout, agreementForCallReference, callsForTurn, defendersOf, honoursCall, normalizeCallsToArms, reputationAfterBreaking } from "../../runtime/alliances.js";
 import { diffGameDays } from "../../runtime/gameDates.js";
 import { applyCountryStatPatchToWorld, applyEventImpactsToWorld } from "../../runtime/gameState.js";
 import {
@@ -198,7 +198,10 @@ export const withReputation = (world, name, value) => {
 export const withTreatyBroken = (world, { ally, via }, { date = "", round = 0, regions = [], onPayment } = {}) => {
   // (An agreement the story itself ended while its partner was attacked, "ended", is broken by the one bound
   // to defend: its breach is carried out here, and not again as its end, endApplied.)
-  const agreement = ["agreement", "ended"].includes(via?.kind) ? list(world?.agreements).find((entry) => clean(entry?.id) === clean(via.id)) : null;
+  const agreement = agreementForCallReference(world?.agreements,via);
+  // An unresolved old Agreement reference is not an institutional breach.
+  // Do not mutate the wrong treaty or impose an unrelated reputation penalty.
+  if(["agreement","ended"].includes(via?.kind)&&!agreement)return world;
   if (agreement) {
     // Multiple wars may call the same ally under the same treaty. A prior
     // departure/settled end is not a second breach; distinct remaining
@@ -211,7 +214,7 @@ export const withTreatyBroken = (world, { ally, via }, { date = "", round = 0, r
       next = {
         ...next,
         agreements: list(next.agreements).map((entry) => {
-          if (clean(entry?.id) !== clean(agreement.id)) return entry;
+          if (entry?.id !== agreement.id) return entry;
           const ended = via.kind === "ended" || fold(entry?.status) === "ended";
           return ended ? { ...entry, brokenBy: clean(ally), effectsApplied: true, endApplied: true } : entry;
         }),

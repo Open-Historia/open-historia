@@ -34,6 +34,7 @@ import { relationBandForScore } from "../../runtime/diplomaticStance.js";
 import { BREAKER, MONTHS_A_YEAR, normalizeAgreementEffects, scaleOfList } from "../../runtime/agreementEffects.js";
 import { dealsBetween, groupPartyKey, isDirectedGroupDeal, relationBetween } from "../../runtime/groupParties.js";
 import { applyWarUpdates } from "./nativeWarLedger.js";
+import { agreementReferenceId } from "../../runtime/alliances.js";
 
 const clean = (value, most = 200) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, most).trim();
 const fold = (value) => clean(value).toLocaleLowerCase();
@@ -359,7 +360,8 @@ export const settleAgreementEnds = (world, { date = "", round = 0, regions = [],
 // A party breaks an agreement it is in: it ends, and its onBreak effects (or onEnd, when it has no
 // breach written) are carried out. Returns { world, agreement, reason }.
 export const breakAgreement = (world, { id = "", by = "", date = "", round = 0, regions = [], onPayment } = {}) => {
-  const agreement = list(world?.agreements).find((entry) => clean(entry?.id) === clean(id));
+  const ref=agreementReferenceId(id);
+  const agreement = ref?list(world?.agreements).find((entry) => agreementReferenceId(entry?.id) === ref):null;
   if (!agreement || !["active", "suspended"].includes(fold(agreement.status || "active"))) return { world, agreement: null, reason: "not-open" };
   if (!list(agreement.parties).some((party) => fold(party) === fold(by))) return { world, agreement: null, reason: "not-yours" };
   const broken = endedRecord(agreement, { date, round, by });

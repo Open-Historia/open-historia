@@ -143,3 +143,47 @@ test("multilateral departures have distinct sources; a former member cannot incu
   assert.equal(b.countryStats.Italy.economy.publicDebt,30.1);
   assert.equal(withTreatyBroken(b,{ally:"Italy",via},opts),b);
 });
+
+test("long Agreement references survive actual call generation, reload and refusal without touching a colliding pact",()=>{
+  const prefix="pact-"+"x".repeat(250),a=prefix+"-a",b=prefix+"-b";
+  const rows=[
+    agreement({id:a,title:"A",type:"alliance",parties:["France","Italy"],effectsApplied:true,effects:{onBreak:[payment(9000,"breaker","Italy")]}}),
+    agreement({id:b,title:"B",type:"alliance",parties:["France","Germany"],effectsApplied:true,effects:{onBreak:[payment(1000,"breaker","Germany")]}})
+  ];
+  const base=setup(rows,{regionOwnershipOverrides:{a:"France",b:"Germany",c:"Italy",d:"Austria"}});
+  const war={id:"war-new",title:"New war",status:"active",sideA:["Austria"],sideB:["Germany"],startedDate:first};
+  const out=turnWarAndPeace({world:{...base,wars:[war]},baseWorld:base,days:30,date:first,round:2,players:["France"]});
+  const saved=normalizeWorldState(JSON.parse(JSON.stringify(out)));
+  const call=saved.callsToArms.find(c=>c.ally==="France");
+  assert.equal(call.via.id,b);
+  assert.equal(call.via.refVersion,1);
+  const o=observation();
+  const refused=playerDiplomacy(saved,{op:"refuse",ref:call.id,country:"France",date:first,round:2,onPayment:o.onPayment}).world;
+  assert.equal(refused.agreements.find(r=>r.id===a).status,"active");
+  assert.equal(refused.agreements.find(r=>r.id===b).status,"ended");
+  assert.equal(o.rows.length,1);
+  assert.equal(o.rows[0].agreementId,b);
+  assert.equal(refused.countryStats.France.economy.publicDebt,40.1);
+});
+test("direct breach targets the full Agreement ID, not its first 200 characters",()=>{
+  const prefix="pact-"+"x".repeat(250),a=prefix+"-a",b=prefix+"-b";
+  const base=setup([agreement({id:a,type:"alliance",effectsApplied:true}),agreement({id:b,type:"alliance",effectsApplied:true})]);
+  const o=observation();
+  const done=breakAgreement(base,{id:b,by:"France",date:first,round:2,onPayment:o.onPayment}).world;
+  assert.equal(done.agreements.find(r=>r.id===a).status,"active");
+  assert.equal(done.agreements.find(r=>r.id===b).status,"ended");
+  assert.equal(o.rows[0].agreementId,b);
+});
+test("ambiguous legacy truncated alliance reference cannot charge a colliding exact ID",()=>{
+  const short="pact-"+"x".repeat(155),long=short+"-long";
+  const base=setup([agreement({id:short,type:"alliance",effectsApplied:true}),agreement({id:long,type:"alliance",effectsApplied:true})]);
+  const o=observation(),options={date:first,round:2,onPayment:o.onPayment};
+  const legacy={kind:"agreement",id:short,title:"Legacy"};
+  assert.equal(withTreatyBroken(base,{ally:"France",via:legacy},options),base);
+  assert.equal(withTreatyBroken(base,{ally:"France",via:{...legacy,id:short+"-missing"}},options),base);
+  assert.equal(o.rows.length,0);
+  const done=withTreatyBroken(base,{ally:"France",via:{...legacy,refVersion:1}},options);
+  assert.equal(done.agreements.find(r=>r.id===short).status,"ended");
+  assert.equal(done.agreements.find(r=>r.id===long).status,"active");
+  assert.equal(o.rows.length,1);
+});
