@@ -6,6 +6,8 @@ import { formatCustomStatValue, formatTreasuryWidgetValue } from "./customStatFo
 import { uiString } from "../../runtime/translator.js";
 import { editableStatsSections, advancedStatsValue, customizeStats, standardStats, moveStatsItem, stepStatsItem, addStatsSection, addStatsMetric, patchStatsSection, patchStatsMetric, removeStatsItem, statsRemovalDependencies, suggestStatsBindings, applyStatsBindingSuggestions, addBuiltInStatsMetric, repeatedStatsConnections, addCompositionCategories, copyMetricDraft, pasteMetricDraft } from "./advancedStatsDraft.js";
 import { designerShortcut } from "./designerEditHistory.js";
+import StatsColorBandsEditor from "./StatsColorBandsEditor.jsx";
+import { conditionalStatColor } from "./statColorPresentation.js";
 import StatsDeletionReview from "./StatsDeletionReview.jsx";
 import AdvancedStatsCanvas from "./AdvancedStatsCanvas.jsx";
 import { builtInReadingCategories,filterBuiltInStatsReadings,nativeReadingName } from "./builtInStatsReadings.js";
@@ -17,11 +19,15 @@ const allRows = sections => sections.flatMap(section=>section.stats);
 const nativeName=id=>uiString(nativeReadingName(id));
 const denominatorOption=(source,key)=>source+":"+key;
 const sourceLabel = row => row.nativeMetric ? nativeName(row.nativeMetric) : uiString("Custom statistic");
+const sampleNumber=row=>{
+  const n=row.kind==="index"?67:row.kind==="currency"?(row.key==="gdp"||row.nativeMetric==="gdp"?45000000000:row.key==="gdpPerCapita"||row.nativeMetric==="gdpPerCapita"?24500:4200):row.kind==="percentage"?3.2:1845000;
+  return Math.max(row.minimum??-Infinity,Math.min(row.maximum??Infinity,n));
+};
+const sampleColor=row=>conditionalStatColor(row,sampleNumber(row),{illustrative:true})||row.color||undefined;
 const sample = row => {
   if(row.kind==="composition")return (row.composition.mode==="dynamic"?"\u2264"+row.composition.maxCategories:row.composition.categories.length)+" "+uiString("Categories");
   if(row.nativeMetric==="treasuryCash") return formatTreasuryWidgetValue(row,"120000000000");
-  const n=row.kind==="index"?67:row.kind==="currency"?(row.key==="gdp"||row.nativeMetric==="gdp"?45000000000:row.key==="gdpPerCapita"||row.nativeMetric==="gdpPerCapita"?24500:4200):row.kind==="percentage"?3.2:1845000;
-  const value=Math.max(row.minimum??-Infinity,Math.min(row.maximum??Infinity,n));
+  const value=sampleNumber(row);
   return row.kind==="index"?value+"/100":formatCustomStatValue(row,value);
 };
 const Grip=({item,label,start,step,disabled})=><button type="button" className="oh-ads-grip" disabled={disabled}
@@ -87,8 +93,9 @@ const Inspector=({selected,section,row,sections,editRow,editSection,remove,step,
     <div className="oh-ads-selected-name">{(row||section).label}</div>
     <div className="oh-ads-fields">
       {field(uiString("Name"),"label",{maxLength:60})}
-      <div className="oh-ads-two">{field(uiString("Icon"),"icon",{maxLength:8})}{row&&<label className="oh-ads-field"><span>Colour</span><ColorPicker disabled={readOnly} value={row.color||"#94a3b8"} onChange={nextColor =>patch("color",nextColor)}/></label>}</div>
+      <div className="oh-ads-two">{field(uiString("Icon"),"icon",{maxLength:8})}{row&&<label className="oh-ads-field"><span>{uiString("Fixed colour")}</span><ColorPicker disabled={readOnly} value={row.color||"#94a3b8"} onChange={nextColor =>patch("color",nextColor)}/></label>}</div>
       {row&&<>
+        <StatsColorBandsEditor key={row.key+":"+row.kind+":"+row.nativeMetric} stat={row} disabled={readOnly} onChange={rule=>patch("colorBands",rule)}/>
         <div className="oh-ads-subhead">How the value works</div>
         <label className="oh-ads-field"><span>Type</span><select disabled={readOnly||native} value={row.kind} onChange={e=>{if(patch("kind",e.target.value))setConnecting(false);}}>{STAT_KINDS.map(k=><option key={k} value={k}>{uiString(k==="composition"?"composition":k==="index"?"Index (0-100)":k==="percentage"?"Percentage":k==="currency"?"Currency/value":"Number")}</option>)}</select></label>
         {row.kind==="composition"?<CompositionFields row={row} patch={patch} readOnly={readOnly} sections={sections} compositionForMode={compositionForMode}/>:<fieldset className="oh-ads-source-choice">
@@ -355,7 +362,7 @@ export default function AdvancedStatsWorkspace({value,onChange,failed,busy,edito
             {section.stats.map(row=><div key={row.key} className={mode==="layout"?"oh-ads-metric-card":"oh-ads-metric-row"} data-ads-metric={row.key} data-ads-group={section.key} data-axis={mode==="layout"?"x":"y"} data-selected={isItem(selected,"metric",row.key)||undefined} data-dragging={dragging("metric",row.key)}>
               {grip(itemOf("metric",row.key),row.label)}
               <button type="button" className="oh-ads-metric-select" onClick={()=>setSelected(itemOf("metric",row.key))}><span className="oh-ads-metric-name">{row.icon} {row.label}</span>
-                {mode==="layout"?<><strong data-no-translate style={{color:row.color||undefined}}>{sample(row)}</strong>{row.kind==="index"&&<span className="oh-ad-meter"><i style={{width:"67%",background:row.color||"var(--oh-ui-accent)"}}/></span>}</>:<><span className="oh-ads-source" title={sourceLabel(row)}>{row.nativeMetric?uiString("Built-in game system"):uiString("Custom statistic")}</span><small>{uiString(row.kind)}</small><strong data-no-translate style={{color:row.color||undefined}}>{sample(row)}</strong></>}
+                {mode==="layout"?<><strong data-no-translate style={{color:sampleColor(row)}}>{sample(row)}</strong>{row.kind==="index"&&<span className="oh-ad-meter"><i style={{width:"67%",background:row.color||"var(--oh-ui-accent)"}}/></span>}</>:<><span className="oh-ads-source" title={sourceLabel(row)}>{row.nativeMetric?uiString("Built-in game system"):uiString("Custom statistic")}</span><small>{uiString(row.kind)}</small><strong data-no-translate style={{color:sampleColor(row)}}>{sample(row)}</strong></>}
               </button>
             </div>)}
             {!section.stats.length&&<div className="oh-ads-empty">Drop a statistic here, or add one.</div>}

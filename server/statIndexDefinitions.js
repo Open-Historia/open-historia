@@ -3,6 +3,8 @@ import { isLatinName } from "./nameId.js";
 import { validateStatsLayout } from "./statWidgetLayout.js";
 export * from "./statWidgetLayout.js";
 export * from "./statComposition.js";
+export * from "./statColorBands.js";
+import { normalizeStatColorBands } from "./statColorBands.js";
 import { normalizeCompositionDefinition, readCompositionValue, compositionCategoryBudget, compositionContractDescription, COMPOSITION_NATIVE_TOTALS, MAX_SHEET_COMPOSITION_CATEGORIES } from "./statComposition.js";
 import { normalizeCompoundGrowth, compileGrowthRulesFromRows, seedGrowthWorld } from "./customStatGrowthRules.js";
 
@@ -229,6 +231,7 @@ export const normalizeStatDefinition = (item, { used = new Set(), fallbackKind =
   if (native && native.kind !== kind) {
     throw new Error(`Native statistic ${nativeMetric} requires the ${native.kind} display type, not ${kind}.`);
   }
+  const colorBands = normalizeStatColorBands(item.colorBands,{key,kind,nativeMetric});
   if (kind === "composition") {
     if(key==="intelligenceService")throw new Error("The native Intelligence Service key cannot be a composition.");
     if (nativeMetric || item.compoundGrowth !== undefined || item.minimum !== undefined || item.maximum !== undefined || item.min !== undefined || item.max !== undefined) throw new Error("Composition cannot use scalar bindings, growth or bounds.");
@@ -264,6 +267,7 @@ export const normalizeStatDefinition = (item, { used = new Set(), fallbackKind =
     ...(item.compoundGrowth === undefined ? {} : { compoundGrowth: normalizeCompoundGrowth(item.compoundGrowth) }),
     icon: clean(item.icon).slice(0, 8) || "◆",
     color: validColor(item.color) ? clean(item.color).toLowerCase() : DEFAULT_COLOR,
+    ...(colorBands ? { colorBands } : {}),
     description: clean(item.description).slice(0, 360),
     ...(simulationInfluence ? { simulationInfluence } : {}),
     prefix: clean(item.prefix).slice(0, 12),
@@ -292,6 +296,7 @@ export const normalizeStatIndexRows = (value, { fallback = true } = {}) => {
     rows.push(row);
     if (rows.length >= MAX_STAT_INDICES) break;
   }
+  if (rows.filter(row=>row.colorBands).length!==input.filter(row=>row?.colorBands!==undefined).length) throw new Error("Statistic colour bands are outside the saved Stats definition.");
   if (rows.length) return rows;
   return fallback ? DEFAULT_STAT_INDEX_ROWS.map((row) => ({ ...row })) : [];
 };
@@ -352,6 +357,7 @@ export const normalizeStatSheetSections = (value, { fallback = false } = {}) => 
   }
 
   const allRows=sections.flatMap(section=>section.stats);
+  if(allRows.filter(row=>row.colorBands).length!==rawRows.filter(row=>row?.colorBands!==undefined).length)throw new Error("Statistic colour bands are outside the saved Stats definition.");
   const compositions=allRows.filter(row=>row.kind==="composition");
   for(const row of compositions){
     const config=row.composition;
@@ -406,6 +412,12 @@ export const assertCustomStatsAsset = (raw) => {
   const influenceRows = Array.isArray(raw) && raw.some(row => Array.isArray(row?.stats))
     ? raw.flatMap(section => Array.isArray(section?.stats) ? section.stats : [])
     : rows;
+  const colorRows=influenceRows.filter(row=>row?.colorBands!==undefined);
+  if(colorRows.length){
+    const normalized=normalizeStatSheetDefinition(raw,{fallbackStandard:false});
+    if(normalized.sections.flatMap(section=>section.stats).filter(row=>row.colorBands).length!==colorRows.length)
+      throw new Error("Statistic colour bands are outside the saved Stats definition.");
+  }
   const authoredInfluences = influenceRows.filter(row => normalizeStatInfluence(row?.simulationInfluence));
   if (authoredInfluences.length) {
     const normalized = normalizeStatSheetDefinition(raw, { fallbackStandard: false });

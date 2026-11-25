@@ -1,0 +1,13 @@
+/* Authored colours are swatches; the surrounding editor follows the theme. */
+.oh-stat-color-bands { display:grid; gap:.45rem; min-width:0; font-size:.72rem; }
+.oh-stat-color-mode,.oh-stat-color-exact label { display:grid; gap:.3rem; min-width:0; }
+.oh-stat-color-bands select,.oh-stat-color-bands input { width:100%; min-width:0; box-sizing:border-box; font:inherit; color:var(--oh-grey-text); background:var(--oh-grey-bg); border:1px solid var(--oh-grey-border); padding:.45rem; border-radius:6px; }
+.oh-stat-color-unit { display:flex; justify-content:space-between; gap:.35rem; color:var(--oh-grey-muted); overflow-wrap:anywhere; }
+.oh-stat-color-rail { position:relative; margin:0 .6rem; padding:12px 0 8px; }
+.oh-stat-color-segments { height:15px; display:flex; overflow:hidden; border-radius:4px; outline:1px solid var(--oh-grey-border); }
+.oh-stat-color-segments span { display:block; flex-shrink:0; }
+.oh-stat-color-stop { position:absolute; top:0; width:20px; height:33px; padding:0; transform:translateX(-50%); background:transparent; color:var(--oh-grey-text); border:0; cursor:ew-resize; touch-action:none; }
+.oh-stat-color-stop span { display:block; margin:auto; width:3px; height:28px; border-radius:2px; background:currentColor; box-shadow:0 0 0 1px #000a; }
+.oh-stat-color-stop:focus-visible { outline:2px solid var(--oh-ui-accent); border-radius:4px; }
+.oh-stat-color-swatches { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.35rem; }
+.oh-stat-color-exact { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.45rem; margin-top:.4rem; }

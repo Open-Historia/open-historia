@@ -37,6 +37,7 @@ import PoliticalOverview from "./PoliticalOverview.jsx";
 import NationalTreasuryCard from "./NationalTreasuryCard.jsx";
 import { STATS_FINANCE_WIDGET, statsSectionLimit } from "../../runtime/statIndexDefinitions.js";
 import { projectFundingMode } from "../../runtime/projectEngine.js";
+import { conditionalStatColor } from "./statColorPresentation.js";
 import { StatsWidgetGrid, StatsWidgetReading } from "./StatsWidgetGrid.jsx";
 import NativeStatsCalibrationReview from "./NativeStatsCalibrationReview.jsx";
 import { nativeStatsCalibrationAllowed } from "../../runtime/nativeStatsCalibrationReview.js";
@@ -316,7 +317,7 @@ const EconomyCard = ({ label, value, sub, tone }) => (
 
 // All 0–100 indices share one compact treatment. The surrounding section grid
 // retains each scenario author's exact section and metric order.
-const IndexMetricCard = ({ icon = "", label, value, color = "#a1a1aa" }) => {
+const IndexMetricCard = ({ icon = "", label, value, color = "#a1a1aa", valueColor }) => {
     const numeric = readCustomStatNumber(value);
     const bounded = clamp01(numeric);
     return (
@@ -324,7 +325,7 @@ const IndexMetricCard = ({ icon = "", label, value, color = "#a1a1aa" }) => {
             <div style={{ color: "rgba(255,255,255,0.72)", fontSize: "0.7rem", minHeight: "1.9em", overflowWrap: "anywhere" }}>
                 {icon} {label}
             </div>
-            <div data-no-translate style={{ fontSize: "1.12rem", fontWeight: 800, margin: "0.25rem 0 0.5rem" }}>
+            <div data-no-translate style={{ color:valueColor, fontSize: "1.12rem", fontWeight: 800, margin: "0.25rem 0 0.5rem" }}>
                 {Number.isFinite(numeric) ? bounded : "—"}
                 {Number.isFinite(numeric) && <span style={{ color: "rgba(255,255,255,0.4)", fontSize: "0.62rem", fontWeight: 600 }}> / 100</span>}
             </div>
@@ -333,17 +334,18 @@ const IndexMetricCard = ({ icon = "", label, value, color = "#a1a1aa" }) => {
     );
 };
 
-const CustomStatCard = ({ stat, value, displayCurrency, growthRule, growthDriver, driverValue }) => {
+const CustomStatCard = ({ stat, value, displayCurrency, growthRule, growthDriver, driverValue, history, historyScope }) => {
+    const bandColor=conditionalStatColor(stat,readCustomStatNumber(value),{history,historyScope});
     const formatted = formatCustomStatValue(stat, value, { economicDisplayCurrency: displayCurrency });
     if (stat.kind === "index") {
-        return <IndexMetricCard icon={stat.icon} label={stat.label} value={value} color={stat.color || "#a1a1aa"} />;
+        return <IndexMetricCard icon={stat.icon} label={stat.label} value={value} color={bandColor || stat.color || "#a1a1aa"} valueColor={bandColor} />;
     }
     return (
         <div className="oh-country-economic-datum" style={{ ...cardStyle, background: "none", border: 0, borderBottom: "1px solid rgba(156,188,211,0.13)", borderRadius: 0, padding: "0.64rem 0.48rem" }}>
             <div style={{ color: "rgba(255,255,255,0.45)", fontSize: "0.62rem", fontWeight: 700, letterSpacing: "0.05em", marginBottom: "0.3rem", textTransform: "uppercase" }}>
                 {stat.icon} {stat.label}
             </div>
-            <div data-no-translate style={{ color: stat.color || "#e7e7e9", fontSize: "1.05rem", fontWeight: 800, overflowWrap: "anywhere" }}>
+            <div data-no-translate style={{ color: bandColor || stat.color || "#e7e7e9", fontSize: "1.05rem", fontWeight: 800, overflowWrap: "anywhere" }}>
                 {formatted}
             </div>
             {stat.nativeMetric === "gdpGrowthMonthly" && <div style={{ color: "rgba(186,217,249,0.74)", fontSize: "0.63rem", lineHeight: 1.4, marginTop: "0.25rem" }}>Effective monthly equivalent of annual GDP growth</div>}
@@ -365,11 +367,13 @@ const CustomStatsSheet = ({ definition, sheet, hiddenKeys = [], displayCurrency,
     // Read-only display: use accepted persistent history plus the visible current
     // sheet, never the snapshot backfill writer or a new provider assessment.
     const history=useMemo(()=>{
-        if(unseen.size||!definition.layout?.widgets.some(w=>["delta","sparkline","bars","line"].includes(w.appearance)))return [];
+        const usesHistory=definition.layout?.widgets.some(w=>["delta","sparkline","bars","line"].includes(w.appearance))
+          ||definition.sections.some(s=>s.stats.some(stat=>stat.colorBands?.mode==="change"));
+        if(unseen.size||!usesHistory)return [];
         const samples=Array.isArray(historicalSamples)?historicalSamples:[];
         const current=buildCountryStatHistorySample(sheet,{date,round});
         return current?[...samples,current]:samples;
-    },[unseen.size,definition.layout,historicalSamples,sheet,date,round]);
+    },[unseen.size,definition.layout,definition.sections,historicalSamples,sheet,date,round]);
     const historyScope={date,round};
     const values = sheet?.customStats || {};
     const rows = new Map(definition.sections.flatMap(section => section.stats).map(stat => [stat.key, stat]));
@@ -417,7 +421,7 @@ const CustomStatsSheet = ({ definition, sheet, hiddenKeys = [], displayCurrency,
             </StatsWidgetReading>;
         }
         return <CustomStatCard key={stat.key} stat={stat} value={reading ? reading.value : values[stat.key]} displayCurrency={displayCurrency}
-            growthRule={growthRule} growthDriver={rows.get(growthRule?.rateKey)} driverValue={growthRule ? values[growthRule.rateKey] : undefined} />;
+            history={history} historyScope={historyScope} growthRule={growthRule} growthDriver={rows.get(growthRule?.rateKey)} driverValue={growthRule ? values[growthRule.rateKey] : undefined} />;
     };
     if (definition.layout) return <>
         {definition.sections.filter(section => widgets.some(widget => widget.sectionKey === section.key)).map((section, sectionIndex) => (

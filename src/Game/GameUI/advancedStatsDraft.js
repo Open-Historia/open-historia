@@ -149,7 +149,7 @@ export function patchStatsSection(sections, key, patch) {
   return validateAdvancedStatsSections(sections.map(section => section.key === key ? { ...section, ...allowed } : section));
 }
 export function patchStatsMetric(sections, key, patch) {
-  const allowed = Object.fromEntries(Object.entries(patch).filter(([name]) => ["label","kind","nativeMetric","compoundGrowth","composition","icon","color","description","simulationInfluence","prefix","suffix","decimals","compact","minimum","maximum"].includes(name)));
+  const allowed = Object.fromEntries(Object.entries(patch).filter(([name]) => ["label","kind","nativeMetric","compoundGrowth","composition","icon","color","colorBands","description","simulationInfluence","prefix","suffix","decimals","compact","minimum","maximum"].includes(name)));
   const next = sections.map(section => ({ ...section, stats: section.stats.map(row => {
     if (row.key !== key) return row;
     const candidate = { ...row, ...allowed };
@@ -160,6 +160,7 @@ export function patchStatsMetric(sections, key, patch) {
       candidate.maximum = native.maximum;
     }
     if (candidate.kind !== row.kind) {
+      if(row.colorBands)fail("Choose fixed colour before changing the statistic type.");
       if (row.nativeMetric || candidate.nativeMetric) fail("Disconnect the native source before changing its type.");
       if (!STAT_KINDS.includes(candidate.kind)) fail("Invalid statistic type.");
       candidate.minimum = undefined; candidate.maximum = undefined;

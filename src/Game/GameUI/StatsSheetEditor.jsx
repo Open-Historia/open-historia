@@ -13,6 +13,7 @@ import {
   normalizeStatSheetDefinition,
   toStatIndexKey,
 } from "../../runtime/statIndexDefinitions.js";
+import StatsColorBandsEditor from "./StatsColorBandsEditor.jsx";
 import StatsDeletionReview from "./StatsDeletionReview.jsx";
 import { statsRemovalDependencies, removeStatsItem } from "./advancedStatsDraft.js";
 import { uiString } from "../../runtime/translator.js";
@@ -282,9 +283,10 @@ const StatEditor = ({ stat, allStats, onPatch }) => (
       <input value={stat.icon || ""} maxLength={8} onChange={(event) => onPatch({ icon: event.target.value })} style={{ ...inputStyle, textAlign: "center" }} />
     </div>
     <div>
-      <label style={labelStyle}>Colour</label>
+      <label style={labelStyle}>{uiString("Fixed colour")}</label>
       <ColorPicker value={stat.color || "#94a3b8"} onChange={nextColor => onPatch({ color: nextColor })} style={{ ...inputStyle, height: "2.25rem", padding: "0.16rem" }} />
     </div>
+    <div style={{gridColumn:"1 / -1"}}><StatsColorBandsEditor key={stat.key+":"+stat.kind+":"+stat.nativeMetric} stat={stat} onChange={colorBands=>onPatch({colorBands})}/></div>
 
     {stat.kind !== "index" && (
       <>
@@ -364,7 +366,7 @@ const StatsSheetEditor = ({ value, onChange }) => {
   const emitSections = (nextSections) => {
     const next = { custom: true, version: 2, sections: nextSections };
     try {
-      if (nextSections.some(section => section.stats.some(stat => stat.compoundGrowth !== undefined))) normalizeStatSheetDefinition(next);
+      if (nextSections.some(section => section.stats.some(stat => stat.compoundGrowth !== undefined||stat.colorBands!==undefined))) normalizeStatSheetDefinition(next);
     } catch (error) {
       setGrowthError(error.message || "Invalid compound growth relationship.");
       return false;
@@ -447,6 +449,8 @@ const StatsSheetEditor = ({ value, onChange }) => {
   };
 
   const patchStat = (sectionKey, statKey, patch) => {
+    const prior=sections.find(s=>s.key===sectionKey)?.stats.find(row=>row.key===statKey);
+    if(prior?.colorBands&&patch.kind!==undefined&&patch.kind!==prior.kind){setGrowthError("Choose fixed colour before changing the statistic type.");return;}
     let nextKey = statKey;
     const next = sections.map((section) => {
       if (section.key !== sectionKey) return section;

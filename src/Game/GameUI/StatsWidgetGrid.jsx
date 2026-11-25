@@ -5,6 +5,7 @@ import { formatCustomStatValue, formatTreasuryWidgetValue } from "./customStatFo
 import { uiString } from "../../runtime/translator.js";
 import {widgetHistoryPoints,widgetHistoryGeometry,widgetBoundedFraction,illustrativeWidgetPoints,widgetChartFrame,widgetChartDateTicks} from "./statsWidgetHistory.js";
 import "./statsWidgetGrid.css";
+import { conditionalStatColor } from "./statColorPresentation.js";
 import StatsFinanceSummary from "./StatsFinanceSummary.jsx";
 import StatsCompositionReading from "./StatsCompositionReading.jsx";
 
@@ -82,15 +83,16 @@ export function StatsWidgetReading({stat,value,appearance,options={},history=[],
   const points=historical&&n!==null?(illustrative?illustrativeWidgetPoints(stat,n,options.range):widgetHistoryPoints(stat,history,{...historyScope,range:options.range})):[];
   const graph=historical?widgetHistoryGeometry(points,{bars:appearance==="bars"}):null;
   const delta=graph?deltaLabel(displayStat,graph,options,displayCurrency):null;
+  const bandColor=options.color?undefined:conditionalStatColor(stat,n,{history,historyScope,illustrative});
   const color=options.color||stat.color||"var(--oh-ui-accent)";
   const showChange=options.showChange??(appearance==="delta"||appearance==="line");
   return <div className="oh-swg-reading" data-presentation={appearance} data-chart={historical&&appearance!=="delta"||undefined} data-text-size={options.textSize??"normal"} style={{textAlign:options.align||undefined}}>
     <div className="oh-swg-label" dir="auto">{stat.icon} {stat.label}</div>
-    {(options.showValue!==false||n===null&&stat.nativeMetric!=="treasuryCash")&&<div className="oh-swg-value" data-no-translate style={{color:options.color||(stat.kind==="index"?undefined:stat.color||undefined)}}>{formatted}</div>}
-    {appearance==="meter"&&fraction!==null&&<div className="oh-swg-meter"><span style={{width:fraction*100+"%",background:color}}/></div>}
+    {(options.showValue!==false||n===null&&stat.nativeMetric!=="treasuryCash")&&<div className="oh-swg-value" data-no-translate style={{color:options.color||bandColor||(stat.kind==="index"?undefined:stat.color||undefined)}}>{formatted}</div>}
+    {appearance==="meter"&&fraction!==null&&<div className="oh-swg-meter"><span style={{width:fraction*100+"%",background:bandColor||color}}/></div>}
     {appearance==="gauge"&&fraction!==null&&<svg className="oh-swg-gauge" viewBox="0 0 120 62" role="img" aria-label={formatted}>
       <path d="M9 56 A51 51 0 0 1 111 56" stroke="var(--oh-grey-border-strong)" strokeWidth="9" fill="none" strokeLinecap="round"/>
-      {fraction>0&&<path d="M9 56 A51 51 0 0 1 111 56" stroke={color} strokeWidth="9" fill="none" strokeLinecap="round" pathLength="100" strokeDasharray={(fraction*100)+" 100"}/>}
+      {fraction>0&&<path d="M9 56 A51 51 0 0 1 111 56" stroke={bandColor||color} strokeWidth="9" fill="none" strokeLinecap="round" pathLength="100" strokeDasharray={(fraction*100)+" 100"}/>}
     </svg>}
     {historical&&(graph?<>{appearance!=="delta"&&<WidgetChart points={points} appearance={appearance} options={options} stat={displayStat} color={color} displayCurrency={displayCurrency}/>}
       {showChange&&<div className="oh-swg-change"><strong data-no-translate>{delta??"\u2014"}</strong><small data-no-translate>{graph.first.date} – {graph.last.date}</small></div>}</>:<div className="oh-swg-note">{uiString("Not enough history yet")}</div>)}
