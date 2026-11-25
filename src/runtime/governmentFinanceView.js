@@ -99,6 +99,12 @@ export function governmentFinanceAdvisorContext(world,game,options={}){
   const payments=[...projects].map(([id,sum])=>({id,name:world.projects?.find(p=>p.id===id)?.name??id,paidMinor:cents(sum.paid),restrictedMinor:cents(sum.restricted)}));
   const facilityIds=new Set(facilities.map(f=>f.terms.facilityId));
   const financeRecords=(world?.projectFinance?.receipts??[]).filter(row=>facilityIds.has(row.facilityId)&&!["cost","service"].includes(row.type));
+  // Same own-government, recent accepted receipt window as the summary.
+  // Preserve dates and source identities rather than inviting reconstruction
+  // of individual payments from period aggregates.
+  const recentExceptional=(treasury.receipts??[]).slice(0,3).flatMap(receipt=>
+    (receipt.exceptionalTransactions??[]).map(row=>({...row,receiptId:receipt.id})))
+    .sort((a,b)=>compareGameDates(b.date,a.date)||a.id.localeCompare(b.id,"en"));
   const payload={...rest,displayCurrency:currency,treasury:{status:treasury.status,asOfDate:treasury.asOfDate??null,
     liquidCashMinor:treasury.liquidCashMinor??null,monthlyCashFlows:treasury.monthlyCashFlows??null,
     ordinaryArrearsMinor:treasury.ordinaryArrearsMinor??null,ordinaryArrearsSince:treasury.ordinaryArrearsSince??null,
@@ -114,11 +120,12 @@ export function governmentFinanceAdvisorContext(world,game,options={}){
       ...Object.fromEntries(Object.entries(f).filter(([key])=>key!=="buckets"))})),omittedFacilities:Math.max(0,facilities.length-24),
     recentSettlements:(treasury.receipts??[]).slice(0,3).map(modeledFiscalResult),latestProjectPayments:payments.slice(0,40),
     omittedLatestProjectPayments:Math.max(0,payments.length-40),
-    recentFinancingRecords:financeRecords.slice(-12),omittedFinancingRecords:Math.max(0,financeRecords.length-12)};
+    recentFinancingRecords:financeRecords.slice(-12),omittedFinancingRecords:Math.max(0,financeRecords.length-12),
+    recentExceptionalTransactions:recentExceptional.slice(0,12),omittedRecentExceptionalTransactions:Math.max(0,recentExceptional.length-12)};
   return ["[Own-government finances - canonical readings]",
     "Exact fields ending in Minor are constant-2026 USD cents; project capacity and commitments are USD major units per 30 days. Displayed values use the player's selected currency. Null means unknown, not zero. Ordinary net excludes Projects and debt service. Project capacity is an estimate, not cash or new income. Coverage is partial: detailed budget categories and unreviewed transactions are not tracked. Ordinary net excludes one-off transactions; only native accepted receipts are booked. Unpaid obligations are not savings. Do not count restricted funding as Treasury cash.",
     rest.latestFiscal?"Actual recent settlements and project payments are already booked. Do not book them again.":"No accepted fiscal interval yet; opening balance and rates are not transaction history.",
-    "Financing records here are agreement or funding records, not extra Treasury deposits. Original contractual minor units are in the currency and minorDigits of their agreement, not USD cents. Do not fabricate omitted historical detail.",
+    "Financing records here are agreement or funding records, not extra Treasury deposits. Original contractual minor units are in the currency and minorDigits of their agreement, not USD cents. Recent exceptional transactions are actual dated cash receipts from at most the latest three accepted periods (up to 12 rows), not pending Actions. Do not fabricate omitted historical detail.",
     "Discuss fiscal options in ordinary language. Propose Actions for player review where appropriate; approval queues an order, not enacted fiscal policy. Do not claim a rate change or payment is booked unless recorded.",
     treasury.status==="settled"?"For a NEW fiscal Action add fiscalIntent:{metric: revenueMinor, ordinaryExpenditureMinor, or cashDeltaMinor; maxDeltaMinor: signed exact USD-2026 cents string}. The first two are recurring per 30 days (positive raises, negative lowers); cashDeltaMinor is a one-off domestic non-financing, non-project cash receipt (+) or expense (-), within the resolving turn. State the maximum, direction and whether recurring or one-off in prose. One metric per Action; Proceed authorizes the limit, not the actual outcome (partial or zero allowed). Do not use for Projects, loans, debt service, treaty/aid payments, or unknown amounts. Cancel/re-propose changed terms.":"Do not offer structured fiscal Actions without a settled Treasury.",
     JSON.stringify(payload)].join("\n");

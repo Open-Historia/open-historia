@@ -464,7 +464,7 @@ export const makePeace = (world, { warId = "", from = "", to = "", terms = null,
   const answered = (entry, ...names) => ended.has(clean(entry?.warId)) && entry.status === "open" && (!leaving || names.some((name) => leavers.has(fold(name))));
   return {
     ...next,
-    reparations: normalizeReparations([...list(next.reparations), ...reparationsOf(read, { warId, date })]),
+    reparations: normalizeReparations([...list(next.reparations), ...reparationsOf(read, { warId: war.id, date })]),
     peaceTreaties: normalizePeaceTreaties([...list(next.peaceTreaties).filter((entry) => entry?.id !== treaty.id), treaty]),
     peaceOffers: normalizePeaceOffers(list(next.peaceOffers).map((offer) => (answered(offer, offer.from, offer.to) ? { ...offer, status: "lapsed", answeredRound: turn } : offer))),
     callsToArms: normalizeCallsToArms(list(next.callsToArms).map((call) => (answered(call, call.defender, call.ally) ? { ...call, status: "lapsed", answeredRound: turn } : call))),

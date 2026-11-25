@@ -56,7 +56,8 @@
 // Pure, and loads in plain Node.
 
 import { PUPPET_KINDS, puppetKindLabel } from "./puppets.js";
-import { MAX_WAR_SIDE_MEMBERS, keepOpenRows } from "./warRecord.js";
+import { MAX_WAR_SIDE_MEMBERS, keepOpenRows, cleanWarId } from "./warRecord.js";
+import { sha256 } from "@noble/hashes/sha2.js";
 import { fillSlots } from "./phraseBook.js";
 
 export const TERRITORY_AS_HELD = "as held";
@@ -597,7 +598,7 @@ export const normalizeReparation = (raw) => {
   const days = Math.round(figure(raw.days));
   if (!id || !payer || !receiver || fold(payer) === fold(receiver) || !(share > 0) || !(days > 0)) return null;
   const paidDays = within(Math.round(figure(raw.paidDays)), 0, days);
-  return { id, warId: clean(raw.warId), payer, receiver, share: round(within(share, 0, 0.2), 4), since: clean(raw.since, 40), days, paidDays };
+  return { id, warId: cleanWarId(raw.warId), payer, receiver, share: round(within(share, 0, 0.2), 4), since: clean(raw.since, 40), days, paidDays };
 };
 
 export const normalizeReparations = (value) => {
@@ -615,7 +616,14 @@ export const normalizeReparations = (value) => {
 export const reparationsOf = (terms, { warId = "", date = "" } = {}) => {
   const payment = normalizeTerms(terms).reparations;
   if (!payment) return [];
-  return [{ id: `reparations:${clean(warId)}:${fold(payment.payer)}:${clean(date, 40)}`, warId: clean(warId), payer: payment.payer, receiver: payment.receiver, share: payment.share, since: clean(date, 40), days: payment.years * 365, paidDays: 0 }];
+  // New source identities must fit the existing 80-character record bound,
+  // without truncating a war ID or merging distinct same-day separate peaces.
+  // The canonical war reference is stored in full, separate from the ID.
+  // Existing saved obligation IDs are never regenerated.
+  const sourceWarId = cleanWarId(warId), since = clean(date, 40);
+  const identity = JSON.stringify(["reparation-v1", sourceWarId, fold(payment.payer), fold(payment.receiver), since]);
+  const digest = Array.from(sha256(new TextEncoder().encode(identity)), byte => byte.toString(16).padStart(2, "0")).join("");
+  return [{ id: "reparation-v1:" + digest, warId: sourceWarId, payer: payment.payer, receiver: payment.receiver, share: payment.share, since, days: payment.years * 365, paidDays: 0 }];
 };
 
 // What a period's reparations come to.

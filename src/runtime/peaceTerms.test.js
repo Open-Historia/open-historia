@@ -204,7 +204,8 @@ test("two countries nobody plays make peace only when the skip says so, and neve
 test("reparations are paid a period at a time out of the payer's economy, until they have run their years", () => {
   const terms = { territory: TERRITORY_AS_HELD, reparations: { payer: "Borduria", receiver: "Aland", share: 0.02, years: 2 } };
   const begun = reparationsOf(terms, { warId: "war-1", date: "1916-01-01" });
-  assert.deepEqual(begun, [{ id: "reparations:war-1:borduria:1916-01-01", warId: "war-1", payer: "Borduria", receiver: "Aland", share: 0.02, since: "1916-01-01", days: 730, paidDays: 0 }]);
+  assert.match(begun[0].id, /^reparation-v1:[0-9a-f]{64}$/);
+  assert.deepEqual(begun, [{ id: begun[0].id, warId: "war-1", payer: "Borduria", receiver: "Aland", share: 0.02, since: "1916-01-01", days: 730, paidDays: 0 }]);
   assert.deepEqual(reparationsOf({ territory: TERRITORY_RESTORED }), []);
   const gdpOf = (name) => (name === "Borduria" ? 1e11 : 0);
   const year = reparationsDue(begun, { days: 365, gdpOf });
@@ -268,4 +269,25 @@ test("a person's open offer is accepted in whichever of two twin wars it waits i
   assert.equal(checked.treaty?.warId, "war-1b");
   assert.equal(checked.treaty?.accepts, "peace:war-1b:cisland:4");
   assert.match(treatyFromSkip({ from: "Aland", to: "Cisland", wars: [WAR, { ...twin, status: "ended" }], players: ["Cisland"], offers }).reason, /person is in that war/, "not in a war already settled");
+});
+
+test("distinct reparation obligations cannot collide when a long war ID or a same-day separate peace shares the payer",()=>{
+  const payment=receiver=>({territory:TERRITORY_AS_HELD,reparations:{payer:"Borduria",receiver,share:0.02,years:2}});
+  const prefix="war-"+ "x".repeat(95),date="1916-01-01";
+  const a=reparationsOf(payment("Aland"),{warId:prefix+"-a",date})[0];
+  const b=reparationsOf(payment("Aland"),{warId:prefix+"-b",date})[0];
+  const c=reparationsOf(payment("Cisland"),{warId:prefix+"-a",date})[0];
+  assert.equal(normalizeReparations([a,b,c]).length,3);
+  assert.equal(new Set([a.id,b.id,c.id]).size,3);
+  assert.ok([a,b,c].every(row=>row.id.length<=80));
+  assert.deepEqual(normalizeReparations([a,b,c]),[a,b,c]);
+  assert.deepEqual(reparationsOf(payment("Aland"),{warId:prefix+"-a",date})[0],a);
+  const legacy={...a,id:"reparations:old-war:borduria:1915-01-01",warId:"old-war",paidDays:30};
+  assert.deepEqual(normalizeReparations([legacy]),[legacy]);
+});
+test("a new reparation obligation retains the actual canonical war reference even beyond 120 characters",()=>{
+  const warId="war-"+ "x".repeat(135)+"-r2";
+  const [entry]=reparationsOf({territory:TERRITORY_AS_HELD,reparations:{payer:"Borduria",receiver:"Aland",share:0.02,years:2}},{warId,date:"1916-01-01"});
+  assert.equal(entry.warId,warId);
+  assert.equal(normalizeReparations([entry])[0].warId,warId);
 });

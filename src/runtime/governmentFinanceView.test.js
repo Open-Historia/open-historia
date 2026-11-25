@@ -87,3 +87,26 @@ test("maturity service appears once, with a link to its actual facility and sepa
   assert.equal(service[0].principalMinor,"100");
   assert.equal(rows.filter(row=>row.scope==="treasury").reduce((n,row)=>n+BigInt(row.cashDeltaMinor),300n),BigInt(governmentFinanceSummary(world,current).treasury.liquidCashMinor));
 });
+
+test("adviser context includes recent actual one-off receipt identities and dates, not only totals, with bounded private scope",async()=>{
+  const {settleNationalTreasuryPeriod}=await import("./nationalTreasurySettlement.js");
+  const original=base();
+  const rows=Array.from({length:15},(_,i)=>({owner:"France",date:"1912-01-"+String(i+2).padStart(2,"0"),
+    actionId:"domestic-"+i,sourceEventId:"event-"+i,deltaMinor:i%2===0?"10":"-2"}));
+  rows.push({owner:"Germany",date:"1912-01-30",actionId:"foreign-action",sourceEventId:"foreign-event",deltaMinor:"777"});
+  const nationalTreasury=settleNationalTreasuryPeriod(original.nationalTreasury,{fromDate:date,toDate:end,
+    projectSpending:{fromDate:date,toDate:end,accountingUnit:"USD_2026_CENTS",projectCosts:[],debtService:[]},
+    dailyPayments:[],exceptionalTransactions:rows});
+  const world=normalizeWorldState({...original,nationalTreasury}),current={...game,gameDate:end};
+  const before=structuredClone(world),p=payload(governmentFinanceAdvisorContext(world,current));
+  assert.equal(p.recentExceptionalTransactions.length,12);
+  assert.equal(p.omittedRecentExceptionalTransactions,3);
+  assert.deepEqual(p.recentExceptionalTransactions.map(r=>r.sourceEventId),Array.from({length:12},(_,i)=>"event-"+(14-i)));
+  const actual=governmentFinanceHistory(world,current).find(r=>r.sourceEventId==="event-14");
+  assert.deepEqual(p.recentExceptionalTransactions[0],{id:actual.id,receiptId:actual.receiptId,date:actual.date,
+    actionId:actual.actionId,sourceEventId:actual.sourceEventId,deltaMinor:actual.cashDeltaMinor});
+  assert.ok(!JSON.stringify(p).includes("foreign-event"));
+  assert.equal(governmentFinanceAdvisorContext(world,current,{shared:true}),"");
+  assert.equal(governmentFinanceAdvisorContext(world,current,{unseen:true}),"");
+  assert.deepEqual(world,before);
+});
