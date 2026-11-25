@@ -2,7 +2,7 @@
 import {
   MAX_CUSTOM_STATS, MAX_STAT_SECTIONS, MAX_STATS_PER_SECTION, STAT_KINDS, MAX_STATS_GRID_ROWS, STATS_GRID_COLUMNS, statsWidgetFits, statsSectionLimit, firstStatsWidgetSlot,
   STAT_INDEX_KEY_PATTERN, NATIONAL_NATIVE_METRICS, normalizeStatSheetDefinition,
-  defaultCustomStatSheetDefinition, toStatIndexKey, reconcileStatsLayout, validateStatsLayout, MAX_COMPOSITION_CATEGORIES,
+  defaultCustomStatSheetDefinition, toStatIndexKey, reconcileStatsLayout, validateStatsLayout, MAX_COMPOSITION_CATEGORIES, eligibleCompositionTotal,
 } from "../../runtime/statIndexDefinitions.js";
 
 const fail = message => { throw new Error(message); };
@@ -182,10 +182,46 @@ export function patchStatsMetric(sections, key, patch) {
   }) }));
   return validateAdvancedStatsSections(next);
 }
-export function removeStatsItem(sections, source) {
+export function statsRemovalDependencies(sections, source) {
+  const doomed = source.type === "section" ? sections.find(s=>s.key===source.key)?.stats??[]
+    : rowsOf(sections).filter(row=>row.key===source.key);
+  const removed=new Set(doomed.map(row=>row.key)), remaining=rowsOf(sections).filter(row=>!removed.has(row.key));
+  const byKey=new Map(doomed.map(row=>[row.key,row]));
+  return remaining.flatMap(row=>{
+    const rate=row.compoundGrowth?.rateKey, total=row.composition?.totalStatKey;
+    if(removed.has(rate))return [{key:row.key,label:row.label,kind:"growth",sourceLabel:byKey.get(rate).label,
+      choices:remaining.filter(r=>r.key!==row.key&&!r.nativeMetric&&r.kind==="percentage"&&!r.compoundGrowth
+        &&Number.isFinite(r.minimum)&&r.minimum>-100&&Number.isFinite(r.maximum)&&r.maximum<=100).map(r=>({key:r.key,label:r.label}))}];
+    if(removed.has(total))return [{key:row.key,label:row.label,kind:"denominator",sourceLabel:byKey.get(total).label,
+      choices:remaining.filter(eligibleCompositionTotal).map(r=>({key:r.key,label:r.label}))}];
+    return [];
+  });
+}
+
+export function removeStatsItem(sections, source, resolutions) {
+  const deps=statsRemovalDependencies(sections,source);
+  if(deps.length&&!resolutions)fail(deps.map(d=>d.label+" requires "+d.sourceLabel+" ("+(d.kind==="growth"?"growth source":"composition denominator")+").").join(" "));
+  if(resolutions!==undefined&&(!resolutions||typeof resolutions!=="object"||Array.isArray(resolutions)
+    ||Object.keys(resolutions).length!==deps.length||deps.some(d=>!Object.hasOwn(resolutions,d.key)
+    ||(resolutions[d.key]!==null&&!d.choices.some(c=>c.key===resolutions[d.key])))))fail("Review every affected statistic before deleting.");
   const next = source.type === "section" ? sections.filter(section => section.key !== source.key)
     : sections.map(section => ({ ...section, stats: section.stats.filter(row => row.key !== source.key) }));
-  return validateAdvancedStatsSections(next);
+  const byKey=new Map(deps.map(d=>[d.key,d]));
+  const resolved=next.map(section=>({...section,stats:section.stats.map(row=>{
+    const dep=byKey.get(row.key);
+    if(!dep)return row;
+    const replacement=resolutions[row.key], candidate={...row};
+    if(dep.kind==="growth"){
+      if(replacement===null)delete candidate.compoundGrowth;
+      else candidate.compoundGrowth={...row.compoundGrowth,rateKey:replacement};
+    }else{
+      candidate.composition={...row.composition};
+      delete candidate.composition.totalStatKey;
+      if(replacement!==null)candidate.composition.totalStatKey=replacement;
+    }
+    return candidate;
+  })}));
+  return validateAdvancedStatsSections(resolved);
 }
 
 // Suggestions are only proposals, not evidence of ownership. No fuzzy name

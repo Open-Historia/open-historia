@@ -4,8 +4,9 @@ import React, { useEffect, useRef, useState } from "react";
 import { MAX_CUSTOM_STATS, MAX_STAT_INFLUENCE_CHARS, MAX_STAT_SECTIONS, MAX_STATS_PER_SECTION, NATIONAL_NATIVE_METRICS, STAT_KINDS, addStatsWidget, MAX_COMPOSITION_CATEGORIES, COMPOSITION_NATIVE_TOTALS, eligibleCompositionTotal } from "../../runtime/statIndexDefinitions.js";
 import { formatCustomStatValue, formatTreasuryWidgetValue } from "./customStatFormatting.js";
 import { uiString } from "../../runtime/translator.js";
-import { editableStatsSections, advancedStatsValue, customizeStats, standardStats, moveStatsItem, stepStatsItem, addStatsSection, addStatsMetric, patchStatsSection, patchStatsMetric, removeStatsItem, suggestStatsBindings, applyStatsBindingSuggestions, addBuiltInStatsMetric, repeatedStatsConnections, addCompositionCategories, copyMetricDraft, pasteMetricDraft } from "./advancedStatsDraft.js";
+import { editableStatsSections, advancedStatsValue, customizeStats, standardStats, moveStatsItem, stepStatsItem, addStatsSection, addStatsMetric, patchStatsSection, patchStatsMetric, removeStatsItem, statsRemovalDependencies, suggestStatsBindings, applyStatsBindingSuggestions, addBuiltInStatsMetric, repeatedStatsConnections, addCompositionCategories, copyMetricDraft, pasteMetricDraft } from "./advancedStatsDraft.js";
 import { designerShortcut } from "./designerEditHistory.js";
+import StatsDeletionReview from "./StatsDeletionReview.jsx";
 import AdvancedStatsCanvas from "./AdvancedStatsCanvas.jsx";
 import { builtInReadingCategories,filterBuiltInStatsReadings,nativeReadingName } from "./builtInStatsReadings.js";
 import "./advancedStatsWorkspace.css";
@@ -133,6 +134,7 @@ const Inspector=({selected,section,row,sections,editRow,editSection,remove,step,
 export default function AdvancedStatsWorkspace({value,onChange,failed,busy,editorHistory,clipboardRef,compositionForMode}) {
   const [mode,setMode]=useState("layout"),[selected,setSelected]=useState(null),[create,setCreate]=useState(null);
   const [name,setName]=useState(""),[kind,setKind]=useState("index"),[error,setError]=useState(""),[notice,setNotice]=useState("");
+  const [deletion,setDeletion]=useState(null);
   const [dragPreview,setDragPreview]=useState(null),[checked,setChecked]=useState([]);
   const root=useRef(null),session=useRef(null),suppressClick=useRef(false);
   const [lastCustom,setLastCustom]=useState(null),[readingGroup,setReadingGroup]=useState(""),[readingSearch,setReadingSearch]=useState(""),[readingCategory,setReadingCategory]=useState("");
@@ -225,14 +227,24 @@ export default function AdvancedStatsWorkspace({value,onChange,failed,busy,edito
     const ok=commit(()=>{result=create.type==="section"?addStatsSection(sections,name):addStatsMetric(sections,create.section,name,kind);return result.sections;});
     if(ok){setSelected(itemOf(create.type,result.key));setCreate(null);}
   };
-  const remove=item=>{
+  const finishRemoval=(item,resolutions)=>{
+    if(!editingAllowed)return false;
+    onChange(advancedStatsValue(removeStatsItem(sections,item,resolutions),value?.layout));
+    setSelected(null);setError("");root.current?.focus({preventScroll:true});return true;
+  };
+  const remove=(item,cut=false)=>{
     const label=item.type==="section"?sections.find(s=>s.key===item.key)?.label:rows.find(r=>r.key===item.key)?.label;
+    const dependencies=statsRemovalDependencies(sections,item);
+    if(dependencies.length){
+      if(cut){setError(dependencies.map(d=>uiString("Dependency")+": "+d.label+" ("+d.sourceLabel+")").join("; "));return false;}
+      setDeletion({item,label,dependencies,base:value});return false;
+    }
     const warning=item.type==="section"?uiString("This removes the section and all of its statistics from the scenario draft."):uiString("This removes the definition from the scenario draft.");
     if(!window.confirm(uiString("Delete")+" "+label+"? "+warning))return;
     if(commit(()=>removeStatsItem(sections,item))){setSelected(null);root.current?.focus({preventScroll:true});return true;}return false;
   };
   const metricShortcuts=e=>{
-    if(mode!=="metrics"||!editingAllowed||e.defaultPrevented||create)return;
+    if(mode!=="metrics"||!editingAllowed||e.defaultPrevented||create||deletion)return;
     const action=designerShortcut(e),consume=()=>{e.preventDefault();e.stopPropagation();};
     if(action==="escape"&&selected){consume();setSelected(null);return;}
     if(action==="delete"&&selected){consume();remove(selected);return;}
@@ -240,7 +252,7 @@ export default function AdvancedStatsWorkspace({value,onChange,failed,busy,edito
     try{
       if(action==="copy"||action==="cut"){
         consume();const snapshot=copyMetricDraft(sections,value?.layout,activeRow.key);
-        if(action==="cut"&&!remove(selected))return;
+        if(action==="cut"&&!remove(selected,true))return;
         clipboardRef.current={kind:action==="cut"?"cut-metric":"copy-metric",snapshot};return;
       }
       if(action==="duplicate"||action==="paste"){
@@ -270,6 +282,8 @@ export default function AdvancedStatsWorkspace({value,onChange,failed,busy,edito
       <div className="oh-ads-toolbar-actions">{custom?<><span className="oh-ads-count"><span data-no-translate>{total}/{MAX_CUSTOM_STATS}</span> {uiString("statistics")}</span>{mode==="metrics"&&<><button type="button" className="oh-ads-quiet" disabled={!editingAllowed||sections.length>=MAX_STAT_SECTIONS} onClick={()=>beginCreate("section")}>+ Add section</button><button type="button" className="oh-ads-quiet" data-add-statistic="toolbar" disabled={!editingAllowed||total>=MAX_CUSTOM_STATS||!addDestination} onClick={()=>beginCreate("metric",addDestination.key)}>+ {uiString("Add statistic")}</button></>}<details className="oh-ads-options"><summary aria-label={uiString("Options")} title={uiString("Options")}>&#8943;</summary><div className="oh-ads-options-menu"><button type="button" disabled={!editingAllowed} className="oh-ads-quiet" onClick={e=>{e.currentTarget.closest("details").open=false;if(window.confirm(uiString("Restore the built-in statistics? This replaces your custom definitions and widget layout in this draft. Existing campaign readings are not erased."))){setLastCustom(value);onChange(standardStats());setSelected(null);setCreate(null);setChecked([]);}}}>Restore built-in statistics</button></div></details></>:<button type="button" disabled={busy||failed} className="oh-ad-primary" onClick={()=>{onChange(lastCustom||customizeStats());setSelected(null);setMode("layout");}}>{lastCustom?uiString("Restore custom draft"):uiString("Edit custom statistics")}</button>}</div>
     </div>
     {!custom&&mode!=="readings"&&<div className="oh-ads-standard"><div><h2>Built-in dashboard</h2><p>This scenario uses OpenHistoria's built-in dashboard.</p><p>Choose Edit custom statistics to design your own.</p></div></div>}
+    {deletion&&<StatsDeletionReview label={deletion.label} section={deletion.item.type==="section"} dependencies={deletion.dependencies}
+      onClose={()=>setDeletion(null)} onApply={resolutions=>{if(deletion.base!==value||!editingAllowed){setDeletion(null);return false;}return finishRemoval(deletion.item,resolutions);}}/>}
     {error&&<div role="alert" className="oh-ad-error">{error}</div>}
     {custom&&mode==="connections"&&<div className="oh-ads-connections">
       <div className="oh-ads-connections-inner">

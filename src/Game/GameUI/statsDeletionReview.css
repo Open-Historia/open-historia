@@ -1,0 +1,7 @@
+dialog.oh-stats-delete-review { width:min(520px,calc(100vw - 24px)); height:auto; max-height:calc(100dvh - 24px); }
+.oh-stats-delete-review .oh-wlib-footer { justify-content:flex-end; }
+.oh-stats-delete-review .oh-wlib-scroll { padding-top:.5rem; }
+.oh-stats-delete-dependency { display:grid; gap:.5rem; padding:.8rem; margin:.6rem 0; border:1px solid var(--oh-grey-border); border-radius:8px; background:var(--oh-grey-surface); }
+.oh-stats-delete-dependency span { color:var(--oh-grey-muted); overflow-wrap:anywhere; }
+.oh-stats-delete-dependency label { display:grid; gap:.3rem; }
+.oh-stats-delete-dependency select { width:100%; min-width:0; background:var(--oh-grey-bg); border:1px solid var(--oh-grey-border-strong); border-radius:6px; padding:.5rem; }

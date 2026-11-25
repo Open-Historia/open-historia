@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { normalizeStatSheetDefinition, serializeStatSheet, defaultStatsLayout, addStatsWidget } from "../../runtime/statIndexDefinitions.js";
-import { advancedStatsValue, moveStatsItem, stepStatsItem, addStatsSection, addStatsMetric, patchStatsMetric, patchStatsSection, removeStatsItem, statsDraftSaveIssue, suggestStatsBindings, applyStatsBindingSuggestions, addCompositionCategories, rememberCompositionModes, compositionModeDraft } from "./advancedStatsDraft.js";
+import { advancedStatsValue, moveStatsItem, stepStatsItem, addStatsSection, addStatsMetric, patchStatsMetric, patchStatsSection, removeStatsItem, statsRemovalDependencies, statsDraftSaveIssue, suggestStatsBindings, applyStatsBindingSuggestions, addCompositionCategories, rememberCompositionModes, compositionModeDraft } from "./advancedStatsDraft.js";
 const fixture = () => normalizeStatSheetDefinition({sections:[
  {key:"economy",label:"Economy",stats:[
   {key:"gdp",label:"GDP",kind:"currency",nativeMetric:"gdp"},
@@ -174,4 +174,25 @@ test("edit and bind preserve influence as dormant metadata without changing valu
  assert.equal(saved.sections[0].stats[2].nativeMetric,"totalPopulation");
  const disconnected=patchStatsMetric(saved.sections,"factories",{nativeMetric:undefined});
  assert.equal(disconnected[0].stats[2].simulationInfluence,"More factories attract workers");
+});
+
+test("dependency review requires explicit per-stat resolution, keeps keys and validates the whole removal",()=>{
+ const base=normalizeStatSheetDefinition({sections:[
+  {key:"old",label:"Old",stats:[{key:"jewishPopulationIncreasePerMonth",label:"Lynx rate",kind:"percentage",minimum:-10,maximum:20},{key:"total",label:"Lynx total",kind:"number"}]},
+  {key:"new",label:"New",stats:[{key:"stock",label:"Lynx stock",kind:"number",compoundGrowth:{rateKey:"jewishPopulationIncreasePerMonth",period:"month"}},{key:"newRate",label:"Alternative rate",kind:"percentage",minimum:-5,maximum:5},{key:"newTotal",label:"Alternative total",kind:"number"},{key:"species",label:"Species",kind:"composition",composition:{totalStatKey:"total",categories:[{key:"a",label:"A",color:"#60a5fa"},{key:"b",label:"B",color:"#f97316"}]}}]}
+ ]}).sections;
+ const item={type:"section",key:"old"},before=structuredClone(base);
+ const deps=statsRemovalDependencies(base,item);
+ assert.deepEqual(deps.map(d=>[d.label,d.sourceLabel,d.kind]),[["Lynx stock","Lynx rate","growth"],["Species","Lynx total","denominator"]]);
+ assert.throws(()=>removeStatsItem(base,item),/Lynx stock requires Lynx rate/);
+ assert.throws(()=>removeStatsItem(base,item,{stock:null}),/Review every/);
+ assert.throws(()=>removeStatsItem(base,item,{stock:"jewishPopulationIncreasePerMonth",species:null}),/Review every/);
+ const replaced=removeStatsItem(base,item,{stock:"newRate",species:"newTotal"});
+ assert.equal(replaced[0].stats[0].compoundGrowth.rateKey,"newRate");
+ assert.equal(replaced[0].stats[0].compoundGrowth.period,"month");
+ assert.equal(replaced[0].stats[3].composition.totalStatKey,"newTotal");
+ const disconnected=removeStatsItem(base,item,{stock:null,species:null});
+ assert.equal(disconnected[0].stats[0].compoundGrowth,undefined);
+ assert.equal(disconnected[0].stats[3].composition.totalStatKey,undefined);
+ assert.deepEqual(base,before);
 });

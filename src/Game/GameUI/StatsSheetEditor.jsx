@@ -13,6 +13,8 @@ import {
   normalizeStatSheetDefinition,
   toStatIndexKey,
 } from "../../runtime/statIndexDefinitions.js";
+import StatsDeletionReview from "./StatsDeletionReview.jsx";
+import { statsRemovalDependencies, removeStatsItem } from "./advancedStatsDraft.js";
 import { uiString } from "../../runtime/translator.js";
 import { useTouchPrimary } from "../../runtime/mobileUi.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
@@ -350,6 +352,7 @@ const StatsSheetEditor = ({ value, onChange }) => {
   const [editingStatKey, setEditingStatKey] = useState("");
   const [editingSectionKey, setEditingSectionKey] = useState("");
   const [dragItem, setDragItem] = useState(null);
+  const [deletion,setDeletion]=useState(null);
   const [growthError, setGrowthError] = useState("");
   const touch = useTouchPrimary();
   const isMobile = useIsMobile();
@@ -418,6 +421,8 @@ const StatsSheetEditor = ({ value, onChange }) => {
     if (sections.length <= 1) return;
     // A section takes its stats with it: asked first when it has any.
     const doomed = sections.find((section) => section.key === sectionKey);
+    const dependencies=statsRemovalDependencies(sections,{type:"section",key:sectionKey});
+    if(dependencies.length){setDeletion({item:{type:"section",key:sectionKey},label:doomed.label,dependencies,base:value});return;}
     const count = doomed?.stats?.length || 0;
     if (count > 0) {
       const question = count === 1
@@ -492,9 +497,11 @@ const StatsSheetEditor = ({ value, onChange }) => {
   const removeStat = (sectionKey, statKey) => {
     const total = flattenStatSheetRows({ custom: true, sections }).length;
     if (total <= 1) return;
-    emitSections(sections.map((section) => section.key === sectionKey
+    const dependencies=statsRemovalDependencies(sections,{type:"metric",key:statKey});
+    if(dependencies.length){setDeletion({item:{type:"metric",key:statKey},label:sections.find(s=>s.key===sectionKey)?.stats.find(r=>r.key===statKey)?.label,dependencies,base:value});return;}
+    if(!emitSections(sections.map((section) => section.key === sectionKey
       ? { ...section, stats: section.stats.filter((stat) => stat.key !== statKey) }
-      : section));
+      : section)))return;
     if (editingStatKey === statKey) setEditingStatKey("");
   };
 
@@ -571,6 +578,12 @@ const StatsSheetEditor = ({ value, onChange }) => {
   return (
     <div className="oh-stats-sheet-editor" style={{ display: "grid", gap: "0.8rem", maxWidth: "100%", minWidth: 0, width: "100%" }}>
       <style>{statsEditorControlCss}</style>
+      {deletion&&<StatsDeletionReview label={deletion.label} section={deletion.item.type==="section"} dependencies={deletion.dependencies}
+        onClose={()=>setDeletion(null)} onApply={resolutions=>{
+          if(deletion.base!==value){setDeletion(null);return false;}
+          if(!emitSections(removeStatsItem(sections,deletion.item,resolutions)))return false;
+          setEditingStatKey("");setEditingSectionKey("");return true;
+        }}/>}
       {growthError && <div role="alert" style={{ color: "#fca5a5", fontSize: "0.7rem" }}>{growthError}</div>}
       <div style={{ background: "rgba(59,130,246,0.07)", border: "1px solid rgba(96,165,250,0.15)", borderRadius: "12px", color: "rgba(219,234,254,0.74)", fontSize: "0.7rem", lineHeight: 1.5, padding: "0.72rem 0.78rem" }}>
         The standard sheet is Open Historia&apos;s modern audited economy/statistics model. Customize it to make the entire National Stats panel scenario-defined: add, remove and reorder sections and values for any era. Custom sheets use general-purpose persistent numeric stats, so a medieval scenario can track timber, silver, grain, ships or legitimacy without being forced to generate modern GDP or unemployment.
