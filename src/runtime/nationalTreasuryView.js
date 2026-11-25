@@ -4,7 +4,7 @@ import { compareGameDates, isCanonicalGameDate } from "./gameDates.js";
 import { projectFundingMode } from "./projectEngine.js";
 import { formatEconomicDisplayMinor } from "./economicDisplayCurrency.js";
 import { treasuryOpeningContext } from "./nationalTreasuryOpening.js";
-import { fiscalCashBalances } from "./nationalTreasurySettlement.js";
+import { fiscalCashBalances,fiscalAgreementProgress } from "./nationalTreasurySettlement.js";
 import { recordedReparationClaims,treasuryReparationAccountId } from "./treasuryReparationPeriod.js";
 
 const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
@@ -65,11 +65,19 @@ export const nationalTreasuryView = (world, game, { target = game?.country, shar
       ...(c.externalReceiver!==undefined?{externalRecipient:true}:{}),
       ...(c.externalPayer!==undefined?{modeledForeignFunding:true}:{}),
       since:c.since,days:c.days,elapsedDays:c.elapsedDays,shareBps:c.shareBps,arrearsMinor:c.arrearsMinor}));
+  const agreementProgress=treasury.settlement.agreementBoundaries?.length?fiscalAgreementProgress(treasury):null;
+  const agreementNames=new Map(agreementProgress?.outstanding.size?treasury.accounts.map(a=>[treasuryReparationAccountId(a),a.owner]):[]);
+  const ownAgreementId=agreementProgress?.outstanding.size?treasuryReparationAccountId(account):null;
+  const agreementObligations=[...(agreementProgress?.outstanding.values()??[])].filter(c=>c.payer===ownAgreementId||c.receiver===ownAgreementId)
+    .map(c=>({id:c.id,dueDate:c.dueDate,direction:c.payer===ownAgreementId?"payable":"receivable",
+      counterparty:agreementNames.get(c.payer===ownAgreementId?c.receiver:c.payer)??resolve(c.payer===ownAgreementId?c.externalReceiver:c.externalPayer),
+      ...(c.externalPayer?{modeledForeignFunding:true}:{}),arrearsMinor:c.arrearsMinor}));
   return {
     ...base, status: asOfDate === game.gameDate ? "settled" : "clock-mismatch",
     asOfDate, liquidCashMinor, monthlyCashFlows: activeRate?.monthlyCashFlows ?? account.monthlyCashFlows,
     activeRate: activeRate ?? null, pendingRates, receipts,
     ...(reparationObligations.length?{reparationObligations}:{}),
+    ...(agreementObligations.length?{agreementObligations}:{}),
     ...(Object.hasOwn(last ?? {}, "closingOrdinaryArrearsMinor") ? {
       ordinaryArrearsMinor: last.closingOrdinaryArrearsMinor,
       ordinaryArrearsSince: treasury.settlement.ordinaryArrearsSince,

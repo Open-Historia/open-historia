@@ -2,6 +2,7 @@
 import { isPolityLandless } from "../../runtime/gameState.js";
 import { acceptedFiscalActionReview } from "../../runtime/fiscalActionTurn.js";
 import { prepareNativeReparationClaims } from "../../runtime/nativeReparationTurn.js";
+import { createNativeAgreementCollector,settleNativeAgreementPayments,executeNativeAgreementBoundary,prepareNativeAgreementFunding } from "../../runtime/nativeAgreementTurn.js";
 import { fiscalActionDirective } from "../../runtime/fiscalAction.js";
 import { nationalTreasuryView } from "../../runtime/nationalTreasuryView.js";
 import { nextTask } from "../../runtime/nextTask.js";
@@ -824,7 +825,7 @@ relationUpdates is one string, one record per line: A~B~score~status~eventNumber
 Each causal event's puppetUpdates is one string, one record per line: op~overlord~puppet~kind~loyalty~secrecy~eventNumbersCSV~note, for one polity directing another's will while it stays a separate country with its own land. op is install, reclassify (a new kind), loyalty (move the score), reveal (covert becomes open, for good), release, annex, revolt (thrown off) or suppress (a rising crushed; loyalty forced up, the overlord's reputation down). kind is protectorate (surrenders foreign policy), satellite (formal sovereignty, no real independence) or client (a bought or installed government) — which powers the overlord holds, not how tightly; loyalty is 0-100; secrecy is open or covert; only install needs kind, loyalty and secrecy. A polity has one overlord at most, and a puppet holds no puppets of its own. A puppet is a separate country with its own interests: it may refuse its overlord, loyalty says how likely that is, and a puppet whose loyalty has collapsed may rise (revolt) or be crushed (suppress) — unrest an overlord with an agent inside it or a strong service would see coming. The engine already charges an overlord's reputation for annexing its own puppet and a puppet's loyalty for refusing a demand in a chat; do not charge either again. A covert puppet acts as a fully independent country toward everyone outside the arrangement.
 Any event that makes one polity the puppet, vassal, protectorate, satellite, client state or tributary of another — by treaty, surrender terms, an installed government, a forced submission, or the player's own order succeeding — gets the matching install line in that event's puppetUpdates, with the event-number slot empty; a polity founded in the same event as someone's puppet is installed there too. An event that frees, annexes or sees a puppet throw off its overlord gets a release, annex or revolt line the same way. These puppet lines belong directly on the causal event, not in impacts or beside the events. Leave the event-number slot empty; native code binds it. Without the line the story says it and the world never records it: the overlord has no puppet.
 A deal both sides accepted in a chat is an agreement from the moment it is made: an agreementUpdates start records it, naming by number the event that reports it, unless the ledger above already has it, with the terms written out in full — what each side does and by when. Chats fade from view after a while; the ledger does not, so a deal left out of it is forgotten.
-The terms of an active agreement are commitments. One that promises something still to happen (a hand-over or annexation, a withdrawal, a payment, a delivery, a vote, a meeting) happens when it falls due, in an event whose impacts carry the operations that make it real (an impacts.regionTransfers entry for land, an impacts.unitOps move for troops), or an event says why it did not and the agreement is suspended or ended with a record. Never let a due term pass in silence. Once every term is carried out, an update records it in the terms.
+The terms of an active agreement are commitments. One that promises something still to happen (a hand-over or annexation, a withdrawal, a payment, a delivery, a vote, a meeting) happens when it falls due, in an event whose impacts carry the operations that make it real (an impacts.regionTransfers entry for land, an impacts.unitOps move for troops), or an event says why it did not and the agreement is suspended or ended with a record. Never let a due term pass in silence. Once every term is carried out, an update records it in the terms. Structured Agreement payment effects are settled by the native engine; describe the commitment and its consequences, but never book the same payment again as a stat/debt change, cash adjustment, or fiscal Action.
 Empty strings when nothing changes.`;
 
 const buildDiplomaticLedgerDirective = (variables, { rulesAbove = false } = {}) => {
@@ -8991,6 +8992,7 @@ const projectsPeriod = (bundle, toDate, fromDate = normalizeString(bundle?.game?
   return tickProjects({
     projects:world.projects,world,finance:world.projectFinance,treasury:world.nationalTreasury,fromDate,toDate,
     reparationClaims:diffGameDays(fromDate,toDate)>0?prepareNativeReparationClaims(world,fromDate):[],
+    agreementFunding:diffGameDays(fromDate,toDate)>0?prepareNativeAgreementFunding(world):[],
     host:projectsHost(bundle?.game),round:(Number(bundle?.game?.round)||1)+1,
   });
 };
@@ -9971,10 +9973,12 @@ const applySimulationResult = async ({
   const peaceAndAgreementRegions = (turnTreaties.length > 0 || agreementTouchesGround)
     ? filterToRenderedRegions(await peaceRegionCatalog(), worldWithImpacts)
     : [];
+  const agreementCash=createNativeAgreementCollector(baseWorld);
   worldWithImpacts = turnWarAndPeace({
     world: worldWithImpacts,
     baseWorld,
     days: turnDays(baseGame, nextGame),
+    onPayment:agreementCash.onPayment,
     deferredReparationIds:turnDays(baseGame,nextGame)>0?prepareNativeReparationClaims(baseWorld,baseGame.gameDate).map(claim=>claim.id):[],
     date: nextGame.gameDate,
     round: nextGame.round,
@@ -10004,6 +10008,7 @@ const applySimulationResult = async ({
   // a group's area, which names its region.)
   {
     const dealt = turnAgreements({
+      onPayment:agreementCash.onPayment,
       world: worldWithImpacts,
       days: turnDays(baseGame, nextGame),
       date: nextGame.gameDate,
@@ -10264,7 +10269,7 @@ const applySimulationResult = async ({
     projectTurn,
     fiscalEvents:nextEvents,
   });
-  worldWithImpacts = projectsRun.world;
+  worldWithImpacts = settleNativeAgreementPayments(projectsRun.world,agreementCash.sources,nextGame.gameDate,applyCountryStatPatchToWorld);
   nextColors = projectsRun.colors;
   if (projectsRun.renamedPolities.length) {
     renamedPolities.push(...projectsRun.renamedPolities);
@@ -17052,7 +17057,9 @@ export const answerDiplomacy = async ({ op = "", ref = "", terms = null, to = ""
   const regions = op === "accept" || op === "refuse" ? await peaceRegionCatalog() : [];
   let outcome = { error: "unknown", accepted: false, to: "" };
   await mutateWorldState((world) => {
+    return executeNativeAgreementBoundary(world,normalizeString(game?.gameDate || game?.startDate),onPayment=>{
     outcome = playerDiplomacy(world, {
+      onPayment,
       op,
       ref,
       terms,
@@ -17066,6 +17073,7 @@ export const answerDiplomacy = async ({ op = "", ref = "", terms = null, to = ""
       regions: filterToRenderedRegions(regions, world),
     });
     return outcome.error ? null : outcome.world;
+    },applyCountryStatPatchToWorld);
   });
   if (!outcome.error) logDebugEvent("turn", `War and peace: ${op} ${ref}.`);
   return { ok: !outcome.error, error: outcome.error || "", accepted: outcome.accepted === true, to: outcome.to || "", offerId: outcome.offerId || "" };
@@ -17166,9 +17174,10 @@ export const answerTreatyInChat = async ({ speaker = "", line = "", player = "",
         answer = { outcome: "", reason: "none-in-force" };
         return null;
       }
-      const result = breakAgreement(world, { id: found.id, by: leader, date, round, regions });
+      const collector=createNativeAgreementCollector(world);
+      const result = breakAgreement(world, { id: found.id, by: leader, date, round, regions,onPayment:collector.onPayment });
       answer = { outcome: result.agreement ? "broken" : "", reason: result.reason };
-      return result.agreement ? result.world : null;
+      return result.agreement ? settleNativeAgreementPayments(result.world,collector.sources,date,applyCountryStatPatchToWorld) : null;
     }
     if (treaty.verdict === "refuse") {
       const draftedParties = treaty.parties.map(resolve);
@@ -17205,7 +17214,7 @@ export const answerTreatyInChat = async ({ speaker = "", line = "", player = "",
       answer = { outcome: "", reason: "parties" };
       return null;
     }
-    const signed = settleAgreementStarts({ ...world, agreements: [agreement, ...priorAgreements] }, { date, round, regions }).world;
+    const signed = executeNativeAgreementBoundary(world,date,onPayment=>settleAgreementStarts({ ...world, agreements: [agreement, ...priorAgreements] }, { date, round, regions,onPayment }).world,applyCountryStatPatchToWorld);
     answer = { outcome: "signed", reason: "" };
     return recordDraftedTreaty(signed, { from: person, to: leader, status: "signed", treaty: drafted, proposal, chatId, agreementId: id, date, round }).world;
   });
@@ -17235,12 +17244,13 @@ export const playerTreaty = async ({ op = "", ref = "" } = {}) => {
       const result = answerTreaty(world, { op, ref, country: person, date, round });
       outcome = { ok: !result.error, reason: result.error };
       if (result.error) return null;
-      return op === "sign" ? settleAgreementStarts(result.world, { date, round, regions }).world : result.world;
+      return op === "sign" ? executeNativeAgreementBoundary(world,date,onPayment=>settleAgreementStarts(result.world, { date, round, regions,onPayment }).world,applyCountryStatPatchToWorld) : result.world;
     }
     if (op === "end") {
-      const result = breakAgreement(world, { id: ref, by: person, date, round, regions });
+      const collector=createNativeAgreementCollector(world);
+      const result = breakAgreement(world, { id: ref, by: person, date, round, regions,onPayment:collector.onPayment });
       outcome = { ok: Boolean(result.agreement), reason: result.reason };
-      return result.agreement ? result.world : null;
+      return result.agreement ? settleNativeAgreementPayments(result.world,collector.sources,date,applyCountryStatPatchToWorld) : null;
     }
     return null;
   });
@@ -17283,7 +17293,7 @@ const tableTreatiesWorld = (world, raw, { governments = [], date = "", round = 0
     if (agreement) made.push(agreement);
   }
   if (!made.length) return null;
-  return settleAgreementStarts({ ...world, agreements: [...made.reverse(), ...priorAgreements] }, { date, round, regions }).world;
+  return executeNativeAgreementBoundary(world,date,onPayment=>settleAgreementStarts({ ...world, agreements: [...made.reverse(), ...priorAgreements] }, { date, round, regions,onPayment }).world,applyCountryStatPatchToWorld);
 };
 
 // A scene the player is in the middle of. A scene a time skip proposed before
@@ -21447,10 +21457,10 @@ export const applyGameMasterPreview = async (preview, { fence = null } = {}) => 
       const gmTouchesGround = normalizeArray(nextWorld?.agreements)
         .some((agreement) => hasAreaEffect(agreement?.effects) && agreement?.endApplied !== true);
       const gmRegions = gmTouchesGround ? await treatyRegions(nextWorld).catch(() => []) : [];
-      nextWorld = settleAgreementEnds(
-        settleAgreementStarts(nextWorld, { date: day, round: bundle.game.round || 0, regions: gmRegions }).world,
-        { date: day, round: bundle.game.round || 0, regions: gmRegions },
-      ).world;
+      nextWorld = executeNativeAgreementBoundary(nextWorld,day,onPayment=>settleAgreementEnds(
+        settleAgreementStarts(nextWorld, { date: day, round: bundle.game.round || 0, regions: gmRegions,onPayment }).world,
+        { date: day, round: bundle.game.round || 0, regions: gmRegions,onPayment },
+      ).world,applyCountryStatPatchToWorld);
     }
 
     const storylineUpdatesForApply = normalizeArray(transaction.storylineUpdates);

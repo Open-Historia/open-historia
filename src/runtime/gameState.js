@@ -93,6 +93,7 @@ import { reconcileProjectSpending } from "./projectSpendReconciliation.js";
 import { settleNationalTreasuryPeriod } from "./nationalTreasurySettlement.js";
 import { assertNativeReparationWorld, prepareNativeReparationClaims, settleNativeReparationWorld } from "./nativeReparationTurn.js";
 import { prepareAcceptedFiscalRates } from "./nationalTreasuryTurn.js";
+import { prepareNativeAgreementFunding,applyNativeAgreementDebt } from "./nativeAgreementTurn.js";
 import { normalizeFiscalIntent, normalizeFiscalOutcome } from "./fiscalAction.js";
 import { advanceCountryStatsInterval } from "./countryStatsProgression.js";
 import { normalizeFrozenCustomGrowthRules } from "./customStatGrowth.js";
@@ -6726,6 +6727,7 @@ const tickProjectPeriod = (base, { fromDate, toDate, host, round }, exceptionalT
   finance: base.projectFinance, treasury: base.nationalTreasury,
   auditPayments: Boolean(base.nationalTreasury?.settlement), exceptionalTransactions,
   reparationClaims:diffGameDays(fromDate,toDate)>0?prepareNativeReparationClaims(base,fromDate):[],
+  agreementFunding:diffGameDays(fromDate,toDate)>0?prepareNativeAgreementFunding(base):[],
 });
 
 export const advanceProjectsInWorld = ({ baseWorld, world, fromDate = "", toDate = "", host = "", round = 0 } = {}) => {
@@ -6768,10 +6770,13 @@ const settleProjectPeriod = (base, world, preparedTick, { fromDate, toDate, host
   const settledCash = cashSettlementEnabled ? settleNationalTreasuryPeriod(fiscalRates?.treasury ?? base.nationalTreasury, {
     fromDate, toDate, projectSpending, dailyPayments: tick.payments,
     financeBefore: base.projectFinance, financeAfter: tick.finance?.ledger,
-    exceptionalTransactions: fiscalRates?.exceptionalTransactions ?? [],reparationClaims,
+    exceptionalTransactions: fiscalRates?.exceptionalTransactions ?? [],reparationClaims,agreementFunding:prepareNativeAgreementFunding(base),
   }) : undefined;
   if(reparationClaims.length&&JSON.stringify(settledCash?.settlement.reparationPeriods.at(-1)?.rows)!==JSON.stringify(tick.reparationResult?.rows)){
     throw new Error("Treasury: reparation forecast and independent accepted receipt disagree");
+  }
+  if(tick.agreementResult&&JSON.stringify(settledCash?.settlement.agreementPeriods?.at(-1)?.rows)!==JSON.stringify(tick.agreementResult.rows)){
+    throw new Error("Treasury: Agreement forecast and independent accepted receipt disagree");
   }
   const resolveAfterOwner = createOwnerResolver(buildOwnerAliasMap(after.polityOverrides));
   const nextTreasury = settledCash ? normalizeNationalTreasury(settledCash, {
@@ -6784,7 +6789,7 @@ const settleProjectPeriod = (base, world, preparedTick, { fromDate, toDate, host
     ...(nextTreasury ? { nationalTreasury: nextTreasury } : {}),
   }, tick.finance);
   return {
-    world:settleNativeReparationWorld(base,financeWorld,reparationClaims,tick.reparationResult,applyCountryStatPatchToWorld),
+    world:applyNativeAgreementDebt(settleNativeReparationWorld(base,financeWorld,reparationClaims,tick.reparationResult,applyCountryStatPatchToWorld),tick.agreementResult?.rows,applyCountryStatPatchToWorld),
     outcomes: tick.outcomes, days: tick.days,
     ...(projectSpending ? { projectSpending } : {}),
   };

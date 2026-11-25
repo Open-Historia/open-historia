@@ -256,9 +256,22 @@ export const renamePolityInWorld = (world, fromName, toName) => {
   // And the transporters on their way to them.
   put("transports", renameInTransports(world?.transports, fromKey, to, samePolityName));
   put("relations", mapRows(world?.relations, (relation) => ({ ...relation, a: one(relation.a), b: one(relation.b) })));
+  // Current payment clauses follow their actual polity. Do not rewrite
+  // historical Treasury occurrence labels, group tokens or the breach
+  // placeholder. Preserve the list ordinal used by native clause identity.
+  const renamePaymentEffects=effects=>{
+    if(!isRecord(effects))return effects;
+    const out={...effects};
+    const party=value=>typeof value==="string"&&!/^\s*group\s*:/i.test(value)&&value.toLowerCase()!=="breaker"?one(value):value;
+    for(const phase of ["onSign","perYear","monthly","onEnd","onBreak"])if(Array.isArray(effects[phase]))
+      out[phase]=mapRows(effects[phase],effect=>effect.type==="payment"?{...effect,from:party(effect.from),to:party(effect.to)}:effect);
+    return out;
+  };
   put("agreements", mapRows(world?.agreements, (agreement) => ({
     ...agreement,
     parties: mapList(agreement.parties, fromKey, to),
+    ...(agreement.brokenBy ? { brokenBy: one(agreement.brokenBy) } : {}),
+    ...(agreement.effects ? { effects: renamePaymentEffects(agreement.effects) } : {}),
     ...(agreement.guarantor ? { guarantor: one(agreement.guarantor) } : {}),
     ...(agreement.beneficiary ? { beneficiary: one(agreement.beneficiary) } : {}),
   })));

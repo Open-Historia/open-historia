@@ -99,6 +99,13 @@ export default function NationalTreasuryCard({ target, shared, own, financeWidge
           {row.modeledForeignFunding&&<div className="oh-treasury-muted">{uiString("Modeled foreign debt funding")}</div>}
         </div>)}
       </div>}
+      {!widget && view.agreementObligations?.length > 0 && <div className="oh-treasury-source">
+        {view.agreementObligations.map(row=><div key={row.id}>
+          <strong>{uiString(row.direction==="payable"?"Agreement arrears payable":"Agreement arrears receivable")}: <span data-no-translate>{formatFiscalMinor(row.arrearsMinor,displayCurrency)}</span></strong>
+          <div className="oh-treasury-muted" data-no-translate>{row.counterparty}</div>
+          {row.modeledForeignFunding&&<div className="oh-treasury-muted">{uiString("Modeled foreign debt funding")}</div>}
+        </div>)}
+      </div>}
       {widget && launch}
       {!widget && view.openingAvailable && !reviewing && <button type="button" className="oh-treasury-review-launch oh-tap-row" onClick={() => setReviewKey(scopeKey)}>{uiString("Assess Treasury opening")}</button>}
       {!widget && view.openingAvailable && reviewing && <TreasuryOpeningReview owner={view.openingOwner} onClose={closeReview} />}
@@ -138,6 +145,10 @@ export default function NationalTreasuryCard({ target, shared, own, financeWidge
               <dt>{uiString("Reparations received")}</dt><dd data-no-translate>{formatFiscalMinor(fiscal.reparationIncomeMinor, displayCurrency)}</dd>
               <dt>{uiString("Reparations paid")}</dt><dd data-no-translate>{formatFiscalMinor(fiscal.reparationExpenditureMinor, displayCurrency)}</dd>
             </>}
+            {fiscal.agreementIncomeMinor !== undefined && <>
+              <dt>{uiString("Agreement payments received")}</dt><dd data-no-translate>{formatFiscalMinor(fiscal.agreementIncomeMinor, displayCurrency)}</dd>
+              <dt>{uiString("Agreement payments paid")}</dt><dd data-no-translate>{formatFiscalMinor(fiscal.agreementExpenditureMinor, displayCurrency)}</dd>
+            </>}
             {fiscal.openingOrdinaryArrearsMinor !== undefined && <>
               <dt>{uiString("Opening ordinary arrears")}</dt><dd data-no-translate>{formatFiscalMinor(fiscal.openingOrdinaryArrearsMinor, displayCurrency)}</dd>
               <dt>{uiString("Closing ordinary arrears")}</dt><dd data-no-translate>{formatFiscalMinor(fiscal.closingOrdinaryArrearsMinor, displayCurrency)}</dd>
@@ -165,6 +176,10 @@ export default function NationalTreasuryCard({ target, shared, own, financeWidge
               {receipt.reparationIncomeMinor !== undefined && <>
                 <dt>{uiString("Reparations received")}</dt><dd data-no-translate>{formatTreasuryMinor(receipt.reparationIncomeMinor, displayCurrency)}</dd>
                 <dt>{uiString("Reparations paid")}</dt><dd data-no-translate>{formatTreasuryMinor(receipt.reparationExpenditureMinor, displayCurrency)}</dd>
+              </>}
+              {receipt.agreementIncomeMinor !== undefined && <>
+                <dt>{uiString("Agreement payments received")}</dt><dd data-no-translate>{formatTreasuryMinor(receipt.agreementIncomeMinor, displayCurrency)}</dd>
+                <dt>{uiString("Agreement payments paid")}</dt><dd data-no-translate>{formatTreasuryMinor(receipt.agreementExpenditureMinor, displayCurrency)}</dd>
               </>}
               {receipt.closingOrdinaryArrearsMinor !== undefined && <><dt>{uiString("Closing ordinary arrears")}</dt><dd data-no-translate>{formatTreasuryMinor(receipt.closingOrdinaryArrearsMinor, displayCurrency)}</dd></>}
               <dt>{uiString("Project spending from Treasury")}</dt><dd data-no-translate>{formatTreasuryMinor(receipt.ordinaryProjectMinor, displayCurrency)}</dd>

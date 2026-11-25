@@ -26,7 +26,8 @@ export const modeledFiscalResult = (receipt) => {
     else exceptionalExpense -= delta;
   }
   const reparationIncome=BigInt(receipt.reparationIncomeMinor??0),reparationExpenditure=BigInt(receipt.reparationExpenditureMinor??0);
-  const net = revenue + exceptionalIncome + reparationIncome - ordinary - projects - interest - exceptionalExpense - reparationExpenditure;
+  const agreementIncome=BigInt(receipt.agreementIncomeMinor??0),agreementExpenditure=BigInt(receipt.agreementExpenditureMinor??0);
+  const net = revenue + exceptionalIncome + reparationIncome + agreementIncome - ordinary - projects - interest - exceptionalExpense - reparationExpenditure - agreementExpenditure;
   return {
     receiptId: receipt.id, fromDate: receipt.fromDate, toDate: receipt.toDate,
     coverage: "partial", accountingUnit: NATIONAL_TREASURY_UNIT,
@@ -36,6 +37,7 @@ export const modeledFiscalResult = (receipt) => {
     modeledNetMinor: net.toString(), cashDeltaMinor: (net + restricted - principal).toString(),
     closingCashMinor: String(receipt.closingCashMinor),
     ...(Object.hasOwn(receipt,"reparationIncomeMinor")?{reparationIncomeMinor:reparationIncome.toString(),reparationExpenditureMinor:reparationExpenditure.toString()}:{}),
+    ...(Object.hasOwn(receipt,"agreementIncomeMinor")?{agreementIncomeMinor:agreementIncome.toString(),agreementExpenditureMinor:agreementExpenditure.toString()}:{}),
     ...(receipt.exceptionalTransactions?.length ? {
       exceptionalIncomeMinor: exceptionalIncome.toString(), exceptionalExpenditureMinor: exceptionalExpense.toString(),
     } : {}),
@@ -67,6 +69,7 @@ export const treasuryFiscalContext = (world, game, options = {}) => {
     ...(Object.hasOwn(result, "ordinaryDueMinor") ? ["Ordinary expenditure is cash paid, including clearance of prior ordinary arrears. Ordinary due is newly incurred this interval. Closing modeled ordinary arrears are unpaid obligations since " + view.ordinaryArrearsSince + ", not N010 loan arrears or assessed total public debt. The modeled result is paid-basis for ordinary expenditure; unpaid obligations are not savings."] : []),
     ...(result.exceptionalIncomeMinor !== undefined ? ["One-off income/expenditure are accepted domestic non-financing cash movements, not recurring rates or a second Project/loan payment."] : []),
     ...(result.reparationIncomeMinor !== undefined ? ["Reparation income and expenditure are actual paid cash movements, not newly accrued obligations or an additional debt adjustment. An external recipient has no assessed Treasury balance. Incoming payments from modeled foreign funding are debt-financed under the legacy macro assumption, not verified foreign liquidity."] : []),
+    ...(result.agreementIncomeMinor!==undefined?["Agreement payments in this interval are actual collection of previously accepted obligations. New effects booked at the accepted boundary are separate from the interval. Do not book these amounts again."]:[]),
     JSON.stringify(result),
   ].join("\n");
 };

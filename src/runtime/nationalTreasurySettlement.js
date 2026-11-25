@@ -9,7 +9,7 @@ import { treasuryReparationAccountId, prepareReparationClaims, applyReparationCa
   rememberReparationClaims, assertReparationPeriod, verifyReparationRows } from "./treasuryReparationPeriod.js";
 
 import { AGREEMENT_BOUNDARY_LIMIT, emptyAgreementBoundaryState, computeAgreementBoundary,
-  replayAgreementBoundary, bindAgreementBoundarySources } from "./treasuryAgreementBoundary.js";
+  replayAgreementBoundary, bindAgreementBoundarySources, collectAgreementDay, verifyAgreementPeriod, normalizeAgreementFunding,reconcileAgreementFunding,carrySharedAgreementFunding } from "./treasuryAgreementBoundary.js";
 
 const LEGACY_SETTLEMENT_VERSION = 1;
 export const TREASURY_SETTLEMENT_VERSION = 2;
@@ -301,13 +301,15 @@ const simulateCashDays = (account, state, { fromDate, toDate, projectCharges, se
 // Transfer periods replay ALL accounts by day. Independently verified Project
 // and N010 charges supply the other phases; only the opening claim snapshot
 // enters the reparation kernel. Stored actual transfer rows are never inputs.
-const simulateReparationPeriod = (accounts, opening, groups, schedules, fromDate, toDate, openingClaims) => {
+const simulateReparationPeriod = (accounts, opening, groups, schedules, fromDate, toDate, openingClaims, agreementProgress=null,agreementFunding=[]) => {
   const days = dateOf(toDate)-dateOf(fromDate);
   if(days<1||days>366)fail("unsupported reparation fiscal period");
   let states=opening.map(state=>({...state})),claims=openingClaims;
-  const rows=[], indexes=new Map(accounts.map((a,i)=>[treasuryReparationAccountId(a),i]));
+  let modeled=reconcileAgreementFunding(normalizeAgreementFunding(agreementFunding,[...(agreementProgress?.outstanding.values()??[])]).map,claims,true);
+  const rows=[],agreementRows=[], indexes=new Map(accounts.map((a,i)=>[treasuryReparationAccountId(a),i]));
   const totals=opening.map(state=>({revenue:0n,expenditure:0n,ordinaryDue:0n,openingOrdinaryArrears:state.ordinaryArrears,
-    project:0n,service:0n,reparationIncome:0n,reparationExpenditure:0n,rateAmendmentIds:[],pi:0,si:0}));
+    project:0n,service:0n,...(openingClaims.length?{reparationIncome:0n,reparationExpenditure:0n}:{}),
+    ...(agreementProgress?{agreementIncome:0n,agreementExpenditure:0n}:{}),rateAmendmentIds:[],pi:0,si:0}));
   for(let i=1;i<=days;i++){
     const date=addGameDays(fromDate,i);
     states=accounts.map((account,j)=>{
@@ -331,8 +333,21 @@ const simulateReparationPeriod = (accounts, opening, groups, schedules, fromDate
       if(indexes.has(row.receiver))totals[indexes.get(row.receiver)].reparationIncome+=paid;
       rows.push(row);
     }
+    let reservedIncome=phase.incomeByAccount;
+    if(agreementProgress){
+      modeled=reconcileAgreementFunding(modeled,claims);
+      const collected=collectAgreementDay(accounts,states,agreementProgress,date,reservedIncome,modeled);
+      modeled=collected.externalDebtByPayer;claims=carrySharedAgreementFunding(claims,modeled);
+      states=collected.states;agreementProgress=collected.progress;reservedIncome=collected.reservedByAccount;
+      for(const row of collected.rows){
+        const paid=minor(row.paidMinor);
+        if(indexes.has(row.payer))totals[indexes.get(row.payer)].agreementExpenditure+=paid;
+        if(indexes.has(row.receiver))totals[indexes.get(row.receiver)].agreementIncome+=paid;
+        agreementRows.push(row);
+      }
+    }
     states=states.map((state,j)=>{
-      const t=totals[j],g=groups[j],reserved=phase.incomeByAccount[j];
+      const t=totals[j],g=groups[j],reserved=reservedIncome[j];
       // Incoming transfers are booked today, but not spendable again before
       // tomorrow's ordinary and service phases. No higher-priority arrears
       // can be bypassed by a same-day receipt of treaty money.
@@ -343,6 +358,7 @@ const simulateReparationPeriod = (accounts, opening, groups, schedules, fromDate
       }
       if(state.cash<0n)fail("insufficient cash for accepted Project obligations after reparations on "+date);
       const closing=applyExceptionalDay(state,g.exceptionalTransactions,date,false);
+      if(closing.cash+reserved>MAX_MINOR)fail("cash stock overflow after bilateral receipts");
       return {...closing,cash:closing.cash+reserved};
     });
   }
@@ -351,11 +367,14 @@ const simulateReparationPeriod = (accounts, opening, groups, schedules, fromDate
     const state=states[j];
     return {...t,cash:state.cash,revenueCarry:state.revenueCarry,expenditureCarry:state.expenditureCarry,state};
   });
-  return {computed,claims,rows};
+  return {computed,claims,rows,agreementProgress,agreementRows};
 };
 const reparationTotals = computed => computed.reparationIncome===undefined?{}:{
   reparationIncomeMinor:minorOut(computed.reparationIncome),
   reparationExpenditureMinor:minorOut(computed.reparationExpenditure),
+};
+const agreementTotals = computed=>computed.agreementIncome===undefined?{}:{
+  agreementIncomeMinor:minorOut(computed.agreementIncome),agreementExpenditureMinor:minorOut(computed.agreementExpenditure),
 };
 const ordinaryArrearsFields = (computed, version) => version === LEGACY_SETTLEMENT_VERSION ? {} : ({
   ordinaryDueMinor: minorOut(computed.ordinaryDue),
@@ -367,7 +386,7 @@ const ordinaryArrearsFields = (computed, version) => version === LEGACY_SETTLEME
 // day start, including accepted exceptional income; ordinary spending,
 // Projects and loan service precede exceptional expenditure at day close.
 // No negative intraday cash is allowed, even if later days could refill it.
-const readPeriodCharges = (account, state, receipt, version, hasReparations = false) => {
+const readPeriodCharges = (account, state, receipt, version, hasReparations = false, hasAgreements = false) => {
   exactKeys(receipt, [
     "id", "owner", "fromDate", "toDate", "projectCharges", "serviceCharges",
     "revenueMinor", "ordinaryExpenditureMinor", "ordinaryProjectMinor",
@@ -375,7 +394,8 @@ const readPeriodCharges = (account, state, receipt, version, hasReparations = fa
     ...(version === TREASURY_SETTLEMENT_VERSION
       ? ["ordinaryDueMinor", "openingOrdinaryArrearsMinor", "closingOrdinaryArrearsMinor"] : []),
   ], ["rateAmendmentIds", ...(version === TREASURY_SETTLEMENT_VERSION ? ["exceptionalTransactions"] : []),
-    ...(hasReparations ? ["reparationIncomeMinor","reparationExpenditureMinor"] : [])]);
+    ...(hasReparations ? ["reparationIncomeMinor","reparationExpenditureMinor"] : []),
+    ...(hasAgreements ? ["agreementIncomeMinor","agreementExpenditureMinor"] : [])]);
   const fromDay = dateOf(receipt.fromDate), toDay = dateOf(receipt.toDate);
   if (receipt.owner !== account.owner || receipt.fromDate !== state.asOfDate
     || receipt.id !== receiptId(account, receipt.fromDate, receipt.toDate, version)) {
@@ -397,7 +417,7 @@ const replayPeriod = (account, state, receipt, schedule, version, sharedComputed
   const computed = sharedComputed ?? simulateCashDays(account, state, {
     fromDate: receipt.fromDate, toDate: receipt.toDate, projectCharges, serviceCharges, exceptionalTransactions,
   }, schedule, version);
-  const transferTotals=reparationTotals(computed);
+  const transferTotals={...reparationTotals(computed),...agreementTotals(computed)};
   if(Object.entries(transferTotals).some(([key,amount])=>minor(receipt[key])!==minor(amount)))fail("stored reparation totals disagree with native cash replay");
   const expectedArrears = ordinaryArrearsFields(computed, version);
   if (Object.entries(expectedArrears).some(([key, amount]) => minor(receipt[key]) !== minor(amount))) {
@@ -436,7 +456,7 @@ const replayPeriod = (account, state, receipt, schedule, version, sharedComputed
 };
 
 const settlementSnapshot = (accounts, settlement) => {
-  exactKeys(settlement, ["version", "receipts"], ["rateAmendments", "ordinaryArrearsSince", "reparationPeriods", "agreementBoundaries"]);
+  exactKeys(settlement, ["version", "receipts"], ["rateAmendments", "ordinaryArrearsSince", "reparationPeriods", "agreementBoundaries", "agreementPeriods"]);
   if (![LEGACY_SETTLEMENT_VERSION, TREASURY_SETTLEMENT_VERSION].includes(settlement.version) || !Array.isArray(settlement.receipts)
     || settlement.receipts.length > TREASURY_SETTLEMENT_RECEIPT_LIMIT) {
     fail("unsupported or oversized fiscal settlement journal");
@@ -465,6 +485,10 @@ const settlementSnapshot = (accounts, settlement) => {
   const rawBoundaries=settlement.agreementBoundaries??[];
   if(has(settlement,"agreementBoundaries")&&(!Array.isArray(rawBoundaries)||!rawBoundaries.length
     ||rawBoundaries.length>AGREEMENT_BOUNDARY_LIMIT))fail("invalid Agreement boundary journal capacity");
+  const rawAgreementPeriods=settlement.agreementPeriods??[];
+  if(has(settlement,"agreementPeriods")&&(!Array.isArray(rawAgreementPeriods)||!rawAgreementPeriods.length
+    ||rawAgreementPeriods.length>settlement.receipts.length/accounts.length))fail("invalid Agreement period journal capacity");
+  const agreementPeriods=[];let agreementPeriodIndex=0;
   const agreementBoundaries=[];
   let agreementProgress=emptyAgreementBoundaryState(),boundaryIndex=0;
   const applyBoundaries=(reparationRows=[])=>{
@@ -491,19 +515,32 @@ const settlementSnapshot = (accounts, settlement) => {
     let exceptionalCount = 0;
     const raw=rawReparations[reparationIndex];
     const transferPeriod=raw?.fromDate===fromDate?raw:null;
+    const hasAgreementArrears=agreementProgress.outstanding.size>0;
+    const agreementPeriod=rawAgreementPeriods[agreementPeriodIndex];
+    const actualAgreementPeriod=agreementPeriod?.fromDate===fromDate?agreementPeriod:null;
+    if(hasAgreementArrears!==Boolean(actualAgreementPeriod))fail("missing or unexpected Agreement daily settlement");
     let transfer,groups;
-    if(transferPeriod){
-      if(version!==TREASURY_SETTLEMENT_VERSION)fail("reparation settlement cannot amend legacy receipts");
-      assertReparationPeriod(transferPeriod,fromDate,toDate);
-      const claims=prepareReparationClaims(accounts,states,reparationHistory,transferPeriod.openingClaims,fromDate);
-      groups=accounts.map((account,j)=>readPeriodCharges(account,states[j],settlement.receipts[index+j],version,true));
-      if(groups.some((_,j)=>settlement.receipts[index+j].fromDate!==fromDate||settlement.receipts[index+j].toDate!==toDate))fail("incomplete reparation fiscal period");
-      transfer=simulateReparationPeriod(accounts,states,groups,schedules,fromDate,toDate,claims);
-      verifyReparationRows(transferPeriod.rows,transfer.rows);
-      rememberReparationClaims(reparationHistory,transfer.claims);
-      reparationPeriods.push({fromDate,toDate,openingClaims:claims,rows:transfer.rows});
-      reparationIndex++;
-    }else prepareReparationClaims(accounts,states,reparationHistory,[],fromDate);
+    const claims=prepareReparationClaims(accounts,states,reparationHistory,transferPeriod?.openingClaims??[],fromDate);
+    if(transferPeriod||hasAgreementArrears){
+      if(version!==TREASURY_SETTLEMENT_VERSION)fail("bilateral settlement cannot amend legacy receipts");
+      if(transferPeriod)assertReparationPeriod(transferPeriod,fromDate,toDate);
+      groups=accounts.map((account,j)=>readPeriodCharges(account,states[j],settlement.receipts[index+j],version,Boolean(transferPeriod),hasAgreementArrears));
+      if(groups.some((_,j)=>settlement.receipts[index+j].fromDate!==fromDate||settlement.receipts[index+j].toDate!==toDate))fail("incomplete bilateral fiscal period");
+      transfer=simulateReparationPeriod(accounts,states,groups,schedules,fromDate,toDate,claims,hasAgreementArrears?agreementProgress:null,actualAgreementPeriod?.funding??[]);
+      if(transferPeriod){
+        verifyReparationRows(transferPeriod.rows,transfer.rows);
+        rememberReparationClaims(reparationHistory,transfer.claims);
+        reparationPeriods.push({fromDate,toDate,openingClaims:claims,rows:transfer.rows});
+        reparationIndex++;
+      }
+      if(hasAgreementArrears){
+        verifyAgreementPeriod(actualAgreementPeriod,fromDate,toDate,transfer.agreementRows);
+        const funding=normalizeAgreementFunding(actualAgreementPeriod.funding??[],[...agreementProgress.outstanding.values()]).rows;
+        if(Object.hasOwn(actualAgreementPeriod,"funding")!==Boolean(funding.length))fail("invalid Agreement funding presence");
+        agreementPeriods.push({fromDate,toDate,rows:transfer.agreementRows,...(funding.length?{funding}:{})});agreementPeriodIndex++;
+        agreementProgress=transfer.agreementProgress;
+      }
+    }
     for (let accountIndex = 0; accountIndex < accounts.length; accountIndex += 1) {
       const receipt = settlement.receipts[index + accountIndex];
       if (receipt?.fromDate !== fromDate || receipt?.toDate !== toDate) {
@@ -519,6 +556,7 @@ const settlementSnapshot = (accounts, settlement) => {
     applyBoundaries(transfer?.rows??[]);
   }
   if(boundaryIndex!==rawBoundaries.length)fail("unmatched or misordered Agreement boundary");
+  if(agreementPeriodIndex!==rawAgreementPeriods.length)fail("unmatched or misordered Agreement daily period");
   if(reparationIndex!==rawReparations.length)fail("unmatched or misordered reparation period");
   exceptionalSeen(receipts, amendments);
   if (upgraded && !activated) fail("ordinary arrears activation has no accepted period");
@@ -529,6 +567,7 @@ const settlementSnapshot = (accounts, settlement) => {
       ...(upgraded ? { ordinaryArrearsSince: settlement.ordinaryArrearsSince } : {}),
       ...(reparationPeriods.length ? {reparationPeriods} : {}),
       ...(agreementBoundaries.length ? {agreementBoundaries} : {}),
+      ...(agreementPeriods.length ? {agreementPeriods} : {}),
     },
     states, schedules, reparationHistory,agreementProgress,
   };
@@ -663,7 +702,7 @@ export const appendNationalTreasuryRateAmendment = (treasury, raw, {
 // against actual accepted Agreement lifecycle execution. No caller in
 // gameplay uses this command yet. No generic World patch or AI authorization.
 export const appendNationalTreasuryAgreementBoundary=(treasury,occurrences,{
-  gameDate,authorize,projectFinance,
+  gameDate,authorize,projectFinance,externalNames,resolveOwner,funding=[],
 }={})=>{
   if(!treasury?.settlement||typeof authorize!=="function")fail("no authorized Agreement boundary command");
   const current=settlementSnapshot(treasury.accounts,treasury.settlement);
@@ -672,11 +711,11 @@ export const appendNationalTreasuryAgreementBoundary=(treasury,occurrences,{
   if(current.states.some(s=>s.asOfDate!==gameDate))fail("Agreement boundary clock mismatch");
   const boundaries=current.settlement.agreementBoundaries??[];
   if(boundaries.length>=AGREEMENT_BOUNDARY_LIMIT)fail("Agreement boundary journal capacity exceeded");
-  const sources=bindAgreementBoundarySources(treasury.accounts,occurrences);
+  const sources=bindAgreementBoundarySources(treasury.accounts,occurrences,{externalNames,resolveOwner});
   const latest=current.settlement.reparationPeriods?.at(-1);
   const result=computeAgreementBoundary({accounts:treasury.accounts,states:current.states,
     receipts:current.settlement.receipts,previous:boundaries.at(-1),progress:current.agreementProgress,
-    date:gameDate,occurrences:sources,reparationRows:latest?.toDate===gameDate?latest.rows:[]});
+    date:gameDate,occurrences:sources,reparationRows:latest?.toDate===gameDate?latest.rows:[],funding});
   if(authorize(structuredClone(result.entry))!==true)fail("Agreement boundary mandate refused");
   const validated=settlementSnapshot(treasury.accounts,{...current.settlement,
     agreementBoundaries:[...boundaries,result.entry]});
@@ -686,26 +725,30 @@ export const appendNationalTreasuryAgreementBoundary=(treasury,occurrences,{
 // Ephemeral native payment authority for a single forecast or accepted tick.
 // No receipts are written here. The independent settlement writer still
 // reconciles actual Project/N010 charges and replays ordinary and exceptional flows.
-export const openTreasuryPaymentClock = (treasury, { fromDate, toDate, exceptionalTransactions = [], reparationClaims = [] } = {}) => {
+export const openTreasuryPaymentClock = (treasury, { fromDate, toDate, exceptionalTransactions = [], reparationClaims = [],agreementFunding=[] } = {}) => {
   if (!treasury?.settlement) {
     if (!Array.isArray(exceptionalTransactions) || exceptionalTransactions.length) fail("exceptional cash requires enabled settlement");
     if (!Array.isArray(reparationClaims)||reparationClaims.length)fail("reparation cash requires enabled settlement");
     return null;
   }
-  const { states, schedules, settlement, reparationHistory } = settlementSnapshot(treasury.accounts, treasury.settlement);
+  const { states, schedules, settlement, reparationHistory,agreementProgress:openingAgreementProgress } = settlementSnapshot(treasury.accounts, treasury.settlement);
   const fromDay = dateOf(fromDate), toDay = dateOf(toDate);
   if (toDay <= fromDay || toDay - fromDay > 366) fail("invalid accepted fiscal period");
   if (states.some(state => state.asOfDate !== fromDate)) fail("fiscal clock overlaps, skips or predates its baseline");
   const owners = new Map(treasury.accounts.map((account, index) => [account.owner, index]));
   const exceptional = prepareExceptionalRows(treasury.accounts, settlement, exceptionalTransactions, fromDay, toDay);
   let claims=prepareReparationClaims(treasury.accounts,states,reparationHistory,reparationClaims,fromDate);
-  const hasReparations=claims.length>0, reparationRows=[];
+  const hasReparations=claims.length>0, reparationRows=[],agreementRows=[];
+  const hasAgreementArrears=openingAgreementProgress.outstanding.size>0;
+  const hasBilateral=hasReparations||hasAgreementArrears;
+  let agreementProgress=openingAgreementProgress;
+  let modeled=reconcileAgreementFunding(normalizeAgreementFunding(agreementFunding,[...agreementProgress.outstanding.values()]).map,claims,true);
   let transferred=false, reservedIncome=[];
   let currentDate = fromDate;
   let closed = false;
   const closeDay = () => {
     if (currentDate === fromDate || closed) return;
-    if(hasReparations&&!transferred)fail("daily reparation phase was skipped");
+    if(hasBilateral&&!transferred)fail("daily reparation phase was skipped");
     const next = states.map((state,index)=>{
       const reserved=transferred?reservedIncome[index]:0n;
       if(!reserved)return applyExceptionalDay(state,exceptional[index],currentDate,false);
@@ -745,25 +788,34 @@ export const openTreasuryPaymentClock = (treasury, { fromDate, toDate, exception
     state.cash -= amount;
   };
   const spend = (owner,cents)=>{
-    if(hasReparations&&!transferred)fail("Project spending precedes reparation phase");
+    if(hasBilateral&&!transferred)fail("Project spending precedes reparation phase");
     debit(owner,cents);
   };
   const spendService = (owner,cents)=>{
-    if(hasReparations&&transferred)fail("loan service follows reparation phase");
+    if(hasBilateral&&transferred)fail("loan service follows reparation phase");
     debit(owner,cents);
   };
   const settleReparations = ()=>{
-    if(!hasReparations||transferred||closed||currentDate===fromDate)fail("invalid daily reparation phase");
+    if(!hasBilateral||transferred||closed||currentDate===fromDate)fail("invalid daily reparation phase");
     const phase=applyReparationCashPhase(treasury.accounts,states,currentDate,claims);
     for(const [i,state] of phase.states.entries())states[i]=state;
-    claims=phase.claims;reservedIncome=phase.incomeByAccount;reparationRows.push(...phase.rows);transferred=true;
+    claims=phase.claims;reservedIncome=phase.incomeByAccount;reparationRows.push(...phase.rows);
+    if(hasAgreementArrears){
+      modeled=reconcileAgreementFunding(modeled,claims);
+      const result=collectAgreementDay(treasury.accounts,states,agreementProgress,currentDate,reservedIncome,modeled);
+      modeled=result.externalDebtByPayer;claims=carrySharedAgreementFunding(claims,modeled);
+      for(const [i,state] of result.states.entries())states[i]=state;
+      agreementProgress=result.progress;reservedIncome=result.reservedByAccount;agreementRows.push(...result.rows);
+    }
+    transferred=true;
   };
   const finish = () => {
     if (currentDate !== toDate) fail("payment clock did not finish its period");
     closeDay();
     checkClose();
   };
-  return { advanceDay, available, spend, spendService, settleReparations, hasReparations, finish,
+  return { advanceDay, available, spend, spendService, settleReparations, hasReparations,hasBilateral,hasAgreementArrears, finish,
+    agreementResult:()=>{if(!closed||currentDate!==toDate)fail("Agreement clock not finished");return structuredClone({rows:agreementRows});},
     reparationResult:()=>{if(!closed||currentDate!==toDate)fail("reparation clock not finished");return structuredClone({claims,rows:reparationRows});} };
 };
 
@@ -775,6 +827,10 @@ export const fiscalReparationHistory = treasury => {
   return structuredClone([...reparationHistory.values()]);
 };
 
+export const fiscalAgreementProgress = treasury => {
+  if(!treasury?.settlement?.agreementBoundaries?.length)return emptyAgreementBoundaryState();
+  return settlementSnapshot(treasury.accounts,treasury.settlement).agreementProgress;
+};
 export const fiscalCashBalances = (treasury) => {
   if (!treasury?.settlement) return null;
   const { states } = settlementSnapshot(treasury.accounts, treasury.settlement);
@@ -804,10 +860,10 @@ const financeNewReceipts = (before, after) => {
 // rounded daily payments and the same accepted N010 receipt suffix. The normal
 // World read boundary will replay every persisted receipt independently.
 export const settleNationalTreasuryPeriod = (treasury, {
-  fromDate, toDate, projectSpending, dailyPayments, financeBefore, financeAfter, exceptionalTransactions = [], reparationClaims = [],
+  fromDate, toDate, projectSpending, dailyPayments, financeBefore, financeAfter, exceptionalTransactions = [], reparationClaims = [],agreementFunding=[],
 } = {}) => {
   if (!treasury?.settlement) fail("cash settlement has not been enabled");
-  const { states, schedules, settlement, reparationHistory } = settlementSnapshot(treasury.accounts, treasury.settlement);
+  const { states, schedules, settlement, reparationHistory,agreementProgress:openingAgreementProgress } = settlementSnapshot(treasury.accounts, treasury.settlement);
   const fromDay = dateOf(fromDate), toDay = dateOf(toDate);
   if (toDay <= fromDay || toDay - fromDay > 366) fail("invalid accepted fiscal period");
   if (states.some((state) => state.asOfDate !== fromDate)) fail("fiscal clock overlaps, skips or predates its baseline");
@@ -900,7 +956,10 @@ export const settleNationalTreasuryPeriod = (treasury, {
     serviceCharges:normalizeCharges(rows.services,fromDay,toDay,"service"),
     exceptionalTransactions:exceptional[index],
   }));
-  const transfer=claims.length?simulateReparationPeriod(treasury.accounts,states,groups,schedules,fromDate,toDate,claims):null;
+  const hasAgreementArrears=openingAgreementProgress.outstanding.size>0;
+  const funding=normalizeAgreementFunding(agreementFunding,[...openingAgreementProgress.outstanding.values()]).rows;
+  const transfer=claims.length||hasAgreementArrears?simulateReparationPeriod(treasury.accounts,states,groups,schedules,fromDate,toDate,claims,
+    hasAgreementArrears?openingAgreementProgress:null,funding):null;
   const newReceipts = byOwner.map((rows, index) => {
     const account = treasury.accounts[index], prior = states[index];
     const base = {
@@ -917,7 +976,7 @@ export const settleNationalTreasuryPeriod = (treasury, {
       closingCashMinor: minorOut(computed.cash),
       revenueCarry: Number(computed.revenueCarry), expenditureCarry: Number(computed.expenditureCarry),
       ...(computed.rateAmendmentIds.length ? { rateAmendmentIds: computed.rateAmendmentIds } : {}),
-      ...ordinaryArrearsFields(computed, TREASURY_SETTLEMENT_VERSION), ...reparationTotals(computed),
+      ...ordinaryArrearsFields(computed, TREASURY_SETTLEMENT_VERSION), ...reparationTotals(computed),...agreementTotals(computed),
     };
   });
   const result = {
@@ -927,7 +986,8 @@ export const settleNationalTreasuryPeriod = (treasury, {
       version: TREASURY_SETTLEMENT_VERSION,
       ordinaryArrearsSince: treasury.settlement.ordinaryArrearsSince ?? fromDate,
       receipts: [...treasury.settlement.receipts, ...newReceipts],
-      ...(transfer?{reparationPeriods:[...(settlement.reparationPeriods??[]),{fromDate,toDate,openingClaims:claims,rows:transfer.rows}]}:{}),
+      ...(claims.length?{reparationPeriods:[...(settlement.reparationPeriods??[]),{fromDate,toDate,openingClaims:claims,rows:transfer.rows}]}:{}),
+      ...(hasAgreementArrears?{agreementPeriods:[...(settlement.agreementPeriods??[]),{fromDate,toDate,rows:transfer.agreementRows,...(funding.length?{funding}:{})}]}:{}),
     },
   };
   // Revalidate the whole source and receipt history before exposing a world

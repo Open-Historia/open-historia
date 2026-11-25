@@ -981,7 +981,7 @@ export const normalizeAdjustment = (value) => {
 // Finance is an explicit receipt-ledger input, not an unchecked world field.
 // The live turn writer must supply an authorized ledger and commit its result
 // atomically. Until that authority seam is connected, ordinary turns are unchanged.
-export const tickProjects = ({ projects = [], world = {}, fromDate = "", toDate = "", host = "", round = 0, finance, treasury, auditPayments = false, exceptionalTransactions = [], reparationClaims = [] } = {}) => {
+export const tickProjects = ({ projects = [], world = {}, fromDate = "", toDate = "", host = "", round = 0, finance, treasury, auditPayments = false, exceptionalTransactions = [], reparationClaims = [],agreementFunding=[] } = {}) => {
   const start = gameDateDayNumber(fromDate);
   const end = gameDateDayNumber(toDate);
   // A copy deep enough to work on: the tick dates checkpoints and appends to
@@ -1009,7 +1009,7 @@ export const tickProjects = ({ projects = [], world = {}, fromDate = "", toDate 
     if (settlement.generated !== settlement.settled) throw new Error("Project yields must be settled before advancing time.");
   }
   if (treasury?.settlement && nonmonetary) throw new Error("Treasury: cash settlement requires monetary funding.");
-  const cashClock = openTreasuryPaymentClock(treasury, { fromDate, toDate, exceptionalTransactions, reparationClaims });
+  const cashClock = openTreasuryPaymentClock(treasury, { fromDate, toDate, exceptionalTransactions, reparationClaims,agreementFunding });
   const available = owner => cashClock?.available(owner) ?? null;
   const cashLimitedPool = (owner, pool) => {
     const cash = available(owner);
@@ -1113,7 +1113,7 @@ export const tickProjects = ({ projects = [], world = {}, fromDate = "", toDate 
     const date = addGameDays(fromDate, day);
     cashClock?.advanceDay(date);
     const serviced=new Map();
-    if(cashClock?.hasReparations){
+    if(cashClock?.hasBilateral){
       for(const {owner,daily} of owners.values())if(hasFinance(owner)){
         const allowance=daily===null?0:daily;
         serviced.set(owner,serviceOwner(owner,date,allowance,cashLimitedPool(owner,allowance)));
@@ -1131,7 +1131,7 @@ export const tickProjects = ({ projects = [], world = {}, fromDate = "", toDate 
       if (financed) {
         // Transfer periods already serviced all owners before any credit.
         // Recompute the pool from remaining allowance and post-transfer cash.
-        if(cashClock?.hasReparations)pool=cashLimitedPool(owner,Math.max(0,allowance-(serviced.get(owner)??0)));
+        if(cashClock?.hasBilateral)pool=cashLimitedPool(owner,Math.max(0,allowance-(serviced.get(owner)??0)));
         else pool=Math.max(0,pool-serviceOwner(owner,date,allowance,pool));
       }
       const working = indexes.filter((index) => {
@@ -1222,7 +1222,8 @@ export const tickProjects = ({ projects = [], world = {}, fromDate = "", toDate 
     }
   }
   return { projects: board, outcomes, days, ...(payments ? { payments } : {}), ...(financeClock?{finance:financeClock.finish()}: {}),
-    ...(cashClock?.hasReparations?{reparationResult:cashClock.reparationResult()}: {}) };
+    ...(cashClock?.hasReparations?{reparationResult:cashClock.reparationResult()}: {}),
+    ...(cashClock?.hasAgreementArrears?{agreementResult:cashClock.agreementResult()}: {}) };
 };
 
 // One day's work on one project. Mutates the copy tickProjects made.

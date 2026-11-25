@@ -20413,5 +20413,9 @@
  "Reparations received",
  "Reparations paid",
  "{{payer}} owes {{receiver}} outstanding reparations after the agreed term",
- "Modeled foreign debt funding"
+ "Modeled foreign debt funding",
+ "Agreement payments received",
+ "Agreement payments paid",
+ "Agreement arrears payable",
+ "Agreement arrears receivable"
 ]

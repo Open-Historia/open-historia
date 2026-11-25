@@ -91,6 +91,23 @@ export function governmentFinanceHistory(world,game,options={}){
         facilityIds:link(services.get(charge.date)??[])});
     }
   }
+  const agreementSources=new Map();
+  for(const batch of world?.nationalTreasury?.settlement?.agreementBoundaries??[])
+    for(const entry of batch.occurrences)agreementSources.set(entry.source.id,entry.source);
+  const agreementHistory=[
+    ...(world?.nationalTreasury?.settlement?.agreementBoundaries??[]),
+    ...(world?.nationalTreasury?.settlement?.agreementPeriods??[]).map(period=>({...period,id:JSON.stringify(["agreement-period",period.fromDate,period.toDate])})),
+  ];
+  for(const batch of agreementHistory)for(const row of batch.rows){
+    if(!ownAccount||!BigInt(row.paidMinor)||(row.payer!==ownAccount&&row.receiver!==ownAccount))continue;
+    const outgoing=row.payer===ownAccount,amount=cents(outgoing?-BigInt(row.paidMinor):BigInt(row.paidMinor));
+    const source=agreementSources.get(row.id);
+    rows.push({id:JSON.stringify([batch.id,"agreement",row.id,row.date]),kind:outgoing?"agreementExpenditure":"agreementIncome",
+      scope:"treasury",receiptId:batch.id,date:row.date,amountMinor:amount,cashDeltaMinor:amount,
+      agreementId:source?.agreementId,agreementPaymentId:row.id,
+      counterparty:accountNames.get(outgoing?row.receiver:row.payer)??(outgoing?row.externalReceiver:row.externalPayer),
+      ...(row.externalPayer?{modeledForeignFunding:true}:{}),...(row.externalReceiver?{externalRecipient:true}:{})});
+  }
   for(const receipt of finance){
     if(represented.has(receipt.id))continue;
     const amount=receipt.type==="authorize"?receipt.limitMinor:receipt.type==="service"?BigInt(receipt.interestMinor)+BigInt(receipt.principalMinor):receipt.amountMinor;
@@ -131,7 +148,8 @@ export function governmentFinanceAdvisorContext(world,game,options={}){
     ordinaryArrearsMinor:treasury.ordinaryArrearsMinor??null,ordinaryArrearsSince:treasury.ordinaryArrearsSince??null,
     source:treasury.source??null,openingAssessment:treasury.openingAssessment??null,activeRate:treasury.activeRate??null,pendingRates:(treasury.pendingRates??[]).slice(0,32),
     omittedPendingRates:Math.max(0,(treasury.pendingRates?.length??0)-32),
-    ...(treasury.reparationObligations?{reparationObligations:treasury.reparationObligations}:{})},
+    ...(treasury.reparationObligations?{reparationObligations:treasury.reparationObligations}:{}),
+    ...(treasury.agreementObligations?{agreementObligations:treasury.agreementObligations.slice(0,32)}:{})},
     displayed:{cash:show(treasury.liquidCashMinor),revenuePer30Days:show(treasury.monthlyCashFlows?.revenueMinor),
       ordinaryExpenditurePer30Days:show(treasury.monthlyCashFlows?.ordinaryExpenditureMinor),ordinaryNet:show(rest.ordinaryNetMinor),
       projectCapacity:rest.projectCapacity==null?null:formatEconomicDisplayValue(rest.projectCapacity,currency,{compact:false}),
@@ -143,12 +161,13 @@ export function governmentFinanceAdvisorContext(world,game,options={}){
     recentSettlements:(treasury.receipts??[]).slice(0,3).map(modeledFiscalResult),latestProjectPayments:payments.slice(0,40),
     omittedLatestProjectPayments:Math.max(0,payments.length-40),
     recentFinancingRecords:financeRecords.slice(-12),omittedFinancingRecords:Math.max(0,financeRecords.length-12),
+    recentAgreementPayments:governmentFinanceHistory(world,game,options).filter(r=>r.kind==="agreementIncome"||r.kind==="agreementExpenditure").slice(0,12),
     recentExceptionalTransactions:recentExceptional.slice(0,12),omittedRecentExceptionalTransactions:Math.max(0,recentExceptional.length-12)};
   return ["[Own-government finances - canonical readings]",
     "Exact fields ending in Minor are constant-2026 USD cents; project capacity and commitments are USD major units per 30 days. Displayed values use the player's selected currency. Null means unknown, not zero. Ordinary net excludes Projects and debt service. Project capacity is an estimate, not cash or new income. Coverage is partial: detailed budget categories and unreviewed transactions are not tracked. Ordinary net excludes one-off transactions; only native accepted receipts are booked. Unpaid obligations are not savings. Do not count restricted funding as Treasury cash.",
     rest.latestFiscal?"Actual recent settlements and project payments are already booked. Do not book them again.":"No accepted fiscal interval yet; opening balance and rates are not transaction history.",
     "Financing records here are agreement or funding records, not extra Treasury deposits. Original contractual minor units are in the currency and minorDigits of their agreement, not USD cents. Recent exceptional transactions are actual dated cash receipts from at most the latest three accepted periods (up to 12 rows), not pending Actions. Do not fabricate omitted historical detail.",
-    "Reparation receipts from an unassessed payer use modeled foreign debt funding when GDP and debt are known, not an assessed foreign cash stock. Do not treat an outstanding receivable as money received.",
+    "Reparation and Agreement receipts from an unassessed payer use modeled foreign debt funding when GDP and debt are known, not an assessed foreign cash stock. Do not treat an outstanding receivable as money received.",
     "Discuss fiscal options in ordinary language. Propose Actions for player review where appropriate; approval queues an order, not enacted fiscal policy. Do not claim a rate change or payment is booked unless recorded.",
     treasury.status==="settled"?"For a NEW fiscal Action add fiscalIntent:{metric: revenueMinor, ordinaryExpenditureMinor, or cashDeltaMinor; maxDeltaMinor: signed exact USD-2026 cents string}. The first two are recurring per 30 days (positive raises, negative lowers); cashDeltaMinor is a one-off domestic non-financing, non-project cash receipt (+) or expense (-), within the resolving turn. State the maximum, direction and whether recurring or one-off in prose. One metric per Action; Proceed authorizes the limit, not the actual outcome (partial or zero allowed). Do not use for Projects, loans, debt service, treaty/aid payments, or unknown amounts. Cancel/re-propose changed terms.":"Do not offer structured fiscal Actions without a settled Treasury.",
     JSON.stringify(payload)].join("\n");

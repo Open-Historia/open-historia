@@ -136,9 +136,9 @@ const withPayment = (world, agreement, effect, {scale,date,phase,effectIndex,con
   const {amount}=quote;
   // Optional internal observation only. A missing stable occurrence never
   // invents an identity and does not alter legacy effect execution.
-  if(typeof onPayment==="function")onPayment(agreementPaymentOccurrence({agreement,phase,effectIndex,
+  if(typeof onPayment==="function"&&onPayment(agreementPaymentOccurrence({agreement,phase,effectIndex,
     contractAmount,payer:resolveEffectParty(world,effect.from),receiver:resolveEffectParty(world,effect.to),
-    appliedDate:date,dueDate:dueDate??date,quote,breaker:phase==="onBreak"?resolveEffectParty(world,breaker):undefined}));
+    appliedDate:date,dueDate:dueDate??date,quote,breaker:phase==="onBreak"?resolveEffectParty(world,breaker):undefined}),world,{agreementId:agreement?.id,phase,effectIndex})===true)return world;
   let next = world;
   if (payerGdp > 0) next = withDebt(next, effect.from, (amount / payerGdp) * 100);
   if (theirs > 0) next = withDebt(next, effect.to, -(amount / theirs) * 100);

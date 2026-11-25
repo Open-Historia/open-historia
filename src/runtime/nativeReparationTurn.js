@@ -87,7 +87,8 @@ export function prepareNativeReparationClaims(world,fromDate){
   const resolve=resolver(world),accounts=accountIndex(treasury,resolve);
   const history=new Map(recordedReparationClaims(treasury).map(c=>[c.id,c]));
   const claims=[],externalNames=new Map();
-  for(const c of history.values())if(c.externalPayer!==undefined){
+  const agreementSources=(treasury.settlement.agreementBoundaries??[]).flatMap(b=>b.occurrences);
+  for(const c of [...history.values(),...agreementSources])if(c.externalPayer!==undefined){
     const k=key(resolve,c.externalPayer),old=externalNames.get(k);
     if(old&&old!==c.externalPayer)fail("ambiguous modeled payer identity");
     externalNames.set(k,c.externalPayer);

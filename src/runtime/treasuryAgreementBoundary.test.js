@@ -42,15 +42,18 @@ test("boundary batches chain at a date, reserve incoming funds and interleave wi
   assert.equal(two.previousBoundaryId,one.id);assert.equal(two.rows[0].paidMinor,"0");
   assert.deepEqual(balances(b),{France:50,Germany:100,Italy:0});
   const c=advance(b),history=structuredClone(c.settlement.receipts);
+  assert.deepEqual(balances(c),{France:50,Germany:0,Italy:100});
+  assert.equal(c.settlement.agreementPeriods[0].rows[0].paidMinor,"100");
   const d=append(c,[occurrence("new","France","Italy",first)],first);
   assert.deepEqual(d.settlement.receipts,history);
   assert.equal(d.settlement.agreementBoundaries[2].afterReceiptCount,3);
   assert.equal(d.settlement.agreementBoundaries[2].afterReceiptId,history.at(-1).id);
   assert.deepEqual(balances(d),{France:0,Germany:0,Italy:150});
-  assert.equal(d.settlement.agreementBoundaries[2].rows[0].dueMinor,"0");
+  assert.equal(d.settlement.agreementBoundaries[2].rows[0].dueMinor,"100");
   assert.deepEqual(normalizeNationalTreasury(JSON.parse(JSON.stringify(d))),d);
   const e=advance(d,first,last);
   assert.deepEqual(balances(e),balances(d));
+  assert.equal(e.settlement.agreementPeriods.at(-1).rows[0].closingArrearsMinor,"50");
   assert.deepEqual(e.settlement.receipts.slice(0,3),history);
 });
 test("same-day reparation receipts cannot fund a subsequent Agreement boundary",()=>{
@@ -102,4 +105,24 @@ test("fresh scenario cannot seed runtime Agreement boundary history",()=>{
   const t=treasury();
   for(const agreementBoundaries of [[],null,[{}]])assert.throws(()=>assertFreshScenarioTreasurySeed({
     nationalTreasury:{...t,settlement:{...t.settlement,agreementBoundaries}}},start),/Agreement payment history/);
+});
+
+test("daily Agreement arrears precede Projects, ordinary obligations precede arrears, and incoming is reserved",()=>{
+  const t=treasury([account("France",0,{revenueMinor:3000,ordinaryExpenditureMinor:1500}),account("Germany",0),account("Italy",0)]);
+  const a=append(t,[occurrence("aid"),occurrence("chain","Germany","Italy")]);
+  const clock=openTreasuryPaymentClock(a,{fromDate:start,toDate:last});
+  clock.advanceDay(first);assert.throws(()=>clock.spend("France",1),/precedes reparation/);
+  clock.settleReparations();assert.equal(clock.available("France"),0n);assert.equal(clock.available("Germany"),0n);
+  clock.advanceDay(last);clock.settleReparations();clock.finish();
+  const b=advance(a,start,last);
+  assert.deepEqual(balances(b),{France:0,Germany:50,Italy:50});
+  assert.deepEqual(b.settlement.agreementPeriods[0].rows,clock.agreementResult().rows);
+  assert.equal(b.settlement.receipts[0].agreementExpenditureMinor,100);
+  assert.equal(b.settlement.receipts[1].agreementIncomeMinor,100);
+  assert.equal(b.settlement.receipts[1].agreementExpenditureMinor,50);
+  const bad=structuredClone(b);delete bad.settlement.agreementPeriods;
+  assert.throws(()=>normalizeNationalTreasury(bad),/Agreement daily settlement/);
+  const tamper=structuredClone(b);tamper.settlement.agreementPeriods[0].rows[0].paidMinor="1";
+  assert.throws(()=>normalizeNationalTreasury(tamper),/Agreement daily rows/);
+  assert.deepEqual(normalizeNationalTreasury(JSON.parse(JSON.stringify(b))),b);
 });
