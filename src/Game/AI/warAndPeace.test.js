@@ -726,6 +726,11 @@ test("same-day separate peaces with one payer preserve both reparation obligatio
   const second=settle(first,"Cisland");
   assert.equal(second.wars.find(row=>row.id===id).status,"ended");
   assert.equal(second.reparations.length,2);
+  assert.equal(second.peaceTreaties.length,2);
+  assert.equal(new Set(second.peaceTreaties.map(row=>row.id)).size,2);
+  assert.ok(second.peaceTreaties.every(row=>row.warId===id));
+  assert.deepEqual(second.peaceTreaties[0],first.peaceTreaties[0]);
+  assert.deepEqual(normalizeWorldState(JSON.parse(JSON.stringify(second))).peaceTreaties,second.peaceTreaties);
   assert.equal(new Set(second.reparations.map(row=>row.id)).size,2);
   assert.deepEqual(second.reparations.map(row=>row.receiver).sort(),["Aland","Cisland"]);
   assert.deepEqual(second.reparations[0],first.reparations[0]);

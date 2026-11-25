@@ -1,6 +1,7 @@
 /*! Open Historia — portions (briefing dossiers + timeout/fallback hardening) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import { isPolityLandless } from "../../runtime/gameState.js";
 import { acceptedFiscalActionReview } from "../../runtime/fiscalActionTurn.js";
+import { prepareNativeReparationClaims } from "../../runtime/nativeReparationTurn.js";
 import { fiscalActionDirective } from "../../runtime/fiscalAction.js";
 import { nationalTreasuryView } from "../../runtime/nationalTreasuryView.js";
 import { nextTask } from "../../runtime/nextTask.js";
@@ -8989,6 +8990,7 @@ const projectsPeriod = (bundle, toDate, fromDate = normalizeString(bundle?.game?
   const world=normalizeWorldState(bundle?.world);
   return tickProjects({
     projects:world.projects,world,finance:world.projectFinance,treasury:world.nationalTreasury,fromDate,toDate,
+    reparationClaims:diffGameDays(fromDate,toDate)>0?prepareNativeReparationClaims(world,fromDate):[],
     host:projectsHost(bundle?.game),round:(Number(bundle?.game?.round)||1)+1,
   });
 };
@@ -9973,6 +9975,7 @@ const applySimulationResult = async ({
     world: worldWithImpacts,
     baseWorld,
     days: turnDays(baseGame, nextGame),
+    deferredReparationIds:turnDays(baseGame,nextGame)>0?prepareNativeReparationClaims(baseWorld,baseGame.gameDate).map(claim=>claim.id):[],
     date: nextGame.gameDate,
     round: nextGame.round,
     players: humanCountriesOf(nextGame),

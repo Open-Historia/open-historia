@@ -432,7 +432,7 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose, onOpenProject, o
     if(nationalTreasuryView(review.world,review.game).status==="clock-mismatch")return null;
     return governmentFinanceHistory(review.world,review.game);
   },[review,stale,snapshotError,tab]);
-  const historyLabels={revenue:"Government revenue",ordinary:"Ordinary government spending",exceptionalIncome:"One-off income",exceptionalExpenditure:"One-off expenditure",project:"Project payment",service:"Debt repayment",authorize:"Loan agreement",draw:"Restricted loan disbursement",allocate:"Funds reserved for project",release:"Released reserved funds",return:"Returned loan funds",cost:"Restricted project payment"};
+  const historyLabels={revenue:"Government revenue",ordinary:"Ordinary government spending",exceptionalIncome:"One-off income",exceptionalExpenditure:"One-off expenditure",reparationIncome:"Reparations received",reparationExpenditure:"Reparations paid",project:"Project payment",service:"Debt repayment",authorize:"Loan agreement",draw:"Restricted loan disbursement",allocate:"Funds reserved for project",release:"Released reserved funds",return:"Returned loan funds",cost:"Restricted project payment"};
   const closeView = () => {
     if (committingRef.current) return false;
     onClose();
@@ -629,7 +629,7 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose, onOpenProject, o
             {history===null&&<div style={cardStyle}>{uiString("Not assessed")}</div>}
             {history?.length===0&&<div style={cardStyle}>{uiString("No recorded financial transactions yet.")}</div>}
             {history?.slice(0,historyLimit).map(row=>{
-              const name=row.projectId?projectName(row.projectId):null;
+              const name=row.projectId?projectName(row.projectId):row.counterparty??null;
               const projectExists=row.projectId&&review.world.projects?.some(project=>project.id===row.projectId&&projectOwnerOf(project,review.actor)===review.actor);
               const source=row.sourceEventId&&review.events.find(event=>event.id===row.sourceEventId);
               return <div key={row.id} style={{...cardStyle,gap:".35rem"}}>
@@ -638,6 +638,7 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose, onOpenProject, o
                   {row.amountMinor!==null&&<strong data-no-translate>{formatFiscalMinor(row.amountMinor,displayCurrency)}</strong>}
                 </div>
                 <span data-no-translate style={mutedStyle}>{row.fromDate?row.fromDate+" - ":""}{row.date}{name?" ? "+name:""}</span>
+                {row.modeledForeignFunding&&<span style={mutedStyle}>{uiString("Modeled foreign debt funding")}</span>}
                 {row.scope==="financing"&&<span style={mutedStyle}>{uiString("Financing record; not a recorded Treasury cash movement.")}</span>}
                 {row.restrictedMinor&&BigInt(row.restrictedMinor)>0n&&<span style={mutedStyle}>{uiString("Restricted loan-funded portion")}: <span data-no-translate>{formatFiscalMinor(row.restrictedMinor,displayCurrency)}</span> ? {uiString("Change in liquid cash")}: <span data-no-translate>{formatFiscalMinor(row.cashDeltaMinor,displayCurrency)}</span></span>}
                 <div style={flexStyle}>

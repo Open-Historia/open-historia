@@ -981,7 +981,7 @@ export const normalizeAdjustment = (value) => {
 // Finance is an explicit receipt-ledger input, not an unchecked world field.
 // The live turn writer must supply an authorized ledger and commit its result
 // atomically. Until that authority seam is connected, ordinary turns are unchanged.
-export const tickProjects = ({ projects = [], world = {}, fromDate = "", toDate = "", host = "", round = 0, finance, treasury, auditPayments = false, exceptionalTransactions = [] } = {}) => {
+export const tickProjects = ({ projects = [], world = {}, fromDate = "", toDate = "", host = "", round = 0, finance, treasury, auditPayments = false, exceptionalTransactions = [], reparationClaims = [] } = {}) => {
   const start = gameDateDayNumber(fromDate);
   const end = gameDateDayNumber(toDate);
   // A copy deep enough to work on: the tick dates checkpoints and appends to
@@ -1009,7 +1009,7 @@ export const tickProjects = ({ projects = [], world = {}, fromDate = "", toDate 
     if (settlement.generated !== settlement.settled) throw new Error("Project yields must be settled before advancing time.");
   }
   if (treasury?.settlement && nonmonetary) throw new Error("Treasury: cash settlement requires monetary funding.");
-  const cashClock = openTreasuryPaymentClock(treasury, { fromDate, toDate, exceptionalTransactions });
+  const cashClock = openTreasuryPaymentClock(treasury, { fromDate, toDate, exceptionalTransactions, reparationClaims });
   const available = owner => cashClock?.available(owner) ?? null;
   const cashLimitedPool = (owner, pool) => {
     const cash = available(owner);
@@ -1101,9 +1101,25 @@ export const tickProjects = ({ projects = [], world = {}, fromDate = "", toDate 
   const dueThisPeriod = new Map();
   const note = (map, index, amount) => map.set(index, (map.get(index) ?? 0) + amount);
 
+  const serviceOwner = (owner, date, allowance, pool) => {
+    const cash=available(owner);
+    const serviceBudget=cash!==null&&cash<=BigInt(Number.MAX_SAFE_INTEGER)
+      &&allowance>=Number(cash)/100?Number(cash):toMinor(pool);
+    const service=financeClock.service(owner,date,serviceBudget);
+    cashClock?.spendService(owner,service);
+    return service/100;
+  };
   for (let day = 1; day <= days; day += 1) {
     const date = addGameDays(fromDate, day);
     cashClock?.advanceDay(date);
+    const serviced=new Map();
+    if(cashClock?.hasReparations){
+      for(const {owner,daily} of owners.values())if(hasFinance(owner)){
+        const allowance=daily===null?0:daily;
+        serviced.set(owner,serviceOwner(owner,date,allowance,cashLimitedPool(owner,allowance)));
+      }
+      cashClock.settleReparations();
+    }
     for (const { owner, daily, capacity, indexes } of owners.values()) {
       // Unknown GDP is not proof of unlimited public funds. With no assessed
       // allowance only work explicitly costing zero may advance.
@@ -1113,14 +1129,10 @@ export const tickProjects = ({ projects = [], world = {}, fromDate = "", toDate 
       // Service consumes only the already-authorized recurring envelope.
       // No loan proceeds or unknown GDP can create a repayment.
       if (financed) {
-        const cash = available(owner);
-        // When cash itself is the tighter bound, pass the exact cents, not
-        // floor(major * 100), which can lose a cent through binary rounding.
-        const serviceBudget = cash !== null && cash <= BigInt(Number.MAX_SAFE_INTEGER)
-          && allowance >= Number(cash) / 100 ? Number(cash) : toMinor(pool);
-        const service = financeClock.service(owner, date, serviceBudget);
-        cashClock?.spend(owner, service);
-        pool = Math.max(0, pool - service / 100);
+        // Transfer periods already serviced all owners before any credit.
+        // Recompute the pool from remaining allowance and post-transfer cash.
+        if(cashClock?.hasReparations)pool=cashLimitedPool(owner,Math.max(0,allowance-(serviced.get(owner)??0)));
+        else pool=Math.max(0,pool-serviceOwner(owner,date,allowance,pool));
       }
       const working = indexes.filter((index) => {
         const project = board[index];
@@ -1209,7 +1221,8 @@ export const tickProjects = ({ projects = [], world = {}, fromDate = "", toDate 
       project.targetDate = hasFinance(owner) || available(owner) !== null ? "" : expectedFinish(project, { from: toDate, capacity, share: Number(project.paidShare ?? 1) }) || "";
     }
   }
-  return { projects: board, outcomes, days, ...(payments ? { payments } : {}), ...(financeClock?{finance:financeClock.finish()}: {}) };
+  return { projects: board, outcomes, days, ...(payments ? { payments } : {}), ...(financeClock?{finance:financeClock.finish()}: {}),
+    ...(cashClock?.hasReparations?{reparationResult:cashClock.reparationResult()}: {}) };
 };
 
 // One day's work on one project. Mutates the copy tickProjects made.

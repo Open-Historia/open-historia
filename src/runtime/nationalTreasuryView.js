@@ -4,6 +4,7 @@ import { compareGameDates, isCanonicalGameDate } from "./gameDates.js";
 import { projectFundingMode } from "./projectEngine.js";
 import { formatEconomicDisplayMinor } from "./economicDisplayCurrency.js";
 import { treasuryOpeningContext } from "./nationalTreasuryOpening.js";
+import { recordedReparationClaims,treasuryReparationAccountId } from "./treasuryReparationPeriod.js";
 
 const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
 const validMinor = (value) => (typeof value === "number" && Number.isSafeInteger(value) && value >= 0)
@@ -50,10 +51,20 @@ export const nationalTreasuryView = (world, game, { target = game?.country, shar
   const schedule = (treasury.settlement.rateAmendments ?? []).filter((entry) => entry.owner === actor);
   const pendingRates = schedule.filter((entry) => compareGameDates(entry.effectiveDate, asOfDate) > 0);
   const activeRate = schedule.filter((entry) => compareGameDates(entry.effectiveDate, asOfDate) <= 0).at(-1);
+  const claims=recordedReparationClaims(treasury);
+  const ownId=claims.length?treasuryReparationAccountId(account):null;
+  const names=new Map(claims.length?treasury.accounts.map(a=>[treasuryReparationAccountId(a),a.owner]):[]);
+  const reparationObligations=claims.filter(c=>(c.payer===ownId||c.receiver===ownId)&&(c.elapsedDays<c.days||c.arrearsMinor!=="0"))
+    .map(c=>({id:c.id,...(c.sourceWarId?{warId:c.sourceWarId}:{}),direction:c.payer===ownId?"payable":"receivable",
+      counterparty:names.get(c.payer===ownId?c.receiver:c.payer)??resolve(c.payer===ownId?c.externalReceiver:c.externalPayer),
+      ...(c.externalReceiver!==undefined?{externalRecipient:true}:{}),
+      ...(c.externalPayer!==undefined?{modeledForeignFunding:true}:{}),
+      since:c.since,days:c.days,elapsedDays:c.elapsedDays,shareBps:c.shareBps,arrearsMinor:c.arrearsMinor}));
   return {
     ...base, status: asOfDate === game.gameDate ? "settled" : "clock-mismatch",
     asOfDate, liquidCashMinor, monthlyCashFlows: activeRate?.monthlyCashFlows ?? account.monthlyCashFlows,
     activeRate: activeRate ?? null, pendingRates, receipts,
+    ...(reparationObligations.length?{reparationObligations}:{}),
     ...(Object.hasOwn(last ?? {}, "closingOrdinaryArrearsMinor") ? {
       ordinaryArrearsMinor: last.closingOrdinaryArrearsMinor,
       ordinaryArrearsSince: treasury.settlement.ordinaryArrearsSince,

@@ -20407,5 +20407,11 @@
  "No unread messages",
  "Territory changed: automatic progression is paused until a mapped baseline is approved.",
  "One-off income",
- "One-off expenditure"
+ "One-off expenditure",
+ "Reparation arrears payable",
+ "Reparation arrears receivable",
+ "Reparations received",
+ "Reparations paid",
+ "{{payer}} owes {{receiver}} outstanding reparations after the agreed term",
+ "Modeled foreign debt funding"
 ]

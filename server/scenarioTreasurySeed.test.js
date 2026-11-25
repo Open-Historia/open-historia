@@ -251,3 +251,19 @@ test("desktop preserves a reviewed runtime opening when cloning but refuses it a
   assert.equal(result.gameExists, false);
   assert.equal(result.forkExists, false);
 });
+
+test("fresh Treasury source refuses any runtime reparation period journal even if legacy receipt list is empty",async()=>{
+  const {assertFreshScenarioTreasurySeed}=await import("./scenarioTreasurySeed.js");
+  const date="2016-01-01",treasury={version:1,accountingUnit:"USD_2026_CENTS",accounts:[
+    {owner:"France",cashAsOfDate:date,liquidCashMinor:100,source:{kind:"scenario",id:"source"},
+      monthlyCashFlows:{revenueMinor:0,ordinaryExpenditureMinor:0}}
+  ],settlement:{version:1,receipts:[]}};
+  assert.doesNotThrow(()=>assertFreshScenarioTreasurySeed({nationalTreasury:treasury},date));
+  for(const reparationPeriods of [[],null,[{fromDate:date,rows:[]}]])assert.throws(
+    ()=>assertFreshScenarioTreasurySeed({nationalTreasury:{...treasury,settlement:{...treasury.settlement,reparationPeriods}}},date),/Treasury:.*reparation history/);
+});
+
+test("fresh scenario cannot author native outstanding reparation marker without a private accepted journal",async()=>{
+  const {assertFreshScenarioTreasurySeed}=await import("./scenarioTreasurySeed.js");
+  assert.throws(()=>assertFreshScenarioTreasurySeed({reparations:[{cashOutstanding:true}]},"1912-01-01"),/Treasury:.*native reparation arrears/);
+});

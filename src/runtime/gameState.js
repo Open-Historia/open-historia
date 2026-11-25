@@ -91,6 +91,7 @@ import { financeWorldFields, mergeFinanceAwareCountryStat, refreshFinanceDebtRat
 import { normalizeNationalTreasury } from "./nationalTreasury.js";
 import { reconcileProjectSpending } from "./projectSpendReconciliation.js";
 import { settleNationalTreasuryPeriod } from "./nationalTreasurySettlement.js";
+import { assertNativeReparationWorld, prepareNativeReparationClaims, settleNativeReparationWorld } from "./nativeReparationTurn.js";
 import { prepareAcceptedFiscalRates } from "./nationalTreasuryTurn.js";
 import { normalizeFiscalIntent, normalizeFiscalOutcome } from "./fiscalAction.js";
 import { advanceCountryStatsInterval } from "./countryStatsProgression.js";
@@ -4470,6 +4471,11 @@ export const normalizeWorldState = (world) => {
   }
   const diplomaticIdentityWorld = { ...nextWorld, polityOverrides, regionOwnershipOverrides };
   const financeFields = financeWorldFields({ ...nextWorld, countryStats });
+  const reparations=normalizeReparations(nextWorld.reparations);
+  const nationalTreasury=Object.hasOwn(nextWorld,"nationalTreasury")?normalizeNationalTreasury(nextWorld.nationalTreasury,{
+    resolveOwner,nonmonetary:projectFundingMode(nextWorld)==="nonmonetary",projectFinance:financeFields.projectFinance,
+  }):undefined;
+  assertNativeReparationWorld({polityOverrides,nationalTreasury,reparations});
 
   return {
     ...WORLD_DEFAULTS,
@@ -4480,13 +4486,7 @@ export const normalizeWorldState = (world) => {
     ...financeFields,
     // An optional actual cash baseline is separate from GDP-based project
     // allowance and N010 restricted loan proceeds. No inferred zero on old saves.
-    ...(Object.hasOwn(nextWorld, "nationalTreasury") ? {
-      nationalTreasury: normalizeNationalTreasury(nextWorld.nationalTreasury, {
-        resolveOwner,
-        nonmonetary: projectFundingMode(nextWorld) === "nonmonetary",
-        projectFinance: financeFields.projectFinance,
-      }),
-    } : {}),
+    ...(nationalTreasury!==undefined?{nationalTreasury}:{}),
     politicalActors: formerPolitics && typeof formerPolitics === "object" && Object.keys(formerPolitics).length > 0
       ? foldPoliticsIntoActors(nextWorld.politicalActors, formerPolitics)
       : normalizePoliticalActors(nextWorld.politicalActors),
@@ -4722,7 +4722,7 @@ export const normalizeWorldState = (world) => {
     frozenRegions: normalizeFreezingRegions(nextWorld.frozenRegions),
     zoneWeather: normalizeZoneWeather(nextWorld.zoneWeather),
     peaceOffers: normalizePeaceOffers(nextWorld.peaceOffers),
-    reparations: normalizeReparations(nextWorld.reparations),
+    reparations,
     peaceTreaties: normalizePeaceTreaties(nextWorld.peaceTreaties),
     treatyOffers: normalizeTreatyOffers(nextWorld.treatyOffers),
     callsToArms: normalizeCallsToArms(nextWorld.callsToArms),
@@ -6725,6 +6725,7 @@ const tickProjectPeriod = (base, { fromDate, toDate, host, round }, exceptionalT
   projects: base.projects, world: base, fromDate, toDate, host, round,
   finance: base.projectFinance, treasury: base.nationalTreasury,
   auditPayments: Boolean(base.nationalTreasury?.settlement), exceptionalTransactions,
+  reparationClaims:diffGameDays(fromDate,toDate)>0?prepareNativeReparationClaims(base,fromDate):[],
 });
 
 export const advanceProjectsInWorld = ({ baseWorld, world, fromDate = "", toDate = "", host = "", round = 0 } = {}) => {
@@ -6763,22 +6764,27 @@ const settleProjectPeriod = (base, world, preparedTick, { fromDate, toDate, host
   }) : undefined;
   // Only a source-authored explicit settlement opt-in enables debits. The
   // existing P2B2a treasury-only and legacy paths remain non-spending.
+  const reparationClaims=prepareNativeReparationClaims(base,fromDate);
   const settledCash = cashSettlementEnabled ? settleNationalTreasuryPeriod(fiscalRates?.treasury ?? base.nationalTreasury, {
     fromDate, toDate, projectSpending, dailyPayments: tick.payments,
     financeBefore: base.projectFinance, financeAfter: tick.finance?.ledger,
-    exceptionalTransactions: fiscalRates?.exceptionalTransactions ?? [],
+    exceptionalTransactions: fiscalRates?.exceptionalTransactions ?? [],reparationClaims,
   }) : undefined;
+  if(reparationClaims.length&&JSON.stringify(settledCash?.settlement.reparationPeriods.at(-1)?.rows)!==JSON.stringify(tick.reparationResult?.rows)){
+    throw new Error("Treasury: reparation forecast and independent accepted receipt disagree");
+  }
   const resolveAfterOwner = createOwnerResolver(buildOwnerAliasMap(after.polityOverrides));
   const nextTreasury = settledCash ? normalizeNationalTreasury(settledCash, {
     resolveOwner: resolveAfterOwner, nonmonetary: projectFundingMode(after) === "nonmonetary",
     projectFinance: tick.finance?.ledger ?? base.projectFinance,
   }) : undefined;
   const merged = mergeTickedBoard({ base: base.projects, ticked: tick.projects, current: after.projects });
+  const financeWorld=settleFinanceClockWorld(base, {
+    ...after, projects: normalizeProjects(merged),
+    ...(nextTreasury ? { nationalTreasury: nextTreasury } : {}),
+  }, tick.finance);
   return {
-    world: settleFinanceClockWorld(base, {
-      ...after, projects: normalizeProjects(merged),
-      ...(nextTreasury ? { nationalTreasury: nextTreasury } : {}),
-    }, tick.finance),
+    world:settleNativeReparationWorld(base,financeWorld,reparationClaims,tick.reparationResult,applyCountryStatPatchToWorld),
     outcomes: tick.outcomes, days: tick.days,
     ...(projectSpending ? { projectSpending } : {}),
   };

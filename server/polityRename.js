@@ -247,6 +247,9 @@ export const renamePolityInWorld = (world, fromName, toName) => {
   put("markers", mapRows(world?.markers, (marker) => ({ ...marker, ownerCode: one(marker.ownerCode) })));
   put("spies", mapRows(world?.spies, (spy) => ({ ...spy, owner: one(spy.owner), target: one(spy.target) })));
   put("wars", mapRows(world?.wars, (war) => ({ ...war, sideA: mapList(war.sideA, fromKey, to), sideB: mapList(war.sideB, fromKey, to) })));
+  // Keep the current obligation parties canonical without rewriting the
+  // immutable peace source, war reference or private historical receipts.
+  put("reparations",mapRows(world?.reparations,row=>({...row,payer:one(row.payer),receiver:one(row.receiver)})));
   // The sides of the battlefields those wars are fought on, and who gave each
   // standing order there.
   put("battlefields", renameInBattlefields(world?.battlefields, fromKey, to, samePolityName));

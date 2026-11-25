@@ -32,7 +32,7 @@
 // is playing a shared game it goes to the host as a request.
 
 import React, { useState } from "react";
-import { TERRITORY_AS_HELD, TERRITORY_RESTORED, cessionsByReceiver, normalizeReparations } from "../../runtime/peaceTerms.js";
+import { TERRITORY_AS_HELD, TERRITORY_RESTORED, cessionsByReceiver, normalizeReparations, describeReparation } from "../../runtime/peaceTerms.js";
 import { puppetKindLabel } from "../../runtime/puppets.js";
 import { wearinessOf, wearinessWord } from "../../runtime/warWeariness.js";
 import { inSharedGame, requestFromHost } from "../../multiplayer/client/sharedGameBridge.js";
@@ -358,6 +358,7 @@ export const ReparationsNote = ({ world, target }) => {
     <div style={{ color: "rgba(255,255,255,0.7)", fontSize: "0.66rem", lineHeight: 1.45, marginTop: "0.55rem" }}>
       <div style={{ fontWeight: 800 }}>Reparations</div>
       {rows.map((entry) => {
+        if(entry.cashOutstanding===true)return <div key={entry.id}>{describeReparation(entry)}.</div>;
         const years = Math.max(0, entry.days - entry.paidDays) / 365;
         return <div key={entry.id}>{`${entry.payer} pays ${entry.receiver} ${Math.round(entry.share * 1000) / 10}% of its economy a year, for ${Math.round(years * 10) / 10} more years.`}</div>;
       })}

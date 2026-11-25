@@ -598,14 +598,15 @@ export const normalizeReparation = (raw) => {
   const days = Math.round(figure(raw.days));
   if (!id || !payer || !receiver || fold(payer) === fold(receiver) || !(share > 0) || !(days > 0)) return null;
   const paidDays = within(Math.round(figure(raw.paidDays)), 0, days);
-  return { id, warId: cleanWarId(raw.warId), payer, receiver, share: round(within(share, 0, 0.2), 4), since: clean(raw.since, 40), days, paidDays };
+  return { id, warId: cleanWarId(raw.warId), payer, receiver, share: round(within(share, 0, 0.2), 4), since: clean(raw.since, 40), days, paidDays,
+    ...(paidDays===days&&raw.cashOutstanding===true?{cashOutstanding:true}:{}) };
 };
 
 export const normalizeReparations = (value) => {
   const kept = new Map();
   for (const raw of list(value)) {
     const entry = normalizeReparation(raw);
-    if (entry && entry.paidDays < entry.days) kept.set(entry.id, entry);
+    if (entry && (entry.paidDays < entry.days || entry.cashOutstanding===true)) kept.set(entry.id, entry);
   }
   // Every one kept is still owed, and none is forgiven by a cut (more than 24
   // owed at once used to forgive the oldest).
@@ -638,6 +639,7 @@ export const reparationsDue = (reparations, { days = 0, gdpOf = null } = {}) => 
   const kept = [];
   const payments = [];
   for (const entry of normalizeReparations(reparations)) {
+    if(entry.cashOutstanding===true){kept.push(entry);continue;}
     const paying = Math.min(span, entry.days - entry.paidDays);
     if (paying > 0) {
       const gdp = typeof gdpOf === "function" ? figure(gdpOf(entry.payer)) : 0;
@@ -655,6 +657,7 @@ export const reparationsDue = (reparations, { days = 0, gdpOf = null } = {}) => 
 export const describeReparation = (entry) => {
   const read = normalizeReparation(entry);
   if (!read) return "";
+  if(read.cashOutstanding===true)return `${read.payer} owes ${read.receiver} outstanding reparations after the agreed term`;
   const left = Math.max(0, read.days - read.paidDays);
   const years = left / 365;
   const span = years >= 1 ? `${round(years, 1)} more ${round(years, 1) === 1 ? "year" : "years"}` : `${Math.max(1, Math.round(left / 30))} more ${Math.round(left / 30) <= 1 ? "month" : "months"}`;
@@ -669,11 +672,20 @@ export const describeReparation = (entry) => {
 //        own terms were taken), "settled" (two countries nobody plays)
 export const TREATIES_KEPT_MOST = 12;
 export const TREATY_WAYS = Object.freeze(["offer", "proposal", "settled"]);
+// A peace source is identified independently of the bounded presentation
+// history. New IDs fit both treaty and landing-event identity limits.
+// Old saved IDs are retained verbatim by the existing normalizer.
+export const peaceTreatyId = ({ warId, from, to, date, left }) => {
+  const identity = JSON.stringify(["peace-treaty-v1", cleanWarId(warId),
+    [fold(from), fold(to)].sort(), clean(date, 40), list(left).map(fold).sort()]);
+  const digest = Array.from(sha256(new TextEncoder().encode(identity)), byte => byte.toString(16).padStart(2, "0")).join("");
+  return "treaty-v1:" + digest;
+};
 export const normalizePeaceTreaties = (value) => {
   const kept = new Map();
   for (const raw of list(value)) {
     const id = clean(raw?.id, 120);
-    const warId = clean(raw?.warId);
+    const warId = cleanWarId(raw?.warId);
     if (!id || !warId) continue;
     kept.set(id, {
       id,

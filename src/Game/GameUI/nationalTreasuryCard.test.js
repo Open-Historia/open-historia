@@ -38,3 +38,9 @@ test("G4B2: ordinary arrears are visible outside details and due and paid are se
   assert.match(card, /formatFiscalMinor\(fiscal\.openingOrdinaryArrearsMinor, displayCurrency\)/);
   assert.match(card, /formatFiscalMinor\(fiscal\.closingOrdinaryArrearsMinor, displayCurrency\)/);
 });
+
+test("native reparation arrears and gross received/paid cash have distinct labels",()=>{
+ assert.match(card,/view\.reparationObligations/);
+ for(const label of ["Reparation arrears payable","Reparation arrears receivable","Reparations received","Reparations paid"])assert.ok(card.includes(label),label);
+ assert.match(card,/formatFiscalMinor\(row\.arrearsMinor,displayCurrency\)/);
+});

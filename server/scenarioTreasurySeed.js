@@ -8,6 +8,7 @@ const record = (value) => value !== null && typeof value === "object" && !Array.
 const own = (value, key) => Object.hasOwn(value ?? {}, key);
 
 export const assertFreshScenarioTreasurySeed = (world, gameDate) => {
+  if(Array.isArray(world?.reparations)&&world.reparations.some(row=>own(row,"cashOutstanding")))fail("native reparation arrears cannot seed a fresh scenario or campaign");
   if (!own(world, "nationalTreasury")) return;
   const treasury = world.nationalTreasury;
   if (!record(treasury) || !Array.isArray(treasury.accounts)) {
@@ -24,6 +25,9 @@ export const assertFreshScenarioTreasurySeed = (world, gameDate) => {
   if (!record(settlement) || settlement.version !== 1 || own(settlement, "ordinaryArrearsSince")
     || !Array.isArray(settlement.receipts)) {
     fail("malformed fresh fiscal settlement");
+  }
+  if (own(settlement, "reparationPeriods")) {
+    fail("reparation history cannot seed a fresh scenario or campaign");
   }
   if (settlement.receipts.length) {
     fail("settlement receipt history cannot seed a fresh scenario or campaign");

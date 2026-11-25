@@ -25,7 +25,8 @@ export const modeledFiscalResult = (receipt) => {
     if (delta > 0n) exceptionalIncome += delta;
     else exceptionalExpense -= delta;
   }
-  const net = revenue + exceptionalIncome - ordinary - projects - interest - exceptionalExpense;
+  const reparationIncome=BigInt(receipt.reparationIncomeMinor??0),reparationExpenditure=BigInt(receipt.reparationExpenditureMinor??0);
+  const net = revenue + exceptionalIncome + reparationIncome - ordinary - projects - interest - exceptionalExpense - reparationExpenditure;
   return {
     receiptId: receipt.id, fromDate: receipt.fromDate, toDate: receipt.toDate,
     coverage: "partial", accountingUnit: NATIONAL_TREASURY_UNIT,
@@ -34,6 +35,7 @@ export const modeledFiscalResult = (receipt) => {
     interestMinor: interest.toString(), principalMinor: principal.toString(),
     modeledNetMinor: net.toString(), cashDeltaMinor: (net + restricted - principal).toString(),
     closingCashMinor: String(receipt.closingCashMinor),
+    ...(Object.hasOwn(receipt,"reparationIncomeMinor")?{reparationIncomeMinor:reparationIncome.toString(),reparationExpenditureMinor:reparationExpenditure.toString()}:{}),
     ...(receipt.exceptionalTransactions?.length ? {
       exceptionalIncomeMinor: exceptionalIncome.toString(), exceptionalExpenditureMinor: exceptionalExpense.toString(),
     } : {}),
@@ -64,6 +66,7 @@ export const treasuryFiscalContext = (world, game, options = {}) => {
     "Latest accepted interval only; exact constant-2026 USD cents. Partial coverage, not the national annual budget balance. Project expense includes restricted loan-funded costs; interest is expense, principal is financing. Cash change is distinct from the modeled result. Already settled: do not book these flows again, infer missing fiscal coverage, annualize the result, or rewrite Treasury cash.",
     ...(Object.hasOwn(result, "ordinaryDueMinor") ? ["Ordinary expenditure is cash paid, including clearance of prior ordinary arrears. Ordinary due is newly incurred this interval. Closing modeled ordinary arrears are unpaid obligations since " + view.ordinaryArrearsSince + ", not N010 loan arrears or assessed total public debt. The modeled result is paid-basis for ordinary expenditure; unpaid obligations are not savings."] : []),
     ...(result.exceptionalIncomeMinor !== undefined ? ["One-off income/expenditure are accepted domestic non-financing cash movements, not recurring rates or a second Project/loan payment."] : []),
+    ...(result.reparationIncomeMinor !== undefined ? ["Reparation income and expenditure are actual paid cash movements, not newly accrued obligations or an additional debt adjustment. An external recipient has no assessed Treasury balance. Incoming payments from modeled foreign funding are debt-financed under the legacy macro assumption, not verified foreign liquidity."] : []),
     JSON.stringify(result),
   ].join("\n");
 };

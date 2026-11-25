@@ -58,6 +58,7 @@ import {
   offerFromAi,
   openOfferBetween,
   peaceOfferId,
+  peaceTreatyId,
   reparationsDue,
   reparationsOf,
   treatyFromSkip,
@@ -446,8 +447,8 @@ export const makePeace = (world, { warId = "", from = "", to = "", terms = null,
   }).world;
   const [sideA, sideB] = sidesOf(war);
   const treaty = {
-    id: `treaty:${clean(warId)}:${clean(date)}${leaving ? `:${leaving.map(fold).join("+")}` : ""}`,
-    warId: clean(warId),
+    id: peaceTreatyId({ warId: war.id, from, to, date, left: leaving }),
+    warId: war.id,
     title: clean(war.title) || clean(warId),
     date: clean(date),
     round: turn,
@@ -487,9 +488,15 @@ const twinWarsOf = (world, war) => {
 
 // A world with a period's reparations paid: on the backend of each sheet, the
 // payer owes more by what it paid and the receiver less.
-const withReparationsPaid = (world, days) => {
+const withReparationsPaid = (world, days, deferredReparationIds = []) => {
   const gdpOf = (name) => figure(record(world?.countryStats)[sheetKeyOf(world, name)]?.economy?.gdp);
-  const due = reparationsDue(world?.reparations, { days, gdpOf });
+  const deferred=new Set(deferredReparationIds);
+  const entries=normalizeReparations(world?.reparations);
+  const due = reparationsDue(deferred.size?entries.filter(entry=>!deferred.has(entry.id)):world?.reparations, { days, gdpOf });
+  if(deferred.size){
+    const remaining=new Map(due.reparations.map(entry=>[entry.id,entry]));
+    due.reparations=entries.flatMap(entry=>deferred.has(entry.id)?[entry]:remaining.has(entry.id)?[remaining.get(entry.id)]:[]);
+  }
   if (due.payments.length === 0) return list(world?.reparations).length === due.reparations.length && due.reparations.every((entry, at) => entry.paidDays === world.reparations[at]?.paidDays) ? world : { ...world, reparations: due.reparations };
   const next = { ...world, reparations: due.reparations, countryStats: { ...record(world.countryStats) } };
   const owes = (name, points) => {
@@ -518,10 +525,10 @@ const withReparationsPaid = (world, days) => {
 //               [{ from, to, terms }] (peaceTerms.js readTreatyLines), each
 //               checked before it is made
 //   onRefused   (treaty with its `reason`) => anything, for each one refused
-export const turnWarAndPeace = ({ world = {}, baseWorld = {}, days = 0, date = "", round = 0, players = [], fronts = null, held = null, treaties = [], onRefused = null, proposals = [], onProposed = null, regions = [] } = {}) => {
+export const turnWarAndPeace = ({ world = {}, baseWorld = {}, days = 0, date = "", round = 0, players = [], fronts = null, held = null, treaties = [], onRefused = null, proposals = [], onProposed = null, regions = [], deferredReparationIds = [] } = {}) => {
   const holdings = held instanceof Map ? held : regionHoldingsFromWorld(world);
   const turn = Math.max(0, Math.round(figure(round)));
-  let next = withReparationsPaid(world, days);
+  let next = withReparationsPaid(world, days, deferredReparationIds);
 
   // ---- alliances come due ----
   const fought = new Set(list(baseWorld?.wars).filter(active).map((war) => clean(war.id)));

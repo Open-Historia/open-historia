@@ -291,3 +291,18 @@ test("a new reparation obligation retains the actual canonical war reference eve
   assert.equal(entry.warId,warId);
   assert.equal(normalizeReparations([entry])[0].warId,warId);
 });
+
+test("peace treaty identity is deterministic, bounded, distinguishes parties and preserves legacy records",async()=>{
+  const {peaceTreatyId,normalizePeaceTreaties}=await import("./peaceTerms.js");
+  const warId="war-"+"long".repeat(30)+"-r3";
+  const input={warId,from:"Borduria",to:"Aland",date:"1915-01-10",left:["Aland"]};
+  const id=peaceTreatyId(input);
+  assert.match(id,/^treaty-v1:[0-9a-f]{64}$/);
+  assert.equal(peaceTreatyId({...input,from:"Aland",to:"Borduria"}),id);
+  assert.notEqual(peaceTreatyId({...input,to:"Cisland"}),id);
+  assert.notEqual(peaceTreatyId({...input,warId:warId+"-next"}),id);
+  const rows=normalizePeaceTreaties([{...input,id},{...input,id:"treaty:legacy:1915-01-10",warId:"legacy"}]);
+  assert.equal(rows[0].warId,warId);
+  assert.equal(rows[1].id,"treaty:legacy:1915-01-10");
+  assert.deepEqual(normalizePeaceTreaties(rows),rows);
+});
