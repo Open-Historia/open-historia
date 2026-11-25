@@ -59,3 +59,32 @@
 .oh-asc-artboard { box-sizing:border-box; }
 .oh-asc-stage { scrollbar-gutter:stable; }
 @media(pointer:coarse){.oh-asc-resize{width:28px;height:28px}}
+
+/* Creative workspace refinement: compact document, visible layer insertion. */
+.oh-asc-stage { background:color-mix(in srgb,var(--oh-grey-bg) 90%,var(--oh-grey-text)); padding:24px 32px; }
+.oh-asc-artboard { box-shadow:0 6px 28px rgba(0,0,0,.24); }
+.oh-asc-layer-line { display:flex; align-items:center; position:relative; border-radius:4px; min-width:0; }
+.oh-asc-layer-toggle { flex:0 0 20px; background:none; border:0; padding:.4rem 0; color:var(--oh-grey-muted)!important; }
+.oh-asc-layer-line .oh-asc-layer-group { flex:1; min-width:0; width:auto; padding-left:0; cursor:grab; touch-action:none; }
+.oh-asc-layer-line .oh-asc-layer-group>span:first-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.oh-asc-layer { position:relative; touch-action:none; cursor:grab; transition:background-color .12s,color .12s; }
+.oh-asc-layer-line[data-insertion]::after,.oh-asc-layer[data-insertion]::after { content:""; position:absolute; left:5px; right:5px; height:2px; background:var(--oh-ui-accent); pointer-events:none; z-index:5; }
+.oh-asc-layer-line[data-insertion="before"]::after,.oh-asc-layer[data-insertion="before"]::after { top:0; }
+.oh-asc-layer-line[data-insertion="after"]::after,.oh-asc-layer[data-insertion="after"]::after { bottom:0; }
+.oh-asc-group { position:relative; }
+.oh-asc-group+.oh-asc-group { margin-top:.45rem; }
+.oh-asc-drop-space { height:18px; }
+.oh-asc-tile-body { transition:border-color .12s,background-color .12s; }
+.oh-asc-tile-body:hover { border-color:var(--oh-ui-accent); }
+.oh-asc-tile[data-selected] .oh-asc-tile-body { outline-offset:1px; }
+.oh-asc-group-label { margin-bottom:.4rem; }
+.oh-asc:not([data-can-drag]) .oh-asc-tile-body { cursor:pointer!important; }
+@media(prefers-reduced-motion:reduce){.oh-asc-layer,.oh-asc-tile-body{transition:none}}
+
+.oh-asc-layer-group[aria-pressed=true] { background:var(--oh-ui-active); color:var(--oh-grey-text)!important; }
+
+.oh-asc-layer-block { position:relative; }
+.oh-asc-layer-block[data-insertion]::after { content:""; position:absolute; left:3px; right:3px; height:2px; background:var(--oh-ui-accent); z-index:6; pointer-events:none; }
+.oh-asc-layer-block[data-insertion="before"]::after { top:0; }
+.oh-asc-layer-block[data-insertion="after"]::after { bottom:0; }
+.oh-asc-layer-line[data-drop-group] { outline:1px solid var(--oh-ui-accent); background:var(--oh-ui-active); }

@@ -65,3 +65,27 @@ design decisions, not a finalized responsive contract. Additional chart/delta
 widgets, drag between arbitrary tabs, narrow overrides, full RTL/a11y and
 real campaign acceptance remain open. No changes to the original simulation
 ownership or fiscal/project engines.
+
+## Creative workspace refinement (fourth milestone)
+
+The user approved the docked workspace direction and asked for a more
+Photoshop-like interaction model. Layout, Statistics and Connections are
+separate tasks. Layout owns visual widget geometry; Statistics edits metric
+definitions; Connections explains and explicitly reviews built-in sources.
+The latter never overlays the artboard or implies that equal names are proof
+of shared ownership. Built-in mode no longer previews editable custom starter
+rows; switching back can restore the previous custom draft in the current
+workspace. Technical IDs remain available under Advanced details.
+
+The Layers tree supports category and widget pointer ordering, live artboard
+preview, insertion indicators, cross-category widget moves and keyboard
+reordering. Explicit layer reorder packs only affected display categories in
+visual reading order, preserves dimensions/IDs/references, and never moves the
+underlying metric. Category order changes use the same draft and undo history;
+freeform canvas moves retain collision rejection. Fit and fixed zoom levels
+are editing-only, independent of saved player-panel width; pointer geometry
+accounts for the rendered scale. Compact editing drop spaces replace permanent
+extra rows. The metric catalog has bounded readable columns on ultrawide.
+No new simulation writer or change to native ownership/validation. All new
+catalog text translated in the 22 shipped interface packs; locale-specific
+visual acceptance remains open.

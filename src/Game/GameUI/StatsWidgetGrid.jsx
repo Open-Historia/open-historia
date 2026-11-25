@@ -25,7 +25,7 @@ export function StatsWidgetGrid({section,widgets,renderWidget,editor=false,extra
   const items=widgets.filter(w=>w.sectionKey===section.key).sort((a,b)=>a.y-b.y||a.x-b.x||a.id.localeCompare(b.id));
   const end=items.reduce((n,w)=>Math.max(n,w.y+w.h),0);
   return <div className="oh-swg-container">
-    <div className="oh-swg-grid" data-swg-section={section.key} data-editor={editor||undefined} style={editor?{"--sw-rows":Math.max(2,end+extraRows)}:undefined}>
+    <div className="oh-swg-grid" data-swg-section={section.key} data-editor={editor||undefined} style={editor?{"--sw-rows":Math.max(1,end+extraRows)}:undefined}>
       {items.map(widget=><div key={widget.id} className="oh-swg-cell" data-widget-id={widget.id} style={statsWidgetGridStyle(widget)}>{renderWidget(widget)}</div>)}
       {children}
     </div>

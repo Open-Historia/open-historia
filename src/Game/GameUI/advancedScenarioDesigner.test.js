@@ -79,3 +79,18 @@ test("authored widget canvas and National view use the same geometry and reading
  assert.match(drawer,/adoptSavedStats\(definition\)/);
  assert.match(statsCss,/\.oh-ad-main\[data-stats-workspace\]/);
 });
+
+test("creative workspace separates connections, disables misleading built-in mock editing and wires layer gestures",()=>{
+ assert.match(stats,/custom&&mode==="connections"/);
+ assert.match(stats,/custom&&mode==="layout"/);
+ assert.match(stats,/Restore built-in statistics/);
+ assert.match(stats,/onChange\(lastCustom\|\|customizeStats\(\)\)/);
+ assert.match(stats,/onSectionOrder=\{\(next,layout\)=>/);
+ assert.match(canvas,/moveCanvasLayer\(s.base,s.sections,s.id,group,id\|\|null,after\)/);
+ assert.match(canvas,/artboardLayout=layerDrag\?\.layout\?\?effective/);
+ assert.match(canvas,/s.layout!==layout\|\|s.sections!==sections/);
+ assert.match(canvas,/previous.sections===sections/);
+ assert.match(canvas,/zoom:scale/);
+ assert.match(canvas,/r.width\/grid.offsetWidth/);
+ assert.match(canvas,/prefers-reduced-motion/);
+});
