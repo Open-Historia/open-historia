@@ -11,6 +11,7 @@ export const MAX_STAT_INDICES = 12;
 export const MAX_STAT_SECTIONS = 12;
 export const MAX_STATS_PER_SECTION = 20;
 export const MAX_CUSTOM_STATS = 60;
+export const MAX_STAT_INFLUENCE_CHARS = 360;
 export const STAT_INDEX_KEY_PATTERN = /^[A-Za-z][A-Za-z0-9]{0,39}$/;
 export const STAT_KINDS = Object.freeze(["index", "number", "percentage", "currency", "composition"]);
 export const eligibleCompositionTotal=row=>Boolean(row&&!row.nativeMetric&&["number","currency"].includes(row.kind)&&!(row.minimum<0)&&!(row.maximum<0));
@@ -195,6 +196,16 @@ const normalizeBound = (value) => {
   return Number.isFinite(number) ? number : undefined;
 };
 
+// Optional scenario-authored guidance, distinct from the numeric assessment
+// description. Keep it when a card is connected, but never activate it for
+// a native binding (the card then only presents another system's value).
+const normalizeStatInfluence = value => {
+  if (value === undefined) return "";
+  if (typeof value !== "string") throw new Error("Statistic simulation influence must be text.");
+  if (value.length > MAX_STAT_INFLUENCE_CHARS) throw new Error("Statistic simulation influence exceeds its text limit.");
+  return value.trim();
+};
+
 export const normalizeStatDefinition = (item, { used = new Set(), fallbackKind = "index" } = {}) => {
   if (!item || typeof item !== "object" || Array.isArray(item)) return null;
   const label = clean(item.label ?? item.name).slice(0, 60);
@@ -207,6 +218,7 @@ export const normalizeStatDefinition = (item, { used = new Set(), fallbackKind =
   const kind = STAT_KINDS.includes(requestedKind) ? requestedKind : fallbackKind;
   // Explicit stable-ID bindings are the ONLY way a custom card may read native
   // state. A label such as "GDP" never grants native ownership.
+  const simulationInfluence = normalizeStatInfluence(item.simulationInfluence);
   const requestedNative = item.nativeMetric;
   const nativeMetric = requestedNative === undefined || requestedNative === null || requestedNative === ""
     ? null : requestedNative;
@@ -222,7 +234,7 @@ export const normalizeStatDefinition = (item, { used = new Set(), fallbackKind =
     if (nativeMetric || item.compoundGrowth !== undefined || item.minimum !== undefined || item.maximum !== undefined || item.min !== undefined || item.max !== undefined) throw new Error("Composition cannot use scalar bindings, growth or bounds.");
     return {key,label,kind,composition:normalizeCompositionDefinition(item.composition),
       icon:clean(item.icon).slice(0,8)||"\u25c6",color:validColor(item.color)?clean(item.color).toLowerCase():DEFAULT_COLOR,
-      description:clean(item.description).slice(0,360),prefix:"",suffix:"",decimals:2,compact:false};
+      description:clean(item.description).slice(0,360),...(simulationInfluence?{simulationInfluence}:{}),prefix:"",suffix:"",decimals:2,compact:false};
   }
   if(item.composition!==undefined)throw new Error("Composition definition requires the composition statistic type.");
   const decimals = clamp(Math.trunc(Number(item.decimals) || 0), 0, 4);
@@ -253,6 +265,7 @@ export const normalizeStatDefinition = (item, { used = new Set(), fallbackKind =
     icon: clean(item.icon).slice(0, 8) || "◆",
     color: validColor(item.color) ? clean(item.color).toLowerCase() : DEFAULT_COLOR,
     description: clean(item.description).slice(0, 360),
+    ...(simulationInfluence ? { simulationInfluence } : {}),
     prefix: clean(item.prefix).slice(0, 12),
     suffix: clean(item.suffix ?? item.unit).slice(0, 24),
     decimals,
@@ -390,6 +403,16 @@ export const assertCustomStatsAsset = (raw) => {
   const rows = Array.isArray(raw?.sections)
     ? raw.sections.flatMap(section => Array.isArray(section?.stats) ? section.stats : [])
     : Array.isArray(raw?.indices) ? raw.indices : Array.isArray(raw) ? raw : [];
+  const influenceRows = Array.isArray(raw) && raw.some(row => Array.isArray(row?.stats))
+    ? raw.flatMap(section => Array.isArray(section?.stats) ? section.stats : [])
+    : rows;
+  const authoredInfluences = influenceRows.filter(row => normalizeStatInfluence(row?.simulationInfluence));
+  if (authoredInfluences.length) {
+    const normalized = normalizeStatSheetDefinition(raw, { fallbackStandard: false });
+    if (normalized.sections.flatMap(section => section.stats).filter(row => row.simulationInfluence).length !== authoredInfluences.length) {
+      throw new Error("Statistic simulation influence is outside the saved Stats definition.");
+    }
+  }
   for (const metric of ["gdpGrowthMonthly", "treasuryCash"]) {
     const count = rows.filter(row => row?.nativeMetric === metric).length;
     if (!count) continue;

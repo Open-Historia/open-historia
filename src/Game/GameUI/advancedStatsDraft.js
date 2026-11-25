@@ -149,7 +149,7 @@ export function patchStatsSection(sections, key, patch) {
   return validateAdvancedStatsSections(sections.map(section => section.key === key ? { ...section, ...allowed } : section));
 }
 export function patchStatsMetric(sections, key, patch) {
-  const allowed = Object.fromEntries(Object.entries(patch).filter(([name]) => ["label","kind","nativeMetric","compoundGrowth","composition","icon","color","description","prefix","suffix","decimals","compact","minimum","maximum"].includes(name)));
+  const allowed = Object.fromEntries(Object.entries(patch).filter(([name]) => ["label","kind","nativeMetric","compoundGrowth","composition","icon","color","description","simulationInfluence","prefix","suffix","decimals","compact","minimum","maximum"].includes(name)));
   const next = sections.map(section => ({ ...section, stats: section.stats.map(row => {
     if (row.key !== key) return row;
     const candidate = { ...row, ...allowed };

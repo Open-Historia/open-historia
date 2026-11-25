@@ -163,3 +163,15 @@ test("composition mode memory is isolated by statistic and cleared on deletion o
  rememberCompositionModes(memory,value(dyn),value(patchStatsMetric(dyn,"factories",{kind:"number"})));
  assert.equal(memory.has("factories"),false);
 });
+
+test("edit and bind preserve influence as dormant metadata without changing value ownership",()=>{
+ const base=fixture();
+ const edited=patchStatsMetric(base,"factories",{description:"Factory count",simulationInfluence:"More factories attract workers"});
+ const bound=patchStatsMetric(edited,"factories",{nativeMetric:"totalPopulation"});
+ assert.equal(bound[0].stats[2].simulationInfluence,"More factories attract workers");
+ const saved=normalizeStatSheetDefinition(serializeStatSheet(advancedStatsValue(bound)));
+ assert.equal(saved.sections[0].stats[2].simulationInfluence,"More factories attract workers");
+ assert.equal(saved.sections[0].stats[2].nativeMetric,"totalPopulation");
+ const disconnected=patchStatsMetric(saved.sections,"factories",{nativeMetric:undefined});
+ assert.equal(disconnected[0].stats[2].simulationInfluence,"More factories attract workers");
+});

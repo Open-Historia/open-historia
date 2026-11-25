@@ -1,7 +1,7 @@
 /*! Open Historia - Advanced Statistics authoring workbench. */
 import ColorPicker from "../../runtime/ColorPicker.jsx";
 import React, { useEffect, useRef, useState } from "react";
-import { MAX_CUSTOM_STATS, MAX_STAT_SECTIONS, MAX_STATS_PER_SECTION, NATIONAL_NATIVE_METRICS, STAT_KINDS, addStatsWidget, MAX_COMPOSITION_CATEGORIES, COMPOSITION_NATIVE_TOTALS, eligibleCompositionTotal } from "../../runtime/statIndexDefinitions.js";
+import { MAX_CUSTOM_STATS, MAX_STAT_INFLUENCE_CHARS, MAX_STAT_SECTIONS, MAX_STATS_PER_SECTION, NATIONAL_NATIVE_METRICS, STAT_KINDS, addStatsWidget, MAX_COMPOSITION_CATEGORIES, COMPOSITION_NATIVE_TOTALS, eligibleCompositionTotal } from "../../runtime/statIndexDefinitions.js";
 import { formatCustomStatValue, formatTreasuryWidgetValue } from "./customStatFormatting.js";
 import { uiString } from "../../runtime/translator.js";
 import { editableStatsSections, advancedStatsValue, customizeStats, standardStats, moveStatsItem, stepStatsItem, addStatsSection, addStatsMetric, patchStatsSection, patchStatsMetric, removeStatsItem, suggestStatsBindings, applyStatsBindingSuggestions, addBuiltInStatsMetric, repeatedStatsConnections, addCompositionCategories, copyMetricDraft, pasteMetricDraft } from "./advancedStatsDraft.js";
@@ -113,7 +113,12 @@ const Inspector=({selected,section,row,sections,editRow,editSection,remove,step,
           <label className="oh-ads-check"><input type="checkbox" disabled={readOnly} checked={Boolean(row.compact)} onChange={e=>patch("compact",e.target.checked)}/>Compact K/M/B/T</label>
           {field(uiString("Minimum"),"minimum",{numeric:true,disabled:readOnly||native})}{field(uiString("Maximum"),"maximum",{numeric:true,disabled:readOnly||native})}
         </div></>}
-        {field((native?uiString("Description"):uiString("Instructions for the AI")),"description",{multiline:true,maxLength:360})}
+        <div className="oh-ads-subhead">{uiString("Instructions for the AI")}</div>
+        {field(native?uiString("Description"):uiString("How is this statistic determined?"),"description",{multiline:true,maxLength:360})}
+        {(!native||row.simulationInfluence)&&<>
+          {field(uiString("What does this statistic affect?"),"simulationInfluence",{multiline:true,maxLength:MAX_STAT_INFLUENCE_CHARS,disabled:readOnly||native})}
+          <p className="oh-ads-help">{native?uiString("Inactive while connected to a game statistic."):uiString("AI guidance only; not an automatic modifier.")}</p>
+        </>}
       </>}
       <details className="oh-ads-key"><summary>Advanced details</summary><span>Stable key</span><code data-no-translate>{(row||section).key}</code></details>
       {!readOnly&&<div className="oh-ads-inspector-actions">

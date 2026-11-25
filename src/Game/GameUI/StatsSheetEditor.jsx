@@ -3,6 +3,7 @@ import ColorPicker from "../../runtime/ColorPicker.jsx";
 import React, { useMemo, useRef, useState } from "react";
 import {
   MAX_CUSTOM_STATS,
+  MAX_STAT_INFLUENCE_CHARS,
   NATIONAL_NATIVE_METRICS,
   MAX_STAT_SECTIONS,
   MAX_STATS_PER_SECTION,
@@ -12,6 +13,7 @@ import {
   normalizeStatSheetDefinition,
   toStatIndexKey,
 } from "../../runtime/statIndexDefinitions.js";
+import { uiString } from "../../runtime/translator.js";
 import { useTouchPrimary } from "../../runtime/mobileUi.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 
@@ -313,9 +315,14 @@ const StatEditor = ({ stat, allStats, onPatch }) => (
     )}
 
     <div style={{ gridColumn: "1 / -1" }}>
-      <label style={labelStyle}>What it tracks / AI guidance</label>
+      <label style={labelStyle}>{stat.nativeMetric?uiString("Description"):uiString("How is this statistic determined?")}</label>
       <textarea value={stat.description || ""} maxLength={360} rows={2} onChange={(event) => onPatch({ description: event.target.value })} placeholder="Explain what this value means in this scenario and what kinds of events should move it." style={{ ...inputStyle, resize: "vertical" }} />
     </div>
+    {(!stat.nativeMetric||stat.simulationInfluence)&&<div style={{ gridColumn: "1 / -1" }}>
+      <label style={labelStyle}>{uiString("What does this statistic affect?")}</label>
+      <textarea value={stat.simulationInfluence || ""} disabled={Boolean(stat.nativeMetric)} maxLength={MAX_STAT_INFLUENCE_CHARS} rows={3} onChange={event=>onPatch({simulationInfluence:event.target.value})} style={{...inputStyle,resize:"vertical"}}/>
+      <small>{stat.nativeMetric?uiString("Inactive while connected to a game statistic."):uiString("AI guidance only; not an automatic modifier.")}</small>
+    </div>}
     <div style={{ color: "rgba(255,255,255,0.3)", fontSize: "0.6rem", gridColumn: "1 / -1", minWidth: 0, overflowWrap: "anywhere" }}>
       Machine key: <code>{stat.key}</code>{stat.isNew ? " · follows the name until the scenario is saved, then freezes" : " · frozen so renaming does not break campaign history"}
     </div>

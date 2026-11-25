@@ -47,6 +47,7 @@ import { STATS_REFRESH_EVIDENCE_MOST, compactStatSheet, describeStatsRefreshEvid
 import { MILITARY_BATCH_MOST, militaryRatingRequest, militaryTargets, nextRatingBatch, ratedFigures, ratedScaleOf, readMilitaryRatings, waitForRating, wantsRating } from "./militaryRating.js";
 import { peopleFor } from "../../runtime/militaryPower.js";
 import { populationFigureOf } from "../../runtime/populationFigure.js";
+import { buildCustomStatInfluenceContext } from "./customStatInfluence.js";
 import { buildCustomStatsAssessment, customNativeAssessmentContinuity, describeCustomStatsAssessment, describeCustomMetricEvidence, readCustomStatsAssessment, decodeFixedCompositionTransport, decodeTaskFixedCompositions } from "./customStatsAssessment.js";
 import { applySharedStatSheetToWorld, completeSharedStatSheetOf, readSharedStatSheet } from "./sharedStatSheetAuthority.js";
 import { sharedStatSheetClaim, sharedStatSheetEvidenceDigest } from "../../runtime/sharedStatSheetClaim.js";
@@ -11923,6 +11924,12 @@ const runWorldBreadthRepair = async ({
     selectedStorylines: [],
     maxActors: 8,
   });
+  const statInfluenceContext = buildCustomStatInfluenceContext({
+    definition: await loadStatSheetDefinition(),
+    world: bundle?.world,
+    actors: [playerPolity, ...actorNames],
+    date: originDate,
+  });
   const recentHistory = compactBreadthRepairHistory(bundle) || "No recent canonical events are available.";
   const currentStorylineTitles = normalizeArray(bundle?.world?.storylines)
     .filter((storyline) => normalizeString(storyline?.status).toLowerCase() !== "resolved")
@@ -11998,6 +12005,7 @@ const runWorldBreadthRepair = async ({
     "",
     "QUIET-SLOT ACTOR DOSSIERS:",
     dossiers.join("\n\n") || "No actor-specific dossiers were required.",
+    ...(statInfluenceContext ? ["", statInfluenceContext] : []),
     "",
     "RECENT CANONICAL EVENTS — use only to avoid repetition and respect branch state:",
     recentHistory,
@@ -18215,6 +18223,13 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
         playerPolity: normalizeString(bundle.game?.country),
         people: humanCountriesOf(bundle.game),
       });
+      const influencePeople = politicalCapsulePeople(normalizeString(bundle.game?.country), humanCountriesOf(bundle.game));
+      const statInfluenceContext = buildCustomStatInfluenceContext({
+        definition: await loadStatSheetDefinition(),
+        world: bundle.world,
+        actors: collectWorldInitiativePoliticalActors(worldInitiative.analysis, influencePeople, politicalCapsuleBound(influencePeople)),
+        date: originDate,
+      });
       // What the player has going on across THIS segment's window, and the
       // block that tells the simulator about it (playerFocus.js). Written with
       // the code-appended directives, where an author's guidance cannot reach it.
@@ -18368,7 +18383,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
         // silence, not elapsed time, so a long segment is never mistaken for a
         // stalled one (and a segmented jump gets that window per segment, since it
         // is per request). Cancel works either way.
-        userMessage: [lastTurnReceipt, gmChangeNarration, politicalDecisionContext,
+        userMessage: [lastTurnReceipt, gmChangeNarration, politicalDecisionContext, statInfluenceContext,
           // What failed for the player, on a retry from a turn held on it
           // (playerTurnFailures.js): the whole skip again, or only those events.
           normalizeString(context.retryDirective),
