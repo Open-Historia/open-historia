@@ -11,7 +11,9 @@ test("timeline final-attempt Political World repair is wired through the bounded
   assert.match(source, /taskKey: "politicalClaimRepair"/);
   assert.match(source, /tool: POLITICAL_CLAIM_REPAIR_TOOL/);
   assert.match(source, /requests\?\.budget && !requests\.budget\.take\("repair"\)/);
-  assert.match(source, /Number\(attempt\) >= 2 && politicalClaimContext\.mode === "structured"/);
+  assert.match(source, /politicalClaimRepair: finalAttempt && Number\(attempt\) >= 2/);
+  assert.match(source, /politicalClaimContext\?\.mode === "structured" \|\| politicalFailure\?\.issue\?\.kind === "founding-government"/);
+  assert.match(source, /if \(incompleteFounding\) throw politicalClaimRepairHoldError\(incompleteFounding\.message\)/);
   assert.match(source, /politicalClaimRepair: finalAttempt/);
   assert.match(source, /politicalImpactCompletenessFailure\(candidate, \{ world, claimContext: politicalClaimContext \}\)/);
 });

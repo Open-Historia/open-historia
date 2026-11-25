@@ -23,7 +23,7 @@ test("world-change validation enforces Political World structural completeness t
   );
   assert.match(
     gameplay,
-    /if \(politicalCompletenessError && typeof politicalClaimRepair === "function"\)[\s\S]*?await politicalClaimRepair\([\s\S]*?politicalFailure = politicalImpactCompletenessFailure\(candidate, \{ world, claimContext: politicalClaimContext \}\)[\s\S]*?if \(politicalCompletenessError\) return politicalCompletenessError;/,
+    /if \(politicalCompletenessError && typeof politicalClaimRepair === "function"[\s\S]*?await politicalClaimRepair\([\s\S]*?politicalFailure = politicalImpactCompletenessFailure\(candidate, \{ world, claimContext: politicalClaimContext \}\)[\s\S]*?if \(politicalCompletenessError\) \{[\s\S]*?throw politicalClaimRepairHoldError\(politicalCompletenessError\);[\s\S]*?return politicalCompletenessError;/,
   );
   // A rename is a polityChanges op; an English regex over the prose no longer
   // refuses the answer for narrating one.

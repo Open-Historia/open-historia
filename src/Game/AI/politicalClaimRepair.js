@@ -24,6 +24,7 @@ import {
 import { buildPoliticalDecisionContext } from "./politicalDecisionContext.js";
 import {
   politicalCompletenessRowsForEvent,
+  politicalImpactCompletenessIssues,
   validatePoliticalImpactCompleteness,
 } from "./politicalImpactCompleteness.js";
 
@@ -121,21 +122,32 @@ export const POLITICAL_CLAIM_REPAIR_TOOL = Object.freeze({
   },
 });
 
-const targetRowsForEvent = (claimContext, event) => politicalCompletenessRowsForEvent(claimContext, event)
-  .map((row) => ({
-    polityKey: clean(row?.polityKey),
-    effects: [...new Set(list(row?.effects).map((effect) => lower(effect)).filter(Boolean))],
-  }))
-  .filter((row) => row.polityKey && row.effects.length);
+const targetRowsForEvent = (claimContext, event, foundingPolities = []) => {
+  const rows = claimContext?.mode === "structured" ? politicalCompletenessRowsForEvent(claimContext, event) : [];
+  const merged = new Map();
+  for (const row of [...rows, ...foundingPolities.map(polityKey => ({ polityKey, effects: ["government"] }))]) {
+    const polityKey = clean(row?.polityKey);
+    const effects = list(row?.effects).map(lower).filter(Boolean);
+    if (!polityKey || !effects.length) continue;
+    const prior = merged.get(lower(polityKey));
+    merged.set(lower(polityKey), { polityKey: prior?.polityKey || polityKey, effects: [...new Set([...(prior?.effects || []), ...effects])] });
+  }
+  return [...merged.values()];
+};
 
-export const collectPoliticalClaimRepairTargets = (candidate, claimContext, { eventNumbers = null } = {}) => {
-  if (claimContext?.mode !== "structured") return [];
+export const collectPoliticalClaimRepairTargets = (candidate, claimContext, { eventNumbers = null, world = null } = {}) => {
   const selected = Array.isArray(eventNumbers) && eventNumbers.length
     ? new Set(eventNumbers.map((value) => Number(value)).filter(Number.isSafeInteger))
     : null;
+  // Native founding repair targets come from the same sequential validation
+  // walk, not a comparison of every event against the pre-turn snapshot.
+  // Earlier events may already have established the recipient's authority.
+  const foundingByIndex = new Map(world ? politicalImpactCompletenessIssues(candidate, { world, claimContext })
+    .filter(issue => issue.kind === "founding-government")
+    .map(issue => [issue.index, issue.foundingPolities]) : []);
   return list(candidate?.events).map((event, index) => {
     if (selected && !selected.has(index + 1)) return null;
-    const claims = targetRowsForEvent(claimContext, event);
+    const claims = targetRowsForEvent(claimContext, event, foundingByIndex.get(index) || []);
     if (!claims.length) return null;
     return {
       eventNumber: index + 1,
@@ -230,6 +242,7 @@ export const buildPoliticalClaimRepairRequest = ({ candidate, world, claimContex
     .filter(Boolean);
   const targets = collectPoliticalClaimRepairTargets(candidate, claimContext, {
     eventNumbers: remainingEventNumbers,
+    world,
   }).slice(0, 12);
   if (!targets.length) return { targets: [], systemPrompt: "", userMessage: "" };
 

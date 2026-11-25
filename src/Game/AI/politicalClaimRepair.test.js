@@ -538,3 +538,44 @@ test("repair cannot overwrite a structural political decision already encoded by
   assert.match(outcome.error, /overwrite an already-valid set-government decision/i);
   assert.deepEqual(transition.impacts.politicalActorOps, original);
 });
+
+test("native founding government obligation is repairable even without a model claim ledger", () => {
+  const polity = "Republic of New Coast";
+  const world = latviaWorld();
+  const founded = event("Provisional council takes legal sovereignty", "The council becomes the governing authority.");
+  founded.impacts.polityChanges = [{ operation: "create", code: polity }];
+  founded.impacts.regionTransfers = [{ regionId: "42", fromCode: "Latvia", toCode: polity, basis: "independence" }];
+  const candidate = { events: [founded] };
+  const claimContext = preparePoliticalClaimContext(candidate);
+  const failure = politicalImpactCompletenessFailure(candidate, { world, claimContext });
+  assert.equal(failure.issue.kind, "founding-government");
+  const request = buildPoliticalClaimRepairRequest({ candidate, world, claimContext, validationFailure: failure });
+  assert.deepEqual(request.targets.map(t => t.allowedPolities), [[polity]]);
+  const bad = applyPoliticalClaimRepairResponse({ candidate, world, claimContext, targets: request.targets, payload: {
+    eventRepairs: [{ eventNumber: 1, politicalActorOps: [packed("set-government", polity, { patch: { status: "provisional" } })], reason: "Status alone" }], summary: "",
+  } });
+  assert.equal(bad.applied, false);
+  assert.deepEqual(founded.impacts.politicalActorOps, []);
+  const good = applyPoliticalClaimRepairResponse({ candidate, world, claimContext, targets: request.targets, payload: {
+    eventRepairs: [{ eventNumber: 1, politicalActorOps: [packed("set-government", polity, { patch: { form: "Provisional Council", rulingPartyIds: [] } })], reason: "Record established council" }], summary: "",
+  } });
+  assert.equal(good.applied, true);
+  assert.equal(validatePoliticalImpactCompleteness(candidate, { world, claimContext }), "");
+  assert.equal(getPoliticalProfile(world, polity), null);
+});
+
+test("native founding repair scope follows earlier government operations and includes every missing recipient", () => {
+  const world = latviaWorld();
+  const already = "First Council";
+  const second = "Second Council";
+  const third = "Third Council";
+  const established = event("First council governs", "The council assumes office.");
+  established.impacts.politicalActorOps = [packed("set-government", already, { patch: { form: "Council" } })];
+  const transfer = event("Three territories acquire independence", "The administrations are established.");
+  transfer.impacts.polityChanges = [already, second, third].map(code => ({ operation: "create", code }));
+  transfer.impacts.regionTransfers = [already, second, third].map((toCode, index) => ({ regionId: String(index + 1), fromCode: "Latvia", toCode, basis: "independence" }));
+  const candidate = { events: [established, transfer] };
+  const claimContext = preparePoliticalClaimContext(candidate);
+  const targets = collectPoliticalClaimRepairTargets(candidate, claimContext, { world });
+  assert.deepEqual(targets.map(t => [t.eventNumber, t.allowedPolities]), [[2, [second, third]]]);
+});

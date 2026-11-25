@@ -8068,7 +8068,8 @@ export const validateGeneratedWorldChanges = async (candidate, world, {
   // state authority.
   let politicalFailure = politicalImpactCompletenessFailure(candidate, { world, claimContext: politicalClaimContext });
   let politicalCompletenessError = politicalFailure?.issue?.message || "";
-  if (politicalCompletenessError && typeof politicalClaimRepair === "function") {
+  if (politicalCompletenessError && typeof politicalClaimRepair === "function"
+    && (politicalClaimContext?.mode === "structured" || politicalFailure?.issue?.kind === "founding-government")) {
     await politicalClaimRepair({
       candidate,
       world,
@@ -8080,7 +8081,10 @@ export const validateGeneratedWorldChanges = async (candidate, world, {
     politicalCompletenessError = politicalFailure?.issue?.message || "";
     // The repair completes the outcome or holds the turn (it throws), so a fault
     // still found here is one it reported as repaired: that answer is not taken.
-    if (politicalCompletenessError) return politicalCompletenessError;
+    if (politicalCompletenessError) {
+      if (politicalFailure?.issue?.kind === "founding-government") throw politicalClaimRepairHoldError(politicalCompletenessError);
+      return politicalCompletenessError;
+    }
   }
   // Strict like every rule here: the retry is told the exact event. On salvage
   // (the final attempt, or the first while requests are being saved) the answer
@@ -8092,6 +8096,11 @@ export const validateGeneratedWorldChanges = async (candidate, world, {
   // with, and only when the check above found one: the list is a second walk.
   const politicalIssues = politicalCompletenessError ? politicalImpactCompletenessIssues(candidate, { world }) : [];
   if (politicalIssues.length && strict) return politicalIssues[0].message;
+  // A legal territorial founding without any governing authority is not a
+  // narrative-only blemish: committing the map would create an incomplete
+  // canonical polity. On salvage, hold instead of falling back or filing it.
+  const incompleteFounding = politicalIssues.find(issue => issue.kind === "founding-government");
+  if (incompleteFounding) throw politicalClaimRepairHoldError(incompleteFounding.message);
   for (const issue of politicalIssues) {
     noteReceipt(
       receipt,
@@ -18560,7 +18569,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
             players: humanCountriesOf(bundle.game),
             loadProjectStatDefinition: loadStatSheetDefinition,
             politicalClaimContext,
-            politicalClaimRepair: finalAttempt && Number(attempt) >= 2 && politicalClaimContext.mode === "structured"
+            politicalClaimRepair: finalAttempt && Number(attempt) >= 2
               ? async ({ candidate: repairCandidate, world: repairWorld, claimContext, validationError, validationFailure }) => {
                   const outcome = await repairGeneratedPoliticalClaims({
                     candidate: repairCandidate,

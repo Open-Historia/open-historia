@@ -548,3 +548,55 @@ test("every issue and the first failure come from one walk, on the claims the ca
   assert.deepEqual(politicalImpactCompletenessIssues(candidate), []);
   assert.equal(politicalImpactCompletenessFailure({ events: [debate] }), null);
 });
+
+const newPolity = "Republic of New Coast";
+const founding = (territory, ops = []) => ({
+  title: "A new polity",
+  impacts: {
+    polityChanges: [{ operation: "create", code: newPolity }],
+    politicalActorOps: ops,
+    ...territory,
+  },
+});
+const sovereignTransfer = { regionId: "42", fromCode: "Old Coast", toCode: newPolity, basis: "independence" };
+const emptyWorld = () => ({ polityOverrides: {}, politicalActors: normalizePoliticalActors({}) });
+test("territorial founding cannot bypass government completeness by omitting claims", () => {
+  const transfer = founding({ regionTransfers: [sovereignTransfer] });
+  const world = emptyWorld();
+  assert.equal(issueOf(transfer, { world })?.kind, "founding-government");
+  assert.equal(issueOf(transfer, { world, claims: "" })?.kind, "founding-government");
+  assert.equal(issueOf(transfer, { world, claims: "malformed" })?.kind, "founding-government");
+  transfer.impacts.politicalActorOps = [opFor(newPolity, "set-government", { patch: { status: "provisional", ideology: "nationalist" } })];
+  assert.equal(issueOf(transfer, { world })?.kind, "founding-government");
+  transfer.impacts.politicalActorOps = [opFor(newPolity, "set-government", { patch: { form: "Provisional Council", rulingPartyIds: [] } })];
+  assert.equal(issueOf(transfer, { world }), null);
+  assert.deepEqual(world, emptyWorld(), "validation must not mutate canonical world");
+});
+test("claimants and ordinary military control do not establish national governments", () => {
+  const world = emptyWorld();
+  assert.equal(issueOf(founding({ regionClaims: [{ regionId: "42", claimantCode: newPolity }] }), { world }), null);
+  assert.equal(issueOf(founding({ regionControlOps: [{ op: "contest", regionId: "42", fromCode: "Old Coast", actorCode: newPolity }] }), { world }), null);
+  assert.equal(issueOf(founding({ regionControlOps: [{ ...sovereignTransfer, op: "control", basis: "occupation" }] }), { world }), null);
+  assert.equal(issueOf(founding({ regionTransfers: [{ ...sovereignTransfer, basis: "claim" }] }), { world }), null);
+  assert.equal(issueOf(founding({ regionTransfers: [{ ...sovereignTransfer, fromCode: newPolity }] }), { world }), null);
+});
+test("independence control establishes authority for an existing claimant, not every old territory transfer", () => {
+  const world = { ...emptyWorld(), polityOverrides: { [newPolity]: { code: newPolity } } };
+  const control = event("Independent authority assumes control");
+  control.impacts.regionControlOps = [{ ...sovereignTransfer, op: "control" }];
+  assert.equal(issueOf(control, { world })?.kind, "founding-government");
+  const regular = event("Ordinary territorial settlement");
+  regular.impacts.regionTransfers = [{ ...sovereignTransfer, basis: "treaty" }];
+  assert.equal(issueOf(regular, { world }), null);
+  const first = event("Council formed", "", [opFor(newPolity, "set-government", { patch: { form: "Council" } })]);
+  assert.equal(issueOf([first, control], { world }), null);
+});
+
+test("a newly created legal recipient requires authority even without independence basis", () => {
+  for (const basis of [undefined, "treaty"]) {
+    const transfer = founding({ regionTransfers: [{ ...sovereignTransfer, basis }] });
+    assert.equal(issueOf(transfer, { world: emptyWorld() })?.kind, "founding-government");
+    const known = { ...emptyWorld(), polityOverrides: { [newPolity]: { code: newPolity } } };
+    assert.equal(issueOf(transfer, { world: known }), null);
+  }
+});

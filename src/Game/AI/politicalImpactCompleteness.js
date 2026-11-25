@@ -1,11 +1,13 @@
 import { getPoliticalProfile, isParliamentarySystem } from "../../runtime/politicalActors.js";
 import { applyPoliticalActorOperation } from "../../runtime/politicalActorOps.js";
+import { isUnknownPolity } from "../../runtime/polityFounding.js";
+import { basisMovesTheMap, normalizeTerritoryBasis } from "../../runtime/territoryBasis.js";
 import { scriptedImpactsOf } from "./scriptedEventImpacts.js";
 
 // Whether a timeline event that changes a polity's government, leader, parties,
 // coalition or system carries the Political World ops that make the change.
 // What an event changes is read from structure only: the answer's
-// politicalClaims ledger, the event's own politicalActorOps, and a scripted
+// politicalClaims ledger, the event's own politicalActorOps, resolved territorial founding, and a scripted
 // beat's authored impacts. The event's words are never read. They were, by
 // English regexes for elections, cabinets, coups and renames, which misfired on
 // ordinary English ("a new rail link inaugurated") and never fired in any other
@@ -335,13 +337,48 @@ const authoredPoliticalRows = (impacts) => mergeClaimRows(list(impacts?.polityCh
     ],
   })));
 
+// A polity can be registered by a mere claim or contest. That does not
+// establish a government. Legal territory received by a genuinely new polity,
+// or actual control explicitly based on independence, does establish a
+// governing authority. The native territory resolver has already removed
+// refused transfers and supplied canonical receiver names in the live path.
+// Do not infer a government, leader, party system or strategy from prose.
+const hasGoverningAuthority = (actor) => {
+  const government = actor?.government;
+  return Boolean(clean(government?.form) || government?.headOfState
+    || government?.headOfGovernment || governmentHasGoverningForce(actor));
+};
+
+export const territorialFoundingClaimRows = (event, world) => {
+  if (!world) return [];
+  const created = new Set(polityChanges(event)
+    .filter(change => clean(change.operation).toLowerCase() === "create" && isUnknownPolity(world, clean(change.code)))
+    .map(change => clean(change.code).toLowerCase()));
+  const recipients = [
+    ...list(event?.impacts?.regionTransfers).filter(transfer => basisMovesTheMap(transfer?.basis)),
+    ...list(event?.impacts?.regionControlOps).filter(control =>
+      control?.op === "control" && normalizeTerritoryBasis(control?.basis) === "independence"),
+  ];
+  const keys = new Map();
+  for (const entry of recipients) {
+    const polityKey = clean(entry?.toCode);
+    const key = polityKey.toLowerCase();
+    if (!polityKey || !clean(entry?.regionId) || key === clean(entry?.fromCode).toLowerCase()) continue;
+    if (!created.has(key) && normalizeTerritoryBasis(entry?.basis) !== "independence") continue;
+    if (hasGoverningAuthority(getPoliticalProfile(world, polityKey))) continue;
+    keys.set(key, polityKey);
+  }
+  return [...keys.values()].map(polityKey => ({ polityKey, effects: ["government"] }));
+};
+
 // The rows that actually drive completeness for one event: the answer's claims
 // for it (when it gave a ledger), the families its own ops belong to, and the
 // changes a scripted beat's authored impacts make through it. Exported for the
 // bounded Political World repair pass, so it uses the validator's exact scope
 // instead of reparsing error prose or inventing a second effect classifier.
-export const politicalCompletenessRowsForEvent = (claimContext, event) => mergeClaimRows(
+export const politicalCompletenessRowsForEvent = (claimContext, event, world = null) => mergeClaimRows(
   declaredPoliticalClaimRows(claimContext, event),
+  territorialFoundingClaimRows(event, world),
   operationDerivedClaimRows(event),
   event && typeof event === "object" ? event[SCRIPTED_CLAIM_ROWS] : null,
 );
@@ -639,15 +676,23 @@ const politicalImpactCompletenessFailures = (candidate, { world = null, claimCon
   const events = list(candidate?.events);
   for (let eventIndex = 0; eventIndex < events.length; eventIndex += 1) {
     const event = events[eventIndex];
-    const claimRows = politicalCompletenessRowsForEvent(claims, event);
-    const issue = politicalImpactCompletenessIssue(event, { world: validationWorld, claimRows });
+    const claimRows = politicalCompletenessRowsForEvent(claims, event, validationWorld);
+    const founding = territorialFoundingClaimRows(event, validationWorld);
+    const after = worldAfterPoliticalOps(validationWorld, event);
+    const missingAuthorities = founding.filter(row => !hasGoverningAuthority(getPoliticalProfile(after, row.polityKey)));
+    const issue = missingAuthorities.length ? {
+      kind: "founding-government",
+      foundingPolities: missingAuthorities.map(row => row.polityKey),
+      expected: ["meaningful governing authority"],
+      message: `Territorial founding event "${clean(event.title) || "untitled"}" establishes ${missingAuthorities.map(row => row.polityKey).join(", ")} as a governing polity, but its Political Actor operations do not establish a governing authority. Record the established authority through set-government (a provisional council or other non-party government is valid), or canonical governing membership/officeholders where actually supported. Do not invent parties or officeholders merely to fill fields.`,
+    } : politicalImpactCompletenessIssue(event, { world: validationWorld, claimRows });
     if (issue) {
       failures.push({ event, eventIndex, claimRows, issue });
       if (firstOnly) break;
     }
     // An offending event is kept as written on salvage, so the operations it
     // does carry still reach the world the later events are checked against.
-    validationWorld = worldAfterPoliticalOps(validationWorld, event);
+    validationWorld = after;
   }
   return failures;
 };

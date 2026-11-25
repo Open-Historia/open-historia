@@ -369,3 +369,13 @@ test("stock and sparse campaign jump prompts agree with event-local puppet trans
     }
   }
 });
+
+test("stock founding guidance distinguishes government from mere claimants", () => {
+  const pack = gameplayPrompts.normalizePromptPack({ promptModel: PROMPT_MODEL_VERSION, guidance: {} });
+  for (const key of ["jumpForward", "autoJumpForward"]) {
+    assert.match(pack.tasks[key], /record its governing authority on that event with politicalActorOps/);
+    assert.match(pack.tasks[key], /Claims, contests and ordinary occupation alone do not establish a national government/);
+    assert.doesNotMatch(pack.tasks[key], /set its government, its leader and its strategy/);
+  }
+  assert.match(gameplayPrompts.NATIVE_GAME_MASTER_PROMPT, /actual independence control needs its established governing authority in politicalActorOps/);
+});
