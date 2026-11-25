@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { normalizeStatSheetDefinition, serializeStatSheet, defaultStatsLayout, addStatsWidget } from "../../runtime/statIndexDefinitions.js";
-import { advancedStatsValue, moveStatsItem, stepStatsItem, addStatsSection, addStatsMetric, patchStatsMetric, patchStatsSection, removeStatsItem, statsDraftSaveIssue, suggestStatsBindings, applyStatsBindingSuggestions } from "./advancedStatsDraft.js";
+import { advancedStatsValue, moveStatsItem, stepStatsItem, addStatsSection, addStatsMetric, patchStatsMetric, patchStatsSection, removeStatsItem, statsDraftSaveIssue, suggestStatsBindings, applyStatsBindingSuggestions, addCompositionCategories, rememberCompositionModes, compositionModeDraft } from "./advancedStatsDraft.js";
 const fixture = () => normalizeStatSheetDefinition({sections:[
  {key:"economy",label:"Economy",stats:[
   {key:"gdp",label:"GDP",kind:"currency",nativeMetric:"gdp"},
@@ -99,4 +99,67 @@ test("metric edits retain authored layout while explicitly deleting a source rem
  assert.ok(next.layout.widgets.every(w=>w.metricKey!=="gdp"));
  assert.deepEqual(serializeStatSheet(next).layout,next.layout);
  assert.match(statsDraftSaveIssue({...next,layout}),/unknown metric/);
+});
+
+test("scenario draft statistic types can transition into and out of composition without changing identity or layout geometry",()=>{
+ const base=fixture(),layout=defaultStatsLayout(base);
+ const prior=layout.widgets.find(w=>w.metricKey==="factories");
+ const comp=patchStatsMetric(base,"factories",{kind:"composition"});
+ const row=comp[0].stats.find(r=>r.key==="factories");
+ assert.equal(row.kind,"composition");assert.equal(row.composition.categories.length,2);
+ const next=advancedStatsValue(comp,layout).layout.widgets.find(w=>w.metricKey==="factories");
+ assert.deepEqual(next,{...prior,appearance:"donut"});
+ const number=patchStatsMetric(comp,"factories",{kind:"number"});
+ assert.equal(number[0].stats.find(r=>r.key==="factories").composition,undefined);
+ assert.deepEqual(advancedStatsValue(number,{...layout,widgets:layout.widgets.map(w=>w.metricKey==="factories"?next:w)}).layout.widgets.find(w=>w.metricKey==="factories"),{...prior,appearance:"number"});
+ assert.throws(()=>patchStatsMetric(base,"cash",{kind:"composition"}),/Disconnect/);
+ assert.throws(()=>patchStatsMetric(comp,"factories",{composition:{...row.composition,totalStatKey:"people"}}),/denominator/i);
+});
+
+test("composition mode round trips retain authored category IDs, labels, colours, limit and current denominator",()=>{
+ const base=fixture(),comp=patchStatsMetric(base,"factories",{kind:"composition"});
+ const get=sections=>sections.flatMap(s=>s.stats).find(r=>r.key==="factories").composition;
+ const categories=addCompositionCategories({categories:[]},["Coal","Gas","Nuclear","Wind","Solar"]).categories;
+ categories[3]={...categories[3],color:"#123abc"};
+ const fixed=patchStatsMetric(comp,"factories",{composition:{categories,totalMetric:"gdp"}});
+ const memory=new Map(),value=sections=>advancedStatsValue(sections);
+ const switchTo=(sections,mode)=>{
+   const next=patchStatsMetric(sections,"factories",{composition:compositionModeDraft(get(sections),mode,memory.get("factories"))});
+   rememberCompositionModes(memory,value(sections),value(next));
+   return next;
+ };
+ const dynamic=switchTo(fixed,"dynamic");
+ assert.deepEqual(get(dynamic),{mode:"dynamic",maxCategories:5,totalMetric:"gdp"});
+ const edited=patchStatsMetric(dynamic,"factories",{composition:{mode:"dynamic",maxCategories:11,totalMetric:"totalPopulation"}});
+ const restored=switchTo(edited,"fixed");
+ assert.deepEqual(get(restored),{categories,totalMetric:"totalPopulation"});
+ assert.notEqual(get(restored).categories,categories);
+ const again=switchTo(restored,"dynamic");
+ assert.deepEqual(get(again),{mode:"dynamic",maxCategories:11,totalMetric:"totalPopulation"});
+ const saved=normalizeStatSheetDefinition(serializeStatSheet(value(again)));
+ assert.deepEqual(get(saved.sections),get(again));
+ assert.ok(!JSON.stringify(saved).includes(categories[0].key));
+});
+test("composition mode memory is isolated by statistic and cleared on deletion or type replacement",()=>{
+ const base=fixture();
+ const comp=patchStatsMetric(base,"factories",{kind:"composition"});
+ const get=sections=>sections.flatMap(s=>s.stats).find(r=>r.key==="factories").composition;
+ const memory=new Map(),value=sections=>advancedStatsValue(sections);
+ const dyn=patchStatsMetric(comp,"factories",{composition:compositionModeDraft(get(comp),"dynamic")});
+ rememberCompositionModes(memory,value(comp),value(dyn));
+ assert.deepEqual(memory.get("factories").categories,get(comp).categories);
+ assert.equal(memory.get("gdp"),undefined);
+ // Undo/redo traverse the same accepted draft transition.
+ rememberCompositionModes(memory,value(dyn),value(comp));
+ assert.equal(memory.get("factories").maxCategories,5);
+ rememberCompositionModes(memory,value(comp),value(dyn));
+ const removed=removeStatsItem(dyn,{type:"metric",key:"factories"});
+ rememberCompositionModes(memory,value(dyn),value(removed));
+ assert.equal(memory.has("factories"),false);
+ const added=addStatsMetric(removed,"economy","Factories","composition");
+ assert.equal(added.key,"factories");
+ assert.notDeepEqual(get(added.sections).categories,get(comp).categories);
+ rememberCompositionModes(memory,value(comp),value(dyn));
+ rememberCompositionModes(memory,value(dyn),value(patchStatsMetric(dyn,"factories",{kind:"number"})));
+ assert.equal(memory.has("factories"),false);
 });

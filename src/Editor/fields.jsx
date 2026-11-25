@@ -3,6 +3,7 @@
  * Copyright (c) 2026 Nicholas Krol - AGPL-3.0-or-later (see LICENSE).
  */
 
+import ColorPicker from "../runtime/ColorPicker.jsx";
 import { useEffect, useId, useRef, useState } from "react";
 
 // Small form-field building blocks + color helpers for the editor panels.
@@ -54,10 +55,9 @@ export const TextField = ({ value, onChange, placeholder, width, list }) => (
 );
 
 export const ColorField = ({ value, onChange }) => (
-  <input
-    type="color"
+  <ColorPicker
     value={rgbToHex(value)}
-    onChange={(e) => onChange(hexToRgb(e.target.value))}
+    onChange={nextColor => onChange(hexToRgb(nextColor))}
     style={{
       width: 40,
       height: 26,

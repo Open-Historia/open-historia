@@ -72,8 +72,8 @@ export const treasuryOpeningAssessmentRequest = capture => {
       STATS_CORE_DOCTRINE,
       "Estimate unrestricted liquid government cash as of the supplied date and ordinary recurring revenue/expenditure per 30 game days. All amounts are exact decimal strings of constant 2026 USD cents. Do not derive a cash stock from GDP, debt or a budget ratio. GDP is an annual output flow, not government cash.",
       "The scenario author's starting briefing is pre-start canon. No briefing does not prove that real-world history is canonical. Prefer evidence of actual government accounts and fiscal arrangements consistent with this timeline. Do not treat central-bank reserves, sovereign wealth, private assets, credit limits or restricted loans as unrestricted cash. Ordinary expenditure excludes separately booked Project payments and loan service. Never count their costs twice.",
-      "If evidence is limited, clearly distinguish estimates from facts, identify the basis and uncertainty. Do not claim audited or sourced exact amounts when only an approximation is possible. If no defensible estimate is possible, return status insufficient and a reason, with no estimate field. Never use zero as a missing-value fallback.",
-      "Return status estimate, reason, and estimate with liquidCashMinor, monthlyCashFlows {revenueMinor, ordinaryExpenditureMinor}, basis, uncertainty and sourceIds. Cite only the exact supplied event IDs, or [] if none support the estimate. No owner, date, ledger, Stats patch or extra fields.",
+      "This draft establishes an unresolved simulation baseline, not an audited historical reconstruction or a Stats patch. A recorded cash ledger or a dated event with exact fiscal figures is not a prerequisite. When direct accounts are absent, use defensible era- and polity-appropriate fiscal knowledge consistent with the shared-history frontier and explicit assumptions about ordinary receipts, expenditures and the unrestricted operating liquidity buffer. Estimate the cash stock independently of annual GDP, debt and budget ratios; a plausible operating buffer is a modeling assumption, not an observed balance. State the assumptions and uncertainty plainly; cite [] when no supplied event supports the estimate. Prefer a usable uncertain proposal for player review when defensible, not a refusal merely because exact accounts are unavailable. Do not claim audited or sourced exact amounts. If even a defensible model estimate is impossible, return status insufficient and a reason, with no estimate field. Never use zero as a missing-value fallback.",
+      "Return status estimate, reason, and estimate with liquidCashMinor, monthlyCashFlows {revenueMinor, ordinaryExpenditureMinor}, basis, uncertainty and sourceIds. Cite only the exact supplied event IDs, or [] if none support the estimate. Put the basis only inside estimate. No owner, date, ledger, Stats patch or extra fields.",
     ].join("\n"),
     userMessage:JSON.stringify({
       government:actor,date:game.gameDate,scenarioStart:game.startDate??null,macroContext,
@@ -86,7 +86,21 @@ export const treasuryOpeningAssessmentRequest = capture => {
   };
 };
 
-export const readTreasuryOpeningAssessment = (value,request) => {
+// Some providers repeat the explanatory basis at the root as well as
+// inside the proposal. Decode only this observed transport variant. Keep
+// both texts if they differ, within the existing native provenance limit.
+// No other extra field is stripped; no amount or evidence is repaired.
+const decodeOpeningBasisTransport = value => {
+  if (!record(value) || value.status !== "estimate" || !Object.hasOwn(value,"basis") || !record(value.estimate)) return value;
+  exact(value,["status","reason","estimate","basis"],"response");
+  exact(value.estimate,["liquidCashMinor","monthlyCashFlows","basis","uncertainty","sourceIds"],"estimate");
+  const nested=text(value.estimate.basis,2000), outer=text(value.basis,2000);
+  const basis=text(nested===outer?nested:nested+"\n\n"+outer,2000);
+  return {status:value.status,reason:value.reason,estimate:{...value.estimate,basis}};
+};
+
+export const readTreasuryOpeningAssessment = (rawValue,request) => {
+  const value=decodeOpeningBasisTransport(rawValue);
   if (!record(value)) fail("invalid assessment response");
   const reason=text(value.reason,1000);
   if (value.status==="insufficient") {

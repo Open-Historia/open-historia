@@ -1,4 +1,5 @@
 /*! Open Historia — a scripted event's impacts, written as rows instead of prose © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+import ColorPicker from "../../runtime/ColorPicker.jsx";
 import React, {useEffect,useState} from "react";
 import { downloadScenarioJsonAsset } from "../../runtime/library.js";
 import { capitalCityOptions } from "../../runtime/capitalSeats.js";
@@ -192,7 +193,7 @@ const ScriptedImpactsEditor = ({ idPrefix, rows: rowsInput, polityOptions = [], 
                   return (
                     <div key={field} style={{ flex: "0 0 4.5rem" }}>
                       <label style={styles.fieldLabelStyle}>{label}</label>
-                      <input aria-label={label} type="color" style={{ ...styles.inputStyle, boxSizing: "border-box", cursor: "pointer", padding: "0.1rem", width: "100%" }} value={row.color || "#808080"} onChange={(event) => patchRow(index, { color: event.target.value })} />
+                      <ColorPicker aria-label={label} style={{ ...styles.inputStyle, boxSizing: "border-box", cursor: "pointer", padding: "0.1rem", width: "100%" }} value={row.color || "#808080"} onChange={nextColor => patchRow(index, { color: nextColor })} />
                     </div>
                   );
                 }

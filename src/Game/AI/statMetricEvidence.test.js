@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { getStandardStatsAssessmentTool, getGameplayToolForCustomStatSheet, withStatMetricEvidence, withIntelligenceRating } from "./gameplaySchemas.js";
 import { statAssessmentContext, appendStatAssessmentReceipt, normalizeStatAssessmentReceipts, visibleStatAssessmentReceipts, resolveStatAssessmentEvidence } from "../../runtime/statAssessmentReceipts.js";
 import { mergeCountryStatPatch } from "../../runtime/countryStats.js";
-import { buildCustomStatsAssessment, readCustomStatsAssessment } from "./customStatsAssessment.js";
+import { buildCustomStatsAssessment, readCustomStatsAssessment, describeCustomMetricEvidence } from "./customStatsAssessment.js";
 import { readStandardManualAssessment, readStandardStatsRefresh, describeStatsRefreshEvidence } from "./statsRefresh.js";
 import { describeFreshCustomStatEvidence, selectFreshCustomStatEvidence } from "./customStatContinuity.js";
 const evidence=[{id:"one",date:"2026-01-08",title:"Industrial shock",description:"Inflation rose."},{id:"two",date:"2026-01-09",title:"Public response",description:"Confidence weakened."}];
@@ -115,5 +115,51 @@ test("G5I: all live scoped readers and persistence routes carry native citations
  assert.ok(src.includes('const receiptContext = scoped && !inSharedGame() && !hostingSharedGame() ? assessmentContext : undefined;'));
  const ui=readFileSync(new URL("../GameUI/StatAssessmentHistory.jsx",import.meta.url),"utf8");
  assert.ok(ui.includes('change.evidenceIndexes.map(index =>'));
- assert.ok(ui.includes('if (!own || shared || unseen.size || !receipts?.length) return null;'));
+ assert.ok(ui.includes('if (!own || shared || unseen.size) return null;'));
+ assert.ok(ui.includes('if(!receipts?.length)return layoutWidget?'));
+ assert.ok(ui.includes('No recorded changes yet'));
+ assert.ok(ui.indexOf('if (!own || shared || unseen.size) return null;') < ui.indexOf('if(!receipts?.length)return layoutWidget?'));
+});
+
+const latvia=JSON.parse(readFileSync(new URL("./fixtures/latviaMetricEvidenceRepro.json",import.meta.url),"utf8"));
+const latviaDefinition={version:2,custom:true,sections:[{key:"national",label:"National",stats:[
+ {key:"population",label:"Population",nativeMetric:"totalPopulation",kind:"number"},
+ {key:"growth",label:"Annual population growth",nativeMetric:"annualPopulationGrowth",kind:"percentage"},
+ {key:"gdpGrowth",label:"GDP growth",nativeMetric:"gdpGrowth",kind:"percentage"},
+ {key:"unemployment",label:"Unemployment",nativeMetric:"unemployment",kind:"percentage"},
+]}]};
+test("Latvia GM migration: all six captured identifier failures resolve to canonical receipt paths",()=>{
+ const p=latvia.baseline,plan=buildCustomStatsAssessment({previous:p,definition:latviaDefinition,decision:{reason:"changed-canonical-evidence"}});
+ const prompt=describeCustomMetricEvidence(plan);
+ assert.match(prompt,/backend.population/);assert.match(prompt,/nativeReadings.annualPopulationGrowth/);
+ for(const {seq,payload} of latvia.responses){
+  const result=readCustomStatsAssessment(payload,plan,latviaDefinition,{evidence:latvia.evidence});
+  assert.equal(result.error,"",String(seq)+": "+result.error);
+  assert.equal(result.patch.population.total,payload.backend.population);
+  assert.equal(result.patch.population.annualGrowthRate,payload.nativeReadings.annualPopulationGrowth);
+  assert.equal(result.metricEvidence.length,payload.metricEvidence.length);
+  assert.equal(result.metricEvidence[0].metric,"population.total");
+  assert.equal(result.metricEvidence[1].metric,"population.annualGrowthRate");
+  const context=statAssessmentContext("manual-custom",latvia.evidence,latvia.evidence,result.metricEvidence);
+  const after=appendStatAssessmentReceipt(p,mergeCountryStatPatch(p,result.patch),context,{date:"2026-01-01",round:1});
+  assert.ok(after.statAssessmentReceipts[0].changes.some(change=>change.metric==="population.annualGrowthRate"&&change.evidenceIndexes[0]===0));
+ }
+});
+test("custom evidence aliases cannot bypass write authority, baseline, duplicates or shown events",()=>{
+ const p=latvia.baseline,plan=buildCustomStatsAssessment({previous:p,definition:latviaDefinition,decision:{reason:"changed-canonical-evidence"}});
+ const read=metricEvidence=>readCustomStatsAssessment({backend:{population:1630000},nativeReadings:{annualPopulationGrowth:6.5},metricEvidence},plan,latviaDefinition,{evidence:latvia.evidence});
+ const cite=(metric,events=[1])=>({metric,events});
+ for(const rows of [[cite("backend.population"),cite("population.total")],[cite("nativeReadings.annualPopulationGrowth"),cite("annualPopulationGrowth")],[cite("nativeReadings.gdpGrowthMonthly")],[cite("growth")],[cite("nativeReadings.unemployment")],[cite("backend.population",[2])],[cite("backend.population",[1,1])],[cite("economy.gdpPerCapita")]]){
+  const result=read(rows);assert.ok(result.error,JSON.stringify(rows));assert.equal(result.patch,null);
+ }
+ assert.match(read([cite("backend.population"),cite("population.total")]).error,/repeats population.total/);
+ const missing={...p,population:{total:p.population.total}};
+ const repair=buildCustomStatsAssessment({previous:missing,definition:latviaDefinition,decision:{reason:"changed-canonical-evidence"}});
+ assert.doesNotMatch(describeCustomMetricEvidence(repair),/nativeReadings.annualPopulationGrowth/);
+ assert.match(readCustomStatsAssessment({nativeReadings:{annualPopulationGrowth:1},metricEvidence:[cite("annualPopulationGrowth")]},repair,latviaDefinition,{evidence:latvia.evidence}).error,/no established reading/);
+ const ambiguous={...latviaDefinition,sections:[{key:"national",label:"National",stats:[...latviaDefinition.sections[0].stats.map(row=>row.key==="population"?{...row,key:"headcount"}:row),{key:"population",label:"Independent stock",kind:"number"}]}]};
+ const prior={...p,customStats:{population:2}},ambiguousPlan=buildCustomStatsAssessment({previous:prior,definition:ambiguous,decision:{reason:"changed-canonical-evidence"}});
+ const payload={backend:{population:1630000},customStats:{population:3}};
+ assert.match(readCustomStatsAssessment({...payload,metricEvidence:[cite("population")]},ambiguousPlan,ambiguous,{evidence:latvia.evidence}).error,/ambiguous metric/);
+ assert.equal(readCustomStatsAssessment({...payload,metricEvidence:[cite("backend.population"),cite("customStats.population")]},ambiguousPlan,ambiguous,{evidence:latvia.evidence}).error,"");
 });

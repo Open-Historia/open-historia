@@ -1,6 +1,6 @@
 /*! Open Historia - native validation of a shared guest's first Stats reading. AGPL-3.0-or-later. */
 import { appendCountryStatHistorySample, COUNTRY_STATS_SCHEMA_VERSION, isCompleteCountryStatSheet, isCompleteCustomCountryStatSheet, mergeCountryStatPatch, normalizeCountryStatSheet } from "../../runtime/countryStats.js";
-import { NATIONAL_NATIVE_METRICS, statSheetKeys } from "../../runtime/statIndexDefinitions.js";
+import { NATIONAL_NATIVE_METRICS } from "../../runtime/statIndexDefinitions.js";
 import { projectFundingMode } from "../../runtime/projectEngine.js";
 import { applyCountryStatPatchToWorld } from "../../runtime/gameState.js";
 import { hasConflictStatsBackend, STATS_BACKEND_KEYS } from "../../runtime/statsBackend.js";
@@ -76,7 +76,7 @@ export const readSharedStatSheet = (sheet,clock,basis,{comparableBackends=[]}={}
 export const completeSharedStatSheetOf = (world, name, definition) => {
   const sheet = normalizeCountryStatSheet(world?.countryStats?.[name]);
   const complete = definition.custom
-    ? isCompleteCustomCountryStatSheet(sheet, statSheetKeys(definition))
+    ? isCompleteCustomCountryStatSheet(sheet, definition)
       && !buildCustomStatsAssessment({ previous: sheet, definition, fundingMode: projectFundingMode(world) }).requiredBackendKeys.length
       && hasConflictStatsBackend(sheet, projectFundingMode(world))
     : isCompleteCountryStatSheet(sheet);

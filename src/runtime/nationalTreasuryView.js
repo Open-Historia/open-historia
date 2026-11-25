@@ -2,16 +2,14 @@
 import { buildOwnerAliasMap, createOwnerResolver, toCountryName } from "./ownerNames.js";
 import { compareGameDates, isCanonicalGameDate } from "./gameDates.js";
 import { projectFundingMode } from "./projectEngine.js";
+import { formatEconomicDisplayMinor } from "./economicDisplayCurrency.js";
 import { treasuryOpeningContext } from "./nationalTreasuryOpening.js";
 
 const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
 const validMinor = (value) => (typeof value === "number" && Number.isSafeInteger(value) && value >= 0)
   || (typeof value === "string" && /^(?:0|[1-9][0-9]{0,29})$/.test(value));
-export const formatTreasuryMinor = (value) => {
-  if (!validMinor(value)) return "—";
-  const digits = String(value).padStart(3, "0");
-  return "$" + digits.slice(0,-2).replace(/\B(?=(\d{3})+(?!\d))/g, ",") + "." + digits.slice(-2);
-};
+export const formatTreasuryMinor = (value, displayCurrency = "USD") =>
+  validMinor(value) ? formatEconomicDisplayMinor(value, displayCurrency) : "\u2014";
 export const parseTreasuryMajorInput = (text) => {
   if (typeof text !== "string" || !/^\d{1,28}(?:\.\d{1,2})?$/.test(text.trim())) {
     throw new Error("Treasury: enter an exact nonnegative USD amount with at most two decimal places.");

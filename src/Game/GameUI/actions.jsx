@@ -1254,7 +1254,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
             setSaveError(answer.ok ? "" : answer.error || ORDER_NOT_REMOVED);
             return;
         }
-        if (movesUnit(removed) && isSimulationBusy()) return;
+        if ((movesUnit(removed)||removed?.fiscalIntent) && isSimulationBusy()) return;
         // Removed from the queue first: undoing the unit's move while the order
         // stays in actions.json would leave the skip acting on a move the map no
         // longer shows. By its id, and decided on the order as stored: whether
@@ -1262,7 +1262,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
         // out since the panel drew it).
         const done = await persistChange((stored) => {
             const taken = removeOrderFrom(stored, removed?.id);
-            if (taken.removed && movesUnit(taken.removed) && isSimulationBusy()) return { next: null, outcome: TURN_RUNNING_NOTE };
+            if (taken.removed && (movesUnit(taken.removed)||taken.removed.fiscalIntent) && isSimulationBusy()) return { next: null, outcome: TURN_RUNNING_NOTE };
             return taken;
         }, ORDER_NOT_REMOVED);
         if (!done) return;

@@ -2,6 +2,8 @@
 import { isLatinName } from "./nameId.js";
 import { validateStatsLayout } from "./statWidgetLayout.js";
 export * from "./statWidgetLayout.js";
+export * from "./statComposition.js";
+import { normalizeCompositionDefinition, readCompositionValue, compositionCategoryBudget, compositionContractDescription, COMPOSITION_NATIVE_TOTALS, MAX_SHEET_COMPOSITION_CATEGORIES } from "./statComposition.js";
 import { normalizeCompoundGrowth, compileGrowthRulesFromRows, seedGrowthWorld } from "./customStatGrowthRules.js";
 
 export const STAT_SHEET_VERSION = 2;
@@ -10,7 +12,14 @@ export const MAX_STAT_SECTIONS = 12;
 export const MAX_STATS_PER_SECTION = 20;
 export const MAX_CUSTOM_STATS = 60;
 export const STAT_INDEX_KEY_PATTERN = /^[A-Za-z][A-Za-z0-9]{0,39}$/;
-export const STAT_KINDS = Object.freeze(["index", "number", "percentage", "currency"]);
+export const STAT_KINDS = Object.freeze(["index", "number", "percentage", "currency", "composition"]);
+export const eligibleCompositionTotal=row=>Boolean(row&&!row.nativeMetric&&["number","currency"].includes(row.kind)&&!(row.minimum<0)&&!(row.maximum<0));
+export function compositionDenominatorStat(config,rows=[]){
+  if(config?.totalStatKey)return rows.find(row=>row.key===config.totalStatKey&&eligibleCompositionTotal(row))??null;
+  if(config?.totalMetric==="totalPopulation")return {key:"totalPopulation",nativeMetric:"totalPopulation",kind:"number",label:"Total population",suffix:"people",decimals:0,compact:false};
+  if(config?.totalMetric==="gdp")return {key:"gdp",nativeMetric:"gdp",kind:"currency",label:"GDP",prefix:"$",decimals:2,compact:true};
+  return null;
+}
 
 // An opt-in presentation source, never a second writer of the native value.
 // GDP/population are read from their existing territorial/national authority.
@@ -208,6 +217,14 @@ export const normalizeStatDefinition = (item, { used = new Set(), fallbackKind =
   if (native && native.kind !== kind) {
     throw new Error(`Native statistic ${nativeMetric} requires the ${native.kind} display type, not ${kind}.`);
   }
+  if (kind === "composition") {
+    if(key==="intelligenceService")throw new Error("The native Intelligence Service key cannot be a composition.");
+    if (nativeMetric || item.compoundGrowth !== undefined || item.minimum !== undefined || item.maximum !== undefined || item.min !== undefined || item.max !== undefined) throw new Error("Composition cannot use scalar bindings, growth or bounds.");
+    return {key,label,kind,composition:normalizeCompositionDefinition(item.composition),
+      icon:clean(item.icon).slice(0,8)||"\u25c6",color:validColor(item.color)?clean(item.color).toLowerCase():DEFAULT_COLOR,
+      description:clean(item.description).slice(0,360),prefix:"",suffix:"",decimals:2,compact:false};
+  }
+  if(item.composition!==undefined)throw new Error("Composition definition requires the composition statistic type.");
   const decimals = clamp(Math.trunc(Number(item.decimals) || 0), 0, 4);
   let minimum = normalizeBound(item.minimum ?? item.min);
   let maximum = normalizeBound(item.maximum ?? item.max);
@@ -279,6 +296,11 @@ export const normalizeStatSheetSections = (value, { fallback = false } = {}) => 
       : [];
   const rawRows = rawSections.flatMap(section => Array.isArray(section?.stats) ? section.stats : []);
   const rawRules = rawRows.filter(row => row?.compoundGrowth !== undefined);
+  const rawCompositions=rawRows.filter(row=>row?.kind==="composition"||row?.composition!==undefined);
+  if(rawCompositions.length){
+    const keys=rawRows.map(row=>row?.key);
+    if(keys.some(key=>typeof key!=="string"||!STAT_INDEX_KEY_PATTERN.test(key))||new Set(keys.map(key=>key.toLowerCase())).size!==keys.length)throw new Error("Composition requires unique, stable statistic keys.");
+  }
   if (rawRules.length) {
     const keys = rawRows.map(row => row?.key);
     if (keys.some(key => typeof key !== "string" || !STAT_INDEX_KEY_PATTERN.test(key)) || new Set(keys.map(key => key.toLowerCase())).size !== keys.length) {
@@ -316,6 +338,15 @@ export const normalizeStatSheetSections = (value, { fallback = false } = {}) => 
     if (sections.length >= MAX_STAT_SECTIONS || statCount >= MAX_CUSTOM_STATS) break;
   }
 
+  const allRows=sections.flatMap(section=>section.stats);
+  const compositions=allRows.filter(row=>row.kind==="composition");
+  for(const row of compositions){
+    const config=row.composition;
+    if(config.totalStatKey&&!compositionDenominatorStat(config,allRows))throw new Error("Composition "+row.key+" requires an existing nonnegative number or currency denominator: "+config.totalStatKey+". Disconnect it before deleting, changing type, or connecting its source.");
+    if(config.totalMetric&&!COMPOSITION_NATIVE_TOTALS.includes(config.totalMetric))throw new Error("Unsupported composition denominator.");
+  }
+  if(compositions.length!==rawCompositions.length)throw new Error("Composition is outside the saved Stats definition.");
+  if(compositions.reduce((sum,row)=>sum+compositionCategoryBudget(row.composition),0)>MAX_SHEET_COMPOSITION_CATEGORIES)throw new Error("Composition category budget exceeded.");
   const rules = compileGrowthRulesFromRows(sections.flatMap(section => section.stats));
   if (rules.length !== rawRules.length) throw new Error("Custom Stats growth references a row outside the saved definition.");
   if (sections.length) return sections;
@@ -354,7 +385,7 @@ export const seedCustomStatGrowth = (world, definition) => seedGrowthWorld(world
 // Optional JSON assets are byte-faithful. Validate newly supported explicit
 // contracts without rewriting unrelated legacy definitions.
 export const assertCustomStatsAsset = (raw) => {
-  if (raw?.layout !== undefined) normalizeStatSheetDefinition(raw, { fallbackStandard: false });
+  if (raw?.layout !== undefined || raw?.sections?.some?.(s=>s?.stats?.some?.(row=>row?.kind==="composition"||row?.composition!==undefined))) normalizeStatSheetDefinition(raw, { fallbackStandard: false });
   if (hasCustomGrowthRules(raw)) compileCustomStatGrowthRules(raw);
   const rows = Array.isArray(raw?.sections)
     ? raw.sections.flatMap(section => Array.isArray(section?.stats) ? section.stats : [])
@@ -409,7 +440,7 @@ export const readCustomStatNumber = (value) => {
 
 // Display can use a partial saved sheet; generation/tracking still require completeness.
 export const hasRecordedCustomStatValues = (values, definition) =>
-  flattenStatSheetRows(definition).some((stat) => !stat.nativeMetric && readCustomStatNumber(values?.[stat.key]) !== null);
+  flattenStatSheetRows(definition).some((stat) => !stat.nativeMetric && (stat.kind==="composition"?readCompositionValue(values?.[stat.key],stat.composition)!==null:readCustomStatNumber(values?.[stat.key])!==null));
 
 export const normalizeCustomStatValues = (value, definitionInput, { partial = false } = {}) => {
   const definition = normalizeStatSheetDefinition(definitionInput);
@@ -420,6 +451,11 @@ export const normalizeCustomStatValues = (value, definitionInput, { partial = fa
     if (stat.nativeMetric) continue; // Native aliases never become AI-authored customStats.
     if (!Object.prototype.hasOwnProperty.call(source, stat.key)) {
       if (!partial) continue;
+      continue;
+    }
+    if(stat.kind==="composition"){
+      const reading=readCompositionValue(source[stat.key],stat.composition);
+      if(reading)out[stat.key]=reading;
       continue;
     }
     const numeric = readCustomStatNumber(source[stat.key]);
@@ -440,6 +476,7 @@ export const describeStatSheetDefinition = (definitionInput) => {
   const definition = normalizeStatSheetDefinition(definitionInput);
   return definition.sections.map((section) => {
     const stats = section.stats.map((stat) => {
+      if(stat.kind==="composition")return stat.key+" = "+stat.label+" ["+compositionContractDescription(stat.composition)+"]"+(stat.description?" - "+stat.description:"");
       const range = Number.isFinite(stat.minimum) || Number.isFinite(stat.maximum)
         ? ` range ${Number.isFinite(stat.minimum) ? stat.minimum : "unbounded"}..${Number.isFinite(stat.maximum) ? stat.maximum : "unbounded"}`
         : "";

@@ -12,13 +12,69 @@
 .oh-swg-grid[data-editor] .oh-swg-cell { z-index:1; }
 @container (max-width:479px) {
   .oh-swg-grid { grid-template-columns:repeat(2,minmax(0,1fr)); grid-auto-rows:minmax(var(--sw-row),auto); }
-  .oh-swg-grid .oh-swg-cell { grid-column:auto/span var(--sw-narrow); grid-row:auto; }
+  .oh-swg-grid .oh-swg-cell { grid-column:var(--sw-narrow-x)/span var(--sw-narrow); grid-row:var(--sw-narrow-y)/span var(--sw-h); }
   .oh-swg-grid[data-editor] { grid-template-rows:none; grid-auto-rows:minmax(var(--sw-row),auto); }
 }
 @container (max-width:259px) {
   .oh-swg-grid { grid-template-columns:minmax(0,1fr); }
-  .oh-swg-grid .oh-swg-cell { grid-column:1; }
+  .oh-swg-grid .oh-swg-cell { grid-column:1; grid-row:var(--sw-single-y)/span var(--sw-h); }
 }
 
 .oh-swg-grid { direction:ltr; }
 .oh-swg-reading { text-align:start; }
+
+.oh-swg-reading[data-chart],.oh-swg-reading[data-presentation=gauge] { justify-content:flex-start; }
+.oh-swg-chart-frame { position:relative; width:100%; min-width:0; min-height:28px; flex:1 1 0; }
+.oh-swg-chart { position:absolute; inset:0; width:100%; height:100%; display:block; overflow:hidden; }
+.oh-swg-gauge { width:100%; flex:1 1 0; min-height:22px; max-height:220px; display:block; align-self:center; }
+.oh-swg-change { display:flex; flex-wrap:wrap; gap:.2rem .45rem; align-items:baseline; color:var(--oh-grey-text); font-size:.72rem; }
+.oh-swg-change small { color:var(--oh-grey-muted); font-size:.62rem; }
+.oh-swg-reading[data-text-size=small] .oh-swg-value { font-size:.92rem; }
+.oh-swg-reading[data-text-size=large] .oh-swg-value { font-size:1.6rem; }
+.oh-swg-cell[data-rows="1"] .oh-swg-reading[data-chart],.oh-swg-cell[data-rows="1"] .oh-swg-reading[data-presentation=gauge] { padding:.35rem .5rem; gap:.18rem; }
+.oh-swg-cell[data-rows="1"] .oh-swg-reading[data-chart] .oh-swg-value { font-size:.92rem; }
+.oh-swg-system { justify-content:center; }
+.oh-swg-cell>[data-oh-stat-assessment-history] { min-width:0; margin:0; }
+
+/* Native financial summary: actual cash and fiscal flows are distinct readings. */
+.oh-swg-finances { box-sizing:border-box; justify-content:flex-start; padding:.65rem .75rem; gap:.45rem; min-height:0; }
+.oh-swg-finance-heading { display:flex; align-items:baseline; justify-content:space-between; gap:.4rem; flex-wrap:wrap; }
+.oh-swg-finance-heading>strong { font-size:.85rem; }
+.oh-swg-finance-heading>small,.oh-swg-finance-cash>span,.oh-swg-finance-cash>small { color:var(--oh-grey-muted); font-size:.66rem; }
+.oh-swg-finance-cash { display:grid; gap:.15rem; min-width:0; }
+.oh-swg-finance-cash>strong { font-size:1.25rem; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.oh-swg-finance-rates { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:.25rem .6rem; margin:0; font-size:.7rem; }
+.oh-swg-finance-rates dt { color:var(--oh-grey-muted); }
+.oh-swg-finance-rates dd { margin:0; text-align:end; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.oh-swg-finance-review { display:block; text-align:center; margin-top:auto; padding:.38rem .55rem; border:1px solid var(--oh-grey-border); border-radius:5px; background:var(--oh-grey-raised); color:var(--oh-ui-accent); font:inherit; font-size:.72rem; font-weight:700; }
+button.oh-swg-finance-review { cursor:pointer; }
+.oh-swg-finance-review:focus-visible { outline:2px solid var(--oh-ui-accent); outline-offset:2px; }
+.oh-swg-cell .oh-swg-finances { flex:1; height:auto; }
+.oh-asc-tile-body .oh-swg-finances { height:100%; }
+/* Constrain chart flex boxes to the authored cell; labels/deltas reserve space. */
+.oh-swg-reading { box-sizing:border-box; min-height:0; }
+.oh-swg-reading[data-chart] .oh-swg-chart-frame { min-height:0; flex:1 1 0; }
+.oh-swg-reading[data-chart] .oh-swg-label,.oh-swg-reading[data-chart] .oh-swg-value,.oh-swg-reading[data-chart] .oh-swg-change { flex-shrink:0; }
+.oh-swg-cell[data-rows="1"] .oh-swg-reading[data-chart] .oh-swg-change { font-size:.64rem; gap:.08rem .3rem; line-height:1.15; }
+.oh-swg-cell[data-rows="1"] .oh-swg-reading[data-chart] .oh-swg-change small { font-size:.56rem; white-space:nowrap; }
+.oh-swg-composition { justify-content:flex-start; min-height:0; overflow:hidden; container:composition / inline-size; }
+.oh-swg-composition > .oh-swg-label,.oh-swg-composition > .oh-swg-note { flex-shrink:0; }
+.oh-swg-composition-body { display:flex; flex-direction:column; flex:1 1 0; min-width:0; min-height:0; gap:.45rem; }
+.oh-swg-composition-chart { position:relative; flex:1 1 0; min-height:0; min-width:0; }
+.oh-swg-composition-chart svg { position:absolute; inset:0; height:100%; width:100%; display:block; }
+.oh-swg-composition-bar { display:flex; height:12px; min-height:12px; border-radius:3px; overflow:hidden; }
+.oh-swg-composition-legend { flex:0 1 auto; min-height:0; overflow:auto; display:grid; gap:.25rem; font-size:.69rem; text-align:start; }
+.oh-swg-composition-entry { display:flex; align-items:center; gap:.35rem; min-width:0; }
+.oh-swg-composition-entry>span:nth-child(2) { flex:1; min-width:0; overflow-wrap:anywhere; }
+.oh-swg-composition-entry strong,.oh-swg-composition-entry small { font-variant-numeric:tabular-nums; flex-shrink:0; }
+.oh-swg-composition-swatch { width:9px; height:9px; flex:none; border-radius:2px; }
+.oh-swg-composition[data-text-size=small] .oh-swg-composition-legend { font-size:.62rem; }
+.oh-swg-composition[data-text-size=large] .oh-swg-composition-legend { font-size:.8rem; }
+/* Narrow tiles stack; reserve chart space even for long category lists.
+   Wide tiles use the actual cell width, not viewport or artboard width. */
+.oh-swg-composition:is([data-presentation=pie],[data-presentation=donut]) .oh-swg-composition-legend { max-height:48%; }
+@container composition (min-width:380px) {
+  .oh-swg-composition:is([data-presentation=pie],[data-presentation=donut]) .oh-swg-composition-body { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.15fr); grid-template-rows:minmax(0,1fr); align-items:stretch; gap:.85rem; }
+  .oh-swg-composition:is([data-presentation=pie],[data-presentation=donut]) .oh-swg-composition-legend { align-self:center; max-height:100%; }
+}
+.oh-swg-cell[data-rows="1"] .oh-swg-composition { gap:.18rem; padding:.35rem .5rem; }

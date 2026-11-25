@@ -1,14 +1,17 @@
 /*! Open Historia - Projects financing review and ledger. AGPL-3.0-or-later. */
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useBackToClose } from "../../runtime/backToClose.js";
-import { formatTreasuryMinor } from "../../runtime/nationalTreasuryView.js";
+import { formatTreasuryMinor, nationalTreasuryView } from "../../runtime/nationalTreasuryView.js";
 import NationalTreasuryCard from "./NationalTreasuryCard.jsx";
+import { governmentFinanceHistory } from "../../runtime/governmentFinanceView.js";
+import { formatFiscalMinor } from "../../runtime/nationalTreasuryFiscalView.js";
+import { showEventOnTimeline } from "./turnReveal.js";
 import { captureFinanceReview, commitFinanceReview } from "../../runtime/projectFinanceReview.js";
 import { financeLenderOptions, financeSourceText } from "../../runtime/projectFinanceWorld.js";
 import { projectFinanceSnapshot, projectFinanceDrawAmount } from "../../runtime/projectFinance.js";
 import { projectOwnerOf, ownerMeans } from "../../runtime/projectEngine.js";
 import { isProjectOpen, isBelief } from "../../runtime/projects.js";
-import { formatEconomicDisplayValue } from "../../runtime/economicDisplayCurrency.js";
+import { economicDisplayUnitLabel, formatEconomicDisplayValue } from "../../runtime/economicDisplayCurrency.js";
 import { compareGameDates, addGameDays } from "../../runtime/gameDates.js";
 import { reviewRecordedLoan } from "../AI/projectFinanceReview.js";
 import { uiString } from "../../runtime/translator.js";
@@ -38,7 +41,7 @@ const cardStyle = {
 const flexStyle = { display: "flex", alignItems: "center", gap: "0.55rem", flexWrap: "wrap" };
 const gridStyle = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 205px), 1fr))", gap: "0.7rem" };
 
-const TAB_LABELS = { overview: "Overview", agreements: "Agreements", history: "Receipt history" };
+const TAB_LABELS = { overview: "Overview", agreements: "Agreements", history: "Transaction history" };
 const BLANK_FORM = {
   sourceId: "",
   lenderKey: "",
@@ -93,7 +96,7 @@ const FieldLabel = ({ name, children }) => (
   </label>
 );
 
-export const ProjectFinancePanel = ({ displayCurrency, onClose }) => {
+export const ProjectFinancePanel = ({ displayCurrency, onClose, onOpenProject, onAskAdvisor }) => {
   const viewRef = useRef(null);
   const mountedRef = useRef(false);
   const abortRef = useRef(null);
@@ -104,6 +107,13 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose }) => {
   const [status, setStatus] = useState("");
   const [mode, setMode] = useState("list");
   const [tab, setTab] = useState("overview");
+  const [historyLimit,setHistoryLimit]=useState(30);
+  const [focusFacility,setFocusFacility]=useState("");
+  useEffect(()=>{
+    if(tab!=="agreements"||!focusFacility)return;
+    const target=Array.from(viewRef.current?.querySelectorAll("[data-finance-facility]")??[]).find(node=>node.dataset.financeFacility===focusFacility);
+    target?.scrollIntoView({block:"nearest"});
+  },[tab,focusFacility]);
   const [facilityId, setFacilityId] = useState("");
   const [form, setForm] = useState(BLANK_FORM);
   const [query, setQuery] = useState("");
@@ -263,7 +273,7 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose }) => {
     });
   };
 
-  const amountDisplay = (minorValue) => formatEconomicDisplayValue(minorValue / 100, displayCurrency, { compact: false });
+  const amountDisplay = (minorValue) => formatTreasuryMinor(minorValue, displayCurrency);
   const canonicalDisplay = formatTreasuryMinor;
   const projectName = (projectId) => review?.world.projects?.find((project) => project.id === projectId)?.name || projectId;
 
@@ -414,11 +424,15 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose }) => {
   const mayEdit = Boolean(review && !stale && !busy && !aiBusy);
   const means = review ? ownerMeans(review.world, review.actor, review.world.projects, review.actor) : null;
 
-  const totalDisplay = (select) => canonicalDisplay(facilities.reduce((sum, entry) => sum + BigInt(select(entry)), 0n).toString());
+  const totalDisplay = (select) => amountDisplay(facilities.reduce((sum, entry) => sum + BigInt(select(entry)), 0n).toString());
   const nextMaturity = facilities.filter(entry => entry.outstandingMinor > 0 && compareGameDates(entry.terms.maturity, review?.game.gameDate) >= 0)
     .sort((a,b) => compareGameDates(a.terms.maturity,b.terms.maturity))[0];
-  const ids = new Set(facilities.map(entry => entry.terms.facilityId));
-  const history = (review?.world.projectFinance?.receipts ?? []).filter(receipt => ids.has(receipt.facilityId)).slice(-30).reverse();
+  const history=useMemo(()=>{
+    if(!review||stale||snapshotError||tab!=="history")return null;
+    if(nationalTreasuryView(review.world,review.game).status==="clock-mismatch")return null;
+    return governmentFinanceHistory(review.world,review.game);
+  },[review,stale,snapshotError,tab]);
+  const historyLabels={revenue:"Government revenue",ordinary:"Ordinary government spending",project:"Project payment",service:"Debt repayment",authorize:"Loan agreement",draw:"Restricted loan disbursement",allocate:"Funds reserved for project",release:"Released reserved funds",return:"Returned loan funds",cost:"Restricted project payment"};
   const closeView = () => {
     if (committingRef.current) return false;
     onClose();
@@ -456,8 +470,8 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose }) => {
         }}
       >
         <div style={{ minWidth: 0 }}>
-          <strong style={{ fontSize: "1.1rem" }}>Project Finance</strong>
-          <div style={mutedStyle}>Recorded agreements, finite funds and debt service</div>
+          <strong style={{ fontSize: "1.1rem" }}>{uiString("Government Finances")}</strong>
+          <div style={mutedStyle}>{uiString("Your government cash, spending and funding")}</div>
         </div>
         <button style={buttonStyle} disabled={committingRef.current} onClick={closeView}>Back to projects</button>
       </header>
@@ -487,22 +501,22 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose }) => {
         )}
         {review && mode === "list" && tab === "overview" && (
           <>
-            <NationalTreasuryCard target={review.actor} shared={false} own />
-            <div style={gridStyle}>
-              <div style={cardStyle}>
-                <span style={mutedStyle}>Estimated recurring allowance / month</span>
-                <strong>{means?.budget == null ? "Not assessed" : amountDisplay(Math.round(means.budget * 100))}</strong>
-              </div>
-              <div style={cardStyle}>
-                <span style={mutedStyle}>Outstanding tracked loan principal</span>
-                <strong data-no-translate>{totalDisplay(entry => entry.outstandingMinor)}</strong>
-                <span style={mutedStyle}>USD 2026</span>
-              </div>
+            <NationalTreasuryCard target={review.actor} shared={false} own financeOverview />
+            <div style={cardStyle}>
+              <span style={mutedStyle}>{uiString("Estimated monthly project spending capacity")}</span>
+              <strong data-no-translate>{means?.budget == null ? uiString("Not assessed") : formatEconomicDisplayValue(means.budget, displayCurrency)}</strong>
+              <span style={mutedStyle}>{uiString("An estimate, not additional cash in your Treasury.")}</span>
+              {means?.committed>0&&<span style={mutedStyle}>{uiString("Planned monthly project costs")}: <span data-no-translate>{formatEconomicDisplayValue(means.committed,displayCurrency)}</span></span>}
             </div>
-            <div className="oh-portfolio-metrics">
-              {[[uiString("Restricted project funds"), totalDisplay(entry => entry.remainingMinor)], [uiString("Undrawn credit"), totalDisplay(entry => entry.undrawnMinor)], [uiString("Principal and interest arrears"), totalDisplay(entry => BigInt(entry.arrearsPrincipalMinor) + BigInt(entry.arrearsInterestMinor))]].map(([label,value]) => <div style={cardStyle} key={label}><span style={mutedStyle}>{label}</span><strong data-no-translate style={{overflowWrap:"anywhere"}}>{value}</strong><span style={mutedStyle}>USD 2026</span></div>)}
-            </div>
-            {nextMaturity && <div style={cardStyle}><span style={mutedStyle}>{uiString("Next recorded maturity")}</span><strong>{lenderLabelOf(nextMaturity.terms)}</strong><span data-no-translate>{nextMaturity.terms.maturity} · {canonicalDisplay(nextMaturity.outstandingMinor)} USD 2026</span><span style={mutedStyle}>{uiString("Outstanding principal, excluding future accrued interest")}</span></div>}
+            {onAskAdvisor&&<button style={buttonStyle} onClick={()=>onAskAdvisor(uiString("Review our government finances and suggest practical ways to improve them."))}>{uiString("Discuss finances with adviser")}</button>}
+            {!snapshotError&&!stale&&facilities.length===0&&<div style={mutedStyle}>{uiString("No recorded financial agreements.")}</div>}
+            {facilities.length>0&&<details style={cardStyle}>
+              <summary>{uiString("Financial agreements and obligations")}</summary>
+              <div style={gridStyle}>
+                {[[uiString("Outstanding loans"),totalDisplay(entry=>entry.outstandingMinor)],[uiString("Restricted project funds"),totalDisplay(entry=>entry.remainingMinor)],[uiString("Undrawn credit"),totalDisplay(entry=>entry.undrawnMinor)],[uiString("Overdue debt payments"),totalDisplay(entry=>BigInt(entry.arrearsPrincipalMinor)+BigInt(entry.arrearsInterestMinor))]].map(([label,value])=><div key={label}><div style={mutedStyle}>{label}</div><strong data-no-translate>{value}</strong></div>)}
+              </div>
+            </details>}
+            {nextMaturity && <div style={cardStyle}><span style={mutedStyle}>{uiString("Next recorded maturity")}</span><strong>{lenderLabelOf(nextMaturity.terms)}</strong><span data-no-translate>{nextMaturity.terms.maturity} · {amountDisplay(nextMaturity.outstandingMinor)} {economicDisplayUnitLabel(displayCurrency)}</span><span style={mutedStyle}>{uiString("Outstanding principal, excluding future accrued interest")}</span></div>}
             <button style={buttonStyle} onClick={() => setTab("agreements")}>{uiString("View agreements")}</button>
             <details style={mutedStyle}>
               <summary>{uiString("How funding works")}</summary>
@@ -513,7 +527,7 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose }) => {
         {review && mode === "list" && tab === "agreements" && (
           <>
             {facilities.map((facility) => (
-              <section style={cardStyle} key={facility.terms.facilityId}>
+              <section style={cardStyle} key={facility.terms.facilityId} data-finance-facility={facility.terms.facilityId}>
                 <div style={{ ...flexStyle, justifyContent: "space-between" }}>
                   <strong>{lenderLabelOf(facility.terms)}</strong>
                   <span style={mutedStyle}>{facility.drawnMinor ? "Disbursed" : "Signed, undrawn"}</span>
@@ -579,6 +593,7 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose }) => {
                 )}
                 <details style={mutedStyle}>
                   <summary>Accounting basis and receipt history</summary>
+                  <span data-no-translate>USD 2026</span>
                   <p>{facility.terms.equivalenceBasis}</p>
                   {review.world.projectFinance.receipts
                     .filter((receipt) => receipt.facilityId === facility.terms.facilityId)
@@ -610,9 +625,33 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose }) => {
 
         {review && mode === "list" && tab === "history" && (
           <>
-            {history.length === 0 && <div style={cardStyle}>{uiString("No recorded financing transactions")}</div>}
-            {history.map(receipt => <div key={receipt.id} style={cardStyle}><span data-no-translate style={mutedStyle}>{receipt.date}</span><strong>{lenderLabelOf(facilities.find(entry => entry.terms.facilityId === receipt.facilityId).terms)}</strong><div data-no-translate>{receipt.type} · {receipt.amountMinor !== undefined ? canonicalDisplay(receipt.amountMinor) : receipt.type === "service" ? canonicalDisplay((BigInt(receipt.interestMinor) + BigInt(receipt.principalMinor)).toString()) : receipt.sourceEventId || ""}</div></div>)}
-            <span style={mutedStyle}>Showing up to 30 latest receipts; all are retained in the save.</span>
+            <p style={mutedStyle}>{uiString("Recorded payments and funding only. Ordinary revenue and spending are grouped by settled period; other government transactions may not be tracked.")}</p>
+            {history===null&&<div style={cardStyle}>{uiString("Not assessed")}</div>}
+            {history?.length===0&&<div style={cardStyle}>{uiString("No recorded financial transactions yet.")}</div>}
+            {history?.slice(0,historyLimit).map(row=>{
+              const name=row.projectId?projectName(row.projectId):null;
+              const projectExists=row.projectId&&review.world.projects?.some(project=>project.id===row.projectId&&projectOwnerOf(project,review.actor)===review.actor);
+              const source=row.sourceEventId&&review.events.find(event=>event.id===row.sourceEventId);
+              return <div key={row.id} style={{...cardStyle,gap:".35rem"}}>
+                <div style={{...flexStyle,justifyContent:"space-between"}}>
+                  <strong>{uiString(historyLabels[row.kind]||row.kind)}</strong>
+                  {row.amountMinor!==null&&<strong data-no-translate>{formatFiscalMinor(row.amountMinor,displayCurrency)}</strong>}
+                </div>
+                <span data-no-translate style={mutedStyle}>{row.fromDate?row.fromDate+" - ":""}{row.date}{name?" ? "+name:""}</span>
+                {row.scope==="financing"&&<span style={mutedStyle}>{uiString("Financing record; not a recorded Treasury cash movement.")}</span>}
+                {row.restrictedMinor&&BigInt(row.restrictedMinor)>0n&&<span style={mutedStyle}>{uiString("Restricted loan-funded portion")}: <span data-no-translate>{formatFiscalMinor(row.restrictedMinor,displayCurrency)}</span> ? {uiString("Change in liquid cash")}: <span data-no-translate>{formatFiscalMinor(row.cashDeltaMinor,displayCurrency)}</span></span>}
+                <div style={flexStyle}>
+                  {projectExists&&onOpenProject&&<button style={buttonStyle} onClick={()=>onOpenProject(row.projectId)}>{uiString("View project")}</button>}
+                  {row.facilityIds·.map(id=>{
+                    const facility=facilities.find(entry=>entry.terms.facilityId===id);
+                    return facility&&<button key={id} style={buttonStyle} onClick={()=>{setFocusFacility(id);setTab("agreements");}}>{uiString("View agreements")} · <span data-no-translate>{lenderLabelOf(facility.terms)}</span></button>;
+                  })}
+                  {source&&<button style={buttonStyle} onClick={()=>showEventOnTimeline(source.id)}>{uiString("Source event")}</button>}
+                </div>
+              </div>;
+            })}
+            {history?.length>historyLimit&&<button style={buttonStyle} onClick={()=>setHistoryLimit(value=>value+30)}>{uiString("Show more")}</button>}
+
           </>
         )}
         {review && mode !== "list" && (

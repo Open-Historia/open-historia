@@ -89,6 +89,8 @@ import { financeWorldFields, mergeFinanceAwareCountryStat, refreshFinanceDebtRat
 import { normalizeNationalTreasury } from "./nationalTreasury.js";
 import { reconcileProjectSpending } from "./projectSpendReconciliation.js";
 import { settleNationalTreasuryPeriod } from "./nationalTreasurySettlement.js";
+import { prepareAcceptedFiscalRates } from "./nationalTreasuryTurn.js";
+import { normalizeFiscalIntent, normalizeFiscalOutcome } from "./fiscalAction.js";
 import { advanceCountryStatsInterval } from "./countryStatsProgression.js";
 import { normalizeFrozenCustomGrowthRules } from "./customStatGrowth.js";
 import {
@@ -637,6 +639,7 @@ export const normalizeActionEntry = (entry, index = 0) => {
     text: text || rawInput || title,
     title: title || rawInput || text,
     ...(unitRevert ? { unitRevert } : {}),
+    ...(entry.fiscalIntent === undefined ? {} : {fiscalIntent:normalizeFiscalIntent(entry.fiscalIntent)}),
     // The round a skip carried the order out in (AI/playerFocus.js settleOrders).
     ...(Number.isInteger(entry.resolvedRound) ? { resolvedRound: entry.resolvedRound } : {}),
     // Carried over unanswered from the last time skip (AI/playerFocus.js
@@ -3801,6 +3804,7 @@ export const normalizeEventEntry = (entry, index = 0) => {
     ...(places.length ? { places } : {}),
     id: normalizeOptionalString(entry.id) || generateId(`event-${index}`),
     impacts: normalizeEventImpacts(entry.impacts, entry),
+    ...(entry.fiscalOutcome === undefined ? {} : {fiscalOutcome:normalizeFiscalOutcome(entry.fiscalOutcome)}),
     agency: normalizeEventAgency(entry.agency),
     importance: normalizeOptionalString(entry.importance) || "minor",
     kind: normalizeRenamedKind(entry.kind) || "world",
@@ -6157,7 +6161,7 @@ export const applyEventImpactsToWorld = ({
   if (projectTurn && (!datedProjects || !validStatsChronology)) {
     throw new Error("Project Stats chronology requires a valid accepted turn.");
   }
-  datedProjects?.begin(statsStart, statsEnd, motion?.round);
+  datedProjects?.begin(statsStart, statsEnd, motion?.round, turnEvents, boardOnly);
   // Opt-in exclusively from the accepted solo jump/auto transaction. The
   // default remains read-only provenance for previews, GM and board carriers.
   const trackDatedStats = recordDatedStatEffects === true && validStatsChronology
@@ -6726,7 +6730,7 @@ export const advanceProjectsInWorld = ({ baseWorld, world, fromDate = "", toDate
   return settleProjectPeriod(base, world, null, period);
 };
 
-const settleProjectPeriod = (base, world, preparedTick, { fromDate, toDate, host, round }) => {
+const settleProjectPeriod = (base, world, preparedTick, { fromDate, toDate, host, round }, fiscalRates = null) => {
   const after = normalizeWorldState(world);
   const hasCash = Object.hasOwn(base, "nationalTreasury");
   if (hasCash !== Object.hasOwn(after, "nationalTreasury")) {
@@ -6756,7 +6760,7 @@ const settleProjectPeriod = (base, world, preparedTick, { fromDate, toDate, host
   }) : undefined;
   // Only a source-authored explicit settlement opt-in enables debits. The
   // existing P2B2a treasury-only and legacy paths remain non-spending.
-  const settledCash = cashSettlementEnabled ? settleNationalTreasuryPeriod(base.nationalTreasury, {
+  const settledCash = cashSettlementEnabled ? settleNationalTreasuryPeriod(fiscalRates?.treasury ?? base.nationalTreasury, {
     fromDate, toDate, projectSpending, dailyPayments: tick.payments,
     financeBefore: base.projectFinance, financeAfter: tick.finance?.ledger,
   }) : undefined;
@@ -7073,14 +7077,18 @@ const applyProjectOutcomeBatch = (nextWorld, projectBoard, outcomes, {
 // the established late Projects seam. No partial board is ever published.
 const preparedProjectTurns = new WeakMap();
 
-export const prepareProjectTurn = ({ baseWorld, fromDate, toDate, host = "", round = 0 }) => {
+export const prepareProjectTurn = ({ baseWorld, fromDate, toDate, host = "", round = 0, fiscalRateReview = null }) => {
   const base = normalizeWorldState(baseWorld);
   if (normalizeGameDate(fromDate) !== fromDate || normalizeGameDate(toDate) !== toDate
     || !(diffGameDays(fromDate, toDate) > 0) || !Number.isSafeInteger(round) || round < 0) {
     throw new Error("Project turn requires canonical dates, positive elapsed time and a valid round.");
   }
   const period = { fromDate, toDate, host, round };
-  const tick = tickProjectPeriod(base, period);
+  const fiscalRates = prepareAcceptedFiscalRates(base, period, fiscalRateReview);
+  // Private schedule affects the same native payment forecast and replay.
+  // The event world still has to match the ORIGINAL Treasury baseline.
+  const tickBase = fiscalRates ? { ...base, nationalTreasury: fiscalRates.treasury } : base;
+  const tick = tickProjectPeriod(tickBase, period);
   const dated = tick.outcomes.filter(outcome => ["complete", "established", "yield"].includes(outcome.type));
   const approved = new Map(tick.projects.map(project => [project.id, project]));
   let priorDate = fromDate;
@@ -7099,9 +7107,10 @@ export const prepareProjectTurn = ({ baseWorld, fromDate, toDate, host = "", rou
   let finished = false;
   const earlyApplied = [];
   const token = Object.freeze({
-    finish(world) {
+    finish(world, {events: finalEvents} = {}) {
       if (!sealed || finished) throw new Error("Project turn was not fully prepared or has already settled.");
-      const advanced = settleProjectPeriod(base, world, tick, period);
+      fiscalRates?.verifyEvents(finalEvents);
+      const advanced = settleProjectPeriod(base, world, tick, period, fiscalRates);
       const nextWorld = advanced.world;
       const resolve = createOwnerResolver(buildOwnerAliasMap(nextWorld.polityOverrides));
       const terms = project => JSON.stringify([
@@ -7154,10 +7163,11 @@ export const prepareProjectTurn = ({ baseWorld, fromDate, toDate, host = "", rou
     },
   });
   preparedProjectTurns.set(token, {
-    begin(start, end, acceptedRound) {
+    begin(start, end, acceptedRound, events, boardOnly) {
       if (begun || start !== fromDate || end !== toDate || acceptedRound !== round) {
         throw new Error("Project turn window or round does not match Stats chronology.");
       }
+      fiscalRates?.verifyEvents(events.filter(event=>!boardOnly.has(event.id)));
       begun = true;
     },
     applyThrough(world, date, inclusive, progressTargets) {

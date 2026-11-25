@@ -2,7 +2,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { confirmNativeStatsCalibration, proposeNativeStatsCalibration } from "../AI/gameplayLazy.js";
 import { isSimulationBusy } from "../AI/simulationStatus.js";
-import { nativeStatsCalibrationEligible } from "../../runtime/nativeStatsCalibrationReview.js";
+import { nativeStatsCalibrationAllowed } from "../../runtime/nativeStatsCalibrationReview.js";
 import { uiString } from "../../runtime/translator.js";
 import "./governmentPortfolio.css";
 
@@ -15,7 +15,7 @@ const ValueRow = ({ label, before, after, format }) => <>
 </>;
 
 export default function NativeStatsCalibrationReview({ target, sheet, definition, own, shared, gameKey, date, round }) {
-  const eligible = nativeStatsCalibrationEligible(sheet, definition);
+  const eligible = nativeStatsCalibrationAllowed(sheet, definition, { own, shared });
   const calibrated = Boolean(definition?.custom && sheet?.territorialComponents?.length && sheet?.statAssessmentReceipts?.some(row=>row.kind==="manual-native-calibration"));
   const [review,setReview] = useState(null);
   const [busy,setBusy] = useState("");
@@ -25,7 +25,7 @@ export default function NativeStatsCalibrationReview({ target, sheet, definition
   // unsaved proposals when it closes; never commit from a stale selection.
   useEffect(()=>()=>controller.current?.abort(),[]);
   const start = async (apply=false) => {
-    if (busy || isSimulationBusy() || shared || !own || !eligible) return;
+    if (busy || isSimulationBusy() || !eligible) return;
     const request = new AbortController();
     controller.current?.abort();
     controller.current = request;
@@ -49,10 +49,10 @@ export default function NativeStatsCalibrationReview({ target, sheet, definition
       if (!request.signal.aborted) setBusy("");
     }
   };
-  if (shared || !own || (!eligible && !calibrated)) return null;
+  if (shared || (!eligible && !(own && calibrated))) return null;
   return <section className="oh-treasury-card" data-oh-native-calibration aria-label={uiString("Native economic baseline")}>
     <header><strong>{uiString("Native economic baseline")}</strong>
-      <span className="oh-treasury-muted">{uiString(calibrated?"Mapped baseline":"Aggregate only")}</span></header>
+      <span className="oh-treasury-muted">{uiString(sheet?.territorialComponents?.length?"Mapped baseline":"Aggregate only")}</span></header>
     <dl className="oh-treasury-rows">
       <ValueRow label="Native GDP (USD 2026)" before={sheet.economy?.gdp} format={money}/>
       <ValueRow label="Native population" before={sheet.population?.total} format={number}/>

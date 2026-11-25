@@ -48,8 +48,6 @@
 .oh-asc-draft-note { padding:1rem; border-top:1px solid var(--oh-grey-border); }
 .oh-asc-reset { margin:1rem; }
 .oh-asc-remove { color:#fca5a5!important; }
-.oh-asc-add { display:flex; align-items:flex-end; flex-wrap:wrap; gap:.6rem; padding:.65rem .8rem; background:var(--oh-grey-surface); border-bottom:1px solid var(--oh-grey-border); }
-.oh-asc-add .oh-ads-field { flex:1 1 150px; }
 .oh-asc-error { margin:.6rem .8rem; }
 @media(max-width:1050px){.oh-asc{grid-template-columns:145px minmax(0,1fr) 220px}.oh-asc-stage{padding:.75rem}}
 @media(max-width:800px){.oh-asc{display:flex;flex-direction:column}.oh-asc-layers{max-height:160px}.oh-asc-center{min-height:400px;flex:1}.oh-asc-inspector{max-height:320px}.oh-asc-stage{min-height:240px}}
@@ -88,3 +86,17 @@
 .oh-asc-layer-block[data-insertion="before"]::after { top:0; }
 .oh-asc-layer-block[data-insertion="after"]::after { bottom:0; }
 .oh-asc-layer-line[data-drop-group] { outline:1px solid var(--oh-ui-accent); background:var(--oh-ui-active); }
+
+.oh-asc-presentation-picker { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.35rem; }
+.oh-asc-presentation-picker>button { display:flex; flex-direction:column; align-items:center; min-width:0; text-align:center; padding:.35rem; gap:.15rem; border:1px solid var(--oh-grey-border); border-radius:4px; background:var(--oh-grey-bg); color:var(--oh-grey-muted); font-size:.66rem!important; }
+.oh-asc-presentation-picker>button[aria-pressed=true] { background:var(--oh-ui-active); border-color:var(--oh-ui-accent); color:var(--oh-grey-text); }
+.oh-asc-presentation-picker>button:hover { border-color:var(--oh-ui-accent); }
+.oh-asc-presentation-picker svg { width:100%; max-width:76px; height:36px; }
+.oh-asc-appearance-options { display:grid; gap:.5rem; margin-top:.45rem; }
+.oh-asc-appearance-options input[type=range] { width:100%; accent-color:var(--oh-ui-accent); }
+.oh-asc-appearance-options .oh-color-trigger { height:28px; width:100%; padding:1px; }
+.oh-asc-appearance-options .oh-ads-check { display:flex; gap:.4rem; align-items:center; }
+.oh-asc-appearance-options .oh-ads-check input { accent-color:var(--oh-ui-accent); }
+
+.oh-asc-layer>.oh-asc-layer-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.oh-asc-layer>small { flex-shrink:0; margin-left:auto; font-size:.65rem; }

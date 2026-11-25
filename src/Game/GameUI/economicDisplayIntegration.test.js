@@ -35,11 +35,13 @@ test("New Game, scenario editor and campaign Settings persist one independent cu
 
 test("existing custom-sheet GDP uses the selected currency in Country, Ranking and Advanced Statistics", () => {
   const stats = read("./stats.jsx");
-  assert.match(stats, /const CustomStatsSheet = \(\{ definition, sheet, hiddenKeys = \[\], displayCurrency, growthRules = \[\], target, own, shared, intelligence, autoOpening, onAutoOpeningConsumed \}\)/);
+  assert.match(stats, /const CustomStatsSheet = \(\{ definition, sheet, hiddenKeys = \[\], displayCurrency, growthRules = \[\], target, own, shared, intelligence, historicalSamples, date, round, monetary = true \}\)/);
   // Legacy custom GDP keeps its existing independently authored numeric value
   // and currency path; explicit native GDP instead reads its canonical backend.
   assert.match(stats, /value=\{reading \? reading\.value : values\[stat\.key\]\} displayCurrency=\{displayCurrency\}/);
   assert.match(stats, /resolveNationalStatReading\(stat, sheet\)/);
+  assert.match(stats, /<StatsWidgetReading stat=\{stat\} value=\{value\} displayCurrency=\{displayCurrency\} appearance=\{widget.appearance\} options=\{widget.options\} history=\{history\} historyScope=\{historyScope\}/);
+  assert.match(read("./StatsWidgetGrid.jsx"), /formatCustomStatValue\(displayStat,value,\{economicDisplayCurrency:displayCurrency\}\)/);
   assert.match(stats, /const formatRankingValue = \(metric, value, displayCurrency\)/);
   assert.match(stats, /formatRankingValue\(metric, row\.value, displayCurrency\)/);
   assert.match(stats, /advancedMetricGroupsFor\(indexRows, statSheetDefinition, displayCurrency\)/);

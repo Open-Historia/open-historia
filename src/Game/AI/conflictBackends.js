@@ -65,9 +65,12 @@ export const conflictBackendsRequest = ({ date = "", rules = "", player = "", co
     .slice(0, CONFLICT_BACKENDS_MOST);
   const both = custom ? asked.filter((entry) => !entry.values) : [];
   const rating = military && asked.some((entry) => !entry.rated);
+  const compositions=list(sheet?.compositions);
+  const firstComposition=compositions.find(row=>row.key===sheet?.keys?.[0]);
+  const exampleReading=firstComposition?JSON.stringify(firstComposition.example):"0";
   const militaryExample = rating ? `,"military":${MILITARY_EXAMPLE}` : "";
   const example = both.length > 0
-    ? `{"countries":[{"country":"the exact name you were given","population":5000000,"gdp":30000000000,"budgetBalance":-2,"publicDebt":40,"customStats":{"${clean(sheet.keys[0])}":0}${militaryExample}}]}`
+    ? `{"countries":[{"country":"the exact name you were given","population":5000000,"gdp":30000000000,"budgetBalance":-2,"publicDebt":40,"customStats":{"${clean(sheet.keys[0])}":${exampleReading}}${militaryExample}}]}`
     : `{"countries":[{"country":"the exact name you were given","population":5000000,"gdp":30000000000,"budgetBalance":-2,"publicDebt":40${militaryExample}}]}`;
   const systemPrompt = [
     "You are Open Historia's national-statistics estimator. For each polity you are given, estimate four figures the game's own arithmetic needs and no player sees:",
@@ -85,6 +88,7 @@ export const conflictBackendsRequest = ({ date = "", rules = "", player = "", co
         ? "For a polity whose sheet is shown: its sheet stands as it is. Return its four figures only, agreeing with that sheet."
         : "",
     ].filter((line, index) => line || index === 0) : []),
+    ...(compositions.length&&both.length?["Complete composition objects are not scalar values. Use the following exact contracts even if the short sheet summary is truncated:",...compositions.map(row=>row.key+": "+row.contract+(row.description?" "+row.description:""))]:[]),
     ...(rating ? [
       "",
       "For a polity marked `and its military`, also rate how it makes war, in `military`, each a whole number from 0 to 100 where 50 is an ordinary army of its era.",

@@ -1,5 +1,5 @@
 /*! Open Historia - read-only, single-owner national Statistics presentation bindings. */
-import { NATIONAL_NATIVE_METRICS, normalizeStatSheetDefinition, projectNativeStatValue } from "./statIndexDefinitions.js";
+import { NATIONAL_NATIVE_METRICS, normalizeStatSheetDefinition, projectNativeStatValue, readCompositionValue, compositionDenominatorStat, compositionHasDenominator } from "./statIndexDefinitions.js";
 
 const own = (object, key) => Object.prototype.hasOwnProperty.call(object ?? {}, key);
 const finite = (value) => typeof value === "number" && Number.isFinite(value);
@@ -52,6 +52,10 @@ export const resolveNationalStatReading = (stat, sheet) => {
   if (!key) return { source: "invalid", status: "invalid-definition", value: null };
   if (!stat.nativeMetric) {
     const value = sheet?.customStats?.[key];
+    if(stat.kind==="composition"){
+      const reading=readCompositionValue(value,stat.composition);
+      return {source:"custom",status:reading?"ready":own(sheet?.customStats,key)?"review-required":"unavailable",value:reading};
+    }
     return { source: "custom", status: finite(value) ? "ready" : "unavailable", value: finite(value) ? value : null };
   }
   const native = NATIONAL_NATIVE_METRICS[stat.nativeMetric];
@@ -89,6 +93,10 @@ export const resolveNationalStatHistoryReading = (stat, sample) => {
   if (!key) return { source: "invalid", status: "invalid-definition", value: null };
   if (!stat.nativeMetric) {
     const value = sample?.customStats?.[key];
+    if(stat.kind==="composition"){
+      const reading=readCompositionValue(value,stat.composition);
+      return {source:"custom",status:reading?"ready":own(sample?.customStats,key)?"review-required":"unavailable",value:reading};
+    }
     return { source: "custom", status: finite(value) ? "ready" : "unavailable", value: finite(value) ? value : null };
   }
   const native = NATIONAL_NATIVE_METRICS[stat.nativeMetric];
@@ -109,4 +117,17 @@ export const resolveNationalStatHistoryReading = (stat, sample) => {
         : sample?.[root];
   const value = projectNativeStatValue(stat.nativeMetric, raw);
   return { source: "native", status: finite(value) ? "ready" : "unavailable", value: finite(value) ? value : null };
+};
+
+// Read the original total at the same polity/snapshot, never infer from a
+// label or duplicate alias. Direct native totals do not replace custom cards.
+export const resolveCompositionDenominator=(stat,rows,sheet)=>{
+  if(!compositionHasDenominator(stat?.composition))return null;
+  const source=compositionDenominatorStat(stat.composition,rows);
+  if(!source)return {status:"invalid-definition",stat:null,value:null};
+  const reading=source.nativeMetric?
+    {status:"ready",value:projectNativeStatValue(source.nativeMetric,nativeAt(sheet,NATIONAL_NATIVE_METRICS[source.nativeMetric].path))}:
+    resolveNationalStatReading(source,sheet);
+  const value=reading.value;
+  return {stat:source,status:reading.status==="ready"&&finite(value)&&value>=0?"ready":"unavailable",value:reading.status==="ready"&&finite(value)&&value>=0?value:null};
 };

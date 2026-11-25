@@ -1,5 +1,6 @@
 /*! Open Historia — Advisor Action review; proposals are never board writes. AGPL-3.0-or-later. */
 import { planAdvisorActionEdits } from "./advisorBlocks.js";
+import { normalizeFiscalIntent, sameFiscalIntent } from "../../runtime/fiscalAction.js";
 
 const nonempty = (value, max = 12000) => typeof value === "string" ? value.trim().slice(0, max) : "";
 const MAX_PROPOSALS_PER_REPLY = 24;
@@ -42,6 +43,16 @@ export const actionProposalsFromReply = (operations, messageId) => {
       return;
     }
     const kind = raw.kind === "chat" ? "chat" : "action";
+    let fiscalIntent;
+    if(raw.fiscalIntent!==undefined){
+      try{
+        if(operation!=="create"||kind!=="action")throw new Error("requires a new government Action");
+        fiscalIntent=normalizeFiscalIntent(raw.fiscalIntent);
+      }catch(error){
+        problems.push("Action entry "+(index+1)+": "+error.message+"; no fiscal proposal was offered.");
+        return;
+      }
+    }
     proposals.push({
       id: `proposal-${index}`,
       actionId: `action-${messageId}-${index}`,
@@ -50,6 +61,7 @@ export const actionProposalsFromReply = (operations, messageId) => {
       ...(title ? { title } : {}),
       ...(text ? { text } : {}),
       ...(operation === "create" ? { kind } : {}),
+      ...(fiscalIntent ? { fiscalIntent } : {}),
     });
   });
   return { proposals, problems };
@@ -97,6 +109,10 @@ const validateProposal = (proposal) => {
   if (proposal.operation !== "remove" && !nonempty(proposal.title) && !nonempty(proposal.text)) {
     throw new Error("The proposed Action has no content.");
   }
+  if(proposal.fiscalIntent!==undefined){
+    if(proposal.operation!=="create"||proposal.kind!=="action")throw new Error("Fiscal intent requires a new government Action.");
+    normalizeFiscalIntent(proposal.fiscalIntent);
+  }
   return proposal;
 };
 
@@ -115,7 +131,7 @@ export const planApprovedAdvisorAction = (actions, proposal, normalizeAction, { 
         throw new Error("This Advisor Action has already been resolved and cannot be queued again.");
       }
       if (prior.title !== (item.title || item.text) || prior.text !== (item.text || item.title)
-          || prior.kind !== item.kind) {
+          || prior.kind !== item.kind || !sameFiscalIntent(prior.fiscalIntent,item.fiscalIntent)) {
         throw new Error("An order with this proposal ID already exists with different contents.");
       }
       return { next: current, changed: false, receipt: { status: "queued", actionId: prior.id, title: prior.title } };
@@ -125,6 +141,7 @@ export const planApprovedAdvisorAction = (actions, proposal, normalizeAction, { 
     if (!target || target.status !== "planned") {
       throw new Error("The referenced order is missing or no longer awaiting execution. Review the Actions board.");
     }
+    if(item.operation==="edit"&&target.fiscalIntent)throw new Error("Cancel this fiscal Action and propose new terms to change its approved financial limit.");
   }
 
   const raw = item.operation === "create"
@@ -135,6 +152,7 @@ export const planApprovedAdvisorAction = (actions, proposal, normalizeAction, { 
   const plan = planAdvisorActionEdits(current, [raw], (created) => normalizeAction({
     ...created,
     id: item.actionId,
+    ...(item.fiscalIntent ? {fiscalIntent:normalizeFiscalIntent(item.fiscalIntent)} : {}),
   }), { repeatOf });
   if (plan.problems.length || plan.items.length !== 1) {
     throw new Error(plan.problems.join(" ") || "The requested Action could not be queued.");
@@ -198,7 +216,8 @@ const matchesProposedOrder = (proposal, action) =>
   && action.title === (proposal.title || proposal.text)
   && action.text === (proposal.text || proposal.title)
   && action.kind === (proposal.kind || "action")
-  && action.source === "advisor";
+  && action.source === "advisor"
+  && sameFiscalIntent(proposal.fiscalIntent,action.fiscalIntent);
 
 export const advisorActionCardState = (proposal, receipt, action, targetAction) => {
   if (proposal?.operation !== "create") {

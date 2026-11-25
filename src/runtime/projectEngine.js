@@ -633,7 +633,8 @@ export const projectStatTargetIssue = (plan, definitionInput) => {
   if (!definitionInput) return "";
   const definition = normalizeStatSheetDefinition(definitionInput, { fallbackStandard: false });
   const rows = definition.custom ? definition.sections.flatMap(section => section.stats) : [];
-  const independent = new Set(rows.filter(row => !row.nativeMetric).map(row => row.key));
+  const independent = new Set(rows.filter(row => !row.nativeMetric&&row.kind!=="composition").map(row => row.key));
+  const compositions=new Set(rows.filter(row=>row.kind==="composition").map(row=>row.key));
   const bound = new Map(rows.filter(row => row.nativeMetric).map(row => [row.key, row.nativeMetric]));
   for (const effect of [...asArray(plan?.effects), ...(plan?.ongoing === true || plan?.ongoing === "true" ? asArray(plan?.yields) : [])]) {
     const type = asText(effect?.type || effect?.system || effect?.kind, 20);
@@ -642,6 +643,7 @@ export const projectStatTargetIssue = (plan, definitionInput) => {
     if (!statMeasure(stat)) return "Unsupported Project statistic: use an existing canonical stat path.";
     if (!definition.custom || !stat.startsWith("customStats.")) continue;
     const key = stat.slice("customStats.".length);
+    if(compositions.has(key))return "Project statistic "+key+" is a composition; additive scalar effects cannot change an atomic distribution.";
     if (independent.has(key)) continue;
     const metric = bound.get(key);
     if (metric) {
@@ -660,6 +662,7 @@ export const describeProjectStatTargets = (definitionInput) => {
   const definition = normalizeStatSheetDefinition(definitionInput, { fallbackStandard: false });
   if (!definition.custom) return "";
   return definition.sections.flatMap(section => section.stats).map(row => {
+    if(row.kind==="composition")return row.label+": composition; no direct additive Project effect";
     if (!row.nativeMetric) return `customStats.${row.key} = ${row.label} (${row.kind}; additive units)`
       + `, ${row.decimals} decimal places${Number.isFinite(row.minimum) ? `, min ${row.minimum}` : ""}${Number.isFinite(row.maximum) ? `, max ${row.maximum}` : ""}${row.description ? `: ${row.description}` : ""}`;
     const path = NATIONAL_NATIVE_METRICS[row.nativeMetric].path?.join(".");

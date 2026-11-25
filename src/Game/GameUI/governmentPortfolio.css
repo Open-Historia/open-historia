@@ -70,7 +70,49 @@
 .oh-treasury-widget { display:grid; align-content:start; gap:.3rem; min-width:0; padding:.64rem .48rem; border-bottom:1px solid var(--oh-ui-line,rgba(156,188,211,.13)); font-size:.72rem; }
 .oh-treasury-widget header { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:.25rem; }
 
-/* A grid widget must not grow into an assessment form. */
-.oh-treasury-widget-dialog { width:min(620px,calc(100vw - 2rem)); max-height:calc(100dvh - 2rem); overflow:auto; background:var(--oh-grey-surface); color:var(--oh-grey-text); border:1px solid var(--oh-grey-border); border-radius:12px; padding:1rem; }
-.oh-treasury-widget-dialog::backdrop { background:rgba(0,0,0,.55); }
-.oh-treasury-widget-dialog .oh-treasury-review { margin:0; border:0; padding:0; }
+/* Review flows with the National section, outside authored grid geometry. */
+.oh-treasury-inline { background:transparent; border:0; border-bottom:1px solid var(--oh-grey-border); border-radius:0; margin:.35rem 0 .6rem; padding:.65rem .5rem; color:var(--oh-grey-text); font-size:.78rem; min-width:0; overflow-wrap:anywhere; }
+.oh-treasury-inline > header > button { width:auto; margin:0; }
+.oh-treasury-inline .oh-treasury-review { border:0; border-radius:0; background:transparent; padding:0; margin:0; }
+.oh-treasury-review > header { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.5rem; }
+.oh-treasury-inline .oh-treasury-review button,.oh-treasury-inline .oh-treasury-review-launch { background:var(--oh-grey-raised); border-color:var(--oh-grey-border); color:var(--oh-ui-accent); }
+.oh-treasury-inline .oh-treasury-review select,.oh-treasury-inline .oh-treasury-review input:not([type="checkbox"]) { background:var(--oh-grey-bg); border-color:var(--oh-grey-border); color:var(--oh-grey-text); }
+.oh-treasury-proposal { display:grid; gap:.55rem; min-width:0; }
+.oh-treasury-proposal-values { grid-template-columns:minmax(0,1fr) minmax(0,max-content); gap:.5rem .65rem; align-items:baseline; margin:.15rem 0; }
+.oh-treasury-proposal-values dd { font-size:1rem; font-weight:750; overflow-wrap:anywhere; }
+.oh-treasury-proposal-values dt:first-child,.oh-treasury-proposal-values dd:first-of-type { padding-bottom:.35rem; border-bottom:1px solid var(--oh-grey-border); }
+.oh-treasury-provenance { min-width:0; overflow-wrap:anywhere; }
+.oh-treasury-provenance p { margin:.5rem 0; white-space:pre-wrap; }
+.oh-treasury-provenance > summary { cursor:pointer; color:var(--oh-ui-accent); }
+.oh-swg-finance-review:disabled { opacity:.55; cursor:default; }
+
+/* Assessment activity belongs to National Stats, not the Treasury card. */
+.oh-stat-history { min-width:0; margin:.35rem 0; padding:.55rem .5rem; border-bottom:1px solid var(--oh-grey-border); font-size:.76rem; color:var(--oh-grey-text); overflow-wrap:anywhere; }
+.oh-stat-history>summary { cursor:pointer; font-weight:700; padding:.35rem 0; color:var(--oh-ui-accent); }
+.oh-stat-history>summary>.oh-stat-history-counts { display:flex; flex-wrap:wrap; margin:.2rem 0 0 1rem; }
+.oh-stat-history-counts { display:flex; flex-wrap:wrap; gap:.25rem .6rem; font-size:.68rem; font-weight:400; color:var(--oh-grey-muted); }
+.oh-stat-history-group>h4 { font-size:.69rem; color:var(--oh-grey-muted); margin:.6rem 0 0; font-weight:650; }
+.oh-stat-history-sources { margin:.5rem 0; }
+.oh-stat-history-sources>summary { color:var(--oh-ui-accent); cursor:pointer; font-weight:650; }
+.oh-stat-history-body { display:grid; gap:.5rem; min-width:0; }
+.oh-stat-history-muted { color:var(--oh-grey-muted); font-size:.68rem; line-height:1.4; margin:.15rem 0; }
+.oh-stat-history-receipt { min-width:0; padding:.35rem 0; border-top:1px solid var(--oh-grey-border); }
+.oh-stat-history-receipt>summary { display:flex; align-items:baseline; flex-wrap:wrap; justify-content:space-between; gap:.25rem; cursor:pointer; }
+.oh-stat-history-receipt>summary>span { display:grid; gap:.1rem; }
+.oh-stat-history-receipt>summary>span>strong::before { content:"\25B8  "; color:var(--oh-ui-accent); }
+.oh-stat-history-receipt[open]>summary>span>strong::before { content:"\25BE  "; }
+.oh-stat-history-receipt>summary>time { font-size:.68rem; color:var(--oh-grey-muted); }
+.oh-stat-history-rows { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:0 .6rem; margin:.35rem 0; }
+.oh-stat-history-rows>dt,.oh-stat-history-rows>dd { padding:.4rem 0; border-bottom:1px solid var(--oh-grey-border); min-width:0; }
+.oh-stat-history-rows>dt { color:var(--oh-grey-muted); }
+.oh-stat-history-rows>dd { margin:0; text-align:end; font-variant-numeric:tabular-nums; }
+.oh-stat-history-current { font-weight:650; }
+.oh-stat-history-previous { color:var(--oh-grey-muted); }
+.oh-stat-history-composition { display:grid; gap:.15rem; text-align:start; }
+.oh-stat-history-composition>span { display:flex; justify-content:space-between; gap:.4rem; }
+.oh-stat-history-rows>dt:has(+ dd .oh-stat-history-composition) { grid-column:1/-1; border-bottom:0; padding-bottom:.1rem; font-weight:650; }
+.oh-stat-history-rows>dd:has(.oh-stat-history-composition) { grid-column:1/-1; }
+.oh-stat-history-composition>span>span:first-child { min-width:0; overflow-wrap:anywhere; }
+.oh-stat-history-composition>span>span:last-child { flex-shrink:0; text-align:end; }
+.oh-stat-history-evidence { display:block; width:100%; padding:.35rem; margin:.2rem 0; text-align:start; font:inherit; color:var(--oh-ui-accent); background:var(--oh-grey-raised); border:1px solid var(--oh-grey-border); border-radius:4px; cursor:pointer; overflow-wrap:anywhere; }
+.oh-stat-history summary:focus-visible,.oh-stat-history-evidence:focus-visible { outline:2px solid var(--oh-ui-accent); outline-offset:2px; }

@@ -51,7 +51,7 @@ test("custom layout owns widget positions; technical panels are confined to expl
  assert.match(src,/management=\{<div data-oh-stat-management>/);
  assert.match(src,/!statSheetDefinition.custom && worldSnapshot &&/);
  const finance=fs.readFileSync(new URL("./projectFinance.jsx",import.meta.url),"utf8");
- assert.match(finance,/<NationalTreasuryCard target=\{review.actor\} shared=\{false\} own \/>/);
+ assert.match(finance,/<NationalTreasuryCard target=\{review.actor\} shared=\{false\} own financeOverview \/>/);
 });
 
 

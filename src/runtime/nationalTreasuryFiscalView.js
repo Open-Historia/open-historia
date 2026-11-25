@@ -1,4 +1,5 @@
 /*! Open Historia - modeled fiscal read projection over validated Treasury receipts. AGPL-3.0-or-later. */
+import { formatEconomicDisplayMinor } from "./economicDisplayCurrency.js";
 import { nationalTreasuryView } from "./nationalTreasuryView.js";
 import { NATIONAL_TREASURY_UNIT } from "./nationalTreasury.js";
 
@@ -37,12 +38,9 @@ export const modeledFiscalResult = (receipt) => {
 
 // Derived totals can exceed a single canonical monetary field's bound.
 // This is display only; do not broaden the native monetary input validator.
-export const formatFiscalMinor = (value) => {
-  if (typeof value !== "string" || !/^-?(?:0|[1-9][0-9]{0,33})$/.test(value)) return "-";
-  const negative = value.startsWith("-");
-  const digits = (negative ? value.slice(1) : value).padStart(3, "0");
-  return (negative ? "-$" : "$") + digits.slice(0, -2).replace(/\B(?=(\d{3})+(?!\d))/g, ",") + "." + digits.slice(-2);
-};
+export const formatFiscalMinor = (value, displayCurrency = "USD") =>
+  typeof value === "string" && /^-?(?:0|[1-9][0-9]{0,33})$/.test(value)
+    ? formatEconomicDisplayMinor(value, displayCurrency) : "\u2014";
 
 // Own government, nonshared, settled current clock. One accepted receipt only.
 // This is context for judgment, never permission to spend or book money.

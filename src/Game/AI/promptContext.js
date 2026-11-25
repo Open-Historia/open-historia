@@ -1,3 +1,4 @@
+import { fiscalActionPrompt } from "../../runtime/fiscalAction.js";
 import dayjs from "dayjs";
 import { JSON_URLS, getNationTags, loadRegionCatalog, loadScenarioRegionCatalog, prepareWorkerFetchableUrl, readJson } from "../../runtime/assets.js";
 import { resolveAllCountryTags, resolveCountryTags } from "../../runtime/countryTags.js";
@@ -1076,7 +1077,7 @@ export const buildActionHistoryText = (actions, { includeResolved = false, inclu
     const kindLabel = `${action.kind === "chat" ? "chat" : "action"}${action.ownerCode ? `, ${action.ownerCode}` : ""}`;
     const statusLabel = action.status !== "planned" ? ` [${action.status}]` : "";
     const id = ids && action.status === "planned" && action.id ? `[${action.id}] ` : "";
-    return `- ${id}(${kindLabel}) ${action.title}${statusLabel}: ${buildActionDisplayText(action)}`;
+    return `- ${id}(${kindLabel}) ${action.title}${statusLabel}: ${buildActionDisplayText(action)}${fiscalActionPrompt(action)}`;
   };
 
   if (!includeResolved) {
@@ -1477,7 +1478,7 @@ export const buildPlannedActionsWithIdsText = (actions) => {
   const planned = normalizeActions(actions).filter((action) => action.status === "planned");
   if (planned.length === 0) return "No planned actions are currently queued.";
   return planned
-    .map((action) => `- [id ${action.id}] (${action.kind === "chat" ? "chat" : "action"}) ${action.title}: ${buildActionDisplayText(action)}`)
+    .map((action) => `- [id ${action.id}] (${action.kind === "chat" ? "chat" : "action"}) ${action.title}: ${buildActionDisplayText(action)}${fiscalActionPrompt(action)}`)
     .join("\n");
 };
 

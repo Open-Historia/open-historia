@@ -6,6 +6,9 @@ import { CUSTOM_NATIVE_OPTIONAL_METRIC_KEYS, DEFAULT_STAT_INDEX_KEYS, DEFAULT_ST
 import { normalizeStatSourceReconciliations } from "./statsSourceReconciliationRecord.js";
 import { normalizeStatAssessmentReceipts } from "./statAssessmentReceipts.js";
 import { normalizeCustomGrowthAnchors, resetChangedCustomGrowthAnchors } from "./customStatGrowth.js";
+import { resolveCompositionDenominator, resolveNationalStatReading } from "./statsMetricBindings.js";
+import { formatEconomicDisplayValue, normalizeEconomicDisplayCurrency } from "./economicDisplayCurrency.js";
+import { readCompositionValue, assertCompositionPatch, describeComposition, compositionAmounts, compositionCategories, normalizeCustomStatValues, statSheetKeys } from "./statIndexDefinitions.js";
 
 /*! Open Historia — native persistent country statistics and economic aggregation. */
 
@@ -62,13 +65,18 @@ const finite = (value) => Number.isFinite(Number(value));
 const MAX_CUSTOM_STATS_VALUES = 60;
 export const normalizeCustomCountryStats = (value) => {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  assertCompositionPatch({},value);
   const out = {};
   for (const [rawKey, rawValue] of Object.entries(value)) {
     const key = clean(rawKey);
     if (!/^[A-Za-z][A-Za-z0-9]{0,39}$/.test(key)) continue;
-    const number = parseStatNumber(rawValue);
-    if (!Number.isFinite(number)) continue;
-    out[key] = Math.max(-1e18, Math.min(1e18, number));
+    const composition=readCompositionValue(rawValue);
+    if(composition)out[key]=composition;
+    else {
+      const number = parseStatNumber(rawValue);
+      if (!Number.isFinite(number)) continue;
+      out[key] = Math.max(-1e18, Math.min(1e18, number));
+    }
     if (Object.keys(out).length >= MAX_CUSTOM_STATS_VALUES) break;
   }
   return Object.keys(out).length ? out : undefined;
@@ -1057,6 +1065,7 @@ export const mergeCountryStatPatch = (
   const stability = normalizePercent(patch.stability);
   if (stability != null) merged.stability = Math.round(stability);
 
+  assertCompositionPatch(base.customStats,patch.customStats);
   const customStatsPatch = normalizeCustomCountryStats(patch.customStats);
   if (customStatsPatch) {
     merged.customStats = {
@@ -1512,12 +1521,14 @@ export const isCompleteCountryStatSheet = (value) => {
 export const isCompleteCustomCountryStatSheet = (value, expectedKeys = []) => {
   const sheet = normalizeCountryStatSheet(value);
   if (!sheet) return false;
-  const keys = (Array.isArray(expectedKeys) ? expectedKeys : []).map(clean).filter(Boolean);
+  const definition=!Array.isArray(expectedKeys)&&expectedKeys?.custom?expectedKeys:null;
+  const keys = (definition?statSheetKeys(definition):Array.isArray(expectedKeys)?expectedKeys:[]).map(clean).filter(Boolean);
   // An explicitly native-only custom presentation has no independent custom
   // numbers to complete. It is ready only once its hidden native backend exists.
   if (!keys.length) return Number.isSafeInteger(sheet.population?.total) && sheet.population.total >= 1;
   if (!sheet.customStats) return false;
-  return keys.every((key) => Number.isFinite(Number(sheet.customStats?.[key])));
+  if(definition){const values=normalizeCustomStatValues(sheet.customStats,definition,{partial:true});return keys.every(key=>Object.hasOwn(values,key));}
+  return keys.every((key) => Number.isFinite(sheet.customStats?.[key]) || readCompositionValue(sheet.customStats?.[key])!==null);
 };
 
 // Whether a tracked polity's sheet is complete enough for the periodic refresh
@@ -1646,7 +1657,7 @@ const describeStatsTrend = (samples, { limit = 6 } = {}) => {
   }).filter(Boolean).join("\n");
 };
 
-export const describeCountryStatsForAdvisor = (value, { name = "", definition = null, intelligence = null, history = null } = {}) => {
+export const describeCountryStatsForAdvisor = (value, { name = "", definition = null, intelligence = null, history = null, displayCurrency = "USD" } = {}) => {
   const sheet = finalizeCountryStatSheet(value);
   if (!sheet || typeof sheet !== "object") return "";
   const lines = [];
@@ -1660,15 +1671,27 @@ export const describeCountryStatsForAdvisor = (value, { name = "", definition = 
   if (intelligence != null && finite(intelligence)) lines.push(`Intelligence service: ${Math.round(Number(intelligence))}/100`);
 
   if (definition?.custom && Array.isArray(definition.sections)) {
-    const values = { ...(sheet.indices || {}), ...(sheet.customStats || {}) };
+    const allRows=definition.sections.flatMap(section=>section.stats??[]);
     for (const section of definition.sections) {
       const rows = (section.stats || [])
-        .filter((stat) => finite(values[stat.key]))
         .map((stat) => {
-          const figure = formatStatFigure(values[stat.key], { decimals: stat.decimals ?? 0 });
-          const shown = stat.kind === "index" ? `${figure}/100`
-            : stat.kind === "percentage" ? `${figure}%`
-              : `${stat.prefix || ""}${figure}${stat.suffix ? ` ${stat.suffix}` : ""}`;
+          const resolved=resolveNationalStatReading(stat,sheet);
+          if(resolved.status==="context-required")return stat.label+" (see own-government financial context, if available)";
+          if(resolved.status!=="ready")return stat.label+" ("+(resolved.status==="review-required"?"source review required; do not quote a conflicting reading":"not assessed")+")";
+          if(stat.kind==="composition"){
+            const reading=resolved.value,denominator=resolveCompositionDenominator(stat,allRows,sheet);
+            if(!denominator)return stat.label+" "+describeComposition(reading,stat.composition);
+            if(denominator.status!=="ready")return stat.label+" "+describeComposition(reading,stat.composition)+" (denominator unavailable; do not invent amounts)";
+            const source=denominator.stat,amounts=compositionAmounts(reading,denominator.value,source.decimals);
+            const unit=source.nativeMetric==="gdp"?"2026 USD":source.suffix||"";
+            const format=n=>(source.nativeMetric==="gdp"?"":source.prefix||"")+formatStatFigure(n,{decimals:source.decimals??0})+(unit?" "+unit:"");
+            return stat.label+" ("+source.label+": "+format(denominator.value)+"): "+compositionCategories(reading,stat.composition).map(c=>c.label+" "+reading.shares[c.key]/100+"%"+(amounts?" ("+format(amounts[c.key])+")":"")).join(", ");
+          }
+          const figure = formatStatFigure(resolved.value, { decimals: stat.decimals ?? 0 });
+          const nativeGdp=stat.nativeMetric==="gdp"||stat.nativeMetric==="gdpPerCapita";
+          const shown = stat.kind === "index" ? figure+"/100"
+            : stat.kind === "percentage" ? figure+"%"+(stat.nativeMetric==="gdpGrowthMonthly"?"/month (effective)": ["gdpGrowth","annualPopulationGrowth"].includes(stat.nativeMetric)?"/year":"")
+              : nativeGdp ? "$"+figure+" (2026 USD)" : (stat.prefix||"")+figure+(stat.suffix?" "+stat.suffix:"");
           return `${stat.label} ${shown}`;
         });
       if (rows.length) lines.push(`${section.label}: ${rows.join("; ")}`);
@@ -1681,6 +1704,7 @@ export const describeCountryStatsForAdvisor = (value, { name = "", definition = 
   }
 
   if (finite(sheet.population?.total)) lines.push(`Total population: ${compactEconomicNumber(sheet.population.total)}`);
+  if (finite(sheet.population?.annualGrowthRate)) lines.push("Annual population growth: "+formatSignedPercent(sheet.population.annualGrowthRate)+"/year");
 
   const economy = sheet.economy || {};
   const economic = [
@@ -1694,6 +1718,12 @@ export const describeCountryStatsForAdvisor = (value, { name = "", definition = 
     economy.currency ? `domestic currency ${economy.currency}` : "",
   ].filter(Boolean);
   if (economic.length) lines.push(`Economy: ${economic.join("; ")}`);
+  const currency=normalizeEconomicDisplayCurrency(displayCurrency);
+  if(currency!=="USD"){
+    const equivalents=[finite(economy.gdp)?"GDP "+formatEconomicDisplayValue(economy.gdp,currency,{compact:false}):"",
+      finite(economy.gdpPerCapita)?"GDP per capita "+formatEconomicDisplayValue(economy.gdpPerCapita,currency,{compact:false}):""].filter(Boolean);
+    if(equivalents.length)lines.push("Player display currency ("+currency+", 2026 equivalent): "+equivalents.join("; "));
+  }
 
   const breakdown = sheet.gdpBreakdown || {};
   const shares = ["agriculture", "industry", "services"]

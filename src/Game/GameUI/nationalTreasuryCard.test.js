@@ -7,12 +7,12 @@ test("Treasury is an optional own-government widget; full management remains in 
  assert.match(stats, /stat.nativeMetric === "treasuryCash" && reading\?\.status === "context-required".*<NationalTreasuryCard/);
  assert.match(stats, /widget=\{stat\}/);
  assert.match(card,/if \(widget && !own\) return null/);
- assert.match(fs.readFileSync(new URL("./projectFinance.jsx", import.meta.url),"utf8"), /<NationalTreasuryCard target=\{review.actor\} shared=\{false\} own \/>/);
+ assert.match(fs.readFileSync(new URL("./projectFinance.jsx", import.meta.url),"utf8"), /<NationalTreasuryCard target=\{review.actor\} shared=\{false\} own financeOverview \/>/);
  assert.match(card,/nationalTreasuryView\(world, game, \{ target, shared \}\)/);
  assert.match(card,/shared \|\| view.status === "nonmonetary" \|\| \(!view.owner && !view.openingAvailable && !own\)/);
  assert.match(card,/useRuntimeState\("world", selectWorld\)/);
- assert.match(card,/formatTreasuryMinor\(view.liquidCashMinor\)/);
- assert.match(card,/formatTreasuryWidgetValue\(widget, view.liquidCashMinor\)/);
+ assert.match(card,/formatTreasuryMinor\(view.liquidCashMinor, displayCurrency\)/);
+ assert.match(card,/formatTreasuryWidgetValue\(widget, view.liquidCashMinor, displayCurrency\)/);
  assert.match(card,/receipt.ordinaryProjectMinor/);
  assert.match(card,/receipt.debtServiceMinor/);
  assert.match(card,/view.pendingRates/);
@@ -24,17 +24,17 @@ test("latest settled interval shows partial modeled result separately from cash 
   assert.match(card, /Latest modeled fiscal result/);
   assert.match(card, /Partial coverage; not the annual national budget balance\./);
   for (const field of ["projectExpenseMinor", "restrictedProjectFundingMinor", "interestMinor", "principalMinor", "modeledNetMinor", "cashDeltaMinor"]) {
-    assert.match(card, new RegExp("formatFiscalMinor\\(fiscal\\." + field + "\\)"));
+    assert.match(card, new RegExp("formatFiscalMinor\\(fiscal\\." + field + ", displayCurrency\\)"));
   }
 });
 
 test("G4B2: ordinary arrears are visible outside details and due and paid are separately labeled", () => {
   assert.match(card, /Outstanding ordinary arrears/);
-  assert.match(card, /formatTreasuryMinor\(view\.ordinaryArrearsMinor\)/);
+  assert.match(card, /formatTreasuryMinor\(view\.ordinaryArrearsMinor, displayCurrency\)/);
   assert.match(card, /Tracked since \{\{date\}\}; earlier liabilities are not assessed\./);
   assert.match(card, /Ordinary obligations incurred/);
   assert.match(card, /Ordinary expenditure paid/);
   assert.match(card, /Modeled fiscal result \(paid basis\)/);
-  assert.match(card, /formatFiscalMinor\(fiscal\.openingOrdinaryArrearsMinor\)/);
-  assert.match(card, /formatFiscalMinor\(fiscal\.closingOrdinaryArrearsMinor\)/);
+  assert.match(card, /formatFiscalMinor\(fiscal\.openingOrdinaryArrearsMinor, displayCurrency\)/);
+  assert.match(card, /formatFiscalMinor\(fiscal\.closingOrdinaryArrearsMinor, displayCurrency\)/);
 });

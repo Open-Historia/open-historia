@@ -121,7 +121,7 @@ test("in a scenario with a sheet of its own the one request writes both layers: 
 
   // And it is kept as a whole sheet with both layers, dated as a first reading is; a sheet that was there is not written again.
   const turn = read("gameplay.js");
-  assert.ok(turn.includes("sheet: definition.custom ? { description: describeStatSheetDefinition(definition), keys } : null,"));
+  assert.ok(turn.includes("sheet: definition.custom ? { description: describeStatSheetDefinition(definition), keys, compositions: flattenStatSheetRows(definition)"));
   assert.ok(turn.includes("const values = definition.custom && !hasCanonicalPopulation && customStats && !ownSheet(latest, name)"));
   assert.ok(turn.includes("const missing = missingConflictBackendPatch(latest.countryStats?.[key], backend);"));
   assert.ok(turn.includes("applyCountryStatPatchToWorld(latest, key, { ...(whole ? { customStats: values } : {}), ...missing, ...rated }, whole"));

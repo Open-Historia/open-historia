@@ -16,11 +16,18 @@ const CONTINUITY_KEYS = new Set(["assessedDate","assessedRound","stateFingerprin
 const MODES = new Set(["historical_start","counterfactual_start","campaign_reconstruction"]);
 
 // A repair is an explicit option, never a new automatic reassessment trigger.
-// Existing territorial ledgers, intentionally landless actors and population-
-// only scenarios are outside this operation.
+// Established unheld ledgers, intentionally landless actors and population-
+// only scenarios are outside this operation. Held ledgers need a real rebase.
 export const nativeStatsCalibrationEligible = (sheet,definition) => Boolean(definition?.custom)
   && Boolean(sheet) && sheet.territorialScope !== "nonterritorial"
-  && !sheet.territorialComponents?.length && positive(sheet.population?.total) && positive(sheet.economy?.gdp);
+  && (sheet.continuity?.progressionBlocked === true || !sheet.territorialComponents?.length)
+  && positive(sheet.population?.total) && positive(sheet.economy?.gdp);
+
+// Solo foreign repair is limited to an actual native geographical hold; it
+// cannot become a general-purpose calibration of any foreign economy.
+export const nativeStatsCalibrationAllowed = (sheet,definition,{own=false,shared=false}={}) =>
+  !shared && nativeStatsCalibrationEligible(sheet,definition)
+  && (own || sheet.continuity?.progressionBlocked === true);
 
 const readings = sheet => ({
   gdp: sheet.economy.gdp,

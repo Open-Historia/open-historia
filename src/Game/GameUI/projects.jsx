@@ -533,7 +533,7 @@ const Milestones = ({ plan }) => {
 
 // ---- one card --------------------------------------------------------------
 
-const ProjectCard = memo(({ project, fundingMode, displayCurrency, statDefinition, eventTitles, expanded, busy, error = "", playerCountry, playerLandless, ownerFlags, ownerNames, finish, planning, onToggleExpand, onAskAdvisor, onShowOnMap, onSetFunding, onSetSecrecy, onAbandon, onPlan }) => {
+const ProjectCard = memo(({ project, fundingMode, displayCurrency, statDefinition, eventTitles, expanded, financeFocus, busy, error = "", playerCountry, playerLandless, ownerFlags, ownerNames, finish, planning, onToggleExpand, onAskAdvisor, onShowOnMap, onSetFunding, onSetSecrecy, onAbandon, onPlan }) => {
   const flags = deriveProjectFlags(project);
   const open = isProjectOpen(project);
   const mine = isPlayerProject(project, playerCountry);
@@ -541,7 +541,11 @@ const ProjectCard = memo(({ project, fundingMode, displayCurrency, statDefinitio
   const tone = STATUS_TONES[toneKey] || STATUS_TONES.active;
   const toneLabel = project.status === "stalled" ? (STALL_REASON_LABELS[project.stallReason] || tone.label) : tone.label;
   const [confirmingAbandon, setConfirmingAbandon] = useState(false);
-  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(Boolean(financeFocus));
+  const cardRef=useRef(null);
+  useEffect(()=>{
+    if(financeFocus)cardRef.current?.scrollIntoView({block:"nearest"});
+  },[financeFocus]);
   const toggleDetails = () => {
     if (detailsOpen && expanded) onToggleExpand(project.id);
     if (detailsOpen) setConfirmingAbandon(false);
@@ -577,7 +581,7 @@ const ProjectCard = memo(({ project, fundingMode, displayCurrency, statDefinitio
   })();
 
   return (
-    <article className="oh-project-card" style={cardStyle}>
+    <article ref={cardRef} className="oh-project-card" style={cardStyle}>
       <div style={{ alignItems: "flex-start", display: "flex", flexWrap: "wrap", gap: "0.5rem", justifyContent: "space-between" }}>
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.35rem", minWidth: 0, flex: "1 1 13rem" }}>
           <button type="button" className="oh-tap-row oh-project-title" aria-expanded={detailsOpen} onClick={toggleDetails}>
@@ -1441,6 +1445,7 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef }) => {
   const [tagMenuOpen, setTagMenuOpen] = useState(false);
   const [showClosed, setShowClosed] = useState(false);
   const [expandedId, setExpandedId] = useState(null);
+  const [financeFocus,setFinanceFocus]=useState(null);
   const [pendingId, setPendingId] = useState("");
   const planningId = reviewOpen ? reviewTarget.id : "";
   const [archiveOpen, setArchiveOpen] = useState(false);
@@ -1509,6 +1514,7 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef }) => {
   useEffect(() => {
     if (isOpen) return;
     setExpandedId(null);
+    setFinanceFocus(null);
     setShowClosed(false);
     setArchiveOpen(false);
     setTagMenuOpen(false);
@@ -1734,7 +1740,8 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef }) => {
   const nearLimit = projects.length >= PROJECT_BOARD_LIMIT - 10;
   const card = (project) => (
     <ProjectCard
-      key={project.id}
+      key={JSON.stringify([project.id,financeFocus?.id===project.id?financeFocus.serial:0])}
+      financeFocus={financeFocus?.id===project.id?financeFocus.serial:0}
       project={project}
       fundingMode={means.mode}
       displayCurrency={displayCurrency}
@@ -1767,7 +1774,8 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef }) => {
       {reviewTarget && <NewProject key={JSON.stringify([creationKey, reviewTarget.id])} open={reviewOpen} active={isOpen} onClose={closeReview}
         existingProject={reviewTarget} owner={playerCountry} fundingMode={means.mode} displayCurrency={displayCurrency} statDefinition={statDefinition}
         writeOps={writeOps} gameDate={gameDate} round={round} onStarted={() => { setPlanningSelection(null); setShowClosed(false); }} />}
-      {showFinance && !creationOpen && !reviewOpen && <ProjectFinancePanel displayCurrency={displayCurrency} onClose={closeFinance} />}
+      {showFinance && !creationOpen && !reviewOpen && <ProjectFinancePanel displayCurrency={displayCurrency} onClose={closeFinance} onAskAdvisor={askAdvisor}
+        onOpenProject={id=>{const project=known.find(row=>row.id===id);if(!project)return;setQuery("");setActiveTags([]);setShowClosed(isProjectClosed(project));setExpandedId(id);setFinanceFocus(previous=>({id,serial:(previous?.serial??0)+1}));closeFinance();}} />}
       <div className="oh-government-scroll oh-projects-board-scroll" style={creationOpen || reviewOpen || showFinance ? { display: "none" } : { display: "flex" }}
       >
       <div style={{ borderBottom: "1px solid rgba(255,255,255,0.07)", display: "flex", flexDirection: "column", gap: "0.5rem", padding: "0.6rem 1rem 0.7rem" }}>
@@ -1790,10 +1798,10 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef }) => {
               <div className="oh-portfolio-metrics">
                 <div>
                   <span style={smallLabel}>{uiString("National Treasury")}</span>
-                  <div className="oh-portfolio-value" data-no-translate>{treasuryView.status === "settled" || treasuryView.status === "opening" || treasuryView.status === "clock-mismatch" ? formatTreasuryMinor(treasuryView.liquidCashMinor) : "—"}</div>
+                  <div className="oh-portfolio-value" data-no-translate>{treasuryView.status === "settled" || treasuryView.status === "opening" || treasuryView.status === "clock-mismatch" ? formatTreasuryMinor(treasuryView.liquidCashMinor, displayCurrency) : "—"}</div>
                   <div style={{fontSize:"0.7rem",color:"var(--oh-ui-muted, rgba(255,255,255,0.6))"}}>
                     {treasuryView.status === "settled" ? uiString("Settled cash") : treasuryView.status === "opening" ? uiString("Opening balance only") : treasuryView.status === "clock-mismatch" ? uiString("Last settled balance") : uiString("Not assessed")}
-                    {treasuryView.asOfDate && <span data-no-translate> · {treasuryView.asOfDate} · USD 2026</span>}
+                    {treasuryView.asOfDate && <span data-no-translate> · {treasuryView.asOfDate} · {economicDisplayUnitLabel(displayCurrency)}</span>}
                   </div>
                 </div>
                 <div>

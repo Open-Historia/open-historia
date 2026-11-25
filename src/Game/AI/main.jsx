@@ -158,6 +158,7 @@ import { describeGoalForAdvisor, playerGoalOf } from "../../runtime/playerGoal.j
 import { describeReportsForPrompt, normalizeReports } from "../../runtime/reports.js";
 import { describeDocumentsForAdvisor } from "../../runtime/reportDelivery.js";
 import { viewAsSeen } from "../../runtime/gameState.js";
+import { governmentFinanceAdvisorContext } from "../../runtime/governmentFinanceView.js";
 import { advisorRostraContext } from "../../runtime/advisorRostra.js";
 import { publicAudienceOptions, publicIssuerOptions, publicStatementContext, permitsPublicDraft } from "../../runtime/publicCommunications.js";
 import { withCatchUp } from "./conversationCatchUp.js";
@@ -3716,7 +3717,7 @@ ${lines.join("\n")}${more > 0 ? `\n…and ${more} more.` : ""}`;
 // country), with the scenario's own labels when it defines a custom sheet, and
 // the recorded samples its Advanced statistics chart. A definition that fails
 // to load still leaves the standard figures.
-async function describePlayerStatsForAdvisor(worldData, country) {
+async function describePlayerStatsForAdvisor(worldData, country, displayCurrency) {
     const name = String(country || "").trim();
     const sheet = polityEntry(worldData?.countryStats, name);
     if (!sheet) return "";
@@ -3724,6 +3725,7 @@ async function describePlayerStatsForAdvisor(worldData, country) {
     return describeCountryStatsForAdvisor(sheet, {
         name,
         definition,
+        displayCurrency,
         intelligence: intelligenceOf(worldData, name),
         history: polityEntry(normalizeCountryStatsHistory(worldData?.countryStatsHistory), name),
     });
@@ -3762,7 +3764,7 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
     // While a skip is being revealed, the advisor knows what the player has been
     // shown and no more (runtime/unseenEvents.js): an event still to come — or
     // one Intervene may yet discard — is not something its staff can speak of.
-    const { game: gameData, chats: chatData, world: worldData, events: eventData } = await viewAsSeen({
+    const { game: gameData, chats: chatData, world: worldData, events: eventData, unseen: hiddenFinanceEvents } = await viewAsSeen({
         game: savedGame, chats: savedChats, world: savedWorld, events: savedEvents,
     });
 
@@ -3800,7 +3802,7 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
         plannedActions: PLANNED_ACTIONS_IN_ACTION_PLANNING,
     };
     const helperValues = resolveHelperValues(promptPack.helpers, variables);
-    const officialStats = await describePlayerStatsForAdvisor(worldData, gameData?.country || "");
+    const officialStats = await describePlayerStatsForAdvisor(worldData, gameData?.country || "", gameData?.economicDisplayCurrency);
 
     // The briefing and the rules also ride inside the world summary; keep one
     // copy of each, as runJsonTask does for the gameplay tasks.
@@ -3841,6 +3843,7 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
         // contradicted the panel the player was looking at. A country with no
         // sheet yet is told to estimate, and to say so.
         describeOurFigures(worldData, gameData?.country || "", { statistics: officialStats }),
+        governmentFinanceAdvisorContext(worldData,gameData,{shared:isSharedMultiplayerSession(),unseen:Boolean(hiddenFinanceEvents?.size)}),
         ADVISOR_MILITARY_STRENGTH_DIRECTIVE,
         // The country's wars and their fronts, as its general staff knows them
         // (advisorWars.js): "the advisor should know everything thats going on

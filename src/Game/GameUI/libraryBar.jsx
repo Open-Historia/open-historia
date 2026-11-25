@@ -1,4 +1,5 @@
 /*! Open Historia — portions (map-editor embed, apply-to-scenario, country picker) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+import ColorPicker from "../../runtime/ColorPicker.jsx";
 import React, { lazy, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { APP_HEIGHT, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP, SCREEN_HEIGHT, useTouchPrimary } from "../../runtime/mobileUi.js";
 import { useBackToClose } from "../../runtime/backToClose.js";
@@ -2328,7 +2329,7 @@ const EditorDrawer = ({
               </div>
               <div>
                 <label style={fieldLabelStyle}>Accent</label>
-                <input style={{ ...inputStyle, height: "3.1rem", padding: "0.25rem 0.3rem" }} type="color" value={formState.accentColor} onChange={(event) => onChange("accentColor", event.target.value)} />
+                <ColorPicker style={{ ...inputStyle, height: "3.1rem", padding: "0.25rem 0.3rem" }} value={formState.accentColor} onChange={nextColor => onChange("accentColor", nextColor)} />
               </div>
               <div style={{ gridColumn: "1 / -1" }}>
                 <label style={fieldLabelStyle}>Subtitle</label>
@@ -2487,20 +2488,18 @@ const EditorDrawer = ({
               </div>
               <div>
                 <label style={fieldLabelStyle}>Label Letter Color</label>
-                <input
-                  type="color"
+                <ColorPicker
                   style={{ ...inputStyle, height: "2.4rem", padding: "0.2rem" }}
                   value={/^#[0-9a-fA-F]{6}$/.test(formState.labelTextColor) ? formState.labelTextColor : "#ffffff"}
-                  onChange={(event) => onChange("labelTextColor", event.target.value)}
+                  onChange={nextColor => onChange("labelTextColor", nextColor)}
                 />
               </div>
               <div>
                 <label style={fieldLabelStyle}>Label Border Color</label>
-                <input
-                  type="color"
+                <ColorPicker
                   style={{ ...inputStyle, height: "2.4rem", padding: "0.2rem" }}
                   value={/^#[0-9a-fA-F]{6}$/.test(formState.labelHaloColor) ? formState.labelHaloColor : "#000000"}
-                  onChange={(event) => onChange("labelHaloColor", event.target.value)}
+                  onChange={nextColor => onChange("labelHaloColor", nextColor)}
                 />
               </div>
             </div>
@@ -2556,7 +2555,7 @@ const EditorDrawer = ({
           <div style={{ color: "rgba(255,255,255,0.46)", fontSize: "0.7rem", lineHeight: 1.45, marginBottom: "0.8rem" }}>
             Define the entire National Stats sheet for this scenario. Sections, values, units, order, icons, colours and AI guidance are scenario data and travel with exports.
           </div>
-          {statsValue?.layout ? <div style={{ padding: "1rem" }}><p>Custom widget layout is managed in the Advanced Designer.</p><button type="button" onClick={onOpenAdvanced}>Open Advanced Designer</button></div> : <StatsSheetEditor value={statsValue} onChange={onStatsChange} />}
+          {(statsValue?.layout||statsValue?.sections?.some(s=>s.stats.some(row=>row.kind==="composition"))) ? <div style={{ padding: "1rem" }}><p>Custom widget layout is managed in the Advanced Designer.</p><button type="button" onClick={onOpenAdvanced}>Open Advanced Designer</button></div> : <StatsSheetEditor value={statsValue} onChange={onStatsChange} />}
         </div>
       )}
 

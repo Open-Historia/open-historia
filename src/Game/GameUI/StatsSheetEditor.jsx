@@ -1,4 +1,5 @@
 /*! Open Historia — scenario-defined National Stats sheet editor © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+import ColorPicker from "../../runtime/ColorPicker.jsx";
 import React, { useMemo, useRef, useState } from "react";
 import {
   MAX_CUSTOM_STATS,
@@ -65,7 +66,7 @@ const labelStyle = {
 // Windows/Chromium select popup. Keep the whole Stats editor surface explicit
 // so dropdown options, placeholders and disabled controls remain readable.
 const statsEditorControlCss = `
-  .oh-stats-sheet-editor input:not([type="checkbox"]):not([type="color"]),
+  .oh-stats-sheet-editor input:not([type="checkbox"]),
   .oh-stats-sheet-editor select,
   .oh-stats-sheet-editor textarea {
     background-color: #20242b !important;
@@ -117,7 +118,7 @@ const statsEditorControlCss = `
     color-scheme: dark;
   }
 
-  .oh-stats-sheet-editor input[type="color"] {
+  .oh-stats-sheet-editor .oh-color-trigger {
     background-color: #20242b !important;
     border-color: rgba(255,255,255,0.13) !important;
     color-scheme: dark;
@@ -278,7 +279,7 @@ const StatEditor = ({ stat, allStats, onPatch }) => (
     </div>
     <div>
       <label style={labelStyle}>Colour</label>
-      <input type="color" value={stat.color || "#94a3b8"} onChange={(event) => onPatch({ color: event.target.value })} style={{ ...inputStyle, height: "2.25rem", padding: "0.16rem" }} />
+      <ColorPicker value={stat.color || "#94a3b8"} onChange={nextColor => onPatch({ color: nextColor })} style={{ ...inputStyle, height: "2.25rem", padding: "0.16rem" }} />
     </div>
 
     {stat.kind !== "index" && (

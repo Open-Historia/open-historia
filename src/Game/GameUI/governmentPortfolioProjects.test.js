@@ -4,7 +4,7 @@ import fs from "node:fs";
 const source = fs.readFileSync(new URL("./projects.jsx",import.meta.url),"utf8");
 const card = source.slice(source.indexOf("const ProjectCard ="),source.indexOf("// ---- a new project"));
 test("Projects details expand independently from native activity history",()=>{
- assert.match(card,/const \[detailsOpen, setDetailsOpen\] = useState\(false\)/);
+ assert.match(card,/const \[detailsOpen, setDetailsOpen\] = useState\(Boolean\(financeFocus\)\)/);
  assert.match(card,/aria-expanded=\{detailsOpen\}/);
  assert.match(card,/\{detailsOpen && project.summary/);
  assert.match(card,/\{detailsOpen && project.plan && <PlanFacts/);
@@ -20,7 +20,7 @@ test("Projects details expand independently from native activity history",()=>{
 });
 test("the portfolio reads the native own-account Treasury, not the GDP capacity estimate or an independent cash field",()=>{
  assert.match(source,/nationalTreasuryView\(/);
- assert.match(source,/formatTreasuryMinor\(treasuryView.liquidCashMinor\)/);
+ assert.match(source,/formatTreasuryMinor\(treasuryView.liquidCashMinor, displayCurrency\)/);
  assert.match(source,/treasuryView.status === "settled"/);
  assert.match(source,/treasuryView.status === "opening"/);
  assert.match(source,/treasuryView.status === "clock-mismatch"/);

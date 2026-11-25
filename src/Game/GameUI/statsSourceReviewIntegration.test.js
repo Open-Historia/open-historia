@@ -79,5 +79,5 @@ test("P1B/P1C: campaign identity is captured with the preview and re-validated b
 
 test("G5M: Advanced custom metric descriptors retain the native binding supplied to all history readers", () => {
   const customBranch = stats.slice(stats.indexOf("const advancedMetricGroupsFor ="), stats.indexOf("const AdvancedLineChart ="));
-  assert.match(customBranch, /metrics: section\.stats\.filter\(stat => stat.nativeMetric !== "treasuryCash"\)\.map\(\(stat\) => \(\{\s*key: stat\.key,\s*stat,/);
+  assert.match(customBranch, /metrics: section\.stats\.filter\(stat => stat.nativeMetric !== "treasuryCash" && stat.kind!=="composition"\)\.map\(\(stat\) => \(\{\s*key: stat\.key,\s*stat,/);
 });

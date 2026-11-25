@@ -3,6 +3,7 @@ import { isCanonicalGameDate } from "./gameDates.js";
 import { isCanonicalTurnEventId } from "./eventIdentity.js";
 import { sha256HexPure } from "./sha256.js";
 import { MAX_CUSTOM_STATS, MAX_STAT_INDICES, STAT_INDEX_KEY_PATTERN, NATIONAL_NATIVE_METRICS } from "./statIndexDefinitions.js";
+import { readCompositionValue, sameCustomStatValue } from "./statIndexDefinitions.js";
 import { resolveNationalStatReading } from "./statsMetricBindings.js";
 
 export const MAX_STAT_ASSESSMENT_RECEIPTS = 16;
@@ -23,6 +24,9 @@ const MAX_CHANGES = MAX_STAT_METRIC_EVIDENCE;
 const record = value => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const exactKeys = (value, keys) => record(value) && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
 const finite = value => typeof value === "number" && Number.isFinite(value);
+const reading=(metric,value)=>finite(value)?value:metric.startsWith("customStats.")?readCompositionValue(value):null;
+const validReading=(metric,value)=>reading(metric,value)!==null;
+const sameReading=(a,b)=>sameCustomStatValue(a,b);
 const eventId = value => typeof value === "string" && value.length > 0 && value.length <= MAX_EVENT_ID_LENGTH && value.trim() === value;
 // Bind references to the canonical event text, not just a reusable ID.
 // Digest is content integrity, not proof of independent historical truth.
@@ -52,7 +56,7 @@ const validIndexes = (indexes, count) => Array.isArray(indexes) && indexes.lengt
 const validMetricContext = (rows, count) => Array.isArray(rows) && rows.length <= MAX_CHANGES
   && new Set(rows.map(row => row?.metric)).size === rows.length
   && rows.every(row => exactKeys(row, ["metric", "value", "evidenceIndexes"])
-    && metricId(row.metric) && finite(row.value) && validIndexes(row.evidenceIndexes, count));
+    && metricId(row.metric) && validReading(row.metric,row.value) && validIndexes(row.evidenceIndexes, count));
 const validContext = value => exactKeys(value, ["kind", "shownCount", "evidenceRefs", ...(Object.hasOwn(value ?? {}, "metricEvidence") ? ["metricEvidence"] : [])])
   && (KINDS.has(value.kind) || value.kind === DATED_EVENT)
   && Number.isInteger(value.shownCount) && value.shownCount >= 0 && value.shownCount <= MAX_EVENT_REFS
@@ -76,7 +80,7 @@ export const statAssessmentContext = (kind, shown, events, citations) => {
   if (citations !== undefined) {
     if (!Array.isArray(citations) || citations.length > MAX_CHANGES) fail();
     const metricEvidence = citations.map(row => {
-      if (!exactKeys(row, ["metric", "value", "events"]) || !metricId(row.metric) || !finite(row.value)
+      if (!exactKeys(row, ["metric", "value", "events"]) || !metricId(row.metric) || !validReading(row.metric,row.value)
           || !Array.isArray(row.events) || !row.events.length || row.events.length > MAX_EVENT_REFS) fail();
       const indexes = row.events.map(ordinal => {
         const source = Number.isInteger(ordinal) && ordinal >= 1 ? shown[ordinal - 1] : null;
@@ -87,7 +91,7 @@ export const statAssessmentContext = (kind, shown, events, citations) => {
             || evidenceRefs[index].digest !== statAssessmentEventDigest(source)) fail();
         return index;
       }).sort((a, b) => a - b);
-      return { metric: row.metric, value: row.value, evidenceIndexes: indexes };
+      return { metric: row.metric, value: reading(row.metric,row.value), evidenceIndexes: indexes };
     });
     if (metricEvidence.length) context.metricEvidence = metricEvidence;
   }
@@ -127,9 +131,9 @@ export const normalizeStatAssessmentReceipts = value => {
       const cited = Object.hasOwn(change ?? {}, "evidenceIndexes");
       if (!exactKeys(change, ["metric", "before", "after", ...(cited ? ["evidenceIndexes"] : [])]) || !metricId(change.metric) || seen.has(change.metric)
           || (cited && (!KINDS.has(row.kind) || change.before === null || !validIndexes(change.evidenceIndexes, row.evidenceRefs.length)))
-          || !(change.before === null || finite(change.before)) || !finite(change.after) || change.before === change.after) fail();
+          || !(change.before === null || validReading(change.metric,change.before)) || !validReading(change.metric,change.after) || sameReading(change.before,change.after)) fail();
       seen.add(change.metric);
-      return { metric: change.metric, before: change.before, after: change.after, ...(cited ? { evidenceIndexes: [...change.evidenceIndexes] } : {}) };
+      return { metric: change.metric, before: reading(change.metric,change.before), after: reading(change.metric,change.after), ...(cited ? { evidenceIndexes: [...change.evidenceIndexes] } : {}) };
     });
     out.push({
       version: 1, id: row.id, date: row.date, round: row.round, kind: row.kind,
@@ -143,24 +147,29 @@ export const normalizeStatAssessmentReceipts = value => {
 const at = (sheet, path) => path.split(".").reduce((value, key) => value && Object.hasOwn(value, key) ? value[key] : undefined, sheet);
 // Provider metadata is accepted only for an explicitly authorized numeric
 // patch of an established reading. It is not a mutation or a new evidence query.
-export const readStatMetricEvidence = (raw, patch, previous, shown = []) => {
+export const readStatMetricEvidence = (raw, patch, previous, shown = [], resolveMetric = metric => metric) => {
   if (raw === undefined) return { error: "", metricEvidence: undefined };
-  const invalid = { error: "Invalid metricEvidence: cite only changed established canonical readings and numbered shown events.", metricEvidence: undefined };
-  if (!Array.isArray(raw) || raw.length > MAX_CHANGES || !Array.isArray(shown) || shown.length > MAX_EVENT_REFS) return invalid;
+  const invalid = reason => ({ error: "Invalid metricEvidence: "+reason, metricEvidence: undefined });
+  if (!Array.isArray(raw) || raw.length > MAX_CHANGES || !Array.isArray(shown) || shown.length > MAX_EVENT_REFS) return invalid("expected a bounded citation array and shown event list.");
   const seen = new Set();
   const metricEvidence = [];
-  for (const row of raw) {
-    if (!exactKeys(row, ["metric", "events"]) || !metricId(row.metric) || seen.has(row.metric)
-        || !Array.isArray(row.events) || !row.events.length || row.events.length > MAX_EVENT_REFS
-        || new Set(row.events).size !== row.events.length) return invalid;
-    const value = at(patch, row.metric), before = at(previous, row.metric);
-    if (!finite(value) || !finite(before) || before === value) return invalid;
+  for (const [index,row] of raw.entries()) {
+    const label = "row "+(index+1);
+    if (!exactKeys(row, ["metric", "events"]) || typeof row.metric !== "string") return invalid(label+" must contain a metric string and events array.");
+    const metric = resolveMetric(row.metric);
+    if (!metricId(metric)) return invalid(label+" has an unknown or ambiguous metric "+JSON.stringify(row.metric.slice(0,160))+". Use a listed assessment identifier.");
+    if (seen.has(metric)) return invalid(label+" repeats "+metric+" (including aliases).");
+    if (!Array.isArray(row.events) || !row.events.length || row.events.length > MAX_EVENT_REFS
+        || new Set(row.events).size !== row.events.length) return invalid(label+" must cite distinct numbered shown events.");
+    const value = at(patch, metric), before = at(previous, metric);
+    if (!validReading(metric,before)) return invalid(label+" ("+metric+") has no established reading; omit its citation.");
+    if (!validReading(metric,value) || sameReading(before,value)) return invalid(label+" ("+metric+") is not a changed authorized reading; omit its citation.");
     for (const ordinal of row.events) {
       const source = Number.isInteger(ordinal) && ordinal >= 1 ? shown[ordinal - 1] : null;
-      if (!eventId(source?.id) || shown.filter(e => e?.id === source.id).length !== 1) return invalid;
+      if (!eventId(source?.id) || shown.filter(e => e?.id === source.id).length !== 1) return invalid(label+" cites an unavailable or ambiguous shown event.");
     }
-    seen.add(row.metric);
-    metricEvidence.push({ metric: row.metric, value, events: [...row.events] });
+    seen.add(metric);
+    metricEvidence.push({ metric, value:reading(metric,value), events: [...row.events] });
   }
   return { error: "", metricEvidence };
 };
@@ -181,10 +190,10 @@ export const appendStatAssessmentReceipt = (before, after, context, { date, roun
   for (const metric of numericPaths(after)) {
     const next = at(after, metric);
     const old = at(before, metric);
-    if (!finite(next) || old === next) continue;
-    const citation = context.metricEvidence?.find(row => row.metric === metric && row.value === next);
-    changes.push({ metric, before: finite(old) ? old : null, after: next,
-      ...(citation && finite(old) ? { evidenceIndexes: citation.evidenceIndexes } : {}) });
+    if (!validReading(metric,next) || sameReading(old,next)) continue;
+    const citation = context.metricEvidence?.find(row => row.metric === metric && sameReading(row.value,next));
+    changes.push({ metric, before: reading(metric,old), after: reading(metric,next),
+      ...(citation && validReading(metric,old) ? { evidenceIndexes: citation.evidenceIndexes } : {}) });
   }
   if (!changes.length) return after;
   const ordinal = prior.length ? ordinalOf(prior.at(-1).id) + 1 : 1;

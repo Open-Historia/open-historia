@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { normalizeCountryStatSheet } from "./countryStats.js";
 import { normalizeStatSheetDefinition } from "./statIndexDefinitions.js";
-import { nativeStatsCalibrationEligible, previewNativeStatsCalibration, applyReviewedNativeStatsCalibration } from "./nativeStatsCalibrationReview.js";
+import { nativeStatsCalibrationEligible, nativeStatsCalibrationAllowed, previewNativeStatsCalibration, applyReviewedNativeStatsCalibration } from "./nativeStatsCalibrationReview.js";
 
 const country="Federacao do Brasil",date="1981-07-01",round=9;
 const definition=normalizeStatSheetDefinition({version:2,sections:[{key:"economy",label:"Economy",stats:[{key:"gdp",label:"GDP",kind:"currency"},{key:"loyalty",label:"Loyalty",kind:"index"}]}]});
@@ -55,4 +55,23 @@ test("G5K: rejected stale basis, edited prior, invalid geography, implausible ou
   {...estimateOf(),continuity:{...estimateOf().continuity,customStatFingerprint:"forged"}},
  ])assert.throws(()=>preview(world,basis,estimate));
  assert.deepEqual(world,before);
+});
+
+test("held foreign custom sheet is a reviewed repair, not an unguarded foreign calibration",()=>{
+ const world=worldOf(),sheet=world.countryStats[country];
+ assert.equal(nativeStatsCalibrationAllowed(sheet,definition,{own:false}),false);
+ sheet.continuity.progressionBlocked=true;
+ assert.equal(nativeStatsCalibrationAllowed(sheet,definition,{own:false}),true);
+ assert.equal(nativeStatsCalibrationAllowed(sheet,definition,{own:false,shared:true}),false);
+ const before=structuredClone(world),basis=basisOf(),review=preview(world,basis);
+ assert.deepEqual(world,before);
+ assert.throws(()=>applyReviewedNativeStatsCalibration({world,basis,review,approved:false}),/approval/i);
+ const next=applyReviewedNativeStatsCalibration({world,basis,review,approved:true});
+ assert.equal(next.countryStats[country].continuity.progressionBlocked,false);
+ assert.equal(next.countryStats[country].continuity.lastProgressedDate,date);
+ assert.deepEqual(next.countryStats[country].customStats,sheet.customStats);
+ assert.equal(nativeStatsCalibrationAllowed(next.countryStats[country],definition,{own:false}),false);
+ const mapped={...sheet,territorialComponents:estimateOf().components};
+ assert.equal(nativeStatsCalibrationAllowed(mapped,definition,{own:false}),true);
+ assert.equal(nativeStatsCalibrationAllowed({...mapped,continuity:{}},definition,{own:true}),false);
 });

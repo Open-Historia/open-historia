@@ -1,7 +1,7 @@
 import { DEMAND_CHECK_OUTCOMES } from "../../runtime/demandCheck.js";
 import { MAX_SEMANTIC_DAY_ONE_FACTS } from "../../runtime/scenarioPrehistory.js";
 import { STATS_BACKEND_BOUNDS, STATS_BACKEND_FIELD, STATS_BACKEND_KEYS } from "../../runtime/statsBackend.js";
-import { CUSTOM_NATIVE_ADDITIONAL_METRIC_KEYS, NATIONAL_NATIVE_METRICS } from "../../runtime/statIndexDefinitions.js";
+import { CUSTOM_NATIVE_ADDITIONAL_METRIC_KEYS, NATIONAL_NATIVE_METRICS, compositionValueSchema, readCompositionValue, illustrativeComposition, compositionContractDescription } from "../../runtime/statIndexDefinitions.js";
 import { MAX_STAT_METRIC_EVIDENCE } from "../../runtime/statAssessmentReceipts.js";
 import { BUDGET_BALANCE_DEFINITION, PUBLIC_DEBT_DEFINITION } from "../../runtime/statsDoctrine.js";
 import { EVENT_TAG_ENUM, MAX_EVENT_TAGS } from "../../runtime/eventTags.js";
@@ -170,6 +170,10 @@ const regionClaimSchema = {
 // Only fields that CHANGED this period are sent; everything else persists. Absolute
 // values, not deltas. Kept self-contained (no percentageSchema dep, which is defined
 // later). LIVE via the tool schema, so it reaches existing frozen-prompt games.
+// Preserve the stock provider contract and prompt budget. The checked answer
+// permits a complete tagged distribution only at this precise custom reading
+// seam; the live scenario schema and native mutation contract validate IDs.
+const customReadingTransportSchema = {type:"number"};
 const statPct = (description) => ({ type: "integer", minimum: 0, maximum: 100, description });
 const statsUpdateSchema = {
   type: "object",
@@ -201,7 +205,7 @@ const statsUpdateSchema = {
       type: "object",
       description: "The scenario's own stats that changed, by the keys and ranges declared here.",
       maxProperties: 60,
-      additionalProperties: { type: "number" },
+      additionalProperties: customReadingTransportSchema,
     },
     // Numbers in base units, as the sheet keeps them (runtime/countryStats.js
     // parseStatNumber): "1.2 trillion" or "1,2 billion" was read by English
@@ -1380,7 +1384,14 @@ const withScriptedBeatProperty = (event) => ({
   ...event,
   properties: { ...event.properties, [SCRIPTED_BEAT_FIELD]: SCRIPTED_BEAT_SCHEMA },
 });
-const jumpAnswerEventSchema = withScriptedBeatProperty(eventSchema);
+const fiscalOutcomeSchema={
+  type:"object",description:"Realized result of one approved fiscal Action cited in actionIds.",
+  properties:{actionId:{type:"string"},deltaMinor:{type:"string"},effectiveDate:{type:"string"}},
+  required:["actionId","deltaMinor","effectiveDate"],additionalProperties:false,
+};
+const jumpAnswerEventSchema = withScriptedBeatProperty({
+  ...eventSchema,properties:{...eventSchema.properties,fiscalOutcome:fiscalOutcomeSchema},
+});
 
 const interactiveSchema = {
   type: "object",
@@ -2414,9 +2425,9 @@ const gmCountryStatPatchSchema = {
         },
         customStats: {
           type: "object",
-          description: "Scenario-defined full-sheet numeric Stats corrections. Live tool declaration supplies the exact allowed keys and ranges.",
+          description: "Scenario-defined full-sheet Stats corrections. Live tool declaration supplies the exact allowed keys and ranges.",
           maxProperties: 60,
-          additionalProperties: { type: "number" },
+          additionalProperties: customReadingTransportSchema,
         },
         economy: {
           type: "object",
@@ -3880,6 +3891,14 @@ export const withEventActors = (tool, sent = true) => {
   };
 };
 
+// Fiscal results are needed only by skips carrying a reviewed fiscal Action.
+export const withFiscalActionOutcomes = (tool, enabled = false) => {
+  const events=tool?.schema?.properties?.events,event=events?.items;
+  if(!enabled||!tool?.schema?.properties?.stopDate||!event?.properties?.impacts||event.properties.fiscalOutcome)return tool;
+  return {...tool,schema:{...tool.schema,properties:{...tool.schema.properties,
+    events:{...events,items:{...event,properties:{...event.properties,fiscalOutcome:fiscalOutcomeSchema}}}}}};
+};
+
 export const INTELLIGENCE_RATING_FIELD = "intelligenceService";
 export const withIntelligenceRating = (tool) => {
   if (!tool?.schema?.properties) return tool;
@@ -4383,9 +4402,9 @@ export const withStatMetricEvidence = (tool, evidence) => {
   if (!tool?.schema || !Array.isArray(evidence) || !evidence.length) return tool;
   return { ...tool, schema: { ...tool.schema, properties: { ...tool.schema.properties,
     metricEvidence: { type: "array", maxItems: MAX_STAT_METRIC_EVIDENCE,
-      description: "Optional source citations for changed established canonical numeric readings. Use canonical paths, not display labels. Numbered shown development lines only. Omit unsupported citations.",
+      description: "Optional source citations for changed established readings. Use the assessment identifiers listed in the request, not display labels. Numbered shown development lines only. Omit unsupported citations.",
       items: { type: "object", properties: {
-        metric: { type: "string", description: "Canonical numeric path, e.g. economy.inflation, customStats.cohesion, population.total." },
+        metric: { type: "string", description: "Exact listed assessment identifier (standard sheets use canonical paths)." },
         events: { type: "array", minItems: 1, maxItems: evidence.length, items: { type: "integer", minimum: 1, maximum: evidence.length } },
       }, required: ["metric", "events"], additionalProperties: false },
     },
@@ -4582,6 +4601,10 @@ export const getGameplayToolForStatIndices = (taskKey, rows, { custom = false } 
 };
 
 const statSchemaForDefinition = (row) => {
+  if(row?.kind==="composition"){
+    const schema=compositionValueSchema(row.composition);
+    return {...schema,description:schema.description+" "+String(row.label??"")+(row.description?" - "+row.description:"")};
+  }
   const kind = String(row?.kind || "number").trim().toLowerCase();
   const schema = {
     type: kind === "index" && Number(row?.decimals || 0) === 0 ? "integer" : "number",
@@ -4663,7 +4686,7 @@ export const getGameplayToolForCustomStatSheet = (taskKey, rows, { custom = fals
       const metric = NATIONAL_NATIVE_METRICS[key];
       return [key, { type: "number", minimum: metric.minimum, maximum: metric.maximum, description: metric.label ?? key }];
     }));
-    field("nativeReadings", nativeProperties, [], "Optional evidence-supported native metrics. Omit an unsupported reading; do not invent zero.");
+    field("nativeReadings", nativeProperties, assessment.requiredNativeReadingKeys ?? [], "Authorized native metrics. Required missing applicable macro readings are estimates; optional readings require support. Do not invent zero.");
     return {
       ...tool,
       description: "Submit the authorized scenario Stats assessment patch. Preserve every omitted canonical reading.",
@@ -4729,19 +4752,23 @@ export const getGameplayToolForCustomStatSheet = (taskKey, rows, { custom = fals
   if (taskKey === "gameMaster") {
     const keyList = keys.join(", ");
     const sampleKey = keys[0];
+    const compositionRows=rows.filter(row=>row.kind==="composition"&&!row.nativeMetric);
+    const compositionNote=compositionRows.length?" "+compositionRows.map(row=>row.key+": "+compositionContractDescription(row.composition)+(row.description?" "+row.description:"")).join(" "):"";
+    const sampleReading=compositionRows.find(row=>row.key===sampleKey);
+    const sampleValue=sampleReading?JSON.stringify(illustrativeComposition(sampleReading.composition)):"1";
     const patchDescription =
       `JSON array text for authoritative country Stats patches in this custom-sheet scenario. `
-      + `Numeric Stats MUST be written only as patch.customStats using these exact machine keys: ${keyList}. `
+      + `${compositionRows.length?"Scenario-defined":"Numeric"} Stats MUST be written only as patch.customStats using these exact machine keys: ${keyList}. `
       + `Do not use population, economy, indices, stability, or gdpBreakdown. `
       + `Live capabilities are separate and allowed: patch.intelligence (0..100), patch.military (quality, technology, spending, manpowerShare, land, sea, air), patch.warWeariness and patch.warResources (0..100). These do not invent customStats or a total Military Power figure. `
       + `The hidden backend the game's own arithmetic reads may be corrected in the same patch, as patch.${STATS_BACKEND_FIELD}, with any subset of population (whole people count), gdp (full absolute annual nominal output in constant 2026 USD), budgetBalance (% of GDP), and publicDebt (% of GDP). Only submit a backend correction justified by the approved edit. `
-      + `Example: [{"country":"Full Polity Name","patch":{"customStats":{"${sampleKey}":1}},"eventIndexes":[],"reason":""}]. `
-      + "Use only the requested customStats keys; values are absolute, not deltas.";
+      + `Example: [{"country":"Full Polity Name","patch":{"customStats":{"${sampleKey}":${sampleValue}}},"eventIndexes":[],"reason":""}]. `
+      + "Use only the requested customStats keys; values are absolute, not deltas."+compositionNote;
     const eventDescription =
       `JSON array text for canonical event objects. This scenario uses a custom National Stats sheet. `
-      + `If an event changes Stats through impacts.polityChanges[].stats, numeric Stats MUST be under customStats `
+      + `If an event changes Stats through impacts.polityChanges[].stats, ${compositionRows.length?"scenario-defined":"numeric"} Stats MUST be under customStats `
       + `using only these exact machine keys: ${keyList}. Do not use population, economy, indices, stability, or gdpBreakdown. `
-      + `${GM_EVENTS_POSTURE_NOTE} Use [] when there are no events.`;
+      + `${GM_EVENTS_POSTURE_NOTE} Use [] when there are no events.`+compositionNote;
 
     return {
       ...tool,
@@ -4829,6 +4856,7 @@ const propertyPath = (path, key) =>
   /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(key) ? `${path}.${key}` : `${path}[${JSON.stringify(key)}]`;
 
 const validateAgainstSchema = (schema, value, path) => {
+  if (schema===customReadingTransportSchema&&typeof value==="object")return readCompositionValue(value)?"":path+" must be a valid complete composition reading.";
   if (Array.isArray(schema.anyOf)) {
     const errors = schema.anyOf.map((candidate) => validateAgainstSchema(candidate, value, path));
     if (errors.some((error) => !error)) return "";

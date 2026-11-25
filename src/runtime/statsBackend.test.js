@@ -142,7 +142,8 @@ test("it is asked after a turn, when a scenario's fronts are built, and when a r
   assert.ok(turn.includes("    if (written) requestConflictSheets({ ...world, battlefields: built.battlefields }, bundle.game);"), "when a scenario's fronts are built");
   assert.ok(turn.includes("    if (ask && attacked.length > 0) requestConflictSheets(world, game, attacked);"), "when a route is drawn into a country");
   // A sheet wanted for the war is one with a backend: a scenario's own sheet written before it kept one is written again.
-  assert.ok(turn.includes("if (complete && (!needBackend || hasConflictStatsBackend(persisted, projectFundingMode(world)))) return persisted;"));
+  assert.ok(turn.includes("if (complete && (!definition.custom || !buildCustomStatsAssessment({previous:persisted,definition,fundingMode:projectFundingMode(world)}).requiredBackendKeys.length)"));
+  assert.ok(turn.includes("&& (!needBackend || hasConflictStatsBackend(persisted, projectFundingMode(world)))) return persisted;"));
   // (The player's own country, tracked from the first skip, was asked for the same, until tracking went, 2026-11-07.)
   assert.equal(turn.includes('reason: "historical tracking"'), false);
 });

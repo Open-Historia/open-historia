@@ -13,6 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { flushSync } from "react-dom";
 import "ol/ol.css";
 import OlMap from "./OlMap.jsx";
+import { editorShortcutKey,editorShortcutBlocked,isEditorTextInput } from "../runtime/editorShortcutKey.js";
 import EditorSidebar, { SIDEBAR_WIDTH } from "./EditorSidebar.jsx";
 import EditorToolDock from "./EditorToolDock.jsx";
 import { selectedCountryFromMap } from "./selectedCountryFromMap.js";
@@ -419,12 +420,11 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
     // Ctrl/Cmd+C copies the selected regions, Ctrl/Cmd+V pastes — unless the
     // author is typing in a field, a modal dialog is open, or text is selected.
     const onKeyDown = (e) => {
-      if (hasOpenUiDialog()) return;
+      if (hasOpenUiDialog() || editorShortcutBlocked(e)) return;
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
-      const key = e.key.toLowerCase();
+      const key = editorShortcutKey(e);
       if (key !== "c" && key !== "v") return;
-      const active = document.activeElement;
-      if (active && (/^(INPUT|SELECT|TEXTAREA)$/.test(active.tagName) || active.isContentEditable)) return;
+      if (isEditorTextInput(e.target) || isEditorTextInput(document.activeElement)) return;
       if (key === "c") {
         if (String(window.getSelection?.()?.toString() || "").length) return;
         if (clipboardKeysRef.current.copy()) e.preventDefault();

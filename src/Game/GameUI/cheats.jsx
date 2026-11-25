@@ -1,4 +1,6 @@
 /*! Open Historia — cheats panel © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+import ColorPicker from "../../runtime/ColorPicker.jsx";
+import { uiString } from "../../runtime/translator.js";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { APP_HEIGHT, SAFE_RIGHT, SAFE_TOP, useTouchPrimary } from "../../runtime/mobileUi.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
@@ -68,7 +70,7 @@ import { isSimulationBusy } from "../AI/simulationStatus.js";
 import { createSerialQueue } from "../../runtime/serialQueue.js";
 import { annexationImpacts, regionOwnerNow, regionsHeldBy } from "../../runtime/gmAnnex.js";
 import { polityNameInUse } from "../../runtime/gmPolityNames.js";
-import { changedEditorFields, countryCustomStatEditFromForm, countryCustomStatFormFromSheet, countryStatPatchFromForm, editorStateChanged } from "./countryEditorStats.js";
+import { changedEditorFields, countryCustomStatEditFromForm, countryCustomStatFormFromSheet, compositionEditorKey, countryStatPatchFromForm, editorStateChanged } from "./countryEditorStats.js";
 import { loadStatSheetDefinition } from "../../runtime/statsSheet.js";
 import { isIntelligenceRated } from "../../runtime/spycraft.js";
 import { economicCurrencySymbol, economicDisplayUnitLabel, fromDisplayCurrency, normalizeEconomicDisplayCurrency, toDisplayCurrency } from "../../runtime/economicDisplayCurrency.js";
@@ -1021,7 +1023,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
         }
 
         const customUpdates = Object.entries(customEdit.patch?.customStats || {});
-        const customNotes = customUpdates.slice(0, 6).map(([key, value]) => `${key}: ${value}`);
+        const customNotes = customUpdates.slice(0, 6).map(([key, value]) => key+": "+(typeof value==="object"?JSON.stringify(value):value));
         if (customUpdates.length > customNotes.length) customNotes.push(`and ${customUpdates.length - customNotes.length} more Stats edits`);
         const edits = [
             previousName && previousName !== nextName ? `renamed it from ${previousName}` : "",
@@ -1219,11 +1221,10 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                                 onChange={(event) => change("color", event.target.value)}
                                 placeholder="#a1a1aa"
                             />
-                            <input
-                                type="color"
+                            <ColorPicker
                                 className="oh-tap"
                                 value={hexToRgb(form.color) ? (String(form.color).startsWith("#") ? form.color : `#${form.color}`) : "rgba(255,255,255,0.22)"}
-                                onChange={(event) => change("color", event.target.value)}
+                                onChange={nextColor => change("color", nextColor)}
                                 style={{ background: "none", border: "none", cursor: "pointer", height: "2.2rem", padding: 0, width: "2.8rem" }}
                             />
                         </div>
@@ -1532,7 +1533,15 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                                         {section.icon || ""} {section.label}
                                     </div>
                                     <div style={{ display: "grid", gap: "0.5rem", gridTemplateColumns: "repeat(auto-fit, minmax(min(9.5rem, 100%), 1fr))" }}>
-                                        {section.stats.map((stat) => stat.key === "intelligenceService" ? null : (
+                                        {section.stats.map((stat) => stat.key === "intelligenceService" ? null : stat.kind==="composition"?(
+                                            <div key={stat.key} style={{gridColumn:"1/-1",minWidth:0}}>
+                                                <strong>{stat.label}</strong>
+                                                <div style={{fontSize:"0.65rem",opacity:0.7}}>{uiString("Enter every category share; total must be 100%.")}</div>
+                                                {stat.composition.mode==="dynamic"?<label style={{display:"block",fontSize:"0.7rem"}}>{uiString("One category: percentage per line, including Other")}<textarea rows={Math.min(8,stat.composition.maxCategories)} maxLength={5000} style={{...inputStyle,width:"100%"}} value={customStatForm[compositionEditorKey(stat.key,"dynamic")]??""} onChange={event=>changeCustomStat(compositionEditorKey(stat.key,"dynamic"),event.target.value)}/></label>:<div style={{display:"grid",gap:"0.4rem",gridTemplateColumns:"repeat(auto-fit,minmax(9rem,1fr))"}}>
+                                                    {stat.composition.categories.map(category=>{const field=compositionEditorKey(stat.key,category.key);return <label key={category.key} style={{fontSize:"0.7rem"}}>{category.label} (%)<input type="number" min={0} max={100} step={0.01} style={{...inputStyle,width:"100%"}} value={customStatForm[field]??""} onChange={event=>changeCustomStat(field,event.target.value)}/></label>;})}
+                                                </div>}
+                                            </div>
+                                        ) : (
                                             <div key={stat.key} style={{ minWidth: 0 }}>
                                                 <label style={{ ...labelStyle, fontSize: "0.64rem", marginTop: 0 }} htmlFor={`country-stat-${stat.key}`}>
                                                     {stat.label}
@@ -3128,12 +3137,11 @@ const GroupsView = ({ meta, header, busy, status, statusFailed, game, runBusy, b
                                 style={{ background: color, border: normalizeGroupColor(form.color) === color ? "2px solid #fff" : "1px solid rgba(0,0,0,0.5)", borderRadius: 5, cursor: "pointer", height: "1.5rem", padding: 0, width: "1.5rem" }}
                             />
                         ))}
-                        <input
-                            type="color"
+                        <ColorPicker
                             className="oh-tap"
                             aria-label="Custom colour"
                             value={normalizeGroupColor(form.color) || GROUP_PALETTE[0]}
-                            onChange={(event) => setForm({ ...form, color: event.target.value })}
+                            onChange={nextColor => setForm({ ...form, color: nextColor })}
                             style={{ background: "none", border: "none", cursor: "pointer", height: "1.7rem", padding: 0, width: "2.2rem" }}
                         />
                     </div>
@@ -4972,11 +4980,10 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
             <label style={labelStyle}>Color (hex)</label>
             <div style={{ alignItems: "center", display: "flex", gap: "0.45rem" }}>
             <input style={{ ...inputStyle, width: "8rem" }} value={fields.color ?? ""} onChange={(event) => setFields({ ...fields, color: event.target.value })} placeholder="#a1a1aa" />
-            <input
-            type="color"
+            <ColorPicker
             className="oh-tap"
             value={hexToRgb(fields.color) ? (fields.color.startsWith("#") ? fields.color : `#${fields.color}`) : "#a1a1aa"}
-            onChange={(event) => setFields({ ...fields, color: event.target.value })}
+            onChange={nextColor => setFields({ ...fields, color: nextColor })}
             style={{ background: "none", border: "none", cursor: "pointer", height: "2.1rem", padding: 0, width: "2.6rem" }}
             />
             </div>

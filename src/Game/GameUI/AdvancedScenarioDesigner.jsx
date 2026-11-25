@@ -1,8 +1,10 @@
 /*! Open Historia - Advanced Scenario Designer workspace. */
+import ColorPicker from "../../runtime/ColorPicker.jsx";
 import React, { useEffect, useRef, useState } from "react";
 import AdvancedStatsWorkspace from "./AdvancedStatsWorkspace.jsx";
-import { statsDraftSaveIssue } from "./advancedStatsDraft.js";
+import { statsDraftSaveIssue, rememberCompositionModes, compositionModeDraft } from "./advancedStatsDraft.js";
 import { uiString } from "../../runtime/translator.js";
+import { initialDesignerHistory,recordDesignerEdit,replayDesignerEdit,designerShortcut,isDesignerTextInput,readDesignerRedoPreference,writeDesignerRedoPreference } from "./designerEditHistory.js";
 import "./advancedScenarioDesigner.css";
 
 // Navigation is local presentation state. All editable scenario data belongs
@@ -44,7 +46,7 @@ const ScenarioWorkspace = ({ form, change, coverUrl, onNavigate, statsCount, Ico
           <div className="oh-ad-fields">
             {field("name", uiString("Name"), { wide: true })}
             {field("eyebrow", uiString("Eyebrow"))}
-            <label className="oh-ad-field"><span>Accent</span><div className="oh-ad-color"><input type="color" value={form.accentColor} onChange={e => change("accentColor", e.target.value)}/><code data-no-translate>{form.accentColor}</code></div></label>
+            <label className="oh-ad-field"><span>Accent</span><div className="oh-ad-color"><ColorPicker value={form.accentColor} onChange={nextColor => change("accentColor", nextColor)}/><code data-no-translate>{form.accentColor}</code></div></label>
             {field("subtitle", uiString("Subtitle"), { wide: true })}
             {field("description", uiString("Description"), { multiline: true, wide: true })}
           </div>
@@ -94,6 +96,32 @@ const Placeholder = ({ page, Icon }) => <div className="oh-ad-overview">
 
 export default function AdvancedScenarioDesigner({ form, change, coverUrl, statsValue, onStatsChange, statsFailed, busy, dirty, saveBlocked, error, onSave, onReturn, Icon }) {
   const [pageKey, setPageKey] = useState("scenario");
+  const [history,setHistory]=useState(initialDesignerHistory),[preferences,setPreferences]=useState(false),[redoMode,setRedoMode]=useState(readDesignerRedoPreference);
+  const clipboardRef=useRef(null),typing=useRef(null),saveButton=useRef(null),compositionModes=useRef(new Map());
+  const compositionForMode=(row,mode)=>compositionModeDraft(row.composition,mode,compositionModes.current.get(row.key));
+  const recordStats=next=>{
+    if(busy||statsFailed)return false;
+    typing.current=null;
+    setHistory(h=>recordDesignerEdit(h,{kind:"stats",before:statsValue,after:next}));
+    rememberCompositionModes(compositionModes.current,statsValue,next);
+    onStatsChange(next);return true;
+  };
+  const recordField=(key,next)=>{
+    if(busy)return;
+    const coalesce=typing.current===key;typing.current=key;
+    setHistory(h=>recordDesignerEdit(h,{kind:"field",key,before:form[key],after:next},coalesce));
+    change(key,next);
+  };
+  const replay=undo=>{
+    if(busy)return;
+    const result=replayDesignerEdit(history,undo,entry=>entry.kind==="stats"?statsValue:form[entry.key]);
+    if(!result)return;
+    typing.current=null;
+    if(result.entry.kind==="stats"){if(statsFailed)return;rememberCompositionModes(compositionModes.current,statsValue,result.value);onStatsChange(result.value);}
+    else change(result.entry.key,result.value);
+    setHistory(result.history);
+  };
+  const editorHistory={canUndo:history.past.length>0,canRedo:history.future.length>0,replay};
   const focus = useRef(null);
   const scroll = useRef(null);
   useEffect(() => { if (scroll.current) scroll.current.scrollTop = 0; }, [pageKey]);
@@ -101,13 +129,19 @@ export default function AdvancedScenarioDesigner({ form, change, coverUrl, stats
   const page = WORKSPACES.find(item => item.key === pageKey) ?? WORKSPACES[0];
   const statsSaveIssue = statsFailed ? "" : statsDraftSaveIssue(statsValue);
   const statsCount = statsFailed ? null : (statsValue?.sections ?? []).reduce((n, section) => n + (section.stats?.length ?? 0), 0);
-  return <div className="oh-ad-shell" role="dialog" aria-modal="true" aria-label={uiString("Advanced Scenario Designer")} onKeyDown={e => {
-    if (e.key === "Escape" && !busy) { e.stopPropagation(); onReturn(); }
+  return <div className="oh-ad-shell" role="dialog" aria-modal="true" aria-label={uiString("Advanced Scenario Designer")} onBlurCapture={()=>{typing.current=null;}} onKeyDown={e => {
+    if(e.defaultPrevented)return;
+    if(e.key==="Escape"&&preferences){e.stopPropagation();setPreferences(false);return;}
+    const shortcut=designerShortcut(e,redoMode);
+    if(shortcut==="undo"||shortcut==="redo"){e.preventDefault();e.stopPropagation();replay(shortcut==="undo");return;}
+    if(shortcut==="save"){e.preventDefault();e.stopPropagation();if(isDesignerTextInput(e.target)){e.target.blur();requestAnimationFrame(()=>saveButton.current?.click());}else saveButton.current?.click();return;}
+    if(shortcut==="help"){e.preventDefault();e.stopPropagation();setPreferences(true);return;}
+    if (shortcut === "escape" && !busy) { e.preventDefault();e.stopPropagation(); onReturn(); }
   }}>
     <header className="oh-ad-top">
       <button ref={focus} className="oh-ad-back" type="button" disabled={busy} onClick={onReturn}><span aria-hidden="true">&#8592;</span> Scenario Editor</button>
       <div className="oh-ad-brand"><span>{uiString("Advanced Scenario Designer")}{page.key==="stats"&&<><span className="oh-ad-brand-separator" aria-hidden="true"> / </span><span className="oh-ad-brand-workspace">{uiString("National statistics")}</span></>}</span><small>{form.name}</small></div>
-      <div className="oh-ad-top-actions"><span className="oh-ad-status">{dirty ? uiString("Unsaved changes") : uiString("No unsaved changes")}</span><button type="button" className="oh-ad-primary" disabled={busy || saveBlocked || Boolean(statsSaveIssue) || !dirty} onClick={onSave}>{busy ? uiString("Saving...") : uiString("Save")}</button></div>
+      <div className="oh-ad-top-actions"><span className="oh-ad-status">{dirty ? uiString("Unsaved changes") : uiString("No unsaved changes")}</span><button ref={saveButton} type="button" className="oh-ad-primary" disabled={busy || saveBlocked || Boolean(statsSaveIssue) || !dirty} onClick={onSave}>{busy ? uiString("Saving...") : uiString("Save")}</button></div>
     </header>
     <div className="oh-ad-body">
       <nav aria-label={uiString("Designer workspaces")} className="oh-ad-nav">
@@ -116,13 +150,20 @@ export default function AdvancedScenarioDesigner({ form, change, coverUrl, stats
           <Icon kind={item.icon === "scenario" ? "overview" : item.icon} size={18}/><span>{uiString(item.label)}</span>
           {item.key !== "scenario" && item.key !== "stats" && <span className="oh-ad-nav-dot" aria-label={uiString("Placeholder workspace")}/>}
         </button>)}
+        <button className="oh-ad-preferences-launch" type="button" aria-expanded={preferences} onClick={()=>setPreferences(v=>!v)}><span aria-hidden="true">&#9881;</span><span>Editor preferences</span></button>
       </nav>
       <main ref={scroll} className="oh-ad-main" data-stats-workspace={page.key === "stats" || undefined}>
+        {preferences&&<section className="oh-ad-preferences oh-ad-card"><header><h2>Editor preferences</h2><button type="button" onClick={()=>setPreferences(false)} aria-label={uiString("Close")}>&#215;</button></header>
+          <div><strong>{uiString("Undo")}</strong> <kbd data-no-translate>Ctrl+Z</kbd></div>
+          <label><strong>{uiString("Redo")}</strong><select value={redoMode} onChange={e=>{setRedoMode(e.target.value);writeDesignerRedoPreference(e.target.value);}}><option value="both" data-no-translate>Ctrl+Shift+Z / Ctrl+Y</option><option value="shiftZ" data-no-translate>Ctrl+Shift+Z</option><option value="y" data-no-translate>Ctrl+Y</option></select></label>
+          <div><strong>{uiString("Copy")}</strong> <kbd data-no-translate>Ctrl+C</kbd></div><div><strong>{uiString("Paste")}</strong> <kbd data-no-translate>Ctrl+V</kbd></div>
+          {[["Cut","Ctrl+X"],["Delete","Delete"],["Duplicate","Ctrl+D"],["Save","Ctrl+S"],["Move widget","Arrow keys"],["Resize widget","Shift+Arrow"],["Lock position","Ctrl+L / L"],["Fit artboard","F"],["Zoom","+/?"],["Cancel or deselect","Esc"],["Keyboard shortcuts","?"]].map(([label,key])=><div key={label}><strong>{uiString(label)}</strong> <kbd data-no-translate>{key}</kbd></div>)}
+        </section>}
         {error && <div role="alert" className="oh-ad-error">{error}</div>}
         {saveBlocked && <div role="alert" className="oh-ad-error">Review the existing prompt limits before saving.</div>}
         {statsSaveIssue && <div role="alert" className="oh-ad-error">{uiString(statsSaveIssue)}</div>}
-        {page.key === "scenario" ? <ScenarioWorkspace form={form} change={change} coverUrl={coverUrl} onNavigate={setPageKey} statsCount={statsCount} Icon={Icon}/>
-          : page.key === "stats" ? <AdvancedStatsWorkspace value={statsValue} onChange={onStatsChange} failed={statsFailed}/>
+        {page.key === "scenario" ? <ScenarioWorkspace form={form} change={recordField} coverUrl={coverUrl} onNavigate={setPageKey} statsCount={statsCount} Icon={Icon}/>
+          : page.key === "stats" ? <AdvancedStatsWorkspace value={statsValue} onChange={recordStats} failed={statsFailed} busy={busy} editorHistory={editorHistory} clipboardRef={clipboardRef} compositionForMode={compositionForMode}/>
           : <Placeholder page={page} Icon={Icon}/>}
       </main>
     </div>

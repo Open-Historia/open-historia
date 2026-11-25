@@ -1,5 +1,5 @@
 /*! Open Historia — Country Editor: what a Save writes © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
-import { flattenStatSheetRows, readCustomStatNumber } from "../../runtime/statIndexDefinitions.js";
+import { flattenStatSheetRows, readCustomStatNumber, readCompositionValue } from "../../runtime/statIndexDefinitions.js";
 
 // The Country Editor (Cheats) loads a country's sheet into a form once, and a
 // turn may change the country while the form is open. A Save therefore writes
@@ -115,14 +115,20 @@ export const countryStatPatchFromForm = ({ form = {}, changed = new Set(), polit
 // (blank) instead of filling metrics just because the definition contains them.
 // Intelligence Service is special: when a live native rating exists, the
 // National panel shows world.intelligence instead of its stale custom copy.
+export const compositionEditorKey=(metric,category)=>"composition:"+metric+":"+category;
 export const countryCustomStatFormFromSheet = ({
     sheet = null, definition = null, liveIntelligence = null,
 } = {}) => {
     if (!definition?.custom) return {};
-    return Object.fromEntries(flattenStatSheetRows(definition).map(({ key }) => {
+    return Object.fromEntries(flattenStatSheetRows(definition).flatMap(({ key,kind,composition }) => {
+        if(kind==="composition"){
+            const reading=readCompositionValue(sheet?.customStats?.[key],composition);
+            if(composition.mode==="dynamic")return [[compositionEditorKey(key,"dynamic"),reading?Object.entries(reading.shares).map(([label,bps])=>label+": "+bps/100).join("\n"):""]];
+            return composition.categories.map(c=>[compositionEditorKey(key,c.key),reading?String(reading.shares[c.key]/100):""]);
+        }
         const source = key === "intelligenceService" && Number.isFinite(liveIntelligence)
             ? liveIntelligence : readCustomStatNumber(sheet?.customStats?.[key]);
-        return [key, source == null ? "" : String(source)];
+        return [[key, source == null ? "" : String(source)]];
     }));
 };
 
@@ -138,6 +144,32 @@ export const countryCustomStatEditFromForm = ({
     const customStats = {};
     let intelligenceRating = null;
     for (const stat of flattenStatSheetRows(definition)) {
+        if(stat.kind==="composition"){
+            if(stat.composition.mode==="dynamic"){
+                const field=compositionEditorKey(stat.key,"dynamic");
+                if(!changed.has(field))continue;
+                const entries=String(form[field]??"").split(/\r?\n/).map(line=>line.trim()).filter(Boolean).map(line=>{
+                    const match=/^(.+):\s*(\d{1,3}(?:\.\d{1,2})?)$/.exec(line);
+                    if(!match)throw new Error(stat.label+" requires one category: percentage per line.");
+                    return [match[1].trim(),Math.round(Number(match[2])*100)];
+                });
+                if(new Set(entries.map(([key])=>key)).size!==entries.length)throw new Error(stat.label+" contains duplicate categories.");
+                const reading=readCompositionValue({kind:"composition",mode:"dynamic",shares:Object.fromEntries(entries)},stat.composition);
+                if(!reading)throw new Error(stat.label+" requires a complete 100% composition, including Other, within its category limit.");
+                customStats[stat.key]=reading;continue;
+            }
+            const fields=stat.composition.categories.map(c=>[c.key,compositionEditorKey(stat.key,c.key)]);
+            if(!fields.some(([,field])=>changed.has(field)))continue;
+            const shares=Object.fromEntries(fields.map(([key,field])=>{
+                const raw=String(form[field]??"").trim();
+                if(!/^(?:\d{1,3})(?:\.\d{1,2})?$/.test(raw))throw new Error(stat.label+" requires every share as a percentage with up to two decimals.");
+                return [key,Math.round(Number(raw)*100)];
+            }));
+            const reading=readCompositionValue({kind:"composition",shares},stat.composition);
+            if(!reading)throw new Error(stat.label+" shares must sum to exactly 100%.");
+            customStats[stat.key]=reading;
+            continue;
+        }
         if (!changed.has(stat.key)) continue;
         const raw = form?.[stat.key];
         if (raw === "" || raw == null) {

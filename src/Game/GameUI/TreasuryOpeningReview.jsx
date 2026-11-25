@@ -63,13 +63,12 @@ export default function TreasuryOpeningReview({ owner, onClose }) {
       if (!alive.current || seq !== sequence.current || staleRef.current) return;
       if (next.actor !== owner) throw new Error(uiString("The selected government has changed."));
       setCapture(next);
-      await assess(next);
     } catch (failure) {
       if (alive.current && seq === sequence.current) setError(message(failure));
     } finally {
       if (alive.current && seq === sequence.current) setBusy(false);
     }
-  }, [owner, assess]);
+  }, [owner]);
 
   useEffect(() => {
     alive.current = true;
@@ -121,7 +120,7 @@ export default function TreasuryOpeningReview({ owner, onClose }) {
     if (e.key==="Escape" && !e.isComposing) { e.stopPropagation(); e.preventDefault(); close(); }
   }}>
     <header><strong>{uiString("Assess Treasury opening")}</strong><button type="button" disabled={committing.current} onClick={close}>{uiString("Close")}</button></header>
-    {busy && <p role="status">{uiString("Loading, assessing or saving Treasury opening…")}</p>}
+    {busy && <p role="status" className="oh-treasury-muted">{uiString("Loading, assessing or saving Treasury opening…")}</p>}
     {error && <p role="alert" className="oh-treasury-error">{error}</p>}
     {stale && <p role="status">{uiString("Campaign changed. Refresh before reviewing again.")}</p>}
     {(stale || (!capture && !busy)) && <button type="button" disabled={busy} onClick={load}>{uiString("Refresh record")}</button>}
@@ -129,22 +128,30 @@ export default function TreasuryOpeningReview({ owner, onClose }) {
       <p className="oh-treasury-muted">{uiString("The Stats model can propose an estimated opening balance and ordinary fiscal rates. Nothing is recorded until you approve the exact estimate.")}</p>
       <p data-no-translate>{owner} · {capture.game.gameDate} · USD 2026</p>
       {!busy && <button type="button" disabled={blocked} onClick={() => assess(capture)}>{uiString("Request Treasury estimate")}</button>}
-      {reason && <p data-no-translate role="status">{reason}</p>}
-      {account && assessment && <div className="oh-treasury-source">
+      {reason && !account && <p data-no-translate role="status">{reason}</p>}
+      {account && assessment && <div className="oh-treasury-proposal">
         <strong>{uiString("Review estimated Treasury opening")}</strong>
-        <dl className="oh-treasury-rows">
+        <dl className="oh-treasury-rows oh-treasury-proposal-values">
           <dt>{uiString("Opening balance")}</dt><dd data-no-translate>{formatTreasuryMinor(account.liquidCashMinor)}</dd>
           <dt>{uiString("Revenue per 30 days")}</dt><dd data-no-translate>{formatTreasuryMinor(account.monthlyCashFlows.revenueMinor)}</dd>
           <dt>{uiString("Ordinary expenditure per 30 days")}</dt><dd data-no-translate>{formatTreasuryMinor(account.monthlyCashFlows.ordinaryExpenditureMinor)}</dd>
         </dl>
-        <strong>{uiString("Assessment basis")}</strong><p data-no-translate>{assessment.basis}</p>
-        <strong>{uiString("Uncertainty")}</strong><p data-no-translate>{assessment.uncertainty}</p>
-        <strong>{uiString("Recorded evidence")}</strong>
+        <details className="oh-treasury-provenance">
+          <summary>{uiString("Assessment basis")}</summary>
+          {reason && <p data-no-translate>{reason}</p>}
+          <p data-no-translate>{assessment.basis}</p>
+        </details>
+        <details className="oh-treasury-provenance">
+          <summary>{uiString("Uncertainty")}</summary><p data-no-translate>{assessment.uncertainty}</p>
+        </details>
+        <details className="oh-treasury-provenance">
+          <summary>{uiString("Recorded evidence")}</summary>
         {assessment.evidence.length===0 && <p>{uiString("No recorded source cited. This is an estimate.")}</p>}
         {assessment.evidence.map(source=>{
           const [id,date,title,description]=JSON.parse(source);
           return <details key={id}><summary data-no-translate>{date} · {title || id}</summary><p data-no-translate>{description}</p></details>;
         })}
+        </details>
         <p className="oh-treasury-muted">{uiString("Accepting activates native cash settlement from the current game date. Ordinary expenditure excludes Project payments and loan service. This is not an audited historical balance.")}</p>
         <label className="oh-treasury-confirm"><input type="checkbox" checked={confirmed} disabled={blocked} onChange={e=>setConfirmed(e.target.checked)}/><span>{uiString("I accept this estimated opening balance and both exact rates and authorize future cash settlement.")}</span></label>
         <button type="button" disabled={blocked || !confirmed} onClick={confirm}>{uiString("Confirm Treasury opening")}</button>

@@ -36,7 +36,7 @@ import { countryStatsTrackingMonthsElapsed, guardCountryStatContinuity, isComple
 import { diffGameDays } from "../../runtime/gameDates.js";
 import { STATS_CORE_DOCTRINE } from "../../runtime/statsDoctrine.js";
 import { treasuryFiscalContext } from "../../runtime/nationalTreasuryFiscalView.js";
-import { describeCustomStatsAssessment } from "./customStatsAssessment.js";
+import { describeCustomStatsAssessment, describeCustomMetricEvidence } from "./customStatsAssessment.js";
 import { readStatMetricEvidence } from "../../runtime/statAssessmentReceipts.js";
 import { validateGameplayPayload } from "./gameplaySchemas.js";
 
@@ -261,7 +261,7 @@ export const statsRefreshRequest = ({ date = "", rules = "", countries = [], she
           ? "The scenario defines independent statistics. Only the listed independent customStats keys may be authored, exactly as written. READ-ONLY native-bound cards are not separate customStats values."
           : "This custom scenario defines NO independently writable customStats; complete only required native readings or reassess authorized changes warranted by canonical evidence. Do not invent stock modern sheet fields or customStats keys.",
         clean(sheet.description) ? String(sheet.description) : "",
-        scoped ? "For each country obey its native assessment authority. Return required missing fields and only authorized changed absolute fields. Do not invent monetary values for nonmonetary worlds." : "Each country also has a HIDDEN BACKEND the player never sees: population (a count), gdp (annual nominal output in constant 2026 USD), budgetBalance and publicDebt (percentages of that economy). For an existing backend, return only changed absolute fields in \"backend\"; the scenario's own values then say the same thing. Establish an applicable missing baseline that fits the era and its size.",
+        scoped ? "For each country obey its native assessment authority. Return required missing fields and only authorized changed absolute fields. Do not invent monetary values for nonmonetary worlds unless an explicit native GDP reading is authorized by the assessment plan." : "Each country also has a HIDDEN BACKEND the player never sees: population (a count), gdp (annual nominal output in constant 2026 USD), budgetBalance and publicDebt (percentages of that economy). For an existing backend, return only changed absolute fields in \"backend\"; the scenario's own values then say the same thing. Establish an applicable missing baseline that fits the era and its size.",
         "Hidden GDP is the same native nominal accounting amount as Projects: a full annual GDP in constant 2026 USD, NOT PPP, domestic-currency money, a number of billions, or a modernized living-standard estimate. Existing canonical GDP is preserved unless recorded developments justify change.",
       ].filter(Boolean).join("\n")
       : [
@@ -272,7 +272,7 @@ export const statsRefreshRequest = ({ date = "", rules = "", countries = [], she
       ].filter(Boolean).join("\n"),
     scoped ? "Include each assessed country, including an empty country update if no figure changed. Complete required missing readings. Write each country's name exactly as it is given." : custom ? "Include a country only when one of its figures changed, and only the figures that changed. Write each country's name exactly as it is given." : "Include each assessed country, even if its figures need no change (a country-only update). Write each country's name exactly as it is given.",
     ...(scoped ? ["The illustrative empty update is valid ONLY for a country with no required missing fields and no changed figures. Use customStats, backend and optional nativeReadings objects only for the fields each country actually authorizes."] : []),
-    ...(!shared ? ["Optional metricEvidence per country: list metric (canonical path, e.g. economy.inflation or customStats.cohesion) and events (array of numbered development lines, e.g. [1]). Cite only changed established numeric readings for that country. Omit unsupported citations, missing baselines and derived readings."] : []),
+    ...(!shared && !scoped ? ["Optional metricEvidence per country: list metric (canonical path, e.g. economy.inflation or customStats.cohesion) and events (array of numbered development lines, e.g. [1]). Cite only changed established numeric readings for that country. Omit unsupported citations, missing baselines and derived readings."] : []),
     "Return exactly one JSON object and nothing else:",
     example,
   ].join("\n\n");
@@ -285,6 +285,7 @@ export const statsRefreshRequest = ({ date = "", rules = "", countries = [], she
       `CURRENT SHEET: ${JSON.stringify(entry.values ?? {})}`,
       custom ? `HIDDEN BACKEND: ${isRecord(entry.backend) ? JSON.stringify(entry.backend) : "none yet"}` : "",
       entry.assessment ? describeCustomStatsAssessment(entry.assessment) : "",
+      !shared && entry.assessment ? describeCustomMetricEvidence(entry.assessment) : "",
       fiscalGame?.gameDate === date ? treasuryFiscalContext(fiscalWorld, fiscalGame, { target: entry.name, shared }) : "",
       `DEVELOPMENTS SINCE:\n${clean(entry.evidence) ? entry.evidence : "None recorded."}`,
     ].filter(Boolean).join("\n")),

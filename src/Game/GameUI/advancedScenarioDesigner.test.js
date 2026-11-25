@@ -26,7 +26,7 @@ test("Scenario identity is functional; Stats uses existing draft; unfinished wor
     assert.ok(designer.includes('field("' + key + '"'), key);
   }
   assert.match(designer, /useState\("scenario"\)/);
-  assert.match(designer, /<AdvancedStatsWorkspace value=\{statsValue\} onChange=\{onStatsChange\} failed=\{statsFailed\}/);
+  assert.match(designer, /<AdvancedStatsWorkspace value=\{statsValue\} onChange=\{recordStats\} failed=\{statsFailed\}/);
   assert.doesNotMatch(designer, /<StatsSheetEditor/);
   assert.match(stats, /if\(failed\)return <div className="oh-ad-card" role="alert"/);
   assert.match(designer, /: <Placeholder page=\{page\} Icon=\{Icon\}/);
@@ -40,7 +40,7 @@ test("full-screen workspace uses theme chrome and responsive layout", () => {
   assert.match(css, /background:var\(--oh-grey-bg\); color:var\(--oh-grey-text\)/);
   assert.match(css, /@media\(max-width:650px\)/);
   assert.match(designer, /aria-modal="true"/);
-  assert.match(designer, /e.key === "Escape" && !busy/);
+  assert.match(designer, /shortcut === "escape" && !busy/);
   assert.match(drawer, /if \(advancedDesignerOpen\) \{ if \(isBusy\) return false; setAdvancedDesignerOpen\(false\); return false; \}/);
 });
 
@@ -63,8 +63,8 @@ test("Advanced Stats uses live drag previews, a single commit door and editable 
 
 test("authored widget canvas and National view use the same geometry and reading components",()=>{
  const player=read("./stats.jsx"),card=read("./NationalTreasuryCard.jsx"),basic=read("./StatsSheetEditor.jsx");
- assert.match(canvas,/updateStatsWidget\(s.base,sections,base.id,patch\)/);
- assert.match(canvas,/s.next&&s.layout===layout&&s.sections===sections/);
+ assert.match(canvas,/editStatsWidget\(s.base,sections,base.id,patch\)/);
+ assert.match(canvas,/s.layout===layout&&s.sections===sections\)\{if\(s.next\)change\(\(\)=>s.next\)/);
  assert.match(canvas,/onLayoutChange\(next===undefined\?undefined:validateStatsLayout\(next,sections\)\)/);
  assert.match(canvas,/data-valid=\{landing.valid\}/);
  assert.match(canvas,/aria-label=\{uiString\("Resize widget"\)\}/);
@@ -72,12 +72,13 @@ test("authored widget canvas and National view use the same geometry and reading
  assert.match(player,/if \(definition.layout\) return/);
  assert.match(player,/<StatsWidgetGrid section=\{section\} widgets=\{widgets\}/);
  assert.match(player,/visibleKeys.has\(widget.metricKey\)/);
- assert.match(player,/widget.id === firstTreasuryWidget\?\.id/);
- assert.match(card,/if \(!openingControl\) return undefined/);
+ assert.match(player,/activeTreasurySection===section.key&&<NationalTreasuryCard/);
+ assert.match(player,/<StatsWidgetGrid section=\{section\}[\s\S]*?\{treasuryDetails\(section\)\}/);
+ assert.doesNotMatch(card,/showModal|createPortal|<dialog/);
  assert.match(card,/layoutWidget && widget\) return <StatsWidgetReading/);
  assert.match(grid,/gridStyle|statsWidgetGridStyle/);
  assert.match(basic,/layout: structuredClone\(definition.layout\)/);
- assert.match(drawer,/statsValue\?\.layout \? <div/);
+ assert.match(drawer,/statsValue\?\.layout\|\|statsValue\?\.sections\?\.some\(s=>s\.stats\.some\(row=>row\.kind==="composition"\)\)/);
  assert.match(drawer,/adoptSavedStats\(definition\)/);
  assert.match(statsCss,/\.oh-ad-main\[data-stats-workspace\]/);
 });
@@ -89,10 +90,20 @@ test("creative workspace separates connections, disables misleading built-in moc
  assert.match(stats,/onChange\(lastCustom\|\|customizeStats\(\)\)/);
  assert.match(stats,/onSectionOrder=\{\(next,layout\)=>/);
  assert.match(canvas,/moveCanvasLayer\(s.base,s.sections,s.id,group,id\|\|null,after\)/);
- assert.match(canvas,/artboardLayout=layerDrag\?\.layout\?\?effective/);
+ assert.match(canvas,/artboardLayout=landing\?\.layout\?\?layerDrag\?\.layout\?\?effective/);
  assert.match(canvas,/s.layout!==layout\|\|s.sections!==sections/);
- assert.match(canvas,/previous.sections===sections/);
+ assert.match(canvas,/editorHistory/);
+ assert.match(designer,/replayDesignerEdit\(history,undo/);
  assert.match(canvas,/zoom:scale/);
  assert.match(canvas,/r.width\/grid.offsetWidth/);
  assert.match(canvas,/prefers-reduced-motion/);
+});
+
+test("composition mode choices belong to the designer session and survive workspace navigation",()=>{
+  assert.match(designer,/compositionModes=useRef\(new Map\(\)\)/);
+  assert.match(designer,/rememberCompositionModes\(compositionModes.current,statsValue,next\)/);
+  assert.match(designer,/rememberCompositionModes\(compositionModes.current,statsValue,result.value\)/);
+  assert.match(designer,/compositionForMode=\{compositionForMode\}/);
+  assert.match(stats,/setConfig\(compositionForMode\(row,e.target.value\)\)/);
+  assert.match(stats,/<CompositionFields[^>]*compositionForMode=\{compositionForMode\}/);
 });

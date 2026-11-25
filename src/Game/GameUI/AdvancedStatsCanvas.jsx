@@ -1,52 +1,93 @@
 /*! Open Historia - docked national Statistics canvas. */
+import ColorPicker from "../../runtime/ColorPicker.jsx";
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { STATS_GRID_COLUMNS, MAX_STATS_GRID_ROWS, MAX_STATS_WIDGETS, defaultStatsLayout, validateStatsLayout, updateStatsWidget, addStatsWidget, firstStatsWidgetSlot } from "../../runtime/statIndexDefinitions.js";
-import { StatsWidgetGrid, StatsWidgetReading, statsWidgetGridStyle } from "./StatsWidgetGrid.jsx";
+import { STATS_GRID_COLUMNS, MAX_STATS_GRID_ROWS, MAX_STATS_WIDGETS, defaultStatsLayout, validateStatsLayout, updateStatsWidget, addStatsWidget, firstStatsWidgetSlot, swapStatsWidgets, editStatsWidget, setStatsSectionLimit, statsSectionLimit, assertWidgetLocks, statsWidgetAppearances, STATS_HISTORY_APPEARANCES, statsSystemWidgetSpec, compositionHasDenominator } from "../../runtime/statIndexDefinitions.js";
+import { StatsWidgetGrid, StatsWidgetReading, StatsSystemWidgetPreview, statsWidgetAppearanceLabel, statsWidgetGridStyle } from "./StatsWidgetGrid.jsx";
 import { uiString } from "../../runtime/translator.js";
 import { moveCanvasSection, moveCanvasLayer } from "./statsCanvasLayers.js";
 import { fitStatsCanvasScale } from "./statsCanvasViewport.js";
+import { copyStatsDefinition,pasteStatsDefinition,pasteCutStatsWidget } from "./advancedStatsDraft.js";
+import StatsWidgetLibrary from "./StatsWidgetLibrary.jsx";
+import { systemWidgetInfo,addLibraryWidget,sampleValue,sampleCompositionDenominator } from "./statsWidgetLibrary.js";
+import { designerShortcut,isDesignerTextInput } from "./designerEditHistory.js";
+import { editorShortcutBlocked } from "../../runtime/editorShortcutKey.js";
 import "./advancedStatsCanvas.css";
 
-const sampleValue = stat => {
-  const n=stat.kind==="index"?67:stat.kind==="currency"?(stat.key==="gdp"||stat.nativeMetric==="gdp"?45000000000:stat.key==="gdpPerCapita"||stat.nativeMetric==="gdpPerCapita"?24500:4200):stat.kind==="percentage"?3.2:1845000;
-  return Math.max(stat.minimum??-Infinity,Math.min(stat.maximum??Infinity,n));
-};
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
-const WidgetFields=({widget,metric,sections,update,remove,duplicate,editMetric,readOnly})=>{
+
+const PresentationIcon=({kind,color})=><svg viewBox="0 0 76 38" aria-hidden="true">
+  {kind==="number"||kind==="delta"?<><rect x="9" y="8" width="28" height="3" rx="1" fill="currentColor" opacity=".45"/><rect x="9" y="15" width="45" height="8" rx="2" fill={color}/>{kind==="delta"&&<path d="M10 33 L16 27 L21 30 L28 24" fill="none" stroke={color} strokeWidth="2"/>}</>:
+    kind==="meter"?<><rect x="9" y="8" width="32" height="8" rx="2" fill={color}/><rect x="9" y="24" width="58" height="5" rx="2" fill="currentColor" opacity=".2"/><rect x="9" y="24" width="39" height="5" rx="2" fill={color}/></>:
+    kind==="gauge"?<><path d="M16 32 A22 22 0 0 1 60 32" fill="none" stroke="currentColor" opacity=".2" strokeWidth="5"/><path d="M16 32 A22 22 0 0 1 60 32" fill="none" stroke={color} strokeWidth="5" pathLength="100" strokeDasharray="67 100"/></>:
+    ["pie","donut"].includes(kind)?<><circle cx="38" cy="19" r="13" fill="none" stroke={color} strokeWidth={kind==="pie"?13:7} pathLength="100" strokeDasharray="62 38"/><circle cx="38" cy="19" r="13" fill="none" stroke="currentColor" opacity=".5" strokeWidth={kind==="pie"?13:7} pathLength="100" strokeDasharray="38 62" strokeDashoffset="-62"/></>:
+    kind==="stacked"?<><rect x="8" y="14" width="35" height="10" fill={color}/><rect x="43" y="14" width="25" height="10" fill="currentColor" opacity=".5"/></>:
+    kind==="table"?<>{[9,18,27].map(y=><g key={y}><rect x="9" y={y} width="5" height="5" fill={color}/><rect x="18" y={y} width="29" height="4" fill="currentColor" opacity=".5"/><rect x="53" y={y} width="14" height="4" fill="currentColor"/></g>)}</>:
+    kind==="bars"?<>{[10,17,13,25,22,30].map((h,i)=><rect key={i} x={8+i*10} y={34-h} width="7" height={h} rx="1" fill={color} opacity={.6+i*.08}/>)}</>:
+    <>{kind==="line"&&[8,20,32].map(y=><line key={y} x1="8" x2="68" y1={y} y2={y} stroke="currentColor" opacity=".18"/>)}<path d="M8 29 L20 22 L30 26 L40 15 L51 19 L68 6" fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round"/></>}
+</svg>;
+function PresentationControls({widget,metric,update,readOnly}){
+  const options=widget.options??{},history=STATS_HISTORY_APPEARANCES.includes(widget.appearance),chart=history&&widget.appearance!=="delta";
+  const option=(key,value)=>update({options:{...options,[key]:value}});
+  const check=(key,label,fallback)=><label className="oh-ads-check"><input type="checkbox" disabled={readOnly} checked={options[key]??fallback} onChange={e=>option(key,e.target.checked)}/>{label}</label>;
+  return <>
+    <span className="oh-asc-eyebrow">Widget presentation</span>
+    <div className="oh-asc-presentation-picker">{statsWidgetAppearances(metric).map(kind=><button type="button" key={kind} disabled={readOnly} aria-pressed={widget.appearance===kind} onClick={()=>update({appearance:kind})}><PresentationIcon kind={kind} color={options.color||metric.color||"var(--oh-ui-accent)"}/><span>{statsWidgetAppearanceLabel(kind)}</span></button>)}</div>
+    <div className="oh-asc-appearance-options">
+      {metric.kind!=="composition"&&<label className="oh-ads-field"><span>Colour</span><ColorPicker disabled={readOnly} value={options.color||metric.color||"#94a3b8"} onChange={nextColor =>option("color",nextColor)}/></label>}
+      <label className="oh-ads-field"><span>Text size</span><select disabled={readOnly} value={options.textSize??"normal"} onChange={e=>option("textSize",e.target.value)}><option value="small">Small</option><option value="normal">Normal</option><option value="large">Large</option></select></label>
+      <label className="oh-ads-field"><span>Alignment</span><select disabled={readOnly} value={options.align??"left"} onChange={e=>option("align",e.target.value)}><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></label>
+      {(metric.kind!=="composition"||compositionHasDenominator(metric.composition))&&check("showValue",uiString("Show current value"),true)}
+      {metric.kind!=="index"&&metric.kind!=="composition"&&check("compact",uiString("Compact K/M/B/T"),Boolean(metric.compact))}
+      {history&&<>
+        <label className="oh-ads-field"><span>History range</span><select disabled={readOnly} value={options.range??"all"} onChange={e=>option("range",e.target.value)}><option value="all">All history</option><option value="1y">1 year</option><option value="5y">5 years</option><option value="10y">10 years</option></select></label>
+        {check("showChange",uiString("Show change"),widget.appearance==="delta"||widget.appearance==="line")}
+        <label className="oh-ads-field"><span>Change display</span><select disabled={readOnly} value={options.changeMode??"absolute"} onChange={e=>option("changeMode",e.target.value)}><option value="absolute">Absolute change</option><option value="relative">Percentage change</option></select></label>
+      </>}
+      {chart&&<>{check("showAxes",uiString("Show axes"),widget.appearance==="line"||widget.appearance==="bars")}
+        <label className="oh-ads-field"><span>Fill opacity</span><input type="range" min="0" max="1" step=".05" disabled={readOnly} value={options.opacity??(widget.appearance==="bars"?.85:.15)} onChange={e=>option("opacity",Number(e.target.value))}/></label>
+        {widget.h===1&&<small className="oh-asc-hint">Resize the widget for a larger chart.</small>}
+      </>}
+    </div>
+  </>;
+}
+
+const WidgetFields=({widget,metric,sections,update,remove,duplicate,duplicateWidget,editMetric,readOnly})=>{
   return <div className="oh-asc-properties">
     <div className="oh-asc-title">{metric.icon} {metric.label}</div>
-    <div className="oh-asc-prop-group">
+    {!widget.system&&<div className="oh-asc-prop-group">
       <span className="oh-asc-eyebrow">Reading</span>
       <div className="oh-asc-source">{metric.nativeMetric?uiString("Built-in game system"):uiString("Custom statistic")}</div>
       <button className="oh-asc-btn" type="button" onClick={()=>editMetric(metric.key)}>{uiString("Edit")} <span aria-hidden="true">&#8599;</span></button>
-    </div>
+    </div>}
     <div className="oh-asc-prop-group">
-      <label className="oh-ads-field"><span>Widget presentation</span><select disabled={readOnly} value={widget.appearance} onChange={e=>update({appearance:e.target.value})}><option value="number">Number</option>{metric.kind==="index"&&<option value="meter">Progress bar</option>}</select></label>
-      <label className="oh-ads-field"><span>Display section</span><select disabled={readOnly} value={widget.sectionKey} onChange={e=>update({sectionKey:e.target.value},true)}>{sections.map(s=><option key={s.key} value={s.key}>{s.label}</option>)}</select></label>
+      {widget.system?<p className="oh-asc-hint">{uiString(systemWidgetInfo(widget.system).description)}</p>:<PresentationControls widget={widget} metric={metric} update={update} readOnly={readOnly}/>}
+      <label className="oh-ads-field"><span>Display section</span><select disabled={readOnly||widget.constraints?.lockPosition} value={widget.sectionKey} onChange={e=>update({sectionKey:e.target.value},true)}>{sections.map(s=><option key={s.key} value={s.key}>{s.label}</option>)}</select></label>
     </div>
     <div className="oh-asc-prop-group">
       <span className="oh-asc-eyebrow">Position and size</span>
       <div className="oh-asc-dimensions">
-        {[["x","X",0,STATS_GRID_COLUMNS-widget.w],["y","Y",0,MAX_STATS_GRID_ROWS-widget.h],["w","Widget width",3,STATS_GRID_COLUMNS-widget.x],["h","Widget height",1,4]].map(([key,label,min,max])=><label key={key} className="oh-ads-field"><span>{uiString(label)}</span><input type="number" key={widget.id+key+widget[key]} defaultValue={widget[key]} disabled={readOnly} min={min} max={max} step="1" onBlur={e=>{if(e.currentTarget.value!==String(widget[key])){const n=Number(e.currentTarget.value);if(!e.currentTarget.value.trim()||!update({[key]:n}))e.currentTarget.value=widget[key];}}} onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.blur();}}/></label>)}
+        {[["x","X",0,STATS_GRID_COLUMNS-widget.w],["y","Y",0,MAX_STATS_GRID_ROWS-widget.h],["w","Widget width",statsSystemWidgetSpec(widget.system)?.minW??3,STATS_GRID_COLUMNS-widget.x],["h","Widget height",statsSystemWidgetSpec(widget.system)?.minH??1,4]].map(([key,label,min,max])=><label key={key} className="oh-ads-field"><span>{uiString(label)}</span><input type="number" key={widget.id+key+widget[key]} defaultValue={widget[key]} disabled={readOnly||(key==="x"||key==="y"?widget.constraints?.lockPosition:widget.constraints?.lockSize)} min={min} max={max} step="1" onBlur={e=>{if(e.currentTarget.value!==String(widget[key])){const n=Number(e.currentTarget.value);if(!e.currentTarget.value.trim()||!update({[key]:n}))e.currentTarget.value=widget[key];}}} onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.blur();}}/></label>)}
       </div>
       <p className="oh-asc-hint">Drag to move. Drag the lower-right handle to resize. Arrow keys move; Shift + arrow keys resize.</p>
+      <span className="oh-asc-eyebrow">{uiString("Widget constraints")}</span>
+      {[["lockPosition","Lock position"],["lockSize","Lock size"],["newRow","Start on new row"]].map(([key,label])=><label key={key} className="oh-ads-check"><input type="checkbox" disabled={readOnly} checked={Boolean(widget.constraints?.[key])} onChange={e=>update({constraints:{...widget.constraints,[key]:e.target.checked}})}/>{uiString(label)}</label>)}
+      <p className="oh-asc-hint">{uiString("Locks protect authored geometry, not responsive screen size.")}</p>
     </div>
     {!readOnly&&<div className="oh-asc-prop-group">
-      <button className="oh-asc-btn" type="button" onClick={duplicate}>Duplicate widget</button>
+      {!widget.system&&<><button className="oh-asc-btn" type="button" onClick={duplicate}>Duplicate statistic</button><button className="oh-asc-btn" type="button" onClick={duplicateWidget}>Duplicate widget</button></>}
       <button className="oh-asc-btn oh-asc-remove" type="button" onClick={remove}>Remove widget</button>
       <p className="oh-asc-hint">Removing a widget only hides it from the dashboard.</p>
     </div>}
   </div>;
 };
 
-export default function AdvancedStatsCanvas({sections,layout,onLayoutChange,onSectionOrder,readOnly,editMetric,editSection}) {
+export default function AdvancedStatsCanvas({sections,layout,onLayoutChange,onSectionOrder,readOnly,editMetric,editSection,editorHistory,clipboardRef,onDraftChange}) {
   const effective=useMemo(()=>layout??defaultStatsLayout(sections),[layout,sections]);
   const [selected,setSelected]=useState(null),[selectedSection,setSelectedSection]=useState(null),[collapsed,setCollapsed]=useState([]),[width,setWidth]=useState(700),[preview,setPreview]=useState(false);
   const [zoom,setZoom]=useState("fit"),[fit,setFit]=useState(1),[layerDrag,setLayerDrag]=useState(null);
-  const [adding,setAdding]=useState(false),[metricKey,setMetricKey]=useState(""),[groupKey,setGroupKey]=useState("");
-  const [error,setError]=useState(""),[landing,setLanding]=useState(null);
-  const [history,setHistory]=useState(()=>({sections,past:[],future:[]}));
-  const past=history.sections===sections?history.past:[],future=history.sections===sections?history.future:[];
+  const [adding,setAdding]=useState(false),[libraryError,setLibraryError]=useState("");
+  const [error,setError]=useState(""),[landing,setLanding]=useState(null),[message,setMessage]=useState("");
+  const {canUndo,canRedo,replay}=editorHistory;
   const root=useRef(null),scroll=useRef(null),session=useRef(null),layers=useRef(null),layerSession=useRef(null),skipLayerClick=useRef(false);
   const previousLayers=useRef(new Map());
   useLayoutEffect(()=>{
@@ -76,7 +117,8 @@ export default function AdvancedStatsCanvas({sections,layout,onLayoutChange,onSe
     return ()=>observer.disconnect();
   },[width]);
   const metrics=new Map(sections.flatMap(s=>s.stats).map(r=>[r.key,r]));
-  const widget=effective.widgets.find(w=>w.id===selected),metric=widget&&metrics.get(widget.metricKey);
+  const rowFor=w=>w?.system?{key:":"+w.system,label:uiString(systemWidgetInfo(w.system).label),kind:"system"}:metrics.get(w?.metricKey);
+  const widget=effective.widgets.find(w=>w.id===selected),metric=widget&&rowFor(widget);
   const editable=!readOnly&&!preview,canDrag=editable&&width>=520;
   const applyLayout=next=>{
     onLayoutChange(next===undefined?undefined:validateStatsLayout(next,sections));
@@ -87,38 +129,83 @@ export default function AdvancedStatsCanvas({sections,layout,onLayoutChange,onSe
     try {
       const next=fn();
       if(JSON.stringify(next)===JSON.stringify(layout))return true;
-      applyLayout(next);setHistory({sections,past:[...past,{sections,layout}].slice(-30),future:[]});return true;
+      applyLayout(next);return true;
     } catch(e){setError(String(e?.message||e));return false;}
   };
-  const replay=undo=>{
-    if(!editable||session.current||layerSession.current)return;
-    const stack=undo?past:future;
-    if(!stack.length)return;
-    try {
-      const previous=stack.at(-1),current={sections,layout};
-      if(previous.sections===sections)applyLayout(previous.layout);
-      else if(!onSectionOrder(previous.sections,previous.layout))return;
-      setHistory(undo?{sections:previous.sections,past:past.slice(0,-1),future:[...future,current]}:{sections:previous.sections,past:[...past,current],future:future.slice(0,-1)});
-      setSelected(null);
-    } catch(e){setError(String(e?.message||e));}
+  const duplicateDefinition=(payload)=>{
+    if(!editable)return;
+    try{
+      const snapshot=payload??(widget&&!widget.system?copyStatsDefinition(sections,widget):null);
+      if(!snapshot)return;
+      const result=pasteStatsDefinition(sections,effective,snapshot,widget?.id);
+      if(onDraftChange(result.sections,result.layout)){setSelected(result.id);setError("");setMessage(uiString("Statistic pasted"));requestAnimationFrame(()=>root.current?.querySelector('[data-widget-id="'+result.id+'"]')?.scrollIntoView({block:"nearest"}));}
+    }catch(e){setError(String(e.message));}
+  };
+  const removeDisplay=()=>{
+    if(!widget)return false;
+    if(!change(()=>({...effective,widgets:effective.widgets.filter(w=>w.id!==widget.id)})))return false;
+    setSelected(null);setSelectedSection(widget.sectionKey);root.current?.focus({preventScroll:true});return true;
+  };
+  const shortcuts=e=>{
+    if(editorShortcutBlocked(e)||isDesignerTextInput(e.target)||e.altKey)return;
+    const action=designerShortcut(e), consume=()=>{e.preventDefault();e.stopPropagation();};
+    if(session.current||layerSession.current){if(action||e.key.startsWith("Arrow"))consume();return;}
+    if(action==="fit"){consume();setZoom("fit");return;}
+    if(action==="zoomIn"||action==="zoomOut"){
+      consume();const levels=[0.75,1,1.25,1.5], next=action==="zoomIn"?levels.find(n=>n>scale+0.001):[...levels].reverse().find(n=>n<scale-0.001);
+      setZoom(String(next??(action==="zoomIn"?levels.at(-1):levels[0])));return;
+    }
+    if(action==="escape"&&(selected||selectedSection)){consume();setSelected(null);setSelectedSection(null);return;}
+    if(!editable)return;
+    if(widget&&!e.ctrlKey&&!e.metaKey&&e.key.startsWith("Arrow")){keyboard(e,widget);return;}
+    if(action==="copy"&&widget&&!widget.system&&!window.getSelection()?.toString()){consume();clipboardRef.current=copyStatsDefinition(sections,widget);setMessage(uiString("Statistic copied"));}
+    if(action==="cut"&&widget){consume();const snapshot=structuredClone(widget);if(removeDisplay()){clipboardRef.current={kind:"cut-widget",widget:snapshot};setMessage(uiString("Widget cut"));}}
+    if(action==="delete"&&widget){consume();removeDisplay();}
+    if(action==="duplicate"&&widget&&!widget.system){consume();duplicateDisplay();}
+    if(action==="lock"&&widget){consume();update({constraints:{...widget.constraints,lockPosition:!widget.constraints?.lockPosition}});}
+    if(action==="paste"&&clipboardRef.current){
+      consume();const payload=clipboardRef.current;
+      if(payload.kind==="cut-widget"){
+        if(change(()=>pasteCutStatsWidget(sections,effective,payload.widget,selectedSection??widget?.sectionKey??payload.widget.sectionKey))){
+          clipboardRef.current=null;setSelected(payload.widget.id);setSelectedSection(null);setMessage(uiString("Widget pasted"));
+        }
+      }else if(!payload.kind)duplicateDefinition(payload);
+      else setError(uiString("Paste this statistic in the Statistics tab."));
+    }
   };
   const update=(patch,relocate=false)=>{
     if(!widget)return false;
     return change(()=>{
       if(relocate&&patch.sectionKey!==widget.sectionKey){
         const other=effective.widgets.filter(w=>w.id!==widget.id);
-        const slot=firstStatsWidgetSlot(other,patch.sectionKey,widget.w,widget.h);
-        return validateStatsLayout({version:1,widgets:[...other,{...widget,...slot,sectionKey:patch.sectionKey}]},sections);
+        const slot=firstStatsWidgetSlot(other,patch.sectionKey,widget.w,widget.h,statsSectionLimit(effective,patch.sectionKey),widget.constraints);
+        const next={...widget,...slot,sectionKey:patch.sectionKey};assertWidgetLocks(widget,next);
+        return validateStatsLayout({...effective,widgets:[...other,next]},sections);
       }
-      return updateStatsWidget(effective,sections,widget.id,patch);
+      return editStatsWidget(effective,sections,widget.id,patch);
     });
   };
-  const add=(key,group)=>{
+  const add=(entry,group)=>{
+    if(!editable)return;
+    try{
+      const result=addLibraryWidget(effective,sections,entry,group);
+      if(!onDraftChange(result.sections,result.layout))throw new Error(uiString("Cannot add widget"));
+      setSelected(result.id);setSelectedSection(null);setError("");setLibraryError("");
+      requestAnimationFrame(()=>root.current?.querySelector('[data-widget-id="'+result.id+'"]')?.scrollIntoView({block:"nearest"}));
+      return true;
+    }catch(e){setLibraryError(String(e.message));return false;}
+  };
+  const duplicateDisplay=()=>{
+    if(!widget||widget.system)return;
     let result;
-    if(change(()=>{result=addStatsWidget(effective,sections,key,group);return result.layout;})){setSelected(result.id);setAdding(false);}
+    if(change(()=>{
+      result=addStatsWidget(effective,sections,widget.metricKey,widget.sectionKey);
+      const others=result.layout.widgets.filter(w=>w.id!==result.id),slot=firstStatsWidgetSlot(others,widget.sectionKey,widget.w,widget.h,statsSectionLimit(effective,widget.sectionKey));
+      return updateStatsWidget(result.layout,sections,result.id,{...slot,appearance:widget.appearance,options:widget.options});
+    })){setSelected(result.id);setMessage(uiString("Widget duplicated"));}
   };
   const select=(id,scrollTo=false)=>{
-    setSelected(id);setSelectedSection(null);setError("");
+    setSelected(id);setSelectedSection(null);setError("");setMessage("");
     if(scrollTo)root.current?.querySelector('[data-widget-id="'+id+'"]')?.scrollIntoView({block:"nearest",behavior:"auto"});
   };
   const stop=apply=>{
@@ -126,7 +213,7 @@ export default function AdvancedStatsCanvas({sections,layout,onLayoutChange,onSe
     session.current=null;setLanding(null);
     if(s.frame)cancelAnimationFrame(s.frame);
     if(root.current?.hasPointerCapture(s.pointerId))root.current.releasePointerCapture(s.pointerId);
-    if(apply&&s.moved&&s.next&&s.layout===layout&&s.sections===sections)change(()=>s.next);
+    if(apply&&s.moved&&s.layout===layout&&s.sections===sections){if(s.next)change(()=>s.next);else if(s.reason)setError(s.reason);}
   };
   useEffect(()=>()=>{if(session.current?.frame)cancelAnimationFrame(session.current.frame);if(layerSession.current?.frame)cancelAnimationFrame(layerSession.current.frame);session.current=null;layerSession.current=null;},[]);
   const gridAt=(x,y)=>{const node=document.elementFromPoint(x,y);return node?.closest("[data-swg-section]")||node?.closest(".oh-asc-group")?.querySelector("[data-swg-section]");};
@@ -142,14 +229,22 @@ export default function AdvancedStatsCanvas({sections,layout,onLayoutChange,onSe
     const {r,dx,dy}=measure(grid),base=s.widget;
     let patch;
     if(s.resize){
-      patch={w:clamp(base.w+Math.round(((s.x-r.left)-(s.startX-s.gridLeft))/dx),3,STATS_GRID_COLUMNS-base.x),h:clamp(base.h+Math.round(((s.y-r.top)-(s.startY-s.gridTop))/dy),1,Math.min(4,MAX_STATS_GRID_ROWS-base.y))};
+      patch={w:clamp(base.w+Math.round(((s.x-r.left)-(s.startX-s.gridLeft))/dx),statsSystemWidgetSpec(base.system)?.minW??3,STATS_GRID_COLUMNS-base.x),h:clamp(base.h+Math.round(((s.y-r.top)-(s.startY-s.gridTop))/dy),statsSystemWidgetSpec(base.system)?.minH??1,Math.min(4,MAX_STATS_GRID_ROWS-base.y))};
     }else{
       patch={sectionKey:grid.dataset.swgSection,x:clamp(Math.round((s.x-r.left-s.offsetX)/dx),0,STATS_GRID_COLUMNS-base.w),y:clamp(Math.round((s.y-r.top-s.offsetY)/dy),0,MAX_STATS_GRID_ROWS-base.h)};
     }
-    const candidate={...base,...patch};
-    try{s.next=updateStatsWidget(s.base,sections,base.id,patch);}
-    catch{s.next=null;}
-    setLanding({widget:candidate,valid:Boolean(s.next),id:base.id});
+    let candidate={...base,...patch},swap=null,reason="";
+    const hit=!s.resize&&document.elementFromPoint(s.x,s.y)?.closest("[data-widget-id]")?.dataset.widgetId;
+    try{
+      if(hit&&hit!==base.id){
+        s.next=swapStatsWidgets(s.base,sections,base.id,hit);
+        candidate=s.next.widgets.find(w=>w.id===base.id);
+        swap=s.next.widgets.find(w=>w.id===hit);
+      }else s.next=editStatsWidget(s.base,sections,base.id,patch);
+      candidate=s.next.widgets.find(w=>w.id===base.id);
+    }catch(e){s.next=null;reason=String(e.message);}
+    s.reason=reason;
+    setLanding({widget:candidate,valid:Boolean(s.next),id:base.id,swap,reason,layout:s.resize?s.next:null});
   };
   const tick=()=>{
     const s=session.current;if(!s?.moved)return;
@@ -161,7 +256,7 @@ export default function AdvancedStatsCanvas({sections,layout,onLayoutChange,onSe
     s.frame=requestAnimationFrame(tick);
   };
   const start=(event,item,resize=false)=>{
-    if(!canDrag||event.button!==0||session.current||layerSession.current)return;
+    if(!canDrag||event.button!==0||session.current||layerSession.current||(resize?item.constraints?.lockSize:item.constraints?.lockPosition))return;
     const cell=event.currentTarget.closest("[data-widget-id]"),grid=cell?.closest("[data-swg-section]");
     if(!cell||!grid)return;
     event.preventDefault();event.stopPropagation();select(item.id);
@@ -181,11 +276,11 @@ export default function AdvancedStatsCanvas({sections,layout,onLayoutChange,onSe
     if(!editable||!["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(e.key))return;
     e.preventDefault();e.stopPropagation();setSelected(item.id);
     const dx=e.key==="ArrowLeft"?-1:e.key==="ArrowRight"?1:0,dy=e.key==="ArrowUp"?-1:e.key==="ArrowDown"?1:0;
-    change(()=>updateStatsWidget(effective,sections,item.id,e.shiftKey?{w:item.w+dx,h:item.h+dy}:{x:item.x+dx,y:item.y+dy}));
+    change(()=>editStatsWidget(effective,sections,item.id,e.shiftKey?{w:item.w+dx,h:item.h+dy}:{x:item.x+dx,y:item.y+dy}));
   };
   const reorderSection=next=>{
     if(next===sections)return;
-    if(onSectionOrder(next,effective)){setHistory({sections:next,past:[...past,{sections,layout}].slice(-30),future:[]});setError("");}
+    if(onSectionOrder(next,effective))setError("");
   };
   const layerAim=(s,x,y)=>{
     const node=document.elementFromPoint(x,y),target=node?.closest("[data-layer-widget],[data-layer-section]");
@@ -262,11 +357,11 @@ export default function AdvancedStatsCanvas({sections,layout,onLayoutChange,onSe
     }
   };
   const layerIndicator=(type,id)=>layerDrag?.valid&&layerDrag[type]===id?(layerDrag.after?"after":"before"):undefined;
-  const artboardSections=layerDrag?.order??sections,artboardLayout=layerDrag?.layout??effective;
+  const artboardSections=layerDrag?.order??sections,artboardLayout=landing?.layout??layerDrag?.layout??effective;
   const beginAdd=()=>{
-    setMetricKey(widget?.metricKey||metrics.keys().next().value||"");setGroupKey(widget?.sectionKey||sections[0]?.key||"");setAdding(true);
+    setLibraryError("");setAdding(true);
   };
-  return <div className="oh-asc" data-can-drag={canDrag||undefined} ref={root} tabIndex={-1} onPointerMove={e=>{if(layerSession.current)layerMove(e);else move(e);}} onClickCapture={e=>{if(skipLayerClick.current){e.preventDefault();e.stopPropagation();}}}
+  return <div className="oh-asc" data-can-drag={canDrag||undefined} ref={root} tabIndex={-1} onKeyDown={shortcuts} onPointerMove={e=>{if(layerSession.current)layerMove(e);else move(e);}} onClickCapture={e=>{if(skipLayerClick.current){e.preventDefault();e.stopPropagation();}}}
     onPointerUp={e=>{if(layerSession.current?.pointerId===e.pointerId){const l=layerSession.current;if(l.moved&&(l.x!==e.clientX||l.y!==e.clientY))layerAim(l,e.clientX,e.clientY);layerStop(true);return;}const s=session.current;if(s?.pointerId===e.pointerId){if(s.moved&&(s.x!==e.clientX||s.y!==e.clientY)){s.x=e.clientX;s.y=e.clientY;aim(s);}stop(true);}}}
     onPointerCancel={e=>{if(layerSession.current?.pointerId===e.pointerId)layerStop(false);if(session.current?.pointerId===e.pointerId)stop(false);}} onLostPointerCapture={e=>{if(layerSession.current?.pointerId===e.pointerId)layerStop(false);if(session.current?.pointerId===e.pointerId)stop(false);}}
     onKeyDownCapture={e=>{if(e.key==="Escape"&&(session.current||layerSession.current)){e.preventDefault();e.stopPropagation();if(layerSession.current)layerStop(false);else stop(false);}}}>
@@ -281,7 +376,7 @@ export default function AdvancedStatsCanvas({sections,layout,onLayoutChange,onSe
               <button className="oh-asc-layer-toggle" type="button" aria-expanded={!closed} aria-label={section.label} onClick={()=>setCollapsed(old=>closed?old.filter(k=>k!==section.key):[...old,section.key])}>{closed?"\u25b8":"\u2304"}</button>
               <button className="oh-asc-layer-group" type="button" onPointerDown={e=>layerStart(e,"section",section.key,section.label)} onKeyDown={e=>layerStep(e,"section",section.key)} aria-pressed={selectedSection===section.key} onClick={()=>chooseGroup(section.key)}><span>{section.icon} {section.label}</span><small>{items.length}</small></button>
             </div>
-            {!closed&&items.map(item=><button key={item.id} className="oh-asc-layer" data-layer-widget={item.id} data-layer-group={section.key} data-insertion={layerIndicator("widget",item.id)} type="button" aria-pressed={selected===item.id} onPointerDown={e=>layerStart(e,"widget",item.id,metrics.get(item.metricKey)?.label)} onKeyDown={e=>layerStep(e,"widget",item.id)} onClick={()=>select(item.id,true)}><span className="oh-asc-layer-symbol">{item.appearance==="meter"?"\u2630":"\u25a1"}</span><span>{metrics.get(item.metricKey)?.label}</span></button>)}
+            {!closed&&items.map(item=><button key={item.id} className="oh-asc-layer" data-layer-widget={item.id} data-layer-group={section.key} data-insertion={layerIndicator("widget",item.id)} type="button" aria-pressed={selected===item.id} onPointerDown={e=>layerStart(e,"widget",item.id,rowFor(item)?.label)} onFocus={()=>select(item.id)} onClick={()=>select(item.id,true)}><span className="oh-asc-layer-symbol">{item.appearance==="meter"?"\u2630":"\u25a1"}</span><span className="oh-asc-layer-name">{rowFor(item)?.label}</span>{(item.constraints?.lockPosition||item.constraints?.lockSize)&&<small title={uiString("Locked widget")} aria-label={uiString("Locked widget")}>&#128274;</small>}</button>)}
           </div>;
         })}
       </div>
@@ -290,16 +385,12 @@ export default function AdvancedStatsCanvas({sections,layout,onLayoutChange,onSe
     <div className="oh-asc-center">
       <div className="oh-asc-tools">
         <div className="oh-asc-tool-group"><button className="oh-asc-btn" type="button" disabled={!editable||effective.widgets.length>=MAX_STATS_WIDGETS} onClick={beginAdd}>+ Add widget</button>
-          <button className="oh-asc-icon" type="button" disabled={!editable||!past.length} aria-label={uiString("Undo widget edit")} title={uiString("Undo widget edit")} onClick={()=>replay(true)}>&#8630;</button>
-          <button className="oh-asc-icon" type="button" disabled={!editable||!future.length} aria-label={uiString("Redo widget edit")} title={uiString("Redo widget edit")} onClick={()=>replay(false)}>&#8631;</button>{!layout&&<button className="oh-asc-btn" type="button" disabled={!editable} onClick={()=>change(()=>effective)}>Use canvas layout</button>}</div>
+          <button className="oh-asc-icon" type="button" disabled={!editable||!canUndo} aria-label={uiString("Undo widget edit")} title={uiString("Undo widget edit")} onClick={()=>replay(true)}>&#8630;</button>
+          <button className="oh-asc-icon" type="button" disabled={!editable||!canRedo} aria-label={uiString("Redo widget edit")} title={uiString("Redo widget edit")} onClick={()=>replay(false)}>&#8631;</button>{!layout&&<button className="oh-asc-btn" type="button" disabled={!editable} onClick={()=>change(()=>effective)}>Use canvas layout</button>}</div>
         <div className="oh-asc-tool-group"><label className="oh-asc-size-label"><span>Panel width</span><select value={width} onChange={e=>setWidth(Number(e.target.value))}><option value={360}>360 px</option><option value={540}>540 px</option><option value={700}>700 px</option><option value={900}>900 px</option></select></label><label className="oh-asc-size-label"><span>Zoom</span><select value={zoom} onChange={e=>setZoom(e.target.value)}><option value="fit">Fit artboard</option><option value="0.75">75%</option><option value="1">100%</option><option value="1.25">125%</option><option value="1.5">150%</option></select></label><button className="oh-asc-btn" type="button" aria-pressed={preview} onClick={()=>setPreview(v=>!v)}>{preview?uiString("Edit layout"):uiString("Preview dashboard")}</button></div>
       </div>
       {error&&<div className="oh-ad-error oh-asc-error" role="alert">{error}</div>}
-      {adding&&editable&&<form className="oh-asc-add" onSubmit={e=>{e.preventDefault();add(metricKey,groupKey);}}>
-        <label className="oh-ads-field"><span>Metric to display</span><select value={metricKey} onChange={e=>setMetricKey(e.target.value)}>{[...metrics.values()].map(r=><option key={r.key} value={r.key}>{r.label}</option>)}</select></label>
-        <label className="oh-ads-field"><span>Display section</span><select value={groupKey} onChange={e=>setGroupKey(e.target.value)}>{sections.map(s=><option key={s.key} value={s.key}>{s.label}</option>)}</select></label>
-        <button className="oh-ad-primary" type="submit" disabled={!metricKey||!groupKey}>Add</button><button className="oh-asc-btn" type="button" onClick={()=>setAdding(false)}>Cancel</button>
-      </form>}
+      {adding&&editable&&<StatsWidgetLibrary sections={sections} layout={effective} initialGroup={selectedSection||widget?.sectionKey||sections[0]?.key} error={libraryError} onAdd={add} onClose={()=>{setAdding(false);setLibraryError("");requestAnimationFrame(()=>root.current?.focus({preventScroll:true}));}}/>}
       <div className="oh-asc-stage" ref={scroll}>
         <div className="oh-asc-artboard" style={{width:width+"px",zoom:scale}}>
           <div className="oh-asc-artboard-header"><span>Country / National</span><span data-no-translate>{width} px</span></div>
@@ -309,15 +400,17 @@ export default function AdvancedStatsCanvas({sections,layout,onLayoutChange,onSe
               if(preview&&!items.length)return null;
               return <section key={section.key} className="oh-asc-group">
                 <div className="oh-asc-group-label">{section.icon} {section.label}</div>
-                <StatsWidgetGrid section={section} widgets={artboardLayout.widgets} editor={!preview} extraRows={0} renderWidget={item=>{
-                  const row=metrics.get(item.metricKey);
-                  return <div className="oh-asc-tile" data-selected={selected===item.id&&!preview||undefined} data-moving={landing?.id===item.id||undefined}>
-                    {preview?<StatsWidgetReading stat={row} value={sampleValue(row)} treasuryMinor="120000000000" appearance={item.appearance}/>:
-                      <><button type="button" className="oh-asc-tile-body" aria-label={row.label} onClick={()=>select(item.id)} onPointerDown={e=>start(e,item)} onKeyDown={e=>keyboard(e,item)}><StatsWidgetReading stat={row} value={sampleValue(row)} treasuryMinor="120000000000" appearance={item.appearance}/></button>
-                        {selected===item.id&&canDrag&&<button type="button" aria-label={uiString("Resize widget")} className="oh-asc-resize" onPointerDown={e=>start(e,item,true)} onKeyDown={e=>keyboard(e,item)}>&#9698;</button>}</>}
+                <StatsWidgetGrid section={section} widgets={artboardLayout.widgets} maxPerRow={statsSectionLimit(artboardLayout,section.key)} editor={!preview} extraRows={0} renderWidget={item=>{
+                  const row=rowFor(item);
+                  const contents=item.system?<StatsSystemWidgetPreview system={item.system}/>:<StatsWidgetReading stat={row} value={sampleValue(row)} denominator={sampleCompositionDenominator(row,[...metrics.values()])} treasuryMinor="120000000000" appearance={item.appearance} options={item.options} illustrative/>;
+                  return <div className="oh-asc-tile" data-selected={selected===item.id&&!preview||undefined} data-moving={landing?.id===item.id||landing?.swap?.id===item.id||undefined}>
+                    {preview?contents:
+                      <><button type="button" className="oh-asc-tile-body" aria-label={row.label} onClick={()=>{select(item.id);root.current?.focus({preventScroll:true});}} onPointerDown={e=>start(e,item)} onFocus={()=>select(item.id)}>{contents}</button>
+                        {selected===item.id&&canDrag&&!item.constraints?.lockSize&&<button type="button" aria-label={uiString("Resize widget")} className="oh-asc-resize" onPointerDown={e=>start(e,item,true)} >&#9698;</button>}</>}
                   </div>;
                 }}>
-                  {landing?.widget.sectionKey===section.key&&<div className="oh-asc-landing" data-valid={landing.valid} style={{...statsWidgetGridStyle(landing.widget)}}>{metrics.get(landing.widget.metricKey)?.label}<small>{landing.valid?uiString("Drop here"):uiString("Overlaps another widget")}</small></div>}
+                  {landing?.swap?.sectionKey===section.key&&<div className="oh-asc-landing" data-valid="true" style={statsWidgetGridStyle(landing.swap)}>{rowFor(landing.swap)?.label}</div>}
+                  {landing?.widget.sectionKey===section.key&&<div className="oh-asc-landing" data-valid={landing.valid} style={{...statsWidgetGridStyle(landing.widget)}}>{rowFor(landing.widget)?.label}<small>{landing.valid?(landing.swap?uiString("Swap widgets"):landing.layout?uiString("Make space"):uiString("Drop here")):(landing.reason||uiString("Overlaps another widget"))}</small></div>}
                 </StatsWidgetGrid>
                 {!preview&&<div className="oh-asc-drop-space" aria-hidden="true"/>}
               </section>;
@@ -325,11 +418,14 @@ export default function AdvancedStatsCanvas({sections,layout,onLayoutChange,onSe
           </div>
         </div>
       </div>
-      <div className="oh-asc-canvas-foot"><span>{preview?uiString("Player preview"):width<520?uiString("Narrow preview - use dimensions to edit"):uiString("12-column grid - drag or resize selected widgets")}</span><span>Illustrative values only</span></div>
+      <div className="oh-asc-canvas-foot"><span role="status" aria-live="polite">{message||(preview?uiString("Player preview"):width<520?uiString("Narrow preview - use dimensions to edit"):uiString("12-column grid - drag or resize selected widgets"))}</span><span>Illustrative values only</span></div>
     </div>
     <aside className="oh-asc-inspector">
       <div className="oh-asc-dock-head"><strong>Properties</strong>{(widget||selectedSection)&&<button className="oh-asc-icon" type="button" aria-label={uiString("Close")} onClick={()=>{setSelected(null);setSelectedSection(null);}}>&#215;</button>}</div>
-      {widget&&metric?<WidgetFields key={widget.id} widget={widget} metric={metric} sections={sections} readOnly={!editable} update={update} editMetric={editMetric} duplicate={()=>add(widget.metricKey,widget.sectionKey)} remove={()=>{if(change(()=>({version:1,widgets:effective.widgets.filter(w=>w.id!==widget.id)})))setSelected(null);}}/>:selectedSection&&sections.some(s=>s.key===selectedSection)?<div className="oh-asc-properties"><div className="oh-asc-title">{sections.find(s=>s.key===selectedSection).label}</div><button type="button" className="oh-asc-btn" onClick={()=>editSection(selectedSection)}>Edit section</button><p className="oh-asc-hint">{uiString("Drag to arrange")}</p></div>:<div className="oh-asc-no-selection"><p>Select a widget to inspect its placement and appearance.</p><p>Metrics are managed separately.</p></div>}
+      {widget&&metric?<WidgetFields key={widget.id} widget={widget} metric={metric} sections={sections} readOnly={!editable} update={update} editMetric={editMetric} duplicate={()=>duplicateDefinition()} duplicateWidget={duplicateDisplay} remove={removeDisplay}/>:selectedSection&&sections.some(s=>s.key===selectedSection)?<div className="oh-asc-properties"><div className="oh-asc-title">{sections.find(s=>s.key===selectedSection).label}</div><div className="oh-asc-prop-group">
+        <label className="oh-ads-field"><span>{uiString("Maximum widgets per row")}</span><select disabled={!editable} value={statsSectionLimit(effective,selectedSection)} onChange={e=>change(()=>setStatsSectionLimit(effective,sections,selectedSection,Number(e.target.value)))}><option value={4}>{uiString("Auto")}</option>{[1,2,3].map(n=><option key={n} value={n}>{n}</option>)}</select></label>
+        <p className="oh-asc-hint">{uiString("Limit widgets per row without changing their sizes. Resizing moves later unlocked widgets.")}</p>
+        <button type="button" className="oh-asc-btn" onClick={()=>editSection(selectedSection)}>Edit section</button><p className="oh-asc-hint">{uiString("Drag to arrange")}</p></div></div>:<div className="oh-asc-no-selection"><p>Select a widget to inspect its placement and appearance.</p><p>Metrics are managed separately.</p></div>}
       {!layout&&<p className="oh-asc-hint oh-asc-draft-note">Legacy layout preview. The first canvas edit creates a saved widget layout in your draft.</p>}
       {layout&&editable&&<button className="oh-asc-btn oh-asc-reset" type="button" onClick={()=>{if(window.confirm(uiString("Replace the widget arrangement with the original automatic layout?"))){if(change(()=>undefined))setSelected(null);}}}>Use automatic layout</button>}
     </aside>

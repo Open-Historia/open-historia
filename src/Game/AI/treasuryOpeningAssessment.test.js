@@ -112,3 +112,38 @@ test("correction is not repeated for a valid insufficient response or transport 
  await assert.rejects(proposal.requestTreasuryOpeningAssessment({capture:async()=>capture(),ask:async()=>{calls++;throw Error("provider offline");}}),/provider offline/);
  assert.equal(calls,1);
 });
+
+test("missing exact fiscal records do not prohibit an uncertain player-reviewed simulation baseline",async()=>{
+ const c=capture();c.events=[];c.world.startingTimelineText="";
+ const request=proposal.treasuryOpeningAssessmentRequest(c);
+ assert.deepEqual(request.sources,[]);
+ assert.match(request.systemPrompt,/not a prerequisite/);
+ assert.match(request.systemPrompt,/Estimate the cash stock independently of annual GDP, debt and budget ratios/);
+ const result=await proposal.requestTreasuryOpeningAssessment({capture:async()=>structuredClone(c),ask:async()=>({toolInput:answer({estimate:{...answer().estimate,sourceIds:[],basis:"Uncertain operating liquidity assumption",uncertainty:"No audited ledger"}})})});
+ assert.equal(result.status,"estimate");assert.equal(result.ticket.review.account.liquidCashMinor,"9007199254740993");
+ assert.equal(Object.hasOwn(c.world,"nationalTreasury"),false);
+});
+
+test("Treasury provider duplicate root basis is decoded without losing distinct explanations",async()=>{
+ const c=capture(),req=proposal.treasuryOpeningAssessmentRequest(c),nested=answer().estimate.basis;
+ const raw=answer({basis:"Additional liquidity assumptions"});
+ const before=JSON.stringify(raw);
+ const result=proposal.readTreasuryOpeningAssessment(raw,req);
+ assert.equal(result.command.basis,nested+"\n\nAdditional liquidity assumptions");
+ assert.equal(JSON.stringify(raw),before);
+ assert.equal(proposal.readTreasuryOpeningAssessment(answer({basis:nested}),req).command.basis,nested);
+ let calls=0;
+ const review=await proposal.requestTreasuryOpeningAssessment({capture:async()=>structuredClone(c),ask:async()=>{calls++;return {toolInput:raw};}});
+ assert.equal(calls,1);
+ assert.equal(review.ticket.review.account.openingAssessment.basis,result.command.basis);
+ assert.equal(review.ticket.review.account.liquidCashMinor,"9007199254740993");
+ assert.equal(Object.hasOwn(c.world,"nationalTreasury"),false);
+ for(const invalid of [
+  answer({basis:" "}),answer({basis:123}),answer({basis:"X".repeat(2000)}),
+  answer({basis:nested,owner:"Germany"}),
+  answer({basis:nested,estimate:{...answer().estimate,owner:"Germany"}}),
+  answer({basis:nested,estimate:{...answer().estimate,liquidCashMinor:"1e9"}}),
+  answer({basis:nested,estimate:{...answer().estimate,sourceIds:["invented"]}}),
+  {status:"insufficient",reason:"No defensible basis",basis:nested},
+ ])assert.throws(()=>proposal.readTreasuryOpeningAssessment(invalid,req),/Treasury:/);
+});

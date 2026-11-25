@@ -192,7 +192,9 @@ test("supplemental and front event lists are stably ordered before the accepted 
  assert.match(apply.slice(prepared,impact),/\["jump", "auto"\]\.includes\(result.mode\)/);
  assert.match(apply.slice(impact,impact+200),/projectTurn,/);
  assert.match(apply.slice(lateApply,lateApply+600),/projectTurn,/);
- assert.equal(source.split("projectTurn?.finish(world)").length-1,1);
+ assert.equal((source.match(/projectTurn\?\.finish\(/g)??[]).length,1);
+ assert.match(source,/projectTurn\?\.finish\(world,\{events:fiscalEvents\}\)/);
+ assert.match(apply.slice(lateApply,lateApply+600),/fiscalEvents:nextEvents,/);
 });
 test("restricted N010 financing and native cash settle once with a dated benefit",()=>{
  const base=setup({established:true,progress:100},{durationDays:30,monthlyCost:30,ongoing:true,effects:[],yields:[effect("economy.gdpGrowth",.2)]});

@@ -1,4 +1,8 @@
 /*! Open Historia — portions (briefing dossiers + timeout/fallback hardening) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+import { isPolityLandless } from "../../runtime/gameState.js";
+import { acceptedFiscalActionReview } from "../../runtime/fiscalActionTurn.js";
+import { fiscalActionDirective } from "../../runtime/fiscalAction.js";
+import { nationalTreasuryView } from "../../runtime/nationalTreasuryView.js";
 import { nextTask } from "../../runtime/nextTask.js";
 import { primeRuntimeCountryStats } from "../../runtime/runtimeStore.js";
 import { requestTreasuryOpeningAssessment } from "./treasuryOpeningAssessment.js";
@@ -43,7 +47,7 @@ import { STATS_REFRESH_EVIDENCE_MOST, compactStatSheet, describeStatsRefreshEvid
 import { MILITARY_BATCH_MOST, militaryRatingRequest, militaryTargets, nextRatingBatch, ratedFigures, ratedScaleOf, readMilitaryRatings, waitForRating, wantsRating } from "./militaryRating.js";
 import { peopleFor } from "../../runtime/militaryPower.js";
 import { populationFigureOf } from "../../runtime/populationFigure.js";
-import { buildCustomStatsAssessment, customNativeAssessmentContinuity, describeCustomStatsAssessment, readCustomStatsAssessment } from "./customStatsAssessment.js";
+import { buildCustomStatsAssessment, customNativeAssessmentContinuity, describeCustomStatsAssessment, describeCustomMetricEvidence, readCustomStatsAssessment, decodeFixedCompositionTransport, decodeTaskFixedCompositions } from "./customStatsAssessment.js";
 import { applySharedStatSheetToWorld, completeSharedStatSheetOf, readSharedStatSheet } from "./sharedStatSheetAuthority.js";
 import { sharedStatSheetClaim, sharedStatSheetEvidenceDigest } from "../../runtime/sharedStatSheetClaim.js";
 import { projectForViewer } from "../../multiplayer/host/projection.js";
@@ -210,6 +214,7 @@ import { publicProjectOutcomes } from "../../runtime/projectDisclosure.js";
 import { buildProjectPlanRequest, reviewProjectPlanCandidate } from "./projectPlanReview.js";
 import { settleProjectTerritoryWorld } from "../../runtime/projectTerritorySettlement.js";
 import { filterBoundLedgerUpdatesToKeptEvents, keepWarRecordsBeyondEvents } from "./ledgerEventBinding.js";
+import { screenBoundLedgerProvenance } from "./ledgerProvenance.js";
 import { giveSegmentEventIds, pinLedgersToEvents } from "./ledgerPins.js";
 import { createTurnReplay, replayAnswer } from "./heldTurnReplay.js";
 import { parkedTurnRecord, restoreParkedTurn } from "./parkedTurn.js";
@@ -232,7 +237,7 @@ import { buildTargetDossierKernel, buildTargetStatsTerritorialBasisKernel } from
 import { buildTargetLedgerLines } from "./targetDossier.js";
 import { acceptedCustomStatContinuity, buildCustomStatContinuity, customStatRefreshDecision, describeFreshCustomStatEvidence, selectFreshCustomStatEvidence } from "./customStatContinuity.js";
 import { statAssessmentContext } from "../../runtime/statAssessmentReceipts.js";
-import { nativeStatsCalibrationEligible, previewNativeStatsCalibration, applyReviewedNativeStatsCalibration } from "../../runtime/nativeStatsCalibrationReview.js";
+import { nativeStatsCalibrationAllowed, previewNativeStatsCalibration, applyReviewedNativeStatsCalibration } from "../../runtime/nativeStatsCalibrationReview.js";
 import { assertNationalStatsReviewCampaign } from "../../runtime/statsSourceReconciliation.js";
 import {
   standardStatsMutationError,
@@ -269,6 +274,7 @@ import {
   withFrontOrders,
   withOccupationSettlements,
   withScriptedBeat,
+  withFiscalActionOutcomes,
   withWarEndings,
   withWarFigures,
   withIntelligenceRating,
@@ -560,6 +566,7 @@ import {
   normalizeCustomStatValues,
   statSheetKeys,
 } from "../../runtime/statsSheet.js";
+import { compositionCategoryRegistry, compositionContractDescription, illustrativeComposition } from "../../runtime/statIndexDefinitions.js";
 import { difficultyDirective, difficultyScopeForTask, taskReadsDifficultyDirective } from "../../runtime/difficulty.js";
 import { MAP_SETTING_KEYS, getMapSetting, getMapSettingDefaultOn } from "../../runtime/mapSettings.js";
 import { AI_FIRST_BYTE_TIMEOUT_MS, AI_IDLE_TIMEOUT_MS, createIdleDeadline, runWithIdleDeadline } from "./idleDeadline.js";
@@ -2162,6 +2169,7 @@ const validateStatContract = (taskKey, parsed, contract = {}) => {
     return normalizeArray(statIndexRows).length ? validateTaskStatIndexKeys(taskKey, parsed, statIndexRows) : "";
   }
   const validateCustomObject = (customStats, path, { complete = false } = {}) => {
+    const definitions = new Map(flattenStatSheetRows(statSheetDefinition).map(row=>[row.key,row]));
     if (customStats == null) return complete && customStatKeys.length ? `${path} is required.` : "";
     if (!customStats || typeof customStats !== "object" || Array.isArray(customStats)) return `${path} must be an object.`;
     const allowed = new Set(customStatKeys);
@@ -2173,7 +2181,7 @@ const validateStatContract = (taskKey, parsed, contract = {}) => {
     }
     const normalized = normalizeCustomStatValues(customStats, statSheetDefinition, { partial: !complete });
     for (const [key, value] of Object.entries(customStats)) {
-      if (!Number.isFinite(Number(value))) return `${path}.${key} must be a finite number.`;
+      if (definitions.get(key)?.kind!=="composition" && !Number.isFinite(Number(value))) return `${path}.${key} must be a finite number.`;
       if (!Object.prototype.hasOwnProperty.call(normalized, key)) return `${path}.${key} is outside this scenario's allowed stat contract.`;
       customStats[key] = normalized[key];
     }
@@ -3002,7 +3010,7 @@ This scenario REPLACES Open Historia's standard modern visible National Stats sh
 
 ${describeStatSheetDefinition(statSheetDefinition)}${growthRules.length ? "\n\nFrozen campaign compound relationships (native clock, not a new AI task): " + growthRules.map(rule => rule.rateKey + " (%/" + rule.period + ") -> " + rule.targetKey).join("; ") + ". The clock already compounds elapsed growth. Do not write routine elapsed stock changes. Only explicit dated exceptional absolute shocks or missing baselines may change those stock readings; assess changed drivers prospectively." : ""}
 
-Formatting prefixes/suffixes are display metadata only; return plain JSON numbers. Respect each value's declared min/max range and meaning.`;
+Formatting prefixes/suffixes are display metadata only; return plain JSON numbers for scalar readings.${flattenStatSheetRows(statSheetDefinition).some(row=>row.kind==="composition")?" For compositions return the declared complete tagged distribution object, not a scalar or independently authored category quantities.":""} Respect each value's declared min/max range and meaning.`;
 
 const scenarioStatIndicesDirective = (statIndexRows) => `[Scenario Strategic Indices — LIVE]
 This scenario replaces the standard strategic indices with EXACTLY these indices, each as an integer from 0 to 100:
@@ -3559,7 +3567,8 @@ const taskToolFor = (taskKey, { customFullStatSheet, customStatRows, statIndexRo
     : advisedTool;
   // Both normal requests and background batches use the same Stats tool
   // requirements; only the task-specific feature layers above differ.
-  return withRequestedStatSheetTool(taskKey, taskTool, variables, { customFullStatSheet, statIndexRows });
+  return withRequestedStatSheetTool(taskKey, withFiscalActionOutcomes(taskTool,
+    JUMP_TASK_KEYS.has(taskKey)&&Boolean(variables?.fiscalActionDirective)), variables, { customFullStatSheet, statIndexRows });
 };
 
 // The function a time skip's request would carry before it is folded, so the
@@ -4852,6 +4861,7 @@ const runJsonTask = async (taskKey, {
           logDebugEvent("ai", `Task "${taskKey}": ${placed.rewritten} place(s) written as objects were read as "kind: name".`);
         }
       }
+      if(parsed&&customFullStatSheet)decodeTaskFixedCompositions(taskKey,parsed,statContract.statSheetDefinition);
       let validation = parsed
         ? (taskKey === "countryStatSheet" && (customFullStatSheet || scopedStandard)
           ? { valid: true, error: "" }
@@ -8976,8 +8986,8 @@ const projectsForecastText = (outcomes, world, host) =>
 //                  override) has its legal title settled from it, as an event's is
 //                  (gameState.js applyEventImpactsToWorld), and a region it does
 //                  not list is refused rather than guessed.
-const runProjectsEngine = async ({ baseWorld, world, colors, fromDate, toDate, host, round, regionCatalog = null, people = [], projectTurn = null }) => {
-  const prepared = projectTurn?.finish(world);
+const runProjectsEngine = async ({ baseWorld, world, colors, fromDate, toDate, host, round, regionCatalog = null, people = [], projectTurn = null, fiscalEvents = undefined }) => {
+  const prepared = projectTurn?.finish(world,{events:fiscalEvents});
   const advanced = prepared?.advanced ?? advanceProjectsInWorld({ baseWorld, world, fromDate, toDate, host, round });
   if (!advanced.days) return { world, colors, renamedPolities: [] };
   const released = prepared?.released ?? applyProjectOutcomesToWorld({ world: advanced.world, outcomes: advanced.outcomes, date: toDate, round, host });
@@ -9481,9 +9491,13 @@ const applySimulationResult = async ({
   };
   if (needsSeedLegalOwners) await ensureStatsRegionCatalog();
 
+  const fiscal=acceptedFiscalActionReview({world:baseWorld,game:baseGame,events:freshEvents,actions:plannedActionSnapshot,
+    mode:result.mode,shared:inSharedGame()||hostingSharedGame(),unseen:reveal!=="shown"&&unseenEvents.unseenFor(baseWorld).size>0,
+    clearActions:result.clearActions===true,toDate:nextGame.gameDate});
   const projectTurn = ["jump", "auto"].includes(result.mode) && diffGameDays(baseGame.gameDate, nextGame.gameDate) > 0
-    ? prepareProjectTurn({ baseWorld, fromDate: baseGame.gameDate, toDate: nextGame.gameDate, host: projectsHost(baseGame), round: nextGame.round })
+    ? prepareProjectTurn({ baseWorld, fromDate: baseGame.gameDate, toDate: nextGame.gameDate, host: projectsHost(baseGame), round: nextGame.round, fiscalRateReview:fiscal?.review })
     : null;
+  if(fiscal?.review&&!projectTurn)throw new Error("Fiscal Action: no advancing settlement period.");
   const impactMerge = applyEventImpactsToWorld({
     colors: baseColors,
     events: freshEvents,
@@ -10226,6 +10240,7 @@ const applySimulationResult = async ({
     regionCatalog: ensureStatsRegionCatalog,
     people: humanCountriesOf(baseGame),
     projectTurn,
+    fiscalEvents:nextEvents,
   });
   worldWithImpacts = projectsRun.world;
   nextColors = projectsRun.colors;
@@ -10662,6 +10677,7 @@ const applySimulationResult = async ({
   }
 
   verifyNativeScriptedOutcomes(authoredNativeOutcomes, nextWorld, dedupeEventLog(normalizeEvents(nextEvents)));
+  fiscal?.verifyEvents(dedupeEventLog(normalizeEvents(nextEvents)));
 
   // A time skip is shown one event at a time (time.jsx), its first on screen as
   // it lands; until the reveal reaches an event, nothing the player or the AI
@@ -13316,7 +13332,7 @@ const projectMeansText = (world, owner, statDefinition) => {
   }
   const independent = statDefinition?.custom ? new Set(statDefinition.sections.flatMap(section => section.stats.filter(row => !row.nativeMetric).map(row => row.key))) : null;
   for (const [key, value] of Object.entries(sheet?.customStats ?? {})) {
-    if (!independent || independent.has(key)) figures.push(`customStats.${key} ${value}`);
+    if (typeof value==="number" && (!independent || independent.has(key))) figures.push(`customStats.${key} ${value}`);
   }
   const targets = describeProjectStatTargets(statDefinition);
   if (targets) lines.push(`Scenario Project metric targets: ${targets}. Native bindings are one canonical source, not additional custom effects.`);
@@ -14257,7 +14273,7 @@ export const ensureConflictBackends = (targets, { reason = "" } = {}) => {
     // request: its sheet for every country that has none, and the backend under it.
     const definition = await loadStatSheetDefinition();
     const keys = definition.custom ? statSheetKeys(definition) : [];
-    const ownSheet = (source, name) => (definition.custom && isCompleteCustomCountryStatSheet(sheetOf(source, name), keys)
+    const ownSheet = (source, name) => (definition.custom && isCompleteCustomCountryStatSheet(sheetOf(source, name), definition)
       ? normalizeCustomStatValues(normalizeCountryStatSheet(sheetOf(source, name))?.customStats, definition, { partial: true })
       : null);
     const currentDate = normalizeString(bundle.game?.gameDate || bundle.game?.startDate);
@@ -14297,7 +14313,7 @@ export const ensureConflictBackends = (targets, { reason = "" } = {}) => {
         .filter(([name]) => !wantedCanonical.has(name.toLowerCase()))
         .map(([name, sheet]) => ({ name, backend: statsBackendOf(sheet) }))
         .filter((entry) => entry.backend),
-      sheet: definition.custom ? { description: describeStatSheetDefinition(definition), keys } : null,
+      sheet: definition.custom ? { description: describeStatSheetDefinition(definition), keys, compositions: flattenStatSheetRows(definition).filter(row=>row.kind==="composition").map(row=>({key:row.key,contract:compositionContractDescription(row.composition),example:illustrativeComposition(row.composition),description:row.description})) } : null,
     });
     const response = await callAIWithTaskLimit(systemPrompt, [{ role: "user", parts: [{ text: userMessage }] }], {
       reasoningEnabled: false,
@@ -14348,7 +14364,7 @@ export const ensureConflictBackends = (targets, { reason = "" } = {}) => {
           // The scenario's own sheet with it, where the answer wrote the whole of one and the country has none.
           const hasCanonicalPopulation = statsBackendOf(latest.countryStats?.[key])?.population >= 1;
           const values = definition.custom && !hasCanonicalPopulation && customStats && !ownSheet(latest, name)
-            ? normalizeCustomStatValues(customStats, definition)
+            ? normalizeCustomStatValues(decodeFixedCompositionTransport(customStats,definition), definition)
             : null;
           const whole = values && keys.every((stat) => Object.prototype.hasOwnProperty.call(values, stat));
           // Its military figures, where it was rated and has none of its own yet.
@@ -14506,9 +14522,10 @@ export const ensureCountryStatSheet = (target, { reason = "", rateIntelligence =
     ]);
     const persisted = normalizeCountryStatSheet(world.countryStats?.[name]);
     const complete = definition.custom
-      ? isCompleteCustomCountryStatSheet(persisted, statSheetKeys(definition))
+      ? isCompleteCustomCountryStatSheet(persisted, definition)
       : isCompleteCountryStatSheet(persisted);
-    if (complete && (!needBackend || hasConflictStatsBackend(persisted, projectFundingMode(world)))) return persisted;
+    if (complete && (!definition.custom || !buildCustomStatsAssessment({previous:persisted,definition,fundingMode:projectFundingMode(world)}).requiredBackendKeys.length)
+      && (!needBackend || hasConflictStatsBackend(persisted, projectFundingMode(world)))) return persisted;
     await waitForSimulationIdle();
     const rate = rateIntelligence && !isIntelligenceRated(world, name);
     const campaign = activeCampaignId();
@@ -14725,12 +14742,13 @@ export const refreshStaleStatSheets = ({ reason = "after a time skip" } = {}) =>
     const groups = new Set(Object.keys(world.groups || {}).map((key) => key.toLowerCase()));
     const looked = new Map();
     const candidates = [];
+    const compositionRegistry=compositionCategoryRegistry(world.countryStats,flattenStatSheetRows(definition));
     for (const [name, raw] of Object.entries(world.countryStats || {})) {
       if (!normalizeString(name) || groups.has(name.toLowerCase())) continue;
       const previous = normalizeCountryStatSheet(raw);
       let fresh = 0;
       if (definition.custom) {
-        if (!isCompleteCustomCountryStatSheet(previous, keys)) continue;
+        if (!isCompleteCustomCountryStatSheet(previous, definition)) continue;
         const evidence = customStatEvidenceOf({ bundle, world, statCode: name, previous, currentDate });
         const decision = customStatRefreshDecision({
           previousValues: normalizeCustomStatValues(previous?.customStats, definition, { partial: true }),
@@ -14738,7 +14756,7 @@ export const refreshStaleStatSheets = ({ reason = "after a time skip" } = {}) =>
           prior: previous?.continuity,
           current: evidence,
         });
-        const assessment = buildCustomStatsAssessment({ previous, definition, decision, fundingMode: projectFundingMode(world), growthRules: world.customStatGrowthRules });
+        const assessment = buildCustomStatsAssessment({ previous, definition, decision, fundingMode: projectFundingMode(world), growthRules: world.customStatGrowthRules, compositionRegistry });
         fresh = assessment.needsStats ? Math.max(1, evidence.newEventCount) : 0;
         const shown = selectFreshCustomStatEvidence(evidence.freshEvents, { most: STATS_REFRESH_EVIDENCE_MOST });
         looked.set(name, { previous, evidence, assessment, shown, decision });
@@ -14835,7 +14853,7 @@ export const refreshStaleStatSheets = ({ reason = "after a time skip" } = {}) =>
           assessmentPatch = reading.patch;
           metricEvidence = reading.metricEvidence;
           sheet = mergeCountryStatPatch(previous, assessmentPatch, { continuity });
-          if (!isCompleteCustomCountryStatSheet(sheet, keys) || !hasConflictStatsBackend(sheet, projectFundingMode(latestWorld))) continue;
+          if (!isCompleteCustomCountryStatSheet(sheet, definition) || !hasConflictStatsBackend(sheet, projectFundingMode(latestWorld))) continue;
         } else {
           const liveEconomic = buildTargetEconomicEvidence({ bundle: latest, statCode: name, previous: now, normalizedWorld: latestWorld });
           if (JSON.stringify(selectStatsRefreshEvidence(liveEconomic.freshEvents)) !== JSON.stringify(shown)) continue;
@@ -15155,7 +15173,10 @@ const generateScenarioCustomStatSheet = async ({
     current: evidence,
     hardAudit: forceReassess,
   });
-  const assessment = buildCustomStatsAssessment({ previous, definition, decision, fundingMode: projectFundingMode(worldAtStart), growthRules: worldAtStart.customStatGrowthRules });
+  const assessment = buildCustomStatsAssessment({ previous, definition, decision, fundingMode: projectFundingMode(worldAtStart), growthRules: worldAtStart.customStatGrowthRules, compositionRegistry:compositionCategoryRegistry(worldAtStart?.countryStats,flattenStatSheetRows(definition)),
+    requireBoundMacroReadings: Boolean(statCode) && !commit && !inSharedGame() && !hostingSharedGame()
+      && previous?.territorialScope !== "nonterritorial" && !isPolityLandless(worldAtStart, statCode),
+  });
   const includesNewEvidence = decision.regenerate && (Object.keys(previousValues).length || Object.keys(assessment.previousBackend).length);
   const shown = includesNewEvidence ? selectFreshCustomStatEvidence(evidence.freshEvents) : [];
   const continuity = {
@@ -15217,7 +15238,7 @@ Reassess existing values only as a response to newly changed canonical evidence.
         : "",
       "PREVIOUS NATIVE BACKEND: " + JSON.stringify(assessment.previousBackend),
       describeCustomStatsAssessment(assessment),
-      assessmentOptions.evidence.length ? "Optional metricEvidence: cite numbered new evidence lines for changed established canonical numeric paths only. Each row has metric (e.g. customStats.cohesion) and events (e.g. [1]). Omit unsupported citations." : "",
+      assessmentOptions.evidence.length ? describeCustomMetricEvidence(assessment) : "",
       treasuryFiscalContext(worldAtStart, bundle.game, { target: statCode || target, shared: inSharedGame() || hostingSharedGame() }),
       rateIntelligence ? intelligenceRatingInstruction(target, currentDate) : "",
     ].filter(Boolean).join("\n\n"),
@@ -15232,7 +15253,7 @@ Reassess existing values only as a response to newly changed canonical evidence.
   if (!assessment.needsStats) return previous;
   Object.assign(continuity, customNativeAssessmentContinuity(assessment, previous));
   const sheet = mergeCountryStatPatch(previous, reading.patch, { continuity });
-  if (!isCompleteCustomCountryStatSheet(sheet, requiredKeys) || !hasConflictStatsBackend(sheet, projectFundingMode(worldAtStart))) {
+  if (!isCompleteCustomCountryStatSheet(sheet, definition) || !hasConflictStatsBackend(sheet, projectFundingMode(worldAtStart))) {
     throw new Error("The authorized Stats assessment did not complete the required baseline.");
   }
 
@@ -15290,7 +15311,7 @@ export const generateCountryStatSheet = async ({ code, name, forceReassess = fal
   // A failed read is the Stats panel's error, never a standard sheet written
   // over a custom-stats scenario.
   const statSheetDefinition = await loadStatSheetDefinition();
-  if (calibrationOnly && (!nativeStatsCalibrationEligible(worldAtStart.countryStats?.[statCode], statSheetDefinition) || canonicalStatsPolity(bundle.game?.country, worldAtStart) !== statCode)) throw new Error("The native backend is not eligible for this calibration.");
+  if (calibrationOnly && !nativeStatsCalibrationAllowed(worldAtStart.countryStats?.[statCode], statSheetDefinition, { own: canonicalStatsPolity(bundle.game?.country, worldAtStart) === statCode })) throw new Error("The native backend is not eligible for this calibration.");
   if (statSheetDefinition.custom && !calibrationOnly) {
     return generateScenarioCustomStatSheet({
       bundle,
@@ -15988,7 +16009,7 @@ const nativeCalibrationBasisOf = (bundle, country, definition, territory, econom
 const readNativeCalibrationBasis = async (bundle, country, { signal } = {}) => {
   const world = bundle.world;
   const definition = await loadStatSheetDefinition({ force: true });
-  if (!nativeStatsCalibrationEligible(world.countryStats?.[country], definition) || canonicalStatsPolity(bundle.game?.country, world) !== country) throw new Error("The native backend is not eligible for this calibration.");
+  if (!nativeStatsCalibrationAllowed(world.countryStats?.[country], definition, { own: canonicalStatsPolity(bundle.game?.country, world) === country, shared: inSharedGame() || hostingSharedGame() })) throw new Error("The native backend is not eligible for this calibration.");
   const territory = await buildTargetStatsTerritorialBasis(bundle, country, world, { signal });
   const previous = normalizeCountryStatSheet(world.countryStats[country]);
   const economic = buildTargetEconomicEvidence({ bundle, statCode: country, previous, normalizedWorld: world });
@@ -18187,8 +18208,10 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
       // The two minimums, settled here where both are known: the player's focus
       // wins where they overlap (docs/adr/0003).
       const segmentShares = combinedShares({ focus: focusContext.focus, worldShare: direction?.worldShare });
+      const fiscalOrders=!inSharedGame()&&!hostingSharedGame()?normalizeActions(bundle.actions).filter(action=>action.status==="planned"&&action.fiscalIntent):[];
       const segmentVariables = {
         ...variables,
+        fiscalActionDirective:fiscalActionDirective(fiscalOrders,state.generatedSoFar,fiscalOrders.length?nationalTreasuryView(bundle.world,bundle.game):null),
         covertOperations: segmentIndex === 0 ? covertBrief : "",
         covertHiddenTargets,
         playerFocusWorldShare: segmentShares.world,
@@ -18331,6 +18354,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
           // What failed for the player, on a retry from a turn held on it
           // (playerTurnFailures.js): the whole skip again, or only those events.
           normalizeString(context.retryDirective),
+          segmentVariables.fiscalActionDirective,
           context.amend ? buildPlayerEventRetryDirective(context.amend.failures, { originDate, targetDate }) : "",
           buildSegmentInstruction({
           mode,
@@ -18553,6 +18577,12 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
           // a second writable copy of the same truth.
           clearPoliticalClaimBindings(candidate);
           delete candidate.politicalClaims;
+          // Pinned IDs are addresses, not evidence of a causal relationship.
+          // Refuse explicitly disjoint scope before a ledger can grant authority
+          // or become the source of a persisted storyline/diplomatic record.
+          for (const issue of screenBoundLedgerProvenance(candidate, ledgerWorld)) {
+            noteReceipt(draft, "dropped", `${issue.field} record ${issue.recordId}: citation to "${issue.title}" refused; its declared polity scope (${issue.declared.join(", ")}) does not overlap the record's participants (${issue.expected.join(", ")}). The event itself stands.`);
+          }
           const ledgerError = validateSegmentLedgers(candidate, { world: ledgerWorld, strict, segmentIndex, receipt: draft });
           if (ledgerError) return ledgerError;
           try {
@@ -19777,7 +19807,10 @@ export const simulateTimelineJump = async ({ days, mode = "jump", onEvents, onPr
   // what the engine decides — checkpoints, completions and their effects, stalls
   // — goes into the prompt, so the events tell what happens to them instead of
   // guessing. The same days are run again when the answer is applied.
-  const projectsForecast = projectsForecastText(projectsPeriod(bundle, targetDate).outcomes, bundle.world, projectsHost(bundle.game));
+  const forecast=projectsForecastText(projectsPeriod(bundle, targetDate).outcomes, bundle.world, projectsHost(bundle.game));
+  const projectsForecast=fiscalActionDirective(normalizeActions(bundle.actions))
+    ?"Project forecast assumes unchanged government rates; actual progress will be recalculated from accepted fiscal outcomes. Do not claim provisional cash-dependent milestones as certain.\n"+forecast
+    :forecast;
   // Guarantee at least one event per queued action, so each planned action has a
   // slot to resolve into (bounded so a huge queue can't demand absurd counts).
   const plannedActionCount = normalizeActions(bundle.actions).filter((action) => action.status === "planned").length;

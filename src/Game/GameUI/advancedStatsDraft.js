@@ -1,12 +1,47 @@
 /*! Open Historia - Advanced Stats draft operations. No persistence or runtime writes. */
 import {
-  MAX_CUSTOM_STATS, MAX_STAT_SECTIONS, MAX_STATS_PER_SECTION, STAT_KINDS,
+  MAX_CUSTOM_STATS, MAX_STAT_SECTIONS, MAX_STATS_PER_SECTION, STAT_KINDS, MAX_STATS_GRID_ROWS, STATS_GRID_COLUMNS, statsWidgetFits, statsSectionLimit, firstStatsWidgetSlot,
   STAT_INDEX_KEY_PATTERN, NATIONAL_NATIVE_METRICS, normalizeStatSheetDefinition,
-  defaultCustomStatSheetDefinition, toStatIndexKey, reconcileStatsLayout, validateStatsLayout,
+  defaultCustomStatSheetDefinition, toStatIndexKey, reconcileStatsLayout, validateStatsLayout, MAX_COMPOSITION_CATEGORIES,
 } from "../../runtime/statIndexDefinitions.js";
 
 const fail = message => { throw new Error(message); };
 const rowsOf = sections => sections.flatMap(section => section.stats);
+const compositionColors=["#60a5fa","#f97316","#34d399","#e879f9","#facc15","#22d3ee","#fb7185","#a78bfa","#84cc16","#f472b6","#38bdf8","#d97706","#14b8a6","#c084fc","#a3e635","#f43f5e"];
+export function addCompositionCategories(config,labels){
+  if(!Array.isArray(labels)||!labels.length||config.categories.length+labels.length>MAX_COMPOSITION_CATEGORIES)fail("Composition category limit exceeded.");
+  const categories=[...config.categories];
+  for(const raw of labels){
+    const label=String(raw).trim();
+    if(!label||label.length>60)fail("Enter a category name between 1 and 60 characters.");
+    const key="cat"+globalThis.crypto.randomUUID().replaceAll("-","").slice(0,21);
+    categories.push({key,label,color:compositionColors[categories.length%compositionColors.length]});
+  }
+  return {...config,categories};
+}
+const initialComposition=()=>addCompositionCategories({categories:[]},["Category 1","Category 2"]);
+
+// Only the active composition mode is canonical. Inactive authoring choices
+// belong to this designer session, never the Stats asset or simulation state.
+const compositionMode=config=>config.mode==="dynamic"?"dynamic":"fixed";
+export function rememberCompositionModes(memory,before,after){
+  const previous=new Map(rowsOf(before?.custom?editableStatsSections(before):[]).filter(row=>row.kind==="composition").map(row=>[row.key,row.composition]));
+  const current=new Map(rowsOf(after?.custom?editableStatsSections(after):[]).filter(row=>row.kind==="composition").map(row=>[row.key,row.composition]));
+  for(const key of memory.keys())if(!previous.has(key)||!current.has(key))memory.delete(key);
+  for(const [key,config] of previous){
+    const next=current.get(key);
+    if(!next||compositionMode(config)===compositionMode(next))continue;
+    const saved=memory.get(key)??{};
+    memory.set(key,config.mode==="dynamic"?{...saved,maxCategories:config.maxCategories}:{...saved,categories:config.categories.map(category=>({...category}))});
+  }
+}
+export function compositionModeDraft(config,mode,remembered){
+  if(mode!=="fixed"&&mode!=="dynamic")fail("Invalid composition category mode.");
+  if(compositionMode(config)===mode)return config;
+  const total={...(config.totalMetric?{totalMetric:config.totalMetric}:{}),...(config.totalStatKey?{totalStatKey:config.totalStatKey}:{})};
+  if(mode==="dynamic")return {mode:"dynamic",maxCategories:remembered?.maxCategories??5,...total};
+  return {categories:remembered?.categories?.map(category=>({...category}))??initialComposition().categories,...total};
+}
 const unique = (label, keys, fallback) => {
   const used = new Set(keys.map(key => key.toLowerCase()));
   const base = toStatIndexKey(label) || fallback;
@@ -104,7 +139,8 @@ export function addStatsMetric(sections, sectionKey, name, kind) {
   if (!sections.some(section => section.key === sectionKey)) fail("Choose a section.");
   if (!STAT_KINDS.includes(kind)) fail("Invalid statistic type.");
   const label = name.trim(), key = unique(label, rowsOf(sections).map(row => row.key), "stat");
-  const row = { key, label, kind, icon: "", color: "#94a3b8", description: "", prefix: "", suffix: kind === "percentage" ? "%" : "", decimals: kind === "percentage" ? 1 : 0, compact: false,
+  const row = { key, label, kind, icon: "", color: "#94a3b8", description: "", prefix: "", suffix: kind === "percentage" ? "%" : "", decimals: kind === "composition" ? 2 : kind === "percentage" ? 1 : 0, compact: false,
+    ...(kind==="composition"?{composition:initialComposition()}:{}),
     ...(kind === "index" || kind === "percentage" ? { minimum: 0, maximum: 100 } : {}) };
   return { sections: validateAdvancedStatsSections(sections.map(section => section.key === sectionKey ? { ...section, stats: [...section.stats, row] } : section)), key };
 }
@@ -113,7 +149,7 @@ export function patchStatsSection(sections, key, patch) {
   return validateAdvancedStatsSections(sections.map(section => section.key === key ? { ...section, ...allowed } : section));
 }
 export function patchStatsMetric(sections, key, patch) {
-  const allowed = Object.fromEntries(Object.entries(patch).filter(([name]) => ["label","kind","nativeMetric","compoundGrowth","icon","color","description","prefix","suffix","decimals","compact","minimum","maximum"].includes(name)));
+  const allowed = Object.fromEntries(Object.entries(patch).filter(([name]) => ["label","kind","nativeMetric","compoundGrowth","composition","icon","color","description","prefix","suffix","decimals","compact","minimum","maximum"].includes(name)));
   const next = sections.map(section => ({ ...section, stats: section.stats.map(row => {
     if (row.key !== key) return row;
     const candidate = { ...row, ...allowed };
@@ -127,7 +163,14 @@ export function patchStatsMetric(sections, key, patch) {
       if (row.nativeMetric || candidate.nativeMetric) fail("Disconnect the native source before changing its type.");
       if (!STAT_KINDS.includes(candidate.kind)) fail("Invalid statistic type.");
       candidate.minimum = undefined; candidate.maximum = undefined;
-      if (candidate.kind === "index") {
+      if (candidate.kind === "composition") {
+        if (candidate.compoundGrowth) fail("Disconnect automatic growth before changing to a composition.");
+        Object.assign(candidate,{composition:initialComposition(),prefix:"",suffix:"",decimals:2,compact:false});
+      } else if (row.kind === "composition") {
+        delete candidate.composition;
+        Object.assign(candidate,{prefix:"",suffix:candidate.kind==="percentage"?"%":"",decimals:candidate.kind==="percentage"?1:0,compact:false});
+        if(candidate.kind==="index"||candidate.kind==="percentage")Object.assign(candidate,{minimum:0,maximum:100});
+      } else if (candidate.kind === "index") {
         Object.assign(candidate, { minimum: 0, maximum: 100, decimals: 0, prefix: "", suffix: "" });
       } else if (candidate.kind === "percentage") {
         Object.assign(candidate, { minimum: 0, maximum: 100, suffix: "%" });
@@ -162,4 +205,85 @@ export function applyStatsBindingSuggestions(sections, keys) {
   const candidates = new Map(suggestStatsBindings(sections).map(row => [row.key,row]));
   if (!Array.isArray(keys) || !keys.length || new Set(keys).size !== keys.length || keys.some(key => !candidates.has(key))) fail("Review the current binding suggestions before applying.");
   return keys.reduce((next,key) => patchStatsMetric(next,key,{nativeMetric:candidates.get(key).nativeMetric}),sections);
+}
+
+// The clipboard contains definitions and placement, never campaign readings.
+export function copyStatsDefinition(sections,widget) {
+  const row=rowsOf(sections).find(r=>r.key===widget?.metricKey);
+  if(!row)fail("Choose a statistic to copy.");
+  return structuredClone({row,widget});
+}
+export function pasteStatsDefinition(sections,layout,clipboard,anchorId) {
+  const {row,widget}=clipboard;
+  const anchor=layout.widgets.find(w=>w.id===widget.id)??layout.widgets.find(w=>w.id===anchorId);
+  const group=anchor?.sectionKey??widget.sectionKey;
+  const section=sections.find(s=>s.key===group);
+  if(!section)fail("Choose a section.");
+  const key=unique(row.key,rowsOf(sections).map(r=>r.key),"stat");
+  const copy={...row,key,label:row.label.slice(0,53).concat(" (copy)")};
+  const next=validateAdvancedStatsSections(sections.map(s=>s===section?{...s,stats:[...s.stats,copy]}:s));
+  const id=unique("widget",layout.widgets.map(w=>w.id),"widget");
+  const w=widget.w,h=widget.h,origin=anchor??widget;
+  const candidates=[];
+  const {constraints:ignoredConstraints,...visual}=widget;
+  void ignoredConstraints;
+  for(let y=0;y<=MAX_STATS_GRID_ROWS-h;y++)for(let x=0;x<=STATS_GRID_COLUMNS-w;x++){
+    const candidate={...visual,id,metricKey:key,sectionKey:group,x,y,w,h};
+    if(statsWidgetFits(candidate,layout.widgets,statsSectionLimit(layout,group)))candidates.push(candidate);
+  }
+  // Prefer immediately to the right, then below, then the nearest valid slot.
+  const distance=p=>Math.abs(p.x-origin.x)+Math.abs(p.y-origin.y);
+  const placed=candidates.find(p=>p.x===origin.x+origin.w&&p.y===origin.y)
+    ??candidates.find(p=>p.x===origin.x&&p.y===origin.y+origin.h)
+    ??candidates.sort((a,b)=>distance(a)-distance(b)||a.y-b.y||a.x-b.x)[0];
+  if(!placed)fail("No space for the copied widget.");
+  return {id,key,sections:next,layout:validateStatsLayout({...layout,widgets:[...layout.widgets,placed]},next)};
+}
+export function addBuiltInStatsMetric(sections,sectionKey,id,label) {
+  const spec=NATIONAL_NATIVE_METRICS[id];
+  if(!spec)fail("Unknown game statistic.");
+  const added=addStatsMetric(sections,sectionKey,label,spec.kind);
+  return {key:added.key,sections:patchStatsMetric(added.sections,added.key,{nativeMetric:id,compact:spec.kind==="currency",decimals:spec.kind==="percentage"?1:0})};
+}
+export function repeatedStatsConnections(sections) {
+  const groups=new Map();
+  for(const row of rowsOf(sections))if(row.nativeMetric){
+    const group=groups.get(row.nativeMetric)??[];
+    group.push(row);groups.set(row.nativeMetric,group);
+  }
+  return [...groups.entries()].filter(([,rows])=>rows.length>1);
+}
+
+// Cut is a move of an authored display instance, not a copy of its metric.
+export function pasteCutStatsWidget(sections,layout,widget,sectionKey=widget.sectionKey) {
+  if(layout.widgets.some(w=>w.id===widget.id))fail("The cut widget is already present.");
+  if(!sections.some(s=>s.key===sectionKey))fail("Choose a section.");
+  if(!widget.system&&!rowsOf(sections).some(r=>r.key===widget.metricKey))fail("The original statistic no longer exists.");
+  let placed={...widget,sectionKey};
+  if(!statsWidgetFits(placed,layout.widgets,statsSectionLimit(layout,sectionKey))){
+    if(widget.constraints?.lockPosition)fail("The locked position is occupied.");
+    const slot=firstStatsWidgetSlot(layout.widgets,sectionKey,widget.w,widget.h,statsSectionLimit(layout,sectionKey),widget.constraints);
+    placed={...placed,...slot};
+  }
+  if(widget.constraints?.lockPosition&&(placed.sectionKey!==widget.sectionKey||placed.x!==widget.x||placed.y!==widget.y))fail("Widget position is locked.");
+  return validateStatsLayout({...layout,widgets:[...layout.widgets,placed]},sections);
+}
+export function copyMetricDraft(sections,layout,key){
+  const section=sections.find(s=>s.stats.some(r=>r.key===key));
+  if(!section)fail("Choose a statistic.");
+  return structuredClone({row:section.stats.find(r=>r.key===key),sectionKey:section.key,widgets:layout?.widgets.filter(w=>w.metricKey===key)??[]});
+}
+export function pasteMetricDraft(sections,layout,snapshot,sectionKey,cut=false){
+  const section=sections.find(s=>s.key===sectionKey);
+  if(!section)fail("Choose a section.");
+  const key=cut?snapshot.row.key:unique(snapshot.row.key,rowsOf(sections).map(r=>r.key),"stat");
+  if(rowsOf(sections).some(r=>r.key.toLowerCase()===key.toLowerCase()))fail("The cut statistic is already present.");
+  const row={...snapshot.row,key,...(!cut?{label:snapshot.row.label.slice(0,53)+" (copy)"}:{})};
+  const next=validateAdvancedStatsSections(sections.map(s=>s===section?{...s,stats:[...s.stats,row]}:s));
+  let nextLayout=layout;
+  if(cut&&layout)for(const widget of snapshot.widgets){
+    const group=next.some(s=>s.key===widget.sectionKey)?widget.sectionKey:sectionKey;
+    nextLayout=pasteCutStatsWidget(next,nextLayout,widget,group);
+  }
+  return {key,sections:next,layout:nextLayout};
 }
