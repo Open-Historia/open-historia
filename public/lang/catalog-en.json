@@ -20417,5 +20417,20 @@
  "Agreement payments received",
  "Agreement payments paid",
  "Agreement arrears payable",
- "Agreement arrears receivable"
+ "Agreement arrears receivable",
+ "Budget composition",
+ "Composition of assessed 30-day rates; not actual payments.",
+ "Budget estimate outdated after a rate change.",
+ "Previous estimate",
+ "Request budget estimate",
+ "Review budget estimate",
+ "Accept budget estimate",
+ "Saving the estimate does not change cash or fiscal rates.",
+ "I accept this budget composition as an estimate.",
+ "Recorded cash flows",
+ "Cash inflows",
+ "Cash outflows",
+ "Agreement payments outside fiscal interval",
+ "Scenario-authored",
+ "Reviewed estimate"
 ]

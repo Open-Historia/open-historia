@@ -49,6 +49,26 @@ export const modeledFiscalResult = (receipt) => {
   };
 };
 
+// Gross cash flows for the latest accepted interval. Restricted Project
+// costs are displayed separately, not counted as unrestricted cash outflow.
+// A boundary payment on the closing date is a separate accepted transaction.
+export function fiscalCashBreakdown(result){
+  if(!result)return null;
+  const row=(kind,value)=>({kind,amountMinor:String(value??0)});
+  const income=[row("revenue",result.revenueMinor),row("exceptionalIncome",result.exceptionalIncomeMinor),
+    row("reparationIncome",result.reparationIncomeMinor),row("agreementIncome",result.agreementIncomeMinor)];
+  const expenditure=[row("ordinary",result.ordinaryExpenditureMinor),
+    row("project",BigInt(result.projectExpenseMinor)-BigInt(result.restrictedProjectFundingMinor)),
+    row("interest",result.interestMinor),row("principal",result.principalMinor),
+    row("exceptionalExpenditure",result.exceptionalExpenditureMinor),row("reparationExpenditure",result.reparationExpenditureMinor),
+    row("agreementExpenditure",result.agreementExpenditureMinor)];
+  const sum=rows=>rows.reduce((n,r)=>n+BigInt(r.amountMinor),0n);
+  return {fromDate:result.fromDate,toDate:result.toDate,income,expenditure,
+    incomeMinor:sum(income).toString(),expenditureMinor:sum(expenditure).toString(),
+    cashDeltaMinor:(sum(income)-sum(expenditure)).toString(),restrictedProjectFundingMinor:result.restrictedProjectFundingMinor,
+    ordinaryDueMinor:result.ordinaryDueMinor??null,closingOrdinaryArrearsMinor:result.closingOrdinaryArrearsMinor??null};
+}
+
 // Derived totals can exceed a single canonical monetary field's bound.
 // This is display only; do not broaden the native monetary input validator.
 export const formatFiscalMinor = (value, displayCurrency = "USD") =>

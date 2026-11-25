@@ -33,9 +33,16 @@ export const normalizeOpeningAssessment = (raw, date) => {
       macroContext[key]=value;
     }
   }
-  if (!Array.isArray(raw.evidence) || raw.evidence.length>OPENING_EVIDENCE_LIMIT) fail("opening evidence capacity exceeded");
+  const evidence=normalizeFiscalEvidence(raw.evidence,date);
+  return { version:1, method:"reviewed-estimate", acceptedOwner, round:raw.round,
+    basis:text(raw.basis,2000), uncertainty:text(raw.uncertainty,1000), macroContext, evidence };
+};
+
+// Shared bounded immutable government evidence for reviewed fiscal estimates.
+export const normalizeFiscalEvidence = (raw,date) => {
+  if (!Array.isArray(raw) || raw.length>OPENING_EVIDENCE_LIMIT) fail("opening evidence capacity exceeded");
   const ids=new Set();
-  const evidence=raw.evidence.map(source=>{
+  return raw.map(source=>{
     if(typeof source!=="string"||source.length>OPENING_EVIDENCE_TEXT_LIMIT)fail("invalid opening evidence text");
     let value;
     try { value=JSON.parse(source); } catch { fail("invalid opening evidence record"); }
@@ -47,8 +54,6 @@ export const normalizeOpeningAssessment = (raw, date) => {
       ||JSON.stringify(value)!==source)fail("invalid, duplicate or future opening evidence");
     ids.add(id);return source;
   });
-  return { version:1, method:"reviewed-estimate", acceptedOwner, round:raw.round,
-    basis:text(raw.basis,2000), uncertainty:text(raw.uncertainty,1000), macroContext, evidence };
 };
 
 // Current owner may rekey through native polity identity changes. The accepted

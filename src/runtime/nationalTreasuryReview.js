@@ -14,6 +14,7 @@ import {
   previewTreasuryRateAmendment,
   applyReviewedTreasuryRateAmendment,
 } from "./nationalTreasuryWorld.js";
+import { CONFIRM_BUDGET_COMPOSITION,treasuryBudgetContext,applyReviewedTreasuryBudgetComposition } from "./nationalTreasuryBudgetReview.js";
 import { CONFIRM_TREASURY_OPENING, treasuryOpeningContext, previewTreasuryOpening, applyReviewedTreasuryOpening } from "./nationalTreasuryOpening.js";
 
 const fail = (message) => { throw new Error(`Treasury: ${message}`); };
@@ -150,4 +151,16 @@ export const previewCapturedTreasuryOpening = (capture, command) => {
 export const commitTreasuryOpeningReview = (ticket, approval) => commitFiscalReview(
   ticket, approval, CONFIRM_TREASURY_OPENING, applyReviewedTreasuryOpening,
   "explicit opening estimate approval required",
+);
+
+// Unlike a rate amendment, a composition review may cite already-used events.
+// It records only an estimate of the unchanged active rates.
+export const captureTreasuryBudgetReview=async()=>{
+  const capture=await captureFiscalReviewContext();
+  treasuryBudgetContext(capture);
+  return capture;
+};
+export const commitTreasuryBudgetReview=(ticket,approval)=>commitFiscalReview(
+  ticket,approval,CONFIRM_BUDGET_COMPOSITION,applyReviewedTreasuryBudgetComposition,
+  "explicit budget composition approval required",
 );

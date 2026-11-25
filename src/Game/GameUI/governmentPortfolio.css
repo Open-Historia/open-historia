@@ -116,3 +116,18 @@
 .oh-stat-history-composition>span>span:last-child { flex-shrink:0; text-align:end; }
 .oh-stat-history-evidence { display:block; width:100%; padding:.35rem; margin:.2rem 0; text-align:start; font:inherit; color:var(--oh-ui-accent); background:var(--oh-grey-raised); border:1px solid var(--oh-grey-border); border-radius:4px; cursor:pointer; overflow-wrap:anywhere; }
 .oh-stat-history summary:focus-visible,.oh-stat-history-evidence:focus-visible { outline:2px solid var(--oh-ui-accent); outline-offset:2px; }
+
+/* Budget composition is descriptive; use the same theme tokens as Finance. */
+.oh-government-budget { display:grid; gap:.75rem; margin-top:.8rem; min-width:0; }
+.oh-budget-section { border-top:1px solid var(--oh-ui-line,#394653); padding-top:.75rem; display:grid; gap:.5rem; min-width:0; }
+.oh-budget-section > p { margin:0; }
+.oh-budget-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr)); gap:.6rem; min-width:0; }
+.oh-budget-side { background:var(--oh-ui-overlay-card,rgba(30,41,59,.75)); border:1px solid var(--oh-ui-line,#394653); border-radius:8px; padding:.6rem; min-width:0; display:grid; align-content:start; gap:.5rem; }
+.oh-budget-category-line { display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:.25rem .5rem; min-width:0; }
+.oh-budget-category-line > strong:last-child { font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.oh-budget-categories { display:grid; gap:.55rem; min-width:0; }
+.oh-budget-category { display:grid; gap:.25rem; min-width:0; }
+.oh-budget-track { height:.32rem; border-radius:4px; background:var(--oh-ui-line,#394653); overflow:hidden; }
+.oh-budget-track > span { display:block; height:100%; background:var(--oh-ui-accent,#85cbe6); border-radius:4px; }
+.oh-budget-track > .oh-budget-unclassified { background:var(--oh-ui-muted,#a3b2c3); }
+.oh-budget-section details p { overflow-wrap:anywhere; }

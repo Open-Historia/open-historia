@@ -1,10 +1,12 @@
 /*! Open Historia - native Treasury presentation. AGPL-3.0-or-later. */
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import TreasuryRateReview from "./TreasuryRateReview.jsx";
+import GovernmentBudgetPanel from "./GovernmentBudgetPanel.jsx";
 import { useBackToClose } from "../../runtime/backToClose.js";
 import StatsFinanceSummary from "./StatsFinanceSummary.jsx";
 import TreasuryOpeningReview from "./TreasuryOpeningReview.jsx";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
+import { useUnseenEventIds } from "./useUnseenEvents.js";
 import { economicDisplayUnitLabel, getActiveEconomicDisplayCurrency, subscribeEconomicDisplayCurrency } from "../../runtime/economicDisplayCurrency.js";
 import { nationalTreasuryView, formatTreasuryMinor } from "../../runtime/nationalTreasuryView.js";
 import { ordinaryFiscalNet } from "../../runtime/governmentFinanceView.js";
@@ -34,7 +36,11 @@ export default function NationalTreasuryCard({ target, shared, own, financeWidge
   const displayCurrency = useSyncExternalStore(subscribeEconomicDisplayCurrency, getActiveEconomicDisplayCurrency);
   const game = useRuntimeState("game", selectGame);
   const world = useRuntimeState("world", selectWorld);
-  const view = useMemo(() => nationalTreasuryView(world, game, { target, shared }), [world, game, target, shared]);
+  const unseen = useUnseenEventIds();
+  // The store carries the finished World before its reveal. Cash settlement
+  // is atomic for the period; there is no authoritative partially revealed
+  // fiscal receipt. Hide every Treasury surface until the reveal completes.
+  const view = useMemo(() => unseen.size ? { status: "unavailable" } : nationalTreasuryView(world, game, { target, shared }), [world, game, target, shared, unseen.size]);
   const fiscal = useMemo(() => modeledFiscalResult(view.receipts?.[0]), [view]);
   const ordinaryNet = ordinaryFiscalNet(view.monthlyCashFlows);
   const [reviewKey, setReviewKey] = useState("");
@@ -55,6 +61,7 @@ export default function NationalTreasuryCard({ target, shared, own, financeWidge
     window.addEventListener("oh:active-game-changed",close);
     return () => window.removeEventListener("oh:active-game-changed",close);
   },[inlineDetails,onCloseDetails]);
+  if (unseen.size) return null;
   if (shared || view.status === "nonmonetary" || (!view.owner && !view.openingAvailable && !own)) return null;
   if (widget && !own) return null;
   const status = view.status === "settled" ? uiString("Settled cash")
@@ -109,9 +116,10 @@ export default function NationalTreasuryCard({ target, shared, own, financeWidge
       {widget && launch}
       {!widget && view.openingAvailable && !reviewing && <button type="button" className="oh-treasury-review-launch oh-tap-row" onClick={() => setReviewKey(scopeKey)}>{uiString("Assess Treasury opening")}</button>}
       {!widget && view.openingAvailable && reviewing && <TreasuryOpeningReview owner={view.openingOwner} onClose={closeReview} />}
-      {!widget && view.status === "settled" && !reviewing && <button type="button" className="oh-treasury-review-launch oh-tap-row" onClick={() => setReviewKey(scopeKey)}>{financeOverview?uiString("Review government budget"):uiString("Review future fiscal rates")}</button>}
+      {!widget && view.status === "settled" && !reviewing && <button type="button" className="oh-treasury-review-launch oh-tap-row" onClick={() => setReviewKey(scopeKey)}>{uiString("Review future fiscal rates")}</button>}
       {!widget && view.status === "settled" && reviewing && <TreasuryRateReview target={target} owner={view.owner} onClose={closeReview} />}
       {!widget && view.monthlyCashFlows && !financeOverview && <RateRows rates={view.monthlyCashFlows} displayCurrency={displayCurrency} />}
+      {financeOverview && !widget && !reviewing && ["settled","opening"].includes(view.status) && <GovernmentBudgetPanel key={scopeKey} view={view} fiscal={fiscal} displayCurrency={displayCurrency}/>}
       {!widget && view.owner && <details>
         <summary>{financeOverview?uiString("Advanced Treasury details"):uiString("Treasury details")}</summary>
         {financeOverview&&view.monthlyCashFlows&&<RateRows rates={view.monthlyCashFlows} displayCurrency={displayCurrency}/>}

@@ -6,6 +6,7 @@
 import { isCanonicalGameDate } from "./gameDates.js";
 import { nameKey } from "../../server/nameKey.js";
 import { normalizeNationalTreasurySettlement } from "./nationalTreasurySettlement.js";
+import { normalizeBudgetComposition } from "./treasuryBudgetComposition.js";
 import { normalizeOpeningAssessment, openingAssessmentSourceId, OPENING_SOURCE_PREFIX } from "./nationalTreasuryOpeningProvenance.js";
 
 export const NATIONAL_TREASURY_VERSION = 1;
@@ -47,7 +48,7 @@ const identifier = (value) => {
 };
 
 const normalizeAccount = (raw, resolveOwner) => {
-  exactKeys(raw, ["owner", "cashAsOfDate", "liquidCashMinor", "source"], ["monthlyCashFlows", "openingAssessment"]);
+  exactKeys(raw, ["owner", "cashAsOfDate", "liquidCashMinor", "source"], ["monthlyCashFlows", "openingAssessment", "budgetComposition"]);
   const rawOwner = identifier(raw.owner);
   const owner = identifier(resolveOwner(rawOwner));
   if (typeof raw.cashAsOfDate !== "string" || raw.cashAsOfDate !== raw.cashAsOfDate.trim()
@@ -104,10 +105,11 @@ export const normalizeNationalTreasury = (raw, { resolveOwner = (owner) => owner
     owners.add(key);
     return normalized;
   });
+  const settlement=raw.settlement===undefined?undefined:normalizeNationalTreasurySettlement(accounts,raw.settlement,resolveOwner,projectFinance);
+  const withComposition=accounts.map((account,i)=>own(raw.accounts[i],"budgetComposition")
+    ?{...account,budgetComposition:normalizeBudgetComposition(account,settlement,raw.accounts[i].budgetComposition)}:account);
   return {
-    version: NATIONAL_TREASURY_VERSION, accountingUnit: NATIONAL_TREASURY_UNIT, accounts,
-    ...(raw.settlement === undefined ? {} : {
-      settlement: normalizeNationalTreasurySettlement(accounts, raw.settlement, resolveOwner, projectFinance),
-    }),
+    version: NATIONAL_TREASURY_VERSION, accountingUnit: NATIONAL_TREASURY_UNIT, accounts:withComposition,
+    ...(settlement===undefined?{}:{settlement}),
   };
 };

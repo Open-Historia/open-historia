@@ -44,3 +44,12 @@ test("native reparation arrears and gross received/paid cash have distinct label
  for(const label of ["Reparation arrears payable","Reparation arrears receivable","Reparations received","Reparations paid"])assert.ok(card.includes(label),label);
  assert.match(card,/formatFiscalMinor\(row\.arrearsMinor,displayCurrency\)/);
 });
+
+test("the shared Treasury card suppresses all finished fiscal readings and review controls during unrevealed turns",()=>{
+ assert.match(card,/import \{ useUnseenEventIds \} from "\.\/useUnseenEvents\.js"/);
+ assert.match(card,/const unseen = useUnseenEventIds\(\)/);
+ assert.match(card,/unseen\.size \? \{ status: "unavailable" \} : nationalTreasuryView/);
+ assert.match(card,/\[world, game, target, shared, unseen\.size\]/);
+ assert.ok(card.indexOf("if (unseen.size) return null;")<card.indexOf("if(financeWidget)"));
+ assert.ok(card.indexOf("if (unseen.size) return null;")<card.indexOf("<GovernmentBudgetPanel"));
+});

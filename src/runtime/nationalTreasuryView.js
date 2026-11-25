@@ -4,6 +4,7 @@ import { compareGameDates, isCanonicalGameDate } from "./gameDates.js";
 import { projectFundingMode } from "./projectEngine.js";
 import { formatEconomicDisplayMinor } from "./economicDisplayCurrency.js";
 import { treasuryOpeningContext } from "./nationalTreasuryOpening.js";
+import { budgetCompositionView } from "./treasuryBudgetComposition.js";
 import { fiscalCashBalances,fiscalAgreementProgress } from "./nationalTreasurySettlement.js";
 import { recordedReparationClaims,treasuryReparationAccountId } from "./treasuryReparationPeriod.js";
 
@@ -44,6 +45,7 @@ export const nationalTreasuryView = (world, game, { target = game?.country, shar
   if (!treasury.settlement) return {
     ...base, status: "opening", asOfDate: account.cashAsOfDate, liquidCashMinor: account.liquidCashMinor,
     monthlyCashFlows: account.monthlyCashFlows ?? null, pendingRates: [], receipts: [],
+    ...(account.monthlyCashFlows?{budgetComposition:budgetCompositionView(account,null,account.cashAsOfDate)}:{}),
   };
   const receipts = treasury.settlement.receipts.filter((receipt) => receipt.owner === actor).slice(-12).reverse();
   const last = receipts[0];
@@ -72,12 +74,20 @@ export const nationalTreasuryView = (world, game, { target = game?.country, shar
     .map(c=>({id:c.id,dueDate:c.dueDate,direction:c.payer===ownAgreementId?"payable":"receivable",
       counterparty:agreementNames.get(c.payer===ownAgreementId?c.receiver:c.payer)??resolve(c.payer===ownAgreementId?c.externalReceiver:c.externalPayer),
       ...(c.externalPayer?{modeledForeignFunding:true}:{}),arrearsMinor:c.arrearsMinor}));
+  const boundaryRows=(treasury.settlement.agreementBoundaries??[]).filter(b=>b.date===asOfDate).flatMap(b=>b.rows);
+  const boundaryId=boundaryRows.length?treasuryReparationAccountId(account):null;
+  const ownBoundary=boundaryRows.filter(r=>r.payer===boundaryId||r.receiver===boundaryId);
+  const boundaryTotals=ownBoundary.length?{date:asOfDate,
+    incomeMinor:ownBoundary.filter(r=>r.receiver===boundaryId).reduce((n,r)=>n+BigInt(r.paidMinor),0n).toString(),
+    expenditureMinor:ownBoundary.filter(r=>r.payer===boundaryId).reduce((n,r)=>n+BigInt(r.paidMinor),0n).toString()}:null;
   return {
     ...base, status: asOfDate === game.gameDate ? "settled" : "clock-mismatch",
     asOfDate, liquidCashMinor, monthlyCashFlows: activeRate?.monthlyCashFlows ?? account.monthlyCashFlows,
     activeRate: activeRate ?? null, pendingRates, receipts,
+    ...(account.monthlyCashFlows?{budgetComposition:budgetCompositionView(account,treasury.settlement,asOfDate)}:{}),
     ...(reparationObligations.length?{reparationObligations}:{}),
     ...(agreementObligations.length?{agreementObligations}:{}),
+    ...(boundaryTotals?{agreementBoundaryTotals:boundaryTotals}:{}),
     ...(Object.hasOwn(last ?? {}, "closingOrdinaryArrearsMinor") ? {
       ordinaryArrearsMinor: last.closingOrdinaryArrearsMinor,
       ordinaryArrearsSince: treasury.settlement.ordinaryArrearsSince,

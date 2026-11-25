@@ -149,7 +149,14 @@ export function governmentFinanceAdvisorContext(world,game,options={}){
     source:treasury.source??null,openingAssessment:treasury.openingAssessment??null,activeRate:treasury.activeRate??null,pendingRates:(treasury.pendingRates??[]).slice(0,32),
     omittedPendingRates:Math.max(0,(treasury.pendingRates?.length??0)-32),
     ...(treasury.reparationObligations?{reparationObligations:treasury.reparationObligations}:{}),
-    ...(treasury.agreementObligations?{agreementObligations:treasury.agreementObligations.slice(0,32)}:{})},
+    ...(treasury.agreementObligations?{agreementObligations:treasury.agreementObligations.slice(0,32)}:{}),
+    ...(treasury.budgetComposition?{budgetComposition:{
+      ...treasury.budgetComposition,assessment:treasury.budgetComposition.assessment?{
+        id:treasury.budgetComposition.assessment.id,kind:treasury.budgetComposition.assessment.kind,
+        asOfDate:treasury.budgetComposition.assessment.asOfDate,
+        basis:treasury.budgetComposition.assessment.basis,uncertainty:treasury.budgetComposition.assessment.uncertainty,
+      }:null}}:{}),
+    ...(treasury.agreementBoundaryTotals?{agreementBoundaryTotals:treasury.agreementBoundaryTotals}:{})},
     displayed:{cash:show(treasury.liquidCashMinor),revenuePer30Days:show(treasury.monthlyCashFlows?.revenueMinor),
       ordinaryExpenditurePer30Days:show(treasury.monthlyCashFlows?.ordinaryExpenditureMinor),ordinaryNet:show(rest.ordinaryNetMinor),
       projectCapacity:rest.projectCapacity==null?null:formatEconomicDisplayValue(rest.projectCapacity,currency,{compact:false}),
@@ -164,10 +171,11 @@ export function governmentFinanceAdvisorContext(world,game,options={}){
     recentAgreementPayments:governmentFinanceHistory(world,game,options).filter(r=>r.kind==="agreementIncome"||r.kind==="agreementExpenditure").slice(0,12),
     recentExceptionalTransactions:recentExceptional.slice(0,12),omittedRecentExceptionalTransactions:Math.max(0,recentExceptional.length-12)};
   return ["[Own-government finances - canonical readings]",
-    "Exact fields ending in Minor are constant-2026 USD cents; project capacity and commitments are USD major units per 30 days. Displayed values use the player's selected currency. Null means unknown, not zero. Ordinary net excludes Projects and debt service. Project capacity is an estimate, not cash or new income. Coverage is partial: detailed budget categories and unreviewed transactions are not tracked. Ordinary net excludes one-off transactions; only native accepted receipts are booked. Unpaid obligations are not savings. Do not count restricted funding as Treasury cash.",
+    "Exact fields ending in Minor are constant-2026 USD cents; project capacity and commitments are USD major units per 30 days. Displayed values use the player's selected currency. Null means unknown, not zero. Ordinary net excludes Projects and debt service. Project capacity is an estimate, not cash or new income. Coverage is partial: optional budget composition estimates describe assessed recurring rates, not actual category-level payments or appropriations. Unclassified amounts are unknown in composition; stale categories are not current. Unreviewed transactions are not tracked. Ordinary net excludes one-off transactions; only native accepted receipts are booked. Unpaid obligations are not savings. Do not count restricted funding as Treasury cash.",
     rest.latestFiscal?"Actual recent settlements and project payments are already booked. Do not book them again.":"No accepted fiscal interval yet; opening balance and rates are not transaction history.",
     "Financing records here are agreement or funding records, not extra Treasury deposits. Original contractual minor units are in the currency and minorDigits of their agreement, not USD cents. Recent exceptional transactions are actual dated cash receipts from at most the latest three accepted periods (up to 12 rows), not pending Actions. Do not fabricate omitted historical detail.",
     "Reparation and Agreement receipts from an unassessed payer use modeled foreign debt funding when GDP and debt are known, not an assessed foreign cash stock. Do not treat an outstanding receivable as money received.",
+    "Budget composition is advisory evidence only. Never use it to book cash, claim a sector received actual payments, infer the unclassified split, or silently rescale stale categories. Agreement boundary totals are separate from the latest fiscal interval.",
     "Discuss fiscal options in ordinary language. Propose Actions for player review where appropriate; approval queues an order, not enacted fiscal policy. Do not claim a rate change or payment is booked unless recorded.",
     treasury.status==="settled"?"For a NEW fiscal Action add fiscalIntent:{metric: revenueMinor, ordinaryExpenditureMinor, or cashDeltaMinor; maxDeltaMinor: signed exact USD-2026 cents string}. The first two are recurring per 30 days (positive raises, negative lowers); cashDeltaMinor is a one-off domestic non-financing, non-project cash receipt (+) or expense (-), within the resolving turn. State the maximum, direction and whether recurring or one-off in prose. One metric per Action; Proceed authorizes the limit, not the actual outcome (partial or zero allowed). Do not use for Projects, loans, debt service, treaty/aid payments, or unknown amounts. Cancel/re-propose changed terms.":"Do not offer structured fiscal Actions without a settled Treasury.",
     JSON.stringify(payload)].join("\n");

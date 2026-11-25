@@ -8,7 +8,8 @@ import { nationalTreasuryView } from "../../runtime/nationalTreasuryView.js";
 import { nextTask } from "../../runtime/nextTask.js";
 import { primeRuntimeCountryStats } from "../../runtime/runtimeStore.js";
 import { requestTreasuryOpeningAssessment } from "./treasuryOpeningAssessment.js";
-import { captureTreasuryOpeningReview } from "../../runtime/nationalTreasuryReview.js";
+import { requestTreasuryBudgetAssessment } from "./treasuryBudgetAssessment.js";
+import { captureTreasuryOpeningReview,captureTreasuryBudgetReview } from "../../runtime/nationalTreasuryReview.js";
 import { projectFinancePrompt } from "../../runtime/projectFinanceWorld.js";
 import { treasuryFiscalContext } from "../../runtime/nationalTreasuryFiscalView.js";
 import { PUBLICATION_SOURCE, publicStatementContext, nextPublicStatementCursor } from "../../runtime/publicCommunications.js";
@@ -13401,6 +13402,16 @@ export const assessTreasuryOpening = ({ expectedOwner, expectedScope, signal } =
   ask: ({ systemPrompt, userMessage, tool }, requestSignal) => callAIWithTaskLimit(
     systemPrompt, [{ role: "user", parts: [{ text: userMessage }] }],
     { taskKey: "countryStatSheet", tool, signal: requestSignal, reasoningEnabled: false, logLabel: "Treasury opening assessment" },
+  ),
+});
+
+// Optional budget composition draft uses the same configured Stats provider,
+// without invoking the full-sheet or cash mutation decoder.
+export const assessTreasuryBudget=({expectedOwner,expectedScope,signal}={})=>requestTreasuryBudgetAssessment({
+  capture:captureTreasuryBudgetReview,expectedOwner,expectedScope,signal,
+  ask:({systemPrompt,userMessage,tool},requestSignal)=>callAIWithTaskLimit(
+    systemPrompt,[{role:"user",parts:[{text:userMessage}]}],
+    {taskKey:"countryStatSheet",tool,signal:requestSignal,reasoningEnabled:false,logLabel:"Treasury budget composition assessment"},
   ),
 });
 
