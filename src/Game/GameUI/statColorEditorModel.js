@@ -2,9 +2,29 @@
 import { STAT_COLOR_THRESHOLD_LIMIT, statColorChangeRelative, statColorBandMagnitude, statColorBandColor } from "../../runtime/statIndexDefinitions.js";
 const limit=STAT_COLOR_THRESHOLD_LIMIT;
 export const clampColorEditorNumber=(n,a,b)=>Math.min(b,Math.max(a,n));
-export function colorEditorDomain([a,b]){
- const pad=Math.max(b-a,Math.abs(a)*.05,Math.abs(b)*.05,.01);
- return [Math.max(-limit,a-pad),Math.min(limit,b+pad)];
+export function colorEditorDomain([a,b],{zoom=1,minimum,maximum}={}){
+ const pad=Math.max(b-a,Math.abs(a)*.05,Math.abs(b)*.05,.01)*zoom;
+ // The viewport may be zoomed without altering a threshold. Keep imported
+ // thresholds visible even if they lie outside the statistic's value bounds.
+ const lo=Number.isFinite(minimum)?Math.max(-limit,Math.min(minimum,a)):-limit;
+ const hi=Number.isFinite(maximum)?Math.min(limit,Math.max(maximum,b)):limit;
+ return [Math.max(lo,a-pad),Math.min(hi,b+pad)];
+}
+export function initialColorEditorRule(stat,mode){
+ if(mode==="change")return {mode,thresholds:[-.1,.1],colors:["#ef4444","#94a3b8","#34d399"]};
+ // A native metric's validation range is not a recommendation for warning
+ // levels. This is only an editable starting example, never a migration.
+ if(stat.nativeMetric==="inflation")return {mode,thresholds:[3,8],colors:["#34d399","#eab308","#ef4444"]};
+ const min=Number.isFinite(stat.minimum)?stat.minimum:0,max=Number.isFinite(stat.maximum)&&stat.maximum>min?stat.maximum:min+100;
+ const span=max-min;
+ const a=Number((min+span/3).toPrecision(8)),b=Number((min+2*span/3).toPrecision(8));
+ return {mode,thresholds:a<b&&Math.abs(a)<=limit&&Math.abs(b)<=limit?[a,b]:[0,100],colors:["#34d399","#eab308","#ef4444"]};
+}
+export function colorEditorPreviewValue(stat,rule,magnitude){
+ if(rule.mode!=="value")return magnitude;
+ const lo=Number.isFinite(stat.minimum)?stat.minimum:-Infinity;
+ const hi=Number.isFinite(stat.maximum)?stat.maximum:Infinity;
+ return clampColorEditorNumber(magnitude,lo,hi);
 }
 export function colorEditorStep([a,b]){
  const raw=(b-a)/100;

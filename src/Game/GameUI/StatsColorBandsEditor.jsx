@@ -4,30 +4,23 @@ import ColorPicker from "../../runtime/ColorPicker.jsx";
 import { uiString } from "../../runtime/translator.js";
 import { supportsStatColorBands,supportsStatChangeColor,statColorChangeRelative,STAT_COLOR_THRESHOLD_LIMIT } from "../../runtime/statIndexDefinitions.js";
 import { customGdpSourceCurrency } from "./customStatFormatting.js";
-import { colorEditorDomain, colorEditorStep, colorEditorSnap, colorEditorNumber, colorEditorBandLabels, colorEditorExample, reverseColorEditorBands, clampColorEditorNumber as clamp } from "./statColorEditorModel.js";
+import { colorEditorDomain, colorEditorStep, colorEditorSnap, colorEditorNumber, colorEditorBandLabels, colorEditorExample, initialColorEditorRule, colorEditorPreviewValue, reverseColorEditorBands, clampColorEditorNumber as clamp } from "./statColorEditorModel.js";
 import "./statsColorBands.css";
 
 const limit=STAT_COLOR_THRESHOLD_LIMIT;
 
-const initialRule=(stat,mode)=>{
- if(mode==="change")return {mode,thresholds:[-.1,.1],colors:["#ef4444","#94a3b8","#34d399"]};
- const min=Number.isFinite(stat.minimum)?stat.minimum:0,max=Number.isFinite(stat.maximum)&&stat.maximum>min?stat.maximum:min+100;
- const span=max-min;
- const a=Number((min+span/3).toPrecision(8)),b=Number((min+2*span/3).toPrecision(8));
- return {mode,thresholds:a<b&&Math.abs(a)<=limit&&Math.abs(b)<=limit?[a,b]:[0,100],colors:["#34d399","#eab308","#ef4444"]};
-};
 
 export default function StatsColorBandsEditor({stat,onChange,disabled=false}){
- const rail=useRef(null),drag=useRef(null),[preview,setPreview]=useState(null),[exampleFraction,setExampleFraction]=useState(50);
+ const rail=useRef(null),drag=useRef(null),[preview,setPreview]=useState(null),[exampleFraction,setExampleFraction]=useState(50),[zoom,setZoom]=useState(1);
  const rule=stat.colorBands;
  if(!supportsStatColorBands(stat))return null;
  const active=preview??rule?.thresholds;
- const domain=active?(drag.current?.domain??colorEditorDomain(active)):[0,1];
+ const domain=active?(drag.current?.domain??colorEditorDomain(active,{zoom,...(rule.mode==="value"?{minimum:stat.minimum,maximum:stat.maximum}:{})})):[0,1];
  const pos=n=>100*(n-domain[0])/(domain[1]-domain[0]);
  const updateMode=mode=>{
-  setExampleFraction(50);
+  setExampleFraction(50);setZoom(1);
   if(mode==="fixed")onChange(undefined);
-  else onChange(initialRule(stat,mode));
+  else onChange(initialColorEditorRule(stat,mode));
  };
  const setThreshold=(index,n,base=rule?.thresholds)=>{
   if(!base||!Number.isFinite(n)||Math.abs(n)>limit)return null;
@@ -53,7 +46,7 @@ export default function StatsColorBandsEditor({stat,onChange,disabled=false}){
  const bandNames=rule?.mode==="change"&&active[0]<=0&&active[1]>0
   ?[uiString("Decrease"),uiString("Within range"),uiString("Increase")]
   :[uiString("Low"),uiString("Middle range"),uiString("High")];
- const sample=rule?colorEditorExample(stat,{...rule,thresholds:active},colorEditorSnap(domain[0]+exampleFraction/100*(domain[1]-domain[0]),domain)):null;
+ const sample=rule?colorEditorExample(stat,{...rule,thresholds:active},colorEditorPreviewValue(stat,rule,colorEditorSnap(domain[0]+exampleFraction/100*(domain[1]-domain[0]),domain))):null;
  const number=n=>colorEditorNumber(n);
  const valueText=n=>number(n).text+(stat.kind==="percentage"?"%":"");
  return <div className="oh-stat-color-bands">
@@ -70,11 +63,20 @@ export default function StatsColorBandsEditor({stat,onChange,disabled=false}){
          onPointerMove={move} onPointerUp={e=>{if(drag.current?.pointer===e.pointerId)finish(true);}} onPointerCancel={()=>finish(false)} onLostPointerCapture={()=>finish(false)}
          onKeyDown={e=>{const step=colorEditorStep(domain)*(e.shiftKey?10:1);const delta={ArrowLeft:-step,ArrowDown:-step,ArrowRight:step,ArrowUp:step}[e.key];if(delta===undefined)return;e.preventDefault();e.stopPropagation();const next=setThreshold(i,colorEditorSnap(active[i]+delta,domain));if(next)onChange({...rule,thresholds:next});}}><span aria-hidden="true"/></button>)}
      </div>
+     <div className="oh-stat-color-scale">
+       <span data-no-translate title={number(domain[0]).exact}>{number(domain[0]).text}</span>
+       <div className="oh-stat-color-zoom">
+         <button type="button" aria-label={uiString("Zoom in")} title={uiString("Zoom in")} disabled={zoom<=.0625||preview!==null} onClick={()=>setZoom(z=>Math.max(.0625,z/2))}>+</button>
+         <button type="button" aria-label={uiString("Zoom out")} title={uiString("Zoom out")} disabled={zoom>=64||preview!==null} onClick={()=>setZoom(z=>Math.min(64,z*2))}>&#8722;</button>
+       </div>
+       <span data-no-translate title={number(domain[1]).exact}>{number(domain[1]).text}</span>
+     </div>
      <div className="oh-stat-color-swatches">{rule.colors.map((color,i)=><div className="oh-stat-color-band" key={i}>
        <ColorPicker value={color} disabled={disabled} aria-label={bandNames[i]+" "+uiString("Colour")} onChange={next=>onChange({...rule,colors:rule.colors.map((c,j)=>i===j?next:c)})}/>
        <strong>{bandNames[i]}</strong>
        <span data-no-translate title={labels[i].exact}>{labels[i].text}</span>
      </div>)}</div>
+     <div className="oh-stat-color-exact">{[0,1].map(i=><label key={i}><span>{i===0?uiString("Lower threshold"):uiString("Upper threshold")}</span><input type="number" key={String(rule.thresholds[i])} defaultValue={rule.thresholds[i]} step="any" disabled={disabled} onBlur={e=>{const next=e.currentTarget.value.trim()?setThreshold(i,Number(e.currentTarget.value)):null;if(next)onChange({...rule,thresholds:next});else e.currentTarget.value=rule.thresholds[i];}} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();e.currentTarget.blur();}}}/></label>)}</div>
      <button className="oh-stat-color-swap" type="button" disabled={disabled} onClick={()=>onChange(reverseColorEditorBands(rule))}>{uiString("Swap colours")}</button>
      <div className="oh-stat-color-example">
        <strong>{uiString("Preview example")}</strong>
@@ -83,7 +85,6 @@ export default function StatsColorBandsEditor({stat,onChange,disabled=false}){
        {sample.previous!==null&&<div className="oh-stat-color-unit"><span>{uiString("Change")}</span><span data-no-translate title={number(sample.magnitude).exact}>{sample.magnitude>0?"+":""}{number(sample.magnitude).text} {unit}</span></div>}
        <input aria-label={uiString("Preview example")} type="range" min="0" max="100" step="1" value={exampleFraction} onChange={e=>setExampleFraction(Number(e.target.value))}/>
      </div>
-     <details><summary>{uiString("Advanced details")}</summary><div className="oh-stat-color-exact">{[0,1].map(i=><label key={i}><span>{i===0?uiString("Lower threshold"):uiString("Upper threshold")}</span><input type="number" key={String(rule.thresholds[i])} defaultValue={rule.thresholds[i]} step="any" disabled={disabled} onBlur={e=>{const next=e.currentTarget.value.trim()?setThreshold(i,Number(e.currentTarget.value)):null;if(next)onChange({...rule,thresholds:next});else e.currentTarget.value=rule.thresholds[i];}} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();e.currentTarget.blur();}}}/></label>)}</div></details>
    </>}
  </div>;
 }

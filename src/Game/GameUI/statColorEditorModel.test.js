@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {colorEditorDomain,colorEditorStep,colorEditorSnap,colorEditorNumber,colorEditorBandLabels,colorEditorExample,reverseColorEditorBands} from "./statColorEditorModel.js";
+import {colorEditorDomain,colorEditorStep,colorEditorSnap,colorEditorNumber,colorEditorBandLabels,colorEditorExample,initialColorEditorRule,colorEditorPreviewValue,reverseColorEditorBands} from "./statColorEditorModel.js";
 const colors=["#ef4444","#94a3b8","#34d399"];
 const rule={mode:"change",thresholds:[-.1,.1],colors};
 test("pointer and keyboard edits snap to human-friendly increments without changing imported rules",()=>{
@@ -40,4 +40,30 @@ test("preview uses native magnitude and colour semantics; swap only reverses swa
  assert.deepEqual(rule.colors,colors);
  const valueRule={...rule,mode:"value",thresholds:[3,8]};
  assert.deepEqual(colorEditorExample(pct,valueRule,6.5),{previous:null,current:6.5,magnitude:6.5,color:colors[1]});
+});
+
+test("native inflation starts with useful editable examples, not the validation range",()=>{
+ const inflation={kind:"percentage",nativeMetric:"inflation",minimum:-100,maximum:1000};
+ const r=initialColorEditorRule(inflation,"value");
+ assert.deepEqual(r.thresholds,[3,8]);
+ assert.deepEqual(initialColorEditorRule(inflation,"change").thresholds,[-.1,.1]);
+ const domain=colorEditorDomain(r.thresholds,{minimum:-100,maximum:1000});
+ assert.deepEqual(domain,[-2,13]);
+ assert.equal(colorEditorSnap(3,domain),3);
+ assert.equal(colorEditorSnap(8,domain),8);
+ assert.deepEqual(colorEditorDomain(r.thresholds,{zoom:64,minimum:-100,maximum:1000}),[-100,328]);
+ assert.deepEqual(r.thresholds,[3,8]);
+ // A custom stat merely named Inflation must not acquire native defaults.
+ assert.notDeepEqual(initialColorEditorRule({kind:"percentage",label:"Inflation",minimum:-100,maximum:1000},"value").thresholds,[3,8]);
+});
+test("scale expansion and zoom preserve thresholds, including imported out-of-range definitions",()=>{
+ const thresholds=[20,140],opts={minimum:-100,maximum:1000};
+ assert.deepEqual(colorEditorDomain(thresholds,opts),[-100,260]);
+ assert.deepEqual(colorEditorDomain(thresholds,{...opts,zoom:.0625}),[12.5,147.5]);
+ assert.deepEqual(colorEditorDomain(thresholds,{...opts,zoom:64}),[-100,1000]);
+ assert.deepEqual(thresholds,[20,140]);
+ assert.deepEqual(colorEditorDomain([-120,140],opts),[-120,400]);
+ assert.equal(colorEditorPreviewValue(opts,{mode:"value"},-420),-100);
+ assert.equal(colorEditorPreviewValue(opts,{mode:"value"},1200),1000);
+ assert.equal(colorEditorPreviewValue(opts,{mode:"change"},-420),-420);
 });

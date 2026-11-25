@@ -22,3 +22,10 @@
 .oh-stat-color-example { display:grid; gap:.4rem; border:1px solid var(--oh-grey-border); background:var(--oh-grey-bg); padding:.65rem; border-radius:7px; min-width:0; }
 .oh-stat-color-preview-value { font-size:1.3rem; font-weight:800; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
 .oh-stat-color-example input[type=range] { padding:0; accent-color:var(--oh-ui-accent); }
+
+.oh-stat-color-scale { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); gap:.25rem; align-items:center; color:var(--oh-grey-muted); font-variant-numeric:tabular-nums; }
+.oh-stat-color-scale > span { overflow-wrap:anywhere; }
+.oh-stat-color-scale > span:last-child { text-align:end; }
+.oh-stat-color-zoom { display:flex; gap:.3rem; }
+.oh-stat-color-zoom button { width:28px; height:26px; padding:0; font:inherit; font-size:1rem; color:var(--oh-grey-text); border:1px solid var(--oh-grey-border); background:var(--oh-grey-surface); border-radius:5px; }
+.oh-stat-color-zoom button:disabled { opacity:.4; }
