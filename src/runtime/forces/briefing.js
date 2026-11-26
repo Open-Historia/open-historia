@@ -53,6 +53,13 @@ export const BRIEF_ENEMY_MOST = 30;
 // A gap in a line is told up to this many times the reach of a link.
 const GAP_REACHES = 3;
 const ENDED_ORDERS_TOLD = 4;
+// An army of more formations than this is told by them in groups of those alike, its line by how many links it
+// has, and an order's formations by how many they are where they are more than BRIEF_LABELS_MOST: armies are four
+// times as large as they were (muster.js FORMATIONS_PER_POINT), and a general's briefing is not to grow with them
+// line by line. The gaps in his line told, the widest first.
+export const BRIEF_FORMATIONS_LISTED = 40;
+const BRIEF_LABELS_MOST = 12;
+const BRIEF_GAPS_MOST = 30;
 // The word that stands for every formation of the army.
 export const ALL_FORMATIONS = "ALL";
 
@@ -430,26 +437,60 @@ export const briefingText = (briefing) => {
   const say = (line = "") => lines.push(line);
   say(`You are ${briefing.general || "the general"} of ${briefing.owner}, commanding ${briefing.army || "an army"}: ${briefing.formations.length} formations. Today is ${briefing.date || "not known"}.`);
   say();
-  say("YOUR FORMATIONS (label | kind | strength | days of supply carried | what it is doing | mode | order | where it stands | region | whose ground it stands on | linked with)");
-  for (const formation of briefing.formations) {
-    say(`- ${[
-      formation.label,
-      formation.kind,
-      `${formation.strength}%`,
-      `${formation.stock} of ${briefing.stockDays}`,
-      STATE_WORDS[formation.state] ?? formation.state,
-      MODE_WORDS[formation.mode] ?? formation.mode,
-      formation.order ? `order: ${formation.order}` : "under no order",
-      formation.atSea ? "at sea" : formation.at || "far from any town told below",
-      formation.atSea ? "no region" : formation.region ? `in ${formation.region}` : "in a region with no name of its own",
-      formation.atSea ? "no ground" : `ground held by ${formation.heldBy || "nobody"}`,
-      !formation.inLine ? "in no line" : formation.linked.length > 0 ? `linked with ${listed(formation.linked)}` : "linked with nobody",
-    ].join(" | ")}`);
+  // (What every one of them is doing, where it stands and whose ground that is: the same in a line for each, or for
+  // each group of those alike.)
+  const doing = (formation) => [
+    STATE_WORDS[formation.state] ?? formation.state,
+    MODE_WORDS[formation.mode] ?? formation.mode,
+    formation.order ? `order: ${formation.order}` : "under no order",
+    formation.atSea ? "at sea" : formation.at || "far from any town told below",
+    formation.atSea ? "no region" : formation.region ? `in ${formation.region}` : "in a region with no name of its own",
+    formation.atSea ? "no ground" : `ground held by ${formation.heldBy || "nobody"}`,
+  ];
+  const grouped = briefing.formations.length > BRIEF_FORMATIONS_LISTED;
+  if (!grouped) {
+    say("YOUR FORMATIONS (label | kind | strength | days of supply carried | what it is doing | mode | order | where it stands | region | whose ground it stands on | linked with)");
+    for (const formation of briefing.formations) {
+      say(`- ${[
+        formation.label,
+        formation.kind,
+        `${formation.strength}%`,
+        `${formation.stock} of ${briefing.stockDays}`,
+        ...doing(formation),
+        !formation.inLine ? "in no line" : formation.linked.length > 0 ? `linked with ${listed(formation.linked)}` : "linked with nobody",
+      ].join(" | ")}`);
+    }
+  } else {
+    // A large army is told by its formations in groups: those of one kind doing one thing in one place, a line each.
+    say("YOUR FORMATIONS, those of one kind doing the same in the same place together (labels | kind | strength | days of supply carried | what they are doing | mode | order | where they stand | region | whose ground they stand on | in your line or not)");
+    const groups = new Map();
+    for (const formation of briefing.formations) {
+      const key = [formation.kind, ...doing(formation), formation.inLine].join("\u001f");
+      (groups.get(key) ?? groups.set(key, []).get(key)).push(formation);
+    }
+    const span = (values, write) => {
+      const least = Math.min(...values);
+      const most = Math.max(...values);
+      return least === most ? write(least) : `${write(least)} to ${write(most)}`;
+    };
+    for (const members of groups.values()) {
+      const first = members[0];
+      say(`- ${[
+        members.length === 1 ? first.label : `${listed(members.map((formation) => formation.label))} (${members.length} formations)`,
+        first.kind,
+        span(members.map((formation) => formation.strength), (value) => `${value}%`),
+        `${span(members.map((formation) => formation.stock), (value) => `${value}`)} of ${briefing.stockDays}`,
+        ...doing(first),
+        first.inLine ? "in the line" : "in no line",
+      ].join(" | ")}`);
+    }
   }
+  // Those an order is over, by name while they are few, else by how many (their own lines say which).
+  const whose = (labels) => (labels.length <= BRIEF_LABELS_MOST ? listed(labels) : `${labels.length} of your formations (their lines above say which)`);
   say();
   say("YOUR ORDERS");
   if (briefing.orders.standing.length === 0) say("No order stands over your formations: each stands where it is.");
-  for (const order of briefing.orders.standing) say(`- Standing: ${order.words}; ${order.by}; ${order.state}; for ${listed(order.formations)}.`);
+  for (const order of briefing.orders.standing) say(`- Standing: ${order.words}; ${order.by}; ${order.state}; for ${whose(order.formations)}.`);
   for (const order of briefing.orders.ended) say(`- Ended: ${order.words}; ${order.by}; ${order.state}${order.reason ? `: ${order.reason}` : ""}.`);
   say();
   say("TOWNS (name | who holds the ground it stands on | how far and which way from the nearest of your formations)");
@@ -473,10 +514,14 @@ export const briefingText = (briefing) => {
   if (!briefing.atWar) say("Your country is at peace: no line is held.");
   else {
     if (briefing.line.links.length === 0) say("None of your formations is linked with another.");
-    for (const link of briefing.line.links) say(`- ${link.a} and ${link.b} are linked: ${link.km} km apart.`);
-    for (const gap of briefing.line.gaps) say(`- A gap: ${gap.a} and ${gap.b} are ${gap.km} km apart, too far to be linked. The ground between them is open.`);
+    else if (grouped) say(`- ${briefing.line.links.length} links join your formations into a line, each pair no more than ${briefing.reach} km apart.`);
+    else for (const link of briefing.line.links) say(`- ${link.a} and ${link.b} are linked: ${link.km} km apart.`);
+    // (The gaps, the widest first where there are more than can be told.)
+    const gaps = briefing.line.gaps.length <= BRIEF_GAPS_MOST ? briefing.line.gaps : [...briefing.line.gaps].sort((one, other) => other.km - one.km).slice(0, BRIEF_GAPS_MOST);
+    for (const gap of gaps) say(`- A gap: ${gap.a} and ${gap.b} are ${gap.km} km apart, too far to be linked. The ground between them is open.`);
+    if (gaps.length < briefing.line.gaps.length) say(`- And ${briefing.line.gaps.length - gaps.length} narrower gaps.`);
     const idle = briefing.formations.filter((formation) => !formation.inLine && !formation.atSea).map((formation) => formation.label);
-    if (idle.length > 0) say(`- In no line (at ease, or broken): ${listed(idle)}.`);
+    if (idle.length > 0) say(`- In no line (at ease, or broken): ${whose(idle)}.`);
   }
   say();
   say("THE WARS YOUR COUNTRY IS IN");

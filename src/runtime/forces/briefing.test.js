@@ -9,7 +9,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { ALL_FORMATIONS, buildBriefing, formationLabels, wayWord } from "./briefing.js";
+import { ALL_FORMATIONS, BRIEF_FORMATIONS_LISTED, buildBriefing, formationLabels, wayWord } from "./briefing.js";
 import { LINK_KM } from "./constants.js";
 import { kmBetween } from "./globe.js";
 import { war, worldOf } from "./testKit.js";
@@ -198,4 +198,28 @@ test("labels are told apart, and a bearing is said as a word", () => {
   assert.equal(wayWord(225), "south-west");
   assert.equal(wayWord(-45), "north-west");
   assert.equal(buildBriefing({ atlas: null }), null);
+});
+
+test("a large army is told by its formations in groups of those alike, and grows by names, not by lines", () => {
+  const { world, brief } = stage();
+  const units = [];
+  // Ninety formations: sixty dug in on the border, thirty at ease at home, a few of them worn.
+  for (let at = 0; at < 60; at += 1) units.push(world.stand("Aland", at % 2, 2, { mode: "defend", strength: at < 5 ? 70 : 100 }).id);
+  for (let at = 0; at < 30; at += 1) units.push(world.stand("Aland", 0, 0).id);
+  const army = world.army({ owner: "Aland", name: "Grand Army", units });
+  world.order({ owner: "Aland", by: "player", kind: "hold", units: units.slice(0, 60), to: world.place(0, 2) });
+  const briefing = brief(army);
+  assert.equal(briefing.formations.length, 90);
+  assert.ok(briefing.formations.length > BRIEF_FORMATIONS_LISTED);
+  const rows = briefing.text.split("\n").slice(briefing.text.split("\n").findIndex((line) => line.startsWith("YOUR FORMATIONS")) + 1);
+  const formationRows = rows.slice(0, rows.indexOf(""));
+  assert.ok(formationRows.length <= 4, `${formationRows.length} lines for 90 formations`);
+  assert.ok(formationRows.some((line) => /\(30 formations\) \| infantry \| 100% \| 10 of 10 \| standing ready \| at ease \| under no order \|/.test(line)), formationRows.join("\n"));
+  assert.ok(formationRows.some((line) => /formations\) \| infantry \| 70% to 100% \|/.test(line)), "strengths told as a span");
+  // An order over sixty is told by how many it is over; the links of his line by how many there are.
+  assert.match(briefing.text, /- Standing: hold .+; the commander's order; given; for 60 of your formations \(their lines above say which\)\./);
+  assert.match(briefing.text, /- \d+ links join your formations into a line/);
+  // Every one can still be named.
+  for (let at = 1; at <= 90; at += 1) assert.ok(briefing.names.formations.includes(`Infantry ${at}`));
+  assert.ok(briefing.text.length < 20000, `${briefing.text.length} characters`);
 });
