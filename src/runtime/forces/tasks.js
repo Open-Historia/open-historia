@@ -760,6 +760,8 @@ const formUp = (run) => {
 export const assignTasks = (run) => {
   const { atlas, relations } = run;
   run.openPlaces = new Map();
+  // The incursions the orders that stand make today (run.js): those they go against are the enemy on the ground.
+  if (typeof run.markIncursions === "function") run.markIncursions();
   // Who goes for which of the enemy's formations this morning, and how many for each (preyFor).
   run.upon = new Map();
   const today = run.dateOf(run.day);

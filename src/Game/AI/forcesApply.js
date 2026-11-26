@@ -306,6 +306,10 @@ export const forcesLiveBlock = (forecast, { world = {}, atlas = null, cities = [
   if (fights.length > 0) lines.push(`The heaviest fighting: ${some(fights, (battle) => `${battle.name}${battle.towns[0] ? ` (${battle.towns[0]})` : ""}, ${battle.fromDate} to ${battle.toDate}: ${battle.sides.map((side) => `${side.owner}${side.attacked ? " attacking" : " defending"} with ${side.formations === 1 ? "1 formation" : `${side.formations} formations`}`).join(", ")}`)}.`);
   if (result.losses.length > 0) lines.push(`Losses: ${some([...result.losses].sort((one, other) => other.men - one.men), (loss) => `${loss.owner} about ${loss.men.toLocaleString("en-US")} men${loss.destroyed + loss.surrendered > 0 ? `, ${loss.destroyed + loss.surrendered === 1 ? "1 formation" : `${loss.destroyed + loss.surrendered} formations`} destroyed or surrendered` : ""}`)}.`);
   if (result.incidents.length > 0) lines.push(`Troops that went onto ground they had no leave to be on: ${some(result.incidents, (entry) => `${entry.owner}'s into ${entry.on}'s ${entry.name} on ${entry.date}`)}.`);
+  // Ground taken from a country at peace with the taker (runtime/forces/parties.js, an incursion): no war came of it.
+  // Whether the country it was taken from goes to war over it is asked of the next period (incursionsPrompt.js).
+  const incursions = list(result.incursions);
+  if (incursions.length > 0) lines.push(`Troops sent against a country at peace with their own, which began no war (whether it goes to war over it is for the next period): ${some(incursions, (entry) => `${entry.by}'s against ${entry.on} from ${entry.date}${entry.regions.length > 0 ? ` in ${entry.regions.join(", ")}` : ""}${entry.taken.length > 0 ? `, taking ${entry.taken.join(", ")}` : ""}`)}.`);
   if (atlas && readers) {
     // Who holds what as the period ends: the world's own holders with the period's changes of hands on them.
     const land = new Map();

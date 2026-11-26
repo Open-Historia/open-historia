@@ -284,6 +284,9 @@ import { holdPlayersWars } from "./playersWarsHold.js";
 import { cessionsPeopleKeep, polityChangesPeopleKeep } from "../../runtime/projectCessions.js";
 import { chatMessageTags } from "./chatTags.js";
 import { PEACE_BLOCK_HEADING, buildPeaceBlock } from "./peacePrompt.js";
+import { buildIncursionsBlock } from "./incursionsPrompt.js";
+import { annexationsOf, incursionsFromForces, withIncursions } from "../../runtime/incursions.js";
+import { regionOwnerNow } from "../../runtime/gmAnnex.js";
 import { WAR_FIGURES_WANTED_MOST, buildWarFiguresBlock, readWarFigures } from "./warFiguresPrompt.js";
 import { applyOccupationSettlements, occupationAnswerPolity, planOccupationSettlements, readOccupationAnswers, readOccupationSettlements } from "../../runtime/occupationSettlements.js";
 import { divideLand, readWarEndings, recordWarEndings, warsAwaitingOutcome } from "../../runtime/warEndings.js";
@@ -3441,6 +3444,10 @@ ${briefs[0]}`);
   // What the game itself does about alliances, weariness, peace and reparations (peacePrompt.js): "" in a world with none of them.
   const peace = buildPeaceBlock({ world, game, players: humanCountriesOf(game) });
   if (peace) blocks.push(peace);
+  // The ground the last turn saw taken from countries at peace with its taker, and whether each goes to war over it
+  // (incursionsPrompt.js): "" when nothing was.
+  const incursions = buildIncursionsBlock({ world, game, players: humanCountriesOf(game) });
+  if (incursions) blocks.push(incursions);
   // The figures the war needs of a country that fights and has none, which the answer writes itself
   // (warFiguresPrompt.js): "" with fronts off.
   const figures = warFiguresBlockOf(world, game);
@@ -10079,6 +10086,29 @@ const applySimulationResult = async ({
     });
     worldWithImpacts = dealt.world;
     if (dealt.notes.length) logDebugEvent("turn", `Agreements: ${dealt.notes.join("; ")}.`);
+  }
+  // The ground this turn saw taken from countries at peace with whoever took it (runtime/incursions.js): by troops
+  // sent to take or attack it (the forces engine's incursions, a player's order or the story's), and by the turn's
+  // own events handing a region over (an action, the story, the Game Master). None of it began a war. The next skip
+  // is asked whether each country it was taken from goes to war over it (incursionsPrompt.js).
+  {
+    const round = Number(nextGame.round) || 0;
+    const byTroops = incursionsFromForces(turnForces?.incursions, { round });
+    const moved = new Set(normalizeArray(turnForces?.flips).map((flip) => normalizeString(flip?.regionId)).filter(Boolean));
+    const catalog = filterToRenderedRegions(await peaceRegionCatalog(), worldWithImpacts);
+    const annexed = annexationsOf({
+      regions: catalog,
+      before: (region) => regionOwnerNow(region, baseWorld?.regionOwnershipOverrides),
+      after: (region) => regionOwnerNow(region, worldWithImpacts?.regionOwnershipOverrides),
+      wars: [...normalizeArray(baseWorld?.wars), ...normalizeArray(worldWithImpacts?.wars)],
+      skip: moved,
+      date: normalizeString(nextGame.gameDate),
+      round,
+    });
+    if (byTroops.length + annexed.length > 0) {
+      worldWithImpacts = withIncursions(worldWithImpacts, [...byTroops, ...annexed]);
+      logDebugEvent("turn", `Ground taken in peace this turn, for the next skip to answer: ${[...byTroops, ...annexed].map((entry) => `${entry.by} from ${entry.on}`).join("; ")}.`);
+    }
   }
   // The player's offers the skip's end accepted, told once the peace is made: the war ended by it (or by a peace
   // in its twin, makePeace). One that was not made is told as refused, like any other end of a player's war.

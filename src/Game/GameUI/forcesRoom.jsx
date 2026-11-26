@@ -48,7 +48,8 @@ import { kmBetween } from "../../runtime/forces/globe.js";
 import { formationOrder, formationReach, formationWay, planFormation } from "../../runtime/forces/formationShape.js";
 import { armySizeOf, stationsOf } from "../../runtime/forces/muster.js";
 import { reserveLeft } from "../../runtime/forces/ops.js";
-import { nameKey, relationsOf } from "../../runtime/forces/parties.js";
+import { incursionsOf, nameKey, relationsOf } from "../../runtime/forces/parties.js";
+import { alliesCalledFor } from "../../runtime/alliances.js";
 import { bodyReport, readGround, warStanding } from "../../runtime/forces/report.js";
 import { modeOf } from "../../runtime/forces/state.js";
 import { sendForcesOp } from "../../runtime/forcesWrites.js";
@@ -136,6 +137,21 @@ const OrderWords = ({ order, names }) => {
   if (line && order.slots) return <>Hold a formation near {there}</>;
   if (line) return <>Hold a line near {there}</>;
   return spot ? <>Hold at {there}</> : <>Hold</>;
+};
+
+// An incursion an order makes, in a line: whose ground or troops it goes against, that it may lead that country to
+// declare war, and who is bound to defend it should one come (runtime/alliances.js alliesCalledFor).
+const IncursionWarning = ({ kind, incursion }) => {
+  const regions = incursion.regions.length > 0 ? <Name>{incursion.regions.join(", ")}</Name> : null;
+  return (
+    <div>
+      <span><Name>{incursion.name}</Name> is not at war with you.</span>
+      {kind === "take" && regions && <> Taking ground in {regions} may lead it to declare war.</>}
+      {kind !== "take" && regions && <> Attacking in {regions} may lead it to declare war.</>}
+      {!regions && <> Attacking its troops may lead it to declare war.</>}
+      {incursion.allies.length > 0 && <> Bound to defend it: <Name>{incursion.allies.join(", ")}</Name>.</>}
+    </div>
+  );
 };
 
 const OrderState = ({ state }) => {
@@ -357,20 +373,33 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
     }
   }, [open]);
 
-  // An order for the formations picked out. Where it sends them onto ground whose holder has not let them in,
-  // it is asked first: they go in without leave only on the player's word.
+  // An order for the formations picked out. Where it sends them to take or attack the ground or the troops of a
+  // country the player is at peace with (an incursion: runtime/forces/parties.js), the player is told first that it
+  // may lead that country to declare war, and the troops go on the player's word: no war begins of it, and whether
+  // one does is the next time skip's to say (Game/AI/incursionsPrompt.js). Where it sends them onto ground whose
+  // holder has not let them in, that is asked too: they go in without leave only on the player's word.
   const pickedRef = useRef(pickedOwn);
   useEffect(() => {
     pickedRef.current = pickedOwn;
   });
-  // (An order that names its own formations, as a formation drawn does, is for those.)
-  const giveOrder = useCallback(async (order, { asked = false } = {}) => {
+  // (An order that names its own formations, as a formation drawn does, is for those. `warned`: the player was told
+  // of the incursion and said go, which sends them onto that ground.)
+  const giveOrder = useCallback(async (order, { asked = false, warned = false } = {}) => {
     const units = Array.isArray(order.units) ? order.units : pickedRef.current;
     if (units.length === 0) return;
     // (Every place the order names: the one place and each place on the way there, or each end of a line to form up
     // along, and each formation's own place in a formation drawn.)
     const places = Array.isArray(order.to) ? [...(order.via ?? []), order.to] : Array.isArray(order.path) ? [...order.path, ...Object.values(order.slots ?? {})] : [];
-    if (!asked && places.length > 0 && ground && player) {
+    if (!asked && !warned && ground && player) {
+      const relations = relationsOf({ wars: world?.wars, access: view?.access, kinOf: view?.kinOf });
+      const incursions = incursionsOf(order, { owner: player, relations, atlas: ground.atlas, holders: ground.holders, holderAt: (place, region) => ground.ground.holderAt(place[0], place[1], region) });
+      if (incursions.length > 0) {
+        // Whose ground or troops it goes against, and who is bound to defend them should war come of it (runtime/alliances.js).
+        setAsking({ order, incursions: incursions.map((entry) => ({ ...entry, allies: alliesCalledFor(world, [player], [entry.name]).map((ally) => ally.ally) })) });
+        return;
+      }
+    }
+    if (!asked && !warned && places.length > 0 && ground && player) {
       const relations = relationsOf({ wars: world?.wars, access: view?.access, kinOf: view?.kinOf });
       for (const place of places) {
         const region = ground.atlas.regionAt(place[0], place[1]);
@@ -389,7 +418,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
       // (A formation ordered is no longer waiting.)
       if (order.slots) setFormationShape(null);
     }
-  }, [act, ground, player, world?.wars, view]);
+  }, [act, ground, player, world, view]);
   const giveOrderRef = useRef(giveOrder);
   useEffect(() => {
     giveOrderRef.current = giveOrder;
@@ -705,8 +734,28 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
         foot={open && foldedNow ? foot : 0}
       />
 
+      {/* Troops about to be sent to take or attack what a country at peace holds: said first, never silently. */}
+      {railShown && asking?.incursions && (
+        <div
+          role="alertdialog"
+          aria-label="Not at war"
+          data-oh-war-room-ask=""
+          style={{
+            ...plateStyle(), border: "1px solid var(--oh-hud-border)", borderRadius: "12px", boxShadow: "var(--oh-hud-shadow-soft)", boxSizing: "border-box", color: BONE,
+            fontFamily: "sans-serif", fontSize: "0.76rem", left: `calc(5.25rem + ${SAFE_LEFT})`, lineHeight: 1.4, maxWidth: "min(21rem, calc(100vw - 7.5rem))",
+            padding: "0.55rem 0.7rem", position: "fixed", top: isMobile ? `calc(${railTop} + 6.4rem)` : `calc(${railTop} + 2.9rem)`, zIndex: isMobile ? 10031 : 9998,
+          }}
+        >
+          {asking.incursions.map((entry) => <IncursionWarning key={entry.name} kind={asking.order.kind} incursion={entry} />)}
+          <div style={{ display: "flex", gap: "0.3rem", marginTop: "0.45rem" }}>
+            <button type="button" className="oh-tap" disabled={locked} onClick={() => giveOrder(asking.order, { warned: true })} style={smallKey(true, locked)}>Go</button>
+            <button type="button" className="oh-tap" onClick={() => setAsking(null)} style={smallKey(false, false)}>Cancel</button>
+          </div>
+        </div>
+      )}
+
       {/* Troops about to be sent where they have no leave to be: asked first, beside the rail. */}
-      {railShown && asking && (
+      {railShown && asking && !asking.incursions && (
         <div
           role="alertdialog"
           aria-label="Without leave"

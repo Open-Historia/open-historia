@@ -62,14 +62,17 @@ test("a big region takes longer to occupy, and more troops take it sooner", () =
   assert.ok(six > 1 && six < two / 2, `six take it much sooner (${six} against ${two})`);
 });
 
-test("ground of a country it is not at war with cannot be taken, and the order says why", () => {
+test("ground of a country it is not at war with is taken when the order says so: an incursion, and no war", () => {
+  // "annexing a region or taking territory shouldnt by default start war" (the owner, 2026-11-26): it used to be
+  // stopped, "not at war with Neutralia".
   const world = worldOf({ layout: ["AN"], legend });
   const troop = world.stand("Aland", 0, 0);
   const order = world.order({ owner: "Aland", kind: "take", units: [troop.id], regions: [world.id(0, 1)] });
-  const result = world.run(10);
-  assert.equal(result.holder(0, 1), "Neutralia");
-  assert.equal(result.order(order.id).state, "stopped");
-  assert.match(result.order(order.id).reason, /not at war with Neutralia/);
+  const result = world.run(40);
+  assert.equal(result.holder(0, 1), "Aland");
+  assert.equal(result.order(order.id).state, "done");
+  assert.deepEqual(result.incursions.map((entry) => [entry.by, entry.on, entry.taken]), [["Aland", "Neutralia", ["Neutralia 0-1"]]]);
+  assert.deepEqual(result.run.wars, []);
 });
 
 test("troops keep off ground they have no leave to enter, unless told to trespass, and then it is told", () => {
@@ -169,11 +172,21 @@ test("any number of parties: each formation fights its own enemies and nobody el
   const world2 = worldOf({ layout: ["BAC"], legend, wars: [war("Aland", "Borduria"), war("Aland", "Cisland")] });
   const b = world2.stand("Borduria", 0, 1, { east: -0.05 });
   const c = world2.stand("Cisland", 0, 1, { east: 0.05 });
-  world2.order({ owner: "Borduria", kind: "attack", units: [b.id], target: "Cisland" });
+  world2.order({ owner: "Borduria", kind: "attack", units: [b.id], to: world2.place(0, 1) });
   const quiet = world2.run(10);
   assert.equal(quiet.battles.length, 0);
   assert.equal(quiet.at(b.id).strength, 100);
   assert.equal(quiet.at(c.id).strength, 100);
+  // Unless one is told to go for the other's troops: that is an incursion (parties.js), and they fight, at war with
+  // nobody for it.
+  const world3 = worldOf({ layout: ["BAC"], legend, wars: [war("Aland", "Borduria"), war("Aland", "Cisland")] });
+  const b3 = world3.stand("Borduria", 0, 1, { east: -0.05 });
+  world3.stand("Cisland", 0, 1, { east: 0.05 });
+  world3.order({ owner: "Borduria", kind: "attack", units: [b3.id], target: "Cisland" });
+  const clash = world3.run(10);
+  assert.ok(clash.battles.length > 0);
+  assert.deepEqual(clash.incursions.map((entry) => [entry.by, entry.on]), [["Borduria", "Cisland"]]);
+  assert.equal(clash.run.relations.atWar("Cisland") && clash.run.relations.enemiesOf("Cisland").includes("borduria"), false);
 });
 
 test("troops based in a country's land take it from inside the day war breaks out", () => {

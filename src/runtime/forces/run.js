@@ -42,7 +42,7 @@ import { createGround } from "./ground.js";
 import { drawLines } from "./lines.js";
 import { markDanger, moveTroops } from "./march.js";
 import { basesFor, calledUp, kindsOf, stationPlace, stationsOf } from "./muster.js";
-import { holdersOf, nameKey, relationsOf } from "./parties.js";
+import { holdersOf, incursionsOf, nameKey, relationsOf } from "./parties.js";
 import { FORCES_VERSION, MODES, formationRecord, modeFitsOrder, modeForOrder, modeOf, normalizeForces, orderRecord } from "./state.js";
 import { consume, feedTroops, readLevels, writeLevels } from "./supply.js";
 import { claimGround, settleGround } from "./taking.js";
@@ -118,6 +118,10 @@ export const createForcesRun = (input = {}) => {
   const era = Math.max(0, Math.min(3, Math.round(Number(input.era) || 0)));
   const stored = normalizeForces(input.forces);
   const dateOf = typeof input.dateOf === "function" ? input.dateOf : (day) => `day ${day}`;
+  // The incursions the orders that stand make today ("owner|victim", by their names as compared: parties.js), read
+  // each morning (markIncursions), and what the relations ask of them.
+  const incursionPairs = new Set();
+  const incursion = (one, other) => incursionPairs.has(`${one}|${other}`);
   const run = {
     atlas,
     // (What it was given, and the wars as they now stand: a commander that tries a plan makes a copy from them. planner.js)
@@ -127,7 +131,12 @@ export const createForcesRun = (input = {}) => {
     seed: clean(input.seed),
     day: 0,
     dateOf,
-    relations: relationsOf({ wars: input.wars, access: input.access, kinOf: input.kinOf }),
+    relations: relationsOf({ wars: input.wars, access: input.access, kinOf: input.kinOf, incursion }),
+    // (And of the wars alone: who is at peace with whom, for what an order makes an incursion on.)
+    warRelations: relationsOf({ wars: input.wars, access: input.access, kinOf: input.kinOf }),
+    incursionPairs,
+    // Each incursion made in the run, by "owner|victim": { by, on, date, regions: Set of region names }.
+    incursionLog: new Map(),
     holders: holdersOf(atlas, input),
     level: readLevels(atlas, stored.lines),
     lines: readLines(input.fortifications, atlas.measure),
@@ -360,8 +369,44 @@ export const createForcesRun = (input = {}) => {
   // The wars as they now stand (a war begun, joined, ended or stilled during the run).
   run.setWars = (wars) => {
     run.wars = wars;
-    run.relations = relationsOf({ wars, access: input.access, kinOf: input.kinOf });
+    run.relations = relationsOf({ wars, access: input.access, kinOf: input.kinOf, incursion });
+    run.warRelations = relationsOf({ wars, access: input.access, kinOf: input.kinOf });
     run.networksStale = true;
+  };
+  // The incursions the orders that stand make, read each morning before the day's tasks (tasks.js assignTasks). An
+  // order to take or attack keeps, from the morning it is first taken up, the countries at peace with its owner it
+  // goes against (`against`: parties.js incursionsOf); while it stands, its owner and each of them are hostile on the
+  // ground. Once it is done or stopped, they are at peace again, and what was taken stays taken.
+  run.markIncursions = () => {
+    incursionPairs.clear();
+    for (const order of run.orders) {
+      if ((order.state !== "standing" && order.state !== "under-way") || (order.kind !== "take" && order.kind !== "attack")) continue;
+      if (!Array.isArray(order.against)) {
+        order.against = incursionsOf(order, {
+          owner: order.owner,
+          relations: run.warRelations,
+          atlas,
+          holders: run.holders,
+          holderAt: (place, region) => run.ground.holderAt(place[0], place[1], region),
+        }).map((entry) => entry.name);
+      }
+      for (const name of order.against) {
+        // (One the ledger has since put at war with it needs no incursion: that is the war's.)
+        if (run.warRelations.hostile(order.owner, name)) continue;
+        const key = `${nameKey(order.owner)}|${nameKey(name)}`;
+        incursionPairs.add(key);
+        let entry = run.incursionLog.get(key);
+        if (!entry) {
+          entry = { by: order.owner, on: name, date: dateOf(run.day), regions: new Set() };
+          run.incursionLog.set(key, entry);
+        }
+        for (const id of order.regions) {
+          const region = atlas.indexOf.get(id);
+          if (region === undefined) continue;
+          if ([run.holders.holder(region), run.holders.land(region), run.holders.sovereign(region)].some((holder) => nameKey(holder) === nameKey(name))) entry.regions.add(atlas.regions[region].name);
+        }
+      }
+    }
   };
   // Ground the story itself moved (an annexation, a treaty): it is so from this day. (`keep`: the ground others hold
   // in it stays theirs: one holder's part of a region was handed over, not the region: director.js.)
@@ -652,6 +697,15 @@ export const createForcesRun = (input = {}) => {
       founded: run.founded,
       log: run.log,
       incidents: run.incidents,
+      // The incursions made in the run: who went against whom at peace, from when, for which regions, and the regions
+      // of the victim's its troops took whole ([{ by, on, date, regions, taken }]). No war came of any of them here.
+      incursions: [...run.incursionLog.values()].map((entry) => ({
+        by: entry.by,
+        on: entry.on,
+        date: entry.date,
+        regions: [...entry.regions],
+        taken: [...new Set(run.flips.filter((flip) => flip.kind === "control" && nameKey(flip.from) === nameKey(entry.on) && nameKey(flip.to) === nameKey(entry.by)).map((flip) => flip.name).filter(Boolean))],
+      })),
       battles: run.battles.map((battle) => ({
         regionId: battle.regionId,
         name: battle.name,
