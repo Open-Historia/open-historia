@@ -50,3 +50,13 @@ test("Inline profile and institution editing share the native domain drafts and 
     assert.ok(panel.includes("worldPatch: { "+operation+":"));
   }
 });
+
+test("Political World resolves navigation only after a successful save or explicit discard and published clean state",()=>{
+  const panel=source("./PoliticalWorldAuthoringPanel.jsx");
+  assert.match(designer,/canReviewPoliticalDraft=pageKey==="politics"&&politicsTab==="politicalWorld"&&politicsDomain.dirty&&!politicsDomain.busy/);
+  assert.match(designer,/politicalNavigation.current\?\.request\(\(\)=>setApprovedPoliticalNavigation/);
+  assert.match(designer,/if\(!approvedPoliticalNavigation\|\|operationBusy\|\|operationRef.current\)return;[\s\S]*?approvedPoliticalNavigation\(\)/);
+  assert.match(panel,/if\(shouldSave\)\{if\(!await save\(\)\)return;\}\s*else discard\(\);/);
+  assert.match(panel,/await saveScenario\(scenarioId,[\s\S]*?setDirty\(false\);[\s\S]*?return true;/);
+  assert.match(panel,/onCancel=\{e=>\{e.preventDefault\(\);if\(!blocked\)setPendingNavigation\(null\);\}\}/);
+});

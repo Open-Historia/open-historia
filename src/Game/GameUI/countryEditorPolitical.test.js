@@ -299,3 +299,24 @@ test("freeform ideology and political position save without erasing legacy taxon
   assert.equal(cleared.parties[0].politicalPosition, undefined);
   assert.equal(cleared.parties[0].subideology, "Kleptocracy");
 });
+
+test("clearing an influence percentage or label does not restore stale saved values", () => {
+  const actor = structuredClone(baseActor);
+  actor.parties[0].influence = { percent: 45, label: "established", basis: "estimate" };
+  actor.powerBlocs[0].influence.basis = "estimate";
+  const world = { politicalActors: { byPolity: { "Test Empire": actor } } };
+  const editor = politicalActorToEditorState(actor);
+  editor.parties[0].influencePercent = "";
+  editor.powerBlocs[0].influencePercent = "";
+  const saved = applyPoliticalEditorStateToWorld(world, "Test Empire", editor);
+  assert.deepEqual(saved.parties[0].influence, { label: "established", basis: "estimate" });
+  assert.deepEqual(saved.powerBlocs[0].influence, { label: "strong", basis: "estimate" });
+  const next = politicalActorToEditorState(saved);
+  next.parties[0].influencePercent = "0";
+  next.parties[0].influenceLabel = "";
+  next.powerBlocs[0].influencePercent = "0";
+  next.powerBlocs[0].influenceLabel = "";
+  const cleared = applyPoliticalEditorStateToWorld(world, "Test Empire", next);
+  assert.deepEqual(cleared.parties[0].influence, { percent: 0, basis: "estimate" });
+  assert.deepEqual(cleared.powerBlocs[0].influence, { percent: 0, basis: "estimate" });
+});

@@ -1,6 +1,8 @@
 /*! Open Historia - scenario Political World manual authoring */
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import {useBackToClose} from "../../runtime/backToClose.js";
+import DesignerPoliticalProfile from "./DesignerPoliticalProfile.jsx";
 import {PoliticsFlag,PoliticsSections,PoliticsMeter,PoliticsFacts,useDesignerScenarioFlags,usePoliticsDomain} from "./DesignerPoliticsPrimitives.jsx";
 import { authoringCardStyle, authoringCardRow, authoringCardCopy, authoringTitleStyle, authoringDescriptionStyle, authoringMetaStyle, authoringButtonStyle, authoringInputStyle, authoringOptionStyle, authoringLabelStyle, authoringSectionStyle, authoringShellStyle, authoringHeaderStyle, authoringCloseStyle, authoringEyebrowStyle, authoringHeadingStyle, authoringSubheadingStyle } from "./scenarioAuthoringStyles.js";
 
@@ -102,7 +104,7 @@ const actorLabel = (world, polityKey) => clean(world?.polityOverrides?.[polityKe
 
 const representationLabel = (value) => clean(value).replace(/_/g, " ").replace(/\b\w/g, (char) => char.toUpperCase());
 
-export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange, designer=false, parentBusy=false, onDomainState, initialPolity="", onSelectPolity, onOpenDiplomacy, onOpenInstitutions }) {
+export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange, designer=false, parentBusy=false, onDomainState, initialPolity="", onSelectPolity, onOpenDiplomacy, onOpenInstitutions, navigationRef }) {
   const isMobile = useIsMobile();
   const world = useMemo(()=>details?.data?.world||{},[details?.data?.world]);
   const scenarioId = details?.scenario?.id || "";
@@ -124,6 +126,31 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange,
   const flagFor=useDesignerScenarioFlags(details,designer);
   usePoliticsDomain(onDomainState,busy,dirty,designer);
   const blocked=busy||parentBusy;
+  const [pendingNavigation,setPendingNavigation]=useState(null);
+  const navigationDialog=useRef(null);
+  useBackToClose(Boolean(designer&&pendingNavigation),()=>{if(blocked)return false;setPendingNavigation(null);});
+  useEffect(()=>{
+    if(!designer||!dirty)return;
+    const preventLoss=e=>{e.preventDefault();e.returnValue="";};
+    window.addEventListener("beforeunload",preventLoss);
+    return()=>window.removeEventListener("beforeunload",preventLoss);
+  },[designer,dirty]);
+  const requestNavigation=action=>{
+    if(blocked||pendingNavigation)return;
+    if(dirty)setPendingNavigation(()=>action);
+    else action();
+  };
+  useLayoutEffect(()=>{
+    if(!designer||!navigationRef)return;
+    navigationRef.current={request:requestNavigation,save:()=>save()};
+    return()=>{navigationRef.current=null;};
+  });
+  useEffect(()=>{
+    const dialog=navigationDialog.current;
+    if(!pendingNavigation||!dialog)return;
+    dialog.showModal();
+    return()=>{if(dialog.open)dialog.close();};
+  },[pendingNavigation]);
 
   useEffect(() => {
     if (!managerOpen) return undefined;
@@ -149,7 +176,11 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange,
 
   const selectPolity = (key) => {
     if (blocked || key === selectedKey) return;
+    if(designer&&dirty){requestNavigation(()=>selectPolityNow(key));return;}
     if (dirty && !window.confirm("Discard unsaved Political World edits for this polity?")) return;
+    selectPolityNow(key);
+  };
+  const selectPolityNow=key=>{
     setSelectedKey(key);
     if(designer)onSelectPolity?.(key);
     setDraft(politicalActorToEditorState(world?.politicalActors?.byPolity?.[key] || null));
@@ -237,7 +268,7 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange,
   };
 
   const save = async () => {
-    if (!scenarioId || !selectedKey || blocked) return;
+    if (!scenarioId || !selectedKey || blocked) return false;
     setBusy(true);
     setMessage("");
     try {
@@ -250,17 +281,32 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange,
       setDraft(politicalActorToEditorState(actor));
       setDirty(false);
       setMessage("Political World saved.");
+      return true;
     } catch (error) {
       setMessage(error?.message || "Could not save Political World.");
+      return false;
     } finally {
       setBusy(false);
     }
   };
 
+  const finishNavigation=async shouldSave=>{
+    if(blocked||!pendingNavigation)return;
+    if(shouldSave){if(!await save())return;}
+    else discard();
+    const action=pendingNavigation;
+    setPendingNavigation(null);
+    // The parent queues external navigation until the domain's actual clean
+    // state is published. Polity changes remain local to this draft owner.
+    action();
+  };
+
   const addParty = () => {
     setDirty(true);
     setMessage("");
-    setDraft((current) => ({ ...current, parties: [...(current.parties || []), emptyParty()] }));
+    const party = emptyParty();
+    setDraft((current) => ({ ...current, parties: [...(current.parties || []), party] }));
+    return party._editorKey;
   };
   const removeParty = (index) => {
     setDirty(true);
@@ -270,7 +316,9 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange,
   const addBloc = () => {
     setDirty(true);
     setMessage("");
-    setDraft((current) => ({ ...current, powerBlocs: [...(current.powerBlocs || []), emptyBloc()] }));
+    const bloc = emptyBloc();
+    setDraft((current) => ({ ...current, powerBlocs: [...(current.powerBlocs || []), bloc] }));
+    return bloc._editorKey;
   };
   const removeBloc = (index) => {
     setDirty(true);
@@ -334,7 +382,12 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange,
     }
   };
 
-  const actions=(                  <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
+  const actions=designer?<div className="oh-pwp-save-actions">
+    {dirty&&<strong role="status" className="oh-pwp-dirty-notice">Unsaved changes</strong>}
+    <button className="oh-pwp-save-primary" type="button" disabled={!dirty||blocked} onClick={save}>{busy?"Saving...":"Save Political World"}</button>
+    <button type="button" disabled={!dirty||blocked} onClick={discard}>Discard</button>
+    <button className="oh-pwp-delete-profile" type="button" disabled={!selectedActor||blocked} onClick={deletePoliticalWorldProfile}>Delete Political World profile</button>
+  </div>:(                  <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
                     <button disabled={!selectedActor || blocked} onClick={deletePoliticalWorldProfile} style={{ ...buttonStyle, borderColor: "rgba(239,68,68,0.28)", color: "#fca5a5", opacity: !selectedActor || blocked ? 0.45 : 1 }} type="button">Delete Political World profile</button>
                     <button disabled={!dirty || blocked} onClick={discard} style={{ ...buttonStyle, opacity: !dirty || blocked ? 0.45 : 1 }} type="button">Discard</button>
                     <button disabled={!dirty || blocked} onClick={save} style={{ ...buttonStyle, background: "var(--oh-grey-raised)", borderColor: "var(--oh-grey-border-strong)", opacity: !dirty || blocked ? 0.5 : 1 }} type="button">{busy ? "Saving..." : "Save Political World"}</button>
@@ -375,7 +428,7 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange,
               <div style={{ color: "var(--oh-grey-muted)", padding: "3rem 1rem", textAlign: "center" }}>This scenario has no editable polity roster yet.</div>
             ) : (
               <>
-                <div style={{ alignItems: "flex-start", background: "var(--oh-grey-bg)", borderBottom: "1px solid var(--oh-grey-border)", display: "flex", flexWrap: "wrap", gap: "0.75rem", justifyContent: "space-between", margin: "-0.85rem -1rem 0.75rem", padding: "0.85rem 1rem 0.72rem", position: "sticky", top: "-0.85rem", zIndex: 3 }}>
+                {!designer&&<div style={{ alignItems: "flex-start", background: "var(--oh-grey-bg)", borderBottom: "1px solid var(--oh-grey-border)", display: "flex", flexWrap: "wrap", gap: "0.75rem", justifyContent: "space-between", margin: "-0.85rem -1rem 0.75rem", padding: "0.85rem 1rem 0.72rem", position: "sticky", top: "-0.85rem", zIndex: 3 }}>
                   <div style={{ minWidth: 0 }}>
                     <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.45rem" }}>
                       {designer&&<PoliticsFlag url={flagFor(selectedKey)} large/>}<div style={{ fontSize: "1.05rem", fontWeight: 850 }}>{actorLabel(world, selectedKey)}</div>
@@ -385,12 +438,11 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange,
                     <div style={{ color: "var(--oh-grey-muted)", fontSize: "0.67rem", lineHeight: 1.45, marginTop: "0.35rem", maxWidth: "52rem" }}>These are the scenario's starting political facts. Blank trait values stay unset rather than becoming 0, and Political World data this editor does not show is preserved.</div>
                   </div>
                   {!designer&&actions}
-                </div>
+                </div>}
 
                 {message ? <div style={{ background: messageIsSuccess ? "rgba(34,197,94,0.08)" : "rgba(239,68,68,0.09)", border: `1px solid ${messageIsSuccess ? "rgba(34,197,94,0.2)" : "rgba(239,68,68,0.24)"}`, borderRadius: "10px", color: messageIsSuccess ? "#bbf7d0" : "#fecaca", fontSize: "0.7rem", marginBottom: "0.7rem", padding: "0.5rem 0.65rem" }}>{message}</div> : null}
 
-                {designer&&<PoliticsSections sections={[["government","Government"],["parties","Political parties"],["blocs","Power blocs"],["strategy","Strategic outlook"],["traits","Political traits"],["advanced","Advanced details"]]} value={section} onChange={setSection} disabled={blocked}/>}
-                <fieldset disabled={blocked} className="oh-politics-fields" style={{ display: "grid", gap: "0.7rem",border:0,padding:0,margin:0,minWidth:0 }}>
+                {designer?<DesignerPoliticalProfile {...{draft,selectedKey,section,blocked,composition,debugSnapshot,edit,editTrait,editTraitsJson,editParty,editBloc,addParty,removeParty,addBloc,removeBloc}} label={actorLabel(world,selectedKey)} flag={flagFor(selectedKey)} configured={Boolean(selectedActor)} onSection={setSection} {...{world,rows,flagFor,scenarioId}}/>:<fieldset disabled={blocked} className="oh-politics-fields" style={{ display: "grid", gap: "0.7rem",border:0,padding:0,margin:0,minWidth:0 }}>
                   <details style={sectionStyle} data-politics-section={designer?"government":undefined} hidden={designer&&section!=="government"} open>
                     <summary style={{ cursor: "pointer", fontSize: "0.78rem", fontWeight: 850 }}>Government & political system</summary>
                     <div style={{ display: "grid", gap: "0.55rem", gridTemplateColumns: "repeat(auto-fit, minmax(13rem, 1fr))", marginTop: "0.7rem" }}>
@@ -554,12 +606,12 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange,
                     </div>
                     <div style={{ marginTop: "0.55rem" }}><label style={labelStyle}>Full saved Political World JSON</label><pre style={{ ...inputStyle, maxHeight: "22rem", overflow: "auto", whiteSpace: "pre-wrap" }}>{JSON.stringify(debugSnapshot?.actor ?? null, null, 2)}</pre></div>
                   </details>
-                </fieldset>
+                </fieldset>}
               </>
             )}
           </main>
           {designer&&<aside className="oh-politics-inspector">
-            <header className="oh-politics-pane-header"><strong>Political World</strong></header>
+            <header className="oh-politics-pane-header"><strong>Political World</strong>{dirty&&<small className="oh-pwp-dirty-notice">Unsaved changes</small>}</header>
             {selectedKey&&<><div className="oh-politics-inspector-scroll"><div className="oh-politics-identity"><PoliticsFlag url={flagFor(selectedKey)} large/><strong data-no-translate>{actorLabel(world,selectedKey)}</strong><small data-no-translate>{selectedKey}</small></div>
             <PoliticsMeter label="Government approval / 100" value={draft.approval}/>
             <PoliticsMeter label="Political stability / 100" value={draft.politicalStability}/>
@@ -568,7 +620,7 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange,
               {composition.totalSeats>0&&composition.unlistedSeats>=0&&<div className="oh-politics-seat-bar" aria-hidden="true">{(draft.parties??[]).filter(p=>p.seats!==""&&Number(p.seats)>0).map((p,i)=><i key={i} style={{flex:Number(p.seats),background:/^#[0-9a-f]{6}$/i.test(p.color??"")?p.color:"var(--oh-ui-accent)"}}/>)}{composition.unlistedSeats>0&&<i style={{flex:composition.unlistedSeats,background:"var(--oh-grey-border)"}}/>}</div>}</>}
               <PoliticsFacts items={[["Political parties",draft.parties?.length??0],["Power blocs",draft.powerBlocs?.length??0]]}/>
             </section>
-            <section className="oh-politics-block"><button className="oh-ad-back" type="button" disabled={blocked||dirty} onClick={()=>onOpenDiplomacy?.(selectedKey)}>Diplomacy <span aria-hidden="true">&#8594;</span></button><button className="oh-ad-back" type="button" disabled={blocked||dirty} onClick={onOpenInstitutions}>Institutions <span aria-hidden="true">&#8594;</span></button></section>
+            <section className="oh-politics-block"><button className="oh-ad-back" type="button" disabled={blocked} onClick={()=>onOpenDiplomacy?.(selectedKey)}>Diplomacy <span aria-hidden="true">&#8594;</span></button><button className="oh-ad-back" type="button" disabled={blocked} onClick={onOpenInstitutions}>Institutions <span aria-hidden="true">&#8594;</span></button></section>
             </div><div className="oh-politics-save">{actions}</div></>}
           </aside>}
         </div>
@@ -599,7 +651,12 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange,
     document.body,
   ) : null;
 
-  if(designer)return layout;
+  if(designer)return <>{layout}{pendingNavigation&&<dialog ref={navigationDialog} className="oh-pwp-navigation-dialog" aria-label="Unsaved changes" onCancel={e=>{e.preventDefault();if(!blocked)setPendingNavigation(null);}} onKeyDown={e=>e.stopPropagation()}>
+    <h2>Unsaved changes</h2><strong data-no-translate>{actorLabel(world,selectedKey)}</strong>
+    <p>Save your changes before leaving this political profile?</p>
+    {message&&!messageIsSuccess&&<p role="alert">{message}</p>}
+    <div className="oh-pwp-save-actions"><button type="button" className="oh-pwp-save-primary" disabled={blocked} onClick={()=>finishNavigation(true)}>Save and continue</button><button type="button" className="oh-pwp-delete-profile" disabled={blocked} onClick={()=>finishNavigation(false)}>Discard and continue</button><button type="button" disabled={blocked} autoFocus onClick={()=>setPendingNavigation(null)}>Keep editing</button></div>
+  </dialog>}</>;
   return (
     <div style={panelStyle}>
       <div style={authoringCardRow}>

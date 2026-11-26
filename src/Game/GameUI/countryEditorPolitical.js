@@ -294,11 +294,13 @@ const applyPartyEditor = (draft, base = {}) => {
   const influence = optionalNumber(draft.influencePercent);
   const influenceLabel = clean(draft.influenceLabel);
   if (influence == null && !influenceLabel) delete next.influence;
-  else next.influence = {
-    ...(next.influence && typeof next.influence === "object" ? next.influence : {}),
-    ...(influence == null ? {} : { percent: influence }),
-    ...(influenceLabel ? { label: influenceLabel } : {}),
-  };
+  else {
+    next.influence = { ...(next.influence && typeof next.influence === "object" ? next.influence : {}) };
+    if (influence == null) delete next.influence.percent;
+    else next.influence.percent = influence;
+    if (!influenceLabel) delete next.influence.label;
+    else next.influence.label = influenceLabel;
+  }
 
   // Government membership is canonical on government.rulingPartyIds /
   // coalitionPartyIds. Flags are re-derived by normalizePoliticalActorRecord.
@@ -323,11 +325,13 @@ const applyBlocEditor = (draft, base = {}) => {
   const influence = optionalNumber(draft.influencePercent);
   const influenceLabel = clean(draft.influenceLabel);
   if (influence == null && !influenceLabel) delete next.influence;
-  else next.influence = {
-    ...(next.influence && typeof next.influence === "object" ? next.influence : {}),
-    ...(influence == null ? {} : { percent: influence }),
-    ...(influenceLabel ? { label: influenceLabel } : {}),
-  };
+  else {
+    next.influence = { ...(next.influence && typeof next.influence === "object" ? next.influence : {}) };
+    if (influence == null) delete next.influence.percent;
+    else next.influence.percent = influence;
+    if (!influenceLabel) delete next.influence.label;
+    else next.influence.label = influenceLabel;
+  }
   return next;
 };
 

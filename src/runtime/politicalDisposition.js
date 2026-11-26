@@ -8,6 +8,7 @@ import {
 import { normalizePoliticalPressureState } from "./politicalPressure.js";
 import { applyPoliticalActorOperations, POLITICAL_ACTOR_OPS } from "./politicalActorOps.js";
 import { canonicalPoliticalTraitKey } from "./politicalTraitRegistry.js";
+import { POLITICAL_PERCEPTION_BY_KEY, politicalPerceptionMetricKey } from "./politicalPerceptionRegistry.js";
 
 export const POLITICAL_DISPOSITION_RESULT_VERSION = 1;
 
@@ -20,7 +21,7 @@ const finite = (value) => {
   const number = Number(value);
   return Number.isFinite(number) ? number : null;
 };
-const metricKey = (value) => clean(value).toLocaleLowerCase().replace(/[^a-z0-9]+/g, "");
+const metricKey = politicalPerceptionMetricKey;
 
 const traitMetricFromRecord = (record, canonicalKey) => {
   if (!record || typeof record !== "object" || Array.isArray(record)) return null;
@@ -223,9 +224,9 @@ export const derivePoliticalDispositionForActor = (inputActor, { polityKey = "",
     add(buckets.regimeVulnerability, supportVulnerability, 0.25);
   }
 
-  const explicitThreat = averageNamedPerception(actor.perceptions, ["threat", "threatEstimate", "hostility", "hostilityEstimate"]);
-  const explicitOpportunity = averageNamedPerception(actor.perceptions, ["opportunity", "opportunityEstimate", "weakness", "vulnerability"]);
-  const lowCohesionOpportunity = averageNamedPerception(actor.perceptions, ["cohesionEstimate", "cohesion"], { invert: true });
+  const explicitThreat = averageNamedPerception(actor.perceptions, POLITICAL_PERCEPTION_BY_KEY.threat.aliases);
+  const explicitOpportunity = averageNamedPerception(actor.perceptions, [...POLITICAL_PERCEPTION_BY_KEY.opportunity.aliases, ...POLITICAL_PERCEPTION_BY_KEY.weakness.aliases]);
+  const lowCohesionOpportunity = averageNamedPerception(actor.perceptions, POLITICAL_PERCEPTION_BY_KEY.cohesionEstimate.aliases, { invert: true });
   add(buckets.threatPerception, explicitThreat, 0.75);
   add(buckets.opportunityPerception, explicitOpportunity, 0.75);
   add(buckets.opportunityPerception, lowCohesionOpportunity, 0.35);

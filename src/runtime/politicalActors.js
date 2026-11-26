@@ -292,7 +292,8 @@ const cleanStringArray = (value, limit = 32) => {
     return out;
 };
 
-const normalizeMetricRecord = (value, { depth = 0, maxDepth = 3, maxKeys = 32, clampNumeric = false } = {}) => {
+export const POLITICAL_METRIC_RECORD_MAX_KEYS = 32;
+const normalizeMetricRecord = (value, { depth = 0, maxDepth = 3, maxKeys = POLITICAL_METRIC_RECORD_MAX_KEYS, clampNumeric = false } = {}) => {
     if (!value || typeof value !== "object" || Array.isArray(value) || depth > maxDepth) return {};
     const out = {};
     for (const [rawKey, rawValue] of Object.entries(value).slice(0, maxKeys)) {
