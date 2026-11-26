@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ARRIVED_KM, LINE_GAP, TAKE_KM } from "./constants.js";
-import { formationCandidates, formationFit, formationGap, formationOrder, formationPlaces, formationWay, planFormation, uncrossedPlaces } from "./formationShape.js";
+import { LOOSE_ACROSS, LOOSE_ALONG, formationCandidates, formationFit, formationGap, formationOrder, formationPlaces, formationWay, planFormation, uncrossedPlaces } from "./formationShape.js";
 import { kmBetween, localKm, seededDraw } from "./globe.js";
 import { applyForcesOp, cleanForcesOp } from "./ops.js";
 import { PATH_POINTS_MOST, emptyForces, withFormations, withOrder } from "./state.js";
@@ -80,6 +80,45 @@ test("the places are spread evenly along the shape: an open line from end to end
   assert.deepEqual(formationPlaces(line, 0), []);
 });
 
+test("with a seed, each place is a little off its even share: up or down the line by under a third of the room between two, a little to one side, never out of its order, and the same seed gives the same", () => {
+  // "make it so the formations tool doesnt line them up perfectly, they are a little unorganized" (the owner, 2026-11-26).
+  const line = formationWay([[20, 50], [22, 50]]);
+  const count = 9;
+  const even = formationPlaces(line, count);
+  const room = line.km / (count - 1);
+  for (let era = 0; era < 4; era += 1) {
+    const loose = formationPlaces(line, count, { seed: "f1,f2,f3", era });
+    assert.equal(loose.length, count);
+    assert.deepEqual(formationPlaces(line, count, { seed: "f1,f2,f3", era }), loose, "the same seed, the same places");
+    let before = -Infinity;
+    let moved = 0;
+    loose.forEach((place, slot) => {
+      // How far it is off its even share, up and down the line (east) and across it (north).
+      const [along, across] = localKm(place[0], place[1], even[slot][0], even[slot][1]);
+      assert.ok(Math.abs(along) <= LOOSE_ALONG * room + 0.05, `slot ${slot} is ${along.toFixed(2)} km up or down the line`);
+      assert.ok(Math.abs(across) <= LOOSE_ACROSS * TAKE_KM[era] + 0.05, `slot ${slot} is ${across.toFixed(2)} km to one side`);
+      if (Math.abs(along) + Math.abs(across) > 0.2) moved += 1;
+      // In its order along the line, between its ends.
+      const [east] = localKm(place[0], place[1], 20, 50);
+      assert.ok(east > before + room / 3 - 0.05, `slot ${slot} keeps its order, a third of the room clear of the one before`);
+      assert.ok(east >= -0.01 && east <= line.km + 0.05);
+      before = east;
+    });
+    assert.ok(moved >= count - 2, "they are not lined up as ruled");
+  }
+  assert.notDeepEqual(formationPlaces(line, count, { seed: "f4,f5" }), formationPlaces(line, count, { seed: "f1,f2,f3" }), "another seed, other places");
+  // Round a ring, each still near its even share and in its turn round it.
+  const ring = formationWay([[20, 50], [21, 50], [21, 51], [20, 51], [20, 50]], { closed: true });
+  const round = formationPlaces(ring, 8, { seed: "ring" });
+  const evenRound = formationPlaces(ring, 8);
+  round.forEach((place, slot) => assert.ok(kmBetween(place[0], place[1], evenRound[slot][0], evenRound[slot][1]) < ring.km / 8 / 3 + LOOSE_ACROSS * TAKE_KM[2] + 0.1));
+  // Crowded closer than a formation's breadth, the line is still a line: none further aside than the room between two.
+  const crowded = formationPlaces(formationWay([[20, 50], [20.1, 50]]), 6, { seed: "x", era: 3 });
+  const evenCrowded = formationPlaces(formationWay([[20, 50], [20.1, 50]]), 6);
+  const tight = formationWay([[20, 50], [20.1, 50]]).km / 5;
+  crowded.forEach((place, slot) => assert.ok(Math.abs(localKm(place[0], place[1], evenCrowded[slot][0], evenCrowded[slot][1])[1]) <= tight + 0.05));
+});
+
 const army = () => {
   let [forces, made] = withFormations(emptyForces(), [
     { owner: "Aland", lng: 20.1, lat: 50.5 },
@@ -140,6 +179,26 @@ test("no two formations' ways to their places cross, on a line or round a ring, 
   // Troops all on one side of a line, far off: who stands west goes west.
   const given = uncrossedPlaces([[-50, -100], [0, -100], [50, -100]], [[-50, 0], [0, 0], [50, 0]], { along: (point) => point[0] });
   assert.deepEqual(given, [0, 1, 2]);
+});
+
+test("a formation worked out stands a little out of line, as its order will have it, and still nobody's way crosses another's", () => {
+  const formations = [...Array(14)].map((_, at) => ({ owner: "Aland", lng: 20 + (at % 7) * 0.3, lat: 50.6 + Math.floor(at / 7) * 0.4 }));
+  const [forces, made] = withFormations(emptyForces(), formations);
+  const shape = formationWay([[20, 50], [22, 50.2]]);
+  const plan = planFormation({ shape, forces, player: "Aland", picked: made.map((formation) => formation.id) });
+  assert.equal(plan.places.length, 14);
+  // Not as ruled: the places are not evenly spaced, nor all on the line.
+  const even = new Set(formationPlaces(shape, 14).map((place) => place.join(",")));
+  assert.ok(plan.places.filter((place) => even.has(place.at.join(","))).length <= 1, "a little off their even shares");
+  const around = shape.way[0];
+  const flat = (place) => localKm(place[0], place[1], around[0], around[1]);
+  const from = plan.places.map((place) => flat(place.from));
+  const to = plan.places.map((place) => flat(place.at));
+  assert.equal(anyCrossing(from, to, to.map((_, at) => at)), false, "no two ways cross");
+  // What the map shows is what is ordered, and the same picking gives the same places.
+  const order = formationOrder(shape, plan);
+  for (const place of plan.places) assert.deepEqual(order.slots[place.unit], place.at);
+  assert.deepEqual(planFormation({ shape, forces, player: "Aland", picked: made.map((formation) => formation.id).reverse() }), plan);
 });
 
 test("each place on an open line faces away from the troops, and round a ring away from its middle", () => {
