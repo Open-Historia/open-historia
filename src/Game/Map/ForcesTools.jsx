@@ -12,6 +12,11 @@
 //     click on the last point again, or Enter, ends it; Backspace takes the
 //     last point back). They go along it, in turn, to its end. One point put
 //     down and ended is a place to go to;
+//   - with Advance, an arrow is dragged: which way the formations picked out
+//     are to push, and how far. While it is dragged the map draws each one's
+//     own arrow (AdvanceLayers.jsx, from the room's `advance`), and once it is
+//     let go each goes along its own (runtime/forces/advance.js). A click
+//     names nothing;
 //   - with Take and Fall back, a click names the place; a drag moves the map
 //     and names nothing;
 //   - with the Formation tool, the shape troops are to stand in is drawn, as a
@@ -82,13 +87,15 @@ const ForcesTools = () => {
   // The way being drawn with Move, or the shape with the Formation tool: its points as [lng, lat] (put down one by
   // one, or drawn by hand), and where the pointer is, for the stretch from the last point to it.
   const [shape, setShape] = useState(null);
+  // The arrow being dragged with Advance: { from, to }, each a place [lng, lat].
+  const [arrow, setArrow] = useState(null);
   const sheetRef = useRef(null);
   // A formation drawn and waiting to be ordered, as the room has worked it out.
   const waiting = useWarRoom((state) => (state.open && state.forces ? state.formation : null));
   // The town a call-up is to form up nearest, while Call up is in hand.
   const callup = useWarRoom((state) => (state.open && state.forces && state.tool === "callup" ? state.callup : null));
   // Where places are on the screen as the map is now: drawn again as the map moves while anything is drawn on it.
-  const following = Boolean(shape) || Boolean(waiting) || Boolean(box) || Boolean(callup);
+  const following = Boolean(shape) || Boolean(waiting) || Boolean(box) || Boolean(callup) || Boolean(arrow);
   const screen = useMapScreen(map, following);
 
   const mine = open && (tool === "select" || FORCES_TOOLS.includes(tool));
@@ -100,6 +107,8 @@ const ForcesTools = () => {
       if (event.key !== "Escape") return;
       setBox(null);
       setShape(null);
+      setArrow(null);
+      setWarRoom({ advance: null });
       takeTool("pan");
     };
     window.addEventListener("keydown", onKey);
@@ -114,6 +123,8 @@ const ForcesTools = () => {
     // (Move draws the way to go, and Formation the shape to stand in: by hand, or point by point.)
     const routing = tool === "move";
     const shaping = tool === "formation" || routing;
+    // (Advance drags the arrow they are to push along.)
+    const pushing = tool === "advance";
     let held = null;
     let corners = [];
     const at = (event) => {
@@ -195,6 +206,14 @@ const ForcesTools = () => {
       if (!held || event.pointerId !== held.id) return;
       const point = at(event);
       held.moved += Math.abs(point[0] - held.last[0]) + Math.abs(point[1] - held.last[1]);
+      if (pushing) {
+        held.last = point;
+        if (held.moved < CLICK_PX) return;
+        const drawn = { from: held.from, to: placeAt(point) };
+        setArrow(drawn);
+        setWarRoom({ advance: drawn });
+        return;
+      }
       if (shaping) {
         held.last = point;
         if (held.moved < CLICK_PX) return;
@@ -221,6 +240,16 @@ const ForcesTools = () => {
       held = null;
       setBox(null);
       const point = at(event);
+      if (pushing) {
+        // Dragged far enough to be an arrow: they advance along it. A click names nothing.
+        setArrow(null);
+        setWarRoom({ advance: null });
+        const [x0, y0] = screenOf(done.from);
+        if (done.moved < CLICK_PX || Math.hypot(point[0] - x0, point[1] - y0) < WAY_LEAST_PX) return;
+        takeTool("pan");
+        reportWarRoomWay("advance", [[homeLng(done.from[0]), done.from[1]], [homeLng(placeAt(point)[0]), placeAt(point)[1]]], {});
+        return;
+      }
       if (shaping) {
         // Drawn by hand: it is done. A click: a point, or the end of it.
         if (done.moved >= CLICK_PX) {
@@ -271,6 +300,8 @@ const ForcesTools = () => {
       if (!held || event.pointerId !== held.id) return;
       held = null;
       setBox(null);
+      setArrow(null);
+      setWarRoom({ advance: null });
       if (shaping) setShape(corners.length > 0 ? { points: corners, pointer: null, corners: corners.length } : null);
     };
     // The wheel, and a right-button press, are handed to the map under the sheet (mapGestures.js passToMap).
@@ -305,6 +336,8 @@ const ForcesTools = () => {
       // A tool put down in the middle of a drag leaves nothing half drawn.
       setBox(null);
       setShape(null);
+      setArrow(null);
+      setWarRoom({ advance: null });
     };
   }, [mine, map, tool]);
 
@@ -369,6 +402,9 @@ const ForcesTools = () => {
   if (!mine) return preview ? createPortal(preview, container) : null;
   const town = callup && Array.isArray(callup.at) ? shownAt(callup.at) : null;
   const head = drawing && tool === "move" ? headOf(drawing) : null;
+  // The arrow an advance is being dragged along (each formation's own is drawn under it: AdvanceLayers.jsx).
+  const pushed = mine && tool === "advance" && arrow ? [arrow.from, arrow.to] : null;
+  const pushedHead = pushed ? headOf(pushed) : null;
   return createPortal(
     <>
     {preview}
@@ -401,6 +437,13 @@ const ForcesTools = () => {
               const [x, y] = shownAt(place);
               return <circle key={index} cx={x} cy={y} r={index === 0 ? 5.5 : 4} fill={index === 0 ? ACCENT : "rgba(5, 8, 13, 0.85)"} stroke={index === 0 ? "rgba(5, 8, 13, 0.85)" : ACCENT} strokeWidth="1.8" />;
             })}
+          </g>
+        )}
+        {pushed && (
+          <g data-oh-forces-advance="">
+            <polyline points={pointsOf(pushed)} fill="none" stroke="rgba(5, 8, 13, 0.85)" strokeWidth="7" strokeLinecap="round" />
+            <polyline points={pointsOf(pushed)} fill="none" stroke={ACCENT} strokeWidth="3" strokeLinecap="round" strokeDasharray="9 5" />
+            {pushedHead && <polyline points={pushedHead} fill="none" stroke={ACCENT} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />}
           </g>
         )}
         {town && (

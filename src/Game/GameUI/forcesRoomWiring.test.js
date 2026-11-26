@@ -87,7 +87,7 @@ test("the tool bar keeps its layout: a rail at the left edge, a count at its hea
   // Its keys, top to bottom, with a rule between each group: picking and moving; the mode troops are in; where
   // they are sent; what an army is made of; what is built and what sails.
   const keys = [...rail.matchAll(/<RailKey label="([^"]+)"|<(Rule) \/>/g)].map((match) => match[1] ?? "|");
-  assert.deepEqual(keys, ["Select", "Move", "Formation", "|", "At ease", "Station", "Defend", "Attack", "Conquer", "|", "Take", "Fall back", "Release", "|", "Call up", "Army", "Aircraft", "|", "Fortify", "Fleets", "Supply"]);
+  assert.deepEqual(keys, ["Select", "Move", "Advance", "Formation", "|", "At ease", "Station", "Defend", "Attack", "Conquer", "|", "Take", "Fall back", "Release", "|", "Call up", "Army", "Aircraft", "|", "Fortify", "Fleets", "Supply"]);
   // What troops do is their mode, a key each, and the key of the mode those picked out are all in is lit. Only
   // conquering takes ground; moving takes none.
   assert.match(rail, /label="Move" title="Move: draw the way the formations picked out are to go, and they go along it to its end"/);
@@ -108,6 +108,28 @@ test("the tool bar keeps its layout: a rail at the left edge, a count at its hea
   assert.doesNotMatch(rail, /sendForcesOp|mutateWorldState|writeWorldState/);
   assert.match(panel, /<ForcesRail\s+shown=\{railShown\}\s+top=\{railTop\}/);
   assert.match(panel, /const railShown = open && begun && \(!isMobile \|\| foldedNow\);/);
+});
+
+test("Advance: an arrow dragged on the map, an arrow a formation drawn while it is dragged, and one order through the same door as any order", () => {
+  // "there should be an advance order that draws arrows for each troop individually" (the owner, 2026-11-26).
+  assert.match(rail, /label="Advance" title="Advance: [^"]+" on=\{tool === "advance"\} disabled=\{locked \|\| none\} onClick=\{\(\) => onTool\("advance"\)\}><AdvanceArrowsIcon \/>/, "it needs formations picked out");
+  assert.match(rail, /const KEY_HEIGHT = `clamp\(2\.2rem, calc\(\(100vh - 19\.5rem\) \/ 18\), \$\{KEY_SIZE\}\)`;/, "every key still in sight, one more of them");
+  const tools = read("../Map/ForcesTools.jsx");
+  assert.match(tools, /const pushing = tool === "advance";/);
+  assert.match(tools, /setWarRoom\(\{ advance: drawn \}\);/, "while it is dragged the room is told where");
+  assert.match(tools, /reportWarRoomWay\("advance", \[\[homeLng\(done\.from\[0\]\), done\.from\[1\]\], \[homeLng\(placeAt\(point\)\[0\]\), placeAt\(point\)\[1\]\]\], \{\}\);/);
+  // Each one's arrow is drawn as it is dragged, from the same reading the order is given by, as one GeoJSON source.
+  const layers = read("../Map/AdvanceLayers.jsx");
+  assert.match(layers, /const plan = advanceFor\(\{ drawn: \[dragged\.from, dragged\.to\], forces, player, picked, atlas: view\?\.atlas \?\? null \}\);/);
+  assert.match(layers, /<Source id="forces-advance-source" type="geojson" data=\{data\}>/);
+  assert.match(read("../Map/MapScene.jsx"), /<ForcesLayers \/>\s*<AdvanceLayers \/>\s*<ForcesTools \/>/);
+  assert.match(panel, /const plan = advanceFor\(\{ drawn: way, forces: forcesRef\.current, player: playerRef\.current, picked: pickedRef\.current, atlas: atlasRef\.current \}\);\s*const order = advanceOrder\(plan\);/);
+  assert.match(panel, /await giveOrderRef\.current\(order\);/);
+  // Its end is asked about as any place an order sends troops is (the question of leave).
+  assert.match(panel, /: Array\.isArray\(order\.path\) \? \[\.\.\.order\.path, \.\.\.Object\.values\(order\.slots \?\? \{\}\)\] : Object\.values\(order\.slots \?\? \{\}\);/);
+  // In the order list, by which way and how far, never by an id.
+  assert.match(panel, /if \(order\.kind === "move" && order\.arrows\) return <AdvanceWords order=\{order\} \/>;/);
+  assert.match(panel, /if \(way === "north-east"\) return <>Advance north-east about \{km\} km<\/>;/);
 });
 
 test("the room writes through its own seam, and a shared game's host writes the same op for the asker's country only", () => {
@@ -245,7 +267,7 @@ test("Call up raises new formations, and is told apart from Formation in what it
 
 test("the room's store: the forces engine's tools, and what is picked out by id", () => {
   for (const tool of FORCES_TOOLS) assert.ok(WAR_ROOM_TOOLS.includes(tool));
-  assert.deepEqual([...FORCES_TOOLS], ["move", "take", "fallback", "formation", "callup"]);
+  assert.deepEqual([...FORCES_TOOLS], ["move", "advance", "take", "fallback", "formation", "callup"]);
   closeWarRoom();
   openForcesRoom();
   assert.equal(getWarRoom().open, true);
