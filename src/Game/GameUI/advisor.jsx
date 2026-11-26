@@ -12,7 +12,7 @@ import { SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP, useTouchPrimary } from ".
 import { isComposerSendKey } from "../../runtime/composerKeys.js";
 import { chatLanguageDiffersFromUi, chatTextDirection } from "../../runtime/i18n.js";
 import { uiString } from "../../runtime/translator.js";
-import { applyProjectOpsToWorld, mutateActionsState, mutateAdvisorState, mutateWorldState, normalizeActionEntry, readAdvisorMessages, viewAsSeen } from "../../runtime/gameState.js";
+import { applyProjectOpsToWorld, mutateActionsState, mutateAdvisorState, mutateGameData, mutateWorldState, normalizeActionEntry, readAdvisorMessages, viewAsSeen } from "../../runtime/gameState.js";
 import { ADVISOR_RECIPIENT_TYPES, CHIEF_ADVISOR_THREAD, advisorContacts, advisorGroupForReply, advisorGroups, advisorMessagesFor, advisorOfficeStatus, advisorRecipientType, archiveAdvisorContact, archiveAdvisorGroup, createAdvisorGroup, reviseAdvisorGroup, chiefAdvisorProfile, createAdvisorContact, politicalAdvisorOffices, reorderAdvisorContact, replaceAdvisorThread, resetChiefAdvisorProfile, reviseAdvisorContact, saveChiefAdvisorProfile, withSavedActionReceipts } from "../../runtime/advisorThreads.js";
 import { getPoliticalProfile } from "../../runtime/politicalActors.js";
 import StorageProblemNotice from "./storageProblemNotice.jsx";
@@ -46,6 +46,13 @@ import { getLibraryState } from "../../runtime/library.js";
 import { campaignChanged } from "../../runtime/campaignGuard.js";
 import { TURN_RUNNING_NOTE, assertNoTurnRunning, isSimulationBusy } from "../AI/simulationStatus.js";
 import { inSharedGame } from "../../multiplayer/client/sharedGameBridge.js";
+import { advisorAutopilotDue, advisorAutopilotOn, advisorAutopilotRound, advisorAutopilotTurnText, claimAdvisorAutopilotRound, withAdvisorAutopilot } from "../AI/advisorAutopilot.js";
+import { carryOutAdvisorDeeds, readCarryOutBlock } from "../AI/advisorCarryOut.js";
+import { postAdvisorLetter } from "../AI/gameplayLazy.js";
+import { sendPeaceAnswer, peaceRefusalText } from "./warAndPeace.jsx";
+import { describeTerms, readTermsLine, warBetween } from "../../runtime/peaceTerms.js";
+import { advisorCanMakeStatements, advisorPublicStatementDoor } from "../AI/advisorPublicStatement.js";
+import { ADVISOR_DONE_EDGE, ADVISOR_DONE_TEXT, ADVISOR_DONE_TINT } from "./advisorDoneLook.js";
 
 Chart.register(...registerables);
 
@@ -287,6 +294,57 @@ const AdvisorActionsCard = ({ items, onOpenActions }) => {
     );
 };
 
+// The header's "Advisor runs my country" switch (AI/advisorAutopilot.js), drawn
+// like the Settings switches, smaller to sit in the header. The whole label is
+// the control, so a thumb can find it.
+const AutopilotSwitch = ({ on, busy, onToggle }) => (
+    <button
+    type="button"
+    role="switch"
+    aria-checked={on}
+    className="oh-tap-row"
+    onClick={onToggle}
+    disabled={busy}
+    title="Your advisor gives the orders, makes the plans and answers the letters every turn, without being asked"
+    style={{ display: "flex", alignItems: "center", gap: "0.45rem", background: "none", border: "none", color: on ? ADVISOR_DONE_TEXT : "rgba(255,255,255,0.6)", cursor: busy ? "default" : "pointer", fontFamily: "sans-serif", fontSize: "0.72rem", fontWeight: 600, padding: "0.2rem 0.4rem", marginRight: "0.35rem", borderRadius: "8px" }}
+    >
+    <span>Advisor runs my country</span>
+    <span aria-hidden="true" style={{ position: "relative", width: "2rem", height: "1.1rem", borderRadius: "9999px", flexShrink: 0, padding: "2px", boxSizing: "border-box", backgroundColor: on ? "var(--oh-ui-active, #2bc1f3)" : "rgba(255,255,255,0.14)", transition: "background-color 150ms ease", opacity: busy ? 0.6 : 1 }}>
+        <span style={{ display: "block", width: "0.85rem", height: "0.85rem", borderRadius: "50%", backgroundColor: "#ffffff", boxShadow: "0 1px 3px rgba(0,0,0,0.35)", transform: on ? "translateX(0.9rem)" : "translateX(0)", transition: "transform 150ms cubic-bezier(0.2, 0, 0, 1)" }} />
+    </span>
+    </button>
+);
+
+// What a reply carried out, a line each (advisor.jsx carryOutReply). Orders are
+// not here: each has its own card, marked the same way.
+const CARRIED_OUT_LINES = {
+    letter: ["Sent a letter to {{names}}", "Could not send the letter to {{names}}: {{reason}}"],
+    peace: ["Put terms of peace to {{names}}", "Could not put peace to {{names}}: {{reason}}"],
+    statement: ["Made a public statement", "Could not make the public statement: {{reason}}"],
+};
+const AdvisorCarriedOutCard = ({ receipts, problems }) => (
+    <div style={{ marginTop: "0.75rem", background: ADVISOR_DONE_TINT, border: `1px solid ${ADVISOR_DONE_EDGE}`, borderRadius: "10px", padding: "0.65rem 0.8rem" }}>
+    <div style={{ fontSize: "0.76rem", fontWeight: 700, color: ADVISOR_DONE_TEXT }}>Done by your advisor</div>
+    {receipts.length > 0 && (
+        <ul style={{ margin: "0.4rem 0 0", paddingLeft: "1.1rem" }}>
+        {receipts.map((receipt, index) => {
+            const [done, failed] = CARRIED_OUT_LINES[receipt.kind] || ["", ""];
+            if (!done) return null;
+            const values = { names: (receipt.to || []).join(", "), reason: receipt.error || "" };
+            return (
+                <li key={index} style={{ fontSize: "0.75rem", lineHeight: 1.5, color: receipt.ok ? "rgba(255,255,255,0.8)" : "#fca5a5" }}>
+                {uiString(receipt.ok ? done : failed, values)}
+                </li>
+            );
+        })}
+        </ul>
+    )}
+    {problems.length > 0 && (
+        <div role="alert" style={{ marginTop: "0.4rem", fontSize: "0.72rem", color: "#fca5a5" }}>Some of it was not done: <span data-no-translate>{problems.join(" ")}</span></div>
+    )}
+    </div>
+);
+
 // A proposed Action is NOT yet on the board. Only a human Proceed click may
 // queue it. Each card owns its transient error/busy state; accepted receipts
 // are stored on the originating message and survive campaign reload.
@@ -309,7 +367,13 @@ const AdvisorActionProposalCard = ({ proposal, receipt, queueAction, targetActio
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
     const name = proposal.title || proposal.text || (proposal.operation === "remove" ? "Remove queued Action" : "Change queued Action");
-    const label = proposal.operation === "remove" ? "Remove proposed Action"
+    // One the advisor submitted itself, carrying out the player's task: same
+    // card, its own colour and words, and it can still be cancelled here.
+    const byAdvisor = proposal.byAdvisor === true;
+    const label = byAdvisor
+        ? (proposal.operation === "remove" ? "Order removed by your advisor"
+            : proposal.operation === "edit" ? "Order changed by your advisor" : "Order submitted by your advisor")
+        : proposal.operation === "remove" ? "Remove proposed Action"
         : proposal.operation === "edit" ? "Proposed Action change" : "Proposed Action";
     const state = advisorActionCardState(proposal, receipt, queueAction, targetAction);
     const queued = state === "queued";
@@ -356,9 +420,9 @@ const AdvisorActionProposalCard = ({ proposal, receipt, queueAction, targetActio
     };
 
     return (
-        <div style={{ marginTop: "0.6rem", background: "rgba(255,255,255,0.035)", border: "1px solid rgba(255,255,255,0.2)", borderRadius: "9px", padding: "0.6rem 0.7rem" }}>
+        <div style={{ marginTop: "0.6rem", background: byAdvisor ? ADVISOR_DONE_TINT : "rgba(255,255,255,0.035)", border: `1px solid ${byAdvisor ? ADVISOR_DONE_EDGE : "rgba(255,255,255,0.2)"}`, borderRadius: "9px", padding: "0.6rem 0.7rem" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem" }}>
-            <strong style={{ fontSize: "0.76rem" }}>📋 {label}</strong>
+            <strong style={{ fontSize: "0.76rem", ...(byAdvisor ? { color: ADVISOR_DONE_TEXT } : null) }}>📋 {label}</strong>
             <span aria-live="polite" style={{ fontSize: "0.67rem", color: ["queued", "updated", "removed", "resolved"].includes(state) ? "#86efac" : "#e4e4e7" }}>
                 {statusLabel}
             </span>
@@ -835,6 +899,15 @@ const AdvisorMessageRow = React.memo(({ msg, msgIndex, speakerName = "Advisor", 
             {msg.role === "error" ? "⚠️ Error" : `🧭 ${speakerName}`}
             </span>
         )}
+        {/* The turn the advisor took on its own (AI/advisorAutopilot.js): the
+            words it was sent are the model's, so a short line stands in for them. */}
+        {msg.role === "user" && msg.autopilot ? (
+            <span style={{ alignSelf: "center", color: ADVISOR_DONE_TEXT, fontSize: "0.7rem", fontWeight: 600, margin: "0.2rem 0 0.1rem" }}>
+            <span>Your advisor took this turn</span>
+            {msg.time ? <span data-no-translate>{` · ${formatAdvisorDate(msg.time)}`}</span> : null}
+            </span>
+        ) : (
+        <>
         {/* Player-typed text stays verbatim under UI translation. */}
         <div className="oh-advisor-message-body" data-role={msg.role} data-no-translate={msg.role === "user" || asWritten ? "" : undefined} dir={asWritten ? chatDir : undefined}>
         {msg.role === "user" ? text : (
@@ -875,6 +948,9 @@ const AdvisorMessageRow = React.memo(({ msg, msgIndex, speakerName = "Advisor", 
                 disabled={retrying}
             />
         ))}
+        {(Array.isArray(msg.carriedOut) && msg.carriedOut.length > 0) || (Array.isArray(msg.carryOutProblems) && msg.carryOutProblems.length > 0) ? (
+            <AdvisorCarriedOutCard receipts={Array.isArray(msg.carriedOut) ? msg.carriedOut : []} problems={Array.isArray(msg.carryOutProblems) ? msg.carryOutProblems : []} />
+        ) : null}
         {msg.projectsSummary && <AdvisorProjectsCard items={msg.projectsSummary} onOpenProjects={onOpenProjects} />}
         {msg.projectsProblem && <AdvisorProjectsProblem kind={msg.projectsProblem} detail={msg.projectsDetail} excerpt={msg.projectsExcerpt} onRetry={onRetryProjects} />}
         {msg.role === "error" && <AdvisorErrorDetails message={msg.text} diagnostics={msg.diagnostics} onRetry={onRetry} retrying={retrying} />}
@@ -910,6 +986,8 @@ const AdvisorMessageRow = React.memo(({ msg, msgIndex, speakerName = "Advisor", 
             <span className="oh-advisor-message-time">
             {formatAdvisorDate(msg.time)}
             </span>
+        )}
+        </>
         )}
         </div>
     );
@@ -1047,7 +1125,7 @@ const AdvisorMessageList = React.memo(({ messages, groupMemberIds = [], visibleL
 // itself changes. "" means every type is allowed.
 const selectAllowedUnitTypes = (world) => (Array.isArray(world?.allowedUnitTypes) ? world.allowedUnitTypes.join(",") : "");
 
-const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResizeEnd, onOpenActions, onOpenProjects, requestedPrompt, onConsumeRequest }) => {
+const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResizeEnd, onOpenActions, onOpenProjects, requestedPrompt, onConsumeRequest, autopilotPaused = false }) => {
     const [messages, setMessages]   = useState([]);
     const [input, setInput]         = useState("");
     const [typed, setTyped]         = useState(false);
@@ -1064,6 +1142,10 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
     const sideEffectPendingRef = useRef(0);
     const [sideEffectsBusy, setSideEffectsBusy] = useState(false);
     const playerPolity = useRuntimeState("game", (game) => String(game?.country || ""));
+    // "Advisor runs my country" (AI/advisorAutopilot.js): this game's switch.
+    const autopilotOn = useRuntimeState("game", advisorAutopilotOn);
+    const isAdvisorOpenRef = useRef(isAdvisorOpen);
+    isAdvisorOpenRef.current = isAdvisorOpen;
     // Only the player's government, as text: the whole world re-rendered this panel on every write a turn made.
     const governmentText = useRuntimeState("world", (world) => JSON.stringify(getPoliticalProfile(world || {}, playerPolity)?.government ?? null), playerPolity);
     const politicalWorld = React.useMemo(() => {
@@ -1184,8 +1266,10 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
         if (isAdvisorOpen) setHasOpened(true);
     }, [isAdvisorOpen]);
 
+    // Loaded when first opened, or at once while the advisor runs the country:
+    // its turns are written into the conversation whether or not it is open.
     useEffect(() => {
-        if (!isAdvisorOpen || hasBootstrapped) return;
+        if ((!isAdvisorOpen && !autopilotOn) || hasBootstrapped) return;
         let cancelled = false;
         loadMessages().then((saved) => {
             if (cancelled) return;
@@ -1202,7 +1286,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             setHasBootstrapped(true);
         });
         return () => { cancelled = true; };
-    }, [hasBootstrapped, isAdvisorOpen, updateMessages]);
+    }, [hasBootstrapped, isAdvisorOpen, autopilotOn, updateMessages]);
 
     // A turn flags new papers in the file while the panel holds the conversation
     // (and an undo takes them back): merge them in (mergeNotices), so they show
@@ -1461,7 +1545,78 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
         }
     };
 
-    const askAdvisor = async (text, { replaceTrailingError = false } = {}) => {
+    // The doors a reply's ```carryout block goes through (AI/advisorCarryOut.js),
+    // each the one the player would have used: a letter as the composer leaves
+    // it (with no reply asked for: the governments answer in their own turn),
+    // peace as the chat's own terms form puts it, and a public statement
+    // through that feature's own door once the game has one
+    // (AI/advisorPublicStatement.js). Each refuses with its own reason, which
+    // the reply's card shows.
+    const carryOutDoors = {
+        ...(advisorCanMakeStatements() ? { statement: advisorPublicStatementDoor } : {}),
+        letter: ({ to, text }) => postAdvisorLetter({ countryNames: to, text }),
+        peace: async ({ to, terms, text }) => {
+            const [game, world] = await Promise.all([
+                readJson(JSON_URLS.game, { defaultValue: {}, force: true }),
+                readJson(JSON_URLS.world, { defaultValue: {}, force: true }),
+            ]);
+            const player = String(game?.country || "");
+            const war = warBetween(Array.isArray(world?.wars) ? world.wars : [], player, to[0]);
+            if (!war) throw new Error(uiString("{{name}} is not at war with you.", { name: to[0] }));
+            const settled = readTermsLine(terms, { from: player, to: to[0] });
+            const letter = await postAdvisorLetter({
+                countryNames: to,
+                text: text || uiString("We propose peace on these terms: {{terms}}.", { terms: describeTerms(settled) }),
+            });
+            const put = await sendPeaceAnswer("propose", war.id, settled, { chatId: letter.chatId, messageId: letter.messageId });
+            if (!put.ok) throw new Error(peaceRefusalText(put.error));
+            return { to: letter.to };
+        },
+    };
+
+    // What a reply carries out, once it is saved: its orders approved through
+    // the same door as the Proceed button (approveAdvisorAction re-reads the
+    // saved proposal, so the message must be on file first), marked as the
+    // advisor's, then every other deed through its door. What was done, and
+    // what was refused, is kept on the reply for its card.
+    const carryOutReply = async ({ threadId, replyId, proposals, deeds, round, leftCampaign }) => {
+        const problems = [];
+        for (const proposal of proposals) {
+            if (leftCampaign()) return;
+            try {
+                const receipt = await approveAdvisorAction({
+                    threadId, messageId: replyId, proposalId: proposal.id,
+                    readAdvisorMessages, mutateActionsState, mutateAdvisorState,
+                    normalizeAction: normalizeActionEntry,
+                    repeatOf: (queue, title) => repeatedOrder(queue, title, { round: Number(round) || 0 }),
+                    sharedGame: inSharedGame(),
+                    assertReady: assertNoTurnRunning,
+                    byAdvisor: true,
+                });
+                updateMessages((previous) => mergeAdvisorActionReceiptIntoView(previous, threadId, replyId, proposal.id, receipt));
+            } catch (error) {
+                problems.push(`"${proposal.title || proposal.text || proposal.targetId}": ${error?.message || error}`);
+            }
+        }
+        if (leftCampaign()) return;
+        const receipts = await carryOutAdvisorDeeds(deeds, carryOutDoors);
+        logDebugEvent("advisor", "Advisor carried out the player's task.", {
+            orders: `${proposals.length - problems.length} of ${proposals.length} queued`,
+            deeds: receipts.map((receipt) => `${receipt.kind} ${receipt.to.join(", ")}: ${receipt.ok ? "done" : receipt.error}`),
+            problems: problems.length ? problems : "(none)",
+        }, { verbose: true });
+        if (leftCampaign() || (!receipts.length && !problems.length)) return;
+        const next = updateMessages((previous) => previous.map((entry) => (entry?.role === "advisor" && entry.id === replyId
+            ? {
+                ...entry,
+                ...(receipts.length ? { carriedOut: receipts } : {}),
+                ...(problems.length ? { carryOutProblems: [...(Array.isArray(entry.carryOutProblems) ? entry.carryOutProblems : []), ...problems] } : {}),
+            }
+            : entry)));
+        await saveMessages(next, threadId);
+    };
+
+    const askAdvisor = async (text, { replaceTrailingError = false, autopilot = false } = {}) => {
         const threadId = activeThreadIdRef.current;
         const group = groups.find((entry) => entry.id === threadId && !entry.archived) || null;
         const recipient = threadId === CHIEF_ADVISOR_THREAD || group ? null
@@ -1507,6 +1662,8 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
                 // counts the Game Master's changes from here.
                 at: new Date().toISOString(),
                 ...(catchUp.text ? { catchUp: catchUp.text, catchUpLabel: catchUp.label } : {}),
+                // The turn the advisor took on its own (advisorAutopilot.js).
+                ...(autopilot ? { autopilot: true } : {}),
             }]));
         // Streaming: the ThinkingDots show until the first token, then a live
         // advisor bubble fills as tokens arrive. It carries a `streaming` flag so
@@ -1630,7 +1787,9 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
                 if (!leftCampaign()) await saveMessages(messagesRef.current, threadId);
                 return;
             }
-            const raw = await sendMessage(text, { threadId, recipient, onChunk: (_delta, full) => showStreaming(full), catchUp: catchUp.text });
+            // The advisor's own turn is one request: no lookup rounds, and no
+            // completeness check after it (advisorAutopilot.js).
+            const raw = await sendMessage(text, { threadId, recipient, onChunk: (_delta, full) => showStreaming(full), catchUp: catchUp.text, noLookups: autopilot });
             if (leftCampaign()) {
                 logDebugEvent("advisor", "Advisor reply dropped: the campaign was switched while it was being written, so none of its orders or projects were applied.");
                 return;
@@ -1648,7 +1807,9 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
                 || advisorRecipientType(recipient) === ADVISOR_RECIPIENT_TYPES.MINISTER;
             const completion = await completeAdvisorActionReply({
                 reply: rawReply,
-                canPropose: canProposeActions,
+                // Nor when the reply carried its task out: its orders are in
+                // that block, and a check would only propose them again.
+                canPropose: canProposeActions && !autopilot && parseAdvisorReply(rawReply).carryOut === null,
                 check: () => checkAdvisorActionCompleteness({
                     playerRequest: text,
                     advisorReply: parseAdvisorReply(rawReply).text,
@@ -1666,14 +1827,30 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             // Parse once for BOTH the displayed text and persisted proposals.
             // A provider may emit multiple fenced Action arrays; each must be
             // reviewable, with none silently left as raw JSON in the message.
-            const { actionsProposal, actionBlockProblems, chartProblem, draftProblems, institutionDraftProblems, deployProblems } = parseAdvisorReply(reply, {
+            const { actionsProposal, actionBlockProblems, chartProblem, draftProblems, institutionDraftProblems, deployProblems, carryOut: carryOutRaw, carryOutProblems: carryOutParseProblems } = parseAdvisorReply(reply, {
                 allowedUnitTypes: Array.isArray(moment.world?.allowedUnitTypes) ? moment.world.allowedUnitTypes : null,
             });
-            const { proposals: actionProposals, problems: invalidProposals } =
+            // The advisor's own turn, with the switch turned off while it was
+            // being written, is an ordinary reply: nothing in it is done unasked.
+            const stillRunning = !autopilot || advisorAutopilotOn(await readJson(JSON_URLS.game, { force: true }).catch(() => null));
+            // What the reply carries out (AI/advisorCarryOut.js): the chief and
+            // ministers only, as for Action proposals.
+            const carryOut = canProposeActions && stillRunning
+                ? readCarryOutBlock(carryOutRaw, { statements: advisorCanMakeStatements() })
+                : { orders: [], deeds: [], problems: [] };
+            // Its orders join the proposals, after the ```actions block's own,
+            // so each gets the same identity and card; those are approved as
+            // soon as the reply is saved (carryOutReply), marked as the advisor's.
+            const proposedOps = Array.isArray(actionsProposal) ? actionsProposal : [];
+            const reviewedOps = actionsProposal === null && !carryOut.orders.length ? null : [...proposedOps, ...carryOut.orders];
+            const { proposals: reviewedProposals, problems: invalidProposals } =
                 canProposeActions
-                    ? reviewAdvisorActionProposals(actionsProposal, replyId,
+                    ? reviewAdvisorActionProposals(reviewedOps, replyId,
                         await readJson(JSON_URLS.actions, { force: true }))
                     : { proposals: [], problems: [] };
+            const actionProposals = reviewedProposals.map((proposal) => (
+                Number(proposal.id.slice("proposal-".length)) >= proposedOps.length ? { ...proposal, byAdvisor: true } : proposal));
+            const carryOutProblems = [...(stillRunning ? carryOutParseProblems : []), ...carryOut.problems];
             const actionsProblems = [
                 ...(completion.problem ? [completion.problem] : []),
                 ...actionBlockProblems, ...invalidProposals,
@@ -1684,7 +1861,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             const { json: projectsProposal, truncated: projectsTruncated, reason: projectsReason,
                 dropped: projectsDropped, excerpt: projectsExcerpt } =
                 extractFencedJson(reply, "projects", { salvageTruncated: true });
-            const canApplyProjects = canAdvisorApplyProjectOps(threadId, recipient);
+            const canApplyProjects = canAdvisorApplyProjectOps(threadId, recipient) && stillRunning;
             const projectsSummary = canApplyProjects
                 ? await applyAdvisorProjectProposal({
                     proposal: projectsProposal,
@@ -1729,7 +1906,8 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             // record too.
             logDebugEvent("advisor", "Advisor reply blocks reviewed.", {
                 actionsBlock: actionsProposal ? `${Array.isArray(actionsProposal) ? actionsProposal.length : 1} op(s)` : "(none in the reply)",
-                actionsProposed: `${actionProposals.length} pending review (zero auto-queued)`,
+                actionsProposed: `${actionProposals.filter((proposal) => !proposal.byAdvisor).length} pending review, ${actionProposals.filter((proposal) => proposal.byAdvisor).length} carried out by the advisor`,
+                carryOut: carryOutRaw === null ? "(none in the reply)" : `${carryOut.orders.length} order(s), ${carryOut.deeds.length} other deed(s)${carryOutProblems.length ? `; ${carryOutProblems.join(" ")}` : ""}`,
                 actionsProblems: actionsProblems.length ? actionsProblems : "(none)",
                 projectsBlock: projectsProposal ? `${Array.isArray(projectsProposal) ? projectsProposal.length : 1} op(s)` : "(none in the reply)",
                 projectsApplied: projectsSummary ? `${projectsSummary.length} change(s)` : "nothing",
@@ -1745,7 +1923,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
                 // Keep the upstream localization fix: the notice is UI metadata, not part of the
                 // reply text or the future model context. Ordinary Action proposals stay reviewable.
                 const suggestionsNotApplied = Boolean(actionSuggestionsBlocked || projectsNotApplied);
-                const finalMessage = { id: replyId, role: "advisor", text: reply, time: askedOn, at: new Date().toISOString(), ...(suggestionsNotApplied ? { suggestionsNotApplied: true } : {}), ...(memory ? { memory } : {}), ...(chartProblem ? { chartProblem } : {}), ...(actionsProblems.length ? { actionsProblems } : {}), ...(actionProposals.length ? { actionProposals } : {}), ...(draftProblems.length ? { draftProblems } : {}), ...(institutionDraftProblems.length ? { institutionDraftProblems } : {}), ...(deployProblems.length ? { deployProblems } : {}), ...(projectsSummary ? { projectsSummary } : {}), ...(projectsProblem ? { projectsProblem } : {}), ...(projectsDetail ? { projectsDetail } : {}), ...(projectsExcerptText ? { projectsExcerpt: projectsExcerptText } : {}) };
+                const finalMessage = { id: replyId, role: "advisor", text: reply, time: askedOn, at: new Date().toISOString(), ...(suggestionsNotApplied ? { suggestionsNotApplied: true } : {}), ...(memory ? { memory } : {}), ...(chartProblem ? { chartProblem } : {}), ...(actionsProblems.length ? { actionsProblems } : {}), ...(actionProposals.length ? { actionProposals } : {}), ...(draftProblems.length ? { draftProblems } : {}), ...(institutionDraftProblems.length ? { institutionDraftProblems } : {}), ...(deployProblems.length ? { deployProblems } : {}), ...(projectsSummary ? { projectsSummary } : {}), ...(projectsProblem ? { projectsProblem } : {}), ...(projectsDetail ? { projectsDetail } : {}), ...(projectsExcerptText ? { projectsExcerpt: projectsExcerptText } : {}), ...(carryOutProblems.length ? { carryOutProblems } : {}) };
                 // Finalise the streaming bubble, or append the full reply if the
                 // provider never streamed a chunk.
                 if (last && last.role === "advisor" && last.streaming) {
@@ -1756,6 +1934,10 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
                 return next;
             });
             await saveMessages(next, threadId);
+            const advisorOrders = actionProposals.filter((proposal) => proposal.byAdvisor === true);
+            if (advisorOrders.length || carryOut.deeds.length) {
+                await carryOutReply({ threadId, replyId, proposals: advisorOrders, deeds: carryOut.deeds, round: gameRound, leftCampaign });
+            }
         } catch (err) {
             if (leftCampaign()) return;
             const updated = updateMessages(prev => {
@@ -1789,10 +1971,73 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
     // identity every message would re-render the whole history each time (see
     // AdvisorMessageRow's comment).
     const handleRetryTurn = React.useCallback(() => {
-        const lastQuestion = [...messagesRef.current].reverse().find((msg) => msg.role === "user")?.text;
-        if (!lastQuestion) return;
-        runTurnRef.current?.(lastQuestion, { replaceTrailingError: true });
+        const last = [...messagesRef.current].reverse().find((msg) => msg.role === "user");
+        if (!last?.text) return;
+        // The advisor's own turn is asked again as its own turn.
+        runTurnRef.current?.(last.text, { replaceTrailingError: true, autopilot: last.autopilot === true });
     }, []);
+
+    // "Advisor runs my country" (AI/advisorAutopilot.js). Once a round, with
+    // nobody asking: when the round has not had its turn, the turn pipeline is
+    // idle (as every writer outside a turn waits: a skip, a held turn, a reveal
+    // all count) and this panel is idle, the round is claimed on game.json and
+    // the chief advisor is asked for it, the one request it costs. Asked in the
+    // chief's conversation: when the player has another one open, it waits for
+    // them to come back to the chief or close the panel, rather than pull the
+    // conversation from under them. Turning the switch off stops it at once:
+    // the next check finds it off, and a reply already on its way is an
+    // ordinary reply (askAdvisor stillRunning).
+    const selectRecipientRef = useRef(null);
+    selectRecipientRef.current = selectRecipient;
+    useEffect(() => {
+        if (!autopilotOn || autopilotPaused || !hasBootstrapped || loadFailed || saveFailed) return undefined;
+        let stopped = false;
+        let checking = false;
+        const check = async () => {
+            if (stopped || checking) return;
+            if (turnInFlightRef.current || sideEffectPendingRef.current || contactMutationRef.current || threadSwitchingRef.current) return;
+            if (isSimulationBusy() || inSharedGame()) return;
+            if (activeThreadIdRef.current !== CHIEF_ADVISOR_THREAD && isAdvisorOpenRef.current) return;
+            checking = true;
+            try {
+                const game = await readJson(JSON_URLS.game, { force: true }).catch(() => null);
+                if (stopped || !advisorAutopilotDue(game) || isSimulationBusy()) return;
+                let claimed = null;
+                await mutateGameData((current) => {
+                    claimed = claimAdvisorAutopilotRound(current);
+                    return claimed;
+                });
+                if (!claimed || stopped) return;
+                if (activeThreadIdRef.current !== CHIEF_ADVISOR_THREAD) await selectRecipientRef.current?.(CHIEF_ADVISOR_THREAD);
+                if (activeThreadIdRef.current !== CHIEF_ADVISOR_THREAD) return;
+                logDebugEvent("advisor", `The advisor is taking round ${advisorAutopilotRound(claimed)} for the player.`, undefined, { verbose: true });
+                await runTurnRef.current?.(advisorAutopilotTurnText({
+                    player: String(claimed.country || ""),
+                    date: formatGameDateReadable(claimed.gameDate) || String(claimed.gameDate || ""),
+                }), { autopilot: true });
+            } catch (error) {
+                logDebugEvent("advisor", "The advisor's turn could not start.", error, { problem: true });
+            } finally {
+                checking = false;
+            }
+        };
+        const timer = setInterval(check, 4000);
+        void check();
+        return () => { stopped = true; clearInterval(timer); };
+    }, [autopilotOn, autopilotPaused, hasBootstrapped, loadFailed, saveFailed]);
+
+    const [autopilotSaving, setAutopilotSaving] = useState(false);
+    const toggleAutopilot = async () => {
+        if (autopilotSaving) return;
+        setAutopilotSaving(true);
+        try {
+            await mutateGameData((game) => withAdvisorAutopilot(game, !advisorAutopilotOn(game)));
+        } catch (error) {
+            logDebugEvent("advisor", "The advisor's switch could not be saved.", error, { problem: true });
+        } finally {
+            setAutopilotSaving(false);
+        }
+    };
 
     useEffect(() => { messagesRef.current = messages; }, [messages]);
 
@@ -2190,6 +2435,12 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
         <span className="oh-advisor-header-mark" aria-hidden="true">◇</span>
         <span className="oh-advisor-header-title">Advisor</span>
         <div style={{ flex: 1 }} />
+        {/* "Advisor runs my country" (AI/advisorAutopilot.js): this game's
+            switch, saved with the game. Not in a shared game, whose host runs
+            every seat's turn. */}
+        {!inSharedGame() && (
+            <AutopilotSwitch on={autopilotOn} busy={autopilotSaving} onToggle={toggleAutopilot} />
+        )}
         <button
         className="oh-tap"
         onClick={async () => {

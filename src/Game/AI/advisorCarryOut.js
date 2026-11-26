@@ -1,0 +1,160 @@
+/*! Open Historia — the advisor carrying out what the player tells it to do. AGPL-3.0-or-later. */
+// A player who tells the advisor "reach out to the nine powers and sign peace"
+// used to get a reply that said the overtures were going out, and nothing in
+// the game moved: the advisor could only talk, and propose orders for the
+// player to approve. Now the same reply carries the task out. Its ```carryout
+// block lists what it does, a small typed entry each, and the game does each
+// one through the door the player would have used:
+//   order      an order for this turn, on the Actions board (the advisor's own
+//              review-and-approve path, approved at once and marked as the
+//              advisor's: GameUI/advisor.jsx)
+//   letter     a letter in the player's name, in the thread with those
+//              governments (gameplay.js postAdvisorLetter)
+//   peace      terms of peace put to a country at war with the player, with the
+//              letter that puts them (the chat's own peace door, warAndPeace.jsx
+//              sendPeaceAnswer)
+//   statement  a public statement in the player's name, through the public
+//              statements feature's own door (advisorPublicStatement.js), and
+//              only where the game has one: never a Rostra post
+// Plans keep their own block, ```projects, which already changes the board as
+// it is written (main.jsx buildAdvisorProjectsDirective).
+//
+// It rides on the advisor's own reply: no request of its own. The ```actions
+// block stays for what the advisor only recommends.
+//
+// What is read here is the block's shape, never its words: the kind is one of
+// the closed list, the names go to the game's own name lookup at each door, and
+// nothing is decided by searching the text. Import-light, so its tests run in a
+// bare checkout.
+
+export const CARRY_OUT_FENCE = "carryout";
+export const CARRY_OUT_KINDS = Object.freeze(["order", "letter", "peace", "statement"]);
+export const CARRY_OUT_MAX_ENTRIES = 16;
+const LETTER_MAX_CHARS = 4000;
+const TITLE_MAX_CHARS = 240;
+const ORDER_MAX_CHARS = 12000;
+const TERMS_MAX_CHARS = 2400;
+const MAX_RECIPIENTS = 12;
+
+const clean = (value) => (typeof value === "string" ? value.trim() : "");
+const fold = (value) => clean(value).toLowerCase().replace(/[\s-]+/g, "_");
+const names = (value) => {
+  const list = Array.isArray(value) ? value : typeof value === "string" ? [value] : [];
+  const out = [];
+  for (const entry of list) {
+    const name = clean(entry);
+    if (name && !out.some((other) => other.toLowerCase() === name.toLowerCase())) out.push(name);
+  }
+  return out;
+};
+
+// The block as the game reads it. Returns:
+//   orders    the order entries as the ```actions block writes its ops
+//             ({title, text, kind} to create, {id, ...} to change, {id, remove}
+//             to remove), for the same review path
+//   deeds     every other entry, in order: {kind, to, text, terms}
+//   problems  why an entry was not taken, in words for the reply's notes
+// `json` is the fence's parsed value: null when there was no block.
+// `statements`: the game can make public statements (advisorPublicStatement.js).
+export const readCarryOutBlock = (json, { statements = false } = {}) => {
+  if (json === null || json === undefined) return { orders: [], deeds: [], problems: [] };
+  if (!Array.isArray(json)) return { orders: [], deeds: [], problems: ["The carry-out block was not a list, so nothing in it was done."] };
+  if (json.length > CARRY_OUT_MAX_ENTRIES) {
+    return { orders: [], deeds: [], problems: [`The carry-out block held more than ${CARRY_OUT_MAX_ENTRIES} entries, so nothing in it was done.`] };
+  }
+  const orders = [];
+  const deeds = [];
+  const problems = [];
+  json.forEach((raw, index) => {
+    const at = `Carry-out entry ${index + 1}`;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      problems.push(`${at} was not an object.`);
+      return;
+    }
+    const kind = CARRY_OUT_KINDS.find((entry) => entry === fold(raw.kind));
+    if (!kind) {
+      problems.push(`${at} was not one of the kinds the game can carry out.`);
+      return;
+    }
+    if (kind === "order") {
+      const id = clean(raw.id);
+      const title = clean(raw.title).slice(0, TITLE_MAX_CHARS);
+      const text = clean(raw.text).slice(0, ORDER_MAX_CHARS);
+      if (raw.remove === true) {
+        if (!id) { problems.push(`${at} removed an order without naming which.`); return; }
+        orders.push({ id, remove: true });
+        return;
+      }
+      if (!title && !text) { problems.push(`${at} was an order with nothing in it.`); return; }
+      orders.push({ ...(id ? { id } : {}), ...(title ? { title } : {}), ...(text ? { text } : {}), ...(id ? {} : { kind: "action" }) });
+      return;
+    }
+    const text = clean(raw.text).slice(0, LETTER_MAX_CHARS);
+    if (kind === "statement") {
+      if (!statements) { problems.push(`${at} was a public statement, which this game cannot make yet.`); return; }
+      if (!text) { problems.push(`${at} was a statement with nothing in it.`); return; }
+      deeds.push({ kind, to: [], text, terms: "" });
+      return;
+    }
+    const to = names(raw.to).slice(0, MAX_RECIPIENTS);
+    if (!to.length) { problems.push(`${at} named no government.`); return; }
+    if (kind === "letter") {
+      if (!text) { problems.push(`${at} was a letter with nothing in it.`); return; }
+      deeds.push({ kind, to, text, terms: "" });
+      return;
+    }
+    // Peace is made with one enemy at a time: each gets its own entry.
+    const terms = clean(raw.terms).slice(0, TERMS_MAX_CHARS);
+    if (to.length !== 1) { problems.push(`${at} put peace to more than one government; each needs its own entry.`); return; }
+    deeds.push({ kind, to, text, terms });
+  });
+  return { orders, deeds, problems };
+};
+
+// Carries the deeds out, one after another, each through its door:
+//   doors.letter({ to, text })          resolves { to } or throws
+//   doors.peace({ to, terms, text })    resolves { to } or throws
+//   doors.statement({ text })           resolves {} or throws
+// A door that is missing or throws costs that deed alone. Resolves a receipt
+// per deed: { kind, to, ok, error }, in order, for the reply's card.
+export const carryOutAdvisorDeeds = async (deeds, doors = {}) => {
+  const receipts = [];
+  for (const deed of Array.isArray(deeds) ? deeds : []) {
+    const door = doors?.[deed?.kind];
+    if (typeof door !== "function") {
+      receipts.push({ kind: deed?.kind || "", to: deed?.to || [], ok: false, error: "The game cannot do this here." });
+      continue;
+    }
+    try {
+      const done = await door(deed);
+      receipts.push({ kind: deed.kind, to: Array.isArray(done?.to) && done.to.length ? done.to : deed.to, ok: true, error: "" });
+    } catch (error) {
+      receipts.push({ kind: deed.kind, to: deed.to, ok: false, error: clean(error?.message) || "It could not be done." });
+    }
+  }
+  return receipts;
+};
+
+// The advisor's contract for the block, appended to its prompt at call time
+// (main.jsx buildAdvisorSystemPrompt), beside the other blocks it may write.
+//   player      the player's country, by name
+//   statements  the game can make public statements (advisorPublicStatement.js)
+//   termsForm   how terms of peace are written (peaceTerms.js TERMS_FORM)
+export const buildAdvisorCarryOutDirective = ({ player = "", statements = false, termsForm = "" } = {}) => {
+  const name = clean(player) || "the player's country";
+  return `[Carrying Out the Player's Tasks]
+When the player gives you a task (tells you to do something, or says yes to something you offered to do), carry it out in this same reply: never only promise it. You act in one fenced \`\`\`${CARRY_OUT_FENCE} block, a JSON array with an entry for each thing you do:
+- An order for this turn: {"kind":"order","title":"<short title>","text":"<the order in full>"}. Change a queued order with its "id" copied exactly from [Current Planned Actions] and the fields that change; remove one with {"kind":"order","id":"<its id>","remove":true}. It is queued at once, marked as yours; the player can still change or remove it.
+- A letter: {"kind":"letter","to":["<exact country name>"],"text":"<the letter>"}. One name sends it privately; several send one letter to all of them together. It is ${name}'s letter, in ${name}'s own voice, and it goes out at once; each government answers it in its own time.
+- Peace with a country at war with ${name}: {"kind":"peace","to":["<that country>"],"terms":"<the terms>","text":"<the letter that puts them>"}, one entry per enemy, the terms ${termsForm || "as the game writes them"}. The terms go before that government, which accepts, declines or counters in its own answer.${statements ? `
+- A public statement in ${name}'s name, to the world: {"kind":"statement","text":"<the statement>"}.` : ""}
+Plans are opened, funded and called off in the projects block, as [Projects & Operations] says: that block acts too.
+The \`\`\`actions block is only for what you recommend without being told to: use it when the player asks for ideas or options, never for what they told you to do.
+Say in your prose what you did, as done, and nothing the block does not hold. If the task is genuinely unclear (whom to write to, what to give up), ask one short question and carry nothing out; when the player answers, carry it out in that reply. Never act on something the player did not ask for, unless [Running the country] hands you the turn.
+The block must be STRICT JSON: straight double quotes, no line breaks inside a value, and no double quotation marks inside a text (use single quotes). Use names exactly as the game gives them. The block is hidden from the player. Omit it when you do nothing.
+
+Example:
+\`\`\`${CARRY_OUT_FENCE}
+[{"kind":"letter","to":["France"],"text":"We propose talks on a mutual non-aggression pact, to be held in Geneva within the month."},{"kind":"order","title":"Mobilise the reserves","text":"Call up the second reserve class and post it along the eastern frontier."}]
+\`\`\``;
+};

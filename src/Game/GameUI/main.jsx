@@ -11,6 +11,7 @@ import { playerAtWar } from "../../runtime/playerAtWar.js";
 import { enterGame, useGameEntered } from "../../runtime/gameEntry.js";
 import { useActiveFeatures, activeWars } from "../../runtime/gameFeatures.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
+import { advisorAutopilotOn } from "../AI/advisorAutopilot.js";
 import { brushedMetalUrl } from "./brushedMetal.js";
 import { fightingIn, playerFrontsKey } from "./warRoomData.js";
 import { forcesAllowed } from "../AI/frontsGate.js";
@@ -593,9 +594,13 @@ const Main = ({
     return () => clearInterval(iv);
   }, [hasNoGames, mainMenuOpen, gameEntered]);
 
+  // The advisor loads when first opened, or as soon as the game has it running
+  // the country (AI/advisorAutopilot.js): its turns are taken in its panel,
+  // open or not.
+  const advisorRunsCountry = useRuntimeState("game", advisorAutopilotOn);
   useEffect(() => {
-    if (isAdvisorOpen) setShouldLoadAdvisor(true);
-  }, [isAdvisorOpen]);
+    if (isAdvisorOpen || (advisorRunsCountry && gameEntered && !mainMenuOpen)) setShouldLoadAdvisor(true);
+  }, [isAdvisorOpen, advisorRunsCountry, gameEntered, mainMenuOpen]);
 
   useEffect(() => {
     if (isCountryOpen) setShouldLoadCountry(true);
@@ -969,6 +974,9 @@ const Main = ({
             onOpenProjects={() => { setActionsTab({ tab: "projects" }); setActiveBottomPanel("actions"); if (isMobile) setIsAdvisorOpen(false); }}
             requestedPrompt={pendingAdvisorPrompt}
             onConsumeRequest={() => setPendingAdvisorPrompt("")}
+            // Outside the campaign (the main menu, the Workshop over it, a game
+            // not yet entered) the advisor takes no turn of its own.
+            autopilotPaused={hasNoGames || mainMenuOpen || !gameEntered}
           />
         )}
       </Suspense>

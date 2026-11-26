@@ -26,6 +26,7 @@ import { SOCIAL_POST_REACH } from "../../runtime/socialFeed.js";
 import { SAID_MARKER_FAMILIES } from "../../runtime/markerFamily.js";
 import { markerOpKind } from "../../runtime/markerOps.js";
 import { GENERAL_GIVES, GENERAL_MODES, GENERAL_WHATS } from "./armyGeneral.js";
+import { ADVISOR_REPLY_FIELD, ADVISOR_REPLY_SCHEMA, withAdvisorReplyField } from "./advisorAutopilot.js";
 const textSchema = (description) => ({
   type: "string",
   description,
@@ -1976,6 +1977,10 @@ export const IDLE_DIPLOMACY_SCHEMA = {
         },
       ],
     },
+    // The player's government's answer to the note, written by its advisor in
+    // the same request when "Advisor runs my country" is on (advisorAutopilot.js).
+    // Accepted here; sent only then (IDLE_DIPLOMACY_TOOL leaves it out).
+    [ADVISOR_REPLY_FIELD]: ADVISOR_REPLY_SCHEMA,
   },
   // Only chat is required, so an answer in the old shape still validates.
   required: ["chat"],
@@ -3705,6 +3710,35 @@ const ROSTRA_FEED_SCHEMA = {
   additionalProperties: false,
 };
 
+// The comments under one Rostra post (runtime/rostraComments.js), written the
+// first time it is opened. Only the author and the text are required, and the
+// list carries no count (Gemini refuses a bound on a list of objects): one
+// comment is still an answer, and readCommentsAnswer keeps what a post keeps.
+const ROSTRA_COMMENTS_SCHEMA = {
+  type: "object",
+  description: "The comments under one post on Rostra, the most liked first.",
+  properties: {
+    comments: {
+      type: "array",
+      description: "The comments, the most liked first.",
+      items: {
+        type: "object",
+        properties: {
+          author: nonEmptyTextSchema("The commenter's full name or the name they go by: a person, never a country, a government or a people."),
+          role: textSchema("Their office or what they do, in a few words."),
+          country: textSchema("The exact map name of the polity they belong to, or empty."),
+          text: nonEmptyTextSchema("The comment, in the commenter's own voice."),
+          likes: { type: "number", minimum: 0, description: "Whole number: how many liked it." },
+        },
+        required: ["author", "text"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["comments"],
+  additionalProperties: false,
+};
+
 // An army's general (GameUI/forcesGeneral.jsx, armyGeneral.js): what he says to
 // the player, whether he is giving orders now, and the orders. Every name in an
 // order is one the briefing gave him (runtime/forces/briefing.js) and is looked
@@ -4166,6 +4200,7 @@ export const GAMEPLAY_SCHEMAS = Object.freeze({
   goalProgress: GOAL_PROGRESS_SCHEMA,
   placeFeed: PLACE_FEED_SCHEMA,
   rostraFeed: ROSTRA_FEED_SCHEMA,
+  rostraComments: ROSTRA_COMMENTS_SCHEMA,
   armyGeneral: ARMY_GENERAL_SCHEMA,
   projectPlan: PROJECT_PLAN_SCHEMA,
   warRoom: WAR_ROOM_SCHEMA,
@@ -4389,7 +4424,9 @@ export const IDLE_DIPLOMACY_TOOL = makeTool(
   "Submit the quiet-moment world pulse: at most one short unprompted diplomatic note, "
   + "at most two small unit movements, and at most one intelligence sighting. Every part "
   + "is optional and silence is a normal answer.",
-  IDLE_DIPLOMACY_SCHEMA,
+  // Without the advisor's reply: the note's request adds it only while the
+  // player has handed their diplomacy to the advisor (withAdvisorReplyField).
+  withAdvisorReplyField({ schema: IDLE_DIPLOMACY_SCHEMA }, false).schema,
 );
 
 export const PREGAME_HISTORY_TOOL = makeTool(
@@ -4440,6 +4477,12 @@ export const ROSTRA_FEED_TOOL = makeTool(
   ROSTRA_FEED_SCHEMA,
 );
 
+export const ROSTRA_COMMENTS_TOOL = makeTool(
+  "submit_rostra_comments",
+  "Submit the comments under the post on Rostra.",
+  ROSTRA_COMMENTS_SCHEMA,
+);
+
 export const ARMY_GENERAL_TOOL = makeTool(
   "submit_general_reply",
   "Submit what the general says to the commander, and the orders he gives his formations.",
@@ -4459,6 +4502,7 @@ export const GAMEPLAY_TOOLS = Object.freeze({
   goalProgress: GOAL_PROGRESS_TOOL,
   placeFeed: PLACE_FEED_TOOL,
   rostraFeed: ROSTRA_FEED_TOOL,
+  rostraComments: ROSTRA_COMMENTS_TOOL,
   armyGeneral: ARMY_GENERAL_TOOL,
   projectPlan: PROJECT_PLAN_TOOL,
   warRoom: WAR_ROOM_TOOL,

@@ -22,9 +22,12 @@ export const stripAdvisorActionHistoryAnnotations = (text) =>
 
 // Also consume an unfinished historical fence so malformed old output cannot
 // become a reusable edit example after reload or a partial-generation retry.
+// A past ```carryout block (advisorCarryOut.js) went the same way: what it did
+// is on the board and in the threads now, and replayed it reads as a thing
+// still to do.
 export const redactHistoricalAdvisorActionBlocks = (text) =>
   typeof text === "string"
-    ? stripAdvisorActionHistoryAnnotations(text.replace(/```actions\b[\s\S]*?(?:```|$)/gi, ""))
+    ? stripAdvisorActionHistoryAnnotations(text.replace(/```(?:actions|carryout)\b[\s\S]*?(?:```|$)/gi, ""))
     : text;
 
 // The current queue, pending-draft inventory and stored review cards already

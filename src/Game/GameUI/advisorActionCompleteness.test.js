@@ -149,6 +149,7 @@ test("production checks missing proposals before finalizing and saving the one-t
   assert.match(middle, /checkAdvisorActionCompleteness\(/);
   assert.ok(middle.indexOf("completeAdvisorActionReply(") < middle.indexOf("reviewAdvisorActionProposals("));
   assert.match(middle, /if \(leftCampaign\(\)\) return;/);
-  assert.match(middle, /reviewAdvisorActionProposals\(actionsProposal, replyId,/);
+  // The actions block's proposals, with the carry-out block's orders after them (AI/advisorCarryOut.js).
+  assert.match(middle, /reviewAdvisorActionProposals\(reviewedOps, replyId,/);
   assert.match(middle, /actionsProblems/);
 });

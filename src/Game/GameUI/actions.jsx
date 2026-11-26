@@ -27,6 +27,7 @@ import { uiString } from "../../runtime/translator.js";
 import { useFailureReportButton } from "../../runtime/saveDebugLog.js";
 import { queuedActionIds, selectSavedSuggestions, suggestionsFellBack } from "./actionSuggestions.js";
 import { ProjectsBoard, ProjectsTabIcon } from "./projects.jsx";
+import { ADVISOR_DONE_EDGE, ADVISOR_DONE_TEXT, ADVISOR_DONE_TINT } from "./advisorDoneLook.js";
 import { isKnownToPlayer, isProjectOpen } from "../../runtime/projects.js";
 import {
     PANEL_HEIGHT_VAR,
@@ -204,10 +205,13 @@ const ActionItem = ({ action, onDelete, locked = false }) => {
         <div
         onMouseEnter={() => setHovered(true)}
         onMouseLeave={() => setHovered(false)}
+        // Submitted by the advisor on its own (AI/advisorCarryOut.js): the
+        // advisor's colour, and a line saying so; it is deleted like any other.
+        data-by-advisor={normalized.byAdvisor ? "" : undefined}
         style={{
             alignItems: "center",
-            backgroundColor: hovered ? "rgba(255,255,255,0.08)" : "rgba(255,255,255,0.05)",
-            border: "1px solid rgba(255,255,255,0.07)",
+            backgroundColor: normalized.byAdvisor ? ADVISOR_DONE_TINT : hovered ? "rgba(255,255,255,0.08)" : "rgba(255,255,255,0.05)",
+            border: `1px solid ${normalized.byAdvisor ? ADVISOR_DONE_EDGE : "rgba(255,255,255,0.07)"}`,
             borderRadius: "10px",
             color: "rgba(255,255,255,0.85)",
             display: "flex",
@@ -239,6 +243,9 @@ const ActionItem = ({ action, onDelete, locked = false }) => {
         >
         {normalized.kind} • {normalized.status}
         </div>
+        {normalized.byAdvisor && (
+            <div style={{ color: ADVISOR_DONE_TEXT, fontSize: "0.68rem", fontWeight: 600, marginTop: "0.15rem" }}>Submitted by your advisor</div>
+        )}
         </div>
         <button
         type="button"

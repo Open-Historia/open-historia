@@ -119,7 +119,8 @@ test("one shared three-person reply and three one-person replies apply the same 
 test("production paths use current native Action state and old-card Discuss avoids a fictional failure narrative", () => {
   const panel = readFileSync(new URL("./advisor.jsx", import.meta.url), "utf8");
   const group = readFileSync(new URL("./advisorGroupOrders.js", import.meta.url), "utf8");
-  assert.match(panel, /reviewAdvisorActionProposals\(actionsProposal, replyId,/);
+  // The actions block's proposals, with the carry-out block's orders after them (AI/advisorCarryOut.js).
+  assert.match(panel, /reviewAdvisorActionProposals\(reviewedOps, replyId,/);
   assert.match(panel, /currentActions: await readJson\(JSON_URLS\.actions, \{ force: true \}\)/);
   assert.match(group, /reviewAdvisorActionProposals\(parsed\.actionsProposal, replyId, currentActions\)/);
   assert.match(group, /reviewAdvisorActionProposals\(actionsProposal, replyId, currentActions\)/);

@@ -13,6 +13,7 @@ import { extractFencedJson, filterAdvisorDeployments, validateChartConfig } from
 import { buildMessageDrafts } from "./advisorDrafts.js";
 import { buildInstitutionDrafts } from "./advisorInstitutionDrafts.js";
 import { stripAdvisorActionHistoryAnnotations } from "../AI/advisorActionHistory.js";
+import { CARRY_OUT_FENCE } from "../AI/advisorCarryOut.js";
 
 // A ```chart fence that never closed (the reply ran out) is not matched by
 // extractFencedJson and would print its JSON into the bubble.
@@ -77,7 +78,11 @@ export const parseAdvisorReply = (rawText, { allowedUnitTypes = null, streaming 
   const { rest: afterDrafts, json: draftsRaw, reason: draftsReason } = extractFencedJson(afterActions, "senddraft", { streaming });
   const { rest: afterInstitutionDrafts, json: institutionDraftsRaw, reason: institutionDraftsReason } = extractFencedJson(afterDrafts, "institutiondraft", { streaming });
   const { rest: afterDeploy, json: deployRaw, reason: deployReason } = extractFencedJson(afterInstitutionDrafts, "deploy", { streaming });
-  const { rest, json: projectsRaw, truncated: projectsTruncated } = extractFencedJson(afterDeploy, "projects", { salvageTruncated: true, streaming });
+  const { rest: afterProjects, json: projectsRaw, truncated: projectsTruncated } = extractFencedJson(afterDeploy, "projects", { salvageTruncated: true, streaming });
+  // What the reply carries out for the player (AI/advisorCarryOut.js): read
+  // here so it never shows as raw JSON; done once, when the reply arrives
+  // (advisor.jsx askAdvisor), never on a render.
+  const { rest, json: carryOutRaw, reason: carryOutReason } = extractFencedJson(afterProjects, CARRY_OUT_FENCE, { streaming });
 
   const draftProblems = blockProblems(draftsRaw, draftsReason);
   const messageDrafts = Array.isArray(draftsRaw) ? buildMessageDrafts(draftsRaw, afterActions, draftProblems) : null;
@@ -98,6 +103,10 @@ export const parseAdvisorReply = (rawText, { allowedUnitTypes = null, streaming 
     deployments: deployments.length ? deployments : null,
     projectsProposal: Array.isArray(projectsRaw) ? projectsRaw : null,
     projectsTruncated,
+    // The block as written (any JSON value: readCarryOutBlock judges it), or
+    // null with none; and why a block that was there could not be read.
+    carryOut: carryOutRaw ?? null,
+    carryOutProblems: carryOutReason ? [`The carry-out block was ${carryOutReason}, so nothing in it was done.`] : [],
     draftProblems,
     institutionDraftProblems,
     deployProblems,

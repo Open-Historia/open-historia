@@ -41,6 +41,9 @@ import { attachLookupRound, attachCallMetrics, attachRequestOutcome, attachAttem
 import { JSON_URLS, loadRegionCatalog, readJson } from "../../runtime/assets.js";
 import { describePlayerGroupForPrompt, normalizeGroups } from "../../runtime/groups.js";
 import { isActiveFeatureEnabled } from "../../runtime/gameFeatures.js";
+import { TERMS_FORM } from "../../runtime/peaceTerms.js";
+import { buildAdvisorCarryOutDirective } from "./advisorCarryOut.js";
+import { advisorCanMakeStatements } from "./advisorPublicStatement.js";
 import { describePuppetBriefing, describeRole, livePuppetsFor, puppetBriefingFor } from "../../runtime/puppets.js";
 import { logDebugEvent } from "../../runtime/debugLog.js";
 import {
@@ -3345,8 +3348,14 @@ const chatPromptDemand = (template, { extra = [], exclude = [] } = {}) => prompt
 // of only through the separate "Get AI suggestions" flow. Appended at call
 // time rather than written into defaultPrompts.json's `advisor` text: it is
 // the contract advisor.jsx parses, and it lives beside the code that reads it.
-const buildAdvisorActionsDirective = (plannedActionsWithIds) => `[Action Planning]
-You can propose creating, editing, or removing Actions from this conversation. The player must explicitly click Proceed on each proposal before the existing Actions board accepts it. You CANNOT queue or execute Actions merely by replying. When the player asks for strategy, options, priorities or next steps, actively recommend one or two concrete Actions if there is a justified move; use a fenced actions block for proposals worth reviewing even before the player agrees, because Proceed is the explicit authorization gate. Do not force an Action into a purely factual answer, invent authorization, claim a proposal was queued, or re-propose something already declined. Distinguish proposed, queued and simulated outcomes; native receipts are authoritative.
+// `carryOut`: the reply may also carry out what the player told it to do
+// (advisorCarryOut.js), which this section must not contradict.
+// i18n-ignore: the advisor's briefing, never shown.
+const ACTIONS_BESIDE_CARRY_OUT = "A proposal in this block is never queued by your reply alone; what the player TELLS you to do is carried out instead, as [Carrying Out the Player's Tasks] says, and where this or any other section says to propose something for the player's review, that is for what you recommend unasked.";
+// i18n-ignore: the advisor's briefing, never shown.
+const ACTIONS_ONLY_PROPOSED = "You CANNOT queue or execute Actions merely by replying.";
+const buildAdvisorActionsDirective = (plannedActionsWithIds, { carryOut = false } = {}) => `[Action Planning]
+You can propose creating, editing, or removing Actions from this conversation. The player must explicitly click Proceed on each proposal before the existing Actions board accepts it. ${carryOut ? ACTIONS_BESIDE_CARRY_OUT : ACTIONS_ONLY_PROPOSED} When the player asks for strategy, options, priorities or next steps, actively recommend one or two concrete Actions if there is a justified move; use a fenced actions block for proposals worth reviewing even before the player agrees, because Proceed is the explicit authorization gate. Do not force an Action into a purely factual answer, invent authorization, claim a proposal was queued, or re-propose something already declined. Distinguish proposed, queued and simulated outcomes; native receipts are authoritative.
 
 To propose an Action, end your reply with a fenced \`\`\`actions block containing a JSON array (in ADDITION to your normal prose reply — always also say in plain text what you're proposing or changed; the array itself is stripped from what the player sees). Each entry:
 - Create: {"title":"...","text":"...","kind":"action"} — kind is "action" unless it's specifically a diplomatic outreach, then "chat".
@@ -3781,7 +3790,17 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
         describeWeatherForAdvisor({ world: worldData, player: gameData?.country || "", date: gameData?.gameDate || "" }),
         // (The seasons and the weather, which the map shows with no words:
         // advisorWeather.js.)
-        discussionOnly ? "" : buildAdvisorActionsDirective(variables.plannedActionsWithIds),
+        discussionOnly ? "" : buildAdvisorActionsDirective(variables.plannedActionsWithIds, { carryOut: !meetingMode }),
+        // What the player tells the advisor to do, done in the same reply
+        // (advisorCarryOut.js). One-to-one only: a meeting's replies are each
+        // a member's view, and each carries proposals for the player to review.
+        discussionOnly || meetingMode ? "" : buildAdvisorCarryOutDirective({
+            player: gameData?.country || "",
+            // Offered only once the game has public statements to make them
+            // through (advisorPublicStatement.js); never as Rostra posts.
+            statements: advisorCanMakeStatements(),
+            termsForm: TERMS_FORM,
+        }),
         discussionOnly || meetingMode ? "" : renderPendingAdvisorActionDrafts(
             pendingAdvisorActionDrafts(advisorData, actionData, recipient?.id || CHIEF_ADVISOR_THREAD)),
         discussionOnly ? "" : ADVISOR_MESSAGE_DRAFT_DIRECTIVE,
@@ -4221,7 +4240,10 @@ function compactConversationHistory(history) {
 // moved on since the last exchange (conversationCatchUp.js). The model reads it
 // ahead of what the player typed; it goes no further than this history.
 export async function sendMessage(userMessage, options) {
-    const { catchUp = "", threadId = "chief", recipient = null, ...opts } = options || {};
+    // `noLookups`: answer from the prompt alone, with no lookup rounds, so the
+    // call is exactly one request (the advisor's turn running the country,
+    // advisorAutopilot.js).
+    const { catchUp = "", threadId = "chief", recipient = null, noLookups = false, ...opts } = options || {};
     // The persisted contact, not an arbitrary UI profile, selects the prompt
     // audience. Resolve it before reading government context or calling AI.
     const storedRecipient = threadId === "chief" ? null : advisorRecipientForReply(
@@ -4238,7 +4260,7 @@ export async function sendMessage(userMessage, options) {
     // Filter only provider-bound minister/chief history; retain the saved transcript.
     const priorHistory = character ? state.history : sanitizeAdvisorModelHistory(state.history);
     const memoryContext = advisorMemoryContextEntry(state.memory);
-    const { systemPrompt, lookups } = await buildAdvisorSystemPrompt({ recipient: storedRecipient, currentQuestion: userMessage });
+    const { systemPrompt, lookups } = await buildAdvisorSystemPrompt({ recipient: storedRecipient, currentQuestion: userMessage, noLookups: noLookups === true });
     const asked = { role: "user", parts: [{ text: withCatchUp(userMessage, catchUp) }] };
     const history = compactConversationHistory([...priorHistory, asked]);
     if (state.conversation.isCurrent(conversation)) state.history = history;

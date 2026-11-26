@@ -96,6 +96,10 @@ export const approveAdvisorAction = async ({
   repeatOf,
   sharedGame = false,
   assertReady = () => {},
+  // The advisor carrying out the player's task (AI/advisorCarryOut.js): the
+  // same approval, made by the reply rather than the Proceed button, and the
+  // order marked as the advisor's.
+  byAdvisor = false,
 } = {}) => {
   const { message, proposal } = await readReviewedProposal({
     threadId, messageId, proposalId, readAdvisorMessages, sharedGame,
@@ -109,7 +113,7 @@ export const approveAdvisorAction = async ({
   let planned = null;
   await mutateActionsState((current) => {
     assertReady();
-    planned = planApprovedAdvisorAction(current, proposal, normalizeAction, { repeatOf });
+    planned = planApprovedAdvisorAction(current, proposal, normalizeAction, { repeatOf, byAdvisor });
     return planned.changed ? planned.next : null;
   });
   if (!planned) throw new Error("The Action mutation did not produce an accepted result.");

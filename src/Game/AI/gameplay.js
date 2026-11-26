@@ -250,6 +250,7 @@ import {
 } from "./gameplaySchemas.js";
 import { findUnitType, mayFieldUnitType, normalizeUnitTypes } from "../../runtime/unitTypes.js";
 import { placeRostraLines, readSkipPollResults, readSkipPosts, rostraRefreshRules, socialFeedPromptBlock, withSkipPosts } from "../../runtime/socialFeed.js";
+import { hasComments, readCommentsAnswer, rostraCommentsRules, withPostComments } from "../../runtime/rostraComments.js";
 import { knownPolityNames } from "../../runtime/countryInfoPanel.js";
 import { airOn, frontsOn, naviesOn, strategyNetOn, transportMediaOn, warPartsOffBlock } from "./frontsGate.js";
 import { placeStrikes } from "./frontTurn.js";
@@ -270,6 +271,7 @@ import { divideLand, readWarEndings, recordWarEndings, warsAwaitingOutcome } fro
 import { reshelveJumpAnswer } from "./jumpAnswerShelves.js";
 import { readPeaceVerdict, readTreatyLines, termsOfLetter } from "../../runtime/peaceTerms.js";
 import { PEACE_ANSWERS_FIELD, buildWarStatsBlock, describePeaceTalk, warsOf } from "./warStatsPrompt.js";
+import { advisorAutopilotOn, advisorReplyDirective, advisorReplyMessage, withAdvisorReply, withAdvisorReplyField } from "./advisorAutopilot.js";
 import { readWarRoomAnswer, warRoomRequest, warRoomStanding, warRoomVariables } from "./warRoomContext.js";
 import { bindFrontOrdersToEvents, decodeEventStrikes, describeDroppedFrontOrders, screenFrontOrders } from "./nativeFrontLedger.js";
 import { buildOwnerAliasMap, canonicalOwnerName, toCountryName } from "../../runtime/ownerNames.js";
@@ -279,7 +281,7 @@ import { marchStoryCapturers } from "./storyMarch.js";
 import { countryClaimWithdrawals } from "./claimsByCountry.js";
 import { describeUndeployedPost, isMilitaryPost, postWantsFormation } from "./militaryPosts.js";
 import { findUnitByRef, newestTwinByRef, readNameRef, stripKindTags } from "./nameRefs.js";
-import { divisionOf, markHandedParts, partOf } from "../../runtime/dividedRegions.js";
+import { divisionOf, landShares, markHandedParts, partOf } from "../../runtime/dividedRegions.js";
 import { areaRegionsFor, buildAreaIndex, findArea, readAreaName } from "./namedAreas.js";
 import { EVENT_PLACES_RULE, findEventPlace, findEventPlaces, placesAsWritten, readEventPlace } from "./eventPlaces.js";
 import { normalizeEventPlaces } from "../../runtime/eventPlaces.js";
@@ -651,6 +653,7 @@ import {
   setPendingJumpSegment,
   setPendingProjectsJump,
   takeParkedTurn,
+  TURN_RUNNING_NOTE,
 } from "./simulationStatus.js";
 
 const cloneValue = (value) => {
@@ -6532,6 +6535,25 @@ const resolveRegionTransfers = async (containers, world, {
     return catalog.filter((region) => ownerKeyOf(region.id) === key);
   };
 
+  // The regions a polity holds a part of while another holds them in the records (runtime/dividedRegions.js):
+  // ground it owns. They are land it holds and regions a hand-over from it may name, but never the regions
+  // themselves: an entry for one moves its part alone (markDividedParts, gameState.js handPartOver), the region's
+  // holder in the records keeping the rest.
+  const dividedLand = landShares(worldState, (regionId) => normalizeString(worldState?.groupAreas?.[regionId]) || normalizeString(controlOwners?.[regionId]));
+  const partsHeldBy = (ownerToken) => {
+    const key = canonicalOwnerKey(ownerToken);
+    if (!key || dividedLand.size === 0) return [];
+    const out = [];
+    for (const [regionId, parts] of dividedLand) {
+      const region = byId.get(regionId);
+      const part = region && ownerKeyOf(regionId) !== key ? parts.find((candidate) => canonicalOwnerKey(candidate.name) === key) : null;
+      if (part) out.push({ region, holder: part.name });
+    }
+    return out;
+  };
+  // Every region a polity holds land in: its own and those it holds a part of.
+  const regionsHeldBy = (ownerToken) => [...regionsOwnedBy(ownerToken), ...partsHeldBy(ownerToken).map(({ region }) => region)];
+
   const ownerNameOf = (regionId) => {
     if (ownershipMode === "sovereignty") {
       const sovereign = toCountryName(normalizeString(sovereigntyOwners[regionId]));
@@ -6579,7 +6601,7 @@ const resolveRegionTransfers = async (containers, world, {
         const namedKey = canonicalOwnerKey(name);
         const reading = readAreaName({
           tagged: Boolean(tagged),
-          named: { isArea: Boolean(area), isOwner: ownerIsKnown(name), holdsLand: regionsOwnedBy(name).length > 0 },
+          named: { isArea: Boolean(area), isOwner: ownerIsKnown(name), holdsLand: regionsHeldBy(name).length > 0 },
           loser: { given: Boolean(from), sameAsNamed: Boolean(from) && Boolean(namedKey) && namedKey === canonicalOwnerKey(from) },
         });
         if (reading === "area") {
@@ -6602,7 +6624,7 @@ const resolveRegionTransfers = async (containers, world, {
   // area whoever holds it: every region of it, as its own entry. Only for a
   // name that is no polity with land: a claim on "Ukraine" is not a claim on
   // each of its regions.
-  const areaRegionIds = (written) => (namesARegion(written) || regionsOwnedBy(written).length > 0
+  const areaRegionIds = (written) => (namesARegion(written) || regionsHeldBy(written).length > 0
     ? []
     : normalizeArray(areaNamed(written)?.regions).map((region) => region.id));
 
@@ -6751,18 +6773,22 @@ const resolveRegionTransfers = async (containers, world, {
     return "";
   };
 
+  // A whole country is every region it holds, and its part of every region it
+  // holds a part of: that part alone (territoryTransferScope.js, markDividedParts).
   const expandWholeCountry = (transfer) => expandWholeCountryTransfer(transfer, {
     catalog,
     resolveOwnerName,
     canonicalOwnerKey,
     ownerKeyOf,
+    partsOf: partsHeldBy,
   });
 
   // The regions a transfer can legitimately mean: the losing side's when the
-  // model named one, else everything the recipient does not already hold.
+  // model named one (its parts of others' regions among them, each its part
+  // alone), else everything the recipient does not already hold.
   const transferPool = (transfer) => {
     const fromKey = canonicalOwnerKey(transfer?.fromCode);
-    if (fromKey) return regionsOwnedBy(transfer.fromCode);
+    if (fromKey) return regionsHeldBy(transfer.fromCode);
     const toKey = canonicalOwnerKey(transfer?.toCode);
     return catalog.filter((region) => ownerKeyOf(region.id) !== toKey);
   };
@@ -6787,7 +6813,7 @@ const resolveRegionTransfers = async (containers, world, {
       const owned = aliasedIds.filter((region) => ownerKeyOf(region.id) === fromKey);
       if (owned.length === 1) return owned[0].id;
     }
-    const ownedCandidates = fromKey ? regionsOwnedBy(transfer?.fromCode) : [];
+    const ownedCandidates = fromKey ? regionsHeldBy(transfer?.fromCode) : [];
 
     for (const candidate of [transfer?.regionId, transfer?.regionName]) {
       const query = regionKey(candidate);
@@ -7003,7 +7029,7 @@ const resolveRegionTransfers = async (containers, world, {
           label: areaRef.label,
           fromCode: normalizeString(transfer?.fromCode),
           path,
-          candidates: fromKey ? regionsOwnedBy(transfer?.fromCode) : [],
+          candidates: fromKey ? regionsHeldBy(transfer?.fromCode) : [],
           reason: "the losing side holds no region of the country or territory that was named",
           transferIndex,
         });
@@ -7032,7 +7058,7 @@ const resolveRegionTransfers = async (containers, world, {
           label: sourceToken,
           fromCode: normalizeString(transfer?.fromCode),
           path,
-          candidates: regionsOwnedBy(sourceToken),
+          candidates: regionsHeldBy(sourceToken),
           reason: "wholeCountry scope could not be expanded from the losing polity",
           transferIndex,
           wholeCountry: true,
@@ -7071,7 +7097,7 @@ const resolveRegionTransfers = async (containers, world, {
           label: normalizeString(transfer?.regionName) || normalizeString(transfer?.regionId),
           fromCode: normalizeString(transfer?.fromCode),
           path,
-          candidates: regionsOwnedBy(transfer?.fromCode),
+          candidates: regionsHeldBy(transfer?.fromCode),
           reason: `implicit whole-country expansion would move ${expanded.length} regions; use wholeCountry:true or an exact region`,
         });
         continue;
@@ -7086,7 +7112,7 @@ const resolveRegionTransfers = async (containers, world, {
         label: normalizeString(transfer?.regionName) || normalizeString(transfer?.regionId),
         fromCode: normalizeString(transfer?.fromCode),
         path,
-        candidates: canonicalOwnerKey(transfer?.fromCode) ? regionsOwnedBy(transfer?.fromCode) : [],
+        candidates: canonicalOwnerKey(transfer?.fromCode) ? regionsHeldBy(transfer?.fromCode) : [],
         transferIndex,
         unmatched: true,
       });
@@ -8788,6 +8814,65 @@ export const sendAdvisorDraftedMessage = async ({ countryName, text }) => {
   } finally {
     endSimulation();
   }
+};
+
+// A letter the advisor sends in the player's name while carrying out a task
+// (advisorCarryOut.js): the player's line, marked as the advisor's, put in the
+// thread with exactly those governments (one name is a private thread, several
+// a joint one) through the same fold every note the game writes goes through.
+// No reply is asked for here: the governments answer it the way they answer any
+// line the player left them, in their own turn (the quiet-moment notes, a
+// reaction, the next time skip), so a letter to nine powers costs no request.
+// Names, as the game knows them; one it cannot place is refused with its name.
+// Resolves { chatId, to } with the names as the thread has them.
+export const postAdvisorLetter = async ({ countryNames = [], text = "" } = {}) => {
+  const trimmedText = normalizeString(text);
+  if (!trimmedText) throw new Error("There's no message text to send.");
+  if (isSimulationBusy()) throw new Error(TURN_RUNNING_NOTE);
+  const bundle = await readGameStateBundle({ force: true });
+  const playerName = normalizeString(bundle.game?.country);
+  if (!playerName) throw new Error("No active game to send a message in.");
+  const names = normalizeArray(countryNames).map(normalizeString).filter(Boolean);
+  if (!names.length) throw new Error("The letter names no government to send it to.");
+  const recipients = [];
+  for (const name of names) {
+    const [found] = await resolveInvitees([name], bundle.world);
+    if (!found) throw new Error(`Could not identify "${name}" among the known polities.`);
+    if (regionKey(found.name) === regionKey(playerName)) continue;
+    if (!recipients.some((entry) => regionKey(entry.name) === regionKey(found.name))) recipients.push(found);
+  }
+  if (!recipients.length) throw new Error("Can't send a diplomatic message to your own polity.");
+  const key = chatParticipantKey(recipients);
+  const existing = normalizeChats(bundle.chats).find((chat) =>
+    chat.status !== "closed" && !isLifecycleNegotiationChat(chat) && chatParticipantKey(chat.countries) === key);
+  const built = normalizeChatEntry({
+    countries: recipients,
+    messages: [{
+      id: mintDemandId("msg"),
+      role: "user",
+      speaker: playerName,
+      text: trimmedText,
+      time: normalizeString(bundle.game?.gameDate),
+      byAdvisor: true,
+    }],
+    source: "advisor",
+    status: "open",
+    title: existing?.title || `Chat with ${recipients.map((entry) => entry.name).join(", ")}`,
+  });
+  if (!built) throw new Error("Could not build the message.");
+  let chatId = "";
+  await mutateChatsState((latest) => {
+    if (isSimulationBusy()) return null;
+    const nextChats = foldGeneratedChatsIntoStorage(latest, [built], {});
+    chatId = normalizeString(nextChats.find((chat) => chat.status !== "closed"
+      && !isLifecycleNegotiationChat(chat) && chatParticipantKey(chat.countries) === key)?.id);
+    return nextChats;
+  });
+  if (!chatId) throw new Error(TURN_RUNNING_NOTE);
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("oh:diplomacy-chats-updated", { detail: { source: "advisor", chatId } }));
+  }
+  return { chatId, to: recipients.map((entry) => entry.name), messageId: built.messages[0]?.id || "" };
 };
 
 // Whether a point is at sea on this game's map, for the patrols that drift
@@ -12982,6 +13067,69 @@ export const generateRostraPosts = async ({ signal } = {}) => {
     kept = posts.length;
     return posts.length ? { ...latest, socialFeed: withSkipPosts(latest.socialFeed, posts) } : null;
   });
+  return { kept };
+};
+
+// ---- Rostra's comments under a post ---------------------------------------------
+// The first time a post's comments are opened (GameUI/rostraComments.jsx): ONE
+// request, made because the player opened them, for the comments plausible
+// accounts write under that post (runtime/rostraComments.js
+// rostraCommentsRules). Out of turn, so it waits for the simulation to go idle
+// before reading the world, and again before writing. The comments are kept on
+// the post in the world's feed, in the save's own queue; a post that already
+// has comments is never asked about again. Answers how many are on the post;
+// throws when nothing could be kept, so the caller can offer to try again.
+export const generateRostraComments = async ({ postId, signal } = {}) => {
+  if (!isActiveFeatureEnabled("socialMedia")) throw new Error("This game has no social media.");
+  const id = normalizeString(postId);
+  const campaign = activeCampaignId();
+  await waitForSimulationIdle({ signal });
+  const bundle = await readGameStateBundle({ force: true });
+  const world = normalizeWorldState(bundle.world);
+  const feed = normalizeArray(world.socialFeed);
+  const post = feed.find((entry) => entry?.id === id);
+  if (!post) throw new Error("That post is no longer there.");
+  if (hasComments(post)) return { kept: post.comments.length };
+  const quoted = post.quote ? feed.find((entry) => entry?.id === post.quote) ?? null : null;
+  const knownNames = knownPolityNames(world);
+  const read = (answer) => readCommentsAnswer(answer, { knownNames, post });
+  const variables = await buildTemplateVariables(bundle, { taskKey: "rostraComments" });
+  const { payload } = await runJsonTask("rostraComments", {
+    signal,
+    userMessage: "Write the comments under this post.",
+    variables: {
+      ...variables,
+      rostraCommentsPost: rostraCommentsRules({
+        post,
+        quoted,
+        players: humanCountriesOf(bundle.game).map((country) => toCountryName(country) || country),
+        date: normalizeString(bundle.game?.gameDate),
+      }),
+      rostraCommentsLanguage: readingLanguageName(normalizeString(bundle.world?.language || bundle.game?.language)),
+    },
+    // One usable comment is an answer; none is a failed request.
+    validatePayload: (candidate) => (read(candidate).length
+      ? ""
+      : "comments must hold at least one comment by a person, with an author and a text."),
+  });
+  const comments = read(payload);
+  // A time skip that began while the model was writing owns the world until
+  // it lands: the comments wait for it rather than being thrown away.
+  await waitForSimulationIdle({ signal });
+  let kept = 0;
+  await mutateWorldState((latest) => {
+    if (isSimulationBusy() || leftCampaign(campaign)) return null;
+    const there = normalizeArray(latest.socialFeed).find((entry) => entry?.id === id);
+    if (hasComments(there)) {
+      kept = there.comments.length;
+      return null;
+    }
+    const made = withPostComments(latest.socialFeed, id, comments);
+    if (!made) return null;
+    kept = made.kept;
+    return { ...latest, socialFeed: made.feed };
+  });
+  if (!kept) throw new Error("The comments could not be saved.");
   return { kept };
 };
 
@@ -20353,13 +20501,18 @@ export const processPendingEventOutreach = async ({ debug = false } = {}) => {
       eventDiplomaticReactionContext: eventReactionPromptText(event, bundle.game?.country),
     };
 
+    // The player's advisor answers the reaction in this same request while
+    // "Advisor runs my country" is on (advisorAutopilot.js).
+    const advisorAnswers = advisorAutopilotOn(bundle.game) && humanCountriesOf(bundle.game).length <= 1;
     let payload;
     try {
       ({ payload } = await runJsonTask("idleDiplomacy", {
         lookups: reactionLookups,
+        toolTransform: (tool) => withAdvisorReplyField(tool, advisorAnswers),
         userMessage:
           "Evaluate the supplied canonical event once. Decide whether one AI-controlled polity or a genuinely joint small group would naturally send the player a diplomatic note about it right now, or whether silence is the natural outcome. Return unitOps as an empty array and no sighting."
           + `\n\n${noteVoiceText(normalizeString(bundle.game?.country))}`
+          + (advisorAnswers ? `\n\n${advisorReplyDirective(normalizeString(bundle.game?.country))}` : "")
           + conversationContext
           + (politicalDecisionContext ? `\n\n${politicalDecisionContext}` : "")
           + "\n\nReturn JSON only.",
@@ -20446,12 +20599,17 @@ export const processPendingEventOutreach = async ({ debug = false } = {}) => {
       return debug ? { processed: 0, reason: "simulation-started-during-generation", retryAfterMs: 5000 } : null;
     }
 
-    const built = await buildGeneratedChat(
+    const built = withAdvisorReply(await buildGeneratedChat(
       { ...payload.chat, source: "event-reaction" },
       event.id,
       latestWorld,
       { fallbackTitle: event.title, playerName: bundle.game?.country },
-    );
+    ), advisorReplyMessage({
+      payload,
+      player: normalizeString(bundle.game?.country),
+      on: advisorAnswers && advisorAutopilotOn(await readGameData({ force: true }).catch(() => null)),
+      id: mintDemandId("msg"),
+    }));
 
     if (!built) {
       await removeQueueEntry({ reactionResult: "silent" });
@@ -21493,11 +21651,17 @@ export const maybeSendIdleDiplomacy = async () => {
       + " were new. If nothing there warrants a reply and no polity has a fresh reason to"
       + " write, return {\"chat\": null}.",
     ].join("\n");
+    // While "Advisor runs my country" is on, the player's advisor answers the
+    // note in this same request (advisorAutopilot.js): no request of its own.
+    // A shared game's seats each speak for themselves.
+    const advisorAnswers = advisorAutopilotOn(bundle.game) && humanCountriesOf(bundle.game).length <= 1;
     const { payload } = await runJsonTask("idleDiplomacy", {
       lookups: pulseLookups,
       requestKind: BACKGROUND_REQUEST,
+      toolTransform: (tool) => withAdvisorReplyField(tool, advisorAnswers),
       userMessage: "A quiet moment between rounds. Decide whether any single polity would send the player a short diplomatic note right now, and whether any forces would visibly move."
         + `\n\n${noteVoiceText(bundle.game.country)}`
+        + (advisorAnswers ? `\n\n${advisorReplyDirective(bundle.game.country)}` : "")
         + conversationContext
         + (institutionRoutingContext ? `\n\n${institutionRoutingContext}` : "")
         + (politicalDecisionContext ? `\n\n${politicalDecisionContext}` : "")
@@ -21581,10 +21745,17 @@ export const maybeSendIdleDiplomacy = async () => {
     // predates our write, so drop the note rather than race the save. A note
     // from a campaign the player has left is dropped the same way.
     if (isSimulationBusy() || leftCampaign(campaign)) return null;
-    const built = await buildGeneratedChat({ ...payload.chat, source: "outreach" }, "", bundle.world, {
+    const note = await buildGeneratedChat({ ...payload.chat, source: "outreach" }, "", bundle.world, {
       playerName: bundle.game.country,
     });
-    if (!built) return null;
+    if (!note) return null;
+    // The advisor's answer follows the note, while the switch is still on.
+    const built = withAdvisorReply(note, advisorReplyMessage({
+      payload,
+      player: bundle.game.country,
+      on: advisorAnswers && advisorAutopilotOn(await readGameData({ force: true }).catch(() => null)),
+      id: mintDemandId("msg"),
+    }));
     const requestedInstitutionId = normalizeString(payload.chatInstitutionId);
     const opening = built.messages?.[0] || null;
     const institutionRoute = requestedInstitutionId

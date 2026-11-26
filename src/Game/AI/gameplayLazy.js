@@ -99,6 +99,9 @@ export const declineInteractiveOffer = hostOnly(async (...args) => (await gamepl
 // to arms answered, or terms put to an enemy. A guest's goes to the host as a
 // request (GameUI/warAndPeace.jsx).
 export const answerDiplomacy = hostOnly(async (...args) => (await gameplay()).answerDiplomacy(...args));
+// A letter the advisor sends in the player's name while carrying out a task
+// (advisorCarryOut.js), with no reply asked for.
+export const postAdvisorLetter = hostOnly(async (...args) => (await gameplay()).postAdvisorLetter(...args));
 // What a leader's chat reply decided of peace with the player, carried out
 // (AI/warAndPeace.js answerPeaceProposal). In a shared game the host's table
 // turn reads it from its own answer instead.
@@ -163,6 +166,9 @@ export const generateCountryStats = async (...args) => (await gameplay()).genera
 // Rostra's empty feed: one request for its first posts, written into the
 // feed (gameplay.js generateRostraPosts).
 export const generateRostraPosts = async (...args) => (await gameplay()).generateRostraPosts(...args);
+// Rostra's comments: one request for the comments under a post, the first time
+// they are opened, written onto the post (gameplay.js generateRostraComments).
+export const generateRostraComments = async (...args) => (await gameplay()).generateRostraComments(...args);
 // The Projects tab's "Plan it": one request for a project's plan (gameplay.js planProject).
 // It writes nothing: the player starts the plan, through the board's own door,
 // so a page playing a shared game plans its own projects like any other.

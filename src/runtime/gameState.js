@@ -625,6 +625,10 @@ export const normalizeActionEntry = (entry, index = 0) => {
     // The polity whose order this is, in a shared game (runtime/humanPolities.js).
     // Single player's orders name none: they are the player's.
     ...(normalizeOptionalString(entry.ownerCode) ? { ownerCode: normalizeOptionalString(entry.ownerCode) } : {}),
+    // Submitted by the player's advisor on its own (AI/advisorCarryOut.js), not
+    // approved by the player: shown in the advisor's colour wherever orders are
+    // listed. The player may still edit or remove it.
+    ...(entry.byAdvisor === true ? { byAdvisor: true } : {}),
   };
 };
 
@@ -809,6 +813,9 @@ const normalizeChatMessage = (message, index = 0) => {
     ...(eventId ? { eventId } : {}),
     ...(catchUp ? { catchUp, ...(catchUpLabel ? { catchUpLabel } : {}) } : {}),
     ...(fromDraft ? { fromDraft } : {}),
+    // The player's line their advisor wrote for them (AI/advisorAutopilot.js,
+    // AI/advisorCarryOut.js): shown in the advisor's colour.
+    ...(message.byAdvisor === true ? { byAdvisor: true } : {}),
   };
 };
 
