@@ -109,6 +109,29 @@ export const worldForces = async ({ world = {}, game = {}, campaignId = "", load
   return beginForces({ world, atlas: setting.atlas, cities: setting.cities, holderOf: setting.holderOf, weightOf: setting.weightOf, mixOf: setting.mixOf, era: setting.era });
 };
 
+// Who holds a place as the engine paints it, (lng, lat) => holder ("" off the map), for those that ask of a place
+// rather than of a region (the chart fortified lines are held to: frontApply.js warRoomChartFor). null where no
+// ground has been taken inside a region, or the map cannot be read: then a region's holder in the records is all
+// there is to go by.
+export const forcesGroundAt = async ({ world = {}, game = {}, campaignId = "", loadRegions = null } = {}) => {
+  const claims = world?.forces?.claims;
+  if (!claims || typeof claims !== "object" || Object.keys(claims).length === 0) return null;
+  const setting = await settingOf({ world, game, campaignId, loadRegions });
+  if (!setting) return null;
+  const { ground, atlas } = readGround({
+    atlas: setting.atlas,
+    forces: world.forces,
+    controllerOf: setting.readers.controllerOf,
+    sovereignOf: setting.readers.sovereignOf,
+    groupOf: (id) => clean(setting.readers.groupAreas?.[id]),
+    isGroup: setting.readers.isGroup,
+  });
+  return (lng, lat) => {
+    const region = atlas.regionAt(Number(lng), Number(lat));
+    return region >= 0 ? clean(ground.holderAt(Number(lng), Number(lat), region)) : "";
+  };
+};
+
 const pauseFor = (signal) => async () => {
   await new Promise((resolve) => setTimeout(resolve, 0));
   if (signal?.aborted) throw (signal.reason instanceof Error ? signal.reason : new DOMException("Timeline jump cancelled.", "AbortError"));

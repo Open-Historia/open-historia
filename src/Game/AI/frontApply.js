@@ -873,7 +873,15 @@ export const warRoomChartFor = async ({ world = {}, game = {}, campaignId = "", 
       locators.set(grid, locate);
     }
     const readers = frontWorldReaders(world, { baseOwners: front.baseOwners, groups: isActiveFeatureEnabled("groups") });
-    return chartOf({ grid, controllerOf: readers.controllerOf, groupOf: (id) => clean(readers.groupAreas?.[id]), locate });
+    // The ground troops took inside regions, to the kilometre, where they took any (forcesApply.js imports this file).
+    let groundAt = null;
+    try {
+      const { forcesGroundAt } = await import("./forcesApply.js");
+      groundAt = await forcesGroundAt({ world, game, campaignId, loadRegions });
+    } catch (error) {
+      console.warn("[fronts] the ground taken inside regions could not be read; the regions' holders are gone by.", error);
+    }
+    return chartOf({ grid, controllerOf: readers.controllerOf, groupOf: (id) => clean(readers.groupAreas?.[id]), locate, groundAt });
   } catch (error) {
     console.warn("[fronts] the war room could not read the map for its fortified lines and fleets; they wait until it can.", error);
     return null;
