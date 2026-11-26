@@ -4702,7 +4702,7 @@ export const getGameplayToolForCustomStatSheet = (taskKey, rows, { custom = fals
       const metric = NATIONAL_NATIVE_METRICS[key];
       return [key, { type: "number", minimum: metric.minimum, maximum: metric.maximum, description: metric.label ?? key }];
     }));
-    field("nativeReadings", nativeProperties, assessment.requiredNativeReadingKeys ?? [], "Authorized native metrics. Required missing applicable macro readings are estimates; optional readings require support. Do not invent zero.");
+    field("nativeReadings", nativeProperties, assessment.requiredNativeReadingKeys ?? [], "Authorized native metrics. Required missing applicable scenario-bound readings are estimates; optional readings require support. Do not invent zero.");
     return {
       ...tool,
       description: "Submit the authorized scenario Stats assessment patch. Preserve every omitted canonical reading.",

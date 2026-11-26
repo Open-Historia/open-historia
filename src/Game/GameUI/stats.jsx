@@ -57,6 +57,8 @@ import { inSharedGame, sharedGameRole, sharedRequestsHeld, subscribeSharedGameRo
 import { logSettingChange } from "../../runtime/debugLog.js";
 import { STATS_REFRESH_BATCH_MOST, STATS_REFRESH_MONTH_CHOICES, deviceStorage, readStatsRefreshMonths, writeStatsRefreshMonths } from "../AI/statsRefresh.js";
 import { validateGameplayPayload } from "../AI/gameplaySchemas.js";
+import { planBoundNativeBaselineRepair } from "../AI/customStatsAssessment.js";
+import { hostingSharedGame } from "../../runtime/humanPolities.js";
 import {
     appendCountryStatHistorySample,
     buildCountryStatHistorySample,
@@ -2097,6 +2099,14 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
         // The AI's partial stat changes, kept aside so they can be layered over
         // whichever full sheet we end up with (cached or freshly generated).
         let aiOverride = null;
+        let needsBoundRepair = false;
+        const boundRepairNeeded = (sheet, world) => Boolean(generate && sheet && world && statSheetDefinition.custom
+            && !sharedGame && !inSharedGame() && !hostingSharedGame()
+            && sheet.territorialScope !== "nonterritorial"
+            && planBoundNativeBaselineRepair({ previous: sheet, definition: statSheetDefinition,
+                fundingMode: projectFundingMode(world), requireBoundNativeReadings: true })
+            && !isPolityLandless(world, code));
+        let assessmentWorld = null;
         if (!force) {
             // The persisted, AI-maintained sheet in world state wins and SURVIVES date
             // changes — it changes only when the AI changes it (polityChanges.stats).
@@ -2104,12 +2114,14 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
             // already has the live canonical snapshot in memory.
             try {
                 const world = worldSnapshotRef.current || await readWorldStateView({ force: false });
+                assessmentWorld = world;
                 const persisted = world?.countryStats?.[code];
+                needsBoundRepair = boundRepairNeeded(persisted, world);
                 const persistedIsValid = persisted && isDisplayableStatSheet(persisted, statSheetDefinition);
                 const persistedNeedsCapAudit = !statSheetDefinition.custom && persistedIsValid && needsLegacyComponentCapAudit(persisted);
                 const persistedNeedsCoverageCheck = !statSheetDefinition.custom && persistedIsValid &&
                     needsStartStatsCoverageVerification(persisted, player);
-                const persistedNeedsNativeAudit = persistedNeedsCapAudit || persistedNeedsCoverageCheck;
+                const persistedNeedsNativeAudit = persistedNeedsCapAudit || persistedNeedsCoverageCheck || needsBoundRepair;
                 if (persistedIsValid && !persistedNeedsNativeAudit) {
                     rememberSheet(cacheKey, { date: player.date, sheet: persisted });
                     setState({ status: "ready", sheet: persisted, error: "" });
@@ -2124,7 +2136,8 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
             // Device-cache fallback — no longer date-gated, so it persists across dates.
             const cached = memoryCache.get(cacheKey) ?? readStoredSheets()[cacheKey];
             if (
-                cached &&
+                cached && !needsBoundRepair &&
+                !boundRepairNeeded(cached.sheet, assessmentWorld) &&
                 isDisplayableStatSheet(cached.sheet, statSheetDefinition) &&
                 (statSheetDefinition.custom || !needsLegacyComponentCapAudit(cached.sheet)) &&
                 (statSheetDefinition.custom || !needsStartStatsCoverageVerification(cached.sheet, player))
@@ -2173,6 +2186,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                 const pending = await pendingCountryStatSheet(code).catch(() => null);
                 if (statsLoadRef.current.sequence !== sequence || controller.signal.aborted) return;
                 const pendingUsable = pending &&
+                    !boundRepairNeeded(pending, assessmentWorld || worldSnapshotRef.current) &&
                     isDisplayableStatSheet(pending, statSheetDefinition) &&
                     (statSheetDefinition.custom || (!needsLegacyComponentCapAudit(pending) &&
                         !needsStartStatsCoverageVerification(pending, player)));

@@ -51,7 +51,7 @@ import { MILITARY_BATCH_MOST, hasMilitaryFigures, militaryRatingRequest, militar
 import { peopleFor } from "../../runtime/militaryPower.js";
 import { populationFigureOf } from "../../runtime/populationFigure.js";
 import { buildCustomStatInfluenceContext } from "./customStatInfluence.js";
-import { buildCustomStatsAssessment, customNativeAssessmentContinuity, describeCustomStatsAssessment, describeCustomMetricEvidence, readCustomStatsAssessment, decodeFixedCompositionTransport, decodeTaskFixedCompositions } from "./customStatsAssessment.js";
+import { buildCustomStatsAssessment, planBoundNativeBaselineRepair, customNativeAssessmentContinuity, describeCustomStatsAssessment, describeCustomMetricEvidence, readCustomStatsAssessment, decodeFixedCompositionTransport, decodeTaskFixedCompositions } from "./customStatsAssessment.js";
 import { applySharedStatSheetToWorld, completeSharedStatSheetOf, readSharedStatSheet } from "./sharedStatSheetAuthority.js";
 import { sharedStatSheetClaim, sharedStatSheetEvidenceDigest } from "../../runtime/sharedStatSheetClaim.js";
 import { projectForViewer } from "../../multiplayer/host/projection.js";
@@ -15222,17 +15222,21 @@ const generateScenarioCustomStatSheet = async ({
   const requiredKeys = statSheetKeys(definition);
 
   const evidence = customStatEvidenceOf({ bundle, world: worldAtStart, statCode, previous, currentDate });
-  const decision = customStatRefreshDecision({
+  const assessmentInputs = { previous, definition, fundingMode: projectFundingMode(worldAtStart), growthRules: worldAtStart.customStatGrowthRules, compositionRegistry:compositionCategoryRegistry(worldAtStart?.countryStats,flattenStatSheetRows(definition)),
+    requireBoundNativeReadings: Boolean(statCode) && !commit && !inSharedGame() && !hostingSharedGame()
+      && previous?.territorialScope !== "nonterritorial" && !isPolityLandless(worldAtStart, statCode),
+  };
+  // Repair missing creator-bound native readings before reassessing established
+  // figures. Do not consume pending evidence or broaden an ordinary repair.
+  const baselineRepair = !forceReassess ? planBoundNativeBaselineRepair(assessmentInputs) : null;
+  const decision = baselineRepair ? { regenerate: true, reason: "incomplete-baseline" } : customStatRefreshDecision({
     previousValues,
     requiredKeys,
     prior: previous?.continuity,
     current: evidence,
     hardAudit: forceReassess,
   });
-  const assessment = buildCustomStatsAssessment({ previous, definition, decision, fundingMode: projectFundingMode(worldAtStart), growthRules: worldAtStart.customStatGrowthRules, compositionRegistry:compositionCategoryRegistry(worldAtStart?.countryStats,flattenStatSheetRows(definition)),
-    requireBoundMacroReadings: Boolean(statCode) && !commit && !inSharedGame() && !hostingSharedGame()
-      && previous?.territorialScope !== "nonterritorial" && !isPolityLandless(worldAtStart, statCode),
-  });
+  const assessment = baselineRepair || buildCustomStatsAssessment({ ...assessmentInputs, decision });
   const includesNewEvidence = decision.regenerate && (Object.keys(previousValues).length || Object.keys(assessment.previousBackend).length);
   const shown = includesNewEvidence ? selectFreshCustomStatEvidence(evidence.freshEvents) : [];
   const continuity = {

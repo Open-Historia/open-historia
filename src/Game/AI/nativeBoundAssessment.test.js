@@ -96,11 +96,11 @@ test("G5D: explicitly bound native indices extend a compatible index contract wi
   assert.equal(plan(full,d).nativeReadingKeys.includes("foodAutonomy"),false);
 });
 
-test("explicit living-polity macro baseline requires missing bound readings even after a prior omission",()=>{
+test("explicit living-polity baseline requires missing bound readings even after a prior omission",()=>{
  const d=def(row("annualPopulationGrowth","percentage"),row("gdpGrowthMonthly","percentage"),row("unemployment","percentage"),row("inflation","percentage"),row("foodAutonomy","index"));
  const previous=mergeCountryStatPatch(prior(),{}, {continuity:{customNativeAssessmentKeys:["annualPopulationGrowth","gdpGrowth","unemployment","inflation","foodAutonomy"]}});
- const p=buildCustomStatsAssessment({previous,definition:d,decision:{reason:"unchanged-canonical-evidence"},requireBoundMacroReadings:true});
- assert.deepEqual(p.requiredNativeReadingKeys,["annualPopulationGrowth","gdpGrowth","unemployment","inflation"]);
+ const p=buildCustomStatsAssessment({previous,definition:d,decision:{reason:"unchanged-canonical-evidence"},requireBoundNativeReadings:true});
+ assert.deepEqual(p.requiredNativeReadingKeys,["annualPopulationGrowth","gdpGrowth","unemployment","inflation","foodAutonomy"]);
  assert.deepEqual(p.nativeReadingKeys,p.requiredNativeReadingKeys);
  assert.equal(p.needsStats,true);
  const tool=getGameplayToolForCustomStatSheet("countryStatSheet",flattenStatSheetRows(d),{custom:true,assessment:p});
@@ -108,14 +108,14 @@ test("explicit living-polity macro baseline requires missing bound readings even
  assert.deepEqual(tool.schema.properties.nativeReadings.required,p.requiredNativeReadingKeys);
  assert.match(read({},p,d).error,/missing required field/);
  assert.match(read({nativeReadings:{annualPopulationGrowth:0,gdpGrowth:-2,unemployment:8}},p,d).error,/inflation/);
- const next=apply({nativeReadings:{annualPopulationGrowth:0,gdpGrowth:-2,unemployment:8,inflation:4}},previous,p,d);
+ const next=apply({nativeReadings:{annualPopulationGrowth:0,gdpGrowth:-2,unemployment:8,inflation:4,foodAutonomy:62}},previous,p,d);
  assert.equal(next.population.annualGrowthRate,0);
  assert.equal(next.economy.gdpGrowth,-2);
  assert.equal(next.economy.unemployment,8);
  assert.equal(next.economy.inflation,4);
- assert.equal(next.indices?.foodAutonomy,undefined);
- assert.equal(buildCustomStatsAssessment({previous:next,definition:d,decision:{reason:"unchanged-canonical-evidence"},requireBoundMacroReadings:true}).needsStats,false);
- const first=buildCustomStatsAssessment({previous:null,definition:d,requireBoundMacroReadings:true});
+ assert.equal(next.indices?.foodAutonomy,62);
+ assert.equal(buildCustomStatsAssessment({previous:next,definition:d,decision:{reason:"unchanged-canonical-evidence"},requireBoundNativeReadings:true}).needsStats,false);
+ const first=buildCustomStatsAssessment({previous:null,definition:d,requireBoundNativeReadings:true});
  assert.deepEqual(first.requiredNativeReadingKeys,p.requiredNativeReadingKeys);
  assert.match(read({backend:{population:285000,gdp:3400000000}},first,d).error,/missing required field/);
 });

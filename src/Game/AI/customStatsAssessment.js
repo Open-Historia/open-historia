@@ -7,10 +7,12 @@ import { initialStatsBackendCalibrationError } from "../../runtime/statsBackendC
 import { readStatMetricEvidence } from "../../runtime/statAssessmentReceipts.js";
 
 const record = value => value && typeof value === "object" && !Array.isArray(value);
-// A living territorial polity with an applicable backend needs estimates for
-// explicitly authored macroeconomic cards. Other optional metrics may remain
-// genuinely unknown, and derived presentation aliases never gain authority.
-const BASELINE_MACRO_KEYS = new Set(["annualPopulationGrowth","gdpGrowth","inflation","unemployment"]);
+// An explicitly bound, applicable assessment-owned reading is part of a
+// living territorial polity's baseline. Nonmonetary worlds need no invented
+// monetary readings, and projections and separately owned metrics never gain
+// assessment authority. Unbound optional metrics remain optional.
+const requiresBoundBaseline = (key, metric, needsGdp) =>
+  metric.kind === "index" || key === "annualPopulationGrowth" || needsGdp;
 
 // Decode a lossless provider representation only at the AI boundary.
 // A fixed category map must contain exactly the authored IDs and valid
@@ -45,7 +47,7 @@ export function decodeTaskFixedCompositions(taskKey,payload,definition){
 
 // Native readiness and evidence-based reassessment are separate permissions.
 // A missing baseline must never authorize rerolling already accepted values.
-export const buildCustomStatsAssessment = ({ previous, definition, decision, fundingMode = "gdp-proxy", growthRules = [], compositionRegistry = {}, requireBoundMacroReadings = false } = {}) => {
+export const buildCustomStatsAssessment = ({ previous, definition, decision, fundingMode = "gdp-proxy", growthRules = [], compositionRegistry = {}, requireBoundNativeReadings = false } = {}) => {
   const previousValues = normalizeCustomStatValues(previous?.customStats, definition, { partial: true });
   const definitions=flattenStatSheetRows(definition);
   const compositionConflicts=definitions.filter(row=>!row.nativeMetric&&Object.hasOwn(previous?.customStats??{},row.key)&&
@@ -88,8 +90,7 @@ export const buildCustomStatsAssessment = ({ previous, definition, decision, fun
     const current = metric.path.reduce((node, part) => node?.[part], previous);
     const known = typeof current === "number" && Number.isFinite(current);
     if (known) previousNativeReadings[key] = current;
-    const requiredMissing = !known && requireBoundMacroReadings && BASELINE_MACRO_KEYS.has(key)
-      && (key === "annualPopulationGrowth" || needsGdp);
+    const requiredMissing = !known && requireBoundNativeReadings && requiresBoundBaseline(key, metric, needsGdp);
     const repair = !known && (!attempted.has(key) || requiredMissing);
     const mayAssess = repair || (refresh && (!requiredBackendKeys.length || !known));
     if (!mayAssess) continue;
@@ -103,7 +104,10 @@ export const buildCustomStatsAssessment = ({ previous, definition, decision, fun
       nativeReadingKeys.push(key);
       if (requiredMissing) requiredNativeReadingKeys.push(key);
     }
-    else if (!backendKeys.includes(key)) backendKeys.push(key);
+    else {
+      if (!backendKeys.includes(key)) backendKeys.push(key);
+      if (requiredMissing && !requiredBackendKeys.includes(key)) requiredBackendKeys.push(key);
+    }
     if (!known) optionalAttemptKeys.push(key);
   }
   return {
@@ -117,6 +121,14 @@ export const buildCustomStatsAssessment = ({ previous, definition, decision, fun
     ...(Object.keys(growthDriverBounds).length ? { growthDriverBounds } : {}),
     needsStats: Boolean(customKeys.length || backendKeys.length || nativeReadingKeys.length),
   };
+};
+
+// Use the same missing-only plan at the display readiness and AI boundaries.
+// Explicit hard audits may still use their existing broader authority.
+export const planBoundNativeBaselineRepair = options => {
+  if (!options.requireBoundNativeReadings) return null;
+  const plan = buildCustomStatsAssessment({ ...options, decision: { reason: "incomplete-baseline" } });
+  return plan.requiredNativeReadingKeys.length || plan.requiredBackendKeys.some(key => key === "budgetBalance" || key === "publicDebt") ? plan : null;
 };
 
 // Record assessment coverage, never manufacture a value for an omitted optional
@@ -170,7 +182,7 @@ export const describeCustomStatsAssessment = plan => [
   "Hidden backend fields allowed: " + (plan.backendKeys.join(", ") || "none") + ". Required missing: " + (plan.requiredBackendKeys.join(", ") || "none") + ".",
   ...(plan.nativeReadingKeys?.length ? [
     "Authorized nativeReadings keys: " + plan.nativeReadingKeys.join(", ") + ". Use these canonical metric IDs, not presentation aliases. Known values: " + JSON.stringify(plan.previousNativeReadings),
-    ...(plan.requiredNativeReadingKeys?.length ? ["Required missing native baseline readings: " + plan.requiredNativeReadingKeys.join(", ") + ". Estimate these applicable scenario-bound macro rates from current campaign conditions and era-appropriate knowledge; an estimate is not an observed historical measurement."] : []),
+    ...(plan.requiredNativeReadingKeys?.length ? ["Required missing native baseline readings: " + plan.requiredNativeReadingKeys.join(", ") + ". Estimate these applicable scenario-bound readings from current campaign conditions and era-appropriate knowledge; an estimate is not an observed historical measurement."] : []),
     "Other native readings are optional and evidence-supported. Growth rates are annual percentages. Omission leaves an optional unknown field unknown; zero means a real assessed zero.",
   ] : []),
   ...(plan.growthTargets?.length ? ["Native elapsed-time stock targets: " + plan.growthTargets.join(", ") + ". The clock has already applied elapsed compound growth. Only missing baselines or explicitly authorized hard audits may replace these targets in this assessment; exceptional absolute changes belong to dated events."] : []),
