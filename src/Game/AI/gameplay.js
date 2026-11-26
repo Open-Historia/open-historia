@@ -8838,7 +8838,12 @@ export const interveneAfterEvent = async (keptCount) => {
 // country instead of forking a duplicate one, and takes the same busy-lock
 // every other chat.json writer takes so it can't race the idle pulse or a
 // jump/rollback in flight.
-export const sendAdvisorDraftedMessage = async ({ countryName, text }) => {
+//   proposal   the line is a deal put to the leader, as chat.jsx's Propose deal
+//              puts one: the leader's answer writes the treaty, its `treaty`
+//              (proposeAdvisorDeal carries it out)
+//   byAdvisor  the player's line is the advisor's, shown in its colour
+// Resolves { chat, reply, treaty, to }: `to` the leader's name as the game has it.
+export const sendAdvisorDraftedMessage = async ({ countryName, text, proposal = false, byAdvisor = false }) => {
   const trimmedText = normalizeString(text);
   if (!trimmedText) throw new Error("There's no message text to send.");
 
@@ -8863,13 +8868,14 @@ export const sendAdvisorDraftedMessage = async ({ countryName, text }) => {
     const priorMessages = withoutUnseenMessages(existing?.messages ?? [], unseenEvents.unseenFor(bundle.world));
 
     const gameDate = normalizeString(bundle.game?.gameDate);
-    const { reply, reaction, memorySummary } = await sendDiplomaticMessageOnceOff({
+    const { reply, reaction, memorySummary, treaty } = await sendDiplomaticMessageOnceOff({
       playerMessage: trimmedText,
       speakingAs: recipient.name,
       participantNames: [playerName, recipient.name],
       playerCountry: playerName,
       priorMessages,
       chatId: existing?.id ?? "",
+      proposal: proposal === true,
     });
 
     const userMessage = {
@@ -8877,6 +8883,7 @@ export const sendAdvisorDraftedMessage = async ({ countryName, text }) => {
       speaker: playerName,
       text: trimmedText,
       time: gameDate,
+      ...(byAdvisor === true ? { byAdvisor: true } : {}),
       ...(reaction ? { reactions: { [recipient.name]: { emoji: reaction, code: recipient.code || "" } } } : {}),
     };
     const leaderMessage = {
@@ -8926,10 +8933,29 @@ export const sendAdvisorDraftedMessage = async ({ countryName, text }) => {
         return latest.map((chat) => (chat === target ? logged : chat));
       });
     }
-    return { chat: finalChat, reply };
+    return { chat: finalChat, reply, treaty: normalizeString(treaty), to: recipient.name };
   } finally {
     endSimulation();
   }
+};
+
+// A deal the advisor proposes in the player's name while carrying out a task
+// (advisorCarryOut.js), through the door the chat's Propose deal uses: the deal
+// said in the thread with that country or group as the player's line (the
+// advisor's), the leader's one request answering it as a proposal and writing
+// the treaty as the game models it, with its effects from both sides' means
+// (AI/treatyTalk.js), and that treaty carried out as the chat carries one out
+// (answerTreatyInChat: signed, countered, refused). No number of the game's
+// own: the terms are the advisor's words, the effects the leader's.
+// Resolves { to, outcome }: the name as the game has it, and what became of it.
+export const proposeAdvisorDeal = async ({ name = "", text = "" } = {}) => {
+  const terms = normalizeString(text);
+  if (!terms) throw new Error("The deal says nothing.");
+  if (isSimulationBusy()) throw new Error(TURN_RUNNING_NOTE);
+  const sent = await sendAdvisorDraftedMessage({ countryName: name, text: terms, proposal: true, byAdvisor: true });
+  if (!sent.treaty) return { to: [sent.to], outcome: "" };
+  const answer = await answerTreatyInChat({ speaker: sent.to, line: sent.treaty, chatId: normalizeString(sent.chat?.id), proposal: terms });
+  return { to: [sent.to], outcome: answer.outcome };
 };
 
 // A letter the advisor sends in the player's name while carrying out a task

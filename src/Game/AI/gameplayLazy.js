@@ -103,6 +103,8 @@ export const answerDiplomacy = hostOnly(async (...args) => (await gameplay()).an
 // A letter the advisor sends in the player's name while carrying out a task
 // (advisorCarryOut.js), with no reply asked for.
 export const postAdvisorLetter = hostOnly(async (...args) => (await gameplay()).postAdvisorLetter(...args));
+// A deal the advisor proposes while carrying out a task, through the chat's Propose deal door.
+export const proposeAdvisorDeal = hostOnly(async (...args) => (await gameplay()).proposeAdvisorDeal(...args));
 // What a leader's chat reply decided of peace with the player, carried out
 // (AI/warAndPeace.js answerPeaceProposal). In a shared game the host's table
 // turn reads it from its own answer instead.

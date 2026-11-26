@@ -13,9 +13,15 @@
 //   peace      terms of peace put to a country at war with the player, with the
 //              letter that puts them (the chat's own peace door, warAndPeace.jsx
 //              sendPeaceAnswer)
-//   statement  a public statement in the player's name, through the public
+//   deal       a deal put to a country or a group, in the advisor's words, through
+//              the chat's own Propose deal door (gameplay.js proposeAdvisorDeal):
+//              the leader answers it and writes the treaty, effects and all; only
+//              where the game can make treaties in a chat (not a shared game)
+//   statement  a public statement in the player's name: one the reply drafted in
+//              its ```publicstatement block, published through the public
 //              statements feature's own door (advisorPublicStatement.js), and
-//              only where the game has one: never a Rostra post
+//              only where that feature lets the advisor draft one: never a
+//              Rostra post
 // Plans keep their own block, ```projects, which already changes the board as
 // it is written (main.jsx buildAdvisorProjectsDirective).
 //
@@ -28,12 +34,14 @@
 // bare checkout.
 
 export const CARRY_OUT_FENCE = "carryout";
-export const CARRY_OUT_KINDS = Object.freeze(["order", "letter", "peace", "statement"]);
+export const CARRY_OUT_KINDS = Object.freeze(["order", "letter", "peace", "deal", "statement"]);
 export const CARRY_OUT_MAX_ENTRIES = 16;
 const LETTER_MAX_CHARS = 4000;
 const TITLE_MAX_CHARS = 240;
 const ORDER_MAX_CHARS = 12000;
 const TERMS_MAX_CHARS = 2400;
+// As long as the chat's own Propose deal box takes (GameUI/treatyCards.jsx PROPOSAL_MOST).
+const DEAL_MAX_CHARS = 1200;
 const MAX_RECIPIENTS = 12;
 
 const clean = (value) => (typeof value === "string" ? value.trim() : "");
@@ -52,11 +60,14 @@ const names = (value) => {
 //   orders    the order entries as the ```actions block writes its ops
 //             ({title, text, kind} to create, {id, ...} to change, {id, remove}
 //             to remove), for the same review path
-//   deeds     every other entry, in order: {kind, to, text, terms}
+//   deeds     every other entry, in order: {kind, to, text, terms}, and a
+//             statement's `draft`, its 0-based place in the reply's
+//             ```publicstatement block
 //   problems  why an entry was not taken, in words for the reply's notes
 // `json` is the fence's parsed value: null when there was no block.
-// `statements`: the game can make public statements (advisorPublicStatement.js).
-export const readCarryOutBlock = (json, { statements = false } = {}) => {
+// `statements`: the advisor may make public statements here (advisorPublicStatement.js);
+// `drafts`: how many the reply drafted. `deals`: deals can be proposed here.
+export const readCarryOutBlock = (json, { statements = false, drafts = 0, deals = false } = {}) => {
   if (json === null || json === undefined) return { orders: [], deeds: [], problems: [] };
   if (!Array.isArray(json)) return { orders: [], deeds: [], problems: ["The carry-out block was not a list, so nothing in it was done."] };
   if (json.length > CARRY_OUT_MAX_ENTRIES) {
@@ -89,15 +100,28 @@ export const readCarryOutBlock = (json, { statements = false } = {}) => {
       orders.push({ ...(id ? { id } : {}), ...(title ? { title } : {}), ...(text ? { text } : {}), ...(id ? {} : { kind: "action" }) });
       return;
     }
-    const text = clean(raw.text).slice(0, LETTER_MAX_CHARS);
     if (kind === "statement") {
-      if (!statements) { problems.push(`${at} was a public statement, which this game cannot make yet.`); return; }
-      if (!text) { problems.push(`${at} was a statement with nothing in it.`); return; }
-      deeds.push({ kind, to: [], text, terms: "" });
+      if (!statements) { problems.push(`${at} was a public statement, which cannot be made here.`); return; }
+      // Which of the reply's drafted statements, counted from 1.
+      const draft = Number(raw.draft);
+      if (!Number.isSafeInteger(draft) || draft < 1 || draft > (Number(drafts) || 0)) {
+        problems.push(`${at} named no statement drafted in the reply.`);
+        return;
+      }
+      deeds.push({ kind, to: [], text: "", terms: "", draft: draft - 1 });
       return;
     }
     const to = names(raw.to).slice(0, MAX_RECIPIENTS);
     if (!to.length) { problems.push(`${at} named no government.`); return; }
+    if (kind === "deal") {
+      if (!deals) { problems.push(`${at} was a deal, which cannot be proposed here.`); return; }
+      if (to.length !== 1) { problems.push(`${at} put a deal to more than one; each needs its own entry.`); return; }
+      const deal = clean(raw.text).slice(0, DEAL_MAX_CHARS);
+      if (!deal) { problems.push(`${at} was a deal with nothing in it.`); return; }
+      deeds.push({ kind, to, text: deal, terms: "" });
+      return;
+    }
+    const text = clean(raw.text).slice(0, LETTER_MAX_CHARS);
     if (kind === "letter") {
       if (!text) { problems.push(`${at} was a letter with nothing in it.`); return; }
       deeds.push({ kind, to, text, terms: "" });
@@ -114,10 +138,13 @@ export const readCarryOutBlock = (json, { statements = false } = {}) => {
 // Carries the deeds out, one after another, each through its door:
 //   doors.letter({ to, text })          resolves { to } or throws
 //   doors.peace({ to, terms, text })    resolves { to } or throws
-//   doors.statement({ text })           resolves {} or throws
-// A door that is missing or throws costs that deed alone. Resolves a receipt
-// per deed: { kind, to, ok, error }, in order, for the reply's card.
-export const carryOutAdvisorDeeds = async (deeds, doors = {}) => {
+//   doors.deal({ to, text })            resolves { to } or throws
+//   doors.statement({ draft }, reply)   resolves { to } or throws
+// `reply` ({ threadId, replyId }: the saved reply the deeds came in) is passed
+// to every door. A door that is missing or throws costs that deed alone.
+// Resolves a receipt per deed: { kind, to, ok, error }, in order, for the
+// reply's card.
+export const carryOutAdvisorDeeds = async (deeds, doors = {}, reply = {}) => {
   const receipts = [];
   for (const deed of Array.isArray(deeds) ? deeds : []) {
     const door = doors?.[deed?.kind];
@@ -126,7 +153,7 @@ export const carryOutAdvisorDeeds = async (deeds, doors = {}) => {
       continue;
     }
     try {
-      const done = await door(deed);
+      const done = await door(deed, reply);
       receipts.push({ kind: deed.kind, to: Array.isArray(done?.to) && done.to.length ? done.to : deed.to, ok: true, error: "" });
     } catch (error) {
       receipts.push({ kind: deed.kind, to: deed.to, ok: false, error: clean(error?.message) || "It could not be done." });
@@ -138,16 +165,18 @@ export const carryOutAdvisorDeeds = async (deeds, doors = {}) => {
 // The advisor's contract for the block, appended to its prompt at call time
 // (main.jsx buildAdvisorSystemPrompt), beside the other blocks it may write.
 //   player      the player's country, by name
-//   statements  the game can make public statements (advisorPublicStatement.js)
+//   statements  the advisor may make public statements here (advisorPublicStatement.js)
+//   deals       deals can be proposed here (gameplay.js proposeAdvisorDeal)
 //   termsForm   how terms of peace are written (peaceTerms.js TERMS_FORM)
-export const buildAdvisorCarryOutDirective = ({ player = "", statements = false, termsForm = "" } = {}) => {
+export const buildAdvisorCarryOutDirective = ({ player = "", statements = false, deals = false, termsForm = "" } = {}) => {
   const name = clean(player) || "the player's country";
   return `[Carrying Out the Player's Tasks]
 When the player gives you a task (tells you to do something, or says yes to something you offered to do), carry it out in this same reply: never only promise it. You act in one fenced \`\`\`${CARRY_OUT_FENCE} block, a JSON array with an entry for each thing you do:
 - An order for this turn: {"kind":"order","title":"<short title>","text":"<the order in full>"}. Change a queued order with its "id" copied exactly from [Current Planned Actions] and the fields that change; remove one with {"kind":"order","id":"<its id>","remove":true}. It is queued at once, marked as yours; the player can still change or remove it.
 - A letter: {"kind":"letter","to":["<exact country name>"],"text":"<the letter>"}. One name sends it privately; several send one letter to all of them together. It is ${name}'s letter, in ${name}'s own voice, and it goes out at once; each government answers it in its own time.
-- Peace with a country at war with ${name}: {"kind":"peace","to":["<that country>"],"terms":"<the terms>","text":"<the letter that puts them>"}, one entry per enemy, the terms ${termsForm || "as the game writes them"}. The terms go before that government, which accepts, declines or counters in its own answer.${statements ? `
-- A public statement in ${name}'s name, to the world: {"kind":"statement","text":"<the statement>"}.` : ""}
+- Peace with a country at war with ${name}: {"kind":"peace","to":["<that country>"],"terms":"<the terms>","text":"<the letter that puts them>"}, one entry per enemy, the terms ${termsForm || "as the game writes them"}. The terms go before that government, which accepts, declines or counters in its own answer.${deals ? `
+- A deal with a country or group: {"kind":"deal","to":["<its exact name>"],"text":"<the deal in ${name}'s words: what each side gives and gets, and for how long>"}, one entry per partner. It is put to them at once as ${name}'s proposal, and their leader accepts it, counters it or refuses it in their answer.` : ""}${statements ? `
+- A public statement in ${name}'s name: draft it in your publicstatement block as [Official public communications] says, then publish it with {"kind":"statement","draft":<its place in that block, from 1>}. It is published at once.` : ""}
 Plans are opened, funded and called off in the projects block, as [Projects & Operations] says: that block acts too.
 The \`\`\`actions block is only for what you recommend without being told to: use it when the player asks for ideas or options, never for what they told you to do.
 Say in your prose what you did, as done, and nothing the block does not hold. If the task is genuinely unclear (whom to write to, what to give up), ask one short question and carry nothing out; when the player answers, carry it out in that reply. Never act on something the player did not ask for, unless [Running the country] hands you the turn.

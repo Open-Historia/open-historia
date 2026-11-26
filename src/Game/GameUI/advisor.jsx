@@ -50,7 +50,7 @@ import { TURN_RUNNING_NOTE, assertNoTurnRunning, isSimulationBusy } from "../AI/
 import { inSharedGame, isSharedMultiplayerSession, requestFromHost, sharedAdvisorRefusal, subscribeSharedGameRole } from "../../multiplayer/client/sharedGameBridge.js";
 import { advisorAutopilotDue, advisorAutopilotOn, advisorAutopilotRound, advisorAutopilotTurnText, claimAdvisorAutopilotRound, withAdvisorAutopilot } from "../AI/advisorAutopilot.js";
 import { carryOutAdvisorDeeds, readCarryOutBlock } from "../AI/advisorCarryOut.js";
-import { postAdvisorLetter } from "../AI/gameplayLazy.js";
+import { postAdvisorLetter, proposeAdvisorDeal } from "../AI/gameplayLazy.js";
 import { sendPeaceAnswer, peaceRefusalText } from "./warAndPeace.jsx";
 import { describeTerms, readTermsLine, warBetween } from "../../runtime/peaceTerms.js";
 import { advisorCanMakeStatements, advisorPublicStatementDoor } from "../AI/advisorPublicStatement.js";
@@ -324,6 +324,7 @@ const AutopilotSwitch = ({ on, busy, onToggle }) => (
 const CARRIED_OUT_LINES = {
     letter: ["Sent a letter to {{names}}", "Could not send the letter to {{names}}: {{reason}}"],
     peace: ["Put terms of peace to {{names}}", "Could not put peace to {{names}}: {{reason}}"],
+    deal: ["Proposed a deal to {{names}}", "Could not propose the deal to {{names}}: {{reason}}"],
     statement: ["Made a public statement", "Could not make the public statement: {{reason}}"],
 };
 const AdvisorCarriedOutCard = ({ receipts, problems }) => (
@@ -1558,12 +1559,15 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
     // The doors a reply's ```carryout block goes through (AI/advisorCarryOut.js),
     // each the one the player would have used: a letter as the composer leaves
     // it (with no reply asked for: the governments answer in their own turn),
-    // peace as the chat's own terms form puts it, and a public statement
-    // through that feature's own door once the game has one
+    // peace as the chat's own terms form puts it, a deal as the chat's
+    // Propose deal puts one (the leader answers it and writes the treaty: not
+    // in a shared game, where the chat has no Propose deal), and a public
+    // statement the reply drafted, published through that feature's own door
     // (AI/advisorPublicStatement.js). Each refuses with its own reason, which
     // the reply's card shows.
     const carryOutDoors = {
         ...(advisorCanMakeStatements() ? { statement: advisorPublicStatementDoor } : {}),
+        ...(inSharedGame() ? {} : { deal: ({ to, text }) => proposeAdvisorDeal({ name: to[0], text }) }),
         letter: ({ to, text }) => postAdvisorLetter({ countryNames: to, text }),
         peace: async ({ to, terms, text }) => {
             const [game, world] = await Promise.all([
@@ -1609,7 +1613,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             }
         }
         if (leftCampaign()) return;
-        const receipts = await carryOutAdvisorDeeds(deeds, carryOutDoors);
+        const receipts = await carryOutAdvisorDeeds(deeds, carryOutDoors, { threadId, replyId });
         logDebugEvent("advisor", "Advisor carried out the player's task.", {
             orders: `${proposals.length - problems.length} of ${proposals.length} queued`,
             deeds: receipts.map((receipt) => `${receipt.kind} ${receipt.to.join(", ")}: ${receipt.ok ? "done" : receipt.error}`),
@@ -1845,7 +1849,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             // Parse once for BOTH the displayed text and persisted proposals.
             // A provider may emit multiple fenced Action arrays; each must be
             // reviewable, with none silently left as raw JSON in the message.
-            const { actionsProposal, actionBlockProblems, chartProblem, draftProblems, institutionDraftProblems, deployProblems, carryOut: carryOutRaw, carryOutProblems: carryOutParseProblems } = parseAdvisorReply(reply, {
+            const { actionsProposal, actionBlockProblems, chartProblem, draftProblems, institutionDraftProblems, deployProblems, carryOut: carryOutRaw, carryOutProblems: carryOutParseProblems, publicDrafts: carryOutDrafts } = parseAdvisorReply(reply, {
                 allowedUnitTypes: Array.isArray(moment.world?.allowedUnitTypes) ? moment.world.allowedUnitTypes : null,
             });
             // The advisor's own turn, with the switch turned off while it was
@@ -1854,7 +1858,14 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             // What the reply carries out (AI/advisorCarryOut.js): the chief and
             // ministers only, as for Action proposals.
             const carryOut = canProposeActions && stillRunning
-                ? readCarryOutBlock(carryOutRaw, { statements: advisorCanMakeStatements() })
+                ? readCarryOutBlock(carryOutRaw, {
+                    // A statement only where the advisor may draft one (the
+                    // public statements feature's own rule), and only one this
+                    // reply drafted; a deal only where the chat proposes them.
+                    statements: advisorCanMakeStatements() && permitsPublicDraft(threadId, recipient, { sharedGame: inSharedGame() }),
+                    drafts: Array.isArray(carryOutDrafts) ? carryOutDrafts.length : 0,
+                    deals: !inSharedGame(),
+                })
                 : { orders: [], deeds: [], problems: [] };
             // Its orders join the proposals, after the ```actions block's own,
             // so each gets the same identity and card; those are approved as

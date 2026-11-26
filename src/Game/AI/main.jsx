@@ -3866,9 +3866,12 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
         // a member's view, and each carries proposals for the player to review.
         discussionOnly || meetingMode ? "" : buildAdvisorCarryOutDirective({
             player: gameData?.country || "",
-            // Offered only once the game has public statements to make them
-            // through (advisorPublicStatement.js); never as Rostra posts.
-            statements: advisorCanMakeStatements(),
+            // Offered only where the public statements feature lets the advisor
+            // draft one (advisorPublicStatement.js); never as Rostra posts.
+            statements: advisorCanMakeStatements()
+                && permitsPublicDraft(recipient?.id || CHIEF_ADVISOR_THREAD, recipient, { discussionOnly, meetingMode, sharedGame: isSharedMultiplayerSession() }),
+            // Deals go through the chat's Propose deal, which a shared game has not.
+            deals: !isSharedMultiplayerSession(),
             termsForm: TERMS_FORM,
         }),
         discussionOnly || meetingMode ? "" : renderPendingAdvisorActionDrafts(
@@ -4585,8 +4588,11 @@ export async function buildDiplomaticEvaluationRequest({
     playerCountry,
     priorMessages = [],
     chatId = "",
+    // The player's line is a deal put to the leader (chat.jsx's Propose deal, or the advisor's deal:
+    // advisorCarryOut.js): the leader answers it and writes the treaty (AI/treatyTalk.js).
+    proposal = false,
 } = {}) {
-    const systemPrompt = await buildDiplomaticSystemPrompt(participantNames || [], playerCountry, speakingAs, { chatId });
+    const systemPrompt = await buildDiplomaticSystemPrompt(participantNames || [], playerCountry, speakingAs, { chatId, proposal });
 
     const priorMemory = latestSavedDiplomaticMemory(priorMessages);
     let history = priorMessages
@@ -4621,10 +4627,10 @@ export async function buildDiplomaticEvaluationRequest({
 // chat a ConversationView currently has open in the Diplomacy panel — reusing
 // it here would splice this unrelated exchange into whatever chat the player
 // happens to be mid-reading.
-export async function sendDiplomaticMessageOnceOff({ playerMessage, speakingAs, participantNames, playerCountry, priorMessages = [], chatId = "", opts }) {
+export async function sendDiplomaticMessageOnceOff({ playerMessage, speakingAs, participantNames, playerCountry, priorMessages = [], chatId = "", proposal = false, opts }) {
     const priorMemory = latestSavedDiplomaticMemory(priorMessages);
     const request = await buildDiplomaticEvaluationRequest({
-        playerMessage, speakingAs, participantNames, playerCountry, priorMessages, chatId,
+        playerMessage, speakingAs, participantNames, playerCountry, priorMessages, chatId, proposal,
     });
     const freshPrompt = request.systemPrompt;
     const historyWithInstruction = request.history;
