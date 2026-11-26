@@ -556,6 +556,24 @@ export const createGround = (atlas, holders, stored = {}) => {
     return outlineNear(region, band, km);
   };
 
+  // A region's records past CLAIMS_PER_REGION_MOST folded into what they come to: the ground each holder but its
+  // holder in the records has of it now, as a part traced at its edge (as a settled region keeps it: trace), with
+  // the newest record laid over them. Armies four times the size lay four times the bands, and the oldest were let
+  // go past the most kept, with the ground they held: here nothing taken is forgotten for there being much of it,
+  // and a place of the region is asked of a few records again, not of thousands.
+  const fold = (region) => {
+    const records = lists.get(region);
+    if (!records || records.length === 0) return;
+    const holder = nameKey(holders.holder(region));
+    const owners = [...measure(region).shares.values()].filter((entry) => entry.owner && entry.share > 0 && nameKey(entry.owner) !== holder).map((entry) => entry.owner);
+    const parts = owners.map((owner) => ({ owner, shape: trace(region, owner) }))
+      .filter((part) => part.shape.length > 0)
+      .map((part) => ({ part: true, o: part.owner, key: nameKey(part.owner), t: clock, shape: part.shape, inside: null }));
+    lists.set(region, [...parts, records[records.length - 1]]);
+    marked.delete(region);
+    touch(region);
+  };
+
   // A band taken: from one place to another, so many kilometres to each side
   // (with `more`, a flat list of further corners [lng, lat...] going round: the
   // whole shape those corners make, and so many kilometres beyond it), in each
@@ -583,18 +601,15 @@ export const createGround = (atlas, holders, stored = {}) => {
       // (A fill is never let go for a band over it: it holds places between the band's edges and the ring's.)
       const kept = bands.filter((older) => older.fill || older.part || !covered(older));
       kept.push(fresh);
-      // The places of the region it is measured at that the new band covers are its taker's now. (Bands let go
-      // for being too many may have held places nothing newer covers: those are asked again.)
+      // The places of the region it is measured at that the new band covers are its taker's now.
       const names = marked.get(region);
-      if (kept.length > CLAIMS_PER_REGION_MOST) {
-        kept.splice(0, kept.length - CLAIMS_PER_REGION_MOST);
-        marked.delete(region);
-      } else if (names) {
+      if (names) {
         const places = samplesOf(atlas, region);
         for (let at = 0; at < places.length; at += 2) if (under(fresh, region, places[at], places[at + 1])) names[at / 2] = fresh.o;
       }
       lists.set(region, kept);
       touch(region);
+      if (kept.length > CLAIMS_PER_REGION_MOST) fold(region);
     }
   };
 
@@ -649,13 +664,9 @@ export const createGround = (atlas, holders, stored = {}) => {
     records.push(made);
     if (outline) made.shape = traceFill(region, records, records.length - 1);
     const names = marked.get(region);
-    if (records.length > CLAIMS_PER_REGION_MOST) {
-      records.splice(0, records.length - CLAIMS_PER_REGION_MOST);
-      marked.delete(region);
-    } else if (names) {
-      for (const place of taken) if (from.has(nameKey(names[place]))) names[place] = name;
-    }
+    if (names) for (const place of taken) if (from.has(nameKey(names[place]))) names[place] = name;
     touch(region);
+    if (records.length > CLAIMS_PER_REGION_MOST) fold(region);
     return made;
   };
   // How far each of a region's places (samplesOf) lies from the region's own edge, in kilometres: measured once a

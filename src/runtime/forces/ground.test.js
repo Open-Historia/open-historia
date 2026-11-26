@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { samplesOf } from "./atlas.js";
-import { CONTACT_KM, FINISH_SHARE, LINE_GAP, MOP_UP_DAYS, STOCK_DAYS, TAKE_KM } from "./constants.js";
+import { CLAIMS_PER_REGION_MOST, CONTACT_KM, FINISH_SHARE, LINE_GAP, MOP_UP_DAYS, STOCK_DAYS, TAKE_KM } from "./constants.js";
 import { kmBetween } from "./globe.js";
 import { SPOTS_MOST, createGround } from "./ground.js";
 import { holdersOf } from "./parties.js";
@@ -417,4 +417,31 @@ test("the story hands one holder's part of a region to another, and the rest sta
   assert.equal(other.ground.holderAt(...east, region), "Borduria", "Borduria's part stays Borduria's");
   const shares = other.result().forces.shares[id];
   assert.ok(shares.Neutralia > 0.5 && shares.Borduria > 0.2, JSON.stringify(shares));
+});
+
+test("a region with more bands than are kept folds them into the ground they come to: nothing taken is forgotten", () => {
+  const kit = worldOf({ layout: ["AB"], legend, step: 2 });
+  const holders = holdersOf(kit.atlas, kit.input());
+  const ground = createGround(kit.atlas, holders);
+  const region = kit.region(0, 1);
+  const [lng, lat] = kit.place(0, 1);
+  // Aland's first band, long ago, through the west of the region; then short strokes up and down its east, never
+  // wholly over one another, until there are as many as are kept.
+  ground.claim("Aland", [lng - 0.6, lat - 0.3], [lng - 0.6, lat + 0.3], 15, [region]);
+  const first = [lng - 0.6, lat];
+  for (let at = 0; at < CLAIMS_PER_REGION_MOST - 1; at += 1) {
+    const y = lat - 0.8 + ((at * 0.6180339887) % 1) * 1.6;
+    const x = lng + 0.3 + ((at * 0.41421356) % 1) * 0.4;
+    ground.claim(at % 3 === 0 ? "Borduria" : "Aland", [x, y], [x + 0.001, y + 0.001], 2, [region]);
+  }
+  const before = ground.shareOf(region, (name) => name === "Aland");
+  assert.equal(ground.write().claims[kit.id(0, 1)].length, CLAIMS_PER_REGION_MOST);
+  // One more: past the most kept.
+  ground.claim("Borduria", [lng + 0.9, lat], [lng + 0.9, lat + 0.001], 2, [region]);
+  const kept = ground.write().claims[kit.id(0, 1)];
+  assert.ok(kept.length <= 3, `${kept.length} records: Aland's ground and Borduria's beyond the records' own, and the newest band over them`);
+  assert.equal(ground.holderAt(...first, region), "Aland", "the first ground taken is Aland's still");
+  assert.equal(ground.settled(region), false, "a region folded is not settled: it is still fought over");
+  const after = ground.shareOf(region, (name) => name === "Aland");
+  assert.ok(Math.abs(after - before) < 0.05, `Aland held ${before.toFixed(3)} and holds ${after.toFixed(3)}`);
 });

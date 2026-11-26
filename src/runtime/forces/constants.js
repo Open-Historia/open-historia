@@ -127,7 +127,8 @@ export const CLEAR_SHARE = 0.02;
 export const SAMPLE_KM2 = 120;
 export const SAMPLES_LEAST = 24;
 export const SAMPLES_MOST = 300;
-// The most bands of taken ground kept for one region (the oldest are let go past it).
+// The most bands of taken ground kept for one region: past it they are folded into the ground they come to, a part
+// a holder (ground.js fold).
 export const CLAIMS_PER_REGION_MOST = 3000;
 
 // ---- supply ----------------------------------------------------------------------------
