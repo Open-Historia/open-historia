@@ -10,9 +10,10 @@ export const LAND_KINDS = Object.freeze(["infantry", "armor", "artillery", "garr
 // What a formation at full strength is, and how many men that stands for.
 export const FULL_STRENGTH = 100;
 export const MEN_PER_FORMATION = Object.freeze([2000, 5000, 12000, 10000]);
-// The most formations a world keeps, and the most one country fields.
-export const FORMATIONS_MOST = 6000;
-export const FORMATIONS_PER_OWNER_MOST = 900;
+// The most formations a world keeps, and the most one country fields (muster.js armySizeOf): four times what they
+// were, with the armies (muster.js FORMATIONS_PER_POINT).
+export const FORMATIONS_MOST = 24000;
+export const FORMATIONS_PER_OWNER_MOST = 3600;
 export const ARMIES_MOST = 600;
 export const ORDERS_MOST = 1200;
 

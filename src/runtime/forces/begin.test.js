@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { encodeTroops } from "../fronts/codec.js";
 import { projectorOf } from "../fronts/frame.js";
 import { beginForces, forcesFromBattlefields, raiseStandingArmies } from "./begin.js";
-import { standingSizeOf } from "./muster.js";
+import { MEN_PER_FORMATION } from "./constants.js";
+import { FORMATIONS_PER_POINT, FORMATIONS_PER_POINT_FIRST, standingSizeOf } from "./muster.js";
 import { emptyForces, normalizeForces, renameInForces } from "./state.js";
 import { worldOf } from "./testKit.js";
 
@@ -109,4 +110,56 @@ test("nobody is given a peacetime army twice: one that is destroyed, or stood do
   assert.deepEqual([...read.forces.mustered].sort(), ["Aland", "Borduria"]);
   // And a country renamed keeps its place in the list.
   assert.deepEqual([...renameInForces(began.forces, "Borduria", "Syldavia").mustered].sort(), ["Aland", "Syldavia"]);
+});
+
+test("a peacetime army is four times what it was, and never more than its country's people can give", () => {
+  const kit = worldOf({ layout: ["AAB", "AAB"], legend });
+  const holderOf = (region) => kit.map.owners.get(kit.atlas.regions[region].id);
+  const raise = (menOf) => raiseStandingArmies(emptyForces(), { atlas: kit.atlas, holderOf, weightOf: (name) => (name === "Aland" ? 8 : 2), menOf, era: 2 });
+  const of = (forces, name) => forces.formations.filter((formation) => formation.owner === name).length;
+  const plenty = raise(() => Infinity);
+  assert.equal(of(plenty, "Aland"), standingSizeOf(8));
+  assert.equal(of(plenty, "Aland"), 4 * standingSizeOf(8, FORMATIONS_PER_POINT_FIRST));
+  assert.equal(plenty.perPoint, FORMATIONS_PER_POINT);
+  // Borduria's people can give five formations' men: it has five, not the twelve its weight would give it.
+  const few = raise((name) => (name === "Borduria" ? 5.5 * MEN_PER_FORMATION[2] : Infinity));
+  assert.equal(of(few, "Borduria"), 5);
+  assert.equal(of(few, "Aland"), standingSizeOf(8));
+  // A country whose people cannot give one formation's men still has one.
+  assert.equal(of(raise(() => 100), "Borduria"), 1);
+});
+
+test("a save whose armies were raised a quarter the size calls up the rest once, as far as its people give", () => {
+  const kit = worldOf({ layout: ["AAB", "AAB"], legend });
+  const holderOf = (region) => kit.map.owners.get(kit.atlas.regions[region].id);
+  // The armies as they were raised before: a quarter of what they are now, with nothing to say what they were raised at.
+  const raised = raiseStandingArmies(emptyForces(), { atlas: kit.atlas, holderOf, weightOf: () => 8, era: 2 });
+  const quarter = (name) => raised.formations.filter((formation) => formation.owner === name).slice(0, standingSizeOf(8, FORMATIONS_PER_POINT_FIRST));
+  const thin = normalizeForces({ ...raised, formations: [...quarter("Aland"), ...quarter("Borduria")], perPoint: undefined });
+  assert.equal(thin.perPoint, FORMATIONS_PER_POINT_FIRST, "a save with armies and nothing to say what they were raised at was raised at the first size");
+  const aland = thin.formations.filter((formation) => formation.owner === "Aland").length;
+  // Aland's people can give twenty formations' men more than those under arms; Borduria's as many as it likes.
+  const menOf = (name) => (name === "Aland" ? (aland + 20) * MEN_PER_FORMATION[2] : Infinity);
+  const began = beginForces({ world: { forces: thin }, atlas: kit.atlas, holderOf, weightOf: () => 8, menOf, era: 2 });
+  assert.equal(began.raised, 0, "nobody is given formations for nothing: they are called up");
+  assert.equal(began.forces.perPoint, FORMATIONS_PER_POINT);
+  const want = (name) => began.forces.callups.find((callup) => callup.owner === name)?.want ?? 0;
+  assert.equal(want("Borduria"), standingSizeOf(8) - standingSizeOf(8, FORMATIONS_PER_POINT_FIRST));
+  assert.equal(want("Aland"), Math.min(20, standingSizeOf(8) - standingSizeOf(8, FORMATIONS_PER_POINT_FIRST)));
+  // Once: the forces it leaves are read as raised at the size they are now.
+  const again = beginForces({ world: { forces: began.forces }, atlas: kit.atlas, holderOf, weightOf: () => 8, menOf, era: 2 });
+  assert.deepEqual(again.forces.callups, began.forces.callups);
+  // A country whose army is gone is not made up: it is given nothing for nothing.
+  const beaten = normalizeForces({ ...thin, formations: thin.formations.filter((formation) => formation.owner !== "Borduria") });
+  assert.equal(beginForces({ world: { forces: beaten }, atlas: kit.atlas, holderOf, weightOf: () => 8, era: 2 }).forces.callups.some((callup) => callup.owner === "Borduria"), false);
+  // The call-up comes in by the door every call-up comes by, dated the run's first day, forming up at home.
+  const world = worldOf({ layout: ["AAB", "AAB"], legend });
+  world.forces = began.forces;
+  const result = world.run(3, { musterOf: () => ({ table: [1] }) });
+  assert.equal(result.forces.formations.filter((formation) => formation.owner === "Borduria").length, standingSizeOf(8));
+  assert.equal(result.forces.callups.some((callup) => callup.owner === "Borduria"), false);
+  assert.ok(result.log.some((entry) => entry.k === "called-up" && entry.owner === "Borduria" && entry.date === "d0"));
+  // And who was given an army, and at what size, goes on through the run to the next turn.
+  assert.deepEqual([...result.forces.mustered].sort(), ["Aland", "Borduria"]);
+  assert.equal(result.forces.perPoint, FORMATIONS_PER_POINT);
 });

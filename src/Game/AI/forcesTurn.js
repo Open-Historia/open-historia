@@ -55,6 +55,19 @@ export const FORCES_MARK = "front";
 export const POSTURES = Object.freeze(["defend", "attack", "all-out"]);
 // The share of a country's people that can bear arms, where nobody says.
 const MANPOWER_SHARE = 0.12;
+
+// All the men a country's people can give under arms: the share of them that can bear arms (its own, where the
+// scenario counts countries' military figures and it is more). Infinity for one whose people nobody knows: it is
+// held to nothing. What its peacetime army is raised within (forces/begin.js) and its call-ups and replacements
+// are drawn from (menLeft below).
+//   readers    peopleOf, militaryOf (frontTurn.js frontWorldReaders)
+//   military   whether the scenario counts countries' own military figures
+export const menOfPeople = (readers = {}, { military = true } = {}) => (owner) => {
+  const people = typeof readers.peopleOf === "function" ? Number(readers.peopleOf(owner)) : 0;
+  if (!(people > 0)) return Infinity;
+  const own = military ? readMilitary(typeof readers.militaryOf === "function" ? readers.militaryOf(owner) : null).manpowerShare : 0;
+  return people * (own > 0 ? Math.max(MANPOWER_SHARE, own / 100) : MANPOWER_SHARE);
+};
 // The engine's own reports gather the changes of hands of so many days into one event.
 export const REPORT_DAYS = 30;
 export const REPORT_NAMES_MOST = 3;
@@ -167,6 +180,7 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
   const militaryOf = (name) => readMilitary(typeof readers.militaryOf === "function" ? readers.militaryOf(name) : null);
   const groupAreas = isRecord(readers.groupAreas) ? readers.groupAreas : {};
   const underArms = new Map();
+  const menOf = menOfPeople(readers, { military });
   const played = new Set(list(players).map((name) => nameKey(name)));
   for (const formation of list(world.forces?.formations)) underArms.set(fold(formation.owner), (underArms.get(fold(formation.owner)) ?? 0) + (formation.strength / FULL_STRENGTH) * MEN_PER_FORMATION[era]);
   return {
@@ -197,14 +211,8 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
     mixOf: (owner) => (military ? mixOf(militaryOf(owner)) : null),
     armySizeOf: (owner) => armySizeOf(typeof readers.strengthOf === "function" ? readers.strengthOf(owner) : 1),
     musterOf: readers.musterOf,
-    // The men it can still call on: the share of its people that can bear arms, less those under arms already.
-    // A country whose people nobody knows is held to nothing.
-    menLeft: (owner) => {
-      const people = typeof readers.peopleOf === "function" ? Number(readers.peopleOf(owner)) : 0;
-      if (!(people > 0)) return Infinity;
-      const share = military && militaryOf(owner).manpowerShare > 0 ? Math.max(MANPOWER_SHARE, militaryOf(owner).manpowerShare / 100) : MANPOWER_SHARE;
-      return Math.max(0, people * share - (underArms.get(fold(owner)) ?? 0));
-    },
+    // The men it can still call on: all its people can give, less those under arms already.
+    menLeft: (owner) => Math.max(0, menOf(owner) - (underArms.get(fold(owner)) ?? 0)),
     players,
     script: [...list(script), ...moments.filter((moment) => moment.script).map((moment) => ({ day: moment.day, ...moment.script }))],
     // Every country nobody plays is led by the commander (runtime/forces/planner.js): it reads its war and

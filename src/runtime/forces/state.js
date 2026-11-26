@@ -41,6 +41,10 @@
 //     mustered    [name, ...]: who has been given the army it keeps in peace
 //                 (begin.js). Nobody is given one twice: an army that is
 //                 destroyed is not there again the next turn
+//     perPoint    the formations a point of a country's weight stood for when
+//                 they were (muster.js FORMATIONS_PER_POINT). A save whose
+//                 armies were raised at fewer has them made up once, by a
+//                 call-up (begin.js)
 //   }
 //
 // A formation:
@@ -92,7 +96,8 @@
 //
 // Pure, and runs in bare node.
 
-import { ARMIES_MOST, BASE_WORKS_MOST, FORMATIONS_MOST, FULL_STRENGTH, LAND_KINDS, ORDERS_MOST } from "./constants.js";
+import { ARMIES_MOST, BASE_WORKS_MOST, FORMATIONS_MOST, FORMATIONS_PER_OWNER_MOST, FULL_STRENGTH, LAND_KINDS, ORDERS_MOST } from "./constants.js";
+import { FORMATIONS_PER_POINT, FORMATIONS_PER_POINT_FIRST } from "./muster.js";
 
 export const FORCES_VERSION = 1;
 export const MODES = Object.freeze(["ease", "station", "defend", "attack", "conquer"]);
@@ -116,7 +121,8 @@ export const ORDER_GIVERS = Object.freeze(["player", "staff", "story", "general"
 export const FORMATION_STATES = Object.freeze(["ready", "moving", "fighting", "falling-back", "cut-off", "at-sea"]);
 // Closed orders are kept this long for the war room to show what became of them.
 export const CLOSED_ORDERS_KEPT = 60;
-export const ORDER_UNITS_MOST = 600;
+// An order can be given to every formation one country fields.
+export const ORDER_UNITS_MOST = FORMATIONS_PER_OWNER_MOST;
 const ORDER_REGIONS_MOST = 200;
 // The most points a line to form up along is kept with.
 export const PATH_POINTS_MOST = 32;
@@ -170,7 +176,7 @@ const read = (forces) => {
   return forces;
 };
 
-export const emptyForces = () => read({ v: FORCES_VERSION, next: 1, formations: [], armies: [], orders: [], lines: {}, clock: 0, claims: {}, bases: {}, shares: {}, spots: {}, callups: [], mustered: [], filled: [] });
+export const emptyForces = () => read({ v: FORCES_VERSION, next: 1, formations: [], armies: [], orders: [], lines: {}, clock: 0, claims: {}, bases: {}, shares: {}, spots: {}, callups: [], mustered: [], perPoint: FORMATIONS_PER_POINT, filled: [] });
 
 export const formationRecord = (value) => {
   if (!isRecord(value)) return null;
@@ -444,6 +450,14 @@ const musteredOf = (value) => {
   }
   return out;
 };
+// What a point of weight stood for when the armies of the world were raised: as written, else, where there are
+// armies already (somebody given one, or formations standing), what it was before it was written (muster.js
+// FORMATIONS_PER_POINT_FIRST); where there are none, the game's own.
+const perPointOf = (value, mustered, formations) => {
+  const written = Number(value);
+  if (Number.isFinite(written) && written > 0) return Math.min(written, 1000);
+  return mustered.length > 0 || formations.length > 0 ? FORMATIONS_PER_POINT_FIRST : FORMATIONS_PER_POINT;
+};
 
 // The forces of a world as they are kept: every part read through its bounds,
 // a formation under an order that is gone under none, an army with nobody in
@@ -491,7 +505,8 @@ export const normalizeForces = (value) => {
     if (Number.isFinite(number) && number >= next) next = number + 1;
   }
   const claims = claimsOf(value.claims);
-  return read({ v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), clock: Math.round(numberIn(value.clock, 0, 1e7, 0)), claims, bases: basesOf(value.bases, claims), shares: sharesOf(value.shares, claims), spots: spotsOf(value.spots, claims), callups: callupsOf(value.callups), mustered: musteredOf(value.mustered), filled: filledOf(value.filled) });
+  const mustered = musteredOf(value.mustered);
+  return read({ v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), clock: Math.round(numberIn(value.clock, 0, 1e7, 0)), claims, bases: basesOf(value.bases, claims), shares: sharesOf(value.shares, claims), spots: spotsOf(value.spots, claims), callups: callupsOf(value.callups), mustered, perPoint: perPointOf(value.perPoint, mustered, formations), filled: filledOf(value.filled) });
 };
 
 // A new id of a kind ("f" a formation, "a" an army, "o" an order), and the forces with the number spent.

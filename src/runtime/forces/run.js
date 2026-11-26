@@ -387,25 +387,30 @@ export const createForcesRun = (input = {}) => {
     const days = daysSince ? Number(daysSince(since)) : 0;
     return Number.isFinite(days) ? days : 0;
   };
-  run.callups = stored.callups.map((callup) => ({ ...callup, began: -worked(callup.since) }));
+  // (One that carries no date yet, as begin.js makes an army up with, begins on the run's first day, and is dated so.)
+  run.callups = stored.callups.map((callup) => (callup.since ? { ...callup, began: -worked(callup.since) } : { ...callup, since: dateOf(0), began: 0 }));
   // (A run that is not told how big a country's army may be has nothing more to call up.)
   const fieldable = typeof input.armySizeOf === "function" ? input.armySizeOf : () => 0;
-  // How many more formations a country could still call up: all it can field, less those under arms and those coming.
+  // The formations a country's people can still give: the men it can call on, less those it has called on this run,
+  // a formation's worth each, less those already coming.
+  const comingOf = (key) => run.callups.reduce((count, callup) => count + (nameKey(callup.owner) === key ? callup.want - callup.raised : 0), 0);
+  const peopleGive = (owner, coming) => Math.floor(Math.max(0, (Number(menLeft(owner)) - (run.drawn.get(nameKey(owner))?.men ?? 0)) / MEN_PER_FORMATION[era] - coming));
+  // How many more formations a country could still call up: all it can field, less those under arms and those coming,
+  // and never more than its people can give.
   run.reserveOf = (owner) => {
     const key = nameKey(owner);
     const under = run.troops.reduce((count, troop) => count + (!troop.gone && troop.key === key ? 1 : 0), 0);
-    const coming = run.callups.reduce((count, callup) => count + (nameKey(callup.owner) === key ? callup.want - callup.raised : 0), 0);
-    return Math.max(0, Math.floor(Number(fieldable(owner)) - under - coming));
+    const coming = comingOf(key);
+    return Math.max(0, Math.min(Math.floor(Number(fieldable(owner)) - under - coming), peopleGive(owner, coming)));
   };
   // A country calls up so many formations more, from today: as many of them as it has left to call. Returns how many.
-  // The most formations one call-up of the story's asks for at once.
-  const FORMATIONS_MOST_CALLED = 200;
+  // The most formations one call-up of the story's asks for at once (four times the 200 it was, with the armies: muster.js FORMATIONS_PER_POINT).
+  const FORMATIONS_MOST_CALLED = 800;
   // (The story's call-up, storyOrders.js: `near`, a place to form up nearest; `beyond`, as many as its people can
   // give, past the army it keeps in peace. "all" is Infinity: every man it can still call on.)
   run.callUp = (owner, count, { near = null, beyond = false } = {}) => {
     const key = nameKey(owner);
-    const coming = run.callups.reduce((sum, callup) => sum + (nameKey(callup.owner) === key ? callup.want - callup.raised : 0), 0);
-    const people = Math.floor(Math.max(0, Number(menLeft(owner)) / MEN_PER_FORMATION[era] - coming));
+    const people = peopleGive(owner, comingOf(key));
     const room = beyond ? Math.min(FORMATIONS_MOST_CALLED, people) : run.reserveOf(owner);
     const asked = count === Infinity ? room : Math.round(Number(count) || 0);
     const more = Math.min(Math.max(0, asked), room);
@@ -640,6 +645,9 @@ export const createForcesRun = (input = {}) => {
       shares: kept.shares,
       spots: run.ground.spots(),
       callups: run.callups.map(({ began: _began, ...callup }) => callup),
+      // (Who has been given its peacetime army, and at what size, goes on as it came: begin.js reads it next turn.)
+      mustered: stored.mustered,
+      perPoint: stored.perPoint,
       filled: run.filled,
     });
     const losses = [...run.losses.values()].map((entry) => ({ owner: entry.owner, strength: Math.round(entry.strength * 100) / 100, men: Math.round((entry.strength / FULL_STRENGTH) * MEN_PER_FORMATION[era]), destroyed: entry.destroyed, surrendered: entry.surrendered }));

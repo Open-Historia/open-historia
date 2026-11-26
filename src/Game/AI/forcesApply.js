@@ -37,7 +37,7 @@ import { bodyReport, bodyText, holdingsOf, holdingsText, readGround } from "../.
 import { readFrontMap, warStagesOf } from "./frontApply.js";
 import { forcesAllowed, forcesOn, onOldBattlefields } from "./frontsGate.js";
 import { engineRegionsOf, frontWorldReaders } from "./frontTurn.js";
-import { forcesOnEvents, forcesSpan, landSpawnsAsOrders, runTurnForces, stripForcesOps } from "./forcesTurn.js";
+import { forcesOnEvents, forcesSpan, landSpawnsAsOrders, menOfPeople, runTurnForces, stripForcesOps } from "./forcesTurn.js";
 
 export { forcesAllowed, forcesOn, onOldBattlefields };
 
@@ -94,6 +94,8 @@ const settingOf = async ({ world, game, campaignId, loadRegions }) => {
     holderOf: (region) => clean(groupAreas[atlas.regions[region].id]) || readers.controllerOf(atlas.regions[region].id),
     weightOf: readers.strengthOf,
     mixOf: (owner) => (military ? mixOf(readMilitary(readers.militaryOf(owner))) : null),
+    // All the men its people can give under arms: its peacetime army is raised within it.
+    menOf: menOfPeople(readers, { military }),
     // A country lets onto its ground the troops of one it is bound to defend, or that is bound to defend it.
     access: (owner, host) => isBoundToDefend(world, owner, host) || isBoundToDefend(world, host, owner),
   };
@@ -106,7 +108,7 @@ export const forcesSetting = settingOf;
 export const worldForces = async ({ world = {}, game = {}, campaignId = "", loadRegions = null } = {}) => {
   const setting = await settingOf({ world, game, campaignId, loadRegions });
   if (!setting) return null;
-  return beginForces({ world, atlas: setting.atlas, cities: setting.cities, holderOf: setting.holderOf, weightOf: setting.weightOf, mixOf: setting.mixOf, era: setting.era });
+  return beginForces({ world, atlas: setting.atlas, cities: setting.cities, holderOf: setting.holderOf, weightOf: setting.weightOf, mixOf: setting.mixOf, menOf: setting.menOf, era: setting.era });
 };
 
 // Who holds a place as the engine paints it, (lng, lat) => holder ("" off the map), for those that ask of a place
@@ -140,7 +142,7 @@ const pauseFor = (signal) => async () => {
 const fight = async ({ world, game, campaignId, loadRegions, signal, fromDate, toDate, requestedDays, round, events = [], warsAfter = null, postures = [], pauseEvery = 10 }) => {
   const setting = await settingOf({ world, game, campaignId, loadRegions });
   if (!setting) return null;
-  const began = beginForces({ world, atlas: setting.atlas, cities: setting.cities, holderOf: setting.holderOf, weightOf: setting.weightOf, mixOf: setting.mixOf, era: setting.era });
+  const began = beginForces({ world, atlas: setting.atlas, cities: setting.cities, holderOf: setting.holderOf, weightOf: setting.weightOf, mixOf: setting.mixOf, menOf: setting.menOf, era: setting.era });
   const result = await runTurnForces({
     world: { ...world, forces: began.forces },
     atlas: setting.atlas,

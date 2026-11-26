@@ -1,9 +1,9 @@
 // Run: node --test src/runtime/forces/staff.test.js
 import test from "node:test";
 import assert from "node:assert/strict";
-import { MEN_PER_FORMATION } from "./constants.js";
+import { FORMATIONS_PER_OWNER_MOST, MEN_PER_FORMATION } from "./constants.js";
 import { kmBetween } from "./globe.js";
-import { armyAtHome, armySizeOf, calledUp, kindsOf, shareOut, standingSizeOf, stationsOf } from "./muster.js";
+import { BASE_SIZE, FORMATIONS_PER_POINT, FORMATIONS_PER_POINT_FIRST, armyAtHome, armySizeOf, blockStep, calledUp, kindsOf, shareOut, standingSizeOf, stationPlace, stationsOf } from "./muster.js";
 import { createStaff } from "./staff.js";
 import { war, worldOf } from "./testKit.js";
 
@@ -11,10 +11,18 @@ const legend = { A: "Aland", B: "Borduria", N: "Neutralia" };
 const atWar = [war("Aland", "Borduria")];
 
 test("a country's army: what it can field, what it keeps in peace, and of which kinds", () => {
-  assert.equal(armySizeOf(24), 144);
-  assert.equal(standingSizeOf(24), 36);
+  assert.equal(armySizeOf(24), 576);
+  assert.equal(standingSizeOf(24), 144);
   assert.equal(armySizeOf(0.1), 2);
   assert.equal(standingSizeOf(0.1), 1);
+  // Four times the formations they were (and so four times the men: a formation is as many as ever), at war and in peace.
+  for (const weight of [2, 2.5, 8, 24, 60]) {
+    assert.equal(armySizeOf(weight) / armySizeOf(weight, FORMATIONS_PER_POINT_FIRST), FORMATIONS_PER_POINT / FORMATIONS_PER_POINT_FIRST);
+    assert.ok(Math.abs(standingSizeOf(weight) / standingSizeOf(weight, FORMATIONS_PER_POINT_FIRST) - 4) < 0.6, `standing at weight ${weight}`);
+  }
+  assert.equal(FORMATIONS_PER_POINT / FORMATIONS_PER_POINT_FIRST, 4);
+  // No country fields more than the most one may.
+  assert.equal(armySizeOf(1000), FORMATIONS_PER_OWNER_MOST);
   const kinds = kindsOf(20, 2);
   assert.equal(kinds.length, 20);
   assert.equal(kinds.filter((kind) => kind === "armor").length, 2);
@@ -47,6 +55,48 @@ test("an army stands at home in its own towns, the capital first, and never alon
   assert.ok(army.every((formation) => holderOf(world.atlas.regionAt(formation.lng, formation.lat)) === "Aland"));
   // A country with no town on the map stands its army in the middle of its largest regions.
   assert.equal(stationsOf(world.atlas, "Aland", { cities: [], holderOf }).length, 3);
+});
+
+test("a base is a square block round its station, as broad as it is deep, however many stand in it", () => {
+  // Every place of the block once, ring by ring: the first on the station, the next eight round it, then sixteen.
+  const seen = new Set();
+  for (let index = 0; index < 400; index += 1) {
+    const [east, north] = blockStep(index);
+    const ring = Math.max(Math.abs(east), Math.abs(north));
+    assert.ok(!seen.has(`${east},${north}`), `place ${index} is nobody else's`);
+    seen.add(`${east},${north}`);
+    assert.ok(index === 0 ? ring === 0 : (2 * ring - 1) ** 2 <= index && index < (2 * ring + 1) ** 2, `place ${index} is in its ring`);
+  }
+  // A base of a big country's army (its whole army in peace, at its dozen towns, some fifty a base) stands within
+  // forty kilometres of its station: one mark on the map from afar (Game/Map/forcesFeatures.js BASE_NEAR_KM).
+  const world = worldOf({ layout: ["A"], legend, step: 4 });
+  const middle = world.atlas.regions[world.region(0, 0)].at;
+  const station = { lng: middle[0], lat: middle[1], region: world.region(0, 0) };
+  for (const era of [0, 1, 2, 3]) {
+    let far = 0;
+    for (let index = 0; index < 49; index += 1) {
+      const [lng, lat] = stationPlace(world.atlas, station, index, era);
+      far = Math.max(far, kmBetween(lng, lat, station.lng, station.lat));
+    }
+    assert.ok(far <= 40, `era ${era}: ${far.toFixed(1)} km`);
+  }
+  // A body of BASE_SIZE a base: an army four times as large stands in as many bases as one a quarter of it did at four.
+  assert.equal(BASE_SIZE, 16);
+});
+
+test("what a country may still call up is never more than its people can give, less what it has drawn on them", () => {
+  const world = worldOf({ layout: ["AA"], legend });
+  world.stand("Aland", 0, 0);
+  // Its weight would field forty; its people can give the men of six formations.
+  const run = world.begin({ armySizeOf: () => 41, menLeft: () => 6 * MEN_PER_FORMATION[2], musterOf: () => ({ table: [1] }) });
+  assert.equal(run.reserveOf("Aland"), 6);
+  assert.equal(run.callUp("Aland", 40), 6);
+  assert.equal(run.reserveOf("Aland"), 0, "those coming are counted");
+  run.step();
+  assert.equal(run.troops.filter((troop) => !troop.gone).length, 7);
+  assert.equal(run.reserveOf("Aland"), 0, "those drawn on are counted");
+  // The story's call-up past the army kept in peace (storyOrders.js) draws on the same people.
+  assert.equal(run.callUp("Aland", Infinity, { beyond: true }), 0);
 });
 
 test("a call-up comes in over the days its country's curve gives, never more than it has left to call", () => {
