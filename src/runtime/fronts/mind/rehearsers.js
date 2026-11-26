@@ -37,6 +37,10 @@ export const rehearserCount = (threads) => {
 };
 // Cores that fail this many times are not made again: the run's own core fights everything, as before.
 const LOSSES_MOST = 3;
+// A silent core must not hold the entire queue forever. Missing scores are
+// evaluated by the existing deterministic on-core fallback in planner.js.
+export const REHEARSAL_JOB_TIMEOUT_MS = 60000;
+const aborted = () => new DOMException("The land war's run was called off.", "AbortError");
 
 // A core's answer to what it is sent: a "look" (the battle as it stands, and how its plans are weighed) is kept,
 // rebuilt on its first "job" (a plan: { bodies, air }), and each job answered with its value (null: not had).
@@ -65,7 +69,7 @@ export const answerRehearsal = (state, message) => {
   return { kind: "value", id: message.id, at: message.at, value: typeof value === "number" ? value : null };
 };
 
-export const createRehearsers = ({ size = 2, spawn = null, idleMs = 30000 } = {}) => {
+export const createRehearsers = ({ size = 2, spawn = null, idleMs = 30000, jobTimeoutMs = REHEARSAL_JOB_TIMEOUT_MS } = {}) => {
   const most = Math.max(0, Math.floor(Number(size) || 0));
   let cores = [];
   const waiting = [];
@@ -75,14 +79,15 @@ export const createRehearsers = ({ size = 2, spawn = null, idleMs = 30000 } = {}
   let resting = null;
   let closed = typeof spawn !== "function" || most < 1;
 
+  const retire = (core) => {
+    core.gone = true;
+    clearTimeout(core.timer);
+    core.timer = null;
+    core.at = -1;
+    try { core.worker.terminate(); } catch { /* gone already */ }
+  };
   const letGo = () => {
-    for (const core of cores) {
-      try {
-        core.worker.terminate();
-      } catch {
-        // (gone already)
-      }
-    }
+    for (const core of cores) retire(core);
     cores = [];
   };
   // With nothing to do for a while, the cores are let go.
@@ -108,7 +113,7 @@ export const createRehearsers = ({ size = 2, spawn = null, idleMs = 30000 } = {}
     letGo();
     try {
       for (let index = 0; index < most; index += 1) {
-        const core = { worker: spawn(index), look: 0, at: -1, gone: false };
+        const core = { worker: spawn(index), look: 0, at: -1, gone: false, timer: null };
         core.worker.onmessage = (event) => heard(core, event?.data);
         core.worker.onerror = () => lost(core);
         core.worker.onmessageerror = () => lost(core);
@@ -135,6 +140,12 @@ export const createRehearsers = ({ size = 2, spawn = null, idleMs = 30000 } = {}
       }
       core.worker.postMessage({ kind: "job", id: batch.id, at, job: batch.jobs[at] });
       core.at = at;
+      core.timer = setTimeout(() => {
+        if (!core.gone && current === batch && core.at === at) {
+          console.warn("[fronts] a rehearsal core did not answer; its plans are weighed locally.");
+          lost(core);
+        }
+      }, jobTimeoutMs);
     } catch {
       // (A look that is not data throughout cannot be sent at all: none of its plans are had.)
       settle(batch, at, null);
@@ -145,25 +156,21 @@ export const createRehearsers = ({ size = 2, spawn = null, idleMs = 30000 } = {}
     }
   };
   const heard = (core, message) => {
-    if (message?.kind !== "value") return;
+    if (core.gone || message?.kind !== "value") return;
     const batch = current;
     if (!batch || message.id !== batch.id || core.at !== message.at) return;
+    clearTimeout(core.timer);
+    core.timer = null;
     core.at = -1;
     settle(batch, message.at, message.value);
     advance();
   };
   const lost = (core) => {
     if (core.gone) return;
-    core.gone = true;
     losses += 1;
     if (losses >= LOSSES_MOST) closed = true;
     if (current && core.at >= 0) settle(current, core.at, null);
-    core.at = -1;
-    try {
-      core.worker.terminate();
-    } catch {
-      // (gone already)
-    }
+    retire(core);
     advance();
   };
   // The look being weighed: free cores given its next plans; once every plan is answered it is over and the next
@@ -196,15 +203,33 @@ export const createRehearsers = ({ size = 2, spawn = null, idleMs = 30000 } = {}
       }
       if (batch.left > 0) return;
       current = null;
+      batch.off();
       batch.resolve(batch.values);
     }
   };
   return {
     size: most,
-    weigh: (look, jobs) => new Promise((resolve) => {
+    weigh: (look, jobs, { signal = null } = {}) => new Promise((resolve, reject) => {
+      if (signal?.aborted) return reject(aborted());
       const list = Array.isArray(jobs) ? jobs : [];
-      looks += 1;
-      waiting.push({ id: looks, look, jobs: list, values: new Array(list.length).fill(undefined), next: 0, left: list.length, resolve });
+      const batch = { id: ++looks, look, jobs: list, values: new Array(list.length).fill(undefined), next: 0, left: list.length, resolve, off: () => signal?.removeEventListener("abort", cancel) };
+      const cancel = () => {
+        if (current === batch) {
+          // Only cores occupied by this cancelled batch are retired. Other
+          // queued runs keep their work; cancellation is not a core failure.
+          for (const core of cores) if (core.at >= 0) retire(core);
+          current = null;
+        } else {
+          const index = waiting.indexOf(batch);
+          if (index < 0) return;
+          waiting.splice(index, 1);
+        }
+        batch.off();
+        reject(aborted());
+        advance();
+      };
+      waiting.push(batch);
+      signal?.addEventListener("abort", cancel, { once: true });
       advance();
     }),
     close: () => {
@@ -217,6 +242,7 @@ export const createRehearsers = ({ size = 2, spawn = null, idleMs = 30000 } = {}
           batch.next += 1;
         }
         for (let at = 0; at < batch.jobs.length; at += 1) settle(batch, at, null);
+        batch.off();
         batch.resolve(batch.values);
       }
       current = null;

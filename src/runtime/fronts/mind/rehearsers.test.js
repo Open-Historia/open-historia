@@ -183,3 +183,59 @@ test("readiness-scaled mobilization is identical with worker rehearsals", async 
     assert.deepEqual(result, alone);
   } finally { pool.close(); }
 });
+
+test("cancelling a stalled active look frees the next run without counting core failures", async () => {
+  const controller = new AbortController();
+  let spawned = 0;
+  const pool = createRehearsers({ size: 1, idleMs: 0, spawn: () => {
+    const first = ++spawned === 1;
+    const core = { postMessage(m) {
+      if (!first && m.kind === "job") queueMicrotask(() => core.onmessage({data:{kind:"value",id:m.id,at:m.at,value:m.job.value}}));
+    }, terminate() {} };
+    return core;
+  }});
+  try {
+    const stalled = pool.weigh({}, [{value:1}], { signal: controller.signal });
+    const next = pool.weigh({}, [{value:2}]);
+    const rejected = assert.rejects(stalled, {name:"AbortError"});
+    controller.abort();
+    await rejected;
+    assert.deepEqual(await next, [2]);
+    assert.equal(spawned, 2);
+  } finally { pool.close(); }
+});
+
+test("cancelled queued look is removed without disturbing the active look", async () => {
+  let core, job;
+  const pool = createRehearsers({ size:1, idleMs:0, spawn: () => core = {
+    postMessage(m) { if (m.kind === "job") job = m; }, terminate() {}
+  }});
+  const controller = new AbortController();
+  try {
+    const active = pool.weigh({}, [{value:1}]);
+    const queued = pool.weigh({}, [{value:2}], {signal:controller.signal});
+    const rejected = assert.rejects(queued, {name:"AbortError"});
+    controller.abort();
+    await rejected;
+    core.onmessage({data:{kind:"value",id:job.id,at:job.at,value:1}});
+    assert.deepEqual(await active,[1]);
+    assert.equal(job.job.value,1);
+  } finally { pool.close(); }
+});
+
+test("a silent rehearsal core falls back rather than holding subsequent looks indefinitely", async () => {
+  let spawned = 0;
+  const pool = createRehearsers({size:1,idleMs:0,jobTimeoutMs:20,spawn:()=>{
+    const first=++spawned===1;
+    const core={postMessage(m){
+      if(!first&&m.kind==="job")queueMicrotask(()=>core.onmessage({data:{kind:"value",id:m.id,at:m.at,value:m.job.value}}));
+    },terminate(){}};
+    return core;
+  }});
+  try {
+    const first=pool.weigh({},[{value:1},{value:2}]);
+    const next=pool.weigh({},[{value:3}]);
+    assert.deepEqual(await first,[null,null]);
+    assert.deepEqual(await next,[3]);
+  } finally {pool.close();}
+});

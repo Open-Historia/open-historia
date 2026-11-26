@@ -15,7 +15,10 @@ const pending = new Map();
 
 const giveUp = (reason) => {
   broken = true;
-  for (const run of pending.values()) run.reject(Object.assign(new Error(reason), { offPage: true }));
+  for (const run of pending.values()) {
+    run.off();
+    run.reject(Object.assign(new Error(reason), { offPage: true }));
+  }
   pending.clear();
   try {
     worker?.terminate();
@@ -32,16 +35,24 @@ const workerOf = () => {
     console.warn("[fronts] the land war's worker could not be made; wars are fought on the page.", error);
     return null;
   }
-  worker.onmessage = async (event) => {
+  const target = worker;
+  target.onmessage = async (event) => {
+    if (worker !== target) return;
     const message = event?.data ?? {};
     const run = pending.get(message.kind === "ask" ? message.run : message.id);
     if (message.kind === "ask") {
       if (!run) return;
       try {
         const value = await run.answer(message.name, message.value);
-        worker?.postMessage({ kind: "answer", id: message.id, value });
+        if (worker === target && pending.get(message.run) === run) target.postMessage({ kind: "answer", id: message.id, value });
       } catch (error) {
-        worker?.postMessage({ kind: "answer", id: message.id, error: String(error?.message ?? error) });
+        if (worker === target && pending.get(message.run) === run) {
+          try {
+            target.postMessage({ kind: "answer", id: message.id, error: String(error?.message ?? error) });
+          } catch (sendError) {
+            giveUp(String(sendError?.message ?? sendError));
+          }
+        }
       }
       return;
     }
@@ -52,9 +63,12 @@ const workerOf = () => {
     else if (message.aborted) run.reject(new DOMException("The land war's run was called off.", "AbortError"));
     else run.reject(Object.assign(new Error(String(message.error ?? "the land war's worker failed")), { offPage: true }));
   };
-  worker.onerror = (event) => {
+  target.onerror = (event) => {
     event?.preventDefault?.();
-    giveUp(String(event?.message || "the land war's worker failed"));
+    if (worker === target) giveUp(String(event?.message || "the land war's worker failed"));
+  };
+  target.onmessageerror = () => {
+    if (worker === target) giveUp("the land war's worker returned unreadable data");
   };
   return worker;
 };
@@ -80,7 +94,12 @@ export const fightOffPage = (args, { signal = null } = {}) => new Promise((resol
   const onAbort = () => {
     if (!pending.has(id)) return;
     pending.delete(id);
-    target.postMessage({ kind: "abort", id });
+    off();
+    try {
+      target.postMessage({ kind: "abort", id });
+    } catch (error) {
+      if (worker === target) giveUp(String(error?.message ?? error));
+    }
     reject(new DOMException("The land war's run was called off.", "AbortError"));
   };
   const off = () => signal?.removeEventListener?.("abort", onAbort);

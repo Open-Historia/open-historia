@@ -734,7 +734,8 @@ const advanceIn = async (run, days, pause) => {
     if (typeof step.value?.wait === "function") {
       try {
         reply = await step.value.wait();
-      } catch {
+      } catch (error) {
+        if (error?.name === "AbortError") throw error;
         reply = undefined;
       }
       continue;
