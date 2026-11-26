@@ -58,7 +58,7 @@ export const SEA_LEG = -2;
 const HARBOUR_STEPS = 8;
 const HARBOURS_TRIED = 5;
 
-// The regions in which each country at war has the enemy about: one holding an
+// The regions in which each country at war (or in an incursion: parties.js foesOf) has the enemy about: one holding an
 // enemy formation, or next to one that does. There a march is an advance and
 // looks out for contact; elsewhere nobody is looked for.
 export const markDanger = (run) => {
@@ -70,7 +70,7 @@ export const markDanger = (run) => {
     if (troop.gone || troop.region < 0) continue;
     let enemies = enemiesOf.get(troop.key);
     if (!enemies) {
-      enemies = relations.enemiesOf(troop.owner);
+      enemies = relations.foesOf(troop.owner);
       enemiesOf.set(troop.key, enemies);
     }
     for (const enemy of enemies) {

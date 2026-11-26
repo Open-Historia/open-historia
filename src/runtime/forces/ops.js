@@ -7,7 +7,8 @@
 //   order      an order for formations picked out (or for an army): move, take,
 //              attack, hold, dig, man or withdraw, with where and what: a place
 //              (`to`), a line to form up along (`path`), each formation's own
-//              place on it (`slots`), regions, a target
+//              place on it (`slots`), each formation's own arrow to its place
+//              in an advance (`arrows`), regions, a target
 //   mode       the formations picked out put in a mode (state.js MODES): at
 //              ease, stationed, defending, attacking or conquering. One under
 //              an order its new mode does not fit leaves that order
@@ -30,7 +31,7 @@
 // Pure, and runs in bare node.
 
 import { nameKey } from "./parties.js";
-import { MODES, ORDER_KINDS, ORDER_UNITS_MOST, formationRecord, modeFitsOrder, modeOf, normalizeForces, orderRecord, pathOf, slotsOf, viaOf, withArmy, withOrder } from "./state.js";
+import { MODES, ORDER_KINDS, ORDER_UNITS_MOST, arrowsOf, formationRecord, modeFitsOrder, modeOf, normalizeForces, orderRecord, pathOf, slotsOf, viaOf, withArmy, withOrder } from "./state.js";
 
 export const FORCES_OPS = Object.freeze(["order", "mode", "release", "cancel", "army", "disperse", "name", "callup", "standdown"]);
 // An order may name every formation a country fields (state.js), so that "all of them" is never cut short.
@@ -64,6 +65,8 @@ export const cleanForcesOp = (op) => {
     const via = to ? viaOf(op.via, to) : null;
     // (Each formation's own place in a formation drawn: only for the formations the op names.)
     const slots = slotsOf(op.slots, units);
+    // (Each formation's own arrow in an advance drawn, to its own place: only for the formations the op names.)
+    const arrows = arrowsOf(op.arrows, units);
     return {
       op: "order",
       kind: op.kind,
@@ -73,6 +76,7 @@ export const cleanForcesOp = (op) => {
       ...(via ? { via } : {}),
       ...(path ? { path } : {}),
       ...(slots ? { slots } : {}),
+      ...(arrows ? { arrows } : {}),
       regions: ids(op.regions, REGIONS_MOST),
       line: clean(op.line, 64),
       target: clean(op.target),
@@ -131,7 +135,7 @@ export const applyForcesOp = (forces, op, { player = "", date = "", fieldable = 
   if (sent.op === "order") {
     const army = sent.army ? all.armies.find((entry) => entry.id === sent.army && nameKey(entry.owner) === key) : null;
     if (picked.length === 0 && !army) return { error: "None of your formations was picked out." };
-    if ((sent.kind === "move" || sent.kind === "withdraw") && !sent.to && !sent.path) return { error: "That order needs a place to go to." };
+    if ((sent.kind === "move" || sent.kind === "withdraw") && !sent.to && !sent.path && !sent.slots) return { error: "That order needs a place to go to." };
     if (sent.kind === "take" && sent.regions.length === 0) return { error: "That order needs ground to take." };
     if (sent.kind === "attack" && !sent.to && sent.regions.length === 0 && !sent.target) return { error: "That order needs somebody to attack." };
     if (sent.kind === "man" && !sent.line) return { error: "That order needs a line to man." };

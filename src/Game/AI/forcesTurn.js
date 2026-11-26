@@ -172,7 +172,9 @@ export const forcesMoments = ({ events = [], warsBefore = [], warsAfter = null, 
 //             commander, by what it has learnt, where none is given
 //   drawFills whether what falls for being surrounded is to be drawn: the run traces each fill's outline
 //             (runtime/forces/ground.js traceFill) for the map
-export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, fromDate = "", requestedDays = 0, toDate = "", seed = "", era = 2, players = [], events = [], warsAfter = null, postures = [], access = null, seaOpen = null, military = true, terrainAreas = [], script = [], command = null, drawFills = false } = {}) => {
+//   recordTracks  whether the way each formation goes is kept with its forces, for the map's arrows
+//             (runtime/forces/tracks.js): for a turn's run, whose forces the world keeps
+export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, fromDate = "", requestedDays = 0, toDate = "", seed = "", era = 2, players = [], events = [], warsAfter = null, postures = [], access = null, seaOpen = null, military = true, terrainAreas = [], script = [], command = null, drawFills = false, recordTracks = false } = {}) => {
   const span = forcesSpan({ fromDate, toDate, requestedDays, events });
   const moments = forcesMoments({ events, warsBefore: world.wars, warsAfter, postures, fromDate, days: span.days, dayOf: span.dayOf });
   const byDay = new Map();
@@ -189,6 +191,7 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
     forces: world.forces,
     wars: world.wars,
     drawFills: drawFills === true,
+    recordTracks: recordTracks === true,
     days: span.days,
     date: fromDate,
     dateOf: span.dateOf,

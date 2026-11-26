@@ -16,7 +16,9 @@
 //             (the rest follow in rows behind); others gather round the place.
 //             Sent along a way drawn on the map (`via`), each goes to each
 //             place on it in turn, by itself and at its own pace, a little to
-//             one side of the way as it comes, and on to the place it ends at
+//             one side of the way as it comes, and on to the place it ends at.
+//             Sent in an advance (`arrows`), each along its own arrow, by the
+//             place it turns at, to its own place at the end of it
 //   take      go through the regions named and take all of them. The ground
 //             still to be taken is shared out in lanes, side by side, no more
 //             of them than its breadth takes (a formation takes TAKE_KM to
@@ -291,6 +293,18 @@ export const wayAhead = (run, order, ends) => {
     return ahead;
   });
 };
+
+// The way each formation of an advance still has to go, where each has an arrow of its own (the war room's Advance:
+// advance.js): the places its arrow turns at that it has not got to yet (`passed` counts those it has), and then its
+// own place at the arrow's end (`ends`, as its place in the order puts it). One with no arrow of its own goes
+// straight to its place.
+export const arrowsAhead = (order, ends) => order.troops.map((troop, index) => {
+  const arrow = order.arrows[troop.id];
+  // (An arrow is from where it stood, by each turn, to its end: the turns are what lie between.)
+  const ahead = Array.isArray(arrow) ? arrow.slice(1 + (order.passed?.[troop.id] ?? 0), -1) : [];
+  if (ends[index]) ahead.push(ends[index]);
+  return ahead;
+});
 
 // Where each formation of an order that names a place, or a line, is to go.
 const goalsOf = (run, order) => {
@@ -592,7 +606,8 @@ const taskOfPlace = (run, order, kind) => {
   const goals = goalsOf(run, order);
   // Along a way drawn on the map, each makes for the next place on it it has not got to, and goes on from there
   // along the rest (`then`) as far as its day takes it; the march counts each it gets to in the order's `passed`.
-  const along = Array.isArray(order.via) && order.via.length > 0 ? wayAhead(run, order, goals) : null;
+  // In an advance, each along its own arrow.
+  const along = Array.isArray(order.via) && order.via.length > 0 ? wayAhead(run, order, goals) : order.arrows ? arrowsAhead(order, goals) : null;
   if (along && !order.passed) order.passed = {};
   let arrived = true;
   order.troops.forEach((troop, index) => {
@@ -604,7 +619,7 @@ const taskOfPlace = (run, order, kind) => {
   });
   // A move or a withdrawal is over when everybody is there. Standing somewhere is never over.
   if (kind === "stand") order.state = arrived ? "standing" : "under-way";
-  else if (arrived) close(run, order, "done", order.to || order.path ? "arrived" : "nowhere was named to go to");
+  else if (arrived) close(run, order, "done", order.to || order.path || order.slots ? "arrived" : "nowhere was named to go to");
   else order.state = "under-way";
 };
 
@@ -793,7 +808,7 @@ export const assignTasks = (run) => {
   // One that is attacking, under no order, goes for the nearest of the enemy within reach of it.
   const seek = SEEK_KM[run.era];
   for (const troop of run.troops) {
-    if (troop.gone || troop.out || troop.region < 0 || troop.mode !== "attack" || troop.task !== STANDING || troop.strength < ATTACK_STOP || !relations.atWar(troop.owner)) continue;
+    if (troop.gone || troop.out || troop.region < 0 || troop.mode !== "attack" || troop.task !== STANDING || troop.strength < ATTACK_STOP || !relations.fights(troop.owner)) continue;
     const about = new Set();
     for (const region of atlas.regionsNear(troop.lng, troop.lat, seek)) {
       for (const other of run.byRegion.get(region) ?? []) if (!other.gone && relations.hostile(troop.owner, other.owner)) about.add(other);

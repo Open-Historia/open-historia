@@ -16,8 +16,9 @@
 //                 own nearest the shape, leaving out garrisons, those at sea and
 //                 those under an order of the story's (as the story's own send
 //                 leaves them out: storyOrders.js)
-//   their places  spread evenly along the shape, each formation given the place
-//                 that keeps the ways they take from crossing: first in the order
+//   their places  spread along the shape, each a little off its even share of it
+//                 (a line of men is never ruled straight), and each formation
+//                 given the place that keeps the ways they take from crossing: first in the order
 //                 they already stand along the shape, then any two whose ways
 //                 cross swap places (that always shortens the two ways together,
 //                 so it comes to an end), until none cross
@@ -32,7 +33,7 @@
 // Pure, the same on every machine, and runs in bare node.
 
 import { LINE_GAP, TAKE_KM } from "./constants.js";
-import { arcTan2, kmBetween, localKm, placeAlong, wayKm } from "./globe.js";
+import { arcTan2, drawFrom, kmBetween, localKm, offsetBy, placeAlong, wayKm } from "./globe.js";
 import { nameKey } from "./parties.js";
 import { ORDER_UNITS_MOST, PATH_POINTS_MOST, pointOf } from "./state.js";
 
@@ -121,18 +122,49 @@ export const formationFit = (shape, era = 2) => {
   return Math.max(1, Math.min(ORDER_UNITS_MOST, shape.closed ? Math.max(3, between) : between + 1));
 };
 
+// "make it so the formations tool doesnt line them up perfectly, they are a little unorganized" (the owner,
+// 2026-11-26). Given a seed, each place is a little off its even share of the shape, by chance from the seed: up or
+// down the shape by up to this share of the room between two places (less than half of it, so that no two places
+// change their order along the shape, and the ways to them still do not cross), and to one side of it or the other
+// by up to this share of a formation's breadth (TAKE_KM), never more than the room between two places.
+export const LOOSE_ALONG = 1 / 3;
+export const LOOSE_ACROSS = 0.5;
+
 // The places of `count` formations on a shape, as [lng, lat]: an open line's from one end to the other, evenly (one
 // alone at its middle), a ring's evenly round it from where it was begun.
-export const formationPlaces = (shape, count, { measure } = {}) => {
+//   seed   where given, each place a little off its even share (LOOSE_ALONG, LOOSE_ACROSS): the same seed, the same
+//          places, on every machine. An open line's places stay between its ends
+//   era    the engine's, for a formation's breadth
+export const formationPlaces = (shape, count, { measure, seed = "", era = 2 } = {}) => {
   const many = Math.max(0, Math.min(ORDER_UNITS_MOST, Math.floor(Number(count) || 0)));
   if (!shape || many === 0) return [];
   const { way, closed, km } = shape;
+  // The room between two places (for one alone on an open line, between it and either end).
+  const room = closed ? km / many : many === 1 ? km / 2 : km / (many - 1);
+  const loose = String(seed ?? "") !== "";
+  const breadth = TAKE_KM[Math.max(0, Math.min(TAKE_KM.length - 1, Math.round(Number(era) || 0)))];
+  const aside = Math.min(LOOSE_ACROSS * breadth, room);
+  const chance = (slot, what) => 2 * drawFrom(`${seed}|${slot}|${what}`) - 1;
   const places = [];
   for (let slot = 0; slot < many; slot += 1) {
-    const along = closed ? (slot * km) / many : many === 1 ? km / 2 : (slot * km) / (many - 1);
+    let along = closed ? (slot * km) / many : many === 1 ? km / 2 : (slot * km) / (many - 1);
+    if (loose) {
+      along += LOOSE_ALONG * room * chance(slot, "along");
+      along = closed ? ((along % km) + km) % km : Math.max(0, Math.min(km, along));
+    }
     const place = placeAlong(way, along, measure);
+    if (!place) continue;
+    let spot = [place.lng, place.lat];
+    if (loose && aside > 0) {
+      // (Across the shape as it runs there: its right hand where it runs east is south.)
+      const leg = Math.max(0, Math.min(way.length - 2, place.leg));
+      const [tx, ty] = localKm(way[leg + 1][0], way[leg + 1][1], way[leg][0], way[leg][1], measure);
+      const length = Math.sqrt(tx * tx + ty * ty);
+      const off = aside * chance(slot, "across");
+      if (length > 0) spot = offsetBy(place.lng, place.lat, (ty / length) * off, (-tx / length) * off, measure);
+    }
     // (Rounded as the order keeps them, so that what is shown is what is ordered.)
-    const point = place ? pointOf([place.lng, place.lat]) : null;
+    const point = pointOf(spot);
     if (point) places.push(point);
   }
   return places;
@@ -276,7 +308,8 @@ export const planFormation = ({ shape, forces, player, picked = [], count = null
     .map((entry) => ({ ...entry, on: nearestOn(laid, entry.flat) }))
     .sort((one, other) => one.on.off - other.on.off || (one.formation.id < other.formation.id ? -1 : one.formation.id > other.formation.id ? 1 : 0))
     .slice(0, many);
-  const spots = formationPlaces(shape, many, { measure });
+  // (A little off their even shares, by chance from those who stand in it: the same formations, the same places.)
+  const spots = formationPlaces(shape, many, { measure, era, seed: near.map((entry) => entry.formation.id).sort().join(",") });
   const flatSpots = spots.map((spot) => laid.flat(spot));
   const given = uncrossedPlaces(near.map((entry) => entry.flat), flatSpots, { along: (point) => nearestOn(laid, point).along, closed: shape.closed });
   // Which way is out: from a ring's middle; on an open line, away from where the troops come from.
