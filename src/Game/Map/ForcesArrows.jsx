@@ -46,7 +46,6 @@ const REDRAW_ZOOM = 0.12;
 // A playing waits while the map is covered (the loading cover, the vault door,
 // the notice of an update, as ForcesLayers.jsx's closing-in waits) or the page
 // is hidden, and begins as the map comes into view; past this it lets it go.
-const COVERS = ".oh-loading-screen, [data-oh-vault], .ohr-root, .oh-upd-anim";
 const WAIT_MOST_MS = 600000;
 
 // The runs shown already this session, by what they hold: each is played once.
@@ -154,7 +153,7 @@ const ForcesArrows = ({ forces = null, colorOf = null, beforeId = undefined }) =
       let paintedAt = 0;
       const tick = (now) => {
         if (playing.started < 0) {
-          const covered = document.hidden || Boolean(document.querySelector(COVERS));
+          const covered = document.hidden || Boolean(document.querySelector(".oh-loading-screen, [data-oh-vault], .ohr-root, .oh-upd-anim"));
           if (covered && now - playing.asked < WAIT_MOST_MS) {
             frame = requestAnimationFrame(tick);
             return;
