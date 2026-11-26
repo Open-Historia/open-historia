@@ -94,6 +94,24 @@ export const shareOut = (count, weights) => {
   return shares;
 };
 
+// The region each town of a map lies in, found once for that map and that list of towns: a call-up asks for its
+// country's stations every day it musters, in every copy of a war its commander tries a plan on, and finding every
+// town's region afresh each time was most of the time a commander took to look at a war of a whole world.
+const townRegions = new WeakMap();
+const townRegionsOf = (atlas, towns) => {
+  let byAtlas = townRegions.get(towns);
+  if (!byAtlas) {
+    byAtlas = new WeakMap();
+    townRegions.set(towns, byAtlas);
+  }
+  let regions = byAtlas.get(atlas);
+  if (!regions || regions.length !== towns.length) {
+    regions = towns.map((city) => atlas.regionAt(Number(city?.lng), Number(city?.lat)));
+    byAtlas.set(atlas, regions);
+  }
+  return regions;
+};
+
 // The places a country's army stands at home: its own towns on ground it
 // holds (its capital first, then the larger), or, on a map with no towns of
 // its, the middles of its largest regions. [{ lng, lat, weight, region }]
@@ -101,12 +119,25 @@ export const shareOut = (count, weights) => {
 //   holderOf   (region index) => who holds it
 export const stationsOf = (atlas, owner, { cities = [], holderOf } = {}) => {
   const key = nameKey(owner);
-  const mine = (region) => region >= 0 && nameKey(holderOf(region)) === key;
+  // (Each region asked of once: a country's towns are many to a region.)
+  const asked = new Map();
+  const mine = (region) => {
+    if (region < 0) return false;
+    let yes = asked.get(region);
+    if (yes === undefined) {
+      yes = nameKey(holderOf(region)) === key;
+      asked.set(region, yes);
+    }
+    return yes;
+  };
   const stations = [];
-  for (const city of Array.isArray(cities) ? cities : []) {
+  const towns = Array.isArray(cities) ? cities : [];
+  const regions = townRegionsOf(atlas, towns);
+  for (let at = 0; at < towns.length; at += 1) {
+    const city = towns[at];
     const lng = Number(city?.lng);
     const lat = Number(city?.lat);
-    const region = atlas.regionAt(lng, lat);
+    const region = regions[at];
     if (!mine(region)) continue;
     stations.push({ lng, lat, region, weight: Math.sqrt(Math.max(10000, Number(city.population) || 0) + (city.capital ? CAPITAL_PEOPLE : 0)), name: String(city.name ?? "") });
   }

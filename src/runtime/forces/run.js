@@ -429,15 +429,22 @@ export const createForcesRun = (input = {}) => {
       const due = Math.min(callup.want, Math.floor(callup.want * calledUp(table, run.day - callup.began) + 1e-9)) - callup.raised;
       if (!(due > 0)) continue;
       const key = nameKey(callup.owner);
-      // (They form up in the country's bases: as many of its stations as its whole army, with those coming, fills.)
-      const under = run.troops.reduce((count, troop) => count + (!troop.gone && troop.key === key ? 1 : 0), 0);
+      // (They form up in the country's bases: as many of its stations as its whole army, with those coming, fills.
+      // Its formations counted once: in all, and in each region.)
+      let under = 0;
+      const inRegion = new Map();
+      for (const troop of run.troops) {
+        if (troop.gone || troop.key !== key) continue;
+        under += 1;
+        inRegion.set(troop.region, (inRegion.get(troop.region) ?? 0) + 1);
+      }
       // (Where the story said, those of its towns nearest that place first.)
       const towns = stationsOf(atlas, callup.owner, { cities: input.cities, holderOf: run.holders.holder });
       if (Array.isArray(callup.near)) towns.sort((one, other) => kmBetween(one.lng, one.lat, callup.near[0], callup.near[1], atlas.measure) - kmBetween(other.lng, other.lat, callup.near[0], callup.near[1], atlas.measure) || one.region - other.region);
       const stations = basesFor(towns, under + callup.want - callup.raised);
       if (stations.length === 0) continue;
       const kinds = kindsOf(callup.want, era, typeof input.mixOf === "function" ? input.mixOf(callup.owner) : null);
-      const standing = stations.map((station) => run.troops.reduce((count, troop) => count + (!troop.gone && troop.key === key && troop.region === station.region ? 1 : 0), 0));
+      const standing = stations.map((station) => inRegion.get(station.region) ?? 0);
       const entry = run.drawn.get(key) ?? { owner: callup.owner, men: 0 };
       let came = 0;
       for (let turn = 0; turn < due; turn += 1) {
