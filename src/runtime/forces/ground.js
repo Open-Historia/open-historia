@@ -113,8 +113,17 @@ export const createGround = (atlas, holders, stored = {}) => {
   const lists = new Map();
   const versions = new Map();
   const measured = new Map();
-  // (`stored.marks`: what a ground this one is a copy of had measured already.)
-  const marked = stored?.marks instanceof Map ? new Map([...stored.marks].map(([region, names]) => [region, [...names]])) : new Map();
+  // (`stored.marks`: what a ground this one is a copy of had measured already, and the holder in the records each
+  // region had then: what was measured holds while that holder does.)
+  const marked = new Map();
+  const markedBase = new Map();
+  if (stored?.marks instanceof Map) {
+    for (const [region, mark] of stored.marks) {
+      if (!Array.isArray(mark?.names)) continue;
+      marked.set(region, [...mark.names]);
+      markedBase.set(region, mark.base);
+    }
+  }
   const touched = new Set();
   let clock = Math.max(0, Math.round(Number(stored?.clock) || 0));
 
@@ -444,10 +453,11 @@ export const createGround = (atlas, holders, stored = {}) => {
       const places = samplesOf(atlas, region);
       const each = 2 / places.length;
       names = marked.get(region);
-      if (!names || kept?.base !== base) {
+      if (!names || markedBase.get(region) !== base) {
         names = new Array(places.length / 2);
         for (let at = 0; at < places.length / 2; at += 1) names[at] = holderOfPlace(region, at, places);
         marked.set(region, names);
+        markedBase.set(region, base);
       }
       for (const holder of names) {
         const key = nameKey(holder);
@@ -838,7 +848,7 @@ export const createGround = (atlas, holders, stored = {}) => {
     namesOf: (region) => measure(region).names,
     // What has been measured of the regions with bands, to hand to a copy of this ground made from what
     // `write` gives (planner.js): the copy then asks nothing again that is known here.
-    marks: () => new Map([...marked].map(([region, names]) => [region, [...names]])),
+    marks: () => new Map([...marked].map(([region, names]) => [region, { names: [...names], base: markedBase.get(region) }])),
     // How many times a region's ground has changed.
     version: (region) => versions.get(region) ?? 0,
     // Whether any band lies on a region, and the regions that have any.
