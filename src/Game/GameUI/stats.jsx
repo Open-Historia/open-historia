@@ -34,7 +34,7 @@ import { assessPoliticalLandscape, ensureCountryAssessed, ensureIntelligenceRate
 import { wantsRating } from "../AI/militaryRating.js";
 import { militaryLookup, militaryReadinessOf } from "../../runtime/militaryStats.js";
 import PoliticalOverview from "./PoliticalOverview.jsx";
-import NationalTreasuryCard from "./NationalTreasuryCard.jsx";
+import NationalTreasuryCard, { ClassifiedTreasuryReading } from "./NationalTreasuryCard.jsx";
 import { STATS_FINANCE_WIDGET, statsSectionLimit } from "../../runtime/statIndexDefinitions.js";
 import { projectFundingMode } from "../../runtime/projectEngine.js";
 import { conditionalStatColor } from "./statColorPresentation.js";
@@ -380,7 +380,7 @@ const CustomStatsSheet = ({ definition, sheet, hiddenKeys = [], displayCurrency,
     const values = sheet?.customStats || {};
     const rows = new Map(definition.sections.flatMap(section => section.stats).map(stat => [stat.key, stat]));
     const sections = definition.sections
-        .map((section) => ({ ...section, stats: section.stats.filter((stat) => !hiddenKeys.includes(stat.key) && (stat.nativeMetric !== "treasuryCash" || (own && !shared))) }))
+        .map((section) => ({ ...section, stats: section.stats.filter((stat) => !hiddenKeys.includes(stat.key) && (stat.nativeMetric !== "treasuryCash" || (!shared && monetary))) }))
         .filter((section) => section.stats.length > 0);
 
     const visibleKeys = new Set(sections.flatMap(section => section.stats).map(stat => stat.key));
@@ -399,6 +399,10 @@ const CustomStatsSheet = ({ definition, sheet, hiddenKeys = [], displayCurrency,
     const openTreasury=section=>setTreasurySection({scope:treasuryScope,section});
     const treasuryDetails=section=>activeTreasurySection===section.key&&<NationalTreasuryCard target={target} own={own} shared={shared} inlineDetails onCloseDetails={closeTreasury}/>;
     const renderStat = (stat, widget = null, sectionKey) => {
+        // A foreign Treasury slot is layout-only: do not resolve a legacy
+        // value, inspect an account or offer a details action.
+        if (stat.nativeMetric === "treasuryCash" && !own)
+            return !shared && monetary ? <ClassifiedTreasuryReading key={stat.key} stat={stat} options={widget?.options}/> : null;
         if(stat.kind==="composition")return <StatsWidgetReading key={stat.key} stat={stat} value={values[stat.key]} appearance={widget?.appearance??"donut"} options={widget?.options} denominator={resolveCompositionDenominator(stat,[...rows.values()],sheet)} displayCurrency={displayCurrency}/>;
         const reading = stat.nativeMetric ? resolveNationalStatReading(stat, sheet, { intelligence: ratedIntelligence, militaryPower: nativeMilitaryProfile?.power ?? null, militaryReadiness: nativeMilitaryReadiness }) : null;
         if (stat.nativeMetric === "treasuryCash" && reading?.status === "context-required") return <NationalTreasuryCard key={stat.key} target={target} own={own} shared={shared} widget={stat} layoutWidget={Boolean(widget)} widgetOptions={widget?.options} onDetails={()=>openTreasury(sectionKey)} detailsOpen={Boolean(activeTreasurySection)} />;

@@ -68,3 +68,18 @@ test("the compact Treasury reading uses a full-tile accessible details trigger a
  assert.match(css,/\.oh-treasury-stat-trigger:focus-visible/);
  assert.match(css,/\.oh-treasury-stat-trigger:not\(:disabled\):hover/);
 });
+
+test("foreign Treasury preserves authored layout without resolving a reading or offering private actions",()=>{
+ const render=stats.slice(stats.indexOf("    const renderStat ="),stats.indexOf("    if (definition.layout) return"));
+ const foreign=render.indexOf('if (stat.nativeMetric === "treasuryCash" && !own)');
+ assert.ok(foreign>=0 && foreign<render.indexOf("resolveNationalStatReading"),"foreign branch must precede legacy or native resolution");
+ assert.match(render,/return !shared && monetary \? <ClassifiedTreasuryReading key=\{stat.key\} stat=\{stat\} options=\{widget\?\.options\}\/> : null;/);
+ const placeholder=card.slice(card.indexOf("export function ClassifiedTreasuryReading"),card.indexOf("export default function NationalTreasuryCard"));
+ assert.match(placeholder,/className="oh-swg-reading oh-treasury-classified"/);
+ assert.match(placeholder,/uiString\("Classified"\)/);
+ assert.match(placeholder,/uiString\("Foreign financial intelligence"\)/);
+ assert.match(placeholder,/className="oh-treasury-classified-lock" aria-hidden="true"/);
+ assert.doesNotMatch(placeholder,/button|onClick|onDetails|liquidCash|nationalTreasuryView|customStats|formatTreasury|useRuntimeState/);
+ assert.match(card,/if \(widget && !own\) return null/,"actual Treasury renderer remains owner-only");
+ assert.match(stats,/widget.system===STATS_FINANCE_WIDGET&&own&&!shared&&monetary/,"full finance summary stays private");
+});

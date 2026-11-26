@@ -88,3 +88,9 @@ button.oh-swg-finance-review { cursor:pointer; }
 .oh-treasury-stat-trigger:focus-visible { outline:2px solid var(--oh-ui-accent); outline-offset:-2px; }
 .oh-treasury-stat-trigger:disabled { cursor:default; }
 .oh-treasury-stat-trigger[aria-expanded="true"] svg { transform:rotate(90deg); }
+
+/* Confidential foreign readings retain authored geometry, without a button. */
+.oh-treasury-classified { position:relative; }
+.oh-treasury-classified .oh-swg-label { padding-inline-end:1.15rem; }
+.oh-treasury-classified .oh-swg-value,.oh-treasury-classified-lock { color:var(--oh-grey-muted); }
+.oh-treasury-classified-lock { position:absolute; inset-inline-end:.5rem; top:.65rem; pointer-events:none; }

@@ -32,6 +32,17 @@ const RateRows = ({ rates, displayCurrency }) => (
   </dl>
 );
 
+// Foreign placeholder is deliberately data-free. It accepts authored display
+// metadata only, not a Treasury view, balance, history or review callback.
+export function ClassifiedTreasuryReading({ stat, options = {} }) {
+  return <div className="oh-swg-reading oh-treasury-classified" data-presentation="number" data-text-size={options.textSize ?? "normal"} style={{textAlign:options.align || undefined}}>
+    <div className="oh-swg-label" dir="auto">{stat.icon} {stat.label}</div>
+    <svg className="oh-treasury-classified-lock" aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/></svg>
+    <div className="oh-swg-value">{uiString("Classified")}</div>
+    <div className="oh-swg-note">{uiString("Foreign financial intelligence")}</div>
+  </div>;
+}
+
 export default function NationalTreasuryCard({ target, shared, own, financeWidget = false, widget = null, layoutWidget = false, widgetOptions, onDetails, detailsOpen = false, inlineDetails = false, onCloseDetails, financeOverview = false }) {
   const displayCurrency = useSyncExternalStore(subscribeEconomicDisplayCurrency, getActiveEconomicDisplayCurrency);
   const game = useRuntimeState("game", selectGame);

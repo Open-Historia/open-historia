@@ -44,7 +44,7 @@ test("custom layout owns widget positions; technical panels are confined to expl
  const src=fs.readFileSync(new URL("./stats.jsx",import.meta.url),"utf8");
  const custom=src.slice(src.indexOf("const CustomStatsSheet ="),src.indexOf("const IntelligenceServiceCard ="));
  assert.match(custom,/stat.nativeMetric === "treasuryCash" && reading\?\.status === "context-required"/);
- assert.match(custom,/stat.nativeMetric !== "treasuryCash" \|\| \(own && !shared\)/);
+ assert.match(custom,/stat.nativeMetric !== "treasuryCash" \|\| \(!shared && monetary\)/);
  assert.match(custom,/stat.key === "intelligenceService"/);
  const beforeAdvanced=src.slice(src.indexOf("const StatsPaneBody"),src.indexOf("{advancedOpen && ("));
  assert.doesNotMatch(beforeAdvanced,/<NativeStatsCalibrationReview|<StatAssessmentHistory|data-oh-stat-source-review|<NationalTreasuryCard/);

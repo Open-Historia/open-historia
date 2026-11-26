@@ -14,7 +14,10 @@ const world = (live = true) => normalizeWorldState({
 });
 test("the Treasury view distinguishes missing, explicit zero, authored opening, and settled cash, without exposing foreign accounts", () => {
   assert.equal(view.nationalTreasuryView({}, game()).status, "unavailable");
-  assert.equal(view.nationalTreasuryView(world(), game(), { target: "Germany" }).status, "unavailable");
+  assert.deepEqual(view.nationalTreasuryView(world(), game(), { target: "Germany" }), { status: "unavailable" });
+  assert.deepEqual(view.nationalTreasuryView(world(), game(), { target: "Unknown" }), { status: "unavailable" });
+  assert.equal(view.nationalTreasuryView(world(), game("Germany"), { target: "Germany" }).liquidCashMinor, 9999);
+  assert.deepEqual(view.nationalTreasuryView(world(), game("Germany"), { target: "France" }), { status: "unavailable" });
   assert.equal(view.nationalTreasuryView(world(), game(), { shared: true }).status, "unavailable");
   assert.equal(view.nationalTreasuryView({ projectFundingMode: "nonmonetary" }, game()).status, "nonmonetary");
   const initial = view.nationalTreasuryView(world(false), game("France", "1912-03-01"));
