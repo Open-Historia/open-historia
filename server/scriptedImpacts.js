@@ -41,12 +41,14 @@ export const SCRIPTED_IMPACT_TYPES = [
 export const SCRIPTED_FORCE_AIMS = ["hold", "attack", "take"];
 export const SCRIPTED_FORCE_POSTURES = ["defend", "attack", "all-out"];
 export const SCRIPTED_FORCES_MOST = 12;
+// The most formations one row may name: forceOrders.js FORCE_ORDER_COUNT_MOST, four times the 60 it was with the armies.
+export const SCRIPTED_FORCE_COUNT_MOST = 240;
 const FORCE_OPS = new Set(["raise", "send", "posture", "withdraw", "lose"]);
 const forceCount = (value) => {
   const word = text(value).toLowerCase();
   if (word === "all") return "all";
   const number = Math.round(Number(word));
-  return word && Number.isFinite(number) && number >= 1 ? String(Math.min(60, number)) : "";
+  return word && Number.isFinite(number) && number >= 1 ? String(Math.min(SCRIPTED_FORCE_COUNT_MOST, number)) : "";
 };
 // A name as a field of a line: no "~" in it.
 const lineField = (value) => text(value, 160).replace(/~/g, " ").replace(/\s+/g, " ").trim();
