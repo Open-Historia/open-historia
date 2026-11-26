@@ -91,7 +91,7 @@ import { createFrame, pointInFrame, projectorOf } from "./frame.js";
 import { landWithin, othersOnWay } from "./invade.js";
 import { draw, formationsLeft, manpowerReport, menOf, menPerFormation, partLeft, sendHome } from "./manpower.js";
 import { applyOrder, assignOrder, fallBackOverland, giveWay, landCarried, putAshore, readSieges, setStandingOrder, standingOf } from "./orders.js";
-import { foldBattlefieldName, isWarIdName, normalizeBattlefields } from "./record.js";
+import { foldBattlefieldName, isWarIdName, normalizeBattlefields, uniqueBattlefieldName } from "./record.js";
 import { authoredName } from "./scenarioFronts.js";
 import { breakthroughAnswer, callUpNeed, sideIsPlayed, staffDecision, staffMayOrder, staffStanding } from "./staff.js";
 import { findPockets } from "./supply.js";
@@ -325,7 +325,8 @@ const nameFor = (run, battle) => {
     for (let index = 1; index < cells.length; index += 1) if (cells[index] > cells[best]) best = index;
     return battle.sides[side][best];
   });
-  const taken = (name) => run.battles.some((other) => other !== battle && foldBattlefieldName(other.name) === foldBattlefieldName(name));
+  const occupied = new Set(run.battles.filter((other) => other !== battle).map((other) => foldBattlefieldName(other.name)));
+  const taken = (name) => occupied.has(foldBattlefieldName(name));
   // A front its scenario's author named is called that (scenarioFronts.js).
   const authored = clean(authoredName(run.input?.authored, battle.sides), BATTLEFIELD_NAME_MAX);
   if (authored && !taken(authored)) return authored;
@@ -342,10 +343,7 @@ const nameFor = (run, battle) => {
   }
   const named = city ? clean(`${lead[0]} - ${lead[1]} front, ${city.name}`, BATTLEFIELD_NAME_MAX) : "";
   if (named && !taken(named)) return named;
-  for (let count = 2; ; count += 1) {
-    const numbered = clean(`${plain} ${count}`, BATTLEFIELD_NAME_MAX);
-    if (!taken(numbered)) return numbered;
-  }
+  return uniqueBattlefieldName(plain, occupied);
 };
 
 // The name an order gives a battlefield, as it may be kept: none when it is a
