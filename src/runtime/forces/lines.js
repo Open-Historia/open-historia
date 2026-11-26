@@ -68,15 +68,20 @@ export const linksAmong = (places, { linked, reach, measure, near = null }) => {
       const km = kmBetween(one.lng, one.lat, other.lng, other.lat, measure);
       if (km > reach) continue;
       const [x, y] = localKm(other.lng, other.lat, one.lng, one.lat, measure);
-      found.push({ other, km, x, y });
+      found.push({ other, km, x, y, r: Math.sqrt(x * x + y * y) });
     }
+    // (Nearest first: one that stands between two is nearer the first of them than the circle's far side, so the
+    // rest need not be looked at, and in a crowd one between is found among the first.)
+    const nearest = [...found].sort((a, b) => a.r - b.r);
     for (const entry of found) {
       if (entry.other.at <= one.at) continue;
       const mx = entry.x / 2;
       const my = entry.y / 2;
       const half = entry.km / 2;
+      const within = entry.r / 2 + half + 1e-6;
       let between = false;
-      for (const third of found) {
+      for (const third of nearest) {
+        if (third.r > within) break;
         if (third === entry) continue;
         const dx = third.x - mx;
         const dy = third.y - my;
