@@ -45,6 +45,8 @@
 //                 they were (muster.js FORMATIONS_PER_POINT). A save whose
 //                 armies were raised at fewer has them made up once, by a
 //                 call-up (begin.js)
+//     filled      what fell in the last run for being surrounded (filledOf below)
+//     tracks      the way each formation went in the last run, made small (tracks.js), for the map's arrows
 //   }
 //
 // A formation:
@@ -100,6 +102,7 @@
 
 import { ARMIES_MOST, BASE_WORKS_MOST, FORMATIONS_MOST, FORMATIONS_PER_OWNER_MOST, FULL_STRENGTH, LAND_KINDS, ORDERS_MOST } from "./constants.js";
 import { FORMATIONS_PER_POINT, FORMATIONS_PER_POINT_FIRST } from "./muster.js";
+import { emptyTracks, tracksOf } from "./tracks.js";
 
 export const FORCES_VERSION = 1;
 export const MODES = Object.freeze(["ease", "station", "defend", "attack", "conquer"]);
@@ -239,7 +242,7 @@ const read = (forces) => {
   return forces;
 };
 
-export const emptyForces = () => read({ v: FORCES_VERSION, next: 1, formations: [], armies: [], orders: [], lines: {}, clock: 0, claims: {}, bases: {}, shares: {}, spots: {}, callups: [], mustered: [], perPoint: FORMATIONS_PER_POINT, filled: [] });
+export const emptyForces = () => read({ v: FORCES_VERSION, next: 1, formations: [], armies: [], orders: [], lines: {}, clock: 0, claims: {}, bases: {}, shares: {}, spots: {}, callups: [], mustered: [], perPoint: FORMATIONS_PER_POINT, filled: [], tracks: emptyTracks() });
 
 export const formationRecord = (value) => {
   if (!isRecord(value)) return null;
@@ -582,7 +585,7 @@ export const normalizeForces = (value) => {
   }
   const claims = claimsOf(value.claims);
   const mustered = musteredOf(value.mustered);
-  return read({ v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), clock: Math.round(numberIn(value.clock, 0, 1e7, 0)), claims, bases: basesOf(value.bases, claims), shares: sharesOf(value.shares, claims), spots: spotsOf(value.spots, claims), callups: callupsOf(value.callups), mustered, perPoint: perPointOf(value.perPoint, mustered, formations), filled: filledOf(value.filled) });
+  return read({ v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), clock: Math.round(numberIn(value.clock, 0, 1e7, 0)), claims, bases: basesOf(value.bases, claims), shares: sharesOf(value.shares, claims), spots: spotsOf(value.spots, claims), callups: callupsOf(value.callups), mustered, perPoint: perPointOf(value.perPoint, mustered, formations), filled: filledOf(value.filled), tracks: tracksOf(value.tracks, seen) });
 };
 
 // A new id of a kind ("f" a formation, "a" an army, "o" an order), and the forces with the number spent.

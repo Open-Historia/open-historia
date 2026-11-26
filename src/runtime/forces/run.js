@@ -47,6 +47,7 @@ import { FORCES_VERSION, MODES, formationRecord, modeFitsOrder, modeForOrder, mo
 import { consume, feedTroops, readLevels, writeLevels } from "./supply.js";
 import { claimGround, settleGround } from "./taking.js";
 import { assignTasks } from "./tasks.js";
+import { createTrackRecorder, writeTracks } from "./tracks.js";
 import { dug, manLines, placeOnLine, readLines, worksMostOf, writeLines } from "./works.js";
 
 const list = (value) => (Array.isArray(value) ? value : []);
@@ -113,6 +114,8 @@ const terrainOf = (atlas, areas) => {
 //   players          the countries people play: the script orders none of their formations
 //   onDay            (run, day) => what the caller puts on this day (orders through run.give, wars through run.setWars)
 //   staff            (run, day) => the orders of countries nobody plays
+//   recordTracks     whether the way each formation goes is kept, for the map's arrows (tracks.js): only for a run
+//                    whose forces the world keeps
 export const createForcesRun = (input = {}) => {
   const { atlas } = input;
   const era = Math.max(0, Math.min(3, Math.round(Number(input.era) || 0)));
@@ -162,6 +165,8 @@ export const createForcesRun = (input = {}) => {
     // (Game/Map/forcesFillShapes.js).
     filled: [],
     drawFills: input.drawFills === true,
+    // Where each formation is at the end of every day, with `recordTracks` (tracks.js): its result's forces keep it.
+    tracker: input.recordTracks === true ? createTrackRecorder() : null,
     fillsMade: [],
     captures: [],
     // What came of the story's orders (storyOrders.js), as the turn carried them out: [{ day, line, done, reason? }].
@@ -705,6 +710,7 @@ export const createForcesRun = (input = {}) => {
     feedTroops(run);
     assignTasks(run);
     moveTroops(run);
+    run.tracker?.day(run);
     index();
     manLines(run.lines, run.troops, { friendly: run.relations.together, standing: run.standing, measure: atlas.measure });
     fightDay(run);
@@ -754,6 +760,7 @@ export const createForcesRun = (input = {}) => {
       mustered: stored.mustered,
       perPoint: stored.perPoint,
       filled: run.filled,
+      tracks: writeTracks(run.tracker, { days: run.day, ids: new Set(formations.map((formation) => formation.id)) }),
     });
     const losses = [...run.losses.values()].map((entry) => ({ owner: entry.owner, strength: Math.round(entry.strength * 100) / 100, men: Math.round((entry.strength / FULL_STRENGTH) * MEN_PER_FORMATION[era]), destroyed: entry.destroyed, surrendered: entry.surrendered }));
     return {

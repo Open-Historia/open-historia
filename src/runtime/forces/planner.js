@@ -453,6 +453,8 @@ export const copyOf = (run, theatre, { staff = null, seed = "", data = copyDataO
     onDay: null,
     // (A copy tries a plan: what fell in it is never drawn.)
     drawFills: false,
+    // (...and nothing of where its formations went is kept.)
+    recordTracks: false,
     staff,
   });
   copy.copied = true;

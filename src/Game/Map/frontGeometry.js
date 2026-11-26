@@ -88,6 +88,44 @@ const curveOf = (track) => {
 
 // ---- a battlefield readied to be played ----------------------------------------------
 
+// One troop readied to be played from its track ([{ day, x, y, strength,
+// state }], x and y in whatever flat units the drawing measures in): its
+// curve, the point it set off from, and the stretches it did not walk as an
+// attacker. `about` is what else is known of it (owner, named, label, kind,
+// command, standing). The forces engine's formations are readied the same way
+// (forcesArrows.js), in their own units.
+export const readyTroop = (track, about = {}) => {
+  const curve = curveOf(track);
+  // The last point of the curve at which it still stood where it began:
+  // its way starts there, and it has none until it has left.
+  let setOff = 0;
+  while (setOff + 1 < curve.days.length && curve.xs[setOff + 1] === curve.xs[0] && curve.ys[setOff + 1] === curve.ys[0]) setOff += 1;
+  // The stretches of its path it did not walk as an attacker: falling back,
+  // giving ground, coming up behind the line. A way is drawn for an advance
+  // and for nothing else, so each of these ends the way that led up to it.
+  const breaks = [];
+  for (let point = 1; point < track.length; point += 1) {
+    const moved = Math.abs(track[point].x - track[point - 1].x) > 1 / 32 || Math.abs(track[point].y - track[point - 1].y) > 1 / 32;
+    if (!moved || TROOP_STATES[track[point].state] === ADVANCING) continue;
+    const last = breaks[breaks.length - 1];
+    if (last && last.to === track[point - 1].day) last.to = track[point].day;
+    else breaks.push({ from: track[point - 1].day, to: track[point].day });
+  }
+  return {
+    track,
+    curve,
+    setOff,
+    breaks,
+    command: Number.isInteger(about.command) ? about.command : -1,
+    kind: about.kind ?? TROOP_KINDS[0],
+    owner: about.owner ?? "",
+    named: about.named === true,
+    label: about.label ?? "",
+    // A troop the replay has no path for is where the record has it.
+    standing: about.standing ?? null,
+  };
+};
+
 // What frontAt needs of a view (record.js frontViewOf), made once for it: each
 // troop's curve.
 const stages = new WeakMap();
@@ -104,37 +142,14 @@ export const stageOf = (view) => {
     const made = [];
     for (let index = 0; index < count; index += 1) {
       const standing = list[index] ?? null;
-      const track = tracks[index] ?? [];
-      const curve = curveOf(track);
-      // The last point of the curve at which it still stood where it began:
-      // its way starts there, and it has none until it has left.
-      let setOff = 0;
-      while (setOff + 1 < curve.days.length && curve.xs[setOff + 1] === curve.xs[0] && curve.ys[setOff + 1] === curve.ys[0]) setOff += 1;
-      // The stretches of its path it did not walk as an attacker: falling back,
-      // giving ground, coming up behind the line. A way is drawn for an advance
-      // and for nothing else, so each of these ends the way that led up to it.
-      const breaks = [];
-      for (let point = 1; point < track.length; point += 1) {
-        const moved = Math.abs(track[point].x - track[point - 1].x) > 1 / 32 || Math.abs(track[point].y - track[point - 1].y) > 1 / 32;
-        if (!moved || TROOP_STATES[track[point].state] === ADVANCING) continue;
-        const last = breaks[breaks.length - 1];
-        if (last && last.to === track[point - 1].day) last.to = track[point].day;
-        else breaks.push({ from: track[point - 1].day, to: track[point].day });
-      }
-      const command = view.commands?.[side]?.[index];
-      made.push({
-        track,
-        curve,
-        setOff,
-        breaks,
-        command: Number.isInteger(command) ? command : -1,
+      made.push(readyTroop(tracks[index] ?? [], {
+        command: view.commands?.[side]?.[index],
         kind: TROOP_KINDS[standing?.kind ?? 0] ?? TROOP_KINDS[0],
         owner: view.sides[side]?.[standing?.owner ?? 0] ?? view.sides[side]?.[0] ?? "",
         named: standing?.named === true,
         label: standing?.named === true ? labels.get(`${side}:${index}`) ?? "" : "",
-        // A troop the replay has no path for is where the record has it.
         standing,
-      });
+      }));
     }
     return made;
   });
@@ -152,7 +167,7 @@ export const stageOf = (view) => {
   return stage;
 };
 
-const troopAt = (stage, troop, day) => {
+export const troopAt = (stage, troop, day) => {
   const { track, curve, setOff } = troop;
   if (track.length === 0) {
     const standing = troop.standing;
@@ -435,12 +450,14 @@ export const arrowRing = (way, day, halfWidth, over = ARROW_FRESH_DAYS) => {
 // grouping gives way to the next over a day, the arrows of the one fading as
 // those of the other come up, so nothing on the map jumps.
 
-// Where every troop is at every half day of the run, worked out once.
+// Where every troop is at every half day of the run, worked out once. (A stage
+// may ask for fewer steps a day, `perDay`: a long run of thousands of troops.)
 const STEPS_PER_DAY = 2;
 const STILL = 0.02;
 const tableOf = (stage) => {
   if (stage.table) return stage.table;
-  const steps = Math.max(0, Math.round((stage.end - stage.start) * STEPS_PER_DAY));
+  const perDay = stage.perDay > 0 ? stage.perDay : STEPS_PER_DAY;
+  const steps = Math.max(0, Math.round((stage.end - stage.start) * perDay));
   const sides = stage.troops.map((list) => list.map((troop) => {
     const { curve } = troop;
     const count = curve.days.length;
@@ -455,7 +472,7 @@ const tableOf = (stage) => {
     let far = 0;
     let first = steps;
     for (let step = 0; step <= steps; step += 1) {
-      const day = stage.start + step / STEPS_PER_DAY;
+      const day = stage.start + step / perDay;
       while (point < count - 1 && curve.days[point] < day) point += 1;
       if (day <= curve.days[0]) {
         xs[step] = curve.xs[0];
@@ -492,7 +509,7 @@ const tableOf = (stage) => {
     });
     return movers.sort((a, b) => list[b].far - list[a].far || a - b);
   });
-  stage.table = { steps, sides, order };
+  stage.table = { steps, sides, order, perDay };
   stage.groups = new Map();
   return stage.table;
 };
@@ -553,8 +570,8 @@ const groupingOf = (stage, bucket, reach, least, days) => {
   if (known) return known;
   const within = 2 ** (reachKey / REACH_KEYS);
   const atLeast = Math.max(leastKey / 8, STILL * 4);
-  const from = Math.min(table.steps, Math.max(0, Math.round((bucket * ARROW_GROUP_DAYS - days) * STEPS_PER_DAY)));
-  const to = Math.min(table.steps, (bucket + 1) * ARROW_GROUP_DAYS * STEPS_PER_DAY);
+  const from = Math.min(table.steps, Math.max(0, Math.round((bucket * ARROW_GROUP_DAYS - days) * table.perDay)));
+  const to = Math.min(table.steps, Math.round((bucket + 1) * ARROW_GROUP_DAYS * table.perDay));
   const groups = [];
   if (to > from) {
     table.sides.forEach((list, side) => {
@@ -624,8 +641,8 @@ const middleOf = (table, group) => {
 const groupWay = (stage, group, since, day) => {
   const table = tableOf(stage);
   const middle = middleOf(table, group);
-  const upTo = Math.min(table.steps, (day - stage.start) * STEPS_PER_DAY);
-  const begin = Math.max(middle.first, (since - stage.start) * STEPS_PER_DAY);
+  const upTo = Math.min(table.steps, (day - stage.start) * table.perDay);
+  const begin = Math.max(middle.first, (since - stage.start) * table.perDay);
   if (!(upTo > begin)) return null;
   const xs = [];
   const ys = [];
@@ -636,7 +653,7 @@ const groupWay = (stage, group, since, day) => {
     const part = at - step;
     xs.push(middle.xs[step] + (middle.xs[next] - middle.xs[step]) * part);
     ys.push(middle.ys[step] + (middle.ys[next] - middle.ys[step]) * part);
-    days.push(stage.start + at / STEPS_PER_DAY);
+    days.push(stage.start + at / table.perDay);
   };
   put(begin);
   for (let step = Math.floor(begin) + 1; step < upTo; step += 1) put(step);
@@ -748,10 +765,13 @@ export const frontArrowFeatures = (shown, colorsOf, {
     const least = leastOf ? leastOf(drawing) : 0;
     const now = Array.isArray(day) ? day[at] : day;
     const staged = Boolean(stage) && now !== null && now !== undefined;
-    // The fewest troops an arrow of each side is drawn for.
-    const fewest = drawing.troops.map((list) => {
+    // The fewest troops an arrow of each side is drawn for. (A drawing that
+    // leaves out troops it need not draw, off the screen, says how many each
+    // side has standing in all: `fielded`.)
+    const fewest = drawing.troops.map((list, side) => {
       let count = 0;
-      for (const troop of list) if (troop) count += 1;
+      if (Number.isFinite(drawing.fielded?.[side])) count = drawing.fielded[side];
+      else for (const troop of list) if (troop) count += 1;
       return Math.max(1, Math.ceil(share * count));
     });
 
@@ -814,8 +834,8 @@ export const frontArrowFeatures = (shown, colorsOf, {
 
     // Who shares an arrow on the day this drawing is of, and, while that
     // grouping is taking over from the one before it, who did then.
-    const together = [new Set(), new Set()];
-    const wasTogether = [new Set(), new Set()];
+    const together = drawing.troops.map(() => new Set());
+    const wasTogether = drawing.troops.map(() => new Set());
     let fading = false;
     let shows = 1;
     if (staged) {
