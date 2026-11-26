@@ -14,6 +14,7 @@ import {
   needsMigration as needsOwnerMigration,
 } from "./ownerMigration.js";
 import { commonNameRenames, migrateToCommonNames, needsCommonNames, scenarioPredatesCommonNames } from "./commonNames.js";
+import { needsShippedFigures, shippedFiguresOf, takeShippedFigures } from "./shippedFigures.js";
 
 const __dirname = path.dirname(url.fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.join(__dirname, "..");
@@ -3448,6 +3449,27 @@ const migrateCommonNamesAtPaths = (label, paths, { scenarioId = "", parentPredat
   return true;
 };
 
+// ---------------------------------------------------------------------------
+// The built-in's countries' people and military figures (server/shippedFigures.js):
+// a world made from the built-in before it shipped them is given them once, in
+// the same once-per-record pass, after the common names. The table is the
+// packaged seed's, read once.
+// ---------------------------------------------------------------------------
+let shippedFiguresTable = null;
+const readShippedFigures = () => {
+  if (!shippedFiguresTable) shippedFiguresTable = shippedFiguresOf(readJsonFile(path.join(BUILT_IN_SEED_DIR, "world.json"), null));
+  return shippedFiguresTable;
+};
+
+const migrateShippedFiguresAtPaths = (label, worldPath, { scenarioId = "" } = {}) => {
+  const world = readJsonFile(worldPath, null);
+  const table = readShippedFigures();
+  if (!needsShippedFigures(world, { scenarioId, table })) return false;
+  writeJsonFile(worldPath, takeShippedFigures(world, table));
+  console.log(`[shipped-figures] ${label}: the built-in's people and military figures given where it had none`);
+  return true;
+};
+
 const ensureScenarioOwnerSchema = (scenarioId) => {
   const key = `scenario:${scenarioId}`;
   if (ownerSchemaChecked.has(key)) return;
@@ -3493,6 +3515,11 @@ const ensureScenarioOwnerSchema = (scenarioId) => {
     }, { scenarioId });
   } catch (error) {
     console.warn(`[common-names] ${key} failed: ${error.message}`);
+  }
+  try {
+    migrateShippedFiguresAtPaths(key, getScenarioJsonPath(scenarioId, "world"), { scenarioId });
+  } catch (error) {
+    console.warn(`[shipped-figures] ${key} failed: ${error.message}`);
   }
 };
 
@@ -3569,6 +3596,11 @@ const ensureGameOwnerSchema = (gameId) => {
     });
   } catch (error) {
     console.warn(`[common-names] ${key} failed: ${error.message}`);
+  }
+  try {
+    migrateShippedFiguresAtPaths(key, getGameJsonPath(gameId, "world"), { scenarioId: getGameSummary(gameId)?.scenarioId || DEFAULT_SCENARIO_ID });
+  } catch (error) {
+    console.warn(`[shipped-figures] ${key} failed: ${error.message}`);
   }
 };
 

@@ -393,6 +393,9 @@ export const frontWorldReaders = (world, { baseOwners = null, groups = true } = 
     // The country whose force a group is, where it is one (runtime/groups.js `owner`).
     groupOwnerOf: (name) => (groups ? groupOwnerOf(world?.groups, name) : ""),
     strengthOf,
+    // Whether a country's weight is its own (its people are known), and not the middle of the others' it is counted
+    // at until its figures come: an army raised on that stand-in is put right once they do (forces/begin.js).
+    weighed: (name) => weightOf(name) !== null,
     // A country's own military figures, where its author or its sheet gives them (runtime/militaryStats.js;
     // what they do: runtime/fronts/military.js).
     militaryOf: military,

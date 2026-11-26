@@ -163,3 +163,32 @@ test("a save whose armies were raised a quarter the size calls up the rest once,
   assert.deepEqual([...result.forces.mustered].sort(), ["Aland", "Borduria"]);
   assert.equal(result.forces.perPoint, FORMATIONS_PER_POINT);
 });
+
+test("an army raised while nobody knew its country's people is put right once its figures come", () => {
+  const kit = worldOf({ layout: ["AAB", "AAB"], legend });
+  const holderOf = (region) => kit.map.owners.get(kit.atlas.regions[region].id);
+  // Nobody's people are known: both are counted at the same stand-in weight, and given the same army.
+  const guess = () => 6;
+  const began = beginForces({ world: {}, atlas: kit.atlas, holderOf, weightOf: guess, weighed: () => false, era: 2 });
+  const of = (forces, name) => forces.formations.filter((formation) => formation.owner === name);
+  assert.equal(of(began.forces, "Aland").length, of(began.forces, "Borduria").length);
+  assert.deepEqual([...began.forces.guessed].sort(), ["Aland", "Borduria"], "both were raised on a guess");
+  // While still nobody knows, nothing changes.
+  assert.deepEqual(beginForces({ world: { forces: began.forces }, atlas: kit.atlas, holderOf, weightOf: guess, weighed: () => false, era: 2 }).forces, began.forces);
+
+  // Their figures come: Aland weighs 12, Borduria's people can give two formations' men. One of Borduria's
+  // formations has been sent somewhere, and stays whatever it is.
+  const sent = of(began.forces, "Borduria")[0].id;
+  const forces = normalizeForces({ ...began.forces, formations: began.forces.formations.map((formation) => (formation.id === sent ? { ...formation, mode: "conquer" } : formation)) });
+  const known = { weightOf: (name) => (name === "Aland" ? 12 : 1), weighed: () => true, menOf: (name) => (name === "Borduria" ? 2.5 * MEN_PER_FORMATION[2] : Infinity) };
+  const righted = beginForces({ world: { forces }, atlas: kit.atlas, holderOf, ...known, era: 2 }).forces;
+  const want = (name) => righted.callups.find((callup) => callup.owner === name)?.want ?? 0;
+  assert.equal(want("Aland"), standingSizeOf(12) - standingSizeOf(6), "Aland calls up the difference, through the door every call-up comes by");
+  assert.equal(of(righted, "Aland").length, standingSizeOf(6), "nobody is given formations for nothing");
+  assert.equal(of(righted, "Borduria").length, 2, "Borduria stands down all its people cannot give");
+  assert.ok(of(righted, "Borduria").some((formation) => formation.id === sent), "a formation sent somewhere is never stood down here");
+  assert.deepEqual(righted.guessed, [], "each is put right once");
+  assert.deepEqual(beginForces({ world: { forces: righted }, atlas: kit.atlas, holderOf, ...known, era: 2 }).forces, righted);
+  // A country known from the start is never on the list.
+  assert.deepEqual(beginForces({ world: {}, atlas: kit.atlas, holderOf, ...known, era: 2 }).forces.guessed, []);
+});

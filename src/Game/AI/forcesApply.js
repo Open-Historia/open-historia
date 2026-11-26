@@ -93,6 +93,7 @@ const settingOf = async ({ world, game, campaignId, loadRegions }) => {
     terrainAreas: settings.mechanics.terrain === true ? normalizeTerrainAreas(terrainAreasOf(world)).filter((area) => area.level > 0) : [],
     holderOf: (region) => clean(groupAreas[atlas.regions[region].id]) || readers.controllerOf(atlas.regions[region].id),
     weightOf: readers.strengthOf,
+    weighed: readers.weighed,
     mixOf: (owner) => (military ? mixOf(readMilitary(readers.militaryOf(owner))) : null),
     // All the men its people can give under arms: its peacetime army is raised within it.
     menOf: menOfPeople(readers, { military }),
@@ -103,12 +104,25 @@ const settingOf = async ({ world, game, campaignId, loadRegions }) => {
 
 export const forcesSetting = settingOf;
 
+// A world's forces as the engine first finds them, on the setting read for it (forces/begin.js).
+const beginWith = (world, setting) => beginForces({
+  world,
+  atlas: setting.atlas,
+  cities: setting.cities,
+  holderOf: setting.holderOf,
+  weightOf: setting.weightOf,
+  weighed: setting.weighed,
+  mixOf: setting.mixOf,
+  menOf: setting.menOf,
+  era: setting.era,
+});
+
 // A world's forces as the engine first finds them, with what was done to make
 // them: { forces, carried, raised }. null where the map cannot be read.
 export const worldForces = async ({ world = {}, game = {}, campaignId = "", loadRegions = null } = {}) => {
   const setting = await settingOf({ world, game, campaignId, loadRegions });
   if (!setting) return null;
-  return beginForces({ world, atlas: setting.atlas, cities: setting.cities, holderOf: setting.holderOf, weightOf: setting.weightOf, mixOf: setting.mixOf, menOf: setting.menOf, era: setting.era });
+  return beginWith(world, setting);
 };
 
 // Who holds a place as the engine paints it, (lng, lat) => holder ("" off the map), for those that ask of a place
@@ -142,7 +156,7 @@ const pauseFor = (signal) => async () => {
 const fight = async ({ world, game, campaignId, loadRegions, signal, fromDate, toDate, requestedDays, round, events = [], warsAfter = null, postures = [], pauseEvery = 10 }) => {
   const setting = await settingOf({ world, game, campaignId, loadRegions });
   if (!setting) return null;
-  const began = beginForces({ world, atlas: setting.atlas, cities: setting.cities, holderOf: setting.holderOf, weightOf: setting.weightOf, mixOf: setting.mixOf, menOf: setting.menOf, era: setting.era });
+  const began = beginWith(world, setting);
   const result = await runTurnForces({
     world: { ...world, forces: began.forces },
     atlas: setting.atlas,

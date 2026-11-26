@@ -44,6 +44,9 @@ import {
 // as scripts/seed-web-defaults.mjs bundles them.
 import { migrateToCommonNames, needsCommonNames, scenarioPredatesCommonNames } from "../../../server/commonNames.js";
 import COMMON_NAME_RENAMES from "./generated/commonNames.js";
+// The people and military figures the built-in's countries ship with (server/shippedFigures.js).
+import { needsShippedFigures, takeShippedFigures } from "../../../server/shippedFigures.js";
+import SHIPPED_FIGURES from "./generated/shippedFigures.js";
 import { planRestorePointSlots, publicRestorePointIndex } from "../../../server/restorePoints.js";
 import { coverObjectUrl } from "./coverUrls.js";
 import { mapLogicFingerprint } from "../../../server/mapLogicFingerprint.js";
@@ -872,8 +875,28 @@ const migrateOwnerSchema = (record, kind) => {
   return serializeByKey(`owner-migration:${kind}:${record.id}`, async () => {
     const owners = await migrateOwnerSchemaNow(record, kind);
     const names = await migrateCommonNamesNow(record, kind);
-    return owners || names;
+    const figures = await migrateShippedFiguresNow(record, kind);
+    return owners || names || figures;
   });
+};
+
+// A world made from the built-in before it shipped its countries' people and military figures is given them once,
+// in the same pass (server/shippedFigures.js; desktop: migrateShippedFiguresAtPaths). A game is judged by the
+// scenario it was started on.
+const migrateShippedFiguresNow = async (record, kind) => {
+  const world = record.json?.world;
+  if (!world || typeof world !== "object" || Number(world.shippedFigures ?? 0) > 0) return false;
+  const scenarioId = kind === "game" ? readGameMeta(record.id, record.meta ?? {}).scenarioId || DEFAULT_SCENARIO_ID : record.id;
+  if (!needsShippedFigures(world, { scenarioId, table: SHIPPED_FIGURES })) return false;
+  try {
+    record.json.world = takeShippedFigures(world, SHIPPED_FIGURES);
+    await (kind === "game" ? putGame(record) : putScenario(record));
+    console.log(`[shipped-figures] ${kind}:${record.id}: the built-in's people and military figures given where it had none`);
+    return true;
+  } catch (error) {
+    console.warn(`[shipped-figures] ${kind}:${record.id} failed: ${error.message}`);
+    return false;
+  }
 };
 
 // A world that took the built-in's old formal names ("Kingdom of Spain") is

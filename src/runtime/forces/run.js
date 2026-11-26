@@ -699,6 +699,7 @@ export const createForcesRun = (input = {}) => {
       callups: run.callups.map(({ began: _began, ...callup }) => callup),
       // (Who has been given its peacetime army, and at what size, goes on as it came: begin.js reads it next turn.)
       mustered: stored.mustered,
+      guessed: stored.guessed,
       perPoint: stored.perPoint,
       filled: run.filled,
     });
