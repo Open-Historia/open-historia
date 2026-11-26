@@ -46,6 +46,7 @@ import { useMap } from "react-map-gl/maplibre";
 import { useActiveGameCountry } from "../../runtime/library.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { nameKey } from "../../runtime/forces/parties.js";
+import { normalizeForces } from "../../runtime/forces/state.js";
 import { passToMap } from "./mapGestures.js";
 import { nearLng, useMapScreen } from "./mapScreen.js";
 import { FORCES_TOOLS, getWarRoom, reportWarRoomWay, setWarRoom, takeTool, useWarRoom } from "./warRoomStore.js";
@@ -61,7 +62,8 @@ const PICK_PX = 16;
 const WAY_STEP_PX = 6;
 const WAY_LEAST_PX = 28;
 const CORNER_PX = 14;
-const selectFormations = (world) => (Array.isArray(world?.forces?.formations) ? world.forces.formations : NONE);
+// (Read through state.js: a world as the store brings it writes each formation as a row. Read once a record.)
+const selectFormations = (world) => (world?.forces ? normalizeForces(world.forces).formations : NONE);
 
 const homeLng = (lng) => ((((lng + 180) % 360) + 360) % 360) - 180;
 

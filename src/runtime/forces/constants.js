@@ -10,10 +10,10 @@ export const LAND_KINDS = Object.freeze(["infantry", "armor", "artillery", "garr
 // What a formation at full strength is, and how many men that stands for.
 export const FULL_STRENGTH = 100;
 export const MEN_PER_FORMATION = Object.freeze([2000, 5000, 12000, 10000]);
-// The most formations a world keeps, and the most one country fields (muster.js armySizeOf): four times what they
-// were, with the armies (muster.js FORMATIONS_PER_POINT).
-export const FORMATIONS_MOST = 24000;
-export const FORMATIONS_PER_OWNER_MOST = 3600;
+// The most formations a world keeps, and the most one country fields (muster.js armySizeOf): sixteen times what
+// they first were, with the armies (muster.js FORMATIONS_PER_POINT).
+export const FORMATIONS_MOST = 96000;
+export const FORMATIONS_PER_OWNER_MOST = 14400;
 export const ARMIES_MOST = 600;
 export const ORDERS_MOST = 1200;
 
@@ -155,10 +155,10 @@ export const FORWARD_KM = Object.freeze([20, 25, 40, 60]);
 export const SUPPLY_FULL_KM = Object.freeze([150, 250, 500, 800]);
 export const SUPPLY_FAR = 3;
 export const SUPPLY_LEAST = 0.35;
-// A line that comes in by sea feeds this many formations in full for each port it has; more share it out. Four
-// times what it was, with the armies (muster.js FORMATIONS_PER_POINT): a country's army overseas is fed as well as
-// it was against its size.
-export const PORT_FEEDS = Object.freeze([24, 40, 80, 160]);
+// A line that comes in by sea feeds this many formations in full for each port it has; more share it out. Sixteen
+// times what it first was, with the armies (muster.js FORMATIONS_PER_POINT): a country's army overseas is fed as
+// well as it was against its size.
+export const PORT_FEEDS = Object.freeze([96, 160, 320, 640]);
 // Below this many days of stock a formation fights and moves the worse for it, down to these at none.
 export const LOW_STOCK_DAYS = 3;
 export const STARVED_ATTACK = 0.25;

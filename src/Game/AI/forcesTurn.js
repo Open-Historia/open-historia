@@ -40,6 +40,7 @@ import { createForcesRun } from "../../runtime/forces/run.js";
 import { createStaff } from "../../runtime/forces/staff.js";
 import { carryOutStoryOrder } from "../../runtime/forces/storyOrders.js";
 import { nameKey } from "../../runtime/forces/parties.js";
+import { normalizeForces } from "../../runtime/forces/state.js";
 import { forceOrderWords, readForceOrder } from "../../runtime/forceOrders.js";
 
 // The small search a country nobody plays makes before it gives a plan (planner.js createCommander): the first
@@ -184,7 +185,7 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
   const underArms = new Map();
   const menOf = menOfPeople(readers, { military });
   const played = new Set(list(players).map((name) => nameKey(name)));
-  for (const formation of list(world.forces?.formations)) underArms.set(fold(formation.owner), (underArms.get(fold(formation.owner)) ?? 0) + (formation.strength / FULL_STRENGTH) * MEN_PER_FORMATION[era]);
+  for (const formation of normalizeForces(world.forces).formations) underArms.set(fold(formation.owner), (underArms.get(fold(formation.owner)) ?? 0) + (formation.strength / FULL_STRENGTH) * MEN_PER_FORMATION[era]);
   return {
     atlas,
     forces: world.forces,

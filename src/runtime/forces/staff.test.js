@@ -11,16 +11,17 @@ const legend = { A: "Aland", B: "Borduria", N: "Neutralia" };
 const atWar = [war("Aland", "Borduria")];
 
 test("a country's army: what it can field, what it keeps in peace, and of which kinds", () => {
-  assert.equal(armySizeOf(24), 576);
-  assert.equal(standingSizeOf(24), 144);
-  assert.equal(armySizeOf(0.1), 2);
-  assert.equal(standingSizeOf(0.1), 1);
-  // Four times the formations they were (and so four times the men: a formation is as many as ever), at war and in peace.
+  assert.equal(armySizeOf(24), 2304);
+  assert.equal(standingSizeOf(24), 576);
+  assert.equal(armySizeOf(0.01), 2);
+  assert.equal(standingSizeOf(0.01), 1);
+  // Sixteen times the formations they first were (and so sixteen times the men: a formation is as many as ever), at war
+  // and in peace.
   for (const weight of [2, 2.5, 8, 24, 60]) {
     assert.equal(armySizeOf(weight) / armySizeOf(weight, FORMATIONS_PER_POINT_FIRST), FORMATIONS_PER_POINT / FORMATIONS_PER_POINT_FIRST);
-    assert.ok(Math.abs(standingSizeOf(weight) / standingSizeOf(weight, FORMATIONS_PER_POINT_FIRST) - 4) < 0.6, `standing at weight ${weight}`);
+    assert.ok(Math.abs(standingSizeOf(weight) / standingSizeOf(weight, FORMATIONS_PER_POINT_FIRST) - 16) < 2.5, `standing at weight ${weight}`);
   }
-  assert.equal(FORMATIONS_PER_POINT / FORMATIONS_PER_POINT_FIRST, 4);
+  assert.equal(FORMATIONS_PER_POINT / FORMATIONS_PER_POINT_FIRST, 16);
   // No country fields more than the most one may.
   assert.equal(armySizeOf(1000), FORMATIONS_PER_OWNER_MOST);
   const kinds = kindsOf(20, 2);
@@ -67,21 +68,21 @@ test("a base is a square block round its station, as broad as it is deep, howeve
     seen.add(`${east},${north}`);
     assert.ok(index === 0 ? ring === 0 : (2 * ring - 1) ** 2 <= index && index < (2 * ring + 1) ** 2, `place ${index} is in its ring`);
   }
-  // A base of a big country's army (its whole army in peace, at its dozen towns, some fifty a base) stands within
-  // forty kilometres of its station: one mark on the map from afar (Game/Map/forcesFeatures.js BASE_NEAR_KM).
+  // A base of a big country's army (its whole army in peace, at its dozen towns, up to four hundred a base) stands
+  // within forty kilometres of its station: one mark on the map from afar (Game/Map/forcesFeatures.js BASE_NEAR_KM).
   const world = worldOf({ layout: ["A"], legend, step: 4 });
   const middle = world.atlas.regions[world.region(0, 0)].at;
   const station = { lng: middle[0], lat: middle[1], region: world.region(0, 0) };
   for (const era of [0, 1, 2, 3]) {
     let far = 0;
-    for (let index = 0; index < 49; index += 1) {
+    for (let index = 0; index < 400; index += 1) {
       const [lng, lat] = stationPlace(world.atlas, station, index, era);
       far = Math.max(far, kmBetween(lng, lat, station.lng, station.lat));
     }
     assert.ok(far <= 40, `era ${era}: ${far.toFixed(1)} km`);
   }
-  // A body of BASE_SIZE a base: an army four times as large stands in as many bases as one a quarter of it did at four.
-  assert.equal(BASE_SIZE, 16);
+  // A body of BASE_SIZE a base: an army sixteen times as large stands in as many bases as one a sixteenth of it did at four.
+  assert.equal(BASE_SIZE, 64);
 });
 
 test("what a country may still call up is never more than its people can give, less what it has drawn on them", () => {

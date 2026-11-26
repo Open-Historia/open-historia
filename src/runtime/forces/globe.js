@@ -207,6 +207,16 @@ export const localKm = (lng, lat, aroundLng, aroundLat, measure = PLAIN) => {
   return [(unwrapLng(lng, aroundLng) - aroundLng) * cosine(aroundLat * RAD) * KM_PER_DEGREE * factor, (lat - aroundLat) * KM_PER_DEGREE * factor];
 };
 
+// localKm round one place, for many places at once: (lng, lat) => [east, north], the very numbers localKm gives,
+// with the cosine of the place's latitude found once and not for every place asked of (a formation's neighbours are
+// hundreds where armies stand in bases).
+export const localKmAround = (aroundLng, aroundLat, measure = PLAIN) => {
+  if (measure.flat) return (lng, lat) => localKm(lng, lat, aroundLng, aroundLat, measure);
+  const factor = measure.factor > 0 ? measure.factor : 1;
+  const across = cosine(aroundLat * RAD);
+  return (lng, lat) => [(unwrapLng(lng, aroundLng) - aroundLng) * across * KM_PER_DEGREE * factor, (lat - aroundLat) * KM_PER_DEGREE * factor];
+};
+
 // A run's numbers drawn from its seed: the same seed, the same numbers, on
 // every machine (whole-number arithmetic only). `next()` is from 0 up to 1.
 export const seededDraw = (seed) => {

@@ -64,9 +64,16 @@ const HARBOURS_TRIED = 5;
 export const markDanger = (run) => {
   const { atlas, relations } = run;
   run.danger = new Map();
+  // (Each country's enemies, asked once a day and not once a formation.)
+  const enemiesOf = new Map();
   for (const troop of run.troops) {
     if (troop.gone || troop.region < 0) continue;
-    for (const enemy of relations.foesOf(troop.owner)) {
+    let enemies = enemiesOf.get(troop.key);
+    if (!enemies) {
+      enemies = relations.foesOf(troop.owner);
+      enemiesOf.set(troop.key, enemies);
+    }
+    for (const enemy of enemies) {
       let marked = run.danger.get(enemy);
       if (!marked) {
         marked = new Uint8Array(atlas.regions.length);
@@ -148,11 +155,11 @@ export const paceIn = (run, troop, region, own = -1) => {
 export const inContactAt = (run, troop, lng, lat) => {
   const reach = CONTACT_KM[run.era];
   const found = [];
-  for (const region of run.atlas.regionsNear(lng, lat, reach)) {
-    for (const other of run.byRegion.get(region) ?? []) {
-      if (other.gone || other.out || !run.relations.hostile(troop.owner, other.owner)) continue;
-      if (kmBetween(lng, lat, other.lng, other.lat, run.atlas.measure) <= reach) found.push(other);
-    }
+  // (By the squares the run files its formations in, where it does: nearby.js.)
+  const near = run.nearby ? run.nearby.near(lng, lat, reach) : run.atlas.regionsNear(lng, lat, reach).flatMap((region) => run.byRegion.get(region) ?? []);
+  for (const other of near) {
+    if (other.gone || other.out || !run.relations.hostile(troop.owner, other.owner)) continue;
+    if (kmBetween(lng, lat, other.lng, other.lat, run.atlas.measure) <= reach) found.push(other);
   }
   return found;
 };

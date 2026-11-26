@@ -43,9 +43,12 @@ export const TRACK_POINTS_MOST = 32;
 // A formation that never got further than this from where it began (degrees,
 // as above: two kilometres or so) went nowhere: it has no way.
 export const TRACK_LEAST = 0.02;
-// The most a world keeps of the ways, in characters as written: about what
-// one battlefield of the old engine kept at most (fronts/replay.js MAX_REPLAY_CHARS).
-export const TRACKS_CHARS_MOST = 160000;
+// The most a world keeps of the ways, in characters as written: four times what
+// one battlefield of the old engine kept at most (fronts/replay.js MAX_REPLAY_CHARS),
+// with armies four times the size they were when that was set (muster.js
+// FORMATIONS_PER_POINT): the whole built-in world at war keeps every way that went
+// any distance in a ten-day skip.
+export const TRACKS_CHARS_MOST = 640000;
 const DAYS_MOST = 3660;
 
 const list = (value) => (Array.isArray(value) ? value : []);

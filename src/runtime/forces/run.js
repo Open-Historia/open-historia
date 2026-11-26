@@ -40,6 +40,7 @@ import { createDirector } from "./director.js";
 import { kmBetween } from "./globe.js";
 import { createGround } from "./ground.js";
 import { drawLines } from "./lines.js";
+import { fileNearby } from "./nearby.js";
 import { markDanger, moveTroops } from "./march.js";
 import { basesFor, calledUp, kindsOf, stationPlace, stationsOf } from "./muster.js";
 import { holdersOf, incursionsOf, incursionsWhere, nameKey, pressingModes, relationsOf } from "./parties.js";
@@ -505,8 +506,8 @@ export const createForcesRun = (input = {}) => {
     return Math.max(0, Math.min(Math.floor(Number(fieldable(owner)) - under - coming), peopleGive(owner, coming)));
   };
   // A country calls up so many formations more, from today: as many of them as it has left to call. Returns how many.
-  // The most formations one call-up of the story's asks for at once (four times the 200 it was, with the armies: muster.js FORMATIONS_PER_POINT).
-  const FORMATIONS_MOST_CALLED = 800;
+  // The most formations one call-up of the story's asks for at once (sixteen times the 200 it first was, with the armies: muster.js FORMATIONS_PER_POINT).
+  const FORMATIONS_MOST_CALLED = 3200;
   // (The story's call-up, storyOrders.js: `near`, a place to form up nearest; `beyond`, as many as its people can
   // give, past the army it keeps in peace. "all" is Infinity: every man it can still call on.)
   run.callUp = (owner, count, { near = null, beyond = false } = {}) => {
@@ -645,6 +646,8 @@ export const createForcesRun = (input = {}) => {
       if (here) here.push(troop);
       else run.byRegion.set(troop.region, [troop]);
     }
+    // (And by the square of the map each stands in, for asking who is near a place: nearby.js.)
+    run.nearby = fileNearby(run.troops, atlas.measure, (troop) => !troop.gone && troop.region >= 0);
   };
 
   const evening = () => {
@@ -758,6 +761,7 @@ export const createForcesRun = (input = {}) => {
       callups: run.callups.map(({ began: _began, ...callup }) => callup),
       // (Who has been given its peacetime army, and at what size, goes on as it came: begin.js reads it next turn.)
       mustered: stored.mustered,
+      guessed: stored.guessed,
       perPoint: stored.perPoint,
       filled: run.filled,
       tracks: writeTracks(run.tracker, { days: run.day, ids: new Set(formations.map((formation) => formation.id)) }),

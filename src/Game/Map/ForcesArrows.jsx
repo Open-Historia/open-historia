@@ -9,7 +9,9 @@
 // day to its last, each growing behind its formation as it goes, and then
 // stand as the run left them until the next skip. What is in a save as it is
 // opened is shown as it stands, as the old engine's was. With the game's Reduce
-// motion on, nothing is played: the arrows are drawn as the run left them. As
+// motion on, nothing is played: the arrows are drawn as the run left them. The
+// counters are played along the same ways by the same clock (forcesPlay.js,
+// useMarchReplay.js), so each stands at the head of its arrow. As
 // with FrontLayers.jsx the playing runs outside React: one render to declare
 // the layers, then setData straight on the source.
 //
@@ -18,18 +20,14 @@
 
 import React, { useEffect, useMemo, useRef } from "react";
 import { Layer, Source, useMap } from "react-map-gl/maplibre";
-import { reduceMotionEnabled } from "../../runtime/mapSettings.js";
 import { isTouchPrimary } from "../../runtime/mobileUi.js";
 import { SEEN_MARGIN, arrowColoursOf, forcesArrowFeatures, forcesArrowStage } from "./forcesArrows.js";
+import { beginPlaying, dayOf, endPlaying, isFresh, noteForcesShown, notePlayed, playingOf, runKeyOf } from "./forcesPlay.js";
 
 const EMPTY = Object.freeze({ type: "FeatureCollection", features: [] });
 export const FORCES_ARROW_SOURCE = "forces-arrows-source";
 
-// As FrontLayers.jsx plays a battlefield's run: how long a day takes, and the
-// least and most a playing lasts; so many redraws a second, a phone half.
-const PLAY_MS_PER_DAY = 320;
-const PLAY_MS_LEAST = 1400;
-const PLAY_MS_MOST = 10000;
+// So many redraws a second as a run is played (its pace is forcesPlay.js's), a phone half.
 const PLAY_FRAMES_PER_SECOND = 24;
 const PLAY_FRAMES_PER_SECOND_TOUCH = 12;
 // ...and drawn the same: raised off the map by its shadow, the edge that gives
@@ -43,22 +41,6 @@ const SHOWN = ["coalesce", ["get", "alpha"], 1];
 // An arrow drawn for one zoom is the wrong width at another, and stands for
 // the wrong formations: drawn again once the map has been zoomed this much.
 const REDRAW_ZOOM = 0.12;
-// A playing waits while the map is covered (the loading cover, the vault door,
-// the notice of an update, as ForcesLayers.jsx's closing-in waits) or the page
-// is hidden, and begins as the map comes into view; past this it lets it go.
-const WAIT_MOST_MS = 600000;
-
-// The runs shown already this session, by what they hold: each is played once.
-const PLAYED = new Set();
-const runKeyOf = (tracks) => {
-  const text = JSON.stringify(tracks ?? null);
-  let hash = 2166136261;
-  for (let index = 0; index < text.length; index += 1) {
-    hash ^= text.charCodeAt(index);
-    hash = Math.imul(hash, 16777619);
-  }
-  return `${(hash >>> 0).toString(36)}:${text.length}`;
-};
 
 // Opt-in only, with the map's other probes (?mapFillProbe=1, or localStorage
 // oh:mapFillProbe = "1"): lets a test hold the playing at a day of its choice.
@@ -83,14 +65,11 @@ const ForcesArrows = ({ forces = null, colorOf = null, beforeId = undefined }) =
   const coloursRef = useRef(colours);
   coloursRef.current = colours;
   const repaintRef = useRef(() => {});
-  // Whether this map has been shown any forces yet: the first it is shown are drawn as they stand.
-  const openedRef = useRef(false);
   const present = Boolean(forces);
   const tracks = forces?.tracks ?? null;
-  const key = useMemo(() => (stage ? runKeyOf(tracks) : ""), [stage, tracks]);
-  // The playing under way, { key, asked, started }: the world read back anew in the middle of it does not cut it
-  // short, it goes on from where it was.
-  const playRef = useRef(null);
+  // (Known whether or not anything of it is drawn: a run with no way to draw is shown as it stands, and the counters
+  // are not held back for it.)
+  const key = useMemo(() => runKeyOf(tracks), [tracks]);
 
   useEffect(() => {
     if (!map?.on) return undefined;
@@ -147,23 +126,16 @@ const ForcesArrows = ({ forces = null, colorOf = null, beforeId = undefined }) =
       frame = 0;
       retry = 0;
     };
+    // (The playing is forcesPlay.js's, on the clock the counters go by: the world read back anew in the middle of it
+    // does not cut it short, it goes on from where it was.)
     const play = (playing) => {
-      const duration = Math.max(PLAY_MS_LEAST, Math.min(PLAY_MS_MOST, (stage.end - stage.start) * PLAY_MS_PER_DAY));
       const frameMs = 1000 / (isTouchPrimary() ? PLAY_FRAMES_PER_SECOND_TOUCH : PLAY_FRAMES_PER_SECOND);
       let paintedAt = 0;
       const tick = (now) => {
-        if (playing.started < 0) {
-          const covered = document.hidden || Boolean(document.querySelector(".oh-loading-screen, [data-oh-vault], .ohr-root, .oh-upd-anim"));
-          if (covered && now - playing.asked < WAIT_MOST_MS) {
-            frame = requestAnimationFrame(tick);
-            return;
-          }
-          playing.started = now;
-        }
-        const part = Math.min(1, (now - playing.started) / duration);
-        if (part >= 1) {
+        const at = dayOf(playing, now);
+        if (at.done) {
           frame = 0;
-          if (playRef.current === playing) playRef.current = null;
+          endPlaying(playing);
           day = stage.end;
           paint();
           return;
@@ -171,27 +143,25 @@ const ForcesArrows = ({ forces = null, colorOf = null, beforeId = undefined }) =
         if (now - paintedAt >= Math.max(frameMs, cost * 2)) {
           paintedAt = now;
           // The days go by at one pace: a formation's own pace is in its way.
-          day = stage.start + (stage.end - stage.start) * part;
+          day = at.day;
           paint();
         }
         frame = requestAnimationFrame(tick);
       };
-      day = playing.started < 0 ? stage.start : stage.start + (stage.end - stage.start) * Math.min(1, (performance.now() - playing.started) / duration);
+      day = dayOf(playing).day;
       paint();
       frame = requestAnimationFrame(tick);
     };
-    const playAnew = () => {
-      playRef.current = { key, asked: performance.now(), started: -1 };
-      play(playRef.current);
-    };
+    const playAnew = () => play(beginPlaying(key, stage.start, stage.end));
 
-    const opened = openedRef.current;
-    if (present) openedRef.current = true;
-    const fresh = Boolean(stage) && opened && !PLAYED.has(key);
-    if (key) PLAYED.add(key);
-    if (fresh && !reduceMotionEnabled() && typeof document !== "undefined") playAnew();
-    else if (stage && playRef.current?.key === key) play(playRef.current);
-    else paint();
+    const fresh = Boolean(stage) && isFresh(key) && typeof document !== "undefined";
+    if (present) noteForcesShown();
+    if (fresh) playAnew();
+    else if (stage && playingOf(key)) play(playingOf(key));
+    else {
+      notePlayed(key);
+      paint();
+    }
 
     // ...and the map moved past the part they were worked out for.
     const onMoveEnd = () => {

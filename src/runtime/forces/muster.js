@@ -33,10 +33,11 @@ import { nameKey } from "./parties.js";
 
 // The formations a country fields for each point of its weight when all are called up, and the share it keeps in peace.
 // "there are so few formations and troops, make it so there are like 4 times more" (the owner, 2026-11-26): it was
-// 6, and is four times that. A formation is as many men as ever (constants.js MEN_PER_FORMATION), so a country has
-// four times the men under arms too, as far as its people can give them (begin.js, run.js callUp).
-export const FORMATIONS_PER_POINT = 24;
-// What it was before that, for a save whose armies were raised then (state.js perPoint).
+// 6, and was made four times that, 24; then "make it so there are 4 times the troops again" (the same day): 96. A
+// formation is as many men as ever (constants.js MEN_PER_FORMATION), so a country has sixteen times the men under
+// arms it first had too, as far as its people can give them (begin.js, run.js callUp).
+export const FORMATIONS_PER_POINT = 96;
+// What it was first, for a save whose armies were raised then and that says nothing of it (state.js perPoint).
 export const FORMATIONS_PER_POINT_FIRST = 6;
 export const STANDING_SHARE = 0.25;
 export const ARMY_LEAST = 2;
@@ -45,13 +46,15 @@ export const ARMOUR_SHARE = Object.freeze([0.15, 0.15, 0.1, 0.3]);
 export const ARTILLERY_SHARE = Object.freeze([0.1, 0.1, 0.15, 0.15]);
 // The capital counts as this many people more, when troops are shared out among a country's towns.
 const CAPITAL_PEOPLE = 2000000;
-// How many of its towns a country's army stands in at most, and how many formations a base holds: a body four
-// times what it was when armies were a quarter the size, so that a country has as many bases as it had, each the
-// larger.
+// How many of its towns a country's army stands in at most, and how many formations a base holds: a body sixteen
+// times what it was when armies were a sixteenth the size (FORMATIONS_PER_POINT), so that a country has as many
+// bases as it had, each the larger.
 const STATIONS_MOST = 12;
-export const BASE_SIZE = 16;
-// In a base its formations stand closer than they do sent somewhere in the field (SPREAD_KM): this share of it.
-const BASE_GAP_SHARE = 0.5;
+export const BASE_SIZE = 64;
+// In a base its formations stand closer than they do sent somewhere in the field (SPREAD_KM): this share of it. A
+// fifth, since a big country's base became some two to four hundred formations (FORMATIONS_PER_POINT): its block stays
+// within the forty kilometres the map tells one base by (Game/Map/forcesFeatures.js BASE_NEAR_KM).
+const BASE_GAP_SHARE = 0.2;
 
 // All a country can field, and what it keeps in peace. `perPoint`, the formations a point of weight stands for:
 // the game's own (FORMATIONS_PER_POINT) unless what an older save was raised at is asked.

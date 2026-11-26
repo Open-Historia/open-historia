@@ -109,12 +109,13 @@ export const PUBLIC_WORLD_KEYS = Object.freeze([
   "countryStats", "countryStatsHistory",
   // The map itself, as the scenario draws it: how it is projected, its region
   // types (a sea, a wasteland), its seas, whether it is drawn by hand, how its
-  // cities' people are counted, its countries' common names, and which built-in
+  // cities' people are counted, its countries' common names and the people and
+  // figures the built-in gave them (server/shippedFigures.js), and which built-in
   // map it is. In no view before, the host's own included, so on a flat or
   // custom map every screen drew a different map from the one the engine ran:
   // seas painted as land, a flat sheet wrapped round the globe, distances as on
   // Earth.
-  "projection", "regionTypes", "seas", "customGeometry", "cityPopulationBasis", "commonNames",
+  "projection", "regionTypes", "seas", "customGeometry", "cityPopulationBasis", "commonNames", "shippedFigures",
   "builtInMap", "builtInRevision",
   // The Game Master's standing reminders (runtime/gmChanges.js): facts of the
   // world the host declared (decision 8), which bind every device's AI as

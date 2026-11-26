@@ -49,7 +49,10 @@ import { groundJobs, regionPolygons } from "./forcesGroundJobs.js";
 import { MODE_COLOURS, baseFeatures, formationFeatures, groundFeatures, orderFeatures, supplyFeatures } from "./forcesFeatures.js";
 import { CLOSE_IN_MS, closedAt, closingOf, fillingFeatures, fillingPockets, netsFor } from "./forcesFilling.js";
 import { createGround } from "../../runtime/forces/ground.js";
+import { normalizeForces } from "../../runtime/forces/state.js";
 import ForcesArrows from "./ForcesArrows.jsx";
+import { useMarchReplay } from "./useMarchReplay.js";
+import { reduceMotionEnabled } from "../../runtime/mapSettings.js";
 import { tellForcesView, useForcesView } from "./forcesView.js";
 import { useEveryTroopShown } from "./troopDetail.js";
 import { useWarRoom } from "./warRoomStore.js";
@@ -111,7 +114,8 @@ const ROOM_TROOP_NAME_MIN_ZOOM = 6;
 const OUTLINE_WIDTH = ["interpolate", ["linear"], ["zoom"], 1, 1.1, 3, 1.6, 6, 2.4, 9, 3, 12, 3.6];
 const OUTLINE_CASING_WIDTH = ["interpolate", ["linear"], ["zoom"], 1, 2.4, 3, 3.2, 6, 4.4, 9, 5.4, 12, 6.4];
 
-const selectForces = (world) => world?.forces ?? null;
+// (Read through state.js: a world as the store brings it writes each formation as a row. Read once a record.)
+const selectForces = (world) => (world?.forces ? normalizeForces(world.forces) : null);
 const selectWorld = (world) => world ?? null;
 const selectGame = (game) => game ?? null;
 
@@ -203,6 +207,9 @@ const ForcesLayers = () => {
   const groundData = useMemo(() => groundFeatures(ground, { hidden, landColor: colors.land, groupColor: colors.group }), [ground, hidden, colors]);
 
   const troopData = useMemo(() => (begun ? formationFeatures(forces, { colorOf: colors.counter, player }) : EMPTY), [begun, forces, colors, player]);
+  // A skip that lands is played: each counter goes the way its formation went in the run, at the head of its arrow
+  // (useMarchReplay.js), none with Reduce motion on. Until it has, the counters are drawn as the run began.
+  const troopShown = useMarchReplay({ map, forces: begun ? forces : null, troops: troopData, drawing: begun });
   const baseData = useMemo(() => (begun ? baseFeatures(forces, { colorOf: colors.counter, player }) : EMPTY), [begun, forces, colors, player]);
   const orderData = useMemo(
     () => (begun && roomOpen && view?.atlas ? orderFeatures(forces, { player, placeOf: (id) => view.atlas.regions[view.atlas.indexOf.get(id)]?.at ?? null }) : EMPTY),
@@ -250,7 +257,8 @@ const ForcesLayers = () => {
     const pockets = fillingPockets(filled, { shown: SHOWN_FILLS });
     if (pockets.length === 0) return undefined;
     for (const pocket of pockets) SHOWN_FILLS.add(pocket.key);
-    if (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) return undefined;
+    // (With Reduce motion on, the game's switch or the system's, nothing closes in: the ground is drawn as it now is.)
+    if (reduceMotionEnabled()) return undefined;
     // Who holds each place now, as the engine has it: the border comes in from the side that took the pocket.
     const { atlas } = seen;
     const now = createGround(atlas, { holder: (index) => seen.groupOf(atlas.regions[index].id) || seen.landOf(atlas.regions[index].id) }, { claims: held ?? {}, bases: laidOver });
@@ -565,7 +573,7 @@ const ForcesLayers = () => {
           paint={{ "text-color": "#ffffff", "text-halo-color": "rgba(0,0,0,0.7)", "text-halo-width": 1 }}
         />
       </Source>
-      <Source id="forces-troops-source" type="geojson" data={troopData}>
+      <Source id="forces-troops-source" type="geojson" data={troopShown}>
         <Layer
           id="forces-troops-lit"
           type="circle"

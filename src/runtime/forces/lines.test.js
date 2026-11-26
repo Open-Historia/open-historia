@@ -2,9 +2,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { CONTACT_KM, LINE_GAP, LINK_KM, SEEK_KM, TAKE_KM } from "./constants.js";
-import { kmBetween } from "./globe.js";
+import { kmBetween, localKm, localKmAround } from "./globe.js";
 import { createGround } from "./ground.js";
-import { hullOf } from "./lines.js";
+import { hullOf, linksAmong } from "./lines.js";
 import { PARTS } from "./taking.js";
 import { applyForcesOp } from "./ops.js";
 import { MODES, modeFitsOrder, modeForOrder, modeOf, normalizeForces } from "./state.js";
@@ -287,4 +287,20 @@ test("sent to one place, conquering formations go abreast and arrive as a line, 
   assert.ok(lats[1] > lats[2] && lats[2] > lats[0], `${lats}`);
   assert.ok(Math.abs(lats[1] - (top + share / 2)) < 0.45 * Math.abs(share) && Math.abs(lats[2] - (top + bottom) / 2) < 0.45 * Math.abs(share) && Math.abs(lats[0] - (bottom - share / 2)) < 0.45 * Math.abs(share), `${lats}`);
   assert.ok(three.every((troop) => held.at(troop.id).mode === "defend"), "to hold is to defend");
+});
+
+test("a base's hundreds of formations make the lines of a grid, each with its neighbours, measured on one patch", () => {
+  // localKmAround is localKm, to the last digit.
+  for (const [lng, lat] of [[20.5, 51.5], [-179.9, 64], [37.6, 55.75]]) {
+    const from = localKmAround(lng, lat);
+    for (const [x, y] of [[20.9, 51.2], [179.95, 64.3], [37.2, 56.1]]) assert.deepEqual(from(x, y), localKm(x, y, lng, lat));
+  }
+  // A block of twenty by twenty, some five kilometres apart: each links to those beside it, across and corner to
+  // corner (whose circle the other two corners only touch), and to none farther: all within reach, none between.
+  const places = [];
+  for (let row = 0; row < 20; row += 1) for (let column = 0; column < 20; column += 1) places.push({ lng: 30 + column * 0.075, lat: 50 + row * 0.045, at: places.length, row, column, owner: "Aland" });
+  const links = linksAmong(places, { reach: 90, linked: () => true });
+  assert.equal(links.length, 2 * 20 * 19 + 2 * 19 * 19);
+  assert.ok(links.every((link) => Math.abs(link.a.row - link.b.row) <= 1 && Math.abs(link.a.column - link.b.column) <= 1));
+  assert.ok(links.every((link) => link.km > 4 && link.km < 7.5), "measured along the globe");
 });
