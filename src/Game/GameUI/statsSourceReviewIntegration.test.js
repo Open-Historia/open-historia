@@ -81,3 +81,18 @@ test("G5M: Advanced custom metric descriptors retain the native binding supplied
   const customBranch = stats.slice(stats.indexOf("const advancedMetricGroupsFor ="), stats.indexOf("const AdvancedLineChart ="));
   assert.match(customBranch, /metrics: section\.stats\.filter\(stat => !\["treasuryCash", "intelligenceService", "militaryPower", "militaryReadiness"\]\.includes\(stat\.nativeMetric\) && stat\.kind!=="composition"\)\.map\(\(stat\) => \(\{\s*key: stat\.key,\s*stat,/);
 });
+
+test("source conflicts offer direct navigation in both authored and legacy layouts, not automatic approval",()=>{
+  const custom=stats.slice(stats.indexOf("const CustomStatsSheet ="),stats.indexOf("const CustomStatsSheet =")+18000);
+  assert.match(custom,/status === "review-required"[\s\S]*?onClick=\{onReviewSource\}>Review statistic source/);
+  assert.equal((custom.match(/sourceStateNote\(reading\.status\)/g)||[]).length,2);
+  assert.match(stats,/onReviewSource=\{sourceReview && state\.status === "ready" \? openSourceReview : null\}/);
+  const open=stats.slice(stats.indexOf("const openSourceReview ="),stats.indexOf("const applySourceReview ="));
+  assert.match(open,/setSourceReviewFocus\(sourceReviewScope\)/);
+  assert.match(open,/setAdvancedOpen\(true\)/);
+  assert.match(open,/sourceReviewFocus === sourceReviewScope && sourceReviewRegion\.current/);
+  assert.match(open,/scrollIntoView/);
+  assert.match(open,/focus\(\{ preventScroll: true \}\)/);
+  assert.doesNotMatch(open,/applySourceReview\(|mutateWorldState|step: "confirm"/);
+  assert.match(stats,/ref=\{sourceReviewRegion\} tabIndex=\{-1\} data-oh-stat-source-review/);
+});

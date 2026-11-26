@@ -120,7 +120,9 @@ test("P1C: first conflict estimate respects author population at campaign start"
 test("P1C: source wiring uses first-reading canonical evidence, not a destructive after-the-fact multiplier", () => {
   const source = readFileSync(new URL("../Game/AI/gameplay.js", import.meta.url), "utf8");
   const custom = source.slice(source.indexOf("const generateScenarioCustomStatSheet = async"), source.indexOf("// Structured national stat sheet"));
-  assert.match(custom, /buildCustomStatsAssessment\(\{ previous, definition, decision, fundingMode: projectFundingMode\(worldAtStart\)/);
+  assert.match(custom, /const assessmentInputs = \{ previous, definition, fundingMode: projectFundingMode\(worldAtStart\)/);
+  assert.match(custom, /const baselineRepair = !forceReassess \? planBoundNativeBaselineRepair\(assessmentInputs\) : null;/);
+  assert.match(custom, /const assessment = baselineRepair \|\| buildCustomStatsAssessment\(\{ \.\.\.assessmentInputs, decision \}\);/);
   assert.match(custom, /statsCustomAssessment: assessment, statsCustomAssessmentOptions: assessmentOptions/);
   assert.match(source, /readCustomStatsAssessment\(parsed, customAssessment, statSheetDefinition, customAssessmentOptions\)\.error/);
   assert.match(custom, /currentDate === startDate \? populationFigureOf/);

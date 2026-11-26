@@ -94,3 +94,62 @@ button.oh-swg-finance-review { cursor:pointer; }
 .oh-treasury-classified .oh-swg-label { padding-inline-end:1.15rem; }
 .oh-treasury-classified .oh-swg-value,.oh-treasury-classified-lock { color:var(--oh-grey-muted); }
 .oh-treasury-classified-lock { position:absolute; inset-inline-end:.5rem; top:.65rem; pointer-events:none; }
+
+/* Approved National typography, shared with the authored player preview.
+   The fixed editing grid retains its compact sizing and drag affordances. */
+:is(.oh-country-dossier,.oh-asc-artboard) .oh-swg-grid:not([data-editor]) .oh-swg-reading:not(.oh-swg-finances):not(.oh-swg-system) {
+  justify-content:flex-start;
+  padding:.65rem .75rem;
+  gap:.42rem;
+}
+:is(.oh-country-dossier,.oh-asc-artboard) .oh-swg-grid:not([data-editor]) .oh-swg-label {
+  font-size:.82rem;
+  font-weight:500;
+  line-height:1.3;
+}
+:is(.oh-country-dossier,.oh-asc-artboard) .oh-swg-grid:not([data-editor]) .oh-swg-reading .oh-swg-value {
+  font-size:var(--sw-live-value-size,1.25rem);
+  font-weight:800;
+  line-height:1.2;
+  letter-spacing:normal;
+}
+/* Size is an authored reading option, not a side effect of chart type.
+   The scoped value rule also overrides the old one-row chart reduction. */
+:is(.oh-country-dossier,.oh-asc-artboard) .oh-swg-grid:not([data-editor]) .oh-swg-reading[data-text-size=small] { --sw-live-value-size:1.05rem; }
+:is(.oh-country-dossier,.oh-asc-artboard) .oh-swg-grid:not([data-editor]) .oh-swg-reading[data-text-size=large] { --sw-live-value-size:1.6rem; }
+:is(.oh-country-dossier,.oh-asc-artboard) .oh-swg-grid:not([data-editor]) .oh-swg-note {
+  font-size:.70rem;
+  font-weight:400;
+  line-height:1.4;
+}
+:is(.oh-country-dossier,.oh-asc-artboard) .oh-swg-grid:not([data-editor]) .oh-swg-composition-legend {
+  font-size:.75rem;
+  gap:.32rem;
+}
+:is(.oh-country-dossier,.oh-asc-artboard) .oh-swg-grid:not([data-editor]) .oh-swg-composition[data-text-size=small] .oh-swg-composition-legend { font-size:.68rem; }
+:is(.oh-country-dossier,.oh-asc-artboard) .oh-swg-grid:not([data-editor]) .oh-swg-composition[data-text-size=large] .oh-swg-composition-legend { font-size:.85rem; }
+:is(.oh-country-dossier,.oh-asc-artboard) .oh-swg-grid:not([data-editor]) .oh-treasury-stat-trigger svg,
+:is(.oh-country-dossier,.oh-asc-artboard) .oh-swg-grid:not([data-editor]) .oh-treasury-classified-lock {
+  inset-inline-end:.75rem;
+}
+/* Preserve useful plot area in the shortest authored historical tiles. */
+:is(.oh-country-dossier,.oh-asc-artboard) .oh-swg-grid:not([data-editor]) .oh-swg-cell[data-rows="1"] .oh-swg-reading:is([data-chart],[data-presentation=gauge],.oh-swg-composition) {
+  padding:.35rem .65rem;
+  gap:.18rem;
+}
+@container (max-width:479px) {
+  :is(.oh-country-dossier,.oh-asc-artboard) .oh-swg-grid:not([data-editor]) .oh-swg-reading:not(.oh-swg-finances):not(.oh-swg-system) {
+    padding-inline:.55rem;
+  }
+  :is(.oh-country-dossier,.oh-asc-artboard) .oh-swg-grid:not([data-editor]) .oh-swg-label {
+    font-size:.78rem;
+  }
+  :is(.oh-country-dossier,.oh-asc-artboard) .oh-swg-grid:not([data-editor]) .oh-treasury-stat-trigger svg,
+  :is(.oh-country-dossier,.oh-asc-artboard) .oh-swg-grid:not([data-editor]) .oh-treasury-classified-lock {
+    inset-inline-end:.55rem;
+  }
+}
+
+/* A source collision is a navigation action, never an implicit migration. */
+.oh-stat-source-review-link { appearance:none; background:none; border:0; padding:0; color:var(--oh-ui-accent); font:inherit; text-align:inherit; text-decoration:underline; text-underline-offset:2px; cursor:pointer; overflow-wrap:anywhere; }
+.oh-stat-source-review-link:focus-visible { outline:2px solid var(--oh-ui-accent); outline-offset:2px; border-radius:2px; }

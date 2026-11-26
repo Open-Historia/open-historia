@@ -364,7 +364,7 @@ const CustomStatCard = ({ stat, value, displayCurrency, growthRule, growthDriver
 };
 
 // `hiddenKeys`: stat keys not to draw. A section left with nothing is skipped.
-const CustomStatsSheet = ({ definition, sheet, hiddenKeys = [], displayCurrency, growthRules = [], target, own, shared, intelligence, historicalSamples, date, round, monetary = true, ratedIntelligence = null, world = null }) => {
+const CustomStatsSheet = ({ definition, sheet, hiddenKeys = [], displayCurrency, growthRules = [], target, own, shared, intelligence, historicalSamples, date, round, monetary = true, ratedIntelligence = null, world = null, onReviewSource = null }) => {
     const unseen=useUnseenEventIds();
     // Read-only display: use accepted persistent history plus the visible current
     // sheet, never the snapshot backfill writer or a new provider assessment.
@@ -398,6 +398,11 @@ const CustomStatsSheet = ({ definition, sheet, hiddenKeys = [], displayCurrency,
     const closeTreasury=useCallback(()=>setTreasurySection(null),[]);
     const openTreasury=section=>setTreasurySection({scope:treasuryScope,section});
     const treasuryDetails=section=>activeTreasurySection===section.key&&<NationalTreasuryCard target={target} own={own} shared={shared} inlineDetails onCloseDetails={closeTreasury}/>;
+    const sourceStateNote = status => status === "review-required"
+        ? onReviewSource
+            ? <button type="button" className="oh-stat-source-review-link" onClick={onReviewSource}>Review statistic source</button>
+            : "Statistics source review required."
+        : status === "unavailable" ? "Native value not yet assessed." : "Invalid native statistic binding.";
     const renderStat = (stat, widget = null, sectionKey) => {
         // A foreign Treasury slot is layout-only: do not resolve a legacy
         // value, inspect an account or offer a details action.
@@ -411,14 +416,12 @@ const CustomStatsSheet = ({ definition, sheet, hiddenKeys = [], displayCurrency,
         if (!stat.nativeMetric && stat.key === "intelligenceService" && stat.kind === "index" && intelligence !== null && intelligence !== undefined)
             return widget ? <StatsWidgetReading stat={stat} value={intelligence} appearance={widget.appearance} options={widget.options} displayCurrency={displayCurrency}/> : <CustomStatCard key={stat.key} stat={stat} value={intelligence} displayCurrency={displayCurrency} />;
         if (reading && reading.status !== "ready") {
-            if (widget) return <StatsWidgetReading stat={stat} value={null} appearance={widget.appearance} options={widget.options} displayCurrency={displayCurrency}><div className="oh-swg-note" data-oh-stat-source-state={reading.status}>{reading.status === "review-required" ? "Legacy value requires author review before this native source can be shown." : reading.status === "unavailable" ? "Native value not yet assessed." : "Invalid native statistic binding."}</div></StatsWidgetReading>;
+            if (widget) return <StatsWidgetReading stat={stat} value={null} appearance={widget.appearance} options={widget.options} displayCurrency={displayCurrency}><div className="oh-swg-note" data-oh-stat-source-state={reading.status}>{sourceStateNote(reading.status)}</div></StatsWidgetReading>;
             return (
                 <div key={stat.key} data-oh-stat-source-state={reading.status} style={{ ...cardStyle, padding: "0.64rem 0.48rem" }}>
                     <div style={{ fontSize: "0.7rem", fontWeight: 750 }}>{stat.icon} {stat.label}</div>
                     <div style={{ fontSize: "0.7rem", marginTop: "0.35rem", opacity: 0.76 }}>
-                        {reading.status === "review-required"
-                            ? "Legacy value requires author review before this native source can be shown."
-                            : reading.status === "unavailable" ? "Native value not yet assessed." : "Invalid native statistic binding."}
+                        {sourceStateNote(reading.status)}
                     </div>
                 </div>
             );
@@ -1887,12 +1890,18 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
     const generatingRef = useRef(null);
     const [statsView, setStatsView] = useState("politics");
     const [advancedOpen, setAdvancedOpen] = useState(false);
+    const [sourceReviewFocus, setSourceReviewFocus] = useState(null);
+    const sourceReviewRegion = useRef(null);
+    const closeAdvanced = useCallback(() => {
+        setSourceReviewFocus(null);
+        setAdvancedOpen(false);
+    }, []);
     // The ↻ menu, open for one polity only: `step` is "open" or "confirm" (the
     // rebuild asked for, not yet confirmed). Pointing the pane elsewhere closes it.
     const [refreshMenu, setRefreshMenu] = useState({ target: "", step: "" });
     const [sourceReviewAction, setSourceReviewAction] = useState({ target: "", step: "", busy: false, error: "" });
     // On a phone, Back closes the statistics sheet on top, not the advisor under it.
-    useBackToClose(advancedOpen, () => setAdvancedOpen(false));
+    useBackToClose(advancedOpen, closeAdvanced);
     const touch = useTouchPrimary();
     const [historyState, setHistoryState] = useState({ status: "idle", samples: [], error: "", recoveredCount: 0, persistentCount: 0 });
     const [state, setState] = useState({ status: "idle", sheet: null, error: "" });
@@ -2536,6 +2545,24 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
         }
     }, [sheet, statSheetDefinition, targetCountry, player.date, player.round, player.gameKey, activeGameId, player.code, worldSnapshot]);
     const activeSourceReviewAction = sourceReviewAction.target === targetCountry ? sourceReviewAction : null;
+    const sourceReviewScope = JSON.stringify([player.gameKey, targetCountry, player.date, player.round]);
+    const openSourceReview = () => {
+        if (!sourceReview || state.status !== "ready") return;
+        if (!sourceReviewAction.busy) setSourceReviewAction({ target: "", step: "", busy: false, error: "" });
+        setSourceReviewFocus(sourceReviewScope);
+        setAdvancedOpen(true);
+    };
+    // The review is rendered through the existing Advanced Statistics portal.
+    // Focus the exact region once, without approving anything or moving focus
+    // to a different campaign/polity if the selection changes.
+    useEffect(() => {
+        if (!advancedOpen || !sourceReviewFocus) return;
+        if (sourceReviewFocus === sourceReviewScope && sourceReviewRegion.current) {
+            sourceReviewRegion.current.scrollIntoView({ block: "start", inline: "nearest" });
+            sourceReviewRegion.current.focus({ preventScroll: true });
+        }
+        setSourceReviewFocus(null);
+    }, [advancedOpen, sourceReviewFocus, sourceReviewScope]);
     const applySourceReview = async () => {
         if (!sourceReview?.canApply || sharedGame || isSimulationBusy() || sourceReviewAction.busy) return;
         const reviewedCountry = sourceReview.country;
@@ -2931,6 +2958,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                     monetary={projectFundingMode(worldSnapshot)!=="nonmonetary"}
                     intelligence={intelligence}
                     ratedIntelligence={ratedIntelligenceOf(worldSnapshot, targetCountry)}
+                    onReviewSource={sourceReview && state.status === "ready" ? openSourceReview : null}
                     world={worldSnapshot}
                     displayCurrency={displayCurrency}
                     />
@@ -3066,7 +3094,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
         {advancedOpen && (
             <AdvancedStatsModal
             open
-            onClose={() => setAdvancedOpen(false)}
+            onClose={closeAdvanced}
             countryName={polity?.name || displayName || targetCountry}
             flagUrl={flagUrl && !flagFailed ? flagUrl : ""}
             flagFallback={initials}
@@ -3083,7 +3111,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
             {state.status === "ready" && !statSheetDefinitionError && isPlayer && !sharedGame && <StatAssessmentHistory key={resolvedTargetKey || targetCountry} sheet={sheet} own={isPlayer} shared={sharedGame} definition={statSheetDefinition} hiddenKeys={intelligence !== null ? ["intelligenceService"] : []} displayCurrency={displayCurrency} />}
 
             {sourceReview && state.status === "ready" && (
-                <section data-oh-stat-source-review role="region" aria-label="Statistics source review" style={{
+                <section ref={sourceReviewRegion} tabIndex={-1} data-oh-stat-source-review role="region" aria-label="Statistics source review" style={{
                     background: "var(--oh-ui-overlay-card, rgba(30,41,59,0.75))",
                     border: "1px solid var(--oh-ui-border, rgba(148,163,184,0.24))",
                     borderRadius: "10px", color: "var(--oh-ui-text, #e2e8f0)",
