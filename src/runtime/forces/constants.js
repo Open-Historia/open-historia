@@ -154,8 +154,10 @@ export const FORWARD_KM = Object.freeze([20, 25, 40, 60]);
 export const SUPPLY_FULL_KM = Object.freeze([150, 250, 500, 800]);
 export const SUPPLY_FAR = 3;
 export const SUPPLY_LEAST = 0.35;
-// A line that comes in by sea feeds this many formations in full for each port it has; more share it out.
-export const PORT_FEEDS = Object.freeze([6, 10, 20, 40]);
+// A line that comes in by sea feeds this many formations in full for each port it has; more share it out. Four
+// times what it was, with the armies (muster.js FORMATIONS_PER_POINT): a country's army overseas is fed as well as
+// it was against its size.
+export const PORT_FEEDS = Object.freeze([24, 40, 80, 160]);
 // Below this many days of stock a formation fights and moves the worse for it, down to these at none.
 export const LOW_STOCK_DAYS = 3;
 export const STARVED_ATTACK = 0.25;
