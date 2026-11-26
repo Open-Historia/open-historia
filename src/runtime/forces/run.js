@@ -449,8 +449,8 @@ export const createForcesRun = (input = {}) => {
     return Math.max(0, Math.min(Math.floor(Number(fieldable(owner)) - under - coming), peopleGive(owner, coming)));
   };
   // A country calls up so many formations more, from today: as many of them as it has left to call. Returns how many.
-  // The most formations one call-up of the story's asks for at once (four times the 200 it was, with the armies: muster.js FORMATIONS_PER_POINT).
-  const FORMATIONS_MOST_CALLED = 800;
+  // The most formations one call-up of the story's asks for at once (sixteen times the 200 it first was, with the armies: muster.js FORMATIONS_PER_POINT).
+  const FORMATIONS_MOST_CALLED = 3200;
   // (The story's call-up, storyOrders.js: `near`, a place to form up nearest; `beyond`, as many as its people can
   // give, past the army it keeps in peace. "all" is Infinity: every man it can still call on.)
   run.callUp = (owner, count, { near = null, beyond = false } = {}) => {
