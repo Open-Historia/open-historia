@@ -34,6 +34,9 @@ export const SCRIPTED_IMPACT_TYPES = [
   { type: "posture", label: "A country changes how it fights", fields: ["polity", "posture"], required: ["polity", "posture"] },
   { type: "withdraw", label: "A country pulls its troops out", fields: ["polity", "regions"], required: ["polity", "regions"] },
   { type: "lose", label: "A country loses troops", fields: ["polity", "count", "regions"], required: ["polity", "count"] },
+  { type: "relocate_capital", label: "Change a polity capital", fields: ["polity", "cityId"], required: ["polity", "cityId"] },
+  { type: "start_war", label: "Start a war", fields: ["actor", "opponent", "warTitle"], required: ["actor", "opponent"] },
+  { type: "install_puppet", label: "Make a polity subordinate", fields: ["polity", "overlord", "kind", "loyalty", "secrecy"], required: ["polity", "overlord", "kind", "loyalty", "secrecy"] },
 ];
 
 // The words the troop rows take, as the war engine reads them (src/runtime/forceOrders.js, which server code
@@ -55,6 +58,13 @@ const placeOfRegion = (region) => `region: ${lineField(region.name || region.id)
 
 const TYPE_BY_KEY = Object.fromEntries(SCRIPTED_IMPACT_TYPES.map((entry) => [entry.type, entry]));
 export const scriptedImpactType = (type) => TYPE_BY_KEY[text(type)] || null;
+// Structural outcomes use native ledger records, not ordinary event.impacts.
+export const isNativeScriptedImpact = (type) => ["start_war", "install_puppet", "relocate_capital"].includes(type);
+export const nativeScriptedImpactRows = (beat) => [
+  ...normalizeImpactRows(beat?.impactRows).map((row, index) => ({row, key: "event-" + index})),
+  ...normalizeImpactRows(array(beat?.outcomes).find(entry => entry?.id === beat?.selectedOutcomeId)?.impactRows)
+    .map((row, index) => ({row, key: "outcome-" + index})),
+].filter(({row}) => isNativeScriptedImpact(row.type));
 
 const regionList = (value) => {
   const seen = new Set();
@@ -83,6 +93,7 @@ export const normalizeImpactRow = (input) => {
     else if (field === "posture") row.posture = SCRIPTED_FORCE_POSTURES.includes(text(source.posture).toLowerCase()) ? text(source.posture).toLowerCase() : "";
     else row[field] = text(source[field], 160);
   }
+  if(row.type==="relocate_capital") row.cityName=text(source.cityName,160);
   return row;
 };
 
@@ -182,6 +193,11 @@ export const compileImpactRows = (rowsInput) => {
     case "withdraw":
       for (const region of array(row.regions)) out.forces.push(["withdraw", lineField(row.polity), placeOfRegion(region)].join("~"));
       break;
+    // These rows remain in impactRows and are bound to native ledgers by the
+    // time skip, not copied into a second writable set of impacts.
+    case "relocate_capital":
+    case "start_war":
+    case "install_puppet":
     default:
       break;
     }
@@ -202,7 +218,15 @@ export const impactRowProblems = (rowInput) => {
   // "All" its troops go to one place; to several, each is sent a number.
   if (row.type === "send" && forceCount(row.count) === "all" && array(row.regions).length > 1) missing.push("allToOne");
   if (row.type === "posture" && text(row.posture) && !SCRIPTED_FORCE_POSTURES.includes(text(row.posture).toLowerCase())) missing.push("posture");
-  return missing;
+  if (row.type === "relocate_capital" && !text(row.cityId).startsWith("city:")) missing.push("cityId");
+  if (row.type === "start_war" && text(row.actor) && text(row.actor) === text(row.opponent)) missing.push("opponent");
+  if (row.type === "install_puppet") {
+    if (text(row.polity) && text(row.polity) === text(row.overlord)) missing.push("overlord");
+    if (!["protectorate", "satellite", "client"].includes(row.kind)) missing.push("kind");
+    if (!["open", "covert"].includes(row.secrecy)) missing.push("secrecy");
+    if (!/^(0|[1-9][0-9]{0,2})$/.test(text(row.loyalty)) || Number(row.loyalty) > 100) missing.push("loyalty");
+  }
+  return [...new Set(missing)];
 };
 
 // The kinds of row that would fight over one region if both named it.
