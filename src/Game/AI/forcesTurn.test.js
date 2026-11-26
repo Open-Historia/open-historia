@@ -68,12 +68,17 @@ test("a war the ledger begins part way through the turn is fought from its own d
   const kit = invasion();
   const started = [war("Aland", "Borduria", { startedDate: "1941-07-10" })];
   const result = await runTurnForces(turnOf(kit, { wars: [], warsAfter: started, players: ["Aland"] }));
-  // Until the 10th of July Borduria's ground cannot be taken: the order waits... and is stopped for it.
-  assert.equal(result.flips.length, 0);
-  assert.match(result.forces.orders[0].reason, /not at war with Borduria/);
-  // Given after the war begins, the same order is carried out.
+  // Until the 10th of July Aland is at peace with Borduria: the order to take its ground is carried out all the same,
+  // as an incursion (runtime/forces/parties.js), and no war begins of it. ("annexing a region or taking territory
+  // shouldnt by default start war", the owner, 2026-11-26: it was stopped, "not at war with Borduria".)
+  assert.deepEqual(result.forces.orders[0].against, ["Borduria"]);
+  assert.doesNotMatch(result.forces.orders[0].reason, /not at war/);
+  assert.deepEqual(result.incursions.map((entry) => [entry.by, entry.on, entry.date]), [["Aland", "Borduria", "1941-06-22"]]);
+  // The war is the ledger's, from its own day.
   const moments = forcesMoments({ warsBefore: [], warsAfter: started, fromDate: "1941-06-22", days: 30 });
   assert.deepEqual(moments.map((moment) => [moment.day, moment.wars.length]), [[18, 1]]);
+  // At war from the first, the same order makes no incursion.
+  assert.deepEqual((await runTurnForces(turnOf(invasion(), { players: ["Aland"] }))).incursions, []);
 });
 
 test("ground the story itself hands over is so from its event's day, and the engine fights on from there", async () => {
@@ -81,8 +86,10 @@ test("ground the story itself hands over is so from its event's day, and the eng
   // A treaty on the turn's first day gives Borduria's first region to Cisland, with whom Aland is at peace.
   const events = [{ id: "e1", date: "1941-06-22", title: "The Treaty of Mid", impacts: { regionTransfers: [{ regionId: kit.id(0, 1), toCode: "Cisland" }] } }];
   const result = await runTurnForces(turnOf(kit, { events, warsAfter: atWar, players: ["Aland"] }));
-  assert.equal(result.flips.length, 0, "it is Cisland's now, and Aland is not at war with Cisland");
-  assert.match(result.forces.orders[0].reason, /not at war with Cisland/);
+  // It is Cisland's now, and Aland is at peace with Cisland: the order to take it goes on as an incursion on Cisland.
+  assert.deepEqual(result.forces.orders[0].against, ["Cisland"]);
+  assert.deepEqual(result.incursions.map((entry) => [entry.by, entry.on]), [["Aland", "Cisland"]]);
+  assert.ok(result.flips.every((flip) => flip.from === "Cisland" && flip.to === "Aland"));
 });
 
 test("the story may lean on a country's staff: told to defend, it does not attack", async () => {

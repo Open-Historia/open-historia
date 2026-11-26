@@ -76,6 +76,20 @@ test("the story raises formations, sends them, leans on a staff, pulls them back
   assert.match(carryOutStoryOrder(run, "send~Aland~1~city: Atlantis").reason, /Atlantis/);
 });
 
+test("the story's troops sent to take what a country at peace holds go and take it, an incursion it is told of, and no war", () => {
+  // "annexing a region or taking territory shouldnt by default start war" (the owner, 2026-11-26): not refused for want
+  // of a war; whether one comes of it is the next skip's to say, and the run says what was done (Game/AI/incursionsPrompt.js).
+  const kit = worldOf({ layout: ["AAC"], legend: { A: "Aland", C: "Cisland" }, step: 1, wars: [] });
+  kit.stand("Aland", 0, 1, { east: 0.4 });
+  const run = kit.begin();
+  assert.deepEqual(carryOutStoryOrder(run, `send~Aland~1~${kit.id(0, 2)}~take`), { done: true, sent: 1 });
+  for (let day = 0; day < 40; day += 1) run.step();
+  const result = run.result();
+  assert.equal(run.holders.holder(kit.region(0, 2)), "Aland");
+  assert.deepEqual(result.incursions.map((entry) => [entry.by, entry.on, entry.taken]), [["Aland", "Cisland", ["Cisland 0-2"]]]);
+  assert.deepEqual(run.wars, []);
+});
+
 test("a country somebody plays is commanded by its player: the story orders none of its formations", () => {
   const { kit, cities } = kitOf();
   kit.stand("Aland", 0, 1);

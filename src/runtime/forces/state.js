@@ -118,6 +118,8 @@ export const FORMATION_STATES = Object.freeze(["ready", "moving", "fighting", "f
 export const CLOSED_ORDERS_KEPT = 60;
 export const ORDER_UNITS_MOST = 600;
 const ORDER_REGIONS_MOST = 200;
+// The most countries one order makes an incursion on (orderRecord `against`).
+const AGAINST_MOST = 24;
 // The most points a line to form up along is kept with.
 export const PATH_POINTS_MOST = 32;
 
@@ -244,6 +246,9 @@ export const orderRecord = (value) => {
     pace: value.pace === "forced" ? "forced" : "normal",
     trespass: value.trespass === true,
     stand: value.stand === true,
+    // The countries at peace with its owner it goes against, an incursion on each (parties.js incursionsOf): the
+    // engine's own reading, kept from the morning it was first taken up (run.js markIncursions). Never the asker's.
+    ...(Array.isArray(value.against) ? { against: [...new Set(value.against.map((name) => clean(name)).filter(Boolean))].slice(0, AGAINST_MOST) } : {}),
     state,
     reason: clean(value.reason, 200),
     closed: clean(value.closed, 40),

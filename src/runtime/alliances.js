@@ -104,6 +104,19 @@ export const defendersOf = (world, country) => {
 // Whether one country is bound to defend another.
 export const isBoundToDefend = (world, ally, country) => defendersOf(world, country).some((entry) => fold(entry.ally) === fold(ally));
 
+// Those a war begun by `attackers` against `defenders` calls on: bound to defend the first of the defenders, and
+// neither in the war already nor bound to defend one of the attackers too (bound to both, it stands aside and breaks
+// nothing). [{ ally, via }], as defendersOf finds them. The one rule for the calls a war makes when it begins
+// (callsForTurn) and for what a person is told before they begin one (GameUI/forcesRoom.jsx).
+export const alliesCalledFor = (world, attackers = [], defenders = []) => {
+  const defender = clean(list(defenders)[0]);
+  if (!defender || list(attackers).length === 0) return [];
+  const inWar = new Set([...list(attackers), ...list(defenders)].map(fold));
+  return defendersOf(world, defender)
+    .filter((entry) => !inWar.has(fold(entry.ally)))
+    .filter((entry) => !list(attackers).some((attacker) => isBoundToDefend(world, entry.ally, attacker)));
+};
+
 // ---- calls to arms ------------------------------------------------------------------------
 
 // world.callsToArms: { id, warId, ally, defender, attackers: [names], via: { kind, id, title }, date, round, status, answeredRound?, messageId? }
@@ -195,12 +208,8 @@ export const callsForTurn = ({ world = {}, wars = [], began = [], calls = [], pl
     const [attackers, defenders] = sidesOf(war);
     const defender = defenders[0];
     if (!defender || attackers.length === 0) continue;
-    const inWar = new Set([...attackers, ...defenders].map(fold));
     let room = WAR_SIDE_MOST - defenders.length;
-    const candidates = defendersOf(world, defender)
-      .filter((entry) => !inWar.has(fold(entry.ally)))
-      // (Bound to the other side as well: it stands aside, and breaks nothing.)
-      .filter((entry) => !attackers.some((attacker) => isBoundToDefend(world, entry.ally, attacker)))
+    const candidates = alliesCalledFor(world, attackers, defenders)
       .map((entry) => ({ ...entry, weight: typeof strengthOf === "function" ? figure(strengthOf(entry.ally)) : 0 }))
       .sort((a, b) => b.weight - a.weight || a.ally.localeCompare(b.ally));
     let called = 0;
