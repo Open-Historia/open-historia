@@ -26,6 +26,9 @@
 //                  orders that stand, by the very run a time skip makes
 //   lines, fleets, air strikes   as the room always listed them
 //
+// And beside the rail, a formation drawn with the Formation key, waiting to be
+// ordered (forcesFormation.jsx): who stands in it, how many, and how far they go.
+//
 // Everything it changes goes through runtime/forcesWrites.js as an op
 // (runtime/forces/ops.js). Nothing moves when an order is given: the engine
 // puts orders to the formations when time next passes.
@@ -40,6 +43,7 @@ import { normalizeAirStrikeOrders, normalizeAirStrikes, strikeRadiusOf } from ".
 import { airReachOf, airUnitsOf, strikableStructures } from "../../runtime/fronts/airStrikeOps.js";
 import { MEN_PER_FORMATION } from "../../runtime/forces/constants.js";
 import { kmBetween } from "../../runtime/forces/globe.js";
+import { formationOrder, formationReach, formationWay, planFormation } from "../../runtime/forces/formationShape.js";
 import { armySizeOf } from "../../runtime/forces/muster.js";
 import { reserveLeft } from "../../runtime/forces/ops.js";
 import { nameKey, relationsOf } from "../../runtime/forces/parties.js";
@@ -56,6 +60,7 @@ import { sendAirStrikeOp, sendFleetOp, sendFortifyOp } from "../../runtime/warRo
 import { warSettingsOf } from "../../runtime/warSettings.js";
 import { ADVISOR_SLIDE } from "./advisorSlide.js";
 import { ArmyPlate, CallUpPlate } from "./forcesPlates.jsx";
+import { FormationPlate } from "./forcesFormation.jsx";
 import { ForcesGeneralPanel } from "./forcesGeneral.jsx";
 import { ForcesRail } from "./forcesRail.jsx";
 import { armiesOf, kindCounts, modeCounts, ordersOf, ownFormations, placeNamer, unlaidCount } from "./forcesRoomData.js";
@@ -125,6 +130,8 @@ const OrderWords = ({ order, names }) => {
     return <>Attack toward {there}</>;
   }
   if (order.kind === "man") return <>Man a fortified line</>;
+  // (A formation drawn gives each formation its own place in it.)
+  if (line && order.slots) return <>Hold a formation near {there}</>;
   if (line) return <>Hold a line near {there}</>;
   return spot ? <>Hold at {there}</> : <>Hold</>;
 };
@@ -305,6 +312,10 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
   const [talking, setTalking] = useState("");
   // An order that would send troops onto ground they have no leave to be on, waiting for the player's word.
   const [asking, setAsking] = useState(null);
+  // A formation drawn with the Formation key and waiting to be ordered (runtime/forces/formationShape.js
+  // formationWay), and how many are asked to stand in it (null: as many as fill it, or all those picked out).
+  const [formationShape, setFormationShape] = useState(null);
+  const [formationCount, setFormationCount] = useState(null);
   const act = useCallback(async (op) => {
     setBusy(true);
     setNotice("");
@@ -338,6 +349,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
       setAsking(null);
       setPlate("");
       setTalking("");
+      setFormationShape(null);
     }
   }, [open]);
 
@@ -347,11 +359,13 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
   useEffect(() => {
     pickedRef.current = pickedOwn;
   });
+  // (An order that names its own formations, as a formation drawn does, is for those.)
   const giveOrder = useCallback(async (order, { asked = false } = {}) => {
-    const units = pickedRef.current;
+    const units = Array.isArray(order.units) ? order.units : pickedRef.current;
     if (units.length === 0) return;
-    // (Every place the order names: the one place, or each end of a line to form up along.)
-    const places = Array.isArray(order.to) ? [order.to] : Array.isArray(order.path) ? order.path : [];
+    // (Every place the order names: the one place, or each end of a line to form up along, and each formation's own
+    // place in a formation drawn.)
+    const places = Array.isArray(order.to) ? [order.to] : Array.isArray(order.path) ? [...order.path, ...Object.values(order.slots ?? {})] : [];
     if (!asked && places.length > 0 && ground && player) {
       const relations = relationsOf({ wars: world?.wars, access: view?.access, kinOf: view?.kinOf });
       for (const place of places) {
@@ -366,7 +380,11 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
       }
     }
     setAsking(null);
-    if (await act({ op: "order", ...order, units, ...(asked ? { trespass: true } : {}) })) setWarRoom({ picked: [] });
+    if (await act({ op: "order", ...order, units, ...(asked ? { trespass: true } : {}) })) {
+      setWarRoom({ picked: [] });
+      // (A formation ordered is no longer waiting.)
+      if (order.slots) setFormationShape(null);
+    }
   }, [act, ground, player, world?.wars, view]);
   const giveOrderRef = useRef(giveOrder);
   useEffect(() => {
@@ -419,6 +437,17 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
         const region = regionAt();
         if (!region) setNotice("There is no land there.");
         else await giveOrderRef.current({ kind: "take", regions: [region] });
+      } else if (named === "formation") {
+        // A formation: it waits beside the rail for how many are to stand in it (forcesFormation.jsx).
+        const drawn = formationWay(way, { closed: extra?.closed === true, measure: atlasRef.current?.measure });
+        if (!drawn) {
+          setNotice("That shape is too small to stand in.");
+          return;
+        }
+        setFormationShape(drawn);
+        setFormationCount(null);
+        setPlate("");
+        setWarRoom({ fleets: false, aircraft: false });
       } else if (named === "fortify") {
         // A fortified line: it waits beside the rail for the level it is to be built to (warRoomFortify.jsx).
         setWarRoom({ draft: way });
@@ -449,11 +478,13 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
   const pickFleet = useCallback((id) => {
     setWarRoom({ fleet: id, fleets: true, aircraft: false });
     setPlate("");
+    setFormationShape(null);
     if (isMobile) setFolded(true);
   }, [isMobile]);
   const pickWing = useCallback((id) => {
     setWarRoom({ wing: id, aircraft: true, fleets: false });
     setPlate("");
+    setFormationShape(null);
     if (isMobile) setFolded(true);
   }, [isMobile]);
   const setStrikeRadius = (radius) => setWarRoom({ strikeRadius: strikeRadiusOf(radius) });
@@ -468,6 +499,21 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
   const showPlate = (name) => {
     setPlate((now) => (now === name ? "" : name));
     setWarRoom({ fleets: false, aircraft: false });
+    setFormationShape(null);
+  };
+
+  // A formation drawn, worked out: who stands in it and where, as the map shows it until it is ordered or let go.
+  const formationPlan = useMemo(
+    () => (formationShape ? planFormation({ shape: formationShape, forces, player, picked: pickedOwn, count: formationCount, era, measure: view?.atlas?.measure }) : null),
+    [formationShape, forces, player, pickedOwn, formationCount, era, view],
+  );
+  useEffect(() => {
+    setWarRoom({ formation: open && formationShape && formationPlan ? { way: formationShape.way, closed: formationShape.closed, places: formationPlan.places } : null });
+  }, [open, formationShape, formationPlan]);
+  const formationFar = useMemo(() => (formationPlan ? formationReach(formationPlan, view?.atlas?.measure).far : 0), [formationPlan, view]);
+  const orderFormation = async () => {
+    const order = formationOrder(formationShape, formationPlan);
+    if (order) await giveOrder(order);
   };
   // The army the formations picked out are all of, where they are of one.
   const pickedArmy = useMemo(() => {
@@ -603,11 +649,13 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
         onPlate={showPlate}
         canFortify={canFortify}
         drafted={Boolean(draft)}
+        formed={Boolean(formationShape)}
         navies={navies}
         fleets={fleets.length}
         fleetsOut={fleetsOut}
         onFleets={() => {
           setPlate("");
+          setFormationShape(null);
           setWarRoom({ fleets: !getWarRoom().fleets, aircraft: false });
         }}
         station={station}
@@ -616,6 +664,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
         aircraftOut={aircraftOut}
         onAircraft={() => {
           setPlate("");
+          setFormationShape(null);
           setWarRoom({ aircraft: !getWarRoom().aircraft, fleets: false });
         }}
         supply={supplyOn}
@@ -658,6 +707,20 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
           onConfirm={buildLine}
           onRedraw={() => takeTool("fortify")}
           onCancel={() => setWarRoom({ draft: null })}
+        />
+      )}
+      {railShown && !draft && formationShape && formationPlan && (
+        <FormationPlate
+          isMobile={isMobile}
+          shape={formationShape}
+          plan={formationPlan}
+          picked={pickedOwn.length}
+          far={formationFar}
+          locked={locked}
+          onCount={setFormationCount}
+          onConfirm={orderFormation}
+          onRedraw={() => takeTool("formation")}
+          onCancel={() => setFormationShape(null)}
         />
       )}
       {railShown && !draft && plate === "callup" && (

@@ -87,7 +87,7 @@ test("the tool bar keeps its layout: a rail at the left edge, a count at its hea
   // Its keys, top to bottom, with a rule between each group: picking and moving; the mode troops are in; where
   // they are sent; what an army is made of; what is built and what sails.
   const keys = [...rail.matchAll(/<RailKey label="([^"]+)"|<(Rule) \/>/g)].map((match) => match[1] ?? "|");
-  assert.deepEqual(keys, ["Select", "Move", "|", "At ease", "Station", "Defend", "Attack", "Conquer", "|", "Take", "Fall back", "Release", "|", "Call up", "Army", "Aircraft", "|", "Fortify", "Fleets", "Supply"]);
+  assert.deepEqual(keys, ["Select", "Move", "Formation", "|", "At ease", "Station", "Defend", "Attack", "Conquer", "|", "Take", "Fall back", "Release", "|", "Call up", "Army", "Aircraft", "|", "Fortify", "Fleets", "Supply"]);
   // What troops do is their mode, a key each, and the key of the mode those picked out are all in is lit. Only
   // conquering takes ground; moving takes none.
   assert.match(rail, /label="Move" title="Move: click the place the formations picked out are to go to, or draw the line they are to form up along"/);
@@ -121,6 +121,29 @@ test("the room writes through its own seam, and a shared game's host writes the 
   // Troops are sent onto ground they have no leave to be on only on the player's word.
   assert.match(panel, /if \(!relations\.mayEnter\(player, holder\) && !relations\.mayEnter\(player, land\)\) \{\s*setAsking\(\{ order, holder: holder \|\| land \}\);\s*return;/);
   assert.match(panel, /await act\(\{ op: "order", \.\.\.order, units, \.\.\.\(asked \? \{ trespass: true \} : \{\}\) \}\)/);
+  // A formation drawn names its own formations, and each one's own place is asked about too.
+  assert.match(panel, /const units = Array\.isArray\(order\.units\) \? order\.units : pickedRef\.current;/);
+  assert.match(panel, /\.\.\.order\.path, \.\.\.Object\.values\(order\.slots \?\? \{\}\)\]/);
+});
+
+test("a formation drawn waits beside the rail and on the map, and is ordered through the same door as any order", () => {
+  // Drawn on the forces engine's own sheet; worked out by the engine's own module; one hold order when confirmed.
+  assert.match(rail, /label="Formation" title="[^"]+" on=\{tool === "formation" \|\| formed\} disabled=\{locked\} onClick=\{\(\) => onTool\("formation"\)\}/, "it needs nobody picked out");
+  assert.match(read("../Map/ForcesTools.jsx"), /reportWarRoomWay\("formation", points\.map\(\(\[lng, lat\]\) => \[homeLng\(lng\), lat\]\), \{ closed: round \}\);/);
+  assert.match(panel, /const drawn = formationWay\(way, \{ closed: extra\?\.closed === true, measure: atlasRef\.current\?\.measure \}\);/);
+  assert.match(panel, /planFormation\(\{ shape: formationShape, forces, player, picked: pickedOwn, count: formationCount, era, measure: view\?\.atlas\?\.measure \}\)/);
+  assert.match(panel, /const order = formationOrder\(formationShape, formationPlan\);\s*if \(order\) await giveOrder\(order\);/);
+  assert.match(panel, /setWarRoom\(\{ formation: open && formationShape && formationPlan \? \{ way: formationShape\.way, closed: formationShape\.closed, places: formationPlan\.places \} : null \}\);/);
+  const plate = read("forcesFormation.jsx");
+  assert.match(plate, /from "\.\/warRoomLook\.js";/);
+  assert.doesNotMatch(plate, /(?:linear|radial|conic)-gradient\s*\(|purple|violet/i);
+  // Opened afresh, the room has no formation waiting.
+  closeWarRoom();
+  openForcesRoom();
+  setWarRoom({ formation: { way: [[1, 1], [2, 2]], closed: false, places: [] } });
+  openForcesRoom();
+  assert.equal(getWarRoom().formation, null);
+  closeWarRoom();
 });
 
 test("the room and the map read the engine's own reading of the game, and a game's armies are made when it is entered", () => {
@@ -171,7 +194,7 @@ test("which game is fought on the forces engine: every one but a game still stan
 
 test("the room's store: the forces engine's tools, and what is picked out by id", () => {
   for (const tool of FORCES_TOOLS) assert.ok(WAR_ROOM_TOOLS.includes(tool));
-  assert.deepEqual([...FORCES_TOOLS], ["move", "take", "fallback"]);
+  assert.deepEqual([...FORCES_TOOLS], ["move", "take", "fallback", "formation"]);
   closeWarRoom();
   openForcesRoom();
   assert.equal(getWarRoom().open, true);

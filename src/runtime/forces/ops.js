@@ -6,7 +6,8 @@
 //
 //   order      an order for formations picked out (or for an army): move, take,
 //              attack, hold, dig, man or withdraw, with where and what: a place
-//              (`to`), a line to form up along (`path`), regions, a target
+//              (`to`), a line to form up along (`path`), each formation's own
+//              place on it (`slots`), regions, a target
 //   mode       the formations picked out put in a mode (state.js MODES): at
 //              ease, stationed, defending, attacking or conquering. One under
 //              an order its new mode does not fit leaves that order
@@ -27,7 +28,7 @@
 // Pure, and runs in bare node.
 
 import { nameKey } from "./parties.js";
-import { MODES, ORDER_KINDS, formationRecord, modeFitsOrder, modeOf, normalizeForces, orderRecord, pathOf, withArmy, withOrder } from "./state.js";
+import { MODES, ORDER_KINDS, formationRecord, modeFitsOrder, modeOf, normalizeForces, orderRecord, pathOf, slotsOf, withArmy, withOrder } from "./state.js";
 
 export const FORCES_OPS = Object.freeze(["order", "mode", "release", "cancel", "army", "disperse", "name", "callup", "standdown"]);
 const UNITS_MOST = 600;
@@ -55,6 +56,8 @@ export const cleanForcesOp = (op) => {
     if (units.length === 0 && !army) return null;
     const to = pointOf(op.to);
     const path = pathOf(op.path);
+    // (Each formation's own place in a formation drawn: only for the formations the op names.)
+    const slots = slotsOf(op.slots, units);
     return {
       op: "order",
       kind: op.kind,
@@ -62,6 +65,7 @@ export const cleanForcesOp = (op) => {
       ...(army ? { army } : {}),
       ...(to ? { to } : {}),
       ...(path ? { path } : {}),
+      ...(slots ? { slots } : {}),
       regions: ids(op.regions, REGIONS_MOST),
       line: clean(op.line, 64),
       target: clean(op.target),

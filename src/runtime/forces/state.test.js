@@ -81,3 +81,12 @@ test("a country renamed keeps its army", () => {
   assert.deepEqual(renamed.claims["B0-1"].map((band) => band[0]), ["Greater Aland", "Borduria"], "and the ground its troops have taken");
   assert.equal(renamed.orders.find((order) => order.kind === "hold").owner, "Borduria");
 });
+
+test("an order keeps each formation's own place in a formation drawn, for its own formations and no others", () => {
+  const { forces, first, second, theirs } = build();
+  const [kept, order] = withOrder(forces, { owner: "Aland", kind: "hold", units: [first.id, second.id], path: [[20, 50], [21, 50]], slots: { [first.id]: [20.123456789, 50], [second.id]: [21, 95], [theirs.id]: [21, 50] } }, { date: "d1" });
+  assert.deepEqual(order.slots, { [first.id]: [20.12346, 50] }, "rounded as places are; a place that is none and another's formation are dropped");
+  assert.deepEqual(normalizeForces(JSON.parse(JSON.stringify(kept))).orders.find((entry) => entry.id === order.id).slots, order.slots, "and kept through a save");
+  const [, plain] = withOrder(forces, { owner: "Aland", kind: "hold", units: [first.id], slots: { [first.id]: "here" } }, { date: "d1" });
+  assert.equal("slots" in plain, false, "an order with no place for anybody has none");
+});

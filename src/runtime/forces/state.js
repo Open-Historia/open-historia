@@ -10,8 +10,8 @@
 //     formations  [{ id, owner, kind, unitType, name, lng, lat, strength, stock,
 //                    tired, works, mode, army, order, state, dry }]
 //     armies      [{ id, owner, name, general }]: formations a commander keeps together
-//     orders      [{ id, owner, by, issued, kind, units, army, to, path, bearing, regions,
-//                    line, target, pace, trespass, stand, state, reason, closed }]
+//     orders      [{ id, owner, by, issued, kind, units, army, to, path, slots, bearing,
+//                    regions, line, target, pace, trespass, stand, state, reason, closed }]
 //     lines       { regionId: 0..1 }: how far its holder's supply line is laid
 //                 through a region, for every region where it is not laid in full
 //     clock       the day the engine has reached in all, counted from its first
@@ -78,7 +78,8 @@
 // the player in the war room, the staff of a country nobody plays, a general,
 // or the story. It has a life: standing (given), under-way, done, or stopped
 // with the reason.
-//   move       go to a place (`to`), or form up along a line (`path`)
+//   move       go to a place (`to`), or form up along a line (`path`), each formation at its own place on it
+//              where the order gives it one (`slots`)
 //   take       go through these regions and take all of them (conquering)
 //   attack     seek and fight the enemy's formations (in these regions, round
 //              a place, or `target`'s wherever they are)
@@ -115,7 +116,7 @@ export const ORDER_GIVERS = Object.freeze(["player", "staff", "story", "general"
 export const FORMATION_STATES = Object.freeze(["ready", "moving", "fighting", "falling-back", "cut-off", "at-sea"]);
 // Closed orders are kept this long for the war room to show what became of them.
 export const CLOSED_ORDERS_KEPT = 60;
-const ORDER_UNITS_MOST = 600;
+export const ORDER_UNITS_MOST = 600;
 const ORDER_REGIONS_MOST = 200;
 // The most points a line to form up along is kept with.
 export const PATH_POINTS_MOST = 32;
@@ -144,6 +145,21 @@ export const pathOf = (value) => {
     if (points.length >= PATH_POINTS_MOST) break;
   }
   return points.length >= 2 ? points : null;
+};
+// Each formation's own place in a formation drawn on the map ({ unitId: [lng, lat] }), for the formations named
+// (`units`) and no others. null where none of them has one.
+export const slotsOf = (value, units) => {
+  if (!isRecord(value)) return null;
+  const out = {};
+  let count = 0;
+  for (const unit of list(units)) {
+    if (!Object.prototype.hasOwnProperty.call(value, unit)) continue;
+    const point = pointOf(value[unit]);
+    if (!point) continue;
+    out[unit] = point;
+    count += 1;
+  }
+  return count > 0 ? out : null;
 };
 
 // The records this file has itself read through their bounds: one of them is not read again (a world is
@@ -202,6 +218,7 @@ export const orderRecord = (value) => {
   const units = [...new Set(list(value.units).map((unit) => clean(unit, 40)).filter(Boolean))].slice(0, ORDER_UNITS_MOST);
   const to = pointOf(value.to);
   const path = pathOf(value.path);
+  const slots = slotsOf(value.slots, units);
   const bearing = Number(value.bearing);
   const regions = [...new Set(list(value.regions).map((region) => clean(region)).filter(Boolean))].slice(0, ORDER_REGIONS_MOST);
   const state = ORDER_STATES.includes(value.state) ? value.state : "standing";
@@ -216,6 +233,9 @@ export const orderRecord = (value) => {
     ...(to ? { to } : {}),
     // A line to form up along, in place of the one place.
     ...(path ? { path } : {}),
+    // Each formation's own place, where the player drew the formation they are to stand in (the war room's
+    // Formation tool: formationShape.js). Each goes to its own; one with none goes where the line puts it.
+    ...(slots ? { slots } : {}),
     // The way its formations face as they go (degrees from north): the engine's, kept so that a line keeps its order.
     ...(Number.isFinite(bearing) ? { bearing: round(((bearing % 360) + 360) % 360, 10) } : {}),
     regions,

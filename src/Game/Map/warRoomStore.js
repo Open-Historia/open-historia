@@ -29,7 +29,10 @@ import { useSyncExternalStore } from "react";
 //   move       where they are to go; or, drawn as a line, the line they are to form up along
 //   take       the region they are to go through and take the whole of
 //   fallback   where they are to break off to
-export const FORCES_TOOLS = Object.freeze(["move", "take", "fallback"]);
+//   formation  the shape the troops are to stand in, drawn: a line, by hand or corner by corner, or a ring drawn
+//              round to where it began. It names no formations: those picked out stand in it, else the nearest
+//              (runtime/forces/formationShape.js), and it waits as `formation` until it is confirmed
+export const FORCES_TOOLS = Object.freeze(["move", "take", "fallback", "formation"]);
 export const WAR_ROOM_TOOLS = Object.freeze(["pan", "select", "route", "diversion", "replan", "transport", "fortify", "fleet", "deploy", "aircraft", ...FORCES_TOOLS]);
 
 const CLOSED = Object.freeze({
@@ -63,6 +66,10 @@ const CLOSED = Object.freeze({
   // null; and the level it is to be built to (GameUI/warRoomFortify.jsx).
   draft: null,
   level: 5,
+  // A formation drawn with the Formation tool and not yet ordered (GameUI/forcesFormation.jsx), as the map shows it:
+  // { way: [[lng, lat]...], closed, places: [{ from, at, facing }] }, where each formation that would stand in it is
+  // and the place it would go to, facing that way (degrees from north). null when there is none.
+  formation: null,
   // Whether the fleets' plate is out beside the rail, the fleet picked out on
   // it (its id), and what a click on the map orders for that fleet while the
   // fleet tool is in hand ("move" or "patrol"): GameUI/warRoomFleets.jsx.
@@ -140,7 +147,7 @@ export const setWarRoom = (patch) => {
 
 export const openWarRoom = (battlefield, side) => setWarRoom({ open: true, forces: false, picked: [], battlefield, side, tool: "pan", selected: [], highlight: -1, replan: "", pointed: "", fit: state.fit + 1 });
 // The room opened on the forces engine: the whole map is its ground, and nothing is fitted or picked for it.
-export const openForcesRoom = () => setWarRoom({ open: true, forces: true, battlefield: "", side: -1, tool: "pan", selected: [], picked: [], highlight: -1, replan: "", pointed: "", pointedOrder: "", pointedArmy: "" });
+export const openForcesRoom = () => setWarRoom({ open: true, forces: true, battlefield: "", side: -1, tool: "pan", selected: [], picked: [], highlight: -1, replan: "", pointed: "", pointedOrder: "", pointedArmy: "", formation: null });
 export const closeWarRoom = () => {
   if (state === CLOSED) return;
   state = CLOSED;

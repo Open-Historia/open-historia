@@ -244,8 +244,27 @@ const alongPath = (run, order) => {
   return goals;
 };
 
+// Where each formation of an order that gives each its own place is to stand (a formation the player drew in the
+// war room: formationShape.js): its own place, a little off it to one side or the other as it comes, as anybody
+// sent to a place takes his own place near it. Where that would be in the sea, the place itself; one with no place
+// of its own goes where the rest of the order puts it.
+const ownPlaces = (run, order, goals) => {
+  const { measure } = run.atlas;
+  const gap = LINE_GAP * TAKE_KM[run.era];
+  return order.troops.map((troop, index) => {
+    const slot = order.slots[troop.id];
+    if (!slot) return goals[index];
+    const moved = offsetBy(slot[0], slot[1], STRAY * gap * strayOf(order, troop, "east") / 2, STRAY * gap * strayOf(order, troop, "north") / 2, measure);
+    return run.atlas.regionAt(moved[0], moved[1]) >= 0 ? moved : slot;
+  });
+};
+
 // Where each formation of an order that names a place, or a line, is to go.
 const goalsOf = (run, order) => {
+  if (order.slots) return ownPlaces(run, order, order.troops.some((troop) => !order.slots[troop.id]) ? lineOrPlaceGoals(run, order) : []);
+  return lineOrPlaceGoals(run, order);
+};
+const lineOrPlaceGoals = (run, order) => {
   if (order.path) return alongPath(run, order);
   if (!order.to) return order.troops.map(() => null);
   if (order.troops.length > 1 && order.troops.some((troop) => troop.mode === "conquer")) return abreast(run, order);

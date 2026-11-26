@@ -15,6 +15,8 @@
 // 2026-11-15): what a formation does is its mode, and where it goes is an order.
 //
 //   Select, Move            pick formations out; send them to a place, or draw the line they are to form up along
+//   Formation               draw a shape (a line, an arc, a wedge, a ring) and the formations picked out, or else
+//                           those nearest it, stand in it (forcesFormation.jsx)
 //   At ease, Station,       the mode of the formations picked out (runtime/forces/state.js MODES). The key of the
 //   Defend, Attack, Conquer mode they are all in is lit. Only conquering takes ground
 //   Take, Fall back,        go through a region and take the whole of it; break off to a place; leave whatever
@@ -36,7 +38,7 @@ import { AircraftIcon, DeployIcon, FallBackIcon, FleetIcon, FortifyIcon, HoldIco
 const KEY_SIZE = "3.05rem";
 // A key is as tall as it is wide where the screen has the height for all of them, and lower where it has not:
 // every key is in sight on a laptop's screen, and none has to be found by scrolling a rail with no scroll bar.
-const KEY_HEIGHT = `clamp(2.2rem, calc((100vh - 19.5rem) / 16), ${KEY_SIZE})`;
+const KEY_HEIGHT = `clamp(2.2rem, calc((100vh - 19.5rem) / 17), ${KEY_SIZE})`;
 
 // A flag planted.
 const ConquerIcon = () => <Icon><path d="M6 21V4" /><path d="M6 5h11l-2.4 3.5L17 12H6" /></Icon>;
@@ -48,6 +50,8 @@ const EaseIcon = () => <Icon><path d="M7 20l5-15 5 15" /><path d="M9 20l6.5-13M1
 const StationIcon = () => <Icon><path d="M4 20v-8l6-4 6 4v8z" /><path d="M8.5 20v-4.5h3V20" /><path d="M19 20V5h-4v3h4" /></Icon>;
 // Crossed blades.
 const AttackIcon = () => <Icon><path d="M5 4l12.5 12.5M16 19l3-3M18.2 17.8l2 2" /><path d="M19 4L6.5 16.5M8 19l-3-3M5.8 17.8l-2 2" /></Icon>;
+// Counters standing along an arc, each facing out of it.
+const FormationIcon = () => <Icon><path d="M4 16c2.5-6 13.5-6 16 0" strokeDasharray="2 3" /><circle cx="5.2" cy="13.6" r="1.6" /><circle cx="12" cy="10" r="1.6" /><circle cx="18.8" cy="13.6" r="1.6" /><path d="M12 7.6V4.5M6.4 11.6L5 9.2M17.6 11.6L19 9.2" /></Icon>;
 // Chevrons of rank.
 const ArmyIcon = () => <Icon><path d="M5 9l7-4 7 4" /><path d="M5 14l7-4 7 4" /><path d="M5 19l7-4 7 4" /></Icon>;
 
@@ -118,6 +122,7 @@ const plateBeside = (isMobile) => ({
 //   onPlate(name)   that plate put out, or away
 //   canFortify   fortified lines are part of this scenario's wars, so one may be drawn
 //   drafted      a line has been drawn and waits for its level (warRoomFortify.jsx)
+//   formed       a formation has been drawn and waits to be ordered (forcesFormation.jsx)
 //   navies       the scenario's wars have navies; fleets, how many the player has; fleetsOut, their plate is out
 //   onFleets     the fleets' plate is put out, or away; station, what a click orders for the fleet picked out
 //   aircraft     the scenario's wars have air units; wings, how many the player has; aircraftOut, their plate is out
@@ -125,7 +130,7 @@ const plateBeside = (isMobile) => ({
 //   supply       the map shades the supply lines; onSupply, shown or not; unlaid, how many regions of the player's
 //                ground have no line laid in full
 //   foot         how much of the screen's foot the drawer covers, in px (a phone's folded drawer)
-const ForcesRail = ({ shown, top, isMobile, tool, picked, locked, turnRunning, notice, onTool, mode = "", onMode = () => {}, onRelease, onClear, plate = "", onPlate = () => {}, canFortify = false, drafted = false, navies = true, fleets = 0, fleetsOut = false, onFleets = () => {}, station = "", aircraft = true, wings = 0, aircraftOut = false, onAircraft = () => {}, supply = false, onSupply = () => {}, unlaid = 0, foot = 0 }) => {
+const ForcesRail = ({ shown, top, isMobile, tool, picked, locked, turnRunning, notice, onTool, mode = "", onMode = () => {}, onRelease, onClear, plate = "", onPlate = () => {}, canFortify = false, drafted = false, formed = false, navies = true, fleets = 0, fleetsOut = false, onFleets = () => {}, station = "", aircraft = true, wings = 0, aircraftOut = false, onAircraft = () => {}, supply = false, onSupply = () => {}, unlaid = 0, foot = 0 }) => {
   const none = picked.length === 0;
   const drawing = tool !== "pan";
   // Tucked away against the edge, should the player want the map under it. It comes out again each time the room is opened.
@@ -208,6 +213,7 @@ const ForcesRail = ({ shown, top, isMobile, tool, picked, locked, turnRunning, n
         >{picked.length}</div>
         <RailKey label="Select" title="Select formations: drag a box round them on the map" on={tool === "select"} disabled={locked} onClick={() => onTool("select")}><SelectIcon /></RailKey>
         <RailKey label="Move" title="Move: click the place the formations picked out are to go to, or draw the line they are to form up along" on={tool === "move"} disabled={locked || none} onClick={() => onTool("move")}><RouteIcon /></RailKey>
+        <RailKey label="Formation" title="Formation: draw a line or a ring on the map, and the formations picked out, or else those nearest it, form up in it" on={tool === "formation" || formed} disabled={locked} onClick={() => onTool("formation")}><FormationIcon /></RailKey>
         <Rule />
         {/* What they do, wherever they are: the key of the mode they are all in is lit. */}
         <RailKey label="At ease" title="At ease: these formations take no ground, start no fight and hold no line" on={mode === "ease"} disabled={locked || none} onClick={() => onMode("ease")}><EaseIcon /></RailKey>
@@ -286,6 +292,7 @@ const ForcesRail = ({ shown, top, isMobile, tool, picked, locked, turnRunning, n
           {!turnRunning && tool === "move" && <>Click the place the {picked.length} picked out are to go to, or draw the line they are to form up along.</>}
           {!turnRunning && tool === "take" && <>Click the region the {picked.length} picked out are to take the whole of. Drag to move the map.</>}
           {!turnRunning && tool === "fallback" && <>Click the place the {picked.length} picked out are to fall back to. Drag to move the map.</>}
+          {!turnRunning && tool === "formation" && <>Draw the formation by hand, or click its corners and click the last one again. End it where it began for a ring.</>}
           {!turnRunning && tool === "fortify" && <>Draw the fortified line on the map. You choose how strong it is to be once it is drawn.</>}
           {!turnRunning && tool === "aircraft" && <>Click what the air unit is to strike. Its bombs fall inside the ring. Drag to move the map.</>}
           {!turnRunning && tool === "fleet" && station === "patrol" && <>Click the place at sea the fleet is to patrol. Drag to move the map.</>}
