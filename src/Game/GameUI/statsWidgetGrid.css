@@ -78,3 +78,13 @@ button.oh-swg-finance-review { cursor:pointer; }
   .oh-swg-composition:is([data-presentation=pie],[data-presentation=donut]) .oh-swg-composition-legend { align-self:center; max-height:100%; }
 }
 .oh-swg-cell[data-rows="1"] .oh-swg-composition { gap:.18rem; padding:.35rem .5rem; }
+
+/* The compact Treasury reading itself opens the existing inline review. */
+.oh-swg-reading:has(> .oh-treasury-stat-trigger), .oh-treasury-widget:has(> .oh-treasury-stat-trigger) { position:relative; }
+.oh-swg-reading:has(> .oh-treasury-stat-trigger) .oh-swg-label, .oh-treasury-widget:has(> .oh-treasury-stat-trigger) header { padding-inline-end:1.15rem; }
+.oh-treasury-stat-trigger { position:absolute; inset:0; display:block; width:100%; height:100%; appearance:none; margin:0; padding:0; border:0; border-radius:4px; background:transparent; color:var(--oh-ui-accent); cursor:pointer; }
+.oh-treasury-stat-trigger svg { position:absolute; inset-inline-end:.5rem; top:.65rem; opacity:.85; pointer-events:none; }
+.oh-treasury-stat-trigger:not(:disabled):hover { background:color-mix(in srgb,var(--oh-ui-accent) 7%,transparent); }
+.oh-treasury-stat-trigger:focus-visible { outline:2px solid var(--oh-ui-accent); outline-offset:-2px; }
+.oh-treasury-stat-trigger:disabled { cursor:default; }
+.oh-treasury-stat-trigger[aria-expanded="true"] svg { transform:rotate(90deg); }

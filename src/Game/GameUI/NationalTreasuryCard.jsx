@@ -72,9 +72,12 @@ export default function NationalTreasuryCard({ target, shared, own, financeWidge
     if(!own||shared||(!view.owner&&!view.openingAvailable))return null;
     return <StatsFinanceSummary displayCurrency={displayCurrency} view={view} fiscal={fiscal} status={status} onReview={onDetails} detailsOpen={detailsOpen}/>;
   }
-  const launch = onDetails && (view.owner || view.openingAvailable) && <button type="button" className="oh-swg-finance-review" disabled={detailsOpen} aria-expanded={detailsOpen} onClick={onDetails}>{view.openingAvailable ? uiString("Assess Treasury opening") : uiString("Treasury details")}</button>;
+  const detailsLabel = view.openingAvailable ? uiString("Assess Treasury opening") : uiString("Treasury details");
+  const launch = onDetails && (view.owner || view.openingAvailable) && <button type="button" className="oh-treasury-stat-trigger" disabled={detailsOpen} aria-expanded={detailsOpen} aria-label={detailsLabel} title={detailsLabel} onClick={onDetails}>
+    <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="m6 3 5 5-5 5"/></svg>
+  </button>;
   if (layoutWidget && widget) return <StatsWidgetReading displayCurrency={displayCurrency} stat={widget} treasuryMinor={view.liquidCashMinor} appearance="number" options={widgetOptions}>
-    <div className="oh-swg-note">{status} <span data-no-translate>{" / " + economicDisplayUnitLabel(displayCurrency)}</span></div>
+    <div className="oh-swg-note">{view.status === "settled" ? uiString("Available cash") : status}</div>
     {launch}
   </StatsWidgetReading>;
   if(inlineDetails && view.openingAvailable) return <div ref={detailsRef} className="oh-treasury-inline" data-oh-treasury-inline>

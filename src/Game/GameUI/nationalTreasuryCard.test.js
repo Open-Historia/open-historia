@@ -53,3 +53,18 @@ test("the shared Treasury card suppresses all finished fiscal readings and revie
  assert.ok(card.indexOf("if (unseen.size) return null;")<card.indexOf("if(financeWidget)"));
  assert.ok(card.indexOf("if (unseen.size) return null;")<card.indexOf("<GovernmentBudgetPanel"));
 });
+
+test("the compact Treasury reading uses a full-tile accessible details trigger and keeps cash status honest",()=>{
+ const compact=card.slice(card.indexOf("  const detailsLabel"),card.indexOf("  if(inlineDetails && view.openingAvailable)"));
+ assert.match(compact,/className="oh-treasury-stat-trigger" disabled=\{detailsOpen\} aria-expanded=\{detailsOpen\} aria-label=\{detailsLabel\} title=\{detailsLabel\} onClick=\{onDetails\}/);
+ assert.match(compact,/onDetails && \(view.owner \|\| view.openingAvailable\)/);
+ assert.match(compact,/view.openingAvailable \? uiString\("Assess Treasury opening"\) : uiString\("Treasury details"\)/);
+ assert.match(compact,/view.status === "settled" \? uiString\("Available cash"\) : status/);
+ assert.match(compact,/<svg aria-hidden="true"/);
+ assert.doesNotMatch(compact,/oh-swg-finance-review|economicDisplayUnitLabel/);
+ assert.match(card,/view.asOfDate.*economicDisplayUnitLabel\(displayCurrency\)/);
+ const css=fs.readFileSync(new URL("./statsWidgetGrid.css",import.meta.url),"utf8");
+ assert.match(css,/\.oh-treasury-stat-trigger \{ position:absolute; inset:0;/);
+ assert.match(css,/\.oh-treasury-stat-trigger:focus-visible/);
+ assert.match(css,/\.oh-treasury-stat-trigger:not\(:disabled\):hover/);
+});
