@@ -46,3 +46,20 @@ test("editor retains separate semantic and legacy fields rather than conflating 
   assert.match(editor, /grantor/);
   assert.match(editor, /grantee/);
 });
+
+test("Designer history workbench retains one event editor and one fact mutation path",()=>{
+  assert.match(panel,/sortTimelineRows\(draft\.events\.map/);
+  assert.match(panel,/groupTimelineRows\(visible/);
+  assert.match(panel,/onFocusCapture=\{\(\)=>\{if\(selected\)setSelectedEventId\(selected\.event\.id\)/);
+  assert.match(panel,/selectedFact\.row\?renderFact\(selectedFact\.row\):renderAgreement/);
+  assert.match(panel,/names:\[\.\.\.row\.sideA,\.\.\.row\.sideB\]/);
+  assert.match(panel,/resolvePolityFlag\(\{polity:name,world,flags:/);
+  assert.match(panel,/downloadScenarioJsonAsset\(scenarioId,"flags"\)/);
+});
+test("validation status lives in the fixed Designer header without an in-flow statistics banner",()=>{
+  const source=readFileSync(new URL("./AdvancedScenarioDesigner.jsx",import.meta.url),"utf8");
+  const top=source.slice(source.indexOf('<header className="oh-ad-top">'),source.indexOf('<div className="oh-ad-body">'));
+  assert.match(top,/data-validation=\{Boolean\(statsSaveIssue\)/);
+  assert.match(top,/disabled=\{operationBusy \|\| saveBlocked \|\| Boolean\(statsSaveIssue\)/);
+  assert.doesNotMatch(source,/\{statsSaveIssue && <div role="alert"/);
+});

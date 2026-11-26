@@ -26,5 +26,15 @@
   "Invalid value": "Неприпустиме значення",
   "Authoring tools": "Інструменти редагування",
   "Blank readings are left to normal initialization.": "Порожні значення залишаються для звичайної ініціалізації.",
-  "2026 USD": "Долари США (2026)"
+  "2026 USD": "Долари США (2026)",
+  "Historical events": "Історичні події",
+  "Historical summary": "Історичний підсумок",
+  "Search historical events": "Пошук історичних подій",
+  "New event": "Нова подія",
+  "Use the exact scenario country names.": "Використовуйте точні назви країн зі сценарію.",
+  "No existing agreements.": "Немає наявних угод.",
+  "Fact inspector": "Інспектор фактів",
+  "Starting-state inspector": "Інспектор початкового стану",
+  "Saved scenario context": "Контекст збереженого сценарію",
+  "Event tools": "Інструменти подій"
 }

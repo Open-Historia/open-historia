@@ -26,5 +26,15 @@
   "Invalid value": "Ungültiger Wert",
   "Authoring tools": "Bearbeitungswerkzeuge",
   "Blank readings are left to normal initialization.": "Leere Werte bleiben der normalen Initialisierung überlassen.",
-  "2026 USD": "US-Dollar (2026)"
+  "2026 USD": "US-Dollar (2026)",
+  "Historical events": "Historische Ereignisse",
+  "Historical summary": "Historische Zusammenfassung",
+  "Search historical events": "Historische Ereignisse suchen",
+  "New event": "Neues Ereignis",
+  "Use the exact scenario country names.": "Verwenden Sie die exakten Ländernamen des Szenarios.",
+  "No existing agreements.": "Keine bestehenden Abkommen.",
+  "Fact inspector": "Fakteninspektor",
+  "Starting-state inspector": "Inspektor des Ausgangszustands",
+  "Saved scenario context": "Gespeicherter Szenariokontext",
+  "Event tools": "Ereigniswerkzeuge"
 }

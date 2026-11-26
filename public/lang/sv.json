@@ -26,5 +26,15 @@
   "Invalid value": "Ogiltigt värde",
   "Authoring tools": "Redigeringsverktyg",
   "Blank readings are left to normal initialization.": "Tomma värden lämnas till normal initialisering.",
-  "2026 USD": "USD (2026)"
+  "2026 USD": "USD (2026)",
+  "Historical events": "Historiska händelser",
+  "Historical summary": "Historisk sammanfattning",
+  "Search historical events": "Sök historiska händelser",
+  "New event": "Ny händelse",
+  "Use the exact scenario country names.": "Använd scenariots exakta landsnamn.",
+  "No existing agreements.": "Inga befintliga avtal.",
+  "Fact inspector": "Faktainspektör",
+  "Starting-state inspector": "Inspektör för starttillstånd",
+  "Saved scenario context": "Sparad scenariokontext",
+  "Event tools": "Händelseverktyg"
 }

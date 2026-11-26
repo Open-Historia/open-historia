@@ -26,5 +26,15 @@
   "Invalid value": "قيمة غير صالحة",
   "Authoring tools": "أدوات التأليف",
   "Blank readings are left to normal initialization.": "تترك القيم الفارغة للتهيئة المعتادة.",
-  "2026 USD": "دولار أمريكي (2026)"
+  "2026 USD": "دولار أمريكي (2026)",
+  "Historical events": "الأحداث التاريخية",
+  "Historical summary": "الملخص التاريخي",
+  "Search historical events": "البحث عن الأحداث التاريخية",
+  "New event": "حدث جديد",
+  "Use the exact scenario country names.": "استخدم أسماء البلدان المطابقة للسيناريو.",
+  "No existing agreements.": "لا توجد اتفاقيات قائمة.",
+  "Fact inspector": "مفتش الحقائق",
+  "Starting-state inspector": "مفتش الحالة الأولية",
+  "Saved scenario context": "سياق السيناريو المحفوظ",
+  "Event tools": "أدوات الحدث"
 }

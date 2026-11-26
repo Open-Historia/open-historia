@@ -26,5 +26,15 @@
   "Invalid value": "Geçersiz değer",
   "Authoring tools": "Düzenleme araçları",
   "Blank readings are left to normal initialization.": "Boş değerler normal başlatmaya bırakılır.",
-  "2026 USD": "2026 ABD doları"
+  "2026 USD": "2026 ABD doları",
+  "Historical events": "Tarihsel olaylar",
+  "Historical summary": "Tarihsel özet",
+  "Search historical events": "Tarihsel olayları ara",
+  "New event": "Yeni olay",
+  "Use the exact scenario country names.": "Senaryodaki ülke adlarını aynen kullanın.",
+  "No existing agreements.": "Mevcut anlaşma yok.",
+  "Fact inspector": "Olgu denetçisi",
+  "Starting-state inspector": "Başlangıç durumu denetçisi",
+  "Saved scenario context": "Kayıtlı senaryo bağlamı",
+  "Event tools": "Olay araçları"
 }

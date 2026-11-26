@@ -42,6 +42,10 @@ import {
   updateDayOneFact,
 } from "../../runtime/scenarioPrehistoryDayOne.js";
 import DayOneFactEditor from "./DayOneFactEditor.jsx";
+import {sortTimelineRows,groupTimelineRows} from "./worldTimeline.js";
+import {filterHistoryRecords} from "./historyRecordFilters.js";
+import {buildPolityIdentityIndex} from "../../runtime/polityIdentity.js";
+import {resolvePolityFlag} from "../../runtime/polityFlags.js";
 import {
   scenarioCanonicalAgreements, sameScenarioCanonicalAgreements,
   editScenarioCanonicalAgreement, changeScenarioCanonicalAgreementType,
@@ -150,7 +154,7 @@ const DayOneRow = ({ row, onRemove, touch }) => {
   );
 };
 
-const EventCard = ({ event, index, count, problems, startDate, onChange, onMove, onRemove, isMobile, touch }) => {
+const EventCard = ({ designer=false, event, index, count, problems, startDate, onChange, onMove, onRemove, isMobile, touch }) => {
   const edit = (field, value) => onChange({ ...event, [field]: value });
   const editQuote = (field, value) => onChange({ ...event, quote: { ...(event.quote ?? {}), [field]: value } });
   const toggleTag = (tag) => {
@@ -172,7 +176,7 @@ const EventCard = ({ event, index, count, problems, startDate, onChange, onMove,
       </div>
       <div>
         <label style={labelStyle}>Description</label>
-        <textarea onChange={(e) => edit("description", e.target.value)} placeholder="What canonically happened?" rows={3} style={{ ...inputStyle, lineHeight: 1.45, resize: "vertical" }} value={event.description} />
+        <textarea onChange={(e) => edit("description", e.target.value)} placeholder="What canonically happened?" rows={designer?10:3} style={{ ...inputStyle, lineHeight: 1.45, resize: "vertical" }} value={event.description} />
       </div>
       <details>
         <summary className="oh-tap-row" style={{ color: "rgba(255,255,255,0.72)", cursor: "pointer", fontSize: "0.7rem", fontWeight: 750 }}>Advanced event metadata</summary>
@@ -222,11 +226,11 @@ const EventCard = ({ event, index, count, problems, startDate, onChange, onMove,
         </div>
       </details>
       {problems.map((problem) => <ProblemLine key={problem} problem={problem} startDate={startDate} />)}
-      <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem", justifyContent: "flex-end" }}>
+      {!designer&&<div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem", justifyContent: "flex-end" }}>
         <button aria-label="Move up" className="oh-tap" disabled={index === 0} onClick={() => onMove(-1)} style={touchFit({ ...buttonStyle, opacity: index === 0 ? 0.4 : 1 }, touch)} type="button"><Chevron up /></button>
         <button aria-label="Move down" className="oh-tap" disabled={index === count - 1} onClick={() => onMove(1)} style={touchFit({ ...buttonStyle, opacity: index === count - 1 ? 0.4 : 1 }, touch)} type="button"><Chevron /></button>
         <button className="oh-tap" onClick={onRemove} style={touchFit(buttonStyle, touch)} type="button">Remove</button>
-      </div>
+      </div>}
     </div>
   );
 };
@@ -239,6 +243,38 @@ const PrehistoryPanel = ({ details, onDetailsChange, onDomainState, parentBusy =
   const saved = useMemo(() => recordOf(details), [details]);
   const [draft, setDraft] = useState(() => saved ?? emptyScenarioPrehistory());
   const [canonicalDraft, setCanonicalDraft] = useState(() => scenarioCanonicalAgreements(details?.data?.world));
+  const [historyView,setHistoryView]=useState("events");
+  const [selectedEventId,setSelectedEventId]=useState("");
+  const [selectedFactKey,setSelectedFactKey]=useState("");
+  const [search,setSearch]=useState("");
+  const [factFilter,setFactFilter]=useState("all");
+  const [recordSearch,setRecordSearch]=useState("");
+  const recordsCentreRef=useRef(null);
+  useLayoutEffect(()=>{
+    if(designer&&(historyView==="facts"||historyView==="agreements")&&recordsCentreRef.current)recordsCentreRef.current.scrollTop=0;
+  },[designer,historyView,factFilter,recordSearch]);
+  useLayoutEffect(()=>{
+    if(!designer||!selectedFactKey||(historyView!=="facts"&&historyView!=="agreements"))return;
+    const list=recordsCentreRef.current,item=list?.querySelector('.oh-history-record-group button[aria-pressed="true"]');
+    if(!item||list.scrollHeight<=list.clientHeight)return;
+    const view=list.getBoundingClientRect(),row=item.getBoundingClientRect();
+    if(row.top<view.top||row.bottom>view.bottom)list.scrollTop+=row.top-view.top-(view.height-row.height)/2;
+  },[designer,historyView,selectedFactKey]);
+  const eventListRef=useRef(null);
+  useLayoutEffect(()=>{
+    if(!designer||historyView!=="events")return;
+    const list=eventListRef.current,item=list?.querySelector('button[aria-pressed="true"]');
+    if(!item)return;
+    const view=list.getBoundingClientRect(),row=item.getBoundingClientRect();
+    if(row.top<view.top||row.bottom>view.bottom)list.scrollTop+=row.top-view.top-(view.height-row.height)/2;
+  },[designer,historyView,selectedEventId,draft.events,search]);
+  const [flagAsset,setFlagAsset]=useState({id:null,flags:{}});
+  useEffect(()=>{
+    if(!designer||!scenarioId)return;
+    let live=true;
+    downloadScenarioJsonAsset(scenarioId,"flags").then(flags=>{if(live)setFlagAsset({id:scenarioId,flags:flags??{}});}).catch(()=>{if(live)setFlagAsset({id:scenarioId,flags:{}});});
+    return()=>{live=false;};
+  },[designer,scenarioId]);
   const [prompt, setPrompt] = useState(() => saved?.prompt ?? "");
   const [busy, setBusy] = useState(false);
   const blocked=busy||parentBusy;
@@ -276,6 +312,7 @@ const PrehistoryPanel = ({ details, onDetailsChange, onDomainState, parentBusy =
   }, [problems]);
   const dayOne = useMemo(() => prehistoryUpdateRows(draft), [draft]);
   const world = useMemo(() => details?.data?.world || {}, [details?.data?.world]);
+  const identityIndex=useMemo(()=>buildPolityIdentityIndex(world),[world]);
   const savedCanonical = useMemo(() => scenarioCanonicalAgreements(world), [world]);
   const canonicalDirty = !sameScenarioCanonicalAgreements(canonicalDraft, savedCanonical);
   const canonicalValidation = useMemo(() => validateScenarioCanonicalAgreementEdits({
@@ -300,7 +337,11 @@ const PrehistoryPanel = ({ details, onDetailsChange, onDomainState, parentBusy =
   const eventCount = draft.events.length;
 
   const setEvents = (events) => setDraft((current) => ({ ...current, events }));
-  const addEvent = () => setEvents([...draft.events, { id: newPrehistoryEventId(), date: "", title: "", description: "", importance: "minor", kind: "world", tags: [] }]);
+  const addEvent = () => {
+    const event={ id: newPrehistoryEventId(), date: "", title: "", description: "", importance: "minor", kind: "world", tags: [] };
+    setEvents([...draft.events,event]);
+    if(designer){setSelectedEventId(event.id);setHistoryView("events");setSearch("");}
+  };
   const changeEvent = (index, next) => setEvents(draft.events.map((event, at) => (at === index ? next : event)));
   const moveEvent = (index, step) => {
     const target = index + step;
@@ -320,20 +361,24 @@ const PrehistoryPanel = ({ details, onDetailsChange, onDomainState, parentBusy =
     }
   };
   const editDayOne = (family, index, patch) => {
+    if(designer)setSelectedFactKey([family,index].join(":"));
     setDraft((current) => updateDayOneFact(current, family, index, patch));
     setError("");
     setMessage("");
   };
   const changeAgreementType = (index, type) => {
+    if(designer)setSelectedFactKey(["canonicalUpdates",index].join(":"));
     setDraft((current) => changeManualAgreementType(current, index, type));
     setError("");
   };
   const changeAccessReciprocal = (index, reciprocal) => {
+    if(designer)setSelectedFactKey(["canonicalUpdates",index].join(":"));
     setDraft((current) => changeManualAccessReciprocal(current, index, reciprocal));
     setError("");
   };
   const removeDayOne = (family, index) => {
     setDraft((current) => withoutPrehistoryUpdate(current, family, index));
+    setSelectedFactKey("");
     setError("");
     setMessage("");
   };
@@ -349,6 +394,7 @@ const PrehistoryPanel = ({ details, onDetailsChange, onDomainState, parentBusy =
   const removeCanonical = (agreement) => {
     if (!window.confirm("Remove this existing agreement from the scenario? Existing campaigns will not change.")) return;
     applyCanonicalEdit((current) => removeScenarioCanonicalAgreement(current, agreement.id));
+    setSelectedFactKey("");
   };
 
   const generate = async () => {
@@ -435,18 +481,45 @@ const PrehistoryPanel = ({ details, onDetailsChange, onDomainState, parentBusy =
     setError("");
   };
 
-  return (
-    <div className={designer?"oh-ad-history":undefined} style={designer?undefined:{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "18px", marginBottom: "0.95rem", padding: "0.9rem" }}>
-      <div className={designer?"oh-ad-history-intro":undefined}>
-      <div style={{ color: "rgba(255,255,255,0.94)", fontSize: "0.95rem", fontWeight: 800 }}>Pre-game history</div>
-      <div style={{ ...hintStyle, marginTop: "0.2rem" }}>The events before round one. A new game from this scenario starts with them on its timeline, without asking your AI for them.</div>
-      <div style={{ ...hintStyle, marginTop: "0.2rem" }}>Write them below, or generate them from a prompt and edit the result.</div>
-      {!saved && briefing ? (
-        <div style={{ ...hintStyle, color: "#fde68a", marginTop: "0.45rem" }}>{automaticHistory?"Until a pre-history is saved here, a new game from this scenario asks your AI to write one from World Before Round One when it first opens.":"Automatic pre-game history is off in the saved scenario. New games will not infer history from the briefing. A record authored and saved here still applies."}</div>
-      ) : null}
-      </div>
+  const renderFact = (row) => {
+            const fact = draft.updates?.[row.family]?.[row.index];
+            const kind = row.family === "canonicalUpdates" ? fact?.kind :
+              ({ relationUpdates: "relation", agreementUpdates: "agreement", storylineUpdates: "storyline" }[row.family]);
+            const editable = AUTHORABLE_DAY_ONE_KINDS.includes(kind);
+            const key = row.family + ":" + (fact?.ref || fact?.id || row.index);
+            const problemText = dayOneProblemsByKey.get(row.family + ":" + row.index) || [];
+            return editable ? (
+              <DayOneFactEditor expanded={designer} disabled={blocked} fact={fact} key={key}
+                onChange={(patch) => editDayOne(row.family, row.index, patch)}
+                onChangeType={(type) => changeAgreementType(row.index, type)}
+                onReciprocalChange={(reciprocal) => changeAccessReciprocal(row.index, reciprocal)}
+                onRemove={() => removeDayOne(row.family, row.index)}
+                problems={problemText} row={row} />
+            ) : (
+              <DayOneRow key={key} onRemove={() => removeDayOne(row.family, row.index)} row={row} touch={touch} />
+            );
 
-      <section className={designer?["oh-ad-card","oh-ad-history-generate"].join(" "):undefined} style={designer?undefined:sectionStyle}>
+  };
+  const renderAgreement = (agreement,index) => {
+                const id = String(agreement?.id ?? "").trim();
+                const validId = id && canonicalDraft.filter((row) => String(row?.id ?? "").trim() === id).length === 1;
+                const editSelectedAgreement=edit=>{if(designer)setSelectedFactKey(["agreement",index].join(":"));applyCanonicalEdit(edit);};
+                const rowProblems = canonicalProblems.filter((problem) => problem.id === id).map((problem) => problem.problem);
+                return (
+                  <div key={index}>
+                    <DayOneFactEditor expanded={designer} row={{ family: "worldAgreements" }} fact={agreement}
+                      disabled={blocked || !validId}
+                      problems={rowProblems}
+                      onChange={(patch) => editSelectedAgreement((current) => editScenarioCanonicalAgreement(current, id, patch))}
+                      onChangeType={(type) => editSelectedAgreement((current) => changeScenarioCanonicalAgreementType(current, id, type))}
+                      onReciprocalChange={(reciprocal) => editSelectedAgreement((current) => changeScenarioCanonicalAccessReciprocal(current, id, reciprocal))}
+                      onRemove={() => removeCanonical(agreement)} />
+                    {!validId ? <div style={{ ...hintStyle, color: "#fca5a5" }}>This older agreement has no unique canonical ID and cannot safely be edited here.</div> : null}
+                  </div>
+                );
+
+  };
+  const generateSection = (<section className={designer?["oh-ad-card","oh-ad-history-generate"].join(" "):undefined} style={designer?undefined:sectionStyle}>
         <div style={sectionTitleStyle}>Generate</div>
         <label style={labelStyle}>Prompt</label>
         <textarea
@@ -465,8 +538,141 @@ const PrehistoryPanel = ({ details, onDetailsChange, onDomainState, parentBusy =
           {generating ? <button className="oh-tap" onClick={cancelGeneration} style={touchFit(buttonStyle, touch)} type="button">Cancel</button> : null}
         </div>
         {!startDate ? <div style={{ ...hintStyle, color: "#fde68a", marginTop: "0.4rem" }}>Set and save the scenario's game date first.</div> : null}
+      </section>);
+  const summarySection = (<section className={designer?["oh-ad-card","oh-ad-history-summary"].join(" "):undefined} style={designer?undefined:sectionStyle}>
+        <div style={sectionTitleStyle}>Summary</div>
+        <textarea
+          onChange={(event) => setDraft((current) => ({ ...current, summary: event.target.value }))}
+          placeholder="One paragraph on the era leading into the start date (optional)."
+          rows={2}
+          style={{ ...inputStyle, lineHeight: 1.45, resize: "vertical" }}
+          value={draft.summary}
+        />
+      </section>);
+  const actionsSection = (<div className={designer?"oh-ad-history-actions":undefined}>
+      {error ? <div style={{ color: "#fca5a5", fontSize: "0.72rem", lineHeight: 1.5, marginTop: "0.7rem", overflowWrap: "anywhere" }}>{error}</div> : null}
+      {message ? <div style={{ color: "rgba(255,255,255,0.72)", fontSize: "0.72rem", lineHeight: 1.5, marginTop: "0.7rem" }}>{message}</div> : null}
+      {problems.length ? <div style={{ color: "#fca5a5", fontSize: "0.72rem", lineHeight: 1.5, marginTop: "0.7rem" }}>Fix the events marked above before saving.</div> : null}
+      {dayOneProblems.length ? <div style={{ color: "#fca5a5", fontSize: "0.72rem", marginTop: "0.35rem" }}><span>Fix the Day-one facts marked above before saving.</span>{designer&&dayOneProblemsByKey.get("canonicalUpdates:-1")?.map((problem,index)=><div key={index}>{problem}</div>)}</div> : null}
+      {canonicalProblems.length ? <div style={{ color: "#fca5a5", fontSize: "0.72rem", marginTop: "0.35rem" }}>
+        Fix the existing agreement problems before saving.
+        {canonicalProblems.filter((problem) => !canonicalDraft.some((entry) => entry?.id === problem.id)).map((problem, index) => (
+          <div key={index}>{problem.problem}</div>
+        ))}
+      </div> : null}
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "0.45rem", marginTop: "0.75rem" }}>
+        <button className="oh-tap" disabled={blocked || !dirty || problems.length > 0 || dayOneProblems.length > 0 || canonicalProblems.length > 0} onClick={save} style={touchFit({ ...primaryButtonStyle, opacity: busy || !dirty || problems.length || dayOneProblems.length || canonicalProblems.length ? 0.55 : 1 }, touch)} type="button">Save starting history</button>
+        <button className="oh-tap" disabled={blocked || !dirty} onClick={discard} style={touchFit({ ...buttonStyle, opacity: busy || !dirty ? 0.55 : 1 }, touch)} type="button">Discard changes</button>
+      </div>
+      </div>);
+  const legacyFacts = !designer&&(<section className={designer?["oh-ad-card","oh-ad-history-facts"].join(" "):undefined} style={designer?undefined:sectionStyle}>
+        <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.45rem", justifyContent: "space-between", marginBottom: "0.55rem" }}>
+          <div style={{ ...sectionTitleStyle, marginBottom: 0 }}>Day-one facts</div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem" }}>
+            {AUTHORABLE_DAY_ONE_KINDS.map((kind) => (
+              <button className="oh-tap" disabled={busy || draft.updates.canonicalUpdates.length >= MAX_SEMANTIC_DAY_ONE_FACTS}
+                key={kind} onClick={() => addDayOne(kind)} style={touchFit(buttonStyle, touch)} type="button">
+                {kind === "relation" ? "+ Relationship" : kind === "agreement" ? "+ Agreement" : "+ Storyline"}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div style={{ ...hintStyle, marginBottom: "0.5rem" }}>
+          Add or edit the diplomatic relationships, treaties and ongoing processes that already exist on the start date.
+          They become canonical game records when a new campaign opens. Use the exact scenario country names.
+          {" "}{draft.updates.canonicalUpdates.length} / {MAX_SEMANTIC_DAY_ONE_FACTS} semantic facts.
+          Existing wars and subordinations remain removable; the native war and puppet authoring contracts are unchanged.
+        </div>
+        {polities.length ? <datalist id="oh-prehistory-polities">{polities.map((name) => <option key={name} value={name} />)}</datalist> : null}
+        {!dayOne.length && !canonicalDraft.length ? <div style={hintStyle}>No Day-one facts yet. You can add one without generating pre-history.</div> : null}
+        <div style={{ display: "grid", gap: "0.45rem" }}>
+          {dayOne.map(renderFact)}
+        </div>
+        {canonicalDraft.length ? (
+          <div style={{ borderTop: "1px solid rgba(255,255,255,0.08)", marginTop: "0.65rem", paddingTop: "0.65rem" }}>
+            <div style={sectionTitleStyle}>Existing scenario agreements</div>
+            <div style={{ ...hintStyle, marginBottom: "0.5rem" }}>
+              These are already in the scenario's formal agreements ledger (including Political World generated treaties), not generated Pre-history facts.
+              Edit or remove them here to change the starting state of NEW campaigns. Existing campaign saves are unaffected.
+            </div>
+            <div style={{ display: "grid", gap: "0.45rem" }}>
+              {canonicalDraft.map(renderAgreement)}
+            </div>
+          </div>
+        ) : null}
+        {dayOneProblemsByKey.get("canonicalUpdates:-1")?.map((problem, index) => (
+          <div key={index} style={{ color: "#fca5a5", fontSize: "0.69rem", marginTop: "0.45rem" }}>{problem}</div>
+        ))}
+      </section>);
+  if(designer){
+    const ordered=sortTimelineRows(draft.events.map((event,index)=>({event,index})),row=>row.event.date);
+    const query=search.trim().toLowerCase();
+    const visible=ordered.filter(({event})=>!query||[event.date,event.title,event.description].some(v=>String(v??"").toLowerCase().includes(query)));
+    const selected=ordered.find(row=>row.event.id===selectedEventId)??visible[0]??ordered[0];
+    const factKind=row=>row.family==="canonicalUpdates"?row.kind:({warUpdates:"war",relationUpdates:"relation",agreementUpdates:"agreement",puppetUpdates:"puppet",storylineUpdates:"storyline"}[row.family]);
+    const factRows=dayOne.map(row=>({row,key:row.family+":"+row.index,kind:factKind(row),names:[...row.sideA,...row.sideB],title:row.title||[row.sideA.join(", "),row.sideB.join(", ")].filter(Boolean).join(" / ")||"Day-one facts",detail:row.detail,invalid:dayOneProblemsByKey.has(row.family+":"+row.index)}));
+    const agreementRows=canonicalDraft.map((agreement,index)=>({agreement,index,key:["agreement",index].join(":"),kind:"agreement",title:agreement.title||agreement.id||"Existing scenario agreements",names:[...new Set([...(Array.isArray(agreement.parties)?agreement.parties:[]),agreement.guarantor,agreement.beneficiary,agreement.grantor,agreement.grantee].filter(Boolean))],detail:agreement.type,invalid:canonicalProblems.some(p=>p.id===agreement.id)}));
+    const records=historyView==="agreements"?agreementRows:factRows;
+    const matchingRecords=filterHistoryRecords(records,historyView==="facts"?factFilter:"all",recordSearch);
+    // Explicit filter changes clear the selection. Editing a selected record
+    // must not retarget the inspector mid-typing if its name stops matching.
+    const selectedFact=records.find(row=>row.key===selectedFactKey)??matchingRecords[0];
+    const pinnedFact=selectedFact&&!matchingRecords.includes(selectedFact)?selectedFact:null;
+    const clearRecordFilters=()=>{setFactFilter("all");setRecordSearch("");setSelectedFactKey("");};
+    const flagFor=name=>resolvePolityFlag({polity:name,world,flags:flagAsset.id===scenarioId?flagAsset.flags:{},identityIndex}).imageUrl;
+    const parties=names=><span className="oh-history-parties">{names.map((name,index)=>{const url=flagFor(name);return <span key={name+":"+index}>{url&&<img src={url} alt="" loading="lazy" onError={e=>{e.currentTarget.hidden=true;}}/>}<span>{name}</span></span>;})}</span>;
+    const views=[["events","Historical events",eventCount],["summary","Historical summary",null],["facts","Day-one facts",dayOne.length],["agreements","Existing scenario agreements",canonicalDraft.length],["generate","Generate",null]];
+    const kinds=[["relation","Relationship"],["agreement","Agreement"],["storyline","Ongoing storyline"],["war","War"],["puppet","Subordination"]];
+    const recordCard=r=><button type="button" key={r.key} aria-pressed={selectedFact?.key===r.key} onClick={()=>setSelectedFactKey(r.key)}><strong>{r.title}</strong>{parties(r.names)}<small>{r.detail}{r.invalid&&<span className="oh-history-invalid" aria-label="Invalid value"> !</span>}</small></button>;
+    const selectedProblems=selected?problemsById.get(selected.event.id)??[]:[];
+    return <div className="oh-ad-history oh-world-timeline oh-history-workbench">
+      <aside className="oh-world-timeline-list oh-ad-event-list" data-record-filters={historyView==="facts"||historyView==="agreements"||undefined}>
+        <header><h2>Starting history</h2></header>
+        <nav className="oh-history-views">{views.map(([key,label,total])=><button type="button" key={key} aria-pressed={historyView===key} disabled={blocked&&key!==historyView} onClick={()=>{setHistoryView(key);setSelectedFactKey("");setRecordSearch("");setFactFilter("all");}}><span>{label}</span>{total!==null&&<small aria-hidden="true">{total}</small>}</button>)}</nav>
+        {historyView==="events"&&<><input aria-label="Search historical events" placeholder="Search historical events" value={search} onChange={e=>setSearch(e.target.value)}/><div ref={eventListRef} className="oh-ad-event-rows">{groupTimelineRows(visible,row=>row.event.date).map((group,i)=><div className="oh-world-month" key={group.label+":"+i}><h3>{group.label}</h3>{group.rows.map(({event})=><button key={event.id} type="button" aria-pressed={selected?.event.id===event.id} onClick={()=>setSelectedEventId(event.id)}><small><span>{event.date||"No date"}</span>{problemsById.has(event.id)&&<span aria-hidden="true"> !</span>}</small><strong>{event.title||"New event"}</strong><small>{event.kind} {"\u00b7"} {event.importance}</small></button>)}</div>)}</div><button type="button" className="oh-ad-primary" disabled={blocked||eventCount>=MAX_PREHISTORY_EVENTS} onClick={addEvent}>+ Add event</button></>}
+        {(historyView==="facts"||historyView==="agreements")&&<>
+          <input aria-label={"Search the record\u2026"} placeholder={"Search the record\u2026"} value={recordSearch} onChange={e=>{setRecordSearch(e.target.value);setSelectedFactKey("");}}/>
+          {historyView==="facts"&&<nav className="oh-history-views oh-history-counts" aria-label="Filters">{[["all","All"],...kinds].map(([key,label])=><button type="button" key={key} aria-pressed={factFilter===key} onClick={()=>{setFactFilter(key);setSelectedFactKey("");}}><span>{label}</span><small aria-hidden="true">{key==="all"?factRows.length:factRows.filter(r=>r.kind===key).length}</small></button>)}</nav>}
+          <footer><small data-no-translate>{matchingRecords.length}/{records.length}</small>{(recordSearch||(historyView==="facts"&&factFilter!=="all"))&&<button type="button" className="oh-history-clear-filter" onClick={clearRecordFilters}>Clear filters</button>}</footer>
+        </>}
+      </aside>
+      <section ref={recordsCentreRef} className="oh-world-event-centre oh-history-centre">
+        {historyView==="events"&&<><header><h2>{selected?.event.title||"Historical events"}</h2><p>{startDate?formatGameDateReadable(startDate)||startDate:"No date"}</p></header><fieldset disabled={blocked} onFocusCapture={()=>{if(selected)setSelectedEventId(selected.event.id);}}>{selected?<EventCard designer count={eventCount} event={selected.event} index={selected.index} isMobile={isMobile} key={selected.event.id} onChange={next=>changeEvent(selected.index,next)} onMove={step=>moveEvent(selected.index,step)} onRemove={()=>removeEvent(selected.index)} problems={selectedProblems} startDate={startDate} touch={touch}/>:<p>No pre-history events yet.</p>}</fieldset></>}
+        {historyView==="summary"&&<fieldset disabled={blocked}>{summarySection}</fieldset>}
+        {historyView==="generate"&&generateSection}
+        {(historyView==="facts"||historyView==="agreements")&&<><header><h2>{historyView==="facts"?"Day-one facts":"Existing scenario agreements"}</h2><p>{historyView==="facts"?"Use the exact scenario country names.":"Existing scenario agreements"}</p></header>
+          {historyView==="facts"&&<div className="oh-history-add-facts">{AUTHORABLE_DAY_ONE_KINDS.map(kind=><button key={kind} type="button" className="oh-ad-back" disabled={blocked||draft.updates.canonicalUpdates.length>=MAX_SEMANTIC_DAY_ONE_FACTS} onClick={()=>{setFactFilter(kind);setRecordSearch("");setSelectedFactKey(["canonicalUpdates",draft.updates.canonicalUpdates.length].join(":"));addDayOne(kind);}}>{kind==="relation"?"+ Relationship":kind==="agreement"?"+ Agreement":"+ Storyline"}</button>)}</div>}
+          {pinnedFact&&<section className="oh-history-record-group" data-pinned-record><h3>Selected</h3>{recordCard(pinnedFact)}</section>}
+          {kinds.filter(([kind])=>matchingRecords.some(r=>r.kind===kind)).map(([kind,label])=><section className="oh-history-record-group" key={kind}><h3>{label}</h3>{matchingRecords.filter(r=>r.kind===kind).map(recordCard)}</section>)}
+          {records.length>0&&!matchingRecords.length&&<p>Nothing matches those filters.</p>}
+          {!records.length&&<p>{historyView==="facts"?"No Day-one facts yet. You can add one without generating pre-history.":"No existing agreements."}</p>}
+        </>}
       </section>
+      <aside className="oh-world-event-details oh-history-inspector">
+        <div className="oh-history-inspector-scroll"><header><strong>{historyView==="facts"||historyView==="agreements"?"Fact inspector":"Starting-state inspector"}</strong></header>
+        <div className="oh-world-chance-summary"><small>Start date</small><strong>{formatGameDateReadable(startDate)||startDate||"No date"}</strong><small>Saved scenario context</small></div>
+        {!saved&&briefing&&<p className="oh-history-hint">{automaticHistory?"Until a pre-history is saved here, a new game from this scenario asks your AI to write one from World Before Round One when it first opens.":"Automatic pre-game history is off in the saved scenario. New games will not infer history from the briefing. A record authored and saved here still applies."}</p>}
+        {historyView==="events"&&selected&&<section className="oh-world-tools"><strong>Event tools</strong><button type="button" disabled={blocked||selected.index===0||draft.events[selected.index-1]?.date!==selected.event.date} onClick={()=>moveEvent(selected.index,-1)}>Move up</button><button type="button" disabled={blocked||selected.index===eventCount-1||draft.events[selected.index+1]?.date!==selected.event.date} onClick={()=>moveEvent(selected.index,1)}>Move down</button><button type="button" className="oh-ad-danger" disabled={blocked} onClick={()=>removeEvent(selected.index)}>Remove event</button></section>}
+        {(historyView==="facts"||historyView==="agreements")&&selectedFact&&<fieldset disabled={blocked} key={selectedFact.key} onFocusCapture={()=>setSelectedFactKey(selectedFact.key)}>{selectedFact.row?renderFact(selectedFact.row):renderAgreement(selectedFact.agreement,selectedFact.index)}</fieldset>}
+        {polities.length?<datalist id="oh-prehistory-polities">{polities.map(name=><option key={name} value={name}/>)}</datalist>:null}
+        <section className="oh-world-tools"><strong>Authoring tools</strong><p>Starting history uses the saved scenario and has its own Save starting history button. Other scenario edits are not saved by that button.</p><button type="button" disabled={blocked} onClick={()=>setHistoryView("generate")}>Generate pre-history</button></section>
+        </div>
+        {actionsSection}
+      </aside>
+    </div>;
+  }
+  return (
+    <div className={designer?"oh-ad-history":undefined} style={designer?undefined:{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "18px", marginBottom: "0.95rem", padding: "0.9rem" }}>
+      <div className={designer?"oh-ad-history-intro":undefined}>
+      <div style={{ color: "rgba(255,255,255,0.94)", fontSize: "0.95rem", fontWeight: 800 }}>Pre-game history</div>
+      <div style={{ ...hintStyle, marginTop: "0.2rem" }}>The events before round one. A new game from this scenario starts with them on its timeline, without asking your AI for them.</div>
+      <div style={{ ...hintStyle, marginTop: "0.2rem" }}>Write them below, or generate them from a prompt and edit the result.</div>
+      {!saved && briefing ? (
+        <div style={{ ...hintStyle, color: "#fde68a", marginTop: "0.45rem" }}>{automaticHistory?"Until a pre-history is saved here, a new game from this scenario asks your AI to write one from World Before Round One when it first opens.":"Automatic pre-game history is off in the saved scenario. New games will not infer history from the briefing. A record authored and saved here still applies."}</div>
+      ) : null}
+      </div>
 
+      {generateSection}
       <fieldset disabled={blocked} className={designer?"oh-ad-history-fields":undefined} style={{border:0,padding:0,margin:0,minWidth:0}}>
       <section className={designer?["oh-ad-card","oh-ad-history-events"].join(" "):undefined} style={designer?undefined:sectionStyle}>
         <div style={{ alignItems: "center", display: "flex", gap: "0.5rem", justifyContent: "space-between", marginBottom: "0.5rem" }}>
@@ -494,106 +700,10 @@ const PrehistoryPanel = ({ details, onDetailsChange, onDomainState, parentBusy =
         </div>
       </section>
 
-      <section className={designer?["oh-ad-card","oh-ad-history-summary"].join(" "):undefined} style={designer?undefined:sectionStyle}>
-        <div style={sectionTitleStyle}>Summary</div>
-        <textarea
-          onChange={(event) => setDraft((current) => ({ ...current, summary: event.target.value }))}
-          placeholder="One paragraph on the era leading into the start date (optional)."
-          rows={2}
-          style={{ ...inputStyle, lineHeight: 1.45, resize: "vertical" }}
-          value={draft.summary}
-        />
-      </section>
-
-      <section className={designer?["oh-ad-card","oh-ad-history-facts"].join(" "):undefined} style={designer?undefined:sectionStyle}>
-        <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.45rem", justifyContent: "space-between", marginBottom: "0.55rem" }}>
-          <div style={{ ...sectionTitleStyle, marginBottom: 0 }}>Day-one facts</div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem" }}>
-            {AUTHORABLE_DAY_ONE_KINDS.map((kind) => (
-              <button className="oh-tap" disabled={busy || draft.updates.canonicalUpdates.length >= MAX_SEMANTIC_DAY_ONE_FACTS}
-                key={kind} onClick={() => addDayOne(kind)} style={touchFit(buttonStyle, touch)} type="button">
-                {kind === "relation" ? "+ Relationship" : kind === "agreement" ? "+ Agreement" : "+ Storyline"}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div style={{ ...hintStyle, marginBottom: "0.5rem" }}>
-          Add or edit the diplomatic relationships, treaties and ongoing processes that already exist on the start date.
-          They become canonical game records when a new campaign opens. Use the exact scenario country names.
-          {" "}{draft.updates.canonicalUpdates.length} / {MAX_SEMANTIC_DAY_ONE_FACTS} semantic facts.
-          Existing wars and subordinations remain removable; the native war and puppet authoring contracts are unchanged.
-        </div>
-        {polities.length ? <datalist id="oh-prehistory-polities">{polities.map((name) => <option key={name} value={name} />)}</datalist> : null}
-        {!dayOne.length && !canonicalDraft.length ? <div style={hintStyle}>No Day-one facts yet. You can add one without generating pre-history.</div> : null}
-        <div style={{ display: "grid", gap: "0.45rem" }}>
-          {dayOne.map((row) => {
-            const fact = draft.updates?.[row.family]?.[row.index];
-            const kind = row.family === "canonicalUpdates" ? fact?.kind :
-              ({ relationUpdates: "relation", agreementUpdates: "agreement", storylineUpdates: "storyline" }[row.family]);
-            const editable = AUTHORABLE_DAY_ONE_KINDS.includes(kind);
-            const key = row.family + ":" + (fact?.ref || fact?.id || row.index);
-            const problemText = dayOneProblemsByKey.get(row.family + ":" + row.index) || [];
-            return editable ? (
-              <DayOneFactEditor disabled={busy} fact={fact} key={key}
-                onChange={(patch) => editDayOne(row.family, row.index, patch)}
-                onChangeType={(type) => changeAgreementType(row.index, type)}
-                onReciprocalChange={(reciprocal) => changeAccessReciprocal(row.index, reciprocal)}
-                onRemove={() => removeDayOne(row.family, row.index)}
-                problems={problemText} row={row} />
-            ) : (
-              <DayOneRow key={key} onRemove={() => removeDayOne(row.family, row.index)} row={row} touch={touch} />
-            );
-          })}
-        </div>
-        {canonicalDraft.length ? (
-          <div style={{ borderTop: "1px solid rgba(255,255,255,0.08)", marginTop: "0.65rem", paddingTop: "0.65rem" }}>
-            <div style={sectionTitleStyle}>Existing scenario agreements</div>
-            <div style={{ ...hintStyle, marginBottom: "0.5rem" }}>
-              These are already in the scenario's formal agreements ledger (including Political World generated treaties), not generated Pre-history facts.
-              Edit or remove them here to change the starting state of NEW campaigns. Existing campaign saves are unaffected.
-            </div>
-            <div style={{ display: "grid", gap: "0.45rem" }}>
-              {canonicalDraft.map((agreement, index) => {
-                const id = String(agreement?.id ?? "").trim();
-                const validId = id && canonicalDraft.filter((row) => String(row?.id ?? "").trim() === id).length === 1;
-                const rowProblems = canonicalProblems.filter((problem) => problem.id === id).map((problem) => problem.problem);
-                return (
-                  <div key={index}>
-                    <DayOneFactEditor row={{ family: "worldAgreements" }} fact={agreement}
-                      disabled={busy || !validId}
-                      problems={rowProblems}
-                      onChange={(patch) => applyCanonicalEdit((current) => editScenarioCanonicalAgreement(current, id, patch))}
-                      onChangeType={(type) => applyCanonicalEdit((current) => changeScenarioCanonicalAgreementType(current, id, type))}
-                      onReciprocalChange={(reciprocal) => applyCanonicalEdit((current) => changeScenarioCanonicalAccessReciprocal(current, id, reciprocal))}
-                      onRemove={() => removeCanonical(agreement)} />
-                    {!validId ? <div style={{ ...hintStyle, color: "#fca5a5" }}>This older agreement has no unique canonical ID and cannot safely be edited here.</div> : null}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        ) : null}
-        {dayOneProblemsByKey.get("canonicalUpdates:-1")?.map((problem, index) => (
-          <div key={index} style={{ color: "#fca5a5", fontSize: "0.69rem", marginTop: "0.45rem" }}>{problem}</div>
-        ))}
-      </section>
+      {summarySection}
+      {legacyFacts}
       </fieldset>
-      <div className={designer?"oh-ad-history-actions":undefined}>
-      {error ? <div style={{ color: "#fca5a5", fontSize: "0.72rem", lineHeight: 1.5, marginTop: "0.7rem", overflowWrap: "anywhere" }}>{error}</div> : null}
-      {message ? <div style={{ color: "rgba(255,255,255,0.72)", fontSize: "0.72rem", lineHeight: 1.5, marginTop: "0.7rem" }}>{message}</div> : null}
-      {problems.length ? <div style={{ color: "#fca5a5", fontSize: "0.72rem", lineHeight: 1.5, marginTop: "0.7rem" }}>Fix the events marked above before saving.</div> : null}
-      {dayOneProblems.length ? <div style={{ color: "#fca5a5", fontSize: "0.72rem", marginTop: "0.35rem" }}>Fix the Day-one facts marked above before saving.</div> : null}
-      {canonicalProblems.length ? <div style={{ color: "#fca5a5", fontSize: "0.72rem", marginTop: "0.35rem" }}>
-        Fix the existing agreement problems before saving.
-        {canonicalProblems.filter((problem) => !canonicalDraft.some((entry) => entry?.id === problem.id)).map((problem, index) => (
-          <div key={index}>{problem.problem}</div>
-        ))}
-      </div> : null}
-      <div style={{ display: "flex", flexWrap: "wrap", gap: "0.45rem", marginTop: "0.75rem" }}>
-        <button className="oh-tap" disabled={blocked || !dirty || problems.length > 0 || dayOneProblems.length > 0 || canonicalProblems.length > 0} onClick={save} style={touchFit({ ...primaryButtonStyle, opacity: busy || !dirty || problems.length || dayOneProblems.length || canonicalProblems.length ? 0.55 : 1 }, touch)} type="button">Save starting history</button>
-        <button className="oh-tap" disabled={blocked || !dirty} onClick={discard} style={touchFit({ ...buttonStyle, opacity: busy || !dirty ? 0.55 : 1 }, touch)} type="button">Discard changes</button>
-      </div>
-      </div>
+      {actionsSection}
     </div>
   );
 };

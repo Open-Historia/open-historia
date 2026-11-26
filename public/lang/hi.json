@@ -26,5 +26,15 @@
   "Invalid value": "अमान्य मान",
   "Authoring tools": "संपादन उपकरण",
   "Blank readings are left to normal initialization.": "खाली मान सामान्य आरंभीकरण पर छोड़ दिए जाते हैं।",
-  "2026 USD": "2026 अमेरिकी डॉलर"
+  "2026 USD": "2026 अमेरिकी डॉलर",
+  "Historical events": "ऐतिहासिक घटनाएँ",
+  "Historical summary": "ऐतिहासिक सारांश",
+  "Search historical events": "ऐतिहासिक घटनाएँ खोजें",
+  "New event": "नई घटना",
+  "Use the exact scenario country names.": "परिदृश्य के देशों के सटीक नाम उपयोग करें।",
+  "No existing agreements.": "कोई मौजूदा समझौता नहीं।",
+  "Fact inspector": "तथ्य निरीक्षक",
+  "Starting-state inspector": "प्रारंभिक स्थिति निरीक्षक",
+  "Saved scenario context": "सहेजे गए परिदृश्य का संदर्भ",
+  "Event tools": "घटना उपकरण"
 }

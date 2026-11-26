@@ -20508,5 +20508,15 @@
  "Invalid value",
  "Authoring tools",
  "Blank readings are left to normal initialization.",
- "2026 USD"
+ "2026 USD",
+ "Historical events",
+ "Historical summary",
+ "Search historical events",
+ "New event",
+ "Use the exact scenario country names.",
+ "No existing agreements.",
+ "Fact inspector",
+ "Starting-state inspector",
+ "Saved scenario context",
+ "Event tools"
 ]

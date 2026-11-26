@@ -26,5 +26,15 @@
   "Invalid value": "অবৈধ মান",
   "Authoring tools": "সম্পাদনার সরঞ্জাম",
   "Blank readings are left to normal initialization.": "খালি মান স্বাভাবিক সূচনার জন্য থাকবে।",
-  "2026 USD": "২০২৬ মার্কিন ডলার"
+  "2026 USD": "২০২৬ মার্কিন ডলার",
+  "Historical events": "ঐতিহাসিক ঘটনা",
+  "Historical summary": "ঐতিহাসিক সারাংশ",
+  "Search historical events": "ঐতিহাসিক ঘটনা খুঁজুন",
+  "New event": "নতুন ঘটনা",
+  "Use the exact scenario country names.": "দৃশ্যপটের সঠিক দেশের নাম ব্যবহার করুন।",
+  "No existing agreements.": "বিদ্যমান চুক্তি নেই।",
+  "Fact inspector": "তথ্য পরিদর্শক",
+  "Starting-state inspector": "প্রারম্ভিক অবস্থা পরিদর্শক",
+  "Saved scenario context": "সংরক্ষিত দৃশ্যপটের প্রসঙ্গ",
+  "Event tools": "ঘটনার সরঞ্জাম"
 }

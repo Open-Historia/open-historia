@@ -26,5 +26,15 @@
   "Invalid value": "Недопустимое значение",
   "Authoring tools": "Инструменты редактирования",
   "Blank readings are left to normal initialization.": "Пустые значения остаются для обычной инициализации.",
-  "2026 USD": "Доллары США (2026)"
+  "2026 USD": "Доллары США (2026)",
+  "Historical events": "Исторические события",
+  "Historical summary": "Историческая сводка",
+  "Search historical events": "Поиск исторических событий",
+  "New event": "Новое событие",
+  "Use the exact scenario country names.": "Используйте точные названия стран из сценария.",
+  "No existing agreements.": "Нет существующих соглашений.",
+  "Fact inspector": "Инспектор фактов",
+  "Starting-state inspector": "Инспектор начального состояния",
+  "Saved scenario context": "Контекст сохранённого сценария",
+  "Event tools": "Инструменты событий"
 }

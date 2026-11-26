@@ -26,5 +26,15 @@
   "Invalid value": "Nieprawidłowa wartość",
   "Authoring tools": "Narzędzia edycji",
   "Blank readings are left to normal initialization.": "Puste wartości pozostają do zwykłej inicjalizacji.",
-  "2026 USD": "USD z 2026 r."
+  "2026 USD": "USD z 2026 r.",
+  "Historical events": "Wydarzenia historyczne",
+  "Historical summary": "Podsumowanie historyczne",
+  "Search historical events": "Szukaj wydarzeń historycznych",
+  "New event": "Nowe wydarzenie",
+  "Use the exact scenario country names.": "Użyj dokładnych nazw państw ze scenariusza.",
+  "No existing agreements.": "Brak istniejących umów.",
+  "Fact inspector": "Inspektor faktów",
+  "Starting-state inspector": "Inspektor stanu początkowego",
+  "Saved scenario context": "Zapisany kontekst scenariusza",
+  "Event tools": "Narzędzia wydarzeń"
 }

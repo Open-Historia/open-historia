@@ -26,5 +26,15 @@
   "Invalid value": "无效数值",
   "Authoring tools": "编辑工具",
   "Blank readings are left to normal initialization.": "空白数值交由正常初始化处理。",
-  "2026 USD": "2026年美元"
+  "2026 USD": "2026年美元",
+  "Historical events": "历史事件",
+  "Historical summary": "历史摘要",
+  "Search historical events": "搜索历史事件",
+  "New event": "新事件",
+  "Use the exact scenario country names.": "使用情景中的准确国家名称。",
+  "No existing agreements.": "没有现有协定。",
+  "Fact inspector": "事实检查器",
+  "Starting-state inspector": "初始状态检查器",
+  "Saved scenario context": "已保存的情景背景",
+  "Event tools": "事件工具"
 }

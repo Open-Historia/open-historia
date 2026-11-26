@@ -26,5 +26,15 @@
   "Invalid value": "مقدار نامعتبر",
   "Authoring tools": "ابزارهای ویرایش",
   "Blank readings are left to normal initialization.": "مقادیر خالی به مقداردهی معمول واگذار می‌شوند.",
-  "2026 USD": "دلار آمریکا (۲۰۲۶)"
+  "2026 USD": "دلار آمریکا (۲۰۲۶)",
+  "Historical events": "رویدادهای تاریخی",
+  "Historical summary": "خلاصه تاریخی",
+  "Search historical events": "جستجوی رویدادهای تاریخی",
+  "New event": "رویداد جدید",
+  "Use the exact scenario country names.": "نام دقیق کشورهای سناریو را به کار ببرید.",
+  "No existing agreements.": "هیچ توافق موجودی نیست.",
+  "Fact inspector": "بازرس حقایق",
+  "Starting-state inspector": "بازرس وضعیت آغازین",
+  "Saved scenario context": "زمینه سناریوی ذخیره‌شده",
+  "Event tools": "ابزارهای رویداد"
 }

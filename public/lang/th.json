@@ -26,5 +26,15 @@
   "Invalid value": "ค่าไม่ถูกต้อง",
   "Authoring tools": "เครื่องมือแก้ไข",
   "Blank readings are left to normal initialization.": "ค่าที่เว้นว่างจะใช้การเริ่มต้นตามปกติ",
-  "2026 USD": "ดอลลาร์สหรัฐปี 2026"
+  "2026 USD": "ดอลลาร์สหรัฐปี 2026",
+  "Historical events": "เหตุการณ์ทางประวัติศาสตร์",
+  "Historical summary": "สรุปประวัติศาสตร์",
+  "Search historical events": "ค้นหาเหตุการณ์ทางประวัติศาสตร์",
+  "New event": "เหตุการณ์ใหม่",
+  "Use the exact scenario country names.": "ใช้ชื่อประเทศที่ตรงกับสถานการณ์",
+  "No existing agreements.": "ไม่มีข้อตกลงที่มีอยู่",
+  "Fact inspector": "ตัวตรวจสอบข้อเท็จจริง",
+  "Starting-state inspector": "ตัวตรวจสอบสถานะเริ่มต้น",
+  "Saved scenario context": "บริบทสถานการณ์ที่บันทึกไว้",
+  "Event tools": "เครื่องมือเหตุการณ์"
 }

@@ -29,5 +29,15 @@
   "Invalid value": "غلط قدر",
   "Authoring tools": "تدوینی اوزار",
   "Blank readings are left to normal initialization.": "خالی اقدار معمول کے ابتدائی تعین کے لیے چھوڑ دی جائیں گی۔",
-  "2026 USD": "۲۰۲۶ امریکی ڈالر"
+  "2026 USD": "۲۰۲۶ امریکی ڈالر",
+  "Historical events": "تاریخی واقعات",
+  "Historical summary": "تاریخی خلاصہ",
+  "Search historical events": "تاریخی واقعات تلاش کریں",
+  "New event": "نیا واقعہ",
+  "Use the exact scenario country names.": "منظرنامے میں درج ممالک کے عین نام استعمال کریں۔",
+  "No existing agreements.": "کوئی موجودہ معاہدہ نہیں۔",
+  "Fact inspector": "حقائق کا معائنہ",
+  "Starting-state inspector": "ابتدائی حالت کا معائنہ",
+  "Saved scenario context": "محفوظ منظرنامے کا سیاق",
+  "Event tools": "واقعے کے اوزار"
 }

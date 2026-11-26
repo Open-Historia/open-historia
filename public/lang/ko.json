@@ -26,5 +26,15 @@
   "Invalid value": "잘못된 값",
   "Authoring tools": "편집 도구",
   "Blank readings are left to normal initialization.": "빈 값은 일반 초기화에 맡깁니다.",
-  "2026 USD": "2026년 미국 달러"
+  "2026 USD": "2026년 미국 달러",
+  "Historical events": "역사적 사건",
+  "Historical summary": "역사 요약",
+  "Search historical events": "역사적 사건 검색",
+  "New event": "새 사건",
+  "Use the exact scenario country names.": "시나리오의 정확한 국가 이름을 사용하세요.",
+  "No existing agreements.": "기존 협정 없음.",
+  "Fact inspector": "사실 검사기",
+  "Starting-state inspector": "초기 상태 검사기",
+  "Saved scenario context": "저장된 시나리오 맥락",
+  "Event tools": "사건 도구"
 }

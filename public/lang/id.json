@@ -26,5 +26,15 @@
   "Invalid value": "Nilai tidak valid",
   "Authoring tools": "Alat penyuntingan",
   "Blank readings are left to normal initialization.": "Nilai kosong diserahkan pada inisialisasi normal.",
-  "2026 USD": "USD 2026"
+  "2026 USD": "USD 2026",
+  "Historical events": "Peristiwa sejarah",
+  "Historical summary": "Ringkasan sejarah",
+  "Search historical events": "Cari peristiwa sejarah",
+  "New event": "Peristiwa baru",
+  "Use the exact scenario country names.": "Gunakan nama negara yang persis sesuai skenario.",
+  "No existing agreements.": "Tidak ada perjanjian yang berlaku.",
+  "Fact inspector": "Inspektur fakta",
+  "Starting-state inspector": "Inspektur keadaan awal",
+  "Saved scenario context": "Konteks skenario tersimpan",
+  "Event tools": "Alat peristiwa"
 }

@@ -26,5 +26,15 @@
   "Invalid value": "無効な値",
   "Authoring tools": "編集ツール",
   "Blank readings are left to normal initialization.": "空欄の値は通常の初期化に任せます。",
-  "2026 USD": "2026年米ドル"
+  "2026 USD": "2026年米ドル",
+  "Historical events": "歴史的イベント",
+  "Historical summary": "歴史の概要",
+  "Search historical events": "歴史的イベントを検索",
+  "New event": "新規イベント",
+  "Use the exact scenario country names.": "シナリオの正確な国名を使用してください。",
+  "No existing agreements.": "既存の協定はありません。",
+  "Fact inspector": "事実インスペクター",
+  "Starting-state inspector": "初期状態インスペクター",
+  "Saved scenario context": "保存済みシナリオの文脈",
+  "Event tools": "イベントツール"
 }

@@ -26,5 +26,15 @@
   "Invalid value": "Ongeldige waarde",
   "Authoring tools": "Bewerkingshulpmiddelen",
   "Blank readings are left to normal initialization.": "Lege waarden worden normaal geïnitialiseerd.",
-  "2026 USD": "USD van 2026"
+  "2026 USD": "USD van 2026",
+  "Historical events": "Historische gebeurtenissen",
+  "Historical summary": "Historische samenvatting",
+  "Search historical events": "Historische gebeurtenissen zoeken",
+  "New event": "Nieuwe gebeurtenis",
+  "Use the exact scenario country names.": "Gebruik de exacte landnamen uit het scenario.",
+  "No existing agreements.": "Geen bestaande overeenkomsten.",
+  "Fact inspector": "Feiteninspecteur",
+  "Starting-state inspector": "Inspecteur begintoestand",
+  "Saved scenario context": "Opgeslagen scenariocontext",
+  "Event tools": "Gebeurtenisgereedschap"
 }
