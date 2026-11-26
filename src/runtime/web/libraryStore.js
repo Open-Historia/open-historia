@@ -34,6 +34,7 @@ import { normalizeFeatureOverrides, normalizeFeatureSettings } from "../../../se
 import { assertEconomicDisplayCurrencyChoice } from "../economicDisplayCurrency.js";
 import { assertFreshScenarioTreasurySeed } from "../../../server/scenarioTreasurySeed.js";
 import { assertCustomStatsAsset, seedCustomStatGrowth } from "../statIndexDefinitions.js";
+import {seedScenarioStatBaselines,assertScenarioBaselineDefinition,assertScenarioBundleBaselines,bundleStatsDefinition} from "../scenarioStatBaselines.js";
 import { assertTreasuryIntakeReview } from "../../../server/treasuryIntakeReview.js";
 import { assertExpectedRuntimeWorldGame } from "../../../server/runtimeWorldWriteGuard.js";
 // Imported, not mirrored: server/ownerMigration.js is pure ESM with no node
@@ -1378,7 +1379,7 @@ const createScenario = async (body = {}) => {
 // store alike: hubOrigin only as null, which unlinks (a write that tries to
 // link is refused), hubPublished and hubReviews. These keys are what counts as
 // an edit next to it; the server twin draws the same line.
-const SCENARIO_EDIT_KEYS = [...META_KEYS, "game", "gamePatch", "prompts", "promptsPatch", "storage", "world", "worldPatch"];
+const SCENARIO_EDIT_KEYS = [...META_KEYS, "game", "gamePatch", "prompts", "promptsPatch", "storage", "statsDefinition", "world", "worldPatch"];
 
 // One of these writes to a scenario at a time. The desktop store answers a
 // request before it takes the next; here a write is a read, a change and a put
@@ -1425,8 +1426,20 @@ const updateScenarioNow = async (id, body = {}) => {
   const edits = SCENARIO_EDIT_KEYS.some((key) => body[key] !== undefined);
   if (edits || !Object.keys(provenance).length) {
     await migrateOwnerSchema(record, "scenario");
+    if(body.statsDefinition!==undefined&&body.statsDefinition!==null)assertCustomStatsAsset(body.statsDefinition);
+    if(body.world||body.worldPatch||body.statsDefinition!==undefined){
+      const nextWorld=body.world??{...jsonAsset(record,"world"),...body.worldPatch};
+      if(nextWorld.startingStatBaselines!==undefined){
+        const savedDefinition=typeof record.stats==="string"?parseJsonValue(record.stats,null):record.stats;
+        assertScenarioBaselineDefinition(nextWorld,body.statsDefinition===undefined?savedDefinition:body.statsDefinition);
+      }
+    }
     writeScenarioMeta(record, pickMetaUpdates(body));
     applyJsonMutations(record, body, /*canonicalizeCountry*/ true, "scenario");
+    if(body.statsDefinition!==undefined){
+      if(body.statsDefinition===null)delete record.stats;
+      else record.stats=JSON.stringify(body.statsDefinition,null,2);
+    }
   }
   if (Object.keys(provenance).length) writeScenarioMeta(record, provenance, { touch: false });
   await putScenario(record);
@@ -1537,7 +1550,9 @@ const createGame = async (body = {}) => {
   // from scenarios must never inherit a former run's fiscal journal.
   if (sourceScenarioSummary) {
     assertFreshScenarioTreasurySeed(record.json.world, record.json.game?.gameDate);
-    record.json.world = seedCustomStatGrowth(record.json.world, typeof record.stats === "string" ? parseJsonValue(record.stats, null) : record.stats);
+    const statsDefinition=typeof record.stats === "string" ? parseJsonValue(record.stats, null) : record.stats;
+    record.json.world=seedScenarioStatBaselines(record.json.world,sourceTreasuryWorld,statsDefinition??null);
+    record.json.world = seedCustomStatGrowth(record.json.world, statsDefinition);
     assertTreasuryIntakeReview(sourceTreasuryWorld, sourceScenarioSummary.id,
       record.json.game?.gameDate, body.treasuryReview);
   }
@@ -1828,7 +1843,7 @@ const uploadScenarioAsset = async (id, key, bytes, contentType) => {
     // Optional JSON assets are scenario-owned author data. Store the uploaded
     // text byte-faithfully, matching desktop; runtime reads parse it lazily.
     const text = new TextDecoder().decode(bytes);
-    if (key === "stats") assertCustomStatsAsset(JSON.parse(text));
+    if (key === "stats") {const definition=JSON.parse(text);assertCustomStatsAsset(definition);assertScenarioBaselineDefinition(jsonAsset(record,"world"),definition);}
     record[key] = text;
     writeScenarioMeta(record, {});
   } else if (PMTILES_ASSET_KEYS.includes(key)) {
@@ -1846,7 +1861,7 @@ const removeScenarioAsset = async (id, key) => {
   const record = await getScenario(id);
   if (!record) throw new Error(`Scenario not found: ${id}`);
   if (key === COVER_IMAGE_ASSET_KEY) { record.cover = undefined; writeScenarioMeta(record, { coverImageContentType: null }); }
-  else if (OPTIONAL_JSON_ASSET_KEYS.includes(key)) { delete record[key]; writeScenarioMeta(record, {}); }
+  else if (OPTIONAL_JSON_ASSET_KEYS.includes(key)) { if(key==="stats")assertScenarioBaselineDefinition(jsonAsset(record,"world"),null);delete record[key]; writeScenarioMeta(record, {}); }
   else if (PMTILES_ASSET_KEYS.includes(key)) { if (record.pmtiles) delete record.pmtiles[key]; writeScenarioMeta(record, {}); }
   else if (SCENARIO_GEOJSON_ASSET_KEYS.includes(key)) { if (record.geojson) delete record.geojson[key]; writeScenarioMeta(record, key === "backgroundData" ? BASEMAP_CHOSEN : {}); }
   await putScenario(record);
@@ -1997,6 +2012,7 @@ const importScenarioBundle = async (bundle) => {
   // (mapProjection.js); any other bundle passes through untouched.
   bundle = layOutScenarioBundle(bundle);
   if (bundle.assets?.stats?.mode === "embedded") assertCustomStatsAsset(bundle.assets.stats.data);
+  assertScenarioBundleBaselines(bundle);
   // Hub provenance the community tab attaches to a direct import — stamped
   // LAST so the import's own meta writes don't clear it.
   const hubOrigin = normalizeHubOrigin(bundle.hubOrigin);
@@ -2011,6 +2027,7 @@ const importScenarioBundle = async (bundle) => {
   const data = bundle.data ?? {};
   await updateScenario(newId, {
     game: data.game ?? {}, prompts: data.prompts ?? {}, world: data.world ?? {},
+    ...(data.world?.startingStatBaselines!==undefined?{statsDefinition:bundleStatsDefinition(bundle)}:{}),
     storage: { actions: data.actions ?? [], advisor: data.advisor ?? [], chat: data.chat ?? [], events: data.events ?? [] },
   });
   for (const [key, descriptor] of Object.entries(bundle.assets ?? {})) {
@@ -2050,6 +2067,7 @@ const updateScenarioFromBundleNow = async (scenarioId, bundle) => {
   // (mapProjection.js); any other bundle passes through untouched.
   bundle = layOutScenarioBundle(bundle);
   if (bundle.assets?.stats?.mode === "embedded") assertCustomStatsAsset(bundle.assets.stats.data);
+  assertScenarioBundleBaselines(bundle);
   const existing = await getScenario(scenarioId);
   if (!existing) throw new Error(`Scenario not found: ${scenarioId}`);
   const scenario = bundle.scenario && typeof bundle.scenario === "object" ? bundle.scenario : {};
@@ -2089,6 +2107,7 @@ const updateScenarioFromBundleNow = async (scenarioId, bundle) => {
 
   await updateScenarioNow(scenarioId, {
     game: data.game ?? {}, prompts: data.prompts ?? {}, world,
+    ...(world.startingStatBaselines!==undefined?{statsDefinition:bundleStatsDefinition(bundle)}:{}),
     storage: { actions: data.actions ?? [], advisor: data.advisor ?? [], chat: data.chat ?? [], events: data.events ?? [] },
   });
 

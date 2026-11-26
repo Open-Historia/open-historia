@@ -9,7 +9,9 @@
 // the start date, listed below the events. Saved on its own, like the
 // institutions (InstitutionAuthoringPanel.jsx), with its own Save.
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { startingHistoryDraftState } from "./designerWorldContext.js";
+import { normalizeFeatureSettings } from "../../runtime/gameFeatures.js";
 
 import { downloadScenarioJsonAsset, saveScenario } from "../../runtime/library.js";
 import { useTouchPrimary } from "../../runtime/mobileUi.js";
@@ -229,7 +231,7 @@ const EventCard = ({ event, index, count, problems, startDate, onChange, onMove,
   );
 };
 
-const PrehistoryPanel = ({ details, onDetailsChange }) => {
+const PrehistoryPanel = ({ details, onDetailsChange, onDomainState, parentBusy = false, designer = false }) => {
   const isMobile = useIsMobile();
   const touch = useTouchPrimary();
   const scenarioId = details?.scenario?.id ?? "";
@@ -239,10 +241,15 @@ const PrehistoryPanel = ({ details, onDetailsChange }) => {
   const [canonicalDraft, setCanonicalDraft] = useState(() => scenarioCanonicalAgreements(details?.data?.world));
   const [prompt, setPrompt] = useState(() => saved?.prompt ?? "");
   const [busy, setBusy] = useState(false);
+  const blocked=busy||parentBusy;
   const [generating, setGenerating] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const abortRef = useRef(null);
+  const operationRef = useRef(null);
+  // A late save or generation result must not adopt details into a different
+  // scenario or an unmounted editor. A running save itself is not cancellable.
+  useEffect(()=>()=>{operationRef.current=null;abortRef.current?.abort();},[scenarioId]);
 
   // Another scenario opened in the drawer: start from its record.
   useEffect(() => {
@@ -251,11 +258,13 @@ const PrehistoryPanel = ({ details, onDetailsChange }) => {
     setPrompt(recordOf(details)?.prompt ?? "");
     setMessage("");
     setError("");
+    setBusy(false);
+    setGenerating(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scenarioId]);
-  useEffect(() => () => abortRef.current?.abort(), []);
 
   const briefing = String(details?.data?.world?.startingTimelineText ?? "").trim();
+  const automaticHistory=normalizeFeatureSettings(details?.scenario?.features).pregameHistory.enabled;
   // A scenario with no record yet but a briefing may save an empty one on
   // purpose: its games then open with no backstory rather than asking for one.
   const changed = !sameRecord({ ...draft, prompt }, saved ?? emptyScenarioPrehistory());
@@ -273,7 +282,10 @@ const PrehistoryPanel = ({ details, onDetailsChange }) => {
     original: savedCanonical, draft: canonicalDraft, world, prehistory: draft, startDate,
   }), [savedCanonical, canonicalDraft, world, draft, startDate]);
   const canonicalProblems = canonicalDirty ? canonicalValidation.errors : [];
-  const dirty = changed || canonicalDirty || (!saved && Boolean(briefing));
+  const domainState = startingHistoryDraftState({changed,canonicalDirty,saved,briefing,busy});
+  const dirty = domainState.canSave;
+  useLayoutEffect(()=>{onDomainState?.({busy,dirty:domainState.dirty});},[onDomainState,busy,domainState.dirty]);
+  useLayoutEffect(()=>()=>onDomainState?.({busy:false,dirty:false}),[onDomainState]);
   const polities = useMemo(() => collectScenarioPoliticalPolities(world)
     .map((entry) => entry.polityKey), [world]);
   const dayOneProblems = useMemo(() => dayOneEditorProblems(draft, { startDate }), [draft, startDate]);
@@ -340,13 +352,15 @@ const PrehistoryPanel = ({ details, onDetailsChange }) => {
   };
 
   const generate = async () => {
-    if (!scenarioId || busy) return;
+    if (!scenarioId || blocked || operationRef.current || !startDate) return;
     if ((draft.events.length || countPrehistoryUpdates(draft)) && !window.confirm("Replace the events and Day-one facts below with a newly generated pre-history? You can still discard the result before saving.")) return;
     setError("");
     setMessage("");
+    const controller = new AbortController();
+    operationRef.current=controller;
+    onDomainState?.({busy:true,dirty:domainState.dirty});
     setBusy(true);
     setGenerating(true);
-    const controller = new AbortController();
     abortRef.current = controller;
     try {
       const [regionsGeojson, citiesGeojson, tags] = await Promise.all(["regionsGeojson", "citiesGeojson", "tags"]
@@ -357,15 +371,18 @@ const PrehistoryPanel = ({ details, onDetailsChange }) => {
         assets: { regionsGeojson, citiesGeojson, tags },
         signal: controller.signal,
       });
-      if (controller.signal.aborted) return;
+      if (operationRef.current!==controller || controller.signal.aborted) return;
       setDraft(normalizeScenarioPrehistory(generated, { draft: true }));
       setMessage("Generated. Edit anything below, then save the pre-history.");
     } catch (nextError) {
-      if (!controller.signal.aborted) setError(nextError?.message || String(nextError));
+      if (operationRef.current===controller && !controller.signal.aborted) setError(nextError?.message || String(nextError));
     } finally {
       if (abortRef.current === controller) abortRef.current = null;
-      setBusy(false);
-      setGenerating(false);
+      if(operationRef.current===controller){
+        operationRef.current=null;
+        setBusy(false);
+        setGenerating(false);
+      }
     }
   };
   const cancelGeneration = () => {
@@ -374,13 +391,16 @@ const PrehistoryPanel = ({ details, onDetailsChange }) => {
   };
 
   const save = async () => {
-    if (!scenarioId || busy || problems.length || dayOneProblems.length || canonicalProblems.length) return;
+    if (!scenarioId || blocked || operationRef.current || !dirty || problems.length || dayOneProblems.length || canonicalProblems.length) return;
     const stagedWorld = canonicalDirty ? { ...world, agreements: canonicalValidation.agreements } : world;
     const verified = dayOneEditorProblems(draft, { startDate, world: stagedWorld, verifyWorld: true });
     if (verified.length) {
       setError("Day-one facts could not be saved: " + verified.map((entry) => entry.problem).join(" "));
       return;
     }
+    const token={};
+    operationRef.current=token;
+    onDomainState?.({busy:true,dirty:domainState.dirty});
     setBusy(true);
     setError("");
     setMessage("");
@@ -391,14 +411,20 @@ const PrehistoryPanel = ({ details, onDetailsChange }) => {
         ...(canonicalDirty ? { agreements: canonicalValidation.agreements } : {}),
       };
       const nextDetails = await saveScenario(scenarioId, { worldPatch });
+      if(operationRef.current!==token)return;
       onDetailsChange?.(nextDetails);
-      setDraft(normalizeScenarioPrehistory(record, { draft: true }));
+      const accepted=recordOf(nextDetails)??emptyScenarioPrehistory();
+      setDraft(accepted);
+      setPrompt(accepted.prompt??"");
       setCanonicalDraft(scenarioCanonicalAgreements(nextDetails?.data?.world));
       setMessage("Starting history saved. New games from this scenario use the updated agreements and Day-one facts.");
     } catch (nextError) {
-      setError(nextError?.message || String(nextError));
+      if(operationRef.current===token)setError(nextError?.message || String(nextError));
     } finally {
-      setBusy(false);
+      if(operationRef.current===token){
+        operationRef.current=null;
+        setBusy(false);
+      }
     }
   };
   const discard = () => {
@@ -410,19 +436,22 @@ const PrehistoryPanel = ({ details, onDetailsChange }) => {
   };
 
   return (
-    <div style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "18px", marginBottom: "0.95rem", padding: "0.9rem" }}>
+    <div className={designer?"oh-ad-history":undefined} style={designer?undefined:{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "18px", marginBottom: "0.95rem", padding: "0.9rem" }}>
+      <div className={designer?"oh-ad-history-intro":undefined}>
       <div style={{ color: "rgba(255,255,255,0.94)", fontSize: "0.95rem", fontWeight: 800 }}>Pre-game history</div>
       <div style={{ ...hintStyle, marginTop: "0.2rem" }}>The events before round one. A new game from this scenario starts with them on its timeline, without asking your AI for them.</div>
       <div style={{ ...hintStyle, marginTop: "0.2rem" }}>Write them below, or generate them from a prompt and edit the result.</div>
       {!saved && briefing ? (
-        <div style={{ ...hintStyle, color: "#fde68a", marginTop: "0.45rem" }}>Until a pre-history is saved here, a new game from this scenario asks your AI to write one from World Before Round One when it first opens.</div>
+        <div style={{ ...hintStyle, color: "#fde68a", marginTop: "0.45rem" }}>{automaticHistory?"Until a pre-history is saved here, a new game from this scenario asks your AI to write one from World Before Round One when it first opens.":"Automatic pre-game history is off in the saved scenario. New games will not infer history from the briefing. A record authored and saved here still applies."}</div>
       ) : null}
+      </div>
 
-      <section style={sectionStyle}>
+      <section className={designer?["oh-ad-card","oh-ad-history-generate"].join(" "):undefined} style={designer?undefined:sectionStyle}>
         <div style={sectionTitleStyle}>Generate</div>
         <label style={labelStyle}>Prompt</label>
         <textarea
           onChange={(event) => setPrompt(event.target.value)}
+          disabled={blocked}
           placeholder="What should the backstory cover? For example: the decade of crises that led to the war, seen from the great powers."
           rows={3}
           style={{ ...inputStyle, lineHeight: 1.45, resize: "vertical" }}
@@ -430,7 +459,7 @@ const PrehistoryPanel = ({ details, onDetailsChange }) => {
         />
         <div style={{ ...hintStyle, marginTop: "0.4rem" }}>The AI also reads the scenario's map, start date, World Before Round One and Simulation Rules. It writes the events and the Day-one facts, and replaces the events below.</div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: "0.45rem", marginTop: "0.55rem" }}>
-          <button className="oh-tap" disabled={busy || !startDate} onClick={generate} style={touchFit({ ...primaryButtonStyle, opacity: busy || !startDate ? 0.55 : 1 }, touch)} type="button">
+          <button className="oh-tap" disabled={blocked || !startDate} onClick={generate} style={touchFit({ ...primaryButtonStyle, opacity: busy || !startDate ? 0.55 : 1 }, touch)} type="button">
             {generating ? "Generating…" : "Generate pre-history"}
           </button>
           {generating ? <button className="oh-tap" onClick={cancelGeneration} style={touchFit(buttonStyle, touch)} type="button">Cancel</button> : null}
@@ -438,7 +467,8 @@ const PrehistoryPanel = ({ details, onDetailsChange }) => {
         {!startDate ? <div style={{ ...hintStyle, color: "#fde68a", marginTop: "0.4rem" }}>Set and save the scenario's game date first.</div> : null}
       </section>
 
-      <section style={sectionStyle}>
+      <fieldset disabled={blocked} className={designer?"oh-ad-history-fields":undefined} style={{border:0,padding:0,margin:0,minWidth:0}}>
+      <section className={designer?["oh-ad-card","oh-ad-history-events"].join(" "):undefined} style={designer?undefined:sectionStyle}>
         <div style={{ alignItems: "center", display: "flex", gap: "0.5rem", justifyContent: "space-between", marginBottom: "0.5rem" }}>
           <div style={{ ...sectionTitleStyle, marginBottom: 0 }}>{eventCount === 1 ? "1 event" : `${eventCount} events`}</div>
           <button className="oh-tap" disabled={eventCount >= MAX_PREHISTORY_EVENTS} onClick={addEvent} style={touchFit(buttonStyle, touch)} type="button">+ Add event</button>
@@ -464,7 +494,7 @@ const PrehistoryPanel = ({ details, onDetailsChange }) => {
         </div>
       </section>
 
-      <section style={sectionStyle}>
+      <section className={designer?["oh-ad-card","oh-ad-history-summary"].join(" "):undefined} style={designer?undefined:sectionStyle}>
         <div style={sectionTitleStyle}>Summary</div>
         <textarea
           onChange={(event) => setDraft((current) => ({ ...current, summary: event.target.value }))}
@@ -475,7 +505,7 @@ const PrehistoryPanel = ({ details, onDetailsChange }) => {
         />
       </section>
 
-      <section style={sectionStyle}>
+      <section className={designer?["oh-ad-card","oh-ad-history-facts"].join(" "):undefined} style={designer?undefined:sectionStyle}>
         <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.45rem", justifyContent: "space-between", marginBottom: "0.55rem" }}>
           <div style={{ ...sectionTitleStyle, marginBottom: 0 }}>Day-one facts</div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem" }}>
@@ -547,6 +577,8 @@ const PrehistoryPanel = ({ details, onDetailsChange }) => {
           <div key={index} style={{ color: "#fca5a5", fontSize: "0.69rem", marginTop: "0.45rem" }}>{problem}</div>
         ))}
       </section>
+      </fieldset>
+      <div className={designer?"oh-ad-history-actions":undefined}>
       {error ? <div style={{ color: "#fca5a5", fontSize: "0.72rem", lineHeight: 1.5, marginTop: "0.7rem", overflowWrap: "anywhere" }}>{error}</div> : null}
       {message ? <div style={{ color: "rgba(255,255,255,0.72)", fontSize: "0.72rem", lineHeight: 1.5, marginTop: "0.7rem" }}>{message}</div> : null}
       {problems.length ? <div style={{ color: "#fca5a5", fontSize: "0.72rem", lineHeight: 1.5, marginTop: "0.7rem" }}>Fix the events marked above before saving.</div> : null}
@@ -558,8 +590,9 @@ const PrehistoryPanel = ({ details, onDetailsChange }) => {
         ))}
       </div> : null}
       <div style={{ display: "flex", flexWrap: "wrap", gap: "0.45rem", marginTop: "0.75rem" }}>
-        <button className="oh-tap" disabled={busy || !dirty || problems.length > 0 || dayOneProblems.length > 0 || canonicalProblems.length > 0} onClick={save} style={touchFit({ ...primaryButtonStyle, opacity: busy || !dirty || problems.length || dayOneProblems.length || canonicalProblems.length ? 0.55 : 1 }, touch)} type="button">Save starting history</button>
-        <button className="oh-tap" disabled={busy || !dirty} onClick={discard} style={touchFit({ ...buttonStyle, opacity: busy || !dirty ? 0.55 : 1 }, touch)} type="button">Discard changes</button>
+        <button className="oh-tap" disabled={blocked || !dirty || problems.length > 0 || dayOneProblems.length > 0 || canonicalProblems.length > 0} onClick={save} style={touchFit({ ...primaryButtonStyle, opacity: busy || !dirty || problems.length || dayOneProblems.length || canonicalProblems.length ? 0.55 : 1 }, touch)} type="button">Save starting history</button>
+        <button className="oh-tap" disabled={blocked || !dirty} onClick={discard} style={touchFit({ ...buttonStyle, opacity: busy || !dirty ? 0.55 : 1 }, touch)} type="button">Discard changes</button>
+      </div>
       </div>
     </div>
   );

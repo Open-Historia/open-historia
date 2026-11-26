@@ -27,9 +27,21 @@
 .oh-asc-artboard-content { padding:12px; }
 .oh-asc-group+.oh-asc-group { margin-top:1rem; }
 .oh-asc-group-label { color:var(--oh-grey-muted); font-size:.72rem; font-weight:800; text-transform:uppercase; letter-spacing:.06em; padding:.4rem 0 .55rem; border-bottom:1px solid var(--oh-grey-border); margin-bottom:.5rem; }
-.oh-asc-tile { flex:1; min-height:0; min-width:0; position:relative; }
-.oh-asc-tile-body { display:block; width:100%; height:100%; text-align:left; border:1px solid var(--oh-grey-border); background:var(--oh-grey-surface); border-radius:4px; padding:0; touch-action:none; cursor:grab!important; overflow:hidden; }
-.oh-asc-tile-body .oh-swg-reading { border-bottom:0; }
+.oh-asc-tile { flex:1; min-height:0; min-width:0; position:relative; display:flex; flex-direction:column; }
+.oh-asc-tile-body { display:flex; flex-direction:column; width:100%; height:100%; text-align:left; border:1px solid var(--oh-grey-border); background:var(--oh-grey-surface); border-radius:4px; padding:0; touch-action:none; cursor:grab!important; overflow:hidden; }
+.oh-asc-tile-body .oh-swg-reading { border-bottom:0; width:100%; }
+.oh-asc-tile-measure { display:flex; flex-direction:column; flex:1 1 auto; min-width:0; min-height:0; width:100%; }
+.oh-asc-tile[data-overflow] .oh-asc-tile-measure { visibility:hidden; }
+.oh-asc-tile-summary { position:absolute; inset:.3rem .45rem 1.65rem; display:flex; align-items:center; overflow:hidden; text-align:start; }
+.oh-asc-tile-summary>span { min-width:0; overflow:hidden; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow-wrap:anywhere; font-size:.72rem; line-height:1.2; }
+.oh-asc-tile-details { position:absolute; inset-inline:.35rem; bottom:.25rem; padding:.15rem .25rem; border:1px solid var(--oh-grey-border); border-radius:4px; background:var(--oh-grey-raised); color:var(--oh-ui-accent); font:inherit; font-size:.68rem; cursor:pointer; z-index:1; }
+.oh-asc-tile-details:focus-visible { outline:2px solid var(--oh-ui-accent); outline-offset:1px; }
+.oh-asc-widget-details { margin:.45rem 0; padding:.55rem; border:1px solid var(--oh-grey-border-strong); border-radius:6px; background:var(--oh-grey-surface); min-width:0; }
+.oh-asc-widget-details>header { display:flex; align-items:center; justify-content:space-between; gap:.5rem; font-size:.75rem; }
+.oh-asc-widget-details>header>strong { min-width:0; overflow-wrap:anywhere; }
+.oh-asc-widget-details .oh-swg-reading { border-bottom:0; }
+.oh-asc-widget-details .oh-swg-chart-frame { min-height:100px; }
+.oh-asc-widget-details .oh-swg-composition-chart { min-height:100px; }
 .oh-asc-tile[data-selected] .oh-asc-tile-body { outline:2px solid var(--oh-ui-accent); outline-offset:0; }
 .oh-asc-tile[data-moving] { opacity:.45; }
 .oh-asc-resize { position:absolute; bottom:-3px; right:-3px; width:14px; height:14px; padding:0; border:1px solid var(--oh-ui-accent); border-radius:2px; color:var(--oh-grey-bg)!important; background:var(--oh-ui-accent); cursor:nwse-resize!important; touch-action:none; z-index:2; font-size:10px!important; }
@@ -100,3 +112,10 @@
 
 .oh-asc-layer>.oh-asc-layer-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .oh-asc-layer>small { flex-shrink:0; margin-left:auto; font-size:.65rem; }
+
+/* At narrow responsive widths the editor already uses auto rows and drag is
+   unavailable, so let the tile grow before considering the details fallback. */
+@container stats-grid (max-width:479px) {
+  .oh-swg-grid[data-editor] .oh-asc-tile-body { height:auto; flex:1 0 auto; }
+  .oh-swg-grid[data-editor] .oh-asc-tile-measure { flex:1 0 auto; min-height:auto; }
+}

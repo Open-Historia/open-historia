@@ -3,6 +3,7 @@ import ColorPicker from "../../runtime/ColorPicker.jsx";
 import React, { useMemo, useRef, useState } from "react";
 import {
   MAX_CUSTOM_STATS,
+  MAX_STAT_DESCRIPTION_CHARS,
   MAX_STAT_INFLUENCE_CHARS,
   NATIONAL_NATIVE_METRICS,
   MAX_STAT_SECTIONS,
@@ -14,6 +15,7 @@ import {
   toStatIndexKey,
 } from "../../runtime/statIndexDefinitions.js";
 import StatsColorBandsEditor from "./StatsColorBandsEditor.jsx";
+import CharacterLimitCounter from "./CharacterLimitCounter.jsx";
 import StatsDeletionReview from "./StatsDeletionReview.jsx";
 import { statsRemovalDependencies, removeStatsItem } from "./advancedStatsDraft.js";
 import { uiString } from "../../runtime/translator.js";
@@ -320,11 +322,13 @@ const StatEditor = ({ stat, allStats, onPatch,styleClipboard,onCopyStyle }) => (
 
     <div style={{ gridColumn: "1 / -1" }}>
       <label style={labelStyle}>{stat.nativeMetric?uiString("Description"):uiString("How is this statistic determined?")}</label>
-      <textarea value={stat.description || ""} maxLength={360} rows={2} onChange={(event) => onPatch({ description: event.target.value })} placeholder="Explain what this value means in this scenario and what kinds of events should move it." style={{ ...inputStyle, resize: "vertical" }} />
+      <textarea value={stat.description || ""} maxLength={MAX_STAT_DESCRIPTION_CHARS} rows={2} onChange={(event) => onPatch({ description: event.target.value })} placeholder="Explain what this value means in this scenario and what kinds of events should move it." style={{ ...inputStyle, resize: "vertical" }} />
+      <CharacterLimitCounter length={(stat.description||"").length} limit={MAX_STAT_DESCRIPTION_CHARS} mutedColor="var(--oh-grey-muted)" warningColor="#f87171" warnAtLimit style={{display:"block",textAlign:"right"}}/>
     </div>
     {(!stat.nativeMetric||stat.simulationInfluence)&&<div style={{ gridColumn: "1 / -1" }}>
       <label style={labelStyle}>{uiString("What does this statistic affect?")}</label>
       <textarea value={stat.simulationInfluence || ""} disabled={Boolean(stat.nativeMetric)} maxLength={MAX_STAT_INFLUENCE_CHARS} rows={3} onChange={event=>onPatch({simulationInfluence:event.target.value})} style={{...inputStyle,resize:"vertical"}}/>
+      <CharacterLimitCounter length={(stat.simulationInfluence||"").length} limit={MAX_STAT_INFLUENCE_CHARS} mutedColor="var(--oh-grey-muted)" warningColor="#f87171" warnAtLimit style={{display:"block",textAlign:"right"}}/>
       <small>{stat.nativeMetric?uiString("Inactive while connected to a game statistic."):uiString("AI guidance only; not an automatic modifier.")}</small>
     </div>}
     <div style={{ color: "rgba(255,255,255,0.3)", fontSize: "0.6rem", gridColumn: "1 / -1", minWidth: 0, overflowWrap: "anywhere" }}>

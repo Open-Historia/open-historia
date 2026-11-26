@@ -25,13 +25,13 @@ export function ProjectFundingField({ formState, onChange, styles }) {
   );
 }
 
-export default function ScenarioStartingConditions({ formState, onChange, countryOptions, kind, formColumns, styles, includeProjectFunding = kind === "scenario" }) {
+export default function ScenarioStartingConditions({ formState, onChange, countryOptions, kind, formColumns, styles, includeProjectFunding = kind === "scenario", designer = false }) {
   const { editorCardStyle, editorCardTitleStyle, fieldLabelStyle, inputStyle } = styles;
   const countryListId = useId();
   return (
-    <div style={editorCardStyle}>
-      <div style={editorCardTitleStyle}>Where play begins</div>
-      <div style={{ display: "grid", gap: "0.8rem", gridTemplateColumns: formColumns }}>
+    <div className={designer?["oh-ad-card","oh-ad-start-card"].join(" "):undefined} style={designer?undefined:editorCardStyle}>
+      {designer?<header><div><h2>Where play begins</h2><p>Default settings for new campaigns.</p></div></header>:<div style={editorCardTitleStyle}>Where play begins</div>}
+      <div className={designer?"oh-ad-start-fields":undefined} style={designer?undefined:{ display: "grid", gap: "0.8rem", gridTemplateColumns: formColumns }}>
         <div>
           <label htmlFor={countryListId+"-country"} style={fieldLabelStyle}>Player Country</label>
           <input id={countryListId+"-country"} list={countryListId} style={inputStyle} value={formState.country} onChange={(event) => onChange("country", event.target.value)} />

@@ -203,16 +203,20 @@ const ScriptedEventsEditor = ({
   onUseScenarioDefault,
   onStartOverride,
   styles,
+  onManagerOpenChange,
+  inline = false,
 }) => {
   const events = array(value);
   const polityOptions = useMemo(() => scriptedEventPolityOptions(world), [world]);
   const institutionOptions = useMemo(() => scriptedEventInstitutionOptions(world), [world]);
   const [managerOpen, setManagerOpen] = useState(false);
+  useEffect(()=>()=>onManagerOpenChange?.(false),[onManagerOpenChange]);
   const [expandedKey, setExpandedKey] = useState("");
   const [query, setQuery] = useState("");
   const [sortDirection, setSortDirection] = useState("asc");
   const [filterMode, setFilterMode] = useState("all");
   const [regionPicker, setRegionPicker] = useState(null);
+  useEffect(()=>{onManagerOpenChange?.(inline?Boolean(regionPicker):managerOpen);},[inline,regionPicker,managerOpen,onManagerOpenChange]);
   const textAreas = useRef({});
   const pickerSource = useMemo(() => ({
     scenarioId: clean(scenarioId),
@@ -693,6 +697,37 @@ const ScriptedEventsEditor = ({
     );
   };
 
+  const picker = regionPicker && (
+    <Suspense fallback={null}>
+      <ScriptedRegionPicker mapSource={pickerSource} initialSelected={pickerInitial}
+        single={regionPicker.kind === "condition"} onDone={finishRegionPicker} onClose={()=>setRegionPicker(null)}/>
+    </Suspense>
+  );
+  if(inline){
+    const selected=datedEvents.find(row=>row.key===expandedKey)??visibleEvents[0];
+    return <div className="oh-ad-scripted" data-no-translate>
+      <aside className="oh-ad-card oh-ad-event-list">
+        <header><div><h2>{events.length} scripted events</h2><p>{rangeText}</p></div><button type="button" className="oh-ad-primary" onClick={addEvent}>+ Add event</button></header>
+        <div className="oh-ad-event-filters">
+          <input aria-label="Search scripted events" placeholder="Search date or event text..." value={query} onChange={e=>setQuery(e.target.value)}/>
+          <select aria-label="Filter scripted events" value={filterMode} onChange={e=>setFilterMode(e.target.value)}>
+            <option style={optionStyle} value="all">All events</option><option style={optionStyle} value="unconditional">No conditions</option><option style={optionStyle} value="conditional">Has conditions</option><option style={optionStyle} value="chance">Chance below 100%</option>
+          </select>
+          <select aria-label="Sort scripted events" value={sortDirection} onChange={e=>setSortDirection(e.target.value)}>
+            <option style={optionStyle} value="asc">Date ascending</option><option style={optionStyle} value="desc">Date descending</option>
+          </select>
+        </div>
+        <div className="oh-ad-event-rows">
+          {visibleEvents.map(({event,key})=><button type="button" key={key} aria-pressed={selected?.key===key} onClick={()=>setExpandedKey(key)}><small>{clean(event.date)||"No date"}</small><strong>{eventTitle(event)}</strong><span>{eventRuleSummary(event)}</span></button>)}
+          {!visibleEvents.length&&<p>{events.length?"No scripted events match this view.":"No scripted events yet."}</p>}
+        </div>
+      </aside>
+      <section className="oh-ad-card oh-ad-event-inspector">
+        {selected?<><header><div><h2>{eventTitle(selected.event)}</h2><p>{eventRuleSummary(selected.event)}</p></div></header>{renderEventEditor(selected.event,selected.index)}</>:<div className="oh-ad-event-empty"><h2>Scripted events</h2><p>Select an event or add a new one.</p></div>}
+      </section>
+      {picker}
+    </div>;
+  }
   const manager = managerOpen && typeof document !== "undefined" ? createPortal(
     <div
       role="dialog"
@@ -768,17 +803,7 @@ const ScriptedEventsEditor = ({
           )}
         </div>
       </div>
-      {regionPicker && (
-        <Suspense fallback={null}>
-          <ScriptedRegionPicker
-            mapSource={pickerSource}
-            initialSelected={pickerInitial}
-            single={regionPicker.kind === "condition"}
-            onDone={finishRegionPicker}
-            onClose={() => setRegionPicker(null)}
-          />
-        </Suspense>
-      )}
+      {picker}
     </div>,
     document.body,
   ) : null;

@@ -4,10 +4,17 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import ScenarioMusicPanel from "./ScenarioMusicPanel.jsx";
 import ScenarioLanguagesPanel from "./ScenarioLanguagesPanel.jsx";
 import ScenarioStartingConditions from "./ScenarioStartingConditions.jsx";
+import PrehistoryPanel from "./PrehistoryPanel.jsx";
+import ScriptedEventsEditor from "./ScriptedEventsEditor.jsx";
+import DesignerModeBar from "./DesignerModeBar.jsx";
+import { patchScenarioFeatureDraft } from "./scriptedEventAuthoring.js";
+import { normalizeFeatureSettings, normalizeScriptedEvents } from "../../runtime/gameFeatures.js";
+import { pendingStartingHistoryContext } from "./designerWorldContext.js";
 import { SCENARIO_LICENSE_URL } from "../../runtime/scenarioLicense.js";
 import { acceptFor } from "../../runtime/fileAccept.js";
 import { DESIGNER_WORKSPACES as WORKSPACES, designerNavigationAllowed } from "./designerWorkspaces.js";
 import AdvancedStatsWorkspace from "./AdvancedStatsWorkspace.jsx";
+import {startingStatBaselineIssue} from "../../runtime/scenarioStatBaselines.js";
 import { statsDraftSaveIssue, rememberCompositionModes, compositionModeDraft } from "./advancedStatsDraft.js";
 import { uiString } from "../../runtime/translator.js";
 import { initialDesignerHistory,recordDesignerEdit,replayDesignerEdit,designerShortcut,isDesignerTextInput,readDesignerRedoPreference,writeDesignerRedoPreference } from "./designerEditHistory.js";
@@ -82,10 +89,20 @@ const ScenarioWorkspace = ({ form, change, coverUrl, onNavigate, statsCount, Ico
   </div>;
 };
 
-const WorkspaceTabs = ({ tabs, value, onChange, disabled }) => <div className="oh-ad-tabs oh-ad-workspace-tabs" aria-label="Workspace sections">
+const WorkspaceTabs = ({ tabs, value, onChange, disabled }) => <DesignerModeBar>
   {tabs.map(([key, label]) => <button key={key} type="button" disabled={disabled} aria-pressed={value === key} onClick={() => onChange(key)}>{uiString(label)}</button>)}
-</div>;
+</DesignerModeBar>;
 
+const ScriptedWorldWorkspace=({form,details,onChange,styles,busy,onPickerChange})=>{
+ const effective=normalizeFeatureSettings(form.features).worldDirection;
+ const raw=form.features?.worldDirection?.scriptedEvents;
+ const events=Array.isArray(raw)?raw:normalizeScriptedEvents(raw??effective.scriptedEvents);
+ const patch=fields=>onChange(patchScenarioFeatureDraft(form.features,"worldDirection",fields));
+ return <fieldset disabled={busy} className="oh-ad-world-fieldset">
+  <div className="oh-ad-world-switch"><div><strong>World direction</strong><p>World direction must be enabled for scripted events to run.</p></div><div className="oh-ad-world-toggle"><button type="button" aria-pressed={effective.enabled} onClick={()=>patch({enabled:true})}>On</button><button type="button" aria-pressed={!effective.enabled} onClick={()=>patch({enabled:false})}>Off</button></div></div>
+  <ScriptedEventsEditor inline value={events} world={details?.data?.world??{}} scenarioId={details?.scenario?.id??""} styles={{...styles,fieldLabelStyle:{display:"block",color:"var(--oh-grey-muted)",fontSize:".73rem",fontWeight:700,marginBottom:".35rem"}}} onChange={next=>patch({scriptedEvents:next})} onManagerOpenChange={onPickerChange}/>
+ </fieldset>;
+};
 const PendingWorkspace = ({ page, Icon, onOpen, busy }) => <div className="oh-ad-overview">
   <section className="oh-ad-intro"><div className="oh-ad-kicker">Workspace integration</div><h1>{uiString(page.label)}</h1></section>
   <section className="oh-ad-placeholder">
@@ -97,7 +114,7 @@ const PendingWorkspace = ({ page, Icon, onOpen, busy }) => <div className="oh-ad
 </div>;
 
 export default function AdvancedScenarioDesigner({ form, change, coverUrl, statsValue, onStatsChange, statsFailed, busy, dirty, saveBlocked, error, onSave, onReturn, Icon,
-  details, countryOptions, formColumns, fieldStyles, coverAccept, onCoverSelect, onCoverReset, onExportBundle, communityCard, onSuggestChanges, onDelete, onOpenMapEditor, onOpenLegacySection, operationRef }) {
+  details, onDetailsChange, savedForm, countryOptions, formColumns, fieldStyles, coverAccept, onCoverSelect, onCoverReset, onExportBundle, communityCard, onSuggestChanges, onDelete, onOpenMapEditor, onOpenLegacySection, operationRef, baselineInputRef }) {
   const [pageKey, setPageKey] = useState("scenario");
   const [overviewTab,setOverviewTab]=useState("general"),[worldTab,setWorldTab]=useState("start");
   const [languagesVisited,setLanguagesVisited]=useState(false),[languageRunning,setLanguageRunning]=useState(false);
@@ -106,10 +123,25 @@ export default function AdvancedScenarioDesigner({ form, change, coverUrl, stats
     operationRef.current=running;
     setLanguageRunning(running);
   },[operationRef]);
-  const operationBusy=busy||languageRunning;
+  const [historyDomain,setHistoryDomain]=useState({busy:false,dirty:false});
+  const [scriptedManagerOpen,setScriptedManagerOpen]=useState(false);
+  const [baselineScratch,setBaselineScratch]=useState({});
+  const hasBaselineScratch=Object.keys(baselineScratch).length>0;
+  useLayoutEffect(()=>{if(baselineInputRef)baselineInputRef.current=hasBaselineScratch;return()=>{if(baselineInputRef)baselineInputRef.current=false;};},[baselineInputRef,hasBaselineScratch]);
+  const discardBaselineScratch=()=>{if(!hasBaselineScratch)return true;if(!window.confirm(uiString("Discard changes")))return false;setBaselineScratch({});return true;};
+  const handleHistoryDomain=useCallback(next=>{
+    operationRef.current=next.busy||next.dirty;
+    setHistoryDomain(old=>old.busy===next.busy&&old.dirty===next.dirty?old:next);
+  },[operationRef]);
+  const handleScriptedManager=useCallback(open=>{
+    operationRef.current=open;
+    setScriptedManagerOpen(open);
+  },[operationRef]);
+  const operationBusy=busy||languageRunning||historyDomain.busy||historyDomain.dirty||scriptedManagerOpen;
+  const pendingHistoryContext=pendingStartingHistoryContext(form,savedForm);
   const navigate=key=>{if(designerNavigationAllowed(busy,operationRef.current))setPageKey(key);};
-  const returnToEditor=()=>{if(designerNavigationAllowed(busy,operationRef.current))onReturn();};
-  const openLegacy=key=>{if(designerNavigationAllowed(busy,operationRef.current))onOpenLegacySection(key);};
+  const returnToEditor=()=>{if(designerNavigationAllowed(busy,operationRef.current)&&discardBaselineScratch())onReturn();};
+  const openLegacy=key=>{if(designerNavigationAllowed(busy,operationRef.current)&&discardBaselineScratch())onOpenLegacySection(key);};
   const [history,setHistory]=useState(initialDesignerHistory),[preferences,setPreferences]=useState(false),[redoMode,setRedoMode]=useState(readDesignerRedoPreference);
   const [styleClipboard,setStyleClipboard]=useState(null);
   const clipboardRef=useRef(null),typing=useRef(null),saveButton=useRef(null),compositionModes=useRef(new Map());
@@ -148,16 +180,18 @@ export default function AdvancedScenarioDesigner({ form, change, coverUrl, stats
   const scroll = useRef(null);
   useEffect(() => { if (scroll.current) scroll.current.scrollTop = 0; }, [pageKey]);
   useEffect(() => { focus.current?.focus(); }, []);
+  const chooseWorld=key=>{if(designerNavigationAllowed(busy,operationRef.current))setWorldTab(key);};
   const chooseOverview=key=>{
     if(!designerNavigationAllowed(busy,operationRef.current))return;
     if(key==="languages")setLanguagesVisited(true);
     setOverviewTab(key);
   };
   const page = WORKSPACES.find(item => item.key === pageKey) ?? WORKSPACES[0];
-  const statsSaveIssue = statsFailed ? "" : statsDraftSaveIssue(statsValue);
+  const statsSaveIssue = hasBaselineScratch ? "Review invalid baseline readings before saving." : statsFailed ? "" : statsDraftSaveIssue(statsValue)||startingStatBaselineIssue(form.startingStatBaselines,details?.data?.world??{},statsValue);
   const statsCount = statsFailed ? null : (statsValue?.sections ?? []).reduce((n, section) => n + (section.stats?.length ?? 0), 0);
   return <div className="oh-ad-shell" role="dialog" aria-modal="true" aria-label={uiString("Advanced Scenario Designer")} onBlurCapture={()=>{typing.current=null;}} onKeyDown={e => {
-    if(e.defaultPrevented)return;
+    // Portal managers own their own keyboard events, including Escape.
+    if(e.defaultPrevented||!e.currentTarget.contains(e.target))return;
     if(e.key==="Escape"&&preferences){e.stopPropagation();setPreferences(false);return;}
     const shortcut=designerShortcut(e,redoMode);
     if(shortcut==="undo"||shortcut==="redo"){e.preventDefault();e.stopPropagation();replay(shortcut==="undo");return;}
@@ -168,7 +202,7 @@ export default function AdvancedScenarioDesigner({ form, change, coverUrl, stats
     <header className="oh-ad-top">
       <button ref={focus} className="oh-ad-back" type="button" disabled={operationBusy} onClick={returnToEditor}><span aria-hidden="true">&#8592;</span> Scenario Editor</button>
       <div className="oh-ad-brand"><span>{uiString("Advanced Scenario Designer")}{page.key==="stats"&&<><span className="oh-ad-brand-separator" aria-hidden="true"> / </span><span className="oh-ad-brand-workspace">{uiString("National statistics")}</span></>}</span><small>{form.name}</small></div>
-      <div className="oh-ad-top-actions"><span className="oh-ad-status">{languageRunning ? uiString("Generating translations") : dirty ? uiString("Unsaved changes") : uiString("No unsaved changes")}</span><button ref={saveButton} type="button" className="oh-ad-primary" disabled={operationBusy || saveBlocked || Boolean(statsSaveIssue) || !dirty} onClick={onSave}>{busy ? uiString("Saving...") : uiString("Save")}</button></div>
+      <div className="oh-ad-top-actions"><span className="oh-ad-status">{languageRunning ? uiString("Generating translations") : historyDomain.busy ? uiString("Working on starting history") : historyDomain.dirty ? uiString("Unsaved starting history") : (dirty||hasBaselineScratch) ? uiString("Unsaved changes") : uiString("No unsaved changes")}</span><button ref={saveButton} type="button" className="oh-ad-primary" disabled={operationBusy || saveBlocked || Boolean(statsSaveIssue) || !dirty} onClick={onSave}>{busy ? uiString("Saving...") : uiString("Save")}</button></div>
     </header>
     <div className="oh-ad-body">
       <nav aria-label={uiString("Designer workspaces")} className="oh-ad-nav">
@@ -179,9 +213,12 @@ export default function AdvancedScenarioDesigner({ form, change, coverUrl, stats
             {item.legacy && <span className="oh-ad-nav-dot" aria-label={uiString("Not yet integrated")}/>}
           </button>
         </React.Fragment>)}
-        <button type="button" className="oh-ad-map-link" disabled={operationBusy} onClick={onOpenMapEditor}><Icon kind="world" size={18}/>{uiString("Open Map Editor")}</button>
+        <button type="button" className="oh-ad-map-link" disabled={operationBusy} onClick={()=>{if(discardBaselineScratch())onOpenMapEditor();}}><Icon kind="world" size={18}/>{uiString("Open Map Editor")}</button>
         <button className="oh-ad-preferences-launch" type="button" aria-expanded={preferences} onClick={()=>setPreferences(v=>!v)}><span aria-hidden="true">&#9881;</span><span>Editor preferences</span></button>
       </nav>
+      <div className="oh-ad-main-column">
+      {page.key==="scenario"&&<WorkspaceTabs tabs={[["general","General"],["music","Music"],["languages","Languages"]]} value={overviewTab} onChange={chooseOverview} disabled={operationBusy}/>}
+      {page.key==="world"&&<WorkspaceTabs tabs={[["start","Starting conditions"],["context","Historical context"],["history","Pre-history"],["scripted","Scripted events"]]} value={worldTab} onChange={chooseWorld} disabled={operationBusy}/>}
       <main ref={scroll} className="oh-ad-main" data-stats-workspace={page.key === "stats" || undefined}>
         {preferences&&<section className="oh-ad-preferences oh-ad-card"><header><h2>Editor preferences</h2><button type="button" onClick={()=>setPreferences(false)} aria-label={uiString("Close")}>&#215;</button></header>
           <div><strong>{uiString("Undo")}</strong> <kbd data-no-translate>Ctrl+Z</kbd></div>
@@ -193,7 +230,6 @@ export default function AdvancedScenarioDesigner({ form, change, coverUrl, stats
         {saveBlocked && <div role="alert" className="oh-ad-error">Review the existing prompt limits before saving.</div>}
         {statsSaveIssue && <div role="alert" className="oh-ad-error">{uiString(statsSaveIssue)}</div>}
         {page.key === "scenario" && <div className="oh-ad-overview">
-          <WorkspaceTabs tabs={[["general","General"],["music","Music"],["languages","Languages"]]} value={overviewTab} onChange={chooseOverview} disabled={operationBusy}/>
           {overviewTab==="general" && <ScenarioWorkspace form={form} change={recordField} coverUrl={coverUrl} onNavigate={navigate} statsCount={statsCount} Icon={Icon}
             communityCard={communityCard}
             coverControls={<div className="oh-ad-stack oh-ad-cover-actions">
@@ -220,17 +256,24 @@ export default function AdvancedScenarioDesigner({ form, change, coverUrl, stats
           <ScenarioLanguagesPanel key={details?.scenario?.id} details={details} formState={form} active={page.key==="scenario"&&overviewTab==="languages"}
             onChange={next=>recordField("languages",next)} onRunChange={handleLanguageRun}/>
         </div>}
-        {page.key==="world"&&<div className="oh-ad-overview">
-          <section className="oh-ad-intro"><h1>World</h1><p>Define the conditions when a campaign begins.</p></section>
-          <WorkspaceTabs tabs={[["start","Starting conditions"],["context","Historical context"],["timeline","Timeline"]]} value={worldTab} onChange={setWorldTab} disabled={operationBusy}/>
-          {worldTab==="start"&&<ScenarioStartingConditions formState={form} onChange={recordField} countryOptions={countryOptions} kind="scenario" formColumns={formColumns} styles={fieldStyles} includeProjectFunding={false}/>}
-          {worldTab==="context"&&<section className="oh-ad-card"><header><h2>World Before Round One</h2></header><Field label={uiString("World Before Round One")} value={form.startingTimelineText} onChange={next=>recordField("startingTimelineText",next)} multiline wide/></section>}
-          {worldTab==="timeline"&&<section className="oh-ad-card"><h2>Timeline integration pending</h2><p>Pre-history and scripted future events remain available in the existing editor.</p><div className="oh-ad-action-row"><button type="button" className="oh-ad-back" disabled={operationBusy} onClick={()=>openLegacy("history")}>Open pre-history</button><button type="button" className="oh-ad-back" disabled={operationBusy} onClick={()=>openLegacy("features")}>Open scripted events settings</button></div></section>}
+        {page.key==="world"&&<div className="oh-ad-overview oh-ad-world">
+          <section className="oh-ad-intro"><div className="oh-ad-kicker">World</div><h1>{uiString(({start:"Starting conditions",context:"Historical context",history:"Pre-history",scripted:"Scripted events"})[worldTab])}</h1><p>{uiString(({start:"Define the conditions when a campaign begins.",context:"Set the historical briefing that informs the simulation.",history:"Build the timeline and canonical facts before the campaign begins.",scripted:"Author dated future events, conditions, chances and outcomes."})[worldTab])}</p></section>
+          {worldTab==="start"&&<div className="oh-ad-overview-grid">
+            <ScenarioStartingConditions formState={form} onChange={recordField} countryOptions={countryOptions} kind="scenario" formColumns="repeat(2,minmax(0,1fr))" styles={fieldStyles} includeProjectFunding={false} designer/>
+            <aside className="oh-ad-card"><header><h2>Scenario at a glance</h2></header><dl className="oh-ad-facts"><div><dt>Start date</dt><dd>{form.gameDate}</dd></div><div><dt>Player Country</dt><dd>{form.country}</dd></div><div><dt>Language</dt><dd>{form.language}</dd></div></dl><button type="button" className="oh-ad-link" onClick={()=>chooseWorld("context")}>Historical context <span aria-hidden="true">&#8594;</span></button></aside>
+          </div>}
+          {worldTab==="context"&&<div className="oh-ad-world-writing"><section className="oh-ad-card oh-ad-writing-card"><header><div><h2>World Before Round One</h2><p>Describe the world as it stands immediately before the start date.</p></div><small data-no-translate>{String(form.startingTimelineText??"").length.toLocaleString()}</small></header><label className="oh-ad-field"><textarea aria-label={uiString("World Before Round One")} value={form.startingTimelineText??""} onChange={e=>{const next=e.target.value;recordField("startingTimelineText",next);}} rows={18}/></label></section><aside className="oh-ad-stack"><section className="oh-ad-card"><header><h2>Start date</h2></header><div className="oh-ad-world-date" data-no-translate>{form.gameDate}</div><p>Write from the perspective of this date, not the present day.</p></section><section className="oh-ad-card"><header><h2>Pre-history</h2></header><p>Save the briefing before generating or editing starting history.</p><button type="button" className="oh-ad-link" disabled={operationBusy} onClick={()=>chooseWorld("history")}>Open pre-history <span aria-hidden="true">&#8594;</span></button></section></aside></div>}
+          {worldTab==="history"&&<>
+            {pendingHistoryContext.length>0?<div role="status" className="oh-ad-error">Save changes to starting conditions, historical context or simulation rules before editing starting history.</div>:<div className="oh-ad-world-notice">Starting history uses the saved scenario and has its own Save starting history button. Other scenario edits are not saved by that button.</div>}
+            {!pendingHistoryContext.length&&<PrehistoryPanel key={details?.scenario?.id} details={details} onDetailsChange={onDetailsChange} onDomainState={handleHistoryDomain} parentBusy={busy} designer/>}
+          </>}
+          {worldTab==="scripted"&&<ScriptedWorldWorkspace form={form} details={details} onChange={next=>recordField("features",next)} styles={fieldStyles} busy={busy} onPickerChange={handleScriptedManager}/>}
         </div>}
-        {page.key === "stats" && <AdvancedStatsWorkspace value={statsValue} onChange={recordStats} failed={statsFailed} busy={busy} editorHistory={editorHistory} clipboardRef={clipboardRef} compositionForMode={compositionForMode} styleClipboard={styleClipboard} onCopyStyle={setStyleClipboard}/>}
+        {page.key === "stats" && <AdvancedStatsWorkspace value={statsValue} onChange={recordStats} failed={statsFailed} baselines={form.startingStatBaselines??{}} baselineWorld={details?.data?.world??{}} baselineScenarioId={details?.scenario?.id} baselineCountry={form.country} baselineScratch={baselineScratch} onBaselineScratchChange={setBaselineScratch} onBaselinesChange={next=>recordField("startingStatBaselines",next)} busy={busy} editorHistory={editorHistory} clipboardRef={clipboardRef} compositionForMode={compositionForMode} styleClipboard={styleClipboard} onCopyStyle={setStyleClipboard}/>}
         {page.legacy&&<PendingWorkspace page={page} Icon={Icon} onOpen={openLegacy} busy={operationBusy}/>}
 
       </main>
+      </div>
     </div>
     <footer className="oh-ad-footer"><span>Shared scenario draft</span><span>{uiString(page.label)}</span></footer>
   </div>;

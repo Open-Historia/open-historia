@@ -43,22 +43,32 @@ const deltaLabel=(stat,graph,options,displayCurrency)=>{
 };
 function WidgetChart({points,appearance,options,stat,color,displayCurrency}){
   const frameRef=useRef(null);
-  const [size,setSize]=useState({width:0,height:0});
+  const [size,setSize]=useState({width:0,height:0,labelWidth:0});
+  const bar=appearance==="bars";
+  const wantsAxes=options.showAxes??(appearance==="line"||bar);
+  const axisValue=n=>stat.kind==="index"?n.toLocaleString(undefined,{maximumFractionDigits:1}):formatCustomStatValue({...stat,compact:true},n,{economicDisplayCurrency:displayCurrency});
+  const domain=wantsAxes?widgetHistoryGeometry(points,{bars:bar}):null;
+  const labelKey=JSON.stringify(domain?[0,.5,1].map(p=>axisValue(domain.hi*(1-p)+domain.lo*p)):[]);
   useLayoutEffect(()=>{
     const frame=frameRef.current;
     if(!frame)return;
+    const labels=JSON.parse(labelKey),context=labels.length?document.createElement("canvas").getContext("2d"):null;
     const observer=new ResizeObserver(([entry])=>{
       const width=Math.floor(entry.contentRect.width),height=Math.floor(entry.contentRect.height);
-      setSize(old=>old.width===width&&old.height===height?old:{width,height});
+      let labelWidth=0;
+      if(context){
+        const font=getComputedStyle(frame);
+        context.font=font.fontStyle+" "+font.fontWeight+" 10px "+font.fontFamily;
+        labelWidth=Math.ceil(Math.max(0,...labels.map(label=>context.measureText(label).width)));
+      }
+      setSize(old=>old.width===width&&old.height===height&&old.labelWidth===labelWidth?old:{width,height,labelWidth});
     });
     observer.observe(frame);
     return ()=>observer.disconnect();
-  },[]);
-  const {width,height}=size;
-  const bar=appearance==="bars";
-  const {axes,left,top,plotWidth,plotHeight}=widgetChartFrame(width,height,options.showAxes??(appearance==="line"||bar));
+  },[labelKey]);
+  const {width,height,labelWidth}=size;
+  const {axes,left,top,plotWidth,plotHeight}=widgetChartFrame(width,height,wantsAxes,labelWidth);
   const graph=width>0&&height>0?widgetHistoryGeometry(points,{bars:bar,width:plotWidth,height:plotHeight}):null;
-  const axisValue=n=>stat.kind==="index"?n.toLocaleString(undefined,{maximumFractionDigits:1}):formatCustomStatValue({...stat,compact:true},n,{economicDisplayCurrency:displayCurrency});
   const ticks=graph&&axes?widgetChartDateTicks(graph.dates,plotWidth):[];
   return <div ref={frameRef} className="oh-swg-chart-frame">
     {graph&&<svg className="oh-swg-chart" viewBox={"0 0 "+width+" "+height} role="img" aria-label={stat.label}>

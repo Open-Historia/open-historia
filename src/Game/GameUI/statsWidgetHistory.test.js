@@ -31,6 +31,10 @@ test("wide and narrow chart frames adapt without stretching text or losing date 
  assert.equal(narrow.plotWidth,114);assert.equal(narrow.axes,true);
  assert.equal(widgetChartFrame(140,35,true).axes,false);
  assert.equal(widgetChartFrame(870,118,false).plotWidth,860);
+ const long=widgetChartFrame(400,100,true,145);
+ assert.equal(long.left,153);
+ assert.equal(long.axes,true);
+ assert.equal(widgetChartFrame(200,100,true,145).axes,false);
  const points=illustrativeWidgetPoints(stat,45e9);
  for(const width of [90,200,804]){
   const g=widgetHistoryGeometry(points,{bars:true,width,height:95});

@@ -1,15 +1,18 @@
 /*! Open Historia - Advanced Statistics authoring workbench. */
 import ColorPicker from "../../runtime/ColorPicker.jsx";
 import React, { useEffect, useRef, useState } from "react";
-import { MAX_CUSTOM_STATS, MAX_STAT_INFLUENCE_CHARS, MAX_STAT_SECTIONS, MAX_STATS_PER_SECTION, NATIONAL_NATIVE_METRICS, STAT_KINDS, addStatsWidget, MAX_COMPOSITION_CATEGORIES, COMPOSITION_NATIVE_TOTALS, eligibleCompositionTotal } from "../../runtime/statIndexDefinitions.js";
+import { MAX_CUSTOM_STATS, MAX_STAT_DESCRIPTION_CHARS, MAX_STAT_INFLUENCE_CHARS, MAX_STAT_SECTIONS, MAX_STATS_PER_SECTION, NATIONAL_NATIVE_METRICS, STAT_KINDS, addStatsWidget, MAX_COMPOSITION_CATEGORIES, COMPOSITION_NATIVE_TOTALS, eligibleCompositionTotal } from "../../runtime/statIndexDefinitions.js";
 import { formatCustomStatValue, formatTreasuryWidgetValue } from "./customStatFormatting.js";
 import { uiString } from "../../runtime/translator.js";
 import { editableStatsSections, advancedStatsValue, customizeStats, standardStats, moveStatsItem, stepStatsItem, addStatsSection, addStatsMetric, patchStatsSection, patchStatsMetric, removeStatsItem, statsRemovalDependencies, suggestStatsBindings, applyStatsBindingSuggestions, addBuiltInStatsMetric, repeatedStatsConnections, addCompositionCategories, copyMetricDraft, pasteMetricDraft } from "./advancedStatsDraft.js";
 import { designerShortcut } from "./designerEditHistory.js";
 import StatsColorBandsEditor from "./StatsColorBandsEditor.jsx";
+import CharacterLimitCounter from "./CharacterLimitCounter.jsx";
 import { conditionalStatColor } from "./statColorPresentation.js";
 import StatsDeletionReview from "./StatsDeletionReview.jsx";
 import AdvancedStatsCanvas from "./AdvancedStatsCanvas.jsx";
+import DesignerModeBar from "./DesignerModeBar.jsx";
+import StatsBaselinesWorkspace from "./StatsBaselinesWorkspace.jsx";
 import { builtInReadingCategories,filterBuiltInStatsReadings,nativeReadingName } from "./builtInStatsReadings.js";
 import "./advancedStatsWorkspace.css";
 
@@ -36,6 +39,13 @@ const Grip=({item,label,start,step,disabled})=><button type="button" className="
     if(event.key==="ArrowUp"||event.key==="ArrowDown"){event.preventDefault();event.stopPropagation();step(item,event.key==="ArrowUp"?-1:1);}
   }}><svg viewBox="0 0 16 20" width="14" height="18" aria-hidden="true">{[4,10,16].map(y=><g key={y}><circle cx="5" cy={y} r="1.5"/><circle cx="11" cy={y} r="1.5"/></g>)}</svg></button>;
 
+function CountedTextarea({current,common,finish,maxLength}) {
+  const [length,setLength]=useState(String(current).length);
+  return <>
+    <textarea {...common} rows={4} onChange={event=>setLength(event.currentTarget.value.length)} onBlur={event=>{finish(event);setLength(event.currentTarget.value.length);}}/>
+    <CharacterLimitCounter length={length} limit={maxLength} mutedColor="var(--oh-grey-muted)" warningColor="#f87171" warnAtLimit style={{alignSelf:"flex-end"}}/>
+  </>;
+}
 function TextField({label,value,update,maxLength,multiline=false,numeric=false,disabled=false,minimum,maximum}) {
   const current=value??"";
   const finish=event=>{
@@ -46,7 +56,7 @@ function TextField({label,value,update,maxLength,multiline=false,numeric=false,d
     if(!update(next))input.value=current;
   };
   const common={defaultValue:current,disabled,maxLength,onBlur:finish};
-  return <label className="oh-ads-field"><span>{label}</span>{multiline?<textarea key={String(current)} {...common} rows={4}/>:<input key={String(current)} {...common} type={numeric?"number":"text"} min={minimum} max={maximum} step={numeric?"any":undefined} onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.blur();}}/>}</label>;
+  return <label className="oh-ads-field"><span>{label}</span>{multiline?<CountedTextarea key={String(current)} current={current} common={common} finish={finish} maxLength={maxLength}/>:<input key={String(current)} {...common} type={numeric?"number":"text"} min={minimum} max={maximum} step={numeric?"any":undefined} onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.blur();}}/>}</label>;
 }
 function CompositionFields({row,patch,readOnly,sections,compositionForMode}){
   const [bulk,setBulk]=useState(""),[message,setMessage]=useState("");
@@ -122,7 +132,7 @@ const Inspector=({selected,section,row,sections,editRow,editSection,remove,step,
           {field(uiString("Minimum"),"minimum",{numeric:true,disabled:readOnly||native})}{field(uiString("Maximum"),"maximum",{numeric:true,disabled:readOnly||native})}
         </div></>}
         <div className="oh-ads-subhead">{uiString("Instructions for the AI")}</div>
-        {field(native?uiString("Description"):uiString("How is this statistic determined?"),"description",{multiline:true,maxLength:360})}
+        {field(native?uiString("Description"):uiString("How is this statistic determined?"),"description",{multiline:true,maxLength:MAX_STAT_DESCRIPTION_CHARS})}
         {(!native||row.simulationInfluence)&&<>
           {field(uiString("What does this statistic affect?"),"simulationInfluence",{multiline:true,maxLength:MAX_STAT_INFLUENCE_CHARS,disabled:readOnly||native})}
           <p className="oh-ads-help">{native?uiString("Inactive while connected to a game statistic."):uiString("AI guidance only; not an automatic modifier.")}</p>
@@ -138,7 +148,7 @@ const Inspector=({selected,section,row,sections,editRow,editSection,remove,step,
   </aside>;
 };
 
-export default function AdvancedStatsWorkspace({value,onChange,failed,busy,editorHistory,clipboardRef,compositionForMode,styleClipboard,onCopyStyle}) {
+export default function AdvancedStatsWorkspace({value,onChange,failed,busy,editorHistory,clipboardRef,compositionForMode,styleClipboard,onCopyStyle,baselines={},baselineWorld={},baselineScenarioId,baselineCountry,baselineScratch,onBaselineScratchChange,onBaselinesChange}) {
   const [mode,setMode]=useState("layout"),[selected,setSelected]=useState(null),[create,setCreate]=useState(null);
   const [name,setName]=useState(""),[kind,setKind]=useState("index"),[error,setError]=useState(""),[notice,setNotice]=useState("");
   const [deletion,setDeletion]=useState(null);
@@ -284,11 +294,12 @@ export default function AdvancedStatsWorkspace({value,onChange,failed,busy,edito
     onPointerCancel={event=>{if(session.current?.pointerId===event.pointerId)finish();}} onLostPointerCapture={event=>{if(session.current?.pointerId===event.pointerId)finish();}}
     onClickCapture={event=>{if(suppressClick.current){event.preventDefault();event.stopPropagation();}}}
     onKeyDownCapture={event=>{if(session.current&&event.key==="Escape"){event.preventDefault();event.stopPropagation();finish();}else if(session.current&&(event.ctrlKey||event.metaKey)){event.preventDefault();event.stopPropagation();}}}>
-    <div className="oh-ads-toolbar oh-ads-modebar">
-      <div className="oh-ad-tabs"><button type="button" disabled={!custom} aria-pressed={mode==="layout"} onClick={()=>{setMode("layout");setCreate(null);}}>Layout</button><button type="button" disabled={!custom} aria-pressed={mode==="metrics"} onClick={()=>setMode("metrics")}>Statistics</button><button type="button" disabled={!custom} aria-pressed={mode==="connections"} onClick={()=>{setMode("connections");setCreate(null);setChecked([]);}}>{uiString("Connections")}{suggestions.length>0&&<small className="oh-ads-tab-count" data-no-translate>{suggestions.length}</small>}</button><button type="button" aria-pressed={mode==="readings"} onClick={()=>{setMode("readings");setCreate(null);}}>Built-in readings</button></div>
-      <div className="oh-ads-toolbar-actions">{custom?<><span className="oh-ads-count"><span data-no-translate>{total}/{MAX_CUSTOM_STATS}</span> {uiString("statistics")}</span>{mode==="metrics"&&<><button type="button" className="oh-ads-quiet" disabled={!editingAllowed||sections.length>=MAX_STAT_SECTIONS} onClick={()=>beginCreate("section")}>+ Add section</button><button type="button" className="oh-ads-quiet" data-add-statistic="toolbar" disabled={!editingAllowed||total>=MAX_CUSTOM_STATS||!addDestination} onClick={()=>beginCreate("metric",addDestination.key)}>+ {uiString("Add statistic")}</button></>}<details className="oh-ads-options"><summary aria-label={uiString("Options")} title={uiString("Options")}>&#8943;</summary><div className="oh-ads-options-menu"><button type="button" disabled={!editingAllowed} className="oh-ads-quiet" onClick={e=>{e.currentTarget.closest("details").open=false;if(window.confirm(uiString("Restore the built-in statistics? This replaces your custom definitions and widget layout in this draft. Existing campaign readings are not erased."))){setLastCustom(value);onChange(standardStats());setSelected(null);setCreate(null);setChecked([]);}}}>Restore built-in statistics</button></div></details></>:<button type="button" disabled={busy||failed} className="oh-ad-primary" onClick={()=>{onChange(lastCustom||customizeStats());setSelected(null);setMode("layout");}}>{lastCustom?uiString("Restore custom draft"):uiString("Edit custom statistics")}</button>}</div>
-    </div>
-    {!custom&&mode!=="readings"&&<div className="oh-ads-standard"><div><h2>Built-in dashboard</h2><p>This scenario uses OpenHistoria's built-in dashboard.</p><p>Choose Edit custom statistics to design your own.</p></div></div>}
+    <DesignerModeBar className="oh-ads-toolbar oh-ads-modebar" actions={<div className="oh-ads-toolbar-actions">{custom?<><span className="oh-ads-count"><span data-no-translate>{total}/{MAX_CUSTOM_STATS}</span> {uiString("statistics")}</span>{mode==="metrics"&&<><button type="button" className="oh-ads-quiet" disabled={!editingAllowed||sections.length>=MAX_STAT_SECTIONS} onClick={()=>beginCreate("section")}>+ Add section</button><button type="button" className="oh-ads-quiet" data-add-statistic="toolbar" disabled={!editingAllowed||total>=MAX_CUSTOM_STATS||!addDestination} onClick={()=>beginCreate("metric",addDestination.key)}>+ {uiString("Add statistic")}</button></>}<details className="oh-ads-options"><summary aria-label={uiString("Options")} title={uiString("Options")}>&#8943;</summary><div className="oh-ads-options-menu"><button type="button" disabled={!editingAllowed} className="oh-ads-quiet" onClick={e=>{e.currentTarget.closest("details").open=false;if(window.confirm(uiString("Restore the built-in statistics? This replaces your custom definitions and widget layout in this draft. Existing campaign readings are not erased."))){setLastCustom(value);onChange(standardStats());setSelected(null);setCreate(null);setChecked([]);}}}>Restore built-in statistics</button></div></details></>:<button type="button" disabled={busy||failed} className="oh-ad-primary" onClick={()=>{onChange(lastCustom||customizeStats());setSelected(null);setMode("layout");}}>{lastCustom?uiString("Restore custom draft"):uiString("Edit custom statistics")}</button>}</div>}>
+      <button type="button" disabled={!custom} aria-pressed={mode==="layout"} onClick={()=>{setMode("layout");setCreate(null);}}>Layout</button><button type="button" disabled={!custom} aria-pressed={mode==="metrics"} onClick={()=>setMode("metrics")}>Statistics</button><button type="button" disabled={!custom} aria-pressed={mode==="connections"} onClick={()=>{setMode("connections");setCreate(null);setChecked([]);}}>{uiString("Connections")}{suggestions.length>0&&<small className="oh-ads-tab-count" data-no-translate>{suggestions.length}</small>}</button><button type="button" aria-pressed={mode==="readings"} onClick={()=>{setMode("readings");setCreate(null);}}>Built-in readings</button>
+      <button type="button" aria-pressed={mode==="baselines"} onClick={()=>{setMode("baselines");setCreate(null);}}>Baselines</button>
+    </DesignerModeBar>
+    {mode==="baselines"&&<StatsBaselinesWorkspace value={baselines} world={baselineWorld} definition={value} onChange={onBaselinesChange} busy={busy||failed} scenarioId={baselineScenarioId} scenarioCountry={baselineCountry} scratch={baselineScratch} onScratchChange={onBaselineScratchChange}/>}
+    {!custom&&mode!=="readings"&&mode!=="baselines"&&<div className="oh-ads-standard"><div><h2>Built-in dashboard</h2><p>This scenario uses OpenHistoria's built-in dashboard.</p><p>Choose Edit custom statistics to design your own.</p></div></div>}
     {deletion&&<StatsDeletionReview label={deletion.label} section={deletion.item.type==="section"} dependencies={deletion.dependencies}
       onClose={()=>setDeletion(null)} onApply={resolutions=>{if(deletion.base!==value||!editingAllowed){setDeletion(null);return false;}return finishRemoval(deletion.item,resolutions);}}/>}
     {error&&<div role="alert" className="oh-ad-error">{error}</div>}

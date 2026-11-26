@@ -152,6 +152,8 @@ export const HOST_ONLY_WORLD_KEYS = Object.freeze([
   // (runtime/scenarioPrehistory.js) and its fronts (AI/frontScenario.js). A game
   // holds what they made (its events, its battlefields), which the views carry.
   "prehistory", "scenarioFronts",
+  // Scenario-only authoring map is consumed at fresh-game creation; never send it.
+  "startingStatBaselines",
   // What an old save kept apart, folded into the Political World on reading
   // (runtime/politicalLandscapeFold.js).
   "politics",

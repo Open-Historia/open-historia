@@ -1946,3 +1946,22 @@ test("G5M hosted import retains explicit monthly binding and invalid projection 
  const reply=await scenarios("POST","import",scenarioBundle("Invalid monthly",{stats:asset(bad)}));
  assert.ok(reply.status>=400);assert.equal((await library()).scenarios.length,count);
 });
+
+test("web scenario opening readings seed only fresh games",async()=>{
+ await reset();
+ const {defaultCustomStatSheetDefinition,serializeStatSheet}=await import("../statIndexDefinitions.js");
+ const bundle=scenarioBundle("Baseline QA",{stats:{mode:"embedded",data:serializeStatSheet(defaultCustomStatSheetDefinition()),fileName:"stats.json"}});
+ bundle.data.world.startingStatBaselines={Testland:{customStats:{nationalStability:0},native:{totalPopulation:1800000,gdp:42000000000,budgetBalance:0}}};
+ const id=ok(await scenarios("POST","import",bundle)).scenario.id;
+ const first=ok(await games("POST","",{name:"Baseline QA",scenarioId:id})).game.id;
+ const initial=ok(await games("GET",first)).data.world;
+ assert.equal(initial.startingStatBaselines,undefined);
+ assert.equal(initial.countryStats.Testland.customStats.nationalStability,0);
+ assert.equal(initial.countryStats.Testland.economy.budgetBalance,0);
+ ok(await scenarios("PUT",id,{worldPatch:{startingStatBaselines:{Testland:{customStats:{nationalStability:50}}}}}));
+ const second=ok(await games("POST","",{name:"Second QA",scenarioId:id})).game.id;
+ assert.equal(ok(await games("GET",second)).data.world.countryStats.Testland.customStats.nationalStability,50);
+ assert.equal(ok(await games("GET",first)).data.world.countryStats.Testland.customStats.nationalStability,0);
+ const clone=ok(await games("POST","",{name:"Clone QA",seedGameId:first})).game.id;
+ assert.deepEqual(ok(await games("GET",clone)).data.world.countryStats,initial.countryStats);
+});

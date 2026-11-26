@@ -79,6 +79,7 @@ const PoliticalWorldGenerationPanel = lazy(() => import("./PoliticalWorldGenerat
 const ProjectRecoveryDialog = lazy(() => import("./ProjectRecoveryDialog.jsx"));
 import { isFeatureEnabled, normalizeFeatureOverrides, normalizeFeatureSettings } from "../../runtime/gameFeatures.js";
 import { flattenStatSheetRows, normalizeStatSheetDefinition, serializeStatSheet } from "../../runtime/statIndexDefinitions.js";
+import {validateStartingStatBaselines,assertScenarioBaselineDefinition} from "../../runtime/scenarioStatBaselines.js";
 import { UNIT_TYPES } from "../../runtime/gameState.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { DIFFICULTY_LEVELS } from "../../runtime/difficulty.js";
@@ -633,6 +634,7 @@ const buildScenarioEditorState = (details) => {
     simulationRules: world.simulationRules ?? "",
     projectFundingMode: world.projectFundingMode === "nonmonetary" ? "nonmonetary" : "gdp-proxy",
     startingTimelineText: world.startingTimelineText ?? "",
+    startingStatBaselines: world.startingStatBaselines ?? {},
     subtitle: scenario.subtitle ?? "",
     // How its wars are fought (the Fronts tab: ScenarioWarSettings.jsx), compact:
     // null for a scenario that sets nothing (scenarioWarSettings.js).
@@ -2068,6 +2070,7 @@ const EditorDrawer = ({
   onReturnFromAdvanced,
   onOpenLegacySection,
   designerOperationRef,
+  designerBaselineInputRef,
   editorStatsFailed,
   draftDirty,
   communityCard = null,
@@ -2109,13 +2112,13 @@ const EditorDrawer = ({
     onStatsChange={onStatsChange} statsFailed={editorStatsFailed} busy={isBusy}
     dirty={draftDirty} saveBlocked={promptsTooLong} error={editorError}
     onSave={onSave} onReturn={onReturnFromAdvanced} Icon={EditorSectionIcon}
-    details={details} countryOptions={countryOptions} formColumns={formColumns}
-    fieldStyles={{ editorCardStyle, editorCardTitleStyle, fieldLabelStyle, inputStyle }}
+    details={details} onDetailsChange={onDetailsChange} savedForm={buildScenarioEditorState(details)} countryOptions={countryOptions} formColumns={formColumns}
+    fieldStyles={{ editorCardStyle, editorCardTitleStyle, fieldLabelStyle, inputStyle, actionButtonStyle: themeButtonStyle }}
     coverAccept={scenarioAssetAccept.cover} onCoverSelect={event => onFileSelect("cover", event)}
     onCoverReset={() => onClearAsset("cover")} onExportBundle={onExportBundle}
     communityCard={communityCard} onSuggestChanges={onSuggestChanges} onDelete={onDelete}
     onOpenMapEditor={onOpenMapEditor} onOpenLegacySection={onOpenLegacySection}
-    operationRef={designerOperationRef}
+    operationRef={designerOperationRef} baselineInputRef={designerBaselineInputRef}
   />;
 
   const actions = (
@@ -2826,6 +2829,7 @@ const LibraryTopBar = ({ onOpenSettings }) => {
   const [editorSection, setEditorSection] = useState("overview");
   const [advancedDesignerOpen, setAdvancedDesignerOpen] = useState(false);
   const designerOperationRef = useRef(false);
+  const designerBaselineInputRef = useRef(false);
   const [promptSectionKey, setPromptSectionKey] = useState("leader");
   const [isBusy, setIsBusy] = useState(false);
   // Save-owner maintenance, accessible even when an over-cap old save cannot
@@ -3859,7 +3863,15 @@ const LibraryTopBar = ({ onOpenSettings }) => {
       if (editorKind === "scenario") {
         const currentGame = editorDetails.data?.game ?? {};
         const currentWorld = editorDetails.data?.world ?? {};
-        let details = await saveScenario(editorDetails.scenario.id, {
+        const startingStatBaselines=editorStatsFailed?currentWorld.startingStatBaselines:validateStartingStatBaselines(editorState.startingStatBaselines,currentWorld,editorStats);
+        if(!editorStatsFailed)assertScenarioBaselineDefinition({...currentWorld,startingStatBaselines},editorStats);
+        let definition;
+        if(!editorStatsFailed&&editorStats.custom){
+          if((editorStats.sections||[]).some(section=>!Array.isArray(section?.stats)||section.stats.length===0))throw new Error("Each custom Stats section needs at least one statistic before saving.");
+          definition=normalizeStatSheetDefinition(editorStats,{fallbackStandard:false});
+          if(!definition.custom||!flattenStatSheetRows(definition).length)throw new Error("A custom Stats sheet needs at least one valid statistic.");
+        }
+        const details = await saveScenario(editorDetails.scenario.id, {
           accentColor: editorState.accentColor,
           description: editorState.description,
           eyebrow: editorState.eyebrow,
@@ -3883,6 +3895,9 @@ const LibraryTopBar = ({ onOpenSettings }) => {
           name: editorState.name,
           prompts,
           subtitle: editorState.subtitle,
+          // Definition and opening readings are one validated scenario edit.
+          // An unreadable Stats asset is never replaced by a default.
+          ...(!editorStatsFailed?{statsDefinition:definition?serializeStatSheet(definition):null}:{}),
           world: {
             ...currentWorld,
             allowedUnitTypes: Array.isArray(editorState.allowedUnitTypes)
@@ -3895,6 +3910,7 @@ const LibraryTopBar = ({ onOpenSettings }) => {
             simulationRules: editorState.simulationRules,
             projectFundingMode: editorState.projectFundingMode === "nonmonetary" ? "nonmonetary" : "gdp-proxy",
             startingTimelineText: editorState.startingTimelineText,
+            ...(startingStatBaselines&&Object.keys(startingStatBaselines).length||currentWorld.startingStatBaselines!==undefined?{startingStatBaselines:startingStatBaselines??{}}:{}),
             // How its wars are fought (runtime/warSettings.js). A scenario that
             // never set any is written none; one whose author took every
             // setting back has its old ones cleared.
@@ -3907,25 +3923,7 @@ const LibraryTopBar = ({ onOpenSettings }) => {
               : {}),
           },
         });
-        if (editorStatsFailed) {
-          // Never loaded, so never written: see openScenarioEditor.
-        } else if (editorStats.custom) {
-          if ((editorStats.sections || []).some((section) => !Array.isArray(section?.stats) || section.stats.length === 0)) {
-            throw new Error("Each custom Stats section needs at least one statistic before saving.");
-          }
-          const definition = normalizeStatSheetDefinition(editorStats, { fallbackStandard: false });
-          if (!definition.custom || !flattenStatSheetRows(definition).length) {
-            throw new Error("A custom Stats sheet needs at least one valid statistic.");
-          }
-          const blob = new Blob([JSON.stringify(serializeStatSheet(definition), null, 2)], { type: "application/json" });
-          details = await uploadScenarioAsset(editorDetails.scenario.id, "stats", blob);
-          adoptSavedStats(definition);
-        } else {
-          if (editorDetails.assetStatus?.stats || details.assetStatus?.stats) {
-            details = await clearScenarioAsset(editorDetails.scenario.id, "stats");
-          }
-          adoptSavedStats(normalizeStatsEditorValue(null));
-        }
+        if(!editorStatsFailed){if(definition)adoptSavedStats(definition);else adoptSavedStats(normalizeStatsEditorValue(null));}
         setEditorDetails(details);
         setEditorState(buildScenarioEditorState(details));
       } else {
@@ -4339,7 +4337,7 @@ const LibraryTopBar = ({ onOpenSettings }) => {
   // menu has no way to be closed at startup but by opening a game.)
   useBackToClose(menuOpen && menuOverGame && Boolean(activeGame), enterActiveGame);
   useBackToClose(Boolean(editorKind && editorDetails && editorState) && !isMapEditorOpen, () => {
-    if (advancedDesignerOpen) { if (isBusy || designerOperationRef.current) return false; setAdvancedDesignerOpen(false); return false; }
+    if (advancedDesignerOpen) { if (isBusy || designerOperationRef.current || designerBaselineInputRef.current) return false; setAdvancedDesignerOpen(false); return false; }
     return closeEditor();
   });
   useBackToClose(Boolean(countryPicker), closeCountryPicker);
@@ -5891,6 +5889,7 @@ const LibraryTopBar = ({ onOpenSettings }) => {
           setAdvancedDesignerOpen(false);
         }}
         designerOperationRef={designerOperationRef}
+        designerBaselineInputRef={designerBaselineInputRef}
         editorStatsFailed={editorStatsFailed}
         draftDirty={Boolean(editorKind === "scenario" && editorDetails && editorState && (
           formDiffers(editorState, buildScenarioEditorState(editorDetails)) || formDiffers(editorStats, editorStatsSavedRef.current)

@@ -786,3 +786,9 @@ test("G5F: solo assessment provenance cannot leak through public shared country 
     assert.equal(JSON.stringify(projected).includes("CANARY-PRIVATE-ASSESSMENT-EVENT"), false);
   }
 });
+
+test("scenario-only opening statistics never leave the host, even on an old or malformed world",()=>{
+ const docs=state();
+ docs.world.startingStatBaselines={[RUSSIA]:{customStats:{prestige:4242}}};
+ for(const viewer of [RUSSIA,LATVIA,ESTONIA])assert.equal(projectForViewer(docs,viewer).world.startingStatBaselines,undefined);
+});

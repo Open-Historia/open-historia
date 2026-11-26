@@ -1,6 +1,17 @@
 /*! Open Historia — pure authoring helpers for structured scripted-event predicates © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import { toCountryName } from "../../runtime/ownerNames.js";
 import { resolveRegionName } from "../../runtime/regionNameFixes.js";
+import { normalizeFeatureSettings } from "../../../server/gameFeatures.js";
+
+// The scenario form may contain a partially typed event that cannot yet be
+// normalized. Preserve it when editing another feature or its enable switch.
+// The existing save boundary still normalizes the complete feature settings.
+export function patchScenarioFeatureDraft(features,key,patch){
+  const effective=normalizeFeatureSettings(features);
+  const rawEvents=features?.worldDirection?.scriptedEvents;
+  if(Array.isArray(rawEvents))effective.worldDirection={...effective.worldDirection,scriptedEvents:rawEvents};
+  return {...effective,[key]:{...effective[key],...patch}};
+}
 
 const text = (value) => String(value ?? "").trim();
 const record = (value) => value && typeof value === "object" && !Array.isArray(value) ? value : {};

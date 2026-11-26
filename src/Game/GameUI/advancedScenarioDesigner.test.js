@@ -41,7 +41,7 @@ test("full-screen workspace uses theme chrome and responsive layout", () => {
   assert.match(css, /@media\(max-width:650px\)/);
   assert.match(designer, /aria-modal="true"/);
   assert.match(designer, /shortcut === "escape".*returnToEditor\(\)/);
-  assert.match(drawer, /if \(advancedDesignerOpen\) \{ if \(isBusy \|\| designerOperationRef.current\) return false; setAdvancedDesignerOpen\(false\); return false; \}/);
+  assert.match(drawer, /if \(advancedDesignerOpen\) \{ if \(isBusy \|\| designerOperationRef.current \|\| designerBaselineInputRef.current\) return false; setAdvancedDesignerOpen\(false\); return false; \}/);
 });
 
 test("Advanced Stats uses live drag previews, a single commit door and editable themed properties", () => {
@@ -67,7 +67,7 @@ test("authored widget canvas and National view use the same geometry and reading
  assert.match(canvas,/s.layout===layout&&s.sections===sections\)\{if\(s.next\)change\(\(\)=>s.next\)/);
  assert.match(canvas,/onLayoutChange\(next===undefined\?undefined:validateStatsLayout\(next,sections\)\)/);
  assert.match(canvas,/data-valid=\{landing.valid\}/);
- assert.match(canvas,/aria-label=\{uiString\("Resize widget"\)\}/);
+ assert.match(read("./StatsCanvasTile.jsx"),/aria-label=\{uiString\("Resize widget"\)\}/);
  assert.match(canvas,/StatsWidgetReading stat=\{row\}/);
  assert.match(player,/if \(definition.layout\) return/);
  assert.match(player,/<StatsWidgetGrid section=\{section\} widgets=\{widgets\}/);
@@ -117,7 +117,8 @@ test("Overview reuses existing asset, bundle, community, music and language auth
   assert.match(designer,/<ScenarioMusicPanel music=\{form.music\}/);
   assert.match(designer,/<ScenarioLanguagesPanel key=\{details\?\.scenario\?\.id\}/);
   assert.match(designer,/communityCard=\{communityCard\}/);
-  assert.match(designer,/onClick=\{onOpenMapEditor\}/);
+  assert.match(designer,/onClick=\{\(\)=>\{if\(discardBaselineScratch\(\)\)onOpenMapEditor\(\);\}\}/);
+  assert.match(drawer,/designerBaselineInputRef.current/);
 });
 test("both editors use the same starting-condition controls and keep funding distinct",()=>{
   const shared=read("./ScenarioStartingConditions.jsx");
@@ -139,4 +140,16 @@ test("translation generation owns a bounded operation and cannot mutate an unmou
   assert.match(designer,/if\(operationBusy\|\|operationRef.current\)return/);
   assert.match(designer,/latestForm.current=\{\.\.\.latestForm.current,\[key\]:next\}/);
   assert.match(drawer,/isBusy \|\| designerOperationRef.current/);
+});
+
+test("Overview, World and Statistics use a single Designer mode bar",()=>{
+  const modebar=read("./DesignerModeBar.jsx");
+  const stats=read("./AdvancedStatsWorkspace.jsx");
+  assert.match(designer,/<DesignerModeBar>/);
+  assert.match(stats,/<DesignerModeBar className=/);
+  assert.match(modebar,/oh-ad-modebar/);
+  assert.match(modebar,/oh-ad-workspace-tabs/);
+  assert.match(designer,/oh-ad-main-column/);
+  assert.match(designer,/oh-ad-world-writing/);
+  assert.match(designer,/rows=\{18\}/);
 });

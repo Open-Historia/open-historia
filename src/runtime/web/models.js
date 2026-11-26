@@ -351,6 +351,7 @@ export const buildFreshWorldSeedFromScenario = ({ baseWorld, scenarioWorld }) =>
   const nextWorld = { ...cloneJson(baseWorld ?? {}) };
   // A fallback map may be reused; another scenario's opening cash may not.
   if (!Object.hasOwn(scenarioWorld ?? {}, "nationalTreasury")) delete nextWorld.nationalTreasury;
+  if (!Object.hasOwn(scenarioWorld ?? {}, "startingStatBaselines")) delete nextWorld.startingStatBaselines;
   for (const key of TEMPLATE_WORLD_OVERRIDE_KEYS) {
     if (!(key in (scenarioWorld ?? {}))) continue;
     nextWorld[key] = cloneJson(scenarioWorld[key]);

@@ -5,6 +5,7 @@ import { normalizeFeatureOverrides, normalizeFeatureSettings } from "./gameFeatu
 import { assertEconomicDisplayCurrencyChoice } from "./economicDisplayCurrency.js";
 import { assertFreshScenarioTreasurySeed } from "./scenarioTreasurySeed.js";
 import { assertCustomStatsAsset, seedCustomStatGrowth } from "./statIndexDefinitions.js";
+import {seedScenarioStatBaselines,assertScenarioBaselineDefinition,assertScenarioBundleBaselines,bundleStatsDefinition} from "./scenarioStatBaselines.js";
 import { assertTreasuryIntakeReview } from "./treasuryIntakeReview.js";
 import { assertExpectedRuntimeWorldGame } from "./runtimeWorldWriteGuard.js";
 import { standInOf } from "./sharedGameStandIn.js";
@@ -590,6 +591,7 @@ const TEMPLATE_WORLD_OVERRIDE_KEYS = [
   "seas",
   "simulationRules",
   "startingTimelineText",
+  "startingStatBaselines",
   // The scenario's pre-history (src/runtime/scenarioPrehistory.js): applied by
   // the game the first time it is opened, then dropped from its world.
   "prehistory",
@@ -1244,6 +1246,7 @@ const buildFreshWorldSeedFromScenario = ({ baseWorld, scenarioWorld }) => {
   // The default scenario is only a map/structure fallback. Its cash cannot
   // become another scenario's authored opening when that source has no ledger.
   if (!Object.hasOwn(scenarioWorld ?? {}, "nationalTreasury")) delete nextWorld.nationalTreasury;
+  if (!Object.hasOwn(scenarioWorld ?? {}, "startingStatBaselines")) delete nextWorld.startingStatBaselines;
 
   for (const key of TEMPLATE_WORLD_OVERRIDE_KEYS) {
     if (!(key in (scenarioWorld ?? {}))) {
@@ -2507,7 +2510,9 @@ const createGame = ({
     const freshWorld = readJsonFile(getGameJsonPath(resolvedGameId, "world"), JSON_ASSET_DEFAULTS.world);
     const freshDate = readJsonFile(getGameJsonPath(resolvedGameId, "game"), JSON_ASSET_DEFAULTS.game)?.gameDate;
     assertFreshScenarioTreasurySeed(freshWorld, freshDate);
-    const growthSeed = seedCustomStatGrowth(freshWorld, readJsonFile(getGameJsonPath(resolvedGameId, "stats"), null));
+    const statsDefinition = readJsonFile(getGameJsonPath(resolvedGameId, "stats"), null);
+    const openingWorld = seedScenarioStatBaselines(freshWorld, readJsonFile(getScenarioJsonPath(nextScenarioId, "world"), JSON_ASSET_DEFAULTS.world), statsDefinition);
+    const growthSeed = seedCustomStatGrowth(openingWorld, statsDefinition);
     if (growthSeed !== freshWorld) writeJsonFile(getGameJsonPath(resolvedGameId, "world"), growthSeed);
     // The scenario's claim alone is not consent to run a cash-settling game.
     // Check the new-game request against its CURRENT authored source.
@@ -2606,6 +2611,7 @@ const updateScenario = (scenarioId, body = {}) => {
     promptsPatch,
     setActive,
     storage,
+    statsDefinition,
     subtitle,
     world,
     worldPatch,
@@ -2622,13 +2628,19 @@ const updateScenario = (scenarioId, body = {}) => {
   // updatedAt, and must not mark a downloaded copy as changed.
   const provenance = pickHubProvenance(body);
   const edits = [accentColor, countryNameOverrides, description, eyebrow, features, game, gamePatch, heroSubtitle,
-    heroTitle, languages, music, name, prompts, promptsPatch, storage, subtitle, world, worldPatch].some((value) => value !== undefined);
+    heroTitle, languages, music, name, prompts, promptsPatch, storage, statsDefinition, subtitle, world, worldPatch].some((value) => value !== undefined);
   if (Object.keys(provenance).length && !edits) {
     writeScenarioMeta(scenarioId, provenance, { touch: false });
     if (setActive) setSelectedScenario(scenarioId);
     return getScenarioDetails(scenarioId);
   }
 
+  if (statsDefinition !== undefined && statsDefinition !== null) assertCustomStatsAsset(statsDefinition);
+  if (world || worldPatch || statsDefinition !== undefined) {
+    const savedWorld=readJsonFile(getScenarioJsonPath(scenarioId,"world"),JSON_ASSET_DEFAULTS.world);
+    const nextWorld=world??{...savedWorld,...worldPatch};
+    if(nextWorld.startingStatBaselines!==undefined)assertScenarioBaselineDefinition(nextWorld,statsDefinition===undefined?readJsonFile(getScenarioJsonPath(scenarioId,"stats"),null):statsDefinition);
+  }
   const currentMeta = readScenarioMeta(scenarioId);
   writeScenarioMeta(scenarioId, {
     accentColor: String(accentColor ?? currentMeta.accentColor).trim() || currentMeta.accentColor,
@@ -2696,6 +2708,15 @@ const updateScenario = (scenarioId, body = {}) => {
         writeJsonFile(getScenarioJsonPath(scenarioId, assetKey), value);
       }
     }
+  }
+
+  // Baselines and their definition are prevalidated together above. Keep the
+  // existing scenario save boundary; desktop multi-file crash atomicity is
+  // handled by the separate persistence workstream.
+  if(statsDefinition!==undefined){
+    const statsPath=getScenarioJsonPath(scenarioId,"stats");
+    if(statsDefinition===null)removeFileIfPresent(statsPath);
+    else writeJsonFile(statsPath,statsDefinition);
   }
 
   // Bookkeeping riding along with an edit lands after it, as written.
@@ -3160,7 +3181,11 @@ const uploadScenarioAsset = (scenarioId, assetKey, dataBuffer, contentType = "")
     throw new Error(`Scenario not found: ${scenarioId}`);
   }
 
-  if (assetKey === "stats") assertCustomStatsAsset(JSON.parse(dataBuffer.toString("utf8")));
+  if (assetKey === "stats") {
+    const definition=JSON.parse(dataBuffer.toString("utf8"));
+    assertCustomStatsAsset(definition);
+    assertScenarioBaselineDefinition(readJsonFile(getScenarioJsonPath(scenarioId,"world"),{}),definition);
+  }
   const targetPath = getScenarioUploadPath(scenarioId, assetKey);
   ensureDirectory(path.dirname(targetPath));
   fs.writeFileSync(targetPath, dataBuffer);
@@ -3185,6 +3210,7 @@ const removeScenarioAsset = (scenarioId, assetKey) => {
     throw new Error(`Scenario not found: ${scenarioId}`);
   }
 
+  if(assetKey==="stats")assertScenarioBaselineDefinition(readJsonFile(getScenarioJsonPath(scenarioId,"world"),{}),null);
   removeFileIfPresent(getScenarioUploadPath(scenarioId, assetKey));
   writeScenarioMeta(
     scenarioId,
@@ -4558,6 +4584,7 @@ const importScenarioBundle = (bundle, { setSelected = true } = {}) => {
   }
   assertBundleHasBasicMap(bundle.data, bundle.assets);
   if (bundle.assets?.stats?.mode === "embedded") assertCustomStatsAsset(bundle.assets.stats.data);
+  assertScenarioBundleBaselines(bundle);
 
   // A file that declares its map's projection is laid out here, once
   // (mapProjection.js); any other bundle passes through untouched.
@@ -4601,6 +4628,7 @@ const importScenarioBundle = (bundle, { setSelected = true } = {}) => {
       events: data.events ?? [],
     },
     world: data.world ?? {},
+    ...(data.world?.startingStatBaselines!==undefined?{statsDefinition:bundleStatsDefinition(bundle)}:{}),
   });
 
   for (const [assetKey, assetValue] of Object.entries(assets)) {
@@ -4690,6 +4718,7 @@ const updateScenarioFromBundle = (scenarioId, bundle) => {
   }
   assertBundleHasBasicMap(bundle.data, bundle.assets);
   if (bundle.assets?.stats?.mode === "embedded") assertCustomStatsAsset(bundle.assets.stats.data);
+  assertScenarioBundleBaselines(bundle);
 
   const scenario = bundle.scenario && typeof bundle.scenario === "object" ? bundle.scenario : {};
   const data = bundle.data && typeof bundle.data === "object" ? bundle.data : {};
@@ -4735,6 +4764,7 @@ const updateScenarioFromBundle = (scenarioId, bundle) => {
       events: data.events ?? [],
     },
     world,
+    ...(world.startingStatBaselines!==undefined?{statsDefinition:bundleStatsDefinition(bundle)}:{}),
   });
 
   for (const assetKey of Object.keys(UPLOADABLE_SCENARIO_ASSET_FILES)) {

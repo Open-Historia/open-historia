@@ -9,6 +9,7 @@ import { singleWidgetSelection, selectCanvasWidget, groupWidgetCandidates, moveC
 import { fitStatsCanvasScale } from "./statsCanvasViewport.js";
 import { copyStatsDefinition,pasteStatsDefinition,pasteCutStatsWidget } from "./advancedStatsDraft.js";
 import StatsWidgetLibrary from "./StatsWidgetLibrary.jsx";
+import StatsCanvasTile from "./StatsCanvasTile.jsx";
 import { systemWidgetInfo,addLibraryWidget,sampleValue,sampleCompositionDenominator } from "./statsWidgetLibrary.js";
 import { designerShortcut,isDesignerTextInput } from "./designerEditHistory.js";
 import { editorShortcutBlocked } from "../../runtime/editorShortcutKey.js";
@@ -85,6 +86,7 @@ const WidgetFields=({widget,metric,sections,update,remove,duplicate,duplicateWid
 export default function AdvancedStatsCanvas({sections,layout,onLayoutChange,onSectionOrder,readOnly,editMetric,editSection,editorHistory,clipboardRef,onDraftChange}) {
   const effective=useMemo(()=>layout??defaultStatsLayout(sections),[layout,sections]);
   const [selection,setSelection]=useState(()=>singleWidgetSelection(null)),[selectedSection,setSelectedSection]=useState(null),[collapsed,setCollapsed]=useState([]),[width,setWidth]=useState(700),[preview,setPreview]=useState(false);
+  const [detailWidget,setDetailWidget]=useState(null);
   const [zoom,setZoom]=useState("fit"),[fit,setFit]=useState(1),[layerDrag,setLayerDrag]=useState(null);
   const [adding,setAdding]=useState(false),[libraryError,setLibraryError]=useState("");
   const [error,setError]=useState(""),[landing,setLanding]=useState(null),[message,setMessage]=useState("");
@@ -92,6 +94,17 @@ export default function AdvancedStatsCanvas({sections,layout,onLayoutChange,onSe
   const root=useRef(null),scroll=useRef(null),session=useRef(null),layers=useRef(null),layerSession=useRef(null),skipLayerClick=useRef(false);
   const skipTileClick=useRef(false);
   const previousLayers=useRef(new Map());
+  useEffect(()=>{
+    if(!detailWidget||preview)return;
+    const panel=root.current?.querySelector("[data-asc-widget-details]");
+    panel?.scrollIntoView({block:"nearest"});
+    panel?.focus({preventScroll:true});
+  },[detailWidget,preview]);
+  const closeWidgetDetails=()=>{
+    const id=detailWidget;
+    setDetailWidget(null);
+    Array.from(root.current?.querySelectorAll("[data-widget-id]")??[]).find(node=>node.dataset.widgetId===id)?.querySelector(".oh-asc-tile-details")?.focus({preventScroll:true});
+  };
   useLayoutEffect(()=>{
     const next=new Map();
     for(const node of layers.current?.querySelectorAll("[data-layer-section],[data-layer-widget]")||[]){
@@ -120,6 +133,7 @@ export default function AdvancedStatsCanvas({sections,layout,onLayoutChange,onSe
   },[width]);
   const metrics=new Map(sections.flatMap(s=>s.stats).map(r=>[r.key,r]));
   const rowFor=w=>w?.system?{key:":"+w.system,label:uiString(systemWidgetInfo(w.system).label),kind:"system"}:metrics.get(w?.metricKey);
+  const readingFor=(item,row=rowFor(item))=>item.system?<StatsSystemWidgetPreview system={item.system}/>:<StatsWidgetReading stat={row} value={sampleValue(row)} denominator={sampleCompositionDenominator(row,[...metrics.values()])} treasuryMinor="120000000000" appearance={item.appearance} options={item.options} illustrative/>;
   const selectedIds=selection.ids.filter(id=>effective.widgets.some(w=>w.id===id));
   const selected=selectedIds.length===1?selectedIds[0]:null;
   const multiple=selectedIds.length>1;
@@ -419,7 +433,7 @@ export default function AdvancedStatsCanvas({sections,layout,onLayoutChange,onSe
         <div className="oh-asc-tool-group"><button className="oh-asc-btn" type="button" disabled={!editable||effective.widgets.length>=MAX_STATS_WIDGETS} onClick={beginAdd}>+ Add widget</button>
           <button className="oh-asc-icon" type="button" disabled={!editable||!canUndo} aria-label={uiString("Undo widget edit")} title={uiString("Undo widget edit")} onClick={()=>replay(true)}>&#8630;</button>
           <button className="oh-asc-icon" type="button" disabled={!editable||!canRedo} aria-label={uiString("Redo widget edit")} title={uiString("Redo widget edit")} onClick={()=>replay(false)}>&#8631;</button>{!layout&&<button className="oh-asc-btn" type="button" disabled={!editable} onClick={()=>change(()=>effective)}>Use canvas layout</button>}</div>
-        <div className="oh-asc-tool-group"><label className="oh-asc-size-label"><span>Panel width</span><select value={width} onChange={e=>setWidth(Number(e.target.value))}><option value={360}>360 px</option><option value={540}>540 px</option><option value={700}>700 px</option><option value={900}>900 px</option></select></label><label className="oh-asc-size-label"><span>Zoom</span><select value={zoom} onChange={e=>setZoom(e.target.value)}><option value="fit">Fit artboard</option><option value="0.75">75%</option><option value="1">100%</option><option value="1.25">125%</option><option value="1.5">150%</option></select></label><button className="oh-asc-btn" type="button" aria-pressed={preview} onClick={()=>setPreview(v=>!v)}>{preview?uiString("Edit layout"):uiString("Preview dashboard")}</button></div>
+        <div className="oh-asc-tool-group"><label className="oh-asc-size-label"><span>Panel width</span><select value={width} onChange={e=>setWidth(Number(e.target.value))}><option value={360}>360 px</option><option value={540}>540 px</option><option value={700}>700 px</option><option value={900}>900 px</option></select></label><label className="oh-asc-size-label"><span>Zoom</span><select value={zoom} onChange={e=>setZoom(e.target.value)}><option value="fit">Fit artboard</option><option value="0.75">75%</option><option value="1">100%</option><option value="1.25">125%</option><option value="1.5">150%</option></select></label><button className="oh-asc-btn" type="button" aria-pressed={preview} onClick={()=>{setDetailWidget(null);setPreview(v=>!v);}}>{preview?uiString("Edit layout"):uiString("Preview dashboard")}</button></div>
       </div>
       {error&&<div className="oh-ad-error oh-asc-error" role="alert">{error}</div>}
       {adding&&editable&&<StatsWidgetLibrary sections={sections} layout={effective} initialGroup={selectedSection||widget?.sectionKey||sections[0]?.key} error={libraryError} onAdd={add} onClose={()=>{setAdding(false);setLibraryError("");requestAnimationFrame(()=>root.current?.focus({preventScroll:true}));}}/>}
@@ -434,17 +448,18 @@ export default function AdvancedStatsCanvas({sections,layout,onLayoutChange,onSe
                 <div className="oh-asc-group-label">{section.icon} {section.label}</div>
                 <StatsWidgetGrid section={section} widgets={artboardLayout.widgets} maxPerRow={statsSectionLimit(artboardLayout,section.key)} editor={!preview} extraRows={multiple&&canDrag?Math.min(4,MAX_STATS_GRID_ROWS-Math.max(0,...items.map(w=>w.y+w.h))):0} renderWidget={item=>{
                   const row=rowFor(item);
-                  const contents=item.system?<StatsSystemWidgetPreview system={item.system}/>:<StatsWidgetReading stat={row} value={sampleValue(row)} denominator={sampleCompositionDenominator(row,[...metrics.values()])} treasuryMinor="120000000000" appearance={item.appearance} options={item.options} illustrative/>;
-                  return <div className="oh-asc-tile" data-selected={selectedIds.includes(item.id)&&!preview||undefined} data-moving={landing?.id===item.id||landing?.swap?.id===item.id||landing?.group?.some(w=>w.id===item.id)||undefined}>
-                    {preview?contents:
-                      <><button type="button" className="oh-asc-tile-body" aria-label={row.label} aria-pressed={selectedIds.includes(item.id)} onClick={e=>selectTile(e,item.id)} onPointerDown={e=>start(e,item)}>{contents}</button>
-                        {selected===item.id&&canDrag&&!item.constraints?.lockSize&&<button type="button" aria-label={uiString("Resize widget")} className="oh-asc-resize" onPointerDown={e=>start(e,item,true)} >&#9698;</button>}</>}
-                  </div>;
+                  const contents=readingFor(item,row);
+                  if(preview)return <div className="oh-asc-tile">{contents}</div>;
+                  return <StatsCanvasTile label={row.label} selected={selectedIds.includes(item.id)} moving={landing?.id===item.id||landing?.swap?.id===item.id||landing?.group?.some(w=>w.id===item.id)} onSelect={e=>selectTile(e,item.id)} onDrag={e=>start(e,item)} onResize={selected===item.id&&canDrag&&!item.constraints?.lockSize?e=>start(e,item,true):undefined} detailsOpen={detailWidget===item.id} onDetails={()=>setDetailWidget(old=>old===item.id?null:item.id)}>{contents}</StatsCanvasTile>;
                 }}>
                   {landing?.swap?.sectionKey===section.key&&<div className="oh-asc-landing" data-valid="true" style={statsWidgetGridStyle(landing.swap)}>{rowFor(landing.swap)?.label}</div>}
                   {landing?.group?.filter(w=>w.sectionKey===section.key).map(w=><div key={w.id} className="oh-asc-landing" data-valid={landing.valid} style={statsWidgetGridStyle(w)}>{rowFor(w)?.label}{w.id===landing.id&&<small>{landing.valid?uiString("Drop here"):landing.reason}</small>}</div>)}
                   {!landing?.group&&landing?.widget.sectionKey===section.key&&<div className="oh-asc-landing" data-valid={landing.valid} style={{...statsWidgetGridStyle(landing.widget)}}>{rowFor(landing.widget)?.label}<small>{landing.valid?(landing.swap?uiString("Swap widgets"):landing.layout?uiString("Make space"):uiString("Drop here")):(landing.reason||uiString("Overlaps another widget"))}</small></div>}
                 </StatsWidgetGrid>
+                {!preview&&items.some(item=>item.id===detailWidget)&&(()=>{
+                  const item=items.find(item=>item.id===detailWidget),row=rowFor(item);
+                  return <div className="oh-asc-widget-details" data-asc-widget-details role="region" aria-label={uiString("Details")+": "+row.label} tabIndex={-1}><header><strong>{uiString("Details")}</strong><button type="button" className="oh-asc-btn" onClick={closeWidgetDetails}>{uiString("Close")}</button></header>{readingFor(item,row)}</div>;
+                })()}
                 {!preview&&<div className="oh-asc-drop-space" aria-hidden="true"/>}
               </section>;
             })}

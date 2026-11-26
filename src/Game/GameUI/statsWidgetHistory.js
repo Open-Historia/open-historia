@@ -61,9 +61,10 @@ export function widgetHistoryGeometry(points,{bars=false,width=200,height=64}={}
 }
 // Layout pixels, not transformed editor zoom pixels. Suppress axes only
 // when there is insufficient room for a readable plot and labels.
-export function widgetChartFrame(width,height,wantsAxes){
-  const axes=Boolean(wantsAxes&&width>=155&&height>=56);
-  const left=axes?60:4,right=6,top=5,bottom=axes?18:4;
+export function widgetChartFrame(width,height,wantsAxes,axisLabelWidth=0){
+  const axisLeft=Math.max(60,Math.ceil(axisLabelWidth)+8);
+  const axes=Boolean(wantsAxes&&width>=Math.max(155,axisLeft+95)&&height>=56);
+  const left=axes?axisLeft:4,right=6,top=5,bottom=axes?18:4;
   return {axes,left,top,plotWidth:Math.max(1,width-left-right),plotHeight:Math.max(1,height-top-bottom)};
 }
 export function widgetChartDateTicks(dates,width){

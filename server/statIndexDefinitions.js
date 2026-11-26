@@ -13,7 +13,8 @@ export const MAX_STAT_INDICES = 12;
 export const MAX_STAT_SECTIONS = 12;
 export const MAX_STATS_PER_SECTION = 20;
 export const MAX_CUSTOM_STATS = 60;
-export const MAX_STAT_INFLUENCE_CHARS = 360;
+export const MAX_STAT_DESCRIPTION_CHARS = 450;
+export const MAX_STAT_INFLUENCE_CHARS = 450;
 export const STAT_INDEX_KEY_PATTERN = /^[A-Za-z][A-Za-z0-9]{0,39}$/;
 export const STAT_KINDS = Object.freeze(["index", "number", "percentage", "currency", "composition"]);
 export const eligibleCompositionTotal=row=>Boolean(row&&!row.nativeMetric&&["number","currency"].includes(row.kind)&&!(row.minimum<0)&&!(row.maximum<0));
@@ -240,7 +241,7 @@ export const normalizeStatDefinition = (item, { used = new Set(), fallbackKind =
     if (nativeMetric || item.compoundGrowth !== undefined || item.minimum !== undefined || item.maximum !== undefined || item.min !== undefined || item.max !== undefined) throw new Error("Composition cannot use scalar bindings, growth or bounds.");
     return {key,label,kind,composition:normalizeCompositionDefinition(item.composition),
       icon:clean(item.icon).slice(0,8)||"\u25c6",color:validColor(item.color)?clean(item.color).toLowerCase():DEFAULT_COLOR,
-      description:clean(item.description).slice(0,360),...(simulationInfluence?{simulationInfluence}:{}),prefix:"",suffix:"",decimals:2,compact:false};
+      description:clean(item.description).slice(0,MAX_STAT_DESCRIPTION_CHARS),...(simulationInfluence?{simulationInfluence}:{}),prefix:"",suffix:"",decimals:2,compact:false};
   }
   if(item.composition!==undefined)throw new Error("Composition definition requires the composition statistic type.");
   const decimals = clamp(Math.trunc(Number(item.decimals) || 0), 0, 4);
@@ -271,7 +272,7 @@ export const normalizeStatDefinition = (item, { used = new Set(), fallbackKind =
     icon: clean(item.icon).slice(0, 8) || "◆",
     color: validColor(item.color) ? clean(item.color).toLowerCase() : DEFAULT_COLOR,
     ...(colorBands ? { colorBands } : {}),
-    description: clean(item.description).slice(0, 360),
+    description: clean(item.description).slice(0, MAX_STAT_DESCRIPTION_CHARS),
     ...(simulationInfluence ? { simulationInfluence } : {}),
     prefix: clean(item.prefix).slice(0, 12),
     suffix: clean(item.suffix ?? item.unit).slice(0, 24),

@@ -27,13 +27,8 @@ import { BUDGET_BALANCE_DEFINITION, PUBLIC_DEBT_DEFINITION } from "./statsDoctri
 
 export const STATS_BACKEND_FIELD = "backend";
 export const STATS_BACKEND_KEYS = Object.freeze(["population", "gdp", "budgetBalance", "publicDebt"]);
-// Existing native backend bounds, shared by provider schemas and strict assessment readers.
-export const STATS_BACKEND_BOUNDS = Object.freeze({
-  population: Object.freeze([1, 2e10]),
-  gdp: Object.freeze([1, 1e18]),
-  budgetBalance: Object.freeze([-100, 100]),
-  publicDebt: Object.freeze([0, 1000]),
-});
+import { STATS_BACKEND_BOUNDS } from "../../server/statsBackendBounds.js";
+export { STATS_BACKEND_BOUNDS };
 
 const number = (value) => {
   if (typeof value !== "number" && (typeof value !== "string" || !value.trim())) return NaN;
