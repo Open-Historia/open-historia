@@ -662,6 +662,7 @@ import {
   dateKey,
   firstSkipIncludesScriptedOrigin,
   scriptedBeatsInSpan,
+  validateScriptedEventBindings,
   worldShareShortfall,
 } from "./worldDirection.js";
 import {
@@ -18211,6 +18212,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
       const scriptedPoliticalInstruction = buildScriptedPoliticalImpactInstruction(scriptedPoliticalRequirements, { world: ledgerWorld });
       const authoredNativeOutcomes = hasNativeScriptedOutcomes(scriptedBeats);
       state.structuralScriptedFallbackBlocked = scriptedPoliticalRequirements.length > 0 || authoredNativeOutcomes;
+      state.scriptedBindingFailure = "";
       const [pacedMin, pacedMax] = segmentCount > 1
         ? segmentEventRange(spanDays, plannedActionShare, { pace: direction?.eventPace, totalDays: safeDays })
         : segmentEventRange(safeDays, plannedActionCount, { pace: direction?.eventPace });
@@ -18410,7 +18412,10 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
         // choice rather than quietly deciding for them.
         ...(context.amend || segmentCount > 1 || state.structuralScriptedFallbackBlocked || context.cannedTurn === false
           ? {}
-          : { fallback: () => fallbackJumpSimulation({ bundle, days: dateStep || 1, mode, targetDate }) }),
+          : { fallback: () => {
+              if (state.scriptedBindingFailure) throw new Error(state.scriptedBindingFailure);
+              return fallbackJumpSimulation({ bundle, days: dateStep || 1, mode, targetDate });
+            } }),
         ...(showEvents ? { onPartialEvents: markStreamedEvents(showEvents, { priorEvents: segmentBundle.events }) } : {}),
         signal,
         // The jump IS the game, and its deadline is runJsonTask's for every task:
@@ -18538,12 +18543,11 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
               receiptPlayerNote("datesClamped"),
             );
           }
-          // The author's scripted events (worldDirection.js): one the answer left
-          // out is written by the engine, in the author's words, and the model is
-          // told so it carries the consequences. An auto jump that stopped short
-          // owes only the beats up to where it stopped. Before the map's tempo:
-          // the events that tell them are marked, and the tempo leaves them be.
-          if (scriptedBeats.length) {
+          // A generated answer must bind eligible scripted beats exactly once.
+          // Do not insert authored prose into an ambiguous AI timeline. A truly
+          // canned turn still gets its separate deterministic scripted fallback.
+          // Auto jumps owe only the eligible beats through their actual stop.
+          if (scriptedBeats.length || normalizeArray(candidate?.events).some(event => normalizeString(event?.scriptedBeat))) {
             const stopKey = mode === "auto" ? dateKey(candidate?.stopDate) : null;
             const candidateDue = stopKey === null ? scriptedBeats : scriptedBeats.filter((beat) => dateKey(beat.date) <= stopKey);
             let due = candidateDue;
@@ -18564,20 +18568,19 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
                 attemptSkippedNativeBeats = [...preSkippedNativeBeats, ...partitioned.skippedBeats];
               } catch (error) { return error.message; }
             }
-            const scripted = ensureScriptedEventsWithImpacts(candidate?.events, due, { language: scriptedLanguage });
-            if (scripted.inserted.length) {
-              candidate.events = scripted.events;
-              // The engine's events come after the answer's and are named by
-              // their place there, before the sort: one named by its place in
-              // date order took the id of the answer's event that stood there,
-              // and every record tied to that event with it.
-              giveSegmentEventIds(candidate.events, segmentIndex);
-              sortTimelineEventsChronologically(candidate);
-              for (const beat of scripted.inserted) {
-                noteReceipt(draft, "adjusted", `${scriptedBeatWrittenNote(beat)} It is history in this world: its consequences are yours to carry forward.`,
-                  receiptPlayerNote("scriptedBeatWritten", { title: beat.title, date: readableReceiptDate(beat.date) }));
-              }
+            const bindingError = validateScriptedEventBindings(candidate?.events, due);
+            if (bindingError) {
+              state.scriptedBindingFailure = bindingError;
+              return bindingError;
             }
+            const scripted = ensureScriptedEventsWithImpacts(candidate?.events, due, { language: scriptedLanguage });
+            // Exact wording can replace a matched event even with zero insertions.
+            candidate.events = scripted.events;
+            if (scripted.inserted.length) {
+              state.scriptedBindingFailure = "Scripted event binding invariant failed: generated answer would require an authored copy.";
+              return state.scriptedBindingFailure;
+            }
+            sortTimelineEventsChronologically(candidate);
             // A beat whose authored impacts give a polity a new leader or
             // government claims that change through the event that tells it: that
             // event must carry the matching Political World ops. Read from the
@@ -18672,7 +18675,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
           }
           return storylineError;
         }, {
-          onAccepted: (draft) => { segmentDraft = draft; },
+          onAccepted: (draft) => { segmentDraft = draft; state.scriptedBindingFailure = ""; },
           onRejected: (complaint) => { segmentComplaints.push(complaint); },
         }),
         variables: folded ? { ...segmentVariables, ...foldedVariables } : segmentVariables,
@@ -18812,6 +18815,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
         const fallbackScripted = ensureScriptedEventsWithImpacts(payload?.events, scriptedCommit.fired);
         if (fallbackScripted.inserted.length) {
           payload.events = fallbackScripted.events;
+          giveSegmentEventIds(payload.events, segmentIndex);
           sortTimelineEventsChronologically(payload);
           for (const beat of fallbackScripted.inserted) {
             noteReceipt(state.receipt, "adjusted", scriptedBeatWrittenNote(beat, { fallback: true }),
@@ -18923,10 +18927,11 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
     // generation: deterministic filler cannot make the missing government,
     // coalition or leader mutation true. Hold even a one-segment jump so Retry
     // can ask the AI again while the campaign date/state remain untouched.
-    if (shouldPreventDeterministicFallback(error)) {
+    if (shouldPreventDeterministicFallback(error) || state.scriptedBindingFailure) {
       holdTurn(HELD_TURN.segment, { context, state });
-      console.warn(`[ai] jump political canonical repair failed (${reason}) — the turn is held, not canned.`);
-      logDebugEvent("warn", "[turn] Political World repair failed; the turn is HELD and nothing was written.", {
+      const failureDomain = state.scriptedBindingFailure ? "Scripted event binding" : "Political World repair";
+      console.warn(`[ai] ${failureDomain} failed (${reason}) — the turn is held, not canned.`);
+      logDebugEvent("warn", `[turn] ${failureDomain} failed; the turn is HELD and nothing was written.`, {
         completedSegments: state.segmentPayloads.length,
         segmentCount,
         segmentIndex,

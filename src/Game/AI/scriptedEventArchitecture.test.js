@@ -38,7 +38,9 @@ test("an event's scriptedBeat is checked on every skip, sent where the scenario 
   const keys = Object.keys(sent.schema.properties.events.items.properties);
   assert.equal(keys.at(-1), "scriptedBeat");
   assert.ok(keys.indexOf("impacts") < keys.indexOf("scriptedBeat") && keys.indexOf("combatants") < keys.indexOf("scriptedBeat") && keys.indexOf("warId") < keys.indexOf("scriptedBeat"));
-  assert.deepEqual(sent.schema.properties.events.items.properties.scriptedBeat, { type: "string", description: "Only on the event that tells a scripted event: that entry's id." });
+  assert.deepEqual(sent.schema.properties.events.items.properties.scriptedBeat, { type: "string", description: "Eligible scripted event ID, once per beat; empty string on other events." });
+  assert.ok(sent.schema.properties.events.items.required.includes("scriptedBeat"));
+  assert.ok(!GAMEPLAY_SCHEMAS.jumpForward.properties.events.items.required.includes("scriptedBeat"), "legacy decoder remains compatible");
   assert.equal(withScriptedBeat(sent), sent, "once is enough");
   assert.equal(withScriptedBeat(getGameplayTool("gameMaster")), getGameplayTool("gameMaster"), "not a skip's tool");
   assert.match(gameplay, /const beatTool = JUMP_TASK_KEYS\.has\(taskKey\) && normalizeArray\(getActiveWorldDirection\(\)\?\.scriptedEvents\)\.length \? withScriptedBeat\(featureTool\) : featureTool;/);

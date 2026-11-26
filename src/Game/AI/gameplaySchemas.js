@@ -1371,7 +1371,7 @@ const leanJumpEventSchema = {
 // period's [Scripted events this period] block gives it (worldDirection.js
 // buildScriptedEventsInstruction). A beat is matched to the event that tells it
 // by this id alone (worldDirection.js beatIsWritten), never by shared words;
-// one that no event names is written by the engine. Optional, and placed after
+// coverage is checked against the eligible plan before application. Optional in the canonical decoder, placed after
 // the load-bearing warId, combatants and impacts. Every skip's answer may carry
 // it (JUMP_FORWARD_SCHEMA); it is SENT only to a game whose scenario has
 // scripted events (withScriptedBeat), since every request pays for a field,
@@ -1379,7 +1379,7 @@ const leanJumpEventSchema = {
 export const SCRIPTED_BEAT_FIELD = "scriptedBeat";
 const SCRIPTED_BEAT_SCHEMA = {
   type: "string",
-  description: "Only on the event that tells a scripted event: that entry's id.",
+  description: "Eligible scripted event ID, once per beat; empty string on other events.",
 };
 const withScriptedBeatProperty = (event) => ({
   ...event,
@@ -3876,7 +3876,10 @@ export const withScriptedBeat = (tool) => {
     ...tool,
     schema: {
       ...tool.schema,
-      properties: { ...tool.schema.properties, events: { ...events, items: withScriptedBeatProperty(events.items) } },
+      properties: { ...tool.schema.properties, events: { ...events, items: {
+        ...withScriptedBeatProperty(events.items),
+        required: [...(events.items.required || []), SCRIPTED_BEAT_FIELD],
+      } } },
     },
   };
 };

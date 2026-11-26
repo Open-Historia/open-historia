@@ -88,9 +88,8 @@ export const worldShareShortfall = (events, floorPercent, { playerNames = [] } =
 // The date is the first thing on the line (a year before AD 1 written with a
 // leading minus, as everywhere in the game); what follows, after any dash or
 // colon, is the beat. A beat is HISTORY in its world: the period that covers
-// its date is asked to write it, and when the answer does not, the engine
-// writes it — an author's beat does not depend on the model's mood, and asking
-// again would be a whole second request.
+// its date must bind its generated event. A deterministic canned turn writes
+// the beat itself; an ambiguous generated timeline is not a canned turn.
 const DATE_AT_START = /^\s*(-?\d{1,4}-\d{2}-\d{2})\s*(?:[—–\-:|]+\s*)?(.*)$/;
 
 // A date as one number that sorts, negative years included, and a count of
@@ -194,6 +193,30 @@ export const beatIsWritten = (beat, events) => {
     return Boolean(id) && asArray(events).some((event) => beatKey(event?.scriptedBeat) === id);
 };
 
+// An AI answer must explicitly account for every eligible beat before any
+// authored fallback or native impacts are added. Absence of an identity is not
+// evidence of absence from the story. This check is intentionally independent
+// of language, wording, date proximity and presentation.
+export const validateScriptedEventBindings = (events, due) => {
+    const expected = new Map();
+    for (const beat of asArray(due)) {
+        const key = beatKey(beat?.id);
+        if (!key || expected.has(key)) return "Invalid or duplicate eligible scripted event ID.";
+        expected.set(key, beat);
+    }
+    const bound = new Set();
+    for (const [index, event] of asArray(events).entries()) {
+        const id = asText(event?.scriptedBeat);
+        if (!id) continue;
+        const key = beatKey(id);
+        if (!expected.has(key)) return "Event " + (index + 1) + " names a scriptedBeat that is not eligible in this period: " + id + ".";
+        if (bound.has(key)) return "More than one event names scriptedBeat " + expected.get(key).id + ". Bind it exactly once.";
+        bound.add(key);
+    }
+    const missing = [...expected].filter(([key]) => !bound.has(key)).map(([, beat]) => beat.id);
+    return missing.length ? "Missing scriptedBeat bindings: " + missing.join(", ") + ". Bind each eligible ID to its one generated event; preserve distinct follow-up events and their impacts. Do not repeat a telling." : "";
+};
+
 // The event the engine writes for a beat the answer left out: the author's own
 // words, on the author's date, marked as the world's and as worth stopping for,
 // and naming the beat it tells as the model's own telling would.
@@ -292,7 +315,7 @@ export const buildScriptedEventsInstruction = (beats, { language = "" } = {}) =>
     });
     return "[Scripted events this period — set by this scenario's author, checked by the engine]\n"
         + "These happen in this period. Write each as its own event, dated as given, with the impacts it implies, and let the rest of the period feel its consequences. "
-        + "Set that event's scriptedBeat to the id in square brackets at the start of the entry's line: that id, and nothing in the event's wording, is how the engine knows the entry was written. "
+        + "Set that event's scriptedBeat to the id in square brackets at the start of the entry's line exactly once. Use an empty string for other events. "
         + "Ordinary entries are instructions: write their final event in your own words. For a branched event, the selected outcome refines the parent event rather than replacing its context. "
         + (hasExact
             ? (inLanguage
@@ -302,7 +325,7 @@ export const buildScriptedEventsInstruction = (beats, { language = "" } = {}) =>
         + (inLanguage
             ? `Write each of them in ${language}, on the date given, keeping the names of its people and places as the entry gives them. `
             : "")
-        + "They are history in this world: nothing you write may contradict or pre-empt them. One that no event of the answer names in scriptedBeat is written by the engine in the author's words, with only the impacts its author attached.\n"
+        + "They are history in this world: nothing you write may contradict or pre-empt them. Missing, repeated or ineligible scriptedBeat bindings are rejected before the turn is applied.\n"
         + rows.join("\n");
 };
 
