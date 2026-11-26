@@ -14,14 +14,15 @@
 // troops are doing like conquor to take territory, station to build a base and stay there" (the owner,
 // 2026-11-15): what a formation does is its mode, and where it goes is an order.
 //
-//   Select, Move            pick formations out; send them to a place, or draw the line they are to form up along
+//   Select, Move            pick formations out; draw the way they are to go, which they go along to its end
 //   Formation               draw a shape (a line, an arc, a wedge, a ring) and the formations picked out, or else
 //                           those nearest it, stand in it (forcesFormation.jsx)
 //   At ease, Station,       the mode of the formations picked out (runtime/forces/state.js MODES). The key of the
 //   Defend, Attack, Conquer mode they are all in is lit. Only conquering takes ground
 //   Take, Fall back,        go through a region and take the whole of it; break off to a place; leave whatever
 //   Release                 order they are under
-//   Call up, Army           more formations raised at home; an army made of those picked out
+//   Call up, Army           new formations raised at home, near a town clicked on the map where one is; an army
+//                           made of those picked out
 //   Aircraft                the plate that sends an air unit to strike (warRoomAircraft.jsx)
 //   Fortify, Fleets, Supply a line drawn to be built; the fleets' plate; the supply lines shaded on the map
 //
@@ -33,7 +34,7 @@ import { setWarRoom } from "../Map/warRoomStore.js";
 import { SAFE_BOTTOM, SAFE_LEFT } from "../../runtime/mobileUi.js";
 import { ADVISOR_SLIDE } from "./advisorSlide.js";
 import { ALARM, BONE, BONE_FAINT, BONE_SOFT, RED, RED_BRIGHT, STEEL, linkStyle, plateStyle, stencilStyle } from "./warRoomLook.js";
-import { AircraftIcon, DeployIcon, FallBackIcon, FleetIcon, FortifyIcon, HoldIcon, Icon, RAIL_WIDTH, ReleaseIcon, RouteIcon, SelectIcon, SupplyIcon } from "./warRoomRail.jsx";
+import { AircraftIcon, FallBackIcon, FleetIcon, FortifyIcon, HoldIcon, Icon, RAIL_WIDTH, ReleaseIcon, RouteIcon, SelectIcon, SupplyIcon } from "./warRoomRail.jsx";
 
 const KEY_SIZE = "3.05rem";
 // A key is as tall as it is wide where the screen has the height for all of them, and lower where it has not:
@@ -52,6 +53,8 @@ const StationIcon = () => <Icon><path d="M4 20v-8l6-4 6 4v8z" /><path d="M8.5 20
 const AttackIcon = () => <Icon><path d="M5 4l12.5 12.5M16 19l3-3M18.2 17.8l2 2" /><path d="M19 4L6.5 16.5M8 19l-3-3M5.8 17.8l-2 2" /></Icon>;
 // Counters standing along an arc, each facing out of it.
 const FormationIcon = () => <Icon><path d="M4 16c2.5-6 13.5-6 16 0" strokeDasharray="2 3" /><circle cx="5.2" cy="13.6" r="1.6" /><circle cx="12" cy="10" r="1.6" /><circle cx="18.8" cy="13.6" r="1.6" /><path d="M12 7.6V4.5M6.4 11.6L5 9.2M17.6 11.6L19 9.2" /></Icon>;
+// A counter and a plus: a formation more.
+const CallUpIcon = () => <Icon><path d="M3.5 8.5h10v8h-10z" /><path d="M3.5 8.5l10 8M13.5 8.5l-10 8" /><path d="M18.5 9v7M15 12.5h7" /></Icon>;
 // Chevrons of rank.
 const ArmyIcon = () => <Icon><path d="M5 9l7-4 7 4" /><path d="M5 14l7-4 7 4" /><path d="M5 19l7-4 7 4" /></Icon>;
 
@@ -118,7 +121,7 @@ const plateBeside = (isMobile) => ({
 //   onTool(tool) a tool taken up, or put down
 //   mode         the mode the formations picked out are all in ("" where they are in several); onMode(mode), they are put in one
 //   onRelease    the formations picked out leave their order; onClear, nothing is picked out any more
-//   plate        the plate out beside the rail: "callup", "army", "" (the panel's)
+//   plate        the plate out beside the rail: "army", "" (the panel's). Call up's stands while its tool is in hand
 //   onPlate(name)   that plate put out, or away
 //   canFortify   fortified lines are part of this scenario's wars, so one may be drawn
 //   drafted      a line has been drawn and waits for its level (warRoomFortify.jsx)
@@ -212,7 +215,7 @@ const ForcesRail = ({ shown, top, isMobile, tool, picked, locked, turnRunning, n
           }}
         >{picked.length}</div>
         <RailKey label="Select" title="Select formations: drag a box round them on the map" on={tool === "select"} disabled={locked} onClick={() => onTool("select")}><SelectIcon /></RailKey>
-        <RailKey label="Move" title="Move: click the place the formations picked out are to go to, or draw the line they are to form up along" on={tool === "move"} disabled={locked || none} onClick={() => onTool("move")}><RouteIcon /></RailKey>
+        <RailKey label="Move" title="Move: draw the way the formations picked out are to go, and they go along it to its end" on={tool === "move"} disabled={locked || none} onClick={() => onTool("move")}><RouteIcon /></RailKey>
         <RailKey label="Formation" title="Formation: draw a line or a ring on the map, and the formations picked out, or else those nearest it, form up in it" on={tool === "formation" || formed} disabled={locked} onClick={() => onTool("formation")}><FormationIcon /></RailKey>
         <Rule />
         {/* What they do, wherever they are: the key of the mode they are all in is lit. */}
@@ -227,7 +230,7 @@ const ForcesRail = ({ shown, top, isMobile, tool, picked, locked, turnRunning, n
         <RailKey label="Release" title="Release: these formations leave the order they are under" disabled={locked || none} onClick={onRelease}><ReleaseIcon /></RailKey>
         <Rule />
         {/* What an army is made of: more formations raised at home, and those picked out put under one general. */}
-        <RailKey label="Call up" title="Call up: raise more formations in your own towns" on={plate === "callup"} disabled={locked} onClick={() => onPlate("callup")}><DeployIcon /></RailKey>
+        <RailKey label="Call up" title="Call up: raise new formations from your country's men, in your own towns" on={tool === "callup"} disabled={locked} onClick={() => onTool("callup")}><CallUpIcon /></RailKey>
         <RailKey label="Army" title="Army: put the formations picked out under one general" on={plate === "army"} disabled={locked || none} onClick={() => onPlate("army")}><ArmyIcon /></RailKey>
         {/* Deploy Aircraft: an air unit sent to strike a structure or a city when time next passes. */}
         {aircraft && <RailKey label="Aircraft" title="Deploy Aircraft: send an air unit to strike a structure or a city" on={aircraftOut || tool === "aircraft"} disabled={wings === 0} onClick={onAircraft}><AircraftIcon /></RailKey>}
@@ -289,10 +292,11 @@ const ForcesRail = ({ shown, top, isMobile, tool, picked, locked, turnRunning, n
         >
           {turnRunning && <>A turn is being resolved. Orders are taken once it has landed.</>}
           {!turnRunning && tool === "select" && <>Drag a box round your formations on the map. Hold Shift to add to those picked.{picked.length > 0 && <> {picked.length} picked out.</>}</>}
-          {!turnRunning && tool === "move" && <>Click the place the {picked.length} picked out are to go to, or draw the line they are to form up along.</>}
+          {!turnRunning && tool === "move" && <>Draw the way the {picked.length} picked out are to go: drag it by hand, or click its points and click the last one again. They go along it to its end.</>}
           {!turnRunning && tool === "take" && <>Click the region the {picked.length} picked out are to take the whole of. Drag to move the map.</>}
           {!turnRunning && tool === "fallback" && <>Click the place the {picked.length} picked out are to fall back to. Drag to move the map.</>}
           {!turnRunning && tool === "formation" && <>Draw the formation by hand, or click its corners and click the last one again. End it where it began for a ring.</>}
+          {!turnRunning && tool === "callup" && <>Click one of your towns for the new formations to form up nearest it.</>}
           {!turnRunning && tool === "fortify" && <>Draw the fortified line on the map. You choose how strong it is to be once it is drawn.</>}
           {!turnRunning && tool === "aircraft" && <>Click what the air unit is to strike. Its bombs fall inside the ring. Drag to move the map.</>}
           {!turnRunning && tool === "fleet" && station === "patrol" && <>Click the place at sea the fleet is to patrol. Drag to move the map.</>}

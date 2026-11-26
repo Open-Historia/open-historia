@@ -107,7 +107,8 @@ export const baseFeatures = (forces, { colorOf = () => "rgb(120, 120, 120)", pla
 };
 
 // What the player has ordered, drawn: a line from the middle of the formations under an order to where it sends
-// them, and a mark there. Where the order names a line to form up along, that line too.
+// them, and a mark there; where they are sent along a way drawn, the line goes by each place on it in turn. Where
+// the order names a line to form up along, that line too.
 //   placeOf   (regionId) => [lng, lat] of a place inside a region, or null (the map: runtime/forces/atlas.js)
 export const orderFeatures = (forces, { player = "", placeOf = () => null } = {}) => {
   const own = nameKey(player);
@@ -135,11 +136,18 @@ export const orderFeatures = (forces, { player = "", placeOf = () => null } = {}
     const to = path ? path[Math.floor(path.length / 2)] : Array.isArray(order.to) ? order.to : placeOf(list(order.regions)[0] ?? "");
     if (!to) continue;
     const start = [from.lng / from.count, from.lat / from.count];
-    let end = to[0];
-    while (end - start[0] > 180) end -= 360;
-    while (end - start[0] < -180) end += 360;
+    // (Each place the short way round from the one before it.)
+    const near = (place, before) => {
+      let lng = place[0];
+      while (lng - before > 180) lng -= 360;
+      while (lng - before < -180) lng += 360;
+      return [lng, place[1]];
+    };
+    const way = [start];
+    for (const place of path ? [] : list(order.via)) way.push(near(place, way[way.length - 1][0]));
+    const [end] = near(to, way[way.length - 1][0]);
     const properties = { id: order.id, kind: order.kind, colour, count: from.count };
-    features.push({ type: "Feature", properties, geometry: { type: "LineString", coordinates: [start, [end, to[1]]] } });
+    features.push({ type: "Feature", properties, geometry: { type: "LineString", coordinates: [...way, [end, to[1]]] } });
     if (path) {
       // The line itself, drawn whole: in the copy of the world its middle is drawn in.
       const shift = end - to[0];

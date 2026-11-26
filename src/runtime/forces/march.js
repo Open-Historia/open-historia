@@ -25,6 +25,11 @@
 //
 // One falling back or withdrawing is not held by contact: it is leaving.
 //
+// Sent along a way drawn on the map (tasks.js wayAhead), it goes to each place
+// on it in turn and on to the next as far as its day takes it, and each place
+// it gets to is counted in its order (`passed`), so that the next day, and the
+// next turn, it goes on from there.
+//
 // Every formation goes by itself ("make sure all troops move independantly
 // and dynamically", the owner, 2026-11-15): each day it makes its own pace, a
 // little more or less than its kind's (STRIDE), and on the first day of an
@@ -267,8 +272,15 @@ const marchOne = (run, troop) => {
   troop.forced = task.forced;
   const afloat = troop.region < 0;
   // At sea with nowhere to go, it makes for the nearest harbour of its own side's.
-  const goal = task.goal ?? (afloat ? homePort(run, troop) : null);
+  let goal = task.goal ?? (afloat ? homePort(run, troop) : null);
   if (!goal) return;
+  // Along a way of several places: each one got to is passed, and the next made for.
+  const onward = Array.isArray(task.then) ? [...task.then] : [];
+  const passOn = () => {
+    if (task.passing) task.passing[troop.id] = (task.passing[troop.id] ?? 0) + 1;
+    goal = onward.shift();
+  };
+  while (!afloat && onward.length > 0 && kmBetween(troop.lng, troop.lat, goal[0], goal[1], measure) <= ARRIVED_KM) passOn();
   if (!afloat && kmBetween(troop.lng, troop.lat, goal[0], goal[1], measure) <= ARRIVED_KM) {
     troop.route = null;
     return;
@@ -290,7 +302,18 @@ const marchOne = (run, troop) => {
   // (On an order's first day it sets off when it is ready: tasks.js.)
   let share = troop.wait > 0 && troop.wait < 1 ? 1 - troop.wait : 1;
   troop.wall = null;
-  while (share > 1e-6 && troop.leg + 1 < route.points.length) {
+  while (share > 1e-6) {
+    if (troop.leg + 1 >= route.points.length) {
+      // Got to the place it made for: on along the way, where there is more of it.
+      if (onward.length === 0) break;
+      passOn();
+      route = planRoute(run, troop, goal);
+      if (!route) {
+        troop.stuck = "there is no way to where it was sent, overland or by sea";
+        break;
+      }
+      continue;
+    }
     const region = route.regions[troop.leg];
     const end = route.points[troop.leg + 1];
     const left = kmBetween(troop.lng, troop.lat, end[0], end[1], measure);
@@ -357,7 +380,7 @@ const marchOne = (run, troop) => {
       }
     }
   }
-  if (troop.leg + 1 >= route.points.length) troop.route = null;
+  if (!route || troop.leg + 1 >= route.points.length) troop.route = null;
 };
 
 // The day's marching, every formation in the order of the list.

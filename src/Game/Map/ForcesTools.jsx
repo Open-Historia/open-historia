@@ -6,26 +6,31 @@
 //   - with the Select tool, a box dragged over the player's formations picks
 //     them out (Shift adds to what is picked; a click picks the one under it,
 //     or lets it go);
-//   - with a tool that gives an order (Move, Take, Fall back: warRoomStore.js
-//     FORCES_TOOLS), a click names the place the formations picked out are
-//     sent to. With Move a drag draws a line, from where it is pressed to
-//     where it is let go, and that is the line they are to form up along
-//     ("you should need to manually deploy them there", the owner, 2026-11-14:
-//     this is how a front is put together by hand). With the others a drag
-//     moves the map and names nothing;
-//   - with the Formation tool, the shape troops are to stand in is drawn: a
-//     drag draws it by hand, and clicks put its corners down one by one (a
-//     click on the last corner again, or Enter, ends it; Backspace takes the
-//     last corner back). Ended where it began, it is a ring. Once it is drawn
-//     it waits on the map, with where each formation would stand in it and the
-//     way each would go there, until it is ordered or let go (the room's
-//     `formation`: GameUI/forcesFormation.jsx).
+//   - with Move, the way the formations picked out are to go is drawn ("allow
+//     you to draw a path for your troops to travel", the owner, 2026-11-26): a
+//     drag draws it by hand, and clicks put its points down one by one (a
+//     click on the last point again, or Enter, ends it; Backspace takes the
+//     last point back). They go along it, in turn, to its end. One point put
+//     down and ended is a place to go to;
+//   - with Take and Fall back, a click names the place; a drag moves the map
+//     and names nothing;
+//   - with the Formation tool, the shape troops are to stand in is drawn, as a
+//     way is drawn with Move. Ended where it began, it is a ring. Once it is
+//     drawn it waits on the map, with where each formation would stand in it
+//     and the way each would go there, until it is ordered or let go (the
+//     room's `formation`: GameUI/forcesFormation.jsx);
+//   - with Call up, a click names the town of the player's that the formations
+//     called up are to form up nearest (the room's `callup`, ringed on the
+//     map). The tool stays in hand while the call-up's plate is out.
 //
 // While a tool is in hand a sheet lies over the map and takes the pointer, so
 // the map does not pan under a box being dragged and a region is not opened by
 // the click that names a place; the wheel and a right-button drag still work
 // the map, as off the sheet. With no tool in hand there is no sheet and the map
 // is the map.
+//
+// What is drawn is kept as places on the map, never as px of the screen, and
+// drawn where those places are on the screen as the map is now (mapScreen.js).
 //
 // Nothing is written here. A place that has been named is reported
 // (warRoomStore.js reportWarRoomWay) and the panel does the rest.
@@ -37,6 +42,7 @@ import { useActiveGameCountry } from "../../runtime/library.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { nameKey } from "../../runtime/forces/parties.js";
 import { passToMap } from "./mapGestures.js";
+import { nearLng, useMapScreen } from "./mapScreen.js";
 import { FORCES_TOOLS, getWarRoom, reportWarRoomWay, setWarRoom, takeTool, useWarRoom } from "./warRoomStore.js";
 
 const NONE = Object.freeze([]);
@@ -45,20 +51,13 @@ const ACCENT = "#2bc1f3";
 const CLICK_PX = 5;
 // A click picks the formation this near it.
 const PICK_PX = 16;
-// A point of a shape drawn by hand is kept when the pointer has gone this far from the last; a shape shorter than
-// this is no shape; and a click this near a corner put down already is a click on that corner.
+// A point of a way drawn by hand is kept when the pointer has gone this far from the last; a shape shorter than
+// this is no shape; and a click this near a point put down already is a click on that point.
 const WAY_STEP_PX = 6;
 const WAY_LEAST_PX = 28;
 const CORNER_PX = 14;
 const selectFormations = (world) => (Array.isArray(world?.forces?.formations) ? world.forces.formations : NONE);
 
-// The longitude of a place as the screen has it: the copy of it nearest the middle of the map.
-const nearLng = (lng, middle) => {
-  let value = lng;
-  while (value - middle > 180) value -= 360;
-  while (value - middle < -180) value += 360;
-  return value;
-};
 const homeLng = (lng) => ((((lng + 180) % 360) + 360) % 360) - 180;
 
 const ForcesTools = () => {
@@ -78,26 +77,19 @@ const ForcesTools = () => {
   useEffect(() => {
     ownRef.current = own;
   }, [own]);
-  // The box being dragged, and the line being drawn with Move: { from, to }, each a place [lng, lat]. What is drawn is
-  // kept as places on the map, never as px of the screen, so that the map zoomed or moved while it is drawn leaves it
-  // where it was put down.
+  // The box being dragged: { from, to }, each a place [lng, lat].
   const [box, setBox] = useState(null);
-  const [line, setLine] = useState(null);
-  // The shape being drawn with the Formation tool: its points as [lng, lat] (corners put down, or drawn by hand),
-  // and where the pointer is, for the stretch from the last corner to it.
+  // The way being drawn with Move, or the shape with the Formation tool: its points as [lng, lat] (put down one by
+  // one, or drawn by hand), and where the pointer is, for the stretch from the last point to it.
   const [shape, setShape] = useState(null);
   const sheetRef = useRef(null);
   // A formation drawn and waiting to be ordered, as the room has worked it out.
   const waiting = useWarRoom((state) => (state.open && state.forces ? state.formation : null));
-  // The map moved: what is drawn over it in px is drawn again where it now is.
-  const [, setMoved] = useState(0);
-  const following = Boolean(shape) || Boolean(waiting) || Boolean(box) || Boolean(line);
-  useEffect(() => {
-    if (!map || !following) return undefined;
-    const again = () => setMoved((count) => (count + 1) % 1000000);
-    map.on("move", again);
-    return () => map.off("move", again);
-  }, [map, following]);
+  // The town a call-up is to form up nearest, while Call up is in hand.
+  const callup = useWarRoom((state) => (state.open && state.forces && state.tool === "callup" ? state.callup : null));
+  // Where places are on the screen as the map is now: drawn again as the map moves while anything is drawn on it.
+  const following = Boolean(shape) || Boolean(waiting) || Boolean(box) || Boolean(callup);
+  const screen = useMapScreen(map, following);
 
   const mine = open && (tool === "select" || FORCES_TOOLS.includes(tool));
 
@@ -107,7 +99,6 @@ const ForcesTools = () => {
     const onKey = (event) => {
       if (event.key !== "Escape") return;
       setBox(null);
-      setLine(null);
       setShape(null);
       takeTool("pan");
     };
@@ -120,10 +111,9 @@ const ForcesTools = () => {
     const sheet = sheetRef.current;
     if (!mine || !sheet || !map) return undefined;
     const placing = tool !== "select";
-    // (Move draws: a drag is the line to form up along.)
-    const lining = tool === "move";
-    // (Formation draws a shape: by hand, or corner by corner.)
-    const shaping = tool === "formation";
+    // (Move draws the way to go, and Formation the shape to stand in: by hand, or point by point.)
+    const routing = tool === "move";
+    const shaping = tool === "formation" || routing;
     let held = null;
     let corners = [];
     const at = (event) => {
@@ -140,26 +130,34 @@ const ForcesTools = () => {
       return [shown.x, shown.y];
     };
     const near = (place, [x, y], px) => {
-      const shown = map.project(place);
-      return (shown.x - x) * (shown.x - x) + (shown.y - y) * (shown.y - y) <= px * px;
+      const [sx, sy] = screenOf(place);
+      return (sx - x) * (sx - x) + (sy - y) * (sy - y) <= px * px;
     };
-    // A shape drawn: reported, unless it is too short to be one. Drawn by hand, it is a ring where it ends where it began.
+    // A way or a shape drawn: reported. A shape too short to be one is none; a way too short to be one is the place
+    // it ends at. Drawn by hand, a shape is a ring where it ends where it began.
     const finish = (points, closed = null) => {
       setShape(null);
       corners = [];
-      const shown = points.map((place) => map.project(place));
+      const shown = points.map(screenOf);
       let length = 0;
-      for (let index = 1; index < shown.length; index += 1) length += Math.hypot(shown[index].x - shown[index - 1].x, shown[index].y - shown[index - 1].y);
+      for (let index = 1; index < shown.length; index += 1) length += Math.hypot(shown[index][0] - shown[index - 1][0], shown[index][1] - shown[index - 1][1]);
+      const home = ([lng, lat]) => [homeLng(lng), lat];
+      if (routing) {
+        if (points.length === 0) return;
+        takeTool("pan");
+        reportWarRoomWay("move", points.length >= 2 && length >= WAY_LEAST_PX ? points.map(home) : [home(points[points.length - 1])], {});
+        return;
+      }
       if (points.length < 2 || length < WAY_LEAST_PX) return;
       const last = shown[shown.length - 1];
-      const round = closed ?? (points.length >= 4 && near(points[0], [last.x, last.y], CORNER_PX));
+      const round = closed ?? (points.length >= 4 && near(points[0], last, CORNER_PX));
       takeTool("pan");
       reportWarRoomWay("formation", points.map(([lng, lat]) => [homeLng(lng), lat]), { closed: round });
     };
     const onShapeKey = (event) => {
       const target = event.target;
       if (target instanceof HTMLElement && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
-      if (event.key === "Enter" && corners.length >= 2) {
+      if (event.key === "Enter" && corners.length >= (routing ? 1 : 2)) {
         event.preventDefault();
         finish(corners, false);
       } else if (event.key === "Backspace" && corners.length > 0) {
@@ -192,7 +190,7 @@ const ForcesTools = () => {
       if (!placing) setBox({ from: place, to: place });
     };
     const move = (event) => {
-      // (With corners put down, the stretch from the last of them follows the pointer.)
+      // (With points put down, the stretch from the last of them follows the pointer.)
       if (shaping && !held && corners.length > 0) setShape({ points: corners, pointer: placeAt(at(event)), corners: corners.length });
       if (!held || event.pointerId !== held.id) return;
       const point = at(event);
@@ -204,11 +202,6 @@ const ForcesTools = () => {
         if ((point[0] - last[0]) * (point[0] - last[0]) + (point[1] - last[1]) * (point[1] - last[1]) < WAY_STEP_PX * WAY_STEP_PX) return;
         held.way.push(placeAt(point));
         setShape({ points: [...corners, ...held.way], pointer: null, corners: corners.length });
-        return;
-      }
-      if (lining) {
-        held.last = point;
-        if (held.moved >= CLICK_PX) setLine({ from: held.from, to: placeAt(point) });
         return;
       }
       if (placing) {
@@ -227,20 +220,19 @@ const ForcesTools = () => {
       const done = held;
       held = null;
       setBox(null);
-      setLine(null);
       const point = at(event);
       if (shaping) {
-        // Drawn by hand: the shape is done. A click: a corner, or the end of it.
+        // Drawn by hand: it is done. A click: a point, or the end of it.
         if (done.moved >= CLICK_PX) {
           finish([...corners, ...done.way]);
           return;
         }
-        if (corners.length >= 3 && near(corners[0], point, CORNER_PX)) {
+        if (!routing && corners.length >= 3 && near(corners[0], point, CORNER_PX)) {
           finish([...corners, corners[0]], true);
           return;
         }
         if (corners.length >= 1 && near(corners[corners.length - 1], point, CORNER_PX)) {
-          if (corners.length >= 2) finish(corners, false);
+          if (corners.length >= (routing ? 1 : 2)) finish(corners, false);
           return;
         }
         corners = [...corners, placeAt(point)];
@@ -248,14 +240,12 @@ const ForcesTools = () => {
         return;
       }
       if (placing) {
-        const dragged = done.moved >= CLICK_PX;
-        if (dragged && !lining) return;
+        if (done.moved >= CLICK_PX) return;
         const place = map.unproject(point);
         const named = tool;
-        takeTool("pan");
-        // A click names one place; a line drawn with Move, its two ends.
-        const from = dragged ? done.from : null;
-        reportWarRoomWay(named, from ? [[homeLng(from[0]), from[1]], [homeLng(place.lng), place.lat]] : [[homeLng(place.lng), place.lat]], {});
+        // (Call up stays in hand while its plate is out: the town named is only where they are to form up.)
+        if (named !== "callup") takeTool("pan");
+        reportWarRoomWay(named, [[homeLng(place.lng), place.lat]], {});
         return;
       }
       // (Read from the store now: the handlers are attached once a tool.)
@@ -281,7 +271,6 @@ const ForcesTools = () => {
       if (!held || event.pointerId !== held.id) return;
       held = null;
       setBox(null);
-      setLine(null);
       if (shaping) setShape(corners.length > 0 ? { points: corners, pointer: null, corners: corners.length } : null);
     };
     // The wheel, and a right-button press, are handed to the map under the sheet (mapGestures.js passToMap).
@@ -315,31 +304,34 @@ const ForcesTools = () => {
       sheet.removeEventListener("contextmenu", menu);
       // A tool put down in the middle of a drag leaves nothing half drawn.
       setBox(null);
-      setLine(null);
       setShape(null);
     };
   }, [mine, map, tool]);
 
   const container = map?.getContainer?.() ?? null;
-  if (!container) return null;
-  // Where a place is on the screen: the copy of it nearest the middle of the map.
-  const middle = map.getCenter().lng;
-  const shownAt = (place) => {
-    const point = map.project([nearLng(place[0], middle), place[1]]);
-    return [point.x, point.y];
-  };
+  if (!container || !screen) return null;
+  // Where a place is on the screen as the map is now.
+  const shownAt = screen;
   const pointsOf = (places) => places.map((place) => shownAt(place).join(",")).join(" ");
-  // The box and the Move line, from the places they were put down at to where those are on the screen now.
-  const spanOf = (span) => {
-    if (!span) return null;
-    const [x0, y0] = shownAt(span.from);
-    const [x1, y1] = shownAt(span.to);
+  // The box, from the places it was put down at to where those are on the screen now.
+  const boxShown = box ? (() => {
+    const [x0, y0] = shownAt(box.from);
+    const [x1, y1] = shownAt(box.to);
     return { x0, y0, x1, y1 };
+  })() : null;
+  // The way or the shape being drawn: what is down of it, and the stretch from its last point to the pointer.
+  const drawingTool = mine && (tool === "formation" || tool === "move");
+  const drawing = drawingTool && shape && shape.points.length > 0 ? [...shape.points, ...(shape.pointer ? [shape.pointer] : [])] : null;
+  // A way to go ends in a head that points along its last stretch.
+  const headOf = (points) => {
+    if (points.length < 2) return null;
+    const [x1, y1] = shownAt(points[points.length - 1]);
+    const [x0, y0] = shownAt(points[points.length - 2]);
+    const length = Math.hypot(x1 - x0, y1 - y0);
+    if (!(length > 0)) return null;
+    const [ux, uy] = [(x1 - x0) / length, (y1 - y0) / length];
+    return `${x1 - ux * 12 + uy * 7},${y1 - uy * 12 - ux * 7} ${x1},${y1} ${x1 - ux * 12 - uy * 7},${y1 - uy * 12 + ux * 7}`;
   };
-  const boxShown = spanOf(box);
-  const lineShown = spanOf(line);
-  // The shape being drawn: what is down of it, and the stretch from its last corner to the pointer.
-  const drawing = mine && tool === "formation" && shape && shape.points.length > 0 ? [...shape.points, ...(shape.pointer ? [shape.pointer] : [])] : null;
   // The way a formation faces from its place, as a short stroke on the screen: a point a little way off that way, projected.
   const tickOf = (place, facing) => {
     const [x, y] = shownAt(place);
@@ -375,6 +367,8 @@ const ForcesTools = () => {
     </svg>
   );
   if (!mine) return preview ? createPortal(preview, container) : null;
+  const town = callup && Array.isArray(callup.at) ? shownAt(callup.at) : null;
+  const head = drawing && tool === "move" ? headOf(drawing) : null;
   return createPortal(
     <>
     {preview}
@@ -397,23 +391,22 @@ const ForcesTools = () => {
             strokeDasharray="6 4"
           />
         )}
-        {lineShown && (
-          <g data-oh-forces-line="">
-            <line x1={lineShown.x0} y1={lineShown.y0} x2={lineShown.x1} y2={lineShown.y1} stroke="rgba(0, 0, 0, 0.55)" strokeWidth="6" strokeLinecap="round" />
-            <line x1={lineShown.x0} y1={lineShown.y0} x2={lineShown.x1} y2={lineShown.y1} stroke={ACCENT} strokeWidth="2.5" strokeLinecap="round" />
-            <circle cx={lineShown.x0} cy={lineShown.y0} r="4" fill={ACCENT} stroke="rgba(0, 0, 0, 0.55)" strokeWidth="1.5" />
-            <circle cx={lineShown.x1} cy={lineShown.y1} r="4" fill={ACCENT} stroke="rgba(0, 0, 0, 0.55)" strokeWidth="1.5" />
-          </g>
-        )}
         {drawing && (
-          <g data-oh-forces-shape="">
+          <g data-oh-forces-shape={tool}>
             {drawing.length > 1 && <polyline points={pointsOf(drawing)} fill="none" stroke="rgba(5, 8, 13, 0.85)" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" />}
-            {drawing.length > 1 && <polyline points={pointsOf(drawing)} fill="none" stroke={ACCENT} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />}
-            {/* The corners put down: the first, larger, is where a ring is closed. */}
+            {drawing.length > 1 && <polyline points={pointsOf(drawing)} fill="none" stroke={ACCENT} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" strokeDasharray={tool === "move" ? "9 5" : undefined} />}
+            {head && <polyline points={head} fill="none" stroke={ACCENT} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />}
+            {/* The points put down: the first, larger, is where a ring is closed, or where the way begins. */}
             {shape.points.slice(0, shape.corners).map((place, index) => {
               const [x, y] = shownAt(place);
               return <circle key={index} cx={x} cy={y} r={index === 0 ? 5.5 : 4} fill={index === 0 ? ACCENT : "rgba(5, 8, 13, 0.85)"} stroke={index === 0 ? "rgba(5, 8, 13, 0.85)" : ACCENT} strokeWidth="1.8" />;
             })}
+          </g>
+        )}
+        {town && (
+          <g data-oh-forces-callup="">
+            <circle cx={town[0]} cy={town[1]} r="13" fill="rgba(43, 193, 243, 0.16)" stroke={ACCENT} strokeWidth="2" />
+            <path d={`M${town[0] - 5} ${town[1]}H${town[0] + 5}M${town[0]} ${town[1] - 5}V${town[1] + 5}`} stroke={ACCENT} strokeWidth="2.2" strokeLinecap="round" />
           </g>
         )}
       </svg>

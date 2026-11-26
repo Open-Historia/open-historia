@@ -114,3 +114,49 @@ test("an advance has no more lanes than its ground takes: the rest follow behind
   assert.ok(back > -0.05, `nobody was marched back to be behind another (${back.toFixed(3)})`);
   assert.ok(closest(run, of(run, "Aland")) > 0.3 * gap, `they end spread out, not in a heap (${closest(run, of(run, "Aland")).toFixed(1)} km)`);
 });
+
+test("formations sent along a way drawn go to each place on it in turn, each by itself, and on to its end, across turns", () => {
+  // "why does the move tool say form a line instead of allow you to draw a path for your troops to travel??" (the
+  // owner, 2026-11-26). A way round three sides of a square: straight to its end would be along the top row. (Before
+  // the railway, so that a day's march is shorter than a side.)
+  const era = 1;
+  const kit = worldOf({ layout: ["AAAA", "AAAA", "AAAA", "AAAA"], legend, step: 0.5, era });
+  const troops = [0.1, -0.1].map((north) => kit.stand("Aland", 0, 0, { north }));
+  const via = [kit.place(3, 0), kit.place(3, 3)];
+  const to = kit.place(0, 3);
+  const order = kit.order({ owner: "Aland", kind: "move", units: troops.map((troop) => troop.id), to, via });
+  // Where each of them has been, day by day: a first turn of days, saved, and the next turn from what was saved.
+  const tracks = new Map(troops.map((troop) => [troop.id, []]));
+  const fight = (days) => {
+    const run = kit.begin();
+    for (let day = 0; day < days; day += 1) {
+      run.step();
+      for (const troop of run.troops) tracks.get(troop.id)?.push([troop.lng, troop.lat]);
+    }
+    return run.result();
+  };
+  const first = fight(10);
+  const midway = first.forces.orders.find((entry) => entry.id === order.id);
+  assert.ok(Object.values(midway.passed ?? {}).some((count) => count > 0), "how far along it they have got is kept with the order");
+  kit.forces = first.forces;
+  const second = fight(40);
+  const ended = second.forces.orders.find((entry) => entry.id === order.id);
+  assert.equal(ended.state, "done");
+  assert.deepEqual(ended.passed, Object.fromEntries(troops.map((troop) => [troop.id, 2])), "every place on it got to");
+  const km = (one, other) => kmBetween(one[0], one[1], other[0], other[1]);
+  for (const troop of troops) {
+    const track = tracks.get(troop.id);
+    // The day each was nearest each place on the way, and the end: in turn.
+    const nearest = [...via, to].map((place) => track.reduce((best, at, day) => (km(at, place) < km(track[best], place) ? day : best), 0));
+    assert.ok(nearest[0] < nearest[1] && nearest[1] < nearest[2], `${troop.id} went by the places in turn (${nearest})`);
+    // (How near its way came to a place, taken as straight from one day's end to the next: a day that turned a
+    // corner is cut across it.)
+    const nearAs = (place) => Math.min(...track.slice(1).map((at, day) => Math.min(...[...Array(21).keys()].map((step) => km([track[day][0] + ((at[0] - track[day][0]) * step) / 20, track[day][1] + ((at[1] - track[day][1]) * step) / 20], place)))));
+    assert.ok(via.every((place) => nearAs(place) < 2 * TAKE_KM[era]), `and by each, near it (${via.map((place) => nearAs(place).toFixed(1))} km)`);
+    assert.ok(km(track[track.length - 1], to) < 2 * TAKE_KM[era], "and ended at its end");
+    // Never along the top row, as it would have gone straight there.
+    assert.ok(track.every((at) => km(at, kit.place(0, 1)) > 20 && km(at, kit.place(0, 2)) > 20), "it kept to the way drawn");
+  }
+  const [one, other] = troops.map((troop) => tracks.get(troop.id));
+  assert.ok(one.some((at, day) => km(at, other[day]) > 0.5), "each by itself, not in step");
+});

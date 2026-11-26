@@ -28,6 +28,8 @@
 //
 // And beside the rail, a formation drawn with the Formation key, waiting to be
 // ordered (forcesFormation.jsx): who stands in it, how many, and how far they go.
+// And while the Call up key is in hand, its plate (forcesPlates.jsx): how many
+// new formations, and the town clicked on the map they form up nearest.
 //
 // Everything it changes goes through runtime/forcesWrites.js as an op
 // (runtime/forces/ops.js). Nothing moves when an order is given: the engine
@@ -44,7 +46,7 @@ import { airReachOf, airUnitsOf, strikableStructures } from "../../runtime/front
 import { MEN_PER_FORMATION } from "../../runtime/forces/constants.js";
 import { kmBetween } from "../../runtime/forces/globe.js";
 import { formationOrder, formationReach, formationWay, planFormation } from "../../runtime/forces/formationShape.js";
-import { armySizeOf } from "../../runtime/forces/muster.js";
+import { armySizeOf, stationsOf } from "../../runtime/forces/muster.js";
 import { reserveLeft } from "../../runtime/forces/ops.js";
 import { nameKey, relationsOf } from "../../runtime/forces/parties.js";
 import { bodyReport, readGround, warStanding } from "../../runtime/forces/report.js";
@@ -63,7 +65,7 @@ import { ArmyPlate, CallUpPlate } from "./forcesPlates.jsx";
 import { FormationPlate } from "./forcesFormation.jsx";
 import { ForcesGeneralPanel } from "./forcesGeneral.jsx";
 import { ForcesRail } from "./forcesRail.jsx";
-import { armiesOf, kindCounts, modeCounts, ordersOf, ownFormations, placeNamer, unlaidCount } from "./forcesRoomData.js";
+import { armiesOf, callUpTownNear, kindCounts, modeCounts, ordersOf, ownFormations, placeNamer, unlaidCount } from "./forcesRoomData.js";
 import { AircraftList, AircraftPlate } from "./warRoomAircraft.jsx";
 import { FleetsList, FleetsPlate } from "./warRoomFleets.jsx";
 import { FortifyPlate, LinesList } from "./warRoomFortify.jsx";
@@ -121,7 +123,7 @@ const OrderWords = ({ order, names }) => {
   const those = regions.length > 0
     ? <><Name>{regions.slice(0, 3).join(", ")}</Name>{regions.length > 3 && <> and {regions.length - 3} more</>}</>
     : <>the ground marked</>;
-  if (order.kind === "move") return line ? <>Form a line near {there}</> : <>Move to {there}</>;
+  if (order.kind === "move") return line ? <>Form a line near {there}</> : Array.isArray(order.via) && order.via.length > 0 ? <>Move to {there} by the way drawn</> : <>Move to {there}</>;
   if (order.kind === "withdraw") return <>Fall back to {there}</>;
   if (order.kind === "take") return <>Take {those}</>;
   if (order.kind === "attack") {
@@ -162,6 +164,8 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
   const tool = useWarRoom((state) => state.tool);
   const picked = useWarRoom((state) => state.picked);
   const draft = useWarRoom((state) => state.draft);
+  // The town of the player's a call-up is to form up nearest (Map/ForcesTools.jsx rings it), or null.
+  const callupTown = useWarRoom((state) => state.callup);
   const level = useWarRoom((state) => state.level);
   const fleetsOut = useWarRoom((state) => state.fleets);
   const pickedFleet = useWarRoom((state) => state.fleet);
@@ -363,9 +367,9 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
   const giveOrder = useCallback(async (order, { asked = false } = {}) => {
     const units = Array.isArray(order.units) ? order.units : pickedRef.current;
     if (units.length === 0) return;
-    // (Every place the order names: the one place, or each end of a line to form up along, and each formation's own
-    // place in a formation drawn.)
-    const places = Array.isArray(order.to) ? [order.to] : Array.isArray(order.path) ? [...order.path, ...Object.values(order.slots ?? {})] : [];
+    // (Every place the order names: the one place and each place on the way there, or each end of a line to form up
+    // along, and each formation's own place in a formation drawn.)
+    const places = Array.isArray(order.to) ? [...(order.via ?? []), order.to] : Array.isArray(order.path) ? [...order.path, ...Object.values(order.slots ?? {})] : [];
     if (!asked && places.length > 0 && ground && player) {
       const relations = relationsOf({ wars: world?.wars, access: view?.access, kinOf: view?.kinOf });
       for (const place of places) {
@@ -419,6 +423,15 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
   useEffect(() => {
     atlasRef.current = view?.atlas ?? null;
   }, [view]);
+  // (And who holds the ground, the player and its towns, for the town a call-up is to form up nearest.)
+  const groundRef = useRef(ground);
+  const playerRef = useRef(player);
+  const citiesRef = useRef(view?.cities ?? null);
+  useEffect(() => {
+    groundRef.current = ground;
+    playerRef.current = player;
+    citiesRef.current = view?.cities ?? null;
+  });
   useEffect(() => {
     if (!open) return undefined;
     return onWarRoomWay(async (named, way, extra) => {
@@ -429,8 +442,18 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
         return index >= 0 ? atlas.regions[index].id : "";
       };
       if (named === "move" && place) {
-        // A click names the place to go to; a line drawn, the line to form up along.
-        await giveOrderRef.current(way.length >= 2 ? { kind: "move", path: way } : { kind: "move", to: place });
+        // A way drawn: they go along it, by each place on it in turn, to its end (the points that keep its shape, as
+        // an order keeps them: formationShape.js formationWay). One place named: they go there.
+        const drawn = way.length >= 2 ? formationWay(way, { measure: atlasRef.current?.measure }) : null;
+        await giveOrderRef.current(drawn ? { kind: "move", to: drawn.way[drawn.way.length - 1], via: drawn.way.slice(0, -1) } : { kind: "move", to: way[way.length - 1] });
+      } else if (named === "callup" && place) {
+        // Call up: the town of the player's own they are to form up nearest, of those its call-ups form up in.
+        const holders = groundRef.current?.holders;
+        const town = holders ? callUpTownNear(stationsOf(atlasRef.current, playerRef.current, { cities: citiesRef.current, holderOf: holders.holder }), place, atlasRef.current?.measure) : null;
+        // (Named as any place is named to the player: the town there, else its region, never an id.)
+        const where = town ? placeNamer({ atlas: atlasRef.current, cities: citiesRef.current }).at(town.at[0], town.at[1]) : null;
+        if (!town) setNotice("Your country has no town to call men up in.");
+        else setWarRoom({ callup: { at: town.at, name: where.town || where.region } });
       } else if (named === "fallback" && place) {
         await giveOrderRef.current({ kind: "withdraw", to: place });
       } else if (named === "take" && place) {
@@ -495,11 +518,23 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
     const done = await orderWith(sendAirStrikeOp, { op: "airstrike", unit: order.unit, kind: order.kind, to: [order.lng, order.lat], target: order.target, country: order.country, marker: order.marker, people: order.people, radius: strikeRadiusOf(radius) });
     if (!done) setWarRoom({ strikeRadius: strikeRadiusOf(order.radius) });
   };
-  // One plate beside the rail at a time.
+  // One plate beside the rail at a time, and nothing else in hand while it is out: a tool left in hand under a plate
+  // would draw on the map what the plate is not about (Select stays: what is picked out is what the Army plate is for).
   const showPlate = (name) => {
     setPlate((now) => (now === name ? "" : name));
-    setWarRoom({ fleets: false, aircraft: false });
+    setWarRoom({ fleets: false, aircraft: false, ...(getWarRoom().tool !== "select" ? { tool: "pan" } : {}) });
     setFormationShape(null);
+  };
+  // A tool taken up. Call up is a plate and a tool at once (its plate stands while it is in hand): it puts away the
+  // other plates and anything waiting, and begins with no town named.
+  const pickTool = (name) => {
+    setAsking(null);
+    if (name === "callup" && getWarRoom().tool !== "callup") {
+      setPlate("");
+      setFormationShape(null);
+      setWarRoom({ fleets: false, aircraft: false, callup: null });
+    }
+    takeTool(name);
   };
 
   // A formation drawn, worked out: who stands in it and where, as the map shows it until it is ordered or let go.
@@ -637,10 +672,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
         locked={locked}
         turnRunning={turnRunning}
         notice={asking ? "" : notice}
-        onTool={(name) => {
-          setAsking(null);
-          takeTool(name);
-        }}
+        onTool={pickTool}
         mode={pickedMode}
         onMode={setMode}
         onRelease={releasePicked}
@@ -656,7 +688,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
         onFleets={() => {
           setPlate("");
           setFormationShape(null);
-          setWarRoom({ fleets: !getWarRoom().fleets, aircraft: false });
+          setWarRoom({ fleets: !getWarRoom().fleets, aircraft: false, ...(getWarRoom().tool === "callup" ? { tool: "pan" } : {}) });
         }}
         station={station}
         aircraft={aircraft}
@@ -665,7 +697,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
         onAircraft={() => {
           setPlate("");
           setFormationShape(null);
-          setWarRoom({ aircraft: !getWarRoom().aircraft, fleets: false });
+          setWarRoom({ aircraft: !getWarRoom().aircraft, fleets: false, ...(getWarRoom().tool === "callup" ? { tool: "pan" } : {}) });
         }}
         supply={supplyOn}
         onSupply={() => setWarRoom({ supply: !getWarRoom().supply })}
@@ -723,17 +755,19 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
           onCancel={() => setFormationShape(null)}
         />
       )}
-      {railShown && !draft && plate === "callup" && (
+      {railShown && !draft && tool === "callup" && (
         <CallUpPlate
           isMobile={isMobile}
           under={mine.length}
           coming={coming}
           reserve={reserve}
+          town={callupTown?.name ?? ""}
           locked={locked}
           onCall={async (count) => {
-            if (await act({ op: "callup", count })) setPlate("");
+            if (await act({ op: "callup", count, ...(callupTown ? { near: callupTown.at } : {}) })) takeTool("pan");
           }}
-          onClose={() => setPlate("")}
+          onAnyTown={() => setWarRoom({ callup: null })}
+          onClose={() => takeTool("pan")}
         />
       )}
       {railShown && !draft && plate === "army" && (

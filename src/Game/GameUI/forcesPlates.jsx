@@ -4,8 +4,11 @@
 //
 //   Call up   a country keeps a part of its army under arms in peace and calls
 //             up the rest when its commander says (runtime/forces/muster.js):
-//             here the player says how many formations more. They form up in
-//             its own towns as the weeks pass, never on a border
+//             here the player says how many formations more, and may click one
+//             of its towns on the map for them to form up nearest. They are new
+//             formations, drafted from its men, and form up in its own towns as
+//             the weeks pass, never on a border; none of those it has is moved.
+//             It stands while the Call up tool is in hand (Map/ForcesTools.jsx)
 //   Army      the formations picked out put under one general, with a name: an
 //             army is picked out and ordered as one
 //
@@ -17,14 +20,16 @@ import { besideRailStyle } from "./warRoomFortify.jsx";
 import { BONE, BONE_SOFT, STEEL, keyStyle, linkStyle, stencilStyle } from "./warRoomLook.js";
 
 const softText = { color: BONE_SOFT, fontSize: "0.72rem", lineHeight: 1.4 };
+const Name = ({ children }) => <span data-no-translate>{children}</span>;
 const fieldStyle = { backgroundColor: "rgba(0,0,0,0.3)", border: `1px solid ${STEEL.sunkLine}`, borderRadius: "8px", boxSizing: "border-box", color: BONE, fontFamily: "inherit", fontSize: "0.8rem", outline: "none", padding: "0.35rem 0.5rem", width: "100%" };
 
 //   under      how many formations the player's country has under arms
 //   coming     how many it is calling up that have not come yet
 //   reserve    how many more it could still call up
+//   town       the town clicked on the map that they are to form up nearest, by its name ("" for none)
 //   locked     nothing can be ordered now
-//   onCall(count), onClose()
-export const CallUpPlate = ({ isMobile, under, coming, reserve, locked, onCall, onClose }) => {
+//   onCall(count), onAnyTown() (the town let go), onClose()
+export const CallUpPlate = ({ isMobile, under, coming, reserve, town = "", locked, onCall, onAnyTown = () => {}, onClose }) => {
   const rail = useWarRoom((state) => state.rail);
   const most = Math.max(0, reserve);
   const [asked, setCount] = useState(() => Math.min(most, Math.max(1, Math.round(most / 4))));
@@ -64,7 +69,12 @@ export const CallUpPlate = ({ isMobile, under, coming, reserve, locked, onCall, 
             <button type="button" className="oh-tap" aria-label="More" disabled={off || count >= most} onClick={() => step(1)} style={{ ...keyStyle(false, off || count >= most), justifyContent: "center", minWidth: "2.1rem" }}>+</button>
             <button type="button" className="oh-tap" disabled={off} onClick={() => setCount(most)} style={{ ...linkStyle, marginLeft: "0.2rem" }}>All</button>
           </div>
-          <div style={softText}>They form up in your own towns as the weeks pass.</div>
+          <div style={softText}>New formations, drafted from your country's men. None of the formations you have now is moved.</div>
+          <div data-oh-war-room-callup-town="" style={softText}>
+            {town
+              ? <>They form up in your towns nearest <Name>{town}</Name> as the weeks pass. <button type="button" onClick={onAnyTown} style={linkStyle}>Any town</button></>
+              : <>They form up in your own towns as the weeks pass. Click one of your towns on the map to have them form up nearest it.</>}
+          </div>
           <div style={{ display: "flex", gap: "0.3rem" }}>
             <button type="button" className="oh-tap" disabled={off || count < 1} onClick={() => onCall(count)} style={keyStyle(true, off || count < 1)}>Call them up</button>
           </div>
