@@ -15,7 +15,7 @@
 //                  2026-11-15). An army is not sprinkled a formation a town.
 //                  It stands in a few bases, a body of formations each
 //                  (BASE_SIZE), at its capital first and then its largest
-//                  towns, drawn up in ranks and stationed there (state.js
+//                  towns, drawn up in a block and stationed there (state.js
 //                  MODES): dug in as a base is, and one mark on the map from
 //                  afar. Never along a border. Whoever commands it sends it
 //                  where it is wanted, and it has to march there
@@ -27,12 +27,17 @@
 //
 // Pure, and runs in bare node.
 
-import { BASE_WORKS_MOST, SPREAD_KM } from "./constants.js";
+import { BASE_WORKS_MOST, FORMATIONS_PER_OWNER_MOST, SPREAD_KM } from "./constants.js";
 import { offsetBy } from "./globe.js";
 import { nameKey } from "./parties.js";
 
 // The formations a country fields for each point of its weight when all are called up, and the share it keeps in peace.
-export const FORMATIONS_PER_POINT = 6;
+// "there are so few formations and troops, make it so there are like 4 times more" (the owner, 2026-11-26): it was
+// 6, and is four times that. A formation is as many men as ever (constants.js MEN_PER_FORMATION), so a country has
+// four times the men under arms too, as far as its people can give them (begin.js, run.js callUp).
+export const FORMATIONS_PER_POINT = 24;
+// What it was before that, for a save whose armies were raised then (state.js perPoint).
+export const FORMATIONS_PER_POINT_FIRST = 6;
 export const STANDING_SHARE = 0.25;
 export const ARMY_LEAST = 2;
 // The share of a country's formations that are armour (horse, before the tank) and artillery, by era.
@@ -40,15 +45,18 @@ export const ARMOUR_SHARE = Object.freeze([0.15, 0.15, 0.1, 0.3]);
 export const ARTILLERY_SHARE = Object.freeze([0.1, 0.1, 0.15, 0.15]);
 // The capital counts as this many people more, when troops are shared out among a country's towns.
 const CAPITAL_PEOPLE = 2000000;
-// How many of its towns a country's army stands in at most, how many formations a base holds, and how many
-// stand abreast in one.
+// How many of its towns a country's army stands in at most, and how many formations a base holds: a body four
+// times what it was when armies were a quarter the size, so that a country has as many bases as it had, each the
+// larger.
 const STATIONS_MOST = 12;
-export const BASE_SIZE = 4;
-const BASE_RANK = 3;
+export const BASE_SIZE = 16;
+// In a base its formations stand closer than they do sent somewhere in the field (SPREAD_KM): this share of it.
+const BASE_GAP_SHARE = 0.5;
 
-// All a country can field, and what it keeps in peace.
-export const armySizeOf = (weight) => Math.max(ARMY_LEAST, Math.round((Number(weight) > 0 ? Number(weight) : 1) * FORMATIONS_PER_POINT));
-export const standingSizeOf = (weight) => Math.max(1, Math.round(armySizeOf(weight) * STANDING_SHARE));
+// All a country can field, and what it keeps in peace. `perPoint`, the formations a point of weight stands for:
+// the game's own (FORMATIONS_PER_POINT) unless what an older save was raised at is asked.
+export const armySizeOf = (weight, perPoint = FORMATIONS_PER_POINT) => Math.min(FORMATIONS_PER_OWNER_MOST, Math.max(ARMY_LEAST, Math.round((Number(weight) > 0 ? Number(weight) : 1) * perPoint)));
+export const standingSizeOf = (weight, perPoint = FORMATIONS_PER_POINT) => Math.max(1, Math.round(armySizeOf(weight, perPoint) * STANDING_SHARE));
 
 // A key that spreads equal things evenly: the fractional part of a multiple of the golden ratio.
 const spread = (index) => {
@@ -86,6 +94,24 @@ export const shareOut = (count, weights) => {
   return shares;
 };
 
+// The region each town of a map lies in, found once for that map and that list of towns: a call-up asks for its
+// country's stations every day it musters, in every copy of a war its commander tries a plan on, and finding every
+// town's region afresh each time was most of the time a commander took to look at a war of a whole world.
+const townRegions = new WeakMap();
+const townRegionsOf = (atlas, towns) => {
+  let byAtlas = townRegions.get(towns);
+  if (!byAtlas) {
+    byAtlas = new WeakMap();
+    townRegions.set(towns, byAtlas);
+  }
+  let regions = byAtlas.get(atlas);
+  if (!regions || regions.length !== towns.length) {
+    regions = towns.map((city) => atlas.regionAt(Number(city?.lng), Number(city?.lat)));
+    byAtlas.set(atlas, regions);
+  }
+  return regions;
+};
+
 // The places a country's army stands at home: its own towns on ground it
 // holds (its capital first, then the larger), or, on a map with no towns of
 // its, the middles of its largest regions. [{ lng, lat, weight, region }]
@@ -93,12 +119,25 @@ export const shareOut = (count, weights) => {
 //   holderOf   (region index) => who holds it
 export const stationsOf = (atlas, owner, { cities = [], holderOf } = {}) => {
   const key = nameKey(owner);
-  const mine = (region) => region >= 0 && nameKey(holderOf(region)) === key;
+  // (Each region asked of once: a country's towns are many to a region.)
+  const asked = new Map();
+  const mine = (region) => {
+    if (region < 0) return false;
+    let yes = asked.get(region);
+    if (yes === undefined) {
+      yes = nameKey(holderOf(region)) === key;
+      asked.set(region, yes);
+    }
+    return yes;
+  };
   const stations = [];
-  for (const city of Array.isArray(cities) ? cities : []) {
+  const towns = Array.isArray(cities) ? cities : [];
+  const regions = townRegionsOf(atlas, towns);
+  for (let at = 0; at < towns.length; at += 1) {
+    const city = towns[at];
     const lng = Number(city?.lng);
     const lat = Number(city?.lat);
-    const region = atlas.regionAt(lng, lat);
+    const region = regions[at];
     if (!mine(region)) continue;
     stations.push({ lng, lat, region, weight: Math.sqrt(Math.max(10000, Number(city.population) || 0) + (city.capital ? CAPITAL_PEOPLE : 0)), name: String(city.name ?? "") });
   }
@@ -118,11 +157,29 @@ export const basesFor = (stations, count) => {
   return places.slice(0, Math.max(1, Math.min(places.length, Math.ceil(count / BASE_SIZE))));
 };
 
-// Where the `index`th formation at a station stands: drawn up in ranks, three abreast, the first rank on the
-// station and the next behind it, kept inside the station's own region.
+// Where the `index`th formation of a block stands, in steps east and north of its middle: the first on it, and
+// each ring of the square round it filled in turn (the eight round the first, then the sixteen round those), so
+// that a block of any size is as broad as it is deep and those added later stand round those already there.
+export const blockStep = (index) => {
+  const at = Math.max(0, Math.floor(Number(index) || 0));
+  if (at === 0) return [0, 0];
+  const ring = Math.ceil((Math.sqrt(at + 1) - 1) / 2);
+  const side = 2 * ring;
+  const along = at - (side - 1) * (side - 1);
+  const leg = Math.floor(along / side);
+  const step = along % side;
+  if (leg === 0) return [-ring + 1 + step, ring];
+  if (leg === 1) return [ring, ring - 1 - step];
+  if (leg === 2) return [ring - 1 - step, -ring];
+  return [-ring, -ring + 1 + step];
+};
+
+// Where the `index`th formation at a station stands: drawn up in a square block round the station (blockStep), kept
+// inside the station's own region.
 export const stationPlace = (atlas, station, index, era) => {
-  const gap = SPREAD_KM[era];
-  const place = offsetBy(station.lng, station.lat, ((index % BASE_RANK) - (BASE_RANK - 1) / 2) * gap, -Math.floor(index / BASE_RANK) * gap, atlas.measure);
+  const gap = SPREAD_KM[era] * BASE_GAP_SHARE;
+  const [east, north] = blockStep(index);
+  const place = offsetBy(station.lng, station.lat, east * gap, north * gap, atlas.measure);
   return atlas.regionAt(place[0], place[1]) === station.region ? place : [station.lng, station.lat];
 };
 

@@ -135,20 +135,17 @@ export const readWar = (run, owner) => {
 };
 
 // The nearest `wanted` of the formations still free to a place, taken out of the list.
+// (Each is measured once, and those picked are the nearest in order, the earlier in the list first of two as near.)
 export const nearestFree = (run, free, place, wanted) => {
-  const picked = [];
-  while (picked.length < wanted && free.length > 0) {
-    let best = 0;
-    let least = Infinity;
-    for (let at = 0; at < free.length; at += 1) {
-      const km = kmBetween(free[at].lng, free[at].lat, place[0], place[1], run.atlas.measure);
-      if (km < least) {
-        least = km;
-        best = at;
-      }
-    }
-    picked.push(free.splice(best, 1)[0]);
-  }
+  const count = Math.min(free.length, Math.max(0, Math.ceil(wanted)));
+  if (!(count > 0)) return [];
+  const km = free.map((troop) => kmBetween(troop.lng, troop.lat, place[0], place[1], run.atlas.measure));
+  const order = free.map((_, at) => at).sort((one, other) => km[one] - km[other] || one - other).slice(0, count);
+  const taken = new Set(order);
+  const picked = order.map((at) => free[at]);
+  let kept = 0;
+  for (let at = 0; at < free.length; at += 1) if (!taken.has(at)) free[kept++] = free[at];
+  free.length = kept;
   return picked;
 };
 

@@ -30,7 +30,7 @@ export const FORCE_POSTURES = Object.freeze(["defend", "attack", "all-out"]);
 export const FORCE_SEND_AIMS = Object.freeze(["hold", "attack", "take"]);
 // The most of them an event carries, and the most formations one line may name.
 export const FORCE_ORDERS_MOST = 12;
-export const FORCE_ORDER_COUNT_MOST = 60;
+export const FORCE_ORDER_COUNT_MOST = 240;
 
 const clean = (value, most = 200) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, most);
 const fold = (value) => clean(value).toLowerCase();
