@@ -30,10 +30,11 @@
 // Pure, and runs in bare node.
 
 import { nameKey } from "./parties.js";
-import { MODES, ORDER_KINDS, formationRecord, modeFitsOrder, modeOf, normalizeForces, orderRecord, pathOf, slotsOf, viaOf, withArmy, withOrder } from "./state.js";
+import { MODES, ORDER_KINDS, ORDER_UNITS_MOST, formationRecord, modeFitsOrder, modeOf, normalizeForces, orderRecord, pathOf, slotsOf, viaOf, withArmy, withOrder } from "./state.js";
 
 export const FORCES_OPS = Object.freeze(["order", "mode", "release", "cancel", "army", "disperse", "name", "callup", "standdown"]);
-const UNITS_MOST = 600;
+// An order may name every formation a country fields (state.js), so that "all of them" is never cut short.
+const UNITS_MOST = ORDER_UNITS_MOST;
 const REGIONS_MOST = 200;
 const CALLUP_MOST = 2000;
 
