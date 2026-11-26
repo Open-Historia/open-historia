@@ -210,12 +210,38 @@ export const slotsOf = (value, units) => {
 const READ = new WeakSet();
 const read = (forces) => {
   READ.add(forces);
+  // (Written down, as a save or a shared game's message writes it, each formation is a row: writtenDown.)
+  if (!Object.prototype.hasOwnProperty.call(forces, "toJSON")) Object.defineProperty(forces, "toJSON", { value: writtenDown, configurable: true });
   return forces;
 };
+// What was read from a record handed in that this file did not make (a world as a save or a shared game's message
+// brings it): the same record read again is not read again, as the map reads it at every change of the world.
+const READ_FROM = new WeakMap();
+
+// A formation as it is written down: a row of its fields in this order, where a record would name every field of
+// every formation. "make it so there are 4 times the troops again" (the owner, 2026-11-26): a world's forces are
+// tens of thousands of formations, and written as records they were some 214 characters each, most of them the
+// names of the fields; a world's forces passed seven megabytes at the start of a game, and a shared game sends every
+// player its world. As a row, with the fields at the end that say nothing (no name, at ease, ready) left off, one is
+// about a third of that. formationRecord reads a row as it reads a record, and every reader goes through it.
+export const FORMATION_ROW = Object.freeze(["id", "owner", "kind", "lng", "lat", "strength", "stock", "tired", "works", "mode", "army", "order", "state", "dry", "unitType", "name"]);
+const ROW_SAYS_NOTHING = Object.freeze({ mode: "ease", army: "", order: "", state: "ready", dry: 0, unitType: "", name: "" });
+export const formationRow = (formation) => {
+  const row = FORMATION_ROW.map((field) => (field === "mode" ? modeOf(formation) : formation[field]));
+  while (row.length > 0 && Object.prototype.hasOwnProperty.call(ROW_SAYS_NOTHING, FORMATION_ROW[row.length - 1]) && row[row.length - 1] === ROW_SAYS_NOTHING[FORMATION_ROW[row.length - 1]]) row.pop();
+  return row;
+};
+const rowRecord = (row) => Object.fromEntries(FORMATION_ROW.map((field, at) => [field, row[at]]).filter(([, value]) => value !== undefined));
+// The forces as JSON writes them: as they are, but each formation a row (a record's toJSON, never called by hand).
+function writtenDown() {
+  return { ...this, formations: Array.isArray(this.formations) ? this.formations.map(formationRow) : [] };
+}
 
 export const emptyForces = () => read({ v: FORCES_VERSION, next: 1, formations: [], armies: [], orders: [], lines: {}, clock: 0, claims: {}, bases: {}, shares: {}, spots: {}, callups: [], mustered: [], guessed: [], perPoint: FORMATIONS_PER_POINT, filled: [] });
 
-export const formationRecord = (value) => {
+// A formation read through its bounds, from a record or a row (formationRow); null where it is none.
+export const formationRecord = (given) => {
+  const value = Array.isArray(given) ? rowRecord(given) : given;
   if (!isRecord(value)) return null;
   const id = clean(value.id, 40);
   const owner = clean(value.owner);
@@ -511,6 +537,12 @@ const perPointOf = (value, mustered, formations) => {
 export const normalizeForces = (value) => {
   if (!isRecord(value)) return emptyForces();
   if (READ.has(value)) return value;
+  if (READ_FROM.has(value)) return READ_FROM.get(value);
+  const done = readForces(value);
+  READ_FROM.set(value, done);
+  return done;
+};
+const readForces = (value) => {
   const seen = new Set();
   const formations = [];
   for (const entry of list(value.formations)) {

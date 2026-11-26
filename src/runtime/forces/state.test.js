@@ -102,3 +102,25 @@ test("an order keeps each formation's own place in a formation drawn, for its ow
   const [, plain] = withOrder(forces, { owner: "Aland", kind: "hold", units: [first.id], slots: { [first.id]: "here" } }, { date: "d1" });
   assert.equal("slots" in plain, false, "an order with no place for anybody has none");
 });
+
+test("written down, each formation is a row, and a world read back has every formation as it was", () => {
+  const [forces] = withFormations(emptyForces(), [
+    { owner: "Aland", kind: "armor", lng: 20.5, lat: 51.5, stock: 8, mode: "station", works: 3 },
+    { owner: "Borduria", kind: "infantry", lng: 21.25, lat: 50.75, strength: 61.5, tired: 0.25, name: "First Guards", unitType: "Guards", state: "fighting", dry: 2 },
+    { owner: "Aland", lng: 20.75, lat: 51.25 },
+  ]);
+  const text = JSON.stringify({ world: { forces } });
+  const written = JSON.parse(text).world.forces;
+  assert.ok(written.formations.every(Array.isArray), "rows, not records");
+  // What says nothing (at ease, ready, no name) is left off the end of a row.
+  assert.deepEqual(written.formations[2], ["f3", "Aland", "infantry", 20.75, 51.25, 100, 0, 0, 0]);
+  assert.ok(text.length < JSON.stringify({ ...forces, formations: forces.formations.map((formation) => ({ ...formation })) }).length * 0.6);
+  // Read back, by the world's own reading too: the same formations.
+  assert.deepEqual(normalizeForces(written).formations, forces.formations);
+  assert.deepEqual(normalizeWorldState({ forces: written }).forces.formations, forces.formations);
+  // A save from before, its formations records, reads as it always did; and a shared game's view is rows too.
+  assert.deepEqual(normalizeForces({ ...written, formations: forces.formations.map((formation) => ({ ...formation })) }).formations, forces.formations);
+  assert.ok(JSON.parse(JSON.stringify(forcesForViewer(forces, "Aland"))).formations.every(Array.isArray));
+  // A record handed in is read once: the map reads the world at every change of it.
+  assert.equal(normalizeForces(written), normalizeForces(written));
+});

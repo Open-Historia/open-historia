@@ -47,6 +47,7 @@ import { groundJobs, regionPolygons } from "./forcesGroundJobs.js";
 import { MODE_COLOURS, baseFeatures, formationFeatures, groundFeatures, orderFeatures, supplyFeatures } from "./forcesFeatures.js";
 import { CLOSE_IN_MS, closedAt, closingOf, fillingFeatures, fillingPockets, netsFor } from "./forcesFilling.js";
 import { createGround } from "../../runtime/forces/ground.js";
+import { normalizeForces } from "../../runtime/forces/state.js";
 import { tellForcesView, useForcesView } from "./forcesView.js";
 import { useEveryTroopShown } from "./troopDetail.js";
 import { useWarRoom } from "./warRoomStore.js";
@@ -108,7 +109,8 @@ const ROOM_TROOP_NAME_MIN_ZOOM = 6;
 const OUTLINE_WIDTH = ["interpolate", ["linear"], ["zoom"], 1, 1.1, 3, 1.6, 6, 2.4, 9, 3, 12, 3.6];
 const OUTLINE_CASING_WIDTH = ["interpolate", ["linear"], ["zoom"], 1, 2.4, 3, 3.2, 6, 4.4, 9, 5.4, 12, 6.4];
 
-const selectForces = (world) => world?.forces ?? null;
+// (Read through state.js: a world as the store brings it writes each formation as a row. Read once a record.)
+const selectForces = (world) => (world?.forces ? normalizeForces(world.forces) : null);
 const selectWorld = (world) => world ?? null;
 const selectGame = (game) => game ?? null;
 

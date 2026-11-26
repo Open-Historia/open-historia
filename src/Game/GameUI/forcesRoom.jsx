@@ -51,7 +51,7 @@ import { reserveLeft } from "../../runtime/forces/ops.js";
 import { incursionsOf, nameKey, relationsOf } from "../../runtime/forces/parties.js";
 import { alliesCalledFor } from "../../runtime/alliances.js";
 import { bodyReport, readGround, warStanding } from "../../runtime/forces/report.js";
-import { modeOf } from "../../runtime/forces/state.js";
+import { modeOf, normalizeForces } from "../../runtime/forces/state.js";
 import { sendForcesOp } from "../../runtime/forcesWrites.js";
 import { formatGameDateReadable } from "../../runtime/gameDates.js";
 import { useActiveFeatures } from "../../runtime/gameFeatures.js";
@@ -175,7 +175,8 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
   const world = useRuntimeState("world", selectWorld);
   const game = useRuntimeState("game", selectGame);
   const player = clean(game?.country);
-  const forces = world?.forces ?? null;
+  // (Read through state.js: a world as the store brings it writes each formation as a row.)
+  const forces = world?.forces ? normalizeForces(world.forces) : null;
   const view = useForcesView();
   const tool = useWarRoom((state) => state.tool);
   const picked = useWarRoom((state) => state.picked);
