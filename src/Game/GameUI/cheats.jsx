@@ -66,7 +66,7 @@ import { syncManualEventTimelineHistory } from "../../runtime/manualEventTimelin
 import { applyEventRowChange } from "../../runtime/eventEditorRows.js";
 import { isSimulationBusy } from "../AI/simulationStatus.js";
 import { createSerialQueue } from "../../runtime/serialQueue.js";
-import { annexationImpacts, regionOwnerNow, regionsHeldBy } from "../../runtime/gmAnnex.js";
+import { annexationImpacts, countryAnnexation, regionOwnerNow } from "../../runtime/gmAnnex.js";
 import { polityNameInUse } from "../../runtime/gmPolityNames.js";
 import { changedEditorFields, countryCustomStatEditFromForm, countryCustomStatFormFromSheet, countryStatPatchFromForm, editorStateChanged } from "./countryEditorStats.js";
 import { loadStatSheetDefinition } from "../../runtime/statsSheet.js";
@@ -146,13 +146,14 @@ const annexByHand = (world, impacts, game) => applyEventImpactsToWorld({
 // Each region's owner as the map shows it (runtime/gmAnnex.js): a hand-drawn
 // region carries its owner by name and no country code, so the code alone
 // matched nothing and reported success.
+// Of a region held in parts only its part moves (runtime/gmAnnex.js countryAnnexation).
 // Returns how many regions moved; none moved writes nothing.
 const transferWholeCountry = async (source, owner, game) => {
     const world = await readWorldState({ force: true });
-    const held = regionsHeldBy(await loadRegionCatalog(), { ...world.regionOwnershipOverrides }, source);
-    if (held.length === 0) return 0;
-    await writeWorldState(annexByHand(world, annexationImpacts(world, held.map((region) => ({ ...region, from: source })), owner), game));
-    return held.length;
+    const { impacts, count } = countryAnnexation(world, await loadRegionCatalog(), source, owner);
+    if (count === 0) return 0;
+    await writeWorldState(annexByHand(world, impacts, game));
+    return count;
 };
 
 const TOOLS = [

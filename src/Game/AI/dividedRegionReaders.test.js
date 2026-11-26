@@ -7,6 +7,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 import { buildLookupContext, executeLookup } from "./lookupTools.js";
 import { describeWarStats } from "./warStatsPrompt.js";
@@ -44,4 +45,19 @@ test("a power that holds only parts of regions is listed with them, and is not l
 test("a war's ground counts the parts each side holds of the other's regions", () => {
   const aland = describeWarStats(world(), "Aland").join("\n");
   assert.match(aland, /it holds 0\.3 of the enemy's regions and the enemy holds 0 of its own/);
+});
+
+// The transfer resolver (gameplay.js) reads a polity's parts as land it holds: a whole country is its regions and its
+// parts (each its part alone: territoryTransferScope.test.js), and a region named from a side is looked for among its
+// parts too, where markDividedParts makes the entry that side's part. A claim on a country is on the regions it holds
+// in the records.
+test("the transfer resolver counts a polity's parts as its land, and hands over only the part", () => {
+  const gameplay = readFileSync(new URL("./gameplay.js", import.meta.url), "utf8").split("\r\n").join("\n");
+  assert.match(gameplay, /const dividedLand = landShares\(worldState, /);
+  assert.match(gameplay, /partsOf: partsHeldBy,/);
+  assert.match(gameplay, /holdsLand: regionsHeldBy\(name\)\.length > 0/);
+  assert.match(gameplay, /if \(fromKey\) return regionsHeldBy\(transfer\.fromCode\);/);
+  assert.match(gameplay, /regions: regionsOwnedBy\(country\),/);
+  const resolve = gameplay.indexOf("impacts.regionTransfers = resolved;");
+  assert.ok(resolve > 0 && gameplay.indexOf("markDividedParts(containers, worldState);", resolve) > resolve, "every resolved entry is marked with the part it moves");
 });

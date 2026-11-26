@@ -10,6 +10,7 @@ import {
 } from "../../runtime/countryStats.js";
 import { gameDateDayNumber, parseGameDate } from "../../runtime/gameDates.js";
 import { standardStatsPreviousSummary } from "../../runtime/countryStatsOwnership.js";
+import { landAmount, landIn, landShares } from "../../runtime/dividedRegions.js";
 import { regionOwnerName } from "./regionVocab.js";
 import { STATS_DEMOGRAPHIC_TAGS, STATS_ECONOMIC_TAGS, eventConcernsTarget, eventHasAnyTag } from "./statsEventEvidence.js";
 
@@ -30,6 +31,23 @@ const statsIdentityIndexOf = (world) => {
   }
   return index;
 };
+
+// The regions held in parts (runtime/dividedRegions.js landShares), read once per
+// world object like the identity index: a stats pass goes over every country,
+// and each counts its land from the same shares.
+const statsLandByWorld = new WeakMap();
+const statsLandOf = (world) => {
+  if (!world || typeof world !== "object") return new Map();
+  let land = statsLandByWorld.get(world);
+  if (!land) {
+    land = landShares(world, (regionId) => normalizeString(world.groupAreas?.[regionId]) || normalizeString(world.regionOwnershipOverrides?.[regionId]));
+    statsLandByWorld.set(world, land);
+  }
+  return land;
+};
+
+// How much land a list of territory rows is: a row of a part counts its share.
+const landOfRows = (regions) => normalizeArray(regions).reduce((sum, region) => sum + (Number.isFinite(region?.share) ? region.share : 1), 0);
 
 const canonicalStatsPolity = (token, world) => {
   const text = normalizeString(token);
@@ -950,6 +968,7 @@ export const buildTargetStatsTerritorialBasisKernel = async ({
   let targetOccupiedByOthers = 0;
   let nativeHomelandControlled = 0;
 
+  const land = statsLandOf(world);
   const pushRegion = (map, baseGeography, region) => {
     if (!map.has(baseGeography)) map.set(baseGeography, []);
     map.get(baseGeography).push(region);
@@ -988,21 +1007,32 @@ export const buildTargetStatsTerritorialBasisKernel = async ({
       adjacencies: normalizeArray(region?.adjacencies).map(normalizeString).filter(Boolean),
     };
 
-    if (sameTarget(controller)) {
-      pushRegion(controlledByBase, baseGeography, row);
+    // How much of the region the target holds on the ground: all or none of it,
+    // or, of a region held in parts (runtime/dividedRegions.js), its share. A part
+    // is controlled land as an occupation is; the title stays with the sovereign.
+    const parts = land.get(regionId);
+    const held = parts
+      ? parts.reduce((sum, part) => sum + (sameTarget(part.name) ? part.share : 0), 0)
+      : (sameTarget(controller) ? 1 : 0);
+
+    if (held > 0) {
+      const percent = parts ? parts.filter((part) => sameTarget(part.name)).reduce((sum, part) => sum + part.percent, 0) : 100;
+      pushRegion(controlledByBase, baseGeography, held < 1
+        ? { ...row, name: `${row.name} (${percent}% of it)`, weight: row.weight * held, share: held }
+        : row);
 
       if (!sameTarget(sovereign)) {
-        occupiedByTarget += 1;
+        occupiedByTarget += held;
         if (sovereign) displacedSovereigns.add(sovereign);
 
         // Strong native evidence that the controlled land is the polity's own
         // homeland/base geography rather than an arbitrary foreign occupation.
-        if (sameTarget(baseGeography)) nativeHomelandControlled += 1;
+        if (sameTarget(baseGeography)) nativeHomelandControlled += held;
       }
     }
 
-    if (sameTarget(sovereign) && controller && !sameTarget(controller)) {
-      targetOccupiedByOthers += 1;
+    if (sameTarget(sovereign) && held < 1 && (parts || (controller && !sameTarget(controller)))) {
+      targetOccupiedByOthers += 1 - held;
     }
 
     if (sameTarget(sovereign)) pushRegion(legalByBase, baseGeography, row);
@@ -1074,8 +1104,8 @@ export const buildTargetStatsTerritorialBasisKernel = async ({
 
   const legalRegionCount = [...legalByBase.values()]
     .reduce((sum, regions) => sum + regions.length, 0);
-  const controlledRegionCount = [...controlledByBase.values()]
-    .reduce((sum, regions) => sum + regions.length, 0);
+  const controlledRegionCount = landAmount([...controlledByBase.values()]
+    .reduce((sum, regions) => sum + landOfRows(regions), 0));
 
   // Universal de-facto-state rule.
   //
@@ -1128,7 +1158,7 @@ export const buildTargetStatsTerritorialBasisKernel = async ({
       total: totalByBase.get(baseGeography) || regions.length,
     }))
     .sort((a, b) =>
-      b.regions.length - a.regions.length ||
+      landOfRows(b.regions) - landOfRows(a.regions) ||
       a.baseGeography.localeCompare(b.baseGeography));
 
   if (!rows.length) {
@@ -1185,7 +1215,7 @@ export const buildTargetStatsTerritorialBasisKernel = async ({
       plannedRows.map((row) => ({
         index: row.index,
         geography: row.geography,
-        coverage: `${row.regions.length}/${row.total}`,
+        coverage: `${landAmount(landOfRows(row.regions))}/${row.total}`,
         regions: row.regions.map((region) => `${region.name} [${region.id}]`),
       })),
     );
@@ -1215,13 +1245,13 @@ export const buildTargetStatsTerritorialBasisKernel = async ({
 
   if (!useDeFactoStateBasis && occupiedByTarget > 0) {
     lines.push(
-      `Temporary occupations held by ${target} but legally sovereign to others: ${occupiedByTarget} region(s) — DO NOT add these inhabitants/GDP to the national component total.`,
+      `Temporary occupations held by ${target} but legally sovereign to others: ${landAmount(occupiedByTarget)} region(s) — DO NOT add these inhabitants/GDP to the national component total.`,
     );
   }
 
   if (targetOccupiedByOthers > 0) {
     lines.push(
-      `Legally sovereign ${target} regions under temporary foreign control: ${targetOccupiedByOthers} region(s) — keep them in legal population/GDP scope, but current occupation may economically depress/disrupt them if campaign evidence supports it.`,
+      `Legally sovereign ${target} regions under temporary foreign control: ${landAmount(targetOccupiedByOthers)} region(s) — keep them in legal population/GDP scope, but current occupation may economically depress/disrupt them if campaign evidence supports it.`,
     );
   }
 
@@ -1256,12 +1286,12 @@ export const buildTargetStatsTerritorialBasisKernel = async ({
           continue;
         }
 
-        const full = row.regions.length >= row.total;
+        const full = landOfRows(row.regions) >= row.total;
         referenceLines.push(
           `[${row.index}] ${row.geography} ← ${source}: canonical donor component population=${Math.round(donorPopulation)}, gdpPerCapita=${donorGdpPerCapita}. ${
             full
               ? "Current scope is FULL/NEAR-FULL for this base bucket; treat this as a strong pre-separation continuity anchor."
-              : `Current scope is PARTIAL (${row.regions.length}/${row.total}); DO NOT copy the donor's whole population. Estimate ONLY the listed controlled subregions while using donor productivity/demography as context.`
+              : `Current scope is PARTIAL (${landAmount(landOfRows(row.regions))}/${row.total}); DO NOT copy the donor's whole population. Estimate ONLY the listed controlled subregions while using donor productivity/demography as context.`
           }`,
         );
       }
@@ -1317,9 +1347,10 @@ export const buildTargetStatsTerritorialBasisKernel = async ({
 // Controlled is who holds a region now; lawful sovereign is the sparse
 // sovereignty anchor, else the controller (normalizeWorldState drops the anchor
 // when the two agree). Owners are compared exactly, after the same code-to-name
-// canonicalisation regionOwnerName applies.
+// canonicalisation regionOwnerName applies. A region held in parts
+// (runtime/dividedRegions.js) counts as much of it as the target holds, to a tenth.
 const DOSSIER_REGION_NAMES = 40;
-const regionCount = (count) => (count === 1 ? "1 region" : `${count} regions`);
+const regionCount = (count) => (landAmount(count) === 1 ? "1 region" : `${landAmount(count)} regions`);
 const describeDossierTerritory = (world, code, catalog) => {
   const overrides = world?.regionOwnershipOverrides ?? {};
   const sovereignty = world?.regionSovereigntyOverrides ?? {};
@@ -1342,21 +1373,25 @@ const describeDossierTerritory = (world, code, catalog) => {
   let heldAsSovereign = 0;
   let lostToOthers = 0;
   const beyondStart = [];
+  const land = statsLandOf(world);
   for (const region of catalog) {
     const regionId = normalizeString(region?.id);
     if (!regionId) continue;
     const baseOwner = regionOwnerName(region, null);
     const controller = regionOwnerName(region, overrides);
     const sovereign = normalizeString(sovereignty[regionId]) || controller;
-    if (isTarget(controller)) {
-      controlled += 1;
+    const held = landIn(land, regionId, controller).reduce((sum, part) => sum + (isTarget(part.name) ? part.share : 0), 0);
+    if (held > 0) {
+      controlled += held;
       if (!isTarget(baseOwner)) beyondStart.push(region);
-      if (isTarget(sovereign)) heldAsSovereign += 1;
-    } else if (isTarget(baseOwner)) {
-      lostToOthers += 1;
+      if (isTarget(sovereign)) heldAsSovereign += held;
     }
+    if (isTarget(baseOwner) && held < 1) lostToOthers += 1 - held;
     if (isTarget(sovereign)) lawful += 1;
   }
+  controlled = landAmount(controlled);
+  heldAsSovereign = landAmount(heldAsSovereign);
+  lostToOthers = landAmount(lostToOthers);
 
   if (!controlled && !lawful) return [`Territory: holds no regions on the current map.`];
   const lines = [

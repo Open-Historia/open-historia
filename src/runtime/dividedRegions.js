@@ -85,6 +85,44 @@ export const divisionsOf = (world, holderOf = () => "") => {
   return out;
 };
 
+// Land as the engine owns it, read once for a whole pass over the map (a country's stats, the rankings, the country
+// panel, the model's list of powers): Map of regionId -> [{ name, share, percent }] for every region held in parts
+// whose parts stand (sharesHeld), each share the fraction of the region that holder has, the shares adding up to
+// one, the largest first; `percent` the whole percentage it is told as (wholePercents), 0 where it rounds to none.
+// A reader goes over its regions as it always did and counts each by landIn. Empty, and read in no time, where no
+// region is held in parts.
+//   holderOf   (regionId) => its holder in the records now, or "" where the caller does not know it
+export const landShares = (world, holderOf = () => "") => {
+  const out = new Map();
+  const shares = isRecord(world?.forces?.shares) ? world.forces.shares : null;
+  if (!shares) return out;
+  for (const regionId of Object.keys(shares)) {
+    const split = sharesHeld(world, regionId, typeof holderOf === "function" ? holderOf(regionId) : "");
+    if (!split) continue;
+    const parts = Object.entries(split)
+      .map(([name, share]) => ({ name: clean(name), share: Number(share) }))
+      .filter((part) => part.name && part.share > 0);
+    const total = parts.reduce((sum, part) => sum + part.share, 0);
+    if (!(total > 0)) continue;
+    const percents = new Map(wholePercents(split).map((part) => [part.name, part.percent]));
+    out.set(clean(regionId), parts
+      .map((part) => ({ name: part.name, share: part.share / total, percent: percents.get(part.name) ?? 0 }))
+      .sort((one, other) => other.share - one.share || (fold(one.name) < fold(other.name) ? -1 : 1)));
+  }
+  return out;
+};
+
+// Whom one region counts for, and how much of it: its parts (landShares) where it is held in parts, else all of it
+// its holder's, [{ name: holder, share: 1, percent: 100 }]; nobody where it has no holder.
+export const landIn = (land, regionId, holder) => {
+  const parts = land instanceof Map ? land.get(clean(regionId)) : null;
+  if (parts) return parts;
+  return clean(holder) ? [{ name: clean(holder), share: 1, percent: 100 }] : [];
+};
+
+// An amount of land as it is told: a whole number where it is whole, else to a tenth.
+export const landAmount = (amount) => Math.round((Number(amount) || 0) * 10) / 10;
+
 // One holder's part of a divided region, by its name as any reader writes it (`same` decides two names are one
 // polity where the caller knows its aliases); null where it holds none.
 export const partOf = (division, name, same = null) => {

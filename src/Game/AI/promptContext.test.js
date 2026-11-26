@@ -13,6 +13,7 @@ import {
   buildDetailedChatHistoryText,
   buildDividedRegionsText,
   buildEventHistoryText,
+  buildOneLineDetail,
   eventDigestOf,
   buildHistoricalAnchorText,
   buildPlayerPolityRegionsText,
@@ -213,6 +214,10 @@ test("the regions held in parts are told with each holder's whole percentage, an
   // A country that holds only parts of others' regions holds land: its parts are its list.
   const mexico = await buildPlayerPolityRegionsText({ game: { country: "Mexico" }, world: { ...world, polityOverrides: { Mexico: { code: "Mexico", name: "Mexico" } } } }, regions);
   assert.equal(mexico, "Parts of Ontario (20%)");
+  // The one-line entry of a power out of view counts its parts as land, to a tenth: Michigan whole and 36% of Ohio.
+  const detail = buildOneLineDetail(world, regions);
+  assert.equal(detail("Canada"), "0.2 of its regions held by Mexico; holds 1.4 of United States's");
+  assert.equal(detail("Mexico"), "holds 0.2 of Canada's");
 });
 
 const occupationAndGroup = (extra = {}) => ({

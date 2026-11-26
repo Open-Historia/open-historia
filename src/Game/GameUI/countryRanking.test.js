@@ -53,6 +53,16 @@ test("land held is counted for every country, by who holds each region now", () 
   assert.equal(regionCountsOf(null, {}).size, 0);
 });
 
+// The forces engine's ground (runtime/dividedRegions.js): Dorland holds 40% of Cisland's c1.
+test("a region held in parts counts for each holder as much of it as each holds", () => {
+  const forces = { shares: { c1: { Cisland: 0.6, Dorland: 0.4 } }, bases: { c1: "Cisland" } };
+  const counts = regionCountsOf(catalog, world({ forces }));
+  assert.deepEqual([counts.get("cisland"), counts.get("dorland")], [1.6, 1.4]);
+  assert.deepEqual(table(rank("regions", { forces })).slice(2), [[3, "Cisland", 1.6], [4, "Dorland", 1.4]]);
+  // Handed over whole in the records since: whole again.
+  assert.equal(regionCountsOf(catalog, world({ forces, regionOwnershipOverrides: { a4: "Borduria", c1: "Borduria" } })).get("dorland"), 1);
+});
+
 test("a figure from a country's sheet ranks the countries that have one and counts the rest", () => {
   const economy = rank("gdp");
   assert.deepEqual(table(economy), [[1, "Aland", 9e11], [2, "Borduria", 6e11]]);

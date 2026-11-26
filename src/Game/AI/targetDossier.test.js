@@ -229,3 +229,16 @@ test("the fallback catalog is used when there is no rendered scenario catalog", 
   const text = buildTargetDossierKernel({ bundle: { world: {} }, code: "France", scenarioCatalog: [], fallbackCatalog: CATALOG });
   assert.match(text, /holds 3 regions/);
 });
+
+// The forces engine's ground (runtime/dividedRegions.js): the German Empire's troops hold 40% of France's f1.
+test("a region held in parts counts for each holder as much of it as each holds", () => {
+  const world = { forces: { shares: { f1: { France: 0.6, "German Empire": 0.4 } }, bases: { f1: "France" } } };
+  const france = dossier("France", world);
+  assert.match(france, /Territory: holds 2\.6 regions on the current map, and is the lawful sovereign of 3\./);
+  assert.match(france, /Of its starting territory in this scenario, 0\.4 regions are now held by others\./);
+  const germany = dossier("German Empire", world);
+  assert.match(germany, /Territory: holds 2\.4 regions on the current map, and is the lawful sovereign of 2\./);
+  assert.match(germany, /Held beyond its starting territory in this scenario: 1 region: France f1 \(France\)/);
+  // Handed over whole in the records since: whole again.
+  assert.match(dossier("German Empire", { ...world, regionOwnershipOverrides: { f1: "German Empire" } }), /holds 3 regions/);
+});

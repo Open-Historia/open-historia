@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { divisionOf, divisionText, divisionsOf, markHandedParts, partOf, sharesHeld, wholePercents } from "./dividedRegions.js";
+import { divisionOf, divisionText, divisionsOf, landAmount, landIn, landShares, markHandedParts, partOf, sharesHeld, wholePercents } from "./dividedRegions.js";
 
 const world = (shares, { bases = {}, spots = {} } = {}) => ({ forces: { shares, bases, spots } });
 
@@ -62,4 +62,21 @@ test("a hand-over of a region held in parts names the part it moves", () => {
   // Once the region is whole again, nothing is a part.
   markHandedParts(entries, held, { holderOf: () => "Canada" });
   assert.ok(entries.every((entry) => !entry.heldBy));
+});
+
+// A country holding 40% of Ohio holds four tenths of a region, and the record holder six: read once a pass.
+test("land is counted as the engine owns it: each holder of a region held in parts by its share", () => {
+  const held = world({ OH: { "United States": 0.6, Canada: 0.39 }, ON: { Canada: 0.8, "United States": 0.2 } }, { bases: { OH: "United States", ON: "Canada" } });
+  const land = landShares(held, (id) => ({ OH: "United States", ON: "United States" })[id]);
+  // Ontario was handed over whole in the records since: whole again, not here.
+  assert.deepEqual([...land.keys()], ["OH"]);
+  const ohio = landIn(land, "OH", "United States");
+  assert.deepEqual(ohio.map((part) => [part.name, Math.round(part.share * 1000) / 1000, part.percent]), [["United States", 0.606, 61], ["Canada", 0.394, 39]], "shares add up to the whole region");
+  assert.deepEqual(landIn(land, "ON", "United States"), [{ name: "United States", share: 1, percent: 100 }], "a region not held in parts counts whole for its holder");
+  assert.deepEqual(landIn(land, "XX", ""), [], "nobody's region counts for nobody");
+  // The common case: no region held in parts, nothing read.
+  assert.equal(landShares({ regionOwnershipOverrides: { OH: "United States" } }).size, 0);
+  assert.equal(landShares(null).size, 0);
+  assert.equal(landAmount(12.4 + 0.35), 12.8);
+  assert.equal(landAmount(3), 3);
 });

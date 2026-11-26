@@ -5,7 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { applyEventImpactsToWorld } from "./gameState.js";
-import { annexationImpacts, regionOwnerNow, regionsHeldBy } from "./gmAnnex.js";
+import { annexationImpacts, countryAnnexation, regionOwnerNow, regionsHeldBy } from "./gmAnnex.js";
 
 // A hand-drawn map: no country codes, owners by name.
 const drawn = [
@@ -90,4 +90,35 @@ test("a region the old owner only occupied is taken outright, not left occupied"
 test("a region already the new owner's is left alone", () => {
   const impacts = annexationImpacts(baseWorld(), [{ id: "reg_1", from: "Avalon" }], "Avalon");
   assert.deepEqual(impacts, { regionTransfers: [], regionControlOps: [] });
+});
+
+// ---- a country that holds regions in parts (dividedRegions.js) ---------------
+
+test("annexing a country hands over its parts, and leaves the others theirs", () => {
+  const shape = [[[[-84, 41], [-83, 41], [-83, 42], [-84, 42], [-84, 41]]]];
+  const world = baseWorld({
+    polityOverrides: { Canada: { code: "Canada", name: "Canada" }, Mexico: { code: "Mexico", name: "Mexico" }, "United States": { code: "United States", name: "United States" } },
+    // Canada holds Ontario whole, 36% of the United States' Ohio, and 70% of its own Michigan.
+    regionOwnershipOverrides: { ON: "Canada", OH: "United States", MI: "Canada" },
+    forces: {
+      claims: { OH: [["Canada", "part", 3, shape]], MI: [["United States", "part", 3, shape]] },
+      bases: { OH: "United States", MI: "Canada" },
+      shares: { OH: { "United States": 0.64, Canada: 0.36 }, MI: { Canada: 0.7, "United States": 0.3 } },
+    },
+  });
+  const catalog = [{ id: "ON", name: "Ontario", country: "Canada" }, { id: "OH", name: "Ohio", country: "United States" }, { id: "MI", name: "Michigan", country: "United States" }];
+  const { impacts, count } = countryAnnexation(world, catalog, "Canada", "Mexico");
+  assert.equal(count, 3);
+  assert.deepEqual(impacts.regionTransfers.map((entry) => [entry.regionId, entry.heldBy ?? ""]), [["ON", ""], ["MI", "Canada"], ["OH", "Canada"]]);
+  const next = applyEventImpactsToWorld({ world, events: [{ id: "admin-annex-test", date: "1914-06-28", title: "Cheats annexation", impacts }] }).world;
+  assert.equal(next.regionOwnershipOverrides.ON, "Mexico");
+  // Its part of Ohio is Mexico's; Ohio stays the United States' in the records, with its part.
+  assert.equal(next.regionOwnershipOverrides.OH, "United States");
+  assert.deepEqual(next.forces.shares.OH, { "United States": 0.64, Mexico: 0.36 });
+  // Michigan is Mexico's in the records, and the United States keeps its 30%.
+  assert.equal(next.regionOwnershipOverrides.MI, "Mexico");
+  assert.deepEqual(next.forces.shares.MI, { Mexico: 0.7, "United States": 0.3 });
+  // No region held in parts: the regions it holds, whole, as before.
+  const plain = countryAnnexation(baseWorld({ regionOwnershipOverrides: { reg_1: "Northmark" } }), [], "Northmark", "Avalon");
+  assert.deepEqual(plain.impacts.regionTransfers.map((entry) => [entry.regionId, entry.heldBy ?? ""]), [["reg_1", ""]]);
 });

@@ -42,7 +42,7 @@ import { renderRelatedPastEvents } from "./relatedEvents.js";
 import { chatArchiveContext, partitionChats, renderArchivedChats } from "./chatArchive.js";
 import { openConversationId } from "../../runtime/openConversation.js";
 import { leaderOf } from "../../runtime/socialFeed.js";
-import { divisionOf, divisionText, divisionsOf, partOf } from "../../runtime/dividedRegions.js";
+import { divisionOf, divisionText, divisionsOf, landAmount, landIn, landShares, partOf } from "../../runtime/dividedRegions.js";
 
 const normalizeString = (value) => String(value ?? "").trim();
 const normalizeArray = (value) => (Array.isArray(value) ? value : []);
@@ -1685,6 +1685,10 @@ export const buildPlayerPolityRegionsText = async (bundle, regionCatalog = null,
   return `${names.join(", ")}${more > 0 ? `, (+${more} more)` : ""}${partsText ? `; and parts of ${partsText}` : ""}`;
 };
 
+// The land of a world as the engine owns it (runtime/dividedRegions.js landShares): each region held in parts with
+// how much of it each holder has, for the counts of land the prompt gives. Read once a prompt.
+const landOfWorld = (world) => landShares(world, (regionId) => normalizeString(world?.groupAreas?.[regionId]) || normalizeString(world?.regionOwnershipOverrides?.[regionId]));
+
 // The regions held in parts (runtime/dividedRegions.js), for a prompt: each with how much of it each holder has, in
 // whole percentages, the regions of the powers named in `first` first; and how a part is named. "" where there are
 // none.
@@ -1762,15 +1766,21 @@ const rankFocusEntries = (regions, world, bundle, { playerName, actorNames = [],
   const overrides = world.regionOwnershipOverrides ?? {};
   const groups = new Map();
   const ownerById = new Map();
+  // (A region held in parts counts for each of its holders as much of it as each holds: dividedRegions.js.)
+  const land = landOfWorld(world);
   for (const region of regions) {
     const owner = regionOwnerName(region, overrides);
     if (!owner) continue;
     ownerById.set(String(region.id), owner);
-    const key = owner.toLowerCase();
-    const group = groups.get(key) ?? { key, label: owner, regions: 0 };
-    group.regions += 1;
-    groups.set(key, group);
+    for (const part of landIn(land, region.id, owner)) {
+      const label = toCountryName(normalizeString(part.name)) || normalizeString(part.name);
+      const key = label.toLowerCase();
+      const group = groups.get(key) ?? { key, label, regions: 0 };
+      group.regions += part.share;
+      groups.set(key, group);
+    }
   }
+  for (const group of groups.values()) group.regions = landAmount(group.regions);
   const polityRecords = world.polityOverrides ?? {};
   const owners = [...groups.values()].map((group) => {
     const record = polityRecords[group.label]
@@ -1876,7 +1886,7 @@ const worldSnapshotOf = (bundle, regions, world, { polityNames = {}, baseTags = 
   return buildPromptSnapshot({
     round: Number(bundle?.game?.round) || 0,
     date: normalizeString(bundle?.game?.gameDate),
-    powers: ownerRoster(regions, world.regionOwnershipOverrides ?? {}, { polityNames }).map((power) => ({
+    powers: ownerRoster(regions, world.regionOwnershipOverrides ?? {}, { polityNames, land: landOfWorld(world) }).map((power) => ({
       label: power.label,
       regions: power.regions,
       line: power.line,
@@ -2090,22 +2100,29 @@ export const buildOneLineDetail = (world, regions, { polityNames = {}, bakedAlia
   const listed = (items) => (items.length > ONE_LINE_NAMES
     ? `${items.slice(0, ONE_LINE_NAMES).join(", ")} and ${items.length - ONE_LINE_NAMES} more`
     : items.join(", "));
-  // Who holds whose land: by each region's owner on the scenario's map.
+  // Who holds whose land: by each region's owner on the scenario's map, a region held in parts by as much of it as
+  // each of its holders has (runtime/dividedRegions.js), to a tenth.
   const lost = new Map();
   const taken = new Map();
+  const land = landOfWorld(world);
+  const add = (map, key, other, amount) => {
+    const counts = map.get(fold(key)) ?? new Map();
+    counts.set(other, (counts.get(other) ?? 0) + amount);
+    map.set(fold(key), counts);
+  };
   for (const region of regions) {
     const base = region?.country ? canonicalOwnerName(region.country, bakedAliases) : "";
-    const holder = regionOwnerName(region, overrides);
-    if (!base || !holder || fold(base) === fold(holder)) continue;
-    const add = (map, key, other) => {
-      const counts = map.get(fold(key)) ?? new Map();
-      counts.set(other, (counts.get(other) ?? 0) + 1);
-      map.set(fold(key), counts);
-    };
-    add(lost, base, holder);
-    add(taken, holder, base);
+    if (!base) continue;
+    for (const part of landIn(land, region?.id, regionOwnerName(region, overrides))) {
+      const holder = toCountryName(normalizeString(part.name)) || normalizeString(part.name);
+      if (!holder || fold(base) === fold(holder)) continue;
+      add(lost, base, holder, part.share);
+      add(taken, holder, base, part.share);
+    }
   }
   const counted = (counts, say) => [...(counts ?? new Map())]
+    .map(([other, count]) => [other, landAmount(count)])
+    .filter(([, count]) => count > 0)
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     .slice(0, 2)
     .map(([other, count]) => say(count, other));
@@ -2222,6 +2239,7 @@ const buildTieredWorldSummary = async (bundle, world, regions, { regionListsViaT
   const regionOwnershipCatalog = buildRegionOwnershipText(regions, world.regionOwnershipOverrides, {
     focusCodes: [...focus.labels.filter(isInView), ...focus.labels.filter((label) => !isInView(label))],
     polityNames,
+    land: landOfWorld(world),
     rosterDetail: inView,
     rosterIntro: TIERED_ROSTER_INTRO,
     restIntro: unchanged
@@ -2442,10 +2460,12 @@ export const buildWorldSummary = async (bundle, regionCatalog = null, {
       + (taggedCodes.length > TAG_SUMMARY_LIMIT ? `\n(+${taggedCodes.length - TAG_SUMMARY_LIMIT} more tagged countries not listed)` : "");
   const playerTags = resolveCountryTags(baseTags, world, bundle.game.country);
 
+  const land = landOfWorld(world);
   const regionOwnershipCatalog = conversation
     ? buildRegionOwnershipText(regions, world.regionOwnershipOverrides, {
         focusCodes: [playerName, toCountryName(normalizeString(speakingAs))].filter(Boolean),
         polityNames,
+        land,
         regionIds: false,
         rosterCap: 120,
         focusIntro: "Regions held by the powers in this conversation:",
@@ -2454,6 +2474,7 @@ export const buildWorldSummary = async (bundle, regionCatalog = null, {
     : buildRegionOwnershipText(regions, world.regionOwnershipOverrides, {
         focusCodes,
         polityNames,
+        land,
         ...(regionListsViaTools ? { focusTotalCap: 0, rosterCap: 120, ...(countsOnly ? { territories: false } : {}) } : {}),
       });
 

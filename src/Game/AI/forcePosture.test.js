@@ -323,3 +323,30 @@ test("a stock world keeps the stock outlines", async () => {
   const chosen = await selectTerritoryOutlines({ world: { regionOwnershipOverrides: { "EST.1_1": "Westland" } }, scenarioOutlines: new Map(), loadStockOutlines: stock.load });
   assert.equal(chosen, stockOutlines);
 });
+
+// A region held in parts (runtime/dividedRegions.js): Westland's troops hold the western 40% of Eastland's B.1.
+const dividedWorld = (claims) => ({ forces: { claims: { "B.1": claims }, bases: { "B.1": "Eastland" }, shares: { "B.1": { Eastland: 0.6, Westland: 0.4 } } } });
+
+test("in a region held in parts, a point is the holder's whose kept ground holds it", () => {
+  // Settled: Westland's part kept with its outline, [owner, "part", day, shape].
+  const settled = createTerritoryIndex(outlines, dividedWorld([["Westland", "part", 3, [[square(0, 0, 4, 10)]]]]), { owners: ["Westland", "Eastland"] });
+  assert.equal(settled.locate({ lng: 2, lat: 5 }).inside, "Westland");
+  const east = settled.locate({ lng: 7, lat: 5 });
+  assert.equal(east.inside, "Eastland");
+  // Westland's border runs through the region now: 3 degrees west, ~333 km.
+  assert.equal(east.nearest, "Westland");
+  assert.ok(east.nearestKm > 300 && east.nearestKm < 370, `got ${east.nearestKm} km`);
+});
+
+test("in a region held in parts whose ground is still the fighting's, nobody's part is guessed", () => {
+  // A band (no outline here) beside the part: only the forces engine can say whose a point is.
+  const fighting = createTerritoryIndex(outlines, dividedWorld([["Westland", 0.5, 5, 1.5, 5, 20, 4]]), { owners: ["Westland", "Eastland"] });
+  const placed = fighting.locate({ lng: 7, lat: 5 });
+  assert.deepEqual(placed.parts, [{ name: "Eastland", percent: 60 }, { name: "Westland", percent: 40 }]);
+  assert.equal(placed.nearest, "", "both of its holders are inside it");
+  const text = buildForcePostureText([unit({ lng: 7, lat: 5 })], [], fighting, "Westland");
+  assert.match(text, /inside ground held in parts by Eastland \(60%\), Westland \(40%\)/);
+  // Handed over whole in the records since: whole again.
+  const whole = createTerritoryIndex(outlines, { ...dividedWorld([["Westland", "part", 3, [[square(0, 0, 4, 10)]]]]), regionOwnershipOverrides: { "B.1": "Westland" } }, { owners: ["Westland", "Eastland"] });
+  assert.equal(whole.locate({ lng: 7, lat: 5 }).inside, "Westland");
+});
