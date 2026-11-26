@@ -144,6 +144,11 @@ export const MAP_LAYER_ORDER = [
   "fronts-arrows-shadow",
   "fronts-arrows-edge",
   "fronts-arrows",
+  // The ways the forces engine's formations came in the last skip, drawn as those arrows (ForcesArrows.jsx).
+  "forces-arrows-past",
+  "forces-arrows-shadow",
+  "forces-arrows-edge",
+  "forces-arrows",
   // The lines from the focus country's capital, over everything drawn on the
   // land and under every name.
   "diplomatic-lines-casing",

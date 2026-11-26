@@ -139,7 +139,7 @@ const pauseFor = (signal) => async () => {
   if (signal?.aborted) throw (signal.reason instanceof Error ? signal.reason : new DOMException("Timeline jump cancelled.", "AbortError"));
 };
 
-const fight = async ({ world, game, campaignId, loadRegions, signal, fromDate, toDate, requestedDays, round, events = [], warsAfter = null, postures = [], pauseEvery = 10 }) => {
+const fight = async ({ world, game, campaignId, loadRegions, signal, fromDate, toDate, requestedDays, round, events = [], warsAfter = null, postures = [], pauseEvery = 10, recordTracks = false }) => {
   const setting = await settingOf({ world, game, campaignId, loadRegions });
   if (!setting) return null;
   const began = beginForces({ world, atlas: setting.atlas, cities: setting.cities, holderOf: setting.holderOf, weightOf: setting.weightOf, mixOf: setting.mixOf, menOf: setting.menOf, era: setting.era });
@@ -164,6 +164,7 @@ const fight = async ({ world, game, campaignId, loadRegions, signal, fromDate, t
     pause: pauseFor(signal),
     pauseEvery,
     drawFills: true,
+    recordTracks,
   });
   // What fell for being surrounded, each pocket made one shape for the map to close in on (its fills' outlines the
   // engine traced, and the regions it took whole).
@@ -250,7 +251,7 @@ export const applyTurnForces = async ({ baseGame = {}, baseWorld = {}, campaignI
   const warsAfter = list(warUpdates).length > 0 ? list(warStagesOf({ wars: baseWorld?.wars, updates: warUpdates, events: told, stopDate: toDate, round })).at(-1) ?? null : null;
   try {
     const startedAt = Date.now();
-    const fought = await fight({ world: baseWorld, game: baseGame, campaignId, loadRegions, signal, fromDate, toDate, requestedDays, round, events: told, warsAfter, postures });
+    const fought = await fight({ world: baseWorld, game: baseGame, campaignId, loadRegions, signal, fromDate, toDate, requestedDays, round, events: told, warsAfter, postures, recordTracks: true });
     if (!fought) return null;
     const { result, setting } = fought;
     const span = forcesSpan({ fromDate, toDate, requestedDays, events: told });

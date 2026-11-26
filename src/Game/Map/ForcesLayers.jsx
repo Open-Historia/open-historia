@@ -20,6 +20,8 @@
 //                  a line from each body of formations to where it is sent
 //   supply         while the war room's Supply key is down, the player's
 //                  ground where its supply line is not laid in full
+//   the ways       behind each formation, the way it came in the last skip, as
+//                  the old engine's arrows (ForcesArrows.jsx)
 //
 // Stacking is MAP_LAYER_ORDER's (mapLayerOrder.js): the ground with the fills,
 // its border with the map's borders, the troops over the cities and under the
@@ -47,6 +49,7 @@ import { groundJobs, regionPolygons } from "./forcesGroundJobs.js";
 import { MODE_COLOURS, baseFeatures, formationFeatures, groundFeatures, orderFeatures, supplyFeatures } from "./forcesFeatures.js";
 import { CLOSE_IN_MS, closedAt, closingOf, fillingFeatures, fillingPockets, netsFor } from "./forcesFilling.js";
 import { createGround } from "../../runtime/forces/ground.js";
+import ForcesArrows from "./ForcesArrows.jsx";
 import { tellForcesView, useForcesView } from "./forcesView.js";
 import { useEveryTroopShown } from "./troopDetail.js";
 import { useWarRoom } from "./warRoomStore.js";
@@ -489,6 +492,7 @@ const ForcesLayers = () => {
           paint={{ "line-color": ["get", "color"], "line-width": OUTLINE_WIDTH, "line-opacity": 0.95 }}
         />
       </Source>
+      <ForcesArrows forces={begun ? forces : null} colorOf={colors.counter} beforeId={lineBefore} />
       <Source id="forces-orders-source" type="geojson" data={orderData}>
         <Layer
           id="forces-orders-casing"
