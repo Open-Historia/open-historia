@@ -71,6 +71,11 @@ test("what the player has ordered is drawn from the middle of the formations und
   const [farOrder] = withOrder(far, { owner: "Aland", kind: "move", units: farIds.map((formation) => formation.id), to: [-178, 0] }, { date: "d0" });
   const [farLine] = orderFeatures(farOrder, { player: "Aland" }).features;
   assert.deepEqual(farLine.geometry.coordinates, [[180, 0], [182, 0]]);
+  // Sent along a way drawn, the line goes by each place on it in turn, each the short way round from the last.
+  const [routed] = withOrder(far, { owner: "Aland", kind: "move", units: farIds.map((formation) => formation.id), to: [-170, 5], via: [[-178, 2], [175, 4]] }, { date: "d0" });
+  const [routeLine, routeEnd] = orderFeatures(routed, { player: "Aland" }).features;
+  assert.deepEqual(routeLine.geometry.coordinates, [[180, 0], [182, 2], [175, 4], [190, 5]]);
+  assert.deepEqual(routeEnd.geometry, { type: "Point", coordinates: [190, 5] }, "and its mark where it ends");
 });
 
 test("the ground taken is drawn part by part: filled only where the map has hidden its own fill, bordered and outlined always", () => {

@@ -13,7 +13,10 @@
 //   move      go to a place, or form up along a line drawn on the map. Sent
 //             to one place, formations that are conquering go abreast, a
 //             breadth apart, and arrive as a line across the way they came
-//             (the rest follow in rows behind); others gather round the place
+//             (the rest follow in rows behind); others gather round the place.
+//             Sent along a way drawn on the map (`via`), each goes to each
+//             place on it in turn, by itself and at its own pace, a little to
+//             one side of the way as it comes, and on to the place it ends at
 //   take      go through the regions named and take all of them. The ground
 //             still to be taken is shared out in lanes, side by side, no more
 //             of them than its breadth takes (a formation takes TAKE_KM to
@@ -160,7 +163,10 @@ const facing = (run, order, toward) => {
   if (Number.isFinite(order.bearing)) return order.bearing;
   const { measure } = run.atlas;
   const ashore = order.troops.filter((troop) => troop.region >= 0);
-  const from = middleOf((ashore.length > 0 ? ashore : order.troops).map((troop) => [troop.lng, troop.lat]), measure.flat);
+  // (Along a way drawn on the map they come in along its last stretch.)
+  const from = Array.isArray(order.via) && order.via.length > 0
+    ? order.via[order.via.length - 1]
+    : middleOf((ashore.length > 0 ? ashore : order.troops).map((troop) => [troop.lng, troop.lat]), measure.flat);
   order.bearing = kmBetween(from[0], from[1], toward[0], toward[1], measure) > ARRIVED_KM ? bearingOf(from[0], from[1], toward[0], toward[1], measure) : 0;
   return order.bearing;
 };
@@ -256,6 +262,33 @@ const ownPlaces = (run, order, goals) => {
     if (!slot) return goals[index];
     const moved = offsetBy(slot[0], slot[1], STRAY * gap * strayOf(order, troop, "east") / 2, STRAY * gap * strayOf(order, troop, "north") / 2, measure);
     return run.atlas.regionAt(moved[0], moved[1]) >= 0 ? moved : slot;
+  });
+};
+
+// The way each formation of an order sent along a way drawn on the map still has to go: each place on the way it
+// has not got to yet (`passed` counts those it has), in turn, and then its own place at the end (`ends`, as the
+// rest of the order puts it there). At each place on the way it makes for its own place, a little to one side of
+// the way, as it comes, so that those going together do not tread one spot; where that would be in the sea, the
+// place itself.
+export const wayAhead = (run, order, ends) => {
+  const { measure } = run.atlas;
+  const { via, to } = order;
+  const aside = STRAY * TAKE_KM[run.era];
+  return order.troops.map((troop, index) => {
+    const ahead = [];
+    for (let at = order.passed?.[troop.id] ?? 0; at < via.length; at += 1) {
+      const point = via[at];
+      // (Across the way as it runs there: from the place before this one to the place after it.)
+      const before = via[at - 1] ?? point;
+      const after = via[at + 1] ?? to ?? point;
+      const [lx, ly] = localKm(after[0], after[1], before[0], before[1], measure);
+      const length = Math.sqrt(lx * lx + ly * ly);
+      const off = aside * strayOf(order, troop, "aside");
+      const moved = length > 0 ? offsetBy(point[0], point[1], (ly / length) * off, (-lx / length) * off, measure) : point;
+      ahead.push(run.atlas.regionAt(moved[0], moved[1]) >= 0 ? moved : point);
+    }
+    if (ends[index]) ahead.push(ends[index]);
+    return ahead;
   });
 };
 
@@ -557,11 +590,17 @@ const taskOfAttack = (run, order) => {
 const taskOfPlace = (run, order, kind) => {
   const { atlas } = run;
   const goals = goalsOf(run, order);
+  // Along a way drawn on the map, each makes for the next place on it it has not got to, and goes on from there
+  // along the rest (`then`) as far as its day takes it; the march counts each it gets to in the order's `passed`.
+  const along = Array.isArray(order.via) && order.via.length > 0 ? wayAhead(run, order, goals) : null;
+  if (along && !order.passed) order.passed = {};
   let arrived = true;
   order.troops.forEach((troop, index) => {
-    const goal = goals[index];
+    const way = along ? along[index] : null;
+    const goal = way ? way[0] ?? null : goals[index];
     if (goal && kmBetween(troop.lng, troop.lat, goal[0], goal[1], atlas.measure) > ARRIVED_KM) arrived = false;
-    troop.task = { kind, goal, region: -1, regions: null, prey: null, forced: order.pace === "forced", trespass: order.trespass };
+    if (way && way.length > 1) arrived = false;
+    troop.task = { kind, goal, region: -1, regions: null, prey: null, forced: order.pace === "forced", trespass: order.trespass, ...(way && way.length > 1 ? { then: way.slice(1), passing: order.passed } : {}) };
   });
   // A move or a withdrawal is over when everybody is there. Standing somewhere is never over.
   if (kind === "stand") order.state = arrived ? "standing" : "under-way";

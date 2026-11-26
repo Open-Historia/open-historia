@@ -33,6 +33,7 @@ import { foldBattlefieldName, normalizeBattlefield } from "../../runtime/fronts/
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { lineColour } from "./warRoomMarks.js";
 import { passToMap } from "./mapGestures.js";
+import { useMapScreen } from "./mapScreen.js";
 import { FORCES_TOOLS, getWarRoom, reportWarRoomWay, setWarRoom, takeTool, useWarRoom } from "./warRoomStore.js";
 
 const NONE = Object.freeze([]);
@@ -133,15 +134,8 @@ const WarRoomTools = () => {
   // What is being drawn: a box ({ from, to }) or a way ([[lng, lat]...]), as places on the map, never as px of the
   // screen, so that the map zoomed or moved while it is drawn leaves it where it was put down.
   const [draft, setDraft] = useState(null);
-  // The map moved: what is being drawn is drawn again where it now is.
-  const [, setMoved] = useState(0);
-  const drafting = Boolean(draft);
-  useEffect(() => {
-    if (!map || !drafting) return undefined;
-    const again = () => setMoved((count) => (count + 1) % 1000000);
-    map.on("move", again);
-    return () => map.off("move", again);
-  }, [map, drafting]);
+  // Where places are on the screen as the map is now (mapScreen.js): what is being drawn is drawn again as the map moves.
+  const screen = useMapScreen(map, Boolean(draft));
   // Where an air strike would fall if the pointer were clicked: { x, y, r } in px of the map, or null.
   const [aim, setAim] = useState(null);
   const sheetRef = useRef(null);
@@ -400,14 +394,10 @@ const WarRoomTools = () => {
   }, [drawing, map, tool, side, replan, medium, deployForm]);
 
   const container = map?.getContainer?.() ?? null;
-  if (!drawing || !container) return null;
+  if (!drawing || !container || !screen) return null;
   const colour = tool === "fortify" ? lineColour(level) : DRAW_COLOURS[tool] ?? ACCENT;
   // What is being drawn, from the places it was put down at to where those are on the screen now.
-  const middle = map.getCenter().lng;
-  const shownAt = (place) => {
-    const point = map.project([unwrapLng(place[0], middle), place[1]]);
-    return [point.x, point.y];
-  };
+  const shownAt = screen;
   const boxShown = draft && !Array.isArray(draft) ? (() => {
     const [x0, y0] = shownAt(draft.from);
     const [x1, y1] = shownAt(draft.to);

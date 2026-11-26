@@ -124,6 +124,22 @@ export const placeNamer = ({ atlas = null, cities = [] } = {}) => {
   };
 };
 
+// The town a call-up the player points at on the map forms up nearest: of the towns its country's call-ups form up
+// in (runtime/forces/muster.js stationsOf), the one nearest the place pointed at, as { at: [lng, lat], name }. null
+// where it has none.
+export const callUpTownNear = (stations, [lng, lat], measure) => {
+  let best = null;
+  let least = Infinity;
+  for (const station of list(stations)) {
+    const far = kmBetween(lng, lat, station.lng, station.lat, measure);
+    if (far < least) {
+      least = far;
+      best = station;
+    }
+  }
+  return best ? { at: [best.lng, best.lat], name: String(best.name ?? "") } : null;
+};
+
 // How many of a country's regions have no supply line laid in full.
 //   lines   world.forces.lines: { regionId: 0..1 }
 //   holds   (regionId) => whether the ground is the player's by the records

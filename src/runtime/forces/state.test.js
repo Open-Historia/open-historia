@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { normalizeWorldState } from "../gameState.js";
-import { emptyForces, forcesForViewer, normalizeForces, renameInForces, withArmy, withFormation, withFormations, withOrder } from "./state.js";
+import { emptyForces, forcesForViewer, normalizeForces, renameInForces, viaOf, withArmy, withFormation, withFormations, withOrder } from "./state.js";
 
 const build = () => {
   let forces = emptyForces();
@@ -80,6 +80,18 @@ test("a country renamed keeps its army", () => {
   assert.equal(renamed.orders.find((order) => order.kind === "take").owner, "Greater Aland");
   assert.deepEqual(renamed.claims["B0-1"].map((band) => band[0]), ["Greater Aland", "Borduria"], "and the ground its troops have taken");
   assert.equal(renamed.orders.find((order) => order.kind === "hold").owner, "Borduria");
+});
+
+test("an order sent along a way drawn keeps the places on the way, and how far along it each of its formations has got", () => {
+  const { forces, first, second, theirs } = build();
+  const [kept, order] = withOrder(forces, { owner: "Aland", kind: "move", units: [first.id, second.id], to: [22, 50], via: [[20, 50], [20, 50], [21, 50.123456789], [21, 95], [22, 50]], passed: { [first.id]: 1, [second.id]: 9, [theirs.id]: 1 } }, { date: "d1" });
+  assert.deepEqual(order.via, [[20, 50], [21, 50.12346]], "each place once running, rounded as places are; a place that is none and the end itself are dropped");
+  assert.deepEqual(order.passed, { [first.id]: 1, [second.id]: 2 }, "its own formations only, none past the last place");
+  const saved = normalizeForces(JSON.parse(JSON.stringify(kept))).orders.find((entry) => entry.id === order.id);
+  assert.deepEqual([saved.via, saved.passed], [order.via, order.passed], "and kept through a save");
+  const [, nowhere] = withOrder(forces, { owner: "Aland", kind: "move", units: [first.id], via: [[20, 50]] }, { date: "d1" });
+  assert.equal("via" in nowhere, false, "a way that goes nowhere is none");
+  assert.deepEqual(viaOf([[20, 50]], [20, 50]), null, "a way that is only its end has no places on it");
 });
 
 test("an order keeps each formation's own place in a formation drawn, for its own formations and no others", () => {

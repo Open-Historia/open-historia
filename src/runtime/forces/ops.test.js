@@ -27,6 +27,10 @@ test("an op is cut to its own fields and sizes before a word of it is used", () 
   assert.equal(cleanForcesOp({ op: "order", kind: "move", units: ["f1"], to: [10, 95] }).to, undefined, "a place off the map is no place");
   assert.equal(cleanForcesOp({ op: "callup", count: 0 }), null);
   assert.deepEqual(cleanForcesOp({ op: "callup", count: 3.4 }), { op: "callup", count: 3 });
+  assert.deepEqual(cleanForcesOp({ op: "callup", count: 2, near: [19.9, 50.06], units: ["f1"] }), { op: "callup", count: 2, near: [19.9, 50.06] }, "a call-up names a town, and no formations");
+  // A way drawn with Move: the places on it in turn, and the place it ends at.
+  assert.deepEqual(cleanForcesOp({ op: "order", kind: "move", units: ["f1"], to: [12, 50], via: [[10, 50], [11, 51], [12, 50]] }).via, [[10, 50], [11, 51]]);
+  assert.equal(cleanForcesOp({ op: "order", kind: "move", units: ["f1"], via: [[10, 50], [11, 51]] }).via, undefined, "a way with no end is none");
   assert.deepEqual(cleanForcesOp({ op: "release", units: ["f1"] }), { op: "release", units: ["f1"] });
   assert.equal(cleanForcesOp({ op: "cancel" }), null);
 });
@@ -122,6 +126,11 @@ test("a country calls up no more than it has left to call: all it can field, les
   assert.deepEqual(more.forces.callups, [{ owner: "Aland", since: "1941-06-22", want: 7, raised: 0 }], "one call-up a country, from its first day");
   assert.equal(applyForcesOp(more.forces, { op: "callup", count: 1 }, context).error, "Your country has nobody left to call up.");
   assert.equal(applyForcesOp(forces, { op: "callup", count: 1 }, { ...context, fieldable: 0 }).error, "Your country has nobody left to call up.");
+  // A town named: those still to come form up nearest it. Nobody already under arms is moved or ordered.
+  const near = applyForcesOp(forces, { op: "callup", count: 2, near: [1.5, 1.2] }, context);
+  assert.deepEqual(near.forces.callups, [{ owner: "Aland", since: "1941-06-22", want: 2, raised: 0, near: [1.5, 1.2] }]);
+  assert.deepEqual(near.forces.formations, forces.formations);
+  assert.deepEqual(near.forces.orders, forces.orders);
 });
 
 test("formations stood down are no more, and an order left with nobody is closed", () => {

@@ -17,7 +17,7 @@ import { fileURLToPath } from "node:url";
 import { forcesAllowed, forcesOn, onOldBattlefields } from "../AI/frontsGate.js";
 import { emptyForces, withFormations } from "../../runtime/forces/state.js";
 import { FORCES_TOOLS, WAR_ROOM_TOOLS, closeWarRoom, getWarRoom, openForcesRoom, openWarRoom, setWarRoom, takeTool } from "../Map/warRoomStore.js";
-import { armiesOf, kindCounts, ordersOf, ownFormations, placeNamer, unlaidCount } from "./forcesRoomData.js";
+import { armiesOf, callUpTownNear, kindCounts, ordersOf, ownFormations, placeNamer, unlaidCount } from "./forcesRoomData.js";
 import { applyForcesOp } from "../../runtime/forces/ops.js";
 import { worldOf } from "../../runtime/forces/testKit.js";
 import * as look from "./warRoomLook.js";
@@ -90,12 +90,16 @@ test("the tool bar keeps its layout: a rail at the left edge, a count at its hea
   assert.deepEqual(keys, ["Select", "Move", "Formation", "|", "At ease", "Station", "Defend", "Attack", "Conquer", "|", "Take", "Fall back", "Release", "|", "Call up", "Army", "Aircraft", "|", "Fortify", "Fleets", "Supply"]);
   // What troops do is their mode, a key each, and the key of the mode those picked out are all in is lit. Only
   // conquering takes ground; moving takes none.
-  assert.match(rail, /label="Move" title="Move: click the place the formations picked out are to go to, or draw the line they are to form up along"/);
+  assert.match(rail, /label="Move" title="Move: draw the way the formations picked out are to go, and they go along it to its end"/);
   assert.match(rail, /label="Conquer" title="Conquer: these formations take the ground they cover, and fight what bars their way" on=\{mode === "conquer"\} disabled=\{locked \|\| none\} onClick=\{\(\) => onMode\("conquer"\)\}/);
   assert.match(rail, /label="Attack" title="Attack: these formations go for the enemy's troops and fight them\. No ground is taken" on=\{mode === "attack"\}/);
   assert.match(rail, /label="At ease" title="At ease: these formations take no ground, start no fight and hold no line" on=\{mode === "ease"\}/);
   assert.match(panel, /const setMode = \(mode\) => act\(\{ op: "mode", units: pickedOwn, mode \}\);/);
-  assert.match(panel, /await giveOrderRef\.current\(way\.length >= 2 \? \{ kind: "move", path: way \} : \{ kind: "move", to: place \}\);/, "a line drawn with Move is the line to form up along");
+  // A way drawn with Move is the way they go, by each place on it in turn, to its end; forming up along a line is the
+  // Formation tool's.
+  assert.match(panel, /const drawn = way\.length >= 2 \? formationWay\(way, \{ measure: atlasRef\.current\?\.measure \}\) : null;\s*await giveOrderRef\.current\(drawn \? \{ kind: "move", to: drawn\.way\[drawn\.way\.length - 1\], via: drawn\.way\.slice\(0, -1\) \} : \{ kind: "move", to: way\[way\.length - 1\] \}\);/);
+  assert.doesNotMatch(panel, /kind: "move", path:/);
+  assert.match(read("../Map/ForcesTools.jsx"), /reportWarRoomWay\("move", points\.length >= 2 && length >= WAY_LEAST_PX \? points\.map\(home\) : \[home\(points\[points\.length - 1\]\)\], \{\}\);/);
   // What a key cannot do it says why, and the plate beside the rail speaks only while there is something to say.
   assert.match(rail, /const says = shown && \(turnRunning \|\| drawing \|\| !none \|\| Boolean\(notice\) \|\| supply\);/);
   assert.match(rail, /\{turnRunning && <>A turn is being resolved\. Orders are taken once it has landed\.<\/>\}/);
@@ -124,6 +128,8 @@ test("the room writes through its own seam, and a shared game's host writes the 
   // A formation drawn names its own formations, and each one's own place is asked about too.
   assert.match(panel, /const units = Array\.isArray\(order\.units\) \? order\.units : pickedRef\.current;/);
   assert.match(panel, /\.\.\.order\.path, \.\.\.Object\.values\(order\.slots \?\? \{\}\)\]/);
+  // And every place on a way drawn with Move, not only its end.
+  assert.match(panel, /const places = Array\.isArray\(order\.to\) \? \[\.\.\.\(order\.via \?\? \[\]\), order\.to\] :/);
 });
 
 test("a formation drawn waits beside the rail and on the map, and is ordered through the same door as any order", () => {
@@ -192,9 +198,34 @@ test("which game is fought on the forces engine: every one but a game still stan
   assert.match(read("../AI/forcesApply.js"), /if \(!forcesOn\(baseWorld\)\) return null;/);
 });
 
+test("Call up raises new formations, and is told apart from Formation in what it does and what is seen", () => {
+  // "also the call up tool seems to do the same thing as formations" (the owner, 2026-11-26). Its plate came out
+  // with whatever tool was in hand left in hand: with the Formation tool, a drag on the map under the Call up plate
+  // drew a formation, and its plate took the Call up plate's place.
+  assert.match(rail, /label="Call up" title="Call up: raise new formations from your country's men, in your own towns" on=\{tool === "callup"\} disabled=\{locked\} onClick=\{\(\) => onTool\("callup"\)\}><CallUpIcon \/>/);
+  assert.doesNotMatch(rail, /DeployIcon/, "not the picture of counters in a row a formation has");
+  // Its plate stands while its tool is in hand, and no other tool can be: one thing in hand at a time.
+  assert.match(panel, /\{railShown && !draft && tool === "callup" && \(\s*<CallUpPlate/);
+  assert.doesNotMatch(panel, /plate === "callup"/);
+  assert.match(panel, /setWarRoom\(\{ fleets: false, aircraft: false, \.\.\.\(getWarRoom\(\)\.tool !== "select" \? \{ tool: "pan" \} : \{\}\) \}\);/, "a plate put out puts down a tool that draws");
+  assert.match(panel, /if \(name === "callup" && getWarRoom\(\)\.tool !== "callup"\) \{\s*setPlate\(""\);\s*setFormationShape\(null\);/, "and Call up taken up puts away a formation waiting");
+  // A click names the town of the player's they form up nearest, of those its call-ups form up in; the tool stays.
+  const tools = read("../Map/ForcesTools.jsx");
+  assert.match(tools, /if \(named !== "callup"\) takeTool\("pan"\);/);
+  assert.match(panel, /callUpTownNear\(stationsOf\(atlasRef\.current, playerRef\.current, \{ cities: citiesRef\.current, holderOf: holders\.holder \}\), place, atlasRef\.current\?\.measure\)/);
+  assert.match(panel, /act\(\{ op: "callup", count, \.\.\.\(callupTown \? \{ near: callupTown\.at \} : \{\}\) \}\)/, "and the op names no formations");
+  const plates = read("forcesPlates.jsx");
+  assert.match(plates, /New formations, drafted from your country's men\. None of the formations you have now is moved\./);
+  assert.match(plates, /They form up in your towns nearest <Name>\{town\}<\/Name> as the weeks pass\./, "the town by its name");
+  // The town nearest the place pointed at, of the country's own.
+  const stations = [{ lng: 21, lat: 52.2, name: "Warszawa" }, { lng: 19.9, lat: 50.06, name: "Kraków" }];
+  assert.deepEqual(callUpTownNear(stations, [20.1, 50.3]), { at: [19.9, 50.06], name: "Kraków" });
+  assert.equal(callUpTownNear([], [20.1, 50.3]), null);
+});
+
 test("the room's store: the forces engine's tools, and what is picked out by id", () => {
   for (const tool of FORCES_TOOLS) assert.ok(WAR_ROOM_TOOLS.includes(tool));
-  assert.deepEqual([...FORCES_TOOLS], ["move", "take", "fallback", "formation"]);
+  assert.deepEqual([...FORCES_TOOLS], ["move", "take", "fallback", "formation", "callup"]);
   closeWarRoom();
   openForcesRoom();
   assert.equal(getWarRoom().open, true);

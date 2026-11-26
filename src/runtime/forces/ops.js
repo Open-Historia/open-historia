@@ -19,7 +19,9 @@
 //   name       a formation named
 //   callup     so many formations more called up, from today (as many of them
 //              as the country has left to call: `fieldable` in all, less those
-//              under arms and those coming)
+//              under arms and those coming), forming up in its own towns, those
+//              nearest `near` first where a place is named. New formations: none
+//              of those it has is moved
 //   standdown  the formations picked out stood down: they go home and are no more
 //
 // Nothing moves for an op: the engine puts orders to the formations when time
@@ -28,7 +30,7 @@
 // Pure, and runs in bare node.
 
 import { nameKey } from "./parties.js";
-import { MODES, ORDER_KINDS, formationRecord, modeFitsOrder, modeOf, normalizeForces, orderRecord, pathOf, slotsOf, withArmy, withOrder } from "./state.js";
+import { MODES, ORDER_KINDS, formationRecord, modeFitsOrder, modeOf, normalizeForces, orderRecord, pathOf, slotsOf, viaOf, withArmy, withOrder } from "./state.js";
 
 export const FORCES_OPS = Object.freeze(["order", "mode", "release", "cancel", "army", "disperse", "name", "callup", "standdown"]);
 const UNITS_MOST = 600;
@@ -56,6 +58,8 @@ export const cleanForcesOp = (op) => {
     if (units.length === 0 && !army) return null;
     const to = pointOf(op.to);
     const path = pathOf(op.path);
+    // (The way there, where the player drew it: the places on it in turn, before the place it ends at.)
+    const via = to ? viaOf(op.via, to) : null;
     // (Each formation's own place in a formation drawn: only for the formations the op names.)
     const slots = slotsOf(op.slots, units);
     return {
@@ -64,6 +68,7 @@ export const cleanForcesOp = (op) => {
       units,
       ...(army ? { army } : {}),
       ...(to ? { to } : {}),
+      ...(via ? { via } : {}),
       ...(path ? { path } : {}),
       ...(slots ? { slots } : {}),
       regions: ids(op.regions, REGIONS_MOST),
@@ -88,7 +93,8 @@ export const cleanForcesOp = (op) => {
   if (op.op === "name") return clean(op.unit, 40) ? { op: "name", unit: clean(op.unit, 40), name: clean(op.name, 80) } : null;
   if (op.op === "callup") {
     const count = Math.round(Number(op.count));
-    return Number.isFinite(count) && count > 0 ? { op: "callup", count: Math.min(count, CALLUP_MOST) } : null;
+    const near = pointOf(op.near);
+    return Number.isFinite(count) && count > 0 ? { op: "callup", count: Math.min(count, CALLUP_MOST), ...(near ? { near } : {}) } : null;
   }
   return null;
 };
@@ -198,9 +204,11 @@ export const applyForcesOp = (forces, op, { player = "", date = "", fieldable = 
     const more = Math.min(sent.count, reserveLeft(all, owner, fieldable));
     if (!(more > 0)) return { error: "Your country has nobody left to call up." };
     const known = all.callups.find((callup) => nameKey(callup.owner) === key);
+    // (A town named is where those still to come form up nearest, as the story's call-up names one: run.js callUp.)
+    const near = sent.near ? { near: sent.near } : {};
     const callups = known
-      ? all.callups.map((callup) => (callup === known ? { ...callup, want: callup.want + more } : callup))
-      : [...all.callups, { owner: spelled, since: clean(date, 40), want: more, raised: 0 }];
+      ? all.callups.map((callup) => (callup === known ? { ...callup, want: callup.want + more, ...near } : callup))
+      : [...all.callups, { owner: spelled, since: clean(date, 40), want: more, raised: 0, ...near }];
     return { forces: normalizeForces({ ...all, callups }), called: more };
   }
 

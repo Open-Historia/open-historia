@@ -10,8 +10,8 @@
 //     formations  [{ id, owner, kind, unitType, name, lng, lat, strength, stock,
 //                    tired, works, mode, army, order, state, dry }]
 //     armies      [{ id, owner, name, general }]: formations a commander keeps together
-//     orders      [{ id, owner, by, issued, kind, units, army, to, path, slots, bearing,
-//                    regions, line, target, pace, trespass, stand, state, reason, closed }]
+//     orders      [{ id, owner, by, issued, kind, units, army, to, via, passed, path, slots,
+//                    bearing, regions, line, target, pace, trespass, stand, state, reason, closed }]
 //     lines       { regionId: 0..1 }: how far its holder's supply line is laid
 //                 through a region, for every region where it is not laid in full
 //     clock       the day the engine has reached in all, counted from its first
@@ -78,8 +78,9 @@
 // the player in the war room, the staff of a country nobody plays, a general,
 // or the story. It has a life: standing (given), under-way, done, or stopped
 // with the reason.
-//   move       go to a place (`to`), or form up along a line (`path`), each formation at its own place on it
-//              where the order gives it one (`slots`)
+//   move       go to a place (`to`), by way of the places on the way there in turn where the player drew the
+//              way (`via`; how many of them each formation has got to is `passed`); or form up along a line
+//              (`path`), each formation at its own place on it where the order gives it one (`slots`)
 //   take       go through these regions and take all of them (conquering)
 //   attack     seek and fight the enemy's formations (in these regions, round
 //              a place, or `target`'s wherever they are)
@@ -145,6 +146,36 @@ export const pathOf = (value) => {
     if (points.length >= PATH_POINTS_MOST) break;
   }
   return points.length >= 2 ? points : null;
+};
+// The places on the way to where an order sends its formations, in turn (the war room's Move, drawn on the map):
+// one or more, each no place twice running, the place itself left out. null where there are none.
+export const viaOf = (value, to = null) => {
+  const end = pointOf(to);
+  const points = [];
+  for (const entry of list(value)) {
+    const point = pointOf(entry);
+    const last = points[points.length - 1];
+    if (!point || (last && last[0] === point[0] && last[1] === point[1])) continue;
+    points.push(point);
+    if (points.length >= PATH_POINTS_MOST - 1) break;
+  }
+  // (The place itself is where the way ends, not a place on it.)
+  while (end && points.length > 0 && points[points.length - 1][0] === end[0] && points[points.length - 1][1] === end[1]) points.pop();
+  return points.length > 0 ? points : null;
+};
+// How many of the places on an order's way each of its formations has got to ({ unitId: count }), for the
+// formations named and no others, none past the last.
+export const passedOf = (value, units, most) => {
+  if (!isRecord(value) || !(most > 0)) return null;
+  const out = {};
+  let count = 0;
+  for (const unit of list(units)) {
+    const got = Math.round(numberIn(value[unit], 0, most, 0));
+    if (!(got > 0)) continue;
+    out[unit] = got;
+    count += 1;
+  }
+  return count > 0 ? out : null;
 };
 // Each formation's own place in a formation drawn on the map ({ unitId: [lng, lat] }), for the formations named
 // (`units`) and no others. null where none of them has one.
@@ -218,6 +249,8 @@ export const orderRecord = (value) => {
   const units = [...new Set(list(value.units).map((unit) => clean(unit, 40)).filter(Boolean))].slice(0, ORDER_UNITS_MOST);
   const to = pointOf(value.to);
   const path = pathOf(value.path);
+  const via = to ? viaOf(value.via, to) : null;
+  const passed = via ? passedOf(value.passed, units, via.length) : null;
   const slots = slotsOf(value.slots, units);
   const bearing = Number(value.bearing);
   const regions = [...new Set(list(value.regions).map((region) => clean(region)).filter(Boolean))].slice(0, ORDER_REGIONS_MOST);
@@ -231,6 +264,9 @@ export const orderRecord = (value) => {
     units,
     army: clean(value.army, 40),
     ...(to ? { to } : {}),
+    // The way there, where the player drew it: its places in turn, and how many of them each formation has got to.
+    ...(via ? { via } : {}),
+    ...(passed ? { passed } : {}),
     // A line to form up along, in place of the one place.
     ...(path ? { path } : {}),
     // Each formation's own place, where the player drew the formation they are to stand in (the war room's
