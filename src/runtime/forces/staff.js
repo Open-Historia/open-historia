@@ -20,7 +20,10 @@
 // the plain way is the habit it measures itself against, and what a country
 // falls back on.
 //
-// In peace a staff does nothing: an army stays in its towns, at ease.
+// In peace a staff does nothing: an army stays in its towns, at ease. A country
+// at peace that another makes an incursion on (parties.js) defends itself as
+// it would in a war, and no more: it throws out who stands on its ground and
+// holds its borders with him, told to defend, and takes nothing of his.
 //
 // `postureOf(owner)` lets the story lean on it: "defend" (no attacks),
 // "attack" (as above), or "all-out" (no reserve, lower odds).
@@ -102,6 +105,8 @@ export const readWar = (run, owner) => {
     const holder = holders.holder(region);
     return Boolean(holder) && (relations.hostile(owner, holder) || relations.hostile(owner, holders.land(region)));
   };
+  const wars = run.warRelations ?? relations;
+  const atWarWith = (region) => wars.hostile(owner, holders.holder(region)) || wars.hostile(owner, holders.land(region));
   const intruded = [];
   const threatened = [];
   const targets = new Map();
@@ -118,6 +123,9 @@ export const readWar = (run, owner) => {
       const other = link.a === region ? link.b : link.a;
       if (!enemys(other)) continue;
       near += foe[other];
+      // (Only a war takes a staff onto the other's ground: one making an incursion on it is held off and thrown
+      // out, and nothing of his is taken for it.)
+      if (!atWarWith(other)) continue;
       if (takeable(run, owner, other) && !targets.has(other)) {
         targets.set(other, { region: other, foe: foe[other], lawful: nameKey(holders.sovereign(other)) === key, town: run.cityRegions[other] === 1, capital: run.capitalIn(other) });
       }
@@ -217,6 +225,8 @@ export const plainStaff = (run, owner, posture = "attack") => {
 export const createStaff = ({ players = [], every = STAFF_EVERY_DAYS, postureOf = null, command = plainStaff } = {}) => {
   const played = new Set((Array.isArray(players) ? players : []).map(nameKey));
   const last = new Map();
+  // (Who was making an incursion on each at its last look.)
+  const marks = new Map();
   let seen = null;
   return (run, day) => {
     // A war begun, joined or ended is looked at the same day by everybody.
@@ -226,10 +236,19 @@ export const createStaff = ({ players = [], every = STAFF_EVERY_DAYS, postureOf 
     for (const troop of run.troops) if (!troop.gone && !played.has(troop.key) && !owners.has(troop.key)) owners.set(troop.key, troop.owner);
     for (const key of [...owners.keys()].sort()) {
       const owner = owners.get(key);
-      if (!run.relations.atWar(owner)) continue;
-      if (!changed && last.has(key) && day - last.get(key) < every) continue;
+      // A country at peace that an incursion is made on (run.js markIncursions) defends itself, as it would its
+      // ground in a war: it throws out who stands on its ground and holds its borders with whoever makes it, and
+      // takes nothing of theirs. Whether it goes to war over it is the story's (Game/AI/incursionsPrompt.js).
+      const struck = typeof run.incursionsOn === "function" ? run.incursionsOn(owner) : [];
+      const atWar = run.relations.atWar(owner);
+      if (!atWar && struck.length === 0) continue;
+      // (An incursion begun or ended is looked at the same day, as a war is.)
+      const mark = struck.join("|");
+      const news = marks.get(key) !== mark;
+      marks.set(key, mark);
+      if (!changed && !news && last.has(key) && day - last.get(key) < every) continue;
       last.set(key, day);
-      command(run, owner, typeof postureOf === "function" ? postureOf(owner) : "attack");
+      command(run, owner, !atWar ? "defend" : typeof postureOf === "function" ? postureOf(owner) : "attack");
     }
   };
 };

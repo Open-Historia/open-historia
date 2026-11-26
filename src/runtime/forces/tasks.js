@@ -793,7 +793,7 @@ export const assignTasks = (run) => {
   // One that is attacking, under no order, goes for the nearest of the enemy within reach of it.
   const seek = SEEK_KM[run.era];
   for (const troop of run.troops) {
-    if (troop.gone || troop.out || troop.region < 0 || troop.mode !== "attack" || troop.task !== STANDING || troop.strength < ATTACK_STOP || !relations.atWar(troop.owner)) continue;
+    if (troop.gone || troop.out || troop.region < 0 || troop.mode !== "attack" || troop.task !== STANDING || troop.strength < ATTACK_STOP || !relations.fights(troop.owner)) continue;
     const about = new Set();
     for (const region of atlas.regionsNear(troop.lng, troop.lat, seek)) {
       for (const other of run.byRegion.get(region) ?? []) if (!other.gone && relations.hostile(troop.owner, other.owner)) about.add(other);

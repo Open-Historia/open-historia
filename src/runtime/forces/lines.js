@@ -96,9 +96,10 @@ export const linksAmong = (places, { linked, reach, measure, near = null }) => {
   return links;
 };
 
-// Whether a formation stands in a line today: on land, not broken, of a country at war, and not at ease
+// Whether a formation stands in a line today: on land, not broken, of a country at war (or in an incursion, either
+// side of it: parties.js fights), and not at ease
 // (troops at ease are in their quarters, not in a line: whoever wants a front held puts them to it).
-const stands = (run, troop) => !troop.gone && !troop.out && troop.region >= 0 && troop.mode !== "ease" && run.relations.atWar(troop.owner);
+const stands = (run, troop) => !troop.gone && !troop.out && troop.region >= 0 && troop.mode !== "ease" && run.relations.fights(troop.owner);
 
 // The day's lines: run.links ([{ a, b, km, mid }]) and, for looking them up by
 // place, run.linksBy (region -> the links that pass near it).

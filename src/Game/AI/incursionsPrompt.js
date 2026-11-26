@@ -4,7 +4,7 @@
 // owner, 2026-11-26).
 //
 // The ground the last turn saw taken from a country at peace with its taker
-// (runtime/incursions.js: troops sent to take or attack it, or a region handed
+// (runtime/incursions.js: troops conquering or attacking on it, or a region handed
 // over by the turn's own events) began no war. The skip after it is asked, in
 // the request it makes anyway, whether each country the ground was taken from
 // goes to war over it. A war it goes to is written as every war is, a start

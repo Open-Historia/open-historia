@@ -175,3 +175,42 @@ test("a staff at war calls up what its country has left, and throws intruders of
   const there = run.troops.find((troop) => troop.id === raider.id);
   assert.ok(there.gone || there.out || there.strength < 60, "and is");
 });
+
+test("a country at peace that an incursion is made on defends itself, and no more: it goes to war over nothing", () => {
+  // "mexico didnt even react" (the owner, 2026-11-26): its staff looked only at its wars.
+  const world = worldOf({ layout: ["AANNN"], legend });
+  const raiders = [0, 1].map((index) => world.stand("Aland", 0, 1, { mode: "conquer", north: index * 0.1 }));
+  world.order({ owner: "Aland", kind: "move", units: raiders.map((troop) => troop.id), to: world.place(0, 3) });
+  for (const north of [-0.1, 0, 0.1]) world.stand("Neutralia", 0, 4, { mode: "station", north });
+  const run = world.begin({ staff: createStaff({ players: ["Aland"] }), armySizeOf: () => 0 });
+  run.step();
+  assert.deepEqual(run.incursionsOn("Neutralia"), ["aland"]);
+  assert.ok(run.orders.some((order) => order.owner === "Neutralia" && order.by === "staff"), "it looks the morning the incursion begins");
+  for (let day = 1; day < 30; day += 1) run.step();
+  const given = run.orders.filter((order) => order.owner === "Neutralia");
+  assert.ok(given.some((order) => order.kind === "attack"), "those on its ground are thrown out");
+  assert.ok(given.every((order) => order.kind === "attack" || order.kind === "dig" || order.kind === "hold"), given.map((order) => order.kind).join(", "));
+  assert.ok(given.every((order) => order.regions.every((id) => run.holders.sovereign(run.atlas.indexOf.get(id)) === "Neutralia")), "only on its own ground");
+  assert.ok(run.result().battles.some((battle) => battle.sides.some((side) => side.owner === "Neutralia") && battle.sides.some((side) => side.owner === "Aland")), "they fought");
+  // Nothing of Aland's is taken for it, and no war comes of it here.
+  const claims = run.ground.write().claims ?? {};
+  assert.ok([0, 1].every((col) => run.holders.holder(world.region(0, col)) === "Aland" && !(claims[world.id(0, col)] ?? []).some((band) => band[0] === "Neutralia")));
+  assert.equal(run.relations.atWar("Neutralia"), false);
+  // Its pursuit onto Aland's ground is its defence: the only incursion is Aland's.
+  assert.deepEqual([...run.incursionLog.values()].map((entry) => [entry.by, entry.on]), [["Aland", "Neutralia"]]);
+});
+
+test("a country at war that an incursion is also made on takes nothing of the one making it", () => {
+  const world = worldOf({ layout: ["NNBAA"], legend: { ...legend, N: "Neutralia" }, wars: [war("Aland", "Borduria")] });
+  // Borduria's own war is with Aland; Neutralia's troops come conquering onto Borduria's ground.
+  for (let at = 0; at < 10; at += 1) world.stand("Borduria", 0, 2, { north: (at - 4.5) * 0.04 });
+  const raider = world.stand("Neutralia", 0, 1, { mode: "conquer" });
+  world.order({ owner: "Neutralia", kind: "move", units: [raider.id], to: world.place(0, 2, 0.3) });
+  const run = world.begin({ staff: createStaff({ players: ["Neutralia", "Aland"] }), armySizeOf: () => 0 });
+  run.step();
+  assert.deepEqual(run.incursionsOn("Borduria"), ["neutralia"]);
+  for (let day = 1; day < 20; day += 1) run.step();
+  const taking = run.orders.filter((order) => order.owner === "Borduria" && order.kind === "take");
+  assert.ok(taking.length > 0, "it goes on with its own war");
+  assert.ok(taking.every((order) => order.regions.every((id) => run.holders.sovereign(run.atlas.indexOf.get(id)) !== "Neutralia")), "and goes onto Aland's ground for it, never Neutralia's");
+});

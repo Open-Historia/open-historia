@@ -601,7 +601,7 @@ const fillSurrounded = (run, painted = []) => {
   }
   for (const region of [...starts].sort((a, b) => a - b)) {
     for (const start of readRegion(region).nodes) {
-      if (done.has(nodeKey(start)) || !start.holder || !relations.atWar(start.holder)) continue;
+      if (done.has(nodeKey(start)) || !start.holder || !relations.fights(start.holder)) continue;
       // The ground of its side joined to it, and who holds what lies round it.
       const area = [start];
       const inArea = new Set([nodeKey(start)]);
@@ -754,7 +754,7 @@ export const settleGround = (run) => {
   // The regions cut off from their holder's country, with none of its troops in them: they fall.
   for (let region = 0; region < atlas.regions.length; region += 1) {
     const holder = holders.holder(region);
-    if (!holder || !relations.atWar(holder) || run.driven.has(region)) {
+    if (!holder || !relations.fights(holder) || run.driven.has(region)) {
       if (run.cutOff.size > 0) run.cutOff.delete(region);
       continue;
     }
