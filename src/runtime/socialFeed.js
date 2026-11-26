@@ -27,6 +27,7 @@
 // the same rules the player's own screen uses.
 import { compareGameDates, gameDateDayNumber, isGameDate } from "./gameDates.js";
 import { derivePoliticalDecisionAuthority, getPoliticalProfile } from "./politicalActors.js";
+import { normalizeRostraComments } from "./rostraComments.js";
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 const fold = (value) => clean(value).toLocaleLowerCase();
@@ -231,6 +232,10 @@ export const normalizeSocialPost = (raw) => {
   // Only a player asks a poll.
   const poll = kind === "player" ? normalizePoll(raw.poll) : null;
   if (poll) post.poll = poll;
+  // Its comments, once someone has opened them (rostraComments.js); a post
+  // never opened has none, and saves exactly as before.
+  const comments = normalizeRostraComments(raw.comments);
+  if (comments?.length) post.comments = comments;
   return post;
 };
 

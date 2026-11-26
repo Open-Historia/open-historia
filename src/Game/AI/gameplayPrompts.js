@@ -299,6 +299,12 @@ export const PROMPT_SECTION_DEFINITIONS = [
     type: "task",
   },
   {
+    description: "The comments under a post on Rostra, the social network: what plausible accounts write under it, the first time the player opens its comments.",
+    key: "rostraComments",
+    label: "Rostra Comments",
+    type: "task",
+  },
+  {
     description: "What ordinary people in a place are posting: the feed Rostra's Search tab opens on a country or a region. It is there while the game has social media (the Features tab's Social media switch).",
     key: "placeFeed",
     label: "Rostra Search",
