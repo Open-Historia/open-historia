@@ -12,7 +12,7 @@
 // world.incursions: [{ by, on, how, regions, taken, date, round }]
 //   by       who took it
 //   on       whose it was
-//   how      "troops": an order sent troops to take or attack it (the forces
+//   how      "troops": troops went conquering or attacking on it (the forces
 //            engine's incursion: runtime/forces/parties.js); "annexed": it was
 //            handed over by the turn's own events (an action, the story, the
 //            Game Master), with no troops

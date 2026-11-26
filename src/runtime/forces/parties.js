@@ -6,9 +6,14 @@
 // countries and groups can fight in the same place, each against its own
 // enemies.
 //
-//   relationsOf({ wars, access, kinOf, incursion })
+//   relationsOf({ wars, access, kinOf, incursion, incursionFoes })
 //     hostile(a, b)     at war with each other, the war being fought; or one
 //                       making an incursion on the other (below)
+//     foesOf(name), fights(name)   those it is hostile to on the ground, and
+//                       whether there are any: its enemies in the wars, and
+//                       those an incursion sets against it. What the ground
+//                       goes by (where a march is an advance, who stands in a
+//                       line, what falls cut off or surrounded)
 //     together(a, b)    one and the same, kin (a group and the country whose
 //                       force it is), or on the same side of a war still open
 //     feeds(a, host)    whether host's ground and supply lines feed a's troops:
@@ -16,21 +21,28 @@
 //     mayEnter(a, host) whether a's troops may go onto host's ground: its own,
 //                       its kin's, an enemy's (that is what an invasion is), a
 //                       co-belligerent's, or one that has given it leave
-//     atWar(name), enemiesOf(name), fought   the wars alone
+//     atWar(name), enemiesOf(name), fought   the wars alone: what a staff's
+//                       campaign and the story go by
 //
-//   incursionsOf(order, { owner, relations, atlas, holders, holderAt })
-//                       the countries at peace with an order's owner whose
-//                       ground or troops it sends troops to take or attack
+//   incursionsOf(order, { owner, modes, relations, atlas, holders, holderAt })
+//                       the countries at peace with an order's owner that its
+//                       formations, conquering or attacking, are sent against
+//   incursionsWhere(places, { owner, relations, atlas, holders, holderAt })
+//                       those on whose ground such formations stand
 //
 // AN INCURSION. "annexing a region or taking territory shouldnt by default
 // start war, that should be something the ai is asked if they declare war
-// because of it" (the owner, 2026-11-26). An order to take or attack what a
-// country at peace holds is carried out: while it stands, its owner and that
+// because of it" (the owner, 2026-11-26). Troops that go conquering or
+// attacking against a country at peace with their own (the rule is below,
+// over incursionsOf) are let do it: while they do, their owner and that
 // country are hostile to each other on the ground (their troops fight where
-// they meet, and the ground the order's troops walk over is taken), and they
-// are at war with nobody for it. A war is only ever the ledger's: whether the
-// country the ground was taken from goes to war over it is the story's to say
-// (Game/AI/incursionsPrompt.js).
+// they meet, and the ground the conquering troops walk over is taken), and
+// they are at war with nobody for it. A war is only ever the ledger's: whether
+// the country the ground was taken from goes to war over it is the story's to
+// say (Game/AI/incursionsPrompt.js). "I sent my troops to invade mexico in
+// conqour mode but no territory was taken ... mexico didnt even react" (the
+// owner, 2026-11-26): it was an order to move, of troops conquering, and only
+// an order to take or attack was counted.
 //
 // And one reading of who holds what, for everything that asks:
 //
@@ -66,8 +78,9 @@ const FOUGHT = "active";
 const OPEN = new Set(["active", "ceasefire"]);
 
 //   incursion   (one, other) => whether one is making an incursion on other, by their names as compared (nameKey):
-//               the run's own reading of the orders that stand (run.js)
-export const relationsOf = ({ wars = [], access = null, kinOf = null, incursion = null } = {}) => {
+//               the run's own reading of what its formations do (run.js)
+//   incursionFoes  (name) => the names (as compared) of those making an incursion on it, or it on them
+export const relationsOf = ({ wars = [], access = null, kinOf = null, incursion = null, incursionFoes = null } = {}) => {
   const enemies = new Map();
   const partners = new Map();
   const add = (map, a, b) => {
@@ -126,50 +139,101 @@ export const relationsOf = ({ wars = [], access = null, kinOf = null, incursion 
   // The wars being fought in which a name is on one side, and those it fights in them.
   const enemiesOf = (name) => [...(enemies.get(nameKey(name)) ?? [])];
   const atWar = (name) => (enemies.get(nameKey(name))?.size ?? 0) > 0;
-  return { hostile, together, feeds, mayEnter, enemiesOf, atWar, fought };
+  // Those it is hostile to on the ground: its enemies in the wars, and those an incursion sets against it either way.
+  const foesOf = (name) => {
+    const set = typeof incursionFoes === "function" ? incursionFoes(nameKey(name)) : [];
+    if (set.length === 0) return enemiesOf(name);
+    return [...new Set([...enemiesOf(name), ...set])];
+  };
+  const fights = (name) => atWar(name) || (typeof incursionFoes === "function" && incursionFoes(nameKey(name)).length > 0);
+  return { hostile, together, feeds, mayEnter, enemiesOf, atWar, foesOf, fights, fought };
 };
 
-// The incursions an order makes: the countries at peace with its owner whose ground it sends troops to take, or
-// whose troops or ground it sends them to attack. While it stands its owner and each of them are hostile on the
-// ground (run.js), and the engine carries it out; a person is told first (GameUI/forcesRoom.jsx). An order to move,
-// hold or fall back makes none: going onto a country's ground without its leave is asked about as that.
-//   order      { kind, regions, to, target } as the war room gives it (ops.js)
+// THE RULE. What troops do on the ground is set by their mode (state.js), not by the order they are under: a
+// formation that is conquering makes its own the ground it covers, and one that is attacking goes for the troops
+// it meets. Such a formation makes an incursion on a country at peace with its owner (not its own side's, not
+// already its enemy in a war) when
+//   it stands on that country's ground, or is sent onto it (the places its order sends it to: the one place, each
+//   place on the way there, each place of a line or a formation drawn), without leave to be there; or
+//   its order names that country's regions or troops for it to take or attack (no leave covers that).
+// An order to take or attack is a case of it: it puts its formations in that mode (state.js modeForOrder) and names
+// what they go against. A formation at ease, stationed or defending makes none wherever it goes: going onto a
+// country's ground without leave in a peaceful mode is a trespass, asked first and told (march.js, run.js entered),
+// and nothing is taken. One falling back or withdrawing is leaving, and makes none either (run.js).
+const pressing = (mode) => mode === "conquer" || mode === "attack";
+// Whether formations in these modes take ground or seek a fight wherever they go (the modes they are in under an
+// order: state.js modeForOrder).
+export const pressingModes = (modes) => list(modes).some(pressing);
+
+// The countries at peace with `owner` that a reading finds: each once, as first met, with the names of the regions
+// of its it was met in. `leave`: whether a host that has let the owner's troops onto its ground is passed over.
+const finder = ({ owner, relations, atlas, holders, holderAt }) => {
+  const found = new Map();
+  const meets = (holder, land, regionName, { leave = true } = {}) => {
+    if (!nameKey(holder) || relations.together(owner, holder)) return;
+    // (Not an enemy already: on whose ground, or the country's whose land it is, the engine goes on as it always did.)
+    if (relations.hostile(owner, holder) || (nameKey(land) && relations.hostile(owner, land))) return;
+    if (leave && (relations.mayEnter(owner, holder) || (nameKey(land) && nameKey(land) !== nameKey(holder) && relations.mayEnter(owner, land)))) return;
+    const key = nameKey(holder);
+    if (!found.has(key)) found.set(key, { name: clean(holder), regions: [] });
+    const entry = found.get(key);
+    if (regionName && !entry.regions.includes(regionName)) entry.regions.push(regionName);
+  };
+  // A place on the map: whoever holds the ground there (taken inside a region, where it is known), else the region's holder.
+  const meetsAt = (place) => {
+    if (!Array.isArray(place) || !Number.isFinite(Number(place[0])) || !Number.isFinite(Number(place[1]))) return;
+    const region = atlas.regionAt(Number(place[0]), Number(place[1]));
+    if (region < 0) return;
+    const at = typeof holderAt === "function" ? clean(holderAt(place, region)) : "";
+    const name = clean(atlas.regions[region]?.name);
+    meets(at || holders.holder(region), holders.land(region), name);
+    // (Ground it has taken inside a region still the other's in the records is on that country's land.)
+    if (at && nameKey(at) !== nameKey(holders.holder(region))) meets(holders.holder(region), holders.land(region), name);
+  };
+  return { found, meets, meetsAt };
+};
+const readyFor = ({ owner, relations, atlas, holders }) => Boolean(nameKey(owner) && relations && atlas && holders);
+
+// The incursions an order makes, by the rule above: the countries at peace with its owner whose regions or troops
+// it names to be taken or attacked, or onto whose ground it sends its formations without leave, while those
+// formations are conquering or attacking. While it stands its owner and each of them are hostile on the ground
+// (run.js), and the engine carries it out; a person is told first (GameUI/forcesRoom.jsx).
+//   order      { kind, regions, to, via, path, slots, target } as the war room gives it (ops.js)
+//   modes      the modes its formations are in under it (state.js modeForOrder): none of them conquering or
+//              attacking, it makes none
 //   relations  relationsOf, of the wars alone
 //   atlas      the engine's map (atlas.js): indexOf, regions, regionAt
 //   holders    holdersOf: who holds each region
 //   holderAt   (place, region) => who holds that place, inside the region (the ground the troops have taken), where
 //              it is known
 // Returns [{ name, regions }]: each holder once, as the order first names it, with the names of the regions of its
-// that the order names. [] where the order makes none.
-export const incursionsOf = (order, { owner = "", relations, atlas, holders, holderAt = null } = {}) => {
-  if (!nameKey(owner) || !relations || !atlas || !holders) return [];
-  if (order?.kind !== "take" && order?.kind !== "attack") return [];
-  const found = new Map();
-  // A holder at peace with the owner: not its own side's, and not an enemy already (on whose ground, or the
-  // country's whose land it is, the engine goes on as it always did).
-  const meets = (holder, land, regionName) => {
-    if (!nameKey(holder) || relations.together(owner, holder)) return;
-    if (relations.hostile(owner, holder) || (nameKey(land) && relations.hostile(owner, land))) return;
-    const key = nameKey(holder);
-    if (!found.has(key)) found.set(key, { name: clean(holder), regions: [] });
-    const entry = found.get(key);
-    if (regionName && !entry.regions.includes(regionName)) entry.regions.push(regionName);
-  };
+// that the order names or sends its formations to. [] where the order makes none.
+export const incursionsOf = (order, { owner = "", modes = [], relations, atlas, holders, holderAt = null } = {}) => {
+  if (!readyFor({ owner, relations, atlas, holders }) || !order || order.kind === "withdraw" || !pressingModes(modes)) return [];
+  const { found, meets, meetsAt } = finder({ owner, relations, atlas, holders, holderAt });
+  // What it names to be taken or attacked.
   for (const id of list(order.regions)) {
     const region = atlas.indexOf.get(id);
     if (region === undefined) continue;
-    meets(holders.holder(region), holders.land(region), clean(atlas.regions[region]?.name));
+    meets(holders.holder(region), holders.land(region), clean(atlas.regions[region]?.name), { leave: false });
   }
-  if (order.kind === "attack" && list(order.regions).length === 0) {
-    if (clean(order.target)) meets(order.target, "", "");
-    else if (Array.isArray(order.to)) {
-      const region = atlas.regionAt(order.to[0], order.to[1]);
-      if (region >= 0) {
-        const at = typeof holderAt === "function" ? clean(holderAt(order.to, region)) : "";
-        meets(at || holders.holder(region), holders.land(region), clean(atlas.regions[region]?.name));
-      }
-    }
-  }
+  if (clean(order.target)) meets(order.target, "", "", { leave: false });
+  // Where it sends them: each place on the way, the one place, a line's places and each formation's own place in one drawn.
+  for (const place of list(order.via)) meetsAt(place);
+  meetsAt(order.to);
+  for (const place of list(order.path)) meetsAt(place);
+  for (const place of Object.values(order.slots && typeof order.slots === "object" ? order.slots : {})) meetsAt(place);
+  return [...found.values()];
+};
+
+// The incursions formations make where they stand, by the rule above: the countries at peace with their owner on
+// whose ground (each place of `places`, [lng, lat]) they stand without leave. The caller asks it only of formations
+// that are conquering or attacking (run.js), or are about to be put in such a mode (GameUI/forcesRoom.jsx).
+// Returns [{ name, regions }] as incursionsOf does.
+export const incursionsWhere = (places, { owner = "", relations, atlas, holders, holderAt = null } = {}) => {
+  if (!readyFor({ owner, relations, atlas, holders })) return [];
+  const { found, meetsAt } = finder({ owner, relations, atlas, holders, holderAt });
+  for (const place of list(places)) meetsAt(place);
   return [...found.values()];
 };
 

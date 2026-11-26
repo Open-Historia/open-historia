@@ -94,7 +94,7 @@ test("the tool bar keeps its layout: a rail at the left edge, a count at its hea
   assert.match(rail, /label="Conquer" title="Conquer: these formations take the ground they cover, and fight what bars their way" on=\{mode === "conquer"\} disabled=\{locked \|\| none\} onClick=\{\(\) => onMode\("conquer"\)\}/);
   assert.match(rail, /label="Attack" title="Attack: these formations go for the enemy's troops and fight them\. No ground is taken" on=\{mode === "attack"\}/);
   assert.match(rail, /label="At ease" title="At ease: these formations take no ground, start no fight and hold no line" on=\{mode === "ease"\}/);
-  assert.match(panel, /const setMode = \(mode\) => act\(\{ op: "mode", units: pickedOwn, mode \}\);/);
+  assert.match(panel, /const setMode = async \(mode, \{ warned = false \} = \{\}\) => \{[\s\S]*?setAsking\(null\);\s*await act\(\{ op: "mode", units: pickedOwn, mode \}\);\s*\};/);
   // A way drawn with Move is the way they go, by each place on it in turn, to its end; forming up along a line is the
   // Formation tool's.
   assert.match(panel, /const drawn = way\.length >= 2 \? formationWay\(way, \{ measure: atlasRef\.current\?\.measure \}\) : null;\s*await giveOrderRef\.current\(drawn \? \{ kind: "move", to: drawn\.way\[drawn\.way\.length - 1\], via: drawn\.way\.slice\(0, -1\) \} : \{ kind: "move", to: way\[way\.length - 1\] \}\);/);
@@ -132,23 +132,39 @@ test("the room writes through its own seam, and a shared game's host writes the 
   assert.match(panel, /const places = Array\.isArray\(order\.to\) \? \[\.\.\.\(order\.via \?\? \[\]\), order\.to\] :/);
 });
 
-test("an order to take or attack what a country at peace holds is said first, and goes on the player's word, starting no war", () => {
+test("troops that would go conquering or attacking against a country at peace are said first, and go on the player's word, starting no war", () => {
   // "annexing a region or taking territory shouldnt by default start war, that should be something the ai is asked if
   // they declare war because of it" (the owner, 2026-11-26). Said before the question of leave: whose ground or troops
   // it goes against (runtime/forces/parties.js), and who is bound to defend them.
   const giving = panel.slice(panel.indexOf("const giveOrder = useCallback("), panel.indexOf("const giveOrderRef = useRef(giveOrder);"));
-  assert.match(giving, /const incursions = incursionsOf\(order, \{ owner: player, relations, atlas: ground\.atlas, holders: ground\.holders, holderAt: \(place, region\) => ground\.ground\.holderAt\(place\[0\], place\[1\], region\) \}\);/);
-  assert.match(giving, /setAsking\(\{ order, incursions: incursions\.map\(\(entry\) => \(\{ \.\.\.entry, allies: alliesCalledFor\(world, \[player\], \[entry\.name\]\)\.map\(\(ally\) => ally\.ally\) \}\)\) \}\);/);
-  assert.ok(giving.indexOf("incursionsOf(") < giving.indexOf("relations.mayEnter("), "said before leave is asked");
+  assert.match(giving, /const \{ incursions, conquering \} = incursionsFor\(\{ order, formations: units\.map\(\(id\) => mineById\.get\(id\)\)\.filter\(Boolean\), orders: liveOrders, reading: readingOf\(\) \}\);/);
+  assert.match(giving, /setAsking\(\{ order, conquering, incursions: incursions\.map\(\(entry\) => \(\{ \.\.\.entry, allies: alliesCalledFor\(world, \[player\], \[entry\.name\]\)\.map\(\(ally\) => ally\.ally\) \}\)\) \}\);/);
+  assert.ok(giving.indexOf("incursionsFor(") < giving.indexOf("relations.mayEnter("), "said before leave is asked");
+  // "I sent my troops to invade mexico in conqour mode but no territory was taken" (the owner, 2026-11-26): by the
+  // engine's one rule, from the modes the formations will be in under the order (a move keeps theirs), not its kind.
+  const rule = panel.slice(panel.indexOf("const incursionsFor = ("), panel.indexOf("const IncursionWarning = ("));
+  assert.match(rule, /const modes = formations\.map\(\(formation\) => \(order \? modeForOrder\(order\.kind, modeOf\(formation\)\) : mode\)\);/);
+  assert.match(rule, /if \(!pressingModes\(modes\)\) return \{ incursions: \[\], conquering: false \};/);
+  assert.match(rule, /if \(order\) add\(incursionsOf\(order, \{ \.\.\.reading, modes \}\)\);/);
+  assert.match(rule, /add\(incursionsWhere\(formations\.map\(/, "and where they stand already");
+  assert.match(rule, /conquering: modes\.includes\("conquer"\)/);
+  // A mode that takes ground or seeks a fight, given to formations on a neutral's ground (or under an order that
+  // sends them onto it), is said first the same way; Go puts it.
+  const moding = panel.slice(panel.indexOf("const setMode = async ("), panel.indexOf("const releasePicked = "));
+  assert.match(moding, /const \{ incursions, conquering \} = incursionsFor\(\{ mode, formations: pickedBody, orders: liveOrders, reading: readingOf\(\) \}\);/);
+  assert.match(moding, /setAsking\(\{ mode, units: pickedOwn, conquering, incursions: /);
+  assert.match(moding, /if \(asking\?\.order\) giveOrder\(asking\.order, \{ warned: true \}\);\s*else if \(asking\?\.mode\) \{\s*setAsking\(null\);\s*act\(\{ op: "mode", units: asking\.units, mode: asking\.mode \}\);/);
+  assert.match(panel, /onMode=\{setMode\}/);
   assert.match(giving, /if \(!asked && !warned && ground && player\) \{/);
   // Nothing declares a war here: the order is given as any order is, and the next skip is asked.
   assert.doesNotMatch(panel, /sendPeaceAnswer|declareWar|"declare"/);
   // In the room's own style, beside the rail: names, never ids. Go gives the order; Cancel, nothing.
   assert.match(panel, /\{railShown && asking\?\.incursions && \(/);
   assert.match(panel, /<span><Name>\{incursion\.name\}<\/Name> is not at war with you\.<\/span>/);
-  assert.match(panel, /\{kind === "take" && regions && <> Taking ground in \{regions\} may lead it to declare war\.<\/>\}/);
+  assert.match(panel, /\{conquering && regions && <> Taking ground in \{regions\} may lead it to declare war\.<\/>\}/);
+  assert.match(panel, /<IncursionWarning key=\{entry\.name\} conquering=\{asking\.conquering\} incursion=\{entry\} \/>/);
   assert.match(panel, /\{incursion\.allies\.length > 0 && <> Bound to defend it: <Name>\{incursion\.allies\.join\(", "\)\}<\/Name>\.<\/>\}/);
-  assert.match(panel, /onClick=\{\(\) => giveOrder\(asking\.order, \{ warned: true \}\)\}[^>]*>Go<\/button>\s*<button type="button" className="oh-tap" onClick=\{\(\) => setAsking\(null\)\}/);
+  assert.match(panel, /onClick=\{goOn\}[^>]*>Go<\/button>\s*<button type="button" className="oh-tap" onClick=\{\(\) => setAsking\(null\)\}/);
   assert.match(panel, /\{railShown && asking && !asking\.incursions && \(/, "the question of leave is the other one");
 });
 
