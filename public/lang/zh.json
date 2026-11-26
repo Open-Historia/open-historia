@@ -36,5 +36,16 @@
   "Fact inspector": "事实检查器",
   "Starting-state inspector": "初始状态检查器",
   "Saved scenario context": "已保存的情景背景",
-  "Event tools": "事件工具"
+  "Event tools": "事件工具",
+  "Edit briefing": "编辑简报",
+  "Reading view": "阅读视图",
+  "Exit focus mode": "退出专注模式",
+  "Focus mode": "专注模式",
+  "Words": "词数",
+  "Characters": "字符数",
+  "Esc to exit focus mode": "按 Esc 退出专注模式",
+  "Scenario context": "情景背景",
+  "Current scenario draft": "当前情景草稿",
+  "Writing guidance": "写作指导",
+  "Use Day-one facts for structured relationships and agreements.": "使用首日事实定义结构化关系与协定。"
 }

@@ -36,5 +36,16 @@
   "Fact inspector": "Feiteninspecteur",
   "Starting-state inspector": "Inspecteur begintoestand",
   "Saved scenario context": "Opgeslagen scenariocontext",
-  "Event tools": "Gebeurtenisgereedschap"
+  "Event tools": "Gebeurtenisgereedschap",
+  "Edit briefing": "Briefing bewerken",
+  "Reading view": "Leesweergave",
+  "Exit focus mode": "Focusmodus verlaten",
+  "Focus mode": "Focusmodus",
+  "Words": "Woorden",
+  "Characters": "Tekens",
+  "Esc to exit focus mode": "Esc om de focusmodus te verlaten",
+  "Scenario context": "Scenariocontext",
+  "Current scenario draft": "Huidig scenario-ontwerp",
+  "Writing guidance": "Schrijfrichtlijnen",
+  "Use Day-one facts for structured relationships and agreements.": "Gebruik feiten van dag één voor gestructureerde relaties en overeenkomsten."
 }

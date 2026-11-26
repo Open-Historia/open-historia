@@ -36,5 +36,16 @@
   "Fact inspector": "Olgu denetçisi",
   "Starting-state inspector": "Başlangıç durumu denetçisi",
   "Saved scenario context": "Kayıtlı senaryo bağlamı",
-  "Event tools": "Olay araçları"
+  "Event tools": "Olay araçları",
+  "Edit briefing": "Brifingi düzenle",
+  "Reading view": "Okuma görünümü",
+  "Exit focus mode": "Odak modundan çık",
+  "Focus mode": "Odak modu",
+  "Words": "Kelimeler",
+  "Characters": "Karakterler",
+  "Esc to exit focus mode": "Odak modundan çıkmak için Esc",
+  "Scenario context": "Senaryo bağlamı",
+  "Current scenario draft": "Mevcut senaryo taslağı",
+  "Writing guidance": "Yazım rehberi",
+  "Use Day-one facts for structured relationships and agreements.": "Yapılandırılmış ilişkiler ve anlaşmalar için ilk gün olgularını kullanın."
 }

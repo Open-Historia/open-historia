@@ -36,5 +36,16 @@
   "Fact inspector": "مفتش الحقائق",
   "Starting-state inspector": "مفتش الحالة الأولية",
   "Saved scenario context": "سياق السيناريو المحفوظ",
-  "Event tools": "أدوات الحدث"
+  "Event tools": "أدوات الحدث",
+  "Edit briefing": "تحرير الإحاطة",
+  "Reading view": "وضع القراءة",
+  "Exit focus mode": "الخروج من وضع التركيز",
+  "Focus mode": "وضع التركيز",
+  "Words": "كلمات",
+  "Characters": "أحرف",
+  "Esc to exit focus mode": "اضغط Esc للخروج من وضع التركيز",
+  "Scenario context": "سياق السيناريو",
+  "Current scenario draft": "مسودة السيناريو الحالية",
+  "Writing guidance": "إرشادات الكتابة",
+  "Use Day-one facts for structured relationships and agreements.": "استخدم حقائق اليوم الأول للعلاقات والاتفاقيات المهيكلة."
 }

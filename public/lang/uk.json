@@ -36,5 +36,16 @@
   "Fact inspector": "Інспектор фактів",
   "Starting-state inspector": "Інспектор початкового стану",
   "Saved scenario context": "Контекст збереженого сценарію",
-  "Event tools": "Інструменти подій"
+  "Event tools": "Інструменти подій",
+  "Edit briefing": "Редагувати зведення",
+  "Reading view": "Режим читання",
+  "Exit focus mode": "Вийти з режиму зосередження",
+  "Focus mode": "Режим зосередження",
+  "Words": "Слова",
+  "Characters": "Символи",
+  "Esc to exit focus mode": "Esc для виходу з режиму зосередження",
+  "Scenario context": "Контекст сценарію",
+  "Current scenario draft": "Поточна чернетка сценарію",
+  "Writing guidance": "Поради з написання",
+  "Use Day-one facts for structured relationships and agreements.": "Використовуйте факти першого дня для структурованих відносин і угод."
 }

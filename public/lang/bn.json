@@ -36,5 +36,16 @@
   "Fact inspector": "তথ্য পরিদর্শক",
   "Starting-state inspector": "প্রারম্ভিক অবস্থা পরিদর্শক",
   "Saved scenario context": "সংরক্ষিত দৃশ্যপটের প্রসঙ্গ",
-  "Event tools": "ঘটনার সরঞ্জাম"
+  "Event tools": "ঘটনার সরঞ্জাম",
+  "Edit briefing": "বিবরণ সম্পাদনা",
+  "Reading view": "পাঠ মোড",
+  "Exit focus mode": "ফোকাস মোড থেকে বের হন",
+  "Focus mode": "ফোকাস মোড",
+  "Words": "শব্দ",
+  "Characters": "অক্ষর",
+  "Esc to exit focus mode": "ফোকাস মোড ছাড়তে Esc চাপুন",
+  "Scenario context": "দৃশ্যপটের প্রসঙ্গ",
+  "Current scenario draft": "বর্তমান দৃশ্যপটের খসড়া",
+  "Writing guidance": "লেখার নির্দেশনা",
+  "Use Day-one facts for structured relationships and agreements.": "কাঠামোবদ্ধ সম্পর্ক ও চুক্তির জন্য প্রথম দিনের তথ্য ব্যবহার করুন।"
 }

@@ -36,5 +36,16 @@
   "Fact inspector": "事実インスペクター",
   "Starting-state inspector": "初期状態インスペクター",
   "Saved scenario context": "保存済みシナリオの文脈",
-  "Event tools": "イベントツール"
+  "Event tools": "イベントツール",
+  "Edit briefing": "ブリーフィングを編集",
+  "Reading view": "閲覧モード",
+  "Exit focus mode": "集中モードを終了",
+  "Focus mode": "集中モード",
+  "Words": "単語",
+  "Characters": "文字",
+  "Esc to exit focus mode": "Esc で集中モードを終了",
+  "Scenario context": "シナリオの背景",
+  "Current scenario draft": "現在のシナリオ下書き",
+  "Writing guidance": "執筆ガイド",
+  "Use Day-one facts for structured relationships and agreements.": "構造化された関係や協定には初日の事実を使用してください。"
 }

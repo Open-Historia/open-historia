@@ -36,5 +36,16 @@
   "Fact inspector": "तथ्य निरीक्षक",
   "Starting-state inspector": "प्रारंभिक स्थिति निरीक्षक",
   "Saved scenario context": "सहेजे गए परिदृश्य का संदर्भ",
-  "Event tools": "घटना उपकरण"
+  "Event tools": "घटना उपकरण",
+  "Edit briefing": "विवरण संपादित करें",
+  "Reading view": "पठन दृश्य",
+  "Exit focus mode": "फ़ोकस मोड से बाहर निकलें",
+  "Focus mode": "फ़ोकस मोड",
+  "Words": "शब्द",
+  "Characters": "अक्षर",
+  "Esc to exit focus mode": "फ़ोकस मोड से बाहर निकलने के लिए Esc दबाएँ",
+  "Scenario context": "परिदृश्य का संदर्भ",
+  "Current scenario draft": "वर्तमान परिदृश्य मसौदा",
+  "Writing guidance": "लेखन मार्गदर्शन",
+  "Use Day-one facts for structured relationships and agreements.": "संरचित संबंधों और समझौतों के लिए पहले दिन के तथ्यों का उपयोग करें।"
 }

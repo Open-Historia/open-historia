@@ -36,5 +36,16 @@
   "Fact inspector": "Faktainspektör",
   "Starting-state inspector": "Inspektör för starttillstånd",
   "Saved scenario context": "Sparad scenariokontext",
-  "Event tools": "Händelseverktyg"
+  "Event tools": "Händelseverktyg",
+  "Edit briefing": "Redigera briefing",
+  "Reading view": "Läsvy",
+  "Exit focus mode": "Avsluta fokusläge",
+  "Focus mode": "Fokusläge",
+  "Words": "Ord",
+  "Characters": "Tecken",
+  "Esc to exit focus mode": "Esc för att avsluta fokusläget",
+  "Scenario context": "Scenariokontext",
+  "Current scenario draft": "Aktuellt scenarioutkast",
+  "Writing guidance": "Skrivvägledning",
+  "Use Day-one facts for structured relationships and agreements.": "Använd fakta från dag ett för strukturerade relationer och avtal."
 }

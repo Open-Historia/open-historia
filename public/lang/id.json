@@ -36,5 +36,16 @@
   "Fact inspector": "Inspektur fakta",
   "Starting-state inspector": "Inspektur keadaan awal",
   "Saved scenario context": "Konteks skenario tersimpan",
-  "Event tools": "Alat peristiwa"
+  "Event tools": "Alat peristiwa",
+  "Edit briefing": "Edit pengarahan",
+  "Reading view": "Tampilan baca",
+  "Exit focus mode": "Keluar dari mode fokus",
+  "Focus mode": "Mode fokus",
+  "Words": "Kata",
+  "Characters": "Karakter",
+  "Esc to exit focus mode": "Esc untuk keluar dari mode fokus",
+  "Scenario context": "Konteks skenario",
+  "Current scenario draft": "Draf skenario saat ini",
+  "Writing guidance": "Panduan penulisan",
+  "Use Day-one facts for structured relationships and agreements.": "Gunakan fakta hari pertama untuk hubungan dan perjanjian terstruktur."
 }

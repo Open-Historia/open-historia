@@ -36,5 +36,16 @@
   "Fact inspector": "بازرس حقایق",
   "Starting-state inspector": "بازرس وضعیت آغازین",
   "Saved scenario context": "زمینه سناریوی ذخیره‌شده",
-  "Event tools": "ابزارهای رویداد"
+  "Event tools": "ابزارهای رویداد",
+  "Edit briefing": "ویرایش شرح",
+  "Reading view": "نمای مطالعه",
+  "Exit focus mode": "خروج از حالت تمرکز",
+  "Focus mode": "حالت تمرکز",
+  "Words": "واژه‌ها",
+  "Characters": "نویسه‌ها",
+  "Esc to exit focus mode": "برای خروج از حالت تمرکز Esc را فشار دهید",
+  "Scenario context": "زمینه سناریو",
+  "Current scenario draft": "پیش‌نویس فعلی سناریو",
+  "Writing guidance": "راهنمای نگارش",
+  "Use Day-one facts for structured relationships and agreements.": "برای روابط و توافق‌های ساختاریافته از حقایق روز نخست استفاده کنید."
 }

@@ -36,5 +36,16 @@
   "Fact inspector": "ตัวตรวจสอบข้อเท็จจริง",
   "Starting-state inspector": "ตัวตรวจสอบสถานะเริ่มต้น",
   "Saved scenario context": "บริบทสถานการณ์ที่บันทึกไว้",
-  "Event tools": "เครื่องมือเหตุการณ์"
+  "Event tools": "เครื่องมือเหตุการณ์",
+  "Edit briefing": "แก้ไขข้อมูลสรุป",
+  "Reading view": "มุมมองการอ่าน",
+  "Exit focus mode": "ออกจากโหมดจดจ่อ",
+  "Focus mode": "โหมดจดจ่อ",
+  "Words": "คำ",
+  "Characters": "อักขระ",
+  "Esc to exit focus mode": "กด Esc เพื่อออกจากโหมดจดจ่อ",
+  "Scenario context": "บริบทสถานการณ์",
+  "Current scenario draft": "ฉบับร่างสถานการณ์ปัจจุบัน",
+  "Writing guidance": "คำแนะนำการเขียน",
+  "Use Day-one facts for structured relationships and agreements.": "ใช้ข้อเท็จจริงวันแรกสำหรับความสัมพันธ์และข้อตกลงแบบมีโครงสร้าง"
 }

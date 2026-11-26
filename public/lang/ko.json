@@ -36,5 +36,16 @@
   "Fact inspector": "사실 검사기",
   "Starting-state inspector": "초기 상태 검사기",
   "Saved scenario context": "저장된 시나리오 맥락",
-  "Event tools": "사건 도구"
+  "Event tools": "사건 도구",
+  "Edit briefing": "브리핑 편집",
+  "Reading view": "읽기 보기",
+  "Exit focus mode": "집중 모드 종료",
+  "Focus mode": "집중 모드",
+  "Words": "단어",
+  "Characters": "문자",
+  "Esc to exit focus mode": "Esc를 눌러 집중 모드 종료",
+  "Scenario context": "시나리오 맥락",
+  "Current scenario draft": "현재 시나리오 초안",
+  "Writing guidance": "작성 안내",
+  "Use Day-one facts for structured relationships and agreements.": "구조화된 관계와 협정에는 첫날 사실을 사용하세요."
 }

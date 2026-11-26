@@ -36,5 +36,16 @@
   "Fact inspector": "Trình kiểm tra sự kiện thực tế",
   "Starting-state inspector": "Trình kiểm tra trạng thái ban đầu",
   "Saved scenario context": "Bối cảnh kịch bản đã lưu",
-  "Event tools": "Công cụ sự kiện"
+  "Event tools": "Công cụ sự kiện",
+  "Edit briefing": "Chỉnh sửa bản tóm lược",
+  "Reading view": "Chế độ đọc",
+  "Exit focus mode": "Thoát chế độ tập trung",
+  "Focus mode": "Chế độ tập trung",
+  "Words": "Từ",
+  "Characters": "Ký tự",
+  "Esc to exit focus mode": "Nhấn Esc để thoát chế độ tập trung",
+  "Scenario context": "Bối cảnh kịch bản",
+  "Current scenario draft": "Bản nháp kịch bản hiện tại",
+  "Writing guidance": "Hướng dẫn viết",
+  "Use Day-one facts for structured relationships and agreements.": "Dùng các dữ kiện ngày đầu cho quan hệ và thỏa thuận có cấu trúc."
 }

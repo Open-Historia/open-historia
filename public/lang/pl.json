@@ -36,5 +36,16 @@
   "Fact inspector": "Inspektor faktów",
   "Starting-state inspector": "Inspektor stanu początkowego",
   "Saved scenario context": "Zapisany kontekst scenariusza",
-  "Event tools": "Narzędzia wydarzeń"
+  "Event tools": "Narzędzia wydarzeń",
+  "Edit briefing": "Edytuj briefing",
+  "Reading view": "Widok do czytania",
+  "Exit focus mode": "Wyjdź z trybu skupienia",
+  "Focus mode": "Tryb skupienia",
+  "Words": "Słowa",
+  "Characters": "Znaki",
+  "Esc to exit focus mode": "Esc, aby wyjść z trybu skupienia",
+  "Scenario context": "Kontekst scenariusza",
+  "Current scenario draft": "Aktualna wersja robocza scenariusza",
+  "Writing guidance": "Wskazówki do pisania",
+  "Use Day-one facts for structured relationships and agreements.": "Użyj faktów z pierwszego dnia dla ustrukturyzowanych relacji i umów."
 }

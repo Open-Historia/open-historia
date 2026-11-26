@@ -150,6 +150,11 @@ test("Overview, World and Statistics use a single Designer mode bar",()=>{
   assert.match(modebar,/oh-ad-modebar/);
   assert.match(modebar,/oh-ad-workspace-tabs/);
   assert.match(designer,/oh-ad-main-column/);
-  assert.match(designer,/oh-ad-world-writing/);
-  assert.match(designer,/rows=\{18\}/);
+  const context=read("./HistoricalContextWorkspace.jsx");
+  assert.match(designer,/<HistoricalContextWorkspace[^>]*onChange=\{next=>recordField\("startingTimelineText",next\)\}/);
+  assert.match(context,/className="oh-context-workbench"/);
+  assert.match(context,/<textarea ref=\{editor\} hidden=\{reading\}[^>]*value=\{text\}/);
+  assert.match(context,/editorHistory.replay\(true\)/);
+  assert.match(context,/editorHistory.replay\(false\)/);
+  assert.match(designer,/e.key==="Escape"&&contextFocused/);
 });
