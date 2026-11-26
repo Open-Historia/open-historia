@@ -126,6 +126,9 @@ export const PUBLIC_WORLD_KEYS = Object.freeze([
 
 // The narrator's and the engine's own. Never in any view.
 export const HOST_ONLY_WORLD_KEYS = Object.freeze([
+  // Ground taken from countries at peace, kept for the next skip to ask whether it means war (runtime/incursions.js):
+  // the skip's to read. What was taken is on everybody's map already.
+  "incursions",
   "actionSuggestions", "chargedRefusals", "chatKnowledgeCursors", "consolidatedHistory",
   "gmAudit", "gmChanges", "historyDocument", "idlePulseTick", "lastJumpSummary", "naviesRaised", "notes",
   "cancelledPublicDrafts", "pendingEventOutreach", "politicalSimulation", "seatBoards", "seatSeals", "seenFleetPostures",
@@ -398,6 +401,11 @@ const FILTERED_WORLD_KEYS = Object.freeze({
     .map(([country, rating]) => [country, same(country, viewer) ? rating : estimatedRating(rating)])),
   playerGoals: (world, viewer) => Object.fromEntries(Object.entries(isRecord(world.playerGoals) ? world.playerGoals : {})
     .filter(([country]) => same(country, viewer))),
+  // What a player and the generals of its own armies have said (runtime/generalTalks.js), kept by army: theirs alone.
+  generalTalks: (world, viewer) => {
+    const own = new Set(list(world.forces?.armies).filter((army) => same(army?.owner, viewer)).map((army) => clean(army?.id)));
+    return Object.fromEntries(Object.entries(isRecord(world.generalTalks) ? world.generalTalks : {}).filter(([armyId]) => own.has(clean(armyId))));
+  },
   // A player's advisor and the orders they suggest (AI/seatAdvice.js): theirs alone.
   seatAdvice: (world, viewer) => Object.fromEntries(Object.entries(isRecord(world.seatAdvice) ? world.seatAdvice : {})
     .filter(([country]) => same(country, viewer))),

@@ -518,6 +518,14 @@ test("a player's advisor brings them their government's secrets, in a thread of 
   const lv = projectForViewer(docs, LATVIA);
   assert.equal(lv.chat.some((chat) => chat.source === "advisor"), false, "Latvia keeps no secret here");
   assert.deepEqual(Object.keys(lv.world.seatAdvice), [LATVIA]);
+  // What a player and its generals said is its own: kept by army, seen only by the army's country.
+  docs.world.forces = { ...(docs.world.forces ?? {}), formations: [{ id: "f-ru", owner: RUSSIA, kind: "infantry", lng: 30, lat: 57, strength: 100, army: "a-ru" }, { id: "f-lv", owner: LATVIA, kind: "infantry", lng: 24, lat: 57, strength: 100, army: "a-lv" }], armies: [{ id: "a-ru", owner: RUSSIA, name: "First Guards" }, { id: "a-lv", owner: LATVIA, name: "Zemgale" }] };
+  docs.world.generalTalks = { "a-ru": [{ who: "general", text: "CANARY-RU-GENERAL" }], "a-lv": [{ who: "general", text: "CANARY-LV-GENERAL" }] };
+  assert.deepEqual(Object.keys(projectForViewer(docs, RUSSIA).world.generalTalks ?? {}), ["a-ru"]);
+  assert.equal(JSON.stringify(projectForViewer(docs, LATVIA)).includes("CANARY-RU-GENERAL"), false);
+  // The record of ground taken in peace is the skip's, never a player's.
+  docs.world.incursions = [{ by: RUSSIA, on: LATVIA }];
+  assert.equal(projectForViewer(docs, LATVIA).world.incursions, undefined);
   assert.equal(JSON.stringify(lv).includes("CANARY-RU-ADVICE"), false);
   assert.equal(JSON.stringify(projectForViewer(docs, ESTONIA)).includes("CANARY-CAUGHT"), false);
 });
@@ -535,6 +543,10 @@ const NOT_THE_WORLD = new Map([
   ["json", "world.json, a file name"],
   // Editor/SearchBar.jsx: a list of places.
   ["length", "the Editor's search results"],
+  // runtime/forces/testKit.js: a test world's own helpers.
+  ["army", "forces test kit"], ["begin", "forces test kit"], ["id", "forces test kit"], ["input", "forces test kit"],
+  ["order", "forces test kit"], ["place", "forces test kit"], ["region", "forces test kit"], ["run", "forces test kit"],
+  ["stand", "forces test kit"],
   // Game/Map/seasonTint.js: a colour and how strongly it tints.
   ["rgb", "a season's tint"], ["strength", "a season's tint"],
 ]);
