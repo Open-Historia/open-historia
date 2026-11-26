@@ -5,14 +5,14 @@ import { readFileSync } from "node:fs";
 const panel = readFileSync(new URL("./PrehistoryPanel.jsx", import.meta.url), "utf8");
 const editor = readFileSync(new URL("./DayOneFactEditor.jsx", import.meta.url), "utf8");
 
-test("pre-history exposes manual relationship, agreement and storyline controls without replacing the original record ownership", () => {
+test("pre-history exposes manual relationship, agreement and storyline controls with a reviewed native reconciliation boundary for semantic diplomacy", () => {
   assert.match(panel, /AUTHORABLE_DAY_ONE_KINDS\.map/);
   assert.match(panel, /insertManualDayOneFact\(current, kind\)/);
   assert.match(panel, /updateDayOneFact\(current, family, index, patch\)/);
   assert.match(panel, /withoutPrehistoryUpdate\(current, family, index\)/);
   assert.match(panel, /<DayOneFactEditor/);
   assert.match(panel, /<DayOneRow/);
-  assert.match(panel, /changed \|\| \(!saved && Boolean\(briefing\)\) \? \{ prehistory: record \} : \{\}/);
+  assert.match(panel, /changed \|\| \(!agreementsOnly&&!saved && Boolean\(briefing\)\) \? \{ prehistory: record \} : \{\}/);
   assert.match(panel, /canonicalDirty \? \{ agreements: canonicalValidation\.agreements \} : \{\}/);
   assert.match(panel, /saveScenario\(scenarioId, \{ worldPatch \}\)/);
   assert.doesNotMatch(panel, /worldPatch:\s*\{\s*(relations|storylines):/);
@@ -62,4 +62,12 @@ test("validation status lives in the fixed Designer header without an in-flow st
   assert.match(top,/data-validation=\{Boolean\(statsSaveIssue\)/);
   assert.match(top,/disabled=\{operationBusy \|\| saveBlocked \|\| Boolean\(statsSaveIssue\)/);
   assert.doesNotMatch(source,/\{statsSaveIssue && <div role="alert"/);
+});
+
+test("semantic diplomatic drafts require review before a standalone native transaction",()=>{
+  assert.match(panel,/reviewScenarioDiplomacyDraft\(/);
+  assert.match(panel,/reviewScenarioDiplomacy\(/);
+  assert.match(panel,/reconcileStartingDiplomacy:/);
+  assert.match(panel,/onClick=\{\(\)=>save\(true\)\}/);
+  assert.match(panel,/onClick=\{\(\)=>setDiplomacyReview\(null\)\}/);
 });

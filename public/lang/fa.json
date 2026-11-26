@@ -47,5 +47,11 @@
   "Scenario context": "زمینه سناریو",
   "Current scenario draft": "پیش‌نویس فعلی سناریو",
   "Writing guidance": "راهنمای نگارش",
-  "Use Day-one facts for structured relationships and agreements.": "برای روابط و توافق‌های ساختاریافته از حقایق روز نخست استفاده کنید."
+  "Use Day-one facts for structured relationships and agreements.": "برای روابط و توافق‌های ساختاریافته از حقایق روز نخست استفاده کنید.",
+  "Available polities": "واحدهای سیاسی موجود",
+  "Default player polity": "واحد سیاسی پیش‌فرض بازیکن",
+  "Selected default for new campaigns": "پیش‌فرض انتخاب‌شده برای کارزارهای جدید",
+  "Campaign preview": "پیش‌نمایش کارزار",
+  "Existing campaign saves are unaffected.": "ذخیره‌های کارزارهای موجود تغییری نمی‌کنند.",
+  "Sections": "بخش‌ها"
 }

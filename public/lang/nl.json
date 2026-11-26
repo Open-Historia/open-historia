@@ -47,5 +47,11 @@
   "Scenario context": "Scenariocontext",
   "Current scenario draft": "Huidig scenario-ontwerp",
   "Writing guidance": "Schrijfrichtlijnen",
-  "Use Day-one facts for structured relationships and agreements.": "Gebruik feiten van dag één voor gestructureerde relaties en overeenkomsten."
+  "Use Day-one facts for structured relationships and agreements.": "Gebruik feiten van dag één voor gestructureerde relaties en overeenkomsten.",
+  "Available polities": "Beschikbare politieke entiteiten",
+  "Default player polity": "Standaardpolitieke entiteit van de speler",
+  "Selected default for new campaigns": "Standaardkeuze voor nieuwe campagnes",
+  "Campaign preview": "Campagnevoorbeeld",
+  "Existing campaign saves are unaffected.": "Bestaande campagneopslagen blijven ongewijzigd.",
+  "Sections": "Secties"
 }

@@ -44,8 +44,10 @@ import {
 import DayOneFactEditor from "./DayOneFactEditor.jsx";
 import {sortTimelineRows,groupTimelineRows} from "./worldTimeline.js";
 import {filterHistoryRecords} from "./historyRecordFilters.js";
+import {hasPendingScenarioDiplomacy,reviewScenarioDiplomacy,reviewScenarioDiplomacyDraft} from "../../runtime/scenarioDiplomacyReview.js";
 import {buildPolityIdentityIndex} from "../../runtime/polityIdentity.js";
 import {resolvePolityFlag} from "../../runtime/polityFlags.js";
+import {bundledFlagUrl} from "../../runtime/countryFlags.js";
 import {
   scenarioCanonicalAgreements, sameScenarioCanonicalAgreements,
   editScenarioCanonicalAgreement, changeScenarioCanonicalAgreementType,
@@ -235,7 +237,7 @@ const EventCard = ({ designer=false, event, index, count, problems, startDate, o
   );
 };
 
-const PrehistoryPanel = ({ details, onDetailsChange, onDomainState, parentBusy = false, designer = false }) => {
+const PrehistoryPanel = ({ details, onDetailsChange, onDomainState, parentBusy = false, designer = false, agreementsOnly=false }) => {
   const isMobile = useIsMobile();
   const touch = useTouchPrimary();
   const scenarioId = details?.scenario?.id ?? "";
@@ -243,7 +245,7 @@ const PrehistoryPanel = ({ details, onDetailsChange, onDomainState, parentBusy =
   const saved = useMemo(() => recordOf(details), [details]);
   const [draft, setDraft] = useState(() => saved ?? emptyScenarioPrehistory());
   const [canonicalDraft, setCanonicalDraft] = useState(() => scenarioCanonicalAgreements(details?.data?.world));
-  const [historyView,setHistoryView]=useState("events");
+  const [historyView,setHistoryView]=useState(agreementsOnly?"agreements":"events");
   const [selectedEventId,setSelectedEventId]=useState("");
   const [selectedFactKey,setSelectedFactKey]=useState("");
   const [search,setSearch]=useState("");
@@ -281,6 +283,7 @@ const PrehistoryPanel = ({ details, onDetailsChange, onDomainState, parentBusy =
   const [generating, setGenerating] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [diplomacyReview,setDiplomacyReview]=useState(null);
   const abortRef = useRef(null);
   const operationRef = useRef(null);
   // A late save or generation result must not adopt details into a different
@@ -319,8 +322,12 @@ const PrehistoryPanel = ({ details, onDetailsChange, onDomainState, parentBusy =
     original: savedCanonical, draft: canonicalDraft, world, prehistory: draft, startDate,
   }), [savedCanonical, canonicalDraft, world, draft, startDate]);
   const canonicalProblems = canonicalDirty ? canonicalValidation.errors : [];
-  const domainState = startingHistoryDraftState({changed,canonicalDirty,saved,briefing,busy});
+  const domainState = startingHistoryDraftState({changed,canonicalDirty,saved,briefing:agreementsOnly?"":briefing,busy});
   const dirty = domainState.canSave;
+  const pendingDiplomacy=hasPendingScenarioDiplomacy(world.prehistory);
+  const stagedDiplomacy=hasPendingScenarioDiplomacy(draft);
+  const activeReview=diplomacyReview?.details===details&&diplomacyReview.draft===draft&&
+    diplomacyReview.canonicalDraft===canonicalDraft&&diplomacyReview.prompt===prompt?diplomacyReview:null;
   useLayoutEffect(()=>{onDomainState?.({busy,dirty:domainState.dirty});},[onDomainState,busy,domainState.dirty]);
   useLayoutEffect(()=>()=>onDomainState?.({busy:false,dirty:false}),[onDomainState]);
   const polities = useMemo(() => collectScenarioPoliticalPolities(world)
@@ -418,7 +425,7 @@ const PrehistoryPanel = ({ details, onDetailsChange, onDomainState, parentBusy =
         signal: controller.signal,
       });
       if (operationRef.current!==controller || controller.signal.aborted) return;
-      setDraft(normalizeScenarioPrehistory(generated, { draft: true }));
+      setDraft(normalizeScenarioPrehistory({...generated, ...(world.prehistory?.materializedDiplomacy?{materializedDiplomacy:world.prehistory.materializedDiplomacy}:{})}, { draft: true }));
       setMessage("Generated. Edit anything below, then save the pre-history.");
     } catch (nextError) {
       if (operationRef.current===controller && !controller.signal.aborted) setError(nextError?.message || String(nextError));
@@ -436,12 +443,24 @@ const PrehistoryPanel = ({ details, onDetailsChange, onDomainState, parentBusy =
     setMessage("Generation cancelled.");
   };
 
-  const save = async () => {
-    if (!scenarioId || blocked || operationRef.current || !dirty || problems.length || dayOneProblems.length || canonicalProblems.length) return;
+  const save = async (applyReview=false) => {
+    if (!scenarioId || blocked || operationRef.current || (!dirty&&!activeReview) || problems.length || dayOneProblems.length || canonicalProblems.length) return;
+    if(applyReview===true&&!activeReview?.result.token)return;
     const stagedWorld = canonicalDirty ? { ...world, agreements: canonicalValidation.agreements } : world;
     const verified = dayOneEditorProblems(draft, { startDate, world: stagedWorld, verifyWorld: true });
     if (verified.length) {
       setError("Day-one facts could not be saved: " + verified.map((entry) => entry.problem).join(" "));
+      return;
+    }
+    const record = normalizeScenarioPrehistory({ ...draft, prompt });
+    const worldPatch = {
+      ...(changed || (!agreementsOnly&&!saved && Boolean(briefing)) ? { prehistory: record } : {}),
+      ...(canonicalDirty ? { agreements: canonicalValidation.agreements } : {}),
+    };
+    if(applyReview!==true&&stagedDiplomacy){
+      const result=reviewScenarioDiplomacyDraft(scenarioId,world,details.data.game,worldPatch);
+      setDiplomacyReview({result,details,draft,canonicalDraft,prompt,edits:worldPatch});
+      setError("");setMessage("");
       return;
     }
     const token={};
@@ -451,18 +470,18 @@ const PrehistoryPanel = ({ details, onDetailsChange, onDomainState, parentBusy =
     setError("");
     setMessage("");
     try {
-      const record = normalizeScenarioPrehistory({ ...draft, prompt });
-      const worldPatch = {
-        ...(changed || (!saved && Boolean(briefing)) ? { prehistory: record } : {}),
-        ...(canonicalDirty ? { agreements: canonicalValidation.agreements } : {}),
-      };
-      const nextDetails = await saveScenario(scenarioId, { worldPatch });
+      const nextDetails = applyReview===true
+        ? await saveScenario(scenarioId,{reconcileStartingDiplomacy:activeReview.edits
+          ? {token:activeReview.result.token,edits:activeReview.edits}:activeReview.result.token})
+        : await saveScenario(scenarioId, { worldPatch });
       if(operationRef.current!==token)return;
       onDetailsChange?.(nextDetails);
+      setDiplomacyReview(null);
       const accepted=recordOf(nextDetails)??emptyScenarioPrehistory();
       setDraft(accepted);
       setPrompt(accepted.prompt??"");
       setCanonicalDraft(scenarioCanonicalAgreements(nextDetails?.data?.world));
+      if(agreementsOnly){setHistoryView("agreements");setSelectedFactKey("");}
       setMessage("Starting history saved. New games from this scenario use the updated agreements and Day-one facts.");
     } catch (nextError) {
       if(operationRef.current===token)setError(nextError?.message || String(nextError));
@@ -473,7 +492,14 @@ const PrehistoryPanel = ({ details, onDetailsChange, onDomainState, parentBusy =
       }
     }
   };
+  const reviewSavedDiplomacy=()=>{
+    if(blocked||domainState.dirty||operationRef.current)return;
+    const result=reviewScenarioDiplomacy(scenarioId,world,details.data.game);
+    setDiplomacyReview({result,details,draft,canonicalDraft,prompt,edits:null});
+    setError("");setMessage("");
+  };
   const discard = () => {
+    setDiplomacyReview(null);
     setDraft(saved ?? emptyScenarioPrehistory());
     setCanonicalDraft(savedCanonical);
     setPrompt(saved?.prompt ?? "");
@@ -549,6 +575,29 @@ const PrehistoryPanel = ({ details, onDetailsChange, onDomainState, parentBusy =
           value={draft.summary}
         />
       </section>);
+  const diplomacyReviewSection=(pendingDiplomacy||activeReview)?<section className={designer?"oh-world-tools":undefined} style={designer?undefined:sectionStyle}>
+    <strong>Starting diplomatic relations</strong>
+    {!activeReview&&<button type="button" className="oh-tap" style={buttonStyle} disabled={blocked||domainState.dirty} onClick={reviewSavedDiplomacy}>Review</button>}
+    {activeReview&&<div style={{display:"grid",gap:".4rem"}}>
+      {activeReview.result.ok&&activeReview.result.patch?<>
+        <div style={hintStyle}><span>Relationship</span>{" "}<span data-no-translate>{world.relations?.length??0} {"\u2192"} {activeReview.result.patch.relations.length}</span></div>
+        <div style={hintStyle}><span>Agreements</span>{" "}<span data-no-translate>{world.agreements?.length??0} {"\u2192"} {activeReview.result.patch.agreements.length}</span></div>
+        <details style={{fontSize:".75rem"}}>
+          <summary>Review</summary>
+          <div style={{display:"grid",gap:".5rem",maxHeight:"15rem",overflow:"auto",overflowWrap:"anywhere"}}>
+            {activeReview.result.receipt.map((item,index)=>{
+              const relation=item.kind==="relation";
+              const row=(relation?activeReview.result.patch.relations:activeReview.result.patch.agreements).find(entry=>entry.id===item.canonicalId);
+              return row?<div key={item.kind+"-"+item.ref+"-"+index} data-no-translate><strong>{relation?[row.a,row.b].join(" / ")+" ("+row.score+")":row.title}</strong>{item.operation&&<small>{item.operation} ? {item.operationStatus}{item.operationScore!==undefined?" ("+item.operationScore+")":""}</small>}<div>{relation?row.summary:row.terms}</div></div>:null;
+            })}
+          </div>
+        </details>
+        <div style={hintStyle}>Existing campaign saves are unaffected.</div>
+        <button type="button" className="oh-tap" style={primaryButtonStyle} disabled={blocked} onClick={()=>save(true)}>Apply to Scenario</button>
+      </>:<div role="alert" style={{...hintStyle,color:"#fca5a5",overflowWrap:"anywhere"}}>{activeReview.result.reason||"Nothing to change."}</div>}
+      <button type="button" className="oh-tap" style={buttonStyle} disabled={blocked} onClick={()=>setDiplomacyReview(null)}>Cancel</button>
+    </div>}
+  </section>:null;
   const actionsSection = (<div className={designer?"oh-ad-history-actions":undefined}>
       {error ? <div style={{ color: "#fca5a5", fontSize: "0.72rem", lineHeight: 1.5, marginTop: "0.7rem", overflowWrap: "anywhere" }}>{error}</div> : null}
       {message ? <div style={{ color: "rgba(255,255,255,0.72)", fontSize: "0.72rem", lineHeight: 1.5, marginTop: "0.7rem" }}>{message}</div> : null}
@@ -561,7 +610,7 @@ const PrehistoryPanel = ({ details, onDetailsChange, onDomainState, parentBusy =
         ))}
       </div> : null}
       <div style={{ display: "flex", flexWrap: "wrap", gap: "0.45rem", marginTop: "0.75rem" }}>
-        <button className="oh-tap" disabled={blocked || !dirty || problems.length > 0 || dayOneProblems.length > 0 || canonicalProblems.length > 0} onClick={save} style={touchFit({ ...primaryButtonStyle, opacity: busy || !dirty || problems.length || dayOneProblems.length || canonicalProblems.length ? 0.55 : 1 }, touch)} type="button">Save starting history</button>
+        <button className="oh-tap" disabled={blocked || !dirty || problems.length > 0 || dayOneProblems.length > 0 || canonicalProblems.length > 0} onClick={()=>save()} style={touchFit({ ...primaryButtonStyle, opacity: busy || !dirty || problems.length || dayOneProblems.length || canonicalProblems.length ? 0.55 : 1 }, touch)} type="button">{stagedDiplomacy?"Review":agreementsOnly?"Save":"Save starting history"}</button>
         <button className="oh-tap" disabled={blocked || !dirty} onClick={discard} style={touchFit({ ...buttonStyle, opacity: busy || !dirty ? 0.55 : 1 }, touch)} type="button">Discard changes</button>
       </div>
       </div>);
@@ -610,7 +659,7 @@ const PrehistoryPanel = ({ details, onDetailsChange, onDomainState, parentBusy =
     const visible=ordered.filter(({event})=>!query||[event.date,event.title,event.description].some(v=>String(v??"").toLowerCase().includes(query)));
     const selected=ordered.find(row=>row.event.id===selectedEventId)??visible[0]??ordered[0];
     const factKind=row=>row.family==="canonicalUpdates"?row.kind:({warUpdates:"war",relationUpdates:"relation",agreementUpdates:"agreement",puppetUpdates:"puppet",storylineUpdates:"storyline"}[row.family]);
-    const factRows=dayOne.map(row=>({row,key:row.family+":"+row.index,kind:factKind(row),names:[...row.sideA,...row.sideB],title:row.title||[row.sideA.join(", "),row.sideB.join(", ")].filter(Boolean).join(" / ")||"Day-one facts",detail:row.detail,invalid:dayOneProblemsByKey.has(row.family+":"+row.index)}));
+    const factRows=dayOne.filter(row=>!agreementsOnly||factKind(row)==="agreement").map(row=>({row,key:row.family+":"+row.index,kind:factKind(row),names:[...row.sideA,...row.sideB],title:row.title||[row.sideA.join(", "),row.sideB.join(", ")].filter(Boolean).join(" / ")||"Day-one facts",detail:row.detail,invalid:dayOneProblemsByKey.has(row.family+":"+row.index)}));
     const agreementRows=canonicalDraft.map((agreement,index)=>({agreement,index,key:["agreement",index].join(":"),kind:"agreement",title:agreement.title||agreement.id||"Existing scenario agreements",names:[...new Set([...(Array.isArray(agreement.parties)?agreement.parties:[]),agreement.guarantor,agreement.beneficiary,agreement.grantor,agreement.grantee].filter(Boolean))],detail:agreement.type,invalid:canonicalProblems.some(p=>p.id===agreement.id)}));
     const records=historyView==="agreements"?agreementRows:factRows;
     const matchingRecords=filterHistoryRecords(records,historyView==="facts"?factFilter:"all",recordSearch);
@@ -620,19 +669,19 @@ const PrehistoryPanel = ({ details, onDetailsChange, onDomainState, parentBusy =
     const pinnedFact=selectedFact&&!matchingRecords.includes(selectedFact)?selectedFact:null;
     const clearRecordFilters=()=>{setFactFilter("all");setRecordSearch("");setSelectedFactKey("");};
     const flagFor=name=>resolvePolityFlag({polity:name,world,flags:flagAsset.id===scenarioId?flagAsset.flags:{},identityIndex}).imageUrl;
-    const parties=names=><span className="oh-history-parties">{names.map((name,index)=>{const url=flagFor(name);return <span key={name+":"+index}>{url&&<img src={url} alt="" loading="lazy" onError={e=>{e.currentTarget.hidden=true;}}/>}<span>{name}</span></span>;})}</span>;
-    const views=[["events","Historical events",eventCount],["summary","Historical summary",null],["facts","Day-one facts",dayOne.length],["agreements","Existing scenario agreements",canonicalDraft.length],["generate","Generate",null]];
+    const parties=names=><span className="oh-history-parties">{names.map((name,index)=>{const url=flagFor(name);return <span key={name+":"+index}>{url&&<img src={bundledFlagUrl(url)} alt="" loading="lazy" onError={e=>{e.currentTarget.hidden=true;}}/>}<span>{name}</span></span>;})}</span>;
+    const views=agreementsOnly?[["agreements","Existing scenario agreements",canonicalDraft.length],["facts","Day-one facts",factRows.length]]:[["events","Historical events",eventCount],["summary","Historical summary",null],["facts","Day-one facts",dayOne.length],["agreements","Existing scenario agreements",canonicalDraft.length],["generate","Generate",null]];
     const kinds=[["relation","Relationship"],["agreement","Agreement"],["storyline","Ongoing storyline"],["war","War"],["puppet","Subordination"]];
     const recordCard=r=><button type="button" key={r.key} aria-pressed={selectedFact?.key===r.key} onClick={()=>setSelectedFactKey(r.key)}><strong>{r.title}</strong>{parties(r.names)}<small>{r.detail}{r.invalid&&<span className="oh-history-invalid" aria-label="Invalid value"> !</span>}</small></button>;
     const selectedProblems=selected?problemsById.get(selected.event.id)??[]:[];
     return <div className="oh-ad-history oh-world-timeline oh-history-workbench">
       <aside className="oh-world-timeline-list oh-ad-event-list" data-record-filters={historyView==="facts"||historyView==="agreements"||undefined}>
-        <header><h2>Starting history</h2></header>
+        <header><h2>{agreementsOnly?"Agreements":"Starting history"}</h2></header>
         <nav className="oh-history-views">{views.map(([key,label,total])=><button type="button" key={key} aria-pressed={historyView===key} disabled={blocked&&key!==historyView} onClick={()=>{setHistoryView(key);setSelectedFactKey("");setRecordSearch("");setFactFilter("all");}}><span>{label}</span>{total!==null&&<small aria-hidden="true">{total}</small>}</button>)}</nav>
         {historyView==="events"&&<><input aria-label="Search historical events" placeholder="Search historical events" value={search} onChange={e=>setSearch(e.target.value)}/><div ref={eventListRef} className="oh-ad-event-rows">{groupTimelineRows(visible,row=>row.event.date).map((group,i)=><div className="oh-world-month" key={group.label+":"+i}><h3>{group.label}</h3>{group.rows.map(({event})=><button key={event.id} type="button" aria-pressed={selected?.event.id===event.id} onClick={()=>setSelectedEventId(event.id)}><small><span>{event.date||"No date"}</span>{problemsById.has(event.id)&&<span aria-hidden="true"> !</span>}</small><strong>{event.title||"New event"}</strong><small>{event.kind} {"\u00b7"} {event.importance}</small></button>)}</div>)}</div><button type="button" className="oh-ad-primary" disabled={blocked||eventCount>=MAX_PREHISTORY_EVENTS} onClick={addEvent}>+ Add event</button></>}
         {(historyView==="facts"||historyView==="agreements")&&<>
           <input aria-label={"Search the record\u2026"} placeholder={"Search the record\u2026"} value={recordSearch} onChange={e=>{setRecordSearch(e.target.value);setSelectedFactKey("");}}/>
-          {historyView==="facts"&&<nav className="oh-history-views oh-history-counts" aria-label="Filters">{[["all","All"],...kinds].map(([key,label])=><button type="button" key={key} aria-pressed={factFilter===key} onClick={()=>{setFactFilter(key);setSelectedFactKey("");}}><span>{label}</span><small aria-hidden="true">{key==="all"?factRows.length:factRows.filter(r=>r.kind===key).length}</small></button>)}</nav>}
+          {historyView==="facts"&&<nav className="oh-history-views oh-history-counts" aria-label="Filters">{[["all","All"],...kinds.filter(([kind])=>!agreementsOnly||kind==="agreement")].map(([key,label])=><button type="button" key={key} aria-pressed={factFilter===key} onClick={()=>{setFactFilter(key);setSelectedFactKey("");}}><span>{label}</span><small aria-hidden="true">{key==="all"?factRows.length:factRows.filter(r=>r.kind===key).length}</small></button>)}</nav>}
           <footer><small data-no-translate>{matchingRecords.length}/{records.length}</small>{(recordSearch||(historyView==="facts"&&factFilter!=="all"))&&<button type="button" className="oh-history-clear-filter" onClick={clearRecordFilters}>Clear filters</button>}</footer>
         </>}
       </aside>
@@ -641,7 +690,8 @@ const PrehistoryPanel = ({ details, onDetailsChange, onDomainState, parentBusy =
         {historyView==="summary"&&<fieldset disabled={blocked}>{summarySection}</fieldset>}
         {historyView==="generate"&&generateSection}
         {(historyView==="facts"||historyView==="agreements")&&<><header><h2>{historyView==="facts"?"Day-one facts":"Existing scenario agreements"}</h2><p>{historyView==="facts"?"Use the exact scenario country names.":"Existing scenario agreements"}</p></header>
-          {historyView==="facts"&&<div className="oh-history-add-facts">{AUTHORABLE_DAY_ONE_KINDS.map(kind=><button key={kind} type="button" className="oh-ad-back" disabled={blocked||draft.updates.canonicalUpdates.length>=MAX_SEMANTIC_DAY_ONE_FACTS} onClick={()=>{setFactFilter(kind);setRecordSearch("");setSelectedFactKey(["canonicalUpdates",draft.updates.canonicalUpdates.length].join(":"));addDayOne(kind);}}>{kind==="relation"?"+ Relationship":kind==="agreement"?"+ Agreement":"+ Storyline"}</button>)}</div>}
+          {historyView==="facts"&&<div className="oh-history-add-facts">{AUTHORABLE_DAY_ONE_KINDS.filter(kind=>!agreementsOnly||kind==="agreement").map(kind=><button key={kind} type="button" className="oh-ad-back" disabled={blocked||draft.updates.canonicalUpdates.length>=MAX_SEMANTIC_DAY_ONE_FACTS} onClick={()=>{setFactFilter(kind);setRecordSearch("");setSelectedFactKey(["canonicalUpdates",draft.updates.canonicalUpdates.length].join(":"));addDayOne(kind);}}>{kind==="relation"?"+ Relationship":kind==="agreement"?"+ Agreement":"+ Storyline"}</button>)}</div>}
+          {agreementsOnly&&historyView==="agreements"&&<div className="oh-history-add-facts"><button type="button" className="oh-ad-back" disabled={blocked||draft.updates.canonicalUpdates.length>=MAX_SEMANTIC_DAY_ONE_FACTS} onClick={()=>{setHistoryView("facts");setFactFilter("agreement");setRecordSearch("");setSelectedFactKey(["canonicalUpdates",draft.updates.canonicalUpdates.length].join(":"));addDayOne("agreement");}}>+ Agreement</button></div>}
           {pinnedFact&&<section className="oh-history-record-group" data-pinned-record><h3>Selected</h3>{recordCard(pinnedFact)}</section>}
           {kinds.filter(([kind])=>matchingRecords.some(r=>r.kind===kind)).map(([kind,label])=><section className="oh-history-record-group" key={kind}><h3>{label}</h3>{matchingRecords.filter(r=>r.kind===kind).map(recordCard)}</section>)}
           {records.length>0&&!matchingRecords.length&&<p>Nothing matches those filters.</p>}
@@ -655,7 +705,8 @@ const PrehistoryPanel = ({ details, onDetailsChange, onDomainState, parentBusy =
         {historyView==="events"&&selected&&<section className="oh-world-tools"><strong>Event tools</strong><button type="button" disabled={blocked||selected.index===0||draft.events[selected.index-1]?.date!==selected.event.date} onClick={()=>moveEvent(selected.index,-1)}>Move up</button><button type="button" disabled={blocked||selected.index===eventCount-1||draft.events[selected.index+1]?.date!==selected.event.date} onClick={()=>moveEvent(selected.index,1)}>Move down</button><button type="button" className="oh-ad-danger" disabled={blocked} onClick={()=>removeEvent(selected.index)}>Remove event</button></section>}
         {(historyView==="facts"||historyView==="agreements")&&selectedFact&&<fieldset disabled={blocked} key={selectedFact.key} onFocusCapture={()=>setSelectedFactKey(selectedFact.key)}>{selectedFact.row?renderFact(selectedFact.row):renderAgreement(selectedFact.agreement,selectedFact.index)}</fieldset>}
         {polities.length?<datalist id="oh-prehistory-polities">{polities.map(name=><option key={name} value={name}/>)}</datalist>:null}
-        <section className="oh-world-tools"><strong>Authoring tools</strong><p>Starting history uses the saved scenario and has its own Save starting history button. Other scenario edits are not saved by that button.</p><button type="button" disabled={blocked} onClick={()=>setHistoryView("generate")}>Generate pre-history</button></section>
+        {diplomacyReviewSection}
+        {!agreementsOnly&&<section className="oh-world-tools"><strong>Authoring tools</strong><p>Starting history uses the saved scenario and has its own Save starting history button. Other scenario edits are not saved by that button.</p><button type="button" disabled={blocked} onClick={()=>setHistoryView("generate")}>Generate pre-history</button></section>}
         </div>
         {actionsSection}
       </aside>
@@ -703,6 +754,7 @@ const PrehistoryPanel = ({ details, onDetailsChange, onDomainState, parentBusy =
       {summarySection}
       {legacyFacts}
       </fieldset>
+      {diplomacyReviewSection}
       {actionsSection}
     </div>
   );

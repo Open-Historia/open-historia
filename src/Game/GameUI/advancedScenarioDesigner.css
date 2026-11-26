@@ -290,3 +290,110 @@
 .oh-ad-shell[data-context-focus] .oh-context-writer{max-width:900px}
 @media(max-width:1050px){.oh-context-workbench{grid-template-columns:minmax(0,1fr);overflow:auto;grid-template-rows:minmax(510px,1fr) auto}.oh-context-inspector{border-left:0;border-top:1px solid var(--oh-grey-border);overflow:visible}.oh-ad-shell[data-context-focus] .oh-context-workbench{grid-template-rows:minmax(420px,1fr)}}
 @media(max-width:650px){.oh-context-writer{padding:.8rem;gap:.6rem}.oh-context-toolbar{gap:.3rem}.oh-context-toolbar button{padding:.3rem .4rem}.oh-context-writer>header h1{font-size:1.15rem}.oh-context-history{border:0;padding-left:0}}
+
+/* Starting conditions: same shared fields, dedicated scenario polity selection. */
+.oh-ad-main[data-world-start]{display:flex;flex-direction:column;min-height:0;padding:0;overflow:hidden}
+.oh-ad-world[data-start]{display:flex;flex:1;min-height:0;width:100%;max-width:none;margin:0}
+.oh-start-workbench{display:grid;grid-template-columns:minmax(230px,25%) minmax(0,1fr) minmax(230px,23%);flex:1;min-width:0;min-height:0;overflow:hidden}
+.oh-start-roster,.oh-start-centre,.oh-start-inspector{min-width:0;min-height:0;padding:1rem;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--oh-grey-border-strong) transparent}
+.oh-start-roster{display:flex;flex-direction:column;gap:.65rem;background:var(--oh-grey-surface);border-right:1px solid var(--oh-grey-border);overflow:hidden}
+.oh-start-roster header,.oh-start-roster footer{display:flex;align-items:center;justify-content:space-between;font-size:.85rem}
+.oh-start-roster small,.oh-start-roster-label{color:var(--oh-grey-muted);font-size:.72rem}
+.oh-start-roster-label{font-weight:700;text-transform:uppercase;letter-spacing:.05em}
+.oh-start-roster>input{width:100%;min-width:0;padding:.5rem .65rem;border:1px solid var(--oh-grey-border);border-radius:5px;background:var(--oh-grey-bg);color:var(--oh-grey-text)}
+.oh-start-pinned,.oh-start-roster-list button{display:flex;align-items:center;gap:.55rem;min-width:0;padding:.55rem .65rem;font-size:.8rem;text-align:left;overflow-wrap:anywhere;border:1px solid transparent;border-radius:5px;background:var(--oh-grey-bg)}
+.oh-start-pinned{background:var(--oh-ui-active);border-color:var(--oh-ui-accent)}
+.oh-start-pinned strong,.oh-start-roster-list button>span:not([aria-hidden]){flex:1;min-width:0}
+.oh-start-pinned>span[aria-hidden]:last-child,.oh-start-roster-list button[aria-pressed=true]>span[aria-hidden]:last-child{color:var(--oh-ui-accent)}
+.oh-start-roster img,.oh-start-no-flag{width:30px;height:20px;object-fit:contain;border-radius:2px;flex-shrink:0}
+.oh-start-no-flag{display:grid;place-items:center;color:var(--oh-grey-muted)}
+.oh-start-roster-list{flex:1;min-height:0;overflow:auto;display:grid;align-content:start;gap:.25rem;scrollbar-width:thin;scrollbar-color:var(--oh-grey-border-strong) transparent}
+.oh-start-roster-list button[aria-pressed=true]{border-color:var(--oh-ui-accent);background:var(--oh-ui-active)}
+.oh-start-roster-list button:hover:not([aria-pressed=true]){background:var(--oh-grey-raised)}
+.oh-start-roster footer{border-top:1px solid var(--oh-grey-border);padding-top:.65rem}
+.oh-start-centre{width:100%;max-width:960px;margin:0 auto;padding:1.3rem clamp(.9rem,2vw,2rem)}
+.oh-start-centre>header h1{font-size:1.4rem;margin:0}
+.oh-start-centre>header p{font-size:.8rem;color:var(--oh-grey-muted);margin:.35rem 0 1rem}
+.oh-start-centre fieldset{min-width:0;border:0;padding:0;margin:0}
+.oh-start-centre .oh-ad-start-card{background:transparent;border:0;padding:0}
+.oh-start-centre .oh-ad-start-card>header{display:none}
+.oh-start-centre .oh-ad-start-fields{grid-template-columns:minmax(0,1fr);gap:.8rem}
+.oh-start-centre .oh-ad-start-fields>div{background:var(--oh-grey-surface);border:1px solid var(--oh-grey-border);border-radius:6px;padding:.85rem}
+.oh-start-selected{display:grid;gap:.7rem}
+.oh-start-selected>small{font-size:.75rem;color:var(--oh-grey-muted)}
+.oh-start-selected>div{display:flex;align-items:center;gap:.85rem;overflow-wrap:anywhere}
+.oh-start-selected>div img,.oh-start-selected>div .oh-start-no-flag{width:64px;height:43px;object-fit:contain;flex-shrink:0}
+.oh-start-selected strong{font-size:1.2rem}
+.oh-start-manual{margin-top:.65rem;font-size:.75rem;color:var(--oh-grey-muted)}
+.oh-start-manual summary{cursor:pointer}
+.oh-start-manual[open] summary{margin-bottom:.6rem}
+.oh-start-date-preview{font-size:.82rem;color:var(--oh-ui-accent);margin-top:.5rem;overflow-wrap:anywhere}
+.oh-start-preview{display:grid;justify-items:center;text-align:center;gap:.65rem;padding:1rem;margin:.8rem 0;background:var(--oh-grey-raised);border:1px solid var(--oh-grey-border);border-radius:6px;overflow-wrap:anywhere}
+.oh-start-preview img,.oh-start-preview .oh-start-no-flag{width:54px;height:36px;object-fit:contain}
+.oh-start-preview>div{border-top:1px solid var(--oh-grey-border);padding-top:.6rem;width:100%;color:var(--oh-ui-accent);font-weight:700;font-size:1rem}
+.oh-start-inspector .oh-context-counts dd{text-align:right;overflow-wrap:anywhere}
+@media(max-width:1200px){.oh-start-workbench{grid-template-columns:minmax(180px,28%) minmax(0,1fr);overflow:auto;align-items:start}.oh-start-roster{height:65vh;min-height:340px}.oh-start-centre{overflow:visible}.oh-start-inspector{grid-column:1/-1;border-left:0;border-top:1px solid var(--oh-grey-border)}}
+@media(max-width:650px){.oh-start-workbench{display:block}.oh-start-roster{height:320px;min-height:0;border-right:0;border-bottom:1px solid var(--oh-grey-border)}.oh-start-centre{padding:.8rem}.oh-start-selected strong{font-size:1rem}}
+
+.oh-start-date-preview[data-valid=false],.oh-start-preview>div[data-valid=false]{color:var(--oh-grey-muted)}
+
+/* Politics uses the same saved scenario and native domain editors as the legacy
+   managers. Only their presentation and navigation differ in Designer mode. */
+.oh-ad-main[data-politics-workspace]{display:flex;flex-direction:column;min-height:0;padding:0;overflow:hidden}
+.oh-politics-host{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0}
+.oh-politics-host[hidden],.oh-politics-fields [hidden]{display:none!important}
+.oh-politics-workbench{display:grid;grid-template-columns:minmax(200px,23%) minmax(0,1fr) minmax(230px,24%);flex:1;min-height:0;min-width:0;overflow:hidden}
+.oh-politics-roster,.oh-politics-main,.oh-politics-inspector{min-width:0;min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--oh-grey-border-strong) transparent}
+.oh-politics-roster,.oh-politics-inspector{background:var(--oh-grey-surface);padding:.85rem}
+.oh-politics-roster{display:flex;flex-direction:column;gap:.65rem;border-right:1px solid var(--oh-grey-border)}
+.oh-politics-roster>div:first-child{padding:0!important}
+.oh-politics-roster>div:nth-child(2){padding:0!important;min-height:0}
+.oh-politics-main{padding:1rem}
+.oh-politics-inspector{display:flex;flex-direction:column;gap:.85rem;border-left:1px solid var(--oh-grey-border)}
+.oh-politics-pane-header{display:flex;justify-content:space-between;align-items:center;gap:.5rem;font-size:.95rem;margin-bottom:.65rem;min-width:0}
+.oh-politics-pane-header small{color:var(--oh-grey-muted);font-size:.7rem;white-space:nowrap}
+.oh-politics-sections{display:flex;flex-wrap:wrap;gap:.35rem;margin:.65rem 0 .8rem}
+.oh-politics-sections button{background:var(--oh-grey-raised);border:1px solid var(--oh-grey-border);border-radius:6px;padding:.4rem .55rem;font-size:.72rem;font-weight:700}
+.oh-politics-sections button[aria-pressed=true],.oh-politics-roster-row[aria-pressed=true],.oh-politics-relation-row[aria-pressed=true]{background:var(--oh-ui-active);border-color:var(--oh-ui-accent)}
+.oh-politics-fields{min-width:0}
+.oh-politics-fields>details[data-politics-section]>summary,.oh-politics-generation-settings [data-generation-settings]>summary{display:none}
+.oh-politics-fields>details[data-politics-section]{min-width:0;overflow-wrap:anywhere}
+.oh-politics-fields>details[data-politics-section]>div{grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr))!important}
+.oh-politics-flag{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;width:27px;height:18px;overflow:hidden;border-radius:3px;border:1px solid var(--oh-grey-border);background:var(--oh-grey-raised);color:var(--oh-grey-muted);font-size:12px}
+.oh-politics-flag img{width:100%;height:100%;object-fit:cover}
+.oh-politics-flag[data-large]{width:54px;height:36px;border-radius:5px}
+.oh-politics-identity{display:flex;flex-direction:column;align-items:flex-start;gap:.4rem;padding:.85rem;border:1px solid var(--oh-grey-border);border-radius:8px;background:var(--oh-grey-raised);overflow-wrap:anywhere}
+.oh-politics-identity>strong{font-size:1.1rem}.oh-politics-identity>small{color:var(--oh-grey-muted);font-size:.7rem;line-height:1.45}
+.oh-politics-meter{display:flex;flex-direction:column;gap:.4rem;padding:.75rem;border:1px solid var(--oh-grey-border);border-radius:8px;background:var(--oh-grey-bg)}
+.oh-politics-meter>small{font-size:.72rem;color:var(--oh-grey-muted)}.oh-politics-meter>strong{font-size:1.55rem;font-variant-numeric:tabular-nums}.oh-politics-meter>strong small{font-size:.75rem;color:var(--oh-grey-muted)}
+.oh-politics-meter-track,.oh-politics-seat-bar{display:flex;overflow:hidden;height:6px;background:var(--oh-grey-border);border-radius:4px}.oh-politics-meter-track i{background:var(--oh-ui-accent)}.oh-politics-seat-bar{height:14px;margin:.55rem 0}
+.oh-politics-facts{display:grid;gap:.55rem;margin:.5rem 0}.oh-politics-facts div{display:flex;justify-content:space-between;gap:.6rem;border-bottom:1px solid var(--oh-grey-border);padding-bottom:.5rem}.oh-politics-facts dt{font-size:.73rem;color:var(--oh-grey-muted)}.oh-politics-facts dd{margin:0;min-width:0;text-align:right;font-weight:700;overflow-wrap:anywhere;font-size:.76rem}
+.oh-politics-block{display:flex;flex-direction:column;gap:.45rem;padding:.7rem;border:1px solid var(--oh-grey-border);border-radius:8px;background:var(--oh-grey-bg);overflow-wrap:anywhere}
+.oh-politics-block>p,.oh-politics-block>small{color:var(--oh-grey-muted);font-size:.72rem;line-height:1.45;margin:.2rem 0}
+.oh-politics-block>button{justify-content:space-between;padding:.45rem .55rem;font-size:.74rem}
+.oh-politics-inspector-scroll{min-height:0;flex:1;overflow:auto;display:flex;flex-direction:column;gap:.85rem;scrollbar-width:thin;scrollbar-color:var(--oh-grey-border-strong) transparent}.oh-politics-inspector-scroll>*{flex-shrink:0}.oh-politics-save{flex-shrink:0;margin-top:auto;border-top:1px solid var(--oh-grey-border);padding-top:.65rem}
+.oh-politics-save>div{flex-direction:column!important}.oh-politics-save button{width:100%}
+.oh-politics-member-preview{display:grid;gap:.4rem}.oh-politics-member-preview>div{display:flex;align-items:center;gap:.5rem;font-size:.74rem}
+.oh-politics-subbar{flex-shrink:0}.oh-politics-subbar .oh-ad-modebar{padding:.35rem .8rem}
+.oh-politics-roster-scroll{flex:1;min-height:0;overflow:auto}
+.oh-politics-roster-row,.oh-politics-relation-row{display:flex;align-items:center;width:100%;gap:.45rem;background:var(--oh-grey-bg);border:1px solid var(--oh-grey-border);border-radius:7px;padding:.55rem;text-align:left;margin-bottom:.3rem;font-size:.76rem}
+.oh-politics-roster-row>span:not(.oh-politics-flag){flex:1;min-width:0;overflow-wrap:anywhere}
+.oh-politics-roster-row>small{margin-left:auto;color:var(--oh-grey-muted);font-variant-numeric:tabular-nums}
+.oh-politics-relation-list,.oh-politics-relation-detail{display:flex;flex-direction:column;gap:.7rem}
+.oh-politics-relation-list>label,.oh-politics-relation-detail>label{margin:0}
+.oh-politics-relation-rows{display:grid;gap:.35rem;align-content:start}
+.oh-politics-relation-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.4rem;min-width:0}
+.oh-politics-relation-row small{grid-column:1/-1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--oh-grey-muted)}
+.oh-politics-relation-names{display:flex;align-items:center;gap:.35rem;min-width:0;flex-wrap:wrap;font-weight:700}.oh-politics-relation-names>span{overflow-wrap:anywhere}
+.oh-politics-relation-row>[data-band]{font-size:1rem;font-weight:850;font-variant-numeric:tabular-nums}
+.oh-politics-diplomacy [data-band="friendly"],.oh-politics-diplomacy [data-band="cordial"]{color:#86efac}.oh-politics-diplomacy [data-band="hostile"],.oh-politics-diplomacy [data-band="rival"]{color:#fca5a5}.oh-politics-diplomacy [data-band="cautious"],.oh-politics-diplomacy [data-band="strained"]{color:#fbbf24}
+.oh-politics-pair-flags{display:flex;align-items:center;gap:.6rem}
+.oh-politics-generation-settings>details{margin:0!important;min-width:0}.oh-politics-generation-settings>details>div:first-of-type{flex-direction:column;align-items:stretch!important}
+.oh-politics-generation-settings button,.oh-politics-generation-settings label{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.oh-politics-generation-settings label{flex-wrap:wrap}.oh-politics-generation-settings select{max-width:100%}
+.oh-politics-generation-overview{display:grid;grid-template-columns:minmax(0,1fr);gap:1rem;margin:.9rem 0}
+.oh-politics-generation .oh-politics-inspector>div[style*="grid-template-columns"]{grid-template-columns:minmax(0,1fr)!important;margin:0!important}
+.oh-politics-run-actions>div{display:flex;flex-direction:column;align-items:stretch!important;margin:0!important}.oh-politics-run-actions button{width:100%;min-width:0!important;white-space:normal}
+.oh-politics-reconcile-notice{display:flex;align-items:center;gap:.8rem;padding:1rem}
+@media(max-width:1200px){.oh-politics-workbench{grid-template-columns:minmax(175px,26%) minmax(0,1fr);overflow:auto;align-items:start}.oh-politics-roster{max-height:70vh;min-height:250px}.oh-politics-main{overflow:visible}.oh-politics-inspector{grid-column:1/-1;border-left:0;border-top:1px solid var(--oh-grey-border)}.oh-politics-generation-settings{max-height:none}.oh-politics-inspector-scroll{overflow:visible;flex:0 0 auto}.oh-politics-save>div{flex-direction:row!important}.oh-politics-save button{width:auto}}
+@media(max-width:650px){.oh-politics-workbench{display:block}.oh-politics-roster{max-height:310px;min-height:0;border-right:0;border-bottom:1px solid var(--oh-grey-border)}.oh-politics-main{padding:.8rem}.oh-politics-generation-settings{max-height:none}.oh-politics-generation-overview{grid-template-columns:1fr}}

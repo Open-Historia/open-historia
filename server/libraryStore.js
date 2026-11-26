@@ -3,6 +3,7 @@ import fs from "fs";
 import { scenarioFilesFingerprint } from "./scenarioFingerprint.js";
 import { normalizeFeatureOverrides, normalizeFeatureSettings } from "./gameFeatures.js";
 import { assertEconomicDisplayCurrencyChoice } from "./economicDisplayCurrency.js";
+import { applyReviewedScenarioDiplomacy, assertScenarioDiplomaticHistoryPatch } from "./scenarioDiplomacyReview.js";
 import { assertFreshScenarioTreasurySeed } from "./scenarioTreasurySeed.js";
 import { assertCustomStatsAsset, seedCustomStatGrowth } from "./statIndexDefinitions.js";
 import {seedScenarioStatBaselines,assertScenarioBaselineDefinition,assertScenarioBundleBaselines,bundleStatsDefinition} from "./scenarioStatBaselines.js";
@@ -574,6 +575,7 @@ const TEMPLATE_WORLD_OVERRIDE_KEYS = [
   "politicalActors",
   "institutions",
   "powerStatus",
+  "relations",
   "agreements",
   "units",
   // What the Workshop authors besides the map: structures (markers), puppet
@@ -2593,7 +2595,7 @@ const createGame = ({
 // store alike: hubOrigin only as null, which unlinks the scenario from the post
 // it was downloaded from (a write that tries to link one is refused),
 // hubPublished (the player's own posts) and hubReviews (suggestions reviewed).
-const updateScenario = (scenarioId, body = {}) => {
+const updateScenario = (scenarioId, body = {}, { bundleReplacement = false } = {}) => {
   const {
     accentColor,
     countryNameOverrides,
@@ -2624,6 +2626,19 @@ const updateScenario = (scenarioId, body = {}) => {
     throw new Error(`Scenario not found: ${scenarioId}`);
   }
 
+  if (Object.hasOwn(body, "reconcileStartingDiplomacy")) {
+    const worldPath = getScenarioJsonPath(scenarioId, "world");
+    const savedWorld = readJsonFile(worldPath, JSON_ASSET_DEFAULTS.world);
+    const savedGame = readJsonFile(getScenarioJsonPath(scenarioId, "game"), JSON_ASSET_DEFAULTS.game);
+    const nextWorld = applyReviewedScenarioDiplomacy(scenarioId, savedWorld, savedGame, body);
+    // The ledgers and removal of the old seeds share one atomic file replacement.
+    // No unrelated scenario asset is rewritten by this transaction.
+    writeJsonFileAtomic(worldPath, nextWorld);
+    invalidateOwnerSchemaCache("scenario", scenarioId);
+    writeScenarioMeta(scenarioId, {});
+    return getScenarioDetails(scenarioId);
+  }
+
   // A write that only records hub bookkeeping is not an edit: it must not stamp
   // updatedAt, and must not mark a downloaded copy as changed.
   const provenance = pickHubProvenance(body);
@@ -2635,6 +2650,10 @@ const updateScenario = (scenarioId, body = {}) => {
     return getScenarioDetails(scenarioId);
   }
 
+  if (!bundleReplacement && (world || worldPatch || game || gamePatch)) {
+    assertScenarioDiplomaticHistoryPatch(readJsonFile(getScenarioJsonPath(scenarioId,"world"),JSON_ASSET_DEFAULTS.world),
+      readJsonFile(getScenarioJsonPath(scenarioId,"game"),JSON_ASSET_DEFAULTS.game),body);
+  }
   if (statsDefinition !== undefined && statsDefinition !== null) assertCustomStatsAsset(statsDefinition);
   if (world || worldPatch || statsDefinition !== undefined) {
     const savedWorld=readJsonFile(getScenarioJsonPath(scenarioId,"world"),JSON_ASSET_DEFAULTS.world);
@@ -4629,7 +4648,7 @@ const importScenarioBundle = (bundle, { setSelected = true } = {}) => {
     },
     world: data.world ?? {},
     ...(data.world?.startingStatBaselines!==undefined?{statsDefinition:bundleStatsDefinition(bundle)}:{}),
-  });
+  }, { bundleReplacement: true });
 
   for (const [assetKey, assetValue] of Object.entries(assets)) {
     if (!(Object.hasOwn(UPLOADABLE_SCENARIO_ASSET_FILES, assetKey))) {
@@ -4765,7 +4784,7 @@ const updateScenarioFromBundle = (scenarioId, bundle) => {
     },
     world,
     ...(world.startingStatBaselines!==undefined?{statsDefinition:bundleStatsDefinition(bundle)}:{}),
-  });
+  }, { bundleReplacement: true });
 
   for (const assetKey of Object.keys(UPLOADABLE_SCENARIO_ASSET_FILES)) {
     if (keepBackground && assetKey === "backgroundData") continue;

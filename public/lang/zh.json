@@ -47,5 +47,11 @@
   "Scenario context": "情景背景",
   "Current scenario draft": "当前情景草稿",
   "Writing guidance": "写作指导",
-  "Use Day-one facts for structured relationships and agreements.": "使用首日事实定义结构化关系与协定。"
+  "Use Day-one facts for structured relationships and agreements.": "使用首日事实定义结构化关系与协定。",
+  "Available polities": "可用政治实体",
+  "Default player polity": "默认玩家政治实体",
+  "Selected default for new campaigns": "新战役的默认选择",
+  "Campaign preview": "战役预览",
+  "Existing campaign saves are unaffected.": "现有战役存档不受影响。",
+  "Sections": "章节"
 }

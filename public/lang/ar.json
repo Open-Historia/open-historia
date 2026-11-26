@@ -47,5 +47,11 @@
   "Scenario context": "سياق السيناريو",
   "Current scenario draft": "مسودة السيناريو الحالية",
   "Writing guidance": "إرشادات الكتابة",
-  "Use Day-one facts for structured relationships and agreements.": "استخدم حقائق اليوم الأول للعلاقات والاتفاقيات المهيكلة."
+  "Use Day-one facts for structured relationships and agreements.": "استخدم حقائق اليوم الأول للعلاقات والاتفاقيات المهيكلة.",
+  "Available polities": "الكيانات السياسية المتاحة",
+  "Default player polity": "الكيان السياسي الافتراضي للاعب",
+  "Selected default for new campaigns": "الخيار الافتراضي للحملات الجديدة",
+  "Campaign preview": "معاينة الحملة",
+  "Existing campaign saves are unaffected.": "ملفات حفظ الحملات الحالية لا تتأثر.",
+  "Sections": "الأقسام"
 }

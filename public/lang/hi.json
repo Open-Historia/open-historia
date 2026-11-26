@@ -47,5 +47,11 @@
   "Scenario context": "परिदृश्य का संदर्भ",
   "Current scenario draft": "वर्तमान परिदृश्य मसौदा",
   "Writing guidance": "लेखन मार्गदर्शन",
-  "Use Day-one facts for structured relationships and agreements.": "संरचित संबंधों और समझौतों के लिए पहले दिन के तथ्यों का उपयोग करें।"
+  "Use Day-one facts for structured relationships and agreements.": "संरचित संबंधों और समझौतों के लिए पहले दिन के तथ्यों का उपयोग करें।",
+  "Available polities": "उपलब्ध राजनीतिक इकाइयाँ",
+  "Default player polity": "खिलाड़ी की डिफ़ॉल्ट राजनीतिक इकाई",
+  "Selected default for new campaigns": "नए अभियानों के लिए चयनित डिफ़ॉल्ट",
+  "Campaign preview": "अभियान पूर्वावलोकन",
+  "Existing campaign saves are unaffected.": "मौजूदा अभियान के सहेजे गए खेल अप्रभावित रहते हैं।",
+  "Sections": "अनुभाग"
 }

@@ -5,6 +5,7 @@ import {validateStartingStatBaselines,assertScenarioBaselineDefinition,seedScena
 import {normalizeStatSheetDefinition,readCompositionValue,compositionCategories,defaultStatsLayout,statsSectionLimit,STATS_FINANCE_WIDGET} from "../../runtime/statIndexDefinitions.js";
 import {buildPolityIdentityIndex} from "../../runtime/polityIdentity.js";
 import {resolvePolityFlag} from "../../runtime/polityFlags.js";
+import {bundledFlagUrl} from "../../runtime/countryFlags.js";
 import {downloadScenarioJsonAsset} from "../../runtime/library.js";
 import {formatCustomStatValue} from "./customStatFormatting.js";
 import StatsCompositionReading from "./StatsCompositionReading.jsx";
@@ -19,7 +20,7 @@ const reading=(values,polity,row)=>values[polity]?.[row.family]?.[row.key];
 const unit=row=>row.family==="native"&&row.key==="gdp"?"2026 USD":row.kind==="percentage"?"%":row.suffix||row.prefix|| (row.key==="totalPopulation"?"people":row.kind==="index"?"/100":"");
 function Flag({url}){
  const [failed,setFailed]=useState(false);
- return url&&!failed?<img className="oh-bl-flag" src={url} alt="" loading="lazy" onError={()=>setFailed(true)}/>:<span className="oh-bl-flag oh-bl-no-flag" aria-hidden="true">&#9873;</span>;
+ return url&&!failed?<img className="oh-bl-flag" src={bundledFlagUrl(url)} alt="" loading="lazy" onError={()=>setFailed(true)}/>:<span className="oh-bl-flag oh-bl-no-flag" aria-hidden="true">&#9873;</span>;
 }
 function Meter({done,total}){return <div className="oh-bl-meter" aria-hidden="true"><i style={{width:(total?100*done/total:0)+"%"}}/></div>;}
 function Composition({row,value,scratch,edit,clear,busy}){

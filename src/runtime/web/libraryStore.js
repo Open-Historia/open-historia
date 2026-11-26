@@ -32,6 +32,7 @@ import {
 } from "./models.js";
 import { normalizeFeatureOverrides, normalizeFeatureSettings } from "../../../server/gameFeatures.js";
 import { assertEconomicDisplayCurrencyChoice } from "../economicDisplayCurrency.js";
+import { applyReviewedScenarioDiplomacy, assertScenarioDiplomaticHistoryPatch } from "../scenarioDiplomacyReview.js";
 import { assertFreshScenarioTreasurySeed } from "../../../server/scenarioTreasurySeed.js";
 import { assertCustomStatsAsset, seedCustomStatGrowth } from "../statIndexDefinitions.js";
 import {seedScenarioStatBaselines,assertScenarioBaselineDefinition,assertScenarioBundleBaselines,bundleStatsDefinition} from "../scenarioStatBaselines.js";
@@ -1412,19 +1413,28 @@ const sweepKeptMusicIfDropped = async (before, record) => {
   if (musicTracksDropped(before, musicOfRecord(record))) await sweepKeptMusicOfLibrary();
 };
 
-const updateScenario = (id, body = {}) => serializeByKey(`scenario-write:${id}`, () => updateScenarioNow(id, body));
+const updateScenario = (id, body = {}, options) => serializeByKey(`scenario-write:${id}`, () => updateScenarioNow(id, body, options));
 
-const updateScenarioNow = async (id, body = {}) => {
+const updateScenarioNow = async (id, body = {}, { bundleReplacement = false } = {}) => {
   assertEconomicDisplayCurrencyChoice(body.game);
   assertEconomicDisplayCurrencyChoice(body.gamePatch);
   const record = await getScenario(id);
   if (!record) throw new Error(`Scenario not found: ${id}`);
+  if (Object.hasOwn(body, "reconcileStartingDiplomacy")) {
+    // This runs inside the existing serialized scenario-write queue.
+    const nextWorld = applyReviewedScenarioDiplomacy(id, jsonAsset(record,"world"), jsonAsset(record,"game"), body);
+    record.json = {...record.json, world:nextWorld};
+    writeScenarioMeta(record);
+    await putScenario(record);
+    return getScenarioDetails(id);
+  }
   const musicBefore = musicOfRecord(record);
   // A write that only records hub bookkeeping is not an edit: no updatedAt, and
   // a downloaded copy is not marked as changed.
   const provenance = pickHubProvenance(body);
   const edits = SCENARIO_EDIT_KEYS.some((key) => body[key] !== undefined);
   if (edits || !Object.keys(provenance).length) {
+    if (!bundleReplacement) assertScenarioDiplomaticHistoryPatch(jsonAsset(record,"world"),jsonAsset(record,"game"),body);
     await migrateOwnerSchema(record, "scenario");
     if(body.statsDefinition!==undefined&&body.statsDefinition!==null)assertCustomStatsAsset(body.statsDefinition);
     if(body.world||body.worldPatch||body.statsDefinition!==undefined){
@@ -2029,7 +2039,7 @@ const importScenarioBundle = async (bundle) => {
     game: data.game ?? {}, prompts: data.prompts ?? {}, world: data.world ?? {},
     ...(data.world?.startingStatBaselines!==undefined?{statsDefinition:bundleStatsDefinition(bundle)}:{}),
     storage: { actions: data.actions ?? [], advisor: data.advisor ?? [], chat: data.chat ?? [], events: data.events ?? [] },
-  });
+  }, { bundleReplacement: true });
   for (const [key, descriptor] of Object.entries(bundle.assets ?? {})) {
     if (!UPLOADABLE_SCENARIO_ASSET_KEYS.includes(key)) continue;
     await applyScenarioBundleAsset(newId, key, descriptor);
@@ -2109,7 +2119,7 @@ const updateScenarioFromBundleNow = async (scenarioId, bundle) => {
     game: data.game ?? {}, prompts: data.prompts ?? {}, world,
     ...(world.startingStatBaselines!==undefined?{statsDefinition:bundleStatsDefinition(bundle)}:{}),
     storage: { actions: data.actions ?? [], advisor: data.advisor ?? [], chat: data.chat ?? [], events: data.events ?? [] },
-  });
+  }, { bundleReplacement: true });
 
   for (const key of UPLOADABLE_SCENARIO_ASSET_KEYS) {
     if (keepBackground && key === "backgroundData") continue;

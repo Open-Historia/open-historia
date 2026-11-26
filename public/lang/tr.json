@@ -47,5 +47,11 @@
   "Scenario context": "Senaryo bağlamı",
   "Current scenario draft": "Mevcut senaryo taslağı",
   "Writing guidance": "Yazım rehberi",
-  "Use Day-one facts for structured relationships and agreements.": "Yapılandırılmış ilişkiler ve anlaşmalar için ilk gün olgularını kullanın."
+  "Use Day-one facts for structured relationships and agreements.": "Yapılandırılmış ilişkiler ve anlaşmalar için ilk gün olgularını kullanın.",
+  "Available polities": "Mevcut siyasi oluşumlar",
+  "Default player polity": "Varsayılan oyuncu siyasi oluşumu",
+  "Selected default for new campaigns": "Yeni seferler için varsayılan seçim",
+  "Campaign preview": "Sefer önizlemesi",
+  "Existing campaign saves are unaffected.": "Mevcut sefer kayıtları etkilenmez.",
+  "Sections": "Bölümler"
 }

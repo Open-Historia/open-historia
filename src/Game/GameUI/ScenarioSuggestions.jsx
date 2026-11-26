@@ -49,6 +49,9 @@ import { summarizePoliticalChanges } from "./politicsSuggestionPresentation.js";
 import { MUSIC_SITUATION_LABELS, SCENARIO_MUSIC_SITUATIONS, normalizeScenarioMusic, scenarioMusicVolumes } from "../../runtime/scenarioMusic.js";
 import { scenarioLanguagePack } from "../../../server/scenarioLanguages.js";
 import { languageDisplayName } from "../../runtime/i18n.js";
+import {uiString} from "../../runtime/translator.js";
+import {prepareSuggestionDiplomacy,prepareSuggestionDiplomacyUndo} from "../../runtime/suggestionDiplomacyReview.js";
+import {hasPendingScenarioDiplomacy,scenarioDiplomacyScope} from "../../runtime/scenarioDiplomacyReview.js";
 
 // ---- looks (the library's own) -------------------------------------------------
 
@@ -142,6 +145,7 @@ const POLITICS_FIELD_LABELS = {
   politicalActors: "Political actors",
   institutions: "Institutions",
   powerStatus: "Power status",
+  relations: "Starting diplomatic relations",
   agreements: "Agreements",
   canonContext: "Canon context",
 };
@@ -804,7 +808,19 @@ export const SuggestionReviewDialog = ({ scenario, source, onClose, onReviewMap,
   const applyChanges = async (list) => {
     if (!list.length) return;
     const details = await loadScenarioDetails(scenario.id);
-    const { patch, uploads, clears } = buildDetailSave(list, details, { guidanceDefaults: PROMPT_GUIDANCE_DEFAULTS });
+    const changeSet = buildDetailSave(list, details, { guidanceDefaults: PROMPT_GUIDANCE_DEFAULTS });
+    const { patch, uploads, clears } = changeSet;
+    const diplomatic=prepareSuggestionDiplomacy(scenario.id,details,changeSet);
+    if(diplomatic){
+      const {review}=diplomatic;
+      const records=review.receipt.map(item=>{
+        const row=(item.kind==="relation"?review.patch.relations:review.patch.agreements).find(entry=>entry.id===item.canonicalId);
+        return item.kind==="relation"?row.a+" / "+row.b+": "+row.score+" "+row.summary:row.title+": "+row.terms;
+      });
+      if(!window.confirm([uiString("Review")+" - "+uiString("Starting diplomatic relations")+" ("+list.length+")",...records,uiString("Existing campaign saves are unaffected."),uiString("Apply to Scenario")].join("\n\n")))return {cancelled:true};
+      const saved=await saveScenario(scenario.id,diplomatic.body);
+      return {diplomatic:{before:diplomatic.before,after:scenarioDiplomacyScope(saved.data.world),edits:diplomatic.edits,ids:list.map(change=>change.id)},saved};
+    }
     // One catalog refresh for the whole batch, not one per write.
     await withSingleLibraryRefresh(async () => {
       if (Object.keys(patch).length) await saveScenario(scenario.id, patch, { refresh: false });
@@ -818,8 +834,20 @@ export const SuggestionReviewDialog = ({ scenario, source, onClose, onReviewMap,
     });
   };
 
+  const refreshDiplomacySnapshot=saved=>{
+    const next=buildScenarioSnapshot(saved);
+    snapshotRef.current.history=next.history;
+    snapshotRef.current.politics={...snapshotRef.current.politics,relations:next.politics.relations,agreements:next.politics.agreements};
+    setStatuses(detailStatuses(changes,snapshotRef.current));
+  };
   const accept = async (list) => {
-    const open = list.filter((change) => !decided.has(change.id) && statuses[change.id] !== "applied");
+    let open = list.filter((change) => !decided.has(change.id) && statuses[change.id] !== "applied");
+    // Setup facts may cite other event changes in the same suggestion. Review
+    // the outstanding history as a single explicitly confirmed batch. Other
+    // sections stay undecided rather than being part of a partial transaction.
+    if(open.some(change=>change.kind==="history"&&change.part==="setup"&&hasPendingScenarioDiplomacy(change.to))){
+      open=detailChanges.filter(change=>change.kind==="history"&&!decided.has(change.id)&&statuses[change.id]!=="applied");
+    }
     // A prompt passage over the length limit is not accepted: the game would
     // not use it. It stays open, for the author to reject.
     const tooLong = open.filter((change) => promptChangeOverLimit(change, PROMPT_GUIDANCE_DEFAULTS));
@@ -837,8 +865,12 @@ export const SuggestionReviewDialog = ({ scenario, source, onClose, onReviewMap,
           ? inverseOf(change, before ? { hash: before.hash, contentType: before.contentType, base64: before.base64 } : null)
           : inverseOf(change, before));
       }
-      await applyChanges(pending);
-      for (const change of pending) applyToSnapshot(snapshotRef.current, change);
+      const result=await applyChanges(pending);
+      if(result?.cancelled){for(const change of pending)undoes.delete(change.id);return;}
+      if(result?.diplomatic){
+        for(const change of pending)undoes.set(change.id,{diplomatic:result.diplomatic});
+        refreshDiplomacySnapshot(result.saved);
+      }else for (const change of pending) applyToSnapshot(snapshotRef.current, change);
       setStatuses((current) => ({ ...current, ...Object.fromEntries(pending.map((change) => [change.id, "applied"])) }));
       // Applied already: a review that fails to save cannot take it back.
       await decide({ accepted: new Set([...decisions.accepted, ...pending.map((change) => change.id)]), rejected: decisions.rejected })
@@ -869,18 +901,25 @@ export const SuggestionReviewDialog = ({ scenario, source, onClose, onReviewMap,
       // and its row offers no Undo.
       const inverse = decisions.accepted.has(change.id) ? undoes.get(change.id) : null;
       if (decisions.accepted.has(change.id) && !inverse) return;
-      if (inverse) {
-        await applyChanges([inverse]);
+      const ids=inverse?.diplomatic?.ids??[change.id];
+      if(inverse?.diplomatic){
+        if(ids.length>1&&!window.confirm(uiString("Undo")+" - "+uiString("Starting history")+" ("+ids.length+")?"))return;
+        const latest=await loadScenarioDetails(scenario.id);
+        const request=prepareSuggestionDiplomacyUndo(scenario.id,latest,inverse.diplomatic);
+        const saved=await saveScenario(scenario.id,request);
+        refreshDiplomacySnapshot(saved);
+      }else if(inverse){
+        const result=await applyChanges([inverse]);
+        if(result?.cancelled)return;
         applyToSnapshot(snapshotRef.current, inverse);
       }
       const accepted = new Set(decisions.accepted);
       const rejected = new Set(decisions.rejected);
-      accepted.delete(change.id);
-      rejected.delete(change.id);
-      setStatuses((current) => ({ ...current, [change.id]: detailChangeStatus(change, snapshotRef.current) }));
+      for(const id of ids){accepted.delete(id);rejected.delete(id);}
+      setStatuses((current) => ({ ...current, ...Object.fromEntries(changes.filter(row=>ids.includes(row.id)).map(row=>[row.id,detailChangeStatus(row,snapshotRef.current)])) }));
       await decide({ accepted, rejected }, "reviewing")
         .catch((nextError) => { throw new Error(inverse ? `Your scenario was changed back, but the decision could not be saved: ${errorText(nextError)}` : errorText(nextError)); });
-      undoes.delete(change.id);
+      for(const id of ids)undoes.delete(id);
     } catch (nextError) {
       setError(errorText(nextError));
     } finally {

@@ -47,5 +47,11 @@
   "Scenario context": "Bối cảnh kịch bản",
   "Current scenario draft": "Bản nháp kịch bản hiện tại",
   "Writing guidance": "Hướng dẫn viết",
-  "Use Day-one facts for structured relationships and agreements.": "Dùng các dữ kiện ngày đầu cho quan hệ và thỏa thuận có cấu trúc."
+  "Use Day-one facts for structured relationships and agreements.": "Dùng các dữ kiện ngày đầu cho quan hệ và thỏa thuận có cấu trúc.",
+  "Available polities": "Các thực thể chính trị khả dụng",
+  "Default player polity": "Thực thể chính trị mặc định của người chơi",
+  "Selected default for new campaigns": "Lựa chọn mặc định cho chiến dịch mới",
+  "Campaign preview": "Xem trước chiến dịch",
+  "Existing campaign saves are unaffected.": "Các bản lưu chiến dịch hiện có không bị ảnh hưởng.",
+  "Sections": "Các mục"
 }

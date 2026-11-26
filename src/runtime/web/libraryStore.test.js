@@ -1965,3 +1965,103 @@ test("web scenario opening readings seed only fresh games",async()=>{
  const clone=ok(await games("POST","",{name:"Clone QA",seedGameId:first})).game.id;
  assert.deepEqual(ok(await games("GET",clone)).data.world.countryStats,initial.countryStats);
 });
+
+test("reviewed scenario diplomacy transaction in the web store is scoped and stale-safe",async()=>{
+ await reset();
+ const {reviewScenarioDiplomacy,reviewScenarioDiplomacyDraft,scenarioDiplomacyScope,reviewScenarioDiplomacyUndo}=await import("../scenarioDiplomacyReview.js");
+ const {emptyScenarioPrehistory}=await import("../scenarioPrehistory.js");
+ const bundle=scenarioBundle("Diplomatic review QA");
+ bundle.data.game={country:"Testland",startDate:"2026-01-01",gameDate:"2026-01-01"};
+ const history=emptyScenarioPrehistory();
+ history.events=[{id:"history-1",ref:"e",date:"2020-01-01",title:"Past",description:"Context",kind:"world",importance:"minor",tags:[]}];
+ history.updates.canonicalUpdates=[{ref:"r",kind:"relation",a:"Testland",b:"Otherland",score:0,summary:"Explicit neutral.",sourceEventRefs:["e"]},{ref:"a",kind:"agreement",type:"trade_economic",title:"Trade",parties:["Testland","Otherland"],terms:"Trade cooperation."}];
+ Object.assign(bundle.data.world,{polityOverrides:{Testland:{name:"Testland"},Otherland:{name:"Otherland"}},relations:[],agreements:[],prehistory:history,startingTimelineText:"Preserve briefing"});
+ const id=ok(await scenarios("POST","import",bundle)).scenario.id;
+ const read=async()=>ok(await scenarios("GET",id));
+ const review=d=>reviewScenarioDiplomacy(id,d.data.world,d.data.game);
+ let details=await read();
+ const stale=review(details);assert.ok(stale.token,stale.reason);
+ const original=structuredClone(details.data.world);
+ const conflict={a:"Testland",b:"Otherland",score:80};
+ const treaty={id:"conflict",type:"trade_economic",title:"Trade",parties:["Testland","Otherland"],status:"active",terms:"Different terms."};
+ for(const body of [
+   {worldPatch:{relations:[conflict]}},
+   {world:{...original,agreements:[treaty]}},
+   {world:{...original,prehistory:emptyScenarioPrehistory()}},
+   {worldPatch:{relations:[conflict],prehistory:emptyScenarioPrehistory()}},
+   {worldPatch:{relations:[conflict]},bundleReplacement:true},
+ ]) {
+   const refused=await scenarios("PUT",id,body);
+   assert.ok(refused.status>=400);assert.match(refused.data.error,/Review reconciliation/);
+   assert.deepEqual((await read()).data.world,original);
+ }
+ ok(await scenarios("PUT",id,{worldPatch:{startingTimelineText:"Newer briefing"}}));
+ details=await read();
+ const before=details.data.world;
+ const priorGame=ok(await games("POST","",{name:"Prior game",scenarioId:id})).game.id;
+ const priorWorld=ok(await games("GET",priorGame)).data.world;
+ const bad=await scenarios("PUT",id,{reconcileStartingDiplomacy:stale.token});
+ assert.ok(bad.status>=400);assert.match(bad.data.error,/changed since/);
+ assert.deepEqual((await read()).data.world,before);
+ const current=review(details);assert.ok(current.token,current.reason);
+ const mixed=await scenarios("PUT",id,{reconcileStartingDiplomacy:current.token,worldPatch:{relations:[]}});
+ assert.ok(mixed.status>=400);assert.match(mixed.data.error,/standalone/);
+ assert.deepEqual((await read()).data.world,before);
+ const after=ok(await scenarios("PUT",id,{reconcileStartingDiplomacy:current.token})).data.world;
+ assert.deepEqual(after,{...before,...current.patch});
+ assert.equal(after.relations[0].score,0);
+ assert.deepEqual(after.relations[0].sourceEventIds,["history-1"]);
+ assert.equal(after.prehistory.updates.canonicalUpdates.length,0);
+ const repeated=await scenarios("PUT",id,{reconcileStartingDiplomacy:current.token});
+ assert.ok(repeated.status>=400);
+ assert.deepEqual((await read()).data.world,after);
+ const next=ok(await games("POST","",{name:"New game",scenarioId:id})).game.id;
+ const opened=ok(await games("GET",next)).data.world;
+ assert.equal(opened.relations[0].score,0);
+ assert.equal(opened.agreements.length,1);
+ assert.deepEqual(ok(await games("GET",priorGame)).data.world,priorWorld);
+ const badHistory=await scenarios("PUT",id,{worldPatch:{prehistory:{...after.prehistory,events:[]}}});
+ assert.ok(badHistory.status>=400);assert.match(badHistory.data.error,/linked to starting diplomacy/);
+ const badDate=await scenarios("PUT",id,{gamePatch:{startDate:"2019-01-01"}});
+ assert.ok(badDate.status>=400);assert.match(badDate.data.error,/linked to starting diplomacy/);
+ assert.deepEqual((await read()).data.world,after);
+ for(const body of [{world:{...after,prehistory:before.prehistory}},{world:{...after,prehistory:{...after.prehistory,events:[]}}}]){
+   const refused=await scenarios("PUT",id,body);
+   assert.ok(refused.status>=400);
+   assert.deepEqual((await read()).data.world,after);
+ }
+ const savedDetails=await read(),newHistory=structuredClone(after.prehistory);
+ newHistory.updates.canonicalUpdates=[{ref:"new-a",kind:"agreement",type:"friendship_consultation",title:"Friendship",parties:["Testland","Otherland"],terms:"Consultations."}];
+ const edits={prehistory:newHistory};
+ const staged=reviewScenarioDiplomacyDraft(id,after,savedDetails.data.game,edits);
+ assert.ok(staged.token,staged.reason);
+ const tampered=structuredClone(edits);tampered.prehistory.updates.canonicalUpdates[0].terms="Changed terms.";
+ const badDraft=await scenarios("PUT",id,{reconcileStartingDiplomacy:{token:staged.token,edits:tampered}});
+ assert.ok(badDraft.status>=400);assert.match(badDraft.data.error,/changed since/);
+ assert.deepEqual((await read()).data.world,after);
+ const applied=ok(await scenarios("PUT",id,{reconcileStartingDiplomacy:{token:staged.token,edits}})).data.world;
+ assert.equal(applied.agreements.length,2);
+ assert.equal(applied.prehistory.updates.canonicalUpdates.length,0);
+ const undo={before:scenarioDiplomacyScope(after),after:scenarioDiplomacyScope(applied),edits};
+ const undoReview=reviewScenarioDiplomacyUndo(id,applied,savedDetails.data.game,undo);
+ assert.ok(undoReview.ok,undoReview.reason);
+ const undoResult=ok(await scenarios("PUT",id,{reconcileStartingDiplomacy:{token:undoReview.token,restore:undoReview.restore}})).data.world;
+ assert.deepEqual(undoResult,after);
+ assert.deepEqual(ok(await games("GET",priorGame)).data.world,priorWorld);
+ const legacy=scenarioBundle("Legacy diplomatic QA");
+ legacy.data.game=bundle.data.game;
+ legacy.data.world={...applied,prehistory:structuredClone(applied.prehistory)};
+ legacy.data.world.prehistory.updates.relationUpdates=[{a:"Testland",b:"Otherland",score:40,eventIds:["history-1"],summary:"Later relations"}];
+ legacy.data.world.prehistory.updates.agreementUpdates=[{id:"legacy-treaty",op:"start",type:"non_aggression",parties:["Testland","Otherland"],title:"Legacy peace",terms:"Peace",effects:{months:24}},{id:"legacy-treaty",op:"suspend",eventIds:["history-1"]}];
+ const legacyId=ok(await scenarios("POST","import",legacy)).scenario.id;
+ const originalLegacy=ok(await scenarios("GET",legacyId));
+ const legacyReview=reviewScenarioDiplomacy(legacyId,originalLegacy.data.world,originalLegacy.data.game);
+ assert.ok(legacyReview.token,legacyReview.reason);
+ const legacyAfter=ok(await scenarios("PUT",legacyId,{reconcileStartingDiplomacy:legacyReview.token})).data.world;
+ assert.deepEqual(legacyAfter,{...originalLegacy.data.world,...legacyReview.patch});
+ assert.equal(legacyAfter.relations[0].score,40);
+ assert.equal(legacyAfter.agreements.find(a=>a.id==="legacy-treaty").status,"suspended");
+ assert.deepEqual(legacyAfter.agreements.find(a=>a.id==="legacy-treaty").effects,{months:24});
+ assert.equal(legacyAfter.prehistory.updates.agreementUpdates.length,0);
+ assert.equal(legacyAfter.prehistory.updates.relationUpdates.length,0);
+});

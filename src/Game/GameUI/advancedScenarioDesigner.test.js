@@ -123,7 +123,12 @@ test("Overview reuses existing asset, bundle, community, music and language auth
 test("both editors use the same starting-condition controls and keep funding distinct",()=>{
   const shared=read("./ScenarioStartingConditions.jsx");
   assert.match(drawer,/<ScenarioStartingConditions formState=\{formState\}/);
-  assert.match(designer,/<ScenarioStartingConditions formState=\{form\}[^\n]*includeProjectFunding=\{false\}/);
+  const start=read("./StartingConditionsWorkspace.jsx");
+  assert.match(designer,/<StartingConditionsWorkspace form=\{form\}[^\n]*onChange=\{recordField\}/);
+  assert.match(start,/<ScenarioStartingConditions formState=\{form\}[^\n]*includeProjectFunding=\{false\}/);
+  assert.match(start,/onChange\("country",option.code\)/);
+  assert.match(start,/resolvePolityFlag\(\{polity:/);
+  assert.match(shared,/countryPresentation\?<>{countryPresentation}/);
   assert.match(shared,/isOfferedCountry\(formState.country, countryOptions\)/);
   assert.match(shared,/includeProjectFunding = kind === "scenario"/);
   assert.match(shared,/ECONOMIC_DISPLAY_CURRENCIES.map/);

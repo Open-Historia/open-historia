@@ -47,5 +47,11 @@
   "Scenario context": "Scenariokontext",
   "Current scenario draft": "Aktuellt scenarioutkast",
   "Writing guidance": "Skrivvägledning",
-  "Use Day-one facts for structured relationships and agreements.": "Använd fakta från dag ett för strukturerade relationer och avtal."
+  "Use Day-one facts for structured relationships and agreements.": "Använd fakta från dag ett för strukturerade relationer och avtal.",
+  "Available polities": "Tillgängliga politiska enheter",
+  "Default player polity": "Spelarens förvalda politiska enhet",
+  "Selected default for new campaigns": "Förvalt val för nya kampanjer",
+  "Campaign preview": "Förhandsvisning av kampanj",
+  "Existing campaign saves are unaffected.": "Befintliga kampanjsparfiler påverkas inte.",
+  "Sections": "Avsnitt"
 }

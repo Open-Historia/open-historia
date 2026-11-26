@@ -47,5 +47,11 @@
   "Scenario context": "দৃশ্যপটের প্রসঙ্গ",
   "Current scenario draft": "বর্তমান দৃশ্যপটের খসড়া",
   "Writing guidance": "লেখার নির্দেশনা",
-  "Use Day-one facts for structured relationships and agreements.": "কাঠামোবদ্ধ সম্পর্ক ও চুক্তির জন্য প্রথম দিনের তথ্য ব্যবহার করুন।"
+  "Use Day-one facts for structured relationships and agreements.": "কাঠামোবদ্ধ সম্পর্ক ও চুক্তির জন্য প্রথম দিনের তথ্য ব্যবহার করুন।",
+  "Available polities": "উপলব্ধ রাজনৈতিক সত্তা",
+  "Default player polity": "খেলোয়াড়ের ডিফল্ট রাজনৈতিক সত্তা",
+  "Selected default for new campaigns": "নতুন অভিযানের জন্য নির্বাচিত ডিফল্ট",
+  "Campaign preview": "অভিযানের পূর্বরূপ",
+  "Existing campaign saves are unaffected.": "বিদ্যমান অভিযানের সেভ অপরিবর্তিত থাকবে।",
+  "Sections": "বিভাগসমূহ"
 }

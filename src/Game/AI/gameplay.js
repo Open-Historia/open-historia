@@ -22144,6 +22144,7 @@ const applyScenarioPrehistory = async (payload, { startDate, campaignId }) => {
       console.warn(`[ai] scenario pre-history: its Day-one facts were left out. ${semantic.refused}`);
     }
     const compilation = semantic.compilation;
+    const hasSemanticBootstrap=Boolean(compilation||payload?.materializedDiplomacy==="semantic");
     const compiledStorylineIds = compilation
       ? [
         ...normalizeArray(compilation.receipt?.facts).filter((entry) => normalizeString(entry?.kind) === "storyline"),
@@ -22157,7 +22158,7 @@ const applyScenarioPrehistory = async (payload, { startDate, campaignId }) => {
     const bootstrapWorld = {
       ...(compilation ? compilation.projectedWorld : storylineMerge.world),
       diplomaticLedgerVersion: Math.max(Number(diplomaticMerge.world.diplomaticLedgerVersion) || 0, DIPLOMATIC_LEDGER_VERSION),
-      ...(compilation ? { pregameBootstrapContractVersion: PREGAME_BOOTSTRAP_CONTRACT_VERSION } : {}),
+      ...(hasSemanticBootstrap ? { pregameBootstrapContractVersion: PREGAME_BOOTSTRAP_CONTRACT_VERSION } : {}),
     };
     console.info(
       `[ai] pregame bootstrap: ${timelineEvents.length} event(s), ${storylineMerge.appliedIds.length} storyline(s), ${warMerge.appliedIds.length} war op(s), ` +
@@ -22173,7 +22174,7 @@ const applyScenarioPrehistory = async (payload, { startDate, campaignId }) => {
         fromDate: normalizeString(timelineEvents[0]?.date) || startDate,
         mode: "pregame",
         plannedActions: [],
-        ...(compilation ? { pregameBootstrapContractVersion: PREGAME_BOOTSTRAP_CONTRACT_VERSION } : {}),
+        ...(hasSemanticBootstrap ? { pregameBootstrapContractVersion: PREGAME_BOOTSTRAP_CONTRACT_VERSION } : {}),
         round: 1,
         summary,
         source: "scenario",

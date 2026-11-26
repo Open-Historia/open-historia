@@ -47,5 +47,11 @@
   "Scenario context": "Konteks skenario",
   "Current scenario draft": "Draf skenario saat ini",
   "Writing guidance": "Panduan penulisan",
-  "Use Day-one facts for structured relationships and agreements.": "Gunakan fakta hari pertama untuk hubungan dan perjanjian terstruktur."
+  "Use Day-one facts for structured relationships and agreements.": "Gunakan fakta hari pertama untuk hubungan dan perjanjian terstruktur.",
+  "Available polities": "Entitas politik yang tersedia",
+  "Default player polity": "Entitas politik bawaan pemain",
+  "Selected default for new campaigns": "Pilihan bawaan untuk kampanye baru",
+  "Campaign preview": "Pratinjau kampanye",
+  "Existing campaign saves are unaffected.": "Simpanan kampanye yang ada tidak terpengaruh.",
+  "Sections": "Bagian"
 }

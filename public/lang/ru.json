@@ -47,5 +47,11 @@
   "Scenario context": "Контекст сценария",
   "Current scenario draft": "Текущий черновик сценария",
   "Writing guidance": "Рекомендации по написанию",
-  "Use Day-one facts for structured relationships and agreements.": "Используйте факты первого дня для структурированных отношений и соглашений."
+  "Use Day-one facts for structured relationships and agreements.": "Используйте факты первого дня для структурированных отношений и соглашений.",
+  "Available polities": "Доступные политические образования",
+  "Default player polity": "Политическое образование игрока по умолчанию",
+  "Selected default for new campaigns": "Выбор по умолчанию для новых кампаний",
+  "Campaign preview": "Предпросмотр кампании",
+  "Existing campaign saves are unaffected.": "Сохранения существующих кампаний не изменяются.",
+  "Sections": "Разделы"
 }

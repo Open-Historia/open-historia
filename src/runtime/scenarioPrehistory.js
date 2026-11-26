@@ -133,6 +133,7 @@ export const normalizeScenarioPrehistory = (value, { draft = false } = {}) => {
     prompt: clean(value.prompt, LIMITS.prompt),
     summary: clean(value.summary, LIMITS.summary),
     ...(generatedAt ? { generatedAt } : {}),
+    ...(["legacy","semantic"].includes(value.materializedDiplomacy) ? {materializedDiplomacy:value.materializedDiplomacy} : {}),
     events: draft ? events : sortPrehistoryEvents(events),
     updates,
   };
@@ -146,7 +147,7 @@ export const countPrehistoryUpdates = (prehistory) => PREHISTORY_UPDATE_FAMILIES
 // Whether opening a game has anything to apply.
 export const prehistoryHasContent = (value) => {
   const prehistory = normalizeScenarioPrehistory(value);
-  return Boolean(prehistory && (prehistory.events.length || countPrehistoryUpdates(prehistory)));
+  return Boolean(prehistory && (prehistory.events.length || countPrehistoryUpdates(prehistory) || prehistory.materializedDiplomacy));
 };
 
 // What stops a record being saved, one entry an event: its title is blank, its
@@ -216,6 +217,7 @@ export const prehistoryPayload = (value, { startDate = "" } = {}) => {
     .filter((event) => parseGameDate(event.date) && (!start || compareGameDates(event.date, start) < 0))
     .map((event) => clone(event));
   const updates = Object.fromEntries(PREHISTORY_UPDATE_FAMILIES.map((family) => [family, clone(prehistory.updates[family])]));
-  if (!events.length && !countPrehistoryUpdates({ updates })) return null;
-  return { events, summary: prehistory.summary, ...updates };
+  if (!events.length && !countPrehistoryUpdates({ updates }) && !prehistory.materializedDiplomacy) return null;
+  return { events, summary: prehistory.summary, ...updates,
+    ...(prehistory.materializedDiplomacy?{materializedDiplomacy:prehistory.materializedDiplomacy}:{}) };
 };

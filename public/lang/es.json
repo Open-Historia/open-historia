@@ -47,5 +47,11 @@
   "Scenario context": "Contexto del escenario",
   "Current scenario draft": "Borrador actual del escenario",
   "Writing guidance": "Orientación de escritura",
-  "Use Day-one facts for structured relationships and agreements.": "Usa los hechos del día uno para las relaciones y los acuerdos estructurados."
+  "Use Day-one facts for structured relationships and agreements.": "Usa los hechos del día uno para las relaciones y los acuerdos estructurados.",
+  "Available polities": "Entidades políticas disponibles",
+  "Default player polity": "Entidad política predeterminada del jugador",
+  "Selected default for new campaigns": "Selección predeterminada para nuevas campañas",
+  "Campaign preview": "Vista previa de campaña",
+  "Existing campaign saves are unaffected.": "Las partidas guardadas existentes no se ven afectadas.",
+  "Sections": "Secciones"
 }

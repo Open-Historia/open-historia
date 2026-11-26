@@ -97,6 +97,11 @@ test("every flag the interface draws goes through bundledFlagUrl", () => {
     "src/Editor/FlagPicker.jsx": "src={bundledFlagUrl(imageUrl)}",
     "src/Game/GameUI/GameFlagPicker.jsx": "src={bundledFlagUrl(imageUrl)}",
     "src/Game/GameUI/chat.jsx": "src={bundledFlagUrl(url)}",
+    "src/Game/GameUI/DesignerPoliticsPrimitives.jsx": "src={bundledFlagUrl(url)}",
+    "src/Game/GameUI/StartingConditionsWorkspace.jsx": "src={bundledFlagUrl(url)}",
+    "src/Game/GameUI/HistoricalContextWorkspace.jsx": "src={bundledFlagUrl(flag)}",
+    "src/Game/GameUI/PrehistoryPanel.jsx": "src={bundledFlagUrl(url)}",
+    "src/Game/GameUI/StatsBaselinesWorkspace.jsx": "src={bundledFlagUrl(url)}",
     "src/Game/Map/unitFlagIcons.js": "image.src = bundledFlagUrl(url, { raster: true });",
   };
   for (const [rel, needle] of Object.entries(expectations)) {

@@ -47,5 +47,11 @@
   "Scenario context": "บริบทสถานการณ์",
   "Current scenario draft": "ฉบับร่างสถานการณ์ปัจจุบัน",
   "Writing guidance": "คำแนะนำการเขียน",
-  "Use Day-one facts for structured relationships and agreements.": "ใช้ข้อเท็จจริงวันแรกสำหรับความสัมพันธ์และข้อตกลงแบบมีโครงสร้าง"
+  "Use Day-one facts for structured relationships and agreements.": "ใช้ข้อเท็จจริงวันแรกสำหรับความสัมพันธ์และข้อตกลงแบบมีโครงสร้าง",
+  "Available polities": "หน่วยการเมืองที่มีให้เลือก",
+  "Default player polity": "หน่วยการเมืองเริ่มต้นของผู้เล่น",
+  "Selected default for new campaigns": "ตัวเลือกเริ่มต้นสำหรับแคมเปญใหม่",
+  "Campaign preview": "ตัวอย่างแคมเปญ",
+  "Existing campaign saves are unaffected.": "ไฟล์บันทึกแคมเปญที่มีอยู่จะไม่เปลี่ยนแปลง",
+  "Sections": "ส่วนต่าง ๆ"
 }

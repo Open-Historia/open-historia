@@ -47,5 +47,11 @@
   "Scenario context": "Контекст сценарію",
   "Current scenario draft": "Поточна чернетка сценарію",
   "Writing guidance": "Поради з написання",
-  "Use Day-one facts for structured relationships and agreements.": "Використовуйте факти першого дня для структурованих відносин і угод."
+  "Use Day-one facts for structured relationships and agreements.": "Використовуйте факти першого дня для структурованих відносин і угод.",
+  "Available polities": "Доступні політичні утворення",
+  "Default player polity": "Політичне утворення гравця за замовчуванням",
+  "Selected default for new campaigns": "Вибір за замовчуванням для нових кампаній",
+  "Campaign preview": "Попередній перегляд кампанії",
+  "Existing campaign saves are unaffected.": "Збереження наявних кампаній не змінюються.",
+  "Sections": "Розділи"
 }

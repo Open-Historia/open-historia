@@ -5,6 +5,7 @@ import {formatGameDateReadable} from "../../runtime/gameDates.js";
 import {downloadScenarioJsonAsset} from "../../runtime/library.js";
 import {buildPolityIdentityIndex} from "../../runtime/polityIdentity.js";
 import {resolvePolityFlag} from "../../runtime/polityFlags.js";
+import {bundledFlagUrl} from "../../runtime/countryFlags.js";
 import {briefingMetrics,historicalContextCounts} from "./historicalContextProjection.js";
 
 export default function HistoricalContextWorkspace({form,details,pendingContext,busy,focused,onFocusChange,editorHistory,onChange,onOpenHistory,onOpenScripted}){
@@ -56,7 +57,7 @@ export default function HistoricalContextWorkspace({form,details,pendingContext,
   <aside className="oh-context-inspector">
    <header><strong>Scenario context</strong></header>
    <div className="oh-world-chance-summary"><small>Start date</small><strong data-no-translate>{date}</strong><small>Current scenario draft</small></div>
-   <section className="oh-context-section"><strong>Player Country</strong><div className="oh-context-polity">{flag&&<img key={flag} src={flag} alt="" onError={e=>{e.currentTarget.hidden=true;}}/>}<span data-no-translate>{form.country||uiString("Not set")}</span></div></section>
+   <section className="oh-context-section"><strong>Player Country</strong><div className="oh-context-polity">{flag&&<img key={flag} src={bundledFlagUrl(flag)} alt="" onError={e=>{e.currentTarget.hidden=true;}}/>}<span data-no-translate>{form.country||uiString("Not set")}</span></div></section>
    <section className="oh-world-tools"><strong>Starting history</strong><small>Saved scenario context</small><dl className="oh-context-counts"><div><dt>Historical events</dt><dd>{countText(counts.events)}</dd></div><div><dt>Day-one facts</dt><dd>{countText(counts.facts)}</dd></div></dl><small>Current scenario draft</small><dl className="oh-context-counts"><div><dt>Scripted events</dt><dd>{countText(counts.scripted)}</dd></div></dl>
     {pendingContext.length>0&&<p className="oh-context-warning" role="status">Save changes to starting conditions, historical context or simulation rules before editing starting history.</p>}
     <button type="button" disabled={busy} onClick={onOpenHistory}>Open pre-history <span aria-hidden="true">&#8594;</span></button><button type="button" disabled={busy} onClick={onOpenScripted}>Scripted events <span aria-hidden="true">&#8594;</span></button>

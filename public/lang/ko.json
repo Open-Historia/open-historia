@@ -47,5 +47,11 @@
   "Scenario context": "시나리오 맥락",
   "Current scenario draft": "현재 시나리오 초안",
   "Writing guidance": "작성 안내",
-  "Use Day-one facts for structured relationships and agreements.": "구조화된 관계와 협정에는 첫날 사실을 사용하세요."
+  "Use Day-one facts for structured relationships and agreements.": "구조화된 관계와 협정에는 첫날 사실을 사용하세요.",
+  "Available polities": "사용 가능한 정치체",
+  "Default player polity": "기본 플레이어 정치체",
+  "Selected default for new campaigns": "새 캠페인의 기본 선택",
+  "Campaign preview": "캠페인 미리보기",
+  "Existing campaign saves are unaffected.": "기존 캠페인 저장 데이터에는 영향이 없습니다.",
+  "Sections": "섹션"
 }

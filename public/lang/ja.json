@@ -47,5 +47,11 @@
   "Scenario context": "シナリオの背景",
   "Current scenario draft": "現在のシナリオ下書き",
   "Writing guidance": "執筆ガイド",
-  "Use Day-one facts for structured relationships and agreements.": "構造化された関係や協定には初日の事実を使用してください。"
+  "Use Day-one facts for structured relationships and agreements.": "構造化された関係や協定には初日の事実を使用してください。",
+  "Available polities": "利用可能な政治勢力",
+  "Default player polity": "プレイヤーの既定の政治勢力",
+  "Selected default for new campaigns": "新規キャンペーンの既定の選択",
+  "Campaign preview": "キャンペーンのプレビュー",
+  "Existing campaign saves are unaffected.": "既存のキャンペーンのセーブデータには影響しません。",
+  "Sections": "セクション"
 }
