@@ -12,8 +12,8 @@
 // is kept in the square it stands in when the day's formations are filed (run.js
 // index, with run.byRegion). Asked of a place and a distance, it gives every
 // formation filed in a square that comes within that distance of the place:
-// all that are, and few that are not. In the order of the run's own list, as
-// the regions gave them, so that what is decided of them is decided the same.
+// all that are, and few that are not: square by square, from the south-west,
+// and in each in the order of the run's own list, the same on every machine.
 //
 // Only a globe drawn as it is (or a flat sheet) is filed so: a world projection
 // measures its kilometres its own way (globe.js metric), and is asked of region
@@ -62,8 +62,7 @@ export const fileNearby = (troops, measure, keep = () => true) => {
         if (here) for (const troop of here) found.push(troop);
       }
     }
-    // (In the run's own order, whatever square each came from.)
-    return found.length > 1 ? found.sort((one, other) => one.at - other.at) : found;
+    return found;
   };
   return { near };
 };

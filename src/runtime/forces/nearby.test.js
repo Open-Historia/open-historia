@@ -9,7 +9,7 @@ const scatter = (count, { lng, lat, spread }, seed) => {
   return Array.from({ length: count }, (_, at) => ({ at, lng: lng + (draw.next() * 2 - 1) * spread, lat: Math.max(-89, Math.min(89, lat + (draw.next() * 2 - 1) * spread)) }));
 };
 
-test("every formation within the distance asked is found, in the run's own order, and not the whole map", () => {
+test("every formation within the distance asked is found, each once, and not the whole map", () => {
   // Round a middle latitude, across the date line, near a pole, and on a flat sheet of the map's own scale.
   const cases = [
     { lng: 30, lat: 50, spread: 3, measure: undefined },
@@ -25,8 +25,8 @@ test("every formation within the distance asked is found, in the run's own order
         const found = filed.near(asked.lng, asked.lat, km);
         const within = troops.filter((troop) => kmBetween(asked.lng, asked.lat, troop.lng, troop.lat, place.measure) <= km);
         const ids = new Set(found.map((troop) => troop.at));
+        assert.equal(ids.size, found.length, "each once");
         assert.ok(within.every((troop) => ids.has(troop.at)), `case ${index}: all within ${km} km are found`);
-        assert.ok(found.every((troop, at) => at === 0 || found[at - 1].at < troop.at), "in the run's order");
         if (km <= 40) assert.ok(found.length < troops.length / 5, `case ${index}: not the whole map (${found.length} for ${within.length} near)`);
       }
     }
