@@ -25,7 +25,6 @@ import { projectorOf } from "../fronts/frame.js";
 import { FIELD_WORKS_MOST, FULL_STRENGTH, LAND_KINDS, MEN_PER_FORMATION, STOCK_DAYS } from "./constants.js";
 import { homeLng, kmBetween } from "./globe.js";
 import { FORMATIONS_PER_POINT, armyAtHome, standingSizeOf, stationsOf } from "./muster.js";
-import { applyForcesOp } from "./ops.js";
 import { nameKey } from "./parties.js";
 import { modeOf, normalizeForces, withFormations } from "./state.js";
 
@@ -168,18 +167,21 @@ export const raiseStandingArmies = (forces, { atlas, cities = [], holderOf, weig
 // nothing), against the formations it has and those it is calling up:
 //   too few    it calls up the difference, through the door every call-up comes by (as madeUp below)
 //   too many   what it is still calling up is called off first, then formations standing at home stand down,
-//              the newest first, by the war room's own stand-down (ops.js `standdown`): those it has sent
-//              somewhere, and those holding a line, attacking or conquering, are never stood down here, so a
-//              country at war keeps every formation in the field
+//              the newest first, as the war room's own stand-down stands them down (ops.js `standdown`: under
+//              no order, they are simply no more): those it has sent somewhere, and those holding a line,
+//              attacking or conquering, are never stood down here, so a country at war keeps every formation
+//              in the field
 // A country at war that has lost formations since has them made up too, once: its army was never the one it should
 // have had, and nothing tells the ones it lost from the ones it was given too few.
 //   owners   the name keys of those to put right
 const putRight = (forces, callupsIn, { owners, weight, menOf, men }) => {
-  let next = forces;
   const callups = callupsIn.map((callup) => ({ ...callup }));
+  const byOwner = new Map([...owners].map((key) => [key, []]));
+  for (const formation of forces.formations) byOwner.get(nameKey(formation.owner))?.push(formation);
+  const gone = new Set();
   for (const key of [...owners].sort()) {
-    const mine = next.formations.filter((formation) => nameKey(formation.owner) === key);
-    const owner = mine[0]?.owner ?? next.guessed.find((name) => nameKey(name) === key) ?? key;
+    const mine = byOwner.get(key);
+    const owner = mine[0]?.owner ?? forces.guessed.find((name) => nameKey(name) === key) ?? key;
     const most = typeof menOf === "function" ? Number(menOf(owner)) : Infinity;
     const want = Math.max(1, Math.min(standingSizeOf(weight(owner)), Number.isFinite(most) ? Math.floor(most / men) : Infinity));
     const known = callups.find((callup) => nameKey(callup.owner) === key);
@@ -200,10 +202,9 @@ const putRight = (forces, callupsIn, { owners, weight, menOf, men }) => {
       .filter((formation) => !formation.order && (modeOf(formation) === "station" || modeOf(formation) === "ease"))
       .sort((one, other) => idNumber(other.id) - idNumber(one.id))
       .slice(0, Math.min(over, mine.length - 1));
-    if (home.length === 0) continue;
-    const done = applyForcesOp(next, { op: "standdown", units: home.map((formation) => formation.id) }, { player: owner });
-    if (done.forces) next = done.forces;
+    for (const formation of home) gone.add(formation.id);
   }
+  const next = gone.size > 0 ? normalizeForces({ ...forces, formations: forces.formations.filter((formation) => !gone.has(formation.id)) }) : forces;
   return [next, callups.filter((callup) => callup.want > callup.raised)];
 };
 const idNumber = (id) => Number(/(\d+)$/.exec(String(id))?.[1]) || 0;

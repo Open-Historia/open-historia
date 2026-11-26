@@ -252,12 +252,12 @@ export const claimGround = (run) => {
   const breadthOf = (troop) => {
     let nearest = Infinity;
     const reach = 2 * base / BRUSH_OF_SPACING;
-    for (const region of atlas.regionsNear(troop.lng, troop.lat, reach)) {
-      for (const other of run.byRegion.get(region) ?? []) {
-        if (other === troop || other.gone || other.out || !run.relations.together(troop.owner, other.owner)) continue;
-        const km = kmBetween(troop.lng, troop.lat, other.lng, other.lat, measure);
-        if (km < nearest) nearest = km;
-      }
+    // (By the squares the run files its formations in, where it does: nearby.js.)
+    const near = run.nearby ? run.nearby.near(troop.lng, troop.lat, reach) : atlas.regionsNear(troop.lng, troop.lat, reach).flatMap((region) => run.byRegion.get(region) ?? []);
+    for (const other of near) {
+      if (other === troop || other.gone || other.out || !run.relations.together(troop.owner, other.owner)) continue;
+      const km = kmBetween(troop.lng, troop.lat, other.lng, other.lat, measure);
+      if (km < nearest) nearest = km;
     }
     const brush = Math.min(base, Math.max(base * 0.5, nearest * BRUSH_OF_SPACING));
     return brush * Math.max(0.6, Math.sqrt(troop.strength / 100));

@@ -40,6 +40,7 @@ import { createDirector } from "./director.js";
 import { kmBetween } from "./globe.js";
 import { createGround } from "./ground.js";
 import { drawLines } from "./lines.js";
+import { fileNearby } from "./nearby.js";
 import { markDanger, moveTroops } from "./march.js";
 import { basesFor, calledUp, kindsOf, stationPlace, stationsOf } from "./muster.js";
 import { holdersOf, incursionsOf, nameKey, relationsOf } from "./parties.js";
@@ -589,6 +590,8 @@ export const createForcesRun = (input = {}) => {
       if (here) here.push(troop);
       else run.byRegion.set(troop.region, [troop]);
     }
+    // (And by the square of the map each stands in, for asking who is near a place: nearby.js.)
+    run.nearby = fileNearby(run.troops, atlas.measure, (troop) => !troop.gone && troop.region >= 0);
   };
 
   const evening = () => {

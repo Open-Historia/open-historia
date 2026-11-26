@@ -52,9 +52,9 @@ const CAPITAL_PEOPLE = 2000000;
 const STATIONS_MOST = 12;
 export const BASE_SIZE = 64;
 // In a base its formations stand closer than they do sent somewhere in the field (SPREAD_KM): this share of it. A
-// quarter, since a big country's base became some two hundred formations (FORMATIONS_PER_POINT): its block stays
+// fifth, since a big country's base became some two to four hundred formations (FORMATIONS_PER_POINT): its block stays
 // within the forty kilometres the map tells one base by (Game/Map/forcesFeatures.js BASE_NEAR_KM).
-const BASE_GAP_SHARE = 0.25;
+const BASE_GAP_SHARE = 0.2;
 
 // All a country can field, and what it keeps in peace. `perPoint`, the formations a point of weight stands for:
 // the game's own (FORMATIONS_PER_POINT) unless what an older save was raised at is asked.
