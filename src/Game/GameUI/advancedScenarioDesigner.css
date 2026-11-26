@@ -81,3 +81,12 @@
 .oh-ad-preferences kbd,.oh-ad-preferences select { font:inherit; background:var(--oh-grey-bg); padding:.35rem; border:1px solid var(--oh-grey-border); border-radius:4px; }
 @media(max-width:1050px){.oh-ad-preferences{left:190px}}
 @media(max-width:650px){.oh-ad-preferences{left:.5rem;bottom:3rem}.oh-ad-nav .oh-ad-preferences-launch{margin-top:0;border-top:0}}
+.oh-ad-workspace-tabs { flex-wrap:wrap; margin-bottom:1.4rem; }
+.oh-ad-action-row { display:flex; flex-wrap:wrap; gap:.55rem; margin-top:.85rem; }
+.oh-ad-cover-actions { margin-top:.75rem; gap:.25rem; }
+.oh-ad-danger-row { margin-top:1rem; padding-top:.85rem; border-top:1px solid var(--oh-grey-border); }
+.oh-ad-shell .oh-ad-danger { color:#fecaca; border-color:rgba(248,113,113,.35); background:rgba(127,29,29,.22); }
+.oh-ad-nav .oh-ad-map-link { border:1px solid var(--oh-grey-border-strong); margin-top:.7rem; }
+.oh-ad-placeholder .oh-ad-back { margin-top:1rem; }
+.oh-ad-card a { color:var(--oh-ui-accent); }
+.oh-ad-overview[hidden] { display:none; }

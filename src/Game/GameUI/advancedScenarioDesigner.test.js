@@ -15,11 +15,11 @@ test("Advanced Designer opens only for scenario editing, using the existing draf
   assert.match(drawer, /form=\{formState\} change=\{onChange\} coverUrl=\{coverUrl\} statsValue=\{statsValue\}/);
   assert.match(drawer, /onStatsChange=\{onStatsChange\} statsFailed=\{editorStatsFailed\}/);
   assert.match(drawer, /onSave=\{onSave\} onReturn=\{onReturnFromAdvanced\}/);
-  assert.match(drawer, /onReturnFromAdvanced=\{\(\) => setAdvancedDesignerOpen\(false\)\}/);
+  assert.match(drawer, /onReturnFromAdvanced=\{\(\) => \{ if \(!designerOperationRef.current\) setAdvancedDesignerOpen\(false\); \}\}/);
   assert.match(drawer, /formDiffers\(editorStats, editorStatsSavedRef.current\)/);
   assert.doesNotMatch(designer, /saveScenario\(|uploadScenarioAsset\(|writeJson\(|localStorage/);
   assert.match(designer, /onChange=\{value => change\(key, value\)\}/);
-  assert.match(designer, /disabled=\{busy \|\| saveBlocked \|\| Boolean\(statsSaveIssue\) \|\| !dirty\} onClick=\{onSave\}/);
+  assert.match(designer, /disabled=\{operationBusy \|\| saveBlocked \|\| Boolean\(statsSaveIssue\) \|\| !dirty\} onClick=\{onSave\}/);
 });
 test("Scenario identity is functional; Stats uses existing draft; unfinished workspaces are placeholders", () => {
   for (const key of ["name", "eyebrow", "subtitle", "description", "heroTitle", "heroSubtitle"]) {
@@ -29,8 +29,8 @@ test("Scenario identity is functional; Stats uses existing draft; unfinished wor
   assert.match(designer, /<AdvancedStatsWorkspace value=\{statsValue\} onChange=\{recordStats\} failed=\{statsFailed\}/);
   assert.doesNotMatch(designer, /<StatsSheetEditor/);
   assert.match(stats, /if\(failed\)return <div className="oh-ad-card" role="alert"/);
-  assert.match(designer, /: <Placeholder page=\{page\} Icon=\{Icon\}/);
-  assert.match(designer, /Lorem ipsum/);
+  assert.match(designer, /page.legacy&&<PendingWorkspace/);
+  assert.doesNotMatch(designer, /Lorem ipsum/);
   assert.match(stats, /Illustrative values only/);
   assert.match(stats, /<AdvancedStatsCanvas sections=\{sections\} layout=\{value\?\.layout\}/);
   assert.match(canvas, /<StatsWidgetGrid/);
@@ -40,8 +40,8 @@ test("full-screen workspace uses theme chrome and responsive layout", () => {
   assert.match(css, /background:var\(--oh-grey-bg\); color:var\(--oh-grey-text\)/);
   assert.match(css, /@media\(max-width:650px\)/);
   assert.match(designer, /aria-modal="true"/);
-  assert.match(designer, /shortcut === "escape" && !busy/);
-  assert.match(drawer, /if \(advancedDesignerOpen\) \{ if \(isBusy\) return false; setAdvancedDesignerOpen\(false\); return false; \}/);
+  assert.match(designer, /shortcut === "escape".*returnToEditor\(\)/);
+  assert.match(drawer, /if \(advancedDesignerOpen\) \{ if \(isBusy \|\| designerOperationRef.current\) return false; setAdvancedDesignerOpen\(false\); return false; \}/);
 });
 
 test("Advanced Stats uses live drag previews, a single commit door and editable themed properties", () => {
@@ -106,4 +106,37 @@ test("composition mode choices belong to the designer session and survive worksp
   assert.match(designer,/compositionForMode=\{compositionForMode\}/);
   assert.match(stats,/setConfig\(compositionForMode\(row,e.target.value\)\)/);
   assert.match(stats,/<CompositionFields[^>]*compositionForMode=\{compositionForMode\}/);
+});
+
+test("Overview reuses existing asset, bundle, community, music and language authoring paths",()=>{
+  assert.match(drawer,/onCoverSelect=\{event => onFileSelect\("cover", event\)\}/);
+  assert.match(drawer,/onCoverReset=\{\(\) => onClearAsset\("cover"\)\}/);
+  assert.match(designer,/onExportBundle\("zip"\)/);
+  assert.match(designer,/onExportBundle\("json"\)/);
+  assert.match(designer,/disabled=\{operationBusy\|\|dirty\} onClick=\{\(\)=>onExportBundle/);
+  assert.match(designer,/<ScenarioMusicPanel music=\{form.music\}/);
+  assert.match(designer,/<ScenarioLanguagesPanel key=\{details\?\.scenario\?\.id\}/);
+  assert.match(designer,/communityCard=\{communityCard\}/);
+  assert.match(designer,/onClick=\{onOpenMapEditor\}/);
+});
+test("both editors use the same starting-condition controls and keep funding distinct",()=>{
+  const shared=read("./ScenarioStartingConditions.jsx");
+  assert.match(drawer,/<ScenarioStartingConditions formState=\{formState\}/);
+  assert.match(designer,/<ScenarioStartingConditions formState=\{form\}[^\n]*includeProjectFunding=\{false\}/);
+  assert.match(shared,/isOfferedCountry\(formState.country, countryOptions\)/);
+  assert.match(shared,/includeProjectFunding = kind === "scenario"/);
+  assert.match(shared,/ECONOMIC_DISPLAY_CURRENCIES.map/);
+  assert.match(shared,/value="nonmonetary"/);
+  assert.match(designer,/recordField\("startingTimelineText",next\)/);
+});
+test("translation generation owns a bounded operation and cannot mutate an unmounted authoring session",()=>{
+  const lang=read("./ScenarioLanguagesPanel.jsx");
+  assert.match(lang,/stopRef.current = null;\s*if \(controller\) \{\s*controller.abort\(\)/);
+  assert.match(lang,/if \(stopRef.current !== controller \|\| controller.signal.aborted\) return;/);
+  assert.match(lang,/finally \{\s*if \(stopRef.current === controller\)/);
+  assert.match(lang,/<fieldset disabled=\{Boolean\(run\)\}/);
+  assert.match(designer,/operationRef.current=running/);
+  assert.match(designer,/if\(operationBusy\|\|operationRef.current\)return/);
+  assert.match(designer,/latestForm.current=\{\.\.\.latestForm.current,\[key\]:next\}/);
+  assert.match(drawer,/isBusy \|\| designerOperationRef.current/);
 });

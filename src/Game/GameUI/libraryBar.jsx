@@ -57,6 +57,7 @@ import { groupRegions, normalizeGroupAreas, normalizeGroups } from "../../runtim
 import FeaturesSectionEditor from "./FeaturesSectionEditor.jsx";
 import StatsSheetEditor, { normalizeStatsEditorValue } from "./StatsSheetEditor.jsx";
 import AdvancedScenarioDesigner from "./AdvancedScenarioDesigner.jsx";
+import ScenarioStartingConditions from "./ScenarioStartingConditions.jsx";
 import InstitutionAuthoringPanel from "./InstitutionAuthoringPanel.jsx";
 import DiplomaticRelationsAuthoringPanel from "./DiplomaticRelationsAuthoringPanel.jsx";
 import { authoringCardStyle } from "./scenarioAuthoringStyles.js";
@@ -98,7 +99,7 @@ import { createLatestRequest } from "../../runtime/latestRequest.js";
 import { changedFields, followSavedFields, formDiffers } from "../../runtime/editorForm.js";
 import { createActivationHandOff } from "../../runtime/afterActivation.js";
 import { createWorkInProgress } from "../../runtime/workInProgress.js";
-import { buildScenarioCountryOptions, isOfferedCountry, seededWorldOf, worldWithFaction, worldWithPlayerGroup } from "../../runtime/newGameWorld.js";
+import { buildScenarioCountryOptions, seededWorldOf, worldWithFaction, worldWithPlayerGroup } from "../../runtime/newGameWorld.js";
 import { applyStartingRelationEdits, withoutStartingRelations } from "../../Editor/scenarioStartingRelations.js";
 import { applyGovernmentEdits } from "../../Editor/scenarioGovernmentEdits.js";
 import { assertGeneratedWorldScenarioSaveAllowed } from "../../Editor/scenarioWorldReplacement.js";
@@ -2007,6 +2008,7 @@ const EditorSectionIcon = ({ kind, size = 17 }) => {
     world: <><circle cx="12" cy="12" r="8.5" /><path d="M3.5 12h17M12 3.5c2.3 2.3 3.5 5.2 3.5 8.5s-1.2 6.2-3.5 8.5c-2.3-2.3-3.5-5.2-3.5-8.5s1.2-6.2 3.5-8.5z" /></>,
     history: <><path d="M5 4.5h11.5a2 2 0 0 1 2 2v13H7a2 2 0 0 1-2-2z" /><path d="M5 17.5a2 2 0 0 1 2-2h11.5M9 8.5h6" /></>,
     politics: <><path d="M4 9.5 12 5l8 4.5M5.5 19.5h13M7 10.5v7M12 10.5v7M17 10.5v7" /></>,
+    military: <><path d="M4 4l16 16M20 4L4 20M3 9l6-6m6 18 6-6M15 3l6 6M3 15l6 6" /></>,
     stats: <><path d="M5 19.5V11M10 19.5V6M15 19.5v-6M20 19.5V9" /></>,
     features: <><path d="M6 6.5h12M6 12h12M6 17.5h12" /><circle cx="9" cy="6.5" r="1.8" /><circle cx="15" cy="12" r="1.8" /><circle cx="10" cy="17.5" r="1.8" /></>,
     prompts: <><path d="M5 5.5h14v10H9.5L5 19.5z" /><path d="M8.5 9.5h7M8.5 12.5h4.5" /></>,
@@ -2064,6 +2066,8 @@ const EditorDrawer = ({
   advancedOpen,
   onOpenAdvanced,
   onReturnFromAdvanced,
+  onOpenLegacySection,
+  designerOperationRef,
   editorStatsFailed,
   draftDirty,
   communityCard = null,
@@ -2105,6 +2109,13 @@ const EditorDrawer = ({
     onStatsChange={onStatsChange} statsFailed={editorStatsFailed} busy={isBusy}
     dirty={draftDirty} saveBlocked={promptsTooLong} error={editorError}
     onSave={onSave} onReturn={onReturnFromAdvanced} Icon={EditorSectionIcon}
+    details={details} countryOptions={countryOptions} formColumns={formColumns}
+    fieldStyles={{ editorCardStyle, editorCardTitleStyle, fieldLabelStyle, inputStyle }}
+    coverAccept={scenarioAssetAccept.cover} onCoverSelect={event => onFileSelect("cover", event)}
+    onCoverReset={() => onClearAsset("cover")} onExportBundle={onExportBundle}
+    communityCard={communityCard} onSuggestChanges={onSuggestChanges} onDelete={onDelete}
+    onOpenMapEditor={onOpenMapEditor} onOpenLegacySection={onOpenLegacySection}
+    operationRef={designerOperationRef}
   />;
 
   const actions = (
@@ -2360,66 +2371,8 @@ const EditorDrawer = ({
 
       {editorSection === "world" && (
         <>
-          <div style={editorCardStyle}>
-            <div style={editorCardTitleStyle}>Where play begins</div>
-            <div style={{ display: "grid", gap: "0.8rem", gridTemplateColumns: formColumns }}>
-              <div>
-                <label style={fieldLabelStyle}>Player Country</label>
-                <input list="oh-player-country-options" style={inputStyle} value={formState.country} onChange={(event) => onChange("country", event.target.value)} />
-                <datalist id="oh-player-country-options">
-                  {countryOptions.map((option) => (
-                    <option key={option.code} value={option.code} label={option.name !== option.code ? option.name : undefined} />
-                  ))}
-                </datalist>
-                {!isOfferedCountry(formState.country, countryOptions) && (
-                  <div style={{ color: "#fde68a", fontSize: "0.72rem", lineHeight: 1.4, marginTop: "0.4rem" }}>
-                    No country or faction by this name is on this map, so the player would start with nothing. Pick one from the list.
-                  </div>
-                )}
-              </div>
-              <div>
-                <label style={fieldLabelStyle}>Game Date</label>
-                <input
-                  style={inputStyle}
-                  value={formState.gameDate}
-                  onChange={(event) => onChange("gameDate", event.target.value)}
-                  placeholder="YYYY-MM-DD — before AD 1 use a minus: -0218-03-01 is 1 March 218 BC"
-                  title="Dates are YYYY-MM-DD. A year before AD 1 carries a leading minus and counts backwards with no year zero: -0218-03-01 is 1 March 218 BC, -0001-12-31 the last day of 1 BC."
-                />
-              </div>
-              <div>
-                <label style={fieldLabelStyle}>Language</label>
-                <input style={inputStyle} value={formState.language} onChange={(event) => onChange("language", event.target.value)} />
-              </div>
-              <div>
-                <label style={fieldLabelStyle}>{kind === "scenario" ? "Default GDP display currency" : "GDP display currency"}</label>
-                <select style={inputStyle} value={formState.economicDisplayCurrency || "USD"} onChange={(event) => onChange("economicDisplayCurrency", event.target.value)}>
-                  {ECONOMIC_DISPLAY_CURRENCIES.map(({ code, name, symbol }) => (
-                    <option key={code} value={code}>{name} ({code}, {symbol})</option>
-                  ))}
-                </select>
-                <div style={{ color: "rgba(255,255,255,0.45)", fontSize: "0.7rem", lineHeight: 1.4, marginTop: "0.35rem" }}>
-                  {kind === "scenario" ? "Suggested for new campaigns; players can override it." : "This campaign only."} GDP numbers remain in canonical 2026 USD.
-                </div>
-              </div>
-              {kind === "scenario" && (
-                <div>
-                  <label style={fieldLabelStyle}>Projects funding basis</label>
-                  <select
-                    style={inputStyle}
-                    value={formState.projectFundingMode || "gdp-proxy"}
-                    onChange={(event) => onChange("projectFundingMode", event.target.value)}
-                  >
-                    <option value="gdp-proxy">Estimated national GDP allowance</option>
-                    <option value="nonmonetary">Non-monetary time and effort</option>
-                  </select>
-                  <div style={{ color: "rgba(255,255,255,0.45)", fontSize: "0.7rem", lineHeight: 1.4, marginTop: "0.35rem" }}>
-                    GDP allowance is an estimate, not treasury cash. Non-monetary scenarios advance projects by time and capacity without recording financial payments; no GDP is required.
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
+          <ScenarioStartingConditions formState={formState} onChange={onChange} countryOptions={countryOptions} kind={kind} formColumns={formColumns}
+            styles={{ editorCardStyle, editorCardTitleStyle, fieldLabelStyle, inputStyle }}/>
           {kind === "scenario" && (
             <div style={editorCardStyle}>
               <div style={editorCardTitleStyle}>Deployable Troop Types</div>
@@ -2715,6 +2668,7 @@ const EditorDrawer = ({
           (ScenarioLanguagesPanel.jsx). Part of the form: Save below writes it. */}
       {editorSection === "languages" && kind === "scenario" && (
         <ScenarioLanguagesPanel
+          key={details?.scenario?.id}
           details={details}
           formState={formState}
           onChange={(next) => onChange("languages", next)}
@@ -2871,6 +2825,7 @@ const LibraryTopBar = ({ onOpenSettings }) => {
   const refreshTrash = () => listTrash().then(setTrash, () => setTrash(null));
   const [editorSection, setEditorSection] = useState("overview");
   const [advancedDesignerOpen, setAdvancedDesignerOpen] = useState(false);
+  const designerOperationRef = useRef(false);
   const [promptSectionKey, setPromptSectionKey] = useState("leader");
   const [isBusy, setIsBusy] = useState(false);
   // Save-owner maintenance, accessible even when an over-cap old save cannot
@@ -4384,7 +4339,7 @@ const LibraryTopBar = ({ onOpenSettings }) => {
   // menu has no way to be closed at startup but by opening a game.)
   useBackToClose(menuOpen && menuOverGame && Boolean(activeGame), enterActiveGame);
   useBackToClose(Boolean(editorKind && editorDetails && editorState) && !isMapEditorOpen, () => {
-    if (advancedDesignerOpen) { if (isBusy) return false; setAdvancedDesignerOpen(false); return false; }
+    if (advancedDesignerOpen) { if (isBusy || designerOperationRef.current) return false; setAdvancedDesignerOpen(false); return false; }
     return closeEditor();
   });
   useBackToClose(Boolean(countryPicker), closeCountryPicker);
@@ -5929,7 +5884,13 @@ const LibraryTopBar = ({ onOpenSettings }) => {
         onStatsChange={setEditorStats}
         advancedOpen={advancedDesignerOpen}
         onOpenAdvanced={() => setAdvancedDesignerOpen(true)}
-        onReturnFromAdvanced={() => setAdvancedDesignerOpen(false)}
+        onReturnFromAdvanced={() => { if (!designerOperationRef.current) setAdvancedDesignerOpen(false); }}
+        onOpenLegacySection={(section) => {
+          if (designerOperationRef.current || isBusy) return;
+          setEditorSection(section);
+          setAdvancedDesignerOpen(false);
+        }}
+        designerOperationRef={designerOperationRef}
         editorStatsFailed={editorStatsFailed}
         draftDirty={Boolean(editorKind === "scenario" && editorDetails && editorState && (
           formDiffers(editorState, buildScenarioEditorState(editorDetails)) || formDiffers(editorStats, editorStatsSavedRef.current)
