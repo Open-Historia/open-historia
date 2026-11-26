@@ -130,8 +130,18 @@ const WarRoomTools = () => {
     standingRef.current = standing;
     ownRef.current = own;
   }, [standing, own]);
-  // What is being drawn: a box ({ x0, y0, x1, y1 }) or a way ([[x, y]...]), in px of the map.
+  // What is being drawn: a box ({ from, to }) or a way ([[lng, lat]...]), as places on the map, never as px of the
+  // screen, so that the map zoomed or moved while it is drawn leaves it where it was put down.
   const [draft, setDraft] = useState(null);
+  // The map moved: what is being drawn is drawn again where it now is.
+  const [, setMoved] = useState(0);
+  const drafting = Boolean(draft);
+  useEffect(() => {
+    if (!map || !drafting) return undefined;
+    const again = () => setMoved((count) => (count + 1) % 1000000);
+    map.on("move", again);
+    return () => map.off("move", again);
+  }, [map, drafting]);
   // Where an air strike would fall if the pointer were clicked: { x, y, r } in px of the map, or null.
   const [aim, setAim] = useState(null);
   const sheetRef = useRef(null);
@@ -200,6 +210,10 @@ const WarRoomTools = () => {
     };
     const mine = () => (standingRef.current[side] ?? []).map((point, index) => (ownRef.current.has(index) ? point : null));
     const onScreen = (place) => map.project([unwrapLng(place[0], map.getCenter().lng), place[1]]);
+    const placeAt = (point) => {
+      const place = map.unproject(point);
+      return [place.lng, place.lat];
+    };
     const inFrame = (place) => [unwrapLng(place.lng, frameLngRef.current), place.lat];
     const pickAt = ([x, y]) => {
       let best = -1;
@@ -233,8 +247,10 @@ const WarRoomTools = () => {
       event.preventDefault();
       try { sheet.setPointerCapture(event.pointerId); } catch { /* optional */ }
       const point = at(event);
-      held = { id: event.pointerId, from: point, way: [point], add: event.shiftKey };
-      setDraft(tool === "select" ? { x0: point[0], y0: point[1], x1: point[0], y1: point[1] } : placing ? null : [point]);
+      const place = placeAt(point);
+      // (`from` and `last` in px, for telling a click from a drag and for panning; `start` and `way` as places.)
+      held = { id: event.pointerId, from: point, last: point, start: place, way: [place], add: event.shiftKey };
+      setDraft(tool === "select" ? { from: place, to: place } : placing ? null : [place]);
     };
     const move = (event) => {
       // (With Deploy Aircraft in hand, the ring follows the pointer.)
@@ -243,21 +259,22 @@ const WarRoomTools = () => {
       const point = at(event);
       if (placing) {
         // The place may be far off: dragging moves the map under the pointer, and only a click names it.
-        const last = held.way[held.way.length - 1];
+        const last = held.last;
         held.moved = (held.moved ?? 0) + Math.abs(point[0] - last[0]) + Math.abs(point[1] - last[1]);
-        held.way.push(point);
+        held.last = point;
         try {
           map.panBy([last[0] - point[0], last[1] - point[1]], { duration: 0 });
         } catch { /* the map is between styles */ }
         return;
       }
       if (tool === "select") {
-        setDraft({ x0: held.from[0], y0: held.from[1], x1: point[0], y1: point[1] });
+        setDraft({ from: held.start, to: placeAt(point) });
         return;
       }
-      const last = held.way[held.way.length - 1];
+      const tip = onScreen(held.way[held.way.length - 1]);
+      const last = [tip.x, tip.y];
       if ((point[0] - last[0]) * (point[0] - last[0]) + (point[1] - last[1]) * (point[1] - last[1]) < WAY_STEP_PX * WAY_STEP_PX) return;
-      held.way.push(point);
+      held.way.push(placeAt(point));
       setDraft(held.way.slice());
     };
     const up = (event) => {
@@ -277,8 +294,9 @@ const WarRoomTools = () => {
             else before.add(picked);
           }
         } else {
-          const [left, right] = [Math.min(done.from[0], point[0]), Math.max(done.from[0], point[0])];
-          const [top, bottom] = [Math.min(done.from[1], point[1]), Math.max(done.from[1], point[1])];
+          const start = onScreen(done.start);
+          const [left, right] = [Math.min(start.x, point[0]), Math.max(start.x, point[0])];
+          const [top, bottom] = [Math.min(start.y, point[1]), Math.max(start.y, point[1])];
           mine().forEach((place, index) => {
             if (!place) return;
             const shown = onScreen(place);
@@ -321,16 +339,16 @@ const WarRoomTools = () => {
         reportWarRoomWay("fleet", [[unwrapLng(place.lng, 0), place.lat]], { fleet, station });
         return;
       }
+      // (How long it is, on the screen as it is now.)
+      const shownWay = done.way.map(onScreen);
       let length = 0;
-      for (let index = 1; index < done.way.length; index += 1) {
-        const dx = done.way[index][0] - done.way[index - 1][0];
-        const dy = done.way[index][1] - done.way[index - 1][1];
+      for (let index = 1; index < shownWay.length; index += 1) {
+        const dx = shownWay[index].x - shownWay[index - 1].x;
+        const dy = shownWay[index].y - shownWay[index - 1].y;
         length += Math.sqrt(dx * dx + dy * dy);
       }
       if (length < WAY_LEAST_PX) return;
-      const way = done.way.map(([x, y]) => {
-        return inFrame(map.unproject([x, y]));
-      });
+      const way = done.way.map(([lng, lat]) => inFrame({ lng, lat }));
       const drawn = tool;
       takeTool("pan");
       reportWarRoomWay(drawn, way, { replan });
@@ -384,6 +402,18 @@ const WarRoomTools = () => {
   const container = map?.getContainer?.() ?? null;
   if (!drawing || !container) return null;
   const colour = tool === "fortify" ? lineColour(level) : DRAW_COLOURS[tool] ?? ACCENT;
+  // What is being drawn, from the places it was put down at to where those are on the screen now.
+  const middle = map.getCenter().lng;
+  const shownAt = (place) => {
+    const point = map.project([unwrapLng(place[0], middle), place[1]]);
+    return [point.x, point.y];
+  };
+  const boxShown = draft && !Array.isArray(draft) ? (() => {
+    const [x0, y0] = shownAt(draft.from);
+    const [x1, y1] = shownAt(draft.to);
+    return { x0, y0, x1, y1 };
+  })() : null;
+  const wayShown = Array.isArray(draft) && draft.length > 1 ? draft.map((place) => shownAt(place).join(",")).join(" ") : "";
   return createPortal(
     <div
       ref={sheetRef}
@@ -392,12 +422,12 @@ const WarRoomTools = () => {
       style={{ position: "absolute", inset: 0, zIndex: 4, cursor: "crosshair", touchAction: "none", userSelect: "none" }}
     >
       <svg width="100%" height="100%" style={{ display: "block", pointerEvents: "none" }} aria-hidden="true">
-        {draft && !Array.isArray(draft) && (
+        {boxShown && (
           <rect
-            x={Math.min(draft.x0, draft.x1)}
-            y={Math.min(draft.y0, draft.y1)}
-            width={Math.abs(draft.x1 - draft.x0)}
-            height={Math.abs(draft.y1 - draft.y0)}
+            x={Math.min(boxShown.x0, boxShown.x1)}
+            y={Math.min(boxShown.y0, boxShown.y1)}
+            width={Math.abs(boxShown.x1 - boxShown.x0)}
+            height={Math.abs(boxShown.y1 - boxShown.y0)}
             fill="rgba(43, 193, 243, 0.14)"
             stroke={ACCENT}
             strokeWidth="1.5"
@@ -410,10 +440,10 @@ const WarRoomTools = () => {
             <path d={`M${aim.x - 7} ${aim.y}H${aim.x + 7}M${aim.x} ${aim.y - 7}V${aim.y + 7}`} stroke={ACCENT} strokeWidth="1.6" />
           </g>
         )}
-        {Array.isArray(draft) && draft.length > 1 && (
+        {wayShown && (
           <>
-            <polyline points={draft.map(([x, y]) => `${x},${y}`).join(" ")} fill="none" stroke="rgba(5, 8, 13, 0.85)" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" />
-            <polyline points={draft.map(([x, y]) => `${x},${y}`).join(" ")} fill="none" stroke={colour} strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" strokeDasharray={tool === "diversion" ? "3 9" : undefined} />
+            <polyline points={wayShown} fill="none" stroke="rgba(5, 8, 13, 0.85)" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" />
+            <polyline points={wayShown} fill="none" stroke={colour} strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" strokeDasharray={tool === "diversion" ? "3 9" : undefined} />
           </>
         )}
       </svg>

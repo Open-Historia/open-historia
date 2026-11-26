@@ -78,7 +78,9 @@ const ForcesTools = () => {
   useEffect(() => {
     ownRef.current = own;
   }, [own]);
-  // The box being dragged, in px of the map: { x0, y0, x1, y1 }; and the line being drawn with Move, the same way.
+  // The box being dragged, and the line being drawn with Move: { from, to }, each a place [lng, lat]. What is drawn is
+  // kept as places on the map, never as px of the screen, so that the map zoomed or moved while it is drawn leaves it
+  // where it was put down.
   const [box, setBox] = useState(null);
   const [line, setLine] = useState(null);
   // The shape being drawn with the Formation tool: its points as [lng, lat] (corners put down, or drawn by hand),
@@ -89,7 +91,7 @@ const ForcesTools = () => {
   const waiting = useWarRoom((state) => (state.open && state.forces ? state.formation : null));
   // The map moved: what is drawn over it in px is drawn again where it now is.
   const [, setMoved] = useState(0);
-  const following = Boolean(shape) || Boolean(waiting);
+  const following = Boolean(shape) || Boolean(waiting) || Boolean(box) || Boolean(line);
   useEffect(() => {
     if (!map || !following) return undefined;
     const again = () => setMoved((count) => (count + 1) % 1000000);
@@ -131,6 +133,11 @@ const ForcesTools = () => {
     const placeAt = (point) => {
       const place = map.unproject(point);
       return [place.lng, place.lat];
+    };
+    // Where a place put down is on the screen now: the map may have been zoomed or moved since.
+    const screenOf = (place) => {
+      const shown = map.project([nearLng(place[0], map.getCenter().lng), place[1]]);
+      return [shown.x, shown.y];
     };
     const near = (place, [x, y], px) => {
       const shown = map.project(place);
@@ -180,8 +187,9 @@ const ForcesTools = () => {
       event.preventDefault();
       try { sheet.setPointerCapture(event.pointerId); } catch { /* optional */ }
       const point = at(event);
-      held = { id: event.pointerId, from: point, last: point, moved: 0, add: event.shiftKey, way: [point] };
-      if (!placing) setBox({ x0: point[0], y0: point[1], x1: point[0], y1: point[1] });
+      const place = placeAt(point);
+      held = { id: event.pointerId, from: place, last: point, moved: 0, add: event.shiftKey, way: [place] };
+      if (!placing) setBox({ from: place, to: place });
     };
     const move = (event) => {
       // (With corners put down, the stretch from the last of them follows the pointer.)
@@ -192,15 +200,15 @@ const ForcesTools = () => {
       if (shaping) {
         held.last = point;
         if (held.moved < CLICK_PX) return;
-        const last = held.way[held.way.length - 1];
+        const last = screenOf(held.way[held.way.length - 1]);
         if ((point[0] - last[0]) * (point[0] - last[0]) + (point[1] - last[1]) * (point[1] - last[1]) < WAY_STEP_PX * WAY_STEP_PX) return;
-        held.way.push(point);
-        setShape({ points: [...corners, ...held.way.map(placeAt)], pointer: null, corners: corners.length });
+        held.way.push(placeAt(point));
+        setShape({ points: [...corners, ...held.way], pointer: null, corners: corners.length });
         return;
       }
       if (lining) {
         held.last = point;
-        if (held.moved >= CLICK_PX) setLine({ x0: held.from[0], y0: held.from[1], x1: point[0], y1: point[1] });
+        if (held.moved >= CLICK_PX) setLine({ from: held.from, to: placeAt(point) });
         return;
       }
       if (placing) {
@@ -212,7 +220,7 @@ const ForcesTools = () => {
         return;
       }
       held.last = point;
-      setBox({ x0: held.from[0], y0: held.from[1], x1: point[0], y1: point[1] });
+      setBox({ from: held.from, to: placeAt(point) });
     };
     const up = (event) => {
       if (!held || event.pointerId !== held.id) return;
@@ -224,7 +232,7 @@ const ForcesTools = () => {
       if (shaping) {
         // Drawn by hand: the shape is done. A click: a corner, or the end of it.
         if (done.moved >= CLICK_PX) {
-          finish([...corners, ...done.way.map(placeAt)]);
+          finish([...corners, ...done.way]);
           return;
         }
         if (corners.length >= 3 && near(corners[0], point, CORNER_PX)) {
@@ -246,8 +254,8 @@ const ForcesTools = () => {
         const named = tool;
         takeTool("pan");
         // A click names one place; a line drawn with Move, its two ends.
-        const from = dragged ? map.unproject(done.from) : null;
-        reportWarRoomWay(named, from ? [[homeLng(from.lng), from.lat], [homeLng(place.lng), place.lat]] : [[homeLng(place.lng), place.lat]], {});
+        const from = dragged ? done.from : null;
+        reportWarRoomWay(named, from ? [[homeLng(from[0]), from[1]], [homeLng(place.lng), place.lat]] : [[homeLng(place.lng), place.lat]], {});
         return;
       }
       // (Read from the store now: the handlers are attached once a tool.)
@@ -259,8 +267,9 @@ const ForcesTools = () => {
           else before.add(id);
         }
       } else {
-        const [left, right] = [Math.min(done.from[0], point[0]), Math.max(done.from[0], point[0])];
-        const [top, bottom] = [Math.min(done.from[1], point[1]), Math.max(done.from[1], point[1])];
+        const start = screenOf(done.from);
+        const [left, right] = [Math.min(start[0], point[0]), Math.max(start[0], point[0])];
+        const [top, bottom] = [Math.min(start[1], point[1]), Math.max(start[1], point[1])];
         for (const formation of ownRef.current) {
           const shown = onScreen(formation);
           if (shown.x >= left && shown.x <= right && shown.y >= top && shown.y <= bottom) before.add(formation.id);
@@ -320,6 +329,15 @@ const ForcesTools = () => {
     return [point.x, point.y];
   };
   const pointsOf = (places) => places.map((place) => shownAt(place).join(",")).join(" ");
+  // The box and the Move line, from the places they were put down at to where those are on the screen now.
+  const spanOf = (span) => {
+    if (!span) return null;
+    const [x0, y0] = shownAt(span.from);
+    const [x1, y1] = shownAt(span.to);
+    return { x0, y0, x1, y1 };
+  };
+  const boxShown = spanOf(box);
+  const lineShown = spanOf(line);
   // The shape being drawn: what is down of it, and the stretch from its last corner to the pointer.
   const drawing = mine && tool === "formation" && shape && shape.points.length > 0 ? [...shape.points, ...(shape.pointer ? [shape.pointer] : [])] : null;
   // The way a formation faces from its place, as a short stroke on the screen: a point a little way off that way, projected.
@@ -367,24 +385,24 @@ const ForcesTools = () => {
       style={{ position: "absolute", inset: 0, zIndex: 4, cursor: "crosshair", touchAction: "none", userSelect: "none" }}
     >
       <svg width="100%" height="100%" style={{ display: "block", pointerEvents: "none" }} aria-hidden="true">
-        {box && (
+        {boxShown && (
           <rect
-            x={Math.min(box.x0, box.x1)}
-            y={Math.min(box.y0, box.y1)}
-            width={Math.abs(box.x1 - box.x0)}
-            height={Math.abs(box.y1 - box.y0)}
+            x={Math.min(boxShown.x0, boxShown.x1)}
+            y={Math.min(boxShown.y0, boxShown.y1)}
+            width={Math.abs(boxShown.x1 - boxShown.x0)}
+            height={Math.abs(boxShown.y1 - boxShown.y0)}
             fill="rgba(43, 193, 243, 0.14)"
             stroke={ACCENT}
             strokeWidth="1.5"
             strokeDasharray="6 4"
           />
         )}
-        {line && (
+        {lineShown && (
           <g data-oh-forces-line="">
-            <line x1={line.x0} y1={line.y0} x2={line.x1} y2={line.y1} stroke="rgba(0, 0, 0, 0.55)" strokeWidth="6" strokeLinecap="round" />
-            <line x1={line.x0} y1={line.y0} x2={line.x1} y2={line.y1} stroke={ACCENT} strokeWidth="2.5" strokeLinecap="round" />
-            <circle cx={line.x0} cy={line.y0} r="4" fill={ACCENT} stroke="rgba(0, 0, 0, 0.55)" strokeWidth="1.5" />
-            <circle cx={line.x1} cy={line.y1} r="4" fill={ACCENT} stroke="rgba(0, 0, 0, 0.55)" strokeWidth="1.5" />
+            <line x1={lineShown.x0} y1={lineShown.y0} x2={lineShown.x1} y2={lineShown.y1} stroke="rgba(0, 0, 0, 0.55)" strokeWidth="6" strokeLinecap="round" />
+            <line x1={lineShown.x0} y1={lineShown.y0} x2={lineShown.x1} y2={lineShown.y1} stroke={ACCENT} strokeWidth="2.5" strokeLinecap="round" />
+            <circle cx={lineShown.x0} cy={lineShown.y0} r="4" fill={ACCENT} stroke="rgba(0, 0, 0, 0.55)" strokeWidth="1.5" />
+            <circle cx={lineShown.x1} cy={lineShown.y1} r="4" fill={ACCENT} stroke="rgba(0, 0, 0, 0.55)" strokeWidth="1.5" />
           </g>
         )}
         {drawing && (
