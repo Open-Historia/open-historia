@@ -10,7 +10,9 @@
 //                       map shows of an army from too far off for its counters)
 //   orderFeatures       what the player has ordered: a line from each body of
 //                       formations under an order to where it sends them, and
-//                       the line they are to form up along where one was drawn
+//                       the line they are to form up along where one was drawn;
+//                       of an advance, each formation's own arrow
+//   advanceFeatures     an advance being drawn: each formation's own arrow
 //   groundFeatures      the regions with ground taken inside them: the part
 //                       each holder has, the country's border where the troops
 //                       have pushed it, and a group's outline
@@ -106,9 +108,62 @@ export const baseFeatures = (forces, { colorOf = () => "rgb(120, 120, 120)", pla
   return collection(features);
 };
 
+// An arrow on the map, as its layers draw it: the way, each place the short way round from the one before it, and its
+// head, two short strokes back from its end along its last stretch (a fifth of the arrow long, within bounds, so that
+// a short arrow is not all head and a long one keeps a head that is seen). The way is a line as an order's is drawn;
+// the head is `drawn`, a solid stroke. Nothing where the way is none.
+//   properties   what each of the two carries (the order's id, kind, colour)
+const HEAD_SHARE = 0.2;
+const HEAD_KM_LEAST = 1.5;
+const HEAD_KM_MOST = 25;
+const HEAD_TURN = 0.45;
+export const arrowFeatures = (way, properties = {}) => {
+  const points = [];
+  for (const place of list(way)) {
+    if (!Array.isArray(place) || !Number.isFinite(place[0]) || !Number.isFinite(place[1])) continue;
+    let lng = place[0];
+    const before = points[points.length - 1];
+    if (before) {
+      while (lng - before[0] > 180) lng -= 360;
+      while (lng - before[0] < -180) lng += 360;
+      if (lng === before[0] && place[1] === before[1]) continue;
+    }
+    points.push([lng, place[1]]);
+  }
+  if (points.length < 2) return [];
+  const end = points[points.length - 1];
+  const last = points[points.length - 2];
+  let total = 0;
+  for (let at = 1; at < points.length; at += 1) total += kmBetween(points[at - 1][0], points[at - 1][1], points[at][0], points[at][1]);
+  // (Back along the last stretch, in km east and north of the end, and turned to either hand.)
+  const kmPerLng = 111.32 * Math.max(0.05, Math.cos((end[1] * Math.PI) / 180));
+  const backEast = (last[0] - end[0]) * kmPerLng;
+  const backNorth = (last[1] - end[1]) * 111.32;
+  const length = Math.sqrt(backEast * backEast + backNorth * backNorth);
+  const features = [{ type: "Feature", properties: { ...properties }, geometry: { type: "LineString", coordinates: points } }];
+  if (!(length > 0)) return features;
+  const head = Math.min(HEAD_KM_MOST, Math.max(HEAD_KM_LEAST, HEAD_SHARE * total), 0.6 * length);
+  const stroke = (turn) => {
+    const east = ((backEast * Math.cos(turn) - backNorth * Math.sin(turn)) / length) * head;
+    const north = ((backEast * Math.sin(turn) + backNorth * Math.cos(turn)) / length) * head;
+    return [end[0] + east / kmPerLng, end[1] + north / 111.32];
+  };
+  features.push({ type: "Feature", properties: { ...properties, drawn: true, head: true }, geometry: { type: "LineString", coordinates: [stroke(HEAD_TURN), end, stroke(-HEAD_TURN)] } });
+  return features;
+};
+
+// An advance worked out and not yet ordered (runtime/forces/advance.js planAdvance), as the map shows it while it is
+// drawn: each formation's own arrow.
+export const advanceFeatures = (plan) => {
+  const features = [];
+  for (const { unit, way } of list(plan?.arrows)) features.push(...arrowFeatures(way, { unit }));
+  return collection(features);
+};
+
 // What the player has ordered, drawn: a line from the middle of the formations under an order to where it sends
 // them, and a mark there; where they are sent along a way drawn, the line goes by each place on it in turn. Where
-// the order names a line to form up along, that line too.
+// the order names a line to form up along, that line too. An advance is drawn an arrow a formation (arrowFeatures),
+// from where each stands now by what is left of its own arrow.
 //   placeOf   (regionId) => [lng, lat] of a place inside a region, or null (the map: runtime/forces/atlas.js)
 export const orderFeatures = (forces, { player = "", placeOf = () => null } = {}) => {
   const own = nameKey(player);
@@ -116,7 +171,8 @@ export const orderFeatures = (forces, { player = "", placeOf = () => null } = {}
   const standing = new Map();
   for (const formation of list(forces?.formations)) {
     if (!formation.order || nameKey(formation.owner) !== own) continue;
-    const entry = standing.get(formation.order) ?? { lng: 0, lat: 0, count: 0, around: formation.lng };
+    const entry = standing.get(formation.order) ?? { lng: 0, lat: 0, count: 0, around: formation.lng, formations: [] };
+    entry.formations.push(formation);
     // (Longitudes are added up the short way round from the first, so a body astride the date line has its middle on it.)
     let lng = formation.lng;
     while (lng - entry.around > 180) lng -= 360;
@@ -132,6 +188,17 @@ export const orderFeatures = (forces, { player = "", placeOf = () => null } = {}
     const colour = ORDER_COLOURS[order.kind];
     const from = standing.get(order.id);
     if (!colour || !from) continue;
+    if (order.arrows && typeof order.arrows === "object") {
+      // An advance: each formation's own arrow, from where it stands now by what is left of it to its end.
+      for (const formation of from.formations) {
+        const arrow = order.arrows[formation.id];
+        if (!Array.isArray(arrow) || arrow.length < 2) continue;
+        const end = Array.isArray(order.slots?.[formation.id]) ? order.slots[formation.id] : arrow[arrow.length - 1];
+        const way = [[formation.lng, formation.lat], ...arrow.slice(1 + (Number(order.passed?.[formation.id]) || 0), -1), end];
+        features.push(...arrowFeatures(way, { id: order.id, kind: order.kind, colour, count: 1 }));
+      }
+      continue;
+    }
     const path = Array.isArray(order.path) && order.path.length >= 2 ? order.path : null;
     const to = path ? path[Math.floor(path.length / 2)] : Array.isArray(order.to) ? order.to : placeOf(list(order.regions)[0] ?? "");
     if (!to) continue;

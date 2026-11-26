@@ -28,6 +28,8 @@
 //
 // And beside the rail, a formation drawn with the Formation key, waiting to be
 // ordered (forcesFormation.jsx): who stands in it, how many, and how far they go.
+// An arrow dragged with the Advance key is ordered as it is let go: each
+// formation picked out along its own arrow (runtime/forces/advance.js).
 // And while the Call up key is in hand, its plate (forcesPlates.jsx): how many
 // new formations, and the town clicked on the map they form up nearest.
 //
@@ -45,6 +47,7 @@ import { normalizeAirStrikeOrders, normalizeAirStrikes, strikeRadiusOf } from ".
 import { airReachOf, airUnitsOf, strikableStructures } from "../../runtime/fronts/airStrikeOps.js";
 import { MEN_PER_FORMATION } from "../../runtime/forces/constants.js";
 import { kmBetween } from "../../runtime/forces/globe.js";
+import { advanceFor, advanceOrder, advanceReach, compassOf, roughKm } from "../../runtime/forces/advance.js";
 import { formationOrder, formationReach, formationWay, planFormation } from "../../runtime/forces/formationShape.js";
 import { armySizeOf, stationsOf } from "../../runtime/forces/muster.js";
 import { reserveLeft } from "../../runtime/forces/ops.js";
@@ -112,6 +115,21 @@ const ModeWord = ({ mode }) => {
   return <>at ease</>;
 };
 
+// An advance, in words: which way it pushes, and about how far (runtime/forces/advance.js advanceReach).
+const AdvanceWords = ({ order }) => {
+  const reach = advanceReach(order);
+  const km = roughKm(reach?.km ?? 0);
+  const way = compassOf(reach?.bearing ?? 0);
+  if (way === "north-east") return <>Advance north-east about {km} km</>;
+  if (way === "east") return <>Advance east about {km} km</>;
+  if (way === "south-east") return <>Advance south-east about {km} km</>;
+  if (way === "south") return <>Advance south about {km} km</>;
+  if (way === "south-west") return <>Advance south-west about {km} km</>;
+  if (way === "west") return <>Advance west about {km} km</>;
+  if (way === "north-west") return <>Advance north-west about {km} km</>;
+  return <>Advance north about {km} km</>;
+};
+
 // What an order asks, in words.
 const OrderWords = ({ order, names }) => {
   // (A line to form up along is told by the place its middle is at.)
@@ -124,6 +142,7 @@ const OrderWords = ({ order, names }) => {
   const those = regions.length > 0
     ? <><Name>{regions.slice(0, 3).join(", ")}</Name>{regions.length > 3 && <> and {regions.length - 3} more</>}</>
     : <>the ground marked</>;
+  if (order.kind === "move" && order.arrows) return <AdvanceWords order={order} />;
   if (order.kind === "move") return line ? <>Form a line near {there}</> : Array.isArray(order.via) && order.via.length > 0 ? <>Move to {there} by the way drawn</> : <>Move to {there}</>;
   if (order.kind === "withdraw") return <>Fall back to {there}</>;
   if (order.kind === "take") return <>Take {those}</>;
@@ -429,7 +448,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
     if (units.length === 0) return;
     // (Every place the order names: the one place and each place on the way there, or each end of a line to form up
     // along, and each formation's own place in a formation drawn.)
-    const places = Array.isArray(order.to) ? [...(order.via ?? []), order.to] : Array.isArray(order.path) ? [...order.path, ...Object.values(order.slots ?? {})] : [];
+    const places = Array.isArray(order.to) ? [...(order.via ?? []), order.to] : Array.isArray(order.path) ? [...order.path, ...Object.values(order.slots ?? {})] : Object.values(order.slots ?? {});
     if (!asked && !warned && ground && player) {
       const { incursions, conquering } = incursionsFor({ order, formations: units.map((id) => mineById.get(id)).filter(Boolean), orders: liveOrders, reading: readingOf() });
       if (incursions.length > 0) {
@@ -491,14 +510,17 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
   useEffect(() => {
     atlasRef.current = view?.atlas ?? null;
   }, [view]);
-  // (And who holds the ground, the player and its towns, for the town a call-up is to form up nearest.)
+  // (And who holds the ground, the player and its towns, for the town a call-up is to form up nearest; and the forces,
+  // for an advance's arrows.)
   const groundRef = useRef(ground);
   const playerRef = useRef(player);
   const citiesRef = useRef(view?.cities ?? null);
+  const forcesRef = useRef(forces);
   useEffect(() => {
     groundRef.current = ground;
     playerRef.current = player;
     citiesRef.current = view?.cities ?? null;
+    forcesRef.current = forces;
   });
   useEffect(() => {
     if (!open) return undefined;
@@ -514,6 +536,16 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
         // an order keeps them: formationShape.js formationWay). One place named: they go there.
         const drawn = way.length >= 2 ? formationWay(way, { measure: atlasRef.current?.measure }) : null;
         await giveOrderRef.current(drawn ? { kind: "move", to: drawn.way[drawn.way.length - 1], via: drawn.way.slice(0, -1) } : { kind: "move", to: way[way.length - 1] });
+      } else if (named === "advance" && way?.length >= 2) {
+        // An advance: each formation picked out along its own arrow, the way and as far as the one dragged, as the map
+        // showed them while it was dragged (runtime/forces/advance.js; Map/AdvanceLayers.jsx).
+        const plan = advanceFor({ drawn: way, forces: forcesRef.current, player: playerRef.current, picked: pickedRef.current, atlas: atlasRef.current });
+        const order = advanceOrder(plan);
+        if (!order) setNotice("None of the formations picked out can go that way.");
+        else {
+          await giveOrderRef.current(order);
+          if (plan.left.length > 0) setNotice("Some of the formations picked out cannot go that way, and stay where they are.");
+        }
       } else if (named === "callup" && place) {
         // Call up: the town of the player's own they are to form up nearest, of those its call-ups form up in.
         const holders = groundRef.current?.holders;

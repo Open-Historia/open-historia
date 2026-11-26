@@ -15,6 +15,8 @@
 // 2026-11-15): what a formation does is its mode, and where it goes is an order.
 //
 //   Select, Move            pick formations out; draw the way they are to go, which they go along to its end
+//   Advance                 drag an arrow: each formation picked out pushes that way and that far, along its own
+//                           arrow from where it stands (runtime/forces/advance.js)
 //   Formation               draw a shape (a line, an arc, a wedge, a ring) and the formations picked out, or else
 //                           those nearest it, stand in it (forcesFormation.jsx)
 //   At ease, Station,       the mode of the formations picked out (runtime/forces/state.js MODES). The key of the
@@ -39,8 +41,10 @@ import { AircraftIcon, FallBackIcon, FleetIcon, FortifyIcon, HoldIcon, Icon, RAI
 const KEY_SIZE = "3.05rem";
 // A key is as tall as it is wide where the screen has the height for all of them, and lower where it has not:
 // every key is in sight on a laptop's screen, and none has to be found by scrolling a rail with no scroll bar.
-const KEY_HEIGHT = `clamp(2.2rem, calc((100vh - 19.5rem) / 17), ${KEY_SIZE})`;
+const KEY_HEIGHT = `clamp(2.2rem, calc((100vh - 19.5rem) / 18), ${KEY_SIZE})`;
 
+// Three arrows pushing forward, each from its own place and each as far: an advance, a formation an arrow.
+const AdvanceArrowsIcon = () => <Icon><path d="M5.5 20.5v-9M3 14l2.5-2.5L8 14" /><path d="M12 17V5M9.5 7.5L12 5l2.5 2.5" /><path d="M18.5 21v-9M16 14.5l2.5-2.5 2.5 2.5" /></Icon>;
 // A flag planted.
 const ConquerIcon = () => <Icon><path d="M6 21V4" /><path d="M6 5h11l-2.4 3.5L17 12H6" /></Icon>;
 // A piece of the map with a flag in it.
@@ -216,6 +220,7 @@ const ForcesRail = ({ shown, top, isMobile, tool, picked, locked, turnRunning, n
         >{picked.length}</div>
         <RailKey label="Select" title="Select formations: drag a box round them on the map" on={tool === "select"} disabled={locked} onClick={() => onTool("select")}><SelectIcon /></RailKey>
         <RailKey label="Move" title="Move: draw the way the formations picked out are to go, and they go along it to its end" on={tool === "move"} disabled={locked || none} onClick={() => onTool("move")}><RouteIcon /></RailKey>
+        <RailKey label="Advance" title="Advance: drag an arrow on the map, and each formation picked out pushes that way, as far, along its own arrow" on={tool === "advance"} disabled={locked || none} onClick={() => onTool("advance")}><AdvanceArrowsIcon /></RailKey>
         <RailKey label="Formation" title="Formation: draw a line or a ring on the map, and the formations picked out, or else those nearest it, form up in it" on={tool === "formation" || formed} disabled={locked} onClick={() => onTool("formation")}><FormationIcon /></RailKey>
         <Rule />
         {/* What they do, wherever they are: the key of the mode they are all in is lit. */}
@@ -293,6 +298,7 @@ const ForcesRail = ({ shown, top, isMobile, tool, picked, locked, turnRunning, n
           {turnRunning && <>A turn is being resolved. Orders are taken once it has landed.</>}
           {!turnRunning && tool === "select" && <>Drag a box round your formations on the map. Hold Shift to add to those picked.{picked.length > 0 && <> {picked.length} picked out.</>}</>}
           {!turnRunning && tool === "move" && <>Draw the way the {picked.length} picked out are to go: drag it by hand, or click its points and click the last one again. They go along it to its end.</>}
+          {!turnRunning && tool === "advance" && <>Drag an arrow the way the {picked.length} picked out are to push, as long as they are to go. Each goes along its own arrow from where it stands.</>}
           {!turnRunning && tool === "take" && <>Click the region the {picked.length} picked out are to take the whole of. Drag to move the map.</>}
           {!turnRunning && tool === "fallback" && <>Click the place the {picked.length} picked out are to fall back to. Drag to move the map.</>}
           {!turnRunning && tool === "formation" && <>Draw the formation by hand, or click its corners and click the last one again. End it where it began for a ring.</>}

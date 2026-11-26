@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { emptyForces, withFormations, withOrder } from "../../runtime/forces/state.js";
-import { FORMATION_GLYPH, ORDER_COLOURS, formationFeatures, groundFeatures, orderFeatures, supplyFeatures } from "./forcesFeatures.js";
+import { FORMATION_GLYPH, ORDER_COLOURS, advanceFeatures, formationFeatures, groundFeatures, orderFeatures, supplyFeatures } from "./forcesFeatures.js";
 import { getForcesGround, resetForcesGroundForTest, setForcesGroundJobs, subscribeForcesGround } from "./forcesGround.js";
 import { getForcesGroundIds, getGroundWantedIds, resetFrontGroundForTest, setForcesGroundIds, setGroundWantedIds, subscribeForcesGroundIds } from "./frontGround.js";
 import { MAP_LAYER_ORDER } from "./mapLayerOrder.js";
@@ -76,6 +76,36 @@ test("what the player has ordered is drawn from the middle of the formations und
   const [routeLine, routeEnd] = orderFeatures(routed, { player: "Aland" }).features;
   assert.deepEqual(routeLine.geometry.coordinates, [[180, 0], [182, 2], [175, 4], [190, 5]]);
   assert.deepEqual(routeEnd.geometry, { type: "Point", coordinates: [190, 5] }, "and its mark where it ends");
+});
+
+test("an advance is drawn an arrow a formation, from where each stands now by what is left of its own arrow, its head solid", () => {
+  const [forces, made] = withFormations(emptyForces(), [
+    { owner: "Aland", kind: "infantry", lng: 10, lat: 50, strength: 100 },
+    { owner: "Aland", kind: "infantry", lng: 11, lat: 50, strength: 100 },
+  ]);
+  const [first, second] = made.map((formation) => formation.id);
+  const arrows = { [first]: [[10, 50], [10.5, 50.5], [11, 50.5]], [second]: [[11, 50], [11.7, 50]] };
+  const [ordered, order] = withOrder(forces, { owner: "Aland", kind: "move", units: [first, second], slots: { [first]: [11, 50.5], [second]: [11.7, 50] }, arrows }, { date: "d0" });
+  // The first has got past its turn and stands beyond it.
+  const moved = { ...ordered, formations: ordered.formations.map((formation) => (formation.id === first ? { ...formation, lng: 10.7, lat: 50.5 } : formation)), orders: ordered.orders.map((entry) => (entry.id === order.id ? { ...entry, passed: { [first]: 1 } } : entry)) };
+  const data = orderFeatures(moved, { player: "Aland" });
+  const ways = data.features.filter((feature) => !feature.properties.head);
+  const heads = data.features.filter((feature) => feature.properties.head);
+  assert.equal(ways.length, 2, "an arrow each, and no line from their middle");
+  assert.equal(heads.length, 2);
+  assert.equal(data.features.filter((feature) => feature.geometry.type === "Point").length, 0, "no mark: the heads say where each ends");
+  assert.deepEqual(ways[0].geometry.coordinates, [[10.7, 50.5], [11, 50.5]], "what is left of it, from where it stands");
+  assert.deepEqual(ways[1].geometry.coordinates, [[11, 50], [11.7, 50]]);
+  assert.ok(ways.every((feature) => feature.properties.id === order.id && !feature.properties.drawn), "drawn as an order's line is");
+  assert.ok(heads.every((feature) => feature.properties.drawn === true && feature.geometry.coordinates.length === 3));
+  // The head points back from the end, either side of the arrow.
+  const [left, tip, right] = heads[1].geometry.coordinates;
+  assert.deepEqual(tip, [11.7, 50]);
+  assert.ok(left[0] < tip[0] && right[0] < tip[0] && (left[1] - 50) * (right[1] - 50) < 0);
+  // An advance being drawn: each one's arrow, whatever it is.
+  const plan = { arrows: [{ unit: first, way: [[10, 50], [10.4, 50]] }, { unit: second, way: [[11, 50]] }] };
+  assert.equal(advanceFeatures(plan).features.length, 2, "an arrow and its head; a way of one place is none");
+  assert.equal(advanceFeatures(null).features.length, 0);
 });
 
 test("the ground taken is drawn part by part: filled only where the map has hidden its own fill, bordered and outlined always", () => {

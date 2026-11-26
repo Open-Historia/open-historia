@@ -10,7 +10,7 @@
 //     formations  [{ id, owner, kind, unitType, name, lng, lat, strength, stock,
 //                    tired, works, mode, army, order, state, dry }]
 //     armies      [{ id, owner, name, general }]: formations a commander keeps together
-//     orders      [{ id, owner, by, issued, kind, units, army, to, via, passed, path, slots,
+//     orders      [{ id, owner, by, issued, kind, units, army, to, via, passed, path, slots, arrows,
 //                    bearing, regions, line, target, pace, trespass, stand, state, reason, closed }]
 //     lines       { regionId: 0..1 }: how far its holder's supply line is laid
 //                 through a region, for every region where it is not laid in full
@@ -84,7 +84,8 @@
 // with the reason.
 //   move       go to a place (`to`), by way of the places on the way there in turn where the player drew the
 //              way (`via`; how many of them each formation has got to is `passed`); or form up along a line
-//              (`path`), each formation at its own place on it where the order gives it one (`slots`)
+//              (`path`), each formation at its own place on it where the order gives it one (`slots`); or
+//              advance, each formation along its own arrow (`arrows`) to its own place at the arrow's end (`slots`)
 //   take       go through these regions and take all of them (conquering)
 //   attack     seek and fight the enemy's formations (in these regions, round
 //              a place, or `target`'s wherever they are)
@@ -129,6 +130,8 @@ const ORDER_REGIONS_MOST = 200;
 const AGAINST_MOST = 24;
 // The most points a line to form up along is kept with.
 export const PATH_POINTS_MOST = 32;
+// The most points one formation's arrow in an advance is kept with.
+export const ARROW_POINTS_MOST = 6;
 
 const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const list = (value) => (Array.isArray(value) ? value : []);
@@ -172,13 +175,17 @@ export const viaOf = (value, to = null) => {
   return points.length > 0 ? points : null;
 };
 // How many of the places on an order's way each of its formations has got to ({ unitId: count }), for the
-// formations named and no others, none past the last.
+// formations named and no others, none past the last. `most` is how many places there are on the way, or where each
+// formation has a way of its own, (unitId) => how many on its own.
 export const passedOf = (value, units, most) => {
-  if (!isRecord(value) || !(most > 0)) return null;
+  const mostOf = typeof most === "function" ? most : () => most;
+  if (!isRecord(value) || (typeof most !== "function" && !(most > 0))) return null;
   const out = {};
   let count = 0;
   for (const unit of list(units)) {
-    const got = Math.round(numberIn(value[unit], 0, most, 0));
+    const own = mostOf(unit);
+    if (!(own > 0)) continue;
+    const got = Math.round(numberIn(value[unit], 0, own, 0));
     if (!(got > 0)) continue;
     out[unit] = got;
     count += 1;
@@ -196,6 +203,29 @@ export const slotsOf = (value, units) => {
     const point = pointOf(value[unit]);
     if (!point) continue;
     out[unit] = point;
+    count += 1;
+  }
+  return count > 0 ? out : null;
+};
+// Each formation's own arrow in an advance drawn on the map ({ unitId: [[lng, lat]...] }: the war room's Advance,
+// advance.js), for the formations named and no others: from where it stood, by each place it turns at, to its end.
+// Two points or more, each no place twice running. null where none of them has one.
+export const arrowsOf = (value, units) => {
+  if (!isRecord(value)) return null;
+  const out = {};
+  let count = 0;
+  for (const unit of list(units)) {
+    if (!Object.prototype.hasOwnProperty.call(value, unit)) continue;
+    const points = [];
+    for (const entry of list(value[unit])) {
+      const point = pointOf(entry);
+      const last = points[points.length - 1];
+      if (!point || (last && last[0] === point[0] && last[1] === point[1])) continue;
+      points.push(point);
+      if (points.length >= ARROW_POINTS_MOST) break;
+    }
+    if (points.length < 2) continue;
+    out[unit] = points;
     count += 1;
   }
   return count > 0 ? out : null;
@@ -258,8 +288,10 @@ export const orderRecord = (value) => {
   const to = pointOf(value.to);
   const path = pathOf(value.path);
   const via = to ? viaOf(value.via, to) : null;
-  const passed = via ? passedOf(value.passed, units, via.length) : null;
   const slots = slotsOf(value.slots, units);
+  const arrows = arrowsOf(value.arrows, units);
+  // (Along an arrow of its own, the places it turns at: those between where it stood and its end.)
+  const passed = via ? passedOf(value.passed, units, via.length) : arrows ? passedOf(value.passed, units, (unit) => (arrows[unit]?.length ?? 2) - 2) : null;
   const bearing = Number(value.bearing);
   const regions = [...new Set(list(value.regions).map((region) => clean(region)).filter(Boolean))].slice(0, ORDER_REGIONS_MOST);
   const state = ORDER_STATES.includes(value.state) ? value.state : "standing";
@@ -280,6 +312,9 @@ export const orderRecord = (value) => {
     // Each formation's own place, where the player drew the formation they are to stand in (the war room's
     // Formation tool: formationShape.js). Each goes to its own; one with none goes where the line puts it.
     ...(slots ? { slots } : {}),
+    // Each formation's own arrow, where the player drew an advance (the war room's Advance: advance.js): it goes
+    // along its own, by the places it turns at, to its own place (`slots`, the arrow's end).
+    ...(arrows ? { arrows } : {}),
     // The way its formations face as they go (degrees from north): the engine's, kept so that a line keeps its order.
     ...(Number.isFinite(bearing) ? { bearing: round(((bearing % 360) + 360) % 360, 10) } : {}),
     regions,
