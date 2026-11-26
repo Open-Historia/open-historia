@@ -188,12 +188,25 @@ export const STRETCH_KM = 10;
 // A formation within this of a stretch mans it.
 export const MAN_KM = 15;
 // The days a manned stretch stands against as many attackers as can come at it
-// (FRONTAGE), by its level: the figure a player is told. Level 10 is never broken.
-export const LINE_DAYS = Object.freeze({ 3: 4, 4: 7, 5: 10, 6: 16, 7: 25, 8: 36, 9: 50, 10: Infinity });
+// (FRONTAGE), by its level: the figure a player is told. Level 10 is never broken. Each level holds a little under
+// twice as long as the one below it, to a year for the strongest a country can build: "level 9 should take about a
+// year to breach" (the owner, 2026-11-26).
+export const LINE_DAYS = Object.freeze({ 3: 10, 4: 18, 5: 33, 6: 60, 7: 110, 8: 200, 9: 365, 10: Infinity });
 // A stretch nobody mans is obstacles without defenders: it stands this share of that.
 export const UNMANNED_SHARE = 0.4;
-// What attacking a stretch costs each formation that does, in strength a day, by the line's level.
-export const ASSAULT_LOSS_PER_LEVEL = 0.3;
+// What breaking a stretch through costs each formation that assaults it the whole way, in strength, by the line's
+// level: paid a share each day of the assault (assaultLossPerDay). A line that holds longer is not dearer to break
+// for that: the cost is what it was when a level 9 line held 50 days, spread over the year it holds now, so that
+// those who keep at it can see it through.
+export const ASSAULT_COST = Object.freeze({ 3: 3.6, 4: 8.4, 5: 15, 6: 28.8, 7: 52.5, 8: 86.4, 9: 135, 10: 0 });
+// Of a level 10 line, never broken: what attacking it costs a day all the same.
+export const ASSAULT_LOSS_UNBROKEN = 3;
+// What attacking a stretch of a line costs each formation that does, in strength a day.
+export const assaultLossPerDay = (level) => {
+  const days = LINE_DAYS[level];
+  if (!(days < Infinity)) return ASSAULT_LOSS_UNBROKEN;
+  return (ASSAULT_COST[level] ?? 0) / days;
+};
 // A breach is sealed this many times faster than it was made, by a formation manning it with no enemy on it.
 export const SEAL_SPEED = 2;
 

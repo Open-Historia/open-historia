@@ -21,6 +21,7 @@ import { buildTimeParts, fortifyCostFor, lineKm } from "../../runtime/fortifyCos
 import { fortifyResourceCost, resourcesOf } from "../../runtime/warResources.js";
 import { warSettingsOf } from "../../runtime/warSettings.js";
 import { WALL_DAYS } from "../../runtime/fronts/walls.js";
+import { LINE_DAYS } from "../../runtime/forces/constants.js";
 import { addGameDays, formatGameDateReadable } from "../../runtime/gameDates.js";
 import { SAFE_BOTTOM, SAFE_LEFT } from "../../runtime/mobileUi.js";
 import { normalizeFortifications } from "../../runtime/warGeography.js";
@@ -46,12 +47,20 @@ export const LevelWord = ({ level }) => {
   return <>Impassable</>;
 };
 
-// What a line of a level holds against (runtime/fronts/walls.js WALL_DAYS: the
-// days of assault at two to one that wear a stretch of it through).
+// What a line of a level holds against: the days of assault that wear a stretch of it through, as the engine the
+// room is fought on counts them. The forces engine's (forces/constants.js LINE_DAYS), against as many as can come at
+// one stretch; the battlefields' (runtime/fronts/walls.js WALL_DAYS), at two to one, with siege guns.
 const Holds = ({ level }) => {
-  const days = WALL_DAYS[level];
+  const forces = useWarRoom((state) => state.forces);
+  const days = forces ? LINE_DAYS[level] : WALL_DAYS[level];
   if (!(days < Infinity)) return <>Nobody can break through it.</>;
-  return <>An assault at two to one breaks through a stretch of it in about {days} days, and siege guns in a third of that.</>;
+  if (!forces) return <>An assault at two to one breaks through a stretch of it in about {days} days, and siege guns in a third of that.</>;
+  const { count, unit } = buildTimeParts(days);
+  if (unit === "day") return <>An assault with all that can come at it breaks through a stretch of it in about {count} days.</>;
+  if (unit === "week") return <>An assault with all that can come at it breaks through a stretch of it in about {count} weeks.</>;
+  if (unit === "month" && count >= 12) return <>An assault with all that can come at it breaks through a stretch of it in about a year.</>;
+  if (unit === "month") return <>An assault with all that can come at it breaks through a stretch of it in about {count} months.</>;
+  return <>An assault with all that can come at it breaks through a stretch of it in about {count} years.</>;
 };
 
 // How long it takes to build, in words.

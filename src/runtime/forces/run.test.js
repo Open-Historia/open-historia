@@ -310,8 +310,9 @@ test("an unmanned line falls in a share of the days it is told for; a manned one
   assert.ok(Math.abs(breached(5, { attackers: FRONTAGE * 3 }) - empty) <= 1);
   const held = breached(5, { manned: true });
   assert.ok(held === -1 || held >= LINE_DAYS[5] - 1, `a manned one stands its days or outlasts its attackers (${held})`);
-  const strong = breached(9);
-  assert.ok(strong > empty * 3, `level 9 unmanned: ${strong} days against ${empty}`);
+  // A level 9 line outlasts one wave of attackers: they tire and give up long before its year is out.
+  const strong = breached(9, { days: 400 });
+  assert.ok(strong === -1 || strong > empty * 3, `level 9 unmanned: ${strong} days against ${empty}`);
   assert.equal(breached(10, { days: 120 }), -1);
 });
 

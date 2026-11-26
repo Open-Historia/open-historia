@@ -35,7 +35,7 @@
 // Pure, and runs in bare node.
 
 import { findRoute } from "./atlas.js";
-import { ASSAULT_LOSS_PER_LEVEL, ATTACK_STOP, BREAK_AT, CONTACT_KM, DEFENDER_EDGE, FRONTAGE, KIND_ATTACK, KIND_DEFENCE, LINE_FULL_KM, LOSS_PER_DAY, LUCK, PURSUIT_SHARE, STARVED_ATTACK, STARVED_DEFENCE, STRAIT_ATTACK, TERRAIN_DEFENCE_PER_LEVEL, THIN_LEAST, TIRED_LEAST, TIRED_PER_FIGHT } from "./constants.js";
+import { ATTACK_STOP, BREAK_AT, CONTACT_KM, DEFENDER_EDGE, FRONTAGE, KIND_ATTACK, KIND_DEFENCE, LINE_FULL_KM, LOSS_PER_DAY, LUCK, PURSUIT_SHARE, STARVED_ATTACK, STARVED_DEFENCE, STRAIT_ATTACK, TERRAIN_DEFENCE_PER_LEVEL, THIN_LEAST, TIRED_LEAST, TIRED_PER_FIGHT, assaultLossPerDay } from "./constants.js";
 import { drawFrom, kmBetween } from "./globe.js";
 import { DRIVE_TILT } from "./tilt.js";
 import { stockFactor } from "./supply.js";
@@ -205,11 +205,11 @@ export const fightDay = (run) => {
     pair.b.fought = true;
     run.noteFight(pair, onA, onB);
   }
-  // An assault on a line costs each formation in it, by the line's level.
+  // An assault on a line costs each formation in it, by the line's level (constants.js assaultLossPerDay).
   for (const line of run.lines) {
     for (let stretch = 0; stretch < line.count; stretch += 1) {
       for (const troop of line.assault[stretch]) {
-        toll.set(troop, (toll.get(troop) ?? 0) + ASSAULT_LOSS_PER_LEVEL * line.level);
+        toll.set(troop, (toll.get(troop) ?? 0) + assaultLossPerDay(line.level));
         troop.fought = true;
       }
     }
