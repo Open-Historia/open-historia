@@ -187,7 +187,7 @@ const standardActor = (polityKey) => ({
   polityKey,
   politicalSystem: { type: "parliamentary_republic", representation: "electoral" },
   government: { form: "Parliamentary republic", ideology: "Pragmatic constitutional government", rulingPartyIds: ["gov"] },
-  parties: [{ id: "gov", name: "Government Party", support: { percent: 55 }, ideology: "Pragmatic", publicPriorities: ["Maintain stability"] }],
+  parties: [{ id: "gov", name: "Government Party", support: { percent: 55 }, ideology: "Pragmatic", publicPriorities: ["Maintain stability"], politicalResponse: { issues: { reform: { position: -30, sensitivity: 60, strainResponse: 10 } } } }],
   traits: { pragmatism: 60 },
   goals: ["Maintain national security"],
   fears: ["Strategic isolation"],

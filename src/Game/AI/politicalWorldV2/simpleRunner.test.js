@@ -27,7 +27,7 @@ const completeActor = (polityKey) => ({
   polityKey,
   politicalSystem: { type: "parliamentary_republic", representation: "electoral" },
   government: { form: "Parliamentary republic", ideology: "Pragmatic constitutional government", rulingPartyIds: ["gov"] },
-  parties: [{ id: "gov", name: "Government Party", support: { percent: 55 }, ideology: "Pragmatic", publicPriorities: ["Maintain stability"] }],
+  parties: [{ id: "gov", name: "Government Party", support: { percent: 55 }, ideology: "Pragmatic", publicPriorities: ["Maintain stability"], politicalResponse: { issues: { reform: { position: -30, sensitivity: 60, strainResponse: 10 } } } }],
   traits: { pragmatism: 60 },
   goals: ["Maintain national security"],
   fears: ["Strategic isolation"],
@@ -215,7 +215,7 @@ test("a landscape-only actor and a new actor are two one-call tasks, not one tas
   const checkpoint = readyCheckpoint();
   checkpoint.stagedWorld.politicalActors.byPolity.A = {
     ...completeActor("A"),
-    parties: [{ id: "gov", name: "Government Party", ideology: "Pragmatic", publicPriorities: ["Maintain stability"] }],
+    parties: [{ id: "gov", name: "Government Party", ideology: "Pragmatic", publicPriorities: ["Maintain stability"], politicalResponse: { issues: { reform: { position: -30, sensitivity: 60, strainResponse: 10 } } } }],
   };
   delete checkpoint.stagedWorld.politicalActors.byPolity.C;
   checkpoint.coverage["political-actor"] = ["B"];
@@ -330,8 +330,12 @@ test("a finished world completes without a call", async () => {
 });
 
 test("completion honours relevance: an actor the richer depth finds incomplete is not Canonical", async () => {
+  const checkpoint = finishedCheckpoint();
+  delete checkpoint.stagedWorld.politicalActors.byPolity.A.parties[0].politicalResponse;
+  const minimal = await runSimplePoliticalWorldV2({ checkpoint: structuredClone(checkpoint), inputs: { ...inputs, relevanceByPolity: { A: { depth: "minimal" } } }, maxModelCalls: 0, callModel: noCalls });
+  assert.equal(minimal.status, "complete");
   const result = await runSimplePoliticalWorldV2({
-    checkpoint: finishedCheckpoint(),
+    checkpoint,
     inputs: { ...inputs, relevanceByPolity: { A: { depth: "full" } } },
     maxModelCalls: 0,
     callModel: noCalls,
@@ -425,7 +429,7 @@ test("a failed governing alignment's errors are kept and sent with the next atte
   checkpoint.stagedWorld.politicalActors.byPolity.A = {
     ...completeActor("A"),
     government: { ...completeActor("A").government, rulingPartyIds: [] },
-    parties: [...completeActor("A").parties, { id: "opp", name: "Opposition Party", support: { percent: 40 }, ideology: "Conservative", publicPriorities: ["Oppose government"] }],
+    parties: [...completeActor("A").parties, { id: "opp", name: "Opposition Party", support: { percent: 40 }, ideology: "Conservative", publicPriorities: ["Oppose government"], politicalResponse: { issues: { reform: { position: 45, sensitivity: 60, strainResponse: 10 } } } }],
   };
   checkpoint.coverage["governing-alignment"] = ["B", "C"];
   const prompts = [];

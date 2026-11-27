@@ -9,7 +9,7 @@ const completeActor = (polityKey) => ({
   polityKey,
   politicalSystem: { type: "parliamentary_republic", representation: "electoral" },
   government: { form: "Parliamentary republic", ideology: "Pragmatic constitutional government", rulingPartyIds: ["gov"] },
-  parties: [{ id: "gov", name: "Government Party", support: { percent: 55 }, ideology: "Pragmatic", publicPriorities: ["Maintain stability"] }],
+  parties: [{ id: "gov", name: "Government Party", support: { percent: 55 }, ideology: "Pragmatic", publicPriorities: ["Maintain stability"], politicalResponse: { issues: { reform: { position: -30, sensitivity: 60, strainResponse: 10 } } } }],
   traits: { pragmatism: 60 },
   goals: ["Maintain national security"],
   fears: ["Strategic isolation"],
@@ -225,7 +225,7 @@ test("null fallback power scores remain actionable instead of counting as comple
 // ceiling and failed every time.
 const landscapeOnlyActor = (polityKey) => ({
   ...completeActor(polityKey),
-  parties: [{ id: "gov", name: "Government Party", ideology: "Pragmatic", publicPriorities: ["Maintain stability"] }],
+  parties: [{ id: "gov", name: "Government Party", ideology: "Pragmatic", publicPriorities: ["Maintain stability"], politicalResponse: { issues: { reform: { position: -30, sensitivity: 60, strainResponse: 10 } } } }],
 });
 
 test("actors missing only their landscape never share a task with other actors", () => {
@@ -313,8 +313,8 @@ test("stale 202/202 coverage reopens an Other-heavy generated electoral roster",
   checkpoint.stagedWorld.politicalActors.byPolity.B = {
     ...completeActor("B"),
     parties: [
-      { id: "gov", name: "Government Party", support: { percent: 50, basis: "generated-estimate" }, ideology: "Pragmatic", publicPriorities: ["Maintain stability"] },
-      { id: "opp", name: "Opposition Party", support: { percent: 15, basis: "generated-estimate" }, ideology: "Conservative", publicPriorities: ["Oppose government"] },
+      { id: "gov", name: "Government Party", support: { percent: 50, basis: "generated-estimate" }, ideology: "Pragmatic", publicPriorities: ["Maintain stability"], politicalResponse: { issues: { reform: { position: -30, sensitivity: 60, strainResponse: 10 } } } },
+      { id: "opp", name: "Opposition Party", support: { percent: 15, basis: "generated-estimate" }, ideology: "Conservative", publicPriorities: ["Oppose government"], politicalResponse: { issues: { reform: { position: 45, sensitivity: 60, strainResponse: 10 } } } },
     ],
   };
   const task = deriveNextPoliticalWorldV2Task({ checkpoint, inputs });

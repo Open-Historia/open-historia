@@ -6,6 +6,7 @@ import {
   normalizePoliticalBehavioralDisposition,
 } from "./politicalActors.js";
 import { normalizePoliticalPressureState } from "./politicalPressure.js";
+import { politicalIssueEntries, politicalIssueValue } from "./politicalIssueRegistry.js";
 import { applyPoliticalActorOperations, POLITICAL_ACTOR_OPS } from "./politicalActorOps.js";
 import { canonicalPoliticalTraitKey } from "./politicalTraitRegistry.js";
 import { POLITICAL_PERCEPTION_BY_KEY, politicalPerceptionMetricKey } from "./politicalPerceptionRegistry.js";
@@ -55,13 +56,13 @@ const makeBuckets = () => ({
 });
 
 const pressureMagnitude = (state, key) => {
-  const issue = state?.issues?.[key];
+  const issue = politicalIssueValue(state?.issues, key);
   if (!issue) return null;
   return round1(clamp(Math.max(Number(issue.salience) || 0, Number(issue.strain) || 0), 0, 100));
 };
 
 const directionalPressure = (state, key) => {
-  const issue = state?.issues?.[key];
+  const issue = politicalIssueValue(state?.issues, key);
   if (!issue) return null;
   const salience = clamp(Number(issue.salience) || 0, 0, 100);
   const lean = clamp(Number(issue.lean) || 0, -100, 100);
@@ -69,7 +70,7 @@ const directionalPressure = (state, key) => {
 };
 
 const averagePressureStrain = (state) => {
-  const issues = Object.values(state?.issues || {});
+  const issues = politicalIssueEntries(state?.issues).map(([, issue]) => issue);
   if (!issues.length) return null;
   const weighted = issues
     .map((issue) => ({

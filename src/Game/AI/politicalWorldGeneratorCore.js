@@ -7,10 +7,12 @@ import {
   POLITICAL_GENERATED_ELECTORAL_NAMED_COVERAGE_MIN,
   POLITICAL_WORLD_GENERATION_SCHEMA_VERSION,
   assessPoliticalGenerationNeeds,
+  politicalResponseProfileTargets,
   buildPoliticalGenerationPlan,
   completeGeneratedPoliticalLandscapePatch,
   validatePoliticalGenerationProposal,
 } from "../../runtime/politicalWorldGeneration.js";
+import { canonicalPoliticalIssueKey, politicalIssuePrompt } from "../../runtime/politicalIssueRegistry.js";
 import { POLITICAL_TRAIT_KEYS, validatePoliticalTraitPatch } from "../../runtime/politicalTraitRegistry.js";
 import { compareGameDates, isCanonicalGameDate } from "../../runtime/gameDates.js";
 import { nameKey } from "../../../server/nameKey.js";
@@ -136,48 +138,37 @@ const issueKindOf = (value) => {
 // validator instead of maintaining a second, unused nested JSON schema that can
 // drift from what native code actually accepts.
 
-const canonicalIssueKey = (value) => clean(value).toLocaleLowerCase().replace(/[\s.]+/g, "_");
+// A missing/blank/boolean metric is not a neutral zero.
+const responseMetric = (value) => (typeof value === "number" || (typeof value === "string" && value.trim()))
+  ? Number(value) : NaN;
 
 const canonicalizeWirePoliticalResponseIssue = (value) => {
   if (!isPlainObject(value)) return value;
   const out = {};
-  const position = Number(value.position ?? value.stance);
-  const sensitivity = Number(value.sensitivity ?? value.issueSensitivity);
-  const strainResponse = Number(value.strainResponse ?? value.strainAffinity);
-  if (Number.isFinite(position)) out.position = position;
-  if (Number.isFinite(sensitivity)) out.sensitivity = sensitivity;
-  if (Number.isFinite(strainResponse)) out.strainResponse = strainResponse;
+  for (const [key, alias] of [["position", "stance"], ["sensitivity", "issueSensitivity"], ["strainResponse", "strainAffinity"]]) {
+    const metric = responseMetric(value[key] ?? value[alias]);
+    if (Number.isFinite(metric)) out[key] = metric;
+  }
   return out;
 };
 
 const canonicalizeWirePoliticalResponse = (value) => {
   if (!isPlainObject(value)) return value;
   const out = clone(value);
-  if (Array.isArray(out.issues)) {
-    const issues = {};
-    for (const entry of out.issues.slice(0, 24)) {
-      if (!isPlainObject(entry)) continue;
-      const key = canonicalIssueKey(entry.issue);
-      if (!key) continue;
-      const issue = canonicalizeWirePoliticalResponseIssue(entry);
-      if (Object.keys(issue).length) issues[key] = issue;
-    }
-    if (Object.keys(issues).length) out.issues = issues;
-    else delete out.issues;
-  } else if (isPlainObject(out.issues)) {
-    const issues = {};
-    for (const [rawKey, rawIssue] of Object.entries(out.issues).slice(0, 24)) {
-      const key = canonicalIssueKey(rawKey);
-      if (!key) continue;
-      // Preserve malformed shorthand values so the native shape validator can
-      // reject them explicitly instead of silently degrading C2 semantics.
-      issues[key] = isPlainObject(rawIssue)
-        ? canonicalizeWirePoliticalResponseIssue(rawIssue)
-        : clone(rawIssue);
-    }
-    if (Object.keys(issues).length) out.issues = issues;
-    else delete out.issues;
+  const rows = Array.isArray(out.issues)
+    ? out.issues.map((entry) => [entry?.issue, entry])
+    : isPlainObject(out.issues) ? Object.entries(out.issues) : null;
+  if (!rows) return out;
+  // Do not discard malformed, duplicate or excessive entries: retain their
+  // original transport so the validation pass can ask for a correction.
+  if (rows.length > 24) return out;
+  const issues = Object.create(null);
+  for (const [rawKey, rawIssue] of rows) {
+    const key = typeof rawKey === "string" ? canonicalPoliticalIssueKey(rawKey) : "";
+    if (!key || Object.hasOwn(issues, key)) return out;
+    issues[key] = canonicalizeWirePoliticalResponseIssue(rawIssue);
   }
+  out.issues = issues;
   return out;
 };
 
@@ -759,19 +750,27 @@ const validateGeneratedPoliticalResponseShapes = (actorPatch) => {
       const response = entity?.politicalResponse;
       if (!isPlainObject(response) || response.issues === undefined) continue;
       if (!isPlainObject(response.issues)) {
-        errors.push(`actorPatch.${collection}[${index}].politicalResponse.issues must be an object of issue profiles`);
+        errors.push(`actorPatch.${collection}[${index}].politicalResponse.issues must contain at most 24 valid, distinct issue keys with structured profiles`);
         continue;
       }
+      const seenIssueKeys = new Set();
+      if (Object.keys(response.issues).length > 24) errors.push(`actorPatch.${collection}[${index}].politicalResponse.issues must contain at most 24 issues`);
       for (const [issueKey, issue] of Object.entries(response.issues)) {
+        const canonical = canonicalPoliticalIssueKey(issueKey);
+        if (!canonical || seenIssueKeys.has(canonical)) {
+          errors.push(`Invalid or duplicate political response issue key: ${issueKey}`);
+          continue;
+        }
+        seenIssueKeys.add(canonical);
         const path = `actorPatch.${collection}[${index}].politicalResponse.issues.${issueKey}`;
         if (!isPlainObject(issue)) {
           errors.push(`${path} must be an object with position, sensitivity, and strainResponse; numeric shorthand is not accepted`);
           continue;
         }
         const metrics = {
-          position: Number(issue.position),
-          sensitivity: Number(issue.sensitivity),
-          strainResponse: Number(issue.strainResponse),
+          position: responseMetric(issue.position),
+          sensitivity: responseMetric(issue.sensitivity),
+          strainResponse: responseMetric(issue.strainResponse),
         };
         const missing = Object.entries(metrics).filter(([, number]) => !Number.isFinite(number)).map(([key]) => key);
         if (missing.length) {
@@ -829,23 +828,20 @@ const compactExistingActor = (actor) => {
   return stripped;
 };
 
-const responseProfileInstruction = (item, existing) => {
+const responseProfileInstruction = (item, existing, requireIssueCoverage) => {
   if (!item?.needs?.includes(POLITICAL_GENERATION_NEEDS.RESPONSE_PROFILES)) return "";
-  const representation = clean(existing?.politicalSystem?.representation).toLocaleLowerCase();
-  const collections = representation === GENERATED_REPRESENTATIONS.ELECTORAL
-    ? ["parties"]
-    : (representation === GENERATED_REPRESENTATIONS.PARTY_STATE ? ["parties", "powerBlocs"] : ["powerBlocs"]);
-  const targetGroups = collections.map((collection) => {
-    const targets = (Array.isArray(existing?.[collection]) ? existing[collection] : [])
-      .filter((entity) => !isPlainObject(entity?.politicalResponse) || !Object.keys(entity.politicalResponse).length)
-      .map((entity) => clean(entity?.id))
-      .filter(Boolean);
+  const missing = politicalResponseProfileTargets(existing, { requireIssueCoverage });
+  const targetGroups = ["parties", "powerBlocs"].map((collection) => {
+    const targets = missing.filter((target) => target.collection === collection).map((target) => target.id).filter(Boolean);
     return targets.length ? `${collection} -> ${targets.join(", ")}` : "";
   }).filter(Boolean);
+  const coverage = requireIssueCoverage
+    ? " Each target needs at least one relevant native issue response (or an existing scenario-specific pressure axis); preserve existing profile fields. Capacity-only metrics do not satisfy this need."
+    : "";
   if (targetGroups.length) {
-    return `RESPONSE PROFILE TARGET IDS: ${targetGroups.join("; ")}. Return the exact stable id plus politicalResponse for EVERY listed target id; the existing canonical display name does not need to be repeated.`;
+    return `RESPONSE PROFILE TARGET IDS: ${targetGroups.join("; ")}. Return the exact stable id plus politicalResponse for EVERY listed target id; the existing canonical display name does not need to be repeated.${coverage}`;
   }
-  return `RESPONSE PROFILE RULE: every party/power bloc generated by this proposal must include a non-empty politicalResponse object.`;
+  return `RESPONSE PROFILE RULE: every party/power bloc generated by this proposal must include a non-empty politicalResponse object.${coverage}`;
 };
 
 const governingStructureInstruction = (item, existing) => {
@@ -1025,13 +1021,13 @@ const requestedActorPatchScopeInstruction = (needsInput) => {
 
 const fillSparseActorPlaceholdersForItem = (item) => item?.sparsePlaceholderHydration === true;
 
-const itemBlock = (item, { politicalActors, contextByPolity, previousErrors, allowEntityExpansionByPolity, politicalSystemLocks }) => {
+const itemBlock = (item, { politicalActors, contextByPolity, previousErrors, allowEntityExpansionByPolity, politicalSystemLocks, behaviorallyCompleteStandard }) => {
   const existing = compactExistingActor(politicalActors?.byPolity?.[item.polityKey]);
   const localContext = contextByPolity?.[item.polityKey];
   const errors = previousErrors?.[item.polityKey] ?? [];
   const hasAuthoredRoster = fillSparseActorPlaceholdersForItem(item) !== true
     && (Array.isArray(existing?.parties) || Array.isArray(existing?.powerBlocs));
-  const profileInstruction = responseProfileInstruction(item, existing);
+  const profileInstruction = responseProfileInstruction(item, politicalActors?.byPolity?.[item.polityKey], behaviorallyCompleteStandard === true);
   const governingInstruction = governingStructureInstruction(item, existing);
   const strategicInstruction = strategicContextInstruction(item, existing);
   const governingEntityInstruction = governingEntityContextInstruction(item, existing);
@@ -1488,6 +1484,7 @@ export const buildPoliticalWorldTemporalSentinelPrompt = ({
 export const buildPoliticalWorldGenerationPrompt = ({
   scenarioDate,
   historyAuthority = null,
+  behaviorallyCompleteStandard = false,
   items,
   politicalActors,
   scenarioContext = "",
@@ -1532,6 +1529,7 @@ export const buildPoliticalWorldGenerationPrompt = ({
     + `- For competitive electoral systems, political significance—not a fixed party count—controls roster breadth. ALWAYS materialize every ruling/governing/formal coalition or confidence-support force needed to explain the current government, even when small. Then include individually significant opposition forces and continue until the named modeled parties explain at least ${POLITICAL_GENERATED_ELECTORAL_NAMED_COVERAGE_MIN}% of estimated support. Only the genuinely diffuse remainder belongs in Other. Set government.rulingPartyIds/coalitionPartyIds to the stable ids you generated when those roles are known. When quantitative_landscape is requested, provide supportEstimate for EVERY represented party. When representation_entities is requested for an electoral roster, supportEstimate is also allowed and should accompany every returned/new party so native named-coverage validation can prove the repaired roster is broad enough instead of relying on fallback arithmetic.\n`
     + `- behavioralDisposition and politicalPressures are native runtime-derived state and MUST NEVER appear in actorPatch.\n`
     + `- Structured leader traits belong in top-level actorPatch.traits, not nested under leader, and describe the operative primary political decision-maker defined above. If leader is an object, keep it to officeholder identity fields: name, title and office (headOfState or headOfGovernment when the leader holds that formal office, other when they hold an office of their own, such as a supreme leader or a party's general secretary). Traits use bounded 0-100 values and MUST use only the canonical registered keys: ${POLITICAL_TRAIT_KEYS.join(", ")}. Do not force every key; omit dimensions the evidence does not establish.\n`
+    + ((Array.isArray(items) ? items : []).some((item) => item.needs?.includes(POLITICAL_GENERATION_NEEDS.RESPONSE_PROFILES)) ? `- Use these shared native issue axes for politicalResponse.issues when applicable: ${politicalIssuePrompt()}. Position follows the same sign as pressure lean; on hardship axes a positive position means acknowledging/responding to the concern, not desiring hardship. Positive strainResponse means the entity benefits politically from strain, negative means it loses. Custom issue keys remain valid when supported by scenario-specific pressures; do not rename a native axis.\n` : "")
     + `- Hidden politicalResponse profiles may use organization/credibility/inertia/resilience 0-100 and sparse issues. Issue position/strainResponse are -100..100; sensitivity is 0-100. Only encode issues that materially distinguish the entity.\n`
     + `- Structured perceptions should describe beliefs, not truth. Useful bounded keys include threat, opportunity, weakness, cohesionEstimate.\n`
     + `- Never create extra polities. Never generate events. Never simulate future campaign outcomes.\n\n`
@@ -1544,7 +1542,7 @@ export const buildPoliticalWorldGenerationPrompt = ({
     scenarioContext ? truncate(scenarioContext, 9000) : "(none supplied)",
     "",
     "REQUESTED POLITIES:",
-    ...(Array.isArray(items) ? items : []).map((item, index) => `\n=== ${index + 1} ===\n${itemBlock(item, { politicalActors, contextByPolity, previousErrors, allowEntityExpansionByPolity, politicalSystemLocks })}`),
+    ...(Array.isArray(items) ? items : []).map((item, index) => `\n=== ${index + 1} ===\n${itemBlock(item, { politicalActors, contextByPolity, previousErrors, allowEntityExpansionByPolity, politicalSystemLocks, behaviorallyCompleteStandard })}`),
   ].join("\n");
 
   return { systemPrompt, userMessage };
@@ -3220,7 +3218,9 @@ const validateBatchResponse = (payload, items, context) => {
         } else if (need === POLITICAL_GENERATION_NEEDS.REPRESENTATION_ENTITIES && context.requireRepresentationCoverage === true) {
           errors.push(`proposal did not satisfy requested need representation_entities: generated electoral rosters must materialize all governing/coalition forces plus enough individually meaningful named parties to cover at least ${POLITICAL_GENERATED_ELECTORAL_NAMED_COVERAGE_MIN}% of estimated support; a large anonymous Other residual is not a political actor`);
         } else if (need === POLITICAL_GENERATION_NEEDS.RESPONSE_PROFILES) {
-          errors.push("proposal did not satisfy requested need entity_response_profiles: every requested/generated party or power bloc must include a non-empty politicalResponse");
+          errors.push(context.behaviorallyCompleteStandard === true
+            ? "proposal did not satisfy requested need entity_response_profiles: every represented target needs a relevant native issue response or an existing scenario-specific pressure axis, not only capacity metrics"
+            : "proposal did not satisfy requested need entity_response_profiles: every requested/generated party or power bloc must include a non-empty politicalResponse");
         } else {
           errors.push(`proposal did not satisfy requested need ${need}`);
         }

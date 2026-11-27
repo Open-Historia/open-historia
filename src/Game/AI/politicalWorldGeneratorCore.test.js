@@ -4234,3 +4234,37 @@ test("PWv2 ideology field requests political labels, not narrative program descr
   assert.doesNotMatch(prompt.systemPrompt, /ideology \(a concise freeform description/i);
   assert.match(prompt.systemPrompt, /Do not force parties into a Kaiserreich ideology taxonomy/);
 });
+
+test("V2 response coverage uses bounded corrections instead of accepting inert or malformed issue profiles", async () => {
+  const actor = {
+    polityKey: "A", politicalSystem: { type: "parliamentary_republic", representation: "electoral", regimeCharacter: "democratic" },
+    government: { form: "Parliamentary republic", ideology: "Pragmatic", rulingPartyIds: ["gov"] },
+    parties: [{ id: "gov", name: "Government Party", support: { percent: 95 }, ideology: "Pragmatic", publicPriorities: ["Maintain stability"], politicalResponse: { organization: 70 } }],
+    traits: { pragmatism: 60 }, goals: ["Maintain national security"], fears: ["Strategic isolation"], ambitions: ["Improve regional influence"],
+    domesticPressures: ["Budget constraints"], perceptions: { B: { threat: 25 } },
+  };
+  const invalidCases = [
+    { organization: 99 },
+    { issues: { reform: { position: null, sensitivity: "", strainResponse: false } } },
+    { issues: { "cost-of-living": { position: 10, sensitivity: 50, strainResponse: 0 }, cost_of_living: { position: -10, sensitivity: 50, strainResponse: 0 } } },
+    { issues: [{ issue: "cost-of-living", position: 10, sensitivity: 50, strainResponse: 0 }, { issue: "cost_of_living", position: 20, sensitivity: 50, strainResponse: 0 }] },
+  ];
+  for (const invalid of invalidCases) {
+    let calls = 0;
+    const result = await generatePoliticalWorldProposalsCore({
+      scenarioDate: "2014-03-22", polities: ["A"], politicalActors: { byPolity: { A: actor } },
+      behaviorallyCompleteStandard: true, requireRepresentationCoverage: true, maxAttempts: 2,
+      callModel: async (systemPrompt, history) => {
+        calls++;
+        assert.match(systemPrompt, /cost_of_living: negative=price stability; positive=cost-of-living pressure/);
+        assert.match(JSON.stringify(history), /gov/);
+        return { toolInput: { proposals: [{ polityKey: "A", actorPatch: { parties: [{ id: "gov", politicalResponse: calls === 1 ? invalid : { issues: { "cost-of-living": { position: 0, sensitivity: 60, strainResponse: 0 } } } }] } }] } };
+      },
+    });
+    assert.equal(calls, 2);
+    assert.equal(result.generatedPolities, 1, JSON.stringify(result.failures));
+    const profile = result.proposals[0].validation.actor.parties[0].politicalResponse;
+    assert.equal(profile.organization, 70);
+    assert.deepEqual(profile.issues.cost_of_living, { position: 0, sensitivity: 60, strainResponse: 0 });
+  }
+});

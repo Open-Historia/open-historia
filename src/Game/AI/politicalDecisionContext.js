@@ -13,6 +13,7 @@ import {
   normalizePoliticalPressureState,
   POLITICAL_PRESSURE_AXES,
 } from "../../runtime/politicalPressure.js";
+import { politicalIssueEntries } from "../../runtime/politicalIssueRegistry.js";
 import { institutionsForPolity } from "../../runtime/institutions.js";
 import { institutionLifecycleCasesForPolity } from "../../runtime/institutionLifecycleCore.js";
 import { powerDecisionProfileForPolity } from "../../runtime/powerStatus.js";
@@ -284,7 +285,7 @@ const selectEntityRows = (actor, limits) => {
 
 const selectPressureIssues = (actor, limit) => {
   const state = normalizePoliticalPressureState(actor?.politicalPressures);
-  return Object.entries(state.issues || {})
+  return politicalIssueEntries(state.issues)
     .map(([issue, value]) => ({
       issue,
       salience: Number(value?.salience) || 0,

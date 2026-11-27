@@ -4,6 +4,7 @@ import {
   normalizePoliticalActorRecord,
   POLITICAL_REPRESENTATIONS,
 } from "./politicalActors.js";
+import { POLITICAL_PRESSURE_AXES, canonicalPoliticalIssueKey, politicalIssueEntries } from "./politicalIssueRegistry.js";
 import { isReferenceDatePermitted } from "./scenarioHistoryAuthority.js";
 import { validatePoliticalTraitPatch } from "./politicalTraitRegistry.js";
 import { compareGameDates, isCanonicalGameDate, parseGameDate } from "./gameDates.js";
@@ -336,15 +337,31 @@ const hasQuantitativePoliticalLandscape = (actor, representation) => {
   return entities.every((entity) => landscapePercent(entity?.[metric]) != null);
 };
 
-const hasResponseProfiles = (actor, representation) => {
-  const entities = representationEntities(actor, representation);
-  if (!entities.length) return representation === POLITICAL_REPRESENTATIONS.NONE;
+// A legacy profile is valid canon, but general capacity alone cannot respond
+// to an issue. The V2 behavioral floor requests missing coverage, never
+// rewrites the actor's existing response metrics.
+export const politicalResponseProfileTargets = (actor, { requireIssueCoverage = false } = {}) => {
+  const representation = actorRepresentation(actor);
+  const collections = representation === POLITICAL_REPRESENTATIONS.NONE ? []
+    : representation === POLITICAL_REPRESENTATIONS.ELECTORAL ? ["parties"]
+    : representation === POLITICAL_REPRESENTATIONS.PARTY_STATE ? ["parties", "powerBlocs"] : ["powerBlocs"];
+  const activeIssues = new Set(politicalIssueEntries(actor?.politicalPressures?.issues).map(([key]) => key));
+  const usable = (profile) => {
+    if (!requireIssueCoverage) return hasKeys(profile);
+    return politicalIssueEntries(profile?.issues).some(([key, issue]) => {
+      if (!Object.hasOwn(POLITICAL_PRESSURE_AXES, key) && !activeIssues.has(key)) return false;
+      const numeric = (value) => typeof value === "number" && Number.isFinite(value);
+      return numeric(issue?.position) || numeric(issue?.strainResponse) || numeric(issue?.sensitivity);
+    });
+  };
+  return collections.flatMap((collection) => (Array.isArray(actor?.[collection]) ? actor[collection] : [])
+    .filter((entity) => !usable(entity?.politicalResponse))
+    .map((entity) => ({ collection, id: clean(entity?.id) })));
+};
 
-  // RICH/FULL generation asks for reusable hidden response metadata for every
-  // represented entity, including deliberately-unpolled coalition members.
-  // Party-states may legitimately expose the ruling party, internal power blocs,
-  // or both; every represented entity still needs reusable response metadata.
-  return entities.every((entity) => hasKeys(entity?.politicalResponse));
+const hasResponseProfiles = (actor, representation, requireIssueCoverage = false) => {
+  if (!representationEntities(actor, representation).length) return representation === POLITICAL_REPRESENTATIONS.NONE;
+  return politicalResponseProfileTargets(actor, { requireIssueCoverage }).length === 0;
 };
 
 const hasDirectionalEntityContext = (entity) => (
@@ -447,7 +464,7 @@ export const assessPoliticalGenerationNeeds = (
   if (depth === POLITICAL_GENERATION_DEPTHS.STANDARD && !behavioralFloor) return needs;
 
   if (!hasKeys(actor?.traits)) needs.push(POLITICAL_GENERATION_NEEDS.LEADERSHIP_TRAITS);
-  if (depth !== POLITICAL_GENERATION_DEPTHS.STANDARD && (systemUnknown || !hasResponseProfiles(actor, representation))) {
+  if ((behavioralFloor || depth !== POLITICAL_GENERATION_DEPTHS.STANDARD) && (systemUnknown || !hasResponseProfiles(actor, representation, behavioralFloor))) {
     needs.push(POLITICAL_GENERATION_NEEDS.RESPONSE_PROFILES);
   }
   if (!(behavioralFloor ? hasBehaviorallyCompleteStrategicContext(actor) : hasStrategicContext(actor))) {
@@ -650,7 +667,17 @@ const SPARSE_POLITICAL_SYSTEM_PLACEHOLDERS = Object.freeze({
 const mergeMissingValue = (existing, generated, path, appliedPaths, options) => {
   if (!isPlainObject(generated)) return existing;
   const out = isPlainObject(existing) ? clone(existing) : {};
-  for (const [key, generatedValue] of Object.entries(generated)) {
+  for (const [rawKey, generatedValue] of Object.entries(generated)) {
+    // Missing-only enrichment must not shadow a legacy authored axis by
+    // introducing its canonical spelling as a second, higher-priority key.
+    let key = rawKey;
+    if (path.endsWith(".politicalResponse.issues")) {
+      const canonical = canonicalPoliticalIssueKey(rawKey);
+      if (canonical) {
+        key = Object.hasOwn(out, canonical) ? canonical
+          : Object.keys(out).find((candidate) => canonicalPoliticalIssueKey(candidate) === canonical) ?? rawKey;
+      }
+    }
     const nextPath = path ? `${path}.${key}` : key;
     const sparsePlaceholders = SPARSE_POLITICAL_SYSTEM_PLACEHOLDERS[nextPath];
     if (

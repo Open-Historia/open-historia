@@ -3,6 +3,7 @@
 import { normalizeElectionSchedule } from "./electionSchedule.js";
 import { resolveStockCountryCode } from "./polityIdentity.js";
 import { normalizePoliticalPressureState } from "./politicalPressure.js";
+import { normalizePoliticalIssueKey } from "./politicalIssueRegistry.js";
 import { PARTY_ROLES, findIdeology } from "./politics.js";
 import { lookedUp } from "./worldLookups.js";
 import { nameKey } from "../../server/nameKey.js";
@@ -192,13 +193,6 @@ const clampSignedPercent = (value) => {
     return Math.max(-100, Math.min(100, Math.round(number * 10) / 10));
 };
 
-const POLITICAL_RESPONSE_ISSUE_KEY_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
-
-const normalizePoliticalResponseIssueKey = (value) => {
-    const key = clean(value).toLocaleLowerCase().replace(/[\s.]+/g, "_");
-    return POLITICAL_RESPONSE_ISSUE_KEY_PATTERN.test(key) ? key : "";
-};
-
 export const normalizePoliticalResponseIssue = (value) => {
     if (!value || typeof value !== "object" || Array.isArray(value)) return null;
     const out = {};
@@ -234,7 +228,7 @@ export const normalizePoliticalResponseProfile = (value) => {
         : {};
     const issues = {};
     for (const [rawKey, rawIssue] of Object.entries(sourceIssues).slice(0, 24)) {
-        const key = normalizePoliticalResponseIssueKey(rawKey);
+        const key = normalizePoliticalIssueKey(rawKey);
         if (!key) continue;
         const issue = normalizePoliticalResponseIssue(rawIssue);
         if (issue) issues[key] = issue;

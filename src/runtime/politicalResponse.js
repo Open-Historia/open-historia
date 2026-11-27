@@ -5,6 +5,7 @@ import {
   POLITICAL_REPRESENTATIONS,
 } from "./politicalActors.js";
 import { normalizePoliticalPressureState } from "./politicalPressure.js";
+import { politicalIssueEntries } from "./politicalIssueRegistry.js";
 import { POLITICAL_ACTOR_OPS } from "./politicalActorOps.js";
 
 export const POLITICAL_RESPONSE_RESULT_VERSION = 1;
@@ -96,8 +97,9 @@ const responseDeltaForEntity = ({ polityKey, entityKind, entity, pressures, upda
   let matchedIssues = 0;
   const governingExposure = entityKind === "party" ? governingExposureForParty(entity) : 0;
 
-  for (const [issueKey, responseIssue] of Object.entries(responseIssues)) {
-    const pressure = pressures?.issues?.[issueKey];
+  const pressureByIssue = new Map(politicalIssueEntries(pressures?.issues));
+  for (const [issueKey, responseIssue] of politicalIssueEntries(responseIssues)) {
+    const pressure = pressureByIssue.get(issueKey);
     if (!pressure) continue;
     matchedIssues += 1;
     score += issueContribution({
