@@ -1,11 +1,12 @@
 /*! Shared long-form scenario authoring surface. Text and history remain parent-owned. */
 import React,{useEffect,useMemo,useRef,useState} from "react";
+import {createPortal} from "react-dom";
 import {uiString} from "../../runtime/translator.js";
 import {briefingMetrics} from "./historicalContextProjection.js";
 import {documentOutline,textareaOffset} from "../../runtime/documentOutline.js";
 import "./designerDocumentOutline.css";
 
-export default function DesignerDocumentEditor({title,description,label,text,editLabel="Edit briefing",busy,focused,onFocusChange,editorHistory,onChange,invalid=false,headerContent,footerContent}){
+export default function DesignerDocumentEditor({title,description,label,text,editLabel="Edit briefing",busy,focused,onFocusChange,editorHistory,onChange,invalid=false,headerContent,footerContent,outlineHost}){
  const [reading,setReading]=useState(false),[outlineOpen,setOutlineOpen]=useState(true);
  const editor=useRef(null),selection=useRef(null),reader=useRef(null);
  const headings=useMemo(()=>documentOutline(text),[text]);
@@ -46,6 +47,10 @@ export default function DesignerDocumentEditor({title,description,label,text,edi
   field.setSelectionRange(start,end,direction);field.scrollTop=scroll;
   selection.current=null;
  },[reading]);
+ const outline=headings.length>0&&<section className="oh-document-outline">
+    <button className="oh-document-outline-toggle" type="button" aria-expanded={outlineOpen} onClick={()=>setOutlineOpen(v=>!v)}><span aria-hidden="true">{outlineOpen?"-":"+"}</span><span>Document outline</span><small data-no-translate>{headings.length}</small></button>
+    {outlineOpen&&<nav aria-label={uiString("Document outline")}>{headings.map(h=><button type="button" key={h.start} className="oh-document-heading-link" style={{"--heading-depth":Math.min(5,h.depth)}} onClick={()=>jumpTo(h)} title={h.title} data-no-translate>{h.title}</button>)}</nav>}
+   </section>;
  return (
   <section className="oh-context-writer">
    <header><h1>{title}</h1><p>{description}</p>{headerContent}</header>
@@ -54,10 +59,7 @@ export default function DesignerDocumentEditor({title,description,label,text,edi
     <div className="oh-context-history"><button type="button" disabled={busy||!editorHistory?.canUndo} onClick={()=>editorHistory?.replay(true)}><span aria-hidden="true">&#8630;</span> Undo</button><button type="button" disabled={busy||!editorHistory?.canRedo} onClick={()=>editorHistory?.replay(false)}><span aria-hidden="true">&#8631;</span> Redo</button></div>
     <button type="button" className="oh-context-focus" aria-pressed={focused} onClick={()=>onFocusChange(!focused)}>{focused?uiString("Exit focus mode"):uiString("Focus mode")}</button>
    </div>
-   {headings.length>0&&<section className="oh-document-outline">
-    <button className="oh-document-outline-toggle" type="button" aria-expanded={outlineOpen} onClick={()=>setOutlineOpen(v=>!v)}><span aria-hidden="true">{outlineOpen?"-":"+"}</span><span>Document outline</span><small data-no-translate>{headings.length}</small></button>
-    {outlineOpen&&<nav aria-label={uiString("Document outline")}>{headings.map(h=><button type="button" key={h.start} className="oh-document-heading-link" style={{"--heading-depth":Math.min(5,h.depth)}} onClick={()=>jumpTo(h)} title={h.title} data-no-translate>{h.title}</button>)}</nav>}
-   </section>}
+   {outlineHost===undefined?outline:outlineHost?createPortal(outline,outlineHost):null}
    <div className="oh-context-paper">
     <textarea ref={editor} hidden={reading} aria-label={uiString(label)} aria-invalid={invalid||undefined} data-no-translate value={text} readOnly={busy} onChange={e=>onChange(e.target.value)}/>
     {reading&&<article ref={reader} className="oh-context-reading" tabIndex={0} aria-label={uiString("Reading view")} data-no-translate>{text?<>

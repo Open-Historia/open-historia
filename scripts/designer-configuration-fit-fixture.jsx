@@ -94,7 +94,12 @@ async function run(){
  check(inspector.querySelector(".oh-rules-assistant").compareDocumentPosition(main().querySelector(".oh-rules-contract"))&Node.DOCUMENT_POSITION_FOLLOWING,"Rules","contracts not below assistant");
  check(rect(paper).height>=220,"Rules","editor height too small "+rect(paper).height);
  if(innerWidth>=1400){check(rect(paper).width>=rect(inspector).width*1.6,"Rules","editor is not primary surface");check(main().querySelector(".oh-rules-layout").scrollHeight<=main().querySelector(".oh-rules-layout").clientHeight+2,"Rules","desktop shell scrolls");}
- const outline=writer.querySelector(".oh-document-outline"),heading=select(outline,"Rostra rules");
+ const outline=directory.querySelector(".oh-document-outline"),heading=select(outline,"Rostra rules");
+ check(!writer.querySelector(".oh-document-outline"),"Outline","outline consumes document height");
+ check(directory.querySelector(".oh-start-roster-list").compareDocumentPosition(outline)&Node.DOCUMENT_POSITION_FOLLOWING,"Outline","outline not beneath Guidance");
+ const expandedHeight=rect(paper).height;
+ if(innerWidth>=1400)check(rect(paper).height>=rect(writer).height*.65,"Outline","document did not reclaim desktop height");
+ measurements.push({where:"Outline expanded",editorHeight:expandedHeight,writerHeight:rect(writer).height,outlineHeight:rect(outline).height});
  check(!!heading&&outline.querySelectorAll(".oh-document-heading-link").length===4,"Outline","missing headings");
  await click(heading);
  const headingStart=longRules.indexOf("--- Rostra rules ---");
@@ -102,6 +107,8 @@ async function run(){
  check(field.scrollTop>0,"Outline","jump did not scroll");
  await click(outline.querySelector(".oh-document-outline-toggle"));
  check(!outline.querySelector("nav"),"Outline","collapse failed");
+ check(Math.abs(rect(paper).height-expandedHeight)<=2,"Outline","outline expansion changes editor height");
+ measurements.push({where:"Outline collapsed",editorHeight:rect(paper).height});
  await click(outline.querySelector(".oh-document-outline-toggle"));
  field.setSelectionRange(3,10);
  await click(select(writer,"Reading view"));
@@ -109,6 +116,12 @@ async function run(){
  check(paper.querySelectorAll("[role=heading]").length===4,"Outline","reading heading semantics missing");
  await click(select(writer,"Edit"));
  check(field.selectionStart===3&&field.selectionEnd===10,"Rules","reading view lost selection");
+ await click(select(writer,"Reading view"));
+ await click(select(outline,"Rostra rules"));
+ const article=paper.querySelector("article");
+ check(article.scrollTop>0,"Outline","reading jump did not scroll");
+ await click(select(writer,"Edit"));
+ check(field.selectionStart===headingStart,"Outline","reading jump did not restore selection");
  await click(select(writer,"Focus mode"));
  check(!visible(inspector)&&!visible(directory),"Rules","focus mode did not hide both side panes");
  check(rect(paper).height>=220,"Rules","focus editor too small");

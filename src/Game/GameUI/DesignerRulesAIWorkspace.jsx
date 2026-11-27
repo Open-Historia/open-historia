@@ -101,6 +101,7 @@ function WritingAssistant({form,scenarioId,section,segment,value,englishDefault,
 export default function DesignerRulesAIWorkspace({form,details,onChange,busy,focused,onFocusChange,editorHistory}){
  useSyncExternalStore(subscribePromptTranslations,promptTranslationsVersion,promptTranslationsVersion);
  const [sectionKey,setSectionKey]=useState(RULES.key),[segmentId,setSegmentId]=useState(RULE_SEGMENT.id),[transfer,setTransfer]=useState(null),[transferring,setTransferring]=useState(false);
+ const [outlineHost,setOutlineHost]=useState(null);
  const file=useRef(null),latest=useRef(null),transferToken=useRef(null);
  const scenarioId=details?.scenario?.id??"";
  const pack=form.prompts??EMPTY_PACK,bypass=pack.bypassLengthLimit===true;
@@ -137,11 +138,12 @@ export default function DesignerRulesAIWorkspace({form,details,onChange,busy,foc
  };
  const disabled=busy||transferring;
  return <div className="oh-rules-layout oh-rules">
-   <nav className="oh-start-roster oh-rules-directory" aria-label={uiString("Guidance sections")}>
+   <aside className="oh-start-roster oh-rules-directory">
     <header><strong>Guidance</strong></header>
-    <div className="oh-start-roster-list">{sections.map(s=><button type="button" key={s.key} aria-pressed={section.key===s.key} disabled={disabled} onClick={()=>choose(s)}><span>{s.label}</span>{over.some(o=>o.sectionKey===s.key)&&<span className="oh-rules-over" aria-label={uiString("Over limit")}>!</span>}</button>)}</div>
-   </nav>
-   <DesignerDocumentEditor key={section.key+":"+segment.id} title={section.label} description={section.description} label={segment.label} text={current} editLabel="Edit" busy={disabled} focused={focused} onFocusChange={onFocusChange} editorHistory={editorHistory} onChange={update} invalid={invalid}
+    <nav className="oh-start-roster-list" aria-label={uiString("Guidance sections")}>{sections.map(s=><button type="button" key={s.key} aria-pressed={section.key===s.key} disabled={disabled} onClick={()=>choose(s)}><span>{s.label}</span>{over.some(o=>o.sectionKey===s.key)&&<span className="oh-rules-over" aria-label={uiString("Over limit")}>!</span>}</button>)}</nav>
+    <div className="oh-rules-outline-host" ref={setOutlineHost}/>
+   </aside>
+   <DesignerDocumentEditor key={section.key+":"+segment.id} title={section.label} description={section.description} label={segment.label} text={current} editLabel="Edit" busy={disabled} focused={focused} onFocusChange={onFocusChange} editorHistory={editorHistory} onChange={update} invalid={invalid} outlineHost={outlineHost}
     headerContent={<>
      {section!==RULES&&<div className="oh-rules-passages">{segments.map(s=><button type="button" key={s.id} aria-pressed={s.id===segment.id} className={buttonClass} disabled={disabled} onClick={()=>setSegmentId(s.id)}>{s.label}{over.some(o=>o.sectionKey===section.key&&o.segmentId===s.id)?" !":isEdited(s)?" *":""}</button>)}</div>}
      <div className="oh-rules-passage-heading"><strong>{segment.label}</strong><small>{segment.hint}</small></div>
