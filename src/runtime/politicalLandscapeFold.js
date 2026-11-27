@@ -145,7 +145,8 @@ export const foldLandscapeIntoActor = (actor, landscape, { polityKey = "", newer
     : base.politicalSystem;
   if (read.legislature) government.legislature = read.legislature;
   if (read.legislatureSeats) government.legislatureSeats = read.legislatureSeats;
-  if (read.nextElection) government.nextElection = read.nextElection;
+  // A secondary landscape assessment must not move or reopen a canonical election.
+  if (read.nextElection && !government.nextElection) government.nextElection = read.nextElection;
   // (Named, not by id: the record's normalizer finds each among the parties, a new one included.)
   if (governing.length > 0) {
     government.rulingParties = governing;

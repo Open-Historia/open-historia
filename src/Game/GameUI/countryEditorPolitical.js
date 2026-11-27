@@ -7,6 +7,7 @@ import {
   normalizePoliticalActors,
 } from "../../runtime/politicalActors.js";
 import { derivePoliticalDispositionForActor } from "../../runtime/politicalDisposition.js";
+import { electionScheduleLabel } from "../../runtime/electionSchedule.js";
 import {
   POLITICAL_TRAIT_REGISTRY,
   canonicalPoliticalTraitKey,
@@ -127,7 +128,7 @@ export const politicalActorToEditorState = (actor) => {
     coalitionName: clean(government.coalitionName),
     legislature: clean(government.legislature),
     legislatureSeats: government.legislatureSeats == null || government.legislatureSeats === "" ? "" : String(government.legislatureSeats),
-    nextElection: clean(government.nextElection),
+    nextElection: electionScheduleLabel(government.nextElection),
     headOfState: officeholderName(government.headOfState),
     headOfGovernment: officeholderName(government.headOfGovernment),
     politicalLeader: officeholderName(source.leader),
@@ -373,7 +374,10 @@ export const applyPoliticalEditorStateToWorld = (world, polityKey, editor) => {
   replaceText(government, "status", editor?.governmentStatus);
   replaceText(government, "coalitionName", editor?.coalitionName);
   if (Object.prototype.hasOwnProperty.call(editor || {}, "legislature")) replaceText(government, "legislature", editor.legislature);
-  if (Object.prototype.hasOwnProperty.call(editor || {}, "nextElection")) replaceText(government, "nextElection", editor.nextElection);
+  if (Object.prototype.hasOwnProperty.call(editor || {}, "nextElection") && clean(editor.nextElection) !== electionScheduleLabel(government.nextElection)) {
+    replaceText(government, "nextElection", editor.nextElection);
+    delete government.nextElectionKind;
+  }
   if (Object.prototype.hasOwnProperty.call(editor || {}, "legislatureSeats")) {
     const seats = optionalSeatCount(editor.legislatureSeats, "Legislature seats");
     if (seats === null || seats === 0) delete government.legislatureSeats;

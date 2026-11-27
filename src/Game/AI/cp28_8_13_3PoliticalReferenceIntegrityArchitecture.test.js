@@ -9,7 +9,7 @@ const prompts = fs.readFileSync(new URL("./gameplayPrompts.js", import.meta.url)
 
 test("generated Political Actor operations are dry-run against scratch canonical state before acceptance", () => {
   assert.match(gameplay, /politicalValidationWorld/);
-  assert.match(gameplay, /applyPoliticalActorOperation\(politicalValidationWorld, operation\)/);
+  assert.match(gameplay, /applyPoliticalActorOperation\(politicalValidationWorld, operation, \{ strictElectionTransitions: true, eventDate: event\?\.date \}\)/);
   assert.match(gameplay, /nativeOutcome\?\.applied/);
   assert.match(gameplay, /was refused: \$\{reason\}/);
 });

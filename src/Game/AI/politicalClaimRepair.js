@@ -472,7 +472,7 @@ export const applyPoliticalClaimRepairResponse = ({ candidate, world, claimConte
       const operation = { ...parsed.args, op: clean(packed?.op), polityKey: clean(packed?.polityKey) };
       const shapeError = validatePoliticalActorOperationShape(operation, { allowNativeDerived: false });
       if (shapeError) return { applied: false, added: 0, error: `Existing event ${index + 1} Political Actor operation is invalid during repair: ${shapeError}` };
-      const outcome = applyPoliticalActorOperation(scratch, operation);
+      const outcome = applyPoliticalActorOperation(scratch, operation, { strictElectionTransitions: true, eventDate: event?.date });
       if (!outcome?.applied) return { applied: false, added: 0, error: `Existing event ${index + 1} Political Actor operation was refused during repair: ${clean(outcome?.error) || "native validation refused it"}` };
     }
 
@@ -511,7 +511,7 @@ export const applyPoliticalClaimRepairResponse = ({ candidate, world, claimConte
       const operation = canonicalized.operation;
       const shapeError = validatePoliticalActorOperationShape(operation, { allowNativeDerived: false });
       if (shapeError) return { applied: false, added: 0, error: `Repair event ${index + 1} ${op}: ${shapeError}` };
-      const outcome = applyPoliticalActorOperation(scratch, operation);
+      const outcome = applyPoliticalActorOperation(scratch, operation, { strictElectionTransitions: true, eventDate: event?.date });
       if (!outcome?.applied) {
         return { applied: false, added: 0, error: `Repair event ${index + 1} ${op} was refused: ${clean(outcome?.error) || "native Political Actor validation refused it"}` };
       }

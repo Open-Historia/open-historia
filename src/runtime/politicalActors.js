@@ -1,5 +1,6 @@
 /*! Open Historia — political actor runtime domain */
 
+import { normalizeElectionSchedule } from "./electionSchedule.js";
 import { resolveStockCountryCode } from "./polityIdentity.js";
 import { normalizePoliticalPressureState } from "./politicalPressure.js";
 import { PARTY_ROLES, findIdeology } from "./politics.js";
@@ -682,11 +683,14 @@ export const normalizePoliticalGovernment = (value, parties = []) => {
     const out = cloneActorValue(source);
 
     // (legislature and nextElection, with legislatureSeats below: the Politics tab's, now the Political World's.)
-    for (const key of ["form", "ideology", "status", "coalitionName", "legislature", "nextElection"]) {
+    for (const key of ["form", "ideology", "status", "coalitionName", "legislature"]) {
         const text = clean(source[key]);
         if (text) out[key] = text;
         else delete out[key];
     }
+    const electionSchedule = normalizeElectionSchedule(source.nextElection);
+    if (electionSchedule !== null) out.nextElection = electionSchedule;
+    else delete out.nextElection;
     const legislatureSeats = Number(source.legislatureSeats);
     if (source.legislatureSeats !== null && source.legislatureSeats !== undefined && source.legislatureSeats !== "" && Number.isFinite(legislatureSeats) && legislatureSeats > 0) out.legislatureSeats = Math.round(legislatureSeats);
     else delete out.legislatureSeats;

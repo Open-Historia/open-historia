@@ -375,7 +375,8 @@ import {
 import { activeSpies, applySpyOps, espionageBrief, intelligenceOf, interceptTableOf, isIntelligenceRated, mapInterceptTables, normalizeIntelligenceRating, normalizeIntercepts, normalizeSpies, planCovertOperations, publicExpulsionLines, redactText, resolveEspionage, signalClarity, spymastersOf, spyServicesOf, withInterceptTable } from "../../runtime/spycraft.js";
 import { syncBoardsWithAgents } from "../../runtime/agentBoards.js";
 import { boardSeenBy, withBoardsHome, withBoardsLent } from "../../runtime/seatBoards.js";
-import { assertPoliticalLandscapeConsistency, describeElectionsDue, normalizePoliticalLandscape } from "../../runtime/politics.js";
+import { assertPoliticalLandscapeConsistency, normalizePoliticalLandscape } from "../../runtime/politics.js";
+import { planElectionAttention, describeElectionAttention } from "../../runtime/electionObligations.js";
 import { foldLandscapeIntoActor, partiesCompiled } from "../../runtime/politicalLandscapeFold.js";
 import { buildSpyOrdersDirective } from "./spyOrdersDirective.js";
 import { frontOrderLinesBlock } from "./frontPrompt.js";
@@ -3393,9 +3394,9 @@ ${briefs[0]}`);
     if (spiedOn && !rulesAbove) blocks.push(whoSpiesBlock(humanCountriesOf(game)));
   }
 
-  // The Political World's elections that fall due (runtime/politics.js describeElectionsDue): the Politics tab's
-  // flag, now the Political World's, whose governments keep the next election (politicalActors.js).
-  const elections = describeElectionsDue(world.politicalActors, { date: normalizeString(game?.gameDate) });
+  // Election attention is calculated from this segment's accepted ledger and
+  // calendar interval, not the persisted game loaded above for other context.
+  const elections = normalizeString(variables.electionObligationsContext);
   if (elections) blocks.push(elections);
 
   try {
@@ -8061,7 +8062,7 @@ export const validateGeneratedWorldChanges = async (candidate, world, {
         drop(path, `the Political Actor operation ${normalizeString(packed?.op) || "(unknown)"} was dropped — ${shapeError}`, "politicalRefused");
         continue;
       }
-      const nativeOutcome = applyPoliticalActorOperation(politicalValidationWorld, operation);
+      const nativeOutcome = applyPoliticalActorOperation(politicalValidationWorld, operation, { strictElectionTransitions: true, eventDate: event?.date });
       if (!nativeOutcome?.applied) {
         const reason = normalizeString(nativeOutcome?.error) || "native Political Actor state validation refused it";
         if (strict) return `${operationPath} was refused: ${reason}`;
@@ -18292,8 +18293,16 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
       // wins where they overlap (docs/adr/0003).
       const segmentShares = combinedShares({ focus: focusContext.focus, worldShare: direction?.worldShare });
       const fiscalOrders=!inSharedGame()&&!hostingSharedGame()?normalizeActions(playerActionsFor(bundle.actions,bundle.game,bundle.world)).filter(action=>action.status==="planned"&&action.fiscalIntent):[];
+      const electionAttention = planElectionAttention(ledgerWorld, {
+        originDate: state.segmentOrigin,
+        targetDate: segmentTarget,
+        people: humanCountriesOf(bundle.game),
+        round: bundle.game.round,
+        segmentIndex,
+      });
       const segmentVariables = {
         ...variables,
+        electionObligationsContext: describeElectionAttention(electionAttention),
         fiscalActionDirective:fiscalActionDirective(fiscalOrders,state.generatedSoFar,fiscalOrders.length?nationalTreasuryView(bundle.world,bundle.game):null),
         covertOperations: segmentIndex === 0 ? covertBrief : "",
         covertHiddenTargets,

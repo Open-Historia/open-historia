@@ -17,6 +17,7 @@ import {
   resolvePoliticalPowerBloc,
 } from "./politicalActors.js";
 import { normalizePoliticalPressureState } from "./politicalPressure.js";
+import { validateElectionChangeShape, validateElectionScheduleChange } from "./electionSchedule.js";
 import { validatePoliticalTraitPatch } from "./politicalTraitRegistry.js";
 
 export const POLITICAL_ACTOR_OPS = Object.freeze({
@@ -243,6 +244,7 @@ export const validatePoliticalActorOperationShape = (operation, { allowNativeDer
 
   const knownOps = new Set(Object.values(POLITICAL_ACTOR_OPS));
   if (!knownOps.has(op)) return `Unsupported Political Actor operation: ${op}.`;
+  if (op !== POLITICAL_ACTOR_OPS.SET_GOVERNMENT && hasOwn(operation, "electionResolution")) return "Only set-government may resolve an election obligation.";
   if (!allowNativeDerived && [
     POLITICAL_ACTOR_OPS.SET_POLITICAL_PRESSURES,
     POLITICAL_ACTOR_OPS.SET_BEHAVIORAL_DISPOSITION,
@@ -287,6 +289,8 @@ export const validatePoliticalActorOperationShape = (operation, { allowNativeDer
   } else if (op === POLITICAL_ACTOR_OPS.SET_GOVERNMENT) {
     const patch = objectPatch(operation.patch);
     if (!patch || !Object.keys(patch).length) return "set-government requires a non-empty patch object.";
+    const electionError = validateElectionChangeShape(operation);
+    if (electionError) return electionError;
     for (const office of ["headOfState", "headOfGovernment"]) {
       if (hasOwn(patch, office) && patch[office] !== null && !normalizeOfficeholder(patch[office])) {
         return "set-government " + office + " requires a non-empty officeholder or explicit null vacancy.";
@@ -326,7 +330,7 @@ export const validatePoliticalActorOperationShape = (operation, { allowNativeDer
   return "";
 };
 
-export const applyPoliticalActorOperation = (world, operation) => {
+export const applyPoliticalActorOperation = (world, operation, { strictElectionTransitions = false, eventDate = "" } = {}) => {
   const op = clean(operation?.op);
   const polityKey = clean(operation?.polityKey || operation?.polity || operation?.country);
   if (!op) return result({ error: "Political Actor operation is missing op." });
@@ -334,6 +338,8 @@ export const applyPoliticalActorOperation = (world, operation) => {
   const shapeError = validatePoliticalActorOperationShape({ ...operation, op, polityKey });
   if (shapeError) return result({ op, error: shapeError });
 
+  // A stale election resolution must not create a new political actor.
+  if (operation.electionResolution && !getPoliticalProfile(world, polityKey)) return result({ op, error: "Election resolution requires an existing Political Actor." });
   const context = actorContext(world, polityKey, {
     create: [
       POLITICAL_ACTOR_OPS.CREATE_PARTY,
@@ -556,6 +562,8 @@ export const applyPoliticalActorOperation = (world, operation) => {
       delete patch.coalition;
     }
     const current = actor.government && typeof actor.government === "object" ? actor.government : {};
+    const electionError = validateElectionScheduleChange(current, operation, { strictLegacy: strictElectionTransitions, eventDate });
+    if (electionError) return result({ op, error: electionError });
     actor.government = { ...current, ...patch };
     // (A new head of government or of state in the patch takes the record's leader with it, where that was who held it.)
     if (actor.leader) actor.leader = leaderAfterOfficeChange(actor.leader, current, actor.government);

@@ -57,7 +57,7 @@ export const advancePoliticalActorPreview = (world, events, { scriptedNativeOutc
       for (const req of required) {
         if (matchesScriptedPoliticalOperation(packed, req)) verifyScriptedPoliticalPrecondition(req, next, operation.polityKey);
       }
-      const outcome = applyPoliticalActorOperation(next, operation);
+      const outcome = applyPoliticalActorOperation(next, operation, { eventDate: event?.date });
       if (!outcome?.applied) throw new Error(outcome?.error || "Accepted political operation was refused.");
     }
     for (const req of required) {

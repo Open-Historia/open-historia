@@ -6640,7 +6640,7 @@ export const applyEventImpactsToWorld = ({
         for (const req of authoredHere) {
           if (matchesScriptedPoliticalOperation(packed, req)) verifyScriptedPoliticalPrecondition(req, nextWorld, decoded.operation.polityKey);
         }
-        const outcome = applyPoliticalActorOperation(nextWorld, decoded.operation);
+        const outcome = applyPoliticalActorOperation(nextWorld, decoded.operation, { eventDate: event?.date });
         if (!outcome?.applied) {
           if (requirePoliticalActorOps || authoredHere.length) throw new Error("Accepted Political Actor operation: " + (outcome?.error || "native validation refused it"));
           console.warn(`[Political Actors] event "${event.title}" could not apply ${decoded.operation.op} to ${decoded.operation.polityKey}: ${outcome?.error || "native validation refused it"}.`);

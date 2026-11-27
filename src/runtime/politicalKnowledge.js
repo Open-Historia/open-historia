@@ -1,6 +1,7 @@
 /*! Open Historia — political knowledge / visibility projection */
 
 import { getPoliticalProfile } from "./politicalActors.js";
+import { electionScheduleLabel } from "./electionSchedule.js";
 import { intelligenceOf, normalizeSpies, signalClarity } from "./spycraft.js";
 import { nameKey } from "../../server/nameKey.js";
 
@@ -207,7 +208,7 @@ const publicGovernment = (government) => {
     // The legislature and the next election (the Politics tab's, the Political World's now).
     ...(clean(government.legislature) ? { legislature: clean(government.legislature) } : {}),
     ...(Number(government.legislatureSeats) > 0 ? { legislatureSeats: Math.round(Number(government.legislatureSeats)) } : {}),
-    ...(clean(government.nextElection) ? { nextElection: clean(government.nextElection) } : {}),
+    ...(electionScheduleLabel(government.nextElection) ? { nextElection: electionScheduleLabel(government.nextElection) } : {}),
     ...(rulingPartyIds.length ? { rulingPartyIds } : {}),
     ...(coalitionPartyIds.length ? { coalitionPartyIds } : {}),
     ...(rulingParties.length ? { rulingParties } : {}),

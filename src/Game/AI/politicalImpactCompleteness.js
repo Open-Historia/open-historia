@@ -348,6 +348,13 @@ const operationDerivedClaimRows = (event) => opPolityKeys(event).map((polityKey)
   const ops = opNamesForPolity(event, polityKey);
   const effects = new Set();
   if (ops.has("set-political-system")) effects.add("system");
+  for (const entry of politicalOpsForPolity(event, polityKey)) {
+    if (clean(entry.op).toLowerCase() !== "set-government") continue;
+    const resolution = parsedArgs(entry).electionResolution;
+    if (resolution?.outcome !== "held") continue;
+    if (resolution.kind === "legislative") effects.add("election");
+    if (resolution.kind === "head-of-state" || resolution.kind === "head-of-government") effects.add(resolution.kind);
+  }
   if (politicalOpsForPolity(event, polityKey).some(governmentStructureWrite)) effects.add("government");
   if (ops.has("form-coalition") || ops.has("leave-coalition")) effects.add("coalition");
   if (ops.has("replace-leader") || ops.has("set-party-leader")) effects.add("leadership");
@@ -437,6 +444,17 @@ const structuredPoliticalImpactCompletenessIssue = (event, { world = null, claim
 
     const polityEntries = politicalOpsForPolity(event, polityKey);
     const polityOps = opNamesForPolity(event, polityKey);
+
+    // A held executive election cannot be satisfied by an explicit vacancy.
+    for (const entry of polityEntries) {
+      const resolution = parsedArgs(entry).electionResolution;
+      if (clean(entry.op).toLowerCase() !== "set-government" || resolution?.outcome !== "held") continue;
+      const office = resolution.kind === "head-of-state" ? "headOfState" : resolution.kind === "head-of-government" ? "headOfGovernment" : "";
+      const lastOfficeWrite = office && polityEntries.filter(item => officeWrite(item, office)).at(-1);
+      if (office && (!lastOfficeWrite || (clean(lastOfficeWrite.op).toLowerCase() === "set-government" && parsedArgs(lastOfficeWrite).patch?.[office] === null))) {
+        return {kind:"leadership-result", expected:[office], message:`Held election for ${polityKey} requires a named ${office} result, not a vacancy.`};
+      }
+    }
 
     if (effects.has("election")) {
       const actor = world ? getPoliticalProfile(world, polityKey) : null;

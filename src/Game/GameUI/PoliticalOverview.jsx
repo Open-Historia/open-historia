@@ -9,6 +9,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { buildGovernmentPartyPresentation, buildPoliticalLandscapeViews } from "../../runtime/politicalPresentation.js";
 import { formatGameDateReadable } from "../../runtime/gameDates.js";
+import { electionScheduleLabel } from "../../runtime/electionSchedule.js";
 import { PARTY_ROLE_LABELS, findIdeology } from "../../runtime/politics.js";
 import { partiesCompiled } from "../../runtime/politicalLandscapeFold.js";
 
@@ -378,7 +379,7 @@ const GovernmentOverview = ({ profile, fallbackGovernment, fallbackLeader }) => 
   const governmentParties = buildGovernmentPartyPresentation(profile);
   const legislature = clean(government.legislature);
   const legislatureSeats = Number(government.legislatureSeats) > 0 ? Number(government.legislatureSeats) : 0;
-  const nextElection = clean(government.nextElection);
+  const nextElection = electionScheduleLabel(government.nextElection);
   const seated = (Array.isArray(profile?.parties) ? profile.parties : []).filter((party) => Number(party?.seats) > 0);
 
   if (!form && !headOfState && !headOfGovernment && !governmentParties.names.length && !legislature && !nextElection && !legislatureSeats) return null;
