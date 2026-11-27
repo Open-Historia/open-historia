@@ -21385,5 +21385,8 @@
   "{{persistentCount}} permanent sample · {{recoveredCount}} recovered from rollback snapshots. Completed turns that change these figures are recorded automatically.",
   "{{persistentCount}} permanent sample. Completed turns that change these figures are recorded automatically.",
   "{{persistentCount}} permanent samples · {{recoveredCount}} recovered from rollback snapshots. Completed turns that change these figures are recorded automatically.",
-  "{{persistentCount}} permanent samples. Completed turns that change these figures are recorded automatically."
+  "{{persistentCount}} permanent samples. Completed turns that change these figures are recorded automatically.",
+  "political pressure",
+  "political pressure evidence row",
+  "political pressure evidence rows"
 ]

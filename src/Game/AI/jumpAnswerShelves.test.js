@@ -139,3 +139,20 @@ test("event-local objects use enclosing event even if provider supplied conflict
  assert.equal(payload.puppetUpdates[0].eventIndexes,undefined);
  assert.equal(payload.events[1].politicalClaims,undefined);
 });
+
+test("event pressure evidence survives reshelving and both checked jump answer shapes", () => {
+  const packed="A~reform~positive~major~true";
+  const canonical={polityKey:"A",issue:"reform",direction:"positive",intensity:"major",contentious:true};
+  const {payload}=reshelveJumpAnswer(answer([{date:"2026-01-09",title:"Reform protest",description:"Public demand",concerns:["A"],politicalPressureSignals:[packed]}]));
+  assert.deepEqual(payload.events[0].impacts.politicalPressureSignals,[packed]);
+  for(const rows of [[packed],[canonical]]) {
+    const candidate=answer([{...payload.events[0],impacts:{politicalPressureSignals:rows}}]);
+    for(const task of ["jumpForward","autoJumpForward"]) {
+      assert.ok(getGameplayTool(task),task);
+      assert.equal(validateGameplayPayload(task,candidate).valid,true,task);
+    }
+  }
+  const sent=getGameplayTool("jumpForward").schema.properties.events.items.properties.impacts.properties.politicalPressureSignals;
+  assert.equal(sent.maxItems,4);
+  assert.equal(sent.items.type,"string");
+});

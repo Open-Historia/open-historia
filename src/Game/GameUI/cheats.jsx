@@ -1739,6 +1739,7 @@ const EVENT_IMPACT_LABELS = {
     groupOps: "groups",
     polityChanges: "polity",
     politicalActorOps: "politics",
+    politicalPressureSignals: "political pressure",
     institutionLifecycleOps: "institutions",
     unitOps: "units",
     markerOps: "markers",

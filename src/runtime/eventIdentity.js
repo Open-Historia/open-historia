@@ -24,6 +24,12 @@ export const isCanonicalTurnEventId = (id, date, round) => {
   return Number.isSafeInteger(sequence) && sequence >= 1 && sequenceToken(sequence) === suffix;
 };
 
+export const canonicalTurnEventRound = event => {
+  const match = /^event-ai-r(\d+)-/.exec(typeof event?.id === "string" ? event.id : "");
+  const round = match ? Number(match[1]) : NaN;
+  return Number.isSafeInteger(round) && isCanonicalTurnEventId(event.id, event.date, round) ? round : null;
+};
+
 export const duplicateEventIds = (events) => {
   const seen = new Set();
   const duplicates = new Set();

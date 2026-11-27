@@ -514,6 +514,7 @@ import { validateQueuedActionIds } from "./actionOutcomeAssociations.js";
 import { allocateCanonicalTurnEventIds, remapLedgerEventIds } from "../../runtime/eventIdentity.js";
 import { sortTimelineEventsChronologically } from "../../runtime/timelineOrder.js";
 import { EVENT_IMPACT_KEYS, eventHasImpacts } from "../../runtime/eventImpactKeys.js";
+import { eventPressurePrompt, validateEventPressure } from "../../runtime/politicalEventPressure.js";
 import { buildPolityIdentityIndex, resolvePolityIdentity, resolveStockCountryCode } from "../../runtime/polityIdentity.js";
 import {
   applyWarUpdates,
@@ -1812,6 +1813,7 @@ const JUMP_LEVERS = [
   "• politicalActorOps {\"op\":\"<operation>\",\"polityKey\":\"<current full name; the new one if this event also renames it>\",\"argsJson\":\"<one JSON object, as a string>\"}: set-government, replace-leader, form-coalition / leave-coalition, create / update / set-party-*, create / update / set-power-bloc-*, set-political-system, set-strategy, set-traits, set-perceptions / remove-perception. Never guess the decoded argsJson shape: use the one given for the op below. Every change of government, leader or party carries these ops, or it changes only the story; stats.leader and stats.government never carry it.",
   "• On an event that COMPLETES a national Political World structural change, write politicalClaims directly on that event: transient validation only, never world state. One line per polity: polity~effectsCSV (no event number). Effects: election (final legislative result; record seats where known), government, coalition, head-of-state, head-of-government, party-leadership, system, parties (founding/split/merger/dissolution/reorganization). For an executive election use the exact office effect, not a legislative election claim. Government formation is separate from results; do not appoint a cabinet merely because votes were counted. Use the same polityKey as that event's politicalActorOps (new key after a same-event rename). No line for campaigns, policy, subnational politics, references or later consequences. Empty string when none. Claims never replace politicalActorOps.",
   POLITICAL_ACTOR_GENERATED_ARG_GUIDANCE,
+  `Political pressure evidence: on a new public event that establishes a material public or political constituency reaction, use impacts.politicalPressureSignals: each line polity~issue~direction~intensity~contentious, one per polity/issue, polity also in concerns. Direction negative/neutral/positive follows these axes: ${eventPressurePrompt()}. Neutral means mixed or unknown direction; intensity minor/moderate/major; contentious true/false, true only for evidenced conflict/strain. Do not duplicate structural economic, security, war or territory pressures, infer reactions from policy alone, or write percentages. Omit when unsupported.`,
   `When an election or a new government is the first settled politics of a young polity, set up its parties, governing force, system, goals and traits in the same event; while results are still being counted, narrate the count, not a result. Traits use only these keys: ${POLITICAL_TRAIT_KEYS.join(", ")}. Never use set-political-pressures or set-behavioral-disposition.`,
   "• institutionLifecycleOps: found, invite, apply, respond, withdraw, expel, suspend, reinstate or dissolve, each naming its actorPolity by exact current name; an existing institution by its exact institutionId, and respond with the pending caseId. Governments join, refuse or leave by their own interests and politics, never because relations are friendly, and never for the human player's own membership. An invitation or application is not membership: the institution's own rules decide it. A government that is already an observer, candidate, participant or associate may be invited to, or apply for, a higher status in the same institution; one that holds that status already, a full member and a suspended member may not.",
   "• markerOps: build (a specific name, a short kind such as city, military base, port, embassy or airfield, the owner's full name, `at`, a note), remove, rename (to newName) and population (the new total), each naming its place exactly. rename and population work on every city on the map.",
@@ -7802,6 +7804,7 @@ export const validateGeneratedWorldChanges = async (candidate, world, {
   // Earlier accepted segments are authoritative for political references only.
   politicalWorld = world,
   holdPoliticalFailures = false,
+  allowEventPressure = false,
   // The projects a time skip (or a scene) may open: only for countries nobody
   // plays, each with a plan, and no more than the engine's caps
   // (projectEngine.js AI_OPEN_PER_COUNTRY_MOST, AI_OPEN_TOTAL_MOST,
@@ -8109,6 +8112,15 @@ export const validateGeneratedWorldChanges = async (candidate, world, {
       keptPoliticalOps.push(packed);
     }
     if (Array.isArray(impacts.politicalActorOps)) impacts.politicalActorOps = keptPoliticalOps;
+    if (impacts.politicalPressureSignals !== undefined) {
+      const evidence = validateEventPressure(event, politicalValidationWorld);
+      const reason = evidence.error || (!allowEventPressure && evidence.rows.length ? "event pressure evidence is only supported for timeline jumps" : "");
+      if (reason) {
+        if (strict) return `${path}.politicalPressureSignals was refused: ${reason}.`;
+        drop(path, `Political pressure evidence was dropped: ${reason}.`, "schemaMalformed");
+        impacts.politicalPressureSignals = [];
+      } else impacts.politicalPressureSignals = evidence.rows;
+    }
   }
 
   // A completed structural political event may not exist as narrative-only history.
@@ -10639,6 +10651,7 @@ const applySimulationResult = async ({
     const political = await advancePoliticalBackgroundSimulation({
       world: nextWorld,
       previousWorld: baseWorld,
+      events: dedupeEventLog(nextEvents),
       regionCatalog: primedPoliticalCatalog?.length ? primedPoliticalCatalog : (!nextWorld.customRegions ? statsRegionCatalog : null) ?? [],
       fromDate: baseGame.gameDate || baseGame.startDate || "",
       toDate: nextGame.gameDate || nextGame.startDate || "",
@@ -12206,7 +12219,7 @@ const runWorldBreadthRepair = async ({
     const worldChangeError = await validateGeneratedWorldChanges(
       parsed,
       bundle?.world,
-      { strictTransfers: false, playerCountry: bundle?.game?.country || "", loadProjectStatDefinition: loadStatSheetDefinition, politicalClaimContext: repairClaims },
+      { strictTransfers: false, playerCountry: bundle?.game?.country || "", loadProjectStatDefinition: loadStatSheetDefinition, politicalClaimContext: repairClaims, allowEventPressure: true },
     );
     if (worldChangeError) throw new Error(worldChangeError);
     clearPoliticalClaimBindings(parsed);
@@ -18706,6 +18719,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
             politicalClaimContext,
             politicalWorld: ledgerWorld,
             holdPoliticalFailures: true,
+            allowEventPressure: true,
             politicalClaimRepair: finalAttempt && Number(attempt) >= 2
               ? async ({ candidate: repairCandidate, world: repairWorld, claimContext, validationError, validationFailure }) => {
                   const outcome = await repairGeneratedPoliticalClaims({

@@ -5,6 +5,8 @@ import { normalizePoliticalActors } from "./politicalActors.js";
 import { advancePoliticalBackgroundBatchInWorker } from "./politicalBackgroundClient.js";
 import { buildPoliticalClockPlan, normalizePoliticalSimulationClock } from "./politicalClock.js";
 import { derivePoliticalStructuralSignals, politicalTerritorySnapshot } from "./politicalStructuralPressure.js";
+import { collectPoliticalEventPulses } from "./politicalEventPressure.js";
+import { compareGameDates, isCanonicalGameDate } from "./gameDates.js";
 
 const cloneValue = (value) => {
   if (value == null || typeof value !== "object") return value;
@@ -50,6 +52,7 @@ export const describePoliticalBackgroundResult = (political) => {
     detail: {
       responseTicks: political.plan?.responseTicks || 0,
       structuralSignalPolities: political.structuralSignalPolities || 0,
+      eventSignalPolities: political.eventSignalPolities || 0,
       droppedResponseTicks,
       ...(dispositionErrors.length ? { dispositionErrors } : {}),
     },
@@ -60,6 +63,7 @@ export const describePoliticalBackgroundResult = (political) => {
 export const advancePoliticalBackgroundSimulation = async ({
   world,
   previousWorld = null,
+  events = [],
   regionCatalog = [],
   fromDate = "",
   toDate = "",
@@ -72,7 +76,12 @@ export const advancePoliticalBackgroundSimulation = async ({
   const inputWorld = world && typeof world === "object" && !Array.isArray(world) ? world : {};
   const currentClock = normalizePoliticalSimulationClock(inputWorld.politicalSimulation);
   const plan = buildPoliticalClockPlan({ clock: currentClock, fromDate, toDate, round });
-  if (plan.elapsedMonths <= 0) {
+  const eventPulsesByPolity = isCanonicalGameDate(plan.effectiveFromDate)
+    && isCanonicalGameDate(plan.toDate) && compareGameDates(plan.effectiveFromDate, plan.toDate) <= 0
+    && (!currentClock.lastProcessedDate || compareGameDates(currentClock.lastProcessedDate, plan.toDate) <= 0)
+    ? collectPoliticalEventPulses({ world: inputWorld, events, clock: currentClock, toDate: plan.toDate, round }) : {};
+  const hasEventPulses = Object.keys(eventPulsesByPolity).length > 0;
+  if (plan.elapsedMonths <= 0 && !hasEventPulses) {
     return { world: inputWorld, skipped: true, reason: "no-time-advanced", plan, pressureChangedPolities: 0, responseChangedEntities: 0 };
   }
 
@@ -107,6 +116,8 @@ export const advancePoliticalBackgroundSimulation = async ({
     computed = await backgroundAdvance({
       actorsByPolity: cloneValue(actors.byPolity),
       signalsByPolity,
+      eventPulsesByPolity,
+      responseRemainderMonths: plan.nextClock.responseRemainderMonths,
       months: plan.elapsedMonths,
       updatedAt: plan.toDate,
       round,
@@ -162,7 +173,9 @@ export const advancePoliticalBackgroundSimulation = async ({
   const dispositionErrors = dispositionApply.results.filter((entry) => entry.error).map((entry) => entry.error);
 
   // The ground each actor holds now is what the next advance measures a loss against.
-  nextWorld.politicalSimulation = normalizePoliticalSimulationClock({ ...plan.nextClock, heldRegions: territorySnapshot.held, heldRegionBasis: territorySnapshot.basis });
+  nextWorld.politicalSimulation = normalizePoliticalSimulationClock(plan.elapsedMonths > 0
+    ? { ...plan.nextClock, heldRegions: territorySnapshot.held, heldRegionBasis: territorySnapshot.basis }
+    : { ...currentClock, lastProcessedDate: plan.toDate, lastProcessedRound: round });
   return {
     world: nextWorld,
     skipped: false,
@@ -172,6 +185,7 @@ export const advancePoliticalBackgroundSimulation = async ({
     responseChangedEntities: Number(computed?.responseChangedEntities) || 0,
     responseChangedPolities: Number(computed?.responseChangedPolities) || 0,
     structuralSignalPolities: Object.keys(signalsByPolity).length,
+    eventSignalPolities: Object.keys(eventPulsesByPolity).length,
     committedResponseEntities: responseApply.applied,
     dispositionChangedPolities: Number(computed?.dispositionChangedPolities) || 0,
     committedDispositions: dispositionApply.applied,

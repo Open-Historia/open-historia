@@ -22,6 +22,7 @@ import { FRONT_ORDERS_FIELD } from "./nativeFrontLedger.js";
 import { SEAT_ADVICE_ANSWER_SCHEMA, SEAT_ADVICE_FIELD } from "./seatAdvice.js";
 import { PARTY_ROLES } from "../../runtime/politics.js";
 import { POLITICAL_SYSTEM_TYPES } from "../../runtime/politicalActors.js";
+import { EVENT_PRESSURE_ISSUES, EVENT_PRESSURE_DIRECTIONS, EVENT_PRESSURE_INTENSITIES, MAX_EVENT_PRESSURE_ROWS } from "../../runtime/politicalEventPressure.js";
 import { WAR_FIGURES_FIELD } from "./warFiguresPrompt.js";
 import { OCCUPATION_OUTCOMES, OCCUPATION_SETTLEMENTS_FIELD } from "../../runtime/occupationSettlements.js";
 import { WAR_ENDINGS_FIELD, warOutcomeChoices } from "../../runtime/warEndings.js";
@@ -1039,6 +1040,9 @@ const compactJumpImpactSchema = (schema) => ({
 });
 
 const JUMP_COMPACT_IMPACT_DESCRIPTIONS = new Set([
+  // Region claim fields are already explained in JUMP_LEVERS. Preserve their
+  // checked shape and root description while staying within the folded budget.
+  "regionClaims",
   "markerOps",
   "institutionLifecycleOps",
   "groupOps",
@@ -1059,16 +1063,46 @@ const sentUnitOpsSchema = (schema) => ({
   },
 });
 
+const eventPressureRowSchema = {
+  description: "New public political issue evidence; exact polity in concerns. No structural pressure duplicates.",
+  type: "object",
+  properties: {
+    polityKey: { type: "string", minLength: 1, maxLength: 120 },
+    issue: { type: "string", enum: EVENT_PRESSURE_ISSUES },
+    direction: { type: "string", enum: EVENT_PRESSURE_DIRECTIONS },
+    intensity: { type: "string", enum: EVENT_PRESSURE_INTENSITIES },
+    contentious: { type: "boolean" },
+  },
+  required: ["polityKey", "issue", "direction", "intensity", "contentious"],
+  additionalProperties: false,
+};
+
+// The sent contract is deliberately small; the native reader checks all five
+// slots, enum values, identity and duplicates before accepting canonical rows.
+const eventPressureLineSchema = { type: "string", minLength: 1, maxLength: 200 };
+const sentEventPressureSchema = {
+  type: "array", maxItems: MAX_EVENT_PRESSURE_ROWS,
+  description: "polity~issue~direction~intensity~contentious",
+  items: eventPressureLineSchema,
+};
+const eventPressureEvidenceSchema = {
+  ...sentEventPressureSchema,
+  items: { anyOf: [eventPressureLineSchema, eventPressureRowSchema] },
+};
+
 const jumpImpactsSchema = {
   ...impactsSchema,
-  properties: Object.fromEntries(
-    Object.entries(impactsSchema.properties)
-      .filter(([key]) => key !== "projectOps")
-      .map(([key, schema]) => [
-        key,
-        JUMP_COMPACT_IMPACT_DESCRIPTIONS.has(key) ? compactJumpImpactSchema(schema) : key === "unitOps" ? sentUnitOpsSchema(schema) : schema,
-      ]),
-  ),
+  properties: {
+    ...Object.fromEntries(
+      Object.entries(impactsSchema.properties)
+        .filter(([key]) => key !== "projectOps")
+        .map(([key, schema]) => [
+          key,
+          JUMP_COMPACT_IMPACT_DESCRIPTIONS.has(key) ? compactJumpImpactSchema(schema) : key === "unitOps" ? sentUnitOpsSchema(schema) : schema,
+        ]),
+    ),
+    politicalPressureSignals: sentEventPressureSchema,
+  },
 };
 
 // ---- The folded time skip -------------------------------------------------------
@@ -1169,6 +1203,7 @@ const jumpAnswerImpactsSchema = {
   ...jumpImpactsSchema,
   properties: {
     ...jumpImpactsSchema.properties,
+    politicalPressureSignals: eventPressureEvidenceSchema,
     projectOps: impactsSchema.properties.projectOps,
     unitOps: impactsSchema.properties.unitOps,
     markerOps: withMarkerDrawingEverywhere(jumpImpactsSchema.properties.markerOps),
@@ -5152,6 +5187,7 @@ const PAYLOAD_IMPACT_ARRAYS = [
   "createdChats",
   "polityChanges",
   "politicalActorOps",
+  "politicalPressureSignals",
   "regionTransfers",
   "regionControlOps",
   "regionClaims",

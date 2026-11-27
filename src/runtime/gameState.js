@@ -121,6 +121,7 @@ import {
 } from "./politicalActors.js";
 import { normalizeSocialFeed } from "./socialFeed.js";
 import { applyPoliticalActorOperation } from "./politicalActorOps.js";
+import { publicDatedEvent, readEventPressureRows } from "./politicalEventPressure.js";
 import { matchesScriptedPoliticalOperation, scriptedPoliticalRequirements, verifyScriptedPoliticalRecord, verifyScriptedPoliticalState, verifyScriptedPoliticalPrecondition } from "./scriptedPoliticalOutcomes.js";
 import { normalizePoliticalSimulationClock } from "./politicalClock.js";
 import { buildPolityIdentityIndex, resolvePolityIdentity } from "./polityIdentity.js";
@@ -3641,6 +3642,7 @@ const normalizeEventImpacts = (value, event = null) => {
       markerOps: [],
       polityChanges: [],
       politicalActorOps: [],
+      politicalPressureSignals: [],
       projectOps: [],
       regionClaims: [],
       regionControlOps: [],
@@ -3662,6 +3664,7 @@ const normalizeEventImpacts = (value, event = null) => {
     markerOps: normalizeArray(value.markerOps).map(normalizeMarkerOp).filter(Boolean),
     polityChanges: normalizeArray(value.polityChanges).map(normalizePolityChange).filter(Boolean),
     politicalActorOps: normalizeArray(value.politicalActorOps).map(normalizePoliticalActorImpactOp).filter(Boolean),
+    politicalPressureSignals: publicDatedEvent(event) ? readEventPressureRows(value.politicalPressureSignals).rows : [],
     projectOps: normalizeArray(value.projectOps).map(normalizeProjectOp).filter(Boolean),
     regionClaims: normalizeArray(value.regionClaims).map(normalizeRegionClaim).filter(Boolean),
     regionControlOps: normalizeArray(value.regionControlOps).map(normalizeRegionControlOp).filter(Boolean),

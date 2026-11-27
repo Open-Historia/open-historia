@@ -78,6 +78,7 @@ const summarizeEvent = (event, index) => ({
   regionTransfers: asArray(event?.impacts?.regionTransfers).length,
   polityChanges: asArray(event?.impacts?.polityChanges).length,
   politicalActorOps: asArray(event?.impacts?.politicalActorOps).length,
+  politicalPressureSignals: asArray(event?.impacts?.politicalPressureSignals).length,
   unitOps: asArray(event?.impacts?.unitOps).length,
   markerOps: asArray(event?.impacts?.markerOps).length,
   createdChats: asArray(event?.impacts?.createdChats).length,
@@ -176,6 +177,9 @@ const buildCandidatePacket = (event, index) => {
 
       politicalActorOps: cloneValue(
         asArray(event?.impacts?.politicalActorOps),
+      ),
+      politicalPressureSignals: cloneValue(
+        asArray(event?.impacts?.politicalPressureSignals),
       ),
 
       unitOps: cloneValue(
