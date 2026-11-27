@@ -9,6 +9,10 @@
 //
 // Every country holds, and lawfully owns, the squares of its letter, until a
 // test says otherwise (`control`, `sovereign`, `groups`).
+//
+// A test that needs regions of other shapes gives them as `map` in place of a
+// layout: { regions: [{ id, name, geometry }], owners: Map of id => country },
+// and stands its formations at places it names (`lng`, `lat`).
 
 import { buildAtlas } from "./atlas.js";
 import { createForcesRun } from "./run.js";
@@ -17,8 +21,8 @@ import { squareMap } from "./testMap.js";
 
 export const war = (sideA, sideB, extra = {}) => ({ id: `war-${[sideA, sideB].flat().join("-")}`, status: "active", sideA: [sideA].flat(), sideB: [sideB].flat(), ...extra });
 
-export const worldOf = ({ layout, legend, step = 0.5, west = 20, north = 52, gap = 0, wars = [], era = 2, seed = "test", cities = [], control = {}, sovereign = {}, groups = {}, groupOwners = {}, access = null, fortifications = [], terrainAreas = [], stock = 10, ...extra } = {}) => {
-  const map = squareMap({ layout, legend, step, west, north, gap });
+export const worldOf = ({ layout, legend, map: given = null, step = 0.5, west = 20, north = 52, gap = 0, wars = [], era = 2, seed = "test", cities = [], control = {}, sovereign = {}, groups = {}, groupOwners = {}, access = null, fortifications = [], terrainAreas = [], stock = 10, ...extra } = {}) => {
+  const map = given ?? squareMap({ layout, legend, step, west, north, gap });
   const atlas = buildAtlas(map.regions);
   const world = { map, atlas, forces: emptyForces(), wars, fortifications };
   world.id = (row, col) => map.idAt(row, col);
@@ -29,7 +33,7 @@ export const worldOf = ({ layout, legend, step = 0.5, west = 20, north = 52, gap
   world.region = (row, col) => atlas.indexOf.get(map.idAt(row, col));
   // A formation of a country stood in a square (off its middle by shares of a square where said).
   world.stand = (owner, row, col, given = {}) => {
-    const [lng, lat] = world.place(row, col, given.east ?? 0, given.north ?? 0);
+    const [lng, lat] = Number.isFinite(given.lng) && Number.isFinite(given.lat) ? [given.lng, given.lat] : world.place(row, col, given.east ?? 0, given.north ?? 0);
     const [forces, formation] = withFormation(world.forces, { owner, kind: "infantry", strength: 100, stock, lng, lat, ...given });
     world.forces = forces;
     return formation;

@@ -664,18 +664,38 @@ const placesOutside = (atlas, region, a, b) => {
 export const staysInside = (atlas, region, a, b) => placesOutside(atlas, region, a, b) <= 1;
 
 // The way across one region from one place of it to another, as { km, via }:
-// straight where that keeps to it, else by the region's own inside place where
-// that leaves it less (round a bay, round a neighbour's corner: `via`). The
+// straight where that keeps to it; else by one place inside it (round a bay,
+// round a neighbour's corner: `via`, that place), the one of the region's own
+// places (samplesOf) that lengthens the way least with both its legs keeping
+// to the region, of the ROUND_TRIES that lengthen it least; and where none of
+// those does, by the region's middle place where that leaves it less. The
 // kilometres are those of the way as it will be walked, so a search that
 // weighs ways by them finds the one that is really shortest.
+//
+// (It went by the middle place alone, and a large region's middle is far from
+// its edges: a formation in Texas sent along the Rio Grande, whose straight
+// way along the river dips into Mexico at its bends, was sent up to the middle
+// of Texas and back, 450 km north and a thousand kilometres in all for a way of
+// a hundred, and every one sent across the river went the same way round.)
+const ROUND_TRIES = 24;
 export const wayAcross = (atlas, region, from, to) => {
   const { measure } = atlas;
   const straight = kmBetween(from[0], from[1], to[0], to[1], measure);
   const left = placesOutside(atlas, region, from, to);
   if (left <= 1) return { km: straight, via: false };
+  const places = samplesOf(atlas, region);
+  const round = [];
+  for (let at = 0; at + 1 < places.length; at += 2) {
+    const place = [places[at], places[at + 1]];
+    round.push({ place, km: kmBetween(from[0], from[1], place[0], place[1], measure) + kmBetween(place[0], place[1], to[0], to[1], measure), at });
+  }
+  round.sort((one, other) => one.km - other.km || one.at - other.at);
+  for (const { place, km } of round.slice(0, ROUND_TRIES)) {
+    if (placesOutside(atlas, region, from, place) <= 1 && placesOutside(atlas, region, place, to) <= 1) return { km, via: place };
+  }
   const inside = atlas.regions[region].at;
   if (placesOutside(atlas, region, from, inside) + placesOutside(atlas, region, inside, to) < left) {
-    return { km: kmBetween(from[0], from[1], inside[0], inside[1], measure) + kmBetween(inside[0], inside[1], to[0], to[1], measure), via: true };
+    return { km: kmBetween(from[0], from[1], inside[0], inside[1], measure) + kmBetween(inside[0], inside[1], to[0], to[1], measure), via: inside };
   }
   return { km: straight, via: false };
 };
@@ -773,34 +793,44 @@ export const findRoute = (atlas, from, to, { enter = null, cost = null, straits 
   };
   if (start === goal) {
     const across = wayAcross(atlas, start, a, b);
-    return across.via ? finish([a, atlas.regions[start].at, b], [start, start]) : finish([a, b], [start]);
+    return across.via ? finish([a, across.via, b], [start, start]) : finish([a, b], [start]);
   }
-  // A node is a link taken one way: 2 * link for coming into its `b`, + 1 for coming into its `a`.
+  // A node is a link taken one way: 2 * link for coming into its `b`, + 1 for coming into its `a`. Each is
+  // weighed as crossed at one place of it (`entered`): the border's middle place, as every way across a region
+  // between two borders is weighed (spanOf); but the first border, the one out of the region it starts in, at
+  // the place of it on the way from where it starts toward where it goes, and the last, the one into the region
+  // it goes to, at the place of it on the way from the border before toward where it goes (crossingPlace), as
+  // the way itself will cross them. (A long border weighed by its middle alone sent a formation on the river
+  // bank across another, shorter one far up the river: every formation in Texas sent just across the Rio
+  // Grande into Nuevo León went up to the one crossing between them, and through it one after another.)
   const best = new Map();
   const cameBy = new Map();
+  const entered = new Map();
   const heap = [];
   const GOAL = -1;
-  const relax = (node, total, by) => {
+  const relax = (node, total, by, place = null) => {
     const known = best.get(node);
     if (known !== undefined && known <= total) return;
     best.set(node, total);
     cameBy.set(node, by);
+    if (place) entered.set(node, place);
+    else entered.delete(node);
     heapPush(heap, total, node);
   };
-  const leave = (region, link, soFar, by) => {
+  const leave = (region, link, soFar, by, place = null) => {
     const into = acrossLink(link, region);
     if (link.kind === "strait" && !straits) return;
     if (typeof enter === "function" && enter(into, link, region) === false) return;
-    relax(2 * link.index + (link.a === into ? 1 : 0), soFar + (link.kind === "strait" ? STRAIT_COST_KM + link.gapKm : 0), by);
+    relax(2 * link.index + (link.a === into ? 1 : 0), soFar + (link.kind === "strait" ? STRAIT_COST_KM + link.gapKm : 0), by, place);
   };
-  // (From where it starts to each crossing of its region, and from the last crossing to where it ends, the
-  // search counts the straight way: whether that one keeps to the region is asked only of the way taken, below.
-  // A route is asked for by thousands of formations a day, and that asking is most of what one costs.)
+  // (From where it starts to the first border, and from the last border to where it ends, the search counts the
+  // straight way: whether that one keeps to the region is asked only of the way taken, below. A route is asked
+  // for by thousands of formations a day, and that asking is most of what one costs.)
   const startWeight = weigh(start);
   for (const at of atlas.regions[start].links) {
     const link = atlas.links[at];
-    const place = linkPlace(link, start);
-    leave(start, link, kmBetween(a[0], a[1], place[0], place[1], measure) * startWeight, -2);
+    const place = crossingPlace(atlas, link, start, a, b);
+    leave(start, link, kmBetween(a[0], a[1], place[0], place[1], measure) * startWeight, -2, place);
   }
   while (heap.length > 0) {
     const [total, node] = heapPop(heap);
@@ -808,15 +838,29 @@ export const findRoute = (atlas, from, to, { enter = null, cost = null, straits 
     if (best.get(node) !== total) continue;
     const link = atlas.links[node >> 1];
     const region = node & 1 ? link.a : link.b;
+    const at = entered.get(node) ?? null;
     if (region === goal) {
-      const place = linkPlace(link, goal);
+      const place = at ?? linkPlace(link, goal);
       relax(GOAL, total + kmBetween(place[0], place[1], b[0], b[1], measure) * weigh(goal), node);
       continue;
     }
     const weight = weigh(region);
-    for (const at of atlas.regions[region].links) {
-      if (at === link.index) continue;
-      const next = atlas.links[at];
+    for (const index of atlas.regions[region].links) {
+      if (index === link.index) continue;
+      const next = atlas.links[index];
+      // Into the region it goes to: at the place of that border on its way there.
+      if (acrossLink(next, region) === goal) {
+        const from = at ?? linkPlace(link, region);
+        const place = crossingPlace(atlas, next, region, from, b);
+        leave(region, next, total + kmBetween(from[0], from[1], place[0], place[1], measure) * weight, node, place);
+        continue;
+      }
+      // From a border crossed elsewhere than its middle, the straight way on.
+      if (at) {
+        const place = linkPlace(next, region);
+        leave(region, next, total + kmBetween(at[0], at[1], place[0], place[1], measure) * weight, node);
+        continue;
+      }
       leave(region, next, total + spanOf(atlas, region, link, next).km * weight, node);
     }
   }
@@ -829,7 +873,7 @@ export const findRoute = (atlas, from, to, { enter = null, cost = null, straits 
   const regionsOf = [];
   const walk = (region, across, place) => {
     if (across.via) {
-      points.push(atlas.regions[region].at);
+      points.push(across.via);
       regionsOf.push(region);
     }
     points.push(place);

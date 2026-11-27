@@ -11,7 +11,7 @@
 //                    tired, works, mode, army, order, state, dry }]
 //     armies      [{ id, owner, name, general }]: formations a commander keeps together
 //     orders      [{ id, owner, by, issued, kind, units, army, to, via, passed, path, slots, arrows,
-//                    bearing, regions, line, target, pace, trespass, stand, state, reason, closed }]
+//                    bearing, lanes, regions, line, target, pace, trespass, stand, state, reason, closed }]
 //     lines       { regionId: 0..1 }: how far its holder's supply line is laid
 //                 through a region, for every region where it is not laid in full
 //     clock       the day the engine has reached in all, counted from its first
@@ -214,6 +214,21 @@ export const slotsOf = (value, units) => {
   }
   return count > 0 ? out : null;
 };
+// How far across the way each formation of an order goes, in kilometres to the right of it ({ unitId: km }: the
+// engine's, tasks.js abreast), for the formations named and no others. null where none of them has one.
+const LANE_KM_MOST = 1000;
+export const lanesOf = (value, units) => {
+  if (!isRecord(value)) return null;
+  const out = {};
+  let count = 0;
+  for (const unit of list(units)) {
+    const km = Number(value[unit]);
+    if (!Object.prototype.hasOwnProperty.call(value, unit) || !Number.isFinite(km)) continue;
+    out[unit] = round(numberIn(km, -LANE_KM_MOST, LANE_KM_MOST, 0), 100);
+    count += 1;
+  }
+  return count > 0 ? out : null;
+};
 // Each formation's own arrow in an advance drawn on the map ({ unitId: [[lng, lat]...] }: the war room's Advance,
 // advance.js), for the formations named and no others: from where it stood, by each place it turns at, to its end.
 // Two points or more, each no place twice running. null where none of them has one.
@@ -326,6 +341,7 @@ export const orderRecord = (value) => {
   // (Along an arrow of its own, the places it turns at: those between where it stood and its end.)
   const passed = via ? passedOf(value.passed, units, via.length) : arrows ? passedOf(value.passed, units, (unit) => (arrows[unit]?.length ?? 2) - 2) : null;
   const bearing = Number(value.bearing);
+  const lanes = lanesOf(value.lanes, units);
   const regions = [...new Set(list(value.regions).map((region) => clean(region)).filter(Boolean))].slice(0, ORDER_REGIONS_MOST);
   const state = ORDER_STATES.includes(value.state) ? value.state : "standing";
   return {
@@ -350,6 +366,8 @@ export const orderRecord = (value) => {
     ...(arrows ? { arrows } : {}),
     // The way its formations face as they go (degrees from north): the engine's, kept so that a line keeps its order.
     ...(Number.isFinite(bearing) ? { bearing: round(((bearing % 360) + 360) % 360, 10) } : {}),
+    // How far across that way each goes, where they go abreast: the engine's, kept so that nobody changes lanes.
+    ...(lanes ? { lanes } : {}),
     regions,
     line: clean(value.line, 64),
     target: clean(value.target),
