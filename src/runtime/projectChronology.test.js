@@ -190,7 +190,9 @@ test("supplemental and front event lists are stably ordered before the accepted 
  const lateApply=apply.indexOf("const projectsRun = await runProjectsEngine(");
  assert.ok(sort>0 && sort<ids && ids<finalSort && finalSort<prepared && prepared<impact && impact<lateApply);
  assert.match(apply.slice(prepared,impact),/\["jump", "auto"\]\.includes\(result.mode\)/);
- assert.match(apply.slice(impact,impact+200),/projectTurn,/);
+ const impactEnd=apply.indexOf("\n  });",impact);
+ assert.ok(impactEnd>impact && impactEnd<lateApply);
+ assert.match(apply.slice(impact,impactEnd),/^    projectTurn,$/m);
  assert.match(apply.slice(lateApply,lateApply+600),/projectTurn,/);
  assert.equal((source.match(/projectTurn\?\.finish\(/g)??[]).length,1);
  assert.match(source,/projectTurn\?\.finish\(world,\{events:fiscalEvents\}\)/);
