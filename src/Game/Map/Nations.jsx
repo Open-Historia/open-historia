@@ -40,7 +40,8 @@ import { publishGroupIndex, publishPolityIndex } from "../../runtime/placeSearch
 import { toCountryName } from "../../runtime/ownerNames.js";
 import { summarizePolityLabelDiagnostics } from "./vnext/polityLabels.js";
 import { translateLabel } from "../../runtime/translator.js";
-import { MAP_SETTING_KEYS, reduceMotionEnabled, useMapSetting, useMapSettingValue, usePolityLabelMaxZoom } from "../../runtime/mapSettings.js";
+import { MAP_SETTING_KEYS, useMapSetting, useMapSettingValue, usePolityLabelMaxZoom } from "../../runtime/mapSettings.js";
+import { motionReduced } from "../../runtime/motion.js";
 import { getFrontShownOwners, shownOwnerIds, subscribeFrontShownOwners, withShownOwners, withoutShownTransitions } from "./frontOwnership.js";
 import {
   CUSTOM_FILL_SOURCE,
@@ -2676,9 +2677,9 @@ const WorldMap = ({ isGlobe = false }) => {
       return;
     }
 
-    // The in-game Reduce motion switch or the system's reduced-motion setting:
-    // the new owner's colour lands at once, without the sweep.
-    if (reduceMotionEnabled()) {
+    // Reduce motion's Ground changing hands (runtime/motion.js): the new
+    // owner's colour lands at once, without the sweep.
+    if (motionReduced("ground")) {
       if (ownershipPresentation.finishTransition(queued) === "publish") publishOwnershipPresentation(queued);
       setOwnershipTransitionQueueEpoch((epoch) => epoch + 1);
       return;

@@ -62,7 +62,7 @@ import { fanPlaces, fannedTroops, setDrawnPlaces } from "./forcesFan.js";
 import { useMarchReplay } from "./useMarchReplay.js";
 import { groundDayOf, onPlaying, runKeyOf } from "./forcesPlay.js";
 import { claimsAsOf, pocketsDue } from "./forcesReveal.js";
-import { reduceMotionEnabled } from "../../runtime/mapSettings.js";
+import { motionReduced } from "../../runtime/motion.js";
 import { tellForcesView, useForcesView } from "./forcesView.js";
 import { useEveryTroopShown } from "./troopDetail.js";
 import { useWarRoom } from "./warRoomStore.js";
@@ -302,7 +302,7 @@ const ForcesLayers = () => {
     if (pockets.length === 0) return undefined;
     for (const pocket of pockets) SHOWN_FILLS.add(pocket.key);
     // (With Reduce motion on, the game's switch or the system's, nothing closes in: the ground is drawn as it now is.)
-    if (reduceMotionEnabled()) return undefined;
+    if (motionReduced("ground")) return undefined;
     // Who holds each place now, as the engine has it: the border comes in from the side that took the pocket.
     const { atlas } = seen;
     const now = createGround(atlas, { holder: (index) => seen.groupOf(atlas.regions[index].id) || seen.landOf(atlas.regions[index].id) }, { claims: held ?? {}, bases: laidOver });

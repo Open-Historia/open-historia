@@ -13,7 +13,7 @@
 
 import { useEffect, useMemo, useRef } from "react";
 import { useMap } from "react-map-gl/maplibre";
-import { reduceMotionEnabled } from "../../runtime/mapSettings.js";
+import { motionReduced } from "../../runtime/motion.js";
 import { buildLocalPlaceEntries, getWorldPlaceIndex } from "../../runtime/placeSearch.js";
 import { normalizeStrikes } from "../../runtime/strikes.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
@@ -123,7 +123,7 @@ const StrikeLayers = () => {
   // Plays strikes: each is laid out between its two places and set going.
   const play = (list, { always = false } = {}) => {
     if (!map || list.length === 0) return [];
-    if (!always && (reduceMotionEnabled() || (typeof document !== "undefined" && document.hidden))) {
+    if (!always && (motionReduced("effects") || (typeof document !== "undefined" && document.hidden))) {
       for (const strike of list) playedRef.current.set(strike.id, performance.now());
       return [];
     }

@@ -83,7 +83,7 @@ const ensureStyles = () => {
   .rostra-scroll { scrollbar-width: thin; scrollbar-color: ${EDGE} transparent; }
   .rostra-action:hover { color: ${ACCENT}; }
   .rostra-composer::placeholder { color: ${INK_FAINT}; }
-  @media (prefers-reduced-motion: reduce) { .rostra-post { animation: none; } }
+  html[data-oh-still-interface] .rostra-post { animation: none; }
   `;
   document.head.appendChild(style);
 };

@@ -15,7 +15,8 @@ import {
   drawCelestialStars,
   releaseCelestialStars,
 } from "./globeCelestialCanvas.js";
-import { MAP_SETTING_KEYS, useMotionSetting } from "../../runtime/mapSettings.js";
+import { MAP_SETTING_KEYS } from "../../runtime/mapSettings.js";
+import { useMotionSetting } from "../../runtime/motion.js";
 import { isConstrainedDevice } from "../../runtime/deviceProfile.js";
 import { useWarRoom } from "./warRoomStore.js";
 
@@ -71,7 +72,7 @@ let sunWorldPosition = subsolarPoint();
 
 const GlobeEffects = ({ active }) => {
   const { current: map } = useMap();
-  // Off by the player's switch, or by the system's reduced-motion setting. And
+  // Off by the player's switch, or by Reduce motion's Map camera. And
   // while the war room is open: there the map is being read and drawn on, and a
   // planet that turns by itself under a route half drawn is in the way.
   const warRoomOpen = useWarRoom((state) => state.open);

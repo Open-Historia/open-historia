@@ -180,6 +180,7 @@ const NoticePages = ({ updates = [], onClose }) => {
       aria-label={page.banner.title}
       aria-modal="true"
       className="oh-upd-anim"
+      data-oh-motion="notices"
       data-oh-no-motion={still ? "" : undefined}
       role="dialog"
       style={{

@@ -447,7 +447,5 @@
 .ohr-root[data-still], .ohr-root[data-still] * { animation: none !important; transition: none !important; }
 .ohr-root[data-still] [data-ohr-reveal] { opacity: 1; transform: none; }
 .ohr-root[data-still] .ohr-star, .ohr-root[data-still] .ohr-greeting { opacity: 0.8; }
-@media (prefers-reduced-motion: reduce) {
-  .ohr-root, .ohr-root * { animation: none !important; transition: none !important; }
-  .ohr-root [data-ohr-reveal] { opacity: 1; transform: none; }
-}
+html[data-oh-still-notices] .ohr-root, html[data-oh-still-notices] .ohr-root * { animation: none !important; transition: none !important; }
+html[data-oh-still-notices] .ohr-root [data-ohr-reveal] { opacity: 1; transform: none; }

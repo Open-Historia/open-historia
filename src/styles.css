@@ -545,14 +545,16 @@ button:active:not(:disabled) {
   width: 1px;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-  }
+/* Reduce motion's Interface animations (runtime/motion.js keeps the attribute on
+   <html>, the system's reduced-motion setting among what sets it). What belongs
+   to another category is marked data-oh-motion and left to that category: the
+   vault door and the update notices hold still by their own switch. */
+html[data-oh-still-interface] *:not([data-oh-motion], [data-oh-motion] *),
+html[data-oh-still-interface] *:not([data-oh-motion], [data-oh-motion] *)::before,
+html[data-oh-still-interface] *:not([data-oh-motion], [data-oh-motion] *)::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
 }
 
 /* The game menu grows out of the menu button and shrinks back into it. The

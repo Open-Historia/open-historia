@@ -16,6 +16,7 @@ import {
 import { buildLabel } from "./runtime/buildLabel.js";
 import { countVisit } from "./runtime/visitCount.js";
 import { startMusic } from "./runtime/ambientMusic.js";
+import { installMotionAttributes } from "./runtime/motion.js";
 // Registers the Logging file's settings snapshot (every setting's current value).
 import "./runtime/settingsLog.js";
 import App from "./App.jsx";
@@ -86,6 +87,10 @@ setDebugLogContext({
     language: typeof navigator !== "undefined" ? navigator.language : "",
 });
 logDebugEvent("app", "Open Historia started.");
+
+// Reduce motion's categories as attributes on <html> (runtime/motion.js), set
+// before the Android app's boot screen and the first render, which read them.
+installMotionAttributes();
 
 // Counts the visit, and under which application (runtime/visitCount.js). Nothing
 // waits for it, and a development run counts nothing. The Android app loads no

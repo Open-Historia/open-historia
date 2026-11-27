@@ -80,5 +80,5 @@ test("Composer retains send/key/disabled mechanics but uses a conventional acces
   assert.match(styles, /\.oh-advisor-composer-input:focus/);
   assert.match(styles, /\.oh-advisor-send:disabled/);
   assert.match(styles, /@media \(max-width: 450px\)/);
-  assert.match(styles, /@media \(prefers-reduced-motion: reduce\)/);
+  assert.match(styles, /html\[data-oh-still-interface\] \.oh-advisor-send/);
 });
