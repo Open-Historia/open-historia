@@ -19492,5 +19492,13 @@
   "Review legacy election text": "Eski se?im metnini incele",
   "Election kind is unspecified": "Se?im t?r? belirtilmemi?",
   "Preview enrichment": "Zenginle?tirmeyi ?nizle",
-  "Are you ABSOLUTELY SURE? This cannot be undone. There is no Ctrl+Z in geopolitics.": "KES?NL?KLE EM?N M?S?N? Bu i?lem geri al?namaz. Jeopolitikte Ctrl+Z yoktur."
+  "Are you ABSOLUTELY SURE? This cannot be undone. There is no Ctrl+Z in geopolitics.": "KES?NL?KLE EM?N M?S?N? Bu i?lem geri al?namaz. Jeopolitikte Ctrl+Z yoktur.",
+  "Pinned benchmark model changed before request": "Sabitlenen kıyaslama modeli istekten önce değişti",
+  "Receiving output": "Çıktı alınıyor",
+  "Validating political data": "Siyasi veriler doğrulanıyor",
+  "Pinned benchmark model is no longer configured. Select a model for a new review.": "Sabitlenen kıyaslama modeli artık yapılandırılmamış. Yeni inceleme için bir model seçin.",
+  "Use configured fallbacks": "Yapılandırılmış yedekleri kullan",
+  "Benchmark run": "Kıyaslama çalıştırması",
+  "Retrying": "Yeniden deneniyor",
+  "Last data": "Son veri"
 }

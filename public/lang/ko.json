@@ -19492,5 +19492,13 @@
   "Review legacy election text": "?? ?? ??? ??",
   "Election kind is unspecified": "?? ??? ???? ??",
   "Preview enrichment": "?? ?? ??",
-  "Are you ABSOLUTELY SURE? This cannot be undone. There is no Ctrl+Z in geopolitics.": "?? ?????? ? ??? ??? ? ????. ????? Ctrl+Z? ????."
+  "Are you ABSOLUTELY SURE? This cannot be undone. There is no Ctrl+Z in geopolitics.": "?? ?????? ? ??? ??? ? ????. ????? Ctrl+Z? ????.",
+  "Pinned benchmark model changed before request": "요청 전에 고정된 벤치마크 모델이 변경되었습니다",
+  "Receiving output": "출력 수신 중",
+  "Validating political data": "정치 데이터 검증 중",
+  "Pinned benchmark model is no longer configured. Select a model for a new review.": "고정된 벤치마크 모델이 더 이상 설정되어 있지 않습니다. 새 검토에 사용할 모델을 선택하세요.",
+  "Use configured fallbacks": "설정된 대체 모델 사용",
+  "Benchmark run": "벤치마크 실행",
+  "Retrying": "재시도 중",
+  "Last data": "마지막 데이터"
 }

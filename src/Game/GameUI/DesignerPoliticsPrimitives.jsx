@@ -6,10 +6,10 @@ import {buildPolityIdentityIndex} from "../../runtime/polityIdentity.js";
 import {resolvePolityFlag} from "../../runtime/polityFlags.js";
 import {bundledFlagUrl} from "../../runtime/countryFlags.js";
 
-export function usePoliticsDomain(onDomainState,busy,dirty,active=true){
+export function usePoliticsDomain(onDomainState,busy,dirty,active=true,operation=""){
   useLayoutEffect(()=>{
-    if(active)onDomainState?.({busy:Boolean(busy),dirty:Boolean(dirty)});
-  },[onDomainState,busy,dirty,active]);
+    if(active)onDomainState?.({busy:Boolean(busy),dirty:Boolean(dirty),...(operation?{operation}:{})});
+  },[onDomainState,busy,dirty,active,operation]);
   useLayoutEffect(()=>()=>{if(active)onDomainState?.({busy:false,dirty:false});},[onDomainState,active]);
 }
 

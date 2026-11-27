@@ -1546,7 +1546,7 @@ export const buildPoliticalWorldGenerationPrompt = ({
     + `- government.headOfState and government.headOfGovernment MUST name the FORMAL current officeholders on ${scenarioDate}, not merely the supreme leader, paramount party leader, de facto strongman, military patron, or other politically dominant figure. If a different person is the supreme/de facto political leader, put that person in top-level leader when relevant while keeping the formal officeholders correct.\n`
     + `- DECISION AUTHORITY: top-level leader and top-level traits describe the operative primary political decision-maker, not automatically the ceremonial head of state. In parliamentary republics and constitutional monarchies this is normally the head of government; in presidential systems it is normally the president; in semi-presidential systems identify the actually dominant/shared executive; in party-states, juntas, absolute monarchies and personalist systems use the supreme operative leader. Apply this structural rule even when enriching a legacy actor whose leader field merely duplicates a ceremonial head of state. Never use country-name hardcodes.\n`
     + `- QUANTITATIVE ROUND-ZERO LANDSCAPE: when quantitative_landscape is requested, provide approximate integer starting percentages so the campaign has a numeric political baseline. These are estimates, NOT claimed polling measurements. Native code marks them generated-estimate and repairs bad totals/missing values without retrying.\n`
-    + `- For electoral representation, put supportEstimate (0-100 integer) on each represented party. Other/unlisted support is allowed ONLY as a genuinely diffuse residual: never use a synthetic party named Other/Independents to satisfy roster coverage. For generated competitive electoral rosters, named meaningful parties should together explain at least ${POLITICAL_GENERATED_ELECTORAL_NAMED_COVERAGE_MIN}% of estimated support; if they do not, materialize additional real significant forces instead of hiding them in Other. Do not use false decimal precision.\n`
+    + `- For electoral representation, put supportEstimate (0-100 integer) on each represented party. Estimate current support independently of seats won at the last election; never calculate polling from legislative allocations. Include materially relevant non-party power blocs where supported by canon, including in electoral systems. Other/unlisted support is allowed ONLY as a genuinely diffuse residual: never use a synthetic party named Other/Independents to satisfy roster coverage. For generated competitive electoral rosters, named meaningful parties should together explain at least ${POLITICAL_GENERATED_ELECTORAL_NAMED_COVERAGE_MIN}% of estimated support; if they do not, materialize additional real significant forces instead of hiding them in Other. Do not use false decimal precision.\n`
     + `- For party_state representation, provide influenceEstimate (0-100 integer) for each represented party. This is political influence/control, NOT voter support. If both parties and powerBlocs exist, estimate both collections.\n`
     + `- For every existing or generated powerBloc, provide influenceEstimate (0-100 integer), including blocs coexisting with electoral parties or representation=none. Each bloc strength is independent; totals may exceed 100. Preserve representation and existing canon. Never invent electoral polling for non-electoral systems.\n`
     + `- If quantitative_landscape is the ONLY requested need, keep the response tiny: return only the existing stable entity ids (names optional for existing ids) plus supportEstimate/influenceEstimate. Do not rewrite officeholders, ideology, party identity, or other already-canonical state.\n`
@@ -3179,6 +3179,7 @@ const validateBatchResponse = (payload, items, context) => {
   const requestedByKey = new Map(items.map((item) => [item.polityKey, item]));
   const seen = new Set();
   const valid = [];
+  const partial = [];
   const errorsByPolity = {};
   const warnings = [];
   const diagnostics = [];
@@ -3323,6 +3324,24 @@ const validateBatchResponse = (payload, items, context) => {
     if (errors.length) {
       errorsByPolity[polityKey] = errors;
       diagnostic.errors = [...errors];
+      // Only a fully native-valid mutation may be retained. Completeness is
+      // separate from structural validity; do not stage malformed proposals.
+      if (context.retainIncomplete === true && validation.ok && validation.appliedPaths?.length) {
+        const remaining = assessPoliticalGenerationNeeds(validation.actor, item.depth, {
+          behaviorallyCompleteStandard: context.behaviorallyCompleteStandard === true,
+          requireRepresentationCoverage: context.requireRepresentationCoverage === true,
+          reviewLegislativeCoverage: context.reviewLegislativeCoverage === true,
+        });
+        // A legislative allocation gap is a correctable omission, not an
+        // invalid political identity. Do not retain an unknown system or an
+        // inadequate primary representation roster (those need atomic repair).
+        const roster = assessPoliticalRepresentationCoverage(validation.actor, { requireGeneratedCoverage: context.requireRepresentationCoverage === true });
+        if (!remaining.includes(POLITICAL_GENERATION_NEEDS.POLITICAL_SYSTEM) && roster.complete) {
+          diagnostic.status = "partial";
+          partial.push({ item, proposal: envelope, validation });
+          warnings.push(...(validation.warnings || []));
+        }
+      }
       diagnostics.push(diagnostic);
       continue;
     }
@@ -3357,7 +3376,7 @@ const validateBatchResponse = (payload, items, context) => {
     }
   }
 
-  return { valid, errorsByPolity, warnings, diagnostics };
+  return { valid, partial, errorsByPolity, warnings, diagnostics };
 };
 
 
@@ -3590,6 +3609,7 @@ export const generatePoliticalWorldProposalsCore = async ({
   behaviorallyCompleteStandard = false,
   requireRepresentationCoverage = false,
   reviewLegislativeCoverage = false,
+  retainIncomplete = false,
   // v2 may deliberately perform one provider call per resumable work item.
   // Carry native validation feedback and field-level political-system locks
   // across those external attempts so a retry is actually corrective instead
@@ -3636,6 +3656,7 @@ export const generatePoliticalWorldProposalsCore = async ({
   const fastNativeFallbackPolities = new Set();
   let fastModelCalls = 0;
   const retainedPoliticalSystemLocks = {};
+  const retainedPartial = [];
 
   for (const [batchIndex, initialItems] of regularBatches.entries()) {
     let unresolved = [...initialItems];
@@ -3676,7 +3697,11 @@ export const generatePoliticalWorldProposalsCore = async ({
       });
       const payload = parseResponseObject(response);
       if (!payload) {
-        previousErrors = Object.fromEntries(unresolved.map((item) => [item.polityKey, ["AI response did not contain parseable structured output"]]));
+        const rawText = typeof response === "string" ? response : String(response?.rawText ?? "");
+        const failure = !rawText.trim() && !response?.toolInput
+          ? (response?.reasoningText ? "AI returned reasoning without an answer" : "AI returned an empty structured answer")
+          : "AI response did not contain parseable structured output";
+        previousErrors = Object.fromEntries(unresolved.map((item) => [item.polityKey, [failure]]));
         diagnostics.push({
           batchIndex,
           attempt: attempts,
@@ -3698,7 +3723,9 @@ export const generatePoliticalWorldProposalsCore = async ({
         behaviorallyCompleteStandard,
         requireRepresentationCoverage,
         reviewLegislativeCoverage,
+        retainIncomplete: retainIncomplete === true && attemptsLimit === 1 && !verifyHistoricalIdentity,
       });
+      retainedPartial.push(...checked.partial);
       warnings.push(...checked.warnings);
       diagnostics.push({
         batchIndex,
@@ -4007,6 +4034,7 @@ export const generatePoliticalWorldProposalsCore = async ({
     generatedAt: runTimestamp,
     plan,
     proposals: finalAccepted,
+    ...(retainIncomplete === true ? { partialProposals: retainedPartial } : {}),
     failures: finalFailures,
     warnings,
     batches: batchResults,

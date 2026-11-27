@@ -254,6 +254,7 @@ const runPoliticalWorldV2 = async ({
   callModel,
   signal = null,
   onProgress = null,
+  onPhase = null,
 } = {}) => {
   const id = clean(scenarioId);
   const scenarioDate = clean(inputs?.scenarioDate);
@@ -359,6 +360,7 @@ const runPoliticalWorldV2 = async ({
     signal,
     reconcileDeterministic: reconcileDeterministicV2State,
     onCheckpoint: persistAndReport,
+    onPhase,
   });
 
   checkpoint = reconcileDeterministicV2State(checkpoint, inputs);

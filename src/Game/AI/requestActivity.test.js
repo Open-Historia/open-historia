@@ -218,3 +218,15 @@ test("a request handed to the player's Agent reads as waiting for the Agent, and
   assert.equal(shown.stillWorking, false, "it waits on the player, not on a slow model");
   assert.match(describeRequestActivity(shown), /waiting for the player's Agent/);
 });
+
+test("task-scoped activity excludes unrelated requests and tracks time since actual data",()=>{
+ let now=100;
+ const a=createRequestActivity({now:()=>now});
+ const p=a.open({label:"PW",taskKey:"politicalWorldGeneration"});
+ a.open({label:"Unrelated",taskKey:"other"});
+ const scope={taskKeys:["politicalWorldGeneration"]};
+ assert.equal(a.current(scope).lastDataMs,null);
+ now=200;p.received({reasoningChars:2});
+ now=350;assert.equal(a.current(scope).lastDataMs,150);
+ p.close();assert.equal(a.current(scope),null);
+});

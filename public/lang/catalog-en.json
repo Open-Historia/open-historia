@@ -21422,5 +21422,13 @@
   "Review legacy election text",
   "Election kind is unspecified",
   "Preview enrichment",
-  "Are you ABSOLUTELY SURE? This cannot be undone. There is no Ctrl+Z in geopolitics."
+  "Are you ABSOLUTELY SURE? This cannot be undone. There is no Ctrl+Z in geopolitics.",
+  "Pinned benchmark model changed before request",
+  "Receiving output",
+  "Validating political data",
+  "Pinned benchmark model is no longer configured. Select a model for a new review.",
+  "Use configured fallbacks",
+  "Benchmark run",
+  "Retrying",
+  "Last data"
 ]

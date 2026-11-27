@@ -19492,5 +19492,13 @@
   "Review legacy election text": "????????",
   "Election kind is unspecified": "???????",
   "Preview enrichment": "??????",
-  "Are you ABSOLUTELY SURE? This cannot be undone. There is no Ctrl+Z in geopolitics.": "?????????????????????? Ctrl+Z?"
+  "Are you ABSOLUTELY SURE? This cannot be undone. There is no Ctrl+Z in geopolitics.": "?????????????????????? Ctrl+Z?",
+  "Pinned benchmark model changed before request": "固定的基准测试模型在请求前已更改",
+  "Receiving output": "正在接收输出",
+  "Validating political data": "正在验证政治数据",
+  "Pinned benchmark model is no longer configured. Select a model for a new review.": "固定的基准测试模型已不再配置。请选择模型进行新的审查。",
+  "Use configured fallbacks": "使用已配置的备用模型",
+  "Benchmark run": "基准测试轮次",
+  "Retrying": "正在重试",
+  "Last data": "最近数据"
 }

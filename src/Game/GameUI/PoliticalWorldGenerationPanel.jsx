@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {PoliticsMeter,usePoliticsDomain} from "./DesignerPoliticsPrimitives.jsx";
+import { AGENT_PROVIDER, resolveTaskFallbackEntries } from "../AI/providerConfig.js";
+import PoliticalGenerationActivity from "./PoliticalGenerationActivity.jsx";
 import {hasPendingScenarioDiplomacy} from "../../runtime/scenarioDiplomacyReview.js";
 import { reviewPoliticalAuthoring, MODERN_DAY_REVIEW_SAMPLE } from "../../runtime/politicalAuthoringReview.js";
 import {uiString} from "../../runtime/translator.js";
@@ -443,7 +445,7 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange,des
   const [allowRosterExpansion, setAllowRosterExpansion] = useState(false);
   const [busy, setBusy] = useState(false);
   const [applying, setApplying] = useState(false);
-  usePoliticsDomain(onDomainState,busy||applying,false,designer&&active);
+  usePoliticsDomain(onDomainState,busy||applying,false,designer&&active,busy&&!applying?"generating":"");
   const [error, setError] = useState("");
   const [progress, setProgress] = useState("");
   const [progressInfo, setProgressInfo] = useState(null);
@@ -458,6 +460,10 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange,des
   const [staleV2Checkpoint, setStaleV2Checkpoint] = useState(null);
   const [v2CallBudget, setV2CallBudget] = useState(20);
   const [actorReviewBudget, setActorReviewBudget] = useState(8);
+  const benchmarkModels = resolveTaskFallbackEntries("politicalWorldGeneration").entries.filter(entry=>entry.provider!==AGENT_PROVIDER&&entry.model);
+  const [benchmarkModelId,setBenchmarkModelId]=useState(()=>{const route=resolveTaskFallbackEntries("politicalWorldGeneration");return benchmarkModels.find(entry=>entry.id===route.preferredEntryId)?.id||benchmarkModels[0]?.id||"";});
+  const [benchmarkRun,setBenchmarkRun]=useState(1);
+  const [livePhase,setLivePhase]=useState("preparing");
   const [actorReview, setActorReview] = useState(null);
   const [actorReviewProgress, setActorReviewProgress] = useState(null);
   const [scenarioTags, setScenarioTags] = useState(null);
@@ -653,16 +659,18 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange,des
 
   const runActorReview = async (targets, fresh = false) => {
     if (generationBlocked || busy || applying || dateMismatch) return;
-    setBusy(true); setError(""); setActorReviewProgress(null); setActorReview(null);
+    setBusy(true); setError(""); setActorReviewProgress(null); setActorReview(null); setProgress(""); setProgressInfo(null); setRunKind("actor-review"); setLivePhase("preparing"); generationStartedAtRef.current=Date.now();
     const controller = new AbortController(); abortRef.current = controller;
     try {
       const freshDetails = await loadScenarioDetails(details.scenario.id);
       assertFreshGenerationCanon(freshDetails);
       const tags = await downloadScenarioJsonAsset(details.scenario.id, "tags");
       const { preparePoliticalActorReview, runPoliticalActorReview } = await import("../AI/politicalWorldV2/actorReview.js");
-      const prepared = preparePoliticalActorReview({ details:freshDetails, targets, fresh, countryTags:tags, allowEntityExpansion:allowRosterExpansion });
+      const modelPin=targets.length>1&&benchmarkModelId?benchmarkModels.find(entry=>entry.id===benchmarkModelId):null;
+      if(targets.length>1&&benchmarkModelId&&!modelPin)throw new Error("Pinned benchmark model is no longer configured. Select a model for a new review.");
+      const prepared = preparePoliticalActorReview({ details:freshDetails, targets, fresh, countryTags:tags, allowEntityExpansion:allowRosterExpansion, modelPin, benchmarkRun });
       if (prepared.inputs.scenarioDate !== scenarioDate) throw new Error("Scenario date changed. Reload before generating.");
-      setActorReview(await runPoliticalActorReview({ prepared, maxModelCalls:actorReviewBudget, signal:controller.signal, onProgress:(checkpoint,persistence)=>setActorReviewProgress({calls:checkpoint.modelCalls, task:checkpoint.currentTask?.type, durable:persistence?.durable}) }));
+      setActorReview(await runPoliticalActorReview({ prepared, maxModelCalls:actorReviewBudget, signal:controller.signal, onPhase:setLivePhase, onProgress:(checkpoint,persistence)=>setActorReviewProgress({calls:checkpoint.modelCalls, budget:checkpoint.totalModelCallCeiling, task:checkpoint.currentTask, durable:persistence?.durable, counts:checkpoint.quality?.counts, metrics:checkpoint.modelCallMetrics, attempts:checkpoint.attempts}) }));
     } catch (e) { setError(e?.message || String(e)); }
     finally { abortRef.current=null; setBusy(false); }
   };
@@ -700,6 +708,7 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange,des
 
     setBusy(true);
     setRunKind("political-world-v2");
+    setLivePhase("preparing");
     setError("");
     setLastApplied(null);
     setPipelineResult(null);
@@ -741,6 +750,7 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange,des
         allowEntityExpansion: allowRosterExpansion,
         retryDeferred,
         signal: controller.signal,
+        onPhase:setLivePhase,
         onProgress: ({ checkpoint, summary, quality, runningJob, persistence }) => {
           setV2Persistence(persistence || null);
           setV2Checkpoint(checkpoint);
@@ -1631,7 +1641,7 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange,des
         </div>
         {modeGuidance}{repairGuidance}{expansionField}
       </details>);
-  const reviewContent=(<>{dateMismatch && (
+  const reviewContent=(<>{busy&&["actor-review","political-world-v2"].includes(runKind)&&<PoliticalGenerationActivity startedAt={generationStartedAtRef.current} phase={livePhase} progress={runKind==="actor-review"?actorReviewProgress:{calls:v2Checkpoint?.modelCalls,task:v2Checkpoint?.currentTask,counts:v2Checkpoint?.quality?.counts,metrics:v2Checkpoint?.modelCallMetrics,attempts:v2Checkpoint?.attempts}} budget={runKind==="actor-review"?(actorReviewProgress?.budget||actorReviewBudget):v2Checkpoint?.totalModelCallCeiling||v2CallBudget}/>}{dateMismatch && (
         <div style={{ background: "rgba(245,158,11,0.11)", border: "1px solid rgba(245,158,11,0.28)", borderRadius: 12, color: "#fde68a", fontSize: "0.75rem", marginTop: "0.7rem", padding: "0.65rem" }}>
           Save the Scenario Editor first: the visible date ({unsavedDate}) differs from the saved date ({scenarioDate}). Political World generation always uses saved scenario data.
         </div>
@@ -1703,23 +1713,24 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange,des
         <summary>Political actor review and benchmark</summary>
         <p>Full-depth review only. The saved scenario and campaign are not changed by generation. Uses the configured AI provider and saved history authority.</p>
         <label>Maximum AI calls <input type="number" min="1" max="32" value={actorReviewBudget} disabled={busy||applying} onChange={event=>setActorReviewBudget(Math.max(1,Math.min(32,Math.trunc(Number(event.target.value)||1))))} style={{...selectStyle,width:"5rem"}}/></label>
+        <div style={{display:"flex",gap:"0.6rem",flexWrap:"wrap",marginTop:"0.5rem"}}><label>Model <select style={selectStyle} disabled={busy||applying} value={benchmarkModelId} onChange={event=>setBenchmarkModelId(event.target.value)}><option value="">Use configured fallbacks</option>{benchmarkModels.map(entry=><option key={entry.id} value={entry.id} data-no-translate>{entry.label}</option>)}</select></label><label>Benchmark run <input type="number" min="1" max="9999" style={{...selectStyle,width:"5rem"}} value={benchmarkRun} disabled={busy||applying} onChange={event=>setBenchmarkRun(Math.max(1,Math.min(9999,Math.trunc(Number(event.target.value)||1))))}/></label></div>
         {MODERN_DAY_REVIEW_SAMPLE.every(key=>inputs?.polities?.some(row=>row.polityKey===key))&&<div style={{display:"flex",gap:"0.4rem",flexWrap:"wrap",marginTop:"0.5rem"}}>
           <button type="button" style={buttonStyle} disabled={busy||applying||generationBlocked} onClick={()=>runActorReview(MODERN_DAY_REVIEW_SAMPLE,true)}>Benchmark fresh 8 actors</button>
           <button type="button" style={buttonStyle} disabled={busy||applying||generationBlocked} onClick={()=>runActorReview(MODERN_DAY_REVIEW_SAMPLE)}>Benchmark enrich 8 actors</button>
         </div>}
-        {actorReviewProgress&&<p data-no-translate>{actorReviewProgress.calls}/{actorReviewBudget} ? {actorReviewProgress.task||"?"} {actorReviewProgress.durable===false?" ? storage unavailable":""}</p>}
+        {actorReviewProgress?.durable===false&&<p>This device did not save the latest Political World progress. Reloading now would lose the work done since the last save.</p>}
         {busy&&actorReviewProgress&&<button type="button" style={buttonStyle} onClick={()=>abortRef.current?.abort()}>Pause</button>}
         {actorReview&&<div>
-          <p data-no-translate>{actorReview.report.ready.length}/{actorReview.report.actors.length} ? {actorReview.report.modelCalls} ? {actorReview.report.pauseReason}</p>
+          <p data-no-translate>{uiString("Ready")}: {actorReview.report.ready.length}/{actorReview.report.actors.length} | {uiString("AI calls")}: {actorReview.report.modelCalls} | {actorReview.report.pauseReason}</p>
           <button type="button" style={buttonStyle} onClick={()=>downloadJsonFile("political-actor-review.json",actorReview.report)}>Export</button>
           {!actorReview.report.fresh&&actorReview.report.actors.length===1&&actorReview.report.ready.length===1&&actorReview.report.actors[0].changed&&<button type="button" style={buttonStyle} disabled={busy||applying||generationBlocked||Boolean(v2Checkpoint||staleV2Checkpoint)} onClick={applyActorReview}>Apply reviewed enrichment</button>}
-          {actorReview.report.actors.map(row=><details key={row.polityKey}><summary data-no-translate>{row.polityKey} ? {row.beforeReview.needs.length} ? {row.afterReview.needs.length} ? {row.ready?"ready":"unresolved"}</summary><pre data-no-translate style={{whiteSpace:"pre-wrap",maxHeight:"20rem",overflow:"auto"}}>{JSON.stringify(row.after,null,2)}</pre></details>)}
+          {actorReview.report.actors.map(row=><details key={row.polityKey}><summary data-no-translate>{row.polityKey} | {row.beforeReview.needs.length} &rarr; {row.afterReview.needs.length} | {row.ready?uiString("Ready"):uiString("Pending")}</summary><pre data-no-translate style={{whiteSpace:"pre-wrap",maxHeight:"20rem",overflow:"auto"}}>{JSON.stringify(row.after,null,2)}</pre></details>)}
         </div>}
       </details>
       {authorReview.length>0 && !busy && <details style={{border:"1px solid var(--oh-grey-border)",borderRadius:12,marginTop:"0.7rem",padding:"0.65rem",fontSize:"0.72rem"}}>
         <summary>{uiString("Saved political profiles to review ({{count}})",{count:authorReview.length})}</summary>
         <p>These are gaps in saved profiles, not proof of historical errors. Apply or export staged work before changing scenario canon.</p>
-        {authorReview.map(row=><details key={row.key} style={{padding:"0.35rem 0",borderTop:"1px solid var(--oh-grey-border)"}}><summary><span data-no-translate>{row.key}</span> ? {uiString("{{count}} generation needs",{count:row.needs.length})}</summary>
+        {authorReview.map(row=><details key={row.key} style={{padding:"0.35rem 0",borderTop:"1px solid var(--oh-grey-border)"}}><summary><span data-no-translate>{row.key}</span> | {uiString("{{count}} generation needs",{count:row.needs.length})}</summary>
           {["unaccounted","overallocated"].includes(row.legislative.status)&&<p>{row.legislative.status==="overallocated"?uiString("{{recorded}}/{{capacity}} recorded seats exceed chamber capacity.",row.legislative):uiString("{{recorded}}/{{capacity}} seats recorded; {{unaccounted}} unaccounted.",row.legislative)}</p>}
           {row.representation.reason==="insufficient-generated-electoral-coverage"&&<p>{uiString("Named reliable support: {{percent}}%",{percent:row.representation.reliableNamedCoverage})}</p>}
           {row.electionReview&&<p>{row.electionReview==="legacy-unresolved"?uiString("Review legacy election text"):uiString("Election kind is unspecified")}</p>}
@@ -1929,7 +1940,7 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange,des
           </section>
           <section className="oh-generation-card oh-generation-review">
             <header><h2>Generation review</h2></header>
-            {!busy&&!v2Checkpoint&&!result&&!pipelineResult&&<div className="oh-generation-empty">
+            {!busy&&!v2Checkpoint&&!result&&!pipelineResult&&!actorReview&&<div className="oh-generation-empty">
               <svg width="48" height="48" viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><rect x="11" y="6" width="26" height="36" rx="4"/><path d="M17 15h14M17 22h14M17 29h7"/><path d="m27 33 3 3 6-7"/></svg>
               <p>No staged generation result. Choose a generation mode and AI request limit, then generate Political World when the scenario is ready.</p>
             </div>}

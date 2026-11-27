@@ -109,7 +109,8 @@ test("PWV2 party coverage is a political-actor Canonical Gate invariant without 
   assert.match(executor, /requireRepresentationCoverage: true/);
   assert.match(executor, /allowEntityExpansion === true \|\| !authoredActors\?\.\[polity\]/);
   assert.match(executor, /allowEntityExpansionByPolity\?\.\[polityKey\] === true/);
-  assert.match(executor, /applyPoliticalGenerationToWorld\(stagedWorld, result\.generation, scenarioDate, \{[\s\S]{0,180}allowEntityExpansionByPolity/);
+  assert.match(executor, /const generation = \{ \.\.\.result\.generation, proposals: \[\.\.\.array\(result\.generation\?\.proposals\), \.\.\.array\(result\.generation\?\.partialProposals\)\] \};/);
+  assert.match(executor, /applyPoliticalGenerationToWorld\(stagedWorld, generation, scenarioDate, \{[\s\S]{0,180}allowEntityExpansionByPolity/);
   assert.match(executor, /generatePoliticalGoverningAlignmentRepair/);
   assert.doesNotMatch(executor, /missingCoalitionEntities/);
 });

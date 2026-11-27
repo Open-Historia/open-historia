@@ -1,6 +1,7 @@
 /*! Open Historia Continuum — Political World v2 real domain job executor */
 
 import { callAI } from "../main.jsx";
+import { structuredAnswerKind } from "../transportDiagnostics.js";
 import { toolResponsePayload } from "../toolResponsePayload.js";
 import { generatePoliticalWorldProposals } from "../politicalWorldGenerator.js";
 import { generatePoliticalGoverningAlignmentRepair } from "../politicalGoverningAlignmentRepair.js";
@@ -62,7 +63,8 @@ const boundedCallModel = (baseCallModel, consumeModelCall, maxCalls = 1, recordC
     let outcome = "error", replyChars;
     try {
       const answer = await baseCallModel(system, history, { ...options, __metricsSink: sink });
-      outcome = "answered";
+      sink.answerKind ||= structuredAnswerKind(answer);
+      outcome = sink.answerKind === "empty" || sink.answerKind === "reasoning-only" ? "empty" : "answered";
       try { replyChars = typeof answer === "string" ? answer.length : String(answer?.rawText || (answer?.toolInput ? JSON.stringify(answer.toolInput) : "")).length; } catch { /* optional */ }
       return answer;
     } catch (error) {
@@ -270,6 +272,7 @@ export const createPoliticalWorldV2Executor = ({
         behaviorallyCompleteStandard: true,
         requireRepresentationCoverage: true,
         reviewLegislativeCoverage: allowEntityExpansion === true,
+        retainIncomplete: true,
         retryErrorsByPolity: checkpoint?.retryContext?.politicalActor || {},
         politicalSystemLocksByPolity: checkpoint?.retryContext?.politicalSystemLocks || {},
         callModel: trackedCallModel,
@@ -510,7 +513,8 @@ export const createPoliticalWorldV2Executor = ({
     }
 
     if (job.type === "political-actor") {
-      const applied = applyPoliticalGenerationToWorld(stagedWorld, result.generation, scenarioDate, {
+      const generation = { ...result.generation, proposals: [...array(result.generation?.proposals), ...array(result.generation?.partialProposals)] };
+      const applied = applyPoliticalGenerationToWorld(stagedWorld, generation, scenarioDate, {
         allowEntityExpansion,
         allowEntityExpansionByPolity,
       });

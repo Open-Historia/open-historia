@@ -470,6 +470,8 @@ export const unreachableServerMessage = (server, reason) => {
 
 export const unreachableServerError = (server, reason) => {
     const error = new Error(unreachableServerMessage(server, reason));
+    // Keep the upstream transport code separately from the fallback policy.
+    error.transportCode = reason;
     error.providerFailure = couldNotBeReached();
     return error;
 };

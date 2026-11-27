@@ -19492,5 +19492,13 @@
   "Review legacy election text": "Oude verkiezingstekst beoordelen",
   "Election kind is unspecified": "Verkiezingstype niet gespecificeerd",
   "Preview enrichment": "Voorbeeld van verrijking",
-  "Are you ABSOLUTELY SURE? This cannot be undone. There is no Ctrl+Z in geopolitics.": "Weet je het ABSOLUUT ZEKER? Dit kan niet ongedaan worden gemaakt. In de geopolitiek bestaat geen Ctrl+Z."
+  "Are you ABSOLUTELY SURE? This cannot be undone. There is no Ctrl+Z in geopolitics.": "Weet je het ABSOLUUT ZEKER? Dit kan niet ongedaan worden gemaakt. In de geopolitiek bestaat geen Ctrl+Z.",
+  "Pinned benchmark model changed before request": "Vastgezet benchmarkmodel gewijzigd vóór aanvraag",
+  "Receiving output": "Uitvoer ontvangen",
+  "Validating political data": "Politieke gegevens valideren",
+  "Pinned benchmark model is no longer configured. Select a model for a new review.": "Het vastgezette benchmarkmodel is niet meer geconfigureerd. Selecteer een model voor een nieuwe beoordeling.",
+  "Use configured fallbacks": "Geconfigureerde alternatieven gebruiken",
+  "Benchmark run": "Benchmarkrun",
+  "Retrying": "Opnieuw proberen",
+  "Last data": "Laatste gegevens"
 }

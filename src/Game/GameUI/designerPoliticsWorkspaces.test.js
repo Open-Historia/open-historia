@@ -33,7 +33,7 @@ test("Generation stays visible and mounted but cannot operate on unresolved or u
   assert.match(designer,/active=\{page\.key==="politics"&&politicsTab==="generation"\} blockedByUnsavedContext=\{pendingHistoryContext\.length>0\}/);
   assert.doesNotMatch(designer,/hidden=\{pendingHistoryContext\.length>0\|\|hasPendingScenarioDiplomacy/);
   const generation=source("./PoliticalWorldGenerationPanel.jsx");
-  assert.match(generation,/usePoliticsDomain\(onDomainState,busy\|\|applying,false,designer&&active\)/);
+  assert.match(generation,/usePoliticsDomain\(onDomainState,busy\|\|applying,false,designer&&active,busy&&!applying\?"generating":""\)/);
   assert.match(generation,/loadPoliticalWorldV2Checkpoint/);
   assert.match(generation,/checkpointMatchesInput/);
   assert.match(generation,/applyReady/);
@@ -42,7 +42,7 @@ test("Generation stays visible and mounted but cannot operate on unresolved or u
   assert.match(generation,/pendingDiplomacy = designer && hasPendingScenarioDiplomacy/);
   assert.match(generation,/if \(!visibleCheckpoint && checkpoint && !unsavedContext && !pendingDiplomacy\)/);
   assert.match(generation,/data-generation-prerequisite="true"/);
-  for(const handler of ["generatePoliticalWorld","applyPoliticalWorld","applyCompleteV2Work","generate","repairGoverningAlignment","recheckHistory","applySelected"]){
+  for(const handler of ["generatePoliticalWorld","applyPoliticalWorld","applyCompleteV2Work","generate","repairGoverningAlignment","recheckHistory","applySelected","runActorReview"]){
     assert.match(generation,new RegExp("const "+handler+" = async [^\n]+\n\\s*if \\(generationBlocked|const "+handler+" = async [^\n]+\n[^\n]+\n\\s*if \\(generationBlocked"),handler);
   }
 });

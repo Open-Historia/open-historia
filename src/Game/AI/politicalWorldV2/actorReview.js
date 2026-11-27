@@ -1,16 +1,17 @@
 /*! Detached actor review. Uses the real V2 executor and acceptance gates; never writes scenario canon. */
 import { buildScenarioPoliticalGenerationInputs } from "../../../runtime/politicalWorldGenerationReview.js";
-import { reviewPoliticalAuthoring, samePoliticalAuthoringValue, MODERN_DAY_REVIEW_SAMPLE } from "../../../runtime/politicalAuthoringReview.js";
+import { reviewPoliticalAuthoring, reviewPoliticalActorQuality, samePoliticalAuthoringValue, MODERN_DAY_REVIEW_SAMPLE } from "../../../runtime/politicalAuthoringReview.js";
 import { buildPoliticalWorldInputFingerprint, createPoliticalWorldV2Checkpoint } from "./checkpoint.js";
 import { temporalVerificationRequiredFor } from "./pipeline.js";
 import { activePoliticalWorldV2Polities, acceptedPoliticalWorldV2ActorTargets } from "./simpleWorklist.js";
 import { runSimplePoliticalWorldV2 } from "./simpleRunner.js";
+import { callAI } from "../main.jsx";
 import { loadPoliticalWorldV2Checkpoint, savePoliticalWorldV2Checkpoint } from "./storage.js";
 
 export { MODERN_DAY_REVIEW_SAMPLE };
 const options = { mode: "uniform", uniformDepth: "full" };
 const fingerprint = (details, inputs) => buildPoliticalWorldInputFingerprint({ scenarioId: details?.scenario?.id, scenarioDate: inputs.scenarioDate, world: inputs.world, roundZeroContext: inputs.roundZeroContext });
-export const preparePoliticalActorReview = ({ details, targets, fresh = false, countryTags = null, allowEntityExpansion = false } = {}) => {
+export const preparePoliticalActorReview = ({ details, targets, fresh = false, countryTags = null, allowEntityExpansion = false, modelPin = null, benchmarkRun = 1 } = {}) => {
   const keys = [...new Set(targets || [])].sort();
   const source = buildScenarioPoliticalGenerationInputs(details, { ...options, countryTags });
   const active = new Set(activePoliticalWorldV2Polities(source));
@@ -23,23 +24,28 @@ export const preparePoliticalActorReview = ({ details, targets, fresh = false, c
   inputs.polities = inputs.polities.filter(entry => keys.includes(entry.polityKey));
   const baseline = Object.fromEntries(keys.map(key => [key, source.politicalActors.byPolity[key] || null]));
   const expansion = fresh || allowEntityExpansion === true;
-  const reviewId = "actor-review:" + encodeURIComponent(details.scenario.id) + ":" + sourceFingerprint + ":" + tagsFingerprint + ":" + (fresh ? "fresh" : "enrich") + ":" + (expansion ? "expand" : "closed") + ":" + keys.map(encodeURIComponent).join("|");
-  return { inputs, keys, baseline, sourceFingerprint, reviewId, fresh, expansion, sourceId: details.scenario.id };
+  const pin = modelPin ? {id:String(modelPin.id||""),provider:String(modelPin.provider||""),model:String(modelPin.model||"")} : null;
+  if (pin && (!pin.id || !pin.provider || !pin.model)) throw new Error("Select a configured benchmark model.");
+  if (!Number.isInteger(benchmarkRun) || benchmarkRun < 1 || benchmarkRun > 9999) throw new Error("Invalid benchmark run number");
+  // New experimental runs never consume or replace the earlier live evidence.
+  const namespace = keys.length>1 || pin ? ":g8:"+benchmarkRun+":"+encodeURIComponent(JSON.stringify(pin)) : "";
+  const reviewId = "actor-review:" + encodeURIComponent(details.scenario.id) + ":" + sourceFingerprint + ":" + tagsFingerprint + ":" + (fresh ? "fresh" : "enrich") + ":" + (expansion ? "expand" : "closed") + ":" + keys.map(encodeURIComponent).join("|") + namespace;
+  return { inputs, keys, baseline, sourceFingerprint, reviewId, fresh, expansion, modelPin:pin, benchmarkRun, sourceId: details.scenario.id };
 };
 
 const readyKeys = (checkpoint, prepared) => acceptedPoliticalWorldV2ActorTargets({ checkpoint, inputs: prepared.inputs, targets: prepared.keys }).filter(key =>
   ["political-actor", "governing-alignment", ...(checkpoint.historicalVerificationRequired ? ["historical-verification"] : [])].every(stage => checkpoint.coverage?.[stage]?.includes(key)));
 export const summarizePoliticalActorReview = (checkpoint, prepared) => {
   const ready = readyKeys(checkpoint, prepared);
-  return { kind: "political-actor-review-report-v1", sourceId: prepared.sourceId, sourceFingerprint: prepared.sourceFingerprint, scenarioDate: prepared.inputs.scenarioDate, historyAuthority: prepared.inputs.historyAuthority, historicalVerificationRequired: checkpoint.historicalVerificationRequired, fresh: prepared.fresh, allowEntityExpansion: prepared.expansion, ready, modelCalls: checkpoint.modelCalls, totalModelCallCeiling: checkpoint.totalModelCallCeiling, callMetrics: checkpoint.modelCallMetrics, attempts: checkpoint.attempts, retryContext: checkpoint.retryContext, pauseReason: checkpoint.pauseReason, warnings: checkpoint.warnings, lastError: checkpoint.lastError,
+  return { kind: "political-actor-review-report-v1", sourceId: prepared.sourceId, sourceFingerprint: prepared.sourceFingerprint, scenarioDate: prepared.inputs.scenarioDate, historyAuthority: prepared.inputs.historyAuthority, historicalVerificationRequired: checkpoint.historicalVerificationRequired, fresh: prepared.fresh, allowEntityExpansion: prepared.expansion, modelPin: prepared.modelPin, benchmarkRun:prepared.benchmarkRun, ready, modelCalls: checkpoint.modelCalls, totalModelCallCeiling: checkpoint.totalModelCallCeiling, callMetrics: checkpoint.modelCallMetrics, attempts: checkpoint.attempts, retryContext: checkpoint.retryContext, pauseReason: checkpoint.pauseReason, warnings: checkpoint.warnings, lastError: checkpoint.lastError,
     actors: prepared.keys.map(key => {
       const before = prepared.baseline[key];
       const after = checkpoint.stagedWorld?.politicalActors?.byPolity?.[key] || null;
-      return { polityKey:key, ready:ready.includes(key), before, after, beforeReview:reviewPoliticalAuthoring(before || {}), afterReview:reviewPoliticalAuthoring(after || {}), changed:!samePoliticalAuthoringValue(before,after) };
+      return { polityKey:key, ready:ready.includes(key), before, after, beforeReview:reviewPoliticalAuthoring(before || {}), afterReview:reviewPoliticalAuthoring(after || {}), beforeQuality:reviewPoliticalActorQuality(before), afterQuality:reviewPoliticalActorQuality(after), changed:!samePoliticalAuthoringValue(before,after) };
     }) };
 };
 const running = new Set();
-export const runPoliticalActorReview = async ({ prepared, maxModelCalls, callModel, signal, onProgress } = {}) => {
+export const runPoliticalActorReview = async ({ prepared, maxModelCalls, callModel, signal, onProgress, onPhase } = {}) => {
   const cap = Number(maxModelCalls);
   if (!Number.isInteger(cap) || cap < 1 || cap > 32) throw new Error("Actor review requires a call budget from 1 to 32.");
   const id = prepared.reviewId;
@@ -57,7 +63,8 @@ export const runPoliticalActorReview = async ({ prepared, maxModelCalls, callMod
       // A repeated explicit review can raise, never silently exceed, the selected total cap.
       checkpoint.totalModelCallCeiling = Math.max(checkpoint.modelCalls, cap);
     }
-    const result = await runSimplePoliticalWorldV2({ checkpoint, inputs:prepared.inputs, maxModelCalls:Math.max(0,cap-checkpoint.modelCalls), allowEntityExpansion:prepared.expansion, callModel, signal,
+    const invoke = prepared.modelPin ? (system,history,opts)=>(callModel||callAI)(system,history,{...opts,__pinnedModel:prepared.modelPin}) : callModel;
+    const result = await runSimplePoliticalWorldV2({ checkpoint, inputs:prepared.inputs, maxModelCalls:Math.max(0,cap-checkpoint.modelCalls), allowEntityExpansion:prepared.expansion, callModel:invoke, signal, onPhase,
       onCheckpoint:async current => { const saved = await savePoliticalWorldV2Checkpoint(current); onProgress?.(current, saved.persistence); return saved.persistence; }
     });
     return { prepared, checkpoint:result, report:summarizePoliticalActorReview(result,prepared) };

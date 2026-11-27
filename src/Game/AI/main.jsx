@@ -39,6 +39,7 @@ import { createKoboldCppMemory, endpointOriginOf, isKoboldCppModelName, saysKobo
 import { MIN_CACHEABLE_PREFIX_CHARS, renderTemplateCached, splitSystemPromptForCache } from "./promptLayout.js";
 import { looksLikeModelFilePath, resolveServedModelId } from "./modelIds.js";
 import { RELAY_CUT_OFF_MESSAGE, isRelayRefusal, isRelayUnreachable, relayUnreachableReason, withRelayCutoffHint } from "./relayResponse.js";
+import { observeProviderTransport, describeTransportFailure, normalizeTransportEvent, structuredAnswerKind, resolvePinnedModelEntries } from "./transportDiagnostics.js";
 import { attachLookupRound, attachCallMetrics, attachRequestOutcome, attachAttemptOutcome, finishAiRecord, isTelemetryEnabled, startAiRecord } from "./telemetry.js";
 import { JSON_URLS, loadRegionCatalog, readJson } from "../../runtime/assets.js";
 import { describePlayerGroupForPrompt, normalizeGroups } from "../../runtime/groups.js";
@@ -652,7 +653,9 @@ const relayFetch = async (url, { method = "POST", headers = {}, payload, signal 
     });
     if (isRelayRefusal(response)) relayOnlyOrigins.delete(endpointOrigin(url));
     if (isRelayUnreachable(response)) {
-        throw unreachableServerError(endpointOrigin(url), (await relayUnreachableReason(response)) || String(response.status));
+        const error = unreachableServerError(endpointOrigin(url), (await relayUnreachableReason(response)) || String(response.status));
+        error.transportStatus = response.status;
+        throw error;
     }
     return withRelayCutoffHint(response, signal);
 };
@@ -670,25 +673,26 @@ const directFetch = (url, { method = "POST", headers = {}, payload, signal } = {
 // trigger the relay fallback.
 async function providerFetch(url, options = {}) {
     const origin = endpointOrigin(url);
+    const send = (route, request) => observeProviderTransport(route, request, options.onTransport, {streamRequested: options.payload?.stream === true});
 
     if (PAGE_IS_LOCAL && relayOnlyOrigins.has(origin)) {
-        return relayOnlyOrigins.remember(origin, await relayFetch(url, options));
+        return relayOnlyOrigins.remember(origin, await send("relay", () => relayFetch(url, options)));
     }
     // In the app, a backend on the player's own network goes native first: stock
     // Ollama and LM Studio send no CORS headers, so the direct attempt is doomed
     // and would only cost the request. Anything else proves it first.
     if (NATIVE_HTTP && (relayOnlyOrigins.has(origin) || isLocalEndpoint(url))) {
-        return relayOnlyOrigins.remember(origin, await nativeHttpFetch(url, options));
+        return relayOnlyOrigins.remember(origin, await send("native", () => nativeHttpFetch(url, options)));
     }
     try {
-        return await directFetch(url, options);
+        return await send("direct", () => directFetch(url, options));
     } catch (error) {
         const aborted = options.signal?.aborted || error?.name === "AbortError";
         if (PAGE_IS_LOCAL && !aborted && error instanceof TypeError) {
-            return relayOnlyOrigins.remember(origin, await relayFetch(url, options));
+            return relayOnlyOrigins.remember(origin, await send("relay", () => relayFetch(url, options)));
         }
         if (NATIVE_HTTP && !aborted && error instanceof TypeError) {
-            return relayOnlyOrigins.remember(origin, await nativeHttpFetch(url, options));
+            return relayOnlyOrigins.remember(origin, await send("native", () => nativeHttpFetch(url, options)));
         }
         // Hosted page, local backend, and the browser rejected the reply: this is
         // almost always the backend not allowing this origin, and "Failed to fetch"
@@ -1388,6 +1392,7 @@ async function callOpenAIStyleChatCompletions({
     onUsage,
     allowJsonSchemaFallback = false,
     configuredStructuredMode = "auto",
+    onTransport,
     observerKey = "",
     maxTokens,
     tokenLimitField = "max_tokens",
@@ -1495,6 +1500,7 @@ async function callOpenAIStyleChatCompletions({
         const response = await providerFetch(`${normalizeEndpoint(endpoint)}/chat/completions`, {
             headers,
             signal,
+            onTransport,
             payload: {
                 model,
                 ...(streamThisRequest ? { stream: true } : {}),
@@ -2945,7 +2951,7 @@ export async function callAI(systemPrompt, history, opts = {}) {
     // interactive event): together they decide whether an Agent entry answers
     // the call (providerConfig.js entryServesCall).
     const {
-        languageMode = "ui", logLabel = "", __debug: debugMeta = null, __debugSink: debugSink = null, __metricsSink: metricsSink = null, lookups = null,
+        languageMode = "ui", logLabel = "", __debug: debugMeta = null, __debugSink: debugSink = null, __metricsSink: metricsSink = null, __pinnedModel: pinnedModel = null, lookups = null,
         requestKind = PLAYER_REQUEST, onRequest: observeRequest = null, spender = "", agentKind = "",
         groupDebug = null,
         ...providerOpts
@@ -2998,7 +3004,8 @@ export async function callAI(systemPrompt, history, opts = {}) {
         return carried;
     }
 
-    const { entries, preferredEntryId } = resolveTaskFallbackEntries(providerOpts.taskKey);
+    const routing = resolveTaskFallbackEntries(providerOpts.taskKey);
+    const { entries, preferredEntryId } = pinnedModel ? resolvePinnedModelEntries(routing.entries, pinnedModel) : routing;
     // Named for where the call STARTS; the answer names who actually answered.
     const firstChoice = entries.find((entry) => entry.id === preferredEntryId) ?? entries[0];
     const provider = firstChoice?.provider ?? "(none)";
@@ -3086,7 +3093,14 @@ export async function callAI(systemPrompt, history, opts = {}) {
     // The output limit the attempt in hand was given (entryOutputLimit): the
     // last attempt is the one that answered.
     let attemptLimit = { tokens: 0, source: "" };
-    let answeredProvider = "", answeredModel = "";
+    let answeredProvider = "", answeredModel = "", answerKind = "";
+    const transportEvents = [];
+    const noteTransport = event => {
+        const safe = normalizeTransportEvent({ ...event, provider: answeredProvider, model: answeredModel });
+        if (!safe) return;
+        if (transportEvents.length < 48) transportEvents.push(safe);
+        if (safe.stage === "error" || safe.stage === "body-error") logDebugEvent("ai", `${label}: transport failure details`, safe, { problem: true });
+    };
     // The reply handed back came off a stream that ended without saying it had
     // (keepProseClosedEarly). Set by the request whose reply is returned: each
     // request starts it afresh.
@@ -3181,7 +3195,7 @@ export async function callAI(systemPrompt, history, opts = {}) {
                     // Open from here until this round's answer is in or has
                     // failed: one request, or several when the provider path
                     // asks again (it says so with onSend).
-                    const live = showsActivity ? requestActivity.open({ label: `${label} → ${entry.label}` }) : null;
+                    const live = showsActivity ? requestActivity.open({ label: `${label} - ${entry.label}`, taskKey: providerOpts.taskKey }) : null;
                     endedUnmarked = false;
                     return dispatchToProvider(entry.provider, systemPrompt, roundHistory, {
                         ...providerOpts,
@@ -3192,6 +3206,7 @@ export async function callAI(systemPrompt, history, opts = {}) {
                         rateLimitPolicy: getRateLimitPolicy(),
                         koboldCpp,
                         onActivity: timer.note,
+                        onTransport: noteTransport,
                         onSend: live?.sent,
                         onReceived: live?.received,
                         onAgentWait: live?.agentWaiting,
@@ -3208,10 +3223,15 @@ export async function callAI(systemPrompt, history, opts = {}) {
                             usage = sumUsage(usage, reported);
                         },
                         // The model the provider actually resolved (overrides, discovery).
-                        onModel: (model) => { if (record) record.model = String(model ?? ""); },
+                        onModel: (model) => { answeredModel = String(model ?? ""); if (record) record.model = answeredModel; if (pinnedModel && answeredModel !== pinnedModel.model) throw new Error("Pinned benchmark model changed before request"); },
                     }).catch((error) => {
                         rememberContextWindow(entry, error);
-                        throw asUnreachable(error, providerOpts.signal);
+                        const classified = asUnreachable(error, providerOpts.signal);
+                        if (isUnreachableError(classified) && !classified?.transportReported) {
+                            const lastRoute = transportEvents.findLast(event => event.provider === entry.provider && event.model === answeredModel && event.stage === "headers")?.route;
+                            noteTransport({ stage: classified.connectionClosed ? "body-error" : "error", route: classified.connectionClosed ? lastRoute : undefined, ...describeTransportFailure(classified) });
+                        }
+                        throw classified;
                     }).finally(() => live?.close());
                 }, {
                     label,
@@ -3226,11 +3246,17 @@ export async function callAI(systemPrompt, history, opts = {}) {
                     },
                 });
             },
-            onMark: ({ entry, failure, state }) => logFallbackMark(label, entry, failure, state),
+            onMark: ({ entry, failure, state }) => {
+                logFallbackMark(label, entry, failure, state);
+                const safe = normalizeTransportEvent({stage:"fallback", provider:entry.provider, model:entry.model, failureKind:failure.kind, failureReason:failure.reason === "could not be reached" ? "unreachable" : "", retryAt:state?.skipUntil ?? state?.spentUntil});
+                if (safe && transportEvents.length < 48) transportEvents.push(safe);
+            },
             onSwitch: announceFallbackSwitch,
             formatTime: formatResetTime,
         });
-        logDebugEvent("ai-call", `${label}: ${answeredBy.label} [${answeredBy.provider}] answered in ${elapsedSeconds(startedAt)}.`, {
+        answerKind = structuredAnswerKind(result);
+        logDebugEvent("ai-call", `${label}: ${answeredBy.label} [${answeredBy.provider}] ${["empty","reasoning-only"].includes(answerKind) ? "returned no usable answer" : "answered"} in ${elapsedSeconds(startedAt)}.`, {
+            answerKind,
             replyChars: typeof result === "string" ? result.length : String(result?.rawText ?? "").length,
             viaToolCall: Boolean(result?.toolInput),
             ...(lookupRounds ? { lookupRounds, lookupCalls } : {}),
@@ -3294,7 +3320,7 @@ export async function callAI(systemPrompt, history, opts = {}) {
                 ...(usage || {}), provider: answeredProvider, model: answeredModel,
                 estimatedRequestTokens: requestTokens, outputLimitTokens: attemptLimit.tokens || undefined,
                 outputLimitSource: attemptLimit.source, firstByteMs: timer.firstByteMs ?? undefined,
-                providerResponses, stoppedAtOutputLimit: answerCutAtLimit, streamEndedUnmarked: endedUnmarked,
+                providerResponses, stoppedAtOutputLimit: answerCutAtLimit, streamEndedUnmarked: endedUnmarked, answerKind, transportEvents,
             });
         } catch { /* Optional diagnostics must never change the answer. */ } finally {
             requestScope.finish();

@@ -96,9 +96,10 @@ const storeActorGenerationEntries = (checkpoint, result) => {
   checkpoint.generationEntriesByPolity = checkpoint.generationEntriesByPolity && typeof checkpoint.generationEntriesByPolity === "object"
     ? checkpoint.generationEntriesByPolity
     : {};
-  for (const entry of array(result?.generation?.proposals)) {
+  const rejected = new Set(array(result?.stagingRejectedPolities));
+  for (const entry of [...array(result?.generation?.proposals), ...array(result?.generation?.partialProposals)]) {
     const polity = clean(entry?.item?.polityKey || entry?.proposal?.polityKey);
-    if (polity) checkpoint.generationEntriesByPolity[polity] = clone(entry);
+    if (polity && !rejected.has(polity)) checkpoint.generationEntriesByPolity[polity] = clone(entry);
   }
 };
 
@@ -255,6 +256,7 @@ export const runSimplePoliticalWorldV2 = async ({
   reconcileDeterministic = null,
   evaluateQuality = evaluatePoliticalWorldV2Quality,
   onCheckpoint = null,
+  onPhase = null,
   // Test seam: the executor that turns a task into a result.
   createExecutor = createPoliticalWorldV2Executor,
 } = {}) => {
@@ -299,7 +301,7 @@ export const runSimplePoliticalWorldV2 = async ({
     }
     if (current.actorReviewOnly === true && !deriveNextPoliticalWorldV2Task({ checkpoint: current, inputs })) {
       current.status = "paused";
-      current.pauseReason = "actor-review-finished";
+      current.pauseReason = summarizePoliticalWorldV2Worklist({ checkpoint: current, inputs })?.deferred?.length ? "bounded-unresolved" : "actor-review-finished";
       current.currentTask = null;
       await persist();
       return current;
@@ -393,10 +395,14 @@ export const runSimplePoliticalWorldV2 = async ({
       // applyJobResult writes staging rejections (stagingRejectedPolities,
       // stagingErrorsByPolity) onto the result it is given; accounting must read
       // that same object or the rejections never reach the retry feedback.
+      const tell = phase => { try { onPhase?.(phase); } catch { /* optional UI */ } };
+      tell("request");
       const result = clone(await executor.executeJob(task, clone(current), { consumeModelCall, recordCallMetrics }));
+      tell("validation");
       const applied = await executor.applyJobResult({ checkpoint: clone(current), job: task, result });
       current = applySimpleAccounting(current, task, result, applied?.stagedWorld ?? current.stagedWorld, inputs);
       current.currentTask = null;
+      tell("checkpoint");
       await persist();
     } catch (error) {
       if (error?.name === "AbortError" || signal?.aborted) {

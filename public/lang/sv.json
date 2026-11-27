@@ -19492,5 +19492,13 @@
   "Review legacy election text": "Granska ?ldre valtext",
   "Election kind is unspecified": "Valtyp ?r inte angiven",
   "Preview enrichment": "F?rhandsvisa komplettering",
-  "Are you ABSOLUTELY SURE? This cannot be undone. There is no Ctrl+Z in geopolitics.": "?r du HELT S?KER? Detta g?r inte att ?ngra. Det finns inget Ctrl+Z i geopolitiken."
+  "Are you ABSOLUTELY SURE? This cannot be undone. There is no Ctrl+Z in geopolitics.": "?r du HELT S?KER? Detta g?r inte att ?ngra. Det finns inget Ctrl+Z i geopolitiken.",
+  "Pinned benchmark model changed before request": "Fast benchmarkmodell ändrades före begäran",
+  "Receiving output": "Tar emot resultat",
+  "Validating political data": "Validerar politiska data",
+  "Pinned benchmark model is no longer configured. Select a model for a new review.": "Den fasta benchmarkmodellen är inte längre konfigurerad. Välj en modell för en ny granskning.",
+  "Use configured fallbacks": "Använd konfigurerade alternativ",
+  "Benchmark run": "Benchmarkkörning",
+  "Retrying": "Försöker igen",
+  "Last data": "Senaste data"
 }

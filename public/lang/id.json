@@ -19492,5 +19492,13 @@
   "Review legacy election text": "Tinjau teks pemilu lama",
   "Election kind is unspecified": "Jenis pemilu belum ditentukan",
   "Preview enrichment": "Pratinjau pengayaan",
-  "Are you ABSOLUTELY SURE? This cannot be undone. There is no Ctrl+Z in geopolitics.": "Apakah Anda BENAR-BENAR YAKIN? Ini tidak dapat dibatalkan. Tidak ada Ctrl+Z dalam geopolitik."
+  "Are you ABSOLUTELY SURE? This cannot be undone. There is no Ctrl+Z in geopolitics.": "Apakah Anda BENAR-BENAR YAKIN? Ini tidak dapat dibatalkan. Tidak ada Ctrl+Z dalam geopolitik.",
+  "Pinned benchmark model changed before request": "Model tolok ukur yang ditetapkan berubah sebelum permintaan",
+  "Receiving output": "Menerima keluaran",
+  "Validating political data": "Memvalidasi data politik",
+  "Pinned benchmark model is no longer configured. Select a model for a new review.": "Model tolok ukur yang ditetapkan tidak lagi dikonfigurasi. Pilih model untuk peninjauan baru.",
+  "Use configured fallbacks": "Gunakan cadangan yang dikonfigurasi",
+  "Benchmark run": "Putaran tolok ukur",
+  "Retrying": "Mencoba ulang",
+  "Last data": "Data terakhir"
 }

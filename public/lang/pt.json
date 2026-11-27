@@ -19492,5 +19492,13 @@
   "Review legacy election text": "Rever texto eleitoral antigo",
   "Election kind is unspecified": "Tipo de elei??o n?o especificado",
   "Preview enrichment": "Pr?-visualizar enriquecimento",
-  "Are you ABSOLUTELY SURE? This cannot be undone. There is no Ctrl+Z in geopolitics.": "Tens ABSOLUTA CERTEZA? Esta a??o n?o pode ser desfeita. Na geopol?tica n?o existe Ctrl+Z."
+  "Are you ABSOLUTELY SURE? This cannot be undone. There is no Ctrl+Z in geopolitics.": "Tens ABSOLUTA CERTEZA? Esta a??o n?o pode ser desfeita. Na geopol?tica n?o existe Ctrl+Z.",
+  "Pinned benchmark model changed before request": "O modelo de referência fixado mudou antes da solicitação",
+  "Receiving output": "Recebendo resultados",
+  "Validating political data": "Validando dados políticos",
+  "Pinned benchmark model is no longer configured. Select a model for a new review.": "O modelo de referência fixado não está mais configurado. Selecione um modelo para uma nova revisão.",
+  "Use configured fallbacks": "Usar alternativas configuradas",
+  "Benchmark run": "Execução do teste",
+  "Retrying": "Tentando novamente",
+  "Last data": "Últimos dados"
 }

@@ -19492,5 +19492,13 @@
   "Review legacy election text": "R? so?t v?n b?n b?u c? c?",
   "Election kind is unspecified": "Ch?a x?c ??nh lo?i b?u c?",
   "Preview enrichment": "Xem tr??c b? sung",
-  "Are you ABSOLUTELY SURE? This cannot be undone. There is no Ctrl+Z in geopolitics.": "B?n c? HO?N TO?N CH?C CH?N kh?ng? Kh?ng th? ho?n t?c thao t?c n?y. Trong ??a ch?nh tr? kh?ng c? Ctrl+Z."
+  "Are you ABSOLUTELY SURE? This cannot be undone. There is no Ctrl+Z in geopolitics.": "B?n c? HO?N TO?N CH?C CH?N kh?ng? Kh?ng th? ho?n t?c thao t?c n?y. Trong ??a ch?nh tr? kh?ng c? Ctrl+Z.",
+  "Pinned benchmark model changed before request": "Mô hình kiểm thử đã ghim thay đổi trước yêu cầu",
+  "Receiving output": "Đang nhận kết quả",
+  "Validating political data": "Đang xác thực dữ liệu chính trị",
+  "Pinned benchmark model is no longer configured. Select a model for a new review.": "Mô hình kiểm thử đã ghim không còn được cấu hình. Chọn mô hình cho lần xem xét mới.",
+  "Use configured fallbacks": "Dùng các mô hình dự phòng đã cấu hình",
+  "Benchmark run": "Lần chạy kiểm thử",
+  "Retrying": "Đang thử lại",
+  "Last data": "Dữ liệu cuối"
 }

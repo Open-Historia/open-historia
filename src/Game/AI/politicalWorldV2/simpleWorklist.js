@@ -181,7 +181,7 @@ const firstBatch = (targets, normalSize, retrySize, checkpoint, kind) => {
 // actors; unusually large actors run alone rather than being truncated.
 export const POLITICAL_ACTOR_WORKLOAD = Object.freeze({
   inputChars: 48000, retryInputChars: 24000,
-  full: 4, rich: 6, fullRetry: 2, richRetry: 3,
+  full: 2, rich: 6, fullRetry: 1, richRetry: 3,
 });
 
 const actorWorkloadChars = (polity, checkpoint, inputs, item) => {
@@ -197,7 +197,9 @@ const actorWorkloadChars = (polity, checkpoint, inputs, item) => {
 
 const actorBatch = (targets, checkpoint, inputs, completeness) => {
   const { landscapeOnly, itemsByPolity } = completeness;
-  const sameKind = oneCallActorTargets(targets, landscapeOnly);
+  // Do not mix exhausted/repairing targets into a fresh output-heavy batch.
+  const attempt = politicalWorldV2AttemptCount(checkpoint, "political-actor", targets[0]);
+  const sameKind = oneCallActorTargets(targets, landscapeOnly).filter(key => politicalWorldV2AttemptCount(checkpoint, "political-actor", key) === attempt);
   if (!sameKind.length) return [];
   const first = sameKind[0];
   const numeric = landscapeOnly.has(first);
@@ -395,6 +397,15 @@ export const summarizePoliticalWorldV2Worklist = ({ checkpoint, inputs } = {}) =
   const sentinelCandidates = verificationList.filter((polity) => !challengeList.includes(polity));
   const sentinelRetryable = retryableTargets(sentinelCandidates, checkpoint, "temporal-sentinel");
 
+  if (checkpoint?.actorReviewOnly === true) {
+    const actorCalls = actorBatchCount(actorRetryable, checkpoint, inputs, politicalWorldV2ActorCompleteness({checkpoint,inputs}));
+    const alignmentCalls = chunkCount(alignmentRetryable.length, SIMPLE_V2_BATCH.governingAlignment);
+    const verificationCalls = verificationBatchCount(challengeRetryable,checkpoint,inputs,"historical-verification") + verificationBatchCount(sentinelRetryable,checkpoint,inputs,"temporal-sentinel");
+    const deferred = [["political-actor",actorMissing],["governing-alignment",alignmentMissing],["historical-verification",challengeList],["temporal-sentinel",sentinelCandidates]].flatMap(([kind,targets])=>exhaustedTargets(targets,checkpoint,kind).map(target=>({kind,target})));
+    const pending = actorCalls || alignmentCalls || verificationCalls;
+    const running = checkpoint.currentTask ? 1 : 0;
+    return {total:pending,pending:Math.max(0,pending-running),running,completed:0,failed:deferred.length,deferred,paused:checkpoint.status==="paused"?1:0,skipped:0,runnable:pending>0?1:0,estimatedCallsRemaining:actorCalls+alignmentCalls+verificationCalls,membership};
+  }
   let pending = 0;
   // One bounded-out actor/alignment target no longer stalls independent world
   // domains. Institution-internal dependencies remain ordered: a failed catalog

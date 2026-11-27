@@ -337,7 +337,8 @@ test("callAI carries the round's calls once its prompt is whole, the engine inst
   const main = fs.readFileSync(new URL("./main.jsx", import.meta.url), "utf8");
   const directive = main.indexOf("systemPrompt = `${systemPrompt}\\n\\n${directive}`;");
   const carried = main.indexOf("const carried = carriedCall({ systemPrompt, history, opts: providerOpts, lookups, spender, onRequest: observeRequest, debugSink });");
-  const providers = main.indexOf("const { entries, preferredEntryId } = resolveTaskFallbackEntries(providerOpts.taskKey);", directive);
+  const providers = main.indexOf("const routing = resolveTaskFallbackEntries(providerOpts.taskKey);", directive);
+  assert.match(main, /const \{ entries, preferredEntryId \} = pinnedModel \? resolvePinnedModelEntries\(routing.entries, pinnedModel\) : routing;/);
   assert.ok(directive > 0 && carried > directive && providers > carried, "after the language directive, before the Fallback list");
   assert.match(main, /export async function carryRoundRequest\(call, \{ execute = null, signal = null, onRequest = null, onActivity = null, onRound = null \} = \{\}\) \{[\s\S]*?payerCallOf\(call, \{ execute, signal, onRequest, onActivity, onRound, limits \}\);[\s\S]*?return answerOf\(result, \{ sink, carry \}\);[\s\S]*?failed\.payFailure = failureOf\(error\);/);
   const engine = fs.readFileSync(new URL("../../multiplayer/host/engineMain.js", import.meta.url), "utf8");

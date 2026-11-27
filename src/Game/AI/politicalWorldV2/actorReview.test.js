@@ -48,3 +48,48 @@ test("fresh preview removes only selected actor and cannot apply; invalid output
  const again=await runPoliticalActorReview({prepared,maxModelCalls:1,callModel:async()=>{throw Error("unexpected additional call");}});
  assert.equal(again.report.modelCalls,1);
 });
+
+test("partial native-valid enrichment is staged, then only missing context is repaired",async()=>{
+ const source=details(); source.scenario.id="review-partial-g8"; const a=source.data.world.politicalActors.byPolity.A;
+ delete a.parties[0].publicDescription; delete a.parties[0].publicPriorities;
+ const before=structuredClone(source);
+ const prepared=preparePoliticalActorReview({details:source,targets:["A"]});
+ let calls=0;
+ const reply=patch=>({toolInput:{proposals:[{polityKey:"A",confidence:"high",sourceAsOf:"",referenceDates:[],actorPatchJson:JSON.stringify(patch)}]}});
+ const first=await runPoliticalActorReview({prepared,maxModelCalls:1,callModel:async()=>{calls++;return reply({parties:[{id:"gov",name:"Government Party",publicDescription:"Constitutional reform party rooted in municipal government"}]});}});
+ assert.equal(first.report.modelCalls,1);
+ assert.deepEqual(first.report.ready,[]);
+ assert.equal(first.report.actors[0].after.parties[0].publicDescription,"Constitutional reform party rooted in municipal government");
+ assert.throws(()=>applyPoliticalActorReview({review:first,freshDetails:source,polityKey:"A"}),/single-profile enrichment/);
+ const second=await runPoliticalActorReview({prepared,maxModelCalls:3,callModel:async()=>{calls++;return reply({parties:[{id:"gov",name:"Government Party",publicDescription:"Do not overwrite",publicPriorities:["Municipal fiscal reform"],publicForeignPolicy:["Maintain existing treaty obligations"]}]});}});
+ assert.equal(calls,2);
+ assert.deepEqual(second.report.ready,["A"],JSON.stringify(second.report.retryContext));
+ assert.equal(second.report.actors[0].after.parties[0].publicDescription,"Constitutional reform party rooted in municipal government");
+ assert.deepEqual(source,before);
+});
+test("structurally invalid proposal is never staged as partial",async()=>{
+ const source=details(); source.scenario.id="review-invalid-g8"; delete source.data.world.politicalActors.byPolity.A.parties[0].publicDescription; delete source.data.world.politicalActors.byPolity.A.parties[0].politicalResponse;
+ const prepared=preparePoliticalActorReview({details:source,targets:["A"]});
+ const r=await runPoliticalActorReview({prepared,maxModelCalls:1,callModel:async()=>({toolInput:{proposals:[{polityKey:"A",confidence:"high",referenceDates:[],actorPatchJson:JSON.stringify({parties:[{id:"gov",publicDescription:"Valid prose",politicalResponse:{issues:{reform:{position:999}}}}]})}]}})});
+ assert.deepEqual(r.report.ready,[]);
+ assert.equal(r.report.actors[0].after.parties[0].publicDescription,undefined);
+});
+
+test("benchmark run and model identity isolate checkpoints, and the call receives only the pin",async()=>{
+ const source=details(); source.scenario.id="review-pin-g8";
+ const pin={id:"primary",provider:"openai-compatible",model:"glm",apiKey:"SECRET"};
+ const prepare=(modelPin,benchmarkRun)=>preparePoliticalActorReview({details:source,targets:["A","B"],fresh:true,modelPin,benchmarkRun});
+ const first=prepare(pin,1),second=prepare(pin,2),other=prepare({...pin,model:"gemma"},1);
+ assert.notEqual(first.reviewId,second.reviewId);
+ assert.notEqual(first.reviewId,other.reviewId);
+ assert.equal(prepare(pin,1).reviewId,first.reviewId);
+ assert.deepEqual(first.modelPin,{id:"primary",provider:"openai-compatible",model:"glm"});
+ const review=await runPoliticalActorReview({prepared:first,maxModelCalls:1,callModel:async(_s,_h,opts)=>{
+   assert.deepEqual(opts.__pinnedModel,first.modelPin);
+   return {toolInput:{proposals:[]}};
+ }});
+ assert.equal(review.report.modelCalls,1);
+ assert.deepEqual(review.report.modelPin,first.modelPin);
+ assert.equal(await loadPoliticalWorldV2Checkpoint(second.reviewId),null);
+ assert.equal(await loadPoliticalWorldV2Checkpoint(other.reviewId),null);
+});

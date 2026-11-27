@@ -357,10 +357,11 @@ test("PW-G4 workload packing keeps Full requests small and preserves the exact c
   const checkpoint=base([]);
   const inputs={polities,scenarioDate:"2014-03-22",relevanceByPolity:Object.fromEntries(polities.map(key=>[key,{depth:"full"}]))};
   const task=deriveNextPoliticalWorldV2Task({checkpoint,inputs});
-  assert.deepEqual(task.targets,polities.slice(0,4));
-  assert.equal(summarizePoliticalWorldV2Worklist({checkpoint,inputs}).pending,3);
+  assert.deepEqual(task.targets,polities.slice(0,2));
+  assert.equal(summarizePoliticalWorldV2Worklist({checkpoint,inputs}).pending,5);
   checkpoint.attempts["political-actor:F0"]=1;
-  assert.equal(deriveNextPoliticalWorldV2Task({checkpoint,inputs}).targets.length,2);
+  assert.deepEqual(deriveNextPoliticalWorldV2Task({checkpoint,inputs}).targets,["F0"]);
+  assert.equal(summarizePoliticalWorldV2Worklist({checkpoint,inputs}).pending,6);
   checkpoint.stagedWorld.politicalActors.byPolity.F0={polityKey:"F0",goals:["x".repeat(90000)]};
   assert.deepEqual(deriveNextPoliticalWorldV2Task({checkpoint,inputs}).targets,["F0"]);
 });

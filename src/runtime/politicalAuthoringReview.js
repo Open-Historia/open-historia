@@ -38,3 +38,21 @@ export const reviewPoliticalAuthoring = (actor, depth="full") => {
   const responseProfiles=politicalResponseProfileTargets(actor,{requireIssueCoverage:true});
   return {legislative,representation,electionReview,needs,publicContext,responseProfiles};
 };
+
+// Review evidence, not a second acceptance gate. Equal seat and support shares
+// can be legitimate; flag suspicious copying without overriding authored canon.
+export const reviewPoliticalActorQuality = actor => {
+  const parties = Array.isArray(actor?.parties) ? actor.parties : [];
+  const blocs = Array.isArray(actor?.powerBlocs) ? actor.powerBlocs : [];
+  const chamber = assessPoliticalLegislativeCoverage(actor);
+  const seatShareMirroring = actor?.politicalSystem?.representation === "electoral"
+    && chamber.status === "accounted" && parties.length >= 4
+    && parties.filter(p=>Number(p.seats)>0).length >= 3
+    && parties.every(p=>p.support?.basis==="generated-estimate"
+      && typeof p.support.percent==="number" && p.seats!=null
+      && Math.abs(p.support.percent-100*Number(p.seats)/chamber.capacity)<=0.01);
+  const rows = [...parties,...blocs];
+  const chars = value => Array.isArray(value)?value.reduce((sum,v)=>sum+chars(v),0):typeof value==="string"?value.trim().length:0;
+  return {parties:parties.length,powerBlocs:blocs.length,seatShareMirroring,
+    publicContextCharacters:rows.reduce((sum,p)=>sum+chars(p.publicDescription)+chars(p.publicPriorities)+chars(p.publicForeignPolicy),0)};
+};
