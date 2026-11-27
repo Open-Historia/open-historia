@@ -8,8 +8,6 @@
 
 import {
   getPoliticalProfile,
-  getPoliticalProfileKey,
-  normalizePoliticalActorRecord,
   normalizePoliticalActors,
   normalizePoliticalParty,
   normalizePoliticalPowerBloc,
@@ -21,6 +19,7 @@ import {
   POLITICAL_ACTOR_GENERATED_ARG_GUIDANCE,
   validatePoliticalActorOperationShape,
 } from "../../runtime/politicalActorOps.js";
+import { previewPoliticalRenames } from "../../runtime/politicalEventPreview.js";
 import { buildPoliticalDecisionContext } from "./politicalDecisionContext.js";
 import {
   politicalCompletenessRowsForEvent,
@@ -338,21 +337,6 @@ const structuralConflictKey = (packed) => {
   return "";
 };
 
-const applyRenameIdentity = (world, event) => {
-  for (const change of list(event?.impacts?.polityChanges)) {
-    const op = lower(change?.operation);
-    const from = clean(change?.code);
-    const to = clean(change?.name);
-    if (!from || !to || lower(from) === lower(to) || !["rename", "restore", "update"].includes(op)) continue;
-    const fromKey = getPoliticalProfileKey(world, from);
-    if (!fromKey) continue;
-    const actor = world?.politicalActors?.byPolity?.[fromKey];
-    if (!actor) continue;
-    delete world.politicalActors.byPolity[fromKey];
-    world.politicalActors.byPolity[to] = normalizePoliticalActorRecord({ ...actor, polityKey: to, name: to }, to);
-  }
-};
-
 const canonicalizePartyTokens = (actor, values) => {
   const out = [];
   for (const token of list(values)) {
@@ -470,13 +454,14 @@ export const applyPoliticalClaimRepairResponse = ({ candidate, world, claimConte
   // clone's claims as its source event's.
   const stagedClaimContext = claimContext;
 
-  const scratch = clone(world || {});
+  let scratch = clone(world || {});
   scratch.politicalActors = normalizePoliticalActors(scratch.politicalActors);
   let added = 0;
 
   for (let index = 0; index < stagedEvents.length; index += 1) {
     const event = stagedEvents[index];
-    applyRenameIdentity(scratch, event);
+    try { scratch = previewPoliticalRenames(scratch, event); }
+    catch (error) { return { applied: false, added: 0, error: error?.message || "Political identity re-key refused." }; }
 
     // Re-apply every already-accepted operation so references in a later event are
     // resolved against the same Political World state the real turn will have.

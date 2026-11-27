@@ -6320,7 +6320,7 @@ export const dissolvePolity = (world, code, { heir = "", heirOf = null, date = "
 export const applyEventImpactsToWorld = ({
   colors = {}, events = [], world, motion = null, round = 0, boardOnlyEventIds = [],
   regionCatalog = null, recordDatedStatEffects = false, statDefinition = null,
-  projectTurn = null,
+  projectTurn = null, requirePoliticalActorOps = false,
 }) => {
   const boardOnly = new Set(normalizeArray(boardOnlyEventIds).map(normalizeOptionalString).filter(Boolean));
   let nextColors = cloneValue(colors) ?? {};
@@ -6329,6 +6329,9 @@ export const applyEventImpactsToWorld = ({
   const statsStart = normalizeGameDate(motion?.originDate);
   const statsEnd = normalizeGameDate(motion?.statsToDate);
   const turnEvents = normalizeEvents(events);
+  if (requirePoliticalActorOps && normalizeArray(events).reduce((n, event) => n + normalizeArray(event?.impacts?.politicalActorOps).length, 0) !== turnEvents.reduce((n, event) => n + normalizeArray(event?.impacts?.politicalActorOps).length, 0)) {
+    throw new Error("Accepted political operation was lost during event normalization.");
+  }
   // Fail closed on out-of-order, undated or out-of-range events; do not assign
   // economic effects to the wrong side of a historical shock or cession.
   let statsCursor = statsStart;
@@ -6625,11 +6628,13 @@ export const applyEventImpactsToWorld = ({
       for (const packed of event.impacts.politicalActorOps) {
         const decoded = politicalActorOperationFromImpact(packed, resolveOwner);
         if (!decoded.operation) {
+          if (requirePoliticalActorOps) throw new Error("Accepted Political Actor operation: " + decoded.error);
           console.warn(`[Political Actors] event "${event.title}" dropped ${packed?.op || "operation"}: ${decoded.error}.`);
           continue;
         }
         const outcome = applyPoliticalActorOperation(nextWorld, decoded.operation);
         if (!outcome?.applied) {
+          if (requirePoliticalActorOps) throw new Error("Accepted Political Actor operation: " + (outcome?.error || "native validation refused it"));
           console.warn(`[Political Actors] event "${event.title}" could not apply ${decoded.operation.op} to ${decoded.operation.polityKey}: ${outcome?.error || "native validation refused it"}.`);
           continue;
         }

@@ -15,7 +15,7 @@ test("timeline final-attempt Political World repair is wired through the bounded
   assert.match(source, /politicalClaimContext\?\.mode === "structured" \|\| politicalFailure\?\.issue\?\.kind === "founding-government"/);
   assert.match(source, /if \(politicalIssues\.length\) throw politicalClaimRepairHoldError\(politicalIssues\[0\]\.message\)/);
   assert.match(source, /politicalClaimRepair: finalAttempt/);
-  assert.match(source, /politicalImpactCompletenessFailure\(candidate, \{ world, claimContext: politicalClaimContext \}\)/);
+  assert.match(source, /politicalImpactCompletenessFailure\(candidate, \{ world: politicalWorld, claimContext: politicalClaimContext \}\)/);
 });
 
 test("unresolved canonical Political World repair bypasses canned fallback and is held", () => {

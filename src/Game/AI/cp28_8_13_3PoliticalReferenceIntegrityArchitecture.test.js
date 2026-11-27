@@ -56,6 +56,8 @@ test("the GM's Political Actor references are the player's polity, whatever the 
 
 test("same-event polity rename is mirrored before Political Actor dry-run", () => {
   assert.match(gameplay, /Runtime polity renames are applied before Political Actor operations/);
-  assert.match(gameplay, /getPoliticalProfileKey\(politicalValidationWorld, from\)/);
-  assert.match(gameplay, /normalizePoliticalActorRecord/);
+  assert.match(gameplay, /politicalValidationWorld = previewPoliticalRenames\(politicalValidationWorld, event\)/);
+  assert.match(gameplay, /politicalWorld: ledgerWorld/);
+  assert.match(gameplay, /advancePoliticalActorPreview\(storylineWorld, events\)/);
+  assert.match(gameplay, /requirePoliticalActorOps: \["jump", "auto"\]\.includes\(result.mode\)/);
 });

@@ -1,5 +1,6 @@
 import { getPoliticalProfile, isParliamentarySystem, normalizeOfficeholder } from "../../runtime/politicalActors.js";
 import { applyPoliticalActorOperation } from "../../runtime/politicalActorOps.js";
+import { previewPoliticalRenames } from "../../runtime/politicalEventPreview.js";
 import { isUnknownPolity } from "../../runtime/polityFounding.js";
 import { basisMovesTheMap, normalizeTerritoryBasis } from "../../runtime/territoryBasis.js";
 import { scriptedImpactsOf } from "./scriptedEventImpacts.js";
@@ -692,8 +693,9 @@ const worldAfterPoliticalOps = (world, event) => {
   if (!world) return null;
   // Nothing to apply: a scratch world is never written in place, so it is its
   // own successor and the whole-world copy is saved for the events that need it.
-  if (!politicalOps(event).length) return world;
-  const next = cloneWorld(world);
+  if (!politicalOps(event).length && !polityChanges(event).some(change => clean(change?.name))) return world;
+  let next = cloneWorld(world);
+  try { next = previewPoliticalRenames(next, event); } catch { return world; }
   for (const entry of politicalOps(event)) {
     const outcome = applyPoliticalActorOperation(next, {
       ...parsedArgs(entry),

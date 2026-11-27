@@ -644,8 +644,8 @@ import { buildBoundedPoliticalDecisionContextSet } from "./politicalDecisionCont
 import {
   getPoliticalProfile,
   getPoliticalProfileKey,
-  normalizePoliticalActorRecord,
 } from "../../runtime/politicalActors.js";
+import { advancePoliticalActorPreview, previewPoliticalRenames } from "../../runtime/politicalEventPreview.js";
 import { buildPublicPoliticalView, normalizePoliticalIntelligenceAssessment } from "../../runtime/politicalKnowledge.js";
 import { placeFeedReadingLanguage, placeFeedPlace, normalizePlaceFeedPosts, normalizePlaceFeedTrends } from "../../runtime/placeFeed.js";
 import { getStoredLanguage, languageDisplayName, readingLanguageName } from "../../runtime/i18n.js";
@@ -1269,8 +1269,8 @@ const regionCatalogForPuppets = async (puppetUpdates, world) => (normalizeArray(
   : []);
 
 // The world a later segment is validated against and shown: the base world plus
-// the war, diplomacy and storyline records of the segments already in hand. No impacts are
-// applied here - the round's events are applied once, at the end.
+// the war, diplomacy, storyline and political records of accepted segments.
+// This is detached continuity; the round is applied once to the real world.
 const advanceLedgerWorld = (world, payload, { stopDate = "", round = 0 } = {}) => {
   const events = normalizeArray(payload?.events);
   const warMerge = applyWarUpdates({
@@ -1291,13 +1291,15 @@ const advanceLedgerWorld = (world, payload, { stopDate = "", round = 0 } = {}) =
   });
   // Storylines too, so the next segment's world director sees a crisis born
   // mid-round and lets it compete for attention before the round ends.
-  return applyWorldStorylineUpdates({
+  const storylineWorld = applyWorldStorylineUpdates({
     world: diplomaticMerge.world,
     updates: normalizeArray(payload?.storylineUpdates),
     events,
     stopDate,
     round,
   }).world;
+  try { return advancePoliticalActorPreview(storylineWorld, events); }
+  catch (error) { throw politicalClaimRepairHoldError(error?.message || "Accepted segment political preview failed."); }
 };
 
 // ---- Native country stats (Continuum C7) ------------------------------------
@@ -7760,6 +7762,9 @@ export const validateGeneratedWorldChanges = async (candidate, world, {
   // Null outside timeline jumps: their events are held to what their own ops
   // and a scripted beat's impacts change, as every event is (no prose is read).
   politicalClaimContext = null,
+  // Earlier accepted segments are authoritative for political references only.
+  politicalWorld = world,
+  holdPoliticalFailures = false,
   // The projects a time skip (or a scene) may open: only for countries nobody
   // plays, each with a plan, and no more than the engine's caps
   // (projectEngine.js AI_OPEN_PER_COUNTRY_MOST, AI_OPEN_TOTAL_MOST,
@@ -8013,30 +8018,18 @@ export const validateGeneratedWorldChanges = async (candidate, world, {
   // a valid later reference, while an invented form-coalition party id fails closed
   // instead of producing a green preview that would be dropped at apply time.
   const politicalValidationSource = typeof structuredClone === "function"
-    ? structuredClone(world || {})
-    : JSON.parse(JSON.stringify(world || {}));
-  const politicalValidationWorld = normalizeWorldState(politicalValidationSource);
+    ? structuredClone(politicalWorld || {})
+    : JSON.parse(JSON.stringify(politicalWorld || {}));
+  let politicalValidationWorld = normalizeWorldState(politicalValidationSource);
   for (const { event, impacts, path } of containers) {
     if (!impacts || typeof impacts !== "object") continue;
 
-    // Runtime polity renames are applied before Political Actor operations. Mirror
-    // just that identity effect on the scratch actor map so rename + political op in
-    // one event validates against the same identity ordering as real application.
-    for (const change of normalizeArray(impacts.polityChanges)) {
-      const changeOp = normalizeString(change?.operation).toLocaleLowerCase();
-      const from = normalizeString(change?.code);
-      const to = normalizeString(change?.name);
-      if (!from || !to || from.toLocaleLowerCase() === to.toLocaleLowerCase()) continue;
-      if (!["rename", "restore", "update"].includes(changeOp)) continue;
-      const fromKey = getPoliticalProfileKey(politicalValidationWorld, from);
-      if (!fromKey) continue;
-      const actor = politicalValidationWorld?.politicalActors?.byPolity?.[fromKey];
-      if (!actor) continue;
-      delete politicalValidationWorld.politicalActors.byPolity[fromKey];
-      politicalValidationWorld.politicalActors.byPolity[to] = normalizePoliticalActorRecord(
-        { ...actor, polityKey: to, name: to },
-        to,
-      );
+    // Runtime polity renames are applied before Political Actor operations.
+    try { politicalValidationWorld = previewPoliticalRenames(politicalValidationWorld, event); }
+    catch (error) {
+      const reason = error?.message || "Political identity re-key was refused.";
+      if (holdPoliticalFailures && !strict) throw politicalClaimRepairHoldError(reason);
+      return reason;
     }
 
     const keptPoliticalOps = [];
@@ -8049,12 +8042,14 @@ export const validateGeneratedWorldChanges = async (candidate, world, {
       } catch (error) {
         const reason = `argsJson is not valid JSON: ${error?.message || error}`;
         if (strict) return `${operationPath} was refused: ${reason}`;
+        if (holdPoliticalFailures) throw politicalClaimRepairHoldError(reason);
         drop(path, `a Political Actor operation was dropped — ${reason}.`, "politicalRefused");
         continue;
       }
       if (!args || typeof args !== "object" || Array.isArray(args)) {
         const reason = "argsJson must decode to a JSON object";
         if (strict) return `${operationPath} was refused: ${reason}.`;
+        if (holdPoliticalFailures) throw politicalClaimRepairHoldError(reason);
         drop(path, `a Political Actor operation was dropped — ${reason}.`, "politicalRefused");
         continue;
       }
@@ -8062,6 +8057,7 @@ export const validateGeneratedWorldChanges = async (candidate, world, {
       const shapeError = validatePoliticalActorOperationShape(operation, { allowNativeDerived: false });
       if (shapeError) {
         if (strict) return `${operationPath} was refused: ${shapeError}`;
+        if (holdPoliticalFailures) throw politicalClaimRepairHoldError(shapeError);
         drop(path, `the Political Actor operation ${normalizeString(packed?.op) || "(unknown)"} was dropped — ${shapeError}`, "politicalRefused");
         continue;
       }
@@ -8069,6 +8065,7 @@ export const validateGeneratedWorldChanges = async (candidate, world, {
       if (!nativeOutcome?.applied) {
         const reason = normalizeString(nativeOutcome?.error) || "native Political Actor state validation refused it";
         if (strict) return `${operationPath} was refused: ${reason}`;
+        if (holdPoliticalFailures) throw politicalClaimRepairHoldError(reason);
         drop(path, `the Political Actor operation ${normalizeString(packed?.op) || "(unknown)"} was dropped — ${reason}`, "politicalRefused");
         continue;
       }
@@ -8086,18 +8083,18 @@ export const validateGeneratedWorldChanges = async (candidate, world, {
   // event's own ops, a scripted beat's authored impacts. No event's words are
   // read (politicalImpactCompleteness.js). politicalActorOps remain the canonical
   // state authority.
-  let politicalFailure = politicalImpactCompletenessFailure(candidate, { world, claimContext: politicalClaimContext });
+  let politicalFailure = politicalImpactCompletenessFailure(candidate, { world: politicalWorld, claimContext: politicalClaimContext });
   let politicalCompletenessError = politicalFailure?.issue?.message || "";
   if (politicalCompletenessError && typeof politicalClaimRepair === "function"
     && (politicalClaimContext?.mode === "structured" || politicalFailure?.issue?.kind === "founding-government")) {
     await politicalClaimRepair({
       candidate,
-      world,
+      world: politicalWorld,
       claimContext: politicalClaimContext,
       validationError: politicalCompletenessError,
       validationFailure: politicalFailure,
     });
-    politicalFailure = politicalImpactCompletenessFailure(candidate, { world, claimContext: politicalClaimContext });
+    politicalFailure = politicalImpactCompletenessFailure(candidate, { world: politicalWorld, claimContext: politicalClaimContext });
     politicalCompletenessError = politicalFailure?.issue?.message || "";
     // The repair completes the outcome or holds the turn (it throws), so a fault
     // still found here is one it reported as repaired: that answer is not taken.
@@ -8110,7 +8107,7 @@ export const validateGeneratedWorldChanges = async (candidate, world, {
   // history. Retry while the provider has attempts; hold the turn otherwise.
   // Unclaimed ordinary prose still does not authorize or require mutations.
   const politicalIssues = politicalCompletenessError
-    ? politicalImpactCompletenessIssues(candidate, { world, claimContext: politicalClaimContext }) : [];
+    ? politicalImpactCompletenessIssues(candidate, { world: politicalWorld, claimContext: politicalClaimContext }) : [];
   if (politicalIssues.length && strict) return politicalIssues[0].message;
   if (politicalIssues.length) throw politicalClaimRepairHoldError(politicalIssues[0].message);
 
@@ -9526,6 +9523,7 @@ const applySimulationResult = async ({
   const impactMerge = applyEventImpactsToWorld({
     colors: baseColors,
     events: freshEvents,
+    requirePoliticalActorOps: ["jump", "auto"].includes(result.mode),
     projectTurn,
     regionCatalog: statsRegionCatalog,
     statDefinition: freshEvents.some(event => projectOpsContainPlan(event?.impacts?.projectOps)) ? await loadStatSheetDefinition() : null,
@@ -18628,6 +18626,8 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
             players: humanCountriesOf(bundle.game),
             loadProjectStatDefinition: loadStatSheetDefinition,
             politicalClaimContext,
+            politicalWorld: ledgerWorld,
+            holdPoliticalFailures: true,
             politicalClaimRepair: finalAttempt && Number(attempt) >= 2
               ? async ({ candidate: repairCandidate, world: repairWorld, claimContext, validationError, validationFailure }) => {
                   const outcome = await repairGeneratedPoliticalClaims({
@@ -18889,6 +18889,10 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
           payload[key] = keepRetryBoundRecords(payload[key], retryEventIds);
         }
       }
+      const nextLedgerWorld = advanceLedgerWorld(ledgerWorld, payload, {
+        stopDate: normalizeString(payload?.stopDate) || segmentTarget,
+        round: (bundle.game.round || 1) + 1,
+      });
       state.segmentPayloads.push(payload);
       // What this segment asked the model to move, for the skip's one motion
       // repair pass. Recorded only with the committed segment, so a failed
@@ -18897,10 +18901,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
         state.attentionStorylines,
         worldInitiative.analysis?.attentionStorylines,
       );
-      state.ledgerWorld = advanceLedgerWorld(ledgerWorld, payload, {
-        stopDate: normalizeString(payload?.stopDate) || segmentTarget,
-        round: (bundle.game.round || 1) + 1,
-      });
+      state.ledgerWorld = nextLedgerWorld;
       state.generatedSoFar.push(...normalizeArray(payload?.events));
       // The segment is in: its raw preview gives way to the events actually taken.
       showEvents?.([]);
