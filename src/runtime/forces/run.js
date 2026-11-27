@@ -673,7 +673,11 @@ export const createForcesRun = (input = {}) => {
           run.drawn.set(troop.key, entry);
         }
       }
-      if (troop.out && (troop.strength >= RALLY_AT || troop.quiet >= RALLY_DAYS)) {
+      // (Never while it is still on ground the story has settled on its enemy: it goes on falling back until it is
+      // out of it, director.js.)
+      const settledOn = troop.region >= 0 ? run.driven.get(troop.region) : null;
+      const leaving = Boolean(settledOn?.settled) && run.relations.hostile(troop.owner, settledOn.to);
+      if (troop.out && !leaving && (troop.strength >= RALLY_AT || troop.quiet >= RALLY_DAYS)) {
         troop.out = false;
         troop.refuge = null;
         troop.route = null;
