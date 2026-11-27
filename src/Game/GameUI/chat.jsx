@@ -51,7 +51,7 @@ import { resolvePolityFlag } from "../../runtime/polityFlags.js";
 import { fetchCommunityFlags, loadCommunityFlagDataUrl } from "../../runtime/communityFlags.js";
 import { logDebugEvent } from "../../runtime/debugLog.js";
 import { getLibraryState } from "../../runtime/library.js";
-import { readChatsState, writeChatsState, readWorldState, readWorldStateView, writeWorldState, applyProjectOpsToWorld, viewAsSeen, mergeChatKnowledgeCursors } from "../../runtime/gameState.js";
+import { readChatsState, readGameData, writeChatsState, mutatePlayerChatsState, readWorldState, readWorldStateView, writeWorldState, applyProjectOpsToWorld, viewAsSeen, mergeChatKnowledgeCursors } from "../../runtime/gameState.js";
 import { describeRole, livePuppetsFor, puppetKindLabel } from "../../runtime/puppets.js";
 import { buildThreadCatchUp } from "../AI/conversationCatchUp.js";
 import { spyOperationOps } from "../../runtime/projects.js";
@@ -59,8 +59,9 @@ import Markdown, { MarkdownStyleInjector } from "./markdown.jsx";
 import { chatTextDirection } from "../../runtime/i18n.js";
 import { uiString } from "../../runtime/translator.js";
 import { compareGameDates, formatGameDateReadable, normalizeGameDate, parseGameDate } from "../../runtime/gameDates.js";
-import { refreshRuntimeState, subscribeRuntime } from "../../runtime/runtimeStore.js";
+import { getRuntimeSlice, refreshRuntimeState, subscribeRuntime } from "../../runtime/runtimeStore.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
+import { hasActorControl, playerChatsFor, playerWriteOptions, mergeActorChatSnapshot } from "../../runtime/playerControlActions.js";
 import { UNSEEN_EVENTS_CHANGED, withoutUnseenChats, withoutUnseenIntercepts, withoutUnseenMessages } from "../../runtime/unseenEvents.js";
 import { unseenEventIdsFor, useUnseenEventIds } from "./useUnseenEvents.js";
 import InstitutionsWorkspace, { Emblem as InstitutionEmblem, Facts as InstitutionFacts, SmallPill as InstitutionPill } from "./InstitutionsWorkspace.jsx";
@@ -87,6 +88,9 @@ import {chatMessageCount,isChatUnread,isIncomingDiplomaticMessage,foreignChatSen
 const selectGameIdentity = (game) => ({
     country: game?.country || "",
     gameDate: game?.gameDate || "",
+    round: Number(game?.round)||0,
+    playerControl: game?.playerControl,
+    humanCountries: game?.humanCountries,
 });
 
 // ── Storage ───────────────────────────────────────────────────────────────────
@@ -100,9 +104,11 @@ const sameChatId = (a, b) => a != null && b != null && String(a) === String(b);
 
 // Whether the save landed: a failed one is said in the panel and kept in
 // memory for its Retry.
-const saveAllChats = async (chats) => {
+const saveAllChats = async (chats, game, campaignId) => {
     try {
-        await writeChatsState(chats);
+        if (inSharedGame()) await writeChatsState(chats);
+        else await mutatePlayerChatsState(current=>hasActorControl(game) ? mergeActorChatSnapshot(current,chats) : chats,
+            playerWriteOptions(game,campaignId));
         return true;
     } catch (err) {
         console.error("Failed to save chats:", err);
@@ -123,7 +129,9 @@ const saveChatKnowledgeCursors = async (cursors) => {
 // player's conversations, and the next save would write it over them.
 const loadAllChats = async ({ force = false } = {}) => {
     try {
-        return await readChatsState({ force });
+        const [game,chats]=await Promise.all([readGameData({force}),readChatsState({ force })]);
+        if (!hasActorControl(game)) return chats;
+        return playerChatsFor(chats,game,await readWorldState({force}));
     } catch (err) {
         logDebugEvent("diplomacy", "The conversations could not be loaded; nothing is saved until they are.", err, { problem: true });
         return null;
@@ -2981,7 +2989,9 @@ const notificationCursorSnapshot = (chats) => Object.fromEntries(
 // read as this save's, whether after an in-app switch or a reload after one.
 const notificationCursorStorageKey = () => {
     const gameId = String(getLibraryState()?.activeGameId || "").trim();
-    return gameId ? `${NOTIFICATION_CURSOR_KEY}:${gameId}` : NOTIFICATION_CURSOR_KEY;
+    const game=getRuntimeSlice("game");
+    const owner=hasActorControl(game) ? ":"+encodeURIComponent(game.country) : "";
+    return gameId ? `${NOTIFICATION_CURSOR_KEY}:${gameId}${owner}` : NOTIFICATION_CURSOR_KEY;
 };
 
 const readNotificationCursors = () => {
@@ -4017,6 +4027,8 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
     const [playerCountry, setPlayerCountry]       = useState("your nation");
     const [gameDate, setGameDate]                 = useState("");
     const [chats, setChats]                       = useState([]);
+    const identity = useRuntimeState("game", selectGameIdentity);
+    const campaignId=getLibraryState()?.activeGameId;
     // The stored list could not be read: nothing is saved until it is, since
     // the list in hand is not the player's. And whether the last save failed,
     // with the list kept here for the Retry.
@@ -4029,7 +4041,7 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
     chatsRef.current = chats;
     const persistChats = (list) => {
         if (chatsLoadFailedRef.current) return;
-        void saveAllChats(list).then((ok) => setChatsSaveFailed(!ok));
+        void saveAllChats(list,identity,campaignId).then((ok) => setChatsSaveFailed(!ok));
     };
     // The list could be read at last (a Retry, or the store's own read): the
     // chats begun meanwhile, kept in memory and unsaved, join it and are saved
@@ -4309,7 +4321,6 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
     // every world write, and for the whole document that is a full walk.
     const worldDocument = useRuntimeState("world");
     const worldSnapshot = useMemo(() => worldDocument || {}, [worldDocument]);
-    const identity = useRuntimeState("game", selectGameIdentity);
     // Who is the player's Overlord or Puppet, for the list's markers and a
     // thread's demands: from the world this panel already holds, so it moves
     // when the world is written.
@@ -4335,6 +4346,7 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
         const sync = (saved) => {
             if (cancelled) return;
             if (!Array.isArray(saved)) { setFreshSinceOpen(true); return; }
+            saved=playerChatsFor(saved,identity,worldSnapshot);
             // A list the store read (or was written) is the player's: saving
             // is safe again, and what was begun while it could not be read
             // joins it.
@@ -4370,7 +4382,7 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
             cancelled = true;
             unsubscribe();
         };
-    }, [isOpen, hasLoadedInitialData]);
+    }, [isOpen, hasLoadedInitialData,identity.country,identity.playerControl?.revision,worldSnapshot.polityOverrides]);
 
     const landHolders = useLandHolders(showSelector);
     // The groups the player may talk to (groupBanner.js), while groups are on for this game.
@@ -4402,7 +4414,7 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
     const retryChatsSave = async () => {
         setChatsRetrying(true);
         try {
-            setChatsSaveFailed(!(await saveAllChats(chatsRef.current)));
+            setChatsSaveFailed(!(await saveAllChats(chatsRef.current,identity,campaignId)));
         } finally {
             setChatsRetrying(false);
         }
@@ -4440,7 +4452,7 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
 
     const adoptInstitutionalResult = (result) => {
         if (Array.isArray(result?.chats)) {
-            setChats(result.chats);
+            setChats(playerChatsFor(result.chats,identity,worldSnapshot));
         } else if (result?.channel) {
             // Background Council automation does not run through ConversationView,
             // so there is no local thread-update callback to publish the committed
@@ -4449,6 +4461,7 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
             // Otherwise a successful debate can finish, clear its "considering" banner,
             // and still leave the embedded Council showing its pre-request transcript.
             const committedChannel = result.channel;
+            if (hasActorControl(identity) && !playerChatsFor([committedChannel],identity,worldSnapshot).length) return;
             setChats((prev) => {
                 const channelId = String(committedChannel?.id || "");
                 if (!channelId) return prev;
@@ -4589,7 +4602,7 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
             setActiveChat(pendingSharedThread(selected));
             return;
         }
-        const newChat = { id: newChatId(), countries: selected, messages: [], status: "open", activityOrdinal: nextChatActivityOrdinal(chatsRef.current) };
+        const newChat = { id: newChatId(), ...(hasActorControl(identity)?{player:identity.country}:{}), countries: selected, messages: [], status: "open", activityOrdinal: nextChatActivityOrdinal(chatsRef.current) };
         setChats(prev => { const u = [newChat, ...prev]; persistChats(u); return u; });
         setShowSelector(false);
         setActiveChat(newChat);
@@ -4735,7 +4748,7 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
                 if (draftText) setComposerDraft({ chatId: pending.id, text: draftText, fromDraft });
                 return prev;
             }
-            const newChat = { id: newChatId(), countries: [{ name: country.name, code }], messages: [], status: "open", activityOrdinal: nextChatActivityOrdinal(chatsRef.current) };
+            const newChat = { id: newChatId(), ...(hasActorControl(identity)?{player:identity.country}:{}), countries: [{ name: country.name, code }], messages: [], status: "open", activityOrdinal: nextChatActivityOrdinal(chatsRef.current) };
             const u = [newChat, ...prev];
             persistChats(u);
             setView("chats");
@@ -5191,7 +5204,9 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle, onOpenChat, notificationC
                 // reveal is about to show.
                 const world = await readWorldStateView();
                 if (!world || cancelled || revision !== checkRevision || requestGameKey !== notificationCursorStorageKey()) return;
-                const saved = withoutUnseenChats(stored, unseenEventIdsFor(world));
+                const game = await readGameData({force});
+                if (cancelled || revision!==checkRevision || requestGameKey!==notificationCursorStorageKey()) return;
+                const saved = withoutUnseenChats(playerChatsFor(stored,game,world), unseenEventIdsFor(world));
 
                 const open = saved.filter((chat) =>
                     chat.status !== "closed" &&
@@ -5749,6 +5764,7 @@ const DiplomacyDockIcon = () => (
 );
 
 const Toolbar = memo(({ onOpenAdvisor, activePanel, onTogglePanel, onSetPanel, mapRef, actionsTab = null }) => {
+    const actorEpoch=useRuntimeState("game",game=>game?.playerControl?.revision??0);
     const [hoveredChat, setHoveredChat]       = useState(false);
     const [hoveredActions, setHoveredActions] = useState(false);
     const [hoveredSocial, setHoveredSocial] = useState(false);
@@ -5767,7 +5783,7 @@ const Toolbar = memo(({ onOpenAdvisor, activePanel, onTogglePanel, onSetPanel, m
     // them was not (the owner, 2026-11-09).
     return (
         <div style={{ position: "fixed", bottom: `calc(${DOCK_BOTTOM_REM}rem + ${SAFE_BOTTOM})`, left: `calc(${DOCK_LEFT_REM}rem + ${SAFE_LEFT})`, height: `${DOCK_HEIGHT_REM}rem`, width: dock.width, gap: dock.gap, padding: "0 0.1rem", backgroundColor: "var(--oh-ui-glass-pill, var(--oh-hud-bg))", backdropFilter: "var(--oh-hud-blur)", zIndex: 9999, display: "flex", alignItems: "center", justifyContent: "center", color: "white", fontFamily: "sans-serif", borderRadius: "14px", border: "1px solid var(--oh-hud-border)", boxShadow: "var(--oh-hud-shadow-soft)" }}>
-        <Chat hovered={canHover && hoveredChat} setHovered={setHoveredChat} isOpen={activePanel === "chat"} onToggle={() => onTogglePanel("chat")} onOpenChat={() => onSetPanel("chat")} notificationCenterOpen={activePanel === "notifications"} onToggleNotifications={() => onTogglePanel("notifications")} notificationDockTarget={notificationDockTarget} />
+        <Chat key={actorEpoch} hovered={canHover && hoveredChat} setHovered={setHoveredChat} isOpen={activePanel === "chat"} onToggle={() => onTogglePanel("chat")} onOpenChat={() => onSetPanel("chat")} notificationCenterOpen={activePanel === "notifications"} onToggleNotifications={() => onTogglePanel("notifications")} notificationDockTarget={notificationDockTarget} />
         {/* Projects & Operations is the Actions panel's second tab (actions.jsx);
             the advisor opens it there with actionsTab. */}
         <Actions onOpenAdvisor={onOpenAdvisor} mapRef={mapRef} requestedTab={actionsTab} hovered={canHover && hoveredActions} setHovered={setHoveredActions} isOpen={activePanel === "actions"} onToggle={() => onTogglePanel("actions")} />

@@ -1297,7 +1297,7 @@ app.put("/api/runtime/turn-commit", oneWriter(theOpenGame()), jsonParser, (req, 
     if (!Number(req.headers["content-length"])) {
       return sendError(res, 400, new Error("Refusing to commit turn: the request had no body."));
     }
-    const committed = writeRuntimeTurnState(req.body);
+    const committed = writeRuntimeTurnState(req.body,{controlSession:req.query.controlSession});
     res.setHeader("Cache-Control", "no-store");
     res.type("application/json");
     res.send(JSON.stringify(committed));
@@ -1328,7 +1328,7 @@ app.put("/api/runtime/json/:assetKey", oneWriter((req) => theOpenGame(req.params
     // sending all of it every turn cost this process and the page a copy each.
     const minimal = /\breturn=minimal\b/i.test(String(req.get("prefer") ?? ""));
     const asset = writeRuntimeJsonAsset(req.params.assetKey, req.body, {
-      readBack: !minimal, expectedGameId: req.query.expectedGameId,
+      readBack: !minimal, expectedGameId: req.query.expectedGameId, expectedActor: req.query.expectedActor, controlSession:req.query.controlSession,
     });
     res.setHeader("Cache-Control", "no-store");
     if (minimal) {

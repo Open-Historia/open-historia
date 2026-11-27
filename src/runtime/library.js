@@ -12,6 +12,7 @@ import { logDebugEvent, setDebugLogContext } from "./debugLog.js";
 import { setActiveFeatures } from "./gameFeatures.js";
 import { enqueueContentStrings } from "./translator.js";
 import { withScenarioLicense } from "./scenarioLicense.js";
+import { bindControlSession } from "./playerControlSession.js";
 
 const LIBRARY_API_ROOT = "/api/library";
 const SCENARIOS_API_ROOT = "/api/scenarios";
@@ -75,6 +76,7 @@ const resolveCountryNameOverride = (overrides, name, code) => {
 
 const syncLibraryRuntime = () => {
   const token = libraryState.token ?? libraryState.activeGame?.cacheToken ?? "";
+  bindControlSession(libraryState.activeGameId,libraryState.activeGame?.controlRevision);
   setRuntimeAssetEndpoints({ token });
   // Before the UI re-renders for the new save, so the map's readiness marks
   // (mapReadiness.js) are stamped with the game they belong to.

@@ -819,10 +819,15 @@ test("a turn commit is what every runtime read then sees", async () => {
   assert.equal(entry.pendingActions, 1);
 });
 
-const turnCommit = (gameDate, extra = {}) => call(store.handleRuntimeTurnCommit, "PUT", "", {
+const transitionHashes=async()=> {
+  const {transitionBaseHashes,TRANSITION_BASE_KEYS}=await import("../../../server/runtimeActorTransition.js");
+  return transitionBaseHashes(Object.fromEntries(await Promise.all(TRANSITION_BASE_KEYS.map(async key=>[key,ok(await runtime("GET",key))]))));
+};
+const turnCommit = async (gameDate, extra = {}) => call(store.handleRuntimeTurnCommit, "PUT", "", {
   actions: [], chat: [], events: [{ id: `e-${gameDate}` }], colors: { Testland: [1, 2, 3] },
   game: { country: "Testland", gameDate, round: 2 },
   world: { ownerSchema: 4, polityOverrides: { Testland: { name: "Testland" } } },
+  ...(extra.expectedActor?{expectedTransitionBase:await transitionHashes()}:{}),
   ...extra,
 });
 
@@ -2091,4 +2096,118 @@ test("web standard scenario native baselines persist independently of layout and
  assert.deepEqual(ok(await games("GET",clone)).data.world.countryStats,initial.countryStats);
  const bad=await scenarios("PUT",id,{worldPatch:{startingStatBaselines:{Testland:{customStats:{nationalStability:20}}}}});
  assert.ok(bad.status>=400);
+});
+
+
+test("actor transition commits both private sidecars with the active country and refuses an ABA-stale transition",async()=>{
+  await reset();
+  const id=await newGame("Actor switching");
+  const date="2016-09-01";
+  const game={country:"Testland",gameDate:date,round:2};
+  ok(await turnCommit(date,{game}));
+  const first={
+    expectedGameId:id,expectedActor:{country:"Testland",revision:0,round:2,gameDate:date},
+    game:{...game,country:"Otherland",playerControl:{version:1,revision:1,formerCountries:["Testland"]}},
+    advisor:[{role:"user",text:"Otherland cabinet"}],
+    intercepts:{Testland:{reportId:"other",exchanges:[]}},
+  };
+  const broken={...first};delete broken.intercepts;
+  const rejected=await turnCommit(date,broken);
+  assert.ok(rejected.status>=400);
+  assert.deepEqual(ok(await runtime("GET","game")),game);
+  const accepted=ok(await turnCommit(date,first));
+  assert.deepEqual(accepted.assets.advisor,first.advisor);
+  assert.deepEqual(ok(await runtime("GET","advisor")),first.advisor);
+  assert.deepEqual(ok(await runtime("GET","intercepts")),first.intercepts);
+  const back={
+    ...first,expectedActor:{country:"Otherland",revision:1,round:2,gameDate:date},
+    game:{...game,playerControl:{version:1,revision:2,formerCountries:["Otherland"]}},
+    advisor:[{role:"user",text:"Testland cabinet"}],intercepts:{Otherland:{reportId:"back"}},
+  };
+  ok(await turnCommit(date,back));
+  assert.ok((await turnCommit(date,first)).status>=400);
+  assert.deepEqual(ok(await runtime("GET","advisor")),back.advisor);
+  assert.deepEqual(ok(await runtime("GET","intercepts")),back.intercepts);
+  assert.equal(ok(await runtime("GET","game")).playerControl.revision,2);
+});
+
+const seedActorGame=async(id,game)=>{
+  const {playerControl,...legacy}=game;
+  ok(await turnCommit(game.gameDate,{game:legacy}));
+  const other=playerControl.formerCountries[0];
+  const stamp={country:game.country,revision:0,round:game.round,gameDate:game.gameDate};
+  ok(await turnCommit(game.gameDate,{game:{...legacy,country:other,playerControl:{version:1,revision:1,formerCountries:[game.country]}},expectedGameId:id,expectedActor:stamp,advisor:[],intercepts:{}}));
+  ok(await turnCommit(game.gameDate,{game,expectedGameId:id,expectedActor:{...stamp,country:other,revision:1},advisor:[],intercepts:{}}));
+};
+test("web ordinary actor-fenced turn refuses same-country ABA",async()=>{
+  await reset();
+  const id=await newGame("Actor fenced turn");
+  const date="2016-09-01";
+  const game={country:"Testland",gameDate:date,round:2,playerControl:{version:1,revision:2,formerCountries:["Otherland"]}};
+  await seedActorGame(id,game);
+  const intended={expectedGameId:id,expectedTurnActor:{country:"Testland",revision:0,round:2,gameDate:date},game:{...game,round:3}};
+  assert.ok((await turnCommit(date,intended)).status>=400);
+  assert.deepEqual(ok(await runtime("GET","game")),game);
+  ok(await turnCommit(date,{...intended,expectedTurnActor:{...intended.expectedTurnActor,revision:2}}));
+  assert.equal(ok(await runtime("GET","game")).round,3);
+});
+
+test("web single-document actor fence refuses stale ABA and duplicate query stamps",async()=>{
+  await reset();
+  const id=await newGame("Actor-scoped document");
+  const date="2016-09-01";
+  const game={country:"Testland",gameDate:date,round:2,playerControl:{version:1,revision:2,formerCountries:["Otherland"]}};
+  await seedActorGame(id,game);
+  const baseline=ok(await runtime("GET","actions"));
+  const stamp={country:"Testland",revision:2,round:1,gameDate:date};
+  const query=new URLSearchParams({expectedGameId:id,expectedActor:JSON.stringify(stamp)});
+  const put=search=>store.handleRuntimeJson({method:"PUT",segments:["json","actions"],body:[],query:new URLSearchParams(search)});
+  const stale=new URLSearchParams(query);stale.set("expectedActor",JSON.stringify({...stamp,revision:0}));
+  const duplicate=new URLSearchParams(query);duplicate.append("expectedActor",JSON.stringify(stamp));
+  for(const candidate of [stale,duplicate]){
+    assert.ok((await put(candidate)).status>=400);
+    assert.deepEqual(ok(await runtime("GET","actions")),baseline);
+  }
+  assert.equal((await put(query)).status,200);
+  assert.deepEqual(ok(await runtime("GET","actions")),[]);
+});
+
+test("web paired unit transaction preserves non-unit domains and rejects stale compare-and-swap",async()=>{
+  await reset();
+  const id=await newGame("Paired unit order");
+  const date="2016-09-01",game={country:"Testland",round:2,gameDate:date,playerControl:{version:1,revision:2,formerCountries:["Otherland"]}};
+  await seedActorGame(id,game);
+  const world=ok(await runtime("GET","world")),actions=ok(await runtime("GET","actions"));
+  const before={actions,units:world.units??[],pendingUnitOrders:world.pendingUnitOrders??[]};
+  const after={...before,actions:[...actions,{id:"unit-order",ownerCode:"Testland",text:"Deploy"}],units:[...before.units,{id:"unit",ownerCode:"Testland",name:"Unit"}]};
+  const payload={expectedGameId:id,expectedUnitActor:{country:"Testland",revision:2,round:2,gameDate:date},unitOrderMutation:{before,after}};
+  const put=body=>store.handleRuntimeTurnCommit({method:"PUT",body});
+  const accepted=await put(payload);
+  assert.equal(accepted.status,200,await accepted.clone().text());
+  const saved=ok(await runtime("GET","world"));
+  assert.deepEqual(saved.units,after.units);
+  assert.deepEqual(ok(await runtime("GET","actions")),after.actions);
+  assert.deepEqual(ok(await runtime("GET","game")),game);
+  assert.ok((await put(payload)).status>=400);
+  assert.deepEqual(ok(await runtime("GET","world")),saved);
+});
+
+test("web country switch refuses a stale base and old page after A-B-A",async()=>{
+  await reset();
+  const id=await newGame("Page epoch");
+  const date="2016-09-01",game={country:"Testland",round:2,gameDate:date,playerControl:{version:1,revision:2,formerCountries:["Otherland"]}};
+  await seedActorGame(id,game);
+  const stamp={country:"Testland",revision:2,round:2,gameDate:date};
+  const query=revision=>new URLSearchParams({controlSession:JSON.stringify({gameId:id,revision})});
+  const put=(key,body,revision)=>store.handleRuntimeJson({method:"PUT",segments:["json",key],body,query:query(revision)});
+  const world=ok(await runtime("GET","world"));
+  assert.ok((await put("world",{...world,notes:"stale"},0)).status>=400);
+  assert.ok((await runtime("PUT","world",{...world,notes:"old client"})).status>=400);
+  assert.deepEqual(ok(await runtime("GET","world")),world);
+  const expectedTransitionBase=await transitionHashes();
+  assert.equal((await put("advisor",[{role:"user",text:"new"}],2)).status,200);
+  const proposal={expectedActor:stamp,expectedGameId:id,expectedTransitionBase,game:{...game,country:"Otherland",playerControl:{version:1,revision:3,formerCountries:["Testland"]}},world,actions:[],chat:[],events:[],colors:{},advisor:[],intercepts:{}};
+  assert.ok((await store.handleRuntimeTurnCommit({method:"PUT",body:proposal,query:query(2)})).status>=400);
+  assert.equal(ok(await runtime("GET","game")).country,"Testland");
+  assert.equal(ok(await runtime("GET","advisor"))[0].text,"new");
 });

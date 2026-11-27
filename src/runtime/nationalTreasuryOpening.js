@@ -4,6 +4,7 @@ import { buildOwnerAliasMap, createOwnerResolver, toCountryName } from "./ownerN
 import { projectFundingMode } from "./projectEngine.js";
 import { statsBackendOf } from "./statsBackend.js";
 import { normalizeNationalTreasury, NATIONAL_TREASURY_VERSION, NATIONAL_TREASURY_UNIT } from "./nationalTreasury.js";
+import { assertTreasuryEnrollmentReady, appendNationalTreasuryAccount } from "./nationalTreasurySettlement.js";
 import { findExactGovernmentSource, governmentSourceText } from "./recordedGovernmentSource.js";
 import { normalizeOpeningAssessment, openingAssessmentSourceId, OPENING_EVIDENCE_LIMIT } from "./nationalTreasuryOpeningProvenance.js";
 
@@ -24,23 +25,26 @@ export const treasuryOpeningContext = ({world,game,shared=false,unseen=false}={}
     ||Object.keys(world.groups??{}).some(key=>resolve(toCountryName(key))===actor))fail("opening review requires a current national government, date and round");
   if(Object.hasOwn(world,"nationalTreasury")&&world.nationalTreasury===undefined)fail("invalid existing Treasury ledger");
   const existing=normalizeNationalTreasury(world.nationalTreasury,{resolveOwner:resolve,projectFinance:world.projectFinance});
-  // V1 journals have a fixed synchronized account set. Never replace an
-  // authored opening or enroll another account into an existing cash history.
-  if(existing&&(existing.accounts.length||existing.settlement))fail("an existing Treasury account or settlement cannot be replaced by an opening estimate");
+  // An existing authored account cannot be overwritten. A live ledger may
+  // acquire a reviewed account only at the current synchronized boundary.
+  if(existing&&(existing.accounts.length||existing.settlement))assertTreasuryEnrollmentReady(existing,actor,{
+    gameDate:game.gameDate,projectFinance:world.projectFinance,resolveOwner:resolve,
+  });
   const stats=world.countryStats?.[actor];
   const macroContext=statsBackendOf(stats);
   if(!macroContext||!(macroContext.gdp>0))fail("assess the government's native population and annual GDP first");
   const stamp={country:game.country,actor,date:game.gameDate,round:game.round,startDate:game.startDate??null,
+    actorRevision:game.playerControl?.revision??0,
     stats:JSON.stringify(stats),treasury:JSON.stringify(existing??null),
     finance:JSON.stringify(world.projectFinance??null),
     projects:JSON.stringify((world.projects??[]).filter(row=>resolve(toCountryName(row.ownerCode||actor))===actor)),
     scenario:JSON.stringify([world.simulationRules??null,world.startingTimelineText??null,world.prehistory??null]),
   };
-  return {resolve,actor,macroContext,stamp};
+  return {resolve,actor,macroContext,stamp,existing};
 };
 
 const prepare=({world,game,events,command,shared=false,unseen=false}={})=>{
-  const {resolve,actor,macroContext,stamp}=treasuryOpeningContext({world,game,shared,unseen});
+  const {resolve,actor,macroContext,stamp,existing}=treasuryOpeningContext({world,game,shared,unseen});
   exact(command,["liquidCashMinor","monthlyCashFlows","basis","uncertainty","sources"]);
   if(!Array.isArray(command.sources)||command.sources.length>OPENING_EVIDENCE_LIMIT)fail("invalid opening evidence references");
   const used=new Set(),sources=command.sources.map(ref=>{
@@ -62,11 +66,15 @@ const prepare=({world,game,events,command,shared=false,unseen=false}={})=>{
   const account=normalizeNationalTreasury(draft,{resolveOwner:resolve,projectFinance:world.projectFinance}).accounts[0];
   account.source.id=openingAssessmentSourceId(account,assessment);
   account.openingAssessment=assessment;
-  const next=normalizeNationalTreasury({...draft,accounts:[account]},{resolveOwner:resolve,projectFinance:world.projectFinance});
+  const candidate=existing?.settlement ? appendNationalTreasuryAccount(existing,account,{
+    gameDate:game.gameDate,projectFinance:world.projectFinance,resolveOwner:resolve,
+    authorize:accepted=>same(accepted,account),
+  }) : {...draft,accounts:[account]};
+  const next=normalizeNationalTreasury(candidate,{resolveOwner:resolve,projectFinance:world.projectFinance});
   const review={version:TREASURY_OPENING_REVIEW_VERSION,stamp,command:{
     liquidCashMinor:account.liquidCashMinor,monthlyCashFlows:account.monthlyCashFlows,
     basis:assessment.basis,uncertainty:assessment.uncertainty,sources,
-  },account:next.accounts[0]};
+  },account:next.accounts.find(entry=>entry.owner===actor)};
   return {review,next};
 };
 

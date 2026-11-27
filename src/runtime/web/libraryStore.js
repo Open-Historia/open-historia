@@ -22,7 +22,7 @@ import {
   JSON_ASSET_KEYS, STORAGE_JSON_ASSET_KEYS, OPTIONAL_JSON_ASSET_KEYS, RUNTIME_ONLY_JSON_ASSET_KEYS,
   PMTILES_ASSET_KEYS, SCENARIO_GEOJSON_ASSET_KEYS, UPLOADABLE_SCENARIO_ASSET_KEYS, UPLOADABLE_GAME_ASSET_KEYS,
   JSON_ASSET_DEFAULTS, SCENARIO_BUNDLE_SCHEMA, isScenarioBundleSchema, SCENARIO_BUNDLE_VERSION, SUPPORTED_IMAGE_CONTENT_TYPES,
-  DEFAULT_SCENARIO_META, DEFAULT_GAME_META, canonicalizeWorldCountryRefs, canonicalizeGameCountry, canonicalizeColorKeys,
+  DEFAULT_SCENARIO_META, DEFAULT_GAME_META, canonicalizeWorldCountryRefs, canonicalizeGameCountry, canonicalizeColorKeys, resolveOwnerRef,
   readScenarioMeta, readGameMeta, readStoredImageContentType, resolveOrderedIds, normalizeId, normalizePlayCount,
   scenarioLooksLikeRuntimeSnapshot, buildFreshGameSeedFromScenario, buildFreshWorldSeedFromScenario,
   normalizeRuntimeWorld, COUNTRY_NAME_REGISTRY, normalizeHubOrigin,
@@ -38,6 +38,8 @@ import { assertCustomStatsAsset, seedCustomStatGrowth } from "../statIndexDefini
 import {seedScenarioStatBaselines,assertScenarioBaselineDefinition,assertScenarioBundleBaselines,bundleStatsDefinition} from "../scenarioStatBaselines.js";
 import { assertTreasuryIntakeReview } from "../../../server/treasuryIntakeReview.js";
 import { assertExpectedRuntimeWorldGame } from "../../../server/runtimeWorldWriteGuard.js";
+import { actorTransitionSidecars, assertActorTransitionRequest, assertRuntimeActorWrite, assertControlSession, assertUnchangedControl, assertTransitionBase, TRANSITION_BASE_KEYS, transitionBaseHashes } from "../../../server/runtimeActorTransition.js";
+import { applyUnitOrderCommit, isUnitOrderCommit } from "../../../server/runtimeUnitOrder.js";
 // Imported, not mirrored: server/ownerMigration.js is pure ESM with no node
 // imports, so Vite bundles it into the web build. One implementation of the
 // resolver rather than two hand-kept copies that drift.
@@ -99,6 +101,7 @@ const projectGameMeta = (record) => {
     cover: record.cover ?? null,
     assetStatus: getGameAssetStatus(record),
     country: String(game?.country ?? "").trim(),
+    controlRevision:game?.playerControl?.revision??0,
     currentDate: String(game?.gameDate ?? "").trim(),
     round: Number.isFinite(Number(game?.round)) && Number(game.round) > 0 ? Math.trunc(Number(game.round)) : 1,
     eventCount: Array.isArray(events) ? events.length : 0,
@@ -494,6 +497,7 @@ const getGameCatalog = async (scenarioCatalog, gameMetas) => {
       cacheToken,
       canDelete: true,
       country: proj.country ?? "",
+      controlRevision:proj.controlRevision??0,
       coverImageUrl: ownCoverImageUrl ?? scenario?.coverImageUrl ?? null,
       currentDate: proj.currentDate ?? "",
       eventCount: proj.eventCount ?? 0,
@@ -1134,8 +1138,12 @@ const validateTurnCommitShape = (payload) => {
 // Publishing a turn therefore becomes one record transaction instead of six
 // independent read-modify-writes. putGame writes the game and its lean catalog
 // row in one IndexedDB transaction, so readers see old or new, never a mixture.
-const writeRuntimeTurnState = (payload) => serializeWrite(async () => {
-  validateTurnCommitShape(payload);
+const writeRuntimeTurnState = (payload,controlSession) => serializeWrite(async () => {
+  const paired=isUnitOrderCommit(payload);
+  if (!paired) validateTurnCommitShape(payload);
+  if (paired && !String(payload.expectedGameId??"").trim()) throw new Error("Unit order requires an active campaign.");
+  const sidecars = actorTransitionSidecars(payload);
+  if ((Object.keys(sidecars).length || Object.hasOwn(payload, "expectedActor") || Object.hasOwn(payload, "expectedTurnActor") || Object.hasOwn(payload,"expectedRestoreActor")) && !String(payload.expectedGameId ?? "").trim()) throw new Error("Actor transition requires an expected campaign.");
   let activeGame = await getActiveGameRecord();
   // Refused before a game is created for it (desktop: server/libraryStore.js).
   const expectedGameId = String(payload?.expectedGameId ?? "").trim();
@@ -1157,8 +1165,24 @@ const writeRuntimeTurnState = (payload) => serializeWrite(async () => {
     throw new Error(`Turn commit belongs to game "${expectedGameId}", but "${activeGame.id}" is active.`);
   }
 
+  const liveGame=jsonAsset(activeGame,"game");
+  assertControlSession(controlSession,activeGame.id,liveGame,{explicit:paired||Boolean(payload.expectedActor||payload.expectedTurnActor||payload.expectedRestoreActor)});
+  if (payload.expectedActor) {
+    const raw=Object.fromEntries(await Promise.all(TRANSITION_BASE_KEYS.map(async key=>[key,await readRuntimeJsonAsset(key,activeGame)])));
+    assertTransitionBase(payload.expectedTransitionBase,await transitionBaseHashes(raw));
+  }
+  if (paired) {
+    const assets=applyUnitOrderCommit(payload,activeGame.id,jsonAsset(activeGame,"game"),
+      activeGame.json?.actions,activeGame.json?.world,resolveOwnerRef);
+    activeGame={...activeGame,json:{...activeGame.json,...assets}};
+    writeGameMeta(activeGame,{});
+    await putGame(activeGame);
+    return {transactionId:"web-unit-"+Date.now(),assets};
+  }
+  assertActorTransitionRequest(payload, jsonAsset(activeGame, "game"));
   const world = canonicalizeWorldCountryRefs(payload.world);
   const assets = {
+    ...sidecars,
     actions: payload.actions,
     chat: payload.chat,
     events: payload.events,
@@ -1172,6 +1196,7 @@ const writeRuntimeTurnState = (payload) => serializeWrite(async () => {
     colors: assets.colors,
     json: {
       ...activeGame.json,
+      ...sidecars,
       actions: assets.actions,
       chat: assets.chat,
       events: assets.events,
@@ -1230,13 +1255,17 @@ const runtimeWorldOf = async (activeGame) => {
   return scenario?.json?.world ?? null;
 };
 
-const writeRuntimeJsonAssetLocked = async (assetKey, value, { readBack = true, expectedGameId } = {}) => {
+const writeRuntimeJsonAssetLocked = async (assetKey, value, { readBack = true, expectedGameId, expectedActor, controlSession } = {}) => {
   // Resolve once INSIDE the serialized write. A guarded mutation must neither
   // create a new game nor re-read a different active game after validation.
-  let activeGame;
-  if (expectedGameId !== undefined) {
-    activeGame = await getActiveGameRecord();
-    assertExpectedRuntimeWorldGame(assetKey, expectedGameId, activeGame?.id);
+  let activeGame=await getActiveGameRecord();
+  const controlGame=activeGame?jsonAsset(activeGame,"game"):{};
+  assertControlSession(controlSession,activeGame?.id,controlGame,{explicit:expectedActor!==undefined});
+  if (assetKey==="game") assertUnchangedControl(controlGame,value);
+  if (expectedGameId !== undefined || expectedActor !== undefined) {
+    if (expectedActor === undefined) assertExpectedRuntimeWorldGame(assetKey, expectedGameId, activeGame?.id);
+    else assertRuntimeActorWrite(assetKey,expectedGameId,expectedActor,activeGame?.id,
+      activeGame ? jsonAsset(activeGame,"game") : null);
   }
   if (SCENARIO_GEOJSON_ASSET_KEYS.includes(assetKey)) return writeRuntimeScenarioGeojson(assetKey, value);
   if (!JSON_ASSET_KEYS.includes(assetKey) && !OPTIONAL_JSON_ASSET_KEYS.includes(assetKey) && !RUNTIME_ONLY_JSON_ASSET_KEYS.includes(assetKey)) {
@@ -1617,6 +1646,10 @@ const updateGame = async (id, body = {}) => {
   await mutateGame(id, async (record) => {
     await migrateOwnerSchema(record, "game");
     wasArchived = readGameMeta(id, record.meta ?? {}).archived;
+    if (body.game || body.gamePatch) {
+      const current=jsonAsset(record,"game");
+      assertUnchangedControl(current,body.game??{...current,...body.gamePatch});
+    }
     const updates = pickMetaUpdates(body);
     if (typeof body.archived === "boolean") updates.archived = body.archived;
     if (relinkTo) updates.scenarioId = relinkTo;
@@ -2773,10 +2806,11 @@ export const handleGames = async ({ method, segments, body, rawBody, contentType
   }
 };
 
-export const handleRuntimeTurnCommit = async ({ method, body }) => {
+export const handleRuntimeTurnCommit = async ({ method, body, query }) => {
   if (method !== "PUT") return null;
   try {
-    return jsonResponse(await writeRuntimeTurnState(body ?? {}));
+    const sessions=query?.getAll("controlSession")??[];
+    return jsonResponse(await writeRuntimeTurnState(body ?? {},sessions.length===1?sessions[0]:sessions.length?sessions:undefined));
   } catch (error) {
     return errorResponse(error.message, 400);
   }
@@ -2790,14 +2824,18 @@ export const handleRuntimeJson = async ({ method, segments, body, prefer, query 
     if (method === "PUT") {
       const expected = query?.getAll("expectedGameId") ?? [];
       const expectedGameId = expected.length === 1 ? expected[0] : expected.length ? expected : undefined;
+      const sessions=query?.getAll("controlSession")??[];
+      const controlSession=sessions.length===1?sessions[0]:sessions.length?sessions:undefined;
+      const actors = query?.getAll("expectedActor") ?? [];
+      const expectedActor = actors.length === 1 ? actors[0] : actors.length ? actors : undefined;
       // Prefer: return=minimal (RFC 7240), as server.js honours it: the rollback
       // archive is written whole every turn and nothing needs it echoed, so do
       // not read it back and serialise it only for the page to discard.
       if (/\breturn=minimal\b/i.test(String(prefer ?? ""))) {
-        await writeRuntimeJsonAsset(key, body ?? {}, { readBack: false, expectedGameId });
+        await writeRuntimeJsonAsset(key, body ?? {}, { readBack: false, expectedGameId, expectedActor, controlSession });
         return new Response(null, { status: 204, headers: { "Cache-Control": "no-store", "Preference-Applied": "return=minimal" } });
       }
-      return jsonResponse(await writeRuntimeJsonAsset(key, body ?? {}, { expectedGameId }));
+      return jsonResponse(await writeRuntimeJsonAsset(key, body ?? {}, { expectedGameId, expectedActor, controlSession }));
     }
     return null;
   } catch (error) {

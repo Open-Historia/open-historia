@@ -45,7 +45,7 @@ import { PUPPET_COUP_LOYALTY, puppetKindLabel } from "../../runtime/puppets.js";
 import { PUPPET_KIND_OPTIONS, PUPPET_SECRECY_OPTIONS } from "../../Editor/scenarioPuppets.js";
 import { applyGmPuppetChange, gmPuppetRows } from "./puppetStatesTool.js";
 import { DIFFICULTY_LEVELS, normalizeDifficulty } from "../../runtime/difficulty.js";
-import { applyGameMasterPreview, previewGameMasterCommand, previewGameMasterRevision } from "../AI/gameplayLazy.js";
+import { applyGameMasterPreview, previewGameMasterCommand, previewGameMasterRevision, rollBackToSnapshot } from "../AI/gameplayLazy.js";
 import { HISTORY_CONSOLIDATION, countWords, describeHistoryConsolidation, seedHistoryDocumentText } from "../AI/historyConsolidation.js";
 import { normalizeCanonFacts } from "../../runtime/historyTiers.js";
 import {
@@ -62,11 +62,12 @@ import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { tidyProse } from "./markdownText.js";
 import { useUnseenEventIds } from "./useUnseenEvents.js";
 import { compareGameDates, formatGameDateReadable, isGameDate } from "../../runtime/gameDates.js";
-import { restorePointsFor } from "../../runtime/turnCommit.js";
+import { restorePointsFor, undoableTurns } from "../../runtime/turnCommit.js";
 import { eventImpactCounts } from "../../runtime/eventImpactKeys.js";
 import { syncManualEventTimelineHistory } from "../../runtime/manualEventTimeline.js";
 import { applyEventRowChange } from "../../runtime/eventEditorRows.js";
 import { isSimulationBusy } from "../AI/simulationStatus.js";
+import { switchPlayerControl } from "../../runtime/playerControlSwitch.js";
 import { createSerialQueue } from "../../runtime/serialQueue.js";
 import { annexationImpacts, regionOwnerNow, regionsHeldBy } from "../../runtime/gmAnnex.js";
 import { polityNameInUse } from "../../runtime/gmPolityNames.js";
@@ -3588,7 +3589,12 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                 // Unread, the round is unknown and every restore point is listed.
                 readJson(JSON_URLS.game, { force: true }).catch(() => null),
             ])
-                .then(([list, game]) => setItems(restorePointsFor(Array.isArray(list) ? list : [], { round: game ? game.round || 1 : undefined })))
+                .then(([list, game]) => {
+                    if (!game) {setItems([]);return;}
+                    const options={round:game.round||1,game};
+                    const points=restorePointsFor(list,options);
+                    setItems(points.slice(0,undoableTurns(points,options)));
+                })
                 .catch(() => setItems([]));
         }
         if (tool === "edit-feature" || tool === "add-feature" || tool === "clear-features") {
@@ -4641,18 +4647,10 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                         disabled={busy}
                         style={{ ...primaryButtonStyle, padding: "0.25rem 0.55rem" }}
                         onClick={() => runBusy(async () => {
-                            const s = snap.state ?? {};
-                            await Promise.all([
-                                writeJson(JSON_URLS.game, s.game ?? {}, { pretty: true }),
-                                writeJson(JSON_URLS.world, s.world ?? {}, { pretty: true }),
-                                writeJson(JSON_URLS.events, s.events ?? [], { pretty: true }),
-                                writeJson(JSON_URLS.actions, s.actions ?? [], { pretty: true }),
-                                writeJson(JSON_URLS.chat, s.chat ?? [], { pretty: true }),
-                                writeJson(JSON_URLS.colors, s.colors ?? {}, { pretty: true }),
-                            ]);
-                            // Drop this restore point and every newer one — those turns no longer happened.
-                            const remaining = snapshots.slice(index + 1);
-                            await writeJson(JSON_URLS.snapshots, remaining);
+                            if (isSimulationBusy()) throw new Error("Finish the current turn before restoring a snapshot.");
+                            const restored=await rollBackToSnapshot(index,{expectedSnapshotId:snap.id});
+                            if (!restored) throw new Error("The selected restore point no longer exists.");
+                            const remaining=snapshots.slice(index+1);
                             // Noted in the restored world, so the next skip hears it — along
                             // with any change made in this round before the undone turn,
                             // which it is now hearing for the first time again.
@@ -4696,11 +4694,12 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
             className="oh-tap-row"
             disabled={busy || !target}
             onClick={() => runBusy(async () => {
-                const current = await readGameData({ force: true });
-                await writeGameData({ ...current, country: target });
-                await noteGmChange("polity", `The player now leads ${nameOf(target)}${current?.country ? ` instead of ${nameOf(current.country)}` : ""}.`);
-                await refresh();
-                return `You now lead ${nameOf(target)}.`;
+                const legacyOwner=game?.playerControl===undefined?game?.country:undefined;
+                const confirmed=window.confirm(uiString("Changing countries saves the campaign and returns to the main menu. Finish all drafts first. On the first switch, continue only if you have verified that the current government owns the existing unassigned records."));
+                if (!confirmed) return uiString("Country change cancelled.");
+                await switchPlayerControl({game,target,eligibleCountries:polities.map(row=>row.code),legacyOwner});
+                window.location.reload();
+                return uiString("Country changed. Reopen the campaign.");
             })}
             style={{ ...primaryButtonStyle, marginTop: "0.6rem", width: "100%" }}
             >

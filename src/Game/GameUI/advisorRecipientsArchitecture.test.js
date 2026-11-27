@@ -43,7 +43,7 @@ test("Chief and minister Actions require player review while both can auto-apply
   assert.match(ui, /await applyAdvisorProjectProposal\(/);
   assert.match(ui, /mutateWorldState,/);
   assert.doesNotMatch(ui, /applyAdvisorProjects\(/);
-  assert.match(ui, /mutateAdvisorState\(\(stored\) => replaceAdvisorThread/);
+  assert.match(ui, /mutatePlayerAdvisorState\(\(stored\) => replaceAdvisorThread/);
   assert.match(ui, /recipientLocked/);
 });
 

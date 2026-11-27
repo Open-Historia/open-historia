@@ -5,6 +5,7 @@
 import { addGameDays, gameDateDayNumber, isCanonicalGameDate } from "./gameDates.js";
 import { normalizeProjectFinance } from "./projectFinance.js";
 import { sha256 } from "@noble/hashes/sha2.js";
+import { nameKey } from "../../server/nameKey.js";
 import { treasuryReparationAccountId, prepareReparationClaims, applyReparationCashPhase,
   rememberReparationClaims, assertReparationPeriod, verifyReparationRows } from "./treasuryReparationPeriod.js";
 
@@ -14,6 +15,7 @@ import { AGREEMENT_BOUNDARY_LIMIT, emptyAgreementBoundaryState, computeAgreement
 const LEGACY_SETTLEMENT_VERSION = 1;
 export const TREASURY_SETTLEMENT_VERSION = 2;
 export const TREASURY_SETTLEMENT_RECEIPT_LIMIT = 65_536;
+export const NATIONAL_TREASURY_ACCOUNT_LIMIT = 256;
 export const TREASURY_SETTLEMENT_CHARGE_LIMIT = 8_192;
 export const TREASURY_RATE_AMENDMENT_LIMIT = 4_096;
 export const TREASURY_ACCOUNT_AMENDMENT_LIMIT = 256;
@@ -93,7 +95,8 @@ const normalizeRateAmendments = (accounts, settlement) => {
   const boundaries = accounts.map((account) => new Map([[account.cashAsOfDate, null]]));
   for (let i = 0; i < settlement.receipts.length; i += 1) {
     const receipt = settlement.receipts[i];
-    const index = i % accounts.length;
+    const index = owners.get(receipt?.owner);
+    if (index === undefined) fail("fiscal receipt has no sourced account");
     boundaries[index].set(receipt?.toDate, receipt?.id);
   }
   const amendments = [], seenEvents = accounts.map(() => new Set());
@@ -455,8 +458,30 @@ const replayPeriod = (account, state, receipt, schedule, version, sharedComputed
   };
 };
 
-const settlementSnapshot = (accounts, settlement) => {
-  exactKeys(settlement, ["version", "receipts"], ["rateAmendments", "ordinaryArrearsSince", "reparationPeriods", "agreementBoundaries", "agreementPeriods"]);
+// Enrollments are append-only suffix accounts, anchored to both journals.
+// No retroactive receipts, synthetic transfers or rehashing old boundaries.
+const enrollmentAnchor = (account, receipts, boundaries) => ({
+  accountId: treasuryReparationAccountId(account), date: account.cashAsOfDate,
+  afterReceiptCount: receipts.length, afterReceiptId: receipts.at(-1)?.id ?? null,
+  afterBoundaryCount: boundaries.length, afterBoundaryId: boundaries.at(-1)?.id ?? null,
+});
+const enrollmentFields = ["accountId","date","afterReceiptCount","afterReceiptId","afterBoundaryCount","afterBoundaryId"];
+const enrollmentMatches = (raw, expected) => enrollmentFields.every(key=>raw[key]===expected[key]);
+
+// A previously external endpoint cannot silently become an internal account.
+// Agreement series can recur even when no arrears remain. Retired reparation
+// claims cannot recur and therefore do not block a prospective cash opening.
+const assertEnrollmentEndpoints = (owner, reparationHistory, agreementProgress, resolveOwner) => {
+  const key=nameKey(resolveOwner(owner));
+  const involves = row => [row.externalPayer,row.externalReceiver].some(name=>name!==undefined && nameKey(resolveOwner(name))===key);
+  if ([...reparationHistory.values()].some(row=>(row.elapsedDays<row.days||row.arrearsMinor!=="0")&&involves(row))
+      || [...agreementProgress.seriesHistory.values()].some(involves)) {
+    fail("Treasury enrollment requires reconciliation of existing external payment endpoints");
+  }
+};
+
+const settlementSnapshot = (accounts, settlement, resolveOwner = owner => owner) => {
+  exactKeys(settlement, ["version", "receipts"], ["rateAmendments", "ordinaryArrearsSince", "reparationPeriods", "agreementBoundaries", "agreementPeriods", "accountEnrollments"]);
   if (![LEGACY_SETTLEMENT_VERSION, TREASURY_SETTLEMENT_VERSION].includes(settlement.version) || !Array.isArray(settlement.receipts)
     || settlement.receipts.length > TREASURY_SETTLEMENT_RECEIPT_LIMIT) {
     fail("unsupported or oversized fiscal settlement journal");
@@ -474,12 +499,21 @@ const settlementSnapshot = (accounts, settlement) => {
     if (sources.has(source)) fail("duplicate immutable fiscal account source");
     sources.add(source);
   }
-  if (settlement.receipts.length % accounts.length !== 0) fail("incomplete fiscal receipt period");
+  const enrollments = has(settlement,"accountEnrollments") ? settlement.accountEnrollments : [];
+  if (has(settlement,"accountEnrollments") && (!Array.isArray(enrollments)||!enrollments.length||enrollments.length>=accounts.length)) fail("invalid fiscal account enrollment capacity");
+  for (const entry of enrollments) {
+    exactKeys(entry,enrollmentFields);
+    dateOf(entry.date);
+    if (!Number.isSafeInteger(entry.afterReceiptCount)||entry.afterReceiptCount<0||entry.afterReceiptCount>settlement.receipts.length
+      ||!Number.isSafeInteger(entry.afterBoundaryCount)||entry.afterBoundaryCount<0) fail("invalid fiscal enrollment boundary");
+  }
+  let activeCount=accounts.length-enrollments.length, enrollmentIndex=0;
+  if (!enrollments.length && settlement.receipts.length % accounts.length !== 0) fail("incomplete fiscal receipt period");
   const { schedules, amendments } = normalizeRateAmendments(accounts, settlement);
-  const states = accounts.map(emptyState), receipts = [];
+  const states = accounts.slice(0,activeCount).map(emptyState), receipts = [];
   const rawReparations=settlement.reparationPeriods??[];
   if(has(settlement,"reparationPeriods")&&(!upgraded||!Array.isArray(rawReparations)||!rawReparations.length
-    ||rawReparations.length>settlement.receipts.length/accounts.length))fail("invalid reparation period journal capacity");
+    ||rawReparations.length>settlement.receipts.length))fail("invalid reparation period journal capacity");
   const reparationPeriods=[],reparationHistory=new Map();
   let reparationIndex=0;
   const rawBoundaries=settlement.agreementBoundaries??[];
@@ -487,14 +521,26 @@ const settlementSnapshot = (accounts, settlement) => {
     ||rawBoundaries.length>AGREEMENT_BOUNDARY_LIMIT))fail("invalid Agreement boundary journal capacity");
   const rawAgreementPeriods=settlement.agreementPeriods??[];
   if(has(settlement,"agreementPeriods")&&(!Array.isArray(rawAgreementPeriods)||!rawAgreementPeriods.length
-    ||rawAgreementPeriods.length>settlement.receipts.length/accounts.length))fail("invalid Agreement period journal capacity");
+    ||rawAgreementPeriods.length>settlement.receipts.length))fail("invalid Agreement period journal capacity");
   const agreementPeriods=[];let agreementPeriodIndex=0;
   const agreementBoundaries=[];
   let agreementProgress=emptyAgreementBoundaryState(),boundaryIndex=0;
   const applyBoundaries=(reparationRows=[])=>{
-    while(rawBoundaries[boundaryIndex]?.afterReceiptCount===receipts.length){
+    for (;;) {
+      const enrollment=enrollments[enrollmentIndex];
+      if (enrollment?.afterReceiptCount===receipts.length && enrollment.afterBoundaryCount===boundaryIndex) {
+        const account=accounts[activeCount];
+        if (!account?.openingAssessment || account.source.kind!=="reviewed"
+          || !enrollmentMatches(enrollment,enrollmentAnchor(account,receipts,agreementBoundaries))
+          || states.some(state=>state.asOfDate!==account.cashAsOfDate)) fail("fiscal enrollment does not match the accepted opening boundary");
+        assertEnrollmentEndpoints(account.owner,reparationHistory,agreementProgress,resolveOwner);
+        states.push(emptyState(account));
+        activeCount++;enrollmentIndex++;
+        continue;
+      }
+      if (rawBoundaries[boundaryIndex]?.afterReceiptCount!==receipts.length) break;
       const raw=rawBoundaries[boundaryIndex++];
-      const result=replayAgreementBoundary(raw,{accounts,states,receipts,
+      const result=replayAgreementBoundary(raw,{accounts:accounts.slice(0,activeCount),states,receipts,
         previous:agreementBoundaries.at(-1),progress:agreementProgress,reparationRows});
       for(const [i,state] of result.states.entries())states[i]=state;
       agreementProgress=result.progress;agreementBoundaries.push(result.entry);
@@ -502,7 +548,9 @@ const settlementSnapshot = (accounts, settlement) => {
   };
   applyBoundaries();
   let activated = false;
-  for (let index = 0; index < settlement.receipts.length; index += accounts.length) {
+  for (let index = 0; index < settlement.receipts.length;) {
+    const periodAccounts=accounts.slice(0,activeCount), periodSchedules=schedules.slice(0,activeCount);
+    if (index+activeCount>settlement.receipts.length) fail("incomplete fiscal receipt period");
     const fromDate = settlement.receipts[index]?.fromDate;
     const toDate = settlement.receipts[index]?.toDate;
     const fromDay = dateOf(fromDate), toDay = dateOf(toDate);
@@ -520,13 +568,13 @@ const settlementSnapshot = (accounts, settlement) => {
     const actualAgreementPeriod=agreementPeriod?.fromDate===fromDate?agreementPeriod:null;
     if(hasAgreementArrears!==Boolean(actualAgreementPeriod))fail("missing or unexpected Agreement daily settlement");
     let transfer,groups;
-    const claims=prepareReparationClaims(accounts,states,reparationHistory,transferPeriod?.openingClaims??[],fromDate);
+    const claims=prepareReparationClaims(periodAccounts,states,reparationHistory,transferPeriod?.openingClaims??[],fromDate);
     if(transferPeriod||hasAgreementArrears){
       if(version!==TREASURY_SETTLEMENT_VERSION)fail("bilateral settlement cannot amend legacy receipts");
       if(transferPeriod)assertReparationPeriod(transferPeriod,fromDate,toDate);
-      groups=accounts.map((account,j)=>readPeriodCharges(account,states[j],settlement.receipts[index+j],version,Boolean(transferPeriod),hasAgreementArrears));
+      groups=periodAccounts.map((account,j)=>readPeriodCharges(account,states[j],settlement.receipts[index+j],version,Boolean(transferPeriod),hasAgreementArrears));
       if(groups.some((_,j)=>settlement.receipts[index+j].fromDate!==fromDate||settlement.receipts[index+j].toDate!==toDate))fail("incomplete bilateral fiscal period");
-      transfer=simulateReparationPeriod(accounts,states,groups,schedules,fromDate,toDate,claims,hasAgreementArrears?agreementProgress:null,actualAgreementPeriod?.funding??[]);
+      transfer=simulateReparationPeriod(periodAccounts,states,groups,periodSchedules,fromDate,toDate,claims,hasAgreementArrears?agreementProgress:null,actualAgreementPeriod?.funding??[]);
       if(transferPeriod){
         verifyReparationRows(transferPeriod.rows,transfer.rows);
         rememberReparationClaims(reparationHistory,transfer.claims);
@@ -541,7 +589,7 @@ const settlementSnapshot = (accounts, settlement) => {
         agreementProgress=transfer.agreementProgress;
       }
     }
-    for (let accountIndex = 0; accountIndex < accounts.length; accountIndex += 1) {
+    for (let accountIndex = 0; accountIndex < activeCount; accountIndex += 1) {
       const receipt = settlement.receipts[index + accountIndex];
       if (receipt?.fromDate !== fromDate || receipt?.toDate !== toDate) {
         fail("fiscal receipt period is incomplete or misordered");
@@ -553,8 +601,10 @@ const settlementSnapshot = (accounts, settlement) => {
       exceptionalCount += result.receipt.exceptionalTransactions?.length ?? 0;
     }
     if (exceptionalCount > TREASURY_EXCEPTIONAL_PERIOD_LIMIT) fail("exceptional transaction capacity exceeded in accepted period");
+    index+=activeCount;
     applyBoundaries(transfer?.rows??[]);
   }
+  if(enrollmentIndex!==enrollments.length||activeCount!==accounts.length)fail("unmatched or misordered fiscal enrollment boundary");
   if(boundaryIndex!==rawBoundaries.length)fail("unmatched or misordered Agreement boundary");
   if(agreementPeriodIndex!==rawAgreementPeriods.length)fail("unmatched or misordered Agreement daily period");
   if(reparationIndex!==rawReparations.length)fail("unmatched or misordered reparation period");
@@ -563,6 +613,7 @@ const settlementSnapshot = (accounts, settlement) => {
   return {
     settlement: {
       version: settlement.version, receipts,
+      ...(enrollments.length ? { accountEnrollments: enrollments } : {}),
       ...(amendments.length ? { rateAmendments: amendments } : {}),
       ...(upgraded ? { ordinaryArrearsSince: settlement.ordinaryArrearsSince } : {}),
       ...(reparationPeriods.length ? {reparationPeriods} : {}),
@@ -663,9 +714,39 @@ export const normalizeNationalTreasurySettlement = (
       } : {}),
     }
     : settlement;
-  const result = settlementSnapshot(accounts, rekeyed);
+  const result = settlementSnapshot(accounts, rekeyed, resolveOwner);
   assertFinanceReceiptIntegrity(accounts, result.settlement, result.states, projectFinance, resolveOwner);
   return result.settlement;
+};
+
+// Prospective reviewed account enrollment. A baseline-only ledger is not an
+// opt-in; its authored accounts cannot be converted to live cash implicitly.
+export const assertTreasuryEnrollmentReady = (treasury, owner, {
+  gameDate, projectFinance, resolveOwner = name => name,
+} = {}) => {
+  if (!treasury?.settlement) fail("existing Treasury has no live settlement");
+  if (treasury.accounts.some(account=>nameKey(resolveOwner(account.owner))===nameKey(resolveOwner(owner)))) fail("existing Treasury account cannot be replaced");
+  if (treasury.accounts.length>=NATIONAL_TREASURY_ACCOUNT_LIMIT) fail("account capacity exceeded");
+  const current=settlementSnapshot(treasury.accounts,treasury.settlement,resolveOwner);
+  assertFinanceReceiptIntegrity(treasury.accounts,current.settlement,current.states,projectFinance,resolveOwner);
+  dateOf(gameDate);
+  if (current.states.some(state=>state.asOfDate!==gameDate)) fail("enrollment clock does not match accepted fiscal date");
+  assertEnrollmentEndpoints(owner,current.reparationHistory,current.agreementProgress,resolveOwner);
+  return current;
+};
+
+export const appendNationalTreasuryAccount = (treasury, account, {
+  gameDate, projectFinance, resolveOwner = name => name, authorize,
+} = {}) => {
+  if(typeof authorize!=="function"||!account?.openingAssessment||account.source?.kind!=="reviewed"||account.cashAsOfDate!==gameDate) fail("reviewed prospective account required");
+  const current=assertTreasuryEnrollmentReady(treasury,account.owner,{gameDate,projectFinance,resolveOwner});
+  const accounts=[...treasury.accounts,account];
+  const entry=enrollmentAnchor(account,current.settlement.receipts,current.settlement.agreementBoundaries??[]);
+  const result=settlementSnapshot(accounts,{...current.settlement,
+    accountEnrollments:[...(current.settlement.accountEnrollments??[]),entry]},resolveOwner);
+  assertFinanceReceiptIntegrity(accounts,result.settlement,result.states,projectFinance,resolveOwner);
+  if(authorize(structuredClone(account),structuredClone(entry))!==true)fail("enrollment mandate refused");
+  return {...treasury,accounts,settlement:result.settlement};
 };
 
 // Native command contract only. Caller must supply a trusted authorization
@@ -683,7 +764,7 @@ export const appendNationalTreasuryRateAmendment = (treasury, raw, {
   const owner = identifier(raw.owner), index = treasury.accounts.findIndex((account) => account.owner === owner);
   if (index < 0) fail("rate amendment has no sourced account");
   const account = treasury.accounts[index], schedule = current.schedules[index];
-  const afterReceipt = current.settlement.receipts.at(index - treasury.accounts.length);
+  const afterReceipt = current.settlement.receipts.findLast(receipt=>receipt.owner===owner);
   const entry = {
     owner, acceptedAt: gameDate, afterReceiptId: afterReceipt?.id ?? null,
     previousAmendmentId: schedule.at(-1)?.id ?? null,

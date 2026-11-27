@@ -24,6 +24,7 @@ export function treasuryBudgetContext({world,game,shared=false,unseen=false}={})
   const {rateId,monthlyCashFlows}=budgetRateAt(account,treasury.settlement,game.gameDate);
   if(!monthlyCashFlows)fail("budget composition requires assessed rates");
   const stamp={country:game.country,actor,date:game.gameDate,round:game.round,
+    actorRevision:game.playerControl?.revision??0,
     treasury:JSON.stringify(treasury),finance:JSON.stringify(world.projectFinance??null),
     stats:JSON.stringify(world.countryStats?.[actor]??null),
     scenario:JSON.stringify([world.simulationRules??null,world.startingTimelineText??null,world.prehistory??null]),

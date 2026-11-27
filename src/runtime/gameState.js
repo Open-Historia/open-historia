@@ -3,6 +3,13 @@ import { normalizePromptReference, normalizePromptSnapshot } from "./promptSnaps
 import { normalizeCanonFacts, normalizeHistoryEras, normalizeHistoryYears } from "./historyTiers.js";
 import { JSON_URLS, getPrimedScenarioRegionCatalog, loadTurnRestorePoint, primeJson, publishJsonWriteBatch, readJson, reportPerfOperation, writeJson } from "./assets.js";
 import { withMapClaims } from "./mapClaims.js";
+import { assertActorStamp, assertActorIdentity, actorTransitionSidecars } from "../../server/runtimeActorTransition.js";
+import { actorRecords, replaceActorRecords } from "./playerControlTransition.js";
+import { unitOrderFields } from "../../server/runtimeUnitOrder.js";
+import { hasActorControl } from "./playerControlActions.js";
+import { controlSessionUrl } from "./playerControlSession.js";
+import { transitionBaseHashes } from "../../server/runtimeActorTransition.js";
+import { advisorOfSeat, SEAT_ADVISORS_ROLE } from "./seatAdvisors.js";
 import { populationFigureOf } from "./populationFigure.js";
 import { normalizeNaviesRaised, normalizeSeaBattles } from "./naval/record.js";
 import { normalizeBlockades } from "./naval/blockade.js";
@@ -5077,8 +5084,11 @@ const buildCanonicalTurnPayload = ({
   game = {},
   colors = {},
   world = {},
-} = {}, { expectedGameId = "", preserveApprovedEvents = false } = {}) => {
+  advisor,
+  intercepts,
+} = {}, { expectedGameId = "", preserveApprovedEvents = false, expectedActor, expectedTurnActor, expectedRestoreActor } = {}) => {
   const normalizedWorld = normalizeWorldState(world);
+  const sidecars = expectedActor ? actorTransitionSidecars({ advisor, intercepts }) : {};
 
   const eventLog = normalizeEvents(events);
   const normalizedEvents = preserveApprovedEvents
@@ -5095,6 +5105,9 @@ const buildCanonicalTurnPayload = ({
     game: cloneValue(normalizeGameData(game)),
     colors: colors && typeof colors === "object" && !Array.isArray(colors) ? cloneValue(colors) : {},
     world: normalizedWorld,
+    ...(expectedActor ? { expectedActor, ...cloneValue(sidecars) } : {}),
+    ...(expectedTurnActor ? { expectedTurnActor } : {}),
+    ...(expectedRestoreActor ? { expectedRestoreActor } : {}),
     ...(String(expectedGameId ?? "").trim() ? { expectedGameId: String(expectedGameId).trim() } : {}),
   };
 };
@@ -5119,7 +5132,7 @@ const commitCanonicalTurnPayload = async (payload, {
   // written over the new save. writeJson is safe the same way, by priming the URL
   // it wrote rather than the one that is current.
   const generationUrl = String(JSON_URLS.game || "");
-  const response = await fetch("/api/runtime/turn-commit", {
+  const response = await fetch(controlSessionUrl("/api/runtime/turn-commit"), {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body,
@@ -5127,14 +5140,27 @@ const commitCanonicalTurnPayload = async (payload, {
   if (!response.ok) throw new Error(`Failed to commit canonical turn: HTTP ${response.status}`);
 
   let committed = payload;
+  let echoedAssets = null;
   let transactionId = "";
   try {
     const echoed = await response.json();
-    if (echoed?.assets && typeof echoed.assets === "object") committed = echoed.assets;
+    if (echoed?.assets && typeof echoed.assets === "object") {
+      echoedAssets = echoed.assets;
+      committed = echoedAssets;
+    }
     transactionId = String(echoed?.transactionId ?? "");
   } catch {
     // Alternate/older stores may answer without JSON. The normalized submitted
     // generation remains the best available client representation.
+  }
+
+  // Unlike ordinary legacy turn echoes, an actor transition must prove the
+  // server accepted the paired private documents. Never publish an invented
+  // success after an older server ignored them or an echo could not be read.
+  if (payload.expectedActor && (!echoedAssets || !Object.hasOwn(actorTransitionSidecars(echoedAssets), "advisor")
+      || echoedAssets.game?.country !== payload.game.country
+      || echoedAssets.game?.playerControl?.revision !== payload.game.playerControl?.revision)) {
+    throw new Error("Actor transition receipt is incomplete; reload the campaign before retrying.");
   }
 
   // Written, and to the right campaign (the store checked expectedGameId), but
@@ -5155,6 +5181,7 @@ const commitCanonicalTurnPayload = async (payload, {
     { url: JSON_URLS.game, value: committed.game },
     { url: JSON_URLS.colors, value: committed.colors },
     { url: JSON_URLS.world, value: committed.world, cacheClone: false, normalized: true },
+    ...(Object.hasOwn(committed, "advisor") ? [{ url: JSON_URLS.advisor, value: committed.advisor }, { url: JSON_URLS.intercepts, value: committed.intercepts }] : []),
   ], { emitEvents });
 
   worldViewRaw = committed.world;
@@ -5209,9 +5236,11 @@ export const writeCanonicalTurnState = (state = {}, {
   expectedGameId = "",
   emitEvents = true,
   preserveApprovedEvents = false,
+  expectedTurnActor,
+  expectedRestoreActor,
 } = {}) => {
   const startedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
-  const payload = buildCanonicalTurnPayload(state, { expectedGameId, preserveApprovedEvents });
+  const payload = buildCanonicalTurnPayload(state,{expectedGameId,preserveApprovedEvents,expectedTurnActor,expectedRestoreActor});
   return enqueueCanonicalGenerationWrite(() => commitCanonicalTurnPayload(payload, { emitEvents, startedAt }));
 };
 
@@ -5238,6 +5267,7 @@ export const mutateCanonicalTurnState = (mutator, {
   guardRuntimeGeneration = true,
   preserveApprovedEvents = false,
   fence = null,
+  expectedActor = null,
 } = {}) => {
   if (typeof mutator !== "function") {
     return Promise.reject(new TypeError("mutateCanonicalTurnState requires a mutator function."));
@@ -5253,7 +5283,23 @@ export const mutateCanonicalTurnState = (mutator, {
 
   return underFence(fence, mutator, (apply) => enqueueCanonicalGenerationWrite(async () => {
     assertRuntimeGeneration();
-    const [actions, chats, events, game, world, colors] = await Promise.all([
+    const transitionBase={};
+    const strictRead = async (url, expectsArray, key) => {
+      const value = await readJson(url, { force: true });
+      if (expectsArray ? !Array.isArray(value) : !value || typeof value !== "object" || Array.isArray(value)) {
+        throw new Error("Invalid canonical document during actor transition.");
+      }
+      transitionBase[key]=cloneValue(value);
+      return value;
+    };
+    const [actions, chats, events, game, world, colors] = await Promise.all(expectedActor ? [
+      strictRead(JSON_URLS.actions, true, "actions").then(normalizeActions),
+      strictRead(JSON_URLS.chat, true, "chat").then(normalizeChats),
+      strictRead(JSON_URLS.events, true, "events").then(normalizeEvents),
+      strictRead(JSON_URLS.game, false, "game").then(normalizeGameData),
+      strictRead(JSON_URLS.world, false, "world").then(raw => withMapClaims(normalizeWorldState(raw), getPrimedScenarioRegionCatalog())),
+      strictRead(JSON_URLS.colors, false, "colors"),
+    ] : [
       readActionsState({ force: true }),
       readChatsState({ force: true }),
       readEventsState({ force: true }),
@@ -5262,6 +5308,20 @@ export const mutateCanonicalTurnState = (mutator, {
       readJson(JSON_URLS.colors, { defaultValue: {}, force: true }),
     ]);
     const current = { actions, chats, events, game, world, colors };
+    if (expectedActor) {
+      assertActorStamp(expectedActor, game);
+      if (!String(expectedGameId).trim()) throw new Error("Actor transition requires an expected campaign.");
+      // A transport failure is NOT an empty private document. Read both in
+      // the canonical queue; only an absent file on an older save is empty.
+      const [advisor, intercepts] = await Promise.all([
+        readConversationJson(JSON_URLS.advisor, { force: true }),
+        readJson(JSON_URLS.intercepts, { force: true }).catch(error => { if (error?.status === 404) return {}; throw error; }),
+      ]);
+      if (!Array.isArray(advisor) || !intercepts || typeof intercepts !== "object" || Array.isArray(intercepts)) throw new Error("Invalid private actor documents.");
+      Object.assign(current, { advisor, intercepts });
+      Object.assign(transitionBase,{advisor,intercepts});
+    }
+    const expectedTransitionBase=expectedActor?await transitionBaseHashes(transitionBase):undefined;
     const patch = await apply(current);
     assertRuntimeGeneration();
     if (!patch || typeof patch !== "object") {
@@ -5275,7 +5335,10 @@ export const mutateCanonicalTurnState = (mutator, {
         ? patch.chats
         : Object.prototype.hasOwnProperty.call(patch, "chat") ? patch.chat : chats,
     };
-    const payload = buildCanonicalTurnPayload(next, { expectedGameId, preserveApprovedEvents });
+    const payload = expectedActor
+      ? buildCanonicalTurnPayload(next, { expectedGameId, preserveApprovedEvents, expectedActor })
+      : buildCanonicalTurnPayload(next, { expectedGameId, preserveApprovedEvents });
+    if (expectedActor) payload.expectedTransitionBase=expectedTransitionBase;
     return commitCanonicalTurnPayload(payload, { emitEvents, startedAt });
   }));
 };
@@ -5364,6 +5427,8 @@ export const mutateRuntimeDocument = (key, mutator, {
   };
   return underFence(fence, mutator, (apply) => enqueueCanonicalGenerationWrite(async () => {
     assertRuntimeGeneration();
+    if (writeOptions.expectedActor) assertActorIdentity(writeOptions.expectedActor,
+      normalizeGameData(await readJson(JSON_URLS.game,{force:true})));
     const current = await document.read();
     const next = await apply(current);
     assertRuntimeGeneration();
@@ -5376,9 +5441,124 @@ export const mutateWorldState = (mutator, options) => mutateRuntimeDocument("wor
 export const mutateChatsState = (mutator, options) => mutateRuntimeDocument("chats", mutator, options);
 export const mutateEventsState = (mutator, options) => mutateRuntimeDocument("events", mutator, options);
 export const mutateActionsState = (mutator, options) => mutateRuntimeDocument("actions", mutator, options);
+
+// Actor-aware commands are scoped inside the same canonical write queue,
+// never from a panel snapshot. Ordinary pre-switch solo writes retain their
+// old list semantics. Callers capture the clock BEFORE awaiting AI or review;
+// the store repeats the freshness check at the actual PUT.
+const mutatePlayerRecordsState = (key, mutator, options = {}) => {
+  const { expectedActor, expectedGameId } = options;
+  if (!expectedActor || !expectedGameId) return Promise.reject(new Error("Player control: captured actor and campaign required"));
+  const field = key==="actions" ? "ownerCode" : "player";
+  const url = key==="actions" ? JSON_URLS.actions : JSON_URLS.chat;
+  const normalize = key==="actions" ? normalizeActions : normalizeChats;
+  const gameUrl=String(JSON_URLS.game);
+  return enqueueCanonicalGenerationWrite(async () => {
+    const assertCampaign=()=>{
+      if (String(JSON_URLS.game)!==gameUrl) throw new Error("Player control: active campaign changed");
+    };
+    assertCampaign();
+    const game = normalizeGameData(await readJson(gameUrl,{force:true}));
+    assertActorIdentity(expectedActor,game);
+    // No default on a full-document write. A failed read is not an empty queue.
+    const raw = await readJson(url,{force:true});
+    if (!Array.isArray(raw)) throw new Error("Player control: invalid stored "+key);
+    const scoped = hasActorControl(game);
+    const world = scoped ? normalizeWorldState(await readJson(JSON_URLS.world,{force:true})) : null;
+    // Leave unrelated raw records byte-equivalent as JSON values. Normalize
+    // only the actor's projection, not the entire stored foreign ledger.
+    const owned = scoped ? actorRecords(raw,game,world,field) : raw;
+    const visible = normalize(owned);
+    if (scoped && visible.length!==owned.length) throw new Error("Player control: malformed stored "+key);
+    const next = await mutator(visible);
+    if (next == null) return null;
+    if (!Array.isArray(next)) throw new Error("Player control: invalid "+key+" mutation");
+    if (scoped && next.some(row=>row && row[field]!=null && typeof row[field]!=="string")) {
+      throw new Error("Player control: malformed record owner");
+    }
+    const replacement=normalize(next);
+    if (replacement.length!==next.length) throw new Error("Player control: malformed "+key+" mutation");
+    const merged=scoped ? replaceActorRecords(raw,replacement,game,world,field) : replacement;
+    assertCampaign();
+    const saved=await writeJson(url,merged,{pretty:true,...options});
+    return scoped ? actorRecords(saved,game,world,field) : saved;
+  });
+};
+// The native unit command changes the queue and immediate map effects as one
+// recoverable pair. Only those fields participate in the compare-and-swap.
+export const mutateUnitOrderState = (mutator,{expectedActor,expectedGameId}={}) => {
+  if (!expectedActor || !expectedGameId) return Promise.reject(new Error("Unit order requires captured actor and campaign."));
+  const gameUrl=JSON_URLS.game, actionUrl=JSON_URLS.actions, worldUrl=JSON_URLS.world;
+  return enqueueCanonicalGenerationWrite(async()=>{
+    const check=()=>{if(JSON_URLS.game!==gameUrl)throw new Error("Unit order campaign changed.");};
+    check();
+    const [rawGame,rawActions,rawWorld]=await Promise.all([gameUrl,actionUrl,worldUrl].map(url=>readJson(url,{force:true})));
+    const game=normalizeGameData(rawGame);
+    assertActorStamp(expectedActor,game);
+    const before=unitOrderFields(rawActions,rawWorld);
+    const world=normalizeWorldState(rawWorld);
+    const scoped=hasActorControl(game);
+    const actions=normalizeActions(scoped?actorRecords(rawActions,game,world,"ownerCode"):rawActions);
+    const patch=await mutator({game,world,actions});
+    if (!patch) return null;
+    if (!Array.isArray(patch.actions)||!patch.world) throw new Error("Invalid unit order mutation.");
+    const normalized=normalizeActions(patch.actions);
+    if (normalized.length!==patch.actions.length) throw new Error("Invalid queued unit action.");
+    const nextActions=scoped?replaceActorRecords(rawActions,normalized,game,world,"ownerCode"):normalized;
+    const nextWorld=normalizeWorldState(patch.world);
+    // A unit transaction must not normalize away an unrelated stored row.
+    // Preserve raw rows whenever the native projection did not change.
+    const retainUnchanged=(raw,baseline,next)=>{
+      const previous=new Map(baseline.map(row=>[row.id,row]));
+      const original=new Map(raw.map(row=>[row?.id,row]));
+      const touched=new Set(next.map(row=>row.id));
+      const kept=next.map(row=>{
+        const old=previous.get(row.id);
+        return old && original.has(row.id) && JSON.stringify(old)===JSON.stringify(row)?original.get(row.id):row;
+      });
+      // If the normalizer omitted a raw row, the operation has no authority
+      // to drop it incidentally. Preserve it; store validation may refuse
+      // malformed identities, rather than silently deleting them.
+      return [...kept,...raw.filter(row=>!previous.has(row?.id)&&!touched.has(row?.id))];
+    };
+    const after={
+      actions:nextActions,
+      units:retainUnchanged(before.units,world.units,nextWorld.units),
+      pendingUnitOrders:retainUnchanged(before.pendingUnitOrders,world.pendingUnitOrders,nextWorld.pendingUnitOrders),
+    };
+    check();
+    const response=await fetch(controlSessionUrl("/api/runtime/turn-commit"),{method:"PUT",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({expectedGameId,expectedUnitActor:expectedActor,unitOrderMutation:{before,after}})});
+    if (!response.ok) throw new Error("Failed to commit unit order: HTTP "+response.status);
+    const result=await response.json();
+    if (!result?.transactionId || !Array.isArray(result.assets?.actions) || !result.assets?.world
+        || JSON.stringify(unitOrderFields(result.assets.actions,result.assets.world))!==JSON.stringify(after)) throw new Error("Unit order receipt is incomplete; reload before retrying.");
+    check();
+    const savedWorld=normalizeWorldState(result.assets.world);
+    publishJsonWriteBatch([{url:actionUrl,value:result.assets.actions},{url:worldUrl,value:savedWorld,normalized:true,cacheClone:false}]);
+    return {...result.assets,world:savedWorld,actions:scoped?actorRecords(result.assets.actions,game,savedWorld,"ownerCode"):result.assets.actions};
+  });
+};
+export const mutatePlayerActionsState = (mutator, options) => mutatePlayerRecordsState("actions",mutator,options);
+export const mutatePlayerChatsState = (mutator, options) => mutatePlayerRecordsState("chats",mutator,options);
 export const mutateGameData = (mutator, options) => mutateRuntimeDocument("game", mutator, options);
 export const mutateInterceptsState = (mutator, options) => mutateRuntimeDocument("intercepts", mutator, options);
 export const mutateAdvisorState = (mutator, options) => mutateRuntimeDocument("advisor", mutator, options);
+
+// The active government owns the root advisor transcript. Reserved seat
+// envelopes are never sent to or edited by a player-facing advisor writer.
+export const readPlayerAdvisorMessages = async options => advisorOfSeat(await readAdvisorMessages(options),"");
+export const mutatePlayerAdvisorState = (mutator,options={}) => {
+  if (!options.expectedActor || !options.expectedGameId) return Promise.reject(new Error("Player control: captured advisor actor required"));
+  return mutateAdvisorState(async current=>{
+    const next=await mutator(advisorOfSeat(current,""));
+    if (next==null) return null;
+    if (!Array.isArray(next)||next.some(row=>row?.role===SEAT_ADVISORS_ROLE)) throw new Error("Player control: invalid advisor transcript");
+    // Keep archived seats exactly as stored, including any reserved metadata.
+    // The active transcript mutator has no authority to repair their envelopes.
+    return [...next,...current.filter(row=>row?.role===SEAT_ADVISORS_ROLE)];
+  },options).then(saved=>saved==null?null:advisorOfSeat(saved,""));
+};
 export const mutateSharedSessionState = (mutator, options) => mutateRuntimeDocument("shared", mutator, options);
 export const mutateFlagsState = (mutator, options) => mutateRuntimeDocument("flags", mutator, options);
 

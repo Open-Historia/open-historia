@@ -366,6 +366,7 @@ const startViews = () => {
 // first opening is undone, since nothing else holds the engine window open.
 export const hostSharedGame = async ({ settings, name, resuming = false } = {}) => {
   if (sharedGameActive()) throw new Error("A shared game is already open.");
+  if (getLibraryState().activeGame?.controlRevision>0) throw new Error("Campaigns with a country-control history cannot be hosted as shared games.");
   const probe = await fetch("/api/multiplayer/engine").then((response) => response.json()).catch(() => ({ supported: false }));
   // On the development server only, a developer may open /engine.html in
   // another tab of the same origin and host from this one, without the desktop

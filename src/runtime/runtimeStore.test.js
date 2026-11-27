@@ -106,3 +106,12 @@ test("accepted worker Stats immediately publishes only the affected country slic
   assert.equal(history.length,2);
   assert.deepEqual(history[1]["Republic of Latvia"],[]);
 });
+
+test("actor epoch distinguishes same-date A-B-A from a fresh read",()=>{
+  const game={...GAME,country:"France",playerControl:{version:1,revision:2,formerCountries:["Spain"]}};
+  const published=runtimeGameStamp(game);
+  assert.equal(isStaleGameRead({...game,playerControl:undefined},published),true);
+  assert.equal(isStaleGameRead({...game,playerControl:{...game.playerControl,revision:1}},published),true);
+  assert.equal(isStaleGameRead(game,published),false);
+  assert.equal(isStaleGameRead({...game,playerControl:{...game.playerControl,revision:3}},published),false);
+});

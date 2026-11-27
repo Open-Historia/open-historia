@@ -160,6 +160,9 @@ import { describeGoalForAdvisor, playerGoalOf } from "../../runtime/playerGoal.j
 import { describeReportsForPrompt, normalizeReports } from "../../runtime/reports.js";
 import { describeDocumentsForAdvisor } from "../../runtime/reportDelivery.js";
 import { viewAsSeen } from "../../runtime/gameState.js";
+import { hasActorControl, playerActionsFor, playerChatsFor } from "../../runtime/playerControlActions.js";
+import { advisorOfSeat } from "../../runtime/seatAdvisors.js";
+import { getRuntimeSlice } from "../../runtime/runtimeStore.js";
 import { governmentFinanceAdvisorContext } from "../../runtime/governmentFinanceView.js";
 import { advisorRostraContext } from "../../runtime/advisorRostra.js";
 import { publicAudienceOptions, publicIssuerOptions, publicStatementContext, permitsPublicDraft } from "../../runtime/publicCommunications.js";
@@ -3757,7 +3760,7 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
         };
     }
     await ensurePromptsLoaded();
-    const [savedGame, actionData, savedChats, savedWorld, savedEvents, advisorData] = await Promise.all([
+    const [savedGame, savedActions, savedChats, savedWorld, savedEvents, savedAdvisor] = await Promise.all([
         readJson(JSON_URLS.game, { defaultValue: {} }),
         readJson(JSON_URLS.actions, { defaultValue: [] }),
         readJson(JSON_URLS.chat, { defaultValue: [] }),
@@ -3768,10 +3771,13 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
     // While a skip is being revealed, the advisor knows what the player has been
     // shown and no more (runtime/unseenEvents.js): an event still to come — or
     // one Intervene may yet discard — is not something its staff can speak of.
-    const { game: gameData, chats: chatData, world: worldData, events: eventData, unseen: hiddenFinanceEvents } = await viewAsSeen({
+    const { game: gameData, chats: seenChats, world: worldData, events: eventData, unseen: hiddenFinanceEvents } = await viewAsSeen({
         game: savedGame, chats: savedChats, world: savedWorld, events: savedEvents,
     });
 
+    const actionData=playerActionsFor(savedActions,savedGame,savedWorld);
+    const advisorData=advisorOfSeat(savedAdvisor,"");
+    const chatData=hasActorControl(savedGame) ? filterChatsVisibleTo(seenChats,savedGame.country) : seenChats;
     // The older conversations kept on file nearest to what the player asks
     // (AI/chatArchive.js): a moment at most, on this device.
     const lastQuestion = [...(Array.isArray(advisorData) ? advisorData : [])].reverse()
@@ -3928,11 +3934,15 @@ ${recipient.personality ? `Personality and operating principles: ${recipient.per
 // specific speaker's saved reply and pass them through native validation.
 // Sequential batches preserve full participation with optional independent generation.
 export async function sendAdvisorGroupMessage({ threadId, messages, onSpeakerChunk, onSpeakerComplete, onBatchComplete, shouldAbort } = {}) {
-    const [stored, currentActions] = await Promise.all([
-        readJson(JSON_URLS.advisor, { defaultValue: [], force: true }),
-        readJson(JSON_URLS.actions, { defaultValue: [], force: true }),
+    const [rawAdvisor, rawActions, game, world] = await Promise.all([
+        readJson(JSON_URLS.advisor, { force: true }),
+        readJson(JSON_URLS.actions, { force: true }),
+        readJson(JSON_URLS.game, { force: true }),
+        readJson(JSON_URLS.world, { force: true }),
     ]);
-    if (!Array.isArray(currentActions)) throw new Error("Current Actions could not be verified for Advisor proposal review.");
+    if (!Array.isArray(rawActions)||!Array.isArray(rawAdvisor)) throw new Error("Current Actions or Advisor could not be verified for proposal review.");
+    const stored = advisorOfSeat(rawAdvisor,"");
+    const currentActions = playerActionsFor(rawActions,game,world);
     const group = advisorGroupForReply(stored, threadId);
     const persistedGroupMessages = advisorMessagesFor(stored, threadId);
     const contacts = advisorContacts(stored);
@@ -4113,7 +4123,7 @@ export async function buildDiplomaticSystemPrompt(countries, playerCountry, spea
     // The panel passes its country objects; `- ${country}` of one read
     // "- [object Object]", and every leader was told that was the table.
     const participantList = countries.map(participantName).filter(Boolean).map((name) => `- ${name}`).join("\n");
-    const [savedGame, actionData, savedChats, savedWorld, savedEvents, advisorData] = await Promise.all([
+    const [savedGame, savedActions, savedChats, savedWorld, savedEvents, savedAdvisor] = await Promise.all([
         readJson(JSON_URLS.game, { defaultValue: {} }),
         readJson(JSON_URLS.actions, { defaultValue: [] }),
         readJson(JSON_URLS.chat, { defaultValue: [] }),
@@ -4127,6 +4137,8 @@ export async function buildDiplomaticSystemPrompt(countries, playerCountry, spea
         game: savedGame, chats: savedChats, world: savedWorld, events: savedEvents,
     });
 
+    const actionData=playerActionsFor(savedActions,savedGame,savedWorld);
+    const advisorData=hasActorControl(savedGame) ? [] : advisorOfSeat(savedAdvisor,"");
     // A leader only knows the conversations they are actually in. The leader
     // prompt carries the recent chat history, and this used to hand it EVERY
     // chat — so the polity answering here could see, and react to, what the
@@ -4179,7 +4191,8 @@ export async function buildDiplomaticSystemPrompt(countries, playerCountry, spea
     // turned gets the cover story the player wrote instead, and believes it.
     // The four most recently active, not the last four stored: the store lists
     // chats newest-created first, and an old thread can hold the newest cable.
-    const otherChats = speaker ? chats.filter((chat) => !isChatVisibleTo(chat, speaker)) : chats;
+    const heldChats=playerChatsFor(chats,savedGame,savedWorld);
+    const otherChats = speaker ? heldChats.filter((chat) => !isChatVisibleTo(chat, speaker)) : heldChats;
     const stolen = [
         ...sortDiplomaticChatsByRecentActivity(otherChats).slice(0, 4).map((chat) => {
             const who = (chat.countries || []).map((c) => c?.name).filter(Boolean).join(", ");
@@ -4295,7 +4308,9 @@ export async function buildDiplomaticSystemPrompt(countries, playerCountry, spea
 // Each recipient has an independent in-memory history, durable memory and
 // conversation generation. Legacy calls (without a threadId) use "chief".
 const advisorSessions = createAdvisorSessionRegistry();
-const advisorState = (threadId = "chief") => advisorSessions.get(threadId);
+const advisorState = (threadId = "chief") => advisorSessions.get(JSON.stringify([
+    JSON_URLS.game,getRuntimeSlice("game")?.playerControl?.revision??0,threadId,
+]));
 const diplomaticConversation = createConversationGeneration();
 const MAX_LIVE_CHAT_MESSAGES = 24;
 const RETAINED_LIVE_CHAT_MESSAGES = 18;

@@ -25,6 +25,7 @@ import fs from "node:fs";
 // The page's own server, behind the shared game (its documents are single player's).
 const local = new Map();
 globalThis.fetch = async (url, init = {}) => {
+  if (String(url).endsWith("/api/library")) return new Response(JSON.stringify({activeGameId:"one-door",games:[{id:"one-door",controlRevision:0}],token:"one-door"}),{status:200});
   const match = /\/api\/runtime\/json\/(\w+)/.exec(String(url));
   if (!match) return new Response("not found", { status: 404 });
   const key = match[1];
@@ -42,6 +43,7 @@ const { planWorldWrite, unroutedChanges, unroutedRefusal } = await import("./sea
 const { setSharedRequester } = await import("./sharedGameBridge.js");
 const { JSON_URLS, setRuntimeAssetEndpoints } = await import("../../runtime/assets.js");
 const gameState = await import("../../runtime/gameState.js");
+const { refreshLibraryCatalog } = await import("../../runtime/library.js");
 const units = await import("../../Game/Map/unitsController.js");
 const { saveSettledStructure } = await import("../../runtime/structurePlacement.js");
 const { VIEW_KEYS } = await import("../game/messages.js");
@@ -153,6 +155,7 @@ test("the map's units on a shared page: the stale-motion repair writes nothing t
   local.set("world", JSON.stringify({ units: [stale] }));
   local.set("game", JSON.stringify(GAME.game));
   local.set("actions", "[]");
+  await refreshLibraryCatalog({force:true});
   stop = units.startUnitsSync();
   try {
     for (let tries = 0; tries < 100 && JSON.parse(local.get("world")).units[0].status === "moving"; tries += 1) await settle(10);

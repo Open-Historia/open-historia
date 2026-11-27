@@ -20,7 +20,8 @@ import { HISTORY_TIERS, hasHistoryTiers, renderCanonFacts, renderHistoryTiers } 
 import { waterTypeIds } from "../../runtime/regionTypes.js";
 import { describeUnitTypesForPrompt, normalizeUnitTypes, unitTypeOf } from "../../runtime/unitTypes.js";
 import { isPendingAction, selectFocusPowers } from "./regionFocus.js";
-import { filterChatsVisibleTo } from "./chatVisibility.js";
+import { filterChatsVisibleTo, isChatVisibleTo } from "./chatVisibility.js";
+import { hasActorControl, scopedActionBundle } from "../../runtime/playerControlActions.js";
 import { buildForcePostureText } from "./forcePosture.js";
 import { regionNamer, unitHandles } from "./nameRefs.js";
 import { describePlayerGroupForPrompt } from "../../runtime/groups.js";
@@ -2559,6 +2560,8 @@ export const buildPromptContext = async (bundle, {
   targetDate = "",
   taskKey = "",
 } = {}) => {
+  bundle = scopedActionBundle(bundle);
+  if (conversation && hasActorControl(bundle.game) && !chatVisibleTo) chatVisibleTo = bundle.game.country;
   // Phase 9.5B: the save still remembers everything, but each task should only pay
   // to CONSTRUCT context it can actually see. A null requiredKeys set is the
   // compatibility path and preserves the legacy "build everything" behavior.
@@ -2812,7 +2815,9 @@ export const buildPromptContext = async (bundle, {
     }));
     promptChats = split.active;
     archivedChats = split.archived;
-    currentChat = normalizedChat ?? promptChats[0] ?? null;
+    const directChat = normalizedChat && hasActorControl(bundle.game) && chatVisibleTo
+      && !isChatVisibleTo(normalizedChat,chatVisibleTo) ? null : normalizedChat;
+    currentChat = directChat ?? promptChats[0] ?? null;
   }
 
   if (wants("chat")) result.chat = JSON.stringify(promptChats);

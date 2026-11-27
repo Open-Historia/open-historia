@@ -15,7 +15,7 @@ import { uiString } from "../../runtime/translator.js";
 import { formatEconomicDisplayMinor, getActiveEconomicDisplayCurrency, subscribeEconomicDisplayCurrency } from "../../runtime/economicDisplayCurrency.js";
 import { nationalTreasuryView } from "../../runtime/nationalTreasuryView.js";
 import { unseenEvents } from "../../runtime/unseenEvents.js";
-import { applyProjectOpsToWorld, mutateActionsState, mutateAdvisorState, mutateWorldState, normalizeActionEntry, readActionsState, readAdvisorMessages, readWorldStateView, viewAsSeen } from "../../runtime/gameState.js";
+import { applyProjectOpsToWorld, mutatePlayerActionsState, mutatePlayerAdvisorState, mutateWorldState, normalizeActionEntry, readActionsState, readPlayerAdvisorMessages as readAdvisorMessages, readWorldStateView, viewAsSeen } from "../../runtime/gameState.js";
 import { ADVISOR_RECIPIENT_TYPES, CHIEF_ADVISOR_THREAD, advisorContacts, advisorGroupForReply, advisorGroups, advisorMessagesFor, advisorOfficeStatus, advisorRecipientType, archiveAdvisorContact, archiveAdvisorGroup, createAdvisorGroup, reviseAdvisorGroup, chiefAdvisorProfile, createAdvisorContact, politicalAdvisorOffices, reorderAdvisorContact, replaceAdvisorThread, resetChiefAdvisorProfile, reviseAdvisorContact, saveChiefAdvisorProfile, withSavedActionReceipts } from "../../runtime/advisorThreads.js";
 import { getPoliticalProfile } from "../../runtime/politicalActors.js";
 import StorageProblemNotice from "./storageProblemNotice.jsx";
@@ -45,6 +45,7 @@ import { commitWithVotingRuleBackfill } from "../AI/institutionGovernanceRetry.j
 import { gmChangesSince } from "../../runtime/gmChanges.js";
 import { compareGameDates, formatGameDateReadable } from "../../runtime/gameDates.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
+import { playerActionsFor, playerWriteOptions } from "../../runtime/playerControlActions.js";
 import { useUnseenEventIds } from "./useUnseenEvents.js";
 import { commitInstitutionGovernanceCommand, commitInstitutionalPlayerProposal, commitInstitutionalPlayerVoteRequest } from "../../runtime/institutionalGovernance.js";
 import { commitInstitutionLifecycleCommand } from "../../runtime/institutionLifecycle.js";
@@ -663,17 +664,18 @@ const AdvisorChart = ({ config }) => {
 let advisorLoadFailed = false;
 let onAdvisorSaveResult = null;
 
-const saveMessages = async (messages, threadId = CHIEF_ADVISOR_THREAD, options = {}) => {
+const saveAdvisorMessages = async (messages, threadId = CHIEF_ADVISOR_THREAD, options = {}, actorOptions) => {
     if (advisorLoadFailed) return false;
+    const report=onAdvisorSaveResult;
     try {
         // The turn may be posting documents to this same file. Merge inside
         // its canonical write queue, modifying *only* this recipient's messages.
-        await mutateAdvisorState((stored) => replaceAdvisorThread(stored, threadId, messages, options));
-        onAdvisorSaveResult?.(true);
+        await mutatePlayerAdvisorState((stored) => replaceAdvisorThread(stored, threadId, messages, options),actorOptions);
+        report?.(true);
         return true;
     } catch (err) {
         console.error("Failed to save advisor conversation:", err);
-        onAdvisorSaveResult?.(false);
+        report?.(false);
         return false;
     }
 };
@@ -1081,7 +1083,21 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
     const [contactsBusy, setContactsBusy] = useState(false);
     const sideEffectPendingRef = useRef(0);
     const [sideEffectsBusy, setSideEffectsBusy] = useState(false);
-    const playerPolity = useRuntimeState("game", (game) => String(game?.country || ""));
+    const actorGame=useRuntimeState("game");
+    const actorAliases=useRuntimeState("world",world=>world?.polityOverrides??{});
+    const actorCampaignId=getLibraryState()?.activeGameId;
+    // This ref belongs to the mounted actor epoch. A late reply's closure
+    // cannot adopt the next government's identity after a keyed remount.
+    const actorContext=useRef({game:actorGame,campaignId:actorCampaignId});
+    if (actorContext.current.campaignId===actorCampaignId &&
+        (!actorContext.current.game?.country || (actorContext.current.game?.playerControl?.revision??0)===(actorGame?.playerControl?.revision??0))) {
+        actorContext.current.game=actorGame;
+    }
+    const actorOptions=()=>playerWriteOptions(actorContext.current.game,actorContext.current.campaignId);
+    const mutateAdvisorState=fn=>mutatePlayerAdvisorState(fn,actorOptions());
+    const mutateActionsState=fn=>mutatePlayerActionsState(fn,actorOptions());
+    const saveMessages=(rows,threadId,options)=>saveAdvisorMessages(rows,threadId,options,actorOptions());
+    const playerPolity=String(actorGame?.country||"");
     // Only the player's government, as text: the whole world re-rendered this panel on every write a turn made.
     const governmentText = useRuntimeState("world", (world) => JSON.stringify(getPoliticalProfile(world || {}, playerPolity)?.government ?? null), playerPolity);
     const politicalWorld = React.useMemo(() => {
@@ -1112,7 +1128,9 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
         setVisibleMessageLimit((current) => current + ADVISOR_RENDER_WINDOW_STEP);
     }, []);
     const allowedUnitTypes          = useRuntimeState("world", selectAllowedUnitTypes);
-    const actionStates = useRuntimeState("actions", selectReviewedAdvisorActions);
+    const actionStates = useRuntimeState("actions",
+        rows=>selectReviewedAdvisorActions(playerActionsFor(rows,actorGame,{polityOverrides:actorAliases})),
+        playerPolity+"|"+(actorGame?.playerControl?.revision??0));
     // The scrollable history div, and whether it should be kept pinned to the
     // bottom as new content (streaming tokens, a new reply) arrives. Starts
     // true (a fresh reply should follow); flips false the moment the player

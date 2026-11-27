@@ -9,6 +9,9 @@ import { assertCustomStatsAsset, seedCustomStatGrowth } from "./statIndexDefinit
 import {seedScenarioStatBaselines,assertScenarioBaselineDefinition,assertScenarioBundleBaselines,bundleStatsDefinition} from "./scenarioStatBaselines.js";
 import { assertTreasuryIntakeReview } from "./treasuryIntakeReview.js";
 import { assertExpectedRuntimeWorldGame } from "./runtimeWorldWriteGuard.js";
+import { actorTransitionSidecars, assertActorTransitionRequest, assertRuntimeActorWrite, assertControlSession, assertUnchangedControl, assertTransitionBase, TRANSITION_BASE_KEYS } from "./runtimeActorTransition.js";
+import { createHash } from "node:crypto";
+import { applyUnitOrderCommit, isUnitOrderCommit, validateUnitOrderJournal } from "./runtimeUnitOrder.js";
 import { standInOf } from "./sharedGameStandIn.js";
 import { layOutScenarioBundle } from "./mapProjection.js";
 import path from "path";
@@ -1933,6 +1936,7 @@ const readGameFigures = (gameId) => {
   const events = readJsonFile(eventsPath, []);
   const figures = {
     country: String(gameData?.country ?? "").trim(),
+    controlRevision: gameData?.playerControl?.revision??0,
     currentDate: String(gameData?.gameDate ?? "").trim(),
     eventCount: Array.isArray(events) ? events.length : 0,
     pendingActions: Array.isArray(actions)
@@ -1996,6 +2000,7 @@ const buildGameCatalog = () => {
       cacheToken,
       canDelete: true,
       country: figures.country,
+      controlRevision: figures.controlRevision,
        coverImageUrl: ownCoverImageUrl ?? scenario?.coverImageUrl ?? null,
        currentDate: figures.currentDate,
        eventCount: figures.eventCount,
@@ -2780,6 +2785,11 @@ const updateGame = (
   }
   // Refused before anything is written: an edit that also opens the game.
   if (setActive) assertActiveGameMayChange(gameId);
+  recoverPendingTurnCommit(gameId);
+  if (game || gamePatch) {
+    const current=readJsonFile(getGameJsonPath(gameId,"game"),{});
+    assertUnchangedControl(current,game??{...current,...gamePatch});
+  }
 
   // Re-pointing a game at another scenario: "Import & play" on a game whose map
   // this library lacked, once the map is here. Only ever at a scenario this
@@ -3853,6 +3863,7 @@ const canonicalizeTurnCommit = (payload) => {
   validateTurnCommitShape(payload);
   const world = canonicalizeWorldCountryRefs(payload.world);
   return {
+    ...actorTransitionSidecars(payload),
     actions: payload.actions,
     chat: payload.chat,
     events: payload.events,
@@ -3884,8 +3895,10 @@ const recoverPendingTurnCommit = (gameId) => {
   if (!journal || journal.version !== 1 || !journal.assets) {
     throw new Error(`Invalid pending turn commit journal for ${gameId}.`);
   }
-  const assets = canonicalizeTurnCommit(journal.assets);
-  for (const key of TURN_COMMIT_ASSET_KEYS) writeJsonFileAtomic(getGameJsonPath(gameId, key), assets[key]);
+  const paired = journal.kind === "unit-order";
+  const assets = paired ? validateUnitOrderJournal(journal.assets) : canonicalizeTurnCommit(journal.assets);
+  const keys = paired ? ["actions","world"] : [...TURN_COMMIT_ASSET_KEYS, ...Object.keys(actorTransitionSidecars(assets))];
+  for (const key of keys) writeJsonFileAtomic(getGameJsonPath(gameId, key), assets[key]);
   fs.rmSync(journalPath, { force: true });
   writeGameMeta(gameId, {});
   return true;
@@ -3895,7 +3908,7 @@ const recoverPendingTurnCommit = (gameId) => {
 // written before any canonical domain is replaced. Each file is then replaced
 // atomically. A crash/error mid-commit leaves the journal for the next read or
 // write to finish. `failAfterAssetIndex` is only a deterministic test seam.
-const writeRuntimeTurnState = (payload, { failAfterAssetIndex = -1 } = {}) => {
+const writeRuntimeTurnState = (payload, { failAfterAssetIndex = -1, controlSession } = {}) => {
   ensureGameStore();
   // Checked BEFORE ensureRuntimeWriteGameId, which creates and activates a game
   // when none is active: a turn stamped for a campaign the player deleted while
@@ -3910,15 +3923,31 @@ const writeRuntimeTurnState = (payload, { failAfterAssetIndex = -1 } = {}) => {
         : `Turn commit belongs to game "${expectedGameId}", but no game is active.`);
     }
   }
+  const paired = isUnitOrderCommit(payload);
+  if (paired && !expectedGameId) throw new Error("Unit order requires an active campaign.");
+  const transition = Object.keys(actorTransitionSidecars(payload)).length > 0 || Object.hasOwn(payload, "expectedActor") || Object.hasOwn(payload, "expectedTurnActor") || Object.hasOwn(payload,"expectedRestoreActor");
+  if (transition && !expectedGameId) throw new Error("Actor transition requires an expected campaign.");
   const activeGameId = ensureRuntimeWriteGameId();
   recoverPendingTurnCommit(activeGameId);
-  const assets = canonicalizeTurnCommit(payload);
+  const liveGame=readJsonFile(getGameJsonPath(activeGameId,"game"),{});
+  assertControlSession(controlSession,activeGameId,liveGame,{explicit:transition||paired});
+  if (!paired) assertActorTransitionRequest(payload,liveGame);
+  if (payload.expectedActor) {
+    const actual=Object.fromEntries(TRANSITION_BASE_KEYS.map(key=>[key,createHash("sha256").update(JSON.stringify(readRuntimeJsonAsset(key).data)).digest("hex")]));
+    assertTransitionBase(payload.expectedTransitionBase,actual);
+  }
+  const assets = paired ? applyUnitOrderCommit(payload,activeGameId,
+    readJsonFile(getGameJsonPath(activeGameId,"game"),null),
+    readJsonFile(getGameJsonPath(activeGameId,"actions"),null),
+    readJsonFile(getGameJsonPath(activeGameId,"world"),null),resolveOwnerRef)
+    : canonicalizeTurnCommit(payload);
   const transactionId = `turn-${Date.now()}-${process.pid}-${Math.random().toString(16).slice(2)}`;
   const journalPath = turnCommitJournalPath(activeGameId);
-  writeJsonFileAtomic(journalPath, { version: 1, transactionId, createdAt: new Date().toISOString(), assets });
+  writeJsonFileAtomic(journalPath, { version: 1, ...(paired?{kind:"unit-order"}:{}), transactionId, createdAt: new Date().toISOString(), assets });
 
-  for (let index = 0; index < TURN_COMMIT_ASSET_KEYS.length; index += 1) {
-    const key = TURN_COMMIT_ASSET_KEYS[index];
+  const keys = paired ? ["actions","world"] : [...TURN_COMMIT_ASSET_KEYS, ...Object.keys(actorTransitionSidecars(assets))];
+  for (let index = 0; index < keys.length; index += 1) {
+    const key = keys[index];
     writeJsonFileAtomic(getGameJsonPath(activeGameId, key), assets[key]);
     if (index === failAfterAssetIndex) throw new Error(`Injected turn-commit failure after ${key}.`);
   }
@@ -4125,11 +4154,16 @@ const readRuntimeJsonAssetAsStored = (assetKey) => {
 // `readBack: false` skips reading the stored record back for the reply (the
 // route's Prefer: return=minimal): the rollback archive is written whole every
 // turn, 8-21 MB on a long game, and nothing on the page needs it echoed.
-const writeRuntimeJsonAsset = (assetKey, value, { readBack = true, expectedGameId } = {}) => {
+const writeRuntimeJsonAsset = (assetKey, value, { readBack = true, expectedGameId, expectedActor, controlSession } = {}) => {
   ensureGameStore();
   const pendingGameId = getActiveGameId();
-  assertExpectedRuntimeWorldGame(assetKey, expectedGameId, pendingGameId);
+  if (expectedActor === undefined) assertExpectedRuntimeWorldGame(assetKey, expectedGameId, pendingGameId);
   if (pendingGameId) recoverPendingTurnCommit(pendingGameId);
+  const controlGame=pendingGameId?readJsonFile(getGameJsonPath(pendingGameId,"game"),{}):{};
+  assertControlSession(controlSession,pendingGameId,controlGame,{explicit:expectedActor!==undefined});
+  if (assetKey==="game") assertUnchangedControl(controlGame,value);
+  if (expectedActor !== undefined) assertRuntimeActorWrite(assetKey, expectedGameId, expectedActor, pendingGameId,
+    pendingGameId ? readJsonFile(getGameJsonPath(pendingGameId, "game"), {}) : null);
 
   // Custom region/city geometry is scenario-scoped, and readRuntimeJsonAsset
   // already resolves it that way. The write path did not, so GET

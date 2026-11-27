@@ -128,7 +128,8 @@ test("default skip contract is unchanged; fiscal fields ride only a skip with a 
  assert.match(directive,/"revenueMinor":400,"ordinaryExpenditureMinor":100/);
  assert.match(directive,/must follow 1912-02-01/);
  const ui=readFileSync(new URL("../Game/GameUI/actions.jsx",import.meta.url),"utf8");
- assert.match(ui,/movesUnit\(taken.removed\)\|\|taken.removed.fiscalIntent/);
+ assert.match(ui,/if \(movesUnit\(taken.removed\)\) return \{next:null,outcome:ORDER_NOT_REMOVED\}/);
+ assert.match(ui,/if \(taken.removed\?\.fiscalIntent && isSimulationBusy\(\)\) return \{next:null,outcome:TURN_RUNNING_NOTE\}/);
 });
 
 test("actual checked jump contract retains the optional fiscal outcome through provider normalization",()=>{

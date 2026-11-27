@@ -41,7 +41,8 @@ const assertReady = (world) => {
   if (projectFundingMode(world) !== "gdp-proxy") fail("fiscal review requires a monetary campaign");
 };
 const sameGame = (first, last) => first.country === last.country
-  && first.round === last.round && first.gameDate === last.gameDate;
+  && first.round === last.round && first.gameDate === last.gameDate
+  && (first.playerControl?.revision??0)===(last.playerControl?.revision??0);
 
 const captureFiscalReviewContext = async () => {
   const scope = currentScope();

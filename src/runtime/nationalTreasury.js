@@ -5,12 +5,12 @@
 // Project funding remains its own authoritative loan receipt journal.
 import { isCanonicalGameDate } from "./gameDates.js";
 import { nameKey } from "../../server/nameKey.js";
-import { normalizeNationalTreasurySettlement } from "./nationalTreasurySettlement.js";
+import { normalizeNationalTreasurySettlement, NATIONAL_TREASURY_ACCOUNT_LIMIT } from "./nationalTreasurySettlement.js";
 import { normalizeBudgetComposition } from "./treasuryBudgetComposition.js";
 import { normalizeOpeningAssessment, openingAssessmentSourceId, OPENING_SOURCE_PREFIX } from "./nationalTreasuryOpeningProvenance.js";
 
 export const NATIONAL_TREASURY_VERSION = 1;
-export const NATIONAL_TREASURY_ACCOUNT_LIMIT = 256;
+export { NATIONAL_TREASURY_ACCOUNT_LIMIT };
 export const NATIONAL_TREASURY_UNIT = "USD_2026_CENTS";
 // A declared baseline alone is not permission to run a fiscal cash writer.
 export const nationalTreasurySettlementEnabled = (world) => Boolean(world?.nationalTreasury?.settlement);

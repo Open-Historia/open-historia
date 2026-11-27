@@ -89,11 +89,14 @@ let generation = 0;
 export const runtimeGameStamp = (game) => ({
   round: Number(game?.round) || 0,
   date: game?.gameDate || "",
+  actorRevision: game?.playerControl?.revision??0,
 });
 
 // Behind the published round/date means the clock would go backwards.
 export const isStaleGameRead = (game, stamp) => {
-  const { round, date } = runtimeGameStamp(game);
+  const { round, date, actorRevision } = runtimeGameStamp(game);
+  const oldRevision=stamp.actorRevision??0;
+  if (actorRevision!==oldRevision) return actorRevision<oldRevision;
   return round < stamp.round || (round === stamp.round && date < stamp.date);
 };
 
@@ -136,7 +139,14 @@ const applyValue = (key, raw, { normalize = true, text = null } = {}) => {
   const next = normalize ? SOURCES[key].normalize(raw) : raw;
   const nextText = !normalize && typeof text === "string" ? text : null;
   entry.stale = false;
-  if (key === "game") gameStamp = runtimeGameStamp(next);
+  if (key === "game") {
+    const nextStamp=runtimeGameStamp(next);
+    if (nextStamp.actorRevision!==(gameStamp.actorRevision??0)) {
+      generation+=1;
+      for (const source of entries.values()) source.pending=null;
+    }
+    gameStamp=nextStamp;
+  }
   if (!known && entry.loaded && deepEqual(entry.value, next)) {
     // Still the held document; a text for it serves the next write.
     if (nextText !== null) entry.text = nextText;
@@ -172,6 +182,12 @@ const refreshKeys = (keys, { force = true } = {}) => {
     // same stale turn.
     const game = results.find((result) => result?.key === "game");
     if (game && isStaleGameRead(game.value, gameStamp)) return;
+    if (game && runtimeGameStamp(game.value).actorRevision!==(gameStamp.actorRevision??0)) {
+      // A cross-tab read may have discovered a new actor alongside documents
+      // begun before that transition. Discard those projections and read again.
+      applyValue("game",game.value,{normalize:false});
+      return refreshKeys(wanted.filter(key=>key!=="game"),{force:true});
+    }
     for (const result of results) {
       if (result.key === "world" && result.statsRevision !== entries.get("world").statsRevision) continue;
       applyValue(result.key, result.value, { normalize: false });

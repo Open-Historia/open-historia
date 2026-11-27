@@ -28,6 +28,7 @@ const requireReviewContext = ({ world, game, shared, unseen }) => {
   }
   const stamp = {
     country: game.country, actor, round: game.round, date: game.gameDate,
+    actorRevision: game.playerControl?.revision ?? 0,
     treasury: JSON.stringify(treasury), finance: JSON.stringify(world.projectFinance ?? null),
   };
   return { resolve, actor, treasury, stamp };

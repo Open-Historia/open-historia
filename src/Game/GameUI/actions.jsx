@@ -8,11 +8,11 @@ import advancedFormat from "dayjs/plugin/advancedFormat";
 import { logDebugEvent } from "../../runtime/debugLog.js";
 import { useCountryDisplayName } from "../../runtime/polityNames.js";
 import { assessGoalProgress, generateActionSuggestions, refinePlayerAction } from "../AI/gameplayLazy.js";
-import { revertUnitOrder } from "../Map/unitsController.js";
+import { withdrawUnitOrder } from "../Map/unitsController.js";
 import {
     buildActionDisplayText,
     normalizeActionEntry,
-    mutateActionsState,
+    mutatePlayerActionsState,
     readWorldState,
     writeWorldState,
 } from "../../runtime/gameState.js";
@@ -26,6 +26,8 @@ import { orderRequestFor, rewordRequestFor } from "../../multiplayer/client/shar
 import { ORDER_MAX_CHARS, ORDER_TITLE_MAX } from "../../multiplayer/game/messages.js";
 import { ORDER_GONE_NOTE, hasOwnTitle, orderEditBlock, queueOrderIn, removeOrderFrom, rewordOrderIn } from "../../runtime/actionEdit.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
+import { getLibraryState } from "../../runtime/library.js";
+import { playerActionsFor, playerWriteOptions } from "../../runtime/playerControlActions.js";
 import { uiString } from "../../runtime/translator.js";
 import { useFailureReportButton } from "../../runtime/saveDebugLog.js";
 import { queuedActionIds, seatAdviceKey, selectSavedSuggestions, suggestionsFellBack } from "./actionSuggestions.js";
@@ -54,6 +56,8 @@ const selectGameHeader = (game) => ({
     country: game?.country || "",
     gameDate: game?.gameDate || "",
     round: Number(game?.round) || 0,
+    playerControl: game?.playerControl,
+    humanCountries: game?.humanCountries,
 });
 
 const ACTIONS_STYLE_ID = "actions-style";
@@ -125,12 +129,13 @@ const SpinnerRing = ({ size = 14, tone = "rgba(255,255,255,0.88)" }) => {
 // when it is written, in the game's one write order (runtime/actionEdit.js:
 // never a whole list saved from what the panel last drew). `change(stored)`
 // returns { next, outcome, ... }; resolves to that once written.
-const commitActions = async (change) => {
+const commitActions = async (change, options) => {
     let result = { next: null, outcome: "" };
-    await mutateActionsState((stored) => {
+    const saved=await mutatePlayerActionsState((stored) => {
         result = change(Array.isArray(stored) ? stored : []);
         return result.next;
-    });
+    },options);
+    if (saved) result={...result,next:saved};
     return result;
 };
 
@@ -1016,6 +1021,9 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
     const [actions, setActions] = React.useState([]);
     const [inputValue, setInputValue] = React.useState("");
     const game = useRuntimeState("game", selectGameHeader);
+    const actorAliases = useRuntimeState("world", world=>world?.polityOverrides ?? {});
+    const campaignId=getLibraryState()?.activeGameId;
+    const writeOptions=()=>playerWriteOptions(game,campaignId);
     const country = game.country || "your nation";
     const projectCount = React.useMemo(
         () => boardProjects.filter((project) => isProjectOpen(project) && isKnownToPlayer(project, game.country)).length,
@@ -1101,14 +1109,15 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
         const actionsSignature = (list) => list.map((a) => `${a.id}:${a.title}:${a.text}:${a.chatStarter || ""}:${a.status}:${a.overdue === true ? "overdue" : ""}`).join("|");
         const unsubscribe = subscribeRuntime("actions", (saved) => {
             if (cancelled || !Array.isArray(saved)) return;
-            setActions((prev) => (actionsSignature(saved) === actionsSignature(prev) ? prev : saved));
+            const visible=playerActionsFor(saved,game,{polityOverrides:actorAliases});
+            setActions((prev) => (actionsSignature(visible) === actionsSignature(prev) ? prev : visible));
         });
 
         return () => {
             cancelled = true;
             unsubscribe();
         };
-    }, [isOpen]);
+    }, [isOpen, game.country, game.playerControl?.revision, actorAliases]);
 
     // After a jump, applySimulationResult re-marks last round's actions
     // "resolved" (submittedActions filters those out). The first value only
@@ -1132,7 +1141,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
     const persistChange = async (change, failureNote = ORDER_NOT_SAVED) => {
         let result;
         try {
-            result = await commitActions(change);
+            result = await commitActions(change,writeOptions());
         } catch (error) {
             console.error("Failed to save actions:", error);
             setSaveError(failureNote);
@@ -1255,29 +1264,26 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
             return;
         }
         if ((movesUnit(removed)||removed?.fiscalIntent) && isSimulationBusy()) return;
-        // Removed from the queue first: undoing the unit's move while the order
-        // stays in actions.json would leave the skip acting on a move the map no
-        // longer shows. By its id, and decided on the order as stored: whether
-        // its move is undone follows what it is now (a skip may have carried it
-        // out since the panel drew it).
+        if (movesUnit(removed)) {
+            let saved;
+            try { saved=await withdrawUnitOrder(removed.id,writeOptions()); }
+            catch(error) { console.error("Failed to withdraw unit order:",error); }
+            if (!saved) {setSaveError(ORDER_NOT_REMOVED);return;}
+            setActions(saved.actions);
+            setSaveError("");
+            logDebugEvent("action","Unit order withdrawn together with its map effect.");
+            return;
+        }
+        // The stored row, not the panel's snapshot, determines whether removal
+        // is safe. If it became a physical order, use the atomic path on retry.
         const done = await persistChange((stored) => {
             const taken = removeOrderFrom(stored, removed?.id);
-            if (taken.removed && (movesUnit(taken.removed)||taken.removed.fiscalIntent) && isSimulationBusy()) return { next: null, outcome: TURN_RUNNING_NOTE };
+            if (movesUnit(taken.removed)) return {next:null,outcome:ORDER_NOT_REMOVED};
+            if (taken.removed?.fiscalIntent && isSimulationBusy()) return {next:null,outcome:TURN_RUNNING_NOTE};
             return taken;
         }, ORDER_NOT_REMOVED);
         if (!done) return;
         removed = done.removed;
-        // Deleting a queued troop order also undoes what it did to the map —
-        // otherwise a manual move/deploy stays in place while the AI is never
-        // told about it (#368). Only planned orders carry a revert; anything
-        // already resolved by a jump keeps its outcome.
-        if (removed?.unitRevert && (removed.status ?? "planned") === "planned") {
-            try {
-                await revertUnitOrder(removed.unitRevert);
-            } catch (error) {
-                console.warn("[actions] could not revert the unit order:", error);
-            }
-        }
         logDebugEvent("action", `Order removed: ${removed?.title || removed?.text || "(untitled)"}`, {
             reverted: Boolean(removed?.unitRevert && (removed.status ?? "planned") === "planned"),
         });
@@ -1307,7 +1313,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
         // may still be changed then (a skip may have begun, or carried it out).
         let result;
         try {
-            result = await commitActions((stored) => rewordOrderIn(stored, id, fields, { turnRunning: isSimulationBusy() }));
+            result = await commitActions((stored) => rewordOrderIn(stored, id, fields, { turnRunning: isSimulationBusy() }),writeOptions());
         } catch (error) {
             console.error("Failed to save the edited order:", error);
             return ORDER_NOT_CHANGED;
@@ -1784,6 +1790,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
 };
 
 const Actions = ({ onOpenAdvisor, mapRef, requestedTab = null, hovered, setHovered, isOpen, onToggle }) => {
+    const actorEpoch=useRuntimeState("game",game=>game?.playerControl?.revision??0);
     const [hasOpened, setHasOpened] = React.useState(false);
 
     React.useEffect(() => {
@@ -1796,6 +1803,7 @@ const Actions = ({ onOpenAdvisor, mapRef, requestedTab = null, hovered, setHover
         <>
         {hasOpened && (
             <ActionsPanel
+            key={actorEpoch}
             isOpen={isOpen}
             onClose={onToggle}
             onOpenAdvisor={onOpenAdvisor}

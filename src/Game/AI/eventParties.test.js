@@ -14,6 +14,7 @@ import assert from "node:assert/strict";
 
 import { eventPartyNames, eventPlaceCountries } from "./eventParties.js";
 import { isPendingAction } from "./regionFocus.js";
+import { playerActionsFor } from "../../runtime/playerControlActions.js";
 import { findGroupKey, normalizeGroups } from "../../runtime/groups.js";
 import { normalizeEvents } from "../../runtime/gameState.js";
 import { toCountryName } from "../../runtime/ownerNames.js";
@@ -30,9 +31,9 @@ const asText = (value) => String(value ?? "").trim();
 
 // gameplay.js groupInViewTest, and compactStorylineRepairHistory with its limit.
 const groupInViewTest = new Function(
-  "normalizeArray", "normalizeString", "findGroupKey", "eventPartyNames", "isPendingAction",
+  "normalizeArray", "normalizeString", "findGroupKey", "eventPartyNames", "isPendingAction", "playerActionsFor",
   `${sliced("const groupInViewTest = ", "// Groups (runtime/groups.js) as the model reads them")}\nreturn groupInViewTest;`,
-)(asArray, asText, findGroupKey, eventPartyNames, isPendingAction);
+)(asArray, asText, findGroupKey, eventPartyNames, isPendingAction, playerActionsFor);
 const compactStorylineRepairHistory = new Function(
   "normalizeArray", "normalizeString", "normalizeEvents", "toCountryName", "eventPartyNames",
   `${sliced("const WORLD_MOTION_REPAIR_HISTORY_LIMIT = ", "const runTargetedWorldMotionRepair = ")}\nreturn compactStorylineRepairHistory;`,

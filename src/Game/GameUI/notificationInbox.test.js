@@ -56,7 +56,8 @@ test("actual dock, panel routing and read-state subscription use the projection"
  assert.match(src,/notificationCenterOpen=\{activePanel === "notifications"\}/);
  assert.match(src,/onToggleNotifications=\{\(\) => onTogglePanel\("notifications"\)\}/);
  assert.match(src,/unreadNotificationItems\(sortChatsByRecency\(open\), seen, gameKey\)/);
- assert.match(src,/withoutUnseenChats\(stored, unseenEventIdsFor/);
+ assert.match(src,/withoutUnseenChats\(playerChatsFor\(stored,game,world\), unseenEventIdsFor/);
+ assert.match(toolbar,/<Chat key=\{actorEpoch\}/);
  assert.match(src,/window\.addEventListener\("oh:diplomacy-read-state", onExternalChatUpdate\)/);
  assert.match(main,/onSetPanel=\{setActiveBottomPanel\}/);
  assert.doesNotMatch(src,/setNotificationCenterOpen/);

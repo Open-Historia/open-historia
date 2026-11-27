@@ -95,7 +95,6 @@ import {
   isPlayerEvent,
   normalizePlayerFocus,
   playerFocusShortfall,
-  settleOrders,
   trimWorldForFocus,
 } from "./playerFocus.js";
 import { expandWholeCountryTransfer, wholeCountrySourceToken } from "./territoryTransferScope.js";
@@ -488,10 +487,11 @@ import {
   readWorldState,
   resumeStandingOrders,
   viewAsSeen,
-  mutateActionsState,
+  mutatePlayerActionsState,
   mutateAdvisorState,
   mutateCanonicalTurnState,
   mutateChatsState,
+  mutatePlayerChatsState,
   mutateEventsState,
   mutateFlagsState,
   mutateInterceptsState,
@@ -616,6 +616,9 @@ import { resolveInstitutionRecord } from "../../runtime/institutions.js";
 import { buildOpenInstitutionalMandatesBlock, consumeEventInstitutionMandates } from "../../runtime/institutionalAuthority.js";
 import { gmChangesForRound, normalizeReminders, recordGmChange, renderGmChangeNarration, renderReminders } from "../../runtime/gmChanges.js";
 import { describeGoalForSimulation, describeGoalForSuggestions, describeGoalsForSimulation, playerGoalEntryOf, playerGoalOf, withGoalProgress } from "../../runtime/playerGoal.js";
+import { describeFormerGovernmentGoals } from "../../runtime/playerControlGoals.js";
+import { hasActorControl, playerActionsFor, playerChatsFor, playerWriteOptions, scopedActionBundle, assertActorActionReferences, settleActorActions } from "../../runtime/playerControlActions.js";
+import { actorStamp } from "../../../server/runtimeActorTransition.js";
 import { createSkipPhases, describeReviewJobs, formatSkipPhases } from "./skipPhases.js";
 import { createStreamedEventReader } from "./streamedEvents.js";
 import { deliveryEventId, documentExchange, documentNotices, isDocumentExchange, markIntercepted, planReportDeliveries, withoutOrphanedDocuments, withoutOrphanedNotices } from "../../runtime/reportDelivery.js";
@@ -1509,7 +1512,7 @@ const groupInViewTest = (bundle, world, catalog, inView) => {
     eventPartyNames(event, { wars: world.wars }).forEach(name);
     for (const place of normalizeArray(event?.places)) if (normalizeString(place?.regionId)) placed.add(normalizeString(place.regionId));
   }
-  for (const action of normalizeArray(bundle?.actions).filter(isPendingAction)) {
+  for (const action of normalizeArray(playerActionsFor(bundle?.actions,bundle?.game,bundle?.world)).filter(isPendingAction)) {
     [...normalizeArray(action?.invitees), ...normalizeArray(action?.participants)].forEach(name);
   }
   for (const war of normalizeArray(world.wars)) {
@@ -1652,6 +1655,7 @@ const gameMasterPoliticalActorReferenceContext = (worldLike, playerPolity = "", 
 };
 
 const buildTemplateVariables = async (bundle, options = {}) => {
+  bundle = scopedActionBundle(bundle);
   const startedAt = perfNow();
   const taskKey = normalizeString(options?.taskKey);
   const explicitRequiredKeys = options?.requiredKeys;
@@ -4147,7 +4151,9 @@ const playerGoalBlock = async (playerPolity) => {
   const people = humanCountriesOf(game);
   if (people.length > 1) return describeGoalsForSimulation(raw, people);
   const player = playerPolity || normalizeString(game?.country);
-  return describeGoalForSimulation(playerGoalOf(raw, player), player);
+  const own=describeGoalForSimulation(playerGoalOf(raw, player), player);
+  const former=describeFormerGovernmentGoals(raw, game, people);
+  return [own, former].filter(Boolean).join("\n\n");
 };
 
 const runJsonTask = async (taskKey, {
@@ -8449,7 +8455,7 @@ export const validateGeneratedWorldChanges = async (candidate, world, {
 // Its events and summary go into the permanent timeline, so they are written in
 // the player's language (runtime/fallbackTurnText.js), as the model's are.
 const fallbackJumpSimulation = async ({ bundle, days, mode, targetDate }) => {
-  const plannedActions = normalizeActions(bundle.actions).filter((action) => action.status === "planned");
+  const plannedActions = normalizeActions(playerActionsFor(bundle.actions,bundle.game,bundle.world)).filter((action) => action.status === "planned");
   const firstThreeActions = plannedActions.slice(0, 3);
   const events = [];
 
@@ -8681,15 +8687,15 @@ export const loadRollbackSnapshots = async () => {
 // turn in between that saved none would otherwise be taken back with it, and a
 // restore point filed into the wrong save would write another campaign over
 // this one.
-export const rollBackToSnapshot = async (index = 0) => {
+export const rollBackToSnapshot = async (index = 0, {expectedSnapshotId}={}) => {
   beginSimulation();
   try {
     const campaignId = activeCampaignId();
     const game = await readJson(JSON_URLS.game, { force: true });
     const snapshots = restorePointsFor(await loadRollbackSnapshots(), { round: game?.round || 1 });
     const snap = snapshots[index];
-    if (!snap) return null;
-    const problem = restorePointProblem(snapshots, { round: game?.round || 1, campaignId, index });
+    if (!snap || (expectedSnapshotId!==undefined && snap.id!==expectedSnapshotId)) return null;
+    const problem = restorePointProblem(snapshots, { round: game?.round || 1, campaignId, index, game });
     if (problem) throw new Error(problem);
     // A copy of the one restore point: what it restores becomes live state.
     const s = cloneValue(snap.state ?? {}) ?? {};
@@ -8716,6 +8722,7 @@ export const rollBackToSnapshot = async (index = 0) => {
       colors: s.colors ?? {},
     }, {
       expectedGameId: campaignId,
+      ...(hasActorControl(game)?{expectedRestoreActor:actorStamp(game)}:{}),
     });
     // The agents' file as it stood before the turn — the traffic and the stolen
     // copies the turn filed go with it. Either way, a copy of a document the
@@ -8726,7 +8733,7 @@ export const rollBackToSnapshot = async (index = 0) => {
       const base = snapshotIntercepts ?? filed;
       const reconciled = mapInterceptTables(base, (table) => withoutOrphanedDocuments(table, restoredReports));
       return snapshotIntercepts || reconciled !== base ? reconciled : null;
-    });
+    },hasActorControl(game)?playerWriteOptions(restored.game,campaignId):undefined);
     // The flags as they were, when an undone turn renamed a polity and moved its
     // flag. Without them an undone rename left the country with no flag, and
     // Intervene re-ran the rename against flags that had already moved. Every
@@ -8752,7 +8759,7 @@ export const rollBackToSnapshot = async (index = 0) => {
         if (!Array.isArray(advisorMessages)) return null;
         const keptMessages = withoutOrphanedNotices(advisorMessages, restoredReports, normalizeString(s.game?.country));
         return keptMessages !== advisorMessages ? keptMessages : null;
-      });
+      },hasActorControl(game)?playerWriteOptions(restored.game,campaignId):undefined);
     } catch (error) {
       console.warn("[rollback] the advisor's notices could not be reconciled:", error?.message || error);
     }
@@ -8779,7 +8786,7 @@ export const canInterveneInLastTurn = async () => {
   const game = await readJson(JSON_URLS.game, { force: true }).catch(() => null);
   const round = game?.round || 1;
   const snapshots = restorePointsFor(await loadRollbackSnapshots(), { round });
-  if (restorePointProblem(snapshots, { round, campaignId: activeCampaignId() })) return false;
+  if (restorePointProblem(snapshots, { round, campaignId: activeCampaignId(), game })) return false;
   return normalizeArray(snapshots[0]?.turn?.events).length > 1;
 };
 
@@ -8867,6 +8874,7 @@ export const interveneAfterEvent = async (keptCount) => {
 export const sendAdvisorDraftedMessage = async ({ countryName, text }) => {
   const trimmedText = normalizeString(text);
   if (!trimmedText) throw new Error("There's no message text to send.");
+  const campaign=activeCampaignId();
 
   beginSimulation();
   try {
@@ -8880,7 +8888,10 @@ export const sendAdvisorDraftedMessage = async ({ countryName, text }) => {
       throw new Error("Can't send a diplomatic message to your own polity.");
     }
 
-    const chats = normalizeChats(await readChatsState({ force: true }));
+    const writeOptions=playerWriteOptions(bundle.game,campaign);
+    const writeChats=fn=>hasActorControl(bundle.game) || !(bundle.game.humanCountries?.length)
+      ? mutatePlayerChatsState(fn,writeOptions) : mutateChatsState(fn);
+    const chats = playerChatsFor(normalizeChats(await readChatsState({ force: true })),bundle.game,bundle.world);
     const recipientKey = chatParticipantKey([recipient]);
     const existing = chats.find((chat) =>
       chat.status !== "closed" && chatParticipantKey(chat.countries) === recipientKey);
@@ -8913,6 +8924,7 @@ export const sendAdvisorDraftedMessage = async ({ countryName, text }) => {
     };
 
     const built = normalizeChatEntry({
+      ...(hasActorControl(bundle.game)?{player:playerName}:{}),
       countries: [recipient],
       messages: [userMessage, leaderMessage],
       source: "advisor",
@@ -8924,7 +8936,7 @@ export const sendAdvisorDraftedMessage = async ({ countryName, text }) => {
     // Folded into the chats as they are NOW, not as they were before the leader
     // was asked: a note that arrived during the call stays.
     let finalChat = null;
-    await mutateChatsState((latest) => {
+    await writeChats((latest) => {
       const nextChats = foldGeneratedChatsIntoStorage(latest, [built], {});
       finalChat = nextChats.find((chat) => chatParticipantKey(chat.countries) === recipientKey) ?? null;
       return nextChats;
@@ -8940,7 +8952,7 @@ export const sendAdvisorDraftedMessage = async ({ countryName, text }) => {
       : [];
     if (demandEvents.length) {
       const threadId = finalChat.id;
-      await mutateChatsState((latest) => {
+      await writeChats((latest) => {
         const target = latest.find((chat) => chat.id === threadId);
         if (!target) return null;
         const logged = normalizeChats([{
@@ -9092,6 +9104,8 @@ const applySimulationResult = async ({
   result,
 }) => {
   replay?.rewind();
+  const activeBaseActions = playerActionsFor(normalizeActions(baseActions),baseGame,baseWorld);
+  assertActorActionReferences(normalizeActions(baseActions),result.events,baseGame,baseWorld);
   // Only a jump keeps one: a resolved interactive event comes through here too, and it is
   // not an answer the simulator will be asked to build on. Every call below is a
   // no-op on null. A copy, because a turn held on its projects pass runs this
@@ -9184,7 +9198,7 @@ const applySimulationResult = async ({
   // its place among the events the board was shown; they are read back by event.
   const applyFocus = await readPlayerFocusContext({ game: baseGame, world: baseWorld });
   const focusMaterial = playerMaterialFor(
-    { actions: baseActions, chats: baseChats, events: baseEvents, world: baseWorld, game: baseGame },
+    { actions: activeBaseActions, chats: baseChats, events: baseEvents, world: baseWorld, game: baseGame },
     applyFocus,
     { originDate: baseGame.gameDate, targetDate: normalizeString(result.stopDate) || baseGame.gameDate },
   );
@@ -9210,7 +9224,7 @@ const applySimulationResult = async ({
     priorEvents,
     game: baseGame,
     world: baseWorld,
-    actions: baseActions,
+    actions: activeBaseActions,
     mode: result.mode,
     analyzeBatch: curatorAnalyzeBatch,
     isSparedFromFiller: spareForFocus,
@@ -9237,7 +9251,7 @@ const applySimulationResult = async ({
   const searchBreadth = () => maybeRepairWorldBreadthAfterCuration({
     survivingEvents: curatedEvents,
     mainEvents: dedupedEvents,
-    bundle: { actions: baseActions, chats: baseChats, events: priorEvents, game: baseGame, world: baseWorld },
+    bundle: { actions: activeBaseActions, chats: baseChats, events: priorEvents, game: baseGame, world: baseWorld },
     context: result?.breadthRepairContext,
     mode: result.mode,
     signal: projects?.signal,
@@ -9275,7 +9289,7 @@ const applySimulationResult = async ({
       priorEvents: [...priorEvents, ...curatedEvents],
       world: baseWorld,
       game: baseGame,
-      actions: baseActions,
+      actions: activeBaseActions,
       chats: baseChats,
       analysis: breadthRepair.analysis,
     });
@@ -9285,7 +9299,7 @@ const applySimulationResult = async ({
       priorEvents: [...priorEvents, ...curatedEvents],
       game: baseGame,
       world: baseWorld,
-      actions: baseActions,
+      actions: activeBaseActions,
       mode: result.mode,
       analyzeBatch: curatorAnalyzeBatch,
       signal: projects?.signal,
@@ -9326,7 +9340,7 @@ const applySimulationResult = async ({
   // refused, with the events that told it and what they changed on the map. One
   // the player's own order brought about is put to the other side as their offer
   // of peace instead (turnWarAndPeace below).
-  const playersWars = holdPlayersWars({ updates: result.warUpdates, events: curatedEvents, wars: baseWorld?.wars, players: humanCountriesOf(baseGame), orders: baseActions, offers: baseWorld?.peaceOffers, game: baseGame });
+  const playersWars = holdPlayersWars({ updates: result.warUpdates, events: curatedEvents, wars: baseWorld?.wars, players: humanCountriesOf(baseGame), orders: activeBaseActions, offers: baseWorld?.peaceOffers, game: baseGame });
   if (playersWars.refused.length) {
     curatedEvents = playersWars.events;
     const offered = new Set(playersWars.proposals.map((entry) => entry.update));
@@ -9363,6 +9377,7 @@ const applySimulationResult = async ({
     round: (baseGame.round || 1) + 1,
   });
   const freshEvents = canonicalEventIdentity.events;
+  assertActorActionReferences(normalizeActions(baseActions),freshEvents,baseGame,baseWorld);
   const authoredNativeOutcomes = remapNativeScriptedOutcomes(result.scriptedNativeOutcomes, canonicalEventIdentity.idMap);
   const resolvedSceneEventId = result.sceneArchive
     ? canonicalEventIdentity.idMap.get(result.sceneArchive.outcomeId) : "";
@@ -9381,7 +9396,7 @@ const applySimulationResult = async ({
     round: (baseGame.round || 1) + 1,
     scriptedEventState: normalizeScriptedEventState(result.scriptedEventState ?? baseGame.scriptedEventState),
   });
-  const plannedActionSnapshot = normalizeActions(baseActions).filter((action) => action.status === "planned");
+  const plannedActionSnapshot = activeBaseActions.filter((action) => action.status === "planned");
   // An order is resolved by the event that answered it, not by the turn having
   // run (AI/playerFocus.js settleOrders). One the skip passed over stays queued
   // and is marked overdue, so the next skip is told to answer it first — the
@@ -9389,13 +9404,13 @@ const applySimulationResult = async ({
   // vanished. Only when the skip resolved the queue at all: a scene or a check
   // that leaves the orders planned has not answered them.
   let nextActions = result.clearActions
-    ? settleOrders(normalizeActions(baseActions), freshEvents, { round: nextGame.round })
+    ? settleActorActions(normalizeActions(baseActions), freshEvents, baseGame, baseWorld, { round: nextGame.round })
     : normalizeActions(baseActions);
   // An order the skip narrated but never CITED stays queued, because nothing in
   // the answer says it was carried out. The model is told at the top of its next
   // turn, where the same orders are listed as overdue — a model that forgets
   // actionIds once should not leave a player's queue growing quietly.
-  const carriedOrders = nextActions.filter((action) => action.status === "planned" && action.overdue === true).length;
+  const carriedOrders = playerActionsFor(nextActions,baseGame,baseWorld).filter((action) => action.status === "planned" && action.overdue === true).length;
   if (carriedOrders) {
     noteReceipt(
       receipt,
@@ -9411,7 +9426,7 @@ const applySimulationResult = async ({
   if (result.holdOnPlayerFailures) {
     const playerFailures = collectPlayerTurnFailures({
       filedEvents,
-      actions: nextActions,
+      actions: playerActionsFor(nextActions,baseGame,baseWorld),
       settled: result.clearActions,
       acknowledged: result.acknowledgedFailures,
     });
@@ -10091,7 +10106,7 @@ const applySimulationResult = async ({
   // and one carried out for nobody it names is nobody's: every spy order was
   // run for the host's service, so a guest's order to plant an agent placed
   // the host's (the shared-games investigation, 2026-11-15).
-  const spyServices = spyServicesOf(freshEvents, { game: baseGame, actions: baseActions });
+  const spyServices = spyServicesOf(freshEvents, { game: baseGame, actions: activeBaseActions });
   const spyOrderCount = [...spyServices.byService.values()].reduce((sum, ops) => sum + ops.length, 0) + spyServices.unowned;
   if (spyOrderCount && !isActiveFeatureEnabled("espionage")) {
     logDebugEvent("espionage", `Spy orders ignored: espionage is off for this game (${spyOrderCount}).`);
@@ -10380,7 +10395,8 @@ const applySimulationResult = async ({
   const filed = async (letter, linkEventId, options) => {
     if (!letter) return null;
     const built = await buildGeneratedChat(letter.chat, linkEventId, worldWithImpacts, { ...options, playerName: letter.to });
-    return built && letter.owner ? { ...built, player: letter.owner } : built;
+    const owner=letter.owner || (hasActorControl(baseGame) ? baseGame.country : "");
+    return built && owner ? { ...built, player: owner } : built;
   };
   const opening = async (chatLike, linkEventId, options) => {
     const letter = routed(chatLike);
@@ -10675,7 +10691,8 @@ const applySimulationResult = async ({
       turn: nextActions,
       stored: storedActions && normalizeActions(storedActions),
     });
-  } catch {
+  } catch (error) {
+    if (hasActorControl(baseGame)) throw error;
     actionsToWrite = nextActions;
   }
   for (const { from, to } of renamedPolities) actionsToWrite = renamePolityInActions(actionsToWrite, from, to);
@@ -10787,6 +10804,7 @@ const applySimulationResult = async ({
     world: nextWorld,
   }, {
     expectedGameId: campaignId,
+    ...(hasActorControl(baseGame) ? {expectedTurnActor:actorStamp(baseGame)} : {}),
   });
 
   // From here on every write goes to whichever campaign is open, and the steps
@@ -10927,7 +10945,8 @@ export const generateActionSuggestions = async ({ force = true } = {}) => {
   if (fallbackReason) topics = topics.map((topic) => ({ ...topic, source }));
 
   assertCampaignUnchanged(campaign, activeCampaignId(), "set of suggestions");
-  await mutateWorldState((latest) => ({ ...latest, actionSuggestions: topics }));
+  await mutateWorldState((latest) => ({ ...latest, actionSuggestions: topics }),
+    playerWriteOptions(bundle.savedGame??bundle.game,campaign));
 
   return { topics, source, fallbackReason, rawResponse: fallbackReason ? normalizeString(generation?.rawResponse) : "" };
 };
@@ -11633,7 +11652,7 @@ const repairSkipStorylineMotion = async ({ context, state, signal } = {}) => {
   const round = bundle?.game?.round || 0;
   // The world as the skip left it, for the repair's dossiers and history.
   const repairBundle = {
-    actions: bundle.actions,
+    actions: playerActionsFor(bundle.actions,bundle.game,bundle.world),
     chats: bundle.chats,
     events: normalizeEvents([...normalizeArray(bundle.events), ...events]),
     game: bundle.game,
@@ -16113,6 +16132,7 @@ export const confirmNativeStatsCalibration = async ({ review, approved, signal }
 
 
 export const refinePlayerAction = async (rawInput, { persist = true, signal } = {}) => {
+  const campaign=activeCampaignId();
   const bundle = await readSeenGameStateBundle({ force: true });
   const variables = await buildTemplateVariables(bundle, { actionInput: rawInput, taskKey: "descriptionToAction", lookups: true });
   const { payload, generation } = await runJsonTask("descriptionToAction", {
@@ -16144,7 +16164,7 @@ export const refinePlayerAction = async (rawInput, { persist = true, signal } = 
   }
 
   if (persist) {
-    await mutateActionsState((actions) => [...actions, action]);
+    await mutatePlayerActionsState((actions) => [...actions, action],playerWriteOptions(bundle.savedGame??bundle.game,campaign));
   }
 
   // `source` says whether the model wrote it or the canned template did, so the
@@ -17709,7 +17729,7 @@ const playerMaterialFor = (bundle, focusContext, { originDate, targetDate }) => 
   isPlayerEvent: focusContext.isPlayerEvent,
   originDate,
   targetDate,
-  actions: normalizeArray(bundle?.actions),
+  actions: normalizeArray(playerActionsFor(bundle?.actions,bundle?.game,bundle?.world)),
   projects: normalizeArray(bundle?.world?.projects),
   projectOutcomes: projectsPeriod(bundle, targetDate).outcomes
     .filter((outcome) => !originDate || normalizeString(outcome.date) > normalizeString(originDate)),
@@ -18239,7 +18259,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
       // returns the attention/exploration analysis this segment is validated
       // against and the live context the model is shown. CPU only, in a worker.
       const segmentBundle = {
-        actions: bundle.actions,
+        actions: playerActionsFor(bundle.actions,bundle.game,bundle.world),
         chats: bundle.chats,
         events: normalizeEvents([...normalizeArray(bundle.events), ...state.generatedSoFar]),
         game: { ...bundle.game, gameDate: state.segmentOrigin },
@@ -18284,7 +18304,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
       // The two minimums, settled here where both are known: the player's focus
       // wins where they overlap (docs/adr/0003).
       const segmentShares = combinedShares({ focus: focusContext.focus, worldShare: direction?.worldShare });
-      const fiscalOrders=!inSharedGame()&&!hostingSharedGame()?normalizeActions(bundle.actions).filter(action=>action.status==="planned"&&action.fiscalIntent):[];
+      const fiscalOrders=!inSharedGame()&&!hostingSharedGame()?normalizeActions(playerActionsFor(bundle.actions,bundle.game,bundle.world)).filter(action=>action.status==="planned"&&action.fiscalIntent):[];
       const segmentVariables = {
         ...variables,
         fiscalActionDirective:fiscalActionDirective(fiscalOrders,state.generatedSoFar,fiscalOrders.length?nationalTreasuryView(bundle.world,bundle.game):null),
@@ -18622,7 +18642,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
           const worldChangeError = await validateGeneratedWorldChanges(candidate, bundle.world, {
             strictTransfers: strict,
             receipt: draft,
-            actions: bundle.actions,
+            actions: playerActionsFor(bundle.actions,bundle.game,bundle.world),
             playerCountry: bundle.game.country,
             worldProjects: true,
             players: humanCountriesOf(bundle.game),
@@ -18665,7 +18685,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
           try {
             verifyNativeScriptedRecords(boundNativeOutcomes, candidate, ledgerWorld);
           } catch (error) { return error.message; }
-          screenSegmentFrontOrders(candidate, { game: bundle.game, actions: bundle.actions, receipt: draft });
+          screenSegmentFrontOrders(candidate, { game: bundle.game, actions: playerActionsFor(bundle.actions,bundle.game,bundle.world), receipt: draft });
           const storylineError = validateSegmentStorylines(candidate, {
             world: ledgerWorld,
             analysis: worldInitiative.analysis,
@@ -18832,7 +18852,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
         const authored = await resolveFallbackScriptedImpacts(payload, bundle.world, {
           validate: validateGeneratedWorldChanges,
           receipt: state.receipt,
-          actions: bundle.actions,
+          actions: playerActionsFor(bundle.actions,bundle.game,bundle.world),
           playerCountry: bundle.game.country,
         });
         if (authored.error) {
@@ -18861,7 +18881,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
         priorEvents: segmentBundle.events,
         world: ledgerWorld,
         game: bundle.game,
-        actions: bundle.actions,
+        actions: playerActionsFor(bundle.actions,bundle.game,bundle.world),
         chats: bundle.chats,
         state,
         originDate: state.segmentOrigin,
@@ -19620,7 +19640,7 @@ const finishTimelineJump = async ({ context, signal, state }) => {
   // read whatever its wording (mapConsequences.js). Marked here so the review asks
   // about it, and again when the Directors run, because the order attribution
   // below may give an event its order only after the review.
-  merged.events = markOrderedEvents(merged.events, context.bundle?.actions);
+  merged.events = markOrderedEvents(merged.events, playerActionsFor(context.bundle?.actions,context.bundle?.game,context.bundle?.world));
   // Every check this finish asks, kept for the turn (turnChecks.js): a failed
   // one holds the turn unwritten, and a retry asks only what failed.
   const checks = state.checks ?? (state.checks = createTurnChecks());
@@ -19655,7 +19675,7 @@ const finishTimelineJump = async ({ context, signal, state }) => {
   // the turn is written (structureLinks).
   state.phases?.enter("placing");
   const { events: builtEvents, structureLinks } = await applyMapConsequences({
-    events: markOrderedEvents(merged.events, bundle.actions),
+    events: markOrderedEvents(merged.events, playerActionsFor(bundle.actions,bundle.game,bundle.world)),
     world: bundle.world,
     game: bundle.game,
     playerCountry: normalizeString(bundle.game?.country),
@@ -19887,12 +19907,12 @@ export const simulateTimelineJump = async ({ days, mode = "jump", onEvents, onPr
   // — goes into the prompt, so the events tell what happens to them instead of
   // guessing. The same days are run again when the answer is applied.
   const forecast=projectsForecastText(projectsPeriod(bundle, targetDate).outcomes, bundle.world, projectsHost(bundle.game));
-  const projectsForecast=fiscalActionDirective(normalizeActions(bundle.actions))
+  const projectsForecast=fiscalActionDirective(normalizeActions(playerActionsFor(bundle.actions,bundle.game,bundle.world)))
     ?"Project forecast assumes unchanged government rates; actual progress will be recalculated from accepted fiscal outcomes. Do not claim provisional cash-dependent milestones as certain.\n"+forecast
     :forecast;
   // Guarantee at least one event per queued action, so each planned action has a
   // slot to resolve into (bounded so a huge queue can't demand absurd counts).
-  const plannedActionCount = normalizeActions(bundle.actions).filter((action) => action.status === "planned").length;
+  const plannedActionCount = normalizeActions(playerActionsFor(bundle.actions,bundle.game,bundle.world)).filter((action) => action.status === "planned").length;
 
   // Long skips are generated in SEGMENTS and merged into the one round the player
   // asked for — see jumpSegments.js for why, and for the merge rules. Auto jumps
@@ -21727,6 +21747,7 @@ export const processPendingEventOutreach = async ({ debug = false } = {}) => {
   if (isSimulationBusy()) return debug ? { processed: 0, reason: "simulation-busy", retryAfterMs: 5000 } : null;
 
   eventReactionInFlight = true;
+  const reactionCampaign=activeCampaignId();
   try {
     const bundle = await readGameStateBundle({ force: true });
     const now = Date.now();
@@ -21744,6 +21765,7 @@ export const processPendingEventOutreach = async ({ debug = false } = {}) => {
       } : null;
     }
 
+    if (leftCampaign(reactionCampaign)) return null;
     const dueKey = eventReactionQueueKey(due);
     const dueQueueId = normalizeString(due?.id);
     const findCurrentEvent = (events) => normalizeArray(events).find((event) => eventReactionKey(event) === dueKey);
@@ -21814,7 +21836,7 @@ export const processPendingEventOutreach = async ({ debug = false } = {}) => {
     });
     const beforeSignature = eventSignature(event);
 
-    const openChats = normalizeChats(bundle.chats);
+    const openChats = playerChatsFor(normalizeChats(bundle.chats),bundle.game,bundle.world);
     const conversationBrief = buildIdleConversationBrief(openChats);
     const conversationContext = [
       "",
@@ -21920,6 +21942,7 @@ export const processPendingEventOutreach = async ({ debug = false } = {}) => {
 
     event = latestEvent;
 
+    if (leftCampaign(reactionCampaign)) return null;
     if (!payload?.chat) {
       await removeQueueEntry({ reactionResult: "silent" });
       return debug ? { processed: 1, reason: "model-chose-silence" } : null;
@@ -21931,7 +21954,7 @@ export const processPendingEventOutreach = async ({ debug = false } = {}) => {
       return debug ? { processed: 0, reason: "simulation-started-during-generation", retryAfterMs: 5000 } : null;
     }
 
-    const built = await buildGeneratedChat(
+    let built = await buildGeneratedChat(
       { ...payload.chat, source: "event-reaction" },
       event.id,
       latestWorld,
@@ -21943,10 +21966,12 @@ export const processPendingEventOutreach = async ({ debug = false } = {}) => {
       return debug ? { processed: 1, reason: "generated-chat-invalid-treated-as-silence" } : null;
     }
 
+    if (hasActorControl(bundle.game)) built={...built,player:bundle.game.country};
     const messageDate = normalizeString(event.date) || normalizeString(bundle.game?.gameDate);
     let nextChats = [];
     let staleConversation = false;
-    await mutateChatsState((currentChats) => {
+    const saveReaction=hasActorControl(bundle.game)?fn=>mutatePlayerChatsState(fn,playerWriteOptions(bundle.game,reactionCampaign)):mutateChatsState;
+    await saveReaction((currentChats) => {
       const key = chatParticipantNamesKey(built);
       const previous = openChats.find((chat) => chatParticipantNamesKey(chat) === key);
       const destination = normalizeChats(currentChats).find((chat) =>
@@ -22921,7 +22946,7 @@ export const maybeSendIdleDiplomacy = async () => {
   try {
     const bundle = await readGameStateBundle({ force: true });
     if (!normalizeString(bundle.game?.country)) return null; // no active game
-    const openChats = normalizeChats(bundle.chats).filter((chat) => !isLifecycleNegotiationChat(chat));
+    const openChats = playerChatsFor(normalizeChats(bundle.chats),bundle.game,bundle.world).filter((chat) => !isLifecycleNegotiationChat(chat));
     const conversationBrief = buildIdleConversationBrief(openChats);
     // The same world the last pulses answered empty on: a second roll, before
     // anything is built or asked.
@@ -23067,10 +23092,11 @@ export const maybeSendIdleDiplomacy = async () => {
     // predates our write, so drop the note rather than race the save. A note
     // from a campaign the player has left is dropped the same way.
     if (isSimulationBusy() || leftCampaign(campaign)) return null;
-    const built = await buildGeneratedChat({ ...payload.chat, source: "outreach" }, "", bundle.world, {
+    let built = await buildGeneratedChat({ ...payload.chat, source: "outreach" }, "", bundle.world, {
       playerName: bundle.game.country,
     });
     if (!built) return null;
+    if (hasActorControl(bundle.game)) built={...built,player:bundle.game.country};
     const requestedInstitutionId = normalizeString(payload.chatInstitutionId);
     const opening = built.messages?.[0] || null;
     const institutionRoute = requestedInstitutionId
@@ -23096,7 +23122,7 @@ export const maybeSendIdleDiplomacy = async () => {
     // Folded into the chats as they stand when the write's turn comes: the
     // player may have sent a message while the model was thinking.
     let outcome = "";
-    await mutateChatsState((chats) => {
+    await mutatePlayerChatsState((chats) => {
       const collidesWithLifecycleNegotiation = chats.some((chat) => (
         chat?.status !== "closed"
         && isLifecycleNegotiationChat(chat)
@@ -23127,7 +23153,7 @@ export const maybeSendIdleDiplomacy = async () => {
       if (isSimulationBusy() || leftCampaign(campaign)) return null;
       outcome = "sent";
       return nextChats;
-    });
+    },playerWriteOptions(bundle.game,campaign));
     if (outcome === "lifecycle") {
       logGeneratedChat(built, "dropped — lifecycle negotiations only accept native lifecycle decisions");
     }
