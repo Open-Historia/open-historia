@@ -28,6 +28,7 @@ import { isSimulationBusy } from "../AI/simulationStatus.js";
 import { inSharedGame } from "../../multiplayer/client/sharedGameBridge.js";
 import { isComposerSendKey } from "../../runtime/composerKeys.js";
 import { sendForcesOp } from "../../runtime/forcesWrites.js";
+import { FormationWords } from "./forcesDeployedWords.jsx";
 import { formatGameDateReadable } from "../../runtime/gameDates.js";
 import { mutateWorldState } from "../../runtime/gameState.js";
 import { keepTalk, readTalk } from "../../runtime/generalTalks.js";
@@ -219,6 +220,7 @@ const ForcesGeneralPanel = ({ army, world, game, locked = false, turnRunning = f
                       {order.mode && order.what !== "mode only" && <>, <ModeWord mode={order.mode} /></>}
                       {order.what === "mode only" && <>: <ModeWord mode={order.mode} /></>}
                       {" "}({order.count === 1 ? <>1 formation</> : <>{order.count} formations</>})
+                      {order.formation && <div data-oh-general-order-formation=""><FormationWords kind={order.formation} place={order.formationAt} /></div>}
                     </div>
                   ))}
                   {(line.notes ?? []).map((note, index) => (

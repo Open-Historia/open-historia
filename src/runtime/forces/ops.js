@@ -30,6 +30,7 @@
 //
 // Pure, and runs in bare node.
 
+import { formationKindOf } from "./formationNames.js";
 import { nameKey } from "./parties.js";
 import { MODES, ORDER_KINDS, ORDER_UNITS_MOST, arrowsOf, formationRecord, modeFitsOrder, modeOf, normalizeForces, orderRecord, pathOf, slotsOf, viaOf, withArmy, withOrder } from "./state.js";
 
@@ -66,6 +67,8 @@ export const cleanForcesOp = (op) => {
     const slots = slotsOf(op.slots, units);
     // (Each formation's own arrow in an advance drawn, to its own place: only for the formations the op names.)
     const arrows = arrowsOf(op.arrows, units);
+    // (The formation it is part of, where a general's order was laid out in one: generalFormations.js.)
+    const shape = formationKindOf(op.shape);
     return {
       op: "order",
       kind: op.kind,
@@ -81,6 +84,7 @@ export const cleanForcesOp = (op) => {
       target: clean(op.target),
       pace: op.pace === "forced" ? "forced" : "normal",
       trespass: op.trespass === true,
+      ...(shape ? { shape, shapeAt: clean(op.shapeAt, 80) } : {}),
     };
   }
   if (op.op === "mode") {

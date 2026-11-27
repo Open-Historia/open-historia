@@ -106,14 +106,16 @@ test("what the planner's plans order is something a formation can be sent to do"
   const drive = offered.find((candidate) => candidate.kind === "drive");
   assert.equal(drive.regions[drive.regions.length - 1], kit.region(1, 5), "the drive ends at his capital");
   assert.ok(drive.regions.length <= 6);
-  const ground = new Set(offered.filter((candidate) => candidate.regions).map((candidate) => candidate.regions.map((region) => run.atlas.regions[region].id).join(",")));
+  // (A plan's formations are deployed in a formation, deploy.js: its parts each take a part of what the plan is after,
+  // so what is asked is that every region a part takes is ground offered.)
+  const ground = new Set(offered.filter((candidate) => candidate.regions).flatMap((candidate) => candidate.regions.map((region) => run.atlas.regions[region].id)));
   for (const name of ["advance", "thrust", "gap", "pincer"]) {
     const plan = PLANS.find((entry) => entry.name === name);
     const other = world().begin({ staff: createStaff({ players: ["Borduria"], command: (current, owner, posture) => plan.give(current, owner, readWar(current, owner), posture) }) });
     other.step();
     const takes = staffOrders(other).filter((order) => order.kind === "take");
     assert.ok(takes.length > 0, `${name} sends somebody to take ground`);
-    for (const order of takes) assert.ok(ground.has(order.regions.join(",")), `what ${name} orders taken (${order.regions.join(", ")}) is offered`);
+    for (const order of takes) assert.ok(order.regions.every((id) => ground.has(id)), `what ${name} orders taken (${order.regions.join(", ")}) is offered`);
   }
 });
 

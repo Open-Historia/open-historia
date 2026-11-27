@@ -241,7 +241,8 @@ test("the task is one of the game's own: a prompt, a model of its own to pick, n
   assert.ok(!body.includes("lookups"), "no lookup functions: he is handed what he needs");
   assert.ok(!body.includes("mutateWorldState") && !body.includes("sendForcesOp"), "nothing is written by asking him");
   assert.match(body, /buildBriefing\(\{/);
-  assert.match(body, /return readGeneralAnswer\(payload, briefing\);/);
+  // (His answer as it is read, each of his orders to several formations laid out in a formation: runtime/forces/generalFormations.js.)
+  assert.match(body, /return layOutGeneralOps\(readGeneralAnswer\(payload, briefing\), reading, army\.owner\);/);
   assert.match(read("gameplayLazy.js"), /export const askArmyGeneral = async \(\.\.\.args\) => \(await gameplay\(\)\)\.askArmyGeneral\(\.\.\.args\);/);
 });
 

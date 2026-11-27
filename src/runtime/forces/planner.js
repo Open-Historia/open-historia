@@ -41,6 +41,13 @@
 // back at what has broken in and take back its own; shorten the line round
 // its capital; go on as the plain staff would; or leave things as they are.
 //
+// A plan says what it is after (this ground, that border); how the formations
+// it sends are laid out to get it is the formation the place calls for, of
+// those that fit the plan (deploy.js, formationKinds.js): a broad advance as a
+// line abreast, an echelon, a wedge, a feint, a pincer or a ring; a thrust as a
+// blitzkrieg, a wedge or a column; its lines as the borders call for. What it
+// reads (situationOf, detailOf) and what it has learnt are not changed by that.
+//
 // It gives only what a player could: orders and modes for its own formations
 // (state.js). What the story has said is to happen (director.js) is not its to
 // change: formations the story has sent are left to it.
@@ -53,7 +60,8 @@ import { nameKey } from "./parties.js";
 import { PLANNER_POLICY } from "./plannerPolicy.js";
 import { PLANNER_WEIGHTS } from "./plannerWeights.js";
 import { createForcesRun } from "./run.js";
-import { createStaff, holdBorder, lineWants, nearestFree, plainStaff, readWar } from "./staff.js";
+import { deployAttack, deployDefence } from "./deploy.js";
+import { clearIntruders, createStaff, lineWants, nearestFree, plainStaff, readWar } from "./staff.js";
 import { writeLevels } from "./supply.js";
 import { writeLines } from "./works.js";
 
@@ -197,19 +205,23 @@ const holdLines = (run, owner, war, count) => {
     const share = Math.min(left, scale < 1 ? Math.max(wants[at] * scale >= 0.5 ? 1 : 0, Math.floor(wants[at] * scale)) : wants[at]);
     if (!(share > 0)) return;
     left -= share;
-    holdBorder(run, owner, entry, nearestFree(run, war.free, middleOf(entry.path), share));
+    deployDefence(run, owner, { entry, troops: nearestFree(run, war.free, middleOf(entry.path), share), war });
   });
 };
-// The enemy standing on its own ground is attacked, with the odds that settle it.
-const clearIntruders = (run, owner, war, odds) => {
-  for (const { region, foe } of [...war.intruded].sort((one, other) => other.foe - one.foe || one.region - other.region)) {
-    const picked = nearestFree(run, war.free, run.atlas.regions[region].at, Math.max(2, Math.ceil(foe * odds)));
-    if (picked.length > 0) run.give({ owner, by: "staff", kind: "attack", units: ids(picked), regions: [run.atlas.regions[region].id] });
-  }
+// Regions taken by some of its formations. A plan says what it is after; how its formations are laid out to get it is
+// the formation the place calls for, of those that fit the plan (`how.allowed`: deploy.js), or the one the plan is
+// (`how.kind`). With no `how`, one order and no formation (a basic strategy's straight line).
+const take = (run, owner, troops, regions, how = null) => {
+  if (troops.length === 0 || regions.length === 0) return;
+  if (how) deployAttack(run, owner, { regions, troops, war: how.war ?? null, allowed: how.allowed ?? null, kind: how.kind ?? "", at: how.at ?? -1 });
+  else run.give({ owner, by: "staff", kind: "take", units: ids(troops), regions: regions.map((region) => run.atlas.regions[region].id) });
 };
-const take = (run, owner, troops, regions) => {
-  if (troops.length > 0 && regions.length > 0) run.give({ owner, by: "staff", kind: "take", units: ids(troops), regions: regions.map((region) => run.atlas.regions[region].id) });
-};
+// The formations each plan that goes onto the enemy's ground may be laid out in: a broad front in any that spreads
+// over all of it; a thrust, through a gap or for his capital, in those that go deep on one way.
+const BROAD_KINDS = Object.freeze(["encirclement", "pincer", "feint", "wedge", "echelon-left", "echelon-right", "line"]);
+const THRUST_KINDS = Object.freeze(["blitzkrieg", "wedge", "column"]);
+const GAP_KINDS = Object.freeze(["blitzkrieg", "column"]);
+const RETAKE_KINDS = Object.freeze(["encirclement", "line"]);
 // The enemy's regions next to its own that could be taken, the weakest held first.
 const frontier = (war) => war.targets.filter((target) => !target.lawful).sort((one, other) => one.foe - other.foe || (other.capital ? 1 : 0) - (one.capital ? 1 : 0) || (other.town ? 1 : 0) - (one.town ? 1 : 0) || one.region - other.region);
 // The capital region of whoever holds a region, where the game knows it and that holder still has it.
@@ -241,7 +253,7 @@ export const PLANS = Object.freeze([
     attacks: true,
     give: (run, owner, war) => {
       screen(run, owner, war);
-      take(run, owner, war.free.splice(0), frontier(war).map((target) => target.region));
+      take(run, owner, war.free.splice(0), frontier(war).map((target) => target.region), { allowed: BROAD_KINDS, war });
     },
   },
   {
@@ -254,7 +266,7 @@ export const PLANS = Object.freeze([
       screen(run, owner, war);
       const seat = seatBehind(run, first.region);
       const way = (seat >= 0 ? wayThrough(run, first.region, seat, war.enemys) : null) ?? [first.region];
-      take(run, owner, war.free.splice(0), way.slice(0, DRIVE_REGIONS_MOST));
+      take(run, owner, war.free.splice(0), way.slice(0, DRIVE_REGIONS_MOST), { allowed: THRUST_KINDS, war });
     },
   },
   {
@@ -269,7 +281,7 @@ export const PLANS = Object.freeze([
         const way = seat >= 0 ? wayThrough(run, target.region, seat, (region) => empty(region) || region === seat) : null;
         if (!way) continue;
         screen(run, owner, war);
-        take(run, owner, war.free.splice(0), way.slice(0, DRIVE_REGIONS_MOST));
+        take(run, owner, war.free.splice(0), way.slice(0, DRIVE_REGIONS_MOST), { allowed: GAP_KINDS, war });
         return;
       }
     },
@@ -299,7 +311,8 @@ export const PLANS = Object.freeze([
       const half = Math.ceil(war.free.length / 2);
       for (const [arm, count] of [[left, half], [right, war.free.length - half]]) {
         const way = behind !== undefined ? wayThrough(run, arm.target.region, behind, (region) => war.enemys(region) && region !== body.region) : null;
-        take(run, owner, nearestFree(run, war.free, atlas.regions[arm.target.region].at, count), (way ?? [arm.target.region]).slice(0, DRIVE_REGIONS_MOST));
+        // (The two arms are a pincer as they are: each is marked as one, round the body it goes round.)
+        take(run, owner, nearestFree(run, war.free, atlas.regions[arm.target.region].at, count), (way ?? [arm.target.region]).slice(0, DRIVE_REGIONS_MOST), { kind: "pincer", war, at: body.region });
       }
     },
   },
@@ -310,7 +323,7 @@ export const PLANS = Object.freeze([
     give: (run, owner, war) => {
       clearIntruders(run, owner, war, STAFF_ATTACK_ODDS);
       const lost = war.targets.filter((target) => target.lawful).map((target) => target.region);
-      if (lost.length > 0) take(run, owner, war.free.splice(0, Math.ceil(war.free.length / 2)), lost);
+      if (lost.length > 0) take(run, owner, war.free.splice(0, Math.ceil(war.free.length / 2)), lost, { allowed: RETAKE_KINDS, war });
       holdLines(run, owner, war, war.free.length);
     },
   },
@@ -324,11 +337,12 @@ export const PLANS = Object.freeze([
       const place = run.atlas.regions[seat].at;
       const near = [...war.threatened].sort((one, other) => kmBetween(place[0], place[1], middleOf(one.path)[0], middleOf(one.path)[1], run.atlas.measure) - kmBetween(place[0], place[1], middleOf(other.path)[0], middleOf(other.path)[1], run.atlas.measure) || one.region - other.region).slice(0, 3);
       if (near.length === 0) {
-        if (war.free.length > 0) run.give({ owner, by: "staff", kind: "dig", units: ids(war.free.splice(0)), to: place });
+        // (With no border near it, all round the capital itself.)
+        if (war.free.length > 0) deployDefence(run, owner, { place: { region: seat, at: run.townOf[seat] ?? place }, troops: war.free.splice(0), war });
         return;
       }
       const each = Math.ceil(war.free.length / near.length);
-      for (const entry of near) holdBorder(run, owner, entry, nearestFree(run, war.free, middleOf(entry.path), each));
+      for (const entry of near) deployDefence(run, owner, { entry, troops: nearestFree(run, war.free, middleOf(entry.path), each), war });
     },
   },
 ]);

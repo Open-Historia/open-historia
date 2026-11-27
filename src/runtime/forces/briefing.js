@@ -33,6 +33,7 @@
 
 import { regionsAround } from "./atlas.js";
 import { CLEAR_SHARE, CONTACT_KM, LINK_KM, STOCK_DAYS } from "./constants.js";
+import { formationPhrase } from "./formationNames.js";
 import { bearingOf, kmBetween } from "./globe.js";
 import { linksAmong } from "./lines.js";
 import { nameKey, relationsOf } from "./parties.js";
@@ -50,6 +51,8 @@ export const BRIEF_REGIONS_MOST = 60;
 // The enemy is told this many times the reach of a link from his formations, the nearest so many.
 const ENEMY_REACHES = 3;
 export const BRIEF_ENEMY_MOST = 30;
+// The most of the enemy's deployments near him he is told of (the formations they are in).
+export const BRIEF_DEPLOYED_MOST = 6;
 // A gap in a line is told up to this many times the reach of a link.
 const GAP_REACHES = 3;
 const ENDED_ORDERS_TOLD = 4;
@@ -279,8 +282,12 @@ export const buildBriefing = ({ atlas = null, cities = [], era = 2, forces = nul
     return where.town || where.regionHandle || "a place on the map";
   };
 
-  // ---- his orders
+  // ---- his orders (and the formation one is part of, where it was laid out in one: formationNames.js)
   const orderWords = (order) => {
+    const words = plainOrderWords(order);
+    return order.shape ? `${words}, as part of ${formationPhrase(order.shape, order.shapeAt)}` : words;
+  };
+  const plainOrderWords = (order) => {
     const those = order.regions.map((id) => regionHandle.get(atlas.indexOf.get(id)) ?? regionNameOf(atlas, atlas.indexOf.get(id))).filter(Boolean);
     const line = Array.isArray(order.path) && order.path.length >= 2 ? `the line from ${placeWord(order.path[0])} to ${placeWord(order.path.at(-1))}` : "";
     const there = Array.isArray(order.to) ? placeWord(order.to) : "";
@@ -360,6 +367,7 @@ export const buildBriefing = ({ atlas = null, cities = [], era = 2, forces = nul
     if (km > ENEMY_REACHES * reach) continue;
     const where = whereOf(other.lng, other.lat);
     seen.push({
+      id: other.id,
       owner: other.owner,
       kind: clean(other.unitType) || other.kind,
       strength: Math.round(other.strength),
@@ -373,7 +381,16 @@ export const buildBriefing = ({ atlas = null, cities = [], era = 2, forces = nul
     });
   }
   seen.sort((one, other) => one.km - other.km || (nameKey(one.owner) < nameKey(other.owner) ? -1 : 1));
-  const enemy = seen.slice(0, BRIEF_ENEMY_MOST);
+  const enemy = seen.slice(0, BRIEF_ENEMY_MOST).map(({ id: _id, ...rest }) => rest);
+  // How the enemy near him has deployed: the formations his orders are part of (formationNames.js), by the places named.
+  const near = new Set(seen.map((entry) => entry.id));
+  const deployed = [];
+  for (const order of list(forces?.orders)) {
+    if (!order?.shape || (order.state !== "standing" && order.state !== "under-way") || !relations.hostile(owner, order.owner)) continue;
+    if (!list(order.units).some((id) => near.has(id))) continue;
+    const words = `${clean(order.owner)} deploys in ${formationPhrase(order.shape, order.shapeAt)}`;
+    if (!deployed.includes(words)) deployed.push(words);
+  }
 
   // ---- the wars his country is in
   const told = [];
@@ -401,6 +418,7 @@ export const buildBriefing = ({ atlas = null, cities = [], era = 2, forces = nul
     regions,
     enemy,
     enemyUnseen: seen.length - enemy.length,
+    enemyDeployed: deployed.slice(0, BRIEF_DEPLOYED_MOST),
     line: { links, gaps },
     wars: told,
     names: {
@@ -513,6 +531,7 @@ export const briefingText = (briefing) => {
     say(`- ${other.owner} | ${other.kind} | ${other.strength}% | ${STATE_WORDS[other.state] ?? other.state} | ${other.km} km ${other.way} of ${other.from}${other.contact ? " (in contact)" : ""} | ${[other.at, other.region ? `in ${other.region}` : ""].filter(Boolean).join(", ") || "far from any town told"}`);
   }
   if (briefing.enemyUnseen > 0) say(`(${briefing.enemyUnseen} more enemy formations are within that distance, farther off than these.)`);
+  if (list(briefing.enemyDeployed).length > 0) say(`How the enemy near you has deployed: ${briefing.enemyDeployed.join("; ")}.`);
   say();
   say(`YOUR LINE (two formations of one side no more than ${briefing.reach} km apart, with none of their side between them, are linked)`);
   if (!briefing.atWar) say("Your country is at peace: no line is held.");

@@ -30,6 +30,7 @@
 
 import { foldName, readNameRef } from "./nameRefs.js";
 import { ALL_FORMATIONS, MODE_WORDS } from "../../runtime/forces/briefing.js";
+import { formationPhrase } from "../../runtime/forces/formationNames.js";
 import { MODES } from "../../runtime/forces/state.js";
 
 // What an order of his may be, the mode it may put his formations in, and whether he gives any.
@@ -213,7 +214,9 @@ export const shownWords = (shown) => {
           : shown.what === "attack" ? (shown.regions.length > 0 ? `attack the enemy in ${listed(shown.regions)}` : shown.target ? `attack the troops of ${shown.target}` : `attack toward ${shown.place}`)
             : shown.what === "release" ? "stand under no order"
               : `change mode: ${MODE_WORDS[shown.mode] ?? shown.mode}`;
-  return shown.what === "mode only" ? `${words} (${many})` : `${words}${mode} (${many})`;
+  // (Where the game laid it out in a formation: runtime/forces/generalFormations.js.)
+  const formation = shown.formation ? `, as ${formationPhrase(shown.formation, shown.formationAt)}` : "";
+  return shown.what === "mode only" ? `${words} (${many})` : `${words}${mode}${formation} (${many})`;
 };
 
 // Why something he wrote was not given, in words, for the next time he is told what was said.
