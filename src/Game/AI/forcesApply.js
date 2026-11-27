@@ -38,6 +38,7 @@ import { readFrontMap, warStagesOf } from "./frontApply.js";
 import { forcesAllowed, forcesOn, onOldBattlefields } from "./frontsGate.js";
 import { engineRegionsOf, frontWorldReaders } from "./frontTurn.js";
 import { forcesOnEvents, forcesSpan, landSpawnsAsOrders, menOfPeople, runTurnForces, stripForcesOps } from "./forcesTurn.js";
+import { forcesNewsBlock, playerForcesNews } from "./forcesNews.js";
 
 export { forcesAllowed, forcesOn, onOldBattlefields };
 
@@ -222,7 +223,12 @@ export const forecastTurnForces = async ({ world = {}, game = {}, campaignId = "
     const fought = await fight({ world, game, campaignId, loadRegions, signal, fromDate, toDate: target, requestedDays, round });
     const value = fought && fought.result.days > 0 ? { fromDate, toDate: target, days: fought.result.days, result: fought.result } : null;
     // What the skip's prompt is told of it, written now: the map is in hand here and not where the prompt is put together.
-    if (value) value.block = forcesLiveBlock(value, { world, atlas: fought.setting.atlas, cities: fought.setting.cities, readers: fought.setting.readers, player: clean(game?.country) });
+    // What the players' own troops did in it is news the story answers (forcesNews.js): kept beside the block, for the
+    // player's focus to count among the player's business.
+    if (value) {
+      value.news = playerForcesNews(value.result, { players: fought.setting.players, wars: world?.wars });
+      value.block = forcesLiveBlock(value, { world, atlas: fought.setting.atlas, cities: fought.setting.cities, readers: fought.setting.readers, player: clean(game?.country), players: fought.setting.players, posts: isActiveFeatureEnabled("socialMedia") });
+    }
     foreseen.set(key, value);
     while (foreseen.size > FORESEEN_KEPT) foreseen.delete(foreseen.keys().next().value);
     if (value) {
@@ -271,7 +277,8 @@ export const applyTurnForces = async ({ baseGame = {}, baseWorld = {}, campaignI
     const span = forcesSpan({ fromDate, toDate, requestedDays, events: told });
     const wars = list(warsAfter ?? baseWorld?.wars);
     const warOf = (from, to) => wars.find((war) => clean(war?.status) !== "ended" && [[war.sideA, war.sideB], [war.sideB, war.sideA]].some(([one, other]) => list(one).some((name) => fold(name) === fold(from)) && list(other).some((name) => fold(name) === fold(to))))?.id ?? "";
-    const attached = forcesOnEvents(told, result.flips, { dayOf: span.dayOf, players: setting.players, warOf, captures: result.captures });
+    // (With the period's incursions: one no event of the story tells is reported by the engine, forcesTurn.js.)
+    const attached = forcesOnEvents(told, result.flips, { dayOf: span.dayOf, players: setting.players, warOf, captures: result.captures, incursions: result.incursions, wars });
     const line = `${result.forces.formations.length} formations under arms; ${result.flips.length} regions changed hands and ${result.battles.length} fights were fought over ${result.days} days (${Date.now() - startedAt} ms).`;
     console.info(`[OH forces] ${line}`);
     logDebugEvent("turn", `Forces: ${line}`, { flips: result.flips.length, reports: attached.reports.length, incidents: result.incidents.length }, { verbose: true });
@@ -308,11 +315,20 @@ const some = (items, write) => {
 // before the story was asked for, and how each war stands. "" where there is nothing to tell.
 //   forecast   what forecastTurnForces returned
 //   world      the world as the turn began (its wars, who holds what)
-export const forcesLiveBlock = (forecast, { world = {}, atlas = null, cities = [], readers = null, player = "" } = {}) => {
+//   player     the game's country, whose army is described
+//   players    the countries people play (the game's country alone when not given)
+//   posts      whether the answer writes Rostra's posts (the socialMedia feature)
+// It opens with what the players' own troops did, by their own orders, and what the world is to do about it
+// (forcesNews.js): that is news, and the story answers it in the same period.
+export const forcesLiveBlock = (forecast, { world = {}, atlas = null, cities = [], readers = null, player = "", players = null, posts = false } = {}) => {
   if (!forecast?.result) return "";
   const { result } = forecast;
+  const people = (Array.isArray(players) ? players : [player]).map(clean).filter(Boolean);
+  const played = new Set(people.map(fold));
+  const news = forcesNewsBlock(playerForcesNews(result, { players: people, wars: world?.wars }), { posts });
   const lines = [
     "[Forces]",
+    ...(news ? [news] : []),
     `The land war is fought by the game itself, on the map: every country's army is its formations, each doing one thing: standing at ease, stationed in a base, defending a line, attacking the enemy's troops, or conquering. Only troops that are conquering take ground: the ground they walk over as they go forward, so a border runs wherever they have pushed it, inside a region as readily as between two, and a town is taken the day the ground it stands on is. Below is how the days from ${forecast.fromDate} to ${forecast.toDate} go if you say nothing more of the fighting: tell them that way. You are the author: where the story needs the ground to be otherwise by a date, say what is to be so, and where it needs an army raised, sent, held back or lost, say so, as [Directing the War] tells: the armies make it so. You place no troop yourself.`,
   ];
   const towns = list(result.captures);
@@ -323,10 +339,11 @@ export const forcesLiveBlock = (forecast, { world = {}, atlas = null, cities = [
   if (fights.length > 0) lines.push(`The heaviest fighting: ${some(fights, (battle) => `${battle.name}${battle.towns[0] ? ` (${battle.towns[0]})` : ""}, ${battle.fromDate} to ${battle.toDate}: ${battle.sides.map((side) => `${side.owner}${side.attacked ? " attacking" : " defending"} with ${side.formations === 1 ? "1 formation" : `${side.formations} formations`}`).join(", ")}`)}.`);
   if (result.losses.length > 0) lines.push(`Losses: ${some([...result.losses].sort((one, other) => other.men - one.men), (loss) => `${loss.owner} about ${loss.men.toLocaleString("en-US")} men${loss.destroyed + loss.surrendered > 0 ? `, ${loss.destroyed + loss.surrendered === 1 ? "1 formation" : `${loss.destroyed + loss.surrendered} formations`} destroyed or surrendered` : ""}`)}.`);
   if (result.incidents.length > 0) lines.push(`Troops that went onto ground they had no leave to be on: ${some(result.incidents, (entry) => `${entry.owner}'s into ${entry.on}'s ${entry.name} on ${entry.date}`)}.`);
-  // Ground taken from a country at peace with the taker (runtime/forces/parties.js, an incursion): no war came of it.
-  // Whether the country it was taken from goes to war over it is asked of the next period (incursionsPrompt.js).
-  const incursions = list(result.incursions);
-  if (incursions.length > 0) lines.push(`Troops sent against a country at peace with their own, which began no war (whether it goes to war over it is for the next period): ${some(incursions, (entry) => `${entry.by}'s against ${entry.on} from ${entry.date}${entry.regions.length > 0 ? ` in ${entry.regions.join(", ")}` : ""}${entry.taken.length > 0 ? `, taking ${entry.taken.join(", ")}` : ""}`)}.`);
+  // Ground taken from a country at peace with the taker (runtime/forces/parties.js, an incursion): no war came of it
+  // by itself. The country it was taken from answers in this same period, as the world answers a player's (above);
+  // the next period is asked again while no war has come of it (incursionsPrompt.js). A player's own are above.
+  const incursions = list(result.incursions).filter((entry) => !played.has(fold(entry.by)));
+  if (incursions.length > 0) lines.push(`Troops sent against a country at peace with their own, which began no war by itself: ${some(incursions, (entry) => `${entry.by}'s against ${entry.on} from ${entry.date}${entry.regions.length > 0 ? ` in ${entry.regions.join(", ")}` : ""}${entry.taken.length > 0 ? `, taking ${entry.taken.join(", ")}` : ""}`)}. Each country they went against answers in this period as its government would: a protest, demands, a mobilisation, or war, written as that war's start record in warUpdates with the taker on the side that began it; a country a person plays answers for itself.`);
   if (atlas && readers) {
     // Who holds what as the period ends: the world's own holders with the period's changes of hands on them.
     const land = new Map();

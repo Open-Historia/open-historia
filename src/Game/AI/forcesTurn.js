@@ -43,6 +43,7 @@ import { carryOutStoryOrder } from "../../runtime/forces/storyOrders.js";
 import { nameKey } from "../../runtime/forces/parties.js";
 import { normalizeForces } from "../../runtime/forces/state.js";
 import { forceOrderWords, readForceOrder } from "../../runtime/forceOrders.js";
+import { eventPartyNames } from "./eventParties.js";
 
 // The small search a country nobody plays makes before it gives a plan (planner.js createCommander): the first
 // three plans its network puts first, each tried four days ahead on a copy of the war. Only where what it has learnt
@@ -274,7 +275,12 @@ const tellsPlace = (event, flip) => {
 //   warOf     (from, to) => the id of the war the two fight, where there is one
 //   captures  the run's towns taken ([{ day, date, town, capital, regionId, name, from, to }]): one no event tells
 //             is told by the engine, with its region's hand-over where that came in the same stretch of days
-export const forcesOnEvents = (events, flips, { dayOf = () => 0, players = [], warOf = null, capitalOf = null, captures = [] } = {}) => {
+//   incursions  the run's troops sent against a country at peace with their own ([{ by, on, date, regions, taken }]):
+//             one no event of the story tells (none involves both countries, by what it records: eventParties.js)
+//             is told by the engine, as the news it is, on the day it began; every reader of the events (the next
+//             skip, Rostra, the countries that write to the player) then has it
+//   wars      the wars as the period ends, for the sides of the war an event names
+export const forcesOnEvents = (events, flips, { dayOf = () => 0, players = [], warOf = null, capitalOf = null, captures = [], incursions = [], wars = [] } = {}) => {
   const told = list(events);
   const carriers = told.map((event, index) => ({ index, day: dayOf(event), open: clean(event?.source) !== FORCES_MARK && list(event?.audience).length === 0 && !clean(event?.audience) })).filter((entry) => entry.open)
     .sort((one, other) => one.day - other.day || one.index - other.index);
@@ -388,6 +394,37 @@ export const forcesOnEvents = (events, flips, { dayOf = () => 0, players = [], w
       ...(warId ? { warId } : {}),
       ...(loser ? { combatants: [taker, loser] } : {}),
       places: ordered.slice(0, 4).map((capture) => ({ kind: "city", name: clean(capture.town) })),
+      source: FORCES_MARK,
+      impacts: {},
+    });
+  }
+  // The incursions the story did not tell: troops gone into a country at peace with their own are news of the first
+  // order, whether or not they took a town or a whole region.
+  const involves = (event, by, on) => {
+    const parties = new Set(eventPartyNames(event, { wars }).map(fold));
+    return parties.has(fold(by)) && parties.has(fold(on));
+  };
+  const reported = new Set();
+  for (const entry of list(incursions)) {
+    const by = clean(entry?.by);
+    const on = clean(entry?.on);
+    const key = `${fold(by)}|${fold(on)}`;
+    if (!by || !on || reported.has(key) || told.some((event) => clean(event?.source) !== FORCES_MARK && involves(event, by, on))) continue;
+    reported.add(key);
+    const regions = [...new Set(list(entry.regions).map(clean).filter(Boolean))];
+    const taken = [...new Set(list(entry.taken).map(clean).filter(Boolean))];
+    const date = clean(entry.date);
+    reports.push({
+      id: `front-incursion-${slugOf(by)}-${slugOf(on)}-${date || "start"}`,
+      date,
+      title: `${by}'s troops cross into ${on}`,
+      description: `${by}'s troops went into ${on}, a country at peace with ${by},${date ? ` on ${date}` : ""}${regions.length > 0 ? ` and pushed into ${listed(regions)}` : ""}${taken.length > 0 ? `, taking ${listed(taken)} whole` : ""}. No war has been declared.`,
+      kind: "military",
+      importance: "major",
+      notable: true,
+      playerRelated: human.has(fold(by)) || human.has(fold(on)),
+      combatants: [by, on],
+      places: regions.slice(0, 4).map((name) => ({ kind: "region", name })),
       source: FORCES_MARK,
       impacts: {},
     });
