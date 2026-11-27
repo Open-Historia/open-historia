@@ -30,13 +30,13 @@ const beat = (id, rows, extra = {}) => normalizeScriptedEvents([{id, date, text:
 const packed = (op, args, polityKey = country) => ({op, polityKey, argsJson: JSON.stringify(args)});
 const actor = w => getPoliticalProfile(w, country);
 const party = (w,id=partyId) => actor(w).parties.find(p=>p.id===id);
-const candidateFor = (beats, events = []) => {
+const candidateFor = (beats, events = [], {verify = true} = {}) => {
   const req = prepareNativeScriptedOutcomes(beats, world);
   const candidate = {events: ensureScriptedEventsWithImpacts(events, beats).events};
   giveSegmentEventIds(candidate.events);
   const bound = bindNativeScriptedOutcomes(candidate, beats, req, world);
   verifyNativeScriptedCoverage(beats, bound);
-  verifyNativeScriptedRecords(bound, candidate, world);
+  if (verify) verifyNativeScriptedRecords(bound, candidate, world);
   return {candidate, bound};
 };
 const apply = (candidate, bound) => {
@@ -154,12 +154,13 @@ test("A2b missing exact party at application cannot fall back to another party's
 
 test("A2b known chamber capacity bounds an authored seat reading after the event's other political changes", () => {
   const source=beat("result",[{...seats,seats:"120"}]);
-  const impossible=candidateFor([source]);
+  assert.throws(()=>candidateFor([source]),/legislature/i);
+  const impossible=candidateFor([source],[],{verify:false});
   assert.throws(()=>apply(impossible.candidate,impossible.bound),/legislature/i);
-  const expanded=candidateFor([source],[generated([packed("set-government",{patch:{legislatureSeats:150}})])]);
+  const expanded=candidateFor([source],[generated([packed("set-government",{patch:{legislatureSeats:160}})])]);
   const next=apply(expanded.candidate,expanded.bound);
   assert.equal(party(next).seats,120);
-  assert.equal(actor(next).government.legislatureSeats,150);
+  assert.equal(actor(next).government.legislatureSeats,160);
 });
 
 test("A2b mixed office and party outcomes share the native receipt path", () => {
@@ -169,4 +170,63 @@ test("A2b mixed office and party outcomes share the native receipt path", () => 
   assert.equal(party(next).seats,0);
   assert.equal(party(next).support.percent,12.5);
   assert.equal(actor(next).government.headOfGovernment.name,"New PM");
+});
+
+test("A2c same-event conflicting repair writes are caught before segment acceptance", () => {
+  const {candidate,bound}=candidateFor([beat("result",[seats,support])]);
+  candidate.events[0].impacts.politicalActorOps.push(packed("update-party",{partyId,patch:{seats:8,support:{percent:5}}}));
+  assert.throws(()=>verifyNativeScriptedRecords(bound,candidate,world),/authored party/i);
+  assert.throws(()=>apply(candidate,bound),/authored party/i);
+});
+
+test("A2c lower-bound seat totals include every known seat, not unknown seats", () => {
+  const excessive=beat("result",[{...seats,seats:"70"}]);
+  assert.throws(()=>candidateFor([excessive]),/legislature/i);
+  const adjusted=candidateFor([excessive],[generated([packed("update-party",{partyId:"party-b",patch:{seats:30}})])]);
+  assert.equal(party(apply(adjusted.candidate,adjusted.bound)).seats,70);
+  const partial=candidateFor([excessive],[generated([packed("update-party",{partyId:"party-b",patch:{seats:null}})])]);
+  assert.equal(party(apply(partial.candidate,partial.bound),"party-b").seats,undefined);
+});
+
+test("A2c actual repair transaction refuses an overwrite through a different op kind", async () => {
+  const {applyPoliticalClaimRepairResponse}=await import("./politicalClaimRepair.js");
+  const {preparePoliticalClaimContext}=await import("./politicalImpactCompleteness.js");
+  const {collectPoliticalClaimRepairTargets}=await import("./politicalClaimRepair.js");
+  const {candidate,bound}=candidateFor([beat("result",[support])]);
+  candidate.politicalClaims="1~"+country+"~parties";
+  const claimContext=preparePoliticalClaimContext(candidate);
+  const targets=collectPoliticalClaimRepairTargets(candidate,claimContext);
+  const before=JSON.stringify(candidate.events);
+  const payload={eventRepairs:[{eventNumber:1,reason:"Complete party restructuring",politicalActorOps:[packed("update-party",{partyId,patch:{name:"New Reform Party",support:{percent:99}}})]}],summary:"Repair"};
+  const result=applyPoliticalClaimRepairResponse({candidate,world,claimContext,targets,payload,scriptedNativeOutcomes:bound});
+  assert.equal(result.applied,false);
+  assert.match(result.error,/authored party/i);
+  assert.equal(JSON.stringify(candidate.events),before);
+});
+
+test("A2c same-turn founding and dissolution cannot silently skip or commit a contradictory political beat", () => {
+  const office={type:"appoint_officeholder",polity:"New Country",office:"headOfState",leader:"Founder"};
+  const founding=beat("founding",[{type:"create",name:"New Country"},office]);
+  assert.throws(()=>partitionPreparedNativeScriptedOutcomes([founding],world),/already-established active polity/i);
+  const earlier=beat("earlier",[{type:"create",name:"New Country"}],{date:"1914-03-20"});
+  assert.throws(()=>partitionPreparedNativeScriptedOutcomes([earlier,beat("office",[office])],world),/already-established active polity/i);
+  const removal=beat("remove",[{type:"dissolve",polity:country}],{date:"1914-03-20"});
+  assert.throws(()=>partitionPreparedNativeScriptedOutcomes([removal,beat("result",[seats])],world),/already-established active polity/i);
+  const {candidate,bound}=candidateFor([beat("result",[seats])]);
+  candidate.events.unshift({id:"removal",date:"1914-03-20",title:"Dissolution",description:"Dissolution",impacts:{polityChanges:[{operation:"dissolve",code:country}]}});
+  assert.throws(()=>verifyNativeScriptedRecords(bound,candidate,world),/unsettled polity lifecycle/i);
+});
+
+test("A2c an unassessed active polity can be renamed before its first authored officeholder", () => {
+  const initial=structuredClone(world);
+  delete initial.politicalActors.byPolity[country];
+  const source=beat("result",[{type:"rename",polity:country,name:"Renamed Republic"},{type:"appoint_officeholder",polity:country,office:"headOfState",leader:"First President"}]);
+  const req=prepareNativeScriptedOutcomes([source],initial);
+  const candidate={events:ensureScriptedEventsWithImpacts([],[source]).events};
+  giveSegmentEventIds(candidate.events);
+  const bound=bindNativeScriptedOutcomes(candidate,[source],req,initial);
+  verifyNativeScriptedRecords(bound,candidate,initial);
+  const result=applyEventImpactsToWorld({world:initial,events:candidate.events,scriptedPoliticalOutcomes:bound,requirePoliticalActorOps:true});
+  assert.equal(getPoliticalProfile(result.world,"Renamed Republic").government.headOfState.name,"First President");
+  assert.deepEqual(Object.keys(result.world.politicalActors.byPolity).sort(),["Other Republic","Renamed Republic"].sort());
 });

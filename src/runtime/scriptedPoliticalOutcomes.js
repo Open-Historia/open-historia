@@ -64,9 +64,11 @@ export const verifyScriptedPoliticalState = (req, world, { eventComplete = false
     } else if (!party || (req.type === "set_party_seats" ? party.seats !== req.seats : party.support?.percent !== req.percent)) fail(req);
     // Capacity is meaningful only after the event's other government changes
     // have landed; the preflight cannot know whether the house is expanded.
-    if (eventComplete && req.type === "set_party_seats"
-      && actor.government?.legislatureSeats > 0 && req.seats > actor.government.legislatureSeats) {
-      throw new Error(`Scripted event "${req.title || req.beatId}" (${req.date}): authored party seats exceed the legislature's capacity.`);
+    const chamber = actor.government?.legislatureSeats;
+    const knownSeats = list(actor.parties).reduce((total, entry) =>
+      total + (Number.isSafeInteger(entry.seats) && entry.seats >= 0 ? entry.seats : 0), 0);
+    if (eventComplete && req.type === "set_party_seats" && chamber > 0 && knownSeats > chamber) {
+      throw new Error(`Scripted event "${req.title || req.beatId}" (${req.date}): known party seats exceed the legislature's capacity after the authored outcome.`);
     }
     return;
   }

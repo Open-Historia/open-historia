@@ -2211,3 +2211,62 @@ test("web country switch refuses a stale base and old page after A-B-A",async()=
   assert.equal(ok(await runtime("GET","game")).country,"Testland");
   assert.equal(ok(await runtime("GET","advisor"))[0].text,"new");
 });
+
+test("N023 web authored political scenario rows and applied outcome receipts survive import, export and turn commit",async()=>{
+  await reset();
+  const {normalizeWorldState,normalizeEvents,applyEventImpactsToWorld}=await import("../gameState.js");
+  const {getPoliticalProfile}=await import("../politicalActors.js");
+  const {normalizeScriptedEvents}=await import("../../../server/gameFeatures.js");
+  const {prepareNativeScriptedOutcomes,bindNativeScriptedOutcomes,verifyNativeScriptedRecords,verifyNativeScriptedOutcomes}=await import("../../Game/AI/scriptedNativeOutcomes.js");
+  const {ensureScriptedEventsWithImpacts}=await import("../../Game/AI/scriptedEventImpacts.js");
+  const {giveSegmentEventIds}=await import("../../Game/AI/ledgerPins.js");
+  const {planScriptedEvents,commitScriptedEventPlan}=await import("../../Game/AI/scriptedEventResolution.js");
+  const country="Testland",date="2016-01-02";
+  const beats=normalizeScriptedEvents([{id:"change",date,text:"Political transition",impactRows:[
+    {type:"appoint_officeholder",polity:country,office:"headOfState",leader:"New President"},
+    {type:"set_party_seats",polity:country,partyId:"civic",seats:"0"},
+    {type:"set_party_support",polity:country,partyId:"civic",percent:"0"}]}]);
+  const bundle=scenarioBundle("Political QA");
+  bundle.scenario.features={worldDirection:{scriptedEvents:beats}};
+  bundle.data.world.polityOverrides[country].status="active";
+  bundle.data.world.ownerCodes=[country];
+  bundle.data.world.politicalActors={byPolity:{[country]:{polityKey:country,government:{form:"Republic",headOfState:"Old President",legislatureSeats:100},
+    parties:[{id:"civic",name:"Civic Party",seats:60,support:{percent:55}}]}}};
+  const source=ok(await scenarios("POST","import",bundle)).scenario.id;
+  const exported=ok(await scenarios("GET",source+"/export"));
+  const cloned=ok(await scenarios("POST","import",JSON.parse(JSON.stringify(exported)))).scenario.id;
+  assert.deepEqual(ok(await scenarios("GET",cloned+"/export")).scenario.features.worldDirection.scriptedEvents,beats);
+  const gameId=ok(await games("POST","",{scenarioId:cloned,name:"Political QA",setActive:true})).game.id;
+  const world=normalizeWorldState(ok(await runtime("GET","world")));
+  const game=ok(await runtime("GET","game"));
+  const base={expectedGameId:gameId,actions:[],chat:[],colors:{},events:[],game:{...game,country,round:1,gameDate:"2016-01-01",scriptedEventState:{}},world};
+  const plan=planScriptedEvents(beats,{world,playerPolities:[country]});
+  const candidate={events:ensureScriptedEventsWithImpacts([],plan.eligible).events};
+  giveSegmentEventIds(candidate.events);
+  const bound=bindNativeScriptedOutcomes(candidate,plan.eligible,prepareNativeScriptedOutcomes(plan.eligible,world),world);
+  assert.equal(bound.length,3);
+  verifyNativeScriptedRecords(bound,candidate,world);
+  const events=normalizeEvents(candidate.events);
+  const result=applyEventImpactsToWorld({world,events,scriptedPoliticalOutcomes:bound,requirePoliticalActorOps:true});
+  verifyNativeScriptedOutcomes(bound,result.world,events,{appliedPoliticalOutcomes:result.appliedScriptedPoliticalOutcomes});
+  const receipts=commitScriptedEventPlan({},plan,{throughDate:date}).state;
+  const committed={...base,events,game:{...base.game,round:2,gameDate:date,scriptedEventState:receipts},world:result.world};
+  const commit=body=>store.handleRuntimeTurnCommit({method:"PUT",body,query:new URLSearchParams()});
+  const response=await commit(committed);
+  assert.equal(response.status,200,await response.clone().text());
+  const save=ok(await games("GET",gameId+"/export"));
+  const imported=ok(await games("POST","import",JSON.parse(JSON.stringify(save)))).game.id;
+  const restored=ok(await games("GET",imported+"/export")).data;
+  const actor=getPoliticalProfile(normalizeWorldState(restored.world),country);
+  assert.equal(actor.government.headOfState.name,"New President");
+  assert.equal(actor.parties[0].seats,0);
+  assert.equal(actor.parties[0].support.percent,0);
+  assert.equal(restored.game.scriptedEventState.change.outcome,"fired");
+  verifyNativeScriptedRecords(bound,{events:normalizeEvents(restored.events)},world);
+  assert.equal(planScriptedEvents(beats,{world:restored.world,resolvedState:restored.game.scriptedEventState}).eligible.length,0);
+  ok(await games("PUT","active",{gameId}));
+  const resetResult=await commit(base);
+  assert.equal(resetResult.status,200,await resetResult.clone().text());
+  assert.equal(getPoliticalProfile(normalizeWorldState(ok(await runtime("GET","world"))),country).parties[0].seats,60);
+  assert.deepEqual(ok(await runtime("GET","game")).scriptedEventState,{});
+});

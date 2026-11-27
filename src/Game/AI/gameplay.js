@@ -11255,6 +11255,7 @@ const repairGeneratedPoliticalClaims = async ({
   candidate,
   world,
   claimContext,
+  scriptedNativeOutcomes = [],
   validationError,
   validationFailure,
   requests,
@@ -11301,6 +11302,7 @@ const repairGeneratedPoliticalClaims = async ({
       claimContext,
       targets: request.targets,
       payload,
+      scriptedNativeOutcomes,
     });
     if (!outcome.applied) {
       logDebugEvent("ai", `Political World claim repair was refused: ${outcome.error}`, payload, { problem: true });
@@ -18639,6 +18641,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
                     claimContext,
                     validationError,
                     validationFailure,
+                    scriptedNativeOutcomes: boundNativeOutcomes,
                     requests: state.requests,
                     signal,
                     receipt: draft,

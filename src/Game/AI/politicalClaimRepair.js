@@ -19,7 +19,7 @@ import {
   POLITICAL_ACTOR_GENERATED_ARG_GUIDANCE,
   validatePoliticalActorOperationShape,
 } from "../../runtime/politicalActorOps.js";
-import { previewPoliticalRenames } from "../../runtime/politicalEventPreview.js";
+import { advancePoliticalActorPreview, previewPoliticalRenames } from "../../runtime/politicalEventPreview.js";
 import { buildPoliticalDecisionContext } from "./politicalDecisionContext.js";
 import {
   politicalCompletenessRowsForEvent,
@@ -433,7 +433,7 @@ const validateRepairEnvelope = (payload, targets) => {
   return "";
 };
 
-export const applyPoliticalClaimRepairResponse = ({ candidate, world, claimContext, targets, payload } = {}) => {
+export const applyPoliticalClaimRepairResponse = ({ candidate, world, claimContext, targets, payload, scriptedNativeOutcomes = [] } = {}) => {
   const envelopeError = validateRepairEnvelope(payload, targets || []);
   if (envelopeError) return { applied: false, added: 0, error: envelopeError };
 
@@ -525,6 +525,14 @@ export const applyPoliticalClaimRepairResponse = ({ candidate, world, claimConte
   const remainingError = validatePoliticalImpactCompleteness(stagedCandidate, { world, claimContext: stagedClaimContext });
   if (remainingError) return { applied: false, added: 0, error: `Political claim repair remained incomplete: ${remainingError}` };
   if (added <= 0) return { applied: false, added: 0, error: "Political claim repair returned no new canonical operations." };
+
+  // A repair may satisfy its claims while overwriting an authored reading via
+  // a different operation kind. Verify the whole staged event sequence before
+  // publishing any repaired operations.
+  if (scriptedNativeOutcomes.length) {
+    try { advancePoliticalActorPreview(world, stagedEvents, {scriptedNativeOutcomes}); }
+    catch (error) { return {applied: false, added: 0, error: error.message}; }
+  }
 
   // Commit only after the whole repair transaction passes native validation.
   for (let index = 0; index < sourceEvents.length; index += 1) {
