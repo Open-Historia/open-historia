@@ -6,8 +6,10 @@
 // where each one was at the end of every day, and the world keeps that of the
 // last run only, made small:
 //
-//   tracks = { n, t }
+//   tracks = { n, t, d }
 //     n   how many days the run was (day 0 the morning it began, n the evening it ended)
+//     d   the date of day 0, as the game writes it (left out where the run was given none): what the map knows
+//         the run by as the player goes through the turn's events (Game/Map/forcesReveal.js)
 //     t   { formationId: [first, lng, lat, step, dLng, dLat, step, dLng, dLat, ...] }:
 //         a few points of the way it went, whole numbers. `first` is the day of
 //         the first point, twice over, plus 1 where it was falling back as it
@@ -56,6 +58,12 @@ const isRecord = (value) => Boolean(value) && typeof value === "object" && !Arra
 const abs = (value) => (value < 0 ? -value : value);
 
 export const emptyTracks = () => ({ n: 0, t: {} });
+// The date of the run's first day, where there is one to keep.
+const DATE_CHARS_MOST = 40;
+const withDate = (tracks, date) => {
+  const text = typeof date === "string" ? date.trim() : "";
+  return text && text.length <= DATE_CHARS_MOST ? { ...tracks, d: text } : tracks;
+};
 
 // ---- keeping them as the run goes -------------------------------------------------------
 
@@ -184,9 +192,9 @@ const sizeOf = (id, packed) => {
 
 // The ways of a run as the world keeps them: those of the formations still
 // under arms (`ids`, a Set, or every way where left out) that went somewhere.
-// `days` is how many days the run was. Held to `most` characters: ways
+// `days` is how many days the run was, `from` the date of its first. Held to `most` characters: ways
 // thinned further first, then the ways that went least far left out.
-export const writeTracks = (recorder, { days = 0, ids = null, most = TRACKS_CHARS_MOST } = {}) => {
+export const writeTracks = (recorder, { days = 0, from = "", ids = null, most = TRACKS_CHARS_MOST } = {}) => {
   const n = Math.max(0, Math.min(DAYS_MOST, Math.round(Number(days) || 0)));
   if (!recorder || n === 0) return emptyTracks();
   const moved = [];
@@ -222,7 +230,7 @@ export const writeTracks = (recorder, { days = 0, ids = null, most = TRACKS_CHAR
     t[id] = way;
     size += cost;
   }
-  return { n, t };
+  return withDate({ n, t }, from);
 };
 
 // ---- read back --------------------------------------------------------------------------
@@ -267,5 +275,5 @@ export const tracksOf = (value, ids = null) => {
     t[id] = way.slice();
     size += cost;
   }
-  return { n, t };
+  return withDate({ n, t }, value.d);
 };

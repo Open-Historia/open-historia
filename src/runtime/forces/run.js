@@ -783,7 +783,7 @@ export const createForcesRun = (input = {}) => {
       guessed: stored.guessed,
       perPoint: stored.perPoint,
       filled: run.filled,
-      tracks: writeTracks(run.tracker, { days: run.day, ids: new Set(formations.map((formation) => formation.id)) }),
+      tracks: writeTracks(run.tracker, { days: run.day, from: input.date, ids: new Set(formations.map((formation) => formation.id)) }),
     });
     const losses = [...run.losses.values()].map((entry) => ({ owner: entry.owner, strength: Math.round(entry.strength * 100) / 100, men: Math.round((entry.strength / FULL_STRENGTH) * MEN_PER_FORMATION[era]), destroyed: entry.destroyed, surrendered: entry.surrendered }));
     return {

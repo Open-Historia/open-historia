@@ -6,10 +6,14 @@
 // the end. What the source is declared with comes from here: while a skip that
 // has landed waits to be played, and while it plays, its counters as the run
 // began, so they are never seen where they end before they have gone there.
+//
+// The clock may stop short of the run's end and stand (the player reading an
+// event: forcesReveal.js); the counters then stand where they were that day,
+// every one of them drawn, until it is sent on.
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { replayFrame, waysOf } from "./forcesMarchReplay.js";
-import { dayOf, endPlaying, isFresh, onPlaying, playingOf, runKeyOf } from "./forcesPlay.js";
+import { arrive, dayOf, isFresh, onPlaying, playingOf, runKeyOf } from "./forcesPlay.js";
 
 const TROOP_SOURCE = "forces-troops-source";
 // So many redraws a second at most; fewer where a frame takes long to draw (as the arrows).
@@ -37,14 +41,18 @@ export const useMarchReplay = ({ map, forces, troops, drawing, fan = null }) => 
   const mine = playing && playing.key === key ? playing : null;
   // A run that has landed waits for the arrows to begin it, which they do once drawn: until then it is to be played.
   const held = drawing && Boolean(key) && (Boolean(mine) || isFresh(key));
-  const start = mine?.start ?? 0;
-  // (Made once a run held: the source is not set back to the run's first day while it plays, however often the world
-  // is read back as new objects in the meantime, its ways with it.)
+  // (Where the clock was taken up from: the run's first day for one that has just landed.)
+  const first = mine ? mine.from : 0;
+  // (Made once a run held, and again only as the clock is taken up anew, from where it was: the source is not set
+  // back while it plays, however often the world is read back as new objects in the meantime, its ways with it.)
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const shown = useMemo(() => (held ? replayFrame(troops, ways, start, { fan }) : troops), [held, key, start, held ? null : troops]);
+  const shown = useMemo(() => (held ? replayFrame(troops, ways, first, { fan }) : troops), [held, key, first, held ? null : troops]);
+  const active = Boolean(mine) && drawing;
+  // Told to draw the counters again where the clock stands (they or their places changed while it stood).
+  const redrawRef = useRef(() => {});
 
   useEffect(() => {
-    if (!mine || !drawing || !map?.getSource) return undefined;
+    if (!active || !map?.getSource) return undefined;
     const source = () => {
       try {
         return map.getSource(TROOP_SOURCE) ?? null;
@@ -69,10 +77,14 @@ export const useMarchReplay = ({ map, forces, troops, drawing, fan = null }) => 
     let drawnAt = -Infinity;
     let cost = 0;
     const draw = (at) => {
-      const reached = dayOf(mine, at);
+      frame = 0;
+      const playing = playingOf(key);
+      if (!playing) return;
+      const reached = dayOf(playing, at);
       if (reached.done) {
-        frame = 0;
-        endPlaying(mine);
+        arrive(playing);
+        // (Standing short of the run's end: every counter where it was that day, the map free to be moved about.)
+        if (playingOf(key)) source()?.setData(replayFrame(now.current, ways, reached.day, { fan: fanned.current }));
         return;
       }
       if (at - drawnAt >= Math.max(1000 / FRAMES_PER_SECOND, cost * 2)) {
@@ -83,12 +95,24 @@ export const useMarchReplay = ({ map, forces, troops, drawing, fan = null }) => 
       }
       frame = requestAnimationFrame(draw);
     };
-    frame = requestAnimationFrame(draw);
+    const wake = () => {
+      if (!frame) frame = requestAnimationFrame(draw);
+    };
+    redrawRef.current = wake;
+    const unlisten = onPlaying(wake);
+    wake();
     return () => {
+      unlisten();
+      redrawRef.current = () => {};
       if (frame) cancelAnimationFrame(frame);
       source()?.setData(now.current);
     };
-  }, [mine, drawing, map, ways]);
+  }, [active, key, map, ways]);
+
+  // The counters or the places they are drawn at changed while the clock stood: drawn again where it stands.
+  useEffect(() => {
+    redrawRef.current();
+  }, [troops, fan]);
 
   return shown;
 };

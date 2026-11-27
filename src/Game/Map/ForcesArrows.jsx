@@ -15,15 +15,21 @@
 // with FrontLayers.jsx the playing runs outside React: one render to declare
 // the layers, then setData straight on the source.
 //
+// While the player goes through the skip's events, the clock goes with them
+// (forcesReveal.js): the arrows stand as they were on the day of the event
+// being read and grow on to the next one's as the player moves to it. The
+// clock is sent from here, where the run's days are known (forcesPlay.js steer).
+//
 // Stacking is MAP_LAYER_ORDER's (mapLayerOrder.js): over the borders and under
 // every label, beside the battlefields' own arrows.
 
-import React, { useEffect, useMemo, useRef } from "react";
+import React, { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { Layer, Source, useMap } from "react-map-gl/maplibre";
 import { isTouchPrimary } from "../../runtime/mobileUi.js";
 import { SEEN_MARGIN, arrowColoursOf, forcesArrowFeatures, forcesArrowStage } from "./forcesArrows.js";
 import { waysOf } from "./forcesMarchReplay.js";
-import { beginPlaying, dayOf, endPlaying, isFresh, noteShown, paceOf, playingOf, runKeyOf } from "./forcesPlay.js";
+import { arrive, beginPlaying, dayOf, noteShown, onPlaying, paceOf, playingOf, runKeyOf, steer } from "./forcesPlay.js";
+import { getForcesReveal, onForcesReveal, revealTarget } from "./forcesReveal.js";
 
 const EMPTY = Object.freeze({ type: "FeatureCollection", features: [] });
 export const FORCES_ARROW_SOURCE = "forces-arrows-source";
@@ -71,6 +77,21 @@ const ForcesArrows = ({ forces = null, colorOf = null, beforeId = undefined }) =
   // (Known whether or not anything of it is drawn: a run with no way to draw is shown as it stands, and the counters
   // are not held back for it.)
   const key = useMemo(() => runKeyOf(tracks), [tracks]);
+  // (Its days given the playing's time as far as the formations went on them: forcesPlay.js paceOf.)
+  const pace = useMemo(() => (stage ? paceOf(waysOf(tracks), stage.start, stage.end) : null), [stage, tracks]);
+  const reveal = useSyncExternalStore(onForcesReveal, getForcesReveal, getForcesReveal);
+
+  // The clock sent where the reveal is: to the day of the event being read, or the run's end. (Before the effect that
+  // draws the arrows, so that a run that has just come in is never drawn whole first.)
+  useEffect(() => {
+    if (!present) return;
+    if (!stage || !key) {
+      noteShown(key);
+      return;
+    }
+    const { day, stepping } = revealTarget(tracks, reveal);
+    steer(key, { start: stage.start, end: stage.end, pace, target: day, stepping });
+  }, [present, stage, key, tracks, pace, reveal]);
 
   useEffect(() => {
     if (!map?.on) return undefined;
@@ -128,41 +149,45 @@ const ForcesArrows = ({ forces = null, colorOf = null, beforeId = undefined }) =
       retry = 0;
     };
     // (The playing is forcesPlay.js's, on the clock the counters go by: the world read back anew in the middle of it
-    // does not cut it short, it goes on from where it was.)
-    const play = (playing) => {
-      const frameMs = 1000 / (isTouchPrimary() ? PLAY_FRAMES_PER_SECOND_TOUCH : PLAY_FRAMES_PER_SECOND);
-      let paintedAt = 0;
-      const tick = (now) => {
-        const at = dayOf(playing, now);
-        if (at.done) {
-          frame = 0;
-          endPlaying(playing);
+    // does not cut it short, it goes on from where it was. Each time the clock is sent somewhere else (forcesPlay.js
+    // steer), it is taken up from there; where it stands at a day short of the run's end, the arrows stand there.)
+    const frameMs = 1000 / (isTouchPrimary() ? PLAY_FRAMES_PER_SECOND_TOUCH : PLAY_FRAMES_PER_SECOND);
+    let paintedAt = 0;
+    let held = false;
+    const tick = (now) => {
+      frame = 0;
+      const playing = stage && !held ? playingOf(key) : null;
+      if (!playing) {
+        if (!held && stage && day !== stage.end) {
           day = stage.end;
           paint();
-          return;
         }
-        if (now - paintedAt >= Math.max(frameMs, cost * 2)) {
-          paintedAt = now;
-          // The days go by at one pace: a formation's own pace is in its way.
-          day = at.day;
-          paint();
-        }
-        frame = requestAnimationFrame(tick);
-      };
-      day = dayOf(playing).day;
-      paint();
+        return;
+      }
+      const at = dayOf(playing, now);
+      if (at.done) {
+        arrive(playing);
+        day = playingOf(key) ? at.day : stage.end;
+        paint();
+        return;
+      }
+      if (now - paintedAt >= Math.max(frameMs, cost * 2)) {
+        paintedAt = now;
+        day = at.day;
+        paint();
+      }
       frame = requestAnimationFrame(tick);
     };
-    // (Its days given the playing's time as far as the formations went on them: forcesPlay.js paceOf.)
-    const playAnew = () => play(beginPlaying(key, stage.start, stage.end, { pace: paceOf(waysOf(tracks), stage.start, stage.end) }));
-
-    const fresh = present && Boolean(stage) && isFresh(key) && typeof document !== "undefined";
-    if (fresh) playAnew();
-    else if (stage && playingOf(key)) play(playingOf(key));
-    else {
-      if (present) noteShown(key);
+    const wake = () => {
+      if (!frame) frame = requestAnimationFrame(tick);
+    };
+    const playing = stage ? playingOf(key) : null;
+    if (playing) {
+      day = dayOf(playing).day;
       paint();
-    }
+      wake();
+    } else paint();
+    const unlisten = onPlaying(wake);
 
     // ...and the map moved past the part they were worked out for.
     const onMoveEnd = () => {
@@ -189,6 +214,7 @@ const ForcesArrows = ({ forces = null, colorOf = null, beforeId = undefined }) =
         // Holds the arrows at a day of the run (its last where none is given) and draws them.
         seek: (at) => {
           stop();
+          held = true;
           day = Number.isFinite(at) ? Math.max(stage.start, Math.min(stage.end, at)) : stage.end;
           paint();
           return { day, of: stage.end };
@@ -196,22 +222,27 @@ const ForcesArrows = ({ forces = null, colorOf = null, beforeId = undefined }) =
         // Plays the run from its first day.
         replay: () => {
           stop();
-          playAnew();
+          held = false;
+          beginPlaying(key, stage.start, stage.end, { pace });
           return { of: stage.end };
         },
-        state: () => ({ day, of: stage.end, playing: Boolean(frame), countries: stage.sides.length, formations: stage.troops.reduce((sum, ways) => sum + ways.length, 0) }),
+        state: () => {
+          const clock = playingOf(key);
+          return { day, of: stage.end, playing: Boolean(frame), to: clock ? clock.to : null, resting: Boolean(clock?.resting), countries: stage.sides.length, formations: stage.troops.reduce((sum, ways) => sum + ways.length, 0) };
+        },
       };
       window.__OH_FORCES_ARROWS__ = probe;
     }
 
     return () => {
       stop();
+      unlisten();
       map.off("moveend", onMoveEnd);
       map.off("styledata", onStyleData);
       repaintRef.current = () => {};
       if (probe && window.__OH_FORCES_ARROWS__ === probe) delete window.__OH_FORCES_ARROWS__;
     };
-  }, [map, stage, key, present, tracks]);
+  }, [map, stage, key, pace]);
 
   // A country's colour changed (the diplomatic map, a group's own): the arrows as they stand, in the new colours.
   useEffect(() => {

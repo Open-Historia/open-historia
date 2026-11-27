@@ -60,6 +60,7 @@ import {
 import { setWorldStateOverride } from "../Map/useWorldState.js";
 import { getUnitById, setUnitsOverride } from "../Map/unitsController.js";
 import { getBattlefields, setFrontsOverride } from "../Map/frontsController.js";
+import { setForcesReveal } from "../Map/forcesReveal.js";
 import { battlefieldsAsSeen } from "../../runtime/fronts/record.js";
 import { foreseenFronts, onForeseenFronts } from "../AI/foreseenFronts.js";
 import { strikeBounds, strikesOfEvent } from "../../runtime/strikes.js";
@@ -3833,12 +3834,38 @@ const DateWidget = ({
     // Skip the remaining reveals: the map snaps to the final post-jump state.
     // This is also the interrupt — non-destructive, every event stays in
     // history; it only fast-forwards the presentation.
+    // The turn whose reveal the player skipped (below): its land war is played out to the end.
+    const [revealSkippedFor, setRevealSkippedFor] = useState("");
     const revealAllEvents = () => {
         if (totalVisibleEvents) {
             setVisibleEventCount(totalVisibleEvents);
             unseenEvents.markSeenThrough(turnEventIdsInOrder(), totalVisibleEvents);
+            // (The player is no longer going through it: the land war plays out to the end, below.)
+            if (!liveTurnRecord && latestTurnRecord?.id) setRevealSkippedFor(latestTurnRecord.id);
         }
     };
+
+    // The land war on the map goes with the reveal (Map/forcesReveal.js): it stands as it stood on the day of the
+    // event being read, and moves on to the next one's as the player does. Only for the newest written turn, read
+    // in the Events panel a step at a time: mid-skip the world still holds the turn before's war, an older turn is
+    // not staged, and where the panel is shut or the reveal was skipped the war is played out to the end.
+    const forcesRevealRecord = !skipInFlight
+        && openPanel === "history"
+        && !olderTurnRecord
+        && !archiveMode
+        && latestTurnRecord
+        && !latestTurnRecord.sceneAppendCount
+        && revealSkippedFor !== latestTurnRecord.id
+        && (latestTurnRecord.events?.length || 0) > 0
+        ? latestTurnRecord
+        : null;
+    useEffect(() => {
+        const record = forcesRevealRecord;
+        setForcesReveal(record
+            ? { fromDate: record.fromDate, toDate: record.toDate, events: record.events, shown: Math.min(Math.max(visibleEventCount, 1), record.events.length) - 1 }
+            : null);
+    }, [forcesRevealRecord, visibleEventCount]);
+    useEffect(() => () => setForcesReveal(null), []);
 
     // ---- Staged event reveal (#368) -----------------------------------------
     // world.json already holds the FINAL post-jump state when the panel opens
