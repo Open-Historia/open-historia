@@ -1,16 +1,23 @@
 /*! Open Historia — structural world-to-politics pressure derivation (Continuum) */
 
 import { getPoliticalProfileKey } from "./politicalActors.js";
-import { compareGameDates, compareGameDatesNewestFirst, diffGameDays } from "./gameDates.js";
+import { compareGameDates, compareGameDatesNewestFirst, diffGameDays, isCanonicalGameDate } from "./gameDates.js";
+import { NATIONAL_NATIVE_METRICS } from "./statIndexDefinitions.js";
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const round1 = (value) => Math.round(Number(value) * 10) / 10;
 const asArray = (value) => Array.isArray(value) ? value : [];
 
-const finite = (value) => {
-  const number = Number(value);
-  return Number.isFinite(number) ? number : null;
+const finite = (value) => typeof value === "number" && Number.isFinite(value) ? value : null;
+
+// Read the native owner, independent of dashboard definitions and custom copies.
+const nativeReading = (record, metric, history = false) => {
+  const definition = NATIONAL_NATIVE_METRICS[metric];
+  const path = definition.path;
+  const raw = history ? record?.[path.at(-1)] : path.reduce((value, key) => value?.[key], record);
+  const value = finite(raw);
+  return value !== null && value >= definition.minimum && value <= definition.maximum ? value : null;
 };
 
 const exposureMultiplier = (persistence, months) => {
@@ -65,24 +72,56 @@ const source = ({ id, date, note }) => ({
 });
 
 
-const previousStatsSample = (world, statsKey, updatedAt) => {
-  const series = Array.isArray(world?.countryStatsHistory?.[statsKey]) ? world.countryStatsHistory[statsKey] : [];
-  const cutoff = clean(updatedAt);
-  const candidates = series
-    .filter((entry) => entry && typeof entry === "object")
-    .filter((entry) => !cutoff || !clean(entry.date) || compareGameDates(clean(entry.date), cutoff) < 0)
-    .sort((left, right) => compareGameDatesNewestFirst(clean(left?.date), clean(right?.date)));
-  return candidates[0] || null;
+// Exact canonical key wins; a sole legacy alias may be read, but two aliases
+// without an authoritative key do not supply a defensible single reading.
+const singleSourceByPolity = (records, polityKeyFor) => {
+  const sources = new Map();
+  for (const [key, record] of Object.entries(records || {})) {
+    const polity = polityKeyFor(key);
+    if (!polity) continue;
+    const entries = sources.get(polity) || [];
+    entries.push({ key, record });
+    sources.set(polity, entries);
+  }
+  return new Map([...sources].flatMap(([polity, entries]) => {
+    const source = entries.find(entry => entry.key === polity) || (entries.length === 1 ? entries[0] : null);
+    return source ? [[polity, source.record]] : [];
+  }));
 };
 
-const statsSignals = ({ world, months, updatedAt, signalsByPolity, polityKeyFor }) => {
-  for (const [statsKey, sheet] of Object.entries(world?.countryStats || {})) {
-    const polityKey = polityKeyFor(statsKey);
-    if (!polityKey || !sheet || typeof sheet !== "object") continue;
-    const economy = sheet.economy && typeof sheet.economy === "object" ? sheet.economy : {};
-    const previous = previousStatsSample(world, statsKey, updatedAt);
+const previousStatsSample = (series, fromDate, updatedAt) => {
+  if (!isCanonicalGameDate(updatedAt)) return null;
+  return asArray(series)
+    .filter(entry => isCanonicalGameDate(entry?.date)
+      && compareGameDates(entry.date, updatedAt) < 0
+      && (!fromDate || compareGameDates(entry.date, fromDate) <= 0))
+    .sort((left, right) => compareGameDatesNewestFirst(left.date, right.date))[0] || null;
+};
 
-    const gdpGrowth = finite(economy.gdpGrowth);
+// A threshold breach is ongoing exposure; an observed change is a bounded
+// one-off increment. Never multiply a newly observed shock by the whole skip.
+const economicSignal = (spec, months, persistentSeverity, shockSeverity) => {
+  const make = (severity, duration) => severity === null ? null : scaledSignal({
+    ...spec,
+    salience: spec.salience[0] + spec.salience[1] * severity,
+    strain: spec.strain[0] + spec.strain[1] * severity,
+  }, duration);
+  const ongoing = make(persistentSeverity, months);
+  const shock = make(shockSeverity, Math.min(1, months));
+  if (!ongoing || !shock) return ongoing || shock;
+  return { ...ongoing, salience: Math.max(ongoing.salience, shock.salience), strain: Math.max(ongoing.strain, shock.strain) };
+};
+
+const statsSignals = ({ world, previousWorld, fromDate, months, updatedAt, signalsByPolity, polityKeyFor }) => {
+  const sheets = singleSourceByPolity(world.countryStats, polityKeyFor);
+  const priorSheets = previousWorld ? singleSourceByPolity(previousWorld.countryStats, polityKeyFor) : null;
+  const histories = priorSheets ? null : singleSourceByPolity(world.countryStatsHistory, polityKeyFor);
+  for (const [polityKey, sheet] of sheets) {
+    if (!sheet || typeof sheet !== "object") continue;
+    const previous = priorSheets ? priorSheets.get(polityKey) : previousStatsSample(histories.get(polityKey), fromDate, updatedAt);
+    const priorReading = metric => nativeReading(previous, metric, !priorSheets);
+
+    const gdpGrowth = nativeReading(sheet, "gdpGrowth");
     if (gdpGrowth != null && gdpGrowth < 0) {
       const severity = clamp((-gdpGrowth) / 8, 0, 1);
       append(signalsByPolity, polityKey, scaledSignal({
@@ -95,65 +134,68 @@ const statsSignals = ({ world, months, updatedAt, signalsByPolity, polityKeyFor 
       }, months));
     }
 
-    const inflation = finite(economy.inflation);
-    const previousInflation = finite(previous?.inflation);
+    const inflation = nativeReading(sheet, "inflation");
+    const previousInflation = priorReading("inflation");
     const inflationRise = inflation != null && previousInflation != null ? inflation - previousInflation : 0;
     if (inflation != null && (inflation >= 8 || inflationRise >= 2)) {
-      const severity = clamp(Math.max((inflation - 8) / 20, inflationRise / 10), 0, 1);
-      append(signalsByPolity, polityKey, scaledSignal({
+      const persistent = inflation >= 8 ? clamp((inflation - 8) / 20, 0, 1) : null;
+      const shock = inflationRise >= 2 ? clamp(inflationRise / 10, 0, 1) : null;
+      append(signalsByPolity, polityKey, economicSignal({
         issue: "cost_of_living",
-        salience: 3 + (10 * severity),
-        strain: 4 + (14 * severity),
+        salience: [3, 10],
+        strain: [4, 14],
         lean: 100,
         persistence: 0.78,
-        source: source({ id: `stats:${polityKey}:inflation`, date: updatedAt, note: `Elevated inflation (${inflation}%).` }),
-      }, months));
-      append(signalsByPolity, polityKey, scaledSignal({
+        source: source({ id: `stats:${polityKey}:inflation`, date: updatedAt, note: persistent !== null ? `Elevated inflation (${inflation}%).` : `Inflation rose from ${previousInflation}% to ${inflation}%.` }),
+      }, months, persistent, shock));
+      append(signalsByPolity, polityKey, economicSignal({
         issue: "economic_stress",
-        salience: 2 + (5 * severity),
-        strain: 2 + (8 * severity),
+        salience: [2, 5],
+        strain: [2, 8],
         lean: 100,
         persistence: 0.8,
         source: source({ id: `stats:${polityKey}:inflation-stress`, date: updatedAt, note: `Inflation contributes to broader economic stress (${inflation}%).` }),
-      }, months));
+      }, months, persistent, shock));
     }
 
-    const unemployment = finite(economy.unemployment);
-    const previousUnemployment = finite(previous?.unemployment);
+    const unemployment = nativeReading(sheet, "unemployment");
+    const previousUnemployment = priorReading("unemployment");
     const unemploymentRise = unemployment != null && previousUnemployment != null ? unemployment - previousUnemployment : 0;
     if (unemployment != null && (unemployment >= 10 || unemploymentRise >= 1.5)) {
-      const severity = clamp(Math.max((unemployment - 10) / 15, unemploymentRise / 8), 0, 1);
-      append(signalsByPolity, polityKey, scaledSignal({
+      const persistent = unemployment >= 10 ? clamp((unemployment - 10) / 15, 0, 1) : null;
+      const shock = unemploymentRise >= 1.5 ? clamp(unemploymentRise / 8, 0, 1) : null;
+      append(signalsByPolity, polityKey, economicSignal({
         issue: "unemployment",
-        salience: 3 + (9 * severity),
-        strain: 4 + (12 * severity),
+        salience: [3, 9],
+        strain: [4, 12],
         lean: 100,
         persistence: 0.82,
-        source: source({ id: `stats:${polityKey}:unemployment`, date: updatedAt, note: `Elevated unemployment (${unemployment}%).` }),
-      }, months));
-      append(signalsByPolity, polityKey, scaledSignal({
+        source: source({ id: `stats:${polityKey}:unemployment`, date: updatedAt, note: persistent !== null ? `Elevated unemployment (${unemployment}%).` : `Unemployment rose from ${previousUnemployment}% to ${unemployment}%.` }),
+      }, months, persistent, shock));
+      append(signalsByPolity, polityKey, economicSignal({
         issue: "economic_stress",
-        salience: 2 + (4 * severity),
-        strain: 3 + (7 * severity),
+        salience: [2, 4],
+        strain: [3, 7],
         lean: 100,
         persistence: 0.8,
         source: source({ id: `stats:${polityKey}:unemployment-stress`, date: updatedAt, note: `Labour-market weakness contributes to broader economic stress (${unemployment}% unemployment).` }),
-      }, months));
+      }, months, persistent, shock));
     }
 
-    const stability = finite(sheet.stability);
-    const previousStability = finite(previous?.stability);
+    const stability = nativeReading(sheet, "nationalStability");
+    const previousStability = priorReading("nationalStability");
     const stabilityDrop = stability != null && previousStability != null ? previousStability - stability : 0;
     if (stability != null && (stability <= 35 || stabilityDrop >= 8)) {
-      const severity = clamp(Math.max((35 - stability) / 25, stabilityDrop / 30), 0, 1);
-      append(signalsByPolity, polityKey, scaledSignal({
+      const persistent = stability <= 35 ? clamp((35 - stability) / 25, 0, 1) : null;
+      const shock = stabilityDrop >= 8 ? clamp(stabilityDrop / 30, 0, 1) : null;
+      append(signalsByPolity, polityKey, economicSignal({
         issue: "institutional_trust",
-        salience: 2 + (6 * severity),
-        strain: 5 + (12 * severity),
+        salience: [2, 6],
+        strain: [5, 12],
         lean: 0,
         persistence: 0.84,
-        source: source({ id: `stats:${polityKey}:stability`, date: updatedAt, note: `Low political stability (${stability}/100).` }),
-      }, months));
+        source: source({ id: `stats:${polityKey}:stability`, date: updatedAt, note: persistent !== null ? `Low national stability (${stability}/100).` : `National stability fell from ${previousStability} to ${stability}/100.` }),
+      }, months, persistent, shock));
     }
   }
 };
@@ -394,13 +436,13 @@ const territoryLossSignals = ({ world, months, updatedAt, signalsByPolity, held 
 // never creates actors, edits Stats/war/diplomatic state, or emits timeline news.
 // `groups` false while groups are switched off for the game
 // (server/gameFeatures.js): their areas press on no one, as puppets do not.
-export const derivePoliticalStructuralSignals = (world, { months = 0, updatedAt = "", groups = true } = {}) => {
+export const derivePoliticalStructuralSignals = (world, { months = 0, updatedAt = "", fromDate = "", previousWorld = null, groups = true } = {}) => {
   const elapsed = Math.max(0, Number(months) || 0);
   const signalsByPolity = {};
   if (elapsed <= 0 || !world?.politicalActors?.byPolity) return signalsByPolity;
 
   const polityKeyFor = polityKeyResolver(world);
-  const context = { world, months: elapsed, updatedAt, signalsByPolity, polityKeyFor, held: heldRegionCounts(world, polityKeyFor) };
+  const context = { world, previousWorld, fromDate, months: elapsed, updatedAt, signalsByPolity, polityKeyFor, held: heldRegionCounts(world, polityKeyFor) };
   statsSignals(context);
   relationSignals(context);
   warSignals(context);

@@ -59,6 +59,7 @@ export const describePoliticalBackgroundResult = (political) => {
 
 export const advancePoliticalBackgroundSimulation = async ({
   world,
+  previousWorld = null,
   fromDate = "",
   toDate = "",
   round = 0,
@@ -89,6 +90,10 @@ export const advancePoliticalBackgroundSimulation = async ({
   const signalsByPolity = derivePoliticalStructuralSignals({ ...inputWorld, politicalActors: actors }, {
     months: plan.elapsedMonths,
     updatedAt: plan.toDate,
+    fromDate: plan.effectiveFromDate,
+    // A worker catch-up can begin before this turn; use dated native history
+    // rather than comparing the wrong start-of-turn snapshot in that case.
+    previousWorld: plan.effectiveFromDate === fromDate ? previousWorld : null,
     groups,
   });
 

@@ -221,3 +221,49 @@ test("a net loss of ground since the clock last advanced raises national identit
   delete world.politicalSimulation;
   assert.equal(derivePoliticalStructuralSignals(world, { months: 1, updatedAt: "2014-04-22" }).A, undefined);
 });
+
+test("B2 native pressure distinguishes absent and malformed readings from real zero", () => {
+  for (const invalid of [null, undefined, "", false, "0", NaN, -1, 101]) {
+    const world = baseWorld();
+    world.countryStats.A = { stability: invalid, economy: { inflation: 6, unemployment: 8, gdpGrowth: 0 }, customStats: { nationalStability: 0, inflation: 70, unemployment: 50 } };
+    world.countryStatsHistory = { A: [{ date: "2014-03-22", inflation: invalid === -1 || invalid === 101 ? null : invalid, unemployment: invalid, stability: 80 }] };
+    assert.deepEqual(derivePoliticalStructuralSignals(world, { months: 1, updatedAt: "2014-04-22" }), {}, String(invalid));
+  }
+  const world = baseWorld();
+  world.countryStats.A = { stability: 0, economy: { inflation: 6, unemployment: 8, gdpGrowth: 0 } };
+  world.countryStatsHistory = { A: [{ date: "2014-03-22", inflation: 0, unemployment: 0, stability: 80 }] };
+  const signals = derivePoliticalStructuralSignals(world, { months: 1, updatedAt: "2014-04-22" });
+  assert.ok(issuesFor(signals, "A").has("institutional_trust"));
+  assert.ok(issuesFor(signals, "A").has("cost_of_living"));
+  assert.ok(issuesFor(signals, "A").has("unemployment"));
+});
+
+test("B2 only dated prior readings supply deterioration; a native sheet wins over aliases", () => {
+  const world = baseWorld();
+  world.polityOverrides = { A: { name: "Republic of A", aliases: ["Old A"] } };
+  world.countryStats.A = { stability: 60, economy: { inflation: 6, unemployment: 8 } };
+  world.countryStats["Old A"] = { stability: 0, economy: { inflation: 90, unemployment: 90 } };
+  world.countryStatsHistory = { A: [{ date: "2014-03-22", inflation: 6, unemployment: 8, stability: 60 }, { date: "2014-04-10", inflation: 0, unemployment: 0, stability: 100 }, { inflation: 0, unemployment: 0, stability: 100 }, { date: "invalid", inflation: 0, unemployment: 0, stability: 100 }] };
+  const opts = { months: 1, fromDate: "2014-03-22", updatedAt: "2014-04-22" };
+  assert.deepEqual(derivePoliticalStructuralSignals(world, opts), {});
+  delete world.countryStats.A;
+  assert.ok(issuesFor(derivePoliticalStructuralSignals(world, opts), "A").has("cost_of_living"));
+  world.countryStats["Republic of A"] = { stability: 90 };
+  assert.deepEqual(derivePoliticalStructuralSignals(world, opts), {});
+});
+
+test("B2 observed deterioration is bounded separately from persistent stress", () => {
+  const world = baseWorld();
+  world.countryStats.A = { stability: 60, economy: { inflation: 6, unemployment: 8 } };
+  const previousWorld = baseWorld();
+  previousWorld.countryStats.A = { stability: 80, economy: { inflation: 1, unemployment: 4 } };
+  const opts = { updatedAt: "2015-03-22", previousWorld };
+  const one = derivePoliticalStructuralSignals(world, { ...opts, months: 1 });
+  const year = derivePoliticalStructuralSignals(world, { ...opts, months: 12 });
+  assert.deepEqual(one, year);
+  assert.match(signalFor(one, "A", "stats:A:inflation").source.note, /rose from 1% to 6%/);
+  assert.deepEqual(derivePoliticalStructuralSignals(world, { ...opts, previousWorld: world, months: 1 }), {});
+  world.countryStats.A.economy.inflation = 15;
+  const ongoing = derivePoliticalStructuralSignals(world, { ...opts, months: 12 });
+  assert.ok(signalFor(ongoing, "A", "stats:A:inflation").salience > signalFor(one, "A", "stats:A:inflation").salience);
+});

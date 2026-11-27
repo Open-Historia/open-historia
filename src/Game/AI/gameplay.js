@@ -10637,6 +10637,7 @@ const applySimulationResult = async ({
   try {
     const political = await advancePoliticalBackgroundSimulation({
       world: nextWorld,
+      previousWorld: baseWorld,
       fromDate: baseGame.gameDate || baseGame.startDate || "",
       toDate: nextGame.gameDate || nextGame.startDate || "",
       round: nextGame.round || 0,
