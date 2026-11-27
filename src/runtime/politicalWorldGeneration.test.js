@@ -6,6 +6,7 @@ import {
   POLITICAL_GENERATION_NEEDS,
   POLITICAL_GENERATED_ELECTORAL_NAMED_COVERAGE_MIN,
   assessPoliticalGenerationNeeds,
+  politicalPublicContextTargets,
   assessPoliticalRepresentationCoverage,
   buildPoliticalGenerationPlan,
   comparePoliticalGenerationAuthority,
@@ -730,4 +731,41 @@ test("B3 null and boolean estimates are missing, while explicit zero survives co
   const result=completeGeneratedPoliticalLandscapePatch(existing,{parties:[{id:"b",support:{percent:0,basis:"generated-estimate"}},{id:"c",support:{percent:70,basis:"generated-estimate"}}]});
   assert.equal(result.patch.parties.find(p=>p.id==="b").support.percent,0);
   assert.equal(result.patch.parties.find(p=>p.id==="c").support.percent,40);
+});
+
+test("PW-G2 additive V2 depths cover each named party and independent bloc without touching legacy depth contracts", () => {
+  const actor={politicalSystem:{type:"parliamentary_republic",representation:"electoral"},government:{form:"Republic",ideology:"Pragmatic",rulingPartyIds:["a"]},
+    parties:[{id:"a",name:"Party A",support:{percent:90},ideology:"Agrarian",goals:["Defend rural schools"],politicalResponse:{issues:{reform:{position:30}}}}],
+    powerBlocs:[{id:"b",name:"Civil service",influence:{percent:70},politicalResponse:{issues:{reform:{position:-20}}}}],
+    traits:{pragmatism:60},goals:["Secure energy"],fears:["Isolation"],ambitions:["Trade"],perceptions:{B:{threat:25}},domesticPressures:["Prices"]};
+  const flags={behaviorallyCompleteStandard:true,requireRepresentationCoverage:true};
+  const need=POLITICAL_GENERATION_NEEDS.ENTITY_PUBLIC_CONTEXT;
+  assert.deepEqual(assessPoliticalGenerationNeeds(actor,"standard",flags),[]);
+  assert.deepEqual(assessPoliticalGenerationNeeds(actor,"rich",flags),[need]);
+  assert.deepEqual(assessPoliticalGenerationNeeds(actor,"full",flags),[need]);
+  assert.ok(!assessPoliticalGenerationNeeds(actor,"full").includes(need));
+  for (const entity of [...actor.parties,...actor.powerBlocs]) {
+    entity.publicDescription="Existing authored description";
+    entity.publicPriorities=["Protect existing rural services"];
+  }
+  assert.deepEqual(assessPoliticalGenerationNeeds(actor,"rich",flags),[]);
+  assert.deepEqual(assessPoliticalGenerationNeeds(actor,"full",flags),[need]);
+  for (const entity of [...actor.parties,...actor.powerBlocs]) entity.publicForeignPolicy=["No independent external mandate is established in the scenario."];
+  assert.deepEqual(assessPoliticalGenerationNeeds(actor,"full",flags),[]);
+  assert.ok(assessPoliticalGenerationNeeds(null,"full",flags).includes(need));
+});
+
+test("PW-G2 public context targets exclude residual rows, never named minority forces",()=>{
+  const actor={parties:[{id:"other",name:"Other",residual:true},{id:"minor",name:"Minor party",publicDescription:"Party",publicPriorities:["Domestic issue"]}],powerBlocs:[{id:"army",name:"Military"}]};
+  assert.deepEqual(politicalPublicContextTargets(actor,"rich"),[{collection:"powerBlocs",id:"army",fields:["publicDescription","publicPriorities"]}]);
+  assert.deepEqual(politicalPublicContextTargets(actor,"full"),[{collection:"parties",id:"minor",fields:["publicForeignPolicy"]},{collection:"powerBlocs",id:"army",fields:["publicDescription","publicPriorities","publicForeignPolicy"]}]);
+});
+
+test("PW-G2 generated non-text public fields cannot pass via normalizer string coercion",()=>{
+  const existingActor={polityKey:"A",politicalSystem:{type:"parliamentary_republic",representation:"electoral"},government:{form:"Republic"},parties:[{id:"a",name:"Party A"}]};
+  for(const patch of [{publicDescription:{}},{publicPriorities:[false]},{publicForeignPolicy:42},{publicForeignPolicy:[{}]}]){
+    const result=validatePoliticalGenerationProposal({schemaVersion:1,polityKey:"A",scenarioDate:"2026-01-01",depth:"full",provenance:{source:"generated",confidence:"high"},actorPatch:{parties:[{id:"a",...patch}]}},{polityKey:"A",scenarioDate:"2026-01-01",depth:"full",existingActor});
+    assert.equal(result.ok,false);
+    assert.ok(result.errors.some(error=>error.includes(Object.keys(patch)[0])),JSON.stringify(result.errors));
+  }
 });

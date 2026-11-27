@@ -335,3 +335,19 @@ test("stale 202/202 actor coverage reopens a behaviorally shallow STANDARD actor
   assert.equal(task.type, "political-actor");
   assert.deepEqual(task.targets, ["B"]);
 });
+
+test("PW-G2 the V2 staging gate applies uniform Full rather than accepting Standard coverage",()=>{
+  const checkpoint=base(["A"]);
+  const actor=checkpoint.stagedWorld.politicalActors.byPolity.A;
+  const full={polities:["A"],scenarioDate:"2014-03-22",relevanceByPolity:{A:{depth:"full"}}};
+  const rich={...full,relevanceByPolity:{A:{depth:"rich"}}};
+  const accept=inputs=>acceptedPoliticalWorldV2ActorTargets({checkpoint,inputs,targets:["A"]});
+  assert.deepEqual(accept({...full,relevanceByPolity:{A:{depth:"standard"}}}),["A"]);
+  assert.deepEqual(accept(rich),[]);
+  assert.deepEqual(accept(full),[]);
+  actor.parties[0].publicDescription="A governing reform party";
+  assert.deepEqual(accept(rich),["A"]);
+  assert.deepEqual(accept(full),[]);
+  actor.parties[0].publicForeignPolicy=["Maintain treaty commitments"];
+  assert.deepEqual(accept(full),["A"]);
+});

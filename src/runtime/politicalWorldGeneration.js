@@ -54,6 +54,7 @@ export const POLITICAL_GENERATION_NEEDS = Object.freeze({
   LEADERSHIP_TRAITS: "structured_leadership_traits",
   RESPONSE_PROFILES: "entity_response_profiles",
   GOVERNING_ENTITY_CONTEXT: "governing_entity_context",
+  ENTITY_PUBLIC_CONTEXT: "entity_public_context",
   STRATEGIC_CONTEXT: "strategic_context",
   PERCEPTIONS: "structured_perceptions",
   DOMESTIC_CONTEXT: "domestic_context",
@@ -384,6 +385,30 @@ const hasGoverningEntityContext = (actor, representation) => {
   return governing.length > 0 && governing.every(hasDirectionalEntityContext);
 };
 
+// Rich and Full are additive to the V2 behavioral floor. A residual row
+// is not an individual political force; every actual named entity is a target,
+// even when its roster is secondary to the primary representation.
+export const politicalPublicContextFields = depth => {
+  const normalized = normalizeDepth(depth);
+  if (normalized === POLITICAL_GENERATION_DEPTHS.FULL) return ["publicDescription", "publicPriorities", "publicForeignPolicy"];
+  if (normalized === POLITICAL_GENERATION_DEPTHS.RICH) return ["publicDescription", "publicPriorities"];
+  return [];
+};
+
+const publicContextPresent = (entity, field) => field === "publicDescription"
+  ? typeof entity?.[field] === "string" && Boolean(entity[field].trim())
+  : Array.isArray(entity?.[field]) && entity[field].some(value => typeof value === "string" && Boolean(value.trim()));
+
+export const politicalPublicContextTargets = (actor, depth) => {
+  const fields = politicalPublicContextFields(depth);
+  if (!fields.length) return [];
+  return ["parties", "powerBlocs"].flatMap(collection =>
+    (Array.isArray(actor?.[collection]) ? actor[collection] : [])
+      .filter(entity => !residualRepresentationEntity(entity))
+      .map(entity => ({ collection, id: clean(entity?.id), fields: fields.filter(field => !publicContextPresent(entity, field)) }))
+      .filter(target => target.fields.length));
+};
+
 const hasStrategicContext = (actor) => {
   const hasNationalStrategy = [actor?.goals, actor?.fears, actor?.ambitions]
     .some((value) => Array.isArray(value) && value.length > 0);
@@ -466,6 +491,11 @@ export const assessPoliticalGenerationNeeds = (
   // contract unless they explicitly opt into behaviorallyCompleteStandard.
   if (depth === POLITICAL_GENERATION_DEPTHS.STANDARD) return needs;
 
+  if (behavioralFloor && politicalPublicContextFields(depth).length
+    && (needs.includes(POLITICAL_GENERATION_NEEDS.REPRESENTATION_ENTITIES)
+      || politicalPublicContextTargets(actor, depth).length)) {
+    needs.push(POLITICAL_GENERATION_NEEDS.ENTITY_PUBLIC_CONTEXT);
+  }
   if (depth === POLITICAL_GENERATION_DEPTHS.RICH) return needs;
 
   if (!behavioralFloor) {
@@ -572,6 +602,20 @@ const validateGeneratedEntities = (entities, { kind, allowedFields, errors, exis
       continue;
     }
     validateKnownFields(entity, allowedFields, `${kind}[${index}]`, errors);
+    // Generated public text must not be manufactured by normalizer coercion
+    // of numbers, booleans or objects into strings. Existing authored saves
+    // retain their compatibility normalizer.
+    if (entity.publicDescription !== undefined && typeof entity.publicDescription !== "string") {
+      errors.push(`${kind}[${index}].publicDescription must be text`);
+    }
+    for (const field of ["publicPriorities", "publicForeignPolicy"]) {
+      // Legacy wire/reverification records also accept one text entry as a
+      // singleton list. Never coerce non-text values into purported content.
+      if (entity[field] !== undefined && typeof entity[field] !== "string"
+        && (!Array.isArray(entity[field]) || entity[field].some(value => typeof value !== "string"))) {
+        errors.push(`${kind}[${index}].${field} must contain text entries`);
+      }
+    }
     const id = clean(entity.id);
     const name = clean(entity.name);
     if (!id) errors.push(`${kind}[${index}] requires an explicit stable id`);

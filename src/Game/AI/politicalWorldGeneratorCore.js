@@ -8,6 +8,8 @@ import {
   POLITICAL_WORLD_GENERATION_SCHEMA_VERSION,
   assessPoliticalGenerationNeeds,
   politicalResponseProfileTargets,
+  politicalPublicContextFields,
+  politicalPublicContextTargets,
   buildPoliticalGenerationPlan,
   completeGeneratedPoliticalLandscapePatch,
   validatePoliticalGenerationProposal,
@@ -623,6 +625,7 @@ const TOP_LEVEL_FIELDS_BY_NEED = Object.freeze({
   [POLITICAL_GENERATION_NEEDS.LEADERSHIP_TRAITS]: new Set(["traits"]),
   [POLITICAL_GENERATION_NEEDS.RESPONSE_PROFILES]: new Set(["parties", "powerBlocs"]),
   [POLITICAL_GENERATION_NEEDS.GOVERNING_ENTITY_CONTEXT]: new Set(["parties", "powerBlocs"]),
+  [POLITICAL_GENERATION_NEEDS.ENTITY_PUBLIC_CONTEXT]: new Set(["parties", "powerBlocs"]),
   [POLITICAL_GENERATION_NEEDS.STRATEGIC_CONTEXT]: new Set(["goals", "fears", "ambitions", "government"]),
   [POLITICAL_GENERATION_NEEDS.PERCEPTIONS]: new Set(["perceptions"]),
   [POLITICAL_GENERATION_NEEDS.DOMESTIC_CONTEXT]: new Set(["domesticPressures", "government"]),
@@ -651,7 +654,7 @@ const allowedGovernmentFields = (needs) => {
   return set;
 };
 
-const representationEntityFieldScope = (needs, collection) => {
+const representationEntityFieldScope = (needs, collection, depth) => {
   const fields = new Set(["id", "name"]);
   if (needs.includes(POLITICAL_GENERATION_NEEDS.REPRESENTATION_ENTITIES)) {
     const common = [
@@ -685,6 +688,9 @@ const representationEntityFieldScope = (needs, collection) => {
       "publicDescription", "internalStrategy", "internalPressure", "privateGoal",
     ]) fields.add(key);
   }
+  if (needs.includes(POLITICAL_GENERATION_NEEDS.ENTITY_PUBLIC_CONTEXT)) {
+    for (const key of politicalPublicContextFields(depth)) fields.add(key);
+  }
   if (needs.includes(POLITICAL_GENERATION_NEEDS.RESPONSE_PROFILES)) fields.add("politicalResponse");
   return fields;
 };
@@ -702,7 +708,7 @@ const projectKnownObjectFields = (value, allowedFields, path, droppedPaths) => {
   return out;
 };
 
-const projectActorPatchToRequestedScope = (actorPatch, needsInput) => {
+const projectActorPatchToRequestedScope = (actorPatch, needsInput, depth) => {
   if (!isPlainObject(actorPatch)) return { actorPatch: null, droppedPaths: [] };
   const needs = Array.isArray(needsInput) ? needsInput : [];
   const allowed = allowedTopLevelFields(needs);
@@ -729,7 +735,7 @@ const projectActorPatchToRequestedScope = (actorPatch, needsInput) => {
     }
 
     if ((key === "parties" || key === "powerBlocs") && Array.isArray(value)) {
-      const entityAllowed = representationEntityFieldScope(needs, key);
+      const entityAllowed = representationEntityFieldScope(needs, key, depth);
       out[key] = value.map((entity, index) => {
         if (!isPlainObject(entity)) return clone(entity);
         return projectKnownObjectFields(entity, entityAllowed, `actorPatch.${key}[${index}]`, droppedPaths);
@@ -825,6 +831,9 @@ const generatedAtValue = (generatedAt) => {
 const compactExistingActor = (actor) => {
   const stripped = stripDerivedPoliticalState(actor);
   if (!stripped) return null;
+  // Provenance is native bookkeeping, not political context. Retain all
+  // substantive canon, including late roster entries and authored prose.
+  delete stripped.generationProvenance;
   return stripped;
 };
 
@@ -852,13 +861,13 @@ const governingStructureInstruction = (item, existing) => {
   return "GOVERNING STRUCTURE REQUIRED: include government.form as a non-empty human-readable form. Include headOfState/headOfGovernment when known. If politicalSystem already states the regime, repeat that regime as government.form rather than omitting government.";
 };
 
-const strategicContextInstruction = (item, existing) => {
+const strategicContextInstruction = (item, existing, behavioralFloor = false) => {
   if (!item?.needs?.includes(POLITICAL_GENERATION_NEEDS.STRATEGIC_CONTEXT)) return "";
   const parts = [];
   if (!clean(existing?.government?.ideology)) parts.push("government.ideology must be a non-empty string describing the CURRENT government/coalition worldview");
-  if (item?.depth === POLITICAL_GENERATION_DEPTHS.STANDARD) {
+  if (behavioralFloor || item?.depth === POLITICAL_GENERATION_DEPTHS.STANDARD) {
     const missing = ["goals", "fears", "ambitions"].filter((field) => !(Array.isArray(existing?.[field]) && existing[field].length));
-    if (missing.length) parts.push(`include concise non-empty ${missing.join(", ")} entries; STANDARD v2 needs all three motive classes so the actor can reason forward without historical autocomplete`);
+    if (missing.length) parts.push(`include concise non-empty ${missing.join(", ")} entries; V2 behavioral depth needs all three motive classes so the actor can reason forward without historical autocomplete`);
   } else {
     const hasStrategy = [existing?.goals, existing?.fears, existing?.ambitions].some((value) => Array.isArray(value) && value.length);
     if (!hasStrategy) parts.push("include at least one non-empty goals, fears, or ambitions entry for the polity's current strategic agenda");
@@ -879,6 +888,17 @@ const governingEntityContextInstruction = (item, existing) => {
     ? " STANDARD is compact but behavior-complete: give each targeted governing force short ideology labels plus at least one concise goals/publicPriorities/publicForeignPolicy direction. Do not write essays in ideology."
     : " Use short ideology labels plus separate concise goals/priorities/foreign-policy direction; RICH/FULL may also include a compact privateGoal/internalStrategy/internalPressure when useful.";
   return `GOVERNING FORCE CONTEXT REQUIRED.${targetHint}${depthRule}`;
+};
+
+const publicEntityContextInstruction = (item, actor) => {
+  if (!item?.needs?.includes(POLITICAL_GENERATION_NEEDS.ENTITY_PUBLIC_CONTEXT)) return "";
+  const fields = politicalPublicContextFields(item.depth);
+  const targets = politicalPublicContextTargets(actor, item.depth);
+  const rows = targets.map(target => `${target.collection}/${target.id}: ${target.fields.join(", ")}`);
+  const details = item.depth === POLITICAL_GENERATION_DEPTHS.FULL
+    ? "FULL: write a substantive description of the entity's constituency, origins and role as supported by canon; distinct concrete domestic priorities; and its specific foreign-policy outlook, including actual international relationships or disagreements where supported. For a bloc with no independent public foreign-policy position, describe that limitation only when supported; never invent a platform."
+    : "RICH: describe each entity's political identity, constituency and role, and its concrete domestic priorities or institutional interests.";
+  return `ENTITY PUBLIC CONTEXT REQUIRED: ${fields.join(", ")}. ${details} Use publicDescription as text and publicPriorities/publicForeignPolicy as arrays of concrete text entries. Use informative, politically distinctive prose, not generic filler. Preserve existing nonempty fields. ${rows.length ? "EXACT MISSING FIELD TARGETS: " + rows.join("; ") + "." : ""} Every new named entity generated in this proposal must also meet these fields; residual rows are exempt.`;
 };
 
 const isRetryPoliticalSystemLock = (value) => {
@@ -1005,7 +1025,7 @@ const canonicalizeUnlockedRepresentationRetryRoster = (actorPatch, item, politic
   return { actorPatch, moved: null };
 };
 
-const requestedActorPatchScopeInstruction = (needsInput) => {
+const requestedActorPatchScopeInstruction = (needsInput, depth) => {
   const needs = Array.isArray(needsInput) ? needsInput : [];
   const topLevel = [...allowedTopLevelFields(needs)].sort();
   const parts = [`top-level keys: ${topLevel.join(", ") || "(none)"}`];
@@ -1014,8 +1034,8 @@ const requestedActorPatchScopeInstruction = (needsInput) => {
     const government = [...allowedGovernmentFields(needs)].sort();
     parts.push(`government keys: ${government.join(", ") || "(none)"}`);
   }
-  if (topLevel.includes("parties")) parts.push(`party keys: ${[...representationEntityFieldScope(needs, "parties")].sort().join(", ")}`);
-  if (topLevel.includes("powerBlocs")) parts.push(`powerBloc keys: ${[...representationEntityFieldScope(needs, "powerBlocs")].sort().join(", ")}`);
+  if (topLevel.includes("parties")) parts.push(`party keys: ${[...representationEntityFieldScope(needs, "parties", depth)].sort().join(", ")}`);
+  if (topLevel.includes("powerBlocs")) parts.push(`powerBloc keys: ${[...representationEntityFieldScope(needs, "powerBlocs", depth)].sort().join(", ")}`);
   return `ACTORPATCH SCOPE THIS CALL — output ONLY these canonical paths; omit every other field entirely: ${parts.join("; ")}.`;
 };
 
@@ -1029,14 +1049,15 @@ const itemBlock = (item, { politicalActors, contextByPolity, previousErrors, all
     && (Array.isArray(existing?.parties) || Array.isArray(existing?.powerBlocs));
   const profileInstruction = responseProfileInstruction(item, politicalActors?.byPolity?.[item.polityKey], behaviorallyCompleteStandard === true);
   const governingInstruction = governingStructureInstruction(item, existing);
-  const strategicInstruction = strategicContextInstruction(item, existing);
+  const strategicInstruction = strategicContextInstruction(item, existing, behaviorallyCompleteStandard === true);
+  const publicContextInstruction = publicEntityContextInstruction(item, existing);
   const governingEntityInstruction = governingEntityContextInstruction(item, existing);
   const politicalSystemRetryRule = politicalSystemRetryInstruction(item, politicalSystemLocks);
   return [
     `POLITY: ${item.polityKey}`,
     `DEPTH: ${item.depth}`,
     `GENERATE ONLY THESE MISSING NEEDS: ${item.needs.join(", ")}`,
-    requestedActorPatchScopeInstruction(item.needs),
+    requestedActorPatchScopeInstruction(item.needs, item.depth),
     hasAuthoredRoster
       ? (allowEntityExpansionByPolity?.[item.polityKey] === true
           ? `ROSTER REVIEW AUTHORIZATION / EXPANSION: this roster may ADD missing party/power-bloc ids when representation_entities remains incomplete; preserve every existing field on existing entities and add only politically meaningful missing forces.`
@@ -1046,6 +1067,7 @@ const itemBlock = (item, { politicalActors, contextByPolity, previousErrors, all
     ...(governingInstruction ? [governingInstruction] : []),
     ...(strategicInstruction ? [strategicInstruction] : []),
     ...(governingEntityInstruction ? [governingEntityInstruction] : []),
+    ...(publicContextInstruction ? [publicContextInstruction] : []),
     ...(item.depth === POLITICAL_GENERATION_DEPTHS.STANDARD && item.needs.some((need) => [
       POLITICAL_GENERATION_NEEDS.LEADERSHIP_TRAITS,
       POLITICAL_GENERATION_NEEDS.STRATEGIC_CONTEXT,
@@ -1057,7 +1079,7 @@ const itemBlock = (item, { politicalActors, contextByPolity, previousErrors, all
     ] : []),
     ...(politicalSystemRetryRule ? [politicalSystemRetryRule] : []),
     `EXISTING CANONICAL POLITICAL STATE (preserve it; do not repeat fields unless needed to complete a requested nested structure):`,
-    existing ? truncate(existing, 4500) : "(none)",
+    existing ? JSON.stringify(existing) : "(none)",
     `POLITY-SPECIFIC SCENARIO CONTEXT:`,
     localContext ? truncate(localContext, 3000) : "(none supplied)",
     ...(errors.some((error) => /actorPatch\.(?:parties|powerBlocs) must be an array when generated/i.test(error)) ? [
@@ -1513,7 +1535,7 @@ export const buildPoliticalWorldGenerationPrompt = ({
     + `- For party_state representation, provide influenceEstimate (0-100 integer) for each represented party. This is political influence/control, NOT voter support. If both parties and powerBlocs exist, estimate both collections.\n`
     + `- For every existing or generated powerBloc, provide influenceEstimate (0-100 integer), including blocs coexisting with electoral parties or representation=none. Each bloc strength is independent; totals may exceed 100. Preserve representation and existing canon. Never invent electoral polling for non-electoral systems.\n`
     + `- If quantitative_landscape is the ONLY requested need, keep the response tiny: return only the existing stable entity ids (names optional for existing ids) plus supportEstimate/influenceEstimate. Do not rewrite officeholders, ideology, party identity, or other already-canonical state.\n`
-    + `- Need mapping is canonical: political_system -> politicalSystem; governing_structure -> government/leader; representation_entities -> parties for electoral systems, parties and/or powerBlocs for true party_state systems, and powerBlocs for other non-electoral systems; quantitative_landscape -> party supportEstimate for electoral systems, party influenceEstimate for party_state, independent influenceEstimate for all represented powerBlocs; structured_leadership_traits -> traits; entity_response_profiles -> entity politicalResponse; governing_entity_context -> current governing/dominant entity ideology plus concise goals/publicPriorities/publicForeignPolicy (and optional private/internal strategy at richer depths); strategic_context -> goals/fears/ambitions plus government.ideology; structured_perceptions -> perceptions; domestic_context -> domesticPressures and/or government approval/stability.\n`
+    + `- Need mapping is canonical: political_system -> politicalSystem; governing_structure -> government/leader; representation_entities -> parties for electoral systems, parties and/or powerBlocs for true party_state systems, and powerBlocs for other non-electoral systems; quantitative_landscape -> party supportEstimate for electoral systems, party influenceEstimate for party_state, independent influenceEstimate for all represented powerBlocs; structured_leadership_traits -> traits; entity_response_profiles -> entity politicalResponse; governing_entity_context -> current governing/dominant entity ideology plus concise goals/publicPriorities/publicForeignPolicy (and optional private/internal strategy at richer depths); entity_public_context -> missing publicDescription/publicPriorities (Rich), plus publicForeignPolicy (Full), for each named party/bloc; strategic_context -> goals/fears/ambitions plus government.ideology; structured_perceptions -> perceptions; domestic_context -> domesticPressures and/or government approval/stability.\n`
     + `- For domestic_context, use ONLY top-level domesticPressures (an array of pressure strings) and/or government.approval/government.stability. Never create an actorPatch.domesticContext wrapper; it is not canonical Political Actor state.\n`
     + `- TOOL TRANSPORT: actorPatchJson is a JSON STRING containing the actorPatch object. Put the canonical political object inside that string; do not return actorPatch as a nested tool object and do not use markdown fences.\n`
     + `- Inside actorPatchJson, strategic context must be top-level goals/fears/ambitions plus government.ideology. A nested strategicContext object is tolerated and normalized natively, but top-level canonical fields are preferred.\n`
@@ -2206,7 +2228,10 @@ export const validateHistoricalVerificationPayload = ({ payload, entries, contex
     if (!errors.length) {
       const remainingNeeds = assessPoliticalGenerationNeeds(validation.actor, entry.item.depth);
       for (const need of entry.item.needs) {
-        if (remainingNeeds.includes(need)) errors.push(`historical correction no longer satisfies requested need ${need}`);
+        if (remainingNeeds.includes(need) || (need === POLITICAL_GENERATION_NEEDS.ENTITY_PUBLIC_CONTEXT
+          && politicalPublicContextTargets(validation.actor, entry.item.depth).length)) {
+          errors.push(`historical correction no longer satisfies requested need ${need}`);
+        }
       }
     }
     if (errors.length) {
@@ -3136,7 +3161,7 @@ const validateBatchResponse = (payload, items, context) => {
       diagnostics.push(diagnostic);
       continue;
     }
-    const { actorPatch: projectedActorPatch, droppedPaths } = projectActorPatchToRequestedScope(parsedActorPatch, item.needs);
+    const { actorPatch: projectedActorPatch, droppedPaths } = projectActorPatchToRequestedScope(parsedActorPatch, item.needs, item.depth);
     let actorPatch = clone(projectedActorPatch);
     const politicalSystemLock = context.politicalSystemLocks?.[polityKey];
     if (isRetryPoliticalSystemLock(politicalSystemLock) && item.needs.includes(POLITICAL_GENERATION_NEEDS.POLITICAL_SYSTEM)) {
@@ -3210,9 +3235,12 @@ const validateBatchResponse = (payload, items, context) => {
         if (need === POLITICAL_GENERATION_NEEDS.GOVERNING_STRUCTURE) {
           errors.push("proposal did not satisfy requested need governing_structure: include government.form or a recognized current headOfState/headOfGovernment");
         } else if (need === POLITICAL_GENERATION_NEEDS.STRATEGIC_CONTEXT) {
-          errors.push(item.depth === POLITICAL_GENERATION_DEPTHS.STANDARD
-            ? "proposal did not satisfy requested need strategic_context: include government.ideology AND non-empty goals, fears, and ambitions (STANDARD v2 requires all three motive classes)"
+          errors.push(context.behaviorallyCompleteStandard === true || item.depth === POLITICAL_GENERATION_DEPTHS.STANDARD
+            ? "proposal did not satisfy requested need strategic_context: include government.ideology AND non-empty goals, fears, and ambitions (V2 requires all three motive classes)"
             : "proposal did not satisfy requested need strategic_context: include government.ideology AND at least one goals/fears/ambitions entry");
+        } else if (need === POLITICAL_GENERATION_NEEDS.ENTITY_PUBLIC_CONTEXT) {
+          const targets = politicalPublicContextTargets(validation.actor, item.depth);
+          errors.push(`proposal did not satisfy requested need entity_public_context: ${targets.map(target => `${target.collection}/${target.id}: ${target.fields.join(", ")}`).join("; ") || "complete the public context of the missing roster"}`);
         } else if (need === POLITICAL_GENERATION_NEEDS.GOVERNING_ENTITY_CONTEXT) {
           errors.push("proposal did not satisfy requested need governing_entity_context: the current governing/dominant represented force needs ideology plus at least one goals/publicPriorities/publicForeignPolicy direction");
         } else if (need === POLITICAL_GENERATION_NEEDS.REPRESENTATION_ENTITIES && context.requireRepresentationCoverage === true) {

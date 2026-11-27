@@ -4296,3 +4296,44 @@ test("B3 quantitative fast path fills mixed rosters in one call without shrinkin
   assert.equal(actor.parties[0].support.percent,55);
   assert.equal(actor.powerBlocs[0].influence.percent,90);
 });
+
+test("PW-G2 enrichment context keeps complete roster and prose even beyond the old 4500 character boundary",()=>{
+  const actor={government:{form:"Republic",rulingPartyIds:["late"]},politicalSystem:{type:"parliamentary_republic",representation:"electoral"},goals:["x".repeat(9000)],generationProvenance:{secretBookkeeping:"not political context"},politicalPressures:{issues:{reform:{salience:70}}},parties:[{id:"first",name:"First Party",publicDescription:"y".repeat(7000)},{id:"late",name:"Late Party",publicDescription:"Preserved final paragraph"}],powerBlocs:[{id:"last-bloc",name:"Last bloc",publicPriorities:["Preserve constitutional independence"]}]};
+  const {userMessage}=buildPoliticalWorldGenerationPrompt({scenarioDate:"2026-01-01",behaviorallyCompleteStandard:true,items:[{polityKey:"A",depth:"full",needs:[POLITICAL_GENERATION_NEEDS.ENTITY_PUBLIC_CONTEXT]}],politicalActors:{byPolity:{A:actor}}});
+  const section=userMessage.split("EXISTING CANONICAL POLITICAL STATE (preserve it; do not repeat fields unless needed to complete a requested nested structure):")[1].split("POLITY-SPECIFIC SCENARIO CONTEXT:")[0].trim();
+  const context=JSON.parse(section);
+  assert.deepEqual(context.parties,actor.parties);
+  assert.deepEqual(context.powerBlocs,actor.powerBlocs);
+  assert.deepEqual(context.government,actor.government);
+  assert.deepEqual(context.goals,actor.goals);
+  assert.equal(context.generationProvenance,undefined);
+  assert.equal(context.politicalPressures,undefined);
+  assert.match(userMessage,/parties\/late: publicPriorities, publicForeignPolicy/);
+  assert.match(userMessage,/powerBlocs\/last-bloc: publicDescription, publicForeignPolicy/);
+});
+
+test("PW-G2 Full public context is projected, validated and corrected without replacing authored fields",async()=>{
+  const actor={politicalSystem:{type:"parliamentary_republic",representation:"electoral"},government:{form:"Republic",ideology:"Pragmatic",rulingPartyIds:["a"]},
+    parties:[{id:"a",name:"Party A",support:{percent:90},ideology:"Agrarian",publicDescription:"Authored description",publicPriorities:["Defend rural schools"],politicalResponse:{issues:{reform:{position:30}}}}],
+    powerBlocs:[{id:"b",name:"Civil service",influence:{percent:70},publicDescription:"Authored bloc",publicPriorities:["Protect neutrality"],politicalResponse:{issues:{reform:{position:-20}}}}],
+    traits:{pragmatism:60},goals:["Secure energy"],fears:["Isolation"],ambitions:["Trade"],perceptions:{B:{threat:25}},domesticPressures:["Prices"]};
+  const flags={behaviorallyCompleteStandard:true,requireRepresentationCoverage:true};
+  let calls=0;
+  const result=await generatePoliticalWorldProposalsCore({scenarioDate:"2026-01-01",polities:["A"],relevanceByPolity:{A:{depth:"full"}},politicalActors:{byPolity:{A:actor}},...flags,maxAttempts:2,verifyHistoricalIdentity:false,generatedAt:fixedNow,
+    callModel:async(_system,messages)=>{
+      calls++;
+      const prompt=messages[0].parts[0].text;
+      assert.match(prompt,/parties\/a: publicForeignPolicy/);
+      assert.match(prompt,/powerBlocs\/b: publicForeignPolicy/);
+      if(calls===2)assert.match(prompt,/powerBlocs\/b: publicForeignPolicy/);
+      return {toolInput:{proposals:[{polityKey:"A",actorPatch:{parties:[{id:"a",publicDescription:"Attempted replacement",publicForeignPolicy:["Maintain regional trade agreements"],seats:99}],powerBlocs:[{id:"b",...(calls===1?{}:{publicForeignPolicy:["No independent foreign-policy mandate"]})}]}}]}};
+    }});
+  assert.equal(calls,2);
+  assert.equal(result.generatedPolities,1,JSON.stringify(result.failures));
+  const merged=result.proposals[0].validation.actor;
+  assert.equal(merged.parties[0].publicDescription,"Authored description");
+  assert.equal(merged.parties[0].seats,undefined);
+  assert.deepEqual(merged.parties[0].publicForeignPolicy,["Maintain regional trade agreements"]);
+  assert.deepEqual(merged.powerBlocs[0].publicForeignPolicy,["No independent foreign-policy mandate"]);
+  assert.deepEqual(merged.government.rulingPartyIds,["a"]);
+});
