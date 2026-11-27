@@ -43,7 +43,7 @@ test("full-screen workspace uses theme chrome and responsive layout", () => {
   assert.match(css, /\.oh-ad-shell \{ position:fixed; inset:0;/);
   assert.match(css, /background:var\(--oh-grey-bg\); color:var\(--oh-grey-text\)/);
   assert.match(css, /@media\(max-width:650px\)/);
-  assert.match(designer, /aria-modal=\{settingsOpen\?undefined:true\}/);
+  assert.match(designer, /aria-modal=\{settingsOpen\|\|debugOpen\?undefined:true\}/);
   assert.match(designer, /shortcut === "escape".*returnToEditor\(\)/);
   assert.match(drawer,/designerBaselineInputRef.current/);
   assert.match(drawer,/return closeEditor\(\)/);
@@ -192,7 +192,21 @@ test("application settings shares the library launcher without exiting or resett
  assert.match(main,/<LibraryTopBar settingsOpen=\{isSettingsOpen\} onOpenSettings=/);
  assert.match(drawer,/onOpenSettings=\{onOpenSettings\} settingsOpen=\{settingsOpen\}/);
  assert.match(designer,/className="oh-ad-back oh-ad-settings"[^>]*onClick=\{onOpenSettings\}/);
- assert.match(designer,/inert=\{settingsOpen\|\|undefined\}/);
- assert.match(designer,/if\(settingsOpen\|\|e.defaultPrevented/);
+ assert.match(designer,/inert=\{settingsOpen\|\|debugOpen\|\|undefined\}/);
+ assert.match(designer,/if\(settingsOpen\|\|debugOpen\|\|e.defaultPrevented/);
  assert.match(settings,/useBackToClose\(Boolean\(activeSettingsSection\)&&scope!=="app", backToMenu\)/);
+});
+
+test("AI debug console is reachable from menu and designer without creating a second console or resetting the editor",()=>{
+ const main=read("./main.jsx"),console=read("./debugConsole.jsx");
+ assert.equal((main.match(/<LazyDebugConsole /g)||[]).length,1);
+ assert.match(main,/onOpenDebugConsole=\{openDebugConsole\}/);
+ assert.match(main,/allowWorldExport=\{gameEntered&&!mainMenuOpen&&!hasNoGames\}/);
+ assert.match(drawer,/<MenuRail[^\r\n]*onOpenDebugConsole=\{onOpenDebugConsole\}/);
+ assert.match(drawer,/<AdvancedScenarioDesigner[^>]*onOpenDebugConsole=\{onOpenDebugConsole\} debugOpen=\{debugOpen\}/);
+ assert.match(designer,/onClick=\{onOpenDebugConsole\}/);
+ assert.match(designer,/inert=\{settingsOpen\|\|debugOpen\|\|undefined\}/);
+ assert.match(console,/zIndex: 10070/);
+ assert.match(console,/allowWorldExport&&<button[^>]*onClick=\{handleExportWorld\}/);
+ assert.match(console,/event.key==="Escape"/);
 });

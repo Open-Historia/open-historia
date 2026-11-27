@@ -100,13 +100,24 @@ test("G9 fresh actor completes all stages across a durable pause and entity-spec
  const before=structuredClone(source);
  const prepared=preparePoliticalActorReview({details:source,targets:["A"],fresh:true});
  const calls=[];
- const reply=actorPatch=>({toolInput:{proposals:[{polityKey:"A",confidence:"high",sourceAsOf:"",referenceDates:[],actorPatch}]}});
- const foundation={politicalSystem:{type:"parliamentary_republic",representation:"electoral",regimeCharacter:"democratic"},government:{form:"Parliamentary republic",legislature:"Assembly",legislatureSeats:100,rulingPartyIds:["gov"],headOfGovernment:{name:"Prime Minister A"}},parties:["gov","p2","p3","p4","p5"].map((id,i)=>({id,name:"Party "+id,ideology:"Distinct ideology "+id,seats:[40,25,15,10,10][i],supportEstimate:[35,27,15,13,8][i]})),powerBlocs:[{id:"labor",name:"Labor movement",ideology:"Labor rights",influenceEstimate:35}]};
- const first=await runPoliticalActorReview({prepared,maxModelCalls:1,callModel:async(_s,_h,o)=>{calls.push(o.tool.name);return reply(foundation);}});
+ const reply=actorPatch=>({toolInput:{proposals:[{actorPatch}]}});
+ const foundation={politicalSystem:{type:"parliamentary_republic",representation:"electoral",regimeCharacter:"democratic"},government:{form:"Parliamentary republic",nextElection:{status:"scheduled",kind:"legislative",date:"2018"},rulingPartyIds:["gov"],headOfGovernment:{name:"Prime Minister A"}},parties:["gov","p2","p3","p4","p5"].map((id,i)=>({id,name:"Party "+id,ideology:"Distinct ideology "+id,seats:[40,25,15,10,10][i],supportEstimate:[35,27,15,13,8][i]})),powerBlocs:[{id:"labor",name:"Labor movement",ideology:"Labor rights",influenceEstimate:35}]};
+ const first=await runPoliticalActorReview({prepared,maxModelCalls:1,callModel:async(_s,_h,o)=>{
+   calls.push(o.tool.name);
+   const {collectPoliticalActorToolCalls}=await import("./stagedActorContract.js");
+   const row=o.tool.schema.properties.proposals.items;
+   assert.deepEqual(row.required,["actorPatch"]);
+   assert.deepEqual(row.properties.polityKey.enum,["A"]);
+   assert.equal(row.properties.referenceDates,undefined);
+   assert.equal(row.properties.sourceAsOf,undefined);
+   assert.equal(row.properties.actorPatch.properties.government.properties.legislatureSeats.minimum,100);
+   return {toolInput:collectPoliticalActorToolCalls([{function:{name:o.tool.name,arguments:JSON.stringify(reply(foundation).toolInput)}}],o.tool)};
+ }});
  assert.deepEqual(calls,["submit_political_actor_foundations"]);
  assert.deepEqual(first.report.ready,[]);
  assert.equal(first.report.actors[0].after.parties.length,5,JSON.stringify(first.report.actorStageFeedback));
  assert.equal(first.report.actors[0].after.government.legislatureSeats,100);
+ assert.deepEqual(first.report.actors[0].after.government.nextElection,{status:"scheduled",kind:"legislative",earliestDate:"2018-01-01",latestDate:"2018-12-31"});
  assert.equal(first.report.actorStageDiagnostics[0].rows[0].units[0].progress,true);
  assert.equal(Object.keys(first.report.attempts).filter(k=>k.startsWith("political-actor-stage:")).length,0);
  let omitted=false, invalid=false;

@@ -1,8 +1,10 @@
 /*! PW G9: bounded typed generation wire contracts. Canonical mutation validation remains native. */
 import { POLITICAL_SYSTEM_TYPES, POLITICAL_REPRESENTATIONS, POLITICAL_REGIME_CHARACTERS } from "../../../runtime/politicalActors.js";
-import { ELECTION_KINDS, normalizeElectionSchedule } from "../../../runtime/electionSchedule.js";
+import { ELECTION_KINDS, normalizeElectionSchedule, electionDateWindow } from "../../../runtime/electionSchedule.js";
 import { POLITICAL_TRAIT_KEYS } from "../../../runtime/politicalTraitRegistry.js";
 import { canonicalPoliticalIssueKey } from "../../../runtime/politicalIssueRegistry.js";
+import { nameKey } from "../../../../server/nameKey.js";
+import { collectScenarioPoliticalPolities } from "../../../runtime/scenarioPolities.js";
 
 export const STAGED_ACTOR_CONTRACT = "staged-v1";
 export const ACTOR_STAGE_NAMES = Object.freeze(["foundations","substance","behavior"]);
@@ -42,11 +44,93 @@ const behavior = obj({
   parties:arr(behaviorEntity,4),powerBlocs:arr(behaviorEntity,4),
 });
 const schemas = {foundations:foundation,substance,behavior};
-export const stagedActorTool = stage => {
+export const stagedActorTool = (stage,{polityKeys=[],historyAuthority=null,workByPolity=null,fieldScope=null,chamberScope=null,existingByPolity={},expansionByPolity={}}={}) => {
   const patch = schemas[stage];
   if (!patch) throw new Error("Unknown political actor generation stage");
-  return {name:"submit_political_actor_"+stage,description:"Submit one typed "+stage+" patch per exact requested polity. Omit unsupported optional facts. Never encode the patch as JSON text.",
-    schema:obj({proposals:arr(obj({polityKey:text,confidence:choice(["low","moderate","high","unknown"]),sourceAsOf:text,referenceDates:arr(text,16),actorPatch:patch},["polityKey","confidence","sourceAsOf","referenceDates","actorPatch"]),12)},["proposals"])};
+  const keys=[...new Set(polityKeys)];
+  const singleton=keys.length===1;
+  const referenceAllowed=!historyAuthority||historyAuthority.referenceAllowed===true;
+  const props={polityKey:{...(keys.length?choice(keys):text),description:singleton?"Optional: the engine binds this request to the sole target. If supplied, copy the exact value.":"Copy one exact requested canonical key."},confidence:choice(["low","moderate","high","unknown"]),actorPatch:structuredClone(patch)};
+  const required=[...(!singleton?["polityKey"]:[]),"actorPatch"];
+  if(referenceAllowed){
+    props.sourceAsOf={...text,description:"Optional external evidence date only, YYYY-MM-DD. Never the target scenario date merely because it is the target."};
+    props.referenceDates={...arr(text,16),description:"Optional external evidence dates only, within the supplied authority boundary."};
+  }
+  if(stage==="foundations"){
+    props.actorPatch.properties.government.properties.nextElection={anyOf:[
+      obj({status:choice(["scheduled"]),kind:choice(ELECTION_KINDS),date:{...text,description:"Exact YYYY-MM-DD, month YYYY-MM, year YYYY, or YYYY-MM-DD..YYYY-MM-DD. Never invent precision."},reason:text},["status","kind","date"]),
+      obj({status:choice(["suspended","none","unknown"]),kind:choice(ELECTION_KINDS),reason:{...text,description:"Why no date is established."}},["status","kind","reason"])
+    ]};
+    if(singleton&&chamberScope?.legislature&&Number.isSafeInteger(chamberScope.legislatureSeats)){
+      const government=props.actorPatch.properties.government.properties;
+      government.legislature=choice([chamberScope.legislature]);
+      government.legislatureSeats=integer(chamberScope.legislatureSeats,chamberScope.legislatureSeats);
+    }
+  }
+  const actorProperties=props.actorPatch.properties;
+  if(fieldScope){
+    for(const key of Object.keys(actorProperties))if(!fieldScope.topLevel.includes(key))delete actorProperties[key];
+    if(actorProperties.government){
+      for(const field of Object.keys(actorProperties.government.properties))if(!fieldScope.government.includes(field))delete actorProperties.government.properties[field];
+      if(!Object.keys(actorProperties.government.properties).length)delete actorProperties.government;
+    }
+  }
+  for(const collection of ["parties","powerBlocs"]){
+    if(!actorProperties[collection])continue;
+    const entity=actorProperties[collection].items;
+    if(stage!=="foundations"&&workByPolity){
+      const targets=keys.flatMap(key=>(workByPolity[key]?.entityTargets||[]).filter(t=>t.collection===collection));
+      const ids=[...new Set(targets.map(t=>t.id))];
+      if(!ids.length){delete actorProperties[collection];continue;}
+      entity.properties.id=choice(ids);
+      const fields=new Set(["id",...targets.flatMap(t=>t.fields)]);
+      for(const field of Object.keys(entity.properties))if(!fields.has(field))delete entity.properties[field];
+    }else if(stage==="foundations"){
+      if(fieldScope){
+        const fields=fieldScope[collection];
+        for(const field of Object.keys(entity.properties)){
+          const nativeField=field==="supportEstimate"?"support":field==="influenceEstimate"?"influence":field;
+          if(!fields.includes(nativeField))delete entity.properties[field];
+        }
+      }
+      if(keys.length&&keys.every(key=>existingByPolity[key]&&!expansionByPolity[key])){
+        const ids=[...new Set(keys.flatMap(key=>(existingByPolity[key]?.[collection]||[]).map(e=>e.id)))];
+        if(!ids.length){delete actorProperties[collection];continue;}
+        entity.properties.id=choice(ids);
+      }
+    }
+  }
+  return {name:"submit_political_actor_"+stage,description:"Submit one typed "+stage+" patch per requested polity. "+(singleton?"The sole target is bound by the engine; omit polityKey. ":"Use exact canonical polity keys. ")+"Omit unsupported optional facts. Never encode the patch as JSON text.",
+    schema:obj({proposals:arr(obj(props,required),keys.length||12)},["proposals"])};
+};
+// Use the game's existing whole-name fold, but never its permissive
+// last-writer-wins alias resolver. Include the full roster (even inactive
+// polities), raw override keys and existing actor keys to detect collisions.
+export const buildStagedPolityResolver = (world,requestedKeys) => {
+  const requested=new Set(requestedKeys);
+  const canonical=new Set([...requested,...(world?collectScenarioPoliticalPolities(world).map(p=>p.polityKey):[]),...Object.keys(world?.polityOverrides||{}),...Object.keys(world?.politicalActors?.byPolity||{})]);
+  const names=new Map();
+  const add=(name,key)=>{
+    if(typeof name!=="string"||!name.trim())return;
+    const folded=nameKey(name);
+    if(!folded)return;
+    if(!names.has(folded))names.set(folded,new Set());
+    names.get(folded).add(key);
+  };
+  if(world)for(const key of canonical){
+    add(key,key);
+    const override=world.polityOverrides?.[key];
+    add(override?.name,key);
+    for(const alias of Array.isArray(override?.aliases)?override.aliases:[])add(alias,key);
+  }
+  return value=>{
+    if(typeof value!=="string")return null;
+    if(canonical.has(value))return requested.has(value)?value:null;
+    const matches=names.get(nameKey(value));
+    if(matches?.size!==1)return null;
+    const key=[...matches][0];
+    return requested.has(key)?key:null;
+  };
 };
 const metadata = ["polityKey","confidence","sourceAsOf","referenceDates"];
 const fields = [...metadata,"actorPatch","actorPatchJson"];
@@ -55,7 +139,7 @@ const parse = value => {if(typeof value!=="string")return value;try{return JSON.
 
 // Recover only lossless, unambiguous transport shapes. Do not repair syntax,
 // invent a missing identity, or choose between conflicting root/row metadata.
-export const normalizePoliticalActorEnvelope = payload => {
+export const normalizePoliticalActorEnvelope = (payload,{singletonKey=null}={}) => {
   const errors = [], rejectedPolityKeys=[];
   if(!record(payload))return {proposals:[],errors:["Political actor response envelope must be an object"]};
   let rows = own(payload,"proposals") ? parse(payload.proposals) : null;
@@ -70,7 +154,8 @@ export const normalizePoliticalActorEnvelope = payload => {
     const row={...raw};
     if(rootFields.some(k=>own(row,k)&&!same(row[k],payload[k]))){errors.push("Conflicting political actor proposal metadata");for(const key of [row.polityKey,payload.polityKey])if(typeof key==="string"&&key.trim())rejectedPolityKeys.push(key);continue;}
     for(const k of rootFields)if(!own(row,k))row[k]=payload[k];
-    if(typeof row.polityKey!=="string"||!row.polityKey.trim()){errors.push("Political actor proposal has no exact polityKey");continue;}
+    if(!own(row,"polityKey")&&singletonKey&&rows.length===1)row.polityKey=singletonKey;
+    if(typeof row.polityKey!=="string"||!row.polityKey.trim()){errors.push("Political actor proposal has no exact polityKey");if(singletonKey)rejectedPolityKeys.push(singletonKey);continue;}
     if(own(row,"referenceDates")){
       const dates=parse(row.referenceDates);
       if(!Array.isArray(dates)||dates.length>16||dates.some(d=>typeof d!=="string")){errors.push(row.polityKey+": malformed referenceDates");rejectedPolityKeys.push(row.polityKey);continue;}
@@ -92,7 +177,8 @@ export const collectPoliticalActorToolCalls = (calls,tool) => {
   const proposals=[],errors=[],rejectedPolityKeys=[];
   for(const [index,c] of matching.entries()){
     const parsed=parse(c.function.arguments);
-    const normalized=normalizePoliticalActorEnvelope(parsed);
+    const keys=tool?.schema?.properties?.proposals?.items?.properties?.polityKey?.enum;
+    const normalized=normalizePoliticalActorEnvelope(parsed,{singletonKey:isPoliticalActorTool(tool)&&keys?.length===1?keys[0]:null});
     proposals.push(...normalized.proposals);
     rejectedPolityKeys.push(...(normalized.rejectedPolityKeys||[]));
     errors.push(...normalized.errors.map(e=>"Tool call "+(index+1)+": "+e));
@@ -118,10 +204,44 @@ const check = (v,s,p,errors) => {
   }
 };
 
+// Only compile information explicitly supplied by the model or already known
+// by native task scope. Never infer an exact date from an earliest-only bound.
+export const compileStagedActorProposal = (raw,work,existing,scope,historyAuthority) => {
+  const row=structuredClone(raw),errors=[];
+  if(historyAuthority&&historyAuthority.referenceAllowed!==true){
+    if(own(row,"sourceAsOf")&&row.sourceAsOf!=="")errors.push("External sourceAsOf is prohibited for this scenario; received "+String(JSON.stringify(row.sourceAsOf)).slice(0,240)+". Omit external evidence metadata.");
+    if(own(row,"referenceDates")&&(!Array.isArray(row.referenceDates)||row.referenceDates.length))errors.push("External referenceDates are prohibited for this scenario; received "+String(JSON.stringify(row.referenceDates)).slice(0,240)+". Omit external evidence metadata.");
+  }
+  const p=row.actorPatch;
+  if(work?.stage==="foundations"&&record(p)){
+    if(record(p.government?.nextElection)&&own(p.government.nextElection,"date")){
+      const s=p.government.nextElection;
+      const window=typeof s.date==="string"?electionDateWindow(s.date):null;
+      if(s.status!=="scheduled"||!window||own(s,"earliestDate")||own(s,"latestDate")||Object.keys(s).some(k=>!["status","kind","date","reason"].includes(k))){
+        errors.push("Invalid election date: scheduled requires an explicit exact date, month, year or range; do not combine date with bounds");
+      }else{
+        const {date:_date,...rest}=s;
+        p.government.nextElection={...rest,earliestDate:window.earliestDate,latestDate:window.latestDate};
+      }
+    }
+    const chamber=scope||existing?.government;
+    if(chamber?.legislature&&Number.isInteger(chamber.legislatureSeats)&&(!existing?.government?.legislature||!Number.isInteger(existing?.government?.legislatureSeats))){
+      if(!own(p,"government"))p.government={};
+      if(record(p.government)){
+        if(!own(p.government,"legislature"))p.government.legislature=chamber.legislature;
+        if(!own(p.government,"legislatureSeats"))p.government.legislatureSeats=chamber.legislatureSeats;
+      }
+    }
+  }
+  return {row,errors};
+};
+
 export const validateStagedActorWire = (row,work,existing,scope,allowExpansion=false) => {
   const errors=[];
   if(!work||!schemas[work.stage])return ["Missing native political actor stage"];
-  check(row,stagedActorTool(work.stage).schema.properties.proposals.items,"proposal",errors);
+  // Validate the canonical compiled wire, including legacy canonical election
+  // objects. Optional external evidence is checked by the native validator.
+  check(row,obj({polityKey:text,confidence:choice(["low","moderate","high","unknown"]),sourceAsOf:text,referenceDates:arr(text,16),actorPatch:schemas[work.stage]},["polityKey","actorPatch"]),"proposal",errors);
   if(errors.length)return errors.slice(0,16);
   const p=row.actorPatch;
   const ids=new Set();
@@ -152,7 +272,7 @@ export const validateStagedActorWire = (row,work,existing,scope,allowExpansion=f
     if(!r.target.trim()||["__proto__","constructor","prototype"].includes(r.target)||perceptions.has(r.target)||Object.keys(r).length===1)errors.push("Invalid or duplicate perception target "+r.target);
     perceptions.add(r.target);
   }
-  if(p.government?.nextElection&&!normalizeElectionSchedule(p.government.nextElection))errors.push("Invalid typed election schedule");
+  if(p.government?.nextElection&&!normalizeElectionSchedule(p.government.nextElection))errors.push("Invalid typed election schedule: "+JSON.stringify(p.government.nextElection).slice(0,320)+". Scheduled requires date (day/month/year/range) or both canonical date boundaries; other statuses require a reason and no dates.");
   const chamber=scope||existing?.government;
   if(work.stage==="foundations"){
     const representation=p.politicalSystem?.representation||existing?.politicalSystem?.representation;

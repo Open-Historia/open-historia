@@ -277,6 +277,7 @@ export const createPoliticalWorldV2Executor = ({
         reviewLegislativeCoverage: allowEntityExpansion === true,
         retainIncomplete: true,
         stagedWorkByPolity,
+        scenarioWorld: inputs?.world,
         legislatureScopeByPolity: inputs?.actorLegislatureScopeByPolity || {},
         retryErrorsByPolity: stageFeedback || checkpoint?.retryContext?.politicalActor || {},
         politicalSystemLocksByPolity: checkpoint?.retryContext?.politicalSystemLocks || {},

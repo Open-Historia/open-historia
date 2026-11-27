@@ -111,3 +111,85 @@ test("small same-stage polities share one bounded batch without exceeding four e
  assert.deepEqual(retryPlan.batch.map(w=>w.polity),["B","C","D","E"]);
  assert.equal(retryPlan.pendingCalls,3);
 });
+
+test("G9.1 exact scenario identities recover aliases and transport spelling only when globally unique",async()=>{
+ const {buildStagedPolityResolver}=await import("./stagedActorContract.js");
+ const world={polityOverrides:{"Argentine Republic":{name:"Argentine Republic",aliases:["Argentina"]},"Federal Republic of Germany":{aliases:["Germany"]},"Kingdom of Saudi Arabia":{},"People's Republic of China":{aliases:["PRC","China"]},"Republic of China":{aliases:["China"]}}};
+ const keys=Object.keys(world.polityOverrides).filter(k=>k!=="Republic of China");
+ const resolve=buildStagedPolityResolver(world,keys);
+ assert.equal(resolve("argentina"),"Argentine Republic");
+ assert.equal(resolve("germany"),"Federal Republic of Germany");
+ assert.equal(resolve("kingdom_of_saudi_arabia"),"Kingdom of Saudi Arabia");
+ assert.equal(resolve("peoples_republic_of_china"),"People's Republic of China");
+ assert.equal(resolve("PRC"),"People's Republic of China");
+ assert.equal(resolve("China"),null);
+ assert.equal(resolve("Republic of China"),null);
+ assert.equal(resolve("German"),null);
+ assert.equal(buildStagedPolityResolver(null,keys)("germany"),null);
+});
+test("G9.1 conditional election wire, authority and singleton schema survive real Gemini adapter",()=>{
+ const tool=stagedActorTool("foundations",{polityKeys:["Republic of Latvia"],historyAuthority:{referenceAllowed:false}});
+ const row=tool.schema.properties.proposals.items;
+ assert.deepEqual(row.required,["actorPatch"]);
+ assert.deepEqual(row.properties.polityKey.enum,["Republic of Latvia"]);
+ assert.equal(row.properties.sourceAsOf,undefined);
+ assert.equal(row.properties.referenceDates,undefined);
+ const converted=toGeminiSchema(tool.schema).properties.proposals.items;
+ const branches=converted.properties.actorPatch.properties.government.properties.nextElection.anyOf;
+ assert.deepEqual(branches[0].required,["status","kind","date"]);
+ assert.deepEqual(branches[1].required,["status","kind","reason"]);
+ assert.deepEqual(converted.properties.polityKey.enum,["Republic of Latvia"]);
+ const batch=stagedActorTool("foundations",{polityKeys:["A","B"],historyAuthority:{referenceAllowed:true,cutoffDate:"2025-01-01"}});
+ assert.deepEqual(batch.schema.properties.proposals.items.required,["polityKey","actorPatch"]);
+ assert.ok(batch.schema.properties.proposals.items.properties.referenceDates);
+ assert.deepEqual(batch.schema.properties.proposals.items.properties.polityKey.enum,["A","B"]);
+ const payload={proposals:[{actorPatch:{}}]};
+ const call=value=>({function:{name:tool.name,arguments:JSON.stringify(value)}});
+ assert.equal(collectPoliticalActorToolCalls([call(payload)],tool).proposals[0].polityKey,"Republic of Latvia");
+ assert.equal(collectPoliticalActorToolCalls([call(payload),call(payload)],tool).proposals.length,2);
+});
+test("G9.1 native compilation preserves precision and authored chamber, rejects invalid dates and explicit reference claims",async()=>{
+ const {compileStagedActorProposal}=await import("./stagedActorContract.js");
+ const w={stage:"foundations",entityTargets:[]};
+ const authority={referenceAllowed:false};
+ const scope={legislature:"Assembly",legislatureSeats:100};
+ const make=s=>({polityKey:"A",actorPatch:{government:{nextElection:s}}});
+ for(const [date,lo,hi] of [["2026-11-03","2026-11-03","2026-11-03"],["2028-02","2028-02-01","2028-02-29"],["2029","2029-01-01","2029-12-31"],["2027-01-01..2027-06-30","2027-01-01","2027-06-30"]]){
+  const raw=make({status:"scheduled",kind:"legislative",date});
+  const result=compileStagedActorProposal(raw,w,null,scope,authority);
+  assert.deepEqual(result.errors,[]);
+  assert.deepEqual(validateStagedActorWire(result.row,w,null,scope,true),[]);
+  assert.deepEqual(result.row.actorPatch.government.nextElection,{status:"scheduled",kind:"legislative",earliestDate:lo,latestDate:hi});
+  assert.equal(result.row.actorPatch.government.legislatureSeats,100);
+  assert.equal(raw.actorPatch.government.legislatureSeats,undefined);
+ }
+ for(const s of [{status:"scheduled",kind:"legislative",earliestDate:"2026-11-03"},{status:"scheduled",kind:"legislative"},{status:"scheduled",kind:"legislative",date:"2026-02-30"},{status:"none",kind:"legislative",date:"2029",reason:"No elections"},{status:"unknown",kind:"legislative"},{status:"scheduled",kind:"legislative",date:"2029",latestDate:"2029-12-31"}]){
+  const result=compileStagedActorProposal(make(s),w,null,scope,authority);
+  assert.ok(result.errors.length||validateStagedActorWire(result.row,w,null,scope,true).length,JSON.stringify(s));
+ }
+ const raw=make({status:"unknown",kind:"legislative",reason:"No date established"});
+ raw.sourceAsOf="2026-01-01";raw.referenceDates=["2025-10-26"];
+ const invalid=compileStagedActorProposal(raw,w,null,scope,authority);
+ assert.equal(invalid.errors.length,2);
+ assert.equal(invalid.row.sourceAsOf,raw.sourceAsOf);
+ assert.deepEqual(invalid.row.referenceDates,raw.referenceDates);
+ const bad=make({status:"unknown",kind:"legislative",reason:"No date established"});
+ bad.actorPatch.government.legislatureSeats=101;
+ const conflict=compileStagedActorProposal(bad,w,null,scope,authority);
+ assert.match(validateStagedActorWire(conflict.row,w,null,scope,true).join(" "),/Legislature capacity/);
+});
+test("G9.1 task identity recovery never hides duplicates, ambiguity or forbidden provenance",async()=>{
+ const key="Republic of Latvia",world={polityOverrides:{[key]:{aliases:["Latvia"]},"Republic of Lithuania":{aliases:["Lithuania"]}}};
+ const opts={scenarioDate:"2026-01-01",historyAuthority:{referenceAllowed:false},scenarioWorld:world,polities:[key],politicalActors:{byPolity:{}},relevanceByPolity:{[key]:{depth:"full"}},allowEntityExpansionByPolity:{[key]:true},maxAttempts:1,retainIncomplete:true,behaviorallyCompleteStandard:true,requireRepresentationCoverage:true,reviewLegislativeCoverage:true,stagedWorkByPolity:{[key]:{stage:"foundations",depth:"full",needs:["political_system","governing_structure","representation_entities","quantitative_landscape"],entityTargets:[]}}};
+ const patch={politicalSystem:{type:"parliamentary_republic",representation:"electoral",regimeCharacter:"democratic"},government:{form:"Parliamentary republic",rulingPartyIds:["gov"],legislature:"Assembly",legislatureSeats:100},parties:[{id:"gov",name:"Government Party",supportEstimate:80,seats:100}]};
+ const run=proposals=>generatePoliticalWorldProposalsCore({...opts,callModel:async()=>({toolInput:{proposals}})});
+ for(const row of [{actorPatch:patch},{polityKey:"latvia",actorPatch:patch}]){
+  const r=await run([row]);
+  assert.equal(r.proposals.length+r.partialProposals.length,1,JSON.stringify(r.failures));
+ }
+ for(const rows of [[{polityKey:"Lithuania",actorPatch:patch}],[{polityKey:key,actorPatch:patch},{polityKey:"latvia",actorPatch:patch}],[{polityKey:key,actorPatch:patch},{polityKey:"Lithuania",actorPatch:patch}],[{actorPatch:patch,referenceDates:["2026-01-01"]}],[{actorPatch:{...patch,parties:[{...patch.parties[0],seats:101}]}}]]){
+  const r=await run(rows);
+  assert.equal(r.proposals.length+r.partialProposals.length,0,JSON.stringify(rows));
+  assert.ok(r.failures[0].errors.length);
+ }
+});

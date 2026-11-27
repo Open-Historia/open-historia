@@ -441,7 +441,7 @@ const railButtonStyle = (active) => ({
 // The rail down the left of the main menu, on a screen wide enough for it: the
 // mark and the name, a rounded square for each page, and Settings at its
 // foot. A phone keeps the pages as a row across the top.
-const MenuRail = ({ activeTab, onTab, onOpenSettings, onOpenHistory }) => (
+const MenuRail = ({ activeTab, onTab, onOpenSettings, onOpenHistory, onOpenDebugConsole }) => (
   <nav
     style={{
       alignItems: "center",
@@ -489,6 +489,11 @@ const MenuRail = ({ activeTab, onTab, onOpenSettings, onOpenHistory }) => (
       </button>
     ))}
     <div style={{ flex: 1, minHeight: "0.6rem" }} />
+    {typeof onOpenDebugConsole === "function" && (
+      <button className="oh-tap-row" data-oh-theme-nav="" onClick={onOpenDebugConsole} style={railButtonStyle(false)} type="button">
+        <span aria-hidden="true" style={{width:MENU_RAIL_ICON,textAlign:"center"}}>{"\u25c8"}</span><span>AI debug console</span>
+      </button>
+    )}
     {typeof onOpenSettings === "function" && (
       <button className="oh-tap-row" data-oh-theme-nav="" onClick={onOpenSettings} style={railButtonStyle(false)} type="button">
         <ButtonIcon kind="settings" size={MENU_RAIL_ICON} />
@@ -2004,6 +2009,8 @@ const EditorDrawer = ({
   designerSession,
   onOpenSettings,
   settingsOpen,
+  onOpenDebugConsole,
+  debugOpen,
   designerOperationRef,
   designerBaselineInputRef,
   editorStatsFailed,
@@ -2033,7 +2040,7 @@ const EditorDrawer = ({
     form={formState} change={onChange} coverUrl={coverUrl} statsValue={statsValue}
     onStatsChange={onStatsChange} statsFailed={editorStatsFailed} busy={isBusy}
     dirty={draftDirty} saveBlocked={promptsTooLong} error={editorError}
-    onSave={onSave} onReturn={onClose} onOpenSettings={onOpenSettings} settingsOpen={settingsOpen} Icon={EditorSectionIcon}
+    onSave={onSave} onReturn={onClose} onOpenSettings={onOpenSettings} settingsOpen={settingsOpen} onOpenDebugConsole={onOpenDebugConsole} debugOpen={debugOpen} Icon={EditorSectionIcon}
     details={details} onDetailsChange={onDetailsChange} savedForm={buildScenarioEditorState(details)} countryOptions={countryOptions} formColumns={formColumns}
     fieldStyles={{ editorCardStyle, editorCardTitleStyle, fieldLabelStyle, inputStyle, actionButtonStyle: themeButtonStyle }}
     coverAccept={IMAGE_UPLOAD_ACCEPT} onCoverSelect={event => onFileSelect("cover", event)}
@@ -2447,7 +2454,7 @@ const EditorDrawer = ({
   );
 };
 
-const LibraryTopBar = ({ onOpenSettings, settingsOpen }) => {
+const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debugOpen }) => {
   const {
     activeGame,
     activeGameId,
@@ -5276,7 +5283,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen }) => {
           phone the pages are a row across the top, and the actions head the
           page by name. */}
       <Presence open={menuOpen}>
-        <div
+        <div inert={debugOpen||undefined}
           style={{
             background:
               "var(--oh-ui-bg, #0f0f11)",
@@ -5333,7 +5340,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen }) => {
               </div>
             </div>
           ) : (
-            <MenuRail activeTab={activeTab} onOpenHistory={() => setHistoryOpen(true)} onOpenSettings={onOpenSettings} onTab={setActiveTab} />
+            <MenuRail activeTab={activeTab} onOpenHistory={() => setHistoryOpen(true)} onOpenSettings={onOpenSettings} onOpenDebugConsole={onOpenDebugConsole} onTab={setActiveTab} />
           )}
 
           <div style={{ display: "flex", flex: 1, flexDirection: "column", minHeight: 0, minWidth: 0 }}>
@@ -5369,12 +5376,17 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen }) => {
           <div style={{ flex: 1, overflowY: "auto" }}>
             <div style={{ margin: "0 auto", maxWidth: APP_SHELL_MAX_WIDTH, padding: isMobile ? `1.1rem calc(0.8rem + ${SAFE_RIGHT}) calc(2.5rem + ${SAFE_BOTTOM}) calc(0.8rem + ${SAFE_LEFT})` : `1.5rem calc(1.6rem + ${SAFE_RIGHT}) calc(3rem + ${SAFE_BOTTOM}) 1.6rem`, width: "100%" }}>
             {/* Phones: the tab's actions head the page, by name in a clean balanced grid */}
-            {isMobile && (typeof onOpenSettings === "function" || tabActions.length > 0) && (
+            {isMobile && (typeof onOpenSettings === "function" || typeof onOpenDebugConsole === "function" || tabActions.length > 0) && (
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(8.5rem, 1fr))", gap: "0.55rem", marginBottom: "1.25rem" }}>
                 {typeof onOpenSettings === "function" && (
                   <button className="oh-tap-row" onClick={onOpenSettings} style={touchFit({ ...themeButtonStyle, justifyContent: "center", minHeight: "2.5rem" }, touch)} type="button">
                     <ButtonIcon kind="settings" />
                     Settings
+                  </button>
+                )}
+                {typeof onOpenDebugConsole === "function" && (
+                  <button className="oh-tap-row" onClick={onOpenDebugConsole} style={touchFit({ ...themeButtonStyle, justifyContent:"center", minHeight:"2.5rem" },touch)} type="button">
+                    <span aria-hidden="true">{"\u25c8"}</span> AI debug console
                   </button>
                 )}
                 {tabActions.map(({ icon, label, phoneLabel, run }) => (
@@ -5612,6 +5624,8 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen }) => {
         designerSession={designerSession}
         onOpenSettings={onOpenSettings}
         settingsOpen={settingsOpen}
+        onOpenDebugConsole={onOpenDebugConsole}
+        debugOpen={debugOpen}
         designerOperationRef={designerOperationRef}
         designerBaselineInputRef={designerBaselineInputRef}
         editorStatsFailed={editorStatsFailed}

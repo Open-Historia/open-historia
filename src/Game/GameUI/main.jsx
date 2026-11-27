@@ -354,7 +354,16 @@ const Main = ({
   const [isCheatsOpen, setIsCheatsOpen] = useState(false);
   const [shouldLoadCheats, setShouldLoadCheats] = useState(false);
   const [isDebugConsoleOpen, setIsDebugConsoleOpen] = useState(false);
-  const [shouldLoadDebugConsole, setShouldLoadDebugConsole] = useState(false);
+  const debugLauncher = useRef(null);
+  const openDebugConsole = () => {
+    debugLauncher.current = document.activeElement;
+    setIsSettingsOpen(false);
+    setIsDebugConsoleOpen(true);
+  };
+  const closeDebugConsole = () => {
+    setIsDebugConsoleOpen(false);
+    requestAnimationFrame(() => { if(debugLauncher.current?.isConnected)debugLauncher.current.focus({preventScroll:true}); });
+  };
   const [isInteractiveOpen, setIsInteractiveOpen] = useState(false);
   const [loreCampaignId, setLoreCampaignId] = useState("");
   const [isAdvisorOpen, setIsAdvisorOpen] = useState(false);
@@ -806,7 +815,7 @@ const Main = ({
   useBackToClose(isWarRoomOpen, () => setIsWarRoomOpen(false));
   useBackToClose(isForcesOpen, () => setIsForcesOpen(false));
   useBackToClose(isCheatsOpen, () => setIsCheatsOpen(false));
-  useBackToClose(isDebugConsoleOpen, () => setIsDebugConsoleOpen(false));
+  useBackToClose(isDebugConsoleOpen, closeDebugConsole);
   useBackToClose(isInteractiveOpen, () => setIsInteractiveOpen(false));
   useBackToClose(Boolean(loreCampaignId), () => setLoreCampaignId(""));
   useBackToClose(isSettingsOpen, () => {
@@ -871,7 +880,7 @@ const Main = ({
           setSettingsScope("app");
           setSettingsInitialSection("general");
           setIsSettingsOpen(true);
-        }} />
+        }} debugOpen={isDebugConsoleOpen} onOpenDebugConsole={openDebugConsole} />
         {/* The game's own controls, and with them everything they run (the
             date widget runs the game), are mounted when a game is opened and
             not before: at startup the menu above is all there is. */}
@@ -978,7 +987,7 @@ const Main = ({
       </Suspense>
       <Suspense fallback={null}>
         <Presence open={isDebugConsoleOpen}>
-          <LazyDebugConsole open={isDebugConsoleOpen} onClose={() => setIsDebugConsoleOpen(false)} />
+          <LazyDebugConsole open={isDebugConsoleOpen} onClose={closeDebugConsole} allowWorldExport={gameEntered&&!mainMenuOpen&&!hasNoGames} />
         </Presence>
       </Suspense>
       <Suspense fallback={null}>
@@ -1073,11 +1082,7 @@ const Main = ({
             setIsCheatsOpen(true);
             setIsSettingsOpen(false);
           }}
-          onOpenDebugConsole={() => {
-            setShouldLoadDebugConsole(true);
-            setIsDebugConsoleOpen(true);
-            setIsSettingsOpen(false);
-          }}
+          onOpenDebugConsole={openDebugConsole}
           topOffset={TOP_BAR_OFFSET}
           isFullscreenEnabled={isFullscreenEnabled}
           isGlobeEnabled={isGlobeEnabled}

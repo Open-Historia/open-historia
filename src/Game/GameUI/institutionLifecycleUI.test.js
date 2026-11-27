@@ -135,7 +135,7 @@ test("main-menu settings, gameplay-only idle diplomacy and terminal lifecycle cl
   const library = read("./libraryBar.jsx");
   const chat = read("./chat.jsx");
   assert.match(main, /<LibraryTopBar settingsOpen=\{isSettingsOpen\} onOpenSettings=/);
-  assert.match(library, /const LibraryTopBar = \(\{ onOpenSettings, settingsOpen \}\) =>/);
+  assert.match(library, /const LibraryTopBar = \(\{ onOpenSettings, settingsOpen, onOpenDebugConsole, debugOpen \}\) =>/);
   assert.match(library, /onClick=\{onOpenSettings\}/);
   assert.match(library, /<ButtonIcon kind="settings" size=\{MENU_RAIL_ICON\} \/>\s*<span>Settings<\/span>/);
   // Nor for a game the player has not opened since the page started (runtime/gameEntry.js).
