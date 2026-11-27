@@ -2,6 +2,7 @@
 import ColorPicker from "../../runtime/ColorPicker.jsx";
 import React, { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import ScenarioMusicPanel from "./ScenarioMusicPanel.jsx";
+import {DesignerAssets,DesignerMapAppearance} from "./DesignerScenarioPresentation.jsx";
 import ScenarioLanguagesPanel from "./ScenarioLanguagesPanel.jsx";
 import StartingConditionsWorkspace from "./StartingConditionsWorkspace.jsx";
 import PrehistoryPanel from "./PrehistoryPanel.jsx";
@@ -13,6 +14,7 @@ import InstitutionAuthoringPanel from "./InstitutionAuthoringPanel.jsx";
 import DiplomaticRelationsAuthoringPanel from "./DiplomaticRelationsAuthoringPanel.jsx";
 import { patchScenarioFeatureDraft } from "./scriptedEventAuthoring.js";
 import { normalizeFeatureSettings, normalizeScriptedEvents } from "../../runtime/gameFeatures.js";
+import { POLITICAL_WORLD_CAPABILITY,politicalWorldCapability } from "../../runtime/politicalWorldCapability.js";
 import { pendingStartingHistoryContext } from "./designerWorldContext.js";
 import { SCENARIO_LICENSE_URL } from "../../runtime/scenarioLicense.js";
 import { acceptFor } from "../../runtime/fileAccept.js";
@@ -47,7 +49,7 @@ const Field = ({ label, value, onChange, multiline = false, wide = false }) => (
   </label>
 );
 
-const ScenarioWorkspace = ({ form, change, coverUrl, onNavigate, statsCount, Icon, coverControls, sharing, communityCard }) => {
+const ScenarioWorkspace = ({ form, change, coverUrl, onNavigate, statsCount, Icon, coverControls }) => {
   const field = (key, label, options = {}) => <Field label={label} value={form[key]} onChange={value => change(key, value)} {...options} />;
   return <div className="oh-ad-overview">
     <section className="oh-ad-intro">
@@ -57,7 +59,6 @@ const ScenarioWorkspace = ({ form, change, coverUrl, onNavigate, statsCount, Ico
     </section>
     <div className="oh-ad-overview-grid">
       <div className="oh-ad-stack">
-        {communityCard}
         <section className="oh-ad-card">
           <header><div><h2>Scenario identity</h2><p>Presentation in the scenario library.</p></div><Icon kind="overview" size={21}/></header>
           <div className="oh-ad-fields">
@@ -75,7 +76,6 @@ const ScenarioWorkspace = ({ form, change, coverUrl, onNavigate, statsCount, Ico
             {field("heroSubtitle", uiString("Hero Subtitle"), { multiline: true, wide: true })}
           </div>
         </section>
-        {sharing}
       </div>
       <aside className="oh-ad-stack">
         <section className="oh-ad-card oh-ad-preview-card">
@@ -118,14 +118,14 @@ const ScriptedWorldWorkspace=({form,details,onChange,styles,busy,onPickerChange}
  </fieldset>;
 };
 
-export default function AdvancedScenarioDesigner({ form, change, coverUrl, statsValue, onStatsChange, statsFailed, busy, dirty, saveBlocked, error, onSave, onReturn, Icon,
-  details, onDetailsChange, savedForm, countryOptions, formColumns, fieldStyles, coverAccept, onCoverSelect, onCoverReset, onExportBundle, communityCard, onSuggestChanges, onDelete, onOpenMapEditor, operationRef, baselineInputRef }) {
+export default function AdvancedScenarioDesigner({ initialOverviewTab="general",form, change, coverUrl, statsValue, onStatsChange, statsFailed, busy, dirty, saveBlocked, error, onSave, onReturn, Icon,
+  details, onDetailsChange, savedForm, countryOptions, formColumns, fieldStyles, coverAccept, onCoverSelect, onCoverReset, onAssetSelect, onAssetReset, onExportBundle, communityCard, onSuggestChanges, onDelete, onOpenMapEditor, operationRef, baselineInputRef }) {
   const [pageKey, setPageKey] = useState("scenario");
   const [statsInitialMode,setStatsInitialMode]=useState("layout");
   const [contextFocus,setContextFocus]=useState(false);
   const [simulationTab,setSimulationTab]=useState("world");
   const [militaryTab,setMilitaryTab]=useState("forces");
-  const [overviewTab,setOverviewTab]=useState("general"),[worldTab,setWorldTab]=useState("start");
+  const [overviewTab,setOverviewTab]=useState(initialOverviewTab),[worldTab,setWorldTab]=useState("start");
   const [politicsTab,setPoliticsTab]=useState("politicalWorld"),[diplomacyTab,setDiplomacyTab]=useState("relations");
   const [politicsFocus,setPoliticsFocus]=useState(""),[generationVisited,setGenerationVisited]=useState(false);
   const [politicsDomain,setPoliticsDomain]=useState({busy:false,dirty:false});
@@ -172,8 +172,9 @@ export default function AdvancedScenarioDesigner({ form, change, coverUrl, stats
   },[approvedPoliticalNavigation,operationBusy,operationRef]);
   const navigate=key=>{if(key!==pageKey)attemptNavigation(()=>{setContextFocus(false);if(key==="stats")setStatsInitialMode("layout");setPageKey(key);});};
   const openStartingStatistics=()=>attemptNavigation(()=>{setStatsInitialMode("baselines");setPageKey("stats");});
-  const returnToEditor=()=>attemptNavigation(()=>{if(discardBaselineScratch())onReturn();});
+  const returnToEditor=()=>attemptNavigation(()=>{if(discardBaselineScratch())onReturn({discardedBaselineScratch:true});});
   const openMilitaryMap=intent=>attemptNavigation(()=>{if(discardBaselineScratch())latestMapOpen.current(intent);});
+  useBackToClose(hasBaselineScratch,()=>{returnToEditor();return false;});
   useBackToClose(Boolean((pageKey==="politics"&&["politicalWorld","institutions"].includes(politicsTab)||pageKey==="military"&&["forces","fronts","deployment"].includes(militaryTab))&&politicsDomain.dirty),()=>{returnToEditor();return false;});
   const [history,setHistory]=useState(initialDesignerHistory),[preferences,setPreferences]=useState(false),[redoMode,setRedoMode]=useState(readDesignerRedoPreference);
   const [styleClipboard,setStyleClipboard]=useState(null);
@@ -237,11 +238,13 @@ export default function AdvancedScenarioDesigner({ form, change, coverUrl, stats
   };
   const openDiplomacy=key=>attemptNavigation(()=>{setPoliticsFocus(key);setDiplomacyTab("relations");setPoliticsTab("diplomacy");});
   const page = WORKSPACES.find(item => item.key === pageKey) ?? WORKSPACES[0];
+  const worldCapability=politicalWorldCapability(details?.data?.world??{},{polityCount:Array.isArray(details?.data?.world?.ownerCodes)?details.data.world.ownerCodes.length:0});
+  const politicsStatus=worldCapability.status===POLITICAL_WORLD_CAPABILITY.ABSENT?"No world":worldCapability.status===POLITICAL_WORLD_CAPABILITY.SPARSE?"Partial":null;
   const statsSaveIssue = hasBaselineScratch ? "Review invalid baseline readings before saving." : statsFailed ? "" : statsDraftSaveIssue(statsValue)||startingStatBaselineIssue(form.startingStatBaselines,details?.data?.world??{},statsValue);
   const militarySaveDisabled=operationBusy||saveBlocked||Boolean(statsSaveIssue)||!dirty;
   const statsCount = statsFailed ? null : (statsValue?.sections ?? []).reduce((n, section) => n + (section.stats?.length ?? 0), 0);
   const contextFocused=(page.key==="world"&&worldTab==="context"||page.key==="prompts")&&contextFocus;
-  return <div className="oh-ad-shell" data-context-focus={contextFocused||undefined} role="dialog" aria-modal="true" aria-label={uiString("Advanced Scenario Designer")} onBlurCapture={()=>{typing.current=null;}} onKeyDown={e => {
+  return <div className="oh-ad-shell" data-context-focus={contextFocused||undefined} role="dialog" aria-modal="true" aria-label={uiString("Scenario Designer")} onBlurCapture={()=>{typing.current=null;}} onKeyDown={e => {
     // Portal managers own their own keyboard events, including Escape.
     if(e.defaultPrevented||!e.currentTarget.contains(e.target))return;
     if(e.key==="Escape"&&preferences){e.stopPropagation();setPreferences(false);return;}
@@ -253,8 +256,8 @@ export default function AdvancedScenarioDesigner({ form, change, coverUrl, stats
     if (shortcut === "escape") { e.preventDefault();e.stopPropagation(); returnToEditor(); }
   }}>
     <header className="oh-ad-top">
-      <button ref={focus} className="oh-ad-back" type="button" disabled={navigationDisabled} onClick={returnToEditor}><span aria-hidden="true">&#8592;</span> Scenario Editor</button>
-      <div className="oh-ad-brand"><span>{uiString("Advanced Scenario Designer")}{(page.key==="stats"||page.key==="politics"||page.key==="military")&&<><span className="oh-ad-brand-separator" aria-hidden="true"> / </span><span className="oh-ad-brand-workspace">{uiString(page.key==="politics"?"Politics":page.key==="military"?"Military":"National statistics")}</span></>}</span><small>{form.name}</small></div>
+      <button ref={focus} className="oh-ad-back" type="button" disabled={navigationDisabled} onClick={returnToEditor}><span aria-hidden="true">&#8592;</span> Scenarios</button>
+      <div className="oh-ad-brand"><span>{uiString("Scenario Designer")}{(page.key==="stats"||page.key==="politics"||page.key==="military")&&<><span className="oh-ad-brand-separator" aria-hidden="true"> / </span><span className="oh-ad-brand-workspace">{uiString(page.key==="politics"?"Politics":page.key==="military"?"Military":"National statistics")}</span></>}</span><small>{form.name}</small></div>
       <div className="oh-ad-top-actions"><span className="oh-ad-status" data-politics-dirty={politicsDomain.dirty||undefined} data-validation={Boolean(statsSaveIssue)||undefined} role={statsSaveIssue?"alert":undefined} tabIndex={statsSaveIssue?0:undefined} title={statsSaveIssue?uiString(statsSaveIssue):undefined}>{statsSaveIssue?uiString(statsSaveIssue):languageRunning ? uiString("Generating translations") : historyDomain.busy ? uiString("Working on starting history") : historyDomain.dirty ? uiString("Unsaved starting history") : politicsDomain.busy ? uiString("Saving...") : politicsDomain.dirty ? uiString("Unsaved changes") : (dirty||hasBaselineScratch) ? uiString("Unsaved changes") : uiString("No unsaved changes")}</span><button ref={saveButton} type="button" className="oh-ad-primary" disabled={operationBusy || saveBlocked || Boolean(statsSaveIssue) || !dirty} onClick={onSave}>{busy ? uiString("Saving...") : uiString("Save")}</button></div>
     </header>
     <div className="oh-ad-body">
@@ -262,15 +265,16 @@ export default function AdvancedScenarioDesigner({ form, change, coverUrl, stats
         {WORKSPACES.map((item,index) => <React.Fragment key={item.key}>
           {(index===0||WORKSPACES[index-1].group!==item.group)&&<div className="oh-ad-kicker">{uiString(item.group)}</div>}
           <button type="button" disabled={navigationDisabled} aria-current={page.key === item.key ? "page" : undefined} onClick={() => navigate(item.key)}>
-            <Icon kind={item.icon === "scenario" ? "overview" : item.icon} size={18}/><span>{uiString(item.label)}</span>
+            <Icon kind={item.icon === "scenario" ? "overview" : item.icon} size={18}/><span>{uiString(item.label)}</span>{item.key==="politics"&&politicsStatus&&<small className="oh-ad-nav-status">{uiString(politicsStatus)}</small>}
           </button>
         </React.Fragment>)}
         <button type="button" className="oh-ad-map-link" disabled={navigationDisabled} onClick={()=>attemptNavigation(()=>{if(discardBaselineScratch())latestMapOpen.current();})}><Icon kind="world" size={18}/>{uiString("Open Map Editor")}</button>
+        {onSuggestChanges&&<button type="button" className="oh-ad-map-link" disabled={operationBusy||saveBlocked||Boolean(statsSaveIssue)} onClick={()=>attemptNavigation(onSuggestChanges)}>{uiString("Suggest changes")}</button>}
         <button className="oh-ad-preferences-launch" type="button" aria-expanded={preferences} onClick={()=>setPreferences(v=>!v)}><span aria-hidden="true">&#9881;</span><span>Editor preferences</span></button>
       </nav>
       <div className="oh-ad-main-column">
-      {page.key==="scenario"&&<WorkspaceTabs tabs={[["general","General"],["music","Music"],["languages","Languages"]]} value={overviewTab} onChange={chooseOverview} disabled={operationBusy}/>}
-      {page.key==="world"&&<WorkspaceTabs tabs={[["start","Starting conditions"],["context","Historical context"],["history","Pre-history"],["scripted","Scripted events"]]} value={worldTab} onChange={chooseWorld} disabled={operationBusy}/>}
+      {page.key==="scenario"&&<WorkspaceTabs tabs={[["general","General"],["assets","Assets"],["music","Music"],["languages","Languages"],["sharing","Community & Sharing"]]} value={overviewTab} onChange={chooseOverview} disabled={operationBusy}/>}
+      {page.key==="world"&&<WorkspaceTabs tabs={[["start","Starting conditions"],["context","Historical context"],["history","Pre-history"],["scripted","Scripted events"],["appearance","Map appearance"]]} value={worldTab} onChange={chooseWorld} disabled={operationBusy}/>}
       {page.key==="politics"&&<WorkspaceTabs tabs={[["politicalWorld","Political World"],["institutions","Institutions"],["diplomacy","Diplomacy"],["generation","Generation"]]} value={politicsTab} onChange={choosePolitics} disabled={navigationDisabled}/>}
       {page.key==="military"&&<WorkspaceTabs tabs={[["forces","Forces"],["rules","Warfare rules"],["types","Unit types"],["fronts","Starting fronts"],["deployment","Deployment"],["generation","Generation"]]} value={militaryTab} onChange={chooseMilitary} disabled={navigationDisabled}/>}
       {page.key==="simulation"&&<WorkspaceTabs tabs={simulationGroups().map(group=>[group.id,group.title])} value={simulationTab} onChange={key=>attemptNavigation(()=>setSimulationTab(key))} disabled={operationBusy}/>}
@@ -285,7 +289,6 @@ export default function AdvancedScenarioDesigner({ form, change, coverUrl, stats
         {saveBlocked && <div role="alert" className="oh-ad-error">Review the existing prompt limits before saving.</div>}
         {page.key === "scenario" && <div className="oh-ad-overview">
           {overviewTab==="general" && <ScenarioWorkspace form={form} change={recordField} coverUrl={coverUrl} onNavigate={navigate} statsCount={statsCount} Icon={Icon}
-            communityCard={communityCard}
             coverControls={<div className="oh-ad-stack oh-ad-cover-actions">
               <p>{details?.assetStatus?.cover ? uiString("Stored in this scenario.") : uiString("Using default/base asset")}</p>
               <div className="oh-ad-action-row">
@@ -293,17 +296,16 @@ export default function AdvancedScenarioDesigner({ form, change, coverUrl, stats
                 <button className="oh-ad-back" type="button" disabled={operationBusy||!details?.assetStatus?.cover} onClick={onCoverReset}>{uiString("Reset")}</button>
                 <input type="file" hidden ref={coverInput} accept={acceptFor(coverAccept)} onChange={onCoverSelect}/>
               </div>
-            </div>}
-            sharing={<section className="oh-ad-card"><header><div><h2>Export &amp; sharing</h2><p>Share your scenario or keep a local backup.</p></div></header>
+            </div>}/>}
+          {overviewTab==="assets"&&<DesignerAssets details={details} coverUrl={coverUrl} busy={operationBusy} onSelect={onAssetSelect} onReset={onAssetReset}/>}
+          {overviewTab==="sharing"&&<div className="oh-presentation"><header className="oh-presentation-heading"><h1>Community &amp; Sharing</h1><p>Manage community links, contributions and scenario exports.</p></header><div className="oh-ad-overview-grid"><fieldset disabled={operationBusy||Boolean(statsSaveIssue)} className="oh-designer-community">{communityCard}</fieldset><aside className="oh-ad-stack"><section className="oh-ad-card"><header><div><h2>Export &amp; sharing</h2><p>Share your scenario or keep a local backup.</p></div></header>
               <p><a href={SCENARIO_LICENSE_URL} target="_blank" rel="noopener noreferrer">{uiString("A scenario you post or share in any way is released under CC BY 4.0.")}</a></p>
               <p>{dirty ? uiString("Exports use the saved scenario. Save your changes first to include them.") : uiString("Exports use the saved scenario. The current saved version is ready to export.")}</p>
               <div className="oh-ad-action-row">
                 <button type="button" className="oh-ad-back" disabled={operationBusy||dirty} onClick={()=>onExportBundle("zip")}>{uiString("Download .zip")}</button>
                 <button type="button" className="oh-ad-back" disabled={operationBusy||dirty} onClick={()=>onExportBundle("json")}>{uiString("Download JSON")}</button>
-                {onSuggestChanges&&details?.scenario?.hubOrigin&&<button type="button" className="oh-ad-back" disabled={operationBusy||dirty} onClick={onSuggestChanges}>{uiString("Suggest changes")}</button>}
               </div>
-              {details?.scenario?.canDelete&&<div className="oh-ad-danger-row"><button className="oh-ad-back oh-ad-danger" type="button" disabled={operationBusy} onClick={onDelete}>{uiString("Delete")}</button></div>}
-            </section>}/>}
+              </section>{details?.scenario?.canDelete&&<section className="oh-ad-card"><header><div><h2>Manage scenario</h2><p>Remove this scenario from the library.</p></div></header><button className="oh-ad-back oh-ad-danger" type="button" disabled={operationBusy} onClick={onDelete}>{uiString("Delete")}</button></section>}</aside></div></div>}
           {overviewTab==="music"&&<ScenarioMusicPanel music={form.music} onChange={next=>recordField("music",next)}/>}
         </div>}
         {languagesVisited&&<div className="oh-ad-overview" hidden={page.key!=="scenario"||overviewTab!=="languages"}>
@@ -318,6 +320,7 @@ export default function AdvancedScenarioDesigner({ form, change, coverUrl, stats
             {pendingHistoryContext.length>0?<div role="status" className="oh-ad-error">Save changes to starting conditions, historical context or simulation rules before editing starting history.</div>:null}
             {!pendingHistoryContext.length&&<PrehistoryPanel key={details?.scenario?.id} details={details} onDetailsChange={onDetailsChange} onDomainState={handleHistoryDomain} parentBusy={busy} designer/>}
           </>}
+          {worldTab==="appearance"&&<DesignerMapAppearance form={form} onChange={recordField} busy={operationBusy}/>}
           {worldTab==="scripted"&&<ScriptedWorldWorkspace form={form} details={details} onChange={next=>recordField("features",next)} styles={fieldStyles} busy={busy} onPickerChange={handleScriptedManager}/>}
         </div>}
         {page.key === "stats" && <AdvancedStatsWorkspace initialMode={statsInitialMode} value={statsValue} onChange={recordStats} failed={statsFailed} baselines={form.startingStatBaselines??{}} baselineWorld={details?.data?.world??{}} baselineScenarioId={details?.scenario?.id} baselineCountry={form.country} baselineScratch={baselineScratch} onBaselineScratchChange={setBaselineScratch} onBaselinesChange={next=>recordField("startingStatBaselines",next)} busy={busy} editorHistory={editorHistory} clipboardRef={clipboardRef} compositionForMode={compositionForMode} styleClipboard={styleClipboard} onCopyStyle={setStyleClipboard}/>}
@@ -336,7 +339,7 @@ export default function AdvancedScenarioDesigner({ form, change, coverUrl, stats
         </div>}
         {page.key==="military"&&militaryTab==="forces"&&<div className="oh-politics-host"><DesignerMilitaryForces key={details?.scenario?.id} details={details} form={form} onDetailsChange={onDetailsChange} parentBusy={busy} onDomainState={handlePoliticsDomain} navigationRef={politicalNavigation} onTab={chooseMilitary} onStatistics={openStartingStatistics} onMap={()=>attemptNavigation(()=>{if(discardBaselineScratch())latestMapOpen.current();})}/></div>}
         {page.key==="military"&&militaryTab==="rules"&&<DesignerWarfareRules key={details?.scenario?.id} value={form.warSettings??null} gameDate={form.gameDate} onChange={next=>recordField("warSettings",next)} countries={countryOptions} details={details} busy={operationBusy} dirty={dirty} saveDisabled={militarySaveDisabled} onSave={onSave}/>}
-        {page.key==="military"&&militaryTab==="types"&&<DesignerUnitTypes key={details?.scenario?.id} value={form.unitTypes??[]} onChange={next=>recordField("unitTypes",next)} world={details?.data?.world??{}} countries={countryOptions} details={details} busy={operationBusy} dirty={dirty} saveDisabled={militarySaveDisabled} onSave={onSave} onDeployment={()=>chooseMilitary("deployment")}/>}
+        {page.key==="military"&&militaryTab==="types"&&<DesignerUnitTypes key={details?.scenario?.id} value={form.unitTypes??[]} allowedUnitTypes={form.allowedUnitTypes} onAllowedUnitTypesChange={next=>recordField("allowedUnitTypes",next)} onChange={next=>recordField("unitTypes",next)} world={details?.data?.world??{}} countries={countryOptions} details={details} busy={operationBusy} dirty={dirty} saveDisabled={militarySaveDisabled} onSave={onSave} onDeployment={()=>chooseMilitary("deployment")}/>}
         {page.key==="military"&&militaryTab==="fronts"&&<DesignerStartingFronts key={details?.scenario?.id} details={details} onDetailsChange={onDetailsChange} parentBusy={busy} onDomainState={handlePoliticsDomain} navigationRef={politicalNavigation} onTab={chooseMilitary} onMap={()=>openMilitaryMap(null)} onDiplomacy={()=>attemptNavigation(()=>{setPoliticsTab("diplomacy");setDiplomacyTab("relations");setPageKey("politics");})}/>}
         {page.key==="military"&&militaryTab==="deployment"&&<DesignerDeployment key={details?.scenario?.id} details={details} form={form} onDetailsChange={onDetailsChange} parentBusy={busy} onDomainState={handlePoliticsDomain} navigationRef={politicalNavigation} onTab={chooseMilitary} onMap={openMilitaryMap}/>}
         {page.key==="military"&&militaryTab==="generation"&&<DesignerMilitaryGeneration key={details?.scenario?.id} details={details} definition={statsValue} blockedByUnsavedContext={dirty||hasBaselineScratch||statsFailed||Boolean(statsSaveIssue)} parentBusy={busy} onDetailsChange={onDetailsChange} onDomainState={handlePoliticsDomain} onStatistics={openStartingStatistics}/>}

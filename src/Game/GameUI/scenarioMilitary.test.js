@@ -113,10 +113,10 @@ test("a whole run: forty-five countries in three requests, each rated against al
   assert.equal(scenarioMilitaryRoster(scenario).filter(wantsMilitaryRating).length, 0, "every country rated, its people too");
 });
 
-test("the legacy Wars feature routes into the staged assessment studio",()=>{
+test("the scenario designer routes directly into the staged assessment studio",()=>{
  const bar=read("libraryBar.jsx"),panel=read("ScenarioMilitaryPanel.jsx"),designer=read("AdvancedScenarioDesigner.jsx");
- assert.match(bar,/<ScenarioMilitaryPanel onOpenAdvanced=\{onOpenAdvanced\}/);
- assert.match(panel,/onClick=\{onOpenAdvanced\}/);
+ assert.match(bar,/kind === "scenario"\) return <AdvancedScenarioDesigner/);
+ assert.doesNotMatch(bar,/<ScenarioMilitaryPanel/);
  assert.doesNotMatch(panel,/rateMilitaryBatch|saveScenario/);
  assert.match(designer,/militaryTab==="generation"&&<DesignerMilitaryGeneration/);
 });

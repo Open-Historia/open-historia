@@ -8,12 +8,11 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const read = (relative) => fs.readFileSync(path.resolve(here, relative), "utf8");
 
 test("scenario Politics editor exposes premade canonical institution and logo authoring", () => {
-  const library = read("./libraryBar.jsx");
+  const designer = read("./AdvancedScenarioDesigner.jsx");
   const panel = read("./InstitutionAuthoringPanel.jsx");
   const core = read("../../runtime/institutionAuthoring.js");
 
-  assert.match(library, /InstitutionAuthoringPanel/);
-  assert.match(library, /details=\{details\}/);
+  assert.match(designer, /politicsTab==="institutions"&&<InstitutionAuthoringPanel[^>]*details=\{details\}/);
   assert.match(panel, /Create institutions that already exist when the scenario begins/);
   assert.match(panel, /worldPatch:\s*\{\s*institutions:/);
   assert.match(panel, /Upload small logo/);

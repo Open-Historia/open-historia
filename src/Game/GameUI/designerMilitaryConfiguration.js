@@ -1,5 +1,5 @@
 /*! Shared scenario draft adapters for Military configuration. */
-import { findUnitType, normalizeUnitTypes, mayFieldUnitType, UNIT_TYPES_MOST, NAME_MOST } from "../../runtime/unitTypes.js";
+import { findUnitType, normalizeUnitTypes, mayFieldUnitType, UNIT_TYPES, UNIT_TYPES_MOST, NAME_MOST } from "../../runtime/unitTypes.js";
 import { newUnitType, withoutUnitType } from "./scenarioUnitTypes.js";
 import { normalizeWarOutcomes, WAR_OUTCOMES_MOST } from "../../runtime/warOutcomes.js";
 import { withWarOutcome } from "./scenarioWarSettings.js";
@@ -31,4 +31,15 @@ export function appendDesignerWarOutcome(value,winner,loser){
  if(!winner||!loser||winner.toLowerCase()===loser.toLowerCase()||existing.length>=WAR_OUTCOMES_MOST)return value;
  const next=withWarOutcome(value,winner,loser);
  return (next?.outcomes?.length??0)>existing.length?next:value;
+}
+
+// The native deployment filter treats an absent or empty whitelist as unrestricted.
+export function allowedDeployableClasses(value){
+ return Array.isArray(value)&&value.length?UNIT_TYPES.filter(kind=>value.includes(kind)):[...UNIT_TYPES];
+}
+export function toggleDeployableClass(value,kind){
+ if(!UNIT_TYPES.includes(kind))return value;
+ const allowed=allowedDeployableClasses(value);
+ if(allowed.includes(kind)&&allowed.length===1)return value;
+ return UNIT_TYPES.filter(t=>t===kind?!allowed.includes(t):allowed.includes(t));
 }

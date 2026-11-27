@@ -5,10 +5,10 @@ import test from "node:test";
 const read = (relative) => readFileSync(new URL(relative, import.meta.url), "utf8");
 
 test("Scenario Politics exposes a dedicated manual Political World authoring manager", () => {
-  const library = read("./libraryBar.jsx");
+  const designer = read("./AdvancedScenarioDesigner.jsx");
   const panel = read("./PoliticalWorldAuthoringPanel.jsx");
 
-  assert.match(library, /PoliticalWorldAuthoringPanel/);
+  assert.match(designer, /politicsTab==="politicalWorld"&&<PoliticalWorldAuthoringPanel/);
   assert.match(panel, />Manual Political World authoring</);
   assert.match(panel, />Manage Political World</);
   assert.match(panel, /role="dialog"/);

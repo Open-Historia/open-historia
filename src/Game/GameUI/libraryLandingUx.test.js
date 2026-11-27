@@ -140,7 +140,7 @@ test("a copy downloaded the old way asks for its Update in the open, and an edit
   assert.match(source, /useBackToClose\(Boolean\(replaceEditsTarget\), \(\) => setReplaceEditsTarget\(null\)\);/);
   // A drawer open on the scenario is loaded again, so its Save cannot write
   // the form it held over the hub's file.
-  assert.match(update, /await updateScenarioFromBundle\(scenario\.id, bundle\);\s+(?:\/\/[^\n]*\s+)*if \(editorScenarioIdRef\.current === scenario\.id\) await openScenarioEditor\(scenario\.id\);/);
+  assert.match(update, /await updateScenarioFromBundle\(scenario\.id, bundle\);[\s\S]*?if \(editorScenarioIdRef\.current === scenario\.id && !await openScenarioEditor\(scenario\.id,\{initialTab:"sharing"\}\)\) \{/);
 
   // Every link the game makes is stamped where the file is downloaded
   // (hubPosts.js downloadHubScenario), with the checked copy it came from:

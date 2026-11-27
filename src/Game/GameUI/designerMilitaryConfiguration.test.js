@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {unitTypeUsage,removeDesignerUnitType,duplicateDesignerUnitType,unitTypeExcludedPlacements,appendDesignerWarOutcome} from "./designerMilitaryConfiguration.js";
-import {normalizeUnitTypes} from "../../runtime/unitTypes.js";
+import {unitTypeUsage,removeDesignerUnitType,duplicateDesignerUnitType,unitTypeExcludedPlacements,appendDesignerWarOutcome,allowedDeployableClasses,toggleDeployableClass} from "./designerMilitaryConfiguration.js";
+import {normalizeUnitTypes,UNIT_TYPES} from "../../runtime/unitTypes.js";
 const types=normalizeUnitTypes([{id:"guards",name:"Guards",base:"infantry",attack:1.8,toughness:1.5,speed:.9,owners:["Latvia"]},{id:"ships",name:"Ships",base:"naval"}]);
 test("custom types referenced by id or name cannot be deleted in the designer",()=>{
  const world={units:[{id:"a",unitType:"guards",ownerCode:"Latvia"},{id:"b",unitType:"Guards",ownerCode:"Estonia"},{id:"c",type:"infantry"}]};
@@ -27,4 +27,15 @@ test("outcome authoring retains other warfare settings and rejects duplicate and
  assert.equal(next.technologyWeight,4.8);assert.equal(next.mechanics.air,false);
  assert.equal(appendDesignerWarOutcome(next,"latvia","Estonia"),next);
  assert.equal(appendDesignerWarOutcome(next,"Latvia","LATVIA"),next);
+});
+
+test("deployment whitelist reflects native empty-list semantics and never accidentally enables all classes",()=>{
+ assert.deepEqual(allowedDeployableClasses(undefined),UNIT_TYPES);
+ assert.deepEqual(allowedDeployableClasses([]),UNIT_TYPES);
+ assert.deepEqual(toggleDeployableClass([],UNIT_TYPES[0]),UNIT_TYPES.slice(1));
+ const single=[UNIT_TYPES[0]];
+ assert.equal(toggleDeployableClass(single,UNIT_TYPES[0]),single);
+ assert.equal(toggleDeployableClass(single,"invalid"),single);
+ assert.deepEqual(toggleDeployableClass(single,UNIT_TYPES[1]),UNIT_TYPES.slice(0,2));
+ assert.deepEqual(allowedDeployableClasses(["legacy-unknown"]),[]);
 });

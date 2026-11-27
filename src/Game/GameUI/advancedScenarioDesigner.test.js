@@ -11,11 +11,12 @@ const canvas = read("./AdvancedStatsCanvas.jsx");
 const grid = read("./StatsWidgetGrid.jsx");
 
 test("Advanced Designer opens only for scenario editing, using the existing draft and save door", () => {
-  assert.match(drawer, /kind === "scenario" && advancedOpen\) return <AdvancedScenarioDesigner/);
+  assert.match(drawer, /kind === "scenario"\) return <AdvancedScenarioDesigner/);
   assert.match(drawer, /form=\{formState\} change=\{onChange\} coverUrl=\{coverUrl\} statsValue=\{statsValue\}/);
   assert.match(drawer, /onStatsChange=\{onStatsChange\} statsFailed=\{editorStatsFailed\}/);
-  assert.match(drawer, /onSave=\{onSave\} onReturn=\{onReturnFromAdvanced\}/);
-  assert.match(drawer, /onReturnFromAdvanced=\{\(\) => \{ if \(!designerOperationRef.current\) setAdvancedDesignerOpen\(false\); \}\}/);
+  assert.match(drawer, /onSave=\{onSave\} onReturn=\{onClose\}/);
+  assert.doesNotMatch(drawer,/advancedDesignerOpen|onReturnFromAdvanced/);
+  assert.match(drawer,/const closeEditor = /);
   assert.match(drawer, /formDiffers\(editorStats, editorStatsSavedRef.current\)/);
   assert.doesNotMatch(designer, /saveScenario\(|uploadScenarioAsset\(|writeJson\(|localStorage/);
   assert.match(designer, /onChange=\{value => change\(key, value\)\}/);
@@ -44,7 +45,8 @@ test("full-screen workspace uses theme chrome and responsive layout", () => {
   assert.match(css, /@media\(max-width:650px\)/);
   assert.match(designer, /aria-modal="true"/);
   assert.match(designer, /shortcut === "escape".*returnToEditor\(\)/);
-  assert.match(drawer, /if \(advancedDesignerOpen\) \{ if \(isBusy \|\| designerOperationRef.current \|\| designerBaselineInputRef.current\) return false; setAdvancedDesignerOpen\(false\); return false; \}/);
+  assert.match(drawer,/designerBaselineInputRef.current/);
+  assert.match(drawer,/return closeEditor\(\)/);
 });
 
 test("Advanced Stats uses live drag previews, a single commit door and editable themed properties", () => {
@@ -81,7 +83,7 @@ test("authored widget canvas and National view use the same geometry and reading
  assert.match(card,/layoutWidget && widget\) return <StatsWidgetReading/);
  assert.match(grid,/gridStyle|statsWidgetGridStyle/);
  assert.match(basic,/layout: structuredClone\(definition.layout\)/);
- assert.match(drawer,/statsValue\?\.layout\|\|statsValue\?\.sections\?\.some\(s=>s\.stats\.some\(row=>row\.kind==="composition"\)\)/);
+ assert.doesNotMatch(drawer,/<StatsSheetEditor/);
  assert.match(drawer,/adoptSavedStats\(definition\)/);
  assert.match(statsCss,/\.oh-ad-main\[data-stats-workspace\]/);
 });
@@ -119,7 +121,8 @@ test("Overview reuses existing asset, bundle, community, music and language auth
   assert.match(designer,/disabled=\{operationBusy\|\|dirty\} onClick=\{\(\)=>onExportBundle/);
   assert.match(designer,/<ScenarioMusicPanel music=\{form.music\}/);
   assert.match(designer,/<ScenarioLanguagesPanel key=\{details\?\.scenario\?\.id\}/);
-  assert.match(designer,/communityCard=\{communityCard\}/);
+  assert.match(designer,/\{communityCard\}/);
+  assert.match(drawer,/<ScenarioCommunityCard/);
   assert.match(designer,/onClick=\{\(\)=>attemptNavigation\(\(\)=>\{if\(discardBaselineScratch\(\)\)latestMapOpen\.current\(\);\}\)\}/);
   assert.match(drawer,/designerBaselineInputRef.current/);
 });
@@ -169,4 +172,17 @@ test("Overview, World and Statistics use a single Designer mode bar",()=>{
   assert.match(read("./DesignerRulesAIWorkspace.jsx"),/<DesignerDocumentEditor[^>]*text=\{current\}/);
   assert.match(designer,/page.key==="simulation"&&<WorkspaceTabs tabs=\{simulationGroups\(\)/);
   assert.match(designer,/e.key==="Escape"&&contextFocused/);
+});
+
+test("parity controls share the native scenario persistence paths",()=>{
+ const presentation=read("./DesignerScenarioPresentation.jsx");
+ for(const key of ["cover","cities","countries","regions","colors"])assert.ok(presentation.includes('"'+key+'"'),key);
+ for(const key of ["labelFont","labelTextColor","labelHaloColor"])assert.ok(presentation.includes(key),key);
+ assert.match(designer,/onAllowedUnitTypesChange=\{next=>recordField\("allowedUnitTypes",next\)\}/);
+ assert.match(drawer,/onAssetSelect=\{onFileSelect\}/);
+ assert.match(drawer,/onAssetReset=\{onClearAsset\}/);
+ assert.match(drawer,/return await handleSave\(\) === true/);
+ assert.match(drawer,/formDiffers\(editorStats, editorStatsSavedRef.current\)/);
+ assert.match(drawer,/openScenarioEditor\(id,\{initialTab:"sharing"\}\)/);
+ assert.doesNotMatch(drawer,/<ScenarioUnitTypes|<ScenarioWarSettings|<ScenarioFrontsPanel/);
 });

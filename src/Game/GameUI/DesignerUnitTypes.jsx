@@ -4,7 +4,7 @@ import {uiString} from "../../runtime/translator.js";
 import {UNIT_TYPES,UNIT_TYPES_MOST,FIGURE_LEAST,FIGURE_MOST,SPEED_MOST,NAME_MOST,NOTE_MOST,OWNERS_MOST,ICON_MOST,ORDINARY,unitTypeIcon} from "../../runtime/unitTypes.js";
 import {BASE_LABELS,BASE_GLYPHS} from "./ScenarioUnitTypes.jsx";
 import {newUnitType,withUnitType,withUnitTypeOwner,withoutUnitTypeOwner} from "./scenarioUnitTypes.js";
-import {unitTypeUsage,unitTypeExcludedPlacements,removeDesignerUnitType,duplicateDesignerUnitType} from "./designerMilitaryConfiguration.js";
+import {unitTypeUsage,unitTypeExcludedPlacements,removeDesignerUnitType,duplicateDesignerUnitType,allowedDeployableClasses,toggleDeployableClass} from "./designerMilitaryConfiguration.js";
 import {CountryPicker,NumericControl,ConfigurationSave} from "./DesignerMilitaryControls.jsx";
 import {PoliticsFlag,useDesignerScenarioFlags} from "./DesignerPoliticsPrimitives.jsx";
 import "./designerMilitaryConfiguration.css";
@@ -69,10 +69,13 @@ function Availability({type,types,onChange,countries,flags,busy,excluded}){
  {excluded.length>0&&<p className="oh-war-warning">Some existing starting units belong to countries outside this list. Changing availability does not remove those units.</p>}
  </UnitCard>;
 }
-export default function DesignerUnitTypes({value,onChange,world,countries=[],details,busy,dirty,saveDisabled,onSave,onDeployment}){
+export default function DesignerUnitTypes({value,onChange,allowedUnitTypes,onAllowedUnitTypesChange,world,countries=[],details,busy,dirty,saveDisabled,onSave,onDeployment}){
  const flags=useDesignerScenarioFlags(details,true);
  const types=Array.isArray(value)?value:empty;
+ const allowed=allowedDeployableClasses(allowedUnitTypes);
+ const toggleClass=kind=>{const next=toggleDeployableClass(allowedUnitTypes,kind);if(next!==allowedUnitTypes)onAllowedUnitTypesChange?.(next);};
  const [selected,setSelected]=useState(()=>types[0]?.id??"base:infantry"),[query,setQuery]=useState("");
+ const permissions=selected==="permissions";
  const custom=types.find(type=>type.id===selected),base=selected.startsWith("base:")&&UNIT_TYPES.includes(selected.slice(5))?selected.slice(5):"infantry";
  const type=custom??{name:BASE_LABELS[base],base,...ORDINARY,icon:"",note:"",owners:[]};
  // A standard class has no custom identity. Resolve the nullable ID before
@@ -107,17 +110,20 @@ export default function DesignerUnitTypes({value,onChange,world,countries=[],det
    <button className="oh-ad-primary oh-unit-create" type="button" disabled={busy||full} onClick={()=>create()}>+ Create unit type</button>
    <input type="search" aria-label="Search unit types" placeholder={uiString("Search...")} value={query} onChange={e=>setQuery(e.target.value)}/>
    <div className="oh-politics-roster-scroll">
+    {onAllowedUnitTypesChange&&<button type="button" className="oh-politics-roster-row" aria-pressed={permissions} disabled={busy} onClick={()=>setSelected("permissions")}><strong>Deployable troop types</strong><small data-no-translate>{allowed.length} / {UNIT_TYPES.length}</small></button>}
     <h3 className="oh-unit-directory-label">Custom unit types</h3>
     {filtered.map(t=><button type="button" key={t.id} className="oh-politics-roster-row" aria-pressed={customId===t.id} disabled={busy} onClick={()=>setSelected(t.id)}><UnitSymbol type={t}/><span><strong data-no-translate>{t.name}</strong><small>{BASE_LABELS[t.base]} · <span data-no-translate>×{fixed(t.attack??1)}</span></small></span><i aria-hidden="true">›</i></button>)}
     {!filtered.length&&<p className="oh-unit-empty">{types.length?"No results.":"No custom unit types yet."}</p>}
     <h3 className="oh-unit-directory-label">Standard unit classes</h3>
-    {UNIT_TYPES.map(kind=><button type="button" key={kind} className="oh-politics-roster-row" aria-pressed={standard&&base===kind} disabled={busy} onClick={()=>setSelected(baseKey(kind))}><UnitSymbol type={{base:kind}}/><strong>{BASE_LABELS[kind]}</strong><small>Base</small></button>)}
+    {UNIT_TYPES.map(kind=><button type="button" key={kind} className="oh-politics-roster-row" aria-pressed={!permissions&&standard&&base===kind} disabled={busy} onClick={()=>setSelected(baseKey(kind))}><UnitSymbol type={{base:kind}}/><strong>{BASE_LABELS[kind]}</strong><small>Base</small></button>)}
    </div>
-   <small className="oh-unit-directory-note">Custom types inherit base behaviour. Standard classes remain available.</small>
+   <small className="oh-unit-directory-note">Custom types inherit their base class behaviour.</small>
   </aside>
   <div className="oh-politics-main oh-unit-main">
+   {permissions?<><section className="oh-military-profile-head"><div><small>Scenario-wide availability</small><h1>Deployable troop types</h1></div></section><UnitCard title="Deployable troop types" description="Restrict the native unit categories players can deploy in this scenario. Custom types inherit these categories."><div className="oh-unit-classes" role="group" aria-label="Deployable troop types">{UNIT_TYPES.map(kind=><button type="button" key={kind} aria-pressed={allowed.includes(kind)} disabled={busy||(allowed.length===1&&allowed.includes(kind))} onClick={()=>toggleClass(kind)}><UnitSymbol type={{base:kind}}/><strong>{BASE_LABELS[kind]}</strong><small>{allowed.includes(kind)?"Allowed":"Restricted"}</small></button>)}</div><p>At least one category must remain allowed. Existing starting units are not removed.</p><button type="button" disabled={busy||allowed.length===UNIT_TYPES.length} onClick={()=>onAllowedUnitTypesChange([...UNIT_TYPES])}>Allow all unit classes</button></UnitCard></>:<>
    <section className="oh-military-profile-head"><UnitSymbol type={type} large/><div><small>{standard?"Standard unit class":"Custom unit type"}</small><h1 data-no-translate={!standard||undefined}>{type.name}</h1><p><span>{BASE_LABELS[type.base]}</span> <span aria-hidden="true">·</span> <span>{standard?"Read-only base class":type.owners?.length?"Restricted availability":"Any country"}</span></p></div>
    {standard?<button type="button" className="oh-ad-primary" disabled={busy||full} onClick={()=>create(type.base)}>Create custom type</button>:<button type="button" disabled={busy||full} onClick={duplicate}>Duplicate type</button>}</section>
+
    {standard?<UnitCard title="Base unit class"><p>This is a native unit class. Create a custom type to change its name, symbol, multipliers or availability. Standard classes cannot be edited.</p></UnitCard>:<UnitCard title="Identity and base class">
     <div className="oh-unit-identity-fields"><UnitName key={type.id} value={type.name} onChange={name=>change({name})} disabled={busy}/><SymbolPicker key={type.id} type={type} onChange={icon=>change({icon})} busy={busy}/></div>
     <strong className="oh-war-label">Base unit class</strong><div className="oh-unit-classes" role="group" aria-label="Base unit class">{UNIT_TYPES.map(kind=><button type="button" key={kind} aria-pressed={type.base===kind} disabled={busy||usage.length>0} onClick={()=>change({base:kind})}><UnitSymbol type={{base:kind}}/><strong>{BASE_LABELS[kind]}</strong></button>)}</div>
@@ -125,16 +131,19 @@ export default function DesignerUnitTypes({value,onChange,world,countries=[],det
    </UnitCard>}
    <Performance key={type.id??base} type={type} change={change} busy={busy} standard={standard}/>
    {!standard&&<><Availability key={type.id} {...{type,types,onChange,countries,flags,busy,excluded}}/><UnitCard title="Unit description"><label className="oh-unit-label"><textarea aria-label="Unit description" maxLength={NOTE_MOST} rows={3} value={type.note??""} disabled={busy} onChange={e=>change({note:e.target.value})}/><small className="oh-unit-note-count" data-no-translate>{(type.note??"").length} / {NOTE_MOST}</small></label></UnitCard></>}
+   </>}
   </div>
   <aside className="oh-politics-inspector"><header className="oh-politics-pane-header"><strong>Unit inspector</strong></header>
    <div className="oh-politics-inspector-scroll">
+    {permissions?<UnitCard title="Availability"><strong data-no-translate>{allowed.length} / {UNIT_TYPES.length}</strong><p>Allowed native categories. Custom unit types may also have country restrictions.</p><p>Air and naval deployment also depends on the enabled military systems.</p></UnitCard>:<>
     <section className="oh-unit-preview oh-military-card"><small>Map counter preview</small><div className="oh-unit-counter"><UnitSymbol type={type} large/></div><strong data-no-translate={!standard||undefined}>{type.name}</strong><small>Example appearance</small></section>
     <UnitCard title="Effective modifiers"><dl className="oh-unit-facts">{[["Attack","×"+fixed(type.attack??1)],["Toughness","×"+fixed(type.toughness??1)],["Movement speed","×"+fixed(type.speed??1)],["Relative loss multiplier",pct(100/(type.toughness??1))]].map(([name,n])=><div key={name}><dt>{name}</dt><dd data-no-translate>{n}</dd></div>)}</dl></UnitCard>
-    <UnitCard title="Availability"><strong>{standard||!type.owners?.length?"Any country":uiString("{{count}} countries",{count:type.owners.length})}</strong><p>{standard?"Standard class":type.owners?.length?"Restricted to selected owners":"Available to all countries."}</p></UnitCard>
+    <UnitCard title="Availability"><p>{allowed.includes(type.base)?"Base class allowed":"Base class restricted"}</p><strong>{standard||!type.owners?.length?"Any country":uiString("{{count}} countries",{count:type.owners.length})}</strong><p>{standard?"Standard class":type.owners?.length?"Restricted to selected owners":"Available to all countries."}</p></UnitCard>
     <UnitCard title="Inherited behaviour"><strong>{BASE_LABELS[type.base]}</strong><p>Uses the normal mechanics of its base class. Only the three performance multipliers modify combat and movement.</p></UnitCard>
     {!standard&&<UnitCard title="Starting deployment"><strong data-no-translate>{usage.length}</strong><p>Starting units referencing this type.</p><button type="button" disabled={busy} onClick={onDeployment}>Deployment →</button></UnitCard>}
+    </>}
    </div>
-   {!standard&&<div className="oh-politics-save"><button type="button" className="oh-unit-delete" disabled={busy||usage.length>0} onClick={remove}>Delete unit type</button>{usage.length>0&&<small className="oh-war-muted">Referenced by starting units.</small>}</div>}
+   {!permissions&&!standard&&<div className="oh-politics-save"><button type="button" className="oh-unit-delete" disabled={busy||usage.length>0} onClick={remove}>Delete unit type</button>{usage.length>0&&<small className="oh-war-muted">Referenced by starting units.</small>}</div>}
   </aside>
  </div>
  <ConfigurationSave {...{dirty,saveDisabled,onSave,busy}}/>
