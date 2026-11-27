@@ -16,6 +16,7 @@ import {
   serializePromptPack,
 } from "../AI/gameplayPrompts.js";
 import { guidanceSegmentsFor, promptCharCount } from "../AI/promptGuidance.js";
+import { promptPackFromImport, patchPromptGuidance } from "../AI/promptAuthoring.js";
 import { promptTranslationsVersion, subscribePromptTranslations } from "../../runtime/promptTranslations.js";
 import { toCountryName } from "../../runtime/ownerNames.js";
 import { treasuryIntakeReviewFor } from "../../../server/treasuryIntakeReview.js";
@@ -703,24 +704,7 @@ export const BYPASS_LIMIT_WARNING = "This scenario's prompts are longer than the
 // the current defaults when the pack loads, so importing an older pack cannot
 // freeze stale schemas or runtime contracts into a scenario. Accept a raw prompt
 // pack, a small { prompts } wrapper, or a full scenario bundle's data.prompts.
-const promptPackFromImport = (value) => {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("Prompt import must be a JSON object.");
-  }
 
-  const candidate =
-    value.data?.prompts && typeof value.data.prompts === "object" && !Array.isArray(value.data.prompts)
-      ? value.data.prompts
-      : value.prompts && typeof value.prompts === "object" && !Array.isArray(value.prompts)
-        ? value.prompts
-        : value;
-
-  if (!("promptModel" in candidate) && !("guidance" in candidate)) {
-    throw new Error("That file does not contain an Open Historia prompt pack.");
-  }
-
-  return candidate;
-};
 
 // The Prompts tab. Each prompt is a fixed technical template with a few
 // passages of guidance inside it (promptGuidance.js); only those passages are
@@ -2069,7 +2053,6 @@ const EditorDrawer = ({
   advancedOpen,
   onOpenAdvanced,
   onReturnFromAdvanced,
-  onOpenLegacySection,
   designerOperationRef,
   designerBaselineInputRef,
   editorStatsFailed,
@@ -2118,7 +2101,7 @@ const EditorDrawer = ({
     coverAccept={scenarioAssetAccept.cover} onCoverSelect={event => onFileSelect("cover", event)}
     onCoverReset={() => onClearAsset("cover")} onExportBundle={onExportBundle}
     communityCard={communityCard} onSuggestChanges={onSuggestChanges} onDelete={onDelete}
-    onOpenMapEditor={onOpenMapEditor} onOpenLegacySection={onOpenLegacySection}
+    onOpenMapEditor={onOpenMapEditor}
     operationRef={designerOperationRef} baselineInputRef={designerBaselineInputRef}
   />;
 
@@ -3794,20 +3777,7 @@ const LibraryTopBar = ({ onOpenSettings }) => {
   // edit (back to the default), or a null passage to reset the whole section.
   const handlePromptChange = (section, segmentId, value) => {
     setEditorState((current) => {
-      const guidance = current.prompts?.guidance ?? { advisor: {}, leader: {}, tasks: {} };
-      const bucket =
-        section.type === "root" ? guidance[section.key] ?? {} : guidance.tasks?.[section.key] ?? {};
-      let nextBucket = {};
-      if (segmentId !== null) {
-        nextBucket = { ...bucket };
-        if (value === null) delete nextBucket[segmentId];
-        else nextBucket[segmentId] = value;
-      }
-      const nextGuidance =
-        section.type === "root"
-          ? { ...guidance, [section.key]: nextBucket }
-          : { ...guidance, tasks: { ...(guidance.tasks ?? {}), [section.key]: nextBucket } };
-      return { ...current, prompts: { ...current.prompts, guidance: nextGuidance } };
+      return { ...current, prompts: patchPromptGuidance(current.prompts, section, segmentId, value) };
     });
   };
 
@@ -5892,11 +5862,6 @@ const LibraryTopBar = ({ onOpenSettings }) => {
         advancedOpen={advancedDesignerOpen}
         onOpenAdvanced={() => setAdvancedDesignerOpen(true)}
         onReturnFromAdvanced={() => { if (!designerOperationRef.current) setAdvancedDesignerOpen(false); }}
-        onOpenLegacySection={(section) => {
-          if (designerOperationRef.current || isBusy) return;
-          setEditorSection(section);
-          setAdvancedDesignerOpen(false);
-        }}
         designerOperationRef={designerOperationRef}
         designerBaselineInputRef={designerBaselineInputRef}
         editorStatsFailed={editorStatsFailed}

@@ -25,6 +25,7 @@ import DesignerStartingFronts from "./DesignerStartingFronts.jsx";
 import DesignerDeployment from "./DesignerDeployment.jsx";
 import DesignerMilitaryGeneration from "./DesignerMilitaryGeneration.jsx";
 import DesignerSimulationWorkspace from "./DesignerSimulationWorkspace.jsx";
+import DesignerRulesAIWorkspace from "./DesignerRulesAIWorkspace.jsx";
 import {startingStatBaselineIssue} from "../../runtime/scenarioStatBaselines.js";
 import { statsDraftSaveIssue, rememberCompositionModes, compositionModeDraft } from "./advancedStatsDraft.js";
 import { uiString } from "../../runtime/translator.js";
@@ -115,18 +116,9 @@ const ScriptedWorldWorkspace=({form,details,onChange,styles,busy,onPickerChange}
   <ScriptedEventsEditor inline value={events} world={details?.data?.world??{}} scenarioId={details?.scenario?.id??""} styles={{...styles,fieldLabelStyle:{display:"block",color:"var(--oh-grey-muted)",fontSize:".73rem",fontWeight:700,marginBottom:".35rem"}}} onChange={next=>patch({scriptedEvents:next})} onManagerOpenChange={onPickerChange} worldDirectionEnabled={effective.enabled} onWorldDirectionChange={enabled=>patch({enabled})}/>
  </fieldset>;
 };
-const PendingWorkspace = ({ page, Icon, onOpen, busy }) => <div className="oh-ad-overview">
-  <section className="oh-ad-intro"><div className="oh-ad-kicker">Workspace integration</div><h1>{uiString(page.label)}</h1></section>
-  <section className="oh-ad-placeholder">
-    <Icon kind={page.icon} size={42}/>
-    <h2>Not yet integrated</h2>
-    <p>The existing authoring tools remain available while this workspace is being completed.</p>
-    <button type="button" className="oh-ad-back" disabled={busy} onClick={() => onOpen(page.legacy)}>Open existing editor</button>
-  </section>
-</div>;
 
 export default function AdvancedScenarioDesigner({ form, change, coverUrl, statsValue, onStatsChange, statsFailed, busy, dirty, saveBlocked, error, onSave, onReturn, Icon,
-  details, onDetailsChange, savedForm, countryOptions, formColumns, fieldStyles, coverAccept, onCoverSelect, onCoverReset, onExportBundle, communityCard, onSuggestChanges, onDelete, onOpenMapEditor, onOpenLegacySection, operationRef, baselineInputRef }) {
+  details, onDetailsChange, savedForm, countryOptions, formColumns, fieldStyles, coverAccept, onCoverSelect, onCoverReset, onExportBundle, communityCard, onSuggestChanges, onDelete, onOpenMapEditor, operationRef, baselineInputRef }) {
   const [pageKey, setPageKey] = useState("scenario");
   const [statsInitialMode,setStatsInitialMode]=useState("layout");
   const [contextFocus,setContextFocus]=useState(false);
@@ -180,7 +172,6 @@ export default function AdvancedScenarioDesigner({ form, change, coverUrl, stats
   const openStartingStatistics=()=>attemptNavigation(()=>{setStatsInitialMode("baselines");setPageKey("stats");});
   const returnToEditor=()=>attemptNavigation(()=>{if(discardBaselineScratch())onReturn();});
   const openMilitaryMap=intent=>attemptNavigation(()=>{if(discardBaselineScratch())latestMapOpen.current(intent);});
-  const openLegacy=key=>attemptNavigation(()=>{if(discardBaselineScratch())onOpenLegacySection(key);});
   useBackToClose(Boolean((pageKey==="politics"&&["politicalWorld","institutions"].includes(politicsTab)||pageKey==="military"&&["forces","fronts","deployment"].includes(militaryTab))&&politicsDomain.dirty),()=>{returnToEditor();return false;});
   const [history,setHistory]=useState(initialDesignerHistory),[preferences,setPreferences]=useState(false),[redoMode,setRedoMode]=useState(readDesignerRedoPreference);
   const [styleClipboard,setStyleClipboard]=useState(null);
@@ -197,12 +188,12 @@ export default function AdvancedScenarioDesigner({ form, change, coverUrl, stats
   // accepted draft, not the form captured when a translation run began.
   const latestForm=useRef(form);
   useLayoutEffect(()=>{latestForm.current=form;},[form]);
-  const recordField=(key,next)=>{
+  const recordField=(key,next,{discrete=false}={})=>{
     if(busy)return;
     const before=latestForm.current[key];
     latestForm.current={...latestForm.current,[key]:next};
-    const coalesce=typeof next==="string"&&typing.current===key;
-    typing.current=typeof next==="string"?key:null;
+    const coalesce=!discrete&&typeof next==="string"&&typing.current===key;
+    typing.current=!discrete&&typeof next==="string"?key:null;
     setHistory(h=>recordDesignerEdit(h,{kind:"field",key,before,after:next},coalesce));
     change(key,next);
   };
@@ -270,7 +261,6 @@ export default function AdvancedScenarioDesigner({ form, change, coverUrl, stats
           {(index===0||WORKSPACES[index-1].group!==item.group)&&<div className="oh-ad-kicker">{uiString(item.group)}</div>}
           <button type="button" disabled={navigationDisabled} aria-current={page.key === item.key ? "page" : undefined} onClick={() => navigate(item.key)}>
             <Icon kind={item.icon === "scenario" ? "overview" : item.icon} size={18}/><span>{uiString(item.label)}</span>
-            {item.legacy && <span className="oh-ad-nav-dot" aria-label={uiString("Not yet integrated")}/>}
           </button>
         </React.Fragment>)}
         <button type="button" className="oh-ad-map-link" disabled={navigationDisabled} onClick={()=>attemptNavigation(()=>{if(discardBaselineScratch())latestMapOpen.current();})}><Icon kind="world" size={18}/>{uiString("Open Map Editor")}</button>
@@ -348,7 +338,7 @@ export default function AdvancedScenarioDesigner({ form, change, coverUrl, stats
         {page.key==="military"&&militaryTab==="deployment"&&<DesignerDeployment key={details?.scenario?.id} details={details} form={form} onDetailsChange={onDetailsChange} parentBusy={busy} onDomainState={handlePoliticsDomain} navigationRef={politicalNavigation} onTab={chooseMilitary} onMap={openMilitaryMap}/>}
         {page.key==="military"&&militaryTab==="generation"&&<DesignerMilitaryGeneration key={details?.scenario?.id} details={details} definition={statsValue} blockedByUnsavedContext={dirty||hasBaselineScratch||statsFailed||Boolean(statsSaveIssue)} parentBusy={busy} onDetailsChange={onDetailsChange} onDomainState={handlePoliticsDomain} onStatistics={openStartingStatistics}/>}
         {page.key==="simulation"&&<DesignerSimulationWorkspace form={form} onChange={recordField} busy={operationBusy} onWorld={()=>attemptNavigation(()=>{setContextFocus(false);setWorldTab("scripted");setPageKey("world");})} onWarfare={()=>attemptNavigation(()=>{setMilitaryTab("rules");setPageKey("military");})} onStatistics={()=>navigate("stats")} onPrompts={()=>navigate("prompts")} onStartingConditions={()=>attemptNavigation(()=>{setContextFocus(false);setWorldTab("start");setPageKey("world");})} onHistory={openPoliticsHistory}/>}
-        {page.legacy&&<PendingWorkspace page={page} Icon={Icon} onOpen={openLegacy} busy={operationBusy}/>}
+        {page.key==="prompts"&&<DesignerRulesAIWorkspace key={details?.scenario?.id} form={form} details={details} onChange={recordField} busy={operationBusy}/>}
 
       </main>
       </div>

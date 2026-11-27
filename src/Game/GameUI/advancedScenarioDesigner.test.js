@@ -21,7 +21,7 @@ test("Advanced Designer opens only for scenario editing, using the existing draf
   assert.match(designer, /onChange=\{value => change\(key, value\)\}/);
   assert.match(designer, /disabled=\{operationBusy \|\| saveBlocked \|\| Boolean\(statsSaveIssue\) \|\| !dirty\} onClick=\{onSave\}/);
 });
-test("Scenario identity is functional; Stats uses existing draft; unfinished workspaces are placeholders", () => {
+test("Scenario identity is functional; Stats uses existing draft; all primary workspaces are integrated", () => {
   for (const key of ["name", "eyebrow", "subtitle", "description", "heroTitle", "heroSubtitle"]) {
     assert.ok(designer.includes('field("' + key + '"'), key);
   }
@@ -31,7 +31,8 @@ test("Scenario identity is functional; Stats uses existing draft; unfinished wor
   assert.match(stats, /\[mode,setMode\]=useState\(initialMode\)/);
   assert.doesNotMatch(designer, /<StatsSheetEditor/);
   assert.match(stats, /if\(failed\)return <div className="oh-ad-card" role="alert"/);
-  assert.match(designer, /page.legacy&&<PendingWorkspace/);
+  assert.doesNotMatch(designer, /<PendingWorkspace/);
+  assert.match(designer, /<DesignerRulesAIWorkspace[^>]*onChange=\{recordField\}/);
   assert.doesNotMatch(designer, /Lorem ipsum/);
   assert.match(stats, /Illustrative values only/);
   assert.match(stats, /<AdvancedStatsCanvas sections=\{sections\} layout=\{value\?\.layout\}/);
