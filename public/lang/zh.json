@@ -19500,5 +19500,11 @@
   "Use configured fallbacks": "使用已配置的备用模型",
   "Benchmark run": "基准测试轮次",
   "Retrying": "正在重试",
-  "Last data": "最近数据"
+  "Last data": "最近数据",
+  "Political foundations": "政治基础",
+  "Political substance": "政治内容",
+  "Political behavior": "政治行为",
+  "Political actor": "政治主体",
+  "Select political actor": "选择政治主体",
+  "Benchmark fresh actor": "测试新政治主体生成"
 }

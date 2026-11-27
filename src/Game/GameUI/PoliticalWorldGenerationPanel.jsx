@@ -463,6 +463,7 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange,des
   const benchmarkModels = resolveTaskFallbackEntries("politicalWorldGeneration").entries.filter(entry=>entry.provider!==AGENT_PROVIDER&&entry.model);
   const [benchmarkModelId,setBenchmarkModelId]=useState(()=>{const route=resolveTaskFallbackEntries("politicalWorldGeneration");return benchmarkModels.find(entry=>entry.id===route.preferredEntryId)?.id||benchmarkModels[0]?.id||"";});
   const [benchmarkRun,setBenchmarkRun]=useState(1);
+  const [benchmarkTarget,setBenchmarkTarget]=useState("");
   const [livePhase,setLivePhase]=useState("preparing");
   const [actorReview, setActorReview] = useState(null);
   const [actorReviewProgress, setActorReviewProgress] = useState(null);
@@ -666,8 +667,8 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange,des
       assertFreshGenerationCanon(freshDetails);
       const tags = await downloadScenarioJsonAsset(details.scenario.id, "tags");
       const { preparePoliticalActorReview, runPoliticalActorReview } = await import("../AI/politicalWorldV2/actorReview.js");
-      const modelPin=targets.length>1&&benchmarkModelId?benchmarkModels.find(entry=>entry.id===benchmarkModelId):null;
-      if(targets.length>1&&benchmarkModelId&&!modelPin)throw new Error("Pinned benchmark model is no longer configured. Select a model for a new review.");
+      const modelPin=(fresh||targets.length>1)&&benchmarkModelId?benchmarkModels.find(entry=>entry.id===benchmarkModelId):null;
+      if((fresh||targets.length>1)&&benchmarkModelId&&!modelPin)throw new Error("Pinned benchmark model is no longer configured. Select a model for a new review.");
       const prepared = preparePoliticalActorReview({ details:freshDetails, targets, fresh, countryTags:tags, allowEntityExpansion:allowRosterExpansion, modelPin, benchmarkRun });
       if (prepared.inputs.scenarioDate !== scenarioDate) throw new Error("Scenario date changed. Reload before generating.");
       setActorReview(await runPoliticalActorReview({ prepared, maxModelCalls:actorReviewBudget, signal:controller.signal, onPhase:setLivePhase, onProgress:(checkpoint,persistence)=>setActorReviewProgress({calls:checkpoint.modelCalls, budget:checkpoint.totalModelCallCeiling, task:checkpoint.currentTask, durable:persistence?.durable, counts:checkpoint.quality?.counts, metrics:checkpoint.modelCallMetrics, attempts:checkpoint.attempts}) }));
@@ -1714,6 +1715,7 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange,des
         <p>Full-depth review only. The saved scenario and campaign are not changed by generation. Uses the configured AI provider and saved history authority.</p>
         <label>Maximum AI calls <input type="number" min="1" max="32" value={actorReviewBudget} disabled={busy||applying} onChange={event=>setActorReviewBudget(Math.max(1,Math.min(32,Math.trunc(Number(event.target.value)||1))))} style={{...selectStyle,width:"5rem"}}/></label>
         <div style={{display:"flex",gap:"0.6rem",flexWrap:"wrap",marginTop:"0.5rem"}}><label>Model <select style={selectStyle} disabled={busy||applying} value={benchmarkModelId} onChange={event=>setBenchmarkModelId(event.target.value)}><option value="">Use configured fallbacks</option>{benchmarkModels.map(entry=><option key={entry.id} value={entry.id} data-no-translate>{entry.label}</option>)}</select></label><label>Benchmark run <input type="number" min="1" max="9999" style={{...selectStyle,width:"5rem"}} value={benchmarkRun} disabled={busy||applying} onChange={event=>setBenchmarkRun(Math.max(1,Math.min(9999,Math.trunc(Number(event.target.value)||1))))}/></label></div>
+        <div style={{display:"flex",gap:"0.4rem",flexWrap:"wrap",marginTop:"0.5rem"}}><select aria-label={uiString("Political actor")} style={selectStyle} disabled={busy||applying} value={benchmarkTarget} onChange={event=>setBenchmarkTarget(event.target.value)}><option value="">Select political actor</option>{(inputs?.polities||[]).filter(row=>row.active!==false).map(row=><option key={row.polityKey} value={row.polityKey} data-no-translate>{row.polityKey}</option>)}</select><button type="button" style={buttonStyle} disabled={!benchmarkTarget||busy||applying||generationBlocked||!inputs?.polities?.some(row=>row.polityKey===benchmarkTarget)} onClick={()=>runActorReview([benchmarkTarget],true)}>Benchmark fresh actor</button></div>
         {MODERN_DAY_REVIEW_SAMPLE.every(key=>inputs?.polities?.some(row=>row.polityKey===key))&&<div style={{display:"flex",gap:"0.4rem",flexWrap:"wrap",marginTop:"0.5rem"}}>
           <button type="button" style={buttonStyle} disabled={busy||applying||generationBlocked} onClick={()=>runActorReview(MODERN_DAY_REVIEW_SAMPLE,true)}>Benchmark fresh 8 actors</button>
           <button type="button" style={buttonStyle} disabled={busy||applying||generationBlocked} onClick={()=>runActorReview(MODERN_DAY_REVIEW_SAMPLE)}>Benchmark enrich 8 actors</button>

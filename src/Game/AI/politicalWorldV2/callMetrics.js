@@ -8,6 +8,7 @@ export const normalizePoliticalWorldCallMetric = row => {
   const call = number(row?.call);
   if (!call) return null;
   const out = { call, type: text(row.type), outcome: ["error","empty"].includes(row.outcome) ? row.outcome : "answered" };
+  if(["foundations","substance","behavior"].includes(row.actorStage))out.actorStage=row.actorStage;
   for (const key of ["provider","model","outputLimitSource"]) if (text(row[key])) out[key] = text(row[key]);
   for (const key of METRIC_KEYS) if (number(row[key]) !== undefined) out[key] = number(row[key]);
   for (const key of ["stoppedAtOutputLimit","streamEndedUnmarked"]) if (typeof row[key] === "boolean") out[key] = row[key];

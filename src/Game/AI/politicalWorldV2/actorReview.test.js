@@ -15,10 +15,10 @@ test("detached Full enrichment uses actual V2 validation and retains authored fi
  const calls=[];
  const review=await runPoliticalActorReview({prepared,maxModelCalls:3,callModel:async(_system,_history,opts)=>{
    calls.push(opts.tool.name);
-   assert.equal(opts.tool.name,"submit_political_world_generation");
-   return {toolInput:{proposals:[{polityKey:"A",confidence:"high",sourceAsOf:"",referenceDates:[],actorPatchJson:JSON.stringify({parties:[{id:"gov",name:"Government Party",publicForeignPolicy:["Maintain existing treaty obligations"]}]})}]}};
+   assert.equal(opts.tool.name,"submit_political_actor_substance");
+   return {toolInput:{proposals:[{polityKey:"A",confidence:"high",sourceAsOf:"",referenceDates:[],actorPatch:{parties:[{id:"gov",publicForeignPolicy:["Maintain existing treaty obligations"]}]}}]}};
  }});
- assert.deepEqual(calls,["submit_political_world_generation"]);
+ assert.deepEqual(calls,["submit_political_actor_substance"]);
  assert.deepEqual(review.report.ready,["A"],JSON.stringify(review.report.actors[0].afterReview));
  assert.equal(review.checkpoint.quality.canonicalReady,false);
  assert.equal(review.checkpoint.stages.institutionDiscovery,"pending");
@@ -55,13 +55,13 @@ test("partial native-valid enrichment is staged, then only missing context is re
  const before=structuredClone(source);
  const prepared=preparePoliticalActorReview({details:source,targets:["A"]});
  let calls=0;
- const reply=patch=>({toolInput:{proposals:[{polityKey:"A",confidence:"high",sourceAsOf:"",referenceDates:[],actorPatchJson:JSON.stringify(patch)}]}});
- const first=await runPoliticalActorReview({prepared,maxModelCalls:1,callModel:async()=>{calls++;return reply({parties:[{id:"gov",name:"Government Party",publicDescription:"Constitutional reform party rooted in municipal government"}]});}});
+ const reply=patch=>({toolInput:{proposals:[{polityKey:"A",confidence:"high",sourceAsOf:"",referenceDates:[],actorPatch:patch}]}});
+ const first=await runPoliticalActorReview({prepared,maxModelCalls:1,callModel:async()=>{calls++;return reply({parties:[{id:"gov",publicDescription:"Constitutional reform party rooted in municipal government"}]});}});
  assert.equal(first.report.modelCalls,1);
  assert.deepEqual(first.report.ready,[]);
  assert.equal(first.report.actors[0].after.parties[0].publicDescription,"Constitutional reform party rooted in municipal government");
  assert.throws(()=>applyPoliticalActorReview({review:first,freshDetails:source,polityKey:"A"}),/single-profile enrichment/);
- const second=await runPoliticalActorReview({prepared,maxModelCalls:3,callModel:async()=>{calls++;return reply({parties:[{id:"gov",name:"Government Party",publicDescription:"Do not overwrite",publicPriorities:["Municipal fiscal reform"],publicForeignPolicy:["Maintain existing treaty obligations"]}]});}});
+ const second=await runPoliticalActorReview({prepared,maxModelCalls:3,callModel:async()=>{calls++;return reply({parties:[{id:"gov",publicPriorities:["Municipal fiscal reform"],publicForeignPolicy:["Maintain existing treaty obligations"]}]});}});
  assert.equal(calls,2);
  assert.deepEqual(second.report.ready,["A"],JSON.stringify(second.report.retryContext));
  assert.equal(second.report.actors[0].after.parties[0].publicDescription,"Constitutional reform party rooted in municipal government");
@@ -70,7 +70,7 @@ test("partial native-valid enrichment is staged, then only missing context is re
 test("structurally invalid proposal is never staged as partial",async()=>{
  const source=details(); source.scenario.id="review-invalid-g8"; delete source.data.world.politicalActors.byPolity.A.parties[0].publicDescription; delete source.data.world.politicalActors.byPolity.A.parties[0].politicalResponse;
  const prepared=preparePoliticalActorReview({details:source,targets:["A"]});
- const r=await runPoliticalActorReview({prepared,maxModelCalls:1,callModel:async()=>({toolInput:{proposals:[{polityKey:"A",confidence:"high",referenceDates:[],actorPatchJson:JSON.stringify({parties:[{id:"gov",publicDescription:"Valid prose",politicalResponse:{issues:{reform:{position:999}}}}]})}]}})});
+ const r=await runPoliticalActorReview({prepared,maxModelCalls:1,callModel:async()=>({toolInput:{proposals:[{polityKey:"A",confidence:"high",referenceDates:[],actorPatch:{parties:[{id:"gov",publicDescription:"Valid prose",politicalResponse:{issues:[{issue:"reform",position:999,sensitivity:60,strainResponse:10}]}}]}}]}})});
  assert.deepEqual(r.report.ready,[]);
  assert.equal(r.report.actors[0].after.parties[0].publicDescription,undefined);
 });
@@ -92,4 +92,61 @@ test("benchmark run and model identity isolate checkpoints, and the call receive
  assert.deepEqual(review.report.modelPin,first.modelPin);
  assert.equal(await loadPoliticalWorldV2Checkpoint(second.reviewId),null);
  assert.equal(await loadPoliticalWorldV2Checkpoint(other.reviewId),null);
+});
+
+test("G9 fresh actor completes all stages across a durable pause and entity-specific repairs",async()=>{
+ const source=details(); source.scenario.id="g9-fresh-stages";
+ Object.assign(source.data.world.politicalActors.byPolity.A.government,{legislature:"Assembly",legislatureSeats:100});
+ const before=structuredClone(source);
+ const prepared=preparePoliticalActorReview({details:source,targets:["A"],fresh:true});
+ const calls=[];
+ const reply=actorPatch=>({toolInput:{proposals:[{polityKey:"A",confidence:"high",sourceAsOf:"",referenceDates:[],actorPatch}]}});
+ const foundation={politicalSystem:{type:"parliamentary_republic",representation:"electoral",regimeCharacter:"democratic"},government:{form:"Parliamentary republic",legislature:"Assembly",legislatureSeats:100,rulingPartyIds:["gov"],headOfGovernment:{name:"Prime Minister A"}},parties:["gov","p2","p3","p4","p5"].map((id,i)=>({id,name:"Party "+id,ideology:"Distinct ideology "+id,seats:[40,25,15,10,10][i],supportEstimate:[35,27,15,13,8][i]})),powerBlocs:[{id:"labor",name:"Labor movement",ideology:"Labor rights",influenceEstimate:35}]};
+ const first=await runPoliticalActorReview({prepared,maxModelCalls:1,callModel:async(_s,_h,o)=>{calls.push(o.tool.name);return reply(foundation);}});
+ assert.deepEqual(calls,["submit_political_actor_foundations"]);
+ assert.deepEqual(first.report.ready,[]);
+ assert.equal(first.report.actors[0].after.parties.length,5,JSON.stringify(first.report.actorStageFeedback));
+ assert.equal(first.report.actors[0].after.government.legislatureSeats,100);
+ assert.equal(first.report.actorStageDiagnostics[0].rows[0].units[0].progress,true);
+ assert.equal(Object.keys(first.report.attempts).filter(k=>k.startsWith("political-actor-stage:")).length,0);
+ let omitted=false, invalid=false;
+ const next=await runPoliticalActorReview({prepared,maxModelCalls:16,callModel:async(_s,h,o)=>{
+   calls.push(o.tool.name);
+   const prompt=h[0].parts[0].text;
+   const targetsLine=prompt.split("\n").find(l=>l.startsWith("EXACT ENTITY TARGETS AND MISSING FIELDS: "));
+   const targets=targetsLine?JSON.parse(targetsLine.slice("EXACT ENTITY TARGETS AND MISSING FIELDS: ".length)):[];
+   const needs=prompt.split("\n").find(l=>l.startsWith("NEEDS: "))||"";
+   const patch={};
+   if(o.tool.name.endsWith("_substance")){
+     if(needs.includes("strategic_context"))Object.assign(patch,{government:{ideology:"Constitutional reform"},goals:["Build durable alliances"],fears:["External instability"],ambitions:["Develop domestic institutions"]});
+     if(needs.includes("domestic_context"))patch.domesticPressures=["Budget pressures"];
+     for(const [index,t] of targets.entries()){
+       if(!omitted&&index===0)continue;
+       const row={id:t.id};
+       for(const f of t.fields)row[f]=f==="publicDescription"?"A distinctive political constituency and program for "+t.id:f==="ideology"?"Reformist":["Policy of "+t.id+" on "+f];
+       (patch[t.collection]||=[]).push(row);
+     }
+     omitted=true;
+   }else if(o.tool.name.endsWith("_behavior")){
+     if(needs.includes("leadership_traits"))patch.traits={pragmatism:60};
+     if(needs.includes("perceptions"))patch.perceptions={entries:[{target:"B",threat:25}]};
+     for(const t of targets)(patch[t.collection]||=[]).push({id:t.id,politicalResponse:{issues:[{issue:"reform",position:invalid?25:999,sensitivity:60,strainResponse:10}]}});
+     invalid=true;
+   }else throw new Error("Unexpected tool "+o.tool.name);
+   return reply(patch);
+ }});
+ assert.deepEqual(next.report.ready,["A"],JSON.stringify({feedback:next.report.actorStageFeedback,needs:next.report.actors[0].afterReview.needs,calls,diagnostics:next.report.actorStageDiagnostics}));
+ assert.ok(calls.filter(n=>n.endsWith("_substance")).length>=2);
+ assert.ok(calls.filter(n=>n.endsWith("_behavior")).length>=2);
+ assert.ok(next.report.actorStageDiagnostics.some(d=>d.rows.some(r=>r.units.some(u=>u.attempts>0))));
+ assert.ok(next.report.actorStageDiagnostics.some(d=>d.stage==="behavior"&&d.rows.some(r=>r.errors.some(e=>e.includes("numeric")))));
+ const {rebasePoliticalWorldVerificationEntry}=await import("./verificationEntry.js");
+ const staged=next.checkpoint.stagedWorld.politicalActors.byPolity.A;
+ const rebased=rebasePoliticalWorldVerificationEntry(next.checkpoint.generationEntriesByPolity.A,staged,{baselineActor:null});
+ assert.equal(rebased.proposal.actorPatch.government.legislatureSeats,100);
+ assert.equal(rebased.proposal.actorPatch.parties.length,5);
+ assert.ok(rebased.proposal.actorPatch.parties.every(p=>p.publicDescription&&p.politicalResponse?.issues?.reform));
+ assert.equal(next.report.modelCalls,calls.length);
+ assert.deepEqual(source,before);
+ assert.throws(()=>applyPoliticalActorReview({review:next,freshDetails:source,polityKey:"A"}),/single-profile enrichment/);
 });

@@ -19500,5 +19500,11 @@
   "Use configured fallbacks": "Utiliser les alternatives configurées",
   "Benchmark run": "Exécution du test",
   "Retrying": "Nouvelle tentative",
-  "Last data": "Dernières données"
+  "Last data": "Dernières données",
+  "Political foundations": "Fondements politiques",
+  "Political substance": "Contenu politique",
+  "Political behavior": "Comportement politique",
+  "Political actor": "Acteur politique",
+  "Select political actor": "Sélectionner un acteur politique",
+  "Benchmark fresh actor": "Tester la génération d’un nouvel acteur"
 }

@@ -19504,5 +19504,11 @@
   "Use configured fallbacks": "Использовать настроенные резервные модели",
   "Benchmark run": "Запуск теста",
   "Retrying": "Повторная попытка",
-  "Last data": "Последние данные"
+  "Last data": "Последние данные",
+  "Political foundations": "Политические основы",
+  "Political substance": "Политическое содержание",
+  "Political behavior": "Политическое поведение",
+  "Political actor": "Политический актор",
+  "Select political actor": "Выбрать политического актора",
+  "Benchmark fresh actor": "Тест создания нового актора"
 }

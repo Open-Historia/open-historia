@@ -19500,5 +19500,11 @@
   "Use configured fallbacks": "ใช้โมเดลสำรองที่ตั้งค่าไว้",
   "Benchmark run": "รอบการทดสอบ",
   "Retrying": "กำลังลองใหม่",
-  "Last data": "ข้อมูลล่าสุด"
+  "Last data": "ข้อมูลล่าสุด",
+  "Political foundations": "รากฐานทางการเมือง",
+  "Political substance": "เนื้อหาทางการเมือง",
+  "Political behavior": "พฤติกรรมทางการเมือง",
+  "Political actor": "ผู้มีบทบาททางการเมือง",
+  "Select political actor": "เลือกผู้มีบทบาททางการเมือง",
+  "Benchmark fresh actor": "ทดสอบการสร้างผู้มีบทบาทใหม่"
 }

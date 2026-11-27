@@ -2,6 +2,7 @@
 
 import { callAI } from "../main.jsx";
 import { structuredAnswerKind } from "../transportDiagnostics.js";
+import { actorStageAttemptKey } from "./stagedActorWork.js";
 import { toolResponsePayload } from "../toolResponsePayload.js";
 import { generatePoliticalWorldProposals } from "../politicalWorldGenerator.js";
 import { generatePoliticalGoverningAlignmentRepair } from "../politicalGoverningAlignmentRepair.js";
@@ -253,6 +254,8 @@ export const createPoliticalWorldV2Executor = ({
     }
 
     if (job.type === "political-actor") {
+      const stagedWorkByPolity = job.payload?.actorStage && job.payload.actorStage!=="coverage" ? job.payload.actorWorkByPolity : null;
+      const stageFeedback = stagedWorkByPolity ? Object.fromEntries(job.targets.map(polity=>[polity,[...new Set((stagedWorkByPolity[polity]?.units||[]).flatMap(u=>array(checkpoint?.actorStageFeedback?.[actorStageAttemptKey(polity,stagedWorkByPolity[polity].stage,u.id)])))]])) : null;
       const generation = await generatePoliticalWorldProposals({
         scenarioDate,
         historyAuthority: inputs?.historyAuthority || null,
@@ -273,7 +276,9 @@ export const createPoliticalWorldV2Executor = ({
         requireRepresentationCoverage: true,
         reviewLegislativeCoverage: allowEntityExpansion === true,
         retainIncomplete: true,
-        retryErrorsByPolity: checkpoint?.retryContext?.politicalActor || {},
+        stagedWorkByPolity,
+        legislatureScopeByPolity: inputs?.actorLegislatureScopeByPolity || {},
+        retryErrorsByPolity: stageFeedback || checkpoint?.retryContext?.politicalActor || {},
         politicalSystemLocksByPolity: checkpoint?.retryContext?.politicalSystemLocks || {},
         callModel: trackedCallModel,
         signal,

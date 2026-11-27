@@ -19,6 +19,7 @@ import {
   setCheckpointQuality,
 } from "./checkpoint.js";
 import { runSimplePoliticalWorldV2 } from "./simpleRunner.js";
+import { STAGED_ACTOR_CONTRACT } from "./stagedActorContract.js";
 import { derivePoliticalWorldV2MembershipSurface, summarizePoliticalWorldV2Worklist } from "./simpleWorklist.js";
 import {
   clearPoliticalWorldV2Checkpoint,
@@ -298,6 +299,7 @@ const runPoliticalWorldV2 = async ({
       sourceRoundZeroContext: inputs?.roundZeroContext || null,
       maxModelCalls,
     });
+    checkpoint.actorGenerationContract = STAGED_ACTOR_CONTRACT;
     checkpoint.qualityMode = qualityMode;
     checkpoint.generationSelection = generationSelection;
     checkpoint.allowEntityExpansion = allowEntityExpansion === true;
@@ -604,6 +606,9 @@ export const buildPoliticalWorldV2Diagnostic = ({ checkpoint, scenario = {} } = 
   plan: clone(checkpoint?.plan || {}),
   worklist: {
     currentTask: clone(checkpoint?.currentTask || null),
+    actorGenerationContract:checkpoint?.actorGenerationContract||"legacy",
+    actorStageDiagnostics:clone(checkpoint?.actorStageDiagnostics||[]),
+    actorStageFeedback:clone(checkpoint?.actorStageFeedback||{}),
     attempts: clone(checkpoint?.attempts || {}),
     retryContext: clone(checkpoint?.retryContext || {}),
     membership: clone(checkpoint?.membership || {}),

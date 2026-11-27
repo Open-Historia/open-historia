@@ -19500,5 +19500,11 @@
   "Use configured fallbacks": "Dùng các mô hình dự phòng đã cấu hình",
   "Benchmark run": "Lần chạy kiểm thử",
   "Retrying": "Đang thử lại",
-  "Last data": "Dữ liệu cuối"
+  "Last data": "Dữ liệu cuối",
+  "Political foundations": "Nền tảng chính trị",
+  "Political substance": "Nội dung chính trị",
+  "Political behavior": "Hành vi chính trị",
+  "Political actor": "Chủ thể chính trị",
+  "Select political actor": "Chọn chủ thể chính trị",
+  "Benchmark fresh actor": "Kiểm thử tạo chủ thể mới"
 }

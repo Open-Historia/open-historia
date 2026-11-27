@@ -4,6 +4,8 @@ import { isFinitePowerScore } from "../../../runtime/powerStatus.js";
 import { isUnreachableError } from "../providerErrors.js";
 import { normalizePoliticalWorldV2Checkpoint, recordPoliticalWorldV2ModelCall, setCheckpointQuality } from "./checkpoint.js";
 import { normalizePoliticalWorldCallMetrics } from "./callMetrics.js";
+import { actorStageAttemptKey, updateStagedActorAttempts, failStagedActorAttempts } from "./stagedActorWork.js";
+import { STAGED_ACTOR_CONTRACT } from "./stagedActorContract.js";
 import { createPoliticalWorldV2Executor } from "./executor.js";
 import { reopenPoliticalWorldV2OfficeholderCollisions } from "./officeholderCollisions.js";
 import { evaluatePoliticalWorldV2Quality } from "./quality.js";
@@ -156,13 +158,34 @@ export const applySimpleAccounting = (checkpoint, task, result, stagedWorld, inp
     });
     const unresolved = taskTargets(task).filter((polity) => !accepted.includes(polity));
     recordCoverage(next, "political-actor", accepted);
-    invalidateDownstreamActorCoverage(next, accepted);
+    const stagedMutations = [...array(result?.generation?.proposals),...array(result?.generation?.partialProposals)].filter(entry=>array(entry?.validation?.appliedPaths).length&&!array(result?.stagingRejectedPolities).includes(entry.item?.polityKey)).map(entry=>entry.item?.polityKey);
+    invalidateDownstreamActorCoverage(next, task.payload?.actorStage ? uniqueClean([...accepted,...stagedMutations]) : accepted);
     clearAttempts(next, task.type, accepted);
     const feedback = retryBucket(next, "politicalActor");
     for (const polity of accepted) delete feedback[polity];
     for (const polity of unresolved) feedback[polity] = actorFailureErrors(result, polity);
     storePoliticalSystemLocks(next, result, accepted, unresolved);
-    bumpAttempts(next, task.type, unresolved);
+    if(task.payload?.actorStage&&task.payload.actorStage!=="coverage"){
+      const stagedKeys=new Set([...array(result?.generation?.proposals),...array(result?.generation?.partialProposals)].map(e=>e.item?.polityKey).filter(k=>!array(result?.stagingRejectedPolities).includes(k)));
+      next.actorStageFeedback ||= {};
+      const rows=[];
+      for(const polity of taskTargets(task)){
+        const work=task.payload.actorWorkByPolity[polity];
+        const rejected=!stagedKeys.has(polity)&&!accepted.includes(polity);
+        updateStagedActorAttempts(next,task,polity,{actor:next.stagedWorld?.politicalActors?.byPolity?.[polity],rejected,completed:accepted.includes(polity)});
+        const unitResults=work.units.map(unit=>{
+          const key=actorStageAttemptKey(polity,work.stage,unit.id);
+          const attempts=Number(next.attempts[key])||0;
+          if(attempts)next.actorStageFeedback[key]=actorFailureErrors(result,polity).map(e=>e.slice(0,1200));
+          else delete next.actorStageFeedback[key];
+          return {unit:unit.id,attempts,progress:attempts===0};
+        });
+        const errors=unitResults.some(u=>!u.progress)?actorFailureErrors(result,polity).map(e=>e.slice(0,1200)):[];
+        rows.push({polity,stage:work.stage,units:unitResults,errors,accepted:accepted.includes(polity),retained:stagedKeys.has(polity)});
+      }
+      const transport=array(result?.generation?.diagnostics).map(d=>({matchingToolCalls:d.matchingToolCalls,warnings:array(d.warnings).filter(e=>typeof e==="string").slice(0,8).map(e=>e.slice(0,1200))}));
+      next.actorStageDiagnostics=[...array(next.actorStageDiagnostics),{call:next.modelCalls,stage:task.payload.actorStage,rows,transport}].slice(-256);
+    }else bumpAttempts(next, task.type, unresolved);
   } else if (task.type === "governing-alignment") {
     const declaredAccepted = new Set(array(result?.acceptedPolities).map(clean).filter(Boolean));
     const declaredRejected = new Set(uniqueClean([...array(result?.unresolvedPolities), ...array(result?.stagingRejectedPolities)]));
@@ -242,7 +265,12 @@ export const applySimpleAccounting = (checkpoint, task, result, stagedWorld, inp
 
 const recordTaskFailure = (checkpoint, task, error) => {
   const message = clean(error?.message || error) || "Political World v2 task could not use the AI answer";
-  bumpAttempts(checkpoint, task.type, taskTargets(task));
+  if(task.payload?.actorStage&&task.payload.actorStage!=="coverage"){
+    failStagedActorAttempts(checkpoint,task);
+    checkpoint.actorStageFeedback ||= {};
+    const rows=taskTargets(task).map(polity=>({polity,stage:task.payload.actorStage,accepted:false,retained:false,errors:[message.slice(0,1200)],units:task.payload.actorWorkByPolity[polity].units.map(unit=>{const key=actorStageAttemptKey(polity,task.payload.actorStage,unit.id);checkpoint.actorStageFeedback[key]=[message.slice(0,1200)];return {unit:unit.id,attempts:checkpoint.attempts[key],progress:false};})}));
+    if(checkpoint.modelCalls>0)checkpoint.actorStageDiagnostics=[...array(checkpoint.actorStageDiagnostics),{call:checkpoint.modelCalls,stage:task.payload.actorStage,rows}].slice(-256);
+  }else bumpAttempts(checkpoint, task.type, taskTargets(task));
   checkpoint.warnings = uniqueClean([...array(checkpoint.warnings), `${task.type}: ${message}`]);
 };
 
@@ -262,6 +290,7 @@ export const runSimplePoliticalWorldV2 = async ({
 } = {}) => {
   let current = normalizePoliticalWorldV2Checkpoint(checkpoint);
   if (!current) throw new Error("Invalid Political World v2 checkpoint");
+  if(current.actorGenerationContract!==undefined&&current.actorGenerationContract!==STAGED_ACTOR_CONTRACT)throw new Error("Unsupported Political World actor generation contract");
   const budget = Math.max(0, Math.trunc(Number(maxModelCalls) || 0));
   const startCalls = Number(current.modelCalls) || 0;
   const sessionLimit = startCalls + budget;
@@ -386,10 +415,11 @@ export const runSimplePoliticalWorldV2 = async ({
       current = recordPoliticalWorldV2ModelCall(current, { type: task.type, stage: task.stage });
       taskModelCalls += 1;
       await persist();
+      if(!savedDurably){const error=new Error("Political World progress could not be saved before spending an AI call");error.code="POLITICAL_WORLD_V2_STORAGE";throw error;}
     };
 
     const recordCallMetrics = metrics => {
-      current.modelCallMetrics = normalizePoliticalWorldCallMetrics([...array(current.modelCallMetrics), { ...metrics, call: current.modelCalls, type: task.type, targets: taskTargets(task) }]);
+      current.modelCallMetrics = normalizePoliticalWorldCallMetrics([...array(current.modelCallMetrics), { ...metrics, call: current.modelCalls, type: task.type, actorStage:task.payload?.actorStage, targets: taskTargets(task) }]);
     };
     try {
       // applyJobResult writes staging rejections (stagingRejectedPolities,
@@ -411,6 +441,9 @@ export const runSimplePoliticalWorldV2 = async ({
         current.currentTask = null;
         await persist();
         return current;
+      }
+      if(error?.code==="POLITICAL_WORLD_V2_STORAGE"){
+        current.status="paused";current.pauseReason="storage-unavailable";current.lastError=error.message;current.currentTask=null;await persist();return current;
       }
       if (error?.code === "POLITICAL_WORLD_V2_BUDGET" || error?.code === "POLITICAL_WORLD_V2_TOTAL_BUDGET") {
         current.status = "paused";

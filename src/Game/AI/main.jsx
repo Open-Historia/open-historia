@@ -19,6 +19,7 @@ import {
 import { fallbackAvailability, formatResetTime, runWithFallback } from "./fallbackRunner.js";
 import { BACKGROUND_REQUEST, PLAYER_REQUEST, lookupRoundLimit, noRequestLimit, requestLedger, savingRequests, unlimitedRequests } from "./requestBudget.js";
 import { requestActivity } from "./requestActivity.js";
+import { isPoliticalActorTool, collectPoliticalActorToolCalls } from "./politicalWorldV2/stagedActorContract.js";
 import { agentClient } from "./agentConnection.js";
 import { onSimulationsIdle } from "./simulationStatus.js";
 import { hostingSharedGame } from "../../runtime/humanPolities.js";
@@ -459,6 +460,7 @@ function extractOpenAIReasoning(data) {
 }
 
 function extractOpenAIToolInput(data, tool) {
+    if (isPoliticalActorTool(tool)) return collectPoliticalActorToolCalls(data?.choices?.[0]?.message?.tool_calls,tool);
     const call = (data?.choices?.[0]?.message?.tool_calls ?? [])
     .find((entry) => entry?.function?.name === tool?.name);
     const args = call?.function?.arguments;
@@ -1773,7 +1775,10 @@ async function callOpenAIStyleChatCompletions({
 
         if (tool) {
             const toolInput = structuredMode === "tool" ? extractOpenAIToolInput(data, tool) : null;
-            if (toolInput) return { rawText: text, toolInput };
+            if (toolInput) {
+                if (isPoliticalActorTool(tool) && data?.closedEarly && toolInput._pwTransportErrors?.length && !toolInput.proposals?.length) throw connectionClosedError();
+                return { rawText: text, toolInput };
+            }
             failIfClosedEarly(data, (structuredMode === "tool" && extractOpenAIToolRaw(data, tool)) || text);
             // Not the answer but a question: the model called lookup functions.
             if (structuredMode === "tool" && lookupDeclarations.length) {

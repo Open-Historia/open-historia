@@ -18,6 +18,7 @@ import {
 } from "../../runtime/politicalWorldGeneration.js";
 import { canonicalPoliticalIssueKey, politicalIssuePrompt } from "../../runtime/politicalIssueRegistry.js";
 import { LEGISLATIVE_EXTRA_SEAT_FIELDS } from "../../runtime/politicalLegislature.js";
+import { normalizePoliticalActorEnvelope, stagedActorTool, validateStagedActorWire } from "./politicalWorldV2/stagedActorContract.js";
 import { generatedPathOwns } from "./politicalWorldV2/historicalCorrectionStaging.js";
 import { POLITICAL_TRAIT_KEYS, validatePoliticalTraitPatch } from "../../runtime/politicalTraitRegistry.js";
 import { compareGameDates, isCanonicalGameDate } from "../../runtime/gameDates.js";
@@ -1583,6 +1584,66 @@ export const buildPoliticalWorldGenerationPrompt = ({
   ].join("\n");
 
   return { systemPrompt, userMessage };
+};
+
+// Smaller stage-specific instructions; the canonical projector and native
+// validator remain the mutation authority for both generation contracts.
+export const buildStagedPoliticalWorldGenerationPrompt = ({
+  scenarioDate,historyAuthority,items,politicalActors,scenarioContext,contextByPolity,
+  previousErrors,allowEntityExpansionByPolity,politicalSystemLocks,stagedWorkByPolity,legislatureScopeByPolity={},
+}) => {
+  const stage=stagedWorkByPolity[items[0].polityKey].stage;
+  const rules={
+    foundations:[
+      "Identify the actual political system and representation on the start date before constructing its roster. Electoral representation can be democratic, hybrid or authoritarian. party_state is for genuine one-party/vanguard systems, not merely dominant-party electoral republics. Non-electoral factions use powerBlocs; include meaningful independent blocs even in electoral systems.",
+      "Formal headOfState and headOfGovernment are the real officeholders, not a de facto ruler who holds neither office. Use leader for the operative decision-maker when different. Government references must use exact stable party IDs; choose stable IDs for new entities, not translated names. Include native party names, ideological labels, founding dates, political positions and role where supported. Do not invent unsupported officeholders or dates.",
+      "Named meaningful electoral parties must explain at least "+POLITICAL_GENERATED_ELECTORAL_NAMED_COVERAGE_MIN+"% of estimated support; include all governing and coalition forces. Other is an unmodeled diffuse residual, not an invented party. Electoral supportEstimate is current support, not seats won. party_state uses influenceEstimate for parties. Each bloc's influenceEstimate is independent; do not pool blocs into 100%. Never invent polling for non-electoral representation.",
+      "For known legislatures, choose one specific body and use that same body's seat capacity and allocations. Preserve an established body/capacity exactly. Account for all known seated parties, including small ones. Never infer seats from support, invent vacancies or redistribute authored seats. Only write explicit seats=0, legislatureVacancies or legislatureIndependentSeats when established. A typed election schedule uses status, kind, and earliestDate/latestDate when scheduled; otherwise provide a reason, not a fabricated date.",
+      "Foundations are identity, roster and numeric facts only. Do not add public descriptions, strategic motives or behavioral profiles in this stage. For a numeric-only request, return only the existing IDs and requested estimates."
+    ],
+    substance:[
+      "Use only the exact existing entity IDs and requested fields. Do not create parties, change their identities, offices, seats, support, alliances or representation. Preserve all authored and previously staged values.",
+      "Write public descriptions that distinguish each entity's constituency, historical context and political objectives. Public priorities and foreign policy describe its own current positions, not generic national interests. Full depth: aim for several substantive sentences and distinct concrete policy directions where supported; Rich: meaningful descriptions and priorities; Standard: concise governing context. Do not pad, invent facts, or repeat the same text across factions.",
+      "For requested national strategic context, include the government's actual ideology and distinct goals, fears and ambitions. Domestic pressures must be material current concerns; approval/stability are optional supported estimates. Private/internal context is not public policy; do not expose or invent hidden agendas."
+    ],
+    behavior:[
+      "Use exact existing entity IDs and only requested fields. The politicalResponse issue rows require issue, position, sensitivity and strainResponse as numbers. Do not use shorthand numbers, keyed dictionaries or repeat an issue.",
+      "Use only relevant native issue axes or established scenario-specific axes. "+politicalIssuePrompt()+". Position follows pressure lean; on hardship axes positive means responding to the concern, not desiring hardship. Positive strainResponse means benefits politically from strain, negative means loses. Sensitivity is 0..100; position and strainResponse -100..100. Use sparse, differentiated profiles, not identical default values. Capacity-only metrics are insufficient.",
+      "Traits describe the operative political decision-maker and use only supported registered 0..100 dimensions: "+POLITICAL_TRAIT_KEYS.join(", ")+". Perceptions are subjective beliefs about relevant actors or pressures, not facts; use only known target identities and supported 0..100 dimensions. No fabricated future events."
+    ]
+  };
+  if(!rules[stage])throw new Error("Unknown staged political actor generation task");
+  const systemPrompt=[
+    "Construct one bounded part of the Political Actor starting state for a living-world simulator.",
+    historyAuthorityPromptBlock(historyAuthority,scenarioDate),
+    "Scenario-authored and derived canon outrank reference history. Preserve all existing canonical state; fill only requested missing fields. Omit unsupported optional facts. Never create extra polities, runtime-derived pressures/disposition, or future campaign outcomes.",
+    ...rules[stage],
+    "Return one proposal for each requested polity, with its exact polityKey and actual reference dates (empty if none). Use the supplied typed tool, with actorPatch as an OBJECT, never an encoded JSON string."
+  ].join("\n");
+  const userMessage=[
+    "SCENARIO CANON / BACKSTORY:",
+    scenarioContext?truncate(scenarioContext,9000):"(none supplied)",
+    ...items.map(item=>{
+      const key=item.polityKey,work=stagedWorkByPolity[key];
+      const existing=compactExistingActor(politicalActors?.byPolity?.[key]);
+      const chamber=legislatureScopeByPolity[key]||existing?.government;
+      const scope=chamber?.legislature&&Number.isInteger(chamber.legislatureSeats)?{legislature:chamber.legislature,legislatureSeats:chamber.legislatureSeats}:null;
+      const errors=previousErrors?.[key]||[];
+      const lock=stage==="foundations"?politicalSystemRetryInstruction(item,politicalSystemLocks):"";
+      return [
+        "POLITY: "+key,"DEPTH: "+item.depth,"NEEDS: "+item.needs.join(", "),
+        "REQUESTED TOP-LEVEL FIELDS: "+[...allowedTopLevelFields(item.needs)].sort().join(", ")+". Use the typed tool's fields and exact entity targets below.",
+        "ROSTER EXPANSION: "+(stage==="foundations"&&allowEntityExpansionByPolity?.[key]===true?"permitted for missing meaningful forces only":"closed"),
+        ...(work.entityTargets.length?["EXACT ENTITY TARGETS AND MISSING FIELDS: "+JSON.stringify(work.entityTargets)]:stage!=="foundations"?["No entity patches requested in this work unit."]:[]),
+        ...(scope&&stage==="foundations"?["ESTABLISHED LEGISLATIVE SCOPE: "+JSON.stringify(scope)]:[]),
+        ...(lock?[lock]:[]),
+        "EXISTING CANONICAL POLITICAL STATE: "+(existing?JSON.stringify(existing):"(none)"),
+        "LOCAL SCENARIO CONTEXT: "+(contextByPolity?.[key]?truncate(contextByPolity[key],3000):"(none supplied)"),
+        ...(errors.length?["PREVIOUS VALIDATION FEEDBACK: "+errors.slice(0,8).join("; ")]:[])
+      ].join("\n");
+    })
+  ].join("\n\n");
+  return {systemPrompt,userMessage};
 };
 
 const wrapRawProposal = (rawProposal, item, { scenarioDate, generatedAt }) => ({
@@ -3175,15 +3236,18 @@ const diagnosticRawProposal = (raw) => {
 };
 
 const validateBatchResponse = (payload, items, context) => {
-  const rawProposals = Array.isArray(payload?.proposals) ? payload.proposals : [];
+  const normalized = normalizePoliticalActorEnvelope(payload);
+  const rawProposals = normalized.proposals;
+  const envelopeErrors = [...normalized.errors, ...(Array.isArray(payload?._pwTransportErrors) ? payload._pwTransportErrors.filter(e=>typeof e==="string").slice(0,24) : [])];
   const requestedByKey = new Map(items.map((item) => [item.polityKey, item]));
   const seen = new Set();
   const valid = [];
   const partial = [];
   const errorsByPolity = {};
-  const warnings = [];
+  const warnings = [...envelopeErrors];
   const diagnostics = [];
   const counts = new Map();
+  const rejectedEnvelopeKeys=new Set([...(normalized.rejectedPolityKeys||[]),...(Array.isArray(payload?._pwRejectedPolityKeys)?payload._pwRejectedPolityKeys:[])].filter(k=>typeof k==="string").map(clean));
   for (const raw of rawProposals) {
     const polityKey = clean(raw?.polityKey);
     if (requestedByKey.has(polityKey)) counts.set(polityKey, (counts.get(polityKey) ?? 0) + 1);
@@ -3209,14 +3273,18 @@ const validateBatchResponse = (payload, items, context) => {
       errors: [],
       status: "failed",
     };
-    if ((counts.get(polityKey) ?? 0) > 1) {
+    if (rejectedEnvelopeKeys.has(polityKey)||(counts.get(polityKey) ?? 0) > 1) {
       seen.add(polityKey);
-      errorsByPolity[polityKey] = ["AI returned duplicate proposals for this polity"];
+      errorsByPolity[polityKey] = [rejectedEnvelopeKeys.has(polityKey)?"AI returned a conflicting or malformed proposal for this polity":"AI returned duplicate proposals for this polity"];
       diagnostic.errors = [...errorsByPolity[polityKey]];
       diagnostics.push(diagnostic);
       continue;
     }
     seen.add(polityKey);
+    if (context.stagedWorkByPolity) {
+      const wireErrors = raw.polityKey === item.polityKey ? validateStagedActorWire(raw,context.stagedWorkByPolity[polityKey],context.politicalActors?.byPolity?.[polityKey],context.legislatureScopeByPolity?.[polityKey],(context.allowEntityExpansionByPolity?.[polityKey]===true||fillSparseActorPlaceholdersForItem(item))) : ["Polity key must exactly match the requested canonical identity"];
+      if(wireErrors.length){errorsByPolity[polityKey]=wireErrors;diagnostic.errors=[...wireErrors];diagnostics.push(diagnostic);continue;}
+    }
     const parsedActorPatch = parseActorPatchFromWireProposal(raw);
     diagnostic.parsedActorPatch = clone(parsedActorPatch);
     if (!isPlainObject(parsedActorPatch)) {
@@ -3360,7 +3428,7 @@ const validateBatchResponse = (payload, items, context) => {
 
   for (const item of items) {
     if (!seen.has(item.polityKey)) {
-      errorsByPolity[item.polityKey] = ["AI omitted this requested polity from the batch response"];
+      errorsByPolity[item.polityKey] = envelopeErrors.length ? ["Political actor response envelope was malformed; requested polity could not be resolved", ...envelopeErrors.slice(0,3)] : ["AI omitted this requested polity from the batch response"];
       diagnostics.push({
         polityKey: item.polityKey,
         depth: item.depth,
@@ -3610,6 +3678,8 @@ export const generatePoliticalWorldProposalsCore = async ({
   requireRepresentationCoverage = false,
   reviewLegislativeCoverage = false,
   retainIncomplete = false,
+  stagedWorkByPolity = null,
+  legislatureScopeByPolity = {},
   // v2 may deliberately perform one provider call per resumable work item.
   // Carry native validation feedback and field-level political-system locks
   // across those external attempts so a retry is actually corrective instead
@@ -3625,7 +3695,7 @@ export const generatePoliticalWorldProposalsCore = async ({
   onBatch,
 } = {}) => {
   if (typeof callModel !== "function") throw new Error("Phase006B requires a callModel function");
-  const plan = buildPoliticalGenerationPlan({
+  const fullPlan = buildPoliticalGenerationPlan({
     polities,
     politicalActors,
     relevanceByPolity,
@@ -3635,6 +3705,15 @@ export const generatePoliticalWorldProposalsCore = async ({
     requireRepresentationCoverage,
     reviewLegislativeCoverage,
   });
+  const plan = stagedWorkByPolity ? (()=>{
+    const items=fullPlan.items.map(item=>{
+      const work=stagedWorkByPolity[item.polityKey];
+      if(!work?.needs?.length||work.needs.some(n=>!item.needs.includes(n)))throw new Error("Staged actor work does not match native outstanding needs");
+      return {...item,needs:[...work.needs]};
+    });
+    if(items.length!==Object.keys(stagedWorkByPolity).length||new Set(items.map(item=>stagedWorkByPolity[item.polityKey].stage)).size!==1)throw new Error("Staged actor work requires one homogeneous native stage");
+    return {...fullPlan,items,batches:[items]};
+  })() : fullPlan;
   const runTimestamp = generatedAtValue(generatedAt);
   const attemptsLimit = Math.max(1, Math.min(POLITICAL_WORLD_GENERATOR_MAX_ATTEMPTS, Math.trunc(Number(maxAttempts)) || 1));
   const accepted = [];
@@ -3675,7 +3754,10 @@ export const generatePoliticalWorldProposalsCore = async ({
     while (unresolved.length && attempts < attemptsLimit) {
       if (signal?.aborted) throw signal.reason || new DOMException("Political world generation cancelled.", "AbortError");
       attempts += 1;
-      const { systemPrompt, userMessage } = buildPoliticalWorldGenerationPrompt({
+      const buildPrompt = stagedWorkByPolity ? buildStagedPoliticalWorldGenerationPrompt : buildPoliticalWorldGenerationPrompt;
+      const { systemPrompt, userMessage } = buildPrompt({
+        stagedWorkByPolity,
+        legislatureScopeByPolity,
         scenarioDate: plan.scenarioDate,
         historyAuthority,
         items: unresolved,
@@ -3693,7 +3775,7 @@ export const generatePoliticalWorldProposalsCore = async ({
         reasoningEnabled: false,
         taskKey: "politicalWorldGeneration",
         logLabel: "political world generation",
-        tool: POLITICAL_WORLD_GENERATION_TOOL,
+        tool: stagedWorkByPolity ? stagedActorTool(stagedWorkByPolity[unresolved[0].polityKey].stage) : POLITICAL_WORLD_GENERATION_TOOL,
       });
       const payload = parseResponseObject(response);
       if (!payload) {
@@ -3724,6 +3806,8 @@ export const generatePoliticalWorldProposalsCore = async ({
         requireRepresentationCoverage,
         reviewLegislativeCoverage,
         retainIncomplete: retainIncomplete === true && attemptsLimit === 1 && !verifyHistoricalIdentity,
+        stagedWorkByPolity,
+        legislatureScopeByPolity,
       });
       retainedPartial.push(...checked.partial);
       warnings.push(...checked.warnings);
@@ -3733,6 +3817,7 @@ export const generatePoliticalWorldProposalsCore = async ({
         requested: unresolved.map((item) => ({ polityKey: item.polityKey, depth: item.depth, needs: [...item.needs] })),
         providerResponse: typeof response === "string" ? truncate(response, 40000) : clone(response?.toolInput ?? response?.rawText ?? response ?? null),
         parsedPayload: clone(payload),
+        ...(Number.isInteger(payload?._pwMatchingToolCalls)?{matchingToolCalls:payload._pwMatchingToolCalls}:{}),
         warnings: [...checked.warnings],
         polities: clone(checked.diagnostics),
       });

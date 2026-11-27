@@ -19509,5 +19509,11 @@
   "Use configured fallbacks": "কনফিগার করা বিকল্প ব্যবহার করুন",
   "Benchmark run": "বেঞ্চমার্ক রান",
   "Retrying": "পুনরায় চেষ্টা",
-  "Last data": "শেষ ডেটা"
+  "Last data": "শেষ ডেটা",
+  "Political foundations": "রাজনৈতিক ভিত্তি",
+  "Political substance": "রাজনৈতিক বিষয়বস্তু",
+  "Political behavior": "রাজনৈতিক আচরণ",
+  "Political actor": "রাজনৈতিক সত্তা",
+  "Select political actor": "রাজনৈতিক সত্তা নির্বাচন করুন",
+  "Benchmark fresh actor": "নতুন সত্তা তৈরির বেঞ্চমার্ক"
 }

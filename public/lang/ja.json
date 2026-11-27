@@ -19500,5 +19500,11 @@
   "Use configured fallbacks": "設定済みの代替モデルを使用",
   "Benchmark run": "ベンチマーク実行",
   "Retrying": "再試行中",
-  "Last data": "最終データ"
+  "Last data": "最終データ",
+  "Political foundations": "政治的基盤",
+  "Political substance": "政治的内容",
+  "Political behavior": "政治的行動",
+  "Political actor": "政治主体",
+  "Select political actor": "政治主体を選択",
+  "Benchmark fresh actor": "新規主体の生成をベンチマーク"
 }

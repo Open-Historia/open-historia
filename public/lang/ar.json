@@ -19509,5 +19509,11 @@
   "Use configured fallbacks": "استخدام البدائل المهيأة",
   "Benchmark run": "جولة الاختبار",
   "Retrying": "إعادة المحاولة",
-  "Last data": "آخر بيانات"
+  "Last data": "آخر بيانات",
+  "Political foundations": "الأسس السياسية",
+  "Political substance": "المضمون السياسي",
+  "Political behavior": "السلوك السياسي",
+  "Political actor": "فاعل سياسي",
+  "Select political actor": "اختر فاعلاً سياسياً",
+  "Benchmark fresh actor": "اختبار توليد فاعل جديد"
 }

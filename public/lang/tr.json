@@ -19500,5 +19500,11 @@
   "Use configured fallbacks": "Yapılandırılmış yedekleri kullan",
   "Benchmark run": "Kıyaslama çalıştırması",
   "Retrying": "Yeniden deneniyor",
-  "Last data": "Son veri"
+  "Last data": "Son veri",
+  "Political foundations": "Siyasi temeller",
+  "Political substance": "Siyasi içerik",
+  "Political behavior": "Siyasi davranış",
+  "Political actor": "Siyasi aktör",
+  "Select political actor": "Siyasi aktör seçin",
+  "Benchmark fresh actor": "Yeni aktör oluşturmayı test et"
 }

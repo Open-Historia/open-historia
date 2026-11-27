@@ -556,3 +556,20 @@ test("provider diagnostics survive the actual runner checkpoint without extra ca
   assert.equal(result.modelCallMetrics[0].totalTokens,undefined);
   assert.equal(result.modelCallMetrics[0].stoppedAtOutputLimit,false);
 });
+
+test("failure to durably reserve the next call prevents the provider request",async()=>{
+ let saves=0,providerCalls=0;
+ const result=await runSimplePoliticalWorldV2({
+  checkpoint:withUncoveredInstitution(),inputs,maxModelCalls:5,
+  callModel:async()=>{providerCalls++;throw new Error("unexpected provider request");},
+  onCheckpoint:async current=>({durable:++saves<3 && current.modelCalls===0}),
+ });
+ assert.equal(result.pauseReason,"storage-unavailable");
+ assert.equal(providerCalls,0);
+ assert.equal(result.modelCalls,1);
+});
+test("unsupported actor generation contract cannot silently fall back to legacy generation",async()=>{
+ const checkpoint=withUncoveredInstitution();
+ checkpoint.actorGenerationContract="future-unsupported";
+ await assert.rejects(runSimplePoliticalWorldV2({checkpoint,inputs,maxModelCalls:5,callModel:noCalls}),/Unsupported Political World actor generation contract/);
+});

@@ -383,6 +383,23 @@ const governingRepresentationEntities = (actor, representation) => {
   return explicit.length ? explicit : entities.slice(0, 1);
 };
 
+// The same governing anchor used by completeness provides exact missing-only
+// work targets for staged generation; no second roster-selection rule.
+export const politicalGoverningContextTargets = actor => {
+  const governing = governingRepresentationEntities(actor, actorRepresentation(actor));
+  return governing.filter(entity => !hasDirectionalEntityContext(entity)).map(entity => {
+    const collection = (actor?.parties || []).includes(entity) ? "parties" : "powerBlocs";
+    const fields = [];
+    if (!hasText(entity?.ideology)) fields.push("ideology");
+    if (![entity?.goals, entity?.publicPriorities, entity?.publicForeignPolicy].some(value => Array.isArray(value) && value.some(hasText))) {
+      // Prefer an absent direction field, not an authored empty array.
+      const direction = ["publicPriorities", "goals", "publicForeignPolicy"].find(field => !hasOwn(entity, field));
+      fields.push(direction || "publicPriorities");
+    }
+    return { collection, id: clean(entity?.id), fields };
+  });
+};
+
 const hasGoverningEntityContext = (actor, representation) => {
   if (representation === POLITICAL_REPRESENTATIONS.NONE) return true;
   const governing = governingRepresentationEntities(actor, representation);

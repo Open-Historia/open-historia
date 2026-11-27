@@ -19500,5 +19500,11 @@
   "Use configured fallbacks": "कॉन्फ़िगर किए गए विकल्प उपयोग करें",
   "Benchmark run": "बेंचमार्क रन",
   "Retrying": "पुनः प्रयास",
-  "Last data": "अंतिम डेटा"
+  "Last data": "अंतिम डेटा",
+  "Political foundations": "राजनीतिक आधार",
+  "Political substance": "राजनीतिक सामग्री",
+  "Political behavior": "राजनीतिक व्यवहार",
+  "Political actor": "राजनीतिक इकाई",
+  "Select political actor": "राजनीतिक इकाई चुनें",
+  "Benchmark fresh actor": "नई इकाई बनाने का बेंचमार्क"
 }

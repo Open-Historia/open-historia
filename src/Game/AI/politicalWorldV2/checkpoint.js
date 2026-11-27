@@ -1,6 +1,7 @@
 /*! Open Historia Continuum — Political World v2 checkpoint model */
 
 import { normalizePoliticalWorldCallMetrics } from "./callMetrics.js";
+import { ACTOR_STAGE_NAMES } from "./stagedActorContract.js";
 
 export const POLITICAL_WORLD_V2_CHECKPOINT_KIND = "political-world-checkpoint-v2";
 export const POLITICAL_WORLD_V2_CHECKPOINT_VERSION = 5;
@@ -225,6 +226,17 @@ export const normalizePoliticalWorldV2Checkpoint = (value = {}) => {
     officeholderCollisionRechecks: array(next?.verification?.officeholderCollisionRechecks).map(clean).filter(Boolean),
   };
   next.attempts = object(next.attempts);
+  // Absent means a legacy checkpoint. Preserve unknown version markers so an
+  // unsupported imported contract cannot silently resume using legacy work.
+  if(next.actorGenerationContract==null)delete next.actorGenerationContract;
+  next.actorStageFeedback=Object.fromEntries(Object.entries(object(next.actorStageFeedback)).filter(([key])=>key.startsWith("political-actor-stage:")).map(([key,errors])=>[key,array(errors).filter(e=>typeof e==="string").slice(0,8).map(e=>e.slice(0,1200))]));
+  const diagnosticText=value=>typeof value==="string"?value.slice(0,1200):"";
+  const diagnosticErrors=values=>array(values).map(diagnosticText).filter(Boolean).slice(0,8);
+  next.actorStageDiagnostics=array(next.actorStageDiagnostics).filter(row=>ACTOR_STAGE_NAMES.includes(row?.stage)&&Number.isInteger(row?.call)&&row.call>0&&row.call<=next.modelCalls).slice(-256).map(row=>({
+    call:row.call,stage:row.stage,
+    rows:array(row.rows).slice(0,48).filter(r=>typeof r?.polity==="string"&&r.polity).map(r=>({polity:diagnosticText(r.polity),stage:row.stage,accepted:r.accepted===true,retained:r.retained===true,errors:diagnosticErrors(r.errors),units:array(r.units).slice(0,5).filter(u=>typeof u?.unit==="string").map(u=>({unit:diagnosticText(u.unit),attempts:Math.max(0,Math.trunc(Number(u.attempts)||0)),progress:u.progress===true}))})),
+    transport:array(row.transport).slice(0,4).map(t=>({...(Number.isSafeInteger(t?.matchingToolCalls)&&t.matchingToolCalls>=0?{matchingToolCalls:t.matchingToolCalls}:{}),warnings:diagnosticErrors(t?.warnings)})),
+  }));
   next.retryContext = {
     politicalActor: object(next?.retryContext?.politicalActor),
     governingAlignment: object(next?.retryContext?.governingAlignment),

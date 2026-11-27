@@ -14,6 +14,7 @@ const taskLabels={
  "temporal-sentinel":"Checking exact-date political identity\u2026",
  "historical-verification":"Adjudicating timeline-canon corrections\u2026",
 };
+const stageLabel=stage=>stage==="foundations"?uiString("Political foundations"):stage==="substance"?uiString("Political substance"):stage==="behavior"?uiString("Political behavior"):null;
 const taskKeys=["politicalWorldGeneration","politicalWorldVerification"];
 export default function PoliticalGenerationActivity({startedAt,phase,progress,budget}){
  const [clock,setClock]=useState(()=>Date.now());
@@ -24,15 +25,16 @@ export default function PoliticalGenerationActivity({startedAt,phase,progress,bu
  const calls=progress?.calls||0;
  const metrics=progress?.metrics||[];
  const label=taskLabels[task?.type]||"Preparing";
- const retry=task?.targets?.some(key=>Number(progress?.attempts?.[task.type+":"+key])>0);
+ const retry=task?.targets?.some(key=>Number(task.payload?.actorWorkByPolity?.[key]?.attempt||progress?.attempts?.[task.type+":"+key])>0);
  const state=request?request.state==="thinking"?uiString("Thinking"):request.state==="writing"?uiString("Receiving output"):uiString("Awaiting response"):phase==="validation"?uiString("Validating political data"):phase==="checkpoint"?uiString("Saving..."):uiString("Preparing");
  return <section aria-label={uiString("Generation review")} style={{border:"1px solid var(--oh-grey-border)",borderRadius:12,padding:"0.75rem",marginBottom:"0.7rem",display:"grid",gap:"0.55rem"}}>
-   <strong role="status">{uiString(label)}</strong>
+   <strong role="status">{stageLabel(task?.payload?.actorStage)||uiString(label)}</strong>
    <div data-no-translate>{state} | {formatElapsedClock(Math.max(0,clock-startedAt))}{retry?" | "+uiString("Retrying"):""}</div>
    {task?.targets?.length>0&&<div data-no-translate style={{overflowWrap:"anywhere"}}>{task.targets.join(", ")}</div>}
+   {task?.payload?.actorWorkByPolity&&Object.entries(task.payload.actorWorkByPolity).filter(([,w])=>w.entityTargets?.length).map(([key,w])=><div key={key} data-no-translate style={{overflowWrap:"anywhere",fontSize:"0.72rem"}}>{key}: {w.entityTargets.map(t=>t.collection+"/"+t.id).join(", ")}</div>)}
    {request&&<div data-no-translate style={{color:"var(--oh-grey-muted)",overflowWrap:"anywhere"}}>{request.label} | {formatElapsedClock(request.openMs)}{request.lastDataMs!==null?" | "+uiString("Last data")+": "+formatElapsedClock(request.lastDataMs):""}</div>}
    {counts.polities>0&&<PoliticsMeter label="Political actors" value={counts.politicalActors||0} max={counts.polities}/>}
    {budget>0&&<PoliticsMeter label="AI calls" value={calls} max={budget}/>}
-   {metrics.length>0&&<div><small>{uiString("Recent activity")}</small>{metrics.slice(-3).reverse().map(row=><div key={row.call} data-no-translate style={{fontSize:"0.72rem",color:"var(--oh-grey-muted)",overflowWrap:"anywhere"}}>#{row.call} | {row.model||row.provider||"Unknown"} | {uiString(taskLabels[row.type]||"Generation")} | {formatElapsedClock(row.elapsedMs)} | {row.outcome}</div>)}</div>}
+   {metrics.length>0&&<div><small>{uiString("Recent activity")}</small>{metrics.slice(-3).reverse().map(row=><div key={row.call} data-no-translate style={{fontSize:"0.72rem",color:"var(--oh-grey-muted)",overflowWrap:"anywhere"}}>#{row.call} | {row.model||row.provider||"Unknown"} | {stageLabel(row.actorStage)||uiString(taskLabels[row.type]||"Generation")} | {formatElapsedClock(row.elapsedMs)} | {row.outcome}</div>)}</div>}
  </section>;
 }

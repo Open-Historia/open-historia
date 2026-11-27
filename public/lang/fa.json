@@ -19500,5 +19500,11 @@
   "Use configured fallbacks": "استفاده از جایگزین‌های پیکربندی‌شده",
   "Benchmark run": "اجرای آزمون",
   "Retrying": "تلاش مجدد",
-  "Last data": "آخرین داده"
+  "Last data": "آخرین داده",
+  "Political foundations": "مبانی سیاسی",
+  "Political substance": "محتوای سیاسی",
+  "Political behavior": "رفتار سیاسی",
+  "Political actor": "بازیگر سیاسی",
+  "Select political actor": "انتخاب بازیگر سیاسی",
+  "Benchmark fresh actor": "آزمون تولید بازیگر جدید"
 }

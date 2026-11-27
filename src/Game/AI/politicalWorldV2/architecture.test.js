@@ -87,7 +87,9 @@ test("v2 owns retries at the checkpoint boundary so one work item can spend only
   assert.match(executor, /boundedCallModel/);
   assert.match(executor, /const taskProviderCallCeiling = \(\) => 1/);
   assert.match(executor, /maxAttempts: 1/);
-  assert.match(executor, /retryErrorsByPolity: checkpoint\?\.retryContext\?\.politicalActor/);
+  assert.match(executor, /retryErrorsByPolity: stageFeedback \|\| checkpoint\?\.retryContext\?\.politicalActor/);
+  assert.match(executor, /actorStageAttemptKey\(polity,stagedWorkByPolity\[polity\]\.stage,u\.id\)/);
+  assert.match(runner, /updateStagedActorAttempts/);
   assert.match(executor, /politicalSystemLocksByPolity: checkpoint\?\.retryContext\?\.politicalSystemLocks/);
   assert.match(runner, /retryBucket\(checkpoint, "politicalSystemLocks"\)/);
   assert.match(runner, /politicalSystemLocksByPolity/);
