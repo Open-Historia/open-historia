@@ -36,7 +36,8 @@
 //
 // Formations that go for the same enemy formation form up round him (formUp):
 // as many as can bear on him in front of him and on his flanks, the rest in
-// rows behind. Nobody is sent to stand on the same spot as another.
+// rows behind. Nobody is sent to stand on the same spot as another: whatever
+// sends formations to places, no two end their moves on one (standApart).
 //   hold, dig stand: at a place, along a line drawn on the map, or where it is
 //   man       stand along a fortified line, spread evenly down it
 //   withdraw  break off and go to a place, fighting nobody on the way
@@ -53,7 +54,8 @@
 // Pure, and runs in bare node.
 
 import { ARRIVED_KM, ATTACK_STOP, CONTACT_KM, FRONTAGE, LINE_GAP, SEEK_KM, SPREAD_KM, TAKE_KM } from "./constants.js";
-import { arcTan2, bearingOf, cosine, drawFrom, homeLng, kmBetween, localKm, offsetBy, placeAlong, sine, unwrapLng, wayKm } from "./globe.js";
+import { KM_PER_DEGREE, arcTan2, bearingOf, cosine, cosineOfDegrees, drawFrom, homeLng, kmBetween, localKm, offsetBy, placeAlong, sine, spiralStep, unwrapLng, wayKm } from "./globe.js";
+import { mayStand } from "./march.js";
 import { nameKey } from "./parties.js";
 import { takeable, whollyOurs } from "./taking.js";
 import { placeOnLine } from "./works.js";
@@ -66,8 +68,6 @@ export const ABREAST_MOST = 12;
 const LANE_ENTRY = 1.5;
 // Ground no farther behind a formation than this many breadths is beside it: what lies farther back the line has gone past.
 const BESIDE = 0.25;
-// The turn of the spiral formations sent to one place stand on round it, in radians.
-const SPIRAL_TURN = 2.399963229728653;
 const RAD = 3.141592653589793 / 180;
 // Nobody is sent to a place laid out by rule: each takes its own place near the one the order gives it, by
 // chance ("make sure all troops move independantly and dynamically", the owner, 2026-11-15). How far off it,
@@ -83,15 +83,17 @@ const STANDING = Object.freeze({ kind: "stand", goal: null, region: -1, regions:
 const strayOf = (order, troop, what) => 2 * drawFrom(`${order.id}|${troop.id}|${what}`) - 1;
 
 // The place the `index`th of several formations sent to one place stands at:
-// the first on it, the rest round it, each at its own place on a spiral that
-// widens (`stray`: a formation's own chances, strayOf, to put it a little off
+// the first on it, the rest round it, each at its own place on the golden
+// spiral (`stray`: a formation's own chances, strayOf, to put it a little off
 // the spiral). A place that would be in the sea, or in another region than the
-// one aimed at, is given up for the place itself.
+// one aimed at, is given up for the place itself (and the morning's standApart
+// then finds it one of its own).
 export const spreadPlace = (run, to, index, stray = null) => {
   if (index === 0 && !stray) return to;
-  const radius = SPREAD_KM[run.era] * Math.sqrt(index + (stray ? 0.5 : 0)) * (stray ? 1 + STRAY * stray.far : 1);
-  const turn = index * SPIRAL_TURN + (stray ? STRAY * 2 * stray.turn : 0);
-  const place = offsetBy(to[0], to[1], radius * cosine(turn), radius * sine(turn), run.atlas.measure);
+  // (The golden spiral everything gathered round one place is spread on: globe.js spiralStep.)
+  const [east, north] = spiralStep(index, stray ? { turn: STRAY * 2 * stray.turn, out: 0.5 } : {});
+  const step = SPREAD_KM[run.era] * (stray ? 1 + STRAY * stray.far : 1);
+  const place = offsetBy(to[0], to[1], east * step, north * step, run.atlas.measure);
   const wanted = run.atlas.regionAt(to[0], to[1]);
   return wanted >= 0 && run.atlas.regionAt(place[0], place[1]) === wanted ? place : to;
 };
@@ -602,25 +604,38 @@ const taskOfAttack = (run, order) => {
 };
 
 const taskOfPlace = (run, order, kind) => {
-  const { atlas } = run;
   const goals = goalsOf(run, order);
   // Along a way drawn on the map, each makes for the next place on it it has not got to, and goes on from there
   // along the rest (`then`) as far as its day takes it; the march counts each it gets to in the order's `passed`.
   // In an advance, each along its own arrow.
   const along = Array.isArray(order.via) && order.via.length > 0 ? wayAhead(run, order, goals) : order.arrows ? arrowsAhead(order, goals) : null;
   if (along && !order.passed) order.passed = {};
-  let arrived = true;
   order.troops.forEach((troop, index) => {
     const way = along ? along[index] : null;
     const goal = way ? way[0] ?? null : goals[index];
-    if (goal && kmBetween(troop.lng, troop.lat, goal[0], goal[1], atlas.measure) > ARRIVED_KM) arrived = false;
-    if (way && way.length > 1) arrived = false;
     troop.task = { kind, goal, region: -1, regions: null, prey: null, forced: order.pace === "forced", trespass: order.trespass, ...(way && way.length > 1 ? { then: way.slice(1), passing: order.passed } : {}) };
   });
-  // A move or a withdrawal is over when everybody is there. Standing somewhere is never over.
-  if (kind === "stand") order.state = arrived ? "standing" : "under-way";
-  else if (arrived) close(run, order, "done", order.to || order.path || order.slots ? "arrived" : "nowhere was named to go to");
-  else order.state = "under-way";
+  // (Whether everybody is there is told once the places they end at are held apart: standApart, arrivals.)
+  run.placing.push({ order, tasks: order.troops.map((troop) => troop.task) });
+};
+
+// Whether the formations of the orders that send them to places are there, by the places the orders gave them,
+// as they were held apart in the end (standApart): a move or a withdrawal is over when everybody is there; standing
+// somewhere, or manning a line, is never over. (`tasks`: what each order gave each of its formations this morning,
+// whatever else one has had to do since, as fall back broken.)
+const arrivals = (run) => {
+  const { measure } = run.atlas;
+  for (const { order, tasks } of run.placing) {
+    let arrived = true;
+    order.troops.forEach((troop, index) => {
+      const { goal, then } = tasks[index];
+      if ((goal && kmBetween(troop.lng, troop.lat, goal[0], goal[1], measure) > ARRIVED_KM) || (Array.isArray(then) && then.length > 0)) arrived = false;
+    });
+    if (order.kind === "move" || order.kind === "withdraw") {
+      if (arrived) close(run, order, "done", order.to || order.path || order.slots ? "arrived" : "nowhere was named to go to");
+      else order.state = "under-way";
+    } else order.state = arrived ? "standing" : "under-way";
+  }
 };
 
 const taskOfMan = (run, order) => {
@@ -633,13 +648,11 @@ const taskOfMan = (run, order) => {
     close(run, order, "stopped", `the line is ${line.owner}'s`);
     return;
   }
-  let arrived = true;
   order.troops.forEach((troop, index) => {
     const goal = placeOnLine(line, ((index + 0.5) * line.total) / order.troops.length, run.atlas.measure);
-    if (kmBetween(troop.lng, troop.lat, goal[0], goal[1], run.atlas.measure) > ARRIVED_KM) arrived = false;
     troop.task = { kind: "stand", goal, region: -1, regions: null, prey: null, forced: order.pace === "forced", trespass: order.trespass };
   });
-  order.state = arrived ? "standing" : "under-way";
+  run.placing.push({ order, tasks: order.troops.map((troop) => troop.task) });
 };
 
 // ---- forming up round the enemy ----------------------------------------------------------
@@ -771,10 +784,110 @@ const formUp = (run) => {
   }
 };
 
+// ---- nobody ends a move on another's place ---------------------------------------------
+
+// "make it so troops cant be stacked on top of each other and they do the golden spiral thing that the other
+// things do" (the owner, 2026-11-26). Each order puts its own formations apart (spreadPlace, abreast, alongPath,
+// ownPlaces), but a place given up for the one aimed at (in the sea, across a border), two orders sent to one
+// place, or a place another formation already stands on, put two on one spot, and drawn as one counter.
+//
+// So every morning, once each formation has its task, the place each is to end its move at (its goal, or the last
+// place of a way drawn) is held apart from every other: no nearer than APART_SHARE of the engine's spacing for
+// formations gathered at one place (SPREAD_KM) to another's place, nor to where another stands still. One whose
+// place is taken takes the first place free on the golden spiral round it (globe.js spiralStep, a step of that
+// spacing), on ground it may stand on (march.js mayStand); where none of APART_TRIES is, it keeps its own. Those
+// that have got to their places keep them first, then those that have got to the places they were given; the rest
+// are settled in the order of the run's list, and each keeps the place it was given while nobody else has it, so
+// that it is given the same place from day to day. A formation going for the enemy (formUp), or falling back
+// broken, is left as it is: it is not ending a move.
+export const APART_SHARE = 0.5;
+const APART_TRIES = 64;
+const ENDING = new Set(["go", "stand", "back"]);
+
+// The place a task ends at: the last place of its way, or its goal. null for one going nowhere.
+const endOf = (task) => (Array.isArray(task.then) && task.then.length > 0 ? task.then[task.then.length - 1] : task.goal) ?? null;
+
+export const standApart = (run) => {
+  const { atlas, era } = run;
+  const { measure } = atlas;
+  const spacing = SPREAD_KM[era];
+  const apart = APART_SHARE * spacing;
+  const ending = [];
+  for (const troop of run.troops) {
+    if (troop.gone || troop.out || troop.region < 0) continue;
+    const { task } = troop;
+    if (!ENDING.has(task.kind) || task.prey) continue;
+    const end = endOf(task);
+    if (!end) continue;
+    // (The place it was given for the same end the day before, kept while nobody else has it: `apart`.)
+    const kept = troop.apart && troop.apart.end[0] === end[0] && troop.apart.end[1] === end[1] ? troop.apart.place : null;
+    const at = kept ?? end;
+    ending.push({ troop, end, kept, there: kmBetween(troop.lng, troop.lat, at[0], at[1], measure) <= ARRIVED_KM ? (kept ? 1 : 2) : 0 });
+  }
+  if (ending.length === 0) return;
+  ending.sort((one, other) => other.there - one.there || one.troop.at - other.troop.at);
+  // Who stands near a place: by the squares the run files its formations in, where it does (nearby.js).
+  const near = (lng, lat) => (run.nearby ? run.nearby.near(lng, lat, apart) : atlas.regionsNear(lng, lat, apart).flatMap((region) => run.byRegion?.get(region) ?? []));
+  // The places given so far this morning, filed by squares `apart` high (and as many wide, at their latitude), in
+  // degrees as the map measures them (nearby.js).
+  const flat = Boolean(measure?.flat);
+  const cell = apart / (flat ? (measure.scale > 0 ? measure.scale : KM_PER_DEGREE) : KM_PER_DEGREE * (measure?.factor > 0 ? measure.factor : 1));
+  const given = new Map();
+  const keyOf = (column, row) => `${column}|${row}`;
+  const give = (place) => {
+    const key = keyOf(Math.floor(place[0] / cell), Math.floor(place[1] / cell));
+    const here = given.get(key);
+    if (here) here.push(place);
+    else given.set(key, [place]);
+  };
+  const taken = (lng, lat) => {
+    const row = Math.floor(lat / cell);
+    const column = Math.floor(lng / cell);
+    const wide = flat ? 1 : Math.ceil(1 / Math.max(0.05, cosineOfDegrees(Math.min(89, Math.abs(lat) + cell))));
+    for (let up = -1; up <= 1; up += 1) {
+      for (let across = -wide; across <= wide; across += 1) {
+        for (const place of given.get(keyOf(column + across, row + up)) ?? []) if (kmBetween(lng, lat, place[0], place[1], measure) < apart) return true;
+      }
+    }
+    for (const other of near(lng, lat)) {
+      if (other.gone || other.region < 0 || endOf(other.task)) continue;
+      if (kmBetween(lng, lat, other.lng, other.lat, measure) < apart) return true;
+    }
+    return false;
+  };
+  for (const entry of ending) {
+    const { troop, end, kept } = entry;
+    let place = end;
+    const free = !taken(end[0], end[1]);
+    if (!free && kept && !taken(kept[0], kept[1])) place = kept;
+    // (At the engine's spacing first; where the ground round it has no room at that, on a spiral as close as two may
+    // stand.)
+    for (const each of !free && place === end ? [spacing, apart] : []) {
+      for (let step = 1; step <= APART_TRIES && place === end; step += 1) {
+        const [east, north] = spiralStep(step);
+        const next = offsetBy(end[0], end[1], east * each, north * each, measure);
+        const region = atlas.regionAt(next[0], next[1]);
+        if (region < 0 || !mayStand(run, troop, region) || taken(next[0], next[1])) continue;
+        place = next;
+      }
+      if (place !== end) break;
+    }
+    give(place);
+    troop.apart = { end, place };
+    if (place === end) continue;
+    const { task } = troop;
+    if (Array.isArray(task.then) && task.then.length > 0) task.then = [...task.then.slice(0, -1), place];
+    else task.goal = place;
+  }
+};
+
 // The morning's reading of every order into tasks. Orders with nobody left under them are closed.
 export const assignTasks = (run) => {
   const { atlas, relations } = run;
   run.openPlaces = new Map();
+  // The orders that send formations to places this morning (taskOfPlace, taskOfMan): whether they are there is told
+  // last of all (arrivals).
+  run.placing = [];
   // The incursions the orders that stand make today (run.js): those they go against are the enemy on the ground.
   if (typeof run.markIncursions === "function") run.markIncursions();
   // Who goes for which of the enemy's formations this morning, and how many for each (preyFor).
@@ -822,4 +935,6 @@ export const assignTasks = (run) => {
     troop.task = { kind: "back", goal: troop.refuge ?? null, region: -1, regions: null, prey: null, forced: false, trespass: true };
   }
   formUp(run);
+  standApart(run);
+  arrivals(run);
 };

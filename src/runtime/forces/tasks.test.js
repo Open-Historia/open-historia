@@ -1,8 +1,9 @@
 // Run: node --test src/runtime/forces/tasks.test.js
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CONTACT_KM, FRONTAGE, LINE_GAP, TAKE_KM } from "./constants.js";
-import { kmBetween } from "./globe.js";
+import { CONTACT_KM, FRONTAGE, LINE_GAP, SPREAD_KM, TAKE_KM } from "./constants.js";
+import { GOLDEN_ANGLE, kmBetween, spiralStep } from "./globe.js";
+import { APART_SHARE } from "./tasks.js";
 import { war, worldOf } from "./testKit.js";
 
 const legend = { A: "Aland", B: "Borduria" };
@@ -159,4 +160,99 @@ test("formations sent along a way drawn go to each place on it in turn, each by 
   }
   const [one, other] = troops.map((troop) => tracks.get(troop.id));
   assert.ok(one.some((at, day) => km(at, other[day]) > 0.5), "each by itself, not in step");
+});
+
+// "make it so troops cant be stacked on top of each other and they do the golden spiral thing that the other things
+// do" (the owner, 2026-11-26). Whatever sends formations to places, no two end their moves on one (standApart).
+
+// Where each of some formations stands as a run has them, and the least distance between any two.
+const endsOf = (run, ids) => ids.map((id) => run.troops.find((troop) => troop.id === id));
+
+test("formations sent to one place by orders of their own end each at a place of its own, on the golden spiral round it", () => {
+  const kit = worldOf({ layout: ["AAAA"], legend, step: 1 });
+  // Four orders, each of one formation, all to the same place: each order alone would put its one on the place itself.
+  const troops = [0.3, 0.1, -0.1, -0.3].map((north) => kit.stand("Aland", 0, 0, { north }));
+  const to = kit.place(0, 3);
+  for (const troop of troops) kit.order({ owner: "Aland", kind: "move", units: [troop.id], to });
+  const run = kit.begin();
+  steps(run, 20);
+  const ends = endsOf(run, troops.map((troop) => troop.id));
+  const apart = APART_SHARE * SPREAD_KM[ERA];
+  assert.ok(closest(run, ends) >= apart - 1e-6, `none within ${apart} km of another (${closest(run, ends).toFixed(2)} km)`);
+  // One on the place itself, and the rest on the spiral round it, a step of the engine's spacing out and more.
+  const far = ends.map((troop) => kmBetween(troop.lng, troop.lat, to[0], to[1])).sort((one, other) => one - other);
+  assert.ok(far[0] < 0.01, `one on the place (${far.map((km) => km.toFixed(1))})`);
+  assert.ok(far.slice(1).every((km) => km >= SPREAD_KM[ERA] * 0.99 && km <= SPREAD_KM[ERA] * Math.sqrt(64) + 0.01), `the rest round it on the spiral (${far.map((km) => km.toFixed(1))})`);
+  for (const troop of ends) assert.equal(run.atlas.regionAt(troop.lng, troop.lat) >= 0, true, "none in the sea");
+  // Each there is there: the orders are done, those whose places were moved off the one named too.
+  assert.deepEqual(run.orders.map((order) => order.state), ["done", "done", "done", "done"]);
+});
+
+test("a formation sent to where another stands still ends beside it, never on it; and one already standing on its place keeps it", () => {
+  const kit = worldOf({ layout: ["AAA"], legend, step: 1 });
+  const standing = kit.stand("Aland", 0, 2);
+  const sent = kit.stand("Aland", 0, 0);
+  kit.order({ owner: "Aland", kind: "move", units: [sent.id], to: kit.place(0, 2) });
+  const run = kit.begin();
+  steps(run, 12);
+  const [still, came] = endsOf(run, [standing.id, sent.id]);
+  assert.deepEqual([still.lng, still.lat], kit.place(0, 2), "the one standing there has not moved");
+  const km = between(run, still, came);
+  assert.ok(km >= APART_SHARE * SPREAD_KM[ERA] - 1e-6 && km <= SPREAD_KM[ERA] * 1.01, `the one sent stands a step off it (${km.toFixed(2)} km)`);
+  // And so it stays, day after day: the place it was given is the same each morning.
+  const before = [came.lng, came.lat];
+  steps(run, 5);
+  assert.deepEqual([came.lng, came.lat], before);
+});
+
+test("a place given up for the one aimed at (the sea beyond a coast) does not heap several on that one place", () => {
+  // A narrow strip of land with the sea all round: spreadPlace's spiral round its end falls mostly in the sea, and
+  // each place there was given up for the place itself.
+  const kit = worldOf({ layout: ["~~~~~~", "~AAAA~", "~AAAA~", "~~~~~~"], legend, step: 0.1 });
+  const troops = [0, 1, 2, 3, 4, 5].map((at) => kit.stand("Aland", 1, 1, { east: (at - 2.5) * 0.05 }));
+  kit.order({ owner: "Aland", kind: "move", units: troops.map((troop) => troop.id), to: kit.place(1, 4, 0.3, 0.3) });
+  const run = kit.begin();
+  steps(run, 10);
+  const ends = endsOf(run, troops.map((troop) => troop.id));
+  const spots = new Set(ends.map((troop) => `${troop.lng.toFixed(4)},${troop.lat.toFixed(4)}`));
+  assert.equal(spots.size, troops.length, `each on a place of its own (${[...spots].join(" ")})`);
+  assert.ok(ends.every((troop) => run.atlas.regionAt(troop.lng, troop.lat) >= 0), "on the land, not in the sea");
+});
+
+test("the places formations are given apart are the same on every run of the same world", () => {
+  const once = () => {
+    const kit = worldOf({ layout: ["AAAA", "AAAA"], legend, step: 1 });
+    const troops = Array.from({ length: 9 }, (_, at) => kit.stand("Aland", at % 2, 0, { north: (at - 4) * 0.05 }));
+    const to = kit.place(0, 3);
+    kit.order({ owner: "Aland", kind: "move", units: troops.slice(0, 5).map((troop) => troop.id), to });
+    kit.order({ owner: "Aland", kind: "hold", units: troops.slice(5).map((troop) => troop.id), to });
+    const run = kit.begin();
+    steps(run, 15);
+    return endsOf(run, troops.map((troop) => troop.id)).map((troop) => [troop.lng, troop.lat]);
+  };
+  const first = once();
+  assert.deepEqual(once(), first);
+  let least = Infinity;
+  for (let one = 0; one < first.length; one += 1) for (let other = one + 1; other < first.length; other += 1) least = Math.min(least, kmBetween(first[one][0], first[one][1], first[other][0], first[other][1]));
+  assert.ok(least >= APART_SHARE * SPREAD_KM[ERA] - 1e-6, `two orders to one place: none on another (${least.toFixed(2)} km)`);
+});
+
+test("the golden spiral: the first on the place, each after it the golden angle on and out to the square root of its number", () => {
+  assert.deepEqual(spiralStep(0), [0, 0]);
+  for (let index = 1; index < 200; index += 1) {
+    const [east, north] = spiralStep(index);
+    assert.ok(Math.abs(Math.hypot(east, north) - Math.sqrt(index)) < 1e-9, `place ${index} as far out as the square root of ${index}`);
+    const [lastEast, lastNorth] = spiralStep(index - 1);
+    if (index > 1) {
+      let turned = Math.atan2(north, east) - Math.atan2(lastNorth, lastEast);
+      turned = ((turned % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+      assert.ok(Math.abs(turned - GOLDEN_ANGLE) < 1e-9, `turned the golden angle from the one before (${turned})`);
+    }
+  }
+  // However many there are, no two nearer than a step.
+  const places = Array.from({ length: 300 }, (_, index) => spiralStep(index));
+  let least = Infinity;
+  for (let one = 0; one < places.length; one += 1) for (let other = one + 1; other < places.length; other += 1) least = Math.min(least, Math.hypot(places[one][0] - places[other][0], places[one][1] - places[other][1]));
+  assert.ok(least >= 1 - 1e-9, `the nearest two a step apart (${least})`);
+  assert.ok(Math.abs(GOLDEN_ANGLE - (137.50776405 * Math.PI) / 180) < 1e-9);
 });

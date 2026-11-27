@@ -47,6 +47,7 @@ import { useActiveGameCountry } from "../../runtime/library.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { nameKey } from "../../runtime/forces/parties.js";
 import { normalizeForces } from "../../runtime/forces/state.js";
+import { drawnPlaceOf } from "./forcesFan.js";
 import { passToMap } from "./mapGestures.js";
 import { nearLng, useMapScreen } from "./mapScreen.js";
 import { FORCES_TOOLS, getWarRoom, reportWarRoomWay, setWarRoom, takeTool, useWarRoom } from "./warRoomStore.js";
@@ -179,7 +180,11 @@ const ForcesTools = () => {
         setShape(corners.length > 0 ? { points: corners, pointer: null, corners: corners.length } : null);
       }
     };
-    const onScreen = (formation) => map.project([nearLng(formation.lng, map.getCenter().lng), formation.lat]);
+    // (Where its counter is drawn, which is off where it stands where it would cover another's: forcesFan.js.)
+    const onScreen = (formation) => {
+      const [lng, lat] = drawnPlaceOf(formation.id) ?? [formation.lng, formation.lat];
+      return map.project([nearLng(lng, map.getCenter().lng), lat]);
+    };
     const pickAt = ([x, y]) => {
       let best = "";
       let least = PICK_PX * PICK_PX;
