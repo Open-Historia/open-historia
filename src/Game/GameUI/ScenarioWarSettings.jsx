@@ -26,7 +26,7 @@ import { ERA_LABELS, FRONTS_FROM_YEAR, TECHNOLOGY_WEIGHT_MODERN, WAR_MECHANICS, 
 import MusterChart from "../../Editor/MusterChart.jsx";
 import { warNumberText, withWarMechanic, withWarNumber, withWarOutcome, withWarSettings, withoutWarOutcome } from "./scenarioWarSettings.js";
 
-const MECHANIC_LABELS = Object.freeze({
+export const MECHANIC_LABELS = Object.freeze({
   fatigue: "Troop fatigue",
   weather: "Seasons and weather",
   terrain: "Terrain",
@@ -38,7 +38,7 @@ const MECHANIC_LABELS = Object.freeze({
   attrition: "Attrition",
   marching: "Marching to the front",
 });
-const MECHANIC_HINTS = Object.freeze({
+export const MECHANIC_HINTS = Object.freeze({
   fatigue: "Troops tire as they march and fight, and recover at rest; a day after they hold their ground, they fight a little harder.",
   weather: "The season and the day's weather slow, blunt and wear troops, on land and at sea.",
   terrain: "Ground the map makes harder to cross slows an advance.",

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Map from "ol/Map";
 import View from "ol/View";
+import Overlay from "ol/Overlay";
 import TileLayer from "ol/layer/Tile";
 import XYZ from "ol/source/XYZ";
 import ImageLayer from "ol/layer/Image";
@@ -11,7 +12,7 @@ import Style from "ol/style/Style";
 import Fill from "ol/style/Fill";
 import Stroke from "ol/style/Stroke";
 import GeoJSON from "ol/format/GeoJSON";
-import { fromLonLat, transformExtent } from "ol/proj";
+import { fromLonLat, toLonLat, transformExtent } from "ol/proj";
 import { boundsFillSquare, normalizeImageBounds } from "../../../server/mapProjection.js";
 import { crispWhenMagnified } from "../../Editor/crispWhenMagnified.js";
 import { defaults as defaultControls } from "ol/control/defaults";
@@ -206,6 +207,8 @@ const CountryPickerMap = ({
   // selectionColor drive it. Kept as one component so both share the OL map, the
   // seed load and the hover machinery.
   selectionMode = "country",
+  selectedPoint = null,
+  onPickPoint = null,
   selectedRegionIds = null,
   onToggleRegion = null,
   selectionColor = "#a1a1aa",
@@ -280,6 +283,10 @@ const CountryPickerMap = ({
   }, [searching]);
   // Refs the once-created map's handlers read at click time — so switching mode or
   // toggling a region never rebuilds the map.
+  const pointPickerRef = useRef(onPickPoint);
+  useEffect(()=>{pointPickerRef.current=onPickPoint;},[onPickPoint]);
+  const initialPointRef = useRef(selectedPoint);
+  const pointOverlayRef = useRef(null);
   const modeRef = useRef(selectionMode);
   modeRef.current = selectionMode;
   const onToggleRegionRef = useRef(onToggleRegion);
@@ -370,20 +377,28 @@ const CountryPickerMap = ({
         zoomOptions: { zoomInClassName: "ol-zoom-in oh-tap", zoomOutClassName: "ol-zoom-out oh-tap" },
       }),
       layers: [baseLayer, layer],      view: new View({
-        center: fromLonLat([0, 20]),
-        zoom: 2,
+        center: fromLonLat(initialPointRef.current || [0, 20]),
+        zoom: initialPointRef.current ? 6 : 2,
         minZoom: 1,
         maxZoom: 8,
       }),
     });
 
     mapObjectRef.current = olMap;
+    if (modeRef.current === "point") {
+      const pin = document.createElement("div");
+      pin.className = "oh-deployment-map-pin";
+      pin.setAttribute("aria-hidden", "true");
+      const overlay = new Overlay({element:pin,positioning:"center-center",stopEvent:false});
+      olMap.addOverlay(overlay);
+      pointOverlayRef.current = overlay;
+    }
 
     const regionIdOf = (feature) =>
       (feature.getId?.() ?? feature.get("id") ?? feature.get("GID_1") ?? null);
 
     const styleFn = (feature) => {
-      if (modeRef.current === "regions") {
+      if (modeRef.current === "regions" || modeRef.current === "point") {
         const id = regionIdOf(feature);
         const isSelected = id != null && selectedRegionsRef.current.has(String(id));
         const isHovered = id != null && String(id) === hoveredRegionRef.current;
@@ -432,6 +447,7 @@ const CountryPickerMap = ({
     layer.setStyle(styleFn);
 
     olMap.on("singleclick", (evt) => {
+      if (modeRef.current === "point") { pointPickerRef.current?.(toLonLat(evt.coordinate)); return; }
       const hit = olMap.forEachFeatureAtPixel(
         evt.pixel,
         (f) => f,
@@ -450,6 +466,7 @@ const CountryPickerMap = ({
     });
 
     olMap.on("pointermove", (evt) => {
+      if (modeRef.current === "point") { olMap.getTargetElement().style.cursor = pointPickerRef.current ? "crosshair" : ""; return; }
       const hit = olMap.forEachFeatureAtPixel(
         evt.pixel,
         (f) => f,
@@ -478,6 +495,7 @@ const CountryPickerMap = ({
 
     return () => {
       sourceRef.current?.clear();
+      if(pointOverlayRef.current){olMap.removeOverlay(pointOverlayRef.current);pointOverlayRef.current=null;}
       olMap.setTarget(null);
       // Detaching alone left every layer's canvas alive for the rest of the
       // session: a picker-sized 2D canvas at the device pixel ratio, two of
@@ -550,7 +568,10 @@ const CountryPickerMap = ({
     olMap.getView().fit(extent, { padding: [48, 48, 48, 48], maxZoom: 6, duration: 250 });
   }, [focusRegionId]);
 
-  const regionMode = selectionMode === "regions";
+  useEffect(()=>{
+    pointOverlayRef.current?.setPosition(Array.isArray(selectedPoint)?fromLonLat(selectedPoint):undefined);
+  },[selectedPoint]);
+  const regionMode = selectionMode === "regions" || selectionMode === "point";
   const ownHeight = regionMode && regionMapHeight != null;
 
   return (

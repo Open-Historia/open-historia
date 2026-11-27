@@ -26,7 +26,9 @@ test("Scenario identity is functional; Stats uses existing draft; unfinished wor
     assert.ok(designer.includes('field("' + key + '"'), key);
   }
   assert.match(designer, /useState\("scenario"\)/);
-  assert.match(designer, /<AdvancedStatsWorkspace value=\{statsValue\} onChange=\{recordStats\} failed=\{statsFailed\}/);
+  assert.match(designer, /<AdvancedStatsWorkspace initialMode=\{statsInitialMode\} value=\{statsValue\} onChange=\{recordStats\} failed=\{statsFailed\}/);
+  assert.match(designer, /openStartingStatistics=\(\)=>attemptNavigation\(\(\)=>\{setStatsInitialMode\("baselines"\);setPageKey\("stats"\);\}\)/);
+  assert.match(stats, /\[mode,setMode\]=useState\(initialMode\)/);
   assert.doesNotMatch(designer, /<StatsSheetEditor/);
   assert.match(stats, /if\(failed\)return <div className="oh-ad-card" role="alert"/);
   assert.match(designer, /page.legacy&&<PendingWorkspace/);

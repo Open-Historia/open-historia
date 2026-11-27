@@ -16,7 +16,11 @@ test("baseline workbench preserves authored section order, deduplicates native o
  assert.equal(new Set(rows.map(r=>r.id)).size,rows.length);
  assert.equal(rows.filter(r=>r.family==="native").length,baselineNativeRows(definition).length);
  assert.ok(!rows.some(r=>r.key==="gdpPerCapita"||r.key==="treasuryCash"));
- assert.deepEqual(baselineWorkbenchGroups(null),[]);
+ const standard=baselineWorkbenchGroups(null).flatMap(g=>g.stats);
+ assert.ok(standard.some(r=>r.key==="totalPopulation"));
+ assert.ok(standard.some(r=>r.key==="gdpGrowth"));
+ assert.ok(standard.every(r=>r.family==="native"));
+ assert.deepEqual(baselineWorkbenchGroups({...definition,custom:false}).flatMap(g=>g.stats),standard);
 });
 test("composition input keeps exact zero and rejects incomplete or duplicate categories",()=>{
  const fixed={composition:{categories:[{key:"a",label:"A",color:"#112233"},{key:"b",label:"B",color:"#223344"}]}};

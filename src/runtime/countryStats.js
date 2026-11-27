@@ -4,7 +4,7 @@ import { normalizeCapitalMap, mergeCapitalMap } from "./capitalSeats.js";
 import { astronomicalYear, compareGameDates, isGameDate, parseGameDate } from "./gameDates.js";
 import { STATS_BACKEND_FIELD, statsBackendPatch } from "./statsBackend.js";
 import { normalizeMilitaryStats } from "./militaryStats.js";
-import { CUSTOM_NATIVE_OPTIONAL_METRIC_KEYS, DEFAULT_STAT_INDEX_KEYS, DEFAULT_STAT_INDEX_ROWS, MAX_STAT_INDICES, STAT_INDEX_KEY_PATTERN } from "./statIndexDefinitions.js";
+import { NATIONAL_NATIVE_METRICS, nativeStatOwnerMetric, CUSTOM_NATIVE_OPTIONAL_METRIC_KEYS, DEFAULT_STAT_INDEX_KEYS, DEFAULT_STAT_INDEX_ROWS, MAX_STAT_INDICES, STAT_INDEX_KEY_PATTERN } from "./statIndexDefinitions.js";
 import { normalizeStatSourceReconciliations } from "./statsSourceReconciliationRecord.js";
 import { normalizeStatAssessmentReceipts } from "./statAssessmentReceipts.js";
 import { normalizeCustomGrowthAnchors, resetChangedCustomGrowthAnchors } from "./customStatGrowth.js";
@@ -1156,6 +1156,49 @@ export const mergeCountryStatPatch = (
 
   return finalizeCountryStatSheet(merged);
 };
+
+// Initial standard assessment supplies missing geography/metadata. Existing
+// partial native readings (including scenario seeds) are not a new estimate.
+// Once components exist, ordinary component continuity owns all further changes.
+export function completeNativeStatBaseline(previousValue,candidateValue){
+ const previous=normalizeCountryStatSheet(previousValue),candidate=finalizeCountryStatSheet(candidateValue);
+ if(!previous||!candidate||previous.territorialComponents?.length||isCompleteCountryStatSheet(previous))return candidate;
+ const patch={};
+ for(const [id,metric] of Object.entries(NATIONAL_NATIVE_METRICS)){
+  if(!metric.path||nativeStatOwnerMetric(id)!==id||id==="gdpPerCapita")continue;
+  const [family,key]=metric.path;
+  const value=key===undefined?previous[family]:previous[family]?.[key];
+  if(typeof value!=="number"||!Number.isFinite(value))continue;
+  if(key===undefined)patch[family]=value;else (patch[family]??={})[key]=value;
+ }
+ if(!Object.keys(patch).length)return candidate;
+ // Use the native exact population allocator (not independent aggregate
+ // fields). Retain generated geographical proportions.
+ let base=candidate;
+ if(candidate.territorialComponents?.length&&patch.population?.total!==undefined){
+  const scaled=scaleComponentPopulationExact(candidate.territorialComponents,()=>true,patch.population.total);
+  if(scaled.error)throw Error("Cannot complete authored population: "+scaled.error);
+  base=finalizeCountryStatSheet({...candidate,territorialComponents:scaled.components});
+  if(base.population?.total!==patch.population.total)throw Error("Authored population could not be preserved.");
+  delete patch.population.total;
+ }
+ const next=mergeCountryStatPatch(base,patch,{allowPerCapitaRescale:false});
+ // The standard component ledger represents GDP with per-capita precision
+ // (cents). Reject anything beyond the representable rounding error.
+ const expected=patch.economy?.gdp;
+ if(expected!==undefined){
+  const tolerance=next.territorialComponents?.length?(next.population?.total??0)*0.005+1:0;
+  if(!Number.isFinite(next.economy?.gdp)||Math.abs(next.economy.gdp-expected)>tolerance)throw Error("Authored GDP cannot be represented by the territorial ledger.");
+ }
+ for(const [family,values] of Object.entries(patch)){
+  if(typeof values==="number"){if(next[family]!==values)throw Error("Authored native reading could not be preserved: "+family);continue;}
+  for(const [key,value] of Object.entries(values)){
+   if(family==="economy"&&key==="gdp")continue;
+   if(next[family]?.[key]!==value)throw Error("Authored native reading could not be preserved: "+family+"."+key);
+  }
+ }
+ return next;
+}
 
 // ---------------------------------------------------------------------------
 // Compact persistent Stats history

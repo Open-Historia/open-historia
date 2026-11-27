@@ -2065,3 +2065,30 @@ test("reviewed scenario diplomacy transaction in the web store is scoped and sta
  assert.equal(legacyAfter.prehistory.updates.agreementUpdates.length,0);
  assert.equal(legacyAfter.prehistory.updates.relationUpdates.length,0);
 });
+
+
+test("web standard scenario native baselines persist independently of layout and seed only fresh games",async()=>{
+ await reset();
+ const {defaultCustomStatSheetDefinition,serializeStatSheet}=await import("../statIndexDefinitions.js");
+ const bundle=scenarioBundle("Native opening QA");
+ const native={Testland:{native:{totalPopulation:1900000,gdp:42000000000,budgetBalance:0,annualPopulationGrowth:-0.4}}};
+ bundle.data.world.startingStatBaselines=native;
+ const id=ok(await scenarios("POST","import",bundle)).scenario.id;
+ const game=ok(await games("POST","",{scenarioId:id,name:"Standard opening"})).game.id;
+ const initial=ok(await games("GET",game)).data.world;
+ assert.equal(initial.countryStats.Testland.population.total,1900000);
+ assert.equal(initial.countryStats.Testland.economy.budgetBalance,0);
+ assert.equal(initial.countryStats.Testland.population.annualGrowthRate,-0.4);
+ assert.equal(initial.startingStatBaselines,undefined);
+ ok(await scenarios("PUT",id,{statsDefinition:serializeStatSheet(defaultCustomStatSheetDefinition())}));
+ ok(await scenarios("PUT",id,{statsDefinition:null}));
+ assert.deepEqual(ok(await scenarios("GET",id)).data.world.startingStatBaselines,native);
+ ok(await scenarios("PUT",id,{worldPatch:{startingStatBaselines:{Testland:{native:{totalPopulation:2000000}}}}}));
+ const fresh=ok(await games("POST","",{scenarioId:id,name:"Second opening"})).game.id;
+ assert.equal(ok(await games("GET",fresh)).data.world.countryStats.Testland.population.total,2000000);
+ assert.deepEqual(ok(await games("GET",game)).data.world,initial);
+ const clone=ok(await games("POST","",{name:"Clone",seedGameId:game})).game.id;
+ assert.deepEqual(ok(await games("GET",clone)).data.world.countryStats,initial.countryStats);
+ const bad=await scenarios("PUT",id,{worldPatch:{startingStatBaselines:{Testland:{customStats:{nationalStability:20}}}}});
+ assert.ok(bad.status>=400);
+});

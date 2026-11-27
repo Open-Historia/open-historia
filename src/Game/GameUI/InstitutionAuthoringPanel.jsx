@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import {PoliticsFlag,PoliticsSections,PoliticsFacts,useDesignerScenarioFlags,usePoliticsDomain} from "./DesignerPoliticsPrimitives.jsx";
+import DesignerInstitutionProfile from "./DesignerInstitutionProfile.jsx";
+import {useDesignerDraftNavigation,DesignerDraftNavigationDialog} from "./useDesignerDraftNavigation.jsx";
+import {PoliticsFlag,PoliticsFacts,useDesignerScenarioFlags,usePoliticsDomain} from "./DesignerPoliticsPrimitives.jsx";
 import { authoringCardStyle, authoringCardRow, authoringCardCopy, authoringTitleStyle, authoringDescriptionStyle, authoringMetaStyle, authoringButtonStyle, authoringInputStyle, authoringOptionStyle, authoringLabelStyle, authoringSectionStyle, authoringShellStyle, authoringHeaderStyle, authoringCloseStyle, authoringEyebrowStyle, authoringHeadingStyle, authoringSubheadingStyle } from "./scenarioAuthoringStyles.js";
 
 import {
@@ -82,7 +84,7 @@ const InstitutionLogoPreview = ({ draft, previewUrl = "", size = "4.2rem" }) => 
 
 const EMPTY_DRAFT = institutionAuthoringDraft(null);
 
-export default function InstitutionAuthoringPanel({ details, onDetailsChange, designer=false,parentBusy=false,onDomainState }) {
+export default function InstitutionAuthoringPanel({ details, onDetailsChange, designer=false,parentBusy=false,onDomainState,navigationRef }) {
   const isMobile = useIsMobile();
   const world = useMemo(() => details?.data?.world || {}, [details?.data?.world]);
   const rows = useMemo(() => institutionAuthoringRows(world), [world]);
@@ -97,6 +99,7 @@ export default function InstitutionAuthoringPanel({ details, onDetailsChange, de
   const flagFor=useDesignerScenarioFlags(details,designer);
   usePoliticsDomain(onDomainState,busy,dirty,designer);
   const blocked=busy||parentBusy;
+  const navigation=useDesignerDraftNavigation({designer,dirty,blocked,navigationRef,save:()=>save(),discard:()=>discard()});
   // Whether the note under the buttons is good news: said where it is written, never read from its words.
   const [messageOk, setMessageOk] = useState(false);
   const say = (text, ok = false) => {
@@ -160,8 +163,12 @@ export default function InstitutionAuthoringPanel({ details, onDetailsChange, de
   };
 
   const chooseInstitution = (institution) => {
-    if (institution?.id === selectedId && draft.id) return;
+    if (blocked || (institution?.id === selectedId && draft.id)) return;
+    if(designer){navigation.requestNavigation(()=>chooseInstitutionNow(institution));return;}
     if (dirty && !window.confirm("Discard unsaved institution edits?")) return;
+    chooseInstitutionNow(institution);
+  };
+  const chooseInstitutionNow=institution=>{
     setSelectedId(institution?.id || "");
     setDraft(institutionAuthoringDraft(institution));
     setPendingLogoDataUrl("");
@@ -170,7 +177,12 @@ export default function InstitutionAuthoringPanel({ details, onDetailsChange, de
   };
 
   const createNew = () => {
+    if(blocked)return;
+    if(designer){navigation.requestNavigation(createNewNow);return;}
     if (dirty && !window.confirm("Discard unsaved institution edits?")) return;
+    createNewNow();
+  };
+  const createNewNow=()=>{
     setSelectedId("");
     setDraft(institutionAuthoringDraft(null));
     setPendingLogoDataUrl("");
@@ -194,7 +206,7 @@ export default function InstitutionAuthoringPanel({ details, onDetailsChange, de
   };
 
   const save = async () => {
-    if (!details?.scenario?.id || blocked) return;
+    if (!details?.scenario?.id || blocked) return false;
     setBusy(true);
     setMessage("");
     try {
@@ -226,8 +238,10 @@ export default function InstitutionAuthoringPanel({ details, onDetailsChange, de
       setPendingLogoDataUrl("");
       setDirty(false);
       say("Institution saved to scenario canon.", true);
+      return true;
     } catch (error) {
       say(error?.message || "Could not save institution.");
+      return false;
     } finally {
       setBusy(false);
     }
@@ -286,6 +300,7 @@ export default function InstitutionAuthoringPanel({ details, onDetailsChange, de
     }
   };
 
+  const setLogo=patch=>{setPendingLogoDataUrl("");setDirty(true);setMessage("");setDraft(current=>({...current,...patch}));};
   const storedLogoPreview = draft.logoAsset === true && draft.id && details?.scenario?.id
     ? `/api/scenarios/${encodeURIComponent(details.scenario.id)}/institution-logo/${encodeURIComponent(draft.id)}`
     : "";
@@ -323,7 +338,7 @@ export default function InstitutionAuthoringPanel({ details, onDetailsChange, de
   const displayName = clean(draft.name) || "New institution";
   const displaySubtitle = clean(draft.shortName) || (selectedIsNew ? "Unsaved institution" : "Choose an institution to edit");
 
-  const actions=(              <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
+  const actions=designer?<div className="oh-pwp-save-actions">{dirty&&<strong role="status" className="oh-pwp-dirty-notice">Unsaved changes</strong>}<button className="oh-pwp-save-primary" type="button" disabled={!dirty||blocked} onClick={save}>{busy?"Saving...":"Save institution"}</button><button type="button" disabled={!dirty||blocked} onClick={discard}>Discard</button>{selectedInstitution&&<button type="button" className="oh-pwp-delete-profile" disabled={blocked} onClick={deleteInstitution}>Delete institution</button>}</div>:(              <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
                 {selectedInstitution && (
                   <button disabled={blocked} onClick={deleteInstitution} style={{ ...actionButtonStyle, background: "rgba(248,113,113,0.08)", borderColor: "rgba(248,113,113,0.3)", color: "#fecaca" }} type="button">
                     Delete institution
@@ -372,7 +387,7 @@ export default function InstitutionAuthoringPanel({ details, onDetailsChange, de
           </aside>
 
           <main className={designer?"oh-politics-main":undefined} style={{ minHeight: 0, overflowY: "auto", padding: "0.85rem 1rem 1rem" }}>
-            <div style={{ alignItems: "flex-start", background: "var(--oh-grey-bg)", borderBottom: "1px solid var(--oh-grey-border)", display: "flex", flexWrap: "wrap", gap: "0.75rem", justifyContent: "space-between", margin: "-0.85rem -1rem 0.75rem", padding: "0.85rem 1rem 0.72rem", position: "sticky", top: "-0.85rem", zIndex: 3 }}>
+            {!designer&&<div style={{ alignItems: "flex-start", background: "var(--oh-grey-bg)", borderBottom: "1px solid var(--oh-grey-border)", display: "flex", flexWrap: "wrap", gap: "0.75rem", justifyContent: "space-between", margin: "-0.85rem -1rem 0.75rem", padding: "0.85rem 1rem 0.72rem", position: "sticky", top: "-0.85rem", zIndex: 3 }}>
               <div style={{ alignItems: "center", display: "flex", gap: "0.7rem", minWidth: 0 }}>
                 <InstitutionLogoPreview draft={draft} previewUrl={previewUrl} size="3.4rem" />
                 <div style={{ minWidth: 0 }}>
@@ -384,8 +399,8 @@ export default function InstitutionAuthoringPanel({ details, onDetailsChange, de
                   <div style={{ color: "var(--oh-grey-muted)", fontSize: "0.66rem", lineHeight: 1.4, marginTop: "0.3rem", maxWidth: "48rem" }}>Create institutions that already exist when the scenario begins. Political World may enrich them later while preserving the authored canonical identity, membership and visual assets.</div>
                 </div>
               </div>
-              {!designer&&actions}
-            </div>
+              {actions}
+            </div>}
 
             {message && (
               <div style={{ background: messageOk ? "rgba(34,197,94,0.08)" : "rgba(248,113,113,0.08)", border: `1px solid ${messageOk ? "rgba(34,197,94,0.2)" : "rgba(248,113,113,0.22)"}`, borderRadius: "10px", color: messageOk ? "#bbf7d0" : "#fecaca", fontSize: "0.68rem", lineHeight: 1.45, marginBottom: "0.7rem", padding: "0.55rem 0.65rem" }}>
@@ -393,8 +408,7 @@ export default function InstitutionAuthoringPanel({ details, onDetailsChange, de
               </div>
             )}
 
-            {designer&&<PoliticsSections sections={[["identity","Identity & lifecycle"],["members","Members"],["visual","Visual identity"],["advanced","Advanced details"]]} value={section} onChange={setSection} disabled={blocked}/>}
-            <fieldset disabled={blocked} className="oh-politics-fields" style={{ display: "grid", gap: "0.7rem",border:0,padding:0,margin:0,minWidth:0 }}>
+            {designer?<DesignerInstitutionProfile {...{draft,edit,section,setSection,blocked,previewUrl,selectedIsNew,displayName,memberNames,pickable,unmatched,resolvePolityOption,flagFor,addMember,removeMember,selectedInstitution,setLogo,fileRef,uploadLogo}} Logo={InstitutionLogoPreview}/>:<fieldset disabled={blocked} className="oh-politics-fields" style={{ display: "grid", gap: "0.7rem",border:0,padding:0,margin:0,minWidth:0 }}>
               <details style={sectionStyle} data-politics-section={designer?"identity":undefined} hidden={designer&&section!=="identity"} open={true}>
                 <summary style={{ cursor: "pointer", fontSize: "0.78rem", fontWeight: 850 }}>Identity & lifecycle</summary>
                 <div style={{ display: "grid", gap: "0.62rem", gridTemplateColumns: "repeat(auto-fit, minmax(13rem, 1fr))", marginTop: "0.7rem" }}>
@@ -512,12 +526,12 @@ export default function InstitutionAuthoringPanel({ details, onDetailsChange, de
                   {draft.id && <div style={{ color: "var(--oh-grey-muted)", fontSize: "0.61rem" }}>Canonical id: <code>{draft.id}</code></div>}
                 </div>
               </details>
-            </fieldset>
+            </fieldset>}
           </main>
           {designer&&<aside className="oh-politics-inspector">
-            <header className="oh-politics-pane-header"><strong>Institutions</strong></header>
+            <header className="oh-politics-pane-header"><strong>Institutions</strong>{dirty&&<small className="oh-pwp-dirty-notice">Unsaved changes</small>}</header>
             <div className="oh-politics-inspector-scroll"><div className="oh-politics-identity"><InstitutionLogoPreview draft={draft} previewUrl={previewUrl} size="4.2rem"/><strong data-no-translate>{displayName}</strong><small data-no-translate>{draft.id}</small></div>
-            <PoliticsFacts items={[["Type",kindLabel(draft.kind)],["Founded",draft.foundedDate],["Dissolved",draft.dissolvedDate],["Members",memberNames.length]]}/>
+            <PoliticsFacts items={[["Type",kindLabel(draft.kind)],["Institution status",kindLabel(draft.status)],["Founded",draft.foundedDate],["Dissolved",draft.dissolvedDate],["Members",memberNames.length],["Decision rule",kindLabel(draft.charter.votingRule.type.replace(/-/g," "))]]}/>
             <section className="oh-politics-block"><strong>Members</strong><div className="oh-politics-member-preview">{memberNames.slice(0,8).map(name=>{const option=unmatched.has(name)?null:resolvePolityOption(name);return <div key={name}>{option&&<PoliticsFlag url={flagFor(option.polityKey)}/>}<span data-no-translate>{option?.label||name}</span></div>;})}{memberNames.length>8&&<small data-no-translate>+{memberNames.length-8}</small>}</div><button className="oh-ad-back" type="button" onClick={()=>setSection("members")} disabled={blocked}>Members <span aria-hidden="true">&#8594;</span></button></section>
             </div><div className="oh-politics-save">{actions}</div>
           </aside>}
@@ -549,7 +563,7 @@ export default function InstitutionAuthoringPanel({ details, onDetailsChange, de
     document.body,
   ) : null;
 
-  if(designer)return <div className="oh-politics-host" data-institution-authoring-manager="true">{layout}</div>;
+  if(designer)return <div className="oh-politics-host" data-institution-authoring-manager="true">{layout}<DesignerDraftNavigationDialog navigation={navigation} blocked={blocked} name={displayName} message={message} messageOk={messageOk}/></div>;
   return (
     <div style={authoringCardStyle}>
       <div style={authoringCardRow}>

@@ -546,6 +546,7 @@ import {
   COUNTRY_STATS_POPULATION_CALIBRATION_VERSION,
   finalizeCountryStatSheet,
   guardCountryStatContinuity,
+  completeNativeStatBaseline,
   isCompleteCountryStatSheet,
   isCompleteCustomCountryStatSheet,
   mergeCountryStatPatch,
@@ -14353,7 +14354,7 @@ export const ensureConflictBackends = (targets, { reason = "" } = {}) => {
           : null;
         return {
           name,
-          population: populationFigureOf(world.polityOverrides?.[name]),
+          population: canonicalPopulation ?? populationFigureOf(world.polityOverrides?.[name]),
           canonicalPopulation,
           // For a partial backend, even an incomplete existing custom sheet is
           // campaign-owned. Never ask the AI to overwrite its earlier readings.
@@ -14378,7 +14379,7 @@ export const ensureConflictBackends = (targets, { reason = "" } = {}) => {
     const rejectedBackendSources = [];
     const startDate = normalizeString(bundle?.game?.startDate);
     const authorBaseline = currentDate && startDate && currentDate === startDate
-      ? Object.fromEntries(wanted.map((name) => [name, populationFigureOf(world.polityOverrides?.[name])]))
+      ? Object.fromEntries(wanted.map((name) => [name, statsBackendOf(sheetOf(world,name))?.population ?? populationFigureOf(world.polityOverrides?.[name])]))
       : {};
     const peerBackends = Object.entries(world.countryStats || {})
       .filter(([name]) => !wantedCanonical.has(name.toLowerCase()))
@@ -14701,7 +14702,7 @@ export const buildSharedStatSheetBasis = async (target, bundle, viewer) => {
   };
   return { name, date, round, definition, indexRows, fundingMode, territory, visibleContinuity,
     visibleClaim: sharedStatSheetClaim({ ...visibleContinuity, evidenceDigest: visibleDigest }),
-    authoritativePopulation: date === normalizeString(bundle?.game?.startDate) ? populationFigureOf(world.polityOverrides?.[name]) : null,
+    authoritativePopulation: date === normalizeString(bundle?.game?.startDate) ? (statsBackendOf(world.countryStats?.[name])?.population ?? populationFigureOf(world.polityOverrides?.[name])) : null,
     sourceDigest: fullEvidence.digest,
     visibleEvidenceIds: visibleEvidence.evidenceIds,
     visibleEconomicIds: visibleEconomic.relevantIds,
@@ -14898,7 +14899,7 @@ export const refreshStaleStatSheets = ({ reason = "after a time skip" } = {}) =>
           delete candidate.name;
           const reading = readCustomStatsAssessment(candidate, assessment, definition, {
             evidence: inSharedGame() || hostingSharedGame() ? [] : shown,
-            authoritativePopulation: currentDate === normalizeString(latest.game?.startDate) ? populationFigureOf(latestWorld.polityOverrides?.[name]) : null,
+            authoritativePopulation: currentDate === normalizeString(latest.game?.startDate) ? (statsBackendOf(latestWorld.countryStats?.[name])?.population ?? populationFigureOf(latestWorld.polityOverrides?.[name])) : null,
             comparableBackends: Object.entries(latestWorld.countryStats || {}).filter(([key]) => key !== name).map(([, value]) => statsBackendOf(value)).filter(Boolean),
           });
           if (reading.error) {
@@ -15268,7 +15269,7 @@ const generateScenarioCustomStatSheet = async ({
   const startDate = normalizeString(bundle?.game?.startDate);
   const assessmentOptions = {
     evidence: commit || inSharedGame() || hostingSharedGame() ? [] : shown,
-    authoritativePopulation: startDate && currentDate === startDate ? populationFigureOf(worldAtStart?.polityOverrides?.[statCode]) : null,
+    authoritativePopulation: startDate && currentDate === startDate ? (statsBackendOf(worldAtStart?.countryStats?.[statCode])?.population ?? populationFigureOf(worldAtStart?.polityOverrides?.[statCode])) : null,
     comparableBackends: Object.entries(worldAtStart?.countryStats || {})
       .filter(([key]) => key !== statCode).map(([, value]) => statsBackendOf(value)).filter(Boolean),
     allowIntelligence: rateIntelligence,
@@ -15908,7 +15909,9 @@ export const generateCountryStatSheet = async ({ code, name, forceReassess = fal
 
   throwIfAborted(signal);
   const freshlySplitKeys = new Set(normalizeArray(payload && componentSplitOutcome.get(payload)).map(splitKey));
-  const finalized = finalizeCountryStatSheet(payload);
+  const finalized = !previousComplete && !forceReassess && !calibrationOnly
+    ? completeNativeStatBaseline(previous,payload)
+    : finalizeCountryStatSheet(payload);
 
   // Fail closed if any future normalization/schema regression drops authoritative
   // live-map components. A wrong but internally valid national total is worse than

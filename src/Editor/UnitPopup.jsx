@@ -15,6 +15,7 @@ import { useEffect, useRef, useState } from "react";
 import { panelSurface, inputStyle, pillButton } from "./editorStyles.js";
 import { UNIT_TYPES } from "../runtime/gameState.js";
 import { mayFieldUnitType } from "../runtime/unitTypes.js";
+import { startingUnitEdit,startingUnitStrength,startingUnitTypePatch } from "../runtime/startingUnitAuthoring.js";
 import { uiString } from "../runtime/translator.js";
 
 const TYPE_LABELS = {
@@ -30,12 +31,6 @@ const UNIT_TYPES_GROUP_LABEL = "Unit types";
 // i18n-ignore
 const OWN_TYPE = "own:";
 
-const clampStrength = (value) => {
-  const n = Number(value);
-  if (!Number.isFinite(n)) return 100;
-  return Math.max(1, Math.min(100, Math.round(n)));
-};
-
 const UnitPopup = ({ unit, x, y, isNew, polities = [], unitTypes = [], onChange, onDelete, onClose }) => {
   const nameRef = useRef(null);
   // The strength as typed, for the unit it was typed for. Clamping each
@@ -43,6 +38,7 @@ const UnitPopup = ({ unit, x, y, isNew, polities = [], unitTypes = [], onChange,
   // over 100; the unit takes a value only once it is a whole 1..100, and the
   // box shows the unit's own strength again when it is left.
   const [typedStrength, setTypedStrength] = useState(null);
+  const [editError,setEditError]=useState("");
   const strengthDraft = typedStrength && typedStrength.id === unit?.id ? typedStrength.text : null;
 
   useEffect(() => {
@@ -67,9 +63,14 @@ const UnitPopup = ({ unit, x, y, isNew, polities = [], unitTypes = [], onChange,
   const ownType = unitTypes.find((type) => type.id === unit.unitType) ?? null;
   const ownTypes = unitTypes.filter((type) => type === ownType || mayFieldUnitType(type, unit.ownerCode));
   const kind = ownType ? `${OWN_TYPE}${ownType.id}` : unit.type || "infantry";
-  const pickKind = (value) => {
-    const picked = value.startsWith(OWN_TYPE) ? unitTypes.find((type) => `${OWN_TYPE}${type.id}` === value) : null;
-    onChange(picked ? { type: picked.base, unitType: picked.id } : { type: value, unitType: "" });
+  const tryPatch=patch=>{
+    const checked=startingUnitEdit(unit,patch,unitTypes,polities.map(p=>({code:p.key})));
+    if(checked.error){setEditError(checked.error);return;}
+    setEditError("");onChange(patch);
+  };
+  const pickKind = value => {
+    const patch=startingUnitTypePatch(value,unitTypes,unit.ownerCode);
+    if(patch)tryPatch(patch);
   };
 
   return (
@@ -119,8 +120,8 @@ const UnitPopup = ({ unit, x, y, isNew, polities = [], unitTypes = [], onChange,
             onChange={(e) => {
               const text = e.target.value;
               setTypedStrength({ id: unit.id, text });
-              const n = Number(text);
-              if (text.trim() !== "" && Number.isFinite(n) && n >= 1 && n <= 100) onChange({ strength: clampStrength(n) });
+              const n = startingUnitStrength(text);
+              if(n!==null)tryPatch({strength:n});
             }}
             onBlur={() => setTypedStrength(null)}
             style={{ ...inputStyle, padding: "5px 6px", width: 62 }}
@@ -131,7 +132,7 @@ const UnitPopup = ({ unit, x, y, isNew, polities = [], unitTypes = [], onChange,
 
       <label style={{ display: "grid", gap: 4, color: "rgba(255,255,255,0.7)" }}>
         <span style={{ fontSize: 10.5, fontWeight: 700 }}>Owner</span>
-        <select value={ownerKnown ? unit.ownerCode : ""} onChange={(e) => onChange({ ownerCode: e.target.value })} style={{ ...inputStyle, padding: "5px 6px" }} aria-label="Unit owner">
+        <select value={ownerKnown ? unit.ownerCode : ""} onChange={(e) => tryPatch({ ownerCode: e.target.value })} style={{ ...inputStyle, padding: "5px 6px" }} aria-label="Unit owner">
           {!ownerKnown && <option value="">{unit.ownerCode ? `${unit.ownerCode} (not on this map)` : "Choose a country…"}</option>}
           {polities.map((p) => (
             <option key={p.key} value={p.key}>{p.name}</option>
@@ -159,6 +160,7 @@ const UnitPopup = ({ unit, x, y, isNew, polities = [], unitTypes = [], onChange,
         />
       </label>
 
+      {editError&&<div role="alert" style={{color:"#f87171",fontSize:11}}>{uiString(editError)}</div>}
       <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
         <button onClick={onDelete} style={{ ...pillButton(false), color: "#f87171" }}>Delete</button>
         <button onClick={onClose} style={{ ...pillButton(true) }}>Done</button>

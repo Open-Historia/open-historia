@@ -1,0 +1,100 @@
+/* Military configuration uses the designer's existing theme and draft. */
+.oh-military-config{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;overflow:hidden}
+.oh-military-config input:not([type=range]),.oh-military-config textarea,.oh-military-config select{box-sizing:border-box;min-width:0;max-width:100%;color:var(--oh-grey-text);background:var(--oh-grey-bg);border:1px solid var(--oh-grey-border-strong);border-radius:6px;padding:.5rem .65rem;font:inherit}
+.oh-military-config button:not(.oh-ad-primary){color:inherit;background:var(--oh-grey-raised);border:1px solid var(--oh-grey-border-strong);border-radius:6px;cursor:pointer;padding:.4rem .65rem;font:inherit}
+.oh-military-config button:disabled,.oh-military-config input:disabled{opacity:.55;cursor:not-allowed}
+.oh-military-config button:focus-visible,.oh-military-config input:focus-visible,.oh-military-config textarea:focus-visible,.oh-military-config summary:focus-visible{outline:2px solid var(--oh-ui-accent);outline-offset:2px}
+.oh-military-config button[aria-pressed=true]:not(.oh-war-switch){background:var(--oh-ui-active);border-color:var(--oh-ui-accent)}
+.oh-military-config small{line-height:1.4}
+.oh-war-scroll{flex:1;min-height:0;overflow:auto;scrollbar-width:thin}
+.oh-war-page{display:flex;flex-direction:column;gap:.85rem;max-width:1760px;margin:auto;padding:clamp(.85rem,1.8vw,1.6rem);box-sizing:border-box;min-width:0}
+.oh-war-heading{display:flex;justify-content:space-between;align-items:center;gap:1rem}
+.oh-war-heading h1{font-size:clamp(1.3rem,1.7vw,1.9rem);line-height:1.2;margin:.2rem 0}
+.oh-war-heading small{font-size:.68rem;text-transform:uppercase;letter-spacing:.1em;color:var(--oh-ui-accent);font-weight:750}
+.oh-war-heading p{margin:.35rem 0 0;color:var(--oh-grey-muted);font-size:.8rem}
+.oh-war-scope{flex-shrink:0;border:1px solid var(--oh-grey-border);border-radius:6px;background:var(--oh-grey-surface);padding:.5rem .75rem;font-size:.73rem;color:var(--oh-grey-muted)}
+.oh-war-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--oh-grey-border);border-radius:8px;overflow:hidden;background:var(--oh-grey-surface)}
+.oh-war-summary>div{display:grid;gap:.2rem;padding:.7rem .95rem;min-width:0;border-right:1px solid var(--oh-grey-border)}
+.oh-war-summary>div:last-child{border:0}.oh-war-summary small,.oh-war-summary>div>span{font-size:.69rem;color:var(--oh-grey-muted)}.oh-war-summary strong{font-size:1.18rem;overflow-wrap:anywhere;line-height:1.2}
+.oh-war-dashboard{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:.8rem;align-items:start}
+.oh-war-column{display:flex;flex-direction:column;gap:.8rem;min-width:0}
+.oh-war-column .oh-military-card{padding:.85rem;gap:.6rem}
+.oh-war-label{font-size:.76rem}.oh-war-muted{font-size:.72rem;color:var(--oh-grey-muted);line-height:1.45}
+.oh-war-era{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.3rem}
+.oh-military-config .oh-war-era button{font-size:.73rem;padding:.5rem .3rem;overflow-wrap:anywhere;font-weight:650}
+.oh-war-forms{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.45rem}
+.oh-military-config .oh-war-forms button{display:flex;align-items:center;gap:.55rem;text-align:left;padding:.7rem .55rem;min-width:0;background:var(--oh-grey-bg)}
+.oh-war-forms svg{flex-shrink:0;color:var(--oh-grey-muted)}.oh-war-forms button[aria-pressed=true] svg{color:var(--oh-ui-accent)}
+.oh-war-forms button>div{display:grid;gap:.22rem;min-width:0}.oh-war-forms strong{font-size:.8rem}.oh-war-forms small{font-size:.68rem;color:var(--oh-grey-muted);overflow-wrap:anywhere}
+.oh-war-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.55rem}
+.oh-war-metric,.oh-unit-performance-tile{background:var(--oh-grey-bg);border:1px solid var(--oh-grey-border);border-radius:7px;min-width:0;padding:.65rem;display:flex;flex-direction:column;gap:.45rem}
+.oh-war-metric-footer{display:flex;align-items:center;justify-content:space-between;gap:.4rem;margin-top:auto}.oh-war-metric-footer small{font-size:.65rem;color:var(--oh-grey-muted)}
+.oh-military-config .oh-war-metric-footer button,.oh-unit-performance-tile>button{font-size:.68rem;padding:.3rem .5rem}
+.oh-war-numeric{display:flex;flex-direction:column;gap:.35rem;min-width:0}.oh-war-numeric>strong{font-size:.8rem}.oh-war-numeric>small{font-size:.7rem;color:var(--oh-grey-muted);min-height:2.1em}
+.oh-war-numeric-row{display:flex;gap:.25rem;align-items:center;min-width:0;font-size:1.1rem;font-weight:700}
+.oh-war-number-input{display:flex;flex:1;flex-direction:column;min-width:0;gap:.2rem}.oh-war-number-input input{width:100%;font-variant-numeric:tabular-nums}
+.oh-war-numeric-row input{font-size:1.15rem!important;font-weight:750!important}
+.oh-war-input-warning,.oh-war-warning{color:var(--oh-grey-muted)!important;font-size:.69rem!important;line-height:1.4}.oh-war-input-warning{color:#fca5a5!important}.oh-war-number-input input[aria-invalid=true]{border-color:#fca5a5}
+.oh-war-range-labels{display:flex;justify-content:space-between;color:var(--oh-grey-muted);font-size:.66rem}
+.oh-war-mechanic-group{display:flex;flex-direction:column;gap:.28rem}.oh-war-mechanic-group h3{margin:.3rem 0 .1rem;font-size:.68rem;letter-spacing:.08em;text-transform:uppercase;color:var(--oh-grey-muted)}
+.oh-war-toggle{display:flex;align-items:center;justify-content:space-between;gap:.8rem;padding:.45rem .6rem;border:1px solid var(--oh-grey-border);border-radius:6px;background:var(--oh-grey-raised)}
+.oh-war-toggle>div{display:flex;flex-direction:column;gap:.18rem;min-width:0}.oh-war-toggle strong{font-size:.78rem}.oh-war-toggle small{font-size:.69rem;color:var(--oh-grey-muted)}
+.oh-military-config button.oh-war-switch{width:36px;height:20px;padding:2px;flex-shrink:0;border-radius:20px;background:var(--oh-grey-bg);border:1px solid var(--oh-grey-border-strong);display:flex;align-items:center;justify-content:flex-start}
+.oh-military-config button.oh-war-switch i{width:13px;height:13px;border-radius:50%;background:var(--oh-grey-muted)}.oh-military-config button.oh-war-switch[aria-checked=true]{background:var(--oh-ui-active);border-color:var(--oh-ui-accent);justify-content:flex-end}.oh-military-config button.oh-war-switch[aria-checked=true] i{background:var(--oh-ui-accent)}
+.oh-war-outcomes summary,.oh-unit-symbol-picker summary{cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between;gap:.5rem}.oh-war-outcomes summary::-webkit-details-marker,.oh-unit-symbol-picker summary::-webkit-details-marker{display:none}
+.oh-war-outcomes summary>span:first-child{display:grid;gap:.22rem}.oh-war-outcomes summary strong{font-size:.92rem}.oh-war-outcomes summary small{font-size:.72rem;color:var(--oh-grey-muted)}.oh-war-outcomes[open] .oh-war-disclosure{transform:rotate(180deg)}
+.oh-war-outcomes>p{margin-top:.65rem!important}.oh-war-outcome-list{display:grid;gap:.4rem;margin:.5rem 0}
+.oh-war-outcome-row{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) auto;align-items:center;gap:.4rem;padding:.5rem;border-radius:5px;border:1px solid var(--oh-grey-border);font-size:.73rem}.oh-war-outcome-row strong{overflow-wrap:anywhere}.oh-war-outcome-row small{color:var(--oh-grey-muted);font-size:.66rem}
+.oh-war-outcome-add{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) auto;gap:.35rem;align-items:start}.oh-war-outcome-add>span{font-size:.68rem;color:var(--oh-grey-muted);padding:.5rem 0}
+.oh-war-country-picker{min-width:0;display:grid;gap:.35rem;align-self:start}.oh-military-config .oh-war-country-launch{width:100%;display:flex;align-items:center;gap:.4rem;text-align:left;font-size:.73rem;min-height:34px}.oh-war-country-launch>span:nth-last-child(2){flex:1;min-width:0;overflow-wrap:anywhere}.oh-war-country-menu{border:1px solid var(--oh-grey-border);background:var(--oh-grey-bg);border-radius:6px;padding:.4rem;display:grid;gap:.3rem}.oh-war-country-menu input{width:100%;font-size:.73rem!important}.oh-war-country-options{max-height:180px;overflow:auto;scrollbar-width:thin;display:flex;flex-direction:column;gap:.25rem}.oh-military-config .oh-war-country-options button{display:flex;align-items:center;text-align:left;gap:.4rem;padding:.4rem;background:var(--oh-grey-surface);font-size:.72rem}.oh-war-country-options span{min-width:0;overflow-wrap:anywhere}
+.oh-war-command{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-shrink:0;padding:.6rem clamp(.8rem,2vw,1.5rem);border-top:1px solid var(--oh-grey-border);background:var(--oh-grey-surface)}
+.oh-war-command>div{display:grid;gap:.15rem;min-width:0}.oh-war-command strong{font-size:.76rem}.oh-war-command small{color:var(--oh-grey-muted);font-size:.68rem}.oh-war-dirty{color:var(--oh-ui-accent)}.oh-war-command button{flex-shrink:0;font-size:.8rem}
+.oh-military-config .oh-military-muster-point .oh-war-number-input{display:flex}.oh-military-config .oh-military-muster-point .oh-war-number-input input{padding:.45rem}
+.oh-unit-workbench{grid-template-columns:minmax(200px,19%) minmax(0,1fr) minmax(225px,19%)}
+.oh-unit-main{display:flex;flex-direction:column;gap:.7rem}.oh-unit-main>*{flex-shrink:0;min-width:0}
+.oh-unit-create{justify-content:center}.oh-unit-directory-label{font-size:.67rem;font-weight:750;letter-spacing:.08em;text-transform:uppercase;color:var(--oh-grey-muted);margin:.55rem 0 .45rem}
+.oh-unit-directory-note,.oh-unit-empty{font-size:.72rem;color:var(--oh-grey-muted);margin:.25rem 0}
+.oh-unit-workbench .oh-politics-roster-row{padding:.5rem;gap:.5rem}.oh-unit-workbench .oh-politics-roster-row strong{flex:1;min-width:0;overflow-wrap:anywhere;font-size:.76rem}.oh-unit-workbench .oh-politics-roster-row small{display:block;color:var(--oh-grey-muted);font-size:.65rem}
+.oh-unit-workbench .oh-politics-roster-row i{margin-left:auto;font-style:normal;color:var(--oh-grey-muted)}
+.oh-unit-symbol{display:inline-grid;place-items:center;flex:0 0 32px;width:32px;height:32px;border:1px solid var(--oh-grey-border-strong);background:var(--oh-grey-bg);border-radius:5px;font-size:1rem;line-height:1;overflow:hidden}.oh-unit-symbol[data-large]{flex-basis:54px;width:54px;height:54px;font-size:1.5rem}
+.oh-unit-identity-fields{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.65fr);gap:.65rem;align-items:start}.oh-unit-label{display:grid;gap:.3rem;font-size:.76rem;color:var(--oh-grey-muted);min-width:0}.oh-unit-label input,.oh-unit-label textarea{width:100%;color:var(--oh-grey-text);resize:vertical}
+.oh-unit-symbol-picker{border:1px solid var(--oh-grey-border);border-radius:6px;padding:.35rem .5rem;background:var(--oh-grey-bg);font-size:.75rem;min-width:0}.oh-unit-symbol-picker summary>span:nth-child(2){flex:1}.oh-unit-symbol-picker[open]>*:not(summary){margin-top:.5rem}
+.oh-unit-symbol-options{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.25rem}.oh-military-config .oh-unit-symbol-options button{font-size:1rem;padding:.35rem}.oh-unit-symbol-picker>button{width:100%;font-size:.72rem!important}
+.oh-unit-classes{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:.4rem}.oh-military-config .oh-unit-classes button{display:flex;flex-direction:column;align-items:center;gap:.25rem;min-width:0;background:var(--oh-grey-bg);padding:.45rem .25rem;font-size:.73rem}.oh-unit-classes .oh-unit-symbol{width:27px;height:27px;flex:0 0 27px;background:transparent;border:0}.oh-unit-classes strong{font-size:.72rem;overflow-wrap:anywhere}
+.oh-unit-performance{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.55rem}.oh-unit-comparison{display:grid;gap:.24rem;border-top:1px solid var(--oh-grey-border);padding-top:.45rem;min-width:0}.oh-unit-comparison strong{font-size:.75rem}.oh-unit-comparison small{font-size:.66rem;color:var(--oh-grey-muted)}.oh-unit-comparison-track{height:6px;background:var(--oh-grey-border);border-radius:6px;overflow:hidden}.oh-unit-comparison-track i{height:100%;display:block;background:var(--oh-grey-muted);border-radius:6px}.oh-unit-comparison-track[data-custom] i{background:var(--oh-ui-accent)}
+.oh-unit-availability{display:flex;align-items:center;justify-content:space-between;gap:.5rem}.oh-unit-availability-state{padding:.35rem .6rem;border-radius:5px;border:1px solid var(--oh-grey-border);font-size:.74rem;background:var(--oh-grey-bg)}.oh-unit-availability-state[data-restricted]{background:var(--oh-ui-active);border-color:var(--oh-ui-accent)}.oh-unit-owner-list{display:flex;gap:.4rem;flex-wrap:wrap}.oh-unit-owner{display:inline-flex;align-items:center;gap:.35rem;border:1px solid var(--oh-grey-border);border-radius:5px;background:var(--oh-grey-raised);padding:.25rem .4rem;font-size:.72rem;max-width:100%}.oh-unit-owner>span:nth-child(2){overflow-wrap:anywhere;min-width:0}.oh-military-config .oh-unit-owner button{font-size:.9rem;padding:.1rem .35rem;border:0;background:transparent}.oh-unit-owner-add{display:flex;align-items:start;gap:.65rem}.oh-unit-owner-add .oh-war-country-picker{flex:1;max-width:360px}.oh-unit-owner-add>small{color:var(--oh-grey-muted);font-size:.7rem;padding-top:.45rem}.oh-unit-note-count{text-align:right;font-size:.67rem}
+.oh-unit-preview{align-items:center;text-align:center}.oh-unit-preview small{color:var(--oh-grey-muted);font-size:.71rem}.oh-unit-preview>strong{font-size:.88rem;overflow-wrap:anywhere}.oh-unit-counter{padding:.4rem;border:1px solid var(--oh-ui-accent);border-radius:5px;background:var(--oh-ui-active);display:grid;place-items:center;min-width:70px;min-height:48px}.oh-unit-counter .oh-unit-symbol{background:transparent;border:0;min-width:70px}
+.oh-unit-facts{margin:0;display:grid;gap:.4rem}.oh-unit-facts>div{display:flex;justify-content:space-between;align-items:center;gap:.4rem;border-bottom:1px solid var(--oh-grey-border);padding:.3rem 0;font-size:.74rem}.oh-unit-facts>div:last-child{border:0}.oh-unit-facts dt{color:var(--oh-grey-muted)}.oh-unit-facts dd{margin:0;font-weight:750;white-space:nowrap}.oh-military-config button.oh-unit-delete{width:100%;color:#fca5a5;border-color:#805360}
+@media(min-width:1201px){.oh-unit-main{padding:.85rem}}
+@media(max-width:1300px){.oh-war-dashboard{grid-template-columns:minmax(0,1fr)}.oh-war-page{max-width:1050px}}
+@media(max-width:1200px){.oh-unit-workbench{grid-template-columns:minmax(175px,25%) minmax(0,1fr);grid-auto-rows:max-content;align-content:start}.oh-unit-workbench .oh-politics-inspector{grid-column:1/-1}}
+@media(max-width:900px){.oh-unit-classes{grid-template-columns:repeat(3,minmax(0,1fr))}.oh-unit-performance{grid-template-columns:minmax(0,1fr)}.oh-unit-identity-fields{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:650px){.oh-unit-workbench{display:block}.oh-war-heading{align-items:start;flex-wrap:wrap}.oh-war-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.oh-war-summary>div{border-bottom:1px solid var(--oh-grey-border)}.oh-war-era{grid-template-columns:repeat(2,minmax(0,1fr))}.oh-war-forms,.oh-war-metrics{grid-template-columns:minmax(0,1fr)}.oh-war-outcome-row,.oh-war-outcome-add{grid-template-columns:minmax(0,1fr)}.oh-war-command{gap:.5rem}.oh-war-command button{padding:.6rem .7rem!important}.oh-unit-main .oh-military-profile-head{flex-wrap:wrap}}
+
+/* Compact 1080p authoring layout; keep the two columns when space permits. */
+.oh-war-page{padding:clamp(.65rem,1.15vw,1.05rem);gap:.65rem}
+.oh-war-heading h1{font-size:clamp(1.25rem,1.5vw,1.65rem);margin:.12rem 0}.oh-war-heading p{margin:.2rem 0 0}
+.oh-war-summary>div{padding:.52rem .75rem;gap:.12rem}.oh-war-summary strong{font-size:1.04rem}
+.oh-war-dashboard,.oh-war-column{gap:.65rem}.oh-war-column .oh-military-card{padding:.7rem;gap:.4rem}
+.oh-war-era-label{display:flex;align-items:center;justify-content:space-between;gap:.5rem}.oh-war-era-label small{text-align:right;font-size:.67rem}
+.oh-military-config .oh-war-era button{padding:.35rem .25rem}
+.oh-military-config .oh-war-forms button{padding:.45rem;min-height:44px}.oh-war-forms svg{width:29px;height:26px}
+.oh-war-metric,.oh-unit-performance-tile{padding:.55rem;gap:.3rem}
+.oh-war-numeric{gap:.25rem}.oh-war-numeric>small{min-height:0}
+.oh-war-numeric-row .oh-war-number-input{flex:0 1 8rem}.oh-war-numeric-row input{padding:.35rem .45rem!important;font-size:1.03rem!important}
+.oh-war-metric-footer{gap:.2rem}.oh-military-config .oh-war-metric-footer button,.oh-unit-performance-tile>button{padding:.22rem .45rem}
+.oh-war-mechanic-group{gap:.2rem}.oh-war-mechanic-group h3{margin:.2rem 0 .05rem}
+.oh-war-toggle{padding:.36rem .55rem;gap:.5rem}.oh-war-toggle>div{gap:.1rem}
+.oh-war-column .oh-military-plot svg{max-height:170px}.oh-war-column .oh-military-muster-controls{gap:.45rem}.oh-war-column .oh-military-muster-point{gap:.15rem}.oh-war-column .oh-military-muster-point input{padding:.32rem!important}
+.oh-war-command{padding:.42rem clamp(.8rem,2vw,1.5rem)}
+.oh-unit-workbench{grid-template-columns:minmax(200px,min(19%,330px)) minmax(0,1fr) minmax(225px,min(19%,360px))}
+.oh-unit-main>*{width:100%;max-width:1760px;align-self:center}
+.oh-unit-workbench .oh-politics-roster-row>.oh-unit-symbol{flex:0 0 32px;width:32px;height:32px}
+.oh-unit-workbench .oh-politics-roster-row>span:not(.oh-unit-symbol){flex:1}
+.oh-unit-main .oh-military-card{gap:.45rem;padding:.7rem}
+.oh-unit-comparison{grid-template-columns:3.7rem minmax(0,1fr);align-items:center;gap:.27rem .5rem}.oh-unit-comparison strong{grid-column:1/-1}
+.oh-unit-performance-tile>button{align-self:flex-end}
+@media(max-width:1200px){.oh-unit-workbench{grid-template-columns:minmax(175px,25%) minmax(0,1fr)}}
+@media(max-width:650px){.oh-war-era-label{align-items:flex-start;flex-direction:column}.oh-war-era-label small{text-align:left}.oh-war-command{padding:.4rem .65rem}}
+
+.oh-war-custom-country{display:grid;gap:.3rem;border-top:1px solid var(--oh-grey-border);padding-top:.4rem}.oh-war-custom-country small{font-size:.67rem;color:var(--oh-grey-muted)}.oh-war-custom-country button{font-size:.72rem!important;overflow-wrap:anywhere;text-align:left}.oh-unit-counter .oh-unit-symbol{width:auto;min-width:70px;max-width:100%;overflow-wrap:anywhere;height:auto;min-height:44px;padding:.2rem}

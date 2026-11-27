@@ -69,6 +69,7 @@ import ScenarioMilitaryPanel from "./ScenarioMilitaryPanel.jsx";
 import ScenarioUnitTypes from "./ScenarioUnitTypes.jsx";
 import { compactWarSettings } from "./scenarioWarSettings.js";
 import { formUnitTypes, savedUnitTypes, withRenamedUnitTypeOwners } from "./scenarioUnitTypes.js";
+import { deploymentMapIntent } from "../../runtime/startingUnitAuthoring.js";
 import { militaryDefaultsFor } from "../../Editor/militaryForm.js";
 import ScenarioMusicPanel, { ScenarioMusicCredits } from "./ScenarioMusicPanel.jsx";
 import { normalizeScenarioMusic } from "../../runtime/scenarioMusic.js";
@@ -2536,12 +2537,7 @@ const EditorDrawer = ({
                   countries={countryOptions.map((option) => option.code)}
                   onChange={(next) => onChange("unitTypes", next)}
                 />
-                <ScenarioMilitaryPanel
-                  details={details}
-                  onDetailsChange={onDetailsChange}
-                  gameDate={formState.gameDate}
-                  warSettings={formState.warSettings ?? null}
-                />
+                <ScenarioMilitaryPanel onOpenAdvanced={onOpenAdvanced}/>
                 <ScenarioFrontsPanel
                   details={details}
                   onDetailsChange={onDetailsChange}
@@ -4168,7 +4164,10 @@ const LibraryTopBar = ({ onOpenSettings }) => {
   // saved or not (the world's settings where it holds none): what a country's
   // military figures left empty stand for in the Workshop. `unitTypes` likewise:
   // the unit types a unit placed there may be of.
-  const openMapEditorFor = (scenario, world = {}, { review = null, gameDate = "", warSettings, unitTypes } = {}) => {
+  const openMapEditorFor = (scenario, world = {}, { review = null, gameDate = "", warSettings, unitTypes, deploymentIntent = null } = {}) => {
+    const intent=deploymentMapIntent(deploymentIntent,Array.isArray(world.units)?world.units:[]);
+    if(deploymentIntent&&!intent){setEditorError("The selected starting unit is no longer available.");return;}
+    if(intent&&formDiffers(savedUnitTypes(unitTypes===undefined?world.unitTypes:unitTypes),savedUnitTypes(world.unitTypes))){setEditorError("Save scenario unit types before opening deployment in the Map Editor.");return;}
     const isCurrent = mapEditorRequest.begin();
     setMapEditorScenario(scenario);
     setMapEditorSeed(null);
@@ -4247,6 +4246,8 @@ const LibraryTopBar = ({ onOpenSettings }) => {
         ownBasemaps: ownBasemapsFromGame(world.ownBasemaps, ownBasemapsData),
         // Carried like the flags above: a round-trip must not reset it.
         customCities: Boolean(world.customCities),
+        // A session-only focus request is not part of the map document.
+        deploymentIntent: intent,
         // The scenario's starting units, so the Units panel edits what the game starts with.
         units: Array.isArray(world.units) ? world.units : [],
         // Its own unit types, which a unit placed there may be of (runtime/unitTypes.js).
@@ -5848,9 +5849,17 @@ const LibraryTopBar = ({ onOpenSettings }) => {
         onImportPrompts={handleImportPrompts}
         onDetailsChange={(nextDetails) => {
           setEditorDetails(nextDetails);
-          setEditorState((current) => current ? { ...current } : current);
+          setEditorState((current) => {
+            if(!current)return current;
+            // A scoped generation apply may author a new Statistics baseline.
+            // Follow it only if the corresponding shared draft was untouched.
+            const before=editorDetails?.data?.world?.startingStatBaselines??{};
+            const after=nextDetails?.data?.world?.startingStatBaselines??{};
+            return {...current,...(!formDiffers(current.startingStatBaselines??{},before)?{startingStatBaselines:after}:{})};
+          });
         }}
-        onOpenMapEditor={() => openMapEditorFor(editorDetails?.scenario || null, editorDetails?.data?.world ?? {}, {
+        onOpenMapEditor={(intent) => openMapEditorFor(editorDetails?.scenario || null, editorDetails?.data?.world ?? {}, {
+          deploymentIntent: intent?.mode ? intent : null,
           gameDate: editorState?.gameDate ?? editorDetails?.data?.game?.gameDate ?? "",
           warSettings: editorState?.warSettings,
           unitTypes: editorState?.unitTypes,

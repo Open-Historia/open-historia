@@ -10,6 +10,9 @@ export function patchScenarioFeatureDraft(features,key,patch){
   const effective=normalizeFeatureSettings(features);
   const rawEvents=features?.worldDirection?.scriptedEvents;
   if(Array.isArray(rawEvents))effective.worldDirection={...effective.worldDirection,scriptedEvents:rawEvents};
+  // Retain in-progress author text across unrelated feature edits.
+  const rawRules=features?.worldDirection?.priorityRules;
+  if(typeof rawRules==="string")effective.worldDirection={...effective.worldDirection,priorityRules:rawRules};
   return {...effective,[key]:{...effective[key],...patch}};
 }
 

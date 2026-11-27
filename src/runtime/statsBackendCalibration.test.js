@@ -125,7 +125,7 @@ test("P1C: source wiring uses first-reading canonical evidence, not a destructiv
   assert.match(custom, /const assessment = baselineRepair \|\| buildCustomStatsAssessment\(\{ \.\.\.assessmentInputs, decision \}\);/);
   assert.match(custom, /statsCustomAssessment: assessment, statsCustomAssessmentOptions: assessmentOptions/);
   assert.match(source, /readCustomStatsAssessment\(parsed, customAssessment, statSheetDefinition, customAssessmentOptions\)\.error/);
-  assert.match(custom, /currentDate === startDate \? populationFigureOf/);
+  assert.match(custom, /currentDate === startDate \? \(statsBackendOf\(worldAtStart\?\.countryStats\?\.\[statCode\]\)\?\.population \?\? populationFigureOf/);
   const validator = readFileSync(new URL("../Game/AI/customStatsAssessment.js", import.meta.url), "utf8");
   assert.match(validator, /initialStatsBackendCalibrationError\(\{ population: proposed\.population \?\? prior\.population, gdp: proposed\.gdp \}/);
   const conflicts = source.slice(source.indexOf("export const ensureConflictBackends"), source.indexOf("// The figures of the countries the game needs"));

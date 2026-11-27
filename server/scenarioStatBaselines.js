@@ -7,12 +7,13 @@ import {normalizeCustomCountryStats,normalizeCountryStatIndices,normalizeIndexKe
 const object=v=>v!==null&&typeof v==="object"&&!Array.isArray(v);
 const fail=message=>{throw new Error("Starting statistics: "+message);};
 const safeKey=k=>!Object.hasOwn(Object.prototype,k)&&k!=="prototype";
-const backendIds=["totalPopulation","gdp","budgetBalance","publicDebt"];
+// An explicit built-in editor value contains presentation defaults, not custom
+// definitions. The persisted standard sheet is null.
+export const normalizeBaselineDefinition=input=>normalizeStatSheetDefinition(input?.custom===false?null:input);
 const nativeLabels={gdp:"GDP (annual, 2026 USD)",totalPopulation:"Total population",budgetBalance:"Budget balance (% of GDP)",publicDebt:"Public debt (% of GDP)",nationalStability:"National stability",foodAutonomy:"Food autonomy",energyAutonomy:"Energy autonomy",economicIndependence:"Economic independence",internalSecurity:"Internal security",sovereignty:"Sovereignty",inflation:"Inflation",unemployment:"Unemployment"};
 const backendKey=id=>id==="totalPopulation"?"population":id;
-export const baselineNativeRows=definition=>{
- const bound=new Set(flattenStatSheetRows(definition).flatMap(row=>[nativeStatOwnerMetric(row.nativeMetric),row.kind==="composition"?nativeStatOwnerMetric(row.composition.totalMetric):null]));
- return Object.entries(NATIONAL_NATIVE_METRICS).filter(([id,m])=>m.path&&nativeStatOwnerMetric(id)===id&&id!=="gdpPerCapita"&&(backendIds.includes(id)||bound.has(id))).map(([id,m])=>{
+export const baselineNativeRows=()=>{
+ return Object.entries(NATIONAL_NATIVE_METRICS).filter(([id,m])=>m.path&&nativeStatOwnerMetric(id)===id&&id!=="gdpPerCapita").map(([id,m])=>{
   const bounds=STATS_BACKEND_BOUNDS[backendKey(id)];
   return {id,label:m.label??nativeLabels[id]??id,kind:m.kind,path:m.path,minimum:bounds?.[0]??m.minimum,maximum:bounds?.[1]??m.maximum,integer:id==="totalPopulation"||m.kind==="index"};
  });
@@ -25,9 +26,8 @@ export function validateStartingStatBaselines(value,world,definitionInput){
  if(value===undefined)return {};
  if(!object(value))fail("Expected a polity map.");
  const roster=new Set(collectActiveScenarioPolityKeys(world));
- const definition=normalizeStatSheetDefinition(definitionInput??null);
- if(!definition.custom&&Object.keys(value).length)fail("Opening readings currently require a custom statistics sheet.");
- const metrics=new Map(flattenStatSheetRows(definition).filter(r=>!r.nativeMetric).map(r=>[r.key,r]));
+ const definition=normalizeBaselineDefinition(definitionInput??null);
+ const metrics=new Map((definition.custom?flattenStatSheetRows(definition):[]).filter(r=>!r.nativeMetric).map(r=>[r.key,r]));
  const nativeRows=new Map(baselineNativeRows(definition).map(r=>[r.id,r]));
  const entries=[];
  for(const [polity,entry] of Object.entries(value)){
@@ -35,6 +35,7 @@ export function validateStartingStatBaselines(value,world,definitionInput){
   if(!object(entry)||Object.keys(entry).some(k=>k!=="customStats"&&k!=="native"))fail("Invalid entry for "+polity+".");
   const custom=Object.hasOwn(entry,"customStats")?entry.customStats:{},native=Object.hasOwn(entry,"native")?entry.native:{};
   if(!object(custom)||!object(native)||Object.keys(custom).length>60)fail("Invalid reading map for "+polity+".");
+  if(!definition.custom&&Object.keys(custom).length)fail("Custom opening readings require a custom statistics sheet.");
   const checked=[];
   const normalized=normalizeCustomStatValues(custom,definition,{partial:true});
   assertCompositionPatch({},custom);

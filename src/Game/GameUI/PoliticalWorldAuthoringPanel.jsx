@@ -1,7 +1,7 @@
 /*! Open Historia - scenario Political World manual authoring */
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import {useBackToClose} from "../../runtime/backToClose.js";
+import {useDesignerDraftNavigation,DesignerDraftNavigationDialog} from "./useDesignerDraftNavigation.jsx";
 import DesignerPoliticalProfile from "./DesignerPoliticalProfile.jsx";
 import {PoliticsFlag,PoliticsSections,PoliticsMeter,PoliticsFacts,useDesignerScenarioFlags,usePoliticsDomain} from "./DesignerPoliticsPrimitives.jsx";
 import { authoringCardStyle, authoringCardRow, authoringCardCopy, authoringTitleStyle, authoringDescriptionStyle, authoringMetaStyle, authoringButtonStyle, authoringInputStyle, authoringOptionStyle, authoringLabelStyle, authoringSectionStyle, authoringShellStyle, authoringHeaderStyle, authoringCloseStyle, authoringEyebrowStyle, authoringHeadingStyle, authoringSubheadingStyle } from "./scenarioAuthoringStyles.js";
@@ -126,31 +126,8 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange,
   const flagFor=useDesignerScenarioFlags(details,designer);
   usePoliticsDomain(onDomainState,busy,dirty,designer);
   const blocked=busy||parentBusy;
-  const [pendingNavigation,setPendingNavigation]=useState(null);
-  const navigationDialog=useRef(null);
-  useBackToClose(Boolean(designer&&pendingNavigation),()=>{if(blocked)return false;setPendingNavigation(null);});
-  useEffect(()=>{
-    if(!designer||!dirty)return;
-    const preventLoss=e=>{e.preventDefault();e.returnValue="";};
-    window.addEventListener("beforeunload",preventLoss);
-    return()=>window.removeEventListener("beforeunload",preventLoss);
-  },[designer,dirty]);
-  const requestNavigation=action=>{
-    if(blocked||pendingNavigation)return;
-    if(dirty)setPendingNavigation(()=>action);
-    else action();
-  };
-  useLayoutEffect(()=>{
-    if(!designer||!navigationRef)return;
-    navigationRef.current={request:requestNavigation,save:()=>save()};
-    return()=>{navigationRef.current=null;};
-  });
-  useEffect(()=>{
-    const dialog=navigationDialog.current;
-    if(!pendingNavigation||!dialog)return;
-    dialog.showModal();
-    return()=>{if(dialog.open)dialog.close();};
-  },[pendingNavigation]);
+  const navigation=useDesignerDraftNavigation({designer,dirty,blocked,navigationRef,save:()=>save(),discard:()=>discard()});
+  const {requestNavigation}=navigation;
 
   useEffect(() => {
     if (!managerOpen) return undefined;
@@ -290,16 +267,7 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange,
     }
   };
 
-  const finishNavigation=async shouldSave=>{
-    if(blocked||!pendingNavigation)return;
-    if(shouldSave){if(!await save())return;}
-    else discard();
-    const action=pendingNavigation;
-    setPendingNavigation(null);
-    // The parent queues external navigation until the domain's actual clean
-    // state is published. Polity changes remain local to this draft owner.
-    action();
-  };
+
 
   const addParty = () => {
     setDirty(true);
@@ -651,12 +619,7 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange,
     document.body,
   ) : null;
 
-  if(designer)return <>{layout}{pendingNavigation&&<dialog ref={navigationDialog} className="oh-pwp-navigation-dialog" aria-label="Unsaved changes" onCancel={e=>{e.preventDefault();if(!blocked)setPendingNavigation(null);}} onKeyDown={e=>e.stopPropagation()}>
-    <h2>Unsaved changes</h2><strong data-no-translate>{actorLabel(world,selectedKey)}</strong>
-    <p>Save your changes before leaving this political profile?</p>
-    {message&&!messageIsSuccess&&<p role="alert">{message}</p>}
-    <div className="oh-pwp-save-actions"><button type="button" className="oh-pwp-save-primary" disabled={blocked} onClick={()=>finishNavigation(true)}>Save and continue</button><button type="button" className="oh-pwp-delete-profile" disabled={blocked} onClick={()=>finishNavigation(false)}>Discard and continue</button><button type="button" disabled={blocked} autoFocus onClick={()=>setPendingNavigation(null)}>Keep editing</button></div>
-  </dialog>}</>;
+  if(designer)return <>{layout}<DesignerDraftNavigationDialog navigation={navigation} blocked={blocked} name={actorLabel(world,selectedKey)} message={message} messageOk={messageIsSuccess} description="Save your changes before leaving this political profile?"/></>;
   return (
     <div style={panelStyle}>
       <div style={authoringCardRow}>

@@ -28,16 +28,23 @@ test("Agreements use the shared native history editor and the saved context gate
   assert.match(history,/validateScenarioCanonicalAgreementEdits/);
 });
 
-test("Generation stays mounted for workspace navigation but cannot operate on unresolved or unsaved starting canon",()=>{
+test("Generation stays visible and mounted but cannot operate on unresolved or unsaved starting canon",()=>{
   assert.match(designer,/generationVisited&&<div[^>]+hidden=\{page\.key!==.*politicsTab!=="generation"\}/);
-  assert.match(designer,/active=\{page\.key==="politics"&&politicsTab==="generation"&&!pendingHistoryContext\.length&&!hasPendingScenarioDiplomacy/);
-  assert.match(designer,/hidden=\{pendingHistoryContext\.length>0\|\|hasPendingScenarioDiplomacy/);
+  assert.match(designer,/active=\{page\.key==="politics"&&politicsTab==="generation"\} blockedByUnsavedContext=\{pendingHistoryContext\.length>0\}/);
+  assert.doesNotMatch(designer,/hidden=\{pendingHistoryContext\.length>0\|\|hasPendingScenarioDiplomacy/);
   const generation=source("./PoliticalWorldGenerationPanel.jsx");
   assert.match(generation,/usePoliticsDomain\(onDomainState,busy\|\|applying,false,designer&&active\)/);
   assert.match(generation,/loadPoliticalWorldV2Checkpoint/);
   assert.match(generation,/checkpointMatchesInput/);
   assert.match(generation,/applyReady/);
-  assert.match(generation,/if\(designer\)return <div className="oh-politics-workbench oh-politics-generation">/);
+  assert.match(generation,/if\(designer\)return <div className="oh-politics-generation oh-generation-studio"/);
+  assert.match(generation,/generationBlocked = designer && \(!active \|\| unsavedContext \|\| pendingDiplomacy\)/);
+  assert.match(generation,/pendingDiplomacy = designer && hasPendingScenarioDiplomacy/);
+  assert.match(generation,/if \(!visibleCheckpoint && checkpoint && !unsavedContext && !pendingDiplomacy\)/);
+  assert.match(generation,/data-generation-prerequisite="true"/);
+  for(const handler of ["generatePoliticalWorld","applyPoliticalWorld","applyCompleteV2Work","generate","repairGoverningAlignment","recheckHistory","applySelected"]){
+    assert.match(generation,new RegExp("const "+handler+" = async [^\n]+\n\\s*if \\(generationBlocked|const "+handler+" = async [^\n]+\n[^\n]+\n\\s*if \\(generationBlocked"),handler);
+  }
 });
 
 test("Inline profile and institution editing share the native domain drafts and keep actions outside the scroll body",()=>{
@@ -51,12 +58,32 @@ test("Inline profile and institution editing share the native domain drafts and 
   }
 });
 
-test("Political World resolves navigation only after a successful save or explicit discard and published clean state",()=>{
+test("Political World and Institutions resolve navigation only after a successful save or explicit discard and published clean state",()=>{
   const panel=source("./PoliticalWorldAuthoringPanel.jsx");
-  assert.match(designer,/canReviewPoliticalDraft=pageKey==="politics"&&politicsTab==="politicalWorld"&&politicsDomain.dirty&&!politicsDomain.busy/);
+  const institutions=source("./InstitutionAuthoringPanel.jsx"),navigation=source("./useDesignerDraftNavigation.jsx");
+  assert.match(designer,/canReviewPoliticalDraft=\(pageKey==="politics"&&\["politicalWorld","institutions"\]\.includes\(politicsTab\)\|\|pageKey==="military"&&\["forces","fronts","deployment"\]\.includes\(militaryTab\)\)&&politicsDomain.dirty&&!politicsDomain.busy/);
   assert.match(designer,/politicalNavigation.current\?\.request\(\(\)=>setApprovedPoliticalNavigation/);
   assert.match(designer,/if\(!approvedPoliticalNavigation\|\|operationBusy\|\|operationRef.current\)return;[\s\S]*?approvedPoliticalNavigation\(\)/);
-  assert.match(panel,/if\(shouldSave\)\{if\(!await save\(\)\)return;\}\s*else discard\(\);/);
+  assert.match(navigation,/if\(shouldSave\)\{if\(!await save\(\)\)return;\}\s*else discard\(\);/);
   assert.match(panel,/await saveScenario\(scenarioId,[\s\S]*?setDirty\(false\);[\s\S]*?return true;/);
-  assert.match(panel,/onCancel=\{e=>\{e.preventDefault\(\);if\(!blocked\)setPendingNavigation\(null\);\}\}/);
+  assert.match(navigation,/onCancel=\{e=>\{e.preventDefault\(\);navigation.cancelNavigation\(\);\}\}/);
+  assert.match(navigation,/cancelNavigation=\(\)=>\{if\(!blocked\)setPendingNavigation\(null\);\}/);
+  for(const owner of [panel,institutions])assert.match(owner,/useDesignerDraftNavigation\(\{designer,dirty,blocked,navigationRef,save:\(\)=>save\(\),discard:\(\)=>discard\(\)\}\)/);
+  assert.match(institutions,/await saveScenario\(details.scenario.id,[\s\S]*?setDirty\(false\);[\s\S]*?return true;/);
+});
+
+test("Generation studio separates configuration and review from persistent commands",()=>{
+  const generation=source("./PoliticalWorldGenerationPanel.jsx");
+  const studio=generation.slice(generation.indexOf('if(designer)return <div className="oh-politics-generation oh-generation-studio"'),generation.indexOf('return <div style={panelStyle}>'));
+  assert.match(studio,/oh-generation-scroll/);
+  assert.match(studio,/oh-generation-configuration/);
+  assert.match(studio,/oh-generation-review/);
+  assert.match(studio,/fieldset className="oh-generation-modes" disabled=\{busy \|\| applying \|\| Boolean\(v2Checkpoint\)\}/);
+  assert.match(studio,/checked=\{mode===option.id\} onChange=\{\(\)=>setMode\(option.id\)\}/);
+  assert.match(studio,/<details className="oh-generation-card oh-generation-repairs">[\s\S]*?\{repairActions\}/);
+  assert.match(studio,/<footer className="oh-generation-command">[\s\S]*?\{runActions\}/);
+  assert.doesNotMatch(studio,/oh-politics-inspector|oh-politics-roster/);
+  const css=source("./advancedScenarioDesigner.css");
+  assert.match(css,/\.oh-generation-scroll\{flex:1;min-height:0;overflow:auto/);
+  assert.match(css,/\.oh-generation-command\{flex-shrink:0/);
 });

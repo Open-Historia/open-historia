@@ -65,3 +65,43 @@ test("opening readings survive the ordinary runtime normalizer, and cannot overr
  assert.throws(()=>seedScenarioStatBaselines(componentWorld,componentWorld,definition),/Reconcile existing territorial components/);
  assert.throws(()=>validateStartingStatBaselines({Latvia:{native:null}},world,definition),/Invalid reading map/);
 });
+
+
+test("native opening readings are layout-independent; custom values still require a custom sheet",()=>{
+ const native={Latvia:{native:{totalPopulation:1900000,gdp:42000000000,budgetBalance:0,publicDebt:48,annualPopulationGrowth:-0.4,gdpGrowth:2.5,inflation:3.4,foodAutonomy:60,nationalStability:0}}};
+ const standard={...definition,custom:false};
+ for(const d of [null,standard,definition,{custom:true,sections:[{key:"one",label:"One",stats:[{key:"example",label:"Example",kind:"index"}]}]}]){
+  assert.deepEqual(validateStartingStatBaselines(native,world,d),native);
+  const seeded=seedScenarioStatBaselines(world,{...world,startingStatBaselines:native},d);
+  const s=normalizeCountryStatSheet(seeded.countryStats.Latvia);
+  assert.equal(s.population.total,1900000);assert.equal(s.population.annualGrowthRate,-0.4);
+  assert.equal(s.economy.gdp,42000000000);assert.equal(s.economy.budgetBalance,0);
+  assert.equal(s.economy.gdpGrowth,2.5);assert.equal(s.indices.foodAutonomy,60);assert.equal(s.stability,0);
+ }
+ assert.throws(()=>validateStartingStatBaselines(baseline,world,standard),/Custom opening readings require/);
+ assert.throws(()=>validateStartingStatBaselines({Latvia:{native:{totalPopulation:0}}},world,null),/Invalid native/);
+ assert.throws(()=>validateStartingStatBaselines({Latvia:{native:{gdpPerCapita:100}}},world,null),/Unsupported or derived/);
+ assert.throws(()=>validateStartingStatBaselines({Latvia:{native:{gdpGrowthMonthly:1}}},world,null),/Unsupported or derived/);
+ const existing={...world,countryStats:{Latvia:{territorialComponents:[{geography:"Latvia",population:1800000,gdpPerCapita:20000,group:"core"}]}}};
+ assert.throws(()=>seedScenarioStatBaselines(existing,{...existing,startingStatBaselines:native},null),/Reconcile existing territorial components/);
+});
+test("first standard assessment completes the native ledger without rerating existing readings",async()=>{
+ const {completeNativeStatBaseline,aggregateTerritorialEconomy}=await import("./countryStats.js");
+ const native={Latvia:{native:{totalPopulation:1900001,gdp:42000000000,budgetBalance:0,publicDebt:48,annualPopulationGrowth:-0.4,foodAutonomy:60,nationalStability:0}}};
+ const prior=seedScenarioStatBaselines(world,{...world,startingStatBaselines:native},null).countryStats.Latvia;
+ const generated={capital:"Riga",continent:"Europe",government:"Republic",leader:"Leader",stability:80,indices:{foodAutonomy:90},economy:{gdpGrowth:3,inflation:2,unemployment:5,budgetBalance:-5,publicDebt:70,currency:"EUR"},population:{annualGrowthRate:1},gdpBreakdown:{agriculture:5,industry:25,services:70},territorialScope:"mapped",territorialComponents:[{geography:"A",population:1000000,gdpPerCapita:10000,group:"core"},{geography:"B",population:300000,gdpPerCapita:15000,group:"integrated"}]};
+ const next=completeNativeStatBaseline(prior,generated);
+ assert.equal(next.population.total,1900001);assert.equal(aggregateTerritorialEconomy(next.territorialComponents).population,1900001);
+ assert.deepEqual(next.territorialComponents.map(c=>c.geography),["A","B"]);
+ assert.ok(Math.abs(next.economy.gdp-42000000000)<=9502);
+ assert.equal(next.economy.budgetBalance,0);assert.equal(next.economy.publicDebt,48);assert.equal(next.population.annualGrowthRate,-0.4);
+ assert.equal(next.indices.foodAutonomy,60);assert.equal(next.stability,0);
+ assert.equal(next.economy.gdpGrowth,3);assert.equal(next.capital,"Riga");
+ assert.equal(completeNativeStatBaseline(next,generated).population.total,1300000);
+ assert.equal(completeNativeStatBaseline(null,generated).population.total,1300000);
+ assert.equal(prior.territorialComponents,undefined);
+ const {buildTargetDossierKernel}=await import("../Game/AI/countryStatsWorkerKernel.js");
+ const dossier=buildTargetDossierKernel({bundle:{world:{polityOverrides:{Latvia:{name:"Latvia",population:1800000}},countryStats:{Latvia:prior}}},code:"Latvia"});
+ assert.match(dossier,/Current canonical population: 1900001/);
+ assert.doesNotMatch(dossier,/1800000/);
+});

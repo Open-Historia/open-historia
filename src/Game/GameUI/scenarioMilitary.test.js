@@ -72,7 +72,8 @@ test("an answer fills in what a polity lacks, its people only where the designer
   const { world: next, written } = withMilitaryRatings(world(), roster, ratings);
   assert.deepEqual(written, ["Aland", "Cisland", "The Watch"]);
   assert.deepEqual(next.polityOverrides.Aland, { name: "Aland", color: "#123456", population: 5e6, military: { quality: 80, technology: 90 } }, "what the designer set stands");
-  assert.deepEqual(next.polityOverrides.Cisland, { name: "Cisland", population: 3400000, military: FULL }, "a country with no record of its own gets one");
+  assert.deepEqual(next.polityOverrides.Cisland, { name: "Cisland", military: FULL }, "a country with no record of its own gets one");
+  assert.equal(next.startingStatBaselines.Cisland.native.totalPopulation,3400000);
   assert.deepEqual(next.groups["The Watch"].military, { quality: 75, manpowerShare: 60 });
   assert.equal(next.groups["The Watch"].population, 2000);
   assert.equal(next.polityOverrides.Gone.status, "dissolved", "the rest of the world is as it was");
@@ -112,13 +113,10 @@ test("a whole run: forty-five countries in three requests, each rated against al
   assert.equal(scenarioMilitaryRoster(scenario).filter(wantsMilitaryRating).length, 0, "every country rated, its people too");
 });
 
-test("the Scenario Editor's Wars feature has the run, saving into the scenario batch by batch", () => {
-  const bar = read("libraryBar.jsx");
-  assert.ok(/extras=\{kind === "scenario" \? \{\s*fronts: \([\s\S]*?<ScenarioMilitaryPanel/.test(bar), "under the Wars feature in the Features tab");
-  const panel = read("ScenarioMilitaryPanel.jsx");
-  assert.ok(panel.includes("const ratings = await rateMilitaryBatch({"));
-  assert.ok(panel.includes("const saved = await saveScenario(scenarioId, { world: next });"));
-  assert.ok(panel.includes(">Rate every country</button>"));
-  assert.ok(panel.includes(">Stop</button>"));
-  assert.equal(panel.toLowerCase().includes("gradient"), false);
+test("the legacy Wars feature routes into the staged assessment studio",()=>{
+ const bar=read("libraryBar.jsx"),panel=read("ScenarioMilitaryPanel.jsx"),designer=read("AdvancedScenarioDesigner.jsx");
+ assert.match(bar,/<ScenarioMilitaryPanel onOpenAdvanced=\{onOpenAdvanced\}/);
+ assert.match(panel,/onClick=\{onOpenAdvanced\}/);
+ assert.doesNotMatch(panel,/rateMilitaryBatch|saveScenario/);
+ assert.match(designer,/militaryTab==="generation"&&<DesignerMilitaryGeneration/);
 });

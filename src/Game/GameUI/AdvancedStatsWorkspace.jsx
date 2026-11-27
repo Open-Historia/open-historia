@@ -148,8 +148,8 @@ const Inspector=({selected,section,row,sections,editRow,editSection,remove,step,
   </aside>;
 };
 
-export default function AdvancedStatsWorkspace({value,onChange,failed,busy,editorHistory,clipboardRef,compositionForMode,styleClipboard,onCopyStyle,baselines={},baselineWorld={},baselineScenarioId,baselineCountry,baselineScratch,onBaselineScratchChange,onBaselinesChange}) {
-  const [mode,setMode]=useState("layout"),[selected,setSelected]=useState(null),[create,setCreate]=useState(null);
+export default function AdvancedStatsWorkspace({value,onChange,failed,busy,editorHistory,clipboardRef,compositionForMode,styleClipboard,onCopyStyle,baselines={},baselineWorld={},baselineScenarioId,baselineCountry,baselineScratch,onBaselineScratchChange,onBaselinesChange,initialMode="layout"}) {
+  const [mode,setMode]=useState(initialMode),[selected,setSelected]=useState(null),[create,setCreate]=useState(null);
   const [name,setName]=useState(""),[kind,setKind]=useState("index"),[error,setError]=useState(""),[notice,setNotice]=useState("");
   const [deletion,setDeletion]=useState(null);
   const [dragPreview,setDragPreview]=useState(null),[checked,setChecked]=useState([]);

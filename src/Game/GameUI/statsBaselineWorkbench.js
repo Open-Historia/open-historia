@@ -1,13 +1,12 @@
 /*! Pure UI projection of the existing scenario baseline authority. */
-import {baselineNativeRows} from "../../runtime/scenarioStatBaselines.js";
-import {normalizeStatSheetDefinition,nativeStatOwnerMetric,readCompositionValue} from "../../runtime/statIndexDefinitions.js";
+import {baselineNativeRows,normalizeBaselineDefinition} from "../../runtime/scenarioStatBaselines.js";
+import {nativeStatOwnerMetric,readCompositionValue} from "../../runtime/statIndexDefinitions.js";
 const rowId=(family,key)=>family+":"+key;
 export function baselineWorkbenchGroups(definition){
- const d=normalizeStatSheetDefinition(definition);
- if(!d.custom)return [];
+ const d=normalizeBaselineDefinition(definition);
  const native=new Map(baselineNativeRows(d).map(r=>[r.id,r]));
  const seen=new Set();
- const groups=d.sections.map(s=>({...s,stats:s.stats.flatMap(r=>{
+ const groups=(d.custom?d.sections:[]).map(s=>({...s,stats:s.stats.flatMap(r=>{
   if(!r.nativeMetric)return [{...r,family:"customStats",id:rowId("customStats",r.key)}];
   const owner=nativeStatOwnerMetric(r.nativeMetric),n=native.get(owner);
   if(!n||seen.has(owner))return [];

@@ -247,6 +247,7 @@ export const renamePolityInWorld = (world, fromName, toName) => {
   put("markers", mapRows(world?.markers, (marker) => ({ ...marker, ownerCode: one(marker.ownerCode) })));
   put("spies", mapRows(world?.spies, (spy) => ({ ...spy, owner: one(spy.owner), target: one(spy.target) })));
   put("wars", mapRows(world?.wars, (war) => ({ ...war, sideA: mapList(war.sideA, fromKey, to), sideB: mapList(war.sideB, fromKey, to) })));
+  put("scenarioFronts",mapRows(world?.scenarioFronts,front=>Array.isArray(front.sides)?{...front,sides:front.sides.map(side=>mapList(side,fromKey,to))}:front));
   // Keep the current obligation parties canonical without rewriting the
   // immutable peace source, war reference or private historical receipts.
   put("reparations",mapRows(world?.reparations,row=>({...row,payer:one(row.payer),receiver:one(row.receiver)})));
@@ -330,6 +331,7 @@ export const reconcileMapPolityAuthoringOps = (world, operations) => {
       if (from && to && !samePolityName(from, to)) next = renamePolityInWorld(next, from, to).world;
     } else if (operation?.op === "remove") {
       const key = str(operation.key);
+      if(key&&Array.isArray(next?.scenarioFronts)&&next.scenarioFronts.some(front=>Array.isArray(front?.sides)&&front.sides.some(side=>Array.isArray(side)&&side.some(name=>samePolityName(name,key)))))throw new Error("Remove the polity from authored starting fronts before deleting it from the map.");
       if (key) next = removePoliticalActorFromWorld(next, key).world;
     }
   }

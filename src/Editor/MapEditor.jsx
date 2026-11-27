@@ -32,6 +32,7 @@ import ReferencePanel from "./ReferencePanel.jsx";
 import FeatureManager from "./FeatureManager.jsx";
 import UnitsPanel from "./UnitsPanel.jsx";
 import UnitPopup from "./UnitPopup.jsx";
+import { startingUnitMovePatch } from "../runtime/startingUnitAuthoring.js";
 import ClipboardPanel from "./ClipboardPanel.jsx";
 import {
   buildClipboardPayload,
@@ -223,6 +224,10 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
   const [hydrated, setHydrated] = useState(false);
   const hydratedRef = useRef(false);
   const [cityPopup, setCityPopup] = useState(null); // {id, x, y, isNew} — inline city editor
+  const deploymentHandled=useRef(false);
+  const [deploymentFocus,setDeploymentFocus]=useState("");
+  const [movingUnitId,setMovingUnitId]=useState("");
+  const [unitMoveError,setUnitMoveError]=useState("");
   const [unitPopup, setUnitPopup] = useState(null); // {id, x, y, isNew} — inline unit editor
   const [featureSelection, setFeatureSelection] = useState([]); // feature ids ticked in the Features panel or box-selected on the map
   const [customBg, setCustomBg] = useState(null); // live background applied to the map
@@ -334,6 +339,32 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
   useEffect(() => {
     if (hydrated && reviewSource) setOpenPanel("suggestions");
   }, [hydrated, reviewSource]);
+  const {units:deploymentUnits,setActiveTool:setDeploymentTool,activeTool:deploymentTool}=d;
+  useEffect(()=>{
+    const intent=initialMap?.deploymentIntent;
+    if(!hydrated||!api||!intent||reviewSource||deploymentHandled.current)return;
+    deploymentHandled.current=true;
+    setOpenPanel("units");
+    api.setLayerVisibility?.("units",true);
+    if(intent.mode==="place"){setDeploymentTool("unit");return;}
+    const unit=deploymentUnits.find(u=>u.id===intent.id);
+    if(!unit)return;
+    setDeploymentFocus(unit.id);
+    api.locateFeature?.([unit.lng,unit.lat]);
+    if(intent.mode==="move"){setMovingUnitId(unit.id);setDeploymentTool("unit");}
+  },[hydrated,api,initialMap,reviewSource,deploymentUnits,setDeploymentTool]);
+  useEffect(()=>{
+    if(movingUnitId&&(deploymentTool!=="unit"||openPanel!=="units")){
+      setMovingUnitId("");setUnitMoveError("");
+      if(deploymentTool==="unit")setDeploymentTool("select");
+    }
+  },[movingUnitId,deploymentTool,openPanel,setDeploymentTool]);
+  const startUnitMove=id=>{
+    if(!d.units.some(u=>u.id===id))return;
+    setUnitPopup(null);setMovingUnitId(id);setUnitMoveError("");d.setActiveTool("unit");
+    api?.setLayerVisibility?.("units",true);
+  };
+  const cancelUnitMove=()=>{setMovingUnitId("");setUnitMoveError("");d.setActiveTool("select");};
 
   // ---- the region clipboard: pieces of one map pasted into another ----------
   // The clipboard lives in regionClipboard.js (IndexedDB behind a module
@@ -1976,11 +2007,22 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
           return step;
         }}
         onUnitCreate={({ pixel, ...partial }) => {
+          if(movingUnitId){
+            const patch=startingUnitMovePatch(partial.lng,partial.lat);
+            if(!patch){setUnitMoveError("Choose a valid map position.");return;}
+            const step=patchRowStep(d.units,d.setUnits,movingUnitId,patch);
+            if(step)api?.pushStep?.(step);
+            cancelUnitMove();
+            return;
+          }
           const id = newId("unit");
           d.setUnits((list) => [...list, { id, name: "New unit", type: "infantry", strength: 100, composition: "", note: "", ...partial }]);
           setUnitPopup({ id, x: pixel?.[0] ?? 80, y: pixel?.[1] ?? 80, isNew: true });
         }}
-        onUnitEdit={({ id, pixel }) => setUnitPopup({ id, x: pixel[0], y: pixel[1], isNew: false })}
+        onUnitEdit={({ id, pixel }) => {
+          if(movingUnitId){setUnitMoveError("Choose an empty point on the map for the new position.");return;}
+          setUnitPopup({ id, x: pixel[0], y: pixel[1], isNew: false });
+        }}
         onUnitRemove={(id) => {
           const step = removeRowStep(d.units, d.setUnits, id);
           setUnitPopup((p) => (p?.id === id ? null : p));
@@ -2227,6 +2269,11 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
         <UnitsPanel
           units={d.units}
           unitTypes={initialMap?.unitTypes ?? []}
+          initialFocused={deploymentFocus}
+          movingId={movingUnitId}
+          moveError={unitMoveError}
+          onMove={startUnitMove}
+          onCancelMove={cancelUnitMove}
           polityName={(key) => String(d.polities?.[key]?.name || key || "")}
           activeTool={d.activeTool}
           setActiveTool={d.setActiveTool}
