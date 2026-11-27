@@ -6,6 +6,7 @@ import {
 } from "./politicalActors.js";
 import { normalizePoliticalPressureState } from "./politicalPressure.js";
 import { politicalIssueEntries } from "./politicalIssueRegistry.js";
+import { governmentApprovalChange } from "./governmentApproval.js";
 import { POLITICAL_ACTOR_OPS } from "./politicalActorOps.js";
 
 export const POLITICAL_RESPONSE_RESULT_VERSION = 1;
@@ -261,7 +262,7 @@ const powerBlocResponseForActor = ({ actor, polityKey, pressures, updatedAt }) =
 
 export const advancePoliticalResponseForActor = (
   inputActor,
-  { polityKey = "", updatedAt = "" } = {},
+  { polityKey = "", updatedAt = "", approvalEligible = true } = {},
 ) => {
   const actor = normalizePoliticalActorRecord(inputActor, polityKey);
   if (!actor) return { polityKey: clean(polityKey), changes: [], operations: [] };
@@ -276,7 +277,10 @@ export const advancePoliticalResponseForActor = (
     channel.collection === "powerBlocs" ? powerBlocResponseForActor(args)
       : channel.metric === "support" ? partyResponseForActor(args) : partyInfluenceResponseForActor(args));
 
+  const approval = approvalEligible ? governmentApprovalChange(actor, pressures) : null;
+  if (approval) changes.push(approval);
   const operations = changes.map((change) => {
+    if (change.kind === "government-approval") return { op: POLITICAL_ACTOR_OPS.SET_GOVERNMENT, polityKey: key, patch: { approval: change.to } };
     if (change.kind === "party") {
       return {
         op: POLITICAL_ACTOR_OPS.SET_PARTY_SUPPORT,
@@ -307,7 +311,7 @@ export const advancePoliticalResponseForActor = (
 // Pure batch calculation only. It does not mutate world state, create actors,
 // write saves, schedule ticks, or emit timeline events. The future political
 // clock owns invocation; callers commit `operations` through politicalActorOps.
-export const advancePoliticalResponseBatch = ({ actorsByPolity = {}, updatedAt = "" } = {}) => {
+export const advancePoliticalResponseBatch = ({ actorsByPolity = {}, updatedAt = "", approvalEligiblePolities = null } = {}) => {
   const source = actorsByPolity && typeof actorsByPolity === "object" && !Array.isArray(actorsByPolity)
     ? actorsByPolity
     : {};
@@ -315,7 +319,7 @@ export const advancePoliticalResponseBatch = ({ actorsByPolity = {}, updatedAt =
   const changesByPolity = {};
 
   for (const polityKey of Object.keys(source).sort((left, right) => left.localeCompare(right))) {
-    const result = advancePoliticalResponseForActor(source[polityKey], { polityKey, updatedAt });
+    const result = advancePoliticalResponseForActor(source[polityKey], { polityKey, updatedAt, approvalEligible: approvalEligiblePolities === null || approvalEligiblePolities.has(polityKey) });
     if (!result.changes.length) continue;
     changesByPolity[polityKey] = result.changes;
     operations.push(...result.operations);

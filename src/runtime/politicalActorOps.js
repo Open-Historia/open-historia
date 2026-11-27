@@ -17,6 +17,7 @@ import {
   resolvePoliticalPowerBloc,
 } from "./politicalActors.js";
 import { normalizePoliticalPressureState } from "./politicalPressure.js";
+import { governmentApprovalInvalidated, GOVERNMENT_APPROVAL_BOUNDARY_OPS } from "./governmentApproval.js";
 import { validateElectionChangeShape, validateElectionScheduleChange } from "./electionSchedule.js";
 import { validatePoliticalTraitPatch } from "./politicalTraitRegistry.js";
 
@@ -166,8 +167,14 @@ const actorContext = (world, polityKey, { create = false } = {}) => {
   };
 };
 
-const commitActor = (world, key, actor) => {
+const commitActor = (world, key, actor, operation) => {
   const normalized = normalizePoliticalActorRecord(actor, key);
+  if (GOVERNMENT_APPROVAL_BOUNDARY_OPS.has(operation?.op)
+    && !(operation.op === POLITICAL_ACTOR_OPS.SET_GOVERNMENT && hasOwn(operation.patch, "approval"))
+    && normalized.government.approval !== undefined
+    && governmentApprovalInvalidated(world.politicalActors.byPolity[key], normalized)) {
+    delete normalized.government.approval;
+  }
   world.politicalActors.byPolity[key] = normalized;
   return normalized;
 };
@@ -290,6 +297,7 @@ export const validatePoliticalActorOperationShape = (operation, { allowNativeDer
   } else if (op === POLITICAL_ACTOR_OPS.SET_GOVERNMENT) {
     const patch = objectPatch(operation.patch);
     if (!patch || !Object.keys(patch).length) return "set-government requires a non-empty patch object.";
+    if (hasOwn(patch, "approval") && patch.approval !== null && clampPercent(patch.approval) == null) return "set-government approval requires a numeric percent or null to clear it.";
     const electionError = validateElectionChangeShape(operation);
     if (electionError) return electionError;
     for (const office of ["headOfState", "headOfGovernment"]) {
@@ -365,7 +373,7 @@ export const applyPoliticalActorOperation = (world, operation, { strictElectionT
       return result({ op, error: `Party already exists: ${party.name}.` });
     }
     actor.parties = [...asArray(actor.parties), party];
-    return result({ applied: true, op, actor: commitActor(world, key, actor) });
+    return result({ applied: true, op, actor: commitActor(world, key, actor, operation) });
   }
 
   if (op === POLITICAL_ACTOR_OPS.UPDATE_PARTY) {
@@ -389,7 +397,7 @@ export const applyPoliticalActorOperation = (world, operation, { strictElectionT
 
     const nextParty = normalizePoliticalParty({ ...existing, ...patch, id: existing.id });
     actor.parties = asArray(actor.parties).map((party) => party.id === existing.id ? nextParty : party);
-    return result({ applied: true, op, actor: commitActor(world, key, actor) });
+    return result({ applied: true, op, actor: commitActor(world, key, actor, operation) });
   }
 
   if (op === POLITICAL_ACTOR_OPS.SET_PARTY_SUPPORT) {
@@ -398,7 +406,7 @@ export const applyPoliticalActorOperation = (world, operation, { strictElectionT
     const percent = clampPercent(operation.percent);
     if (percent == null) return result({ op, error: "set-party-support requires a numeric percent." });
     found.party.support = { percent, basis: "campaign-derived" };
-    return result({ applied: true, op, actor: commitActor(world, key, actor) });
+    return result({ applied: true, op, actor: commitActor(world, key, actor, operation) });
   }
 
   if (op === POLITICAL_ACTOR_OPS.SET_PARTY_INFLUENCE) {
@@ -411,7 +419,7 @@ export const applyPoliticalActorOperation = (world, operation, { strictElectionT
       percent,
       basis: "campaign-derived",
     };
-    return result({ applied: true, op, actor: commitActor(world, key, actor) });
+    return result({ applied: true, op, actor: commitActor(world, key, actor, operation) });
   }
 
   if (op === POLITICAL_ACTOR_OPS.SET_PARTY_LEADER) {
@@ -422,7 +430,7 @@ export const applyPoliticalActorOperation = (world, operation, { strictElectionT
       return result({ op, error: "set-party-leader requires a leader name/object." });
     }
     found.party.leader = cloneValue(leader);
-    return result({ applied: true, op, actor: commitActor(world, key, actor) });
+    return result({ applied: true, op, actor: commitActor(world, key, actor, operation) });
   }
 
   if (op === POLITICAL_ACTOR_OPS.CREATE_POWER_BLOC) {
@@ -432,7 +440,7 @@ export const applyPoliticalActorOperation = (world, operation, { strictElectionT
       return result({ op, error: `Power bloc already exists: ${bloc.name}.` });
     }
     actor.powerBlocs = [...asArray(actor.powerBlocs), bloc];
-    return result({ applied: true, op, actor: commitActor(world, key, actor) });
+    return result({ applied: true, op, actor: commitActor(world, key, actor, operation) });
   }
 
   if (op === POLITICAL_ACTOR_OPS.UPDATE_POWER_BLOC) {
@@ -456,7 +464,7 @@ export const applyPoliticalActorOperation = (world, operation, { strictElectionT
 
     const nextBloc = normalizePoliticalPowerBloc({ ...existing, ...patch, id: existing.id });
     actor.powerBlocs = asArray(actor.powerBlocs).map((bloc) => bloc.id === existing.id ? nextBloc : bloc);
-    return result({ applied: true, op, actor: commitActor(world, key, actor) });
+    return result({ applied: true, op, actor: commitActor(world, key, actor, operation) });
   }
 
   if (op === POLITICAL_ACTOR_OPS.SET_POWER_BLOC_INFLUENCE) {
@@ -484,21 +492,21 @@ export const applyPoliticalActorOperation = (world, operation, { strictElectionT
       else delete influence.label;
     }
     found.bloc.influence = influence;
-    return result({ applied: true, op, actor: commitActor(world, key, actor) });
+    return result({ applied: true, op, actor: commitActor(world, key, actor, operation) });
   }
 
   if (op === POLITICAL_ACTOR_OPS.SET_POLITICAL_PRESSURES) {
     const state = normalizePoliticalPressureState(operation.state || operation.pressures);
     if (Object.keys(state.issues).length || state.updatedAt) actor.politicalPressures = state;
     else delete actor.politicalPressures;
-    return result({ applied: true, op, actor: commitActor(world, key, actor) });
+    return result({ applied: true, op, actor: commitActor(world, key, actor, operation) });
   }
 
   if (op === POLITICAL_ACTOR_OPS.SET_BEHAVIORAL_DISPOSITION) {
     const state = normalizePoliticalBehavioralDisposition(operation.state ?? operation.disposition);
     if (state) actor.behavioralDisposition = state;
     else delete actor.behavioralDisposition;
-    return result({ applied: true, op, actor: commitActor(world, key, actor) });
+    return result({ applied: true, op, actor: commitActor(world, key, actor, operation) });
   }
 
   if (op === POLITICAL_ACTOR_OPS.SET_POLITICAL_SYSTEM) {
@@ -512,7 +520,7 @@ export const applyPoliticalActorOperation = (world, operation, { strictElectionT
       ...(actor.politicalSystem && typeof actor.politicalSystem === "object" ? actor.politicalSystem : {}),
       ...patch,
     };
-    return result({ applied: true, op, actor: commitActor(world, key, actor) });
+    return result({ applied: true, op, actor: commitActor(world, key, actor, operation) });
   }
 
   if (op === POLITICAL_ACTOR_OPS.FORM_COALITION) {
@@ -527,7 +535,7 @@ export const applyPoliticalActorOperation = (world, operation, { strictElectionT
     updateGovernmentMembership(actor, ruling.ids, coalitionIds, {
       coalitionName: operation.coalitionName,
     });
-    return result({ applied: true, op, actor: commitActor(world, key, actor) });
+    return result({ applied: true, op, actor: commitActor(world, key, actor, operation) });
   }
 
   // A party dissolved, merged away or abolished (the Politics tab's "remove", the Political World's now): out of the
@@ -539,7 +547,7 @@ export const applyPoliticalActorOperation = (world, operation, { strictElectionT
     const government = actor.government && typeof actor.government === "object" ? actor.government : {};
     actor.parties = asArray(actor.parties).filter((party) => party.id !== id);
     updateGovernmentMembership(actor, asArray(government.rulingPartyIds).filter((partyId) => partyId !== id), asArray(government.coalitionPartyIds).filter((partyId) => partyId !== id));
-    return result({ applied: true, op, actor: commitActor(world, key, actor) });
+    return result({ applied: true, op, actor: commitActor(world, key, actor, operation) });
   }
 
   if (op === POLITICAL_ACTOR_OPS.LEAVE_COALITION) {
@@ -550,7 +558,7 @@ export const applyPoliticalActorOperation = (world, operation, { strictElectionT
     const rulingIds = asArray(government.rulingPartyIds).filter((partyId) => partyId !== id);
     const coalitionIds = asArray(government.coalitionPartyIds).filter((partyId) => partyId !== id);
     updateGovernmentMembership(actor, rulingIds, coalitionIds);
-    return result({ applied: true, op, actor: commitActor(world, key, actor) });
+    return result({ applied: true, op, actor: commitActor(world, key, actor, operation) });
   }
 
   if (op === POLITICAL_ACTOR_OPS.SET_GOVERNMENT) {
@@ -591,7 +599,7 @@ export const applyPoliticalActorOperation = (world, operation, { strictElectionT
       );
     }
 
-    return result({ applied: true, op, actor: commitActor(world, key, actor) });
+    return result({ applied: true, op, actor: commitActor(world, key, actor, operation) });
   }
 
   if (op === POLITICAL_ACTOR_OPS.REPLACE_LEADER) {
@@ -608,7 +616,7 @@ export const applyPoliticalActorOperation = (world, operation, { strictElectionT
     // The head of state is the record's leader, and holds that office (politicalActors.js leaderOfOffices).
     if (office === "headOfState") actor.leader = { ...(typeof leader === "string" ? { name: clean(leader) } : cloneValue(leader)), office };
     else if (actor.leader) actor.leader = leaderAfterOfficeChange(actor.leader, before, actor.government);
-    return result({ applied: true, op, actor: commitActor(world, key, actor) });
+    return result({ applied: true, op, actor: commitActor(world, key, actor, operation) });
   }
 
   if (op === POLITICAL_ACTOR_OPS.SET_STRATEGY) {
@@ -618,7 +626,7 @@ export const applyPoliticalActorOperation = (world, operation, { strictElectionT
     for (const field of ["goals", "fears", "ambitions", "domesticPressures"]) {
       if (field in patch) actor[field] = cloneValue(patch[field]);
     }
-    return result({ applied: true, op, actor: commitActor(world, key, actor) });
+    return result({ applied: true, op, actor: commitActor(world, key, actor, operation) });
   }
 
   if (op === POLITICAL_ACTOR_OPS.SET_TRAITS) {
@@ -633,7 +641,7 @@ export const applyPoliticalActorOperation = (world, operation, { strictElectionT
       ...(actor.traits && typeof actor.traits === "object" ? actor.traits : {}),
       ...cloneValue(validated.traits),
     };
-    return result({ applied: true, op, actor: commitActor(world, key, actor) });
+    return result({ applied: true, op, actor: commitActor(world, key, actor, operation) });
   }
 
   if (op === POLITICAL_ACTOR_OPS.SET_PERCEPTIONS) {
@@ -644,7 +652,7 @@ export const applyPoliticalActorOperation = (world, operation, { strictElectionT
       ...(actor.perceptions && typeof actor.perceptions === "object" ? actor.perceptions : {}),
       ...cloneValue(operation.perceptions),
     };
-    return result({ applied: true, op, actor: commitActor(world, key, actor) });
+    return result({ applied: true, op, actor: commitActor(world, key, actor, operation) });
   }
 
   if (op === POLITICAL_ACTOR_OPS.REMOVE_PERCEPTION) {
@@ -657,7 +665,7 @@ export const applyPoliticalActorOperation = (world, operation, { strictElectionT
     if (!actualKey) return result({ op, error: `Unknown perception target: ${target}.` });
     delete perceptions[actualKey];
     actor.perceptions = perceptions;
-    return result({ applied: true, op, actor: commitActor(world, key, actor) });
+    return result({ applied: true, op, actor: commitActor(world, key, actor, operation) });
   }
 
   return result({ op, error: `Unsupported Political Actor operation: ${op}.` });

@@ -6,6 +6,7 @@ import { advancePoliticalBackgroundBatchInWorker } from "./politicalBackgroundCl
 import { buildPoliticalClockPlan, normalizePoliticalSimulationClock } from "./politicalClock.js";
 import { derivePoliticalStructuralSignals, politicalTerritorySnapshot } from "./politicalStructuralPressure.js";
 import { collectPoliticalEventPulses } from "./politicalEventPressure.js";
+import { governmentApprovalWindows } from "./governmentApproval.js";
 import { compareGameDates, isCanonicalGameDate } from "./gameDates.js";
 
 const cloneValue = (value) => {
@@ -111,12 +112,14 @@ export const advancePoliticalBackgroundSimulation = async ({
     groups,
   });
 
+  const approvalWindowByPolity = !previousWorld && plan.effectiveFromDate !== fromDate ? {} : governmentApprovalWindows({ world: politicalWorld, previousWorld, events, fromDate, toDate: plan.toDate, round });
   let computed;
   try {
     computed = await backgroundAdvance({
       actorsByPolity: cloneValue(actors.byPolity),
       signalsByPolity,
       eventPulsesByPolity,
+      approvalWindowByPolity,
       responseRemainderMonths: plan.nextClock.responseRemainderMonths,
       months: plan.elapsedMonths,
       updatedAt: plan.toDate,
@@ -153,7 +156,26 @@ export const advancePoliticalBackgroundSimulation = async ({
     };
   }
 
-  const responseApply = applyPoliticalActorOperations(nextWorld, computed?.responseOperations || []);
+  const responseOperations = computed?.responseOperations || [];
+  // A background response may adjust only an already-known approval reading,
+  // never create a government, overwrite a fresh assessment or alter its offices.
+  const refusedApproval = responseOperations.find(operation => {
+    if (operation?.op !== POLITICAL_ACTOR_OPS.SET_GOVERNMENT) return false;
+    const key = operation.polityKey;
+    const before = actors.byPolity[key]?.government?.approval;
+    const value = operation.patch?.approval;
+    const duration = Object.hasOwn(approvalWindowByPolity, key) ? approvalWindowByPolity[key] : 0;
+    return !duration || !plan.responseTicks || !Number.isFinite(before)
+      || !Number.isFinite(value) || value < 0 || value > 100
+      || Object.keys(operation.patch || {}).length !== 1
+      || Math.abs(value - before) > 1.5 * Math.min(plan.responseTicks, Math.ceil(duration)) + 0.0001;
+  });
+  if (refusedApproval) return {
+    world: inputWorld, skipped: true, reason: "response-commit-failed", plan,
+    pressureChangedPolities: 0, responseChangedEntities: 0,
+    errors: ["Native background approval response exceeded its eligible scope."],
+  };
+  const responseApply = applyPoliticalActorOperations(nextWorld, responseOperations);
   if (responseApply.failed) {
     return {
       world: inputWorld,

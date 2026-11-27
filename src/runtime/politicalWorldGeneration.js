@@ -403,8 +403,8 @@ const hasBehavioralDomesticContext = (actor) => (
 
 const hasDomesticContext = (actor) => (
   (Array.isArray(actor?.domesticPressures) && actor.domesticPressures.length > 0) ||
-  Number.isFinite(Number(actor?.government?.approval)) ||
-  Number.isFinite(Number(actor?.government?.stability))
+  landscapePercent(actor?.government?.approval) != null ||
+  landscapePercent(actor?.government?.stability) != null
 );
 
 export const assessPoliticalGenerationNeeds = (

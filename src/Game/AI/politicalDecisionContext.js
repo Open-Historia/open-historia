@@ -98,8 +98,9 @@ const projectPoliticalSystem = (value) => {
 
 const projectGovernment = (value) => {
   const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
-  const approval = Number(source.approval);
-  const stability = Number(source.stability);
+  const numeric = value => typeof value === "number" || (typeof value === "string" && value.trim()) ? Number(value) : NaN;
+  const approval = numeric(source.approval);
+  const stability = numeric(source.stability);
   return {
     ...(clippedText(source.form, 220) ? { form: clippedText(source.form, 220) } : {}),
     ...(clippedText(source.ideology, 320) ? { ideology: clippedText(source.ideology, 320) } : {}),

@@ -4,6 +4,7 @@ import {
   normalizePoliticalActorRecord,
   normalizePoliticalActors,
   normalizePoliticalBehavioralDisposition,
+  POLITICAL_REPRESENTATIONS,
 } from "./politicalActors.js";
 import { normalizePoliticalPressureState } from "./politicalPressure.js";
 import { politicalIssueEntries, politicalIssueValue } from "./politicalIssueRegistry.js";
@@ -107,6 +108,7 @@ const averageNamedPerception = (perceptions, aliases, { invert = false } = {}) =
 };
 
 const governingSupport = (actor) => {
+  if (actor?.politicalSystem?.representation !== POLITICAL_REPRESENTATIONS.ELECTORAL) return null;
   const government = actor?.government && typeof actor.government === "object" ? actor.government : {};
   const ids = new Set([
     ...(Array.isArray(government.rulingPartyIds) ? government.rulingPartyIds : []),
@@ -117,7 +119,7 @@ const governingSupport = (actor) => {
     .filter((party) => ids.has(party?.id))
     .map((party) => finite(party?.support?.percent))
     .filter((value) => value != null);
-  if (!values.length) return null;
+  if (values.length !== ids.size) return null;
   return round1(clamp(values.reduce((sum, value) => sum + value, 0), 0, 100));
 };
 

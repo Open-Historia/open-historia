@@ -19,6 +19,11 @@ const applyEphemeralResponseOperation = (actorsByPolity, operation) => {
   const actor = actorsByPolity?.[operation?.polityKey];
   if (!actor) return false;
 
+  if (operation.op === POLITICAL_ACTOR_OPS.SET_GOVERNMENT) {
+    if (typeof actor.government?.approval !== "number" || Object.keys(operation.patch || {}).length !== 1 || !Number.isFinite(operation.patch?.approval)) return false;
+    actor.government.approval = operation.patch.approval;
+    return true;
+  }
   if (operation.op === POLITICAL_ACTOR_OPS.SET_PARTY_SUPPORT) {
     const party = (actor.parties || []).find((entry) => entry.id === operation.partyId);
     if (!party) return false;
@@ -44,6 +49,7 @@ const applyEphemeralResponseOperation = (actorsByPolity, operation) => {
 };
 
 const responseOperationKey = (operation) => {
+  if (operation.op === POLITICAL_ACTOR_OPS.SET_GOVERNMENT) return `${operation.polityKey}|government-approval`;
   if (operation.op === POLITICAL_ACTOR_OPS.SET_PARTY_SUPPORT) return `${operation.polityKey}|party-support|${operation.partyId}`;
   if (operation.op === POLITICAL_ACTOR_OPS.SET_PARTY_INFLUENCE) return `${operation.polityKey}|party-influence|${operation.partyId}`;
   return `${operation.polityKey}|bloc|${operation.blocId}`;
@@ -57,6 +63,7 @@ export const advancePoliticalBackgroundKernel = ({
   actorsByPolity = {},
   signalsByPolity = {},
   eventPulsesByPolity = {},
+  approvalWindowByPolity = null,
   responseRemainderMonths = 0,
   months = 0,
   updatedAt = "",
@@ -116,6 +123,7 @@ export const advancePoliticalBackgroundKernel = ({
     }
     const response = advancePoliticalResponseBatch({
       actorsByPolity: actors.byPolity,
+      approvalEligiblePolities: approvalWindowByPolity === null ? null : new Set(Object.entries(approvalWindowByPolity).filter(([, duration]) => age + 0.0001 < duration).map(([key]) => key)),
       updatedAt: `${clean(updatedAt)}|r${Math.max(0, Math.trunc(Number(round) || 0))}|t${tick + 1}`,
     });
     if (!response.operations.length) continue;
