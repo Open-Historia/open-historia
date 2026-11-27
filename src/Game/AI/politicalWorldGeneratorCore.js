@@ -16,7 +16,7 @@ import { canonicalPoliticalIssueKey, politicalIssuePrompt } from "../../runtime/
 import { POLITICAL_TRAIT_KEYS, validatePoliticalTraitPatch } from "../../runtime/politicalTraitRegistry.js";
 import { compareGameDates, isCanonicalGameDate } from "../../runtime/gameDates.js";
 import { nameKey } from "../../../server/nameKey.js";
-import { POLITICAL_SYSTEM_TYPES, politicalSystemTypeOf, representationForSystem } from "../../runtime/politicalActors.js";
+import { POLITICAL_SYSTEM_TYPES, politicalSystemTypeOf, representationForSystem, politicalLandscapeChannels } from "../../runtime/politicalActors.js";
 
 export const POLITICAL_WORLD_GENERATOR_RESULT_VERSION = 1;
 export const POLITICAL_WORLD_GENERATOR_MAX_ATTEMPTS = 2;
@@ -339,7 +339,7 @@ const canonicalizeTopLevelRepresentationEntities = (actorPatch) => {
 const generatedEstimateShare = (primaryValue, estimateValue, { allowLabel = false } = {}) => {
   const source = isPlainObject(primaryValue) ? primaryValue : {};
   const rawPercent = estimateValue ?? source.percent ?? (typeof primaryValue === "number" ? primaryValue : undefined);
-  const number = Number(rawPercent);
+  const number = (typeof rawPercent === "number" || (typeof rawPercent === "string" && rawPercent.trim())) ? Number(rawPercent) : NaN;
   const percent = Number.isFinite(number) ? Math.max(0, Math.min(100, Math.round(number * 10) / 10)) : null;
   const label = allowLabel ? clean(source.label) : "";
   if (percent == null && !label) return null;
@@ -1510,10 +1510,10 @@ export const buildPoliticalWorldGenerationPrompt = ({
     + `- DECISION AUTHORITY: top-level leader and top-level traits describe the operative primary political decision-maker, not automatically the ceremonial head of state. In parliamentary republics and constitutional monarchies this is normally the head of government; in presidential systems it is normally the president; in semi-presidential systems identify the actually dominant/shared executive; in party-states, juntas, absolute monarchies and personalist systems use the supreme operative leader. Apply this structural rule even when enriching a legacy actor whose leader field merely duplicates a ceremonial head of state. Never use country-name hardcodes.\n`
     + `- QUANTITATIVE ROUND-ZERO LANDSCAPE: when quantitative_landscape is requested, provide approximate integer starting percentages so the campaign has a numeric political baseline. These are estimates, NOT claimed polling measurements. Native code marks them generated-estimate and repairs bad totals/missing values without retrying.\n`
     + `- For electoral representation, put supportEstimate (0-100 integer) on each represented party. Other/unlisted support is allowed ONLY as a genuinely diffuse residual: never use a synthetic party named Other/Independents to satisfy roster coverage. For generated competitive electoral rosters, named meaningful parties should together explain at least ${POLITICAL_GENERATED_ELECTORAL_NAMED_COVERAGE_MIN}% of estimated support; if they do not, materialize additional real significant forces instead of hiding them in Other. Do not use false decimal precision.\n`
-    + `- For party_state representation, prefer influenceEstimate (0-100 integer) on powerBlocs when powerBlocs are present; if the party-state is represented only by parties, put influenceEstimate on those parties. This is political influence/control, NOT voter support.\n`
-    + `- For court_factions, elite_factions, military_factions, revolutionary_factions, or colonial representation, put influenceEstimate (0-100 integer) on each powerBloc. If representation=none but the existing canonical actor already contains powerBlocs, estimate influence for those existing blocs without changing representation. Never invent electoral polling for non-electoral systems.\n`
+    + `- For party_state representation, provide influenceEstimate (0-100 integer) for each represented party. This is political influence/control, NOT voter support. If both parties and powerBlocs exist, estimate both collections.\n`
+    + `- For every existing or generated powerBloc, provide influenceEstimate (0-100 integer), including blocs coexisting with electoral parties or representation=none. Each bloc strength is independent; totals may exceed 100. Preserve representation and existing canon. Never invent electoral polling for non-electoral systems.\n`
     + `- If quantitative_landscape is the ONLY requested need, keep the response tiny: return only the existing stable entity ids (names optional for existing ids) plus supportEstimate/influenceEstimate. Do not rewrite officeholders, ideology, party identity, or other already-canonical state.\n`
-    + `- Need mapping is canonical: political_system -> politicalSystem; governing_structure -> government/leader; representation_entities -> parties for electoral systems, parties and/or powerBlocs for true party_state systems, and powerBlocs for other non-electoral systems; quantitative_landscape -> party supportEstimate for electoral systems or influenceEstimate for non-electoral/party-state power actors; structured_leadership_traits -> traits; entity_response_profiles -> entity politicalResponse; governing_entity_context -> current governing/dominant entity ideology plus concise goals/publicPriorities/publicForeignPolicy (and optional private/internal strategy at richer depths); strategic_context -> goals/fears/ambitions plus government.ideology; structured_perceptions -> perceptions; domestic_context -> domesticPressures and/or government approval/stability.\n`
+    + `- Need mapping is canonical: political_system -> politicalSystem; governing_structure -> government/leader; representation_entities -> parties for electoral systems, parties and/or powerBlocs for true party_state systems, and powerBlocs for other non-electoral systems; quantitative_landscape -> party supportEstimate for electoral systems, party influenceEstimate for party_state, independent influenceEstimate for all represented powerBlocs; structured_leadership_traits -> traits; entity_response_profiles -> entity politicalResponse; governing_entity_context -> current governing/dominant entity ideology plus concise goals/publicPriorities/publicForeignPolicy (and optional private/internal strategy at richer depths); strategic_context -> goals/fears/ambitions plus government.ideology; structured_perceptions -> perceptions; domestic_context -> domesticPressures and/or government approval/stability.\n`
     + `- For domestic_context, use ONLY top-level domesticPressures (an array of pressure strings) and/or government.approval/government.stability. Never create an actorPatch.domesticContext wrapper; it is not canonical Political Actor state.\n`
     + `- TOOL TRANSPORT: actorPatchJson is a JSON STRING containing the actorPatch object. Put the canonical political object inside that string; do not return actorPatch as a nested tool object and do not use markdown fences.\n`
     + `- Inside actorPatchJson, strategic context must be top-level goals/fears/ambitions plus government.ideology. A nested strategicContext object is tolerated and normalized natively, but top-level canonical fields are preferred.\n`
@@ -3304,34 +3304,26 @@ const chunkPoliticalWorldItems = (items, size) => {
   return out;
 };
 
-const quantitativeFastTarget = (actor) => {
+const quantitativeFastTargets = actor => {
   const representation = clean(actor?.politicalSystem?.representation).toLocaleLowerCase();
-  if (representation === GENERATED_REPRESENTATIONS.ELECTORAL) {
-    return { representation, collection: "parties", metric: "support", entities: Array.isArray(actor?.parties) ? actor.parties : [] };
-  }
-  if (representation === GENERATED_REPRESENTATIONS.PARTY_STATE) {
-    const powerBlocs = Array.isArray(actor?.powerBlocs) ? actor.powerBlocs : [];
-    if (powerBlocs.length) return { representation, collection: "powerBlocs", metric: "influence", entities: powerBlocs };
-    return { representation, collection: "parties", metric: "influence", entities: Array.isArray(actor?.parties) ? actor.parties : [] };
-  }
-  const powerBlocs = Array.isArray(actor?.powerBlocs) ? actor.powerBlocs : [];
-  return { representation, collection: "powerBlocs", metric: "influence", entities: powerBlocs };
+  return politicalLandscapeChannels(actor, representation).flatMap(({ entities, metric, collection }) =>
+    entities.map(entity => ({ entity, metric, collection })));
 };
 
 const compactOfficeholderName = (value) => clean(isPlainObject(value) ? value.name : value);
 
 const landscapeFastPolityBlock = (item, { politicalActors, contextByPolity }) => {
   const actor = politicalActors?.byPolity?.[item.polityKey] ?? {};
-  const target = quantitativeFastTarget(actor);
+  const targets = quantitativeFastTargets(actor);
   const government = isPlainObject(actor?.government) ? actor.government : {};
   const rulingIds = new Set(Array.isArray(government.rulingPartyIds) ? government.rulingPartyIds.map(clean).filter(Boolean) : []);
   const coalitionIds = new Set(Array.isArray(government.coalitionPartyIds) ? government.coalitionPartyIds.map(clean).filter(Boolean) : []);
-  const entities = target.entities.map((entity) => {
+  const entities = targets.map(({ entity, metric, collection }) => {
     const id = clean(entity?.id);
     const name = clean(entity?.name || entity?.shortName || id);
     const ideology = clean(entity?.ideology);
     const role = rulingIds.has(id) ? "ruling" : (coalitionIds.has(id) ? "coalition" : "represented");
-    return `- ${id || "<missing-id>"} | ${name || "<unnamed>"} | ${role}${ideology ? ` | ${truncate(ideology, 120)}` : ""}`;
+    return `- ${id || "<missing-id>"} | ${name || "<unnamed>"} | ${role} | ${collection}/${metric}${ideology ? ` | ${truncate(ideology, 120)}` : ""}`;
   });
   const governmentBits = [
     clean(government.form),
@@ -3343,8 +3335,7 @@ const landscapeFastPolityBlock = (item, { politicalActors, contextByPolity }) =>
   const localContext = clean(contextByPolity?.[item.polityKey]);
   return [
     `POLITY: ${item.polityKey}`,
-    `REPRESENTATION: ${target.representation || "unknown"}`,
-    `METRIC: ${target.metric}`,
+    `REPRESENTATION: ${clean(actor?.politicalSystem?.representation) || "unknown"}`,
     `GOVERNMENT: ${governmentBits.join(" | ") || "(no compact government metadata)"}`,
     `EXISTING ROSTER IDS — estimate ONLY these ids:`,
     ...(entities.length ? entities : ["(none)"]),
@@ -3364,8 +3355,8 @@ export const buildPoliticalWorldLandscapeFastPrompt = ({
     + `${historyAuthorityPromptBlock(historyAuthority, scenarioDate)}\n`
     + `This is a lightweight support/influence backfill, NOT political-world generation. Never regenerate or correct political identity.\n`
     + `Use only the supplied existing roster ids. Do not add, rename, remove, merge, or replace parties/power blocs. Do not return leaders, government fields, ideology, goals, traits, perceptions, or prose patches.\n`
-    + `For representation=electoral, estimate approximate CURRENT political support percentages on the scenario date. For non-electoral/party-state structures, estimate approximate political influence/control percentages instead of fake voter polling.\n`
-    + `Values are approximate starting baselines, not claimed exact polls. Use integer 0-100 values and avoid false precision. Named entities may sum below 100 when a plausible remainder belongs to Other/unrepresented support.\n`
+    + `Use each roster row's stated metric: electoral parties use CURRENT political support; party-state parties use political influence/control, never invented voter polling. Existing power blocs use independent influence, regardless of representation.\n`
+    + `Values are approximate starting baselines, not claimed exact polls. Use integer 0-100 values and avoid false precision. Party shares may sum below 100; power bloc strengths can overlap and need not sum to 100.\n`
     + `Respect scenario-authored/derived canon and the supplied reference-authority boundary. Never import post-boundary facts from an external/reference canon merely because they precede the target world date.\n`
     + `TOOL TRANSPORT: return exactly one landscape object per requested polity. landscapeJson is a JSON STRING whose object maps supplied stable entity ids directly to integer percentages, e.g. {"party-a":40,"party-b":30}. No markdown fences, comments, names as keys, or extra fields.`;
   const userMessage = [
@@ -3405,7 +3396,8 @@ const parseLandscapeFastEstimateMap = (value) => {
     for (const entry of parsed) {
       if (!isPlainObject(entry)) continue;
       const id = clean(entry.id);
-      const number = Number(entry.percent ?? entry.value ?? entry.support ?? entry.influence);
+      const raw = entry.percent ?? entry.value ?? entry.support ?? entry.influence;
+      const number = (typeof raw === "number" || (typeof raw === "string" && raw.trim())) ? Number(raw) : NaN;
       if (!id || !Number.isFinite(number) || number < 0 || number > 100) continue;
       out.set(id, Math.round(number));
     }
@@ -3415,7 +3407,8 @@ const parseLandscapeFastEstimateMap = (value) => {
   const source = isPlainObject(parsed.estimates) ? parsed.estimates : parsed;
   for (const [rawId, rawValue] of Object.entries(source)) {
     const id = clean(rawId);
-    const number = Number(isPlainObject(rawValue) ? (rawValue.percent ?? rawValue.value) : rawValue);
+    const raw = isPlainObject(rawValue) ? (rawValue.percent ?? rawValue.value) : rawValue;
+    const number = (typeof raw === "number" || (typeof raw === "string" && raw.trim())) ? Number(raw) : NaN;
     if (!id || !Number.isFinite(number) || number < 0 || number > 100) continue;
     out.set(id, Math.round(number));
   }
@@ -3423,18 +3416,22 @@ const parseLandscapeFastEstimateMap = (value) => {
 };
 
 const buildLandscapeFastSeedPatch = (actor, estimates) => {
-  const target = quantitativeFastTarget(actor);
-  const rows = [];
-  for (const entity of target.entities) {
+  const targets = quantitativeFastTargets(actor);
+  const patch = {};
+  const counts = new Map();
+  for (const { entity } of targets) {
     const id = clean(entity?.id);
-    if (!id || !estimates?.has(id)) continue;
-    const percent = estimates.get(id);
-    rows.push({
+    counts.set(id, (counts.get(id) || 0) + 1);
+  }
+  for (const { entity, metric, collection } of targets) {
+    const id = clean(entity?.id);
+    if (!id || !estimates?.has(id) || counts.get(id) !== 1) continue;
+    (patch[collection] ??= []).push({
       id,
-      [target.metric]: { percent, basis: "generated-estimate" },
+      [metric]: { percent: estimates.get(id), basis: "generated-estimate" },
     });
   }
-  return rows.length ? { [target.collection]: rows } : {};
+  return patch;
 };
 
 const finalizeLandscapeFastItem = (item, {

@@ -3,6 +3,7 @@
 import {
   normalizePoliticalActorRecord,
   POLITICAL_REPRESENTATIONS,
+  politicalLandscapeChannels,
 } from "./politicalActors.js";
 import { POLITICAL_PRESSURE_AXES, canonicalPoliticalIssueKey, politicalIssueEntries } from "./politicalIssueRegistry.js";
 import { isReferenceDatePermitted } from "./scenarioHistoryAuthority.js";
@@ -309,32 +310,16 @@ const hasRepresentationEntities = (actor, representation, { requireGeneratedCove
 };
 
 const landscapePercent = (value) => {
-  const number = Number(value?.percent ?? value);
+  const raw = isPlainObject(value) ? value.percent : value;
+  if (typeof raw !== "number" && !(typeof raw === "string" && raw.trim())) return null;
+  const number = Number(raw);
   return Number.isFinite(number) && number >= 0 && number <= 100 ? number : null;
 };
 
-const quantitativeLandscapeEntities = (actor, representation) => {
-  if (representation === POLITICAL_REPRESENTATIONS.NONE) {
-    const blocs = Array.isArray(actor?.powerBlocs) ? actor.powerBlocs : [];
-    return blocs.length
-      ? { entities: blocs, metric: "influence", collection: "powerBlocs" }
-      : { entities: [], metric: "none", collection: "" };
-  }
-  if (representation === POLITICAL_REPRESENTATIONS.ELECTORAL) {
-    return { entities: Array.isArray(actor?.parties) ? actor.parties : [], metric: "support", collection: "parties" };
-  }
-  if (representation === POLITICAL_REPRESENTATIONS.PARTY_STATE) {
-    const blocs = Array.isArray(actor?.powerBlocs) ? actor.powerBlocs : [];
-    if (blocs.length) return { entities: blocs, metric: "influence", collection: "powerBlocs" };
-    return { entities: Array.isArray(actor?.parties) ? actor.parties : [], metric: "influence", collection: "parties" };
-  }
-  return { entities: Array.isArray(actor?.powerBlocs) ? actor.powerBlocs : [], metric: "influence", collection: "powerBlocs" };
-};
-
 const hasQuantitativePoliticalLandscape = (actor, representation) => {
-  const { entities, metric } = quantitativeLandscapeEntities(actor, representation);
-  if (!entities.length || metric === "none") return representation === POLITICAL_REPRESENTATIONS.NONE;
-  return entities.every((entity) => landscapePercent(entity?.[metric]) != null);
+  const channels = politicalLandscapeChannels(actor, representation);
+  if (!representationEntities(actor, representation).length && representation !== POLITICAL_REPRESENTATIONS.NONE) return false;
+  return channels.every(({ entities, metric }) => entities.every(entity => landscapePercent(entity?.[metric]) != null));
 };
 
 // A legacy profile is valid canon, but general capacity alone cannot respond
@@ -342,9 +327,7 @@ const hasQuantitativePoliticalLandscape = (actor, representation) => {
 // rewrites the actor's existing response metrics.
 export const politicalResponseProfileTargets = (actor, { requireIssueCoverage = false } = {}) => {
   const representation = actorRepresentation(actor);
-  const collections = representation === POLITICAL_REPRESENTATIONS.NONE ? []
-    : representation === POLITICAL_REPRESENTATIONS.ELECTORAL ? ["parties"]
-    : representation === POLITICAL_REPRESENTATIONS.PARTY_STATE ? ["parties", "powerBlocs"] : ["powerBlocs"];
+  const collections = politicalLandscapeChannels(actor, representation).map(channel => channel.collection);
   const activeIssues = new Set(politicalIssueEntries(actor?.politicalPressures?.issues).map(([key]) => key));
   const usable = (profile) => {
     if (!requireIssueCoverage) return hasKeys(profile);
@@ -360,7 +343,7 @@ export const politicalResponseProfileTargets = (actor, { requireIssueCoverage = 
 };
 
 const hasResponseProfiles = (actor, representation, requireIssueCoverage = false) => {
-  if (!representationEntities(actor, representation).length) return representation === POLITICAL_REPRESENTATIONS.NONE;
+  if (!representationEntities(actor, representation).length && representation !== POLITICAL_REPRESENTATIONS.NONE) return false;
   return politicalResponseProfileTargets(actor, { requireIssueCoverage }).length === 0;
 };
 
@@ -784,8 +767,9 @@ const politicalLandscapeFallbackWeight = (entity, actor, { collection, metric })
 const roundedLandscapeShares = (weights, total) => {
   const boundedTotal = Math.max(0, Math.min(100, Number(total) || 0));
   const safeWeights = weights.map((value) => Math.max(0, Number(value) || 0));
-  const weightTotal = safeWeights.reduce((sum, value) => sum + value, 0) || safeWeights.length || 1;
-  const shares = safeWeights.map((weight) => Math.round((boundedTotal * (weight || 1) / weightTotal) * 10) / 10);
+  const weightTotal = safeWeights.reduce((sum, value) => sum + value, 0);
+  if (!weightTotal) return safeWeights.map(() => 0);
+  const shares = safeWeights.map((weight) => Math.round((boundedTotal * weight / weightTotal) * 10) / 10);
   const roundedTotal = shares.reduce((sum, value) => sum + value, 0);
   const delta = Math.round((boundedTotal - roundedTotal) * 10) / 10;
   if (shares.length && Math.abs(delta) >= 0.05) {
@@ -817,9 +801,9 @@ const setGeneratedLandscapeMetric = (patch, targetEntity, { collection, metric, 
 // Complete only the quantitative starting landscape. This is a deterministic
 // safety net around AI estimates: it never changes authored percentages, never
 // adds model calls/retries, and never rewrites political identity. Generated
-// estimates are scaled down when they oversubscribe the remaining 100%; omitted
-// estimates get a bounded native fallback so no represented actor silently lands
-// at an undefined/0% starting state.
+// party estimates are scaled down when they oversubscribe the remaining 100%.
+// Bloc influence is independent; its generated values are never pooled. Omitted
+// estimates get a labeled native fallback only in this explicit generation path.
 export const completeGeneratedPoliticalLandscapePatch = (existingActor, generatedPatch, { allowEntityExpansion = false, fillSparseActorPlaceholders = false } = {}) => {
   if (!isPlainObject(generatedPatch)) return { patch: generatedPatch, warnings: [] };
   const out = clone(generatedPatch);
@@ -827,11 +811,15 @@ export const completeGeneratedPoliticalLandscapePatch = (existingActor, generate
   const polityKey = clean(existingActor?.polityKey || merged?.polityKey);
   const actor = normalizePoliticalActorRecord({ ...merged, ...(polityKey ? { polityKey } : {}) }, polityKey);
   const representation = actorRepresentation(actor);
-  const target = quantitativeLandscapeEntities(actor, representation);
-  if (!target.entities.length || target.metric === "none") {
-    return { patch: out, warnings: [] };
+  const warnings = [];
+  for (const target of politicalLandscapeChannels(actor, representation)) {
+    if (!target.entities.length) continue;
+    warnings.push(...completeLandscapeChannel(existingActor, actor, out, target));
   }
+  return { patch: out, warnings };
+};
 
+const completeLandscapeChannel = (existingActor, actor, out, target) => {
   const existingCollection = Array.isArray(existingActor?.[target.collection]) ? existingActor[target.collection] : [];
   const existingByKey = new Map(existingCollection.map((entity) => [landscapeEntityKey(entity), entity]).filter(([key]) => Boolean(key)));
   const mutable = [];
@@ -850,6 +838,20 @@ export const completeGeneratedPoliticalLandscapePatch = (existingActor, generate
       percent: landscapePercent(entity?.[target.metric]),
       basis: clean(entity?.[target.metric]?.basis),
     });
+  }
+
+  // Independent strengths can overlap; absence is repaired only by the
+  // explicit generation fallback, never by the campaign response engine.
+  if (target.collection === "powerBlocs") {
+    const missing = mutable.filter(entry => entry.percent == null);
+    for (const entry of missing) {
+      setGeneratedLandscapeMetric(out, entry.entity, {
+        collection: target.collection, metric: target.metric,
+        percent: politicalLandscapeFallbackWeight(entry.entity, actor, target) * 16,
+        basis: "native-fallback-estimate",
+      });
+    }
+    return missing.length ? [`Filled ${missing.length} missing independent influence estimates with native bounded fallback values`] : [];
   }
 
   const remainingCapacity = Math.max(0, 100 - fixedTotal);
@@ -895,7 +897,7 @@ export const completeGeneratedPoliticalLandscapePatch = (existingActor, generate
     warnings.push(`Filled ${missing.length} missing ${target.metric} estimate${missing.length === 1 ? "" : "s"} with native bounded fallback values`);
   }
 
-  return { patch: out, warnings };
+  return warnings;
 };
 
 const proposalReferenceDates = (proposal) => {

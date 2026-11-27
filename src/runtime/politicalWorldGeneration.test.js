@@ -700,3 +700,34 @@ test("a BC proposal keeps to its scenario-date boundary by the calendar", () => 
   const after = validate(["-0217-06-21"]);
   assert.ok(after.errors.some((error) => error.includes("reference date -0217-06-21 crosses the scenario-date boundary")));
 });
+
+test("B3 existing mixed electoral rosters require independent bloc baseline and response coverage",()=>{
+  const actor={
+    polityKey:"Mixed", politicalSystem:{type:"parliamentary_republic",representation:"electoral"}, government:{form:"Republic"},
+    parties:[{id:"p",name:"Party",support:{percent:60},politicalResponse:{issues:{security:{position:80}}}}],
+    powerBlocs:[{id:"a",name:"Army",influence:{percent:90}},{id:"b",name:"Bureaucracy"}],
+  };
+  assert.ok(assessPoliticalGenerationNeeds(actor,"standard").includes(POLITICAL_GENERATION_NEEDS.QUANTITATIVE_LANDSCAPE));
+  assert.ok(assessPoliticalGenerationNeeds(actor,"rich").includes(POLITICAL_GENERATION_NEEDS.RESPONSE_PROFILES));
+  const result=completeGeneratedPoliticalLandscapePatch(actor,{powerBlocs:[{id:"b",influence:{percent:85,basis:"generated-estimate"}}]});
+  assert.equal(result.patch.powerBlocs[0].influence.percent,85);
+  assert.equal(result.patch.parties,undefined);
+});
+
+test("B3 independent generated bloc strengths may total above 100 and fallback does not consume other blocs' capacity",()=>{
+  const actor={polityKey:"Court",politicalSystem:{type:"absolute_monarchy",representation:"court_factions"},government:{form:"Monarchy"},
+    powerBlocs:[{id:"a",name:"Army",influence:{percent:95}},{id:"b",name:"Court"},{id:"c",name:"Church",status:"strong"}]};
+  const result=completeGeneratedPoliticalLandscapePatch(actor,{powerBlocs:[{id:"b",influence:{percent:90,basis:"generated-estimate"}}]});
+  assert.equal(result.patch.powerBlocs.find(b=>b.id==="b").influence.percent,90);
+  assert.ok(result.patch.powerBlocs.find(b=>b.id==="c").influence.percent>5);
+  assert.equal(result.patch.powerBlocs.find(b=>b.id==="c").influence.basis,"native-fallback-estimate");
+});
+
+test("B3 null and boolean estimates are missing, while explicit zero survives competitive normalization",()=>{
+  const existing={polityKey:"Republic",politicalSystem:{type:"parliamentary_republic",representation:"electoral"},government:{form:"Republic"},
+    parties:[{id:"a",name:"A",support:{percent:60}},{id:"b",name:"B"},{id:"c",name:"C"},{id:"d",name:"D",support:{percent:null}}]};
+  assert.ok(assessPoliticalGenerationNeeds(existing,"standard").includes(POLITICAL_GENERATION_NEEDS.QUANTITATIVE_LANDSCAPE));
+  const result=completeGeneratedPoliticalLandscapePatch(existing,{parties:[{id:"b",support:{percent:0,basis:"generated-estimate"}},{id:"c",support:{percent:70,basis:"generated-estimate"}}]});
+  assert.equal(result.patch.parties.find(p=>p.id==="b").support.percent,0);
+  assert.equal(result.patch.parties.find(p=>p.id==="c").support.percent,40);
+});

@@ -2,7 +2,7 @@
 
 import {
   normalizePoliticalActorRecord,
-  POLITICAL_REPRESENTATIONS,
+  politicalLandscapeChannels,
 } from "./politicalActors.js";
 import { normalizePoliticalPressureState } from "./politicalPressure.js";
 import { politicalIssueEntries } from "./politicalIssueRegistry.js";
@@ -21,8 +21,7 @@ const round1 = (value) => Math.round(Number(value) * 10) / 10;
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const asArray = (value) => Array.isArray(value) ? value : [];
 const numericPercent = (value) => {
-  const number = Number(value);
-  return Number.isFinite(number) ? clamp(number, 0, 100) : null;
+  return typeof value === "number" && Number.isFinite(value) ? clamp(value, 0, 100) : null;
 };
 
 const stableHash = (value) => {
@@ -138,23 +137,28 @@ const responseDeltaForEntity = ({ polityKey, entityKind, entity, pressures, upda
 
 const rebalanceCompetitivePercentages = (entries) => {
   if (!entries.length) return [];
-  const initialTotal = entries.reduce((sum, entry) => sum + entry.before, 0);
-  const ceiling = Math.max(100, initialTotal);
-  let next = entries.map((entry) => ({
-    ...entry,
-    after: round1(clamp(entry.before + entry.directDelta, 0, 100)),
-  }));
-
-  const nextTotal = next.reduce((sum, entry) => sum + entry.after, 0);
-  if (nextTotal > ceiling + EPSILON && nextTotal > 0) {
-    const scale = ceiling / nextTotal;
-    next = next.map((entry) => ({
-      ...entry,
-      after: round1(clamp(entry.after * scale, 0, 100)),
-    }));
+  // Work in tenths of a percentage point. Preserve nonresponders, apply
+  // losses first, and allocate only available positive gains. A legacy
+  // overfull roster may decrease but cannot grow its existing total.
+  const next = entries.map(entry => {
+    const beforeUnits = Math.round(entry.before * 10);
+    const target = Math.round(clamp(entry.before + entry.directDelta, 0, 100) * 10);
+    return { ...entry, units: Math.min(beforeUnits, target), gain: Math.max(0, target - beforeUnits) };
+  });
+  const ceiling = Math.max(1000, entries.reduce((sum, entry) => sum + Math.round(entry.before * 10), 0));
+  const available = Math.max(0, ceiling - next.reduce((sum, entry) => sum + entry.units, 0));
+  const totalGain = next.reduce((sum, entry) => sum + entry.gain, 0);
+  const budget = Math.min(available, totalGain);
+  const allocations = next.map((entry, index) => {
+    const exact = totalGain ? entry.gain * budget / totalGain : 0;
+    return { index, units: Math.floor(exact), fraction: exact - Math.floor(exact) };
+  });
+  let remainder = budget - allocations.reduce((sum, entry) => sum + entry.units, 0);
+  for (const entry of [...allocations].sort((a,b) => b.fraction - a.fraction || a.index - b.index)) {
+    if (remainder <= 0) break;
+    if (entry.units < next[entry.index].gain) { entry.units += 1; remainder -= 1; }
   }
-
-  return next;
+  return next.map(({ units, gain: _gain, ...entry }, index) => ({ ...entry, after: (units + allocations[index].units) / 10 }));
 };
 
 const partyResponseForActor = ({ actor, polityKey, pressures, updatedAt }) => {
@@ -201,7 +205,7 @@ const partyInfluenceResponseForActor = ({ actor, polityKey, pressures, updatedAt
       before,
       directDelta: responseDeltaForEntity({
         polityKey,
-        entityKind: "party",
+        entityKind: "party-influence",
         entity: party,
         pressures,
         updatedAt,
@@ -243,7 +247,7 @@ const powerBlocResponseForActor = ({ actor, polityKey, pressures, updatedAt }) =
   }
 
   if (!entries.some((entry) => Math.abs(entry.directDelta) >= EPSILON)) return [];
-  return rebalanceCompetitivePercentages(entries)
+  return entries.map(entry => ({ ...entry, after: round1(clamp(entry.before + entry.directDelta, 0, 100)) }))
     .filter((entry) => Math.abs(entry.after - entry.before) >= EPSILON)
     .map((entry) => ({
       kind: "power-bloc",
@@ -267,17 +271,10 @@ export const advancePoliticalResponseForActor = (
   if (!Object.keys(pressures.issues).length) return { polityKey: key, changes: [], operations: [] };
 
   const tickId = clean(updatedAt || pressures.updatedAt);
-  const representation = clean(actor?.politicalSystem?.representation);
-  let changes = [];
-  if (representation === POLITICAL_REPRESENTATIONS.ELECTORAL) {
-    changes = partyResponseForActor({ actor, polityKey: key, pressures, updatedAt: tickId });
-  } else if (representation === POLITICAL_REPRESENTATIONS.PARTY_STATE) {
-    changes = asArray(actor.powerBlocs).length
-      ? powerBlocResponseForActor({ actor, polityKey: key, pressures, updatedAt: tickId })
-      : partyInfluenceResponseForActor({ actor, polityKey: key, pressures, updatedAt: tickId });
-  } else if (representation && representation !== POLITICAL_REPRESENTATIONS.NONE) {
-    changes = powerBlocResponseForActor({ actor, polityKey: key, pressures, updatedAt: tickId });
-  }
+  const args = { actor, polityKey: key, pressures, updatedAt: tickId };
+  const changes = politicalLandscapeChannels(actor).flatMap(channel =>
+    channel.collection === "powerBlocs" ? powerBlocResponseForActor(args)
+      : channel.metric === "support" ? partyResponseForActor(args) : partyInfluenceResponseForActor(args));
 
   const operations = changes.map((change) => {
     if (change.kind === "party") {

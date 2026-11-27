@@ -4268,3 +4268,31 @@ test("V2 response coverage uses bounded corrections instead of accepting inert o
     assert.deepEqual(profile.issues.cost_of_living, { position: 0, sensitivity: 60, strainResponse: 0 });
   }
 });
+
+test("B3 quantitative fast path fills mixed rosters in one call without shrinking independent strengths", async () => {
+  const polityKey="Mixed Republic";
+  const actor={politicalSystem:{type:"parliamentary_republic",representation:"electoral"},government:{form:"Republic",headOfGovernment:"Premier",rulingPartyIds:["p"]},
+    parties:[{id:"p",name:"Party P",support:{percent:55}},{id:"q",name:"Party Q"}],
+    powerBlocs:[{id:"army",name:"Army",influence:{percent:90}},{id:"court",name:"Court"}]};
+  let calls=0;
+  const result=await generatePoliticalWorldProposalsCore({
+    scenarioDate:"2014-03-22",polities:[polityKey],politicalActors:{byPolity:{[polityKey]:actor}},
+    maxAttempts:1,generatedAt:fixedNow,
+    callModel:async(system,messages,opts)=>{
+      calls++;
+      assert.equal(opts.tool.name,POLITICAL_WORLD_LANDSCAPE_FAST_TOOL.name);
+      const prompt=messages[0].parts[0].text;
+      assert.match(prompt,/q \| Party Q \| represented \| parties\/support/);
+      assert.match(prompt,/court \| Court \| represented \| powerBlocs\/influence/);
+      assert.match(system,/strengths can overlap/);
+      return {toolInput:{landscapes:[{polityKey,landscapeJson:JSON.stringify({p:20,q:40,army:30,court:85})}]}};
+    }
+  });
+  assert.equal(calls,1);
+  assert.equal(result.generatedPolities,1,JSON.stringify(result.failures));
+  const patch=result.proposals[0].proposal.actorPatch;
+  assert.equal(patch.parties.find(p=>p.id==="q").support.percent,40);
+  assert.equal(patch.powerBlocs.find(p=>p.id==="court").influence.percent,85);
+  assert.equal(actor.parties[0].support.percent,55);
+  assert.equal(actor.powerBlocs[0].influence.percent,90);
+});

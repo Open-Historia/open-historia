@@ -83,6 +83,19 @@ export const representationForSystem = ({ type = "", parties = [], powerBlocs = 
     return POLITICAL_REPRESENTATIONS.NONE;
 };
 
+// Existing rosters may coexist: representation selects the party metric,
+// not whether independently recorded power blocs exist. Keep the primary
+// representation requirements separate from these quantitative channels.
+export const politicalLandscapeChannels = (actor, representation = actor?.politicalSystem?.representation) => {
+    const parties = Array.isArray(actor?.parties) ? actor.parties : [];
+    const blocs = Array.isArray(actor?.powerBlocs) ? actor.powerBlocs : [];
+    const channels = [];
+    if (representation === POLITICAL_REPRESENTATIONS.ELECTORAL) channels.push({ collection: "parties", metric: "support", entities: parties });
+    else if (representation === POLITICAL_REPRESENTATIONS.PARTY_STATE) channels.push({ collection: "parties", metric: "influence", entities: parties });
+    if (blocs.length) channels.push({ collection: "powerBlocs", metric: "influence", entities: blocs });
+    return channels;
+};
+
 // The systems whose government answers to a parliament.
 export const PARLIAMENTARY_SYSTEM_TYPES = Object.freeze(["parliamentary_republic", "constitutional_monarchy"]);
 const PARLIAMENTARY_SYSTEM_TYPE_SET = new Set(PARLIAMENTARY_SYSTEM_TYPES);
@@ -165,7 +178,7 @@ const cloneActorValue = (value) => {
 };
 
 const clampPercent = (value) => {
-    if (value === null || value === undefined || value === "") return null;
+    if (typeof value !== "number" && !(typeof value === "string" && value.trim())) return null;
     const number = Number(value);
     if (!Number.isFinite(number)) return null;
     return Math.max(0, Math.min(100, Math.round(number * 10) / 10));
@@ -557,6 +570,8 @@ export const resolvePoliticalPowerBloc = (actorOrWorld, polityOrToken, maybeToke
         : getPoliticalProfile(actorOrWorld, polityOrToken);
     const token = maybeToken === undefined ? polityOrToken : maybeToken;
     if (!actor || !Array.isArray(actor.powerBlocs)) return null;
+    const exact = actor.powerBlocs.find((bloc) => bloc?.id === clean(token));
+    if (exact) return exact;
     const target = partyTokenKey(token);
     if (!target) return null;
     return actor.powerBlocs.find((bloc) =>

@@ -143,6 +143,7 @@ const cloneValue = (value) => {
 const asArray = (value) => Array.isArray(value) ? value : [];
 
 const clampPercent = (value) => {
+  if (typeof value !== "number" && !(typeof value === "string" && value.trim())) return null;
   const number = Number(value);
   if (!Number.isFinite(number)) return null;
   return Math.max(0, Math.min(100, Math.round(number * 10) / 10));

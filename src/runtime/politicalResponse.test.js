@@ -304,3 +304,68 @@ test("party-state party influence has a canonical campaign movement path when no
     assert.equal(party.influence.basis, "campaign-derived");
   }
 });
+
+test("B3 independent power blocs move without a shared ceiling or unrelated losses", () => {
+  const actor = electoralActor();
+  actor.powerBlocs = [
+    {id:"army", name:"Army", influence:{percent:90}, politicalResponse:{issues:{immigration:{position:100,sensitivity:100,strainResponse:100}}}},
+    {id:"courts", name:"Courts", influence:{percent:80}},
+    {id:"civil", name:"Civil society", influence:{label:"Strong"}, politicalResponse:{issues:{immigration:{position:100,sensitivity:100}}}},
+  ];
+  const result=advancePoliticalResponseForActor(actor);
+  assert.ok(result.operations.some(op=>op.op==="set-party-support"));
+  const bloc=result.operations.filter(op=>op.op==="set-power-bloc-influence");
+  assert.deepEqual(bloc.map(op=>op.blocId),["army"]);
+  assert.ok(bloc[0].percent>90 && bloc[0].percent<=92.5);
+});
+
+test("B3 party-state parties and blocs both respond, with no manufactured voter support", () => {
+  const actor=electoralActor();
+  actor.politicalSystem={type:"one_party_state",representation:"party_state"};
+  actor.parties=actor.parties.slice(0,2).map(p=>({...p,influence:{percent:p.support.percent},support:undefined}));
+  actor.powerBlocs=[{id:"army",name:"Army",influence:{percent:80},politicalResponse:{issues:{immigration:{position:100,sensitivity:100}}}}];
+  const result=advancePoliticalResponseForActor(actor);
+  assert.ok(result.operations.some(op=>op.op==="set-party-influence"));
+  assert.ok(result.operations.some(op=>op.op==="set-power-bloc-influence"));
+  assert.ok(result.operations.every(op=>op.op!=="set-party-support"));
+});
+
+test("B3 competitive support allocates available gains rather than taxing a nonresponding party", () => {
+  const actor=electoralActor();
+  actor.parties=[
+    {id:"a",name:"A",support:{percent:90}},
+    {id:"b",name:"B",support:{percent:10},politicalResponse:{issues:{immigration:{position:100,sensitivity:100,strainResponse:100}}}},
+  ];
+  assert.deepEqual(advancePoliticalResponseForActor(actor).operations,[]);
+  actor.parties[0].support.percent=89.9;
+  const result=advancePoliticalResponseForActor(actor);
+  assert.deepEqual(result.operations.map(op=>[op.partyId,op.percent]),[["b",10.1]]);
+});
+
+test("B3 a representation-none actor with recorded blocs retains their response channel",()=>{
+  const actor={polityKey:"A",politicalSystem:{type:"other",representation:"none"},politicalPressures:immigrationPressure,
+    powerBlocs:[{id:"a",name:"A",influence:{percent:65},politicalResponse:{issues:{immigration:{position:100,sensitivity:100}}}}]};
+  assert.ok(advancePoliticalResponseForActor(actor).operations.some(op=>op.op==="set-power-bloc-influence"));
+});
+
+test("B3 multiple monthly ticks commit both mixed channels without modifying seats or coalition", () => {
+  const actor=electoralActor();
+  actor.government.legislatureSeats=100;
+  actor.parties[0].seats=46;
+  actor.powerBlocs=[
+    {id:"other",name:"Army",influence:{percent:80}},
+    {id:"army",name:"Defense Council",influence:{percent:70},politicalResponse:{issues:{immigration:{position:100,sensitivity:100}}}}
+  ];
+  const world={politicalActors:normalizePoliticalActors({byPolity:{Testland:actor}})};
+  const before=structuredClone(world.politicalActors.byPolity.Testland);
+  for(let i=0;i<3;i++){
+    const batch=advancePoliticalResponseBatch({actorsByPolity:world.politicalActors.byPolity,updatedAt:"2015-09-0"+(i+1)});
+    const result=applyPoliticalActorOperations(world,batch.operations);
+    assert.equal(result.failed,0);
+  }
+  const after=world.politicalActors.byPolity.Testland;
+  assert.equal(after.parties[0].seats,46);
+  assert.deepEqual(after.government,before.government);
+  assert.equal(after.powerBlocs[0].influence.percent,80);
+  assert.ok(after.powerBlocs[1].influence.percent>70);
+});
