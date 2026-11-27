@@ -53,11 +53,18 @@
 // work at it, done when there is nothing left of it to do, and stopped, with
 // the reason said, when it cannot be done.
 //
+// An order the player gives to move or to take is his intent, not a rail: once
+// its tasks are read, its formations look round them as one group and may turn
+// aside on an errand (to strike an enemy beside the way, close a ring, help one
+// of their own, take a weakly held town), within bounds he can count on, and
+// the group keeps its front together (intent.js).
+//
 // Pure, and runs in bare node.
 
 import { ARRIVED_KM, ATTACK_STOP, CONTACT_KM, FRONTAGE, LINE_GAP, SEEK_KM, SPREAD_KM, TAKE_KM } from "./constants.js";
 import { KM_PER_DEGREE, arcTan2, bearingOf, cosine, cosineOfDegrees, drawFrom, homeLng, kmBetween, localKm, offsetBy, placeAlong, sine, spiralStep, unwrapLng, wayKm } from "./globe.js";
 import { mayStand } from "./march.js";
+import { intentDay, intentMorning, keepToIntent } from "./intent.js";
 import { nameKey } from "./parties.js";
 import { takeable, whollyOurs } from "./taking.js";
 import { placeOnLine } from "./works.js";
@@ -452,9 +459,11 @@ const taskOfTake = (run, order) => {
     troop.sweepGoal = null;
     give(troop, prey ? [prey.lng, prey.lat] : null, prey);
   };
+  // (One on an errand off its way, intent.js, is not counted in the line until it is back.)
+  const present = order.troops.filter((troop) => !troop.detour);
   if (places.length === 0) {
     // Every place it is measured at is held: the rest falls once nobody of the enemy's stands in it.
-    huntAmong(run, order.troops, pool, hunt);
+    huntAmong(run, present, pool, hunt);
     return;
   }
   // Each formation has a lane of that ground, side by side across the way they face.
@@ -480,7 +489,7 @@ const taskOfTake = (run, order) => {
   // still to be taken, those fit to press first (one worn out or out of supply hands its lane on); the rest
   // are the order's reserve. (One that is broken is falling back, whatever the order says.)
   const gap = LINE_GAP * TAKE_KM[run.era];
-  const standing = order.troops.filter((troop) => !troop.out).map((troop) => {
+  const standing = present.filter((troop) => !troop.out).map((troop) => {
     const [x, y] = localKm(troop.lng, troop.lat, middle[0], middle[1], measure);
     // (How near it is to that ground: the square of the kilometres, which ranks the same.)
     let near = Infinity;
@@ -948,6 +957,8 @@ export const assignTasks = (run) => {
     troop.task = STANDING;
     troop.wait = 0;
   }
+  // (The errands the formations of the player's orders are on are looked at first: those done go back to their orders.)
+  intentMorning(run);
   for (const order of run.orders) {
     if (order.state !== "standing" && order.state !== "under-way") continue;
     order.troops = order.troops.filter((troop) => !troop.gone && troop.orderId === order.id);
@@ -980,6 +991,8 @@ export const assignTasks = (run) => {
     const best = about.size > 0 ? preyFor(run, troop, about, seek) : null;
     if (best) troop.task = { kind: "hunt", goal: [best.lng, best.lat], region: -1, regions: null, prey: best, forced: false, trespass: false };
   }
+  // The player's orders are an intent: each one's formations look round them as one group (intent.js).
+  intentDay(run);
   // A broken formation falls back, whatever it was told.
   for (const troop of run.troops) {
     if (troop.gone || !troop.out) continue;
@@ -987,5 +1000,7 @@ export const assignTasks = (run) => {
   }
   formUp(run);
   standApart(run);
+  // (And none on an errand is sent past the room the player's order gives it.)
+  keepToIntent(run);
   arrivals(run);
 };

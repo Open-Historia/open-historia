@@ -220,3 +220,26 @@ export const STAFF_ALL_OUT_ODDS = 2;
 export const STAFF_HOLDS_AGAINST = 3;
 // The share of its army it keeps back from the front, at home.
 export const STAFF_RESERVE = 0.1;
+
+// ---- a player's order as an intent (intent.js) ------------------------------------------
+// How far to either side of its own way a formation of a player's order may go, and how far it may walk in all on
+// one errand off it, in days of an infantry march of its era: the faster the age, the wider the room.
+export const CORRIDOR_MARCHES = 1.5;
+export const DETOUR_MARCHES = 3;
+// The most days one errand off its way lasts, and the share of an order's formations that may be off it at once.
+export const DETOUR_DAYS_MOST = 8;
+export const DETOUR_SHARE_MOST = 1 / 3;
+// The odds a formation wants to go to the help of one of its own that is under attack or stuck: an even fight
+// (to strike an enemy beside its way it wants the staff's, STAFF_ATTACK_ODDS).
+export const SUPPORT_ODDS = 1;
+// Enemy ground is as good as surrounded when this share of the ways out of it meets its enemy's ground (or the sea,
+// or a country outside the war), and at least RING_OURS_LEAST of them its enemy's.
+export const RING_CLOSED_LEAST = 0.6;
+export const RING_OURS_LEAST = 0.3;
+// A formation that has come this much farther than the slower part of its group's line (in kilometres, as a share
+// of LINK_KM; the slower part: where the line stands but for the COHERE_BEHIND of it farthest back) begins to wait
+// for it, and over this much more it all but stands; it never waits more than COHERE_WAIT_MOST of a day.
+export const COHERE_BEHIND = 1 / 3;
+export const COHERE_SLACK = 3 / 4;
+export const COHERE_BAND = 1 / 2;
+export const COHERE_WAIT_MOST = 0.85;
