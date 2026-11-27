@@ -121,7 +121,7 @@ import {
 } from "./politicalActors.js";
 import { normalizeSocialFeed } from "./socialFeed.js";
 import { applyPoliticalActorOperation } from "./politicalActorOps.js";
-import { matchesScriptedPoliticalOperation, scriptedPoliticalRequirements, verifyScriptedPoliticalRecord, verifyScriptedPoliticalState, verifyScriptedPoliticalTarget } from "./scriptedPoliticalOutcomes.js";
+import { matchesScriptedPoliticalOperation, scriptedPoliticalRequirements, verifyScriptedPoliticalRecord, verifyScriptedPoliticalState, verifyScriptedPoliticalPrecondition } from "./scriptedPoliticalOutcomes.js";
 import { normalizePoliticalSimulationClock } from "./politicalClock.js";
 import { buildPolityIdentityIndex, resolvePolityIdentity } from "./polityIdentity.js";
 import {
@@ -6638,7 +6638,7 @@ export const applyEventImpactsToWorld = ({
           continue;
         }
         for (const req of authoredHere) {
-          if (matchesScriptedPoliticalOperation(packed, req)) verifyScriptedPoliticalTarget(req, nextWorld, decoded.operation.polityKey);
+          if (matchesScriptedPoliticalOperation(packed, req)) verifyScriptedPoliticalPrecondition(req, nextWorld, decoded.operation.polityKey);
         }
         const outcome = applyPoliticalActorOperation(nextWorld, decoded.operation);
         if (!outcome?.applied) {
@@ -6666,7 +6666,7 @@ export const applyEventImpactsToWorld = ({
     }
 
     for (const req of authoredHere) {
-      verifyScriptedPoliticalState(req, nextWorld);
+      verifyScriptedPoliticalState(req, nextWorld, {eventComplete: true});
       appliedScriptedPoliticalOutcomes.push(req);
     }
 

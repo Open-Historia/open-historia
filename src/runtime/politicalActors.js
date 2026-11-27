@@ -613,6 +613,9 @@ export const resolvePoliticalParty = (actorOrWorld, polityOrToken, maybeToken) =
         : getPoliticalProfile(actorOrWorld, polityOrToken);
     const token = maybeToken === undefined ? polityOrToken : maybeToken;
     if (!actor || !Array.isArray(actor.parties)) return null;
+    // A stable canonical ID must win over another party's display name or alias.
+    const exactId = actor.parties.find(party => party.id === clean(token));
+    if (exactId) return exactId;
     const target = partyTokenKey(token);
     if (!target) return null;
     return actor.parties.find((party) =>

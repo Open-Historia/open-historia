@@ -442,6 +442,7 @@ const ScriptedEventsEditor = ({
             idPrefix={`scripted-${event?.id || index}`}
             rows={event?.impactRows}
             polityOptions={polityOptions}
+            world={world}
             citySource={{scenarioId,customCities:Boolean(world?.customCities),renames:world?.cityRenames}}
             styles={styles}
             onChange={(rows) => patchEvent(index, impactPatch(rows))}
@@ -708,6 +709,7 @@ const ScriptedEventsEditor = ({
                       idPrefix={`scripted-${event?.id || index}-${outcome.id || outcomeIndex}`}
                       rows={outcome?.impactRows}
                       polityOptions={polityOptions}
+                      world={world}
                       citySource={{scenarioId,customCities:Boolean(world?.customCities),renames:world?.cityRenames}}
                       styles={styles}
                       onChange={(rows) => patchOutcome(index, outcomeIndex, impactPatch(rows))}
