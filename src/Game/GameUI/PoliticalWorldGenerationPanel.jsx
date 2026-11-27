@@ -538,6 +538,7 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange,des
     ? (Number(v2Checkpoint.worklistSummary.pending) || 0) + (Number(v2Checkpoint.worklistSummary.running) || 0)
     : v2Jobs.filter((job) => job?.status === "pending" || job?.status === "running").length;
   const v2Unresolved = Array.isArray(v2Checkpoint?.quality?.unresolved) ? v2Checkpoint.quality.unresolved : [];
+  const legislativeReview = Array.isArray(v2Checkpoint?.quality?.legislativeReview) ? v2Checkpoint.quality.legislativeReview : [];
   const v2PartiallyApplied = new Set((v2Checkpoint?.partialApplications ?? []).flatMap((entry) => entry?.polities ?? [])).size;
   const v2UnresolvedPolityKeys = [...new Set(v2Unresolved.map((entry) => clean(entry?.polityKey)).filter(Boolean))];
   const v2UnresolvedPolityCount = v2UnresolvedPolityKeys.length;
@@ -1574,7 +1575,7 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange,des
   const expansionField=(<>
         <label style={{ alignItems: "flex-start", color: "var(--oh-grey-muted)", display: "flex", fontSize: "0.68rem", gap: "0.45rem", lineHeight: 1.45, marginTop: "0.65rem" }}>
           <input checked={allowRosterExpansion} disabled={busy || applying} onChange={(event) => setAllowRosterExpansion(event.target.checked)} type="checkbox" />
-          <span><strong>Allow roster expansion proposals.</strong> This also affects the main Political World generation run. Leave it off for the safest preserve-authored-rosters behavior.</span>
+          <span><strong>Allow roster expansion proposals.</strong> This also requests reconciliation of known unaccounted legislative seats in the main generation run. Unresolved seat allocations may require author review. Leave it off to preserve authored rosters.</span>
         </label>
   </>);
   const advancedSettings=(<details style={{ background: "var(--oh-grey-raised)", border: "1px solid var(--oh-grey-border)", borderRadius: 12, marginTop: "0.7rem", padding: "0.55rem 0.65rem" }}>
@@ -1651,6 +1652,13 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange,des
         </div>
       )}
 
+      {legislativeReview.length > 0 && !busy && runKind === "political-world-v2" && (
+        <details style={{ color: "var(--oh-grey-text)", border: "1px solid var(--oh-grey-border)", borderRadius: 12, marginTop: "0.7rem", padding: "0.65rem", fontSize: "0.72rem" }}>
+          <summary>{uiString("Legislative seat review ({{count}})", { count: legislativeReview.length })}</summary>
+          <p>Unaccounted seats are not necessarily vacant. Existing allocations are preserved.</p>
+          {legislativeReview.map(row => <div key={row.polityKey}><span data-no-translate>{row.polityKey}: </span>{row.status === "overallocated" ? uiString("{{recorded}}/{{capacity}} recorded seats exceed chamber capacity.", row) : uiString("{{recorded}}/{{capacity}} seats recorded; {{unaccounted}} unaccounted.", row)}</div>)}
+        </details>
+      )}
       {v2Checkpoint && !busy && runKind === "political-world-v2" && (
         <div style={{ background: v2Ready ? "rgba(34,197,94,0.08)" : "rgba(255,255,255,0.035)", border: `1px solid ${v2Ready ? "rgba(74,222,128,0.24)" : "var(--oh-grey-border)"}`, borderRadius: 12, marginTop: "0.8rem", padding: "0.75rem" }}>
           <div style={{ alignItems: "center", display: "flex", gap: "0.6rem", justifyContent: "space-between" }}>

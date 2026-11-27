@@ -304,6 +304,26 @@ export const assessPoliticalRepresentationCoverage = (actor, { requireGeneratedC
   };
 };
 
+// A known seat allocation is a lower bound, never inferred from polling.
+// Unaccounted capacity is not proof of vacancies or missing named parties.
+const seatInteger = (value) => {
+  if (typeof value !== "number" && !(typeof value === "string" && value.trim())) return null;
+  const n = Number(value);
+  return Number.isSafeInteger(n) && n >= 0 ? n : null;
+};
+
+export const assessPoliticalLegislativeCoverage = actor => {
+  const capacity = seatInteger(actor?.government?.legislatureSeats);
+  if (!capacity) return { status: "unknown", capacity: null, recorded: null, unaccounted: null, unknownPartyIds: [] };
+  const parties = Array.isArray(actor?.parties) ? actor.parties : [];
+  const unknownPartyIds = parties.filter(party => seatInteger(party?.seats) === null).map(party => clean(party?.id));
+  const recorded = parties.reduce((sum, party) => sum + (seatInteger(party?.seats) ?? 0), 0);
+  return {
+    status: recorded > capacity ? "overallocated" : recorded === capacity ? "accounted" : "unaccounted",
+    capacity, recorded, unaccounted: Math.max(0, capacity - recorded), unknownPartyIds,
+  };
+};
+
 const hasRepresentationEntities = (actor, representation, { requireGeneratedCoverage = false } = {}) => {
   if (representation === POLITICAL_REPRESENTATIONS.NONE) return true;
   if (!representationEntities(actor, representation).length) return false;
@@ -435,7 +455,7 @@ const hasDomesticContext = (actor) => (
 export const assessPoliticalGenerationNeeds = (
   actorInput,
   depthInput = POLITICAL_GENERATION_DEPTHS.STANDARD,
-  { behaviorallyCompleteStandard = false, requireRepresentationCoverage = false } = {},
+  { behaviorallyCompleteStandard = false, requireRepresentationCoverage = false, reviewLegislativeCoverage = false } = {},
 ) => {
   const actor = isPlainObject(actorInput) ? actorInput : {};
   const depth = normalizeDepth(depthInput);
@@ -460,10 +480,12 @@ export const assessPoliticalGenerationNeeds = (
   // A living political landscape is baseline state, not a richness upgrade.
   // Even MINIMAL actors need a representation roster and a numeric starting
   // distribution so campaign political dynamics have somewhere to move from.
-  if (systemUnknown || !hasRepresentationEntities(actor, representation, { requireGeneratedCoverage: requireRepresentationCoverage })) {
+  const legislativeReview = reviewLegislativeCoverage === true && representation === POLITICAL_REPRESENTATIONS.ELECTORAL
+    && assessPoliticalLegislativeCoverage(actor).status === "unaccounted";
+  if (systemUnknown || legislativeReview || !hasRepresentationEntities(actor, representation, { requireGeneratedCoverage: requireRepresentationCoverage })) {
     needs.push(POLITICAL_GENERATION_NEEDS.REPRESENTATION_ENTITIES);
   }
-  if (systemUnknown || !hasQuantitativePoliticalLandscape(actor, representation)) {
+  if (systemUnknown || (behaviorallyCompleteStandard && needs.includes(POLITICAL_GENERATION_NEEDS.REPRESENTATION_ENTITIES)) || !hasQuantitativePoliticalLandscape(actor, representation)) {
     needs.push(POLITICAL_GENERATION_NEEDS.QUANTITATIVE_LANDSCAPE);
   }
   if (depth === POLITICAL_GENERATION_DEPTHS.MINIMAL) return needs;
@@ -472,7 +494,7 @@ export const assessPoliticalGenerationNeeds = (
   if (depth === POLITICAL_GENERATION_DEPTHS.STANDARD && !behavioralFloor) return needs;
 
   if (!hasKeys(actor?.traits)) needs.push(POLITICAL_GENERATION_NEEDS.LEADERSHIP_TRAITS);
-  if ((behavioralFloor || depth !== POLITICAL_GENERATION_DEPTHS.STANDARD) && (systemUnknown || !hasResponseProfiles(actor, representation, behavioralFloor))) {
+  if ((behavioralFloor || depth !== POLITICAL_GENERATION_DEPTHS.STANDARD) && (systemUnknown || (behavioralFloor && needs.includes(POLITICAL_GENERATION_NEEDS.REPRESENTATION_ENTITIES)) || !hasResponseProfiles(actor, representation, behavioralFloor))) {
     needs.push(POLITICAL_GENERATION_NEEDS.RESPONSE_PROFILES);
   }
   if (!(behavioralFloor ? hasBehaviorallyCompleteStrategicContext(actor) : hasStrategicContext(actor))) {
@@ -521,6 +543,7 @@ export const buildPoliticalGenerationPlan = ({
   maxBatchSize = 6,
   behaviorallyCompleteStandard = false,
   requireRepresentationCoverage = false,
+  reviewLegislativeCoverage = false,
 } = {}) => {
   const parsedDate = parseScenarioDate(scenarioDate);
   if (!parsedDate) throw new Error("Political generation requires scenarioDate in YYYY-MM-DD form");
@@ -546,6 +569,7 @@ export const buildPoliticalGenerationPlan = ({
     const needs = assessPoliticalGenerationNeeds(actor, depth, {
       behaviorallyCompleteStandard,
       requireRepresentationCoverage,
+      reviewLegislativeCoverage,
     });
     if (!needs.length) continue;
     items.push({
@@ -618,6 +642,7 @@ const validateGeneratedEntities = (entities, { kind, allowedFields, errors, exis
     }
     const id = clean(entity.id);
     const name = clean(entity.name);
+    if (entity.seats !== undefined && seatInteger(entity.seats) === null) errors.push(`${kind}[${index}].seats must be a nonnegative integer`);
     if (!id) errors.push(`${kind}[${index}] requires an explicit stable id`);
     if (!name && (!id || !existingIds.has(id))) errors.push(`${kind}[${index}] requires a display name`);
     if (id) {
@@ -809,18 +834,23 @@ const politicalLandscapeFallbackWeight = (entity, actor, { collection, metric })
 };
 
 const roundedLandscapeShares = (weights, total) => {
-  const boundedTotal = Math.max(0, Math.min(100, Number(total) || 0));
+  const budget = Math.round(Math.max(0, Math.min(100, Number(total) || 0)) * 10);
   const safeWeights = weights.map((value) => Math.max(0, Number(value) || 0));
   const weightTotal = safeWeights.reduce((sum, value) => sum + value, 0);
   if (!weightTotal) return safeWeights.map(() => 0);
-  const shares = safeWeights.map((weight) => Math.round((boundedTotal * weight / weightTotal) * 10) / 10);
-  const roundedTotal = shares.reduce((sum, value) => sum + value, 0);
-  const delta = Math.round((boundedTotal - roundedTotal) * 10) / 10;
-  if (shares.length && Math.abs(delta) >= 0.05) {
-    const index = shares.reduce((best, value, candidate) => value > shares[best] ? candidate : best, 0);
-    shares[index] = Math.max(0, Math.round((shares[index] + delta) * 10) / 10);
+  // Allocate exact tenths by largest remainder. Correcting just the largest
+  // rounded row can leave an overfull roster when many rows round upward.
+  const allocations = safeWeights.map((weight, index) => {
+    const exact = budget * weight / weightTotal;
+    return { index, units: Math.floor(exact), fraction: exact - Math.floor(exact) };
+  });
+  let remaining = budget - allocations.reduce((sum, entry) => sum + entry.units, 0);
+  for (const entry of [...allocations].sort((a,b) => b.fraction - a.fraction || a.index - b.index)) {
+    if (remaining <= 0) break;
+    entry.units++;
+    remaining--;
   }
-  return shares;
+  return allocations.map(entry => entry.units / 10);
 };
 
 const setGeneratedLandscapeMetric = (patch, targetEntity, { collection, metric, percent, basis }) => {
@@ -874,7 +904,7 @@ const completeLandscapeChannel = (existingActor, actor, out, target) => {
     const existingEntity = existingByKey.get(key);
     const fixed = landscapePercent(existingEntity?.[target.metric]);
     if (fixed != null) {
-      fixedTotal += fixed;
+      fixedTotal += Math.round(fixed * 10) / 10;
       continue;
     }
     mutable.push({
@@ -898,7 +928,7 @@ const completeLandscapeChannel = (existingActor, actor, out, target) => {
     return missing.length ? [`Filled ${missing.length} missing independent influence estimates with native bounded fallback values`] : [];
   }
 
-  const remainingCapacity = Math.max(0, 100 - fixedTotal);
+  const remainingCapacity = Math.max(0, 1000 - Math.round(fixedTotal * 10)) / 10;
   const known = mutable.filter((entry) => entry.percent != null);
   const missing = mutable.filter((entry) => entry.percent == null);
   let knownTotal = known.reduce((sum, entry) => sum + entry.percent, 0);
@@ -1029,6 +1059,7 @@ export const validatePoliticalGenerationProposal = (proposal, {
     errors.push("actorPatch.polityKey must match the canonical requested polity");
   }
   validateKnownFields(patch.government, GENERATED_GOVERNMENT_FIELDS, "actorPatch.government", errors);
+  if (patch.government?.legislatureSeats !== undefined && !(seatInteger(patch.government.legislatureSeats) > 0)) errors.push("actorPatch.government.legislatureSeats must be a positive integer");
   validateKnownFields(patch.politicalSystem, GENERATED_POLITICAL_SYSTEM_FIELDS, "actorPatch.politicalSystem", errors);
   const existingPartyIds = new Set((Array.isArray(existingActor?.parties) ? existingActor.parties : [])
     .map((entity) => clean(entity?.id)).filter(Boolean));
@@ -1068,6 +1099,28 @@ export const validatePoliticalGenerationProposal = (proposal, {
     expectedPolityKey,
   );
   const representation = normalizedActor?.politicalSystem?.representation ?? POLITICAL_REPRESENTATIONS.NONE;
+  // A proposal may bypass the estimate-completion path (for example a
+  // human-reviewed roster patch). Validate the final competitive channel
+  // independently; independent bloc influence has no pooled ceiling.
+  const previous = normalizePoliticalActorRecord(existingActor || {}, expectedPolityKey);
+  for (const channel of politicalLandscapeChannels(normalizedActor, representation)) {
+    if (channel.collection !== "parties") continue;
+    const sumUnits = entities => entities.reduce((sum, entity) => sum + Math.round((landscapePercent(entity?.[channel.metric]) ?? 0) * 10), 0);
+    const total = sumUnits(channel.entities);
+    const before = sumUnits(Array.isArray(previous?.parties) ? previous.parties : []);
+    if (total > Math.max(1000, before)) errors.push(`Generated competitive party ${channel.metric} exceeds the available 100% landscape capacity`);
+  }
+  const chamber = assessPoliticalLegislativeCoverage(normalizedActor);
+  const oldChamber = assessPoliticalLegislativeCoverage(existingActor);
+  // Preserve old authored contradictions on unrelated enrichments, but never
+  // accept an introduced or increased over-allocation from generated changes.
+  if (chamber.status === "overallocated"
+    && (oldChamber.status !== "overallocated" || chamber.recorded - chamber.capacity > oldChamber.recorded - oldChamber.capacity)) {
+    errors.push(`Known party seats (${chamber.recorded}) exceed legislature capacity (${chamber.capacity})`);
+  }
+  if (representation === POLITICAL_REPRESENTATIONS.ELECTORAL && chamber.status === "unaccounted") {
+    warnings.push(`${expectedPolityKey}: ${chamber.unaccounted} legislature seats unaccounted; do not infer vacancies or polling from this gap.`);
+  }
 
   if (Array.isArray(patch.parties)) {
     for (const party of patch.parties) {

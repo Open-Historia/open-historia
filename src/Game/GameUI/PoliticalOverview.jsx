@@ -12,6 +12,8 @@ import { formatGameDateReadable } from "../../runtime/gameDates.js";
 import { electionScheduleLabel } from "../../runtime/electionSchedule.js";
 import { PARTY_ROLE_LABELS, findIdeology } from "../../runtime/politics.js";
 import { partiesCompiled } from "../../runtime/politicalLandscapeFold.js";
+import { assessPoliticalLegislativeCoverage } from "../../runtime/politicalWorldGeneration.js";
+import { uiString } from "../../runtime/translator.js";
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 const list = (value) => (Array.isArray(value) ? value.map(clean).filter(Boolean) : (clean(value) ? [clean(value)] : []));
@@ -380,6 +382,7 @@ const GovernmentOverview = ({ profile, fallbackGovernment, fallbackLeader }) => 
   const legislature = clean(government.legislature);
   const legislatureSeats = Number(government.legislatureSeats) > 0 ? Number(government.legislatureSeats) : 0;
   const nextElection = electionScheduleLabel(government.nextElection);
+  const seatCoverage = assessPoliticalLegislativeCoverage(profile);
   const seated = (Array.isArray(profile?.parties) ? profile.parties : []).filter((party) => Number(party?.seats) > 0);
 
   if (!form && !headOfState && !headOfGovernment && !governmentParties.names.length && !legislature && !nextElection && !legislatureSeats) return null;
@@ -414,11 +417,13 @@ const GovernmentOverview = ({ profile, fallbackGovernment, fallbackLeader }) => 
           {(legislature || legislatureSeats > 0) && (
             <div><span style={{ color: "rgba(255,255,255,0.34)" }}>Legislature</span> <span style={{ color: "rgba(255,255,255,0.72)" }}>{legislature}{legislatureSeats ? ` (${legislatureSeats} seats)` : ""}</span></div>
           )}
+          {seatCoverage.status === "unaccounted" && <div style={{ color: "rgba(255,255,255,0.60)" }}>{uiString("{{recorded}}/{{capacity}} seats recorded; {{unaccounted}} unaccounted.", seatCoverage)}</div>}
+          {seatCoverage.status === "overallocated" && <div style={{ color: "#fca5a5" }}>{uiString("{{recorded}}/{{capacity}} recorded seats exceed chamber capacity.", seatCoverage)}</div>}
           {nextElection && <div><span style={{ color: "rgba(255,255,255,0.34)" }}>Next election</span> <span style={{ color: "rgba(255,255,255,0.72)" }}>{nextElection}</span></div>}
         </div>
       )}
-      {seated.length > 0 && (
-        <div style={{ borderRadius: "999px", display: "flex", height: "10px", marginTop: "0.5rem", overflow: "hidden" }}>
+      {(seated.length > 0 || seatCoverage.status === "unaccounted") && (
+        <div style={{ borderRadius: "999px", background: "rgba(255,255,255,0.12)", display: "flex", height: "10px", marginTop: "0.5rem", overflow: "hidden" }}>
           {seated.map((party) => (
             <div
               key={party.id || party.name}

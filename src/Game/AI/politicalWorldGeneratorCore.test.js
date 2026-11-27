@@ -4337,3 +4337,21 @@ test("PW-G2 Full public context is projected, validated and corrected without re
   assert.deepEqual(merged.powerBlocs[0].publicForeignPolicy,["No independent foreign-policy mandate"]);
   assert.deepEqual(merged.government.rulingPartyIds,["a"]);
 });
+
+test("PW-G3 authorized seat reconciliation cannot pass shallow new parties or overwrite seats and support",async()=>{
+  const actor={politicalSystem:{type:"parliamentary_republic",representation:"electoral"},government:{form:"Republic",legislatureSeats:100,ideology:"Pragmatic",rulingPartyIds:["a"]},parties:[{id:"a",name:"Party A",seats:73,support:{percent:90},ideology:"Agrarian",publicDescription:"Authored A",publicPriorities:["Defend rural schools"],publicForeignPolicy:["Regional trade"],politicalResponse:{issues:{reform:{position:30}}}}],traits:{pragmatism:60},goals:["Energy"],fears:["Isolation"],ambitions:["Trade"],perceptions:{B:{threat:25}},domesticPressures:["Prices"]};
+  let calls=0;
+  const result=await generatePoliticalWorldProposalsCore({scenarioDate:"2026-01-01",polities:["A"],relevanceByPolity:{A:{depth:"full"}},politicalActors:{byPolity:{A:actor}},behaviorallyCompleteStandard:true,requireRepresentationCoverage:true,reviewLegislativeCoverage:true,allowEntityExpansionByPolity:{A:true},maxAttempts:2,verifyHistoricalIdentity:false,
+    callModel:async(_system,messages)=>{
+      calls++;
+      assert.match(messages[0].parts[0].text,/73\/100 recorded seats; 27 unaccounted/);
+      return {toolInput:{proposals:[{polityKey:"A",actorPatch:{parties:[{id:"a",seats:50,supportEstimate:50},{id:"b",name:"Party B",seats:27,supportEstimate:8,...(calls===1?{}:{publicDescription:"A regional party representing industrial districts",publicPriorities:["Reopen freight rail"],publicForeignPolicy:["Support regional trade treaties"],politicalResponse:{issues:{reform:{position:20,sensitivity:60,strainResponse:10}}}})}]}}]}};
+    }});
+  assert.equal(calls,2);
+  assert.equal(result.generatedPolities,1,JSON.stringify(result.failures));
+  const a=result.proposals[0].validation.actor;
+  assert.equal(a.parties[0].seats,73);
+  assert.equal(a.parties[0].support.percent,90);
+  assert.equal(a.parties[1].seats,27);
+  assert.equal(a.parties[1].support.percent,8);
+});

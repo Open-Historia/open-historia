@@ -66,6 +66,7 @@ const politicalWorldV2ActorCompleteness = ({ checkpoint, inputs } = {}) => {
       maxBatchSize: SIMPLE_V2_BATCH.politicalActor,
       behaviorallyCompleteStandard: true,
       requireRepresentationCoverage: true,
+      reviewLegislativeCoverage: checkpoint?.allowEntityExpansion === true,
     });
     const incomplete = new Set(array(plan?.items).map((item) => clean(item?.polityKey)).filter(Boolean));
     // The generator sends an actor that lacks only its numeric landscape to a
@@ -75,13 +76,13 @@ const politicalWorldV2ActorCompleteness = ({ checkpoint, inputs } = {}) => {
       .filter((item) => array(item?.needs).length === 1 && item.needs[0] === POLITICAL_GENERATION_NEEDS.QUANTITATIVE_LANDSCAPE)
       .map((item) => clean(item?.polityKey))
       .filter(Boolean));
-    return { ok: true, incomplete: expected.filter((polity) => incomplete.has(polity)), landscapeOnly };
+    return { ok: true, incomplete: expected.filter((polity) => incomplete.has(polity)), landscapeOnly, itemsByPolity: new Map(plan.items.map(item => [item.polityKey, item])) };
   } catch {
     // Preserve the legacy coverage fallback for diagnostic/old-job consumers
     // whose fixtures predate a valid scenario date. The *acceptance* seam below
     // still fails closed so a live provider result cannot be marked complete
     // merely because the native planner itself failed.
-    return { ok: false, incomplete: [], landscapeOnly: new Set() };
+    return { ok: false, incomplete: [], landscapeOnly: new Set(), itemsByPolity: new Map() };
   }
 };
 
@@ -175,6 +176,65 @@ const firstBatch = (targets, normalSize, retrySize, checkpoint, kind) => {
   return targets.slice(0, Math.max(1, size));
 };
 
+// Workload packing is deliberately a heuristic, not a provider context-window
+// claim. Preserve complete actor input. Richer output needs fewer simultaneous
+// actors; unusually large actors run alone rather than being truncated.
+export const POLITICAL_ACTOR_WORKLOAD = Object.freeze({
+  inputChars: 48000, retryInputChars: 24000,
+  full: 4, rich: 6, fullRetry: 2, richRetry: 3,
+});
+
+const actorWorkloadChars = (polity, checkpoint, inputs, item) => {
+  const actor = checkpoint?.stagedWorld?.politicalActors?.byPolity?.[polity];
+  const context = inputs?.contextByPolity?.[polity];
+  // Conservative estimate: include the entire existing actor (even bookkeeping)
+  // plus the bounded local context and request-specific instruction overhead.
+  const input = actor ? JSON.stringify(actor).length : 0;
+  const local = context ? Math.min(3000, typeof context === "string" ? context.length : JSON.stringify(context).length) : 0;
+  const entities = (array(actor?.parties).length + array(actor?.powerBlocs).length);
+  return input + local + 1600 + entities * 120 + array(item?.needs).length * 100;
+};
+
+const actorBatch = (targets, checkpoint, inputs, completeness) => {
+  const { landscapeOnly, itemsByPolity } = completeness;
+  const sameKind = oneCallActorTargets(targets, landscapeOnly);
+  if (!sameKind.length) return [];
+  const first = sameKind[0];
+  const numeric = landscapeOnly.has(first);
+  const capped = firstBatch(sameKind, numeric ? SIMPLE_V2_BATCH.landscapeBackfill : SIMPLE_V2_BATCH.politicalActor, SIMPLE_V2_BATCH.politicalActorRetry, checkpoint, "political-actor");
+  if (numeric) return capped;
+  const retry = politicalWorldV2AttemptCount(checkpoint, "political-actor", first) > 0;
+  const limit = retry ? POLITICAL_ACTOR_WORKLOAD.retryInputChars : POLITICAL_ACTOR_WORKLOAD.inputChars;
+  let chars = 0;
+  let max = capped.length;
+  const out = [];
+  for (const polity of capped) {
+    const item = itemsByPolity.get(polity);
+    const depth = item?.depth;
+    const depthMax = depth === "full" ? (retry ? POLITICAL_ACTOR_WORKLOAD.fullRetry : POLITICAL_ACTOR_WORKLOAD.full)
+      : depth === "rich" ? (retry ? POLITICAL_ACTOR_WORKLOAD.richRetry : POLITICAL_ACTOR_WORKLOAD.rich) : max;
+    const nextMax = Math.min(max, depthMax);
+    const weight = actorWorkloadChars(polity, checkpoint, inputs, item);
+    if (out.length && (out.length + 1 > nextMax || chars + weight > limit)) break;
+    out.push(polity);
+    chars += weight;
+    max = nextMax;
+  }
+  return out;
+};
+
+const actorBatchCount = (targets, checkpoint, inputs, completeness) => {
+  let remaining = [...targets];
+  let calls = 0;
+  while (remaining.length) {
+    const batch = new Set(actorBatch(remaining, checkpoint, inputs, completeness));
+    if (!batch.size) throw new Error("Political actor batch made no progress");
+    calls++;
+    remaining = remaining.filter(polity => !batch.has(polity));
+  }
+  return calls;
+};
+
 const retryableTargets = (targets, checkpoint, kind) => array(targets).filter((target) => !politicalWorldV2TargetExhausted(checkpoint, kind, target));
 const exhaustedTargets = (targets, checkpoint, kind) => array(targets).filter((target) => politicalWorldV2TargetExhausted(checkpoint, kind, target));
 
@@ -188,10 +248,8 @@ export const deriveNextPoliticalWorldV2Task = ({ checkpoint, inputs } = {}) => {
   const actorReadyPolities = expected.filter((polity) => !missingActorSet.has(polity));
   const retryableActors = retryableTargets(missingActors, checkpoint, "political-actor");
   if (retryableActors.length) {
-    const { landscapeOnly } = politicalWorldV2ActorCompleteness({ checkpoint, inputs });
-    const sameKind = oneCallActorTargets(retryableActors, landscapeOnly);
-    const normalSize = landscapeOnly.has(sameKind[0]) ? SIMPLE_V2_BATCH.landscapeBackfill : SIMPLE_V2_BATCH.politicalActor;
-    const targets = firstBatch(sameKind, normalSize, SIMPLE_V2_BATCH.politicalActorRetry, checkpoint, "political-actor");
+    const completeness = politicalWorldV2ActorCompleteness({ checkpoint, inputs });
+    const targets = actorBatch(retryableActors, checkpoint, inputs, completeness);
     return { id: `simple:actor:${targets.join("|")}`, type: "political-actor", stage: "politics", targets, payload: {} };
   }
 
@@ -314,10 +372,8 @@ export const summarizePoliticalWorldV2Worklist = ({ checkpoint, inputs } = {}) =
   // does not authorize membership/governance/agreement work against an incomplete
   // institutional surface. Power/verification can still progress independently.
   let institutionChainBlocked = false;
-  const { landscapeOnly } = politicalWorldV2ActorCompleteness({ checkpoint, inputs });
-  const landscapeRetryable = actorRetryable.filter((polity) => landscapeOnly.has(polity)).length;
-  const actorCalls = chunkCount(landscapeRetryable, SIMPLE_V2_BATCH.landscapeBackfill)
-    + chunkCount(actorRetryable.length - landscapeRetryable, SIMPLE_V2_BATCH.politicalActor);
+  const completeness = politicalWorldV2ActorCompleteness({ checkpoint, inputs });
+  const actorCalls = actorBatchCount(actorRetryable, checkpoint, inputs, completeness);
   if (actorRetryable.length) {
     pending += actorCalls;
   } else if (alignmentRetryable.length) {

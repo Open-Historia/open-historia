@@ -7,6 +7,8 @@ import {
   POLITICAL_GENERATED_ELECTORAL_NAMED_COVERAGE_MIN,
   POLITICAL_WORLD_GENERATION_SCHEMA_VERSION,
   assessPoliticalGenerationNeeds,
+  assessPoliticalLegislativeCoverage,
+  assessPoliticalRepresentationCoverage,
   politicalResponseProfileTargets,
   politicalPublicContextFields,
   politicalPublicContextTargets,
@@ -1051,6 +1053,9 @@ const itemBlock = (item, { politicalActors, contextByPolity, previousErrors, all
   const governingInstruction = governingStructureInstruction(item, existing);
   const strategicInstruction = strategicContextInstruction(item, existing, behaviorallyCompleteStandard === true);
   const publicContextInstruction = publicEntityContextInstruction(item, existing);
+  const chamber = assessPoliticalLegislativeCoverage(existing);
+  const legislativeInstruction = item.needs.includes(POLITICAL_GENERATION_NEEDS.REPRESENTATION_ENTITIES) && chamber.status === "unaccounted"
+    ? `LEGISLATIVE COVERAGE: ${chamber.recorded}/${chamber.capacity} recorded seats; ${chamber.unaccounted} unaccounted. Unknown party seat IDs: ${chamber.unknownPartyIds.join(", ") || "(none)"}. Reconcile only supported missing allocations or meaningful missing parties if expansion is authorized. Do not equate current support with seats, invent a vacancy, or redistribute authored seats.` : "";
   const governingEntityInstruction = governingEntityContextInstruction(item, existing);
   const politicalSystemRetryRule = politicalSystemRetryInstruction(item, politicalSystemLocks);
   return [
@@ -1068,6 +1073,7 @@ const itemBlock = (item, { politicalActors, contextByPolity, previousErrors, all
     ...(strategicInstruction ? [strategicInstruction] : []),
     ...(governingEntityInstruction ? [governingEntityInstruction] : []),
     ...(publicContextInstruction ? [publicContextInstruction] : []),
+    ...(legislativeInstruction ? [legislativeInstruction] : []),
     ...(item.depth === POLITICAL_GENERATION_DEPTHS.STANDARD && item.needs.some((need) => [
       POLITICAL_GENERATION_NEEDS.LEADERSHIP_TRAITS,
       POLITICAL_GENERATION_NEEDS.STRATEGIC_CONTEXT,
@@ -1547,7 +1553,7 @@ export const buildPoliticalWorldGenerationPrompt = ({
     + `- Non-electoral systems use power blocs/court/elite/military/revolutionary/colonial structures as appropriate. Their quantitative_landscape percentages mean estimated political influence/control, never electoral polling.\n`
     + `- COLLECTION SHAPE IS STRICT: actorPatch.parties and actorPatch.powerBlocs MUST ALWAYS be JSON arrays of entity objects, including on corrective retries. NEVER return a keyed object/map/dictionary such as {"democratic-party": {...}}. Every entity object carries its own stable id field.\n`
     + `- Parties and power blocs require stable lowercase slug-like ids that survive renames. Government party references use those exact ids.\n`
-    + `- PARTY DETAIL: each party carries nameNative and shortNameNative (written as native speakers use them), ideology (a short, historically appropriate set of political labels, such as right-wing populism, agrarianism or social democracy; combine labels only when warranted), politicalPosition (a freely worded political-spectrum position such as centre-left, right-wing, non-aligned or an era/scenario-appropriate alternative), seats (where supported), founded and role. Do not include biographies, electoral campaigns, policy agendas or founder histories in ideology; put substantive policy goals and agendas into goals, publicPriorities, publicForeignPolicy or privateGoal/internalStrategy instead. Do not force parties into a Kaiserreich ideology taxonomy or invent a spectrum position when the scenario lacks one. Legacy ideologyFamily/subideology values in existing records remain valid and must not be erased. Government retains legislature, legislatureSeats and nextElection as optional scenario-supported facts.\n`
+    + `- PARTY DETAIL: each party carries nameNative and shortNameNative (written as native speakers use them), ideology (a short, historically appropriate set of political labels, such as right-wing populism, agrarianism or social democracy; combine labels only when warranted), politicalPosition (a freely worded political-spectrum position such as centre-left, right-wing, non-aligned or an era/scenario-appropriate alternative), seats (where supported), founded and role. Do not include biographies, electoral campaigns, policy agendas or founder histories in ideology; put substantive policy goals and agendas into goals, publicPriorities, publicForeignPolicy or privateGoal/internalStrategy instead. Do not force parties into a Kaiserreich ideology taxonomy or invent a spectrum position when the scenario lacks one. Legacy ideologyFamily/subideology values in existing records remain valid and must not be erased. Government retains legislature, legislatureSeats and nextElection as scenario-supported facts. For a known legislature, account for seated parties including small ones and use seats=0 only when known to hold no seats. Do not infer seats from polling or fill missing seats by arithmetic.\n`
     + `- For competitive electoral systems, political significance—not a fixed party count—controls roster breadth. ALWAYS materialize every ruling/governing/formal coalition or confidence-support force needed to explain the current government, even when small. Then include individually significant opposition forces and continue until the named modeled parties explain at least ${POLITICAL_GENERATED_ELECTORAL_NAMED_COVERAGE_MIN}% of estimated support. Only the genuinely diffuse remainder belongs in Other. Set government.rulingPartyIds/coalitionPartyIds to the stable ids you generated when those roles are known. When quantitative_landscape is requested, provide supportEstimate for EVERY represented party. When representation_entities is requested for an electoral roster, supportEstimate is also allowed and should accompany every returned/new party so native named-coverage validation can prove the repaired roster is broad enough instead of relying on fallback arithmetic.\n`
     + `- behavioralDisposition and politicalPressures are native runtime-derived state and MUST NEVER appear in actorPatch.\n`
     + `- Structured leader traits belong in top-level actorPatch.traits, not nested under leader, and describe the operative primary political decision-maker defined above. If leader is an object, keep it to officeholder identity fields: name, title and office (headOfState or headOfGovernment when the leader holds that formal office, other when they hold an office of their own, such as a supreme leader or a party's general secretary). Traits use bounded 0-100 values and MUST use only the canonical registered keys: ${POLITICAL_TRAIT_KEYS.join(", ")}. Do not force every key; omit dimensions the evidence does not establish.\n`
@@ -3229,6 +3235,7 @@ const validateBatchResponse = (payload, items, context) => {
       const remainingNeeds = assessPoliticalGenerationNeeds(validation.actor, item.depth, {
         behaviorallyCompleteStandard: context.behaviorallyCompleteStandard === true,
         requireRepresentationCoverage: context.requireRepresentationCoverage === true,
+        reviewLegislativeCoverage: context.reviewLegislativeCoverage === true,
       });
       for (const need of item.needs) {
         if (!remainingNeeds.includes(need)) continue;
@@ -3244,7 +3251,9 @@ const validateBatchResponse = (payload, items, context) => {
         } else if (need === POLITICAL_GENERATION_NEEDS.GOVERNING_ENTITY_CONTEXT) {
           errors.push("proposal did not satisfy requested need governing_entity_context: the current governing/dominant represented force needs ideology plus at least one goals/publicPriorities/publicForeignPolicy direction");
         } else if (need === POLITICAL_GENERATION_NEEDS.REPRESENTATION_ENTITIES && context.requireRepresentationCoverage === true) {
-          errors.push(`proposal did not satisfy requested need representation_entities: generated electoral rosters must materialize all governing/coalition forces plus enough individually meaningful named parties to cover at least ${POLITICAL_GENERATED_ELECTORAL_NAMED_COVERAGE_MIN}% of estimated support; a large anonymous Other residual is not a political actor`);
+          const chamber = assessPoliticalLegislativeCoverage(validation.actor);
+          if (context.reviewLegislativeCoverage && validation.actor?.politicalSystem?.representation === "electoral" && chamber.status === "unaccounted") errors.push(`Legislative reconciliation remains unresolved: ${chamber.recorded}/${chamber.capacity} seats recorded; ${chamber.unaccounted} unaccounted. Supply only supported allocations; do not fabricate seats.`);
+          if (!assessPoliticalRepresentationCoverage(validation.actor, { requireGeneratedCoverage: true }).complete) errors.push(`proposal did not satisfy requested need representation_entities: generated electoral rosters must materialize all governing/coalition forces plus enough individually meaningful named parties to cover at least ${POLITICAL_GENERATED_ELECTORAL_NAMED_COVERAGE_MIN}% of estimated support; a large anonymous Other residual is not a political actor`);
         } else if (need === POLITICAL_GENERATION_NEEDS.RESPONSE_PROFILES) {
           errors.push(context.behaviorallyCompleteStandard === true
             ? "proposal did not satisfy requested need entity_response_profiles: every represented target needs a relevant native issue response or an existing scenario-specific pressure axis, not only capacity metrics"
@@ -3262,6 +3271,7 @@ const validateBatchResponse = (payload, items, context) => {
     }
     diagnostic.status = "accepted";
     diagnostic.errors = [];
+    warnings.push(...(validation.warnings || []));
     diagnostics.push(diagnostic);
     valid.push({ item, proposal: envelope, validation });
   }
@@ -3522,6 +3532,7 @@ export const generatePoliticalWorldProposalsCore = async ({
   verifyHistoricalIdentity = false,
   behaviorallyCompleteStandard = false,
   requireRepresentationCoverage = false,
+  reviewLegislativeCoverage = false,
   // v2 may deliberately perform one provider call per resumable work item.
   // Carry native validation feedback and field-level political-system locks
   // across those external attempts so a retry is actually corrective instead
@@ -3545,6 +3556,7 @@ export const generatePoliticalWorldProposalsCore = async ({
     maxBatchSize,
     behaviorallyCompleteStandard,
     requireRepresentationCoverage,
+    reviewLegislativeCoverage,
   });
   const runTimestamp = generatedAtValue(generatedAt);
   const attemptsLimit = Math.max(1, Math.min(POLITICAL_WORLD_GENERATOR_MAX_ATTEMPTS, Math.trunc(Number(maxAttempts)) || 1));
@@ -3628,6 +3640,7 @@ export const generatePoliticalWorldProposalsCore = async ({
         politicalSystemLocks,
         behaviorallyCompleteStandard,
         requireRepresentationCoverage,
+        reviewLegislativeCoverage,
       });
       warnings.push(...checked.warnings);
       diagnostics.push({

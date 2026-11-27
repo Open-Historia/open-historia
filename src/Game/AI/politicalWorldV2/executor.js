@@ -254,6 +254,7 @@ export const createPoliticalWorldV2Executor = ({
         verifyHistoricalIdentity: false,
         behaviorallyCompleteStandard: true,
         requireRepresentationCoverage: true,
+        reviewLegislativeCoverage: allowEntityExpansion === true,
         retryErrorsByPolity: checkpoint?.retryContext?.politicalActor || {},
         politicalSystemLocksByPolity: checkpoint?.retryContext?.politicalSystemLocks || {},
         callModel: trackedCallModel,
