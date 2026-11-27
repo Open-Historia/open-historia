@@ -7,6 +7,7 @@ import {PoliticsFlag,PoliticsSections,PoliticsMeter,PoliticsFacts,useDesignerSce
 import { authoringCardStyle, authoringCardRow, authoringCardCopy, authoringTitleStyle, authoringDescriptionStyle, authoringMetaStyle, authoringButtonStyle, authoringInputStyle, authoringOptionStyle, authoringLabelStyle, authoringSectionStyle, authoringShellStyle, authoringHeaderStyle, authoringCloseStyle, authoringEyebrowStyle, authoringHeadingStyle, authoringSubheadingStyle } from "./scenarioAuthoringStyles.js";
 
 import { saveScenario, loadScenarioDetails } from "../../runtime/library.js";
+import { uiString } from "../../runtime/translator.js";
 import { samePoliticalAuthoringValue } from "../../runtime/politicalAuthoringReview.js";
 import PoliticalElectionAuthoring from "./PoliticalElectionAuthoring.jsx";
 import {
@@ -333,10 +334,14 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange,
     const label = actorLabel(world, selectedKey);
     const unsaved = dirty ? "\n\nAny unsaved edits to this profile will also be discarded." : "";
     if (!window.confirm(`Delete the Political World profile for "${label}"?\n\nThis does not delete the polity or its map territory.${unsaved}`)) return;
+    if (!window.confirm(uiString("Are you ABSOLUTELY SURE? This cannot be undone. There is no Ctrl+Z in geopolitics."))) return;
     setBusy(true);
     setMessage("");
     try {
-      const removed = removePoliticalActorFromWorld(clone(world) || {}, selectedKey);
+      const fresh = await loadScenarioDetails(scenarioId);
+      const freshWorld = fresh?.data?.world;
+      if (!freshWorld || !samePoliticalAuthoringValue(freshWorld.politicalActors?.byPolity?.[selectedKey], selectedActor)) throw new Error("This political profile changed since it was opened. Reload it before saving.");
+      const removed = removePoliticalActorFromWorld(clone(freshWorld), selectedKey);
       if (!removed.removedKey) {
         setMessage("This polity has no Political World profile to delete.");
         return;

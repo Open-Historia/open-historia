@@ -19491,5 +19491,6 @@
   "Named reliable support: {{percent}}%": "Tillf?rlitligt st?d f?r namngivna partier: {{percent}}%",
   "Review legacy election text": "Granska ?ldre valtext",
   "Election kind is unspecified": "Valtyp ?r inte angiven",
-  "Preview enrichment": "F?rhandsvisa komplettering"
+  "Preview enrichment": "F?rhandsvisa komplettering",
+  "Are you ABSOLUTELY SURE? This cannot be undone. There is no Ctrl+Z in geopolitics.": "?r du HELT S?KER? Detta g?r inte att ?ngra. Det finns inget Ctrl+Z i geopolitiken."
 }

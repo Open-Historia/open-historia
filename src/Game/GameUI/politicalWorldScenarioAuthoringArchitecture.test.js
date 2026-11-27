@@ -124,3 +124,18 @@ test("working-copy bookkeeping cannot falsely declare a scenario edit after Save
   assert.match(mapEditor, /setScenarioDirty\(dRef\.current\.authoredRevision !== authoredAtSnapshot\)/);
   assert.doesNotMatch(mapEditor, /scenarioMode && hydratedRef\.current && d\.saveStatus === "dirty"/);
 });
+
+test("Both delete confirmations must precede any save or removal, and deletion uses fresh canon", () => {
+  const source = read("./PoliticalWorldAuthoringPanel.jsx");
+  const handler = source.slice(source.indexOf("const deletePoliticalWorldProfile = async"), source.indexOf("const actions=designer"));
+  const first = handler.indexOf("if (!window.confirm(");
+  const second = handler.indexOf("if (!window.confirm(", first + 1);
+  const busy = handler.indexOf("setBusy(true)");
+  const load = handler.indexOf("await loadScenarioDetails(scenarioId)");
+  const guard = handler.indexOf("samePoliticalAuthoringValue(");
+  const remove = handler.indexOf("removePoliticalActorFromWorld(clone(freshWorld), selectedKey)");
+  const save = handler.indexOf("await saveScenario(");
+  assert.ok(first >= 0 && first < second && second < busy && busy < load && load < guard && guard < remove && remove < save);
+  assert.match(handler.slice(first, second), /\)\) return;/);
+  assert.match(handler.slice(second, busy), /Are you ABSOLUTELY SURE\? This cannot be undone\. There is no Ctrl\+Z in geopolitics\."\)\)\) return;/);
+});
