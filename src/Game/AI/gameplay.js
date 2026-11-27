@@ -8102,33 +8102,17 @@ export const validateGeneratedWorldChanges = async (candidate, world, {
     // The repair completes the outcome or holds the turn (it throws), so a fault
     // still found here is one it reported as repaired: that answer is not taken.
     if (politicalCompletenessError) {
-      if (politicalFailure?.issue?.kind === "founding-government") throw politicalClaimRepairHoldError(politicalCompletenessError);
+      if (!strict || politicalFailure?.issue?.kind === "founding-government") throw politicalClaimRepairHoldError(politicalCompletenessError);
       return politicalCompletenessError;
     }
   }
-  // Strict like every rule here: the retry is told the exact event. On salvage
-  // (the final attempt, or the first while requests are being saved) the answer
-  // is never lost to one event: it stays on the timeline as written, the
-  // Political Actor ledger unchanged, and the next turn is told. Removing it is
-  // not safe at this stage: the ledgers and storylines still name events by
-  // their number, and every later event's records would move to its neighbour.
-  // Every offending event is listed, under the claims the candidate was prepared
-  // with, and only when the check above found one: the list is a second walk.
-  const politicalIssues = politicalCompletenessError ? politicalImpactCompletenessIssues(candidate, { world }) : [];
+  // Incomplete declared canonical outcomes cannot be salvaged as prose-only
+  // history. Retry while the provider has attempts; hold the turn otherwise.
+  // Unclaimed ordinary prose still does not authorize or require mutations.
+  const politicalIssues = politicalCompletenessError
+    ? politicalImpactCompletenessIssues(candidate, { world, claimContext: politicalClaimContext }) : [];
   if (politicalIssues.length && strict) return politicalIssues[0].message;
-  // A legal territorial founding without any governing authority is not a
-  // narrative-only blemish: committing the map would create an incomplete
-  // canonical polity. On salvage, hold instead of falling back or filing it.
-  const incompleteFounding = politicalIssues.find(issue => issue.kind === "founding-government");
-  if (incompleteFounding) throw politicalClaimRepairHoldError(incompleteFounding.message);
-  for (const issue of politicalIssues) {
-    noteReceipt(
-      receipt,
-      "short",
-      `"${issue.title || `event ${issue.index + 1}`}" kept without changing the Political Actor ledger: ${firstComplaintLine(issue.message, 180)}`,
-      receiptPlayerNote("politicalNotRecorded", {}, issue.title),
-    );
-  }
+  if (politicalIssues.length) throw politicalClaimRepairHoldError(politicalIssues[0].message);
 
   const unitIds = new Set(normalizeWorldState(world).units.map((unit) => normalizeString(unit.id)).filter(Boolean));
   // The scenario's own unit types (runtime/unitTypes.js) a spawn may name, and who may field each.
@@ -18494,13 +18478,9 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
           // the claim cannot drift onto another event when the model wrote dates
           // out of order. The context is transient and never enters saved state.
           const politicalClaimContext = preparePoliticalClaimContext(candidate);
-          if (politicalClaimContext.discarded) {
-            delete candidate.politicalClaims;
-            noteReceipt(
-              draft,
-              "dropped",
-              `${politicalClaimContext.discardedReason} The transient claim ledger was ignored; the answer's Political World operations were checked on their own.`,
-            );
+          if (politicalClaimContext.error) {
+            if (strict) return politicalClaimContext.error;
+            throw politicalClaimRepairHoldError(politicalClaimContext.error);
           }
           // Every ledger of the answer (wars, relations, agreements, puppets,
           // storylines, the battlefields' orders) names its events by their

@@ -448,23 +448,22 @@ test("political claim bindings survive native shallow event cloning after the pr
   );
 });
 
-test("malformed transient claims are set aside without costing another AI request: the ops are checked on their own", () => {
+test("malformed transient claims cannot erase a declared political obligation", () => {
   const candidate = {
     events: [event("Routine Policy Event", "Nothing structural changes.")],
     politicalClaims: "2~Ukraine~government",
   };
   const outOfRange = preparePoliticalClaimContext(candidate);
-  assert.equal(outOfRange.mode, "unclaimed");
-  assert.equal(outOfRange.discarded, true);
-  assert.match(outOfRange.discardedReason, /outside this answer's 1-1 event range/);
+  assert.equal(outOfRange.mode, "invalid");
+  assert.match(outOfRange.error, /outside this answer's 1-1 event range/);
+  assert.equal(politicalImpactCompletenessFailure(candidate, { claimContext: outOfRange })?.issue?.kind, "claim-ledger");
 
   const junkNumber = preparePoliticalClaimContext({
     events: candidate.events,
     politicalClaims: "1oops~Ukraine~government",
   });
-  assert.equal(junkNumber.mode, "unclaimed");
-  assert.equal(junkNumber.discarded, true);
-  assert.match(junkNumber.discardedReason, /event 1oops/);
+  assert.equal(junkNumber.mode, "invalid");
+  assert.match(junkNumber.error, /event 1oops/);
 });
 
 test("structured mode still derives hard Political World invariants from canonical ops when a claim line is omitted", () => {
@@ -565,7 +564,7 @@ test("territorial founding cannot bypass government completeness by omitting cla
   const world = emptyWorld();
   assert.equal(issueOf(transfer, { world })?.kind, "founding-government");
   assert.equal(issueOf(transfer, { world, claims: "" })?.kind, "founding-government");
-  assert.equal(issueOf(transfer, { world, claims: "malformed" })?.kind, "founding-government");
+  assert.equal(issueOf(transfer, { world, claims: "malformed" })?.kind, "claim-ledger");
   transfer.impacts.politicalActorOps = [opFor(newPolity, "set-government", { patch: { status: "provisional", ideology: "nationalist" } })];
   assert.equal(issueOf(transfer, { world })?.kind, "founding-government");
   transfer.impacts.politicalActorOps = [opFor(newPolity, "set-government", { patch: { form: "Provisional Council", rulingPartyIds: [] } })];
@@ -599,4 +598,27 @@ test("a newly created legal recipient requires authority even without independen
     const known = { ...emptyWorld(), polityOverrides: { [newPolity]: { code: newPolity } } };
     assert.equal(issueOf(transfer, { world: known }), null);
   }
+});
+
+test("one malformed row cannot discard another valid election claim", () => {
+  const candidate = { events: [event("Election result"), event("Other event")],
+    politicalClaims: "1~The Baltic Union~election\nmalformed row" };
+  const ctx = preparePoliticalClaimContext(candidate);
+  assert.equal(ctx.mode, "invalid");
+  assert.equal(politicalImpactCompletenessFailure(candidate, { claimContext: ctx })?.issue?.kind, "claim-ledger");
+  assert.match(validatePoliticalImpactCompleteness(candidate), /line 2/);
+});
+
+test("non-string claim metadata is not an empty ledger", () => {
+  for (const politicalClaims of [null, [], {}, 0]) {
+    const candidate = { events: [event("Political event")], politicalClaims };
+    assert.equal(politicalImpactCompletenessFailure(candidate)?.issue?.kind, "claim-ledger");
+  }
+  assert.equal(issueOf(event("Routine event"), { claims: "" }), null);
+});
+
+test("a declared dissolution is satisfied by the canonical dissolve-party operation", () => {
+  const transition = event("Party dissolves", "", [op("dissolve-party", { partyId: "baltic-social-democratic-party" })]);
+  assert.equal(issueOf(transition, { world: baltic(), claims: "1~The Baltic Union~parties" }), null);
+  assert.equal(issueOf(event("Party dissolves"), { world: baltic(), claims: "1~The Baltic Union~parties" })?.kind, "party-landscape");
 });

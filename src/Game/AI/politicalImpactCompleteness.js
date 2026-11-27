@@ -159,10 +159,9 @@ const canonicalClaimPolityKey = (event, polityKey) => {
 // event objects BEFORE chronological sorting; the Map therefore remains correct
 // after sorting without persisting claim metadata into timeline events.
 //
-// mode "structured": the answer gave a ledger (an empty one is a ledger saying
-// no event completes a change). mode "unclaimed": it gave none, or one too
-// mangled to read; its events are then held to what their own ops and a
-// scripted beat's impacts say they change, as every event is.
+// A missing optional ledger is legacy/unclaimed; an explicitly empty ledger
+// declares no changes. Malformed supplied metadata is invalid, not absence:
+// discarding it could erase a valid claim on another row.
 const readPoliticalClaimContext = (candidate) => {
   const byEvent = new Map();
   if (!hasOwn(candidate, "politicalClaims")) {
@@ -170,19 +169,15 @@ const readPoliticalClaimContext = (candidate) => {
   }
 
   const events = list(candidate?.events);
-  const raw = String(candidate?.politicalClaims ?? "");
-  if (!raw.trim()) return { mode: "structured", byEvent, error: "", discarded: false };
-
-  // Transient claim metadata must never cost a successful time skip another AI
-  // request. If the provider mangles this compact ledger, discard it: the
-  // answer's canonical operations are still validated on their own below.
+  const raw = candidate.politicalClaims;
   const fail = (message) => ({
-    mode: "unclaimed",
+    mode: "invalid",
     byEvent: new Map(),
-    error: "",
-    discarded: true,
-    discardedReason: `politicalClaims ${message}`,
+    error: "politicalClaims " + message,
+    discarded: false,
   });
+  if (typeof raw !== "string") return fail("must be a string.");
+  if (!raw.trim()) return { mode: "structured", byEvent, error: "", discarded: false };
 
   const lines = raw.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   if (lines.length > Math.max(64, events.length * 4)) return fail("contains too many records.");
@@ -274,7 +269,7 @@ const opNamesForPolity = (event, polityKey) => new Set(
 );
 
 const partyLandscapeOpNames = [
-  "create-party", "update-party", "set-party-support", "set-party-influence", "set-party-leader",
+  "create-party", "update-party", "dissolve-party", "set-party-support", "set-party-influence", "set-party-leader",
   "create-power-bloc", "update-power-bloc", "set-power-bloc-influence",
 ];
 
@@ -305,7 +300,7 @@ const operationDerivedClaimRows = (event) => opPolityKeys(event).map((polityKey)
   if (ops.has("set-government")) effects.add("government");
   if (ops.has("form-coalition") || ops.has("leave-coalition")) effects.add("coalition");
   if (ops.has("replace-leader") || ops.has("set-party-leader")) effects.add("leadership");
-  if (ops.has("create-party") || ops.has("update-party") || ops.has("create-power-bloc") || ops.has("update-power-bloc")) effects.add("parties");
+  if (ops.has("create-party") || ops.has("update-party") || ops.has("dissolve-party") || ops.has("create-power-bloc") || ops.has("update-power-bloc")) effects.add("parties");
   return { polityKey, effects: [...effects] };
 }).filter((row) => row.effects.length);
 

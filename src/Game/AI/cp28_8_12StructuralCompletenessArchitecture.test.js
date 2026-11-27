@@ -10,8 +10,10 @@ test("world-change validation enforces PWv2 structural political completeness", 
   // Every offending event, from the candidate and the world (and, when the
   // caller has one, the claim context the candidate was prepared with).
   assert.match(gameplay, /politicalImpactCompletenessIssues\(candidate,\s*\{\s*world\b[^}]*\}\)/);
-  // A strict attempt is told the exact event; salvage keeps the answer.
+  // A strict attempt is told the exact event; salvage must hold the turn.
   assert.match(gameplay, /if \(politicalIssues\.length && strict\) return politicalIssues\[0\]\.message;/);
+  assert.match(gameplay, /if \(politicalIssues\.length\) throw politicalClaimRepairHoldError\(politicalIssues\[0\]\.message\)/);
+  assert.match(gameplay, /if \(politicalClaimContext\.error\) \{\s*if \(strict\) return politicalClaimContext\.error;\s*throw politicalClaimRepairHoldError\(politicalClaimContext\.error\);/);
   assert.match(gameplay, /politicalActorOps before the event can enter the timeline/);
 });
 

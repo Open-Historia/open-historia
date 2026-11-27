@@ -45,6 +45,7 @@ const GENERATED_STRUCTURAL_OPS = Object.freeze([
   "set-political-system",
   "create-party",
   "update-party",
+  "dissolve-party",
   "set-party-support",
   "set-party-influence",
   "set-party-leader",
@@ -58,6 +59,7 @@ const GENERATED_STRUCTURAL_OPS = Object.freeze([
 const PARTY_OPS = Object.freeze([
   "create-party",
   "update-party",
+  "dissolve-party",
   "set-party-support",
   "set-party-influence",
   "set-party-leader",
@@ -387,7 +389,7 @@ const canonicalizeRepairOperation = (world, operation) => {
     delete next.coalitionParties;
     next.rulingPartyIds = ruling.ids;
     next.coalitionPartyIds = coalition.ids.filter((id) => !ruling.ids.includes(id));
-  } else if (["leave-coalition", "update-party", "set-party-support", "set-party-influence", "set-party-leader"].includes(op)) {
+  } else if (["leave-coalition", "update-party", "dissolve-party", "set-party-support", "set-party-influence", "set-party-leader"].includes(op)) {
     const token = next.partyId || next.party;
     const party = resolvePoliticalParty(actor, token);
     if (!party?.id) return { error: `Unknown canonical party reference: ${clean(token) || "(blank)"}.` };

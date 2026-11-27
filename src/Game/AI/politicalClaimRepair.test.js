@@ -579,3 +579,18 @@ test("native founding repair scope follows earlier government operations and inc
   const targets = collectPoliticalClaimRepairTargets(candidate, claimContext, { world });
   assert.deepEqual(targets.map(t => [t.eventNumber, t.allowedPolities]), [[2, [second, third]]]);
 });
+
+test("bounded repair can dissolve a declared party using the stable existing identity", () => {
+  const world = latviaWorld();
+  const candidate = { events: [event("Progressives dissolve", "The party has formally dissolved.")],
+    politicalClaims: "1~Latvia~parties" };
+  const { outcome, claimContext } = repair({ candidate, world, payload: {
+    eventRepairs: [{ eventNumber: 1, reason: "Record the established dissolution.",
+      politicalActorOps: [packed("dissolve-party", "Latvia", { partyId: "The Progressives" })] }],
+    summary: "Dissolution encoded."
+  } });
+  assert.equal(outcome.applied, true, outcome.error);
+  assert.equal(validatePoliticalImpactCompleteness(candidate, { world, claimContext }), "");
+  assert.equal(JSON.parse(candidate.events[0].impacts.politicalActorOps[0].argsJson).partyId, "progressives");
+  assert.equal(getPoliticalProfile(world, "Latvia").parties.some(p => p.id === "progressives"), true, "repair is a staged proposal, not a live write");
+});
