@@ -22,9 +22,7 @@ const turnOf = (kit, { wars = kit.wars, players = [], ...more } = {}) => ({
     groupAreas: {},
     isGroup: () => false,
     groupOwnerOf: () => "",
-    // (A quarter of a point: all a country of these little maps may field is 24 formations, as it was before armies
-    // were made four times as large again, muster.js FORMATIONS_PER_POINT.)
-    strengthOf: () => 0.25,
+    strengthOf: () => 0,
     militaryOf: () => null,
   },
   fromDate: "1941-06-22",

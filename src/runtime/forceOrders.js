@@ -7,13 +7,13 @@
 // engine makes it happen (runtime/forces/storyOrders.js). An event says it in its impacts, `forces`, one line an
 // order, on the event's own date:
 //
-//   raise~Germany~120~city: Berlin           120 formations called up, forming up near Berlin (the place may be left
+//   raise~Germany~8~city: Berlin             8 formations called up, forming up near Berlin (the place may be left
 //                                            out: at home)
-//   send~Germany~90~region: Pomorskie~take   its 90 formations nearest there go to it: `take` its ground, `attack`
+//   send~Germany~6~region: Pomorskie~take    its 6 formations nearest there go to it: `take` its ground, `attack`
 //                                            the enemy there, or `hold` it (the default)
 //   posture~Poland~defend                    how its staff fights from then: defend, attack or all-out
 //   withdraw~Germany~region: Pomorskie       its formations there fall back to its own ground
-//   lose~Germany~30~city: Kyiv               30 of its formations, those nearest there, are lost (the place may be
+//   lose~Germany~3~city: Kyiv                3 of its formations, those nearest there, are lost (the place may be
 //                                            left out: its weakest)
 //
 // A count may be "all". A place is any name the map has, said as everything is said (nameRefs.js: "city: Kharkiv,
@@ -30,7 +30,7 @@ export const FORCE_POSTURES = Object.freeze(["defend", "attack", "all-out"]);
 export const FORCE_SEND_AIMS = Object.freeze(["hold", "attack", "take"]);
 // The most of them an event carries, and the most formations one line may name.
 export const FORCE_ORDERS_MOST = 12;
-export const FORCE_ORDER_COUNT_MOST = 960;
+export const FORCE_ORDER_COUNT_MOST = 240;
 
 const clean = (value, most = 200) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, most);
 const fold = (value) => clean(value).toLowerCase();

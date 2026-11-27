@@ -44,8 +44,8 @@ export const SCRIPTED_IMPACT_TYPES = [
 export const SCRIPTED_FORCE_AIMS = ["hold", "attack", "take"];
 export const SCRIPTED_FORCE_POSTURES = ["defend", "attack", "all-out"];
 export const SCRIPTED_FORCES_MOST = 12;
-// The most formations one row may name: forceOrders.js FORCE_ORDER_COUNT_MOST, sixteen times the 60 it first was with the armies.
-export const SCRIPTED_FORCE_COUNT_MOST = 960;
+// The most formations one row may name: forceOrders.js FORCE_ORDER_COUNT_MOST, four times the 60 it was with the armies.
+export const SCRIPTED_FORCE_COUNT_MOST = 240;
 const FORCE_OPS = new Set(["raise", "send", "posture", "withdraw", "lose"]);
 const forceCount = (value) => {
   const word = text(value).toLowerCase();

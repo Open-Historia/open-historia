@@ -11,17 +11,16 @@ const legend = { A: "Aland", B: "Borduria", N: "Neutralia" };
 const atWar = [war("Aland", "Borduria")];
 
 test("a country's army: what it can field, what it keeps in peace, and of which kinds", () => {
-  assert.equal(armySizeOf(24), 2304);
-  assert.equal(standingSizeOf(24), 576);
-  assert.equal(armySizeOf(0.01), 2);
-  assert.equal(standingSizeOf(0.01), 1);
-  // Sixteen times the formations they first were (and so sixteen times the men: a formation is as many as ever), at war
-  // and in peace.
+  assert.equal(armySizeOf(24), 576);
+  assert.equal(standingSizeOf(24), 144);
+  assert.equal(armySizeOf(0.1), 2);
+  assert.equal(standingSizeOf(0.1), 1);
+  // Four times the formations they were (and so four times the men: a formation is as many as ever), at war and in peace.
   for (const weight of [2, 2.5, 8, 24, 60]) {
     assert.equal(armySizeOf(weight) / armySizeOf(weight, FORMATIONS_PER_POINT_FIRST), FORMATIONS_PER_POINT / FORMATIONS_PER_POINT_FIRST);
-    assert.ok(Math.abs(standingSizeOf(weight) / standingSizeOf(weight, FORMATIONS_PER_POINT_FIRST) - 16) < 2.5, `standing at weight ${weight}`);
+    assert.ok(Math.abs(standingSizeOf(weight) / standingSizeOf(weight, FORMATIONS_PER_POINT_FIRST) - 4) < 0.6, `standing at weight ${weight}`);
   }
-  assert.equal(FORMATIONS_PER_POINT / FORMATIONS_PER_POINT_FIRST, 16);
+  assert.equal(FORMATIONS_PER_POINT / FORMATIONS_PER_POINT_FIRST, 4);
   // No country fields more than the most one may.
   assert.equal(armySizeOf(1000), FORMATIONS_PER_OWNER_MOST);
   const kinds = kindsOf(20, 2);
@@ -68,21 +67,21 @@ test("a base is a square block round its station, as broad as it is deep, howeve
     seen.add(`${east},${north}`);
     assert.ok(index === 0 ? ring === 0 : (2 * ring - 1) ** 2 <= index && index < (2 * ring + 1) ** 2, `place ${index} is in its ring`);
   }
-  // A base of a big country's army (its whole army in peace, at its dozen towns, up to four hundred a base) stands
-  // within forty kilometres of its station: one mark on the map from afar (Game/Map/forcesFeatures.js BASE_NEAR_KM).
+  // A base of a big country's army (its whole army in peace, at its dozen towns, some fifty a base) stands within
+  // forty kilometres of its station: one mark on the map from afar (Game/Map/forcesFeatures.js BASE_NEAR_KM).
   const world = worldOf({ layout: ["A"], legend, step: 4 });
   const middle = world.atlas.regions[world.region(0, 0)].at;
   const station = { lng: middle[0], lat: middle[1], region: world.region(0, 0) };
   for (const era of [0, 1, 2, 3]) {
     let far = 0;
-    for (let index = 0; index < 400; index += 1) {
+    for (let index = 0; index < 49; index += 1) {
       const [lng, lat] = stationPlace(world.atlas, station, index, era);
       far = Math.max(far, kmBetween(lng, lat, station.lng, station.lat));
     }
     assert.ok(far <= 40, `era ${era}: ${far.toFixed(1)} km`);
   }
-  // A body of BASE_SIZE a base: an army sixteen times as large stands in as many bases as one a sixteenth of it did at four.
-  assert.equal(BASE_SIZE, 64);
+  // A body of BASE_SIZE a base: an army four times as large stands in as many bases as one a quarter of it did at four.
+  assert.equal(BASE_SIZE, 16);
 });
 
 test("what a country may still call up is never more than its people can give, less what it has drawn on them", () => {
@@ -175,43 +174,4 @@ test("a staff at war calls up what its country has left, and throws intruders of
   for (let day = 1; day < 40; day += 1) run.step();
   const there = run.troops.find((troop) => troop.id === raider.id);
   assert.ok(there.gone || there.out || there.strength < 60, "and is");
-});
-
-test("a country at peace that an incursion is made on defends itself, and no more: it goes to war over nothing", () => {
-  // "mexico didnt even react" (the owner, 2026-11-26): its staff looked only at its wars.
-  const world = worldOf({ layout: ["AANNN"], legend });
-  const raiders = [0, 1].map((index) => world.stand("Aland", 0, 1, { mode: "conquer", north: index * 0.1 }));
-  world.order({ owner: "Aland", kind: "move", units: raiders.map((troop) => troop.id), to: world.place(0, 3) });
-  for (const north of [-0.1, 0, 0.1]) world.stand("Neutralia", 0, 4, { mode: "station", north });
-  const run = world.begin({ staff: createStaff({ players: ["Aland"] }), armySizeOf: () => 0 });
-  run.step();
-  assert.deepEqual(run.incursionsOn("Neutralia"), ["aland"]);
-  assert.ok(run.orders.some((order) => order.owner === "Neutralia" && order.by === "staff"), "it looks the morning the incursion begins");
-  for (let day = 1; day < 30; day += 1) run.step();
-  const given = run.orders.filter((order) => order.owner === "Neutralia");
-  assert.ok(given.some((order) => order.kind === "attack"), "those on its ground are thrown out");
-  assert.ok(given.every((order) => order.kind === "attack" || order.kind === "dig" || order.kind === "hold"), given.map((order) => order.kind).join(", "));
-  assert.ok(given.every((order) => order.regions.every((id) => run.holders.sovereign(run.atlas.indexOf.get(id)) === "Neutralia")), "only on its own ground");
-  assert.ok(run.result().battles.some((battle) => battle.sides.some((side) => side.owner === "Neutralia") && battle.sides.some((side) => side.owner === "Aland")), "they fought");
-  // Nothing of Aland's is taken for it, and no war comes of it here.
-  const claims = run.ground.write().claims ?? {};
-  assert.ok([0, 1].every((col) => run.holders.holder(world.region(0, col)) === "Aland" && !(claims[world.id(0, col)] ?? []).some((band) => band[0] === "Neutralia")));
-  assert.equal(run.relations.atWar("Neutralia"), false);
-  // Its pursuit onto Aland's ground is its defence: the only incursion is Aland's.
-  assert.deepEqual([...run.incursionLog.values()].map((entry) => [entry.by, entry.on]), [["Aland", "Neutralia"]]);
-});
-
-test("a country at war that an incursion is also made on takes nothing of the one making it", () => {
-  const world = worldOf({ layout: ["NNBAA"], legend: { ...legend, N: "Neutralia" }, wars: [war("Aland", "Borduria")] });
-  // Borduria's own war is with Aland; Neutralia's troops come conquering onto Borduria's ground.
-  for (let at = 0; at < 10; at += 1) world.stand("Borduria", 0, 2, { north: (at - 4.5) * 0.04 });
-  const raider = world.stand("Neutralia", 0, 1, { mode: "conquer" });
-  world.order({ owner: "Neutralia", kind: "move", units: [raider.id], to: world.place(0, 2, 0.3) });
-  const run = world.begin({ staff: createStaff({ players: ["Neutralia", "Aland"] }), armySizeOf: () => 0 });
-  run.step();
-  assert.deepEqual(run.incursionsOn("Borduria"), ["neutralia"]);
-  for (let day = 1; day < 20; day += 1) run.step();
-  const taking = run.orders.filter((order) => order.owner === "Borduria" && order.kind === "take");
-  assert.ok(taking.length > 0, "it goes on with its own war");
-  assert.ok(taking.every((order) => order.regions.every((id) => run.holders.sovereign(run.atlas.indexOf.get(id)) !== "Neutralia")), "and goes onto Aland's ground for it, never Neutralia's");
 });

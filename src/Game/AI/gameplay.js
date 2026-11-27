@@ -3070,12 +3070,12 @@ const TAKING_GROUND_FORCES_BLOCK = `[Directing the War]
 You are the author of this war; the game's armies carry out what you say, on the date of the event that says it. You move no troop yourself and need prove nothing.
 - A region in a country's hands by a date (because what led up to it makes that likely, or history had it so and nothing here turned that aside): on that event, a regionControlOps control entry, basis occupation, naming the region (by its name, or a town in it) and the country that takes it; all a country holds in one entry with wholeCountry. From the period's first day the armies fight their way there, and on that date it is the taker's. A region put in the hands of the one that already holds it is kept until that date, whoever attacks it. A region held in parts: its region with the holder whose part it is ("region: Ohio, country: Canada").
 - What the armies do, in the event's forces, one line each:
-  raise~Germany~120~city: Berlin   120 formations called up, forming up near the place (the place may be left out)
-  send~Germany~90~region: Pomorskie~take   its 90 formations nearest there go: take its ground, attack the enemy there, or hold it
+  raise~Germany~8~city: Berlin   8 formations called up, forming up near the place (the place may be left out)
+  send~Germany~6~region: Pomorskie~take   its 6 formations nearest there go: take its ground, attack the enemy there, or hold it
   posture~Poland~defend   how its staff fights from then: defend, attack or all-out
   withdraw~Germany~region: Pomorskie   its troops there fall back to its own ground
-  lose~Germany~30~city: Kyiv   30 of its formations, those nearest the place, are lost (the place may be left out)
-  A count may be all, and is in proportion to the army: a great power fields hundreds of formations and more, [Forces] says how many each side has. A place is any name the map has, said with its kind and country. Land armies are raised and moved only so, never by unitOps (which are for fleets and aircraft).
+  lose~Germany~3~city: Kyiv   3 of its formations, those nearest the place, are lost (the place may be left out)
+  A count may be all. A place is any name the map has, said with its kind and country. Land armies are raised and moved only so, never by unitOps (which are for fleets and aircraft).
 Only these move the map and the armies: a region an event says was taken, with no entry for it, stays with its holder. Where you say nothing, the armies fight it out by themselves. The player's own country is the player's: you send, raise, lean on and pull back none of its troops.`;
 // [Who Spies on the Player], or with several people playing [Who Spies on the
 // Players], one line each (spiesOnPlayers.js whoSpiesBlock).

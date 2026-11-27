@@ -157,6 +157,13 @@ export const raiseStandingArmies = (forces, { atlas, cities = [], holderOf, weig
   let next = withFormations(all, seeds)[0];
   let callups = scaled;
   if (righted.size > 0) [next, callups] = putRight(next, callups, { owners: righted, weight, menOf, men });
+  // Armies raised when a point stood for more formations than it does now (the day it stood for 96, sixteen times the
+  // first: "Back to 4x", the owner, 2026-11-26) are brought down once to what they would be given now: their call-ups
+  // still to come cut first, then those idle at home, never one in the field.
+  if (all.perPoint > FORMATIONS_PER_POINT) {
+    const larger = new Set(next.formations.map((formation) => nameKey(formation.owner)).filter((key) => holders.has(key) && !righted.has(key)));
+    if (larger.size > 0) [next, callups] = putRight(next, callups, { owners: larger, weight, menOf, men, trimOnly: true });
+  }
   const left = guessed.filter((owner) => !righted.has(nameKey(owner)));
   if (seeds.length === 0 && mustered.length === all.mustered.length && left.length === all.guessed.length && callups === all.callups && all.perPoint === FORMATIONS_PER_POINT) return all;
   return normalizeForces({ ...next, mustered, guessed: left, callups, perPoint: FORMATIONS_PER_POINT });
@@ -174,7 +181,8 @@ export const raiseStandingArmies = (forces, { atlas, cities = [], holderOf, weig
 // A country at war that has lost formations since has them made up too, once: its army was never the one it should
 // have had, and nothing tells the ones it lost from the ones it was given too few.
 //   owners   the name keys of those to put right
-const putRight = (forces, callupsIn, { owners, weight, menOf, men }) => {
+//   trimOnly   only bring down those with more than they would be given now; give none more
+const putRight = (forces, callupsIn, { owners, weight, menOf, men, trimOnly = false }) => {
   const callups = callupsIn.map((callup) => ({ ...callup }));
   const byOwner = new Map([...owners].map((key) => [key, []]));
   for (const formation of forces.formations) byOwner.get(nameKey(formation.owner))?.push(formation);
@@ -188,6 +196,7 @@ const putRight = (forces, callupsIn, { owners, weight, menOf, men }) => {
     const coming = known ? Math.max(0, known.want - known.raised) : 0;
     const have = mine.length + coming;
     if (want > have) {
+      if (trimOnly) continue;
       if (known) known.want += want - have;
       else callups.push({ owner, since: "", want: want - have, raised: 0 });
       continue;

@@ -37,8 +37,7 @@ export const FORCES_OPS = Object.freeze(["order", "mode", "release", "cancel", "
 // An order may name every formation a country fields (state.js), so that "all of them" is never cut short.
 const UNITS_MOST = ORDER_UNITS_MOST;
 const REGIONS_MOST = 200;
-// (Four times the 2000 it was, with the armies: muster.js FORMATIONS_PER_POINT.)
-const CALLUP_MOST = 8000;
+const CALLUP_MOST = 2000;
 
 const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const list = (value) => (Array.isArray(value) ? value : []);
