@@ -284,7 +284,7 @@ import { holdPlayersWars } from "./playersWarsHold.js";
 import { cessionsPeopleKeep, polityChangesPeopleKeep } from "../../runtime/projectCessions.js";
 import { chatMessageTags } from "./chatTags.js";
 import { PEACE_BLOCK_HEADING, buildPeaceBlock } from "./peacePrompt.js";
-import { buildIncursionsBlock } from "./incursionsPrompt.js";
+import { buildIncursionsBlock, incursionsNewsBlock, incursionsOutreachBlock } from "./incursionsPrompt.js";
 import { annexationsOf, incursionsFromForces, withIncursions } from "../../runtime/incursions.js";
 import { regionOwnerNow } from "../../runtime/gmAnnex.js";
 import { WAR_FIGURES_WANTED_MOST, buildWarFiguresBlock, readWarFigures } from "./warFiguresPrompt.js";
@@ -13375,10 +13375,14 @@ export const generateRostraPosts = async ({ signal } = {}) => {
     userMessage: "Nothing has been posted on Rostra yet. Write the first posts.",
     variables: {
       ...variables,
-      rostraFeedRules: rostraRefreshRules({
-        players: humanCountriesOf(bundle.game).map((country) => toCountryName(country) || country),
-        date: gameDate,
-      }),
+      // (With the ground the last turn saw taken in peace, which is news everywhere: incursionsPrompt.js.)
+      rostraFeedRules: [
+        rostraRefreshRules({
+          players: humanCountriesOf(bundle.game).map((country) => toCountryName(country) || country),
+          date: gameDate,
+        }),
+        incursionsNewsBlock({ world, game: bundle.game, players: humanCountriesOf(bundle.game) }),
+      ].filter(Boolean).join("\n\n"),
       rostraFeedLanguage: readingLanguageName(normalizeString(bundle.world?.language || bundle.game?.language)),
     },
     // One usable post is a feed; none is a failed request.
@@ -13425,12 +13429,16 @@ export const generateRostraComments = async ({ postId, signal } = {}) => {
     userMessage: "Write the comments under this post.",
     variables: {
       ...variables,
-      rostraCommentsPost: rostraCommentsRules({
-        post,
-        quoted,
-        players: humanCountriesOf(bundle.game).map((country) => toCountryName(country) || country),
-        date: normalizeString(bundle.game?.gameDate),
-      }),
+      // (With the ground the last turn saw taken in peace, which the commenters know of: incursionsPrompt.js.)
+      rostraCommentsPost: [
+        rostraCommentsRules({
+          post,
+          quoted,
+          players: humanCountriesOf(bundle.game).map((country) => toCountryName(country) || country),
+          date: normalizeString(bundle.game?.gameDate),
+        }),
+        incursionsNewsBlock({ world, game: bundle.game, players: humanCountriesOf(bundle.game) }),
+      ].filter(Boolean).join("\n\n"),
       rostraCommentsLanguage: readingLanguageName(normalizeString(bundle.world?.language || bundle.game?.language)),
     },
     // One usable comment is an answer; none is a failed request.
@@ -17539,7 +17547,7 @@ const readPlayerFocusContext = async (bundle) => {
 // The Projects' outcomes in the window are the engine's, worked out from the
 // skip's own start (bundle.game.gameDate) so a later segment sees the same days
 // the whole skip does, and only those in the window kept.
-const playerMaterialFor = (bundle, focusContext, { originDate, targetDate }) => collectPlayerMaterial({
+const playerMaterialFor = (bundle, focusContext, { originDate, targetDate, forces = [] }) => collectPlayerMaterial({
   playerNames: focusContext.playerNames,
   isPlayerEvent: focusContext.isPlayerEvent,
   originDate,
@@ -17553,6 +17561,7 @@ const playerMaterialFor = (bundle, focusContext, { originDate, targetDate }) => 
   relations: normalizeArray(bundle?.world?.relations),
   chats: normalizeArray(bundle?.chats),
   recentEvents: normalizeArray(bundle?.events),
+  forces: normalizeArray(forces),
 });
 
 // ---- The folded time skip -------------------------------------------------------
@@ -18079,13 +18088,18 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
         game: { ...bundle.game, gameDate: state.segmentOrigin },
         world: ledgerWorld,
       };
+      // The period's own ground taken in peace, as the forces engine fought it before the story was asked
+      // (forcesApply.js forecastTurnForces), is on the world the director reads as though it were the last turn's:
+      // troops fighting inside a country at peace weigh on the risk of war it tells (deriveWorldConflictRiskPosture).
+      const foreseenIncursions = incursionsFromForces(variables.forcesForecast?.result?.incursions, { round: Number(bundle.game?.round) || 0 });
+      const directorBundle = foreseenIncursions.length > 0 ? { ...segmentBundle, world: withIncursions(ledgerWorld, foreseenIncursions) } : segmentBundle;
       // The regions it names, by name (a plain object: it goes to the worker).
       const directorRegionNamer = await promptRegionNamer(ledgerWorld);
       const directorRegionNames = Object.fromEntries(directorRegionIds(ledgerWorld)
         .map((regionId) => [regionId, directorRegionNamer(regionId)])
         .filter(([, name]) => name));
       const worldInitiative = await buildWorldInitiativeContextBackground(
-        segmentBundle,
+        directorBundle,
         { targetDate: segmentTarget, playerFocus: focusContext.focus, regionNames: directorRegionNames },
         signal,
       );
@@ -18103,10 +18117,11 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
       // What the player has going on across THIS segment's window, and the
       // block that tells the simulator about it (playerFocus.js). Written with
       // the code-appended directives, where an author's guidance cannot reach it.
+      // (With what the player's own troops do in the period: forcesNews.js, under [Forces].)
       const playerMaterial = playerMaterialFor(
         { ...bundle, events: segmentBundle.events },
         focusContext,
-        { originDate: state.segmentOrigin, targetDate: segmentTarget },
+        { originDate: state.segmentOrigin, targetDate: segmentTarget, forces: variables.forcesForecast?.news },
       );
       // The two minimums, settled here where both are known: the player's focus
       // wins where they overlap (docs/adr/0003).
@@ -22785,6 +22800,10 @@ export const maybeSendIdleDiplomacy = async () => {
       countries: warsOf(bundle.world, bundle.game?.country).flatMap((war) => [...normalizeArray(war.sideA), ...normalizeArray(war.sideB)]).filter((name) => regionKey(name) !== regionKey(bundle.game?.country)),
       max: 2000,
     });
+    // Ground the last turn saw taken in peace by the player's troops, or from the player (incursionsPrompt.js): the
+    // countries it touched, and those bound to defend them, have a live reason to write, and are told why. No
+    // request of its own: it rides on the pulse that runs anyway.
+    const idleIncursions = incursionsOutreachBlock({ world: bundle.world, game: bundle.game, player: bundle.game.country });
     // Lifecycle accession/founding negotiations are excluded on purpose. A
     // background diplomatic note is conversation, not legal membership state,
     // and must never look like a canonical acceptance/rejection inside that
@@ -22824,6 +22843,7 @@ export const maybeSendIdleDiplomacy = async () => {
         + (institutionRoutingContext ? `\n\n${institutionRoutingContext}` : "")
         + (politicalDecisionContext ? `\n\n${politicalDecisionContext}` : "")
         + (idleWarStats ? `\n\n${idleWarStats}` : "")
+        + (idleIncursions ? `\n\n${idleIncursions}` : "")
         + "\n\nReturn JSON only.",
       validatePayload: async (candidate, { finalAttempt } = {}) => {
         if (candidate?.chat == null) return "";

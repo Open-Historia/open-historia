@@ -34,11 +34,14 @@ test("a time skip's story is told the period as the engine fought it: what chang
   const block = forcesLiveBlock({ fromDate: "1941-06-22", toDate: "1941-07-22", days: 30, result }, { world, atlas: kit.atlas, cities, readers, player: "Aland" });
   const lines = block.split("\n");
   assert.equal(lines[0], "[Forces]");
+  // What the player's own troops did comes first (forcesNews.js); then how the land war is fought.
+  assert.equal(lines[1], "What Aland's troops do in this period, by its own orders:");
+  const intro = lines.find((line) => line.startsWith("The land war is fought by the game itself"));
   // The story is the author: it is told how the days go by themselves, and that what it says instead is made to happen.
-  assert.match(lines[1], /Below is how the days from 1941-06-22 to 1941-07-22 go if you say nothing more of the fighting: tell them that way\./);
-  assert.match(lines[1], /You are the author: where the story needs the ground to be otherwise by a date, say what is to be so, and where it needs an army raised, sent, held back or lost, say so, as \[Directing the War\] tells: the armies make it so\. You place no troop yourself\./);
-  assert.match(lines[1], /Only troops that are conquering take ground/);
-  assert.match(lines[1], /a border runs wherever they have pushed it/);
+  assert.match(intro,/Below is how the days from 1941-06-22 to 1941-07-22 go if you say nothing more of the fighting: tell them that way\./);
+  assert.match(intro,/You are the author: where the story needs the ground to be otherwise by a date, say what is to be so, and where it needs an army raised, sent, held back or lost, say so, as \[Directing the War\] tells: the armies make it so\. You place no troop yourself\./);
+  assert.match(intro,/Only troops that are conquering take ground/);
+  assert.match(intro,/a border runs wherever they have pushed it/);
   assert.match(block, /Towns taken: 1941-06-2\d Brod \(a capital\), taken from Borduria by Aland\./);
   assert.match(block, /Regions wholly taken: 1941-06-2\d Borduria 0-1, from Borduria by Aland\./);
   // How the war stands, with the period's change of hands in it: Borduria has lost a region, and its capital with
@@ -46,7 +49,7 @@ test("a time skip's story is told the period as the engine fought it: what chang
   // it is in: how much of which is the engine's to say).
   assert.match(block, /- Borduria holds [123] of the 4 regions of its own land(?: and part of [12] more)?; Aland holds 1(?: and part of [12])?; its capital Brod is held by Aland\./);
   assert.match(block, /- Aland holds all 2 regions of its own land; it holds 1(?: and part of [12])? of Borduria's\./);
-  assert.match(lines[1], /the ground they walk over as they go forward/);
+  assert.match(intro,/the ground they walk over as they go forward/);
   assert.match(block, /Aland's army as the period ends: 2 formations at \d+% strength/);
   assert.equal(forcesLiveBlock(null), "");
 });

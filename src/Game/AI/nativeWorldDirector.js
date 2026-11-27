@@ -15,6 +15,7 @@ import {
 import { addGameDays, compareGameDates, gameDateDayNumber, gameDateYear } from "../../runtime/gameDates.js";
 import { boardEntriesConcernedByEvent, isProjectOpen } from "../../runtime/projects.js";
 import { DEFENSIVE_AGREEMENT_TYPES, GUARANTEE_TYPE } from "../../runtime/alliances.js";
+import { incursionsToTell } from "../../runtime/incursions.js";
 import {
   CONFLICT_STORYLINE_KINDS,
   NEUTRAL_STORYLINE_KIND,
@@ -235,7 +236,17 @@ export const deriveWorldConflictRiskPosture = ({
     .map((unit) => normalizeString(unit?.ownerCode || unit?.owner).toLowerCase())
     .filter(Boolean)).size;
 
+  // Ground taken by troops from a country at peace with their own (runtime/incursions.js): the last turn's, still
+  // with no war between the two. Troops fighting inside a country nobody is at war with are the threshold shock the
+  // posture's own guidance speaks of; with one the risk is at least elevated. The skip's own period is counted too
+  // where the forces engine fought it before the story was asked (gameplay.js puts its incursions on the world the
+  // director reads).
+  const groundTakenInPeace = new Set(incursionsToTell(world, { round: bundle?.game?.round })
+    .filter((entry) => entry.how === "troops")
+    .map((entry) => `${normalizeString(entry.by).toLowerCase()}|${normalizeString(entry.on).toLowerCase()}`)).size;
+
   const structural =
+    Math.min(45, groundTakenInPeace * 40) +
     Math.min(18, activeWars.length * 8) +
     Math.min(24, crisisPressure) +
     Math.min(8, highMomentumProcesses * 3) +
@@ -276,6 +287,7 @@ export const deriveWorldConflictRiskPosture = ({
     eraAdjustment,
     eraLabel,
     drivers: {
+      groundTakenInPeace,
       activeWars: activeWars.length,
       hostileRelations,
       defenseCoupling,
@@ -3153,7 +3165,10 @@ export const buildWorldInitiativeContext = (
     `Conflict risk in this world right now: ${conflictRiskPosture.label}. ${conflictRiskPosture.guidance}.`,
     // The breadth repair is told this too, but it is its own request and is
     // skipped while requests are saved; this line reaches every skip for free.
-    ...(consequenceSignal.level === "low"
+    // Not while troops are taking ground inside a country at peace: that is an
+    // outcome of the first order, if no event's records count it, and "do not
+    // invent drama" would tell the story to look away from it.
+    ...(consequenceSignal.level === "low" && !(conflictRiskPosture.drivers?.groundTakenInPeace > 0)
       ? [`Recent history is busy but thin on real outcomes: ${consequenceSignal.consequentialCount} of the last ${consequenceSignal.eventCount} events in about ${consequenceSignal.lookbackDays} days changed what anyone can do next. Check first whether a pressure already in the record has matured into a real outcome (a vote, a resignation or appointment, a strike settled, a capability completed, an escalation or a climb-down); where none has, write ordinary history and do not invent drama.`]
       : []),
     "",
