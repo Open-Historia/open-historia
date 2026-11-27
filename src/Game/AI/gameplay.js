@@ -8025,7 +8025,7 @@ export const validateGeneratedWorldChanges = async (candidate, world, {
     if (!impacts || typeof impacts !== "object") continue;
 
     // Runtime polity renames are applied before Political Actor operations.
-    try { politicalValidationWorld = previewPoliticalRenames(politicalValidationWorld, event); }
+    try { politicalValidationWorld = previewPoliticalRenames(politicalValidationWorld, { impacts }); }
     catch (error) {
       const reason = error?.message || "Political identity re-key was refused.";
       if (holdPoliticalFailures && !strict) throw politicalClaimRepairHoldError(reason);
