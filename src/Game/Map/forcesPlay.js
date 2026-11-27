@@ -28,8 +28,18 @@
 //                 and Reduce motion is off (the game's switch or the system's)
 //   noteShown     the run the map shows as it stands; noteGameOpened, another game opened (its run shown as it stands)
 //   beginPlaying  a playing begun for a run; playingOf, the one under way for a run; dayOf, its day now
+//   steer         the clock sent to a day of the run: the reveal's, as the player goes through the turn's events
+//   arrive        a playing that has got where it was going: ended at the run's end, else standing at its day
 //
 // What is in a save as it is opened is shown as it stands, as the old engine's battlefields were.
+//
+// "why arent things advancing smoothly as I go through events" (the owner, 2026-11-27): the run was played once,
+// as it landed, whatever the player was reading. The clock now goes where the reveal is (forcesReveal.js): to the
+// day of each event as the player comes to it, from the day it was at, in a short move (stepLength: as long as
+// the troops have far to go between the two, from STEP_MS_LEAST to STEP_MS_MOST, easing in and out), and stands
+// there until the next. Going back to an earlier day goes back the same way. Where the player is not going
+// through the events (the panel shut, the reveal skipped, or read whole before the run came in) the rest of the
+// run is played out to its end at the pace above. With Reduce motion on, the clock jumps: nothing is moved.
 
 import { kmBetween } from "../../runtime/forces/globe.js";
 import { reduceMotionEnabled } from "../../runtime/mapSettings.js";
@@ -47,6 +57,12 @@ export const FRAME_MS_MOST = 100;
 // Each day of a run is given this share of the run's mean marching besides its own, so that days nobody marched on
 // pass too: with all the marching on one day of thirty, the other twenty-nine take a fifth of the playing between them.
 export const QUIET_SHARE = 0.25;
+// A move from one event's day to another's: this long for each km of marching between them (paceOf's measure, the
+// quiet days' share with it), or each day where nobody marched, and no shorter or longer than these.
+export const STEP_MS_PER_KM = 7;
+export const STEP_MS_PER_DAY = 150;
+export const STEP_MS_LEAST = 350;
+export const STEP_MS_MOST = 2000;
 
 export const playLength = (days) => Math.max(PLAY_MS_LEAST, Math.min(PLAY_MS_MOST, (Number(days) || 0) * PLAY_MS_PER_DAY));
 
@@ -100,31 +116,55 @@ export const paceOf = (ways, start = 0, end = 0) => {
   return { start, end: start + days, upTo };
 };
 
-// The day of a run a share of its playing has reached (0 its beginning, 1 its end).
-const dayAtShare = (given, share) => {
-  const { start, end, pace } = given;
-  if (!pace) return start + (end - start) * share;
+// How far into a run a day of it is, in the measure its playing goes by: the km of marching (paceOf's, the quiet
+// share with it) up to that day, a fraction of one too; where there is no pace, the days themselves.
+export const measureAt = (pace, day) => {
+  if (!pace) return day;
+  const { start, upTo } = pace;
+  const days = upTo.length - 1;
+  const at = Math.max(0, Math.min(days, day - start));
+  const whole = Math.min(days - 1, Math.floor(at));
+  return upTo[whole] + (upTo[whole + 1] - upTo[whole]) * (at - whole);
+};
+// The day of a run so far into it, in that measure (measureAt turned round).
+export const dayAtMeasure = (pace, measure) => {
+  if (!pace) return measure;
   const { upTo } = pace;
   const days = upTo.length - 1;
-  const wanted = upTo[days] * share;
-  // (The last day whose beginning the playing has reached.)
+  // (The last day whose beginning the measure has reached.)
   let low = 0;
   let high = days - 1;
   while (low < high) {
     const middle = (low + high + 1) >> 1;
-    if (upTo[middle] <= wanted) low = middle;
+    if (upTo[middle] <= measure) low = middle;
     else high = middle - 1;
   }
   const length = upTo[low + 1] - upTo[low];
-  const day = pace.start + low + (length > 0 ? Math.min(1, (wanted - upTo[low]) / length) : 1);
-  return Math.max(start, Math.min(end, day));
+  return pace.start + low + (length > 0 ? Math.max(0, Math.min(1, (measure - upTo[low]) / length)) : 1);
 };
+
+// How long a move between two days of a run takes as the player goes through its events: as far as the troops
+// march between them, held between STEP_MS_LEAST and STEP_MS_MOST.
+export const stepLength = (pace, from, to) => {
+  const apart = Math.abs(measureAt(pace, to) - measureAt(pace, from));
+  return Math.max(STEP_MS_LEAST, Math.min(STEP_MS_MOST, apart * (pace ? STEP_MS_PER_KM : STEP_MS_PER_DAY)));
+};
+// How long the rest of a run takes to play out, from one of its days to another: its share of the whole run's
+// playing (playLength) by the marching in it.
+export const playOutLength = (pace, start, end, from, to) => {
+  const whole = measureAt(pace, end) - measureAt(pace, start);
+  const part = Math.abs(measureAt(pace, to) - measureAt(pace, from));
+  return whole > 0 ? Math.max(STEP_MS_LEAST, (playLength(end - start) * part) / whole) : playLength(Math.abs(to - from));
+};
+// Eased in and out: a move starts and stops gently.
+const eased = (share) => share * share * (3 - 2 * share);
 
 // The run the map shows as it stands ("" for none), and whether it has shown any of this game's forces: the first it
 // is shown are those of the save as it was opened.
 let shown = null;
-// The playing under way: { key, start, end, pace, asked, started, last, spent } (started -1 while it waits for the
-// map to be in view; spent, the ms of playing gone by).
+// The playing under way: { key, start, end, pace, from, to, length, ease, asked, started, last, spent, resting }
+// (from and to the days it goes between, length its ms; started -1 while it waits for the map to be in view;
+// spent, the ms of playing gone by; resting once it has got to a day short of the run's end and stands there).
 let playing = null;
 const listeners = new Set();
 const tell = () => {
@@ -142,10 +182,13 @@ export const noteShown = (key) => {
   shown = key || "";
 };
 
-//   pace   paceOf's, for the run (none: its days at one pace)
-export const beginPlaying = (key, start, end, { pace = null, now = performance.now() } = {}) => {
+//   pace     paceOf's, for the run (none: its days at one pace)
+//   from/to  the days it goes between (the run's first and last where not given)
+//   length   how long it takes, in ms (playLength of the days between where not given)
+//   ease     whether it eases in and out (a step of the reveal) or goes at the run's pace throughout
+export const beginPlaying = (key, start, end, { pace = null, now = performance.now(), from = start, to = end, length = playLength(Math.abs(to - from)), ease = false } = {}) => {
   shown = key;
-  playing = { key, start, end, pace, asked: now, started: -1, last: now, spent: 0 };
+  playing = { key, start, end, pace, from, to, length, ease, asked: now, started: -1, last: now, spent: 0, resting: false };
   tell();
   return playing;
 };
@@ -161,6 +204,47 @@ export const onPlaying = (listener) => {
   return () => listeners.delete(listener);
 };
 
+// A playing has got where it was going: at the run's end it is over (the map shows the run as it stands), short of it
+// the clock stands at its day until it is sent on.
+export const arrive = (given) => {
+  if (!given || playing !== given) return;
+  if (given.to >= given.end) endPlaying(given);
+  else given.resting = true;
+};
+
+// The clock sent to a day of a run (`target`, held within its first and last). From the day it is at now; where
+// there is no playing of this run, from the run's first day if it has just come in (isFresh), else from its end,
+// which is where the map shows it. Going one step of the reveal (`stepping`), it takes stepLength and eases; else
+// (and for a run that has just come in sent straight to its end) the rest of the run is played out. With Reduce
+// motion on (`reduce`), it jumps. Sending it where it is going already changes nothing. Returns the playing, or
+// null where the run is shown as it stands.
+export const steer = (key, { start = 0, end = 0, pace = null, target = end, stepping = false, now = performance.now(), reduce = reduceMotionEnabled() } = {}) => {
+  if (!key) {
+    noteShown("");
+    return null;
+  }
+  const to = Math.max(start, Math.min(end, Number.isFinite(target) ? target : end));
+  const current = playingOf(key);
+  if (current && current.to === to) return current;
+  const atEnd = to >= end;
+  const fresh = !current && isFresh(key);
+  const from = reduce ? to : current ? dayOf(current, now).day : fresh ? start : end;
+  if (Math.abs(to - from) < 1e-9) {
+    if (atEnd) {
+      if (current) endPlaying(current);
+      noteShown(key);
+      return null;
+    }
+    const standing = beginPlaying(key, start, end, { pace, now, from: to, to, length: 0 });
+    standing.started = now;
+    standing.resting = true;
+    return standing;
+  }
+  const playOut = !stepping || (fresh && atEnd);
+  const length = playOut ? playOutLength(pace, start, end, from, to) : stepLength(pace, from, to);
+  return beginPlaying(key, start, end, { pace, now, from, to, length, ease: !playOut });
+};
+
 // The day a playing has reached at a moment: { day, done }. While it waits for the map to be in view it is at its
 // first day, and it begins the first time it is asked of with the map uncovered. It goes on by the moments it is
 // asked at (the arrows and the counters ask at each frame's, and both are then told the same day), no more than
@@ -168,7 +252,7 @@ export const onPlaying = (listener) => {
 export const dayOf = (given, now = performance.now(), covered = mapCovered) => {
   if (!given) return { day: 0, done: true };
   if (given.started < 0) {
-    if (covered() && now - given.asked < WAIT_MOST_MS) return { day: given.start, done: false };
+    if (covered() && now - given.asked < WAIT_MOST_MS) return { day: given.from, done: false };
     given.started = now;
     given.last = now;
   }
@@ -176,6 +260,14 @@ export const dayOf = (given, now = performance.now(), covered = mapCovered) => {
     given.spent += Math.min(FRAME_MS_MOST, now - given.last);
     given.last = now;
   }
-  const share = Math.min(1, given.spent / playLength(given.end - given.start));
-  return { day: dayAtShare(given, share), done: share >= 1 };
+  const share = given.length > 0 ? Math.min(1, given.spent / given.length) : 1;
+  if (share >= 1) return { day: given.to, done: true };
+  const from = measureAt(given.pace, given.from);
+  const to = measureAt(given.pace, given.to);
+  const day = dayAtMeasure(given.pace, from + (to - from) * (given.ease ? eased(share) : share));
+  return { day: Math.max(Math.min(given.from, given.to), Math.min(Math.max(given.from, given.to), day)), done: false };
 };
+
+// The day the ground taken is drawn at for a run (forcesReveal.js claimsAsOf): where the clock is going, and the
+// run's end where it is shown as it stands.
+export const groundDayOf = (key) => (playing && playing.key === key ? playing.to : Infinity);

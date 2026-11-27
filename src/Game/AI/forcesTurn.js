@@ -29,7 +29,8 @@
 //
 // Nothing here needs the map or the model, and it loads in plain Node.
 
-import { addGameDays, diffGameDays } from "../../runtime/gameDates.js";
+import { diffGameDays } from "../../runtime/gameDates.js";
+import { forcesSpan } from "../../runtime/forces/span.js";
 import { landWorth, mixOf, readMilitary } from "../../runtime/fronts/military.js";
 import { forceGroupDescription, normalizeGroupOp } from "../../runtime/groups.js";
 import { unitFigures } from "../../runtime/unitTypes.js";
@@ -78,24 +79,9 @@ const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 const fold = (value) => clean(value).toLowerCase();
 const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 
-// How many days a turn's run covers, the date of each of its days, and the day
-// an event falls on. A calendar the game cannot read (a fantasy scenario's
-// own) gives no dates to count between: the run is then as long as the skip
-// asked for, and the events are spread evenly through it in the order told.
-export const forcesSpan = ({ fromDate, toDate, requestedDays = 0, events = [] } = {}) => {
-  const counted = diffGameDays(fromDate, toDate);
-  const days = counted !== null && counted >= 0 ? counted : Math.max(0, Math.round(Number(requestedDays) || 0));
-  const told = list(events);
-  const dayOf = (event) => {
-    const day = diffGameDays(fromDate, event?.date);
-    if (day !== null) return Math.max(0, Math.min(days, day));
-    const index = told.indexOf(event);
-    return index < 0 ? days : Math.round(((index + 1) * days) / (told.length + 1));
-  };
-  const dateOf = (day) => addGameDays(fromDate, day) ?? `day ${day + 1}`;
-  const daysSince = (date) => diffGameDays(date, fromDate) ?? 0;
-  return { days, dayOf, dateOf, daysSince };
-};
+// How many days a turn's run covers, the date of each of its days, and the day an event falls on: runtime/forces/span.js,
+// where the map reads them back from too.
+export { forcesSpan };
 
 // What the story's events and the war ledger do during the period, by the day
 // each falls on: [{ day, wars?, holder?: { regionId, group }, script?: { regionId | from, land },

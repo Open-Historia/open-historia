@@ -23,6 +23,13 @@
 //   the ways       behind each formation, the way it came in the last skip, as
 //                  the old engine's arrows (ForcesArrows.jsx)
 //
+// While the player goes through a skip's events, all of it stands as it stood
+// on the day of the event being read (forcesReveal.js): the troops and their
+// ways on the clock they are played by, and the ground taken as it was that
+// day, growing as the player goes on (each row of it carries the day it was
+// laid). A pocket that fell for being surrounded closes in as the reveal
+// reaches the day it fell.
+//
 // Stacking is MAP_LAYER_ORDER's (mapLayerOrder.js): the ground with the fills,
 // its border with the map's borders, the troops over the cities and under the
 // unit counters.
@@ -53,6 +60,8 @@ import { normalizeForces } from "../../runtime/forces/state.js";
 import ForcesArrows from "./ForcesArrows.jsx";
 import { fanPlaces, fannedTroops, setDrawnPlaces } from "./forcesFan.js";
 import { useMarchReplay } from "./useMarchReplay.js";
+import { groundDayOf, onPlaying, runKeyOf } from "./forcesPlay.js";
+import { claimsAsOf, pocketsDue } from "./forcesReveal.js";
 import { reduceMotionEnabled } from "../../runtime/mapSettings.js";
 import { tellForcesView, useForcesView } from "./forcesView.js";
 import { useEveryTroopShown } from "./troopDetail.js";
@@ -191,8 +200,16 @@ const ForcesLayers = () => {
     };
   }, [colorMap, polityOverrides, groups, diplomaticView]);
 
-  // The ground taken, asked for as pieces of work a region (forcesGroundJobs.js) and drawn as they come back.
-  const claims = forces?.claims ?? null;
+  // The ground taken, asked for as pieces of work a region (forcesGroundJobs.js) and drawn as they come back: as it
+  // stood on the day the clock of the last run is going to (forcesPlay.js groundDayOf), all of it where the run is
+  // shown as it stands.
+  const tracks = forces?.tracks ?? null;
+  const runKey = useMemo(() => runKeyOf(tracks), [tracks]);
+  const groundDay = useSyncExternalStore(onPlaying, () => groundDayOf(runKey), () => Infinity);
+  const claims = useMemo(
+    () => claimsAsOf(forces?.claims ?? null, { clock: forces?.clock, tracks, day: groundDay }),
+    [forces?.claims, forces?.clock, tracks, groundDay],
+  );
   useEffect(() => {
     if (!begun || !view?.atlas || !claims) {
       setForcesGroundJobs([]);
@@ -270,7 +287,8 @@ const ForcesLayers = () => {
   // Ground that fell for being surrounded closes in on the map, each pocket once (forcesFilling.js): the colour it
   // had, as it was, and the border round it moving in from the side that took it until nothing of it is left.
   // (The view, the colours and the ground are read as they are when it begins: a change of any does not cut it short.)
-  const filled = forces?.filled ?? null;
+  // (Those fallen by the day the ground is drawn at.)
+  const filled = useMemo(() => pocketsDue(forces?.filled ?? null, { tracks, day: groundDay }), [forces?.filled, tracks, groundDay]);
   const viewReady = Boolean(view?.atlas);
   const bases = forces?.bases ?? null;
   const lookRef = useRef({ view, colors, claims, bases });
