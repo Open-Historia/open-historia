@@ -135,6 +135,9 @@ export const ORDER_UNITS_MOST = FORMATIONS_PER_OWNER_MOST;
 const ORDER_REGIONS_MOST = 200;
 // The most countries one order makes an incursion on (orderRecord `against`).
 const AGAINST_MOST = 24;
+// The reasons an order keeps for what its formations did on the way (intent.js NOTES_MOST), and how long one may be.
+const ORDER_NOTES_MOST = 8;
+const NOTE_TEXT_MOST = 200;
 // The most points a line to form up along is kept with.
 export const PATH_POINTS_MOST = 32;
 // The most points one formation's arrow in an advance is kept with.
@@ -343,6 +346,7 @@ export const orderRecord = (value) => {
   const bearing = Number(value.bearing);
   const lanes = lanesOf(value.lanes, units);
   const regions = [...new Set(list(value.regions).map((region) => clean(region)).filter(Boolean))].slice(0, ORDER_REGIONS_MOST);
+  const notes = list(value.notes).map((entry) => ({ date: clean(entry?.date, 40), text: clean(entry?.text, NOTE_TEXT_MOST) })).filter((entry) => entry.text).slice(-ORDER_NOTES_MOST);
   const state = ORDER_STATES.includes(value.state) ? value.state : "standing";
   return {
     id,
@@ -377,6 +381,8 @@ export const orderRecord = (value) => {
     // The countries at peace with its owner it goes against, an incursion on each (parties.js incursionsOf): the
     // engine's own reading, kept from the morning it was first taken up (run.js markIncursions). Never the asker's.
     ...(Array.isArray(value.against) ? { against: [...new Set(value.against.map((name) => clean(name)).filter(Boolean))].slice(0, AGAINST_MOST) } : {}),
+    // Why its formations left their way on the way, the newest last (intent.js): [{ date, text }], said by names.
+    ...(notes.length > 0 ? { notes } : {}),
     state,
     reason: clean(value.reason, 200),
     closed: clean(value.closed, 40),

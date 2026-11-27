@@ -301,6 +301,11 @@ export const createForcesRun = (input = {}) => {
       quarry: null,
       // Its place round him among those that go for him with it (tasks.js formUp).
       post: null,
+      // The errand off its way it is on, under a player's order (intent.js), and the days it has been held in contact.
+      detour: null,
+      held: 0,
+      // Where it set out from under the order it is under, for how far it has come with its group (intent.js).
+      setOut: null,
       fromLng: formation.lng,
       fromLat: formation.lat,
       fromRegion: -1,

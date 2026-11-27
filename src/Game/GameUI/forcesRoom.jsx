@@ -1176,6 +1176,8 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
                         <button type="button" className="oh-tap" onClick={() => pickArmy(order.ids)} style={{ ...linkStyle, flex: "0 0 auto" }}>Pick</button>
                         <button type="button" className="oh-tap" disabled={locked} onClick={() => act({ op: "cancel", order: order.id })} style={{ ...linkStyle, color: locked ? BONE_FAINT : linkStyle.color, flex: "0 0 auto" }}>Call off</button>
                       </div>
+                      {/* What its formations last turned aside for on the way (runtime/forces/intent.js), in the engine's words. */}
+                      {Array.isArray(order.notes) && order.notes.length > 0 && <div data-oh-war-room-order-aside="" style={{ ...softText, marginTop: "0.2rem" }}><Name>{order.notes[order.notes.length - 1].text}</Name></div>}
                     </div>
                   ))}
                   {orders.ended.map((order) => (

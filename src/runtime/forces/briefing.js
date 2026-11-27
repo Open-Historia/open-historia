@@ -53,6 +53,8 @@ export const BRIEF_ENEMY_MOST = 30;
 // A gap in a line is told up to this many times the reach of a link.
 const GAP_REACHES = 3;
 const ENDED_ORDERS_TOLD = 4;
+// What a standing order's formations turned aside for on the way (intent.js): the latest so many.
+const NOTES_TOLD = 3;
 // An army of more formations than this is told by them in groups of those alike, its line by how many links it
 // has, and an order's formations by how many they are where they are more than BRIEF_LABELS_MOST: armies are four
 // times as large as they were (muster.js FORMATIONS_PER_POINT), and a general's briefing is not to grow with them
@@ -297,7 +299,9 @@ export const buildBriefing = ({ atlas = null, cities = [], era = 2, forces = nul
     const live = order.state === "standing" || order.state === "under-way";
     const under = live ? body.filter((formation) => formation.order === order.id) : body.filter((formation) => order.units.includes(formation.id));
     if (under.length === 0) continue;
-    const told = { id: order.id, words: orderWords(order), by: GIVER_WORDS[order.by] ?? GIVER_WORDS.player, state: ORDER_STATE_WORDS[order.state] ?? order.state, reason: clean(order.reason), formations: under.map((formation) => labels.get(formation.id)) };
+    // (And what its formations turned aside for on the way, the latest few: intent.js.)
+    const aside = list(order.notes).slice(-NOTES_TOLD).map((entry) => clean(entry?.text)).filter(Boolean);
+    const told = { id: order.id, words: orderWords(order), by: GIVER_WORDS[order.by] ?? GIVER_WORDS.player, state: ORDER_STATE_WORDS[order.state] ?? order.state, reason: clean(order.reason), aside, formations: under.map((formation) => labels.get(formation.id)) };
     if (live) {
       standing.push(told);
       orderOf.set(order.id, told);
@@ -490,7 +494,7 @@ export const briefingText = (briefing) => {
   say();
   say("YOUR ORDERS");
   if (briefing.orders.standing.length === 0) say("No order stands over your formations: each stands where it is.");
-  for (const order of briefing.orders.standing) say(`- Standing: ${order.words}; ${order.by}; ${order.state}; for ${whose(order.formations)}.`);
+  for (const order of briefing.orders.standing) say(`- Standing: ${order.words}; ${order.by}; ${order.state}; for ${whose(order.formations)}.${order.aside.length > 0 ? ` On the way: ${order.aside.join("; ")}.` : ""}`);
   for (const order of briefing.orders.ended) say(`- Ended: ${order.words}; ${order.by}; ${order.state}${order.reason ? `: ${order.reason}` : ""}.`);
   say();
   say("TOWNS (name | who holds the ground it stands on | how far and which way from the nearest of your formations)");
