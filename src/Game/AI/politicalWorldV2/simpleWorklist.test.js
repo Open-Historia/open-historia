@@ -373,3 +373,19 @@ test("PW-G4 large existing Standard actor context also reduces batch size withou
   assert.deepEqual(deriveNextPoliticalWorldV2Task({checkpoint,inputs}).targets,["A","B"]);
   assert.equal(summarizePoliticalWorldV2Worklist({checkpoint,inputs}).pending,2);
 });
+
+test("historical worklist isolates large candidates and counts verification batches consistently",()=>{
+  const checkpoint=base();
+  checkpoint.historicalVerificationRequired=true;
+  checkpoint.coverage["political-actor"]=[...inputs.polities];
+  checkpoint.coverage["governing-alignment"]=[...inputs.polities];
+  for(const key of ["institutionDiscovery","institutionGovernance","agreements"])checkpoint.stages[key]="complete";
+  checkpoint.stagedWorld.powerStatus.byPolity=Object.fromEntries(inputs.polities.map(key=>[key,{score:50}]));
+  checkpoint.stagedWorld.politicalActors.byPolity.A.goals=["x".repeat(90000)];
+  const task=deriveNextPoliticalWorldV2Task({checkpoint,inputs});
+  assert.equal(task.type,"temporal-sentinel");
+  assert.deepEqual(task.targets,["A"]);
+  const summary=summarizePoliticalWorldV2Worklist({checkpoint,inputs});
+  assert.equal(summary.pending,2);
+  assert.equal(summary.estimatedCallsRemaining,2);
+});

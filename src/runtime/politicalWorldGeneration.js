@@ -9,6 +9,9 @@ import { POLITICAL_PRESSURE_AXES, canonicalPoliticalIssueKey, politicalIssueEntr
 import { isReferenceDatePermitted } from "./scenarioHistoryAuthority.js";
 import { validatePoliticalTraitPatch } from "./politicalTraitRegistry.js";
 import { compareGameDates, isCanonicalGameDate, parseGameDate } from "./gameDates.js";
+import { LEGISLATIVE_EXTRA_SEAT_FIELDS, seatInteger, assessPoliticalLegislativeCoverage, legislativeCapacityError } from "./politicalLegislature.js";
+import { normalizeElectionSchedule } from "./electionSchedule.js";
+export { assessPoliticalLegislativeCoverage } from "./politicalLegislature.js";
 
 export const POLITICAL_WORLD_GENERATION_SCHEMA_VERSION = 1;
 
@@ -159,6 +162,7 @@ const GENERATED_GOVERNMENT_FIELDS = new Set([
   "coalitionPartyIds",
   "legislature",
   "legislatureSeats",
+  ...LEGISLATIVE_EXTRA_SEAT_FIELDS,
   "nextElection",
 ]);
 
@@ -301,26 +305,6 @@ export const assessPoliticalRepresentationCoverage = (actor, { requireGeneratedC
     residual,
     generatedBaseline: true,
     ...(complete ? {} : { reason: "insufficient-generated-electoral-coverage" }),
-  };
-};
-
-// A known seat allocation is a lower bound, never inferred from polling.
-// Unaccounted capacity is not proof of vacancies or missing named parties.
-const seatInteger = (value) => {
-  if (typeof value !== "number" && !(typeof value === "string" && value.trim())) return null;
-  const n = Number(value);
-  return Number.isSafeInteger(n) && n >= 0 ? n : null;
-};
-
-export const assessPoliticalLegislativeCoverage = actor => {
-  const capacity = seatInteger(actor?.government?.legislatureSeats);
-  if (!capacity) return { status: "unknown", capacity: null, recorded: null, unaccounted: null, unknownPartyIds: [] };
-  const parties = Array.isArray(actor?.parties) ? actor.parties : [];
-  const unknownPartyIds = parties.filter(party => seatInteger(party?.seats) === null).map(party => clean(party?.id));
-  const recorded = parties.reduce((sum, party) => sum + (seatInteger(party?.seats) ?? 0), 0);
-  return {
-    status: recorded > capacity ? "overallocated" : recorded === capacity ? "accounted" : "unaccounted",
-    capacity, recorded, unaccounted: Math.max(0, capacity - recorded), unknownPartyIds,
   };
 };
 
@@ -1060,6 +1044,8 @@ export const validatePoliticalGenerationProposal = (proposal, {
   }
   validateKnownFields(patch.government, GENERATED_GOVERNMENT_FIELDS, "actorPatch.government", errors);
   if (patch.government?.legislatureSeats !== undefined && !(seatInteger(patch.government.legislatureSeats) > 0)) errors.push("actorPatch.government.legislatureSeats must be a positive integer");
+  for (const key of LEGISLATIVE_EXTRA_SEAT_FIELDS) if (patch.government?.[key] !== undefined && seatInteger(patch.government[key]) === null) errors.push(`actorPatch.government.${key} must be a nonnegative integer`);
+  if (patch.government?.nextElection !== undefined && normalizeElectionSchedule(patch.government.nextElection) === null) errors.push("actorPatch.government.nextElection must be a valid election schedule");
   validateKnownFields(patch.politicalSystem, GENERATED_POLITICAL_SYSTEM_FIELDS, "actorPatch.politicalSystem", errors);
   const existingPartyIds = new Set((Array.isArray(existingActor?.parties) ? existingActor.parties : [])
     .map((entity) => clean(entity?.id)).filter(Boolean));
@@ -1111,13 +1097,8 @@ export const validatePoliticalGenerationProposal = (proposal, {
     if (total > Math.max(1000, before)) errors.push(`Generated competitive party ${channel.metric} exceeds the available 100% landscape capacity`);
   }
   const chamber = assessPoliticalLegislativeCoverage(normalizedActor);
-  const oldChamber = assessPoliticalLegislativeCoverage(existingActor);
-  // Preserve old authored contradictions on unrelated enrichments, but never
-  // accept an introduced or increased over-allocation from generated changes.
-  if (chamber.status === "overallocated"
-    && (oldChamber.status !== "overallocated" || chamber.recorded - chamber.capacity > oldChamber.recorded - oldChamber.capacity)) {
-    errors.push(`Known party seats (${chamber.recorded}) exceed legislature capacity (${chamber.capacity})`);
-  }
+  const capacityError = legislativeCapacityError(existingActor, normalizedActor);
+  if (capacityError) errors.push(capacityError);
   if (representation === POLITICAL_REPRESENTATIONS.ELECTORAL && chamber.status === "unaccounted") {
     warnings.push(`${expectedPolityKey}: ${chamber.unaccounted} legislature seats unaccounted; do not infer vacancies or polling from this gap.`);
   }

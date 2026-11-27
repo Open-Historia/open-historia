@@ -10,6 +10,19 @@ export const electionDateWindow=value=>{
   const raw=clean(value);
   if(!raw)return null;
   if(isCanonicalGameDate(raw))return {earliestDate:raw,latestDate:raw,precision:"day"};
+  // Older authored scenarios store exact English date labels. Recognize only
+  // a complete, unambiguous date, not arbitrary prose containing a year.
+  const labelled=/^(\d{1,2})(st|nd|rd|th)? (January|February|March|April|May|June|July|August|September|October|November|December) (\d{4,6})$/i.exec(raw);
+  if(labelled){
+    const day=Number(labelled[1]),year=Number(labelled[4]);
+    const month=["january","february","march","april","may","june","july","august","september","october","november","december"].indexOf(labelled[3].toLowerCase())+1;
+    const suffix=day%100>=11&&day%100<=13?"th":({1:"st",2:"nd",3:"rd"}[day%10]||"th");
+    if((!labelled[2]||labelled[2].toLowerCase()===suffix)&&year>0&&day>0&&day<=gameDateDaysInMonth(year,month)){
+      const date=formatGameDate({year,month,day});
+      if(isCanonicalGameDate(date))return {earliestDate:date,latestDate:date,precision:"day"};
+    }
+    return null;
+  }
   const range=raw.split("..");
   if(range.length===2 && range.every(isCanonicalGameDate) && compareGameDates(range[0],range[1])<=0){
     return {earliestDate:range[0],latestDate:range[1],precision:"range"};

@@ -4355,3 +4355,35 @@ test("PW-G3 authorized seat reconciliation cannot pass shallow new parties or ov
   assert.equal(a.parties[1].seats,27);
   assert.equal(a.parties[1].support.percent,8);
 });
+
+test("large temporal candidates retain every fact and require explicit attestations in V2",async()=>{
+  const {validateTemporalSentinelPayload}=await import("./politicalWorldGeneratorCore.js");
+  const actorPatch={government:{legislatureSeats:100,nextElection:"2026-10-03",legislatureVacancies:0},parties:Array.from({length:50},(_,i)=>({id:"p"+i,name:"Party "+i,seats:i===49?1:0,role:"opposition",founded:"2020",publicDescription:"Distinct political context ".repeat(20)}))};
+  const entry={item:{polityKey:"A",depth:"full",needs:[]},proposal:{polityKey:"A",actorPatch},validation:{actor:actorPatch}};
+  const args={scenarioDate:"2026-01-01",entries:[entry]};
+  const sentinel=buildPoliticalWorldTemporalSentinelPrompt(args).userMessage;
+  const ids=[...sentinel.matchAll(/^F(\d+) \[/gm)].map(m=>"F"+m[1]);
+  assert.ok(ids.length>96);
+  assert.match(sentinel,/government.nextElection/);
+  assert.match(sentinel,/Party 49/);
+  const focused=buildPoliticalWorldHistoricalVerificationPrompt(args).userMessage;
+  assert.match(focused,/Party 49/);
+  const verify=checkedFactIds=>validateTemporalSentinelPayload({entries:[entry],requireExplicitAttestation:true,payload:{checks:[{polityKey:"A",verdict:"clear",confidence:"high",checkedFactIds}]}});
+  assert.ok(verify(ids).clearPolities.has("A"));
+  assert.equal(verify(ids.slice(0,-1)).clearPolities.has("A"),false);
+  assert.equal(validateTemporalSentinelPayload({entries:[entry],requireExplicitAttestation:true,payload:{verifications:[{polityKey:"A",verdict:"confirmed"}]}}).clearPolities.has("A"),false);
+});
+
+test("strict exact-date repair accepts a generated seat correction but cannot rename an authored party",async()=>{
+  const {validateHistoricalVerificationPayload}=await import("./politicalWorldGeneratorCore.js");
+  const baseline={polityKey:"A",government:{form:"Republic",legislatureSeats:100},politicalSystem:{type:"parliamentary_republic",representation:"electoral"},parties:[{id:"p",name:"Authored Party",support:{percent:90}}]};
+  const entry={item:{polityKey:"A",depth:"full",needs:[]},proposal:{schemaVersion:1,polityKey:"A",scenarioDate:"2026-01-01",depth:"full",provenance:{source:"generated",confidence:"high"},actorPatch:{parties:[{id:"p",seats:70}]}},validation:{appliedPaths:["parties[p].seats"]}};
+  const context={scenarioDate:"2026-01-01",politicalActors:{byPolity:{A:baseline}},requireOwnedCorrections:true,correctionRequiredPolities:new Set(["A"])};
+  const check=(patch,issueKind="temporal")=>validateHistoricalVerificationPayload({entries:[entry],context,payload:{verifications:[{polityKey:"A",verdict:"corrected",confidence:"high",issueKind,issue:"Seat result was incorrect on the start date.",correctionScopes:["representation_roster"],replaceRepresentationEntities:false,correctedIdentityJson:JSON.stringify(patch)}]}});
+  const result=check({parties:[{id:"p",seats:73}]});
+  assert.equal(result.corrected.length,1,JSON.stringify(result.unresolved));
+  assert.equal(result.corrected[0].validation.actor.parties[0].seats,73);
+  assert.equal(result.corrected[0].validation.actor.parties[0].name,"Authored Party");
+  assert.equal(check({parties:[{id:"p",seats:73,name:"Unauthorized rename"}]}).corrected.length,0);
+  assert.equal(check({parties:[{id:"p",seats:73}]},"naming").confirmed.length,0);
+});

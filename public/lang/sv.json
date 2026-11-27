@@ -19463,5 +19463,12 @@
   "The reviewed scenario could not be reloaded. Reopen the Scenario Designer before editing it again.": "The reviewed scenario could not be reloaded. Reopen the Scenario Designer before editing it again.",
   "oh-ad-card oh-designer-community-card": "oh-ad-card oh-designer-community-card",
   "Save your draft changes before suggesting them to the author.": "Save your draft changes before suggesting them to the author.",
-  "Recorded": "Registrerat"
+  "Recorded": "Registrerat",
+  "Vacant seats": "Vakanta mandat",
+  "Independent seats not represented by parties": "Mandat f?r oberoende ledam?ter som inte r?knas till n?got parti",
+  "unaccounted ?": "ej redovisade ?",
+  "Vacant seats: {{count}}": "Vakanta mandat: {{count}}",
+  "Independent seats: {{count}}": "Oberoende mandat: {{count}}",
+  "Recorded allocations total {{recordedSeats}} seats, exceeding the legislature's {{totalSeats}} seats.": "De registrerade tilldelningarna uppg?r till {{recordedSeats}} mandat, vilket ?verstiger parlamentets {{totalSeats}} mandat.",
+  "{{unlistedSeats}} unaccounted ? {{rowsCount}} political entities": "{{unlistedSeats}} ej redovisade ? {{rowsCount}} politiska akt?rer"
 }

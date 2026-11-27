@@ -19,6 +19,7 @@ import {
 import { normalizePoliticalPressureState } from "./politicalPressure.js";
 import { governmentApprovalInvalidated, GOVERNMENT_APPROVAL_BOUNDARY_OPS } from "./governmentApproval.js";
 import { validateElectionChangeShape, validateElectionScheduleChange } from "./electionSchedule.js";
+import { LEGISLATIVE_EXTRA_SEAT_FIELDS, seatInteger } from "./politicalLegislature.js";
 import { validatePoliticalTraitPatch } from "./politicalTraitRegistry.js";
 
 export const POLITICAL_ACTOR_OPS = Object.freeze({
@@ -115,7 +116,7 @@ const GENERATED_OP_NOTES = Object.freeze({
   [POLITICAL_ACTOR_OPS.SET_PARTY_INFLUENCE]: "use for non-electoral or party-state influence; percent is 0-100",
   [POLITICAL_ACTOR_OPS.SET_POWER_BLOC_INFLUENCE]: "percent is 0-100; label is optional",
   [POLITICAL_ACTOR_OPS.SET_POLITICAL_SYSTEM]: `type is one of ${POLITICAL_SYSTEM_TYPES.join(", ")}`,
-  [POLITICAL_ACTOR_OPS.SET_GOVERNMENT]: "government fields belong inside patch (form, ideology, legislature, legislatureSeats, nextElection among them); this does NOT establish governing party membership - use form-coalition for that; a non-party or caretaker cabinet sets rulingPartyIds: []",
+  [POLITICAL_ACTOR_OPS.SET_GOVERNMENT]: "government fields belong inside patch (form, ideology, legislature, legislatureSeats, legislatureVacancies, legislatureIndependentSeats, nextElection among them; vacancies and unaffiliated seats not already represented by party rows must be explicit known integers or null if unknown); this does NOT establish governing party membership - use form-coalition for that; a non-party or caretaker cabinet sets rulingPartyIds: []",
   [POLITICAL_ACTOR_OPS.REPLACE_LEADER]: "leader is the person now in office; a caretaker government with no named holder is set-government",
   [POLITICAL_ACTOR_OPS.FORM_COALITION]: "use to establish governing party membership even for a single-party or minority government; REUSE exact existing canonical party ids when parties already exist; rulingPartyIds may contain one party and coalitionPartyIds may be empty",
   [POLITICAL_ACTOR_OPS.SET_TRAITS]: "trait keys must come from the canonical trait registry and values are 0-100",
@@ -298,6 +299,7 @@ export const validatePoliticalActorOperationShape = (operation, { allowNativeDer
     const patch = objectPatch(operation.patch);
     if (!patch || !Object.keys(patch).length) return "set-government requires a non-empty patch object.";
     if (hasOwn(patch, "approval") && patch.approval !== null && clampPercent(patch.approval) == null) return "set-government approval requires a numeric percent or null to clear it.";
+    for (const key of LEGISLATIVE_EXTRA_SEAT_FIELDS) if (hasOwn(patch, key) && patch[key] !== null && seatInteger(patch[key]) === null) return `${key} requires a nonnegative integer or null to clear it.`;
     const electionError = validateElectionChangeShape(operation);
     if (electionError) return electionError;
     for (const office of ["headOfState", "headOfGovernment"]) {
@@ -573,6 +575,9 @@ export const applyPoliticalActorOperation = (world, operation, { strictElectionT
     const current = actor.government && typeof actor.government === "object" ? actor.government : {};
     const electionError = validateElectionScheduleChange(current, operation, { strictLegacy: strictElectionTransitions, eventDate });
     if (electionError) return result({ op, error: electionError });
+    if (operation.electionResolution?.outcome === "held" && operation.electionResolution.kind === "legislative") {
+      for (const key of LEGISLATIVE_EXTRA_SEAT_FIELDS) if (seatInteger(current[key]) !== null && !hasOwn(patch, key)) return result({ op, error: `Held legislative election must explicitly update or clear ${key}.` });
+    }
     actor.government = { ...current, ...patch };
     // (A new head of government or of state in the patch takes the record's leader with it, where that was who held it.)
     if (actor.leader) actor.leader = leaderAfterOfficeChange(actor.leader, current, actor.government);

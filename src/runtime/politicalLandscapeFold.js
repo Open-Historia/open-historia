@@ -39,6 +39,7 @@
 
 import { leaderAfterOfficeChange, normalizePoliticalActorRecord, normalizePoliticalActors, politicalSystemTypeOf } from "./politicalActors.js";
 import { normalizePoliticalLandscape, normalizePolitics } from "./politics.js";
+import { validateExplicitLegislativeEvent } from "./politicalLegislature.js";
 import { nameKey, sameName } from "../../server/nameKey.js";
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
@@ -155,7 +156,7 @@ export const foldLandscapeIntoActor = (actor, landscape, { polityKey = "", newer
     delete government.coalitionPartyIds;
     delete government.rulingParty;
   }
-  return {
+  const folded = {
     ...base,
     polityKey: clean(base.polityKey) || clean(polityKey),
     parties,
@@ -163,6 +164,14 @@ export const foldLandscapeIntoActor = (actor, landscape, { polityKey = "", newer
     ...(leader ? { leader } : {}),
     ...(politicalSystem ? { politicalSystem } : {}),
   };
+  const capacityError = validateExplicitLegislativeEvent(base, folded);
+  if (capacityError) {
+    // Legacy migration must remain readable; a live compile must not commit
+    // a conflicting new allocation against explicitly recorded categories.
+    if (newer) return base;
+    throw new Error(capacityError);
+  }
+  return folded;
 };
 
 // A world's Political World with what an old save kept in world.politics folded

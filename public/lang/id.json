@@ -19463,5 +19463,12 @@
   "The reviewed scenario could not be reloaded. Reopen the Scenario Designer before editing it again.": "The reviewed scenario could not be reloaded. Reopen the Scenario Designer before editing it again.",
   "oh-ad-card oh-designer-community-card": "oh-ad-card oh-designer-community-card",
   "Save your draft changes before suggesting them to the author.": "Save your draft changes before suggesting them to the author.",
-  "Recorded": "Tercatat"
+  "Recorded": "Tercatat",
+  "Vacant seats": "Kursi kosong",
+  "Independent seats not represented by parties": "Kursi anggota independen yang tidak tercatat dalam partai",
+  "unaccounted ?": "belum tercatat ?",
+  "Vacant seats: {{count}}": "Kursi kosong: {{count}}",
+  "Independent seats: {{count}}": "Kursi independen: {{count}}",
+  "Recorded allocations total {{recordedSeats}} seats, exceeding the legislature's {{totalSeats}} seats.": "Alokasi tercatat berjumlah {{recordedSeats}} kursi, melebihi kapasitas legislatif sebesar {{totalSeats}} kursi.",
+  "{{unlistedSeats}} unaccounted ? {{rowsCount}} political entities": "{{unlistedSeats}} belum tercatat ? {{rowsCount}} entitas politik"
 }

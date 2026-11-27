@@ -16,3 +16,11 @@ test("designer diagram never invents a chamber or draws inconsistent and huge al
   }
   assert.equal(politicalSeatDiagram([{seats:""}],{totalSeats:1,assignedSeats:0,unlistedSeats:1})[0].partyIndex,null);
 });
+
+test("diagram separates explicit independent and vacant seats from unknown remainder",()=>{
+  const dots=politicalSeatDiagram([{seats:"73"}],{totalSeats:100,assignedSeats:73,independentSeats:7,vacantSeats:3,unlistedSeats:17});
+  assert.equal(dots.length,100);
+  assert.equal(dots.filter(p=>p.seatKind==="independent").length,7);
+  assert.equal(dots.filter(p=>p.seatKind==="vacant").length,3);
+  assert.equal(dots.filter(p=>p.partyIndex===null&&!p.seatKind).length,17);
+});

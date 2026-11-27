@@ -235,6 +235,32 @@ const actorBatchCount = (targets, checkpoint, inputs, completeness) => {
   return calls;
 };
 
+const verificationBatch = (targets, checkpoint, inputs, kind) => {
+  const focused = kind === "historical-verification";
+  const retry = politicalWorldV2AttemptCount(checkpoint, kind, targets[0]) > 0;
+  const normal = focused ? SIMPLE_V2_BATCH.historicalVerification : SIMPLE_V2_BATCH.temporalSentinel;
+  const maximum = retry ? Math.max(1, Math.floor(normal / 2)) : normal;
+  const limit = retry ? POLITICAL_ACTOR_WORKLOAD.retryInputChars : POLITICAL_ACTOR_WORKLOAD.inputChars;
+  const out = [];
+  let chars = 0;
+  for (const polity of targets) {
+    const weight = actorWorkloadChars(polity, checkpoint, inputs, null) * (focused ? 2 : 1)
+      + (focused ? historicalChallengeReviewContext(checkpoint?.verification?.challenges?.[polity]).length : 0);
+    if (out.length && (out.length >= maximum || chars + weight > limit)) break;
+    out.push(polity); chars += weight;
+  }
+  return out;
+};
+
+const verificationBatchCount = (targets, checkpoint, inputs, kind) => {
+  let remaining = [...targets], calls = 0;
+  while (remaining.length) {
+    const batch = verificationBatch(remaining, checkpoint, inputs, kind);
+    remaining = remaining.slice(batch.length); calls++;
+  }
+  return calls;
+};
+
 const retryableTargets = (targets, checkpoint, kind) => array(targets).filter((target) => !politicalWorldV2TargetExhausted(checkpoint, kind, target));
 const exhaustedTargets = (targets, checkpoint, kind) => array(targets).filter((target) => politicalWorldV2TargetExhausted(checkpoint, kind, target));
 
@@ -314,7 +340,7 @@ export const deriveNextPoliticalWorldV2Task = ({ checkpoint, inputs } = {}) => {
     const challenges = challengeKeys(checkpoint).filter((polity) => actorReadySet.has(polity) && !verified.has(polity));
     const retryableChallenges = retryableTargets(challenges, checkpoint, "historical-verification");
     if (retryableChallenges.length) {
-      const targets = retryableChallenges.slice(0, SIMPLE_V2_BATCH.historicalVerification);
+      const targets = verificationBatch(retryableChallenges, checkpoint, inputs, "historical-verification");
       const challengeMap = checkpoint?.verification?.challenges || {};
       return {
         id: `simple:verify:${targets.join("|")}`,
@@ -332,7 +358,7 @@ export const deriveNextPoliticalWorldV2Task = ({ checkpoint, inputs } = {}) => {
     const unverified = actorReadyPolities.filter((polity) => !verified.has(polity) && !challengedSet.has(polity));
     const retryableUnverified = retryableTargets(unverified, checkpoint, "temporal-sentinel");
     if (retryableUnverified.length) {
-      const targets = retryableUnverified.slice(0, SIMPLE_V2_BATCH.temporalSentinel);
+      const targets = verificationBatch(retryableUnverified, checkpoint, inputs, "temporal-sentinel");
       return { id: `simple:sentinel:${targets.join("|")}`, type: "temporal-sentinel", stage: "verification", targets, payload: {} };
     }
   }
@@ -395,8 +421,8 @@ export const summarizePoliticalWorldV2Worklist = ({ checkpoint, inputs } = {}) =
     if (pending === 0 && (institutionChainBlocked || checkpoint?.stages?.agreements === "complete")) {
       if (powerRetryable.length) pending += chunkCount(powerRetryable.length, SIMPLE_V2_BATCH.powerEvidence);
       else if (checkpoint?.historicalVerificationRequired === true) {
-        if (challengeRetryable.length) pending += chunkCount(challengeRetryable.length, SIMPLE_V2_BATCH.historicalVerification);
-        else pending += chunkCount(sentinelRetryable.length, SIMPLE_V2_BATCH.temporalSentinel);
+        if (challengeRetryable.length) pending += verificationBatchCount(challengeRetryable, checkpoint, inputs, "historical-verification");
+        else pending += verificationBatchCount(sentinelRetryable, checkpoint, inputs, "temporal-sentinel");
       }
     }
   }
@@ -425,7 +451,7 @@ export const summarizePoliticalWorldV2Worklist = ({ checkpoint, inputs } = {}) =
     paused: checkpoint?.status === "paused" ? 1 : 0,
     skipped: 0,
     runnable: pending > 0 ? 1 : 0,
-    estimatedCallsRemaining: estimatePoliticalWorldV2CallsRemaining({ checkpoint, expected, actorCalls, membership, powerRetryable, verified, challengeList }),
+    estimatedCallsRemaining: estimatePoliticalWorldV2CallsRemaining({ checkpoint, inputs, expected, actorCalls, membership, powerRetryable, verified, challengeList }),
     membership,
   };
 };
@@ -435,7 +461,7 @@ export const summarizePoliticalWorldV2Worklist = ({ checkpoint, inputs } = {}) =
 // roughly what finishing will cost against the lifetime ceiling. Stages behind
 // an exhausted institution gate cannot run and cost nothing; membership for
 // institutions not yet discovered is unknown and not counted.
-const estimatePoliticalWorldV2CallsRemaining = ({ checkpoint, expected, actorCalls, membership, powerRetryable, verified, challengeList }) => {
+const estimatePoliticalWorldV2CallsRemaining = ({ checkpoint, inputs, expected, actorCalls, membership, powerRetryable, verified, challengeList }) => {
   const exhausted = (kind, target = "global") => politicalWorldV2TargetExhausted(checkpoint, kind, target);
   let calls = actorCalls;
   calls += chunkCount(retryableTargets(missingFromCoverage(expected, checkpoint, "governing-alignment"), checkpoint, "governing-alignment").length, SIMPLE_V2_BATCH.governingAlignment);
@@ -460,9 +486,9 @@ const estimatePoliticalWorldV2CallsRemaining = ({ checkpoint, expected, actorCal
 
   if (checkpoint?.historicalVerificationRequired === true) {
     const challenged = new Set(challengeKeys(checkpoint).filter((polity) => !verified.has(polity)));
-    calls += chunkCount(retryableTargets(challengeList, checkpoint, "historical-verification").length, SIMPLE_V2_BATCH.historicalVerification);
+    calls += verificationBatchCount(retryableTargets(challengeList, checkpoint, "historical-verification"), checkpoint, inputs, "historical-verification");
     const sentinel = retryableTargets(expected.filter((polity) => !verified.has(polity) && !challenged.has(polity)), checkpoint, "temporal-sentinel");
-    calls += chunkCount(sentinel.length, SIMPLE_V2_BATCH.temporalSentinel);
+    calls += verificationBatchCount(sentinel, checkpoint, inputs, "temporal-sentinel");
   }
   return calls;
 };

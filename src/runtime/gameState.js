@@ -121,6 +121,7 @@ import {
 } from "./politicalActors.js";
 import { normalizeSocialFeed } from "./socialFeed.js";
 import { applyPoliticalActorOperation } from "./politicalActorOps.js";
+import { validateExplicitLegislativeEvent } from "./politicalLegislature.js";
 import { publicDatedEvent, readEventPressureRows } from "./politicalEventPressure.js";
 import { matchesScriptedPoliticalOperation, scriptedPoliticalRequirements, verifyScriptedPoliticalRecord, verifyScriptedPoliticalState, verifyScriptedPoliticalPrecondition } from "./scriptedPoliticalOutcomes.js";
 import { normalizePoliticalSimulationClock } from "./politicalClock.js";
@@ -6632,6 +6633,7 @@ export const applyEventImpactsToWorld = ({
 
     const authoredHere = authoredPolitical.filter(req => req.eventId === event.id);
     for (const req of authoredHere) verifyScriptedPoliticalRecord(req, event);
+    const legislativeBefore = new Map();
     if (event.impacts.politicalActorOps?.length) {
       for (const packed of event.impacts.politicalActorOps) {
         const decoded = politicalActorOperationFromImpact(packed, resolveOwner);
@@ -6643,6 +6645,8 @@ export const applyEventImpactsToWorld = ({
         for (const req of authoredHere) {
           if (matchesScriptedPoliticalOperation(packed, req)) verifyScriptedPoliticalPrecondition(req, nextWorld, decoded.operation.polityKey);
         }
+        const beforeKey = getPoliticalProfileKey(nextWorld, decoded.operation.polityKey) || decoded.operation.polityKey;
+        if (!legislativeBefore.has(beforeKey)) legislativeBefore.set(beforeKey, nextWorld.politicalActors?.byPolity?.[beforeKey]);
         const outcome = applyPoliticalActorOperation(nextWorld, decoded.operation, { eventDate: event?.date });
         if (!outcome?.applied) {
           if (requirePoliticalActorOps || authoredHere.length) throw new Error("Accepted Political Actor operation: " + (outcome?.error || "native validation refused it"));
@@ -6668,6 +6672,10 @@ export const applyEventImpactsToWorld = ({
       }
     }
 
+    for (const [key, before] of legislativeBefore) {
+      const error = validateExplicitLegislativeEvent(before, nextWorld.politicalActors?.byPolity?.[key]);
+      if (error) throw new Error(error);
+    }
     for (const req of authoredHere) {
       verifyScriptedPoliticalState(req, nextWorld, {eventComplete: true});
       appliedScriptedPoliticalOutcomes.push(req);

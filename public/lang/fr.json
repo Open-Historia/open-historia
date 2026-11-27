@@ -19463,5 +19463,12 @@
   "The reviewed scenario could not be reloaded. Reopen the Scenario Designer before editing it again.": "The reviewed scenario could not be reloaded. Reopen the Scenario Designer before editing it again.",
   "oh-ad-card oh-designer-community-card": "oh-ad-card oh-designer-community-card",
   "Save your draft changes before suggesting them to the author.": "Save your draft changes before suggesting them to the author.",
-  "Recorded": "Enregistré"
+  "Recorded": "Enregistré",
+  "Vacant seats": "Si?ges vacants",
+  "Independent seats not represented by parties": "Si?ges des ind?pendants non repr?sent?s par des partis",
+  "unaccounted ?": "non comptabilis?s ?",
+  "Vacant seats: {{count}}": "Si?ges vacants : {{count}}",
+  "Independent seats: {{count}}": "Si?ges des ind?pendants : {{count}}",
+  "Recorded allocations total {{recordedSeats}} seats, exceeding the legislature's {{totalSeats}} seats.": "Les attributions enregistr?es totalisent {{recordedSeats}} si?ges, d?passant les {{totalSeats}} si?ges de l'assembl?e.",
+  "{{unlistedSeats}} unaccounted ? {{rowsCount}} political entities": "{{unlistedSeats}} non comptabilis?s ? {{rowsCount}} entit?s politiques"
 }

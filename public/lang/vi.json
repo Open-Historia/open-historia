@@ -19463,5 +19463,12 @@
   "The reviewed scenario could not be reloaded. Reopen the Scenario Designer before editing it again.": "The reviewed scenario could not be reloaded. Reopen the Scenario Designer before editing it again.",
   "oh-ad-card oh-designer-community-card": "oh-ad-card oh-designer-community-card",
   "Save your draft changes before suggesting them to the author.": "Save your draft changes before suggesting them to the author.",
-  "Recorded": "Đã ghi nhận"
+  "Recorded": "Đã ghi nhận",
+  "Vacant seats": "Gh? khuy?t",
+  "Independent seats not represented by parties": "Gh? c?a ngh? s? ??c l?p ch?a ???c t?nh v?o c?c ??ng",
+  "unaccounted ?": "ch?a ???c ghi nh?n ?",
+  "Vacant seats: {{count}}": "Gh? khuy?t: {{count}}",
+  "Independent seats: {{count}}": "Gh? ??c l?p: {{count}}",
+  "Recorded allocations total {{recordedSeats}} seats, exceeding the legislature's {{totalSeats}} seats.": "Ph?n b? ?? ghi nh?n c? t?ng c?ng {{recordedSeats}} gh?, v??t qu? {{totalSeats}} gh? c?a c? quan l?p ph?p.",
+  "{{unlistedSeats}} unaccounted ? {{rowsCount}} political entities": "{{unlistedSeats}} ch?a ???c ghi nh?n ? {{rowsCount}} th?c th? ch?nh tr?"
 }

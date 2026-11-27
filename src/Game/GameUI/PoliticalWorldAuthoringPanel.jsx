@@ -423,6 +423,8 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange,
                       {renderInput("Coalition / cabinet name", "coalitionName")}
                       {renderInput("Legislature", "legislature")}
                       {renderInput("Legislature seats", "legislatureSeats", { type: "number", min: "0", max: "100000", step: "1" })}
+                      {renderInput("Vacant seats", "legislatureVacancies", { type: "number", min: "0", max: "100000", step: "1" })}
+                      {renderInput("Independent seats not represented by parties", "legislatureIndependentSeats", { type: "number", min: "0", max: "100000", step: "1" })}
                       {renderInput("Next election", "nextElection")}
                       {renderInput("Political system type", "politicalSystemType")}
                       <div style={{ minWidth: 0 }}>

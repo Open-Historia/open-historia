@@ -1,6 +1,7 @@
 /*! Open Historia - source-bound scripted Political World outcomes. AGPL-3.0-or-later. */
 import { getPoliticalProfile, normalizeOfficeholder } from "./politicalActors.js";
 import { resolveScriptedPolityIdentity } from "./polityIdentity.js";
+import { assessPoliticalLegislativeCoverage } from "./politicalLegislature.js";
 import { isScriptedPartyImpact, isScriptedPoliticalImpact } from "../../server/scriptedImpacts.js";
 
 const list = value => Array.isArray(value) ? value : [];
@@ -64,10 +65,7 @@ export const verifyScriptedPoliticalState = (req, world, { eventComplete = false
     } else if (!party || (req.type === "set_party_seats" ? party.seats !== req.seats : party.support?.percent !== req.percent)) fail(req);
     // Capacity is meaningful only after the event's other government changes
     // have landed; the preflight cannot know whether the house is expanded.
-    const chamber = actor.government?.legislatureSeats;
-    const knownSeats = list(actor.parties).reduce((total, entry) =>
-      total + (Number.isSafeInteger(entry.seats) && entry.seats >= 0 ? entry.seats : 0), 0);
-    if (eventComplete && req.type === "set_party_seats" && chamber > 0 && knownSeats > chamber) {
+    if (eventComplete && req.type === "set_party_seats" && assessPoliticalLegislativeCoverage(actor).status === "overallocated") {
       throw new Error(`Scripted event "${req.title || req.beatId}" (${req.date}): known party seats exceed the legislature's capacity after the authored outcome.`);
     }
     return;

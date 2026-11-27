@@ -582,6 +582,8 @@ export const buildPoliticalWorldV2Diagnostic = ({ checkpoint, scenario = {} } = 
     partialApplications: clone(checkpoint?.partialApplications || []),
     modelCallsByType: clone(checkpoint?.modelCallsByType || {}),
     modelCallsByStage: clone(checkpoint?.modelCallsByStage || {}),
+    modelCallMetrics: clone(checkpoint?.modelCallMetrics || []),
+    callsWithoutRetainedMetrics: Math.max(0, (Number(checkpoint?.modelCalls) || 0) - (checkpoint?.modelCallMetrics?.length || 0)),
     qualityMode: clean(checkpoint?.qualityMode),
     createdAt: clean(checkpoint?.createdAt),
     updatedAt: clean(checkpoint?.updatedAt),

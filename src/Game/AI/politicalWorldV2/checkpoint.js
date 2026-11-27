@@ -1,5 +1,7 @@
 /*! Open Historia Continuum — Political World v2 checkpoint model */
 
+import { normalizePoliticalWorldCallMetrics } from "./callMetrics.js";
+
 export const POLITICAL_WORLD_V2_CHECKPOINT_KIND = "political-world-checkpoint-v2";
 export const POLITICAL_WORLD_V2_CHECKPOINT_VERSION = 5;
 export const POLITICAL_WORLD_V2_DEFAULT_TOTAL_MODEL_CALL_CEILING = 100;
@@ -107,6 +109,7 @@ export const createPoliticalWorldV2Checkpoint = ({
   modelCalls: 0,
   modelCallsByType: {},
   modelCallsByStage: {},
+  modelCallMetrics: [],
   maxModelCalls: Number.isFinite(Number(maxModelCalls)) && Number(maxModelCalls) >= 0
     ? Math.trunc(Number(maxModelCalls))
     : null,
@@ -176,6 +179,7 @@ export const normalizePoliticalWorldV2Checkpoint = (value = {}) => {
     .filter(([key, count]) => key && count > 0));
   next.modelCallsByType = normalizeCallMap(next.modelCallsByType);
   next.modelCallsByStage = normalizeCallMap(next.modelCallsByStage);
+  next.modelCallMetrics = normalizePoliticalWorldCallMetrics(next.modelCallMetrics).filter(row => row.call <= next.modelCalls);
   next.maxModelCalls = Number.isFinite(Number(next.maxModelCalls)) && Number(next.maxModelCalls) >= 0
     ? Math.trunc(Number(next.maxModelCalls))
     : null;

@@ -12,7 +12,7 @@ import { formatGameDateReadable } from "../../runtime/gameDates.js";
 import { electionScheduleLabel } from "../../runtime/electionSchedule.js";
 import { PARTY_ROLE_LABELS, findIdeology } from "../../runtime/politics.js";
 import { partiesCompiled } from "../../runtime/politicalLandscapeFold.js";
-import { assessPoliticalLegislativeCoverage } from "../../runtime/politicalWorldGeneration.js";
+import { assessPoliticalLegislativeCoverage } from "../../runtime/politicalLegislature.js";
 import { uiString } from "../../runtime/translator.js";
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
@@ -417,20 +417,24 @@ const GovernmentOverview = ({ profile, fallbackGovernment, fallbackLeader }) => 
           {(legislature || legislatureSeats > 0) && (
             <div><span style={{ color: "rgba(255,255,255,0.34)" }}>Legislature</span> <span style={{ color: "rgba(255,255,255,0.72)" }}>{legislature}{legislatureSeats ? ` (${legislatureSeats} seats)` : ""}</span></div>
           )}
+          {seatCoverage.vacantSeats != null && <div>{uiString("Vacant seats: {{count}}", { count: seatCoverage.vacantSeats })}</div>}
+          {seatCoverage.independentSeats != null && <div>{uiString("Independent seats: {{count}}", { count: seatCoverage.independentSeats })}</div>}
           {seatCoverage.status === "unaccounted" && <div style={{ color: "rgba(255,255,255,0.60)" }}>{uiString("{{recorded}}/{{capacity}} seats recorded; {{unaccounted}} unaccounted.", seatCoverage)}</div>}
           {seatCoverage.status === "overallocated" && <div style={{ color: "#fca5a5" }}>{uiString("{{recorded}}/{{capacity}} recorded seats exceed chamber capacity.", seatCoverage)}</div>}
           {nextElection && <div><span style={{ color: "rgba(255,255,255,0.34)" }}>Next election</span> <span style={{ color: "rgba(255,255,255,0.72)" }}>{nextElection}</span></div>}
         </div>
       )}
-      {(seated.length > 0 || seatCoverage.status === "unaccounted") && (
+      {(seated.length > 0 || seatCoverage.capacity > 0) && (
         <div style={{ borderRadius: "999px", background: "rgba(255,255,255,0.12)", display: "flex", height: "10px", marginTop: "0.5rem", overflow: "hidden" }}>
           {seated.map((party) => (
             <div
               key={party.id || party.name}
               title={`${party.shortName || party.name}: ${Number(party.seats) || 0} seats`}
-              style={{ backgroundColor: partyColor(party), width: `${(Number(party.seats) / Math.max(legislatureSeats, seated.reduce((sum, entry) => sum + Number(entry.seats), 0))) * 100}%` }}
+              style={{ backgroundColor: partyColor(party), width: `${(Number(party.seats) / Math.max(legislatureSeats, seatCoverage.recorded || 0, seated.reduce((sum, entry) => sum + Number(entry.seats), 0))) * 100}%` }}
             />
           ))}
+          {seatCoverage.independentSeats > 0 && <div title={uiString("Independent seats: {{count}}", { count: seatCoverage.independentSeats })} style={{ backgroundColor: "rgba(255,255,255,0.42)", width: `${seatCoverage.independentSeats / Math.max(seatCoverage.capacity, seatCoverage.recorded) * 100}%` }}/>}
+          {seatCoverage.vacantSeats > 0 && <div title={uiString("Vacant seats: {{count}}", { count: seatCoverage.vacantSeats })} style={{ backgroundColor: "rgba(255,255,255,0.04)", width: `${seatCoverage.vacantSeats / Math.max(seatCoverage.capacity, seatCoverage.recorded) * 100}%` }}/>}
         </div>
       )}
     </section>

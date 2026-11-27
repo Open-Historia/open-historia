@@ -6,7 +6,9 @@ export function politicalSeatDiagram(parties, composition) {
   const counts = parties.map(p => p.seats === "" || p.seats == null ? 0 : Number(p.seats));
   if (counts.some(n => !Number.isInteger(n) || n < 0)) return null;
   const assigned = counts.reduce((sum,n)=>sum+n,0);
-  if (assigned !== composition.assignedSeats || assigned > total || composition.unlistedSeats !== total-assigned) return null;
+  const vacant = composition.vacantSeats ?? 0;
+  const independent = composition.independentSeats ?? 0;
+  if (![vacant, independent].every(n=>Number.isSafeInteger(n)&&n>=0) || assigned !== composition.assignedSeats || assigned+vacant+independent > total || composition.unlistedSeats !== total-assigned-vacant-independent) return null;
   const rings = Math.min(6, Math.max(1, Math.ceil(Math.sqrt(total/3))));
   const weights = Array.from({length:rings},(_,i)=>i+rings);
   const weightTotal=weights.reduce((s,n)=>s+n,0);
@@ -25,5 +27,5 @@ export function politicalSeatDiagram(parties, composition) {
   }
   points.sort((a,b)=>b.angle-a.angle||b.radius-a.radius);
   const owners=counts.flatMap((n,i)=>Array(n).fill(i)).concat(Array(total-assigned).fill(null));
-  return points.map(({x,y},i)=>({x,y,partyIndex:owners[i]}));
+  return points.map(({x,y},i)=>({x,y,partyIndex:owners[i],...(i>=assigned && i<assigned+independent?{seatKind:"independent"}:i>=assigned+independent && i<assigned+independent+vacant?{seatKind:"vacant"}:{})}));
 }

@@ -19463,5 +19463,12 @@
   "The reviewed scenario could not be reloaded. Reopen the Scenario Designer before editing it again.": "The reviewed scenario could not be reloaded. Reopen the Scenario Designer before editing it again.",
   "oh-ad-card oh-designer-community-card": "oh-ad-card oh-designer-community-card",
   "Save your draft changes before suggesting them to the author.": "Save your draft changes before suggesting them to the author.",
-  "Recorded": "Kaydedildi"
+  "Recorded": "Kaydedildi",
+  "Vacant seats": "Bo? sandalyeler",
+  "Independent seats not represented by parties": "Partilere dahil edilmeyen ba??ms?z ?ye sandalyeleri",
+  "unaccounted ?": "hesaba kat?lmam?? ?",
+  "Vacant seats: {{count}}": "Bo? sandalyeler: {{count}}",
+  "Independent seats: {{count}}": "Ba??ms?z ?ye sandalyeleri: {{count}}",
+  "Recorded allocations total {{recordedSeats}} seats, exceeding the legislature's {{totalSeats}} seats.": "Kay?tl? da??l?m toplam {{recordedSeats}} sandalyedir ve yasama organ?n?n {{totalSeats}} sandalyelik kapasitesini a?maktad?r.",
+  "{{unlistedSeats}} unaccounted ? {{rowsCount}} political entities": "{{unlistedSeats}} hesaba kat?lmam?? ? {{rowsCount}} siyasi olu?um"
 }

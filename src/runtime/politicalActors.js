@@ -1,6 +1,7 @@
 /*! Open Historia — political actor runtime domain */
 
 import { normalizeElectionSchedule } from "./electionSchedule.js";
+import { LEGISLATIVE_EXTRA_SEAT_FIELDS, seatInteger } from "./politicalLegislature.js";
 import { resolveStockCountryCode } from "./polityIdentity.js";
 import { normalizePoliticalPressureState } from "./politicalPressure.js";
 import { normalizePoliticalIssueKey } from "./politicalIssueRegistry.js";
@@ -703,6 +704,10 @@ export const normalizePoliticalGovernment = (value, parties = []) => {
     const legislatureSeats = Number(source.legislatureSeats);
     if (source.legislatureSeats !== null && source.legislatureSeats !== undefined && source.legislatureSeats !== "" && Number.isFinite(legislatureSeats) && legislatureSeats > 0) out.legislatureSeats = Math.round(legislatureSeats);
     else delete out.legislatureSeats;
+    for (const key of LEGISLATIVE_EXTRA_SEAT_FIELDS) {
+        const count = seatInteger(source[key]);
+        if (count === null) delete out[key]; else out[key] = count;
+    }
 
     const headOfState = normalizeOfficeholder(source.headOfState || source.headOfStateId);
     const headOfGovernment = normalizeOfficeholder(source.headOfGovernment || source.headOfGovernmentId);

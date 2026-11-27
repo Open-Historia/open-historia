@@ -3,6 +3,7 @@
 import { isFinitePowerScore } from "../../../runtime/powerStatus.js";
 import { isUnreachableError } from "../providerErrors.js";
 import { normalizePoliticalWorldV2Checkpoint, recordPoliticalWorldV2ModelCall, setCheckpointQuality } from "./checkpoint.js";
+import { normalizePoliticalWorldCallMetrics } from "./callMetrics.js";
 import { createPoliticalWorldV2Executor } from "./executor.js";
 import { reopenPoliticalWorldV2OfficeholderCollisions } from "./officeholderCollisions.js";
 import { evaluatePoliticalWorldV2Quality } from "./quality.js";
@@ -166,6 +167,15 @@ export const applySimpleAccounting = (checkpoint, task, result, stagedWorld, inp
     const declaredRejected = new Set(uniqueClean([...array(result?.unresolvedPolities), ...array(result?.stagingRejectedPolities)]));
     const accepted = taskTargets(task).filter((polity) => declaredAccepted.has(polity) && !declaredRejected.has(polity) && next.stagedWorld?.politicalActors?.byPolity?.[polity]);
     const unresolved = taskTargets(task).filter((polity) => !accepted.includes(polity));
+    // Alignment-only materialization is also generated canon, not authored
+    // unchanged state. Keep its actual accepted proposal for date verification.
+    for (const entry of array(result?.generation?.proposals)) {
+      const polity = clean(entry?.item?.polityKey || entry?.proposal?.polityKey);
+      if (accepted.includes(polity) && !next.generationEntriesByPolity?.[polity]) {
+        next.generationEntriesByPolity ||= {};
+        next.generationEntriesByPolity[polity] = clone(entry);
+      }
+    }
     recordCoverage(next, "governing-alignment", accepted);
     clearAttempts(next, task.type, accepted);
     const feedback = retryBucket(next, "governingAlignment");
@@ -369,11 +379,14 @@ export const runSimplePoliticalWorldV2 = async ({
       await persist();
     };
 
+    const recordCallMetrics = metrics => {
+      current.modelCallMetrics = normalizePoliticalWorldCallMetrics([...array(current.modelCallMetrics), { ...metrics, call: current.modelCalls, type: task.type, targets: taskTargets(task) }]);
+    };
     try {
       // applyJobResult writes staging rejections (stagingRejectedPolities,
       // stagingErrorsByPolity) onto the result it is given; accounting must read
       // that same object or the rejections never reach the retry feedback.
-      const result = clone(await executor.executeJob(task, clone(current), { consumeModelCall }));
+      const result = clone(await executor.executeJob(task, clone(current), { consumeModelCall, recordCallMetrics }));
       const applied = await executor.applyJobResult({ checkpoint: clone(current), job: task, result });
       current = applySimpleAccounting(current, task, result, applied?.stagedWorld ?? current.stagedWorld, inputs);
       current.currentTask = null;

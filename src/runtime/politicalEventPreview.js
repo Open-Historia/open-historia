@@ -5,6 +5,7 @@ import { renamePolityInWorld, samePolityName } from "../../server/polityRename.j
 import { getPoliticalProfileKey, normalizePoliticalActors } from "./politicalActors.js";
 import { applyPoliticalActorOperation, validatePoliticalActorOperationShape } from "./politicalActorOps.js";
 import { resolveScriptedPolityIdentity } from "./polityIdentity.js";
+import { validateExplicitLegislativeEvent } from "./politicalLegislature.js";
 import { matchesScriptedPoliticalOperation, scriptedPoliticalRequirements, verifyScriptedPoliticalPrecondition, verifyScriptedPoliticalRecord, verifyScriptedPoliticalState } from "./scriptedPoliticalOutcomes.js";
 
 const list = value => Array.isArray(value) ? value : [];
@@ -47,6 +48,7 @@ export const advancePoliticalActorPreview = (world, events, { scriptedNativeOutc
         throw new Error("An authored political outcome conflicts with an unsettled polity lifecycle change.");
       }
     }
+    const legislativeBefore = new Map();
     for (const packed of list(event?.impacts?.politicalActorOps)) {
       let args;
       try { args = JSON.parse(packed.argsJson); } catch { throw new Error("Accepted political operation has invalid argsJson."); }
@@ -57,8 +59,14 @@ export const advancePoliticalActorPreview = (world, events, { scriptedNativeOutc
       for (const req of required) {
         if (matchesScriptedPoliticalOperation(packed, req)) verifyScriptedPoliticalPrecondition(req, next, operation.polityKey);
       }
+      const actorKey = getPoliticalProfileKey(next, operation.polityKey) || operation.polityKey;
+      if (!legislativeBefore.has(actorKey)) legislativeBefore.set(actorKey, next.politicalActors?.byPolity?.[actorKey]);
       const outcome = applyPoliticalActorOperation(next, operation, { eventDate: event?.date });
       if (!outcome?.applied) throw new Error(outcome?.error || "Accepted political operation was refused.");
+    }
+    for (const [key, before] of legislativeBefore) {
+      const error = validateExplicitLegislativeEvent(before, next.politicalActors?.byPolity?.[key]);
+      if (error) throw new Error(error);
     }
     for (const req of required) {
       verifyScriptedPoliticalState(req, next, {eventComplete: true});

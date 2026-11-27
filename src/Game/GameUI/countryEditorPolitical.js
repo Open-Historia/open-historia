@@ -128,6 +128,8 @@ export const politicalActorToEditorState = (actor) => {
     coalitionName: clean(government.coalitionName),
     legislature: clean(government.legislature),
     legislatureSeats: government.legislatureSeats == null || government.legislatureSeats === "" ? "" : String(government.legislatureSeats),
+    legislatureVacancies: government.legislatureVacancies == null ? "" : String(government.legislatureVacancies),
+    legislatureIndependentSeats: government.legislatureIndependentSeats == null ? "" : String(government.legislatureIndependentSeats),
     nextElection: electionScheduleLabel(government.nextElection),
     headOfState: officeholderName(government.headOfState),
     headOfGovernment: officeholderName(government.headOfGovernment),
@@ -199,7 +201,9 @@ const compositionTotals = (editor) => {
     assignedSeats += optionalSeatCount(party.seats, `Seats held by ${clean(party.name)}`) ?? 0;
     mappedSupport += optionalSupportShare(party.supportPercent, `Support for ${clean(party.name)}`) ?? 0;
   }
-  return { totalSeats, assignedSeats, mappedSupport };
+  const vacantSeats = optionalSeatCount(editor?.legislatureVacancies, "Vacant seats");
+  const independentSeats = optionalSeatCount(editor?.legislatureIndependentSeats, "Independent seats not represented by parties");
+  return { totalSeats, assignedSeats, mappedSupport, vacantSeats, independentSeats, recordedSeats: assignedSeats + (vacantSeats ?? 0) + (independentSeats ?? 0) };
 };
 
 // Validates author-entered electoral data without guessing missing parties,
@@ -208,14 +212,18 @@ const compositionTotals = (editor) => {
 // or support than its totals (an older AI compile, a turn's edits) does not stop every other edit to the country
 // from saving; only an edit that makes it worse, or changes the legislature's size, is refused.
 export const politicalEditorComposition = (editor, { asRecorded = null } = {}) => {
-  const { totalSeats, assignedSeats, mappedSupport } = compositionTotals(editor);
+  // Older editor callers can omit the newly exposed fields; those fields are
+  // preserved on save, so they must also participate in the capacity check.
+  const draft = { ...editor };
+  for (const key of ["legislatureVacancies","legislatureIndependentSeats"]) if (!Object.hasOwn(draft,key) && asRecorded && Object.hasOwn(asRecorded,key)) draft[key]=asRecorded[key];
+  const { totalSeats, assignedSeats, mappedSupport, vacantSeats, independentSeats, recordedSeats } = compositionTotals(draft);
   let before = null;
   try { before = asRecorded ? compositionTotals(asRecorded) : null; } catch { before = null; }
-  const seatsAsRecorded = Boolean(before) && before.totalSeats === totalSeats && assignedSeats <= before.assignedSeats;
+  const seatsAsRecorded = Boolean(before) && before.totalSeats === totalSeats && recordedSeats <= before.recordedSeats;
   const supportAsRecorded = Boolean(before) && mappedSupport <= before.mappedSupport + 0.000001;
 
-  if (totalSeats !== null && assignedSeats > totalSeats && !seatsAsRecorded) {
-    throw new Error(`Parties hold ${assignedSeats} seats, exceeding the legislature's ${totalSeats} seats.`);
+  if (totalSeats !== null && recordedSeats > totalSeats && !seatsAsRecorded) {
+    throw new Error(`Recorded allocations total ${recordedSeats} seats, exceeding the legislature's ${totalSeats} seats.`);
   }
   const representation = clean(editor?.politicalRepresentation);
   if ((!representation || representation === "electoral") && mappedSupport > 100.000001 && !supportAsRecorded) {
@@ -225,7 +233,8 @@ export const politicalEditorComposition = (editor, { asRecorded = null } = {}) =
   return {
     totalSeats,
     assignedSeats,
-    unlistedSeats: totalSeats === null ? null : totalSeats - assignedSeats,
+    unlistedSeats: totalSeats === null ? null : totalSeats - recordedSeats,
+    ...(vacantSeats !== null || independentSeats !== null ? { vacantSeats, independentSeats, recordedSeats } : {}),
     mappedSupport: Math.round(mappedSupport * 10) / 10,
     otherSupport: Math.max(0, Math.round((100 - mappedSupport) * 10) / 10),
   };
@@ -382,6 +391,11 @@ export const applyPoliticalEditorStateToWorld = (world, polityKey, editor) => {
     const seats = optionalSeatCount(editor.legislatureSeats, "Legislature seats");
     if (seats === null || seats === 0) delete government.legislatureSeats;
     else government.legislatureSeats = seats;
+  }
+  for (const [key,label] of [["legislatureVacancies","Vacant seats"],["legislatureIndependentSeats","Independent seats not represented by parties"]]) {
+    if (!Object.hasOwn(editor || {}, key)) continue;
+    const count = optionalSeatCount(editor[key], label);
+    if (count === null) delete government[key]; else government[key] = count;
   }
   const hos = preserveOfficeholder(existing?.government?.headOfState, editor?.headOfState);
   const hog = preserveOfficeholder(existing?.government?.headOfGovernment, editor?.headOfGovernment);

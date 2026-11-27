@@ -320,3 +320,19 @@ test("clearing an influence percentage or label does not restore stale saved val
   assert.deepEqual(cleared.parties[0].influence, { percent: 0, basis: "estimate" });
   assert.deepEqual(cleared.powerBlocs[0].influence, { percent: 0, basis: "estimate" });
 });
+
+test("explicit vacant and independent seats round-trip and count toward chamber capacity",()=>{
+  const actor=structuredClone(baseActor);
+  Object.assign(actor.government,{legislatureSeats:100,legislatureVacancies:0,legislatureIndependentSeats:7});
+  actor.parties[0].seats=73; actor.parties[1].seats=20;
+  const editor=politicalActorToEditorState(actor);
+  assert.equal(editor.legislatureVacancies,"0");
+  assert.equal(editor.legislatureIndependentSeats,"7");
+  assert.equal(politicalEditorComposition(editor).unlistedSeats,0);
+  const world={politicalActors:{byPolity:{"Test Empire":actor}}};
+  const saved=applyPoliticalEditorStateToWorld(world,"Test Empire",editor);
+  assert.equal(saved.government.legislatureVacancies,0);
+  assert.equal(saved.government.legislatureIndependentSeats,7);
+  editor.parties[0].seats="74";
+  assert.throws(()=>applyPoliticalEditorStateToWorld(world,"Test Empire",editor),/seat|legislature/i);
+});

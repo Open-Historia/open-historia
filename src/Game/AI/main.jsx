@@ -2945,7 +2945,7 @@ export async function callAI(systemPrompt, history, opts = {}) {
     // interactive event): together they decide whether an Agent entry answers
     // the call (providerConfig.js entryServesCall).
     const {
-        languageMode = "ui", logLabel = "", __debug: debugMeta = null, __debugSink: debugSink = null, lookups = null,
+        languageMode = "ui", logLabel = "", __debug: debugMeta = null, __debugSink: debugSink = null, __metricsSink: metricsSink = null, lookups = null,
         requestKind = PLAYER_REQUEST, onRequest: observeRequest = null, spender = "", agentKind = "",
         groupDebug = null,
         ...providerOpts
@@ -3056,7 +3056,9 @@ export async function callAI(systemPrompt, history, opts = {}) {
     // HERE, under the lookup rounds, the retries and the Fallback list, rather
     // than per call — one callAI can be many requests. The ledger must never
     // cost a call its answer.
+    let providerResponses = 0;
     const noteRequest = (status) => {
+        providerResponses++;
         try {
             // The generation's own count, for the AI debug console.
             attachRequestOutcome(record, status);
@@ -3084,6 +3086,7 @@ export async function callAI(systemPrompt, history, opts = {}) {
     // The output limit the attempt in hand was given (entryOutputLimit): the
     // last attempt is the one that answered.
     let attemptLimit = { tokens: 0, source: "" };
+    let answeredProvider = "", answeredModel = "";
     // The reply handed back came off a stream that ended without saying it had
     // (keepProseClosedEarly). Set by the request whose reply is returned: each
     // request starts it afresh.
@@ -3155,6 +3158,8 @@ export async function callAI(systemPrompt, history, opts = {}) {
                 { kind: "tooBig", reason: "no entry in the Fallback list can fit this request" },
             ),
             attempt: (entry, { canFallBack, onChunk }) => {
+                answeredProvider = entry.provider;
+                answeredModel = entry.model;
                 if (record) record.provider = entry.provider;
                 // The output limit is the entry's as much as the call's: its
                 // custom parameters can name one, and KoboldCpp is given one
@@ -3284,7 +3289,16 @@ export async function callAI(systemPrompt, history, opts = {}) {
         finishAiRecord(record, { ok: false, error: cancelled ? "cancelled" : String(error?.message || error) });
         throw error;
     } finally {
-        requestScope.finish();
+        try {
+            if (metricsSink && typeof metricsSink === "object") Object.assign(metricsSink, {
+                ...(usage || {}), provider: answeredProvider, model: answeredModel,
+                estimatedRequestTokens: requestTokens, outputLimitTokens: attemptLimit.tokens || undefined,
+                outputLimitSource: attemptLimit.source, firstByteMs: timer.firstByteMs ?? undefined,
+                providerResponses, stoppedAtOutputLimit: answerCutAtLimit, streamEndedUnmarked: endedUnmarked,
+            });
+        } catch { /* Optional diagnostics must never change the answer. */ } finally {
+            requestScope.finish();
+        }
     }
 }
 

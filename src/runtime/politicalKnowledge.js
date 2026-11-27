@@ -208,6 +208,8 @@ const publicGovernment = (government) => {
     // The legislature and the next election (the Politics tab's, the Political World's now).
     ...(clean(government.legislature) ? { legislature: clean(government.legislature) } : {}),
     ...(Number(government.legislatureSeats) > 0 ? { legislatureSeats: Math.round(Number(government.legislatureSeats)) } : {}),
+    ...(Number.isSafeInteger(government.legislatureVacancies) ? { legislatureVacancies: government.legislatureVacancies } : {}),
+    ...(Number.isSafeInteger(government.legislatureIndependentSeats) ? { legislatureIndependentSeats: government.legislatureIndependentSeats } : {}),
     ...(electionScheduleLabel(government.nextElection) ? { nextElection: electionScheduleLabel(government.nextElection) } : {}),
     ...(rulingPartyIds.length ? { rulingPartyIds } : {}),
     ...(coalitionPartyIds.length ? { coalitionPartyIds } : {}),

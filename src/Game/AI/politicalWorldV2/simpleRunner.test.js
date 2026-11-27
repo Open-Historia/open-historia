@@ -543,3 +543,16 @@ test("institution membership reads a text-mode answer", async () => {
   assert.deepEqual(result.membership.resolvedInstitutionIds, ["pact"]);
   assert.ok(result.stagedWorld.institutions.byId.pact.members.some((member) => member.polity === "B"));
 });
+
+test("provider diagnostics survive the actual runner checkpoint without extra calls",async()=>{
+  const result=await runSimplePoliticalWorldV2({checkpoint:withUncoveredInstitution(),inputs,maxModelCalls:1,callModel:async(_system,_history,opts)=>{
+    Object.assign(opts.__metricsSink,{provider:"test",model:"model-a",promptTokens:1234,outputTokens:456,stoppedAtOutputLimit:false});
+    return membersAnswer([{polityKey:"A",status:"member",role:"member",joinedDate:""}]);
+  }});
+  assert.equal(result.modelCalls,1);
+  assert.equal(result.modelCallMetrics.length,1);
+  assert.equal(result.modelCallMetrics[0].promptTokens,1234);
+  assert.equal(result.modelCallMetrics[0].outputTokens,456);
+  assert.equal(result.modelCallMetrics[0].totalTokens,undefined);
+  assert.equal(result.modelCallMetrics[0].stoppedAtOutputLimit,false);
+});

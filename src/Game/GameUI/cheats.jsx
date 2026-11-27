@@ -1256,6 +1256,8 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                                 {politicsPairedField("Coalition / cabinet name", "coalitionName")}
                                 {politicsPairedField("Legislature", "legislature")}
                                 {politicsPairedField("Legislature seats", "legislatureSeats", { type: "number", min: "0", max: "100000", step: "1" })}
+                                {politicsPairedField("Vacant seats", "legislatureVacancies", { type: "number", min: "0", max: "100000", step: "1" })}
+                                {politicsPairedField("Independent seats not represented by parties", "legislatureIndependentSeats", { type: "number", min: "0", max: "100000", step: "1" })}
                                 {politicsPairedField("Next election", "nextElection")}
                                 {politicsPairedField("Political system type", "politicalSystemType" )}
                                 <div style={{ minWidth: 0 }}>

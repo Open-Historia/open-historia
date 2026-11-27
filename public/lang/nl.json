@@ -19463,5 +19463,12 @@
   "The reviewed scenario could not be reloaded. Reopen the Scenario Designer before editing it again.": "The reviewed scenario could not be reloaded. Reopen the Scenario Designer before editing it again.",
   "oh-ad-card oh-designer-community-card": "oh-ad-card oh-designer-community-card",
   "Save your draft changes before suggesting them to the author.": "Save your draft changes before suggesting them to the author.",
-  "Recorded": "Geregistreerd"
+  "Recorded": "Geregistreerd",
+  "Vacant seats": "Vacante zetels",
+  "Independent seats not represented by parties": "Zetels van onafhankelijke leden die niet bij partijen zijn geteld",
+  "unaccounted ?": "niet verantwoord ?",
+  "Vacant seats: {{count}}": "Vacante zetels: {{count}}",
+  "Independent seats: {{count}}": "Onafhankelijke zetels: {{count}}",
+  "Recorded allocations total {{recordedSeats}} seats, exceeding the legislature's {{totalSeats}} seats.": "De geregistreerde toewijzingen tellen op tot {{recordedSeats}} zetels en overschrijden de {{totalSeats}} zetels van het parlement.",
+  "{{unlistedSeats}} unaccounted ? {{rowsCount}} political entities": "{{unlistedSeats}} niet verantwoord ? {{rowsCount}} politieke entiteiten"
 }
