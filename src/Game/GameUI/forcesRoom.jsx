@@ -26,8 +26,11 @@
 //                  orders that stand, by the very run a time skip makes
 //   lines, fleets, air strikes   as the room always listed them
 //
-// And beside the rail, a formation drawn with the Formation key, waiting to be
-// ordered (forcesFormation.jsx): who stands in it, how many, and how far they go.
+// And beside the rail, the formations drawn with the Formation key, waiting to
+// be ordered (forcesFormation.jsx): one or several, how many stand in each, and
+// how far they go. Who goes to which is chosen for all of them together
+// (runtime/forces/formationShape.js planFormations), and one Confirm orders
+// them all, one order for each.
 // An arrow dragged with the Advance key is ordered as it is let go: each
 // formation picked out along its own arrow (runtime/forces/advance.js).
 // And while the Call up key is in hand, its plate (forcesPlates.jsx): how many
@@ -48,7 +51,7 @@ import { airReachOf, airUnitsOf, strikableStructures } from "../../runtime/front
 import { MEN_PER_FORMATION } from "../../runtime/forces/constants.js";
 import { kmBetween } from "../../runtime/forces/globe.js";
 import { advanceFor, advanceOrder, advanceReach, compassOf, roughKm } from "../../runtime/forces/advance.js";
-import { formationOrder, formationReach, formationWay, planFormation } from "../../runtime/forces/formationShape.js";
+import { formationOrder, formationReach, formationWay, planFormations } from "../../runtime/forces/formationShape.js";
 import { armySizeOf, stationsOf } from "../../runtime/forces/muster.js";
 import { reserveLeft } from "../../runtime/forces/ops.js";
 import { incursionsOf, incursionsWhere, nameKey, pressingModes, relationsOf } from "../../runtime/forces/parties.js";
@@ -158,6 +161,15 @@ const OrderWords = ({ order, names }) => {
   return spot ? <>Hold at {there}</> : <>Hold</>;
 };
 
+// Incursions gathered by whose they are (`found`, by name), each country once with every region named of it.
+const gatherIncursions = (found, entries) => {
+  for (const entry of entries) {
+    const known = found.get(nameKey(entry.name)) ?? found.set(nameKey(entry.name), { name: entry.name, regions: [] }).get(nameKey(entry.name));
+    for (const region of entry.regions) if (!known.regions.includes(region)) known.regions.push(region);
+  }
+  return found;
+};
+
 // The incursions the player's formations would make, by the engine's one rule (runtime/forces/parties.js): those an
 // order sends them on, in the modes they will be in under it (runtime/forces/state.js modeForOrder), or those a mode
 // they are put in makes where they stand and where the orders they are under send them. `conquering`: whether any of
@@ -168,12 +180,7 @@ const incursionsFor = ({ order = null, mode = "", formations, orders, reading })
   const modes = formations.map((formation) => (order ? modeForOrder(order.kind, modeOf(formation)) : mode));
   if (!pressingModes(modes)) return { incursions: [], conquering: false };
   const found = new Map();
-  const add = (entries) => {
-    for (const entry of entries) {
-      const known = found.get(nameKey(entry.name)) ?? found.set(nameKey(entry.name), { name: entry.name, regions: [] }).get(nameKey(entry.name));
-      for (const region of entry.regions) if (!known.regions.includes(region)) known.regions.push(region);
-    }
-  };
+  const add = (entries) => gatherIncursions(found, entries);
   if (order) add(incursionsOf(order, { ...reading, modes }));
   else {
     // (A mode given to formations under an order: what that order sends them against, in that mode.)
@@ -381,10 +388,22 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
   const [talking, setTalking] = useState("");
   // An order that would send troops onto ground they have no leave to be on, waiting for the player's word.
   const [asking, setAsking] = useState(null);
-  // A formation drawn with the Formation key and waiting to be ordered (runtime/forces/formationShape.js
-  // formationWay), and how many are asked to stand in it (null: as many as fill it, or all those picked out).
-  const [formationShape, setFormationShape] = useState(null);
-  const [formationCount, setFormationCount] = useState(null);
+  // The formations drawn with the Formation key and waiting to be ordered, in the order they were drawn: each
+  // { number, shape, count }, its number its name's ("Line 2"), its shape runtime/forces/formationShape.js
+  // formationWay's, and how many are asked to stand in it (null: as many as fill it, or its share of those picked
+  // out). And the number of the one being drawn again, or 0.
+  const [drawnFormations, setDrawnFormations] = useState(NO_ROWS);
+  const [redrawing, setRedrawing] = useState(0);
+  const redrawingRef = useRef(0);
+  const drawnRef = useRef(drawnFormations);
+  useEffect(() => {
+    redrawingRef.current = redrawing;
+    drawnRef.current = drawnFormations;
+  }, [redrawing, drawnFormations]);
+  const dropFormations = useCallback(() => {
+    setDrawnFormations(NO_ROWS);
+    setRedrawing(0);
+  }, []);
   const act = useCallback(async (op) => {
     setBusy(true);
     setNotice("");
@@ -418,9 +437,9 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
       setAsking(null);
       setPlate("");
       setTalking("");
-      setFormationShape(null);
+      dropFormations();
     }
-  }, [open]);
+  }, [open, dropFormations]);
 
   // An order for the formations picked out. Where they would go conquering or attacking against a country the
   // player is at peace with (an incursion, by the engine's one rule: runtime/forces/parties.js), sent onto its ground
@@ -444,40 +463,71 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
   const liveOrders = useMemo(() => new Map((forces?.orders ?? NO_ROWS).filter((order) => order.owner === player && (order.state === "standing" || order.state === "under-way")).map((order) => [order.id, order])), [forces, player]);
   // (An order that names its own formations, as a formation drawn does, is for those. `warned`: the player was told
   // of the incursion and said go, which sends them onto that ground.)
-  const giveOrder = useCallback(async (order, { asked = false, warned = false } = {}) => {
-    const units = Array.isArray(order.units) ? order.units : pickedRef.current;
-    if (units.length === 0) return;
-    // (Every place the order names: the one place and each place on the way there, or each end of a line to form up
-    // along, and each formation's own place in a formation drawn.)
-    const places = Array.isArray(order.to) ? [...(order.via ?? []), order.to] : Array.isArray(order.path) ? [...order.path, ...Object.values(order.slots ?? {})] : Object.values(order.slots ?? {});
+  //
+  // Several orders given at once (the formations drawn, one order each) are asked about once, together: every
+  // country's ground or troops any of them goes against in the one question, and every country whose ground any of
+  // them goes onto without leave in the other. On the player's word they are given one after another; where one is
+  // refused, those after it are not given, and the formations drawn for them stay waiting.
+  const giveOrders = useCallback(async (orders, { asked = false, warned = false } = {}) => {
+    const given = orders.map((order) => ({ order, units: Array.isArray(order.units) ? order.units : pickedRef.current })).filter((entry) => entry.units.length > 0);
+    if (given.length === 0) return;
     if (!asked && !warned && ground && player) {
-      const { incursions, conquering } = incursionsFor({ order, formations: units.map((id) => mineById.get(id)).filter(Boolean), orders: liveOrders, reading: readingOf() });
+      const found = new Map();
+      let conquering = false;
+      for (const { order, units } of given) {
+        const said = incursionsFor({ order, formations: units.map((id) => mineById.get(id)).filter(Boolean), orders: liveOrders, reading: readingOf() });
+        gatherIncursions(found, said.incursions);
+        if (said.conquering) conquering = true;
+      }
+      const incursions = [...found.values()];
       if (incursions.length > 0) {
         // Whose ground or troops it goes against, and who is bound to defend them should war come of it (runtime/alliances.js).
-        setAsking({ order, conquering, incursions: incursions.map((entry) => ({ ...entry, allies: alliesCalledFor(world, [player], [entry.name]).map((ally) => ally.ally) })) });
+        setAsking({ orders, conquering, incursions: incursions.map((entry) => ({ ...entry, allies: alliesCalledFor(world, [player], [entry.name]).map((ally) => ally.ally) })) });
         return;
       }
     }
-    if (!asked && !warned && places.length > 0 && ground && player) {
+    if (!asked && !warned && ground && player) {
       const relations = relationsOf({ wars: world?.wars, access: view?.access, kinOf: view?.kinOf });
-      for (const place of places) {
-        const region = ground.atlas.regionAt(place[0], place[1]);
-        if (region < 0) continue;
-        const holder = ground.ground.holderAt(place[0], place[1], region);
-        const land = ground.holders.land(region);
-        if (!relations.mayEnter(player, holder) && !relations.mayEnter(player, land)) {
-          setAsking({ order, holder: holder || land });
-          return;
+      const barred = new Map();
+      for (const { order } of given) {
+        // (Every place the order names: the one place and each place on the way there, or each end of a line to form
+        // up along, and each formation's own place in a formation drawn.)
+        const places = Array.isArray(order.to) ? [...(order.via ?? []), order.to] : Array.isArray(order.path) ? [...order.path, ...Object.values(order.slots ?? {})] : Object.values(order.slots ?? {});
+        for (const place of places) {
+          const region = ground.atlas.regionAt(place[0], place[1]);
+          if (region < 0) continue;
+          const holder = ground.ground.holderAt(place[0], place[1], region);
+          const land = ground.holders.land(region);
+          if (!relations.mayEnter(player, holder) && !relations.mayEnter(player, land)) {
+            const whose = holder || land;
+            if (!barred.has(nameKey(whose))) barred.set(nameKey(whose), whose);
+          }
         }
+      }
+      if (barred.size > 0) {
+        setAsking({ orders, holders: [...barred.values()] });
+        return;
       }
     }
     setAsking(null);
-    if (await act({ op: "order", ...order, units, ...(asked ? { trespass: true } : {}) })) {
-      setWarRoom({ picked: [] });
-      // (A formation ordered is no longer waiting.)
-      if (order.slots) setFormationShape(null);
+    const sent = [];
+    for (const { order, units } of given) {
+      if (!(await act({ op: "order", ...order, units, ...(asked ? { trespass: true } : {}) }))) break;
+      sent.push(order);
+    }
+    if (sent.length === 0) return;
+    setWarRoom({ picked: [] });
+    // (The formations drawn that were ordered are no longer waiting; once none is, the Formation key is put down.)
+    const shapes = new Set(sent.filter((order) => order.slots).map((order) => order.path));
+    if (shapes.size === 0) return;
+    const left = drawnRef.current.filter((entry) => !shapes.has(entry.shape.way));
+    setDrawnFormations(left.length > 0 ? left : NO_ROWS);
+    if (left.length === 0) {
+      setRedrawing(0);
+      if (getWarRoom().tool === "formation") takeTool("pan");
     }
   }, [act, ground, player, world, view, mineById, liveOrders, readingOf]);
+  const giveOrder = useCallback((order, options) => giveOrders([order], options), [giveOrders]);
   const giveOrderRef = useRef(giveOrder);
   useEffect(() => {
     giveOrderRef.current = giveOrder;
@@ -562,14 +612,21 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
         if (!region) setNotice("There is no land there.");
         else await giveOrderRef.current({ kind: "take", regions: [region] });
       } else if (named === "formation") {
-        // A formation: it waits beside the rail for how many are to stand in it (forcesFormation.jsx).
+        // A formation: it waits beside the rail with any drawn before it, for how many are to stand in each
+        // (forcesFormation.jsx). One being drawn again takes its place, as many as fill it.
         const drawn = formationWay(way, { closed: extra?.closed === true, measure: atlasRef.current?.measure });
         if (!drawn) {
           setNotice("That shape is too small to stand in.");
           return;
         }
-        setFormationShape(drawn);
-        setFormationCount(null);
+        const again = redrawingRef.current;
+        setDrawnFormations((now) => {
+          const at = again ? now.findIndex((entry) => entry.number === again) : -1;
+          if (at >= 0) return now.map((entry, index) => (index === at ? { number: entry.number, shape: drawn, count: null } : entry));
+          const number = now.reduce((top, entry) => Math.max(top, entry.number), 0) + 1;
+          return [...now, { number, shape: drawn, count: null }];
+        });
+        setRedrawing(0);
         setPlate("");
         setWarRoom({ fleets: false, aircraft: false });
       } else if (named === "fortify") {
@@ -606,7 +663,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
   };
   // Go, after the war room said what troops would do to a country at peace: the order given, or the mode put.
   const goOn = () => {
-    if (asking?.order) giveOrder(asking.order, { warned: true });
+    if (asking?.orders) giveOrders(asking.orders, { warned: true });
     else if (asking?.mode) {
       setAsking(null);
       act({ op: "mode", units: asking.units, mode: asking.mode });
@@ -623,13 +680,13 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
   const pickFleet = useCallback((id) => {
     setWarRoom({ fleet: id, fleets: true, aircraft: false });
     setPlate("");
-    setFormationShape(null);
+    dropFormations();
     if (isMobile) setFolded(true);
   }, [isMobile]);
   const pickWing = useCallback((id) => {
     setWarRoom({ wing: id, aircraft: true, fleets: false });
     setPlate("");
-    setFormationShape(null);
+    dropFormations();
     if (isMobile) setFolded(true);
   }, [isMobile]);
   const setStrikeRadius = (radius) => setWarRoom({ strikeRadius: strikeRadiusOf(radius) });
@@ -645,7 +702,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
   const showPlate = (name) => {
     setPlate((now) => (now === name ? "" : name));
     setWarRoom({ fleets: false, aircraft: false, ...(getWarRoom().tool !== "select" ? { tool: "pan" } : {}) });
-    setFormationShape(null);
+    dropFormations();
   };
   // A tool taken up. Call up is a plate and a tool at once (its plate stands while it is in hand): it puts away the
   // other plates and anything waiting, and begins with no town named.
@@ -653,24 +710,46 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
     setAsking(null);
     if (name === "callup" && getWarRoom().tool !== "callup") {
       setPlate("");
-      setFormationShape(null);
+      dropFormations();
       setWarRoom({ fleets: false, aircraft: false, callup: null });
     }
     takeTool(name);
   };
 
-  // A formation drawn, worked out: who stands in it and where, as the map shows it until it is ordered or let go.
-  const formationPlan = useMemo(
-    () => (formationShape ? planFormation({ shape: formationShape, forces, player, picked: pickedOwn, count: formationCount, era, measure: view?.atlas?.measure }) : null),
-    [formationShape, forces, player, pickedOwn, formationCount, era, view],
+  // The formations drawn, worked out together: who stands in each and where, as the map shows them until they are
+  // ordered or let go. Any of them added, taken away, drawn again or given another count, who goes where in all of
+  // them is chosen again (runtime/forces/formationShape.js planFormations).
+  const formationPlans = useMemo(
+    () => (drawnFormations.length > 0 ? planFormations({ shapes: drawnFormations.map(({ shape, count }) => ({ shape, count })), forces, player, picked: pickedOwn, era, measure: view?.atlas?.measure }) : null),
+    [drawnFormations, forces, player, pickedOwn, era, view],
   );
   useEffect(() => {
-    setWarRoom({ formation: open && formationShape && formationPlan ? { way: formationShape.way, closed: formationShape.closed, places: formationPlan.places } : null });
-  }, [open, formationShape, formationPlan]);
-  const formationFar = useMemo(() => (formationPlan ? formationReach(formationPlan, view?.atlas?.measure).far : 0), [formationPlan, view]);
-  const orderFormation = async () => {
-    const order = formationOrder(formationShape, formationPlan);
-    if (order) await giveOrder(order);
+    setWarRoom({ formations: open && formationPlans ? drawnFormations.map((entry, at) => ({ number: entry.number, way: entry.shape.way, closed: entry.shape.closed, places: formationPlans.plans[at].places, again: entry.number === redrawing })) : [] });
+  }, [open, drawnFormations, formationPlans, redrawing]);
+  const formationFar = useMemo(() => (formationPlans ? Math.max(0, ...formationPlans.plans.map((plan) => formationReach(plan, view?.atlas?.measure).far)) : 0), [formationPlans, view]);
+  const formationCount = (number, count) => setDrawnFormations((now) => now.map((entry) => (entry.number === number ? { ...entry, count } : entry)));
+  const removeFormation = (number) => {
+    const left = drawnFormations.filter((entry) => entry.number !== number);
+    if (redrawing === number) setRedrawing(0);
+    if (left.length > 0) setDrawnFormations(left);
+    else {
+      dropFormations();
+      if (getWarRoom().tool === "formation") takeTool("pan");
+    }
+  };
+  // Drawn again (number) or another drawn (0): the Formation key taken up, if it is not in hand.
+  const drawFormation = (number) => {
+    setRedrawing((now) => (now === number ? 0 : number));
+    if (getWarRoom().tool !== "formation") takeTool("formation");
+  };
+  const cancelFormations = () => {
+    dropFormations();
+    if (getWarRoom().tool === "formation") takeTool("pan");
+  };
+  // Confirmed: one order for each formation drawn that has anybody in it, given together.
+  const orderFormations = async () => {
+    const orders = drawnFormations.map((entry, at) => formationOrder(entry.shape, formationPlans?.plans[at])).filter(Boolean);
+    if (orders.length > 0) await giveOrders(orders);
   };
   // The army the formations picked out are all of, where they are of one.
   const pickedArmy = useMemo(() => {
@@ -803,13 +882,13 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
         onPlate={showPlate}
         canFortify={canFortify}
         drafted={Boolean(draft)}
-        formed={Boolean(formationShape)}
+        formed={drawnFormations.length > 0}
         navies={navies}
         fleets={fleets.length}
         fleetsOut={fleetsOut}
         onFleets={() => {
           setPlate("");
-          setFormationShape(null);
+          dropFormations();
           setWarRoom({ fleets: !getWarRoom().fleets, aircraft: false, ...(getWarRoom().tool === "callup" ? { tool: "pan" } : {}) });
         }}
         station={station}
@@ -818,7 +897,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
         aircraftOut={aircraftOut}
         onAircraft={() => {
           setPlate("");
-          setFormationShape(null);
+          dropFormations();
           setWarRoom({ aircraft: !getWarRoom().aircraft, fleets: false, ...(getWarRoom().tool === "callup" ? { tool: "pan" } : {}) });
         }}
         supply={supplyOn}
@@ -859,9 +938,11 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
             padding: "0.55rem 0.7rem", position: "fixed", top: isMobile ? `calc(${railTop} + 6.4rem)` : `calc(${railTop} + 2.9rem)`, zIndex: isMobile ? 10031 : 9998,
           }}
         >
-          <div><Name>{asking.holder}</Name> has not let your troops onto its ground. Send them in without leave?</div>
+          {asking.holders.length === 1
+            ? <div><Name>{asking.holders[0]}</Name> has not let your troops onto its ground. Send them in without leave?</div>
+            : <div><Name>{asking.holders.join(", ")}</Name> have not let your troops onto their ground. Send them in without leave?</div>}
           <div style={{ display: "flex", gap: "0.3rem", marginTop: "0.45rem" }}>
-            <button type="button" className="oh-tap" disabled={locked} onClick={() => giveOrder(asking.order, { asked: true })} style={smallKey(true, locked)}>Send them in</button>
+            <button type="button" className="oh-tap" disabled={locked} onClick={() => giveOrders(asking.orders, { asked: true })} style={smallKey(true, locked)}>Send them in</button>
             <button type="button" className="oh-tap" onClick={() => setAsking(null)} style={smallKey(false, false)}>Cancel</button>
           </div>
         </div>
@@ -883,18 +964,21 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
           onCancel={() => setWarRoom({ draft: null })}
         />
       )}
-      {railShown && !draft && formationShape && formationPlan && (
+      {railShown && !draft && drawnFormations.length > 0 && formationPlans && (
         <FormationPlate
           isMobile={isMobile}
-          shape={formationShape}
-          plan={formationPlan}
+          drawn={drawnFormations.map((entry, at) => ({ number: entry.number, shape: entry.shape, plan: formationPlans.plans[at] }))}
+          pool={formationPlans.pool}
           picked={pickedOwn.length}
           far={formationFar}
+          drawing={tool === "formation"}
+          redrawing={redrawing}
           locked={locked}
-          onCount={setFormationCount}
-          onConfirm={orderFormation}
-          onRedraw={() => takeTool("formation")}
-          onCancel={() => setFormationShape(null)}
+          onCount={formationCount}
+          onRemove={removeFormation}
+          onDraw={drawFormation}
+          onConfirm={orderFormations}
+          onCancel={cancelFormations}
         />
       )}
       {railShown && !draft && tool === "callup" && (

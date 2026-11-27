@@ -23,7 +23,8 @@
 //     way is drawn with Move. Ended where it began, it is a ring. Once it is
 //     drawn it waits on the map, with where each formation would stand in it
 //     and the way each would go there, until it is ordered or let go (the
-//     room's `formation`: GameUI/forcesFormation.jsx);
+//     room's `formations`: GameUI/forcesFormation.jsx). The tool stays in
+//     hand, and another drawn waits beside it, as many as are drawn;
 //   - with Call up, a click names the town of the player's that the formations
 //     called up are to form up nearest (the room's `callup`, ringed on the
 //     map). The tool stays in hand while the call-up's plate is out.
@@ -93,12 +94,12 @@ const ForcesTools = () => {
   // The arrow being dragged with Advance: { from, to }, each a place [lng, lat].
   const [arrow, setArrow] = useState(null);
   const sheetRef = useRef(null);
-  // A formation drawn and waiting to be ordered, as the room has worked it out.
-  const waiting = useWarRoom((state) => (state.open && state.forces ? state.formation : null));
+  // The formations drawn and waiting to be ordered, as the room has worked them out.
+  const waiting = useWarRoom((state) => (state.open && state.forces ? state.formations : NONE));
   // The town a call-up is to form up nearest, while Call up is in hand.
   const callup = useWarRoom((state) => (state.open && state.forces && state.tool === "callup" ? state.callup : null));
   // Where places are on the screen as the map is now: drawn again as the map moves while anything is drawn on it.
-  const following = Boolean(shape) || Boolean(waiting) || Boolean(box) || Boolean(callup) || Boolean(arrow);
+  const following = Boolean(shape) || waiting.length > 0 || Boolean(box) || Boolean(callup) || Boolean(arrow);
   const screen = useMapScreen(map, following);
 
   const mine = open && (tool === "select" || FORCES_TOOLS.includes(tool));
@@ -165,7 +166,7 @@ const ForcesTools = () => {
       if (points.length < 2 || length < WAY_LEAST_PX) return;
       const last = shown[shown.length - 1];
       const round = closed ?? (points.length >= 4 && near(points[0], last, CORNER_PX));
-      takeTool("pan");
+      // (The tool stays in hand: the next shape drawn waits beside this one.)
       reportWarRoomWay("formation", points.map(([lng, lat]) => [homeLng(lng), lat]), { closed: round });
     };
     const onShapeKey = (event) => {
@@ -382,25 +383,40 @@ const ForcesTools = () => {
     const length = Math.hypot(tx - x, ty - y);
     return length > 0 ? [x, y, x + ((tx - x) / length) * 11, y + ((ty - y) / length) * 11] : null;
   };
-  const preview = waiting && Array.isArray(waiting.way) && waiting.way.length >= 2 && (
+  const shapes = waiting.filter((entry) => Array.isArray(entry?.way) && entry.way.length >= 2);
+  const preview = shapes.length > 0 && (
     <svg data-oh-no-motion="" data-oh-forces-formation="" width="100%" height="100%" style={{ display: "block", inset: 0, pointerEvents: "none", position: "absolute", zIndex: 3 }} aria-hidden="true">
-      {/* The way each formation would go to its place. */}
-      {(waiting.places ?? NONE).map((place) => {
+      {/* The way each formation would go to its place, in every shape. */}
+      {shapes.map((entry) => (entry.places ?? NONE).map((place) => {
         const [x1, y1] = shownAt(place.from);
         const [x2, y2] = shownAt(place.at);
-        return <line key={`way-${place.unit}`} x1={x1} y1={y1} x2={x2} y2={y2} stroke={ACCENT} strokeOpacity="0.7" strokeWidth="1.4" strokeDasharray="4 4" />;
-      })}
-      {/* The shape drawn. */}
-      <polyline points={pointsOf(waiting.way)} fill="none" stroke="rgba(5, 8, 13, 0.85)" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" />
-      <polyline points={pointsOf(waiting.way)} fill="none" stroke={ACCENT} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
-      {/* Each place in it, and the way it faces. */}
-      {(waiting.places ?? NONE).map((place) => {
-        const [x, y] = shownAt(place.at);
-        const tick = tickOf(place.at, place.facing);
+        return <line key={`way-${entry.number}-${place.unit}`} x1={x1} y1={y1} x2={x2} y2={y2} stroke={ACCENT} strokeOpacity="0.7" strokeWidth="1.4" strokeDasharray="4 4" />;
+      }))}
+      {shapes.map((entry) => {
+        // Where it begins, its number, as the plate names it ("Line 2"); one being drawn again is faint.
+        const [bx, by] = shownAt(entry.way[0]);
         return (
-          <g key={`at-${place.unit}`}>
-            {tick && <line x1={tick[0]} y1={tick[1]} x2={tick[2]} y2={tick[3]} stroke={ACCENT} strokeWidth="2.2" strokeLinecap="round" />}
-            <circle cx={x} cy={y} r="4.5" fill="rgba(5, 8, 13, 0.85)" stroke={ACCENT} strokeWidth="2" />
+          <g key={`shape-${entry.number}`} data-oh-forces-formation-shape={entry.number} opacity={entry.again ? 0.4 : 1}>
+            {/* The shape drawn. */}
+            <polyline points={pointsOf(entry.way)} fill="none" stroke="rgba(5, 8, 13, 0.85)" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" />
+            <polyline points={pointsOf(entry.way)} fill="none" stroke={ACCENT} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+            {/* Each place in it, and the way it faces. */}
+            {(entry.places ?? NONE).map((place) => {
+              const [x, y] = shownAt(place.at);
+              const tick = tickOf(place.at, place.facing);
+              return (
+                <g key={`at-${place.unit}`}>
+                  {tick && <line x1={tick[0]} y1={tick[1]} x2={tick[2]} y2={tick[3]} stroke={ACCENT} strokeWidth="2.2" strokeLinecap="round" />}
+                  <circle cx={x} cy={y} r="4.5" fill="rgba(5, 8, 13, 0.85)" stroke={ACCENT} strokeWidth="2" />
+                </g>
+              );
+            })}
+            {shapes.length > 1 && (
+              <g>
+                <circle cx={bx} cy={by} r="8.5" fill={ACCENT} stroke="rgba(5, 8, 13, 0.85)" strokeWidth="2" />
+                <text x={bx} y={by} dy="0.35em" textAnchor="middle" fontFamily="sans-serif" fontSize="10.5" fontWeight="800" fill="rgba(5, 8, 13, 0.95)">{entry.number}</text>
+              </g>
+            )}
           </g>
         );
       })}

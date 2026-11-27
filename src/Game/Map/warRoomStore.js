@@ -31,9 +31,10 @@ import { useSyncExternalStore } from "react";
 //              and as long, from where it stands (runtime/forces/advance.js); while it is dragged it is `advance`
 //   take       the region they are to go through and take the whole of
 //   fallback   where they are to break off to
-//   formation  the shape the troops are to stand in, drawn: a line, by hand or corner by corner, or a ring drawn
-//              round to where it began. It names no formations: those picked out stand in it, else the nearest
-//              (runtime/forces/formationShape.js), and it waits as `formation` until it is confirmed
+//   formation  the shapes the troops are to stand in, drawn: each a line, by hand or corner by corner, or a ring drawn
+//              round to where it began, and as many as the player draws. They name no formations: those picked out
+//              stand in them, else those whose marches come shortest in all (runtime/forces/formationShape.js), and
+//              they wait as `formations` until they are confirmed
 //   callup     new formations raised from the country's men (its plate says how many): a click names the town of
 //              its own they are to form up nearest (`callup`). It names no formations and moves none
 export const FORCES_TOOLS = Object.freeze(["move", "advance", "take", "fallback", "formation", "callup"]);
@@ -70,10 +71,11 @@ const CLOSED = Object.freeze({
   // null; and the level it is to be built to (GameUI/warRoomFortify.jsx).
   draft: null,
   level: 5,
-  // A formation drawn with the Formation tool and not yet ordered (GameUI/forcesFormation.jsx), as the map shows it:
-  // { way: [[lng, lat]...], closed, places: [{ from, at, facing }] }, where each formation that would stand in it is
-  // and the place it would go to, facing that way (degrees from north). null when there is none.
-  formation: null,
+  // The formations drawn with the Formation tool and not yet ordered (GameUI/forcesFormation.jsx), as the map shows
+  // them: [{ number, way: [[lng, lat]...], closed, places: [{ unit, from, at, facing }], again }], each with where each
+  // formation that would stand in it is and the place it would go to, facing that way (degrees from north); `number`
+  // the one its name on the plate has, and `again` whether it is being drawn again.
+  formations: Object.freeze([]),
   // The arrow an advance is being dragged along with the Advance tool, from where it was begun to where the pointer
   // is: { from: [lng, lat], to: [lng, lat] }, or null. The map draws each picked formation's own arrow from it
   // (AdvanceLayers.jsx).
@@ -158,7 +160,7 @@ export const setWarRoom = (patch) => {
 
 export const openWarRoom = (battlefield, side) => setWarRoom({ open: true, forces: false, picked: [], battlefield, side, tool: "pan", selected: [], highlight: -1, replan: "", pointed: "", fit: state.fit + 1 });
 // The room opened on the forces engine: the whole map is its ground, and nothing is fitted or picked for it.
-export const openForcesRoom = () => setWarRoom({ open: true, forces: true, battlefield: "", side: -1, tool: "pan", selected: [], picked: [], highlight: -1, replan: "", pointed: "", pointedOrder: "", pointedArmy: "", formation: null, advance: null, callup: null });
+export const openForcesRoom = () => setWarRoom({ open: true, forces: true, battlefield: "", side: -1, tool: "pan", selected: [], picked: [], highlight: -1, replan: "", pointed: "", pointedOrder: "", pointedArmy: "", formations: [], advance: null, callup: null });
 export const closeWarRoom = () => {
   if (state === CLOSED) return;
   state = CLOSED;
