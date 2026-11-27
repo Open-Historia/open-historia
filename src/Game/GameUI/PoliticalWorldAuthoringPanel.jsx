@@ -6,7 +6,9 @@ import DesignerPoliticalProfile from "./DesignerPoliticalProfile.jsx";
 import {PoliticsFlag,PoliticsSections,PoliticsMeter,PoliticsFacts,useDesignerScenarioFlags,usePoliticsDomain} from "./DesignerPoliticsPrimitives.jsx";
 import { authoringCardStyle, authoringCardRow, authoringCardCopy, authoringTitleStyle, authoringDescriptionStyle, authoringMetaStyle, authoringButtonStyle, authoringInputStyle, authoringOptionStyle, authoringLabelStyle, authoringSectionStyle, authoringShellStyle, authoringHeaderStyle, authoringCloseStyle, authoringEyebrowStyle, authoringHeadingStyle, authoringSubheadingStyle } from "./scenarioAuthoringStyles.js";
 
-import { saveScenario } from "../../runtime/library.js";
+import { saveScenario, loadScenarioDetails } from "../../runtime/library.js";
+import { samePoliticalAuthoringValue } from "../../runtime/politicalAuthoringReview.js";
+import PoliticalElectionAuthoring from "./PoliticalElectionAuthoring.jsx";
 import {
   POLITICAL_REGIME_CHARACTERS,
   POLITICAL_REPRESENTATIONS,
@@ -249,7 +251,10 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange,
     setBusy(true);
     setMessage("");
     try {
-      const nextWorld = clone(world) || {};
+      const fresh = await loadScenarioDetails(scenarioId);
+      const freshWorld = fresh?.data?.world;
+      if (!freshWorld || !samePoliticalAuthoringValue(freshWorld.politicalActors?.byPolity?.[selectedKey], world.politicalActors?.byPolity?.[selectedKey])) throw new Error("This political profile changed since it was opened. Reload it before saving.");
+      const nextWorld = clone(freshWorld) || {};
       const actor = applyPoliticalEditorStateToWorld(nextWorld, selectedKey, draft);
       const nextDetails = await saveScenario(scenarioId, {
         worldPatch: { politicalActors: nextWorld.politicalActors },
@@ -425,7 +430,7 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange,
                       {renderInput("Legislature seats", "legislatureSeats", { type: "number", min: "0", max: "100000", step: "1" })}
                       {renderInput("Vacant seats", "legislatureVacancies", { type: "number", min: "0", max: "100000", step: "1" })}
                       {renderInput("Independent seats not represented by parties", "legislatureIndependentSeats", { type: "number", min: "0", max: "100000", step: "1" })}
-                      {renderInput("Next election", "nextElection")}
+                      <PoliticalElectionAuthoring {...{draft,edit}}/>
                       {renderInput("Political system type", "politicalSystemType")}
                       <div style={{ minWidth: 0 }}>
                         <label style={labelStyle}>Representation model</label>

@@ -297,7 +297,14 @@ export const runSimplePoliticalWorldV2 = async ({
       await persist();
       return current;
     }
-    if (current.quality?.canonicalReady === true) {
+    if (current.actorReviewOnly === true && !deriveNextPoliticalWorldV2Task({ checkpoint: current, inputs })) {
+      current.status = "paused";
+      current.pauseReason = "actor-review-finished";
+      current.currentTask = null;
+      await persist();
+      return current;
+    }
+    if (current.quality?.canonicalReady === true && current.actorReviewOnly !== true) {
       current.status = "complete";
       current.pauseReason = "";
       current.currentTask = null;

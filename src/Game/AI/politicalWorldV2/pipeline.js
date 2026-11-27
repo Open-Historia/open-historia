@@ -79,7 +79,7 @@ const requireMatchingGenerationSelection = (checkpoint, currentSelection) => {
   }
 };
 
-const temporalVerificationRequiredFor = (world, scenarioDate) => {
+export const temporalVerificationRequiredFor = (world, scenarioDate) => {
   const authority = resolveScenarioHistoryAuthority({ world, scenarioDate });
   if (!authority.canonInitialized || !authority.referenceAllowed) return false;
 
@@ -269,7 +269,10 @@ const runPoliticalWorldV2 = async ({
   });
   const verificationRequired = temporalVerificationRequiredFor(inputs?.world || {}, scenarioDate);
 
-  let checkpoint = await loadPoliticalWorldV2Checkpoint(id, { scenarioDate });
+  // Same-date workspaces are not identity evidence. Cross-scenario recovery
+  // remains an explicit checkpoint import, never an implicit generation resume.
+  let checkpoint = await loadPoliticalWorldV2Checkpoint(id);
+  if (checkpoint?.actorReviewOnly === true) throw new Error("Actor review cannot resume as whole-world generation.");
   if (checkpoint && !checkpointMatchesInput(checkpoint, inputFingerprint)) {
     const rebased = rebasePoliticalWorldV2ReferenceCanon(checkpoint, inputs, inputFingerprint);
     if (rebased) {
@@ -281,7 +284,10 @@ const runPoliticalWorldV2 = async ({
     requireMatchingGenerationSelection(checkpoint, generationSelection);
     inputs = withPartialApplyDepths(inputs, checkpoint);
   }
-  if (!checkpoint || !checkpointMatchesInput(checkpoint, inputFingerprint)) {
+  if (checkpoint && !checkpointMatchesInput(checkpoint, inputFingerprint)) {
+    throw new Error("Saved Political World progress belongs to earlier scenario canon. Export or explicitly discard the checkpoint before starting a new run.");
+  }
+  if (!checkpoint) {
     const bootstrapped = bootstrapPoliticalWorldV2StagedWorld({ inputs });
     checkpoint = createPoliticalWorldV2Checkpoint({
       scenarioId: id,
@@ -394,6 +400,7 @@ const assertCheckpointMatchesScenario = ({ checkpoint, freshWorld, freshRoundZer
 };
 
 const assertCheckpointForScenario = (checkpoint, scenarioId, scenarioDate) => {
+  if (checkpoint?.actorReviewOnly === true) throw new Error("Actor review cannot be applied as a whole Political World.");
   if (!checkpoint || checkpoint.kind !== "political-world-checkpoint-v2") throw new Error("Political World v2 checkpoint is required.");
   if (clean(checkpoint.scenarioId) !== clean(scenarioId)) throw new Error("Political World v2 checkpoint belongs to a different scenario.");
   if (clean(checkpoint.scenarioDate) !== clean(scenarioDate)) throw new Error("Political World v2 scenario date changed; regenerate or resume against the new canon.");

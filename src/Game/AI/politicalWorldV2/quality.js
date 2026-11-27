@@ -78,6 +78,7 @@ export const evaluatePoliticalWorldV2Quality = ({
     const coverage = assessPoliticalLegislativeCoverage(actor);
     return ["unaccounted", "overallocated"].includes(coverage.status) ? [{ polityKey, ...coverage }] : [];
   });
+  if (checkpoint?.actorReviewOnly === true) blockingErrors.push("Actor review is not a complete Political World.");
   const canonicalReady = dedupedUnresolved.length === 0 && blockingErrors.length === 0;
   return {
     structuralReady: clean(checkpoint?.status) !== "blocked",

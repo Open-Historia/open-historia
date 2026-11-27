@@ -28,7 +28,7 @@ test("Scenario Political World authoring exposes full legislature and party deta
   const source = read("./PoliticalWorldAuthoringPanel.jsx");
   assert.match(source, /renderInput\("Legislature", "legislature"\)/);
   assert.match(source, /renderInput\("Legislature seats", "legislatureSeats"/);
-  assert.match(source, /renderInput\("Next election", "nextElection"\)/);
+  assert.match(source, /<PoliticalElectionAuthoring/);
   assert.match(source, /Native name/);
   assert.match(source, /Native abbreviation/);
   assert.match(source, /\["Ideology", "ideology"\]/);

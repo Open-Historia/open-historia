@@ -263,3 +263,19 @@ test("uniform-depth checkpoint remembers the requested depth and refuses silent 
   const resumed = await generateOrResumePoliticalWorldV2(options);
   assert.deepEqual(resumed.generationSelection, { mode: "uniform", uniformDepth: "full" });
 });
+
+test("author edits cannot silently replace an existing paid checkpoint; same-date new copies remain independent",async()=>{
+  clearPoliticalWorldV2CheckpointMemoryForTests();
+  const options=runOptions("pw-g6-source",async()=>{throw new Error("provider unavailable");});
+  const checkpoint=await generateOrResumePoliticalWorldV2(options);
+  let calls=0;
+  const changed=structuredClone(options.inputs);
+  changed.world.politicalActors={byPolity:{Avalon:{polityKey:"Avalon",government:{form:"Authored change"}}}};
+  await assert.rejects(generateOrResumePoliticalWorldV2({...options,inputs:changed,callModel:async()=>{calls++;throw new Error("unexpected");}}),/earlier scenario canon/);
+  assert.equal(calls,0);
+  const {loadPoliticalWorldV2Checkpoint}=await import("./storage.js");
+  assert.deepEqual((await loadPoliticalWorldV2Checkpoint("pw-g6-source")).stagedWorld,checkpoint.stagedWorld);
+  const independent=await generateOrResumePoliticalWorldV2({...options,scenarioId:"pw-g6-copy",callModel:async()=>{throw new Error("provider unavailable");}});
+  assert.equal(independent.modelCalls,1);
+  assert.equal((await loadPoliticalWorldV2Checkpoint("pw-g6-source")).modelCalls,checkpoint.modelCalls);
+});

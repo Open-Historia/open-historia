@@ -6,6 +6,7 @@ import { POLITICAL_TRAIT_REGISTRY } from "../../runtime/politicalTraitRegistry.j
 import { PARTY_ROLE_LABELS } from "../../runtime/politics.js";
 import { DossierField, InlineValue, ListEntries, PartyColour, PercentControl, known, show } from "./DesignerPoliticalControls.jsx";
 import DesignerPoliticalPerceptions from "./DesignerPoliticalPerceptions.jsx";
+import PoliticalElectionAuthoring from "./PoliticalElectionAuthoring.jsx";
 import { politicalSeatDiagram } from "./designerPoliticalSeatDiagram.js";
 import "./designerPoliticalProfile.css";
 
@@ -16,7 +17,7 @@ const colour = p => /^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(p.color ?? "") ? p.colo
 const pct = v => known(v) && Number.isFinite(Number(v)) && Number(v)>=0 && Number(v)<=100 ? Number(v) : null;
 const leadership = [["Head of state","headOfState"],["Head of government","headOfGovernment"],["Operative political leader","politicalLeader"]];
 const system = [["Government form","governmentForm","prose"],["Government ideology","governmentIdeology","prose"],["Political system type","politicalSystemType","suggest"],["Public system label","politicalSystemLabel","prose"],["Government status","governmentStatus"]];
-const legislative = [["Legislature","legislature"],["Legislature seats","legislatureSeats","integer"],["Next election","nextElection","date"],["Coalition / cabinet name","coalitionName"],["Vacant seats","legislatureVacancies","integer"],["Independent seats not represented by parties","legislatureIndependentSeats","integer"]];
+const legislative = [["Legislature","legislature"],["Legislature seats","legislatureSeats","integer"],["Coalition / cabinet name","coalitionName"],["Vacant seats","legislatureVacancies","integer"],["Independent seats not represented by parties","legislatureIndependentSeats","integer"]];
 const identityFields = [["Name","name"],["Short name","shortName"],["Native name","nameNative"],["Native abbreviation","shortNameNative"],["Founded","founded","date"]];
 const outlook = [["Goals","goalsText","Immediate objectives","◎"],["Fears","fearsText","Perceived threats","◇"],["Ambitions","ambitionsText","Long-term aspirations","↗"],["Domestic pressure notes","domesticPressuresText","Internal constraints","≋"]];
 const asOptions=values=>values.map(v=>[v,human(v)]);
@@ -60,7 +61,7 @@ function Government({draft,edit,composition,onSection}) {
     <EditCard title="Executive leadership">{editing=><div className="oh-pwp-leadership">{leadership.map(spec=><div key={spec[1]}><small>{spec[0]}</small><strong><InlineValue {...valueProps(spec,draft,edit,editing)}/></strong></div>)}</div>}</EditCard>
     <div className="oh-pwp-pair">
       <EditCard title="Political system">{editing=><><div className="oh-pwp-emphasis"><InlineValue {...valueProps(system[0],draft,edit,editing)}/></div><DossierFacts specs={systemSpecs} record={draft} change={edit} editing={editing}/></>}</EditCard>
-      <EditCard title="Legislative authority">{editing=><><SeatSummary {...{draft,composition,editing,edit}}/><DossierFacts specs={legislative.slice(2)} record={draft} change={edit} editing={editing}/><button type="button" onClick={()=>onSection("parties")}>Manage political parties →</button></>}</EditCard>
+      <EditCard title="Legislative authority">{editing=><><SeatSummary {...{draft,composition,editing,edit}}/><DossierFacts specs={legislative.slice(2)} record={draft} change={edit} editing={editing}/><PoliticalElectionAuthoring {...{draft,edit,editing}}/><button type="button" onClick={()=>onSection("parties")}>Manage political parties →</button></>}</EditCard>
     </div>
     <Card title="Political conditions"><div className="oh-pwp-pair"><PercentControl label="Government approval / 100" value={draft.approval} onChange={v=>edit("approval",v)}/><PercentControl label="Political stability / 100" value={draft.politicalStability} onChange={v=>edit("politicalStability",v)}/></div></Card>
     <EditCard title="Political-system notes">{editing=>editing?<InlineValue label="Political-system notes" kind="prose" value={draft.politicalSystemNotes} onChange={v=>edit("politicalSystemNotes",v)}/>:<p className="oh-pwp-prose" data-no-translate={known(draft.politicalSystemNotes)?true:undefined}>{show(draft.politicalSystemNotes)}</p>}</EditCard>

@@ -290,6 +290,7 @@ export const deriveNextPoliticalWorldV2Task = ({ checkpoint, inputs } = {}) => {
     return { id: `simple:alignment:${targets.join("|")}`, type: "governing-alignment", stage: "politics", targets, payload: {} };
   }
 
+  if (checkpoint?.actorReviewOnly !== true) {
   let institutionChainBlocked = false;
   if (checkpoint?.stages?.institutionDiscovery !== "complete") {
     if (!politicalWorldV2TargetExhausted(checkpoint, "institution-discovery", "global")) {
@@ -332,6 +333,8 @@ export const deriveNextPoliticalWorldV2Task = ({ checkpoint, inputs } = {}) => {
   if (retryablePower.length) {
     const targets = firstBatch(retryablePower, SIMPLE_V2_BATCH.powerEvidence, 6, checkpoint, "power-evidence");
     return { id: `simple:power:${targets.join("|")}`, type: "power-evidence", stage: "politics", targets, payload: {} };
+  }
+
   }
 
   if (checkpoint?.historicalVerificationRequired === true) {

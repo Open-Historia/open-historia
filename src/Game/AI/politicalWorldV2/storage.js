@@ -117,7 +117,7 @@ const findRawCandidateByDate = async (scenarioDate) => {
     const stored = await withStore(STORE, "readonly", (store) => store.getAll());
     const candidates = (Array.isArray(stored) ? stored : [])
       .map((candidate) => coerceCheckpoint(candidate))
-      .filter((candidate) => candidate && clean(candidate.scenarioDate) === date);
+      .filter((candidate) => candidate && candidate.actorReviewOnly !== true && clean(candidate.scenarioDate) === date);
     if (candidates.length === 1) return candidates[0];
   } catch {
     // Try serialized backups below.
@@ -126,7 +126,7 @@ const findRawCandidateByDate = async (scenarioDate) => {
     const records = await withStore(BACKUP_STORE, "readonly", (store) => store.getAll());
     const candidates = (Array.isArray(records) ? records : [])
       .map((record) => parseBackupRecord(record))
-      .filter((candidate) => candidate && clean(candidate.scenarioDate) === date);
+      .filter((candidate) => candidate && candidate.actorReviewOnly !== true && clean(candidate.scenarioDate) === date);
     const unique = new Map(candidates.map((candidate) => [clean(candidate.scenarioId), candidate]));
     if (unique.size === 1) return [...unique.values()][0];
   } catch {

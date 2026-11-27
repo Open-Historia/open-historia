@@ -336,3 +336,41 @@ test("explicit vacant and independent seats round-trip and count toward chamber 
   editor.parties[0].seats="74";
   assert.throws(()=>applyPoliticalEditorStateToWorld(world,"Test Empire",editor),/seat|legislature/i);
 });
+
+test("author correction preserves separate goals, custom responses and untouched provenance; changed AI shares become authored",()=>{
+  const actor=structuredClone(baseActor);
+  actor.parties[0].goals=["Private operational objective"];
+  actor.parties[0].politicalResponse={issues:{custom_axis:{position:25,sensitivity:50,strainResponse:10}}};
+  actor.parties[0].support.basis="generated-estimate";
+  actor.powerBlocs[0].influence.basis="native-fallback-estimate";
+  const stamp={source:"generated",scenarioDate:"1912-01-01"};
+  actor.generationProvenance={byPath:{parties:stamp,"parties[conservatives].support":stamp,"parties[conservatives].goals":stamp,"parties[conservatives].politicalResponse":stamp,"parties[liberals]":stamp,"powerBlocs[army].influence":stamp,"parties[deleted]":stamp}};
+  const world={politicalActors:{byPolity:{"Test Empire":actor}}};
+  const editor=politicalActorToEditorState(actor);
+  editor.parties[0].supportPercent="47";
+  editor.powerBlocs[0].influencePercent="75";
+  const saved=applyPoliticalEditorStateToWorld(world,"Test Empire",editor);
+  assert.deepEqual(saved.parties[0].goals,actor.parties[0].goals);
+  assert.deepEqual(saved.parties[0].politicalResponse,actor.parties[0].politicalResponse);
+  assert.equal(saved.parties[0].support.basis,"authored");
+  assert.equal(saved.powerBlocs[0].influence.basis,"authored");
+  assert.deepEqual(Object.keys(saved.generationProvenance.byPath).sort(),["parties[conservatives].goals","parties[conservatives].politicalResponse","parties[liberals]"].sort());
+});
+test("typed election authoring preserves legacy canon until an explicit valid correction",()=>{
+  const actor=structuredClone(baseActor);
+  actor.government.nextElection="3rd October 2026";
+  const world={politicalActors:{byPolity:{"Test Empire":actor}}};
+  const editor=politicalActorToEditorState(actor);
+  editor.nextElectionSchedule={status:"scheduled",kind:"legislative",earliestDate:"2026-10-03",latestDate:"2026-10-03"};
+  const saved=applyPoliticalEditorStateToWorld(world,"Test Empire",editor);
+  assert.deepEqual(saved.government.nextElection,editor.nextElectionSchedule);
+  const reopened=politicalActorToEditorState(saved);
+  reopened.governmentIdeology="Edited";
+  assert.deepEqual(applyPoliticalEditorStateToWorld(world,"Test Empire",reopened).government.nextElection,editor.nextElectionSchedule);
+  reopened.nextElectionSchedule={status:"scheduled",kind:"legislative",earliestDate:"2026-10-04",latestDate:"2026-10-03"};
+  const snapshot=structuredClone(world);
+  assert.throws(()=>applyPoliticalEditorStateToWorld(world,"Test Empire",reopened),/Election schedule/);
+  assert.deepEqual(world,snapshot);
+  reopened.nextElectionSchedule={status:"suspended",kind:"legislative",reason:"Parliament dissolved by emergency decree"};
+  assert.deepEqual(applyPoliticalEditorStateToWorld(world,"Test Empire",reopened).government.nextElection,reopened.nextElectionSchedule);
+});

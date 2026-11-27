@@ -242,6 +242,7 @@ export default function AdvancedScenarioDesigner({ initialOverviewTab="general",
     setDiplomacyTab(key);
   };
   const openDiplomacy=key=>attemptNavigation(()=>{setPoliticsFocus(key);setDiplomacyTab("relations");setPoliticsTab("diplomacy");});
+  const reviewPoliticalProfile=key=>attemptNavigation(()=>{setPoliticsFocus(key);setPoliticsTab("politicalWorld");});
   const page = WORKSPACES.find(item => item.key === pageKey) ?? WORKSPACES[0];
   const worldCapability=politicalWorldCapability(details?.data?.world??{},{polityCount:Array.isArray(details?.data?.world?.ownerCodes)?details.data.world.ownerCodes.length:0});
   const politicsStatus=worldCapability.status===POLITICAL_WORLD_CAPABILITY.ABSENT?"No world":worldCapability.status===POLITICAL_WORLD_CAPABILITY.SPARSE?"Partial":null;
@@ -340,7 +341,7 @@ export default function AdvancedScenarioDesigner({ initialOverviewTab="general",
           </>}
         </div>}
         {generationVisited&&<div className="oh-politics-host" hidden={page.key!=="politics"||politicsTab!=="generation"}>
-          <Suspense fallback={<div className="oh-ad-card">Loading Political World tools...</div>}><PoliticalWorldGenerationPanel key={details?.scenario?.id} details={details} formState={form} onDetailsChange={onDetailsChange} designer active={page.key==="politics"&&politicsTab==="generation"} blockedByUnsavedContext={pendingHistoryContext.length>0} onReviewDiplomacy={openPoliticsHistory} onDomainState={handlePoliticsDomain}/></Suspense>
+          <Suspense fallback={<div className="oh-ad-card">Loading Political World tools...</div>}><PoliticalWorldGenerationPanel key={details?.scenario?.id} details={details} formState={form} onDetailsChange={onDetailsChange} designer active={page.key==="politics"&&politicsTab==="generation"} blockedByUnsavedContext={pendingHistoryContext.length>0} onReviewDiplomacy={openPoliticsHistory} onReviewPolity={reviewPoliticalProfile} onDomainState={handlePoliticsDomain}/></Suspense>
         </div>}
         {page.key==="military"&&militaryTab==="forces"&&<div className="oh-politics-host"><DesignerMilitaryForces key={details?.scenario?.id} details={details} form={form} onDetailsChange={onDetailsChange} parentBusy={busy} onDomainState={handlePoliticsDomain} navigationRef={politicalNavigation} onTab={chooseMilitary} onStatistics={openStartingStatistics} onMap={()=>attemptNavigation(()=>{if(discardBaselineScratch())latestMapOpen.current();})}/></div>}
         {page.key==="military"&&militaryTab==="rules"&&<DesignerWarfareRules key={details?.scenario?.id} value={form.warSettings??null} gameDate={form.gameDate} onChange={next=>recordField("warSettings",next)} countries={countryOptions} details={details} busy={operationBusy} dirty={dirty} saveDisabled={militarySaveDisabled} onSave={onSave}/>}
