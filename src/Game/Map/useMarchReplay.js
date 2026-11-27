@@ -22,12 +22,15 @@ const VIEW_MARGIN = 0.5;
 //   forces    the world's forces as the map draws them
 //   troops    the counters as they now stand (formationFeatures)
 //   drawing   whether the counters are drawn at all
-export const useMarchReplay = ({ map, forces, troops, drawing }) => {
+//   fan       where the counters that would cover others are drawn (forcesFan.js): `troops` are drawn so already
+export const useMarchReplay = ({ map, forces, troops, drawing, fan = null }) => {
   const tracks = forces?.tracks ?? null;
   const key = useMemo(() => runKeyOf(tracks), [tracks]);
   const ways = useMemo(() => waysOf(tracks), [tracks]);
   const now = useRef(troops);
   now.current = troops;
+  const fanned = useRef(fan);
+  fanned.current = fan;
   // The playing under way (forcesPlay.js), told as it begins and ends.
   const [playing, setPlaying] = useState(() => playingOf(key));
   useEffect(() => onPlaying(setPlaying), []);
@@ -35,9 +38,10 @@ export const useMarchReplay = ({ map, forces, troops, drawing }) => {
   // A run that has landed waits for the arrows to begin it, which they do once drawn: until then it is to be played.
   const held = drawing && Boolean(key) && (Boolean(mine) || isFresh(key));
   const start = mine?.start ?? 0;
-  // (Made once a run held: the source is not set back to the run's first day while it plays.)
+  // (Made once a run held: the source is not set back to the run's first day while it plays, however often the world
+  // is read back as new objects in the meantime, its ways with it.)
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const shown = useMemo(() => (held ? replayFrame(troops, ways, start) : troops), [held, ways, start, held ? null : troops]);
+  const shown = useMemo(() => (held ? replayFrame(troops, ways, start, { fan }) : troops), [held, key, start, held ? null : troops]);
 
   useEffect(() => {
     if (!mine || !drawing || !map?.getSource) return undefined;
@@ -74,7 +78,7 @@ export const useMarchReplay = ({ map, forces, troops, drawing }) => {
       if (at - drawnAt >= Math.max(1000 / FRAMES_PER_SECOND, cost * 2)) {
         drawnAt = at;
         const began = performance.now();
-        source()?.setData(replayFrame(now.current, ways, reached.day, { within: within() }));
+        source()?.setData(replayFrame(now.current, ways, reached.day, { within: within(), fan: fanned.current }));
         cost = performance.now() - began;
       }
       frame = requestAnimationFrame(draw);

@@ -239,6 +239,26 @@ export const seededDraw = (seed) => {
   };
 };
 
+// The golden spiral that things standing round one place are spread on, so that none stands on another: units and
+// markers placed by the story (runtime/featureSpacing.js), formations sent to one place or standing in a base
+// (tasks.js, muster.js), and counters drawn too close together on the map (Game/Map/forcesFan.js). The `index`th
+// place of it, as [east, north] in steps of its spacing: the first (0) on the place itself, and each after it
+// turned the golden angle (a turn less the golden share of one, about 137.5 degrees) from the one before and out to
+// the square root of its number, so that however many there are they fill a round evenly, as a sunflower's seeds
+// do, the nearest two no closer than a step. `turn` turns it further (radians) and `out` takes it further out (in
+// places of its count).
+export const GOLDEN_ANGLE = PI * (3 - Math.sqrt(5));
+const TURN = 2 * PI;
+export const spiralStep = (index, { turn = 0, out = 0 } = {}) => {
+  const at = Math.max(0, Number(index) || 0);
+  const reach = Math.sqrt(Math.max(0, at + (Number(out) || 0)));
+  if (reach === 0) return [0, 0];
+  // (The turns made so far taken off first: the sine's series is summed for a few turns at most.)
+  const whole = at * GOLDEN_ANGLE;
+  const angle = whole - Math.floor(whole / TURN) * TURN + (Number(turn) || 0);
+  return [reach * cosine(angle), reach * sine(angle)];
+};
+
 // The place so many kilometres east and north of another (a short way: a few tens of kilometres).
 export const offsetBy = (lng, lat, eastKm, northKm, measure = PLAIN) => {
   if (measure.flat) return [lng + eastKm / measure.scale, lat + northKm / measure.scale];

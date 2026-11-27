@@ -42,7 +42,7 @@ import { createGround } from "./ground.js";
 import { drawLines } from "./lines.js";
 import { fileNearby } from "./nearby.js";
 import { markDanger, moveTroops } from "./march.js";
-import { basesFor, calledUp, kindsOf, stationPlace, stationsOf } from "./muster.js";
+import { baseGap, basesFor, calledUp, kindsOf, stationPlace, stationsOf } from "./muster.js";
 import { holdersOf, incursionsOf, incursionsWhere, nameKey, pressingModes, relationsOf } from "./parties.js";
 import { FORCES_VERSION, MODES, formationRecord, modeFitsOrder, modeForOrder, modeOf, normalizeForces, orderRecord } from "./state.js";
 import { consume, feedTroops, readLevels, writeLevels } from "./supply.js";
@@ -54,6 +54,8 @@ import { dug, manLines, placeOnLine, readLines, worksMostOf, writeLines } from "
 const list = (value) => (Array.isArray(value) ? value : []);
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 const ORDINARY = Object.freeze({ attack: 1, toughness: 1, speed: 1 });
+// How many places of its base's spiral a formation called up passes over, at most, for one nobody stands on.
+const CALLUP_TRIES = 64;
 
 // The terrain level of each region: the hardest of the scenario's terrain
 // areas ([{ level, rings }], runtime/warGeography.js) that its inside place lies in.
@@ -548,11 +550,24 @@ export const createForcesRun = (input = {}) => {
       const kinds = kindsOf(callup.want, era, typeof input.mixOf === "function" ? input.mixOf(callup.owner) : null);
       const standing = stations.map((station) => inRegion.get(station.region) ?? 0);
       const entry = run.drawn.get(key) ?? { owner: callup.owner, men: 0 };
+      // (Each forms up at the next place of its base's spiral that nobody stands on: those of the base that have
+      // marched off leave their places free, and those still there keep theirs. muster.js stationPlace.)
+      const standOn = (region) => nameKey(run.holders.holder(region)) === key;
+      const apart = baseGap(era) / 2;
+      const raisedHere = [];
+      const free = ([lng, lat]) => !raisedHere.some((place) => kmBetween(lng, lat, place[0], place[1], atlas.measure) < apart)
+        && !(run.nearby ? run.nearby.near(lng, lat, apart) : []).some((other) => !other.gone && kmBetween(lng, lat, other.lng, other.lat, atlas.measure) < apart);
       let came = 0;
       for (let turn = 0; turn < due; turn += 1) {
         if (menLeft(callup.owner) - entry.men < MEN_PER_FORMATION[era]) break;
         const at = (callup.raised + came) % stations.length;
-        const [lng, lat] = stationPlace(atlas, stations[at], standing[at], era);
+        let place = stationPlace(atlas, stations[at], standing[at], era, { standOn });
+        for (let tries = 0; tries < CALLUP_TRIES && !free(place); tries += 1) {
+          standing[at] += 1;
+          place = stationPlace(atlas, stations[at], standing[at], era, { standOn });
+        }
+        const [lng, lat] = place;
+        raisedHere.push(place);
         standing[at] += 1;
         if (!run.raise({ owner: callup.owner, kind: kinds[callup.raised + came], lng, lat, strength: FULL_STRENGTH, stock: STOCK_DAYS[era], mode: "station" })) break;
         entry.men += MEN_PER_FORMATION[era];
@@ -673,7 +688,11 @@ export const createForcesRun = (input = {}) => {
           run.drawn.set(troop.key, entry);
         }
       }
-      if (troop.out && (troop.strength >= RALLY_AT || troop.quiet >= RALLY_DAYS)) {
+      // (Never while it is still on ground the story has settled on its enemy: it goes on falling back until it is
+      // out of it, director.js.)
+      const settledOn = troop.region >= 0 ? run.driven.get(troop.region) : null;
+      const leaving = Boolean(settledOn?.settled) && run.relations.hostile(troop.owner, settledOn.to);
+      if (troop.out && !leaving && (troop.strength >= RALLY_AT || troop.quiet >= RALLY_DAYS)) {
         troop.out = false;
         troop.refuge = null;
         troop.route = null;

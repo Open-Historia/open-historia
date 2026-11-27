@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { FORMATIONS_PER_OWNER_MOST, MEN_PER_FORMATION } from "./constants.js";
 import { kmBetween } from "./globe.js";
-import { BASE_SIZE, FORMATIONS_PER_POINT, FORMATIONS_PER_POINT_FIRST, armyAtHome, armySizeOf, blockStep, calledUp, kindsOf, shareOut, standingSizeOf, stationPlace, stationsOf } from "./muster.js";
+import { BASE_SIZE, FORMATIONS_PER_POINT, FORMATIONS_PER_POINT_FIRST, armyAtHome, armySizeOf, baseGap, calledUp, kindsOf, shareOut, standingSizeOf, stationPlace, stationsOf } from "./muster.js";
 import { createStaff } from "./staff.js";
 import { war, worldOf } from "./testKit.js";
 
@@ -57,31 +57,61 @@ test("an army stands at home in its own towns, the capital first, and never alon
   assert.equal(stationsOf(world.atlas, "Aland", { cities: [], holderOf }).length, 3);
 });
 
-test("a base is a square block round its station, as broad as it is deep, however many stand in it", () => {
-  // Every place of the block once, ring by ring: the first on the station, the next eight round it, then sixteen.
-  const seen = new Set();
-  for (let index = 0; index < 400; index += 1) {
-    const [east, north] = blockStep(index);
-    const ring = Math.max(Math.abs(east), Math.abs(north));
-    assert.ok(!seen.has(`${east},${north}`), `place ${index} is nobody else's`);
-    seen.add(`${east},${north}`);
-    assert.ok(index === 0 ? ring === 0 : (2 * ring - 1) ** 2 <= index && index < (2 * ring + 1) ** 2, `place ${index} is in its ring`);
-  }
-  // A base of a big country's army (its whole army in peace, at its dozen towns, some fifty a base) stands within
-  // forty kilometres of its station: one mark on the map from afar (Game/Map/forcesFeatures.js BASE_NEAR_KM).
+test("a base stands on the golden spiral round its station: no two on one place, each on its owner's ground", () => {
+  // A base of a big country's army (its whole army in peace, at its dozen towns, some fifty a base) stands
+  // within forty kilometres of its station: one mark on the map from afar (Game/Map/forcesFeatures.js BASE_NEAR_KM).
   const world = worldOf({ layout: ["A"], legend, step: 4 });
   const middle = world.atlas.regions[world.region(0, 0)].at;
   const station = { lng: middle[0], lat: middle[1], region: world.region(0, 0) };
   for (const era of [0, 1, 2, 3]) {
+    const places = Array.from({ length: 100 }, (_, index) => stationPlace(world.atlas, station, index, era));
+    assert.deepEqual(places[0], [station.lng, station.lat], "the first on the station");
+    // Each on the spiral (globe.js spiralStep): the n-th as far out as the square root of n steps.
+    const step = baseGap(era) / Math.sqrt(Math.PI);
+    for (const index of [1, 2, 10, 50, 99]) {
+      const km = kmBetween(places[index][0], places[index][1], station.lng, station.lat);
+      assert.ok(Math.abs(km - step * Math.sqrt(index)) < 0.02 * step * Math.sqrt(index) + 0.01, `era ${era}: place ${index} at ${km.toFixed(2)} km`);
+    }
     let far = 0;
-    for (let index = 0; index < 49; index += 1) {
-      const [lng, lat] = stationPlace(world.atlas, station, index, era);
-      far = Math.max(far, kmBetween(lng, lat, station.lng, station.lat));
+    let nearest = Infinity;
+    for (let one = 0; one < places.length; one += 1) {
+      far = Math.max(far, kmBetween(places[one][0], places[one][1], station.lng, station.lat));
+      for (let other = one + 1; other < places.length; other += 1) nearest = Math.min(nearest, kmBetween(places[one][0], places[one][1], places[other][0], places[other][1]));
     }
     assert.ok(far <= 40, `era ${era}: ${far.toFixed(1)} km`);
+    assert.ok(nearest >= 0.97 * step, `era ${era}: none nearer another than a step of the spiral (${nearest.toFixed(2)} km)`);
   }
+  // The same station, the same places, every time.
+  assert.deepEqual(stationPlace(world.atlas, station, 37, 2), stationPlace(world.atlas, station, 37, 2));
   // A body of BASE_SIZE a base: an army four times as large stands in as many bases as one a quarter of it did at four.
   assert.equal(BASE_SIZE, 16);
+});
+
+test("a base at a town on the coast or a border passes over the places of its spiral off its owner's ground, and stacks none on the town", () => {
+  // Aland's town at the corner of its region, with the sea to the north and west and Borduria to the east.
+  const world = worldOf({ layout: ["~~~", "~AB", "~AA"], legend, step: 0.4 });
+  const holderOf = (region) => world.map.owners.get(world.atlas.regions[region].id);
+  const [lng, lat] = world.place(1, 1, -0.45, 0.45);
+  const town = { name: "Port", lng, lat, population: 900000, capital: true };
+  const stations = stationsOf(world.atlas, "Aland", { cities: [town], holderOf });
+  const army = armyAtHome(world.atlas, "Aland", 200, { stations, era: 2, holderOf });
+  assert.equal(army.length, 200);
+  const spots = new Set(army.map((formation) => `${formation.lng.toFixed(5)},${formation.lat.toFixed(5)}`));
+  assert.equal(spots.size, 200, "no two on one place");
+  assert.ok(army.every((formation) => holderOf(world.atlas.regionAt(formation.lng, formation.lat)) === "Aland"), "every one on Aland's own ground: none in the sea, none in Borduria");
+  assert.equal(army.filter((formation) => formation.lng === town.lng && formation.lat === town.lat).length, 1, "one on the town itself");
+  // A town on an island too small to hold its base at the base's spacing: its formations stand closer, on the
+  // island, and still none on another's place.
+  const isle = worldOf({ layout: ["~~~", "~A~", "~~~"], legend, step: 0.01 });
+  const islandTown = { name: "Isle", lng: isle.place(1, 1)[0], lat: isle.place(1, 1)[1], population: 50000, capital: true };
+  const isleHolder = (region) => isle.map.owners.get(isle.atlas.regions[region].id);
+  const garrison = armyAtHome(isle.atlas, "Aland", 50, { stations: stationsOf(isle.atlas, "Aland", { cities: [islandTown], holderOf: isleHolder }), era: 2, holderOf: isleHolder });
+  assert.equal(new Set(garrison.map((formation) => `${formation.lng},${formation.lat}`)).size, 50, "fifty places on a little island");
+  assert.ok(garrison.every((formation) => isle.atlas.regionAt(formation.lng, formation.lat) >= 0), "all of them on it");
+  // Without its owner's other ground to spread onto it keeps to the station's own region.
+  const kept = armyAtHome(world.atlas, "Aland", 60, { stations, era: 2 });
+  assert.ok(kept.every((formation) => world.atlas.regionAt(formation.lng, formation.lat) === stations[0].region));
+  assert.equal(new Set(kept.map((formation) => `${formation.lng},${formation.lat}`)).size, 60);
 });
 
 test("what a country may still call up is never more than its people can give, less what it has drawn on them", () => {
@@ -174,4 +204,43 @@ test("a staff at war calls up what its country has left, and throws intruders of
   for (let day = 1; day < 40; day += 1) run.step();
   const there = run.troops.find((troop) => troop.id === raider.id);
   assert.ok(there.gone || there.out || there.strength < 60, "and is");
+});
+
+test("a country at peace that an incursion is made on defends itself, and no more: it goes to war over nothing", () => {
+  // "mexico didnt even react" (the owner, 2026-11-26): its staff looked only at its wars.
+  const world = worldOf({ layout: ["AANNN"], legend });
+  const raiders = [0, 1].map((index) => world.stand("Aland", 0, 1, { mode: "conquer", north: index * 0.1 }));
+  world.order({ owner: "Aland", kind: "move", units: raiders.map((troop) => troop.id), to: world.place(0, 3) });
+  for (const north of [-0.1, 0, 0.1]) world.stand("Neutralia", 0, 4, { mode: "station", north });
+  const run = world.begin({ staff: createStaff({ players: ["Aland"] }), armySizeOf: () => 0 });
+  run.step();
+  assert.deepEqual(run.incursionsOn("Neutralia"), ["aland"]);
+  assert.ok(run.orders.some((order) => order.owner === "Neutralia" && order.by === "staff"), "it looks the morning the incursion begins");
+  for (let day = 1; day < 30; day += 1) run.step();
+  const given = run.orders.filter((order) => order.owner === "Neutralia");
+  assert.ok(given.some((order) => order.kind === "attack"), "those on its ground are thrown out");
+  assert.ok(given.every((order) => order.kind === "attack" || order.kind === "dig" || order.kind === "hold"), given.map((order) => order.kind).join(", "));
+  assert.ok(given.every((order) => order.regions.every((id) => run.holders.sovereign(run.atlas.indexOf.get(id)) === "Neutralia")), "only on its own ground");
+  assert.ok(run.result().battles.some((battle) => battle.sides.some((side) => side.owner === "Neutralia") && battle.sides.some((side) => side.owner === "Aland")), "they fought");
+  // Nothing of Aland's is taken for it, and no war comes of it here.
+  const claims = run.ground.write().claims ?? {};
+  assert.ok([0, 1].every((col) => run.holders.holder(world.region(0, col)) === "Aland" && !(claims[world.id(0, col)] ?? []).some((band) => band[0] === "Neutralia")));
+  assert.equal(run.relations.atWar("Neutralia"), false);
+  // Its pursuit onto Aland's ground is its defence: the only incursion is Aland's.
+  assert.deepEqual([...run.incursionLog.values()].map((entry) => [entry.by, entry.on]), [["Aland", "Neutralia"]]);
+});
+
+test("a country at war that an incursion is also made on takes nothing of the one making it", () => {
+  const world = worldOf({ layout: ["NNBAA"], legend: { ...legend, N: "Neutralia" }, wars: [war("Aland", "Borduria")] });
+  // Borduria's own war is with Aland; Neutralia's troops come conquering onto Borduria's ground.
+  for (let at = 0; at < 10; at += 1) world.stand("Borduria", 0, 2, { north: (at - 4.5) * 0.04 });
+  const raider = world.stand("Neutralia", 0, 1, { mode: "conquer" });
+  world.order({ owner: "Neutralia", kind: "move", units: [raider.id], to: world.place(0, 2, 0.3) });
+  const run = world.begin({ staff: createStaff({ players: ["Neutralia", "Aland"] }), armySizeOf: () => 0 });
+  run.step();
+  assert.deepEqual(run.incursionsOn("Borduria"), ["neutralia"]);
+  for (let day = 1; day < 20; day += 1) run.step();
+  const taking = run.orders.filter((order) => order.owner === "Borduria" && order.kind === "take");
+  assert.ok(taking.length > 0, "it goes on with its own war");
+  assert.ok(taking.every((order) => order.regions.every((id) => run.holders.sovereign(run.atlas.indexOf.get(id)) !== "Neutralia")), "and goes onto Aland's ground for it, never Neutralia's");
 });

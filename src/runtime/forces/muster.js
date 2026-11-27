@@ -15,10 +15,11 @@
 //                  2026-11-15). An army is not sprinkled a formation a town.
 //                  It stands in a few bases, a body of formations each
 //                  (BASE_SIZE), at its capital first and then its largest
-//                  towns, drawn up in a block and stationed there (state.js
-//                  MODES): dug in as a base is, and one mark on the map from
-//                  afar. Never along a border. Whoever commands it sends it
-//                  where it is wanted, and it has to march there
+//                  towns, drawn up on the golden spiral round each and
+//                  stationed there (state.js MODES): dug in as a base is,
+//                  and one mark on the map from afar. Never along a border.
+//                  Whoever commands it sends it where it is wanted, and it
+//                  has to march there
 //   calling up     the rest is called up when its commander says (the player,
 //                  or the staff of a country nobody plays when it goes to
 //                  war). The men come in over weeks, by the country's
@@ -28,7 +29,7 @@
 // Pure, and runs in bare node.
 
 import { BASE_WORKS_MOST, FORMATIONS_PER_OWNER_MOST, SPREAD_KM } from "./constants.js";
-import { offsetBy } from "./globe.js";
+import { offsetBy, spiralStep } from "./globe.js";
 import { nameKey } from "./parties.js";
 
 // The formations a country fields for each point of its weight when all are called up, and the share it keeps in peace.
@@ -157,47 +158,90 @@ export const basesFor = (stations, count) => {
   return places.slice(0, Math.max(1, Math.min(places.length, Math.ceil(count / BASE_SIZE))));
 };
 
-// Where the `index`th formation of a block stands, in steps east and north of its middle: the first on it, and
-// each ring of the square round it filled in turn (the eight round the first, then the sixteen round those), so
-// that a block of any size is as broad as it is deep and those added later stand round those already there.
-export const blockStep = (index) => {
-  const at = Math.max(0, Math.floor(Number(index) || 0));
-  if (at === 0) return [0, 0];
-  const ring = Math.ceil((Math.sqrt(at + 1) - 1) / 2);
-  const side = 2 * ring;
-  const along = at - (side - 1) * (side - 1);
-  const leg = Math.floor(along / side);
-  const step = along % side;
-  if (leg === 0) return [-ring + 1 + step, ring];
-  if (leg === 1) return [ring, ring - 1 - step];
-  if (leg === 2) return [ring - 1 - step, -ring];
-  return [-ring, -ring + 1 + step];
-};
+// "make it so troops cant be stacked on top of each other and they do the golden spiral thing that the other things
+// do" (the owner, 2026-11-26). A base stood in a square block round its station, and a place of the block off the
+// station's own region (in the sea off a coastal town, across a border) was given up for the station itself: a
+// great country's base at a port was a hundred formations and more on one point. Now its formations stand on the
+// golden spiral round the station (globe.js spiralStep), as anything gathered round one place is spread, each with
+// as much ground as a square of the base's spacing gave it (a step of the spiral that spacing over the square root
+// of pi), and a place of the spiral off ground the owner may stand on is passed over for the next one, so that no
+// two stand on one place.
+const SQRT_PI = Math.sqrt(3.141592653589793);
+// How many places of the spiral are looked at, at most, for each formation a base is to hold.
+const SPIRAL_LOOK = 8;
+const SPIRAL_LOOK_LEAST = 256;
+// The base's spacing: how far apart its formations stand (BASE_GAP_SHARE of what they stand apart sent somewhere).
+export const baseGap = (era) => SPREAD_KM[Math.max(0, Math.min(SPREAD_KM.length - 1, Math.round(Number(era) || 0)))] * BASE_GAP_SHARE;
 
-// Where the `index`th formation at a station stands: drawn up in a square block round the station (blockStep), kept
-// inside the station's own region.
-export const stationPlace = (atlas, station, index, era) => {
-  const gap = SPREAD_KM[era] * BASE_GAP_SHARE;
-  const [east, north] = blockStep(index);
-  const place = offsetBy(station.lng, station.lat, east * gap, north * gap, atlas.measure);
-  return atlas.regionAt(place[0], place[1]) === station.region ? place : [station.lng, station.lat];
+// The region each place of a station's spiral lies in, found once for a map: the places are the same every time.
+const spirals = new WeakMap();
+const spiralOf = (atlas, station, era, scale) => {
+  let byAtlas = spirals.get(atlas);
+  if (!byAtlas) {
+    byAtlas = new Map();
+    spirals.set(atlas, byAtlas);
+  }
+  const key = `${station.lng}|${station.lat}|${era}|${scale}`;
+  let spiral = byAtlas.get(key);
+  if (!spiral) {
+    spiral = { places: [], regions: [], gap: (scale * baseGap(era)) / SQRT_PI };
+    byAtlas.set(key, spiral);
+  }
+  return spiral;
+};
+const spiralPlace = (atlas, station, spiral, step) => {
+  while (spiral.places.length <= step) {
+    const [east, north] = spiralStep(spiral.places.length);
+    const place = offsetBy(station.lng, station.lat, east * spiral.gap, north * spiral.gap, atlas.measure);
+    spiral.places.push(place);
+    spiral.regions.push(atlas.regionAt(place[0], place[1]));
+  }
+  return spiral.places[step];
+};
+// Where a station's ground is too small to hold its base at the base's spacing (a town on a little island), the
+// spiral is drawn tighter, by halves, as far as this: its formations stand closer, but never two on one place.
+const SCALES = [1, 1 / 2, 1 / 4, 1 / 8, 1 / 16, 1 / 32];
+
+// Where the `index`th formation at a station stands: the `index`th place of the golden spiral round it that lies on
+// the station's own region, or where `standOn(region)` says (ground of the owner's round it: begin.js, run.js).
+// Where too few places of the spiral near it are on such ground, the spiral drawn tighter (SCALES); where even the
+// tightest has too few, its `index`th place, whatever ground it is on.
+export const stationPlace = (atlas, station, index, era, { standOn = null } = {}) => {
+  const wanted = Math.max(0, Math.floor(Number(index) || 0));
+  const fits = (region) => region >= 0 && (region === station.region || (typeof standOn === "function" && standOn(region)));
+  const most = Math.max(SPIRAL_LOOK_LEAST, (wanted + 1) * SPIRAL_LOOK);
+  let spiral = null;
+  for (const scale of SCALES) {
+    spiral = spiralOf(atlas, station, era, scale);
+    let found = -1;
+    for (let step = 0; step < most; step += 1) {
+      const place = spiralPlace(atlas, station, spiral, step);
+      if (!fits(spiral.regions[step])) continue;
+      found += 1;
+      if (found === wanted) return place;
+    }
+  }
+  return spiralPlace(atlas, station, spiral, wanted);
 };
 
 // The formations of a country's army as it stands at home, to be added to a
 // world's forces: [{ owner, kind, lng, lat, mode, works }], `count` of them,
 // shared among its bases by their weight, stationed there. [] where it has
 // nowhere to stand them.
-export const armyAtHome = (atlas, owner, count, { stations, era = 2, mix = null, already = null } = {}) => {
+//   holderOf   (region index) => who holds it: a base spreads onto the owner's ground round its station's region
+export const armyAtHome = (atlas, owner, count, { stations, era = 2, mix = null, already = null, holderOf = null } = {}) => {
   const places = basesFor(stations, count);
   if (places.length === 0 || !(count > 0)) return [];
   const shares = shareOut(count, places.map((station) => station.weight));
   const kinds = kindsOf(count, era, mix);
+  const key = nameKey(owner);
+  const standOn = typeof holderOf === "function" ? (region) => nameKey(holderOf(region)) === key : null;
   const formations = [];
   places.forEach((station, at) => {
     // (Those already standing there keep their places: the newcomers form up beyond them.)
     const taken = already instanceof Map ? already.get(station) ?? 0 : 0;
     for (let index = 0; index < shares[at]; index += 1) {
-      const [lng, lat] = stationPlace(atlas, station, taken + index, era);
+      const [lng, lat] = stationPlace(atlas, station, taken + index, era, { standOn });
       formations.push({ owner, kind: kinds[formations.length], lng, lat, mode: "station", works: BASE_WORKS_MOST });
     }
   });

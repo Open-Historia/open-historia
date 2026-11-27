@@ -58,16 +58,28 @@ export const placeOnWay = (points, day) => {
 //   ways     waysOf's
 //   within   (lng, lat) => whether a counter there is drawn (the map's view while it plays: those far off it are
 //            left out, so that what is drawn each moment is what can be seen); none, every one
-export const replayFrame = (troops, ways, day, { within = null } = {}) => {
+//   fan      where the counters that would cover others are drawn as they now stand (forcesFan.js fanPlaces): one
+//            on its way is drawn that much off it as it has gone of it, so that it comes to where it is drawn
+//            at the end of its way, and no jump is seen as the playing ends
+export const replayFrame = (troops, ways, day, { within = null, fan = null } = {}) => {
   const features = Array.isArray(troops?.features) ? troops.features : null;
   if (!features) return troops ?? EMPTY;
   const out = [];
   for (const feature of features) {
-    const way = ways.get(feature?.properties?.id);
+    const id = feature?.properties?.id;
+    const way = ways.get(id);
     let shown = feature;
     if (way && day < way[way.length - 1].day) {
       if (day < way[0].day) continue;
       const at = placeOnWay(way, day);
+      const drawn = fan?.get(id);
+      if (at && drawn) {
+        const end = way[way.length - 1];
+        const span = end.day - way[0].day;
+        const gone = span > 0 ? Math.max(0, Math.min(1, (day - way[0].day) / span)) : 1;
+        at[0] += (drawn[0] - end.lng) * gone;
+        at[1] += (drawn[1] - end.lat) * gone;
+      }
       if (at) shown = { ...feature, geometry: { type: "Point", coordinates: at } };
     }
     if (within && !within(shown.geometry.coordinates[0], shown.geometry.coordinates[1])) continue;

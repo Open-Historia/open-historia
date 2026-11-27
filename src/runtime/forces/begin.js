@@ -147,7 +147,7 @@ export const raiseStandingArmies = (forces, { atlas, cities = [], holderOf, weig
     if (armed.has(key)) continue;
     const stations = stationsOf(atlas, owner, { cities, holderOf });
     const count = Math.max(1, Math.min(standingSizeOf(weight(owner)), peopleGive(owner)));
-    const army = armyAtHome(atlas, owner, count, { stations, era, mix: typeof mixOf === "function" ? mixOf(owner) : null });
+    const army = armyAtHome(atlas, owner, count, { stations, era, mix: typeof mixOf === "function" ? mixOf(owner) : null, holderOf });
     for (const seed of army) seeds.push({ ...seed, strength: 100, stock: STOCK_DAYS[era] });
     if (army.length > 0 && !ownWeight(owner)) guessed.push(owner);
   }

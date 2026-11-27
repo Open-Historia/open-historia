@@ -22,7 +22,8 @@ import React, { useEffect, useMemo, useRef } from "react";
 import { Layer, Source, useMap } from "react-map-gl/maplibre";
 import { isTouchPrimary } from "../../runtime/mobileUi.js";
 import { SEEN_MARGIN, arrowColoursOf, forcesArrowFeatures, forcesArrowStage } from "./forcesArrows.js";
-import { beginPlaying, dayOf, endPlaying, isFresh, noteForcesShown, notePlayed, playingOf, runKeyOf } from "./forcesPlay.js";
+import { waysOf } from "./forcesMarchReplay.js";
+import { beginPlaying, dayOf, endPlaying, isFresh, noteShown, paceOf, playingOf, runKeyOf } from "./forcesPlay.js";
 
 const EMPTY = Object.freeze({ type: "FeatureCollection", features: [] });
 export const FORCES_ARROW_SOURCE = "forces-arrows-source";
@@ -152,14 +153,14 @@ const ForcesArrows = ({ forces = null, colorOf = null, beforeId = undefined }) =
       paint();
       frame = requestAnimationFrame(tick);
     };
-    const playAnew = () => play(beginPlaying(key, stage.start, stage.end));
+    // (Its days given the playing's time as far as the formations went on them: forcesPlay.js paceOf.)
+    const playAnew = () => play(beginPlaying(key, stage.start, stage.end, { pace: paceOf(waysOf(tracks), stage.start, stage.end) }));
 
-    const fresh = Boolean(stage) && isFresh(key) && typeof document !== "undefined";
-    if (present) noteForcesShown();
+    const fresh = present && Boolean(stage) && isFresh(key) && typeof document !== "undefined";
     if (fresh) playAnew();
     else if (stage && playingOf(key)) play(playingOf(key));
     else {
-      notePlayed(key);
+      if (present) noteShown(key);
       paint();
     }
 
@@ -210,7 +211,7 @@ const ForcesArrows = ({ forces = null, colorOf = null, beforeId = undefined }) =
       repaintRef.current = () => {};
       if (probe && window.__OH_FORCES_ARROWS__ === probe) delete window.__OH_FORCES_ARROWS__;
     };
-  }, [map, stage, key, present]);
+  }, [map, stage, key, present, tracks]);
 
   // A country's colour changed (the diplomatic map, a group's own): the arrows as they stand, in the new colours.
   useEffect(() => {
