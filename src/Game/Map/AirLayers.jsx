@@ -9,7 +9,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { Layer, Source, useMap } from "react-map-gl/maplibre";
-import { reduceMotionEnabled } from "../../runtime/mapSettings.js";
+import { motionReduced } from "../../runtime/motion.js";
 import { useActiveGameCountry } from "../../runtime/library.js";
 import { airPlanesOf } from "./airFeatures.js";
 import { getFrontTargets, subscribeFronts } from "./frontsController.js";
@@ -89,7 +89,7 @@ const AirLayers = () => {
 
   // Moved along a few times a second, while anything flies and motion is wanted.
   useEffect(() => {
-    if (!flying || reduceMotionEnabled()) return undefined;
+    if (!flying || motionReduced("effects")) return undefined;
     let timer = null;
     const step = () => {
       if (globalThis.document?.visibilityState !== "hidden") setSeconds(performance.now() / 1000);

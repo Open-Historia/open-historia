@@ -151,8 +151,11 @@ offered, translated by your model as panels are met.
 run an English interface with French diplomacy, or the reverse.
 
 **Fullscreen** is under Display, and **Reduce motion** under Accessibility. Reduce motion turns on
-both camera switches in the Map section at once — turn it on first if the game feels busy or you
-are prone to motion sickness.
+every kind of motion it covers at once — turn it on first if the game feels busy or you are prone
+to motion sickness. Under it is a switch for each kind, so you can keep some and still others:
+**Map camera**, **Troops marching**, **Ground changing hands**, **Strikes and aircraft**,
+**Interface animations** and **Vault door and update notices**. Until you change one, they follow
+your system's own reduced-motion setting.
 
 **Privacy** holds the two things the game tells other services about you, with a link to the
 [privacy policy](/privacy/):
@@ -164,9 +167,8 @@ are prone to motion sickness.
 
 <p class="beta-note"><b>On beta</b>, Display also has <b>Show the vault door every time</b>, off by
 default: the door shows the first time the game opens after an update, and with this on, at every
-start. Reduce motion also follows your system's own reduced-motion setting (the switch then shows
-on and cannot be turned off here), lands a region's new colour at once instead of sweeping it in,
-and lets the vault door simply fade away.</p>
+start. Reduce motion also lands a region's new colour at once instead of sweeping it in, and lets
+the vault door simply fade away.</p>
 
 ## Sound
 

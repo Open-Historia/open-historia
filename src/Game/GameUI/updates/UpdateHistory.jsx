@@ -122,6 +122,7 @@ export const UpdateHistory = ({ onClose, updates = UPDATES }) => {
         aria-label="Update history"
         aria-modal="true"
         className="oh-upd-anim"
+        data-oh-motion="notices"
         data-oh-no-motion={still ? "" : undefined}
         role="dialog"
         style={{ background: "#0b0c0f", color: INK, display: "flex", flexDirection: "column", fontFamily: "sans-serif", inset: 0, position: "fixed", zIndex: NOTICE_Z - 10, ...motion(still, "ohUpdFade", 250) }}

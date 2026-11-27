@@ -42,7 +42,7 @@
 // run is played out to its end at the pace above. With Reduce motion on, the clock jumps: nothing is moved.
 
 import { kmBetween } from "../../runtime/forces/globe.js";
-import { reduceMotionEnabled } from "../../runtime/mapSettings.js";
+import { motionReduced } from "../../runtime/motion.js";
 
 // As a battlefield's run was played (FrontLayers.jsx): how long a day takes, and the least and most a playing lasts.
 export const PLAY_MS_PER_DAY = 320;
@@ -176,7 +176,7 @@ export const noteGameOpened = () => {
 };
 if (typeof window !== "undefined" && typeof window.addEventListener === "function") window.addEventListener("oh:active-game-changed", noteGameOpened);
 
-export const isFresh = (key) => Boolean(key) && shown !== null && key !== shown && !reduceMotionEnabled();
+export const isFresh = (key) => Boolean(key) && shown !== null && key !== shown && !motionReduced("troops");
 // The map shows a run as it stands ("" none): it is played no more, and the next to come in is.
 export const noteShown = (key) => {
   shown = key || "";
@@ -218,7 +218,7 @@ export const arrive = (given) => {
 // (and for a run that has just come in sent straight to its end) the rest of the run is played out. With Reduce
 // motion on (`reduce`), it jumps. Sending it where it is going already changes nothing. Returns the playing, or
 // null where the run is shown as it stands.
-export const steer = (key, { start = 0, end = 0, pace = null, target = end, stepping = false, now = performance.now(), reduce = reduceMotionEnabled() } = {}) => {
+export const steer = (key, { start = 0, end = 0, pace = null, target = end, stepping = false, now = performance.now(), reduce = motionReduced("troops") } = {}) => {
   if (!key) {
     noteShown("");
     return null;

@@ -33,7 +33,7 @@
 // slides: the door is still, and a click fades it away.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { reduceMotionEnabled } from "../../runtime/mapSettings.js";
+import { motionReduced } from "../../runtime/motion.js";
 import { makeVaultSounds } from "../../runtime/vaultSounds.js";
 import { seeded, vaultMetal } from "./vaultMetal.js";
 import { VAULT_DEPTH, VAULT_EASE, VAULT_LEAVES, VAULT_TIMING, leafOffset, sideLight, vaultSides } from "./vaultPlan.js";
@@ -381,7 +381,7 @@ export const VaultDoor = ({ onOpening = null, onOpened = null, logo = `${import.
   const [shaking, setShaking] = useState(false);
   // Counts the touches that were not on the wheel: each starts the wait again.
   const [touches, setTouches] = useState(0);
-  const still = useMemo(() => reduceMotionEnabled(), []);
+  const still = useMemo(() => motionReduced("notices"), []);
   const metal = useMemo(() => vaultMetal(), []);
   const soundsRef = useRef(null);
   if (!soundsRef.current) soundsRef.current = givenSounds ?? makeVaultSounds();
@@ -468,6 +468,7 @@ export const VaultDoor = ({ onOpening = null, onOpened = null, logo = `${import.
   const turned = stage !== "closed";
   return (
     <div
+      data-oh-motion="notices"
       data-oh-vault={stage}
       onPointerDown={() => { if (stage === "closed") setTouches((count) => count + 1); }}
       style={{

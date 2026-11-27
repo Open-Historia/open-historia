@@ -601,6 +601,7 @@ export const ReleaseNotice = ({ update, onClose }) => {
       aria-label={update.title}
       aria-modal="true"
       className="ohr-root"
+      data-oh-motion="notices"
       data-narrow={narrow || undefined}
       data-still={still || undefined}
       ref={rootRef}
