@@ -4,6 +4,9 @@ import { electionObligationOf } from "./electionSchedule.js";
 export { electionDateWindow, electionObligationOf } from "./electionSchedule.js";
 import { resolveScriptedPolityIdentity } from "./polityIdentity.js";
 import { powerTierForPolity } from "./powerStatus.js";
+import { getPoliticalProfile } from "./politicalActors.js";
+import { advancePoliticalActorPreview } from "./politicalEventPreview.js";
+import { noteReceipt } from "./applicationReceipt.js";
 
 const clean=value=>typeof value==="string"?value.trim():"";
 const list=value=>Array.isArray(value)?value:[];
@@ -68,8 +71,77 @@ export const describeElectionAttention=plan=>{
   });
   return [
     "[Election obligations]",
-    "These are calendar windows from canonical Political World, not invented dates. Address deadlines in this segment and overdue elections; an open window does not require an immediate election. If an election is held, record its actual type and matching native political result. A legislative result does not itself appoint a cabinet; an executive result writes the correct office. Resolve a changed obligation using set-government argsJson with electionResolution:{id,outcome,kind,reason} (outcome held/deferred/suspended/superseded) and patch.nextElection:{status,kind,earliestDate,latestDate} (scheduled), or {status,kind,reason} (suspended/none/unknown). Unknown next date stays unknown. Do not invent a term or date.",
+    "These are calendar windows from canonical Political World, not invented dates. Address deadlines in this segment and overdue elections; an open window does not require an immediate election. If an election is held, record its actual type and matching native political result. A legislative result does not itself appoint a cabinet; an executive result writes the correct office. Resolve a changed obligation using set-government argsJson with electionResolution:{id,outcome,kind,reason} (outcome held/deferred/suspended/superseded) and patch.nextElection:{status,kind,earliestDate,latestDate} (scheduled), or {status,kind,reason} (suspended/none/unknown). Unknown next date stays unknown. Do not invent a term or date. If the event budget or established canon does not support a resolution, leave the obligation outstanding rather than inventing a postponement.",
     ...lines,
     ...(plan.waiting?[ `${plan.waiting} additional eligible election windows remain in the native backlog and will receive later attention.` ]:[]),
   ].join("\n");
+};
+
+// An obligation is outstanding only if the active canonical polity still
+// carries that exact window. Renames use the native identity registry;
+// an actual dissolution in the committed world is not an overdue election.
+export const outstandingElectionObligations=(rows,world,stopDate)=>{
+  if(!isCanonicalGameDate(stopDate))return [];
+  const seen=new Set(),out=[];
+  for(const row of list(rows)){
+    if(!isCanonicalGameDate(row?.latestDate)||compareGameDates(row.latestDate,stopDate)>0
+      ||(row.originDate&&compareGameDates(row.originDate,stopDate)>=0))continue;
+    const polity=resolveScriptedPolityIdentity(world,row.polity);
+    if(!polity)continue;
+    const actor=getPoliticalProfile(world,polity);
+    if(electionObligationOf(actor?.government)?.id!==row.id)continue;
+    const key=JSON.stringify([polity,row.id]);
+    if(seen.has(key))continue;
+    seen.add(key);
+    out.push({...row,polity});
+  }
+  return out;
+};
+
+// Only ask for correction of a bounded subset that fits the segment's event
+// allowance. Other selected windows are still tracked for the next turn.
+export const electionCorrectionReview=(plan,world,events,{stopDate,eventCeiling,authoredCount=0}={})=>{
+  const capacity=Math.max(0,Math.trunc(Number(eventCeiling)||0)-Math.max(0,Math.trunc(Number(authoredCount)||0)));
+  const due=list(plan?.selected).filter(row=>isCanonicalGameDate(stopDate)&&compareGameDates(row.latestDate,stopDate)<=0).slice(0,capacity);
+  const preview=due.length?advancePoliticalActorPreview(world,events):world;
+  const missing=outstandingElectionObligations(due,preview,stopDate);
+  const feedback=missing.length?
+    "Election coverage correction: the following due obligations remain unresolved in your otherwise usable answer: "+missing.map(row=>row.polity+" ("+row.id+")").join("; ")+". Redo the same interval, preserving other valid events and authored beats. Within the event ceiling, record a supported election result or genuine deferral, suspension or supersession using canonical politicalActorOps. Do not invent dates, outcomes or a postponement merely to satisfy this request.":"";
+  // Keys retain the original plan identity across a same-event rename.
+  const missingKeys=due.filter(row=>outstandingElectionObligations([row],preview,stopDate).length).map(row=>JSON.stringify([row.polity,row.id]));
+  return {missing:missing.length,missingKeys,feedback,stopDate,eventCount:list(events).length,eventCeiling};
+};
+
+const NOTE_PREFIX="Election obligation remains outstanding: ";
+// Recompute at final commit, including Intervene. A note from the longer
+// journal is not evidence that the shorter prefix missed an election.
+export const refreshElectionCoverageReceipt=(receipt,rows,world,stopDate)=>{
+  if(!receipt)return;
+  receipt.notes=receipt.notes.filter(note=>!String(note.text??"").startsWith(NOTE_PREFIX));
+  for(const row of outstandingElectionObligations(rows,world,stopDate)){
+    noteReceipt(receipt,"short",NOTE_PREFIX+row.polity+" ("+row.id+"). No canonical resolution was applied; keep the obligation overdue and address it in a later period.");
+  }
+};
+
+// Explicit mutations that actually reached native application must also have
+// their source operation in the persisted event log. An omission is soft;
+// loss of the source of an applied mutation is a different invariant.
+const resolutionOps=event=>list(event?.impacts?.politicalActorOps).filter(op=>{
+  if(op?.op!=="set-government")return false;
+  try{return Boolean(JSON.parse(op.argsJson)?.electionResolution);}catch{return false;}
+});
+export const verifyElectionResolutionSources=(appliedEvents,persistedEvents)=>{
+  const byId=new Map(list(persistedEvents).map(event=>[event.id,event]));
+  for(const event of list(appliedEvents)){
+    const expected=resolutionOps(event);
+    if(!expected.length)continue;
+    const actual=resolutionOps(byId.get(event.id));
+    const signature=op=>JSON.stringify([op.polityKey,JSON.parse(op.argsJson)]);
+    const remaining=actual.map(signature);
+    for(const op of expected){
+      const index=remaining.indexOf(signature(op));
+      if(index<0)throw new Error("Applied election resolution lost its canonical source event: "+event.id);
+      remaining.splice(index,1);
+    }
+  }
 };

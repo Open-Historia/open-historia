@@ -376,7 +376,8 @@ import { activeSpies, applySpyOps, espionageBrief, intelligenceOf, interceptTabl
 import { syncBoardsWithAgents } from "../../runtime/agentBoards.js";
 import { boardSeenBy, withBoardsHome, withBoardsLent } from "../../runtime/seatBoards.js";
 import { assertPoliticalLandscapeConsistency, normalizePoliticalLandscape } from "../../runtime/politics.js";
-import { planElectionAttention, describeElectionAttention } from "../../runtime/electionObligations.js";
+import { planElectionAttention, describeElectionAttention, electionCorrectionReview, refreshElectionCoverageReceipt, verifyElectionResolutionSources } from "../../runtime/electionObligations.js";
+import { createOptionalAnswerCorrection } from "./optionalAnswerCorrection.js";
 import { foldLandscapeIntoActor, partiesCompiled } from "../../runtime/politicalLandscapeFold.js";
 import { buildSpyOrdersDirective } from "./spyOrdersDirective.js";
 import { frontOrderLinesBlock } from "./frontPrompt.js";
@@ -4164,6 +4165,7 @@ const runJsonTask = async (taskKey, {
   signal,
   userMessage,
   validatePayload,
+  reviewValidPayload = null,
   variables,
   // Batch routing (ported from the abdulrahman-2005 fork): sync:false marks a
   // task nobody is waiting on. When the player opted in (Settings → Batch
@@ -4346,6 +4348,7 @@ const runJsonTask = async (taskKey, {
   // and the salvage pass below the loop.
   let firstFailureReason = "";
   let salvageCandidate = null;
+  const optionalCorrection = createOptionalAnswerCorrection();
   // The call found no model whose context window takes this request
   // (contextWindow.js): kept so a time skip can refuse rather than go canned.
   let tooBigForEveryModel = null;
@@ -4959,10 +4962,35 @@ const runJsonTask = async (taskKey, {
         // reads "Resend the same response with ..." (a real field report).
         // While requests are being saved the first answer IS the last chance
         // (salvageFirst above), so it is repaired here rather than sent back.
-        const taskError = normalizeString(
-          await validatePayload(parsed, { attempt: outputAttempt, finalAttempt: lastChance }),
-        );
+        let taskError;
+        try {
+          taskError = normalizeString(await validatePayload(parsed, { attempt: outputAttempt, finalAttempt: lastChance }));
+        } catch (error) {
+          // A first-answer canonical contradiction deserves the existing
+          // corrective retry, not an immediate hold, if the same budget can
+          // afford it. If correction fails, the original no-fallback fence
+          // still stands; the invalid answer is never retained as valid.
+          if (outputAttempt !== 1 || !["jumpForward", "autoJumpForward"].includes(taskKey)
+            || !shouldPreventDeterministicFallback(error) || !budget?.free
+            || budget.allows?.(`${spender || taskKey}Retry`) === false || controller.signal.aborted) throw error;
+          noFallbackError = error;
+          taskError = normalizeString(error.message);
+        }
         if (taskError) validation = { valid: false, error: taskError };
+      }
+
+      if (validation.valid && reviewValidPayload) {
+        const review = await reviewValidPayload(parsed);
+        const choice = optionalCorrection.consider({
+          result: { generation: { source: "ai", fallbackReason: "" }, payload: parsed, removed: removedThisAttempt },
+          review, attempt: outputAttempt, budget, spender: `${spender || taskKey}Retry`,
+        });
+        if (choice.feedback) validation = { valid: false, error: choice.feedback };
+        else if (choice.result.payload !== parsed) {
+          attachAttemptOutcome(attemptSink.record, { ok: true, parsedSummary: normalizeParsedSummary(taskKey, parsed) });
+          logDebugEvent("ai", `Task "${taskKey}" retained its first valid answer: optional correction did not improve coverage.`, undefined, { verbose: true });
+          return choice.result;
+        }
       }
 
       if (validation.valid) {
@@ -5124,6 +5152,14 @@ const runJsonTask = async (taskKey, {
   if (agentCancelled) throw agentCancelled;
   if (cancelledAll && ["jumpForward", "autoJumpForward"].includes(taskKey)) {
     throw cancelledAll;
+  }
+
+  // An optional coverage correction never destroys an already valid answer.
+  // Cancellation above still wins; only the rejected second answer is discarded.
+  const retainedCorrection = optionalCorrection.recover();
+  if (retainedCorrection) {
+    logDebugEvent("ai", `Task "${taskKey}" retained its first valid answer after optional correction failed.`, undefined, { verbose: true });
+    return retainedCorrection;
   }
 
   // The request does not fit any model the player has (contextWindow.js). A
@@ -10711,6 +10747,14 @@ const applySimulationResult = async ({
     appliedPoliticalOutcomes: impactMerge.appliedScriptedPoliticalOutcomes,
   });
   fiscal?.verifyEvents(dedupeEventLog(normalizeEvents(nextEvents)));
+  verifyElectionResolutionSources(freshEvents, dedupeEventLog(normalizeEvents(nextEvents)));
+  if (receipt && ["jump", "auto"].includes(result.mode)) {
+    refreshElectionCoverageReceipt(receipt, result.electionAttention, nextWorld, nextGame.gameDate);
+    // The impact normalizer cloned the earlier receipt; publish the final one.
+    if (nextWorld.simulationHistory?.length) nextWorld = { ...nextWorld, simulationHistory: [
+      { ...nextWorld.simulationHistory[0], receipt }, ...nextWorld.simulationHistory.slice(1),
+    ] };
+  }
 
   // A time skip is shown one event at a time (time.jsx), its first on screen as
   // it lands; until the reveal reaches an event, nothing the player or the AI
@@ -10768,6 +10812,7 @@ const applySimulationResult = async ({
         receipt,
         covertOperations: result.covertOperations,
         scriptedNativeOutcomes: authoredNativeOutcomes,
+        electionAttention: result.electionAttention,
         scriptedEventState: nextGame.scriptedEventState,
       })
       : null,
@@ -18415,9 +18460,25 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
         lookups: withFrontOrderFunction(buildTaskLookups(segmentBundle, { enabled: skipRules().lookups }), frontOrderCall(context)),
         // The skip itself always runs; asking again is what the budget weighs.
         ...spend,
-        // One request in every mode: a flaw is cut out or repaired in place,
-        // never sent back to be redone (requestBudget.js).
+        // Keep ordinary salvage behavior. A fully valid answer may receive one
+        // optional election-coverage correction from the existing jump budget.
         salvage: true,
+        reviewValidPayload: context.amend || !electionAttention.selected.length ? null : candidate => {
+          let review;
+          try { review = electionCorrectionReview(electionAttention, ledgerWorld, candidate.events, {
+            stopDate: normalizeString(candidate.stopDate) || segmentTarget,
+            eventCeiling: maxEvents,
+            authoredCount: scriptedBeats.filter(beat => compareGameDates(beat.date, normalizeString(candidate.stopDate) || segmentTarget) <= 0).length,
+          }); } catch (error) { throw politicalClaimRepairHoldError(error?.message || "Election coverage preview failed."); }
+          const accepted = { draft: segmentDraft, outcomes: segmentNativeOutcomes, skipped: acceptedSkippedNativeBeats, complaints: [...segmentComplaints] };
+          return { ...review, restore: () => {
+            segmentDraft = accepted.draft;
+            segmentNativeOutcomes = accepted.outcomes;
+            acceptedSkippedNativeBeats = accepted.skipped;
+            segmentComplaints.splice(0, segmentComplaints.length, ...accepted.complaints);
+            state.scriptedBindingFailure = "";
+          } };
+        },
         onRequest: (status) => {
           statuses.push(Number(status));
           spend.onRequest?.(status);
@@ -18768,6 +18829,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
       }
       // This metadata is constructed by the accepted native validator alone.
       payload.scriptedNativeOutcomes = segmentNativeOutcomes;
+      payload.electionAttention = context.amend ? [] : electionAttention.selected.map(row => ({ ...row, originDate: state.segmentOrigin }));
       // The agents' reports leave the payload here (foldedTurnReview files
       // them); nothing between this and the write reads the field.
       if (payload && typeof payload === "object" && AGENT_REPORTS_FIELD in payload) {
@@ -19739,6 +19801,7 @@ const finishTimelineJump = async ({ context, signal, state }) => {
     covertOperations: normalizeString(state.generation?.source) === "fallback" ? [] : normalizeArray(state.covertOperations),
     scriptedEventState: state.scriptedEventState,
     scriptedNativeOutcomes: state.segmentPayloads.flatMap(payload => normalizeArray(payload.scriptedNativeOutcomes)),
+    electionAttention: state.segmentPayloads.flatMap(payload => normalizeArray(payload.electionAttention)),
     // A canned turn is never held: the fallback page already says the model is
     // not answering. Nor once the player chose to keep the turn as it is.
     holdOnPlayerFailures: Boolean(context.stopOnPlayerFailures) && !state.playerFailuresAccepted

@@ -185,3 +185,63 @@ test("A3 actual native event application rejects a successor in the past and pre
   assert.throws(()=>applyEventImpactsToWorld({world,events:[datedEvent(wrong)],requirePoliticalActorOps:true}),/after the resolution event date/);
   assert.equal(JSON.stringify(world),before);
 });
+
+import {electionCorrectionReview,outstandingElectionObligations,refreshElectionCoverageReceipt,verifyElectionResolutionSources} from "./electionObligations.js";
+import {createApplicationReceipt,noteReceipt} from "./applicationReceipt.js";
+import {journalTurn,truncateTurn} from "../Game/AI/intervene.js";
+
+test("A3c correction is bounded by the actual stop and event allowance; omission never changes canon",()=>{
+  const world=electionWorld(), before=JSON.stringify(world);
+  const plan=planElectionAttention(world,{originDate:"2026-02-01",targetDate:"2026-02-20"});
+  const opts={stopDate:"2026-02-20",eventCeiling:2,authoredCount:1};
+  assert.equal(electionCorrectionReview(plan,world,[],opts).missing,1);
+  assert.match(electionCorrectionReview(plan,world,[],opts).feedback,/Redo the same interval/);
+  assert.equal(electionCorrectionReview(plan,world,[],{...opts,stopDate:"2026-02-14"}).missing,0);
+  assert.equal(electionCorrectionReview(plan,world,[],{...opts,authoredCount:2}).missing,0);
+  const reason="Emergency law";
+  const operation=change(world,"suspended",{status:"suspended",kind:"head-of-state",reason},"head-of-state",reason);
+  assert.equal(electionCorrectionReview(plan,world,[datedEvent(operation)],opts).missing,0);
+  assert.equal(JSON.stringify(world),before);
+});
+
+test("A3c final coverage reports only still-current obligations and recomputes for Intervene",()=>{
+  const world=electionWorld();
+  const originDate="2026-02-01";
+  const plan=planElectionAttention(world,{originDate,targetDate:"2026-02-20"});
+  const rows=plan.selected.map(row=>({...row,originDate}));
+  const receipt=createApplicationReceipt();
+  noteReceipt(receipt,"adjusted","Unrelated note");
+  refreshElectionCoverageReceipt(receipt,rows,world,"2026-02-20");
+  assert.equal(receipt.notes.length,2);
+  assert.match(receipt.notes[1].text,/No canonical resolution was applied/);
+  const early={id:"early",date:"2026-02-10",title:"Earlier",impacts:{}};
+  const reason="Emergency law";
+  const resolution=datedEvent(change(world,"suspended",{status:"suspended",kind:"head-of-state",reason},"head-of-state",reason));
+  const later={id:"later",date:"2026-02-20",title:"Later",impacts:{}};
+  const full=applyEventImpactsToWorld({world,events:[early,resolution,later],requirePoliticalActorOps:true}).world;
+  refreshElectionCoverageReceipt(receipt,rows,full,"2026-02-20");
+  assert.deepEqual(receipt.notes.map(n=>n.text),["Unrelated note"]);
+  const journal=journalTurn({events:[early,resolution,later],electionAttention:rows,receipt});
+  const cut=truncateTurn(journal,1,{originDate});
+  assert.deepEqual(cut.result.electionAttention,rows);
+  const prefix=applyEventImpactsToWorld({world,events:cut.result.events,requirePoliticalActorOps:true}).world;
+  refreshElectionCoverageReceipt(receipt,cut.result.electionAttention,prefix,cut.closingDate);
+  assert.equal(receipt.notes.length,1);
+  const afterDeadline={id:"after",date:"2026-02-16",title:"After",impacts:{}};
+  const dueCut=truncateTurn(journalTurn({events:[early,afterDeadline,{...resolution,date:"2026-02-18"}],electionAttention:rows}),2,{originDate});
+  refreshElectionCoverageReceipt(receipt,dueCut.result.electionAttention,world,dueCut.closingDate);
+  assert.equal(receipt.notes.length,2);
+  assert.equal(outstandingElectionObligations(rows,full,"2026-02-20").length,0);
+  const dissolved=structuredClone(world);dissolved.polityOverrides.Country.status="dissolved";
+  assert.equal(outstandingElectionObligations(rows,dissolved,"2026-02-20").length,0);
+});
+
+test("A3c applied explicit election resolutions require exact surviving source operations",()=>{
+  const world=electionWorld(),reason="Emergency law";
+  const source=datedEvent(change(world,"suspended",{status:"suspended",kind:"head-of-state",reason},"head-of-state",reason));
+  assert.doesNotThrow(()=>verifyElectionResolutionSources([source],[structuredClone(source)]));
+  assert.throws(()=>verifyElectionResolutionSources([source],[]),/lost its canonical source event/);
+  const tampered=structuredClone(source);tampered.impacts.politicalActorOps[0].argsJson=JSON.stringify({...JSON.parse(source.impacts.politicalActorOps[0].argsJson),electionResolution:{...JSON.parse(source.impacts.politicalActorOps[0].argsJson).electionResolution,reason:"Different"}});
+  assert.throws(()=>verifyElectionResolutionSources([source],[tampered]),/lost its canonical source event/);
+  assert.doesNotThrow(()=>verifyElectionResolutionSources([],[]));
+});

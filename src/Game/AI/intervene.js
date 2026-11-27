@@ -45,6 +45,7 @@ export const journalTurn = ({
     receipt = null,
     covertOperations = [],
     scriptedNativeOutcomes = [],
+    electionAttention = [],
     scriptedEventState = null,
 } = {}) => {
     const excluded = new Set(asArray(excludeEventIds).map(asText).filter(Boolean));
@@ -74,6 +75,7 @@ export const journalTurn = ({
         receipt: receipt && typeof receipt === "object" ? receipt : null,
         covertOperations: asArray(covertOperations),
         scriptedNativeOutcomes: asArray(scriptedNativeOutcomes),
+        electionAttention: asArray(electionAttention),
         ...(scriptedEventState && typeof scriptedEventState === "object" ? {scriptedEventState} : {}),
     };
 };
@@ -153,6 +155,7 @@ export const truncateTurn = (journal, keptCount, { originDate = "", minimumDate 
             mode: asText(journal?.mode) || "jump",
             covertOperations: asArray(journal?.covertOperations),
             scriptedNativeOutcomes: nativeOutcomes.filter(req=>keptIds.has(req.eventId)),
+            electionAttention: asArray(journal?.electionAttention).filter(row => !row.originDate || compareGameDates(row.originDate, closingDate) < 0),
             ...(scriptedEventState ? {scriptedEventState} : {}),
         },
         kept,
