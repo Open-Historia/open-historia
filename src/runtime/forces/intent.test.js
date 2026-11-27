@@ -152,12 +152,15 @@ test("a group conquering past ground it has nearly surrounded closes the ring, a
     return { kit, run, order };
   };
   const shares = ({ kit, run }) => [1, 2, 3, 4].map((col) => run.ground.shareOf(kit.region(1, col), (name) => name === "Aland"));
+  // (The strip itself: just below the top row, along the middle of the way.)
+  const strip = ({ kit, run }) => [2, 3, 4].map((col) => run.ground.holderAt(...kit.place(1, col, 0, 0.4)));
   const intent = make("player");
   const literal = make("staff");
   const closed = shares(intent);
-  const open = shares(literal);
   assert.ok(closed.every((share) => share > 0.97), `the strip is Aland's (${closed.map((share) => share.toFixed(2))})`);
-  assert.ok(open.slice(1).every((share) => share < 0.7), `and followed to the letter the order leaves it Borduria's (${open.map((share) => share.toFixed(2))})`);
+  // (Ground the group's own ways shut in between them falls whatever the order: closeNarrow, taking.js. The strip
+  // between it and the top row is open to the east.)
+  assert.deepEqual(strip(literal), ["Borduria", "Borduria", "Borduria"], "and followed to the letter the order leaves it Borduria's");
   assert.ok(intent.run.filled.length > literal.run.filled.length, "the pocket fell for being surrounded");
   const order = intent.run.orders.find((entry) => entry.id === intent.order.id);
   assert.ok(order.notes.some((entry) => entry.text.startsWith("Closing the ring round")), `told (${order.notes.map((entry) => entry.text)})`);

@@ -446,8 +446,9 @@ const fillRowOf = (owner, row) => {
   for (let index = 0; index + 1 < at.length; index += 2) {
     if (Number.isFinite(at[index]) && Number.isFinite(at[index + 1]) && Math.abs(at[index + 1]) <= 90) places.push(round(at[index], 1e5), round(at[index + 1], 1e5));
   }
-  if (!owner || from.length === 0 || places.length === 0) return null;
   const shape = row?.length > 5 ? shapeOf(row[5]) : null;
+  // (Narrow ground may hold none of its region's places: its outline holds it. taking.js closeNarrow)
+  if (!owner || from.length === 0 || (places.length === 0 && !(shape?.length > 0))) return null;
   return [owner, "fill", Math.max(0, Math.round(Number(row?.[2]) || 0)), from, places, ...(shape ? [shape] : [])];
 };
 const claimsOf = (value) => {

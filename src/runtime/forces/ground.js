@@ -15,7 +15,8 @@
 //               it is: parties.js). That is the ground before anybody fights
 //               over it
 //   bands       a formation that is conquering makes its own what it
-//               covers: a band along the way it went that day, so many
+//               covers: a band along the way it went that day (of no length
+//               where it stood), so many
 //               kilometres to each side of it, and with the next formation
 //               of its line the whole ground the line between them passed
 //               over (taking.js). A band is kept as the corners of what was
@@ -31,7 +32,9 @@
 //               as it was just before, joined to those places, traced
 //               (traceFill, outline.js). It holds the places it took, and
 //               between them what lies within that outline: the ground the
-//               ring enclosed, never past it. No circle or other shape is
+//               ring enclosed, never past it. (Narrow ground may hold none of
+//               the places: then it is its outline alone, always traced.)
+//               No circle or other shape is
 //               made up for it, and the map draws that outline, so the two
 //               agree. (Not traced, in a copy trying a plan or the arena, it
 //               holds what lies nearer the places it took than any other
@@ -270,8 +273,9 @@ export const createGround = (atlas, holders, stored = {}) => {
       const place = placeNear(region, at[index], at[index + 1]);
       if (place >= 0) places.add(place);
     }
-    if (!owner || fromNames.length === 0 || places.size === 0) return null;
-    const shape = Array.isArray(row?.[5]) ? row[5] : null;
+    const shape = Array.isArray(row?.[5]) && row[5].length > 0 ? row[5] : null;
+    // (Narrow ground may hold none of the region's places: its outline holds it.)
+    if (!owner || fromNames.length === 0 || (places.size === 0 && !shape)) return null;
     return { fill: true, o: owner, key: nameKey(owner), t: Math.max(0, Math.round(Number(row?.[2]) || 0)), from: new Set(fromNames.map(nameKey)), fromNames, places, at, shape, inside: null, rivals: null };
   };
 
@@ -618,16 +622,18 @@ export const createGround = (atlas, holders, stored = {}) => {
   // does ground nearer another place its side held, so that where the ring has a gap too narrow for a place to
   // lie in it, it does not run out through it. Kept with the fill, it is then what the fill holds between its
   // places, and what the map draws.
-  const traceFill = (region, records, at) => {
+  // With `starts`, `within` and `areaKm2` (narrow ground: taking.js closeNarrow), it is traced from those places
+  // through its side's ground that lies within what was found closed round, and no farther.
+  const traceFill = (region, records, at, { starts = null, within = null, areaKm2 = 0 } = {}) => {
     const made = records[at];
     const record = atlas.regions[region];
     const { places, spacing } = placesFiled(region);
-    const area = Math.min(record.areaKm2, 1.5 * (made.places.size + 1) * spacing * spacing);
+    const area = Math.min(record.areaKm2, areaKm2 > 0 ? areaKm2 : 1.5 * (made.places.size + 1) * spacing * spacing);
     const filed = fileRecords(records, at - 1, region);
     return traceOutline({
-      starts: [...made.places].sort((one, other) => one - other).map((place) => [places[place * 2], places[place * 2 + 1]]),
+      starts: starts ?? [...made.places].sort((one, other) => one - other).map((place) => [places[place * 2], places[place * 2 + 1]]),
       holds: (lng, lat) => inRegion(atlas, region, lng, lat)
-        && !made.rivals.has(placeNear(region, lng, lat))
+        && (within ? within(lng, lat) : !made.rivals.has(placeNear(region, lng, lat)))
         && made.from.has(nameKey(holderAmong(records, at - 1, region, lng, lat, -1, filed))),
       km: Math.max(TRACE_KM_LEAST, Math.sqrt(area / TRACE_POINTS)),
       kx: record.kx,
@@ -637,14 +643,17 @@ export const createGround = (atlas, holders, stored = {}) => {
   };
   // Ground a ring closed round falls (taking.js fillSurrounded): in a region, the places it took (indices into
   // samplesOf), from those named, to `owner`. What else it holds follows from those places (holderAmong): no
-  // shape is made for it. With `outline`, its outline is traced for the map (traceFill) and kept with it.
+  // shape is made for it. With `outline`, its outline is traced for the map (traceFill) and kept with it. Narrow
+  // ground (taking.js closeNarrow) is traced from `starts` within what `within` says was closed round, and may
+  // take none of the region's places: its outline is then all it holds.
   // Returns the fill as kept, or null where there is nothing to take.
-  const fill = (owner, region, places, fromNames, { outline = false } = {}) => {
+  const fill = (owner, region, places, fromNames, { outline = false, starts = null, within = null, areaKm2 = 0 } = {}) => {
     const name = clean(owner);
     const fromList = [...new Set(list(fromNames).map(clean).filter(Boolean))];
     const all = samplesOf(atlas, region);
     const taken = new Set(list(places).filter((place) => Number.isInteger(place) && place >= 0 && place < all.length / 2));
-    if (!name || fromList.length === 0 || taken.size === 0) return null;
+    const narrow = Boolean(within) && Array.isArray(starts) && starts.length > 0;
+    if (!name || fromList.length === 0 || (taken.size === 0 && !narrow)) return null;
     const from = new Set(fromList.map(nameKey));
     // (What its side held of the region just before it, that it did not take: the places beyond the ring.)
     const before = lists.has(region) ? measure(region).names : null;
@@ -662,7 +671,13 @@ export const createGround = (atlas, holders, stored = {}) => {
       lists.set(region, records);
     }
     records.push(made);
-    if (outline) made.shape = traceFill(region, records, records.length - 1);
+    if (outline || narrow) made.shape = traceFill(region, records, records.length - 1, narrow ? { starts, within, areaKm2 } : {});
+    if (taken.size === 0 && !(made.shape?.length > 0)) {
+      // (Narrow ground with no outline to hold it by: nothing taken.)
+      records.pop();
+      if (records.length === 0) lists.delete(region);
+      return null;
+    }
     const names = marked.get(region);
     if (names) for (const place of taken) if (from.has(nameKey(names[place]))) names[place] = name;
     touch(region);
@@ -864,6 +879,12 @@ export const createGround = (atlas, holders, stored = {}) => {
     version: (region) => versions.get(region) ?? 0,
     // Whether any band lies on a region, and the regions that have any.
     has: (region) => lists.has(region),
+    // Whether a band or fill of one a test says yes to was laid on a region on a day or since (newest are last).
+    laidSince: (region, day, wanted) => {
+      const records = lists.get(region);
+      for (let at = (records?.length ?? 0) - 1; at >= 0 && records[at].t >= day; at -= 1) if (!records[at].part && wanted(records[at].o)) return true;
+      return false;
+    },
     regions: () => [...lists.keys()].sort((a, b) => a - b),
     // The ways the bands of a region were laid along, of those a test says yes to: [lng, lat...], each band's
     // two ends and its middle. Where troops went (supply.js: carts go the way they came).

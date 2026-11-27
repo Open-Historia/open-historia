@@ -19,22 +19,42 @@
 //                strength (less for a worn one): the front a formation of its
 //                time can hold. So the edge of what it takes is ragged, as the
 //                parts of a body of men leave it, and different every day
-//   only going   one that has not moved today paints nothing more, and nor
-//                does one locked in a fight where it stands. Two conquering
-//                armies that meet stop, and the front between them stays where
-//                it was until one of them gives way; then the other goes on and
-//                paints as it goes ("what happens when 2 conquering troops face
-//                each other?", the owner, 2026-11-15: they used to stamp a disc
-//                round themselves every day, cut off half way to each other)
+//   its brush    how far to each side it paints is the front it holds: TAKE_KM
+//                alone, and crowded by its own side's abreast of it, about half
+//                the way to the nearest of them across its way (one ahead of it
+//                or behind it on the same way shares no front with it)
+//   standing     one that has not moved today holds what it stands on: its
+//                parts abreast where it stands, each a band of no length round
+//                its own place, the same from one day to the next while it
+//                stands there (so they hold that ground and spread no farther).
+//                "why are my troops not properly taking territory despite being
+//                in conquour mode" (the owner, 2026-11-27): formations that went
+//                into Mexico at ease and were then set to conquer, or arrived
+//                and halted, stood on Mexican ground taking none of it, and so
+//                were never supplied over it and in the end gave up
 //   the enemy    it takes no nearer than half way to the nearest enemy
 //                formation or line, in contact or out of it: where two armies
-//                face each other the border runs between them
+//                face each other the border runs between them, and two that
+//                stand facing each other hold the same ground day after day
+//                ("what happens when 2 conquering troops face each other?",
+//                the owner, 2026-11-15). Locked in a fight at a few kilometres,
+//                it takes nothing new
 //   never        broken, or out of supply; nor on ground of a holder its
 //                country is not at war with
 //
+// Taking back. "when in defend and attack mode, troops should still take
+// territory IF that territory is just being reclaimed after being taken by an
+// opponent in conquour mode" (the owner, 2026-11-27). A formation defending or
+// attacking paints as one conquering does, but only in a region that is its
+// own side's and that an enemy has taken ground of, or that is lawfully its
+// side's and an enemy holds (reclaimable): its band there takes back what the
+// enemy took and changes nothing else. It never takes ground that was not its
+// side's.
+//
 // Ground nobody walked over is taken only when it is surrounded (fillSurrounded):
 // a strip left between two columns that met beyond it, a corner an advance
-// went round. Formations far apart leave the ground between them the enemy's.
+// went round, however narrow. Formations far apart leave the ground between
+// them the enemy's.
 //
 // So the border between two countries at war is wherever their lines have
 // pushed it, and it moves a day at a time (ground.js keeps it).
@@ -95,6 +115,25 @@ export const takeable = (run, owner, region) => {
   if (!holder) return true;
   if (relations.hostile(owner, holder) || relations.hostile(owner, holders.land(region))) return true;
   return relations.together(owner, holder) && ground.has(region) && ground.shareOf(region, (name) => relations.hostile(owner, name)) > 0;
+};
+// Whether a formation of a country that is defending or attacking takes ground back in a region: it is its own
+// side's in the records and an enemy has taken ground of it, or it is its side's lawfully (its sovereign) and an
+// enemy holds it in the records (an occupation). Never where anybody but its side and its enemies holds ground (a
+// third country's part of it stays that country's), and never where the story has spoken (director.js). Its band
+// there covers its side's ground and the enemy's: the one is its own already, the other is taken back.
+export const reclaimable = (run, owner, region) => {
+  const { holders, relations, ground } = run;
+  if (run.driven.has(region)) return false;
+  const holder = holders.holder(region);
+  if (!holder) return false;
+  const ours = (name) => Boolean(name) && relations.together(owner, name);
+  if (ground.has(region)) {
+    for (const entry of ground.sharesOf(region).values()) {
+      if (entry.owner && entry.share > 0 && !ours(entry.owner) && !relations.hostile(owner, entry.owner)) return false;
+    }
+  }
+  if (ours(holder)) return ground.has(region) && ground.shareOf(region, (name) => relations.hostile(owner, name)) > 0;
+  return ours(holders.sovereign(region)) && relations.hostile(owner, holder);
 };
 // Whether a region is wholly its own side's: held by it in the records, with nothing of it taken by an enemy.
 export const whollyOurs = (run, owner, region) => {
@@ -213,6 +252,9 @@ const joinedToCountry = (run, holder, region) => {
 
 // Whether a formation takes ground today: it is conquering, on land, not broken, and has supply.
 export const takes = (troop) => !troop.gone && !troop.out && troop.region >= 0 && troop.mode === "conquer" && (troop.stock > 0 || Boolean(troop.drive));
+// Whether a formation takes back ground of its side's today (reclaimable): it is defending or attacking, on land,
+// not broken nor withdrawing (leaving, it takes nothing back on its way), and has supply.
+export const reclaims = (troop) => !troop.gone && !troop.out && troop.region >= 0 && (troop.mode === "defend" || troop.mode === "attack") && troop.task?.kind !== "back" && (troop.stock > 0 || Boolean(troop.drive));
 
 // The least breadth of ground that is taken at all, in kilometres.
 const HOLD_LEAST_KM = 2;
@@ -226,7 +268,7 @@ const PART_STRAY = 0.12;
 const PART_LEAD = 0.3;
 const PART_REACH_LEAST = 0.5;
 const PART_REACH_MORE = 0.15;
-// A formation that went less than this today has not gone forward: it paints nothing more.
+// A formation that went less than this today has not gone forward: it holds where it stands.
 const MOVED_LEAST_KM = 0.5;
 // A part's way through a day bends at a place every so many of the formation's breadths of it (at least once,
 // at most PART_BENDS_MOST times), each bend to one side or the other by up to PART_WANDER of the breadth and
@@ -235,28 +277,42 @@ const PART_BEND_EVERY = 2.5;
 const PART_BENDS_MOST = 3;
 const PART_WANDER = 0.25;
 const PART_WANDER_FAR = 0.08;
-// A formation's brush is this share of the way to the nearest of its own side's (between TAKE_KM and half of it).
+// A formation's brush is this share of the way to the nearest of its own side's abreast of it (between TAKE_KM and
+// half of it).
 const BRUSH_OF_SPACING = 0.58;
+// How far a part of a formation lies from its middle at most, and paints round itself, as shares of its brush: so
+// far round it a formation may paint, and regions farther off are not asked about.
+const PAINT_REACH_MOST = (PART_SPACING * (PARTS - 1)) / 2 + PART_STRAY + PART_LEAD + PART_REACH_LEAST + PART_REACH_MORE;
 
-// The day's taking: every formation that is conquering paints the ground its parts walked over today.
+// The day's taking: every formation that is conquering paints the ground its parts walked over today, or stood on;
+// and every one defending or attacking does so where it takes ground of its side's back (reclaimable).
 export const claimGround = (run) => {
   const { atlas, ground, era } = run;
   const { measure } = atlas;
   const base = TAKE_KM[era];
   const contact = CONTACT_KM[era];
+  // (The bands laid today, for the narrow ground they close round to be looked for: closeNarrow.)
+  run.laidToday = [];
   // How broad a formation's brush is: TAKE_KM, the front a formation of its time can hold, where it is alone;
-  // crowded by its own side's, about half the way to the nearest of them (so that a line of them paints its
-  // whole front and no more, and two that go abreast leave no strip between them), and never under half of
-  // TAKE_KM; less for a worn one. (The old engine's troops had theirs so: "a troop among hundreds paints a strip
-  // and not a province".)
-  const breadthOf = (troop) => {
+  // crowded by its own side's abreast of it, about half the way to the nearest of them across its way (so that a
+  // line of them paints its whole front and no more, and two that go abreast leave no strip between them), and
+  // never under half of TAKE_KM; less for a worn one. (The old engine's troops had theirs so: "a troop among
+  // hundreds paints a strip and not a province".) One ahead of it or behind it on its way holds no front beside
+  // it: a hundred formations sent along a way in lanes 19 km apart were crowded by those of their own lane, 8 to 10
+  // km ahead or behind, painted at half of TAKE_KM, 7 km to each side, and left a strip of Mexico 5 km broad
+  // between every two lanes (2026-11-27).
+  const breadthOf = (troop, fx, fy) => {
     let nearest = Infinity;
     const reach = 2 * base / BRUSH_OF_SPACING;
     // (By the squares the run files its formations in, where it does: nearby.js.)
     const near = run.nearby ? run.nearby.near(troop.lng, troop.lat, reach) : atlas.regionsNear(troop.lng, troop.lat, reach).flatMap((region) => run.byRegion.get(region) ?? []);
     for (const other of near) {
       if (other === troop || other.gone || other.out || !run.relations.together(troop.owner, other.owner)) continue;
-      const km = kmBetween(troop.lng, troop.lat, other.lng, other.lat, measure);
+      const [x, y] = localKm(other.lng, other.lat, troop.lng, troop.lat, measure);
+      const across = Math.abs(x * fy - y * fx);
+      const along = Math.abs(x * fx + y * fy);
+      if (along > across) continue;
+      const km = Math.sqrt(x * x + y * y);
       if (km < nearest) nearest = km;
     }
     const brush = Math.min(base, Math.max(base * 0.5, nearest * BRUSH_OF_SPACING));
@@ -264,34 +320,64 @@ export const claimGround = (run) => {
   };
   // From where its day began (where it came ashore, if it began the day at sea).
   const startOf = (troop) => (troop.fromRegion >= 0 ? [troop.fromLng, troop.fromLat] : [troop.lng, troop.lat]);
-  // A band laid for a taker along a way, so many kilometres to each side, in every region it reaches that its
-  // country may take ground in.
-  const lay = (owner, from, to, km) => {
+  // The regions round a place a formation may paint in today: those its country may take ground in, or, defending
+  // or attacking, take its side's back in.
+  const mayPaint = (troop, region) => (troop.mode === "conquer" ? takeable(run, troop.owner, region) : reclaimable(run, troop.owner, region));
+  // A band laid for a formation along a way, so many kilometres to each side, in every region it reaches that it
+  // may paint in.
+  // (`inner`: a band that closes nothing round itself the formation's others do not, one of its inner parts' as it
+  // goes. `side`: of an outer part's, the side of its way the formation's ground ends on, 1 to the right and -1 to
+  // the left; 0 standing, all round.)
+  const lay = (troop, from, to, km, inner = false, side = 0) => {
     const reach = km + kmBetween(from[0], from[1], to[0], to[1], measure);
-    const regions = atlas.regionsNear(from[0], from[1], reach).filter((region) => takeable(run, owner, region) && ground.reaches(region, from, to, km));
-    if (regions.length > 0) ground.claim(owner, from, to, km, regions);
+    const regions = atlas.regionsNear(from[0], from[1], reach).filter((region) => mayPaint(troop, region) && ground.reaches(region, from, to, km));
+    if (regions.length === 0) return;
+    ground.claim(troop.owner, from, to, km, regions);
+    if (!inner) run.laidToday.push({ owner: troop.owner, from, to, km, side });
   };
-  // What a part of a formation does on a day, by chance from the run's seed: a number from 0 to 1.
+  // What a part of a formation does on a day, by chance from the run's seed: a number from 0 to 1. (Standing, the
+  // same every day: what it holds where it stands is the same ground, laid again over itself.)
   const chance = (troop, part, day, what) => drawFrom(`${run.seed}|paint|${troop.id}|${part}|${day}|${what}`);
   for (const troop of run.troops) {
-    if (!takes(troop) || !(troop.moved >= MOVED_LEAST_KM)) continue;
-    const own = breadthOf(troop);
+    const conquering = takes(troop);
+    if (!conquering && !reclaims(troop)) continue;
     const start = startOf(troop);
     const here = [troop.lng, troop.lat];
+    const going = troop.moved >= MOVED_LEAST_KM;
+    // The way it went, and across it, in kilometres east and north: its parts are abreast across that way. Standing,
+    // across the way it last went (kept with it through the run), else facing north.
+    const [ex, ey] = going ? localKm(here[0], here[1], start[0], start[1], measure) : [0, 0];
+    const length = Math.sqrt(ex * ex + ey * ey);
+    if (length > 0) troop.facing = [ex / length, ey / length];
+    const [fx, fy] = troop.facing ?? [0, 1];
+    // (Nowhere near ground it may paint in: nothing to do.)
+    const most = base * PAINT_REACH_MOST + length;
+    if (!atlas.regionsNear(here[0], here[1], most).some((region) => mayPaint(troop, region))) continue;
+    const own = breadthOf(troop, fx, fy);
     const enemy = enemyNearShape(run, troop.owner, [here], own + contact);
     // (In contact it holds half way to the enemy and no more; out of contact it keeps clear of him.)
     const km = troop.fought || troop.pinned ? Math.min(own, enemy / 2) : Math.min(own, Math.max(own * 0.5, enemy - contact / 2));
     // (Locked together with the enemy at a few kilometres, it takes nothing new: a patch too small to hold is none.)
     if (km < HOLD_LEAST_KM) continue;
-    // The way it went, and across it, in kilometres east and north: its parts are abreast across that way.
-    const [ex, ey] = localKm(here[0], here[1], start[0], start[1], measure);
-    const length = Math.sqrt(ex * ex + ey * ey);
-    const fx = length > 0 ? ex / length : 0;
-    const fy = length > 0 ? ey / length : 1;
     const placeOf = (place, aside, lead) => offsetBy(place[0], place[1], fy * aside + fx * lead, -fx * aside + fy * lead, measure);
+    // (Where it stands and how broadly, kept with it through the run: standing so again tomorrow, it lays the same.)
+    const still = going ? "" : `${Math.round(here[0] * 1e4)}|${Math.round(here[1] * 1e4)}|${Math.round(km * 10)}`;
+    const again = Boolean(still) && still === troop.stood;
+    // (Standing where it stood, as broadly, with nothing of the enemy's laid near it since it last laid its own: what
+    // it holds is as it was, and laying it again would change nothing.)
+    const enemyOf = (name) => run.relations.hostile(troop.owner, name);
+    if (again && !atlas.regionsNear(here[0], here[1], most).some((region) => ground.laidSince(region, troop.laidOn, enemyOf))) continue;
+    troop.stood = still;
+    troop.laidOn = ground.clock();
     for (let part = 0; part < PARTS; part += 1) {
       const slot = (part - (PARTS - 1) / 2) * PART_SPACING;
       const asideOf = (day) => (slot + (chance(troop, part, day, "aside") * 2 - 1) * PART_STRAY) * km;
+      if (!going) {
+        // Standing: a band of no length round its own place across its front.
+        const at = placeOf(here, asideOf(-1), 0);
+        lay(troop, at, at, km * (PART_REACH_LEAST + PART_REACH_MORE * chance(troop, part, -1, "reach")), again);
+        continue;
+      }
       const leadOf = (day) => (chance(troop, part, day, "lead") * 2 - 1) * PART_LEAD * km;
       const from = placeOf(start, asideOf(run.day - 1), leadOf(run.day - 1));
       const to = placeOf(here, asideOf(run.day), leadOf(run.day));
@@ -308,7 +394,9 @@ export const claimGround = (run) => {
           const wander = (chance(troop, part, run.day, `bend${piece}`) * 2 - 1) * (PART_WANDER * km + PART_WANDER_FAR * length);
           next = offsetBy(along[0], along[1], fy * wander, -fx * wander, measure);
         }
-        lay(troop.owner, before, next, reach);
+        // (Of a formation going, the bands of its outer parts are the edges of what it took today: what they closed
+        // round is looked for from them.)
+        lay(troop, before, next, reach, part > 0 && part < PARTS - 1, part === 0 ? -1 : 1);
         before = next;
       }
     }
@@ -356,8 +444,17 @@ const SURROUNDED_MOST = 40;
 // the ground's own rule (ground.js traceFill). The whole of it is noted in
 // run.filled as one, for the map to show its border closing in
 // (Game/Map/forcesFillShapes.js, ForcesLayers.jsx).
+//
+// Ground narrower than the places a region is measured at lie apart (a strip
+// between two lanes of an advance a few kilometres broad, a corner left at a
+// border) is not seen rightly by that reading: two of the enemy's places on
+// either side of a band are beside one another, a strip may hold none of them,
+// and a formation standing on it may be nearer a place across the band. So what
+// this reading finds in regions with ground taken in them is read again on the
+// ground itself (narrowReader, below), and that reading decides it.
 //   painted   the regions that had ground taken in them as the evening began (some may have been handed over since)
-const fillSurrounded = (run, painted = []) => {
+//   narrow    the evening's narrowReader
+const fillSurrounded = (run, painted = [], narrow = null) => {
   const { atlas, ground, relations, holders, era } = run;
   const { measure } = atlas;
   // Where it is looked for: round the formations that are conquering, and in every region with ground taken in it.
@@ -636,7 +733,19 @@ const fillSurrounded = (run, painted = []) => {
         }
       }
       for (const node of area) done.add(nodeKey(node));
-      if (open || held || round.size === 0) continue;
+      if (open || round.size === 0) continue;
+      // Ground all in regions with ground taken in them is read again on the ground itself (narrowReader), which
+      // sees what lies between these places: whether it is joined to ground beyond, who stands on it, and its
+      // outline. What that reading settles stands; only ground too large for it is judged here.
+      if (narrow && area.every((node) => node.members !== null)) {
+        const places = [];
+        for (const node of area) {
+          const read = readRegion(node.region);
+          for (const at of node.members) places.push([read.places[at * 2], read.places[at * 2 + 1]]);
+        }
+        if (narrow.decide(start.holder, places) !== "") continue;
+      }
+      if (held) continue;
       // Not its country itself: ground that holds its seat (the part of the region its capital stands on), or,
       // with no seat known, the most of its land. A pocket is ground cut off from the country, and the country
       // is fought for region by region (settleGround).
@@ -693,7 +802,338 @@ const fillSurrounded = (run, painted = []) => {
         if (made.shape?.length > 0) run.fillsMade.push({ pocket: run.filled.length, region: atlas.regions[region].id, shape: made.shape });
       }
       if (fallen.regions.length > 0) run.filled.push(fallen);
+      narrow?.forget();
       run.say({ k: "pocket", region: atlas.regions[area[0].region].id, name: atlas.regions[area[0].region].name, from: start.holder, to, regions: [...new Set(area.map((node) => atlas.regions[node.region].id))] });
+    }
+  }
+};
+
+// The net narrow ground is looked for over: its points this share of TAKE_KM apart (2 km in the modern era).
+const NARROW_OF_TAKE = 1 / 6;
+// Ground of one side reached over more than this many points of the net is not narrow (some 4,800 km2 in the modern
+// era: a strip 5 km broad and 300 km long is narrow): what the regions' own reading (fillSurrounded) makes of it
+// stands.
+const NARROW_MOST = 1200;
+// Nor, looked at from beside a band, is ground with a point in it whose side holds all round it this share of
+// TAKE_KM off (10 km in the modern era: it is at least twice that across), asked at every so many points reached.
+// Ground reached from beside an advance is mostly the enemy's country beyond it, and so a look into it is known to be
+// no narrow ground a few dozen points in, not a thousand (a month of the owner's war in Mexico ran a third longer
+// for looks run on to NARROW_MOST). Ground that wide holds places the regions' own reading sees.
+const NARROW_DEEP_OF_TAKE = 0.8;
+const NARROW_DEEP_EVERY = 4;
+// A place is within narrow ground fallen when a point of the net this many steps round it is of it.
+const NARROW_WITHIN_STEPS = 1;
+
+// Narrow ground surrounded. "why are these encircled areas with no enemy
+// troops not being filled in" (the owner, 2026-11-27): an advance in lanes
+// left strips of Mexico between them, 5 km broad and as long as the advance,
+// shut in by what the lanes took and by the river behind them, and nothing
+// closed them. The regions' own reading (fillSurrounded) cannot see them: a
+// region is measured at places some 15 km apart, and a strip narrower than that
+// holds one or none of them, beside the enemy's places across the band next to
+// it. So the ground itself is asked, as everything else asks it (ground.js
+// holderAt), over a net of points NARROW_OF_TAKE of TAKE_KM apart, from just
+// beyond the edges of the bands laid today (a ring is closed by a band laid:
+// closeNarrow), and from the places of any pocket the regions' reading finds in
+// regions with ground taken in them, which this reading then decides:
+//
+//   the ground   the points of the net one side holds, joined to one another,
+//                across region borders as readily as inside a region
+//   surrounded   every point round it is its enemy's, or the sea, or off the
+//                map, or a country outside the war (a wall like the sea, unless
+//                it lets the ground's side through). Where it reaches a region
+//                none of whose ground anybody has taken (its side's country
+//                itself, or what fillSurrounded reads), it is open; where it
+//                runs on past NARROW_MOST points, or (looked at from beside
+//                a band) holds a point deep inside it, it is not narrow, and
+//                what the regions' reading makes of it stands
+//   empty, and   as fillSurrounded has them: nobody of its side stands on it,
+//   in conquer   it is not its side's seat, and what is round it is an advance
+//   mode         (or its enemy's own land given back)
+//
+// What falls, falls as a fill in each region it lies in (ground.js fill): the
+// places of the region's own that lie in it, if any, and its outline TRACED
+// over the ground it held (outline.js, by ground.js's own rule), within a step
+// of the net of the points found. No shape is made up for it: the outline is
+// the edge of the strokes round it. Noted in run.filled as one, as a pocket is.
+// One reading an evening: { look(owner, lng, lat), decide(side, [[lng, lat]...]) }.
+const narrowReader = (run) => {
+  const { atlas, ground, relations, holders, era } = run;
+  const { measure } = atlas;
+  const net = TAKE_KM[era] * NARROW_OF_TAKE;
+  // The net is laid in degrees, a step across as broad as one up at the whole degree of latitude it is laid for:
+  // one net to each such degree, so that two looks near each other share their points.
+  const nets = new Map();
+  // (The region each point of a net lies in never changes: kept for the run, as the map's own shapes are.)
+  if (!run.netRegions) run.netRegions = new Map();
+  const netFor = (lat) => {
+    const degree = Math.round(lat);
+    let made = nets.get(degree);
+    if (!made) {
+      const stepX = offsetBy(0, degree, net, 0, measure)[0];
+      const stepY = offsetBy(0, degree, 0, net, measure)[1] - degree;
+      if (!run.netRegions.has(degree)) run.netRegions.set(degree, new Map());
+      made = { degree, stepX, stepY, cells: new Map(), of: new Map(), regions: run.netRegions.get(degree) };
+      nets.set(degree, made);
+    }
+    return made;
+  };
+  const SPAN = 1 << 22;
+  const keyOf = (col, row) => (col + SPAN / 2) * SPAN + (row + SPAN / 2);
+  // Who holds a point of a net, and its region: { holder ("" in the sea or off the map), region }.
+  const cellOf = (grid, col, row) => {
+    const key = keyOf(col, row);
+    let cell = grid.cells.get(key);
+    if (!cell) {
+      const lng = col * grid.stepX;
+      const lat = row * grid.stepY;
+      let region = grid.regions.get(key);
+      if (region === undefined) {
+        region = atlas.regionAt(lng, lat);
+        grid.regions.set(key, region);
+      }
+      cell = { key, col, row, lng, lat, region, holder: region >= 0 ? ground.holderAt(lng, lat, region) : "" };
+      grid.cells.set(key, cell);
+    }
+    return cell;
+  };
+  const floods = [];
+  const conquering = run.troops.filter((troop) => !troop.gone && !troop.out && troop.region >= 0 && troop.mode === "conquer");
+  // What a side holds in all, in square kilometres, as the ground has it (a region half taken counts half).
+  const lands = new Map();
+  const landOf = (side) => {
+    const key = nameKey(side);
+    if (lands.has(key)) return lands.get(key);
+    const ours = (name) => Boolean(name) && relations.together(name, side);
+    let all = 0;
+    for (let region = 0; region < atlas.regions.length; region += 1) all += atlas.regions[region].areaKm2 * (ground.has(region) ? ground.shareOf(region, ours) : ours(holders.holder(region)) ? 1 : 0);
+    lands.set(key, all);
+    return all;
+  };
+  // Whether a point of a side's ground lies deep in it: its side's all round it NARROW_DEEP_OF_TAKE of TAKE_KM off, at
+  // eight points of the net. Ground with such a point in it is not narrow.
+  const far = Math.max(2, Math.round(NARROW_DEEP_OF_TAKE / NARROW_OF_TAKE));
+  const slant = Math.round(far / Math.SQRT2);
+  const ROUND = [[far, 0], [-far, 0], [0, far], [0, -far], [slant, slant], [slant, -slant], [-slant, slant], [-slant, -slant]];
+  const deep = (grid, { col, row }, side) => ROUND.every(([dc, dr]) => {
+    const other = cellOf(grid, col + dc, row + dr);
+    return Boolean(other.holder) && relations.together(other.holder, side);
+  });
+  // The ground of one side joined to a point of the net, and what lies round it. `deepEnds`: whether it ends at a
+  // point deep in it (a look from beside an advance, mostly into the enemy's country beyond it); not for ground the
+  // regions' reading found surrounded, which is read on until it is known to be open, or to be large.
+  const flood = (grid, seed, deepEnds = true) => {
+    const side = seed.holder;
+    const index = floods.length;
+    // (`capped`: open for having run on past NARROW_MOST points, or to a point deep in it, and so not known to be
+    // open or closed.)
+    const found = { index, grid, side, cells: [], open: false, capped: false, round: new Map(), fell: false };
+    floods.push(found);
+    grid.of.set(seed.key, index);
+    found.cells.push(seed);
+    for (let turn = 0; turn < found.cells.length && !found.open; turn += 1) {
+      const { col, row } = found.cells[turn];
+      for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const cell = cellOf(grid, col + dc, row + dr);
+        const other = grid.of.get(cell.key);
+        if (other !== undefined && (other === index || relations.together(floods[other].side, side))) {
+          // (Ground of its side another look found open: so is this. One it found closed has fallen since, or is
+          // held: a wall.)
+          if (other !== index && floods[other].open) {
+            found.open = true;
+            found.capped = floods[other].capped;
+            break;
+          }
+          continue;
+        }
+        // The sea, or off the map: a wall.
+        if (!cell.holder) continue;
+        if (relations.together(cell.holder, side)) {
+          if (!ground.has(cell.region)) {
+            found.open = true;
+            break;
+          }
+          grid.of.set(cell.key, index);
+          found.cells.push(cell);
+          if (found.cells.length > NARROW_MOST || (deepEnds && found.cells.length % NARROW_DEEP_EVERY === 0 && deep(grid, cell, side))) {
+            found.open = true;
+            found.capped = true;
+            break;
+          }
+          continue;
+        }
+        if (relations.hostile(cell.holder, side)) {
+          const entry = found.round.get(nameKey(cell.holder)) ?? { owner: cell.holder, count: 0 };
+          entry.count += 1;
+          found.round.set(nameKey(cell.holder), entry);
+          continue;
+        }
+        // A country outside the war is a wall like the sea, unless it lets the ground's side through.
+        if (relations.feeds(side, cell.holder)) {
+          found.open = true;
+          break;
+        }
+      }
+    }
+    return found;
+  };
+  // Whether a place lies within ground a look found: a point of its net within NARROW_WITHIN_STEPS steps of it is.
+  const within = (found) => (lng, lat) => {
+    const { grid } = found;
+    const col = Math.floor(lng / grid.stepX);
+    const row = Math.floor(lat / grid.stepY);
+    for (let dc = -NARROW_WITHIN_STEPS; dc <= NARROW_WITHIN_STEPS + 1; dc += 1) {
+      for (let dr = -NARROW_WITHIN_STEPS; dr <= NARROW_WITHIN_STEPS + 1; dr += 1) {
+        if (grid.of.get(keyOf(col + dc, row + dr)) === found.index) return true;
+      }
+    }
+    return false;
+  };
+  // Whether ground a look found is a pocket, and falls: to whom, or "".
+  const fallsTo = (found) => {
+    const { side, cells } = found;
+    if (found.open || found.round.size === 0) return "";
+    const inside = within(found);
+    // Nobody of its side stands on it.
+    for (const troop of run.troops) {
+      if (troop.gone || !relations.together(troop.owner, side) || troop.region < 0) continue;
+      if (relations.together(ground.holderAt(troop.lng, troop.lat, troop.region), side) && inside(troop.lng, troop.lat)) return "";
+    }
+    // Not its side's seat: the part of the region its capital stands on, or, with no seat known (or one it has
+    // lost), the most of what it holds.
+    const known = run.capitalRegionOf(side);
+    const town = known >= 0 && relations.together(holders.holder(known), side) ? run.townsIn(known).find((entry) => entry.capital) ?? null : null;
+    if (town && inside(town.lng, town.lat) && relations.together(ground.holderAt(town.lng, town.lat, known), side)) return "";
+    if (!town && cells.length * net * net >= 0.5 * landOf(side)) return "";
+    const to = [...found.round.values()].sort((one, other) => other.count - one.count || (nameKey(one.owner) < nameKey(other.owner) ? -1 : 1))[0].owner;
+    const regions = [...new Set(cells.map((cell) => cell.region))];
+    // Its own land given back needs nobody to march for it; anything else needs the enemy round it to be conquering near it.
+    const homecoming = regions.every((region) => relations.together(to, holders.sovereign(region)));
+    const middle = cells[cells.length >> 1];
+    const span = Math.sqrt(cells.length) * net;
+    if (!homecoming && !conquering.some((troop) => relations.together(troop.owner, to) && kmBetween(troop.lng, troop.lat, middle.lng, middle.lat, measure) <= LINK_KM[era] + span)) return "";
+    // (Where the story has said who a region goes to, it is the story's: director.js.)
+    if (regions.some((region) => !takeable(run, to, region) || (run.driven.get(region) && !relations.together(to, run.driven.get(region).to)))) return "";
+    return to;
+  };
+  // It falls: in each region it lies in, as one fill.
+  const fall = (found, to) => {
+    found.fell = true;
+    const fallen = { at: run.dateOf(run.day), from: found.side, to, regions: [], whole: [] };
+    const inside = within(found);
+    const byRegion = new Map();
+    for (const cell of found.cells) {
+      const entry = byRegion.get(cell.region) ?? { starts: [], from: new Set() };
+      entry.starts.push([cell.lng, cell.lat]);
+      entry.from.add(cell.holder);
+      byRegion.set(cell.region, entry);
+    }
+    for (const [region, entry] of [...byRegion].sort((one, other) => one[0] - other[0])) {
+      // (The places of the region's own that lie in it, held by its side.)
+      const places = [];
+      const all = samplesOf(atlas, region);
+      for (let place = 0; place < all.length / 2; place += 1) {
+        const lng = all[place * 2];
+        const lat = all[place * 2 + 1];
+        if (inside(lng, lat) && relations.together(ground.holderAt(lng, lat, region), found.side)) places.push(place);
+      }
+      // (Its outline traced where the run is to be drawn, as a pocket's is; and always where it holds none of the
+      // region's places, as narrow ground may not: its outline is then all it holds.)
+      const traced = run.drawFills || places.length === 0;
+      const made = ground.fill(to, region, places, [...entry.from], traced ? { outline: true, starts: entry.starts, within: inside, areaKm2: entry.starts.length * net * net } : {});
+      if (!made) continue;
+      fallen.regions.push(atlas.regions[region].id);
+      if (run.drawFills && made.shape?.length > 0) run.fillsMade.push({ pocket: run.filled.length, region: atlas.regions[region].id, shape: made.shape });
+    }
+    if (fallen.regions.length === 0) return;
+    run.filled.push(fallen);
+    const first = found.cells[0].region;
+    run.say({ k: "pocket", region: atlas.regions[first].id, name: atlas.regions[first].name, from: found.side, to, regions: fallen.regions });
+  };
+  // The ground of its side joined to a point near a place (the nearest point of the net, or one round it, that its
+  // side holds), read once: the look that found it, or null where its side holds none of them or the ground there
+  // lies in a region nobody has taken any of.
+  const floodAt = (lng, lat, wanted, deepEnds) => {
+    const grid = netFor(lat);
+    const col = Math.round(lng / grid.stepX);
+    const row = Math.round(lat / grid.stepY);
+    for (const [dc, dr] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const cell = cellOf(grid, col + dc, row + dr);
+      if (!cell.holder || !wanted(cell.holder) || !ground.has(cell.region)) continue;
+      const known = grid.of.get(cell.key);
+      if (known !== undefined) return relations.together(floods[known].side, cell.holder) ? floods[known] : null;
+      return flood(grid, cell, deepEnds);
+    }
+    return null;
+  };
+  // A look from just beyond a band a country laid today: ground of its enemy's there, joined, falls if it is a pocket.
+  const look = (owner, lng, lat) => {
+    const grid = netFor(lat);
+    const seed = cellOf(grid, Math.round(lng / grid.stepX), Math.round(lat / grid.stepY));
+    if (!seed.holder || grid.of.has(seed.key) || !relations.hostile(owner, seed.holder) || !ground.has(seed.region)) return;
+    const found = flood(grid, seed);
+    const to = fallsTo(found);
+    if (to) fall(found, to);
+  };
+  // Ground the regions' reading found surrounded, in regions with ground taken in them, read again here from its
+  // places: what this reading finds closed falls or stands by its rule, and what it finds open is no pocket.
+  // Returns "open" where some of it is joined to ground beyond (no pocket), "settled" where all of it was read here,
+  // and "" where some of it runs on past NARROW_MOST points (the regions' reading stands).
+  const decide = (side, places) => {
+    const read = [];
+    let large = false;
+    for (const [lng, lat] of places) {
+      const found = floodAt(lng, lat, (name) => relations.together(name, side), false);
+      if (!found || read.includes(found)) continue;
+      if (found.open && !found.capped) return "open";
+      if (found.capped) large = true;
+      read.push(found);
+    }
+    if (large) return "";
+    for (const found of read) {
+      if (found.fell || found.decided) continue;
+      found.decided = true;
+      const to = fallsTo(found);
+      if (to) fall(found, to);
+    }
+    return "settled";
+  };
+  // (Ground changed by the regions' reading since: asked again.)
+  const forget = () => nets.clear();
+  return { look, decide, forget, net };
+};
+
+// The narrow ground a band laid today closed round (narrowReader): looked for from just beyond the edges of what a
+// formation took today. Standing, all round each of its parts' places. Going, along the outer side of each of its
+// two outer parts' bands every two steps of the net, ends and all, and ahead of it (the rest of what it took lies
+// under its own ground, today's or what it took before).
+const AROUND = [[1, 0], [-1, 0], [0, 1], [0, -1], [0.71, 0.71], [0.71, -0.71], [-0.71, 0.71], [-0.71, -0.71]];
+const closeNarrow = (run, narrow) => {
+  const { measure } = run.atlas;
+  const { net, look } = narrow;
+  for (const { owner, from, to, km, side } of run.laidToday ?? []) {
+    const out = km + net;
+    if (!side) {
+      for (const [dx, dy] of AROUND) {
+        const [lng, lat] = offsetBy(from[0], from[1], dx * out, dy * out, measure);
+        look(owner, lng, lat);
+      }
+      continue;
+    }
+    const [ex, ey] = localKm(to[0], to[1], from[0], from[1], measure);
+    const length = Math.sqrt(ex * ex + ey * ey) || 1;
+    // (Across the way to that side, east and north; and ahead.)
+    const ax = (side * ey) / length;
+    const ay = (-side * ex) / length;
+    const pieces = Math.ceil(length / (2 * net));
+    for (let piece = 0; piece <= pieces; piece += 1) {
+      const along = pointBetween(from[0], from[1], to[0], to[1], piece / pieces, measure);
+      const [lng, lat] = offsetBy(along[0], along[1], ax * out, ay * out, measure);
+      look(owner, lng, lat);
+    }
+    for (const [ahead, aside] of [[1, 0], [0.71, 0.71]]) {
+      const [lng, lat] = offsetBy(to[0], to[1], ((ahead * ex) / length + aside * ax) * out, ((ahead * ey) / length + aside * ay) * out, measure);
+      look(owner, lng, lat);
     }
   }
 };
@@ -793,7 +1233,9 @@ export const settleGround = (run) => {
     else changeHands(run, region, to, [], "fell");
   }
 
-  fillSurrounded(run, painted);
+  const narrow = narrowReader(run);
+  fillSurrounded(run, painted, narrow);
+  closeNarrow(run, narrow);
 
   const changed = ground.changed();
   if (changed.length === 0) return;
