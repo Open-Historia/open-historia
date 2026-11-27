@@ -64,7 +64,8 @@ const STILL_KM = 2;
 //   memo    places of the spiral round one place already found taken or not to do, kept by the caller while they stay
 //           so (nobody leaves a place in the meantime): the next looked for there, on the same ground (`ground`, a
 //           word for the kinds of ground it may be put on), begins past them
-export const placeApart = (at, { measure, regionAt, steps, fits, free, least, tries = SPIRAL_TRIES, closer = true, memo = null, ground = "" }) => {
+//   reached   told the km the place found is free at (`km`): less than `least` where the spiral was drawn tighter
+export const placeApart = (at, { measure, regionAt, steps, fits, free, least, tries = SPIRAL_TRIES, closer = true, memo = null, ground = "", reached = null }) => {
   const look = (fit, step, km, pass) => {
     const key = memo ? `${at[0]}|${at[1]}|${ground}|${pass}|${step}` : "";
     let first = memo?.get(key) ?? 1;
@@ -73,6 +74,7 @@ export const placeApart = (at, { measure, regionAt, steps, fits, free, least, tr
       const place = offsetBy(at[0], at[1], east * step, north * step, measure);
       if (fit(place, regionAt(place[0], place[1])) && free(place[0], place[1], km)) {
         memo?.set(key, index);
+        if (reached) reached.km = km;
         return place;
       }
       first = index + 1;
@@ -99,7 +101,9 @@ export const placeApart = (at, { measure, regionAt, steps, fits, free, least, tr
 };
 
 // Things standing on the map (each with lng and lat), kept apart: each in the order given stands where it is where
-// nobody laid down before it stands within `apartKm`, else at the place placeApart finds round it.
+// nobody laid down before it stands within `apartKm`, else at the place placeApart finds round it. Where the ground
+// round it has no room at `apartKm` and the place found is free only closer, one whose own place is free at half that
+// stays where it is: it would stand little better there, and is not moved about from one day to the next.
 //   stepsOf(thing)   the spacings its spiral is drawn at, widest first
 //   fitsOf(thing)    the kinds of ground it may be put on, best first
 //   groundOf(thing)  a word for them: two that stand on one place with the same word may be put on the same ground
@@ -116,8 +120,9 @@ export const keepApart = (things, { measure, regionAt, apartKm, stepsOf, fitsOf,
   for (const thing of things) {
     if (!Number.isFinite(thing?.lng) || !Number.isFinite(thing?.lat)) continue;
     if (!free(thing.lng, thing.lat, apartKm)) {
-      const place = placeApart([thing.lng, thing.lat], { measure, regionAt, steps: stepsOf(thing), fits: fitsOf(thing), free, least: apartKm, memo, ground: groundOf(thing) });
-      if (place) {
+      const reached = { km: apartKm };
+      const place = placeApart([thing.lng, thing.lat], { measure, regionAt, steps: stepsOf(thing), fits: fitsOf(thing), free, least: apartKm, memo, ground: groundOf(thing), reached });
+      if (place && !(reached.km < apartKm && free(thing.lng, thing.lat, reached.km / 2))) {
         move(thing, place, regionAt(place[0], place[1]));
         moved += 1;
       }

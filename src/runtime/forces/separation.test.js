@@ -212,7 +212,7 @@ test("where the ground has no room at the least distance, they stand closer, but
   const kit = worldOf({ layout: ["~~~", "~A~", "~~~"], legend, step: 0.004 });
   const [lng, lat] = kit.place(1, 1);
   const things = Array.from({ length: 50 }, (_, at) => ({ id: `t${at}`, lng, lat }));
-  keepApart(things, {
+  const keep = () => keepApart(things, {
     measure: kit.atlas.measure,
     regionAt: (x, y) => kit.atlas.regionAt(x, y),
     apartKm: LEAST,
@@ -223,8 +223,13 @@ test("where the ground has no room at the least distance, they stand closer, but
       thing.lat = place[1];
     },
   });
+  assert.equal(keep(), 49);
   assert.equal(new Set(things.map((thing) => `${thing.lng},${thing.lat}`)).size, 50, "fifty places");
   assert.ok(things.every((thing) => kit.atlas.regionAt(thing.lng, thing.lat) >= 0), "every one on the rock");
+  // Kept apart again (the next day), nobody is moved: each stands as well as the rock has room for.
+  const before = things.map((thing) => [thing.lng, thing.lat]);
+  assert.equal(keep(), 0);
+  assert.deepEqual(things.map((thing) => [thing.lng, thing.lat]), before);
 });
 
 test("one at sea is kept apart at sea, and one ashore never put in it", () => {
