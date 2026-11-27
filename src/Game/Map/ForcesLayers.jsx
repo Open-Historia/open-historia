@@ -544,7 +544,7 @@ const ForcesLayers = () => {
           paint={{ "line-color": ["get", "color"], "line-width": OUTLINE_WIDTH, "line-opacity": 0.95 }}
         />
       </Source>
-      <ForcesArrows forces={begun ? forces : null} colorOf={colors.counter} beforeId={lineBefore} />
+      <ForcesArrows forces={begun ? forces : null} colorOf={colors.counter} beforeId={lineBefore} fan={fan} />
       <Source id="forces-orders-source" type="geojson" data={orderData}>
         <Layer
           id="forces-orders-casing"

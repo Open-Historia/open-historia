@@ -13,6 +13,7 @@
 //
 //   waysOf        each formation's way of the run, read once for a record of them
 //   placeOnWay    where a way has its formation on a day of the run (a fraction of one too)
+//   counterPlace  where its counter is drawn that day: there, or drawn apart from others (forcesFan.js)
 //   replayFrame   the counters as they stand on a day of the run
 //
 // Pure, and runs in bare node. The playing itself is useMarchReplay.js.
@@ -52,6 +53,22 @@ export const placeOnWay = (points, day) => {
   return [end.lng, end.lat];
 };
 
+// Where a formation's counter is drawn on a day of the run: on its way (placeOnWay), and, where its counter is drawn
+// somewhere other than where it stands (`drawn`, forcesFan.js fanPlaces), that much off its way as it has gone of it,
+// so that it comes to where it is drawn at the end of its way and no jump is seen as the playing ends. The arrows
+// (forcesArrows.js) put their heads here too, so that each stands on its counter.
+export const counterPlace = (points, day, drawn = null) => {
+  const at = placeOnWay(points, day);
+  if (!at || !drawn) return at;
+  const first = points[0];
+  const end = points[points.length - 1];
+  const span = end.day - first.day;
+  const gone = span > 0 ? Math.max(0, Math.min(1, (day - first.day) / span)) : 1;
+  at[0] += (drawn[0] - end.lng) * gone;
+  at[1] += (drawn[1] - end.lat) * gone;
+  return at;
+};
+
 // The counters (formationFeatures, forcesFeatures.js) as they stand on a day of the run: each that went somewhere
 // where its way has it that day, one raised during the run not yet there before the day it was raised, and once its
 // way is done, as it now stands; the rest as they are.
@@ -71,15 +88,7 @@ export const replayFrame = (troops, ways, day, { within = null, fan = null } = {
     let shown = feature;
     if (way && day < way[way.length - 1].day) {
       if (day < way[0].day) continue;
-      const at = placeOnWay(way, day);
-      const drawn = fan?.get(id);
-      if (at && drawn) {
-        const end = way[way.length - 1];
-        const span = end.day - way[0].day;
-        const gone = span > 0 ? Math.max(0, Math.min(1, (day - way[0].day) / span)) : 1;
-        at[0] += (drawn[0] - end.lng) * gone;
-        at[1] += (drawn[1] - end.lat) * gone;
-      }
+      const at = counterPlace(way, day, fan?.get(id) ?? null);
       if (at) shown = { ...feature, geometry: { type: "Point", coordinates: at } };
     }
     if (within && !within(shown.geometry.coordinates[0], shown.geometry.coordinates[1])) continue;

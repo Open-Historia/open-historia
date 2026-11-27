@@ -42,7 +42,7 @@ const ROUND_PART = 0.4;
 const ROUND_STEPS = 5;
 
 // A track as a fine run of points, each with the day the troop was there.
-const curveOf = (track) => {
+export const curveOf = (track) => {
   const days = [];
   const xs = [];
   const ys = [];
@@ -663,7 +663,7 @@ const groupWay = (stage, group, since, day) => {
 
 // A way cut in two at a day: what was walked before it, and what since. Either
 // may be null.
-const cutWay = (way, since) => {
+export const cutWay = (way, since) => {
   const count = way.days.length;
   if (!(way.days[0] < since)) return [null, way];
   if (way.days[count - 1] <= since) return [way, null];
@@ -673,13 +673,22 @@ const cutWay = (way, since) => {
   const part = span > 0 ? (since - way.days[first]) / span : 0;
   const cutX = way.xs[first] + (way.xs[first + 1] - way.xs[first]) * part;
   const cutY = way.ys[first] + (way.ys[first + 1] - way.ys[first]) * part;
+  // (Copied as typed arrays: a playing cuts every way on the screen at every frame.)
+  const before = (values, cut) => {
+    const out = new Float64Array(first + 2);
+    out.set(values.subarray(0, first + 1));
+    out[first + 1] = cut;
+    return out;
+  };
+  const after = (values, cut) => {
+    const out = new Float64Array(count - first);
+    out[0] = cut;
+    out.set(values.subarray(first + 1), 1);
+    return out;
+  };
   return [
-    { xs: [...way.xs.subarray(0, first + 1), cutX], ys: [...way.ys.subarray(0, first + 1), cutY] },
-    {
-      xs: Float64Array.of(cutX, ...way.xs.subarray(first + 1)),
-      ys: Float64Array.of(cutY, ...way.ys.subarray(first + 1)),
-      days: Float64Array.of(since, ...way.days.subarray(first + 1)),
-    },
+    { xs: before(way.xs, cutX), ys: before(way.ys, cutY) },
+    { xs: after(way.xs, cutX), ys: after(way.ys, cutY), days: after(way.days, since) },
   ];
 };
 
@@ -765,6 +774,9 @@ export const frontArrowFeatures = (shown, colorsOf, {
     const least = leastOf ? leastOf(drawing) : 0;
     const now = Array.isArray(day) ? day[at] : day;
     const staged = Boolean(stage) && now !== null && now !== undefined;
+    // The way a group came between two days: the middle of its members' ways, as the stage has them, unless the
+    // drawing gives its own (the forces engine's, which ends each on its counters: forcesArrows.js).
+    const wayOfGroup = typeof drawing.groupWay === "function" ? drawing.groupWay : (group, since, until) => groupWay(stage, group, since, until);
     // The fewest troops an arrow of each side is drawn for. (A drawing that
     // leaves out troops it need not draw, off the screen, says how many each
     // side has standing in all: `fielded`.)
@@ -818,8 +830,8 @@ export const frontArrowFeatures = (shown, colorsOf, {
     const shared = (group, present, alpha) => {
       if (present.length < fewest[group.side] && !present.some((member) => drawing.troops[group.side][member].named)) return;
       const since = now - days;
-      const recent = groupWay(stage, group, since, now);
-      const past = recent || still ? groupWay(stage, group, stage.start, Math.min(now, since)) : null;
+      const recent = wayOfGroup(group, since, now);
+      const past = recent || still ? wayOfGroup(group, stage.start, Math.min(now, since)) : null;
       const lead = drawing.troops[group.side][present[0]];
       const colours = colorsOf(lead.owner);
       write(past, recent, now, groupBreadth(present.length), {
@@ -864,9 +876,10 @@ export const frontArrowFeatures = (shown, colorsOf, {
       }
     }
     drawing.troops.forEach((list, side) => list.forEach((troop, index) => {
-      if (!troop?.way) return;
       const grouped = together[side].has(index);
       const wasGrouped = fading ? wasTogether[side].has(index) : grouped;
+      // (One drawn only in its group's arrow is not asked for its own way: a drawing may work that out only when asked.)
+      if ((grouped && wasGrouped) || !troop?.way) return;
       if (!grouped) single(troop, side, index, wasGrouped ? shows : 1);
       else if (!wasGrouped) single(troop, side, index, 1 - shows);
     }));
