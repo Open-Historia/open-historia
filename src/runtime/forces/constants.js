@@ -105,10 +105,11 @@ export const REPLACE_PER_DAY = 0.8;
 // conquering paints the ground it walks over (taking.js): its parts abreast
 // across its front, each along its own way, about this many kilometres to
 // each side of the formation at full strength, the front a formation of its
-// time can hold; crowded by its own side's, half the way to the nearest of
-// them (never under half of this), so that a line paints its whole front and
-// no more. Where it stands still, or is locked in a fight, it paints nothing
-// more: the front stays where it is until somebody gives way.
+// time can hold; crowded by its own side's abreast of it, half the way to the
+// nearest of them (never under half of this), so that a line paints its whole
+// front and no more. Where it stands still it holds what it stands on, the same
+// ground every day; locked in a fight it takes nothing new: the front stays
+// where it is until somebody gives way.
 export const TAKE_KM = Object.freeze([5, 6, 10, 12]);
 // Formations of one line stand no farther apart than this many times TAKE_KM (abreast, in lanes, in rows): near
 // enough that what they paint meets, and no strip of the enemy's is left between them.

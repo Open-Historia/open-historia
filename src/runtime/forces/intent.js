@@ -572,7 +572,7 @@ const nearestTo = (measure, troops, lng, lat) => {
   return least;
 };
 
-// What lies round a place of the enemy's: RING_RAYS ways out of it, each looked along a breadth at a time as far as
+// What lies round a place of the enemy's: RING_RAYS ways out of it, each looked along half a breadth at a time as far as
 // RING_REACH links, to the first place that is not his: ground its own side holds, the sea, or a country outside the
 // war (a wall, as the sea is, unless it lets him through: taking.js fillSurrounded counts it so). A way that meets
 // none is open. Where nearly all are closed (RING_CLOSED_LEAST, and RING_OURS_LEAST of them by its own side's
@@ -585,7 +585,9 @@ export const ringOf = (run, owner, centre) => {
   if (start < 0) return null;
   const enemy = ground.holderAt(centre[0], centre[1], start);
   if (!enemy || !relations.hostile(owner, enemy)) return null;
-  const step = TAKE_KM[era];
+  // (Half a breadth at a time: a gap narrower than a breadth is a gap all the same, and what is surrounded is read
+  // on the ground itself, where such a gap leaves it open: taking.js narrowReader.)
+  const step = TAKE_KM[era] / 2;
   const reach = RING_REACH * LINK_KM[era];
   const hits = new Array(RING_RAYS).fill(null);
   let closed = 0;

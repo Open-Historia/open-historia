@@ -204,7 +204,10 @@ test("ground cut off with nobody on it falls to the enemy round it; held by a fo
   // "why is it using circles like that at all" (the owner, 2026-11-15): what fell is kept as a fill, the places it
   // took and who it took them from, and no band is made up for it.
   const rows = empty.run.result().forces.claims[empty.kit.id(0, 1)];
-  assert.equal(rows.filter((row) => row[1] !== "fill").length, 1, "the one band Aland took, and no other");
+  // (Besides the band, the formation standing on it holds where it stands: its parts' bands of no length.)
+  const bands = rows.filter((row) => row[1] !== "fill");
+  assert.equal(bands.filter((row) => row[1] !== row[3] || row[2] !== row[4]).length, 1, "the one band Aland took, and no other");
+  assert.ok(bands.every((row) => row[0] === "Aland"));
   const [fill] = rows.filter((row) => row[1] === "fill");
   assert.deepEqual([fill[0], fill[3]], ["Aland", ["Borduria"]]);
   assert.ok(fill[4].length >= 2 && fill.length === 5, "its places, and no shape: the turn works that out (forcesFillShapes.js)");
