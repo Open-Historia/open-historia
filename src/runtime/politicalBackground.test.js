@@ -196,13 +196,16 @@ test("a committed background run logs verbosely, and outside verbose mode when a
 
 test("a committed background run records the ground each actor holds, and the next run feels a loss", async () => {
   const world = { ...makeWorld(), regionOwnershipOverrides: { r1: "A", r2: "A", r3: "A", r4: "A" } };
-  const first = await advancePoliticalBackgroundSimulation({ world, fromDate: "2014-03-22", toDate: "2014-04-22", round: 2, backgroundAdvance });
+  const regionCatalog = Object.entries(world.regionOwnershipOverrides).map(([id,country]) => ({ id, country }));
+  const first = await advancePoliticalBackgroundSimulation({ world, regionCatalog, fromDate: "2014-03-22", toDate: "2014-04-22", round: 2, backgroundAdvance });
   assert.deepEqual(first.world.politicalSimulation.heldRegions, { A: 4 });
+  assert.match(first.world.politicalSimulation.heldRegionBasis, /^catalog:4:/);
 
   const shrunk = { ...first.world, regionOwnershipOverrides: { r1: "A", r2: "Elsewhere", r3: "Elsewhere", r4: "Elsewhere" } };
   let seen;
   const second = await advancePoliticalBackgroundSimulation({
     world: shrunk,
+    regionCatalog,
     fromDate: "2014-04-22",
     toDate: "2014-05-22",
     round: 3,

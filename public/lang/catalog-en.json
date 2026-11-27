@@ -9642,6 +9642,7 @@
   "Native total population",
   "Native validation checks these outcomes before accepting a turn.",
   "Native value not yet assessed.",
+  "Native war weariness ({{value}}/100).",
   "Native:",
   "Native: {{id}}",
   "Native: {{value}}",

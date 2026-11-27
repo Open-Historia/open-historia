@@ -4,7 +4,7 @@ import { applyPoliticalActorOperations, POLITICAL_ACTOR_OPS } from "./politicalA
 import { normalizePoliticalActors } from "./politicalActors.js";
 import { advancePoliticalBackgroundBatchInWorker } from "./politicalBackgroundClient.js";
 import { buildPoliticalClockPlan, normalizePoliticalSimulationClock } from "./politicalClock.js";
-import { derivePoliticalStructuralSignals, heldRegionCounts } from "./politicalStructuralPressure.js";
+import { derivePoliticalStructuralSignals, politicalTerritorySnapshot } from "./politicalStructuralPressure.js";
 
 const cloneValue = (value) => {
   if (value == null || typeof value !== "object") return value;
@@ -60,6 +60,7 @@ export const describePoliticalBackgroundResult = (political) => {
 export const advancePoliticalBackgroundSimulation = async ({
   world,
   previousWorld = null,
+  regionCatalog = [],
   fromDate = "",
   toDate = "",
   round = 0,
@@ -87,13 +88,17 @@ export const advancePoliticalBackgroundSimulation = async ({
     };
   }
 
-  const signalsByPolity = derivePoliticalStructuralSignals({ ...inputWorld, politicalActors: actors }, {
+  const politicalWorld = { ...inputWorld, politicalActors: actors };
+  const territorySnapshot = politicalTerritorySnapshot(politicalWorld, regionCatalog);
+  const signalsByPolity = derivePoliticalStructuralSignals(politicalWorld, {
     months: plan.elapsedMonths,
     updatedAt: plan.toDate,
     fromDate: plan.effectiveFromDate,
     // A worker catch-up can begin before this turn; use dated native history
     // rather than comparing the wrong start-of-turn snapshot in that case.
     previousWorld: plan.effectiveFromDate === fromDate ? previousWorld : null,
+    regionCatalog,
+    territorySnapshot,
     groups,
   });
 
@@ -157,7 +162,7 @@ export const advancePoliticalBackgroundSimulation = async ({
   const dispositionErrors = dispositionApply.results.filter((entry) => entry.error).map((entry) => entry.error);
 
   // The ground each actor holds now is what the next advance measures a loss against.
-  nextWorld.politicalSimulation = normalizePoliticalSimulationClock({ ...plan.nextClock, heldRegions: heldRegionCounts(nextWorld) });
+  nextWorld.politicalSimulation = normalizePoliticalSimulationClock({ ...plan.nextClock, heldRegions: territorySnapshot.held, heldRegionBasis: territorySnapshot.basis });
   return {
     world: nextWorld,
     skipped: false,

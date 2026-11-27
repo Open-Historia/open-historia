@@ -10635,9 +10635,11 @@ const applySimulationResult = async ({
   // the previous canonical political state is preserved and a later turn can
   // catch up from the unchanged clock.
   try {
+    const primedPoliticalCatalog = getPrimedScenarioRegionCatalog();
     const political = await advancePoliticalBackgroundSimulation({
       world: nextWorld,
       previousWorld: baseWorld,
+      regionCatalog: primedPoliticalCatalog?.length ? primedPoliticalCatalog : (!nextWorld.customRegions ? statsRegionCatalog : null) ?? [],
       fromDate: baseGame.gameDate || baseGame.startDate || "",
       toDate: nextGame.gameDate || nextGame.startDate || "",
       round: nextGame.round || 0,

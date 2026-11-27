@@ -3,6 +3,8 @@
 import { getPoliticalProfileKey } from "./politicalActors.js";
 import { compareGameDates, compareGameDatesNewestFirst, diffGameDays, isCanonicalGameDate } from "./gameDates.js";
 import { NATIONAL_NATIVE_METRICS } from "./statIndexDefinitions.js";
+import { buildOwnerAliasMap, createOwnerResolver, regionBaseOwner } from "./ownerNames.js";
+import { normalizeWarRecords } from "./warRecord.js";
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -58,9 +60,9 @@ const polityKeyResolver = (world) => {
   return (token) => {
     const name = clean(token);
     if (!name) return "";
-    if (Object.prototype.hasOwnProperty.call(byPolity, name)) return name;
-    if (!known.has(name)) known.set(name, getPoliticalProfileKey(world, name));
-    return known.get(name);
+    const key = Object.hasOwn(byPolity, name) ? name : (known.has(name) ? known.get(name) : getPoliticalProfileKey(world, name));
+    known.set(name, key);
+    return key && clean(world?.polityOverrides?.[key]?.status).toLowerCase() !== "dissolved" ? key : "";
   };
 };
 
@@ -200,12 +202,26 @@ const statsSignals = ({ world, previousWorld, fromDate, months, updatedAt, signa
   }
 };
 
-const relationSignals = ({ world, months, updatedAt, signalsByPolity, polityKeyFor }) => {
-  const byPolity = new Map();
+const relationSignals = ({ world, months, updatedAt, signalsByPolity, polityKeyFor, ownerKeyFor }) => {
+  const pairs = new Map();
   for (const relation of asArray(world?.relations)) {
     const score = finite(relation?.score);
-    if (score == null || score > -40) continue;
-    for (const token of [relation?.a, relation?.b]) {
+    if (score == null || score < -100 || score > 100) continue;
+    const left = ownerKeyFor(relation?.a);
+    const right = ownerKeyFor(relation?.b);
+    const sides = [left, right].sort();
+    if (!sides[0] || sides[0] === sides[1]) continue;
+    const key = JSON.stringify(sides);
+    const exact = clean(relation.a) === left && clean(relation.b) === right;
+    const prior = pairs.get(key);
+    // Prefer canonical endpoints. At equal authority, the last record wins,
+    // as in the diplomatic director's pair map. Apply the threshold afterwards.
+    if (!prior || exact || !prior.exact) pairs.set(key, { sides, score, exact });
+  }
+  const byPolity = new Map();
+  for (const { sides, score } of pairs.values()) {
+    if (score > -40) continue;
+    for (const token of sides) {
       const polityKey = polityKeyFor(token);
       if (!polityKey) continue;
       const current = byPolity.get(polityKey) || { worst: 0, count: 0 };
@@ -228,35 +244,46 @@ const relationSignals = ({ world, months, updatedAt, signalsByPolity, polityKeyF
   }
 };
 
-const warSignals = ({ world, months, updatedAt, signalsByPolity, polityKeyFor }) => {
+const MONTH_DAYS = 365.2425 / 12;
+const activeWar = war => clean(war?.status).toLowerCase() === "active";
+const warSignals = ({ world, previousWorld, fromDate, months, updatedAt, signalsByPolity, polityKeyFor }) => {
   const byPolity = new Map();
-  for (const war of asArray(world?.wars)) {
-    if (clean(war?.status).toLowerCase() !== "active") continue;
-    // Game dates, BC included (runtime/gameDates.js); 0 when either is unreadable.
-    const ageDays = Math.max(0, diffGameDays(clean(war?.startedDate), clean(updatedAt)) ?? 0);
-
-    const participants = [...asArray(war?.sideA), ...asArray(war?.sideB)];
-    for (const token of participants) {
-      const polityKey = polityKeyFor(token);
-      if (!polityKey) continue;
-      const state = byPolity.get(polityKey) || { count: 0, longestDays: 0 };
+  const priorWars = new Map(normalizeWarRecords(previousWorld?.wars)
+    .map(war => [war.id, new Set(activeWar(war) ? [...war.sideA, ...war.sideB].map(polityKeyFor).filter(Boolean) : [])]));
+  for (const war of normalizeWarRecords(world?.wars)) {
+    if (!activeWar(war)) continue;
+    const ageDays = diffGameDays(war.startedDate, updatedAt);
+    if (ageDays !== null && ageDays < 0) continue;
+    const participants = new Set([...war.sideA, ...war.sideB].map(polityKeyFor).filter(Boolean));
+    for (const polityKey of participants) {
+      const wasFighting = priorWars.get(war.id)?.has(polityKey);
+      let exposure = ageDays === null ? (wasFighting ? months : Math.min(1, months)) : Math.min(months, ageDays / MONTH_DAYS);
+      // A new participant in an older war has no known join date here.
+      // Bound the exposure instead of assigning the entire war's history.
+      if (previousWorld && !wasFighting && (priorWars.has(war.id) || !isCanonicalGameDate(war.startedDate)
+        || !isCanonicalGameDate(fromDate) || compareGameDates(war.startedDate, fromDate) < 0)) exposure = Math.min(exposure, 1);
+      const state = byPolity.get(polityKey) || { count: 0, longestDays: 0, exposure: 0, sumExposure: 0 };
       state.count += 1;
-      state.longestDays = Math.max(state.longestDays, ageDays);
+      state.longestDays = Math.max(state.longestDays, ageDays ?? 0);
+      state.exposure = Math.max(state.exposure, exposure);
+      state.sumExposure += exposure;
       byPolity.set(polityKey, state);
     }
   }
 
   for (const [polityKey, state] of byPolity) {
+    const concurrency = state.exposure > 0 ? Math.max(0, state.sumExposure / state.exposure - 1) : 0;
     append(signalsByPolity, polityKey, scaledSignal({
       issue: "security",
-      salience: 8 + Math.min(8, Math.max(0, state.count - 1) * 2),
-      strain: 7 + Math.min(8, Math.max(0, state.count - 1) * 2),
+      salience: 8 + Math.min(8, concurrency * 2),
+      strain: 7 + Math.min(8, concurrency * 2),
       lean: 75,
       persistence: 0.88,
       source: source({ id: `wars:${polityKey}:active`, date: updatedAt, note: `Direct belligerent in ${state.count} active war(s).` }),
-    }, months));
+    }, state.exposure));
 
-    if (state.longestDays >= 90) {
+    // Compatibility for unnormalized worlds with no native weariness ledger.
+    if (!Array.isArray(world.warWeariness) && state.longestDays >= 90) {
       const ageSeverity = clamp((state.longestDays - 90) / 720, 0, 1);
       append(signalsByPolity, polityKey, scaledSignal({
         issue: "war_weariness",
@@ -265,23 +292,70 @@ const warSignals = ({ world, months, updatedAt, signalsByPolity, polityKeyFor })
         lean: 100,
         persistence: 0.91,
         source: source({ id: `wars:${polityKey}:weariness`, date: updatedAt, note: `Sustained active war exposure (${state.longestDays} days).` }),
-      }, months));
+      }, Math.min(state.exposure, (state.longestDays - 90) / MONTH_DAYS)));
     }
+  }
+
+  // The settled native war ledger is sparse by design: no row means zero.
+  // Its score already incorporates actual war conditions. Do not add a second
+  // age-based estimate on top, and let residual weariness matter after peace.
+  const weariness = singleSourceByPolity(Object.fromEntries(asArray(world.warWeariness)
+    .map(row => [clean(row?.country), row?.value])), polityKeyFor);
+  for (const [polityKey, value] of weariness) {
+    if (finite(value) === null || value <= 0 || value > 100) continue;
+    const severity = value / 100;
+    append(signalsByPolity, polityKey, scaledSignal({
+      issue: "war_weariness",
+      salience: 12 * severity,
+      strain: 18 * severity,
+      lean: 100,
+      persistence: 0.91,
+      source: source({ id: `wars:${polityKey}:weariness`, date: updatedAt, note: `Native war weariness (${value}/100).` }),
+    }, byPolity.get(polityKey)?.exposure ?? months));
   }
 };
 
-// Regions each Political Actor administers, from the explicit ownership map. A
-// stock map owned through its base tiles has rows only where a region changed
-// hands, so its polities count only those; the snapshot the clock keeps
-// (heldRegions) lets the next turn see a net loss.
-export const heldRegionCounts = (world, polityKeyFor = polityKeyResolver(world)) => {
-  const counts = {};
-  for (const owner of Object.values(world?.regionOwnershipOverrides || {})) {
-    const polityKey = polityKeyFor(owner);
-    if (polityKey) counts[polityKey] = (counts[polityKey] || 0) + 1;
-  }
-  return counts;
+const ownerResolver = (world, polityKeyFor) => {
+  const fold = createOwnerResolver(buildOwnerAliasMap(world?.polityOverrides));
+  return token => polityKeyFor(token) || fold(token);
 };
+
+// A compact catalog represents the rendered region partition. Without it
+// only explicit owner rows are known; never treat sparse overrides as the map.
+export const politicalTerritorySnapshot = (world, regionCatalog = [], polityKeyFor = polityKeyResolver(world), ownerKeyFor = ownerResolver(world, polityKeyFor)) => {
+  const overrides = world?.regionOwnershipOverrides || {};
+  const regions = new Map(asArray(regionCatalog).filter(row => clean(row?.id)).map(row => [clean(row.id), row]));
+  const owners = new Map();
+  const held = {};
+  const add = (id, token) => {
+    const owner = ownerKeyFor(token);
+    if (!owner) return;
+    owners.set(id, owner);
+    const key = polityKeyFor(owner);
+    if (key) held[key] = (held[key] || 0) + 1;
+  };
+  let basis = "";
+  if (regions.size) {
+    // Identify the exact partition and baked ownership, not the current
+    // mutable overrides, when comparing clock snapshots after a worker gap.
+    let hash = 2166136261;
+    for (const id of [...regions.keys()].sort()) {
+      const base = regionBaseOwner(regions.get(id));
+      for (const char of JSON.stringify([id, base])) {
+        hash ^= char.codePointAt(0);
+        hash = Math.imul(hash, 16777619);
+      }
+      add(id, Object.hasOwn(overrides, id) ? overrides[id] : base);
+    }
+    if (owners.size === regions.size) basis = `catalog:${regions.size}:${(hash >>> 0).toString(16)}`;
+  } else {
+    for (const [id, token] of Object.entries(overrides)) add(id, token);
+  }
+  return { owners, held, basis };
+};
+
+export const heldRegionCounts = (world, polityKeyFor = polityKeyResolver(world), regionCatalog = []) =>
+  politicalTerritorySnapshot(world, regionCatalog, polityKeyFor).held;
 
 // How much of a polity an area is: its share of what the polity administers
 // when that is known, else a plain region count.
@@ -291,11 +365,11 @@ const areaSeverity = (count, total) => (total > 0
 
 // Groups (world.groupAreas) controlling regions a polity administers: a state
 // that does not hold its own ground faces regional and security pressure.
-const groupControlSignals = ({ world, months, updatedAt, signalsByPolity, polityKeyFor, held }) => {
-  const owners = world?.regionOwnershipOverrides || {};
+const groupControlSignals = ({ world, months, updatedAt, signalsByPolity, polityKeyFor, territory }) => {
+  const { owners, held, basis } = territory;
   const byPolity = new Map();
   for (const [regionId, group] of Object.entries(world?.groupAreas || {})) {
-    const polityKey = clean(group) ? polityKeyFor(owners[regionId]) : "";
+    const polityKey = clean(group) ? polityKeyFor(owners.get(regionId)) : "";
     if (!polityKey) continue;
     const state = byPolity.get(polityKey) || { regions: 0, groups: new Set() };
     state.regions += 1;
@@ -304,7 +378,7 @@ const groupControlSignals = ({ world, months, updatedAt, signalsByPolity, polity
   }
 
   for (const [polityKey, state] of byPolity) {
-    const severity = areaSeverity(state.regions, held[polityKey] || 0);
+    const severity = areaSeverity(state.regions, basis ? held[polityKey] || 0 : 0);
     const note = `${state.regions} region(s) controlled by ${state.groups.size} group(s) outside the government's control.`;
     append(signalsByPolity, polityKey, scaledSignal({
       issue: "regionalism",
@@ -328,8 +402,8 @@ const groupControlSignals = ({ world, months, updatedAt, signalsByPolity, polity
 // Ground a polity is sovereign over but does not hold (an occupation), and
 // ground it claims that another polity holds, press on sovereignty and
 // national identity; an occupation far more than a standing claim.
-const unheldTerritorySignals = ({ world, months, updatedAt, signalsByPolity, polityKeyFor, held }) => {
-  const owners = world?.regionOwnershipOverrides || {};
+const unheldTerritorySignals = ({ world, months, updatedAt, signalsByPolity, polityKeyFor, ownerKeyFor, territory }) => {
+  const { owners, held, basis } = territory;
   const sovereigns = world?.regionSovereigntyOverrides || {};
   const occupied = new Map();
   const claimed = new Map();
@@ -337,18 +411,20 @@ const unheldTerritorySignals = ({ world, months, updatedAt, signalsByPolity, pol
 
   for (const [regionId, sovereign] of Object.entries(sovereigns)) {
     const polityKey = polityKeyFor(sovereign);
-    if (polityKey && polityKeyFor(owners[regionId]) !== polityKey) count(occupied, polityKey);
+    const holder = owners.get(regionId);
+    if (polityKey && holder && holder !== polityKey) count(occupied, polityKey);
   }
   for (const [regionId, claimants] of Object.entries(world?.regionClaimants || {})) {
-    const holder = polityKeyFor(owners[regionId]);
-    const sovereign = polityKeyFor(sovereigns[regionId]);
+    const holder = owners.get(regionId);
+    if (!holder) continue;
+    const sovereign = ownerKeyFor(sovereigns[regionId]) || holder;
     for (const polityKey of new Set(asArray(claimants).map(polityKeyFor))) {
       if (polityKey && polityKey !== holder && polityKey !== sovereign) count(claimed, polityKey);
     }
   }
 
   for (const [polityKey, regions] of occupied) {
-    const severity = areaSeverity(regions, (held[polityKey] || 0) + regions);
+    const severity = areaSeverity(regions, basis ? (held[polityKey] || 0) + regions : 0);
     const note = `${regions} region(s) under its sovereignty held by another power.`;
     append(signalsByPolity, polityKey, scaledSignal({
       issue: "sovereignty",
@@ -411,15 +487,31 @@ const puppetSignals = ({ world, months, updatedAt, signalsByPolity, polityKeyFor
   }
 };
 
-// Ground lost since the clock last advanced, net of ground gained.
-const territoryLossSignals = ({ world, months, updatedAt, signalsByPolity, held }) => {
-  const byPolity = world?.politicalActors?.byPolity || {};
-  const previous = world?.politicalSimulation?.heldRegions;
-  if (!previous || typeof previous !== "object") return;
-  for (const [polityKey, before] of Object.entries(previous)) {
-    const lost = (Number(before) || 0) - (held[polityKey] || 0);
-    if (lost <= 0 || !Object.prototype.hasOwnProperty.call(byPolity, polityKey)) continue;
-    const severity = clamp(Math.max((lost / Math.max(1, Number(before))) * 4, lost / 20), 0, 1);
+// A net loss is an observed transition, not an increase/decrease in the
+// number of override rows. An untagged legacy clock has no comparable map.
+const territoryLossSignals = ({ world, previousWorld, regionCatalog, months, updatedAt, signalsByPolity, polityKeyFor, ownerKeyFor, territory }) => {
+  const net = new Map();
+  let beforeCounts = {};
+  if (previousWorld) {
+    const before = politicalTerritorySnapshot(previousWorld, regionCatalog, polityKeyFor, ownerKeyFor);
+    beforeCounts = before.held;
+    const change = (key, delta) => { if (key) net.set(key, (net.get(key) || 0) + delta); };
+    for (const [id, oldOwner] of before.owners) {
+      const newOwner = territory.owners.get(id);
+      if (!newOwner || newOwner === oldOwner) continue;
+      change(polityKeyFor(oldOwner), 1);
+      change(polityKeyFor(newOwner), -1);
+    }
+  } else if (territory.basis && world?.politicalSimulation?.heldRegionBasis === territory.basis) {
+    beforeCounts = Object.fromEntries(singleSourceByPolity(world.politicalSimulation.heldRegions, polityKeyFor));
+    for (const [polityKey, before] of Object.entries(beforeCounts)) {
+      if (finite(before) !== null) net.set(polityKey, before - (territory.held[polityKey] || 0));
+    }
+  }
+  for (const [polityKey, lost] of net) {
+    if (lost <= 0) continue;
+    const share = territory.basis ? (lost / Math.max(1, beforeCounts[polityKey] || 0)) * 4 : 0;
+    const severity = clamp(Math.max(share, lost / 20), 0, 1);
     append(signalsByPolity, polityKey, scaledSignal({
       issue: "national_identity",
       salience: 3 + (9 * severity),
@@ -427,7 +519,7 @@ const territoryLossSignals = ({ world, months, updatedAt, signalsByPolity, held 
       lean: 75,
       persistence: 0.85,
       source: source({ id: `territory:${polityKey}:lost`, date: updatedAt, note: `Lost ${lost} region(s) since the last political update.` }),
-    }, months));
+    }, Math.min(1, months)));
   }
 };
 
@@ -436,13 +528,15 @@ const territoryLossSignals = ({ world, months, updatedAt, signalsByPolity, held 
 // never creates actors, edits Stats/war/diplomatic state, or emits timeline news.
 // `groups` false while groups are switched off for the game
 // (server/gameFeatures.js): their areas press on no one, as puppets do not.
-export const derivePoliticalStructuralSignals = (world, { months = 0, updatedAt = "", fromDate = "", previousWorld = null, groups = true } = {}) => {
+export const derivePoliticalStructuralSignals = (world, { months = 0, updatedAt = "", fromDate = "", previousWorld = null, regionCatalog = [], territorySnapshot = null, groups = true } = {}) => {
   const elapsed = Math.max(0, Number(months) || 0);
   const signalsByPolity = {};
   if (elapsed <= 0 || !world?.politicalActors?.byPolity) return signalsByPolity;
 
   const polityKeyFor = polityKeyResolver(world);
-  const context = { world, previousWorld, fromDate, months: elapsed, updatedAt, signalsByPolity, polityKeyFor, held: heldRegionCounts(world, polityKeyFor) };
+  const ownerKeyFor = ownerResolver(world, polityKeyFor);
+  const territory = territorySnapshot || politicalTerritorySnapshot(world, regionCatalog, polityKeyFor, ownerKeyFor);
+  const context = { world, previousWorld, fromDate, months: elapsed, updatedAt, signalsByPolity, polityKeyFor, ownerKeyFor, regionCatalog, territory };
   statsSignals(context);
   relationSignals(context);
   warSignals(context);
