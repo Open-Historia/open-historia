@@ -35,9 +35,10 @@ export const useMarchReplay = ({ map, forces, troops, drawing }) => {
   // A run that has landed waits for the arrows to begin it, which they do once drawn: until then it is to be played.
   const held = drawing && Boolean(key) && (Boolean(mine) || isFresh(key));
   const start = mine?.start ?? 0;
-  // (Made once a run held: the source is not set back to the run's first day while it plays.)
+  // (Made once a run held: the source is not set back to the run's first day while it plays, however often the world
+  // is read back as new objects in the meantime, its ways with it.)
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const shown = useMemo(() => (held ? replayFrame(troops, ways, start) : troops), [held, ways, start, held ? null : troops]);
+  const shown = useMemo(() => (held ? replayFrame(troops, ways, start) : troops), [held, key, start, held ? null : troops]);
 
   useEffect(() => {
     if (!mine || !drawing || !map?.getSource) return undefined;

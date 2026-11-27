@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createTrackRecorder, writeTracks } from "../../runtime/forces/tracks.js";
 import { placeOnWay, replayFrame, waysOf } from "./forcesMarchReplay.js";
-import { dayOf, playLength, PLAY_MS_LEAST, PLAY_MS_MOST } from "./forcesPlay.js";
+import { beginPlaying, dayOf, endPlaying, FRAME_MS_MOST, isFresh, noteGameOpened, noteShown, paceOf, playingOf, playLength, PLAY_MS_LEAST, PLAY_MS_MOST, QUIET_SHARE } from "./forcesPlay.js";
 
 const counter = (id, lng, lat) => ({ type: "Feature", geometry: { type: "Point", coordinates: [lng, lat] }, properties: { id } });
 
@@ -45,15 +45,92 @@ test("a counter is played along the way its formation went, day by day, and stan
   assert.deepEqual(placeOnWay([{ day: 2, lng: 0, lat: 0 }, { day: 4, lng: 2, lat: 2 }], 3), [1, 1]);
 });
 
-test("the arrows and the counters go by one clock: the run's days at one pace, waiting while the map is covered", () => {
+// Frames of a playing from `from` to `to` ms, `every` ms apart: the day it has reached at each, and whether it is done.
+const framesOf = (playing, from, to, every = 16) => {
+  const seen = [];
+  for (let now = from; now <= to; now += every) seen.push({ now, ...dayOf(playing, now, () => false) });
+  return seen;
+};
+
+test("the arrows and the counters go by one clock, frame by frame, waiting while the map is covered", () => {
   assert.equal(playLength(1), PLAY_MS_LEAST);
   assert.equal(playLength(30), 30 * 320);
   assert.equal(playLength(365), PLAY_MS_MOST);
-  const playing = { key: "k", start: 0, end: 20, asked: 0, started: -1 };
+  const playing = beginPlaying("k", 0, 20, { now: 0 });
   assert.deepEqual(dayOf(playing, 500, () => true), { day: 0, done: false }, "covered: still at its first day");
   assert.equal(playing.started, -1);
   assert.deepEqual(dayOf(playing, 1000, () => false), { day: 0, done: false }, "begins as the map comes into view");
-  const half = dayOf(playing, 1000 + playLength(20) / 2, () => true);
-  assert.equal(half.day, 10, "the same moment for whoever asks, covered or not once begun");
-  assert.deepEqual(dayOf(playing, 1000 + playLength(20), () => false), { day: 20, done: true });
+  const first = framesOf(playing, 1016, 1000 + playLength(20) / 2);
+  const half = first[first.length - 1];
+  assert.ok(Math.abs(half.day - 10) < 1e-9, `half way through, half the days: ${half.day}`);
+  assert.deepEqual(dayOf(playing, half.now, () => true), { day: half.day, done: false }, "the same moment for whoever asks, covered or not once begun");
+  const frames = [...first, ...framesOf(playing, half.now + 16, 1000 + playLength(20))];
+  assert.deepEqual(frames[frames.length - 1], { now: 1000 + playLength(20), day: 20, done: true });
+  assert.ok(frames.every((frame, at) => at === 0 || frame.day >= frames[at - 1].day), "never backwards");
+  endPlaying(playing);
+});
+
+test("a page busy for a while holds the playing where it was: nothing of it is left out unseen", () => {
+  const playing = beginPlaying("busy", 0, 30, { now: 0 });
+  dayOf(playing, 0, () => false);
+  // The skip has landed and the page is busy writing it down: a frame of 800 ms, then frames as usual.
+  const late = dayOf(playing, 800, () => false);
+  assert.ok(late.day <= (30 * FRAME_MS_MOST) / playLength(30) + 1e-9, `one busy frame takes it on no more than a frame's worth: ${late.day}`);
+  const frames = framesOf(playing, 816, 800 + playLength(30) + 200);
+  assert.ok(frames.filter((frame) => !frame.done).length >= playLength(30) / 16 - 8, "and every frame after it is played");
+  endPlaying(playing);
+});
+
+test("a run's days are given the playing as far as the formations went on them: a march made on the first day is most of it", () => {
+  // As the owner's Formation was: thirty days, every formation gone three hundred km on the first (by rail), and
+  // standing after it.
+  const recorder = createTrackRecorder();
+  const troops = Array.from({ length: 6 }, (_, at) => ({ id: `r${at}`, lng: -98.5, lat: 29.4 + at * 0.05, fromLng: -98.5, fromLat: 29.4 + at * 0.05 }));
+  for (let day = 0; day < 30; day += 1) {
+    for (const troop of troops) troop.lng = -101.5;
+    recorder.day({ day, troops });
+  }
+  const tracks = writeTracks(recorder, { days: 30 });
+  const ways = waysOf(tracks);
+  assert.ok([...ways.values()].every((way) => way.length === 2 && way[1].day === 1), "the whole way on the first day");
+  const pace = paceOf(ways, 0, 30);
+  const playing = beginPlaying("rail", 0, 30, { pace, now: 0 });
+  dayOf(playing, 0, () => false);
+  const frames = framesOf(playing, 16, playLength(30));
+  const marching = frames.filter((frame) => frame.day > 0 && frame.day < 1);
+  // QUIET_SHARE of the mean for each day: the first day is 1 + 0.25 of 1 + 0.25 * 30.
+  const share = (1 + QUIET_SHARE / 30) / (1 + QUIET_SHARE);
+  assert.ok(Math.abs(marching.length * 16 - share * playLength(30)) < 64, `the march takes ${marching.length * 16} ms of ${playLength(30)}`);
+  assert.ok(marching.length * 16 > 0.75 * playLength(30), "most of the playing");
+  const way = ways.get("r0");
+  const at = (frame) => placeOnWay(way, frame.day)[0];
+  const steps = marching.map((frame, index) => (index === 0 ? 0 : at(frame) - at(marching[index - 1])));
+  assert.ok(Math.max(...steps.map(Math.abs)) < 0.02, "the counters go a little each frame, never in a jump");
+  assert.equal(paceOf(new Map(), 0, 30), null, "a run in which nobody went anywhere: every day alike");
+  endPlaying(playing);
+  // A march spread evenly over the run is played evenly.
+  const even = new Map([["e", Array.from({ length: 11 }, (_, day) => ({ day, lng: day * 0.1, lat: 0 }))]]);
+  const evenly = beginPlaying("even", 0, 10, { pace: paceOf(even, 0, 10), now: 0 });
+  dayOf(evenly, 0, () => false);
+  const middle = framesOf(evenly, 16, playLength(10) / 2).pop();
+  assert.ok(Math.abs(middle.day - 5) < 0.1, `half way, half the days: ${middle.day}`);
+  endPlaying(evenly);
+});
+
+test("a run is played once as it comes in, the save as opened is shown as it stands, and a turn undone and played again is played again", () => {
+  // (A game opened: the first run the map is shown is the save's, as it stands.)
+  noteGameOpened();
+  assert.equal(isFresh("opened"), false, "not before the map has shown this game's forces");
+  noteShown("opened");
+  assert.equal(isFresh("opened"), false, "the run the save was opened with is not played");
+  assert.equal(isFresh("next"), true, "a skip's run that comes in is");
+  beginPlaying("next", 0, 10, { now: 0 });
+  assert.equal(isFresh("next"), false, "once");
+  endPlaying(playingOf("next"));
+  noteShown("next");
+  assert.equal(isFresh("next"), false, "and not again, however often the world is read back");
+  // Undone: the world's forces as they were, with no ways; then the same turn played again, the same run.
+  noteShown("");
+  assert.equal(isFresh(""), false, "no ways, nothing to play");
+  assert.equal(isFresh("next"), true, "the same run played again comes in anew");
 });
