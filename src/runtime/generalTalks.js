@@ -6,7 +6,7 @@
 //
 //   world.generalTalks = { armyId: [line, ...] }
 //   line = { who: "commander" | "general", text, date,
-//            orders: [{ what, count, place, placeTo, regions, target, mode }],
+//            orders: [{ what, count, place, placeTo, regions, target, mode, formation?, formationAt? }],
 //            notes: [{ kind, written, reason }] }
 //
 // A line's `orders` are what he gave with it, told by the names of things and
@@ -24,6 +24,8 @@
 //
 // The parts that read and cut a talk are pure, and run in bare node.
 
+import { formationKindOf } from "./forces/formationNames.js";
+
 export const TALK_LINES_KEPT = 40;
 export const TALK_TEXT_MOST = 2400;
 export const TALK_ARMIES_KEPT = 60;
@@ -40,6 +42,7 @@ const said = (value) => String(value ?? "").replace(/\r\n?/g, "\n").split("\n").
 
 const orderShown = (value) => {
   if (!isRecord(value) || !clean(value.what, 40)) return null;
+  const formation = formationKindOf(value.formation);
   return {
     what: clean(value.what, 40),
     count: Math.max(0, Math.round(Number(value.count) || 0)),
@@ -48,6 +51,8 @@ const orderShown = (value) => {
     regions: list(value.regions).map((name) => clean(name)).filter(Boolean).slice(0, 24),
     target: clean(value.target),
     mode: clean(value.mode, 20),
+    // The formation the game laid it out in, and the place it was laid out at (runtime/forces/generalFormations.js).
+    ...(formation ? { formation, formationAt: clean(value.formationAt) } : {}),
   };
 };
 const noteShown = (value) => {

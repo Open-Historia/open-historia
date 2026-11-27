@@ -195,7 +195,11 @@ test("an event's troop orders are carried out on its day: one line each, by the 
   const result = await runTurnForces(turnOf(kit, { events, warsAfter: atWar }));
   const take = result.forces.orders.find((order) => order.by === "story" && order.kind === "take" && order.owner === "Aland");
   assert.ok(take, "Aland's army was sent by the story");
-  assert.ok(home.every((troop) => take.units.includes(troop.id)), "all of it: those it stood with and those called up since");
+  // (Deployed in the formation the place calls for, runtime/forces/deploy.js: its parts are the story's orders, each
+  // marked with the formation, and all of the army is in one of them.)
+  const sent = result.forces.orders.filter((order) => order.by === "story" && order.owner === "Aland" && order.shape === take.shape);
+  assert.ok(take.shape, "marked with the formation it was deployed in");
+  assert.ok(home.every((troop) => sent.some((order) => order.units.includes(troop.id))), "all of it: those it stood with and those called up since");
   assert.deepEqual(result.storyOrders.map((entry) => [entry.day, entry.done]), [[10, true], [10, true], [10, true], [10, false]]);
   assert.match(result.storyOrders[3].reason, /Atlantis/, "an order that could not be carried out says why");
   assert.equal(result.storyOrders[2].raised, 2, "Borduria's call-up");

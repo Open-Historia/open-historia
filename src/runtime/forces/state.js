@@ -11,7 +11,7 @@
 //                    tired, works, mode, army, order, state, dry }]
 //     armies      [{ id, owner, name, general }]: formations a commander keeps together
 //     orders      [{ id, owner, by, issued, kind, units, army, to, via, passed, path, slots, arrows,
-//                    bearing, lanes, regions, line, target, pace, trespass, stand, state, reason, closed }]
+//                    bearing, lanes, regions, line, target, pace, trespass, stand, shape, shapeAt, state, reason, closed }]
 //     lines       { regionId: 0..1 }: how far its holder's supply line is laid
 //                 through a region, for every region where it is not laid in full
 //     clock       the day the engine has reached in all, counted from its first
@@ -107,6 +107,7 @@
 // Pure, and runs in bare node.
 
 import { ARMIES_MOST, BASE_WORKS_MOST, FORMATIONS_MOST, FORMATIONS_PER_OWNER_MOST, FULL_STRENGTH, LAND_KINDS, ORDERS_MOST } from "./constants.js";
+import { formationKindOf } from "./formationNames.js";
 import { FORMATIONS_PER_POINT, FORMATIONS_PER_POINT_FIRST } from "./muster.js";
 import { emptyTracks, tracksOf } from "./tracks.js";
 
@@ -353,6 +354,7 @@ export const orderRecord = (value) => {
   const lanes = lanesOf(value.lanes, units);
   const regions = [...new Set(list(value.regions).map((region) => clean(region)).filter(Boolean))].slice(0, ORDER_REGIONS_MOST);
   const notes = list(value.notes).map((entry) => ({ date: clean(entry?.date, 40), text: clean(entry?.text, NOTE_TEXT_MOST) })).filter((entry) => entry.text).slice(-ORDER_NOTES_MOST);
+  const shape = formationKindOf(value.shape);
   const state = ORDER_STATES.includes(value.state) ? value.state : "standing";
   return {
     id,
@@ -389,6 +391,9 @@ export const orderRecord = (value) => {
     ...(Array.isArray(value.against) ? { against: [...new Set(value.against.map((name) => clean(name)).filter(Boolean))].slice(0, AGAINST_MOST) } : {}),
     // Why its formations left their way on the way, the newest last (intent.js): [{ date, text }], said by names.
     ...(notes.length > 0 ? { notes } : {}),
+    // The formation it is part of, where a country nobody plays deployed its troops in one (deploy.js), and the place
+    // it was laid out at, by its name: told in words (formationNames.js formationPhrase), never as it is kept.
+    ...(shape ? { shape, shapeAt: clean(value.shapeAt, 80) } : {}),
     state,
     reason: clean(value.reason, 200),
     closed: clean(value.closed, 40),

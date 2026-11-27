@@ -68,6 +68,7 @@ import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { sendAirStrikeOp, sendFleetOp, sendFortifyOp } from "../../runtime/warRoomWrites.js";
 import { warSettingsOf } from "../../runtime/warSettings.js";
 import { ADVISOR_SLIDE } from "./advisorSlide.js";
+import { FormationWords } from "./forcesDeployedWords.jsx";
 import { ArmyPlate, CallUpPlate } from "./forcesPlates.jsx";
 import { FormationPlate } from "./forcesFormation.jsx";
 import { ForcesGeneralPanel } from "./forcesGeneral.jsx";
@@ -1255,6 +1256,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
                       style={{ ...trayStyle(pointedOrder === order.id), marginTop: "0.3rem", padding: "0.45rem 0.55rem" }}
                     >
                       <div style={{ fontSize: "0.8rem", fontWeight: 700 }}><OrderWords order={order} names={names} /></div>
+                      {order.shape && <div data-oh-war-room-order-formation="" style={softText}><FormationWords kind={order.shape} place={order.shapeAt} /></div>}
                       <div style={{ alignItems: "baseline", display: "flex", gap: "0.5rem" }}>
                         <span style={{ ...softText, flex: 1 }}>{order.count} formations · <OrderState state={order.state} /></span>
                         <button type="button" className="oh-tap" onClick={() => pickArmy(order.ids)} style={{ ...linkStyle, flex: "0 0 auto" }}>Pick</button>

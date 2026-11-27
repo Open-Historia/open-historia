@@ -35,6 +35,7 @@ import { mixOf, readMilitary } from "../../runtime/fronts/military.js";
 import { buildAtlas } from "../../runtime/forces/atlas.js";
 import { beginForces } from "../../runtime/forces/begin.js";
 import { LAND_KINDS } from "../../runtime/forces/constants.js";
+import { formationPhrase } from "../../runtime/forces/formationNames.js";
 import { seatForces } from "../../runtime/forces/separation.js";
 import { bodyReport, bodyText, holdingsOf, holdingsText, readGround } from "../../runtime/forces/report.js";
 import { readFrontMap, warStagesOf } from "./frontApply.js";
@@ -347,6 +348,15 @@ export const forcesLiveBlock = (forecast, { world = {}, atlas = null, cities = [
   if (towns.length > 0) lines.push(`Towns taken: ${some(towns, (capture) => `${capture.date} ${capture.town}${capture.capital ? " (a capital)" : ""}, taken from ${capture.from} by ${capture.to}`)}.`);
   if (result.flips.length > 0) lines.push(`Regions wholly taken: ${some(result.flips, (flip) => `${flip.date} ${flip.name}, from ${flip.from || "nobody"} by ${flip.to}`)}.`);
   if (towns.length === 0 && result.flips.length === 0) lines.push("No town and no whole region changed hands.");
+  // How the countries nobody plays deployed their troops in the period: the formation each deployment was laid out
+  // in (runtime/forces/deploy.js), said by the place, never by what the engine keeps.
+  const deployed = new Map();
+  for (const order of list(result.forces?.orders)) {
+    if (!order?.shape || (order.by !== "staff" && order.by !== "story")) continue;
+    const words = `${order.owner} in ${formationPhrase(order.shape, order.shapeAt)}`;
+    if (!deployed.has(words)) deployed.set(words, order.issued);
+  }
+  if (deployed.size > 0) lines.push(`How troops were deployed: ${some([...deployed].sort((one, other) => (one[1] < other[1] ? -1 : one[1] > other[1] ? 1 : 0)), ([words, issued]) => `${issued ? `${issued} ` : ""}${words}`)}.`);
   const fights = [...result.battles].sort((one, other) => other.sides.reduce((sum, side) => sum + side.lost, 0) - one.sides.reduce((sum, side) => sum + side.lost, 0));
   if (fights.length > 0) lines.push(`The heaviest fighting: ${some(fights, (battle) => `${battle.name}${battle.towns[0] ? ` (${battle.towns[0]})` : ""}, ${battle.fromDate} to ${battle.toDate}: ${battle.sides.map((side) => `${side.owner}${side.attacked ? " attacking" : " defending"} with ${side.formations === 1 ? "1 formation" : `${side.formations} formations`}`).join(", ")}`)}.`);
   if (result.losses.length > 0) lines.push(`Losses: ${some([...result.losses].sort((one, other) => other.men - one.men), (loss) => `${loss.owner} about ${loss.men.toLocaleString("en-US")} men${loss.destroyed + loss.surrendered > 0 ? `, ${loss.destroyed + loss.surrendered === 1 ? "1 formation" : `${loss.destroyed + loss.surrendered} formations`} destroyed or surrendered` : ""}`)}.`);

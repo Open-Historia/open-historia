@@ -622,6 +622,7 @@ import { placeFeedReadingLanguage, placeFeedPlace, normalizePlaceFeedPosts, norm
 import { getStoredLanguage, languageDisplayName, readingLanguageName } from "../../runtime/i18n.js";
 import { describePlaceFeedPlace, placeFeedPlaceLabel, placeFeedRequest } from "./placeFeedContext.js";
 import { generalVariables, readGeneralAnswer } from "./armyGeneral.js";
+import { layOutGeneralOps, readingOf } from "../../runtime/forces/generalFormations.js";
 import { buildBriefing } from "../../runtime/forces/briefing.js";
 import { buildRealHistoryDirective } from "./futureHistoryBoundary.js";
 import {
@@ -13822,7 +13823,9 @@ export const askArmyGeneral = async ({ armyId = "", text = "", talk = [], signal
     // His words, or an order: an answer with neither is no answer.
     validatePayload: (candidate) => (normalizeString(candidate?.say) || normalizeArray(candidate?.orders).length > 0 ? "" : "say must hold what the general answers."),
   });
-  return readGeneralAnswer(payload, briefing);
+  // (His order to several formations is laid out in the formation the place calls for: runtime/forces/generalFormations.js.)
+  const reading = readingOf({ atlas: setting.atlas, era: setting.era, cities: setting.cities, forces: bundle.world.forces, wars: bundle.world.wars, controllerOf: setting.readers.controllerOf, sovereignOf: setting.readers.sovereignOf, groupOf: (id) => normalizeString(groupAreas[id]), isGroup: setting.readers.isGroup, kinOf: setting.readers.groupOwnerOf });
+  return layOutGeneralOps(readGeneralAnswer(payload, briefing), reading, army.owner);
 };
 
 // What the player's generals answer when he speaks to them over one battlefield

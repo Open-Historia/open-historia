@@ -5,9 +5,11 @@
 //
 //   raise      a call-up of so many (all it can still call on for "all"), forming up in its own towns nearest the
 //              place where one is named; as many as its people can give, whatever the size of its peacetime army
-//   send       its formations nearest the place, so many (all of them for "all"), given the order the aim says:
-//              take the place's region, attack the enemy in it, or dig in at the place and hold it. An order the
-//              story gives is the story's: no staff takes those formations back for its own plans while it stands
+//   send       its formations nearest the place, so many (all of them for "all"), given the orders the aim says:
+//              take the place's region, attack the enemy in it, or dig in at the place and hold it, deployed in the
+//              formation the place calls for (deploy.js: a column, a blitzkrieg, a ring round a pocket; a defence in
+//              depth on a border, a hedgehog round a town). An order the story gives is the story's: no staff takes
+//              those formations back for its own plans while it stands
 //   posture    how its staff fights from then (forcesTurn.js: the staff leaning)
 //   withdraw   its formations in the place's region, or within WITHDRAW_KM of the place, fall back to the nearest
 //              ground of its own
@@ -23,8 +25,10 @@
 
 import { placeKeyOf, readForceOrder } from "../forceOrders.js";
 import { refugeOf } from "./combat.js";
+import { deployAttack, deployDefence } from "./deploy.js";
 import { kmBetween } from "./globe.js";
 import { nameKey } from "./parties.js";
+import { borderLine } from "./staff.js";
 
 export const WITHDRAW_KM = 80;
 
@@ -158,14 +162,23 @@ export const carryOutStoryOrder = (run, input, { played = new Set() } = {}) => {
     const mine = nearest(run, owner, place.at).filter((troop) => !troop.out && troop.kind !== "garrison");
     const sent = order.count === 0 ? mine : mine.slice(0, order.count);
     if (sent.length === 0) return { done: false, reason: "none of its formations to send" };
-    const units = sent.map((troop) => troop.id);
-    const regionId = run.atlas.regions[place.region].id;
-    const given = order.aim === "take"
-      ? run.give({ owner, by: "story", kind: "take", units, regions: [regionId] })
-      : order.aim === "attack"
-        ? run.give({ owner, by: "story", kind: "attack", units, regions: [regionId] })
-        : run.give({ owner, by: "story", kind: "dig", units, to: place.at });
-    return given ? { done: true, sent: sent.length } : { done: false, reason: "the order could not be given" };
+    // The story says where and with what aim; the formation they deploy in is the engine's, as the place calls for
+    // (deploy.js): to hold a place on a border with the enemy is to hold that border, else it is held all round.
+    let given = null;
+    if (order.aim === "take" || order.aim === "attack") {
+      given = deployAttack(run, owner, { regions: [place.region], troops: sent, by: "story", aim: order.aim === "take" ? "attack" : "strike" });
+    } else {
+      const enemys = (region) => {
+        const holder = run.holders.holder(region);
+        return Boolean(holder) && (run.relations.hostile(owner, holder) || run.relations.hostile(owner, run.holders.land(region)));
+      };
+      const ours = nameKey(run.holders.holder(place.region)) === key;
+      const line = ours ? borderLine(run, place.region, enemys) : null;
+      given = line
+        ? deployDefence(run, owner, { entry: { region: place.region, path: line.path, km: line.km, threat: 0 }, troops: sent, by: "story" })
+        : deployDefence(run, owner, { place: { region: place.region, at: place.at }, troops: sent, by: "story" });
+    }
+    return given && given.orders.length > 0 ? { done: true, sent: sent.length } : { done: false, reason: "the order could not be given" };
   }
   if (order.op === "withdraw") {
     const leaving = nearest(run, owner, place.at).filter((troop) => troop.region === place.region || kmBetween(troop.lng, troop.lat, place.at[0], place.at[1], run.atlas.measure) <= WITHDRAW_KM);
