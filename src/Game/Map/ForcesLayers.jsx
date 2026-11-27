@@ -58,7 +58,6 @@ import { CLOSE_IN_MS, closedAt, closingOf, fillingFeatures, fillingPockets, nets
 import { createGround } from "../../runtime/forces/ground.js";
 import { normalizeForces } from "../../runtime/forces/state.js";
 import ForcesArrows from "./ForcesArrows.jsx";
-import { fanPlaces, fannedTroops, setDrawnPlaces } from "./forcesFan.js";
 import { useMarchReplay } from "./useMarchReplay.js";
 import { groundDayOf, onPlaying, runKeyOf } from "./forcesPlay.js";
 import { claimsAsOf, pocketsDue } from "./forcesReveal.js";
@@ -116,11 +115,6 @@ const TROOP_LIT_RADIUS = ["interpolate", ["linear"], ["zoom"], 3, 7, 7, 13, 10, 
 // is a swarm that hides the map. In the war room, and while the Events panel is open (troopDetail.js), from far off.
 const TROOP_MIN_ZOOM = 5.5;
 const TROOP_KIND_MIN_ZOOM = 8;
-// Counters are drawn apart (forcesFan.js) from this zoom in, worked out again for every quarter of a zoom: from
-// further off a whole army is a sunflower the breadth of the screen, and the bases' marks say where it stands.
-const FAN_MIN_ZOOM = 4;
-const FAN_ZOOM_STEP = 0.25;
-const NO_PLACES = new Map();
 const TROOP_NAME_MIN_ZOOM = 7.5;
 const ROOM_TROOP_MIN_ZOOM = 2.5;
 const ROOM_TROOP_KIND_MIN_ZOOM = 6.5;
@@ -230,29 +224,11 @@ const ForcesLayers = () => {
   const groundData = useMemo(() => groundFeatures(ground, { hidden, landColor: colors.land, groupColor: colors.group }), [ground, hidden, colors]);
 
   const troopData = useMemo(() => (begun ? formationFeatures(forces, { colorOf: colors.counter, player }) : EMPTY), [begun, forces, colors, player]);
-  // Counters that would cover one another at the zoom the map is seen at are drawn apart on the golden spiral round
-  // where they stand (forcesFan.js), and close in as the map is zoomed in; the war room picks each out where it is
-  // drawn. (Worked out again once a zoom has been settled on.)
-  const [fanZoom, setFanZoom] = useState(null);
-  useEffect(() => {
-    if (!map?.on) return undefined;
-    const read = () => {
-      const zoom = map.getZoom?.();
-      setFanZoom(Number.isFinite(zoom) ? Math.round(zoom / FAN_ZOOM_STEP) * FAN_ZOOM_STEP : null);
-    };
-    read();
-    map.on("zoomend", read);
-    return () => map.off("zoomend", read);
-  }, [map]);
-  const fan = useMemo(() => (begun && fanZoom !== null && fanZoom >= FAN_MIN_ZOOM ? fanPlaces(troopData.features, fanZoom) : NO_PLACES), [begun, troopData, fanZoom]);
-  useEffect(() => {
-    setDrawnPlaces(fan);
-  }, [fan]);
-  useEffect(() => () => setDrawnPlaces(null), []);
-  const troopFanned = useMemo(() => fannedTroops(troopData, fan), [troopData, fan]);
+  // Each counter is drawn where its formation stands, at every zoom: the engine never lets two stand on one place
+  // (runtime/forces/separation.js), so none is drawn anywhere else for it not to cover another.
   // A skip that lands is played: each counter goes the way its formation went in the run, at the head of its arrow
   // (useMarchReplay.js), none with Reduce motion on. Until it has, the counters are drawn as the run began.
-  const troopShown = useMarchReplay({ map, forces: begun ? forces : null, troops: troopFanned, drawing: begun, fan });
+  const troopShown = useMarchReplay({ map, forces: begun ? forces : null, troops: troopData, drawing: begun });
   const baseData = useMemo(() => (begun ? baseFeatures(forces, { colorOf: colors.counter, player }) : EMPTY), [begun, forces, colors, player]);
   const orderData = useMemo(
     () => (begun && roomOpen && view?.atlas ? orderFeatures(forces, { player, placeOf: (id) => view.atlas.regions[view.atlas.indexOf.get(id)]?.at ?? null }) : EMPTY),
@@ -544,7 +520,7 @@ const ForcesLayers = () => {
           paint={{ "line-color": ["get", "color"], "line-width": OUTLINE_WIDTH, "line-opacity": 0.95 }}
         />
       </Source>
-      <ForcesArrows forces={begun ? forces : null} colorOf={colors.counter} beforeId={lineBefore} fan={fan} />
+      <ForcesArrows forces={begun ? forces : null} colorOf={colors.counter} beforeId={lineBefore} />
       <Source id="forces-orders-source" type="geojson" data={orderData}>
         <Layer
           id="forces-orders-casing"

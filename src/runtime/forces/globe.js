@@ -241,7 +241,7 @@ export const seededDraw = (seed) => {
 
 // The golden spiral that things standing round one place are spread on, so that none stands on another: units and
 // markers placed by the story (runtime/featureSpacing.js), formations sent to one place or standing in a base
-// (tasks.js, muster.js), and counters drawn too close together on the map (Game/Map/forcesFan.js). The `index`th
+// (tasks.js, muster.js), and any formation that would stand nearer another than formations ever do (separation.js). The `index`th
 // place of it, as [east, north] in steps of its spacing: the first (0) on the place itself, and each after it
 // turned the golden angle (a turn less the golden share of one, about 137.5 degrees) from the one before and out to
 // the square root of its number, so that however many there are they fill a round evenly, as a sunflower's seeds

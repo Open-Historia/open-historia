@@ -172,6 +172,8 @@ const SPIRAL_LOOK = 8;
 const SPIRAL_LOOK_LEAST = 256;
 // The base's spacing: how far apart its formations stand (BASE_GAP_SHARE of what they stand apart sent somewhere).
 export const baseGap = (era) => SPREAD_KM[Math.max(0, Math.min(SPREAD_KM.length - 1, Math.round(Number(era) || 0)))] * BASE_GAP_SHARE;
+// A step of a base's spiral, in km: the ground a square of the base's spacing gives each, round.
+export const baseSpiralStep = (era) => baseGap(era) / SQRT_PI;
 
 // The region each place of a station's spiral lies in, found once for a map: the places are the same every time.
 const spirals = new WeakMap();
@@ -184,7 +186,7 @@ const spiralOf = (atlas, station, era, scale) => {
   const key = `${station.lng}|${station.lat}|${era}|${scale}`;
   let spiral = byAtlas.get(key);
   if (!spiral) {
-    spiral = { places: [], regions: [], gap: (scale * baseGap(era)) / SQRT_PI };
+    spiral = { places: [], regions: [], gap: scale * baseSpiralStep(era) };
     byAtlas.set(key, spiral);
   }
   return spiral;
@@ -205,7 +207,8 @@ const SCALES = [1, 1 / 2, 1 / 4, 1 / 8, 1 / 16, 1 / 32];
 // Where the `index`th formation at a station stands: the `index`th place of the golden spiral round it that lies on
 // the station's own region, or where `standOn(region)` says (ground of the owner's round it: begin.js, run.js).
 // Where too few places of the spiral near it are on such ground, the spiral drawn tighter (SCALES); where even the
-// tightest has too few, its `index`th place, whatever ground it is on.
+// tightest has too few, its `index`th place, whatever ground it is on. (Wherever it is put, separation.js keeps it
+// from standing nearer another than formations ever stand: begin.js, run.js.)
 export const stationPlace = (atlas, station, index, era, { standOn = null } = {}) => {
   const wanted = Math.max(0, Math.floor(Number(index) || 0));
   const fits = (region) => region >= 0 && (region === station.region || (typeof standOn === "function" && standOn(region)));

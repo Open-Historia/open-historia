@@ -49,6 +49,8 @@
 //                 nobody knew their people, on the middle weight of the others
 //                 (runtime/countryWeight.js middleWeight). Each is put right once
 //                 when its figures come (begin.js)
+//     seated      SEATED once its formations have been kept apart (separation.js): a save from before they
+//                 were, whose bases may stand many on one place, is re-seated once, its works kept; 0 until then
 //     filled      what fell in the last run for being surrounded (filledOf below)
 //     tracks      the way each formation went in the last run, made small (tracks.js), for the map's arrows
 //   }
@@ -288,7 +290,11 @@ function writtenDown() {
   return { ...this, formations: Array.isArray(this.formations) ? this.formations.map(formationRow) : [] };
 }
 
-export const emptyForces = () => read({ v: FORCES_VERSION, next: 1, formations: [], armies: [], orders: [], lines: {}, clock: 0, claims: {}, bases: {}, shares: {}, spots: {}, callups: [], mustered: [], guessed: [], perPoint: FORMATIONS_PER_POINT, filled: [], tracks: emptyTracks() });
+// The forces' formations have been kept apart (separation.js seatForces): what `seated` is once they have.
+export const SEATED = 1;
+// (Forces with no formations have nobody to keep apart.)
+const seatedOf = (value, formations) => (formations.length === 0 || Number(value) >= SEATED ? SEATED : 0);
+export const emptyForces = () => read({ v: FORCES_VERSION, next: 1, formations: [], armies: [], orders: [], lines: {}, clock: 0, claims: {}, bases: {}, shares: {}, spots: {}, callups: [], mustered: [], guessed: [], perPoint: FORMATIONS_PER_POINT, seated: SEATED, filled: [], tracks: emptyTracks() });
 
 // A formation read through its bounds, from a record or a row (formationRow); null where it is none.
 export const formationRecord = (given) => {
@@ -646,7 +652,7 @@ const readForces = (value) => {
   const claims = claimsOf(value.claims);
   const mustered = musteredOf(value.mustered);
   const guessed = musteredOf(value.guessed);
-  return read({ v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), clock: Math.round(numberIn(value.clock, 0, 1e7, 0)), claims, bases: basesOf(value.bases, claims), shares: sharesOf(value.shares, claims), spots: spotsOf(value.spots, claims), callups: callupsOf(value.callups), mustered, guessed, perPoint: perPointOf(value.perPoint, mustered, formations), filled: filledOf(value.filled), tracks: tracksOf(value.tracks, seen) });
+  return read({ v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), clock: Math.round(numberIn(value.clock, 0, 1e7, 0)), claims, bases: basesOf(value.bases, claims), shares: sharesOf(value.shares, claims), spots: spotsOf(value.spots, claims), callups: callupsOf(value.callups), mustered, guessed, perPoint: perPointOf(value.perPoint, mustered, formations), seated: seatedOf(value.seated, formations), filled: filledOf(value.filled), tracks: tracksOf(value.tracks, seen) });
 };
 
 // A new id of a kind ("f" a formation, "a" an army, "o" an order), and the forces with the number spent.

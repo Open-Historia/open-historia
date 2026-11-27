@@ -23,7 +23,7 @@
 //
 //   forcesArrowStage(forces)               the ways readied to be drawn, once a run (null for none)
 //   forcesArrowFeatures(stage, day, ...)   the arrows as they stand on a day of the run, at a zoom
-//   formationAt(stage, troop, day, fan)    a formation then: where its counter is, and the way it came to it
+//   formationAt(stage, troop, day)         a formation then: where its counter is, and the way it came to it
 //   arrowColoursOf(colorOf)                each country's arrow colours, from the colour its counters are drawn in
 //
 // Pure, and loads in plain Node.
@@ -165,40 +165,33 @@ const inSight = (box, seen) => {
 // "have it do the thing where the troops draw the path they take as they smoothly march" (the owner, 2026-11-27).
 // The old engine drew a battlefield's counters and arrows from the one place each troop was at, frame by frame
 // (FrontLayers.jsx): its arrow grew behind it, its head riding with it. Here the counters are drawn by a function of
-// their own (forcesMarchReplay.js counterPlace: along the points of the way, and drawn apart from one another where
-// they would cover each other, forcesFan.js), and the arrows were drawn along a rounded curve of the bare way, so the
-// head of one stood off its counter, at a corner and by as far as the counter was drawn apart. Now an arrow is drawn
-// along the way its counter is seen to go, to where the counter is drawn at that very moment: the points of its way
-// as its counter passed them, and then the counter itself. The corners are rounded as the old engine rounded them,
-// the one it has just turned no more than a part of the way it has gone since, so the rounding grows as it goes on
-// and its head never leaves the counter.
-
-// The fan where no counter is drawn apart.
-const NO_FAN = new Map();
+// their own (forcesMarchReplay.js counterPlace: along the points of the way, where the formation was), and the arrows
+// were drawn along a rounded curve of the bare way, so the head of one stood off its counter at a corner. Now an
+// arrow is drawn along the way its counter is seen to go, to where the counter is drawn at that very moment: the
+// points of its way as its counter passed them, and then the counter itself. The corners are rounded as the old
+// engine rounded them, the one it has just turned no more than a part of the way it has gone since, so the rounding
+// grows as it goes on and its head never leaves the counter.
 
 // A formation's way as its counter goes along it, on the sheet: each point of it as the counter passed it, and that
-// way readied as the old engine readied a troop's (its rounded curve, and where it fell back). Made again only when
-// the counters are drawn apart anew (another zoom).
-const drawnOf = (troop, fan) => {
-  const known = troop.drawn;
-  if (known && known.fan === fan) return known;
+// way readied as the old engine readied a troop's (its rounded curve, and where it fell back). Made once a run.
+const drawnOf = (troop) => {
+  if (troop.drawn) return troop.drawn;
   const { points, shift } = troop;
-  const placed = fan.get(troop.id) ?? null;
   const xs = new Float64Array(points.length);
   const ys = new Float64Array(points.length);
   const track = [];
   for (let index = 0; index < points.length; index += 1) {
-    const [lng, lat] = counterPlace(points, points[index].day, placed);
+    const [lng, lat] = counterPlace(points, points[index].day);
     [xs[index], ys[index]] = toUnits(lng + shift, lat);
     track.push({ day: points[index].day, x: xs[index], y: ys[index], strength: 1, state: points[index].back ? NOT_MARCHING : MARCHING });
   }
-  troop.drawn = { fan, placed, xs, ys, whole: readyTroop(track) };
+  troop.drawn = { xs, ys, whole: readyTroop(track) };
   return troop.drawn;
 };
 
 // Where a formation's counter is on the sheet on a day of the run (a fraction of one too).
-const headOf = (troop, drawn, day) => {
-  const [lng, lat] = counterPlace(troop.points, day, drawn.placed);
+const headOf = (troop, day) => {
+  const [lng, lat] = counterPlace(troop.points, day);
   return toUnits(lng + troop.shift, lat);
 };
 
@@ -206,16 +199,16 @@ const headOf = (troop, drawn, day) => {
 // counter is, and the way it has come to it (null before it was raised). Its way is the rounded curve of the whole
 // way (drawnOf) as far as the leg before the one it is on, then the corner it last turned, rounded no more than a
 // part of the way it has gone since, and then its counter.
-export const formationAt = (stage, troop, day, fan = NO_FAN) => {
+export const formationAt = (stage, troop, day) => {
   const { points } = troop;
   if (!(day >= points[0].day)) return null;
-  const drawn = drawnOf(troop, fan ?? NO_FAN);
+  const drawn = drawnOf(troop);
   const last = points.length - 1;
   // The point of the way it is going toward (its last once it is done).
   let next = 0;
   while (next <= last && points[next].day < day) next += 1;
   const going = next <= last;
-  const [x, y] = going ? headOf(troop, drawn, day) : [drawn.xs[last], drawn.ys[last]];
+  const [x, y] = going ? headOf(troop, day) : [drawn.xs[last], drawn.ys[last]];
   const before = points[Math.max(0, next - 1)];
   let made = false;
   let way = null;
@@ -283,12 +276,12 @@ const wayOf = (drawn, points, next, day, x, y) => {
 };
 
 // The middle of a group's members' counters on a day of the run, on the sheet.
-const middleAt = (stage, group, fan, day) => {
+const middleAt = (stage, group, day) => {
   let x = 0;
   let y = 0;
   for (const member of group.members) {
     const troop = stage.troops[group.side][member];
-    const [mx, my] = headOf(troop, drawnOf(troop, fan), day);
+    const [mx, my] = headOf(troop, day);
     x += mx;
     y += my;
   }
@@ -296,10 +289,9 @@ const middleAt = (stage, group, fan, day) => {
 };
 
 // The middle of a group's members' counters at every step of the run (so many a day as its sharing is worked out
-// on), and the step before the first of them set off; made once a group and a drawing apart of the counters.
-const middleOf = (stage, group, fan) => {
-  const known = group.drawn;
-  if (known && known.fan === fan) return known;
+// on), and the step before the first of them set off; made once a group.
+const middleOf = (stage, group) => {
+  if (group.drawn) return group.drawn;
   const perDay = stage.perDay;
   const steps = Math.max(0, Math.round((stage.end - stage.start) * perDay));
   const xs = new Float64Array(steps + 1);
@@ -308,7 +300,7 @@ const middleOf = (stage, group, fan) => {
   for (const member of group.members) {
     const troop = stage.troops[group.side][member];
     const { points } = troop;
-    const drawn = drawnOf(troop, fan);
+    const drawn = drawnOf(troop);
     const last = points.length - 1;
     let at = 1;
     for (let step = 0; step <= steps; step += 1) {
@@ -336,18 +328,18 @@ const middleOf = (stage, group, fan) => {
     xs[step] /= group.members.length;
     ys[step] /= group.members.length;
   }
-  group.drawn = { fan, steps, xs, ys, first };
+  group.drawn = { steps, xs, ys, first };
   return group.drawn;
 };
 
 // The way a group came between two days of the run (frontGeometry.js frontArrowFeatures asks it of a drawing): the
 // middle of its members' counters, from the one day to the other, each end where the middle of them is that very
 // moment; null when they had not set off by the second, or the two are the same.
-const groupWayOf = (stage, fan) => {
+const groupWayOf = (stage) => {
   // (A group is asked of the same moment twice a drawing, where its arrow begins and where the line before it ends.)
   const known = new Map();
   return (group, since, until) => {
-    const middle = middleOf(stage, group, fan);
+    const middle = middleOf(stage, group);
     const perDay = stage.perDay;
     const upTo = Math.min(middle.steps, (until - stage.start) * perDay);
     const begin = Math.max(middle.first, (since - stage.start) * perDay);
@@ -370,7 +362,7 @@ const groupWayOf = (stage, fan) => {
       const key = `${group.key}@${at}`;
       let place = known.get(key);
       if (!place) {
-        place = middleAt(stage, group, fan, day);
+        place = middleAt(stage, group, day);
         known.set(key, place);
       }
       put(place[0], place[1], day);
@@ -388,13 +380,13 @@ const groupWayOf = (stage, fan) => {
 // the part of the map seen are left out, null), and how many each country
 // fields in all, those that stood still with them: an arrow from far off is
 // drawn only for a fair part of them.
-const drawingAt = (stage, day, seen, fan) => ({
+const drawingAt = (stage, day, seen) => ({
   name: "",
   stage,
   toLngLat: stage.toLngLat,
   fielded: stage.fielded,
-  groupWay: groupWayOf(stage, fan),
-  troops: stage.troops.map((ways, side) => ways.map((troop, index) => (inSight(stage.boxes[side][index], seen) ? formationAt(stage, troop, day, fan) : null))),
+  groupWay: groupWayOf(stage),
+  troops: stage.troops.map((ways, side) => ways.map((troop, index) => (inSight(stage.boxes[side][index], seen) ? formationAt(stage, troop, day) : null))),
 });
 
 // The arrows on a day of the run (a fraction of one too), seen from a zoom, as
@@ -404,15 +396,14 @@ const drawingAt = (stage, day, seen, fan) => ({
 // head on its counter as it is drawn then. `colorsOf(owner)` gives { top,
 // side }: arrowColoursOf below. `bounds` ({ west, south, east, north }, the
 // map's) is the part of the map seen: what lies nowhere near it is not worked
-// out (left out, everything is). `fan` is where the counters are drawn apart
-// (forcesFan.js fanPlaces: id -> [lng, lat]).
-export const forcesArrowFeatures = (stage, day, { zoom = 5, colorsOf = () => ({ top: "rgb(160, 160, 160)", side: "rgb(80, 80, 80)" }), bounds = null, fan = null } = {}) => {
+// out (left out, everything is).
+export const forcesArrowFeatures = (stage, day, { zoom = 5, colorsOf = () => ({ top: "rgb(160, 160, 160)", side: "rgb(80, 80, 80)" }), bounds = null } = {}) => {
   if (!stage) return EMPTY;
   const when = Math.max(stage.start, Math.min(stage.end, Number.isFinite(day) ? day : stage.end));
   const detail = arrowDetailAt(zoom);
   // So many px on the screen as units of the sheet at this zoom.
   const unitsOf = (px) => () => (px * 360) / (FORCES_ARROW_CELL * WORLD_PX * 2 ** zoom);
-  return frontArrowFeatures([drawingAt(stage, when, seenOf(bounds), fan instanceof Map ? fan : NO_FAN)], colorsOf, {
+  return frontArrowFeatures([drawingAt(stage, when, seenOf(bounds))], colorsOf, {
     day: [when],
     halfWidthOf: unitsOf(detail.halfWidth),
     reachOf: unitsOf(detail.reach),

@@ -61,17 +61,13 @@ const isProbeEnabled = () => {
 //   forces     the world's forces (null while the engine has nothing on the map)
 //   colorOf    (owner) => the colour its counters are drawn in
 //   beforeId   the layer the arrows go under, as the map has it now
-//   fan        where the counters are drawn apart from one another (forcesFan.js fanPlaces): each arrow ends on its
-//              counter where it is drawn
-const ForcesArrows = ({ forces = null, colorOf = null, beforeId = undefined, fan = null }) => {
+const ForcesArrows = ({ forces = null, colorOf = null, beforeId = undefined }) => {
   const { current: mapRef } = useMap();
   const map = mapRef?.getMap?.() ?? mapRef ?? null;
   const stage = useMemo(() => forcesArrowStage(forces), [forces]);
   const colours = useMemo(() => arrowColoursOf(colorOf), [colorOf]);
   const coloursRef = useRef(colours);
   coloursRef.current = colours;
-  const fanRef = useRef(fan);
-  fanRef.current = fan;
   const repaintRef = useRef(() => {});
   const present = Boolean(forces);
   const tracks = forces?.tracks ?? null;
@@ -136,7 +132,7 @@ const ForcesArrows = ({ forces = null, colorOf = null, beforeId = undefined, fan
         north: bounds.north + (bounds.north - bounds.south) * SEEN_MARGIN,
       };
       // (From further off than the arrows are shown, nothing is worked out.)
-      target.setData(stage && zoom >= ARROW_MIN_ZOOM - REDRAW_ZOOM ? forcesArrowFeatures(stage, day, { zoom, colorsOf: coloursRef.current, bounds, fan: fanRef.current }) : EMPTY);
+      target.setData(stage && zoom >= ARROW_MIN_ZOOM - REDRAW_ZOOM ? forcesArrowFeatures(stage, day, { zoom, colorsOf: coloursRef.current, bounds }) : EMPTY);
     };
     const stop = () => {
       if (frame) cancelAnimationFrame(frame);
@@ -242,11 +238,10 @@ const ForcesArrows = ({ forces = null, colorOf = null, beforeId = undefined, fan
     };
   }, [map, stage, key, pace]);
 
-  // A country's colour changed (the diplomatic map, a group's own), or the counters were drawn apart anew (another
-  // zoom): the arrows as they stand, in the new colours, to where the counters are now drawn.
+  // A country's colour changed (the diplomatic map, a group's own): the arrows as they stand, in the new colours.
   useEffect(() => {
     repaintRef.current();
-  }, [colours, fan]);
+  }, [colours]);
 
   return (
     // The data prop stays referentially stable on purpose: react-map-gl only pushes it when it CHANGES, and every

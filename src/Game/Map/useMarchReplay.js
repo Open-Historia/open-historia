@@ -25,15 +25,12 @@ const VIEW_MARGIN = 0.5;
 //   forces    the world's forces as the map draws them
 //   troops    the counters as they now stand (formationFeatures)
 //   drawing   whether the counters are drawn at all
-//   fan       where the counters that would cover others are drawn (forcesFan.js): `troops` are drawn so already
-export const useMarchReplay = ({ map, forces, troops, drawing, fan = null }) => {
+export const useMarchReplay = ({ map, forces, troops, drawing }) => {
   const tracks = forces?.tracks ?? null;
   const key = useMemo(() => runKeyOf(tracks), [tracks]);
   const ways = useMemo(() => waysOf(tracks), [tracks]);
   const now = useRef(troops);
   now.current = troops;
-  const fanned = useRef(fan);
-  fanned.current = fan;
   // The playing under way (forcesPlay.js), told as it begins and ends.
   const [playing, setPlaying] = useState(() => playingOf(key));
   useEffect(() => onPlaying(setPlaying), []);
@@ -45,7 +42,7 @@ export const useMarchReplay = ({ map, forces, troops, drawing, fan = null }) => 
   // (Made once a run held, and again only as the clock is taken up anew, from where it was: the source is not set
   // back while it plays, however often the world is read back as new objects in the meantime, its ways with it.)
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const shown = useMemo(() => (held ? replayFrame(troops, ways, first, { fan }) : troops), [held, key, first, held ? null : troops]);
+  const shown = useMemo(() => (held ? replayFrame(troops, ways, first) : troops), [held, key, first, held ? null : troops]);
   const active = Boolean(mine) && drawing;
   // Told to draw the counters again where the clock stands (they or their places changed while it stood).
   const redrawRef = useRef(() => {});
@@ -83,12 +80,12 @@ export const useMarchReplay = ({ map, forces, troops, drawing, fan = null }) => 
       if (reached.done) {
         arrive(playing);
         // (Standing short of the run's end: every counter where it was that day, the map free to be moved about.)
-        if (playingOf(key)) source()?.setData(replayFrame(now.current, ways, reached.day, { fan: fanned.current }));
+        if (playingOf(key)) source()?.setData(replayFrame(now.current, ways, reached.day));
         return;
       }
       if (reached.draw) {
         const began = performance.now();
-        source()?.setData(replayFrame(now.current, ways, reached.day, { within: within(), fan: fanned.current }));
+        source()?.setData(replayFrame(now.current, ways, reached.day, { within: within() }));
         noteFrameCost(playing, performance.now() - began);
       }
       frame = requestAnimationFrame(draw);
@@ -107,10 +104,10 @@ export const useMarchReplay = ({ map, forces, troops, drawing, fan = null }) => 
     };
   }, [active, key, map, ways]);
 
-  // The counters or the places they are drawn at changed while the clock stood: drawn again where it stands.
+  // The counters changed while the clock stood: drawn again where it stands.
   useEffect(() => {
     redrawRef.current();
-  }, [troops, fan]);
+  }, [troops]);
 
   return shown;
 };

@@ -7,6 +7,8 @@
 //   worldForces         a world's forces as the engine first finds them: what it
 //                       keeps, else its old battlefields' troops carried over, and
 //                       an army at home for everybody without one (forces/begin.js)
+//   seatedWorldForces   a save's forces from before no two formations stood on one
+//                       place, re-seated once (forces/separation.js)
 //   forecastTurnForces  a turn about to be asked for: the period is fought under
 //                       the orders that stand, so that its story is written
 //                       knowing how the war went. No request is made
@@ -33,6 +35,7 @@ import { mixOf, readMilitary } from "../../runtime/fronts/military.js";
 import { buildAtlas } from "../../runtime/forces/atlas.js";
 import { beginForces } from "../../runtime/forces/begin.js";
 import { LAND_KINDS } from "../../runtime/forces/constants.js";
+import { seatForces } from "../../runtime/forces/separation.js";
 import { bodyReport, bodyText, holdingsOf, holdingsText, readGround } from "../../runtime/forces/report.js";
 import { readFrontMap, warStagesOf } from "./frontApply.js";
 import { forcesAllowed, forcesOn, onOldBattlefields } from "./frontsGate.js";
@@ -124,6 +127,15 @@ export const worldForces = async ({ world = {}, game = {}, campaignId = "", load
   const setting = await settingOf({ world, game, campaignId, loadRegions });
   if (!setting) return null;
   return beginWith(world, setting);
+};
+
+// A world's forces from before formations were kept apart, re-seated so that nobody stands on another's place
+// (forces/separation.js seatForces: round where each stood, its works kept), and marked so: done once. null where
+// the map cannot be read.
+export const seatedWorldForces = async ({ world = {}, game = {}, campaignId = "", loadRegions = null } = {}) => {
+  const setting = await settingOf({ world, game, campaignId, loadRegions });
+  if (!setting) return null;
+  return seatForces(world.forces, { atlas: setting.atlas, holderOf: setting.holderOf, era: setting.era });
 };
 
 // Who holds a place as the engine paints it, (lng, lat) => holder ("" off the map), for those that ask of a place
