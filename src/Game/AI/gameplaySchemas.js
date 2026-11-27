@@ -979,9 +979,10 @@ const impactsSchema = {
       description: "Missiles and bombing runs this event tells of, one line each: side~weapon~from~target~count~shot down.",
       items: { type: "string" },
     },
+    // The land armies' orders, one line each: [Directing the War] teaches them, so the field says nothing more and the
+    // skip's function stays under its ceiling (foldedSkip.js FOLDED_SKIP_SCHEMA_BUDGET).
     forces: {
       type: "array",
-      description: "What this event has the land armies do, one line each: raise~country~count~place, send~country~count~place~take|attack|hold, posture~country~defend|attack|all-out, withdraw~country~place, lose~country~count~place. Count may be all; a place in raise or lose may be left out.",
       items: { type: "string" },
     },
     groupOps: {
