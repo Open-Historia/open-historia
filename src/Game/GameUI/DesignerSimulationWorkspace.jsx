@@ -1,5 +1,5 @@
 /*! Simulation controls use the existing shared scenario draft and native feature catalogue. */
-import React,{useState} from "react";
+import React from "react";
 import {FEATURE_DEFINITIONS,normalizeFeatureSettings} from "../../runtime/gameFeatures.js";
 import {uiString} from "../../runtime/translator.js";
 import {patchScenarioFeatureDraft} from "./scriptedEventAuthoring.js";
@@ -47,27 +47,24 @@ function Feature({definition,features,raw,patch,busy,onWorld,onPrompts}){
   {definition.key==="worldDirection"&&<button type="button" className="oh-ad-link" disabled={busy} onClick={onPrompts}>Open Rules &amp; AI <span aria-hidden="true">&#8594;</span></button>}
  </section>;
 }
-export default function DesignerSimulationWorkspace({form,onChange,busy,onWorld,onWarfare,onStatistics,onPrompts,onStartingConditions,onHistory}){
- const [selected,setSelected]=useState(null);
- const features=normalizeFeatureSettings(form.features),groups=simulationGroups(),group=groups.find(g=>g.id===selected);
+export default function DesignerSimulationWorkspace({form,onChange,busy,onWorld,onWarfare,onStatistics,onPrompts,onStartingConditions,onHistory,selected}){
+ const features=normalizeFeatureSettings(form.features),groups=simulationGroups(),group=groups.find(g=>g.id===selected)??groups[0];
  const patch=(key,fields)=>onChange("features",patchScenarioFeatureDraft(form.features,key,fields));
- return <div className="oh-ad-overview oh-sim">
-  <section className="oh-ad-intro"><div className="oh-ad-kicker">Configuration</div><h1>Simulation</h1><p>Define which systems govern the world and how they operate.</p></section>
-  <div className="oh-sim-layout">
-   <div className="oh-sim-centre">
-    {!group?<div className="oh-sim-grid">{groups.map(item=><section className="oh-ad-card oh-sim-card" key={item.id}><header><div className="oh-sim-glyph"><GroupGlyph kind={item.id}/></div><div><h2>{item.title}</h2><p>{item.description}</p></div></header><dl>{groupSummary(item,features,form).map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl><button className="oh-ad-link" type="button" disabled={busy} aria-label={uiString("Configure {{name}}",{name:uiString(item.title)})} onClick={()=>setSelected(item.id)}>Configure <span aria-hidden="true">&#8594;</span></button></section>)}</div>:<>
-     <button type="button" className="oh-ad-link oh-sim-back" disabled={busy} onClick={()=>setSelected(null)}><span aria-hidden="true">&#8592;</span> Simulation overview</button>
-     <div className="oh-sim-detail-heading"><GroupGlyph kind={group.id}/><div><h2>{group.title}</h2><p>{group.description}</p></div></div>
+ return <div className="oh-sim-layout oh-sim">
+   <div className="oh-sim-centre" key={group.id}>
+     <header className="oh-sim-detail-heading"><GroupGlyph kind={group.id}/><div><h1>{group.title}</h1><p>{group.description}</p></div></header>
      {group.keys.map(key=><Feature key={key} definition={definitions.get(key)} features={features} raw={form.features} patch={patch} busy={busy} onWorld={onWorld} onPrompts={onPrompts}/>)}
      {group.id==="economy"&&<section className="oh-ad-card oh-sim-feature"><header><div><h2>Projects funding basis</h2><p>GDP allowance is an estimate, not treasury cash. Non-monetary scenarios advance projects by time and capacity without recording financial payments; no GDP is required.</p></div></header><div className="oh-sim-options">{[["gdp-proxy","Estimated national GDP allowance"],["nonmonetary","Non-monetary time and effort"]].map(([value,label])=><button key={value} type="button" aria-pressed={(form.projectFundingMode||"gdp-proxy")===value} disabled={busy} onClick={()=>onChange("projectFundingMode",value)}>{label}</button>)}</div><button className="oh-ad-link" type="button" disabled={busy} onClick={onStatistics}>Open Statistics <span aria-hidden="true">&#8594;</span></button></section>}
      {group.id==="military"&&<section className="oh-ad-card oh-sim-related"><div><strong>Warfare rules</strong><p>Configure combat, logistics and mobilisation in Military.</p></div><button className="oh-ad-link" type="button" disabled={busy} onClick={onWarfare}>Open warfare rules <span aria-hidden="true">&#8594;</span></button></section>}
      {group.id==="campaign"&&<section className="oh-ad-card oh-sim-related"><div><strong>Starting history</strong><p>Author the opening chronology and canonical facts in World.</p></div><button className="oh-ad-link" type="button" disabled={busy} onClick={onHistory}>Open pre-history <span aria-hidden="true">&#8594;</span></button></section>}
-    </>}
    </div>
-   <aside className="oh-ad-stack oh-sim-inspector">
-    <section className="oh-ad-card"><header><div><h2>Configuration overview</h2><p>These defaults also apply to existing campaigns for features they have not overridden.</p></div></header><dl><div><dt>World direction</dt><dd>{onOff(features.worldDirection.enabled)}</dd></div><div><dt>Pre-game history</dt><dd>{onOff(features.pregameHistory.enabled)}</dd></div><div><dt>Idle diplomacy</dt><dd>{onOff(features.idleDiplomacy.enabled)}</dd></div></dl><p>Idle diplomacy uses AI requests between turns. World direction and native warfare shape existing time-skip requests.</p></section>
-    <section className="oh-ad-card"><header><div><h2>{group?"Configuration areas":"Related workspaces"}</h2><p>One shared scenario draft.</p></div></header>{group?groups.map(item=><button type="button" key={item.id} className="oh-sim-nav" aria-pressed={selected===item.id} disabled={busy} onClick={()=>setSelected(item.id)}>{item.title}<span aria-hidden="true">&#8594;</span></button>):<>{[["Warfare rules",onWarfare],["Statistics",onStatistics],["Starting conditions",onStartingConditions],["Scripted events",onWorld],["Rules & AI",onPrompts]].map(([label,action])=><button key={label} type="button" disabled={busy} className="oh-sim-nav" onClick={action}>{label}<span aria-hidden="true">&#8594;</span></button>)}</>}</section>
+   <aside className="oh-context-inspector oh-sim-inspector">
+    <header><strong>Configuration overview</strong></header>
+    <section className="oh-context-section"><strong>{group.title}</strong><dl className="oh-context-counts">{groupSummary(group,features,form).map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl></section>
+    <section className="oh-world-tools"><strong>Related workspaces</strong>
+     {[[ "Warfare rules",onWarfare],["Statistics",onStatistics],["Starting conditions",onStartingConditions],["Scripted events",onWorld],["Rules & AI",onPrompts]].map(([label,action])=><button key={label} type="button" disabled={busy} onClick={action}>{label} <span aria-hidden="true">&#8594;</span></button>)}
+    </section>
+    <section className="oh-world-tools"><p>These defaults also apply to existing campaigns for features they have not overridden.</p><p>Idle diplomacy uses AI requests between turns. World direction and native warfare shape existing time-skip requests.</p></section>
    </aside>
-  </div>
  </div>;
 }

@@ -1,5 +1,6 @@
 /*! Scenario rules and prompt guidance share the Designer's native draft. */
 import React,{useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore} from "react";
+import DesignerDocumentEditor from "./DesignerDocumentEditor.jsx";
 import {PROMPT_EDITOR_SECTIONS,PROMPT_GUIDANCE_DEFAULTS,editablePromptPack,guidanceLimitFor,localizedGuidanceDefaults,materializePromptPack,overLimitEdits} from "../AI/gameplayPrompts.js";
 import {guidanceSegmentsFor,promptCharCount} from "../AI/promptGuidance.js";
 import {patchPromptGuidance,promptPackFromImport} from "../AI/promptAuthoring.js";
@@ -35,7 +36,7 @@ function WritingAssistant({form,scenarioId,section,segment,value,englishDefault,
   finally{if(controller.current===token){controller.current=null;setRunning(false);}}
  };
  const apply=()=>{if(busy||running||!proposal||stale||!proposal.result.proposal)return;onApply(proposal.result.proposal);setProposal(null);};
- return <aside className="oh-ad-card oh-rules-assistant">
+ return <section className="oh-rules-assistant">
   <header><div><h2><span className="oh-rules-spark" aria-hidden="true">&#10023;</span> Writing assistant</h2><p>Use your configured AI to draft or review the selected passage.</p></div></header>
   <div className="oh-rules-modes">{WRITING_MODES.map(m=><button type="button" className={buttonClass} key={m.key} aria-pressed={mode===m.key} disabled={busy||running} onClick={()=>{setMode(m.key);setProposal(null);setError("");}}>{m.label}</button>)}</div>
   <label className="oh-ad-field"><span>What would you like to change?</span><textarea rows={4} aria-label={uiString("Writing brief")} maxLength={WRITING_INTENT_CHARS} value={intent} disabled={busy||running} onChange={e=>setIntent(e.target.value)} placeholder={uiString("Describe your intended simulation behaviour...")} data-no-translate/><small data-no-translate>{intent.length} / {WRITING_INTENT_CHARS}</small></label>
@@ -54,9 +55,9 @@ function WritingAssistant({form,scenarioId,section,segment,value,englishDefault,
    <div className="oh-rules-actions">{proposal.result.proposal&&<button type="button" className="oh-ad-primary" disabled={busy||stale||running} onClick={apply}>Apply to draft</button>}<button type="button" className={buttonClass} onClick={()=>setProposal(null)}>Dismiss</button></div>
   </div>}
   <p>Leaving this passage cancels a pending request and discards unapplied proposals.</p>
- </aside>;
+ </section>;
 }
-export default function DesignerRulesAIWorkspace({form,details,onChange,busy}){
+export default function DesignerRulesAIWorkspace({form,details,onChange,busy,focused,onFocusChange,editorHistory}){
  useSyncExternalStore(subscribePromptTranslations,promptTranslationsVersion,promptTranslationsVersion);
  const [sectionKey,setSectionKey]=useState(RULES.key),[segmentId,setSegmentId]=useState(RULE_SEGMENT.id),[transfer,setTransfer]=useState(null),[transferring,setTransferring]=useState(false);
  const file=useRef(null),latest=useRef(null),transferToken=useRef(null);
@@ -94,22 +95,26 @@ export default function DesignerRulesAIWorkspace({form,details,onChange,busy}){
   }catch(e){setTransfer({error:true,text:e.message});}
  };
  const disabled=busy||transferring;
- return <div className="oh-ad-overview oh-rules">
-  <section className="oh-ad-intro"><div className="oh-ad-kicker">Configuration</div><h1>Rules &amp; AI</h1><p>Shape the behaviour of the simulation and its AI-written content.</p></section>
-  <div className="oh-rules-toolbar oh-ad-card"><div><strong>Prompt pack</strong><p>Import or export editable guidance only. The scenario-wide Simulation Rules are saved with the world, not in this pack.</p></div><div className="oh-rules-actions"><button type="button" className={buttonClass} disabled={disabled||over.length>0} onClick={exportPack}>Export all prompts</button><button type="button" className={buttonClass} disabled={disabled} onClick={()=>file.current?.click()}>Import all prompts</button><input ref={file} type="file" hidden accept={acceptFor(".json,application/json")} onChange={importPack}/></div></div>
-  {transfer&&<p role={transfer.error?"alert":"status"} className={transfer.error?"oh-ad-error":"oh-ad-note"}>{transfer.text}</p>}
-  {over.length>0&&<div role="alert" className="oh-ad-error">Some prompt passages exceed their limits. Shorten or reset them before saving or exporting.</div>}
-  <div className="oh-rules-layout">
-   <nav className="oh-ad-card oh-rules-directory" aria-label={uiString("Guidance sections")}><h2>Guidance</h2>{sections.map(s=><button type="button" key={s.key} aria-pressed={section.key===s.key} className={buttonClass} disabled={disabled} onClick={()=>choose(s)}><span>{s.label}</span>{over.some(o=>o.sectionKey===s.key)&&<span className="oh-rules-over" aria-label={uiString("Over limit")}>!</span>}</button>)}</nav>
-   <div className="oh-rules-centre"><section className="oh-ad-card oh-rules-editor">
-    <header><div><h2>{section.label}</h2><p>{section.description}</p></div></header>
-    {section!==RULES&&<div className="oh-rules-passages">{segments.map(s=><button type="button" key={s.id} aria-pressed={s.id===segment.id} className={buttonClass} disabled={disabled} onClick={()=>setSegmentId(s.id)}>{s.label}{over.some(o=>o.sectionKey===section.key&&o.segmentId===s.id)?" !":isEdited(s)?" *":""}</button>)}</div>}
-    <label className="oh-ad-field"><strong>{segment.label}</strong><small>{segment.hint}</small><textarea rows={12} data-no-translate aria-label={uiString(segment.label)} aria-invalid={invalid||undefined} disabled={disabled} value={current} onChange={e=>update(e.target.value)}/></label>
-    <div className="oh-rules-count"><span>{edited?"Edited":"Default"}{invalid&&<strong className="oh-rules-over"> &middot; Over limit</strong>}</span><span data-no-translate>{count}{limit!==null?" / "+limit:""}</span></div>
-    {section!==RULES&&<div className="oh-rules-actions"><button type="button" className={buttonClass} disabled={disabled||typeof edits[segment.id]!=="string"} onClick={()=>update(null)}>Reset to default</button><button type="button" className={buttonClass} disabled={disabled||!segments.some(s=>typeof edits[s.id]==="string")} onClick={()=>onChange("prompts",patchPromptGuidance(pack,section,null,null))}>Reset every passage in this section</button></div>}
-   </section>
-   <section className="oh-ad-card oh-rules-contract"><h2>Application-owned contracts</h2><p>Only author guidance is editable. Technical prompts, output schemas and map rules stay current with the app. Each editable passage has its existing native character limit.</p><label><input type="checkbox" checked={bypass} disabled={disabled} onChange={e=>onChange("prompts",{...pack,bypassLengthLimit:e.target.checked})}/><span><strong>Bypass prompt length limit</strong><small>Passages can be any length. Players are warned when they start a game that it will use a lot more tokens.</small></span></label></section></div>
-   <WritingAssistant key={scenarioId+":"+section.key+":"+segment.id} form={form} scenarioId={scenarioId} section={section} segment={segment} value={current} englishDefault={english[segment.id]??""} busy={disabled} onApply={value=>update(value,{discrete:true})}/>
-  </div>
+ return <div className="oh-rules-layout oh-rules">
+   <nav className="oh-start-roster oh-rules-directory" aria-label={uiString("Guidance sections")}>
+    <header><strong>Guidance</strong></header>
+    <div className="oh-start-roster-list">{sections.map(s=><button type="button" key={s.key} aria-pressed={section.key===s.key} disabled={disabled} onClick={()=>choose(s)}><span>{s.label}</span>{over.some(o=>o.sectionKey===s.key)&&<span className="oh-rules-over" aria-label={uiString("Over limit")}>!</span>}</button>)}</div>
+   </nav>
+   <DesignerDocumentEditor key={section.key+":"+segment.id} title={section.label} description={section.description} label={segment.label} text={current} editLabel="Edit" busy={disabled} focused={focused} onFocusChange={onFocusChange} editorHistory={editorHistory} onChange={update} invalid={invalid}
+    headerContent={<>
+     {section!==RULES&&<div className="oh-rules-passages">{segments.map(s=><button type="button" key={s.id} aria-pressed={s.id===segment.id} className={buttonClass} disabled={disabled} onClick={()=>setSegmentId(s.id)}>{s.label}{over.some(o=>o.sectionKey===section.key&&o.segmentId===s.id)?" !":isEdited(s)?" *":""}</button>)}</div>}
+     <div className="oh-rules-passage-heading"><strong>{segment.label}</strong><small>{segment.hint}</small></div>
+     {over.length>0&&<div role="alert" className="oh-ad-error">Some prompt passages exceed their limits. Shorten or reset them before saving or exporting.</div>}
+    </>}
+    footerContent={<><span className="oh-rules-count">{edited?"Edited":"Default"}</span>{invalid&&<strong className="oh-rules-over"> &middot; Over limit</strong>}{limit!==null&&<span data-no-translate>{count} / {limit}</span>}
+     {section!==RULES&&<div className="oh-rules-actions oh-rules-reset"><button type="button" className={buttonClass} disabled={disabled||typeof edits[segment.id]!=="string"} onClick={()=>update(null)}>Reset to default</button><button type="button" className={buttonClass} disabled={disabled||!segments.some(s=>typeof edits[s.id]==="string")} onClick={()=>onChange("prompts",patchPromptGuidance(pack,section,null,null))}>Reset every passage in this section</button></div>}
+    </>}/>
+   <aside className="oh-context-inspector oh-rules-inspector">
+    <WritingAssistant key={scenarioId+":"+section.key+":"+segment.id} form={form} scenarioId={scenarioId} section={section} segment={segment} value={current} englishDefault={english[segment.id]??""} busy={disabled} onApply={value=>update(value,{discrete:true})}/>
+    <section className="oh-world-tools oh-rules-contract"><strong>Application-owned contracts</strong><p>Only author guidance is editable. Technical prompts, output schemas and map rules stay current with the app. Each editable passage has its existing native character limit.</p><label><input type="checkbox" checked={bypass} disabled={disabled} onChange={e=>onChange("prompts",{...pack,bypassLengthLimit:e.target.checked})}/><span><strong>Bypass prompt length limit</strong><small>Passages can be any length. Players are warned when they start a game that it will use a lot more tokens.</small></span></label></section>
+    <section className="oh-world-tools"><strong>Prompt pack</strong><p>Import or export editable guidance only. The scenario-wide Simulation Rules are saved with the world, not in this pack.</p><button type="button" className={buttonClass} disabled={disabled||over.length>0} onClick={exportPack}>Export all prompts</button><button type="button" className={buttonClass} disabled={disabled} onClick={()=>file.current?.click()}>Import all prompts</button><input ref={file} type="file" hidden accept={acceptFor(".json,application/json")} onChange={importPack}/>
+     {transfer&&<p role={transfer.error?"alert":"status"} className={transfer.error?"oh-ad-error":"oh-ad-note"}>{transfer.text}</p>}
+    </section>
+   </aside>
  </div>;
 }

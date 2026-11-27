@@ -3,23 +3,25 @@ import {createRoot} from "react-dom/client";
 import {flushSync} from "react-dom";
 import DesignerSimulationWorkspace from "../src/Game/GameUI/DesignerSimulationWorkspace.jsx";
 import DesignerRulesAIWorkspace from "../src/Game/GameUI/DesignerRulesAIWorkspace.jsx";
+import DesignerModeBar from "../src/Game/GameUI/DesignerModeBar.jsx";
+import {simulationGroups} from "../src/Game/GameUI/designerSimulation.js";
 import {normalizeFeatureSettings} from "../server/gameFeatures.js";
 import {editablePromptPack,PROMPT_EDITOR_SECTIONS} from "../src/Game/AI/gameplayPrompts.js";
 import {guidanceSegmentsFor} from "../src/Game/AI/promptGuidance.js";
 import "../src/Game/GameUI/advancedScenarioDesigner.css";
 import "../src/Game/GameUI/designerMilitaryConfiguration.css";
 
-const groups=["World dynamics","Political simulation","Military systems","Economic simulation","Campaign behaviour","Public communications"];
+const groups=simulationGroups();
 const initial={name:"Synthetic layout fixture",gameDate:"2026-01-01",country:"Example",language:"English",simulationRules:"Respect historical evidence.",features:normalizeFeatureSettings({}),projectFundingMode:"gdp-proxy",prompts:editablePromptPack({})};
 const details={scenario:{id:"synthetic-layout"}};
 const root=createRoot(document.getElementById("root"));
 let snapshot;
 const noop=()=>{};
 function Fixture(){
- const [page,setPage]=useState("simulation"),[form,setForm]=useState(initial);
+ const [page,setPage]=useState("simulation"),[form,setForm]=useState(initial),[tab,setTab]=useState("world"),[focused,setFocused]=useState(false);
  useLayoutEffect(()=>{snapshot=()=>form;},[form]);
  const change=(key,value)=>setForm(old=>({...old,[key]:value}));
- return <div className="oh-ad-shell"><div className="oh-ad-top">Advanced Scenario Designer</div><div className="oh-ad-body"><nav className="oh-ad-nav"><button onClick={()=>setPage("simulation")}>Simulation</button><button onClick={()=>setPage("rules")}>Rules &amp; AI</button></nav><main className="oh-ad-main">{page==="simulation"?<DesignerSimulationWorkspace form={form} onChange={change} busy={false} onWorld={noop} onWarfare={noop} onStatistics={noop} onPrompts={noop} onStartingConditions={noop} onHistory={noop}/>:<DesignerRulesAIWorkspace form={form} details={details} onChange={change} busy={false}/>}</main></div></div>;
+ return <div className="oh-ad-shell" data-context-focus={focused||undefined}><div className="oh-ad-top">Advanced Scenario Designer</div><div className="oh-ad-body"><nav className="oh-ad-nav"><button onClick={()=>setPage("simulation")}>Simulation</button><button onClick={()=>setPage("rules")}>Rules &amp; AI</button></nav><div className="oh-ad-main-column">{page==="simulation"&&<DesignerModeBar>{groups.map(g=><button type="button" key={g.id} aria-pressed={tab===g.id} onClick={()=>setTab(g.id)}>{g.title}</button>)}</DesignerModeBar>}<main className="oh-ad-main" data-simulation-workspace={page==="simulation"||undefined} data-rules-workspace={page==="rules"||undefined}>{page==="simulation"?<DesignerSimulationWorkspace form={form} onChange={change} busy={false} selected={tab} onWorld={noop} onWarfare={noop} onStatistics={noop} onPrompts={noop} onStartingConditions={noop} onHistory={noop}/>:<DesignerRulesAIWorkspace form={form} details={details} onChange={change} busy={false} focused={focused} onFocusChange={setFocused}/>}</main></div></div></div>;
 }
 flushSync(()=>root.render(<Fixture/>));
 const main=()=>document.querySelector(".oh-ad-main");
@@ -35,6 +37,7 @@ const overlap=(a,b)=>Math.min(a.right,b.right)-Math.max(a.left,b.left)>2&&Math.m
 const visible=e=>e.getClientRects().length&&rect(e).width>0&&rect(e).height>0;
 function inspect(where){
  tested++;
+ const paper=main().querySelector(".oh-context-paper");if(paper)check(rect(paper).height>=180,where,"document height too small "+rect(paper).height);
  check(main().scrollWidth<=main().clientWidth+2,where,"outer horizontal overflow");
  for(const row of main().querySelectorAll(".oh-sim-related")){
   const copy=row.firstElementChild,action=row.lastElementChild,a=rect(copy),b=rect(action),r=rect(row),paragraph=copy.querySelector("p");
@@ -63,14 +66,34 @@ function inspect(where){
 window.mockPromptWriting=async()=>({toolInput:{proposal:"Respect historical evidence, and retain established canon.",notes:["Review evidence."]}});
 async function run(){
  const initialText=JSON.stringify(snapshot());
- inspect("Simulation overview");
- for(const [i,name] of groups.entries()){
-  const action=i===0?main().querySelector('[aria-label="Configure '+name+'"]'):[...main().querySelectorAll(".oh-sim-nav")].find(e=>e.textContent.includes(name));
-  await click(action);inspect("Simulation "+name);
+ const bar=document.querySelector(".oh-ad-modebar");
+ check(!!bar,"Simulation","missing shared mode bar");
+ for(const group of groups){
+  const action=select(bar,group.title);
+  await click(action);inspect("Simulation "+group.title);
+  check(action.getAttribute("aria-pressed")==="true","Simulation "+group.title,"tab selection incorrect");
+  check(getComputedStyle(action).textTransform==="uppercase","Simulation "+group.title,"tab does not use shared design");
+  check(!main().querySelector(".oh-sim-nav,.oh-sim-grid,.oh-sim-back"),"Simulation "+group.title,"duplicate navigation remains");
  }
  await click(select(document.querySelector(".oh-ad-nav"),"Rules & AI"));
  const directory=main().querySelector(".oh-rules-directory");
  inspect("Simulation Rules");
+ const writer=main().querySelector(".oh-context-writer"),paper=writer.querySelector(".oh-context-paper"),field=paper.querySelector("textarea"),inspector=main().querySelector(".oh-rules-inspector");
+ check(inspector.contains(main().querySelector(".oh-rules-contract")),"Rules","contracts outside inspector");
+ check(inspector.querySelector(".oh-rules-assistant").compareDocumentPosition(main().querySelector(".oh-rules-contract"))&Node.DOCUMENT_POSITION_FOLLOWING,"Rules","contracts not below assistant");
+ check(rect(paper).height>=220,"Rules","editor height too small "+rect(paper).height);
+ if(innerWidth>=1400){check(rect(paper).width>=rect(inspector).width*1.6,"Rules","editor is not primary surface");check(main().querySelector(".oh-rules-layout").scrollHeight<=main().querySelector(".oh-rules-layout").clientHeight+2,"Rules","desktop shell scrolls");}
+ field.setSelectionRange(3,10);
+ await click(select(writer,"Reading view"));
+ check(paper.querySelector("article")?.textContent===initial.simulationRules,"Rules","reading view changed text");
+ await click(select(writer,"Edit"));
+ check(field.selectionStart===3&&field.selectionEnd===10,"Rules","reading view lost selection");
+ await click(select(writer,"Focus mode"));
+ check(!visible(inspector)&&!visible(directory),"Rules","focus mode did not hide both side panes");
+ check(rect(paper).height>=220,"Rules","focus editor too small");
+ await click(select(writer,"Exit focus mode"));
+ check(visible(inspector)&&visible(directory),"Rules","focus exit did not restore panes");
+ inspect("Rules reading and focus modes");
  await click(select(main(),"Generate proposal"));
  for(let i=0;i<100&&!main().querySelector(".oh-rules-review");i++)await wait();
  if(!main().querySelector(".oh-rules-review"))throw Error("Mock proposal was not rendered");

@@ -1,17 +1,16 @@
 /* Scenario simulation workspace; all colour comes from existing designer tokens. */
-.oh-sim-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(230px,29%);gap:1rem;align-items:start}
-.oh-sim-centre,.oh-sim-feature{display:grid;gap:.8rem;min-width:0}
-.oh-sim-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.8rem}
-.oh-sim-card{display:flex;flex-direction:column;gap:.75rem}
-.oh-sim-card header{justify-content:flex-start;align-items:flex-start;margin:0}
-.oh-sim-glyph{display:grid;place-items:center;flex:0 0 38px;height:38px;border:1px solid var(--oh-grey-border-strong);border-radius:8px;background:var(--oh-ui-active);color:var(--oh-ui-accent)}
-.oh-sim-card dl,.oh-sim-inspector dl{display:grid;gap:.4rem;margin:0 0 .4rem}
-.oh-sim-card dl>div,.oh-sim-inspector dl>div{display:flex;align-items:flex-start;justify-content:space-between;gap:.55rem;font-size:.73rem;border-bottom:1px solid var(--oh-grey-border);padding:.35rem 0}
-.oh-sim dt{color:var(--oh-grey-muted)}.oh-sim dd{margin:0;text-align:right;font-weight:650;overflow-wrap:anywhere;min-width:0}
-.oh-sim-card>.oh-ad-link{align-self:flex-start;margin-top:auto}
+/* Keep configuration navigation in the shared Designer mode bar. */
+.oh-ad-main[data-simulation-workspace]{display:flex;flex-direction:column;min-height:0;padding:0;overflow:hidden}
+.oh-sim-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(245px,24%);flex:1;min-width:0;min-height:0;overflow:hidden}
+.oh-sim-centre{display:flex;flex-direction:column;gap:.8rem;min-width:0;min-height:0;overflow:auto;padding:1.4rem clamp(1rem,3vw,3rem) 1rem;scrollbar-width:thin;scrollbar-color:var(--oh-grey-border-strong) transparent}
+.oh-sim-centre>*{flex-shrink:0;min-width:0}
+.oh-sim-feature{display:grid;gap:.8rem;min-width:0}
 .oh-sim-feature header{margin:0}.oh-sim-feature>.oh-ad-link{justify-self:start}
-.oh-sim-back{justify-self:start}.oh-sim-detail-heading{display:flex;align-items:center;gap:.75rem;color:var(--oh-ui-accent)}
-.oh-sim-detail-heading h2{color:var(--oh-grey-text);font-size:1.15rem;margin:0}.oh-sim-detail-heading p{color:var(--oh-grey-muted);font-size:.76rem;margin:.25rem 0}
+.oh-sim-detail-heading{display:flex;align-items:center;gap:.75rem;color:var(--oh-ui-accent)}
+.oh-sim-detail-heading svg{flex-shrink:0}
+.oh-sim-detail-heading h1{color:var(--oh-grey-text);font-size:1.4rem;margin:0;line-height:1.25}
+.oh-sim-detail-heading p{color:var(--oh-grey-muted);font-size:.8rem;margin:.35rem 0 0;line-height:1.5}
+.oh-sim-inspector dd{text-align:right;min-width:0;overflow-wrap:anywhere}
 .oh-sim-toggle,.oh-sim-related{display:flex;align-items:center;justify-content:space-between;gap:.8rem;min-width:0}
 .oh-sim-toggle{padding:.75rem;border-radius:8px;border:1px solid var(--oh-grey-border);background:var(--oh-grey-bg)}
 .oh-sim-toggle>div,.oh-sim-related>div{min-width:0}
@@ -22,10 +21,9 @@
 .oh-sim-switch[aria-checked=true] i{background:var(--oh-ui-accent)}
 .oh-sim-note{font-size:.72rem;color:var(--oh-grey-muted);display:block;margin-top:.35rem}
 .oh-sim-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.45rem;margin-top:.5rem}
-.oh-sim-options button,.oh-sim-nav{border:1px solid var(--oh-grey-border-strong);border-radius:7px;background:var(--oh-grey-raised);padding:.65rem;min-width:0;text-align:left;overflow-wrap:anywhere}
+.oh-sim-options button{border:1px solid var(--oh-grey-border-strong);border-radius:7px;background:var(--oh-grey-raised);padding:.65rem;min-width:0;text-align:left;overflow-wrap:anywhere}
 .oh-sim-options button{display:grid;gap:.35rem}.oh-sim-options button small{color:var(--oh-grey-muted);font-size:.72rem;line-height:1.4}
-.oh-sim-options button[aria-pressed=true],.oh-sim-nav[aria-pressed=true]{border-color:var(--oh-ui-accent);background:var(--oh-ui-active)}
-.oh-sim-nav{display:flex;justify-content:space-between;gap:.5rem;width:100%;margin-top:.35rem}
+.oh-sim-options button[aria-pressed=true]{border-color:var(--oh-ui-accent);background:var(--oh-ui-active)}
 .oh-sim-number{padding:.7rem;background:var(--oh-grey-bg);border:1px solid var(--oh-grey-border);border-radius:8px}
 .oh-sim-number input[type=number]{font:inherit;color:var(--oh-grey-text);background:var(--oh-grey-raised);border:1px solid var(--oh-grey-border-strong);border-radius:6px;padding:.5rem;max-width:9rem}
 .oh-sim-number .oh-war-numeric-row{font-size:.85rem;flex-wrap:wrap;gap:.5rem}
@@ -38,5 +36,5 @@
 .oh-sim-related{flex-wrap:wrap}
 .oh-sim-related>div{flex:1 1 16rem;overflow-wrap:anywhere}
 .oh-sim-related>.oh-ad-link{width:auto;max-width:100%;flex:0 1 auto;text-align:left;white-space:normal;overflow-wrap:anywhere}
-@media(max-width:1100px){.oh-sim-layout{grid-template-columns:minmax(0,1fr)}.oh-sim-inspector{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:760px){.oh-sim-grid,.oh-sim-inspector,.oh-sim-options{grid-template-columns:minmax(0,1fr)}.oh-sim-related{align-items:stretch;flex-direction:column}.oh-sim-related>div,.oh-sim-related>.oh-ad-link{flex:0 1 auto;width:100%}}
+@media(max-width:1050px){.oh-sim-layout{grid-template-columns:minmax(0,1fr);overflow:auto;align-content:start}.oh-sim-centre{overflow:visible}.oh-sim-inspector{overflow:visible}}
+@media(max-width:650px){.oh-sim-centre{padding:.8rem}.oh-sim-options{grid-template-columns:minmax(0,1fr)}.oh-sim-related{align-items:stretch;flex-direction:column}.oh-sim-related>div,.oh-sim-related>.oh-ad-link{flex:0 1 auto;width:100%}}

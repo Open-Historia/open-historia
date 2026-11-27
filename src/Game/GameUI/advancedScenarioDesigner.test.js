@@ -161,8 +161,12 @@ test("Overview, World and Statistics use a single Designer mode bar",()=>{
   const context=read("./HistoricalContextWorkspace.jsx");
   assert.match(designer,/<HistoricalContextWorkspace[^>]*onChange=\{next=>recordField\("startingTimelineText",next\)\}/);
   assert.match(context,/className="oh-context-workbench"/);
-  assert.match(context,/<textarea ref=\{editor\} hidden=\{reading\}[^>]*value=\{text\}/);
-  assert.match(context,/editorHistory.replay\(true\)/);
-  assert.match(context,/editorHistory.replay\(false\)/);
+  const editor=read("./DesignerDocumentEditor.jsx");
+  assert.match(context,/<DesignerDocumentEditor[^>]*text=\{text\}/);
+  assert.match(editor,/<textarea ref=\{editor\} hidden=\{reading\}[^>]*value=\{text\}/);
+  assert.match(editor,/editorHistory\?\.replay\(true\)/);
+  assert.match(editor,/editorHistory\?\.replay\(false\)/);
+  assert.match(read("./DesignerRulesAIWorkspace.jsx"),/<DesignerDocumentEditor[^>]*text=\{current\}/);
+  assert.match(designer,/page.key==="simulation"&&<WorkspaceTabs tabs=\{simulationGroups\(\)/);
   assert.match(designer,/e.key==="Escape"&&contextFocused/);
 });

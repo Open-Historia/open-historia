@@ -25,6 +25,7 @@ import DesignerStartingFronts from "./DesignerStartingFronts.jsx";
 import DesignerDeployment from "./DesignerDeployment.jsx";
 import DesignerMilitaryGeneration from "./DesignerMilitaryGeneration.jsx";
 import DesignerSimulationWorkspace from "./DesignerSimulationWorkspace.jsx";
+import {simulationGroups} from "./designerSimulation.js";
 import DesignerRulesAIWorkspace from "./DesignerRulesAIWorkspace.jsx";
 import {startingStatBaselineIssue} from "../../runtime/scenarioStatBaselines.js";
 import { statsDraftSaveIssue, rememberCompositionModes, compositionModeDraft } from "./advancedStatsDraft.js";
@@ -122,6 +123,7 @@ export default function AdvancedScenarioDesigner({ form, change, coverUrl, stats
   const [pageKey, setPageKey] = useState("scenario");
   const [statsInitialMode,setStatsInitialMode]=useState("layout");
   const [contextFocus,setContextFocus]=useState(false);
+  const [simulationTab,setSimulationTab]=useState("world");
   const [militaryTab,setMilitaryTab]=useState("forces");
   const [overviewTab,setOverviewTab]=useState("general"),[worldTab,setWorldTab]=useState("start");
   const [politicsTab,setPoliticsTab]=useState("politicalWorld"),[diplomacyTab,setDiplomacyTab]=useState("relations");
@@ -238,7 +240,7 @@ export default function AdvancedScenarioDesigner({ form, change, coverUrl, stats
   const statsSaveIssue = hasBaselineScratch ? "Review invalid baseline readings before saving." : statsFailed ? "" : statsDraftSaveIssue(statsValue)||startingStatBaselineIssue(form.startingStatBaselines,details?.data?.world??{},statsValue);
   const militarySaveDisabled=operationBusy||saveBlocked||Boolean(statsSaveIssue)||!dirty;
   const statsCount = statsFailed ? null : (statsValue?.sections ?? []).reduce((n, section) => n + (section.stats?.length ?? 0), 0);
-  const contextFocused=page.key==="world"&&worldTab==="context"&&contextFocus;
+  const contextFocused=(page.key==="world"&&worldTab==="context"||page.key==="prompts")&&contextFocus;
   return <div className="oh-ad-shell" data-context-focus={contextFocused||undefined} role="dialog" aria-modal="true" aria-label={uiString("Advanced Scenario Designer")} onBlurCapture={()=>{typing.current=null;}} onKeyDown={e => {
     // Portal managers own their own keyboard events, including Escape.
     if(e.defaultPrevented||!e.currentTarget.contains(e.target))return;
@@ -271,7 +273,8 @@ export default function AdvancedScenarioDesigner({ form, change, coverUrl, stats
       {page.key==="world"&&<WorkspaceTabs tabs={[["start","Starting conditions"],["context","Historical context"],["history","Pre-history"],["scripted","Scripted events"]]} value={worldTab} onChange={chooseWorld} disabled={operationBusy}/>}
       {page.key==="politics"&&<WorkspaceTabs tabs={[["politicalWorld","Political World"],["institutions","Institutions"],["diplomacy","Diplomacy"],["generation","Generation"]]} value={politicsTab} onChange={choosePolitics} disabled={navigationDisabled}/>}
       {page.key==="military"&&<WorkspaceTabs tabs={[["forces","Forces"],["rules","Warfare rules"],["types","Unit types"],["fronts","Starting fronts"],["deployment","Deployment"],["generation","Generation"]]} value={militaryTab} onChange={chooseMilitary} disabled={navigationDisabled}/>}
-      <main ref={scroll} className="oh-ad-main" data-politics-workspace={page.key==="politics"||page.key==="military"||undefined} data-stats-workspace={page.key === "stats" || undefined} data-world-start={page.key==="world"&&worldTab==="start"||undefined} data-world-context={page.key==="world"&&worldTab==="context"||undefined} data-world-timeline={page.key==="world"&&(worldTab==="scripted"||worldTab==="history"&&!pendingHistoryContext.length)||undefined}>
+      {page.key==="simulation"&&<WorkspaceTabs tabs={simulationGroups().map(group=>[group.id,group.title])} value={simulationTab} onChange={key=>attemptNavigation(()=>setSimulationTab(key))} disabled={operationBusy}/>}
+      <main ref={scroll} className="oh-ad-main" data-politics-workspace={page.key==="politics"||page.key==="military"||undefined} data-stats-workspace={page.key === "stats" || undefined} data-simulation-workspace={page.key==="simulation"||undefined} data-rules-workspace={page.key==="prompts"||undefined} data-world-start={page.key==="world"&&worldTab==="start"||undefined} data-world-context={page.key==="world"&&worldTab==="context"||undefined} data-world-timeline={page.key==="world"&&(worldTab==="scripted"||worldTab==="history"&&!pendingHistoryContext.length)||undefined}>
         {preferences&&<section className="oh-ad-preferences oh-ad-card"><header><h2>Editor preferences</h2><button type="button" onClick={()=>setPreferences(false)} aria-label={uiString("Close")}>&#215;</button></header>
           <div><strong>{uiString("Undo")}</strong> <kbd data-no-translate>Ctrl+Z</kbd></div>
           <label><strong>{uiString("Redo")}</strong><select value={redoMode} onChange={e=>{setRedoMode(e.target.value);writeDesignerRedoPreference(e.target.value);}}><option value="both" data-no-translate>Ctrl+Shift+Z / Ctrl+Y</option><option value="shiftZ" data-no-translate>Ctrl+Shift+Z</option><option value="y" data-no-translate>Ctrl+Y</option></select></label>
@@ -337,8 +340,8 @@ export default function AdvancedScenarioDesigner({ form, change, coverUrl, stats
         {page.key==="military"&&militaryTab==="fronts"&&<DesignerStartingFronts key={details?.scenario?.id} details={details} onDetailsChange={onDetailsChange} parentBusy={busy} onDomainState={handlePoliticsDomain} navigationRef={politicalNavigation} onTab={chooseMilitary} onMap={()=>openMilitaryMap(null)} onDiplomacy={()=>attemptNavigation(()=>{setPoliticsTab("diplomacy");setDiplomacyTab("relations");setPageKey("politics");})}/>}
         {page.key==="military"&&militaryTab==="deployment"&&<DesignerDeployment key={details?.scenario?.id} details={details} form={form} onDetailsChange={onDetailsChange} parentBusy={busy} onDomainState={handlePoliticsDomain} navigationRef={politicalNavigation} onTab={chooseMilitary} onMap={openMilitaryMap}/>}
         {page.key==="military"&&militaryTab==="generation"&&<DesignerMilitaryGeneration key={details?.scenario?.id} details={details} definition={statsValue} blockedByUnsavedContext={dirty||hasBaselineScratch||statsFailed||Boolean(statsSaveIssue)} parentBusy={busy} onDetailsChange={onDetailsChange} onDomainState={handlePoliticsDomain} onStatistics={openStartingStatistics}/>}
-        {page.key==="simulation"&&<DesignerSimulationWorkspace form={form} onChange={recordField} busy={operationBusy} onWorld={()=>attemptNavigation(()=>{setContextFocus(false);setWorldTab("scripted");setPageKey("world");})} onWarfare={()=>attemptNavigation(()=>{setMilitaryTab("rules");setPageKey("military");})} onStatistics={()=>navigate("stats")} onPrompts={()=>navigate("prompts")} onStartingConditions={()=>attemptNavigation(()=>{setContextFocus(false);setWorldTab("start");setPageKey("world");})} onHistory={openPoliticsHistory}/>}
-        {page.key==="prompts"&&<DesignerRulesAIWorkspace key={details?.scenario?.id} form={form} details={details} onChange={recordField} busy={operationBusy}/>}
+        {page.key==="simulation"&&<DesignerSimulationWorkspace form={form} onChange={recordField} busy={operationBusy} selected={simulationTab} onWorld={()=>attemptNavigation(()=>{setContextFocus(false);setWorldTab("scripted");setPageKey("world");})} onWarfare={()=>attemptNavigation(()=>{setMilitaryTab("rules");setPageKey("military");})} onStatistics={()=>navigate("stats")} onPrompts={()=>navigate("prompts")} onStartingConditions={()=>attemptNavigation(()=>{setContextFocus(false);setWorldTab("start");setPageKey("world");})} onHistory={openPoliticsHistory}/>}
+        {page.key==="prompts"&&<DesignerRulesAIWorkspace key={details?.scenario?.id} form={form} details={details} onChange={recordField} busy={operationBusy} focused={contextFocused} onFocusChange={setContextFocus} editorHistory={editorHistory}/>}
 
       </main>
       </div>
