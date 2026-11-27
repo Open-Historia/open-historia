@@ -145,10 +145,13 @@ test("the room writes through its own seam, and a shared game's host writes the 
   assert.match(host, /const result = applyForcesOp\(world\?\.forces, sent, \{ player: seat\.country, date: clean\(game\?\.gameDate\), fieldable, by: general === true \? "general" : "player" \}\);/, "whose formations they are is the seat's country");
   assert.match(read("../../multiplayer/game/messages.js"), /forces: obj\(\{ t: literal\("forces"\), id: REQUEST_ID, op: json\(4\), general: bool\(\) \}, \["general"\]\),/);
   // Troops are sent onto ground they have no leave to be on only on the player's word.
-  assert.match(panel, /if \(!relations\.mayEnter\(player, holder\) && !relations\.mayEnter\(player, land\)\) \{\s*setAsking\(\{ order, holder: holder \|\| land \}\);\s*return;/);
+  // (Several orders given at once are asked about once: every country whose ground any of them goes onto.)
+  assert.match(panel, /if \(!relations\.mayEnter\(player, holder\) && !relations\.mayEnter\(player, land\)\) \{\s*const whose = holder \|\| land;\s*if \(!barred\.has\(nameKey\(whose\)\)\) barred\.set\(nameKey\(whose\), whose\);/);
+  assert.match(panel, /if \(barred\.size > 0\) \{\s*setAsking\(\{ orders, holders: \[\.\.\.barred\.values\(\)\] \}\);\s*return;/);
   assert.match(panel, /await act\(\{ op: "order", \.\.\.order, units, \.\.\.\(asked \? \{ trespass: true \} : \{\}\) \}\)/);
   // A formation drawn names its own formations, and each one's own place is asked about too.
-  assert.match(panel, /const units = Array\.isArray\(order\.units\) \? order\.units : pickedRef\.current;/);
+  assert.match(panel, /const given = orders\.map\(\(order\) => \(\{ order, units: Array\.isArray\(order\.units\) \? order\.units : pickedRef\.current \}\)\)/);
+  assert.match(panel, /const giveOrder = useCallback\(\(order, options\) => giveOrders\(\[order\], options\), \[giveOrders\]\);/, "one order is given as several are");
   assert.match(panel, /\.\.\.order\.path, \.\.\.Object\.values\(order\.slots \?\? \{\}\)\]/);
   // And every place on a way drawn with Move, not only its end.
   assert.match(panel, /const places = Array\.isArray\(order\.to\) \? \[\.\.\.\(order\.via \?\? \[\]\), order\.to\] :/);
@@ -158,9 +161,9 @@ test("troops that would go conquering or attacking against a country at peace ar
   // "annexing a region or taking territory shouldnt by default start war, that should be something the ai is asked if
   // they declare war because of it" (the owner, 2026-11-26). Said before the question of leave: whose ground or troops
   // it goes against (runtime/forces/parties.js), and who is bound to defend them.
-  const giving = panel.slice(panel.indexOf("const giveOrder = useCallback("), panel.indexOf("const giveOrderRef = useRef(giveOrder);"));
-  assert.match(giving, /const \{ incursions, conquering \} = incursionsFor\(\{ order, formations: units\.map\(\(id\) => mineById\.get\(id\)\)\.filter\(Boolean\), orders: liveOrders, reading: readingOf\(\) \}\);/);
-  assert.match(giving, /setAsking\(\{ order, conquering, incursions: incursions\.map\(\(entry\) => \(\{ \.\.\.entry, allies: alliesCalledFor\(world, \[player\], \[entry\.name\]\)\.map\(\(ally\) => ally\.ally\) \}\)\) \}\);/);
+  const giving = panel.slice(panel.indexOf("const giveOrders = useCallback("), panel.indexOf("const giveOrderRef = useRef(giveOrder);"));
+  assert.match(giving, /const said = incursionsFor\(\{ order, formations: units\.map\(\(id\) => mineById\.get\(id\)\)\.filter\(Boolean\), orders: liveOrders, reading: readingOf\(\) \}\);\s*gatherIncursions\(found, said\.incursions\);/, "over all the orders given together");
+  assert.match(giving, /setAsking\(\{ orders, conquering, incursions: incursions\.map\(\(entry\) => \(\{ \.\.\.entry, allies: alliesCalledFor\(world, \[player\], \[entry\.name\]\)\.map\(\(ally\) => ally\.ally\) \}\)\) \}\);/);
   assert.ok(giving.indexOf("incursionsFor(") < giving.indexOf("relations.mayEnter("), "said before leave is asked");
   // "I sent my troops to invade mexico in conqour mode but no territory was taken" (the owner, 2026-11-26): by the
   // engine's one rule, from the modes the formations will be in under the order (a move keeps theirs), not its kind.
@@ -175,7 +178,7 @@ test("troops that would go conquering or attacking against a country at peace ar
   const moding = panel.slice(panel.indexOf("const setMode = async ("), panel.indexOf("const releasePicked = "));
   assert.match(moding, /const \{ incursions, conquering \} = incursionsFor\(\{ mode, formations: pickedBody, orders: liveOrders, reading: readingOf\(\) \}\);/);
   assert.match(moding, /setAsking\(\{ mode, units: pickedOwn, conquering, incursions: /);
-  assert.match(moding, /if \(asking\?\.order\) giveOrder\(asking\.order, \{ warned: true \}\);\s*else if \(asking\?\.mode\) \{\s*setAsking\(null\);\s*act\(\{ op: "mode", units: asking\.units, mode: asking\.mode \}\);/);
+  assert.match(moding, /if \(asking\?\.orders\) giveOrders\(asking\.orders, \{ warned: true \}\);\s*else if \(asking\?\.mode\) \{\s*setAsking\(null\);\s*act\(\{ op: "mode", units: asking\.units, mode: asking\.mode \}\);/);
   assert.match(panel, /onMode=\{setMode\}/);
   assert.match(giving, /if \(!asked && !warned && ground && player\) \{/);
   // Nothing declares a war here: the order is given as any order is, and the next skip is asked.
@@ -190,23 +193,34 @@ test("troops that would go conquering or attacking against a country at peace ar
   assert.match(panel, /\{railShown && asking && !asking\.incursions && \(/, "the question of leave is the other one");
 });
 
-test("a formation drawn waits beside the rail and on the map, and is ordered through the same door as any order", () => {
-  // Drawn on the forces engine's own sheet; worked out by the engine's own module; one hold order when confirmed.
+test("formations drawn wait beside the rail and on the map, several at once, and are ordered through the same door as any order", () => {
+  // Drawn on the forces engine's own sheet; worked out together by the engine's own module; one hold order each when
+  // confirmed. "you should be able to draw multiple formations and it should recheck where troops come from for the
+  // other formations for max efficiency" (the owner, 2026-11-27).
   assert.match(rail, /label="Formation" title="[^"]+" on=\{tool === "formation" \|\| formed\} disabled=\{locked\} onClick=\{\(\) => onTool\("formation"\)\}/, "it needs nobody picked out");
-  assert.match(read("../Map/ForcesTools.jsx"), /reportWarRoomWay\("formation", points\.map\(\(\[lng, lat\]\) => \[homeLng\(lng\), lat\]\), \{ closed: round \}\);/);
+  const tools = read("../Map/ForcesTools.jsx");
+  assert.match(tools, /reportWarRoomWay\("formation", points\.map\(\(\[lng, lat\]\) => \[homeLng\(lng\), lat\]\), \{ closed: round \}\);/);
+  assert.doesNotMatch(tools.slice(tools.indexOf("if (points.length < 2 || length < WAY_LEAST_PX) return;"), tools.indexOf("reportWarRoomWay(\"formation\"")), /takeTool\("pan"\)/, "the tool stays in hand for the next");
+  assert.match(tools, /\{shapes\.map\(\(entry\) => \(entry\.places \?\? NONE\)\.map\(\(place\) => \{/, "every shape's ways shown");
   assert.match(panel, /const drawn = formationWay\(way, \{ closed: extra\?\.closed === true, measure: atlasRef\.current\?\.measure \}\);/);
-  assert.match(panel, /planFormation\(\{ shape: formationShape, forces, player, picked: pickedOwn, count: formationCount, era, measure: view\?\.atlas\?\.measure \}\)/);
-  assert.match(panel, /const order = formationOrder\(formationShape, formationPlan\);\s*if \(order\) await giveOrder\(order\);/);
-  assert.match(panel, /setWarRoom\(\{ formation: open && formationShape && formationPlan \? \{ way: formationShape\.way, closed: formationShape\.closed, places: formationPlan\.places \} : null \}\);/);
+  assert.match(panel, /return \[\.\.\.now, \{ number, shape: drawn, count: null \}\];/, "another drawn waits beside the others");
+  assert.match(panel, /if \(at >= 0\) return now\.map\(\(entry, index\) => \(index === at \? \{ number: entry\.number, shape: drawn, count: null \} : entry\)\);/, "one drawn again takes its place");
+  // Who goes where, for all of them together, again whenever any changes.
+  assert.match(panel, /planFormations\(\{ shapes: drawnFormations\.map\(\(\{ shape, count \}\) => \(\{ shape, count \}\)\), forces, player, picked: pickedOwn, era, measure: view\?\.atlas\?\.measure \}\)/);
+  assert.match(panel, /\[drawnFormations, forces, player, pickedOwn, era, view\],/);
+  assert.match(panel, /const orders = drawnFormations\.map\(\(entry, at\) => formationOrder\(entry\.shape, formationPlans\?\.plans\[at\]\)\)\.filter\(Boolean\);\s*if \(orders\.length > 0\) await giveOrders\(orders\);/, "one Confirm, one order each, asked about together");
+  assert.match(panel, /setWarRoom\(\{ formations: open && formationPlans \? drawnFormations\.map\(/);
   const plate = read("forcesFormation.jsx");
   assert.match(plate, /from "\.\/warRoomLook\.js";/);
   assert.doesNotMatch(plate, /(?:linear|radial|conic)-gradient\s*\(|purple|violet/i);
+  assert.match(plate, /const name = shape\.closed \? <>Ring \{number\}<\/> : <>Line \{number\}<\/>;/, "named, never by an id");
   // Opened afresh, the room has no formation waiting.
   closeWarRoom();
   openForcesRoom();
-  setWarRoom({ formation: { way: [[1, 1], [2, 2]], closed: false, places: [] } });
+  setWarRoom({ formations: [{ number: 1, way: [[1, 1], [2, 2]], closed: false, places: [] }] });
+  assert.equal(getWarRoom().formations.length, 1);
   openForcesRoom();
-  assert.equal(getWarRoom().formation, null);
+  assert.deepEqual(getWarRoom().formations, []);
   closeWarRoom();
 });
 
@@ -266,7 +280,7 @@ test("Call up raises new formations, and is told apart from Formation in what it
   assert.match(panel, /\{railShown && !draft && tool === "callup" && \(\s*<CallUpPlate/);
   assert.doesNotMatch(panel, /plate === "callup"/);
   assert.match(panel, /setWarRoom\(\{ fleets: false, aircraft: false, \.\.\.\(getWarRoom\(\)\.tool !== "select" \? \{ tool: "pan" \} : \{\}\) \}\);/, "a plate put out puts down a tool that draws");
-  assert.match(panel, /if \(name === "callup" && getWarRoom\(\)\.tool !== "callup"\) \{\s*setPlate\(""\);\s*setFormationShape\(null\);/, "and Call up taken up puts away a formation waiting");
+  assert.match(panel, /if \(name === "callup" && getWarRoom\(\)\.tool !== "callup"\) \{\s*setPlate\(""\);\s*dropFormations\(\);/, "and Call up taken up puts away the formations waiting");
   // A click names the town of the player's they form up nearest, of those its call-ups form up in; the tool stays.
   const tools = read("../Map/ForcesTools.jsx");
   assert.match(tools, /if \(named !== "callup"\) takeTool\("pan"\);/);

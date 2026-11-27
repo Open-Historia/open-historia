@@ -12,16 +12,25 @@
 //   how many      as many formations as fill it at the spacing formations of one
 //                 line stand at (LINE_GAP breadths: constants.js), the ends of an
 //                 open line included; the player may ask for more or fewer
-//   which         the formations picked out, where any are; else the player's
-//                 own nearest the shape, leaving out garrisons, those at sea and
-//                 those under an order of the story's (as the story's own send
-//                 leaves them out: storyOrders.js)
+//   which         of the formations picked out, where any are, else of the
+//                 player's own (leaving out garrisons, those at sea and those
+//                 under an order of the story's, as the story's own send leaves
+//                 them out: storyOrders.js), those whose marches to the places
+//                 come shortest in all, by the engine's own pace (MARCH_KM)
 //   their places  spread along the shape, each a little off its even share of it
 //                 (a line of men is never ruled straight), and each formation
-//                 given the place that keeps the ways they take from crossing: first in the order
-//                 they already stand along the shape, then any two whose ways
-//                 cross swap places (that always shortens the two ways together,
-//                 so it comes to an end), until none cross
+//                 given the place that keeps the ways they take from crossing:
+//                 any two whose ways cross swap places (that always shortens the
+//                 two ways together, so it comes to an end), until none cross
+//
+// "you should be able to draw multiple formations and it should recheck where
+// troops come from for the other formations for max efficiency" (the owner,
+// 2026-11-27). Several shapes may wait at once, and which formation goes to which
+// place is chosen for all of them together (planFormations): every place of every
+// shape against every formation that may go, each formation to one place at most,
+// the marches the fewest days in all (jointAssignment). Drawn one after the other,
+// a second shape takes the troops it is nearest from the first where the first has
+// others nearly as near, as no shape planned by itself could.
 //   facing        each place's outward side: away from the middle of a ring, and
 //                 on an open line away from the side the troops come from
 //
@@ -32,7 +41,7 @@
 //
 // Pure, the same on every machine, and runs in bare node.
 
-import { LINE_GAP, TAKE_KM } from "./constants.js";
+import { LINE_GAP, MARCH_KM, TAKE_KM } from "./constants.js";
 import { arcTan2, drawFrom, kmBetween, localKm, offsetBy, placeAlong, wayKm } from "./globe.js";
 import { nameKey } from "./parties.js";
 import { ORDER_UNITS_MOST, PATH_POINTS_MOST, pointOf } from "./state.js";
@@ -234,33 +243,14 @@ const crosses = ([ax, ay], [bx, by], [cx, cy], [dx, dy]) => {
 // same number of each. Returns, for each formation in turn, the place it is given (by its number in `to`).
 //   along(point)   how far along the shape a point lies, for the first guess
 //   closed         the places go round a ring: the first guess is turned round it to where it is shortest
-export const uncrossedPlaces = (from, to, { along, closed = false } = {}) => {
+//   first          where given (each formation's place, by its number in `to`, one each), the first guess instead
+export const uncrossedPlaces = (from, to, { along, closed = false, first = null } = {}) => {
   const count = Math.min(from.length, to.length);
   if (count === 0) return [];
-  const km = (troop, place) => {
-    const dx = from[troop][0] - to[place][0];
-    const dy = from[troop][1] - to[place][1];
-    return Math.sqrt(dx * dx + dy * dy);
-  };
-  // First, in the order they stand along the shape (who stands first along it goes to its first place).
-  const order = [...Array(count).keys()].sort((one, other) => along(from[one]) - along(from[other]) || one - other);
-  const placeOf = new Array(count).fill(0);
-  let turn = 0;
-  if (closed && count > 1) {
-    // (Round a ring there is no first place: the turn of it that is shortest in all.)
-    let least = Infinity;
-    for (let shift = 0; shift < count; shift += 1) {
-      let total = 0;
-      for (let at = 0; at < count; at += 1) total += km(order[at], (at + shift) % count);
-      if (total < least - 1e-9) {
-        least = total;
-        turn = shift;
-      }
-    }
-  }
-  order.forEach((troop, at) => {
-    placeOf[troop] = (at + turn) % count;
-  });
+  // (A first guess given that is no assignment of one place each is not taken.)
+  const given = Array.isArray(first) && first.length === count && new Set(first).size === count && first.every((place) => Number.isInteger(place) && place >= 0 && place < count);
+  const placeOf = given ? [...first] : new Array(count).fill(0);
+  if (!given) firstGuess(from, to, placeOf, { along, closed });
   // Then any two whose ways cross change places. Each change shortens the two ways together, so it comes to an end;
   // the passes are bounded besides, so that no drawing can hold the room up.
   for (let pass = 0, changed = true; changed && pass < count + 8; pass += 1) {
@@ -278,43 +268,355 @@ export const uncrossedPlaces = (from, to, { along, closed = false } = {}) => {
   return placeOf;
 };
 
+// The first guess at who goes where, written into `placeOf`: in the order they stand along the shape (who stands
+// first along it goes to its first place), and round a ring turned to where that is shortest in all.
+const firstGuess = (from, to, placeOf, { along, closed }) => {
+  const count = placeOf.length;
+  const km = (troop, place) => {
+    const dx = from[troop][0] - to[place][0];
+    const dy = from[troop][1] - to[place][1];
+    return Math.sqrt(dx * dx + dy * dy);
+  };
+  const order = [...Array(count).keys()].sort((one, other) => along(from[one]) - along(from[other]) || one - other);
+  let turn = 0;
+  if (closed && count > 1) {
+    // (Round a ring there is no first place: the turn of it that is shortest in all.)
+    let least = Infinity;
+    for (let shift = 0; shift < count; shift += 1) {
+      let total = 0;
+      for (let at = 0; at < count; at += 1) total += km(order[at], (at + shift) % count);
+      if (total < least - 1e-9) {
+        least = total;
+        turn = shift;
+      }
+    }
+  }
+  order.forEach((troop, at) => {
+    placeOf[troop] = (at + turn) % count;
+  });
+};
+
 // The bearing (degrees clockwise from north) of a flat direction.
 const bearingOfFlat = (east, north) => ((arcTan2(east, north) * 180) / PI + 360) % 360;
 
-// A formation drawn, worked out: which formations stand in it, where each, facing which way.
-//   shape     formationWay's
-//   forces    the world's forces
-//   player    the country commanding
-//   picked    the formations picked out, by their ids: these are the ones sent where there are any
-//   count     how many are wanted; left out, as many as fill the shape (formationFit), and never more than there are
-//   era, measure   the engine's
-// Returns { fit, count, most, places: [{ unit, from: [lng, lat], at: [lng, lat], facing }] }: `most` is how many
-// could be sent, `places` in the order of the formations' ids.
-export const planFormation = ({ shape, forces, player, picked = [], count = null, era = 2, measure } = {}) => {
-  const fit = formationFit(shape, era);
+// ---- several shapes at once, and who goes where in all of them -----------------------------
+
+const eraAt = (era) => Math.max(0, Math.min(TAKE_KM.length - 1, Math.round(Number(era) || 0)));
+const byId = (one, other) => (one.id < other.id ? -1 : one.id > other.id ? 1 : 0);
+
+// A formation's pace on the march, in km a day: the engine's own figure for its kind (MARCH_KM). One whose kind does
+// not march (a garrison picked out) is reckoned at a foot soldier's.
+const paceOf = (formation, era) => {
+  const at = eraAt(era);
+  const pace = (MARCH_KM[formation?.kind] ?? MARCH_KM.infantry)[at];
+  return pace > 0 ? pace : MARCH_KM.infantry[at];
+};
+
+// The days a formation's march to a place comes to, as the room reckons it before anything moves: the way there
+// straight, at its pace on the march.
+export const marchDays = (formation, place, { era = 2, measure } = {}) => kmBetween(formation.lng, formation.lat, place[0], place[1], measure) / paceOf(formation, era);
+
+// Who may be sent, by their ids: of the formations picked out, the player's own; with none picked out, those
+// formationCandidates names.
+const poolOf = (forces, player, picked) => {
   const key = nameKey(player);
   const chosen = new Set(list(picked));
   const pool = chosen.size > 0
     ? list(forces?.formations).filter((formation) => chosen.has(formation.id) && nameKey(formation.owner) === key && Number.isFinite(formation.lng) && Number.isFinite(formation.lat))
     : formationCandidates(forces, player);
-  const most = Math.min(pool.length, ORDER_UNITS_MOST);
-  if (!shape || most === 0) return { fit, count: 0, most, places: [] };
-  const wanted = Number.isFinite(Number(count)) && count !== null ? Math.round(Number(count)) : chosen.size > 0 ? most : fit;
-  const many = Math.max(1, Math.min(most, wanted));
+  return [...pool].sort(byId);
+};
+
+// `total` shared among several in proportion to their `weights`, none given more than its `most`: one each first, in
+// their order, while there are enough, then the rest to those furthest short of their share, by the largest
+// remainders (the first of two as short).
+export const shareOut = (total, weights, most) => {
+  const count = weights.length;
+  const out = new Array(count).fill(0);
+  let left = Math.max(0, Math.floor(Number(total) || 0));
+  for (let at = 0; at < count && left > 0; at += 1) {
+    if (most[at] > 0) {
+      out[at] = 1;
+      left -= 1;
+    }
+  }
+  const weightOf = (at) => Math.max(Number(weights[at]) || 0, 1e-9);
+  let whole = 0;
+  for (let at = 0; at < count; at += 1) whole += weightOf(at);
+  const target = (at) => (Math.max(0, Math.floor(Number(total) || 0)) * weightOf(at)) / whole;
+  while (left > 0) {
+    const open = [];
+    for (let at = 0; at < count; at += 1) if (out[at] < most[at]) open.push(at);
+    if (open.length === 0) break;
+    // (How far short each is of its share; a little of its weight besides, so that once all have their shares the
+    // rest still goes by weight.)
+    const short = open.map((at) => Math.max(0, target(at) - out[at]) + (1e-6 * weightOf(at)) / whole);
+    const sum = short.reduce((all, value) => all + value, 0);
+    const shares = open.map((at, index) => ({ at, exact: (left * short[index]) / sum }));
+    let given = 0;
+    for (const share of shares) {
+      const take = Math.min(Math.floor(share.exact), most[share.at] - out[share.at]);
+      out[share.at] += take;
+      given += take;
+    }
+    if (given === 0) {
+      shares.sort((one, other) => (other.exact - Math.floor(other.exact)) - (one.exact - Math.floor(one.exact)) || one.at - other.at);
+      for (const share of shares) {
+        if (given >= left) break;
+        out[share.at] += 1;
+        given += 1;
+      }
+    }
+    left -= given;
+  }
+  return out;
+};
+
+// How many stand in each of several shapes, of `pool` formations that may go.
+//   fits     how many fill each (formationFit)
+//   asked    how many the player asked for in each, or null: as many as fill it, or, with formations picked out,
+//            its share of all of them by how many fill it
+// Those asked for are given first (one is kept back for each of the others while there are enough), and the others
+// share what is left. Returns { counts, most }: for each, how many stand in it, and how many it could be given, the
+// others asked for as they are and the rest down to one each.
+export const formationCounts = (fits, asked, pool, { picked = false } = {}) => {
+  const count = fits.length;
+  const wish = fits.map((_, at) => {
+    const value = list(asked)[at];
+    return value === null || value === undefined || !Number.isFinite(Number(value)) ? null : Math.max(1, Math.min(ORDER_UNITS_MOST, Math.round(Number(value))));
+  });
+  const named = [];
+  const rest = [];
+  wish.forEach((value, at) => (value === null ? rest : named).push(at));
+  const counts = new Array(count).fill(0);
+  const namedWish = named.map((at) => wish[at]);
+  const namedSum = namedWish.reduce((all, value) => all + value, 0);
+  const forNamed = Math.min(namedSum, Math.max(0, pool - rest.length));
+  const namedCounts = namedSum <= forNamed ? namedWish : shareOut(forNamed, namedWish, namedWish);
+  named.forEach((at, index) => {
+    counts[at] = namedCounts[index];
+  });
+  const left = Math.max(0, pool - namedCounts.reduce((all, value) => all + value, 0));
+  const restFits = rest.map((at) => Math.max(1, Math.min(ORDER_UNITS_MOST, fits[at])));
+  const restCounts = picked
+    ? shareOut(left, restFits, rest.map(() => ORDER_UNITS_MOST))
+    : shareOut(Math.min(left, restFits.reduce((all, value) => all + value, 0)), restFits, restFits);
+  rest.forEach((at, index) => {
+    counts[at] = restCounts[index];
+  });
+  const most = counts.map((given, at) => {
+    let others = 0;
+    for (let other = 0; other < count; other += 1) {
+      if (other !== at) others += wish[other] === null ? Math.min(1, counts[other]) : counts[other];
+    }
+    return Math.max(given, Math.min(ORDER_UNITS_MOST, pool - others));
+  });
+  return { counts, most };
+};
+
+// Past this many steps (rows by rows by the columns looked at) the exact way is not taken, and jointAssignment
+// settles for its quick one: a few hundred places among a few thousand formations.
+export const JOINT_EXACT_MOST = 60_000_000;
+// How many times over the quick way looks for two rows that would do better changed.
+const IMPROVE_PASSES = 40;
+
+// Which column each row is given, one column to a row and each column to one row at most, the cost in all the least:
+// `cost(row, column)`, `rows` no more than `columns`. Returns for each row its column.
+//
+// Exactly, by the Hungarian method (shortest augmenting paths, with potentials), on the columns that can matter: a
+// row's column in some cheapest assignment is always among its `rows` cheapest, since the other rows cannot have taken
+// all of those and a free one of them would do as well. Where even that is more than JOINT_EXACT_MOST steps, the
+// cheapest pairs first, then any row that would do better with a column nobody has moves to it and any two rows that
+// would do better changed change, until none would (bounded). The same costs, the same answer on every machine: of
+// two as cheap, the lower row and column.
+export const jointAssignment = (rows, columns, cost, { exactMost = JOINT_EXACT_MOST } = {}) => {
+  if (rows <= 0) return [];
+  const width = columns;
+  const matrix = new Float64Array(rows * width);
+  for (let row = 0; row < rows; row += 1) {
+    for (let column = 0; column < width; column += 1) {
+      const value = Number(cost(row, column));
+      matrix[row * width + column] = Number.isFinite(value) ? value : 1e12;
+    }
+  }
+  const at = (row, column) => matrix[row * width + column];
+  // Each row's cheapest columns, as many as there are rows (all of them where that is as many).
+  const cheapest = [];
+  const kept = new Uint8Array(width);
+  const every = [...Array(width).keys()];
+  for (let row = 0; row < rows; row += 1) {
+    const ranked = rows >= width ? every : [...every].sort((one, other) => at(row, one) - at(row, other) || one - other).slice(0, rows);
+    cheapest.push(ranked);
+    for (const column of ranked) kept[column] = 1;
+  }
+  const looked = every.filter((column) => kept[column] === 1);
+  if (rows > looked.length) return new Array(rows).fill(-1);
+  if (rows * rows * looked.length <= exactMost) return hungarian(rows, looked, at);
+  return quickAssignment(rows, width, cheapest, at);
+};
+
+// The Hungarian method on the columns `looked`, rows numbered from 1 within it (row 0 and column 0 stand for none).
+const hungarian = (rows, looked, at) => {
+  const m = looked.length;
+  const u = new Float64Array(rows + 1);
+  const v = new Float64Array(m + 1);
+  const owner = new Int32Array(m + 1);
+  const back = new Int32Array(m + 1);
+  const least = new Float64Array(m + 1);
+  const used = new Uint8Array(m + 1);
+  for (let row = 1; row <= rows; row += 1) {
+    owner[0] = row;
+    let j0 = 0;
+    least.fill(Infinity);
+    used.fill(0);
+    do {
+      used[j0] = 1;
+      const i0 = owner[j0];
+      let delta = Infinity;
+      let j1 = 0;
+      for (let j = 1; j <= m; j += 1) {
+        if (used[j]) continue;
+        const reduced = at(i0 - 1, looked[j - 1]) - u[i0] - v[j];
+        if (reduced < least[j]) {
+          least[j] = reduced;
+          back[j] = j0;
+        }
+        if (least[j] < delta) {
+          delta = least[j];
+          j1 = j;
+        }
+      }
+      for (let j = 0; j <= m; j += 1) {
+        if (used[j]) {
+          u[owner[j]] += delta;
+          v[j] -= delta;
+        } else least[j] -= delta;
+      }
+      j0 = j1;
+    } while (owner[j0] !== 0);
+    do {
+      const j1 = back[j0];
+      owner[j0] = owner[j1];
+      j0 = j1;
+    } while (j0 !== 0);
+  }
+  const given = new Array(rows).fill(-1);
+  for (let j = 1; j <= m; j += 1) if (owner[j] > 0) given[owner[j] - 1] = looked[j - 1];
+  return given;
+};
+
+// The quick way, for very many: the cheapest pairs first, then better moves and changes until there are none.
+const quickAssignment = (rows, width, cheapest, at) => {
+  const pairs = [];
+  for (let row = 0; row < rows; row += 1) for (const column of cheapest[row]) pairs.push([row, column]);
+  pairs.sort((one, other) => at(one[0], one[1]) - at(other[0], other[1]) || one[0] - other[0] || one[1] - other[1]);
+  const given = new Array(rows).fill(-1);
+  const holder = new Int32Array(width).fill(-1);
+  let placed = 0;
+  for (const [row, column] of pairs) {
+    if (placed === rows) break;
+    if (given[row] >= 0 || holder[column] >= 0) continue;
+    given[row] = column;
+    holder[column] = row;
+    placed += 1;
+  }
+  const EPS = 1e-9;
+  for (let pass = 0, changed = true; changed && pass < IMPROVE_PASSES; pass += 1) {
+    changed = false;
+    for (let row = 0; row < rows; row += 1) {
+      // A column nobody has that would do better (the first such of its cheapest, which are in order of cost).
+      for (const column of cheapest[row]) {
+        if (column === given[row]) break;
+        if (holder[column] >= 0) continue;
+        if (at(row, column) < at(row, given[row]) - EPS) {
+          holder[given[row]] = -1;
+          given[row] = column;
+          holder[column] = row;
+          changed = true;
+        }
+        break;
+      }
+    }
+    for (let one = 0; one < rows; one += 1) {
+      for (let other = one + 1; other < rows; other += 1) {
+        const a = given[one];
+        const b = given[other];
+        if (at(one, b) + at(other, a) < at(one, a) + at(other, b) - EPS) {
+          given[one] = b;
+          given[other] = a;
+          holder[a] = other;
+          holder[b] = one;
+          changed = true;
+        }
+      }
+    }
+  }
+  return given;
+};
+
+// The chance a shape's places are a little off their even shares by (formationPlaces' seed): from the shape as drawn,
+// so that the places stay where they are while who goes to them is chosen and chosen again.
+const shapeSeed = (shape) => `${shape.closed ? "ring" : "line"}|${shape.way.map((point) => point.join(" ")).join(";")}`;
+
+// Several formations drawn, worked out together: which formations stand in each, where each, facing which way.
+//   shapes    [{ shape, count }]: each formationWay's, and how many are wanted in it (null: formationCounts')
+//   forces    the world's forces
+//   player    the country commanding
+//   picked    the formations picked out, by their ids: these are the ones sent where there are any
+//   era, measure   the engine's
+// Each formation goes to one place at most, of one shape, and those that go are the ones whose marches come to the
+// fewest days in all (marchDays, jointAssignment); then, within each shape, any two whose ways cross change places.
+// Returns { plans: [{ fit, count, most, places: [{ unit, from: [lng, lat], at: [lng, lat], facing }] }], pool, days }:
+// a plan for each shape in turn (`most` how many it could be given, `places` in the order of the formations' ids),
+// how many formations could go in all, and the days their marches come to in all.
+export const planFormations = ({ shapes = [], forces, player, picked = [], era = 2, measure } = {}) => {
+  const entries = list(shapes).map((entry) => ({ shape: entry?.shape && entry.shape.km > 0 ? entry.shape : null, count: entry?.count ?? null }));
+  const pool = poolOf(forces, player, picked);
+  const fits = entries.map((entry) => formationFit(entry.shape, era));
+  // (Only a shape that is one is given anybody.)
+  const real = entries.map((entry, at) => (entry.shape ? at : -1)).filter((at) => at >= 0);
+  const shared = formationCounts(real.map((at) => fits[at]), real.map((at) => entries[at].count), pool.length, { picked: list(picked).length > 0 });
+  const counts = new Array(entries.length).fill(0);
+  const most = new Array(entries.length).fill(Math.min(pool.length, ORDER_UNITS_MOST));
+  real.forEach((at, index) => {
+    counts[at] = shared.counts[index];
+    most[at] = shared.most[index];
+  });
+  // Every place of every shape: one row each.
+  const spotsOf = entries.map((entry, at) => (counts[at] > 0 ? formationPlaces(entry.shape, counts[at], { measure, era, seed: shapeSeed(entry.shape) }) : []));
+  const slots = [];
+  spotsOf.forEach((spots, shape) => spots.forEach((spot) => slots.push({ shape, spot })));
+  const given = jointAssignment(slots.length, pool.length, (row, column) => marchDays(pool[column], slots[row].spot, { era, measure }));
+  let days = 0;
+  slots.forEach((slot, row) => {
+    if (given[row] >= 0) days += marchDays(pool[given[row]], slot.spot, { era, measure });
+  });
+  const plans = entries.map((entry, at) => {
+    const fit = fits[at];
+    const spots = spotsOf[at];
+    const troops = [];
+    const mine = [];
+    slots.forEach((slot, row) => {
+      if (slot.shape === at && given[row] >= 0) {
+        troops.push(pool[given[row]]);
+        mine.push(slot.spot);
+      }
+    });
+    if (!entry.shape || troops.length === 0) return { fit, count: 0, most: most[at], places: [] };
+    return { fit, count: troops.length, most: most[at], places: standIn(entry.shape, troops, mine, measure) };
+  });
+  return { plans, pool: pool.length, days };
+};
+
+// The formations chosen for a shape at its places (troop k at spot k, as chosen), with no two ways crossing, and the
+// way each faces: away from a ring's middle; on an open line, away from where the troops come from.
+const standIn = (shape, troops, spots, measure) => {
   const laid = flatten(shape, measure);
-  // Those nearest the shape (by id where two are as near).
-  const near = pool
-    .map((formation) => ({ formation, flat: laid.flat([formation.lng, formation.lat]) }))
-    .map((entry) => ({ ...entry, on: nearestOn(laid, entry.flat) }))
-    .sort((one, other) => one.on.off - other.on.off || (one.formation.id < other.formation.id ? -1 : one.formation.id > other.formation.id ? 1 : 0))
-    .slice(0, many);
-  // (A little off their even shares, by chance from those who stand in it: the same formations, the same places.)
-  const spots = formationPlaces(shape, many, { measure, era, seed: near.map((entry) => entry.formation.id).sort().join(",") });
+  const from = troops.map((formation) => laid.flat([formation.lng, formation.lat]));
   const flatSpots = spots.map((spot) => laid.flat(spot));
-  const given = uncrossedPlaces(near.map((entry) => entry.flat), flatSpots, { along: (point) => nearestOn(laid, point).along, closed: shape.closed });
-  // Which way is out: from a ring's middle; on an open line, away from where the troops come from.
+  const given = uncrossedPlaces(from, flatSpots, { along: (point) => nearestOn(laid, point).along, closed: shape.closed, first: troops.map((_, at) => at) });
   const middleOf = (points) => points.reduce((sum, [x, y]) => [sum[0] + x / points.length, sum[1] + y / points.length], [0, 0]);
-  const centre = middleOf(shape.closed ? laid.corners.slice(0, -1) : near.map((entry) => entry.flat));
+  const centre = middleOf(shape.closed ? laid.corners.slice(0, -1) : from);
   let lean = 1;
   if (!shape.closed) {
     let sum = 0;
@@ -324,7 +626,7 @@ export const planFormation = ({ shape, forces, player, picked = [], count = null
     }
     lean = sum < 0 ? -1 : 1;
   }
-  const places = near.map((entry, troop) => {
+  return troops.map((formation, troop) => {
     const spot = flatSpots[given[troop]];
     const { tx, ty } = nearestOn(laid, spot);
     // (The shape's right hand where it runs east is south: [ty, -tx]. A ring's out is the side away from its middle.)
@@ -334,9 +636,18 @@ export const planFormation = ({ shape, forces, player, picked = [], count = null
       east = -east;
       north = -north;
     }
-    return { unit: entry.formation.id, from: [entry.formation.lng, entry.formation.lat], at: spots[given[troop]], facing: Math.round(bearingOfFlat(east, north) * 10) / 10 };
+    return { unit: formation.id, from: [formation.lng, formation.lat], at: spots[given[troop]], facing: Math.round(bearingOfFlat(east, north) * 10) / 10 };
   }).sort((one, other) => (one.unit < other.unit ? -1 : one.unit > other.unit ? 1 : 0));
-  return { fit, count: many, most, places };
+};
+
+// A formation drawn, worked out by itself (planFormations, with the one shape).
+//   shape     formationWay's
+//   count     how many are wanted; left out, as many as fill the shape (formationFit), or all those picked out, and
+//             never more than there are
+// Returns { fit, count, most, places }: `most` is how many could be sent.
+export const planFormation = ({ shape, forces, player, picked = [], count = null, era = 2, measure } = {}) => {
+  const [plan] = planFormations({ shapes: [{ shape, count }], forces, player, picked, era, measure }).plans;
+  return plan;
 };
 
 // The order a formation worked out gives (the room's act({ op: "order", ... }) takes it as it is): its formations
