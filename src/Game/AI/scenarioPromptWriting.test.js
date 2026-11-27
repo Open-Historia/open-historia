@@ -4,8 +4,9 @@ import fs from "node:fs";
 import defaultPrompts from "./defaultPrompts.json" with {type:"json"};
 import {buildGuidanceDefaults,composePrompt,guidanceCharLimit,guidanceSegmentsFor,promptCharCount} from "./promptGuidance.js";
 import {patchPromptGuidance,promptPackFromImport} from "./promptAuthoring.js";
-import {planPromptWriting,validatePromptWriting,generatePromptWriting,sameWritingPlan,WRITING_INPUT_BYTES,WRITING_OUTPUT_CHARS,SCENARIO_PROMPT_WRITING_TASK} from "./scenarioPromptWriting.js";
+import {planPromptWriting,validatePromptWriting,generatePromptWriting,sameWritingPlan,WRITING_INPUT_BYTES,WRITING_BASE_OUTPUT_CHARS,WRITING_OUTPUT_CHARS,WRITING_MAX_TOKENS,SCENARIO_PROMPT_WRITING_TASK,applyPromptWriting} from "./scenarioPromptWriting.js";
 import {withDifficultyPriority} from "../../runtime/difficulty.js";
+import {documentOutline} from "../../runtime/documentOutline.js";
 
 const defaults=buildGuidanceDefaults(defaultPrompts);
 const section={key:"jumpForward",type:"task"};
@@ -43,7 +44,7 @@ test("proposal validation rejects extra operations, malformed notes, missing pla
  assert.equal(concise.limit,Math.min(plan.limit,promptCharCount(plan.current)));
  assert.throws(()=>validatePromptWriting({...good,proposal:"${PLAYER_POLITY} "+"a".repeat(concise.limit)},concise),/character limit/);
  const form=fixture();form.prompts.bypassLengthLimit=true;
- assert.equal(make({form}).limit,WRITING_OUTPUT_CHARS);
+ assert.equal(make({form}).limit,WRITING_BASE_OUTPUT_CHARS);
 });
 test("review is notes-only, freeform scenario-wide rules remain independently authored",()=>{
  const review=make({mode:"review"});
@@ -51,7 +52,7 @@ test("review is notes-only, freeform scenario-wide rules remain independently au
  assert.throws(()=>validatePromptWriting(good,review),/review notes only/);
  assert.throws(()=>validatePromptWriting({proposal:"",notes:[]},review),/review notes only/);
  const rules=make({sectionKey:"simulationRules",segmentId:"rules",englishDefault:"",current:"",mode:"draft",intent:"Respect scenario canon."});
- assert.equal(rules.limit,WRITING_OUTPUT_CHARS);
+ assert.equal(rules.limit,WRITING_BASE_OUTPUT_CHARS);
  assert.deepEqual(validatePromptWriting({proposal:"Respect scenario canon.",notes:[]},rules),{proposal:"Respect scenario canon.",notes:[]});
  assert.equal(JSON.parse(rules.input).scenario.simulationRules,"");
 });
@@ -65,7 +66,7 @@ test("one explicit provider invocation, correct route, no gameplay difficulty, s
  const plan=make(),controller=new AbortController();let calls=0;
  const result=await generatePromptWriting(plan,{signal:controller.signal,call:async(system,history,opts)=>{
   calls++;assert.match(system,/not a game simulator/);assert.equal(history[0].parts[0].text,plan.input);
-  assert.equal(opts.taskKey,SCENARIO_PROMPT_WRITING_TASK);assert.equal(opts.signal,controller.signal);
+  assert.equal(opts.taskKey,SCENARIO_PROMPT_WRITING_TASK);assert.equal(opts.signal,controller.signal);assert.equal(opts.maxTokens,plan.maxTokens);
   assert.equal(opts.tool.name,"submit_prompt_writing");assert.equal(opts.languageMode,"none");
   assert.equal(withDifficultyPriority({systemPrompt:system,taskKey:opts.taskKey,difficulty:"impossible"}).systemPrompt,system);
   return {toolInput:good};
@@ -99,7 +100,7 @@ test("the advanced and legacy editors share the same edit contract, with explici
  assert.match(ui,/patchPromptGuidance\(pack,section,segment.id,value\)/);
  assert.match(ui,/editablePromptPack\(promptPackFromImport/);
  assert.match(ui,/materializePromptPack\(pack\)/);
- assert.match(ui,/onApply\(proposal.result.proposal\)/);
+ assert.match(ui,/onApply\(applyPromptWriting\(proposal.plan,value,validated.proposal\)\)/);
  assert.match(ui,/onApply=\{value=>update\(value,\{discrete:true\}\)\}/);
  assert.match(read("../GameUI/AdvancedScenarioDesigner.jsx"),/const coalesce=!discrete&&typeof next==="string"/);
  assert.match(ui,/sameWritingPlan\(proposal.plan,plan\)/);
@@ -107,4 +108,59 @@ test("the advanced and legacy editors share the same edit contract, with explici
  assert.doesNotMatch(ui,/saveScenario\(|writeJson\(|localStorage|onSave\(/);
  assert.match(config,/key: "scenarioPromptWriting"/);
  assert.ok(guidanceSegmentsFor("jumpForward").length);
+});
+
+const rulesPlan=(current,over={})=>make({sectionKey:"simulationRules",segmentId:"rules",englishDefault:"",current,mode:"condense",...over});
+test("long freeform documents get a proportional budget instead of mandatory 8000-character compression",async()=>{
+ for(const size of [18089,22000,35000]){
+  const source="x".repeat(size),plan=rulesPlan(source);
+  assert.equal(plan.limit,size);
+  assert.ok(plan.maxTokens>4096&&plan.maxTokens<=WRITING_MAX_TOKENS);
+  assert.equal(JSON.parse(plan.input).target.current,source);
+  const proposal="x".repeat(size-1000);
+  assert.equal((await generatePromptWriting(plan,{call:async(_s,_h,o)=>{assert.equal(o.maxTokens,plan.maxTokens);return {toolInput:{proposal,notes:[]}};}})).proposal,proposal);
+  assert.throws(()=>validatePromptWriting({proposal:source+"x",notes:[]},plan),/character limit/);
+ }
+ assert.throws(()=>rulesPlan("x".repeat(WRITING_OUTPUT_CHARS+1)),/Choose a smaller section/);
+ const improved=rulesPlan("x".repeat(22000),{mode:"improve"});
+ assert.equal(improved.limit,27500);
+ assert.equal(make().limit,guidanceCharLimit(englishDefault));
+});
+test("scope uses the selected body only and preserves original heading, neighbouring text and raw offsets",()=>{
+ const source="Preamble.\r\n--- Military rules ---\r\n\r\nKeep troops ready.\r\n\r\n--- Rostra rules ---\r\n\r\nKeep posts short.\r\n";
+ const scope=documentOutline(source)[0],plan=rulesPlan(source,{scope,mode:"improve"});
+ assert.equal(plan.current,"Keep troops ready.");
+ const target=JSON.parse(plan.input).target;
+ assert.equal(target.label,"Military rules");assert.equal(target.scope,"section body");
+ assert.equal(applyPromptWriting(plan,source,"Keep forces prepared."),source.replace("Keep troops ready.","Keep forces prepared."));
+ assert.throws(()=>applyPromptWriting(plan,source+"Later edit","Replace"),/section changed/);
+ assert.equal(sameWritingPlan(plan,rulesPlan(source+"Later edit",{scope,mode:"improve"})),false);
+ assert.throws(()=>make({scope}),/section changed/);
+ assert.throws(()=>rulesPlan(source,{scope:{...scope,header:"Different"}}),/section changed/);
+ const large="x".repeat(60000)+"\n--- Rostra rules ---\nPost concise news.\n";
+ const targetHeading=documentOutline(large)[0],scoped=rulesPlan(large,{scope:targetHeading});
+ assert.equal(scoped.current,"Post concise news.");
+ assert.ok(scoped.bytes<10000);
+ assert.equal(applyPromptWriting(scoped,large,"Post news."),large.replace("Post concise news.","Post news."));
+});
+
+test("refinement sends unchanged original, working preview and new guidance, with native limits and stale guards intact",async()=>{
+ const original="x".repeat(22000),working="y".repeat(16000);
+ const initial=rulesPlan(original),refined=rulesPlan(original,{priorProposal:working,followup:"Make it 20% longer"});
+ const payload=JSON.parse(refined.input);
+ assert.equal(payload.mode,"refine");
+ assert.equal(payload.initialMode,"condense");
+ assert.equal(payload.target.current,original);
+ assert.equal(payload.workingProposal,working);
+ assert.equal(payload.refinementGuidance,"Make it 20% longer");
+ assert.ok(refined.limit>=19200);
+ const result=await generatePromptWriting(refined,{call:async(_s,h,o)=>{
+  assert.deepEqual(JSON.parse(h[0].parts[0].text),payload);assert.equal(o.maxTokens,refined.maxTokens);
+  return {toolInput:{proposal:"z".repeat(19200),notes:[]}};
+ }});
+ assert.equal(applyPromptWriting(initial,original,result.proposal),result.proposal);
+ assert.throws(()=>applyPromptWriting(initial,original+"changed",result.proposal),/section changed/);
+ assert.equal(make({priorProposal:good.proposal,followup:"Longer"}).limit,guidanceCharLimit(englishDefault));
+ assert.throws(()=>make({priorProposal:good.proposal,followup:""}),/refinement guidance/);
+ assert.throws(()=>validatePromptWriting({proposal:"Missing token",notes:[]},make({priorProposal:good.proposal,followup:"Revise"})),/placeholders/);
 });

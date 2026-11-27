@@ -12,7 +12,8 @@ import "../src/Game/GameUI/advancedScenarioDesigner.css";
 import "../src/Game/GameUI/designerMilitaryConfiguration.css";
 
 const groups=simulationGroups();
-const initial={name:"Synthetic layout fixture",gameDate:"2026-01-01",country:"Example",language:"English",simulationRules:"Respect historical evidence.",features:normalizeFeatureSettings({}),projectFundingMode:"gdp-proxy",prompts:editablePromptPack({})};
+const longRules="# World rules\n\n"+("Respect historical evidence for all actors.\n".repeat(510))+"\n## Diplomacy\n\nPreserve established treaties.\n\n--- Rostra rules ---\n\nRetain short dispatches.\n\n--- Economy rules ---\n\nKeep budgets consistent.\n";
+const initial={name:"Synthetic layout fixture",gameDate:"2026-01-01",country:"Example",language:"English",simulationRules:longRules,features:normalizeFeatureSettings({}),projectFundingMode:"gdp-proxy",prompts:editablePromptPack({})};
 const details={scenario:{id:"synthetic-layout"}};
 const root=createRoot(document.getElementById("root"));
 let snapshot;
@@ -63,7 +64,17 @@ function inspect(where){
   else if(e.textContent.trim().length>45)check(rect(e).width>=Math.min(100,main().clientWidth*.35),where,"narrow prose: "+label(e));
  }
 }
-window.mockPromptWriting=async()=>({toolInput:{proposal:"Respect historical evidence, and retain established canon.",notes:["Review evidence."]}});
+let lastWritingRequest,failRefinement=false,holdRefinement=false,abortedRefinement=false;
+window.mockPromptWriting=async(_system,history,options)=>{
+ lastWritingRequest={body:JSON.parse(history[0].parts[0].text),maxTokens:options.maxTokens};
+ if(lastWritingRequest.body.mode==="refine"){
+  if(holdRefinement){await new Promise(resolve=>options.signal.addEventListener("abort",()=>{abortedRefinement=true;resolve();},{once:true}));return {toolInput:{proposal:"Cancelled.",notes:[]}};}
+  if(failRefinement){failRefinement=false;return {toolInput:{proposal:"Invalid response.",notes:[],extra:true}};}
+  return {toolInput:{proposal:lastWritingRequest.body.workingProposal+" With additional context.",notes:["Refined."]}};
+ }
+ return {toolInput:{proposal:"Respect historical evidence, and retain established canon.",notes:["Review evidence."]}};
+};
+const setField=async(field,value)=>{Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,"value").set.call(field,value);field.dispatchEvent(new Event("input",{bubbles:true}));await wait();};
 async function run(){
  const initialText=JSON.stringify(snapshot());
  const bar=document.querySelector(".oh-ad-modebar");
@@ -83,9 +94,19 @@ async function run(){
  check(inspector.querySelector(".oh-rules-assistant").compareDocumentPosition(main().querySelector(".oh-rules-contract"))&Node.DOCUMENT_POSITION_FOLLOWING,"Rules","contracts not below assistant");
  check(rect(paper).height>=220,"Rules","editor height too small "+rect(paper).height);
  if(innerWidth>=1400){check(rect(paper).width>=rect(inspector).width*1.6,"Rules","editor is not primary surface");check(main().querySelector(".oh-rules-layout").scrollHeight<=main().querySelector(".oh-rules-layout").clientHeight+2,"Rules","desktop shell scrolls");}
+ const outline=writer.querySelector(".oh-document-outline"),heading=select(outline,"Rostra rules");
+ check(!!heading&&outline.querySelectorAll(".oh-document-heading-link").length===4,"Outline","missing headings");
+ await click(heading);
+ const headingStart=longRules.indexOf("--- Rostra rules ---");
+ check(field.selectionStart===headingStart&&field.selectionEnd===headingStart+"--- Rostra rules ---\n".length,"Outline","jump selected wrong raw range");
+ check(field.scrollTop>0,"Outline","jump did not scroll");
+ await click(outline.querySelector(".oh-document-outline-toggle"));
+ check(!outline.querySelector("nav"),"Outline","collapse failed");
+ await click(outline.querySelector(".oh-document-outline-toggle"));
  field.setSelectionRange(3,10);
  await click(select(writer,"Reading view"));
  check(paper.querySelector("article")?.textContent===initial.simulationRules,"Rules","reading view changed text");
+ check(paper.querySelectorAll("[role=heading]").length===4,"Outline","reading heading semantics missing");
  await click(select(writer,"Edit"));
  check(field.selectionStart===3&&field.selectionEnd===10,"Rules","reading view lost selection");
  await click(select(writer,"Focus mode"));
@@ -98,12 +119,55 @@ async function run(){
  for(let i=0;i<100&&!main().querySelector(".oh-rules-review");i++)await wait();
  if(!main().querySelector(".oh-rules-review"))throw Error("Mock proposal was not rendered");
  inspect("Simulation Rules proposal");
+ check(lastWritingRequest.body.target.current===longRules&&lastWritingRequest.body.target.maxCharacters>=longRules.length&&lastWritingRequest.maxTokens>4096,"Writing","long document budget missing");
  for(const section of PROMPT_EDITOR_SECTIONS){
   await click(select(directory,section.label));inspect(section.label);
   const segments=guidanceSegmentsFor(section.key);
   for(const segment of segments){await click(select(main().querySelector(".oh-rules-passages"),segment.label));inspect(section.label+" / "+segment.label);}
  }
  check(JSON.stringify(snapshot())===initialText,"shared draft","layout navigation or proposal mutated draft");
+ await click(select(directory,"Simulation Rules"));
+ const scope=main().querySelector(".oh-rules-scope select");
+ scope.value=String(headingStart);scope.dispatchEvent(new Event("change",{bubbles:true}));await wait();
+ await click(select(main(),"Generate proposal"));
+ for(let i=0;i<100&&!main().querySelector(".oh-rules-review");i++)await wait();
+ check(lastWritingRequest.body.target.current==="Retain short dispatches."&&lastWritingRequest.body.target.scope==="section body","Scope","wrong body sent to assistant");
+ check(snapshot().simulationRules===longRules,"Scope","proposal changed draft before acceptance");
+ inspect("Scoped proposal");
+ const preview=()=>main().querySelector(".oh-rules-preview-text");
+ const brief=()=>main().querySelector('textarea[aria-label="Refinement guidance"]');
+ const basePreview=preview().value,manual=basePreview+" Manual clarification.";
+ await setField(preview(),manual);
+ check(preview().value===manual&&snapshot().simulationRules===longRules,"Preview","manual edit changed scenario or was lost");
+ await click(select(main(),"Undo preview"));check(preview().value===basePreview,"Preview","manual undo failed");
+ await click(select(main(),"Redo preview"));check(preview().value===manual,"Preview","manual redo failed");
+ await setField(brief(),"Make it 20% longer");
+ await click(select(main(),"Refine proposal"));
+ for(let i=0;i<100&&preview().value===manual;i++)await wait();
+ const refined=manual+" With additional context.";
+ check(preview().value===refined,"Preview","refined proposal not installed");
+ check(lastWritingRequest.body.target.current==="Retain short dispatches."&&lastWritingRequest.body.workingProposal===manual&&lastWritingRequest.body.refinementGuidance==="Make it 20% longer","Preview","refinement did not receive original and edited proposal");
+ check(snapshot().simulationRules===longRules,"Preview","refinement changed scenario");
+ await click(select(main(),"Undo preview"));check(preview().value===manual,"Preview","AI refinement undo failed");
+ await click(select(main(),"Redo preview"));check(preview().value===refined,"Preview","AI refinement redo failed");
+ await setField(brief(),"More detail");failRefinement=true;await click(select(main(),"Refine proposal"));
+ for(let i=0;i<100&&!main().querySelector(".oh-rules-assistant > [role=alert]");i++)await wait();
+ check(preview().value===refined,"Preview","failed refinement discarded working proposal");
+ holdRefinement=true;await click(select(main(),"Refine proposal"));await click(select(main(),"Cancel request"));
+ check(abortedRefinement&&preview().value===refined,"Preview","cancellation discarded working proposal");
+ holdRefinement=false;
+ await setField(preview(),"");
+ check(select(main(),"Apply to draft").disabled,"Preview","invalid empty preview can apply");
+ await click(select(main(),"Undo preview"));check(preview().value===refined,"Preview","invalid manual edit cannot undo");
+ check(!main().querySelector(".oh-rules-modes"),"Preview","setup still competes with review space");
+ inspect("Refined working preview");
+ await click(select(main(),"Discard preview"));
+ check(!preview()&&snapshot().simulationRules===longRules,"Preview","discard modified original");
+ await click(select(main(),"Generate proposal"));
+ for(let i=0;i<100&&!preview();i++)await wait();
+ await setField(preview(),refined);
+ await click(select(main(),"Apply to draft"));
+ check(snapshot().simulationRules===longRules.replace("Retain short dispatches.",refined),"Scope","application changed text outside selected body");
  document.getElementById("result").textContent=JSON.stringify({tested,failures,measurements});
 }
 run().catch(error=>{document.getElementById("result").textContent=JSON.stringify({tested,failures,measurements,error:String(error),stack:error.stack});});

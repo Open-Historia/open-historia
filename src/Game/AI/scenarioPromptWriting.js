@@ -2,10 +2,13 @@
 import {guidanceSegmentsFor,guidanceCharLimit,promptCharCount} from "./promptGuidance.js";
 import {normalizeFeatureSettings} from "../../../server/gameFeatures.js";
 import {attachAttemptOutcome} from "./telemetry.js";
+import {documentSection,replaceDocumentSection} from "../../runtime/documentOutline.js";
 
 export const SCENARIO_PROMPT_WRITING_TASK="scenarioPromptWriting";
-export const WRITING_INPUT_BYTES=48*1024;
-export const WRITING_OUTPUT_CHARS=8000;
+export const WRITING_INPUT_BYTES=96*1024;
+export const WRITING_BASE_OUTPUT_CHARS=8000;
+export const WRITING_OUTPUT_CHARS=48000;
+export const WRITING_MAX_TOKENS=24000;
 export const WRITING_INTENT_CHARS=2000;
 export const WRITING_MODES=Object.freeze([
  {key:"draft",label:"Draft new guidance",instruction:"Draft a replacement that expresses the author's requested behavior, retaining applicable existing guidance."},
@@ -19,29 +22,45 @@ const text=v=>typeof v==="string"?v:"";
 const excerpt=(v,n)=>{const s=text(v);return s.length>n?s.slice(0,n)+"\n[Excerpt; remainder not supplied.]":s;};
 const placeholders=v=>[...new Set(text(v).match(/\$\{[A-Za-z_][A-Za-z0-9_]*\}/g)||[])].sort();
 const bucket=(tree,key)=>["advisor","leader"].includes(key)?tree?.[key]:tree?.tasks?.[key];
-export function planPromptWriting({form,scenarioId,sectionKey,segmentId,englishDefault="",current,mode,intent=""}){
+export function planPromptWriting({form,scenarioId,sectionKey,segmentId,englishDefault="",current,mode,intent="",scope=null,priorProposal=null,followup=""}){
  const action=WRITING_MODES.find(m=>m.key===mode);
  const rules=sectionKey==="simulationRules"&&segmentId==="rules";
  const segment=rules?{label:"Simulation Rules",hint:"Scenario-wide simulation guidance, not native settings."}:guidanceSegmentsFor(sectionKey).find(s=>s.id===segmentId);
  if(!action||!segment||!scenarioId||typeof current!=="string")throw new Error("Select an editable passage first.");
  if(typeof intent!=="string"||intent.length>WRITING_INTENT_CHARS)throw new Error("The writing brief is too long.");
+ const refining=priorProposal!==null;
+ if(refining&&(mode==="review"||typeof priorProposal!=="string"||!priorProposal.trim()||priorProposal.length>WRITING_OUTPUT_CHARS||typeof followup!=="string"||!followup.trim()||followup.length>WRITING_INTENT_CHARS))throw new Error("Enter refinement guidance and a valid working proposal.");
  if(mode==="draft"&&!intent.trim())throw new Error("Describe the guidance you want to draft.");
+ const source=current;
+ const range=scope&&rules?documentSection(source,scope):null;
+ if(scope&&!range)throw new Error("The selected section changed. Choose it again.");
+ if(range)current=range.text;
  if(mode==="condense"&&!current.trim())throw new Error("There is no guidance to shorten.");
+ const count=promptCharCount(current),freeform=rules||form?.prompts?.bypassLengthLimit===true;
  const nativeLimit=rules?WRITING_OUTPUT_CHARS:guidanceCharLimit(englishDefault);
  if(!nativeLimit)throw new Error("This passage has no editable default.");
- const limit=Math.min(WRITING_OUTPUT_CHARS,rules||form?.prompts?.bypassLengthLimit===true?WRITING_OUTPUT_CHARS:nativeLimit);
- const effectiveLimit=mode==="condense"?Math.min(limit,promptCharCount(current)):limit;
+ if(freeform&&mode!=="review"&&current.length>WRITING_OUTPUT_CHARS)throw new Error("This document is too long for one rewrite. Choose a smaller section.");
+ const budget=freeform?Math.max(WRITING_BASE_OUTPUT_CHARS,Math.ceil(count*1.25),refining?Math.ceil(promptCharCount(priorProposal)*1.5):0):nativeLimit;
+ const limit=Math.min(WRITING_OUTPUT_CHARS,budget);
+ const effectiveLimit=mode==="condense"&&!refining?Math.min(limit,count):limit;
+ // The transport performs its own provider-specific context preflight and
+ // honors provider output limits. A task request is not a guaranteed capacity.
+ const maxTokens=mode==="review"?4096:Math.min(WRITING_MAX_TOKENS,Math.max(4096,Math.ceil(effectiveLimit/2)+1024));
  const effective=normalizeFeatureSettings(form?.features);
  const features=Object.fromEntries(Object.entries(effective).map(([key,value])=>[key,Object.fromEntries(Object.entries(value).filter(([k,v])=>k!=="scriptedEvents"&&["boolean","number","string"].includes(typeof v)).map(([k,v])=>[k,typeof v==="string"?excerpt(v,800):v]))]));
  const guidance=form?.prompts?.guidance;
  const related=rules?[]:guidanceSegmentsFor(sectionKey).filter(s=>s.id!==segmentId).map(s=>({label:s.label,authored:excerpt(bucket(guidance,sectionKey)?.[s.id],500)})).filter(s=>s.authored);
- const input=JSON.stringify({mode:action.key,task:action.instruction,authorIntent:intent.trim(),target:{sectionKey,segmentId,label:segment.label,hint:segment.hint,current,defaultGuidance:rules?"":englishDefault,maxCharacters:effectiveLimit,placeholders:placeholders(current)},scenario:{name:excerpt(form?.name,200),startDate:excerpt(form?.gameDate,40),country:excerpt(form?.country,160),language:excerpt(form?.language,80),description:excerpt(form?.description,1000),historicalContext:excerpt(form?.startingTimelineText,3500),simulationRules:rules?"":excerpt(form?.simulationRules,2400),projectFundingMode:excerpt(form?.projectFundingMode,80),features,relatedAuthoredPassages:related}});
+ const input=JSON.stringify({mode:refining?"refine":action.key,task:refining?"Revise the working proposal using the new refinement guidance. Compare against the original passage to retain its substantive requirements. The new guidance supersedes earlier length and wording preferences, but never the supplied character limit or runtime placeholders.":action.instruction,authorIntent:intent.trim(),...(refining?{initialMode:action.key,workingProposal:priorProposal,refinementGuidance:followup.trim()}:{}),target:{sectionKey,segmentId,label:range?range.title:segment.label,hint:range?"Rewrite only this section body. Its heading and all text outside the section are preserved.":segment.hint,current,defaultGuidance:rules?"":englishDefault,maxCharacters:effectiveLimit,placeholders:placeholders(current),...(range?{scope:"section body",surroundingBefore:range.start>1800?"[Excerpt; earlier text not supplied.]\n"+source.slice(range.start-1800,range.start):source.slice(0,range.start),surroundingAfter:excerpt(source.slice(range.end),1800)}:{})},scenario:{name:excerpt(form?.name,200),startDate:excerpt(form?.gameDate,40),country:excerpt(form?.country,160),language:excerpt(form?.language,80),description:excerpt(form?.description,1000),historicalContext:excerpt(form?.startingTimelineText,3500),simulationRules:rules?"":excerpt(form?.simulationRules,2400),projectFundingMode:excerpt(form?.projectFundingMode,80),features,relatedAuthoredPassages:related}});
  const bytes=new TextEncoder().encode(input).length;
- if(bytes>WRITING_INPUT_BYTES)throw new Error("This writing request is too large. Shorten the passage or use manual editing.");
- return {scenarioId,sectionKey,segmentId,mode,current,limit:effectiveLimit,input,bytes};
+ if(bytes>WRITING_INPUT_BYTES)throw new Error("This writing request is too large. Choose a smaller section or use manual editing.");
+ return {scenarioId,sectionKey,segmentId,mode:refining?"refine":mode,current,source,scope:range?{start:range.start,header:range.header}:null,limit:effectiveLimit,maxTokens,input,bytes};
 }
 export function sameWritingPlan(a,b){
- return !!a&&!!b&&a.scenarioId===b.scenarioId&&a.input===b.input;
+ return !!a&&!!b&&a.scenarioId===b.scenarioId&&a.source===b.source&&JSON.stringify(a.scope)===JSON.stringify(b.scope)&&a.input===b.input;
+}
+export function applyPromptWriting(plan,source,proposal){
+ if(plan.source!==source)throw new Error("The selected section changed. Choose it again.");
+ return plan.scope?replaceDocumentSection(source,plan.scope,proposal):proposal;
 }
 export function validatePromptWriting(answer,plan){
  if(!answer||typeof answer!=="object"||Array.isArray(answer)||Object.keys(answer).some(k=>k!=="proposal"&&k!=="notes")||typeof answer.proposal!=="string"||!Array.isArray(answer.notes)||answer.notes.length>6||answer.notes.some(n=>typeof n!=="string"||!n.trim()||n.length>500))throw new Error("The AI did not return a valid writing proposal.");
@@ -60,10 +79,10 @@ export async function generatePromptWriting(plan,{signal,call=ask}={}){
  signal?.throwIfAborted();
  if(!plan?.input||new TextEncoder().encode(plan.input).length>WRITING_INPUT_BYTES)throw new Error("Invalid writing request.");
  const sink={};
- const response=await call(SYSTEM,[{role:"user",parts:[{text:plan.input}]}],{taskKey:SCENARIO_PROMPT_WRITING_TASK,tool:TOOL,languageMode:"none",logLabel:"Scenario prompt writing",maxTokens:4096,signal,__debugSink:sink});
+ const response=await call(SYSTEM,[{role:"user",parts:[{text:plan.input}]}],{taskKey:SCENARIO_PROMPT_WRITING_TASK,tool:TOOL,languageMode:"none",logLabel:"Scenario prompt writing",maxTokens:plan.maxTokens,signal,__debugSink:sink});
  try{
   signal?.throwIfAborted();
-  if(sink.stoppedAtOutputLimit)throw new Error("The AI proposal was cut short.");
+  if(sink.stoppedAtOutputLimit)throw new Error("The AI proposal was cut short. Try a smaller section or a provider with a larger output budget.");
   let answer=response?.toolInput;
   if(answer==null){
    const raw=text(typeof response==="string"?response:response?.rawText).trim();

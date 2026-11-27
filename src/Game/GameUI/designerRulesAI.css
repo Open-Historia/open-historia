@@ -31,6 +31,9 @@
 .oh-rules-review h3{margin:0}
 .oh-rules-comparison{display:grid;gap:.55rem;min-width:0}
 .oh-rules-comparison>div{min-width:0;background:var(--oh-grey-bg);border:1px solid var(--oh-grey-border);border-radius:8px;padding:.65rem}
+.oh-rules-comparison .oh-rules-preview-text{min-height:12rem;max-height:70vh;line-height:1.55;resize:vertical}
+.oh-rules-comparison summary{cursor:pointer;font-weight:600;overflow-wrap:anywhere}
+.oh-rules-budget strong{min-width:0;text-align:right;overflow-wrap:anywhere}
 .oh-rules-comparison pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:.75rem;line-height:1.5;max-height:14rem;overflow:auto;margin:.45rem 0}
 .oh-rules-review ul{padding-left:1.2rem;margin:.15rem 0;font-size:.74rem;overflow-wrap:anywhere}
 /* Focus mode hides both side panes without unmounting pending authoring work. */

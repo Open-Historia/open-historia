@@ -17,6 +17,7 @@ const chrome=process.env.CHROME_PATH||[
 assert.ok(chrome,"Set CHROME_PATH to an installed Chromium browser.");
 const tmp=fs.mkdtempSync(path.join(os.tmpdir(),"oh-designer-fit-"));
 const keep=process.env.DESIGNER_FIT_REPORT;
+const screenshots=process.env.DESIGNER_FIT_SCREENSHOTS;
 const results=[];
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 let browser,ws;
@@ -55,6 +56,7 @@ try{
    if(body){result=JSON.parse(body);break;}
   }
   assert.ok(result,"Browser did not complete matrix "+width+"/"+mode);
+  if(screenshots){fs.mkdirSync(screenshots,{recursive:true});const shot=await cdp("Page.captureScreenshot",{format:"png"});fs.writeFileSync(path.join(screenshots,"outline-"+width+".png"),Buffer.from(shot.data,"base64"));}
   results.push(result);
   console.log(JSON.stringify({width,tested:result.tested,failures:result.failures?.length,error:result.error,examples:result.failures?.slice(0,5)}));
  }

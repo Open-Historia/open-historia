@@ -4,11 +4,12 @@ import DesignerDocumentEditor from "./DesignerDocumentEditor.jsx";
 import {PROMPT_EDITOR_SECTIONS,PROMPT_GUIDANCE_DEFAULTS,editablePromptPack,guidanceLimitFor,localizedGuidanceDefaults,materializePromptPack,overLimitEdits} from "../AI/gameplayPrompts.js";
 import {guidanceSegmentsFor,promptCharCount} from "../AI/promptGuidance.js";
 import {patchPromptGuidance,promptPackFromImport} from "../AI/promptAuthoring.js";
-import {generatePromptWriting,planPromptWriting,sameWritingPlan,WRITING_MODES,WRITING_INTENT_CHARS} from "../AI/scenarioPromptWriting.js";
+import {generatePromptWriting,planPromptWriting,sameWritingPlan,applyPromptWriting,validatePromptWriting,WRITING_MODES,WRITING_INTENT_CHARS} from "../AI/scenarioPromptWriting.js";
 import {promptTranslationsVersion,subscribePromptTranslations} from "../../runtime/promptTranslations.js";
 import {saveTextToDisk} from "../../runtime/saveFile.js";
 import {acceptFor} from "../../runtime/fileAccept.js";
 import {uiString} from "../../runtime/translator.js";
+import {documentOutline} from "../../runtime/documentOutline.js";
 import "./designerRulesAI.css";
 
 const RULES={key:"simulationRules",label:"Simulation Rules",description:"Scenario-wide instructions for how this world should develop."};
@@ -21,38 +22,78 @@ const EMPTY_PACK=Object.freeze({});
 function WritingAssistant({form,scenarioId,section,segment,value,englishDefault,busy,onApply}){
  const [mode,setMode]=useState("improve"),[intent,setIntent]=useState(""),[running,setRunning]=useState(false),[proposal,setProposal]=useState(null),[error,setError]=useState("");
  const controller=useRef(null);
+ const [followup,setFollowup]=useState("");
+ const [scope,setScope]=useState(null);
+ const headings=section===RULES?documentOutline(value):[];
+ const selectedHeading=scope?headings.find(h=>h.start===scope.start&&h.header===scope.header):null;
  useEffect(()=>()=>{controller.current?.abort();controller.current=null;},[]);
+ const planArgs={form,scenarioId,sectionKey:section.key,segmentId:segment.id,englishDefault,current:value,mode,intent,scope};
  let plan=null,planError="";
- try{plan=planPromptWriting({form,scenarioId,sectionKey:section.key,segmentId:segment.id,englishDefault,current:value,mode,intent});}catch(e){planError=e.message;}
+ try{plan=planPromptWriting(planArgs);}catch(e){planError=e.message;}
  const stale=proposal&&!sameWritingPlan(proposal.plan,plan);
+ const previewVersion=p=>({result:p.result,validationPlan:p.validationPlan});
+ const appendVersion=(p,result,validationPlan)=>({...p,result,validationPlan,past:[...p.past,previewVersion(p)].slice(-12),future:[],editing:false});
+ const discard=()=>{setProposal(null);setFollowup("");setError("");};
+ const editPreview=text=>setProposal(p=>p?{...p,result:{...p.result,proposal:text},past:p.editing?p.past:[...p.past,previewVersion(p)].slice(-12),future:[],editing:true}:p);
+ const replayPreview=redo=>setProposal(p=>{
+  if(!p)return p;
+  const stack=redo?p.future:p.past,next=stack.at(-1);
+  if(!next)return p;
+  return {...p,...next,past:redo?[...p.past,previewVersion(p)].slice(-12):p.past.slice(0,-1),future:redo?p.future.slice(0,-1):[...p.future,previewVersion(p)],editing:false};
+ });
  const cancel=()=>{controller.current?.abort();controller.current=null;setRunning(false);};
- const generate=async()=>{
-  if(busy||controller.current||!plan)return;
-  const token=new AbortController();controller.current=token;setRunning(true);setProposal(null);setError("");
+ let previewError="";
+ if(proposal?.plan.mode!=="review"&&proposal)try{validatePromptWriting(proposal.result,proposal.validationPlan);}catch(e){previewError=e.message;}
+ let refinePlan=null,refineError="";
+ if(proposal&&proposal.plan.mode!=="review"&&!stale&&followup.trim())try{refinePlan=planPromptWriting({...planArgs,priorProposal:proposal.result.proposal,followup});}catch(e){refineError=e.message;}
+ const generate=async(refine=false)=>{
+  const request=refine?refinePlan:plan;
+  if(busy||controller.current||!request||(refine&&stale))return;
+  const token=new AbortController();controller.current=token;setRunning(true);setError("");
+  if(!refine)discard();
   try{
-   const result=await generatePromptWriting(plan,{signal:token.signal});
-   if(controller.current===token&&!token.signal.aborted)setProposal({plan,result});
+   const result=await generatePromptWriting(request,{signal:token.signal});
+   if(controller.current===token&&!token.signal.aborted){
+    if(refine){setProposal(p=>p?appendVersion(p,result,request):p);setFollowup("");}
+    else setProposal({plan:request,result,validationPlan:request,past:[],future:[],editing:false});
+   }
   }catch(e){if(controller.current===token&&!token.signal.aborted)setError(e.message||"Writing assistance failed.");}
   finally{if(controller.current===token){controller.current=null;setRunning(false);}}
  };
- const apply=()=>{if(busy||running||!proposal||stale||!proposal.result.proposal)return;onApply(proposal.result.proposal);setProposal(null);};
+ const apply=()=>{if(busy||running||!proposal||stale||previewError||!proposal.result.proposal)return;const validated=validatePromptWriting(proposal.result,proposal.validationPlan);onApply(applyPromptWriting(proposal.plan,value,validated.proposal));discard();};
  return <section className="oh-rules-assistant">
   <header><div><h2><span className="oh-rules-spark" aria-hidden="true">&#10023;</span> Writing assistant</h2><p>Use your configured AI to draft or review the selected passage.</p></div></header>
-  <div className="oh-rules-modes">{WRITING_MODES.map(m=><button type="button" className={buttonClass} key={m.key} aria-pressed={mode===m.key} disabled={busy||running} onClick={()=>{setMode(m.key);setProposal(null);setError("");}}>{m.label}</button>)}</div>
-  <label className="oh-ad-field"><span>What would you like to change?</span><textarea rows={4} aria-label={uiString("Writing brief")} maxLength={WRITING_INTENT_CHARS} value={intent} disabled={busy||running} onChange={e=>setIntent(e.target.value)} placeholder={uiString("Describe your intended simulation behaviour...")} data-no-translate/><small data-no-translate>{intent.length} / {WRITING_INTENT_CHARS}</small></label>
+  {!proposal&&<>
+  {section===RULES&&(headings.length>0||scope)&&<label className="oh-ad-field oh-rules-scope"><span>Writing scope</span><select aria-label={uiString("Writing scope")} value={scope?(selectedHeading?String(scope.start):"stale"):""} disabled={busy||running||!!proposal} onChange={e=>{const h=headings.find(x=>String(x.start)===e.target.value);setScope(h?{start:h.start,header:h.header}:null);discard();}}>
+   <option value="">Entire document</option>{scope&&!selectedHeading&&<option value="stale" disabled>Section changed</option>}
+   {headings.map(h=><option key={h.start} value={String(h.start)} data-no-translate>{"\u00a0\u00a0".repeat(Math.min(h.depth,5))+h.title}</option>)}
+  </select><small>Choose a heading to rewrite only its section body, or work on the entire document.</small></label>}
+  <div className="oh-rules-modes">{WRITING_MODES.map(m=><button type="button" className={buttonClass} key={m.key} aria-pressed={mode===m.key} disabled={busy||running||!!proposal} onClick={()=>{setMode(m.key);discard();}}>{m.label}</button>)}</div>
+  <label className="oh-ad-field"><span>What would you like to change?</span><textarea rows={4} aria-label={uiString("Writing brief")} maxLength={WRITING_INTENT_CHARS} value={intent} disabled={busy||running||!!proposal} onChange={e=>setIntent(e.target.value)} placeholder={uiString("Describe your intended simulation behaviour...")} data-no-translate/><small data-no-translate>{intent.length} / {WRITING_INTENT_CHARS}</small></label>
   <p>One selected passage and bounded scenario context are sent to your AI. Provider fallback and request accounting still apply. Nothing is saved automatically.</p>
   {plan&&mode!=="review"&&<div className="oh-rules-budget"><span>Maximum AI proposal</span><strong data-no-translate>{plan.limit}</strong></div>}
-  {plan&&mode!=="review"&&promptCharCount(value)>plan.limit&&<p>This passage exceeds the assistant's output budget. Review any shortening carefully; manual editing is unaffected.</p>}
-  {running?<button type="button" className={buttonClass} onClick={cancel}>Cancel request</button>:<button className="oh-ad-primary" type="button" disabled={busy||!plan} onClick={generate}>{mode==="review"?"Review passage":"Generate proposal"}</button>}
+  {plan&&mode!=="review"&&promptCharCount(plan.current)>plan.limit&&<p>This passage exceeds the assistant's output budget. Review any shortening carefully; manual editing is unaffected.</p>}
+  {!running&&<button className="oh-ad-primary" type="button" disabled={busy||!plan} onClick={()=>generate()}>{mode==="review"?"Review passage":"Generate proposal"}</button>}
   {!plan&&planError&&<p role="status">{planError}</p>}
+  </>}
+  {running&&<button type="button" className={buttonClass} onClick={cancel}>Cancel request</button>}
   {error&&<div role="alert" className="oh-ad-error">{error}</div>}
   {running&&<p role="status">Waiting for the writing assistant...</p>}
   {proposal&&<div className="oh-rules-review" role="region" aria-label={uiString("Writing proposal")}>
    <h3>{proposal.plan.mode==="review"?"Review findings":"Review proposal"}</h3>
    {stale&&<div role="alert" className="oh-ad-error">The passage or scenario context changed. Generate a new proposal before applying.</div>}
-   {proposal.result.proposal&&<div className="oh-rules-comparison"><div><strong>Original</strong><pre data-no-translate>{proposal.plan.current||"(Empty)"}</pre></div><div><strong>Proposed text</strong><pre data-no-translate>{proposal.result.proposal}</pre><small data-no-translate>{promptCharCount(proposal.result.proposal)} / {proposal.plan.limit}</small></div></div>}
+   {section===RULES&&<div className="oh-rules-budget"><span>Writing scope</span><strong data-no-translate>{proposal.plan.scope?(selectedHeading?.title??uiString("Section changed")):uiString("Entire document")}</strong></div>}
+   {proposal.plan.mode!=="review"&&<>
+    <div className="oh-rules-comparison"><div><details open={proposal.plan.current.length<=1500}><summary>Original</summary><pre data-no-translate>{proposal.plan.current||"(Empty)"}</pre></details></div><div><label className="oh-ad-field"><strong>Proposed text</strong><textarea className="oh-rules-preview-text" aria-label={uiString("Edit proposed text")} data-no-translate rows={10} value={proposal.result.proposal} disabled={busy||running||stale} onChange={e=>editPreview(e.target.value)}/></label><small data-no-translate>{promptCharCount(proposal.result.proposal)} / {proposal.validationPlan.limit}</small></div></div>
+    <div className="oh-rules-actions"><button type="button" className={buttonClass} disabled={busy||running||stale||!proposal.past.length} onClick={()=>replayPreview(false)}>Undo preview</button><button type="button" className={buttonClass} disabled={busy||running||stale||!proposal.future.length} onClick={()=>replayPreview(true)}>Redo preview</button></div>
+    {previewError&&<p role="alert" className="oh-ad-error">{previewError}</p>}
+    <label className="oh-ad-field"><span>Refinement guidance</span><textarea rows={3} aria-label={uiString("Refinement guidance")} data-no-translate maxLength={WRITING_INTENT_CHARS} value={followup} disabled={busy||running||stale} onChange={e=>setFollowup(e.target.value)} placeholder={uiString("Make it 20% longer...")}/></label>
+    <p>The original and current working proposal are sent together. Your scenario is unchanged until you apply.</p>
+    {refineError&&<p role="status">{refineError}</p>}
+    <button className={buttonClass} type="button" disabled={busy||running||stale||!refinePlan} onClick={()=>generate(true)}>Refine proposal</button>
+   </>}
    {proposal.result.notes.length>0&&<ul>{proposal.result.notes.map((note,i)=><li data-no-translate key={i}>{note}</li>)}</ul>}
-   <div className="oh-rules-actions">{proposal.result.proposal&&<button type="button" className="oh-ad-primary" disabled={busy||stale||running} onClick={apply}>Apply to draft</button>}<button type="button" className={buttonClass} onClick={()=>setProposal(null)}>Dismiss</button></div>
+   <div className="oh-rules-actions">{proposal.plan.mode!=="review"&&<button type="button" className="oh-ad-primary" disabled={busy||stale||running||!!previewError} onClick={apply}>Apply to draft</button>}<button type="button" className={buttonClass} disabled={running} onClick={discard}>{proposal.plan.mode==="review"?"Dismiss":"Discard preview"}</button></div>
   </div>}
   <p>Leaving this passage cancels a pending request and discards unapplied proposals.</p>
  </section>;
