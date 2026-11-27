@@ -39,6 +39,9 @@ import { STATS_FINANCE_WIDGET, statsSectionLimit } from "../../runtime/statIndex
 import { projectFundingMode } from "../../runtime/projectEngine.js";
 import { conditionalStatColor } from "./statColorPresentation.js";
 import { StatsWidgetGrid, StatsWidgetReading } from "./StatsWidgetGrid.jsx";
+import StatsCompositionReading from "./StatsCompositionReading.jsx";
+import { advancedHistoryDomain, advancedCompositionHistory, advancedCompositionComparison, advancedCompositionSummary } from "./advancedStatisticsPresentation.js";
+import "./advancedStatistics.css";
 import NativeStatsCalibrationReview from "./NativeStatsCalibrationReview.jsx";
 import { nativeStatsCalibrationAllowed } from "../../runtime/nativeStatsCalibrationReview.js";
 import StatAssessmentHistory from "./StatAssessmentHistory.jsx";
@@ -297,6 +300,8 @@ const customMetricUnit = (stat) => [
     stat?.kind || "number",
     String(stat?.prefix || ""),
     String(stat?.suffix || ""),
+    customGdpSourceCurrency(stat)||"",
+    stat?.kind==="number"&&!stat?.prefix&&!stat?.suffix?stat.key:"",
 ].join(":");
 
 const customMetricUnitLabel = (stat, displayCurrency) => {
@@ -541,7 +546,7 @@ const MilitaryCard = ({ world, country, style }) => {
     const worn = warSettingsOf(world).mechanics.attrition ? attritionOf(world?.attrition, country) : null;
     const power = formatMilitaryPower(profile.power);
     return (
-        <div style={{ ...cardStyle, ...style }}>
+        <div className="oh-as-military-card" style={{ ...cardStyle, ...style }}>
             <div style={{ alignItems: "center", display: "flex", justifyContent: "space-between", marginBottom: "0.2rem" }}>
                 <span style={{ color: "rgba(255,255,255,0.55)", fontSize: "0.68rem", fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase" }}>
                     Military power
@@ -1203,12 +1208,14 @@ const advancedMetricGroupsFor = (indexRows = INDEX_ROWS, definition = null, disp
             key: section.key,
             label: section.label,
             icon: section.icon || "◆",
-            metrics: section.stats.filter(stat => !["treasuryCash", "intelligenceService", "militaryPower", "militaryReadiness"].includes(stat.nativeMetric) && stat.kind!=="composition").map((stat) => ({
+            metrics: section.stats.filter(stat => !["treasuryCash", "intelligenceService", "militaryPower", "militaryReadiness"].includes(stat.nativeMetric)).map((stat) => ({
                 key: stat.key,
                 stat,
                 label: stat.label,
-                unit: customMetricUnit(stat),
-                unitLabel: customMetricUnitLabel(stat, displayCurrency),
+                unit: stat.kind==="composition"?"composition:"+stat.key:customMetricUnit(stat),
+                composition: stat.kind==="composition",
+                origin: stat.nativeMetric?"Native":"Scenario-defined",
+                unitLabel: stat.kind==="composition"?"Distribution":customMetricUnitLabel(stat, displayCurrency),
                 color: stat.color || "#a1a1aa",
                 format: (value) => formatCustomStatValue(stat, value, { economicDisplayCurrency: displayCurrency }),
                 bounded01: stat.kind === "index" || (Number(stat.minimum) === 0 && Number(stat.maximum) === 100),
@@ -1222,8 +1229,8 @@ const advancedMetricGroupsFor = (indexRows = INDEX_ROWS, definition = null, disp
             label: "Headline economy",
             icon: "◈",
             metrics: [
-                { key: "gdp", label: "GDP", unit: "gdp", color: "#34d399", format: formatDollarTotal },
-                { key: "gdpPerCapita", label: "GDP per capita", unit: "gdpPerCapita", color: "#e7e7e9", format: formatDollarPerCapita },
+                { key: "gdp", label: "GDP", unit: "gdp", color: "#34d399", format: value=>formatEconomicDisplayValue(value,displayCurrency,{compact:true}) },
+                { key: "gdpPerCapita", label: "GDP per capita", unit: "gdpPerCapita", color: "#94a3b8", format: value=>formatEconomicDisplayValue(value,displayCurrency,{perCapita:true}) },
                 { key: "population", label: "Population", unit: "population", color: "#94a3b8", format: formatPopulation },
             ],
         },
@@ -1264,7 +1271,7 @@ const advancedMetricGroupsFor = (indexRows = INDEX_ROWS, definition = null, disp
                 { key: "services", label: "Services", unit: "sector", color: "#f59e0b", format: formatPercent },
             ],
         },
-    ];
+    ].map(group=>({...group,metrics:group.metrics.map(metric=>({...metric,origin:"Native",unitLabel:advancedUnitLabel(metric.unit,displayCurrency)}))}));
 };
 
 const ADVANCED_UNIT_LABELS = {
@@ -1276,9 +1283,9 @@ const ADVANCED_UNIT_LABELS = {
     sector: "Share of GDP · %",
 };
 
-const advancedUnitLabel = (unit) =>
+const advancedUnitLabel = (unit, displayCurrency = getActiveEconomicDisplayCurrency()) =>
     unit === "gdp" || unit === "gdpPerCapita"
-        ? `${ADVANCED_UNIT_LABELS[unit]} · ${economicDisplayUnitLabel(getActiveEconomicDisplayCurrency())}`
+        ? `${ADVANCED_UNIT_LABELS[unit]} · ${economicDisplayUnitLabel(displayCurrency)}`
         : ADVANCED_UNIT_LABELS[unit] || "Value";
 
 const formatHistoryDate = (value, { compact = false } = {}) => {
@@ -1298,17 +1305,6 @@ const historyDateMs = (value) => {
     return dayNumber === null ? NaN : dayNumber * 86400000;
 };
 
-const advancedRangeStyle = (active) => ({
-    backgroundColor: active ? "rgba(0,0,0,0.42)" : "rgba(255,255,255,0.04)",
-    border: `1px solid ${active ? "rgba(255,255,255,0.28)" : "rgba(255,255,255,0.08)"}`,
-    borderRadius: "7px",
-    color: active ? "#f4f4f5" : "rgba(255,255,255,0.5)",
-    cursor: "pointer",
-    fontSize: "0.68rem",
-    fontWeight: 800,
-    padding: "0.42rem 0.62rem",
-});
-
 // `compact` (a phone): a narrower drawing. Scaled from 900 units down to a
 // phone's 340 px, its axis labels came out 4 px tall. `fill` (a touch screen
 // held sideways): the chart takes the height it is given rather than 340 px,
@@ -1322,7 +1318,7 @@ const AdvancedLineChart = ({ samples, metricKeys, metricsByKey, compact = false,
 
     if (!hasValues || !metrics.length) {
         return (
-            <div style={{ alignItems: "center", color: "rgba(255,255,255,0.38)", display: "flex", flex: 1, fontSize: "0.82rem", justifyContent: "center", minHeight: compact || fill ? "8rem" : "330px", textAlign: "center" }}>
+            <div style={{ alignItems: "center", color: "var(--oh-grey-muted)", display: "flex", flex: 1, fontSize: "0.82rem", justifyContent: "center", minHeight: compact || fill ? "8rem" : "330px", textAlign: "center" }}>
                 No historical samples are available for this selection yet.
             </div>
         );
@@ -1338,30 +1334,23 @@ const AdvancedLineChart = ({ samples, metricKeys, metricsByKey, compact = false,
     const maxTime = Math.max(...times);
     const timeSpan = Math.max(1, maxTime - minTime);
     const values = validSamples.flatMap((sample) => metrics.map((metric) => historyMetricValue(sample, metric.key, metric.stat)).filter(Number.isFinite));
-    let minValue = Math.min(...values);
-    let maxValue = Math.max(...values);
     const unit = metrics[0]?.unit;
-    if (unit === "index" || unit === "sector" || metrics[0]?.bounded01) {
-        minValue = 0;
-        maxValue = 100;
-    } else {
-        const span = Math.max(0.0001, maxValue - minValue);
-        const padding = span * 0.12;
-        minValue -= padding;
-        maxValue += padding;
-        if (unit === "population" || unit === "gdp" || unit === "gdpPerCapita" || metrics[0]?.nonNegative) minValue = Math.max(0, minValue);
-        if (minValue === maxValue) {
-            minValue -= Math.abs(minValue || 1) * 0.08;
-            maxValue += Math.abs(maxValue || 1) * 0.08;
-        }
-    }
-    const valueSpan = Math.max(0.0001, maxValue - minValue);
-    const xFor = (sample) => pad.left + ((historyDateMs(sample.date) - minTime) / timeSpan) * plotWidth;
+    const {min:minValue,max:maxValue}=advancedHistoryDomain(values,{
+        bounded01:unit==="index"||unit==="sector"||metrics[0]?.bounded01,
+        nonNegative:["population","gdp","gdpPerCapita"].includes(unit)||metrics[0]?.nonNegative,
+    });
+    const valueSpan = maxValue - minValue;
+    const xFor = (sample) => pad.left + (minTime===maxTime ? 0.5 :(historyDateMs(sample.date) - minTime) / timeSpan) * plotWidth;
     const yFor = (value) => pad.top + plotHeight - ((Number(value) - minValue) / valueSpan) * plotHeight;
     const yTicks = Array.from({ length: 5 }, (_, index) => minValue + ((maxValue - minValue) * index) / 4).reverse();
     const xTickIndexes = [...new Set(Array.from({ length: Math.min(5, validSamples.length) }, (_, index) =>
         Math.round((index * (validSamples.length - 1)) / Math.max(1, Math.min(5, validSamples.length) - 1))))];
     const axisFormat = metrics[0]?.format || ((value) => String(value));
+    const tickLabels=yTicks.map(axisFormat);
+    const distinctTicks=new Set();
+    const tickVisibility=tickLabels.map(label=>{if(distinctTicks.has(label))return false;distinctTicks.add(label);return true;});
+    const observationDates=validSamples.filter(sample=>metrics.some(metric=>Number.isFinite(historyMetricValue(sample,metric.key,metric.stat))));
+    if(observationDates.length<2)return <div className="oh-as-empty"><strong>One recorded observation</strong><p>A trend will appear when another dated reading is available. The recorded values are shown above.</p></div>;
     const hovered = hoverIndex == null ? null : validSamples[hoverIndex];
     const hoverX = hovered ? xFor(hovered) : null;
 
@@ -1370,13 +1359,13 @@ const AdvancedLineChart = ({ samples, metricKeys, metricsByKey, compact = false,
     return (
         <div style={{ minHeight: 0, position: "relative", width: "100%" }}>
             <svg aria-label="Historical statistics chart" role="img" viewBox={`0 0 ${width} ${height}`} style={{ display: "block", height: "auto", maxHeight: "58vh", minHeight: "340px", width: "100%", ...(compact ? { maxHeight: "none", minHeight: 0 } : fill ? { height: "100%", maxHeight: "none", minHeight: 0 } : null) }}>
-                <rect x={pad.left} y={pad.top} width={plotWidth} height={plotHeight} rx="10" fill="rgba(8,8,10,0.18)" stroke="rgba(255,255,255,0.06)" />
-                {yTicks.map((tick, index) => {
+                <rect x={pad.left} y={pad.top} width={plotWidth} height={plotHeight} rx="10" fill="var(--oh-grey-bg)" stroke="var(--oh-grey-border)" />
+                {yTicks.map((_, index) => {
                     const y = pad.top + (plotHeight * index) / Math.max(1, yTicks.length - 1);
                     return (
                         <g key={`y-${index}`}>
-                            <line x1={pad.left} x2={width - pad.right} y1={y} y2={y} stroke="rgba(255,255,255,0.08)" strokeDasharray={index === yTicks.length - 1 ? "0" : "3 6"} />
-                            <text x={pad.left - 12} y={y + 4} textAnchor="end" fill="rgba(255,255,255,0.42)" fontSize="12" fontWeight="600">{axisFormat(tick)}</text>
+                            <line x1={pad.left} x2={width - pad.right} y1={y} y2={y} stroke="var(--oh-grey-border)" strokeDasharray={index === yTicks.length - 1 ? "0" : "3 6"} />
+                            <text x={pad.left - 12} y={y + 4} textAnchor="end" fill="var(--oh-grey-muted)" fontSize="12" fontWeight="600">{tickVisibility[index]?tickLabels[index]:""}</text>
                         </g>
                     );
                 })}
@@ -1385,8 +1374,8 @@ const AdvancedLineChart = ({ samples, metricKeys, metricsByKey, compact = false,
                     const x = xFor(sample);
                     return (
                         <g key={`x-${sample.date}`}>
-                            <line x1={x} x2={x} y1={pad.top} y2={pad.top + plotHeight} stroke="rgba(255,255,255,0.05)" />
-                            <text x={x} y={height - 24} textAnchor="middle" fill="rgba(255,255,255,0.42)" fontSize="12" fontWeight="600">{formatHistoryDate(sample.date, { compact: true })}</text>
+                            <line x1={x} x2={x} y1={pad.top} y2={pad.top + plotHeight} stroke="var(--oh-grey-border)" />
+                            <text x={x} y={height - 24} textAnchor="middle" fill="var(--oh-grey-muted)" fontSize="12" fontWeight="600">{formatHistoryDate(sample.date, { compact: true })}</text>
                         </g>
                     );
                 })}
@@ -1396,15 +1385,15 @@ const AdvancedLineChart = ({ samples, metricKeys, metricsByKey, compact = false,
                 {validSamples.length <= 24 && metrics.map((metric) => validSamples.map((sample) => {
                     const value = historyMetricValue(sample, metric.key, metric.stat);
                     if (!Number.isFinite(value)) return null;
-                    return <circle key={`${metric.key}-${sample.date}`} cx={xFor(sample)} cy={yFor(value)} r="3.7" fill={metric.color} stroke="#141417" strokeWidth="2" />;
+                    return <circle key={`${metric.key}-${sample.date}`} cx={xFor(sample)} cy={yFor(value)} r="3.7" fill={metric.color} stroke="var(--oh-grey-bg)" strokeWidth="2" />;
                 }))}
                 {hovered && (
                     <>
-                        <line x1={hoverX} x2={hoverX} y1={pad.top} y2={pad.top + plotHeight} stroke="rgba(255,255,255,0.34)" strokeWidth="1" />
+                        <line x1={hoverX} x2={hoverX} y1={pad.top} y2={pad.top + plotHeight} stroke="var(--oh-grey-muted)" strokeWidth="1" />
                         {metrics.map((metric) => {
                             const value = historyMetricValue(hovered, metric.key, metric.stat);
                             if (!Number.isFinite(value)) return null;
-                            return <circle key={`hover-${metric.key}`} cx={hoverX} cy={yFor(value)} r="6" fill={metric.color} stroke="#141417" strokeWidth="3" />;
+                            return <circle key={`hover-${metric.key}`} cx={hoverX} cy={yFor(value)} r="6" fill={metric.color} stroke="var(--oh-grey-bg)" strokeWidth="3" />;
                         })}
                     </>
                 )}
@@ -1416,18 +1405,18 @@ const AdvancedLineChart = ({ samples, metricKeys, metricsByKey, compact = false,
                     const right = index === validSamples.length - 1 ? width - pad.right : (x + next) / 2;
                     return <rect key={`hit-${sample.date}`} x={left} y={pad.top} width={Math.max(2, right - left)} height={plotHeight} fill="transparent" onMouseEnter={() => setHoverIndex(index)} onMouseMove={() => setHoverIndex(index)} onMouseLeave={() => setHoverIndex(null)} />;
                 })}
-                <text x={pad.left} y="18" fill="rgba(255,255,255,0.38)" fontSize="11" fontWeight="700" letterSpacing="1">{metrics[0]?.unitLabel || advancedUnitLabel(unit)}</text>
+                <text x={pad.left} y="18" fill="var(--oh-grey-muted)" fontSize="11" fontWeight="700" letterSpacing="1">{metrics[0]?.unitLabel || advancedUnitLabel(unit)}</text>
             </svg>
             {hovered && (
-                <div style={{ backgroundColor: "rgba(16,16,18,0.96)", border: "1px solid rgba(148,163,184,0.22)", borderRadius: "10px", boxShadow: "0 12px 35px rgba(0,0,0,0.35)", left: `min(calc(${((hoverX / width) * 100).toFixed(2)}% + 10px), calc(100% - 190px))`, padding: "0.55rem 0.65rem", pointerEvents: "none", position: "absolute", top: "1.1rem", width: "180px", zIndex: 2 }}>
-                    <div data-no-translate style={{ color: "rgba(255,255,255,0.62)", fontSize: "0.64rem", fontWeight: 800, letterSpacing: "0.04em", marginBottom: "0.45rem", textTransform: "uppercase" }}>{formatHistoryDate(hovered.date)}</div>
+                <div style={{ backgroundColor: "var(--oh-grey-surface)", border: "1px solid var(--oh-grey-border-strong)", borderRadius: "10px", boxShadow: "0 12px 35px rgba(0,0,0,0.35)", left: `min(calc(${((hoverX / width) * 100).toFixed(2)}% + 10px), calc(100% - 190px))`, padding: "0.55rem 0.65rem", pointerEvents: "none", position: "absolute", top: "1.1rem", width: "180px", zIndex: 2 }}>
+                    <div data-no-translate style={{ color: "var(--oh-grey-muted)", fontSize: "0.64rem", fontWeight: 800, letterSpacing: "0.04em", marginBottom: "0.45rem", textTransform: "uppercase" }}>{formatHistoryDate(hovered.date)}</div>
                     {metrics.map((metric) => {
                         const value = historyMetricValue(hovered, metric.key, metric.stat);
                         if (!Number.isFinite(value)) return null;
                         return (
                             <div key={metric.key} style={{ alignItems: "center", display: "flex", gap: "0.45rem", justifyContent: "space-between", marginTop: "0.28rem" }}>
-                                <span style={{ alignItems: "center", color: "rgba(255,255,255,0.62)", display: "flex", fontSize: "0.66rem", gap: "0.35rem", minWidth: 0 }}><span style={{ backgroundColor: metric.color, borderRadius: "999px", height: "7px", width: "7px" }} />{metric.label}</span>
-                                <span data-no-translate style={{ color: "#fff", fontSize: "0.7rem", fontWeight: 850 }}>{metric.format(value)}</span>
+                                <span style={{ alignItems: "center", color: "var(--oh-grey-muted)", display: "flex", fontSize: "0.66rem", gap: "0.35rem", minWidth: 0 }}><span style={{ backgroundColor: metric.color, borderRadius: "999px", height: "7px", width: "7px" }} />{metric.label}</span>
+                                <span data-no-translate style={{ color: "var(--oh-grey-text)", fontSize: "0.7rem", fontWeight: 850 }}>{metric.format(value)}</span>
                             </div>
                         );
                     })}
@@ -1463,48 +1452,37 @@ const StatsRefreshCadence = () => {
         setChosen(stored);
         logSettingChange("Stats auto-refresh cadence", stored ? `every ${stored} game months` : "off");
     };
-    return (
-        <div style={{ backgroundColor: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "12px", marginBottom: "1rem", padding: "0.75rem 0.8rem" }}>
-            <div style={{ color: "rgba(255,255,255,0.8)", fontSize: "0.72rem", fontWeight: 800, marginBottom: "0.5rem" }}>Auto-refresh cadence</div>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
-                {STATS_REFRESH_MONTH_CHOICES.map((months) => {
-                    const active = interval === months;
-                    return (
-                        <button
-                        key={months}
-                        type="button"
-                        className="oh-tap-row"
-                        aria-pressed={active}
-                        onClick={() => choose(months)}
-                        style={{
-                            backgroundColor: active ? "rgba(0,0,0,0.42)" : "rgba(255,255,255,0.04)",
-                            border: `1px solid ${active ? "rgba(255,255,255,0.28)" : "rgba(255,255,255,0.08)"}`,
-                            borderRadius: "999px",
-                            color: active ? "#f4f4f5" : "rgba(255,255,255,0.68)",
-                            cursor: "pointer",
-                            fontSize: "0.68rem",
-                            fontWeight: active ? 800 : 700,
-                            padding: "0.4rem 0.65rem",
-                        }}
-                        >
-                            {months === 0 ? "Off" : `${months} months`}
-                        </button>
-                    );
-                })}
-            </div>
-            <div style={{ color: "rgba(255,255,255,0.42)", fontSize: "0.62rem", lineHeight: 1.45, marginTop: "0.55rem" }}>
-                Current setting: <span style={{ color: "#dbeafe" }}>{countryStatsTrackingIntervalLabel(interval)}</span>.
-            </div>
-            <div style={{ color: "rgba(255,255,255,0.42)", fontSize: "0.62rem", lineHeight: 1.45, marginTop: "0.3rem" }}>
-                {interval === 0
-                    ? "Off: a country's stat sheet changes only when a time skip changes it, or when you refresh it from its ↻ menu."
-                    : `After a time skip, once ${interval} months of game time have passed since the last refresh, one background request brings up to date the stat sheets the news has changed, for up to ${refreshMost} countries, yours first. A long skip still makes at most one such request. It stops at the day's cap of requests nobody pressed a button for.`}
-            </div>
-            {role === "host" ? (
-                <div style={{ color: "rgba(255,255,255,0.42)", fontSize: "0.62rem", lineHeight: 1.45, marginTop: "0.3rem" }}>In a shared game this runs only on the host, and only while the host&apos;s AI answers for every player.</div>
-            ) : null}
+    return <section className="oh-as-card oh-as-cadence">
+        <h3>Auto-refresh cadence</h3>
+        <div className="oh-as-actions">
+            {STATS_REFRESH_MONTH_CHOICES.map((months)=><button key={months} type="button" className="oh-tap-row oh-as-button" aria-pressed={interval===months} onClick={()=>choose(months)}>{months===0?"Off":months+" months"}</button>)}
         </div>
-    );
+        <p>Current setting: <strong>{countryStatsTrackingIntervalLabel(interval)}</strong>.</p>
+        <details><summary>How auto-refresh works</summary><p>{interval===0
+            ?"Off: a country's stat sheet changes only when a time skip changes it, or when you refresh it manually."
+            :"After a time skip, once "+interval+" months of game time have passed since the last refresh, one background request updates changed stat sheets for up to "+refreshMost+" countries, yours first. A long skip makes at most one such request, subject to the daily background request cap."}</p>
+            {role==="host"&&<p>In a shared game this runs only on the host, and only while the host's AI answers for every player.</p>}</details>
+    </section>;
+};
+
+const AdvancedCompositionPanel=({metric,samples,rows,displayCurrency})=>{
+    const [appearance,setAppearance]=useState("donut");
+    const [chosen,setChosen]=useState("");
+    const history=useMemo(()=>advancedCompositionHistory(metric.stat,samples,rows),[metric.stat,samples,rows]);
+    const current=history.find(item=>item.id===chosen)??history.at(-1);
+    const previous=current?history.slice(0,current.index).findLast(item=>item.value):null;
+    const comparison=advancedCompositionComparison(metric.stat,previous,current);
+    const share=value=>value===null?"\u2014":(value/100).toLocaleString(undefined,{maximumFractionDigits:2})+"%";
+    return <div className="oh-as-composition">
+        <section className="oh-as-card"><header className="oh-as-section-head"><div><h2>{metric.label}</h2><p>Recorded distribution at a campaign date</p></div>
+            <label className="oh-as-date">Snapshot<select aria-label="Composition snapshot" value={current?current.id:""} onChange={event=>setChosen(event.target.value)}>{!history.length&&<option value="">No snapshots</option>}{history.map(item=><option key={item.id} value={item.id}>{formatHistoryDate(item.sample.date)} {"\u00b7"} {item.value?"Recorded":"Not available"}</option>)}</select></label></header>
+            <div className="oh-as-actions">{["donut","pie","stacked","table"].map(mode=><button type="button" className="oh-as-button" key={mode} aria-pressed={appearance===mode} onClick={()=>setAppearance(mode)}>{mode[0].toUpperCase()+mode.slice(1)}</button>)}</div>
+            <StatsCompositionReading stat={metric.stat} value={current?.value} denominator={current?.denominator} displayCurrency={displayCurrency} appearance={appearance}/>
+            {current?.status==="review-required"&&<p role="status">Composition requires review.</p>}
+        </section>
+        {comparison&&<section className="oh-as-card"><h3>Change since {formatHistoryDate(previous.sample.date)}</h3><div className="oh-as-comparison" role="table" aria-label="Composition changes"><div role="row" className="oh-as-comparison-heading"><span role="columnheader">Category</span><span role="columnheader">Earlier</span><span role="columnheader">Selected</span><span role="columnheader">Change</span></div>{comparison.map(row=><div role="row" key={row.identity}><span role="cell">{row.label}</span><span role="cell">{share(row.before)}</span><span role="cell">{share(row.after)}</span><span role="cell">{row.before===null||row.after===null?"\u2014":((row.after-row.before)/100).toLocaleString(undefined,{maximumFractionDigits:2,signDisplay:"exceptZero"})+" pp"}</span></div>)}</div><p>Missing categories are not treated as zero.</p></section>}
+        <section className="oh-as-card"><h3>Recorded snapshots</h3><p>Select a date to inspect its distribution. Only accepted history is shown.</p><div className="oh-as-snapshot-list">{history.slice().reverse().map(item=><button type="button" className="oh-as-snapshot" aria-pressed={current?.id===item.id} key={item.id} onClick={()=>setChosen(item.id)}><strong>{formatHistoryDate(item.sample.date)}</strong>{item.value?<><span className="oh-as-distribution-bar" aria-hidden="true">{advancedCompositionSummary(metric.stat,item.value).map(row=><span key={row.identity} style={{width:row.share/100+"%",backgroundColor:row.color}} title={row.label+": "+share(row.share)}/>)}</span><span>{advancedCompositionSummary(metric.stat,item.value).slice(0,4).map(row=>row.label+" "+share(row.share)).join(" / ")}{advancedCompositionSummary(metric.stat,item.value).length>4?" / More categories":""}</span></>:<span>Not available</span>}</button>)}</div></section>
+    </div>;
 };
 
 const AdvancedStatsModal = ({
@@ -1523,8 +1501,9 @@ const AdvancedStatsModal = ({
     displayCurrency,
     management,
 }) => {
-    const [metricKeys, setMetricKeys] = useState(["gdp"]);
+    const [requestedKeys, setMetricKeys] = useState(["gdp"]);
     const [range, setRange] = useState("all");
+    const [search,setSearch]=useState("");
     // A phone gets the whole screen and one column, the chart over the choice
     // of statistics. Any touch screen drops the fixed minimum heights, so a
     // phone held sideways keeps the header, and its ✕, on the screen.
@@ -1539,12 +1518,9 @@ const AdvancedStatsModal = ({
         metricGroups.flatMap((group) => group.metrics.map((metric) => [metric.key, metric])),
     ), [metricGroups]);
 
-    useEffect(() => {
-        if (!open) return;
-        const firstKey = metricGroups.flatMap((group) => group.metrics)[0]?.key;
-        if (!firstKey) return;
-        setMetricKeys((current) => current.some((key) => metricsByKey[key]) ? current.filter((key) => metricsByKey[key]) : [firstKey]);
-    }, [open, metricGroups, metricsByKey]);
+    const availableKeys = requestedKeys.filter(key=>Object.hasOwn(metricsByKey,key));
+    const firstKey = availableKeys[0]??metricGroups.flatMap(group=>group.metrics)[0]?.key;
+    const metricKeys = firstKey?[firstKey,...availableKeys.slice(1).filter(key=>metricsByKey[key].unit===metricsByKey[firstKey].unit)].slice(0,4):[];
 
     useEffect(() => {
         if (!open) return undefined;
@@ -1570,11 +1546,11 @@ const AdvancedStatsModal = ({
     const selectedMetrics = metricKeys.map((key) => metricsByKey[key]).filter(Boolean);
     const selectedUnit = selectedMetrics[0]?.unit || "gdp";
     const visibleSamples = historySamplesInRange(samples, range);
-    const first = visibleSamples[0];
-    const last = visibleSamples[visibleSamples.length - 1];
+    const composition=selectedMetrics.find(metric=>metric.composition);
 
     const toggleMetric = (metric) => {
-        setMetricKeys((current) => {
+        setMetricKeys(() => {
+            const current=metricKeys;
             if (current.includes(metric.key)) {
                 if (current.length === 1) return current;
                 return current.filter((key) => key !== metric.key);
@@ -1593,118 +1569,50 @@ const AdvancedStatsModal = ({
             : "No history yet";
 
     return createPortal(
-        <div role="dialog" aria-modal="true" aria-label={`Advanced statistics for ${countryName}`} style={{ alignItems: "center", background: "rgba(6,6,7,0.8)", backdropFilter: "blur(10px)", display: "flex", inset: 0, justifyContent: "center", padding: isMobile ? 0 : "clamp(0.8rem, 2vw, 1.6rem)", position: "fixed", zIndex: 2147483000 }}>
-            <div style={{ background: "rgba(20,20,22,0.995)", border: "1px solid var(--oh-hud-border)", borderRadius: "18px", boxShadow: "var(--oh-hud-shadow)", display: "flex", flexDirection: "column", height: `min(880px, calc(${APP_HEIGHT} - 2.4rem))`, maxWidth: "1380px", minHeight: "580px", overflow: "hidden", width: "min(96vw, 1380px)", ...(isMobile ? phoneSheetStyle : fit ? { minHeight: 0 } : null) }}>
-                <div style={{ alignItems: "center", borderBottom: "1px solid rgba(255,255,255,0.08)", display: "flex", gap: "0.75rem", padding: "0.85rem 1rem" }}>
-                    <div style={{ alignItems: "center", backgroundColor: "rgba(59,130,246,0.12)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: "9px", display: "flex", flexShrink: 0, height: "2.25rem", justifyContent: "center", overflow: "hidden", width: "2.25rem" }}>
-                        {flagUrl ? <img alt="" src={bundledFlagUrl(flagUrl)} style={{ height: "100%", objectFit: "contain", width: "100%" }} /> : <span style={{ color: "#93c5fd", fontSize: "0.72rem", fontWeight: 900 }}>{flagFallback}</span>}
-                    </div>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ alignItems: "baseline", display: "flex", flexWrap: "wrap", gap: "0.35rem 0.65rem" }}>
-                            <span style={{ color: "#f8fafc", fontSize: "1rem", fontWeight: 900 }}>Advanced Statistics</span>
-                            <span style={{ color: "rgba(255,255,255,0.48)", fontSize: "0.76rem", fontWeight: 700 }}>{countryName}</span>
+        <div role="dialog" aria-modal="true" aria-label={"Advanced statistics for "+countryName} className="oh-as-overlay">
+            <div className="oh-as-shell" style={isMobile?phoneSheetStyle:{height:"calc("+APP_HEIGHT+" - 1.6rem)"}}>
+                <header className="oh-as-header">
+                    <div className="oh-as-flag">{flagUrl?<img alt="" src={bundledFlagUrl(flagUrl)}/>:flagFallback}</div>
+                    <div className="oh-as-title"><h1>Advanced Statistics <span> / {countryName}</span></h1><p>{sampleSpan} {"\u00b7"} {visibleSamples.length} {visibleSamples.length===1?"snapshot":"snapshots"}</p></div>
+                    <button type="button" className="oh-tap oh-as-button" onClick={onClose} aria-label="Close advanced statistics">{"\u00d7"}</button>
+                </header>
+                <div className="oh-as-body">
+                    <nav className="oh-as-directory" aria-label="Statistics">
+                        <h3>Statistics</h3>
+                        <input type="search" aria-label="Search statistics" placeholder="Search statistics" value={search} onChange={event=>setSearch(event.target.value)}/>
+                        <p>{metricKeys.length}/4 selected / compatible scales only</p>
+                        {metricGroups.map(group=>{const shown=group.metrics.filter(metric=>!search.trim()||metric.label.toLowerCase().includes(search.trim().toLowerCase()));return shown.length>0&&<section key={group.key}><h4>{group.label}</h4>{shown.map(metric=><button key={metric.key} type="button" className="oh-as-metric oh-tap-row" aria-pressed={metricKeys.includes(metric.key)} onClick={()=>toggleMetric(metric)}><span className="oh-as-dot" style={{background:metric.color}}/><span>{metric.label}<small>{metric.composition?"Distribution":metric.origin}</small></span><span aria-hidden="true">{metricKeys.includes(metric.key)?"\u2713":""}</span></button>)}</section>;})}
+                    </nav>
+                    <main className="oh-as-analysis">
+                        <div className="oh-as-section-head"><div><h2>{selectedMetrics.map(metric=>metric.label).join(" \u00b7 ")||"Statistics"}</h2><p>{composition?"Composition history":selectedMetrics[0]?.unitLabel||advancedUnitLabel(selectedUnit)}</p></div>
+                            <div className="oh-as-actions" aria-label="Time range">{[["all","All"],["1y","1 year"],["5y","5 years"],["10y","10 years"]].map(([key,label])=><button key={key} type="button" className="oh-as-button oh-tap-row" aria-pressed={range===key} onClick={()=>setRange(key)}>{label}</button>)}</div>
                         </div>
-                        <div style={{ color: "rgba(255,255,255,0.32)", fontSize: "0.64rem", marginTop: "0.15rem" }}>{sampleSpan} · {visibleSamples.length} snapshot{visibleSamples.length === 1 ? "" : "s"}</div>
-                    </div>
-                    <button type="button" className="oh-tap" onClick={onClose} aria-label="Close advanced statistics" style={{ alignItems: "center", background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.09)", borderRadius: "8px", color: "rgba(255,255,255,0.62)", cursor: "pointer", display: "flex", fontSize: "1rem", height: "2.25rem", justifyContent: "center", width: "2.25rem" }}>×</button>
-                </div>
-
-                {/* On a phone one column that scrolls as a whole: the chart, its
-                    figures, then the time range and the statistics to plot. */}
-                <div style={{ display: "grid", flex: 1, gridTemplateColumns: "minmax(0, 1fr) minmax(285px, 330px)", minHeight: 0, ...(isMobile ? { display: "block", overflowY: "auto" } : null) }}>
-                    <div style={{ display: "flex", flexDirection: "column", minHeight: 0, padding: "1rem 1rem 0.9rem" }}>
-                        <div style={{ alignItems: "flex-start", display: "flex", flexWrap: "wrap", gap: "0.55rem", justifyContent: "space-between", marginBottom: "0.35rem" }}>
-                            <div>
-                                <div style={{ color: "rgba(255,255,255,0.9)", fontSize: "0.82rem", fontWeight: 850 }}>{selectedMetrics.map((metric) => metric.label).join(" · ")}</div>
-                                <div style={{ color: "rgba(255,255,255,0.34)", fontSize: "0.64rem", marginTop: "0.15rem" }}>{selectedMetrics[0]?.unitLabel || advancedUnitLabel(selectedUnit)}</div>
-                            </div>
-                            <div style={{ display: "flex", flexWrap: "wrap", gap: "0.55rem" }}>
-                                {selectedMetrics.map((metric) => <span key={metric.key} style={{ alignItems: "center", color: "rgba(255,255,255,0.58)", display: "inline-flex", fontSize: "0.63rem", gap: "0.3rem" }}><span style={{ backgroundColor: metric.color, borderRadius: "999px", height: "7px", width: "7px" }} />{metric.label}</span>)}
-                            </div>
-                        </div>
-
-                        <div style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: "12px", display: "flex", flex: 1, minHeight: isMobile ? "10rem" : fit ? 0 : "390px", overflow: "hidden", padding: "0.35rem" }}>
-                            {!selectedMetrics.length ? (
-                                <div style={{ margin: "auto", fontSize: "0.8rem", opacity: 0.6 }}>No chartable statistics in this layout.</div>
-                            ) : status === "loading" ? (
-                                <div style={{ alignItems: "center", color: "rgba(255,255,255,0.42)", display: "flex", flex: 1, fontSize: "0.82rem", justifyContent: "center" }}>Loading campaign history…</div>
-                            ) : status === "error" ? (
-                                <div style={{ alignItems: "center", color: "#fca5a5", display: "flex", flex: 1, fontSize: "0.8rem", justifyContent: "center", padding: "2rem", textAlign: "center" }}>{error || "Historical Stats could not be loaded."}</div>
-                            ) : (
-                                <AdvancedLineChart samples={visibleSamples} metricKeys={metricKeys} metricsByKey={metricsByKey} compact={isMobile} fill={fit && !isMobile} />
-                            )}
-                        </div>
-
-                        {first && last && selectedMetrics.length > 0 && (
-                            <div style={{ display: "grid", gap: "0.55rem", gridTemplateColumns: `repeat(${Math.min(isMobile ? 2 : 4, selectedMetrics.length)}, minmax(0, 1fr))`, marginTop: "0.7rem" }}>
-                                {selectedMetrics.map((metric) => {
-                                    const { end, delta } = historyMetricChange(visibleSamples, metric.key, metric.stat);
-                                    const deltaText = delta == null
-                                        ? "—"
-                                        : String(metric.unit || "").startsWith("custom:")
-                                            ? `${delta > 0 ? "+" : ""}${metric.format(delta)}`
-                                            : metric.unit === "gdp"
-                                                ? formatDollarTotal(delta)
-                                                : metric.unit === "gdpPerCapita"
-                                                    ? formatDollarPerCapita(delta)
-                                                    : metric.unit === "population"
-                                                        ? formatCompactNumber(delta)
-                                                        : `${delta > 0 ? "+" : ""}${Math.round(delta * 10) / 10}${metric.unit === "index" ? "" : " pp"}`;
-                                    return (
-                                        <div key={metric.key} style={{ backgroundColor: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: "9px", minWidth: 0, padding: "0.55rem 0.65rem" }}>
-                                            <div style={{ color: "rgba(255,255,255,0.36)", fontSize: "0.55rem", fontWeight: 800, letterSpacing: "0.05em", overflow: "hidden", textOverflow: "ellipsis", textTransform: "uppercase", whiteSpace: "nowrap" }}>{metric.label}</div>
-                                            <div data-no-translate style={{ color: metric.color, fontSize: "0.92rem", fontWeight: 900, marginTop: "0.16rem" }}>{end === null ? "—" : metric.format(end)}</div>
-                                            <div style={{ color: delta == null ? "rgba(255,255,255,0.3)" : delta > 0 ? "#86efac" : delta < 0 ? "#fca5a5" : "rgba(255,255,255,0.42)", fontSize: "0.58rem", marginTop: "0.08rem" }}>{deltaText} over range</div>
-                                        </div>
-                                    );
-                                })}
-                            </div>
-                        )}
-                    </div>
-
-                    <aside style={{ backgroundColor: "rgba(9,9,10,0.24)", borderLeft: "1px solid rgba(255,255,255,0.07)", minHeight: 0, overflowY: "auto", padding: "0.9rem 0.85rem 1rem", ...(isMobile ? { borderLeft: "none", borderTop: "1px solid rgba(255,255,255,0.07)", overflowY: "visible" } : null) }}>
+                        {status==="loading"?<div className="oh-as-empty">Loading campaign history...</div>:status==="error"?<div role="alert" className="oh-as-empty">{error||"Historical Stats could not be loaded."}</div>:!selectedMetrics.length?<div className="oh-as-empty">No chartable statistics in this layout.</div>:composition?
+                            <AdvancedCompositionPanel key={composition.key+":"+range} metric={composition} samples={visibleSamples} rows={statSheetDefinition.sections.flatMap(section=>section.stats)} displayCurrency={displayCurrency}/>:
+                            <>
+                            <div className="oh-as-readings">{selectedMetrics.map(metric=>{
+                                const {end,delta}=historyMetricChange(visibleSamples, metric.key, metric.stat);
+                                const rate=metric.stat?.kind==="percentage"||["economicPercent","sector"].includes(metric.unit);
+                                const change=delta===null?null:rate?delta.toLocaleString(undefined,{maximumFractionDigits:4,signDisplay:"exceptZero"})+" pp":metric.format(Math.abs(delta));
+                                const deltaText=delta===null?"No earlier reading":(rate?"":delta>0?"+":delta<0?"-":"")+change+" over range";
+                                const latest=visibleSamples.findLast(sample=>Number.isFinite(historyMetricValue(sample, metric.key, metric.stat)));
+                                return <section key={metric.key} className="oh-as-card oh-as-reading"><span className="oh-as-reading-label"><span className="oh-as-dot" style={{background:metric.color}}/>{metric.label}</span><strong data-no-translate>{end===null?"\u2014":metric.format(end)}</strong><small>{deltaText}</small><small>{metric.origin}{latest?" / "+formatHistoryDate(latest.date):""}</small></section>;
+                            })}</div>
+                            <section className="oh-as-card oh-as-graph"><header className="oh-as-section-head"><div><h3>Historical trend</h3><p>Recorded observations / missing readings leave gaps</p></div></header>
+                                <AdvancedLineChart samples={visibleSamples} metricKeys={metricKeys} metricsByKey={metricsByKey} compact={isMobile} fill={fit&&!isMobile}/>
+                            </section>
+                            <section className="oh-as-card"><h3>Observations</h3><div className="oh-as-table-scroll"><table><thead><tr><th>Date</th>{selectedMetrics.map(metric=><th key={metric.key}>{metric.label}</th>)}</tr></thead><tbody>{visibleSamples.slice().reverse().map((sample,index)=><tr key={sample.date+":"+sample.round+":"+index}><th>{formatHistoryDate(sample.date)}</th>{selectedMetrics.map(metric=>{const value=historyMetricValue(sample,metric.key,metric.stat);return <td key={metric.key} data-no-translate>{Number.isFinite(value)?metric.format(value):"\u2014"}</td>;})}</tr>)}</tbody></table></div></section>
+                            </>}
+                    </main>
+                    <aside className="oh-as-inspector" aria-label="Statistics management">
+                        <h3>Management</h3>
                         <StatsRefreshCadence />
                         {management}
-                        <div style={{ color: "rgba(255,255,255,0.42)", fontSize: "0.58rem", fontWeight: 900, letterSpacing: "0.08em", textTransform: "uppercase" }}>Time range</div>
-                        <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem", marginTop: "0.5rem" }}>
-                            {[['all', 'All'], ['1y', '1 year'], ['5y', '5 years'], ['10y', '10 years']].map(([key, label]) => <button key={key} type="button" className="oh-tap-row" onClick={() => setRange(key)} style={advancedRangeStyle(range === key)}>{label}</button>)}
-                        </div>
-
-                        <div style={{ alignItems: "center", display: "flex", justifyContent: "space-between", marginTop: "1rem" }}>
-                            <span style={{ color: "rgba(255,255,255,0.42)", fontSize: "0.58rem", fontWeight: 900, letterSpacing: "0.08em", textTransform: "uppercase" }}>Statistics</span>
-                            <span style={{ color: "rgba(147,197,253,0.8)", fontSize: "0.58rem", fontWeight: 800 }}>Selected {metricKeys.length}/4</span>
-                        </div>
-                        <div style={{ color: "rgba(255,255,255,0.28)", fontSize: "0.58rem", lineHeight: 1.4, marginTop: "0.3rem" }}>Compatible metrics can share a chart. Choosing a different scale switches the graph automatically.</div>
-
-                        {metricGroups.map((group) => (
-                            <div key={group.key} style={{ borderTop: "1px solid rgba(255,255,255,0.07)", marginTop: "0.75rem", paddingTop: "0.65rem" }}>
-                                <div style={{ color: "rgba(255,255,255,0.62)", fontSize: "0.68rem", fontWeight: 850, marginBottom: "0.35rem" }}>{group.icon} {group.label}</div>
-                                <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
-                                    {group.metrics.map((metric) => {
-                                        const checked = metricKeys.includes(metric.key);
-                                        const compatible = !selectedMetrics.length || selectedUnit === metric.unit || checked;
-                                        return (
-                                            <button key={metric.key} type="button" className="oh-tap-row" onClick={() => toggleMetric(metric)} style={{ alignItems: "center", backgroundColor: checked ? `${metric.color}16` : "transparent", border: `1px solid ${checked ? `${metric.color}50` : "transparent"}`, borderRadius: "7px", color: checked ? "rgba(255,255,255,0.9)" : compatible ? "rgba(255,255,255,0.55)" : "rgba(255,255,255,0.32)", cursor: "pointer", display: "flex", fontSize: "0.66rem", fontWeight: checked ? 800 : 650, gap: "0.45rem", padding: "0.38rem 0.45rem", textAlign: "left", width: "100%" }}>
-                                                <span aria-hidden="true" style={{ alignItems: "center", backgroundColor: checked ? metric.color : "rgba(255,255,255,0.08)", border: `1px solid ${checked ? metric.color : "rgba(255,255,255,0.13)"}`, borderRadius: "4px", color: "#121214", display: "inline-flex", flexShrink: 0, fontSize: "0.55rem", fontWeight: 1000, height: "14px", justifyContent: "center", width: "14px" }}>{checked ? "✓" : ""}</span>
-                                                <span style={{ flex: 1, minWidth: 0 }}>{metric.label}</span>
-                                            </button>
-                                        );
-                                    })}
-                                </div>
-                            </div>
-                        ))}
-
-                        <div style={{ backgroundColor: "rgba(59,130,246,0.07)", border: "1px solid rgba(96,165,250,0.14)", borderRadius: "9px", marginTop: "0.85rem", padding: "0.6rem 0.65rem" }}>
-                            <div style={{ color: "#bfdbfe", fontSize: "0.63rem", fontWeight: 850 }}>Campaign history</div>
-                            <div style={{ color: "rgba(255,255,255,0.38)", fontSize: "0.58rem", lineHeight: 1.45, marginTop: "0.2rem" }}>
-                                {persistentCount} permanent sample{persistentCount === 1 ? "" : "s"}{recoveredCount > 0 ? ` · ${recoveredCount} recovered from rollback snapshots` : ""}. A completed turn that changes these figures is recorded automatically.
-                            </div>
-                        </div>
+                        <section className="oh-as-card"><h3>Campaign history</h3><p>{persistentCount} permanent {persistentCount===1?"sample":"samples"}{recoveredCount>0?" \u00b7 "+recoveredCount+" recovered from rollback snapshots":""}. Completed turns that change these figures are recorded automatically.</p></section>
                     </aside>
                 </div>
             </div>
-        </div>,
-        document.body,
+        </div>,document.body,
     );
 };
 
@@ -3219,4 +3127,5 @@ const StatsPane = memo(function StatsPane({ active, mapRef, requestedTarget, onC
     );
 });
 
+export { AdvancedStatsModal };
 export default StatsPane;

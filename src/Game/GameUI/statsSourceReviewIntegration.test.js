@@ -79,7 +79,7 @@ test("P1B/P1C: campaign identity is captured with the preview and re-validated b
 
 test("G5M: Advanced custom metric descriptors retain the native binding supplied to all history readers", () => {
   const customBranch = stats.slice(stats.indexOf("const advancedMetricGroupsFor ="), stats.indexOf("const AdvancedLineChart ="));
-  assert.match(customBranch, /metrics: section\.stats\.filter\(stat => !\["treasuryCash", "intelligenceService", "militaryPower", "militaryReadiness"\]\.includes\(stat\.nativeMetric\) && stat\.kind!=="composition"\)\.map\(\(stat\) => \(\{\s*key: stat\.key,\s*stat,/);
+  assert.match(customBranch, /metrics: section\.stats\.filter\(stat => !\["treasuryCash", "intelligenceService", "militaryPower", "militaryReadiness"\]\.includes\(stat\.nativeMetric\)\)\.map\(\(stat\) => \(\{\s*key: stat\.key,\s*stat,/);
 });
 
 test("source conflicts offer direct navigation in both authored and legacy layouts, not automatic approval",()=>{

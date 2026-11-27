@@ -43,7 +43,7 @@ test("full-screen workspace uses theme chrome and responsive layout", () => {
   assert.match(css, /\.oh-ad-shell \{ position:fixed; inset:0;/);
   assert.match(css, /background:var\(--oh-grey-bg\); color:var\(--oh-grey-text\)/);
   assert.match(css, /@media\(max-width:650px\)/);
-  assert.match(designer, /aria-modal="true"/);
+  assert.match(designer, /aria-modal=\{settingsOpen\?undefined:true\}/);
   assert.match(designer, /shortcut === "escape".*returnToEditor\(\)/);
   assert.match(drawer,/designerBaselineInputRef.current/);
   assert.match(drawer,/return closeEditor\(\)/);
@@ -185,4 +185,14 @@ test("parity controls share the native scenario persistence paths",()=>{
  assert.match(drawer,/formDiffers\(editorStats, editorStatsSavedRef.current\)/);
  assert.match(drawer,/openScenarioEditor\(id,\{initialTab:"sharing"\}\)/);
  assert.doesNotMatch(drawer,/<ScenarioUnitTypes|<ScenarioWarSettings|<ScenarioFrontsPanel/);
+});
+
+test("application settings shares the library launcher without exiting or resetting the designer",()=>{
+ const main=read("./main.jsx"),settings=read("./settings.jsx");
+ assert.match(main,/<LibraryTopBar settingsOpen=\{isSettingsOpen\} onOpenSettings=/);
+ assert.match(drawer,/onOpenSettings=\{onOpenSettings\} settingsOpen=\{settingsOpen\}/);
+ assert.match(designer,/className="oh-ad-back oh-ad-settings"[^>]*onClick=\{onOpenSettings\}/);
+ assert.match(designer,/inert=\{settingsOpen\|\|undefined\}/);
+ assert.match(designer,/if\(settingsOpen\|\|e.defaultPrevented/);
+ assert.match(settings,/useBackToClose\(Boolean\(activeSettingsSection\)&&scope!=="app", backToMenu\)/);
 });

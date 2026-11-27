@@ -118,8 +118,13 @@ const ScriptedWorldWorkspace=({form,details,onChange,styles,busy,onPickerChange}
  </fieldset>;
 };
 
-export default function AdvancedScenarioDesigner({ initialOverviewTab="general",form, change, coverUrl, statsValue, onStatsChange, statsFailed, busy, dirty, saveBlocked, error, onSave, onReturn, Icon,
+export default function AdvancedScenarioDesigner({ initialOverviewTab="general",form, change, coverUrl, statsValue, onStatsChange, statsFailed, busy, dirty, saveBlocked, error, onSave, onReturn, onOpenSettings, settingsOpen=false, Icon,
   details, onDetailsChange, savedForm, countryOptions, formColumns, fieldStyles, coverAccept, onCoverSelect, onCoverReset, onAssetSelect, onAssetReset, onExportBundle, communityCard, onSuggestChanges, onDelete, onOpenMapEditor, operationRef, baselineInputRef }) {
+  const settingsLauncher=useRef(null),restoreSettingsFocus=useRef(false);
+  useEffect(()=>{
+    if(settingsOpen){restoreSettingsFocus.current=true;return;}
+    if(restoreSettingsFocus.current){restoreSettingsFocus.current=false;settingsLauncher.current?.focus({preventScroll:true});}
+  },[settingsOpen]);
   const [pageKey, setPageKey] = useState("scenario");
   const [statsInitialMode,setStatsInitialMode]=useState("layout");
   const [contextFocus,setContextFocus]=useState(false);
@@ -244,9 +249,9 @@ export default function AdvancedScenarioDesigner({ initialOverviewTab="general",
   const militarySaveDisabled=operationBusy||saveBlocked||Boolean(statsSaveIssue)||!dirty;
   const statsCount = statsFailed ? null : (statsValue?.sections ?? []).reduce((n, section) => n + (section.stats?.length ?? 0), 0);
   const contextFocused=(page.key==="world"&&worldTab==="context"||page.key==="prompts")&&contextFocus;
-  return <div className="oh-ad-shell" data-context-focus={contextFocused||undefined} role="dialog" aria-modal="true" aria-label={uiString("Scenario Designer")} onBlurCapture={()=>{typing.current=null;}} onKeyDown={e => {
+  return <div className="oh-ad-shell" data-context-focus={contextFocused||undefined} role="dialog" inert={settingsOpen||undefined} aria-modal={settingsOpen?undefined:true} aria-label={uiString("Scenario Designer")} onBlurCapture={()=>{typing.current=null;}} onKeyDown={e => {
     // Portal managers own their own keyboard events, including Escape.
-    if(e.defaultPrevented||!e.currentTarget.contains(e.target))return;
+    if(settingsOpen||e.defaultPrevented||!e.currentTarget.contains(e.target))return;
     if(e.key==="Escape"&&preferences){e.stopPropagation();setPreferences(false);return;}
     if(e.key==="Escape"&&contextFocused&&!e.nativeEvent.isComposing){e.preventDefault();e.stopPropagation();setContextFocus(false);return;}
     const shortcut=designerShortcut(e,redoMode);
@@ -258,7 +263,7 @@ export default function AdvancedScenarioDesigner({ initialOverviewTab="general",
     <header className="oh-ad-top">
       <button ref={focus} className="oh-ad-back" type="button" disabled={navigationDisabled} onClick={returnToEditor}><span aria-hidden="true">&#8592;</span> Scenarios</button>
       <div className="oh-ad-brand"><span>{uiString("Scenario Designer")}{(page.key==="stats"||page.key==="politics"||page.key==="military")&&<><span className="oh-ad-brand-separator" aria-hidden="true"> / </span><span className="oh-ad-brand-workspace">{uiString(page.key==="politics"?"Politics":page.key==="military"?"Military":"National statistics")}</span></>}</span><small>{form.name}</small></div>
-      <div className="oh-ad-top-actions"><span className="oh-ad-status" data-politics-dirty={politicsDomain.dirty||undefined} data-validation={Boolean(statsSaveIssue)||undefined} role={statsSaveIssue?"alert":undefined} tabIndex={statsSaveIssue?0:undefined} title={statsSaveIssue?uiString(statsSaveIssue):undefined}>{statsSaveIssue?uiString(statsSaveIssue):languageRunning ? uiString("Generating translations") : historyDomain.busy ? uiString("Working on starting history") : historyDomain.dirty ? uiString("Unsaved starting history") : politicsDomain.busy ? uiString("Saving...") : politicsDomain.dirty ? uiString("Unsaved changes") : (dirty||hasBaselineScratch) ? uiString("Unsaved changes") : uiString("No unsaved changes")}</span><button ref={saveButton} type="button" className="oh-ad-primary" disabled={operationBusy || saveBlocked || Boolean(statsSaveIssue) || !dirty} onClick={onSave}>{busy ? uiString("Saving...") : uiString("Save")}</button></div>
+      <div className="oh-ad-top-actions"><span className="oh-ad-status" data-politics-dirty={politicsDomain.dirty||undefined} data-validation={Boolean(statsSaveIssue)||undefined} role={statsSaveIssue?"alert":undefined} tabIndex={statsSaveIssue?0:undefined} title={statsSaveIssue?uiString(statsSaveIssue):undefined}>{statsSaveIssue?uiString(statsSaveIssue):languageRunning ? uiString("Generating translations") : historyDomain.busy ? uiString("Working on starting history") : historyDomain.dirty ? uiString("Unsaved starting history") : politicsDomain.busy ? uiString("Saving...") : politicsDomain.dirty ? uiString("Unsaved changes") : (dirty||hasBaselineScratch) ? uiString("Unsaved changes") : uiString("No unsaved changes")}</span>{typeof onOpenSettings==="function"&&<button ref={settingsLauncher} type="button" className="oh-ad-back oh-ad-settings" aria-label={uiString("Settings")} onClick={onOpenSettings}><span aria-hidden="true">&#9881;</span> {uiString("Settings")}</button>}<button ref={saveButton} type="button" className="oh-ad-primary" disabled={operationBusy || saveBlocked || Boolean(statsSaveIssue) || !dirty} onClick={onSave}>{busy ? uiString("Saving...") : uiString("Save")}</button></div>
     </header>
     <div className="oh-ad-body">
       <nav aria-label={uiString("Designer workspaces")} className="oh-ad-nav">

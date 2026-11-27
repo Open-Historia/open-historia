@@ -153,8 +153,8 @@ export const historySamplesInRange = (samples, range = "all") => {
 
 // A missing observation is not zero, in cards, chart paths, or trend summaries.
 export const historyMetricValue = (sample, key, stat = null) =>
-  stat?.nativeMetric
-    ? resolveNationalStatHistoryReading(stat, sample).value
+  stat
+    ? (stat.kind==="composition"?null:resolveNationalStatHistoryReading(stat, sample).value)
     : readCustomStatNumber(sample?.[key] ?? sample?.indices?.[key] ?? sample?.customStats?.[key]);
 
 export const historyMetricPath = (samples, key, xFor, yFor, stat = null) => {

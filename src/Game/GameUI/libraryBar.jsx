@@ -2002,6 +2002,8 @@ const EditorDrawer = ({
   statsValue,
   onStatsChange,
   designerSession,
+  onOpenSettings,
+  settingsOpen,
   designerOperationRef,
   designerBaselineInputRef,
   editorStatsFailed,
@@ -2031,7 +2033,7 @@ const EditorDrawer = ({
     form={formState} change={onChange} coverUrl={coverUrl} statsValue={statsValue}
     onStatsChange={onStatsChange} statsFailed={editorStatsFailed} busy={isBusy}
     dirty={draftDirty} saveBlocked={promptsTooLong} error={editorError}
-    onSave={onSave} onReturn={onClose} Icon={EditorSectionIcon}
+    onSave={onSave} onReturn={onClose} onOpenSettings={onOpenSettings} settingsOpen={settingsOpen} Icon={EditorSectionIcon}
     details={details} onDetailsChange={onDetailsChange} savedForm={buildScenarioEditorState(details)} countryOptions={countryOptions} formColumns={formColumns}
     fieldStyles={{ editorCardStyle, editorCardTitleStyle, fieldLabelStyle, inputStyle, actionButtonStyle: themeButtonStyle }}
     coverAccept={IMAGE_UPLOAD_ACCEPT} onCoverSelect={event => onFileSelect("cover", event)}
@@ -2445,7 +2447,7 @@ const EditorDrawer = ({
   );
 };
 
-const LibraryTopBar = ({ onOpenSettings }) => {
+const LibraryTopBar = ({ onOpenSettings, settingsOpen }) => {
   const {
     activeGame,
     activeGameId,
@@ -5608,6 +5610,8 @@ const LibraryTopBar = ({ onOpenSettings }) => {
         statsValue={editorStats}
         onStatsChange={setEditorStats}
         designerSession={designerSession}
+        onOpenSettings={onOpenSettings}
+        settingsOpen={settingsOpen}
         designerOperationRef={designerOperationRef}
         designerBaselineInputRef={designerBaselineInputRef}
         editorStatsFailed={editorStatsFailed}
