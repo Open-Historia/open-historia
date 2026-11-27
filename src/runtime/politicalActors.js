@@ -324,7 +324,7 @@ const normalizeMetricRecord = (value, { depth = 0, maxDepth = 3, maxKeys = POLIT
     return out;
 };
 
-const normalizeOfficeholder = (value) => {
+export const normalizeOfficeholder = (value) => {
     if (typeof value === "string") return clean(value);
     if (!value || typeof value !== "object" || Array.isArray(value)) return "";
     const name = clean(value.name || value.id);
@@ -788,7 +788,17 @@ export const leaderAfterOfficeChange = (leader, before, after) => {
     for (const office of ["headOfGovernment", "headOfState"]) {
         const was = normalizeOfficeholder(before?.[office]);
         const now = normalizeOfficeholder(after?.[office]);
-        if (!was || !now || sameOfficeholder(was, now) || !sameOfficeholder(leader, was)) continue;
+        if (!was || !sameOfficeholder(leader, was)) continue;
+        if (!now) {
+            // Only a deliberate null office write clears the old leader. An
+            // absent field in a legacy reading is not evidence of vacancy.
+            if (after?.[office] !== null) continue;
+            const otherOffice = office === "headOfState" ? "headOfGovernment" : "headOfState";
+            const remaining = normalizeOfficeholder(after?.[otherOffice]);
+            if (remaining && sameOfficeholder(leader, remaining)) return asLeaderOf(remaining, otherOffice, titleOf(remaining));
+            return undefined;
+        }
+        if (sameOfficeholder(was, now)) continue;
         return asLeaderOf(now, office, titleOf(leader));
     }
     return leader;

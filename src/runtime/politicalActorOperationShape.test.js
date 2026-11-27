@@ -306,3 +306,11 @@ test("set-government that names only one side of the government keeps the other 
   assert.deepEqual(government.rulingPartyIds, ["red", "blue"]);
   assert.deepEqual(government.coalitionPartyIds, []);
 });
+
+test("office writes reject blank holders rather than silently clearing an office", () => {
+  for (const leader of ["", {}, { name: " " }, []]) {
+    assert.match(validatePoliticalActorOperationShape({ op: "replace-leader", polityKey: "Latvia", office: "headOfState", leader }), /non-empty leader/);
+    assert.match(validatePoliticalActorOperationShape({ op: "set-government", polityKey: "Latvia", patch: { headOfState: leader } }), /explicit null vacancy/);
+  }
+  assert.equal(validatePoliticalActorOperationShape({ op: "set-government", polityKey: "Latvia", patch: { headOfState: null } }), "");
+});

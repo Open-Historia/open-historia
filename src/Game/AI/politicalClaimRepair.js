@@ -82,6 +82,9 @@ const EFFECT_ALLOWED_OPS = Object.freeze({
   government: Object.freeze(["set-government", "form-coalition", "leave-coalition", "replace-leader"]),
   coalition: Object.freeze(["form-coalition", "leave-coalition", "set-government"]),
   leadership: Object.freeze(["replace-leader", "set-government", "set-party-leader"]),
+  "head-of-state": Object.freeze(["replace-leader", "set-government"]),
+  "head-of-government": Object.freeze(["replace-leader", "set-government"]),
+  "party-leadership": Object.freeze(["set-party-leader"]),
   system: Object.freeze(["set-political-system", "set-government"]),
   parties: PARTY_OPS,
 });
@@ -262,7 +265,7 @@ export const buildPoliticalClaimRepairRequest = ({ candidate, world, claimContex
     "",
     "CREATIVE AUTHORITY: you ARE allowed to complete a plausible political outcome when the fixed event establishes that a transition happened but omits the exact coalition, cabinet composition, or successor. Use the supplied CURRENT Political World - party support/influence, leaders, blocs, pressures, system and government - to make that political choice. A democracy may form a plausible coalition from its real canonical parties. A succession may introduce a newly chosen/named officeholder when the event establishes that someone takes office. This is still AI simulation; native code will validate what you decide.",
     "",
-    "CANONICAL BOUNDARY: existing parties and power blocs MUST be reused by their exact stable ids from the supplied registry. Do not mint replacement parties merely to form a government. Create/update party or bloc state only when the event's declared effects actually include an election/party-landscape change. A newly chosen officeholder does not need to pre-exist as a separate entity: replace-leader may establish that person by name. Do not invent a structural change unrelated to the declared effects.",
+    "CANONICAL BOUNDARY: existing parties and power blocs MUST be reused by their exact stable ids from the supplied registry. Do not mint replacement parties merely to form a government. Create/update party or bloc state only when the event's declared effects actually include an election/party-landscape change. A newly chosen officeholder does not need to pre-exist as a separate entity: replace-leader may establish that person by name. A legislative election requires a quantified result and seats when the legislature is known, not a new cabinet unless the event separately establishes one. Match the exact office in office-specific claims. Do not invent a structural change unrelated to the declared effects.",
     "",
     "TRANSACTION RULE: preserve every already-present valid politicalActorOp. Return ONLY missing/supporting operations for the numbered event. Do not return map, war, diplomacy, institution, Stats, project, unit, chat, storyline, or prose edits. If the supplied evidence cannot support a coherent completion, return no operations for that event; the engine will hold the turn rather than invent canon in native code.",
     "",

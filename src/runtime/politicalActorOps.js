@@ -6,6 +6,7 @@ import {
   getPoliticalProfileKey,
   leaderAfterOfficeChange,
   normalizePoliticalActorRecord,
+  normalizeOfficeholder,
   normalizePoliticalBehavioralDisposition,
   normalizePoliticalActors,
   normalizePoliticalParty,
@@ -261,7 +262,7 @@ export const validatePoliticalActorOperationShape = (operation, { allowNativeDer
   } else if (op === POLITICAL_ACTOR_OPS.SET_PARTY_LEADER) {
     if (!clean(operation.partyId || operation.party)) return "set-party-leader requires partyId/party.";
     const leader = operation.leader;
-    if (!(typeof leader === "string" || objectPatch(leader))) return "set-party-leader requires a leader name/object.";
+    if (!normalizeOfficeholder(leader)) return "set-party-leader requires a non-empty leader name/object.";
   } else if (op === POLITICAL_ACTOR_OPS.CREATE_POWER_BLOC) {
     if (!normalizePoliticalPowerBloc(operation.bloc || operation.powerBloc)) return "create-power-bloc requires a power bloc with a name or id.";
   } else if (op === POLITICAL_ACTOR_OPS.UPDATE_POWER_BLOC) {
@@ -286,6 +287,11 @@ export const validatePoliticalActorOperationShape = (operation, { allowNativeDer
   } else if (op === POLITICAL_ACTOR_OPS.SET_GOVERNMENT) {
     const patch = objectPatch(operation.patch);
     if (!patch || !Object.keys(patch).length) return "set-government requires a non-empty patch object.";
+    for (const office of ["headOfState", "headOfGovernment"]) {
+      if (hasOwn(patch, office) && patch[office] !== null && !normalizeOfficeholder(patch[office])) {
+        return "set-government " + office + " requires a non-empty officeholder or explicit null vacancy.";
+      }
+    }
   } else if (op === POLITICAL_ACTOR_OPS.FORM_COALITION) {
     const ruling = asArray(operation.rulingPartyIds || operation.rulingParties);
     const coalition = asArray(operation.coalitionPartyIds || operation.coalitionParties);
@@ -298,7 +304,7 @@ export const validatePoliticalActorOperationShape = (operation, { allowNativeDer
     const office = clean(operation.office);
     if (office !== "headOfState" && office !== "headOfGovernment") return "replace-leader office must be headOfState or headOfGovernment.";
     const leader = operation.leader;
-    if (!(typeof leader === "string" || objectPatch(leader))) return "replace-leader requires a leader name/object.";
+    if (!normalizeOfficeholder(leader)) return "replace-leader requires a non-empty leader name/object.";
   } else if (op === POLITICAL_ACTOR_OPS.SET_STRATEGY) {
     const patch = objectPatch(operation.patch);
     const allowed = ["goals", "fears", "ambitions", "domesticPressures"];

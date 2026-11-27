@@ -6642,6 +6642,12 @@ export const applyEventImpactsToWorld = ({
         if (nextWorld.countryStats && Object.prototype.hasOwnProperty.call(nextWorld.countryStats, actorKey)) {
           const legacyProjection = buildPoliticalActorLegacyStatsProjection(nextWorld, actorKey);
           if (Object.keys(legacyProjection).length) applyCountryStatPatchToWorld(nextWorld, actorKey, legacyProjection);
+          // A deliberately vacated final office must not leave the former
+          // leader in the legacy compatibility sheet (or its fallback readers).
+          if (decoded.operation.op === "set-government" && !legacyProjection.leader
+            && (decoded.operation.patch?.headOfState === null || decoded.operation.patch?.headOfGovernment === null)) {
+            delete nextWorld.countryStats[actorKey].leader;
+          }
         }
       }
     }

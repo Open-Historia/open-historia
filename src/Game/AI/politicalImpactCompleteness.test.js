@@ -95,7 +95,7 @@ test("matching political operation satisfies structural completeness", () => {
   )] }), "");
 });
 
-test("an election claim needs both the landscape and the governing outcome", () => {
+test("a government operation alone does not establish a legislative result", () => {
   const issue = issueOf(event("Baltic Union Election Results Return a Liberal Majority", "", [op("set-government")]), { claims: "1~The Baltic Union~election" });
   assert.equal(issue?.kind, "election-result");
   assert.match(issue?.message || "", /political landscape/i);
@@ -120,11 +120,11 @@ test("foundational election result hydrates sparse emergent Political Actor inst
     }),
   };
   const ops = [
-    op("set-political-system"),
-    op("create-party"),
-    op("create-party"),
-    op("set-party-support"),
-    op("form-coalition"),
+    op("set-political-system", { patch: { type: "parliamentary_republic" } }),
+    op("create-party", { party: { id: "liberals", name: "Liberals" } }),
+    op("create-party", { party: { id: "agrarians", name: "Agrarians" } }),
+    op("set-party-support", { partyId: "liberals", percent: 42 }),
+    op("form-coalition", { rulingPartyIds: ["liberals"] }),
   ];
   const issue = issueOf(event("Baltic Union Election Results Return a Liberal-Agrarian Majority", "", ops), { world, claims: "1~The Baltic Union~election" });
   assert.equal(issue?.kind, "emergent-political-hydration");
@@ -137,14 +137,14 @@ test("foundational election result accepts a full sparse-actor maturation bundle
     politicalActors: normalizePoliticalActors({ byPolity: { "The Baltic Union": { polityKey: "The Baltic Union" } } }),
   };
   const ops = [
-    op("set-political-system"),
-    op("set-government"),
-    op("create-party"),
-    op("create-party"),
-    op("set-party-support"),
-    op("set-party-support"),
-    op("form-coalition"),
-    op("replace-leader"),
+    op("set-political-system", { patch: { type: "parliamentary_republic" } }),
+    op("set-government", { patch: { form: "Parliamentary Republic", rulingPartyIds: [] } }),
+    op("create-party", { party: { id: "liberals", name: "Liberals" } }),
+    op("create-party", { party: { id: "agrarians", name: "Agrarians" } }),
+    op("set-party-support", { partyId: "liberals", percent: 42 }),
+    op("set-party-support", { partyId: "agrarians", percent: 35 }),
+    op("form-coalition", { rulingPartyIds: ["liberals"], coalitionPartyIds: ["agrarians"] }),
+    op("replace-leader", { office: "headOfGovernment", leader: { name: "First PM" } }),
     op("set-strategy", { patch: { goals: ["Secure independence"], fears: ["Russian reconquest"], ambitions: ["Consolidate Baltic statehood"], domesticPressures: ["Regional integration"] } }),
     op("set-traits", { traits: { pragmatism: 78, consensusDriven: 72 } }),
   ];
@@ -621,4 +621,39 @@ test("a declared dissolution is satisfied by the canonical dissolve-party operat
   const transition = event("Party dissolves", "", [op("dissolve-party", { partyId: "baltic-social-democratic-party" })]);
   assert.equal(issueOf(transition, { world: baltic(), claims: "1~The Baltic Union~parties" }), null);
   assert.equal(issueOf(event("Party dissolves"), { world: baltic(), claims: "1~The Baltic Union~parties" })?.kind, "party-landscape");
+});
+
+test("legislative election records seats without inventing a cabinet or executive change", () => {
+  const world = baltic({
+    government: { form: "Constitutional Monarchy", legislatureSeats: 397, rulingPartyIds: ["baltic-democratic-party"], headOfState: "Wilhelm II" },
+    politicalSystem: { type: "constitutional_monarchy", representation: "electoral" },
+    goals: ["Govern"], fears: ["Crisis"], ambitions: ["Prosperity"], traits: { pragmatism: 50 }
+  });
+  const result = event("Reichstag election", "", [
+    op("update-party", { partyId: "baltic-social-democratic-party", patch: { seats: 110 } }),
+    op("set-party-support", { partyId: "baltic-social-democratic-party", percent: 32 })
+  ]);
+  assert.equal(issueOf(result, { world, claims: "1~The Baltic Union~election" }), null);
+  result.impacts.politicalActorOps = [
+    op("set-party-support", { partyId: "baltic-social-democratic-party", percent: 32 }),
+    op("set-party-leader", { partyId: "baltic-social-democratic-party", leader: { name: "Party Leader" } })
+  ];
+  assert.equal(issueOf(result, { world, claims: "1~The Baltic Union~election" })?.kind, "election-result");
+});
+
+test("specific office claims cannot be satisfied by a different office or routine government patch", () => {
+  const claim = "1~The Baltic Union~head-of-state";
+  const wrong = event("New President", "", [op("replace-leader", { office: "headOfGovernment", leader: { name: "Successor" } })]);
+  assert.equal(issueOf(wrong, { claims: claim })?.kind, "leadership");
+  wrong.impacts.politicalActorOps = [op("set-government", { patch: { approval: 60 } })];
+  assert.equal(issueOf(wrong, { claims: claim })?.kind, "leadership");
+  wrong.impacts.politicalActorOps = [op("replace-leader", { office: "headOfState", leader: { name: "Successor" } })];
+  assert.equal(issueOf(wrong, { claims: claim }), null);
+  assert.equal(issueOf(wrong, { claims: "1~The Baltic Union~head-of-state,head-of-government" })?.kind, "leadership");
+});
+
+test("routine approval and election-calendar writes do not claim new government formation", () => {
+  const patch = event("Polling and calendar", "", [op("set-government", { patch: { approval: 45, nextElection: "1913-01-01" } })]);
+  assert.equal(issueOf(patch, { world: baltic() }), null);
+  assert.equal(issueOf(patch, { world: baltic(), claims: "1~The Baltic Union~government" })?.kind, "government");
 });
