@@ -9524,6 +9524,7 @@ const applySimulationResult = async ({
     colors: baseColors,
     events: freshEvents,
     requirePoliticalActorOps: ["jump", "auto"].includes(result.mode),
+    scriptedPoliticalOutcomes: authoredNativeOutcomes,
     projectTurn,
     regionCatalog: statsRegionCatalog,
     statDefinition: freshEvents.some(event => projectOpsContainPlan(event?.impacts?.projectOps)) ? await loadStatSheetDefinition() : null,
@@ -10705,7 +10706,9 @@ const applySimulationResult = async ({
     }
   }
 
-  verifyNativeScriptedOutcomes(authoredNativeOutcomes, nextWorld, dedupeEventLog(normalizeEvents(nextEvents)));
+  verifyNativeScriptedOutcomes(authoredNativeOutcomes, nextWorld, dedupeEventLog(normalizeEvents(nextEvents)), {
+    appliedPoliticalOutcomes: impactMerge.appliedScriptedPoliticalOutcomes,
+  });
   fiscal?.verifyEvents(dedupeEventLog(normalizeEvents(nextEvents)));
 
   // A time skip is shown one event at a time (time.jsx), its first on screen as

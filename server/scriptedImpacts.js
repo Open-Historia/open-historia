@@ -28,6 +28,8 @@ export const SCRIPTED_IMPACT_TYPES = [
   { type: "create", label: "A new country is founded", fields: ["name", "color"], required: ["name"] },
   { type: "rename", label: "A country is renamed", fields: ["polity", "name"], required: ["polity", "name"] },
   { type: "leader", label: "New leader or government", fields: ["polity", "leader", "government"], required: ["polity"] },
+  { type: "appoint_officeholder", label: "Appoint officeholder", fields: ["polity", "office", "leader"], required: ["polity", "office", "leader"] },
+  { type: "vacate_office", label: "Vacate office", fields: ["polity", "office"], required: ["polity", "office"] },
   { type: "relocate_capital", label: "Change a polity capital", fields: ["polity", "cityId"], required: ["polity", "cityId"] },
   { type: "start_war", label: "Start a war", fields: ["actor", "opponent", "warTitle"], required: ["actor", "opponent"] },
   { type: "install_puppet", label: "Make a polity subordinate", fields: ["polity", "overlord", "kind", "loyalty", "secrecy"], required: ["polity", "overlord", "kind", "loyalty", "secrecy"] },
@@ -36,7 +38,8 @@ export const SCRIPTED_IMPACT_TYPES = [
 const TYPE_BY_KEY = Object.fromEntries(SCRIPTED_IMPACT_TYPES.map((entry) => [entry.type, entry]));
 export const scriptedImpactType = (type) => TYPE_BY_KEY[text(type)] || null;
 // Structural outcomes use native ledger records, not ordinary event.impacts.
-export const isNativeScriptedImpact = (type) => ["start_war", "install_puppet", "relocate_capital"].includes(type);
+export const isScriptedPoliticalImpact = (type) => ["appoint_officeholder", "vacate_office"].includes(type);
+export const isNativeScriptedImpact = (type) => isScriptedPoliticalImpact(type) || ["start_war", "install_puppet", "relocate_capital"].includes(type);
 export const nativeScriptedImpactRows = (beat) => [
   ...normalizeImpactRows(beat?.impactRows).map((row, index) => ({row, key: "event-" + index})),
   ...normalizeImpactRows(array(beat?.outcomes).find(entry => entry?.id === beat?.selectedOutcomeId)?.impactRows)
@@ -66,7 +69,7 @@ export const normalizeImpactRow = (input) => {
   for (const field of definition.fields) {
     if (field === "regions") row.regions = regionList(source.regions);
     else if (field === "color") { const color = hexColor(source.color); if (color) row.color = color; }
-    else row[field] = text(source[field], 160);
+    else row[field] = isScriptedPoliticalImpact(row.type) && typeof source[field] !== "string" ? "" : text(source[field], 160);
   }
   if(row.type==="relocate_capital") row.cityName=text(source.cityName,160);
   return row;
@@ -169,6 +172,12 @@ export const impactRowProblems = (rowInput) => {
   if (!definition) return ["type"];
   const missing = definition.required.filter((field) => (field === "regions" ? !array(row.regions).length : !text(row[field])));
   if (row.type === "leader" && !text(row.leader) && !text(row.government)) missing.push("leader");
+  if (isScriptedPoliticalImpact(row.type)) {
+    if (!["headOfState", "headOfGovernment"].includes(row.office)) missing.push("office");
+    for (const field of definition.required) {
+      if (typeof row[field] !== "string") missing.push(field);
+    }
+  }
   if (row.type === "annex" && text(row.polity) && text(row.polity) === text(row.to)) missing.push("to");
   if (row.type === "relocate_capital" && !text(row.cityId).startsWith("city:")) missing.push("cityId");
   if (row.type === "start_war" && text(row.actor) && text(row.actor) === text(row.opponent)) missing.push("opponent");
@@ -201,6 +210,11 @@ export const scriptedImpactProblems = (rowsInput) => {
     const missing = impactRowProblems(row);
     const family = REGION_FAMILY[text(row?.type)];
     const repeated = [];
+    if (isScriptedPoliticalImpact(row?.type) && !missing.length) {
+      const key = JSON.stringify(["office", text(row.polity), row.office]);
+      if (firstSeen.has(key)) repeated.push(text(row.polity) + " / " + row.office);
+      else firstSeen.set(key, index);
+    }
     if (family) {
       for (const region of array(row?.regions)) {
         const key = `${family}|${text(region?.id)}`;

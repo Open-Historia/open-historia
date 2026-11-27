@@ -121,6 +121,7 @@ import {
 } from "./politicalActors.js";
 import { normalizeSocialFeed } from "./socialFeed.js";
 import { applyPoliticalActorOperation } from "./politicalActorOps.js";
+import { matchesScriptedPoliticalOperation, scriptedPoliticalRequirements, verifyScriptedPoliticalRecord, verifyScriptedPoliticalState, verifyScriptedPoliticalTarget } from "./scriptedPoliticalOutcomes.js";
 import { normalizePoliticalSimulationClock } from "./politicalClock.js";
 import { buildPolityIdentityIndex, resolvePolityIdentity } from "./polityIdentity.js";
 import {
@@ -6320,7 +6321,7 @@ export const dissolvePolity = (world, code, { heir = "", heirOf = null, date = "
 export const applyEventImpactsToWorld = ({
   colors = {}, events = [], world, motion = null, round = 0, boardOnlyEventIds = [],
   regionCatalog = null, recordDatedStatEffects = false, statDefinition = null,
-  projectTurn = null, requirePoliticalActorOps = false,
+  projectTurn = null, requirePoliticalActorOps = false, scriptedPoliticalOutcomes = [],
 }) => {
   const boardOnly = new Set(normalizeArray(boardOnlyEventIds).map(normalizeOptionalString).filter(Boolean));
   let nextColors = cloneValue(colors) ?? {};
@@ -6329,6 +6330,8 @@ export const applyEventImpactsToWorld = ({
   const statsStart = normalizeGameDate(motion?.originDate);
   const statsEnd = normalizeGameDate(motion?.statsToDate);
   const turnEvents = normalizeEvents(events);
+  const authoredPolitical = scriptedPoliticalRequirements(scriptedPoliticalOutcomes);
+  const appliedScriptedPoliticalOutcomes = [];
   if (requirePoliticalActorOps && normalizeArray(events).reduce((n, event) => n + normalizeArray(event?.impacts?.politicalActorOps).length, 0) !== turnEvents.reduce((n, event) => n + normalizeArray(event?.impacts?.politicalActorOps).length, 0)) {
     throw new Error("Accepted political operation was lost during event normalization.");
   }
@@ -6624,17 +6627,22 @@ export const applyEventImpactsToWorld = ({
       }
     }
 
+    const authoredHere = authoredPolitical.filter(req => req.eventId === event.id);
+    for (const req of authoredHere) verifyScriptedPoliticalRecord(req, event);
     if (event.impacts.politicalActorOps?.length) {
       for (const packed of event.impacts.politicalActorOps) {
         const decoded = politicalActorOperationFromImpact(packed, resolveOwner);
         if (!decoded.operation) {
-          if (requirePoliticalActorOps) throw new Error("Accepted Political Actor operation: " + decoded.error);
+          if (requirePoliticalActorOps || authoredHere.length) throw new Error("Accepted Political Actor operation: " + decoded.error);
           console.warn(`[Political Actors] event "${event.title}" dropped ${packed?.op || "operation"}: ${decoded.error}.`);
           continue;
         }
+        for (const req of authoredHere) {
+          if (matchesScriptedPoliticalOperation(packed, req)) verifyScriptedPoliticalTarget(req, nextWorld, decoded.operation.polityKey);
+        }
         const outcome = applyPoliticalActorOperation(nextWorld, decoded.operation);
         if (!outcome?.applied) {
-          if (requirePoliticalActorOps) throw new Error("Accepted Political Actor operation: " + (outcome?.error || "native validation refused it"));
+          if (requirePoliticalActorOps || authoredHere.length) throw new Error("Accepted Political Actor operation: " + (outcome?.error || "native validation refused it"));
           console.warn(`[Political Actors] event "${event.title}" could not apply ${decoded.operation.op} to ${decoded.operation.polityKey}: ${outcome?.error || "native validation refused it"}.`);
           continue;
         }
@@ -6655,6 +6663,11 @@ export const applyEventImpactsToWorld = ({
           }
         }
       }
+    }
+
+    for (const req of authoredHere) {
+      verifyScriptedPoliticalState(req, nextWorld);
+      appliedScriptedPoliticalOutcomes.push(req);
     }
 
     if (event.impacts.unitOps?.length) {
@@ -6768,6 +6781,10 @@ export const applyEventImpactsToWorld = ({
     }
   }
 
+  if (appliedScriptedPoliticalOutcomes.length !== authoredPolitical.length) {
+    throw new Error("An authored political outcome is missing its source event at application.");
+  }
+
   // The days after the last event also belong to the interval. Settlement
   // stays in the same accepted World transaction as history and power tiers.
   datedProjects?.applyThrough(nextWorld, statsEnd, true, progressProjectTargets);
@@ -6777,6 +6794,7 @@ export const applyEventImpactsToWorld = ({
   return {
     colors: nextColors,
     renamedPolities,
+    appliedScriptedPoliticalOutcomes,
     // Stamp the turn as the engine's. A save last written by the old classic
     // system still says "classic", which is how resumeStandingOrders knows game
     // time passed with nothing advancing its orders.

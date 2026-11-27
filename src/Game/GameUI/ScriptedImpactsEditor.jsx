@@ -28,6 +28,8 @@ const TYPE_LABELS = {
   create: "A new country is founded",
   rename: "A country is renamed",
   leader: "New leader or government",
+  appoint_officeholder: "Appoint officeholder",
+  vacate_office: "Vacate office",
   relocate_capital: "Change a polity capital",
   start_war: "Start a war",
   install_puppet: "Make a polity subordinate",
@@ -46,6 +48,7 @@ const fieldLabel = (type, field) => {
   if (field === "loyalty") return "Loyalty (0-100)";
   if (field === "secrecy") return "Visibility";
   if (field === "leader") return "New leader";
+  if (field === "office") return "Office";
   if (field === "government") return "New government";
   if (field === "to") {
     if (type === "control") return "Occupier";
@@ -203,8 +206,10 @@ const ScriptedImpactsEditor = ({ idPrefix, rows: rowsInput, polityOptions = [], 
                     <CapitalCityInput value={row.cityId} cityName={row.cityName} {...cities} styles={styles} onChange={patch=>patchRow(index,patch)}/>
                   </div>
                 );
-                if (field === "kind" || field === "secrecy") {
-                  const values = field === "kind"
+                if (field === "office" || field === "kind" || field === "secrecy") {
+                  const values = field === "office"
+                    ? [["headOfState","Head of state"],["headOfGovernment","Head of government"]]
+                    : field === "kind"
                     ? [["client","Client state"],["protectorate","Protectorate"],["satellite","Puppet state"]]
                     : [["open","Public"],["covert","Covert"]];
                   return (
@@ -224,7 +229,7 @@ const ScriptedImpactsEditor = ({ idPrefix, rows: rowsInput, polityOptions = [], 
                     {polityField ? (
                       <PolityInput ariaLabel={label} listId={listId} options={polityOptions} styles={styles} value={row[field] || ""} onChange={(value) => patchRow(index, { [field]: value })} />
                     ) : (
-                      <input aria-label={label} style={{ ...styles.inputStyle, boxSizing: "border-box", minWidth: 0, width: "100%" }} value={row[field] || ""} onChange={(event) => patchRow(index, { [field]: event.target.value })} />
+                      <input aria-label={label} maxLength={definition.type === "appoint_officeholder" && field === "leader" ? 160 : undefined} style={{ ...styles.inputStyle, boxSizing: "border-box", minWidth: 0, width: "100%" }} value={row[field] || ""} onChange={(event) => patchRow(index, { [field]: event.target.value })} />
                     )}
                   </div>
                 );
