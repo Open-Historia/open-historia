@@ -26,6 +26,7 @@ import { FIELD_WORKS_MOST, FULL_STRENGTH, LAND_KINDS, MEN_PER_FORMATION, STOCK_D
 import { homeLng, kmBetween } from "./globe.js";
 import { FORMATIONS_PER_POINT, armyAtHome, standingSizeOf, stationsOf } from "./muster.js";
 import { nameKey } from "./parties.js";
+import { seatForces } from "./separation.js";
 import { modeOf, normalizeForces, withFormations } from "./state.js";
 
 // A troop of an old battlefield that stood in the sea of the map as the atlas
@@ -251,5 +252,8 @@ export const beginForces = ({ world = {}, atlas, cities = [], holderOf, weightOf
   }
   const before = forces.formations.length;
   forces = raiseStandingArmies(forces, { atlas, cities, holderOf, weightOf, weighed, mixOf, menOf, era });
+  // (Nobody on another's place: the bases raised, the troops carried over, and a save from before they were kept
+  // apart, re-seated once round where they stood, each with its works. separation.js)
+  forces = seatForces(forces, { atlas, holderOf, era });
   return { forces, carried, raised: forces.formations.length - before };
 };

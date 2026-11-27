@@ -28,6 +28,7 @@ import { REQUEST_AGENT, describeRequestActivity, formatElapsedClock, requestActi
 import { agentClient, openAgentFolder } from "../AI/agentConnection.js";
 import { AGENT_BUTTON_STYLE } from "./agentWaitingNotice.jsx";
 import { getActivePlayerFocus, useActiveFeatures } from "../../runtime/gameFeatures.js";
+import { SEATED } from "../../runtime/forces/state.js";
 import { logDebugEvent, setDebugLogContext } from "../../runtime/debugLog.js";
 import { useFailureReportButton } from "../../runtime/saveDebugLog.js";
 import { EVENT_TAG_ENUM } from "../../runtime/eventTags.js";
@@ -2814,14 +2815,16 @@ const DateWidget = ({
     // towns. No request is made. After the scenario's fronts, which a game that
     // has not been played yet carries over; a game that HAS been played on the
     // old engine's battlefields is left as it is until its player moves it in
-    // the war room (AI/gameplay.js maybeBeginForces). When something else is at
-    // work on the game it is tried again with the next change of the world.
+    // the war room (AI/gameplay.js maybeBeginForces). A game begun before no two
+    // formations stood on one place has them re-seated there, once. When
+    // something else is at work on the game it is tried again with the next
+    // change of the world.
     const forcesBegunRef = React.useRef("");
     useEffect(() => {
         if (!gameData || !worldState || isMainMenuOpen()) {
             return;
         }
-        if ((worldState.forces?.formations?.length ?? 0) > 0) {
+        if ((worldState.forces?.formations?.length ?? 0) > 0 && Number(worldState.forces?.seated) >= SEATED) {
             return;
         }
         if (Array.isArray(worldState.scenarioFronts) && worldState.scenarioFronts.length > 0) {

@@ -268,7 +268,8 @@ import { placeStrikes } from "./frontTurn.js";
 import { engineerLines } from "../../runtime/fronts/engineer.js";
 import { foreseeFronts } from "./foreseenFronts.js";
 import { offPageAvailable } from "./frontWorkerClient.js";
-import { applyTurnForces, forcesAllowed, forcesOn, forcesSetting, forecastTurnForces, onOldBattlefields, rehearseForces, withTurnForces, worldForces } from "./forcesApply.js";
+import { applyTurnForces, forcesAllowed, forcesOn, forcesSetting, forecastTurnForces, onOldBattlefields, rehearseForces, seatedWorldForces, withTurnForces, worldForces } from "./forcesApply.js";
+import { SEATED, normalizeForces } from "../../runtime/forces/state.js";
 import { applyTurnFronts, citiesFollowCountries, withAirStrikes, withFrontManpower, withBlockadeEconomy, turnBlockades, regionHoldingsOf, forecastTurnFronts, frontsListBlock, frontPlansBlock, frontPowers, frontRegionTest, frontWarJoins, frontWarStarts, frontsLiveBlock, openScenarioFronts, routesIntoOthers, transportWaysFor, readFrontCities, scenarioFrontsPending, warRoomChartFor, warRoomIntelText, withFrontUnits, withoutFrontPowers } from "./frontApply.js";
 import { STRIKES_PER_TURN_MOST, fliesAsAircraft, withTurnStrikes } from "../../runtime/strikes.js";
 import { airStrikeVisuals } from "../../runtime/fronts/airStrike.js";
@@ -13707,6 +13708,22 @@ export const maybeBeginForces = async ({ move = false } = {}) => {
     if (!sameGame()) return null;
     const world = normalizeWorldState(bundle.world);
     const begun = (candidate) => normalizeArray(candidate?.forces?.formations).length > 0;
+    // A game begun before no two formations stood on one place has its formations re-seated once, each round where
+    // it stood with its works (runtime/forces/separation.js), so that the map draws none on another.
+    const unseated = (candidate) => begun(candidate) && !(normalizeForces(candidate.forces).seated >= SEATED);
+    if (unseated(world)) {
+      const seated = await seatedWorldForces({ world, game: bundle.game, campaignId, loadRegions: createRenderedRegionsReader() });
+      if (!seated) return "later";
+      if (!sameGame()) return null;
+      let written = false;
+      await mutateWorldState((current) => {
+        // (Fought since, or re-seated by another page of this game: it stands apart already.)
+        if (!sameGame() || !unseated(current) || normalizeForces(current.forces).formations.length !== normalizeForces(world.forces).formations.length) return null;
+        written = true;
+        return { ...current, forces: seated };
+      });
+      return written ? true : null;
+    }
     if (begun(world)) return null;
     if (scenarioFrontsPending(world)) return "later";
     const unplayed = (Number(bundle.game?.round) || 1) === 1 && normalizeArray(world.simulationHistory).length === 0;

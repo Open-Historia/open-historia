@@ -13,7 +13,7 @@
 //
 //   waysOf        each formation's way of the run, read once for a record of them
 //   placeOnWay    where a way has its formation on a day of the run (a fraction of one too)
-//   counterPlace  where its counter is drawn that day: there, or drawn apart from others (forcesFan.js)
+//   counterPlace  where its counter is drawn that day: where its formation was then, at every zoom
 //   replayFrame   the counters as they stand on a day of the run
 //
 // Pure, and runs in bare node. The playing itself is useMarchReplay.js.
@@ -53,21 +53,11 @@ export const placeOnWay = (points, day) => {
   return [end.lng, end.lat];
 };
 
-// Where a formation's counter is drawn on a day of the run: on its way (placeOnWay), and, where its counter is drawn
-// somewhere other than where it stands (`drawn`, forcesFan.js fanPlaces), that much off its way as it has gone of it,
-// so that it comes to where it is drawn at the end of its way and no jump is seen as the playing ends. The arrows
-// (forcesArrows.js) put their heads here too, so that each stands on its counter.
-export const counterPlace = (points, day, drawn = null) => {
-  const at = placeOnWay(points, day);
-  if (!at || !drawn) return at;
-  const first = points[0];
-  const end = points[points.length - 1];
-  const span = end.day - first.day;
-  const gone = span > 0 ? Math.max(0, Math.min(1, (day - first.day) / span)) : 1;
-  at[0] += (drawn[0] - end.lng) * gone;
-  at[1] += (drawn[1] - end.lat) * gone;
-  return at;
-};
+// Where a formation's counter is drawn on a day of the run: on its way (placeOnWay), where the formation itself was
+// then. A counter is drawn where its formation stands and nowhere else, at every zoom: the engine keeps formations
+// apart (runtime/forces/separation.js), so the map never moves one off its place for it not to cover another. The
+// arrows (forcesArrows.js) put their heads here too, so that each stands on its counter.
+export const counterPlace = (points, day) => placeOnWay(points, day);
 
 // The counters (formationFeatures, forcesFeatures.js) as they stand on a day of the run: each that went somewhere
 // where its way has it that day, one raised during the run not yet there before the day it was raised, and once its
@@ -75,10 +65,7 @@ export const counterPlace = (points, day, drawn = null) => {
 //   ways     waysOf's
 //   within   (lng, lat) => whether a counter there is drawn (the map's view while it plays: those far off it are
 //            left out, so that what is drawn each moment is what can be seen); none, every one
-//   fan      where the counters that would cover others are drawn as they now stand (forcesFan.js fanPlaces): one
-//            on its way is drawn that much off it as it has gone of it, so that it comes to where it is drawn
-//            at the end of its way, and no jump is seen as the playing ends
-export const replayFrame = (troops, ways, day, { within = null, fan = null } = {}) => {
+export const replayFrame = (troops, ways, day, { within = null } = {}) => {
   const features = Array.isArray(troops?.features) ? troops.features : null;
   if (!features) return troops ?? EMPTY;
   const out = [];
@@ -88,7 +75,7 @@ export const replayFrame = (troops, ways, day, { within = null, fan = null } = {
     let shown = feature;
     if (way && day < way[way.length - 1].day) {
       if (day < way[0].day) continue;
-      const at = counterPlace(way, day, fan?.get(id) ?? null);
+      const at = counterPlace(way, day);
       if (at) shown = { ...feature, geometry: { type: "Point", coordinates: at } };
     }
     if (within && !within(shown.geometry.coordinates[0], shown.geometry.coordinates[1])) continue;

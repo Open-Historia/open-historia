@@ -31,23 +31,58 @@ const COLUMNS = Math.round(360 / SQUARE_DEGREES);
 //   keep      (troop) => whether it is filed (one gone, or at sea, is not)
 export const fileNearby = (troops, measure, keep = () => true) => {
   if (measure?.metric) return null;
+  const sheet = sheetOf(measure);
+  for (const troop of troops) if (keep(troop)) sheet.add(troop);
+  return { near: sheet.near };
+};
+
+// The fewest kilometres a degree of a world projection measured its own way (globe.js metric) is anywhere on it:
+// across (its table of kilometres a degree east), and up (its table of kilometres up the map's height, which a degree
+// of latitude never climbs less of). null where its tables say nothing that can be gone by.
+const leastOfMetric = (metric) => {
+  let across = Infinity;
+  for (const km of metric.kx) if (km > 0 && km < across) across = km;
+  let up = Infinity;
+  for (let row = 0; row + 1 < metric.m.length; row += 1) {
+    const km = (metric.m[row + 1] - metric.m[row]) / metric.step;
+    if (km > 0 && km < up) up = km;
+  }
+  return Number.isFinite(across) && Number.isFinite(up) ? { across, up } : null;
+};
+
+// A sheet of squares that things standing on the map (each with lng and lat) are filed on one at a time:
+// { add(thing), near(lng, lat, km) => [thing...] }, the things filed in every square that comes within that distance
+// of the place, in the order they were filed square by square. It files on any map: a world projection measured its
+// own way by the fewest kilometres a degree of it is anywhere (and where even that cannot be told, everything filed
+// is near everything).
+export const sheetOf = (measure) => {
   const flat = Boolean(measure?.flat);
+  const metric = measure?.metric ? leastOfMetric(measure.metric) : null;
+  const all = [];
+  if (measure?.metric && !metric) {
+    return {
+      add: (thing) => {
+        if (Number.isFinite(thing?.lng) && Number.isFinite(thing?.lat)) all.push(thing);
+      },
+      near: () => all,
+    };
+  }
   const perDegree = flat ? (measure.scale > 0 ? measure.scale : KM_PER_DEGREE) : KM_PER_DEGREE * (measure?.factor > 0 ? measure.factor : 1);
   const rowOf = (lat) => Math.floor(lat / SQUARE_DEGREES);
   const columnOf = (lng) => Math.floor((flat ? lng : homeLng(lng)) / SQUARE_DEGREES);
   const squares = new Map();
-  for (const troop of troops) {
-    if (!keep(troop) || !Number.isFinite(troop.lng) || !Number.isFinite(troop.lat)) continue;
-    const key = rowOf(troop.lat) * 4 * COLUMNS + columnOf(troop.lng);
+  const add = (thing) => {
+    if (!Number.isFinite(thing?.lng) || !Number.isFinite(thing?.lat)) return;
+    const key = rowOf(thing.lat) * 4 * COLUMNS + columnOf(thing.lng);
     const here = squares.get(key);
-    if (here) here.push(troop);
-    else squares.set(key, [troop]);
-  }
+    if (here) here.push(thing);
+    else squares.set(key, [thing]);
+  };
   const near = (lng, lat, km) => {
-    const padY = km / perDegree;
+    const padY = metric ? km / metric.up : km / perDegree;
     // (East and west as far as the distance goes at the box's edge nearest a pole, where a degree is shortest.)
     const poleward = Math.min(89.9, Math.abs(lat) + padY);
-    const padX = flat ? padY : km / (Math.max(0.05, cosineOfDegrees(poleward)) * perDegree);
+    const padX = flat ? padY : metric ? km / metric.across : km / (Math.max(0.05, cosineOfDegrees(poleward)) * perDegree);
     const found = [];
     const firstRow = rowOf(lat - padY);
     const lastRow = rowOf(lat + padY);
@@ -59,10 +94,10 @@ export const fileNearby = (troops, measure, keep = () => true) => {
         let column = firstColumn + step;
         if (!flat) column = ((column + COLUMNS / 2) % COLUMNS + COLUMNS) % COLUMNS - COLUMNS / 2;
         const here = squares.get(row * 4 * COLUMNS + column);
-        if (here) for (const troop of here) found.push(troop);
+        if (here) for (const thing of here) found.push(thing);
       }
     }
     return found;
   };
-  return { near };
+  return { add, near };
 };

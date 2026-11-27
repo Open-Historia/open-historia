@@ -21,7 +21,8 @@
 //   3. the lines               which formations stand in a line with which (lines.js)
 //   4. supply comes up         lines are laid a day further, every formation's supply is worked out (supply.js)
 //   5. orders become tasks     each formation learns what it is to do today (tasks.js)
-//   6. marching                everybody moves, and halts at the enemy, at his line and at fortified lines (march.js)
+//   6. marching                everybody moves, and halts at the enemy, at his line and at fortified lines (march.js);
+//                              at the end of it nobody stands on another's place (separation.js)
 //   7. fighting                those in contact fight; lines assaulted wear (combat.js, works.js)
 //   8. taking ground           formations that are conquering make their own what they and their line covered
 //                              today; towns on it are taken, regions finished or cut off are handed over
@@ -42,9 +43,10 @@ import { createGround } from "./ground.js";
 import { drawLines } from "./lines.js";
 import { fileNearby } from "./nearby.js";
 import { markDanger, moveTroops } from "./march.js";
-import { baseGap, basesFor, calledUp, kindsOf, stationPlace, stationsOf } from "./muster.js";
+import { basesFor, calledUp, kindsOf, stationPlace, stationsOf } from "./muster.js";
 import { holdersOf, incursionsOf, incursionsWhere, nameKey, pressingModes, relationsOf } from "./parties.js";
-import { FORCES_VERSION, MODES, formationRecord, modeFitsOrder, modeForOrder, modeOf, normalizeForces, orderRecord } from "./state.js";
+import { keepRunApart } from "./separation.js";
+import { FORCES_VERSION, MODES, SEATED, formationRecord, modeFitsOrder, modeForOrder, modeOf, normalizeForces, orderRecord } from "./state.js";
 import { consume, feedTroops, readLevels, writeLevels } from "./supply.js";
 import { claimGround, settleGround } from "./taking.js";
 import { assignTasks } from "./tasks.js";
@@ -54,8 +56,6 @@ import { dug, manLines, placeOnLine, readLines, worksMostOf, writeLines } from "
 const list = (value) => (Array.isArray(value) ? value : []);
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 const ORDINARY = Object.freeze({ attack: 1, toughness: 1, speed: 1 });
-// How many places of its base's spiral a formation called up passes over, at most, for one nobody stands on.
-const CALLUP_TRIES = 64;
 
 // The terrain level of each region: the hardest of the scenario's terrain
 // areas ([{ level, rings }], runtime/warGeography.js) that its inside place lies in.
@@ -530,9 +530,11 @@ export const createForcesRun = (input = {}) => {
     if (Array.isArray(near)) (known ?? run.callups[run.callups.length - 1]).near = near;
     return more;
   };
-  // The day's levies: each call-up brings in what its country's mustering curve says has come by now, formed up in its towns.
+  // The day's levies: each call-up brings in what its country's mustering curve says has come by now, formed up in its
+  // towns, each kept from standing on another's place (separation.js).
   const muster = () => {
     if (run.callups.length === 0) return;
+    const raised = new Set();
     for (const callup of run.callups) {
       const table = typeof input.musterOf === "function" ? input.musterOf(callup.owner)?.table : null;
       const due = Math.min(callup.want, Math.floor(callup.want * calledUp(table, run.day - callup.began) + 1e-9)) - callup.raised;
@@ -555,26 +557,18 @@ export const createForcesRun = (input = {}) => {
       const kinds = kindsOf(callup.want, era, typeof input.mixOf === "function" ? input.mixOf(callup.owner) : null);
       const standing = stations.map((station) => inRegion.get(station.region) ?? 0);
       const entry = run.drawn.get(key) ?? { owner: callup.owner, men: 0 };
-      // (Each forms up at the next place of its base's spiral that nobody stands on: those of the base that have
-      // marched off leave their places free, and those still there keep theirs. muster.js stationPlace.)
+      // (Each forms up at the next place of its base's spiral, muster.js stationPlace; where another stands there
+      // already, it is kept apart from him once all have come in, below.)
       const standOn = (region) => nameKey(run.holders.holder(region)) === key;
-      const apart = baseGap(era) / 2;
-      const raisedHere = [];
-      const free = ([lng, lat]) => !raisedHere.some((place) => kmBetween(lng, lat, place[0], place[1], atlas.measure) < apart)
-        && !(run.nearby ? run.nearby.near(lng, lat, apart) : []).some((other) => !other.gone && kmBetween(lng, lat, other.lng, other.lat, atlas.measure) < apart);
       let came = 0;
       for (let turn = 0; turn < due; turn += 1) {
         if (menLeft(callup.owner) - entry.men < MEN_PER_FORMATION[era]) break;
         const at = (callup.raised + came) % stations.length;
-        let place = stationPlace(atlas, stations[at], standing[at], era, { standOn });
-        for (let tries = 0; tries < CALLUP_TRIES && !free(place); tries += 1) {
-          standing[at] += 1;
-          place = stationPlace(atlas, stations[at], standing[at], era, { standOn });
-        }
-        const [lng, lat] = place;
-        raisedHere.push(place);
+        const [lng, lat] = stationPlace(atlas, stations[at], standing[at], era, { standOn });
         standing[at] += 1;
-        if (!run.raise({ owner: callup.owner, kind: kinds[callup.raised + came], lng, lat, strength: FULL_STRENGTH, stock: STOCK_DAYS[era], mode: "station" })) break;
+        const troop = run.raise({ owner: callup.owner, kind: kinds[callup.raised + came], lng, lat, strength: FULL_STRENGTH, stock: STOCK_DAYS[era], mode: "station" });
+        if (!troop) break;
+        raised.add(troop);
         entry.men += MEN_PER_FORMATION[era];
         came += 1;
       }
@@ -584,6 +578,8 @@ export const createForcesRun = (input = {}) => {
       run.say({ k: "called-up", owner: callup.owner, count: came, left: callup.want - callup.raised });
     }
     run.callups = run.callups.filter((callup) => callup.raised < callup.want);
+    // (Those who stood there before keep their places, and those come in stand apart from them.)
+    if (raised.size > 0) keepRunApart(run, { fresh: raised });
   };
 
   // ---- what the day's parts tell the run ---------------------------------------------------
@@ -737,6 +733,8 @@ export const createForcesRun = (input = {}) => {
     feedTroops(run);
     assignTasks(run);
     moveTroops(run);
+    // (However close they passed by one another on the way, at the end of the day nobody stands on another's place.)
+    keepRunApart(run);
     run.tracker?.day(run);
     index();
     manLines(run.lines, run.troops, { friendly: run.relations.together, standing: run.standing, measure: atlas.measure });
@@ -787,6 +785,8 @@ export const createForcesRun = (input = {}) => {
       mustered: stored.mustered,
       guessed: stored.guessed,
       perPoint: stored.perPoint,
+      // (Kept apart as the run began, and at the end of every day of it.)
+      seated: SEATED,
       filled: run.filled,
       tracks: writeTracks(run.tracker, { days: run.day, from: input.date, ids: new Set(formations.map((formation) => formation.id)) }),
     });
@@ -826,6 +826,8 @@ export const createForcesRun = (input = {}) => {
     };
   };
 
+  // Whatever the run is handed (a save, a copy of a war), nobody in it stands on another's place (separation.js).
+  keepRunApart(run);
   return run;
 };
 
