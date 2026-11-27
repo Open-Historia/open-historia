@@ -13,11 +13,10 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { replayFrame, waysOf } from "./forcesMarchReplay.js";
-import { arrive, dayOf, isFresh, onPlaying, playingOf, runKeyOf } from "./forcesPlay.js";
+import { isTouchPrimary } from "../../runtime/mobileUi.js";
+import { FRAMES_PER_SECOND_TOUCH, arrive, frameOf, isFresh, noteFrameCost, onPlaying, playingOf, runKeyOf } from "./forcesPlay.js";
 
 const TROOP_SOURCE = "forces-troops-source";
-// So many redraws a second at most; fewer where a frame takes long to draw (as the arrows).
-const FRAMES_PER_SECOND = 24;
 // While it plays, counters this far round the view (a share of its width and height) are drawn too.
 const VIEW_MARGIN = 0.5;
 
@@ -74,24 +73,23 @@ export const useMarchReplay = ({ map, forces, troops, drawing, fan = null }) => 
       }
     };
     let frame = 0;
-    let drawnAt = -Infinity;
-    let cost = 0;
+    const least = isTouchPrimary() ? 1000 / FRAMES_PER_SECOND_TOUCH : 0;
     const draw = (at) => {
       frame = 0;
       const playing = playingOf(key);
       if (!playing) return;
-      const reached = dayOf(playing, at);
+      // (The same frames, and the same moment in each, as the arrows: forcesPlay.js frameOf.)
+      const reached = frameOf(playing, at, { least });
       if (reached.done) {
         arrive(playing);
         // (Standing short of the run's end: every counter where it was that day, the map free to be moved about.)
         if (playingOf(key)) source()?.setData(replayFrame(now.current, ways, reached.day, { fan: fanned.current }));
         return;
       }
-      if (at - drawnAt >= Math.max(1000 / FRAMES_PER_SECOND, cost * 2)) {
-        drawnAt = at;
+      if (reached.draw) {
         const began = performance.now();
         source()?.setData(replayFrame(now.current, ways, reached.day, { within: within(), fan: fanned.current }));
-        cost = performance.now() - began;
+        noteFrameCost(playing, performance.now() - began);
       }
       frame = requestAnimationFrame(draw);
     };

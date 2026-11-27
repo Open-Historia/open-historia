@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createTrackRecorder, writeTracks } from "../../runtime/forces/tracks.js";
 import { placeOnWay, replayFrame, waysOf } from "./forcesMarchReplay.js";
-import { beginPlaying, dayOf, endPlaying, FRAME_MS_MOST, isFresh, noteGameOpened, noteShown, paceOf, playingOf, playLength, PLAY_MS_LEAST, PLAY_MS_MOST, QUIET_SHARE } from "./forcesPlay.js";
+import { beginPlaying, dayOf, endPlaying, FRAME_MS_MOST, frameOf, noteFrameCost, isFresh, noteGameOpened, noteShown, paceOf, playingOf, playLength, PLAY_MS_LEAST, PLAY_MS_MOST, QUIET_SHARE } from "./forcesPlay.js";
 
 const counter = (id, lng, lat) => ({ type: "Feature", geometry: { type: "Point", coordinates: [lng, lat] }, properties: { id } });
 
@@ -51,6 +51,43 @@ const framesOf = (playing, from, to, every = 16) => {
   for (let now = from; now <= to; now += every) seen.push({ now, ...dayOf(playing, now, () => false) });
   return seen;
 };
+
+test("the arrows and the counters are drawn in the same frames, for the same moment, slowed together where frames take long", () => {
+  const playing = beginPlaying("frames", 0, 20, { now: 0, length: 4000 });
+  playing.started = 0;
+  // Every frame drawn, both told the same day in each.
+  for (const now of [16, 33, 50]) {
+    const arrows = frameOf(playing, now);
+    const counters = frameOf(playing, now);
+    assert.equal(arrows.draw, true, `frame at ${now} drawn`);
+    assert.deepEqual(counters, arrows, "the counters told what the arrows were");
+    noteFrameCost(playing, 2);
+    noteFrameCost(playing, 1);
+  }
+  // A frame that took long (the two together): the next ones wait twice that, and are skipped by both alike.
+  frameOf(playing, 66);
+  noteFrameCost(playing, 30);
+  noteFrameCost(playing, 10);
+  for (const now of [83, 100, 116, 133]) {
+    assert.equal(frameOf(playing, now).draw, false, `frame at ${now} skipped`);
+    assert.equal(frameOf(playing, now).draw, false, "by both");
+  }
+  assert.equal(frameOf(playing, 150).draw, true, "drawn again once twice its cost has gone by");
+  // On a phone, no more often than asked.
+  const phone = beginPlaying("phone", 0, 20, { now: 0, length: 4000 });
+  phone.started = 0;
+  const drawn = [16, 33, 50, 66, 83, 100].filter((now) => frameOf(phone, now, { least: 1000 / 30 }).draw);
+  assert.deepEqual(drawn, [16, 50, 100]);
+  // The day is the one the counters go by (dayOf), and the last frame of a move is always drawn.
+  let last = null;
+  for (let now = 116; now < 6000 && !last?.done; now += 16) {
+    last = frameOf(phone, now, { least: 1000 / 30 });
+    assert.equal(last.day, dayOf(phone, now).day, "the day the counters go by");
+  }
+  assert.equal(last.done, true);
+  assert.equal(last.draw, true);
+  endPlaying(phone);
+});
 
 test("the arrows and the counters go by one clock, frame by frame, waiting while the map is covered", () => {
   assert.equal(playLength(1), PLAY_MS_LEAST);

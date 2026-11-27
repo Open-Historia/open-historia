@@ -268,6 +268,41 @@ export const dayOf = (given, now = performance.now(), covered = mapCovered) => {
   return { day: Math.max(Math.min(given.from, given.to), Math.min(Math.max(given.from, given.to), day)), done: false };
 };
 
+// "have it do the thing where the troops draw the path they take as they smoothly march" (the owner, 2026-11-27).
+// The arrows and the counters each drew on a clock of their own, at most 24 times a second (the arrows half that on a
+// phone, and less again where they took long to work out), each from its own last frame: in most frames one of them
+// was drawn for a moment the other was not, and an arrow's head stood behind its counter or ahead of it. As the old
+// engine drew both from the one place each troop was at (FrontLayers.jsx), they are now drawn in the same frames,
+// for the same moment: the first of them to ask in a frame decides whether it is drawn (frameOf), the other is told
+// the same, and both say what drawing took them (noteFrameCost). Every frame is drawn, unless drawing them takes long:
+// then no more often than twice what the last one took, and the two still together.
+//
+//   frameOf        the day a playing has reached in a frame, and whether the frame is drawn: the same for all who ask
+//                  at that moment (a frame's requestAnimationFrame time)
+//   noteFrameCost  what drawing a frame of it took one of them, in ms
+//
+// A frame that takes longer than this to draw slows the drawing of the next ones; on a phone, no more frames are drawn
+// than so many a second (a short playing, but it warms one up all the same).
+export const FRAME_SLOW_MS = 12;
+export const FRAMES_PER_SECOND_TOUCH = 30;
+export const frameOf = (given, now = performance.now(), { least = 0 } = {}) => {
+  if (!given) return { day: 0, done: true, draw: true };
+  if (given.frame && given.frame.at === now) return given.frame;
+  const { day, done } = dayOf(given, now);
+  const cost = given.cost ?? 0;
+  const gap = Math.max(least, cost > FRAME_SLOW_MS ? cost * 2 : 0);
+  const draw = done || !(given.drawnAt >= 0) || now - given.drawnAt >= gap;
+  if (draw) {
+    given.drawnAt = now;
+    given.cost = 0;
+  }
+  given.frame = { at: now, day, done, draw };
+  return given.frame;
+};
+export const noteFrameCost = (given, ms) => {
+  if (given && ms > 0) given.cost = (given.cost ?? 0) + ms;
+};
+
 // The day the ground taken is drawn at for a run (forcesReveal.js claimsAsOf): where the clock is going, and the
 // run's end where it is shown as it stands.
 export const groundDayOf = (key) => (playing && playing.key === key ? playing.to : Infinity);

@@ -2,9 +2,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { normalizeForces } from "../../runtime/forces/state.js";
+import { latToY, yToLat } from "../../runtime/fronts/frame.js";
 import { createTrackRecorder, writeTracks } from "../../runtime/forces/tracks.js";
 import { FORCES_ARROW_CELL, arrowColoursOf, forcesArrowFeatures, forcesArrowStage } from "./forcesArrows.js";
-import { frontArrowRgb } from "./frontGeometry.js";
+import { arrowDetailAt, frontArrowRgb } from "./frontGeometry.js";
+import { counterPlace, replayFrame, waysOf } from "./forcesMarchReplay.js";
 
 // A world's forces after a run in which each formation went as `go(formation, day)` moves it.
 const forcesAfter = (formations, days, go) => {
@@ -87,6 +89,105 @@ test("on a day of the run the arrow reaches only as far as the formations had co
   const east = Math.max(...midway.geometry.coordinates[0].map(([lng]) => lng));
   assert.ok(Math.abs(east - 11) < 0.01, `on day 5 its head is a degree on (${east})`);
   assert.equal(arrowsOf(forcesArrowFeatures(stage, 0, { zoom: 7, colorsOf: colours })).length, 0, "on the first day there is none");
+});
+
+// The point of a ring nearest a place, and how far from it (degrees).
+const nearestOf = (ring, [lng, lat]) => ring.reduce((best, point) => Math.min(best, Math.hypot(point[0] - lng, point[1] - lat)), Infinity);
+// One formation that marches east for five days and then north for five: a corner on day 5.
+const cornerForces = () => forcesAfter([{ id: "f1", owner: "Aland", lng: 10, lat: 50 }], 10, (troop, day) => {
+  if (day < 5) troop.lng += 0.2;
+  else troop.lat += 0.15;
+});
+
+test("at a fraction of a day the arrow ends exactly where the counter is then, and grows smoothly frame by frame", () => {
+  const forces = cornerForces();
+  const stage = forcesArrowStage(forces);
+  const way = waysOf(forces.tracks).get("f1");
+  for (const day of [1.37, 3.5, 4.98, 5.02, 5.3, 6.81, 9.99]) {
+    const [arrow] = arrowsOf(forcesArrowFeatures(stage, day, { zoom: 7, colorsOf: colours }));
+    const head = counterPlace(way, day);
+    assert.ok(nearestOf(arrow.geometry.coordinates[0], head) < 1e-7, `on day ${day} its head is on the counter (${head})`);
+  }
+  // From one frame to the next its head goes no further than the counter does.
+  const tipOf = (day) => {
+    const ring = arrowsOf(forcesArrowFeatures(stage, day, { zoom: 7, colorsOf: colours }))[0].geometry.coordinates[0];
+    const head = counterPlace(way, day);
+    return ring.find((point) => Math.hypot(point[0] - head[0], point[1] - head[1]) < 1e-7);
+  };
+  for (let day = 4.9; day < 5.2; day += 0.01) {
+    const one = tipOf(day);
+    const next = tipOf(day + 0.01);
+    assert.ok(Math.hypot(next[0] - one[0], next[1] - one[1]) < 0.0025, `no jump from day ${day.toFixed(2)}`);
+  }
+});
+
+test("an arrow's head is on its counter where the counter is drawn apart from others, and its way follows the counter", () => {
+  const forces = cornerForces();
+  const stage = forcesArrowStage(forces);
+  const way = waysOf(forces.tracks).get("f1");
+  const end = way[way.length - 1];
+  const drawn = [end.lng + 0.3, end.lat - 0.2];
+  const fan = new Map([["f1", drawn]]);
+  for (const day of [2.25, 7.5, 10]) {
+    const [arrow] = arrowsOf(forcesArrowFeatures(stage, day, { zoom: 7, colorsOf: colours, fan }));
+    const head = counterPlace(way, day, drawn);
+    assert.ok(nearestOf(arrow.geometry.coordinates[0], head) < 1e-7, `on day ${day} its head is on the counter drawn apart (${head})`);
+    // ... which the counters are drawn by.
+    const troops = { type: "FeatureCollection", features: [{ type: "Feature", geometry: { type: "Point", coordinates: drawn }, properties: { id: "f1" } }] };
+    const counter = replayFrame(troops, waysOf(forces.tracks), day, { fan }).features[0].geometry.coordinates;
+    assert.ok(Math.hypot(counter[0] - head[0], counter[1] - head[1]) < 1e-9, "the counter is drawn there");
+  }
+  const atEnd = arrowsOf(forcesArrowFeatures(stage, 10, { zoom: 7, colorsOf: colours, fan }))[0];
+  assert.ok(nearestOf(atEnd.geometry.coordinates[0], drawn) < 1e-7, "at the end of its way, on where its counter is drawn");
+});
+
+test("an arrow widens over the days before the moment it is drawn at, its tail that many days back along the way", () => {
+  const forces = forcesAfter([{ id: "f1", owner: "Aland", lng: 10, lat: 50 }], 12, (troop) => { troop.lng += 0.2; });
+  const stage = forcesArrowStage(forces);
+  const way = waysOf(forces.tracks).get("f1");
+  const { days } = arrowDetailAt(7);
+  for (const day of [8.25, 9.6, 11.4]) {
+    const features = forcesArrowFeatures(stage, day, { zoom: 7, colorsOf: colours }).features;
+    const ring = arrowsOf({ features })[0].geometry.coordinates[0];
+    // Its tail: the middle of the ring's first point and its last before it closes.
+    const tail = [(ring[0][0] + ring[ring.length - 2][0]) / 2, (ring[0][1] + ring[ring.length - 2][1]) / 2];
+    const back = counterPlace(way, day - days);
+    assert.ok(Math.abs(tail[0] - back[0]) < 1e-6, `on day ${day} its tail is ${days} days back (${tail[0]} for ${back[0]})`);
+    // And what was walked before that is a line, up to the tail.
+    const past = features.find((feature) => feature.properties.past).geometry.coordinates;
+    assert.ok(Math.abs(past[past.length - 1][0] - back[0]) < 1e-6, "the line of the way before ends at its tail");
+    // Widest at its neck, the width taken from the moment drawn: the same spot of the way is broader the nearer it was walked.
+    const across = (at) => {
+      const lats = ring.filter(([lng]) => Math.abs(lng - at) < 1e-6).map(([, lat]) => lat);
+      return lats.length >= 2 ? Math.max(...lats) - Math.min(...lats) : null;
+    };
+    const tailWidth = Math.abs(ring[0][1] - ring[ring.length - 2][1]);
+    const spot = way[0].lng + 0.2 * Math.ceil(day - 2);
+    const near = across(spot);
+    if (near !== null) assert.ok(near > tailWidth, `broader near the head (${near}) than at the tail (${tailWidth})`);
+  }
+});
+
+test("formations sharing an arrow have its head at the middle of their counters at that moment", () => {
+  const forces = forcesAfter(column("Aland", 8, 10, 50), 10, (troop) => { troop.lng += 0.2; });
+  const stage = forcesArrowStage(forces);
+  const ways = waysOf(forces.tracks);
+  const fan = new Map([["Aland0", [12.5, 50.4]]]);
+  for (const day of [6.3, 8.75]) {
+    const arrows = arrowsOf(forcesArrowFeatures(stage, day, { zoom: 6, colorsOf: colours, fan }));
+    assert.equal(arrows.length, 1);
+    assert.equal(arrows[0].properties.troops, 8);
+    // (The middle taken as the map draws it, Web Mercator.)
+    let lng = 0;
+    let y = 0;
+    for (const [id, way] of ways) {
+      const [x, lat] = counterPlace(way, day, fan.get(id) ?? null);
+      lng += x / ways.size;
+      y += latToY(lat) / ways.size;
+    }
+    const middle = [lng, yToLat(y)];
+    assert.ok(nearestOf(arrows[0].geometry.coordinates[0], middle) < 1e-7, `on day ${day} its head is at the middle of the counters (${middle})`);
+  }
 });
 
 test("formations marching together across the date line share one arrow that goes on past it", () => {
