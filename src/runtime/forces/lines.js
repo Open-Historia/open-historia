@@ -14,9 +14,10 @@
 //              without a fight (march.js): he is stopped at the line and fights
 //              whichever of the two is nearer, the worse for them the longer
 //              the stretch they hold between them (combat.js)
-//   takes      where either of them is conquering, the ground between them is
-//              taken as the line goes forward (taking.js): a front moves, not
-//              a row of patches
+//   takes      where two of one country go forward abreast, conquering (or
+//              taking back their own side's ground), the ground between them
+//              is taken as the line goes forward (taking.js sweepLines): a
+//              front moves, not a row of patches
 //   a gap      two formations farther apart than that are not linked. The
 //              ground between them is open, and whoever finds it goes through
 //

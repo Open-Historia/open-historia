@@ -35,7 +35,14 @@ const CASES = [[], [[0, 3]], [[1, 0]], [[1, 3]], [[2, 1]], [[0, 1], [2, 3]], [[2
 //   most     how many points the net may have: past them it is spread no farther
 //   past     how far past the edge the outline is drawn, in kilometres (PAST_KM: a fill's, over the strokes round
 //            it); 0 for ground kept as it lies, which may be traced again and again
-export const traceOutline = ({ starts = [], holds, km, kx, ky, most = 20000, past = PAST_KM } = {}) => {
+//   beyond   (lng, lat) => whether a place lies beyond where the ground may be at all (outside its region), or null:
+//            a point of the net there, next to one held, is held too and spread no farther from, and the edge
+//            between the two is not drawn. So the outline runs on past the region's own border by a step, and what
+//            it holds is cut by that border exactly, where it is asked (ground.js holderAt asks a region's own
+//            records only). Drawn along the border instead, its corners were cut between the points of the net,
+//            and a sliver of the region's holder was left between the outline and the ground across the border
+//            ("why did it leave 2 single cell slivers", the owner, 2026-11-28)
+export const traceOutline = ({ starts = [], holds, km, kx, ky, most = 20000, past = PAST_KM, beyond = null } = {}) => {
   if (starts.length === 0 || !(km > 0) || !(kx > 0) || !(ky > 0)) return [];
   const [ox, oy] = starts[0];
   const stepX = km / kx;
@@ -43,15 +50,17 @@ export const traceOutline = ({ starts = [], holds, km, kx, ky, most = 20000, pas
   const keyOf = (col, row) => (col + HALF) * SPAN + (row + HALF);
   const colOf = (key) => Math.floor(key / SPAN) - HALF;
   const rowOf = (key) => (key % SPAN) - HALF;
-  const inside = holds;
+  const inside = typeof beyond === "function" ? (lng, lat) => holds(lng, lat) === true || beyond(lng, lat) === true : holds;
   // Spread out from its places through what it holds: each point of the net it reaches, held or not.
   const held = new Map();
   const queue = [];
   const reach = (col, row) => {
     const key = keyOf(col, row);
     if (held.has(key) || held.size >= most) return false;
-    const yes = holds(ox + col * stepX, oy + row * stepY) === true;
-    held.set(key, yes);
+    const lng = ox + col * stepX;
+    const lat = oy + row * stepY;
+    const yes = holds(lng, lat) === true;
+    held.set(key, yes || (typeof beyond === "function" && beyond(lng, lat) === true));
     if (yes) queue.push(col, row);
     return yes;
   };

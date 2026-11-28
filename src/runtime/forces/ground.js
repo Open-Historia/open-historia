@@ -623,8 +623,10 @@ export const createGround = (atlas, holders, stored = {}) => {
   // lie in it, it does not run out through it. Kept with the fill, it is then what the fill holds between its
   // places, and what the map draws.
   // With `starts`, `within` and `areaKm2` (narrow ground: taking.js closeNarrow), it is traced from those places
-  // through its side's ground that lies within what was found closed round, and no farther.
-  const traceFill = (region, records, at, { starts = null, within = null, areaKm2 = 0 } = {}) => {
+  // through its side's ground that lies within what was found closed round, and no farther; with `step`, over a
+  // net no coarser than that where the ground is small enough (narrow ground narrows to tips, and a sliver may be
+  // narrower than the usual net's step, which a coarser net passes between, and leaves: closeNarrow).
+  const traceFill = (region, records, at, { starts = null, within = null, areaKm2 = 0, step = 0 } = {}) => {
     const made = records[at];
     const record = atlas.regions[region];
     const { places, spacing } = placesFiled(region);
@@ -635,10 +637,11 @@ export const createGround = (atlas, holders, stored = {}) => {
       holds: (lng, lat) => inRegion(atlas, region, lng, lat)
         && (within ? within(lng, lat) : !made.rivals.has(placeNear(region, lng, lat)))
         && made.from.has(nameKey(holderAmong(records, at - 1, region, lng, lat, -1, filed))),
-      km: Math.max(TRACE_KM_LEAST, Math.sqrt(area / TRACE_POINTS)),
+      km: Math.max(step > 0 ? step : TRACE_KM_LEAST, Math.sqrt(area / TRACE_POINTS)),
       kx: record.kx,
       ky: record.ky,
       most: 4 * TRACE_POINTS,
+      beyond: (lng, lat) => !inRegion(atlas, region, lng, lat),
     });
   };
   // Ground a ring closed round falls (taking.js fillSurrounded): in a region, the places it took (indices into
@@ -647,7 +650,7 @@ export const createGround = (atlas, holders, stored = {}) => {
   // ground (taking.js closeNarrow) is traced from `starts` within what `within` says was closed round, and may
   // take none of the region's places: its outline is then all it holds.
   // Returns the fill as kept, or null where there is nothing to take.
-  const fill = (owner, region, places, fromNames, { outline = false, starts = null, within = null, areaKm2 = 0 } = {}) => {
+  const fill = (owner, region, places, fromNames, { outline = false, starts = null, within = null, areaKm2 = 0, step = 0 } = {}) => {
     const name = clean(owner);
     const fromList = [...new Set(list(fromNames).map(clean).filter(Boolean))];
     const all = samplesOf(atlas, region);
@@ -671,7 +674,7 @@ export const createGround = (atlas, holders, stored = {}) => {
       lists.set(region, records);
     }
     records.push(made);
-    if (outline || narrow) made.shape = traceFill(region, records, records.length - 1, narrow ? { starts, within, areaKm2 } : {});
+    if (outline || narrow) made.shape = traceFill(region, records, records.length - 1, narrow ? { starts, within, areaKm2, step } : {});
     if (taken.size === 0 && !(made.shape?.length > 0)) {
       // (Narrow ground with no outline to hold it by: nothing taken.)
       records.pop();
@@ -825,6 +828,7 @@ export const createGround = (atlas, holders, stored = {}) => {
       ky: record.ky,
       most: 4 * TRACE_POINTS,
       past: 0,
+      beyond: (lng, lat) => !inRegion(atlas, region, lng, lat),
     });
   };
 
