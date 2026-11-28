@@ -45,6 +45,9 @@ export const MAP_LAYER_ORDER = [
   "group-areas-tint",
   // ...and the same tint over the ground a group's troops have taken inside a region (ForcesLayers.jsx).
   "forces-ground-tint",
+  // ...and, while a skip's war is played, the ground taken that day as far as the troops have got, over those
+  // regions' own (useGroundTaking.js).
+  "forces-taking",
   // Ground that fell for being surrounded, in the colour it had for a moment over its new one (forcesFilling.js)...
   "forces-filling",
   // The ground a battlefield's troops have taken, painted in their colour

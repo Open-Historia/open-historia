@@ -11,7 +11,9 @@
 //                 the reveal as the Events panel stands: { fromDate, toDate, events, shown } (shown the index of the
 //                 event being read, -1 before the first), or null where the player is not going through one
 //   sameRunStart  whether a run's ways (world.forces.tracks) are of the turn a reveal is of
-//   revealTarget  the day of a run the map is to stand at for a reveal: { day, stepping }
+//   revealTarget  the day of a run the map is to stand at for a reveal: { day, stepping }; never earlier for an event
+//                 further on (the latest day of the events read so far)
+//   dayOfRow      the day a row of the ground taken was laid on, by the engine's clock
 //   claimsAsOf    the ground taken (world.forces.claims) as it stood on a day of the run
 //   pocketsDue    of the pockets that fell for being surrounded (world.forces.filled), those fallen by a day of it
 //
@@ -63,6 +65,13 @@ export const sameRunStart = (tracks, fromDate) => {
 // At an event: the evening of the day the engine had it happen (span.js, the same reckoning the run was laid out
 // by), so what the event tells of is seen done. Before the first: the run's first morning. At the last, after it,
 // and where there is no reveal of this run: its end.
+//
+// "out of nowhere all the troops returned to an earlier position for one event and on the next event went back to
+// where they were meant to be" (the owner, 2026-11-28). The events of a turn are not told in the order of their
+// dates: the engine's own reports of the war, and the story's, may be dated a day or a week before the one read
+// just before them, and the map went back to that day and on again at the next. The war on the map now stands at
+// the latest day of any event read so far: going on to an event dated earlier holds it where it is, and only going
+// back to an earlier event (or opening the panel on one) takes it back, to the latest day of those up to it.
 export const revealTarget = (tracks, given = reveal) => {
   const days = Math.max(0, Math.round(Number(tracks?.n) || 0));
   if (!given || !sameRunStart(tracks, given.fromDate)) return { day: days, stepping: false };
@@ -70,15 +79,16 @@ export const revealTarget = (tracks, given = reveal) => {
   if (given.shown >= events.length - 1) return { day: days, stepping: true };
   if (given.shown < 0) return { day: 0, stepping: true };
   const span = forcesSpan({ fromDate: given.fromDate, toDate: given.toDate, requestedDays: days, events });
-  const day = span.dayOf(events[given.shown]);
-  return { day: Math.max(0, Math.min(days, day + 1)), stepping: true };
+  let day = 0;
+  for (let at = 0; at <= given.shown; at += 1) day = Math.max(day, span.dayOf(events[at]) + 1);
+  return { day: Math.max(0, Math.min(days, day)), stepping: true };
 };
 
 // ---- the ground as it stood ----------------------------------------------------------------
 
 // The day a row of the ground taken was laid on, by the engine's clock (state.js claims): a band's is its seventh
 // number, a fill's and a settled part's its third.
-const dayOfRow = (row) => Number(row?.[1] === "fill" || row?.[1] === "part" ? row?.[2] : row?.[6]);
+export const dayOfRow = (row) => Number(row?.[1] === "fill" || row?.[1] === "part" ? row?.[2] : row?.[6]);
 
 // The ground taken as it stood `day` days into the run whose ways are `tracks`: each region's rows laid before then
 // (the engine's clock, `clock`, was tracks.n days on from the run's first morning when it ended). The same claims

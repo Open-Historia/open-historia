@@ -37,7 +37,8 @@
 // as it landed, whatever the player was reading. The clock now goes where the reveal is (forcesReveal.js): to the
 // day of each event as the player comes to it, from the day it was at, in a short move (stepLength: as long as
 // the troops have far to go between the two, from STEP_MS_LEAST to STEP_MS_MOST, easing in and out), and stands
-// there until the next. Going back to an earlier day goes back the same way. Where the player is not going
+// there until the next. Going back to an earlier event goes back the same way; going on to an event dated earlier
+// than the day shown holds the war where it is (forcesReveal.js revealTarget). Where the player is not going
 // through the events (the panel shut, the reveal skipped, or read whole before the run came in) the rest of the
 // run is played out to its end at the pace above. With Reduce motion on, the clock jumps: nothing is moved.
 
@@ -297,12 +298,49 @@ export const frameOf = (given, now = performance.now(), { least = 0 } = {}) => {
     given.cost = 0;
   }
   given.frame = { at: now, day, done, draw };
+  if (draw) noteWholeDay(given, day);
   return given.frame;
 };
 export const noteFrameCost = (given, ms) => {
   if (given && ms > 0) given.cost = (given.cost ?? 0) + ms;
 };
 
-// The day the ground taken is drawn at for a run (forcesReveal.js claimsAsOf): where the clock is going, and the
-// run's end where it is shown as it stands.
-export const groundDayOf = (key) => (playing && playing.key === key ? playing.to : Infinity);
+// "also troops still not taking land", "but then suddenly it updates to show the land they took", "like with the old
+// war engine it should show the land being taken as the troops advance and take it" (the owner, 2026-11-28). The
+// ground taken was drawn as it stood on the day the clock was going to, worked out off the page while the troops
+// marched, and so came in all at once, mostly after they had got there. The old engine's ground was played on the
+// clock its troops were (FrontLayers.jsx, frontPaint.js seek: every cell taken at the moment a troop came over it).
+// Now the ground's whole shapes are drawn as they stood at the last evening the frames have passed (the whole day
+// reached, told as the frames reach it), and the day under way is drawn over them as far as each formation has got
+// (forcesTaking.js, useGroundTaking.js). With "Ground changing hands" reduced, the ground goes straight to the day
+// the clock is going to, as before.
+//
+//   groundDayOf    the day the ground's whole shapes are drawn at for a run (forcesReveal.js claimsAsOf): the whole
+//                  day the frames have reached, or where the clock is going with the ground's motion reduced; the
+//                  run's end where it is shown as it stands
+//   onGroundDay    told each time that changes
+const groundListeners = new Set();
+const tellGround = () => {
+  for (const listener of [...groundListeners]) listener();
+};
+const wholeDayOf = (day) => Math.floor(day + 1e-9);
+export const groundDayOf = (key, reduce = motionReduced("ground")) => {
+  if (!playing || playing.key !== key) return Infinity;
+  if (reduce) return playing.to;
+  return playing.whole ?? wholeDayOf(playing.from);
+};
+export const onGroundDay = (listener) => {
+  groundListeners.add(listener);
+  const unlisten = onPlaying(listener);
+  return () => {
+    groundListeners.delete(listener);
+    unlisten();
+  };
+};
+// (A frame has reached a day: the ground is told when it has passed another evening.)
+const noteWholeDay = (given, day) => {
+  const whole = wholeDayOf(day);
+  if (given.whole === whole) return;
+  given.whole = whole;
+  if (playing === given) tellGround();
+};

@@ -174,13 +174,19 @@ test("the regions drawn here are told to the political map beside the battlefiel
   assert.equal(getForcesGround().length, 1);
   assert.deepEqual(getForcesGround()[0].shapes.fills.map((fill) => fill.land).sort(), ["Aland", "Borduria"]);
   const first = getForcesGround()[0];
+  assert.equal(first.day, Infinity, "drawn as the ground stands where no day of a run is asked for");
   setForcesGroundJobs(jobs([["Aland", lng, lat, lng + 0.3, lat, 10, 1]]));
   await settled();
   assert.equal(getForcesGround()[0], first, "the same ground is not worked out again");
-  setForcesGroundJobs(jobs([["Aland", lng, lat, lng + 0.3, lat, 10, 1], ["Aland", lng, lat, lng, lat + 0.3, 10, 2]]));
+  setForcesGroundJobs(jobs([["Aland", lng, lat, lng + 0.3, lat, 10, 1], ["Aland", lng, lat, lng, lat + 0.3, 10, 2]]), 4);
   assert.equal(getForcesGround()[0], first, "it goes on being drawn as it was until its new shapes are in");
   await settled();
   assert.notEqual(getForcesGround()[0].key, first.key);
+  assert.equal(getForcesGround()[0].day, 4, "the shapes carry the day of the run they were drawn as of");
+  // A region the run takes ground in later is drawn here from the first, whole, with nothing taken in it yet.
+  const later = groundJobs({ atlas: kit.atlas, claims: {}, landOf: (region) => kit.map.owners.get(region) ?? "", also: new Set([id]) });
+  assert.deepEqual(later.map((entry) => [entry.id, entry.job.bands.length]), [[id, 0]]);
+  assert.equal(groundJobs({ atlas: kit.atlas, claims: {}, landOf: (region) => kit.map.owners.get(region) ?? "" }).length, 0);
   setForcesGroundJobs([]);
   assert.equal(getForcesGround().length, 0, "a region with no ground taken in it any more is let go at once");
   assert.equal(shown.length, 3);

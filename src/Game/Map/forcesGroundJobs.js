@@ -79,16 +79,21 @@ const hashOf = (text) => {
 //   landOf    (regionId) => the country whose land it is in the records
 //   groupOf   (regionId) => the group in whose area it lies, or ""
 //   isGroup   (name) => whether a holder is a group
-export const groundJobs = ({ atlas, claims = {}, bases = null, landOf = () => "", groupOf = () => "", isGroup = () => false } = {}) => {
+//   also      regions drawn here whether or not they have ground taken in them yet: those the troops take ground in
+//             later in the run being played, whose ground is drawn as they go (useGroundTaking.js) over shapes of
+//             these (the map's own fill and borders left out of them for the whole of the playing)
+export const groundJobs = ({ atlas, claims = {}, bases = null, landOf = () => "", groupOf = () => "", isGroup = () => false, also = null } = {}) => {
   if (!atlas?.regions?.length) return [];
   const fold = (name) => clean(name).toLowerCase();
   const stale = (id) => Boolean(bases) && typeof bases[id] === "string" && fold(bases[id]) !== fold(clean(groupOf(id)) || clean(landOf(id)));
   const bandsOf = (id) => (stale(id) ? [] : list(claims?.[id]));
   const told = (index, anchor) => regionTold(atlas, index, anchor, { landOf, groupOf, bands: bandsOf(atlas.regions[index].id) });
   const jobs = [];
-  for (const id of Object.keys(claims && typeof claims === "object" ? claims : {}).sort()) {
+  const ids = new Set(Object.keys(claims && typeof claims === "object" ? claims : {}));
+  for (const id of also ?? []) ids.add(String(id));
+  for (const id of [...ids].sort()) {
     const index = atlas.indexOf.get(id);
-    if (index === undefined || bandsOf(id).length === 0) continue;
+    if (index === undefined || (bandsOf(id).length === 0 && !also?.has?.(id))) continue;
     const region = atlas.regions[index];
     const anchor = region.at[0];
     const own = told(index, anchor);
