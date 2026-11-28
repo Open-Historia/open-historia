@@ -55,6 +55,27 @@ const SPIRAL_TRIES = 1024;
 const HALVINGS = 12;
 // One that went no further than this today stood still (run.js evening).
 const STILL_KM = 2;
+// The places of the golden spiral looked at, worked out once: [east, north] of each, in steps of its spacing.
+const SPIRAL_KEPT = SPIRAL_TRIES + 1;
+const SPIRAL = new Float64Array(SPIRAL_KEPT * 2);
+for (let index = 0; index < SPIRAL_KEPT; index += 1) [SPIRAL[index * 2], SPIRAL[index * 2 + 1]] = spiralStep(index);
+// How many spirals' regions are kept at most (spiralRegions): past them, those kept are let go and found again.
+const SPIRALS_KEPT_MOST = 4096;
+
+// The regions the places of the spiral round a place at a spacing lie in, as far as they have been asked (-2 where
+// not yet), kept in `spirals` (a Map). Formations crowded on an island or a coast, the spiral round them mostly sea,
+// looked at a thousand places of it a day each, the same every day, and asking which region each lay in was nearly
+// all of what keeping a day's formations apart cost (the owner's month in Mexico, 2026-11-28).
+const spiralRegions = (spirals, at, step, tries) => {
+  const key = `${at[0]}|${at[1]}|${step}`;
+  let regions = spirals.get(key);
+  if (!regions || regions.length <= tries) {
+    if (spirals.size >= SPIRALS_KEPT_MOST) spirals.clear();
+    regions = new Int32Array(tries + 1).fill(-2);
+    spirals.set(key, regions);
+  }
+  return regions;
+};
 
 // The first place of the golden spiral round `at` ([lng, lat]) that is on ground that will do and free: for each kind
 // of ground in turn (`fits`, best first: (place, region) => whether it will do), at each spacing in turn (`steps`, in
@@ -65,14 +86,22 @@ const STILL_KM = 2;
 //           so (nobody leaves a place in the meantime): the next looked for there, on the same ground (`ground`, a
 //           word for the kinds of ground it may be put on), begins past them
 //   reached   told the km the place found is free at (`km`): less than `least` where the spiral was drawn tighter
-export const placeApart = (at, { measure, regionAt, steps, fits, free, least, tries = SPIRAL_TRIES, closer = true, memo = null, ground = "", reached = null }) => {
+//   spirals   the regions the places of spirals already drawn lie in, kept by the caller as long as it likes
+//             (spiralRegions): a spiral drawn again round the same place at the same spacing lies in the same regions
+export const placeApart = (at, { measure, regionAt, steps, fits, free, least, tries = SPIRAL_TRIES, closer = true, memo = null, ground = "", reached = null, spirals = null }) => {
   const look = (fit, step, km, pass) => {
     const key = memo ? `${at[0]}|${at[1]}|${ground}|${pass}|${step}` : "";
     let first = memo?.get(key) ?? 1;
+    const regions = spirals ? spiralRegions(spirals, at, step, tries) : null;
     for (let index = first; index <= tries; index += 1) {
-      const [east, north] = spiralStep(index);
+      const [east, north] = index < SPIRAL_KEPT ? [SPIRAL[index * 2], SPIRAL[index * 2 + 1]] : spiralStep(index);
       const place = offsetBy(at[0], at[1], east * step, north * step, measure);
-      if (fit(place, regionAt(place[0], place[1])) && free(place[0], place[1], km)) {
+      let region = regions ? regions[index] : -2;
+      if (region === -2) {
+        region = regionAt(place[0], place[1]);
+        if (regions) regions[index] = region;
+      }
+      if (fit(place, region) && free(place[0], place[1], km)) {
         memo?.set(key, index);
         if (reached) reached.km = km;
         return place;
@@ -108,8 +137,9 @@ export const placeApart = (at, { measure, regionAt, steps, fits, free, least, tr
 //   fitsOf(thing)    the kinds of ground it may be put on, best first
 //   groundOf(thing)  a word for them: two that stand on one place with the same word may be put on the same ground
 //   move(thing, place, region)   puts it there
+//   spirals          the regions of spirals drawn before, kept by the caller (placeApart), or null
 // Returns how many were moved.
-export const keepApart = (things, { measure, regionAt, apartKm, stepsOf, fitsOf, groundOf = () => "", move }) => {
+export const keepApart = (things, { measure, regionAt, apartKm, stepsOf, fitsOf, groundOf = () => "", move, spirals = null }) => {
   const sheet = sheetOf(measure);
   const memo = new Map();
   const free = (lng, lat, km) => {
@@ -121,7 +151,7 @@ export const keepApart = (things, { measure, regionAt, apartKm, stepsOf, fitsOf,
     if (!Number.isFinite(thing?.lng) || !Number.isFinite(thing?.lat)) continue;
     if (!free(thing.lng, thing.lat, apartKm)) {
       const reached = { km: apartKm };
-      const place = placeApart([thing.lng, thing.lat], { measure, regionAt, steps: stepsOf(thing), fits: fitsOf(thing), free, least: apartKm, memo, ground: groundOf(thing), reached });
+      const place = placeApart([thing.lng, thing.lat], { measure, regionAt, steps: stepsOf(thing), fits: fitsOf(thing), free, least: apartKm, memo, ground: groundOf(thing), reached, spirals });
       if (place && !(reached.km < apartKm && free(thing.lng, thing.lat, reached.km / 2))) {
         move(thing, place, regionAt(place[0], place[1]));
         moved += 1;
@@ -153,10 +183,14 @@ export const keepRunApart = (run, { fresh = null } = {}) => {
   const apartKm = separationKm(era);
   const steps = [apartKm];
   const regionAt = (lng, lat) => atlas.regionAt(lng, lat);
+  // (The regions round where they stand, kept with the map as its shapes are: most stand where they stood yesterday,
+  // and a copy of a war trying a plan stands them where the war does.)
+  if (!atlas.spirals) atlas.spirals = new Map();
   return keepApart([...still, ...went, ...come], {
     measure,
     regionAt,
     apartKm,
+    spirals: atlas.spirals,
     stepsOf: () => steps,
     // (Where it may stand turns on whose it is, whether it is falling back, and whether its order lets it trespass.)
     groundOf: (troop) => (troop.region < 0 ? "sea" : `${troop.key}|${troop.task?.kind === "back" ? 1 : 0}|${troop.task?.trespass ? 1 : 0}`),

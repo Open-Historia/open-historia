@@ -101,6 +101,7 @@ import { acrossLink, inRegion, linkPlace, samplesOf } from "./atlas.js";
 import { CLEAR_SHARE, CONTACT_KM, FINISH_SHARE, LINK_KM, MOP_UP_DAYS, TAKE_KM } from "./constants.js";
 import { cosine, drawFrom, kmBetween, localKm, offsetBy, pointBetween, sine } from "./globe.js";
 import { enemyNearShape } from "./lines.js";
+import { sheetOf } from "./nearby.js";
 import { nameKey } from "./parties.js";
 import { crossingHeld, networkOf } from "./supply.js";
 
@@ -554,16 +555,18 @@ const sweepLines = (run, painters, { lay, chance }) => {
   const { atlas, era } = run;
   const { measure } = atlas;
   const reach = LINK_KM[era];
-  // (Filed by the regions they stand in: each looks for its neighbours among those near.)
-  const byRegion = new Map();
+  // (Filed by the squares of the map they stand in, nearby.js: each looks for its neighbours among those within a
+  // line's reach of it, and not among every painter of every region near it, hundreds of them where a country's
+  // whole army goes forward.)
+  const sheet = sheetOf(measure);
+  let filed = 0;
   for (const painter of painters) {
     if (!painter.going) continue;
-    const here = byRegion.get(painter.troop.region);
-    if (here) here.push(painter);
-    else byRegion.set(painter.troop.region, [painter]);
+    sheet.add({ lng: painter.here[0], lat: painter.here[1], painter });
+    filed += 1;
   }
-  if (byRegion.size === 0) return;
-  const near = (one) => atlas.regionsNear(one.here[0], one.here[1], reach).flatMap((region) => byRegion.get(region) ?? []);
+  if (filed === 0) return;
+  const near = (one) => sheet.near(one.here[0], one.here[1], reach).map((entry) => entry.painter);
   const links = lineNeighbours(painters, { reach, measure, near });
   const enemyKm = (owner, place, km) => enemyNearShape(run, owner, [place], km);
   if (!run.lineEnds) run.lineEnds = new Map();
@@ -1170,6 +1173,8 @@ const NARROW_WITHIN_STEPS = 1;
 // so many points of it (16 km2 in the modern era; ground that broad holds points of the usual net).
 const FINE_OF_NET = 1 / 8;
 const FINE_MOST = 256;
+// The most points of one net whose regions are kept with the map (narrowReader).
+const NET_REGIONS_MOST = 1 << 21;
 
 // Narrow ground surrounded. "why are these encircled areas with no enemy
 // troops not being filled in" (the owner, 2026-11-27): an advance in lanes
@@ -1211,16 +1216,18 @@ const narrowReader = (run) => {
   // The net is laid in degrees, a step across as broad as one up at the whole degree of latitude it is laid for:
   // one net to each such degree, so that two looks near each other share their points.
   const nets = new Map();
-  // (The region each point of a net lies in never changes: kept for the run, as the map's own shapes are.)
-  if (!run.netRegions) run.netRegions = new Map();
+  // (The region each point of a net lies in never changes: kept with the map, as its own shapes are, for every run on
+  // it and every copy of a war trying a plan; past NET_REGIONS_MOST points of one net, let go and asked again.)
+  if (!atlas.netRegions) atlas.netRegions = new Map();
   const netFor = (lat) => {
     const degree = Math.round(lat);
     let made = nets.get(degree);
     if (!made) {
       const stepX = offsetBy(0, degree, net, 0, measure)[0];
       const stepY = offsetBy(0, degree, 0, net, measure)[1] - degree;
-      if (!run.netRegions.has(degree)) run.netRegions.set(degree, new Map());
-      made = { degree, stepX, stepY, cells: new Map(), of: new Map(), regions: run.netRegions.get(degree) };
+      const kept = `${degree}|${net}`;
+      if (!atlas.netRegions.has(kept) || atlas.netRegions.get(kept).size > NET_REGIONS_MOST) atlas.netRegions.set(kept, new Map());
+      made = { degree, stepX, stepY, cells: new Map(), of: new Map(), regions: atlas.netRegions.get(kept) };
       nets.set(degree, made);
     }
     return made;
