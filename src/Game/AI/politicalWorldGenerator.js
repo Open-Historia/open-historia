@@ -2,6 +2,7 @@
 
 import { callAI } from "./main.jsx";
 import { generatePoliticalWorldProposalsCore, reverifyPoliticalWorldProposalsCore } from "./politicalWorldGeneratorCore.js";
+import { reviewGroundedPoliticalDraftCore } from "./politicalWorldV3/groundedReviewCore.js";
 
 // Real provider entry point. Phase006C can call this from Scenario Editor review
 // UX; Phase006B deliberately returns validated proposals and never writes world
@@ -21,3 +22,9 @@ export {
   POLITICAL_WORLD_GENERATION_TOOL,
   POLITICAL_WORLD_HISTORICAL_VERIFICATION_TOOL,
 } from "./politicalWorldGeneratorCore.js";
+
+// Explicit opt-in; the existing generation and review UI never calls this path.
+export const reviewGroundedPoliticalDraft = (options = {}) => reviewGroundedPoliticalDraftCore({
+  ...options,
+  callModel: options.callModel ?? callAI,
+});

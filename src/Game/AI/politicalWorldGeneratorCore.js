@@ -2200,6 +2200,12 @@ export const validateHistoricalVerificationPayload = ({ payload, entries, contex
       continue;
     }
     if (diagnostic.verdict === "confirmed") {
+      if (context.rejectUnownedCorrectionFields && (raw?.replaceRepresentationEntities === true || clean(raw?.correctedIdentityJson))) {
+        diagnostic.errors.push("Confirmed grounded review cannot carry a correction");
+        unresolved.push({ entry, errors: [...diagnostic.errors] });
+        diagnostics.push(diagnostic);
+        continue;
+      }
       if (diagnostic.correctionScopes.length) {
         diagnostic.errors.push("Temporal verifier confirmed this polity but returned non-empty correctionScopes");
         unresolved.push({ entry, errors: [...diagnostic.errors] });
@@ -2222,6 +2228,20 @@ export const validateHistoricalVerificationPayload = ({ payload, entries, contex
       unresolved.push({ entry, errors: [...diagnostic.errors] });
       diagnostics.push(diagnostic);
       continue;
+    }
+    const parsed = parseHistoricalIdentityJson(raw?.correctedIdentityJson);
+    // Closed grounded drafts expose only their generated additions to review.
+    // Reject protected-field corrections before naming/temporal scope projection.
+    if (context.rejectUnownedCorrectionFields && (isPlainObject(parsed) || diagnostic.replaceRepresentationEntities)) {
+      const issue = historicalCorrectionOwnershipIssue(parsed ?? {}, entry, diagnostic.replaceRepresentationEntities);
+      if (issue) {
+        diagnostic.protectedOwnershipConflict = true;
+        diagnostic.temporalCorrectionEstablished = diagnostic.issueKind !== "naming";
+        diagnostic.errors.push(issue);
+        unresolved.push({ entry, errors: [...diagnostic.errors] });
+        diagnostics.push(diagnostic);
+        continue;
+      }
     }
     if (diagnostic.issueKind === "naming") {
       if (context?.correctionRequiredPolities?.has(polityKey)) {
@@ -2254,7 +2274,6 @@ export const validateHistoricalVerificationPayload = ({ payload, entries, contex
     // Valid declared temporal scopes preserve the existing fail-closed behavior
     // even when the issue wording itself is terse or ambiguous.
     diagnostic.temporalCorrectionEstablished = true;
-    const parsed = parseHistoricalIdentityJson(raw?.correctedIdentityJson);
     const scoped = historicalIdentityCorrectionScope(parsed, entry.proposal.actorPatch, entry.item, diagnostic.correctionScopes);
     diagnostic.correctedIdentity = clone(scoped);
     if (!isPlainObject(scoped) || !Object.keys(scoped).length) {
@@ -2468,6 +2487,7 @@ const runHistoricalIdentityVerificationPass = async ({
   reviewContextByPolity = {},
   initialCorrectionRequiredPolities = [],
   pass = "initial",
+  protectedGeneratedReview = false,
 } = {}) => {
   const batches = [];
   const diagnostics = [];
@@ -2540,7 +2560,13 @@ const runHistoricalIdentityVerificationPass = async ({
         const checked = validateHistoricalVerificationPayload({
           payload,
           entries: unresolvedEntries,
-          context: { scenarioDate, historyAuthority, politicalActors, allowEntityExpansionByPolity, correctionRequiredPolities },
+          context: {
+            scenarioDate, historyAuthority, politicalActors, allowEntityExpansionByPolity, correctionRequiredPolities,
+            ...(protectedGeneratedReview ? {
+              requireOwnedCorrections: true, rejectUnownedCorrectionFields: true,
+              behaviorallyCompleteStandard: true, requireRepresentationCoverage: true, reviewLegislativeCoverage: true,
+            } : {}),
+          },
         });
         for (const diagnostic of checked.diagnostics) {
           if (diagnostic.temporalCorrectionEstablished === true && diagnostic.status === "failed") {
@@ -2793,6 +2819,7 @@ const runTemporalIdentitySentinel = async ({
   callModel,
   signal,
   onBatch,
+  requireExplicitAttestation = false,
 } = {}) => {
   const requested = Array.isArray(entries) ? entries : [];
   const chunks = [];
@@ -2822,7 +2849,7 @@ const runTemporalIdentitySentinel = async ({
       tool: POLITICAL_WORLD_TEMPORAL_SENTINEL_TOOL,
     });
     const payload = parseResponseObject(response);
-    const checked = validateTemporalSentinelPayload({ payload, entries: batchEntries });
+    const checked = validateTemporalSentinelPayload({ payload, entries: batchEntries, requireExplicitAttestation });
     for (const polityKey of checked.clearPolities) clearPolities.add(polityKey);
     for (const [polityKey, finding] of checked.challenges) challenges.set(polityKey, finding);
     warnings.push(...checked.warnings);
@@ -2973,6 +3000,7 @@ const runHistoricalIdentityVerification = async ({
   signal,
   onBatch,
   reusePriorHistoricalVerification = false,
+  protectedGeneratedReview = false,
 } = {}) => {
   const requestedEntries = Array.isArray(entries) ? entries : [];
 
@@ -3001,6 +3029,7 @@ const runHistoricalIdentityVerification = async ({
         callModel,
         signal,
         onBatch,
+        protectedGeneratedReview,
         pass: "consensus-a",
       })
       : { entries: [], failures: [], warnings: [], diagnostics: [], batches: [], confirmed: 0, corrected: 0 };
@@ -3025,6 +3054,7 @@ const runHistoricalIdentityVerification = async ({
       callModel,
       signal,
       onBatch,
+      protectedGeneratedReview,
       pass: "consensus-a",
     });
   }
@@ -3046,6 +3076,7 @@ const runHistoricalIdentityVerification = async ({
     callModel,
     signal,
     onBatch,
+    requireExplicitAttestation: protectedGeneratedReview,
   });
 
   const agreedEntries = [];
@@ -3087,6 +3118,7 @@ const runHistoricalIdentityVerification = async ({
       onBatch,
       reviewContextByPolity: consensusAdjudicationContextByPolity({ entries: disputedEntries, passA, sentinel, scenarioDate }),
       initialCorrectionRequiredPolities: stickyAdjudicationPolities,
+      protectedGeneratedReview,
       pass: "consensus-adjudication",
     })
     : { entries: [], failures: [], warnings: [], diagnostics: [], batches: [], confirmed: 0, corrected: 0 };
@@ -3169,6 +3201,7 @@ const runHistoricalIdentityVerification = async ({
       signal,
       onBatch,
       reviewContextByPolity: collisionReviewContextByPolity(initialCollisions, scenarioDate),
+      protectedGeneratedReview,
       pass: "collision-recheck",
     });
 
@@ -4191,6 +4224,7 @@ export const reverifyPoliticalWorldProposalsCore = async ({
   generatedAt = () => new Date().toISOString(),
   signal,
   onBatch,
+  protectedGeneratedReview = false,
 } = {}) => {
   if (typeof callModel !== "function") throw new Error("Political World historical re-check requires a callModel function");
   if (!isPlainObject(result) || !Array.isArray(result.proposals)) throw new Error("Historical re-check requires an existing Political World generation result");
@@ -4253,6 +4287,7 @@ export const reverifyPoliticalWorldProposalsCore = async ({
     signal,
     onBatch,
     reusePriorHistoricalVerification: true,
+    protectedGeneratedReview,
   });
   const verifiedByKey = new Map(verified.entries.map((entry) => [entry.item.polityKey, entry]));
   const failedKeys = new Set(verified.failures.map((failure) => failure.polityKey));
