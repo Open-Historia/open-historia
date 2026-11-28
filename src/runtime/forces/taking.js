@@ -97,7 +97,7 @@
 // Pure, and runs in bare node.
 
 import { forceGroupName } from "../groups.js";
-import { acrossLink, linkPlace, samplesOf } from "./atlas.js";
+import { acrossLink, inRegion, linkPlace, samplesOf } from "./atlas.js";
 import { CLEAR_SHARE, CONTACT_KM, FINISH_SHARE, LINK_KM, MOP_UP_DAYS, TAKE_KM } from "./constants.js";
 import { cosine, drawFrom, kmBetween, localKm, offsetBy, pointBetween, sine } from "./globe.js";
 import { enemyNearShape } from "./lines.js";
@@ -1418,8 +1418,12 @@ const narrowReader = (run) => {
   const edgeOf = (to, shape) => {
     for (const polygon of shape) {
       for (const ring of polygon) {
+        // (Its corners a step of the net apart at the closest: a tip narrower than that lies at one of them.)
+        let last = null;
         for (let at = 1; at < ring.length; at += 1) {
           const [lng, lat] = ring[at];
+          if (last && kmBetween(last[0], last[1], lng, lat, measure) < net) continue;
+          last = ring[at];
           for (const [dx, dy] of AROUND) fineLook(to, ...offsetBy(lng, lat, dx * EDGE_KM, dy * EDGE_KM, measure));
         }
       }
@@ -1442,13 +1446,13 @@ const narrowReader = (run) => {
     return null;
   };
   // A look from just beyond a band a country laid today: ground of its enemy's there, joined, falls if it is a pocket.
-  const look = (owner, lng, lat) => {
+  const look = (owner, lng, lat, fine = false) => {
     const grid = netFor(lat);
     const seed = cellOf(grid, Math.round(lng / grid.stepX), Math.round(lat / grid.stepY));
-    // (The point of the net nearest the place is not the enemy's: the place itself may be, in ground the net passes
-    // between.)
+    // (The point of the net nearest the place is not the enemy's: with `fine`, the place itself may be, in ground
+    // the net passes between.)
     if (!seed.holder || !relations.hostile(owner, seed.holder)) {
-      fineLook(owner, lng, lat);
+      if (fine) fineLook(owner, lng, lat, seed.region);
       return;
     }
     if (grid.of.has(seed.key) || !ground.has(seed.region)) return;
@@ -1462,8 +1466,11 @@ const narrowReader = (run) => {
   // net, and nothing ever looked at it. It is read here over a net FINE_OF_NET of the usual one round the place, no
   // farther than FINE_MOST points (past them it is ground the usual net reads): shut in all round (by its enemy's
   // ground, the sea, a country outside the war), it falls as narrow ground does, its outline traced as finely.
-  const fineLook = (owner, lng, lat) => {
-    const start = atlas.regionAt(lng, lat);
+  // (The region a place lies in, asked of the one a place near it lies in first: a look's point of the net, the
+  // point read before it.)
+  const regionNear = (lng, lat, near) => (near >= 0 && inRegion(atlas, near, lng, lat) ? near : atlas.regionAt(lng, lat));
+  const fineLook = (owner, lng, lat, near = -1) => {
+    const start = regionNear(lng, lat, near);
     if (start < 0 || !ground.has(start)) return;
     const side = ground.holderAt(lng, lat, start);
     if (!side || !relations.hostile(owner, side)) return;
@@ -1484,7 +1491,7 @@ const narrowReader = (run) => {
         if (seen.has(key)) continue;
         seen.set(key, null);
         const at = [lng + (col + dc) * stepX, lat + (row + dr) * stepY];
-        const region = atlas.regionAt(at[0], at[1]);
+        const region = regionNear(at[0], at[1], cells[turn].region);
         const holder = region >= 0 ? ground.holderAt(at[0], at[1], region) : "";
         if (!holder) continue;
         if (relations.together(holder, side)) {
@@ -1569,16 +1576,17 @@ const narrowReader = (run) => {
 
 // The narrow ground a band laid today closed round (narrowReader): looked for all round each band laid today that
 // makes an edge of what was taken (a formation's outer parts, where one stands, a line's places, the webs between
-// them, a neck across a gap), along both its sides and round both its ends, at rings LOOK_OUT steps of the net out
-// from its edge: the nearest hard by the edge, each LOOK_ALONG of a step apart, for slivers a hair broad (the
-// look reads the place itself where the net passes beside it: fineLook); the farthest out, a step apart, for
-// ground as broad as the net. Any of the enemy's ground a band shut in touches one of its edges. (Looked for from
-// the outer side of a formation's outer parts and ahead of it alone, ground shut in behind a line as it formed,
-// beside a neck, or where a formation turned was never looked at, and stood: 154 km2 of Nuevo Laredo behind the
-// owner's advance in Mexico, among others.)
+// them, a neck across a gap), along both its sides a step of the net apart and round both its ends, at rings
+// LOOK_OUT steps of the net out from its edge. On the ring hard by the edge the place itself is read, where the net
+// passes beside it (fineLook: a sliver a hair broad); on the rings farther out, the net's nearest point (ground as
+// broad as the net). Any of the enemy's ground a band shut in touches one of its edges. (Looked for from the outer
+// side of a formation's outer parts and ahead of it alone, ground shut in behind a line as it formed, beside a
+// neck, or where a formation turned was never looked at, and stood: 154 km2 of Nuevo Laredo behind the owner's
+// advance in Mexico, among others. Every place read hard by every edge, half a step apart, a month of the owner's
+// war in Mexico ran eight times as long: the place is read on one ring only.)
 const AROUND = [[1, 0], [-1, 0], [0, 1], [0, -1], [0.71, 0.71], [0.71, -0.71], [-0.71, 0.71], [-0.71, -0.71]];
-const LOOK_OUT = [0.01, 0.04, 0.1, 0.25, 0.5, 1.5];
-const LOOK_ALONG = [0.5, 0.5, 0.5, 0.5, 0.5, 1];
+const LOOK_OUT = [0.05, 0.5, 1.5];
+const LOOK_FINE = [true, false, false];
 const closeNarrow = (run, narrow) => {
   const { measure } = run.atlas;
   const { net, look, lookAt } = narrow;
@@ -1589,25 +1597,17 @@ const closeNarrow = (run, narrow) => {
     const length = Math.sqrt(ex * ex + ey * ey);
     for (let ring = 0; ring < LOOK_OUT.length; ring += 1) {
       const out = km + LOOK_OUT[ring] * net;
-      // (Round its ends as closely as along its sides: the half of each end that faces away from the band, all of a
-      // band of no length. A wedge is mostly left where the end of one band meets the side of another.)
-      const ux = length > 0 ? ex / length : 0;
-      const uy = length > 0 ? ey / length : 0;
-      const turns = Math.max(8, Math.ceil((2 * PI * out) / (LOOK_ALONG[ring] * net)));
-      for (let turn = 0; turn < turns; turn += 1) {
-        const dx = cosine((2 * PI * turn) / turns);
-        const dy = sine((2 * PI * turn) / turns);
-        const ahead = dx * ux + dy * uy;
-        if (length > 0 && ahead >= 0) look(owner, ...offsetBy(to[0], to[1], dx * out, dy * out, measure));
-        if (!(length > 0) || ahead <= 0) look(owner, ...offsetBy(from[0], from[1], dx * out, dy * out, measure));
+      const fine = LOOK_FINE[ring];
+      for (const end of length > 0 ? [from, to] : [from]) {
+        for (const [dx, dy] of AROUND) look(owner, ...offsetBy(end[0], end[1], dx * out, dy * out, measure), fine);
       }
       if (!(length > 0)) continue;
       const ax = ey / length;
       const ay = -ex / length;
-      const pieces = Math.ceil(length / (LOOK_ALONG[ring] * net));
+      const pieces = Math.ceil(length / net);
       for (let piece = 1; piece < pieces; piece += 1) {
         const along = pointBetween(from[0], from[1], to[0], to[1], piece / pieces, measure);
-        for (const side of [1, -1]) look(owner, ...offsetBy(along[0], along[1], side * ax * out, side * ay * out, measure));
+        for (const side of [1, -1]) look(owner, ...offsetBy(along[0], along[1], side * ax * out, side * ay * out, measure), fine);
       }
     }
   }
