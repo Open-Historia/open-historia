@@ -166,7 +166,7 @@ const snapped = (shape, step) => {
   }
   return out;
 };
-const clipped = (clip, operation, shapes) => {
+export const clipped = (clip, operation, shapes) => {
   try {
     return clip[operation](...shapes);
   } catch (error) {

@@ -13,8 +13,10 @@
 //
 // Pure, and runs in bare node: polygon-clipping is handed in.
 
+import { inRegion } from "../../runtime/forces/atlas.js";
 import { shapeOf } from "../../runtime/forces/state.js";
 import { regionPolygons } from "./forcesGroundJobs.js";
+import { clipped } from "./forcesGroundShapes.js";
 
 const list = (value) => (Array.isArray(value) ? value : []);
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
@@ -115,9 +117,25 @@ export const joinedShape = (clip, shapes, { kx = 70, ky = 111 } = {}) => {
   return shapeOf(shape) ?? [];
 };
 
+// A fill's outline cut by its region's border, as the ground layer cuts every holder's ground in a region
+// (forcesGroundShapes.js): it is traced a step of the engine's net past that border (runtime/forces/outline.js
+// `beyond`), and what it holds is cut by the border there; drawn uncut, it stood out over the region next door while
+// its border closed in. One that lies wholly in its region is drawn as traced; one that cannot be cut, likewise.
+const withinRegion = (clip, shape, atlas, id) => {
+  const index = atlas.indexOf.get(id);
+  if (index === undefined || shape.every((polygon) => polygon.every((ring) => ring.every(([lng, lat]) => inRegion(atlas, index, lng, lat))))) return shape;
+  const region = regionPolygons(atlas, id);
+  if (!region || region.length === 0) return shape;
+  try {
+    return clipped(clip, "intersection", [shape, region]);
+  } catch {
+    return shape;
+  }
+};
+
 // A turn's run with each pocket made one shape (runTurnForces with drawFills; forcesApply.js): its fills' outlines
-// (fillsMade) and the regions it took whole, joined, in forces.filled. Changes `result` and gives it back; the
-// outlines handed out with it are let go.
+// (fillsMade, each cut by its region's border) and the regions it took whole, joined, in forces.filled. Changes
+// `result` and gives it back; the outlines handed out with it are let go.
 //   atlas   the map (runtime/forces/atlas.js)
 export const drawPockets = (clip, { result, atlas } = {}) => {
   const forces = result?.forces;
@@ -126,7 +144,7 @@ export const drawPockets = (clip, { result, atlas } = {}) => {
   for (const made of list(result?.fillsMade)) {
     if (list(made?.shape).length === 0) continue;
     const shapes = byPocket.get(made.pocket) ?? [];
-    shapes.push(made.shape);
+    shapes.push(withinRegion(clip, made.shape, atlas, clean(made.region)));
     byPocket.set(made.pocket, shapes);
   }
   forces.filled = list(forces.filled).map((pocket, at) => {

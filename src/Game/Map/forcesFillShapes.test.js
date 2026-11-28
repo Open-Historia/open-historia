@@ -119,3 +119,25 @@ test("a pocket over regions is one shape: its regions joined, no seams and nothi
   const both = 2 * STEP * STEP * kx * ky;
   assert.ok(Math.abs(area - both) < 0.01 * both, `both regions once: ${Math.round(area)} km2 for ${Math.round(both)}`);
 });
+
+test("a fill's outline traced past its region's border closes in cut by that border, as the ground layer cuts it", () => {
+  // (runtime/forces/outline.js traces a fill a step of the net past its region's border; the closing-in drew that
+  // overhang over the region next door for its 2.2 s.)
+  const kit = worldOf({ layout: ["AB"], legend, step: STEP });
+  const id = kit.id(0, 1);
+  const { kx, ky } = kit.atlas.regions[kit.region(0, 1)];
+  // A square of Borduria's region from 0.2 of a step inside its western border to as far past it.
+  const [west, south] = kit.place(0, 1, -0.7, -0.2);
+  const [east, north] = kit.place(0, 1, -0.3, 0.2);
+  const border = (west + east) / 2;
+  const shape = [[[[west, south], [east, south], [east, north], [west, north], [west, south]]]];
+  const result = { forces: normalizeForces({ claims: {}, filled: [{ at: "d1", from: "Borduria", to: "Aland", regions: [id], whole: [] }] }), fillsMade: [{ pocket: 0, region: id, shape }] };
+  drawPockets(polygonClipping, { result, atlas: kit.atlas });
+  const [pocket] = result.forces.filled;
+  const [left, , right] = boxOf(pocket.shape);
+  assert.ok(Math.abs(left - border) * kx < 0.01, `cut at the border: ${((left - border) * kx).toFixed(3)} km from it`);
+  assert.ok(Math.abs(right - east) * kx < 0.01, "and as far into the region as it was traced");
+  const area = areaKm2(pocket.shape, kx, ky);
+  const half = (east - border) * kx * (north - south) * ky;
+  assert.ok(Math.abs(area - half) < 0.01 * half, `the region's half of it: ${Math.round(area)} km2 for ${Math.round(half)}`);
+});
