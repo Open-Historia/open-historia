@@ -25,10 +25,11 @@
 //
 // While the player goes through a skip's events, all of it stands as it stood
 // on the day of the event being read (forcesReveal.js): the troops and their
-// ways on the clock they are played by, and the ground taken as it was that
-// day, growing as the player goes on (each row of it carries the day it was
-// laid). A pocket that fell for being surrounded closes in as the reveal
-// reaches the day it fell.
+// ways on the clock they are played by, and the ground taken with them, frame
+// by frame: each band of the day under way drawn as far as its formation's
+// counter has got (useGroundTaking.js, forcesTaking.js) over the shapes of the
+// last evening passed (each row of it carries the day it was laid). A pocket
+// that fell for being surrounded closes in as the clock passes the day it fell.
 //
 // Stacking is MAP_LAYER_ORDER's (mapLayerOrder.js): the ground with the fills,
 // its border with the map's borders, the troops over the cities and under the
@@ -59,8 +60,10 @@ import { createGround } from "../../runtime/forces/ground.js";
 import { normalizeForces } from "../../runtime/forces/state.js";
 import ForcesArrows from "./ForcesArrows.jsx";
 import { useMarchReplay } from "./useMarchReplay.js";
-import { groundDayOf, onPlaying, runKeyOf } from "./forcesPlay.js";
+import { groundDayOf, onGroundDay, runKeyOf } from "./forcesPlay.js";
 import { claimsAsOf, pocketsDue } from "./forcesReveal.js";
+import { takingOf } from "./forcesTaking.js";
+import { useGroundTaking } from "./useGroundTaking.js";
 import { motionReduced } from "../../runtime/motion.js";
 import { tellForcesView, useForcesView } from "./forcesView.js";
 import { useEveryTroopShown } from "./troopDetail.js";
@@ -119,6 +122,13 @@ const TROOP_NAME_MIN_ZOOM = 7.5;
 const ROOM_TROOP_MIN_ZOOM = 2.5;
 const ROOM_TROOP_KIND_MIN_ZOOM = 6.5;
 const ROOM_TROOP_NAME_MIN_ZOOM = 6;
+
+// While a region's ground is drawn by the picture of the ground being taken (useGroundTaking.js), its own drawing
+// here is left out: the feature state `taking` of the ground's source.
+const TAKING = ["boolean", ["feature-state", "taking"], false];
+const leftOutWhileTaking = (opacity) => (Array.isArray(opacity) && opacity[0] === "interpolate"
+  ? [...opacity.slice(0, 3), ...opacity.slice(3).map((value, at) => (at % 2 === 1 ? ["case", TAKING, 0, value] : value))]
+  : ["case", TAKING, 0, opacity]);
 
 const OUTLINE_WIDTH = ["interpolate", ["linear"], ["zoom"], 1, 1.1, 3, 1.6, 6, 2.4, 9, 3, 12, 3.6];
 const OUTLINE_CASING_WIDTH = ["interpolate", ["linear"], ["zoom"], 1, 2.4, 3, 3.2, 6, 4.4, 9, 5.4, 12, 6.4];
@@ -195,22 +205,35 @@ const ForcesLayers = () => {
   }, [colorMap, polityOverrides, groups, diplomaticView]);
 
   // The ground taken, asked for as pieces of work a region (forcesGroundJobs.js) and drawn as they come back: as it
-  // stood on the day the clock of the last run is going to (forcesPlay.js groundDayOf), all of it where the run is
-  // shown as it stands.
+  // stood on the last evening the clock of the last run has passed (forcesPlay.js groundDayOf), all of it where the
+  // run is shown as it stands. The regions the run takes ground in are drawn here for the whole of it, so that what
+  // is taken in them as the troops go is drawn over their own shapes (useGroundTaking.js).
   const tracks = forces?.tracks ?? null;
   const runKey = useMemo(() => runKeyOf(tracks), [tracks]);
-  const groundDay = useSyncExternalStore(onPlaying, () => groundDayOf(runKey), () => Infinity);
+  const groundDay = useSyncExternalStore(onGroundDay, () => groundDayOf(runKey), () => Infinity);
   const claims = useMemo(
     () => claimsAsOf(forces?.claims ?? null, { clock: forces?.clock, tracks, day: groundDay }),
     [forces?.claims, forces?.clock, tracks, groundDay],
   );
+  // (A region handed over whole in the records since its claims were laid is all its new holder's: forcesGroundJobs.js.)
+  const handedOver = useMemo(() => {
+    const bases = forces?.bases ?? null;
+    if (!bases || !view) return () => false;
+    const fold = (name) => String(name ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+    return (id) => typeof bases[id] === "string" && fold(bases[id]) !== fold(view.groupOf(id) || view.landOf(id));
+  }, [forces?.bases, view]);
+  const taking = useMemo(
+    () => takingOf({ claims: begun ? forces?.claims : null, clock: forces?.clock, tracks, formations, skip: handedOver }),
+    [begun, forces?.claims, forces?.clock, tracks, formations, handedOver],
+  );
+  const runRegions = useMemo(() => new Set(taking.regions.keys()), [taking]);
   useEffect(() => {
     if (!begun || !view?.atlas || !claims) {
       setForcesGroundJobs([]);
       return;
     }
-    setForcesGroundJobs(groundJobs({ atlas: view.atlas, claims, bases: forces?.bases ?? null, landOf: view.landOf, groupOf: view.groupOf, isGroup: view.isGroup }));
-  }, [begun, view, claims, forces?.bases]);
+    setForcesGroundJobs(groundJobs({ atlas: view.atlas, claims, bases: forces?.bases ?? null, landOf: view.landOf, groupOf: view.groupOf, isGroup: view.isGroup, also: runRegions }), groundDay);
+  }, [begun, view, claims, forces?.bases, runRegions, groundDay]);
   const ground = useSyncExternalStore(subscribeForcesGround, getForcesGround, getForcesGround);
   // The regions drawn here are told to the political map, which hides their fills and leaves their borders out.
   useEffect(() => {
@@ -254,11 +277,19 @@ const ForcesLayers = () => {
     [shownRelief, diplomatic],
   );
   const groundOpacity = useMemo(
-    () => (diplomatic && highlight?.length
+    () => leftOutWhileTaking(diplomatic && highlight?.length
       ? ["interpolate", ["linear"], ["zoom"], ...DIPLOMATIC_FILL_OPACITY_STOPS.flatMap(([zoom, opacity]) => [zoom, ["case", ["in", ["to-string", ["get", "color"]], ["literal", highlight]], opacity, opacity * DIPLOMATIC_DIMMED_SHARE]])]
       : fillOpacity),
     [diplomatic, highlight, fillOpacity],
   );
+
+  // The ground being taken as the troops go, frame by frame, over the shapes of the last evening passed: each
+  // holder's ground in its own colour there (a group's on the land of the region's country).
+  const takingColour = useMemo(
+    () => (owner, regionId) => colors.land(view?.isGroup?.(owner) ? view.landOf(regionId) : owner),
+    [colors, view],
+  );
+  useGroundTaking({ map, runKey, taking, ground, atlas: view?.atlas ?? null, colourOf: takingColour, opacity: fillOpacity, drawing: begun });
 
   // Ground that fell for being surrounded closes in on the map, each pocket once (forcesFilling.js): the colour it
   // had, as it was, and the border round it moving in from the side that took it until nothing of it is left.
@@ -389,7 +420,7 @@ const ForcesLayers = () => {
 
   return (
     <>
-      <Source id="forces-ground-source" type="geojson" data={groundData.fills} tolerance={0.25}>
+      <Source id="forces-ground-source" type="geojson" data={groundData.fills} tolerance={0.25} promoteId="region">
         <Layer
           id="forces-ground-fill"
           type="fill"
@@ -401,7 +432,7 @@ const ForcesLayers = () => {
           type="fill"
           beforeId={fillBefore}
           filter={["!=", ["get", "tint"], ""]}
-          paint={{ "fill-color": ["get", "tint"], "fill-opacity": GROUP_AREA_TINT_OPACITY, "fill-antialias": false }}
+          paint={{ "fill-color": ["get", "tint"], "fill-opacity": leftOutWhileTaking(GROUP_AREA_TINT_OPACITY), "fill-antialias": false }}
         />
       </Source>
       {/* Ground that fell for being surrounded, its border closing in (forcesFilling.js): drawn by the frames, empty

@@ -77,7 +77,8 @@ test("each step of the reveal eases the clock from the day it stood at to the ev
   assert.equal(first.to, 5);
   assert.equal(first.ease, true);
   assert.ok(first.length >= STEP_MS_LEAST && first.length <= STEP_MS_MOST, `a short move: ${first.length} ms`);
-  assert.equal(groundDayOf("run"), 5, "the ground is drawn as it stood on the day the clock is going to");
+  assert.equal(groundDayOf("run", false), 0, "the ground's whole shapes are drawn as they stood on the last evening the frames have passed");
+  assert.equal(groundDayOf("run", true), 5, "and with the ground's motion reduced, as they stood on the day the clock is going to");
   const frames = runFrames(first, 16, first.length + 32);
   const moves = frames.map((frame, at) => (at === 0 ? frame.day : frame.day - frames[at - 1].day));
   assert.ok(moves.every((move) => move >= -1e-9), "it only goes forward");
@@ -131,6 +132,40 @@ test("going back to an earlier event goes back, the same way", () => {
   assert.equal(again.from, 30);
   assert.equal(again.to, 12);
   endPlaying(again);
+});
+
+test("stepping on through the events never takes the war back, even to an event dated before the one read; stepping back does", () => {
+  noteGameOpened();
+  const tracks = runOf();
+  const pace = paceOf(waysOf(tracks), 0, 30);
+  // The engine's own reports, and the story's, are not told in the order of their dates.
+  const events = [event("1941-06-05"), event("1941-06-12"), event("1941-06-08"), event("1941-06-03"), event("1941-06-20"), event("1941-06-28")];
+  const days = events.map((_, shown) => revealTarget(tracks, turn(shown, events)).day);
+  assert.deepEqual(days, [5, 12, 12, 12, 20, 30], "an event dated earlier holds the day already shown");
+  assert.ok(days.every((day, at) => at === 0 || day >= days[at - 1]), "going on, never back");
+  assert.equal(revealTarget(tracks, turn(3, events)).day, 12, "opened again on an earlier event: the latest day of those up to it");
+  assert.equal(revealTarget(tracks, turn(0, events)).day, 5, "and back to the first, its own");
+
+  // Played on the clock: every step on is a move forward (or none), every step back a move back.
+  noteShown("before");
+  let shownDay = 0;
+  const stepTo = (index, now) => {
+    const { day } = revealTarget(tracks, turn(index, events));
+    const playing = steer("run", { start: 0, end: 30, pace, target: day, stepping: true, now, reduce: false });
+    const frames = playing ? runFrames(playing, 16, playing.length + 16).map((frame) => frame.day) : [];
+    if (playing) arrive(playing);
+    return frames;
+  };
+  for (let index = 0; index < events.length - 1; index += 1) {
+    const frames = stepTo(index, index * 10000);
+    assert.ok(frames.every((day) => day >= shownDay - 1e-9), `stepping on to event ${index}: never behind day ${shownDay}`);
+    if (frames.length > 0) shownDay = frames.at(-1);
+  }
+  assert.equal(shownDay, 20);
+  const back = stepTo(1, 90000);
+  assert.ok(back.at(-1) < shownDay && back.every((day, at) => at === 0 || day <= back[at - 1] + 1e-9), "stepping back goes back");
+  assert.equal(back.at(-1), 12);
+  endPlaying(playingOf("run"));
 });
 
 test("with Reduce motion on, the clock jumps to the event's day; at the end it stands as the run left it", () => {

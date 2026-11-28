@@ -5,15 +5,21 @@
 // changed keeps the shapes it has, one whose key has changed is worked out
 // again in the worker (forcesGroundWorker.js), and one no longer told is let
 // go. A region goes on being drawn as it was until its new shapes are in, so
-// the map never shows a region with no ground at all.
+// the map never shows a region with no ground at all. Each region's shapes
+// carry the day of the run they were drawn as of (forcesPlay.js groundDayOf),
+// so that what was taken since is drawn over them as the troops go
+// (useGroundTaking.js) until its newer shapes are in.
 //
 // Nothing here is saved, and nothing here writes the game.
 
 const NONE = Object.freeze([]);
 
 let wanted = NONE;
-// The shapes held, by region id: { key, shapes }.
+// The shapes held, by region id: { key, shapes, day }.
 const held = new Map();
+// The day each piece of work asked for was drawn as of, by its key.
+const dayOfKey = new Map();
+let wantedDay = Infinity;
 // The pieces of work that could not be done, by their keys: not asked for again as they are.
 const failed = new Set();
 let shown = NONE;
@@ -36,13 +42,14 @@ const emit = () => {
 const publish = () => {
   const wantedIds = new Set(wanted.map((entry) => entry.id));
   for (const id of [...held.keys()]) if (!wantedIds.has(id)) held.delete(id);
-  const next = [...held.entries()].map(([id, entry]) => ({ id, key: entry.key, shapes: entry.shapes })).sort((one, other) => (one.id < other.id ? -1 : 1));
+  const next = [...held.entries()].map(([id, entry]) => ({ id, key: entry.key, shapes: entry.shapes, day: entry.day })).sort((one, other) => (one.id < other.id ? -1 : 1));
   if (next.length === shown.length && next.every((entry, at) => entry.key === shown[at].key && entry.id === shown[at].id)) return;
   shown = next.length > 0 ? Object.freeze(next) : NONE;
   emit();
 };
 
-// The regions being drawn now: [{ id, key, shapes }], shapes as forcesGroundShapes.js regionGroundShapes gives them.
+// The regions being drawn now: [{ id, key, shapes, day }], shapes as forcesGroundShapes.js regionGroundShapes gives
+// them, drawn as the ground stood on the evening of `day` of the run (Infinity, as it stands).
 export const getForcesGround = () => shown;
 // Whether every region asked for is drawn as it now is (or could not be cut, and keeps the map's own fill): what is
 // on the map is the ground as the world has it, not as it was.
@@ -62,8 +69,9 @@ const take = (results) => {
       continue;
     }
     // (An answer for a region whose ground has changed again since is out of date: the newer one is on its way.)
-    if (keys.get(result.id) === result.key) held.set(result.id, { key: result.key, shapes: result.shapes });
+    if (keys.get(result.id) === result.key) held.set(result.id, { key: result.key, shapes: result.shapes, day: dayOfKey.get(result.key) ?? wantedDay });
   }
+  for (const result of Array.isArray(results) ? results : []) dayOfKey.delete(result.key);
   publish();
 };
 
@@ -120,6 +128,7 @@ pump = () => {
   if (inFlight) return;
   const due = wanted.filter((entry) => held.get(entry.id)?.key !== entry.key && !failed.has(entry.key));
   if (due.length === 0) return;
+  for (const entry of due) dayOfKey.set(entry.key, wantedDay);
   request += 1;
   const requestId = `forces-ground-${request}`;
   inFlight = requestId;
@@ -135,11 +144,12 @@ pump = () => {
   });
 };
 
-// What is to be drawn: the pieces of work forcesGroundJobs.js groundJobs gives, a region each. The same again
-// asks for nothing.
-export const setForcesGroundJobs = (jobs) => {
+// What is to be drawn: the pieces of work forcesGroundJobs.js groundJobs gives, a region each, the ground as it
+// stood on the evening of `day` of the run. The same again asks for nothing (the same shapes, whatever the day).
+export const setForcesGroundJobs = (jobs, day = Infinity) => {
   const next = (Array.isArray(jobs) ? jobs : []).filter((entry) => entry?.id && entry.key && entry.job);
   if (next.length === wanted.length && next.every((entry, at) => entry.key === wanted[at].key)) return;
+  wantedDay = Number.isNaN(Number(day)) ? Infinity : Number(day);
   wanted = next.length > 0 ? next : NONE;
   publish();
   pump();
@@ -149,6 +159,8 @@ export const resetForcesGroundForTest = () => {
   wanted = NONE;
   held.clear();
   failed.clear();
+  dayOfKey.clear();
+  wantedDay = Infinity;
   shown = NONE;
   listeners.clear();
   inFlight = "";
