@@ -80,7 +80,8 @@ const OPEN = new Set(["active", "ceasefire"]);
 //   incursion   (one, other) => whether one is making an incursion on other, by their names as compared (nameKey):
 //               the run's own reading of what its formations do (run.js)
 //   incursionFoes  (name) => the names (as compared) of those making an incursion on it, or it on them
-export const relationsOf = ({ wars = [], access = null, kinOf = null, incursion = null, incursionFoes = null } = {}) => {
+//   incursionStamp () => a number that changes whenever the incursions do: what was asked of a pair is kept until then
+export const relationsOf = ({ wars = [], access = null, kinOf = null, incursion = null, incursionFoes = null, incursionStamp = null } = {}) => {
   const enemies = new Map();
   const partners = new Map();
   const add = (map, a, b) => {
@@ -114,12 +115,46 @@ export const relationsOf = ({ wars = [], access = null, kinOf = null, incursion 
     }
     return known;
   };
+  // What was asked of a pair of names (two names deep: no text is made to ask it by), kept while the incursions
+  // stand as they were when it was asked (`incursionStamp`). Asked of every pair of formations near each other and
+  // at every place of a spiral a formation is set apart on, a day of a war asked the same few pairs a million times.
+  const pairsOf = () => {
+    const outer = new Map();
+    return {
+      get: (a, b) => outer.get(a)?.get(b),
+      set: (a, b, value) => {
+        let inner = outer.get(a);
+        if (!inner) {
+          inner = new Map();
+          outer.set(a, inner);
+        }
+        inner.set(b, value);
+        return value;
+      },
+      clear: () => outer.clear(),
+    };
+  };
+  const stamped = typeof incursionStamp === "function";
+  let stamp = stamped ? incursionStamp() : 0;
+  const struck = pairsOf();
+  const entering = pairsOf();
+  const fresh = () => {
+    const now = incursionStamp();
+    if (now === stamp) return;
+    stamp = now;
+    struck.clear();
+    entering.clear();
+  };
   const hostile = (a, b) => {
     const one = nameKey(a);
     const other = nameKey(b);
     if (!one || !other || one === other) return false;
     if (enemies.get(one)?.has(other) === true) return true;
-    return typeof incursion === "function" && (incursion(one, other) === true || incursion(other, one) === true);
+    if (typeof incursion !== "function") return false;
+    if (!stamped) return incursion(one, other) === true || incursion(other, one) === true;
+    fresh();
+    const known = struck.get(one, other);
+    return known !== undefined ? known : struck.set(one, other, incursion(one, other) === true || incursion(other, one) === true);
   };
   const together = (a, b) => {
     const one = nameKey(a);
@@ -129,13 +164,26 @@ export const relationsOf = ({ wars = [], access = null, kinOf = null, incursion 
     if (enemies.get(one)?.has(other)) return false;
     return kin(a) === other || kin(b) === one || partners.get(one)?.has(other) === true;
   };
+  // Whether a host has let a's troops onto its ground: what `access` says, asked once a pair for as long as these
+  // relations stand (it is the world's, and does not change within them). Keeping formations apart asks it at every
+  // place of a spiral, and the alliances it reads were a tenth of what a day of the owner's war in Mexico took.
+  const leaves = pairsOf();
+  const leave = (a, host) => {
+    if (typeof access !== "function") return false;
+    if (typeof a !== "string" || typeof host !== "string") return access(a, host) === true;
+    const known = leaves.get(a, host);
+    return known !== undefined ? known : leaves.set(a, host, access(a, host) === true);
+  };
   const mayEnter = (a, host) => {
     if (!nameKey(host)) return true;
-    return together(a, host) || hostile(a, host) || (typeof access === "function" && access(a, host) === true);
+    if (typeof a !== "string" || typeof host !== "string" || (typeof incursion === "function" && !stamped)) return together(a, host) || hostile(a, host) || leave(a, host);
+    if (stamped) fresh();
+    const known = entering.get(a, host);
+    return known !== undefined ? known : entering.set(a, host, together(a, host) || hostile(a, host) || leave(a, host));
   };
   // Whether a host's ground and lines feed a's troops: one of its own side's, or one that has given it leave
   // to be there (a base in an ally's country) and is not its enemy.
-  const feeds = (a, host) => together(a, host) || (typeof access === "function" && Boolean(nameKey(host)) && !hostile(a, host) && access(a, host) === true);
+  const feeds = (a, host) => together(a, host) || (typeof access === "function" && Boolean(nameKey(host)) && !hostile(a, host) && leave(a, host));
   // The wars being fought in which a name is on one side, and those it fights in them.
   const enemiesOf = (name) => [...(enemies.get(nameKey(name)) ?? [])];
   const atWar = (name) => (enemies.get(nameKey(name))?.size ?? 0) > 0;

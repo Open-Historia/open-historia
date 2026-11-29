@@ -35,13 +35,13 @@
 //
 // Pure, and runs in bare node.
 
-import { CONTACT_KM, FULL_STRENGTH, GONE_AT, MEN_PER_FORMATION, RALLY_AT, RALLY_DAYS, REPLACE_PER_DAY, REST_PER_DAY, STOCK_DAYS, STRETCH_KM, TIRED_PER_MARCH, FORCED_COST } from "./constants.js";
+import { CONTACT_KM, FULL_STRENGTH, GONE_AT, IDLE_WAKE_OF_SEEK, MEN_PER_FORMATION, RALLY_AT, RALLY_DAYS, REPLACE_PER_DAY, REST_PER_DAY, SEEK_KM, STOCK_DAYS, STRETCH_KM, TIRED_PER_MARCH, FORCED_COST, FULL_FIDELITY, TRIAL_FIDELITY } from "./constants.js";
 import { fightDay } from "./combat.js";
 import { createDirector } from "./director.js";
 import { kmBetween } from "./globe.js";
 import { createGround } from "./ground.js";
 import { drawLines } from "./lines.js";
-import { fileNearby } from "./nearby.js";
+import { fileNearby, sheetOf } from "./nearby.js";
 import { markDanger, moveTroops } from "./march.js";
 import { basesFor, calledUp, kindsOf, stationPlace, stationsOf } from "./muster.js";
 import { holdersOf, incursionsOf, incursionsWhere, nameKey, pressingModes, relationsOf } from "./parties.js";
@@ -119,6 +119,9 @@ const terrainOf = (atlas, areas) => {
 //   staff            (run, day) => the orders of countries nobody plays
 //   recordTracks     whether the way each formation goes is kept, for the map's arrows (tracks.js): only for a run
 //                    whose forces the world keeps
+//   fidelity         how finely the ground is worked out (constants.js FULL_FIDELITY, TRIAL_FIDELITY): in full but
+//                    for a commander's copy of the war trying a plan (planner.js), the one switch every costly step
+//                    of the ground reads (taking.js)
 export const createForcesRun = (input = {}) => {
   const { atlas } = input;
   const era = Math.max(0, Math.min(3, Math.round(Number(input.era) || 0)));
@@ -127,7 +130,10 @@ export const createForcesRun = (input = {}) => {
   // The incursions made today ("owner|victim", by their names as compared: parties.js), read each morning
   // (markIncursions), and what the relations ask of them.
   const incursionPairs = new Set();
-  const incursion = (one, other) => incursionPairs.has(`${one}|${other}`);
+  const incursion = (one, other) => incursionPairs.size > 0 && incursionPairs.has(`${one}|${other}`);
+  // (Changed whenever the incursions are read again: what the relations asked of a pair is asked again. parties.js)
+  let incursionsRead = 0;
+  const incursionStamp = () => incursionsRead;
   // (Who each is set against by them, either way: kept until the pairs are read again.)
   let foesKept = null;
   const incursionFoes = (key) => {
@@ -149,9 +155,10 @@ export const createForcesRun = (input = {}) => {
     wars: input.wars,
     era,
     seed: clean(input.seed),
+    fidelity: input.fidelity === TRIAL_FIDELITY ? TRIAL_FIDELITY : FULL_FIDELITY,
     day: 0,
     dateOf,
-    relations: relationsOf({ wars: input.wars, access: input.access, kinOf: input.kinOf, incursion, incursionFoes }),
+    relations: relationsOf({ wars: input.wars, access: input.access, kinOf: input.kinOf, incursion, incursionFoes, incursionStamp }),
     // (And of the wars alone: who is at peace with whom, for what an order makes an incursion on.)
     warRelations: relationsOf({ wars: input.wars, access: input.access, kinOf: input.kinOf }),
     incursionPairs,
@@ -368,6 +375,7 @@ export const createForcesRun = (input = {}) => {
     }
     const order = { ...record, troops };
     run.orders.push(order);
+    run.wake(owner);
     return order;
   };
   // Formations put in a mode during the run (state.js MODES). One under an order its new mode does not fit leaves it.
@@ -382,6 +390,7 @@ export const createForcesRun = (input = {}) => {
       if (troop.orderId && !modeFitsOrder(mode, kinds.get(troop.orderId))) troop.orderId = "";
       changed += 1;
     }
+    if (changed > 0) run.wake(owner);
     return changed;
   };
   // A formation raised during the run.
@@ -391,12 +400,21 @@ export const createForcesRun = (input = {}) => {
     run.next += 1;
     const troop = enlist(record);
     byId.set(troop.id, troop);
+    raisedToday.add(troop);
     return troop;
   };
   // The wars as they now stand (a war begun, joined, ended or stilled during the run).
   run.setWars = (wars) => {
+    const before = run.relations;
     run.wars = wars;
-    run.relations = relationsOf({ wars, access: input.access, kinOf: input.kinOf, incursion, incursionFoes });
+    run.relations = relationsOf({ wars, access: input.access, kinOf: input.kinOf, incursion, incursionFoes, incursionStamp });
+    // (Whoever it changes the enemies of is woken today: markIdle.)
+    const seen = new Set();
+    for (const troop of run.troops) {
+      if (troop.gone || seen.has(troop.key)) continue;
+      seen.add(troop.key);
+      if (before.enemiesOf(troop.key).sort().join("|") !== run.relations.enemiesOf(troop.key).sort().join("|")) run.wake(troop.key);
+    }
     run.warRelations = relationsOf({ wars, access: input.access, kinOf: input.kinOf });
     run.networksStale = true;
   };
@@ -411,6 +429,7 @@ export const createForcesRun = (input = {}) => {
   const holderAt = (place, region) => run.ground.holderAt(place[0], place[1], region);
   run.markIncursions = () => {
     incursionPairs.clear();
+    incursionsRead += 1;
     foesKept = null;
     const live = new Map();
     for (const order of run.orders) if (order.state === "standing" || order.state === "under-way") live.set(order.id, order);
@@ -461,6 +480,7 @@ export const createForcesRun = (input = {}) => {
       }
       for (const region of regions) entry.regions.add(region);
     }
+    incursionsRead += 1;
   };
   // The countries making an incursion on a country today (by their names as compared), for its staff (staff.js).
   run.incursionsOn = (name) => {
@@ -481,6 +501,8 @@ export const createForcesRun = (input = {}) => {
     if (land !== undefined) run.holders.setLand(region, land);
     if (group !== undefined) run.holders.setGroup(region, group);
     if (nameKey(run.holders.holder(region)) === nameKey(before)) return;
+    run.wake(before);
+    run.wake(run.holders.holder(region));
     // (Handed over, not fought for: where it goes to one who was beside its old holder the line stands.)
     if (!run.relations.together(before, run.holders.holder(region))) run.level[region] = 0;
     // (The records say whose it is now: what troops had taken of it is let go.)
@@ -488,6 +510,67 @@ export const createForcesRun = (input = {}) => {
     run.ground.touch(region);
     run.cutOff.delete(region);
     run.networksStale = true;
+  };
+
+  // ---- formations with nothing to do ---------------------------------------------------------
+
+  // "make 4 true when those troops dont have orders" (the owner, 2026-11-28): a formation under no order with no enemy
+  // near it has nothing to do but stand, and is given a light day. Each morning, once the staffs have looked and the
+  // day's levies are in, one is idle (`troop.idle`) when
+  //   it is under no order that stands, on no errand, not falling back and not sent by the story (director.js)
+  //   it stands on land, and was not raised today
+  //   no formation of anybody it is hostile to stands within IDLE_WAKE_OF_SEEK of SEEK_KM of it (a country no war and
+  //   no incursion sets against anybody has nobody near it to fear)
+  //   nothing today woke its country: a war begun, joined or ended that changes whom it fights, a call-up, an order or
+  //   a change of mode given it (the story's, a staff's, a player's), ground of its handed over (run.wake)
+  // An idle formation is not marched (it stands where it is), looks for nobody to go for, and is no party to the day's
+  // fighting (combat.js): none of the enemy can come within contact of it by evening from beyond where it looks, and
+  // one that does is found by the enemy's own looking. Supply, digging in, rest and replacements are its as anybody's.
+  // So what it does is what it would have done: the day is the same day, only quicker.
+  const awake = new Set();
+  run.wake = (name) => {
+    const key = nameKey(name);
+    if (key) awake.add(key);
+  };
+  const raisedToday = new Set();
+  const markIdle = () => {
+    const live = new Set();
+    for (const order of run.orders) if (order.state === "standing" || order.state === "under-way") live.add(order.id);
+    const wake = IDLE_WAKE_OF_SEEK * SEEK_KM[era];
+    // (Each country's foes, and where their formations stand, filed once a morning for those that have any.)
+    const foesOf = new Map();
+    const filedOf = new Map();
+    const foesNear = (troop) => {
+      let foes = foesOf.get(troop.key);
+      if (!foes) {
+        foes = new Set(run.relations.foesOf(troop.owner));
+        foesOf.set(troop.key, foes);
+      }
+      if (foes.size === 0) return false;
+      const filedKey = [...foes].sort().join("|");
+      let filed = filedOf.get(filedKey);
+      if (!filed) {
+        filed = sheetOf(atlas.measure);
+        for (const other of run.troops) if (!other.gone && foes.has(other.key) && Number.isFinite(other.lng) && Number.isFinite(other.lat)) filed.add(other);
+        filedOf.set(filedKey, filed);
+      }
+      for (const other of filed.near(troop.lng, troop.lat, wake)) {
+        if (!other.gone && kmBetween(troop.lng, troop.lat, other.lng, other.lat, atlas.measure) <= wake) return true;
+      }
+      return false;
+    };
+    let count = 0;
+    for (const troop of run.troops) {
+      troop.idle = false;
+      if (troop.gone || troop.region < 0 || troop.out || troop.drive || troop.detour || raisedToday.has(troop)) continue;
+      if (troop.orderId && live.has(troop.orderId)) continue;
+      if (awake.has(troop.key) || foesNear(troop)) continue;
+      troop.idle = true;
+      count += 1;
+    }
+    run.idleCount = count;
+    awake.clear();
+    raisedToday.clear();
   };
 
   // ---- calling up -----------------------------------------------------------------------------
@@ -524,6 +607,7 @@ export const createForcesRun = (input = {}) => {
     const asked = count === Infinity ? room : Math.round(Number(count) || 0);
     const more = Math.min(Math.max(0, asked), room);
     if (!(more > 0)) return 0;
+    run.wake(owner);
     const known = run.callups.find((callup) => nameKey(callup.owner) === key);
     if (known) known.want += more;
     else run.callups.push({ owner: clean(owner), since: dateOf(run.day), want: more, raised: 0, began: run.day });
@@ -719,15 +803,30 @@ export const createForcesRun = (input = {}) => {
 
   const direct = createDirector({ script: input.script, players: input.players, settled: input.settled });
 
-  run.step = () => {
+  // A day is its morning, the staffs' looks, and the rest of it. `step` works the day out at once; `stepAsync` the
+  // same day, with the staffs' copies of the war tried on other cores while this one waits (staff.js `async`).
+  const morning = () => {
     if (typeof input.onDay === "function") input.onDay(run, run.day);
     index();
     direct(run);
     // (The incursions made this morning, before the staffs look: the country one is made on defends itself. staff.js)
     run.markIncursions();
+  };
+  run.step = () => {
+    morning();
     if (typeof input.staff === "function") input.staff(run, run.day);
+    rest();
+  };
+  run.stepAsync = async () => {
+    morning();
+    if (typeof input.staff?.async === "function") await input.staff.async(run, run.day);
+    else if (typeof input.staff === "function") input.staff(run, run.day);
+    rest();
+  };
+  const rest = () => {
     muster();
     index();
+    markIdle();
     drawLines(run);
     markDanger(run);
     feedTroops(run);

@@ -390,10 +390,22 @@ const marchOne = (run, troop) => {
   if (!route || troop.leg + 1 >= route.points.length) troop.route = null;
 };
 
-// The day's marching, every formation in the order of the list.
+// The day's marching, every formation in the order of the list. (One idle today, run.js markIdle, with nowhere to go
+// stands where it is, as marchOne leaves one with no goal, and its pace for the day is never asked.)
 export const moveTroops = (run) => {
   for (const troop of run.troops) {
     if (troop.gone) continue;
+    if (troop.idle && !troop.task.goal && !Array.isArray(troop.task.then)) {
+      troop.moved = 0;
+      troop.fromLng = troop.lng;
+      troop.fromLat = troop.lat;
+      troop.fromRegion = troop.region;
+      troop.pinned = false;
+      troop.barred = null;
+      troop.stuck = "";
+      troop.forced = troop.task.forced;
+      continue;
+    }
     troop.moved = 0;
     // Its own pace today, by chance from the run's seed.
     troop.stride = 1 + STRIDE * (2 * drawFrom(`${run.seed}|stride|${troop.id}|${run.day}`) - 1);

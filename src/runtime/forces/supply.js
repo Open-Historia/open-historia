@@ -44,7 +44,7 @@
 // Pure, and runs in bare node.
 
 import { acrossLink, heapPop, heapPush, linkPlace, samplesOf } from "./atlas.js";
-import { FORCED_COST, FORWARD_KM, HAUL_KM, HOME_RELINK, TAKE_KM, LOW_STOCK_DAYS, PORT_FEEDS, RAILHEAD_KM, REFILL_PER_DAY, STARVING_LOSS, STOCK_DAYS, SUPPLY_FAR, SUPPLY_FULL_KM, SUPPLY_LEAST, SURRENDER_DAYS, USE_FIGHT, USE_MARCH, USE_REST } from "./constants.js";
+import { FORCED_COST, FORWARD_KM, HAUL_KM, HOME_RELINK, TAKE_KM, LOW_STOCK_DAYS, PORT_FEEDS, RAILHEAD_KM, REFILL_PER_DAY, STARVING_LOSS, STOCK_DAYS, SUPPLY_FAR, SUPPLY_FULL_KM, SUPPLY_LEAST, SURRENDER_DAYS, TRIAL_FIDELITY, USE_FIGHT, USE_MARCH, USE_REST } from "./constants.js";
 import { kmBetween, pointBetween } from "./globe.js";
 import { nameKey } from "./parties.js";
 
@@ -341,7 +341,8 @@ const wayHeld = (run, from, to, friend) => {
 // the places its troops went (the ways its bands were laid along: ground.js waysOf), that it holds, joined where
 // they lie no farther apart than PIECE_NEAR of the places' spacing. Worked out once a day for a side and a state
 // of the region's ground. Ground taken by troops winds where they went, and carts go along it, the way the troops
-// came: they do not cross ground the enemy holds, and they do not need a straight way either.
+// came: they do not cross ground the enemy holds, and they do not need a straight way either. (A copy of the war
+// trying a plan joins the region's own places alone, as coarsely as it takes the ground: constants.js TRIAL_FIDELITY.)
 const PIECE_NEAR = 1.8;
 const piecesOf = (run, region, friend, side) => {
   const { atlas, ground, holders } = run;
@@ -351,7 +352,7 @@ const piecesOf = (run, region, friend, side) => {
   if (kept) return kept;
   const samples = samplesOf(atlas, region);
   const names = ground.has(region) ? ground.namesOf(region) : null;
-  const ways = ground.has(region) ? ground.waysOf(region, friend) : [];
+  const ways = ground.has(region) && run.fidelity !== TRIAL_FIDELITY ? ground.waysOf(region, friend) : [];
   const places = new Float64Array(samples.length + ways.length);
   places.set(samples, 0);
   places.set(ways, samples.length);

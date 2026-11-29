@@ -33,6 +33,7 @@ import { terrainAreasOf } from "../../runtime/worldGeographyDefaults.js";
 import { isBoundToDefend } from "../../runtime/alliances.js";
 import { mixOf, readMilitary } from "../../runtime/fronts/military.js";
 import { buildAtlas } from "../../runtime/forces/atlas.js";
+import { createTrialPool, trialCoresOf } from "../../runtime/forces/trialPool.js";
 import { beginForces } from "../../runtime/forces/begin.js";
 import { LAND_KINDS } from "../../runtime/forces/constants.js";
 import { formationPhrase } from "../../runtime/forces/formationNames.js";
@@ -59,10 +60,35 @@ const atlasOf = async (front, world, loadRegions) => {
   const shapes = typeof loadRegions === "function" ? await loadRegions() : null;
   if (!shapes) return null;
   const regions = engineRegionsOf(shapes, { nameOf: (id) => front.names.get(id) });
-  const atlas = buildAtlas(regions, { water: waterTypeIds(list(world?.regionTypes)), map: front.map });
+  const options = { water: waterTypeIds(list(world?.regionTypes)), map: front.map };
+  const atlas = buildAtlas(regions, options);
+  // (What it was built from, for the cores the commanders' copies of the war are tried on to build it again: trialPoolOf.)
+  atlas.madeFrom = { key, regions, options };
   atlases.set(key, atlas);
   while (atlases.size > ATLASES_KEPT) atlases.delete(atlases.keys().next().value);
   return atlas;
+};
+
+// The cores the commanders' copies of the war are tried on, together (runtime/forces/trialPool.js), each with the map
+// built again from what the engine's own was built from: one pool for the map being played, made the first time a war
+// is fought on it and let go when another map is. None where Web Workers cannot be had, or on a machine of few cores:
+// the copies are then tried on the page's own, one after another, as before, and the war is the same war.
+let trialPool = null;
+let trialPoolKey = "";
+const trialPoolOf = (atlas) => {
+  const made = atlas?.madeFrom;
+  if (!made || typeof Worker === "undefined") return null;
+  if (trialPool && trialPoolKey === made.key) return trialPool;
+  const size = trialCoresOf(globalThis.navigator?.hardwareConcurrency);
+  if (!(size > 0)) return null;
+  trialPool?.close();
+  trialPoolKey = made.key;
+  trialPool = createTrialPool({
+    size,
+    map: { regions: made.regions, options: made.options },
+    spawn: () => new Worker(new URL("./forcesTrialWorker.js", import.meta.url), { type: "module", name: "openhistoria-forces-trials" }),
+  });
+  return trialPool;
 };
 
 // The town a country's sheet of statistics names as its capital, by the country's name: "" where it names none.
@@ -167,7 +193,7 @@ const pauseFor = (signal) => async () => {
   if (signal?.aborted) throw (signal.reason instanceof Error ? signal.reason : new DOMException("Timeline jump cancelled.", "AbortError"));
 };
 
-const fight = async ({ world, game, campaignId, loadRegions, signal, fromDate, toDate, requestedDays, round, events = [], warsAfter = null, postures = [], pauseEvery = 10, recordTracks = false }) => {
+const fight = async ({ world, game, campaignId, loadRegions, signal, fromDate, toDate, requestedDays, round, events = [], warsAfter = null, postures = [], pauseEvery = 1, recordTracks = false }) => {
   const setting = await settingOf({ world, game, campaignId, loadRegions });
   if (!setting) return null;
   const began = beginWith(world, setting);
@@ -190,9 +216,12 @@ const fight = async ({ world, game, campaignId, loadRegions, signal, fromDate, t
     military: setting.military,
     terrainAreas: setting.terrainAreas,
     pause: pauseFor(signal),
+    // (After every day the run gives way to the page; and while the commanders' copies of the war are tried on other
+    // cores, the page has its own core to itself.)
     pauseEvery,
     drawFills: true,
     recordTracks,
+    pool: trialPoolOf(setting.atlas),
   });
   // What fell for being surrounded, each pocket made one shape for the map to close in on (its fills' outlines the
   // engine traced, and the regions it took whole).
