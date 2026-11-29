@@ -7,7 +7,9 @@ import {
   SCRIPTED_IMPACT_TYPES,
   clearCountryClaimsEntry,
   compileImpactRows,
+  normalizeImpactRow,
   normalizeScriptedImpacts,
+  scriptedFormationsFor,
   scriptedImpactProblems,
 } from "./scriptedImpacts.js";
 import { normalizeScriptedEvents } from "./gameFeatures.js";
@@ -157,4 +159,16 @@ test("troop rows compile to the war engine's order lines: picked regions by name
   assert.deepEqual(compileImpactRows([{ type: "send", polity: "Germany", count: "all", regions: [pomorskie, warmia] }]).forces, []);
   // Every troop row is one an author can choose.
   for (const type of ["raise", "send", "posture", "withdraw", "lose"]) assert.ok(SCRIPTED_IMPACT_TYPES.some((entry) => entry.type === type), type);
+});
+
+test("an author picks the formation troops are sent in, of those the row's aim allows; none is the engine's choice", () => {
+  const pomorskie = { id: "POL.11_1", name: "Pomorskie" };
+  assert.ok(SCRIPTED_IMPACT_TYPES.find((entry) => entry.type === "send").fields.includes("formation"));
+  assert.ok(scriptedFormationsFor("take").includes("pincer") && scriptedFormationsFor("attack").includes("column"));
+  assert.ok(scriptedFormationsFor("hold").includes("hedgehog") && !scriptedFormationsFor("hold").includes("pincer"));
+  assert.deepEqual(compileImpactRows([{ type: "send", polity: "Germany", count: "6", regions: [pomorskie], aim: "take", formation: "pincer" }]).forces, ["send~Germany~6~region: Pomorskie #POL.11_1~take~pincer"]);
+  assert.deepEqual(compileImpactRows([{ type: "send", polity: "Germany", count: "6", regions: [pomorskie], aim: "hold", formation: "Depth" }]).forces, ["send~Germany~6~region: Pomorskie #POL.11_1~hold~depth"]);
+  // One the aim does not allow, or none, is left to the engine.
+  assert.equal(normalizeImpactRow({ type: "send", polity: "Germany", count: "6", regions: [pomorskie], aim: "hold", formation: "pincer" }).formation, "");
+  assert.deepEqual(compileImpactRows([{ type: "send", polity: "Germany", count: "6", regions: [pomorskie], aim: "take" }]).forces, ["send~Germany~6~region: Pomorskie #POL.11_1~take"]);
 });

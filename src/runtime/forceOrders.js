@@ -11,6 +11,14 @@
 //                                            out: at home)
 //   send~Germany~6~region: Pomorskie~take    its 6 formations nearest there go to it: `take` its ground, `attack`
 //                                            the enemy there, or `hold` it (the default)
+//   send~Germany~6~region: Pomorskie~take~pincer
+//                                            and how they go: one of the formations (forces/formationNames.js), by
+//                                            its name ("column", "defence in depth") or its kind, the field read
+//                                            whole as one of them. Left out, or one the engine has not, the engine
+//                                            chooses as the place calls for; one that does not suit the aim (a
+//                                            hedgehog sent to take) is the engine's choice too. An aim and a
+//                                            formation are each known by being one, so either may stand first, and
+//                                            a formation with no aim said goes as it would: to take, or to hold
 //   posture~Poland~defend                    how its staff fights from then: defend, attack or all-out
 //   withdraw~Germany~region: Pomorskie       its formations there fall back to its own ground
 //   lose~Germany~3~city: Kyiv                3 of its formations, those nearest there, are lost (the place may be
@@ -23,7 +31,9 @@
 // but as ever: a regionControlOps control entry (forces/director.js).
 //
 // The same lines for the time skip's model, for a scripted event's author (server/scriptedImpacts.js) and for the
-// stored event. Pure and import-free.
+// stored event. Pure; it imports only the formations' names.
+
+import { ATTACKING_KINDS, formationKindNamed, formationLineName } from "./forces/formationNames.js";
 
 export const FORCE_ORDER_OPS = Object.freeze(["raise", "send", "posture", "withdraw", "lose"]);
 export const FORCE_POSTURES = Object.freeze(["defend", "attack", "all-out"]);
@@ -43,8 +53,8 @@ const countOf = (value) => {
   return Number.isFinite(number) && number >= 1 ? Math.min(FORCE_ORDER_COUNT_MOST, number) : null;
 };
 
-// One order, from a line or from its parts: { op, country, count?, place?, aim?, posture? }, or null where it says
-// nothing the engine can do. `count` 0 is all of them.
+// One order, from a line or from its parts: { op, country, count?, place?, aim?, formation?, posture? }, or null
+// where it says nothing the engine can do. `count` 0 is all of them; `formation` a kind (formationNames.js).
 export const readForceOrder = (input) => {
   const fields = typeof input === "string" ? input.split("~").map((field) => clean(field)) : null;
   const source = fields
@@ -67,9 +77,11 @@ export const readForceOrder = (input) => {
   const place = clean(rest ? rest[1] : source.place);
   if (op === "send") {
     if (!place) return null;
-    const written = fold(rest ? rest[2] : source.aim);
-    const aim = FORCE_SEND_AIMS.includes(written) ? written : "hold";
-    return { op, country, count, place, aim };
+    // What follows the place: an aim and a formation, each known by being one.
+    const after = rest ? rest.slice(2, 4) : [source.aim, source.formation];
+    const aim = after.map(fold).find((word) => FORCE_SEND_AIMS.includes(word));
+    const formation = after.map(formationKindNamed).find(Boolean) ?? "";
+    return { op, country, count, place, aim: aim ?? (ATTACKING_KINDS.includes(formation) ? "take" : "hold"), ...(formation ? { formation } : {}) };
   }
   return { op, country, count, ...(place ? { place } : {}) };
 };
@@ -79,7 +91,10 @@ export const forceOrderLine = (order) => {
   const count = order.count === 0 ? "all" : String(order.count ?? "");
   if (order.op === "posture") return `posture~${order.country}~${order.posture}`;
   if (order.op === "withdraw") return `withdraw~${order.country}~${order.place}`;
-  if (order.op === "send") return `send~${order.country}~${count}~${order.place}~${order.aim}`;
+  if (order.op === "send") {
+    const formation = formationLineName(order.formation);
+    return `send~${order.country}~${count}~${order.place}~${order.aim}${formation ? `~${formation}` : ""}`;
+  }
   return [order.op, order.country, count, ...(order.place ? [order.place] : [])].join("~");
 };
 

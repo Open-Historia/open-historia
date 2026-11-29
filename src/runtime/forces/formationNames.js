@@ -51,8 +51,22 @@ export const FORMATION_WORDS = Object.freeze({
   feint: { name: "Feint and main thrust", phrase: "a feint and a main thrust at {place}" },
 });
 
+// The formations that hold a place and those that go for one (what an aim allows: formationKinds.js chooseFormation),
+// each in the order the choosing tries them.
+export const DEFENDING_KINDS = Object.freeze(["hedgehog", "coastal", "mountain", "screen", "depth", "border", "reserve"]);
+export const ATTACKING_KINDS = Object.freeze(["encirclement", "pincer", "blitzkrieg", "feint", "column", "wedge", "echelon-left", "echelon-right", "line"]);
+
 // One of them, as an order keeps it; "" for anything else.
 export const formationKindOf = (value) => (FORMATION_KINDS.includes(value) ? value : "");
+
+// A formation as the story writes it (runtime/forceOrders.js): by its name or by its kind, the whole of what was
+// written read as one of them exactly, case, spaces and hyphens aside ("Echelon left", "echelon-left", "defence in
+// depth"). "" for anything else: no name is looked for inside other words.
+const nameFold = (value) => String(value ?? "").toLowerCase().replace(/[\s_-]+/g, " ").trim();
+const KIND_BY_NAME = new Map(FORMATION_KINDS.flatMap((kind) => [[nameFold(kind), kind], [nameFold(FORMATION_WORDS[kind].name), kind]]));
+export const formationKindNamed = (value) => KIND_BY_NAME.get(nameFold(value)) ?? "";
+// Its name as a line writes it: "column", "defence in depth", "echelon left". "" where the kind is none.
+export const formationLineName = (kind) => (FORMATION_WORDS[formationKindOf(kind)]?.name ?? "").toLowerCase();
 
 // A deployment in words: "a pincer round Monterrey". "" where the kind is none.
 export const formationPhrase = (kind, place = "") => {

@@ -3068,17 +3068,24 @@ An army may take a region in this period wherever what has led up to it makes th
 // date, and what the armies are to do (raise, send, posture, withdraw, lose: runtime/forceOrders.js), and the
 // engine carries it out: it places no troop and need have none near. A region-by-date entry is told the engine
 // before the period's first day, so its armies get there by then; an order is carried out on its event's day.
+// "make it so the ai can direct other countries troops so it can for example make mexicos troops to independently
+// attack me by doing a column or something idk and make sure the ai knows it can attack first and that it knows how
+// to do it" (the owner, 2026-11-28): the block says first that a country nobody plays may strike first, at the
+// player as at anyone, with no war before it (an incursion, or a war it begins in warUpdates), then how: a send may
+// name the formation it goes in (forceOrders.js), and one example strikes from call-up to blow.
 const TAKING_GROUND_FORCES_BLOCK = `[Directing the War]
 You are the author of this war; the game's armies carry out what you say, on the date of the event that says it. You move no troop yourself and need prove nothing.
+- Every country nobody plays acts on its own, and may strike first, at any country, the player's included, when its interests, grievances, alliances, ambitions or an opening make that likely now. No war need exist first: its troops crossing into a country at peace are an incursion the world hears of, and where it means war, write that war's start record in warUpdates, tied to the same event.
 - A region in a country's hands by a date (because what led up to it makes that likely, or history had it so and nothing here turned that aside): on that event, a regionControlOps control entry, basis occupation, naming the region (by its name, or a town in it) and the country that takes it; all a country holds in one entry with wholeCountry. From the period's first day the armies fight their way there, and on that date it is the taker's. A region put in the hands of the one that already holds it is kept until that date, whoever attacks it. A region held in parts: its region with the holder whose part it is ("region: Ohio, country: Canada").
 - What the armies do, in the event's forces, one line each:
   raise~Germany~8~city: Berlin   8 formations called up, forming up near the place (the place may be left out)
-  send~Germany~6~region: Pomorskie~take   its 6 formations nearest there go: take its ground, attack the enemy there, or hold it
+  send~Germany~6~region: Pomorskie~take~pincer   its 6 formations nearest there go: take its ground, attack the enemy there, or hold it; then, if you like, how they go. To take or attack: line abreast, wedge, echelon left, echelon right, column, blitzkrieg, pincer, encirclement, feint and main thrust. To hold: border line, screen, defence in depth, hedgehog, coastal defence, mountain hold, reserve. Left out, the armies choose
   posture~Poland~defend   how its staff fights from then: defend, attack or all-out
   withdraw~Germany~region: Pomorskie   its troops there fall back to its own ground
   lose~Germany~3~city: Kyiv   3 of its formations, those nearest the place, are lost (the place may be left out)
   A count may be all. A place is any name the map has, said with its kind and country. Land armies are raised and moved only so, never by unitOps (which are for fleets and aircraft).
-Only these move the map and the armies: a region an event says was taken, with no entry for it, stays with its holder. Where you say nothing, the armies fight it out by themselves. The player's own country is the player's: you send, raise, lean on and pull back none of its troops.`;
+- To strike: raise in an earlier event where it has too few near (a call-up takes time to form up), then in the event of the blow send with take or attack and a formation, and posture all-out for a war it means to win: raise~Germany~20~city: Stettin; later, send~Germany~all~region: Pomorskie~take~column and posture~Germany~all-out.
+Only these move the map and the armies: a region an event says was taken, with no entry for it, stays with its holder. Where you say nothing, the armies fight it out by themselves, and a country at peace sends none across a border. The player's own country is the player's: you send, raise, lean on and pull back none of its troops (only lose befalls them), and its answer is its player's to give.`;
 // [Who Spies on the Player], or with several people playing [Who Spies on the
 // Players], one line each (spiesOnPlayers.js whoSpiesBlock).
 
