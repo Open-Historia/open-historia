@@ -14,9 +14,10 @@
 //              without a fight (march.js): he is stopped at the line and fights
 //              whichever of the two is nearer, the worse for them the longer
 //              the stretch they hold between them (combat.js)
-//   takes      where either of them is conquering, the ground between them is
-//              taken as the line goes forward (taking.js): a front moves, not
-//              a row of patches
+//   takes      where two of one country go forward abreast, conquering (or
+//              taking back their own side's ground), the ground between them
+//              is taken as the line goes forward (taking.js sweepLines): a
+//              front moves, not a row of patches
 //   a gap      two formations farther apart than that are not linked. The
 //              ground between them is open, and whoever finds it goes through
 //
@@ -202,8 +203,10 @@ export const hullOf = (places, measure) => {
 // How near the enemy is to a shape (its corners going round, as hullOf gives
 // them: one place, a stretch between two, or more): the nearest of his
 // standing formations and of the lines they make, in kilometres, 0 for one
-// inside it. Infinity where none is within `reach`.
-export const enemyNearShape = (run, owner, corners, reach) => {
+// inside it. Infinity where none is within `reach`. `among`, where given, is
+// a list of formations that holds every one of the enemy's within `reach` of
+// the shape (more do no harm): his formations are looked for among those.
+export const enemyNearShape = (run, owner, corners, reach, among = null) => {
   const { atlas, relations } = run;
   const { measure } = atlas;
   const origin = corners[0];
@@ -252,7 +255,7 @@ export const enemyNearShape = (run, owner, corners, reach) => {
   };
   const regions = atlas.regionsNear(middle[0], middle[1], around);
   // (The enemy's formations near, by the squares they stand in where the run files them so: nearby.js.)
-  for (const other of run.nearby ? run.nearby.near(middle[0], middle[1], around) : regions.flatMap((region) => run.byRegion.get(region) ?? [])) {
+  for (const other of among ?? (run.nearby ? run.nearby.near(middle[0], middle[1], around) : regions.flatMap((region) => run.byRegion.get(region) ?? []))) {
     if (other.gone || other.out || !foe(other.owner)) continue;
     const [x, y] = from(other.lng, other.lat);
     const km = off(x, y);

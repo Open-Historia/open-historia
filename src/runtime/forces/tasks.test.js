@@ -101,13 +101,18 @@ test("an advance has no more lanes than its ground takes: the rest follow behind
     west = new Map(of(run, "Aland").map((troop) => [troop.id, troop.lng]));
   };
   for (let count = 0; count < 3; count += 1) day();
-  // Three days in: three go about abreast in front, each at its own pace, and the others are behind them.
+  // Three days in: as many go about abreast in front as the strip has lanes (half a degree across, a lane a gap
+  // broad), each at its own pace, and the others are behind them. (The lanes take the ground between them as one
+  // front, taking.js sweepLines, and so the first region is theirs sooner and all of them press on; it was three in
+  // front on the third day only while one of the four waited in a region not yet taken.)
   const gap = LINE_GAP * TAKE_KM[ERA];
   const gapLng = gap / (111.32 * Math.cos((52 * Math.PI) / 180));
+  const lanes = Math.ceil((0.5 * 111.2) / gap);
   const byLng = of(run, "Aland").sort((one, other) => other.lng - one.lng);
-  const front = byLng.slice(0, 3);
-  assert.ok(front[0].lng - front[2].lng < 1.2 * gapLng, `the three in front are about abreast (${front.map((troop) => troop.lng.toFixed(2))})`);
-  assert.ok(byLng.slice(3).every((troop) => troop.lng < front[0].lng - 0.4 * gapLng), "the rest are behind the line, not in it");
+  const front = byLng.filter((troop) => troop.lng > byLng[0].lng - 1.2 * gapLng);
+  assert.ok(front.length >= 3 && front.length <= lanes, `no more abreast in front than there are lanes (${front.map((troop) => troop.lng.toFixed(2))})`);
+  const rest = byLng.slice(front.length);
+  assert.ok(rest.length >= 2 && rest.every((troop) => troop.lng < front[front.length - 1].lng - 0.4 * gapLng), "the rest are behind the line, not in it");
   for (let count = 0; count < 9; count += 1) day();
   assert.equal(run.orders.find((entry) => entry.id === order.id).state, "done");
   assert.deepEqual([1, 2, 3].map((col) => run.holders.holder(kit.region(0, col))), ["Aland", "Aland", "Aland"]);

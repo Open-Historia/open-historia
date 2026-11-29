@@ -99,8 +99,29 @@ const PLACE_NEAR_STEPS = 8;
 // (where its edge crosses a step of the net is found to a few metres however far apart they are).
 const TRACE_POINTS = 20000;
 const TRACE_KM_LEAST = 0.6;
-// While a fill is traced, the bands of its region are filed by squares this many kilometres across.
+// A region's bands are filed by squares this many kilometres across (filedFor).
 const FILE_KM = 5;
+// How much more than a band's box another's may reach and still be asked whether it lies wholly under it (the two
+// boxes are measured from different corners), in kilometres.
+const BOX_SLACK_KM = 1e-6;
+// (Each look among the filed bands for those under a new one marks those it has asked: claim.)
+let looks = 0;
+// How much farther than its breadth a band's box is taken to reach, in degrees, asked whether it reaches a region.
+const BOX_SLACK_DEGREES = 1e-7;
+// The box of some shapes as the atlas keeps them: [west, south, east, north].
+const boxOfShapes = (shapes) => {
+  let west = Infinity;
+  let east = -Infinity;
+  let south = Infinity;
+  let north = -Infinity;
+  for (const shape of shapes) {
+    if (shape.west < west) west = shape.west;
+    if (shape.east > east) east = shape.east;
+    if (shape.south < south) south = shape.south;
+    if (shape.north > north) north = shape.north;
+  }
+  return [west, south, east, north];
+};
 // Of a region held in parts, so many places deep inside each holder's ground are written (`spots`).
 export const SPOTS_MOST = 4;
 
@@ -314,10 +335,17 @@ export const createGround = (atlas, holders, stored = {}) => {
     if (bands.length > 0) lists.set(region, bands);
   }
 
-  // A region's records up to one, filed by squares FILE_KM across, for many places of it to be asked about at once
-  // (traceFill): { at(lng, lat) => the indices of the records that may lie on a place, oldest first }. A band is
-  // filed under every square its box meets, a fill under all of them.
-  const fileRecords = (records, upTo, region) => {
+  // A region's records filed by squares FILE_KM across, so that a place is asked only of what may lie on it (asked of
+  // every record, newest first, a war fought hard was most of its time asking, 2026-11-18): { records, region, plain,
+  // at(lng, lat) => the bands that may lie on a place, oldest first, wide: its fills and parts, oldest first,
+  // add(record), remove(bands), within(band) }. A band is filed under every square its box meets; a fill or part may
+  // hold any place of the region. Each record carries its turn in the region's list (`seq`), oldest first, and what
+  // lay on a place before a record is what is filed of an earlier turn.
+  // Kept with the region's list as long as it is that list, and kept so as bands are laid and let go and fills fall
+  // (claim, fill): filed again from nothing whenever a band had been laid since, a day in a region of thousands of
+  // bands was mostly filing them again, and a commander's copies of the war, four days each, did so all the more
+  // (the owner's month in Mexico, 2026-11-28).
+  const fileRecords = (records, region) => {
     const record = atlas.regions[region];
     const { kx, ky } = record;
     let west = Infinity;
@@ -335,108 +363,160 @@ export const createGround = (atlas, holders, stored = {}) => {
     const colAt = (km) => Math.max(0, Math.min(cols - 1, Math.floor(km / FILE_KM)));
     const rowAt = (km) => Math.max(0, Math.min(rows - 1, Math.floor(km / FILE_KM)));
     const squares = Array.from({ length: cols * rows }, () => []);
-    for (let at = 0; at <= upTo; at += 1) {
-      const band = records[at];
-      let c0 = 0;
-      let c1 = cols - 1;
-      let r0 = 0;
-      let r1 = rows - 1;
-      if (!band.fill && !band.part) {
-        cornersOf(band, region);
+    const wide = [];
+    let turn = 0;
+    // (The squares a band's box meets.)
+    const boxOf = (band) => {
+      cornersOf(band, region);
+      const x = across(band.ax - west) * kx;
+      const y = (band.ay - south) * ky;
+      return [colAt(x + band.west), colAt(x + band.east), rowAt(y + band.south), rowAt(y + band.north)];
+    };
+    const add = (made) => {
+      made.seq = turn;
+      turn += 1;
+      if (made.fill || made.part) {
+        wide.push(made);
+        return;
+      }
+      const [c0, c1, r0, r1] = boxOf(made);
+      for (let row = r0; row <= r1; row += 1) for (let col = c0; col <= c1; col += 1) squares[row * cols + col].push(made);
+    };
+    for (const made of records) add(made);
+    return {
+      records,
+      region,
+      wide,
+      // (Whether the region lies within one turn of the world, where boxes measured from different corners agree.)
+      plain: flat || (west >= -180 && east <= 180),
+      at: (lng, lat) => squares[rowAt((lat - south) * ky) * cols + colAt(across(lng - west) * kx)],
+      add,
+      // Bands let go (a Set of them), out of every square they were filed under.
+      remove: (gone) => {
+        for (const band of gone) {
+          const [c0, c1, r0, r1] = boxOf(band);
+          for (let row = r0; row <= r1; row += 1) {
+            for (let col = c0; col <= c1; col += 1) {
+              const square = squares[row * cols + col];
+              const at = square.indexOf(band);
+              if (at >= 0) square.splice(at, 1);
+            }
+          }
+        }
+      },
+      // The bands filed under the squares a band's box meets whose own boxes lie inside its box, each once: every band
+      // it may lie over wholly (claim), as each corner of one is no farther from it than its breadth less the other's.
+      within: (band) => {
+        const [c0, c1, r0, r1] = boxOf(band);
         const x = across(band.ax - west) * kx;
         const y = (band.ay - south) * ky;
-        c0 = colAt(x + band.west);
-        c1 = colAt(x + band.east);
-        r0 = rowAt(y + band.south);
-        r1 = rowAt(y + band.north);
-      }
-      for (let row = r0; row <= r1; row += 1) for (let col = c0; col <= c1; col += 1) squares[row * cols + col].push(at);
-    }
-    return { at: (lng, lat) => squares[rowAt((lat - south) * ky) * cols + colAt(across(lng - west) * kx)] };
+        const [bw, be, bs, bn] = [x + band.west - BOX_SLACK_KM, x + band.east + BOX_SLACK_KM, y + band.south - BOX_SLACK_KM, y + band.north + BOX_SLACK_KM];
+        looks += 1;
+        const found = [];
+        for (let row = r0; row <= r1; row += 1) {
+          for (let col = c0; col <= c1; col += 1) {
+            for (const other of squares[row * cols + col]) {
+              if (other.looked === looks) continue;
+              other.looked = looks;
+              const ox = across(other.ax - west) * kx;
+              const oy = (other.ay - south) * ky;
+              if (ox + other.west >= bw && ox + other.east <= be && oy + other.south >= bs && oy + other.north <= bn) found.push(other);
+            }
+          }
+        }
+        return found;
+      },
+    };
+  };
+  // A region's records filed (fileRecords), for as long as its list is the same list.
+  const filedNow = new Map();
+  const filedFor = (region, records = lists.get(region)) => {
+    const kept = filedNow.get(region);
+    if (kept && kept.records === records) return kept;
+    const filed = fileRecords(records, region);
+    filedNow.set(region, filed);
+    return filed;
+  };
+  // (A region's filing, where one is kept for its list now: what is laid on it is filed as it is laid.)
+  const filedIfKept = (region, records) => {
+    const kept = filedNow.get(region);
+    return kept && kept.records === records ? kept : null;
   };
   // The places a fill's side held just before it that it did not take (outside the ring): kept with it once known.
-  const rivalsOf = (records, at, region) => {
-    const record = records[at];
-    if (record.rivals) return record.rivals;
+  const rivalsOf = (filed, made) => {
+    if (made.rivals) return made.rivals;
+    const { region } = filed;
     const places = samplesOf(atlas, region);
     const rivals = new Set();
     for (let place = 0; place < places.length / 2; place += 1) {
-      if (record.places.has(place)) continue;
-      if (record.from.has(nameKey(holderAmong(records, at - 1, region, places[place * 2], places[place * 2 + 1], place)))) rivals.add(place);
+      if (made.places.has(place)) continue;
+      if (made.from.has(nameKey(holderAmong(filed, made.seq - 1, places[place * 2], places[place * 2 + 1], place)))) rivals.add(place);
     }
-    record.rivals = rivals;
+    made.rivals = rivals;
     return rivals;
   };
-  // Who holds a place, of what lies on a region from `from` back: the newest band over it or fill that holds it,
-  // else the region's holder in the records. `near` is the place's index where it is one of the region's own
-  // places (-1 where it is not). With `filed` (fileRecords), only what may lie on the place is asked, newest first
-  // as ever: the same answer, sooner.
-  const holderAmong = (records, from, region, lng, lat, near, filed = null) => {
-    const some = filed ? filed.at(lng, lat) : null;
-    let next = some ? some.length - 1 : -1;
-    for (let at = from; at >= 0; at -= 1) {
-      if (some) {
-        while (next >= 0 && some[next] > at) next -= 1;
-        if (next < 0) break;
-        at = some[next];
-        next -= 1;
+  // Who holds a place, of what lies on a region up to a turn of its list (`upTo`, a record's `seq`): the newest band
+  // over it or fill that holds it, else the region's holder in the records. `near` is the place's index where it is
+  // one of the region's own places (-1 where it is not). Only what may lie on the place is asked (filedFor), newest
+  // first: the bands filed under its square and the region's fills and parts, in their turns.
+  const holderAmong = (filed, upTo, lng, lat, near) => {
+    const { region, wide } = filed;
+    const some = filed.at(lng, lat);
+    let one = some.length - 1;
+    let other = wide.length - 1;
+    while (one >= 0 && some[one].seq > upTo) one -= 1;
+    while (other >= 0 && wide[other].seq > upTo) other -= 1;
+    while (one >= 0 || other >= 0) {
+      let record;
+      if (other < 0 || (one >= 0 && some[one].seq > wide[other].seq)) {
+        record = some[one];
+        one -= 1;
+        if (under(record, region, lng, lat)) return record.o;
+        continue;
       }
-      const record = records[at];
+      record = wide[other];
+      other -= 1;
       if (record.part) {
         if (!record.inside) record.inside = insideOutline(record.shape);
         if (record.inside(lng, lat)) return record.o;
-        continue;
-      }
-      if (!record.fill) {
-        if (under(record, region, lng, lat)) return record.o;
         continue;
       }
       // A fill holds one of the places it took, where that was its side's just before it, and no other place of
       // the region's own...
       if (near >= 0) {
         if (!record.places.has(near)) continue;
-        const before = holderAmong(records, at - 1, region, lng, lat, near, filed);
+        const before = holderAmong(filed, record.seq - 1, lng, lat, near);
         return record.from.has(nameKey(before)) ? record.o : before;
       }
       // ...and between them, a place that was its side's just before it and lies within its outline, where it was
       // traced (traceFill: the ground its places were joined to, which the ring enclosed); where it never was (a
       // copy trying a plan, the arena), one that lies nearer the places it took than any other its side held.
-      const before = holderAmong(records, at - 1, region, lng, lat, near, filed);
-      if (!record.from.has(nameKey(before))) return before;
+      // (Outside its outline it holds nothing, and what holds the place is what held it before: asked on.)
       if (Array.isArray(record.shape)) {
         if (!record.inside) record.inside = insideOutline(record.shape);
-        return record.inside(lng, lat) ? record.o : before;
+        if (!record.inside(lng, lat)) continue;
+        const before = holderAmong(filed, record.seq - 1, lng, lat, near);
+        return record.from.has(nameKey(before)) ? record.o : before;
       }
-      const rivals = rivalsOf(records, at, region);
+      const before = holderAmong(filed, record.seq - 1, lng, lat, near);
+      if (!record.from.has(nameKey(before))) return before;
+      const rivals = rivalsOf(filed, record);
       const nearest = placeNear(region, lng, lat, (place) => record.places.has(place) || rivals.has(place));
       return nearest >= 0 && record.places.has(nearest) ? record.o : before;
     }
     return holders.holder(region);
-  };
-  // Each region's records filed by squares (fileRecords), kept until its ground changes: every place asked about
-  // is asked only of what may lie on it. Asked of every record, newest first, a war fought hard was most of its time
-  // asking (63% of a month in which both sides attacked, with a commander trying its plans on copies of it,
-  // 2026-11-18); the answers are the same.
-  const filedNow = new Map();
-  const filedFor = (region, records) => {
-    const version = versions.get(region) ?? 0;
-    const kept = filedNow.get(region);
-    if (kept && kept.version === version && kept.records === records && kept.count === records.length) return kept.filed;
-    const filed = fileRecords(records, records.length - 1, region);
-    filedNow.set(region, { version, records, count: records.length, filed });
-    return filed;
   };
   // Who holds a place: the newest band over it or fill that holds it, else the region's holder in the records.
   // "" in the sea. `region` is the place's region where the caller already knows it.
   const holderAt = (lng, lat, region = atlas.regionAt(lng, lat)) => {
     if (region < 0) return "";
     const records = lists.get(region);
-    return records ? holderAmong(records, records.length - 1, region, lng, lat, -1, filedFor(region, records)) : holders.holder(region);
+    return records ? holderAmong(filedFor(region, records), Infinity, lng, lat, -1) : holders.holder(region);
   };
   // Who holds one of the places a region is measured at (its index in samplesOf).
   const holderOfPlace = (region, place, places = samplesOf(atlas, region)) => {
     const records = lists.get(region);
-    return records ? holderAmong(records, records.length - 1, region, places[place * 2], places[place * 2 + 1], place, filedFor(region, records)) : holders.holder(region);
+    return records ? holderAmong(filedFor(region, records), Infinity, places[place * 2], places[place * 2 + 1], place) : holders.holder(region);
   };
 
   // How much of a region each holder has: Map of a holder's name as it is
@@ -547,9 +627,26 @@ export const createGround = (atlas, holders, stored = {}) => {
   // band, as a part of a formation paints, may lie between those places: its way says where it is. And a band
   // laid along a border paints both sides of it, never the one and not the other.)
   const reaches = (region, from, to, km, more = null) => {
-    const { kx, ky } = atlas.regions[region];
+    const record = atlas.regions[region];
+    const { kx, ky } = record;
     const dx = across(to[0] - from[0]);
     const dy = to[1] - from[1];
+    // (A band whose box, its breadth round its corners, does not meet the region's box covers none of it: its way does
+    // not go through it, no place of it is within its breadth, nor is its outline. Asked only where the two lie within
+    // one turn of the world, where both boxes are measured alike.)
+    if (!record.box) record.box = boxOfShapes(record.shapes);
+    const lngs = [from[0], from[0] + dx];
+    const lats = [from[1], to[1]];
+    for (let at = 0; more && at < more.length; at += 2) {
+      lngs.push(more[at], from[0] + across(more[at] - from[0]));
+      lats.push(more[at + 1]);
+    }
+    const [west, south, east, north] = record.box;
+    if (flat || (west >= -180 && east <= 180 && lngs.every((lng) => lng >= -180 && lng <= 180))) {
+      const padX = km / kx + BOX_SLACK_DEGREES;
+      const padY = km / ky + BOX_SLACK_DEGREES;
+      if (Math.max(...lngs) + padX < west || Math.min(...lngs) - padX > east || Math.max(...lats) + padY < south || Math.min(...lats) - padY > north) return false;
+    }
     const length = Math.sqrt(dx * kx * dx * kx + dy * ky * dy * ky);
     const pieces = Math.min(64, Math.max(1, Math.ceil(length / Math.max(1, km))));
     for (let piece = 0; piece <= pieces; piece += 1) if (inRegion(atlas, region, from[0] + (dx * piece) / pieces, from[1] + (dy * piece) / pieces)) return true;
@@ -602,18 +699,29 @@ export const createGround = (atlas, holders, stored = {}) => {
         for (let at = 0; older.more && at < older.more.length; at += 2) if (!(offBand(fresh, region, older.more[at], older.more[at + 1]) + older.r <= band.r)) return false;
         return true;
       };
-      // (A fill is never let go for a band over it: it holds places between the band's edges and the ring's.)
-      const kept = bands.filter((older) => older.fill || older.part || !covered(older));
-      kept.push(fresh);
+      // (A fill is never let go for a band over it: it holds places between the band's edges and the ring's. A band
+      // wholly under the new one has its own box inside the new one's, and is filed under a square of it: only those
+      // are asked, where the region's bands are filed. Asked of every band of the region, each band laid was as many
+      // looks as the region had bands.)
+      const filed = filedIfKept(region, bands);
+      const gone = new Set();
+      for (const older of filed?.plain ? filed.within(fresh) : bands) if (!older.fill && !older.part && covered(older)) gone.add(older);
+      if (gone.size > 0) {
+        let keep = 0;
+        for (const older of bands) if (!gone.has(older)) bands[keep++] = older;
+        bands.length = keep;
+        filed?.remove(gone);
+      }
+      bands.push(fresh);
+      filed?.add(fresh);
       // The places of the region it is measured at that the new band covers are its taker's now.
       const names = marked.get(region);
       if (names) {
         const places = samplesOf(atlas, region);
         for (let at = 0; at < places.length; at += 2) if (under(fresh, region, places[at], places[at + 1])) names[at / 2] = fresh.o;
       }
-      lists.set(region, kept);
       touch(region);
-      if (kept.length > CLAIMS_PER_REGION_MOST) fold(region);
+      if (bands.length > CLAIMS_PER_REGION_MOST) fold(region);
     }
   };
 
@@ -623,22 +731,24 @@ export const createGround = (atlas, holders, stored = {}) => {
   // lie in it, it does not run out through it. Kept with the fill, it is then what the fill holds between its
   // places, and what the map draws.
   // With `starts`, `within` and `areaKm2` (narrow ground: taking.js closeNarrow), it is traced from those places
-  // through its side's ground that lies within what was found closed round, and no farther.
-  const traceFill = (region, records, at, { starts = null, within = null, areaKm2 = 0 } = {}) => {
-    const made = records[at];
+  // through its side's ground that lies within what was found closed round, and no farther; with `step`, over a
+  // net no coarser than that where the ground is small enough (narrow ground narrows to tips, and a sliver may be
+  // narrower than the usual net's step, which a coarser net passes between, and leaves: closeNarrow).
+  const traceFill = (region, made, { starts = null, within = null, areaKm2 = 0, step = 0 } = {}) => {
     const record = atlas.regions[region];
     const { places, spacing } = placesFiled(region);
     const area = Math.min(record.areaKm2, areaKm2 > 0 ? areaKm2 : 1.5 * (made.places.size + 1) * spacing * spacing);
-    const filed = fileRecords(records, at - 1, region);
+    const filed = filedFor(region);
     return traceOutline({
       starts: starts ?? [...made.places].sort((one, other) => one - other).map((place) => [places[place * 2], places[place * 2 + 1]]),
       holds: (lng, lat) => inRegion(atlas, region, lng, lat)
         && (within ? within(lng, lat) : !made.rivals.has(placeNear(region, lng, lat)))
-        && made.from.has(nameKey(holderAmong(records, at - 1, region, lng, lat, -1, filed))),
-      km: Math.max(TRACE_KM_LEAST, Math.sqrt(area / TRACE_POINTS)),
+        && made.from.has(nameKey(holderAmong(filed, made.seq - 1, lng, lat, -1))),
+      km: Math.max(step > 0 ? step : TRACE_KM_LEAST, Math.sqrt(area / TRACE_POINTS)),
       kx: record.kx,
       ky: record.ky,
       most: 4 * TRACE_POINTS,
+      beyond: (lng, lat) => !inRegion(atlas, region, lng, lat),
     });
   };
   // Ground a ring closed round falls (taking.js fillSurrounded): in a region, the places it took (indices into
@@ -647,7 +757,7 @@ export const createGround = (atlas, holders, stored = {}) => {
   // ground (taking.js closeNarrow) is traced from `starts` within what `within` says was closed round, and may
   // take none of the region's places: its outline is then all it holds.
   // Returns the fill as kept, or null where there is nothing to take.
-  const fill = (owner, region, places, fromNames, { outline = false, starts = null, within = null, areaKm2 = 0 } = {}) => {
+  const fill = (owner, region, places, fromNames, { outline = false, starts = null, within = null, areaKm2 = 0, step = 0 } = {}) => {
     const name = clean(owner);
     const fromList = [...new Set(list(fromNames).map(clean).filter(Boolean))];
     const all = samplesOf(atlas, region);
@@ -670,11 +780,15 @@ export const createGround = (atlas, holders, stored = {}) => {
       records = [];
       lists.set(region, records);
     }
+    // (Filed as the newest of its region's records: what lay there before it is what is filed of earlier turns.)
+    filedFor(region, records);
     records.push(made);
-    if (outline || narrow) made.shape = traceFill(region, records, records.length - 1, narrow ? { starts, within, areaKm2 } : {});
+    filedFor(region, records).add(made);
+    if (outline || narrow) made.shape = traceFill(region, made, narrow ? { starts, within, areaKm2, step } : {});
     if (taken.size === 0 && !(made.shape?.length > 0)) {
       // (Narrow ground with no outline to hold it by: nothing taken.)
       records.pop();
+      filedFor(region, records).wide.pop();
       if (records.length === 0) lists.delete(region);
       return null;
     }
@@ -815,16 +929,17 @@ export const createGround = (atlas, holders, stored = {}) => {
     }
     if (starts.length === 0) return [];
     const area = Math.min(record.areaKm2, 1.5 * (starts.length + 1) * spacing * spacing);
-    const filed = records.length > 0 ? fileRecords(records, records.length - 1, region) : null;
+    const filed = records.length > 0 ? filedFor(region, records) : null;
     return traceOutline({
       starts,
       holds: (lng, lat) => inRegion(atlas, region, lng, lat)
-        && nameKey(records.length > 0 ? holderAmong(records, records.length - 1, region, lng, lat, -1, filed) : holders.holder(region)) === key,
+        && nameKey(records.length > 0 ? holderAmong(filed, Infinity, lng, lat, -1) : holders.holder(region)) === key,
       km: Math.max(TRACE_KM_LEAST, Math.sqrt(area / TRACE_POINTS)),
       kx: record.kx,
       ky: record.ky,
       most: 4 * TRACE_POINTS,
       past: 0,
+      beyond: (lng, lat) => !inRegion(atlas, region, lng, lat),
     });
   };
 

@@ -114,16 +114,24 @@ test("nobody walks between two linked formations: he is stopped at the line and 
 
 test("conquering troops paint the ground they walk over, each by itself: two far apart leave the ground between them", () => {
   // "make it draw it dynamically like it did before" (the owner, 2026-11-15): what is taken is what the troops'
-  // ways went over, and nothing is swept between them. Forty kilometres apart, north and south of the middle
-  // parallel: farther apart than a line's formations stand (LINE_GAP), so they are two columns and not a line.
-  const kit = worldOf({ layout: ["ABB"], legend, step: 2, wars: atWar });
-  const troops = [0.09, -0.09].map((north) => kit.stand("Aland", 0, 0, { east: 0.45, north, mode: "conquer" }));
-  troops.forEach((troop, index) => kit.order({ owner: "Aland", kind: "move", units: [troop.id], to: kit.place(0, 1, 0.2, index === 0 ? 0.09 : -0.09) }));
-  const run = kit.begin();
-  steps(run, 4);
-  const here = troopOf(run, troops[0]);
-  const [, middle] = kit.place(0, 1);
-  assert.ok(LINE_GAP * TAKE_KM[2] < 40);
+  // ways went over. Two that go forward abreast within a line's reach of each other (LINK_KM) are a line, and the
+  // ground between them is theirs as the line goes forward ("the US's taken ground in Mexico comes out as separate
+  // long fingers", the owner, 2026-11-28: taking.js sweepLines); two farther apart than that are two columns, and
+  // the ground between them, broader than a neck bridges, is the enemy's.
+  const two = (apart) => {
+    const kit = worldOf({ layout: ["ABB"], legend, step: 2, wars: atWar });
+    const north = apart / 2 / 222.4;
+    const troops = [north, -north].map((off) => kit.stand("Aland", 0, 0, { east: 0.45, north: off, mode: "conquer" }));
+    troops.forEach((troop, index) => kit.order({ owner: "Aland", kind: "move", units: [troop.id], to: kit.place(0, 1, 0.2, index === 0 ? north : -north) }));
+    const run = kit.begin();
+    steps(run, 4);
+    return { kit, run, troops, here: troopOf(run, troops[0]), middle: kit.place(0, 1)[1] };
+  };
+  const line = two(40);
+  assert.ok(LINE_GAP * TAKE_KM[2] < 40 && 40 < LINK_KM[2]);
+  assert.equal(line.run.ground.holderAt(line.here.lng - 0.15, line.middle), "Aland", "the ground between two of a line is theirs");
+  const { kit, run, here, middle } = two(80);
+  assert.ok(80 > LINK_KM[2]);
   assert.equal(run.ground.holderAt(here.lng - 0.15, here.lat), "Aland", "the ground its way went over is its own");
   assert.equal(run.ground.holderAt(here.lng - 0.15, middle), "Borduria", "the ground between two columns is not");
   // What each part of a formation walked over is kept as a band of its own: a body of men, not one stamp.
