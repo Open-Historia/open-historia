@@ -128,8 +128,10 @@ export const CLEAR_SHARE = 0.02;
 export const SAMPLE_KM2 = 120;
 export const SAMPLES_LEAST = 24;
 export const SAMPLES_MOST = 300;
-// The most bands of taken ground kept for one region: past it they are folded into the ground they come to, a part
-// a holder (ground.js fold).
+// The most rows of taken ground kept for one region. A war's run lays a region's strokes down each evening as what
+// they came to, a row a holder (ground.js layDown), and past this lays them down at once, folding only the ground it
+// was handed (ground.js crowded); a copy of the war trying a plan folds its region into a part a holder (ground.js
+// fold).
 export const CLAIMS_PER_REGION_MOST = 3000;
 
 // ---- supply ----------------------------------------------------------------------------

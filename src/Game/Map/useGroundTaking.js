@@ -14,10 +14,11 @@
 // drawing of those regions' ground is left out while the picture holds them (the feature state `taking` of the
 // ground's source, ForcesLayers.jsx). The borders stay the map's, as last worked out.
 //
-// A part the engine folded a region's rows into during the run (forcesTaking.js: what is left of the run there
-// before it) is painted as the troops of its holder passed its places: the moment each was passed is read on a grid
-// over the part on the picture, once for each laying out of the picture, and each frame the part is painted through
-// a mask of the places passed by then.
+// A day's taking (the day's strokes of a region as the engine laid them down that evening: forcesTaking.js) is
+// painted over its own day as the troops of its holder passed its places that day; and so, in a world written before
+// the engine kept its days, a part it folded a region's rows into during the run, from the run's first morning. The
+// moment each place was passed is read on a grid over the shape on the picture, once for each laying out of the
+// picture, and each frame the shape is painted through a mask of the places passed by then.
 //
 // Kept quick: the picture covers only the regions being drawn, as far round the view as is seen; their shapes and
 // the days gone by are painted once (each day, or as the shapes come in) and kept, and each frame only the day
@@ -267,7 +268,7 @@ export const useGroundTaking = ({ map, runKey, taking, ground, atlas, colourOf, 
     // part), and the canvases its mask and its paint are made in. Read once for each laying out of the picture.
     let reveals = new Map();
     const revealOf = (id, entry) => {
-      const key = `${layout.at}|${id}|${entry.r}|${entry.owner}`;
+      const key = `${layout.at}|${id}|${entry.r}|${entry.owner}|${entry.n}`;
       if (reveals.has(key)) return reveals.get(key);
       let made = null;
       let left = Infinity;

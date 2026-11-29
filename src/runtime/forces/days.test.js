@@ -1,0 +1,268 @@
+// Run: node --test src/runtime/forces/days.test.js
+// "the land-taken replay must be exact, and the engine must not throw away a run's history mid-run" (the owner,
+// 2026-11-28): a war's run lays each day's strokes down as what they came to (ground.js layDown), folds nothing of
+// its own while it runs, and keeps what it lets go (`gone`), so that every evening of it is there to be drawn again.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { samplesOf } from "./atlas.js";
+import { CLAIMS_PER_REGION_MOST } from "./constants.js";
+import { createGround } from "./ground.js";
+import { normalizeForces } from "./state.js";
+import { war, worldOf } from "./testKit.js";
+import { basesAsOf, claimsAsOf } from "../../Game/Map/forcesReveal.js";
+import { shownOf, takingOf } from "../../Game/Map/forcesTaking.js";
+
+const legend = { A: "Aland", B: "Borduria" };
+const DAYS = 8;
+
+// A front of Aland's going east into Borduria abreast, five formations a row of squares, with one of Borduria's
+// conquering back towards them in the middle: two holders paint each day.
+const front = (step = 0.5) => {
+  const kit = worldOf({ layout: ["ABBB", "ABBB", "ABBB"], legend, step, wars: [war("Aland", "Borduria")] });
+  const ours = [];
+  for (let row = 0; row < 3; row += 1) for (const north of [-0.3, 0, 0.3]) ours.push(kit.stand("Aland", row, 0, { east: 0.35, north, mode: "conquer" }));
+  kit.order({ owner: "Aland", kind: "move", units: ours.map((troop) => troop.id), to: kit.place(1, 3, 0.3, 0) });
+  const theirs = kit.stand("Borduria", 1, 2, { east: 0.2, mode: "conquer" });
+  kit.order({ owner: "Borduria", kind: "move", units: [theirs.id], to: kit.place(1, 1, 0, 0) });
+  return kit;
+};
+// Who holds every place of a net over the map, a fiftieth of a degree apart, and each region's own places.
+const readingOf = (kit, ground) => {
+  const net = [];
+  for (let lat = 50.52; lat < 52; lat += 0.02) for (let lng = 20.01; lng < 22; lng += 0.02) net.push(ground.holderAt(lng, lat));
+  const places = [];
+  for (let region = 0; region < kit.atlas.regions.length; region += 1) {
+    const at = samplesOf(kit.atlas, region);
+    for (let index = 0; index < at.length; index += 2) places.push(ground.holderAt(at[index], at[index + 1], region));
+  }
+  return { net, places };
+};
+// The same ground read again from what a world keeps of it, with nothing measured kept (a fresh ground).
+const readAgain = (kit, run, holder = (region) => run.holders.holder(region), written = run.ground.write()) => createGround(kit.atlas, { holder }, JSON.parse(JSON.stringify({ clock: written.clock, claims: written.claims, bases: written.bases })));
+// Who holds each of every region's places as a fresh ground measures them (ground.js measure, by holderOfPlace).
+const namesAll = (kit, ground) => kit.atlas.regions.map((_, region) => (ground.has(region) ? ground.namesOf(region).join("|") : ""));
+const share = (one, other) => one.filter((name, at) => name !== other[at]).length / one.length;
+
+test("each evening a region's strokes are laid down as what they came to, a row a holder, and none of the run's is folded away", () => {
+  const kit = front();
+  const run = kit.begin();
+  const evenings = [];
+  const layDown = run.ground.layDown;
+  run.ground.layDown = () => {
+    const before = readingOf(kit, run.ground);
+    const strokes = run.ground.write();
+    layDown();
+    evenings.push({ before, after: readingOf(kit, run.ground), strokes, laid: run.ground.write() });
+  };
+  for (let day = 0; day < DAYS; day += 1) run.step();
+  assert.equal(evenings.length, DAYS);
+  let holdersPainting = 0;
+  evenings.forEach(({ before, after, strokes, laid }, day) => {
+    const today = laid.clock;
+    for (const [id, rows] of Object.entries(laid.claims)) {
+      // Nothing of the day is left as a stroke, nothing is folded into a part, and each holder's day is one row.
+      assert.ok(rows.every((row) => row[1] === "day" || row[1] === "fill" || row[1] === "part" || row[6] < today), `${id}: no stroke of the day is left`);
+      assert.ok(!rows.some((row) => row[1] === "part"), `${id}: nothing folded`);
+      const todays = rows.filter((row) => row[1] === "day" && row[2] === today).map((row) => row[0]);
+      assert.equal(new Set(todays).size, todays.length, `${id}: a row a holder of the day`);
+      holdersPainting = Math.max(holdersPainting, todays.length);
+      // Every day before is there still, a day's taking of each day it was taken on.
+      const strokeDays = new Set((strokes.claims[id] ?? []).filter((row) => row[1] !== "day").map((row) => (row[1] === "fill" ? row[2] : row[6])));
+      for (const one of strokeDays) assert.ok(rows.some((row) => row[1] === "day" && row[2] === one) || one < today, `${id}: day ${one} kept`);
+    }
+    // Who holds each of every region's places is just as it was, and so is nearly every place between them (a
+    // day's outline is traced to its edge, to within metres).
+    assert.deepEqual(after.places, before.places, `day ${day}: every region's places held as they were`);
+    assert.ok(share(after.net, before.net) <= 0.002, `day ${day}: ${(share(after.net, before.net) * 100).toFixed(3)}% of the net otherwise`);
+  });
+  assert.ok(holdersPainting >= 1);
+  // Days of the run: each kept, by the day it was laid on, in the regions taken every day.
+  const last = evenings.at(-1).laid;
+  const days = new Set(Object.values(last.claims).flat().filter((row) => row[1] === "day").map((row) => row[2]));
+  assert.ok(days.size >= DAYS - 1, `the run's days kept: ${[...days].join(", ")}`);
+  // As a world keeps it, read again from nothing, the same ground at every place measured.
+  const again = readAgain(kit, run);
+  assert.deepEqual(namesAll(kit, again), namesAll(kit, run.ground));
+});
+
+test("a region past the most kept lays its strokes down at once, and lays down the ground it was handed as what it came to", () => {
+  const kit = worldOf({ layout: ["AB"], legend, step: 1, wars: [war("Aland", "Borduria")] });
+  const region = kit.region(0, 1);
+  const [lng, lat] = kit.place(0, 1);
+  // Handed so many strokes of the days before that one more is past the most kept.
+  const handed = [];
+  for (let at = 0; at < CLAIMS_PER_REGION_MOST; at += 1) {
+    const x = lng - 0.4 + (at % 60) * 0.004;
+    const y = lat - 0.3 + Math.floor(at / 60) * 0.004;
+    handed.push(["Aland", x, y, x + 0.003, y, 0.4, 3]);
+  }
+  kit.forces = normalizeForces({ ...kit.forces, clock: 5, claims: { [kit.id(0, 1)]: handed }, bases: { [kit.id(0, 1)]: "Borduria" } });
+  const run = kit.begin();
+  const before = readingOf(kit, run.ground);
+  run.ground.claim("Aland", [lng + 0.2, lat + 0.2], [lng + 0.3, lat + 0.2], 3, [region]);
+  const rows = run.ground.write().claims[kit.id(0, 1)];
+  assert.ok(rows.length < 10, `a few rows: ${rows.length}`);
+  // The stroke of the day laid down as a day's taking, and the ground handed as one too, dated as the newest of it:
+  // there from the run's first morning, and nothing folded into a part (a region still fought over is not settled).
+  assert.ok(rows.some((row) => row[1] === "day" && row[2] === 5));
+  assert.ok(rows.some((row) => row[1] === "day" && row[2] === 3));
+  assert.ok(rows.every((row) => row[1] === "day"));
+  assert.equal(run.ground.settled(region), false);
+  // Nothing of the run was let go: the ground handed stands for every day of it.
+  assert.equal(run.ground.gone()[kit.id(0, 1)], undefined);
+  // The region's places are held as before but the new stroke's, and so is the ground between them.
+  const after = readingOf(kit, run.ground);
+  const changed = before.places.filter((name, at) => name !== after.places[at]).length;
+  assert.ok(changed <= 3, `only the new stroke's places change: ${changed}`);
+  assert.ok(share(after.net, before.net) <= 0.01, `the net: ${(share(after.net, before.net) * 100).toFixed(3)}%`);
+  assert.equal(run.ground.holderAt(lng + 0.25, lat + 0.2, region), "Aland");
+});
+
+test("what a region keeps does not grow from run to run: the rows it was handed are laid down as the next run lays it down", () => {
+  // (Squares a degree across, fought over for longer.)
+  const kit = front(1);
+  const LONG = 28;
+  const first = kit.run(LONG);
+  const rowsOf = (forces) => Object.fromEntries(Object.entries(forces.claims).map(([id, rows]) => [id, rows.length]));
+  const before = rowsOf(first.forces);
+  const sizeBefore = JSON.stringify(first.forces.claims).length;
+  // The world as the turn leaves it, and the next turn's run from it, the war going on.
+  kit.forces = normalizeForces(JSON.parse(JSON.stringify(first.forces)));
+  const second = kit.run(LONG);
+  const after = rowsOf(second.forces);
+  for (const [id, count] of Object.entries(after)) {
+    // (Of what it was handed, a row or two a holder; and a row a holder a day of this run.)
+    assert.ok(count <= 3 + 2 * LONG, `${id}: ${count} rows (${before[id] ?? 0} handed)`);
+  }
+  assert.ok(Math.max(...Object.values(before)) > 12, `the first run left more rows than are kept as they are: ${JSON.stringify(before)}`);
+  assert.ok(JSON.stringify(second.forces.claims).length < 1.6 * sizeBefore, "about a run's worth, not two");
+});
+
+test("strokes laid down are still known to have been laid, by whom and on what day, whatever they hold now", () => {
+  // (A formation standing where it stood lays its ground again only where the enemy has laid strokes near it since it
+  // last laid its own: taking.js claimGround. Laid down, an enemy's strokes painted over by ours hold nothing.)
+  const kit = worldOf({ layout: ["AB"], legend, step: 1, wars: [war("Aland", "Borduria")] });
+  const region = kit.region(0, 1);
+  const [lng, lat] = kit.place(0, 1);
+  const run = kit.begin();
+  const day = run.ground.clock();
+  // (Laid over Aland's, then painted over by two more of Aland's, neither of which it lies wholly under: so it is
+  // kept as a stroke until the day is laid down.)
+  run.ground.claim("Aland", [lng - 0.3, lat], [lng, lat], 8, [region]);
+  run.ground.claim("Borduria", [lng - 0.2, lat], [lng + 0.2, lat], 2, [region]);
+  run.ground.claim("Aland", [lng - 0.3, lat], [lng, lat], 8, [region]);
+  run.ground.claim("Aland", [lng, lat], [lng + 0.3, lat], 8, [region]);
+  run.ground.layDown();
+  const rows = run.ground.write().claims[kit.id(0, 1)];
+  assert.deepEqual(rows.map((row) => row[0]), ["Aland"], "Borduria holds nothing of what it laid");
+  run.ground.tick();
+  const borduria = (name) => name === "Borduria";
+  assert.equal(run.ground.laidSince(region, day, borduria), true, "but it laid strokes that day");
+  assert.equal(run.ground.laidSince(region, day + 1, borduria), false, "and none since");
+  assert.equal(run.ground.laidSince(region, day, (name) => name === "Aland"), true);
+  // Let go, its ground and who laid it go together.
+  run.ground.drop(region);
+  assert.equal(run.ground.laidSince(region, day, borduria), false);
+});
+
+test("every evening of the run is in what the world keeps of it, just as the ground stood, and a region taken whole is drawn from what was let go", () => {
+  const kit = front();
+  const run = kit.begin({ recordTracks: true });
+  const evenings = [];
+  for (let day = 0; day < DAYS; day += 1) {
+    run.step();
+    evenings.push({ reading: readingOf(kit, run.ground), holders: kit.atlas.regions.map((_, region) => run.holders.holder(region)) });
+  }
+  const forces = normalizeForces(JSON.parse(JSON.stringify(run.result().forces)));
+  assert.equal(forces.tracks.n, DAYS);
+  assert.ok(forces.gone && typeof forces.gone === "object", "the run keeps what it let go");
+  assert.ok(Object.keys(forces.gone).length > 0, "a region was let go in the run: it is drawn from what went");
+  for (let day = 1; day <= DAYS; day += 1) {
+    const options = { clock: forces.clock, tracks: forces.tracks, day, gone: forces.gone };
+    const claims = claimsAsOf(forces.claims, options);
+    const then = basesAsOf(forces.gone, options);
+    const holder = (region) => then.get(kit.atlas.regions[region].id) ?? evenings[day - 1].holders[region];
+    const ground = createGround(kit.atlas, { holder }, { clock: forces.clock, claims });
+    const drawn = readingOf(kit, ground);
+    // (A region handed over whole is its new holder's in the records from its evening: drawn so by the map.)
+    assert.deepEqual(drawn.places, evenings[day - 1].reading.places, `evening ${day}: every region's places`);
+    assert.deepEqual(drawn.net, evenings[day - 1].reading.net, `evening ${day}: every place of the net`);
+  }
+});
+
+test("a day's taking is played over its own day as the troops passed it, and a world written before is played as it was", () => {
+  const kit = front();
+  const run = kit.begin({ recordTracks: true });
+  for (let day = 0; day < DAYS; day += 1) run.step();
+  const forces = normalizeForces(JSON.parse(JSON.stringify(run.result().forces)));
+  const formations = forces.formations;
+  const taking = takingOf({ claims: forces.claims, gone: forces.gone, clock: forces.clock, tracks: forces.tracks, formations, era: 2 });
+  const entries = [...taking.regions.values()].flat();
+  const days = entries.filter((entry) => entry.reveal);
+  assert.ok(days.length >= DAYS, `a day's taking a day at least: ${days.length}`);
+  for (const entry of days) {
+    // Played over its own day, from its morning to its evening: never from the run's first morning.
+    assert.equal(entry.reveal.begins, entry.r);
+    assert.equal(entry.reveal.until, entry.r + 1);
+    const ring = entry.shape[0][0];
+    for (const [lng, lat] of ring.slice(0, 12)) {
+      const at = entry.reveal.timeAt(lng, lat);
+      assert.ok(at >= entry.r && at <= entry.r + 1, `passed within its day: ${at} on day ${entry.r}`);
+    }
+    // At a moment of its day it is drawn as far as the troops had passed it; once its day is over, whole.
+    assert.equal(shownOf(entry, entry.r + 0.5).revealAt, entry.r + 0.5);
+    assert.equal(shownOf(entry, entry.r + 1), entry);
+    assert.equal(shownOf(entry, entry.r - 0.01), null);
+  }
+  // Some of a day's taking is passed by its troops in the day, not all at its evening.
+  const early = days.some((entry) => entry.shape[0][0].some(([lng, lat]) => entry.reveal.timeAt(lng, lat) < entry.r + 0.9));
+  assert.ok(early, "the ground grows with the troops through the day");
+  // The same rows from a world written before the engine kept its days (no `gone`): a day's taking is still its own
+  // day's, and nothing is played from the run's first morning but what the engine folded.
+  const before = takingOf({ claims: forces.claims, gone: null, clock: forces.clock, tracks: forces.tracks, formations, era: 2 });
+  assert.ok([...before.regions.values()].flat().filter((entry) => entry.reveal).every((entry) => entry.reveal.begins === entry.r));
+});
+
+test("what a run keeps is small: a row or two a region a day, fewer characters than one day's strokes, and the same on every machine", () => {
+  const kit = front();
+  const one = kit.begin({ recordTracks: true });
+  const strokes = [];
+  const layDown = one.ground.layDown;
+  one.ground.layDown = () => {
+    strokes.push(JSON.stringify(Object.values(one.ground.write().claims).flat().filter((row) => row[1] !== "day")).length);
+    layDown();
+  };
+  for (let day = 0; day < DAYS; day += 1) one.step();
+  const kept = one.result().forces;
+  const rows = Object.values(kept.claims).map((list) => list.length);
+  for (const count of rows) assert.ok(count <= 3 * DAYS, `a row or two a region a day: ${count}`);
+  const days = Object.values(kept.claims).flat().filter((row) => row[1] === "day");
+  const perDay = JSON.stringify(days).length / DAYS;
+  assert.ok(perDay < Math.max(...strokes), `a day kept in ${Math.round(perDay)} characters, its strokes ${Math.max(...strokes)}`);
+  // Run again from the same world: the same rows, the same record of what went.
+  const other = kit.begin({ recordTracks: true });
+  for (let day = 0; day < DAYS; day += 1) other.step();
+  const again = other.result().forces;
+  assert.equal(JSON.stringify(again.claims), JSON.stringify(kept.claims));
+  assert.equal(JSON.stringify(again.gone), JSON.stringify(kept.gone));
+});
+
+test("laid down or not, the run measures the same ground at every place it measures, and its troops go the same", () => {
+  const kit = front();
+  const laid = kit.begin();
+  const kept = kit.begin();
+  // (Its strokes left as they were laid: nothing laid down, nothing folded, a small war's month far below the most.)
+  kept.ground.layDown = () => {};
+  for (let day = 0; day < DAYS; day += 1) {
+    laid.step();
+    kept.step();
+    assert.deepEqual(namesAll(kit, laid.ground), namesAll(kit, kept.ground), `day ${day}: every region's places`);
+    const one = readingOf(kit, laid.ground);
+    const other = readingOf(kit, kept.ground);
+    assert.ok(share(one.net, other.net) <= 0.002, `day ${day}: ${(share(one.net, other.net) * 100).toFixed(3)}% of the net otherwise`);
+    // (To a millionth of a degree: the ways of a day kept a place a square of them, and carts' ways are summed over
+    // fewer places.)
+    const where = (run) => run.troops.map((troop) => [troop.id, Math.round(troop.lng * 1e6), Math.round(troop.lat * 1e6), Math.round(troop.strength * 1e6)]);
+    assert.deepEqual(where(laid), where(kept), `day ${day}: the troops`);
+  }
+});

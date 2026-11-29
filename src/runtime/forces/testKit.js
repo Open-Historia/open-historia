@@ -79,3 +79,15 @@ export const worldOf = ({ layout, legend, map: given = null, step = 0.5, west = 
   };
   return world;
 };
+
+// The strokes of each day of a run as they were laid, before its evening laid them down as what they came to (ground.js
+// layDown): the ground as a world would have kept it just then, a day each, the newest last.
+export const keepStrokes = (run) => {
+  const days = [];
+  const layDown = run.ground.layDown;
+  run.ground.layDown = () => {
+    days.push(run.ground.write());
+    layDown();
+  };
+  return days;
+};

@@ -237,7 +237,7 @@ export const createForcesRun = (input = {}) => {
   run.capitalIn = (region) => (towns.get(region) ?? []).some((town) => town.capital);
 
   // The ground: who holds each region in the records, with what has been taken inside them (ground.js).
-  run.ground = createGround(atlas, run.holders, { clock: stored.clock, claims: stored.claims, bases: stored.bases, marks: input.marks });
+  run.ground = createGround(atlas, run.holders, { clock: stored.clock, claims: stored.claims, bases: stored.bases, marks: input.marks, daily: run.fidelity !== TRIAL_FIDELITY });
   // Each town with who holds the ground it stands on, to tell the day that changes.
   for (const [region, found] of towns) for (const town of found) town.holder = run.ground.holderAt(town.lng, town.lat, region);
   run.townsIn = (region) => towns.get(region) ?? [];
@@ -843,6 +843,9 @@ export const createForcesRun = (input = {}) => {
     claimGround(run);
     settleGround(run);
     evening();
+    // (The day's strokes laid down as what they came to, a row or two a region: ground.js layDown. A copy of the war
+    // trying a plan keeps its few as they are.)
+    if (run.fidelity !== TRIAL_FIDELITY) run.ground.layDown();
     run.ground.tick();
     run.day += 1;
   };
@@ -887,6 +890,8 @@ export const createForcesRun = (input = {}) => {
       // (Kept apart as the run began, and at the end of every day of it.)
       seated: SEATED,
       filled: run.filled,
+      // (What the run let go of a region's ground while it ran, for the map to play the days before from: ground.js.)
+      gone: run.ground.gone(),
       tracks: writeTracks(run.tracker, { days: run.day, from: input.date, ids: new Set(formations.map((formation) => formation.id)) }),
     });
     const losses = [...run.losses.values()].map((entry) => ({ owner: entry.owner, strength: Math.round(entry.strength * 100) / 100, men: Math.round((entry.strength / FULL_STRENGTH) * MEN_PER_FORMATION[era]), destroyed: entry.destroyed, surrendered: entry.surrendered }));
