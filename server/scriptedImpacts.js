@@ -30,7 +30,7 @@ export const SCRIPTED_IMPACT_TYPES = [
   { type: "leader", label: "New leader or government", fields: ["polity", "leader", "government"], required: ["polity"] },
   // The land armies (src/runtime/forceOrders.js): what the story has them do, carried out by the war engine.
   { type: "raise", label: "A country raises troops", fields: ["polity", "count", "regions"], required: ["polity", "count"] },
-  { type: "send", label: "A country sends troops", fields: ["polity", "count", "regions", "aim"], required: ["polity", "count", "regions"] },
+  { type: "send", label: "A country sends troops", fields: ["polity", "count", "regions", "aim", "formation"], required: ["polity", "count", "regions"] },
   { type: "posture", label: "A country changes how it fights", fields: ["polity", "posture"], required: ["polity", "posture"] },
   { type: "withdraw", label: "A country pulls its troops out", fields: ["polity", "regions"], required: ["polity", "regions"] },
   { type: "lose", label: "A country loses troops", fields: ["polity", "count", "regions"], required: ["polity", "count"] },
@@ -44,6 +44,15 @@ export const SCRIPTED_IMPACT_TYPES = [
 export const SCRIPTED_FORCE_AIMS = ["hold", "attack", "take"];
 export const SCRIPTED_FORCE_POSTURES = ["defend", "attack", "all-out"];
 export const SCRIPTED_FORCES_MOST = 12;
+// The formations troops may be sent in, by the war engine's own kinds (src/runtime/forces/formationNames.js, which
+// server code cannot import either: src/Game/AI/scriptedEventImpacts.test.js holds the two the same), in the order
+// the engine lists them: those to hold a place, and those to take it or attack the enemy there. None is the engine's
+// own choice, as the place calls for.
+const HOLDING_FORMATIONS = Object.freeze(["border", "screen", "depth", "hedgehog", "coastal", "mountain", "reserve"]);
+const ATTACKING_FORMATIONS = Object.freeze(["line", "wedge", "echelon-left", "echelon-right", "column", "blitzkrieg", "pincer", "encirclement", "feint"]);
+export const SCRIPTED_FORCE_FORMATIONS = Object.freeze({ hold: HOLDING_FORMATIONS, attack: ATTACKING_FORMATIONS, take: ATTACKING_FORMATIONS });
+// Those a row's aim may be sent in.
+export const scriptedFormationsFor = (aim) => SCRIPTED_FORCE_FORMATIONS[text(aim).toLowerCase()] ?? HOLDING_FORMATIONS;
 // The most formations one row may name: forceOrders.js FORCE_ORDER_COUNT_MOST, four times the 60 it was with the armies.
 export const SCRIPTED_FORCE_COUNT_MOST = 240;
 const FORCE_OPS = new Set(["raise", "send", "posture", "withdraw", "lose"]);
@@ -92,6 +101,7 @@ export const normalizeImpactRow = (input) => {
     if (field === "regions") row.regions = regionList(source.regions);
     else if (field === "color") { const color = hexColor(source.color); if (color) row.color = color; }
     else if (field === "aim") row.aim = SCRIPTED_FORCE_AIMS.includes(text(source.aim).toLowerCase()) ? text(source.aim).toLowerCase() : "hold";
+    else if (field === "formation") row.formation = scriptedFormationsFor(row.aim).includes(text(source.formation).toLowerCase()) ? text(source.formation).toLowerCase() : "";
     else if (field === "posture") row.posture = SCRIPTED_FORCE_POSTURES.includes(text(source.posture).toLowerCase()) ? text(source.posture).toLowerCase() : "";
     else row[field] = text(source[field], 160);
   }
@@ -187,7 +197,7 @@ export const compileImpactRows = (rowsInput) => {
       break;
     }
     case "send":
-      for (const region of array(row.regions)) out.forces.push(["send", lineField(row.polity), forceCount(row.count), placeOfRegion(region), row.aim || "hold"].join("~"));
+      for (const region of array(row.regions)) out.forces.push(["send", lineField(row.polity), forceCount(row.count), placeOfRegion(region), row.aim || "hold", ...(row.formation ? [row.formation] : [])].join("~"));
       break;
     case "posture":
       out.forces.push(["posture", lineField(row.polity), row.posture].join("~"));

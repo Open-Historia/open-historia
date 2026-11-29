@@ -24,7 +24,7 @@
 
 import { attackOf } from "./combat.js";
 import { chooseFormation, layOutFormation } from "./formationKinds.js";
-import { formationKindOf } from "./formationNames.js";
+import { ATTACKING_KINDS, DEFENDING_KINDS, formationKindOf } from "./formationNames.js";
 import { linkPlace } from "./atlas.js";
 import { bearingOf, cosine, homeLng, kmBetween, localKm, pointBetween, sine, unwrapLng } from "./globe.js";
 import { nameKey } from "./parties.js";
@@ -116,7 +116,8 @@ export const defenceScene = (run, owner, { entry = null, place = null, troops, w
 };
 
 // Regions to take (or, striking, to go for the enemy in): those of them on the front first, the rest the way on.
-export const attackScene = (run, owner, { regions, troops, aim = "attack", war = null }) => {
+//   focus     the index of one of them the blow is told to fall on (formationKinds.js `focus`), or -1
+export const attackScene = (run, owner, { regions, troops, aim = "attack", war = null, focus = -1 }) => {
   const { atlas } = run;
   const { measure } = atlas;
   const sides = sidesOf(run, owner, war);
@@ -192,6 +193,7 @@ export const attackScene = (run, owner, { regions, troops, aim = "attack", war =
     deeper,
     behind,
     pocket,
+    ...(targets.some((target) => target.index === focus) ? { focus } : {}),
     ground: ground(run),
     era: run.era,
     measure,
@@ -276,16 +278,32 @@ const plainOrder = (run, owner, { by, aim, regions, entry, place, troops }) => {
   return run.give({ owner, by, kind: aim === "strike" ? "attack" : "take", units: ids(troops), regions: regions.map((region) => run.atlas.regions[region].id) });
 };
 
+// The parts of an attack that go for the enemy: to take ground, to attack him, or to close a ring round him.
+const GOING = new Set(["take", "attack", "move"]);
+// The layout of a formation asked for (the story's: runtime/forceOrders.js), where the scene allows it: one of the
+// aim's own, that can be laid out there, and, of an attack, with a part that goes for him (a pincer at one region
+// alone has no flanks to go round, and would only dig in). Else null, and the scene's own choice is laid out.
+const askedLayout = (scene, wanted) => {
+  const kind = formationKindOf(wanted);
+  if (!scene || !kind) return null;
+  const attacking = scene.aim !== "defend";
+  if (!(attacking ? ATTACKING_KINDS : DEFENDING_KINDS).includes(kind)) return null;
+  const layout = layOutFormation(scene, kind);
+  if (!layout) return null;
+  return !attacking || layout.parts.some((part) => GOING.has(part.order.kind)) ? layout : null;
+};
+
 // Formations deployed to hold a border, or a place all round, in the formation the scene calls for.
 //   entry     readWar's threatened entry ({ region, path, km, threat }); or `place` ({ region, at }) for a place
 //   allowed   the formations that may be chosen (all the defending ones where none are given)
 //   kind      a formation given outright, chosen by nobody (it is laid out as it is)
+//   wanted    a formation asked for: laid out where the scene allows it (askedLayout), else the scene's own choice
 // Returns { kind, orders } (kind "" where the plain order was given), or null where nothing could be given.
-export const deployDefence = (run, owner, { entry = null, place = null, troops, by = "staff", allowed = null, kind = "", war = null } = {}) => {
+export const deployDefence = (run, owner, { entry = null, place = null, troops, by = "staff", allowed = null, kind = "", wanted = "", war = null } = {}) => {
   if (list(troops).length === 0 || (!entry && !place)) return null;
   const scene = defenceScene(run, owner, { entry, place, troops, war });
-  const chosen = formationKindOf(kind) || chooseFormation(scene, { allowed }).kind;
-  const layout = layOutFormation(scene, chosen);
+  const asked = formationKindOf(kind) ? null : askedLayout(scene, wanted);
+  const layout = asked ?? layOutFormation(scene, formationKindOf(kind) || chooseFormation(scene, { allowed }).kind);
   const region = entry ? entry.region : place.region;
   if (!layout) {
     const given = plainOrder(run, owner, { by, aim: "defend", entry, place, troops });
@@ -299,7 +317,11 @@ export const deployDefence = (run, owner, { entry = null, place = null, troops, 
 //   allowed   the formations that may be chosen (all the attacking ones where none are given)
 //   kind      a formation given outright (a commander's pincer is a pincer): one order, marked as part of it, named
 //             by the region `at` (the last named where none is given)
-export const deployAttack = (run, owner, { regions, troops, by = "staff", aim = "attack", allowed = null, kind = "", at = -1, war = null } = {}) => {
+//   wanted    a formation asked for, laid out where the scene allows it (askedLayout); where `around` gives the
+//             regions beside the first named on the front, across them too, its blow falling on that one (a pincer
+//             round it goes in on either side of it, a feint draws him off along the front, a column goes through
+//             it); else the scene's own choice, over those named
+export const deployAttack = (run, owner, { regions, troops, by = "staff", aim = "attack", allowed = null, kind = "", wanted = "", around = [], at = -1, war = null } = {}) => {
   const named = list(regions);
   if (list(troops).length === 0 || named.length === 0) return null;
   const outright = formationKindOf(kind);
@@ -308,8 +330,12 @@ export const deployAttack = (run, owner, { regions, troops, by = "staff", aim = 
     return given ? { kind: outright, orders: [given] } : null;
   }
   const scene = attackScene(run, owner, { regions: named, troops, aim, war });
-  const chosen = scene ? chooseFormation(scene, { allowed }).kind : "";
-  const layout = scene && chosen ? layOutFormation(scene, chosen) : null;
+  const wider = list(around).filter((region) => !named.includes(region));
+  const asked = formationKindOf(wanted)
+    ? (wider.length > 0 ? askedLayout(attackScene(run, owner, { regions: [...named, ...wider], troops, aim, war, focus: named[0] }), wanted) : null) ?? askedLayout(scene, wanted)
+    : null;
+  const chosen = asked || !scene ? "" : chooseFormation(scene, { allowed }).kind;
+  const layout = asked ?? (scene && chosen ? layOutFormation(scene, chosen) : null);
   if (!layout) {
     const given = plainOrder(run, owner, { by, aim, regions: named, troops });
     return given ? { kind: "", orders: [given] } : null;

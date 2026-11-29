@@ -6,6 +6,7 @@ import {
   SCRIPTED_FORCE_AIMS,
   SCRIPTED_FORCE_POSTURES,
   SCRIPTED_IMPACT_TYPES,
+  scriptedFormationsFor,
   scriptedImpactProblems,
   scriptedImpactType,
   isNativeScriptedImpact,
@@ -46,12 +47,32 @@ const CHOICE_LABELS = {
   posture: { defend: "Defend", attack: "Attack", "all-out": "Go all out" },
 };
 const CHOICES = { aim: SCRIPTED_FORCE_AIMS, posture: SCRIPTED_FORCE_POSTURES };
+// The formations a send may go in (the war engine's, runtime/forces/formationNames.js), those the row's aim allows.
+const FORMATION_LABELS = {
+  border: "Border line",
+  screen: "Screen",
+  depth: "Defence in depth",
+  hedgehog: "Hedgehog",
+  coastal: "Coastal defence",
+  mountain: "Mountain hold",
+  reserve: "Reserve",
+  line: "Line abreast",
+  wedge: "Wedge",
+  "echelon-left": "Echelon left",
+  "echelon-right": "Echelon right",
+  column: "Column",
+  blitzkrieg: "Blitzkrieg",
+  pincer: "Pincer",
+  encirclement: "Encirclement",
+  feint: "Feint and main thrust",
+};
 
 const fieldLabel = (type, field) => {
   if (field === "allToOne") return "one place to send all its troops to, or a number for each";
   if (TROOP_TYPES.has(type)) {
     if (field === "count") return "How many (a number, or all)";
     if (field === "aim") return "There they";
+    if (field === "formation") return "In formation";
     if (field === "posture") return "It fights to";
     if (field === "regions") {
       if (type === "send") return "Where to (each place gets that many)";
@@ -229,11 +250,23 @@ const ScriptedImpactsEditor = ({ idPrefix, rows: rowsInput, polityOptions = [], 
                     <CapitalCityInput value={row.cityId} cityName={row.cityName} {...cities} styles={styles} onChange={patch=>patchRow(index,patch)}/>
                   </div>
                 );
+                if (field === "formation") {
+                  const kinds = scriptedFormationsFor(row.aim);
+                  return (
+                    <div key={field} style={{ flex: "1 1 10rem", minWidth: 0 }}>
+                      <label style={styles.fieldLabelStyle}>{label}</label>
+                      <select aria-label={label} style={{ ...styles.inputStyle, boxSizing: "border-box", colorScheme: "dark", cursor: "pointer", minWidth: 0, width: "100%" }} value={kinds.includes(row.formation) ? row.formation : ""} onChange={(event) => patchRow(index, { formation: event.target.value })}>
+                        <option style={optionStyle} value="">As the place calls for</option>
+                        {kinds.map((kind) => <option key={kind} style={optionStyle} value={kind}>{FORMATION_LABELS[kind]}</option>)}
+                      </select>
+                    </div>
+                  );
+                }
                 if (CHOICES[field]) {
                   return (
                     <div key={field} style={{ flex: "1 1 10rem", minWidth: 0 }}>
                       <label style={styles.fieldLabelStyle}>{label}</label>
-                      <select aria-label={label} style={{ ...styles.inputStyle, boxSizing: "border-box", colorScheme: "dark", cursor: "pointer", minWidth: 0, width: "100%" }} value={row[field] || ""} onChange={(event) => patchRow(index, { [field]: event.target.value })}>
+                      <select aria-label={label} style={{ ...styles.inputStyle, boxSizing: "border-box", colorScheme: "dark", cursor: "pointer", minWidth: 0, width: "100%" }} value={row[field] || ""} onChange={(event) => patchRow(index, field === "aim" && !scriptedFormationsFor(event.target.value).includes(row.formation) ? { aim: event.target.value, formation: "" } : { [field]: event.target.value })}>
                         {field === "posture" && !row[field] ? <option style={optionStyle} value="">Choose</option> : null}
                         {CHOICES[field].map((choice) => <option key={choice} style={optionStyle} value={choice}>{CHOICE_LABELS[field][choice]}</option>)}
                       </select>

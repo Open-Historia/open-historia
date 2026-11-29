@@ -40,6 +40,8 @@
 //   deeper    (index) => [{ index, id }]: the regions beyond a target, deeper into his country, in turn
 //   behind    (index) => { index, id } or null: a region of his behind a target, not on the front
 //   pocket    { index, id, at, radiusKm, foe } or null: an enemy body that can be closed round
+//   focus     a target's index, where the blow is told to fall there (the story's place: deploy.js attackScene); a
+//             formation that strikes at one place strikes there, not where it would have chosen
 //   ground    { land(lng, lat), height(lng, lat) }: whether a place is on land, and how hard its ground is (0 to 10)
 //   era, measure
 //
@@ -52,7 +54,7 @@
 
 import { LINE_GAP, LINK_KM, TAKE_KM } from "./constants.js";
 import { uncrossedPlaces } from "./formationShape.js";
-import { FORMATION_KINDS } from "./formationNames.js";
+import { ATTACKING_KINDS, DEFENDING_KINDS, FORMATION_KINDS } from "./formationNames.js";
 import { cosine, localKm, offsetBy, placeAlong, sine, wayKm } from "./globe.js";
 
 const RAD = 3.141592653589793 / 180;
@@ -315,6 +317,8 @@ const across = (scene, frame) => list(scene.targets).map((target) => {
 // The weakest of some targets: the least of the enemy in it, then the nearest the middle of the front.
 const weakestOf = (targets) => [...targets].sort((one, other) => one.foe - other.foe || Math.abs(one.x) - Math.abs(other.x) || one.index - other.index)[0];
 const deeperOf = (scene, target, most) => (typeof scene.deeper === "function" ? list(scene.deeper(target.index)).slice(0, most) : []);
+// The target the scene is told to strike at (`focus`), or null where it is told none.
+const focusOf = (scene, targets) => targets.find((target) => target.index === scene.focus) ?? null;
 
 // ---- the formations ------------------------------------------------------------------------------
 
@@ -407,7 +411,7 @@ const LAYOUTS = {
     const targets = across(scene, frame);
     const third = Math.max(1, Math.floor(targets.length / 3));
     const middle = targets.length >= 3 ? targets.slice(third, targets.length - third) : targets;
-    const point = weakestOf(middle.length > 0 ? middle : targets);
+    const point = focusOf(scene, targets) ?? weakestOf(middle.length > 0 ? middle : targets);
     const taken = new Set();
     const spear = pick(Math.max(1, Math.ceil(pools.all.length * POINT_SHARE)), [pools.armour, pools.foot, pools.guns], taken);
     const [left, right] = halves(frame, rest(pools, taken));
@@ -428,7 +432,7 @@ const LAYOUTS = {
   // March order on one axis: rows going one after another, a day apart, through the weakest place and on.
   column: (scene, frame, pools) => {
     const targets = across(scene, frame);
-    const axis = weakestOf(targets);
+    const axis = focusOf(scene, targets) ?? weakestOf(targets);
     const way = [axis, ...deeperOf(scene, axis, COLUMN_DEEP)];
     const door = axis.door ?? axis.at;
     const [dx, dy] = frame.toFlat(door[0], door[1]);
@@ -447,7 +451,7 @@ const LAYOUTS = {
   // behind, widening the breach and holding its shoulders; the guns behind the breach.
   blitzkrieg: (scene, frame, pools) => {
     const targets = across(scene, frame);
-    const breach = weakestOf(targets);
+    const breach = focusOf(scene, targets) ?? weakestOf(targets);
     const at = targets.indexOf(breach);
     const shoulders = [targets[at - 1], targets[at + 1]];
     const [left, right] = halves(frame, pools.foot);
@@ -466,7 +470,7 @@ const LAYOUTS = {
   // Two arms in on either side of where the enemy is massed, to meet behind him; a holding force dug in facing him.
   pincer: (scene, frame, pools) => {
     const targets = across(scene, frame);
-    const body = [...targets].sort((one, other) => other.foe - one.foe || one.index - other.index)[0];
+    const body = focusOf(scene, targets) ?? [...targets].sort((one, other) => other.foe - one.foe || one.index - other.index)[0];
     const nearest = (side) => targets.filter((target) => (side < 0 ? target.x < body.x : target.x > body.x)).sort((one, other) => Math.abs(one.x - body.x) - Math.abs(other.x - body.x) || one.index - other.index).slice(0, 2);
     const beyond = typeof scene.behind === "function" ? scene.behind(body.index) : null;
     const gap = gapOf(scene.era);
@@ -508,7 +512,7 @@ const LAYOUTS = {
   // goes in two days later where he is weakest.
   feint: (scene, frame, pools) => {
     const targets = across(scene, frame);
-    const main = weakestOf(targets);
+    const main = focusOf(scene, targets) ?? weakestOf(targets);
     const decoy = [...targets].filter((target) => target !== main).sort((one, other) => Math.abs(other.x - main.x) - Math.abs(one.x - main.x) || one.index - other.index)[0];
     // (With nowhere else to draw him to, there is no feint: all go in abreast.)
     if (!decoy) return LAYOUTS.line(scene, frame, pools);
@@ -541,9 +545,8 @@ function echelon(scene, frame, pools, side) {
   return { at: targets[0]?.index ?? null, parts };
 }
 
-// The defending formations and the attacking ones (what an aim allows).
-export const DEFENDING_KINDS = Object.freeze(["hedgehog", "coastal", "mountain", "screen", "depth", "border", "reserve"]);
-export const ATTACKING_KINDS = Object.freeze(["encirclement", "pincer", "blitzkrieg", "feint", "column", "wedge", "echelon-left", "echelon-right", "line"]);
+// The defending formations and the attacking ones (what an aim allows): the catalogue says which is which.
+export { ATTACKING_KINDS, DEFENDING_KINDS };
 
 // ---- the choosing -------------------------------------------------------------------------------
 

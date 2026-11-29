@@ -4,7 +4,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { compileImpactRows } from "../../../server/scriptedImpacts.js";
+import { SCRIPTED_FORCE_FORMATIONS, compileImpactRows } from "../../../server/scriptedImpacts.js";
+import { readForceOrder } from "../../runtime/forceOrders.js";
+import { ATTACKING_KINDS, DEFENDING_KINDS, FORMATION_KINDS } from "../../runtime/forces/formationNames.js";
 import { applyEventImpactsToWorld, normalizeEvents } from "../../runtime/gameState.js";
 import {
   buildScriptedImpactsInstruction,
@@ -308,6 +310,20 @@ test("troop orders an author attaches reach the event, give way to none of the m
   assert.equal(words, "Germany sends 6 formations to take Pomorskie; Poland's armies go over to the defence");
   assert.doesNotMatch(words, /POL\.11_1/, "names, never ids");
   assert.deepEqual(scriptedImpactsOf({ impacts: authored }).forces, authored.forces);
+});
+
+test("a troop row's formations are the war engine's own, each of the aim it suits, and the model is told it by name", () => {
+  // Server code cannot import the engine's catalogue: the two lists are held the same here.
+  assert.deepEqual([...SCRIPTED_FORCE_FORMATIONS.hold], FORMATION_KINDS.filter((kind) => DEFENDING_KINDS.includes(kind)));
+  assert.deepEqual([...SCRIPTED_FORCE_FORMATIONS.take], FORMATION_KINDS.filter((kind) => ATTACKING_KINDS.includes(kind)));
+  assert.deepEqual(SCRIPTED_FORCE_FORMATIONS.attack, SCRIPTED_FORCE_FORMATIONS.take);
+  const authored = compileImpactRows([{ type: "send", polity: "Germany", count: "6", regions: [{ id: "POL.11_1", name: "Pomorskie" }], aim: "take", formation: "pincer" }]);
+  assert.deepEqual(authored.forces, ["send~Germany~6~region: Pomorskie #POL.11_1~take~pincer"]);
+  assert.deepEqual(readForceOrder(authored.forces[0]), { op: "send", country: "Germany", count: 6, place: "region: Pomorskie #POL.11_1", aim: "take", formation: "pincer" });
+  assert.equal(describeScriptedImpacts(authored), "Germany sends 6 formations to take Pomorskie, as a pincer round Pomorskie");
+  // Kept, it is written by the formation's name.
+  const [event] = normalizeEvents([{ id: "e1", date: "1941-07-02", title: "The order to cross", description: "x", impacts: { forces: ["send~Germany~6~region: Pomorskie #POL.11_1~hold~depth"] } }]);
+  assert.deepEqual(event.impacts.forces, ["send~Germany~6~region: Pomorskie #POL.11_1~hold~defence in depth"]);
 });
 
 test("a kept event keeps its troop orders, each as one line, and drops what says nothing", () => {

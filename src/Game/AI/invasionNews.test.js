@@ -17,6 +17,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { readForceOrder } from "../../runtime/forceOrders.js";
 import { plainStaff } from "../../runtime/forces/staff.js";
 import { worldOf } from "../../runtime/forces/testKit.js";
 import { incursionsFromForces, withIncursions } from "../../runtime/incursions.js";
@@ -264,4 +265,74 @@ test("no request is added: the news is built from what the turn already has, in 
   // gameplay.js asks in exactly the places it did before this change (27 tasks, 4 direct calls, at 31c664ea6).
   assert.equal(count(gameplay, /runJsonTask\(/g), 27);
   assert.equal(count(gameplay, /callAI\(/g), 4);
+});
+
+// "make it so the ai can direct other countries troops so it can for example make mexicos troops to independently
+// attack me by doing a column or something idk and make sure the ai knows it can attack first and that it knows how
+// to do it" (the owner, 2026-11-28).
+
+test("the story may send a country nobody plays against the player at peace: an incursion that country made, news like any", async () => {
+  // Borduria strikes first at Aland, the player, with no war between them, in a column; the same event's lines for
+  // Aland's own troops are none of the story's to give.
+  const kit = worldOf({ layout: ["ABB"], legend, wars: [] });
+  const mine = kit.stand(PLAYER, 0, 0, { north: 0.2 });
+  for (const north of [-0.1, 0, 0.1]) kit.stand(VICTIM, 0, 1, { north });
+  const events = [{
+    id: "e1",
+    date: "1941-06-22",
+    title: "Borduria crosses the border",
+    impacts: { forces: [`send~${VICTIM}~all~region: ${PLAYER} 0-0~take~column`, `send~${PLAYER}~all~region: ${VICTIM} 0-1~take~wedge`, `withdraw~${PLAYER}~region: ${PLAYER} 0-0`, `posture~${PLAYER}~defend`] },
+  }];
+  const result = await runTurnForces({
+    command: plainStaff,
+    world: { forces: kit.forces, wars: [], fortifications: kit.fortifications, unitTypes: [] },
+    atlas: kit.atlas,
+    cities: [],
+    readers: { controllerOf: (id) => kit.map.owners.get(id) ?? "", sovereignOf: (id) => kit.map.owners.get(id) ?? "", groupAreas: {}, isGroup: () => false, groupOwnerOf: () => "", strengthOf: () => 0, militaryOf: () => null },
+    fromDate: "1941-06-22",
+    toDate: "1941-07-22",
+    seed: "campaign|4|1941-06-22",
+    era: 2,
+    players: [PLAYER],
+    events,
+  });
+  const [sent, ...refused] = result.storyOrders;
+  assert.deepEqual([sent.line, sent.done, sent.formation], [`send~${VICTIM}~all~region: ${PLAYER} 0-0~take~column`, true, "column"]);
+  assert.deepEqual(refused.map((entry) => [entry.done, entry.reason]), Array(3).fill([false, "a player commands it"]), "the player's own troops are its player's");
+  assert.ok(result.forces.orders.filter((order) => order.owner === PLAYER).every((order) => order.by !== "story"));
+  assert.ok(result.forces.orders.some((order) => order.owner === VICTIM && order.by === "story" && order.shape === "column"));
+  // The ground taken in peace is the striker's incursion, on the player: no war came of it by itself.
+  assert.deepEqual(result.incursions.map((entry) => [entry.by, entry.on]), [[VICTIM, PLAYER]]);
+  assert.ok(result.incursions[0].taken.includes(`${PLAYER} 0-0`) || result.incursions[0].regions.includes(`${PLAYER} 0-0`));
+  // The engine reports it as news, the player's government's answer left to its player.
+  const { reports } = forcesOnEvents([], result.flips, { players: [PLAYER], captures: result.captures, incursions: result.incursions, wars: [] });
+  const report = reports.find((entry) => entry.id.startsWith("front-incursion-"));
+  assert.equal(report.title, `${VICTIM}'s troops cross into ${PLAYER}`);
+  const world = withIncursions({ wars: [] }, incursionsFromForces(result.incursions, { round: 5 }));
+  const block = buildIncursionsBlock({ world, game: { round: 5 }, players: [PLAYER] });
+  assert.match(block, /Ground taken from a country a player leads: that player answers for it\./);
+  assert.match(block, /^- From 1941-06-22, Borduria's troops went against Aland/m);
+  assert.doesNotMatch(block, /Borduria's troops, by its own orders/, "nobody plays Borduria: it is no player's doing");
+  assert.match(incursionsNewsBlock({ world, game: { round: 5 }, players: [PLAYER] }), /Borduria's troops went against Aland/);
+});
+
+test("the skip is told the world's countries may strike first, the player included, and how, with an example", () => {
+  const start = gameplay.indexOf("const TAKING_GROUND_FORCES_BLOCK = `");
+  const block = gameplay.slice(start, gameplay.indexOf("`;", start));
+  assert.match(block, /Every country nobody plays acts on its own, and may strike first, at any country, the player's included, when its interests, grievances, alliances, ambitions or an opening make that likely now\./);
+  assert.match(block, /No war need exist first: its troops crossing into a country at peace are an incursion the world hears of, and where it means war, write that war's start record in warUpdates/);
+  assert.match(block, /send~Germany~all~region: Pomorskie~take~column and posture~Germany~all-out/);
+  assert.match(block, /raise~Germany~20~city: Stettin/);
+  // Every formation the line offers is one the engine reads, by the name the block gives it.
+  const offered = block.match(/To take or attack: ([^.]+)\. To hold: ([^.]+)\./);
+  assert.ok(offered);
+  for (const name of [...offered[1].split(", "), ...offered[2].split(", ")]) assert.ok(readForceOrder(`send~Germany~6~region: Pomorskie~take~${name}`).formation, name);
+  assert.equal(offered[1].split(", ").length + offered[2].split(", ").length, 16);
+  // The player's troops are its player's, and its answer too.
+  assert.match(block, /you send, raise, lean on and pull back none of its troops \(only lose befalls them\), and its answer is its player's to give/);
+  // The world director does not say the opposite at its lowest.
+  const low = deriveWorldConflictRiskPosture({ bundle: { world: { wars: [], storylines: [], relations: [], agreements: [], units: [] }, game: { round: 5, gameDate: "2016-03-01" } } });
+  assert.equal(low.id, "low");
+  assert.doesNotMatch(low.guidance, /exceptional/);
+  assert.match(low.guidance, /a power's own decision to strike, for a motive the record already gives it .*, is one, whoever its target/);
 });

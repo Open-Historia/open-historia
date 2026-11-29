@@ -256,6 +256,9 @@ export const deriveWorldConflictRiskPosture = ({
     Math.min(15, escalationSignals * 3);
 
   const score = Math.max(0, Math.min(100, Math.round(18 + structural + eraAdjustment)));
+  // Even at the lowest, a power's own decision to strike for a motive the record gives it is a crossing: the skip's
+  // [Directing the War] tells the story any country nobody plays may strike first, the player included, and the
+  // low posture once read as "exceptional", which said the opposite.
   const posture = score >= 70
     ? {
         id: "acute",
@@ -277,7 +280,7 @@ export const deriveWorldConflictRiskPosture = ({
         : {
             id: "low",
             label: "low systemic conflict risk",
-            guidance: "new interstate war should be exceptional without a threshold shock; political, economic, constitutional, separatist, diplomatic and security crises can still form and develop with real consequences",
+            guidance: "new interstate war is rare without a threshold shock, and a power's own decision to strike, for a motive the record already gives it (a claim, a grievance, an ally to stand by, an opening), is one, whoever its target; political, economic, constitutional, separatist, diplomatic and security crises can still form and develop with real consequences",
           };
 
   return {
