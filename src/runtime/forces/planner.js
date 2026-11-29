@@ -1106,5 +1106,12 @@ export const createCommander = ({ policy = PLANNER_POLICY, teacher = null, follo
     };
     command.pool = pool;
   }
+  // What a checkpoint of a run keeps of it (staff.js), and the same put back: each country's war as it stood at its
+  // last look.
+  command.kept = () => ({ lastLook });
+  command.resume = (was) => {
+    lastLook.clear();
+    for (const [key, standing] of was.lastLook) lastLook.set(key, standing);
+  };
   return command;
 };

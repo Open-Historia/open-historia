@@ -48,6 +48,7 @@ import { holdersOf, incursionsOf, incursionsWhere, nameKey, pressingModes, relat
 import { keepRunApart } from "./separation.js";
 import { FORCES_VERSION, MODES, SEATED, formationRecord, modeFitsOrder, modeForOrder, modeOf, normalizeForces, orderRecord } from "./state.js";
 import { consume, feedTroops, readLevels, writeLevels } from "./supply.js";
+import { copier, mapParts } from "./copy.js";
 import { claimGround, settleGround } from "./taking.js";
 import { assignTasks } from "./tasks.js";
 import { createTrackRecorder, writeTracks } from "./tracks.js";
@@ -122,8 +123,14 @@ const terrainOf = (atlas, areas) => {
 //   fidelity         how finely the ground is worked out (constants.js FULL_FIDELITY, TRIAL_FIDELITY): in full but
 //                    for a commander's copy of the war trying a plan (planner.js), the one switch every costly step
 //                    of the ground reads (taking.js)
-export const createForcesRun = (input = {}) => {
+// `from`: a checkpoint of a run (run.checkpoint): the run goes on from the morning it was taken on, as that run would
+// have, with this input from then on. Only the same war may be gone on with: the same world, map, seed and script,
+// and the same days and dates and what happens on them until that morning (Game/AI/forcesTurn.js resumeDayOf says
+// which morning a turn's run may be gone on from). The forces and wars it is given are not read again.
+export const createForcesRun = (input = {}, from = null) => {
   const { atlas } = input;
+  // (The checkpoint copied for this run alone: it may be gone on from again.)
+  const was = from ? resumedFrom(from, atlas) : null;
   const era = Math.max(0, Math.min(3, Math.round(Number(input.era) || 0)));
   const stored = normalizeForces(input.forces);
   const dateOf = typeof input.dateOf === "function" ? input.dateOf : (day) => `day ${day}`;
@@ -237,7 +244,10 @@ export const createForcesRun = (input = {}) => {
   run.capitalIn = (region) => (towns.get(region) ?? []).some((town) => town.capital);
 
   // The ground: who holds each region in the records, with what has been taken inside them (ground.js).
-  run.ground = createGround(atlas, run.holders, { clock: stored.clock, claims: stored.claims, bases: stored.bases, marks: input.marks, daily: run.fidelity !== TRIAL_FIDELITY });
+  if (was) run.holders.resume(was.holders);
+  run.ground = was
+    ? createGround(atlas, run.holders, { resume: was.ground, bases: stored.bases, daily: run.fidelity !== TRIAL_FIDELITY })
+    : createGround(atlas, run.holders, { clock: stored.clock, claims: stored.claims, bases: stored.bases, marks: input.marks, daily: run.fidelity !== TRIAL_FIDELITY });
   // Each town with who holds the ground it stands on, to tell the day that changes.
   for (const [region, found] of towns) for (const town of found) town.holder = run.ground.holderAt(town.lng, town.lat, region);
   run.townsIn = (region) => towns.get(region) ?? [];
@@ -930,9 +940,80 @@ export const createForcesRun = (input = {}) => {
     };
   };
 
+  // A checkpoint of the run as this morning finds it (the evening before, once a day is done): everything it holds
+  // that changes as it goes, copied (copy.js), for a run made from it (createForcesRun's `from`) to go on from here
+  // as this one would. What the map is, and what the ground reads once and never changes, is pointed at, not copied.
+  // Its input is not kept: the run gone on with is given its own.
+  run.checkpoint = () => {
+    const copy = copier(mapParts(atlas));
+    const ground = run.ground.checkpoint(copy);
+    const data = {};
+    for (const key of Object.keys(run)) {
+      if (typeof run[key] === "function" || UNKEPT.has(key)) continue;
+      data[key] = run[key];
+    }
+    const townHolders = [];
+    for (const found of towns.values()) for (const town of found) townHolders.push(town.holder);
+    return {
+      day: run.day,
+      shared: ground.shared,
+      ground: ground.state,
+      run: copy(data),
+      holders: copy(run.holders.kept()),
+      nearby: run.nearby ? copy(run.nearby.kept()) : null,
+      tracker: run.tracker ? copy(run.tracker.ways) : null,
+      director: copy(direct.kept()),
+      staff: typeof input.staff?.kept === "function" ? copy(input.staff.kept(run)) : null,
+      onDay: typeof input.onDay?.kept === "function" ? copy(input.onDay.kept()) : null,
+      own: copy({ incursionsRead, awake, raisedToday, townHolders, ready: run.lines.map((line) => readyOn.get(line)) }),
+    };
+  };
+
+  if (was) {
+    // Going on from a checkpoint: what the run held then, in place of what it was made with.
+    for (const [key, value] of Object.entries(was.run)) {
+      if (key === "incursionPairs") {
+        incursionPairs.clear();
+        for (const pair of value) incursionPairs.add(pair);
+      } else run[key] = value;
+    }
+    incursionsRead = was.own.incursionsRead;
+    foesKept = null;
+    awake.clear();
+    for (const key of was.own.awake) awake.add(key);
+    raisedToday.clear();
+    for (const troop of was.own.raisedToday) raisedToday.add(troop);
+    let at = 0;
+    for (const found of towns.values()) for (const town of found) town.holder = was.own.townHolders[at++];
+    seats.clear();
+    readyOn.clear();
+    run.lines.forEach((line, index) => readyOn.set(line, was.own.ready[index]));
+    byId.clear();
+    for (const troop of run.troops) byId.set(troop.id, troop);
+    run.relations = relationsOf({ wars: run.wars, access: input.access, kinOf: input.kinOf, incursion, incursionFoes, incursionStamp });
+    run.warRelations = relationsOf({ wars: run.wars, access: input.access, kinOf: input.kinOf });
+    run.nearby = was.nearby ? fileNearby(null, atlas.measure, undefined, was.nearby) : null;
+    run.tracker = input.recordTracks === true ? createTrackRecorder(was.tracker ?? new Map()) : null;
+    direct.resume(was.director);
+    if (was.staff && typeof input.staff?.resume === "function") input.staff.resume(was.staff, run);
+    if (was.onDay && typeof input.onDay?.resume === "function") input.onDay.resume(was.onDay);
+    return run;
+  }
+
   // Whatever the run is handed (a save, a copy of a war), nobody in it stands on another's place (separation.js).
   keepRunApart(run);
   return run;
+};
+
+// What a checkpoint does not keep of a run: its input and map, what is made again from what it does keep (who is
+// whose enemy, from the wars; who holds what, the ground, the formations filed by place, the ways kept, each from what
+// it keeps of itself), and what a commander's copies of the war are told once a run (planner.js), told again.
+const UNKEPT = new Set(["input", "atlas", "relations", "warRelations", "holders", "ground", "tracker", "nearby", "trialSetting"]);
+
+// A checkpoint copied for a run that goes on from it: the copy points where the checkpoint pointed, at its own copies.
+const resumedFrom = (from, atlas) => {
+  const copy = copier([...mapParts(atlas), ...(from.shared ?? [])]);
+  return copy({ ...from, shared: null });
 };
 
 // A world's forces over so many days: the run, stepped, and its result.

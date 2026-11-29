@@ -211,7 +211,7 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
     // Every country nobody plays is led by the commander (runtime/forces/planner.js): it reads its war and
     // decides, by what it has learnt, which way of fighting it calls for.
     staff: createStaff({ players, postureOf: (owner) => leaning.get(fold(owner)) ?? "attack", command: typeof command === "function" ? command : createCommander({ search: COMMANDER_SEARCH, pool }) }),
-    onDay: (run, day) => {
+    onDay: Object.assign((run, day) => {
       for (const moment of byDay.get(day) ?? []) {
         if (moment.wars) run.setWars(moment.wars);
         if (moment.holder) run.setHolder(moment.holder.regionId, moment.holder);
@@ -222,7 +222,14 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
           run.storyOrders.push({ day, line: forceOrderWords(moment.order), ...came });
         }
       }
-    },
+    }, {
+      // (What a checkpoint of the run keeps of it, and the same put back: how the story has leant on each staff.)
+      kept: () => ({ leaning }),
+      resume: (was) => {
+        leaning.clear();
+        for (const [key, posture] of was.leaning) leaning.set(key, posture);
+      },
+    }),
   };
 };
 
