@@ -14,14 +14,21 @@
 // drawing of those regions' ground is left out while the picture holds them (the feature state `taking` of the
 // ground's source, ForcesLayers.jsx). The borders stay the map's, as last worked out.
 //
+// A part the engine folded a region's rows into during the run (forcesTaking.js: what is left of the run there
+// before it) is painted as the troops of its holder passed its places: the moment each was passed is read on a grid
+// over the part on the picture, once for each laying out of the picture, and each frame the part is painted through
+// a mask of the places passed by then.
+//
 // Kept quick: the picture covers only the regions being drawn, as far round the view as is seen; their shapes and
 // the days gone by are painted once (each day, or as the shapes come in) and kept, and each frame only the day
-// under way is cut and painted over them. With "Ground changing hands" reduced, nothing is drawn here: the ground
-// goes from one day's whole shapes to the next (forcesPlay.js groundDayOf).
+// under way is cut and painted over them. With "Troops marching" reduced the clock jumps (forcesPlay.js steer) and
+// so does this: it draws the ground as it stood on the day the clock stands at, the day's whole shapes and a part
+// the engine folded as far as the troops had passed it by then, and nothing moves. (It drew nothing at all with the
+// motion reduced, and stood at an event dated before a fold, the map showed none of the ground taken in that region,
+// the month before's with it.)
 
 import { useEffect, useRef } from "react";
 import { isTouchPrimary } from "../../runtime/mobileUi.js";
-import { motionReduced } from "../../runtime/motion.js";
 import { FRAMES_PER_SECOND_TOUCH, frameOf, noteFrameCost, onPlaying, playingOf } from "./forcesPlay.js";
 import { regionPolygons } from "./forcesGroundJobs.js";
 import { enforceMapLayerOrder } from "./mapLayerOrder.js";
@@ -39,13 +46,17 @@ const REZOOM = 0.5;
 const PICTURE_PX_MOST = 2048;
 const PIXEL_RATIO_MOST = 1.5;
 const LAT_MOST = 85.05;
+// The grid the moments a part's places were passed are read on, in pixels of the picture.
+const REVEAL_CELL_PX = 3;
 
-// Where a place lies on the map's own sheet (Web Mercator, 0 to 1 across and down).
+// Where a place lies on the map's own sheet (Web Mercator, 0 to 1 across and down), and the place at a point of it.
 const sheetX = (lng) => (lng + 180) / 360;
 const sheetY = (lat) => {
   const at = (Math.max(-LAT_MOST, Math.min(LAT_MOST, lat)) * Math.PI) / 180;
   return (1 - Math.log(Math.tan(Math.PI / 4 + at / 2)) / Math.PI) / 2;
 };
+const lngOfSheet = (x) => x * 360 - 180;
+const latOfSheet = (y) => (Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180) / Math.PI;
 
 // Opt-in only, with the map's other probes (?mapFillProbe=1, or localStorage oh:mapFillProbe = "1").
 const isProbeEnabled = () => {
@@ -108,7 +119,7 @@ export const useGroundTaking = ({ map, runKey, taking, ground, atlas, colourOf, 
     let lastAt = NaN;
     let lastSignature = "";
     const least = isTouchPrimary() ? 1000 / FRAMES_PER_SECOND_TOUCH : 0;
-    const stats = { at: null, regions: 0, rows: 0, frameMs: 0, keptMs: 0, frames: 0, px: [0, 0] };
+    const stats = { at: null, regions: 0, rows: 0, revealed: 0, frameMs: 0, keptMs: 0, frames: 0, px: [0, 0] };
 
     const source = () => {
       try {
@@ -223,11 +234,13 @@ export const useGroundTaking = ({ map, runKey, taking, ground, atlas, colourOf, 
         return true;
       }
     };
-    const traceRings = (path, rings) => {
+    // (On the picture; or, with `left`, `top` and `size`, on a piece of it that far in, so many pixels of the picture
+    // to one of the piece.)
+    const traceRings = (path, rings, left = 0, top = 0, size = 1) => {
       for (const ring of rings) {
         for (let at = 0; at < ring.length; at += 1) {
-          const x = (sheetX(ring[at][0]) - layout.x0) * layout.scale;
-          const y = (sheetY(ring[at][1]) - layout.y0) * layout.scale;
+          const x = ((sheetX(ring[at][0]) - layout.x0) * layout.scale - left) / size;
+          const y = ((sheetY(ring[at][1]) - layout.y0) * layout.scale - top) / size;
           if (at === 0) path.moveTo(x, y);
           else path.lineTo(x, y);
         }
@@ -249,6 +262,87 @@ export const useGroundTaking = ({ map, runKey, taking, ground, atlas, colourOf, 
         layout.paths.set(id, path);
       }
       return path;
+    };
+    // A part being revealed: its box on the picture, the moment each cell of the grid over it was passed (NaN off the
+    // part), and the canvases its mask and its paint are made in. Read once for each laying out of the picture.
+    let reveals = new Map();
+    const revealOf = (id, entry) => {
+      const key = `${layout.at}|${id}|${entry.r}|${entry.owner}`;
+      if (reveals.has(key)) return reveals.get(key);
+      let made = null;
+      let left = Infinity;
+      let top = Infinity;
+      let right = -Infinity;
+      let bottom = -Infinity;
+      for (const polygon of entry.shape ?? []) {
+        for (const ring of polygon) {
+          for (const [lng, lat] of ring) {
+            const x = (sheetX(lng) - layout.x0) * layout.scale;
+            const y = (sheetY(lat) - layout.y0) * layout.scale;
+            if (x < left) left = x;
+            if (x > right) right = x;
+            if (y < top) top = y;
+            if (y > bottom) bottom = y;
+          }
+        }
+      }
+      left = Math.max(0, Math.floor(left));
+      top = Math.max(0, Math.floor(top));
+      right = Math.min(layout.width, Math.ceil(right));
+      bottom = Math.min(layout.height, Math.ceil(bottom));
+      if (right > left && bottom > top) {
+        const cols = Math.ceil((right - left) / REVEAL_CELL_PX);
+        const rows = Math.ceil((bottom - top) / REVEAL_CELL_PX);
+        // (Which cells lie in the part: it painted on the grid.)
+        const mask = document.createElement("canvas");
+        mask.width = cols;
+        mask.height = rows;
+        const maskContext = mask.getContext("2d", { willReadFrequently: true });
+        const inside = new Path2D();
+        for (const polygon of entry.shape ?? []) traceRings(inside, polygon, left, top, REVEAL_CELL_PX);
+        maskContext.fillStyle = "#000";
+        maskContext.fill(inside, "evenodd");
+        const covered = maskContext.getImageData(0, 0, cols, rows).data;
+        const times = new Float32Array(cols * rows).fill(Number.NaN);
+        for (let row = 0; row < rows; row += 1) {
+          const lat = latOfSheet(layout.y0 + (top + (row + 0.5) * REVEAL_CELL_PX) / layout.scale);
+          for (let col = 0; col < cols; col += 1) {
+            const cell = row * cols + col;
+            if (covered[cell * 4 + 3] === 0) continue;
+            times[cell] = entry.reveal.timeAt(lngOfSheet(layout.x0 + (left + (col + 0.5) * REVEAL_CELL_PX) / layout.scale), lat);
+          }
+        }
+        const sheet = document.createElement("canvas");
+        sheet.width = right - left;
+        sheet.height = bottom - top;
+        made = { left, top, cols, rows, times, mask, image: maskContext.createImageData(cols, rows), sheet, at: Number.NaN };
+      }
+      reveals.set(key, made);
+      return made;
+    };
+    const paintRevealed = (context, id, entry, at, colour) => {
+      const made = revealOf(id, entry);
+      if (!made) return;
+      if (made.at !== at) {
+        const { data } = made.image;
+        for (let cell = 0; cell < made.times.length; cell += 1) data[cell * 4 + 3] = made.times[cell] <= at ? 255 : 0;
+        made.mask.getContext("2d").putImageData(made.image, 0, 0);
+        made.at = at;
+      }
+      const sheet = made.sheet.getContext("2d");
+      sheet.globalCompositeOperation = "source-over";
+      sheet.clearRect(0, 0, made.sheet.width, made.sheet.height);
+      const path = new Path2D();
+      for (const polygon of entry.shape ?? []) traceRings(path, polygon, made.left, made.top, 1);
+      sheet.fillStyle = colour;
+      sheet.fill(path, "evenodd");
+      // (Only where the mask is: drawn up to the picture's pixels, smoothly, so its edge is soft and not in steps.)
+      sheet.globalCompositeOperation = "destination-in";
+      sheet.imageSmoothingEnabled = true;
+      sheet.drawImage(made.mask, 0, 0, made.cols * REVEAL_CELL_PX, made.rows * REVEAL_CELL_PX);
+      sheet.globalCompositeOperation = "source-over";
+      context.drawImage(made.sheet, made.left, made.top);
+      stats.revealed += 1;
     };
     const paintPieces = (context, id, entries, at) => {
       const index = atlas.indexOf.get(id);
@@ -277,7 +371,11 @@ export const useGroundTaking = ({ map, runKey, taking, ground, atlas, colourOf, 
         }
         path ??= new Path2D();
         if (drawn.ring) traceBand(path, drawn.ring);
-        else {
+        else if (drawn.rings) for (const ring of drawn.rings) traceBand(path, ring);
+        else if (drawn.reveal) {
+          flush();
+          paintRevealed(context, id, entry, drawn.at, colour);
+        } else {
           // (A part's own holes are its own: painted by itself.)
           flush();
           path = new Path2D();
@@ -344,60 +442,59 @@ export const useGroundTaking = ({ map, runKey, taking, ground, atlas, colourOf, 
         }
       }
       const began = performance.now();
-      const reduced = motionReduced("ground");
       // What is to be drawn over each region's shapes on the map: only where the picture can hold the region whole
       // (its shapes are on the map, its own fill hidden).
       const due = new Map();
-      if (!reduced) {
-        const handed = getGroundHeldIds();
-        const byId = new Map(groundRef.current.map((region) => [region.id, region]));
-        for (const [id, entries] of taking.regions) {
-          const from = shown.days.get(id);
-          if (from === undefined || !(from < at) || !handed.has(id) || !byId.has(id)) continue;
-          const rows = takingDue(entries, { from, at });
-          if (rows.whole.length > 0 || rows.going.length > 0) due.set(id, rows);
-        }
-        if (due.size > 0) {
-          if (!stillFits()) {
-            layout = layoutFor(runIds);
-            keptFor = "";
-            if (layout && ensure(layout)) {
-              picture.width = layout.width;
-              picture.height = layout.height;
-              try {
-                source()?.setCoordinates(coordinatesOf(layout));
-              } catch { /* not loaded yet */ }
-            }
-          }
+      const handed = getGroundHeldIds();
+      const byId = new Map(groundRef.current.map((region) => [region.id, region]));
+      for (const [id, entries] of taking.regions) {
+        const from = shown.days.get(id);
+        if (from === undefined || !handed.has(id) || !byId.has(id)) continue;
+        const rows = takingDue(entries, { from, at });
+        if (rows.whole.length > 0 || rows.going.length > 0) due.set(id, rows);
+      }
+      if (due.size > 0) {
+        if (!stillFits()) {
+          layout = layoutFor(runIds);
+          keptFor = "";
+          reveals = new Map();
           if (layout && ensure(layout)) {
-            const whole = Math.floor(at + 1e-9);
-            const keyOfKept = `${layout.at}|${[...due.keys()].join(",")}|${whole}|${shown.version}|${colourVersionRef.current}`;
-            const signature = `${keyOfKept}|${at}`;
-            if (signature !== lastSignature) {
-              if (keyOfKept !== keptFor) {
-                paintKept(due, byId);
-                keptFor = keyOfKept;
-              }
-              const context = picture.getContext("2d");
-              context.clearRect(0, 0, picture.width, picture.height);
-              context.drawImage(kept, 0, 0);
-              let rows = 0;
-              for (const [id, { going: under }] of due) if (under.length > 0) rows += paintPieces(context, id, under, at);
-              hold(new Set(due.keys()));
-              try {
-                source()?.play?.();
-              } catch { /* not loaded yet */ }
-              quiet = false;
-              lastSignature = signature;
-              stats.rows = rows;
-              stats.frames += 1;
-            } else if (!quiet) {
-              // (Nothing has changed since the frame before: the map need not take the picture in again.)
-              try {
-                source()?.pause?.();
-              } catch { /* not loaded yet */ }
-              quiet = true;
+            picture.width = layout.width;
+            picture.height = layout.height;
+            try {
+              source()?.setCoordinates(coordinatesOf(layout));
+            } catch { /* not loaded yet */ }
+          }
+        }
+        if (layout && ensure(layout)) {
+          const whole = Math.floor(at + 1e-9);
+          const keyOfKept = `${layout.at}|${[...due.keys()].join(",")}|${whole}|${shown.version}|${colourVersionRef.current}`;
+          const signature = `${keyOfKept}|${at}`;
+          if (signature !== lastSignature) {
+            if (keyOfKept !== keptFor) {
+              paintKept(due, byId);
+              keptFor = keyOfKept;
             }
+            const context = picture.getContext("2d");
+            context.clearRect(0, 0, picture.width, picture.height);
+            context.drawImage(kept, 0, 0);
+            stats.revealed = 0;
+            let rows = 0;
+            for (const [id, { going: under }] of due) if (under.length > 0) rows += paintPieces(context, id, under, at);
+            hold(new Set(due.keys()));
+            try {
+              source()?.play?.();
+            } catch { /* not loaded yet */ }
+            quiet = false;
+            lastSignature = signature;
+            stats.rows = rows;
+            stats.frames += 1;
+          } else if (!quiet) {
+            // (Nothing has changed since the frame before: the map need not take the picture in again.)
+            try {
+              source()?.pause?.();
+            } catch { /* not loaded yet */ }
+            quiet = true;
           }
         }
       }

@@ -202,7 +202,9 @@ test("each reader asks for its own category", () => {
         ["Game/Map/FrontLayers.jsx", /document\.visibilityState !== "visible" \|\| motionReduced\("troops"\)\)/],
         ["Game/Map/Units.jsx", /document\.visibilityState !== "visible" \|\| motionReduced\("troops"\)\)/],
         ["Game/Map/Nations.jsx", /if \(motionReduced\("ground"\)\) \{/],
-        ["Game/Map/ForcesLayers.jsx", /if \(motionReduced\("ground"\)\) return undefined;/],
+        // (The land troops take, and a pocket they surround closing in, are the troops' own motion.)
+        ["Game/Map/ForcesLayers.jsx", /if \(motionReduced\("troops"\)\) return;/],
+        ["Game/Map/forcesPlay.js", /export const groundDayOf = \(key, reduce = motionReduced\("troops"\)\) =>/],
         ["Game/Map/StrikeLayers.jsx", /motionReduced\("effects"\)/],
         ["Game/Map/AirLayers.jsx", /if \(!flying \|\| motionReduced\("effects"\)\) return undefined;/],
         ["Game/GameUI/FirstSetup.jsx", /const stillWanted = \(\) => motionReduced\("interface"\);/],

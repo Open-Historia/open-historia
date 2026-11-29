@@ -312,11 +312,11 @@ export const noteFrameCost = (given, ms) => {
 // clock its troops were (FrontLayers.jsx, frontPaint.js seek: every cell taken at the moment a troop came over it).
 // Now the ground's whole shapes are drawn as they stood at the last evening the frames have passed (the whole day
 // reached, told as the frames reach it), and the day under way is drawn over them as far as each formation has got
-// (forcesTaking.js, useGroundTaking.js). With "Ground changing hands" reduced, the ground goes straight to the day
-// the clock is going to, as before.
+// (forcesTaking.js, useGroundTaking.js). With "Troops marching" reduced (the land taken is the troops' own motion:
+// runtime/motion.js), the ground goes straight to the day the clock is going to, as the counters do.
 //
 //   groundDayOf    the day the ground's whole shapes are drawn at for a run (forcesReveal.js claimsAsOf): the whole
-//                  day the frames have reached, or where the clock is going with the ground's motion reduced; the
+//                  day the frames have reached, or where the clock is going with the troops' motion reduced; the
 //                  run's end where it is shown as it stands
 //   onGroundDay    told each time that changes
 const groundListeners = new Set();
@@ -324,7 +324,7 @@ const tellGround = () => {
   for (const listener of [...groundListeners]) listener();
 };
 const wholeDayOf = (day) => Math.floor(day + 1e-9);
-export const groundDayOf = (key, reduce = motionReduced("ground")) => {
+export const groundDayOf = (key, reduce = motionReduced("troops")) => {
   if (!playing || playing.key !== key) return Infinity;
   if (reduce) return playing.to;
   return playing.whole ?? wholeDayOf(playing.from);
