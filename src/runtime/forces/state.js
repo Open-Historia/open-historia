@@ -26,7 +26,13 @@
 //                 MultiPolygon's coordinates (forcesFillShapes.js). A region
 //                 settled (taking.js settleRegion) keeps each holder's ground
 //                 but its holder's in the records as a part: [owner, "part",
-//                 day, shape]. The newest that holds a place holds it
+//                 day, shape]. A war's run lays each day's strokes down as what
+//                 they came to, a day's taking a holder (ground.js layDown):
+//                 [holder, "day", day, shape, odd, ways], `odd` the region's
+//                 places (their indices, atlas.js samplesOf) it holds outside
+//                 its outline or does not hold inside it, `ways` [lng, lat, ...]
+//                 places of the ways its strokes went. The newest that holds a
+//                 place holds it
 //     bases       { regionId: holder }: the holder in the records each region's
 //                 claims were laid over; a region handed over whole since is
 //                 all its new holder's (ground.js)
@@ -52,6 +58,9 @@
 //     seated      SEATED once its formations have been kept apart (separation.js): a save from before they
 //                 were, whose bases may stand many on one place, is re-seated once, its works kept; 0 until then
 //     filled      what fell in the last run for being surrounded (filledOf below)
+//     gone        what the last run let go of a region's ground while it ran, for the map to play the days before
+//                 from: { regionId: [[to, base, [[since, row], ...]], ...] } (goneOf below; null where the run that
+//                 wrote the forces kept no such record)
 //     tracks      the way each formation went in the last run, made small (tracks.js), for the map's arrows
 //   }
 //
@@ -295,7 +304,7 @@ function writtenDown() {
 export const SEATED = 1;
 // (Forces with no formations have nobody to keep apart.)
 const seatedOf = (value, formations) => (formations.length === 0 || Number(value) >= SEATED ? SEATED : 0);
-export const emptyForces = () => read({ v: FORCES_VERSION, next: 1, formations: [], armies: [], orders: [], lines: {}, clock: 0, claims: {}, bases: {}, shares: {}, spots: {}, callups: [], mustered: [], guessed: [], perPoint: FORMATIONS_PER_POINT, seated: SEATED, filled: [], tracks: emptyTracks() });
+export const emptyForces = () => read({ v: FORCES_VERSION, next: 1, formations: [], armies: [], orders: [], lines: {}, clock: 0, claims: {}, bases: {}, shares: {}, spots: {}, callups: [], mustered: [], guessed: [], perPoint: FORMATIONS_PER_POINT, seated: SEATED, filled: [], gone: null, tracks: emptyTracks() });
 
 // A formation read through its bounds, from a record or a row (formationRow); null where it is none.
 export const formationRecord = (given) => {
@@ -462,6 +471,51 @@ const fillRowOf = (owner, row) => {
   if (!owner || from.length === 0 || (places.length === 0 && !(shape?.length > 0))) return null;
   return [owner, "fill", Math.max(0, Math.round(Number(row?.[2]) || 0)), from, places, ...(shape ? [shape] : [])];
 };
+// A day's taking (ground.js DAY): its outline made small (outline.js packOutline: whole numbers, a ring of them each),
+// the places it holds the other way about from it (a region is measured at 300 at most), and places of the ways its
+// strokes went, made small the same way.
+const DAY_ODD_MOST = 400;
+const DAY_WAYS_MOST = 4000;
+const wholeNumbers = (value, most) => {
+  const numbers = list(value).slice(0, most).map(Number);
+  return numbers.every(Number.isInteger) && numbers.length % 2 === 0 ? numbers : null;
+};
+const packedOf = (value) => {
+  // (Kept as it is where it is whole: the engine reads it once for all the copies of a war made from it, ground.js.)
+  if (Array.isArray(value) && value.length <= SHAPE_POLYGONS_MOST) {
+    let points = 0;
+    const whole = value.every((polygon) => Array.isArray(polygon) && polygon.length > 0 && polygon.length <= SHAPE_RINGS_MOST && polygon.every((ring) => {
+      points += Array.isArray(ring) ? ring.length / 2 : 0;
+      return Array.isArray(ring) && ring.length >= 6 && ring.length % 2 === 0 && ring.every(Number.isInteger);
+    }));
+    if (whole && points <= SHAPE_POINTS_MOST) return value;
+  }
+  const out = [];
+  let points = 0;
+  for (const polygon of list(value).slice(0, SHAPE_POLYGONS_MOST)) {
+    const rings = [];
+    for (const ring of list(polygon).slice(0, SHAPE_RINGS_MOST)) {
+      const numbers = wholeNumbers(ring, 2 * SHAPE_POINTS_MOST);
+      if (!numbers || numbers.length < 6) {
+        if (rings.length === 0) break;
+        continue;
+      }
+      if (points + numbers.length / 2 > SHAPE_POINTS_MOST) return null;
+      points += numbers.length / 2;
+      rings.push(numbers);
+    }
+    if (rings.length > 0) out.push(rings);
+  }
+  return out;
+};
+const dayRowOf = (owner, row) => {
+  const shape = packedOf(row?.[3]);
+  const odd = [...new Set(list(row?.[4]).map(Number).filter((place) => Number.isInteger(place) && place >= 0 && place < 100000))].slice(0, DAY_ODD_MOST);
+  if (!owner || !shape || (shape.length === 0 && odd.length === 0)) return null;
+  return [owner, "day", Math.max(0, Math.round(Number(row?.[2]) || 0)), shape, odd, wholeNumbers(row?.[5], 2 * DAY_WAYS_MOST) ?? []];
+};
+// A row of a region's ground (claimsOf), or null where it cannot be one.
+const claimRowOf = (row) => claimsOf({ one: [row] }).one?.[0] ?? null;
 const claimsOf = (value) => {
   const out = {};
   let kept = 0;
@@ -482,6 +536,14 @@ const claimsOf = (value) => {
       }
       if (row?.[1] === "fill") {
         const made = fillRowOf(owner, row);
+        if (made) {
+          bands.push(made);
+          kept += 1;
+        }
+        continue;
+      }
+      if (row?.[1] === "day") {
+        const made = dayRowOf(owner, row);
         if (made) {
           bands.push(made);
           kept += 1;
@@ -557,6 +619,38 @@ const callupsOf = (value) => {
     // (Where the story said they are to form up: its towns nearest there first. run.js callUp.)
     const near = pointOf(entry?.near);
     out.push({ owner, since: clean(entry?.since, 40), want, raised, ...(near ? { near } : {}) });
+  }
+  return out;
+};
+
+// What the last run let go of a region's ground while it ran (ground.js gone), for the map to play the days before
+// it went from: { regionId: [[to, base, [[since, row], ...]], ...] }, each the region's rows as they stood when they
+// went, the day they went, the holder in the records they were laid over, and the day each had stood as it was since.
+// null where none was kept (forces written before runs kept it): the map then plays the run from the claims alone.
+const GONE_ROWS_MOST = 40000;
+const goneOf = (value) => {
+  if (!isRecord(value)) return null;
+  const out = {};
+  let kept = 0;
+  for (const [region, entries] of Object.entries(value)) {
+    const id = clean(region, 80);
+    if (!id) continue;
+    const eras = [];
+    for (const entry of list(entries)) {
+      const to = Math.round(Number(entry?.[0]));
+      if (!Number.isFinite(to) || to < 0) continue;
+      const rows = [];
+      for (const pair of list(entry?.[2])) {
+        if (kept >= GONE_ROWS_MOST) break;
+        const since = Math.round(Number(pair?.[0]));
+        const row = claimRowOf(pair?.[1]);
+        if (!Number.isFinite(since) || !row) continue;
+        rows.push([since, row]);
+        kept += 1;
+      }
+      eras.push([to, clean(entry?.[1]), rows]);
+    }
+    if (eras.length > 0) out[id] = eras;
   }
   return out;
 };
@@ -658,7 +752,7 @@ const readForces = (value) => {
   const claims = claimsOf(value.claims);
   const mustered = musteredOf(value.mustered);
   const guessed = musteredOf(value.guessed);
-  return read({ v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), clock: Math.round(numberIn(value.clock, 0, 1e7, 0)), claims, bases: basesOf(value.bases, claims), shares: sharesOf(value.shares, claims), spots: spotsOf(value.spots, claims), callups: callupsOf(value.callups), mustered, guessed, perPoint: perPointOf(value.perPoint, mustered, formations), seated: seatedOf(value.seated, formations), filled: filledOf(value.filled), tracks: tracksOf(value.tracks, seen) });
+  return read({ v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), clock: Math.round(numberIn(value.clock, 0, 1e7, 0)), claims, bases: basesOf(value.bases, claims), shares: sharesOf(value.shares, claims), spots: spotsOf(value.spots, claims), callups: callupsOf(value.callups), mustered, guessed, perPoint: perPointOf(value.perPoint, mustered, formations), seated: seatedOf(value.seated, formations), filled: filledOf(value.filled), gone: goneOf(value.gone), tracks: tracksOf(value.tracks, seen) });
 };
 
 // A new id of a kind ("f" a formation, "a" an army, "o" an order), and the forces with the number spent.
@@ -766,13 +860,14 @@ export const renameInForces = (forces, from, to) => {
     spots[region] = {};
     for (const [holder, points] of Object.entries(split)) spots[region][is(holder) ? name : holder] = [...(spots[region][is(holder) ? name : holder] ?? []), ...points];
   }
-  for (const [region, bands] of Object.entries(all.claims)) {
-    claims[region] = bands.map((band) => {
-      const owned = is(band[0]) ? [name, ...band.slice(1)] : band;
-      // (A fill names those it was taken from as well.)
-      return owned[1] === "fill" && owned[3].some(is) ? [...owned.slice(0, 3), [...new Set(owned[3].map((other) => (is(other) ? name : other)))], ...owned.slice(4)] : owned;
-    });
-  }
+  const renamed = (band) => {
+    const owned = is(band[0]) ? [name, ...band.slice(1)] : band;
+    // (A fill names those it was taken from as well.)
+    return owned[1] === "fill" && owned[3].some(is) ? [...owned.slice(0, 3), [...new Set(owned[3].map((other) => (is(other) ? name : other)))], ...owned.slice(4)] : owned;
+  };
+  for (const [region, bands] of Object.entries(all.claims)) claims[region] = bands.map(renamed);
+  // (And what the last run let go, which the map plays its days before from.)
+  const gone = all.gone ? Object.fromEntries(Object.entries(all.gone).map(([region, eras]) => [region, eras.map(([to, base, rows]) => [to, is(base) ? name : base, rows.map(([since, row]) => [since, renamed(row)])])])) : all.gone;
   return read({
     ...all,
     formations: all.formations.map((formation) => swap(formation)),
@@ -780,6 +875,7 @@ export const renameInForces = (forces, from, to) => {
     orders: all.orders.map((order) => swap(swap(order), "target")),
     callups: all.callups.map((callup) => swap(callup)),
     claims,
+    gone,
     bases,
     shares,
     spots,

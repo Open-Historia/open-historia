@@ -30,8 +30,10 @@
 // shapes cut against one another and against the region's own outline. Ground
 // a ring closed round (a fill) is drawn as the outline the engine traced for it
 // when it fell, by its own rule of what the fill holds (runtime/forces/ground.js
-// traceFill).
+// traceFill), and a day's strokes the engine laid down as what they came to (a
+// day's taking, ground.js layDown) as the outline it traced of them.
 
+import { unpackOutline } from "../../runtime/forces/outline.js";
 import { nameKey } from "../../runtime/forces/parties.js";
 
 // How far off an edge a place is asked about, to learn what lies to that side of it, in kilometres.
@@ -275,10 +277,10 @@ const readRegion = (told, { flat, anchor, groups }) => {
   const bands = [];
   for (const row of list(told.bands)) {
     const owner = clean(row?.[0]);
-    // A fill is drawn as its shape (a fill whose shape the turn has not worked out is not drawn), and a part of a
-    // settled region as its own.
-    const shaped = row?.[1] === "fill" ? row?.[5] : row?.[1] === "part" ? row?.[3] : null;
-    if (row?.[1] === "fill" || row?.[1] === "part") {
+    // A fill is drawn as its shape (a fill whose shape the turn has not worked out is not drawn), a part of a
+    // settled region as its own, and a day's taking as its outline.
+    const shaped = row?.[1] === "fill" ? row?.[5] : row?.[1] === "part" ? row?.[3] : row?.[1] === "day" ? unpackOutline(row?.[3]) : null;
+    if (row?.[1] === "fill" || row?.[1] === "part" || row?.[1] === "day") {
       if (!owner || !Array.isArray(shaped) || shaped.length === 0) continue;
       const shape = shaped.map((polygon) => list(polygon).map((ring) => list(ring).map((point) => [anchor + across(Number(point?.[0]) - anchor), Number(point?.[1])])));
       bands.push({ fill: true, side: sideOf(owner), shape, filed: fileEdges(shape) });

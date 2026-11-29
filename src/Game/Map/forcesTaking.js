@@ -23,6 +23,17 @@
 //   - ground a ring closed round (a fill) is not drawn here at all: it closes in from its edge on the day it fell
 //     (forcesFilling.js), over the whole shapes of that evening.
 //
+// "the land-taken replay must be exact" (the owner, 2026-11-28). The engine no longer folds anything of a run away
+// while it runs: each evening it lays the day's strokes of a region down as what they came to, a day's taking a
+// holder (runtime/forces/ground.js layDown: [holder, "day", day, shape, ...]), and what it lets go of a region while
+// it runs (handed over whole, settled, handed from one holder to another) it keeps with the day it went
+// (world.forces.gone: forcesReveal.js claimsAsOf). So every evening of the run is there as the engine had it, and
+// a day's taking is played over its own day: each place of it from the moment the troops of its holder passed it
+// that day (passedAt, from the morning to the evening), and one none of them came near that day as the day ends (by
+// then its ground is all of the day's taking; until then, the ground under it is as it stood the evening before).
+//
+// For a world written before the engine kept its days (no `gone`), as it was played until then:
+//
 // "territory drawing is STILL NOT LIVE" (the owner, 2026-11-28, after the above was first played). In a real browser,
 // stepping through a month of the United States in Mexico, the ground taken stood still for twenty-five days while
 // the counters went two hundred kilometres into Mexico, the January before gone with it, and then came in whole in
@@ -35,7 +46,8 @@
 // it), and a place none of them came near was held before the run and is there from its first morning.
 //
 //   takingOf     the rows of the ground taken in a run, by region, each with the day of the run it was laid and when
-//                its ends are reached that day, read once for a run
+//                its ends are reached that day (a day's taking: when the troops passed each place of it), read once
+//                for a run
 //   shownOf      a row as far as it is drawn at a moment of the run (a day with its fraction), or null
 //   takingDue    of a region's rows, those to draw over whole shapes drawn as of one day, at a moment: { whole, going }
 //   ringOf       a row as drawn, as a closed ring of [lng, lat] (or a part's shape as polygons)
@@ -46,6 +58,7 @@
 import { nameKey } from "../../runtime/forces/parties.js";
 import { LINK_KM, TAKE_KM } from "../../runtime/forces/constants.js";
 import { placeOnWay, waysOf } from "./forcesMarchReplay.js";
+import { unpackOutline } from "../../runtime/forces/outline.js";
 import { dayOfRow } from "./forcesReveal.js";
 import { bandRing, cornersRing } from "./forcesGroundShapes.js";
 
@@ -168,8 +181,9 @@ const reachOfBand = (cut, ends, km) => {
 // ---- when the troops passed each place of a run, for a part laid in it --------------------------------------------
 
 // When the troops of a country passed each place in a run (0 its first morning, in days), from the ways its formations
-// went (forcesMarchReplay.js waysOf), up to the evening of day `until`: (lng, lat) => the moment, -Infinity for a place
-// none of them came near (held before the run, or taken by nobody of this run), and never later than `until`.
+// went (forcesMarchReplay.js waysOf), from the morning of day `from` (the run's first, unless said) up to the evening
+// of day `until`: (lng, lat) => the moment, `none` for a place none of them came near then (-Infinity unless said:
+// held before the run, or taken by nobody of this run), and never earlier than `from` nor later than `until`.
 //   ways     waysOf's
 //   ownerOf  Map formationId -> its country (nameKey)
 //   owner    the country (nameKey)
@@ -180,7 +194,7 @@ const reachOfBand = (cut, ends, km) => {
 // formation still going at `until` had got was not passed by it: it was taken as the formation came within a brush of
 // it, if it did, and held before the run if none did (seen in the owner's Mexico: ground along the coast held since
 // the month before came in as the run ended, for a column's way ended beside it).
-export const passedAt = ({ ways, ownerOf, owner, until, era = 3 } = {}) => {
+export const passedAt = ({ ways, ownerOf, owner, until, from = -Infinity, none = -Infinity, era = 3 } = {}) => {
   const index = eraIndex(era);
   const near = PASS_BRUSHES * TAKE_KM[index];
   const far = LINK_KM[index] / 2 + BETWEEN_BRUSHES * TAKE_KM[index];
@@ -193,18 +207,24 @@ export const passedAt = ({ ways, ownerOf, owner, until, era = 3 } = {}) => {
     let south = Infinity;
     let north = -Infinity;
     for (let at = 1; at < points.length; at += 1) {
-      const from = points[at - 1];
-      if (!(from.day < until)) break;
+      let begun = points[at - 1];
+      if (!(begun.day < until)) break;
       let to = points[at];
+      // (Only the stretch of its way from the morning of `from` on.)
+      if (!(to.day > from)) continue;
+      if (begun.day < from) {
+        const [lng, lat] = placeOnWay(points, from);
+        begun = { day: from, lng, lat };
+      }
       if (to.day > until) {
         const [lng, lat] = placeOnWay(points, until);
         to = { day: until, lng, lat };
       }
-      pieces.push([from.lng, from.lat, from.day, to.lng, to.lat, to.day]);
-      west = Math.min(west, from.lng, to.lng);
-      east = Math.max(east, from.lng, to.lng);
-      south = Math.min(south, from.lat, to.lat);
-      north = Math.max(north, from.lat, to.lat);
+      pieces.push([begun.lng, begun.lat, begun.day, to.lng, to.lat, to.day]);
+      west = Math.min(west, begun.lng, to.lng);
+      east = Math.max(east, begun.lng, to.lng);
+      south = Math.min(south, begun.lat, to.lat);
+      north = Math.max(north, begun.lat, to.lat);
     }
     // (Still going at `until`: a place ahead of where it then was it had not passed.)
     if (pieces.length > 0) lines.push({ pieces, west, east, south, north, going: points[points.length - 1].day >= until });
@@ -267,12 +287,13 @@ export const passedAt = ({ ways, ownerOf, owner, until, era = 3 } = {}) => {
         one = { km: least, moment };
       } else if (!other || least < other.km) other = { km: least, moment };
     }
-    if (first < Infinity) return Math.min(until, first);
-    if (!one || one.km > far) return -Infinity;
-    if (!other || other.km > far) return Math.min(until, one.moment);
+    const within = (moment) => Math.max(from, Math.min(until, moment));
+    if (first < Infinity) return within(first);
+    if (!one || one.km > far) return none;
+    if (!other || other.km > far) return within(one.moment);
     const wOne = 1 / Math.max(one.km, 1e-3);
     const wOther = 1 / Math.max(other.km, 1e-3);
-    return Math.min(until, (one.moment * wOne + other.moment * wOther) / (wOne + wOther));
+    return within((one.moment * wOne + other.moment * wOther) / (wOne + wOther));
   };
 };
 
@@ -281,12 +302,18 @@ export const passedAt = ({ ways, ownerOf, owner, until, era = 3 } = {}) => {
 // The rows of the ground taken in a run, by region: Map regionId -> [entry], each region's in the order of the days
 // they were laid. Only rows laid during the run (those before it are in every drawing of it).
 //   claims      world.forces.claims
+//   gone        world.forces.gone: what the run let go of a region's ground while it ran, and the rows laid in it
+//               before then (forcesReveal.js claimsAsOf). Where it is there at all (the engine kept its days), a day's
+//               taking is played over its own day and a part laid in the run (a region settled) is there from the
+//               evening of its day; where it is not (a world written before), a part laid in the run was the
+//               engine's fold of the run's rows and is played from the run's first morning
 //   clock       world.forces.clock: the engine's day as the run ended
 //   tracks      world.forces.tracks: the run's ways (its days, n)
 //   formations  world.forces.formations: whose each way is
 //   era         0 to 3 (runtime/unitMotion.js eraOf): how far the troops' brushes reach, for the parts
 //   skip        (regionId) => whether a region's rows are not drawn (handed over whole since: forcesGroundJobs.js)
-// An entry: { r, kind ("band" or "part"), owner, ax, ay, bx, by, km, corners, cut, reach, shape, reveal }
+// An entry: { r, n, kind ("band" or "part"), owner, ax, ay, bx, by, km, corners, cut, reach, shape, reveal }
+//   n        its place among its region's entries
 //   r        the day of the run it was laid on (0 the run's first)
 //   corners  of a band with more than two: [[lng, lat], ...] going round, the band's two ends first; else null
 //   cut      the way its formation went that day, which it is drawn along: { kind: "one", ox, oy, ux, uy, kx, ky,
@@ -295,14 +322,15 @@ export const passedAt = ({ ways, ownerOf, owner, until, era = 3 } = {}) => {
 //            "line", a: { p0, p1 }, b: { p0, p1 }, fx, fy, kx, ky }, each one's place as the day began and as it
 //            ended, and the way they went (a unit); null where no formation's way is near enough
 //   reach    of a band of two ends, when each is reached on its day: { a, b, across } (reachOfBand)
-//   shape    of a part, its shape (MultiPolygon coordinates)
-//   reveal   of a part laid during the run (the engine folded the region's rows into it: ground.js fold), how it is
-//            played: { begins, until, timeAt }, from the run's first morning to the evening of its day, each place
-//            from timeAt(lng, lat) (passedAt)
-export const takingOf = ({ claims = null, clock = 0, tracks = null, formations = [], era = 3, skip = () => false } = {}) => {
+//   shape    of a part or a day's taking, its shape (MultiPolygon coordinates)
+//   reveal   of a day's taking, and of a part laid during a run that kept no days (the engine folded the region's
+//            rows into it: ground.js fold), how it is played: { begins, until, timeAt }, from the morning of its day
+//            (the run's first, for the part) to the evening of its day, each place from timeAt(lng, lat) (passedAt)
+export const takingOf = ({ claims = null, gone = null, clock = 0, tracks = null, formations = [], era = 3, skip = () => false } = {}) => {
   const days = Math.max(0, Math.round(Number(tracks?.n) || 0));
   const regions = new Map();
-  if (!claims || typeof claims !== "object" || days === 0) return { days, regions };
+  const letGo = gone && typeof gone === "object" ? gone : null;
+  if (((!claims || typeof claims !== "object") && !letGo) || days === 0) return { days, regions };
   const start = Number(clock) - days;
   const ways = waysOf(tracks);
   const ownerOf = new Map();
@@ -312,9 +340,9 @@ export const takingOf = ({ claims = null, clock = 0, tracks = null, formations =
   }
   const index = eraIndex(era);
   // The ways gone on each day, by whose they are: Map day -> Map ownerKey -> [{ p0, p1 }].
-  const gone = new Map();
+  const wentOn = new Map();
   const goneOn = (day) => {
-    let byOwner = gone.get(day);
+    let byOwner = wentOn.get(day);
     if (byOwner) return byOwner;
     byOwner = new Map();
     for (const [id, points] of ways) {
@@ -326,7 +354,7 @@ export const takingOf = ({ claims = null, clock = 0, tracks = null, formations =
       const mine = byOwner.get(key) ?? byOwner.set(key, []).get(key);
       mine.push({ p0, p1 });
     }
-    gone.set(day, byOwner);
+    wentOn.set(day, byOwner);
     return byOwner;
   };
   // The way a band was laid along: that of the formation of its country that went nearest it that day; or, where
@@ -398,14 +426,29 @@ export const takingOf = ({ claims = null, clock = 0, tracks = null, formations =
     if (!(length > 0)) return null;
     return { kind: "one", ox: best.p0[0], oy: best.p0[1], ux: ex / length, uy: ey / length, kx, ky, length };
   };
-  // When the troops of a country passed each place of the run, up to an evening (for its parts): read once each.
+  // When the troops of a country passed each place of the run, from a morning (the run's first unless said) up to an
+  // evening: read once each.
   const passes = new Map();
-  const passesOf = (ownerKey, until) => {
-    const key = `${ownerKey}|${until}`;
-    if (!passes.has(key)) passes.set(key, passedAt({ ways, ownerOf, owner: ownerKey, until, era: index }));
+  const passesOf = (ownerKey, until, from = -Infinity) => {
+    const key = `${ownerKey}|${until}|${from}`;
+    // (Of a day's taking, a place none of them came near that day is all of it as the day ends.)
+    if (!passes.has(key)) passes.set(key, passedAt({ ways, ownerOf, owner: ownerKey, until, from, none: from > -Infinity ? until : -Infinity, era: index }));
     return passes.get(key);
   };
-  for (const [id, rows] of Object.entries(claims)) {
+  // Each region's rows: those it has now laid since the run last let its ground go, and those it let go that were
+  // laid in the run (each as it stood when laid).
+  const rowsBy = new Map();
+  for (const [id, rows] of Object.entries(claims && typeof claims === "object" ? claims : {})) {
+    let last = -Infinity;
+    for (const era of list(letGo?.[id])) last = Math.max(last, Number(era?.[0]));
+    rowsBy.set(id, list(rows).filter((row) => !(dayOfRow(row) < last)));
+  }
+  for (const [id, eras] of Object.entries(letGo ?? {})) {
+    const laid = [];
+    for (const era of list(eras)) for (const [since, row] of list(era?.[2])) if (Number(since) === dayOfRow(row)) laid.push(row);
+    rowsBy.set(id, [...laid, ...(rowsBy.get(id) ?? [])]);
+  }
+  for (const [id, rows] of rowsBy) {
     if (skip(id)) continue;
     const entries = [];
     for (const row of list(rows)) {
@@ -414,8 +457,14 @@ export const takingOf = ({ claims = null, clock = 0, tracks = null, formations =
       const owner = clean(row?.[0]);
       if (!owner) continue;
       if (row?.[1] === "fill") continue;
+      if (row?.[1] === "day") {
+        const shape = unpackOutline(row?.[3]);
+        if (shape.length > 0) entries.push({ r, kind: "part", owner, shape, reveal: { begins: r, until: r + 1, timeAt: passesOf(nameKey(owner), r + 1, r) } });
+        continue;
+      }
       if (row?.[1] === "part") {
-        if (list(row?.[3]).length > 0) entries.push({ r, kind: "part", owner, shape: row[3], reveal: { begins: 0, until: r + 1, timeAt: passesOf(nameKey(owner), r + 1) } });
+        if (list(row?.[3]).length === 0) continue;
+        entries.push(letGo ? { r, kind: "part", owner, shape: row[3] } : { r, kind: "part", owner, shape: row[3], reveal: { begins: 0, until: r + 1, timeAt: passesOf(nameKey(owner), r + 1) } });
         continue;
       }
       const numbers = list(row).slice(1, 6).map(Number);
@@ -434,6 +483,9 @@ export const takingOf = ({ claims = null, clock = 0, tracks = null, formations =
     }
     if (entries.length === 0) continue;
     entries.sort((one, other) => one.r - other.r);
+    entries.forEach((entry, at) => {
+      entry.n = at;
+    });
     regions.set(id, entries);
   }
   return { days, regions };

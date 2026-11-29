@@ -63,7 +63,7 @@ import { normalizeForces } from "../../runtime/forces/state.js";
 import ForcesArrows from "./ForcesArrows.jsx";
 import { useMarchReplay } from "./useMarchReplay.js";
 import { groundDayOf, isFresh, onGroundDay, playingOf, runKeyOf } from "./forcesPlay.js";
-import { claimsAsOf, pocketsDue } from "./forcesReveal.js";
+import { basesAsOf, claimsAsOf, pocketsDue } from "./forcesReveal.js";
 import { takingOf } from "./forcesTaking.js";
 import { useGroundTaking } from "./useGroundTaking.js";
 import { motionReduced } from "../../runtime/motion.js";
@@ -216,10 +216,15 @@ const ForcesLayers = () => {
   const tracks = forces?.tracks ?? null;
   const runKey = useMemo(() => runKeyOf(tracks), [tracks]);
   const groundDay = useSyncExternalStore(onGroundDay, () => groundDayOf(runKey), () => Infinity);
+  // (What the run let go of a region's ground while it ran, drawn for the days before it went, laid over the holder in
+  // the records it then had: forcesReveal.js.)
+  const gone = forces?.gone ?? null;
   const claims = useMemo(
-    () => claimsAsOf(forces?.claims ?? null, { clock: forces?.clock, tracks, day: groundDay }),
-    [forces?.claims, forces?.clock, tracks, groundDay],
+    () => claimsAsOf(forces?.claims ?? null, { clock: forces?.clock, tracks, day: groundDay, gone }),
+    [forces?.claims, forces?.clock, tracks, groundDay, gone],
   );
+  const basesThen = useMemo(() => basesAsOf(gone, { clock: forces?.clock, tracks, day: groundDay }), [gone, forces?.clock, tracks, groundDay]);
+  const basesShown = useMemo(() => (basesThen.size === 0 ? forces?.bases ?? null : { ...(forces?.bases ?? {}), ...Object.fromEntries(basesThen) }), [forces?.bases, basesThen]);
   // (A region handed over whole in the records since its claims were laid is all its new holder's: forcesGroundJobs.js.)
   const handedOver = useMemo(() => {
     const bases = forces?.bases ?? null;
@@ -227,12 +232,13 @@ const ForcesLayers = () => {
     const fold = (name) => String(name ?? "").replace(/\s+/g, " ").trim().toLowerCase();
     return (id) => typeof bases[id] === "string" && fold(bases[id]) !== fold(view.groupOf(id) || view.landOf(id));
   }, [forces?.bases, view]);
-  // (The era, for how far a formation's brush reaches: where the engine folded a region's rows away, its part is
-  // played by where the troops went, forcesTaking.js passedAt.)
+  // (The era, for how far a formation's brush reaches: a day's taking is played by where the troops went that day,
+  // and in a world written before the engine kept its days, a part it folded a region's rows into by where they went
+  // in the run: forcesTaking.js passedAt.)
   const era = useMemo(() => eraOf(String(game?.gameDate ?? ""), eraSettingOf(world)), [game?.gameDate, world]);
   const taking = useMemo(
-    () => takingOf({ claims: begun ? forces?.claims : null, clock: forces?.clock, tracks, formations, era, skip: handedOver }),
-    [begun, forces?.claims, forces?.clock, tracks, formations, era, handedOver],
+    () => takingOf({ claims: begun ? forces?.claims : null, gone: begun ? gone : null, clock: forces?.clock, tracks, formations, era, skip: handedOver }),
+    [begun, forces?.claims, gone, forces?.clock, tracks, formations, era, handedOver],
   );
   const runRegions = useMemo(() => new Set(taking.regions.keys()), [taking]);
   useEffect(() => {
@@ -240,8 +246,12 @@ const ForcesLayers = () => {
       setForcesGroundJobs([]);
       return;
     }
-    setForcesGroundJobs(groundJobs({ atlas: view.atlas, claims, bases: forces?.bases ?? null, landOf: view.landOf, groupOf: view.groupOf, isGroup: view.isGroup, also: runRegions }), groundDay);
-  }, [begun, view, claims, forces?.bases, runRegions, groundDay]);
+    // (A region drawn from what the run let go is drawn over the holder in the records it had then.)
+    const then = (id) => basesThen.get(id);
+    const landOf = basesThen.size === 0 ? view.landOf : (id) => (then(id) === undefined || view.isGroup(then(id)) ? view.landOf(id) : then(id));
+    const groupOf = basesThen.size === 0 ? view.groupOf : (id) => (then(id) === undefined ? view.groupOf(id) : view.isGroup(then(id)) ? then(id) : "");
+    setForcesGroundJobs(groundJobs({ atlas: view.atlas, claims, bases: basesShown, landOf, groupOf, isGroup: view.isGroup, also: runRegions }), groundDay);
+  }, [begun, view, claims, basesThen, basesShown, runRegions, groundDay]);
   const ground = useSyncExternalStore(subscribeForcesGround, getForcesGround, getForcesGround);
   // The regions drawn here are told to the political map, which hides their fills and leaves their borders out.
   useEffect(() => {
@@ -311,11 +321,10 @@ const ForcesLayers = () => {
   // after it, in one round of frames; only leaving the map ends them.
   const filled = useMemo(() => pocketsDue(forces?.filled ?? null, { tracks, day: groundDay }), [forces?.filled, tracks, groundDay]);
   const viewReady = Boolean(view?.atlas);
-  const bases = forces?.bases ?? null;
-  const lookRef = useRef({ view, colors, claims, bases });
+  const lookRef = useRef({ view, colors, claims, bases: basesShown, basesThen });
   useEffect(() => {
-    lookRef.current = { view, colors, claims, bases };
-  }, [view, colors, claims, bases]);
+    lookRef.current = { view, colors, claims, bases: basesShown, basesThen };
+  }, [view, colors, claims, basesShown, basesThen]);
   // The batches closing in: [{ shapes, colourOf, asked, started }], and the frame to come.
   const closingRef = useRef({ batches: [], frame: 0, draw: null });
   useEffect(() => {
@@ -380,7 +389,7 @@ const ForcesLayers = () => {
     };
   }, [map]);
   useEffect(() => {
-    const { view: seen, colors: paint, claims: held, bases: laidOver } = lookRef.current;
+    const { view: seen, colors: paint, claims: held, bases: laidOver, basesThen: then } = lookRef.current;
     const state = closingRef.current;
     if (!begun || !viewReady || !state.draw || !Array.isArray(filled) || filled.length === 0) return;
     // (A run just come in, about to be played, is read whole for a moment before its playing begins: its pockets close
@@ -398,7 +407,7 @@ const ForcesLayers = () => {
     if (motionReduced("troops")) return;
     // Who holds each place now, as the engine has it: the border comes in from the side that took the pocket.
     const { atlas } = seen;
-    const now = createGround(atlas, { holder: (index) => seen.groupOf(atlas.regions[index].id) || seen.landOf(atlas.regions[index].id) }, { claims: held ?? {}, bases: laidOver });
+    const now = createGround(atlas, { holder: (index) => then.get(atlas.regions[index].id) ?? (seen.groupOf(atlas.regions[index].id) || seen.landOf(atlas.regions[index].id)) }, { claims: held ?? {}, bases: laidOver });
     const nets = netsFor(pockets, FILLING_NET_MOST);
     const shapes = pockets.map((pocket, at) => closingOf(pocket, { holderAt: (lng, lat) => now.holderAt(lng, lat), netMost: nets[at] })).filter(Boolean);
     if (shapes.length === 0) return;

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { samplesOf } from "./atlas.js";
 import { TAKE_KM } from "./constants.js";
 import { createGround } from "./ground.js";
-import { war, worldOf } from "./testKit.js";
+import { keepStrokes, war, worldOf } from "./testKit.js";
 
 // The owner's playtest of 2026-11-27, the United States invading Mexico: "why are my troops not properly taking
 // territory despite being in conquour mode" (formations standing on Mexican ground took none of it), "why are these
@@ -116,6 +116,7 @@ test("a strip between two lanes, shut in by what they took, with nobody of the e
   const { run, middle } = strip();
   assert.equal(run.ground.holderAt(21.6, middle), "Borduria", "a strip of Borduria's runs between the lanes");
   assert.equal(run.ground.holderAt(22.2, middle), "Borduria");
+  const strokes = keepStrokes(run);
   run.step();
   assert.equal(run.ground.holderAt(21.6, middle), "Aland", "it fell");
   assert.equal(run.ground.holderAt(22.2, middle), "Aland");
@@ -123,10 +124,11 @@ test("a strip between two lanes, shut in by what they took, with nobody of the e
   // (Traced over the ground it held, no farther: the region north of the lanes is still Borduria's.)
   assert.equal(run.ground.holderAt(21.6, middle + north(30)), "Borduria");
   assert.equal(run.ground.holderAt(22.2, middle - north(30)), "Borduria");
-  // Kept as a fill with its traced outline, and read back from the world the same.
+  // Laid as a fill with its traced outline (and that evening laid down with the day's strokes as what they came to:
+  // ground.js layDown), and read back from the world the same.
   const id = run.atlas.regions[run.atlas.regionAt(21.6, middle)].id;
   const kept = run.result().forces;
-  const fill = kept.claims[id].find((row) => row[1] === "fill");
+  const fill = strokes[0].claims[id].find((row) => row[1] === "fill");
   assert.ok(fill && Array.isArray(fill[5]) && fill[5].length > 0, "a fill, its outline traced");
   const again = createGround(run.atlas, run.holders, JSON.parse(JSON.stringify({ clock: kept.clock, claims: kept.claims })));
   for (const place of [[21.6, middle], [22.2, middle], [21.6, middle + north(30)]]) assert.equal(again.holderAt(...place), run.ground.holderAt(...place));
@@ -151,10 +153,11 @@ test("narrow ground holding none of the places its region is measured at falls b
   const run = kit.begin({ drawFills: true });
   for (const lat of [middle + north(13), middle - north(13)]) run.ground.claim("Aland", [20.9, lat], [until, lat], 12, [kit.region(1, 1)]);
   assert.equal(run.ground.holderAt(21.15, middle), "Borduria");
+  const strokes = keepStrokes(run);
   run.step();
   assert.equal(run.ground.holderAt(21.15, middle), "Aland", "it fell");
   const kept = run.result().forces;
-  const fill = kept.claims[kit.id(1, 1)].find((row) => row[1] === "fill");
+  const fill = strokes[0].claims[kit.id(1, 1)].find((row) => row[1] === "fill");
   assert.ok(fill && fill[4].length === 0 && fill[5].length > 0, "a fill with no places, held by its outline");
   const again = createGround(kit.atlas, run.holders, JSON.parse(JSON.stringify({ clock: kept.clock, claims: kept.claims })));
   assert.equal(again.holderAt(21.15, middle), "Aland");

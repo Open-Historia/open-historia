@@ -22,6 +22,9 @@ const HALVINGS = 6;
 // How far past the edge the outline is drawn, in kilometres, and never past this share of a step.
 const PAST_KM = 0.25;
 const PAST_SHARE_MOST = 0.9;
+// Of a net kept in an array over a box (traceOutline `box`): so many steps round the box, and no more points in all.
+const BOX_STEPS = 3;
+const BOX_CELLS_MOST = 8000000;
 
 // The segments of each case of marching squares, a pair of a square's sides each, going round what is in with it
 // on their left (sides: 0 below, 1 right, 2 above, 3 left; two corners held across a square are joined).
@@ -42,25 +45,55 @@ const CASES = [[], [[0, 3]], [[1, 0]], [[1, 3]], [[2, 1]], [[0, 1], [2, 3]], [[2
 //            records only). Drawn along the border instead, its corners were cut between the points of the net,
 //            and a sliver of the region's holder was left between the outline and the ground across the border
 //            ("why did it leave 2 single cell slivers", the owner, 2026-11-28)
-export const traceOutline = ({ starts = [], holds, km, kx, ky, most = 20000, past = PAST_KM, beyond = null } = {}) => {
+//   halvings how many times a step of the net is halved to find where the edge crosses it (HALVINGS; a day's
+//            taking, which the run goes on asking, to a few metres: ground.js)
+//   box      [west, south, east, north]: where `holds` may say yes at all, where it is known (a day's taking holds
+//            nothing beyond the box its strokes lie in: ground.js). The net is then kept in an array over it, a step
+//            or two round it, and nothing beyond is asked: the same outline, found many times quicker
+export const traceOutline = ({ starts = [], holds, km, kx, ky, most = 20000, past = PAST_KM, beyond = null, halvings = HALVINGS, box = null } = {}) => {
   if (starts.length === 0 || !(km > 0) || !(kx > 0) || !(ky > 0)) return [];
   const [ox, oy] = starts[0];
   const stepX = km / kx;
   const stepY = km / ky;
   const keyOf = (col, row) => (col + HALF) * SPAN + (row + HALF);
-  const colOf = (key) => Math.floor(key / SPAN) - HALF;
-  const rowOf = (key) => (key % SPAN) - HALF;
   const inside = typeof beyond === "function" ? (lng, lat) => holds(lng, lat) === true || beyond(lng, lat) === true : holds;
-  // Spread out from its places through what it holds: each point of the net it reaches, held or not.
-  const held = new Map();
+  // Spread out from its places through what it holds: each point of the net it reaches, held (1) or not (2), with
+  // the box of those held.
+  const c0 = box ? Math.floor((box[0] - ox) / stepX) - BOX_STEPS : 0;
+  const r0 = box ? Math.floor((box[1] - oy) / stepY) - BOX_STEPS : 0;
+  const cols = box ? Math.ceil((box[2] - ox) / stepX) + BOX_STEPS - c0 + 1 : 0;
+  const rows = box ? Math.ceil((box[3] - oy) / stepY) + BOX_STEPS - r0 + 1 : 0;
+  const cells = box && cols > 0 && rows > 0 && cols * rows <= BOX_CELLS_MOST ? new Uint8Array(cols * rows) : null;
+  const map = cells ? null : new Map();
+  const c1 = c0 + cols;
+  const r1 = r0 + rows;
+  let reached = 0;
+  let west = Infinity;
+  let east = -Infinity;
+  let south = Infinity;
+  let north = -Infinity;
   const queue = [];
   const reach = (col, row) => {
-    const key = keyOf(col, row);
-    if (held.has(key) || held.size >= most) return false;
+    if (reached >= most) return false;
+    let at = -1;
+    if (cells) {
+      if (col < c0 || row < r0 || col >= c1 || row >= r1) return false;
+      at = (col - c0) * rows + (row - r0);
+      if (cells[at] !== 0) return false;
+    } else if (map.has(keyOf(col, row))) return false;
     const lng = ox + col * stepX;
     const lat = oy + row * stepY;
     const yes = holds(lng, lat) === true;
-    held.set(key, yes || (typeof beyond === "function" && beyond(lng, lat) === true));
+    const isHeld = yes || (typeof beyond === "function" && beyond(lng, lat) === true);
+    reached += 1;
+    if (cells) cells[at] = isHeld ? 1 : 2;
+    else map.set(keyOf(col, row), isHeld ? 1 : 2);
+    if (isHeld) {
+      if (col < west) west = col;
+      if (col > east) east = col;
+      if (row < south) south = row;
+      if (row > north) north = row;
+    }
     if (yes) queue.push(col, row);
     return yes;
   };
@@ -79,21 +112,12 @@ export const traceOutline = ({ starts = [], holds, km, kx, ky, most = 20000, pas
     reach(col, row + 1);
     reach(col, row - 1);
   }
-  let west = Infinity;
-  let east = -Infinity;
-  let south = Infinity;
-  let north = -Infinity;
-  for (const [key, yes] of held) {
-    if (!yes) continue;
-    const col = colOf(key);
-    const row = rowOf(key);
-    if (col < west) west = col;
-    if (col > east) east = col;
-    if (row < south) south = row;
-    if (row > north) north = row;
-  }
   if (west > east) return [];
-  const isIn = (col, row) => held.get(keyOf(col, row)) === true;
+  const isIn = cells
+    ? (col, row) => col >= c0 && row >= r0 && col < c1 && row < r1 && cells[(col - c0) * rows + (row - r0)] === 1
+    : (col, row) => map.get(keyOf(col, row)) === 1;
+  const colOf = (key) => Math.floor(key / SPAN) - HALF;
+  const rowOf = (key) => (key % SPAN) - HALF;
 
   // Where the edge crosses a side between two points of the net: halved down from the point held toward the one
   // not, and a little past it. A side by the point it starts at and which way it goes (0 across, 1 up).
@@ -114,7 +138,7 @@ export const traceOutline = ({ starts = [], holds, km, kx, ky, most = 20000, pas
     const [hx, hy, nx, ny] = fromHere ? [ax, ay, bx, by] : [bx, by, ax, ay];
     let low = 0;
     let high = 1;
-    for (let turn = 0; turn < HALVINGS; turn += 1) {
+    for (let turn = 0; turn < halvings; turn += 1) {
       const middle = (low + high) / 2;
       if (inside(hx + (nx - hx) * middle, hy + (ny - hy) * middle)) low = middle;
       else high = middle;
@@ -127,8 +151,15 @@ export const traceOutline = ({ starts = [], holds, km, kx, ky, most = 20000, pas
   const next = new Map();
   const order = [];
   for (let row = south - 1; row <= north; row += 1) {
+    // (Each square's right-hand corners are the next one's left-hand corners.)
+    let below = isIn(west - 1, row);
+    let above = isIn(west - 1, row + 1);
     for (let col = west - 1; col <= east; col += 1) {
-      const kind = (isIn(col, row) ? 1 : 0) | (isIn(col + 1, row) ? 2 : 0) | (isIn(col + 1, row + 1) ? 4 : 0) | (isIn(col, row + 1) ? 8 : 0);
+      const belowRight = isIn(col + 1, row);
+      const aboveRight = isIn(col + 1, row + 1);
+      const kind = (below ? 1 : 0) | (belowRight ? 2 : 0) | (aboveRight ? 4 : 0) | (above ? 8 : 0);
+      below = belowRight;
+      above = aboveRight;
       for (const [from, to] of CASES[kind]) {
         const start = sideOf(col, row, from);
         next.set(start, sideOf(col, row, to));
@@ -157,10 +188,21 @@ export const traceOutline = ({ starts = [], holds, km, kx, ky, most = 20000, pas
       twice += (ax - ox) * kx * (by - oy) * ky - (bx - ox) * kx * (ay - oy) * ky;
     }
     ring.push([ring[0][0], ring[0][1]]);
-    (twice > 0 ? outers : holes).push({ ring, area: twice > 0 ? twice : -twice });
+    let left = Infinity;
+    let right = -Infinity;
+    let low = Infinity;
+    let high = -Infinity;
+    for (const [x, y] of ring) {
+      if (x < left) left = x;
+      if (x > right) right = x;
+      if (y < low) low = y;
+      if (y > high) high = y;
+    }
+    (twice > 0 ? outers : holes).push({ ring, area: twice > 0 ? twice : -twice, box: [left, low, right, high] });
   }
-  // Each hole in the smallest outer ring round it.
-  const within = (ring, [px, py]) => {
+  // Each hole in the smallest outer ring round it. (Not round it where its box is not.)
+  const within = ({ ring, box }, [px, py]) => {
+    if (px < box[0] || px > box[2] || py < box[1] || py > box[3]) return false;
     let odd = false;
     for (let at = 1; at < ring.length; at += 1) {
       const [xa, ya] = ring[at - 1];
@@ -172,10 +214,148 @@ export const traceOutline = ({ starts = [], holds, km, kx, ky, most = 20000, pas
   outers.sort((one, other) => one.area - other.area);
   const shape = outers.map((outer) => [outer.ring]);
   for (const hole of holes) {
-    const home = outers.findIndex((outer) => within(outer.ring, hole.ring[0]));
+    const home = outers.findIndex((outer) => within(outer, hole.ring[0]));
     if (home >= 0) shape[home].push(hole.ring);
   }
   return shape;
+};
+
+// An outline made simpler, as traceOutline gives it (Douglas-Peucker, in kilometres at `kx` and `ky` to a degree): a
+// corner is left out where it lies within `km` of the straight way between the corners kept round it, or where it and
+// the straight way lie wholly where the ground may not be at all (`beyond`, the way asked every `step` kilometres):
+// the outline runs on a step past a region's border along it, corner by corner of the net, and what lies there is
+// never asked. A ring left with fewer than three corners is let go (a polygon with it, where it was its outer ring).
+export const simplifyOutline = (shape, { km, kx, ky, beyond = null, step = 1 } = {}) => {
+  const out = [];
+  for (const polygon of Array.isArray(shape) ? shape : []) {
+    const rings = [];
+    for (let index = 0; index < polygon.length; index += 1) {
+      const kept = simplerRing(polygon[index], km, kx, ky, beyond, step);
+      if (kept.length < 4) {
+        if (index === 0) break;
+        continue;
+      }
+      rings.push(kept);
+    }
+    if (rings.length > 0) out.push(rings);
+  }
+  return out;
+};
+const simplerRing = (ring, km, kx, ky, beyond, step) => {
+  const count = ring.length - 1;
+  if (count < 4) return ring;
+  const at = (index) => ring[index % count];
+  const far = (one, other) => {
+    const dx = (one[0] - other[0]) * kx;
+    const dy = (one[1] - other[1]) * ky;
+    return dx * dx + dy * dy;
+  };
+  let middle = 1;
+  for (let index = 2; index < count; index += 1) if (far(ring[index], ring[0]) > far(ring[middle], ring[0])) middle = index;
+  const keep = new Uint8Array(count + 1);
+  keep[0] = 1;
+  keep[middle] = 1;
+  keep[count] = 1;
+  const outside = (lng, lat) => beyond(lng, lat) === true;
+  const stack = [0, middle, middle, count];
+  while (stack.length > 0) {
+    const last = stack.pop();
+    const first = stack.pop();
+    if (last - first < 2) continue;
+    const [ax, ay] = at(first);
+    const [bx, by] = at(last);
+    const ex = (bx - ax) * kx;
+    const ey = (by - ay) * ky;
+    const length = ex * ex + ey * ey;
+    let worst = -1;
+    let worstKm = -1;
+    let free = typeof beyond === "function";
+    for (let index = first + 1; index < last; index += 1) {
+      const [px, py] = at(index);
+      const qx = (px - ax) * kx;
+      const qy = (py - ay) * ky;
+      const share = length > 0 ? Math.max(0, Math.min(1, (qx * ex + qy * ey) / length)) : 0;
+      const dx = qx - ex * share;
+      const dy = qy - ey * share;
+      const off = Math.sqrt(dx * dx + dy * dy);
+      if (off > worstKm) {
+        worstKm = off;
+        worst = index;
+      }
+      if (free && !outside(px, py)) free = false;
+    }
+    if (worstKm <= km) continue;
+    if (free) {
+      const pieces = Math.max(1, Math.ceil(Math.sqrt(length) / step));
+      for (let piece = 1; free && piece < pieces; piece += 1) if (!outside(ax + ((bx - ax) * piece) / pieces, ay + ((by - ay) * piece) / pieces)) free = false;
+      if (free) continue;
+    }
+    keep[worst] = 1;
+    stack.push(first, worst, worst, last);
+  }
+  const out = [];
+  for (let index = 0; index < count; index += 1) if (keep[index]) out.push(ring[index]);
+  out.push([out[0][0], out[0][1]]);
+  return out;
+};
+
+// An outline made small, as a world keeps a day's taking (ground.js DAY): each ring of each polygon as whole numbers,
+// [lng, lat, dLng, dLat, ...] in hundred-thousandths of a degree (about a metre), the first corner as it is and each
+// after it as the change from the one before, the ring's closing corner left off. A third of the outline written out.
+// (A ring across the date line goes on past 180, so it is one ring: its corners are as the outline has them.)
+const PACK_PER_DEGREE = 1e5;
+export const packOutline = (shape) => {
+  const out = [];
+  for (const polygon of Array.isArray(shape) ? shape : []) {
+    const rings = [];
+    for (const ring of Array.isArray(polygon) ? polygon : []) {
+      const count = ring.length > 1 && ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1] ? ring.length - 1 : ring.length;
+      if (count < 3) continue;
+      const numbers = [];
+      let lastX = 0;
+      let lastY = 0;
+      for (let at = 0; at < count; at += 1) {
+        const x = Math.round(ring[at][0] * PACK_PER_DEGREE);
+        const y = Math.round(ring[at][1] * PACK_PER_DEGREE);
+        numbers.push(x - lastX, y - lastY);
+        lastX = x;
+        lastY = y;
+      }
+      rings.push(numbers);
+    }
+    if (rings.length > 0) out.push(rings);
+  }
+  return out;
+};
+// An outline as packOutline makes it small, written out again: a MultiPolygon's coordinates, each ring closed. What
+// cannot be a ring (fewer than three corners, a corner not a number) is left out, and a polygon whose outer ring is.
+export const unpackOutline = (packed) => {
+  const out = [];
+  for (const polygon of Array.isArray(packed) ? packed : []) {
+    const rings = [];
+    for (const numbers of Array.isArray(polygon) ? polygon : []) {
+      const ring = [];
+      let x = 0;
+      let y = 0;
+      let whole = Array.isArray(numbers) && numbers.length >= 6 && numbers.length % 2 === 0;
+      for (let at = 0; whole && at < numbers.length; at += 2) {
+        const dx = Number(numbers[at]);
+        const dy = Number(numbers[at + 1]);
+        if (!Number.isFinite(dx) || !Number.isFinite(dy)) whole = false;
+        x += dx;
+        y += dy;
+        ring.push([x / PACK_PER_DEGREE, y / PACK_PER_DEGREE]);
+      }
+      if (!whole || Math.abs(ring[0][1]) > 90) {
+        if (rings.length === 0) break;
+        continue;
+      }
+      ring.push([ring[0][0], ring[0][1]]);
+      rings.push(ring);
+    }
+    if (rings.length > 0) out.push(rings);
+  }
+  return out;
 };
 
 // Whether a place lies inside an outline (a MultiPolygon's coordinates, holes and all), asked of the edges that

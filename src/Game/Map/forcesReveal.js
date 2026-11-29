@@ -14,7 +14,9 @@
 //   revealTarget  the day of a run the map is to stand at for a reveal: { day, stepping }; never earlier for an event
 //                 further on (the latest day of the events read so far)
 //   dayOfRow      the day a row of the ground taken was laid on, by the engine's clock
-//   claimsAsOf    the ground taken (world.forces.claims) as it stood on a day of the run
+//   claimsAsOf    the ground taken (world.forces.claims) as it stood on a day of the run, with what the run let go
+//                 of it while it ran (world.forces.gone) for the days before that went
+//   basesAsOf     of the regions drawn on a day from what the run let go, the holder in the records it was laid over
 //   pocketsDue    of the pockets that fell for being surrounded (world.forces.filled), those fallen by a day of it
 //
 // Pure but for the little store, and runs in bare node.
@@ -87,24 +89,59 @@ export const revealTarget = (tracks, given = reveal) => {
 // ---- the ground as it stood ----------------------------------------------------------------
 
 // The day a row of the ground taken was laid on, by the engine's clock (state.js claims): a band's is its seventh
-// number, a fill's and a settled part's its third.
-export const dayOfRow = (row) => Number(row?.[1] === "fill" || row?.[1] === "part" ? row?.[2] : row?.[6]);
+// number, a fill's, a settled part's and a day's taking's its third.
+export const dayOfRow = (row) => Number(row?.[1] === "fill" || row?.[1] === "part" || row?.[1] === "day" ? row?.[2] : row?.[6]);
+
+// Of what a run let go of a region's ground (state.js gone: [[to, base, [[since, row], ...]], ...], in the order it
+// went), what stood there as the evening before the engine's day `limit` ended: the first let go on that day or after,
+// with its rows that stood as they were by then; null where the region's ground then was as its claims are now (all
+// it let go had gone by then).
+const eraAt = (eras, limit) => {
+  for (const era of list(eras)) if (Number(era?.[0]) >= limit) return era;
+  return null;
+};
 
 // The ground taken as it stood `day` days into the run whose ways are `tracks`: each region's rows laid before then
-// (the engine's clock, `clock`, was tracks.n days on from the run's first morning when it ended). The same claims
-// where nothing of them is left out, so the map works nothing out again; a region with none left is not there.
-export const claimsAsOf = (claims, { clock = 0, tracks = null, day = Infinity } = {}) => {
+// (the engine's clock, `clock`, was tracks.n days on from the run's first morning when it ended). Where the run let
+// a region's ground go while it ran (handed over whole, settled, handed from one holder to another: `gone`), the
+// days before it went are drawn from what it let go, just as it stood. The same claims where nothing of them is left
+// out, so the map works nothing out again; a region with none left is not there.
+export const claimsAsOf = (claims, { clock = 0, tracks = null, day = Infinity, gone = null } = {}) => {
   const days = Math.max(0, Math.round(Number(tracks?.n) || 0));
   if (!claims || typeof claims !== "object" || !(day < days)) return claims;
   const limit = Number(clock) - days + Math.max(0, day);
   let changed = false;
   const out = {};
+  const eras = gone && typeof gone === "object" ? gone : {};
   for (const [region, rows] of Object.entries(claims)) {
+    if (eraAt(eras[region], limit)) continue;
     const kept = list(rows).filter((row) => !(dayOfRow(row) >= limit));
     if (kept.length !== list(rows).length) changed = true;
     if (kept.length > 0) out[region] = kept.length === list(rows).length ? rows : kept;
   }
+  for (const [region, entries] of Object.entries(eras)) {
+    const era = eraAt(entries, limit);
+    if (!era) continue;
+    changed = true;
+    const kept = list(era[2]).filter(([since]) => Number(since) < limit).map(([, row]) => row);
+    if (kept.length > 0) out[region] = kept;
+    else delete out[region];
+  }
   return changed ? out : claims;
+};
+
+// Of the regions drawn `day` days into the run from what it let go (claimsAsOf), the holder in the records their
+// ground was laid over then: Map regionId -> holder. Empty where there are none.
+export const basesAsOf = (gone, { clock = 0, tracks = null, day = Infinity } = {}) => {
+  const out = new Map();
+  const days = Math.max(0, Math.round(Number(tracks?.n) || 0));
+  if (!gone || typeof gone !== "object" || !(day < days)) return out;
+  const limit = Number(clock) - days + Math.max(0, day);
+  for (const [region, entries] of Object.entries(gone)) {
+    const era = eraAt(entries, limit);
+    if (era) out.set(region, text(era[1]));
+  }
+  return out;
 };
 
 // Of the pockets fallen in the run (state.js filled: each with `at`, the date it fell), those fallen before `day`

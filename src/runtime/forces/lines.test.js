@@ -8,7 +8,7 @@ import { hullOf, linksAmong } from "./lines.js";
 import { PARTS } from "./taking.js";
 import { applyForcesOp } from "./ops.js";
 import { MODES, modeFitsOrder, modeForOrder, modeOf, normalizeForces } from "./state.js";
-import { war, worldOf } from "./testKit.js";
+import { keepStrokes, war, worldOf } from "./testKit.js";
 
 const legend = { A: "Aland", B: "Borduria" };
 const atWar = [war("Aland", "Borduria")];
@@ -124,18 +124,20 @@ test("conquering troops paint the ground they walk over, each by itself: two far
     const troops = [north, -north].map((off) => kit.stand("Aland", 0, 0, { east: 0.45, north: off, mode: "conquer" }));
     troops.forEach((troop, index) => kit.order({ owner: "Aland", kind: "move", units: [troop.id], to: kit.place(0, 1, 0.2, index === 0 ? north : -north) }));
     const run = kit.begin();
+    const strokes = keepStrokes(run);
     steps(run, 4);
-    return { kit, run, troops, here: troopOf(run, troops[0]), middle: kit.place(0, 1)[1] };
+    return { kit, run, strokes, troops, here: troopOf(run, troops[0]), middle: kit.place(0, 1)[1] };
   };
   const line = two(40);
   assert.ok(LINE_GAP * TAKE_KM[2] < 40 && 40 < LINK_KM[2]);
   assert.equal(line.run.ground.holderAt(line.here.lng - 0.15, line.middle), "Aland", "the ground between two of a line is theirs");
-  const { kit, run, here, middle } = two(80);
+  const { kit, run, strokes, here, middle } = two(80);
   assert.ok(80 > LINK_KM[2]);
   assert.equal(run.ground.holderAt(here.lng - 0.15, here.lat), "Aland", "the ground its way went over is its own");
   assert.equal(run.ground.holderAt(here.lng - 0.15, middle), "Borduria", "the ground between two columns is not");
-  // What each part of a formation walked over is kept as a band of its own: a body of men, not one stamp.
-  const rows = run.result().forces.claims[kit.id(0, 1)];
+  // What each part of a formation walked over is laid as a band of its own: a body of men, not one stamp. (Each
+  // evening the day's strokes are laid down as what they came to: ground.js layDown.)
+  const rows = strokes.at(-1).claims[kit.id(0, 1)].filter((row) => typeof row[1] === "number");
   assert.ok(rows.every((row) => row.length === 7), "a part's way is kept as two ends, a breadth and a day");
   assert.ok(rows.length >= 2 * PARTS, "each of a formation's parts paints its own way");
   // Kept by the world and read again, it is the same ground.
@@ -202,16 +204,18 @@ test("ground cut off with nobody on it falls to the enemy round it; held by a fo
     const run = kit.begin();
     run.ground.claim("Aland", kit.place(0, 1, 0.1, 0.5), kit.place(0, 1, 0.5, 0.1), 18, [kit.region(0, 1)]);
     assert.equal(run.ground.holderAt(...corner), "Borduria", "the corner beyond the band is still Borduria's");
+    const strokes = keepStrokes(run);
     run.step();
-    return { run, corner, kit };
+    return { run, corner, kit, strokes };
   };
   const empty = cut(false);
   assert.equal(empty.run.ground.holderAt(...empty.corner), "Aland");
   assert.ok(empty.run.log.some((entry) => entry.k === "pocket" && entry.from === "Borduria" && entry.to === "Aland"));
   assert.equal(empty.run.ground.holderAt(...empty.kit.place(0, 1, -0.2, -0.2)), "Borduria", "the body of the region is no pocket");
   // "why is it using circles like that at all" (the owner, 2026-11-15): what fell is kept as a fill, the places it
-  // took and who it took them from, and no band is made up for it.
-  const rows = empty.run.result().forces.claims[empty.kit.id(0, 1)];
+  // took and who it took them from, and no band is made up for it. (As the day laid it, before its evening laid the
+  // day's strokes down: ground.js layDown.)
+  const rows = empty.strokes[0].claims[empty.kit.id(0, 1)];
   // (Besides the band, the formation standing on it holds where it stands: its parts' bands of no length.)
   const bands = rows.filter((row) => row[1] !== "fill");
   assert.equal(bands.filter((row) => row[1] !== row[3] || row[2] !== row[4]).length, 1, "the one band Aland took, and no other");

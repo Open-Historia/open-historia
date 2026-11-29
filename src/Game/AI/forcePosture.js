@@ -22,6 +22,7 @@ import { kmOnMap } from "../../runtime/unitMotion.js";
 import { regionOwnerName } from "./regionVocab.js";
 import { landShares } from "../../runtime/dividedRegions.js";
 import { toCountryName } from "../../runtime/ownerNames.js";
+import { unpackOutline } from "../../runtime/forces/outline.js";
 
 const norm = (value) => String(value ?? "").trim();
 const lower = (value) => norm(value).toLowerCase();
@@ -444,13 +445,15 @@ export const createTerritoryIndex = (outlines, world, { owners = [] } = {}) => {
 
 // The ground taken in one region as pieces with outlines, oldest first: [{ owner, rings }], or null where some of it
 // has none (a band of the fighting, a fill kept without its shape), which only the forces engine can answer
-// (runtime/forces/ground.js): a part, [owner, "part", day, shape], and a fill, [taker, "fill", day, from, places,
-// shape?], each shape a MultiPolygon's coordinates (runtime/forces/state.js).
+// (runtime/forces/ground.js): a part, [owner, "part", day, shape], a fill, [taker, "fill", day, from, places,
+// shape?], each shape a MultiPolygon's coordinates (runtime/forces/state.js), and a day's taking, [holder, "day", day,
+// shape, ...], its shape made small (runtime/forces/outline.js packOutline). (A day's taking holds a few of its
+// region's places the other way about from its outline, `odd`: pieces are an outline's reading.)
 const shapedGround = (rows) => {
   if (!Array.isArray(rows) || rows.length === 0) return null;
   const pieces = [];
   for (const row of rows) {
-    const shape = row?.[1] === "part" ? row[3] : row?.[1] === "fill" ? row[5] : null;
+    const shape = row?.[1] === "part" ? row[3] : row?.[1] === "fill" ? row[5] : row?.[1] === "day" ? unpackOutline(row[3]) : null;
     if (!Array.isArray(shape) || !norm(row[0])) return null;
     const rings = shape.flatMap((polygon) => (Array.isArray(polygon) ? polygon : [])).filter((ring) => Array.isArray(ring) && ring.length >= 3);
     if (rings.length === 0) return null;
