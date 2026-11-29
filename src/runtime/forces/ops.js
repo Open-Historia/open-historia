@@ -22,7 +22,9 @@
 //              as the country has left to call: `fieldable` in all, less those
 //              under arms and those coming), forming up in its own towns, those
 //              nearest `near` first where a place is named. New formations: none
-//              of those it has is moved
+//              of those it has is moved. All of one of the scenario's troop types
+//              where it names one (`unitType`, its id: troopTypes.js), which the
+//              country must be one that may field; else as its army is raised
 //   standdown  the formations picked out stood down: they go home and are no more
 //
 // Nothing moves for an op: the engine puts orders to the formations when time
@@ -32,6 +34,8 @@
 
 import { formationKindOf } from "./formationNames.js";
 import { nameKey } from "./parties.js";
+import { troopTypeOf, troopTypesOf } from "./troopTypes.js";
+import { mayFieldUnitType } from "../unitTypes.js";
 import { MODES, ORDER_KINDS, ORDER_UNITS_MOST, arrowsOf, formationRecord, modeFitsOrder, modeOf, normalizeForces, orderRecord, pathOf, slotsOf, viaOf, withArmy, withOrder } from "./state.js";
 
 export const FORCES_OPS = Object.freeze(["order", "mode", "release", "cancel", "army", "disperse", "name", "callup", "standdown"]);
@@ -103,7 +107,8 @@ export const cleanForcesOp = (op) => {
   if (op.op === "callup") {
     const count = Math.round(Number(op.count));
     const near = pointOf(op.near);
-    return Number.isFinite(count) && count > 0 ? { op: "callup", count: Math.min(count, CALLUP_MOST), ...(near ? { near } : {}) } : null;
+    const unitType = clean(op.unitType, 64);
+    return Number.isFinite(count) && count > 0 ? { op: "callup", count: Math.min(count, CALLUP_MOST), ...(near ? { near } : {}), ...(unitType ? { unitType } : {}) } : null;
   }
   return null;
 };
@@ -122,7 +127,8 @@ export const reserveLeft = (forces, owner, fieldable) => {
 //   date       the game's date, for an order's day of issue and a call-up's first day
 //   fieldable  how many formations the country can field in all (runtime/forces/muster.js armySizeOf of its weight)
 //   by         "general" where one of the country's generals gives the order for it (it is told as his)
-export const applyForcesOp = (forces, op, { player = "", date = "", fieldable = 0, by = "player" } = {}) => {
+//   unitTypes  the scenario's own unit types (world.unitTypes): those a call-up may name
+export const applyForcesOp = (forces, op, { player = "", date = "", fieldable = 0, by = "player", unitTypes = [] } = {}) => {
   const sent = cleanForcesOp(op);
   if (!sent) return { error: "Nothing was asked." };
   const owner = clean(player);
@@ -210,14 +216,19 @@ export const applyForcesOp = (forces, op, { player = "", date = "", fieldable = 
   }
 
   if (sent.op === "callup") {
+    // (Of one of the scenario's troop types, where it names one: one its country may field.)
+    const type = sent.unitType ? troopTypeOf(troopTypesOf(unitTypes), sent.unitType) : null;
+    if (sent.unitType && !type) return { error: "There is no such unit type." };
+    if (type && !mayFieldUnitType(type, owner)) return { error: "Your country may not field that unit type." };
     const more = Math.min(sent.count, reserveLeft(all, owner, fieldable));
     if (!(more > 0)) return { error: "Your country has nobody left to call up." };
-    const known = all.callups.find((callup) => nameKey(callup.owner) === key);
+    const typeId = type?.id ?? "";
+    const known = all.callups.find((callup) => nameKey(callup.owner) === key && (callup.unitType ?? "") === typeId);
     // (A town named is where those still to come form up nearest, as the story's call-up names one: run.js callUp.)
     const near = sent.near ? { near: sent.near } : {};
     const callups = known
       ? all.callups.map((callup) => (callup === known ? { ...callup, want: callup.want + more, ...near } : callup))
-      : [...all.callups, { owner: spelled, since: clean(date, 40), want: more, raised: 0, ...near }];
+      : [...all.callups, { owner: spelled, since: clean(date, 40), want: more, raised: 0, ...near, ...(typeId ? { unitType: typeId } : {}) }];
     return { forces: normalizeForces({ ...all, callups }), called: more };
   }
 

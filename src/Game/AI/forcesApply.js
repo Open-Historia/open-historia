@@ -38,6 +38,8 @@ import { beginForces } from "../../runtime/forces/begin.js";
 import { LAND_KINDS } from "../../runtime/forces/constants.js";
 import { formationPhrase } from "../../runtime/forces/formationNames.js";
 import { seatForces } from "../../runtime/forces/separation.js";
+import { troopTypeName, troopTypesOf } from "../../runtime/forces/troopTypes.js";
+import { describeUnitType } from "../../runtime/unitTypes.js";
 import { bodyReport, bodyText, holdingsOf, holdingsText, readGround } from "../../runtime/forces/report.js";
 import { readFrontMap, warStagesOf } from "./frontApply.js";
 import { forcesAllowed, forcesOn, onOldBattlefields } from "./frontsGate.js";
@@ -373,6 +375,13 @@ export const forcesLiveBlock = (forecast, { world = {}, atlas = null, cities = [
     ...(news ? [news] : []),
     `The land war is fought by the game itself, on the map: every country's army is its formations, each doing one thing: standing at ease, stationed in a base, defending a line, attacking the enemy's troops, or conquering. Only troops that are conquering take ground: the ground they walk over as they go forward, so a border runs wherever they have pushed it, inside a region as readily as between two, and a town is taken the day the ground it stands on is. Below is how the days from ${forecast.fromDate} to ${forecast.toDate} go if you say nothing more of the fighting: tell them that way. You are the author: where the story needs the ground to be otherwise by a date, say what is to be so, and where it needs an army raised, sent, held back or lost, say so, as [Directing the War] tells: the armies make it so. You place no troop yourself.`,
   ];
+  // The scenario's own troop types (runtime/forces/troopTypes.js), by their names: what each is, and how the story
+  // raises one.
+  const types = troopTypesOf(world?.unitTypes);
+  if (types.length > 0) {
+    lines.push(`This scenario's own troop types: a raise may be all of one, its name after the place (raise~Germany~4~city: Berlin~${types[0].name}; with no place: raise~Germany~4~~${types[0].name}), for a country that may field it. Left out, they are raised as the country's army is.`);
+    for (const type of types) lines.push(describeUnitType(type));
+  }
   const towns = list(result.captures);
   if (towns.length > 0) lines.push(`Towns taken: ${some(towns, (capture) => `${capture.date} ${capture.town}${capture.capital ? " (a capital)" : ""}, taken from ${capture.from} by ${capture.to}`)}.`);
   if (result.flips.length > 0) lines.push(`Regions wholly taken: ${some(result.flips, (flip) => `${flip.date} ${flip.name}, from ${flip.from || "nobody"} by ${flip.to}`)}.`);
@@ -427,6 +436,17 @@ export const forcesLiveBlock = (forecast, { world = {}, atlas = null, cities = [
       counts.set(fold(formation.owner), (counts.get(fold(formation.owner)) ?? 0) + 1);
     }
     if (counts.size > 0) lines.push(`Under arms as the period ends: ${[...fighting].filter(([key]) => counts.has(key)).slice(0, 24).map(([key, name]) => `${name} ${counts.get(key) === 1 ? "1 formation" : `${counts.get(key)} formations`}`).join(", ")}.`);
+    // Of them, those of the scenario's own troop types, each by its type's name.
+    if (types.length > 0) {
+      const typed = new Map();
+      for (const formation of result.forces.formations) {
+        const type = fighting.has(fold(formation.owner)) ? troopTypeName(types, formation.unitType) : "";
+        if (!type) continue;
+        const each = typed.get(fold(formation.owner)) ?? typed.set(fold(formation.owner), new Map()).get(fold(formation.owner));
+        each.set(type, (each.get(type) ?? 0) + 1);
+      }
+      if (typed.size > 0) lines.push(`Of them, of this scenario's troop types: ${[...fighting].filter(([key]) => typed.has(key)).slice(0, 24).map(([key, name]) => `${name} ${[...typed.get(key)].map(([type, count]) => `${count} ${type}`).join(", ")}`).join("; ")}.`);
+    }
     const own = result.forces.formations.filter((formation) => fold(formation.owner) === fold(player));
     if (own.length > 0) lines.push(`${clean(player)}'s army as the period ends: ${bodyText(bodyReport(ground, own, { forces: result.forces, wars: world?.wars }))}`);
   }

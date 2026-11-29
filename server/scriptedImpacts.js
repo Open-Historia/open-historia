@@ -29,7 +29,8 @@ export const SCRIPTED_IMPACT_TYPES = [
   { type: "rename", label: "A country is renamed", fields: ["polity", "name"], required: ["polity", "name"] },
   { type: "leader", label: "New leader or government", fields: ["polity", "leader", "government"], required: ["polity"] },
   // The land armies (src/runtime/forceOrders.js): what the story has them do, carried out by the war engine.
-  { type: "raise", label: "A country raises troops", fields: ["polity", "count", "regions"], required: ["polity", "count"] },
+  // (`unitType`: one of the scenario's own troop types by its name, all of them of it; empty, as the country's army is.)
+  { type: "raise", label: "A country raises troops", fields: ["polity", "count", "regions", "unitType"], required: ["polity", "count"] },
   { type: "send", label: "A country sends troops", fields: ["polity", "count", "regions", "aim", "formation"], required: ["polity", "count", "regions"] },
   { type: "posture", label: "A country changes how it fights", fields: ["polity", "posture"], required: ["polity", "posture"] },
   { type: "withdraw", label: "A country pulls its troops out", fields: ["polity", "regions"], required: ["polity", "regions"] },
@@ -193,7 +194,11 @@ export const compileImpactRows = (rowsInput) => {
     case "raise":
     case "lose": {
       const place = array(row.regions)[0];
-      out.forces.push([row.type, lineField(row.polity), forceCount(row.count), ...(place ? [placeOfRegion(place)] : [])].join("~"));
+      // (A raise of one of the scenario's troop types names it after the place: the place's field empty where none
+      // was picked. src/runtime/forceOrders.js)
+      const unitType = row.type === "raise" ? lineField(row.unitType) : "";
+      if (unitType) out.forces.push([row.type, lineField(row.polity), forceCount(row.count), place ? placeOfRegion(place) : "", unitType].join("~"));
+      else out.forces.push([row.type, lineField(row.polity), forceCount(row.count), ...(place ? [placeOfRegion(place)] : [])].join("~"));
       break;
     }
     case "send":

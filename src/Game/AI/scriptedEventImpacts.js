@@ -142,7 +142,7 @@ const forceOrderInWords = (line) => {
   const order = readForceOrder(line);
   if (!order) return "";
   const where = order.place ? placeWords(order.place) : "";
-  if (order.op === "raise") return `${order.country} raises ${order.count === 0 ? "every formation it can" : formations(order.count)}${where ? ` near ${where}` : ""}`;
+  if (order.op === "raise") return `${order.country} raises ${order.count === 0 ? "every formation it can" : formations(order.count)}${order.unitType ? ` of ${order.unitType}` : ""}${where ? ` near ${where}` : ""}`;
   if (order.op === "send") return `${order.country} sends ${formations(order.count)} to ${order.aim === "take" ? "take" : order.aim === "attack" ? "attack the enemy in" : "hold"} ${where}${order.formation ? `, as ${formationPhrase(order.formation, where)}` : ""}`;
   if (order.op === "posture") return `${order.country}'s armies ${order.posture === "defend" ? "go over to the defence" : order.posture === "all-out" ? "go all out" : "go over to the attack"}`;
   if (order.op === "withdraw") return `${order.country} pulls its troops out of ${where}`;

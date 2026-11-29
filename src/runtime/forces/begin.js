@@ -27,6 +27,7 @@ import { homeLng, kmBetween } from "./globe.js";
 import { FORMATIONS_PER_POINT, armyAtHome, standingSizeOf, stationsOf } from "./muster.js";
 import { nameKey } from "./parties.js";
 import { seatForces } from "./separation.js";
+import { mixTypesOf, troopTypesOf } from "./troopTypes.js";
 import { modeOf, normalizeForces, withFormations } from "./state.js";
 
 // A troop of an old battlefield that stood in the sea of the map as the atlas
@@ -118,8 +119,11 @@ export const forcesFromBattlefields = (forces, { atlas, battlefields = [], units
 //   weighed    (name) => whether that weight is its own, its people known (Game/AI/frontTurn.js); none: all are
 //   mixOf      (name) => its own shares of armour and artillery, or null
 //   menOf      (name) => all the men its people can give under arms (Infinity, or no reader, where nobody counts)
-export const raiseStandingArmies = (forces, { atlas, cities = [], holderOf, weightOf, weighed = null, mixOf = null, menOf = null, era = 2 } = {}) => {
+//   unitTypes  the scenario's own unit types (world.unitTypes): each army is partly of those its country may field that
+//              the scenario gives a share of its fielders' armies (muster.js makeupOf)
+export const raiseStandingArmies = (forces, { atlas, cities = [], holderOf, weightOf, weighed = null, mixOf = null, menOf = null, era = 2, unitTypes = [] } = {}) => {
   const all = normalizeForces(forces);
+  const types = troopTypesOf(unitTypes);
   const weight = (owner) => (typeof weightOf === "function" ? weightOf(owner) : 1);
   const ownWeight = (owner) => typeof weighed !== "function" || weighed(owner) === true;
   const men = MEN_PER_FORMATION[era];
@@ -148,7 +152,7 @@ export const raiseStandingArmies = (forces, { atlas, cities = [], holderOf, weig
     if (armed.has(key)) continue;
     const stations = stationsOf(atlas, owner, { cities, holderOf });
     const count = Math.max(1, Math.min(standingSizeOf(weight(owner)), peopleGive(owner)));
-    const army = armyAtHome(atlas, owner, count, { stations, era, mix: typeof mixOf === "function" ? mixOf(owner) : null, holderOf });
+    const army = armyAtHome(atlas, owner, count, { stations, era, mix: typeof mixOf === "function" ? mixOf(owner) : null, types: mixTypesOf(types, owner), holderOf });
     for (const seed of army) seeds.push({ ...seed, strength: 100, stock: STOCK_DAYS[era] });
     if (army.length > 0 && !ownWeight(owner)) guessed.push(owner);
   }
@@ -193,7 +197,8 @@ const putRight = (forces, callupsIn, { owners, weight, menOf, men, trimOnly = fa
     const owner = mine[0]?.owner ?? forces.guessed.find((name) => nameKey(name) === key) ?? key;
     const most = typeof menOf === "function" ? Number(menOf(owner)) : Infinity;
     const want = Math.max(1, Math.min(standingSizeOf(weight(owner)), Number.isFinite(most) ? Math.floor(most / men) : Infinity));
-    const known = callups.find((callup) => nameKey(callup.owner) === key);
+    // (Its call-up of no type named: one of a troop type the story or the player asked for is theirs.)
+    const known = callups.find((callup) => nameKey(callup.owner) === key && !callup.unitType);
     const coming = known ? Math.max(0, known.want - known.raised) : 0;
     const have = mine.length + coming;
     if (want > have) {
@@ -229,7 +234,7 @@ const madeUp = (all, { holders, weight, peopleGive, except = new Set() }) => {
   for (const formation of all.formations) if (!owners.has(nameKey(formation.owner))) owners.set(nameKey(formation.owner), formation.owner);
   for (const [key, owner] of [...owners].sort((one, other) => (one[0] < other[0] ? -1 : one[0] > other[0] ? 1 : 0))) {
     if (!holders.has(key) || except.has(key)) continue;
-    const known = callups.find((callup) => nameKey(callup.owner) === key);
+    const known = callups.find((callup) => nameKey(callup.owner) === key && !callup.unitType);
     const coming = known ? known.want - known.raised : 0;
     const more = Math.min(standingSizeOf(weight(owner)) - standingSizeOf(weight(owner), all.perPoint), peopleGive(owner) - coming);
     if (!(more > 0)) continue;
@@ -251,7 +256,7 @@ export const beginForces = ({ world = {}, atlas, cities = [], holderOf, weightOf
     [forces, carried] = forcesFromBattlefields(forces, { atlas, battlefields: world.battlefields, units: world.units, era });
   }
   const before = forces.formations.length;
-  forces = raiseStandingArmies(forces, { atlas, cities, holderOf, weightOf, weighed, mixOf, menOf, era });
+  forces = raiseStandingArmies(forces, { atlas, cities, holderOf, weightOf, weighed, mixOf, menOf, era, unitTypes: world.unitTypes });
   // (Nobody on another's place: the bases raised, the troops carried over, and a save from before they were kept
   // apart, re-seated once round where they stood, each with its works. separation.js)
   forces = seatForces(forces, { atlas, holderOf, era });

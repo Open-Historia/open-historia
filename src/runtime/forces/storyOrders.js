@@ -4,7 +4,8 @@
 // story says what and where; which formations, by which way, and when they get there are the engine's.
 //
 //   raise      a call-up of so many (all it can still call on for "all"), forming up in its own towns nearest the
-//              place where one is named; as many as its people can give, whatever the size of its peacetime army
+//              place where one is named; as many as its people can give, whatever the size of its peacetime army;
+//              all of one of the scenario's troop types where the order names one (troopTypes.js)
 //   send       its formations nearest the place, so many (all of them for "all"), given the orders the aim says:
 //              take the place's region, attack the enemy in it, or dig in at the place and hold it, deployed in the
 //              formation the story names where it names one the place allows (a pincer at one region goes in
@@ -32,6 +33,8 @@ import { deployAttack, deployDefence } from "./deploy.js";
 import { kmBetween } from "./globe.js";
 import { nameKey } from "./parties.js";
 import { borderLine } from "./staff.js";
+import { troopTypeOf } from "./troopTypes.js";
+import { mayFieldUnitType } from "../unitTypes.js";
 
 export const WITHDRAW_KM = 80;
 
@@ -169,7 +172,14 @@ export const carryOutStoryOrder = (run, input, { played = new Set() } = {}) => {
   const place = order.place ? placeOf(run, order.place, owner) : null;
   if (order.place && !place) return { done: false, reason: `no place on the map called ${placeKeyOf(order.place).name}` };
   if (order.op === "raise") {
-    const raised = run.callUp(owner, order.count === 0 ? Infinity : order.count, { near: place?.at ?? null, beyond: true });
+    // (Of a troop type by its name: one the scenario has not, or one the country may not field, raises nobody, and
+    // says so by the type's name. troopTypes.js)
+    if (order.unitType) {
+      const type = troopTypeOf(run.unitTypes, order.unitType);
+      if (!type) return { done: false, reason: `the scenario has no troop type called ${order.unitType}` };
+      if (!mayFieldUnitType(type, owner)) return { done: false, reason: `${owner} may not field ${type.name}` };
+    }
+    const raised = run.callUp(owner, order.count === 0 ? Infinity : order.count, { near: place?.at ?? null, beyond: true, unitType: order.unitType ?? "" });
     return raised > 0 ? { done: true, raised } : { done: false, reason: "it has nobody left to call up" };
   }
   if (order.op === "send") {

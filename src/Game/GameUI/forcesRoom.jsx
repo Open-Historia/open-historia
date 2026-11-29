@@ -58,6 +58,7 @@ import { incursionsOf, incursionsWhere, nameKey, pressingModes, relationsOf } fr
 import { alliesCalledFor } from "../../runtime/alliances.js";
 import { bodyReport, readGround, warStanding } from "../../runtime/forces/report.js";
 import { modeForOrder, modeOf, normalizeForces } from "../../runtime/forces/state.js";
+import { fieldableTypes, troopTypesOf } from "../../runtime/forces/troopTypes.js";
 import { sendForcesOp } from "../../runtime/forcesWrites.js";
 import { formatGameDateReadable } from "../../runtime/gameDates.js";
 import { useActiveFeatures } from "../../runtime/gameFeatures.js";
@@ -103,7 +104,9 @@ const Heading = ({ children, style = null }) => (
 
 const Name = ({ children }) => <span data-no-translate>{children}</span>;
 
-const KindWord = ({ kind }) => {
+// A kind, or one of the scenario's own troop types by its name (`name`).
+const KindWord = ({ kind, name = "" }) => {
+  if (name) return <Name>{name}</Name>;
   if (kind === "armor") return <>armor</>;
   if (kind === "artillery") return <>artillery</>;
   if (kind === "garrison") return <>garrison</>;
@@ -306,6 +309,10 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
     const key = nameKey(player);
     return (forces?.callups ?? NO_ROWS).reduce((sum, callup) => sum + (nameKey(callup.owner) === key ? callup.want - callup.raised : 0), 0);
   }, [forces, player]);
+  // The scenario's own troop types (runtime/forces/troopTypes.js): those of the player's formations are told by their
+  // names, and a call-up may be of one its country may field.
+  const troopTypes = useMemo(() => troopTypesOf(world?.unitTypes), [world?.unitTypes]);
+  const callableTypes = useMemo(() => fieldableTypes(troopTypes, player).map((type) => ({ id: type.id, name: type.name })), [troopTypes, player]);
   const { armies, loose } = useMemo(() => armiesOf(forces, player), [forces, player]);
   const orders = useMemo(() => ordersOf(forces, player), [forces, player]);
   const names = useMemo(() => placeNamer({ atlas: view?.atlas, cities: view?.cities }), [view]);
@@ -990,8 +997,9 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
           reserve={reserve}
           town={callupTown?.name ?? ""}
           locked={locked}
-          onCall={async (count) => {
-            if (await act({ op: "callup", count, ...(callupTown ? { near: callupTown.at } : {}) })) takeTool("pan");
+          types={callableTypes}
+          onCall={async (count, unitType = "") => {
+            if (await act({ op: "callup", count, ...(callupTown ? { near: callupTown.at } : {}), ...(unitType ? { unitType } : {}) })) takeTool("pan");
           }}
           onAnyTown={() => setWarRoom({ callup: null })}
           onClose={() => takeTool("pan")}
@@ -1177,7 +1185,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
                     <div style={row}>
                       <div style={{ alignItems: "baseline", display: "flex", gap: "0.45rem" }}>
                         <span style={{ flex: 1, fontSize: "0.8rem", fontWeight: 700 }}>
-                          {kindCounts(pickedBody).map((entry, at) => <span key={entry.kind}>{at > 0 && ", "}{entry.count} <KindWord kind={entry.kind} /></span>)}
+                          {kindCounts(pickedBody, troopTypes).map((entry, at) => <span key={`${entry.kind}|${entry.name ?? ""}`}>{at > 0 && ", "}{entry.count} <KindWord kind={entry.kind} name={entry.name} /></span>)}
                         </span>
                         <button type="button" onClick={() => setWarRoom({ picked: [] })} style={{ ...linkStyle, flex: "0 0 auto" }}>Clear</button>
                       </div>

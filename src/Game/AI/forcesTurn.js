@@ -33,7 +33,6 @@ import { diffGameDays } from "../../runtime/gameDates.js";
 import { forcesSpan } from "../../runtime/forces/span.js";
 import { landWorth, mixOf, readMilitary } from "../../runtime/fronts/military.js";
 import { forceGroupDescription, normalizeGroupOp } from "../../runtime/groups.js";
-import { unitFigures } from "../../runtime/unitTypes.js";
 import { FULL_STRENGTH, LAND_KINDS, MEN_PER_FORMATION } from "../../runtime/forces/constants.js";
 import { armySizeOf } from "../../runtime/forces/muster.js";
 import { createCommander } from "../../runtime/forces/planner.js";
@@ -200,7 +199,9 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
     fortifications: world.fortifications,
     terrainAreas,
     qualityOf: (owner) => (military ? landWorth(militaryOf(owner)) || 1 : 1),
-    figuresOf: (formation) => unitFigures(world.unitTypes, formation),
+    // (The scenario's own unit types: a formation of a troop type fights, moves and takes ground as its type says,
+    // and a call-up may be of one. runtime/forces/troopTypes.js)
+    unitTypes: world.unitTypes,
     mixOf: (owner) => (military ? mixOf(militaryOf(owner)) : null),
     armySizeOf: (owner) => armySizeOf(typeof readers.strengthOf === "function" ? readers.strengthOf(owner) : 1),
     musterOf: readers.musterOf,
@@ -457,7 +458,10 @@ export const landSpawnsAsOrders = (events) => list(events).map((event) => {
     }
     const lng = Number(unit.lng);
     const lat = Number(unit.lat);
-    raised.push(`raise~${owner}~1${Number.isFinite(lng) && Number.isFinite(lat) ? `~[${lng}, ${lat}]` : ""}`);
+    // (A unit of one of the scenario's own unit types is a formation of that troop type: the field after the place.)
+    const where = Number.isFinite(lng) && Number.isFinite(lat) ? `[${lng}, ${lat}]` : "";
+    const unitType = clean(unit.unitType).replace(/~/g, " ");
+    raised.push(unitType ? `raise~${owner}~1~${where}~${unitType}` : `raise~${owner}~1${where ? `~${where}` : ""}`);
   }
   if (raised.length === 0) return event;
   return { ...event, impacts: { ...impacts, unitOps: kept, forces: [...list(impacts.forces), ...raised] } };

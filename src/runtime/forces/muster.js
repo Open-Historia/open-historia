@@ -82,6 +82,27 @@ export const kindsOf = (count, era, mix = null) => {
   return kinds;
 };
 
+// What `count` formations are raised as: [{ kind, unitType }], the kinds of kindsOf, with so many of them of the
+// country's own troop types where the scenario gives a type a share of its fielders' armies (troopTypes.js
+// mixTypesOf): each type round(count * share) of them, in the list's order, no more in all than `count`. They take
+// the places last in kindsOf's spread, those of its infantry first, so that a country's armour and artillery are
+// what its mix says for as long as its types leave room for them, and each takes its type's base kind.
+//   types   the country's own mix of troop types ([] or none: kindsOf's kinds, each of no type)
+export const makeupOf = (count, era, mix = null, types = []) => {
+  const kinds = kindsOf(count, era, mix);
+  const makeup = kinds.map((kind) => ({ kind, unitType: "" }));
+  const own = Array.isArray(types) ? types.filter((type) => Number(type?.share) > 0) : [];
+  if (own.length === 0 || count <= 0) return makeup;
+  const ranked = Array.from({ length: count }, (_, index) => index).sort((a, b) => spread(a) - spread(b) || a - b).reverse();
+  let next = 0;
+  for (const type of own) {
+    const many = Math.min(count - next, Math.round(count * Number(type.share)));
+    for (let turn = 0; turn < many; turn += 1) makeup[ranked[next + turn]] = { kind: type.base, unitType: type.id };
+    next += many;
+  }
+  return makeup;
+};
+
 // `count` things shared among holders by their weights, whole numbers that add
 // up to it: what is left over goes to the largest remainders, the earlier first.
 export const shareOut = (count, weights) => {
@@ -232,11 +253,12 @@ export const stationPlace = (atlas, station, index, era, { standOn = null } = {}
 // shared among its bases by their weight, stationed there. [] where it has
 // nowhere to stand them.
 //   holderOf   (region index) => who holds it: a base spreads onto the owner's ground round its station's region
-export const armyAtHome = (atlas, owner, count, { stations, era = 2, mix = null, already = null, holderOf = null } = {}) => {
+//   types      the country's own mix of troop types (makeupOf)
+export const armyAtHome = (atlas, owner, count, { stations, era = 2, mix = null, types = [], already = null, holderOf = null } = {}) => {
   const places = basesFor(stations, count);
   if (places.length === 0 || !(count > 0)) return [];
   const shares = shareOut(count, places.map((station) => station.weight));
-  const kinds = kindsOf(count, era, mix);
+  const makeup = makeupOf(count, era, mix, types);
   const key = nameKey(owner);
   const standOn = typeof holderOf === "function" ? (region) => nameKey(holderOf(region)) === key : null;
   const formations = [];
@@ -245,7 +267,8 @@ export const armyAtHome = (atlas, owner, count, { stations, era = 2, mix = null,
     const taken = already instanceof Map ? already.get(station) ?? 0 : 0;
     for (let index = 0; index < shares[at]; index += 1) {
       const [lng, lat] = stationPlace(atlas, station, taken + index, era, { standOn });
-      formations.push({ owner, kind: kinds[formations.length], lng, lat, mode: "station", works: BASE_WORKS_MOST });
+      const { kind, unitType } = makeup[formations.length];
+      formations.push({ owner, kind, ...(unitType ? { unitType } : {}), lng, lat, mode: "station", works: BASE_WORKS_MOST });
     }
   });
   return formations;

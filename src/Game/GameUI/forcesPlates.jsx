@@ -8,6 +8,8 @@
 //             of its towns on the map for them to form up nearest. They are new
 //             formations, drafted from its men, and form up in its own towns as
 //             the weeks pass, never on a border; none of those it has is moved.
+//             Where the scenario has troop types of its own the country may
+//             field (runtime/forces/troopTypes.js), they may all be of one
 //             It stands while the Call up tool is in hand (Map/ForcesTools.jsx)
 //   Army      the formations picked out put under one general, with a name: an
 //             army is picked out and ordered as one
@@ -27,12 +29,17 @@ const fieldStyle = { backgroundColor: "rgba(0,0,0,0.3)", border: `1px solid ${ST
 //   coming     how many it is calling up that have not come yet
 //   reserve    how many more it could still call up
 //   town       the town clicked on the map that they are to form up nearest, by its name ("" for none)
+//   types      the scenario's troop types the country may field: [{ id, name }]
 //   locked     nothing can be ordered now
-//   onCall(count), onAnyTown() (the town let go), onClose()
-export const CallUpPlate = ({ isMobile, under, coming, reserve, town = "", locked, onCall, onAnyTown = () => {}, onClose }) => {
+//   onCall(count, unitType) (unitType the id of the type they are all to be of, or ""), onAnyTown() (the town let
+//   go), onClose()
+export const CallUpPlate = ({ isMobile, under, coming, reserve, town = "", types = [], locked, onCall, onAnyTown = () => {}, onClose }) => {
   const rail = useWarRoom((state) => state.rail);
   const most = Math.max(0, reserve);
   const [asked, setCount] = useState(() => Math.min(most, Math.max(1, Math.round(most / 4))));
+  const [chosenType, setType] = useState("");
+  // (A type that is no longer one it may field is none.)
+  const unitType = types.some((type) => type.id === chosenType) ? chosenType : "";
   // (What is left to call changes as men are called: the number asked for is never more than it.)
   const count = Math.max(most > 0 ? 1 : 0, Math.min(asked, most));
   const off = locked || most === 0;
@@ -69,6 +76,15 @@ export const CallUpPlate = ({ isMobile, under, coming, reserve, town = "", locke
             <button type="button" className="oh-tap" aria-label="More" disabled={off || count >= most} onClick={() => step(1)} style={{ ...keyStyle(false, off || count >= most), justifyContent: "center", minWidth: "2.1rem" }}>+</button>
             <button type="button" className="oh-tap" disabled={off} onClick={() => setCount(most)} style={{ ...linkStyle, marginLeft: "0.2rem" }}>All</button>
           </div>
+          {types.length > 0 && (
+            <label style={{ ...softText, display: "grid", gap: "0.2rem" }}>
+              Of unit type
+              <select aria-label="Of unit type" data-oh-war-room-callup-type="" disabled={off} value={unitType} onChange={(event) => setType(event.target.value)} style={{ ...fieldStyle, colorScheme: "dark" }}>
+                <option value="">As your army is raised</option>
+                {types.map((type) => <option key={type.id} value={type.id} data-no-translate>{type.name}</option>)}
+              </select>
+            </label>
+          )}
           <div style={softText}>New formations, drafted from your country's men. None of the formations you have now is moved.</div>
           <div data-oh-war-room-callup-town="" style={softText}>
             {town
@@ -76,7 +92,7 @@ export const CallUpPlate = ({ isMobile, under, coming, reserve, town = "", locke
               : <>They form up in your own towns as the weeks pass. Click one of your towns on the map to have them form up nearest it.</>}
           </div>
           <div style={{ display: "flex", gap: "0.3rem" }}>
-            <button type="button" className="oh-tap" disabled={off || count < 1} onClick={() => onCall(count)} style={keyStyle(true, off || count < 1)}>Call them up</button>
+            <button type="button" className="oh-tap" disabled={off || count < 1} onClick={() => onCall(count, unitType)} style={keyStyle(true, off || count < 1)}>Call them up</button>
           </div>
         </>
       )}

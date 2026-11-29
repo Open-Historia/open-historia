@@ -419,7 +419,7 @@ const copyDataOf = (run, theatre) => {
     lines: writeLevels(atlas, run.level),
     clock: kept.clock,
     claims: kept.claims,
-    callups: run.callups.filter((callup) => theatre.has(nameKey(callup.owner))).map((callup) => ({ owner: callup.owner, since: callup.since, want: callup.want, raised: callup.raised })),
+    callups: run.callups.filter((callup) => theatre.has(nameKey(callup.owner))).map((callup) => ({ owner: callup.owner, since: callup.since, want: callup.want, raised: callup.raised, ...(callup.unitType ? { unitType: callup.unitType } : {}) })),
   };
   // (What each was in the middle of this morning: in a fight, pinned, and on the way it had found to where it is going,
   // so that the copy goes on along it as the war does, and does not find every formation's way again.)
@@ -540,7 +540,7 @@ export const trialPacketOf = (run, theatre, data = copyDataOf(run, theatre), { d
       let known = tables.figures.get(key);
       if (!known) {
         const made = input.figuresOf(formation);
-        known = made ? { attack: made.attack, toughness: made.toughness, speed: made.speed } : NO_ANSWER;
+        known = made ? { attack: made.attack, toughness: made.toughness, speed: made.speed, ...(made.ground !== undefined ? { ground: made.ground } : {}) } : NO_ANSWER;
         tables.figures.set(key, known);
       }
       return known;
@@ -573,6 +573,8 @@ export const trialPacketOf = (run, theatre, data = copyDataOf(run, theatre), { d
     named,
     leave,
     figures,
+    // (The scenario's troop types, as the run holds them: data, the same in every copy.)
+    unitTypes: run.unitTypes ?? [],
     dates,
     since,
     has: { qualityOf: has(input, "qualityOf"), menLeft: has(input, "menLeft"), armySizeOf: has(input, "armySizeOf"), musterOf: has(input, "musterOf"), mixOf: has(input, "mixOf"), seaOpen: has(input, "seaOpen"), daysSince: has(input, "daysSince"), access: has(input, "access") },
@@ -617,6 +619,7 @@ export const copyFromPacket = (atlas, packet, { staff = null, seed = "" } = {}) 
       const known = packet.figures[`id|${formation.id}`] ?? packet.figures[`kind|${formation.owner}|${formation.kind}`];
       return known && known !== NO_ANSWER && Object.keys(known).length > 0 ? known : null;
     } : null,
+    unitTypes: packet.unitTypes,
     fortifications: packet.lines,
     // (What the story has still to make happen goes on happening in the copy, and what it has settled stands there.)
     script: packet.script,

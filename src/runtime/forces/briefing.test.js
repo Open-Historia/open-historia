@@ -187,9 +187,9 @@ test("labels are told apart, and a bearing is said as a word", () => {
     { id: "f2", kind: "infantry", name: "Old Guard" },
     { id: "f3", kind: "infantry", name: "old guard" },
     { id: "f4", kind: "armor", name: "all" },
-    { id: "f5", kind: "infantry", unitType: "Dragon", name: "" },
+    { id: "f5", kind: "infantry", unitType: "dragon", name: "" },
     { id: "f6", kind: "infantry", name: "Infantry 1" },
-  ]);
+  ], [{ id: "dragon", name: "Dragon", base: "infantry" }]);
   assert.deepEqual([...labels.values()].sort(), ["Armor 1", "Dragon 1", "Infantry 1", "Infantry 2", "Infantry 3", "Old Guard"].sort());
   assert.equal(labels.get("f6"), "Infantry 1", "a name it was given is its own");
   assert.equal(labels.get("f4"), "Armor 1", "the word that stands for all of them is nobody's name");

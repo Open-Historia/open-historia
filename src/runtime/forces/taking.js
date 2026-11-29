@@ -40,7 +40,13 @@
 //                the owner, 2026-11-15). Locked in a fight at a few kilometres,
 //                it takes nothing new
 //   never        broken, or out of supply; nor on ground of a holder its
-//                country is not at war with
+//                country is not at war with; nor a formation of a troop type
+//                that takes no ground (its brush is 0)
+//   its type     a formation of one of the scenario's troop types paints with
+//                its brush as broad as its type says against an ordinary
+//                formation's (troopTypes.js `ground`): twice as broad, half as
+//                broad, or none at all. "make it so they have customizable area
+//                of land they can take" (the owner, 2026-11-29)
 //
 // Taking back. "when in defend and attack mode, troops should still take
 // territory IF that territory is just being reclaimed after being taken by an
@@ -258,11 +264,13 @@ const joinedToCountry = (run, holder, region) => {
   return false;
 };
 
-// Whether a formation takes ground today: it is conquering, on land, not broken, and has supply.
-export const takes = (troop) => !troop.gone && !troop.out && troop.region >= 0 && troop.mode === "conquer" && (troop.stock > 0 || Boolean(troop.drive));
+// Whether a formation takes any ground at all: one of a troop type that takes none (its brush 0: troopTypes.js) does not.
+const paints = (troop) => !((troop.brush ?? 1) <= 0);
+// Whether a formation takes ground today: it is conquering, on land, not broken, has supply, and takes any.
+export const takes = (troop) => !troop.gone && !troop.out && troop.region >= 0 && troop.mode === "conquer" && (troop.stock > 0 || Boolean(troop.drive)) && paints(troop);
 // Whether a formation takes back ground of its side's today (reclaimable): it is defending or attacking, on land,
 // not broken nor withdrawing (leaving, it takes nothing back on its way), and has supply.
-export const reclaims = (troop) => !troop.gone && !troop.out && troop.region >= 0 && (troop.mode === "defend" || troop.mode === "attack") && troop.task?.kind !== "back" && (troop.stock > 0 || Boolean(troop.drive));
+export const reclaims = (troop) => !troop.gone && !troop.out && troop.region >= 0 && (troop.mode === "defend" || troop.mode === "attack") && troop.task?.kind !== "back" && (troop.stock > 0 || Boolean(troop.drive)) && paints(troop);
 
 // The least breadth of ground that is taken at all, in kilometres.
 const HOLD_LEAST_KM = 2;
@@ -309,7 +317,8 @@ export const claimGround = (run) => {
   // hundreds paints a strip and not a province".) One ahead of it or behind it on its way holds no front beside
   // it: a hundred formations sent along a way in lanes 19 km apart were crowded by those of their own lane, 8 to 10
   // km ahead or behind, painted at half of TAKE_KM, 7 km to each side, and left a strip of Mexico 5 km broad
-  // between every two lanes (2026-11-27).
+  // between every two lanes (2026-11-27). Of a troop type, as broad as its type says against that (troop.brush:
+  // troopTypes.js), crowded or not: a type twice as broad paints twice the breadth wherever it goes.
   const breadthOf = (troop, fx, fy) => {
     let nearest = Infinity;
     const reach = 2 * base / BRUSH_OF_SPACING;
@@ -325,7 +334,7 @@ export const claimGround = (run) => {
       if (km < nearest) nearest = km;
     }
     const brush = Math.min(base, Math.max(base * 0.5, nearest * BRUSH_OF_SPACING));
-    return brush * Math.max(0.6, Math.sqrt(troop.strength / 100));
+    return brush * Math.max(0.6, Math.sqrt(troop.strength / 100)) * (troop.brush ?? 1);
   };
   // From where its day began (where it came ashore, if it began the day at sea).
   const startOf = (troop) => (troop.fromRegion >= 0 ? [troop.fromLng, troop.fromLat] : [troop.lng, troop.lat]);
@@ -361,15 +370,17 @@ export const claimGround = (run) => {
     const length = Math.sqrt(ex * ex + ey * ey);
     if (length > 0) troop.facing = [ex / length, ey / length];
     const [fx, fy] = troop.facing ?? [0, 1];
-    // (Nowhere near ground it may paint in: nothing to do.)
-    const most = base * PAINT_REACH_MOST + length;
+    // (Nowhere near ground it may paint in: nothing to do. A troop type broader than an ordinary formation reaches
+    // the farther.)
+    const most = base * Math.max(1, troop.brush ?? 1) * PAINT_REACH_MOST + length;
     if (!atlas.regionsNear(here[0], here[1], most).some((region) => mayPaint(troop, region))) continue;
     const own = breadthOf(troop, fx, fy);
     const enemy = enemyNearShape(run, troop.owner, [here], own + contact);
     // (In contact it holds half way to the enemy and no more; out of contact it keeps clear of him.)
     const km = troop.fought || troop.pinned ? Math.min(own, enemy / 2) : Math.min(own, Math.max(own * 0.5, enemy - contact / 2));
-    // (Locked together with the enemy at a few kilometres, it takes nothing new: a patch too small to hold is none.)
-    if (km < HOLD_LEAST_KM) continue;
+    // (Locked together with the enemy at a few kilometres, it takes nothing new: a patch too small to hold is none. Of
+    // a troop type narrower than an ordinary formation, a patch as much smaller is its own breadth, and is held.)
+    if (km < HOLD_LEAST_KM * Math.min(1, troop.brush ?? 1)) continue;
     const painter = { troop, start, here, going, length, fx, fy, km, ways: [] };
     painters.push(painter);
     const placeOf = (place, aside, lead) => offsetBy(place[0], place[1], fy * aside + fx * lead, -fx * aside + fy * lead, measure);

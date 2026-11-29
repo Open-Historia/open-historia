@@ -45,7 +45,7 @@ export const sendForcesOp = async (op, { turnRunning = () => false, fieldable = 
   let refusal = "";
   let made = {};
   await mutateWorldState((world) => {
-    const result = applyForcesOp(world?.forces, sent, { player: game?.country, date: game?.gameDate || game?.startDate, fieldable, by: general ? "general" : "player" });
+    const result = applyForcesOp(world?.forces, sent, { player: game?.country, date: game?.gameDate || game?.startDate, fieldable, by: general ? "general" : "player", unitTypes: world?.unitTypes });
     if (result.error) {
       refusal = result.error;
       return null;

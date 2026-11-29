@@ -43,7 +43,7 @@ import { createGround } from "./ground.js";
 import { drawLines } from "./lines.js";
 import { fileNearby, sheetOf } from "./nearby.js";
 import { markDanger, moveTroops } from "./march.js";
-import { basesFor, calledUp, kindsOf, stationPlace, stationsOf } from "./muster.js";
+import { basesFor, calledUp, makeupOf, stationPlace, stationsOf } from "./muster.js";
 import { holdersOf, incursionsOf, incursionsWhere, nameKey, pressingModes, relationsOf } from "./parties.js";
 import { keepRunApart } from "./separation.js";
 import { FORCES_VERSION, MODES, SEATED, formationRecord, modeFitsOrder, modeForOrder, modeOf, normalizeForces, orderRecord } from "./state.js";
@@ -51,6 +51,7 @@ import { consume, feedTroops, readLevels, writeLevels } from "./supply.js";
 import { claimGround, settleGround } from "./taking.js";
 import { assignTasks } from "./tasks.js";
 import { createTrackRecorder, writeTracks } from "./tracks.js";
+import { fieldableTypes, mixTypesOf, troopFigures, troopTypeOf, troopTypesOf } from "./troopTypes.js";
 import { dug, manLines, placeOnLine, readLines, worksMostOf, writeLines } from "./works.js";
 
 const list = (value) => (Array.isArray(value) ? value : []);
@@ -105,7 +106,11 @@ const terrainOf = (atlas, areas) => {
 //   fortifications   the world's fortified lines (runtime/warGeography.js)
 //   terrainAreas     the scenario's hard ground
 //   qualityOf        (owner) => what its troops are worth against an ordinary country's (1)
-//   figuresOf        (formation) => { attack, toughness, speed } of its unit type
+//   figuresOf        (formation) => { attack, toughness, speed, ground } of a formation of no troop type the run is
+//                    told of (unitTypes): those of one are its type's
+//   unitTypes        the scenario's own unit types (world.unitTypes): a formation of one of them that is a troop type
+//                    (troopTypes.js) has its figures, a call-up may name one, and a country's call-ups are partly of
+//                    those it may field that the scenario gives a share of its fielders' armies (muster.js makeupOf)
 //   menLeft          (owner) => the men it can still call on for replacements (Infinity where nobody counts)
 //   seaOpen          (owner) => false where it cannot bring supply in by sea (a blockade)
 //   armySizeOf       (owner) => all the formations it can field (muster.js armySizeOf of its weight)
@@ -276,13 +281,18 @@ export const createForcesRun = (input = {}) => {
 
   const qualityOf = typeof input.qualityOf === "function" ? input.qualityOf : () => 1;
   const figuresOf = typeof input.figuresOf === "function" ? input.figuresOf : () => ORDINARY;
+  // (The scenario's troop types, as data: a copy of the war is handed them as they are. planner.js)
+  const unitTypes = troopTypesOf(input.unitTypes);
+  run.unitTypes = unitTypes;
   const menLeft = typeof input.menLeft === "function" ? input.menLeft : () => Infinity;
 
   run.say = (entry) => run.log.push({ day: run.day, date: dateOf(run.day), ...entry });
 
   const enlist = (formation) => {
-    const figures = figuresOf(formation) ?? ORDINARY;
+    const type = troopTypeOf(unitTypes, formation.unitType);
+    const figures = type ? troopFigures(type) : figuresOf(formation) ?? ORDINARY;
     const quality = Number(qualityOf(formation.owner));
+    const ground = Number(figures.ground);
     const troop = {
       ...formation,
       at: run.troops.length,
@@ -293,6 +303,8 @@ export const createForcesRun = (input = {}) => {
       attack: Number(figures.attack) > 0 ? Number(figures.attack) : 1,
       toughness: Number(figures.toughness) > 0 ? Number(figures.toughness) : 1,
       speed: Number(figures.speed) > 0 ? Number(figures.speed) : 1,
+      // How broad the ground it takes is, against an ordinary formation's: its troop type's (taking.js); 0 takes none.
+      brush: Number.isFinite(ground) && ground >= 0 ? ground : 1,
       mode: modeOf(formation),
       orderId: formation.order,
       out: formation.state === "falling-back",
@@ -599,18 +611,23 @@ export const createForcesRun = (input = {}) => {
   // The most formations one call-up of the story's asks for at once (four times the 200 it was, with the armies: muster.js FORMATIONS_PER_POINT).
   const FORMATIONS_MOST_CALLED = 800;
   // (The story's call-up, storyOrders.js: `near`, a place to form up nearest; `beyond`, as many as its people can
-  // give, past the army it keeps in peace. "all" is Infinity: every man it can still call on.)
-  run.callUp = (owner, count, { near = null, beyond = false } = {}) => {
+  // give, past the army it keeps in peace. "all" is Infinity: every man it can still call on. `unitType`, a troop
+  // type they are all to be of, by its id or its name: one the country may not field, or no troop type of the
+  // scenario's, calls up nobody.)
+  run.callUp = (owner, count, { near = null, beyond = false, unitType = "" } = {}) => {
     const key = nameKey(owner);
+    const type = unitType ? troopTypeOf(fieldableTypes(unitTypes, owner), unitType) : null;
+    if (unitType && !type) return 0;
     const people = peopleGive(owner, comingOf(key));
     const room = beyond ? Math.min(FORMATIONS_MOST_CALLED, people) : run.reserveOf(owner);
     const asked = count === Infinity ? room : Math.round(Number(count) || 0);
     const more = Math.min(Math.max(0, asked), room);
     if (!(more > 0)) return 0;
     run.wake(owner);
-    const known = run.callups.find((callup) => nameKey(callup.owner) === key);
+    const typeId = type?.id ?? "";
+    const known = run.callups.find((callup) => nameKey(callup.owner) === key && (callup.unitType ?? "") === typeId);
     if (known) known.want += more;
-    else run.callups.push({ owner: clean(owner), since: dateOf(run.day), want: more, raised: 0, began: run.day });
+    else run.callups.push({ owner: clean(owner), since: dateOf(run.day), want: more, raised: 0, began: run.day, ...(typeId ? { unitType: typeId } : {}) });
     if (Array.isArray(near)) (known ?? run.callups[run.callups.length - 1]).near = near;
     return more;
   };
@@ -638,7 +655,9 @@ export const createForcesRun = (input = {}) => {
       if (Array.isArray(callup.near)) towns.sort((one, other) => kmBetween(one.lng, one.lat, callup.near[0], callup.near[1], atlas.measure) - kmBetween(other.lng, other.lat, callup.near[0], callup.near[1], atlas.measure) || one.region - other.region);
       const stations = basesFor(towns, under + callup.want - callup.raised);
       if (stations.length === 0) continue;
-      const kinds = kindsOf(callup.want, era, typeof input.mixOf === "function" ? input.mixOf(callup.owner) : null);
+      // (Of the troop type it names, every one; else as the country's mix is, of its kinds and its own troop types.)
+      const named = callup.unitType ? troopTypeOf(unitTypes, callup.unitType) : null;
+      const makeup = named ? null : makeupOf(callup.want, era, typeof input.mixOf === "function" ? input.mixOf(callup.owner) : null, mixTypesOf(unitTypes, callup.owner));
       const standing = stations.map((station) => inRegion.get(station.region) ?? 0);
       const entry = run.drawn.get(key) ?? { owner: callup.owner, men: 0 };
       // (Each forms up at the next place of its base's spiral, muster.js stationPlace; where another stands there
@@ -650,7 +669,8 @@ export const createForcesRun = (input = {}) => {
         const at = (callup.raised + came) % stations.length;
         const [lng, lat] = stationPlace(atlas, stations[at], standing[at], era, { standOn });
         standing[at] += 1;
-        const troop = run.raise({ owner: callup.owner, kind: kinds[callup.raised + came], lng, lat, strength: FULL_STRENGTH, stock: STOCK_DAYS[era], mode: "station" });
+        const { kind, unitType } = named ? { kind: named.base, unitType: named.id } : makeup[callup.raised + came];
+        const troop = run.raise({ owner: callup.owner, kind, ...(unitType ? { unitType } : {}), lng, lat, strength: FULL_STRENGTH, stock: STOCK_DAYS[era], mode: "station" });
         if (!troop) break;
         raised.add(troop);
         entry.men += MEN_PER_FORMATION[era];

@@ -1647,7 +1647,7 @@ export const createGameHost = ({
       await store.updateForces(({ world, game }) => {
         const fieldable = sent.op === "callup" ? armySizeOf(frontWorldReaders(world, { groups: isActiveFeatureEnabled("groups") }).strengthOf(seat.country)) : 0;
         // (An order one of the seat's own generals gave for it is told as his: that, or the seat's own, and nothing else.)
-        const result = applyForcesOp(world?.forces, sent, { player: seat.country, date: clean(game?.gameDate), fieldable, by: general === true ? "general" : "player" });
+        const result = applyForcesOp(world?.forces, sent, { player: seat.country, date: clean(game?.gameDate), fieldable, by: general === true ? "general" : "player", unitTypes: world?.unitTypes });
         if (result.error) {
           refusal = result.error;
           return null;
