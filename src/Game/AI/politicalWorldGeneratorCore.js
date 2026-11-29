@@ -20,6 +20,7 @@ import { canonicalPoliticalIssueKey, politicalIssuePrompt } from "../../runtime/
 import { LEGISLATIVE_EXTRA_SEAT_FIELDS } from "../../runtime/politicalLegislature.js";
 import { normalizePoliticalActorEnvelope, stagedActorTool, validateStagedActorWire, compileStagedActorProposal, buildStagedPolityResolver } from "./politicalWorldV2/stagedActorContract.js";
 import { generatedPathOwns } from "./politicalWorldV2/historicalCorrectionStaging.js";
+import { foundationOwnershipIssue, foundationCompletenessIssues, foundationRawActor, mergeFoundationCorrection } from "./politicalWorldV3/foundationReviewPolicy.js";
 import { POLITICAL_TRAIT_KEYS, validatePoliticalTraitPatch } from "../../runtime/politicalTraitRegistry.js";
 import { compareGameDates, isCanonicalGameDate } from "../../runtime/gameDates.js";
 import { nameKey } from "../../../server/nameKey.js";
@@ -1267,7 +1268,7 @@ const HISTORICAL_SEMANTIC_ENTITY_FIELDS = Object.freeze([
   "privateGoal",
 ]);
 
-const historicalVerificationIdentity = (actorPatch) => {
+const historicalVerificationIdentity = (actorPatch, foundation = false) => {
   if (!isPlainObject(actorPatch)) return {};
   const out = {};
   if (isPlainObject(actorPatch.politicalSystem)) out.politicalSystem = clone(actorPatch.politicalSystem);
@@ -1287,7 +1288,7 @@ const historicalVerificationIdentity = (actorPatch) => {
     out[collection] = actorPatch[collection].map((entity) => {
       if (!isPlainObject(entity)) return clone(entity);
       const next = {};
-      for (const key of [...HISTORICAL_ENTITY_IDENTITY_FIELDS, ...HISTORICAL_SEMANTIC_ENTITY_FIELDS]) {
+      for (const key of [...HISTORICAL_ENTITY_IDENTITY_FIELDS, ...HISTORICAL_SEMANTIC_ENTITY_FIELDS, ...(foundation ? ["aliases", "support", "influence"] : [])]) {
         if (entity[key] !== undefined) next[key] = clone(entity[key]);
       }
       return next;
@@ -1296,11 +1297,11 @@ const historicalVerificationIdentity = (actorPatch) => {
   return out;
 };
 
-const historicalVerificationGeneratedPaths = (actorPatch) => {
+const historicalVerificationGeneratedPaths = (actorPatch, foundation = false) => {
   const paths = [];
   if (!isPlainObject(actorPatch)) return paths;
   if (isPlainObject(actorPatch.politicalSystem)) {
-    for (const key of ["type", "representation", "label", "notes"]) {
+    for (const key of ["type", "representation", "label", "notes", ...(foundation ? ["regimeCharacter"] : [])]) {
       if (actorPatch.politicalSystem[key] !== undefined) paths.push(`politicalSystem.${key}`);
     }
   }
@@ -1317,7 +1318,7 @@ const historicalVerificationGeneratedPaths = (actorPatch) => {
     if (!Array.isArray(actorPatch[collection])) continue;
     actorPatch[collection].forEach((entity, index) => {
       if (!isPlainObject(entity)) return;
-      const identityFields = HISTORICAL_ENTITY_IDENTITY_FIELDS;
+      const identityFields = foundation ? [...HISTORICAL_ENTITY_IDENTITY_FIELDS, "aliases", "support", "influence"] : HISTORICAL_ENTITY_IDENTITY_FIELDS;
       if (identityFields.some((key) => entity[key] !== undefined)) paths.push(`${collection}[${index}].identity`);
       for (const key of HISTORICAL_SEMANTIC_ENTITY_FIELDS) {
         if (entity[key] !== undefined) paths.push(`${collection}[${index}].${key}`);
@@ -1344,6 +1345,7 @@ export const buildPoliticalWorldHistoricalVerificationPrompt = ({
   correctionRequiredPolities = new Set(),
 } = {}) => {
   const authority = historyAuthorityPromptContract(historyAuthority, scenarioDate);
+  const foundation = entries.some(entry => entry?.item?.foundationReview === true);
   const systemPrompt = `You are the conservative Round-Zero political TEMPORAL AUTHORITY verifier for a scenario-driven living-world simulator.\n\n`
     + `${historyAuthorityPromptBlock(historyAuthority, scenarioDate)}\n`
     + `Your job is NOT to regenerate politics. Your job is to catch temporal identity OR hindsight/reference-canon leaks in already-valid generated starting state.\n\n`
@@ -1364,7 +1366,8 @@ export const buildPoliticalWorldHistoricalVerificationPrompt = ({
     + `- With verdict=corrected, issueKind says what kind of fault it is: temporal when a generated fact is wrong on the exact date, naming when only spelling, translation, demonym or a label differs (that is no correction: confirm instead), other for any other correction.\n`
     + `- If any generated field is temporally wrong, verdict=corrected. correctionScopes must list only the concrete temporal categories being changed. correctedIdentityJson must contain ONLY the generated field(s) that require correction; do not rewrite unrelated generated state. Runtime-derived behavioralDisposition/politicalPressures are always forbidden.\n`
     + `- Scope meanings: officeholders = headOfState/headOfGovernment/leader; government_structure = government form/status/coalition identity, legislature, its capacity and next election schedule; political_system = politicalSystem type/representation; representation_roster = date-sensitive party/faction membership, governing references, leaders, founding, roles, seats, status, or kind; strategic_semantics = top-level goals/fears/ambitions; governing_semantics = government.ideology plus ideology/goals/priorities/foreign-policy/strategy semantics on already-generated party/powerBloc ids; perceptions = top-level perceptions; domestic_semantics = top-level domesticPressures. A display-only rename is not representation_roster correction.\n`
-    + `- If correcting politicalSystem.representation, include political_system AND representation_roster in correctionScopes, include the accurate representation entities, and set replaceRepresentationEntities=true so stale generated parties/powerBlocs can be replaced. Otherwise keep replaceRepresentationEntities=false.\n`
+    + (foundation ? "- FOUNDATION REVIEW: Check the target-date chamber and actual sitting political forces, not merely the last election result. A wholly generated roster may be replaced for a concrete temporal error even without a representation-system change. Set replaceRepresentationEntities=true and return full canonical rows for every generated collection being replaced, explicit seats and generated-estimate support/influence objects, and consistent stable governing IDs. Preserve IDs of continuing entities. Do not copy seat shares into support or invent precise polls. Include explicit missing vacancies, independent seats or nextElection only if established and declare government_structure for those fields. Preserve authored state; never replace an authored roster. Do not return enrichment.\n"
+      : `- If correcting politicalSystem.representation, include political_system AND representation_roster in correctionScopes, include the accurate representation entities, and set replaceRepresentationEntities=true so stale generated parties/powerBlocs can be replaced. Otherwise keep replaceRepresentationEntities=false.\n`)
     + `- Do not invent exact polling/support. Do not create events. Do not simulate anything after the start date.\n`
     + `- confidence is confidence in this verification decision, not confidence in the original generator.\n\n`
     + `OUTPUT: use the supplied verification tool. Return exactly one verification for every requested polity.`;
@@ -1376,11 +1379,11 @@ export const buildPoliticalWorldHistoricalVerificationPrompt = ({
     return [
       `=== ${index + 1} ===`,
       `POLITY: ${polityKey}`,
-      `GENERATED TEMPORAL PATHS: ${historicalVerificationGeneratedPaths(generatedPatch).join(", ") || "(none)"}`,
+      `GENERATED TEMPORAL PATHS: ${historicalVerificationGeneratedPaths(generatedPatch, entry?.item?.foundationReview === true).join(", ") || "(none)"}`,
       `GENERATED TEMPORAL CANDIDATE:`,
-      JSON.stringify(historicalVerificationIdentity(generatedPatch)),
+      JSON.stringify(historicalVerificationIdentity(generatedPatch, entry?.item?.foundationReview === true)),
       `FINAL TEMPORAL CANDIDATE AFTER EXISTING CANON IS PRESERVED:`,
-      JSON.stringify(historicalVerificationIdentity(finalActor)),
+      JSON.stringify(historicalVerificationIdentity(finalActor, entry?.item?.foundationReview === true)),
       `POLITY-SPECIFIC SCENARIO CONTEXT:`,
       contextByPolity?.[polityKey] ? truncate(contextByPolity[polityKey], 2500) : "(none supplied)",
       `FOCUSED REVIEW CONTEXT:`,
@@ -1411,6 +1414,7 @@ export const buildPoliticalWorldHistoricalVerificationPrompt = ({
 
 const temporalSentinelFactsForEntry = (entry) => {
   const actorPatch = entry?.proposal?.actorPatch ?? {};
+  const foundation = entry?.item?.foundationReview === true;
   const facts = [];
   const push = (path, value) => {
     if (value === undefined || value === null) return;
@@ -1423,27 +1427,32 @@ const temporalSentinelFactsForEntry = (entry) => {
   if (isPlainObject(actorPatch.politicalSystem)) {
     push("politicalSystem.type", actorPatch.politicalSystem.type);
     push("politicalSystem.representation", actorPatch.politicalSystem.representation);
+    if (foundation) for(const key of ["regimeCharacter","label","notes"]) push("politicalSystem."+key, actorPatch.politicalSystem[key]);
   }
   if (isPlainObject(actorPatch.government)) {
     push("government.form", actorPatch.government.form);
     push("government.status", actorPatch.government.status);
     push("government.coalitionName", actorPatch.government.coalitionName);
     for (const key of ["legislature", "legislatureSeats", "nextElection", ...LEGISLATIVE_EXTRA_SEAT_FIELDS]) push(`government.${key}`, actorPatch.government[key]);
-    push("government.headOfState", officeholderDisplayText(actorPatch.government.headOfState));
-    push("government.headOfGovernment", officeholderDisplayText(actorPatch.government.headOfGovernment));
+    push("government.headOfState", foundation ? actorPatch.government.headOfState : officeholderDisplayText(actorPatch.government.headOfState));
+    push("government.headOfGovernment", foundation ? actorPatch.government.headOfGovernment : officeholderDisplayText(actorPatch.government.headOfGovernment));
     if (Array.isArray(actorPatch.government.rulingPartyIds) && actorPatch.government.rulingPartyIds.length) {
       push("government.rulingPartyIds", actorPatch.government.rulingPartyIds);
     }
     if (Array.isArray(actorPatch.government.coalitionPartyIds) && actorPatch.government.coalitionPartyIds.length) {
       push("government.coalitionPartyIds", actorPatch.government.coalitionPartyIds);
     }
+    if (foundation) for(const field of ["rulingPartyIds","coalitionPartyIds"]) {
+      if(Array.isArray(actorPatch.government[field])&&!actorPatch.government[field].length)push("government."+field,"[]");
+    }
     push("government.ideology", actorPatch.government.ideology);
   }
-  push("leader", officeholderDisplayText(actorPatch.leader));
+  push("leader", foundation ? actorPatch.leader : officeholderDisplayText(actorPatch.leader));
   for (const key of ["goals", "fears", "ambitions", "domesticPressures"]) push(key, actorPatch[key]);
   push("perceptions", actorPatch.perceptions);
   for (const collection of ["parties", "powerBlocs"]) {
     if (!Array.isArray(actorPatch[collection])) continue;
+    if (foundation && !actorPatch[collection].length) push(collection,"[]");
     actorPatch[collection].forEach((entity, index) => {
       if (!isPlainObject(entity)) return;
       const identity = {
@@ -1452,9 +1461,9 @@ const temporalSentinelFactsForEntry = (entry) => {
         ...(clean(entity.shortName) ? { shortName: clean(entity.shortName) } : {}),
         ...(clean(entity.status) ? { status: clean(entity.status) } : {}),
         ...(clean(entity.kind) ? { kind: clean(entity.kind) } : {}),
-        ...(officeholderDisplayText(entity.leader) ? { leader: officeholderDisplayText(entity.leader) } : {}),
+        ...(officeholderDisplayText(entity.leader) ? { leader: foundation ? clone(entity.leader) : officeholderDisplayText(entity.leader) } : {}),
       };
-      for (const key of ["nameNative", "shortNameNative", "founded", "role", "seats"]) if (entity[key] !== undefined) identity[key] = clone(entity[key]);
+      for (const key of ["nameNative", "shortNameNative", "founded", "role", "seats", ...(foundation ? ["aliases", "support", "influence"] : [])]) if (entity[key] !== undefined) identity[key] = clone(entity[key]);
       if (Object.values(identity).some((value) => clean(value))) push(`${collection}[${index}].identity`, identity);
       const semantics = {};
       for (const field of HISTORICAL_SEMANTIC_ENTITY_FIELDS) {
@@ -2117,6 +2126,7 @@ const mergeHistoricalIdentityCorrection = (originalPatch, correction, { replaceR
 
 const shouldHistoricallyVerifyEntry = (entry) => {
   const needs = entry?.item?.needs ?? [];
+  if (entry?.item?.foundationReview === true) return true;
   return needs.some((need) => [
     POLITICAL_GENERATION_NEEDS.POLITICAL_SYSTEM,
     POLITICAL_GENERATION_NEEDS.GOVERNING_STRUCTURE,
@@ -2180,6 +2190,7 @@ export const validateHistoricalVerificationPayload = ({ payload, entries, contex
     }
     seen.add(polityKey);
     const entry = byKey.get(polityKey);
+    const foundation = context.rejectUnownedCorrectionFields === true && entry?.item?.foundationReview === true;
     const diagnostic = {
       polityKey,
       verdict: clean(raw?.verdict).toLocaleLowerCase(),
@@ -2233,7 +2244,12 @@ export const validateHistoricalVerificationPayload = ({ payload, entries, contex
     // Closed grounded drafts expose only their generated additions to review.
     // Reject protected-field corrections before naming/temporal scope projection.
     if (context.rejectUnownedCorrectionFields && (isPlainObject(parsed) || diagnostic.replaceRepresentationEntities)) {
-      const issue = historicalCorrectionOwnershipIssue(parsed ?? {}, entry, diagnostic.replaceRepresentationEntities);
+      const issue = foundation
+        ? foundationOwnershipIssue(parsed ?? {}, entry.validation.appliedPaths, {
+          source: context.politicalActors?.byPolity?.[polityKey] ?? null,
+          original: entry.proposal.actorPatch, replace: diagnostic.replaceRepresentationEntities, scopes: diagnostic.correctionScopes,
+        })
+        : historicalCorrectionOwnershipIssue(parsed ?? {}, entry, diagnostic.replaceRepresentationEntities);
       if (issue) {
         diagnostic.protectedOwnershipConflict = true;
         diagnostic.temporalCorrectionEstablished = diagnostic.issueKind !== "naming";
@@ -2244,6 +2260,13 @@ export const validateHistoricalVerificationPayload = ({ payload, entries, contex
       }
     }
     if (diagnostic.issueKind === "naming") {
+      if (foundation) {
+        diagnostic.protectedOwnershipConflict = true;
+        diagnostic.errors.push("Foundation review must confirm naming-only differences rather than return a correction");
+        unresolved.push({ entry, errors: [...diagnostic.errors] });
+        diagnostics.push(diagnostic);
+        continue;
+      }
       if (context?.correctionRequiredPolities?.has(polityKey)) {
         diagnostic.errors.push("Naming-only response cannot clear an established temporal correction obligation");
         unresolved.push({ entry, errors: [...diagnostic.errors] });
@@ -2274,7 +2297,7 @@ export const validateHistoricalVerificationPayload = ({ payload, entries, contex
     // Valid declared temporal scopes preserve the existing fail-closed behavior
     // even when the issue wording itself is terse or ambiguous.
     diagnostic.temporalCorrectionEstablished = true;
-    const scoped = historicalIdentityCorrectionScope(parsed, entry.proposal.actorPatch, entry.item, diagnostic.correctionScopes);
+    const scoped = foundation ? clone(parsed) : historicalIdentityCorrectionScope(parsed, entry.proposal.actorPatch, entry.item, diagnostic.correctionScopes);
     diagnostic.correctedIdentity = clone(scoped);
     if (!isPlainObject(scoped) || !Object.keys(scoped).length) {
       diagnostic.errors.push("Temporal verifier marked this polity corrected but returned no usable generated identity fields for its declared correctionScopes");
@@ -2282,7 +2305,7 @@ export const validateHistoricalVerificationPayload = ({ payload, entries, contex
       diagnostics.push(diagnostic);
       continue;
     }
-    if (context.requireOwnedCorrections) {
+    if (context.requireOwnedCorrections && !foundation) {
       const issue = historicalCorrectionOwnershipIssue(scoped, entry, diagnostic.replaceRepresentationEntities);
       if (issue) {
         diagnostic.errors.push(issue);
@@ -2305,7 +2328,7 @@ export const validateHistoricalVerificationPayload = ({ payload, entries, contex
       diagnostics.push(diagnostic);
       continue;
     }
-    if (diagnostic.correctionScopes.length === 1
+    if (!foundation && diagnostic.correctionScopes.length === 1
       && diagnostic.correctionScopes[0] === HISTORICAL_CORRECTION_SCOPES.REPRESENTATION_ROSTER
       && historicalDisplayOnlyRosterCorrection(scoped, entry.proposal.actorPatch, { replaceRepresentationEntities: diagnostic.replaceRepresentationEntities })) {
       if (context?.correctionRequiredPolities?.has(polityKey)) {
@@ -2338,10 +2361,12 @@ export const validateHistoricalVerificationPayload = ({ payload, entries, contex
       diagnostics.push(diagnostic);
       continue;
     }
-    let mergedPatch = mergeHistoricalIdentityCorrection(entry.proposal.actorPatch, scoped, {
+    let mergedPatch = foundation
+      ? mergeFoundationCorrection(entry.proposal.actorPatch, scoped, { replace: raw?.replaceRepresentationEntities === true })
+      : mergeHistoricalIdentityCorrection(entry.proposal.actorPatch, scoped, {
       replaceRepresentationEntities: raw?.replaceRepresentationEntities === true,
     });
-    if (entry.item.needs.includes(POLITICAL_GENERATION_NEEDS.QUANTITATIVE_LANDSCAPE)) {
+    if (!foundation && entry.item.needs.includes(POLITICAL_GENERATION_NEEDS.QUANTITATIVE_LANDSCAPE)) {
       const completedLandscape = completeGeneratedPoliticalLandscapePatch(
         context.politicalActors?.byPolity?.[entry.item.polityKey] ?? null,
         mergedPatch,
@@ -2360,11 +2385,16 @@ export const validateHistoricalVerificationPayload = ({ payload, entries, contex
       depth: entry.item.depth,
       existingActor: context.politicalActors?.byPolity?.[entry.item.polityKey] ?? null,
       allowEntityExpansion: context.allowEntityExpansionByPolity?.[entry.item.polityKey] === true,
-      fillEmptyGovernmentPartyRefs: context.requireOwnedCorrections === true,
-      fillSparseActorPlaceholders: fillSparseActorPlaceholdersForItem(entry.item),
+      fillEmptyGovernmentPartyRefs: context.requireOwnedCorrections === true && !foundation,
+      fillSparseActorPlaceholders: !foundation && fillSparseActorPlaceholdersForItem(entry.item),
       historyAuthority: context.historyAuthority || null,
     });
     const errors = [...(validation.errors ?? [])];
+    if (foundation && !errors.length) {
+      const source = context.politicalActors?.byPolity?.[polityKey] ?? null;
+      const rawActor = foundationRawActor(source, mergedPatch, context.allowEntityExpansionByPolity?.[polityKey] === true);
+      errors.push(...foundationCompletenessIssues(validation.actor, rawActor));
+    }
     if (!errors.length) {
       const remainingNeeds = assessPoliticalGenerationNeeds(validation.actor, entry.item.depth, {
         behaviorallyCompleteStandard: context.behaviorallyCompleteStandard === true,
@@ -2949,7 +2979,7 @@ const consensusOutcomeSummary = (label, passResult, polityKey) => {
   if (entry?.historicalVerification?.verdict) {
     lines.push(`verdict=${entry.historicalVerification.verdict}; confidence=${entry.historicalVerification.confidence ?? "unknown"}; issue=${JSON.stringify(clean(entry.historicalVerification.issue))}`);
     if (entry.historicalVerification.verdict === "corrected") {
-      lines.push(`suggested corrected identity=${truncate(historicalVerificationIdentity(entry.proposal?.actorPatch), 4500)}`);
+      lines.push(`suggested corrected identity=${truncate(historicalVerificationIdentity(entry.proposal?.actorPatch, entry?.item?.foundationReview === true), 4500)}`);
     }
   } else if (failure) {
     lines.push(`failed=${JSON.stringify(failure.errors ?? [])}`);

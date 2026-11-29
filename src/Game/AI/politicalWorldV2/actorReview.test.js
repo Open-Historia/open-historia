@@ -4,7 +4,9 @@ import {registerHooks} from "node:module";
 import {installFakeIndexedDb} from "../../../runtime/web/fakeIndexedDb.js";
 installFakeIndexedDb();
 registerHooks({resolve(s,c,n){if(s.endsWith("/main.jsx")||s==="./main.jsx") return {url:"data:text/javascript,export const callAI=async()=>{throw Error('unexpected provider')}",shortCircuit:true};return n(s,c);}});
-const {preparePoliticalActorReview,runPoliticalActorReview,applyPoliticalActorReview}=await import("./actorReview.js");
+const {preparePoliticalActorReview:prepareReview,runPoliticalActorReview,applyPoliticalActorReview}=await import("./actorReview.js");
+// G9.1 compatibility regressions explicitly use their original contract.
+const preparePoliticalActorReview=options=>prepareReview({...options,generationContract:"staged-v1"});
 const {applyPoliticalWorldV2Checkpoint,applyCompletePoliticalWorldV2Work}=await import("./pipeline.js");
 const {loadPoliticalWorldV2Checkpoint}=await import("./storage.js");
 const actor={polityKey:"A",politicalSystem:{type:"parliamentary_republic",representation:"electoral"},government:{form:"Parliamentary republic",ideology:"Pragmatic constitutional government",rulingPartyIds:["gov"]},parties:[{id:"gov",name:"Government Party",support:{percent:90},ideology:"Pragmatic",publicDescription:"A reform party",publicPriorities:["Maintain stability"],politicalResponse:{issues:{reform:{position:-30,sensitivity:60,strainResponse:10},custom_axis:{position:20,sensitivity:40}}},goals:["Private goal"]}],traits:{pragmatism:60},goals:["Maintain national security"],fears:["Strategic isolation"],ambitions:["Improve regional influence"],domesticPressures:["Budget constraints"],perceptions:{B:{threat:25}}};

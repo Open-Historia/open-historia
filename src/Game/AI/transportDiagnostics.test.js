@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {describeTransportFailure,observeProviderTransport,normalizeTransportEvent,resolvePinnedModelEntries,structuredAnswerKind} from "./transportDiagnostics.js";
+import {describeTransportFailure,observeProviderTransport,normalizeTransportEvent,resolvePinnedModelEntries,structuredAnswerKind,politicalFactReasoningOff,politicalFactRetryMode,structuredResponseObservation} from "./transportDiagnostics.js";
 test("transport observations preserve response and original failure without sensitive details",async()=>{
  const rows=[];
  const response=new Response("secret",{status:200,headers:{"content-type":"text/event-stream","authorization":"secret"}});
@@ -28,4 +28,32 @@ test("empty, reasoning, text and structured tool outputs remain distinct",()=>{
  assert.equal(structuredAnswerKind({rawText:"",reasoningText:"thought"}),"reasoning-only");
  assert.equal(structuredAnswerKind({rawText:"{}"}),"text");
  assert.equal(structuredAnswerKind({toolInput:{proposals:[]}}),"tool");
+});
+
+test("political fact reasoning off follows the user setting only for documented Ollama Cloud",()=>{
+ const args={endpoint:"https://ollama.com/v1",taskKey:"politicalWorldGeneration"};
+ assert.deepEqual(politicalFactReasoningOff({...args,enabled:false}),{reasoning_effort:"none"});
+ assert.deepEqual(politicalFactReasoningOff({...args,enabled:true}),{});
+ for(const endpoint of ["https://ollama.com.evil.example/v1","http://ollama.com/v1","https://other.example/v1","broken"]){
+  assert.deepEqual(politicalFactReasoningOff({...args,endpoint,enabled:false}),{});
+ }
+ assert.deepEqual(politicalFactReasoningOff({...args,taskKey:"jumpForward",enabled:false}),{});
+});
+test("next budgeted fact retry changes automatic compatible mode only",()=>{
+ const opts={configured:"auto",compatible:true,toolName:"submit_political_facts",preferJsonSchema:true};
+ assert.equal(politicalFactRetryMode(opts),"json_schema");
+ for(const override of [{compatible:false},{toolName:"other"},{preferJsonSchema:false}]){
+  assert.equal(politicalFactRetryMode({...opts,...override}),"auto");
+ }
+ for(const configured of ["tool","json_object","text_json","json_schema"])assert.equal(politicalFactRetryMode({...opts,configured}),configured);
+});
+test("structured response diagnostics retain bounded metadata, never reasoning text",()=>{
+ const data={choices:[{finish_reason:"stop",message:{tool_calls:[]}}]};
+ const r=structuredResponseObservation({data,mode:"tool",reasoning:"private content",reasoningRequested:true,explicitReasoningControl:false,streamRequested:true});
+ assert.deepEqual(r,{stage:"answer",answerChars:0,reasoningChars:15,toolArgumentChars:0,toolCallCount:0,streamRequested:true,structuredMode:"tool",answerKind:"reasoning-only",finishReason:"stop",reasoningRequested:true,explicitReasoningControl:false});
+ assert.ok(!JSON.stringify(r).includes("private content"));
+ assert.equal(structuredResponseObservation({data,mode:"tool"}).answerKind,"empty");
+ assert.equal(structuredResponseObservation({data,mode:"tool",toolRaw:"{broken"}).answerKind,"text");
+ assert.equal(structuredResponseObservation({data,mode:"tool",toolInput:{}}).answerKind,"tool");
+ assert.equal(normalizeTransportEvent({stage:"answer",finishReason:"secret",reasoning:"secret",structuredMode:"secret"}).finishReason,undefined);
 });

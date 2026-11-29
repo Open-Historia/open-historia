@@ -79,7 +79,7 @@ test("provider/executor throws pause the deterministic session instead of penali
 });
 
 test("v2 owns retries at the checkpoint boundary so one work item can spend only one provider call", () => {
-  assert.match(runner, /taskProviderCallCeiling = \(\) => 1/);
+  assert.match(runner, /taskProviderCallCeiling = \(task,checkpoint\) => checkpoint.actorGenerationContract===FACT_ACTOR_CONTRACT/);
   assert.match(runner, /callsRemaining < taskCallCeiling/);
   assert.match(runner, /retryContext/);
   assert.match(runner, /actorFailureErrors/);

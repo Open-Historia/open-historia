@@ -5,6 +5,8 @@ import { structuredAnswerKind } from "../transportDiagnostics.js";
 import { actorStageAttemptKey } from "./stagedActorWork.js";
 import { toolResponsePayload } from "../toolResponsePayload.js";
 import { generatePoliticalWorldProposals } from "../politicalWorldGenerator.js";
+import { FACT_ACTOR_CONTRACT, executeFactActorTask } from "../politicalWorldV3/factActorTask.js";
+import { foundationCompletenessIssues } from "../politicalWorldV3/foundationReviewPolicy.js";
 import { generatePoliticalGoverningAlignmentRepair } from "../politicalGoverningAlignmentRepair.js";
 import {
   applyGeopoliticalInstitutionGovernanceBaseline,
@@ -47,7 +49,7 @@ const targetPolityObjects = (inputs = {}, targets = []) => {
   return allPolityObjects(inputs).filter((entry) => wanted.has(clean(typeof entry === "string" ? entry : entry?.polityKey)));
 };
 
-const boundedCallModel = (baseCallModel, consumeModelCall, maxCalls = 1, recordCallMetrics = null) => {
+const boundedCallModel = (baseCallModel, consumeModelCall, maxCalls = 1, recordCallMetrics = null, beforeProviderRequest = null) => {
   let calls = 0;
   const limit = Math.max(1, Math.trunc(Number(maxCalls) || 1));
   return async (...args) => {
@@ -63,7 +65,7 @@ const boundedCallModel = (baseCallModel, consumeModelCall, maxCalls = 1, recordC
     const started = Date.now();
     let outcome = "error", replyChars;
     try {
-      const answer = await baseCallModel(system, history, { ...options, __metricsSink: sink });
+      const answer = await baseCallModel(system, history, { ...options, __metricsSink: sink, ...(beforeProviderRequest?{politicalWorldBeforeProviderRequest:beforeProviderRequest}:{}) });
       sink.answerKind ||= structuredAnswerKind(answer);
       outcome = sink.answerKind === "empty" || sink.answerKind === "reasoning-only" ? "empty" : "answered";
       try { replyChars = typeof answer === "string" ? answer.length : String(answer?.rawText || (answer?.toolInput ? JSON.stringify(answer.toolInput) : "")).length; } catch { /* optional */ }
@@ -187,8 +189,11 @@ export const createPoliticalWorldV2Executor = ({
       ]).filter(([, allowed]) => allowed),
   );
 
-  const executeJob = async (job, checkpoint, { consumeModelCall, recordCallMetrics } = {}) => {
-    const trackedCallModel = boundedCallModel(callModel, consumeModelCall, taskProviderCallCeiling(job.type), recordCallMetrics);
+  const executeJob = async (job, checkpoint, { consumeModelCall, recordCallMetrics, beforeProviderRequest } = {}) => {
+    let lastCallMetrics=null;
+    const trackedCallModel = boundedCallModel(callModel, consumeModelCall, taskProviderCallCeiling(job.type), row=>{
+      lastCallMetrics=row;recordCallMetrics?.(row);
+    }, beforeProviderRequest);
     const stagedWorld = checkpoint?.stagedWorld || inputs?.world || {};
 
     if (job.type === "institution-discovery") {
@@ -254,6 +259,10 @@ export const createPoliticalWorldV2Executor = ({
     }
 
     if (job.type === "political-actor") {
+      if(checkpoint?.actorGenerationContract===FACT_ACTOR_CONTRACT){
+        if(job.targets.length!==1)throw new Error("V3 requires a single actor target");
+        return executeFactActorTask({inputs,checkpoint,polityKey:job.targets[0],allowEntityExpansion,callModel:trackedCallModel,getCallMetrics:()=>lastCallMetrics,signal});
+      }
       const stagedWorkByPolity = job.payload?.actorStage && job.payload.actorStage!=="coverage" ? job.payload.actorWorkByPolity : null;
       const stageFeedback = stagedWorkByPolity ? Object.fromEntries(job.targets.map(polity=>[polity,[...new Set((stagedWorkByPolity[polity]?.units||[]).flatMap(u=>array(checkpoint?.actorStageFeedback?.[actorStageAttemptKey(polity,stagedWorkByPolity[polity].stage,u.id)])))]])) : null;
       const generation = await generatePoliticalWorldProposals({
@@ -401,7 +410,6 @@ export const createPoliticalWorldV2Executor = ({
       });
       const response = await trackedCallModel(prompt.systemPrompt, [{ role: "user", parts: [{ text: prompt.userMessage }] }], {
         signal,
-        reasoningEnabled: false,
         taskKey: "politicalWorldVerification",
         logLabel: "political world v2 temporal sentinel",
         tool: POLITICAL_WORLD_TEMPORAL_SENTINEL_TOOL,
@@ -451,7 +459,6 @@ export const createPoliticalWorldV2Executor = ({
       });
       const response = await trackedCallModel(prompt.systemPrompt, [{ role: "user", parts: [{ text: prompt.userMessage }] }], {
         signal,
-        reasoningEnabled: false,
         taskKey: "politicalWorldVerification",
         logLabel: "political world v2 exact-date verification",
         tool: POLITICAL_WORLD_HISTORICAL_VERIFICATION_TOOL,
@@ -477,11 +484,14 @@ export const createPoliticalWorldV2Executor = ({
         },
       });
       const confirmedPolities = array(checked.confirmed).map((entry) => clean(entry?.item?.polityKey)).filter(Boolean);
-      const correctedPolities = array(checked.corrected).map((entry) => clean(entry?.item?.polityKey)).filter(Boolean);
-      const unresolvedPolities = array(checked.unresolved).map((entry) => clean(entry?.entry?.item?.polityKey)).filter(Boolean);
+      const corrections=array(checked.corrected);
+      const rejectedCorrections=checkpoint?.actorGenerationContract===FACT_ACTOR_CONTRACT?corrections.filter(entry=>foundationCompletenessIssues(entry.validation.actor,entry.validation.actor).length):[];
+      const safeCorrections=corrections.filter(entry=>!rejectedCorrections.includes(entry));
+      const correctedPolities=safeCorrections.map(entry=>clean(entry?.item?.polityKey)).filter(Boolean);
+      const unresolvedPolities=unique([...array(checked.unresolved).map(entry=>clean(entry?.entry?.item?.polityKey)),...rejectedCorrections.map(entry=>clean(entry?.item?.polityKey))].filter(Boolean));
       return {
         kind: job.type,
-        verificationEntries: [...array(checked.confirmed), ...array(checked.corrected)],
+        verificationEntries: [...array(checked.confirmed), ...safeCorrections],
         confirmedPolities,
         correctedPolities,
         acceptedPolities: unique([...confirmedPolities, ...correctedPolities]),
@@ -489,6 +499,7 @@ export const createPoliticalWorldV2Executor = ({
         diagnostics: checked.diagnostics,
         warnings: [
           ...array(checked.warnings),
+          ...rejectedCorrections.map(entry=>`Rejected historical correction to ${entry.item.polityKey}: explicit foundation completeness would regress.`),
           ...staleCorrectionObligations.map((polityKey) => `Discarded stale temporal-correction obligation for ${polityKey} because the challenged generated fact changed in current staged canon; exact-date verification rechecked the new candidate.`),
         ],
       };

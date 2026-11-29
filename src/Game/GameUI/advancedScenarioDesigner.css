@@ -493,3 +493,16 @@
 .oh-generation-unfinished ul{max-height:14rem;overflow:auto;list-style:none;padding:0;margin:.45rem 0 0;scrollbar-width:thin}
 .oh-generation-unfinished li{padding:.35rem .2rem;border-bottom:1px solid var(--oh-grey-border);overflow-wrap:anywhere;font-size:.75rem}
 @media(max-width:750px){.oh-generation-checkpoint-facts>div{padding:.45rem}.oh-generation-checkpoint-facts strong{font-size:1rem}}
+
+/* Political World workspace: reuse the Designer modebar, cards and theme tokens. */
+.oh-generation-modebar{padding:0;margin:0 0 .25rem;border-radius:0;background:transparent}
+.oh-generation-modebar .oh-ad-tabs{flex-wrap:wrap}
+.oh-generation-saved-runs{margin-top:1.25rem;padding-top:1rem;border-top:1px solid var(--oh-grey-border);display:grid;gap:.65rem}
+.oh-generation-saved-runs h3,.oh-generation-actor-result h3{margin:0;font-size:.8rem;color:var(--oh-grey-muted)}
+.oh-generation-saved-runs select{width:100%;min-width:0}
+.oh-generation-benchmark-status{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem}
+.oh-generation-benchmark-actions{display:flex;flex-wrap:wrap;gap:.6rem;margin:.75rem 0}
+.oh-generation-actor-result{padding:.75rem 0;border-top:1px solid var(--oh-grey-border)}
+.oh-generation-actor-result pre{white-space:pre-wrap;overflow:auto;overflow-wrap:anywhere;max-height:22rem;background:var(--oh-grey-bg);padding:.75rem;border-radius:8px;font-size:.72rem}
+.oh-generation-command-actions button[hidden]{display:none!important}
+@media(max-width:750px){.oh-generation-benchmark-status{grid-template-columns:1fr}}

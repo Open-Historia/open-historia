@@ -40,7 +40,7 @@ import { createKoboldCppMemory, endpointOriginOf, isKoboldCppModelName, saysKobo
 import { MIN_CACHEABLE_PREFIX_CHARS, renderTemplateCached, splitSystemPromptForCache } from "./promptLayout.js";
 import { looksLikeModelFilePath, resolveServedModelId } from "./modelIds.js";
 import { RELAY_CUT_OFF_MESSAGE, isRelayRefusal, isRelayUnreachable, relayUnreachableReason, withRelayCutoffHint } from "./relayResponse.js";
-import { observeProviderTransport, describeTransportFailure, normalizeTransportEvent, structuredAnswerKind, resolvePinnedModelEntries } from "./transportDiagnostics.js";
+import { observeProviderTransport, describeTransportFailure, normalizeTransportEvent, structuredAnswerKind, resolvePinnedModelEntries, politicalFactReasoningOff, politicalFactRetryMode, structuredResponseObservation } from "./transportDiagnostics.js";
 import { attachLookupRound, attachCallMetrics, attachRequestOutcome, attachAttemptOutcome, finishAiRecord, isTelemetryEnabled, startAiRecord } from "./telemetry.js";
 import { JSON_URLS, loadRegionCatalog, readJson } from "../../runtime/assets.js";
 import { describePlayerGroupForPrompt, normalizeGroups } from "../../runtime/groups.js";
@@ -106,6 +106,7 @@ import { createRelayOnlyOrigins } from "./relayOrigins.js";
 import { createFirstByteTimer, createStreamUsage, normalizeUsage, sumUsage } from "./usageStats.js";
 import { toGeminiSchema } from "./geminiSchema.js";
 import { askGeminiAnswer, geminiAnswersAsText } from "./geminiAnswer.js";
+import { geminiPoliticalPacer, geminiPoliticalPacingSettings, isGeminiPoliticalPacedTask } from "./geminiPoliticalPacing.js";
 import {
     applyAnthropicFrame,
     applyGeminiFrame,
@@ -1160,8 +1161,10 @@ async function callGemini(systemPrompt, history, {
     onRequest,
     onSend,
     onToolStream,
+    onTransport,
     onUnmarkedEnd,
     onUsage,
+    politicalWorldBeforeProviderRequest,
     rateLimitPolicy = "next",
     retries = 3,
     retryDelay = 15000,
@@ -1190,20 +1193,22 @@ async function callGemini(systemPrompt, history, {
 
     const customParams = parseCustomParams(settings.customParams, "Gemini");
     const samplingConfig = temperatureBody(taskKey);
+    const paced = isGeminiPoliticalPacedTask(taskKey);
 
     // Sorted once for every retryable status either path below can see, so the
     // Fallback list and the retry count agree (shouldRetryProviderFailure).
     // Chat waits less for a busy model than a turn does: a player is watching.
-    const retryOrFail = async (response, attempt, busyDelay = retryDelay) => {
-        const payload = await readErrorPayload(response);
-        const failure = classifyProviderFailure({ status: response.status, payload });
-        const details = extractErrorMessage(payload, `Gemini returned ${response.status}.`);
+    let pacing = null;
+    const retryFailure = async (status, payload, attempt, busyDelay = retryDelay) => {
+        const failure = classifyProviderFailure({ status, payload });
+        if (failure.kind === "rateLimited") pacing?.cooldown(failure.waitMs);
+        const details = extractErrorMessage(payload, `Gemini returned ${status}.`);
         if (failure.kind === "spent") {
             throw providerFailureError(`Gemini returned 429: the allowance or balance on this key is used up. ${details}`.trim(), failure);
         }
         // Honour the provider's own RetryInfo when it sent one; it knows the
         // window better than a fixed guess does.
-        const wait = failure.kind === "rateLimited" ? (failure.waitMs ?? retryDelay) : busyDelay;
+        const wait = failure.kind === "rateLimited" ? (failure.waitMs ?? (pacing ? 60000 : retryDelay)) : busyDelay;
         if (!shouldRetryProviderFailure({ failure, attempt, retries, canFallBack, rateLimitPolicy }) || !canRetryBeforeDeadline(deadline, wait)) {
             if (failure.kind === "rateLimited") {
                 throw providerFailureError(
@@ -1215,11 +1220,14 @@ async function callGemini(systemPrompt, history, {
             if (failure.kind === "busy") {
                 throw providerFailureError(`Gemini is temporarily unavailable after ${attempt} attempt${attempt === 1 ? "" : "s"}. Try again in a minute.`, failure);
             }
-            throw refusedRequestError("Gemini", extractErrorMessage(payload, `Gemini API request failed (${response.status})`), failure);
+            throw refusedRequestError("Gemini", extractErrorMessage(payload, `Gemini API request failed (${status})`), failure);
         }
         console.warn(`[ai] Gemini ${failure.kind === "rateLimited" ? "rate limited" : "is busy"}. Retrying in ${wait / 1000}s... (attempt ${attempt}/${retries})`);
-        await sleep(wait, signal);
+        // The shared gate owns the 429 wait, rather than a separate sleep.
+        if (!pacing || failure.kind !== "rateLimited") await sleep(wait, signal);
     };
+    const retryOrFail = async (response, attempt, busyDelay = retryDelay) =>
+        retryFailure(response.status, await readErrorPayload(response), attempt, busyDelay);
 
     // Advisor/chat streaming: with an onChunk callback (and no tool), use the
     // streaming endpoint so the reply appears token-by-token. maxOutputTokens
@@ -1302,43 +1310,67 @@ async function callGemini(systemPrompt, history, {
     // A task's answer, or a reply in words with no output function: the
     // requests and their forms are geminiAnswer.js's (askGeminiAnswer), the
     // provider's own rules and errors handed to it here.
-    return askGeminiAnswer({
-        fetch: (url, init) => fetch(url, init),
-        url: (stream) => (stream ? getGeminiStreamUrl(model, apiKey) : getGeminiUrl(model, apiKey)),
-        retryOrFail: (response, attempt) => retryOrFail(response, attempt),
-        sleep: (ms) => sleep(ms, signal),
-        readErrorPayload,
-        readJsonAnswer: (response) => readJsonAnswer(response, "Gemini"),
-        refusedRequestError: (message, failure) => refusedRequestError("Gemini", message, failure),
-        retriesSpentError: () => retriesSpentError("Gemini", retries),
-        failIfClosedEarly: (data, text) => failIfClosedEarly(data, text),
-        keepProseClosedEarly: (closedEarly, text) => keepProseClosedEarly(closedEarly, text, onUnmarkedEnd),
-        canRetryBeforeDeadline: (delayMs) => canRetryBeforeDeadline(deadline, delayMs),
-        waitingCannotFix,
-        retryableStatuses: RETRYABLE_HTTP_STATUSES,
-        overloadedRetryDelay: OVERLOADED_RETRY_DELAY,
-    }, {
-        model,
-        systemPrompt,
-        history,
-        tool,
-        lookupTools,
-        requireOutputTool,
-        lookupRoundsAnswered,
-        retries,
-        generationConfig: {
-            ...samplingConfig,
-            ...(getReasoningEnabled() ? { thinkingConfig: { thinkingBudget: 8192 } } : {}),
-        },
-        customParams,
-        signal,
-        onActivity,
-        onReceived,
-        onRequest,
-        onSend,
-        onToolStream,
-        onUsage,
-    });
+    if (paced) pacing = geminiPoliticalPacer.open({apiKey,model,limit:geminiPoliticalPacingSettings.get(model)});
+    try {
+        return await askGeminiAnswer({
+            fetch: async (url, init) => {
+                if (!pacing) return fetch(url, init);
+                return pacing.request({signal,deadline,beforeSend:politicalWorldBeforeProviderRequest,
+                    onWait: row => onTransport?.({stage:"quota-wait",...row})},sentAt=>{
+                    onSend?.();
+                    return observeProviderTransport("direct",()=>fetch(url,init),event=>onTransport?.({
+                        ...event,...(event?.stage==="send"?{sentAt}:{})
+                    }),{streamRequested:Boolean(tool)});
+                });
+            },
+            url: (stream) => (stream ? getGeminiStreamUrl(model, apiKey) : getGeminiUrl(model, apiKey)),
+            retryOrFail: (response, attempt) => retryOrFail(response, attempt),
+            // A quota error inside an HTTP 200 stream is still a quota error.
+            retryStreamQuota: pacing ? async (error,attempt) => {
+                const status=Number(error?.code)||(String(error?.status).toUpperCase()==="RESOURCE_EXHAUSTED"?429:0);
+                if(status!==429)return false;
+                await retryFailure(status,{error},attempt);
+                return true;
+            } : undefined,
+            sleep: (ms) => sleep(ms, signal),
+            readErrorPayload,
+            readJsonAnswer: (response) => readJsonAnswer(response, "Gemini"),
+            refusedRequestError: (message, failure) => refusedRequestError("Gemini", message, failure),
+            retriesSpentError: () => retriesSpentError("Gemini", retries),
+            failIfClosedEarly: (data, text) => failIfClosedEarly(data, text),
+            keepProseClosedEarly: (closedEarly, text) => keepProseClosedEarly(closedEarly, text, onUnmarkedEnd),
+            canRetryBeforeDeadline: (delayMs) => canRetryBeforeDeadline(deadline, delayMs),
+            waitingCannotFix,
+            retryableStatuses: RETRYABLE_HTTP_STATUSES,
+            overloadedRetryDelay: OVERLOADED_RETRY_DELAY,
+        }, {
+            model,
+            systemPrompt,
+            history,
+            tool,
+            lookupTools,
+            requireOutputTool,
+            lookupRoundsAnswered,
+            retries,
+            generationConfig: {
+                ...samplingConfig,
+                ...(getReasoningEnabled() ? { thinkingConfig: { thinkingBudget: 8192 } } : {}),
+            },
+            customParams,
+            signal,
+            onActivity,
+            onReceived,
+            onRequest,
+            onSend: pacing ? undefined : onSend,
+            onToolStream,
+            onUsage,
+        });
+    } catch (error) {
+        // Stop unsent siblings only for a terminal provider failure. A
+        // cancellation belongs to its own signal, not another active review.
+        if (pacing && error?.providerFailure && !signal?.aborted) pacing.stop(error.providerFailure,error.message);
+        throw error;
+    } finally { pacing?.close(); }
 }
 
 // Extra output tokens allowed when reasoning is on, because on an OpenAI-style
@@ -1394,6 +1426,7 @@ async function callOpenAIStyleChatCompletions({
     onUsage,
     allowJsonSchemaFallback = false,
     configuredStructuredMode = "auto",
+    politicalFactPreferJsonSchema = false,
     onTransport,
     observerKey = "",
     maxTokens,
@@ -1423,7 +1456,10 @@ async function callOpenAIStyleChatCompletions({
     // method; a configured mode starts lower, skipping rungs this endpoint has
     // already been shown not to honour. Either way the ladder can still walk
     // down from here — a setting is a starting point, never a lock.
-    const startedStructuredMode = startingStructuredMode(configuredStructuredMode);
+    const startedStructuredMode = startingStructuredMode(politicalFactRetryMode({
+        configured: configuredStructuredMode, compatible: allowJsonSchemaFallback,
+        toolName: tool?.name, preferJsonSchema: politicalFactPreferJsonSchema,
+    }));
     let structuredMode = tool ? startedStructuredMode : "text";
     // How much this request carries, for the context-window message below:
     // the number the player needs to compare against the model's limit.
@@ -1457,6 +1493,8 @@ async function callOpenAIStyleChatCompletions({
     const ownTemperature = temperatureBody(taskKey);
     let disableTemperature = temperatureRefusals.refuses(samplingKey);
     const wantsReasoning = getReasoningEnabled();
+    const politicalFactTask = tool?.name === "submit_political_facts" && taskKey === "politicalWorldGeneration";
+    const factReasoningOff = politicalFactReasoningOff({endpoint,enabled:wantsReasoning,taskKey:politicalFactTask?taskKey:""});
 
     let attempt = 1;
     while (attempt <= retries) {
@@ -1544,6 +1582,7 @@ async function callOpenAIStyleChatCompletions({
                 ...(koboldCppLimit ? { [tokenLimitField]: koboldCppLimit } : {}),
                 ...(disableTemperature ? {} : ownTemperature),
                 ...(promptCacheKey ? { prompt_cache_key: promptCacheKey } : {}),
+                ...factReasoningOff,
                 ...requestCustomParams,
                 ...(structuredMode === "tool" && disableToolReasoning ? { reasoning_effort: "none" } : {}),
                 ...(structuredMode === "tool" ? {
@@ -1775,6 +1814,15 @@ async function callOpenAIStyleChatCompletions({
 
         if (tool) {
             const toolInput = structuredMode === "tool" ? extractOpenAIToolInput(data, tool) : null;
+            if (politicalFactTask) {
+                try { onTransport?.(structuredResponseObservation({
+                    data, mode:structuredMode, text, reasoning:extractOpenAIReasoning(data),
+                    toolRaw:extractOpenAIToolRaw(data,tool), toolInput,
+                    reasoningRequested:wantsReasoning,
+                    explicitReasoningControl:Boolean(wantsReasoning||Object.keys(factReasoningOff).length||requestCustomParams.reasoning_effort!==undefined||requestCustomParams.reasoning!==undefined||disableToolReasoning),
+                    streamRequested:streamThisRequest,
+                })); } catch {/* diagnostic only */}
+            }
             if (toolInput) {
                 if (isPoliticalActorTool(tool) && data?.closedEarly && toolInput._pwTransportErrors?.length && !toolInput.proposals?.length) throw connectionClosedError();
                 return { rawText: text, toolInput };
@@ -1831,7 +1879,12 @@ async function callOpenAIStyleChatCompletions({
             // Reasoning that came back alone is judged here as it was before it
             // was read apart from the answer, so this step is taken when it
             // always was and not more often.
-            if (isProseWithoutPayload(text || reasoningText) && canRetryBeforeDeadline(deadline, 0)) {
+            // Fact tasks already own the bounded next attempt. Do not spend
+            // another hidden request on reasoning-only output or discard raw
+            // tool arguments just because the provider also supplied reasoning.
+            // A genuinely empty answer returns to the native scheduler, which
+            // may choose a different channel on its next budgeted attempt.
+            if ((!politicalFactTask || Boolean(text.trim() && !extractOpenAIToolRaw(data,tool))) && isProseWithoutPayload(text || reasoningText) && canRetryBeforeDeadline(deadline, 0)) {
                 // The rung order lives in structuredMode.js, with the tests that
                 // pin it. Native OpenAI enforces tool_choice, so it never steps
                 // down out of tool mode - a deliberating model there is a

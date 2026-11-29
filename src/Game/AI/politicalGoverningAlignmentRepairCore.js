@@ -122,7 +122,7 @@ const repairableRepresentation = (actor) => {
   return representation === "electoral" || representation === "party_state";
 };
 
-const candidateForRepair = (polityKey, actor, depth = "standard") => {
+export const politicalGoverningAlignmentCandidate = (polityKey, actor, depth = "standard") => {
   if (!isPlainObject(actor) || !repairableRepresentation(actor)) return null;
   const parties = partyRows(actor);
   if (!parties.length) return null;
@@ -340,7 +340,7 @@ export const generatePoliticalGoverningAlignmentRepairCore = async ({
     .filter(Boolean);
   const timestamp = generatedAtValue(generatedAt);
   const allItems = polityKeys
-    .map((polityKey) => candidateForRepair(polityKey, actors[polityKey], relevanceByPolity?.[polityKey]?.depth))
+    .map((polityKey) => politicalGoverningAlignmentCandidate(polityKey, actors[polityKey], relevanceByPolity?.[polityKey]?.depth))
     .filter(Boolean);
 
   const proposals = [];

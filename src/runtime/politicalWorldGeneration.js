@@ -169,6 +169,18 @@ const GENERATED_GOVERNMENT_FIELDS = new Set([
 const GENERATED_POLITICAL_SYSTEM_FIELDS = new Set(["type", "representation", "regimeCharacter", "label", "notes"]);
 const FORBIDDEN_GENERATED_FIELDS = new Set(["behavioralDisposition", "politicalPressures"]);
 
+// Read-only inventory of the existing native generation boundary. The V3
+// contract regression can detect a native field without a corresponding
+// route (or an explicit engine-owned exclusion), without changing validation.
+export const POLITICAL_GENERATION_FIELD_CONTRACT = Object.freeze({
+  actor: Object.freeze([...GENERATED_ACTOR_FIELDS]),
+  party: Object.freeze([...GENERATED_PARTY_FIELDS]),
+  bloc: Object.freeze([...GENERATED_BLOC_FIELDS]),
+  government: Object.freeze([...GENERATED_GOVERNMENT_FIELDS]),
+  system: Object.freeze([...GENERATED_POLITICAL_SYSTEM_FIELDS]),
+  forbidden: Object.freeze([...FORBIDDEN_GENERATED_FIELDS]),
+});
+
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 const isPlainObject = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const clone = (value) => {

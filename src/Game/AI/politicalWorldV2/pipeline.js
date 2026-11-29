@@ -19,7 +19,7 @@ import {
   setCheckpointQuality,
 } from "./checkpoint.js";
 import { runSimplePoliticalWorldV2 } from "./simpleRunner.js";
-import { STAGED_ACTOR_CONTRACT } from "./stagedActorContract.js";
+import { FACT_ACTOR_CONTRACT } from "../politicalWorldV3/factActorTask.js";
 import { derivePoliticalWorldV2MembershipSurface, summarizePoliticalWorldV2Worklist } from "./simpleWorklist.js";
 import {
   clearPoliticalWorldV2Checkpoint,
@@ -187,6 +187,11 @@ export const resetDeferredPoliticalWorldV2Attempts = (checkpoint, inputs) => {
     const target = clean(entry?.target || "global");
     if (!kind || !target) continue;
     const key = `${kind}:${target}`;
+    if(kind==="political-actor"&&next.factDraftsByPolity?.[target]?.evidenceGap){
+      // Only explicit continuation reopens a declared evidence gap.
+      delete next.factDraftsByPolity[target].evidenceGap;
+      resetCount += 1;
+    }
     if (!Object.prototype.hasOwnProperty.call(next.attempts, key)) continue;
     delete next.attempts[key];
     resetCount += 1;
@@ -251,6 +256,7 @@ const runPoliticalWorldV2 = async ({
   qualityMode = "canonical",
   maxModelCalls = 20,
   allowEntityExpansion = false,
+  actorEvidencePolicy = "strict",
   retryDeferred = false,
   callModel,
   signal = null,
@@ -262,6 +268,7 @@ const runPoliticalWorldV2 = async ({
   if (!id) throw new Error("Political World v2 requires a scenario id.");
   if (!isCanonicalGameDate(scenarioDate)) throw new Error("Political World v2 requires the canonical saved scenario date.");
   const generationSelection = requestedGenerationSelection(inputs);
+  if(!["strict","simulation"].includes(actorEvidencePolicy))throw new Error("Unsupported political evidence policy");
 
   const inputFingerprint = buildPoliticalWorldInputFingerprint({
     scenarioId: id,
@@ -275,6 +282,7 @@ const runPoliticalWorldV2 = async ({
   // remains an explicit checkpoint import, never an implicit generation resume.
   let checkpoint = await loadPoliticalWorldV2Checkpoint(id);
   if (checkpoint?.actorReviewOnly === true) throw new Error("Actor review cannot resume as whole-world generation.");
+  if(checkpoint&&(checkpoint.actorEvidencePolicy||"strict")!==actorEvidencePolicy)throw new Error("Saved Political World progress belongs to a different evidence policy.");
   if (checkpoint && !checkpointMatchesInput(checkpoint, inputFingerprint)) {
     const rebased = rebasePoliticalWorldV2ReferenceCanon(checkpoint, inputs, inputFingerprint);
     if (rebased) {
@@ -299,10 +307,11 @@ const runPoliticalWorldV2 = async ({
       sourceRoundZeroContext: inputs?.roundZeroContext || null,
       maxModelCalls,
     });
-    checkpoint.actorGenerationContract = STAGED_ACTOR_CONTRACT;
+    checkpoint.actorGenerationContract = FACT_ACTOR_CONTRACT;
     checkpoint.qualityMode = qualityMode;
     checkpoint.generationSelection = generationSelection;
     checkpoint.allowEntityExpansion = allowEntityExpansion === true;
+    checkpoint.actorEvidencePolicy=actorEvidencePolicy;
     checkpoint.historicalVerificationRequired = verificationRequired;
     checkpoint.bootstrap = {
       activeReferencePackIds: bootstrapped.activeReferencePackIds,
@@ -607,6 +616,7 @@ export const buildPoliticalWorldV2Diagnostic = ({ checkpoint, scenario = {} } = 
   worklist: {
     currentTask: clone(checkpoint?.currentTask || null),
     actorGenerationContract:checkpoint?.actorGenerationContract||"legacy",
+    factDraftsByPolity:clone(checkpoint?.factDraftsByPolity||{}),
     actorStageDiagnostics:clone(checkpoint?.actorStageDiagnostics||[]),
     actorStageFeedback:clone(checkpoint?.actorStageFeedback||{}),
     attempts: clone(checkpoint?.attempts || {}),

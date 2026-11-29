@@ -228,11 +228,13 @@ export const normalizePoliticalResponseIssue = (value) => {
 // simulator must not re-interpret arbitrary text every tick to rediscover an
 // actor's issue position. Public/intelligence projections whitelist fields and
 // therefore do not expose this profile to normal Country UI consumers.
+export const POLITICAL_RESPONSE_ATTRIBUTES = Object.freeze(["organization", "credibility", "inertia", "resilience"]);
+
 export const normalizePoliticalResponseProfile = (value) => {
     if (!value || typeof value !== "object" || Array.isArray(value)) return null;
     const out = {};
 
-    for (const key of ["organization", "credibility", "inertia", "resilience"]) {
+    for (const key of POLITICAL_RESPONSE_ATTRIBUTES) {
         const number = clampPercent(value[key]);
         if (number != null) out[key] = number;
     }

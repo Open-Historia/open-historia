@@ -3,6 +3,7 @@ import { electionObligationOf, normalizeElectionSchedule } from "./electionSched
 import { assessPoliticalLegislativeCoverage } from "./politicalLegislature.js";
 import { assessPoliticalRepresentationCoverage, assessPoliticalGenerationNeeds, politicalPublicContextTargets, politicalResponseProfileTargets } from "./politicalWorldGeneration.js";
 export const MODERN_DAY_REVIEW_SAMPLE = Object.freeze(["Republic of Latvia", "Federal Republic of Germany", "Argentine Republic", "United States of America", "People's Republic of China", "Russian Federation", "Kingdom of Saudi Arabia", "Swiss Confederation"]);
+export const MODERN_DAY_CONCURRENT_REVIEW_SAMPLE=Object.freeze([...MODERN_DAY_REVIEW_SAMPLE,"Republic of India","Republic of Djibouti"]);
 const record = v => v && typeof v === "object" && !Array.isArray(v);
 const stable = v => Array.isArray(v) ? v.map(stable) : record(v) ? Object.fromEntries(Object.keys(v).sort().map(k=>[k,stable(v[k])])) : v;
 export const samePoliticalAuthoringValue = (a,b) => JSON.stringify(stable(a)) === JSON.stringify(stable(b));

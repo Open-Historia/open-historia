@@ -235,9 +235,9 @@ export const inspectPoliticalWorldV2CheckpointStorage = async (scenarioId, { sce
     memory: memory.has(id),
     recoverableByDate: false,
   };
-  try { result.primary = Boolean(await withStore(STORE, "readonly", (store) => store.get(id))); } catch {}
-  try { result.latestBackup = Boolean(await withStore(BACKUP_STORE, "readonly", (store) => store.get(BACKUP_LATEST(id)))); } catch {}
-  try { result.previousBackup = Boolean(await withStore(BACKUP_STORE, "readonly", (store) => store.get(BACKUP_PREVIOUS(id)))); } catch {}
+  try { result.primary = Boolean(await withStore(STORE, "readonly", (store) => store.get(id))); } catch {/* best-effort storage operation */}
+  try { result.latestBackup = Boolean(await withStore(BACKUP_STORE, "readonly", (store) => store.get(BACKUP_LATEST(id)))); } catch {/* best-effort storage operation */}
+  try { result.previousBackup = Boolean(await withStore(BACKUP_STORE, "readonly", (store) => store.get(BACKUP_PREVIOUS(id)))); } catch {/* best-effort storage operation */}
   if (!result.primary && !result.latestBackup && !result.previousBackup) {
     result.recoverableByDate = Boolean(await findRawCandidateByDate(scenarioDate));
   }
@@ -248,9 +248,30 @@ export const clearPoliticalWorldV2Checkpoint = async (scenarioId) => {
   const id = clean(scenarioId);
   if (!id) return;
   memory.delete(id);
-  try { await withStore(STORE, "readwrite", (store) => store.delete(id)); } catch {}
-  try { await withStore(BACKUP_STORE, "readwrite", (store) => store.delete(BACKUP_LATEST(id))); } catch {}
-  try { await withStore(BACKUP_STORE, "readwrite", (store) => store.delete(BACKUP_PREVIOUS(id))); } catch {}
+  try { await withStore(STORE, "readwrite", (store) => store.delete(id)); } catch {/* best-effort storage operation */}
+  try { await withStore(BACKUP_STORE, "readwrite", (store) => store.delete(BACKUP_LATEST(id))); } catch {/* best-effort storage operation */}
+  try { await withStore(BACKUP_STORE, "readwrite", (store) => store.delete(BACKUP_PREVIOUS(id))); } catch {/* best-effort storage operation */}
 };
 
 export const clearPoliticalWorldV2CheckpointMemoryForTests = () => memory.clear();
+
+// Read-only run index. Primary checkpoints outrank recovery copies; the
+// listing never adopts a checkpoint by date or modifies its saved state.
+export const listPoliticalActorReviewCheckpoints = async (scenarioId) => {
+  const prefix="actor-review:"+encodeURIComponent(scenarioId)+":";
+  const found=new Map();
+  const add=raw=>{
+    if(!raw?.scenarioId?.startsWith(prefix)||raw.actorReviewOnly!==true||found.has(raw.scenarioId))return;
+    try{
+      const c=coerceCheckpoint(raw);
+      if(c)found.set(c.scenarioId,{reviewId:c.scenarioId,updatedAt:c.updatedAt,modelCalls:c.modelCalls,totalModelCallCeiling:c.totalModelCallCeiling,pauseReason:c.pauseReason});
+    }catch{/* malformed unrelated storage does not prevent listing */}
+  };
+  try{for(const c of await withStore(STORE,"readonly",store=>store.getAll())||[])add(c);}catch{/* other recovery stores remain available */}
+  try{
+    const rows=await withStore(BACKUP_STORE,"readonly",store=>store.getAll())||[];
+    for(const kind of ["latest:","previous:"])for(const row of rows)if(row.backupId?.startsWith(kind+prefix))add(parseBackupRecord(row));
+  }catch{/* other recovery stores remain available */}
+  for(const c of memory.values())add(c);
+  return [...found.values()].sort((a,b)=>String(b.updatedAt||"").localeCompare(String(a.updatedAt||"")));
+};
