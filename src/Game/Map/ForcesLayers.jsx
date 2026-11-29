@@ -28,8 +28,10 @@
 // ways on the clock they are played by, and the ground taken with them, frame
 // by frame: each band of the day under way drawn as far as its formation's
 // counter has got (useGroundTaking.js, forcesTaking.js) over the shapes of the
-// last evening passed (each row of it carries the day it was laid). A pocket
-// that fell for being surrounded closes in as the clock passes the day it fell.
+// last evening passed (each row of it carries the day it was laid), and where
+// the engine folded a region's rows into a part, the part as the troops passed
+// its places. A pocket that fell for being surrounded closes in as the clock
+// passes the day it fell. All of it follows "Troops marching" (runtime/motion.js).
 //
 // Stacking is MAP_LAYER_ORDER's (mapLayerOrder.js): the ground with the fills,
 // its border with the map's borders, the troops over the cities and under the
@@ -60,18 +62,21 @@ import { createGround } from "../../runtime/forces/ground.js";
 import { normalizeForces } from "../../runtime/forces/state.js";
 import ForcesArrows from "./ForcesArrows.jsx";
 import { useMarchReplay } from "./useMarchReplay.js";
-import { groundDayOf, onGroundDay, runKeyOf } from "./forcesPlay.js";
+import { groundDayOf, isFresh, onGroundDay, playingOf, runKeyOf } from "./forcesPlay.js";
 import { claimsAsOf, pocketsDue } from "./forcesReveal.js";
 import { takingOf } from "./forcesTaking.js";
 import { useGroundTaking } from "./useGroundTaking.js";
 import { motionReduced } from "../../runtime/motion.js";
+import { eraOf } from "../../runtime/unitMotion.js";
+import { eraSettingOf } from "../../runtime/warSettings.js";
 import { tellForcesView, useForcesView } from "./forcesView.js";
 import { useEveryTroopShown } from "./troopDetail.js";
 import { useWarRoom } from "./warRoomStore.js";
 
 const EMPTY = Object.freeze({ type: "FeatureCollection", features: [] });
 const NO_FORMATIONS = Object.freeze([]);
-// The pockets of surrounded ground shown already, this session: each closes in once (forcesFilling.js).
+// The pockets of surrounded ground shown already, this session: each closes in once (forcesFilling.js), and again
+// when the run it fell in is played again.
 const SHOWN_FILLS = new Set();
 // How long the closing-in waits for the map to come into view before it lets it go.
 const FILLING_WAIT_MOST_MS = 600000;
@@ -222,9 +227,12 @@ const ForcesLayers = () => {
     const fold = (name) => String(name ?? "").replace(/\s+/g, " ").trim().toLowerCase();
     return (id) => typeof bases[id] === "string" && fold(bases[id]) !== fold(view.groupOf(id) || view.landOf(id));
   }, [forces?.bases, view]);
+  // (The era, for how far a formation's brush reaches: where the engine folded a region's rows away, its part is
+  // played by where the troops went, forcesTaking.js passedAt.)
+  const era = useMemo(() => eraOf(String(game?.gameDate ?? ""), eraSettingOf(world)), [game?.gameDate, world]);
   const taking = useMemo(
-    () => takingOf({ claims: begun ? forces?.claims : null, clock: forces?.clock, tracks, formations, skip: handedOver }),
-    [begun, forces?.claims, forces?.clock, tracks, formations, handedOver],
+    () => takingOf({ claims: begun ? forces?.claims : null, clock: forces?.clock, tracks, formations, era, skip: handedOver }),
+    [begun, forces?.claims, forces?.clock, tracks, formations, era, handedOver],
   );
   const runRegions = useMemo(() => new Set(taking.regions.keys()), [taking]);
   useEffect(() => {
@@ -295,6 +303,12 @@ const ForcesLayers = () => {
   // had, as it was, and the border round it moving in from the side that took it until nothing of it is left.
   // (The view, the colours and the ground are read as they are when it begins: a change of any does not cut it short.)
   // (Those fallen by the day the ground is drawn at.)
+  //
+  // "territory drawing is STILL NOT LIVE" (the owner, 2026-11-28). While a run was played, the pockets due changed at
+  // every evening the frames passed, and each change ended the closing in under way and began only the pockets new
+  // since: one that began closing in on its evening was cut off a frame or two later, the next evening, and stood in
+  // its new colour at once. Each batch of pockets now closes in from its own start to its end, beside those begun
+  // after it, in one round of frames; only leaving the map ends them.
   const filled = useMemo(() => pocketsDue(forces?.filled ?? null, { tracks, day: groundDay }), [forces?.filled, tracks, groundDay]);
   const viewReady = Boolean(view?.atlas);
   const bases = forces?.bases ?? null;
@@ -302,20 +316,11 @@ const ForcesLayers = () => {
   useEffect(() => {
     lookRef.current = { view, colors, claims, bases };
   }, [view, colors, claims, bases]);
+  // The batches closing in: [{ shapes, colourOf, asked, started }], and the frame to come.
+  const closingRef = useRef({ batches: [], frame: 0, draw: null });
   useEffect(() => {
-    const { view: seen, colors: paint, claims: held, bases: laidOver } = lookRef.current;
-    if (!begun || !viewReady || !map?.getSource || !Array.isArray(filled) || filled.length === 0) return undefined;
-    const pockets = fillingPockets(filled, { shown: SHOWN_FILLS });
-    if (pockets.length === 0) return undefined;
-    for (const pocket of pockets) SHOWN_FILLS.add(pocket.key);
-    // (With Reduce motion on, the game's switch or the system's, nothing closes in: the ground is drawn as it now is.)
-    if (motionReduced("ground")) return undefined;
-    // Who holds each place now, as the engine has it: the border comes in from the side that took the pocket.
-    const { atlas } = seen;
-    const now = createGround(atlas, { holder: (index) => seen.groupOf(atlas.regions[index].id) || seen.landOf(atlas.regions[index].id) }, { claims: held ?? {}, bases: laidOver });
-    const nets = netsFor(pockets, FILLING_NET_MOST);
-    const shapes = pockets.map((pocket, at) => closingOf(pocket, { holderAt: (lng, lat) => now.holderAt(lng, lat), netMost: nets[at] })).filter(Boolean);
-    if (shapes.length === 0) return undefined;
+    if (!map?.getSource) return undefined;
+    const state = closingRef.current;
     const source = () => {
       try {
         return map.getSource("forces-filling-source") ?? null;
@@ -333,18 +338,9 @@ const ForcesLayers = () => {
       return getForcesGround().every((region) => handed.has(region.id));
     };
     const covered = () => document.hidden || Boolean(document.querySelector(".oh-loading-screen, [data-oh-vault], .ohr-root, .oh-upd-anim")) || !drawnAsItIs();
-    const asked = performance.now();
-    let started = -1;
-    let frame = 0;
-    const draw = (at) => {
-      if (started < 0) {
-        if (covered()) {
-          frame = at - asked < FILLING_WAIT_MOST_MS ? requestAnimationFrame(draw) : 0;
-          return;
-        }
-        started = at;
-      }
-      const closed = closedAt(at - started, CLOSE_IN_MS);
+    state.draw = (at) => {
+      state.frame = 0;
+      const waiting = covered();
       // (Only what is on the screen, and a little round it, is worked out.)
       let seen = null;
       try {
@@ -355,16 +351,60 @@ const ForcesLayers = () => {
       } catch {
         seen = null;
       }
-      source()?.setData(fillingFeatures(shapes, closed, { colourOf: paint.land, seen }));
-      if (closed < 1) frame = requestAnimationFrame(draw);
-      else source()?.setData(EMPTY);
+      const features = [];
+      state.batches = state.batches.filter((batch) => {
+        if (batch.started < 0) {
+          // (Pockets read with the run whole, as it came in, whose playing has begun since: they close in as the
+          // playing passes the days they fell.)
+          if (batch.whole && playingOf(batch.whole)) {
+            for (const key of batch.keys) SHOWN_FILLS.delete(key);
+            return false;
+          }
+          if (waiting) return at - batch.asked < FILLING_WAIT_MOST_MS;
+          batch.started = at;
+        }
+        const closed = closedAt(at - batch.started, CLOSE_IN_MS);
+        if (closed >= 1) return false;
+        features.push(...fillingFeatures(batch.shapes, closed, { colourOf: batch.colourOf, seen }).features);
+        return true;
+      });
+      source()?.setData(features.length > 0 ? { type: "FeatureCollection", features } : EMPTY);
+      if (state.batches.length > 0) state.frame = requestAnimationFrame(state.draw);
     };
-    frame = requestAnimationFrame(draw);
     return () => {
-      cancelAnimationFrame(frame);
+      if (state.frame) cancelAnimationFrame(state.frame);
+      state.frame = 0;
+      state.batches = [];
+      state.draw = null;
       source()?.setData(EMPTY);
     };
-  }, [begun, viewReady, filled, map]);
+  }, [map]);
+  useEffect(() => {
+    const { view: seen, colors: paint, claims: held, bases: laidOver } = lookRef.current;
+    const state = closingRef.current;
+    if (!begun || !viewReady || !state.draw || !Array.isArray(filled) || filled.length === 0) return;
+    // (A run just come in, about to be played, is read whole for a moment before its playing begins: its pockets close
+    // in as its playing passes the days they fell, not all at once as it lands; and a turn undone and played again,
+    // which comes out the same, closes its pockets in again.)
+    if (groundDay === Infinity && isFresh(runKey)) {
+      SHOWN_FILLS.clear();
+      return;
+    }
+    const pockets = fillingPockets(filled, { shown: SHOWN_FILLS });
+    if (pockets.length === 0) return;
+    for (const pocket of pockets) SHOWN_FILLS.add(pocket.key);
+    // (With the troops' motion reduced, the game's switch or the system's, nothing closes in: the ground is drawn as it
+    // now is. A pocket the troops surround is land they take: runtime/motion.js.)
+    if (motionReduced("troops")) return;
+    // Who holds each place now, as the engine has it: the border comes in from the side that took the pocket.
+    const { atlas } = seen;
+    const now = createGround(atlas, { holder: (index) => seen.groupOf(atlas.regions[index].id) || seen.landOf(atlas.regions[index].id) }, { claims: held ?? {}, bases: laidOver });
+    const nets = netsFor(pockets, FILLING_NET_MOST);
+    const shapes = pockets.map((pocket, at) => closingOf(pocket, { holderAt: (lng, lat) => now.holderAt(lng, lat), netMost: nets[at] })).filter(Boolean);
+    if (shapes.length === 0) return;
+    state.batches.push({ shapes, colourOf: paint.land, asked: performance.now(), started: -1, keys: pockets.map((pocket) => pocket.key), whole: groundDay === Infinity ? runKey : "" });
+    if (!state.frame) state.frame = requestAnimationFrame(state.draw);
+  }, [begun, viewReady, filled, map, groundDay, runKey]);
 
   // The layers mount with a best-guess beforeId; the canonical stack settles them once they exist.
   const drawing = begun || ground.length > 0;

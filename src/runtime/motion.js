@@ -19,6 +19,13 @@
 // the old switch did, and a category switch that makes every category reduced, or stops them all being, writes them
 // to match: an older build opened on the same storage shows Reduce motion as this one last showed it.
 //
+// The land troops take as they advance is the troops' own motion, and follows "Troops marching": it grows behind the
+// counters while they march, and a pocket they surround closes in, and both go with the counters in one step when
+// they do. "territory drawing is STILL NOT LIVE" (the owner, 2026-11-28): it followed "Ground changing hands", which
+// the old build's Reduce motion left on, without a word, when he turned only "Troops marching" off, so the counters
+// marched and the land jumped behind them. "Ground changing hands" is the rest of the land's motion: a whole region
+// handed over sweeping into its new owner's colour.
+//
 // Stored in localStorage beside the other map settings ("1" reduced, "0" not, absent not set), the same on the
 // desktop app, the website and the Android app.
 
@@ -38,13 +45,13 @@ export const MOTION_CATEGORIES = Object.freeze([
         id: "troops",
         key: "motion_reduce_troops",
         label: "Troops marching",
-        hint: "Troops, convoys and battlefields played along their way when a time skip lands.",
+        hint: "Troops, convoys and battlefields played along their way when a time skip lands, and the land they take growing behind them as they go.",
     }),
     Object.freeze({
         id: "ground",
         key: "motion_reduce_ground",
         label: "Ground changing hands",
-        hint: "Land sweeping into its new owner's colour, and surrounded pockets closing in.",
+        hint: "Whole regions sweeping into their new owner's colour when they change hands.",
     }),
     Object.freeze({
         id: "effects",
