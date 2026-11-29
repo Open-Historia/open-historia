@@ -46,6 +46,8 @@ const PLAYER = "Aland";
 const VICTIM = "Borduria";
 
 // Aland (the player) sends two conquering formations into Borduria, with which it is at peace, as the war room does.
+// (The rest of Borduria, nobody's troops in it and walled only by the map's edge, is not a pocket: a country is not
+// shut in by the edge of the map the day its capital's ground is taken, taking.js since de29925e5.)
 const invaded = async ({ players = [PLAYER] } = {}) => {
   const kit = worldOf({ layout: ["ABB"], legend, wars: [] });
   const troops = [kit.stand(PLAYER, 0, 0, { north: 0.1 }), kit.stand(PLAYER, 0, 0, { north: -0.1 })];
@@ -75,9 +77,10 @@ test("the skip that covers an invasion is told it first, as the player's own doi
   // First, before how the land war is fought: what the player's troops did, by its own orders, to whom.
   assert.equal(lines[1], "What Aland's troops do in this period, by its own orders:");
   assert.ok(lines.indexOf(lines.find((line) => line.startsWith("The land war is fought by the game itself"))) > 2);
-  assert.match(block, /^- From 1941-06-22, Aland's troops went into Borduria, a country at peace with Aland, in Borduria 0-1, and took Borduria 0-2 and Borduria 0-1 whole\. No war has been declared\.$/m);
+  assert.match(block, /^- From 1941-06-22, Aland's troops went into Borduria, a country at peace with Aland, in Borduria 0-1, and took Borduria 0-1 whole\. No war has been declared\.$/m);
   assert.match(block, /^- Aland's troops took Brod \(the capital\) on 1941-06-2\d from Borduria\.$/m);
-  assert.match(block, /^- On 1941-06-2\d, Aland's troops closed a ring round Borduria's ground at Borduria 0-1, and it fell to them\.$/m);
+  // (No ring is closed here: nothing of Borduria's is shut in.)
+  assert.doesNotMatch(block, /closed a ring round/);
   // The world answers it now: the victim's government (war through the ledger's own door, the taker on the side that
   // began it), those with a stake, notes to the player and Rostra's posts; never the player's own side.
   assert.match(block, /These are Aland's own acts, by its own orders, and the world hears of them as they happen\. Answer them in this period/);
@@ -111,11 +114,11 @@ test("an invasion nobody plays made is answered in the same period too, by the c
 test("the player's focus counts what its troops do among the player's business, named in a few words", async () => {
   const { result } = await invaded();
   const news = playerForcesNews(result, { players: [PLAYER], wars: [] });
-  assert.deepEqual(news.map((item) => item.kind), ["incursion", "towns", "pocket"]);
+  assert.deepEqual(news.map((item) => item.kind), ["incursion", "towns"]);
   const material = collectPlayerMaterial({ playerNames: [PLAYER], forces: news, originDate: "1941-06-22", targetDate: "1941-07-22" });
-  assert.deepEqual(material.map((item) => item.label), ["into Borduria, a country at peace with it", "Brod taken from Borduria", "a ring closed at Borduria 0-1"]);
+  assert.deepEqual(material.map((item) => item.label), ["into Borduria, a country at peace with it", "Brod taken from Borduria"]);
   const directive = buildPlayerFocusDirective({ focus: "balanced", material, playerName: PLAYER });
-  assert.match(directive, /What its own troops do this period, which the world answers \(told under \[Forces\]\): into Borduria, a country at peace with it; Brod taken from Borduria; a ring closed at Borduria 0-1/);
+  assert.match(directive, /What its own troops do this period, which the world answers \(told under \[Forces\]\): into Borduria, a country at peace with it; Brod taken from Borduria/);
   assert.doesNotMatch(directive, /has nothing in particular going on/);
   // At war with it already, an advance is no incursion.
   const atWar = playerForcesNews(result, { players: [PLAYER], wars: [{ id: "w", status: "active", sideA: [PLAYER], sideB: [VICTIM] }] });
@@ -128,13 +131,26 @@ test("the player's focus counts what its troops do among the player's business, 
   assert.match(read("forcesApply.js"), /value\.news = playerForcesNews\(value\.result, \{ players: fought\.setting\.players, wars: world\?\.wars \}\);/);
 });
 
+test("a ring the player's troops close is news of its own, once for each place however many days it closed", () => {
+  const log = [
+    { k: "pocket", to: PLAYER, from: VICTIM, name: "Borduria 0-1", date: "1941-06-25" },
+    { k: "pocket", to: PLAYER, from: VICTIM, name: "Borduria 0-1", date: "1941-06-27" },
+    { k: "pocket", to: VICTIM, from: PLAYER, name: "Aland 0-0", date: "1941-06-26" },
+  ];
+  const news = playerForcesNews({ log, flips: [], battles: [], incursions: [] }, { players: [PLAYER], wars: [] });
+  const rings = news.filter((item) => item.kind === "pocket");
+  assert.equal(rings.length, 1, "only the player's own ring, one line for its place");
+  assert.equal(rings[0].line, "On 1941-06-25 and 1941-06-27, Aland's troops closed rings round Borduria's ground at Borduria 0-1, and it fell to them.");
+  assert.equal(rings[0].brief, "a ring closed at Borduria 0-1");
+});
+
 test("an invasion the story did not tell is reported by the engine as news, and every reader of the events has it", async () => {
   const { result } = await invaded();
   const { events, reports } = forcesOnEvents([], result.flips, { players: [PLAYER], captures: result.captures, incursions: result.incursions, wars: [] });
   const report = reports.find((entry) => entry.id.startsWith("front-incursion-"));
   assert.ok(report, "the engine reports the incursion");
   assert.equal(report.title, "Aland's troops cross into Borduria");
-  assert.equal(report.description, "Aland's troops went into Borduria, a country at peace with Aland, on 1941-06-22 and pushed into Borduria 0-1, taking Borduria 0-2 and Borduria 0-1 whole. No war has been declared.");
+  assert.equal(report.description, "Aland's troops went into Borduria, a country at peace with Aland, on 1941-06-22 and pushed into Borduria 0-1, taking Borduria 0-1 whole. No war has been declared.");
   assert.deepEqual([report.importance, report.notable, report.playerRelated, report.source, report.date], ["major", true, true, FORCES_MARK, "1941-06-22"]);
   assert.ok(events.includes(report));
   // Who it involves, by what it records (what idle diplomacy and the skip's focus rank countries by).
@@ -152,7 +168,7 @@ test("the next skip is asked of it again, as the player's doing, with everyone w
   const world = withIncursions({ wars: [] }, incursionsFromForces(result.incursions, { round: 5 }));
   const block = buildIncursionsBlock({ world, game: { round: 5 }, players: [PLAYER] });
   assert.match(block, /^\[Ground Taken in Peace\]$/m);
-  assert.match(block, /^- From 1941-06-22, Aland's troops, by its own orders, went against Borduria in Borduria 0-1 and took Borduria 0-2 and Borduria 0-1 whole\.$/m);
+  assert.match(block, /^- From 1941-06-22, Aland's troops, by its own orders, went against Borduria in Borduria 0-1 and took Borduria 0-1 whole\.$/m);
   assert.match(block, /decide as its government whether it goes to war over it/);
   assert.match(block, /Those with a stake answer too, each in an event of its own/);
   assert.match(block, /impacts\.createdChats, the writer speaking first/);
