@@ -421,8 +421,9 @@ const copyDataOf = (run, theatre) => {
     claims: kept.claims,
     callups: run.callups.filter((callup) => theatre.has(nameKey(callup.owner))).map((callup) => ({ owner: callup.owner, since: callup.since, want: callup.want, raised: callup.raised })),
   };
-  // (What each was in the middle of this morning.)
-  const midst = live.map((troop) => [troop.id, troop.fought, troop.pinned]);
+  // (What each was in the middle of this morning: in a fight, pinned, and on the way it had found to where it is going,
+  // so that the copy goes on along it as the war does, and does not find every formation's way again.)
+  const midst = live.map((troop) => [troop.id, troop.fought, troop.pinned, troop.route && troop.routeGoal ? { route: troop.route, goal: troop.routeGoal, leg: troop.leg } : null]);
   const script = (Array.isArray(run.input.script) ? run.input.script : []).filter((entry) => Number(entry?.day) > base).map((entry) => ({ ...entry, day: Number(entry.day) - base }));
   const settled = [...run.driven].filter(([, said]) => said.settled).map(([region, said]) => ({ regionId: atlas.regions[region].id, land: said.to }));
   const lines = writeLines(run.input.fortifications, run.lines);
@@ -632,12 +633,17 @@ export const copyFromPacket = (atlas, packet, { staff = null, seed = "" } = {}) 
   });
   copy.copied = true;
   // What each was in the middle of this morning: the plan is given to the copy as it will be given to the war.
-  const before = new Map(packet.midst.map(([id, fought, pinned]) => [id, { fought, pinned }]));
+  const before = new Map(packet.midst.map(([id, fought, pinned, way]) => [id, { fought, pinned, way }]));
   for (const troop of copy.troops) {
     const real = before.get(troop.id);
     if (!real) continue;
     troop.fought = real.fought;
     troop.pinned = real.pinned;
+    if (real.way) {
+      troop.route = real.way.route;
+      troop.routeGoal = real.way.goal;
+      troop.leg = real.way.leg;
+    }
   }
   return copy;
 };
