@@ -54,7 +54,7 @@
 //
 // Pure, the same on every machine, and runs in bare node.
 
-import { STAFF_ALL_OUT_ODDS, STAFF_ATTACK_ODDS, STOCK_DAYS } from "./constants.js";
+import { LAND_KINDS, STAFF_ALL_OUT_ODDS, STAFF_ATTACK_ODDS, STOCK_DAYS, TRIAL_FIDELITY } from "./constants.js";
 import { kmBetween } from "./globe.js";
 import { nameKey } from "./parties.js";
 import { PLANNER_POLICY } from "./plannerPolicy.js";
@@ -443,37 +443,196 @@ const printOf = (run, data) => {
   }
   return `${one.toString(36)}${two.toString(36)}${text.length.toString(36)}`;
 };
-export const copyOf = (run, theatre, { staff = null, seed = "", data = copyDataOf(run, theatre) } = {}) => {
-  const { atlas, holders, input } = run;
-  const { base, forces, live } = data;
-  const copy = createForcesRun({
-    ...input,
-    forces,
+// What a copy of a war is told of the world, as data alone (trialPacketOf): a copy made from it is the same copy
+// wherever it is made, in this run's own core or on another (trialPool.js), so a plan comes to the same end
+// wherever it is tried. A run's input is partly ways of asking (who lets whom onto its ground, a country's
+// capital, the men it can still call on...): those are asked here, once a run for each name, and the answers go
+// with the copy.
+//   the names     the holders of every region in the records, everybody its war touches, everybody at war
+//   per country   of those its war touches: what its troops are worth, the men it can call on, its army's size, its
+//                 call-up's pace, its mix of kinds, whether the sea is open to it, each kind's figures
+//   per name      its kin (a group's country), whether it is a group, its capital
+//   leave         who of those its war touches, or at war, has leave to be on whose ground
+//   the days      the dates of the copy's days, and how long before its first day each date it is told of was
+const NO_ANSWER = Object.freeze({});
+const tablesOf = (run) => {
+  if (!run.trialTables) run.trialTables = { owners: new Map(), names: new Map(), leave: new Map(), figures: new Map() };
+  return run.trialTables;
+};
+// What a run's copies are made on, the same every time it is asked: the towns, the hard ground, the era (sent to
+// another core once a run).
+let settingsMade = 0;
+const settingOf = (run) => {
+  if (!run.trialSetting) {
+    settingsMade += 1;
+    run.trialSetting = { id: `${settingsMade}|${run.seed}`, cities: Array.isArray(run.input.cities) ? run.input.cities : [], terrainAreas: run.input.terrainAreas ?? [], era: run.era };
+  }
+  return run.trialSetting;
+};
+const has = (input, name) => typeof input[name] === "function";
+export const trialPacketOf = (run, theatre, data = copyDataOf(run, theatre), { days = 2 * LOOK_DAYS } = {}) => {
+  const { atlas, input, relations } = run;
+  const tables = tablesOf(run);
+  const owners = new Set();
+  for (const formation of data.forces.formations) owners.add(formation.owner);
+  for (const order of data.forces.orders) owners.add(order.owner);
+  for (const callup of data.forces.callups) owners.add(callup.owner);
+  for (const name of theatre.values()) owners.add(name);
+  const names = new Set(owners);
+  for (const text of data.held) for (const name of text.split("\u001f")) if (name) names.add(name);
+  for (const war of Array.isArray(run.wars) ? run.wars : []) {
+    for (const name of [...(Array.isArray(war?.sideA) ? war.sideA : []), ...(Array.isArray(war?.sideB) ? war.sideB : [])]) if (typeof name === "string" && name) names.add(name);
+  }
+  // Per country.
+  const countries = {};
+  for (const owner of [...owners].sort()) {
+    let entry = tables.owners.get(owner);
+    if (!entry) {
+      entry = {
+        quality: has(input, "qualityOf") ? input.qualityOf(owner) : undefined,
+        menLeft: has(input, "menLeft") ? input.menLeft(owner) : undefined,
+        armySize: has(input, "armySizeOf") ? input.armySizeOf(owner) : undefined,
+        muster: has(input, "musterOf") ? { table: input.musterOf(owner)?.table ?? null } : undefined,
+        mix: has(input, "mixOf") ? input.mixOf(owner) ?? null : undefined,
+        seaOpen: has(input, "seaOpen") ? input.seaOpen(owner) : undefined,
+      };
+      tables.owners.set(owner, entry);
+    }
+    countries[owner] = entry;
+  }
+  // Per name.
+  const named = {};
+  for (const name of [...names].sort()) {
+    let entry = tables.names.get(name);
+    if (!entry) {
+      entry = {
+        kin: has(input, "kinOf") ? input.kinOf(name) ?? "" : "",
+        group: run.holders.isGroup(name) === true,
+        capital: has(input, "capitalOf") ? input.capitalOf(name) ?? "" : "",
+      };
+      tables.names.set(name, entry);
+    }
+    named[name] = entry;
+  }
+  // Who has leave to be on whose ground: of those its war touches and those at war, on everybody's.
+  const leave = [];
+  if (has(input, "access")) {
+    const asking = [...names].filter((name) => owners.has(name) || relations.fights(name)).sort();
+    const hosts = [...names].sort();
+    for (const one of asking) {
+      for (const host of hosts) {
+        const key = `${one}\u0000${host}`;
+        let known = tables.leave.get(key);
+        if (known === undefined) {
+          known = input.access(one, host) === true;
+          tables.leave.set(key, known);
+        }
+        if (known) leave.push(key);
+      }
+    }
+  }
+  // Each formation's figures, and those of each kind a country may call up.
+  let figures = null;
+  if (has(input, "figuresOf")) {
+    figures = {};
+    const figureOf = (formation, key) => {
+      let known = tables.figures.get(key);
+      if (!known) {
+        const made = input.figuresOf(formation);
+        known = made ? { attack: made.attack, toughness: made.toughness, speed: made.speed } : NO_ANSWER;
+        tables.figures.set(key, known);
+      }
+      return known;
+    };
+    for (const formation of data.forces.formations) figures[`id|${formation.id}`] = figureOf(formation, `${formation.owner}|${formation.kind}|${formation.unitType ?? ""}|${formation.id}`);
+    for (const owner of owners) for (const kind of LAND_KINDS) figures[`kind|${owner}|${kind}`] = figureOf({ owner, kind }, `${owner}|${kind}||`);
+  }
+  // The days.
+  const dates = Array.from({ length: Math.max(days, LOOK_DAYS) + 2 }, (_, day) => run.dateOf(data.base + day));
+  const since = {};
+  const sinceOf = (date) => {
+    if (typeof date !== "string" || Object.hasOwn(since, date)) return;
+    since[date] = (has(input, "daysSince") ? Number(input.daysSince(date)) || 0 : 0) + data.base;
+  };
+  for (const callup of data.forces.callups) sinceOf(callup.since);
+  for (const line of Array.isArray(data.lines) ? data.lines : []) sinceOf(line?.building?.since);
+  return {
+    setting: settingOf(run),
+    base: data.base,
+    forces: data.forces,
     wars: run.wars,
     marks: run.ground.marks(),
-    placed: new Map(live.map((troop) => [troop.id, troop.region])),
-    seed,
-    dateOf: (day) => run.dateOf(base + day),
-    daysSince: (date) => (typeof input.daysSince === "function" ? Number(input.daysSince(date)) || 0 : 0) + base,
-    controllerOf: (id) => holders.land(atlas.indexOf.get(id)),
-    sovereignOf: (id) => holders.sovereign(atlas.indexOf.get(id)),
-    groupOf: (id) => holders.group(atlas.indexOf.get(id)),
-    isGroup: holders.isGroup,
-    fortifications: data.lines,
-    // (What the story has still to make happen goes on happening in the copy, and what it has settled stands there.)
+    placed: data.live.map((troop) => [troop.id, troop.region]),
+    midst: data.midst,
     script: data.script,
     settled: data.settled,
+    lines: data.lines,
+    held: data.held,
+    countries,
+    named,
+    leave,
+    figures,
+    dates,
+    since,
+    has: { qualityOf: has(input, "qualityOf"), menLeft: has(input, "menLeft"), armySizeOf: has(input, "armySizeOf"), musterOf: has(input, "musterOf"), mixOf: has(input, "mixOf"), seaOpen: has(input, "seaOpen"), daysSince: has(input, "daysSince"), access: has(input, "access") },
+  };
+};
+// A copy of a war made from what it is told (trialPacketOf), on a map (atlas.js buildAtlas: the same map the war is
+// fought on, built from the same regions).
+//   staff   who commands in the copy; seed, its own fortune
+export const copyFromPacket = (atlas, packet, { staff = null, seed = "" } = {}) => {
+  const { setting, countries, named, has: given } = packet;
+  const held = packet.held.map((text) => text.split("\u001f"));
+  const leave = new Set(packet.leave);
+  const country = (owner) => (Object.hasOwn(countries, owner) ? countries[owner] : null);
+  const name = (value) => (typeof value === "string" && Object.hasOwn(named, value) ? named[value] : null);
+  const region = (id) => held[atlas.indexOf.get(id)] ?? ["", "", ""];
+  const copy = createForcesRun({
+    atlas,
+    forces: packet.forces,
+    wars: packet.wars,
+    marks: packet.marks,
+    placed: new Map(packet.placed),
+    seed,
+    era: setting.era,
+    cities: setting.cities,
+    terrainAreas: setting.terrainAreas,
+    dateOf: (day) => packet.dates[day] ?? "",
+    daysSince: given.daysSince ? (date) => (Object.hasOwn(packet.since, date) ? packet.since[date] : packet.base) : (date) => packet.base,
+    controllerOf: (id) => region(id)[0],
+    sovereignOf: (id) => region(id)[1],
+    groupOf: (id) => region(id)[2],
+    isGroup: (value) => name(value)?.group === true,
+    kinOf: (value) => name(value)?.kin ?? "",
+    capitalOf: (value) => name(value)?.capital ?? "",
+    access: given.access ? (one, host) => leave.has(`${one}\u0000${host}`) : null,
+    qualityOf: given.qualityOf ? (owner) => country(owner)?.quality : null,
+    menLeft: given.menLeft ? (owner) => country(owner)?.menLeft ?? Infinity : null,
+    armySizeOf: given.armySizeOf ? (owner) => country(owner)?.armySize ?? 0 : null,
+    musterOf: given.musterOf ? (owner) => country(owner)?.muster ?? null : null,
+    mixOf: given.mixOf ? (owner) => country(owner)?.mix ?? null : null,
+    seaOpen: given.seaOpen ? (owner) => country(owner)?.seaOpen ?? true : null,
+    figuresOf: packet.figures ? (formation) => {
+      const known = packet.figures[`id|${formation.id}`] ?? packet.figures[`kind|${formation.owner}|${formation.kind}`];
+      return known && known !== NO_ANSWER && Object.keys(known).length > 0 ? known : null;
+    } : null,
+    fortifications: packet.lines,
+    // (What the story has still to make happen goes on happening in the copy, and what it has settled stands there.)
+    script: packet.script,
+    settled: packet.settled,
     players: [],
     onDay: null,
-    // (A copy tries a plan: what fell in it is never drawn.)
+    // (A copy tries a plan: what fell in it is never drawn...)
     drawFills: false,
-    // (...and nothing of where its formations went is kept.)
+    // (...and nothing of where its formations went is kept. Only how the war then stands is weighed: its ground is
+    // worked out coarsely, constants.js TRIAL_FIDELITY.)
     recordTracks: false,
+    fidelity: TRIAL_FIDELITY,
     staff,
   });
   copy.copied = true;
   // What each was in the middle of this morning: the plan is given to the copy as it will be given to the war.
-  const before = new Map(live.map((troop) => [troop.id, troop]));
+  const before = new Map(packet.midst.map(([id, fought, pinned]) => [id, { fought, pinned }]));
   for (const troop of copy.troops) {
     const real = before.get(troop.id);
     if (!real) continue;
@@ -481,6 +640,20 @@ export const copyOf = (run, theatre, { staff = null, seed = "", data = copyDataO
     troop.pinned = real.pinned;
   }
   return copy;
+};
+// A copy of a run as it stands this morning, with only the formations of those its war touches, to be run on
+// by itself: nothing done to it reaches the run it was made from.
+export const copyOf = (run, theatre, { staff = null, seed = "", data = copyDataOf(run, theatre) } = {}) => copyFromPacket(run.atlas, trialPacketOf(run, theatre, data), { staff, seed });
+
+// One plan tried on a copy of a war (a job: { owner, posture, plan, reply, seed, days }): the copy made from what it
+// is told, the plan given to it, its days fought, and how the war then stands for the owner (standingOf).
+export const trialOf = (atlas, packet, job) => {
+  const plan = PLANS.find((entry) => entry.name === job.plan);
+  const staff = createStaff({ players: [job.owner], ...(job.reply && HABITS[job.reply] ? { command: HABITS[job.reply] } : {}) });
+  const copy = copyFromPacket(atlas, packet, { staff, seed: job.seed });
+  plan?.give(copy, job.owner, readWar(copy, job.owner), job.posture);
+  for (let day = 0; day < job.days; day += 1) copy.step();
+  return standingOf(copy, job.owner);
 };
 
 // ---- reading the situation ---------------------------------------------------------------
@@ -761,6 +934,8 @@ export const shortlistOf = (policy, features, allowed = () => true, size = 3, de
 // changes something the two are the same war. The second asks only what the first did not. The newest kept.
 const TRYOUTS_KEPT = 4000;
 const tryouts = new Map();
+// (What has been tried is forgotten: for a test that tries the same war again, here and on other cores.)
+export const forgetTryouts = () => tryouts.clear();
 
 // What each plan would be worth here, found out the long way: tried on a copy of the war for `days` days and
 // weighed against how the war stands now. [{ name, value, values }]. A game never asks this: it costs a war a plan.
@@ -774,16 +949,27 @@ const tryouts = new Map();
 //             at one look in five when the fortune was drawn again (rank agreement 0.28); with the same fortune for
 //             all, at 22 of 24 (0.89): the search's judgement had been mostly luck, and nothing could learn it
 //             (2026-11-18, six theatres, four looks each)
-export const rehearsePlans = (run, owner, posture = "attack", { weights = PLANNER_WEIGHTS, days = LOOK_DAYS, plans = PLANS, replies = null, robust = 0.5, common = true } = {}) => {
+export const rehearsePlans = (run, owner, posture = "attack", options = {}) => {
+  const look = prepareLook(run, owner, posture, options);
+  return look.weigh(look.jobs.map((job) => trialOf(run.atlas, look.packet, job)));
+};
+// A look prepared (rehearsePlans): the plans to be tried, each against each of the enemy's replies, as jobs (each
+// { owner, posture, plan, reply, seed, days }, all on the one copy `packet` tells of: trialOf), less those the very
+// same copy has had tried already (tryouts); and how they are weighed once tried: weigh(afters), each job's
+// standing after it in the order of the jobs. Wherever a job is tried, here or on another core, it comes to the
+// same end.
+export const prepareLook = (run, owner, posture = "attack", { weights = PLANNER_WEIGHTS, days = LOOK_DAYS, plans = PLANS, replies = null, robust = 0.5, common = true } = {}) => {
   const theatre = theatreOf(run, owner);
   const before = standingOf(run, owner);
   const answers = Array.isArray(replies) && replies.length > 0 ? replies.filter((name) => HABITS[name]) : [];
   const data = copyDataOf(run, theatre);
   const print = printOf(run, data);
-  const tried = [];
+  const rows = [];
+  const jobs = [];
+  const keys = [];
   for (const plan of plans) {
     if (posture === "defend" && plan.attacks) continue;
-    const values = (answers.length > 0 ? answers : [""]).map((reply) => {
+    const cells = (answers.length > 0 ? answers : [""]).map((reply) => {
       const seed = `${run.seed}|look|${run.day}|${nameKey(owner)}${common ? "" : `|${plan.name}`}${reply ? `|${reply}` : ""}`;
       // (Where the very same copy has had this plan tried on it already, it came to the same.)
       const key = `${print}|${seed}|${posture}|${plan.name}|${days}|${weights.join(",")}`;
@@ -791,27 +977,33 @@ export const rehearsePlans = (run, owner, posture = "attack", { weights = PLANNE
       if (known) {
         tryouts.delete(key);
         tryouts.set(key, known);
-        return valueOf(weights, before, known);
+        return { known };
       }
-      const staff = createStaff({ players: [owner], ...(reply ? { command: HABITS[reply] } : {}) });
-      const copy = copyOf(run, theatre, { staff, seed, data });
-      plan.give(copy, owner, readWar(copy, owner), posture);
-      for (let day = 0; day < days; day += 1) copy.step();
-      const after = standingOf(copy, owner);
-      tryouts.set(key, after);
-      while (tryouts.size > TRYOUTS_KEPT) tryouts.delete(tryouts.keys().next().value);
-      return valueOf(weights, before, after);
+      jobs.push({ owner, posture, plan: plan.name, reply, seed, days });
+      keys.push(key);
+      return { job: jobs.length - 1 };
     });
-    let worst = Infinity;
-    let sum = 0;
-    for (const value of values) {
-      if (value < worst) worst = value;
-      sum += value;
-    }
-    const value = values.length === 1 ? values[0] : robust * worst + (1 - robust) * (sum / values.length);
-    tried.push({ name: plan.name, value, values });
+    rows.push({ plan, cells });
   }
-  return tried;
+  const packet = jobs.length > 0 ? trialPacketOf(run, theatre, data, { days }) : null;
+  const weigh = (afters) => {
+    keys.forEach((key, at) => {
+      tryouts.set(key, afters[at]);
+      while (tryouts.size > TRYOUTS_KEPT) tryouts.delete(tryouts.keys().next().value);
+    });
+    return rows.map(({ plan, cells }) => {
+      const values = cells.map((cell) => valueOf(weights, before, cell.known ?? afters[cell.job]));
+      let worst = Infinity;
+      let sum = 0;
+      for (const value of values) {
+        if (value < worst) worst = value;
+        sum += value;
+      }
+      const value = values.length === 1 ? values[0] : robust * worst + (1 - robust) * (sum / values.length);
+      return { name: plan.name, value, values };
+    });
+  };
+  return { packet, jobs, weigh };
 };
 
 // ---- the commander ---------------------------------------------------------------------
@@ -827,17 +1019,19 @@ export const rehearsePlans = (run, owner, posture = "attack", { weights = PLANNE
 //   search    { shortlist, days, replies?, robust? }: the plans its judgement puts first, so many, each tried on a copy of the war for
 //             so many days (rehearsePlans), and the best of them given. The owner, 2026-11-18, of a commander
 //             that could not learn from its reading what the search sees: "Both": the reading made detailed, and a
-//             small search in a game. Only where what it has learnt is a network; null for none
-export const createCommander = ({ policy = PLANNER_POLICY, teacher = null, follow = "policy", plans = PLANS, tell = null, search = null } = {}) => {
+////             small search in a game. Only where what it has learnt is a network; null for none
+//   pool      where the search's copies may be tried on other cores together (trialPool.js), for a run stepped by
+//             stepAsync. With or without one, every country that looks on a day reads its war as the morning left
+//             it, before any of them gives its orders; their copies are tried, and each then gives its plan in turn
+//             by its name (staff.js createStaff). The same war on one core or on sixteen: a copy comes to the same
+//             end wherever it is tried, and the plans are weighed and given in the same order
+export const createCommander = ({ policy = PLANNER_POLICY, teacher = null, follow = "policy", plans = PLANS, tell = null, search = null, pool = null } = {}) => {
   // (What each country's war stood at its last look: how it has moved since is part of its reading.)
   const lastLook = new Map();
-  return (run, owner, posture = "attack") => {
-    // (In a copy nobody thinks twice: a plan is tried against the plain way of fighting.)
-    if (run.copied) {
-      plainStaff(run, owner, posture);
-      return;
-    }
-    if (!run.troops.some((troop) => !troop.gone && troop.key === nameKey(owner) && troop.region >= 0)) return;
+  const searching = Boolean(search) && policy?.kind === "net" && Number(search.shortlist) > 1;
+  // The morning's reading, the call-up, and the search's copies to be tried (null where it has nobody on land).
+  const read = (run, owner, posture) => {
+    if (!run.troops.some((troop) => !troop.gone && troop.key === nameKey(owner) && troop.region >= 0)) return null;
     if (run.reserveOf(owner) > 0) run.callUp(owner, run.reserveOf(owner));
     const byName = new Map(plans.map((plan) => [plan.name, plan]));
     const allowed = (name) => byName.has(name) && !(posture === "defend" && byName.get(name).attacks);
@@ -846,13 +1040,20 @@ export const createCommander = ({ policy = PLANNER_POLICY, teacher = null, follo
     const features = situationOf(run, owner, war, standing);
     const detail = detailOf(run, owner, war, standing, lastLook.get(nameKey(owner)) ?? null);
     lastLook.set(nameKey(owner), standing);
-    let decided = choosePlan(policy, features, allowed, detail);
-    // A game's small search: its judgement's first few, tried and weighed.
-    if (search && policy?.kind === "net" && Number(search.shortlist) > 1) {
-      const shortlist = shortlistOf(policy, features, allowed, Number(search.shortlist), detail);
-      const tried = rehearsePlans(run, owner, posture, { days: Number(search.days) || LOOK_DAYS, plans: shortlist.map((name) => byName.get(name)), replies: search.replies ?? null, robust: Number(search.robust ?? 0.5) });
+    const decided = choosePlan(policy, features, allowed, detail);
+    // A game's small search: its judgement's first few, to be tried and weighed.
+    const look = searching
+      ? prepareLook(run, owner, posture, { days: Number(search.days) || LOOK_DAYS, plans: shortlistOf(policy, features, allowed, Number(search.shortlist), detail).map((name) => byName.get(name)), replies: search.replies ?? null, robust: Number(search.robust ?? 0.5) })
+      : null;
+    return { byName, war, features, detail, decided, look };
+  };
+  // What it gives, once the search's copies are tried (`afters`: the standing after each job of its look).
+  const give = (run, owner, posture, reading, afters) => {
+    const { byName, war, features, detail, look } = reading;
+    let { decided } = reading;
+    if (look) {
       let most = -Infinity;
-      for (const entry of tried) {
+      for (const entry of look.weigh(afters)) {
         if (entry.value > most + 1e-9) {
           most = entry.value;
           decided = entry.name;
@@ -874,4 +1075,30 @@ export const createCommander = ({ policy = PLANNER_POLICY, teacher = null, follo
     byName.get(chosen)?.give(run, owner, war, posture);
     if (typeof tell === "function") tell({ owner, day: run.day, features, detail, chosen, decided, values });
   };
+  const command = (run, owner, posture = "attack") => {
+    // (In a copy nobody thinks twice: a plan is tried against the plain way of fighting.)
+    if (run.copied) {
+      plainStaff(run, owner, posture);
+      return;
+    }
+    const reading = read(run, owner, posture);
+    if (!reading) return;
+    give(run, owner, posture, reading, reading.look ? reading.look.jobs.map((job) => trialOf(run.atlas, reading.look.packet, job)) : []);
+  };
+  // A commander that searches looks in two halves (staff.js createStaff): what it reads and would try, and, once its
+  // copies are tried, what it gives: { packet, jobs, finish(afters) }, or null where it has nothing to give (or has
+  // given already, in a copy).
+  if (searching) {
+    command.prepare = (run, owner, posture = "attack") => {
+      if (run.copied) {
+        plainStaff(run, owner, posture);
+        return null;
+      }
+      const reading = read(run, owner, posture);
+      if (!reading) return null;
+      return { packet: reading.look.packet, jobs: reading.look.jobs, tryHere: (job) => trialOf(run.atlas, reading.look.packet, job), finish: (afters) => give(run, owner, posture, reading, afters) };
+    };
+    command.pool = pool;
+  }
+  return command;
 };

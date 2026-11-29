@@ -118,19 +118,41 @@ export const fightDay = (run) => {
   // Every pair in contact of which one means to fight. `a` comes before `b` in the list.
   const pairs = [];
   const add = (a, b, aWants, bWants, thin = null) => {
-    if (!aWants && !bWants) return;
-    pairs.push({ a, b, aWants, bWants, thin });
+    if (!aWants && !bWants) return null;
+    const pair = { a, b, aWants, bWants, thin };
+    pairs.push(pair);
+    return pair;
   };
+  // (A formation idle today, run.js markIdle, looks for nobody: none of the enemy stood within reach of it this
+  // morning, and one that has come within contact of it since is found by his own looking, and the pair put where the
+  // idle one's looking would have put it, had it looked. Two idle formations are never in contact.)
+  let behind = false;
   for (const troop of run.troops) {
-    if (troop.gone || troop.region < 0) continue;
-    for (const region of atlas.regionsNear(troop.lng, troop.lat, reach)) {
-      for (const other of run.byRegion.get(region) ?? []) {
-        if (other.gone || other.at <= troop.at || !relations.hostile(troop.owner, other.owner)) continue;
+    if (troop.gone || troop.region < 0 || troop.idle) continue;
+    const regions = atlas.regionsNear(troop.lng, troop.lat, reach);
+    for (let near = 0; near < regions.length; near += 1) {
+      const here = run.byRegion.get(regions[near]) ?? [];
+      for (let slot = 0; slot < here.length; slot += 1) {
+        const other = here[slot];
+        if (other.gone || other === troop || (other.at <= troop.at && !other.idle) || !relations.hostile(troop.owner, other.owner)) continue;
         if (kmBetween(troop.lng, troop.lat, other.lng, other.lat, atlas.measure) > reach) continue;
-        add(troop, other, presses(troop), presses(other));
+        if (other.at > troop.at) {
+          const pair = add(troop, other, presses(troop), presses(other));
+          if (pair) pair.order = [troop.at, near, slot];
+          continue;
+        }
+        // (An idle one before him in the list: found where its own looking would have found him, if it would have.)
+        const rank = atlas.regionsNear(other.lng, other.lat, reach).indexOf(troop.region);
+        if (rank < 0) continue;
+        const pair = add(other, troop, presses(other), presses(troop));
+        if (pair) {
+          pair.order = [other.at, rank, (run.byRegion.get(troop.region) ?? []).indexOf(troop)];
+          behind = true;
+        }
       }
     }
   }
+  if (behind) pairs.sort((one, other) => one.order[0] - other.order[0] || one.order[1] - other.order[1] || one.order[2] - other.order[2]);
   const known = new Set(pairs.map((pair) => pair.a.at * 65536 + pair.b.at));
   // One stopped at the enemy's line fights the nearer of the two that hold that stretch of it, who is the
   // thinner there the longer the stretch.

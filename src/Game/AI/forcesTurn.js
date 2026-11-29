@@ -161,7 +161,9 @@ export const forcesMoments = ({ events = [], warsBefore = [], warsAfter = null, 
 //             (runtime/forces/ground.js traceFill) for the map
 //   recordTracks  whether the way each formation goes is kept with its forces, for the map's arrows
 //             (runtime/forces/tracks.js): for a turn's run, whose forces the world keeps
-export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, fromDate = "", requestedDays = 0, toDate = "", seed = "", era = 2, players = [], events = [], warsAfter = null, postures = [], access = null, seaOpen = null, military = true, terrainAreas = [], script = [], command = null, drawFills = false, recordTracks = false } = {}) => {
+//   pool      the cores the commanders' copies of the war are tried on, together (runtime/forces/trialPool.js): the
+//             run is then stepped by stepAsync (runTurnForces), and comes to the same days as without
+export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, fromDate = "", requestedDays = 0, toDate = "", seed = "", era = 2, players = [], events = [], warsAfter = null, postures = [], access = null, seaOpen = null, military = true, terrainAreas = [], script = [], command = null, drawFills = false, recordTracks = false, pool = null } = {}) => {
   const span = forcesSpan({ fromDate, toDate, requestedDays, events });
   const moments = forcesMoments({ events, warsBefore: world.wars, warsAfter, postures, fromDate, days: span.days, dayOf: span.dayOf });
   const byDay = new Map();
@@ -208,7 +210,7 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
     script: [...list(script), ...moments.filter((moment) => moment.script).map((moment) => ({ day: moment.day, ...moment.script }))],
     // Every country nobody plays is led by the commander (runtime/forces/planner.js): it reads its war and
     // decides, by what it has learnt, which way of fighting it calls for.
-    staff: createStaff({ players, postureOf: (owner) => leaning.get(fold(owner)) ?? "attack", command: typeof command === "function" ? command : createCommander({ search: COMMANDER_SEARCH }) }),
+    staff: createStaff({ players, postureOf: (owner) => leaning.get(fold(owner)) ?? "attack", command: typeof command === "function" ? command : createCommander({ search: COMMANDER_SEARCH, pool }) }),
     onDay: (run, day) => {
       for (const moment of byDay.get(day) ?? []) {
         if (moment.wars) run.setWars(moment.wars);
@@ -230,7 +232,9 @@ export const runTurnForces = async ({ pause = null, pauseEvery = 10, ...given } 
   const input = forcesInput(given);
   const run = createForcesRun(input);
   for (let day = 0; day < input.days; day += 1) {
-    run.step();
+    // (With a pool of cores, the commanders' copies of the war are tried on them while this one waits: runtime/forces/trialPool.js.)
+    if (given.pool) await run.stepAsync();
+    else run.step();
     if (typeof pause === "function" && (day + 1) % pauseEvery === 0) await pause();
   }
   const result = run.result();

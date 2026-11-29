@@ -98,7 +98,7 @@
 
 import { forceGroupName } from "../groups.js";
 import { acrossLink, inRegion, linkPlace, samplesOf } from "./atlas.js";
-import { CLEAR_SHARE, CONTACT_KM, FINISH_SHARE, LINK_KM, MOP_UP_DAYS, TAKE_KM } from "./constants.js";
+import { CLEAR_SHARE, CONTACT_KM, FINISH_SHARE, LINK_KM, MOP_UP_DAYS, TAKE_KM, TRIAL_FIDELITY, TRIAL_FRONT_OF_BRUSH } from "./constants.js";
 import { cosine, drawFrom, kmBetween, localKm, offsetBy, pointBetween, sine } from "./globe.js";
 import { enemyNearShape } from "./lines.js";
 import { sheetOf } from "./nearby.js";
@@ -299,6 +299,7 @@ export const claimGround = (run) => {
   const { measure } = atlas;
   const base = TAKE_KM[era];
   const contact = CONTACT_KM[era];
+  const trial = run.fidelity === TRIAL_FIDELITY;
   // (The bands laid today, for the narrow ground they close round to be looked for: closeNarrow.)
   run.laidToday = [];
   // How broad a formation's brush is: TAKE_KM, the front a formation of its time can hold, where it is alone;
@@ -381,6 +382,12 @@ export const claimGround = (run) => {
     if (again && !atlas.regionsNear(here[0], here[1], most).some((region) => ground.laidSince(region, troop.laidOn, enemyOf))) continue;
     troop.stood = still;
     troop.laidOn = ground.clock();
+    // (A copy of the war trying a plan, worked out coarsely: one band along its way, as broad as its whole front.
+    // constants.js TRIAL_FIDELITY)
+    if (trial) {
+      lay(troop, going ? start : here, here, km * TRIAL_FRONT_OF_BRUSH, true);
+      continue;
+    }
     // (Where each part ended its day, kept with the formation through the run: tomorrow it goes on from there, and
     // not from where its place across a front it has since turned would put it. Begun anew, the ends of two days
     // stood apart when it turned, and the ground between them was left a sliver of the enemy's.)
@@ -428,8 +435,34 @@ export const claimGround = (run) => {
     painter.ways = ways;
   }
   const paint = { lay, chance, contact };
+  if (trial) {
+    trialLines(run, painters, paint);
+    return;
+  }
   sweepLines(run, painters, paint);
   bridgeGaps(run, mayPaint, paint);
+};
+
+// The lines of a copy of the war trying a plan, worked out coarsely (constants.js TRIAL_FIDELITY): two formations
+// going forward abreast of each other (lineNeighbours) take one band between them, along the way half way between
+// where each began the day and where each ends it, as broad as half what they stand apart and the brush of the
+// nearer, and no nearer the enemy than half way to him. No parts, nothing webbed, no droplets run together.
+const trialLines = (run, painters, { lay, contact }) => {
+  const { atlas, era } = run;
+  const { measure } = atlas;
+  const reach = LINK_KM[era];
+  const going = painters.filter((painter) => painter.going);
+  if (going.length < 2) return;
+  const sheet = sheetOf(measure);
+  for (const painter of going) sheet.add({ lng: painter.here[0], lat: painter.here[1], painter });
+  const near = (one) => sheet.near(one.here[0], one.here[1], reach).map((entry) => entry.painter);
+  for (const { a, b, km: span } of lineNeighbours(painters, { reach, measure, near })) {
+    const from = pointBetween(a.start[0], a.start[1], b.start[0], b.start[1], 0.5, measure);
+    const to = pointBetween(a.here[0], a.here[1], b.here[0], b.here[1], 0.5, measure);
+    const broad = span / 2 + Math.min(a.km, b.km) * 0.5;
+    const km = Math.min(broad, Math.max(broad * 0.5, enemyNearShape(run, a.troop.owner, [to], broad + contact) - contact / 2));
+    if (km >= HOLD_LEAST_KM) lay(a.troop, from, to, km, true);
+  }
 };
 
 // Two ways laid abreast today by one body of men, as places along each ({ way: [[lng, lat]...], reach }: a
@@ -1669,7 +1702,8 @@ export const settleGround = (run) => {
     const fought = present.some((one) => present.some((other) => relations.hostile(one.owner, other.owner)))
       || standingIn(region, (owner) => present.some((entry) => relations.hostile(owner, entry.owner))).length > 0;
     if (!fought) {
-      if (!ground.settled(region)) settleRegion(run, region, present);
+      // (A copy of the war trying a plan leaves it as it is: tracing its outlines is the war's, constants.js TRIAL_FIDELITY.)
+      if (!ground.settled(region) && run.fidelity !== TRIAL_FIDELITY) settleRegion(run, region, present);
       continue;
     }
     const shares = present.filter((entry) => !holder || relations.hostile(entry.owner, holder) || relations.hostile(entry.owner, holders.land(region)));
@@ -1730,9 +1764,11 @@ export const settleGround = (run) => {
     else changeHands(run, region, to, [], "fell");
   }
 
-  const narrow = narrowReader(run);
+  // (A copy of the war trying a plan reads pockets by the regions' own places alone, and looks for no narrow ground:
+  // constants.js TRIAL_FIDELITY.)
+  const narrow = run.fidelity === TRIAL_FIDELITY ? null : narrowReader(run);
   fillSurrounded(run, painted, narrow);
-  closeNarrow(run, narrow);
+  if (narrow) closeNarrow(run, narrow);
 
   const changed = ground.changed();
   if (changed.length === 0) return;

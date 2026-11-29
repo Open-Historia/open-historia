@@ -222,6 +222,27 @@ export const STAFF_HOLDS_AGAINST = 3;
 // The share of its army it keeps back from the front, at home.
 export const STAFF_RESERVE = 0.1;
 
+// ---- how finely a run works the ground out (run.js `fidelity`) ------------------------------
+// "the AI should not take forever" (the owner, of a time skip whose war took 45 s, 2026-11-28: "do 2 and 3"). A
+// real day of the war works the ground out in full: every formation's parts, the lines between them swept, ground
+// run together like droplets, narrow ground looked for and fallen. A commander's copies of the war, where a plan is
+// tried for a few days and only how the war then stands is weighed (planner.js standingOf: shares of regions, towns,
+// strength, who is cut off), work it out coarsely: each formation one band along its way as broad as its whole
+// front, the ground between two abreast one band between them, and pockets read by the regions' own places alone.
+// Their choices may differ a little from what the full reading would have made them; the war itself is always
+// fought in full.
+export const FULL_FIDELITY = "full";
+export const TRIAL_FIDELITY = "trial";
+// A formation's whole front, as a share of its brush: its outer parts' places across it and how far round them each
+// paints (taking.js PART_SPACING, PART_REACH_LEAST, PART_REACH_MORE), the one band of a copy trying a plan.
+export const TRIAL_FRONT_OF_BRUSH = 1.1;
+
+// ---- formations with nothing to do (run.js idle) -------------------------------------------
+// A formation under no order with no enemy formation within this many times SEEK_KM of it in the morning has nothing
+// to do that day but stand: it is not marched, looks for nobody to go for, and fights nobody unless one of the enemy
+// comes within contact of it by evening.
+export const IDLE_WAKE_OF_SEEK = 1.25;
+
 // ---- a player's order as an intent (intent.js) ------------------------------------------
 // How far to either side of its own way a formation of a player's order may go, and how far it may walk in all on
 // one errand off it, in days of an infantry march of its era: the faster the age, the wider the room.
