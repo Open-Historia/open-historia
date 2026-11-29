@@ -31,7 +31,7 @@ export const authorReviewFields=Object.freeze({
  government:{form:text("Government form",240),headOfState:office("Head of state"),headOfGovernment:office("Head of government"),ideology:prose("Government ideology"),status:text("Government status",240),coalitionName:text("Coalition / cabinet name",240),legislature:text("Legislature",240),legislatureSeats:integer("Legislature seats"),legislatureIndependentSeats:integer("Independent seats"),legislatureVacancies:integer("Vacant seats"),rulingPartyIds:refs("Ruling parties"),coalitionPartyIds:refs("Coalition parties"),approval:percent("Government approval"),stability:percent("Political stability"),nextElection:{label:"Next election",kind:"election"}},
  politicalSystem:{type:enumeration("Political system type",POLITICAL_SYSTEM_TYPES),representation:enumeration("Representation model",Object.values(POLITICAL_REPRESENTATIONS)),regimeCharacter:enumeration("Regime character",POLITICAL_REGIME_CHARACTERS),label:text("Public system label",240),notes:prose("Political-system notes")},
  actor:{leader:office("Operative political leader"),goals:lines("National goals",24),fears:lines("National fears",24),ambitions:lines("National ambitions",24),domesticPressures:lines("Domestic pressures",24)},
- parties:{...common,role:enumeration("Party role",PARTY_ROLES),seats:integer("Seats held"),support:{...percent("Electoral support"),metric:true},influence:{...percent("Political influence"),metric:true}},
+ parties:{...common,nameNative:text("Native name",240),shortNameNative:text("Native abbreviation",240),founded:text("Founded",240),color:text("Party colour (hex)",7),politicalPosition:text("Political position",240),role:enumeration("Party role",PARTY_ROLES),seats:integer("Seats held"),support:{...percent("Electoral support"),metric:true},influence:{...percent("Political influence"),metric:true}},
  powerBlocs:{...common,kind:text("Kind",240),status:text("Status",240),influence:{...percent("Influence"),metric:true}},
  traits:Object.fromEntries(POLITICAL_TRAIT_KEYS.map(k=>[k,percent(k)])),
  perceptions:Object.fromEntries(POLITICAL_PERCEPTION_FIELDS.map(k=>[k,percent(k)])),
@@ -97,6 +97,7 @@ function convertValue(spec,value,previous,raw,source){
  }
  check(typeof value==="string"&&value.trim()&&value.length<=(spec.max||240),"Invalid text field");
  if(spec.kind==="select")check(spec.values.includes(value),"Invalid selected value");
+ if(spec.label==="Party colour (hex)")check(/^#[0-9a-f]{6}$/i.test(value),"Party colour must be a six-digit hex value");
  if(spec.kind==="office")return (record(previous)?previous.name:previous)===value.trim()?clone(previous):{name:value.trim()};
  return value.trim();
 }

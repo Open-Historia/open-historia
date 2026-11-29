@@ -11,7 +11,7 @@ import { samePoliticalAuthoringValue } from "../../../runtime/politicalAuthoring
 import { toolResponsePayload } from "../toolResponsePayload.js";
 import { structuredAnswerKind } from "../transportDiagnostics.js";
 import { politicalEvidencePolicy, isHistoricalExperiment, historicalExperimentAllowed } from "./evidencePolicy.js";
-import { version, factFingerprint, createDraft, inspect, buildRequest, applyFacts, planWork, discardInapplicablePartyReferences } from "./factCompiler.js";
+import { version, factFingerprint, createDraft, inspect, buildRequest, applyFacts, planWork, authoringRequiredContext, discardInapplicablePartyReferences } from "./factCompiler.js";
 
 export const FACT_ACTOR_CONTRACT=version;
 const clone=structuredClone;
@@ -103,6 +103,8 @@ export function prepareFactActorTask({inputs,checkpoint,polityKey,allowEntityExp
         draft.authoringAttempted.every(v=>typeof v==="string"&&v.length>0&&v.length<=500)&&new Set(draft.authoringAttempted).size===draft.authoringAttempted.length&&
         (draft.authorReviewPending===undefined||draft.authorReviewPending===true),"Invalid saved authoring pass state");
     }
+    if(draft.authoringFirstPass!==undefined)check(evidencePolicy==="historical-authoring"&&Array.isArray(draft.authoringFirstPass)&&draft.authoringFirstPass.length<=258&&
+      draft.authoringFirstPass.every(v=>typeof v==="string"&&v.length>0&&v.length<=500)&&new Set(draft.authoringFirstPass).size===draft.authoringFirstPass.length,"Invalid saved authoring recovery state");
     if(draft.preferJsonSchema!==undefined)check(draft.preferJsonSchema===true,"Invalid saved fact transport preference");
     // Older checkpoints retain no-answer diagnostics, even if a later malformed
     // text response replaced the last call record. Migrate only this actor.
@@ -123,7 +125,10 @@ export function prepareFactActorTask({inputs,checkpoint,polityKey,allowEntityExp
       input=foundation;draft=initial;draft.phase="acquisition";
     }
   }
-  if(evidencePolicy==="historical-authoring")draft.authoringAttempted ||= [];
+  if(evidencePolicy==="historical-authoring"){
+    draft.authoringAttempted ||= [];
+    draft.authoringFirstPass ||= [];
+  }
   // The checkpoint worklist owns retry accounting; no second hidden retry
   // ceiling inside the compiler. Explicit user retry can reopen stalled work.
   draft.attempts={};
@@ -327,6 +332,8 @@ export async function executeFactActorTask({inputs,checkpoint,polityKey,allowEnt
     request=buildRequest(task.input,draft,"combined");
     if(request){
       abort();
+      const requiredBefore=task.input.evidencePolicy==="historical-authoring"&&!task.input.acquisitionOnly
+        ?authoringRequiredContext(task.input,draft):null;
       const response=await callModel(request.system,[{role:"user",parts:[{text:request.user}]}],{
         signal,taskKey:"politicalWorldGeneration",logLabel:"political world V3 "+draft.phase,
         politicalFactPreferJsonSchema: draft.preferJsonSchema===true,
@@ -358,6 +365,8 @@ export async function executeFactActorTask({inputs,checkpoint,polityKey,allowEnt
         // automatic JSON-schema recovery on compatible providers.
         if(transportMalformedContainers?.length)draft.preferJsonSchema=working.preferJsonSchema=true;
         outcomes=applyFacts(task.input,working,decoded.payload,request.groups,request.plan);
+        if(requiredBefore&&request.plan.entities&&!request.plan.entities.boundEntity&&
+            ["parties","blocs"].some(k=>Array.isArray(decoded.payload?.entities?.[k])))working.preferJsonSchema=true;
         Object.assign(draft,working);
       }catch(error){
         requestError=String(error?.message||error);
@@ -388,7 +397,24 @@ export async function executeFactActorTask({inputs,checkpoint,polityKey,allowEnt
         }
       }
       if(task.input.evidencePolicy==="historical-authoring"&&!task.input.acquisitionOnly){
-        draft.authoringAttempted=[...new Set([...draft.authoringAttempted,...request.groups.filter(g=>g==="national"||g==="behavior"),...list(request.plan.entities?.targets).map(t=>t.collection+":"+t.id)])];
+        const remaining=authoringRequiredContext(task.input,draft);
+        const work=planWork(task.input,draft).work;
+        const firstPass=new Set(draft.authoringFirstPass),finished=new Set(draft.authoringAttempted);
+        const keys=[...request.groups.filter(g=>g==="national"||g==="behavior"),...list(request.plan.entities?.targets).map(t=>t.collection+":"+t.id)];
+        for(const key of keys){
+          const national=key==="national"||key==="behavior";
+          const missing=national?Boolean(work[key]?.tasks.length):remaining.has(key);
+          // Optional facts do not buy further retries. A successful partial
+          // repair must not exhaust a still-missing required field.
+          const improved=!national&&(requiredBefore?.get(key)?.size||0)>(remaining.get(key)?.size||0);
+          if(!missing||firstPass.has(key)&&!improved)finished.add(key);
+          firstPass.add(key);
+        }
+        draft.authoringAttempted=[...finished];
+        draft.authoringFirstPass=[...firstPass];
+        // Identity/transport errors are not evidence of unavailable politics.
+        // The existing automatic schema fallback is still provider-scoped.
+        if(draft.rejected.some(r=>r.call===draft.calls&&r.error==="Unknown or missing repair entity ID"))draft.preferJsonSchema=true;
       }
       draft.records=[{index:draft.calls,groups:request.groups,status:requestError?"failed":"answered",
         requestFingerprint:factFingerprint(request.plan),

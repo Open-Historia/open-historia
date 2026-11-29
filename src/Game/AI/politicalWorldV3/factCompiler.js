@@ -585,7 +585,7 @@ function applyEntities(input,draft,value,outcomes,plan){
   // Never bind an anonymous batch, numeric transaction or discovery reply.
   if(plan?.boundEntity){
     const t=plan.targets?.[0];
-    const valid=input.evidencePolicy==="historical-comprehensive"&&!plan.allowNew&&plan.targets.length===1&&t&&
+    const valid=["historical-comprehensive","historical-authoring"].includes(input.evidencePolicy)&&!plan.allowNew&&plan.targets.length===1&&t&&
       ["parties","powerBlocs"].includes(t.collection)&&typeof t.id==="string"&&
       !plan.accounting.length&&t.fields.length&&!t.fields.some(f=>["id","name","seats","support","influence"].includes(f))&&
       list(rawActor(input,draft)[t.collection]).some(e=>e.id===t.id);
@@ -900,6 +900,17 @@ export function inspect(input,draft){
 // Derive outstanding work from native completeness, actual raw presence,
 // and immutable authoring scope. A blocked source gap is not a request to
 // invent an entity or silently change an authored allocation.
+export function authoringRequiredContext(input,draft){
+  const state=inspect(input,draft),a=state.actor;
+  const targets=[...native.politicalPublicContextTargets(a,input.depth),...native.politicalGoverningContextTargets(a),...native.politicalResponseProfileTargets(a,{requireIssueCoverage:true})];
+  const missing=new Map();
+  for(const t of targets){
+    const key=t.collection+":"+t.id;
+    if(!missing.has(key))missing.set(key,new Set());
+    for(const field of t.fields||["issues"])missing.get(key).add(wireField(field));
+  }
+  return missing;
+}
 export function planWork(input,draft){
   const i=inspect(input,draft),a=i.actor,raw=rawActor(input,draft),n=i.needs;
   const work={},blocked=[],entityTargets=new Map(),gFields=new Set(),gTasks=[];
@@ -1317,9 +1328,11 @@ export function buildRequest(input,draft,strategy="divided"){
   const authoring=input.evidencePolicy==="historical-authoring";
   if(authoring&&draft.authorReviewPending)return null;
   if(authoring&&!input.acquisitionOnly){
-    // One enrichment pass per existing identity, never an open roster or
-    // numerical repair. Unresolved foundations remain visible in review.
+    // Give each entity a substantive pass before recovery. Continue only
+    // while required context improves; exhausted identities remain for review.
+    // Never reopen the roster or a numerical ledger.
     const attempted=new Set(list(draft.authoringAttempted));
+    const firstPass=new Set(list(draft.authoringFirstPass));
     delete work.government;
     for(const g of ["national","behavior"])if(attempted.has(g))delete work[g];
     if(work.entities){
@@ -1328,8 +1341,19 @@ export function buildRequest(input,draft,strategy="divided"){
       delete e.newCollections;delete e.referenceRepair;delete e.chamberRepair;
       delete e.coverageRepair;delete e.overlapRepair;delete e.excludedOverlaps;
       e.targets=e.targets.filter(t=>!attempted.has(t.collection+":"+t.id)).map(t=>({
-        collection:t.collection,id:t.id,name:t.name,fields:t.fields.filter(f=>!["seats","support","influence"].includes(f))
+        collection:t.collection,id:t.id,name:t.name,fields:t.fields.filter(f=>!["seats","support","influence"].includes(f)),
+        ...(t.issueKeys?{issueKeys:t.issueKeys}:{})
       })).filter(t=>t.fields.length);
+      const fresh=e.targets.filter(t=>!firstPass.has(t.collection+":"+t.id));
+      if(fresh.length)e.targets=fresh;
+      else {
+        // Finish substantial profile recovery before single-field cleanup.
+        // Mixing the two can consume a small target's retry in a large reply.
+        const required=authoringRequiredContext(input,draft);
+        const substantive=e.targets.filter(t=>(required.get(t.collection+":"+t.id)?.size||0)>1);
+        if(substantive.length)e.targets=substantive;
+        else e.targets=e.targets.map(t=>({...t,fields:t.fields.filter(f=>required.get(t.collection+":"+t.id)?.has(f))})).filter(t=>t.fields.length);
+      }
       e.tasks=e.targets.flatMap(t=>t.fields.map(f=>t.collection+":"+t.name+":"+f));
       if(!e.targets.length)delete work.entities;
     }
@@ -1387,7 +1411,7 @@ export function buildRequest(input,draft,strategy="divided"){
   }
   if(!groups.length)return null;
   const plan=Object.fromEntries(groups.map(g=>[g,work[g]])),props={};
-  if((closedRepair||authoring&&!input.acquisitionOnly)&&plan.entities)plan.entities.recordIds=true;
+  if(closedRepair&&plan.entities)plan.entities.recordIds=true;
   const raw=rawActor(input,draft),domain=politicalDomainContract(i.needs.includes(N.POLITICAL_SYSTEM)?{}:raw,input.baseline);
   if(input.evidencePolicy==="historical-comprehensive"&&draft.calls>0&&!input.acquisitionOnly&&plan.entities?.allowNew&&!foundationRepair){
     const publicContext=native.politicalPublicContextFields(input.depth).map(wireField);
@@ -1425,7 +1449,7 @@ export function buildRequest(input,draft,strategy="divided"){
       e.tasks=[...e.targets.filter(t=>!t.optionalOnly).flatMap(t=>t.fields.filter(f=>!t.revisionFields?.includes(f)).map(f=>t.collection+":"+t.name+":"+f)),...e.accounting.filter(k=>k!=="reconcileReason").map(k=>"accounting:"+k)];
     }
   }
-  if(closedRepair&&plan.entities&&!numericRepair&&plan.entities.targets.length===1&&!plan.entities.accounting.length&&
+  if((closedRepair||authoring&&!input.acquisitionOnly)&&plan.entities&&!numericRepair&&plan.entities.targets.length===1&&!plan.entities.accounting.length&&
     plan.entities.targets[0].fields.length&&!plan.entities.targets[0].fields.some(f=>["id","name","seats","support","influence"].includes(f))){
     plan.entities.boundEntity=true;
     delete plan.entities.recordIds;

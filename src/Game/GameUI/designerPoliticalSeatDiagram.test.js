@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { politicalSeatDiagram } from "./designerPoliticalSeatDiagram.js";
+import { politicalSeatDiagram, politicalReviewDisplayDraft, politicalPartyDisplayColour } from "./designerPoliticalSeatDiagram.js";
 test("designer diagram represents exactly the canonical recorded seats and unlisted remainder",()=>{
   const dots=politicalSeatDiagram([{seats:"26"},{seats:"0"},{seats:""},{seats:"54"}],{totalSeats:100,assignedSeats:80,unlistedSeats:20});
   assert.equal(dots.length,100);
@@ -23,4 +23,21 @@ test("diagram separates explicit independent and vacant seats from unknown remai
   assert.equal(dots.filter(p=>p.seatKind==="independent").length,7);
   assert.equal(dots.filter(p=>p.seatKind==="vacant").length,3);
   assert.equal(dots.filter(p=>p.partyIndex===null&&!p.seatKind).length,17);
+});
+
+
+test("detached preview colours distinguish unset parties without writing political facts",()=>{
+  const parties=Array.from({length:13},(_,i)=>({id:"party-"+i,seats:i+1,color:i===0?"#ce8b35":""}));
+  const draft={parties,governmentForm:""};
+  const before=structuredClone(draft);
+  const projected=politicalReviewDisplayDraft(draft);
+  assert.equal(new Set(projected.parties.map(politicalPartyDisplayColour)).size,13);
+  assert.equal(politicalPartyDisplayColour(projected.parties[0]),"#ce8b35");
+  assert.deepEqual(draft,before);
+  assert.deepEqual(projected.parties.map(p=>p.color),before.parties.map(p=>p.color));
+  assert.equal(politicalPartyDisplayColour(draft.parties[1]),"var(--oh-ui-accent)");
+  const reordered=politicalReviewDisplayDraft({...draft,parties:[...parties].reverse()});
+  for(const p of projected.parties)assert.equal(politicalPartyDisplayColour(p),politicalPartyDisplayColour(reordered.parties.find(x=>x.id===p.id)));
+  const explicit=politicalReviewDisplayDraft({parties:[{id:"short",color:"#abc"},{id:"other",color:""}]});
+  assert.equal(politicalPartyDisplayColour(explicit.parties[0]),"#abc");
 });

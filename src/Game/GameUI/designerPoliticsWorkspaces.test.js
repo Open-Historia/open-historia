@@ -100,16 +100,29 @@ test("Generation studio separates configuration and review from persistent comma
   assert.match(css,/\.oh-generation-command\{flex-shrink:0/);
 });
 
-test("Detached author review reuses dossier controls and shared navigation, not raw JSON or scenario persistence",()=>{
- const panel=source("./PoliticalWorldGenerationPanel.jsx"),review=source("./DesignerPoliticalDraftReview.jsx");
- assert.match(panel,/DesignerPoliticalDraftReview key=\{actorReview.prepared.reviewId\}/);
+test("Detached author review uses the actual Political World workbench and native checkpoint save boundary",()=>{
+ const panel=source("./PoliticalWorldGenerationPanel.jsx"),review=source("./DesignerPoliticalDraftReview.jsx"),workbench=source("./PoliticalWorldAuthoringPanel.jsx");
+ assert.match(panel,/if\(designer&&reviewWorkspaceOpen&&actorReview\)return <DesignerPoliticalDraftReview/);
  assert.match(panel,/usePoliticsDomain\(onDomainState,busy\|\|applying\|\|reviewSaving,reviewDirty/);
- assert.match(panel,/navigationRef=\{navigationRef\}/);
- assert.match(review,/DossierField/);
- assert.match(review,/PoliticsSections/);
- assert.match(review,/useDesignerDraftNavigation\(\{/);
+ assert.match(review,/<PoliticalWorldAuthoringPanel/); assert.match(review,/detachedReview=\{adapter\}/);
  assert.match(review,/saveDetachedAuthorReview/);
- assert.match(review,/disabled=\{blocked\|\|!result.nativeComplete\}/);
- assert.doesNotMatch(review,/saveScenario\(|<pre|<textarea[^>]+JSON/);
- assert.match(source("./designerPoliticalDraftReview.css"),/var\(--oh-ui-accent\)/);
+ assert.match(workbench,/if\(detachedReview\)\{\s*await detachedReview.save/);
+ assert.match(workbench,/disabled=\{blocked\|\|!reviewResult\?\.nativeComplete/);
+ assert.match(workbench,/oh-politics-workbench/);
+ assert.match(workbench,/<DesignerPoliticalProfile/);
+ assert.doesNotMatch(review,/saveScenario\(|<pre|<textarea/);
+ assert.doesNotMatch(review,/oh-pw-review-layout|oh-pw-review-dossier/);
+ assert.match(source("./DesignerPoliticalProfile.jsx"),/ReviewIssueFields/);
+});
+
+
+test("Detached review display projection does not become the persisted authoring draft",()=>{
+ const panel=source("./PoliticalWorldAuthoringPanel.jsx"),profile=source("./DesignerPoliticalProfile.jsx");
+ assert.match(panel,/detachedReview\?politicalReviewDisplayDraft\(draft\):draft/);
+ assert.match(panel,/draft=\{displayDraft\}/);
+ assert.match(panel,/detachedReview.save\(selectedKey,draft,/);
+ assert.match(panel,/detachedReview.assess\(selectedKey,draft\)/);
+ assert.match(profile,/<EditCard title="Governing references" reviewAnchor="references">/);
+ assert.match(profile,/editing&&<div className="oh-pwp-reference-edit">/);
+ assert.match(profile,/review&&status.length>48/);
 });

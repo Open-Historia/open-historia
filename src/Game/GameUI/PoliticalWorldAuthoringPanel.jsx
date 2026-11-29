@@ -1,8 +1,10 @@
 /*! Open Historia - scenario Political World manual authoring */
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import {useDesignerDraftNavigation,DesignerDraftNavigationDialog} from "./useDesignerDraftNavigation.jsx";
 import DesignerPoliticalProfile from "./DesignerPoliticalProfile.jsx";
+import {politicalReviewDisplayDraft,politicalPartyDisplayColour} from "./designerPoliticalSeatDiagram.js";
+import {politicalReviewNavigation} from "./politicalReviewNavigation.js";
 import {PoliticsFlag,PoliticsSections,PoliticsMeter,PoliticsFacts,useDesignerScenarioFlags,usePoliticsDomain} from "./DesignerPoliticsPrimitives.jsx";
 import { authoringCardStyle, authoringCardRow, authoringCardCopy, authoringTitleStyle, authoringDescriptionStyle, authoringMetaStyle, authoringButtonStyle, authoringInputStyle, authoringOptionStyle, authoringLabelStyle, authoringSectionStyle, authoringShellStyle, authoringHeaderStyle, authoringCloseStyle, authoringEyebrowStyle, authoringHeadingStyle, authoringSubheadingStyle } from "./scenarioAuthoringStyles.js";
 
@@ -107,21 +109,24 @@ const actorLabel = (world, polityKey) => clean(world?.polityOverrides?.[polityKe
 
 const representationLabel = (value) => clean(value).replace(/_/g, " ").replace(/\b\w/g, (char) => char.toUpperCase());
 
-export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange, designer=false, parentBusy=false, onDomainState, initialPolity="", onSelectPolity, onOpenDiplomacy, onOpenInstitutions, navigationRef }) {
+export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange, designer=false, parentBusy=false, onDomainState, initialPolity="", onSelectPolity, onOpenDiplomacy, onOpenInstitutions, navigationRef, detachedReview=null }) {
   const isMobile = useIsMobile();
   const world = useMemo(()=>details?.data?.world||{},[details?.data?.world]);
   const scenarioId = details?.scenario?.id || "";
-  const rows = useMemo(() => collectScenarioPoliticalPolities(world).map((entry) => ({
+  const rows = useMemo(() => (detachedReview?detachedReview.keys.map(polityKey=>({polityKey})):collectScenarioPoliticalPolities(world)).map((entry) => ({
     ...entry,
     label: actorLabel(world, entry.polityKey),
-    hasActor: Boolean(world?.politicalActors?.byPolity?.[entry.polityKey]),
-  })).sort((a, b) => a.label.localeCompare(b.label)), [world]);
+    hasActor: Boolean(detachedReview?detachedReview.actors[entry.polityKey]:world?.politicalActors?.byPolity?.[entry.polityKey]),
+    reviewed: Boolean(detachedReview?.status(entry.polityKey)?.saved?.accepted&&!detachedReview?.status(entry.polityKey)?.stale),
+  })).sort((a, b) => a.label.localeCompare(b.label)), [world,detachedReview]);
 
   const actorCount = Object.keys(world?.politicalActors?.byPolity || {}).length;
   const [managerOpen, setManagerOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [selectedKey, setSelectedKey] = useState(initialPolity);
   const [section,setSection]=useState("government"),[profileFilter,setProfileFilter]=useState("all");
+  const [reviewJump,setReviewJump]=useState(null);
+  const changeSection=key=>{setReviewJump(null);setSection(key);};
   const [draft, setDraft] = useState(() => politicalActorToEditorState(null));
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -129,6 +134,7 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange,
   const flagFor=useDesignerScenarioFlags(details,designer);
   usePoliticsDomain(onDomainState,busy,dirty,designer);
   const blocked=busy||parentBusy;
+  const loadDraft=useCallback(key=>detachedReview?detachedReview.editor(key)||politicalActorToEditorState(null):politicalActorToEditorState(key?world?.politicalActors?.byPolity?.[key]||null:null),[detachedReview,world]);
   const navigation=useDesignerDraftNavigation({designer,dirty,blocked,navigationRef,save:()=>save(),discard:()=>discard()});
   const {requestNavigation}=navigation;
 
@@ -146,13 +152,14 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange,
     const first = rows.find((row) => row.polityKey === selectedKey) || rows[0] || null;
     const key = first?.polityKey || "";
     if (key !== selectedKey) setSelectedKey(key);
-    setDraft(politicalActorToEditorState(key ? world?.politicalActors?.byPolity?.[key] || null : null));
-  }, [rows, selectedKey, world, dirty]);
+    setDraft(loadDraft(key));
+    detachedReview?.start(key);
+  }, [rows, selectedKey, world, dirty, loadDraft, detachedReview]);
 
   const filteredRows = useMemo(() => {
     const needle = clean(query).toLocaleLowerCase();
-    return rows.filter(row=>(!needle||`${row.label} ${row.polityKey}`.toLocaleLowerCase().includes(needle))&&(!designer||profileFilter==="all"||(profileFilter==="configured")===row.hasActor));
-  }, [rows, query,designer,profileFilter]);
+    return rows.filter(row=>(!needle||`${row.label} ${row.polityKey}`.toLocaleLowerCase().includes(needle))&&(!designer||profileFilter==="all"||(profileFilter==="configured")===(detachedReview?row.reviewed:row.hasActor)));
+  }, [rows, query,designer,profileFilter,detachedReview]);
 
   const selectPolity = (key) => {
     if (blocked || key === selectedKey) return;
@@ -162,19 +169,23 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange,
   };
   const selectPolityNow=key=>{
     setSelectedKey(key);
+    setReviewJump(null);
     if(designer)onSelectPolity?.(key);
-    setDraft(politicalActorToEditorState(world?.politicalActors?.byPolity?.[key] || null));
+    setDraft(loadDraft(key));
+    detachedReview?.start(key);
     setDirty(false);
     setMessage("");
   };
 
   const edit = (field, value) => {
+    if(detachedReview&&draft._reviewLocked?.includes(field))return;
     setDirty(true);
     setMessage("");
     setDraft((current) => ({ ...current, [field]: value }));
   };
 
   const editTrait = (key, value) => {
+    if(detachedReview&&draft._reviewTraitLocks?.includes(key))return;
     setDirty(true);
     setMessage("");
     setDraft((current) => {
@@ -220,6 +231,7 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange,
   };
 
   const editParty = (index, field, value) => {
+    if(detachedReview&&draft.parties[index]?._reviewLocked?.includes(field))return;
     setDirty(true);
     setMessage("");
     setDraft((current) => ({
@@ -233,6 +245,7 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange,
   };
 
   const editBloc = (index, field, value) => {
+    if(detachedReview&&draft.powerBlocs[index]?._reviewLocked?.includes(field))return;
     setDirty(true);
     setMessage("");
     setDraft((current) => ({
@@ -242,16 +255,20 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange,
   };
 
   const discard = () => {
-    setDraft(politicalActorToEditorState(selectedKey ? world?.politicalActors?.byPolity?.[selectedKey] || null : null));
+    setDraft(loadDraft(selectedKey));
     setDirty(false);
     setMessage("");
   };
 
-  const save = async () => {
+  const save = async (accepted=false,discardSaved=false) => {
     if (!scenarioId || !selectedKey || blocked) return false;
     setBusy(true);
     setMessage("");
     try {
+      if(detachedReview){
+        await detachedReview.save(selectedKey,draft,accepted===true,discardSaved===true);
+        setDirty(false);setMessage("Review saved");return true;
+      }
       const fresh = await loadScenarioDetails(scenarioId);
       const freshWorld = fresh?.data?.world;
       if (!freshWorld || !samePoliticalAuthoringValue(freshWorld.politicalActors?.byPolity?.[selectedKey], world.politicalActors?.byPolity?.[selectedKey])) throw new Error("This political profile changed since it was opened. Reload it before saving.");
@@ -279,10 +296,12 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange,
     setDirty(true);
     setMessage("");
     const party = emptyParty();
+    if(detachedReview){party._reviewLocked=["id","influenceLabel"];party._reviewCanRemove=true;party._reviewIssues={};}
     setDraft((current) => ({ ...current, parties: [...(current.parties || []), party] }));
     return party._editorKey;
   };
   const removeParty = (index) => {
+    if(detachedReview&&draft.parties[index]?._reviewCanRemove===false)return;
     setDirty(true);
     setMessage("");
     setDraft((current) => ({ ...current, parties: (current.parties || []).filter((_, row) => row !== index) }));
@@ -291,10 +310,12 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange,
     setDirty(true);
     setMessage("");
     const bloc = emptyBloc();
+    if(detachedReview){bloc._reviewLocked=["id","influenceLabel"];bloc._reviewCanRemove=true;bloc._reviewIssues={};}
     setDraft((current) => ({ ...current, powerBlocs: [...(current.powerBlocs || []), bloc] }));
     return bloc._editorKey;
   };
   const removeBloc = (index) => {
+    if(detachedReview&&draft.powerBlocs[index]?._reviewCanRemove===false)return;
     setDirty(true);
     setMessage("");
     setDraft((current) => ({ ...current, powerBlocs: (current.powerBlocs || []).filter((_, row) => row !== index) }));
@@ -321,16 +342,25 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange,
     </div>
   );
 
-  const selectedActor = selectedKey ? world?.politicalActors?.byPolity?.[selectedKey] || null : null;
+  const selectedActor = selectedKey ? (detachedReview?detachedReview.actors[selectedKey]:world?.politicalActors?.byPolity?.[selectedKey]) || null : null;
   const composition = useMemo(() => {
     try { return { ...politicalEditorComposition(draft, { asRecorded: selectedActor ? politicalActorToEditorState(selectedActor) : null }), error: "" }; }
     catch (error) { return { error: error?.message || "Invalid political landscape." }; }
   }, [draft, selectedActor]);
-  const debugSnapshot = selectedKey ? politicalDebugSnapshotFromWorld(world, selectedKey) : null;
-  const messageIsSuccess = message === "Political World saved." || message === "Political World profile deleted.";
+  const debugSnapshot = selectedKey ? detachedReview?{actor:selectedActor}:politicalDebugSnapshotFromWorld(world, selectedKey) : null;
+  const messageIsSuccess = message === "Political World saved." || message === "Political World profile deleted." || message==="Review saved";
+  const reviewResult=useMemo(()=>detachedReview&&selectedKey?detachedReview.assess(selectedKey,draft):null,[detachedReview,selectedKey,draft]);
+  const reviewStatus=detachedReview?.status(selectedKey);
+  const reviewGroups=useMemo(()=>detachedReview?politicalReviewNavigation(reviewResult,draft):[],[detachedReview,reviewResult,draft]);
+  const jumpToReview=route=>{
+    if(blocked||!route)return;
+    setSection(route.section);
+    setReviewJump(old=>({...route,polityKey:selectedKey,sequence:(old?.sequence||0)+1}));
+  };
+  const displayDraft=useMemo(()=>detachedReview?politicalReviewDisplayDraft(draft):draft,[draft,detachedReview]);
 
   const deletePoliticalWorldProfile = async () => {
-    if (!scenarioId || !selectedKey || !selectedActor || blocked) return;
+    if (detachedReview || !scenarioId || !selectedKey || !selectedActor || blocked) return;
     const label = actorLabel(world, selectedKey);
     const unsaved = dirty ? "\n\nAny unsaved edits to this profile will also be discarded." : "";
     if (!window.confirm(`Delete the Political World profile for "${label}"?\n\nThis does not delete the polity or its map territory.${unsaved}`)) return;
@@ -360,7 +390,17 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange,
     }
   };
 
-  const actions=designer?<div className="oh-pwp-save-actions">
+  const actions=detachedReview?<div className="oh-pwp-save-actions">
+    {dirty&&<strong role="status" className="oh-pwp-dirty-notice">Unsaved changes</strong>}
+    <button className="oh-pwp-save-primary" type="button" disabled={!dirty||blocked||!reviewResult?.valid||reviewStatus?.stale} onClick={()=>save()}>{busy?"Saving...":"Save review"}</button>
+    <button className={!dirty?"oh-pwp-save-primary":undefined} type="button" disabled={blocked||!reviewResult?.nativeComplete||reviewStatus?.stale} onClick={()=>save(true)}>Accept review</button>
+    <button type="button" disabled={!dirty||blocked} onClick={discard}>Discard changes</button>
+    <div className="oh-pwp-review-secondary-actions">
+      <button type="button" disabled={!selectedActor||blocked} onClick={()=>detachedReview.export(selectedKey,draft)}>Export review</button>
+      <button type="button" disabled={blocked} onClick={()=>requestNavigation(detachedReview.onClose)}>Back to generation</button>
+    </div>
+    {reviewStatus?.saved&&<button className="oh-pwp-delete-profile" type="button" disabled={dirty||blocked} onClick={()=>save(false,true)}>Discard saved review</button>}
+  </div>:designer?<div className="oh-pwp-save-actions">
     {dirty&&<strong role="status" className="oh-pwp-dirty-notice">Unsaved changes</strong>}
     <button className="oh-pwp-save-primary" type="button" disabled={!dirty||blocked} onClick={save}>{busy?"Saving...":"Save Political World"}</button>
     <button type="button" disabled={!dirty||blocked} onClick={discard}>Discard</button>
@@ -374,9 +414,9 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange,
         <div className={designer?"oh-politics-workbench":undefined} style={designer?undefined:{ display: "grid", flex: 1, gridTemplateColumns: isMobile ? "minmax(0, 1fr)" : "minmax(15rem, 0.72fr) minmax(0, 2.28fr)", gridTemplateRows: isMobile ? "minmax(10rem, 15rem) minmax(0, 1fr)" : undefined, minHeight: 0 }}>
           <aside className={designer?"oh-politics-roster":undefined} style={{ borderBottom: isMobile ? "1px solid var(--oh-grey-border)" : undefined, borderRight: isMobile ? undefined : "1px solid var(--oh-grey-border)", display: "flex", flexDirection: "column", minHeight: 0 }}>
             <div style={{ borderBottom: "1px solid var(--oh-grey-border)", padding: "0.72rem" }}>
-              {designer&&<header className="oh-politics-pane-header"><strong>Polities</strong><small data-no-translate>{rows.filter(row=>row.hasActor).length}/{rows.length}</small></header>}
+              {designer&&<header className="oh-politics-pane-header"><strong>{detachedReview?"Detached proposals":"Polities"}</strong><small data-no-translate>{rows.filter(row=>detachedReview?row.reviewed:row.hasActor).length}/{rows.length}</small></header>}
               <input aria-label="Search scenario polities" placeholder="Search polity..." style={inputStyle} value={query} onChange={(event) => setQuery(event.target.value)} />
-              {designer&&<PoliticsSections sections={[["all","All"],["configured","Political World configured"],["missing","No Political World profile yet"]]} value={profileFilter} onChange={setProfileFilter} disabled={blocked}/>}
+              {designer&&<PoliticsSections sections={detachedReview?[["all","All"],["configured","Author reviewed"],["missing","Needs review"]]:[["all","All"],["configured","Political World configured"],["missing","No Political World profile yet"]]} value={profileFilter} onChange={setProfileFilter} disabled={blocked}/>}
             </div>
             <div style={{ flex: 1, overflowY: "auto", padding: "0.45rem" }}>
               {filteredRows.length ? filteredRows.map((row) => {
@@ -394,7 +434,7 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange,
                       <span style={{ display: "block", fontSize: "0.76rem", fontWeight: 750, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{row.label}</span>
                       <code style={{ color: "var(--oh-grey-muted)", display: "block", fontSize: "0.57rem", marginTop: "0.12rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{row.polityKey}</code>
                     </span>
-                    <span title={row.hasActor ? "Political World configured" : "No Political World profile yet"} style={{ background: row.hasActor ? "rgba(34,197,94,0.15)" : "rgba(245,158,11,0.12)", border: `1px solid ${row.hasActor ? "rgba(34,197,94,0.26)" : "rgba(245,158,11,0.24)"}`, borderRadius: 999, color: row.hasActor ? "#86efac" : "#fbbf24", flex: "0 0 auto", fontSize: "0.55rem", fontWeight: 900, padding: "0.1rem 0.35rem" }}>{row.hasActor ? "SET" : "+"}</span>
+                    <span title={detachedReview?(row.reviewed?"Author reviewed":"Needs review"):row.hasActor ? "Political World configured" : "No Political World profile yet"} style={{ background: (detachedReview?row.reviewed:row.hasActor) ? "rgba(34,197,94,0.15)" : detachedReview ? "rgba(239,68,68,0.16)" : "rgba(245,158,11,0.12)", border: `1px solid ${(detachedReview?row.reviewed:row.hasActor) ? "rgba(34,197,94,0.26)" : detachedReview ? "rgba(239,68,68,0.45)" : "rgba(245,158,11,0.24)"}`, borderRadius: 999, color: (detachedReview?row.reviewed:row.hasActor) ? "#86efac" : detachedReview ? "#ff646e" : "#fbbf24", flex: "0 0 auto", fontSize: "0.55rem", fontWeight: 900, padding: "0.1rem 0.35rem" }}>{detachedReview?(row.reviewed?"OK":"REVIEW"):row.hasActor ? "SET" : "+"}</span>
                   </button>
                 );
               }) : <div style={{ color: "var(--oh-grey-muted)", fontSize: "0.72rem", padding: "1rem 0.5rem", textAlign: "center" }}>No polities match this search.</div>}
@@ -420,7 +460,7 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange,
 
                 {message ? <div style={{ background: messageIsSuccess ? "rgba(34,197,94,0.08)" : "rgba(239,68,68,0.09)", border: `1px solid ${messageIsSuccess ? "rgba(34,197,94,0.2)" : "rgba(239,68,68,0.24)"}`, borderRadius: "10px", color: messageIsSuccess ? "#bbf7d0" : "#fecaca", fontSize: "0.7rem", marginBottom: "0.7rem", padding: "0.5rem 0.65rem" }}>{message}</div> : null}
 
-                {designer?<DesignerPoliticalProfile {...{draft,selectedKey,section,blocked,composition,debugSnapshot,edit,editTrait,editTraitsJson,editParty,editBloc,addParty,removeParty,addBloc,removeBloc}} label={actorLabel(world,selectedKey)} flag={flagFor(selectedKey)} configured={Boolean(selectedActor)} onSection={setSection} {...{world,rows,flagFor,scenarioId}}/>:<fieldset disabled={blocked} className="oh-politics-fields" style={{ display: "grid", gap: "0.7rem",border:0,padding:0,margin:0,minWidth:0 }}>
+                {designer?<DesignerPoliticalProfile {...{selectedKey,section,composition,debugSnapshot,edit,editTrait,editTraitsJson,editParty,editBloc,addParty,removeParty,addBloc,removeBloc}} draft={displayDraft} blocked={blocked||Boolean(reviewStatus?.stale)} label={actorLabel(world,selectedKey)} flag={flagFor(selectedKey)} configured={Boolean(selectedActor)} review={detachedReview?{label:reviewStatus?.stale?"Source changed":reviewStatus?.saved?.accepted&&!dirty?"Author reviewed":reviewResult?.nativeComplete?"Native complete":"Needs review",groups:reviewGroups,jump:reviewJump?.polityKey===selectedKey?reviewJump:null}:null} onSection={changeSection} {...{world,rows,flagFor,scenarioId}}/>:<fieldset disabled={blocked} className="oh-politics-fields" style={{ display: "grid", gap: "0.7rem",border:0,padding:0,margin:0,minWidth:0 }}>
                   <details style={sectionStyle} data-politics-section={designer?"government":undefined} hidden={designer&&section!=="government"} open>
                     <summary style={{ cursor: "pointer", fontSize: "0.78rem", fontWeight: 850 }}>Government & political system</summary>
                     <div style={{ display: "grid", gap: "0.55rem", gridTemplateColumns: "repeat(auto-fit, minmax(13rem, 1fr))", marginTop: "0.7rem" }}>
@@ -591,16 +631,39 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange,
             )}
           </main>
           {designer&&<aside className="oh-politics-inspector">
-            <header className="oh-politics-pane-header"><strong>Political World</strong>{dirty&&<small className="oh-pwp-dirty-notice">Unsaved changes</small>}</header>
+            <header className="oh-politics-pane-header"><strong>{detachedReview?"Detached political review":"Political World"}</strong>{dirty&&<small className="oh-pwp-dirty-notice">Unsaved changes</small>}</header>
             {selectedKey&&<><div className="oh-politics-inspector-scroll"><div className="oh-politics-identity"><PoliticsFlag url={flagFor(selectedKey)} large/><strong data-no-translate>{actorLabel(world,selectedKey)}</strong><small data-no-translate>{selectedKey}</small></div>
             <PoliticsMeter label="Government approval / 100" value={draft.approval}/>
             <PoliticsMeter label="Political stability / 100" value={draft.politicalStability}/>
             <section className="oh-politics-block"><strong>Legislature</strong>
               {composition.error?<p role="alert">{composition.error}</p>:<><PoliticsFacts items={[["Legislature seats",composition.totalSeats],["Seats held",composition.assignedSeats]]}/>
-              {composition.totalSeats>0&&composition.unlistedSeats>=0&&<div className="oh-politics-seat-bar" aria-hidden="true">{(draft.parties??[]).filter(p=>p.seats!==""&&Number(p.seats)>0).map((p,i)=><i key={i} style={{flex:Number(p.seats),background:/^#[0-9a-f]{6}$/i.test(p.color??"")?p.color:"var(--oh-ui-accent)"}}/>)}{composition.unlistedSeats>0&&<i style={{flex:composition.unlistedSeats,background:"var(--oh-grey-border)"}}/>}</div>}</>}
+              {composition.totalSeats>0&&composition.unlistedSeats>=0&&<div className="oh-politics-seat-bar" aria-hidden="true">{(displayDraft.parties??[]).filter(p=>p.seats!==""&&Number(p.seats)>0).map((p,i)=><i key={i} title={p.name+": "+p.seats} style={{flex:Number(p.seats),background:detachedReview?politicalPartyDisplayColour(p):/^#[0-9a-f]{6}$/i.test(p.color??"")?p.color:"var(--oh-ui-accent)"}}/>)}{detachedReview&&composition.independentSeats>0&&<i title="Independent seats" style={{flex:composition.independentSeats,background:"var(--oh-grey-muted)"}}/>}{detachedReview&&composition.vacantSeats>0&&<i title="Vacant seats" style={{flex:composition.vacantSeats,background:"var(--oh-grey-raised)"}}/>}{composition.unlistedSeats>0&&<i style={{flex:composition.unlistedSeats,background:"var(--oh-grey-border)"}}/>}</div>}</>}
+              {detachedReview&&reviewResult?.chamber&&<PoliticsFacts items={[["Unaccounted seats",reviewResult.chamber.unaccounted],["Independent seats",reviewResult.chamber.independentSeats],["Vacant seats",reviewResult.chamber.vacantSeats]]}/>}
               <PoliticsFacts items={[["Political parties",draft.parties?.length??0],["Power blocs",draft.powerBlocs?.length??0]]}/>
             </section>
-            <section className="oh-politics-block"><button className="oh-ad-back" type="button" disabled={blocked} onClick={()=>onOpenDiplomacy?.(selectedKey)}>Diplomacy <span aria-hidden="true">&#8594;</span></button><button className="oh-ad-back" type="button" disabled={blocked} onClick={onOpenInstitutions}>Institutions <span aria-hidden="true">&#8594;</span></button></section>
+            {detachedReview&&<section className="oh-politics-block oh-pwp-review-inspector">
+              <strong>Review status</strong>
+              <span className="oh-pwp-state">{reviewStatus?.stale?"Source changed":reviewStatus?.saved?.accepted&&!dirty?"Author reviewed":reviewResult?.nativeComplete?"Native complete":"Needs review"}</span>
+              {reviewStatus?.stale&&<p role="alert">Source changed. Export or discard the old review before editing the new proposal.</p>}
+              {reviewResult?.errors?.length>0&&<ul className="oh-pwp-review-errors">{reviewResult.errors.map((e,i)=><li key={i} data-no-translate>{e}</li>)}</ul>}
+              {reviewGroups.length>0&&<div className="oh-pwp-review-navigation">
+                <small className="oh-pwp-review-heading">{uiString("Needs attention")} <span data-no-translate>({reviewGroups.length})</span></small>
+                {reviewGroups.map(group=><div key={group.key} className="oh-pwp-review-group">
+                  <button type="button" className="oh-pwp-review-link" disabled={blocked||!group.route} onClick={()=>jumpToReview(group.route)}>
+                    <span className="oh-pwp-review-dot" aria-hidden="true"/><span><strong>{uiString(group.label)}</strong>{group.detail&&<small>{uiString(group.detail.label)}: <span data-no-translate>{group.detail.value}</span></small>}</span><span aria-hidden="true">&#8250;</span>
+                  </button>
+                  {group.items.length>0&&<details className="oh-pwp-review-targets"><summary>{uiString("Affected fields")} <span data-no-translate>({group.items.length})</span></summary>
+                    {Object.entries(group.items.reduce((all,t)=>{(all[t.collection+":"+t.entityId]||=[]).push(t);return all;},{})).map(([key,items])=><div className="oh-pwp-review-entity" key={key}>
+                      <strong data-no-translate>{items[0].name}</strong>
+                      {items.map(item=><button type="button" key={item.field} disabled={blocked} className="oh-pwp-review-field-link" onClick={()=>jumpToReview(item)}>{uiString(item.label)} <span aria-hidden="true">&#8250;</span></button>)}
+                    </div>)}
+                  </details>}
+                </div>)}
+              </div>}
+              {reviewResult?.alignmentRequired&&<p>Governing alignment remains unresolved.</p>}
+              <small>Canonical application is unavailable for detached benchmark drafts.</small>
+            </section>}
+            {!detachedReview?<section className="oh-politics-block"><button className="oh-ad-back" type="button" disabled={blocked} onClick={()=>onOpenDiplomacy?.(selectedKey)}>Diplomacy <span aria-hidden="true">&#8594;</span></button><button className="oh-ad-back" type="button" disabled={blocked} onClick={onOpenInstitutions}>Institutions <span aria-hidden="true">&#8594;</span></button></section>:null}
             </div><div className="oh-politics-save">{actions}</div></>}
           </aside>}
         </div>

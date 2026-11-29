@@ -30,8 +30,8 @@ export function PoliticsFlag({url,large=false}){
   const [failedUrl,setFailedUrl]=useState(null);
   return <span className="oh-politics-flag" data-large={large||undefined}>{url&&failedUrl!==url?<img src={bundledFlagUrl(url)} alt="" loading="lazy" onError={()=>setFailedUrl(url)}/>:<span aria-hidden="true">&#9873;</span>}</span>;
 }
-export function PoliticsSections({sections,value,onChange,disabled}){
-  return <nav className="oh-politics-sections" aria-label={uiString("Workspace sections")}>{sections.map(([key,label])=><button type="button" key={key} aria-pressed={value===key} disabled={disabled} onClick={()=>onChange(key)}>{uiString(label)}</button>)}</nav>;
+export function PoliticsSections({sections,value,onChange,disabled,attention}){
+  return <nav className="oh-politics-sections" aria-label={uiString("Workspace sections")}>{sections.map(([key,label])=><button type="button" key={key} aria-pressed={value===key} data-review-needed={attention?.includes(key)||undefined} disabled={disabled} onClick={()=>onChange(key)}>{uiString(label)}{attention?.includes(key)&&<span className="oh-pwp-review-dot" title={uiString("Needs review")}/>}</button>)}</nav>;
 }
 export function PoliticsMeter({label,value,max=100}){
   const n=value===null||value===undefined||String(value).trim()===""?null:Number(value);

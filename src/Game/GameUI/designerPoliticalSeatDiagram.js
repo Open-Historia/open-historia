@@ -1,5 +1,27 @@
 /*! Display-only projection of an already checked legislature composition. */
 export const POLITICAL_SEAT_DIAGRAM_LIMIT = 240;
+
+// Presentation only. Never assign a historical or authored party colour
+// when none is recorded. Keep the two seat views and directory in sync.
+const previewPalette=["#ce8b35","#36a7c7","#bd5261","#64a36a","#9780c8","#c99a62","#5793c5","#be78b1","#68a8a0","#a4a65a","#db7757","#8494b3","#b59a79","#7390a0","#bd9acc","#7ba86b"];
+const recordedColour=p=>/^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(p?.color??"")?p.color:null;
+const colourKey=c=>c.length===4?"#"+[...c.slice(1).toLowerCase()].map(x=>x+x).join(""):c.toLowerCase();
+export function politicalPartyDisplayColour(p){
+  return recordedColour(p)||p?._reviewDisplayColour||"var(--oh-ui-accent)";
+}
+export function politicalReviewDisplayDraft(draft){
+  const parties=draft.parties??[];
+  const used=new Set(parties.map(recordedColour).filter(Boolean).map(colourKey));
+  const colours=new Map();
+  const missing=parties.map((p,i)=>({p,i})).filter(({p})=>!recordedColour(p))
+    .sort((a,b)=>String(a.p._sourceId||a.p.id||a.p._editorKey||a.i).localeCompare(String(b.p._sourceId||b.p.id||b.p._editorKey||b.i)));
+  let extra=0;
+  for(const {i} of missing){
+    const c=previewPalette.find(x=>!used.has(x))||"hsl("+((extra++*137.508)%360).toFixed(2)+" 52% 58%)";
+    used.add(c);colours.set(i,c);
+  }
+  return {...draft,parties:parties.map((p,i)=>colours.has(i)?{...p,_reviewDisplayColour:colours.get(i)}:p)};
+}
 export function politicalSeatDiagram(parties, composition) {
   const total = composition?.totalSeats;
   if (composition?.error || !Number.isInteger(total) || total < 1 || total > POLITICAL_SEAT_DIAGRAM_LIMIT) return null;
