@@ -74,6 +74,7 @@ const fieldLabel = (type, field) => {
     if (field === "aim") return "There they";
     if (field === "formation") return "In formation";
     if (field === "posture") return "It fights to";
+    if (field === "unitType") return "Of unit type";
     if (field === "regions") {
       if (type === "send") return "Where to (each place gets that many)";
       if (type === "withdraw") return "Out of";
@@ -160,7 +161,8 @@ const CapitalCityInput = ({ value, cityName, options, loading, failed, styles, o
   );
 };
 
-const ScriptedImpactsEditor = ({ idPrefix, rows: rowsInput, polityOptions = [], citySource = {}, styles, onChange, onPickRegions }) => {
+//   unitTypeOptions   the names of the scenario's own troop types (runtime/forces/troopTypes.js), which a raise may be of
+const ScriptedImpactsEditor = ({ idPrefix, rows: rowsInput, polityOptions = [], unitTypeOptions = [], citySource = {}, styles, onChange, onPickRegions }) => {
   const rows = array(rowsInput);
   const needsCities = rows.some((row) => row.type === "relocate_capital");
   const { scenarioId = "", renames } = citySource;
@@ -258,6 +260,23 @@ const ScriptedImpactsEditor = ({ idPrefix, rows: rowsInput, polityOptions = [], 
                       <select aria-label={label} style={{ ...styles.inputStyle, boxSizing: "border-box", colorScheme: "dark", cursor: "pointer", minWidth: 0, width: "100%" }} value={kinds.includes(row.formation) ? row.formation : ""} onChange={(event) => patchRow(index, { formation: event.target.value })}>
                         <option style={optionStyle} value="">As the place calls for</option>
                         {kinds.map((kind) => <option key={kind} style={optionStyle} value={kind}>{FORMATION_LABELS[kind]}</option>)}
+                      </select>
+                    </div>
+                  );
+                }
+                // A raise of one of the scenario's own troop types, by its name; none where it has none (and the row
+                // names none: one it names that the scenario no longer has is shown, to be put right).
+                if (field === "unitType") {
+                  const named = row.unitType || "";
+                  const known = unitTypeOptions.some((name) => name.toLowerCase() === named.toLowerCase());
+                  if (unitTypeOptions.length === 0 && !named) return null;
+                  return (
+                    <div key={field} style={{ flex: "1 1 10rem", minWidth: 0 }}>
+                      <label style={styles.fieldLabelStyle}>{label}</label>
+                      <select aria-label={label} style={{ ...styles.inputStyle, boxSizing: "border-box", colorScheme: "dark", cursor: "pointer", minWidth: 0, width: "100%" }} value={named} onChange={(event) => patchRow(index, { unitType: event.target.value })}>
+                        <option style={optionStyle} value="">As its army is raised</option>
+                        {named && !known ? <option style={optionStyle} value={named} data-no-translate>{named}</option> : null}
+                        {unitTypeOptions.map((name) => <option key={name} style={optionStyle} value={name} data-no-translate>{name}</option>)}
                       </select>
                     </div>
                   );

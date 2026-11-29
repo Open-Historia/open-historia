@@ -5,7 +5,7 @@
 // The kinds every unit is (UNIT_TYPES), and the unit types a scenario names of its own (world.unitTypes), set in the
 // Scenario Editor's Wars card (GameUI/ScenarioUnitTypes.jsx) and inherited by every game made from it:
 //
-//   { id, name, base, attack, toughness, speed, icon, note, owners }
+//   { id, name, base, attack, toughness, speed, icon, note, owners, ground?, share? }
 //
 //   id         a slug, by which a unit names its type (unit.unitType); never shown
 //   name       what the player and the AI call it: "Dragon"
@@ -18,6 +18,14 @@
 //   icon       a mark of its own, at most ICON_MOST characters ("🐉"); "" for its base's
 //   note       a line on what it is, at most NOTE_MOST characters
 //   owners     the countries that may field it, by name; [] for any
+//   ground     of a land type, how broad the ground it takes as it goes forward is against an ordinary formation's
+//              of the war engine (runtime/forces/taking.js: its brush), 0 to GROUND_MOST: 2 takes a strip twice as
+//              broad, 0.5 one half as broad, and 0 takes none at all (guns, engineers, a supply column). Kept only
+//              where it is not 1
+//   share      of a land type, the share of the armies of every country that may field it that are raised of it
+//              when an army is raised without a type being named (a country's army at home, and its call-ups:
+//              runtime/forces/muster.js makeupOf), 0 to 1. Kept only where it is more than 0: a type of none is
+//              raised only where it is asked for by its name
 //
 // A unit of no such type fights, wears and moves as it always did: its figures are exactly 1 (ORDINARY).
 //
@@ -32,6 +40,10 @@ export const ICON_MOST = 4;
 export const NOTE_MOST = 240;
 export const NAME_MOST = 60;
 export const OWNERS_MOST = 64;
+export const GROUND_MOST = 3;
+// The kinds of unit the war engine fields as formations on the land (runtime/forces/constants.js LAND_KINDS): a type of
+// one of them can be raised as a formation, takes ground, and is one of a country's land army.
+export const LAND_UNIT_TYPES = Object.freeze(["infantry", "armor", "artillery", "garrison"]);
 const ID_MOST = 48;
 const UNIT_TYPE_REF_MOST = 64;
 
@@ -61,6 +73,25 @@ export const unitTypeFigure = (value, most = FIGURE_MOST) => {
   const held = number < FIGURE_LEAST ? FIGURE_LEAST : number > most ? most : number;
   return Math.round(held * 100) / 100;
 };
+
+// How broad the ground a type takes is, as kept: 0 to GROUND_MOST, to the hundredth; 1 where none is given or it is no
+// number (an ordinary formation's).
+export const unitTypeGround = (value) => {
+  if (value === null || value === undefined || value === "") return 1;
+  const number = Number(typeof value === "string" ? value.trim().replace(",", ".") : value);
+  if (!Number.isFinite(number)) return 1;
+  return Math.round((number < 0 ? 0 : number > GROUND_MOST ? GROUND_MOST : number) * 100) / 100;
+};
+
+// The share of its fielders' armies a type is raised as, as kept: 0 to 1, to the hundredth; 0 where none is given.
+export const unitTypeShare = (value) => {
+  const number = Number(typeof value === "string" ? value.trim().replace(",", ".") : value);
+  if (!Number.isFinite(number) || number <= 0) return 0;
+  return Math.round(Math.min(1, number) * 100) / 100;
+};
+
+// Whether a type is one of the land army's: raised as a formation of the war engine.
+export const isLandUnitType = (type) => LAND_UNIT_TYPES.includes(type?.base);
 
 // A mark of at most ICON_MOST characters as the eye counts them (an emoji of several code points is one).
 let graphemes = null;
@@ -100,6 +131,8 @@ export const normalizeUnitTypes = (value, { resolveOwner = null } = {}) => {
       if (named && !owners.some((other) => fold(other) === fold(named))) owners.push(named);
       if (owners.length >= OWNERS_MOST) break;
     }
+    const ground = unitTypeGround(entry.ground);
+    const share = unitTypeShare(entry.share);
     kept.push({
       id,
       name: name || id,
@@ -110,6 +143,8 @@ export const normalizeUnitTypes = (value, { resolveOwner = null } = {}) => {
       icon: unitTypeIcon(entry.icon),
       note: clean(entry.note, NOTE_MOST),
       owners,
+      ...(ground !== 1 ? { ground } : {}),
+      ...(share > 0 ? { share } : {}),
     });
   }
   return kept;
@@ -184,10 +219,19 @@ const ORDINARY_OF = Object.freeze({
 });
 const times = (value, quality) => (value === 1 ? `as ${quality}` : value === 2 ? `twice as ${quality}` : value === 0.5 ? `half as ${quality}` : `${value} times as ${quality}`);
 
-// What a type is, in a line the AI reads: its name, its base, its three figures in words, who may field it, its note.
+// The ground a land type takes, in words: "" for an ordinary formation's.
+const groundWords = (type) => {
+  if (!isLandUnitType(type)) return "";
+  const ground = unitTypeGround(type.ground);
+  if (ground === 1) return "";
+  return ground === 0 ? "; it takes no ground" : `; it takes ground ${ground === 2 ? "twice as broad" : ground === 0.5 ? "half as broad" : `${ground} times as broad`}`;
+};
+
+// What a type is, in a line the AI reads: its name, its base, its three figures in words (and, of a land type that
+// takes other than an ordinary formation's breadth of ground, how much), who may field it, its note.
 export const describeUnitType = (type) => {
   const owners = list(type?.owners);
-  return `- ${type.name}: ${type.base}; attacks ${times(type.attack, "hard")}, is ${times(type.toughness, "tough")} and moves ${times(type.speed, "fast")} as ${ORDINARY_OF[type.base] ?? "an ordinary unit"}; `
+  return `- ${type.name}: ${type.base}; attacks ${times(type.attack, "hard")}, is ${times(type.toughness, "tough")} and moves ${times(type.speed, "fast")} as ${ORDINARY_OF[type.base] ?? "an ordinary unit"}${groundWords(type)}; `
     + `${owners.length ? `fielded only by ${owners.join(", ")}` : "any country may field it"}${type.note ? `. ${type.note}` : ""}`;
 };
 

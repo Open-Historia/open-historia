@@ -39,6 +39,7 @@ import { linksAmong } from "./lines.js";
 import { nameKey, relationsOf } from "./parties.js";
 import { readGround, warStanding } from "./report.js";
 import { modeOf } from "./state.js";
+import { troopTypeName, troopTypesOf } from "./troopTypes.js";
 
 // Towns this near one of his formations are told, and no more than so many (the largest first).
 export const BRIEF_TOWNS_KM = 250;
@@ -85,8 +86,11 @@ const GIVER_WORDS = Object.freeze({ player: "the commander's order", general: "y
 const ORDER_STATE_WORDS = Object.freeze({ standing: "given", "under-way": "under way", done: "done", stopped: "stopped" });
 
 // What each formation of an army is called: its own name where it has one that no other has, else its kind
-// (its unit type, where it is of one of the scenario's own) and a number. Map of id -> label.
-export const formationLabels = (formations) => {
+// (its troop type's name, where it is of one of the scenario's own: troopTypes.js; never the id it keeps it by) and
+// a number. Map of id -> label.
+//   unitTypes   the scenario's own unit types (world.unitTypes)
+export const formationLabels = (formations, unitTypes = []) => {
+  const types = troopTypesOf(unitTypes);
   const used = new Set([nameKey(ALL_FORMATIONS)]);
   const labels = new Map();
   for (const formation of formations) {
@@ -98,7 +102,7 @@ export const formationLabels = (formations) => {
   const counts = new Map();
   for (const formation of formations) {
     if (labels.has(formation.id)) continue;
-    const word = clean(formation.unitType) || KIND_WORDS[formation.kind] || KIND_WORDS.infantry;
+    const word = troopTypeName(types, formation.unitType) || KIND_WORDS[formation.kind] || KIND_WORDS.infantry;
     let number = counts.get(word) ?? 0;
     let label = "";
     do {
@@ -157,8 +161,10 @@ const nameThem = (towns, regions) => {
 //   army                                                   { id, owner, name, general }
 //   date                                                   today, as the game writes it for a reader
 //   controllerOf, sovereignOf, groupOf, isGroup, capitalOf, kinOf   who holds what by the records (report.js readGround)
+//   unitTypes                                              the scenario's own unit types (world.unitTypes): a
+//                                                          formation of a troop type is told by its type's name
 // null where the army has no formations.
-export const buildBriefing = ({ atlas = null, cities = [], era = 2, forces = null, wars = [], army = null, date = "", controllerOf = null, sovereignOf = null, groupOf = null, isGroup = null, capitalOf = null, kinOf = null } = {}) => {
+export const buildBriefing = ({ atlas = null, cities = [], era = 2, forces = null, wars = [], army = null, date = "", controllerOf = null, sovereignOf = null, groupOf = null, isGroup = null, capitalOf = null, kinOf = null, unitTypes = [] } = {}) => {
   if (!atlas || !army) return null;
   const owner = clean(army.owner);
   const ownerKey = nameKey(owner);
@@ -170,7 +176,13 @@ export const buildBriefing = ({ atlas = null, cities = [], era = 2, forces = nul
   const { ground, holders } = reading;
   const { measure } = atlas;
   const relations = relationsOf({ wars, kinOf });
-  const labels = formationLabels(body);
+  const types = troopTypesOf(unitTypes);
+  const labels = formationLabels(body, types);
+  // A formation's kind as he is told it: its troop type's name and the kind that is, or its kind.
+  const kindOf = (formation) => {
+    const name = troopTypeName(types, formation.unitType);
+    return name ? `${name} (${formation.kind})` : formation.kind;
+  };
   const mine = new Set(body.map((formation) => formation.id));
   const reach = LINK_KM[era];
   const kmFrom = (formation, lng, lat) => kmBetween(formation.lng, formation.lat, lng, lat, measure);
@@ -344,7 +356,7 @@ export const buildBriefing = ({ atlas = null, cities = [], era = 2, forces = nul
     return {
       id: formation.id,
       label: labels.get(formation.id),
-      kind: clean(formation.unitType) || formation.kind,
+      kind: kindOf(formation),
       strength: Math.round(formation.strength),
       stock: Math.round(formation.stock * 10) / 10,
       state: formation.state,
@@ -369,7 +381,7 @@ export const buildBriefing = ({ atlas = null, cities = [], era = 2, forces = nul
     seen.push({
       id: other.id,
       owner: other.owner,
-      kind: clean(other.unitType) || other.kind,
+      kind: kindOf(other),
       strength: Math.round(other.strength),
       state: other.state,
       km: Math.round(km),

@@ -9,6 +9,11 @@
 //
 //   raise~Germany~8~city: Berlin             8 formations called up, forming up near Berlin (the place may be left
 //                                            out: at home)
+//   raise~Germany~8~city: Berlin~Panzer Grenadiers
+//                                            all of them of one of the scenario's own troop types, by its name
+//                                            (runtime/forces/troopTypes.js); with no place, the place's field is left
+//                                            empty: raise~Germany~8~~Panzer Grenadiers. Left out, they are raised as
+//                                            the country's army is
 //   send~Germany~6~region: Pomorskie~take    its 6 formations nearest there go to it: `take` its ground, `attack`
 //                                            the enemy there, or `hold` it (the default)
 //   send~Germany~6~region: Pomorskie~take~pincer
@@ -53,8 +58,9 @@ const countOf = (value) => {
   return Number.isFinite(number) && number >= 1 ? Math.min(FORCE_ORDER_COUNT_MOST, number) : null;
 };
 
-// One order, from a line or from its parts: { op, country, count?, place?, aim?, formation?, posture? }, or null
-// where it says nothing the engine can do. `count` 0 is all of them; `formation` a kind (formationNames.js).
+// One order, from a line or from its parts: { op, country, count?, place?, aim?, formation?, posture?, unitType? }, or
+// null where it says nothing the engine can do. `count` 0 is all of them; `formation` a kind (formationNames.js);
+// `unitType` the troop type a raise is of, as it was written (the engine finds it by its name or its id).
 export const readForceOrder = (input) => {
   const fields = typeof input === "string" ? input.split("~").map((field) => clean(field)) : null;
   const source = fields
@@ -83,7 +89,9 @@ export const readForceOrder = (input) => {
     const formation = after.map(formationKindNamed).find(Boolean) ?? "";
     return { op, country, count, place, aim: aim ?? (ATTACKING_KINDS.includes(formation) ? "take" : "hold"), ...(formation ? { formation } : {}) };
   }
-  return { op, country, count, ...(place ? { place } : {}) };
+  // (A raise's troop type: the field after the place.)
+  const unitType = op === "raise" ? clean(rest ? rest[2] : source.unitType, 64) : "";
+  return { op, country, count, ...(place ? { place } : {}), ...(unitType ? { unitType } : {}) };
 };
 
 // The line of an order, as it is kept and as the model is shown it.
@@ -95,6 +103,7 @@ export const forceOrderLine = (order) => {
     const formation = formationLineName(order.formation);
     return `send~${order.country}~${count}~${order.place}~${order.aim}${formation ? `~${formation}` : ""}`;
   }
+  if (order.op === "raise" && order.unitType) return ["raise", order.country, count, order.place ?? "", order.unitType].join("~");
   return [order.op, order.country, count, ...(order.place ? [order.place] : [])].join("~");
 };
 

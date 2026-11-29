@@ -13815,6 +13815,7 @@ export const askArmyGeneral = async ({ armyId = "", text = "", talk = [], signal
     isGroup: setting.readers.isGroup,
     capitalOf: setting.readers.capitalOf,
     kinOf: setting.readers.groupOwnerOf,
+    unitTypes: bundle.world.unitTypes,
   });
   if (!briefing) throw new Error("That army has no formations.");
   const variables = await buildTemplateVariables(bundle, { taskKey: "armyGeneral" });

@@ -9,6 +9,7 @@
 import { kmBetween } from "../../runtime/forces/globe.js";
 import { nameKey } from "../../runtime/forces/parties.js";
 import { modeOf } from "../../runtime/forces/state.js";
+import { troopTypeName } from "../../runtime/forces/troopTypes.js";
 
 const list = (value) => (Array.isArray(value) ? value : []);
 // A town names a place this near it.
@@ -22,11 +23,19 @@ export const ownFormations = (forces, player) => {
   return key ? list(forces?.formations).filter((formation) => nameKey(formation.owner) === key) : [];
 };
 
-// How many of each kind: [{ kind, count }], the most first.
-export const kindCounts = (formations) => {
+// How many of each kind: [{ kind, count, name? }], the most first. Those of one of the scenario's own troop types
+// are counted by the type, `name` its name (runtime/forces/troopTypes.js): never the id a formation keeps it by.
+//   types   the scenario's troop types (troopTypes.js troopTypesOf of world.unitTypes)
+export const kindCounts = (formations, types = []) => {
   const counts = new Map();
-  for (const formation of list(formations)) counts.set(formation.kind, (counts.get(formation.kind) ?? 0) + 1);
-  return [...counts].map(([kind, count]) => ({ kind, count })).sort((one, other) => other.count - one.count || (one.kind < other.kind ? -1 : 1));
+  for (const formation of list(formations)) {
+    const name = formation.unitType ? troopTypeName(types, formation.unitType) : "";
+    const key = `${formation.kind}|${name}`;
+    const entry = counts.get(key) ?? counts.set(key, { kind: formation.kind, count: 0, ...(name ? { name } : {}) }).get(key);
+    entry.count += 1;
+  }
+  const keyOf = (entry) => `${entry.kind}|${entry.name ?? ""}`;
+  return [...counts.values()].sort((one, other) => other.count - one.count || (keyOf(one) < keyOf(other) ? -1 : 1));
 };
 
 const summed = (formations) => {

@@ -139,10 +139,10 @@ test("the room writes through its own seam, and a shared game's host writes the 
   // (An order one of the player's generals gave for him is told as the general's: forcesGeneralWiring.test.js.)
   assert.match(writes, /if \(inSharedGame\(\)\) \{\s*const answer = await requestFromHost\("forces", \{ op: sent, \.\.\.\(general \? \{ general: true \} : \{\}\) \}\);/);
   assert.match(writes, /if \(turnRunning\(\)\) throw new Error\(FORCES_TURN_RUNNING\);/);
-  assert.match(writes, /const result = applyForcesOp\(world\?\.forces, sent, \{ player: game\?\.country, date: game\?\.gameDate \|\| game\?\.startDate, fieldable, by: general \? "general" : "player" \}\);/);
+  assert.match(writes, /const result = applyForcesOp\(world\?\.forces, sent, \{ player: game\?\.country, date: game\?\.gameDate \|\| game\?\.startDate, fieldable, by: general \? "general" : "player", unitTypes: world\?\.unitTypes \}\);/);
   const host = read("../../multiplayer/host/gameHost.js");
   assert.match(host, /forces: async \(connection, \{ op, general \}, seat\) => \{\s*if \(round\.status\(\)\.phase === "resolving"\) return "The round is being resolved: orders are taken once it has landed\.";\s*const sent = cleanForcesOp\(op\);/);
-  assert.match(host, /const result = applyForcesOp\(world\?\.forces, sent, \{ player: seat\.country, date: clean\(game\?\.gameDate\), fieldable, by: general === true \? "general" : "player" \}\);/, "whose formations they are is the seat's country");
+  assert.match(host, /const result = applyForcesOp\(world\?\.forces, sent, \{ player: seat\.country, date: clean\(game\?\.gameDate\), fieldable, by: general === true \? "general" : "player", unitTypes: world\?\.unitTypes \}\);/, "whose formations they are is the seat's country");
   assert.match(read("../../multiplayer/game/messages.js"), /forces: obj\(\{ t: literal\("forces"\), id: REQUEST_ID, op: json\(4\), general: bool\(\) \}, \["general"\]\),/);
   // Troops are sent onto ground they have no leave to be on only on the player's word.
   // (Several orders given at once are asked about once: every country whose ground any of them goes onto.)
@@ -285,7 +285,8 @@ test("Call up raises new formations, and is told apart from Formation in what it
   const tools = read("../Map/ForcesTools.jsx");
   assert.match(tools, /if \(named !== "callup"\) takeTool\("pan"\);/);
   assert.match(panel, /callUpTownNear\(stationsOf\(atlasRef\.current, playerRef\.current, \{ cities: citiesRef\.current, holderOf: holders\.holder \}\), place, atlasRef\.current\?\.measure\)/);
-  assert.match(panel, /act\(\{ op: "callup", count, \.\.\.\(callupTown \? \{ near: callupTown\.at \} : \{\}\) \}\)/, "and the op names no formations");
+  // (All of one of the scenario's own troop types, where the player picks one: runtime/forces/troopTypes.js.)
+  assert.match(panel, /act\(\{ op: "callup", count, \.\.\.\(callupTown \? \{ near: callupTown\.at \} : \{\}\), \.\.\.\(unitType \? \{ unitType \} : \{\}\) \}\)/, "and the op names no formations");
   const plates = read("forcesPlates.jsx");
   assert.match(plates, /New formations, drafted from your country's men\. None of the formations you have now is moved\./);
   assert.match(plates, /They form up in your towns nearest <Name>\{town\}<\/Name> as the weeks pass\./, "the town by its name");

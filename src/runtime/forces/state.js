@@ -42,8 +42,10 @@
 //     spots       { regionId: { holder: [[lng, lat], ...] } }: of a region held
 //                 in parts, a few places deep inside each holder's ground,
 //                 where a thing put in that holder's part stands
-//     callups     [{ owner, since, want, raised }]: formations a country is calling
-//                 up, since when, how many in all and how many have come
+//     callups     [{ owner, since, want, raised, unitType? }]: formations a country is calling
+//                 up, since when, how many in all and how many have come; of one of
+//                 the scenario's troop types (troopTypes.js) where it names one, by
+//                 its id (a country's call-up of no type is raised as its mix is)
 //     mustered    [name, ...]: who has been given the army it keeps in peace
 //                 (begin.js). Nobody is given one twice: an army that is
 //                 destroyed is not there again the next turn
@@ -614,11 +616,14 @@ const callupsOf = (value) => {
     const owner = clean(entry?.owner);
     const want = Math.round(numberIn(entry?.want, 0, FORMATIONS_MOST, 0));
     const raised = Math.round(numberIn(entry?.raised, 0, FORMATIONS_MOST, 0));
-    if (!owner || seen.has(owner) || !(want > raised)) continue;
-    seen.add(owner);
+    // (One call-up a country and a troop type: those of no type are one, each type's another.)
+    const unitType = clean(entry?.unitType, 60);
+    const key = `${owner}|${unitType}`;
+    if (!owner || seen.has(key) || !(want > raised)) continue;
+    seen.add(key);
     // (Where the story said they are to form up: its towns nearest there first. run.js callUp.)
     const near = pointOf(entry?.near);
-    out.push({ owner, since: clean(entry?.since, 40), want, raised, ...(near ? { near } : {}) });
+    out.push({ owner, since: clean(entry?.since, 40), want, raised, ...(near ? { near } : {}), ...(unitType ? { unitType } : {}) });
   }
   return out;
 };
