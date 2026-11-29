@@ -48,7 +48,14 @@ import { eventPartyNames } from "./eventParties.js";
 // The small search a country nobody plays makes before it gives a plan (planner.js createCommander): the first
 // three plans its network puts first, each tried four days ahead on a copy of the war. Only where what it has learnt
 // is a network (plannerPolicy.js); "Both": a detailed reading and a small search in a game (the owner, 2026-11-18).
-export const COMMANDER_SEARCH = Object.freeze({ shortlist: 3, days: 4 });
+// "this is ridiculous" (the owner, 2026-11-29, of a 90-day skip whose war was still being fought after six minutes):
+// most of a long war's time was its commanders trying plans on copies of it, every country at war every few days. A
+// turn's whole run may spend so much on trying (copy-days: planner.js searchCost), spread over its days; past it, a
+// commander gives what its judgement puts first. A week's skip of a big war still tries most of its looks; a
+// season's tries the first few of each stretch of days. Counted in the war's own terms, so the same turn is the same
+// war on any machine.
+export const SEARCH_BUDGET = 16000;
+export const COMMANDER_SEARCH = Object.freeze({ shortlist: 3, days: 4, budget: SEARCH_BUDGET });
 
 // The mark on what the engine itself wrote into a turn's events: the same as
 // the old engine's, so that a turn applied a second time takes it out again
@@ -210,7 +217,7 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
     script: [...list(script), ...moments.filter((moment) => moment.script).map((moment) => ({ day: moment.day, ...moment.script }))],
     // Every country nobody plays is led by the commander (runtime/forces/planner.js): it reads its war and
     // decides, by what it has learnt, which way of fighting it calls for.
-    staff: createStaff({ players, postureOf: (owner) => leaning.get(fold(owner)) ?? "attack", command: typeof command === "function" ? command : createCommander({ search: COMMANDER_SEARCH, pool }) }),
+    staff: createStaff({ players, postureOf: (owner) => leaning.get(fold(owner)) ?? "attack", command: typeof command === "function" ? command : createCommander({ search: { ...COMMANDER_SEARCH, span: span.days }, pool }) }),
     onDay: Object.assign((run, day) => {
       for (const moment of byDay.get(day) ?? []) {
         if (moment.wars) run.setWars(moment.wars);
