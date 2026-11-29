@@ -62,6 +62,12 @@
 //                 from: { regionId: [[to, base, [[since, row], ...]], ...] } (goneOf below; null where the run that
 //                 wrote the forces kept no such record)
 //     tracks      the way each formation went in the last run, made small (tracks.js), for the map's arrows
+//     fleets      the fleets at sea and in port (fleets.js): kept beside the formations, never among them
+//     navies      [name, ...]: who has been given the navy it keeps in peace (begin.js), as `mustered` is for armies
+//     yards       [{ owner, kind, since, days, near? }]: ships a country is building, each a fleet launched `days`
+//                 after `since` in its harbour nearest `near` (naval.js)
+//     seas        what the last run's fleets did at sea, for the turn to keep and tell: its battles, the blockades
+//                 it pressed and the water each side commanded (naval.js seaResult)
 //   }
 //
 // A formation:
@@ -115,9 +121,10 @@
 //
 // Pure, and runs in bare node.
 
-import { ARMIES_MOST, BASE_WORKS_MOST, FORMATIONS_MOST, FORMATIONS_PER_OWNER_MOST, FULL_STRENGTH, LAND_KINDS, ORDERS_MOST } from "./constants.js";
+import { ARMIES_MOST, BASE_WORKS_MOST, FORMATIONS_MOST, FORMATIONS_PER_OWNER_MOST, FULL_STRENGTH, LAND_KINDS, NAVAL_KINDS, ORDERS_MOST } from "./constants.js";
 import { formationKindOf } from "./formationNames.js";
 import { FORMATIONS_PER_POINT, FORMATIONS_PER_POINT_FIRST } from "./muster.js";
+import { fleetRecord, fleetsOf } from "./fleets.js";
 import { emptyTracks, tracksOf } from "./tracks.js";
 
 export const FORCES_VERSION = 1;
@@ -304,7 +311,7 @@ function writtenDown() {
 export const SEATED = 1;
 // (Forces with no formations have nobody to keep apart.)
 const seatedOf = (value, formations) => (formations.length === 0 || Number(value) >= SEATED ? SEATED : 0);
-export const emptyForces = () => read({ v: FORCES_VERSION, next: 1, formations: [], armies: [], orders: [], lines: {}, clock: 0, claims: {}, bases: {}, shares: {}, spots: {}, callups: [], mustered: [], guessed: [], perPoint: FORMATIONS_PER_POINT, seated: SEATED, filled: [], gone: null, tracks: emptyTracks() });
+export const emptyForces = () => read({ v: FORCES_VERSION, next: 1, formations: [], armies: [], orders: [], lines: {}, clock: 0, claims: {}, bases: {}, shares: {}, spots: {}, callups: [], mustered: [], guessed: [], perPoint: FORMATIONS_PER_POINT, seated: SEATED, filled: [], gone: null, tracks: emptyTracks(), fleets: [], navies: [], yards: [], seas: null });
 
 // A formation read through its bounds, from a record or a row (formationRow); null where it is none.
 export const formationRecord = (given) => {
@@ -749,10 +756,52 @@ const readForces = (value) => {
     const number = Number(/(\d+)$/.exec(id)?.[1]);
     if (Number.isFinite(number) && number >= next) next = number + 1;
   }
+  const fleets = fleetsOf(value.fleets, seen);
+  // (A fleet's id is never used again either.)
+  for (const fleet of fleets) {
+    const number = Number(/(\d+)$/.exec(fleet.id)?.[1]);
+    if (Number.isFinite(number) && number >= next) next = number + 1;
+  }
   const claims = claimsOf(value.claims);
   const mustered = musteredOf(value.mustered);
   const guessed = musteredOf(value.guessed);
-  return read({ v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), clock: Math.round(numberIn(value.clock, 0, 1e7, 0)), claims, bases: basesOf(value.bases, claims), shares: sharesOf(value.shares, claims), spots: spotsOf(value.spots, claims), callups: callupsOf(value.callups), mustered, guessed, perPoint: perPointOf(value.perPoint, mustered, formations), seated: seatedOf(value.seated, formations), filled: filledOf(value.filled), gone: goneOf(value.gone), tracks: tracksOf(value.tracks, seen) });
+  // (The ways of the fleets are kept with those of the formations.)
+  const tracked = new Set([...seen, ...fleets.map((fleet) => fleet.id)]);
+  return read({ v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), clock: Math.round(numberIn(value.clock, 0, 1e7, 0)), claims, bases: basesOf(value.bases, claims), shares: sharesOf(value.shares, claims), spots: spotsOf(value.spots, claims), callups: callupsOf(value.callups), mustered, guessed, perPoint: perPointOf(value.perPoint, mustered, formations), seated: seatedOf(value.seated, formations), filled: filledOf(value.filled), gone: goneOf(value.gone), tracks: tracksOf(value.tracks, tracked), fleets, navies: musteredOf(value.navies), yards: yardsOf(value.yards), seas: seasOf(value.seas) });
+};
+
+// Ships a country is building: [{ owner, kind, since, days, near? }], each launched as a fleet `days` after `since`.
+const YARDS_MOST = 600;
+const yardsOf = (value) => {
+  const out = [];
+  for (const entry of list(value)) {
+    const owner = clean(entry?.owner);
+    const kind = NAVAL_KINDS.includes(entry?.kind) ? entry.kind : "";
+    const days = Math.round(numberIn(entry?.days, 0, 3650, -1));
+    if (!owner || !kind || days < 0 || out.length >= YARDS_MOST) continue;
+    const near = pointOf(entry?.near);
+    out.push({ owner, kind, since: clean(entry?.since, 40), days, ...(near ? { near } : {}) });
+  }
+  return out;
+};
+
+// What the last run's fleets did at sea (naval.js seaResult): its battles, the blockades pressed and the water each
+// side commanded at its end, for the turn to keep and tell and the map to draw. null where nothing was fought at sea.
+const SEA_BATTLES_MOST = 40;
+const BLOCKADED_MOST = 40;
+const COMMAND_MOST = 2000;
+const seasOf = (value) => {
+  if (!isRecord(value)) return null;
+  const battles = list(value.battles).filter(isRecord).slice(-SEA_BATTLES_MOST);
+  const blockades = list(value.blockades).filter((entry) => isRecord(entry) && clean(entry.country)).slice(0, BLOCKADED_MOST);
+  const command = [];
+  for (const row of list(value.command)) {
+    const owner = clean(row?.[0]);
+    const [lng, lat, km] = [Number(row?.[1]), Number(row?.[2]), Number(row?.[3])];
+    if (!owner || !Number.isFinite(lng) || !Number.isFinite(lat) || Math.abs(lat) > 90 || !(km > 0) || command.length >= COMMAND_MOST) continue;
+    command.push([owner, round(lng, 1e4), round(lat, 1e4), Math.round(km)]);
+  }
+  return { battles, blockades, command };
 };
 
 // A new id of a kind ("f" a formation, "a" an army, "o" an order), and the forces with the number spent.
@@ -810,6 +859,19 @@ export const withOrder = (forces, given, { date = "" } = {}) => {
   return [READ.has(forces) ? read(next) : next, order];
 };
 
+// The forces with fleets added (a navy raised, an old save's fleets carried over): [forces, fleets].
+export const withFleets = (forces, given) => {
+  const next = { ...forces, fleets: [...list(forces.fleets)] };
+  const added = [];
+  for (const entry of list(given)) {
+    const fleet = fleetRecord({ state: "in-port", ...entry, id: mint(next, "f") });
+    if (!fleet) continue;
+    next.fleets.push(fleet);
+    added.push(fleet);
+  }
+  return [READ.has(forces) ? read(next) : next, added];
+};
+
 // Many formations added at once (a new game's armies): [forces, formations].
 export const withFormations = (forces, given) => {
   const next = { ...forces, formations: [...forces.formations] };
@@ -837,6 +899,13 @@ export const forcesForViewer = (forces, viewer) => {
     armies: all.armies.filter((army) => mine(army.owner)),
     orders: all.orders.filter((order) => mine(order.owner)),
     callups: all.callups.filter((callup) => mine(callup.owner)),
+    // (A fleet is seen as a formation is; what it was told to do, and what it carries, are its country's.)
+    fleets: all.fleets.map((fleet) => {
+      if (mine(fleet.owner)) return fleet;
+      const { cargo: _cargo, ...seen } = fleet;
+      return { ...seen, order: null };
+    }),
+    yards: all.yards.filter((entry) => mine(entry.owner)),
   });
 };
 
@@ -881,6 +950,12 @@ export const renameInForces = (forces, from, to) => {
     spots,
     mustered: musteredOf(all.mustered.map((entry) => (is(entry) ? name : entry))),
     filled: all.filled.map((entry) => swap(swap(entry, "from"), "to")),
+    fleets: all.fleets.map((fleet) => {
+      const owned = swap(fleet);
+      return owned.order && is(owned.order.against) ? { ...owned, order: { ...owned.order, against: name } } : owned;
+    }),
+    navies: musteredOf(all.navies.map((entry) => (is(entry) ? name : entry))),
+    yards: all.yards.map((entry) => swap(entry)),
   });
 };
 
@@ -941,6 +1016,10 @@ export const withoutPolityInForces = (forces, code, { heirOf = () => "", holderO
     shares,
     spots,
     mustered: all.mustered.filter((entry) => !is(entry)),
+    // (Its fleets go down with it, and what they carried with them; a fleet sent against it has nobody to go against.)
+    fleets: all.fleets.filter((fleet) => !is(fleet.owner)).map((fleet) => (fleet.order && is(fleet.order.against) ? { ...fleet, order: null } : fleet)),
+    navies: all.navies.filter((entry) => !is(entry)),
+    yards: all.yards.filter((entry) => !is(entry.owner)),
   });
 };
 

@@ -14,7 +14,8 @@
 //               that changes hands in the world's records starts again at 0,
 //               and its new holder lays the line forward from a neighbour
 //               already laid (or in from the sea, where it has a port to bring
-//               it from), RAILHEAD_KM a day: slower than a fast advance. Only
+//               it from, on a coast its side's fleets keep open: naval.js
+//               commandSea), RAILHEAD_KM a day: slower than a fast advance. Only
 //               a region laid in full passes the line on to the next, and only
 //               over a crossing its side holds.
 //   the source  A country's lines begin on its home soil: in the part of its
@@ -149,7 +150,9 @@ export const networkOf = (run, owner) => {
     // Home soil: its own or a partner's lawful land; for a group, its own area.
     if (friend(holders.sovereign(region)) || (isGroup && nameKey(holders.group(region)) === key)) home[region] = 1;
   }
-  const open = typeof run.seaOpen === "function" ? run.seaOpen(owner) !== false : true;
+  // (By sea only through a coast its side keeps open: one whose water its enemies' fleets command brings nothing in
+  // and sends nothing out. naval.js commandSea)
+  const open = (region) => typeof run.seaOpenAt !== "function" || run.seaOpenAt(owner, region);
   const SEA = count;
   const joined = (region, link, next) => laid[next] === 1 && crossingHeld(run, link, friend);
 
@@ -164,14 +167,14 @@ export const networkOf = (run, owner) => {
       const node = stack.pop();
       if (node === SEA) {
         for (let region = 0; region < count; region += 1) {
-          if (laid[region] && part[region] < 0 && coastal(atlas, region)) {
+          if (laid[region] && part[region] < 0 && coastal(atlas, region) && open(region)) {
             part[region] = parts;
             stack.push(region);
           }
         }
         continue;
       }
-      if (open && part[SEA] < 0 && coastal(atlas, node)) {
+      if (part[SEA] < 0 && coastal(atlas, node) && open(node)) {
         part[SEA] = parts;
         stack.push(SEA);
       }
@@ -237,14 +240,14 @@ export const networkOf = (run, owner) => {
     if (d > far[node]) continue;
     if (node === SEA) {
       for (let region = 0; region < count; region += 1) {
-        if (!laid[region] || !coastal(atlas, region) || d + SEA_END_KM >= far[region]) continue;
+        if (!laid[region] || !coastal(atlas, region) || d + SEA_END_KM >= far[region] || !open(region)) continue;
         far[region] = d + SEA_END_KM;
         sea[region] = 1;
         heapPush(heap, far[region], region);
       }
       continue;
     }
-    if (open && coastal(atlas, node) && d + SEA_END_KM < far[SEA]) {
+    if (coastal(atlas, node) && d + SEA_END_KM < far[SEA] && open(node)) {
       far[SEA] = d + SEA_END_KM;
       heapPush(heap, far[SEA], SEA);
     }

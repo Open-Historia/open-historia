@@ -14,7 +14,10 @@
 //   by sea         where there is no way overland it marches to a harbour,
 //                  sails from coast to coast (sealanes.js) and comes ashore at
 //                  the harbour nearest where it was sent, on a friend's coast
-//                  or an enemy's. At sea it fights nobody and is fed by its ships
+//                  or an enemy's. At sea it fights nobody and is fed by its
+//                  ships, and an enemy's warships that come upon it with none
+//                  of its own side's about cut it up (naval.js). One aboard a
+//                  transport does not march: it goes where the ship goes
 //   what stops it  an enemy formation: nobody walks past one. It halts in
 //                  contact, and fights if either means to (combat.js). The
 //                  enemy's line: nobody walks between two of his formations
@@ -395,6 +398,16 @@ const marchOne = (run, troop) => {
 export const moveTroops = (run) => {
   for (const troop of run.troops) {
     if (troop.gone) continue;
+    // (One aboard a transport goes where the ship goes: naval.js.)
+    if (troop.aboard) {
+      troop.moved = 0;
+      troop.fromLng = troop.lng;
+      troop.fromLat = troop.lat;
+      troop.fromRegion = troop.region;
+      troop.pinned = false;
+      troop.stuck = "";
+      continue;
+    }
     if (troop.idle && !troop.task.goal && !Array.isArray(troop.task.then)) {
       troop.moved = 0;
       troop.fromLng = troop.lng;

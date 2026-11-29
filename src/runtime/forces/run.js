@@ -29,6 +29,10 @@
 //                              (taking.js, ground.js)
 //   9. the evening             digging in, rest, replacements, the day's supply used, the broken rally
 //
+// And at sea, on the same day (naval.js): ships launched from the yards and the admiralties' orders in the morning,
+// who commands the water before supply comes up (a coast the enemy commands brings nothing in), the fleets' sailing
+// beside the marching, their battles beside the fighting, transports putting troops ashore, and the blockades pressed.
+//
 // Its result is the forces as they now stand, the regions that changed hands,
 // what there is to tell (the fights, by place; the log), and what it cost each
 // country. Nothing in it is a battlefield.
@@ -40,6 +44,8 @@ import { fightDay } from "./combat.js";
 import { createDirector } from "./director.js";
 import { kmBetween } from "./globe.js";
 import { createGround } from "./ground.js";
+import { admiralty } from "./admiralty.js";
+import { commandSea, enlistFleets, fightAtSea, fleetEvening, fleetsResult, landCargo, landTroops, launchFleets, layDown, orderFleets, pressBlockades, raiseFleet, sailFleets, seaResult, stowCargo } from "./naval.js";
 import { drawLines } from "./lines.js";
 import { fileNearby, sheetOf } from "./nearby.js";
 import { markDanger, moveTroops } from "./march.js";
@@ -107,7 +113,9 @@ const terrainOf = (atlas, areas) => {
 //   qualityOf        (owner) => what its troops are worth against an ordinary country's (1)
 //   figuresOf        (formation) => { attack, toughness, speed } of its unit type
 //   menLeft          (owner) => the men it can still call on for replacements (Infinity where nobody counts)
-//   seaOpen          (owner) => false where it cannot bring supply in by sea (a blockade)
+//   seaWorthOf       (owner) => what its ships are worth against an ordinary country's (1); 0 where it has no navy
+//   seas             the seas the map names: [{ name, aliases, point: [lng, lat] }], for the story's orders to a sea and
+//                    for what a battle at sea is called (naval.js)
 //   armySizeOf       (owner) => all the formations it can field (muster.js armySizeOf of its weight)
 //   musterOf         (owner) => { table }: the share of a call-up that has come in on each day since it began
 //   mixOf            (owner) => { armour, artillery }: its own shares of each kind, or null for its era's
@@ -185,7 +193,6 @@ export const createForcesRun = (input = {}) => {
     networks: new Map(),
     networksStale: false,
     railheads: new Map(),
-    seaOpen: typeof input.seaOpen === "function" ? input.seaOpen : null,
     danger: new Map(),
     driven: new Map(),
     links: [],
@@ -343,6 +350,9 @@ export const createForcesRun = (input = {}) => {
     run.orders.push({ ...order, troops });
     if (order.stand) for (const troop of troops) troop.stand = true;
   }
+  // The fleets, and those aboard them (naval.js).
+  const seaWorthOf = typeof input.seaWorthOf === "function" ? input.seaWorthOf : () => 1;
+  enlistFleets(run, stored, { figuresOf, qualityOf: (owner) => seaWorthOf(owner), daysSince: input.daysSince });
 
   // ---- what the caller and the staffs may do on a day ------------------------------------
 
@@ -393,6 +403,11 @@ export const createForcesRun = (input = {}) => {
     if (changed > 0) run.wake(owner);
     return changed;
   };
+  // A fleet raised during the run, an order given a country's fleets, and ships laid down in its yards (naval.js).
+  run.raiseFleet = (given) => raiseFleet(run, given);
+  run.orderFleets = (owner, fleets, given) => orderFleets(run, owner, fleets, given);
+  run.layDown = (owner, count, given) => layDown(run, owner, count, given);
+  run.landTroops = (owner, given) => landTroops(run, owner, given);
   // A formation raised during the run.
   run.raise = (given) => {
     const record = formationRecord({ stock: 0, ...given, id: `f${run.next}` });
@@ -823,26 +838,41 @@ export const createForcesRun = (input = {}) => {
     else if (typeof input.staff === "function") input.staff(run, run.day);
     rest();
   };
+  const played = new Set(list(input.players).map(nameKey));
   const rest = () => {
     muster();
+    // (Ships done in the yards put to sea, and the admiralties of the countries nobody plays order their fleets.)
+    launchFleets(run);
+    admiralty(run, { played });
     index();
     markIdle();
     drawLines(run);
     markDanger(run);
+    // (Who commands the water this morning: what comes in by sea comes through a coast its side keeps open.)
+    commandSea(run);
     feedTroops(run);
     assignTasks(run);
+    sailFleets(run);
     moveTroops(run);
-    // (However close they passed by one another on the way, at the end of the day nobody stands on another's place.)
+    // (However close they passed by one another on the way, at the end of the day nobody stands on another's place;
+    // those aboard a ship are where it is.)
     keepRunApart(run);
+    stowCargo(run);
     run.tracker?.day(run);
     index();
     manLines(run.lines, run.troops, { friendly: run.relations.together, standing: run.standing, measure: atlas.measure });
     fightDay(run);
+    fightAtSea(run);
+    // (Those aboard a ship a battle held are where it was held.)
+    stowCargo(run);
+    landCargo(run);
     // (The lines as the day leaves them: where everybody now stands, less those broken in the day's fighting.)
     drawLines(run);
     claimGround(run);
     settleGround(run);
     evening();
+    fleetEvening(run);
+    pressBlockades(run);
     // (The day's strokes laid down as what they came to, a row or two a region: ground.js layDown. A copy of the war
     // trying a plan keeps its few as they are.)
     if (run.fidelity !== TRIAL_FIDELITY) run.ground.layDown();
@@ -870,6 +900,8 @@ export const createForcesRun = (input = {}) => {
       dry: troop.dry,
     })).filter(Boolean);
     const kept = run.ground.write();
+    const fleets = fleetsResult(run);
+    const seas = seaResult(run);
     const forces = normalizeForces({
       v: FORCES_VERSION,
       next: run.next,
@@ -892,7 +924,11 @@ export const createForcesRun = (input = {}) => {
       filled: run.filled,
       // (What the run let go of a region's ground while it ran, for the map to play the days before from: ground.js.)
       gone: run.ground.gone(),
-      tracks: writeTracks(run.tracker, { days: run.day, from: input.date, ids: new Set(formations.map((formation) => formation.id)) }),
+      tracks: writeTracks(run.tracker, { days: run.day, from: input.date, ids: new Set([...formations.map((formation) => formation.id), ...fleets.map((fleet) => fleet.id)]) }),
+      fleets,
+      navies: stored.navies,
+      yards: run.yards.map(({ began: _began, ...entry }) => entry),
+      seas,
     });
     const losses = [...run.losses.values()].map((entry) => ({ owner: entry.owner, strength: Math.round(entry.strength * 100) / 100, men: Math.round((entry.strength / FULL_STRENGTH) * MEN_PER_FORMATION[era]), destroyed: entry.destroyed, surrendered: entry.surrendered }));
     return {
@@ -927,6 +963,8 @@ export const createForcesRun = (input = {}) => {
       fortifications: writeLines(input.fortifications, run.lines),
       // (Not kept in the world: the outlines of each pocket's fills, for the turn to join, forcesApply.js.)
       fillsMade: run.fillsMade,
+      // What was done at sea (naval.js seaResult): its battles, the blockades pressed, the water commanded. null for nothing.
+      seas,
     };
   };
 

@@ -4,8 +4,8 @@
 // 1500, 1500 to 1849, 1850 to 1944, from 1945: runtime/unitMotion.js eraOf).
 
 // ---- formations ------------------------------------------------------------------------
-// The kinds of formation that walk the map. (Fleets and air wings are the
-// world's units and other engines'.)
+// The kinds of formation that walk the map. (Fleets are the engine's too, at sea: below and fleets.js. Air wings are
+// the world's units, and strike from there.)
 export const LAND_KINDS = Object.freeze(["infantry", "armor", "artillery", "garrison"]);
 // What a formation at full strength is, and how many men that stands for.
 export const FULL_STRENGTH = 100;
@@ -244,6 +244,72 @@ export const TRIAL_FRONT_OF_BRUSH = 1.1;
 // to do that day but stand: it is not marched, looks for nobody to go for, and fights nobody unless one of the enemy
 // comes within contact of it by evening.
 export const IDLE_WAKE_OF_SEEK = 1.25;
+
+// ---- the war at sea (fleets.js, naval.js, admiralty.js) -------------------------------------
+// "lets build a full naval war system into the war engine" (the owner, 2026-11-29). A fleet is a formation at sea:
+// a squadron of one kind of ship, of a country, under orders, fought on the same days as the troops ashore.
+//   battleline   the heavy ships: galleys of war, ships of the line, battleships, a carrier's group
+//   escorts      the light ships that screen the rest and hunt submarines: frigates, cruisers, destroyers
+//   submarines   from 1850 on: raiders of shipping, hard to bring to battle, easy prey for escorts
+//   transports   troopships: they carry land formations and put them ashore, and fight nobody
+export const NAVAL_KINDS = Object.freeze(["battleline", "escorts", "submarines", "transports"]);
+// The kinds a country of each era builds, in the shares its navy is raised in.
+export const NAVY_MIX = Object.freeze([
+  Object.freeze({ battleline: 0.5, escorts: 0.3, transports: 0.2 }),
+  Object.freeze({ battleline: 0.45, escorts: 0.35, transports: 0.2 }),
+  Object.freeze({ battleline: 0.3, escorts: 0.35, submarines: 0.2, transports: 0.15 }),
+  Object.freeze({ battleline: 0.25, escorts: 0.4, submarines: 0.2, transports: 0.15 }),
+]);
+// What each kind is worth in a fight at sea, against battleline at 1: what it brings, and what it takes to sink it.
+export const SEA_ATTACK = Object.freeze({ battleline: 1.6, escorts: 0.8, submarines: 1, transports: 0 });
+export const SEA_DEFENCE = Object.freeze({ battleline: 1.4, escorts: 0.8, submarines: 0.6, transports: 0.4 });
+// Escorts are this much better against submarines, and submarines this much better against transports and troops at sea.
+export const HUNTS_SUBMARINES = 2.5;
+export const PREYS_ON_SHIPPING = 2;
+// Kilometres a day under way: oars, sail, steam, turbines (the old war at sea's, runtime/naval/engine.js). Submarines
+// a little slower, transports a little slower again.
+export const FLEET_KM = Object.freeze([130, 200, 480, 750]);
+export const KIND_PACE = Object.freeze({ battleline: 1, escorts: 1.15, submarines: 0.7, transports: 0.85 });
+// How near two hostile fleets come before they may meet (a fleet at sea finds another only within sight, by scouts,
+// by aircraft), and how far a fleet commands the water about it: what passes there is its to stop, and a coast within
+// it is closed to its enemy's shipping (the old war at sea's reach, NAVAL_REACH_KM).
+export const SEA_CONTACT_KM = Object.freeze([60, 100, 180, 300]);
+export const COMMAND_KM = Object.freeze([150, 300, 600, 900]);
+// A fleet sent to attack goes after the enemy this many times its command away; nearer than its contact it is upon him.
+export const SORTIE_COMMANDS = 3;
+// A day's chance that hostile fleets in contact are brought to battle: the least, and up to this much more for the
+// keenest of them (by its order: KEEN), less where one of them is a submarine not looking for a fight (EVADES).
+export const ENGAGE_LEAST = 0.15;
+export const ENGAGE_SPAN = 0.6;
+export const KEEN = Object.freeze({ attack: 1, blockade: 0.8, escort: 0.8, patrol: 0.7, sail: 0.4, transport: 0.2, port: 0.15 });
+export const EVADES = 0.4;
+// A battle: the strength an evenly matched side loses, before how hard it was fought; a fleet at or under SUNK_AT
+// afterwards goes down, one under BREAKS_AT breaks off for its port, and so does every fleet of a side whose share of
+// the battle's weight was under LOST_UNDER. A fleet that has fought is in no state to fight again for REFIT_DAYS.
+export const SEA_BATTLE_LOSS = 20;
+export const SUNK_AT = 10;
+export const BREAKS_AT = 35;
+export const LOST_UNDER = 0.42;
+export const REFIT_DAYS = 14;
+// Troops at sea that an enemy warship comes upon with none of their own side's warships within its command: the
+// strength they lose a day to a full enemy fleet, and the same for transports caught without an escort.
+export const CONVOY_LOSS = 18;
+// In a port of its own side's, a fleet is made good this much strength a day.
+export const DOCKYARD_PER_DAY = 1.2;
+// A fleet is in port within this of one of its side's harbours.
+export const PORT_KM = 30;
+// What a transport carries: land formations a transport fleet at full strength lifts.
+export const TRANSPORT_LIFT = Object.freeze([4, 6, 10, 12]);
+// The formations a fleet stands for, as a navy is raised: a country's navy is a fleet for so many points of its
+// weight, and never more than so many.
+export const FLEETS_PER_POINT = 0.5;
+export const NAVY_MOST = 24;
+export const FLEETS_MOST = 4000;
+// The days a fleet takes to build, by era: galleys in a season, battleships in years (a country at war builds faster
+// than this in its yards: these are the war's).
+export const BUILD_DAYS = Object.freeze([60, 120, 240, 300]);
+// A blockade is pressed from within COMMAND_KM of the blockaded coast; the coast is read at this many places at most.
+export const BLOCKADE_STATIONS = 48;
 
 // ---- a player's order as an intent (intent.js) ------------------------------------------
 // How far to either side of its own way a formation of a player's order may go, and how far it may walk in all on

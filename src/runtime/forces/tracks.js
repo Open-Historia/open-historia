@@ -77,7 +77,8 @@ export const createTrackRecorder = () => {
     ways,
     day: (run) => {
       const today = run.day;
-      for (const troop of run.troops) {
+      // (The fleets' ways are kept with the formations': naval.js.)
+      for (const troop of run.fleets ? [...run.troops, ...run.fleets] : run.troops) {
         if (troop.gone || !Number.isFinite(troop.lng) || !Number.isFinite(troop.lat)) continue;
         let way = ways.get(troop.id);
         if (!way) {
