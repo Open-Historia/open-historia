@@ -144,14 +144,20 @@ const stripsOf = (shape) => {
 
 // The squares the map is looked at in to know the region a place lies in (atlas regionAt), in degrees, each split
 // into so many a side where a border passes through it; how far round a square a border is looked for, in degrees
-// (far more than the sum that says whether a place is inside a shape is ever out by); the most squares kept; and
-// what a square a border passes through is marked.
+// (far more than the sum that says whether a place is inside a shape is ever out by); and what a square a border
+// passes through, and one not looked at yet, are marked.
 const SQUARE_DEGREES = 0.05;
 const SQUARE_SPLIT = 8;
 const SQUARE_MARGIN = 1e-9;
-const SQUARE_SPAN = 1 << 22;
-const SQUARES_KEPT_MOST = 1 << 22;
+// The squares are kept by blocks of BLOCK_SQUARES a side (each a sheet of numbers), so many blocks and split squares
+// at most (some 30 MB: past them all are let go and looked at again); a square is looked for only within so many
+// squares of the map's middle either way.
+const BLOCK_SQUARES = 32;
+const BLOCKS_KEPT_MOST = 8192;
+const SPLITS_KEPT_MOST = 65536;
+const SQUARES_FROM_MIDDLE_MOST = 1 << 19;
 const MIXED = -3;
+const UNKNOWN = -2;
 
 // Whether an edge of a shape meets a box (west, south, east, north): its own box meets it, and the box's corners
 // are not all to one side of it.
@@ -650,10 +656,13 @@ export const buildAtlas = (regionList, { water = null, map = null } = {}) => {
   }
 
   const filed = fileShapes(regions.flatMap((region) => region.shapes));
-  // Squares of the map no border passes through, and the region each lies in (squaresFor): kept as they are asked.
-  const squares = new Map();
-  const fineSquares = new Map();
-  // The region the whole of a square lies in, or -1 where it lies in none, or MIXED where a border passes through it.
+  // Squares of the map no border passes through, and the region each lies in (squareAt): kept as they are asked, by
+  // blocks of them, each with the split squares of those of its squares a border passes through.
+  const blocks = new Map();
+  let splits = 0;
+  const Sheet = regions.length < 32000 ? Int16Array : Int32Array;
+  // The region the whole of a square lies in, or -1 where it lies in none, or MIXED where a border passes through it
+  // (or two regions' shapes lie over it both, which a map may have where it was drawn by hand).
   const squareRegion = (x0, y0, size) => {
     const west = x0 - SQUARE_MARGIN;
     const east = x0 + size + SQUARE_MARGIN;
@@ -669,39 +678,71 @@ export const buildAtlas = (regionList, { water = null, map = null } = {}) => {
         return true;
       }
       if (cx < shape.west || cx > shape.east || cy < shape.south || cy > shape.north || !insideShape(shape, cx, cy)) return false;
-      if (found < 0 || shape.region < found) found = shape.region;
+      if (found >= 0 && shape.region !== found) {
+        mixed = true;
+        return true;
+      }
+      found = shape.region;
       return false;
     });
     return mixed ? MIXED : found;
-  };
-  const squareOf = (kept, x, y, size) => {
-    const col = Math.floor(x / size);
-    const row = Math.floor(y / size);
-    if (Math.abs(col) >= SQUARE_SPAN / 2 || Math.abs(row) >= SQUARE_SPAN / 2) return MIXED;
-    const key = (col + SQUARE_SPAN / 2) * SQUARE_SPAN + (row + SQUARE_SPAN / 2);
-    let region = kept.get(key);
-    if (region === undefined) {
-      if (kept.size >= SQUARES_KEPT_MOST) kept.clear();
-      region = squareRegion(col * size, row * size, size);
-      kept.set(key, region);
-    }
-    return region;
   };
   // The region a place lies in: its place in `regions`, or -1 where it lies in none (the sea, a lake).
   // (A place in a square no border passes through lies in the region the square does, as every place of the square
   // is inside the same shapes; the square is looked at once, the first time a place in it is asked about, and a square
   // a border passes through is looked at as SQUARE_SPLIT squares a side. Only a place in a square a border passes
   // through even so is asked of the shapes themselves. Away from the date line: there the world's other turn is tried.)
+  // The region the square a place lies in lies in wholly (or -1 where none), or MIXED where it is not known so: a
+  // border passes through it, or the place is near the date line (or no number).
+  const squareAt = (x, y) => {
+    if (typeof x !== "number" || typeof y !== "number" || !Number.isFinite(x) || !Number.isFinite(y) || !(flat || (x >= -150 && x <= 150))) return MIXED;
+    const col = Math.floor(x / SQUARE_DEGREES);
+    const row = Math.floor(y / SQUARE_DEGREES);
+    if (col <= -SQUARES_FROM_MIDDLE_MOST || col >= SQUARES_FROM_MIDDLE_MOST || row <= -SQUARES_FROM_MIDDLE_MOST || row >= SQUARES_FROM_MIDDLE_MOST) return MIXED;
+    const key = (Math.floor(col / BLOCK_SQUARES) + 8192) * 16384 + (Math.floor(row / BLOCK_SQUARES) + 8192);
+    let block = blocks.get(key);
+    if (!block) {
+      if (blocks.size >= BLOCKS_KEPT_MOST || splits >= SPLITS_KEPT_MOST) {
+        blocks.clear();
+        splits = 0;
+      }
+      block = { squares: new Sheet(BLOCK_SQUARES * BLOCK_SQUARES).fill(UNKNOWN), split: new Map() };
+      blocks.set(key, block);
+    }
+    const at = (col - Math.floor(col / BLOCK_SQUARES) * BLOCK_SQUARES) + (row - Math.floor(row / BLOCK_SQUARES) * BLOCK_SQUARES) * BLOCK_SQUARES;
+    let whole = block.squares[at];
+    if (whole === UNKNOWN) {
+      whole = squareRegion(col * SQUARE_DEGREES, row * SQUARE_DEGREES, SQUARE_DEGREES);
+      block.squares[at] = whole;
+    }
+    if (whole !== MIXED) return whole;
+    // (Split: the smaller square the place lies in, of those of this one; one a sum's last digit puts beyond them is
+    // asked of the shapes.)
+    const size = SQUARE_DEGREES / SQUARE_SPLIT;
+    const fineCol = Math.floor(x / size);
+    const fineRow = Math.floor(y / size);
+    const across = fineCol - col * SQUARE_SPLIT;
+    const up = fineRow - row * SQUARE_SPLIT;
+    if (across < 0 || across >= SQUARE_SPLIT || up < 0 || up >= SQUARE_SPLIT) return MIXED;
+    let split = block.split.get(at);
+    if (!split) {
+      split = new Sheet(SQUARE_SPLIT * SQUARE_SPLIT).fill(UNKNOWN);
+      block.split.set(at, split);
+      splits += 1;
+    }
+    let part = split[across + up * SQUARE_SPLIT];
+    if (part === UNKNOWN) {
+      part = squareRegion(fineCol * size, fineRow * size, size);
+      split[across + up * SQUARE_SPLIT] = part;
+    }
+    return part;
+  };
   const regionAt = (lng, lat) => {
     const x = Number(lng);
     const y = Number(lat);
     if (!Number.isFinite(x) || !Number.isFinite(y)) return -1;
-    if (flat || (x >= -150 && x <= 150)) {
-      const whole = squareOf(squares, x, y, SQUARE_DEGREES);
-      if (whole !== MIXED) return whole;
-      const part = squareOf(fineSquares, x, y, SQUARE_DEGREES / SQUARE_SPLIT);
-      if (part !== MIXED) return part;
-    }
+    const known = squareAt(x, y);
+    if (known !== MIXED) return known;
     let found = -1;
     const tryAt = (px) => filed.within(px, y, px, y, (shape) => {
       if (px < shape.west || px > shape.east || y < shape.south || y > shape.north || !insideShape(shape, px, y)) return false;
@@ -717,12 +758,19 @@ export const buildAtlas = (regionList, { water = null, map = null } = {}) => {
     return found;
   };
   // The regions whose box comes within `km` of a place (their places in `regions`, each once, in order).
+  // (Each region met marked with the look's number, not gathered in a set: the engine asks this of every band it lays.)
+  const met = new Float64Array(regions.length);
+  let looks = 0;
   const regionsNear = (lng, lat, km) => {
     const padY = km / (KM_PER_DEGREE * measure.factor);
     const padX = flat ? km / measure.scale : km / (Math.max(0.05, cosineOfDegrees(lat)) * KM_PER_DEGREE * measure.factor);
-    const seen = new Set();
+    looks += 1;
+    const seen = [];
     const tryAt = (px) => filed.within(px - padX, lat - (flat ? km / measure.scale : padY), px + padX, lat + (flat ? km / measure.scale : padY), (shape) => {
-      seen.add(shape.region);
+      if (met[shape.region] !== looks) {
+        met[shape.region] = looks;
+        seen.push(shape.region);
+      }
       return false;
     });
     tryAt(Number(lng));
@@ -730,10 +778,10 @@ export const buildAtlas = (regionList, { water = null, map = null } = {}) => {
       tryAt(Number(lng) + 360);
       tryAt(Number(lng) - 360);
     }
-    return seen.size > 1 ? [...seen].sort((a, b) => a - b) : [...seen];
+    return seen.length > 1 ? seen.sort((a, b) => a - b) : seen;
   };
 
-  return { regions, indexOf, links, linkOf: (a, b) => linkOf.get(pairKey(a, b)) ?? null, measure, regionAt, regionsNear, spans: new Map() };
+  return { regions, indexOf, links, linkOf: (a, b) => linkOf.get(pairKey(a, b)) ?? null, measure, regionAt, regionsNear, squareAt, spans: new Map() };
 };
 
 // A number from 0 up to 1 that fills its range evenly as the index grows: the index written in a base, mirrored.
@@ -787,6 +835,13 @@ export const inRegion = (atlas, region, lng, lat) => {
   const record = atlas.regions[region];
   if (!record) return false;
   const { flat } = atlas.measure;
+  // (In a square of the map that lies wholly in one region, or in none (atlas squareAt), a place is in that region
+  // alone: of a region drawn within one turn of the world, as nearly every region is, that is the answer.)
+  if (record.oneTurn === undefined) record.oneTurn = flat || record.shapes.every((shape) => shape.west >= -180 && shape.east <= 180);
+  if (record.oneTurn && atlas.squareAt) {
+    const known = atlas.squareAt(lng, lat);
+    if (known !== MIXED) return known === region;
+  }
   for (const shape of record.shapes) {
     const x = flat ? lng : unwrapLng(lng, (shape.west + shape.east) / 2);
     if (x < shape.west || x > shape.east || lat < shape.south || lat > shape.north) continue;

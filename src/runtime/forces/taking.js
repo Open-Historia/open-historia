@@ -513,6 +513,10 @@ const webBetween = (troop, one, other, lay, measure) => {
 // Each part is its nearer formation's, and takes only where that formation may.
 const LINE_PART_SPACING = 0.6;
 const LINE_SAME_WAY = 0.7;
+// How much farther than a line's places reach the enemy is looked for round its middle, as a share and in kilometres
+// (the line's places lie on the way between its two, measured another way).
+const FOES_SLACK = 0.02;
+const FOES_SLACK_KM = 2;
 // The links of the day's line among formations painting today (lineNeighbours): [{ a, b, km }], a before b by id,
 // in the order of their ids. Each painter { troop, start, here, fx, fy, going } (where its day began and where it
 // ends it, the way it went, and whether it went forward); `near(painter)` gives those to look among (all, unasked).
@@ -568,7 +572,7 @@ const sweepLines = (run, painters, { lay, chance }) => {
   if (filed === 0) return;
   const near = (one) => sheet.near(one.here[0], one.here[1], reach).map((entry) => entry.painter);
   const links = lineNeighbours(painters, { reach, measure, near });
-  const enemyKm = (owner, place, km) => enemyNearShape(run, owner, [place], km);
+  const enemyKm = (owner, place, km, among) => enemyNearShape(run, owner, [place], km, among);
   if (!run.lineEnds) run.lineEnds = new Map();
   // (Of a formation's outer parts, the one on the side of a place: the line beside it is webbed to that one.)
   const outerToward = (painter, place) => {
@@ -591,6 +595,15 @@ const sweepLines = (run, painters, { lay, chance }) => {
     const kept = run.lineEnds.get(key);
     const before = kept && kept.day === run.day - 1 ? kept.front : null;
     const front = [a.here];
+    // (The enemy's formations within reach of any place of the line, found once for it: each of its places looks among
+    // them, and not among every formation filed near it, its own side's hundreds with them, where a country's whole
+    // army goes forward.)
+    let among = null;
+    if (run.nearby) {
+      const middle = pointBetween(a.here[0], a.here[1], b.here[0], b.here[1], 0.5, measure);
+      const within = (span / 2 + 2 * Math.max(a.km, b.km)) * (1 + FOES_SLACK) + FOES_SLACK_KM;
+      among = run.nearby.near(middle[0], middle[1], within).filter((other) => !other.gone && !other.out && (run.relations.hostile(a.troop.owner, other.owner) || run.relations.hostile(b.troop.owner, other.owner)));
+    }
     const fromBefore = (share) => {
       const place = share * (before.length - 1);
       const low = Math.floor(place);
@@ -604,7 +617,7 @@ const sweepLines = (run, painters, { lay, chance }) => {
       const from = pointBetween(a.start[0], a.start[1], b.start[0], b.start[1], share, measure);
       const to = pointBetween(a.here[0], a.here[1], b.here[0], b.here[1], share, measure);
       // (No nearer the enemy than half way to him: with one of his on the line, it does not close there.)
-      const enemy = enemyKm(nearer.troop.owner, to, 2 * breadth);
+      const enemy = enemyKm(nearer.troop.owner, to, 2 * breadth, among);
       const km = Math.min(breadth, enemy / 2);
       if (km < HOLD_LEAST_KM) {
         front.push(to);
@@ -1602,6 +1615,10 @@ const closeNarrow = (run, narrow) => {
     lookAt(...pointBetween(from[0], from[1], to[0], to[1], 0.5, measure));
     const [ex, ey] = localKm(to[0], to[1], from[0], from[1], measure);
     const length = Math.sqrt(ex * ex + ey * ey);
+    // (The places along it a step of the net apart, the same for every ring.)
+    const pieces = length > 0 ? Math.ceil(length / net) : 0;
+    const alongs = [];
+    for (let piece = 1; piece < pieces; piece += 1) alongs.push(pointBetween(from[0], from[1], to[0], to[1], piece / pieces, measure));
     for (let ring = 0; ring < LOOK_OUT.length; ring += 1) {
       const out = km + LOOK_OUT[ring] * net;
       const fine = LOOK_FINE[ring];
@@ -1611,9 +1628,7 @@ const closeNarrow = (run, narrow) => {
       if (!(length > 0)) continue;
       const ax = ey / length;
       const ay = -ex / length;
-      const pieces = Math.ceil(length / net);
-      for (let piece = 1; piece < pieces; piece += 1) {
-        const along = pointBetween(from[0], from[1], to[0], to[1], piece / pieces, measure);
+      for (const along of alongs) {
         for (const side of [1, -1]) look(owner, ...offsetBy(along[0], along[1], side * ax * out, side * ay * out, measure), fine);
       }
     }

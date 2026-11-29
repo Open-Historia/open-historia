@@ -106,6 +106,22 @@ const FILE_KM = 5;
 const BOX_SLACK_KM = 1e-6;
 // (Each look among the filed bands for those under a new one marks those it has asked: claim.)
 let looks = 0;
+// How much farther than its breadth a band's box is taken to reach, in degrees, asked whether it reaches a region.
+const BOX_SLACK_DEGREES = 1e-7;
+// The box of some shapes as the atlas keeps them: [west, south, east, north].
+const boxOfShapes = (shapes) => {
+  let west = Infinity;
+  let east = -Infinity;
+  let south = Infinity;
+  let north = -Infinity;
+  for (const shape of shapes) {
+    if (shape.west < west) west = shape.west;
+    if (shape.east > east) east = shape.east;
+    if (shape.south < south) south = shape.south;
+    if (shape.north > north) north = shape.north;
+  }
+  return [west, south, east, north];
+};
 // Of a region held in parts, so many places deep inside each holder's ground are written (`spots`).
 export const SPOTS_MOST = 4;
 
@@ -611,9 +627,26 @@ export const createGround = (atlas, holders, stored = {}) => {
   // band, as a part of a formation paints, may lie between those places: its way says where it is. And a band
   // laid along a border paints both sides of it, never the one and not the other.)
   const reaches = (region, from, to, km, more = null) => {
-    const { kx, ky } = atlas.regions[region];
+    const record = atlas.regions[region];
+    const { kx, ky } = record;
     const dx = across(to[0] - from[0]);
     const dy = to[1] - from[1];
+    // (A band whose box, its breadth round its corners, does not meet the region's box covers none of it: its way does
+    // not go through it, no place of it is within its breadth, nor is its outline. Asked only where the two lie within
+    // one turn of the world, where both boxes are measured alike.)
+    if (!record.box) record.box = boxOfShapes(record.shapes);
+    const lngs = [from[0], from[0] + dx];
+    const lats = [from[1], to[1]];
+    for (let at = 0; more && at < more.length; at += 2) {
+      lngs.push(more[at], from[0] + across(more[at] - from[0]));
+      lats.push(more[at + 1]);
+    }
+    const [west, south, east, north] = record.box;
+    if (flat || (west >= -180 && east <= 180 && lngs.every((lng) => lng >= -180 && lng <= 180))) {
+      const padX = km / kx + BOX_SLACK_DEGREES;
+      const padY = km / ky + BOX_SLACK_DEGREES;
+      if (Math.max(...lngs) + padX < west || Math.min(...lngs) - padX > east || Math.max(...lats) + padY < south || Math.min(...lats) - padY > north) return false;
+    }
     const length = Math.sqrt(dx * kx * dx * kx + dy * ky * dy * ky);
     const pieces = Math.min(64, Math.max(1, Math.ceil(length / Math.max(1, km))));
     for (let piece = 0; piece <= pieces; piece += 1) if (inRegion(atlas, region, from[0] + (dx * piece) / pieces, from[1] + (dy * piece) / pieces)) return true;
