@@ -129,6 +129,7 @@ export const POLITICAL_ACTOR_GENERATED_ARG_GUIDANCE = [
     const note = GENERATED_OP_NOTES[op] ? ` - ${GENERATED_OP_NOTES[op]}` : "";
     return `- ${op} argsJson=${JSON.stringify(args)}${note}`;
   }),
+  "When replacing an officeholder, explicitly resolve every other recorded office or party/bloc leadership held by that same person: write the successor, a null vacancy via set-government/update-party/update-power-bloc, or justified retention. An opposition leader becoming parliamentary premier needs explicit governing membership; do not infer seats or automatically transfer party leadership.",
   "Dependency order inside one event: create-party/create-power-bloc first; then update/support/influence/party-leader; then form-coalition/set-government/replace-leader; then strategy/traits/perceptions. When a later op references an entity created earlier in the same event, use that create op's exact stable id.",
   "Government formation in a parliamentary party system must identify the governing force canonically. Use form-coalition to set rulingPartyIds/coalitionPartyIds; set-government plus replace-leader alone does not say which party or parties govern.",
   "When a polity already has canonical parties, government formation MUST reuse their exact existing ids. Do not create replacement/near-duplicate parties merely to populate form-coalition. create-party is only for an event that actually establishes a genuinely new party, split, merger or reorganization.",

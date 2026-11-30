@@ -443,6 +443,35 @@ export const normalizeCountryStatSheet = (value, { indexKeys: expectedIndexKeys 
   return withDerivedWholeGdpPerCapita(out);
 };
 
+// A first national baseline and a first military rating can run concurrently.
+// Their writers share a sheet, but only the military writer owns these ratings.
+// Accept a strictly additive military-only difference, and only if the
+// assessment does not write those new fields. All other differences (including
+// a population estimate made by the military task) still invalidate the basis.
+// The caller must hold the Stats write lock and pass the exact live snapshot
+// to the canonical persistence compare-and-swap, not the pre-assessment sheet.
+export const firstStatAssessmentBasisMatches = (previous, live, patch, { allowMilitaryInitialization = false } = {}) => {
+  const same = (a,b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  if (same(previous,live)) return true;
+  if (!allowMilitaryInitialization || !live?.military || !patch || typeof patch !== "object" || Array.isArray(patch)) return false;
+  const before = previous?.military ?? {};
+  const after = live.military;
+  if (!Object.keys(after).some(key => !Object.hasOwn(before,key))) return false;
+  if (Object.entries(before).some(([key,value]) => !Object.hasOwn(after,key) || !same(value,after[key]))) return false;
+  // A reconstructed sheet may carry existing military values unchanged; it
+  // has no authority over newly initialized fields or changed old ratings.
+  if (Object.hasOwn(patch,"military")) {
+    if (!patch.military || typeof patch.military !== "object" || Array.isArray(patch.military)) return false;
+    if (Object.entries(patch.military).some(([key,value]) => !Object.hasOwn(before,key) || !same(value,before[key]))) return false;
+  }
+  const {military:ignoredBefore,...beforeRest} = previous ?? {};
+  const {military:ignoredAfter,...afterRest} = live;
+  // Normalizing a newly-created military-only sheet assigns version zero;
+  // there was no economic/territorial sheet before that initialization.
+  if (previous == null) return same(afterRest,{statsSchemaVersion:0});
+  return same(beforeRest,afterRest);
+};
+
 export const finalizeCountryStatSheet = (value, { indexKeys: expectedIndexKeys } = {}) => {
   if (!value || typeof value !== "object" || Array.isArray(value)) return value;
 
@@ -1606,7 +1635,7 @@ const describeStatsTrend = (samples, { limit = 6 } = {}) => {
   }).filter(Boolean).join("\n");
 };
 
-export const describeCountryStatsForAdvisor = (value, { name = "", definition = null, intelligence = null, militaryPower = null, militaryReadiness = null, history = null, displayCurrency = "USD" } = {}) => {
+export const describeCountryStatsForAdvisor = (value, { name = "", definition = null, intelligence = null, militaryPower = undefined, militaryReadiness = null, history = null, displayCurrency = "USD" } = {}) => {
   const sheet = finalizeCountryStatSheet(value);
   if (!sheet || typeof sheet !== "object") return "";
   const lines = [];
@@ -1619,6 +1648,8 @@ export const describeCountryStatsForAdvisor = (value, { name = "", definition = 
   if (finite(sheet.stability)) lines.push(`National stability: ${Math.round(sheet.stability)}/100`);
   const hasExplicitIntelligence = definition?.custom && definition.sections?.some(section => section.stats?.some(stat => stat.nativeMetric === "intelligenceService"));
   if (!hasExplicitIntelligence && intelligence != null && finite(intelligence)) lines.push(`Intelligence service: ${Math.round(Number(intelligence))}/100`);
+  const hasExplicitPower = definition?.custom && definition.sections?.some(section => section.stats?.some(stat => stat.nativeMetric === "militaryPower"));
+  if (!hasExplicitPower && militaryPower !== undefined) lines.push("Military power: " + (typeof militaryPower === "number" && Number.isFinite(militaryPower) && militaryPower >= 0 ? formatStatFigure(militaryPower,{decimals:1}) + " (equivalent thousands of ordinary soldiers)" : "not assessed; do not invent a rating"));
 
   if (definition?.custom && Array.isArray(definition.sections)) {
     const allRows=definition.sections.flatMap(section=>section.stats??[]);

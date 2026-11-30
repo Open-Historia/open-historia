@@ -204,10 +204,22 @@ const escapeInnerQuotes = (text) => {
   let out = "";
   let inString = false;
   let escaped = false;
+  let keyString = false;
+  let stringStart = 0;
+  let previous = "";
+  const containers = [];
   for (let i = 0; i < text.length; i += 1) {
     const ch = text[i];
     if (!inString) {
-      if (ch === '"') inString = true;
+      if (ch === '"') {
+        inString = true;
+        keyString = containers.at(-1) === "{" && (previous === "{" || previous === ",");
+        stringStart = i;
+      } else {
+        if (ch === "{" || ch === "[") containers.push(ch);
+        else if (ch === "}" || ch === "]") containers.pop();
+        if (!BLANK.test(ch)) previous = ch;
+      }
       out += ch;
       continue;
     }
@@ -217,8 +229,16 @@ const escapeInnerQuotes = (text) => {
       escaped = true;
     } else if (ch === '"') {
       const next = text.slice(i + 1).match(/^\s*(.?)/)[1];
-      if (next === "" || ",:}]".includes(next)) {
+      // A quote followed by a colon can close an outer object key. Inside a
+      // value, however, an escaped opening quote of a nested JSON property
+      // followed by a bare closing quote is a missing backslash (e.g. \"onSign":).
+      // Repair only that identifiable shape; never infer a missing key/value,
+      // separator, or container. The entire result must still parse as JSON.
+      const nestedKeyEnd = next === ":" && !keyString
+        && /[,{]\s*\\"[A-Za-z_$][\w$]*$/.test(text.slice(Math.max(stringStart + 1, i - 256), i));
+      if (!nestedKeyEnd && (next === "" || ",:}]".includes(next))) {
         inString = false;
+        previous = '"';
       } else {
         out += "\\\"";
         continue;

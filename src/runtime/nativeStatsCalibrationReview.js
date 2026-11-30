@@ -72,6 +72,7 @@ const applyEstimate = (world,basis,estimate) => {
     replaceComponents:true,allowPerCapitaRescale:false,continuity:estimate.continuity,
     assessmentContext:statAssessmentContext("manual-native-calibration",[],[]),date,round,
   });
+  if (!sheet) throw new Error("Native calibration target is no longer an active polity.");
   next.countryStatsHistory=appendCountryStatHistorySample(world.countryStatsHistory,country,sheet,{date,round});
   return next;
 };

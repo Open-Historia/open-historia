@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { JSON_URLS } from "../../runtime/assets.js";
 import { captureTreasuryOpeningReview, commitTreasuryOpeningReview } from "../../runtime/nationalTreasuryReview.js";
 import { CONFIRM_TREASURY_OPENING } from "../../runtime/nationalTreasuryOpening.js";
-import { formatTreasuryMinor } from "../../runtime/nationalTreasuryView.js";
+import { formatTreasuryMinor, treasuryOpeningFiscalShares } from "../../runtime/nationalTreasuryView.js";
 import { assessTreasuryOpening } from "../AI/gameplayLazy.js";
 import { useBackToClose } from "../../runtime/backToClose.js";
 import { uiString } from "../../runtime/translator.js";
@@ -115,6 +115,7 @@ export default function TreasuryOpeningReview({ owner, onClose }) {
   };
   const account = ticket?.review.account;
   const assessment = account?.openingAssessment;
+  const fiscalShares = treasuryOpeningFiscalShares(account);
 
   return <section className="oh-treasury-review" aria-label={uiString("Assess Treasury opening")} onKeyDown={e=>{
     if (e.key==="Escape" && !e.isComposing) { e.stopPropagation(); e.preventDefault(); close(); }
@@ -136,6 +137,7 @@ export default function TreasuryOpeningReview({ owner, onClose }) {
           <dt>{uiString("Revenue per 30 days")}</dt><dd data-no-translate>{formatTreasuryMinor(account.monthlyCashFlows.revenueMinor)}</dd>
           <dt>{uiString("Ordinary expenditure per 30 days")}</dt><dd data-no-translate>{formatTreasuryMinor(account.monthlyCashFlows.ordinaryExpenditureMinor)}</dd>
         </dl>
+        {fiscalShares && <p className="oh-treasury-muted">{uiString("Annualized revenue / expenditure as % of GDP (12 periods)")}: <span data-no-translate>{fiscalShares.revenue.toLocaleString(undefined,{maximumFractionDigits:2})}% / {fiscalShares.expenditure.toLocaleString(undefined,{maximumFractionDigits:2})}%</span></p>}
         <details className="oh-treasury-provenance">
           <summary>{uiString("Assessment basis")}</summary>
           {reason && <p data-no-translate>{reason}</p>}

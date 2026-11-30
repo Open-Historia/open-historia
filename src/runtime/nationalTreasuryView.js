@@ -22,6 +22,15 @@ export const parseTreasuryMajorInput = (text) => {
   return minor <= MAX_SAFE ? Number(minor) : minor.toString();
 };
 
+// A read-only scale check, not a budget cap: fictional governments can have
+// unusual fiscal arrangements. The accounting year here is twelve 30-day rates.
+export const treasuryOpeningFiscalShares = account => {
+  const gdp = account?.openingAssessment?.macroContext?.gdp;
+  const rates = account?.monthlyCashFlows;
+  if (!Number.isFinite(gdp) || gdp <= 0 || !validMinor(rates?.revenueMinor) || !validMinor(rates?.ordinaryExpenditureMinor)) return null;
+  return { revenue: Number(rates.revenueMinor)*12/gdp, expenditure: Number(rates.ordinaryExpenditureMinor)*12/gdp };
+};
+
 // Input MUST be a canonical World read from the native normalization boundary.
 // Receipt closing cash has already been verified by deterministic replay there;
 // don't replay the entire daily ledger a second time for each card. No new

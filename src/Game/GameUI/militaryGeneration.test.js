@@ -1,11 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import {rateMilitaryBatch} from "../AI/militaryRating.js";
+import {militaryLookup} from "../../runtime/militaryStats.js";
 import {defaultCustomStatSheetDefinition} from "../../runtime/statIndexDefinitions.js";
 import {seedScenarioStatBaselines} from "../../runtime/scenarioStatBaselines.js";
 import {peopleFor} from "../../runtime/militaryPower.js";
 import {scenarioMilitaryRoster,withMilitaryRatings} from "./scenarioMilitary.js";
 import {militaryEntryId} from "./designerMilitaryDraft.js";
-import {militaryGenerationInput,newMilitaryCheckpoint,validMilitaryCheckpoint,militaryReview,militaryGenerationTargets,nextStagedMilitaryRequest,recordMilitaryBatch,retryMilitaryIncomplete,selectMilitaryProposal,planMilitaryAssessmentApply,runMilitaryAssessment,saveMilitaryCheckpoint,readMilitaryCheckpoint,clearMilitaryCheckpoint} from "./militaryGeneration.js";
+import {militaryGenerationInput,newMilitaryCheckpoint,validMilitaryCheckpoint,militaryReview,militaryReviewSummary,militaryGenerationTargets,nextStagedMilitaryRequest,recordMilitaryBatch,retryMilitaryIncomplete,selectMilitaryProposal,planMilitaryAssessmentApply,runMilitaryAssessment,saveMilitaryCheckpoint,readMilitaryCheckpoint,clearMilitaryCheckpoint} from "./militaryGeneration.js";
 const definition=defaultCustomStatSheetDefinition();
 const full={quality:70,technology:65,land:75,sea:0,air:55,spending:60,manpowerShare:10,cavalryShare:.2,siegeShare:.1};
 const base=()=>({scenario:{id:"scenario-qa"},data:{game:{gameDate:"2026-01-01"},world:{
@@ -118,4 +123,56 @@ test("bounded run checkpoints calls before spending, pauses, restores and uses t
  clearMilitaryCheckpoint("many",storage);assert.equal(readMilitaryCheckpoint("many",storage),null);
  await assert.rejects(runMilitaryAssessment(cp,{budget:1,persist:()=>{throw Error("disk full");},rate:()=>{throw Error("must not call");}}),/disk full/);
  assert.equal((await runMilitaryAssessment(cp,{budget:5,shouldPause:()=>true,persist,rate})).calls,0);
+});
+
+test("review differentiates changed, unchanged, incomplete and not yet assessed profiles",()=>{
+ const d=base(),input=militaryGenerationInput(d,definition);
+ let cp=newMilitaryCheckpoint(input,"all");
+ cp=recordMilitaryBatch(cp,{wanted:[byName(input,"A"),byName(input,"B"),byName(input,"C")].map(r=>({...r,key:militaryEntryId(r)}))},[
+  {name:"A",military:{...full,quality:81,readiness:0}},
+  {name:"C",military:full},
+ ]);
+ const summary=militaryReviewSummary(militaryReview(cp));
+ assert.deepEqual(summary,{remaining:1,complete:2,incomplete:1,changed:1,unchanged:1,selected:2});
+ cp=selectMilitaryProposal(cp,idOf(input,"A"),"quality",false);
+ assert.equal(militaryReviewSummary(militaryReview(cp)).selected,1);
+ assert.equal(militaryReviewSummary(militaryReview(cp)).changed,1);
+});
+
+test("257 already-rated entities really are reassessed through the native request and desktop store; five calls is partial",async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"oh-military-reassessment-"));const oldDir=process.env.OH_DATA_DIR;process.env.OH_DATA_DIR=dir;
+ t.after(()=>{if(oldDir===undefined)delete process.env.OH_DATA_DIR;else process.env.OH_DATA_DIR=oldDir;fs.rmSync(dir,{recursive:true,force:true});});
+ const store=await import("../../../server/libraryStore.js");
+ const id=store.createScenario({name:"Reassessment QA"}).scenario.id;
+ const names=Array.from({length:257},(_,i)=>"Land "+i),old={...full,quality:40,technology:40},revised={...old,quality:65,technology:70,readiness:75};
+ store.updateScenario(id,{world:{ownerSchema:4,customRegions:true,ownerCodes:names,polityOverrides:Object.fromEntries(names.map(name=>[name,{name,population:10000,military:old}]))}});
+ const beforeGame=store.createGame({scenarioId:id,name:"Before"}).game.id;
+ const details=store.getScenarioDetails(id),input=militaryGenerationInput(details,null);
+ let calls=0;
+ const rate=opts=>rateMilitaryBatch(opts,{call:async(sys,msg)=>{
+  calls++;assert.equal(opts.rated.length,(calls-1)*20);assert.equal(Boolean(opts.pickFrom),calls===1);
+  return JSON.stringify({polities:(opts.pickFrom??opts.polities).slice(0,20).map(p=>({polity:p.name,population:p.population,military:revised}))});
+ }});
+ const persist=()=>{};
+ let cp=await runMilitaryAssessment(newMilitaryCheckpoint(input,"all"),{budget:5,persist,rate});
+ assert.equal(input.roster.length,257);assert.equal(calls,5);
+ assert.deepEqual(militaryReviewSummary(militaryReview(cp)),{remaining:157,complete:100,incomplete:0,changed:100,unchanged:0,selected:300});
+ assert.equal(store.getScenarioDetails(id).data.world.polityOverrides[names[0]].military.quality,40);
+ cp=await runMilitaryAssessment(cp,{budget:8,persist,rate});
+ assert.equal(calls,13);assert.equal(nextStagedMilitaryRequest(cp),null);
+ assert.deepEqual(militaryReviewSummary(militaryReview(cp)),{remaining:0,complete:257,incomplete:0,changed:257,unchanged:0,selected:771});
+ const plan=planMilitaryAssessmentApply(details,null,cp);assert.equal(plan.error,undefined);
+ const saved=store.updateScenario(id,{worldPatch:plan.worldPatch});
+ const newGame=store.createGame({scenarioId:id,name:"After"}).game.id;
+ const afterLookup=militaryLookup(store.getGameDetails(newGame).data.world),beforeLookup=militaryLookup(store.getGameDetails(beforeGame).data.world);
+ for(const name of names){assert.deepEqual(saved.data.world.polityOverrides[name].military,revised);assert.deepEqual(afterLookup(name),revised);assert.deepEqual(beforeLookup(name),old);}
+});
+test("review table exposes staged deltas and distinguishes incomplete runs before Apply",()=>{
+ const src=fs.readFileSync(new URL("./DesignerMilitaryGeneration.jsx",import.meta.url),"utf8");
+ assert.match(src,/tableFields=.*"readiness"/);
+ assert.match(src,/shown\(field,review.changes\[field\]\)/);
+ assert.match(src,/remaining>max\*MILITARY_BATCH_MOST/);
+ assert.match(src,/remaining\|\|incomplete\?uiString\("This assessment is incomplete/);
+ assert.match(src,/No changed figures were proposed/);
+ assert.match(src,/planMilitaryAssessmentApply\(fresh,def,cp\)/);
 });

@@ -62,3 +62,10 @@ test("Treasury details expand outside the grid and remain owned and campaign-sco
  assert.match(card,/scrollIntoView\(\{block:"nearest"\}\)/);
  assert.doesNotMatch(card,/showModal|createPortal|<dialog/);
 });
+
+test("opening review exposes the annualized GDP scale before approval, without changing the amount",()=>{
+ const review=read("./TreasuryOpeningReview.jsx");
+ assert.match(review,/const fiscalShares = treasuryOpeningFiscalShares\(account\)/);
+ assert.match(review,/fiscalShares.revenue.toLocaleString/);
+ assert.match(review,/fiscalShares.expenditure.toLocaleString/);
+});

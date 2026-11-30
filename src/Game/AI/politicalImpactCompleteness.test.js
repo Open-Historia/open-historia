@@ -657,3 +657,53 @@ test("routine approval and election-calendar writes do not claim new government 
   assert.equal(issueOf(patch, { world: baltic() }), null);
   assert.equal(issueOf(patch, { world: baltic(), claims: "1~The Baltic Union~government" })?.kind, "government");
 });
+
+test("Haze: replacing Modi as premier does not silently leave his other office and party leadership unreviewed",()=>{
+  const world=baltic({
+    government:{headOfState:"Narendra Modi",headOfGovernment:"Narendra Modi",rulingPartyIds:["union"],coalitionPartyIds:[],legislatureSeats:600},
+    parties:[{id:"union",name:"Union Party",leader:"Narendra Modi",seats:240},{id:"front",name:"Homeland Front",leader:"Rajnath Singh",seats:72,role:"opposition"}],
+  });
+  const replace=op("replace-leader",{office:"headOfGovernment",leader:{name:"Interim Council"}});
+  const incomplete=event("Assassination","",[replace]);
+  const issue=issueOf(incomplete,{world});
+  assert.equal(issue.kind,"leadership-continuity");
+  assert.deepEqual(issue.repairRows[0].missingOffices,["headOfState"]);
+  assert.deepEqual(issue.repairRows[0].missingParties,["union"]);
+  assert.equal(issueOf(event("Transition","",[replace,op("set-government",{patch:{headOfState:null}}),op("update-party",{partyId:"union",patch:{leader:null}})]),{world}),null);
+  // A routine resignation is not a death: explicitly retained roles are valid.
+  assert.equal(issueOf(event("Resignation","",[replace,op("set-government",{patch:{headOfState:"Narendra Modi"}}),op("set-party-leader",{partyId:"union",leader:"Narendra Modi"})]),{world}),null);
+  // Same-name distinct IDs do not assert common identity.
+  const separate=baltic({government:{headOfState:{id:"a",name:"Alex"},headOfGovernment:{id:"b",name:"Alex"}},parties:[{id:"other",name:"Other",leader:{id:"c",name:"Alex"}}]});
+  assert.equal(issueOf(event("Appointment","",[replace]),{world:separate}),null);
+  assert.equal(issueOf(event("No actual change","",[op("replace-leader",{office:"headOfGovernment",leader:"Narendra Modi"})]),{world}),null);
+});
+
+test("Haze: parliamentary opposition leader taking office requires governing alignment, not an invented election",()=>{
+  const world=baltic({government:{headOfState:"Separate President",headOfGovernment:"Interim Council",rulingPartyIds:["union"],coalitionPartyIds:[],legislatureSeats:600},parties:[{id:"union",name:"Union Party",seats:240},{id:"front",name:"Homeland Front",leader:"Rajnath Singh",seats:72,role:"opposition"}]});
+  const replace=op("replace-leader",{office:"headOfGovernment",leader:{name:"Rajnath Singh"}});
+  assert.equal(issueOf(event("Election","",[replace]),{world}).repairRows[0].needsAlignment,true);
+  for(const ruling of [["front"],["union"],[]]){
+    assert.equal(issueOf(event("Appointment","",[replace,op("set-government",{patch:{rulingPartyIds:ruling,coalitionPartyIds:[]}})]),{world}),null);
+  }
+  assert.equal(issueOf(event("Appointment","",[replace,op("form-coalition",{rulingPartyIds:["front"],coalitionPartyIds:[]})]),{world}),null);
+  assert.equal(issueOf(event("Appointment","",[replace,op("set-government",{patch:{ideology:"Nationalism"}})]),{world}).kind,"leadership-continuity");
+});
+
+test("iszlev: both executive offices replaced, bloc description is not a leading-figure disposition",()=>{
+  const world=baltic({politicalSystem:{type:"presidential_republic",representation:"electoral"},government:{headOfState:{name:"Nicol\u00e1s Maduro Moros"},headOfGovernment:{name:"Nicol\u00e1s Maduro Moros"}},parties:[],powerBlocs:[{id:"core",name:"Chavista core",leader:"Nicol\u00e1s Maduro Moros",publicForeignPolicy:["Multipolar alignment"]},{id:"military",name:"Military",leader:"Other person"}]});
+  const replacements=["headOfState","headOfGovernment"].map(office=>op("replace-leader",{office,leader:{name:"Delcy Rodriguez"}}));
+  const description=op("update-power-bloc",{blocId:"core",patch:{publicDescription:"New wing leads the old guard"}});
+  const incomplete=event("Capture","",[...replacements,description]);
+  const issue=issueOf(incomplete,{world});
+  assert.deepEqual(issue.repairRows[0].missingBlocs,["core"]);
+  assert.equal(issueOf(event("Capture","",[...replacements,description,op("update-power-bloc",{blocId:"core",patch:{leader:null}})]),{world}),null);
+  assert.equal(issueOf(event("Capture","",[...replacements,description,op("update-power-bloc",{blocId:"core",patch:{leader:"Delcy Rodriguez"}})]),{world}),null);
+  assert.equal(issueOf(event("Foreign policy","",[op("set-strategy",{patch:{goals:["Cooperate with Washington"]}})]),{world}),null);
+});
+
+test("linked roles are checked against the preceding event, not the pre-turn snapshot",()=>{
+  const world=baltic({government:{headOfState:"A",headOfGovernment:"A"},parties:[]});
+  const first=event("First","",[op("replace-leader",{office:"headOfGovernment",leader:"B"}),op("set-government",{patch:{headOfState:"A"}})]);
+  const second=event("Second","",[op("replace-leader",{office:"headOfGovernment",leader:"C"})]);
+  assert.equal(issueOf([first,second],{world}),null);
+});

@@ -81,3 +81,11 @@ test("G4B2: ordinary arrears are unset before activation and explicit after acce
   assert.equal(actual.ordinaryArrearsSince, date);
   assert.equal(view.nationalTreasuryView(next, game("France", "1912-01-02"), { target: "Germany" }).ordinaryArrearsMinor, undefined);
 });
+
+test("opening review shows the actual annual fiscal shares, including anomalous estimates",()=>{
+ const account={openingAssessment:{macroContext:{gdp:1050000000000}},monthlyCashFlows:{revenueMinor:"17500000000000",ordinaryExpenditureMinor:"16187500000000"}};
+ assert.deepEqual(view.treasuryOpeningFiscalShares(account),{revenue:200,expenditure:185});
+ account.monthlyCashFlows={revenueMinor:"1750000000000",ordinaryExpenditureMinor:"1618750000000"};
+ assert.deepEqual(view.treasuryOpeningFiscalShares(account),{revenue:20,expenditure:18.5});
+ assert.equal(view.treasuryOpeningFiscalShares({...account,openingAssessment:null}),null);
+});

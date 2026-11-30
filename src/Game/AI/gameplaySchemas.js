@@ -2,7 +2,7 @@ import { DEMAND_CHECK_OUTCOMES } from "../../runtime/demandCheck.js";
 import { validReadinessShift } from "../../runtime/militaryStats.js";
 import { MAX_SEMANTIC_DAY_ONE_FACTS } from "../../runtime/scenarioPrehistory.js";
 import { STATS_BACKEND_BOUNDS, STATS_BACKEND_FIELD, STATS_BACKEND_KEYS } from "../../runtime/statsBackend.js";
-import { CUSTOM_NATIVE_ADDITIONAL_METRIC_KEYS, NATIONAL_NATIVE_METRICS, compositionValueSchema, readCompositionValue, illustrativeComposition, compositionContractDescription } from "../../runtime/statIndexDefinitions.js";
+import { CUSTOM_NATIVE_ADDITIONAL_METRIC_KEYS, NATIONAL_NATIVE_METRICS, nativeStatOwnerMetric, compositionValueSchema, readCompositionValue, illustrativeComposition, compositionContractDescription } from "../../runtime/statIndexDefinitions.js";
 import { MAX_STAT_METRIC_EVIDENCE } from "../../runtime/statAssessmentReceipts.js";
 import { BUDGET_BALANCE_DEFINITION, PUBLIC_DEBT_DEFINITION } from "../../runtime/statsDoctrine.js";
 import { EVENT_TAG_ENUM, MAX_EVENT_TAGS } from "../../runtime/eventTags.js";
@@ -4688,7 +4688,10 @@ export const STATS_BACKEND_SCHEMA = Object.freeze({
 export const STATS_BACKEND_PATCH_SCHEMA = Object.freeze({
   type: "object",
   description: "The hidden backend under this polity's sheet, moved in the same patch when what happened also moved its people or its economy: only the figures that changed, as absolute values.",
-  properties: STATS_BACKEND_SCHEMA.properties,
+  properties: Object.fromEntries(Object.entries(STATS_BACKEND_SCHEMA.properties).map(([key, schema]) => {
+    const [minimum, maximum] = STATS_BACKEND_BOUNDS[key];
+    return [key, { ...schema, minimum, maximum }];
+  })),
   additionalProperties: false,
 });
 
@@ -4703,8 +4706,59 @@ const looksLikeStatsUpdateSchema = (schema) => Boolean(
   && schema.properties && (schema.properties.indices || schema.properties.economy || schema.properties.stability)
 );
 
+// The native-bound layout exposes only its selected canonical scalar owners.
+// The four backend stocks/ratios retain the existing backend transport; derived
+// readings (GDP per capita, military power, treasury) never become writable.
+const customTurnTask = taskKey => taskKey === "jumpForward" || taskKey === "autoJumpForward";
+const customTurnNativeProperties = rows => {
+  const keys = new Set(rows.map(row => nativeStatOwnerMetric(row.nativeMetric)));
+  const properties = {};
+  for (const key of CUSTOM_NATIVE_ADDITIONAL_METRIC_KEYS) {
+    if (!keys.has(key)) continue;
+    const metric = NATIONAL_NATIVE_METRICS[key];
+    const [root, field] = metric.path;
+    const value = {type:metric.kind === "index" ? "integer" : "number", minimum:metric.minimum, maximum:metric.maximum,
+      description:(metric.label || key) + ". Absolute changed reading; use the canonical unit, not a display alias."};
+    if (!field) properties[root] = value;
+    else {
+      properties[root] ??= {type:"object",properties:{},additionalProperties:false};
+      properties[root].properties[field] = value;
+    }
+  }
+  return properties;
+};
+// Shared by the advertised schema, checked wire envelope and native contract
+// validation. Keep the existing permissive custom reading transport in the
+// checked envelope; validateStatContract still normalizes the exact custom keys.
+const customTurnStatsSchema = (schema, rows, customSchema) => ({
+  ...schema,
+  properties:{
+    ...Object.fromEntries(["capital","continent","government","leader"].filter(key=>schema.properties[key]).map(key=>[key,schema.properties[key]])),
+    ...customTurnNativeProperties(rows),
+    ...(customSchema ? {customStats:customSchema} : {}),
+    [STATS_BACKEND_FIELD]:STATS_BACKEND_PATCH_SCHEMA,
+  },
+  additionalProperties:false,
+});
+const checkedCustomReadingSchema = rows => {
+  const base = statsUpdateSchema.properties.customStats;
+  const keys = Object.keys(customStatsProperties(rows.filter(row=>!row.nativeMetric)));
+  return {...base,properties:Object.fromEntries(keys.map(key=>[key,base.additionalProperties])),additionalProperties:false,maxProperties:keys.length};
+};
+const checkedCustomTurnSchema = (schema, rows) => {
+  const visit = (value, key = "") => {
+    if (Array.isArray(value)) return value.map(entry=>visit(entry));
+    if (!value || typeof value !== "object") return value;
+    if (key === "stats" && looksLikeStatsUpdateSchema(value)) return customTurnStatsSchema(value,rows,checkedCustomReadingSchema(rows));
+    return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,visit(v,k)]));
+  };
+  return visit(schema);
+};
+export const validateCustomTurnStatsPatch = (stats, rows, path) =>
+  validateAgainstSchema(customTurnStatsSchema(statsUpdateSchema,rows,checkedCustomReadingSchema(rows)),stats,path);
+
 // Full custom sheets are intentionally distinct from the standard modern Stats
-// schema. They expose only generic numeric values defined by the scenario, so a
+// schema. They expose scenario-defined values and explicitly bound native owners, so a
 // medieval/custom setting is not forced to generate GDP, unemployment, debt, or
 // any other modern field merely because those exist in the stock UI.
 export const getGameplayToolForCustomStatSheet = (taskKey, rows, { custom = false, assessment = null } = {}) => {
@@ -4871,6 +4925,7 @@ export const getGameplayToolForCustomStatSheet = (taskKey, rows, { custom = fals
         maxProperties: keys.length,
       };
       // The layer under them, moved in the same patch (runtime/statsBackend.js).
+      if (customTurnTask(taskKey)) return customTurnStatsSchema(value,rows,keep.customStats);
       keep[STATS_BACKEND_FIELD] = STATS_BACKEND_PATCH_SCHEMA;
       return { ...value, properties: keep, additionalProperties: false };
     }
@@ -5618,8 +5673,9 @@ export const normalizeGameplayPayload = (taskKey, value) => {
   return candidate;
 };
 
-export const validateGameplayPayload = (taskKey, value) => {
-  const schema = GAMEPLAY_SCHEMAS[taskKey];
+export const validateGameplayPayload = (taskKey, value, { customTurnRows = null } = {}) => {
+  const baseSchema = GAMEPLAY_SCHEMAS[taskKey];
+  const schema = baseSchema && customTurnTask(taskKey) && Array.isArray(customTurnRows) ? checkedCustomTurnSchema(baseSchema,customTurnRows) : baseSchema;
   if (!schema) {
     return {
       valid: false,

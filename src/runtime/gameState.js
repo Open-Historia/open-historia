@@ -76,7 +76,7 @@ import { normalizeEventConcerns } from "./eventConcerns.js";
 import { normalizeEventPresentation } from "./eventQuote.js";
 import { normalizeEventAgency } from "./eventAgency.js";
 import { storylineKindOf } from "./storylineKinds.js";
-import { buildOwnerAliasMap, createOwnerResolver, isRealCountryName, toCountryName } from "./ownerNames.js";
+import { isDissolvedPolity, buildOwnerAliasMap, createOwnerResolver, isRealCountryName, toCountryName } from "./ownerNames.js";
 import { foundPolityIfUnknown } from "./polityFounding.js";
 import { normalizeTerritoryBasis, screenTerritoryBasis } from "./territoryBasis.js";
 import { normalizeApplicationReceipt } from "./applicationReceipt.js";
@@ -5729,6 +5729,7 @@ const previewPolityOverrides = (polityOverrides, pendingChanges) => {
 // instead of editing the UI-shaped fields directly.
 export const applyCountryStatPatchToWorld = (world, canonicalName, patch, options = {}) => {
   if (!world || typeof world !== "object" || !canonicalName) return null;
+  if (isDissolvedPolity(world, canonicalName)) return null;
   if (!world.countryStats || typeof world.countryStats !== "object") world.countryStats = {};
 
   const prior = options.assessmentContext ? normalizeCountryStatSheet(world.countryStats[canonicalName]) : null;
@@ -6098,6 +6099,12 @@ const applyPolityAndTerritoryImpacts = ({
     const operation = change.operation || "update";
     if (operation === "dissolve") continue;
     let code = currentKey(resolvedCode);
+    // A historical identity is not a living polity. Explicit creation or
+    // restoration above can activate it; ordinary changes cannot do so.
+    if (isDissolvedPolity(world, code)) {
+      console.warn(`[polity lifecycle] ignored ${operation} for dissolved polity "${code}".`);
+      continue;
+    }
     // A country IS its name everywhere, so any new name re-keys the polity: every
     // store is rewritten from the old key to the new one and the old name stays
     // only as a former name (server/polityRename.js). A name another polity

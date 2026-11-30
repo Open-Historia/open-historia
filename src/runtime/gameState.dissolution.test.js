@@ -12,7 +12,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { applyEventImpactsToWorld, dissolutionHeir } from "./gameState.js";
+import { applyEventImpactsToWorld, dissolutionHeir, applyCountryStatPatchToWorld } from "./gameState.js";
 
 const UNION = "Union of Soviet Socialist Republics";
 const JUNTA = "State Committee on the State of Emergency";
@@ -117,4 +117,25 @@ test("a refused dissolution is told to the player too, by the polity's name, bes
   const kept = applyEventImpactsToWorld({ events: [dissolving([])], world: holder }).world;
   assert.notEqual(kept.polityOverrides[JUNTA].status, "dissolved");
   assert.equal(Object.values(kept.regionOwnershipOverrides).filter((owner) => owner === JUNTA).length, 3);
+});
+
+test("Haze: a renamed dissolved polity cannot acquire a new Stats sheet through later events or aliases",()=>{
+ const old="Eurasian Federation",name="Republic North Federation";
+ const before={polityOverrides:{[name]:{name,status:"dissolved",aliases:[old],formerNames:[old]}},countryStats:{}};
+ const event=(id,date,code,change)=>({id,date,title:"Remnants",description:"Historical reference.",impacts:{polityChanges:[{code,operation:"update",...change}]}});
+ const events=[event("a","2017-08-20",name,{stats:{customStats:{unity:45}},reputation:12}),event("b","2017-09-08",old,{stats:{customStats:{unity:48}},intelligence:40,tags:["ghost"],name:"Ghost Federation"})];
+ const next=applyEventImpactsToWorld({world:before,events}).world;
+ assert.equal(next.polityOverrides[name].status,"dissolved");
+ assert.equal(next.polityOverrides["Ghost Federation"],undefined);
+ for(const key of [name,old,"Ghost Federation"]){
+  assert.equal(next.countryStats[key],undefined);
+  assert.equal(next.internationalReputation[key],undefined);
+  assert.equal(next.intelligence[key],undefined);
+  assert.equal(next.countryTags[key],undefined);
+ }
+ assert.equal(applyCountryStatPatchToWorld(next,old,{customStats:{unity:99}}),null);
+ assert.equal(applyCountryStatPatchToWorld(next,name,{customStats:{unity:99}}),null);
+ const restored=applyEventImpactsToWorld({world:next,events:[event("c","2017-10-10",name,{operation:"restore",stats:{customStats:{unity:50}}})]}).world;
+ assert.equal(restored.polityOverrides[name].status,"active");
+ assert.equal(restored.countryStats[name].customStats.unity,50);
 });

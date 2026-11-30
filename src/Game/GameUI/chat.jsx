@@ -70,7 +70,7 @@ import { ensureInstitutionalChannel } from "../../runtime/institutionalChannels.
 import { commitInstitutionalPlayerMessage } from "../../runtime/institutionalGovernance.js";
 import { buildPlayerPoliticalKnowledgeView } from "../../runtime/politicalKnowledge.js";
 import { commitInstitutionLifecycleCommand, institutionLifecycleCasesForPolity, institutionLifecycleConversationState, institutionPortfolioForPolity } from "../../runtime/institutionLifecycle.js";
-import { buildLifecycleReplyRevealPlan } from "./institutionLifecyclePresentation.js";
+import { buildLifecycleReplyRevealPlan, shouldPresentCommittedLifecycleTurn } from "./institutionLifecyclePresentation.js";
 import { inSharedGame, requestFromHost, sharedGamePeople, subscribeSharedGameRole } from "../../multiplayer/client/sharedGameBridge.js";
 import { afterSharedSay, followSharedThread, pendingSharedThread, sayRequestFor, sharedFollowStep } from "../../multiplayer/client/sharedThreads.js";
 import { ownReplyAsked } from "../../multiplayer/client/ownReplies.js";
@@ -2063,7 +2063,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                 // governance, then only PRESENTED one government at a time. Ordinary group
                 // turns keep Beta's staged reveal so the player can cut in before later lines
                 // are ever written to the thread.
-                if (isLifecycleConversation && lifecycleResponseRequested && outcome.committed === true) {
+                if (shouldPresentCommittedLifecycleTurn({ outcome, isLifecycleConversation, lifecycleResponseRequested })) {
                     const projected = projectChatThread(outcome.events);
                     const projectedMessages = viewMessagesOf(projected);
                     onThreadUpdate?.(chat.id, {
@@ -2108,6 +2108,10 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                         messagesRef.current = viewMessagesOf(projected);
                     }
                     const [first, ...later] = planChatReveal(newEvents);
+                    if (!first) {
+                        if (committed) { setMessages(messagesRef.current); return true; }
+                        throw new Error("The conversation returned no displayable events.");
+                    }
                     const reveal = {
                         chatId: chat.id,
                         campaignId,
@@ -2703,7 +2707,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                 return (
                     <React.Fragment key={index}>
                     {showDateSeparator && <ChatDateSeparator value={msg.time} />}
-                    {isInstitutional && (msg.role === "system" || String(msg.speaker || "").toLowerCase() === "system")
+                    {isInstitutional && msg.role !== "error" && (msg.role === "system" || String(msg.speaker || "").toLowerCase() === "system")
                         ? <InstitutionRecord msg={msg} />
                         : msg.role === "system" && !String(msg.speaker || "").trim()
                         ? <InstitutionRecord msg={msg} label="" />

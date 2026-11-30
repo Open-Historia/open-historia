@@ -17,6 +17,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { extractJsonPayload } from "./jsonSalvage.js";
+import { reshelveJumpAnswer } from "./jumpAnswerShelves.js";
 import {
   applyDiplomaticUpdates,
   bindAgreementUpdatesToEvents,
@@ -222,4 +224,25 @@ test("the skip hands every ledger the merge carries on to the apply", () => {
   for (const key of ledgers) {
     assert.match(result, new RegExp(`\\b${key}: merged\\.${key}\\b`), `${key} is not handed to the apply`);
   }
+});
+
+test("recovered nested effect escapes preserve the event and the native agreement obligation through the skip ledger", () => {
+  const effects = { months: 12, onSign: [], perYear: [{ type: "stat", party: "House Stark", stat: "stability", change: 2 }], onEnd: [], onBreak: [] };
+  const row = "winter-trade~start~trade_economic~House Stark,House Tully~1~Winter Trade Pact~Annual trade~" + JSON.stringify(effects);
+  const expected = { summary: "The houses sign a pact.", stopDate: "0299-01-27", events: [
+    { date: "0299-01-10", kind: "world", title: "House Stark and House Tully sign a pact", description: "The houses agree to trade.", impacts: { agreementUpdates: [row] } },
+  ], relationUpdates: "", agreementUpdates: "", puppetUpdates: "" };
+  const good = JSON.stringify(expected);
+  const bad = good.replace('\\"onSign\\":', '\\"onSign":');
+  assert.throws(() => JSON.parse(bad), SyntaxError);
+  const recovered = extractJsonPayload(bad, { prefer: candidate => candidate?.summary && candidate?.stopDate && Array.isArray(candidate?.events) ? 4 : 0, minFit: 4, fullFit: 4 });
+  assert.deepEqual(recovered, expected);
+  const segment = acceptSegment(reshelveJumpAnswer(recovered).payload, 0);
+  assert.equal(segment.agreementUpdates[0].eventIds.length, 1);
+  assert.deepEqual(segment.agreementUpdates[0].effects, { months: 12, perYear: effects.perYear });
+  const result = applyRound([segment]);
+  const pact = result.world.agreements.find(item => item.id === "winter-trade");
+  assert.ok(pact);
+  assert.deepEqual(pact.effects, { months: 12, perYear: effects.perYear });
+  assert.equal(pact.sourceEventIds.length, 1);
 });

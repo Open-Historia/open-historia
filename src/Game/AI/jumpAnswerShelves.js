@@ -24,10 +24,13 @@
 // is given the numbers they stand for, where exactly one event is meant: a
 // record tied to no event has no event to date it or to tell it (the
 // diplomatic ledgers date one by the skip, nativeDiplomaticDirector.js).
-// Nothing is invented and nothing is dropped here; what is still wrong after it
+// No causal events are discarded or invented here; chronological snapshots of
+// one storyline are folded into its latest state. What is still wrong after it
 // is the check's and the salvage's as before.
 //
 // Pure, and loads in plain Node.
+
+import { gameDateDayNumber } from "../../runtime/gameDates.js";
 
 // An event's impacts (gameplaySchemas.js impactsSchema and the folded skip's projectOps).
 export const EVENT_IMPACT_KEYS = Object.freeze([
@@ -99,6 +102,59 @@ const withEventNumbers = (line, key, events, fallback = []) => {
   return parts.join("~");
 };
 
+// Storyline rows on different, dated causal events can be successive snapshots
+// of one process, not competing canonical records. Keep the latest state,
+// cumulative participants and every causal event number. Only unambiguous
+// local text rows qualify: root-level records, same-day conflicts, malformed
+// rows and over-cap groups remain for the existing strict validator.
+const consolidateLocalStorylines = (own, local, events, stopDate) => {
+  if (own.length + local.length > 16) return local;
+  const horizon = gameDateDayNumber(stopDate);
+  if (horizon === null) return local;
+  const rootIds = new Set(own.map(row => text(typeof row === "string" ? row.split("~", 1)[0] : row?.id)));
+  const byId = new Map();
+  for (const [index, row] of local.entries()) {
+    const id = text(typeof row === "string" ? row.split("~", 1)[0] : row?.id);
+    if (!id) continue;
+    if (!byId.has(id)) byId.set(id, []);
+    byId.get(id).push({ index, row });
+  }
+  const replacements = new Map();
+  for (const [id, entries] of byId) {
+    if (entries.length < 2 || rootIds.has(id) || entries.length > 12) continue;
+    const parsed = entries.map(({ row, index }) => {
+      if (typeof row !== "string") return null;
+      const fields = row.split("~");
+      if (fields.length < 10 || !text(fields.slice(9).join("~")) ||
+          !["active", "dormant", "resolved"].includes(text(fields[1]).toLowerCase()) ||
+          !/^\d+$/.test(text(fields[8])) ||
+          [2,3].some(i => !text(fields[i]) || !Number.isFinite(Number(fields[i])) || Number(fields[i]) < 0 || Number(fields[i]) > 100) ||
+          (text(fields[4]) && gameDateDayNumber(fields[4]) === null)) return null;
+      const eventIndex = Number(fields[8]) - 1;
+      const day = gameDateDayNumber(events[eventIndex]?.date);
+      return day === null || day > horizon ? null : { fields, day, index, eventIndex };
+    });
+    if (parsed.some(row => row === null)) continue;
+    parsed.sort((a,b) => a.day - b.day);
+    if (parsed.some((row,i) => i > 0 && row.day === parsed[i-1].day)) continue;
+    const starts = new Set(parsed.map(row => text(row.fields[4])).filter(Boolean));
+    if (starts.size > 1) continue;
+    const participants = [...new Set(parsed.flatMap(row => row.fields[7].split(",").map(text).filter(Boolean)))];
+    if (participants.length > 12) continue;
+    const latest = [...parsed.at(-1).fields];
+    // Optional identity metadata may be omitted on an existing process.
+    for (const i of [4,5,6]) {
+      latest[i] = [...parsed].reverse().map(row => row.fields[i]).find(value => text(value)) ?? "";
+    }
+    latest[7] = participants.join(",");
+    latest[8] = parsed.map(row => row.eventIndex + 1).join(",");
+    const first = entries[0].index;
+    replacements.set(first, latest.join("~"));
+    for (const { index } of entries.slice(1)) replacements.set(index, null);
+  }
+  return local.map((row,index) => replacements.has(index) ? replacements.get(index) : row).filter(row => row !== null);
+};
+
 // { payload, moved: [{ event, field, to }] }: the answer with every misplaced part where it belongs (a new object
 // where anything moved; the same one where nothing did).
 export const reshelveJumpAnswer = (payload) => {
@@ -118,6 +174,12 @@ export const reshelveJumpAnswer = (payload) => {
           if (parts.length <= at) {
             moved.push({ event: index, field: key, to: "refused malformed local record" });
             return null;
+          }
+          // The native storyline decoder already treats a nonnumeric last
+          // field in the omitted event slot as state. Recover that exact shape
+          // BEFORE writing the causal number, so we never overwrite its prose.
+          if (key === "storylineUpdates" && parts.length === at + 1 && text(parts[at]) && !/^\d+(?:\s*,\s*\d+)*$/.test(text(parts[at]))) {
+            parts.splice(at, 0, "");
           }
           parts[at] = String(index + 1);
           return parts.join("~");
@@ -200,7 +262,9 @@ export const reshelveJumpAnswer = (payload) => {
     own.forEach((record, index) => {
       if (record !== written[index]) moved.push({ event: null, field: key, to: `${key} (event numbers)` });
     });
-    const all = [...own, ...(ledgers[key] ?? [])];
+    const local = ledgers[key] ?? [];
+    const consolidated = key === "storylineUpdates" ? consolidateLocalStorylines(own, local, events, payload.stopDate) : local;
+    const all = [...own, ...consolidated];
     if (!ledgers[key] && !aliased[key] && own.every((record, index) => record === written[index])) continue;
     changed = true;
     // Lines stay the one text the field always was; a record written as an object makes it a list.

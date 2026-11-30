@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { getPoliticalProfile, normalizePoliticalActors } from "../../runtime/politicalActors.js";
+import { advancePoliticalActorPreview } from "../../runtime/politicalEventPreview.js";
 import {
   bindScriptedPoliticalClaims,
   politicalImpactCompletenessFailure,
@@ -593,4 +594,63 @@ test("bounded repair can dissolve a declared party using the stable existing ide
   assert.equal(validatePoliticalImpactCompleteness(candidate, { world, claimContext }), "");
   assert.equal(JSON.parse(candidate.events[0].impacts.politicalActorOps[0].argsJson).partyId, "progressives");
   assert.equal(getPoliticalProfile(world, "Latvia").parties.some(p => p.id === "progressives"), true, "repair is a staged proposal, not a live write");
+});
+
+const linkedWorld=()=>({politicalActors:normalizePoliticalActors({byPolity:{Latvia:{
+  politicalSystem:{type:"parliamentary_republic",representation:"electoral"},
+  government:{headOfState:"Outgoing Person",headOfGovernment:"Outgoing Person",rulingPartyIds:["incumbent"],coalitionPartyIds:[],legislatureSeats:100},
+  parties:[{id:"incumbent",name:"Incumbent",leader:"Outgoing Person",seats:60},{id:"opposition",name:"Opposition",leader:"Incoming Person",role:"opposition",seats:40}],
+  powerBlocs:[{id:"linked",name:"Linked bloc",leader:"Outgoing Person",publicForeignPolicy:["Independent outlook"]},{id:"unrelated",name:"Unrelated bloc",leader:"Other"}],
+}}})});
+const linkedOp=(op,args)=>packed(op,"Latvia",args);
+const linkedCandidate=()=>({events:[{...event("Succession",""),impacts:{politicalActorOps:[linkedOp("set-government",{patch:{headOfGovernment:"Incoming Person",ideology:"New government"}})]}}]});
+const linkedRepair=(candidate,world,ops)=>{
+  const claimContext=preparePoliticalClaimContext(candidate);
+  const targets=collectPoliticalClaimRepairTargets(candidate,claimContext,{world});
+  const outcome=applyPoliticalClaimRepairResponse({candidate,world,claimContext,targets,payload:{eventRepairs:[{eventNumber:1,politicalActorOps:ops,reason:"Complete linked roles"}],summary:"Repair"}});
+  return {outcome,targets};
+};
+const completeLinked=[
+  linkedOp("set-government",{patch:{headOfState:null}}),
+  linkedOp("update-party",{partyId:"incumbent",patch:{leader:null}}),
+  linkedOp("update-power-bloc",{blocId:"linked",patch:{leader:"New figure"}}),
+  linkedOp("form-coalition",{rulingPartyIds:["opposition"],coalitionPartyIds:[]}),
+];
+
+test("native leadership continuity repair is available even without a transient provider claim, preserves authored ops and commits exact roles",()=>{
+  const candidate=linkedCandidate(),world=linkedWorld(),before=JSON.stringify(world);
+  const {outcome,targets}=linkedRepair(candidate,world,completeLinked);
+  assert.equal(outcome.applied,true,outcome.error);
+  assert.equal(outcome.added,4);
+  assert.deepEqual(targets[0].continuity[0].missingBlocs,["linked"]);
+  assert.equal(JSON.stringify(world),before,"repair operates on scratch world");
+  assert.equal(candidate.events[0].impacts.politicalActorOps[0].argsJson,linkedCandidate().events[0].impacts.politicalActorOps[0].argsJson);
+  const final=getPoliticalProfile(advancePoliticalActorPreview(world,candidate.events),"Latvia");
+  // The existing canonical normalizer encodes an explicit vacancy as absence.
+  assert.equal(final.government.headOfState,undefined);
+  assert.equal(final.government.headOfGovernment,"Incoming Person");
+  assert.equal(final.government.ideology,"New government");
+  assert.deepEqual(final.government.rulingPartyIds,["opposition"]);
+  assert.equal(final.parties.find(p=>p.id==="incumbent").leader,undefined);
+  assert.equal(final.parties.find(p=>p.id==="incumbent").seats,60);
+  assert.equal(final.powerBlocs.find(b=>b.id==="linked").leader,"New figure");
+  assert.deepEqual(final.powerBlocs.find(b=>b.id==="linked").publicForeignPolicy,["Independent outlook"]);
+  assert.equal(final.powerBlocs.find(b=>b.id==="unrelated").leader,"Other");
+});
+
+test("linked-role repair cannot silently alter authored government fields, unrelated bloc leaders, or dissolve a party",()=>{
+  for(const bad of [
+    linkedOp("set-government",{patch:{headOfState:null,ideology:"Overwrite"}}),
+    linkedOp("update-power-bloc",{blocId:"unrelated",patch:{leader:"Wrong"}}),
+    linkedOp("dissolve-party",{partyId:"incumbent"}),
+    linkedOp("update-party",{partyId:"incumbent",patch:{leader:null,seats:0}}),
+  ]){
+    const candidate=linkedCandidate(),world=linkedWorld(),before=JSON.stringify(candidate);
+    const {outcome}=linkedRepair(candidate,world,[bad,...completeLinked]);
+    assert.equal(outcome.applied,false);
+    assert.equal(JSON.stringify(candidate),before);
+  }
+  const candidate=linkedCandidate(),world=linkedWorld();
+  const {outcome}=linkedRepair(candidate,world,completeLinked.slice(0,3));
+  assert.equal(outcome.applied,false,"omitting governing alignment still holds the transaction");
 });

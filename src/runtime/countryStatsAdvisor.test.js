@@ -111,3 +111,16 @@ test("authored native aliases and annual/monthly projections use dashboard readi
   assert.match(conflicting,/Food resilience \(source review required/);
   assert.doesNotMatch(conflicting,/Food resilience 999/);
 });
+
+test("advisors receive calculated military power without a custom power widget, including explicit zero and unknown",()=>{
+ const definition={custom:true,sections:[{label:"Realm",stats:[{key:"grain",label:"Grain",kind:"index"}]}]};
+ for(const options of [{},{definition}]){
+  assert.match(describeCountryStatsForAdvisor(ROC,{...options,militaryPower:1234.5}),/Military power: 1,234.5 \(equivalent thousands of ordinary soldiers\)/);
+  assert.match(describeCountryStatsForAdvisor(ROC,{...options,militaryPower:0}),/Military power: 0/);
+  assert.match(describeCountryStatsForAdvisor(ROC,{...options,militaryPower:null}),/Military power: not assessed; do not invent a rating/);
+ }
+ const bound={custom:true,sections:[{label:"Military",stats:[{key:"power",label:"Combat power",kind:"number",nativeMetric:"militaryPower",decimals:1}]}]};
+ const text=describeCountryStatsForAdvisor(ROC,{definition:bound,militaryPower:1234.5});
+ assert.match(text,/Combat power 1,234.5 \(equivalent thousands of ordinary soldiers\)/);
+ assert.doesNotMatch(text,/Military power:/);
+});

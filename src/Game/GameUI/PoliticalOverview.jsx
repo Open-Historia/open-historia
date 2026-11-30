@@ -10,7 +10,7 @@ import React, { useEffect, useMemo, useState, useRef, useId } from "react";
 import { createPortal } from "react-dom";
 import { useBackToClose } from "../../runtime/backToClose.js";
 import { countryParliament, countrySupportSegments } from "./countryParliament.js";
-import { buildGovernmentPartyPresentation, buildPoliticalLandscapeViews } from "../../runtime/politicalPresentation.js";
+import { buildExecutiveOfficePresentation, buildGovernmentPartyPresentation, buildPoliticalLandscapeViews } from "../../runtime/politicalPresentation.js";
 import { formatGameDateReadable } from "../../runtime/gameDates.js";
 import { electionScheduleLabel } from "../../runtime/electionSchedule.js";
 import { PARTY_ROLE_LABELS, findIdeology } from "../../runtime/politics.js";
@@ -362,17 +362,17 @@ const PowerBlocLedger = ({ entries, selectedId, onSelect, onHover }) => (
 const GovernmentOverview = ({ profile, fallbackGovernment, fallbackLeader }) => {
   const government = profile?.government || {};
   const form = clean(government.form || fallbackGovernment);
-  const headOfState = officeholderName(government.headOfState || fallbackLeader || profile?.leader);
-  const headOfGovernment = officeholderName(government.headOfGovernment);
+  const {headOfState,headOfGovernment,leader} = buildExecutiveOfficePresentation(profile,fallbackLeader);
   const governmentParties = buildGovernmentPartyPresentation(profile);
   const nextElection = electionScheduleLabel(government.nextElection);
-  if(!form&&!headOfState&&!headOfGovernment&&!governmentParties.names.length&&!nextElection)return null;
+  if(!form&&!headOfState&&!headOfGovernment&&!leader&&!governmentParties.names.length&&!nextElection)return null;
   return <section className="oh-country-executive">
     <div className="oh-country-politics-section-head"><span className="oh-country-politics-kicker">Government</span><span>{form}</span></div>
     <div className="oh-country-executive-body">
       <div className="oh-country-executive-offices">
         {headOfState&&<div><small>Head of state</small><strong data-no-translate>{headOfState}</strong></div>}
-        {headOfGovernment&&headOfGovernment!==headOfState&&<div><small>Head of government</small><strong data-no-translate>{headOfGovernment}</strong></div>}
+        {headOfGovernment&&<div><small>Head of government</small><strong data-no-translate>{headOfGovernment}</strong></div>}
+        {leader&&<div><small>Leader</small><strong data-no-translate>{leader}</strong></div>}
       </div>
       {(governmentParties.names.length>0||nextElection)&&<div className="oh-country-executive-bottom">
         {governmentParties.names.length>0&&<div><small>{governmentParties.names.length>1?"Governing coalition":"Government"}</small><div className="oh-country-coalition-names">{governmentParties.names.map((name,i)=>{const party=profile?.parties?.find(p=>p.id===governmentParties.ids[i]);return <span key={governmentParties.ids[i]} data-no-translate>{party&&<i style={{backgroundColor:partyColor(party)}}/>}{name}</span>;})}</div></div>}

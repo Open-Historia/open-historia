@@ -243,3 +243,10 @@ test("parliamentary alignment follows the UI theme without changing authored par
   assert.match(politics, /backgroundColor:partyColor\(party\)/);
   assert.match(css, /\.oh-country-majority-note\[data-majority="majority"\] \{color:var\(--oh-ui-accent,#8acde6\);\}/);
 });
+
+test("government card does not invent an office for a generic leader",()=>{
+  assert.match(politics,/buildExecutiveOfficePresentation\(profile,fallbackLeader\)/);
+  assert.doesNotMatch(politics,/government\.headOfState \|\| fallbackLeader/);
+  assert.match(politics,/\{leader&&<div><small>Leader<\/small>/);
+  assert.match(politics,/\{headOfGovernment&&<div><small>Head of government<\/small>/);
+});

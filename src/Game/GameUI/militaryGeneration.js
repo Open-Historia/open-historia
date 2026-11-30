@@ -66,6 +66,19 @@ export function militaryReview(cp){
   return {id,row,proposal,changes,selected:cp.selection[id]??[],attempted,complete:attempted&&militaryProposalComplete(row,proposal,cp.mode)};
  });
 }
+// Count actual changes, not merely provider responses or complete profiles.
+export function militaryReviewSummary(reviews){
+ const summary={remaining:0,complete:0,incomplete:0,changed:0,unchanged:0,selected:0};
+ for(const r of reviews){
+  if(!r.attempted)summary.remaining++;
+  else if(r.complete)summary.complete++;
+  else summary.incomplete++;
+  if(Object.keys(r.changes).length)summary.changed++;
+  else if(r.attempted&&r.complete)summary.unchanged++;
+  summary.selected+=r.selected.length;
+ }
+ return summary;
+}
 export function nextStagedMilitaryRequest(cp){
  const list=cp.input.roster.map(row=>{
   const id=militaryEntryId(row),p=cp.proposals[id],changes=militaryProposalChanges(row,p,cp.mode);

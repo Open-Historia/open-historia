@@ -20,6 +20,7 @@ import { eventPartyNames } from "./eventParties.js";
 import { readEventPlace } from "./eventPlaces.js";
 import { toCountryName } from "../../runtime/ownerNames.js";
 import { getPoliticalProfile } from "../../runtime/politicalActors.js";
+import { militaryPower } from "../../runtime/militaryPower.js";
 import { buildPoliticalKnowledgeView, POLITICAL_KNOWLEDGE_LEVELS } from "../../runtime/politicalKnowledge.js";
 import { normalizeInstitutions } from "../../runtime/institutions.js";
 import { isBelief, isProjectOpen } from "../../runtime/projects.js";
@@ -132,7 +133,7 @@ export const LOOKUP_TOOLS = Object.freeze([
     name: "power_info",
     description:
       "One power's situation: regions held, wars it is in, its relations ledger, claims it asserts and claims "
-      + "against it, who directs it or whom it directs (subordinations), reputation, intelligence rating, tags, its authored description, and unit count. "
+      + "against it, who directs it or whom it directs (subordinations), reputation, intelligence rating, tags, its authored description, unit count, and recorded statistics including calculated military power when available. "
       + "Use the exact name from list_powers.",
     schema: object("Which power.", { name: text("The power's exact name.") }, ["name"]),
   },
@@ -1313,7 +1314,7 @@ export const executeLookup = (context, name, args = {}) => {
         claimsAsserted: claimsBy.slice(0, 20),
         claimsAgainstIt: claimsAgainst.slice(0, 20),
         units: context.units.filter((unit) => clean(unit?.ownerCode) === owner).length,
-        ...(world.countryStats?.[owner] ? { stats: world.countryStats[owner] } : {}),
+        ...(world.countryStats?.[owner] ? { stats: world.countryStats[owner], militaryPower: militaryPower(world,owner), militaryPowerUnit: "equivalent thousands of ordinary soldiers; null means not assessed" } : {}),
         subordinations: subordinationsFor(context, (row) => sameName(row?.overlord, owner) || sameName(row?.puppet, owner)),
       };
     }

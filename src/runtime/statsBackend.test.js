@@ -78,7 +78,7 @@ test("a scenario's own sheet is asked for WITH its backend, in the same request"
   assert.match(turn, /const reading = readCustomStatsAssessment\(payload, assessment, definition, assessmentOptions\)/);
   assert.match(turn, /if \(!assessment\.needsStats\) return previous;/);
   assert.match(turn, /const sheet = mergeCountryStatPatch\(previous, reading\.patch, \{ continuity \}\)/);
-  assert.match(turn, /assessmentPatch: reading\.patch, expectedPrevious: previous \?\? null/);
+  assert.match(turn, /assessmentPatch: reading\.patch, expectedPrevious: now \?\? null/);
   // (The periodic refresh of a scenario's own sheets moved it too, until that refresh went, 2026-11-07.)
   assert.equal(turn.includes("refreshTrackedCustomStatsIfDue"), false);
 });

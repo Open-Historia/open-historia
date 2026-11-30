@@ -9,6 +9,8 @@ import fs from "node:fs";
 import test from "node:test";
 import { foldJumpTool, getGameplayTool, validateGameplayPayload } from "./gameplaySchemas.js";
 import { EVENT_IMPACT_KEYS, reshelveJumpAnswer } from "./jumpAnswerShelves.js";
+import { decodeWorldStorylineUpdates, validateWorldStorylinePayload, normalizeWorldStorylineEventLinks, applyWorldStorylineUpdates } from "./nativeWorldDirector.js";
+import { pinLedgersToEvents } from "./ledgerPins.js";
 
 const answer = (events, extra = {}) => ({ events, stopDate: "2026-01-31", summary: "A month.", ...extra });
 
@@ -155,4 +157,94 @@ test("event pressure evidence survives reshelving and both checked jump answer s
   const sent=getGameplayTool("jumpForward").schema.properties.events.items.properties.impacts.properties.politicalPressureSignals;
   assert.equal(sent.maxItems,4);
   assert.equal(sent.items.type,"string");
+});
+
+test("Haze: event-local storyline state survives the omitted event-number separator", () => {
+  const state = "; Budget deadlock over Shield Wall funding lowers national unity.";
+  const row = "obama-and-trump~active~88~82~2015-12-01~crisis~Trump and Obama~United States~" + state;
+  const {payload} = reshelveJumpAnswer(answer([{date:"2016-12-30",title:"Budget deadlock",description:".",storylineUpdates:row}], {stopDate:"2017-01-25"}));
+  assert.equal(validateGameplayPayload("jumpForward",payload).valid,true);
+  normalizeWorldStorylineEventLinks(payload);
+  assert.equal(payload.storylineUpdates[0].state,state);
+  assert.deepEqual(payload.storylineUpdates[0].eventIndexes,[0]);
+  assert.equal(validateWorldStorylinePayload(payload,{stopDate:"2017-01-25"}),"");
+});
+
+const earlierStory = "holding-the-coalitions-together~active~82~70~2016-01-01~crisis~Holding the Blocs Together~Islamic Union~eventNumbersCSV~The crackdown has shifted the PFM from a public political movement to a clandestine insurgent force.";
+const laterStory = "holding-the-coalitions-together~active~85~75~~~~United Europe~The political crisis has widened.";
+const storyEvent = (date, row) => ({date,title:"Political development",description:".",storylineUpdates:row});
+
+test("Haze: distinct causal events consolidate by chronology, preserving participants and references", () => {
+  const {payload} = reshelveJumpAnswer(answer([storyEvent("2016-10-20",laterStory),storyEvent("2016-10-03",earlierStory)],{stopDate:"2016-10-27"}));
+  assert.equal(validateGameplayPayload("jumpForward",payload).valid,true);
+  const rows = decodeWorldStorylineUpdates(payload.storylineUpdates);
+  assert.equal(rows.length,1);
+  assert.equal(rows[0].state,"The political crisis has widened.");
+  assert.equal(rows[0].pressure,85);
+  assert.equal(rows[0].startedDate,"2016-01-01");
+  assert.equal(rows[0].kind,"crisis");
+  assert.equal(rows[0].title,"Holding the Blocs Together");
+  assert.deepEqual(rows[0].participants,["Islamic Union","United Europe"]);
+  assert.deepEqual(rows[0].eventIndexes,[1,0]);
+  assert.equal(payload.events.length,2);
+  assert.equal(validateWorldStorylinePayload(payload,{stopDate:"2016-10-27"}),"");
+});
+
+test("ambiguous duplicates and genuinely empty storyline state are still rejected", () => {
+  const stopDate="2016-10-27";
+  for (const input of [
+    answer([storyEvent("2016-10-03",earlierStory),storyEvent("2016-10-03",laterStory)],{stopDate}),
+    answer([storyEvent("2016-10-03",earlierStory)],{stopDate,storylineUpdates:laterStory}),
+    answer([storyEvent("2016-10-03",earlierStory),storyEvent("2016-10-20",laterStory.replace("~~~~","~2016-02-01~~~"))],{stopDate}),
+  ]) {
+    const {payload}=reshelveJumpAnswer(input);
+    assert.match(validateWorldStorylinePayload(payload,{stopDate}),/duplicate storyline id/);
+  }
+  const {payload}=reshelveJumpAnswer(answer([storyEvent("2016-10-03",earlierStory.split("~").slice(0,9).join("~")+"~")],{stopDate}));
+  assert.match(validateWorldStorylinePayload(payload,{stopDate}),/must describe the process state/);
+});
+
+test("consolidated storyline survives native event pinning, date sorting and ledger application", () => {
+  const {payload}=reshelveJumpAnswer(answer([
+    {...storyEvent("2016-10-20",laterStory),id:"later"},
+    {...storyEvent("2016-10-03",earlierStory),id:"early"},
+  ],{stopDate:"2016-10-27"}));
+  pinLedgersToEvents(payload);
+  assert.deepEqual(payload.storylineUpdates[0].eventIds,["early","later"]);
+  payload.events.reverse(); // actual timeline order differs from wire order
+  normalizeWorldStorylineEventLinks(payload);
+  assert.deepEqual(payload.storylineUpdates[0].eventIndexes,[0,1]);
+  assert.equal(validateWorldStorylinePayload(payload,{stopDate:"2016-10-27"}),"");
+  // The same tags screenSegmentPayload attaches before canonical application.
+  for(const index of payload.storylineUpdates[0].eventIndexes) payload.events[index].storylineIds=[payload.storylineUpdates[0].id];
+  const result=applyWorldStorylineUpdates({world:{},updates:payload.storylineUpdates,events:payload.events,stopDate:payload.stopDate,round:10});
+  assert.equal(result.world.storylines.length,1);
+  assert.deepEqual(result.world.storylines[0].sourceEventIds,["early","later"]);
+  assert.deepEqual(result.world.storylines[0].participants,["Islamic Union","United Europe"]);
+  assert.equal(result.world.storylines[0].state,"The political crisis has widened.");
+  assert.equal(result.world.storylines[0].accountedThroughDate,"2016-10-27");
+});
+
+test("consolidation retains all rows when ordering or field validity is uncertain", () => {
+  for(const [date, row] of [
+    ["2016-10-20",laterStory.replace("active","unknown")],
+    ["2016-10-20",laterStory.replace("85","-1")],
+    ["2016-10-20",laterStory.replace("The political crisis has widened.","")],
+    ["2016-10-28",laterStory],
+    ["bad-date",laterStory],
+  ]) {
+    const {payload}=reshelveJumpAnswer(answer([storyEvent("2016-10-03",earlierStory),storyEvent(date,row)],{stopDate:"2016-10-27"}));
+    assert.equal(decodeWorldStorylineUpdates(payload.storylineUpdates,{limit:Infinity}).length,2);
+  }
+  const input=answer(Array.from({length:17},(_,i)=>storyEvent("2016-10-"+String(i+1).padStart(2,"0"),earlierStory)),{stopDate:"2016-10-27"});
+  assert.equal(decodeWorldStorylineUpdates(reshelveJumpAnswer(input).payload.storylineUpdates,{limit:Infinity}).length,17);
+});
+
+test("omitted-slot recovery is positional, independent of language, and does not change complete records",()=>{
+  for(const state of ["\u653f\u6cbb\u5371\u6a5f\u304c\u6df1\u307e\u3063\u305f","\u0421\u043e\u0441\u0442\u043e\u044f\u043d\u0438\u0435 \u0438\u0437\u043c\u0435\u043d\u0438\u043b\u043e\u0441\u044c","The process continues~with a detail"]){
+    // A literal tilde in the state must already occupy the correct slot, as on the wire.
+    const wire=earlierStory.split("~").slice(0,8).join("~")+(state.includes("~")?"~~":"~")+state;
+    const {payload}=reshelveJumpAnswer(answer([storyEvent("2016-10-03",wire)],{stopDate:"2016-10-27"}));
+    assert.equal(decodeWorldStorylineUpdates(payload.storylineUpdates)[0].state,state);
+  }
 });

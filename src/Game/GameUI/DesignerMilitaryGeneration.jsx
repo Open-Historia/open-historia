@@ -7,7 +7,7 @@ import {ERA_LABELS} from "../../runtime/warSettings.js";
 import {wantsRating,MILITARY_RATED_FIELDS,MILITARY_BATCH_MOST} from "../AI/militaryRating.js";
 import {usePoliticsDomain,PoliticsFlag,useDesignerScenarioFlags} from "./DesignerPoliticsPrimitives.jsx";
 import {militaryEntryId} from "./designerMilitaryDraft.js";
-import {MILITARY_RUN_CEILING,militaryGenerationInput,militaryGenerationTargets,newMilitaryCheckpoint,validMilitaryCheckpoint,militaryReview,nextStagedMilitaryRequest,readMilitaryCheckpoint,saveMilitaryCheckpoint,clearMilitaryCheckpoint,runMilitaryAssessment,retryMilitaryIncomplete,selectMilitaryProposal,planMilitaryAssessmentApply} from "./militaryGeneration.js";
+import {MILITARY_RUN_CEILING,militaryGenerationInput,militaryGenerationTargets,newMilitaryCheckpoint,validMilitaryCheckpoint,militaryReview,militaryReviewSummary,nextStagedMilitaryRequest,readMilitaryCheckpoint,saveMilitaryCheckpoint,clearMilitaryCheckpoint,runMilitaryAssessment,retryMilitaryIncomplete,selectMilitaryProposal,planMilitaryAssessmentApply} from "./militaryGeneration.js";
 import "./designerMilitaryGeneration.css";
 
 const emptyDefinition={custom:false};
@@ -16,6 +16,12 @@ const descriptions={quality:"Training and fighting ability",technology:"Equipmen
 const sources={statistics:"Statistics baseline",legacy:"Legacy population",group:"Group population",missing:"Missing population",invalid:"Invalid population baseline"};
 const fmt=v=>v==null?"—":Number(v).toLocaleString("en-US",{maximumFractionDigits:2});
 const shown=(key,v)=>v==null?"—":fmt(["cavalryShare","siegeShare"].includes(key)?v*100:v)+(["manpowerShare","cavalryShare","siegeShare"].includes(key)?"%":"");
+const tableFields=["quality","technology","land","sea","air","spending","readiness"];
+const reviewStatus=r=>!r?.attempted?"Awaiting assessment":!r.complete?"Incomplete assessment":Object.keys(r.changes).length?"Changes proposed":"Assessed - unchanged";
+function ReviewRating({field,row,review}){
+ const changed=Object.hasOwn(review?.changes??{},field);
+ return <span className="oh-mg-rating" data-changed={changed||undefined} data-selected={changed&&review.selected.includes(field)||undefined} data-no-translate>{shown(field,row.military?.[field])}{changed&&<><span aria-hidden="true"> {"\u2192"} </span><strong>{shown(field,review.changes[field])}</strong></>}</span>;
+}
 const cardTitle=(title,desc)=><header><h2>{title}</h2>{desc&&<small>{desc}</small>}</header>;
 function Meter({value,total}){return <div className="oh-military-track"><i style={{width:100*value/Math.max(1,total)+"%"}}/></div>;}
 function ReviewDetail({entry,review,disabled,onSelect,onClose}){
@@ -48,9 +54,10 @@ export default function DesignerMilitaryGeneration({details,definition=emptyDefi
  const populationKnown=rows.filter(r=>r.population>0).length;
  const conflicts=rows.filter(r=>r.populationConflict).length,invalid=rows.some(r=>r.populationSource==="invalid");
  const targets=militaryGenerationTargets(input,mode).length;
- const remaining=valid?reviews.filter(r=>!r.attempted).length:targets;
- const incomplete=reviews.filter(r=>r.attempted&&!r.complete).length;
- const count=reviews.reduce((n,r)=>n+r.selected.length,0);
+ const summary=militaryReviewSummary(reviews);
+ const remaining=valid?summary.remaining:targets;
+ const incomplete=summary.incomplete;
+ const count=summary.selected;
  const max=Number(budget),validBudget=Number.isInteger(max)&&max>=1&&max<=MILITARY_RUN_CEILING;
  const blocked=parentBusy||blockedByUnsavedContext||!loaded||storageError||invalid||!id;
  const current=rows.find(r=>militaryEntryId(r)===selected);
@@ -69,7 +76,13 @@ export default function DesignerMilitaryGeneration({details,definition=emptyDefi
    const start=retry?retryMilitaryIncomplete(cp):cp??newMilitaryCheckpoint(input,mode);
    if(!persist(start))return;
    const next=await runMilitaryAssessment(start,{budget:max,shouldPause:()=>pause.current,onCheckpoint:setCp,persist:next=>{if(!persist(next))throw Error("Could not save military assessment checkpoint.");}});
-   setCp(next);setMessage(nextStagedMilitaryRequest(next)?"Generation progress saved. Continue when ready.":"Assessment run finished. Review all proposals before applying.");
+   setCp(next);
+   const result=militaryReviewSummary(militaryReview(next));
+   if(next.lastError)setMessage("Generation stopped. Saved proposals remain available for review.");
+   else if(nextStagedMilitaryRequest(next))setMessage("Generation progress saved. Continue generation to assess the remaining entities.");
+   else if(result.incomplete)setMessage("All entities attempted. Retry incomplete assessments or review the available proposals.");
+   else if(!result.changed)setMessage("Assessment finished. No changed figures were proposed; nothing needs to be applied.");
+   else setMessage("Assessment finished. Review the proposed changes, then Apply to scenario.");
    if(next.lastError)setError(next.lastError);
   }catch(e){setError(String(e?.message??e));}
   finally{running.current=false;setBusy(false);}
@@ -87,7 +100,7 @@ export default function DesignerMilitaryGeneration({details,definition=emptyDefi
  const select=(key,field,checked)=>{if(valid&&!busy&&!blocked)persist(selectMilitaryProposal(cp,key,field,checked));};
  const apply=async()=>{
   if(blocked||busy||running.current||!valid||!count)return;
-  if(!window.confirm(uiString("Apply the selected military assessments? Unselected proposals will be discarded. Existing campaigns are unaffected.")))return;
+  if(!window.confirm([remaining||incomplete?uiString("This assessment is incomplete. Applying now will end the run and leave unassessed figures unchanged."):"",uiString("Apply the selected military assessments? Unselected proposals will be discarded. Existing campaigns are unaffected.")].filter(Boolean).join("\n\n")))return;
   running.current=true;setBusy(true);setApplying(true);setError("");setMessage("");
   try{
    const {fresh,def}=await getFresh(),plan=planMilitaryAssessmentApply(fresh,def,cp);
@@ -114,20 +127,23 @@ export default function DesignerMilitaryGeneration({details,definition=emptyDefi
      <fieldset disabled={busy||blocked||Boolean(cp)} className="oh-mg-modes">{[["missing","Fill missing figures","Complete unfinished profiles without replacing existing values."],["all","Reassess the entire world","Generate a fresh comparative scale. All replacements require review."]].map(([key,title,desc])=><label key={key} data-selected={mode===key||undefined}><input type="radio" name="military-assessment-mode" checked={mode===key} onChange={()=>setMode(key)}/><div><strong>{title}</strong><small>{desc}</small></div></label>)}</fieldset>
      <label className="oh-mg-budget"><span>Maximum AI requests this run</span><input aria-label="Maximum AI requests this run" type="number" min={1} max={MILITARY_RUN_CEILING} step={1} value={budget} disabled={busy||blocked} onChange={e=>setBudget(e.target.value)}/><small>Up to 20 entities per request.</small></label>
      <div className="oh-mg-inset"><strong>{applying?"Applying assessments":busy?"Assessment in progress":"Run preview"}</strong><span data-no-translate>{remaining} {uiString("entities awaiting assessment")}</span><small>{remaining?uiString("Estimated minimum requests")+": "+Math.ceil(remaining/MILITARY_BATCH_MOST):uiString("No further requests necessary for this worklist.")}</small>
-      {valid&&<><Meter value={reviews.length-remaining} total={reviews.length}/><div className="oh-mg-run-counts"><div><small>Requests used</small><strong data-no-translate>{cp.calls} / {MILITARY_RUN_CEILING}</strong></div><div><small>Complete proposals</small><strong data-no-translate>{reviews.filter(r=>r.complete).length}</strong></div><div><small>Need attention</small><strong data-no-translate>{incomplete}</strong></div></div>{incomplete>0&&<button type="button" disabled={busy||blocked||cp.calls>=MILITARY_RUN_CEILING||!validBudget} onClick={()=>run(true)}>Retry incomplete assessments</button>}</>}
+      {validBudget&&remaining>max*MILITARY_BATCH_MOST&&<p role="status">{uiString("This request limit cannot cover the remaining roster. Continue generation in another batch.")}</p>}
+      {valid&&<><Meter value={reviews.length-remaining} total={reviews.length}/><div className="oh-mg-run-counts"><div><small>Requests used</small><strong data-no-translate>{cp.calls} / {MILITARY_RUN_CEILING}</strong></div><div><small>Complete assessments</small><strong data-no-translate>{summary.complete}</strong></div><div><small>Need attention</small><strong data-no-translate>{incomplete}</strong></div></div>{incomplete>0&&<button type="button" disabled={busy||blocked||cp.calls>=MILITARY_RUN_CEILING||!validBudget} onClick={()=>run(true)}>Retry incomplete assessments</button>}</>}
      </div>
     </section>
-    <section className="oh-military-card oh-mg-coverage">{cardTitle("What the AI assesses","Required field coverage")}{MILITARY_RATED_FIELDS.map(key=>{const n=rows.filter(r=>r.military?.[key]!=null).length;return <div className="oh-mg-coverage-row" key={key}><div><strong>{labels[key]}</strong><small>{descriptions[key]}</small></div><Meter value={n} total={rows.length}/><span data-no-translate>{n} / {rows.length}</span></div>;})}<p>Readiness is optional and is not required for profile completeness.</p></section>
+    <section className="oh-military-card oh-mg-coverage">{cardTitle("What the AI assesses","Required field coverage")}{MILITARY_RATED_FIELDS.map(key=>{const n=rows.filter(r=>r.military?.[key]!=null).length;return <div className="oh-mg-coverage-row" key={key}><div><strong>{labels[key]}</strong><small>{descriptions[key]}</small></div><Meter value={n} total={rows.length}/><span data-no-translate>{n} / {rows.length}</span></div>;})}<div className="oh-mg-coverage-row"><div><strong>Military readiness</strong><small>Optional preparedness rating</small></div><Meter value={rows.filter(r=>r.military?.readiness!=null).length} total={rows.length}/><span data-no-translate>{rows.filter(r=>r.military?.readiness!=null).length} / {rows.length}</span></div><p>Readiness is optional and is not required for profile completeness.</p></section>
    </div>
    <section className="oh-military-card oh-mg-population">{cardTitle("Population dependencies","Statistics owns demographics")}
     <div className="oh-mg-pop-counts">{Object.entries(sources).filter(([key])=>key!=="invalid").map(([key,label])=><div key={key}><small>{label}</small><strong data-no-translate>{rows.filter(r=>r.populationSource===key).length}</strong></div>)}<button type="button" aria-pressed={filter==="conflicts"} onClick={()=>{setFilter("conflicts");setPage(0);}}><small>Conflicting population</small><strong data-no-translate>{conflicts}</strong></button></div>
     <div className="oh-mg-pop-note"><p>Existing populations are protected. New estimates require separate approval. National estimates go to Statistics baselines.</p><button type="button" disabled={busy||parentBusy} onClick={onStatistics}>Manage starting statistics →</button></div>
    </section>
    <section className="oh-military-card oh-mg-scope"><strong>Outside the generation scope</strong><div>{["Warfare rules","Starting fronts","Placed formations","Custom unit types","Mobilisation curves","War weariness"].map(s=><span key={s}>{s}</span>)}</div></section>
-   <section className="oh-military-card oh-mg-review">{cardTitle("Assessment review",valid?"Staged proposals have not been applied.":"Current scenario values")}
+   <section className="oh-military-card oh-mg-review">{cardTitle("Assessment review",valid?"Current to proposed values (not yet applied)":"Current scenario values")}
+    {valid&&<div className="oh-mg-review-summary" role="status"><span>{summary.changed} {uiString("profiles with proposed changes")}</span><span>{summary.unchanged} {uiString("assessed without changes")}</span><span>{remaining} {uiString("awaiting assessment")}</span><span>{incomplete} {uiString("incomplete assessments")}</span></div>}
+    {valid&&<p>Only selected changes will be written when you choose Apply to scenario. Existing campaigns are unaffected. Click a profile to review individual fields.</p>}
     <div className="oh-mg-filters"><input type="search" aria-label="Search military assessments" placeholder={uiString("Search country or group")} value={search} onChange={e=>{setSearch(e.target.value);setPage(0);}}/><select aria-label="Assessment status" value={filter} onChange={e=>{setFilter(e.target.value);setPage(0);}}>{[["all","All profiles"],["missing","Missing figures or population"],["conflicts","Population conflicts"],["proposals","With proposals"],["incomplete","Incomplete assessments"]].map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></div>
-    <div className="oh-mg-table-scroll"><div className="oh-mg-table-head"><span>Polity</span>{["quality","technology","land","sea","air","spending"].map(k=><span key={k}>{labels[k]}</span>)}<span>Status</span></div>
-    {filtered.slice(index*pageSize,(index+1)*pageSize).map(row=>{const key=militaryEntryId(row),r=reviewMap.get(key);return <button type="button" className="oh-mg-row" aria-pressed={selected===key} key={key} onClick={()=>setSelected(selected===key?"":key)}><span><PoliticsFlag url={row.group?null:flags(row.key)}/><strong data-no-translate>{row.name}</strong></span>{["quality","technology","land","sea","air","spending"].map(k=><span key={k} data-no-translate>{shown(k,row.military?.[k])}</span>)}<span>{r?.attempted?(r.complete?"Proposal ready":"Incomplete assessment"):wantsRating(row.military)?"Missing ratings":row.populationConflict?"Population conflict":!row.population?"Missing population":"Complete"} ›</span></button>;})}
+    <div className="oh-mg-table-scroll"><div className="oh-mg-table-head"><span>Polity</span>{tableFields.map(k=><span key={k}>{labels[k]}</span>)}<span>Status</span></div>
+    {filtered.slice(index*pageSize,(index+1)*pageSize).map(row=>{const key=militaryEntryId(row),r=reviewMap.get(key);return <button type="button" className="oh-mg-row" aria-pressed={selected===key} key={key} onClick={()=>setSelected(selected===key?"":key)}><span><PoliticsFlag url={row.group?null:flags(row.key)}/><strong data-no-translate>{row.name}</strong></span>{tableFields.map(k=><ReviewRating key={k} field={k} row={row} review={r}/>)}<span>{r?reviewStatus(r):wantsRating(row.military)?"Missing ratings":row.populationConflict?"Population conflict":!row.population?"Missing population":"Complete"} ›</span></button>;})}
     {!filtered.length&&<p>No results.</p>}</div>
     <div className="oh-mg-pagination"><small data-no-translate>{filtered.length?index*pageSize+1:0}–{Math.min(filtered.length,(index+1)*pageSize)} / {filtered.length}</small><button type="button" disabled={index===0} onClick={()=>setPage(index-1)}>Previous</button><button type="button" disabled={index>=last} onClick={()=>setPage(index+1)}>Next</button></div>
     {current&&<ReviewDetail entry={current} review={reviewMap.get(selected)} disabled={busy||blocked} onSelect={select} onClose={()=>setSelected("")}/>}

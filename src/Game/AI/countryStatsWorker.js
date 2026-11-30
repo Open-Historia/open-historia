@@ -1,3 +1,4 @@
+import { isDissolvedPolity } from "../../runtime/ownerNames.js";
 import {
   prepareCountryStatsKernel,
   projectCountryStatsScenarioCatalog,
@@ -87,6 +88,7 @@ const persistCountryStats = async (payload = {}) => {
   if (!world || typeof world !== "object") {
     throw new Error("Stats worker persistence could not load canonical world state.");
   }
+  if (isDissolvedPolity(world, country)) return { staleAssessment: true };
   if (!world.countryStats || typeof world.countryStats !== "object") {
     world.countryStats = {};
   }

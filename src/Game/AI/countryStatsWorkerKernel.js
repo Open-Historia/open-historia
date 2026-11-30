@@ -2,6 +2,8 @@
  * Pure deterministic preparation only. No DOM, React, canonical writes, or AI calls.
  */
 import { toCountryName } from "../../runtime/ownerNames.js";
+import { regionFactsOf } from "../../../server/regionFacts.js";
+import { resolveRegionName } from "../../runtime/regionNameFixes.js";
 import { buildPolityIdentityIndex, resolvePolityIdentity } from "../../runtime/polityIdentity.js";
 import {
   COUNTRY_STATS_POPULATION_CALIBRATION_VERSION,
@@ -15,6 +17,10 @@ import { STATS_DEMOGRAPHIC_TAGS, STATS_ECONOMIC_TAGS, eventConcernsTarget, event
 
 const normalizeString = (value) => String(value ?? "").trim();
 const normalizeArray = (value) => (Array.isArray(value) ? value : []);
+// Geographic origin labels a component; political seed ownership determines
+// who holds it before any campaign override. Use the same seed as native turns.
+const statsSeedOwner = (region, fallback = "") => Object.hasOwn(region ?? {}, "bakedOwner")
+  ? normalizeString(region.bakedOwner) : fallback;
 
 // Every token resolved here used to build the identity index again, reading
 // every polity and every region's owner: one stats pass resolves hundreds of
@@ -839,7 +845,7 @@ export const buildTargetStatsTerritorialBasisKernel = async ({
 
       const country = normalizeString(region?.country);
       const baseGeography = country || resolvedCodeGeography || name || id;
-      const baseOwner = country || resolvedCodeGeography || mappedCountryCode || "";
+      const baseOwner = statsSeedOwner(region, country || resolvedCodeGeography || mappedCountryCode || "");
 
       renderedCatalog.push({
         id,
@@ -875,7 +881,7 @@ export const buildTargetStatsTerritorialBasisKernel = async ({
           : "";
       const country = normalizeString(region?.country);
       const baseGeography = country || resolvedCodeGeography || name || id;
-      const baseOwner = country || resolvedCodeGeography || mappedCountryCode || "";
+      const baseOwner = statsSeedOwner(region, country || resolvedCodeGeography || mappedCountryCode || "");
 
       const centroid = region?.centroid?.coordinates;
       const lng = coordinateOrNull(Array.isArray(centroid) ? centroid[0] : region?.lng ?? region?.longitude);
@@ -1345,8 +1351,8 @@ const describeDossierTerritory = (world, code, catalog) => {
   for (const region of catalog) {
     const regionId = normalizeString(region?.id);
     if (!regionId) continue;
-    const baseOwner = regionOwnerName(region, null);
-    const controller = regionOwnerName(region, overrides);
+    const baseOwner = toCountryName(statsSeedOwner(region, regionOwnerName(region, null)));
+    const controller = normalizeString(overrides[regionId]) ? regionOwnerName(region, overrides) : baseOwner;
     const sovereign = normalizeString(sovereignty[regionId]) || controller;
     if (isTarget(controller)) {
       controlled += 1;
@@ -1426,47 +1432,33 @@ export const buildTargetDossierKernel = ({ bundle, code, scenarioCatalog = [], f
 export const projectCountryStatsScenarioCatalog = (geojson) => {
   const entries = [];
   for (const feature of geojson?.features || []) {
-    const props = feature?.properties || {};
-    const id =
-      props?.id != null
-        ? String(props.id)
-        : props?.GID_1 != null
-          ? String(props.GID_1)
-          : "";
-    if (!id) continue;
-
-    const rawName = props?.name ?? props?.NAME_1 ?? props?.name_1;
-    const name = normalizeString(rawName) || id;
-    const centroid = props?.centroid?.coordinates;
-    let lng = coordinateOrNull(Array.isArray(centroid) ? centroid[0] : props?.lng ?? props?.longitude);
-    let lat = coordinateOrNull(Array.isArray(centroid) ? centroid[1] : props?.lat ?? props?.latitude);
-    // The built-in maps carry no point at all, only the shape — which this
-    // worker has already parsed, so a centroid costs the page nothing.
+    // The map catalog and map checksum already share this property reader.
+    // In particular, owner-only custom maps must not become stock GID_0 maps.
+    const facts = regionFactsOf(feature);
+    if (!facts) continue;
+    const { id } = facts;
+    const name = resolveRegionName(id, facts.name) || id;
+    let lng = coordinateOrNull(facts.lng);
+    let lat = coordinateOrNull(facts.lat);
+    // Keep the worker's existing shape-derived point for ordinary assessments.
     if (lng === null || lat === null) {
       const fromShape = geometryCentroid(feature?.geometry);
       lng = fromShape?.lng ?? null;
       lat = fromShape?.lat ?? null;
     }
-
     entries.push({
-      country: props?.country ? String(props.country) : "",
-      countryCode:
-        props?.gid0 != null
-          ? String(props.gid0)
-          : props?.GID_0 != null
-            ? String(props.GID_0)
-            : "",
+      country: facts.country,
+      bakedOwner: facts.owner ?? facts.country,
+      countryCode: facts.countryCode,
       id,
       name,
       lng: Number.isFinite(lng) ? lng : null,
       lat: Number.isFinite(lat) ? lat : null,
-      tags: Array.isArray(props?.tags)
-        ? props.tags.map((value) => String(value))
-        : [],
-      type: props?.type ? String(props.type) : "",
-      adjacencies: Array.isArray(props?.adjacencies)
-        ? props.adjacencies.map((value) => String(value)).filter(Boolean)
-        : [],
+      tags: facts.tags.map(String),
+      type: String(facts.type || ""),
+      ...(facts.typeId ? { typeId: String(facts.typeId) } : {}),
+      adjacencies: facts.adjacencies.map(String).filter(Boolean),
+      ...(facts.claimants.length ? { claimants: facts.claimants.map(value=>String(value??"").trim()).filter(Boolean) } : {}),
     });
   }
   return entries;

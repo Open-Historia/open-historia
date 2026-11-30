@@ -10,7 +10,7 @@ const capture = () => ({
  world:normalizeWorldState({simulationRules:"Counterfactual canon",startingTimelineText:"Author fiscal baseline",prehistory:{summary:"Different history"},countryStats:{France:{population:{total:1000000},economy:{gdp:500000000,budgetBalance:-2}},Germany:{population:{total:99999999},economy:{gdp:999999999}}}}),
  events:[event("budget"),event("private",{audience:["France"]}),event("foreign",{agency:{principal:"Germany"}}),event("future",{date:"1912-04-01"}),event("dup"),event("dup"),event("huge",{description:"X".repeat(9000)})],
 });
-const answer = (extra={}) => ({status:"estimate",reason:"Model estimate, not audited",estimate:{liquidCashMinor:"9007199254740993",monthlyCashFlows:{revenueMinor:"101",ordinaryExpenditureMinor:"33"},basis:"Based on budget",uncertainty:"Opening cash unknown from accounts",sourceIds:["budget"]},...extra});
+const answer = (extra={}) => ({status:"estimate",reason:"Model estimate, not audited",estimate:{liquidCash:{amount:"90071992547409.93",unit:"dollars"},monthlyCashFlows:{revenue:{amount:"1.01",unit:"dollars"},ordinaryExpenditure:{amount:"0.33",unit:"dollars"}},basis:"Based on budget",uncertainty:"Opening cash unknown from accounts",sourceIds:["budget"]},...extra});
 test("bounded assessment sends only eligible exact source snapshots and own canonical macro context",()=>{
  const c=capture(), request=proposal.treasuryOpeningAssessmentRequest(c);
  assert.deepEqual(request.sources.map(e=>e.id),["budget"]);
@@ -33,7 +33,7 @@ test("valid draft binds canonical source snapshots and exact cents without mutat
 });
 test("malformed, foreign, fabricated or duplicate source, incomplete and unsafe values refuse",()=>{
  const req=proposal.treasuryOpeningAssessmentRequest(capture());
- for(const changed of [{sourceIds:["private"]},{sourceIds:["invented"]},{sourceIds:["budget","budget"]},{liquidCashMinor:9007199254740992},{liquidCashMinor:"1e9"},{monthlyCashFlows:{revenueMinor:"1"}},{basis:" "},{owner:"Germany"}]){
+ for(const changed of [{sourceIds:["private"]},{sourceIds:["invented"]},{sourceIds:["budget","budget"]},{liquidCash:9007199254740992},{liquidCash:{amount:"1e9",unit:"dollars"}},{monthlyCashFlows:{revenue:{amount:"1",unit:"dollars"}}},{basis:" "},{owner:"Germany"}]){
   assert.throws(()=>proposal.readTreasuryOpeningAssessment(answer({estimate:{...answer().estimate,...changed}}),req),/Treasury:/);
  }
 });
@@ -93,7 +93,7 @@ test("one malformed provider answer is corrected against the unchanged capture, 
 test("invalid second draft stays unassessed; stale context prevents correction",async()=>{
  let calls=0;
  await assert.rejects(proposal.requestTreasuryOpeningAssessment({
-   capture:async()=>capture(),ask:async()=>{calls++;return {toolInput:answer({estimate:{...answer().estimate,liquidCashMinor:"1e9"}})};}
+   capture:async()=>capture(),ask:async()=>{calls++;return {toolInput:answer({estimate:{...answer().estimate,liquidCash:{amount:"1e9",unit:"dollars"}}})};}
  }),/invalid exact assessment amount/);
  assert.equal(calls,2);
  const c=capture(),changed=structuredClone(c);changed.game.round++;
@@ -142,8 +142,28 @@ test("Treasury provider duplicate root basis is decoded without losing distinct 
   answer({basis:" "}),answer({basis:123}),answer({basis:"X".repeat(2000)}),
   answer({basis:nested,owner:"Germany"}),
   answer({basis:nested,estimate:{...answer().estimate,owner:"Germany"}}),
-  answer({basis:nested,estimate:{...answer().estimate,liquidCashMinor:"1e9"}}),
+  answer({basis:nested,estimate:{...answer().estimate,liquidCash:{amount:"1e9",unit:"dollars"}}}),
   answer({basis:nested,estimate:{...answer().estimate,sourceIds:["invented"]}}),
   {status:"insufficient",reason:"No defensible basis",basis:nested},
  ])assert.throws(()=>proposal.readTreasuryOpeningAssessment(invalid,req),/Treasury:/);
+});
+
+test("Haze: amounts at the model's natural scale convert exactly to native cents",()=>{
+ const c=capture(),request=proposal.treasuryOpeningAssessmentRequest(c);
+ const raw=answer({estimate:{...answer().estimate,liquidCash:{amount:"32.375",unit:"billion"},monthlyCashFlows:{
+  revenue:{amount:"17.5",unit:"billion"},ordinaryExpenditure:{amount:"16.1875",unit:"billion"}
+ }}});
+ const result=proposal.readTreasuryOpeningAssessment(raw,request);
+ assert.equal(result.command.liquidCashMinor,"3237500000000");
+ assert.deepEqual(result.command.monthlyCashFlows,{revenueMinor:"1750000000000",ordinaryExpenditureMinor:"1618750000000"});
+ const review=previewTreasuryOpening({...c,command:result.command});
+ assert.equal(review.account.liquidCashMinor,3237500000000);
+ assert.deepEqual(review.account.monthlyCashFlows,{revenueMinor:1750000000000,ordinaryExpenditureMinor:1618750000000});
+ for(const [amount,unit,expected] of [["0.01","dollars","1"],["0.00001","thousand","1"],["0.00000001","million","1"],["0.00000000001","billion","1"],["0.00000000000001","trillion","1"],["0","trillion","0"]]){
+  assert.equal(proposal.readTreasuryOpeningAssessment(answer({estimate:{...answer().estimate,liquidCash:{amount,unit}}}),request).command.liquidCashMinor,expected);
+ }
+ for(const value of [{amount:"0.001",unit:"dollars"},{amount:"0.000000000001",unit:"billion"},{amount:"123456789012345678901234567890",unit:"trillion"},{amount:"1",unit:"cents"},{amount:1,unit:"dollars"},{amount:"1",unit:"billion",extra:0},"32375000000000"]){
+  assert.throws(()=>proposal.readTreasuryOpeningAssessment(answer({estimate:{...answer().estimate,liquidCash:value}}),request),/Treasury:/);
+ }
+ assert.throws(()=>proposal.readTreasuryOpeningAssessment(answer({estimate:{...answer().estimate,liquidCashMinor:"32375000000000"}}),request),/Treasury:/);
 });

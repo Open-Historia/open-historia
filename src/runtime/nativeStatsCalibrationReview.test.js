@@ -1,5 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import {buildTargetStatsTerritorialBasisKernel,projectCountryStatsScenarioCatalog} from "../Game/AI/countryStatsWorkerKernel.js";
+import {primeCustomRegionCatalog} from "./assets.js";
 import { normalizeCountryStatSheet } from "./countryStats.js";
 import { normalizeStatSheetDefinition } from "./statIndexDefinitions.js";
 import { nativeStatsCalibrationEligible, nativeStatsCalibrationAllowed, previewNativeStatsCalibration, applyReviewedNativeStatsCalibration } from "./nativeStatsCalibrationReview.js";
@@ -74,4 +77,46 @@ test("held foreign custom sheet is a reviewed repair, not an unguarded foreign c
  const mapped={...sheet,territorialComponents:estimateOf().components};
  assert.equal(nativeStatsCalibrationAllowed(mapped,definition,{own:false}),true);
  assert.equal(nativeStatsCalibrationAllowed({...mapped,continuity:{}},definition,{own:true}),false);
+});
+
+test("reviewed calibration uses the same canonical planner for estimate and approval, without relaxing the prior-sheet or basis guard",()=>{
+ const source=fs.readFileSync(new URL("../Game/AI/gameplay.js",import.meta.url),"utf8");
+ assert.match(source,/const worker = reviewedCalibration \? null : getCountryStatsWorker\(\)/);
+ assert.match(source,/const bundle = await readCountryStatsBundle\(\{ force: calibrationOnly \}\)/);
+ assert.match(source,/const statSheetDefinition = await loadStatSheetDefinition\(\{ force: calibrationOnly \}\)/);
+ assert.match(source,/\{ signal, forceReassess, reviewedCalibration: calibrationOnly \}/);
+ assert.match(source,/const territorialBasis = await buildTargetStatsTerritorialBasis\(\s*bundle,\s*code,\s*normalizedWorld,/);
+ assert.match(source,/const territory = await buildTargetStatsTerritorialBasis\(bundle, country, world, \{ signal \}\)/);
+ assert.match(source,/JSON.stringify\(repairBasis\) !== JSON.stringify\(currentBasis\) \|\| changedSheet/);
+ assert.match(source,/applyReviewedNativeStatsCalibration\(\{ world, basis, review, approved \}\)/);
+});
+
+test("review on owner-only map after legal annexation remains valid until actual ownership changes",async()=>{
+ const donor="Neighbour";
+ const geojson={features:[
+   {properties:{id:"home",owner:country,gid0:"BRA",name:"Home"}},
+   {properties:{id:"annex",owner:donor,gid0:"BRA",name:"Annexed"}},
+   {properties:{id:"rest",owner:donor,gid0:"BRA",name:"Other"}},
+ ]};
+ const world={...worldOf(),polityOverrides:{[country]:{name:country},[donor]:{name:donor}},regionOwnershipOverrides:{annex:country}};
+ world.countryStats[country].continuity.progressionBlocked=true;
+ const map=primeCustomRegionCatalog(geojson,{url:"qa-native-review",invalidateCatalog:false});
+ const worker=projectCountryStatsScenarioCatalog(geojson);
+ const plan=async(catalog,state)=>buildTargetStatsTerritorialBasisKernel({bundle:{world:state},code:country,scenarioCatalog:catalog});
+ const a=await plan(worker,world),b=await plan(map,world);
+ assert.deepEqual(a,b);assert.equal(a.mode,"legal");
+ assert.deepEqual(a.plan.map(row=>row.geography).sort(),[country,donor].sort());
+ const basis={...basisOf(),territory:{mode:b.mode,fingerprint:b.fingerprint,plan:b.plan,context:b.context,referenceContext:b.referenceContext}};
+ const estimate={...estimateOf(),components:b.plan.map(row=>({geography:row.geography,group:"core",population:75000000,gdpPerCapita:4000})),continuity:{...estimateOf().continuity,territorialFingerprint:b.fingerprint}};
+ const before=structuredClone(world);
+ const review=previewNativeStatsCalibration({world,basis,estimate});
+ const revised=applyReviewedNativeStatsCalibration({world,basis:structuredClone(basis),review,approved:true});
+ assert.deepEqual(world,before);
+ assert.equal(revised.countryStats[country].economy.gdp,600000000000);
+ assert.equal(revised.countryStats[country].population.total,150000000);
+ assert.equal(revised.countryStats[country].continuity.progressionBlocked,false);
+ assert.deepEqual(revised.countryStats[country].customStats,world.countryStats[country].customStats);
+ const changed={...world,regionOwnershipOverrides:{annex:donor}};
+ const c=await plan(map,changed);
+ assert.throws(()=>applyReviewedNativeStatsCalibration({world:changed,basis:{...basis,territory:{...basis.territory,fingerprint:c.fingerprint,plan:c.plan}},review,approved:true}),/changed/i);
 });

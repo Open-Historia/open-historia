@@ -1,4 +1,5 @@
-import { getPoliticalProfile, isParliamentarySystem, normalizeOfficeholder } from "../../runtime/politicalActors.js";
+import { getPoliticalProfile, isParliamentarySystem, normalizeOfficeholder, resolvePoliticalParty, resolvePoliticalPowerBloc } from "../../runtime/politicalActors.js";
+import { nameKey } from "../../../server/nameKey.js";
 import { applyPoliticalActorOperation } from "../../runtime/politicalActorOps.js";
 import { previewPoliticalRenames } from "../../runtime/politicalEventPreview.js";
 import { isUnknownPolity } from "../../runtime/polityFounding.js";
@@ -316,6 +317,96 @@ const partyLeaderWrite = (entry) => {
   const args = parsedArgs(entry);
   return op === "set-party-leader" && namedOfficeholder(args.leader);
 };
+// Office succession alone does not establish whether the outgoing person died,
+// resigned from all posts, or retained another legitimate role. Require explicit
+// writes only for independently recorded roles of that exact person. Never infer
+// death, affiliation or a successor from event prose or an office's title.
+const samePerson = (left, right) => {
+  const a = normalizeOfficeholder(left), b = normalizeOfficeholder(right);
+  if (!a || !b) return false;
+  if (a.id && b.id) return a.id === b.id;
+  const key = nameKey(typeof a === "string" ? a : a.name);
+  return Boolean(key && key === nameKey(typeof b === "string" ? b : b.name));
+};
+const validLeaderDisposition = (value) => value === null || namedOfficeholder(value);
+const officeDisposition = (entry, office) => {
+  const args = parsedArgs(entry);
+  return clean(entry?.op).toLowerCase() === "replace-leader" ? args.leader : args.patch?.[office];
+};
+const membershipDisposition = (entry) => {
+  const op = clean(entry?.op).toLowerCase();
+  const args = parsedArgs(entry);
+  if (op === "form-coalition") return true;
+  return op === "set-government" && Array.isArray(args.patch?.rulingPartyIds)
+    && Array.isArray(args.patch?.coalitionPartyIds);
+};
+const partyDisposition = (entry, actor, id) => {
+  const op = clean(entry?.op).toLowerCase();
+  if (!["set-party-leader", "update-party", "dissolve-party"].includes(op)) return false;
+  const args = parsedArgs(entry);
+  if (resolvePoliticalParty(actor, args.partyId || args.party)?.id !== id) return false;
+  if (op === "dissolve-party") return true;
+  return op === "set-party-leader" ? namedOfficeholder(args.leader)
+    : hasOwn(args.patch, "leader") && validLeaderDisposition(args.patch.leader);
+};
+const blocDisposition = (entry, actor, id) => {
+  if (clean(entry?.op).toLowerCase() !== "update-power-bloc") return false;
+  const args = parsedArgs(entry);
+  return resolvePoliticalPowerBloc(actor, args.blocId || args.powerBlocId || args.bloc || args.powerBloc)?.id === id
+    && hasOwn(args.patch, "leader") && validLeaderDisposition(args.patch.leader);
+};
+
+const leadershipContinuityIssue = (event, world) => {
+  if (!world) return null;
+  const repairRows = [], details = [];
+  let before = world;
+  try { before = previewPoliticalRenames(world, event); } catch { return null; } // Identity collisions are refused by native op validation.
+  for (const polityKey of opPolityKeys(event)) {
+    const actor = getPoliticalProfile(before, polityKey);
+    if (!actor) continue;
+    const entries = politicalOpsForPolity(event, polityKey);
+    const offices = ["headOfState", "headOfGovernment"];
+    const officeWrites = new Map(offices.map(office => [office, entries.filter(entry => officeWrite(entry, office)).at(-1)]));
+    const outgoing = offices.flatMap(office => {
+      const prior = actor.government?.[office], write = officeWrites.get(office);
+      return prior && write && !samePerson(prior, officeDisposition(write, office)) ? [prior] : [];
+    });
+    const wasOutgoing = value => outgoing.some(person => samePerson(person, value));
+    const missingOffices = offices.filter(office => wasOutgoing(actor.government?.[office]) && !officeWrites.get(office));
+    const missingParties = list(actor.parties).filter(party => wasOutgoing(party.leader) && !entries.some(entry => partyDisposition(entry, actor, party.id))).map(party => party.id);
+    const missingBlocs = list(actor.powerBlocs).filter(bloc => wasOutgoing(bloc.leader) && !entries.some(entry => blocDisposition(entry, actor, bloc.id))).map(bloc => bloc.id);
+    // A known opposition leader appointed premier does not, by itself, prove
+    // either a coalition change or a new legislature. Make the alignment an
+    // explicit decision; reaffirming existing members is legal where justified.
+    const premierWrite = officeWrites.get("headOfGovernment");
+    const premier = premierWrite && officeDisposition(premierWrite, "headOfGovernment");
+    const governing = new Set([...list(actor.government?.rulingPartyIds), ...list(actor.government?.coalitionPartyIds)]);
+    const ledParties = premier ? list(actor.parties).filter(party => samePerson(premier, party.leader)) : [];
+    const needsAlignment = Boolean(premier && !samePerson(premier, actor.government?.headOfGovernment)
+      && actorHasParliamentaryPartySystem(actor) && governing.size && ledParties.length
+      && ledParties.every(party => party.role === "opposition" && !governing.has(party.id))
+      && !entries.some(membershipDisposition));
+    if (!(missingOffices.length || missingParties.length || missingBlocs.length || needsAlignment)) continue;
+    const effects = [
+      ...(missingOffices.length ? ["linked-office"] : []),
+      ...(missingParties.length ? ["linked-party"] : []),
+      ...(missingBlocs.length ? ["linked-bloc"] : []),
+      ...(needsAlignment ? ["governing-alignment"] : []),
+    ];
+    repairRows.push({polityKey, effects, missingOffices, missingParties, missingBlocs, needsAlignment});
+    details.push(polityKey + ": " + [
+      ...missingOffices.map(office => "explicit disposition of " + office),
+      ...missingParties.map(id => "party " + id + " leader disposition"),
+      ...missingBlocs.map(id => "power bloc " + id + " leader disposition"),
+      ...(needsAlignment ? ["explicit governing-party membership after opposition leader takes premiership"] : []),
+    ].join(", "));
+  }
+  return repairRows.length ? {
+    kind: "leadership-continuity", repairRows, expected: details,
+    message: "Political leadership transition in " + JSON.stringify(clean(event.title) || "untitled") + " is incomplete: "
+      + details.join("; ") + ". Resolve each linked role explicitly (successor, vacancy, or justified retention). For a changed parliamentary alignment use form-coalition or an explicit rulingPartyIds/coalitionPartyIds patch; never infer seats or automatically transfer party leadership.",
+  } : null;
+};
 const governmentStructureWrite = (entry) => clean(entry?.op).toLowerCase() === "set-government"
   && ["form", "ideology", "status", "rulingPartyIds", "rulingParties", "rulingParty",
     "coalitionPartyIds", "coalitionParties", "coalition", "coalitionName"].some(key => hasOwn(parsedArgs(entry).patch, key));
@@ -437,6 +528,8 @@ export const politicalCompletenessRowsForEvent = (claimContext, event, world = n
 );
 
 const structuredPoliticalImpactCompletenessIssue = (event, { world = null, claimRows = [] } = {}) => {
+  const continuity = leadershipContinuityIssue(event, world);
+  if (continuity) return continuity;
   for (const claim of list(claimRows)) {
     const polityKey = clean(claim?.polityKey);
     const effects = new Set(list(claim?.effects).map((effect) => clean(effect).toLowerCase()).filter(Boolean));

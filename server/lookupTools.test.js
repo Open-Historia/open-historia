@@ -16,6 +16,7 @@ import {
   isLookupToolName,
 } from "../src/Game/AI/lookupTools.js";
 import { viewerAudience } from "../src/Game/AI/audience.js";
+import { militaryPower } from "../src/runtime/militaryPower.js";
 
 const square = (x, y) => ({ type: "Polygon", coordinates: [[[x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1], [x, y]]] });
 
@@ -648,4 +649,15 @@ test("list_regions says nothing of territories for a power that has none", () =>
   const out = run("list_regions", { owner: "Ukraine" });
   assert.equal("territories" in out, false);
   assert.equal("note" in out, false);
+});
+
+test("power_info returns the same native military power as the UI, never a stored duplicate",()=>{
+ const world={...WORLD,countryStats:{"Russian Federation":{population:{total:1e7},military:{spending:60,quality:65,technology:75,land:30,sea:15,air:10,manpowerShare:2}},Ukraine:{population:{total:1e6}}}};
+ const ctx=buildLookupContext({regions:REGIONS,world,player:"Ukraine"});
+ const power=executeLookup(ctx,"power_info",{name:"Russian Federation"});
+ assert.ok(power.militaryPower>0);
+ assert.equal(power.militaryPower,militaryPower(world,"Russian Federation"));
+ assert.match(power.militaryPowerUnit,/equivalent thousands/);
+ assert.equal(power.stats.militaryPower,undefined);
+ assert.equal(executeLookup(ctx,"power_info",{name:"Ukraine"}).militaryPower,null);
 });

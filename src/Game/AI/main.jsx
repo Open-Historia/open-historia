@@ -3831,7 +3831,7 @@ async function describePlayerStatsForAdvisor(worldData, country, displayCurrency
         displayCurrency,
         intelligence: ratedIntelligenceOf(worldData, name),
         militaryReadiness: definition?.custom && definition.sections?.some(section => section.stats?.some(stat => stat.nativeMetric === "militaryReadiness")) ? militaryReadinessOf(worldData, name) : null,
-        militaryPower: definition?.custom && definition.sections?.some(section => section.stats?.some(stat => stat.nativeMetric === "militaryPower")) ? militaryPower(worldData, name) : null,
+        militaryPower: militaryPower(worldData, name),
         history: polityEntry(normalizeCountryStatsHistory(worldData?.countryStatsHistory), name),
     });
 }
