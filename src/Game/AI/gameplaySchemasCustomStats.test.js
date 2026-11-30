@@ -165,3 +165,16 @@ test("reported monthly growth reaches canonical state, projects back to monthly 
  assert.equal(passive.economy.gdpGrowth,1.1);
  assert.equal(before.countryStats.Aland.economy.gdpGrowth,1.1);
 });
+
+test("stringified jump events preserve custom-native Stats authority and bounds",()=>{
+ const valid={economy:{gdpGrowth:69.59,inflation:7},population:{annualGrowthRate:0.2},stability:55,indices:{internalSecurity:70},backend:{budgetBalance:0},customStats:{grain:22}};
+ for(const key of ["jumpForward","autoJumpForward"]){
+  for(const stats of [valid,{economy:{gdpGrowth:101}},{economy:{gdpPerCapita:20}},{customStats:{unknown:1}}]){
+   const raw=jump(stats),encoded={...raw,events:JSON.stringify(raw.events)};
+   const direct=normalizeGameplayPayload(key,raw),decoded=normalizeGameplayPayload(key,encoded);
+   assert.deepEqual(decoded,direct);
+   const options={customTurnRows:nativeRows};
+   assert.equal(validateGameplayPayload(key,decoded,options).valid,stats===valid);
+  }
+ }
+});

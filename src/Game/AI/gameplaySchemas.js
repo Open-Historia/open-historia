@@ -5620,6 +5620,16 @@ export const normalizeGameplayPayload = (taskKey, value) => {
   }
 
   const candidate = { ...source };
+  // Some OpenAI-compatible providers serialize the entire event array as a
+  // tool argument string. Decode exactly one complete JSON array, before
+  // event normalization and the existing schema/semantic checks. Do not
+  // salvage a prefix, manufacture events, or reinterpret any other fields.
+  if (typeof candidate.events === "string") {
+    try {
+      const events = JSON.parse(candidate.events);
+      if (Array.isArray(events)) candidate.events = events;
+    } catch { /* Leave invalid transport visible to the normal validator. */ }
+  }
   const eventAlias = firstDefinedKey(candidate, ["timeline", "newEvents", "generatedEvents"]);
   if (!Array.isArray(candidate.events) && Array.isArray(eventAlias)) candidate.events = eventAlias;
   if (!Array.isArray(candidate.events) && isPlainRecord(candidate.event)) candidate.events = [candidate.event];

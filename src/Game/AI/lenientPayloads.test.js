@@ -10,6 +10,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { normalizeGameplayPayload, validateGameplayPayload } from "./gameplaySchemas.js";
+import { reshelveJumpAnswer } from "./jumpAnswerShelves.js";
+import { validateScriptedEventBindings } from "./worldDirection.js";
 
 const spawnedCarrier = (unitFields = {}) => ({
   op: "spawn",
@@ -225,4 +227,35 @@ test("a list of anything else is left as it is, and said to be the wrong shape",
   // Only a time skip: another task's list is that task's business.
   const events = [{ date: "2016-01-02", title: "Landfall", description: "At dawn." }];
   assert.deepEqual(normalizeGameplayPayload("actions", events), events);
+});
+
+test("iszlev P0: a stringified event array in jump tool arguments is decoded before normalization and validation",()=>{
+ const event={date:"2026-01-02",title:"Transition timetable announced",description:'The council announces a referendum timetable.\n\n"Quoted statement."',digest:"A timetable was announced.",kind:"diplomacy",importance:"major",notable:true,places:["city: Aden","country: Republic of Yemen"],scriptedBeat:"scripted-1j863f9"};
+ const turn={summary:"A three-week period.",stopDate:"2026-01-22",clearActions:true,diplomaticOutreach:[],events:[event,{...event,date:"2026-01-03",title:"Follow-up negotiations",scriptedBeat:""}]};
+ const raw={...turn,events:JSON.stringify(turn.events)};
+ const before=structuredClone(raw);
+ for(const key of ["jumpForward","autoJumpForward"]){
+  const read=value=>reshelveJumpAnswer(normalizeGameplayPayload(key,value)).payload;
+  assert.equal(validateGameplayPayload(key,raw).error,"$.events must be array; received string.");
+  const recovered=read(raw);
+  assert.deepEqual(recovered,read(turn));
+  assert.deepEqual(read({result:raw}),recovered);
+  assert.deepEqual(read(recovered),recovered);
+  assert.equal(validateGameplayPayload(key,recovered).valid,true);
+  assert.equal(validateScriptedEventBindings(recovered.events,[{id:event.scriptedBeat}]),"");
+  assert.match(validateScriptedEventBindings(recovered.events,[{id:event.scriptedBeat},{id:"another-beat"}]),/Missing scriptedBeat/);
+  assert.match(validateScriptedEventBindings([...recovered.events,recovered.events[0]],[{id:event.scriptedBeat}]),/More than one/);
+ }
+ assert.deepEqual(raw,before);
+});
+
+test("jump event decoding rejects incomplete, wrong-shaped, double-encoded and schema-invalid arrays",()=>{
+ const event={date:"2026-01-02",title:"A report",description:"A complete report."};
+ const turn={summary:"A period.",stopDate:"2026-01-22",events:[event]};
+ for(const value of ["", "not JSON", JSON.stringify(event), JSON.stringify(JSON.stringify([event])), JSON.stringify([event]).slice(0,-1), JSON.stringify([event])+" commentary", "null", "[1]", JSON.stringify([{date:event.date,title:event.title}]), JSON.stringify([{...event,unknownField:true}])]){
+  for(const key of ["jumpForward","autoJumpForward"]){
+   const normalized=normalizeGameplayPayload(key,{...turn,events:value});
+   assert.equal(validateGameplayPayload(key,normalized).valid,false,JSON.stringify(value));
+  }
+ }
 });
