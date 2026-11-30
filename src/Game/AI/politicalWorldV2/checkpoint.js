@@ -175,6 +175,10 @@ export const normalizePoliticalWorldV2Checkpoint = (value = {}) => {
   if (!isPoliticalWorldV2Checkpoint(value)) return null;
   const next = clone(value);
   next.modelCalls = Math.max(0, Math.trunc(Number(next.modelCalls) || 0));
+  if (next.generationTiming !== undefined) {
+    const timing = next.generationTiming;
+    if (!Number.isSafeInteger(timing?.totalElapsedMs) || timing.totalElapsedMs < 0 || !Number.isSafeInteger(timing.lastRunElapsedMs) || timing.lastRunElapsedMs < 0 || timing.lastRunElapsedMs > timing.totalElapsedMs || typeof timing.priorTimeUnknown !== "boolean") delete next.generationTiming;
+  }
   const normalizeCallMap = (value) => Object.fromEntries(Object.entries(object(value))
     .map(([key, count]) => [clean(key), Math.max(0, Math.trunc(Number(count) || 0))])
     .filter(([key, count]) => key && count > 0));
@@ -297,15 +301,17 @@ export const recordPoliticalWorldV2ModelCall = (checkpoint, { type = "unknown", 
 // stays a safety net: the author lifts it a bounded step at a time, and every
 // step is recorded in ceilingGrants.
 export const POLITICAL_WORLD_V2_CEILING_GRANT = 25;
+export const POLITICAL_WORLD_V2_CEILING_GRANT_OPTIONS = Object.freeze([25, 100, 250, 500]);
 export const POLITICAL_ACTOR_REVIEW_CEILING_GRANT = 32;
 
-export const grantPoliticalWorldV2ModelCalls = (checkpoint, { now = new Date().toISOString() } = {}) => {
+export const grantPoliticalWorldV2ModelCalls = (checkpoint, { now = new Date().toISOString(), amount } = {}) => {
   const next = normalizePoliticalWorldV2Checkpoint(checkpoint);
   if (!next) throw new Error("Invalid Political World v2 checkpoint");
   const from = next.totalModelCallCeiling;
   // Counted from what was actually spent, so a grant always buys exactly the
   // step and never less when a legacy run was already over its ceiling.
-  const step = next.actorReviewOnly === true ? POLITICAL_ACTOR_REVIEW_CEILING_GRANT : POLITICAL_WORLD_V2_CEILING_GRANT;
+  const step = amount === undefined ? (next.actorReviewOnly === true ? POLITICAL_ACTOR_REVIEW_CEILING_GRANT : POLITICAL_WORLD_V2_CEILING_GRANT) : amount;
+  if (next.actorReviewOnly === true ? step !== POLITICAL_ACTOR_REVIEW_CEILING_GRANT : !POLITICAL_WORLD_V2_CEILING_GRANT_OPTIONS.includes(step)) throw new Error("Invalid Political World v2 call grant");
   const to = Math.max(from, next.modelCalls) + step;
   if (!Number.isSafeInteger(to)) throw new Error("Invalid Political World v2 call ceiling");
   next.totalModelCallCeiling = to;

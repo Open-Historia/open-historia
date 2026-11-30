@@ -347,9 +347,21 @@ const runPoliticalWorldV2 = async ({
     }
   }
 
+  // Accumulate wall time once per active run, never sum concurrent provider
+  // timings or infer elapsed time from checkpoint timestamps (which include pauses).
+  const previousTiming = checkpoint.generationTiming;
+  const priorTimeUnknown = previousTiming?.priorTimeUnknown ?? checkpoint.modelCalls > 0;
+  const previousElapsedMs = previousTiming?.totalElapsedMs ?? 0;
+  const runStartedAt = performance.now();
+  const recordRunTiming = next => {
+    const lastRunElapsedMs = Math.max(0, Math.round(performance.now() - runStartedAt));
+    next.generationTiming = { totalElapsedMs: previousElapsedMs + lastRunElapsedMs, lastRunElapsedMs, priorTimeUnknown };
+  };
+
   // Returns the save's persistence marker, which the runner checks before
   // spending another call; the panel warns when the save was not durable.
   const persistAndReport = async (next, summary = null) => {
+    recordRunTiming(next);
     const saved = await savePoliticalWorldV2Checkpoint(next);
     const resolvedSummary = summary || summarizePoliticalWorldV2Worklist({ checkpoint: next, inputs });
     onProgress?.({
@@ -386,6 +398,7 @@ const runPoliticalWorldV2 = async ({
     checkpoint.pauseReason = "";
     checkpoint.currentTask = null;
   }
+  recordRunTiming(checkpoint);
   const saved = await savePoliticalWorldV2Checkpoint(checkpoint);
   onProgress?.({
     checkpoint: clone(checkpoint),
@@ -446,7 +459,7 @@ export const discardPoliticalWorldV2Checkpoint = (scenarioId) => clearPoliticalW
 
 // The way out of a run paused at its lifetime ceiling: raise it one bounded,
 // recorded step and save, so Resume continues the paid work.
-export const grantPoliticalWorldV2Calls = (checkpoint) => savePoliticalWorldV2Checkpoint(grantPoliticalWorldV2ModelCalls(checkpoint));
+export const grantPoliticalWorldV2Calls = (checkpoint, options) => savePoliticalWorldV2Checkpoint(grantPoliticalWorldV2ModelCalls(checkpoint, options));
 
 // The other way out of that ceiling: hand over what is already finished.
 // A polity is finished when its Political Actor, governing alignment and power

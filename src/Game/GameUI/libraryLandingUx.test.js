@@ -23,16 +23,16 @@ test("desktop library chrome stays grouped and uses named icon actions", () => {
 test("library landing uses one meaningful browse collection instead of duplicate sort shelves", () => {
   // A shelf's heading can carry an action (Recently deleted's Empty), and
   // keeps its divider.
-  assert.match(source, /const MenuRow = \(\{ action, children, description, emptyText, icon, title \}\) =>/);
-  assert.match(source, /<div style=\{\{ background: "rgba\(255,255,255,0\.08\)", flex: 1, height: 1 \}\} \/>/);
-  assert.match(source, /const LibraryCollection = \(\{ children, controls, description, emptyText, title \}\) =>/);
+  assert.match(source, /const MenuRow = \(\{ action, children, description, emptyText, icon, title, layout = "grid" \}\) =>/);
+  assert.match(source, /<div style=\{\{ background: "var\(--oh-ui-line, rgba\(255,255,255,0\.08\)\)", flex: 1, height: 1 \}\} \/>/);
+  assert.match(source, /const LibraryCollection = \(\{ children, controls, description, emptyText, title, kind = "scenario" \}\) =>/);
   assert.match(source, /const LIBRARY_GRID_TEMPLATE = "repeat\(auto-fill, minmax\(min\(100%, 16\.5rem\), 1fr\)\)"/);
   assert.match(source, /gridTemplateColumns: LIBRARY_GRID_TEMPLATE/);
   assert.doesNotMatch(source, /LIBRARY_GRID_MAX_WIDTH/);
   assert.ok((source.match(/<section style=\{\{ marginBottom: isMobile \? "1\.75rem"/g) || []).length >= 2);
-  assert.match(source, /lastPlayedGames\.slice\(0, isMobile \? 5 : 6\)/);
+  assert.match(source, /lastPlayedGames\.slice\(0,1\)/);
   assert.match(source, /title="Continue Playing"/);
-  assert.match(source, /title="All Games"/);
+  assert.match(source, /title="Campaign library"/);
   assert.match(source, /title="Recently Used"/);
   assert.match(source, /title="Scenario Library"/);
   assert.doesNotMatch(source, /title="Most Played"/);
@@ -52,13 +52,15 @@ test("games and scenarios expose search, filters and in-place sorting", () => {
 });
 
 
-test("scenario cards deliberately strengthen contrast behind authored text", () => {
-  assert.match(source, /const SCENARIO_CARD_TEXT_SHADOW = "0 1px 2px rgba\(0,0,0,0\.96\), 0 6px 18px rgba\(0,0,0,0\.82\), 0 16px 34px rgba\(0,0,0,0\.64\)"/);
-  // One even tint over the cover, on the scenario card and on the game card.
-  assert.match(source, /const COVER_TINT = "inset 0 0 0 100vmax rgba\(4,6,12,0\.\d+\)"/);
-  assert.equal(source.split("boxShadow: COVER_TINT,").length - 1, 2);
-  assert.match(source, /color: "rgba\(248,248,250,0\.96\)"/);
-  assert.match(source, /textShadow: SCENARIO_CARD_TEXT_SHADOW/);
+test("artwork is readable without darkening it for overlaid metadata",()=>{
+  assert.match(source,/const COVER_TINT = "inset 0 0 0 100vmax rgba\(4,6,12,0\.08\)"/);
+  assert.equal(source.split("boxShadow: COVER_TINT,").length-1,2);
+  assert.match(source,/className="oh-menu-scenario-body">[\s\S]*?<h3 title=\{scenario.heroTitle\|\|scenario.name\}/);
+  assert.match(source,/className="oh-menu-campaign-identity">[\s\S]*?<h3>\{game.country \|\| "No player country"\}/);
+  const css=fs.readFileSync(new URL("./mainMenuV2.css",import.meta.url),"utf8");
+  assert.match(css,/\.oh-menu-game-card,\.oh-menu-scenario-card \{[^}]*background:var\(--oh-ui-surface/);
+  assert.match(css,/\.oh-menu-campaign-identity h3,\.oh-menu-scenario-body h3 \{[^}]*color:var\(--oh-ui-text/);
+  assert.doesNotMatch(source,/className="oh-menu-game-overlay"/);
 });
 
 test("game and scenario actions use the same compact icon vocabulary", () => {
@@ -218,14 +220,16 @@ test("the UI refresh intentionally leaves the decorative page background for lat
 // "Restyle this ui so the tabs that are currently on top appear as semi square
 // buttons on a menu on the left side of the screen. restyle all 4 main menu
 // pages to fit better like this." (the owner, 2026-10-14)
-test("on a wide screen the main menu's pages are rounded squares on a rail down the left", () => {
+test("N054 desktop menu uses compact labelled rows on a theme-aware left rail", () => {
   assert.match(source, /const MENU_TABS = Object\.freeze\(\[\s+Object\.freeze\(\{ id: "games", label: "Games" \}\),\s+Object\.freeze\(\{ id: "scenarios", label: "Scenarios" \}\),\s+Object\.freeze\(\{ id: "community", label: "Community" \}\),\s+Object\.freeze\(\{ id: "lobbies", label: "Lobbies" \}\),\s+\]\);/);
   const rail = source.slice(source.indexOf("const railButtonStyle = "), source.indexOf("// On a touch screen .oh-tap"));
-  // Semi-square: rounded corners, square proportions, the icon over the name.
-  assert.match(rail, /borderRadius: "16px",/);
-  assert.match(rail, /flexDirection: "column",/);
-  assert.match(rail, /height: "5\.1rem",/);
-  assert.match(rail, /width: "5\.4rem",/);
+  // Compact labelled row: icon beside text, full rail width, theme selection.
+  assert.match(rail, /borderRadius: "7px",/);
+  assert.match(rail, /flexDirection: "row",/);
+  assert.match(rail, /minHeight: "2\.6rem",/);
+  assert.match(rail, /width: "100%",/);
+  assert.match(source, /const MENU_RAIL_WIDTH = "12\.5rem"/);
+  assert.match(rail, /var\(--oh-ui-accent,/);
   assert.doesNotMatch(rail.slice(0, rail.indexOf("const MenuRail = ")), /999px/, "no pill among the rail's buttons");
   // One per page, each with its own icon, the open one marked as the current page.
   assert.match(rail, /\{MENU_TABS\.map\(\(tab\) => \(\s+<button\s+key=\{tab\.id\}\s+aria-current=\{activeTab === tab\.id \? "page" : undefined\}/);
@@ -243,7 +247,7 @@ test("each page has a header of its own on a wide screen: its name and its actio
   assert.match(menu, /flexDirection: isMobile \? "column" : "row",/);
   assert.match(menu, /<MenuRail activeTab=\{activeTab\} onOpenHistory=\{\(\) => setHistoryOpen\(true\)\} onOpenSettings=\{onOpenSettings\} onOpenDebugConsole=\{onOpenDebugConsole\} onTab=\{setActiveTab\} \/>/);
   assert.match(menu, /<h1 style=\{\{[^}]*\}\}>\s+\{MENU_TABS\.find\(\(tab\) => tab\.id === activeTab\)\?\.label \?\? ""\}\s+<\/h1>/);
-  assert.match(menu, /\{tabActions\.map\(\(\{ icon, label, run \}\) => \(/);
+  assert.match(menu, /\{tabActions\.map\(\(\{ icon, label, run, disabled, primary \}\) => \(/);
   // A phone: the pages across the top, the actions heading the page by name.
   // A phone's header stands on a solid backdrop, so its row of pages reads over the library scrolling under it.
   assert.match(menu, /\{isMobile \? \(\s+<div style=\{\{ background: "var\(--oh-ui-overlay-strong, rgba\(15,15,17,0\.92\)\)", backdropFilter: "blur\(14px\)", borderBottom: "1px solid rgba\(255,255,255,0\.08\)", flexShrink: 0 \}\}>/);
@@ -254,7 +258,11 @@ test("each page has a header of its own on a wide screen: its name and its actio
   assert.match(lobbies, /maxWidth: "62rem", margin: "0" \}\}/);
   const hub = fs.readFileSync(new URL("./communityHub.jsx", import.meta.url), "utf8");
   assert.match(hub, /flex: "1 1 20rem", fontSize: "0\.78rem", lineHeight: 1\.5, minWidth: 0/);
-  assert.match(hub, /justifyContent: "flex-end", marginLeft: "auto" \}\}>\s+<input/);
+  assert.match(hub, /justifyContent: "flex-end", marginLeft: "auto" \}\}>\s+<button/);
+  assert.match(hub, /className="oh-hub-filter-bar"[\s\S]*?aria-label="Search community scenarios"[\s\S]*?aria-label="From"[\s\S]*?aria-label="To"/);
+  assert.match(menu, /className="oh-main-menu-scroll"/);
+  assert.match(source,/icon: "create", label: "Create Scenario", run: handleCreateScenario, disabled: isBusy, primary: true/);
+  assert.doesNotMatch(source,/const CreateScenarioTile = /);
 });
 
 test("scrollbars are thin and dark everywhere, and a hidden one stays hidden", () => {

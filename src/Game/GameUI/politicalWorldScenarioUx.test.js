@@ -78,3 +78,15 @@ test("Advanced PWv2 lets authors choose a uniform depth and protects checkpoint 
   assert.match(source, /disabled=\{busy \|\| applying \|\| Boolean\(v2Checkpoint\)\}/);
   assert.match(source, /visibleCheckpoint\.generationSelection/);
 });
+
+test("whole-world generation shows current and accumulated elapsed time and an explicit larger grant",()=>{
+  const panel=read("./PoliticalWorldGenerationPanel.jsx"),activity=read("./PoliticalGenerationActivity.jsx");
+  assert.match(panel,/grantPoliticalWorldV2Calls\(v2Checkpoint, \{amount:v2GrantAmount\}\)/);
+  assert.match(panel,/POLITICAL_WORLD_V2_CEILING_GRANT_OPTIONS\.map/);
+  assert.match(panel,/timing=\{v2RunTiming\}/);
+  assert.match(panel,/<GenerationTiming timing=\{v2Checkpoint\.generationTiming\}/);
+  assert.match(activity,/Total elapsed/);
+  assert.match(activity,/Current run/);
+  assert.match(activity,/Last run/);
+  assert.match(activity,/Earlier generation time was not recorded/);
+});

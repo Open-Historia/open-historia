@@ -17,7 +17,15 @@ const taskLabels={
 };
 const stageLabel=stage=>stage==="profile"?uiString("Full political profile"):stage==="acquisition"?uiString("Political foundations"):stage==="enrichment"?uiString("Political substance"):stage==="foundations"?uiString("Political foundations"):stage==="substance"?uiString("Political substance"):stage==="behavior"?uiString("Political behavior"):null;
 const taskKeys=["politicalWorldGeneration","politicalWorldVerification"];
-export default function PoliticalGenerationActivity({startedAt,phase,progress,budget}){
+export function GenerationTiming({timing,liveDeltaMs=0,live=false}){
+ const known=Number.isSafeInteger(timing?.totalElapsedMs);
+ return <div style={{display:"grid",gap:"0.2rem",fontSize:"0.75rem"}}>
+   <div><span>Total elapsed</span>: <strong data-no-translate>{known?formatElapsedClock(timing.totalElapsedMs+liveDeltaMs):uiString("Not recorded")}</strong></div>
+   <div><span>{live?uiString("Current run"):uiString("Last run")}</span>: <strong data-no-translate>{known?formatElapsedClock(timing.lastRunElapsedMs+liveDeltaMs):uiString("Not recorded")}</strong></div>
+   {(!known||timing.priorTimeUnknown)&&<small>Earlier generation time was not recorded. Total includes tracked runs only.</small>}
+ </div>;
+}
+export default function PoliticalGenerationActivity({startedAt,phase,progress,budget,timing=null}){
  const [clock,setClock]=useState(()=>Date.now());
  useEffect(()=>{const refresh=()=>setClock(Date.now());const stop=requestActivity.subscribe(refresh);const timer=setInterval(refresh,1000);return()=>{stop();clearInterval(timer);};},[]);
  const request=requestActivity.current({taskKeys});
@@ -31,7 +39,8 @@ export default function PoliticalGenerationActivity({startedAt,phase,progress,bu
  const state=request?request.state==="thinking"?uiString("Thinking"):request.state==="writing"?uiString("Receiving output"):uiString("Awaiting response"):phase==="validation"?uiString("Validating political data"):phase==="checkpoint"?uiString("Saving..."):uiString("Preparing");
  return <section aria-label={uiString("Generation review")} style={{border:"1px solid var(--oh-grey-border)",borderRadius:12,padding:"0.75rem",marginBottom:"0.7rem",display:"grid",gap:"0.55rem"}}>
    <strong role="status">{stageLabel(task?.payload?.actorStage||progress?.factPhase)||uiString(label)}</strong>
-   <div data-no-translate>{state} | {formatElapsedClock(Math.max(0,clock-startedAt))}{retry?" | "+uiString("Retrying"):""}</div>
+   <div data-no-translate>{state}{!timing?" | "+formatElapsedClock(Math.max(0,clock-startedAt)):""}{retry?" | "+uiString("Retrying"):""}</div>
+   {timing&&<GenerationTiming timing={timing} liveDeltaMs={Math.max(0,clock-timing.sampledAt)} live/>}
    {task?.targets?.length>0&&<div data-no-translate style={{overflowWrap:"anywhere"}}>{task.targets.join(", ")}</div>}
    {task?.payload?.actorWorkByPolity&&Object.entries(task.payload.actorWorkByPolity).filter(([,w])=>w.entityTargets?.length).map(([key,w])=><div key={key} data-no-translate style={{overflowWrap:"anywhere",fontSize:"0.72rem"}}>{key}: {w.entityTargets.map(t=>t.collection+"/"+t.id).join(", ")}</div>)}
    {quotaWait.map((row,i)=><div key={row.model+":"+i} role="status" data-no-translate style={{color:"var(--oh-grey-muted)",overflowWrap:"anywhere"}}>{uiString("Waiting for provider capacity")} | {row.model} | {row.limit>0?row.used+"/"+row.limit:row.used} RPM | {uiString("Queued")}: {row.queued} | {formatElapsedClock(Math.max(0,row.retryAt-clock))}</div>)}

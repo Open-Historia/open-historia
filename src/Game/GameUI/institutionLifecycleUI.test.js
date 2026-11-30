@@ -60,7 +60,7 @@ test("country political overview projects canonical institution portfolio and li
   assert.match(stats, /institutionPortfolioForPolity/);
   assert.match(stats, /institutions=\{worldSnapshot \? institutionPortfolioForPolity\(worldSnapshot, targetCountry, \{ viewerPolity: player\.code \}\) : \[\]\}/);
   assert.match(overview, /const InstitutionPortfolio/);
-  assert.match(overview, /Canonical memberships and institutional history/);
+  assert.match(overview, /Memberships and institutional history/);
   assert.match(overview, /pending lifecycle matter/);
 });
 

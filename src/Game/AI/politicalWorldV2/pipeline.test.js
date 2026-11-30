@@ -279,3 +279,42 @@ test("author edits cannot silently replace an existing paid checkpoint; same-dat
   assert.equal(independent.modelCalls,1);
   assert.equal((await loadPoliticalWorldV2Checkpoint("pw-g6-source")).modelCalls,checkpoint.modelCalls);
 });
+
+test("active elapsed time survives durable pause, reopen, grant and resume without counting idle time",async t=>{
+  const {loadPoliticalWorldV2Checkpoint,savePoliticalWorldV2Checkpoint}=await import("./storage.js");
+  const {grantPoliticalWorldV2Calls}=await import("./pipeline.js");
+  clearPoliticalWorldV2CheckpointMemoryForTests();
+  let tick=1000,calls=0;
+  t.mock.method(performance,"now",()=>tick);
+  const scenarioId="timing-two-runs";
+  const first=await generateOrResumePoliticalWorldV2(runOptions(scenarioId,async()=>{
+    calls++;tick+=6500;throw new Error("provider unavailable");
+  }));
+  assert.equal(first.status,"paused");
+  assert.equal(calls,1);
+  assert.deepEqual(first.generationTiming,{totalElapsedMs:6500,lastRunElapsedMs:6500,priorTimeUnknown:false});
+  clearPoliticalWorldV2CheckpointMemoryForTests();
+  const saved=await loadPoliticalWorldV2Checkpoint(scenarioId);
+  assert.deepEqual(saved.generationTiming,first.generationTiming);
+  const granted=await grantPoliticalWorldV2Calls(saved,{amount:250});
+  assert.equal(granted.totalModelCallCeiling,saved.totalModelCallCeiling+250);
+  assert.equal(granted.persistence.durable,true);
+  assert.deepEqual(granted.generationTiming,first.generationTiming);
+  tick+=60000;
+  const second=await generateOrResumePoliticalWorldV2(runOptions(scenarioId,async()=>{
+    calls++;tick+=4000;throw new Error("provider unavailable");
+  }));
+  assert.equal(calls,2);
+  assert.deepEqual(second.generationTiming,{totalElapsedMs:10500,lastRunElapsedMs:4000,priorTimeUnknown:false});
+  clearPoliticalWorldV2CheckpointMemoryForTests();
+  assert.deepEqual((await loadPoliticalWorldV2Checkpoint(scenarioId)).generationTiming,second.generationTiming);
+  const legacy={...second,scenarioId:"timing-legacy",inputFingerprint:buildPoliticalWorldInputFingerprint({scenarioId:"timing-legacy",scenarioDate:runOptions(scenarioId).inputs.scenarioDate,world:runOptions(scenarioId).inputs.world})};
+  delete legacy.generationTiming;
+  await savePoliticalWorldV2Checkpoint(legacy);
+  tick+=100000;
+  const resumedLegacy=await generateOrResumePoliticalWorldV2(runOptions("timing-legacy",async()=>{
+    calls++;tick+=2000;throw new Error("provider unavailable");
+  }));
+  assert.equal(calls,3);
+  assert.deepEqual(resumedLegacy.generationTiming,{totalElapsedMs:2000,lastRunElapsedMs:2000,priorTimeUnknown:true});
+});

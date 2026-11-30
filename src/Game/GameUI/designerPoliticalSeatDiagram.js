@@ -22,17 +22,18 @@ export function politicalReviewDisplayDraft(draft){
   }
   return {...draft,parties:parties.map((p,i)=>colours.has(i)?{...p,_reviewDisplayColour:colours.get(i)}:p)};
 }
-export function politicalSeatDiagram(parties, composition) {
+export function politicalSeatDiagram(parties, composition, {expanded=false} = {}) {
   const total = composition?.totalSeats;
-  if (composition?.error || !Number.isInteger(total) || total < 1 || total > POLITICAL_SEAT_DIAGRAM_LIMIT) return null;
+  if (composition?.error || !Number.isInteger(total) || total < 1 || total > (expanded ? 1200 : POLITICAL_SEAT_DIAGRAM_LIMIT)) return null;
   const counts = parties.map(p => p.seats === "" || p.seats == null ? 0 : Number(p.seats));
   if (counts.some(n => !Number.isInteger(n) || n < 0)) return null;
   const assigned = counts.reduce((sum,n)=>sum+n,0);
   const vacant = composition.vacantSeats ?? 0;
   const independent = composition.independentSeats ?? 0;
   if (![vacant, independent].every(n=>Number.isSafeInteger(n)&&n>=0) || assigned !== composition.assignedSeats || assigned+vacant+independent > total || composition.unlistedSeats !== total-assigned-vacant-independent) return null;
-  const rings = Math.min(6, Math.max(1, Math.ceil(Math.sqrt(total/3))));
-  const weights = Array.from({length:rings},(_,i)=>i+rings);
+  const rings = Math.min(expanded ? 14 : 6, Math.max(1, Math.ceil(Math.sqrt(total/3))));
+  const radii = Array.from({length:rings},(_,i)=>rings===1?105:(expanded && total>240?40+100*i/(rings-1):55+i*85/(rings-1)));
+  const weights = expanded && total>240 ? radii : Array.from({length:rings},(_,i)=>i+rings);
   const weightTotal=weights.reduce((s,n)=>s+n,0);
   let previous=0, cumulative=0;
   const points=[];
@@ -41,7 +42,7 @@ export function politicalSeatDiagram(parties, composition) {
     const end=Math.round(total*cumulative/weightTotal);
     const count=end-previous;
     previous=end;
-    const radius=rings===1?105:55+ring*85/(rings-1);
+    const radius=radii[ring];
     for(let i=0;i<count;i++){
       const angle=Math.PI-(count===1?.5:i/(count-1))*Math.PI;
       points.push({x:160+radius*Math.cos(angle),y:153-radius*Math.sin(angle),angle,radius});

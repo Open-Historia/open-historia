@@ -3,7 +3,8 @@ import { POLITICAL_REPRESENTATIONS } from "../../runtime/politicalActors.js";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {PoliticsMeter,usePoliticsDomain} from "./DesignerPoliticsPrimitives.jsx";
 import { AGENT_PROVIDER, resolveTaskFallbackEntries } from "../AI/providerConfig.js";
-import PoliticalGenerationActivity from "./PoliticalGenerationActivity.jsx";
+import PoliticalGenerationActivity, {GenerationTiming} from "./PoliticalGenerationActivity.jsx";
+import {POLITICAL_WORLD_V2_CEILING_GRANT_OPTIONS} from "../AI/politicalWorldV2/checkpoint.js";
 import DesignerPoliticalDraftReview from "./DesignerPoliticalDraftReview.jsx";
 import { geminiPoliticalPacingSettings, GEMINI_POLITICAL_MAX_RPM } from "../AI/geminiPoliticalPacing.js";
 import {hasPendingScenarioDiplomacy} from "../../runtime/scenarioDiplomacyReview.js";
@@ -466,6 +467,8 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange,des
   const [v2Checkpoint, setV2Checkpoint] = useState(null);
   const [staleV2Checkpoint, setStaleV2Checkpoint] = useState(null);
   const [v2CallBudget, setV2CallBudget] = useState(20);
+  const [v2GrantAmount, setV2GrantAmount] = useState(250);
+  const [v2RunTiming, setV2RunTiming] = useState(null);
   const [actorReviewBudget, setActorReviewBudget] = useState(8);
   const benchmarkModels = resolveTaskFallbackEntries("politicalWorldGeneration").entries.filter(entry=>entry.provider!==AGENT_PROVIDER&&entry.model);
   const [benchmarkModelId,setBenchmarkModelId]=useState(()=>{const route=resolveTaskFallbackEntries("politicalWorldGeneration");return benchmarkModels.find(entry=>entry.id===route.preferredEntryId)?.id||benchmarkModels[0]?.id||"";});
@@ -784,6 +787,7 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange,des
     const controller = new AbortController();
     abortRef.current = controller;
     const callsBefore = Number(v2Checkpoint?.modelCalls) || 0;
+    setV2RunTiming({totalElapsedMs:v2Checkpoint?.generationTiming?.totalElapsedMs??0,lastRunElapsedMs:0,priorTimeUnknown:v2Checkpoint?.generationTiming?.priorTimeUnknown??callsBefore>0,sampledAt:generationStartedAtRef.current});
     try {
       // Always reload the saved scenario before v2 starts/resumes. Canon Context
       // is an authority boundary, so generation must never run against a stale
@@ -817,6 +821,7 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange,des
         onProgress: ({ checkpoint, summary, quality, runningJob, persistence }) => {
           setV2Persistence(persistence || null);
           setV2Checkpoint(checkpoint);
+          if(checkpoint.generationTiming)setV2RunTiming({...checkpoint.generationTiming,sampledAt:Date.now()});
           const type = clean(runningJob?.type);
           const labels = {
             "institution-discovery": "Discovering institutions…",
@@ -1031,7 +1036,8 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange,des
     setError("");
     try {
       const { grantPoliticalWorldV2Calls } = await import("../AI/politicalWorldV2/pipeline.js");
-      const next = await grantPoliticalWorldV2Calls(v2Checkpoint);
+      const next = await grantPoliticalWorldV2Calls(v2Checkpoint, {amount:v2GrantAmount});
+      setV2Persistence(next.persistence||null);
       const amount = Number(next?.ceilingGrants?.at(-1)?.amount) || 0;
       setV2Checkpoint(next);
       setProgress(amount === 1
@@ -1704,7 +1710,7 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange,des
         </div>
         {modeGuidance}{repairGuidance}{expansionField}
       </details>);
-  const reviewContent=(<>{busy&&workspace!=="benchmark"&&runKind==="political-world-v2"&&<PoliticalGenerationActivity startedAt={generationStartedAtRef.current} phase={livePhase} progress={{calls:v2Checkpoint?.modelCalls,task:v2Checkpoint?.currentTask,counts:v2Checkpoint?.quality?.counts,metrics:v2Checkpoint?.modelCallMetrics,attempts:v2Checkpoint?.attempts,factPhase:v2Checkpoint?.factDraftsByPolity?.[v2Checkpoint?.currentTask?.targets?.[0]]?.phase}} budget={v2Checkpoint?.totalModelCallCeiling||v2CallBudget}/>}{dateMismatch && (
+  const reviewContent=(<>{busy&&workspace!=="benchmark"&&runKind==="political-world-v2"&&<PoliticalGenerationActivity startedAt={generationStartedAtRef.current} phase={livePhase} progress={{calls:v2Checkpoint?.modelCalls,task:v2Checkpoint?.currentTask,counts:v2Checkpoint?.quality?.counts,metrics:v2Checkpoint?.modelCallMetrics,attempts:v2Checkpoint?.attempts,factPhase:v2Checkpoint?.factDraftsByPolity?.[v2Checkpoint?.currentTask?.targets?.[0]]?.phase}} budget={v2Checkpoint?.totalModelCallCeiling||v2CallBudget} timing={v2RunTiming}/>}{dateMismatch && (
         <div style={{ background: "rgba(245,158,11,0.11)", border: "1px solid rgba(245,158,11,0.28)", borderRadius: 12, color: "#fde68a", fontSize: "0.75rem", marginTop: "0.7rem", padding: "0.65rem" }}>
           Save the Scenario Editor first: the visible date ({unsavedDate}) differs from the saved date ({scenarioDate}). Political World generation always uses saved scenario data.
         </div>
@@ -1811,6 +1817,7 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange,des
           </div> : <div style={{ color: "var(--oh-grey-muted)", fontSize: "0.7rem", lineHeight: 1.55, marginTop: "0.3rem" }}>
             <CheckpointCounts checkpoint={v2Checkpoint} counts={v2Counts} ready={v2PolitiesReady} total={v2TotalPolities} needsRetry={v2NeedsRetry} retryCount={v2RetryPolityCount} unresolvedCount={v2UnresolvedPolityCount} />
           </div>}
+          <div style={{marginTop:"0.5rem"}}><GenerationTiming timing={v2Checkpoint.generationTiming}/></div>
           {v2PartiallyApplied > 0 && (
             <div style={{ color: "var(--oh-grey-muted)", fontSize: "0.7rem", marginTop: "0.3rem" }}>
               {v2PartiallyApplied === 1
@@ -1836,7 +1843,8 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange,des
               {v2Checkpoint.pauseReason === "total-model-call-budget" && (
                 <>
                   <div style={{ display: "flex", flexWrap: "wrap", gap: "0.45rem", marginTop: "0.5rem" }}>
-                    <button disabled={generationBlocked || applying} onClick={allowMoreV2Calls} style={{ ...buttonStyle, opacity: applying ? 0.55 : 1 }} type="button">Allow more AI calls</button>
+                    <label style={{display:"flex",alignItems:"center",gap:"0.4rem"}}><span>Additional AI calls</span><select style={buttonStyle} value={v2GrantAmount} disabled={generationBlocked||applying} onChange={event=>setV2GrantAmount(Number(event.target.value))}>{POLITICAL_WORLD_V2_CEILING_GRANT_OPTIONS.map(amount=><option key={amount} value={amount}>{amount}</option>)}</select></label>
+                    <button disabled={generationBlocked || applying} onClick={allowMoreV2Calls} style={{ ...buttonStyle, opacity: applying ? 0.55 : 1 }} type="button">{uiString("Allow {{count}} more AI calls",{count:v2GrantAmount})}</button>
                     <button disabled={generationBlocked || applying || dateMismatch} onClick={applyCompleteV2Work} style={{ ...buttonStyle, opacity: applying || dateMismatch ? 0.55 : 1 }} type="button">{applying ? "Applying to Scenario…" : "Apply what is complete"}</button>
                     <button disabled={generationBlocked || applying} onClick={discardV2Checkpoint} style={{ ...buttonStyle, background: discardArmed ? "rgba(127,29,29,0.3)" : buttonStyle.background, opacity: applying ? 0.55 : 1 }} type="button">{discardArmed ? "Discard for good" : "Discard checkpoint"}</button>
                   </div>

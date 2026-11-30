@@ -196,16 +196,7 @@ const DEFAULT_SCENARIO_COVER = "/scenario-placeholder.webp";
 // (an inset shadow, which lies over the picture). The Accent, the colour its
 // author picked, glows in the corner over that: the one fade the interface
 // keeps (noGradients.test.js).
-const COVER_TINT = "inset 0 0 0 100vmax rgba(4,6,12,0.56)";
-const CARD_COVER_FADE_STYLE = {
-  bottom: 0,
-  boxShadow: "inset 0 -0.8rem 0.5rem 0 var(--oh-ui-surface, #12141a)",
-  height: "1.2rem",
-  inset: "auto 0 0 0",
-  pointerEvents: "none",
-  position: "absolute",
-  zIndex: 1,
-};
+const COVER_TINT = "inset 0 0 0 100vmax rgba(4,6,12,0.08)";
 const accentGlowStyle = (accentColor, { at, alpha, reach }) => ({
   background: `radial-gradient(circle at ${at}, ${accentColor}${alpha}, transparent ${reach})`,
   inset: 0,
@@ -304,6 +295,8 @@ const ButtonIcon = ({ kind, size = 15, strokeWidth = 1.9 }) => {
           <path d="M4.5 19.5h15" />
         </svg>
       );
+    case "create":
+      return <svg aria-hidden="true" {...common}><path d="M12 5v14M5 12h14" /></svg>;
     case "play":
       return (
         <svg aria-hidden="true" {...common}>
@@ -412,37 +405,38 @@ const MENU_TABS = Object.freeze([
   Object.freeze({ id: "community", label: "Community" }),
   Object.freeze({ id: "lobbies", label: "Lobbies" }),
 ]);
-const MENU_RAIL_WIDTH = "6.9rem";
-const MENU_RAIL_ICON = 22;
+const MENU_RAIL_WIDTH = "12.5rem";
+const MENU_RAIL_ICON = 17;
 
-// A page's button on the rail: a rounded square, its icon over its name.
+// Compact, labelled navigation matching the Scenario Designer.
 const railButtonStyle = (active) => ({
   alignItems: "center",
-  background: active ? "var(--oh-ui-active, rgba(255,255,255,0.11))" : "rgba(255,255,255,0.035)",
-  border: `1px solid ${active ? "var(--oh-ui-accent, rgba(255,255,255,0.24))" : "rgba(255,255,255,0.07)"}`,
-  borderRadius: "16px",
-  boxShadow: active ? "inset 0 1px 0 rgba(255,255,255,0.06), 0 8px 20px rgba(0,0,0,0.28)" : "none",
-  color: active ? "#ffffff" : "rgba(236,236,240,0.7)",
+  background: active ? "var(--oh-ui-active, rgba(255,255,255,0.11))" : "transparent",
+  border: `1px solid ${active ? "var(--oh-ui-accent, rgba(255,255,255,0.24))" : "transparent"}`,
+  borderRadius: "7px",
+  boxShadow: "none",
+  color: active ? "var(--oh-ui-text, #fff)" : "var(--oh-ui-muted, rgba(236,236,240,0.7))",
   cursor: "pointer",
   display: "flex",
-  flexDirection: "column",
+  flexDirection: "row",
   flexShrink: 0,
-  fontSize: "0.74rem",
+  fontSize: "0.84rem",
   fontWeight: 700,
-  gap: "0.45rem",
-  height: "5.1rem",
-  justifyContent: "center",
+  gap: "0.65rem",
+  minHeight: "2.6rem",
+  justifyContent: "flex-start",
   letterSpacing: "0.01em",
-  padding: "0.5rem 0.3rem",
+  padding: "0.55rem 0.7rem",
   transition: actionButtonStyle.transition,
-  width: "5.4rem",
+  width: "100%",
 });
 
 // The rail down the left of the main menu, on a screen wide enough for it: the
-// mark and the name, a rounded square for each page, and Settings at its
+// mark and the name, a labelled row for each page, and Settings at its
 // foot. A phone keeps the pages as a row across the top.
 const MenuRail = ({ activeTab, onTab, onOpenSettings, onOpenHistory, onOpenDebugConsole }) => (
   <nav
+    className="oh-menu-rail"
     style={{
       alignItems: "center",
       background: "var(--oh-ui-header, #0b0b0d)",
@@ -450,7 +444,7 @@ const MenuRail = ({ activeTab, onTab, onOpenSettings, onOpenHistory, onOpenDebug
       display: "flex",
       flexDirection: "column",
       flexShrink: 0,
-      gap: "0.6rem",
+      gap: "0.28rem",
       overflowY: "auto",
       padding: `calc(1rem + ${SAFE_TOP}) 0.75rem calc(1rem + ${SAFE_BOTTOM}) calc(0.75rem + ${SAFE_LEFT})`,
       scrollbarWidth: "none",
@@ -462,18 +456,18 @@ const MenuRail = ({ activeTab, onTab, onOpenSettings, onOpenHistory, onOpenDebug
       aria-label="Update history"
       className="oh-tap"
       onClick={onOpenHistory}
-      style={{ alignItems: "center", background: "none", border: "none", color: "inherit", cursor: "pointer", display: "flex", flexDirection: "column", flexShrink: 0, gap: "0.45rem", padding: 0 }}
+      style={{ alignItems: "center", background: "none", border: "none", color: "inherit", cursor: "pointer", display: "flex", flexDirection: "row", flexShrink: 0, gap: "0.65rem", padding: "0.35rem 0.25rem 1rem", width: "100%" }}
       title="Update history: every update to Open Historia"
       type="button"
     >
-      <div style={{ alignItems: "center", background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "999px", display: "flex", height: "3.15rem", justifyContent: "center", overflow: "hidden", width: "3.15rem" }}>
-        <img alt="" src="/logo.png" style={{ height: "2.05rem", width: "2.05rem" }} />
+      <div style={{ alignItems: "center", background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "999px", display: "flex", height: "2.1rem", justifyContent: "center", overflow: "hidden", width: "2.1rem" }}>
+        <img alt="" src="/logo.png" style={{ height: "1.55rem", width: "1.55rem" }} />
       </div>
-      <div style={{ color: "#fff", fontSize: "0.8rem", fontWeight: 800, letterSpacing: "-0.01em", lineHeight: 1.15, textAlign: "center" }}>
+      <div style={{ color: "#fff", fontSize: "0.95rem", fontWeight: 800, letterSpacing: "-0.01em", lineHeight: 1.15, textAlign: "left" }}>
         Open Historia
       </div>
     </button>
-    <div style={{ flex: 1, minHeight: "0.6rem" }} />
+    <div className="oh-menu-rail-divider" />
     {MENU_TABS.map((tab) => (
       <button
         key={tab.id}
@@ -994,324 +988,67 @@ const UPDATE_UNCHECKED_NOTE = "This copy was downloaded before the community hub
 // only ever asked for the old link, and keeps New Game: its Update is a button
 // of its own beside the reason, and asks before it replaces their changes
 // (handleScenarioUpdate).
-const ScenarioCard = ({ onClone, onEdit, onPlay, onSelect, onUpdate, scenario, selected, updateReason = null, updateNote = "", updating = false }) => {
+const ScenarioCard = ({ onClone, onEdit, onPlay, onSelect, onUpdate, scenario, selected, updateReason = null, updateNote = "", updating = false, compact = false }) => {
   const updateAvailable = Boolean(updateReason);
   const updateIsPrimary = updateAvailable && !scenario.hubOrigin?.editedAt;
   const isBuiltIn = scenario.id === "default";
   const cardImageUrl = scenario.coverImageUrl || DEFAULT_SCENARIO_COVER;
   const touch = useTouchPrimary();
-
+  const suggestions = openSuggestionsOf(scenario).length;
   return (
-    <div
-      style={{
-        ...themeSurfaceStyle,
-        background: "var(--oh-ui-surface, #12141a)",
-        borderColor: selected ? `${scenario.accentColor}88` : "rgba(255,255,255,0.09)",
-        borderRadius: "24px",
-        boxShadow: selected ? `0 0 0 1px ${scenario.accentColor}66, 0 16px 38px rgba(0,0,0,0.55)` : "0 14px 32px rgba(0,0,0,0.45)",
-        display: "flex",
-        flex: `0 0 ${SHELF_CARD_WIDTH}`,
-        flexDirection: "column",
-        minHeight: "22rem",
-        overflow: "hidden",
-        position: "relative",
-        transition: "border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease",
-      }}
-    >
-      {/* ── Top Half: Artwork Cover Banner ── */}
-      <div
-        style={{
-          height: "9.6rem",
-          overflow: "hidden",
-          position: "relative",
-          width: "100%",
-        }}
-      >
-        <button
-          onClick={() => onSelect(scenario.id)}
-          style={{
-            background: "transparent",
-            border: "none",
-            cursor: "pointer",
-            inset: 0,
-            padding: 0,
-            position: "absolute",
-            zIndex: 1,
-          }}
-          title={`Select ${scenario.name}`}
-          type="button"
-        />
-        <div
-          style={{
-            background:
-              `url("${cardImageUrl}") center/cover, ` +
-              `url("${DEFAULT_SCENARIO_COVER}") center/cover`,
-            boxShadow: COVER_TINT,
-            inset: 0,
-            opacity: 0.98,
-            position: "absolute",
-          }}
-        />
-        <div aria-hidden="true" style={accentGlowStyle(scenario.accentColor, { at: "14% 18%", alpha: "b8", reach: "34%" })} />
-        <div aria-hidden="true" style={CARD_COVER_FADE_STYLE} />
-
-        {/* Floating Badges over Cover */}
-        <div
-          style={{
-            alignItems: "flex-start",
-            display: "flex",
-            justifyContent: "space-between",
-            padding: "0.8rem 0.9rem",
-            position: "relative",
-            width: "100%",
-            zIndex: 2,
-          }}
-        >
-          <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
-            <span
-              style={{
-                background: selected ? `${scenario.accentColor}cc` : "rgba(10,12,18,0.85)",
-                border: "1px solid rgba(255,255,255,0.18)",
-                borderRadius: "999px",
-                color: "rgba(248,248,250,0.96)",
-                display: "inline-flex",
-                fontSize: "0.68rem",
-                fontWeight: 700,
-                letterSpacing: "0.08em",
-                padding: "0.22rem 0.55rem",
-                textShadow: SCENARIO_CARD_TEXT_SHADOW,
-                textTransform: "uppercase",
-              }}
-            >
-              {scenario.eyebrow || "Scenario"}
-            </span>
-            {isBuiltIn && (
-              <span
-                style={{
-                  background: "rgba(10,12,18,0.85)",
-                  border: "1px solid rgba(255,255,255,0.22)",
-                  borderRadius: "999px",
-                  color: "#fff",
-                  display: "inline-flex",
-                  fontSize: "0.68rem",
-                  fontWeight: 700,
-                  letterSpacing: "0.08em",
-                  padding: "0.22rem 0.55rem",
-                  textShadow: SCENARIO_CARD_TEXT_SHADOW,
-                  textTransform: "uppercase",
-                }}
-              >
-                Built-In
-              </span>
+    <article className={"oh-menu-scenario-card"+(compact?" oh-menu-recent-card":"")} data-selected={selected||undefined}>
+      <button type="button" className="oh-menu-scenario-cover" onClick={()=>onSelect(scenario.id)} title={scenario.name} aria-label={scenario.name}>
+        <div className="oh-menu-cover-picture" style={{
+          background: `url("${cardImageUrl}") center/cover, ` + `url("${DEFAULT_SCENARIO_COVER}") center/cover`,
+          boxShadow: COVER_TINT,
+        }}/>
+        <div aria-hidden="true" style={accentGlowStyle(scenario.accentColor,{at:"14% 18%",alpha:"55",reach:"34%"})}/>
+      </button>
+      <div className="oh-menu-scenario-body">
+        <h3 title={scenario.heroTitle||scenario.name}>{scenario.heroTitle||scenario.name}</h3>
+        <div className="oh-menu-meta" title={scenario.subtitle}>{scenario.subtitle}</div>
+        {!compact && <div className="oh-menu-scenario-origin">
+          <span>{isBuiltIn ? "Built-In" : scenario.hubOrigin?.editedAt ? "Edited copy in your library" : scenario.hubOrigin ? "Community" : scenario.eyebrow || "Scenario"}</span>
+          <span>{scenario.gameCount} {scenario.gameCount === 1 ? "game" : "games"}</span>
+        </div>}
+        {suggestions>0 && <SuggestionCountBadge count={suggestions} onClick={()=>onEdit(scenario.id,{initialTab:"sharing"})}/>}
+        <div className="oh-menu-scenario-actions">
+          <button
+            aria-busy={updating || undefined}
+            className="oh-tap-row oh-menu-primary"
+            data-update={updating||updateIsPrimary||undefined}
+            disabled={updating}
+            onClick={() => (updateIsPrimary ? onUpdate(scenario) : onPlay(scenario))}
+            style={touchFit({...themeButtonStyle, ...(updating||updateIsPrimary ? {background:"#1d7f4ccc",borderColor:"#27a663dd"} : {})},touch)}
+            title={updating||updateIsPrimary ? (updateReason==="unchecked"?UPDATE_UNCHECKED_NOTE:UPDATE_NEWER_TITLE) : undefined}
+            type="button"
+          >
+            {updating ? <><ButtonIcon kind="working" /> Updating…</> : updateIsPrimary ? <><ButtonIcon kind="update" /> Update</> : <><ButtonIcon kind="play" /> New Game</>}
+          </button>
+          <button type="button" className="oh-tap-row oh-menu-quiet" style={touchFit(themeButtonStyle,touch)} onClick={()=>onEdit(scenario.id)}><ButtonIcon kind="edit" /> Edit</button>
+          <details className="oh-menu-scenario-more">
+            <summary aria-label={`More for ${scenario.name}`} title={`More for ${scenario.name}`}><ButtonIcon kind="menu" /></summary>
+            <div className="oh-menu-scenario-more-panel">
+              <button type="button" className="oh-tap-row" style={touchFit(themeButtonStyle,touch)} onClick={(event)=>{event.currentTarget.closest("details").open=false;onClone(scenario);}}><ButtonIcon kind="clone" /> Clone Scenario</button>
+            </div>
+          </details>
+        </div>
+        {updateReason === "unchecked" && !updating && (
+          <div className="oh-menu-update-note" role="note">
+            <span style={{ flex: "1 1 10rem" }}>{UPDATE_UNCHECKED_NOTE}</span>
+            {!updateIsPrimary && (
+              <button
+                className="oh-tap-row"
+                onClick={() => onUpdate(scenario)}
+                style={touchFit({...themeButtonStyle,background:"#1d7f4ccc",borderColor:"#27a663dd"},touch)}
+                type="button"
+              ><ButtonIcon kind="update" /> Update</button>
             )}
           </div>
-          <span style={{ alignItems: "center", display: "inline-flex", gap: "0.4rem" }}>
-            <SuggestionCountBadge count={openSuggestionsOf(scenario).length} onClick={() => onEdit(scenario.id,{initialTab:"sharing"})} />
-            <span
-              style={{
-                background: "rgba(10,12,18,0.85)",
-                border: "1px solid rgba(255,255,255,0.12)",
-                borderRadius: "999px",
-                color: "rgba(255,255,255,0.85)",
-                fontSize: "0.69rem",
-                fontWeight: 600,
-                padding: "0.2rem 0.55rem",
-              }}
-            >
-              {scenario.gameCount} game{scenario.gameCount === 1 ? "" : "s"}
-            </span>
-          </span>
-        </div>
+        )}
+        {updateNote && updateAvailable && !updating && (<div className="oh-menu-update-note" role="status" title={updateNote}>{updateNote}</div>)}
       </div>
-
-      {/* ── Bottom Half: Sleek Dark Cockpit Panel (#12141a) ── */}
-      <div
-        style={{
-          display: "flex",
-          flex: 1,
-          flexDirection: "column",
-          gap: "0.55rem",
-          justifyContent: "space-between",
-          padding: "0.85rem 1.05rem 1rem",
-          position: "relative",
-          zIndex: 2,
-        }}
-      >
-        <div>
-          <div
-            style={{
-              color: "#fff",
-              fontSize: "1.32rem",
-              fontWeight: 800,
-              letterSpacing: "-0.025em",
-              lineHeight: 1.2,
-              marginBottom: "0.4rem",
-            }}
-          >
-            {scenario.heroTitle || scenario.name}
-          </div>
-          <div
-            style={{
-              color: "rgba(228,228,235,0.78)",
-              display: "-webkit-box",
-              fontSize: "0.82rem",
-              lineHeight: 1.45,
-              overflow: "hidden",
-              WebkitBoxOrient: "vertical",
-              WebkitLineClamp: 3,
-            }}
-            title={scenario.heroSubtitle || scenario.description || scenario.subtitle || undefined}
-          >
-            {scenario.heroSubtitle || scenario.description || scenario.subtitle}
-          </div>
-        </div>
-
-        <div>
-          {scenario.subtitle && scenario.subtitle !== (scenario.heroSubtitle || scenario.description) && (
-            <div
-              style={{
-                color: "rgba(255,255,255,0.5)",
-                display: "-webkit-box",
-                fontSize: "0.75rem",
-                marginBottom: "0.45rem",
-                overflow: "hidden",
-                WebkitBoxOrient: "vertical",
-                WebkitLineClamp: 1,
-              }}
-              title={scenario.subtitle || undefined}
-            >
-              {scenario.subtitle}
-            </div>
-          )}
-
-          {/* Action Bar */}
-          <div style={{ display: "flex", flexDirection: "column", gap: "0.45rem", marginTop: "0.6rem" }}>
-            <button
-              aria-busy={updating || undefined}
-              className="oh-tap-row"
-              disabled={updating}
-              onClick={() => (updateIsPrimary ? onUpdate(scenario) : onPlay(scenario))}
-              style={touchFit({
-                ...themeButtonStyle,
-                background: updating || updateIsPrimary ? "#1d7f4ccc" : `${scenario.accentColor}`,
-                borderColor: updating || updateIsPrimary ? "#27a663dd" : `${scenario.accentColor}`,
-                borderRadius: "11px",
-                boxShadow: `0 3px 12px ${scenario.accentColor}33`,
-                color: "#fff",
-                cursor: updating ? "progress" : "pointer",
-                fontSize: "0.88rem",
-                fontWeight: 700,
-                minHeight: "2.35rem",
-                width: "100%",
-              }, touch)}
-              title={updating || updateIsPrimary
-                ? (updateReason === "unchecked" ? UPDATE_UNCHECKED_NOTE : UPDATE_NEWER_TITLE)
-                : undefined}
-              type="button"
-            >
-              {updating
-                ? <><ButtonIcon kind="working" /> Updating…</>
-                : updateIsPrimary ? <><ButtonIcon kind="update" /> Update</> : <><ButtonIcon kind="play" /> New Game</>}
-            </button>
-            <div style={{ display: "flex", gap: "0.45rem" }}>
-              <button
-                className="oh-tap-row"
-                onClick={() => onEdit(scenario.id)}
-                style={touchFit({
-                  ...themeButtonStyle,
-                  background: "rgba(255,255,255,0.06)",
-                  borderColor: "rgba(255,255,255,0.12)",
-                  borderRadius: "9px",
-                  flex: 1,
-                  fontSize: "0.78rem",
-                  minHeight: "2rem",
-                  padding: "0 0.6rem",
-                }, touch)}
-                type="button"
-              >
-                <ButtonIcon kind="edit" /> Edit
-              </button>
-              <button
-                className="oh-tap-row"
-                onClick={() => onClone(scenario)}
-                style={touchFit({
-                  ...themeButtonStyle,
-                  background: "rgba(255,255,255,0.06)",
-                  borderColor: "rgba(255,255,255,0.12)",
-                  borderRadius: "9px",
-                  flex: 1.3,
-                  fontSize: "0.78rem",
-                  minHeight: "2rem",
-                  padding: "0 0.6rem",
-                }, touch)}
-                type="button"
-              >
-                <ButtonIcon kind="clone" /> Clone Scenario
-              </button>
-            </div>
-          </div>
-          {/* An old link, said in the open: why the copy should be updated,
-              and for a copy the player has edited the Update itself (New Game
-              stays above it: this Update replaces their changes, so it is
-              never the button a hurried press lands on, and it asks first). */}
-          {updateReason === "unchecked" && !updating && (
-            <div
-              role="note"
-              style={{
-                alignItems: "center",
-                color: "#fde68a",
-                display: "flex",
-                flexWrap: "wrap",
-                fontSize: "0.72rem",
-                gap: "0.5rem",
-                lineHeight: 1.4,
-                marginTop: "0.55rem",
-                textShadow: SCENARIO_CARD_TEXT_SHADOW,
-              }}
-            >
-              <span style={{ flex: "1 1 10rem" }}>{UPDATE_UNCHECKED_NOTE}</span>
-              {!updateIsPrimary && (
-                <button
-                  className="oh-tap-row"
-                  onClick={() => onUpdate(scenario)}
-                  style={touchFit({ ...themeButtonStyle, background: "#1d7f4ccc", borderColor: "#27a663dd", color: "#fff", minHeight: "2rem", padding: "0 0.8rem" }, touch)}
-                  type="button"
-                >
-                  <ButtonIcon kind="update" /> Update
-                </button>
-              )}
-            </div>
-          )}
-          {/* What came of the last Update when it did not simply work: it
-              failed, or it went through without its new basemap. The ring
-              going back to a plain button says neither, and the only other
-              place the reason is shown is the editor drawer, which is shut
-              when Update is pressed from a card. Only while the card still
-              offers Update (a copy whose basemap is missing does): once the
-              update has gone through, or the basemap has arrived, the note is
-              old news. */}
-          {updateNote && updateAvailable && !updating && (
-            <div
-              role="status"
-              title={updateNote}
-              style={{
-                color: "#fecaca",
-                display: "-webkit-box",
-                fontSize: "0.72rem",
-                lineHeight: 1.4,
-                marginTop: "0.55rem",
-                overflow: "hidden",
-                textShadow: SCENARIO_CARD_TEXT_SHADOW,
-                WebkitBoxOrient: "vertical",
-                WebkitLineClamp: 4,
-              }}
-            >
-              {updateNote}
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
+    </article>
   );
 };
 
@@ -1329,10 +1066,9 @@ const leaveSharedGameFromCard = async () => {
   window.location.reload();
 };
 
-const GameCard = ({ active, busy, game, onActivate, onArchive, onClone, onDelete = null, onEdit, onExport, onRecover }) => {
+const GameCard = ({ active, busy, game, onActivate, onArchive, onClone, onDelete = null, onEdit, onExport, onRecover, resume = false }) => {
   const cardImageUrl = game.coverImageUrl || DEFAULT_SCENARIO_COVER;
   const touch = useTouchPrimary();
-  const isMobile = useIsMobile();
   const [cardMenuOpen, setCardMenuOpen] = useState(false);
   // Which row the pointer is over. These are plain buttons on a translucent
   // surface, so without this nothing moves under the cursor and there is no way
@@ -1395,88 +1131,30 @@ const GameCard = ({ active, busy, game, onActivate, onArchive, onClone, onDelete
   const cardMenuItems = gameCardActions(game).map((action) => cardMenuItemFor[action]);
 
   return (
-    <div
-      style={{
-        ...themeSurfaceStyle,
-        borderColor: active ? `${game.accentColor}88` : "rgba(255,255,255,0.09)",
-        borderRadius: "24px",
-        boxShadow: active ? `0 0 0 1px ${game.accentColor}66, 0 16px 38px rgba(0,0,0,0.55)` : "0 14px 32px rgba(0,0,0,0.45)",
-        display: "flex",
-        flex: `0 0 ${SHELF_CARD_WIDTH}`,
-        flexDirection: "column",
-        minHeight: "22rem",
-        overflow: "visible",
-        position: "relative",
-      }}
-    >
-      <div style={{ borderRadius: "24px 24px 0 0", height: isMobile ? "7.5rem" : "9.6rem", overflow: "hidden", position: "relative", width: "100%" }}>
-        <div
-          style={{
-            background:
-              `url("${cardImageUrl}") center/cover, ` +
-              `url("${DEFAULT_SCENARIO_COVER}") center/cover`,
-            boxShadow: COVER_TINT,
-            inset: 0,
-            opacity: 0.98,
-            position: "absolute",
-          }}
-        />
-        <div aria-hidden="true" style={accentGlowStyle(game.accentColor, { at: "14% 18%", alpha: "b8", reach: "34%" })} />
-        <div aria-hidden="true" style={CARD_COVER_FADE_STYLE} />
+    <article className={"oh-menu-game-card"+(resume?" oh-menu-resume-card":" oh-menu-campaign-row")} data-active={active||undefined} data-menu-open={cardMenuOpen||undefined}>
+      <div className="oh-menu-game-cover" aria-hidden="true">
+        <div className="oh-menu-cover-picture" style={{
+          background: `url("${cardImageUrl}") center/cover, ` + `url("${DEFAULT_SCENARIO_COVER}") center/cover`,
+          boxShadow: COVER_TINT,
+        }}/>
+        {resume && <div aria-hidden="true" style={accentGlowStyle(game.accentColor,{at:"14% 18%",alpha:"55",reach:"34%"})}/>}
       </div>
-      <div
-        style={{
-          alignItems: "flex-start",
-          display: "flex",
-          gap: "0.5rem",
-          justifyContent: "space-between",
-          left: 0,
-          padding: "0.8rem 0.9rem",
-          position: "absolute",
-          right: 0,
-          top: 0,
-          zIndex: 3,
-        }}
-      >
-        <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.4rem", minWidth: 0 }}>
-          <span style={{
-                background: active ? `${game.accentColor}cc` : "rgba(10,12,18,0.85)",
-                border: "1px solid rgba(255,255,255,0.18)",
-                borderRadius: "999px",
-                color: "rgba(248,248,250,0.96)",
-                display: "inline-flex",
-                flex: "0 0 auto",
-                fontSize: "0.68rem",
-                fontWeight: 700,
-                letterSpacing: "0.08em",
-                padding: "0.22rem 0.55rem",
-                textShadow: SCENARIO_CARD_TEXT_SHADOW,
-                textTransform: "uppercase",
-                whiteSpace: "nowrap",
-              }}>
-            {active ? "Current Game" : game.eyebrow || "Game"}
-          </span>
-          <span
-            style={{
-              background: "rgba(10,12,18,0.85)",
-              border: "1px solid rgba(255,255,255,0.12)",
-              borderRadius: "999px",
-              color: "rgba(255,255,255,0.85)",
-              fontSize: "0.69rem",
-              fontWeight: 600,
-              maxWidth: "11rem",
-              overflow: "hidden",
-              padding: "0.2rem 0.55rem",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-            }}
-            title={game.scenarioName}
-          >
-            {game.scenarioName}
-          </span>
-        </div>
-
-        <div style={{ flex: "0 0 auto", position: "relative" }}>
+      <div className="oh-menu-campaign-identity">
+        {resume && <div className="oh-menu-kicker">{active?"Current Game":"Continue Playing"}</div>}
+        <h3>{game.country || "No player country"}</h3>
+        <div className="oh-menu-meta" title={game.name}>{game.name}</div>
+        {!resume && active && <span className="oh-menu-current-label">Current Game</span>}
+        {game.archived && <span className="oh-menu-meta">Archived</span>}
+        {!resume && <div className="oh-menu-campaign-counts-line"><span>Actions</span> {game.pendingActions??0} <span>Events</span> {game.eventCount??0}</div>}
+      </div>
+      <div className="oh-menu-campaign-scenario" title={game.scenarioName}>{game.scenarioName}</div>
+      <div className="oh-menu-campaign-date"><span className="oh-menu-kicker">Date</span><strong data-no-translate>{formatGameDateShort(game.currentDate, getStoredLanguage()) || game.currentDate || "No date"}</strong></div>
+      <div className="oh-menu-campaign-round"><span className="oh-menu-kicker">Round</span><strong data-no-translate>{game.round || 1}</strong></div>
+      {resume && <div className="oh-menu-campaign-counts"><span className="oh-menu-kicker">Events</span><strong data-no-translate>{game.eventCount??0}</strong></div>}
+      {resume && <div className="oh-menu-campaign-description" title={game.description}>{game.description || "Playable campaign session."} <span className="oh-menu-meta">· <span>Actions</span> {game.pendingActions??0}</span></div>}
+      <div className="oh-menu-campaign-actions">
+        <button type="button" className="oh-tap-row oh-menu-primary" onClick={()=>onActivate(game.id)} style={touchFit(themeButtonStyle,touch)}>{resume ? <><ButtonIcon kind="play" /> Resume</> : active ? "Current" : <><ButtonIcon kind="play" /> Play</>}</button>
+                <div style={{ flex: "0 0 auto", position: "relative" }}>
           <button
             ref={cardMenuButtonRef}
             aria-haspopup="menu"
@@ -1561,85 +1239,6 @@ const GameCard = ({ active, busy, game, onActivate, onArchive, onClone, onDelete
             </div>
           )}
         </div>
-      </div>
-
-      <div
-        style={{
-          display: "flex",
-          flex: 1,
-          flexDirection: "column",
-          gap: "0.55rem",
-          justifyContent: "space-between",
-          padding: "0.85rem 1.05rem 1rem",
-          position: "relative",
-          zIndex: 2,
-        }}
-      >
-        <div>
-          <div style={{ color: "#fff", fontSize: isMobile ? "0.98rem" : "1.08rem", fontWeight: 800, letterSpacing: "-0.02em", lineHeight: 1.25, marginBottom: "0.45rem", overflowWrap: "break-word" }}>
-            {game.name}
-          </div>
-          <div style={{ display: "grid", gap: "0.35rem", gridTemplateColumns: "1fr 1fr", marginBottom: "0.55rem" }}>
-            <div style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: "10px", gridColumn: "1 / -1", minWidth: 0, padding: "0.35rem 0.55rem" }}>
-              <div style={{ color: "rgba(255,255,255,0.45)", fontSize: "0.58rem", fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase" }}>{"Country"}</div>
-              <div style={{ color: "#fff", fontSize: "0.8rem", fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={game.country || undefined}>{game.country || "No player country"}</div>
-            </div>
-            <div style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: "10px", minWidth: 0, padding: "0.35rem 0.55rem" }}>
-              <div style={{ color: "rgba(255,255,255,0.45)", fontSize: "0.58rem", fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase" }}>{"Date"}</div>
-              <div style={{ color: "#fff", fontSize: "0.8rem", fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                {formatGameDateShort(game.currentDate, getStoredLanguage()) || game.currentDate || "No date"}
-              </div>
-            </div>
-            <div style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: "10px", minWidth: 0, padding: "0.35rem 0.55rem" }}>
-              <div style={{ color: "rgba(255,255,255,0.45)", fontSize: "0.58rem", fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase" }}>{"Round"}</div>
-              <div style={{ color: "#fff", fontSize: "0.8rem", fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{game.round || 1}</div>
-            </div>
-          </div>
-          <div
-            style={{
-              color: "rgba(228,228,235,0.78)",
-              display: "-webkit-box",
-              fontSize: "0.8rem",
-              lineHeight: 1.4,
-              overflow: "hidden",
-              WebkitBoxOrient: "vertical",
-              WebkitLineClamp: isMobile ? 2 : 3,
-            }}
-            title={game.description || undefined}
-          >
-            {game.description || "Playable campaign session."}
-          </div>
-        </div>
-
-        <div>
-          <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.4rem", marginBottom: "0.6rem" }}>
-            {[["Actions", game.pendingActions], ["Events", game.eventCount]].map(([label, count]) => (
-              <span key={label} style={{ alignItems: "center", background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "8px", color: "rgba(255,255,255,0.6)", display: "inline-flex", fontSize: "0.72rem", gap: "0.35rem", padding: "0.2rem 0.5rem" }}>
-                {label}
-                <span style={{ color: "#fff", fontWeight: 700 }}>{count ?? 0}</span>
-              </span>
-            ))}
-          </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: "0.45rem" }}>
-            <button
-              className="oh-tap-row"
-              onClick={() => onActivate(game.id)}
-              style={touchFit({
-                ...themeButtonStyle,
-                background: active ? "rgba(255,255,255,0.06)" : (game.accentColor || DEFAULT_ACCENT_COLOR),
-                borderColor: active ? "rgba(255,255,255,0.22)" : (game.accentColor || DEFAULT_ACCENT_COLOR),
-                borderRadius: "11px",
-                boxShadow: active ? "none" : `0 3px 12px ${(game.accentColor || DEFAULT_ACCENT_COLOR)}33`,
-                color: "#fff",
-                fontSize: "0.88rem",
-                fontWeight: 700,
-                minHeight: "2.35rem",
-                width: "100%",
-              }, touch)}
-              type="button"
-            >
-              {active ? "Current" : <><ButtonIcon kind="play" /> Play</>}
-            </button>
             {game.archived ? (
               <div style={{ display: "flex", gap: "0.45rem" }}>
                 <button
@@ -1680,19 +1279,18 @@ const GameCard = ({ active, busy, game, onActivate, onArchive, onClone, onDelete
                 )}
               </div>
             ) : null}
-          </div>
-        </div>
       </div>
-    </div>
+    </article>
   );
 };
 
 // A responsive shelf on the main menu. Desktop fills the available width with a
 // clean grid; phones keep the original swipeable row. Rows that can be
 // legitimately empty pass emptyText.
-const MenuRow = ({ action, children, description, emptyText, icon, title }) => {
+const MenuRow = ({ action, children, description, emptyText, icon, title, layout = "grid" }) => {
   const isMobile = useIsMobile();
   const hasChildren = React.Children.count(children) > 0;
+  const cards = React.Children.toArray(children);
 
   return (
     <section style={{ marginBottom: isMobile ? "1.75rem" : "2rem", width: "100%" }}>
@@ -1704,7 +1302,7 @@ const MenuRow = ({ action, children, description, emptyText, icon, title }) => {
               {title}
             </div>
           </div>
-          <div style={{ background: "rgba(255,255,255,0.08)", flex: 1, height: 1 }} />
+          <div style={{ background: "var(--oh-ui-line, rgba(255,255,255,0.08))", flex: 1, height: 1 }} />
           {action}
         </div>
         {description && (
@@ -1713,8 +1311,12 @@ const MenuRow = ({ action, children, description, emptyText, icon, title }) => {
           </div>
         )}
       </div>
-      {hasChildren ? (
-        <div style={isMobile
+      {hasChildren ? layout === "continue" ? (
+        <div className="oh-menu-continue">
+          {cards[0]}
+        </div>
+      ) : (
+        <div className={layout === "recent" ? "oh-menu-recent-strip" : undefined} style={isMobile
           ? { display: "flex", gap: "0.9rem", overflowX: "auto", paddingBottom: "0.35rem", scrollbarWidth: "thin" }
           : { display: "grid", gap: "1rem", gridTemplateColumns: LIBRARY_GRID_TEMPLATE }}>
           {children}
@@ -1871,7 +1473,7 @@ const BrowsePill = ({ active, children, onClick, style }) => (
   </button>
 );
 
-const LibraryCollection = ({ children, controls, description, emptyText, title }) => {
+const LibraryCollection = ({ children, controls, description, emptyText, title, kind = "scenario" }) => {
   const isMobile = useIsMobile();
   const hasChildren = React.Children.count(children) > 0;
   return (
@@ -1884,9 +1486,8 @@ const LibraryCollection = ({ children, controls, description, emptyText, title }
         {controls}
       </div>
       {hasChildren ? (
-        <div style={isMobile
-          ? { display: "flex", gap: "0.9rem", overflowX: "auto", paddingBottom: "0.35rem", scrollbarWidth: "thin" }
-          : { display: "grid", gap: "1rem", gridTemplateColumns: LIBRARY_GRID_TEMPLATE }}>
+        <div className={kind==="game"?"oh-menu-campaign-list":"oh-menu-scenario-grid"}>
+          {kind==="game" && <div className="oh-menu-campaign-list-header" aria-hidden="true"><span>Country</span><span>Scenario</span><span>Date</span><span>Round</span><span/></div>}
           {children}
         </div>
       ) : (
@@ -1895,33 +1496,6 @@ const LibraryCollection = ({ children, controls, description, emptyText, title }
     </section>
   );
 };
-
-// First slot of "Your Scenarios": the big + that creates a blank scenario.
-const CreateScenarioTile = ({ busy, onCreate }) => (
-  <button
-    disabled={busy}
-    onClick={onCreate}
-    type="button"
-    style={{
-      alignItems: "center",
-      background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.03))",
-      border: "2px dashed var(--oh-ui-line, rgba(255,255,255,0.24))",
-      borderRadius: "24px",
-      color: "rgba(255,255,255,0.78)",
-      cursor: busy ? "wait" : "pointer",
-      display: "flex",
-      flex: `0 0 ${SHELF_CARD_WIDTH}`,
-      flexDirection: "column",
-      gap: "0.55rem",
-      justifyContent: "center",
-      minHeight: "15rem",
-      opacity: busy ? 0.6 : 1,
-    }}
-  >
-    <span aria-hidden="true" style={{ fontSize: "4.6rem", fontWeight: 300, lineHeight: 1 }}>+</span>
-    <span style={{ fontSize: "0.95rem", fontWeight: 700 }}>Create Scenario</span>
-  </button>
-);
 
 const EDITOR_SECTION_GROUPS = Object.freeze([
   Object.freeze({ label: "Presentation", sections: Object.freeze(["overview", "assets", "music", "languages"]) }),
@@ -4544,10 +4118,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
     });
   }, [visibleGames, activeGameId]);
 
-  const continueGames = useMemo(
-    () => lastPlayedGames.slice(0, isMobile ? 5 : 6),
-    [lastPlayedGames, isMobile],
-  );
+  const continueGames = useMemo(() => lastPlayedGames.slice(0,1), [lastPlayedGames]);
 
   const browsedGames = useMemo(() => {
     const query = gameSearch.trim().toLowerCase();
@@ -4657,6 +4228,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
     activeTab === "scenarios"
       ? { icon: "import", label: "Import Scenario", phoneLabel: "Import Scenario", run: () => importScenarioInputRef.current?.click() }
       : { icon: "import", label: "Import Game", phoneLabel: "Import Game", run: () => importGameInputRef.current?.click() },
+    ...(activeTab === "scenarios" ? [{ icon: "create", label: "Create Scenario", run: handleCreateScenario, disabled: isBusy, primary: true }] : []),
   ];
 
   return (
@@ -5284,6 +4856,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
           page by name. */}
       <Presence open={menuOpen}>
         <div inert={debugOpen||undefined}
+          className="oh-main-menu"
           style={{
             background:
               "var(--oh-ui-bg, #0f0f11)",
@@ -5345,7 +4918,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
 
           <div style={{ display: "flex", flex: 1, flexDirection: "column", minHeight: 0, minWidth: 0 }}>
           {!isMobile && (
-            <div style={{ borderBottom: "1px solid rgba(255,255,255,0.08)", flexShrink: 0 }}>
+            <div className="oh-menu-header" style={{ borderBottom: "1px solid var(--oh-ui-line, rgba(255,255,255,0.08))", flexShrink: 0 }}>
               <div
                 style={{
                   alignItems: "center",
@@ -5359,12 +4932,12 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                   width: "100%",
                 }}
               >
-                <h1 style={{ color: "#fff", fontSize: "1.42rem", fontWeight: 800, letterSpacing: "-0.03em", margin: 0, minWidth: 0 }}>
+                <div className="oh-menu-heading"><h1 style={{ color: "#fff", fontSize: "1.42rem", fontWeight: 800, letterSpacing: "-0.03em", margin: 0, minWidth: 0 }}>
                   {MENU_TABS.find((tab) => tab.id === activeTab)?.label ?? ""}
-                </h1>
-                <div style={{ alignItems: "center", display: "flex", flexShrink: 0, gap: "0.55rem", justifyContent: "flex-end" }}>
-                  {tabActions.map(({ icon, label, run }) => (
-                    <button key={label} className="oh-tap-row" onClick={run} style={touchFit({ ...themeButtonStyle, flexShrink: 0 }, touch)} type="button">
+                </h1>{activeTab==="games"?<div className="oh-menu-meta">Your campaigns, in one place</div>:activeTab==="scenarios"?<div className="oh-menu-meta">Build worlds. Start new campaigns.</div>:null}</div>
+                <div className="oh-menu-header-actions" style={{ alignItems: "center", display: "flex", flexShrink: 0, gap: "0.55rem", justifyContent: "flex-end" }}>
+                  {tabActions.map(({ icon, label, run, disabled, primary }) => (
+                    <button key={label} className={"oh-tap-row"+(primary?" oh-menu-primary":"")} disabled={disabled} onClick={run} style={touchFit({ ...themeButtonStyle, flexShrink: 0 }, touch)} type="button">
                       <ButtonIcon kind={icon} /> {label}
                     </button>
                   ))}
@@ -5373,7 +4946,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
             </div>
           )}
 
-          <div style={{ flex: 1, overflowY: "auto" }}>
+          <div className="oh-main-menu-scroll" style={{ flex: 1, overflowY: "auto" }}>
             <div style={{ margin: "0 auto", maxWidth: APP_SHELL_MAX_WIDTH, padding: isMobile ? `1.1rem calc(0.8rem + ${SAFE_RIGHT}) calc(2.5rem + ${SAFE_BOTTOM}) calc(0.8rem + ${SAFE_LEFT})` : `1.5rem calc(1.6rem + ${SAFE_RIGHT}) calc(3rem + ${SAFE_BOTTOM}) 1.6rem`, width: "100%" }}>
             {/* Phones: the tab's actions head the page, by name in a clean balanced grid */}
             {isMobile && (typeof onOpenSettings === "function" || typeof onOpenDebugConsole === "function" || tabActions.length > 0) && (
@@ -5389,8 +4962,8 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                     <span aria-hidden="true">{"\u25c8"}</span> AI debug console
                   </button>
                 )}
-                {tabActions.map(({ icon, label, phoneLabel, run }) => (
-                  <button key={label} className="oh-tap-row" onClick={run} style={touchFit({ ...themeButtonStyle, justifyContent: "center", minHeight: "2.5rem" }, touch)} type="button">
+                {tabActions.map(({ icon, label, phoneLabel, run, disabled, primary }) => (
+                  <button key={label} className={"oh-tap-row"+(primary?" oh-menu-primary":"")} disabled={disabled} onClick={run} style={touchFit({ ...themeButtonStyle, justifyContent: "center", minHeight: "2.5rem" }, touch)} type="button">
                     <ButtonIcon kind={icon} />
                     {phoneLabel || label}
                   </button>
@@ -5417,7 +4990,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
             ) : activeTab === "games" ? (
               <>
               {loaded && visibleGames.length === 0 && archivedGames.length === 0 ? (
-                <div style={{ alignItems: "center", display: "flex", flexDirection: "column", justifyContent: "center", minHeight: "60vh", textAlign: "center" }}>
+                <div className="oh-menu-empty" style={{ alignItems: "flex-start", display: "flex", flexDirection: "column", justifyContent: "center", minHeight: "15rem", textAlign: "left" }}>
                   <img alt="" src="/logo.png" style={{ height: "5rem", marginBottom: "1.2rem", opacity: 0.9, width: "5rem" }} />
                   <div style={{ fontSize: "1.5rem", fontWeight: 800, letterSpacing: "-0.02em" }}>No games yet</div>
                   <div style={{ color: "rgba(255,255,255,0.55)", fontSize: "0.95rem", lineHeight: 1.6, margin: "0.6rem 0 1.6rem", maxWidth: "26rem" }}>
@@ -5435,15 +5008,16 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
               ) : (
                 <>
                   {continueGames.length > 0 && (
-                    <MenuRow description="Pick up exactly where you left off." icon="▶" title="Continue Playing">
-                      {continueGames.map((game) => (
-                        <GameCard key={game.id} active={game.id === activeGameId} busy={isBusy} game={game} onActivate={handleGameActivate} onArchive={handleGameArchive} onClone={handleGameClone} onDelete={handleGameDelete} onEdit={openGameEditor} onExport={handleGameExport} onRecover={setProjectRecoveryGame} />
+                    <MenuRow description="Pick up exactly where you left off." icon="▶" title="Continue Playing" layout="continue">
+                      {continueGames.map((game, index) => (
+                        <GameCard resume={index === 0} key={game.id} active={game.id === activeGameId} busy={isBusy} game={game} onActivate={handleGameActivate} onArchive={handleGameArchive} onClone={handleGameClone} onDelete={handleGameDelete} onEdit={openGameEditor} onExport={handleGameExport} onRecover={setProjectRecoveryGame} />
                       ))}
                     </MenuRow>
                   )}
                   <LibraryCollection
-                    title="All Games"
-                    description="One library for every campaign. Search, sort or show archived saves without duplicating them into another shelf."
+                    kind="game"
+                    title="Campaign library"
+                    description="Select a campaign to inspect or continue it."
                     emptyText={gameSearch ? "No games match your search." : "No games in this view."}
                     controls={(
                       <div style={{ alignItems: "center", display: "flex", flexDirection: isMobile ? "column" : "row", flexWrap: isMobile ? undefined : "wrap", gap: "0.5rem", width: isMobile ? "100%" : "auto" }}>
@@ -5479,9 +5053,10 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
             ) : (
               <>
                 {recentScenarios.length > 0 && (
-                  <MenuRow description="The scenarios behind your latest games and edits." icon="🕐" title="Recently Used">
-                    {recentScenarios.map((scenario) => (
+                  <MenuRow description="The scenarios behind your latest games and edits." icon="🕐" title="Recently Used" layout="recent">
+                    {recentScenarios.slice(0,3).map((scenario) => (
                       <ScenarioCard
+                        compact
                         key={scenario.id}
                         onClone={handleScenarioClone}
                         onEdit={openScenarioEditor}
@@ -5499,7 +5074,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                 )}
                 <LibraryCollection
                   title="Scenario Library"
-                  description="Everything you can start a new game from, in one place."
+                  description="Your authored scenarios and imported worlds."
                   emptyText={scenarioSearch ? "No scenarios match your search." : "No scenarios in this view."}
                   controls={(
                     <div style={{ alignItems: "center", display: "flex", flexDirection: isMobile ? "column" : "row", flexWrap: isMobile ? undefined : "wrap", gap: "0.5rem", width: isMobile ? "100%" : "auto" }}>
@@ -5520,7 +5095,6 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                     </div>
                   )}
                 >
-                  {(scenarioView === "all" || scenarioView === "yours") && !scenarioSearch.trim() ? <CreateScenarioTile busy={isBusy} onCreate={handleCreateScenario} /> : null}
                   {/* Until the library has come, its cards' outlines, after the + that is already there. */}
                   {loaded
                     ? browsedScenarios.map((scenario) => (
