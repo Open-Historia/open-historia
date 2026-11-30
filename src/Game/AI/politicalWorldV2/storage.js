@@ -15,7 +15,8 @@ import {
 } from "./checkpoint.js";
 
 const DB_NAME = "oh-political-world-v2";
-const DB_VERSION = 2;
+const DB_VERSION = 3;
+const REVIEW_INDEX = "actorReviewIndex";
 const STORE = "checkpoints";
 const BACKUP_STORE = "checkpointBackups";
 const BACKUP_LATEST = (scenarioId) => `latest:${scenarioId}`;
@@ -41,9 +42,17 @@ const openDb = () => {
         const db = request.result;
         if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: "scenarioId" });
         if (!db.objectStoreNames.contains(BACKUP_STORE)) db.createObjectStore(BACKUP_STORE, { keyPath: "backupId" });
+        if (!db.objectStoreNames.contains(REVIEW_INDEX)) db.createObjectStore(REVIEW_INDEX, { keyPath: "reviewId" });
       };
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
+      let blocked=false;
+      request.onsuccess = () => {
+        const db=request.result;
+        if(blocked){db.close();return;}
+        db.onversionchange=()=>{db.close();dbPromise=null;};
+        resolve(db);
+      };
+      request.onerror = () => {dbPromise=null;reject(request.error);};
+      request.onblocked = () => {blocked=true;dbPromise=null;reject(new Error("Close other OpenHistoria tabs to update saved-run storage."));};
     });
   }
   return dbPromise;
@@ -57,6 +66,32 @@ const withStore = async (storeName, mode, work) => {
     tx.oncomplete = () => resolve(request && "result" in request ? request.result : undefined);
     tx.onerror = () => reject(tx.error);
     tx.onabort = () => reject(tx.error || new Error("IndexedDB transaction aborted"));
+  });
+};
+
+// Run summaries contain no world, raw response or backup payload. Persist
+// alongside the source copy in the same transaction, so listing is cheap.
+const reviewSummary=(raw,source)=>{
+  if(raw?.kind!==POLITICAL_WORLD_V2_CHECKPOINT_KIND||raw.actorReviewOnly!==true||
+    typeof raw.scenarioId!=="string"||!raw.scenarioId.startsWith("actor-review:"))return null;
+  return {reviewId:raw.scenarioId,updatedAt:raw.updatedAt,modelCalls:Math.max(0,Math.trunc(Number(raw.modelCalls)||0)),
+    totalModelCallCeiling:Math.max(0,Math.trunc(Number(raw.totalModelCallCeiling??raw.maxModelCalls)||0)),pauseReason:raw.pauseReason,source};
+};
+const withStores=async(names,work)=>{
+  const db=await openDb();
+  return new Promise((resolve,reject)=>{
+    const tx=db.transaction(names,"readwrite");
+    tx.oncomplete=()=>resolve();
+    tx.onerror=()=>reject(tx.error||Error("Saved-run transaction failed"));
+    tx.onabort=()=>reject(tx.error||Error("Saved-run transaction aborted"));
+    try{work(tx);}catch(e){try{tx.abort();}catch{/* transaction already finished */}reject(e);}
+  });
+};
+const putWithReviewSummary=async(storeName,value,summary)=>{
+  if(!summary)return withStore(storeName,"readwrite",store=>store.put(value));
+  await withStores([storeName,REVIEW_INDEX],tx=>{
+    tx.objectStore(storeName).put(value);
+    tx.objectStore(REVIEW_INDEX).put(summary);
   });
 };
 
@@ -99,7 +134,7 @@ const parseBackupRecord = (record, expectedScenarioId = "") => {
   }
 };
 
-const saveJsonBackup = async (checkpoint, backupId) => {
+const saveJsonBackup = async (checkpoint, backupId, indexLatest=false) => {
   const record = {
     backupId,
     scenarioId: clean(checkpoint?.scenarioId),
@@ -107,26 +142,36 @@ const saveJsonBackup = async (checkpoint, backupId) => {
     updatedAt: clean(checkpoint?.updatedAt),
     json: JSON.stringify(checkpoint),
   };
-  await withStore(BACKUP_STORE, "readwrite", (store) => store.put(record));
+  await putWithReviewSummary(BACKUP_STORE,record,indexLatest?reviewSummary(checkpoint,"latest"):null);
 };
 
 const findRawCandidateByDate = async (scenarioDate) => {
   const date = clean(scenarioDate);
   if (!date) return null;
   try {
-    const stored = await withStore(STORE, "readonly", (store) => store.getAll());
-    const candidates = (Array.isArray(stored) ? stored : [])
-      .map((candidate) => coerceCheckpoint(candidate))
-      .filter((candidate) => candidate && candidate.actorReviewOnly !== true && clean(candidate.scenarioDate) === date);
+    const keys=await withStore(STORE,"readonly",store=>store.getAllKeys());
+    const candidates=[];
+    for(const key of keys||[]){
+      if(typeof key!=="string"||key.startsWith("actor-review:"))continue;
+      const raw=await withStore(STORE,"readonly",store=>store.get(key));
+      if(raw?.actorReviewOnly===true||clean(raw?.scenarioDate)!==date)continue;
+      const candidate=coerceCheckpoint(raw);
+      if(candidate)candidates.push(candidate);
+    }
     if (candidates.length === 1) return candidates[0];
   } catch {
     // Try serialized backups below.
   }
   try {
-    const records = await withStore(BACKUP_STORE, "readonly", (store) => store.getAll());
-    const candidates = (Array.isArray(records) ? records : [])
-      .map((record) => parseBackupRecord(record))
-      .filter((candidate) => candidate && candidate.actorReviewOnly !== true && clean(candidate.scenarioDate) === date);
+    const keys=await withStore(BACKUP_STORE,"readonly",store=>store.getAllKeys());
+    const candidates=[];
+    for(const key of keys||[]){
+      if(typeof key!=="string"||key.startsWith("latest:actor-review:")||key.startsWith("previous:actor-review:"))continue;
+      const record=await withStore(BACKUP_STORE,"readonly",store=>store.get(key));
+      if(record?.scenarioDate&&clean(record.scenarioDate)!==date)continue;
+      const candidate=parseBackupRecord(record);
+      if(candidate&&candidate.actorReviewOnly!==true&&clean(candidate.scenarioDate)===date)candidates.push(candidate);
+    }
     const unique = new Map(candidates.map((candidate) => [clean(candidate.scenarioId), candidate]));
     if (unique.size === 1) return [...unique.values()][0];
   } catch {
@@ -152,7 +197,7 @@ export const savePoliticalWorldV2Checkpoint = async (checkpoint) => {
 
   let primarySaved = false;
   try {
-    await withStore(STORE, "readwrite", (store) => store.put(normalized));
+    await putWithReviewSummary(STORE,normalized,reviewSummary(normalized,"primary"));
     primarySaved = true;
   } catch {
     // Continue to the serialized recovery mirror below.
@@ -160,7 +205,7 @@ export const savePoliticalWorldV2Checkpoint = async (checkpoint) => {
 
   let backupSaved = false;
   try {
-    await saveJsonBackup(normalized, BACKUP_LATEST(id));
+    await saveJsonBackup(normalized, BACKUP_LATEST(id),!primarySaved);
     backupSaved = true;
   } catch {
     // Current-session memory still retains the checkpoint, but the caller gets
@@ -251,27 +296,66 @@ export const clearPoliticalWorldV2Checkpoint = async (scenarioId) => {
   try { await withStore(STORE, "readwrite", (store) => store.delete(id)); } catch {/* best-effort storage operation */}
   try { await withStore(BACKUP_STORE, "readwrite", (store) => store.delete(BACKUP_LATEST(id))); } catch {/* best-effort storage operation */}
   try { await withStore(BACKUP_STORE, "readwrite", (store) => store.delete(BACKUP_PREVIOUS(id))); } catch {/* best-effort storage operation */}
+  try { await withStore(REVIEW_INDEX, "readwrite", (store) => store.delete(id)); } catch {/* best-effort storage operation */}
 };
 
 export const clearPoliticalWorldV2CheckpointMemoryForTests = () => memory.clear();
 
-// Read-only run index. Primary checkpoints outrank recovery copies; the
-// listing never adopts a checkpoint by date or modifies its saved state.
+// Read only keys and lightweight summaries on the normal list path.
+// Legacy databases migrate lazily, one matching record at a time; no
+// full-store clone, normalization, or redundant backup parsing.
+const reviewPrefix=id=>"actor-review:"+encodeURIComponent(id)+":";
 export const listPoliticalActorReviewCheckpoints = async (scenarioId) => {
-  const prefix="actor-review:"+encodeURIComponent(scenarioId)+":";
-  const found=new Map();
-  const add=raw=>{
-    if(!raw?.scenarioId?.startsWith(prefix)||raw.actorReviewOnly!==true||found.has(raw.scenarioId))return;
-    try{
-      const c=coerceCheckpoint(raw);
-      if(c)found.set(c.scenarioId,{reviewId:c.scenarioId,updatedAt:c.updatedAt,modelCalls:c.modelCalls,totalModelCallCeiling:c.totalModelCallCeiling,pauseReason:c.pauseReason});
-    }catch{/* malformed unrelated storage does not prevent listing */}
-  };
-  try{for(const c of await withStore(STORE,"readonly",store=>store.getAll())||[])add(c);}catch{/* other recovery stores remain available */}
-  try{
-    const rows=await withStore(BACKUP_STORE,"readonly",store=>store.getAll())||[];
-    for(const kind of ["latest:","previous:"])for(const row of rows)if(row.backupId?.startsWith(kind+prefix))add(parseBackupRecord(row));
-  }catch{/* other recovery stores remain available */}
-  for(const c of memory.values())add(c);
-  return [...found.values()].sort((a,b)=>String(b.updatedAt||"").localeCompare(String(a.updatedAt||"")));
+  const prefix=reviewPrefix(scenarioId),found=new Map();
+  const add=row=>{if(row?.reviewId?.startsWith(prefix)&&!found.has(row.reviewId))found.set(row.reviewId,row);};
+  if(typeof indexedDB!=="undefined"){
+    const [primary,backups,index]=await Promise.all([
+      withStore(STORE,"readonly",s=>s.getAllKeys()),
+      withStore(BACKUP_STORE,"readonly",s=>s.getAllKeys()),
+      withStore(REVIEW_INDEX,"readonly",s=>s.getAll())
+    ]);
+    const ids=new Map();
+    for(const [keys,source,start] of [[primary,"primary",""],[backups,"latest","latest:"],[backups,"previous","previous:"]]){
+      for(const key of keys||[])if(typeof key==="string"&&key.startsWith(start+prefix)){
+        const id=key.slice(start.length);if(!ids.has(id))ids.set(id,[]);ids.get(id).push({key,source});
+      }
+    }
+    const summaries=new Map((index||[]).map(row=>[row.reviewId,row]));
+    for(const [id,copies] of ids){
+      const cached=summaries.get(id);
+      if(cached?.source===copies[0].source){add(cached);continue;}
+      for(const {key,source} of copies){
+        const stored=await withStore(source==="primary"?STORE:BACKUP_STORE,"readonly",s=>s.get(key));
+        let raw=stored;
+        if(source!=="primary"){
+          try{raw=typeof stored?.json==="string"?JSON.parse(stored.json):stored?.checkpoint;}catch{continue;}
+        }
+        const summary=reviewSummary(raw,source);
+        if(!summary||summary.reviewId!==id)continue;
+        add(summary);
+        await withStore(REVIEW_INDEX,"readwrite",s=>s.put(summary));
+        break;
+      }
+    }
+  }
+  for(const c of memory.values())add(reviewSummary(c,"memory"));
+  return [...found.values()].sort((a,b)=>String(b.updatedAt||"").localeCompare(String(a.updatedAt||""))).map(({source:_,...row})=>row);
+};
+
+// Explicit user deletion is scoped and durable, unlike best-effort cleanup.
+export const deletePoliticalActorReviewCheckpoints=async(scenarioId,reviewIds)=>{
+  const prefix=reviewPrefix(scenarioId);
+  if(!scenarioId||!Array.isArray(reviewIds)||!reviewIds.length||reviewIds.some(id=>typeof id!=="string"||!id.startsWith(prefix)))throw Error("Invalid saved-run deletion scope.");
+  const ids=[...new Set(reviewIds)],known=new Set((await listPoliticalActorReviewCheckpoints(scenarioId)).map(row=>row.reviewId));
+  if(ids.some(id=>!known.has(id)))throw Error("Saved review run no longer exists. Refresh the list.");
+  if(typeof indexedDB!=="undefined")await withStores([STORE,BACKUP_STORE,REVIEW_INDEX],tx=>{
+    for(const id of ids){
+      tx.objectStore(STORE).delete(id);
+      tx.objectStore(BACKUP_STORE).delete(BACKUP_LATEST(id));
+      tx.objectStore(BACKUP_STORE).delete(BACKUP_PREVIOUS(id));
+      tx.objectStore(REVIEW_INDEX).delete(id);
+    }
+  });
+  for(const id of ids)memory.delete(id);
+  return ids.length;
 };

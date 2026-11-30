@@ -12,7 +12,8 @@ import { POLITICAL_PRESSURE_AXES, canonicalPoliticalIssueKey } from "../../../ru
 import { nameKey } from "../../../../server/nameKey.js";
 import { nameId } from "../../../../server/nameId.js";
 import { prepareFactActorTask, FACT_ACTOR_CONTRACT } from "./factActorTask.js";
-import { createDraft, inspect, factFingerprint, validation } from "./factCompiler.js";
+import { createDraft, inspect, factFingerprint, validation, historicalClassificationError, inspectInvalidReview } from "./factCompiler.js";
+import { MINIMAL_AUTHORING_PROTOTYPE, proposedClassification, minimalAuthoringSchema, decodeMinimalProposalWire } from "./minimalAuthoringProposal.js";
 
 const clone=structuredClone, list=v=>Array.isArray(v)?v:[], own=(o,k)=>Object.hasOwn(o||{},k);
 const record=v=>v!==null&&typeof v==="object"&&!Array.isArray(v);
@@ -45,6 +46,38 @@ const readRaw=(input,draft)=>mergeMissingPoliticalActor(input.baseline,draft.pat
 const identityNames=e=>[e.name,e.shortName,e.nameNative,e.shortNameNative,...list(e.aliases)].map(nameKey).filter(Boolean);
 const stableEntityId=(collection,name)=>(collection==="parties"?"party-":"bloc-")+nameId(name);
 
+// Review-only projection: the compiler's accepted patch stays untouched.
+// Individually bounded proposed values may be edited even when their whole
+// ledger or classification is invalid. No fallback classification or totals.
+function projectMinimalReviewEvidence(input,draft){
+ if(draft.authoringPrototype!==MINIMAL_AUTHORING_PROTOTYPE)return false;
+ check(!input.baseline&&input.mode!=="enrich","Minimal authoring evidence requires a fresh detached actor");
+ const evidence=draft.records[0]?.prototypeEvidence,rep=evidence?.representation;
+ const wire=decodeMinimalProposalWire(evidence?.wire,minimalAuthoringSchema(input,rep),{allowMisplacedMetadata:true}).wire;
+ check(record(wire)&&record(wire.government)&&Object.values(POLITICAL_REPRESENTATIONS).includes(rep),"Invalid retained minimal authoring evidence");
+ const g=wire.government,sys=draft.patch.politicalSystem||={};
+ const {system:proposedType,regime:proposedRegime}=proposedClassification(wire);
+ if(!own(sys,"type")&&POLITICAL_SYSTEM_TYPES.includes(proposedType))sys.type=proposedType;
+ if(!own(sys,"representation"))sys.representation=rep;
+ if(!own(sys,"regimeCharacter")&&POLITICAL_REGIME_CHARACTERS.includes(proposedRegime))sys.regimeCharacter=proposedRegime;
+ if(!own(sys,"notes")&&typeof g.overview==="string"&&g.overview.trim()&&g.overview.length<=5000)sys.notes=g.overview;
+ for(const [collection,rows] of [["parties",wire.parties],["powerBlocs",wire.groups]]){
+   if(!Array.isArray(rows)||rows.length>128)continue;
+   for(const entity of list(draft.patch[collection])){
+     // Exact retained name AND native ID; never assign by array index,
+     // guessed alias, or an identity rejected by the compiler.
+     const matches=rows.filter(row=>record(row)&&row.name===entity.name&&row.combined!==true);
+     if(matches.length!==1||stableEntityId(collection,entity.name)!==entity.id)continue;
+     const row=matches[0];
+     if(collection==="parties"&&rep===POLITICAL_REPRESENTATIONS.ELECTORAL&&!own(entity,"seats")&&Number.isSafeInteger(row.seats)&&row.seats>=0&&row.seats<=10000000)entity.seats=row.seats;
+     const metric=collection==="powerBlocs"||rep===POLITICAL_REPRESENTATIONS.PARTY_STATE?"influence":rep===POLITICAL_REPRESENTATIONS.ELECTORAL?"support":null;
+     if(metric&&!own(entity,metric)&&typeof row[metric]==="number"&&Number.isFinite(row[metric])&&row[metric]>=0&&row[metric]<=100)
+       entity[metric]={percent:Math.round(row[metric]*10)/10,basis:"generated-estimate"};
+   }
+ }
+ return true;
+}
+
 export function openAuthorReviewSource(review,polityKey){
  const {prepared,checkpoint}=review||{};
  check(prepared?.generationContract===FACT_ACTOR_CONTRACT&&checkpoint?.actorReviewOnly===true&&prepared.keys.includes(polityKey)&&checkpoint.scenarioId===prepared.reviewId&&checkpoint.inputFingerprint===prepared.sourceFingerprint,"Detached V3 review source required");
@@ -56,13 +89,14 @@ export function openAuthorReviewSource(review,polityKey){
    check(proposal.polityKey===polityKey&&proposal.scenarioDate===input.date&&proposal.depth===input.depth,"Saved proposal no longer matches review source");
    draft.patch=clone(proposal.actorPatch);draft.referenceDates=clone(proposal.referenceDates||[]);
  }
+ const projected=projectMinimalReviewEvidence(input,draft);
  const raw=readRaw(input,draft);
  const sourceFingerprint=factFingerprint({reviewId:prepared.reviewId,polityKey,input:input.sourceHash,patch:draft.patch,pendingRefs:draft.pendingRefs,referenceDates:draft.referenceDates});
- return {input,draft,raw,sourceFingerprint,polityKey,reviewId:prepared.reviewId,sourceKind:retained?"retained":"generated-proposal"};
+ return {input,draft,raw,sourceFingerprint,polityKey,reviewId:prepared.reviewId,sourceKind:retained?"retained":"generated-proposal",projected};
 }
 
 export function authorFieldProtected(source,collection,id,field){
- return (collection==="government"&&own(source.input.scope,field))||own(rowAt(source.input.baseline,collection,id),field);
+ return (collection==="government"&&own(source.input.scope,field))||(collection==="politicalSystem"&&own(source.draft.records[0]?.prototypeEvidence?.sourceClassification,field))||own(rowAt(source.input.baseline,collection,id),field);
 }
 function specFor(source,collection,id,field,raw){
  const spec=authorReviewFields[collection]?.[field];
@@ -187,11 +221,18 @@ export function evaluateAuthorReview(source,changes=[],{preview=false}={}){
    const known=new Set(list(raw.parties).map(e=>e.id));
    for(const field of ["rulingPartyIds","coalitionPartyIds"])check(list(raw.government?.[field]).every(id=>known.has(id)),"Unknown governing party: update the governing references before saving");
  }catch(error){errors.push(error.message);}
+ if(source.projected){
+   const classificationError=historicalClassificationError(source.input,draft,{},{});
+   if(classificationError)errors.push(classificationError);
+ }
+ const classificationFields=source.projected?[["type","politicalSystemType",POLITICAL_SYSTEM_TYPES],["representation","politicalRepresentation",Object.values(POLITICAL_REPRESENTATIONS)],["regimeCharacter","regimeCharacter",POLITICAL_REGIME_CHARACTERS]].filter(([field,,values])=>!values.includes(raw.politicalSystem?.[field])).map(([,editorField])=>editorField):[];
  const checked=validation(source.input,draft.patch,draft.referenceDates);
  errors.push(...checked.errors);
  if(errors.length){
    if(!preview)throw Error(errors.join("; "));
-   return {valid:false,raw,errors,nativeComplete:false};
+   const state=inspectInvalidReview(source.input,draft);
+   const needs=[...new Set([...state.needs,...(classificationFields.length?["political_system"]:[]),...(state.chamber.status==="overallocated"?["quantitative_landscape"]:[])])];
+   return {valid:false,raw,errors,nativeComplete:false,canonicalApplyReady:false,needs,classificationFields,missingMetrics:state.missingMetrics,missingSeats:state.missingSeats,chamber:state.chamber,representation:state.representation,pendingReferences:state.pendingReferences,publicContext:politicalPublicContextTargets(raw,source.input.depth),governingContext:politicalGoverningContextTargets(raw),responseProfiles:politicalResponseProfileTargets(raw,{requireIssueCoverage:true})};
  }
  const state=inspect(source.input,draft);
  const alignment=politicalGoverningAlignmentCandidate(source.polityKey,state.actor,source.input.depth);

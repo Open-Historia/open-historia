@@ -163,3 +163,29 @@ test("G9 fresh actor completes all stages across a durable pause and entity-spec
  assert.deepEqual(source,before);
  assert.throws(()=>applyPoliticalActorReview({review:next,freshDetails:source,polityKey:"A"}),/single-profile enrichment/);
 });
+
+test("user deletion is limited to selected detached runs, including their recovery copies",async()=>{
+ const {deletePoliticalActorReviewRuns,listPoliticalActorReviewRuns}=await import("./actorReview.js");
+ const {savePoliticalWorldV2Checkpoint}=await import("./storage.js");
+ const {createPoliticalWorldV2Checkpoint}=await import("./checkpoint.js");
+ const source=details();source.scenario.id="deletion-scope";
+ const one=preparePoliticalActorReview({details:source,targets:["A"],fresh:true,benchmarkRun:1});
+ const two=preparePoliticalActorReview({details:source,targets:["A"],fresh:true,benchmarkRun:2});
+ const separate=details();separate.scenario.id="other-deletion-scope";
+ const other=preparePoliticalActorReview({details:separate,targets:["A"],fresh:true});
+ const checkpoint=prepared=>({...createPoliticalWorldV2Checkpoint({scenarioId:prepared.reviewId,scenarioDate:prepared.inputs.scenarioDate,inputFingerprint:prepared.sourceFingerprint,stagedWorld:prepared.inputs.world}),actorReviewOnly:true,actorGenerationContract:prepared.generationContract});
+ for(const prepared of [one,two,other])await savePoliticalWorldV2Checkpoint(checkpoint(prepared));
+ await savePoliticalWorldV2Checkpoint(checkpoint(one)); // previous backup
+ await savePoliticalWorldV2Checkpoint(createPoliticalWorldV2Checkpoint({scenarioId:source.scenario.id,scenarioDate:one.inputs.scenarioDate,inputFingerprint:"ordinary",stagedWorld:source.data.world}));
+ const before=structuredClone(source);
+ assert.deepEqual((await listPoliticalActorReviewRuns(source.scenario.id)).map(r=>r.benchmarkRun).sort(),[1,2]);
+ await assert.rejects(deletePoliticalActorReviewRuns({scenarioId:source.scenario.id,reviewIds:[one.reviewId,other.reviewId]}),/does not belong/);
+ assert.equal(await deletePoliticalActorReviewRuns({scenarioId:source.scenario.id,reviewIds:[one.reviewId]}),1);
+ assert.equal(await loadPoliticalWorldV2Checkpoint(one.reviewId),null);
+ assert.deepEqual((await listPoliticalActorReviewRuns(source.scenario.id)).map(r=>r.benchmarkRun),[2]);
+ assert.equal(await deletePoliticalActorReviewRuns({scenarioId:source.scenario.id,reviewIds:[two.reviewId]}),1);
+ assert.deepEqual(await listPoliticalActorReviewRuns(source.scenario.id),[]);
+ assert.ok(await loadPoliticalWorldV2Checkpoint(other.reviewId));
+ assert.ok(await loadPoliticalWorldV2Checkpoint(source.scenario.id));
+ assert.deepEqual(source,before);
+});

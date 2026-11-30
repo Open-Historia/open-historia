@@ -548,7 +548,10 @@ test("N025 strict and historically informed staged comparison arms have identica
  assert.deepEqual(full.user.evidence,staged.user.evidence);
  assert.deepEqual(Object.keys(full.schema.properties).sort(),["behavior","entities","government","national"]);
  assert.equal(full.schema.properties.entities.properties.parties.items.properties.issues.type,"array");
- assert.equal(full.schema.properties.entities.properties.blocs.items.properties.resilience.type,"number");
+ assert.equal(full.schema.properties.entities.properties.blocs.items.properties.resilience,undefined);
+ assert.deepEqual(full.schema.required,["government","entities","national","behavior"]);
+ assert.ok(full.schema.properties.entities.properties.parties.items.required.includes("foreignPolicy"));
+ assert.ok(full.schema.properties.entities.properties.blocs.items.required.includes("issues"));
  assert.deepEqual(source,before);
  const {listPoliticalActorReviewRuns,openPoliticalActorReview}=await import("../politicalWorldV2/actorReview.js");
  const runs=await listPoliticalActorReviewRuns(source.scenario.id);
@@ -729,9 +732,11 @@ test("N025.1 closed repair uses exact ID records and keeps numeric work separate
  assert.ok(draft.patch.parties.every(p=>!p.publicForeignPolicy));
  const final=await runPoliticalActorReview({prepared,maxModelCalls:3,callModel:async(_s,h,o)=>{
    const q=JSON.parse(h[0].parts[0].text),p=o.tool.schema.properties.entities.properties.parties;
-   assert.deepEqual(Object.keys(p.items.properties).sort(),["foreignPolicy","id"]);
+   assert.equal(p.type,"object");
+   assert.deepEqual(Object.keys(p.properties),q.requested.entities.targets.map(t=>t.id));
+   assert.ok(Object.values(p.properties).every(s=>Object.keys(s.properties).join(",")==="foreignPolicy"));
    assert.ok(q.requested.entities.targets.every(t=>t.fields.join(",")==="foreignPolicy"));
-   return response({entities:{parties:q.requested.entities.targets.map(t=>({id:t.id,foreignPolicy:[t.name+" protects treaty commitments"]}))}});
+   return response({entities:{parties:Object.fromEntries(q.requested.entities.targets.map(t=>[t.id,{foreignPolicy:[t.name+" protects treaty commitments"]}]))}});
  }});
  assert.deepEqual(final.report.ready,["A"],JSON.stringify(final.report));
  assert.equal(final.report.modelCalls,3);
@@ -1588,7 +1593,7 @@ test("PW-E5 party-state competitive influence is pooled but independent bloc inf
    const p=JSON.parse(h[0].parts[0].text).requested.entities;
    assert.deepEqual(p.partyMetricRepair,{metric:"influence",recorded:0,maximum:100,remaining:100});
    assert.match(s,/party-state party influence/);
-   assert.match(s,/independent bloc influence is not pooled/);
+   assert.match(s,/independent bloc influence is not (?:a pooled allocation|pooled)/i);
    assert.equal(o.tool.schema.properties.entities.properties.parties.items.properties.seats,undefined);
    return response({entities:{parties:p.targets.filter(t=>t.collection==="parties").map(t=>({id:t.id,influence:t.name==="Civic Party"?80:20}))}});
  }});
@@ -2176,7 +2181,7 @@ test("PW-E10 explicitly corrects an overlapping generated aggregate, preserves c
  assert.ok(reopen.rejected.some(e=>e.error==="Previously corrected overlapping party cannot be reintroduced"));
 });
 
-test("PW-E11 open chamber with unresolved references routes foundation first despite complete existing profiles",async()=>{
+test("PW-E14 open chamber with unresolved references keeps discovery named and requests the missing complete profile",async()=>{
  const source=details();source.scenario.id="pw-e11-open";
  const prepared=preparePoliticalActorReview({details:source,targets:["A"],fresh:true,evidencePolicy:"historical-comprehensive"});
  const base={actorReviewOnly:true,actorEvidencePolicy:"historical-comprehensive",stagedWorld:prepared.inputs.world};
@@ -2186,11 +2191,13 @@ test("PW-E11 open chamber with unresolved references routes foundation first des
  const {prepareFactActorTask}=await import("./factActorTask.js");
  const {buildRequest,inspect}=await import("./factCompiler.js");
  const t=prepareFactActorTask(resume(first.factDraft.draft)),req=buildRequest(t.input,t.draft,"combined"),p=req.plan.entities,q=JSON.parse(req.user).requested.entities;
- assert.equal(p.foundationRepair,true);assert.equal(q.foundationRepair,true);
+ assert.equal(p.foundationRepair,undefined);assert.equal(q.foundationRepair,undefined);
+ assert.deepEqual(p.referenceRepair,{missingNames:["Missing Coalition Partner"],beforeLedgerClosure:true});
+ assert.deepEqual(q.referenceRepair,p.referenceRepair);
  assert.equal(p.chamberRepair.chamber.unaccounted,20);
  assert.deepEqual(q.targets,[]);assert.deepEqual(q.optionalRevisions.seats,p.targets.map(t=>t.id));
- assert.ok(!req.tool.schema.properties.entities.properties.parties.items.properties.issues);
- assert.equal(q.newEntityFields,undefined);
+ assert.ok(req.tool.schema.properties.entities.properties.parties.items.properties.issues);
+ assert.ok(q.newEntityFields.publicContext.includes("foreignPolicy"));
  const second=await executeFactActorTask({...resume(first.factDraft.draft),callModel:async()=>response({entities:{parties:[{name:"Missing Coalition Partner",role:"coalition",seats:20,support:10}]}})});
  assert.equal(second.factDraft.complete,false);
  const next=prepareFactActorTask(resume(second.factDraft.draft)),state=inspect(next.input,next.draft);
@@ -2500,4 +2507,391 @@ test("A3 keyed authoring retains partial required progress after an unsuccessful
  const stalled=await executeFactActorTask({...resume(partial.factDraft.draft),callModel:async()=>response({})});
  assert.equal(stalled.factDraft.draft.authorReviewPending,true);
  assert.equal(get(stalled.factDraft.draft).req,null);
+});
+
+test("PW-E12 complete encoded sibling objects preserve exact facts and reject ambiguity",async()=>{
+ const source=details();source.scenario.id="pw-e12-object-sequence";
+ const prepared=preparePoliticalActorReview({details:source,targets:["A"],fresh:true,evidencePolicy:"historical-comprehensive"});
+ const base={actorReviewOnly:true,actorEvidencePolicy:"historical-comprehensive",stagedWorld:prepared.inputs.world};
+ const run=wire=>executeFactActorTask({inputs:prepared.inputs,checkpoint:base,polityKey:"A",allowEntityExpansion:true,callModel:async()=>response(wire)});
+ const full=fullExperimentReply(),{vacancies,independentSeats,...entities}=full.entities;
+ const encoded=JSON.stringify({...entities,accounting:{vacancies,independentSeats}})+"\n"+["government","national","behavior"].map(k=>JSON.stringify({[k]:full[k]})).join("\n");
+ const normal=await run(full),recovered=await run({entities:encoded});
+ assert.equal(recovered.factDraft.complete,true);
+ assert.deepEqual(recovered.factDraft.draft.patch,normal.factDraft.draft.patch);
+ assert.match(recovered.factDraft.draft.records[0].transportNormalization,/serialized-complete-object-sequence/);
+ for(const bad of [
+   {entities:encoded+"\n{}"},{entities:encoded+"\ntrailing text"},
+   {entities:encoded.replace("\n{","{")},{entities:encoded,government:full.government},
+   {entities:encoded.replace('"accounting":','"vacancies":1,"accounting":')},
+   {entities:encoded.replace('"parties":','"parties":[],"parties":')},
+   {entities:encoded.replace('{"national":','{"unknown":')},
+   {entities:encoded.slice(0,-1)}
+ ]){
+   const r=await run(bad);
+   assert.equal(r.factDraft.complete,false);
+   assert.equal(r.factDraft.draft.patch.parties,undefined);
+ }
+});
+test("PW-E12 known fallback roster progresses to full context despite a stalled ledger",async()=>{
+ const source=details();source.scenario.id="pw-e12-fallback-progress";
+ const prepared=preparePoliticalActorReview({details:source,targets:["A"],fresh:true,evidencePolicy:"historical-comprehensive"});
+ const full=fullExperimentReply(),minimal=structuredClone(foundation);
+ minimal.entities.parties[1].seats=35;delete minimal.entities.vacancies;
+ let calls=0;
+ const provider=async(_s,h,o)=>{
+   const q=JSON.parse(h[0].parts[0].text),p=q.requested;calls++;
+   if(calls===1)return response({entities:"malformed JSON"});
+   if(calls===2){assert.equal(q.depth,"minimal");return response(minimal);}
+   assert.equal(q.depth,"full");
+   if(calls===3){assert.equal(p.entities.allowNew,true);return response({entities:{reconcileReason:"No defensible accounting change supplied."}});}
+   if(calls===4){
+     assert.equal(p.entities.allowNew,false);
+     assert.deepEqual(p.entities.accounting,[]);
+     assert.ok(p.entities.targets.every(t=>t.fields.every(f=>!["seats","support","influence"].includes(f))));
+     const reply={};
+     for(const g of ["government","national","behavior"])if(p[g])reply[g]=Object.fromEntries(p[g].fields.filter(f=>Object.hasOwn(full[g],f)).map(f=>[f,full[g][f]]));
+     const rows=p.entities.targets.map(t=>({id:t.id,...Object.fromEntries(t.fields.filter(f=>Object.hasOwn(full.entities.parties.find(r=>r.name===t.name),f)).map(f=>[f,full.entities.parties.find(r=>r.name===t.name)[f]]))}));
+     reply.entities={parties:rows};
+     return response(reply);
+   }
+   assert.equal(calls,5);
+   assert.equal(p.entities.accountingOnly,true);
+   assert.equal(p.entities.allowNew,false);
+   assert.deepEqual(p.entities.targets,[]);
+   assert.equal(o.tool.schema.properties.entities.properties.parties,undefined);
+   assert.equal(p.entities.chamberRepair.chamber.unaccounted,5);
+   return response({entities:{vacancies:5,reconcileReason:"Synthetic fixture vacancy estimate."}});
+ };
+ const initial=await runPoliticalActorReview({prepared,maxModelCalls:3,callModel:provider});
+ const d=initial.report.factDraftsByPolity.A;
+ assert.equal(d.phase,"enrichment");
+ assert.equal(d.structuralRecovery.accountingOnlyAttempted,false);
+ assert.equal(d.patch.government.legislatureVacancies,undefined);
+ assert.deepEqual(d.patch.parties.map(p=>p.seats),[60,35]);
+ assert.equal(initial.report.ready.length,0);
+ const context=await runPoliticalActorReview({prepared,maxModelCalls:4,callModel:provider});
+ const c=context.report.factDraftsByPolity.A;
+ assert.deepEqual(c.patch.parties.map(p=>p.seats),[60,35]);
+ assert.ok(c.patch.parties.every(p=>p.publicForeignPolicy?.length&&p.publicPriorities?.length));
+ assert.deepEqual(c.structuralRecovery,d.structuralRecovery);
+ assert.equal(context.report.ready.length,0);
+ const done=await runPoliticalActorReview({prepared,maxModelCalls:5,callModel:provider});
+ assert.deepEqual(done.report.ready,["A"],JSON.stringify(done.report.factDraftsByPolity.A?.rejected.slice(-8)));
+ assert.equal(done.report.modelCalls,5);
+});
+test("PW-E12 open repair binds exact existing IDs, keeps context progress independent of ledger stall",async()=>{
+ const {prepareFactActorTask}=await import("./factActorTask.js");
+ const {buildRequest,inspect}=await import("./factCompiler.js");
+ const source=details();source.scenario.id="pw-e12-open-ids";
+ const prepared=preparePoliticalActorReview({details:source,targets:["A"],fresh:true,evidencePolicy:"historical-comprehensive"});
+ const base={actorReviewOnly:true,actorEvidencePolicy:"historical-comprehensive",stagedWorld:prepared.inputs.world};
+ const resume=d=>({inputs:prepared.inputs,checkpoint:{...base,...(d?{factDraftsByPolity:{A:d}}:{})},polityKey:"A",allowEntityExpansion:true});
+ const full=fullExperimentReply();full.entities.parties[1].seats=39;delete full.entities.parties[1].priorities;
+ const first=await executeFactActorTask({...resume(null),callModel:async()=>response(full)});
+ const d=first.factDraft.draft,task=prepareFactActorTask(resume(d)),req=buildRequest(task.input,task.draft,"combined");
+ assert.equal(req.plan.entities.allowNew,true);
+ const id="party-rural-party",row={id,priorities:["Defend rural transport"]};
+ for(const parties of [[{...row,id:"party-unknown"}],[{...row,name:"Civic Party"}],[row,row]]){
+   const rejected=await executeFactActorTask({...resume(d),callModel:async()=>response({entities:{parties}})});
+   assert.deepEqual(rejected.factDraft.draft.patch,d.patch);
+ }
+ const repaired=await executeFactActorTask({...resume(d),callModel:async()=>response({entities:{parties:[row]}})});
+ const rd=repaired.factDraft.draft;
+ assert.equal(rd.patch.parties.length,2);
+ assert.deepEqual(rd.patch.parties[1].publicPriorities,row.priorities);
+ assert.equal(rd.structuralRecovery.accountingOnlyAttempted,false);
+ assert.equal(inspect(task.input,rd).chamber.unaccounted,1);
+ const next=prepareFactActorTask(resume(rd)),plan=buildRequest(next.input,next.draft,"combined");
+ assert.equal(plan.plan.entities.accountingOnly,true);
+ assert.equal(plan.plan.entities.allowNew,false);
+ assert.equal(plan.tool.schema.properties.entities.properties.parties,undefined);
+ const invalid=await executeFactActorTask({...resume(rd),callModel:async()=>response({entities:{parties:[{name:"New invented filler",seats:1,support:1}],vacancies:2,reconcileReason:"Invalid synthetic over-allocation"}})});
+ assert.deepEqual(invalid.factDraft.draft.patch,rd.patch);
+ assert.equal(invalid.factDraft.draft.structuralRecovery.accountingOnlyAttempted,true);
+ assert.equal(invalid.factDraft.complete,false);
+ const alternate=prepareFactActorTask(resume(invalid.factDraft.draft));
+ assert.notEqual(buildRequest(alternate.input,alternate.draft,"combined").plan.entities.accountingOnly,true);
+ const done=await executeFactActorTask({...resume(rd),callModel:async()=>response({entities:{vacancies:1,reconcileReason:"Synthetic fixture vacancy estimate."}})});
+ assert.equal(done.factDraft.complete,true);
+ assert.equal(done.factDraft.draft.structuralRecovery,undefined);
+ assert.deepEqual(done.factDraft.draft.patch.parties,rd.patch.parties);
+});
+test("PW-E12 named-reference wrapper retains complete new actors but cannot escape requested identity scope",async()=>{
+ const {prepareFactActorTask}=await import("./factActorTask.js");
+ const {buildRequest,inspect}=await import("./factCompiler.js");
+ const source=details();source.scenario.id="pw-e12-reference-wrapper";
+ const prepared=preparePoliticalActorReview({details:source,targets:["A"],fresh:true,evidencePolicy:"historical-comprehensive"});
+ const base={actorReviewOnly:true,actorEvidencePolicy:"historical-comprehensive",stagedWorld:prepared.inputs.world};
+ const resume=d=>({inputs:prepared.inputs,checkpoint:{...base,...(d?{factDraftsByPolity:{A:d}}:{})},polityKey:"A",allowEntityExpansion:true});
+ const full=fullExperimentReply();full.entities.parties[1].seats=20;delete full.entities.parties[1].support;
+ const name="Missing Coalition Partner";full.government.coalition=[name];
+ const first=await executeFactActorTask({...resume(null),callModel:async()=>response(full)});
+ const d=first.factDraft.draft,t=prepareFactActorTask(resume(d)),req=buildRequest(t.input,t.draft,"combined");
+ assert.ok(req.plan.entities.referenceRepair);
+ assert.ok(!req.plan.entities.foundationRepair);
+ const newParty={...full.entities.parties[0],name,aliases:[],role:"coalition",seats:20,support:10,description:"Synthetic distinct coalition party",priorities:["Synthetic domestic position"],foreignPolicy:["Synthetic foreign-policy position"]};
+ const body={government:{coalition:[name]},entities:{newCollections:{parties:[newParty]},parties:[{id:"party-rural-party",support:35}]}};
+ const recovered=await executeFactActorTask({...resume(d),callModel:async()=>response({entities:JSON.stringify(body.entities)+',"government":'+JSON.stringify(body.government)+'}'})});
+ const next=recovered.factDraft.draft;
+ assert.equal(next.patch.parties.length,3,JSON.stringify(next.rejected.slice(-8)));
+ const actor=next.patch.parties.find(p=>p.name===name);
+ assert.ok(actor.publicDescription&&actor.publicPriorities?.length&&actor.publicForeignPolicy?.length);
+ assert.equal(actor.seats,20);
+ assert.equal(inspect(t.input,next).chamber.recorded,100);
+ assert.deepEqual(next.pendingRefs,{});
+ assert.match(next.records[0].transportNormalization,/new-collections-reference-wrapper/);
+ for(const newCollections of [{parties:[{...newParty,name:"Unrequested party"}]},{parties:[{...newParty,id:"made-up"}]},{parties:[newParty],blocs:[]}]){
+   const bad=await executeFactActorTask({...resume(d),callModel:async()=>response({entities:{newCollections}})});
+   assert.equal(bad.factDraft.draft.patch.parties.length,2);
+ }
+});
+
+test("PW-E13 authorized roster discovery ignores redundant unknown IDs but never reassigns established identities",async()=>{
+ const source=details();source.scenario.id="pw-e13-discovery-identity";
+ const prepared=preparePoliticalActorReview({details:source,targets:["A"],fresh:true,evidencePolicy:"historical-comprehensive"});
+ const base={actorReviewOnly:true,actorEvidencePolicy:"historical-comprehensive",stagedWorld:prepared.inputs.world};
+ const resume=d=>({inputs:prepared.inputs,checkpoint:{...base,...(d?{factDraftsByPolity:{A:d}}:{})},polityKey:"A",allowEntityExpansion:true});
+ const full=fullExperimentReply();full.entities.parties[1].seats=35;
+ const first=await executeFactActorTask({...resume(null),callModel:async()=>response(full)});
+ const d=first.factDraft.draft;
+ const {prepareFactActorTask}=await import("./factActorTask.js");
+ const {buildRequest,inspect}=await import("./factCompiler.js");
+ const task=prepareFactActorTask(resume(d)),req=buildRequest(task.input,task.draft,"combined");
+ assert.equal(req.plan.entities.allowNew,true);
+ assert.equal(req.plan.entities.referenceRepair,undefined);
+ const row={...full.entities.parties[1],name:"New Distinct Party",shortName:"NDP",aliases:[],role:"opposition",seats:5,support:3};
+ delete row.nativeName;delete row.shortNameNative;
+ const attempt=parties=>executeFactActorTask({...resume(d),callModel:async()=>response({entities:{parties}})});
+ const accepted=await attempt([{...row,id:"model-invented-id"}]);
+ const patch=accepted.factDraft.draft.patch;
+ assert.equal(patch.parties.length,3,JSON.stringify(accepted.factDraft.draft.rejected.slice(-8)));
+ assert.equal(patch.parties[2].id,"party-new-distinct-party");
+ assert.equal(inspect(task.input,accepted.factDraft.draft).chamber.recorded,100);
+ assert.deepEqual(patch.parties.slice(0,2),d.patch.parties);
+ for(const parties of [
+  [{...row,id:d.patch.parties[0].id}],
+  [{...row,id:d.patch.powerBlocs[0].id}],
+  [{...row,id:"unknown",name:d.patch.parties[0].name}],
+  [{id:"unknown",seats:5,support:3}],
+  [{...row,id:"unknown"},{...row,id:"different"}]
+ ]){
+  const bad=await attempt(parties);
+  assert.deepEqual(bad.factDraft.draft.patch,d.patch,JSON.stringify(parties));
+ }
+ const over=await attempt([{...row,id:"unknown",seats:6}]);
+ assert.equal(over.factDraft.complete,false);
+ assert.equal(over.factDraft.draft.patch.parties[2].seats,undefined);
+});
+test("PW-E13 anonymous closed repair retries through existing keyed schema without guessing any identity",async()=>{
+ const source=details();source.scenario.id="pw-e13-keyed-repair";
+ const prepared=preparePoliticalActorReview({details:source,targets:["A"],fresh:true,evidencePolicy:"historical-comprehensive"});
+ const base={actorReviewOnly:true,actorEvidencePolicy:"historical-comprehensive",stagedWorld:prepared.inputs.world};
+ const resume=d=>({inputs:prepared.inputs,checkpoint:{...base,...(d?{factDraftsByPolity:{A:d}}:{})},polityKey:"A",allowEntityExpansion:true});
+ const full=fullExperimentReply();for(const p of full.entities.parties){delete p.foreignPolicy;delete p.priorities;}
+ const run=(d,reply)=>executeFactActorTask({...resume(d),callModel:async()=>response(reply)});
+ const first=await run(null,full);
+ const d=first.factDraft.draft;
+ const bad=await run(d,{entities:{parties:[{priorities:["Ambiguous"]},{id:d.patch.parties[0].id,foreignPolicy:["Existing party policy"]}]}});
+ assert.equal(bad.factDraft.complete,false);
+ assert.equal(bad.factDraft.draft.patch.parties[0].publicPriorities,undefined);
+ const {prepareFactActorTask}=await import("./factActorTask.js");
+ const {buildRequest}=await import("./factCompiler.js");
+ const task=prepareFactActorTask(resume(bad.factDraft.draft)),req=buildRequest(task.input,task.draft,"combined");
+ assert.equal(req.plan.entities.recordIds,undefined);
+ const schema=req.tool.schema.properties.entities.properties.parties;
+ assert.equal(schema.type,"object");
+ const [a,b]=req.plan.entities.targets;
+ assert.deepEqual(Object.keys(schema.properties),[a.id,b.id]);
+ const rejected=await run(bad.factDraft.draft,{entities:{parties:{[a.id]:{id:b.id,priorities:["Wrong identity"]},[b.id]:{name:a.name,foreignPolicy:["Wrong name"]},"unknown":{priorities:["Unknown"]}}}});
+ assert.deepEqual(rejected.factDraft.draft.patch,bad.factDraft.draft.patch);
+ const repaired=await run(bad.factDraft.draft,{entities:{parties:{[a.id]:{priorities:["Civic priorities"]},[b.id]:{priorities:["Rural priorities"],foreignPolicy:["Rural foreign policy"]}}}});
+ assert.equal(repaired.factDraft.complete,true,JSON.stringify(repaired.factDraft.draft.rejected.slice(-8)));
+ assert.deepEqual(repaired.factDraft.draft.patch.parties[0].publicForeignPolicy,["Existing party policy"]);
+});
+
+test("PW-E13 a closed keyed recovery retains exact-ID array facts, never binds an anonymous row",async()=>{
+ const source=details();source.scenario.id="pw-e13-keyed-array";
+ const prepared=preparePoliticalActorReview({details:source,targets:["A"],fresh:true,evidencePolicy:"historical-comprehensive"});
+ const base={actorReviewOnly:true,actorEvidencePolicy:"historical-comprehensive",stagedWorld:prepared.inputs.world};
+ const resume=d=>({inputs:prepared.inputs,checkpoint:{...base,...(d?{factDraftsByPolity:{A:d}}:{})},polityKey:"A",allowEntityExpansion:true});
+ const full=fullExperimentReply();for(const p of full.entities.parties){delete p.issues;delete p.foreignPolicy;}
+ const run=(d,reply)=>executeFactActorTask({...resume(d),callModel:async()=>response(reply)});
+ const first=await run(null,full),d=first.factDraft.draft;
+ const bad=await run(d,{entities:{parties:[{id:d.patch.parties[0].id,foreignPolicy:["Exact addressed facts"]},{foreignPolicy:["Unaddressed"]}]}});
+ const {prepareFactActorTask}=await import("./factActorTask.js");
+ const {buildRequest}=await import("./factCompiler.js");
+ const t=prepareFactActorTask(resume(bad.factDraft.draft)),req=buildRequest(t.input,t.draft,"combined");
+ assert.equal(req.tool.schema.properties.entities.properties.parties.type,"object");
+ const a=req.plan.entities.targets.find(t=>t.id===d.patch.parties[0].id),b=req.plan.entities.targets.find(t=>t.id===d.patch.parties[1].id);
+ assert.ok(a&&b);
+ const issue={i:a.issueKeys[0],p:25,s:50,r:-10};
+ const repaired=await run(bad.factDraft.draft,{entities:{parties:[
+  {id:a.id,foreignPolicy:["Exact addressed facts"],issues:[issue]},
+  {foreignPolicy:["Anonymous facts"],issues:[{...issue,i:b.issueKeys[0]}]}
+ ]}});
+ const patch=repaired.factDraft.draft.patch;
+ assert.deepEqual(patch.parties[0].publicForeignPolicy,["Exact addressed facts"]);
+ assert.deepEqual(patch.parties[0].politicalResponse.issues[issue.i],{position:25,sensitivity:50,strainResponse:-10});
+ assert.equal(patch.parties[1].publicForeignPolicy,undefined);
+ assert.ok(repaired.factDraft.draft.rejected.some(r=>r.error==="Unknown or missing repair entity ID"));
+ assert.equal(repaired.factDraft.complete,false);
+ const legacy=await run(bad.factDraft.draft,{entities:{parties:[
+  {name:a.name,issues:[issue]},
+  {name:b.name,foreignPolicy:["Named policy"],issues:[{...issue,i:b.issueKeys[0]}]}
+ ]}});
+ assert.equal(legacy.factDraft.complete,true,JSON.stringify(legacy.factDraft.draft.rejected.slice(-8)));
+ assert.deepEqual(legacy.factDraft.draft.patch.parties[0].politicalResponse.issues[issue.i],{position:25,sensitivity:50,strainResponse:-10});
+ assert.deepEqual(legacy.factDraft.draft.patch.parties[1].publicForeignPolicy,["Named policy"]);
+});
+test("PW-E13 first transport-only failure on a small single-collection context batch retains its scope with keyed schema",async()=>{
+ const source=details();source.scenario.id="pw-e13-format-recovery";
+ const prepared=preparePoliticalActorReview({details:source,targets:["A"],fresh:true,evidencePolicy:"historical-comprehensive"});
+ const base={actorReviewOnly:true,actorEvidencePolicy:"historical-comprehensive",stagedWorld:prepared.inputs.world};
+ const resume=d=>({inputs:prepared.inputs,checkpoint:{...base,...(d?{factDraftsByPolity:{A:d}}:{})},polityKey:"A",allowEntityExpansion:true});
+ const full=fullExperimentReply();for(const p of full.entities.parties){delete p.issues;delete p.foreignPolicy;}
+ const run=(d,reply,metrics)=>executeFactActorTask({...resume(d),callModel:async()=>response(reply),getCallMetrics:()=>metrics});
+ const initial=await run(null,full),d=initial.factDraft.draft;
+ const metrics={transportEvents:[{stage:"answer",structuredMode:"tool"}]};
+ const bad=await run(d,{entities:"malformed JSON"},metrics);
+ assert.equal(bad.factDraft.draft.entityRepairLimit,undefined);
+ assert.equal(bad.factDraft.draft.preferJsonSchema,true);
+ const {prepareFactActorTask}=await import("./factActorTask.js");
+ const {buildRequest}=await import("./factCompiler.js");
+ const t=prepareFactActorTask(resume(bad.factDraft.draft)),req=buildRequest(t.input,t.draft,"combined");
+ assert.equal(req.plan.entities.targets.length,2);
+ assert.equal(req.tool.schema.properties.entities.properties.parties.type,"object");
+ const corrected=await run(bad.factDraft.draft,{entities:{parties:Object.fromEntries(req.plan.entities.targets.map(t=>[t.id,{foreignPolicy:[t.name+" protects its own interests"],issues:[{i:t.issueKeys[0],p:30,s:40,r:10}]}]))}},{transportEvents:[{stage:"answer",structuredMode:"json_schema"}]});
+ assert.equal(corrected.factDraft.complete,true,JSON.stringify(corrected.factDraft.draft.rejected.slice(-8)));
+ const exhausted=await run(d,{entities:"malformed JSON"},{...metrics,stoppedAtOutputLimit:true});
+ assert.equal(exhausted.factDraft.draft.entityRepairLimit,1);
+ const repeated=await run(bad.factDraft.draft,{entities:"malformed JSON"},{transportEvents:[{stage:"answer",structuredMode:"json_schema"}]});
+ assert.equal(repeated.factDraft.draft.entityRepairLimit,1);
+});
+test("PW-E13 failed overlap with a complete named roster requests only missing accounting and context together",async()=>{
+ const source=details();source.scenario.id="pw-e13-closed-gap-context";
+ const prepared=preparePoliticalActorReview({details:source,targets:["A"],fresh:true,evidencePolicy:"historical-comprehensive"});
+ const base={actorReviewOnly:true,actorEvidencePolicy:"historical-comprehensive",stagedWorld:prepared.inputs.world};
+ const resume=d=>({inputs:prepared.inputs,checkpoint:{...base,...(d?{factDraftsByPolity:{A:d}}:{})},polityKey:"A",allowEntityExpansion:true});
+ const full=fullExperimentReply();
+ full.entities.parties[1].seats=39;delete full.entities.vacancies;
+ delete full.entities.parties[0].ideology;delete full.entities.parties[1].foreignPolicy;
+ const first=await executeFactActorTask({...resume(null),callModel:async()=>response(full)});
+ const d=first.factDraft.draft;
+ // Reproduce the observed prior overlap rejection in an otherwise valid
+ // persisted draft; no automatic removal or synthesized accounting.
+ d.rejected.push({call:d.calls,section:"entities",path:"entities.overlapCorrection",accepted:false,progress:false,error:"Overlap correction requires distinct existing constituent IDs"});
+ const {prepareFactActorTask}=await import("./factActorTask.js");
+ const {buildRequest}=await import("./factCompiler.js");
+ const t=prepareFactActorTask(resume(d)),req=buildRequest(t.input,t.draft,"combined");
+ assert.equal(req.plan.entities.allowNew,false);
+ assert.equal(req.plan.entities.recordIds,undefined);
+ assert.ok(req.plan.entities.accounting.includes("vacancies"));
+ assert.ok(req.plan.entities.targets.every(t=>t.fields.every(f=>!["seats","support","influence"].includes(f))));
+ assert.equal(req.tool.schema.properties.entities.properties.parties.type,"object");
+ const rows=Object.fromEntries(req.plan.entities.targets.map(t=>[t.id,Object.fromEntries(t.fields.map(f=>[f,f==="ideology"?"Distinct reform platform":["Honor existing treaties"]]))]));
+ const repaired=await executeFactActorTask({...resume(d),callModel:async()=>response({entities:{parties:rows,vacancies:1,reconcileReason:"Synthetic fixture vacancy estimate."}})});
+ assert.equal(repaired.factDraft.complete,true,JSON.stringify(repaired.factDraft.draft.rejected.slice(-8)));
+ assert.deepEqual(repaired.factDraft.draft.patch.parties.map(e=>e.seats),[60,39]);
+ assert.equal(repaired.factDraft.draft.patch.government.legislatureVacancies,1);
+ const invalid=await executeFactActorTask({...resume(d),callModel:async()=>response({entities:{parties:{...rows,"party-unrequested":{name:"Unrequested party",seats:1}},vacancies:2,reconcileReason:"Invalid over-allocation"}})});
+ assert.equal(invalid.factDraft.complete,false);
+ assert.equal(invalid.factDraft.draft.patch.parties.length,2);
+ assert.deepEqual(invalid.factDraft.draft.patch.parties.map(e=>e.seats),[60,39]);
+ assert.equal(invalid.factDraft.draft.patch.government.legislatureVacancies,undefined);
+});
+
+test("PW-E14 complete compact profile has no optional-field dependency and passes the unchanged native gate",async()=>{
+ const source=details();source.scenario.id="pw-e14-core-profile";
+ const prepared=preparePoliticalActorReview({details:source,targets:["A"],fresh:true,evidencePolicy:"historical-comprehensive"});
+ const base={actorReviewOnly:true,actorEvidencePolicy:"historical-comprehensive",stagedWorld:prepared.inputs.world};
+ const resume={inputs:prepared.inputs,checkpoint:base,polityKey:"A",allowEntityExpansion:true};
+ const full=fullExperimentReply();
+ const project=(value,schema)=>{
+   if(schema.type==="object")return Object.fromEntries(Object.entries(value).filter(([k])=>Object.hasOwn(schema.properties,k)).map(([k,v])=>[k,project(v,schema.properties[k])]));
+   if(schema.type==="array")return value.map(v=>project(v,schema.items));
+   return value;
+ };
+ for(const row of [...full.entities.parties,...full.entities.blocs])row.issues=row.issues.map(r=>({i:r.issue,p:r.position,s:r.sensitivity,r:r.strainResponse}));
+ let compact;
+ const ready=await executeFactActorTask({...resume,callModel:async(system,h,o)=>{
+   const q=JSON.parse(h[0].parts[0].text),s=o.tool.schema;
+   const parties=s.properties.entities.properties.parties.items,blocs=s.properties.entities.properties.blocs.items;
+   assert.deepEqual(s.required,["government","entities","national","behavior"]);
+   assert.deepEqual(s.properties.government.required,["system","representation","regime","form"]);
+   assert.deepEqual(s.properties.national.required,["ideology","goals","fears","ambitions","domesticPressures"]);
+   assert.deepEqual(s.properties.behavior.required,["traits","perceptions"]);
+   assert.ok(parties.required.includes("description")&&parties.required.includes("priorities")&&parties.required.includes("foreignPolicy")&&parties.required.includes("issues")&&parties.required.includes("ideology"));
+   assert.ok(blocs.required.includes("influence"));
+   for(const f of ["leader","goals","internalStrategy","internalPressure","privateGoal","organization","credibility","inertia","resilience","founded","ideologyFamily","subideology","politicalPosition"])assert.equal(parties.properties[f],undefined);
+   for(const f of ["systemNotes","systemLabel","status"])assert.equal(s.properties.government.properties[f],undefined);
+   for(const f of ["name","tags"])assert.equal(s.properties.national.properties[f],undefined);
+   assert.deepEqual(q.requested.government.fields,Object.keys(s.properties.government.properties));
+   assert.deepEqual(q.requested.national.fields,Object.keys(s.properties.national.properties));
+   assert.match(system,/Do not enumerate every axis/);
+   assert.equal(q.scenario,prepared.inputs.scenarioContext);
+   compact=project(full,s);
+   return response(compact);
+ }});
+ assert.equal(ready.factDraft.complete,true,JSON.stringify(ready.factDraft.draft.rejected));
+ assert.equal(ready.factDraft.draft.patch.parties[0].politicalResponse.resilience,undefined);
+ assert.ok(ready.factDraft.draft.patch.parties[0].publicForeignPolicy.length);
+ assert.equal(ready.factDraft.draft.patch.parties.reduce((n,p)=>n+p.seats,0),100);
+ for(const missing of ["foreignPolicy","priorities","description","issues"]){
+   const bad=structuredClone(compact);delete bad.entities.parties[0][missing];
+   const r=await executeFactActorTask({...resume,callModel:async()=>response(bad)});
+   assert.equal(r.factDraft.complete,false,missing);
+   assert.equal(r.factDraft.draft.patch.parties.length,2);
+ }
+ const over=structuredClone(compact);over.entities.parties[1].seats=41;
+ const bad=await executeFactActorTask({...resume,callModel:async()=>response(over)});
+ assert.equal(bad.factDraft.complete,false);
+ assert.ok(bad.factDraft.draft.rejected.some(r=>/exceed legislature capacity/.test(r.error)));
+ const standard={...prepared.inputs,relevanceByPolity:{...prepared.inputs.relevanceByPolity,A:{...prepared.inputs.relevanceByPolity?.A,depth:"standard"}}};
+ const standardResult=await executeFactActorTask({...resume,inputs:standard,callModel:async(system,h,o)=>{
+   assert.equal(JSON.parse(h[0].parts[0].text).depth,"standard");
+   const row=o.tool.schema.properties.entities.properties.parties.items;
+   assert.ok(row.required.includes("priorities"));
+   assert.equal(row.properties.foreignPolicy,undefined);
+   assert.equal(row.properties.description,undefined);
+   assert.doesNotMatch(system,/foreign-policy positions in their own array/);
+   return response(project(full,o.tool.schema));
+ }});
+ assert.equal(standardResult.factDraft.complete,true,JSON.stringify(standardResult.factDraft.draft.rejected));
+});
+test("PW-E14 incomplete named governing reference cannot turn into unrestricted discovery even with complete explicit readings and ledger gaps",async()=>{
+ const source=details();source.scenario.id="pw-e14-scoped-reference";
+ const prepared=preparePoliticalActorReview({details:source,targets:["A"],fresh:true,evidencePolicy:"historical-comprehensive"});
+ const base={actorReviewOnly:true,actorEvidencePolicy:"historical-comprehensive",stagedWorld:prepared.inputs.world};
+ const resume=d=>({inputs:prepared.inputs,checkpoint:{...base,...(d?{factDraftsByPolity:{A:d}}:{})},polityKey:"A",allowEntityExpansion:true});
+ const full=fullExperimentReply();
+ full.entities.parties[1].seats=20;full.entities.parties[1].support=15;
+ full.government.coalition=["Missing Coalition Partner"];
+ const first=await executeFactActorTask({...resume(null),callModel:async()=>response(full)});
+ const d=first.factDraft.draft;
+ const {prepareFactActorTask}=await import("./factActorTask.js");
+ const {buildRequest,inspect}=await import("./factCompiler.js");
+ const t=prepareFactActorTask(resume(d)),req=buildRequest(t.input,t.draft,"combined");
+ assert.deepEqual(req.plan.entities.referenceRepair,{missingNames:["Missing Coalition Partner"],beforeLedgerClosure:true});
+ assert.equal(req.plan.entities.foundationRepair,undefined);
+ assert.equal(req.plan.entities.coverageRepair.additionalNamedSupportRequired,8);
+ assert.equal(req.plan.entities.chamberRepair,undefined);
+ assert.match(req.system,/No unrelated party discovery/);
+ const partner={...full.entities.parties[1],name:"Missing Coalition Partner",role:"coalition",seats:5,support:5};
+ const unrelated=Array.from({length:30},(_,i)=>({...partner,name:"Unrelated party "+i,role:"opposition",seats:1,support:1}));
+ const second=await executeFactActorTask({...resume(d),callModel:async()=>response({entities:{parties:[partner,...unrelated]}})});
+ const next=prepareFactActorTask(resume(second.factDraft.draft)),state=inspect(next.input,next.draft);
+ assert.equal(next.draft.patch.parties.length,3);
+ assert.deepEqual(next.draft.patch.parties.map(p=>p.seats),[60,20,5]);
+ assert.deepEqual(next.draft.pendingRefs,{});
+ assert.equal(state.chamber.recorded,85);
+ assert.equal(state.representation.reliableNamedCoverage,72);
+ assert.equal(second.factDraft.complete,false);
+ assert.equal(next.draft.rejected.filter(r=>r.error==="New entity is outside unresolved governing reference scope").length,30);
+ const coverage=buildRequest(next.input,next.draft,"combined");
+ assert.equal(coverage.plan.entities.referenceRepair,undefined);
+ assert.ok(coverage.plan.entities.coverageRepair);
+ const third=await executeFactActorTask({...resume(next.draft),callModel:async()=>response({entities:{parties:[{...partner,name:"Other distinct represented party",role:"opposition",seats:15,support:8}]}})});
+ assert.equal(third.factDraft.complete,true,JSON.stringify(third.factDraft.draft.rejected.slice(-8)));
+ assert.equal(third.factDraft.draft.patch.parties.length,4);
 });

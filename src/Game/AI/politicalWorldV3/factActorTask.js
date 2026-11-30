@@ -11,7 +11,9 @@ import { samePoliticalAuthoringValue } from "../../../runtime/politicalAuthoring
 import { toolResponsePayload } from "../toolResponsePayload.js";
 import { structuredAnswerKind } from "../transportDiagnostics.js";
 import { politicalEvidencePolicy, isHistoricalExperiment, historicalExperimentAllowed } from "./evidencePolicy.js";
-import { version, factFingerprint, createDraft, inspect, buildRequest, applyFacts, planWork, authoringRequiredContext, discardInapplicablePartyReferences } from "./factCompiler.js";
+import { MINIMAL_AUTHORING_PROTOTYPE, buildMinimalAuthoringRequest, compileMinimalAuthoringProposal, buildMinimalCompletionRequest, compileMinimalCompletion } from "./minimalAuthoringProposal.js";
+import { parseUnambiguousContainer, parseEncodedFactContainer } from "./factTransportJson.js";
+import { version, factFingerprint, createDraft, inspect, buildRequest, applyFacts, planWork, authoringRequiredContext, discardInapplicablePartyReferences, structuralFactFingerprint } from "./factCompiler.js";
 
 export const FACT_ACTOR_CONTRACT=version;
 const clone=structuredClone;
@@ -74,7 +76,7 @@ export function prepareFactActorTask({inputs,checkpoint,polityKey,allowEntityExp
   // This is a task invalidation digest, not a signature or source attestation.
   // Whole-world source custody is checked by the existing checkpoint owner.
   const sourceHash=factFingerprint({polityKey,date,depth,authority,original,scope,expand,hydrate,knownPolities,...(evidencePolicy!=="strict"?{evidencePolicy,evidenceActor}:{})});
-  const target={version,key:polityKey,mode,depth,date,authority,baseline,scope,sourceActor:baseline,evidencePolicy,evidenceActor,evaluationActor:inputs.actorEvaluationByPolity?.[polityKey]||null,
+  const target={version,key:polityKey,mode,depth,date,authority,baseline,scope,sourceActor:baseline,evidencePolicy,evidenceActor,evaluationActor:inputs.actorEvaluationByPolity?.[polityKey]||null,authoringClassification:inputs.actorClassificationByPolity?.[polityKey]||null,
     scenarioContext:inputs.scenarioContext||"",localContext:inputs.contextByPolity?.[polityKey]||"",knownPolities,sourceHash,maxEntityTargets:12};
   const saved=checkpoint?.factDraftsByPolity?.[polityKey];
   let input,draft;
@@ -98,14 +100,27 @@ export function prepareFactActorTask({inputs,checkpoint,polityKey,allowEntityExp
         !list(draft.patch.parties).some(e=>e.id===r.discardedEntity.id)&&!list(baseline?.parties).some(e=>e.id===r.discardedEntity.id))&&
         new Set(rows.map(r=>r.discardedEntity.id)).size===rows.length,"Invalid saved generated overlap corrections");
     }
+    const prototype=draft.authoringPrototype===MINIMAL_AUTHORING_PROTOTYPE;
+    if(draft.authoringPrototype!==undefined)check(prototype&&checkpoint.actorReviewOnly===true&&!original&&draft.phase==="enrichment"&&draft.calls>=1&&draft.calls<=4&&draft.records.length===draft.calls&&draft.records[0]?.index===1&&obj(draft.records[0]?.prototypeEvidence?.wire)&&draft.records.slice(1).every((r,i)=>r?.index===i+2&&obj(r?.completionEvidence))&&(draft.authorReviewPending===true||checkpoint.actorScopedAuthoring===true&&draft.authorReviewPending===undefined)&&["historical-authoring","simulation"].includes(evidencePolicy),"Invalid detached minimal authoring proposal");
+    if(prototype&&checkpoint.actorScopedAuthoring===true){
+      const phases=draft.records.slice(1).map(r=>r.completionEvidence?.request?.phase);
+      check(draft.calls<=4&&draft.records[0].prototypeEvidence.representation===inputs.actorAuthoringRepresentationByPolity?.[polityKey]&&phases.every((p,i)=>scopedPhases.includes(p)&&(!i||scopedPhases.indexOf(phases[i-1])<scopedPhases.indexOf(p)))&&(!phases.includes("entity-repair")||phases.includes("structure-national")),"Invalid saved scoped authoring phase sequence");
+    }
+    const retainedClassification=draft.records[0]?.prototypeEvidence?.sourceClassification;
+    if(prototype&&retainedClassification)check(same(retainedClassification,target.authoringClassification)&&Object.entries(retainedClassification).every(([k,v])=>draft.patch.politicalSystem?.[k]===v),"Saved authoring classification conflicts with scenario source");
     if(draft.authoringAttempted!==undefined||draft.authorReviewPending!==undefined){
-      check(evidencePolicy==="historical-authoring"&&Array.isArray(draft.authoringAttempted)&&draft.authoringAttempted.length<=258&&
+      check((evidencePolicy==="historical-authoring"||prototype)&&Array.isArray(draft.authoringAttempted)&&draft.authoringAttempted.length<=258&&
         draft.authoringAttempted.every(v=>typeof v==="string"&&v.length>0&&v.length<=500)&&new Set(draft.authoringAttempted).size===draft.authoringAttempted.length&&
         (draft.authorReviewPending===undefined||draft.authorReviewPending===true),"Invalid saved authoring pass state");
     }
     if(draft.authoringFirstPass!==undefined)check(evidencePolicy==="historical-authoring"&&Array.isArray(draft.authoringFirstPass)&&draft.authoringFirstPass.length<=258&&
       draft.authoringFirstPass.every(v=>typeof v==="string"&&v.length>0&&v.length<=500)&&new Set(draft.authoringFirstPass).size===draft.authoringFirstPass.length,"Invalid saved authoring recovery state");
     if(draft.preferJsonSchema!==undefined)check(draft.preferJsonSchema===true,"Invalid saved fact transport preference");
+    if(draft.structuralRecovery!==undefined){
+      const recovery=draft.structuralRecovery;
+      check(comprehensive&&obj(recovery)&&/^[a-f0-9]{64}$/.test(recovery.fingerprint)&&Number.isSafeInteger(recovery.call)&&recovery.call>0&&recovery.call<=draft.calls&&typeof recovery.accountingOnlyAttempted==="boolean","Invalid saved structural recovery state");
+      if(recovery.fingerprint!==structuralFactFingerprint(draft))delete draft.structuralRecovery;
+    }
     // Older checkpoints retain no-answer diagnostics, even if a later malformed
     // text response replaced the last call record. Migrate only this actor.
     if(draft.records.some(r=>noAnswerError(r?.error))||draft.rejected.some(r=>r?.section==="envelope"&&noAnswerError(r.error)))draft.preferJsonSchema=true;
@@ -139,8 +154,16 @@ function promote(task){
   const state=inspect(task.input,task.draft);
   const authoring=task.input.evidencePolicy==="historical-authoring";
   const usable=authoring&&task.draft.calls>0&&!state.needs.includes(POLITICAL_GENERATION_NEEDS.POLITICAL_SYSTEM)&&state.representation.reason!=="missing-representation-entities";
-  if(!state.actorReady&&!usable)return;
-  if(authoring)delete task.draft.evidenceGap;
+  // Full-depth context does not depend on a balanced electoral ledger.
+  // Only promote a known, sufficiently represented roster with all explicit
+  // party metrics and no unresolved governing identities. Final acceptance
+  // still uses the full native gate, including seats and accounting.
+  const independentContext=task.input.evidencePolicy==="historical-comprehensive"&&
+    task.draft.calls>0&&!state.needs.includes(POLITICAL_GENERATION_NEEDS.POLITICAL_SYSTEM)&&
+    state.representation.complete&&state.representation.representation==="electoral"&&
+    state.missingMetrics.length===0&&Object.keys(state.pendingReferences).length===0;
+  if(!state.actorReady&&!usable&&!independentContext)return;
+  if(authoring||independentContext)delete task.draft.evidenceGap;
   task.input=task.target;
   task.draft.phase="enrichment";
   task.draft.inputHash=createDraft(task.input).inputHash;
@@ -175,24 +198,6 @@ const errorsFor=(state,draft,blocked=[])=>[
 // surplus terminal delimiter or backtick, or a misplaced parent envelope
 // with complete sibling objects and at most one absent or premature root brace.
 // Never extract partial records or repair internal delimiters.
-function parseUnambiguousContainer(source){
-  const value=JSON.parse(source);
-  // JSON.parse alone silently chooses the last duplicate object key.
-  // Inspect the already validated token stream, including escaped keys,
-  // before treating an encoded container as a lossless representation.
-  const scopes=[];
-  for(const token of source.matchAll(/"(?:[^"\\]|\\[\s\S])*"|[{}[\]:,]/g)){
-    const text=token[0];
-    if(text==="{"||text==="[")scopes.push(text==="{"?new Set():null);
-    else if(text==="}"||text==="]")scopes.pop();
-    else if(text.startsWith('"')&&scopes.at(-1)&&/^\s*:/.test(source.slice(token.index+text.length))){
-      const key=JSON.parse(text),scope=scopes.at(-1);
-      if(scope.has(key))throw Error("Duplicate encoded fact key");
-      scope.add(key);
-    }
-  }
-  return value;
-}
 // Inspect only the first balanced synthetic root. Its closing brace may
 // precede a comma and additional complete requested siblings. Require the
 // prefix AND the entire joined document to parse strictly; never accept
@@ -211,6 +216,32 @@ function joinPrematureFactRoot(source){
     return parseUnambiguousContainer(source.slice(0,token.index)+source.slice(token.index+1));
   }
   throw Error("No complete fact root");
+}
+// A provider may encode consecutive complete JSON objects inside one string.
+// Accept only the entire sequence, separated by whitespace, with distinct
+// requested root groups. No partial extraction, nested repairs or guessing.
+function completeFactObjectSequence(source){
+  const values=[],stack=[];
+  let start=0,end=0;
+  for(const token of source.matchAll(/"(?:[^"\\]|\\[\s\S])*"|[{}[\]]/g)){
+    const c=token[0];
+    if(!stack.length){
+      if(c!=="{"||source.slice(end,token.index).trim()||values.length>=4)throw Error("Invalid encoded fact object sequence");
+      if(values.length&&token.index===end)throw Error("Missing object separator");
+      start=token.index;stack.push(c);continue;
+    }
+    if(c==="{"||c==="["){stack.push(c);continue;}
+    if(c!=="}"&&c!=="]")continue;
+    if(stack.pop()!==(c==="}"?"{":"["))throw Error("Mismatched fact delimiter");
+    if(!stack.length){
+      end=token.index+1;
+      const value=parseUnambiguousContainer(source.slice(start,end));
+      if(!obj(value))throw Error("Expected complete fact object");
+      values.push(value);
+    }
+  }
+  if(stack.length||source.slice(end).trim()||values.length<2)throw Error("Incomplete fact object sequence");
+  return values;
 }
 function normalizeFactTransport(payload,request){
   if(!obj(payload))return {payload};
@@ -242,7 +273,38 @@ function normalizeFactTransport(payload,request){
         own(schema.properties,k)&&!own(payload,k)&&["government","national","behavior"].includes(k)&&obj(wrapped[k]))){
         payload={...payload,...wrapped};notes.push("entities:serialized-parent-envelope"+repair);
       }
-    }catch{/* Not a complete unambiguous parent. Ordinary decoder handles it. */}
+    }catch{
+      try{
+        const [entities,...rest]=completeFactObjectSequence(payload.entities.trim());
+        const wrapped={entities};
+        if(!Object.keys(entities).length||Object.keys(entities).some(k=>k!=="accounting"&&!own(entitySchema.properties,k)))throw Error("Unknown encoded entity key");
+        if(own(entities,"accounting")){
+          const accounting=entities.accounting;
+          if(!obj(accounting)||!Object.keys(accounting).length||Object.keys(accounting).some(k=>!request.plan.entities.accounting.includes(k)||own(entities,k)))throw Error("Ambiguous nested accounting");
+          delete entities.accounting;Object.assign(entities,accounting);
+        }
+        for(const row of rest){
+          const keys=Object.keys(row),k=keys[0];
+          if(keys.length!==1||!["government","national","behavior"].includes(k)||!own(schema.properties,k)||own(payload,k)||own(wrapped,k)||!obj(row[k]))throw Error("Unknown or overlapping fact sibling");
+          wrapped[k]=row[k];
+        }
+        payload={...payload,...wrapped};notes.push("entities:serialized-complete-object-sequence");
+      }catch{/* No complete unambiguous parent. Ordinary decoder handles it. */}
+    }
+  }
+  // A named reference repair can echo the planner's newCollections label
+  // as a wrapper around its actual new party rows. Route only exact requested
+  // missing names, never invent a new ID or silently merge identity collisions.
+  const e=payload.entities,plan=request.plan.entities;
+  if(plan?.allowNew&&plan.referenceRepair&&plan.newCollections?.includes("parties")&&obj(e)&&obj(e.newCollections)){
+    const wrapped=e.newCollections,rows=wrapped.parties,existing=e.parties??[];
+    if(Object.keys(wrapped).length===1&&Array.isArray(rows)&&rows.length>0&&Array.isArray(existing)&&
+      rows.length+existing.length<=(entitySchema?.properties?.parties?.maxItems??128)&&
+      rows.every(row=>obj(row)&&typeof row.name==="string"&&!own(row,"id")&&plan.referenceRepair.missingNames.includes(row.name))){
+      const next={...e,parties:[...existing,...rows]};
+      delete next.newCollections;payload={...payload,entities:next};
+      notes.push("entities:new-collections-reference-wrapper");
+    }
   }
   function visit(value,schema,path,depth=0){
     if(!schema||depth>12)return value;
@@ -253,14 +315,7 @@ function normalizeFactTransport(payload,request){
       if(value.length>262144)return malformed();
       const source=value.trim();
       let parsed,suffix="";
-      try{parsed=parseUnambiguousContainer(source);}
-      catch{
-        if(source.endsWith("}}")||source.endsWith("]}"))suffix="surplus-brace";
-        else if(schema.type==="object"&&source.endsWith("}]"))suffix="surplus-bracket";
-        else if(source.endsWith("}`")||source.endsWith("]`"))suffix="surplus-backtick";
-        else return malformed();
-        try{parsed=parseUnambiguousContainer(source.slice(0,-1));}catch{return malformed();}
-      }
+      try{({parsed,suffix}=parseEncodedFactContainer(source,schema.type));}catch{return malformed();}
       if(!matches(parsed))return malformed();
       // Preserve the prior flat repair bound and audit vocabulary.
       if(path==="entities"&&request.plan.entities?.flatRecords&&!parsed.length)return value;
@@ -287,6 +342,20 @@ function normalizeFactTransport(payload,request){
       notes.push(path+":compact-issue");
       return {issue:value.i,position:value.p,sensitivity:value.s,strainResponse:value.r};
     }
+    // The existing compiler also accepts legacy addressed arrays for keyed
+    // work. Normalize only exact requested IDs or exact requested names;
+    // identity conflicts, duplicate rows and writes still belong to it.
+    if(schema.type==="object"&&Array.isArray(value)&&value.length<=128&&
+      (path==="entities.parties"||path==="entities.blocs")&&plan&&!plan.allowNew&&!plan.recordIds&&!plan.boundEntity&&!plan.flatRecords){
+      const collection=path==="entities.parties"?"parties":"powerBlocs";
+      return value.map((row,i)=>{
+        if(!obj(row))return row;
+        const target=plan.targets.find(t=>t.collection===collection&&
+          (own(row,"id")?row.id===t.id:row.name===t.name||row.name===t.id));
+        return target&&own(schema.properties,target.id)?
+          visit(row,schema.properties[target.id],path+"["+i+"]",depth+1):row;
+      });
+    }
     if(schema.type==="object"&&obj(value))return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,visit(v,own(schema.properties,k)?schema.properties[k]:null,path?path+"."+k:k,depth+1)]));
     if(schema.type==="array"&&Array.isArray(value)&&value.length<=(schema.maxItems??128))return value.map((v,i)=>visit(v,schema.items,path+"["+i+"]",depth+1));
     return value;
@@ -295,7 +364,7 @@ function normalizeFactTransport(payload,request){
   // A separate accounting wrapper is unambiguous only for requested
   // grouped entity accounting, with no overlapping or unknown fields.
   // Leave ambiguous envelopes untouched for normal fail-closed rejection.
-  const accounting=decoded.accounting,plan=request.plan.entities;
+  const accounting=decoded.accounting;
   const accountingKeys=["vacancies","independentSeats","reconcileReason"];
   const looseKeys=accountingKeys.filter(k=>own(decoded,k));
   // A wrapper OR direct root accounting fields may be routed, but not both.
@@ -317,6 +386,74 @@ function normalizeFactTransport(payload,request){
     normalization:notes.length?notes.slice(0,128).join("; ")+(notes.length>128?"; "+(notes.length-128)+" additional normalizations":""):undefined};
 }
 
+// Use the existing scheduler's one-call transaction, not a second pool.
+// Each fresh actor gets at most one foundation, entity-context and combined
+// structure/national pass, plus at most one small missing-context repair.
+// The combined phase avoids a fourth core call for a small ledger
+// or office correction. The scheduler alone owns shared budget, durability,
+// concurrency, provider failures and final staging/alignment.
+const scopedPhases=["entities","structure-national","entity-repair"];
+function nextScopedAuthoringRequest(task,inputs,representation){
+  const {draft,target}=task;
+  if(draft.authorReviewPending)return null;
+  if(!draft.calls)return buildMinimalAuthoringRequest({input:target,roundZeroContext:inputs.roundZeroContext,representation});
+  const done=new Set(draft.records.slice(1).map(r=>r.completionEvidence?.request?.phase));
+  if(done.has("entity-repair"))return null;
+  for(const phase of scopedPhases){
+    if(done.has(phase)||phase==="entities"&&done.has("structure-national")||phase==="entity-repair"&&!done.has("structure-national"))continue;
+    const request=buildMinimalCompletionRequest({input:target,roundZeroContext:inputs.roundZeroContext,representation,draft,phase});
+    if(request&&phase==="entity-repair"&&request.plan.entities?.targets.length>task.target.maxEntityTargets)return null;
+    if(request)return request;
+  }
+  return null;
+}
+async function executeScopedAuthoringTask({task,inputs,checkpoint,polityKey,callModel,signal,abort,generatedAt}){
+  check(checkpoint.actorReviewOnly===true&&checkpoint.actorEvidencePolicy==="historical-authoring"&&!task.original&&task.target.evidencePolicy==="historical-authoring","Scoped authoring requires a fresh detached historical-authoring review");
+  const representation=inputs.actorAuthoringRepresentationByPolity?.[polityKey];
+  check(typeof representation==="string","Explicit scenario representation required for scoped batch");
+  if(task.draft.calls&&!task.draft.authorReviewPending)check(task.draft.authoringPrototype===MINIMAL_AUTHORING_PROTOTYPE,"Unexpected saved scoped authoring draft");
+  task.input=task.target;
+  const before=clone(task.draft.patch),request=nextScopedAuthoringRequest(task,inputs,representation);
+  let outcomes=[];
+  if(request){
+    abort();
+    const response=await callModel(request.system,[{role:"user",parts:[{text:request.user}]}],{signal,taskKey:"politicalWorldGeneration",logLabel:"political world scoped batch "+(request.phase||"foundation"),maxTokens:16384,tool:request.tool});
+    abort();
+    const wire=toolResponsePayload(response,request.tool.name),prior=task.draft;
+    try{
+      const result=prior.calls?compileMinimalCompletion({input:task.target,draft:prior,representation,request,wire}):compileMinimalAuthoringProposal({input:task.target,representation,wire});
+      task.draft=result.draft;
+      if(!prior.calls)Object.assign(task.draft.records[0].prototypeEvidence,{request,representation});
+      outcomes=task.draft.records.at(-1).outcomes||[];
+      delete task.draft.authorReviewPending;
+    }catch(error){
+      // A malformed answer is not permission to regenerate another roster.
+      // Keep all earlier facts, retain bounded evidence and stop this actor.
+      const d=prior.calls?clone(prior):createDraft(task.target);
+      d.phase="enrichment";d.calls=prior.calls+1;d.authoringAttempted||=[];d.authorReviewPending=true;
+      const message=String(error?.message||error).slice(0,1200);
+      d.rejected.push({section:"envelope",call:d.calls,error:message});
+      const evidence={request,...(obj(wire)&&JSON.stringify(wire).length<=512000?{wire:clone(wire)}:{})};
+      d.records.push({index:d.calls,groups:[],status:"failed",error:message,...(prior.calls?{completionEvidence:evidence}:{failedFoundationEvidence:evidence})});
+      task.draft=d;
+    }
+  }
+  const draft=task.draft;
+  // Compute the next applicable phase from persisted records. A successful
+  // phase is not repeated just because some individual field was rejected.
+  if(!draft.authorReviewPending&&!nextScopedAuthoringRequest(task,inputs,representation))draft.authorReviewPending=true;
+  const {state,entry}=finish(task,generatedAt);
+  const errors=entry?[]:errorsFor(state,draft,planWork(task.input,draft).blocked);
+  const failure={polityKey,depth:task.depth,needs:state.needs,errors:errors.length?errors:["Political World facts did not satisfy the native completeness gate"]};
+  return {
+    kind:"political-actor",generation:{schemaVersion:1,scenarioDate:inputs.scenarioDate,
+      proposals:entry?[entry]:[],partialProposals:[],failures:entry?[]:[failure],warnings:[],
+      diagnostics:request?[{phase:"fact-compiler",polities:[{polityKey,status:entry?"accepted":"retained",errors,outcomes:outcomes.slice(-128)}]}]:[]},
+    acceptedPolities:entry?[polityKey]:[],unresolvedPolities:entry?[]:[polityKey],warnings:[],
+    factDraft:{polityKey,draft,progress:!same(before,draft.patch),complete:!!entry,phase:draft.phase,requestedGroups:draft.records.at(-1)?.groups||[]},
+  };
+}
+
 // One invocation may spend at most one logical provider request. The caller
 // reserves and persists its global request budget before actual transport.
 export async function executeFactActorTask({inputs,checkpoint,polityKey,allowEntityExpansion,callModel,getCallMetrics,signal,generatedAt=new Date().toISOString()}){
@@ -324,8 +461,10 @@ export async function executeFactActorTask({inputs,checkpoint,polityKey,allowEnt
   const abort=()=>{if(signal?.aborted)throw signal.reason||new DOMException("Political World generation cancelled","AbortError");};
   abort();
   const task=prepareFactActorTask({inputs,checkpoint,polityKey,allowEntityExpansion});
+  if(checkpoint.actorScopedAuthoring===true)return executeScopedAuthoringTask({task,inputs,checkpoint,polityKey,callModel,signal,abort,generatedAt});
   const {draft}=task;
   const before=clone(draft.patch),pendingBefore=clone(draft.pendingRefs),phaseBefore=draft.phase;
+  const structuralBefore=structuralFactFingerprint(draft);
   promote(task);
   let request=null,requestError="",outcomes=[],transportNormalization,transportMalformedContainers;
   if(!draft.authorReviewPending&&!inspect(task.input,draft).actorReady){
@@ -386,11 +525,13 @@ export async function executeFactActorTask({inputs,checkpoint,polityKey,allowEnt
       if(task.input.evidencePolicy==="historical-comprehensive"&&request.plan.entities&&!request.plan.entities.allowNew){
         const targets=request.plan.entities.targets;
         const context=targets.filter(t=>!t.fields.some(f=>["seats","support","influence"].includes(f)));
-        // Preserve cheap homogeneous work across the first automatic
-        // serialization-format transition, not across repeated failures.
+        // Preserve cheap homogeneous or small single-collection work across
+        // the first automatic format transition, not repeated failures.
         const cheapFormatTransition=!preferredBefore&&draft.preferJsonSchema===true&&!outputExhausted&&
           transportMalformedContainers?.length>0&&list(callMetrics?.transportEvents).some(e=>e.stage==="answer"&&e.structuredMode==="tool")&&
-          context.length===targets.length&&context.every(t=>t.fields.length===1&&t.fields[0]!=="issues"&&t.fields[0]===context[0].fields[0]&&t.collection===context[0].collection);
+          context.length===targets.length&&(context.every(t=>t.fields.length===1&&t.fields[0]!=="issues"&&t.fields[0]===context[0].fields[0]&&t.collection===context[0].collection)||
+            transportMalformedContainers.includes("entities")&&!request.plan.entities.flatRecords&&
+            context.length<=4&&context.every(t=>t.collection===context[0].collection));
         if(context.length>1&&!cheapFormatTransition&&(outputExhausted||requestError||!outcomes.some(o=>o.section==="entities"&&o.progress))){
           draft.entityRepairLimit=Math.max(1,Math.floor(context.length/2));
           draft.entityRepairFormat=request.plan.entities.flatRecords||draft.entityRepairFormat==="flat"?"flat":"grouped";
@@ -416,7 +557,17 @@ export async function executeFactActorTask({inputs,checkpoint,polityKey,allowEnt
         // The existing automatic schema fallback is still provider-scoped.
         if(draft.rejected.some(r=>r.call===draft.calls&&r.error==="Unknown or missing repair entity ID"))draft.preferJsonSchema=true;
       }
+      const e=request.plan.entities;
+      const structural=task.input.evidencePolicy==="historical-comprehensive"&&e&&
+        (e.allowNew||e.accounting.some(f=>f!=="reconcileReason")||e.targets.some(t=>t.fields.some(f=>["seats","support","influence"].includes(f))));
+      // Transport failures deserve the existing format recovery opportunity;
+      // they are not evidence that the underlying structural task stalled.
+      const structuralAfter=structuralFactFingerprint(draft);
+      if(draft.structuralRecovery&&draft.structuralRecovery.fingerprint!==structuralAfter)delete draft.structuralRecovery;
+      const structuralStall=structural&&!requestError&&!transportMalformedContainers?.length&&!outputExhausted&&structuralBefore===structuralAfter;
+      if(structuralStall)draft.structuralRecovery={fingerprint:structuralAfter,call:draft.calls,accountingOnlyAttempted:e.accountingOnly===true||draft.structuralRecovery?.accountingOnlyAttempted===true};
       draft.records=[{index:draft.calls,groups:request.groups,status:requestError?"failed":"answered",
+        ...(structuralStall?{structuralStall:true,...(e.accountingOnly?{accountingOnly:true}:{})}:{}),
         requestFingerprint:factFingerprint(request.plan),
         outcomes:outcomes.slice(-128),...(transportNormalization?{transportNormalization}:{}),
         ...(transportMalformedContainers?.length?{transportMalformedContainers}:{}),

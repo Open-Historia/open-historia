@@ -1,12 +1,16 @@
 /*! Detached actor review. Uses the real V2 executor and acceptance gates; never writes scenario canon. */
 import { buildScenarioPoliticalGenerationInputs } from "../../../runtime/politicalWorldGenerationReview.js";
+import { POLITICAL_REPRESENTATIONS } from "../../../runtime/politicalActors.js";
 import { reviewPoliticalAuthoring, reviewPoliticalActorQuality, samePoliticalAuthoringValue, MODERN_DAY_REVIEW_SAMPLE } from "../../../runtime/politicalAuthoringReview.js";
-import { buildPoliticalWorldInputFingerprint, createPoliticalWorldV2Checkpoint, grantPoliticalWorldV2ModelCalls } from "./checkpoint.js";
+import { buildPoliticalWorldInputFingerprint, createPoliticalWorldV2Checkpoint, grantPoliticalWorldV2ModelCalls, recordPoliticalWorldV2ModelCall } from "./checkpoint.js";
 import { temporalVerificationRequiredFor, resetDeferredPoliticalWorldV2Attempts } from "./pipeline.js";
 import { activePoliticalWorldV2Polities, acceptedPoliticalWorldV2ActorTargets } from "./simpleWorklist.js";
 import { runSimplePoliticalWorldV2 } from "./simpleRunner.js";
 import { STAGED_ACTOR_CONTRACT } from "./stagedActorContract.js";
-import { FACT_ACTOR_CONTRACT } from "../politicalWorldV3/factActorTask.js";
+import { FACT_ACTOR_CONTRACT, prepareFactActorTask } from "../politicalWorldV3/factActorTask.js";
+import { MINIMAL_AUTHORING_PROTOTYPE, buildMinimalAuthoringRequest, compileMinimalAuthoringProposal, buildMinimalCompletionRequest, compileMinimalCompletion, explicitSourceClassification } from "../politicalWorldV3/minimalAuthoringProposal.js";
+import { toolResponsePayload } from "../toolResponsePayload.js";
+import { normalizePoliticalWorldCallMetric } from "./callMetrics.js";
 import { politicalEvidencePolicy, isHistoricalExperiment, historicalExperimentAllowed } from "../politicalWorldV3/evidencePolicy.js";
 import { openAuthorReviewSource, evaluateAuthorReview } from "../politicalWorldV3/authorReviewDraft.js";
 import { sourceComparison } from "../politicalWorldV3/factCompiler.js";
@@ -35,6 +39,16 @@ export const preparePoliticalActorReview = ({ details, targets, fresh = false, c
   const baseline = Object.fromEntries(keys.map(key => [key, source.politicalActors.byPolity[key] || null]));
   inputs.actorEvidencePolicy=evidencePolicy;
   inputs.actorEvaluationByPolity=baseline;
+  // Only an explicit classification in the scenario source is authoritative.
+  // A normalized fallback representation is not an authored classification.
+  inputs.actorClassificationByPolity=Object.fromEntries(keys.flatMap(key=>{
+    const classification=explicitSourceClassification(details.data.world.politicalActors?.byPolity?.[key]?.politicalSystem);
+    return classification?[[key,classification]]:[];
+  }));
+  inputs.actorAuthoringRepresentationByPolity=Object.fromEntries(keys.flatMap(key=>{
+    const rep=details.data.world.politicalActors?.byPolity?.[key]?.politicalSystem?.representation;
+    return Object.values(POLITICAL_REPRESENTATIONS).includes(rep)?[[key,rep]]:[];
+  }));
   if(evidencePolicy==="saved-actor")inputs.actorEvidenceByPolity=baseline;
   // Fresh review rebuilds actors, not the scenario author's definition of
   // the measured legislature. Preserve a known body/capacity as input scope.
@@ -55,7 +69,7 @@ const readyKeys = (checkpoint, prepared) => acceptedPoliticalWorldV2ActorTargets
   ["political-actor", "governing-alignment", ...(checkpoint.historicalVerificationRequired ? ["historical-verification"] : [])].every(stage => checkpoint.coverage?.[stage]?.includes(key)));
 export const summarizePoliticalActorReview = (checkpoint, prepared) => {
   const ready = readyKeys(checkpoint, prepared);
-  return { kind: "political-actor-review-report-v1", sourceId: prepared.sourceId, sourceFingerprint: prepared.sourceFingerprint, scenarioDate: prepared.inputs.scenarioDate, historyAuthority: prepared.inputs.historyAuthority, historicalVerificationRequired: checkpoint.historicalVerificationRequired, fresh: prepared.fresh, allowEntityExpansion: prepared.expansion, modelPin: prepared.modelPin, benchmarkRun:prepared.benchmarkRun, actorConcurrency:prepared.actorConcurrency||1, evidencePolicy:prepared.evidencePolicy||"strict", ready, modelCalls: checkpoint.modelCalls, totalModelCallCeiling: checkpoint.totalModelCallCeiling, ceilingGrants:structuredClone(checkpoint.ceilingGrants||[]), callMetrics: checkpoint.modelCallMetrics, actorGenerationContract:checkpoint.actorGenerationContract, actorStageDiagnostics:checkpoint.actorStageDiagnostics, actorStageFeedback:checkpoint.actorStageFeedback, factDraftsByPolity:structuredClone(checkpoint.factDraftsByPolity||{}), authorReviewsByPolity:structuredClone(checkpoint.authorReviewsByPolity||{}), attempts: checkpoint.attempts, retryContext: checkpoint.retryContext, pauseReason: checkpoint.pauseReason, warnings: checkpoint.warnings, lastError: checkpoint.lastError,
+  return { kind: "political-actor-review-report-v1",...(checkpoint.actorScopedAuthoring===true?{authoringStrategy:"scoped-batch"}:{}), sourceId: prepared.sourceId, sourceFingerprint: prepared.sourceFingerprint, scenarioDate: prepared.inputs.scenarioDate, historyAuthority: prepared.inputs.historyAuthority, historicalVerificationRequired: checkpoint.historicalVerificationRequired, fresh: prepared.fresh, allowEntityExpansion: prepared.expansion, modelPin: prepared.modelPin, benchmarkRun:prepared.benchmarkRun, actorConcurrency:prepared.actorConcurrency||1, evidencePolicy:prepared.evidencePolicy||"strict", ready, modelCalls: checkpoint.modelCalls, totalModelCallCeiling: checkpoint.totalModelCallCeiling, ceilingGrants:structuredClone(checkpoint.ceilingGrants||[]), callMetrics: checkpoint.modelCallMetrics, actorGenerationContract:checkpoint.actorGenerationContract, actorStageDiagnostics:checkpoint.actorStageDiagnostics, actorStageFeedback:checkpoint.actorStageFeedback, factDraftsByPolity:structuredClone(checkpoint.factDraftsByPolity||{}), authorReviewsByPolity:structuredClone(checkpoint.authorReviewsByPolity||{}), attempts: checkpoint.attempts, retryContext: checkpoint.retryContext, pauseReason: checkpoint.pauseReason, warnings: checkpoint.warnings, lastError: checkpoint.lastError,
     actors: prepared.keys.map(key => {
       const before = prepared.baseline[key];
       const after = checkpoint.stagedWorld?.politicalActors?.byPolity?.[key] || null;
@@ -63,7 +77,7 @@ export const summarizePoliticalActorReview = (checkpoint, prepared) => {
     }) };
 };
 const running = new Set();
-export const runPoliticalActorReview = async ({ prepared, maxModelCalls, callModel, signal, onProgress, onPhase, retryDeferred = false, expectedReviewId = null, requireNew = false, continuation = null } = {}) => {
+export const runPoliticalActorReview = async ({ prepared, maxModelCalls, callModel, signal, onProgress, onPhase, retryDeferred = false, expectedReviewId = null, requireNew = false, continuation = null, scopedAuthoring = false } = {}) => {
   let cap = Number(maxModelCalls);
   // An ordinary review call still uses the original 1-32 absolute cap.
   // Only an explicit, matching saved-run continuation may extend it.
@@ -80,13 +94,19 @@ export const runPoliticalActorReview = async ({ prepared, maxModelCalls, callMod
   try {
     let checkpoint = await loadPoliticalWorldV2Checkpoint(id);
     if(requireNew&&checkpoint)throw new Error("Actor review run already exists. Open the saved run instead.");
+    if(scopedAuthoring||checkpoint?.actorScopedAuthoring===true){
+      if(scopedAuthoring&&!requireNew||!prepared.fresh||prepared.keys.length!==10||prepared.generationContract!==FACT_ACTOR_CONTRACT||prepared.evidencePolicy!=="historical-authoring"||!prepared.modelPin?.id||prepared.keys.some(k=>!Object.hasOwn(prepared.inputs.actorAuthoringRepresentationByPolity||{},k)))throw Error("Scoped batch requires ten fresh actors with explicit scenario representations and a pinned historical-authoring model.");
+    }
     if (checkpoint && (checkpoint.actorReviewOnly !== true || checkpoint.actorGenerationContract!==(prepared.generationContract||FACT_ACTOR_CONTRACT) || checkpoint.inputFingerprint !== prepared.sourceFingerprint || (checkpoint.actorEvidencePolicy||"strict")!==(prepared.evidencePolicy||"strict"))) throw new Error("Actor review checkpoint does not match the saved scenario.");
     if(continuation!==null&&(!checkpoint||checkpoint.modelCalls!==continuation.modelCalls||
       checkpoint.totalModelCallCeiling!==continuation.totalModelCallCeiling))
       throw new Error("Saved actor review changed. Open the saved run again before continuing.");
+    if(checkpoint&&checkpoint.actorScopedAuthoring!==true&&Object.values(checkpoint.factDraftsByPolity||{}).some(d=>d.authoringPrototype===MINIMAL_AUTHORING_PROTOTYPE))
+      return {prepared,checkpoint,report:summarizePoliticalActorReview(checkpoint,prepared)};
     if (!checkpoint) {
       checkpoint = createPoliticalWorldV2Checkpoint({ scenarioId:id, scenarioDate:prepared.inputs.scenarioDate, inputFingerprint:prepared.sourceFingerprint, stagedWorld:prepared.inputs.world, totalModelCallCeiling:cap, maxModelCalls:cap });
       checkpoint.actorReviewOnly = true;
+      if(scopedAuthoring)checkpoint.actorScopedAuthoring=true;
       checkpoint.actorGenerationContract = prepared.generationContract||FACT_ACTOR_CONTRACT;
       checkpoint.allowEntityExpansion = prepared.expansion;
       checkpoint.actorEvidencePolicy=prepared.evidencePolicy||"strict";
@@ -116,6 +136,107 @@ export const runPoliticalActorReview = async ({ prepared, maxModelCalls, callMod
     return { prepared, checkpoint:result, report:summarizePoliticalActorReview(result,prepared) };
   } finally { running.delete(id); }
 };
+// The proposal is deliberately separate from the automatic generation scheduler.
+export async function runMinimalPoliticalAuthoringReview({prepared,representation,maxModelCalls=4,callModel=callAI,signal,onProgress,onPhase}={}){
+  if(![1,2,4].includes(maxModelCalls))throw Error("Minimal authoring permits one, two or four logical calls.");
+  if(prepared?.generationContract!==FACT_ACTOR_CONTRACT||!prepared.fresh||prepared.keys?.length!==1||!prepared.modelPin?.id||!["historical-authoring","simulation"].includes(prepared.evidencePolicy))
+    throw Error("Minimal authoring requires one fresh actor, a pinned model and explicit estimation permission.");
+  const id=prepared.reviewId,key=prepared.keys[0];
+  if(running.has(id))throw Error("Actor review is already running.");
+  running.add(id);
+  try{
+    if(await loadPoliticalWorldV2Checkpoint(id))throw Error("Actor review run already exists. Open the saved run instead.");
+    const checkpoint=createPoliticalWorldV2Checkpoint({scenarioId:id,scenarioDate:prepared.inputs.scenarioDate,inputFingerprint:prepared.sourceFingerprint,stagedWorld:prepared.inputs.world,totalModelCallCeiling:maxModelCalls,maxModelCalls});
+    checkpoint.actorReviewOnly=true;
+    checkpoint.actorGenerationContract=FACT_ACTOR_CONTRACT;
+    checkpoint.actorEvidencePolicy=prepared.evidencePolicy;
+    checkpoint.allowEntityExpansion=prepared.expansion;
+    checkpoint.historicalVerificationRequired=temporalVerificationRequiredFor(prepared.inputs.world,prepared.inputs.scenarioDate);
+    const task=prepareFactActorTask({inputs:prepared.inputs,checkpoint,polityKey:key,allowEntityExpansion:prepared.expansion});
+    if(task.original)throw Error("Minimal authoring cannot overwrite an existing actor.");
+    const request=buildMinimalAuthoringRequest({input:task.target,roundZeroContext:prepared.inputs.roundZeroContext,representation});
+    const abort=()=>{if(signal?.aborted)throw signal.reason||new DOMException("Cancelled","AbortError");};
+    abort();
+    recordPoliticalWorldV2ModelCall(checkpoint,{type:"political-actor",stage:"authoring-proposal"});
+    checkpoint.currentTask={type:"political-actor",targets:[key]};
+    onPhase?.("generating");
+    onProgress?.(structuredClone(checkpoint));
+    const sink={},started=Date.now();
+    const response=await callModel(request.system,[{role:"user",parts:[{text:request.user}]}],{signal,taskKey:"politicalWorldGeneration",logLabel:"political world minimal authoring prototype",maxTokens:16384,tool:request.tool,__pinnedModel:prepared.modelPin,__metricsSink:sink});
+    const elapsedMs=Date.now()-started;
+    abort();
+    const wire=toolResponsePayload(response,request.tool.name);
+    const result=compileMinimalAuthoringProposal({input:task.target,representation,wire});
+    Object.assign(result.draft.records[0].prototypeEvidence,{request,representation});
+    checkpoint.factDraftsByPolity={[key]:result.draft};
+    checkpoint.modelCallMetrics=[normalizePoliticalWorldCallMetric({...sink,call:1,type:"political-actor",targets:[key],outcome:"answered",elapsedMs,systemChars:request.system.length,userChars:request.user.length,replyChars:JSON.stringify(wire).length})];
+    checkpoint.currentTask=null;
+    checkpoint.status="paused";
+    checkpoint.pauseReason="Minimal authoring proposal retained for human review";
+    let saved=await savePoliticalWorldV2Checkpoint(checkpoint);
+    onProgress?.(checkpoint,saved.persistence);
+    let currentDraft=result.draft;
+    const phases=maxModelCalls===1?[]:maxModelCalls===2?["all"]:["structure","entities","national"];
+    let completedAny=false;
+    for(const phase of phases){
+      if(signal?.aborted)break;
+      if(!saved.persistence?.durable){
+        checkpoint.pauseReason="Completion skipped because the retained proposal could not be saved durably";
+        saved=await savePoliticalWorldV2Checkpoint(checkpoint);
+        onProgress?.(checkpoint,saved.persistence);
+        break;
+      }
+      const completion=buildMinimalCompletionRequest({input:task.target,roundZeroContext:prepared.inputs.roundZeroContext,representation,draft:currentDraft,phase});
+      if(!completion)continue;
+      completedAny=true;
+      abort();
+      recordPoliticalWorldV2ModelCall(checkpoint,{type:"political-actor",stage:"authoring-completion"});
+      const call=checkpoint.modelCalls;
+      checkpoint.currentTask={type:"political-actor",targets:[key]};
+      checkpoint.pauseReason="Political "+phase+" completion call reserved; proposal retained";
+      saved=await savePoliticalWorldV2Checkpoint(checkpoint);
+      onProgress?.(checkpoint,saved.persistence);
+      const metrics={},began=Date.now();
+      let reply=null,failed=false;
+      try{
+        abort();
+        if(!saved.persistence?.durable)throw Error("Completion reservation could not be saved durably; no provider call made");
+        const response=await callModel(completion.system,[{role:"user",parts:[{text:completion.user}]}],{signal,taskKey:"politicalWorldGeneration",logLabel:"political world authoring "+phase+" completion",maxTokens:16384,tool:completion.tool,__pinnedModel:prepared.modelPin,__metricsSink:metrics});
+        abort();
+        reply=toolResponsePayload(response,completion.tool.name);
+        const completed=compileMinimalCompletion({input:task.target,draft:currentDraft,representation,request:completion,wire:reply});
+        currentDraft=completed.draft;
+        checkpoint.factDraftsByPolity[key]=currentDraft;
+        checkpoint.modelCallMetrics.push(normalizePoliticalWorldCallMetric({...metrics,call,type:"political-actor",targets:[key],outcome:"answered",elapsedMs:Date.now()-began,systemChars:completion.system.length,userChars:completion.user.length,replyChars:JSON.stringify(reply).length}));
+        checkpoint.pauseReason="Political authoring and completion finished; review retained proposal";
+      }catch(error){
+        // No retry, and never discard earlier accepted facts.
+        const retained=structuredClone(currentDraft);
+        retained.calls=call;
+        const message=String(error?.message||error).slice(0,5000);
+        retained.records.push({index:call,groups:[],status:"failed",error:message,completionEvidence:{request:completion,...(reply&&JSON.stringify(reply).length<=512000?{wire:reply}:{})}});
+        currentDraft=retained;
+        checkpoint.factDraftsByPolity[key]=retained;
+        checkpoint.modelCallMetrics.push(normalizePoliticalWorldCallMetric({...metrics,call,type:"political-actor",targets:[key],outcome:"error",elapsedMs:Date.now()-began,systemChars:completion.system.length,userChars:completion.user.length}));
+        checkpoint.pauseReason="Completion failed; "+(call===2?"first proposal retained":"earlier proposal retained")+" for review";
+        checkpoint.lastError=message;
+        failed=true;
+      }
+      checkpoint.currentTask=null;
+      checkpoint.status="paused";
+      saved=await savePoliticalWorldV2Checkpoint(checkpoint);
+      onProgress?.(checkpoint,saved.persistence);
+      if(failed)break;
+    }
+    if(phases.length&&!completedAny&&!result.state.actorReady&&saved.persistence?.durable&&!signal?.aborted){
+      checkpoint.pauseReason="Completion unavailable: no usable closed roster or remaining writable targets; review the retained proposal and rejected facts.";
+      saved=await savePoliticalWorldV2Checkpoint(checkpoint);
+      onProgress?.(checkpoint,saved.persistence);
+    }
+    return {prepared,checkpoint,report:summarizePoliticalActorReview(checkpoint,prepared)};
+  }finally{running.delete(id);}
+}
+
 export const applyPoliticalActorReview = ({ review, freshDetails, polityKey, countryTags = null } = {}) => {
   const { prepared, checkpoint } = review || {};
   if (!prepared || prepared.fresh || !prepared.baseline?.[polityKey] || checkpoint?.actorReviewOnly !== true || prepared.keys.length !== 1 || prepared.keys[0] !== polityKey || !readyKeys(checkpoint,prepared).includes(polityKey)) throw new Error("Only a completed single-profile enrichment can be applied.");
@@ -138,6 +259,17 @@ export const listPoliticalActorReviewRuns = async scenarioId => {
       return [{...row,keys,fresh:p[4]==="fresh",expansion:p[5]==="expand",generationContract,benchmarkRun,modelPin:JSON.parse(decodeURIComponent(p[9])),evidencePolicy:politicalEvidencePolicy(p[10])}];
     }catch{return [];}
   });
+};
+export const deletePoliticalActorReviewRuns=async({scenarioId,reviewIds}={})=>{
+  if(!scenarioId||!Array.isArray(reviewIds)||!reviewIds.length)throw Error("Select saved review runs to delete.");
+  const ids=[...new Set(reviewIds)],known=new Set((await listPoliticalActorReviewRuns(scenarioId)).map(row=>row.reviewId));
+  if(ids.some(id=>!known.has(id)))throw Error("Saved review run does not belong to this scenario.");
+  if(ids.some(id=>running.has(id)))throw Error("Cannot delete a running actor review.");
+  for(const id of ids)running.add(id);
+  try{
+    const {deletePoliticalActorReviewCheckpoints}=await import("./storage.js");
+    return await deletePoliticalActorReviewCheckpoints(scenarioId,ids);
+  }finally{for(const id of ids)running.delete(id);}
 };
 export const openPoliticalActorReview = async ({prepared,expectedReviewId}) => {
   if(prepared.reviewId!==expectedReviewId)throw new Error("Actor review checkpoint does not match the saved scenario.");

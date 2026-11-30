@@ -23,3 +23,13 @@ test("no invented issue for optional, satisfied or ambiguous fields",()=>{
  const unknown=politicalReviewNavigation({needs:["future_unknown_requirement"]},draft);
  assert.equal(unknown[0].route,null);
 });
+
+test("invalid draft navigates to the missing regime field and excess seat ledger",()=>{
+ const groups=politicalReviewNavigation({valid:false,needs:["political_system","quantitative_landscape","entity_public_context"],classificationFields:["regimeCharacter"],chamber:{status:"overallocated",capacity:543,recorded:551,unaccounted:0},publicContext:[{collection:"parties",id:"inc",fields:["publicForeignPolicy"]}]},draft);
+ const classification=groups.find(g=>g.key==="political_system");
+ assert.deepEqual(classification.route,{section:"government",anchor:"system",field:"regimeCharacter"});
+ assert.equal(classification.detail.value,"Regime character");
+ assert.equal(reviewAttention(groups,"government",null,null,"regimeCharacter"),true);
+ assert.equal(groups.find(g=>g.key==="quantitative_landscape").detail.value,8);
+ assert.equal(reviewAttention(groups,"parties","foreign-policy","inc"),true);
+});

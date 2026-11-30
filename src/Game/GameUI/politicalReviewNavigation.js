@@ -31,11 +31,13 @@ export function politicalReviewNavigation(result,draft){
    groups.push({key,label:labels[key]||human(key),route:route||unique[0]||null,items:unique,detail});
  };
  const gap=result.chamber?.unaccounted;
- add("political_system",root("government","system"));
+ const classificationField=list(result.classificationFields)[0];
+ add("political_system",root("government","system",classificationField??null),[],classificationField?{label:"Missing classification",value:list(result.classificationFields).map(f=>({politicalSystemType:"System type",politicalRepresentation:"Representation",regimeCharacter:"Regime character"}[f]||human(f))).join(", ")}:null);
  add("governing_structure",root("government","leadership"));
  add("representation_entities",rosterRoute(),[],null);
  if(list(result.missingSeats).length||list(result.missingMetrics).length)needs.add("quantitative_landscape");
- add("quantitative_landscape",quantitative,metricTargets,rep==="electoral"&&gap>0?{label:"Unaccounted seats",value:gap}:null);
+ const excess=result.chamber?.recorded-result.chamber?.capacity;
+ add("quantitative_landscape",quantitative,metricTargets,rep==="electoral"&&excess>0?{label:"Excess seats",value:excess}:rep==="electoral"&&gap>0?{label:"Unaccounted seats",value:gap}:null);
  add("entity_response_profiles",null,needs.has("entity_response_profiles")?targets(result.responseProfiles,"issues"):[]);
  add("governing_entity_context",null,needs.has("governing_entity_context")?targets(result.governingContext):[]);
  add("entity_public_context",null,needs.has("entity_public_context")?targets(result.publicContext):[]);

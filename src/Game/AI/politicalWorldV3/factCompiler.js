@@ -122,6 +122,18 @@ function electionPatch(s,date){
   if(!n)throw Error("Invalid election schedule");
   return n;
 }
+// Compare only the generated roster/classification/ledger lane. Context
+// enrichment can progress independently without making a stalled ledger new.
+export function structuralFactFingerprint(draft){
+  const p=draft.patch||{},g=p.government||{};
+  return factFingerprint({
+    system:project(p.politicalSystem,["type","representation","regimeCharacter"]),
+    government:project(g,["legislature","legislatureSeats","legislatureVacancies","legislatureIndependentSeats","rulingPartyIds","coalitionPartyIds"]),
+    parties:list(p.parties).map(e=>project(e,["id","name","role","seats","support","influence"])),
+    blocs:list(p.powerBlocs).map(e=>project(e,["id","name","kind","influence"])),
+    pendingRefs:draft.pendingRefs
+  });
+}
 export function createDraft(input){
   // Known chamber scope is task-owned, not a model-generated claim.
   const patch=input.mode!=="enrich"&&Object.keys(input.scope).length?{government:clone(input.scope)}:{};
@@ -399,7 +411,7 @@ export function discardInapplicablePartyReferences(input,draft,outcomes=[]){
 // Newly generated historical baselines must make a coherent explicit
 // classification before their representation-specific numeric channels run.
 // Do not constrain authored or legacy custom classifications.
-function historicalClassificationError(input,draft,part,entities){
+export function historicalClassificationError(input,draft,part,entities){
   const old=rawActor(input,draft).politicalSystem||{};
   const type=part.system??old.type,representation=part.representation??old.representation,regime=part.regime??old.regimeCharacter;
   if(!actors.POLITICAL_SYSTEM_TYPES.includes(type)||!Object.values(actors.POLITICAL_REPRESENTATIONS).includes(representation)||!actors.POLITICAL_REGIME_CHARACTERS.includes(regime)){
@@ -609,7 +621,7 @@ function applyEntities(input,draft,value,outcomes,plan){
     // arrays remain replayable, but anonymous array rows are never assigned
     // to an entity by position, aliases, or generated prose.
     let entries;
-    if(plan?.recordIds){
+    if(plan?.recordIds||plan&&!plan.allowNew&&Array.isArray(rows)&&rows.some(row=>rec(row)&&own(row,"id"))){
       // A closed repair uses plain ID-bearing records, never dynamic property
       // names, positional assignment, or a guessed identity from prose.
       if(!Array.isArray(rows)||rows.length>128){audit(draft,outcomes,"entities","entities."+k,"Expected bounded ID-bearing entity array");continue;}
@@ -627,12 +639,22 @@ function applyEntities(input,draft,value,outcomes,plan){
     }else if(Array.isArray(rows)&&rows.length<=128){
       entries=[];
       for(const [index,body] of rows.entries()){
-        // Constrained open governing repairs accept new named rows alongside
-        // exact previously requested IDs. A supplied ID is authoritative only
+        // Open repairs accept new named rows alongside exact previously
+        // requested IDs, even when the provider omits the redundant name.
+        // A supplied ID is authoritative only
         // as a locator for an existing target; never create from a model ID.
-        if((plan?.referenceRepair||plan?.foundationRepair)&&rec(body)&&own(body,"id")){
+        if((plan?.referenceRepair||plan?.foundationRepair||plan?.allowNew&&plan.targets.length>0)&&rec(body)&&own(body,"id")){
           const path="entities."+k+"["+index+"]";
           const e=existing.find(e=>e.id===body.id),t=plan.targets.find(t=>t.collection===collection&&t.id===body.id);
+          // Discovery is name-based. A redundant, unknown model ID is not a
+          // canonical identity, but must never disguise a known entity.
+          if(!e&&!t&&typeof body.id==="string"&&body.id.trim()&&typeof body.name==="string"&&
+            nameKey(body.name)&&plan.allowNew&&!plan.referenceRepair&&!plan.foundationRepair&&(!plan.newCollections||plan.newCollections.includes(collection))&&
+            ![...list(before.parties),...list(before.powerBlocs)].some(x=>x.id===body.id||x.id===body.name||entityNames(x).includes(nameKey(body.name)))&&
+            !list(draft.overlapCorrections).some(x=>x.discardedEntity?.id===body.id)){
+            const {id:_id,...fields}=body;
+            entries.push([index,fields]);continue;
+          }
           if(!e||!t||typeof body.id!=="string"){audit(draft,outcomes,"entities",path,"Unknown or missing repair entity ID");continue;}
           if(own(body,"name")&&body.name!==e.name&&body.name!==e.id){audit(draft,outcomes,"entities",path,"Conflicting repair entity identity");continue;}
           const {id:_id,...fields}=body;
@@ -647,8 +669,9 @@ function applyEntities(input,draft,value,outcomes,plan){
         const t=plan.targets.find(t=>t.collection===collection&&t.id===id);
         const e=existing.find(e=>e.id===id);
         if(!t||!e||!rec(body)){audit(draft,outcomes,"entities",path,"Unknown or invalid keyed entity target");continue;}
-        if(own(body,"name")&&body.name!==e.name&&body.name!==id){audit(draft,outcomes,"entities",path,"Conflicting keyed entity identity");continue;}
-        entries.push([id,{...body,name:id}]);
+        if(own(body,"name")&&body.name!==e.name&&body.name!==id||own(body,"id")&&body.id!==id){audit(draft,outcomes,"entities",path,"Conflicting keyed entity identity");continue;}
+        const {id:_id,...fields}=body;
+        entries.push([id,{...fields,name:id}]);
       }
     }else{audit(draft,outcomes,"entities","entities."+k,"Expected bounded entity records");continue;}
     for(const [index,raw] of entries){
@@ -882,8 +905,8 @@ export function applyFacts(input,draft,reply,allowed=wireGroups,plan=null){
   }
   return outcomes;
 }
-export function inspect(input,draft){
-  const actor=candidate(input,draft), raw=rawActor(input,draft);
+function inspectActor(input,draft,actor,valid){
+  const raw=rawActor(input,draft);
   const needs=native.assessPoliticalGenerationNeeds(actor,input.depth,options);
   const chamber=native.assessPoliticalLegislativeCoverage(actor);
   const representation=native.assessPoliticalRepresentationCoverage(actor,{requireGeneratedCoverage:true});
@@ -894,9 +917,12 @@ export function inspect(input,draft){
   const pending=Object.keys(draft.pendingRefs);
   const complete=needs.length===0&&missingMetrics.length===0&&pending.length===0&&missingSeats.length===0;
   // Historical verification deliberately not executed in this experiment.
-  const actorReady=complete, ready=actorReady&&draft.aligned&&!input.authority?.referenceAllowed;
+  const actorReady=valid&&complete, ready=actorReady&&draft.aligned&&!input.authority?.referenceAllowed;
   return {actorReady,ready,needs,missingMetrics,missingSeats,pendingReferences:clone(draft.pendingRefs),chamber,representation,quality:reviewPoliticalActorQuality(actor),sourceComparison:sourceComparison(input,actor),actor,patch:clone(draft.patch),alignment:draft.alignment,historicalVerification:input.authority?.referenceAllowed?"not-run":"not-authorized"};
 }
+export function inspect(input,draft){return inspectActor(input,draft,candidate(input,draft),true);}
+// Diagnostics only: never normalize invalid drafts into a usable candidate.
+export function inspectInvalidReview(input,draft){return inspectActor(input,draft,rawActor(input,draft),false);}
 // Derive outstanding work from native completeness, actual raw presence,
 // and immutable authoring scope. A blocked source gap is not a request to
 // invent an entity or silently change an authored allocation.
@@ -973,10 +999,13 @@ export function planWork(input,draft){
   // Missing numeric facts must not lock a known incomplete electoral roster.
   // Allow the same narrowly named reference repair before ledger closure.
   const earlyReferenceRepair=a.politicalSystem?.representation==="electoral"&&Number.isSafeInteger(i.chamber.capacity)&&
-    (i.missingMetrics.some(m=>m.collection==="parties")||i.missingSeats.length>0);
+    (missingAccounting||insufficient||i.missingMetrics.some(m=>m.collection==="parties")||i.missingSeats.length>0);
+  // A named governing-reference gap determines discovery scope, not the
+  // completeness of the unrelated competitive ledger. Resolve those names
+  // before requesting general coverage; never expand a reference repair into
+  // an unrestricted search simply because seats are also missing.
   const referenceRepair=input.evidencePolicy==="historical-comprehensive"&&input.mode!=="enrich"&&
-    !rosterMissing&&(earlyReferenceRepair||!missingAccounting&&!insufficient&&!i.missingMetrics.length&&!i.missingSeats.length)&&
-    unresolvedNames.length>0&&politicalDomainContract(raw,input.baseline).allowNewParties;
+    !rosterMissing&&unresolvedNames.length>0&&politicalDomainContract(raw,input.baseline).allowNewParties;
   const expand=input.mode!=="enrich"&&(rosterMissing||referenceRepair||((missingAccounting||insufficient)&&!i.missingMetrics.length&&!i.missingSeats.length));
   const allowNew=expand;
   const coverageRepair=allowNew&&insufficient;
@@ -1207,7 +1236,7 @@ export function politicalEvidence(actor){
 export function projectPoliticalRequestState(actor,plan,{compactRepair=false}={}){
   const state=politicalEvidence(actor);
   if(!state)return state;
-  const numeric=plan.entities?.allowNew||plan.entities?.targets.some(t=>t.fields.some(f=>["seats","support","influence"].includes(f)));
+  const numeric=plan.entities?.allowNew||plan.entities?.accountingOnly||plan.entities?.targets.some(t=>t.fields.some(f=>["seats","support","influence"].includes(f)));
   const targetByName=new Map((plan.entities?.targets||[]).map(t=>[t.collection+"\u0000"+t.name,t]));
   const structural=compactRepair&&plan.entities?.foundationRepair;
   const compactLedger=compactRepair&&plan.entities&&numeric&&!plan.entities.allowNew&&
@@ -1262,7 +1291,72 @@ export function sourceComparison(input,actor){
   }
   return {basis:"saved scenario actor comparison, not external historical verification",rosterStatus:missing.length?"differs-from-saved-roster":"saved-roster-covered",matches,missing,added,government:{headOfState:{source:officeName(source.government?.headOfState),draft:officeName(actor.government?.headOfState)},headOfGovernment:{source:officeName(source.government?.headOfGovernment),draft:officeName(actor.government?.headOfGovernment)}},sourceQuality:reviewPoliticalActorQuality(source)};
 }
-function entitySchema(input,plan,domain){
+// Comprehensive is one political profile, not a request for every optional
+// field the native compiler knows how to store. The generation projection is
+// deliberately smaller than the accepted native fact vocabulary: previously
+// archived valid replies and optional supported facts remain compilable.
+function comprehensiveEntityFields(input,k){
+  return new Set(["name","shortName","aliases","color",...(k==="parties"?["nativeName","shortNameNative","role"]:["kind","status"]),
+    ...numericalFields(k),...(input.depth!=="minimal"?["ideology","priorities","issues"]:[]),
+    ...native.politicalPublicContextFields(input.depth).map(wireField)]);
+}
+const comprehensiveRootFields={
+  government:["system","representation","regime","form","headOfState","headOfGovernment","decisionMaker","legislature","capacity","election","ruling","coalition","coalitionName"],
+  national:["ideology","goals","fears","ambitions","domesticPressures","approval","stability"],
+  behavior:["traits","perceptions"]
+};
+function comprehensiveInstruction(input,plan,{freshProfile,optionalChamberAccounting}){
+  const e=plan.entities,g=plan.government,lines=[
+    "Create a plausible political simulation baseline for "+input.key+" on "+input.date+". Supplied scenario canon, existing facts and chamber scope take precedence. Historical knowledge through this date and defensible provisional simulation estimates are authorized; they are not independently verified evidence. No later events or invented sources. Preserve established facts. Return only the requested JSON groups and fields, never JSON encoded as text."
+  ];
+  if(freshProfile)lines.push("Generate the complete requested political profile in this response. Finish every applicable core field before adding optional details. Use concise, specific language.");
+  if(g){
+    if(g.fields.some(f=>["system","representation","regime"].includes(f)))lines.push("Give a coherent system, representation and regime together: a dominant party in a competitive democracy uses electoral; a ruling-party state uses party_state; meaningful palace factions use court_factions. Use none only when no represented political forces apply.");
+    if(g.fields.some(f=>["headOfState","headOfGovernment","decisionMaker","form"].includes(f)))lines.push("Give actual governing offices and government form where requested; omit inapplicable offices.");
+    if(g.fields.some(f=>["ruling","coalition"].includes(f)))lines.push("Use exact party names from the roster for ruling and coalition, not coalition labels, people or blocs. Omit inapplicable lists.");
+    if(g.fields.includes("election"))lines.push("For scheduled elections use YYYY, YYYY-MM, YYYY-MM-DD or an explicit date range; otherwise omit or give an explicit unknown reason.");
+  }
+  if(e){
+    const numeric=e.allowNew||e.accounting.some(f=>f!=="reconcileReason")||e.targets.some(t=>t.fields.some(f=>["seats","support","influence"].includes(f)));
+    if(e.referenceRepair)lines.push("Resolve ONLY the named missing governing references in requested.entities.referenceRepair.missingNames. Correct the governing list if a name is wrong, use the exact existing identity if it exists, or add that genuinely missing party with its applicable facts. No unrelated party discovery. A remaining ledger gap may stay unresolved; do not invent parties or accounting to close it.");
+    else if(e.allowNew)lines.push("List distinct material political forces once. Include actual seat-holding parties and significant extra-parliamentary parties; do not duplicate alliance totals and their constituent parties. Add only genuinely missing parties in repair requests. No filler, no individuals counted again as parties. For representation none omit parties when inapplicable.");
+    if(e.foundationRepair||input.acquisitionOnly)lines.push("Supply only the requested roster, governing references and numerical foundations; no deferred political prose or issue profiles.");
+    if(numeric){
+      lines.push("Electoral parties use support; party-state parties and independent blocs use influence. Percentages have at most one decimal: write 80 for eighty percent, not 0.8. The complete named electoral roster should cover at least "+native.POLITICAL_GENERATED_ELECTORAL_NAMED_COVERAGE_MIN+"% of support; combined party support or party-state party influence must not exceed 100%. Independent bloc influence is not a pooled allocation.");
+      lines.push("Seats are integers, independent of polling. For a known electoral chamber, actual party seats + unaffiliated members (independentSeats) + vacancies must "+(e.referenceRepair?"not exceed capacity in this scoped repair; the complete ledger must ultimately balance":"equal capacity when the ledger is complete")+". Do not count omitted parties as independents or treat a remainder as evidence of vacancy. Give explicit zero only if defensible. Existing numerical revisions are optional and require actual numeric fields with reconcileReason; preserve authored quantities.");
+    }
+    if(optionalChamberAccounting)lines.push("Known chamber accounting is optional when not required by electoral representation. Count actual appointed non-party and unaffiliated members where applicable; never convert influence to seats.");
+    if(e.overlapRepair)lines.push("Use overlapCorrection only for an unreferenced generated aggregate of at least two distinct already listed constituent parties, with exact IDs and reason. Never remove a genuine distinct force.");
+    if(e.excludedOverlaps?.length)lines.push("Do not reintroduce the excluded aggregate identities.");
+    if(e.coverageRepair&&!e.referenceRepair)lines.push("Use the existing coverage and chamber ledger. Correct or add only what is needed to represent genuinely missing political forces; do not inflate support to meet the floor.");
+    if(e.accountingOnly)lines.push("The roster and per-party quantities are fixed. Return only requested explicit numeric accounting fields and a revision reason if needed; no party records.");
+    else if(e.boundEntity)lines.push("Return entities as one object of missing fields for "+e.targets[0].name+". The engine already binds this response to that target. No ID, name or party list.");
+    else if(e.flatRecords)lines.push("Return entities as ONE JSON array of records with the exact id and its requested fields; no grouping or repeated names.");
+    else if(e.recordIds)lines.push("Return parties or blocs as arrays with the exact requested id in each record. Supply only that identity's requested fields; omit unsupported records.");
+    else if(!e.allowNew)lines.push("Return parties or blocs as objects keyed by the exact stable IDs in the schema. Each key supplies only its requested missing fields; do not repeat the name or return arrays.");
+    else lines.push("For new entities return their actual name, not a model-generated ID. Existing targets may use the exact supplied name or ID. Optional revisions are permissions, not facts to repeat. Use a six-digit hex color only if known.");
+    if(e.newEntityFields)lines.push("requested.entities.newEntityFields describes native completeness for NEW records. Supply all applicable core fields for a new identity, not just its name and quantities.");
+    if(!input.acquisitionOnly&&!e.foundationRepair){
+      const fields=new Set(e.targets.flatMap(t=>t.fields));
+      if(e.allowNew)for(const f of comprehensiveEntityFields(input,"parties"))fields.add(f);
+      if(fields.has("description"))lines.push("For each requested description, write a short distinctive account of the entity and its constituency or power base.");
+      if(fields.has("ideology"))lines.push("Give concrete ideology where requested.");
+      if(fields.has("priorities"))lines.push("Include priorities explicitly where requested: 1-3 concise domestic policy priorities in their own array.");
+      if(fields.has("foreignPolicy"))lines.push("Give 1-3 concise foreign-policy positions in their own array where requested.");
+    }
+    if(!input.acquisitionOnly&&!e.foundationRepair&&(e.allowNew&&input.depth!=="minimal"||e.targets.some(t=>t.fields.includes("issues")))){
+      lines.push("Use 2-3 materially relevant registered issue rows per new entity (at least one supported row for every represented force); for existing targets use their missing issueKeys. Do not enumerate every axis. Row {\"i\":\"issue_key\",\"p\":0,\"s\":0,\"r\":0}: position -100..100, sensitivity 0..100, strain response -100..100 (positive benefits the entity under strain, negative harms it). "+issues.politicalIssuePrompt());
+    }
+  }
+  if(plan.national)lines.push("Give each requested national field separately. Use 1-3 concrete concise entries per list, not a generic narrative.");
+  if(plan.behavior?.fields.includes("traits"))lines.push("Give relevant decision-maker traits as numeric simulation estimates.");
+  if(plan.behavior?.fields.includes("perceptions"))lines.push("Give perceptions of a few important polities, using exact permitted names and numeric simulation estimates. No exhaustive matrix or redundant prose.");
+  if(input.acquisitionOnly)lines.push("If requested foundations cannot be supported, use unavailable with exact requested task keys and a reason; omit unsupported facts.");
+  if(input.authority?.referenceAllowed)lines.push("External references are permitted only within "+JSON.stringify(input.authority)+". Do not claim reference dates outside this boundary.");
+  else lines.push("External reference authority is NONE; do not claim retrieved sources or reference dates.");
+  return lines.join("\n");
+}
+function entitySchema(input,plan,domain,{freshProfile=false}={}){
   if(plan.flatRecords){
     const fields={};
     for(const t of plan.targets)Object.assign(fields,project(entityProperties(t.collection==="parties"?"parties":"blocs"),t.fields));
@@ -1281,6 +1375,12 @@ function entitySchema(input,plan,domain){
     if((!plan.allowNew||plan.newCollections&&!plan.newCollections.includes(collection))&&!targets.length)continue;
     if(k==="parties"&&!domain.allowNewParties&&!targets.length)continue;
     const fields=entityProperties(k);
+    const compactDiscovery=input.evidencePolicy==="historical-comprehensive"&&plan.allowNew&&!input.acquisitionOnly&&!plan.foundationRepair;
+    if(compactDiscovery){
+      const core=comprehensiveEntityFields(input,k);
+      for(const t of targets)for(const f of t.fields)core.add(f);
+      for(const f of Object.keys(fields))if(!core.has(f))delete fields[f];
+    }
     if(input.acquisitionOnly||plan.foundationRepair)for(const f of Object.keys(fields))if(!acquisitionFields(k).has(f))delete fields[f];
     for(const f of numericalFields(k))if(!domain.metricAllowed(collection,f))delete fields[f];
     if(!plan.allowNew){
@@ -1295,7 +1395,16 @@ function entitySchema(input,plan,domain){
     }
     if(plan.allowNew){
       if(plan.referenceRepair||plan.foundationRepair)fields.name={...fields.name,description:"Exact existing target ID or name, or a genuinely missing party name within the requested roster scope."};
-      props[k]=arr(obj(fields,["name"]));
+      const required=["name"];
+      if(freshProfile&&compactDiscovery){
+        // Ask for complete core rows, not optional embellishments. Conditional
+        // metrics remain conditional on the selected representation.
+        for(const f of new Set(["role","ideology","priorities","issues",...native.politicalPublicContextFields(input.depth).map(wireField)]))if(own(fields,f))required.push(f);
+        const metric=k==="blocs"?"influence":domain.partyMetric;
+        if(metric&&own(fields,metric))required.push(metric);
+        if(k==="parties"&&domain.representation==="electoral"&&input.scope?.legislatureSeats&&own(fields,"seats"))required.push("seats");
+      }
+      props[k]=arr(obj(fields,required));
     }
     else if(plan.recordIds){
       delete fields.name;
@@ -1373,11 +1482,59 @@ export function buildRequest(input,draft,strategy="divided"){
   // known unless the government task is exhausted and independent facts can
   // still be retained. No duplicate calls to an exhausted work signature.
   let groups=strategy==="divided"?eligible.slice(0,1):eligible.length?wireGroups.filter(g=>eligible.includes(g)||work[g]?.optionalOnly):[];
-  // A failed quantitative transaction is not prose enrichment. Finish the
-  // existing closed ledger as one atomic request before asking for substance.
+  // A stalled structural transaction must not starve unrelated, missing
+  // political context. Keep the existing E11 happy path; intervene only
+  // after observed lack of progress or invalid existing-identity records.
+  // Never infer that a numerical discrepancy establishes a new party.
+  const prior=list(draft.records).at(-1);
+  const knownRoster=input.evidencePolicy==="historical-comprehensive"&&draft.calls>0&&!input.acquisitionOnly&&
+    i.representation.complete&&i.representation.representation==="electoral"&&!i.needs.includes(N.POLITICAL_SYSTEM)&&
+    !Object.keys(i.pendingReferences).length;
+  const legacyStall=prior?.status==="answered"&&!prior.error&&!prior.transportMalformedContainers?.length&&!prior.outputExhausted&&prior.groups?.length===1&&prior.groups[0]==="entities"&&
+    list(prior.outcomes).some(o=>o.path==="entities.landscape"||o.path==="entities.landscape.seats")&&
+    !list(prior.outcomes).some(o=>o.progress);
+  const repairState=draft.structuralRecovery?.fingerprint===structuralFactFingerprint(draft)?draft.structuralRecovery:null;
+  const stalled=!!repairState||prior?.structuralStall===true||legacyStall;
+  const identityFailure=draft.rejected.some(r=>r.call===draft.calls&&r.section==="entities"&&
+    (r.error==="Unknown or missing repair entity ID"||r.error==="Conflicting repair entity identity"||/^entities\.(parties|blocs)\[\d+\]\.name invalid string$/.test(r.error)));
+  const existing=work.entities;
+  const numericField=f=>["seats","support","influence"].includes(f);
+  const contextTargets=existing?.targets.map(t=>({...project(t,["collection","id","name","issueKeys"]),fields:t.fields.filter(f=>!numericField(f))})).filter(t=>t.fields.length)||[];
+  const independentWork=contextTargets.length||groups.some(g=>g!=="entities");
+  const gapOnly=knownRoster&&i.chamber.status==="unaccounted"&&!i.missingSeats.length&&!i.missingMetrics.length;
+  const failedOverlap=draft.rejected.some(r=>r.call===draft.calls&&r.path==="entities.overlapCorrection");
+  // Once an overlap correction has failed but the known roster has complete
+  // explicit quantities, do not reopen it merely to fill the remaining
+  // accounting categories and context. Use the existing keyed repair schema.
+  const closedGapContext=gapOnly&&failedOverlap&&groups.includes("entities")&&
+    existing?.chamberRepair&&!existing.coverageRepair&&!existing.referenceRepair&&
+    contextTargets.length>0&&existing.accounting.some(f=>f!=="reconcileReason"&&!existing.chamberRepair.revisableAccounting.includes(f));
+  if(closedGapContext){
+    const accounting=existing.accounting.filter(f=>!existing.chamberRepair.revisableAccounting.includes(f));
+    work.entities={allowNew:false,targets:contextTargets,accounting,
+      tasks:[...contextTargets.flatMap(t=>t.fields.map(f=>t.collection+":"+t.name+":"+f)),
+        ...accounting.filter(f=>f!=="reconcileReason").map(f=>"accounting:"+f)],
+      chamberRepair:{...existing.chamberRepair,revisableAccounting:[]}};
+  }else if(knownRoster&&groups.includes("entities")&&existing&&(!existing.overlapRepair||failedOverlap)&&(stalled||identityFailure)&&independentWork){
+    // Closed exact-ID context is independent of every quantitative repair.
+    // The full native ledger and roster remain unchanged and outstanding.
+    const tasks=contextTargets.flatMap(t=>t.fields.map(f=>t.collection+":"+t.name+":"+f));
+    if(tasks.length)work.entities={allowNew:false,targets:contextTargets,accounting:[],tasks};
+    else{delete work.entities;groups=groups.filter(g=>g!=="entities");}
+  }else if(gapOnly&&stalled&&!repairState?.accountingOnlyAttempted&&!prior?.accountingOnly&&groups.includes("entities")&&existing?.accounting.some(f=>f!=="reconcileReason")&&!existing.overlapRepair){
+    // A previous open repair failed despite complete per-party readings.
+    // Ask only for the explicit accounting categories once, not the roster.
+    // Native validation still requires evidence, revision reason and totals.
+    work.entities={allowNew:false,targets:[],accounting:existing.accounting.slice(),
+      tasks:existing.accounting.filter(f=>f!=="reconcileReason").map(f=>"accounting:"+f),
+      chamberRepair:existing.chamberRepair,accountingOnly:true};
+    groups=["entities"];
+  }
+  // Existing atomic numerical repair still owns the complete seat/share
+  // transaction. Independent context never changes those numerical facts.
   const closedRepair=input.evidencePolicy==="historical-comprehensive"&&draft.calls>0&&groups.includes("entities")&&!work.entities.allowNew;
   const numerical=f=>["seats","support","influence"].includes(f);
-  const numericRepair=closedRepair&&(work.entities.targets.some(t=>t.fields.some(numerical))||work.entities.accounting.some(f=>f!=="reconcileReason"));
+  const numericRepair=closedRepair&&!closedGapContext&&(work.entities.targets.some(t=>t.fields.some(numerical))||work.entities.accounting.some(f=>f!=="reconcileReason"));
   const exhausted=list(draft.records).at(-1)?.outputExhausted===true;
   // Open-roster work can combine two coupled ledgers, unresolved governing
   // identities and expensive context. Preserve the initial comprehensive
@@ -1411,7 +1568,13 @@ export function buildRequest(input,draft,strategy="divided"){
   }
   if(!groups.length)return null;
   const plan=Object.fromEntries(groups.map(g=>[g,work[g]])),props={};
-  if(closedRepair&&plan.entities)plan.entities.recordIds=true;
+  // Closed context uses the existing target-keyed schema by default for one
+  // collection. Numeric ledgers retain their atomic ID-record contract; mixed
+  // collection context retains the existing compact flat wire.
+  const keyedRecovery=closedGapContext||closedRepair&&plan.entities&&!numericRepair&&!plan.entities.accounting.length&&
+    (new Set(plan.entities.targets.map(t=>t.collection)).size===1||
+      draft.rejected.some(r=>r.call===draft.calls&&r.section==="entities"&&r.error==="Unknown or missing repair entity ID"));
+  if(closedRepair&&plan.entities&&!plan.entities.accountingOnly&&!keyedRecovery)plan.entities.recordIds=true;
   const raw=rawActor(input,draft),domain=politicalDomainContract(i.needs.includes(N.POLITICAL_SYSTEM)?{}:raw,input.baseline);
   if(input.evidencePolicy==="historical-comprehensive"&&draft.calls>0&&!input.acquisitionOnly&&plan.entities?.allowNew&&!foundationRepair){
     const publicContext=native.politicalPublicContextFields(input.depth).map(wireField);
@@ -1431,7 +1594,7 @@ export function buildRequest(input,draft,strategy="divided"){
     (i.needs.includes(N.POLITICAL_SYSTEM)||i.actor.politicalSystem?.representation!=="electoral")&&plan.entities&&
     (!own(raw.government,"legislatureVacancies")||!own(raw.government,"legislatureIndependentSeats"));
   const mixed=targets=>new Set(targets.map(t=>t.collection)).size>1;
-  const flatEligible=closedRepair&&plan.entities&&!numericRepair&&!plan.entities.accounting.length&&!optionalChamberCandidate;
+  const flatEligible=closedRepair&&plan.entities&&!numericRepair&&!plan.entities.accounting.length&&!optionalChamberCandidate&&!keyedRecovery;
   // A legacy/grouped batch failure does not establish a limit for the new
   // flat mixed-context wire. Its first use may fill the existing budgeted
   // request; a failure of that wire still shrinks through the same scheduler.
@@ -1466,12 +1629,17 @@ export function buildRequest(input,draft,strategy="divided"){
       .filter(([,field])=>!own(raw.government,field)).map(([wire])=>wire);
     plan.entities.accounting=[...new Set([...plan.entities.accounting,...missing])];
   }
+  const comprehensive=input.evidencePolicy==="historical-comprehensive";
+  const freshProfile=comprehensive&&draft.calls===0&&!input.acquisitionOnly;
   for(const g of groups){
-    if(g==="entities")props[g]=entitySchema(input,plan[g],domain);
+    if(g==="entities")props[g]=entitySchema(input,plan[g],domain,{freshProfile});
     else{
       const fields=project(sections[g].properties,plan[g].fields);
+      if(freshProfile)for(const f of Object.keys(fields))if(!comprehensiveRootFields[g].includes(f))delete fields[f];
       if(fields.perceptions)fields.perceptions=arr(obj({...fields.perceptions.items.properties,target:enumS(perceptionTargets(input))},["target"]),actors.POLITICAL_METRIC_RECORD_MAX_KEYS);
-      props[g]=obj(fields);
+      const required=freshProfile?
+        (g==="government"?["system","representation","regime","form"]:g==="national"?["ideology","goals","fears","ambitions","domesticPressures"]:["traits","perceptions"]).filter(f=>own(fields,f)):[];
+      props[g]=obj(fields,required);
     }
   }
   if(input.authority?.referenceAllowed){
@@ -1482,29 +1650,30 @@ export function buildRequest(input,draft,strategy="divided"){
     const tasks=[...new Set(Object.values(plan).flatMap(g=>g.tasks||[]))];
     if(tasks.length)props.unavailable=obj({tasks:arr(enumS(tasks),128),reason:S},["tasks","reason"]);
   }
-  const schema=obj(props);
+  const schema=obj(props,freshProfile?groups.filter(g=>!plan[g].optionalOnly):[]);
   const historicalExperiment=isHistoricalExperiment(input.evidencePolicy);
-  const system=[
+  const system=comprehensive?comprehensiveInstruction(input,plan,{freshProfile,optionalChamberAccounting}):[
     historicalExperiment?"Describe a politically plausible starting landscape for this historical strategy simulation, not engine state. Use one concise record per party or bloc. Fill requested applicable facts using canon, historical model knowledge and authorized estimates; omit inapplicable or genuinely unknowable fields. Return only requested groups and fields.":"Describe political facts for a historical strategy simulation, not engine state. Use one unified record per party or bloc; omit unsupported facts. Return only requested groups and fields.",
     input.authority?.referenceAllowed?"External historical evidence is allowed only within "+JSON.stringify(input.authority):"External reference authority is NONE. Supplied scenario canon is authoritative. Do not claim external reference dates. Scenario-supported estimates are not verified polls.",
     politicalEvidenceInstruction(input.evidencePolicy,input.date),
     ...(authoring&&!input.acquisitionOnly?["Enrich only the listed established identities and requested national facts. Leave unresolved structural quantities and relationships for author review; do not reconcile the roster or account for missing seats in prose."]:[]),
     ...(input.acquisitionOnly?["Acquire the missing political foundations only. Distinguish known scenario facts from provisional estimates. Model memory and declared reference dates are not independent source verification. Electoral support is competitive party preference, not seats or the share of all surveyed respondents. If required tasks cannot be completed, return unavailable with exact requested task keys and a reason; omit unsupported facts."]:[]),
     ...(historicalExperiment&&draft.calls===0&&!input.acquisitionOnly?["Generate the complete requested political profile in this response. Cover the distinct material political forces, governing arrangements, national strategic outlook, pressures, issue positions and decision-maker behavior together. Give concise concrete priorities and tensions tied to local conditions; do not pad with generic prose. Use only the requested schema."]:[]),
-    ...groups.map(g=>authoring&&!input.acquisitionOnly&&g==="entities"?"For each exact requested identity supply the missing substantive facts, including concrete ideology, domestic public priorities, foreign policy and relevant issue profiles when requested. Preserve all known values. No roster or numerical changes.":historicalExperiment&&g==="entities"?(plan.entities.foundationRepair?"Resolve the political roster and its numerical accounting only. Supply missing distinct identities, roles, aliases, seats and the applicable party metric; correct the requested governing lists. Preserve all accepted facts and authored values. Existing generated revision permissions are optional; any change requires reconcileReason. Do not write issue profiles or political prose in this repair; the engine will request remaining context after the structural ledger is coherent.":plan.entities.boundEntity?"Describe only "+plan.entities.targets[0].name+" in "+input.key+". Supply its requested missing political facts, with specific substantive positions grounded in its existing profile. Do not describe another entity or revise established information.":plan.entities.referenceRepair?"Resolve the pending governing references and supply only requested existing fields or genuinely missing referenced parties. Use the existing native seat and party metric ledger; never repeat unchanged quantities or invent filler.":numericRepair?"Reconcile the requested numeric ledger only. Use the native competitive party metric: electoral support OR party-state party influence. The combined named party total must not exceed 100 percentage points; independent bloc influence is not pooled. Legislative seats are integers, independent of polling; party seats plus explicit independent seats and vacancies must account for the known chamber capacity. Use zero only for an actual or defensible estimated zero. Supply provisional estimates when exact readings are unavailable; never fabricate verification. Preserve established allocations unless an explicit generated revision is requested with reconcileReason.":"Describe each material party or independent bloc once. Use support for electoral parties and influence for party-state parties or independent blocs. Both party channels have a pooled 100-point ceiling; independent bloc influence is separate. Seat allocations are not polling. When exact quantities are unavailable, propose defensible provisional simulation allocations: competitive party support totals at most 100%, and party seats plus independent seats and vacancies account for the known chamber capacity. Do not invent filler parties or falsely claim historical verification. For explicit none representation without parties, omit parties. Supply requested concrete distinct priorities, foreign policy and issue profiles; optional fields are best-effort. Use six-digit hex colors only when known. Only revise prior generated numeric facts with reconcileReason."):historicalExperiment&&g==="behavior"?"Traits describe the decision-maker; issue/trait/perception scores are simulation estimates, not measured historical facts. Use exact permitted individual polity targets, never substitute a state for a region or group. Ground estimates in relevant political relationships; do not repeat or overwrite established values.":directions[g]),
+    ...groups.map(g=>authoring&&!input.acquisitionOnly&&g==="entities"?"For each exact requested identity supply the missing substantive facts, including concrete ideology, domestic public priorities, foreign policy and relevant issue profiles when requested. Preserve all known values. No roster or numerical changes.":historicalExperiment&&g==="entities"?(plan.entities.foundationRepair?"Resolve the political roster and its numerical accounting only. Supply missing distinct identities, roles, aliases, seats and the applicable party metric; correct the requested governing lists. Preserve all accepted facts and authored values. Existing generated revision permissions are optional; any change requires reconcileReason. Do not write issue profiles or political prose in this repair; the engine will request remaining context after the structural ledger is coherent.":plan.entities.boundEntity?"Describe only "+plan.entities.targets[0].name+" in "+input.key+". Supply its requested missing political facts, with specific substantive positions grounded in its existing profile. Do not describe another entity or revise established information.":plan.entities.referenceRepair?"Resolve the pending governing references and supply only requested existing fields or genuinely missing referenced parties. Use the existing native seat and party metric ledger; never repeat unchanged quantities or invent filler.":plan.entities.accountingOnly?"Describe only the defensible number of actual vacant and/or unaffiliated seats within the existing ledger. Do not invent a category to close the gap. Return numeric fields, not just a prose total.":closedGapContext?"Supply only the missing political context and requested explicit chamber accounting fields. The existing roster, seats and support are fixed. Do not invent a vacancy or independent member merely to balance the chamber.":keyedRecovery?"Supply only the missing political context for the exact requested identities. Preserve every established fact.":numericRepair?"Reconcile the requested numeric ledger only. Use the native competitive party metric: electoral support OR party-state party influence. The combined named party total must not exceed 100 percentage points; independent bloc influence is not pooled. Legislative seats are integers, independent of polling; party seats plus explicit independent seats and vacancies must account for the known chamber capacity. Use zero only for an actual or defensible estimated zero. Supply provisional estimates when exact readings are unavailable; never fabricate verification. Preserve established allocations unless an explicit generated revision is requested with reconcileReason.":"Describe each material party or independent bloc once. Use support for electoral parties and influence for party-state parties or independent blocs. Both party channels have a pooled 100-point ceiling; independent bloc influence is separate. Seat allocations are not polling. When exact quantities are unavailable, propose defensible provisional simulation allocations: competitive party support totals at most 100%, and party seats plus independent seats and vacancies account for the known chamber capacity. Do not invent filler parties or falsely claim historical verification. For explicit none representation without parties, omit parties. Supply requested concrete distinct priorities, foreign policy and issue profiles; optional fields are best-effort. Use six-digit hex colors only when known. Only revise prior generated numeric facts with reconcileReason."):historicalExperiment&&g==="behavior"?"Traits describe the decision-maker; issue/trait/perception scores are simulation estimates, not measured historical facts. Use exact permitted individual polity targets, never substitute a state for a region or group. Ground estimates in relevant political relationships; do not repeat or overwrite established values.":directions[g]),
     ...(historicalExperiment&&plan.government?.fields.some(f=>["system","representation","regime"].includes(f))?["Return system, representation and regime as one explicit coherent classification. A dominant party in a competitive democracy uses electoral, not party_state. Material palace factions in an absolute monarchy use court_factions, not none. Do not equate the absence of legal parties with the absence of political forces."]:[]),
     ...(historicalExperiment&&plan.entities&&(plan.entities.allowNew||plan.entities.targets.some(t=>t.fields.some(f=>["support","influence"].includes(f))))?["Support and influence use percentage points from 0 to 100, at most one decimal: write 80 for eighty percent, not 0.8. Independent bloc influence is not a pooled 100-percent allocation."]:[]),
     ...(optionalChamberAccounting&&plan.entities.accounting.length?["Known chamber accounting is optional when not required by electoral representation. Count actual or defensibly estimated appointed non-party and unaffiliated members as independentSeats where applicable; never convert faction influence to seats or fill unknown gaps merely to balance a chamber."]:[]),
     ...(plan.entities?.overlapRepair?["If an existing generated party is merely a non-additive aggregate of at least two already listed constituent parties, optionally return overlapCorrection with its exact aggregateId, distinct constituentIds, and reason. The engine removes only that provisional unreferenced duplicate, preserving its original facts in the audit. Do not remove genuine distinct parties or independently represented electoral lists; never transfer seats or support to a power bloc. Supply corrections for actual remaining parties using their own permitted fields."]:[]),
     ...(plan.entities?.excludedOverlaps?.length?["Do not reintroduce the previously corrected non-additive aggregate identities in requested.entities.excludedOverlaps. Their constituents remain separately represented."]:[]),
     ...(plan.entities?.referenceRepair?.beforeLedgerClosure?["Resolve the missing named governing parties before closing the ledger. An unaccounted seat is not a vacancy or an independent seat. Do not fill missing party allocations with either category; positive increases must wait if named governing identities remain unresolved."]:[]),
+    ...(plan.entities?.accountingOnly?["The roster and per-party quantities are fixed for this request. Return only the actual numeric vacancies and/or independentSeats where defensible, plus reconcileReason for revisions. A residual gap is not proof of either category. Do not return party records or claim a numerical correction only in prose."]:[]),
     ...(plan.entities?.chamberRepair?["requested.entities.chamberRepair contains the exact current chamber ledger and remaining unaccounted seats. Return only justified additions or corrections. Existing revisionFields (or optionalRevisions) and revisableAccounting are optional permissions, not facts to repeat. If correcting generated accounting or seats, return the actual numeric fields with reconcileReason, not totals in prose. "+(plan.entities.allowNew?"Add a genuinely missing party only if supported. ":"Do not add entities in this closed repair. ")+"IndependentSeats counts unaffiliated members, not omitted parties. Preserve authored values."]:[]),
     ...(plan.entities?.coverageRepair?["The engine found insufficient named electoral coverage. requested.entities.coverageRepair gives the actual remaining deficit and chamber ledger. Add genuinely distinct missing parties, with defensible support and explicit seats (including zero when appropriate). Return only new records and justified changes to requested existing fields; revisionFields (or optionalRevisions) and revisableAccounting authorize optional corrections, not mandatory repetitions. Do not repeat unchanged records or inflate support merely to reach the minimum. The target is the stated minimum reliable named support, not 100%. Existing estimates remain in the ledger if omitted. If adding seats, reconcile the requested draft-generated accounting or seat allocations in the same response, with reconcileReason for any revision. Independent seats are actual independents, not a bucket for omitted parties. Preserve authored figures. If the gap cannot be resolved with defensible facts or permitted estimates, omit unsupported facts."]:[]),
-    ...(plan.entities&&!plan.entities.allowNew?[plan.entities.flatRecords?"Return entities as ONE JSON array of records, each with the exact id from requested.entities.targets and only its requested fields. The engine routes each record to its own collection. Do not group records into parties or blocs, repeat names or encode JSON as a string.":plan.entities.boundEntity?"Return entities as a single object containing only the requested fields for the one named target. The engine already binds this response to that target. Do not return an ID, name, party list, or JSON-encoded string.":plan.entities.recordIds?"Return entities as an object, with parties and/or blocs as JSON arrays of records. Each record must include the exact id from requested.entities.targets, followed only by its requested fields. Do not use entity names as keys or encode any object as a JSON string. Never invent or change IDs. Omit a record if no facts can be supplied.":"For existing entities use the exact stable ID keys in the provided object schema. The key identifies the entity; do not repeat its name or return an array. Fill only the fields listed for that ID. Omit a key if no facts can be supplied."]:[]),
+    ...(plan.entities&&!plan.entities.allowNew?[plan.entities.accountingOnly?"Return entities as a single object of the requested accounting fields only, never party records.":plan.entities.flatRecords?"Return entities as ONE JSON array of records, each with the exact id from requested.entities.targets and only its requested fields. The engine routes each record to its own collection. Do not group records into parties or blocs, repeat names or encode JSON as a string.":plan.entities.boundEntity?"Return entities as a single object containing only the requested fields for the one named target. The engine already binds this response to that target. Do not return an ID, name, party list, or JSON-encoded string.":plan.entities.recordIds?"Return entities as an object, with parties and/or blocs as JSON arrays of records. Each record must include the exact id from requested.entities.targets, followed only by its requested fields. Do not use entity names as keys or encode any object as a JSON string. Never invent or change IDs. Omit a record if no facts can be supplied.":"For existing entities use the exact stable ID keys in the provided object schema. The key identifies the entity; do not repeat its name or return an array. Fill only the fields listed for that ID. Omit a key if no facts can be supplied."]:[]),
     ...(groups.includes("entities")&&!plan.entities.foundationRepair&&(!input.acquisitionOnly&&plan.entities.allowNew||plan.entities.targets.some(t=>t.fields.includes("issues")))?["Use compact issue rows {\"i\": \"issue_key\", \"p\": 0, \"s\": 0, \"r\": 0} (i=issue, p=position, s=sensitivity, r=strainResponse). Use only enumerated issue keys. For each existing target, issueKeys lists missing registered or active axes that can satisfy its native coverage requirement. Return genuinely new entries from that target list, not copies of existing legacy or registered issues. For new entities include materially relevant registered axes. Prefer 3-6 when supported; do not invent filler. Position -100..100, sensitivity 0..100, strainResponse -100..100 (positive means strain benefits this entity, negative means strain harms it; independent of position and sensitivity). "+issues.politicalIssuePrompt()]:[]),
     ...(plan.entities?.allowNew&&!plan.entities.referenceRepair&&plan.government?.fields.some(f=>["ruling","coalition"].includes(f))&&Object.keys(draft.pendingRefs).length?["Resolve pending governing references with exact existing identities or genuinely distinct new parties. Return corrected complete governing lists where requested; do not duplicate an existing party or omit real partners merely to balance the ledger."]:[]),
     ...(plan.entities?.referenceRepair?["Resolve requested governing references against currentState.entities.parties using exact existing names or IDs. If a pending name describes an existing party, use that existing identity, not a duplicate. If a pending claim is historically wrong, return a corrected complete governing list. Add a new party only for a genuinely distinct missing name listed in requested.entities.referenceRepair.missingNames (name or explicit alias must match); provide its requested applicable facts and account for its seats and party metric within the existing ledger. Existing generated revisionFields (or optionalRevisions) are optional and require reconcileReason. Never add filler or remove an established party except through an explicitly requested overlapCorrection."]:[]),
-    ...(plan.entities?.newEntityFields?["requested.entities.newEntityFields describes native completeness for NEW records, not existing target rows. Supply all applicable listed fields for each new entity, including public priorities and meaningful issue profiles, with the appropriate party metric and explicit seats where indicated. Existing target fields remain missing-only or explicit revision permissions. Do not add a bare new name and defer its profile. Omit genuinely unknowable facts rather than inventing them."]:[]),
+    ...(plan.entities?.newEntityFields?["requested.entities.newEntityFields describes native completeness for NEW records, not existing target rows. For new entities give the actual name; the engine assigns their IDs. For existing targets use the exact supplied ID or name. Supply all applicable listed fields for each new entity, including public priorities and meaningful issue profiles, with the appropriate party metric and explicit seats where indicated. Existing target fields remain missing-only or explicit revision permissions. Do not add a bare new name and defer its profile. Omit genuinely unknowable facts rather than inventing them."]:[]),
     ...(historicalExperiment&&draft.calls>0&&plan.entities?.allowNew&&plan.entities.targets.some(t=>t.revisionFields?.length)?["In requested.entities, targets lists REQUIRED missing fields only. optionalRevisions maps each numeric field to the existing IDs authorized for correction. Those IDs are permissions, not output targets. Return only actual changed numbers, with reconcileReason; do not repeat unchanged allocations. Keep the existing identity roster."]:[]),
     ...(historicalExperiment&&draft.calls>0&&plan.entities?.targets.some(t=>t.fields.includes("priorities"))?["For every requested existing target, supply each listed missing field when defensible. priorities means a separate array of concrete public domestic policy priorities; neither description, foreignPolicy nor issue positions supplies that field. Include priorities explicitly where requested."]:[]),
     ...(plan.entities?.partyMetricRepair?["requested.entities.partyMetricRepair gives the already recorded competitive party total and remaining capacity. Existing generated revisionFields (or optionalRevisions) are optional corrections, requiring reconcileReason; preserve authored quantities. Do not duplicate the party ledger into bloc influence."]:[])
@@ -1518,6 +1687,7 @@ export function buildRequest(input,draft,strategy="divided"){
   // Only acquisition needs them for an explicit unavailable declaration.
   const requestPlan=input.acquisitionOnly?plan:Object.fromEntries(Object.entries(plan).map(([g,v])=>{
     const {tasks:_tasks,...fields}=v;
+    if(freshProfile&&g!=="entities")return [g,{...fields,fields:fields.fields.filter(f=>own(schema.properties[g].properties,f))}];
     if(g==="entities"&&historicalExperiment&&draft.calls>0&&v.allowNew&&v.targets.some(t=>t.revisionFields?.length)){
       const optionalRevisions={};
       const targets=v.targets.flatMap(t=>{

@@ -1,4 +1,5 @@
 import { isHistoricalExperiment, historicalExperimentAllowed } from "../AI/politicalWorldV3/evidencePolicy.js";
+import { POLITICAL_REPRESENTATIONS } from "../../runtime/politicalActors.js";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {PoliticsMeter,usePoliticsDomain} from "./DesignerPoliticsPrimitives.jsx";
 import { AGENT_PROVIDER, resolveTaskFallbackEntries } from "../AI/providerConfig.js";
@@ -476,20 +477,25 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange,des
   const [savedRuns,setSavedRuns]=useState([]);
   const [savedRunId,setSavedRunId]=useState("");
   const [runsError,setRunsError]=useState("");
+  const [runsDeleteError,setRunsDeleteError]=useState("");
+  const [runsLoading,setRunsLoading]=useState(false);
   const [benchmarkTarget,setBenchmarkTarget]=useState("");
   const [livePhase,setLivePhase]=useState("preparing");
   const [actorReview, setActorReview] = useState(null);
   const [actorReviewProgress, setActorReviewProgress] = useState(null);
   const [foundationComparison,setFoundationComparison]=useState(null);
+  const [prototypeRepresentation,setPrototypeRepresentation]=useState("");
+  useEffect(()=>{setSavedRuns([]);setSavedRunId("");setRunsError("");setRunsDeleteError("");},[details?.scenario?.id]);
   useEffect(()=>{
     let cancelled=false;
     const id=details?.scenario?.id;
-    if(!id)return;
+    if(!id||!active||workspace!=="benchmark"||busy)return;
+    setRunsLoading(true);
     import("../AI/politicalWorldV2/actorReview.js").then(m=>m.listPoliticalActorReviewRuns(id)).then(rows=>{
-      if(!cancelled){setSavedRuns(rows);setRunsError("");}
-    }).catch(e=>{if(!cancelled)setRunsError(e?.message||String(e));});
+      if(!cancelled){setSavedRuns(rows);setRunsError("");setSavedRunId(old=>rows.some(row=>row.reviewId===old)?old:"");}
+    }).catch(e=>{if(!cancelled)setRunsError(e?.message||String(e));}).finally(()=>{if(!cancelled)setRunsLoading(false);});
     return ()=>{cancelled=true;};
-  },[details?.scenario?.id,actorReview,busy,workspace]);
+  },[details?.scenario?.id,actorReview?.checkpoint?.updatedAt,busy,workspace,active]);
   const [scenarioTags, setScenarioTags] = useState(null);
   // The last checkpoint save's persistence marker; durable false means a
   // reload would lose the work done since the last good save.
@@ -681,7 +687,7 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange,des
     setRows((current) => current.map((row) => row.polityKey === polityKey ? { ...row, ...patch } : row));
   };
 
-  const runActorReview = async (targets, fresh = false, retryPrepared = null, openOnly=false, continuation=null) => {
+  const runActorReview = async (targets, fresh = false, retryPrepared = null, openOnly=false, continuation=null, prototype=null) => {
     if (generationBlocked || busy || applying || reviewDirty || reviewSaving || dateMismatch) return;
     setWorkspace("benchmark"); setBusy(true); setError(""); setActorReviewProgress(null); setActorReview(null); setLivePhase("preparing"); generationStartedAtRef.current=Date.now();
     const controller = new AbortController(); abortRef.current = controller;
@@ -689,7 +695,7 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange,des
       const freshDetails = await loadScenarioDetails(details.scenario.id);
       assertFreshGenerationCanon(freshDetails);
       const tags = await downloadScenarioJsonAsset(details.scenario.id, "tags");
-      const { preparePoliticalActorReview, runPoliticalActorReview, openPoliticalActorReview, listPoliticalActorReviewRuns } = await import("../AI/politicalWorldV2/actorReview.js");
+      const { preparePoliticalActorReview, runPoliticalActorReview, runMinimalPoliticalAuthoringReview, openPoliticalActorReview, listPoliticalActorReviewRuns } = await import("../AI/politicalWorldV2/actorReview.js");
       const selectedModelId=retryPrepared?retryPrepared.modelPin?.id:benchmarkModelId;
       const configured=selectedModelId?benchmarkModels.find(entry=>entry.id===selectedModelId):null;
       if(!openOnly&&selectedModelId&&(!configured||(retryPrepared?.modelPin&&(configured.provider!==retryPrepared.modelPin.provider||configured.model!==retryPrepared.modelPin.model))))throw new Error("Pinned benchmark model is no longer configured. Select a model for a new review.");
@@ -703,7 +709,7 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange,des
         setActorReview(opened);
         return;
       }
-      const reviewed=await runPoliticalActorReview({ prepared, ...(continuation?{continuation}:{maxModelCalls:actorReviewBudget}), requireNew:!retryPrepared, retryDeferred:!!retryPrepared, expectedReviewId:retryPrepared?.reviewId??null, signal:controller.signal, onPhase:setLivePhase, onProgress:(checkpoint,persistence)=>setActorReviewProgress({calls:checkpoint.modelCalls, budget:checkpoint.totalModelCallCeiling, task:checkpoint.currentTask, durable:persistence?.durable, counts:checkpoint.quality?.counts, metrics:checkpoint.modelCallMetrics, attempts:checkpoint.attempts,factPhase:checkpoint.factDraftsByPolity?.[checkpoint.currentTask?.targets?.[0]]?.phase}) });
+      const reviewed=prototype?await runMinimalPoliticalAuthoringReview({prepared,representation:prototype,signal:controller.signal,onPhase:setLivePhase,onProgress:(checkpoint,persistence)=>setActorReviewProgress({calls:checkpoint.modelCalls,budget:checkpoint.totalModelCallCeiling,task:checkpoint.currentTask,durable:persistence?.durable,metrics:checkpoint.modelCallMetrics})}):await runPoliticalActorReview({ prepared, ...(continuation?{continuation}:{maxModelCalls:actorReviewBudget}), requireNew:!retryPrepared, scopedAuthoring:!retryPrepared&&prepared.keys.length===10&&prepared.fresh&&prepared.evidencePolicy==="historical-authoring"&&!!prepared.modelPin, retryDeferred:!!retryPrepared, expectedReviewId:retryPrepared?.reviewId??null, signal:controller.signal, onPhase:setLivePhase, onProgress:(checkpoint,persistence)=>setActorReviewProgress({calls:checkpoint.modelCalls, budget:checkpoint.totalModelCallCeiling, task:checkpoint.currentTask, durable:persistence?.durable, counts:checkpoint.quality?.counts, metrics:checkpoint.modelCallMetrics, attempts:checkpoint.attempts,factPhase:checkpoint.factDraftsByPolity?.[checkpoint.currentTask?.targets?.[0]]?.phase}) });
       setActorReview(reviewed);
     } catch (e) { setError(e?.message || String(e)); }
     finally { abortRef.current=null; setBusy(false); }
@@ -1942,12 +1948,27 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange,des
     <option value="strict">Strict evidence</option>{saved&&<option value="saved-actor">Use saved actor evidence</option>}<option value="simulation">Allow simulation estimates</option>{saved&&<><option value="historical-staged" disabled={!historicalExperimentEnabled}>Historical knowledge + estimates (staged)</option><option value="historical-comprehensive" disabled={!historicalExperimentEnabled}>Historical knowledge + estimates (full profile)</option><option value="historical-authoring" disabled={!historicalExperimentEnabled}>{uiString("Historical knowledge + estimates (authoring-first)")}</option></>}
   </select></label>;
   const selectedRun=savedRuns.find(row=>row.reviewId===savedRunId);
+  const deleteSavedRuns=async(all=false)=>{
+    if(busy||applying||reviewDirty||reviewSaving||runsLoading)return;
+    const ids=all?savedRuns.map(row=>row.reviewId):selectedRun?[selectedRun.reviewId]:[];
+    if(!ids.length)return;
+    if(!window.confirm(all?uiString("Delete all listed saved review runs for this scenario? Export anything you want to keep first."):uiString("Delete this saved review run? Export it first if you want to keep it.")))return;
+    setBusy(true);setRunsDeleteError("");
+    try{
+      const {deletePoliticalActorReviewRuns}=await import("../AI/politicalWorldV2/actorReview.js");
+      await deletePoliticalActorReviewRuns({scenarioId:details.scenario.id,reviewIds:ids});
+      setSavedRuns(rows=>rows.filter(row=>!ids.includes(row.reviewId)));
+      if(ids.includes(savedRunId))setSavedRunId("");
+      if(ids.includes(actorReview?.prepared.reviewId)){setActorReview(null);setActorReviewProgress(null);setReviewWorkspaceOpen(false);}
+    }catch(e){setRunsDeleteError(e?.message||String(e));}
+    finally{setBusy(false);}
+  };
   const sampleAvailable=MODERN_DAY_REVIEW_SAMPLE.every(key=>inputs?.polities?.some(row=>row.polityKey===key));
   const concurrentSampleAvailable=MODERN_DAY_CONCURRENT_REVIEW_SAMPLE.every(key=>inputs?.polities?.some(row=>row.polityKey===key&&row.active!==false));
   const selectedBenchmarkModel=benchmarkModels.find(entry=>entry.id===benchmarkModelId);
   const reviewTargets=benchmarkScope==="concurrent"?MODERN_DAY_CONCURRENT_REVIEW_SAMPLE:benchmarkScope==="sample"?MODERN_DAY_REVIEW_SAMPLE:benchmarkTarget?[benchmarkTarget]:[];
   const reviewFinished=!!actorReview&&actorReview.report.ready.length===actorReview.report.actors.length;
-  const authoringPassFinished=actorReview?.report.evidencePolicy==="historical-authoring"&&actorReview.report.actors.every(row=>row.ready||actorReview.report.factDraftsByPolity?.[row.polityKey]?.authorReviewPending);
+  const authoringPassFinished=actorReview?.report.actors.every(row=>row.ready||actorReview.report.factDraftsByPolity?.[row.polityKey]?.authorReviewPending&&(actorReview.report.evidencePolicy==="historical-authoring"||actorReview.report.factDraftsByPolity[row.polityKey].authoringPrototype==="minimal-authoring-v1"));
   const reviewBlocked=busy||applying||reviewDirty||reviewSaving;
   const canApplyReview=actorReview&&!actorReview.report.fresh&&actorReview.report.actors.length===1&&reviewFinished&&actorReview.report.actors[0].changed&&!Object.keys(actorReview.checkpoint.authorReviewsByPolity||{}).length;
   const openReviewWorkspace=()=>setReviewWorkspaceOpen(true);
@@ -1966,10 +1987,16 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange,des
         {evidenceSelect(benchmarkEvidence,setBenchmarkEvidence,reviewBlocked,true)}
       </div>
       {benchmarkScope==="concurrent"&&<p className="oh-generation-guidance">Up to ten independent actor requests in parallel; the selected AI-call budget remains a shared total. Provider errors pause further work after in-flight requests settle.</p>}
+      {benchmarkScope==="concurrent"&&benchmarkMode==="fresh"&&benchmarkEvidence==="historical-authoring"&&selectedBenchmarkModel&&<p className="oh-generation-guidance">Scoped authoring: three core requests per actor, then bounded missing-context repair if budget remains. Native completeness checks still apply.</p>}
       {(benchmarkEvidence==="simulation"||isHistoricalExperiment(benchmarkEvidence))&&<p className="oh-generation-guidance">Missing facts may be estimated for simulation. Estimates are not verified historical facts.</p>}
       {isHistoricalExperiment(benchmarkEvidence)&&<p className="oh-generation-guidance">Historical baseline only. Model knowledge is not verified evidence.</p>}
       {benchmarkEvidence==="historical-authoring"&&<p className="oh-generation-guidance">{uiString("Acquire foundations once, enrich known actors, then review unresolved facts without automatic reconciliation loops.")}</p>}
       <button className="oh-ad-primary" type="button" disabled={reviewBlocked||generationBlocked||dateMismatch||!reviewTargets.length||(benchmarkScope==="sample"&&!sampleAvailable)||(benchmarkScope==="concurrent"&&!concurrentSampleAvailable)||(isHistoricalExperiment(benchmarkEvidence)&&!historicalExperimentEnabled)} onClick={()=>runActorReview(reviewTargets,benchmarkMode==="fresh")}>New run</button>
+      <div className="oh-generation-saved-runs" data-no-translate><h3>Minimal authoring prototype</h3>
+        <p className="oh-generation-guidance">Acquire the political landscape, then complete missing structure, entity context and national strategy in separate bounded passes. Existing explicit scenario classification is preserved. Select one fresh actor, a pinned model and an estimation evidence policy. The resulting proposal remains detached for review.</p>
+        <label>Representation model<select style={selectStyle} disabled={reviewBlocked} value={prototypeRepresentation} onChange={e=>setPrototypeRepresentation(e.target.value)}><option value="">Select representation</option>{Object.values(POLITICAL_REPRESENTATIONS).map(rep=><option key={rep} value={rep}>{rep.replaceAll("_"," ")}</option>)}</select></label>
+        <button className="oh-ad-primary" type="button" disabled={reviewBlocked||generationBlocked||dateMismatch||benchmarkScope!=="single"||benchmarkMode!=="fresh"||!benchmarkTarget||!selectedBenchmarkModel||!prototypeRepresentation||!(benchmarkEvidence==="simulation"||benchmarkEvidence==="historical-authoring"&&historicalExperimentEnabled)} onClick={()=>runActorReview([benchmarkTarget],true,null,false,null,prototypeRepresentation)}>Generate political landscape (up to 4 calls)</button>
+      </div>
       <div className="oh-generation-saved-runs"><h3>F2 - Foundation-only comparison</h3>
         <p className="oh-generation-guidance">Three A3 and three F1 samples, interleaved. Six logical AI calls, no enrichment or scenario changes. Select a single actor, fresh reconstruction, historical authoring-first evidence and a pinned model. The regular AI-call budget does not apply to this fixed comparison.</p>
         <button className="oh-ad-primary" type="button" disabled={reviewBlocked||generationBlocked||dateMismatch||benchmarkScope!=="single"||benchmarkMode!=="fresh"||benchmarkEvidence!=="historical-authoring"||!benchmarkTarget||!selectedBenchmarkModel||!historicalExperimentEnabled} onClick={runFoundationComparisonPreview}>Run F2 comparison (6 calls)</button>
@@ -1985,9 +2012,12 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange,des
         </div>}
       </div>
       <div className="oh-generation-saved-runs"><h3>Saved runs</h3>
-        <label><select aria-label={uiString("Saved runs")} style={selectStyle} disabled={reviewBlocked} value={savedRunId} onChange={e=>setSavedRunId(e.target.value)}><option value="">Select saved run</option>{savedRuns.map(row=><option key={row.reviewId} value={row.reviewId} data-no-translate>{row.benchmarkRun} | {row.keys.join(", ")} | {row.evidencePolicy} | {row.modelCalls}/{row.totalModelCallCeiling}</option>)}</select></label>
-        <button type="button" className="oh-ad-link" disabled={reviewBlocked||!selectedRun||generationBlocked||dateMismatch} onClick={()=>runActorReview(selectedRun.keys,selectedRun.fresh,selectedRun,true)}>Open saved run</button>
-        {runsError&&<p role="alert" data-no-translate>{runsError}</p>}
+        <label><select aria-label={uiString("Saved runs")} style={selectStyle} disabled={reviewBlocked||runsLoading} value={savedRunId} onChange={e=>setSavedRunId(e.target.value)}><option value="">Select saved run</option>{savedRuns.map(row=><option key={row.reviewId} value={row.reviewId} data-no-translate>{row.benchmarkRun} | {row.keys.join(", ")} | {row.evidencePolicy} | {row.modelCalls}/{row.totalModelCallCeiling}</option>)}</select></label>
+        <button type="button" className="oh-ad-link" disabled={reviewBlocked||runsLoading||!selectedRun||generationBlocked||dateMismatch} onClick={()=>runActorReview(selectedRun.keys,selectedRun.fresh,selectedRun,true)}>Open saved run</button>
+        <button type="button" className="oh-ad-link" disabled={reviewBlocked||runsLoading||!selectedRun||generationBlocked} onClick={()=>deleteSavedRuns(false)}>Delete selected run</button>
+        <button type="button" className="oh-ad-link" disabled={reviewBlocked||runsLoading||!savedRuns.length||generationBlocked} onClick={()=>deleteSavedRuns(true)}>Clear saved runs</button>
+        {runsLoading&&<p role="status">Loading saved runs...</p>}
+        {(runsError||runsDeleteError)&&<p role="alert" data-no-translate>{[runsError,runsDeleteError].filter(Boolean).join("; ")}</p>}
       </div>
     </section>
     <section className="oh-generation-card oh-generation-review">

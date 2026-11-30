@@ -229,6 +229,7 @@ export const normalizePoliticalWorldV2Checkpoint = (value = {}) => {
   // Absent means a legacy checkpoint. Preserve unknown version markers so an
   // unsupported imported contract cannot silently resume using legacy work.
   if(next.actorGenerationContract==null)delete next.actorGenerationContract;
+  if(next.actorScopedAuthoring!==undefined&&(next.actorScopedAuthoring!==true||next.actorReviewOnly!==true||next.actorGenerationContract!=="facts-v3"||next.actorEvidencePolicy!=="historical-authoring"))throw Error("Invalid detached scoped authoring checkpoint");
   next.actorStageFeedback=Object.fromEntries(Object.entries(object(next.actorStageFeedback)).filter(([key])=>key.startsWith("political-actor-stage:")).map(([key,errors])=>[key,array(errors).filter(e=>typeof e==="string").slice(0,8).map(e=>e.slice(0,1200))]));
   const diagnosticText=value=>typeof value==="string"?value.slice(0,1200):"";
   const diagnosticErrors=values=>array(values).map(diagnosticText).filter(Boolean).slice(0,8);

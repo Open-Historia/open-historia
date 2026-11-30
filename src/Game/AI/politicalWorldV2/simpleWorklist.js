@@ -271,6 +271,13 @@ const exhaustedTargets = (targets, checkpoint, kind) => array(targets).filter((t
 
 const challengeKeys = (checkpoint) => Object.keys(checkpoint?.verification?.challenges || {}).map(clean).filter(Boolean);
 const politicalActorTask=targets=>({ id: "simple:actor:"+targets.join("|"), type:"political-actor", stage:"politics", targets, payload:{} });
+// Optional small repairs cannot consume another actor's core allowance.
+// Include active actors here, then exclude them at wave admission below.
+const prioritizeScopedCore=(targets,checkpoint)=>{
+  if(checkpoint?.actorScopedAuthoring!==true)return targets;
+  const core=targets.filter(key=>!array(checkpoint.factDraftsByPolity?.[key]?.records).some(r=>r.completionEvidence?.request?.phase==="structure-national"));
+  return core.length?core:targets;
+};
 
 // Detached V3 actors have no same-wave dependency on one another. Only select
 // actual retryable native work; never mark an actor covered just to skip it.
@@ -278,7 +285,7 @@ export const deriveFactReviewWave = ({checkpoint,inputs,limit,excluded=[]}) => {
   if(checkpoint?.actorReviewOnly!==true||checkpoint.actorGenerationContract!==FACT_ACTOR_CONTRACT||
     !Number.isSafeInteger(limit)||limit<1||limit>10)return [];
   const active=new Set(excluded);
-  return retryableTargets(incompletePoliticalWorldV2Actors({checkpoint,inputs}),checkpoint,"political-actor")
+  return prioritizeScopedCore(retryableTargets(incompletePoliticalWorldV2Actors({checkpoint,inputs}),checkpoint,"political-actor"),checkpoint)
     .filter(key=>!active.has(key)).slice(0,limit).map(key=>politicalActorTask([key]));
 };
 
@@ -294,7 +301,7 @@ export const deriveNextPoliticalWorldV2Task = ({ checkpoint, inputs } = {}) => {
     const task = stagedActorTask(stagedActorWorklist(missingActors,checkpoint,completeness.itemsByPolity));
     if(task)return task;
   } else {
-    const retryableActors = retryableTargets(missingActors, checkpoint, "political-actor");
+    const retryableActors = prioritizeScopedCore(retryableTargets(missingActors, checkpoint, "political-actor"),checkpoint);
     if (retryableActors.length) {
       const targets = actorBatch(retryableActors, checkpoint, inputs, completeness);
       return politicalActorTask(targets);

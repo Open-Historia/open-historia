@@ -21559,5 +21559,18 @@
   "Run F2 comparison (6 calls)",
   "Select a configured benchmark model.",
   "Start a new comparison? Export the existing comparison first if you need to keep it.",
-  "Three A3 and three F1 samples, interleaved. Six logical AI calls, no enrichment or scenario changes. Select a single actor, fresh reconstruction, historical authoring-first evidence and a pinned model. The regular AI-call budget does not apply to this fixed comparison."
+  "Three A3 and three F1 samples, interleaved. Six logical AI calls, no enrichment or scenario changes. Select a single actor, fresh reconstruction, historical authoring-first evidence and a pinned model. The regular AI-call budget does not apply to this fixed comparison.",
+  "Proposed governing / coalition seats",
+  "Proposed allocations exceed capacity by",
+  "seats. Correct the allocations before saving.",
+  "Missing classification",
+  "Excess seats",
+  "Delete all listed saved review runs for this scenario? Export anything you want to keep first.",
+  "Delete this saved review run? Export it first if you want to keep it.",
+  "Delete selected run",
+  "Clear saved runs",
+  "Loading saved runs...",
+  "{{total}} capacity, {{excess}} excess seats",
+  "Proposed allocations exceed capacity by {{excess}} seats. Correct the allocations before saving.",
+  "Scoped authoring: three core requests per actor, then bounded missing-context repair if budget remains. Native completeness checks still apply."
 ]
