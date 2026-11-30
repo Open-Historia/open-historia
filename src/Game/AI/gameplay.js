@@ -149,12 +149,16 @@ import {
   politicalImpactCompletenessIssues,
   preparePoliticalClaimContext,
   scriptedPoliticalImpactRequirements,
+  scriptedPoliticalClaimRowsForEvent,
   validatePoliticalImpactCompleteness,
 } from "./politicalImpactCompleteness.js";
 import {
   POLITICAL_CLAIM_REPAIR_TOOL,
-  applyPoliticalClaimRepairResponse,
+  applyPoliticalClaimRepairWireResponse,
   buildPoliticalClaimRepairRequest,
+  collectElectionResolutionGaps,
+  completeGeneratedElectionReason,
+  createPoliticalClaimCorrection,
   politicalClaimRepairHoldError,
   shouldPreventDeterministicFallback,
 } from "./politicalClaimRepair.js";
@@ -4980,7 +4984,7 @@ const runJsonTask = async (taskKey, {
           // afford it. If correction fails, the original no-fallback fence
           // still stands; the invalid answer is never retained as valid.
           if (outputAttempt !== 1 || !["jumpForward", "autoJumpForward"].includes(taskKey)
-            || !shouldPreventDeterministicFallback(error) || !budget?.free
+            || !shouldPreventDeterministicFallback(error) || error.correctionExhausted || !budget?.free
             || budget.allows?.(`${spender || taskKey}Retry`) === false || controller.signal.aborted) throw error;
           noFallbackError = error;
           taskError = normalizeString(error.message);
@@ -7820,7 +7824,7 @@ export const validateGeneratedWorldChanges = async (candidate, world, {
   worldProjects = false,
   players = null,
   loadProjectStatDefinition = null,
-  // Final-attempt-only bounded AI bridge supplied by the timeline jump. It may
+  // Last-chance bounded AI bridge supplied by the timeline jump. It may
   // complete a structured political decision with canonical operations, but the
   // operations still pass native shape/reference/dry-run validation before they
   // are attached to the candidate. Null everywhere else.
@@ -8064,6 +8068,33 @@ export const validateGeneratedWorldChanges = async (candidate, world, {
   // dry-run is important: a party created earlier in the same transaction becomes
   // a valid later reference, while an invented form-coalition party id fails closed
   // instead of producing a green preview that would be dropped at apply time.
+  // The explicitly supplied non-held resolution reason is canonical in both
+  // fields. Complete only a missing duplicate before the scratch-world scan;
+  // no native validation is bypassed, and explicit conflicts are not changed.
+  for (const {impacts,path} of containers) {
+    if (!Array.isArray(impacts?.politicalActorOps)) continue;
+    impacts.politicalActorOps = impacts.politicalActorOps.map(packed => {
+      const completed = completeGeneratedElectionReason(packed);
+      if (completed !== packed) noteReceipt(receipt,"adjusted",`${titleAt(path)}: carried the explicit election resolution reason into its successor schedule.`);
+      return completed;
+    });
+  }
+  // A missing election resolution is a native operation gap, not a reason to
+  // regenerate the entire otherwise usable turn. Ask the same bounded political
+  // repair to complete it (and other missing claims) before the strict dry-run.
+  if (typeof politicalClaimRepair === "function" && Array.isArray(candidate?.events)) {
+    const electionGaps = collectElectionResolutionGaps(candidate, politicalWorld);
+    if (electionGaps.length) {
+      await politicalClaimRepair({
+        candidate, world: politicalWorld, claimContext: politicalClaimContext,
+        validationError: "Changing an established election obligation requires an explicit electionResolution.",
+        validationFailure: { eventIndex: electionGaps[0].eventNumber - 1, electionGaps },
+      });
+      // The transactional repair may replace an impacts object. All later
+      // validators must read its accepted replacement, not the pre-repair object.
+      for (const container of containers) container.impacts = container.event?.impacts;
+    }
+  }
   const politicalValidationSource = typeof structuredClone === "function"
     ? structuredClone(politicalWorld || {})
     : JSON.parse(JSON.stringify(politicalWorld || {}));
@@ -8142,7 +8173,8 @@ export const validateGeneratedWorldChanges = async (candidate, world, {
   let politicalFailure = politicalImpactCompletenessFailure(candidate, { world: politicalWorld, claimContext: politicalClaimContext });
   let politicalCompletenessError = politicalFailure?.issue?.message || "";
   if (politicalCompletenessError && typeof politicalClaimRepair === "function"
-    && (politicalClaimContext?.mode === "structured" || politicalFailure?.issue?.kind === "founding-government" || politicalFailure?.issue?.kind === "leadership-continuity")) {
+    && (politicalClaimContext?.mode === "structured" || scriptedPoliticalClaimRowsForEvent(politicalFailure?.event).length
+      || politicalFailure?.issue?.kind === "founding-government" || politicalFailure?.issue?.kind === "leadership-continuity")) {
     await politicalClaimRepair({
       candidate,
       world: politicalWorld,
@@ -8150,6 +8182,7 @@ export const validateGeneratedWorldChanges = async (candidate, world, {
       validationError: politicalCompletenessError,
       validationFailure: politicalFailure,
     });
+    for (const container of containers) container.impacts = container.event?.impacts;
     politicalFailure = politicalImpactCompletenessFailure(candidate, { world: politicalWorld, claimContext: politicalClaimContext });
     politicalCompletenessError = politicalFailure?.issue?.message || "";
     // The repair completes the outcome or holds the turn (it throws), so a fault
@@ -11314,8 +11347,8 @@ const callRepairAI = async ({ systemPrompt, userMessage, taskKey, tool, signal, 
   );
 
 // A main jump may make a coherent political decision in prose/claims and still
-// omit the Political Actor operations that make it canonical. On the LAST real
-// attempt only, spend at most one bounded repair request to translate that fixed
+// omit the Political Actor operations that make it canonical. On the last-chance
+// validation (normally the first answer), use a bounded correction to translate that fixed
 // outcome into native operations. The repair is generative where politics is:
 // it may choose a plausible coalition/successor from the supplied current
 // Political World, while native validation remains the authority on ids, shapes
@@ -11330,69 +11363,63 @@ const repairGeneratedPoliticalClaims = async ({
   requests,
   signal,
   receipt,
+  correction,
 } = {}) => {
   const request = buildPoliticalClaimRepairRequest({ candidate, world, claimContext, validationError, validationFailure });
-  if (!request.targets.length) {
-    return { attempted: false, applied: false, added: 0, error: "No structured Political World claim targets were available for repair." };
-  }
-
-  if (requests?.budget && !requests.budget.take("repair")) {
-    return {
-      attempted: true,
-      applied: false,
-      added: 0,
-      error: `The time skip used all ${requests.budget.cap} provider requests before Political World repair could run.`,
-    };
-  }
-
-  logDebugEvent("ai", `Political World claim repair: ${request.targets.length} event(s) need canonical reconciliation.`, {
-    targets: request.targets.map((target) => ({
-      eventNumber: target.eventNumber,
-      title: normalizeString(target.event?.title),
-      claims: target.claims,
-    })),
-  }, { verbose: true });
-
-  try {
-    const response = await callRepairAI({
-      systemPrompt: request.systemPrompt,
-      userMessage: request.userMessage,
-      taskKey: "politicalClaimRepair",
-      tool: POLITICAL_CLAIM_REPAIR_TOOL,
-      signal,
-      onRequest: jumpTaskOptions(requests, "repair").onRequest,
-    });
-    const rawText = typeof response === "string" ? response : normalizeString(response?.rawText);
-    const payload = response?.toolInput
-      ?? unwrapMimickedToolCall(extractJsonPayload(rawText), POLITICAL_CLAIM_REPAIR_TOOL.name);
-    const outcome = applyPoliticalClaimRepairResponse({
-      candidate,
-      world,
-      claimContext,
-      targets: request.targets,
-      payload,
-      scriptedNativeOutcomes,
-    });
-    if (!outcome.applied) {
-      logDebugEvent("ai", `Political World claim repair was refused: ${outcome.error}`, payload, { problem: true });
-      return { attempted: true, ...outcome };
-    }
-
-    noteReceipt(
-      receipt,
-      "adjusted",
-      `Political World repair added ${outcome.added} canonical operation${outcome.added === 1 ? "" : "s"} to reconcile the generated political outcome with canonical state.`,
-    );
-    logDebugEvent("ai", `Political World claim repair accepted ${outcome.added} canonical operation(s).`, {
-      summary: outcome.summary,
+  return correction.run({ request, budget: requests?.budget, execute: async () => {
+    logDebugEvent("ai", `Political World claim repair: ${request.targets.length} event(s) need canonical reconciliation.`, {
+      targets: request.targets.map((target) => ({
+        eventNumber: target.eventNumber,
+        title: normalizeString(target.event?.title),
+        claims: target.claims,
+      })),
     }, { verbose: true });
-    return { attempted: true, ...outcome };
-  } catch (error) {
-    if (signal?.aborted || error?.name === "AbortError") throw error;
-    const reason = normalizeString(error?.message) || "the repair model returned no usable answer";
-    logDebugEvent("ai", `Political World claim repair failed: ${reason}`, error instanceof Error ? error : undefined, { problem: true });
-    return { attempted: true, applied: false, added: 0, error: reason };
-  }
+
+    try {
+      const response = await callRepairAI({
+        systemPrompt: request.systemPrompt,
+        userMessage: request.userMessage,
+        taskKey: "politicalClaimRepair",
+        tool: POLITICAL_CLAIM_REPAIR_TOOL,
+        signal,
+        onRequest: jumpTaskOptions(requests, "jumpRetry").onRequest,
+      });
+      const rawText = typeof response === "string" ? response : normalizeString(response?.rawText);
+      const payload = response?.toolInput
+        ?? unwrapMimickedToolCall(extractJsonPayload(rawText), POLITICAL_CLAIM_REPAIR_TOOL.name);
+      const outcome = applyPoliticalClaimRepairWireResponse({
+        candidate,
+        world,
+        claimContext,
+        targets: request.targets,
+        payload,
+        scriptedNativeOutcomes,
+      });
+      if (!outcome.applied) {
+        logDebugEvent("ai", `Political World claim repair was refused: ${outcome.error}`, payload, { problem: true });
+        return { attempted: true, ...outcome };
+      }
+
+      for (const projection of outcome.projectedFields || []) {
+        noteReceipt(receipt,"withheld",`Political World repair event ${projection.eventNumber}: unrelated fields for ${projection.polityKey} were withheld (${projection.fields.join(", ")}); only the required linked leadership disposition was applied.`);
+      }
+      const reconciled = outcome.added + (outcome.correctedElections || 0);
+      noteReceipt(
+        receipt,
+        "adjusted",
+        `Political World repair reconciled ${reconciled} canonical operation${reconciled === 1 ? "" : "s"} with the generated political outcome.`,
+      );
+      logDebugEvent("ai", `Political World claim repair accepted ${reconciled} canonical operation(s).`, {
+        summary: outcome.summary,
+      }, { verbose: true });
+      return { attempted: true, ...outcome };
+    } catch (error) {
+      if (signal?.aborted || error?.name === "AbortError") throw error;
+      const reason = normalizeString(error?.message) || "the repair model returned no usable answer";
+      logDebugEvent("ai", `Political World claim repair failed: ${reason}`, error instanceof Error ? error : undefined, { problem: true });
+      return { attempted: true, applied: false, added: 0, error: reason };
+    }
+  } });
 };
 
 // ---- Storyline motion repair (Continuum 07.2) -----------------------------
@@ -18493,6 +18520,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
       // would not take can be told from an answer that was simply no good.
       const spend = jumpTaskOptions(state.requests, "jump");
       const statuses = [];
+      const politicalCorrection = createPoliticalClaimCorrection();
 
       const askSegment = (folded) => runJsonTask(mode === "auto" ? "autoJumpForward" : "jumpForward", {
         // Function calling, when the player has it on (lookupFunctionsEnabled):
@@ -18507,6 +18535,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
         // optional election-coverage correction from the existing jump budget.
         salvage: true,
         reviewValidPayload: context.amend || !electionAttention.selected.length ? null : candidate => {
+          if (politicalCorrection.attempted) return null;
           let review;
           try { review = electionCorrectionReview(electionAttention, ledgerWorld, candidate.events, {
             stopDate: normalizeString(candidate.stopDate) || segmentTarget,
@@ -18747,7 +18776,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
             politicalWorld: ledgerWorld,
             holdPoliticalFailures: true,
             allowEventPressure: true,
-            politicalClaimRepair: finalAttempt && Number(attempt) >= 2
+            politicalClaimRepair: finalAttempt
               ? async ({ candidate: repairCandidate, world: repairWorld, claimContext, validationError, validationFailure }) => {
                   const outcome = await repairGeneratedPoliticalClaims({
                     candidate: repairCandidate,
@@ -18759,10 +18788,12 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
                     requests: state.requests,
                     signal,
                     receipt: draft,
+                    correction: politicalCorrection,
                   });
                   if (!outcome.applied) {
                     throw politicalClaimRepairHoldError(
                       `${validationError} Repair failed: ${outcome.error || "no coherent canonical operation set was returned"}`,
+                      { correctionExhausted: politicalCorrection.attempted },
                     );
                   }
                 }

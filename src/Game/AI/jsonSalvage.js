@@ -30,6 +30,57 @@ const lenientJsonParse = (value) => {
     ?? maybeJsonParse(escapeInnerQuotes(repairLooseJson(repaired)));
 };
 
+// Jump events can arrive as one JSON array serialized into a string. Only
+// repair an unambiguous missing event-object closer at a sibling boundary:
+// [{...,"impacts":{...}, {"date":...}] -> [{...,"impacts":{...}}, {"date":...}]
+// A comma followed by an object cannot be a property in a JSON object. The
+// stack must be exactly the outer array and its event, and the previous
+// character must close an inner object. Never close an incomplete tail,
+// recover a prefix, interpret another value or remove any provider content.
+export const decodeCompleteJumpEventArray = text => {
+  if (typeof text !== "string") return null;
+  try {
+    const direct = JSON.parse(text);
+    return Array.isArray(direct) ? direct : null;
+  } catch { /* Only the exact structural slip below is recoverable. */ }
+  if (!text.trimStart().startsWith("[")) return null;
+  const stack = [], insertions = [];
+  let quoted = false, escaped = false, previous = "";
+  for (let at = 0; at < text.length; at++) {
+    const char = text[at];
+    if (quoted) {
+      if (escaped) escaped = false;
+      else if (char === "\\") escaped = true;
+      else if (char === '"') quoted = false;
+      continue;
+    }
+    if (char === '"') { quoted = true; previous = char; continue; }
+    if (char === "{" || char === "[") stack.push(char);
+    else if (char === "}" || char === "]") {
+      if (stack.pop() !== (char === "}" ? "{" : "[")) return null;
+    } else if (char === "," && stack.length === 2 && stack[0] === "[" && stack[1] === "{" && previous === "}") {
+      let next = at + 1;
+      while (next < text.length && /\s/.test(text[next])) next++;
+      if (text[next] === "{") {
+        insertions.push(at);
+        stack.pop();
+        if (insertions.length > 4) return null;
+      }
+    }
+    if (!/\s/.test(char)) previous = char;
+  }
+  if (quoted || stack.length || !insertions.length) return null;
+  let fixed = text;
+  for (const at of insertions.reverse()) fixed = fixed.slice(0, at) + "}" + fixed.slice(at);
+  try {
+    const events = JSON.parse(fixed);
+    return Array.isArray(events) && events.length > 1 && events.every(event =>
+      event && typeof event === "object" && !Array.isArray(event) &&
+      ["date", "title", "description"].every(key => typeof event[key] === "string" && event[key].trim())
+    ) ? events : null;
+  } catch { return null; }
+};
+
 // An answer written as a JavaScript object rather than as JSON: keys with no
 // quotes, strings in single quotes, a comment, a comma before a closing brace.
 //

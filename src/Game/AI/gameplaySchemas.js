@@ -15,7 +15,7 @@ import {
 } from "../../runtime/territoryBasis.js";
 import { INSTITUTION_LIFECYCLE_DECISIONS } from "../../runtime/institutions.js";
 import { INSTITUTION_CHAT_ACTION_KINDS } from "./institutionChatActions.js";
-import { extractJsonArray } from "./jsonSalvage.js";
+import { decodeCompleteJumpEventArray, extractJsonArray } from "./jsonSalvage.js";
 import { PLACE_FEED_MAX_TRENDS } from "../../runtime/placeFeed.js";
 import { AIR_ROLES, OPERATION_APPROACHES, WAR_ROOM_ORDERS, WAR_ROOM_STANCES } from "../../runtime/fronts/constants.js";
 import { FRONT_ORDERS_FIELD } from "./nativeFrontLedger.js";
@@ -5620,15 +5620,11 @@ export const normalizeGameplayPayload = (taskKey, value) => {
   }
 
   const candidate = { ...source };
-  // Some OpenAI-compatible providers serialize the entire event array as a
-  // tool argument string. Decode exactly one complete JSON array, before
-  // event normalization and the existing schema/semantic checks. Do not
-  // salvage a prefix, manufacture events, or reinterpret any other fields.
+  // Decode the complete event array, including the bounded sibling-delimiter
+  // recovery. Invalid or incomplete transport remains visible to validation.
   if (typeof candidate.events === "string") {
-    try {
-      const events = JSON.parse(candidate.events);
-      if (Array.isArray(events)) candidate.events = events;
-    } catch { /* Leave invalid transport visible to the normal validator. */ }
+    const events = decodeCompleteJumpEventArray(candidate.events);
+    if (events) candidate.events = events;
   }
   const eventAlias = firstDefinedKey(candidate, ["timeline", "newEvents", "generatedEvents"]);
   if (!Array.isArray(candidate.events) && Array.isArray(eventAlias)) candidate.events = eventAlias;

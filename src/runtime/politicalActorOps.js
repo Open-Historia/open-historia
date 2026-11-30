@@ -80,7 +80,7 @@ export const POLITICAL_ACTOR_GENERATED_OP_EXAMPLES = Object.freeze({
     }),
   }),
   [POLITICAL_ACTOR_OPS.SET_GOVERNMENT]: Object.freeze({
-    patch: Object.freeze({ form: "Parliamentary Republic", ideology: "social liberalism", nextElection: "2028-05" }),
+    patch: Object.freeze({ form: "Parliamentary Republic", ideology: "social liberalism" }),
   }),
   [POLITICAL_ACTOR_OPS.FORM_COALITION]: Object.freeze({
     rulingPartyIds: Object.freeze(["stable-party-id"]),
@@ -130,6 +130,7 @@ export const POLITICAL_ACTOR_GENERATED_ARG_GUIDANCE = [
     return `- ${op} argsJson=${JSON.stringify(args)}${note}`;
   }),
   "When replacing an officeholder, explicitly resolve every other recorded office or party/bloc leadership held by that same person: write the successor, a null vacancy via set-government/update-party/update-power-bloc, or justified retention. An opposition leader becoming parliamentary premier needs explicit governing membership; do not infer seats or automatically transfer party leadership.",
+  "Leave nextElection out of unrelated government patches. To change an established election (including announcing a snap election), set-government must resolve its existing obligation with electionResolution:{id,outcome,kind,reason} and patch.nextElection as a typed schedule. Use the actual old obligation id; outcomes held/deferred/suspended/superseded. A scheduled successor has status:'scheduled',kind,earliestDate,latestDate; suspended/none/unknown have status,kind,reason. For a non-held resolution preserve its reason on the successor schedule. Never invent an election date or claim an election was held just because a new date was announced.",
   "Dependency order inside one event: create-party/create-power-bloc first; then update/support/influence/party-leader; then form-coalition/set-government/replace-leader; then strategy/traits/perceptions. When a later op references an entity created earlier in the same event, use that create op's exact stable id.",
   "Government formation in a parliamentary party system must identify the governing force canonically. Use form-coalition to set rulingPartyIds/coalitionPartyIds; set-government plus replace-leader alone does not say which party or parties govern.",
   "When a polity already has canonical parties, government formation MUST reuse their exact existing ids. Do not create replacement/near-duplicate parties merely to populate form-coalition. create-party is only for an event that actually establishes a genuinely new party, split, merger or reorganization.",

@@ -77,6 +77,19 @@ export const electionScheduleLabel=value=>{
   return `${{suspended:"Suspended",none:"No election scheduled by the constitution",unknown:"Next election date unknown"}[s.status]}: ${s.reason}`;
 };
 
+// At the generated-wire boundary only: a non-held resolution has one
+// explicit reason, which the canonical successor must also retain. Missing
+// duplicated text is not a new decision. An explicit (even blank or wrong)
+// successor reason is never overwritten, and the unchanged strict validator
+// still checks all dates, identity, kind, outcome and reason consistency.
+export const carryElectionResolutionReason=(schedule,resolution)=>{
+  if(!record(schedule)||own(schedule,"reason")||!record(resolution)||
+    !["deferred","suspended","superseded"].includes(resolution.outcome)||
+    !clean(resolution.reason)||clean(resolution.reason).length>500)return schedule;
+  const next={...schedule,reason:resolution.reason};
+  return normalizeElectionSchedule(next)?next:schedule;
+};
+
 export const validateElectionChangeShape=operation=>{
   const patch=operation.patch;
   if(own(patch,"nextElection")&&patch.nextElection!==null&&typeof patch.nextElection!=="string"&&normalizeElectionSchedule(patch.nextElection)===null)return "nextElection requires a nonempty legacy string, a valid typed schedule, or explicit null.";
@@ -88,6 +101,8 @@ export const validateElectionChangeShape=operation=>{
   if(r.outcome==="held"&&r.kind==="unspecified")return "A held election requires its actual election kind.";
   return "";
 };
+
+export const ELECTION_RESOLUTION_REQUIRED = "Changing an established election obligation requires an explicit electionResolution.";
 
 // Native state-dependent guard. Old string-only operations can still replay;
 // new generated timeline writes can opt into the stricter legacy guard.
@@ -101,7 +116,7 @@ export const validateElectionScheduleChange=(government,operation,{strictLegacy=
   const same=JSON.stringify(previous)===JSON.stringify(next);
   if(!r){
     if(same)return "";
-    if(old&&(strictLegacy||record(previous)||record(next)))return "Changing an established election obligation requires an explicit electionResolution.";
+    if(old&&(strictLegacy||record(previous)||record(next)))return ELECTION_RESOLUTION_REQUIRED;
     if(record(previous)&&!record(next))return "A structured election schedule cannot be replaced with unstructured text or null.";
     if(record(previous)&&previous.status!=="scheduled"&&!cleanReason(next?.reason))return "Changing a non-scheduled election state requires an explicit reason.";
     return "";

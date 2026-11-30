@@ -356,7 +356,7 @@ const blocDisposition = (entry, actor, id) => {
     && hasOwn(args.patch, "leader") && validLeaderDisposition(args.patch.leader);
 };
 
-const leadershipContinuityIssue = (event, world) => {
+export const leadershipContinuityIssue = (event, world) => {
   if (!world) return null;
   const repairRows = [], details = [];
   let before = world;
@@ -520,6 +520,8 @@ export const territorialFoundingClaimRows = (event, world) => {
 // changes a scripted beat's authored impacts make through it. Exported for the
 // bounded Political World repair pass, so it uses the validator's exact scope
 // instead of reparsing error prose or inventing a second effect classifier.
+// Only the transient native binding establishes scripted repair authority.
+export const scriptedPoliticalClaimRowsForEvent = event => list(event?.[SCRIPTED_CLAIM_ROWS]);
 export const politicalCompletenessRowsForEvent = (claimContext, event, world = null) => mergeClaimRows(
   declaredPoliticalClaimRows(claimContext, event),
   territorialFoundingClaimRows(event, world),

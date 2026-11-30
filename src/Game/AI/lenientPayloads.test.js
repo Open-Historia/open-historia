@@ -259,3 +259,19 @@ test("jump event decoding rejects incomplete, wrong-shaped, double-encoded and s
   }
  }
 });
+
+test("complete GLM event array with one missing sibling closing brace is recovered without changing content",()=>{
+ const a={date:"2026-01-02",title:"A report",description:'A quoted }, { sequence and "statement".',impacts:{polityChanges:[]}};
+ const b={date:"2026-01-03",title:"Second report",description:"A complete second report."};
+ const broken="["+JSON.stringify(a).slice(0,-1)+","+JSON.stringify(b)+"]";
+ const turn={summary:"A period.",stopDate:"2026-01-12",events:[a,b]};
+ for(const key of ["jumpForward","autoJumpForward"]){
+  const read=v=>reshelveJumpAnswer(normalizeGameplayPayload(key,v)).payload;
+  const recovered=read({...turn,events:broken});
+  assert.deepEqual(recovered,read(turn));
+  assert.equal(validateGameplayPayload(key,recovered).valid,true);
+  for(const events of [broken.slice(0,-1),broken+" extra",broken.replace(JSON.stringify(b),'{"garbage":1}'),broken.replace('"impacts":{"polityChanges":[]}', '"impacts":{"polityChanges":[]')]){
+   assert.equal(validateGameplayPayload(key,read({...turn,events})).valid,false,events);
+  }
+ }
+});

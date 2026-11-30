@@ -10,9 +10,10 @@ test("timeline final-attempt Political World repair is wired through the bounded
   assert.match(source, /const repairGeneratedPoliticalClaims = async/);
   assert.match(source, /taskKey: "politicalClaimRepair"/);
   assert.match(source, /tool: POLITICAL_CLAIM_REPAIR_TOOL/);
-  assert.match(source, /requests\?\.budget && !requests\.budget\.take\("repair"\)/);
-  assert.match(source, /politicalClaimRepair: finalAttempt && Number\(attempt\) >= 2/);
-  assert.match(source, /politicalClaimContext\?\.mode === "structured" \|\| politicalFailure\?\.issue\?\.kind === "founding-government"/);
+  assert.match(source, /correction\.run\(\{ request, budget: requests\?\.budget,/);
+  assert.match(source, /politicalClaimRepair: finalAttempt\s*\?/);
+  assert.doesNotMatch(source, /politicalClaimRepair: finalAttempt && Number\(attempt\) >= 2/);
+  assert.match(source, /politicalClaimContext\?\.mode === "structured" \|\| scriptedPoliticalClaimRowsForEvent\(politicalFailure\?\.event\)\.length/);
   assert.match(source, /if \(politicalIssues\.length\) throw politicalClaimRepairHoldError\(politicalIssues\[0\]\.message\)/);
   assert.match(source, /politicalClaimRepair: finalAttempt/);
   assert.match(source, /politicalImpactCompletenessFailure\(candidate, \{ world: politicalWorld, claimContext: politicalClaimContext \}\)/);
@@ -42,4 +43,16 @@ test("late salvage cannot erase a Political World no-fallback hold", () => {
   const salvageBlock = source.slice(salvageStart, fallbackStart);
   assert.ok(salvageBlock.includes("catch (error)"));
   assert.ok(salvageBlock.includes("if (shouldPreventDeterministicFallback(error)) throw error;"));
+});
+
+test("last-chance first jump can use bounded correction rather than regenerate the full answer",()=>{
+  assert.match(source,/salvage: true,[\s\S]*?politicalClaimRepair: finalAttempt\s*\?/);
+  assert.match(source,/const politicalCorrection = createPoliticalClaimCorrection\(\)/);
+  assert.match(source,/correction: politicalCorrection/);
+  assert.match(source,/error\.correctionExhausted \|\| !budget\?\.free/);
+  assert.match(source,/\{ correctionExhausted: politicalCorrection\.attempted \}/);
+  assert.match(source,/if \(politicalCorrection\.attempted\) return null/);
+  const repair=fs.readFileSync(new URL("./politicalClaimRepair.js",import.meta.url),"utf8");
+  assert.match(repair,/budget && !budget\.take\("jumpRetry"\)/);
+  assert.doesNotMatch(repair,/budget\.take\("repair"\)/);
 });

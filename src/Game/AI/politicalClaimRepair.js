@@ -20,9 +20,12 @@ import {
   validatePoliticalActorOperationShape,
 } from "../../runtime/politicalActorOps.js";
 import { advancePoliticalActorPreview, previewPoliticalRenames } from "../../runtime/politicalEventPreview.js";
+import { ELECTION_RESOLUTION_REQUIRED, carryElectionResolutionReason, electionDateWindow, electionObligationOf, normalizeElectionSchedule } from "../../runtime/electionSchedule.js";
 import { buildPoliticalDecisionContext } from "./politicalDecisionContext.js";
 import {
   politicalCompletenessRowsForEvent,
+  scriptedPoliticalClaimRowsForEvent,
+  leadershipContinuityIssue,
   politicalImpactCompletenessIssues,
   validatePoliticalImpactCompleteness,
 } from "./politicalImpactCompleteness.js";
@@ -124,6 +127,20 @@ export const POLITICAL_CLAIM_REPAIR_TOOL = Object.freeze({
           additionalProperties: false,
         },
       },
+      electionRepairs: {
+        type: "array",
+        maxItems: 12,
+        items: {
+          type: "object",
+          properties: {
+            eventNumber: { type: "integer", minimum: 1 },
+            operationNumber: { type: "integer", minimum: 1 },
+            argsJson: { type: "string" },
+          },
+          required: ["eventNumber", "operationNumber", "argsJson"],
+          additionalProperties: false,
+        },
+      },
       summary: { type: "string" },
     },
     required: ["eventRepairs", "summary"],
@@ -132,7 +149,8 @@ export const POLITICAL_CLAIM_REPAIR_TOOL = Object.freeze({
 });
 
 const targetRowsForEvent = (claimContext, event, foundingPolities = [], continuity = []) => {
-  const rows = claimContext?.mode === "structured" ? politicalCompletenessRowsForEvent(claimContext, event) : [];
+  const rows = claimContext?.mode === "structured" ? politicalCompletenessRowsForEvent(claimContext, event)
+    : scriptedPoliticalClaimRowsForEvent(event);
   const merged = new Map();
   for (const row of [...rows, ...foundingPolities.map(polityKey => ({ polityKey, effects: ["government"] })), ...continuity]) {
     const polityKey = clean(row?.polityKey);
@@ -144,7 +162,7 @@ const targetRowsForEvent = (claimContext, event, foundingPolities = [], continui
   return [...merged.values()];
 };
 
-export const collectPoliticalClaimRepairTargets = (candidate, claimContext, { eventNumbers = null, world = null } = {}) => {
+export const collectPoliticalClaimRepairTargets = (candidate, claimContext, { eventNumbers = null, world = null, electionGaps = [] } = {}) => {
   const selected = Array.isArray(eventNumbers) && eventNumbers.length
     ? new Set(eventNumbers.map((value) => Number(value)).filter(Number.isSafeInteger))
     : null;
@@ -158,13 +176,15 @@ export const collectPoliticalClaimRepairTargets = (candidate, claimContext, { ev
     if (selected && !selected.has(index + 1)) return null;
     const continuity = continuityByIndex.get(index) || [];
     const claims = targetRowsForEvent(claimContext, event, foundingByIndex.get(index) || [], continuity);
-    if (!claims.length) return null;
+    const gaps = electionGaps.filter(gap => gap.eventNumber === index + 1);
+    if (!claims.length && !gaps.length) return null;
     return {
       eventNumber: index + 1,
       event,
       claims,
       continuity,
-      allowedPolities: [...new Set(claims.map((row) => row.polityKey))],
+      electionGaps: gaps,
+      allowedPolities: [...new Set([...claims.map((row) => row.polityKey), ...gaps.map(gap => gap.polityKey)])],
       allowedOpsByPolity: Object.fromEntries(claims.map((row) => [
         lower(row.polityKey),
         [...new Set(row.effects.flatMap((effect) => EFFECT_ALLOWED_OPS[effect] || []))],
@@ -241,7 +261,8 @@ const actorRepairContext = (world, polityKey) => {
 };
 
 export const buildPoliticalClaimRepairRequest = ({ candidate, world, claimContext, validationError = "", validationFailure = null } = {}) => {
-  const failedEventIndex = Number.isInteger(validationFailure?.eventIndex) && validationFailure.eventIndex >= 0
+  const electionGaps = list(validationFailure?.electionGaps);
+  const failedEventIndex = electionGaps.length ? 0 : Number.isInteger(validationFailure?.eventIndex) && validationFailure.eventIndex >= 0
     ? validationFailure.eventIndex
     : 0;
   // One bounded repair call should be able to reconcile the whole remaining
@@ -254,7 +275,11 @@ export const buildPoliticalClaimRepairRequest = ({ candidate, world, claimContex
   const targets = collectPoliticalClaimRepairTargets(candidate, claimContext, {
     eventNumbers: remainingEventNumbers,
     world,
+    electionGaps,
   }).slice(0, 12);
+  if (electionGaps.length !== targets.reduce((n, target) => n + target.electionGaps.length, 0) || electionGaps.length > 12) {
+    return { targets: [], systemPrompt: "", userMessage: "" };
+  }
   if (!targets.length) return { targets: [], systemPrompt: "", userMessage: "" };
 
   const contexts = new Map();
@@ -274,6 +299,8 @@ export const buildPoliticalClaimRepairRequest = ({ candidate, world, claimContex
     "CANONICAL BOUNDARY: existing parties and power blocs MUST be reused by their exact stable ids from the supplied registry. Do not mint replacement parties merely to form a government. Create/update party or bloc state only when the event's declared effects actually include an election/party-landscape change. A newly chosen officeholder does not need to pre-exist as a separate entity: replace-leader may establish that person by name. A legislative election requires a quantified result and seats when the legislature is known, not a new cabinet unless the event separately establishes one. Match the exact office in office-specific claims. Do not invent a structural change unrelated to the declared effects.",
     "",
     "LINKED ROLES: the exact native obligations below also authorize their associated office, party or bloc leader disposition even without a separate party-landscape claim. An outgoing officeholder may hold other offices or lead parties/blocs. For each native obligation, write the supported replacement, explicit vacancy, or justified retention. Do not retain someone the event establishes as dead or unable to serve. For parliamentary alignment, give the supported governing membership; a government change is not by itself a legislative result. Party/bloc positions can diverge from government policy.",
+    "When the primary office write was missing, return it before its linked-role dispositions. Include the explicit disposition of other offices and party or bloc leaderships held by the outgoing person.",
+    ...(electionGaps.length ? ["ELECTION RESOLUTION COMPLETION: electionRepairs is ONLY for the specifically numbered invalid set-government operations listed below. Return eventNumber, operationNumber, argsJson containing exactly {nextElection,electionResolution}. Supply the existing obligation's exact id, supported outcome/kind/reason, and the typed successor schedule preserving the original proposed date window or typed status. For a snap election announced but not held, do not report held. Do not change any other government fields, invent a date, or add a competing set-government operation to resolve the same schedule. Return all listed election repairs; use eventRepairs separately for any missing political operations."] : []),
     "TRANSACTION RULE: preserve every already-present valid politicalActorOp. Return ONLY missing/supporting operations for the numbered event. Do not return map, war, diplomacy, institution, Stats, project, unit, chat, storyline, or prose edits. If the supplied evidence cannot support a coherent completion, return no operations for that event; the engine will hold the turn rather than invent canon in native code.",
     "",
     "Use the exact native argsJson shapes below. argsJson itself is a JSON OBJECT SERIALIZED AS A STRING.",
@@ -291,6 +318,8 @@ export const buildPoliticalClaimRepairRequest = ({ candidate, world, claimContex
       `Description: ${clean(event.description) || "(none)"}`,
       `Declared/derived Political World effects: ${target.claims.map((row) => `${row.polityKey}=[${row.effects.join(",")}]`).join("; ")}`,
       ...(target.continuity?.length ? [`Native linked-role obligations: ${JSON.stringify(target.continuity)}`] : []),
+      ...(scriptedPoliticalClaimRowsForEvent(event).length ? [`Native scripted political impacts (preserve authored outcomes): ${JSON.stringify(list(event?.impacts?.polityChanges).filter(change => scriptedPoliticalClaimRowsForEvent(event).some(row=>lower(row.polityKey)===lower(change?.code))).map(change=>({polity:change.code,leader:change.stats?.leader,government:change.stats?.government})))}`] : []),
+      ...(target.electionGaps.length ? [`Native election resolution gaps (1-based operationNumber): ${JSON.stringify(target.electionGaps.map(({operationNumber,polityKey,previous,obligation,requested})=>({operationNumber,polityKey,previous,obligation,requested})))}`] : []),
       `Existing politicalActorOps (preserve): ${JSON.stringify(list(event?.impacts?.politicalActorOps))}`,
     ].join("\n");
   });
@@ -320,7 +349,7 @@ export const buildPoliticalClaimRepairRequest = ({ candidate, world, claimContex
 const targetByNumber = (targets) => new Map(targets.map((target) => [target.eventNumber, target]));
 
 const parseArgs = (packed) => {
-  const raw = clean(packed?.argsJson);
+  const raw = typeof packed?.argsJson === "string" ? packed.argsJson.trim() : "";
   if (!raw) return { error: "argsJson is blank" };
   try {
     const args = JSON.parse(raw);
@@ -331,9 +360,104 @@ const parseArgs = (packed) => {
   }
 };
 
+// Read the packed provider op without modifying its other arguments. Both the
+// ordinary generated turn and its bounded corrective response use the same
+// native reason carry; malformed or contradictory fields remain visible.
+export const completeGeneratedElectionReason = packed => {
+  if (packed?.op !== "set-government") return packed;
+  const args = parseArgs(packed).args;
+  const schedule = args?.patch?.nextElection;
+  const next = carryElectionResolutionReason(schedule,args?.electionResolution);
+  if (next === schedule) return packed;
+  return {...packed,argsJson:JSON.stringify({...args,patch:{...args.patch,nextElection:next}})};
+};
+
+// Detect only the exact missing-resolution native guard. This detached scan
+// never accepts a projected operation. It retains other valid fields in its
+// scratch world to discover repair targets, and the final transaction replays
+// the complete corrected operations with strict election transitions.
+export const collectElectionResolutionGaps = (candidate, world) => {
+  const events = list(candidate?.events);
+  const potential = events.some(event => list(event?.impacts?.politicalActorOps).some(packed => {
+    if (packed?.op !== "set-government") return false;
+    const args = parseArgs(packed).args;
+    return args?.patch && Object.hasOwn(args.patch, "nextElection") && !Object.hasOwn(args, "electionResolution");
+  }));
+  if (!potential) return [];
+  let scratch = clone(world || {});
+  scratch.politicalActors = normalizePoliticalActors(scratch.politicalActors);
+  const gaps = [], unresolved = new Set();
+  for (const [index, event] of events.entries()) {
+    try { scratch = previewPoliticalRenames(scratch, event); } catch { return []; }
+    for (const [opIndex, packed] of list(event?.impacts?.politicalActorOps).entries()) {
+      const parsed = parseArgs(packed);
+      if (parsed.error) return [];
+      const operation = { ...parsed.args, op: clean(packed.op), polityKey: clean(packed.polityKey) };
+      if (validatePoliticalActorOperationShape(operation, { allowNativeDerived: false })) return [];
+      const government = getPoliticalProfile(scratch, operation.polityKey)?.government;
+      const outcome = applyPoliticalActorOperation(scratch, operation, { strictElectionTransitions: true, eventDate: event.date });
+      if (outcome.applied) continue;
+      if (outcome.error !== ELECTION_RESOLUTION_REQUIRED || operation.op !== "set-government") return [];
+      const obligation = electionObligationOf(government);
+      const requested = normalizeElectionSchedule(operation.patch.nextElection);
+      // A vague legacy label or null does not establish a successor schedule.
+      // A second unresolved change for the same polity needs its real prior
+      // transition, not an obligation guessed from our detached projection.
+      if (!obligation || !requested || (typeof requested === "string" && !electionDateWindow(requested)) || unresolved.has(lower(operation.polityKey))) return [];
+      unresolved.add(lower(operation.polityKey));
+      gaps.push({ eventNumber: index + 1, operationNumber: opIndex + 1, polityKey: operation.polityKey,
+        previous: clone(government.nextElection), obligation, requested, original: clone(packed) });
+      const { nextElection, ...patch } = operation.patch;
+      if (Object.keys(patch).length) {
+        const projected = applyPoliticalActorOperation(scratch, {...operation, patch}, {strictElectionTransitions:true,eventDate:event.date});
+        if (!projected.applied) return [];
+      }
+      if (gaps.length > 12) return [];
+    }
+  }
+  return gaps;
+};
+
+const matchingElectionSuccessor = (requested, supplied) => {
+  const next = normalizeElectionSchedule(supplied);
+  if (!next || typeof next !== "object") return false;
+  if (typeof requested === "string") {
+    const window = electionDateWindow(requested);
+    return !!window && next.status === "scheduled" && next.earliestDate === window.earliestDate && next.latestDate === window.latestDate;
+  }
+  return Object.entries(requested).every(([key,value]) => next[key] === value);
+};
+
+const stageElectionRepairs = (stagedEvents, targets, payload) => {
+  const gaps = targets.flatMap(target => target.electionGaps || []);
+  const rows = payload.electionRepairs === undefined ? [] : payload.electionRepairs;
+  if (!Array.isArray(rows) || rows.length !== gaps.length) return {error:"Political claim repair must complete exactly the targeted election resolution gaps."};
+  const remaining = new Map(gaps.map(gap => [gap.eventNumber + ":" + gap.operationNumber, gap]));
+  for (const row of rows) {
+    if (!Number.isSafeInteger(row?.eventNumber) || !Number.isSafeInteger(row?.operationNumber)) return {error:"Invalid election repair address."};
+    const key = row.eventNumber + ":" + row.operationNumber, gap = remaining.get(key);
+    if (!gap) return {error:"Election repair references a non-target or duplicate operation."};
+    const packed = stagedEvents[gap.eventNumber - 1]?.impacts?.politicalActorOps?.[gap.operationNumber - 1];
+    if (!packed || !samePackedOperation(packed, gap.original)) return {error:"Election repair source operation changed."};
+    const parsed = parseArgs(row), original = parseArgs(packed);
+    const args = parsed.args;
+    const successor = carryElectionResolutionReason(args?.nextElection,args?.electionResolution);
+    if (!args || Object.keys(args).sort().join(",") !== "electionResolution,nextElection" ||
+        args.electionResolution?.id !== gap.obligation.id ||
+        !matchingElectionSuccessor(gap.requested, successor)) return {error:"Election repair must preserve the proposed successor schedule and address the exact existing obligation."};
+    const replacement = {...original.args, patch:{...original.args.patch,nextElection:successor},electionResolution:args.electionResolution};
+    const operation = {...replacement,op:packed.op,polityKey:packed.polityKey};
+    const shapeError = validatePoliticalActorOperationShape(operation,{allowNativeDerived:false});
+    if (shapeError) return {error:shapeError};
+    stagedEvents[gap.eventNumber - 1].impacts.politicalActorOps[gap.operationNumber - 1] = {...packed,argsJson:JSON.stringify(replacement)};
+    remaining.delete(key);
+  }
+  return {corrected:rows.length};
+};
+
 const samePackedOperation = (left, right) => clean(left?.op) === clean(right?.op)
   && lower(left?.polityKey) === lower(right?.polityKey)
-  && clean(left?.argsJson) === clean(right?.argsJson);
+  && left?.argsJson === right?.argsJson;
 
 const structuralConflictKey = (packed) => {
   const op = lower(packed?.op);
@@ -477,6 +601,8 @@ export const applyPoliticalClaimRepairResponse = ({ candidate, world, claimConte
       politicalActorOps: [...list(event?.impacts?.politicalActorOps)],
     },
   }));
+  const electionRepair = stageElectionRepairs(stagedEvents, targets || [], payload);
+  if (electionRepair.error) return {applied:false,added:0,error:electionRepair.error};
   const stagedCandidate = { ...candidate, events: stagedEvents };
   // Every claim an event is checked against (the answer's, and a scripted
   // beat's authored ones) is bound to it by an enumerable symbol, which the
@@ -490,6 +616,9 @@ export const applyPoliticalClaimRepairResponse = ({ candidate, world, claimConte
 
   for (let index = 0; index < stagedEvents.length; index += 1) {
     const event = stagedEvents[index];
+    // Preserve the pre-event state so a newly supplied primary replacement
+    // can expose exact linked-role obligations in the same repair.
+    const beforeEvent = repairs.has(index + 1) ? clone(scratch) : null;
     try { scratch = previewPoliticalRenames(scratch, event); }
     catch (error) { return { applied: false, added: 0, error: error?.message || "Political identity re-key refused." }; }
 
@@ -514,22 +643,22 @@ export const applyPoliticalClaimRepairResponse = ({ candidate, world, claimConte
       .map((packed) => [structuralConflictKey(packed), packed])
       .filter(([key]) => key));
 
-    for (const packed of list(row.politicalActorOps)) {
+    for (const [operationIndex, packed] of list(row.politicalActorOps).entries()) {
       const polityKey = clean(packed?.polityKey);
       const polityLower = lower(polityKey);
       const allowedOps = new Set(target.allowedOpsByPolity?.[polityLower] || []);
       const op = clean(packed?.op);
+      const native = leadershipContinuityIssue(event, beforeEvent)?.repairRows?.find(row => lower(row.polityKey) === polityLower);
       if (!target.allowedPolities.some((value) => lower(value) === polityLower)) {
         return { applied: false, added: 0, error: `Repair event ${index + 1} tried to mutate ${polityKey || "(blank)"}, which is outside that event's Political World claim.` };
       }
-      if (!allowedOps.has(op)) {
+      if (!allowedOps.has(op) && !native?.effects.some(effect => EFFECT_ALLOWED_OPS[effect]?.includes(op))) {
         return { applied: false, added: 0, error: `Repair event ${index + 1} tried ${op || "(blank op)"} for ${polityKey}; that operation is outside the event's declared Political World effects.` };
       }
       if (existing.some((entry) => samePackedOperation(entry, packed))) continue;
 
       const conflictKey = structuralConflictKey(packed);
       const prior = conflictKey ? existingConflictKeys.get(conflictKey) : null;
-      const native = target.continuity?.find(row => lower(row.polityKey) === polityLower);
       const disjoint = op === "set-government" && prior && disjointLinkedGovernmentPatch(packed,
         list(event.impacts.politicalActorOps).filter(entry => structuralConflictKey(entry) === conflictKey), native);
       if (prior && !samePackedOperation(prior, packed) && !disjoint) {
@@ -545,7 +674,8 @@ export const applyPoliticalClaimRepairResponse = ({ candidate, world, claimConte
       const ordinary = target.claims.find(row => lower(row.polityKey) === polityLower)?.effects
         .filter(effect => !["linked-office", "linked-party", "linked-bloc", "governing-alignment"].includes(effect))
         .some(effect => EFFECT_ALLOWED_OPS[effect]?.includes(op));
-      if (native && !ordinary) {
+      if (!ordinary) {
+        if (!native) return {applied:false, added:0, error:"Native linked-role repair attempted an unrelated political mutation."};
         const partyAllowed = op === "set-party-leader"
           ? native.missingParties.includes(operation.partyId)
           : op === "update-party" && native.missingParties.includes(operation.partyId)
@@ -556,7 +686,18 @@ export const applyPoliticalClaimRepairResponse = ({ candidate, world, claimConte
         const alignmentAllowed = op === "form-coalition" && native.needsAlignment;
         const governmentAllowed = linkedGovernmentPatch(operation, native);
         if (!(partyAllowed || blocAllowed || officeAllowed || alignmentAllowed || governmentAllowed)) {
-          return {applied:false, added:0, error:"Native linked-role repair attempted an unrelated political mutation."};
+          const refusal = {applied:false, added:0, error:"Native linked-role repair attempted an unrelated political mutation."};
+          // The strict transaction still refuses every unrelated field. Expose
+          // only an exact native scope projection when the wire response also
+          // contains the requested leader disposition for the correct entity.
+          const exactLeaderTarget = (op === "update-party" && native.missingParties.includes(operation.partyId))
+            || (op === "update-power-bloc" && native.missingBlocs.includes(operation.blocId));
+          const withheld = Object.keys(operation.patch || {}).filter(key => key !== "leader");
+          if (exactLeaderTarget && Object.hasOwn(operation.patch || {}, "leader") && withheld.length) {
+            refusal.wireProjection = {eventNumber:index + 1, operationIndex, polityKey, withheld,
+              packed:{...packed,argsJson:JSON.stringify({...parsed.args,patch:{leader:parsed.args.patch.leader}})}};
+          }
+          return refusal;
         }
       }
       const shapeError = validatePoliticalActorOperationShape(operation, { allowNativeDerived: false });
@@ -574,7 +715,7 @@ export const applyPoliticalClaimRepairResponse = ({ candidate, world, claimConte
 
   const remainingError = validatePoliticalImpactCompleteness(stagedCandidate, { world, claimContext: stagedClaimContext });
   if (remainingError) return { applied: false, added: 0, error: `Political claim repair remained incomplete: ${remainingError}` };
-  if (added <= 0) return { applied: false, added: 0, error: "Political claim repair returned no new canonical operations." };
+  if (added + electionRepair.corrected <= 0) return { applied: false, added: 0, error: "Political claim repair returned no new canonical operations." };
 
   // A repair may satisfy its claims while overwriting an authored reading via
   // a different operation kind. Verify the whole staged event sequence before
@@ -591,25 +732,65 @@ export const applyPoliticalClaimRepairResponse = ({ candidate, world, claimConte
     if (!source || !staged) continue;
     const before = list(source?.impacts?.politicalActorOps);
     const after = list(staged?.impacts?.politicalActorOps);
-    if (after.length === before.length) continue;
+    if (after.length === before.length && after.every((packed,index) => samePackedOperation(packed,before[index]))) continue;
     source.impacts = {
       ...(source.impacts && typeof source.impacts === "object" && !Array.isArray(source.impacts) ? source.impacts : {}),
       politicalActorOps: after,
     };
   }
 
-  return { applied: true, added, error: "", summary: clean(payload?.summary) };
+  return { applied: true, added, correctedElections: electionRepair.corrected, error: "", summary: clean(payload?.summary) };
+};
+
+// Decode the repair wire response, never an original timeline operation.
+// A linked-role reply sometimes includes a descriptive or policy field copied
+// from the generic update example. The strict transaction has already proved
+// that the entity/role is exactly authorized and returned the permitted
+// projection. Drop only the surplus fields, then re-run the entire unchanged
+// strict transaction. Wrong entities, invalid leaders, incomplete claims and
+// every other refusal still fail closed; no partial candidate is committed.
+export const applyPoliticalClaimRepairWireResponse = options => {
+  let payload = options.payload;
+  const projectedFields = [];
+  for (let attempt = 0; attempt <= 12; attempt++) {
+    const outcome = applyPoliticalClaimRepairResponse({...options,payload});
+    if (outcome.applied) return {...outcome,projectedFields};
+    const projection = outcome.wireProjection;
+    if (!projection || attempt === 12) return outcome;
+    payload = clone(payload);
+    const row = list(payload.eventRepairs).find(row => Number(row.eventNumber) === projection.eventNumber);
+    if (!row?.politicalActorOps?.[projection.operationIndex]) return outcome;
+    row.politicalActorOps[projection.operationIndex] = projection.packed;
+    projectedFields.push({eventNumber:projection.eventNumber,polityKey:projection.polityKey,fields:projection.withheld});
+  }
+};
+
+// A political reconciliation substitutes for a corrective jump request;
+// it is not an extra background task or a new permitted budget category.
+export const createPoliticalClaimCorrection = () => {
+  let attempted = false;
+  return {
+    get attempted() { return attempted; },
+    async run({ request, budget, execute }) {
+      if (attempted) return { attempted: false, applied: false, added: 0, error: "Political World correction was already attempted for this segment." };
+      if (!request?.targets?.length) return { attempted: false, applied: false, added: 0, error: "No structured Political World claim targets were available for repair." };
+      if (budget && !budget.take("jumpRetry")) return { attempted: false, applied: false, added: 0, error: "The time skip has no corrective request available for Political World repair." };
+      attempted = true;
+      return execute(request);
+    },
+  };
 };
 
 export const shouldPreventDeterministicFallback = (error) => Boolean(
   error && error.preventDeterministicFallback === true && error.canonicalIntegrity === "political-world",
 );
 
-export const politicalClaimRepairHoldError = (message, { cause = null } = {}) => {
+export const politicalClaimRepairHoldError = (message, { cause = null, correctionExhausted = false } = {}) => {
   const detail = clean(message) || "Political World could not be reconciled with the generated political event.";
   const error = new Error(`Political World canonical repair could not complete, so this turn was held instead of advancing on a canned fallback: ${detail}`);
   error.preventDeterministicFallback = true;
   error.canonicalIntegrity = "political-world";
+  if (correctionExhausted) error.correctionExhausted = true;
   if (cause) error.cause = cause;
   return error;
 };
