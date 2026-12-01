@@ -35,7 +35,7 @@
 // Pure, and runs in bare node.
 
 import { findRoute } from "./atlas.js";
-import { ATTACK_STOP, BREAK_AT, CONTACT_KM, DEFENDER_EDGE, FRONTAGE, KIND_ATTACK, KIND_DEFENCE, LINE_FULL_KM, LOSS_PER_DAY, LUCK, PURSUIT_SHARE, STARVED_ATTACK, STARVED_DEFENCE, STRAIT_ATTACK, TERRAIN_DEFENCE_PER_LEVEL, THIN_LEAST, TIRED_LEAST, TIRED_PER_FIGHT, assaultLossPerDay } from "./constants.js";
+import { ATTACK_STOP, BREAK_AT, CONTACT_KM, DEFENDER_EDGE, FRONTAGE, KIND_ATTACK, KIND_DEFENCE, LINE_FULL_KM, LOSS_PER_DAY, LUCK, POCKET_ATTACK, POCKET_DEFENCE, PURSUIT_SHARE, STARVED_ATTACK, STARVED_DEFENCE, STRAIT_ATTACK, TERRAIN_DEFENCE_PER_LEVEL, THIN_LEAST, TIRED_LEAST, TIRED_PER_FIGHT, assaultLossPerDay } from "./constants.js";
 import { drawFrom, kmBetween } from "./globe.js";
 import { DRIVE_TILT } from "./tilt.js";
 import { stockFactor } from "./supply.js";
@@ -43,11 +43,13 @@ import { wearLines, worksDefence } from "./works.js";
 
 const tiredFactor = (troop) => 1 - (1 - TIRED_LEAST) * troop.tired;
 
+// Shut in a pocket a formation fights at a share of itself (pockets.js).
+const pocketed = (troop, share) => (troop.cornered === "pocket" ? share : 1);
 // What a formation brings to a fight it presses, before it is shared out.
-export const attackOf = (troop) => (troop.strength / 100) * troop.attack * troop.quality * (KIND_ATTACK[troop.kind] ?? 1) * stockFactor(troop, STARVED_ATTACK) * tiredFactor(troop);
+export const attackOf = (troop) => (troop.strength / 100) * troop.attack * troop.quality * (KIND_ATTACK[troop.kind] ?? 1) * stockFactor(troop, STARVED_ATTACK) * tiredFactor(troop) * pocketed(troop, POCKET_ATTACK);
 // What it takes to hurt it: standing its ground (behind its works or its line, on its ground), or met in the open.
 export const defenceOf = (run, troop, standing) => {
-  const base = troop.toughness * (KIND_DEFENCE[troop.kind] ?? 1) * stockFactor(troop, STARVED_DEFENCE);
+  const base = troop.toughness * (KIND_DEFENCE[troop.kind] ?? 1) * stockFactor(troop, STARVED_DEFENCE) * pocketed(troop, POCKET_DEFENCE);
   if (!standing) return base;
   const ground = troop.region >= 0 ? 1 + TERRAIN_DEFENCE_PER_LEVEL * run.terrain[troop.region] : 1;
   // (Troops at ease are caught as they are: the ground helps them, a defender's readiness does not.)

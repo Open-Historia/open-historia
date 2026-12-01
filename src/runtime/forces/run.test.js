@@ -1,7 +1,7 @@
 // Run: node --test src/runtime/forces/run.test.js
 import test from "node:test";
 import assert from "node:assert/strict";
-import { FRONTAGE, LINE_DAYS, STOCK_DAYS, SURRENDER_DAYS, UNMANNED_SHARE } from "./constants.js";
+import { FRONTAGE, LINE_DAYS, POCKET_DAYS, STOCK_DAYS, SURRENDER_DAYS, UNMANNED_SHARE } from "./constants.js";
 import { kmBetween } from "./globe.js";
 import { normalizeForces } from "./state.js";
 import { war, worldOf } from "./testKit.js";
@@ -242,17 +242,18 @@ test("ground taken has no supply line until one is laid through it, region by re
   assert.ok(Object.keys(stored).every((id) => stored[id] < 1));
 });
 
-test("troops cut off from their country go dry and surrender to the enemy at hand", () => {
+test("troops cut off from their country give themselves up to the enemy at hand, after a pocket's days", () => {
   // Aland's pocket: one region of its own with Borduria's ground all round it and no coast, and one of Borduria's watching it.
   const world = worldOf({ layout: ["BBB", "BAB", "BBB"], legend, wars: atWar, sovereign: {} });
   const pocket = world.stand("Aland", 1, 1);
   world.order({ owner: "Aland", kind: "hold", units: [pocket.id] });
   world.stand("Borduria", 1, 0);
   const run = world.begin({ sovereignOf: (id) => (id === world.id(1, 1) ? "Borduria" : world.map.owners.get(id)) });
-  const dry = firstDay(run, 60, () => troopOf(run, pocket).stock <= 0);
-  assert.ok(dry >= STOCK_DAYS[2] && dry <= STOCK_DAYS[2] * 2 + 2, `it lives on its stock for a while (${dry})`);
-  const gone = dry + 1 + firstDay(run, 60, () => troopOf(run, pocket).gone);
-  assert.ok(gone - dry >= SURRENDER_DAYS - 1 && gone - dry <= SURRENDER_DAYS + 12, `then it gives up (${gone - dry} days later)`);
+  // A held pocket gives up after its days (pockets.js), before its stock is gone: as the old engine's did. (It lived on
+  // its stock, and then ten days more.)
+  const gone = firstDay(run, 60, () => troopOf(run, pocket).gone);
+  assert.ok(gone >= POCKET_DAYS - 2 && gone <= POCKET_DAYS + 1, `it gives up after a pocket's days (${gone})`);
+  assert.ok(gone < STOCK_DAYS[2] + SURRENDER_DAYS, "well before it would have starved");
   assert.equal(troopOf(run, pocket).fate, "surrendered");
   assert.equal(run.result().losses.find((entry) => entry.owner === "Aland").surrendered, 1);
   // With nobody of the enemy's near to give itself up to, it wastes away where it stands instead.

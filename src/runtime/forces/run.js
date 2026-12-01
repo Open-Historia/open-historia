@@ -39,6 +39,7 @@ import { CONTACT_KM, FULL_STRENGTH, GONE_AT, IDLE_WAKE_OF_SEEK, MEN_PER_FORMATIO
 import { fightDay } from "./combat.js";
 import { createDirector } from "./director.js";
 import { giveDueParts } from "./deploy.js";
+import { markPockets, staffsBetweenLooks, wearPockets } from "./pockets.js";
 import { kmBetween } from "./globe.js";
 import { createGround } from "./ground.js";
 import { drawLines } from "./lines.js";
@@ -345,6 +346,9 @@ export const createForcesRun = (input = {}) => {
       stuck: "",
       pairs: 0,
       quiet: 0,
+      // Whether it is squeezed or shut in a pocket this morning, and the days it has been in one (pockets.js).
+      cornered: "",
+      pocket: Number(formation.pocket) || 0,
     };
     run.troops.push(troop);
     return troop;
@@ -924,6 +928,10 @@ export const createForcesRun = (input = {}) => {
     drawLines(run);
     markDanger(run);
     feedTroops(run);
+    // (Who is squeezed or shut in a pocket this morning, and the staffs between their looks drawing in on those near
+    // them and answering a spearhead: pockets.js.)
+    markPockets(run);
+    staffsBetweenLooks(run);
     assignTasks(run);
     moveTroops(run);
     // (However close they passed by one another on the way, at the end of the day nobody stands on another's place.)
@@ -937,6 +945,8 @@ export const createForcesRun = (input = {}) => {
     claimGround(run);
     settleGround(run);
     evening();
+    // (What being squeezed or shut in a pocket costs: pockets.js.)
+    wearPockets(run);
     // (The day's strokes laid down as what they came to, a row or two a region: ground.js layDown. A copy of the war
     // trying a plan keeps its few as they are.)
     if (run.fidelity !== TRIAL_FIDELITY) run.ground.layDown();
@@ -962,6 +972,7 @@ export const createForcesRun = (input = {}) => {
       order: troop.orderId,
       state: troop.state,
       dry: troop.dry,
+      pocket: troop.pocket,
     })).filter(Boolean);
     const kept = run.ground.write();
     const forces = normalizeForces({

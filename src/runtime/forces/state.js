@@ -293,11 +293,11 @@ const READ_FROM = new WeakMap();
 // names of the fields; a world's forces passed seven megabytes at the start of a game, and a shared game sends every
 // player its world. As a row, with the fields at the end that say nothing (no name, at ease, ready) left off, one is
 // about a third of that. formationRecord reads a row as it reads a record, and every reader goes through it.
-export const FORMATION_ROW = Object.freeze(["id", "owner", "kind", "lng", "lat", "strength", "stock", "tired", "works", "mode", "army", "order", "state", "dry", "unitType", "name"]);
-const ROW_SAYS_NOTHING = Object.freeze({ mode: "ease", army: "", order: "", state: "ready", dry: 0, unitType: "", name: "" });
+export const FORMATION_ROW = Object.freeze(["id", "owner", "kind", "lng", "lat", "strength", "stock", "tired", "works", "mode", "army", "order", "state", "dry", "unitType", "name", "pocket"]);
+const ROW_SAYS_NOTHING = Object.freeze({ mode: "ease", army: "", order: "", state: "ready", dry: 0, unitType: "", name: "", pocket: 0 });
 export const formationRow = (formation) => {
   const row = FORMATION_ROW.map((field) => (field === "mode" ? modeOf(formation) : formation[field]));
-  while (row.length > 0 && Object.prototype.hasOwnProperty.call(ROW_SAYS_NOTHING, FORMATION_ROW[row.length - 1]) && row[row.length - 1] === ROW_SAYS_NOTHING[FORMATION_ROW[row.length - 1]]) row.pop();
+  while (row.length > 0 && Object.prototype.hasOwnProperty.call(ROW_SAYS_NOTHING, FORMATION_ROW[row.length - 1]) && (row[row.length - 1] === undefined || row[row.length - 1] === ROW_SAYS_NOTHING[FORMATION_ROW[row.length - 1]])) row.pop();
   return row;
 };
 const rowRecord = (row) => Object.fromEntries(FORMATION_ROW.map((field, at) => [field, row[at]]).filter(([, value]) => value !== undefined));
@@ -341,6 +341,8 @@ export const formationRecord = (given) => {
     order: clean(value.order, 40),
     state: FORMATION_STATES.includes(value.state) ? value.state : "ready",
     dry: Math.round(numberIn(value.dry, 0, 3650, 0)),
+    // The days it has been shut in a pocket (pockets.js), where it is.
+    ...(Number(value.pocket) > 0 ? { pocket: Math.round(numberIn(value.pocket, 0, 3650, 0)) } : {}),
   };
 };
 

@@ -279,6 +279,41 @@ export const HOLD_BACK_TO = 1.1;
 export const FALL_BACK_SEARCH_KM = 52;
 export const STRAIGHT_FURTHER = 1.6;
 
+// ---- ground nearly shut in, and pockets (pockets.js) --------------------------------------
+// Of eight ways out of the place a formation stands on its own side's ground, each looked along to GRIP_KM (scaled as
+// the line's distances are, FRONT_KM_OF_TAKE): where SQUEEZED_CLOSED of them meet ground that is not its side's (the
+// enemy's, the sea, a country outside the war), SQUEEZED_ENEMY of them the enemy's, it is squeezed: cut off in all but
+// name, and it wastes SQUEEZED_LOSS a day. Where POCKET_CLOSED are shut and no supply reaches it, it is in a pocket:
+// it fights at POCKET_ATTACK and POCKET_DEFENCE of itself, wastes POCKET_LOSS a day, and after POCKET_DAYS of it gives
+// itself up where the enemy is at hand.
+export const GRIP_KM = 40;
+export const SQUEEZED_CLOSED = 6;
+export const SQUEEZED_ENEMY = 4;
+export const POCKET_CLOSED = 7;
+export const SQUEEZED_LOSS = 1;
+export const POCKET_LOSS = 2;
+export const POCKET_ATTACK = 0.7;
+export const POCKET_DEFENCE = 0.75;
+export const POCKET_DAYS = 10;
+// The staff of a country nobody plays draws its formations in on a pocket of the enemy's from round it: those within
+// CLOSE_KM (scaled), the nearest first, each from a way that is no nearer another's than CLOSE_APART_COS (the cosine of
+// the angle between them), until it has CLOSE_ODDS of what is in the pocket, or CLOSE_MOST have gone.
+export const CLOSE_KM = 150;
+export const CLOSE_APART_COS = 0.5;
+export const CLOSE_ODDS = 2;
+export const CLOSE_MOST = 8;
+// A breakthrough: an enemy formation on a country's own land with that country's ground on BREAKTHROUGH_ENCLOSED of
+// the eight points of the compass at BREAKTHROUGH_RING_KM round it is a spearhead, and its staff answers it the day it
+// sees it (and again while it lasts, BREAKTHROUGH_LOOK_DAYS apart), between its looks: every formation of its own free
+// to go that is not outmatched where it stands (its side's worth within BREAKTHROUGH_ODDS_KM at least
+// BREAKTHROUGH_COUNTER_ODDS of the enemy's) counter-attacks it.
+export const BREAKTHROUGH_RING_KM = 40;
+export const BREAKTHROUGH_ENCLOSED = 5;
+export const BREAKTHROUGH_ODDS_KM = 50;
+export const BREAKTHROUGH_COUNTER_ODDS = 0.8;
+export const BREAKTHROUGH_LOOK_DAYS = 3;
+export const BREAKTHROUGH_REACH_KM = 120;
+
 // ---- a player's order as an intent (intent.js) ------------------------------------------
 // How far to either side of its own way a formation of a player's order may go, and how far it may walk in all on
 // one errand off it, in days of an infantry march of its era: the faster the age, the wider the room.
