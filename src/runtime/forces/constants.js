@@ -268,6 +268,9 @@ export const assaultLossPerDay = (level) => {
 };
 // A breach is sealed this many times faster than it was made, by a formation manning it with no enemy on it.
 export const SEAL_SPEED = 2;
+// Artillery assaulting a line is a siege train: it wears the line this many times as fast as other troops
+// (works.js siegeWorth; fronts/walls.js).
+export const SIEGE_TRAIN = 3;
 
 // ---- the staff of a country nobody plays ---------------------------------------------
 // How often it looks at its war again, and the odds it wants at the place it attacks: three to one,

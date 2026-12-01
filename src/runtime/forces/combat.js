@@ -56,7 +56,7 @@ import { mayStand } from "./march.js";
 import { keepRunApart } from "./separation.js";
 import { DRIVE_TILT } from "./tilt.js";
 import { stockFactor } from "./supply.js";
-import { barrierBetween, wearLines, worksDefence } from "./works.js";
+import { barrierBetween, siegeWorth, wearLines, worksDefence } from "./works.js";
 
 const tiredFactor = (troop) => punchLeft(troop.tired);
 // The odds a fight is weighed at, held between ODDS_LEAST and ODDS_MOST: past them, more does not tell.
@@ -377,7 +377,8 @@ export const fightDay = (run) => {
     }
   }
   wearLines(run.lines, {
-    bearing: (troop) => Math.min(1, (troop.strength / 100) * stockFactor(troop, STARVED_ATTACK) * tiredFactor(troop)),
+    // (Artillery is a siege train: it wears a line the faster. works.js siegeWorth)
+    bearing: (troop) => Math.min(1, (troop.strength / 100) * stockFactor(troop, STARVED_ATTACK) * tiredFactor(troop)) * siegeWorth(troop),
     pressed: (line, stretch) => line.assault[stretch].length > 0,
     tell: (kind, line, stretch) => run.say({ k: kind, line: line.id, name: line.name, owner: line.owner, stretch, by: kind === "breach" ? [...new Set(line.assault[stretch].map((troop) => troop.owner))] : [] }),
   });

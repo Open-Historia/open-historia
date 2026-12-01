@@ -34,7 +34,7 @@
 //
 // Pure, and runs in bare node.
 
-import { BASE_WORKS_MOST, DEFENCE_PER_LEVEL, DIG_DAYS, FIELD_WORKS_HOLDING, FIELD_WORKS_MOST, FRONTAGE, LINE_DAYS, LINE_LEVEL_LEAST, LINE_LEVEL_MOST, MAN_KM, SEAL_SPEED, STRETCH_KM, UNMANNED_SHARE } from "./constants.js";
+import { BASE_WORKS_MOST, DEFENCE_PER_LEVEL, DIG_DAYS, FIELD_WORKS_HOLDING, FIELD_WORKS_MOST, FRONTAGE, LINE_DAYS, LINE_LEVEL_LEAST, LINE_LEVEL_MOST, MAN_KM, SEAL_SPEED, SIEGE_TRAIN, STRETCH_KM, UNMANNED_SHARE } from "./constants.js";
 import { kmBetween, localKm, pointBetween, unwrapLng } from "./globe.js";
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
@@ -176,6 +176,11 @@ export const barrierBetween = (lines, from, to, bars, measure) => {
 
 // How much a level of works multiplies the defence of those behind it.
 export const worksDefence = (level) => 1 + DEFENCE_PER_LEVEL * Math.max(0, level);
+
+// What a formation assaulting a line wears of it against what an ordinary one would: artillery is a siege train and
+// wears it SIEGE_TRAIN times as fast (fronts/walls.js), so a line held a year against infantry falls in four months to
+// guns brought up to it. A frontage of guns is all that bears; more do not shorten it.
+export const siegeWorth = (troop) => (troop?.kind === "artillery" ? SIEGE_TRAIN : 1);
 
 // How deep a formation digs where it stands still, by what it is doing (state.js MODES): a base where it is
 // stationed, field works where it defends, a scrape where it halts on the attack, nothing at ease.
