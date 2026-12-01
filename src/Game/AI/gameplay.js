@@ -296,7 +296,7 @@ import { divideLand, readWarEndings, recordWarEndings, warsAwaitingOutcome } fro
 import { reshelveJumpAnswer } from "./jumpAnswerShelves.js";
 import { readPeaceVerdict, readTreatyLines, termsOfLetter } from "../../runtime/peaceTerms.js";
 import { PEACE_ANSWERS_FIELD, buildWarStatsBlock, describePeaceTalk, warsOf } from "./warStatsPrompt.js";
-import { advisorAutopilotOn, advisorReplyDirective, advisorReplyMessage, withAdvisorReply, withAdvisorReplyField } from "./advisorAutopilot.js";
+import { advisorAutopilotOn, advisorReplyDirective, advisorReplyMessage, withAdvisorReply, withAdvisorReplyField, withPlayerSettingsKept } from "./advisorAutopilot.js";
 import { readWarRoomAnswer, warRoomRequest, warRoomStanding, warRoomVariables } from "./warRoomContext.js";
 import { bindFrontOrdersToEvents, decodeEventStrikes, describeDroppedFrontOrders, screenFrontOrders } from "./nativeFrontLedger.js";
 import { buildOwnerAliasMap, canonicalOwnerName, toCountryName } from "../../runtime/ownerNames.js";
@@ -10896,6 +10896,11 @@ const applySimulationResult = async ({
   // (runtime/turnCommit.js restorePointsFor).
   assertCampaignUnchanged(campaignId, activeCampaignId());
 
+  // What the player set on the game while the skip ran ("Advisor runs my country") is theirs, and is kept as it is
+  // now rather than put back as it was when the skip began (advisorAutopilot.js withPlayerSettingsKept).
+  const gameNow = await readGameData({ force: true }).catch(() => null);
+  const nextGameKept = withPlayerSettingsKept(nextGame, baseGame, gameNow);
+
   // Publish the complete canonical turn as ONE generation. Desktop persists the
   // six domains behind a recovery journal; web mode updates its single game
   // record transactionally. Client caches switch generation before listeners
@@ -10904,7 +10909,7 @@ const applySimulationResult = async ({
     actions: actionsToWrite,
     chats: chatsToWrite,
     events: nextEvents,
-    game: nextGame,
+    game: nextGameKept,
     colors: nextColors,
     world: nextWorld,
   }, {
