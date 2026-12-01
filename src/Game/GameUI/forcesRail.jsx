@@ -141,7 +141,7 @@ const plateBeside = (isMobile) => ({
 //   supply       the map shades the supply lines; onSupply, shown or not; unlaid, how many regions of the player's
 //                ground have no line laid in full
 //   foot         how much of the screen's foot the drawer covers, in px (a phone's folded drawer)
-const ForcesRail = ({ shown, top, isMobile, tool, picked, locked, turnRunning, notice, onTool, mode = "", onMode = () => {}, onRelease, onClear, plate = "", onPlate = () => {}, formations = 0, canFortify = false, drafted = false, formed = false, navies = true, fleets = 0, fleetsOut = false, onFleets = () => {}, station = "", aircraft = true, wings = 0, aircraftOut = false, onAircraft = () => {}, supply = false, onSupply = () => {}, unlaid = 0, foot = 0 }) => {
+const ForcesRail = ({ shown, top, isMobile, tool, picked, locked, turnRunning, notice, onTool, mode = "", onMode = () => {}, onRelease, onClear, plate = "", onPlate = () => {}, formations = 0, canFortify = false, drafted = false, formed = false, navies = true, fleets = 0, fleetsOut = false, onFleets = () => {}, station = "", aircraft = true, wings = 0, aircraftOut = false, onAircraft = () => {}, supply = false, onSupply = () => {}, unlaid = 0, supplyKm2 = null, foot = 0 }) => {
   const none = picked.length === 0;
   const drawing = tool !== "pan";
   // Tucked away against the edge, should the player want the map under it. It comes out again each time the room is opened.
@@ -250,7 +250,7 @@ const ForcesRail = ({ shown, top, isMobile, tool, picked, locked, turnRunning, n
         <RailKey label="Fortify" title="Fortify: draw a line to be built, then choose how strong it is to be" on={tool === "fortify" || drafted} disabled={locked || !canFortify} onClick={() => onTool("fortify")}><FortifyIcon /></RailKey>
         {navies && <RailKey label="Fleets" title="Fleets: command your fleets at sea" on={fleetsOut || tool === "fleet"} disabled={fleets === 0} onClick={onFleets}><FleetIcon /></RailKey>}
         {/* How far the supply lines are laid, shaded on the map. */}
-        <RailKey label="Supply" title="Supply: shade where your supply lines are not laid in full" on={supply} onClick={onSupply}><SupplyIcon /></RailKey>
+        <RailKey label="Supply" title="Supply: shade where your ground is stretched thin or cut off, and where the enemy's is cut off" on={supply} onClick={onSupply}><SupplyIcon /></RailKey>
       </div>
 
       {/* The tab that tucks the rail against the edge and brings it out again. */}
@@ -315,8 +315,16 @@ const ForcesRail = ({ shown, top, isMobile, tool, picked, locked, turnRunning, n
           {!turnRunning && tool === "fleet" && station !== "patrol" && <>Click the place at sea the fleet is to sail to. Drag to move the map.</>}
           {!turnRunning && !drawing && supply && (
             <div data-oh-war-room-supply="">
-              Supply: your ground in amber has its supply line partly laid, in red it has none.
-              {unlaid > 0 ? <> {unlaid} regions of yours are not fully supplied.</> : <> All your ground is fully supplied.</>}
+              Supply: in amber your ground with its line still being laid or stretched thin, in red your ground cut off, and pale the enemy's ground cut off.
+              {supplyKm2 && (supplyKm2.stretched > 0 || supplyKm2.cut > 0 || supplyKm2["theirs-cut"] > 0)
+                ? (
+                  <>
+                    {supplyKm2.stretched > 0 && <> Stretched: about {supplyKm2.stretched.toLocaleString()} km².</>}
+                    {supplyKm2.cut > 0 && <> Cut off: about {supplyKm2.cut.toLocaleString()} km².</>}
+                    {supplyKm2["theirs-cut"] > 0 && <> The enemy's cut off: about {supplyKm2["theirs-cut"].toLocaleString()} km².</>}
+                  </>
+                )
+                : unlaid > 0 ? <> {unlaid} regions of yours are not fully supplied.</> : <> All your ground is fully supplied.</>}
               {" "}<button type="button" onClick={onSupply} style={linkStyle}>Hide</button>
             </div>
           )}

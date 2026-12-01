@@ -21,8 +21,8 @@
 //                  marching or attacking is never lost from sight
 //   the orders     while the war room is open, what the player has ordered:
 //                  a line from each body of formations to where it is sent
-//   supply         while the war room's Supply key is down, the player's
-//                  ground where its supply line is not laid in full
+//   supply         while the war room's Supply key is down, its shading by
+//                  area (Map/forcesShade.js supplyShade), drawn by WarRoomLayers.jsx
 //   the ways       behind each formation, the way it came in the last skip, as
 //                  the old engine's arrows (ForcesArrows.jsx)
 //
@@ -48,7 +48,6 @@ import { diplomaticBorderPaint } from "./DiplomaticLayers.jsx";
 import { focusFilter, frontFilter } from "./diplomaticBorderFilters.js";
 import { useActiveGameCountry } from "../../runtime/library.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
-import { nameKey } from "../../runtime/forces/parties.js";
 import { forcesAllowed } from "../AI/frontsGate.js";
 import { useWorldState } from "./useWorldState.js";
 import { createOwnerRgbResolver, ownerDisplayCss } from "./ownerColors.js";
@@ -58,8 +57,8 @@ import { DIPLOMATIC_DIMMED_SHARE, DIPLOMATIC_FILL_OPACITY_STOPS, POLITICAL_FILL_
 import { GROUP_AREA_TINT_OPACITY } from "./GroupAreaLayers.jsx";
 import { getGroundHeldIds, setForcesGroundIds, subscribeGroundHeldIds } from "./frontGround.js";
 import { forcesGroundSettled, getForcesGround, setForcesGroundJobs, subscribeForcesGround } from "./forcesGround.js";
-import { groundJobs, regionPolygons } from "./forcesGroundJobs.js";
-import { MODE_COLOURS, armyFeatures, baseFeatures, formationFeatures, groundFeatures, orderFeatures, supplyFeatures } from "./forcesFeatures.js";
+import { groundJobs } from "./forcesGroundJobs.js";
+import { MODE_COLOURS, armyFeatures, baseFeatures, formationFeatures, groundFeatures, orderFeatures } from "./forcesFeatures.js";
 import { CLOSE_IN_MS, closedAt, closingOf, fillingFeatures, fillingPockets, netsFor } from "./forcesFilling.js";
 import { createGround } from "../../runtime/forces/ground.js";
 import { normalizeForces } from "../../runtime/forces/state.js";
@@ -170,7 +169,6 @@ const ForcesLayers = () => {
   const picked = useWarRoom((state) => state.picked);
   const pointedOrder = useWarRoom((state) => state.pointedOrder);
   const pointedArmy = useWarRoom((state) => state.pointedArmy);
-  const supplyShown = useWarRoom((state) => state.open && state.forces && state.supply);
   const everyTroopWanted = useEveryTroopShown();
 
   // The engine's own reading of the game (forcesView.js), told the game as it stands while it has armies to show.
@@ -297,14 +295,6 @@ const ForcesLayers = () => {
     () => (begun && roomOpen && view?.atlas ? orderFeatures(forces, { player, placeOf: (id) => view.atlas.regions[view.atlas.indexOf.get(id)]?.at ?? null }) : EMPTY),
     [begun, roomOpen, forces, player, view],
   );
-  const supplyData = useMemo(() => {
-    if (!begun || !supplyShown || !view?.atlas) return EMPTY;
-    const own = nameKey(player);
-    return supplyFeatures(forces?.lines, {
-      holds: (id) => nameKey(view.groupOf(id) || view.landOf(id)) === own,
-      polygonsOf: (id) => regionPolygons(view.atlas, id),
-    });
-  }, [begun, supplyShown, forces, view, player]);
 
   // A scenario's own lighter fill ramp, while its relief tiles are shown (Nations.jsx draws its fills by the same).
   const shownRelief = useSyncExternalStore(subscribeShownRelief, getShownRelief, getShownRelief);
@@ -545,19 +535,6 @@ const ForcesLayers = () => {
             "line-color": "rgba(5, 8, 13, 0.96)",
             "line-width": ["interpolate", ["linear"], ["zoom"], ...POLITY_BOUNDARY_WIDTH_STOPS.flat()],
             "line-opacity": 0.94,
-          }}
-        />
-      </Source>
-      <Source id="forces-supply-source" type="geojson" data={supplyData} tolerance={0.4}>
-        <Layer
-          id="forces-supply-fill"
-          type="fill"
-          beforeId={fillBefore}
-          paint={{
-            // Amber where the line is partly laid, red where there is none.
-            "fill-color": ["interpolate", ["linear"], ["get", "level"], 0, "#e5484d", 0.5, "#f5a524", 1, "#f5a524"],
-            "fill-opacity": ["interpolate", ["linear"], ["get", "level"], 0, 0.5, 1, 0.12],
-            "fill-antialias": false,
           }}
         />
       </Source>

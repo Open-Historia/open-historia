@@ -4,9 +4,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { holdersOf } from "../../runtime/forces/parties.js";
+import { createGround } from "../../runtime/forces/ground.js";
+import { holdersOf, relationsOf } from "../../runtime/forces/parties.js";
 import { worldOf } from "../../runtime/forces/testKit.js";
-import { rehearsalShade } from "./forcesShade.js";
+import { rehearsalShade, supplyShade } from "./forcesShade.js";
 import { MAP_LAYER_ORDER } from "./mapLayerOrder.js";
 
 const legend = { A: "Aland", B: "Borduria" };
@@ -23,6 +24,24 @@ const inside = (polygon, x, y) => {
   return odd;
 };
 const kindAt = (shade, x, y) => shade.features.filter((feature) => inside(feature.geometry.coordinates, x, y)).map((feature) => feature.properties.kind);
+
+test("supply is shaded by area as the engine works it out: the player's ground cut off or stretched, and the enemy's cut off, with km²", () => {
+  // Aland's easternmost region lies beyond Borduria's, and Borduria's beyond Aland's: each has one cut off.
+  const kit = worldOf({ layout: ["AABAB"], legend, step: 2 });
+  const landOf = (id) => kit.map.owners.get(id) ?? "";
+  const holders = holdersOf(kit.atlas, { controllerOf: landOf, sovereignOf: landOf });
+  const ground = createGround(kit.atlas, holders, {});
+  const relations = relationsOf({ wars: [{ status: "active", sideA: ["Aland"], sideB: ["Borduria"] }] });
+  const { shade, km2 } = supplyShade({ atlas: kit.atlas, holders, ground, relations, lines: { [kit.id(0, 1)]: 0.4 }, player: "Aland", seaOpen: () => false });
+  const kinds = Object.fromEntries(shade.features.map((feature) => [feature.properties.region, feature.properties.kind]));
+  assert.deepEqual(kinds, { [kit.id(0, 1)]: "stretched", [kit.id(0, 3)]: "cut", [kit.id(0, 4)]: "theirs-cut" });
+  assert.equal(km2.cut, Math.round(kit.atlas.regions[kit.region(0, 3)].areaKm2));
+  assert.ok(km2.stretched > 0 && km2["theirs-cut"] > 0);
+  // At peace, nobody's ground is the enemy's.
+  const calm = supplyShade({ atlas: kit.atlas, holders, ground, relations: relationsOf({ wars: [] }), player: "Aland" });
+  assert.equal(calm.shade.features.some((feature) => feature.properties.kind === "theirs-cut"), false);
+  assert.ok(MAP_LAYER_ORDER.includes("warroom-shade-fill"));
+});
 
 test("a rehearsal shades the ground the player would gain green and lose red, by the engine's own ground, with its km²", () => {
   const kit = worldOf({ layout: ["AB"], legend, step: 2 });

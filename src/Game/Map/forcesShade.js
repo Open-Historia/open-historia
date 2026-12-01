@@ -15,6 +15,8 @@
 
 import { createGround } from "../../runtime/forces/ground.js";
 import { nameKey } from "../../runtime/forces/parties.js";
+import { acrossLink } from "../../runtime/forces/atlas.js";
+import { arrivesAt, networkOf, readLevels } from "../../runtime/forces/supply.js";
 import { regionPolygons } from "./forcesGroundJobs.js";
 import { insideOf } from "./forcesGroundShapes.js";
 
@@ -95,6 +97,94 @@ const collect = (shaded) => {
   for (const { features: some, km2: areas } of shaded) {
     for (const { kind, polygon } of some) features.push({ type: "Feature", properties: { kind }, geometry: { type: "Polygon", coordinates: polygon } });
     for (const [kind, area] of Object.entries(areas)) km2[kind] = (km2[kind] ?? 0) + area;
+  }
+  return { shade: features.length > 0 ? { type: "FeatureCollection", features } : EMPTY, km2 };
+};
+
+// The supply of the player's ground and the enemy's, by area, as the engine works it out each morning
+// (runtime/forces/supply.js networkOf: how far each region is from a source along laid ground; none reaches a pocket),
+// for the war room's Supply key, as the old room shaded it (warRoomCells.js supplyShading):
+//   stretched   the player's ground where its line is not laid in full, or less than full supply arrives
+//   cut         the player's ground no line reaches: cut off
+//   theirs-cut  the ground of those it is at war with that their own lines do not reach
+// { shade: FeatureCollection of { kind, region }, km2: { stretched, cut, "theirs-cut" } }.
+//   atlas, holders, ground   the engine's reading of the ground (runtime/forces/report.js readGround)
+//   relations                runtime/forces/parties.js relationsOf, for the wars and who feeds whom
+//   lines                    world.forces.lines: { regionId: 0..1 } for every region not laid in full
+//   cities, capitalOf        the towns, and the capital the game names of a country: where its lines begin
+//   era                      the war's era, for how far supply carries (constants.js SUPPLY_FULL_KM)
+//   seaOpen                  (owner) => false where it cannot bring supply in by sea (a blockade), as the run is told
+export const supplyShade = ({ atlas, holders, ground, relations, lines = null, cities = [], capitalOf = null, era = 2, player = "", seaOpen = null } = {}) => {
+  const own = nameKey(player);
+  if (!atlas || !holders || !ground || !relations || !own) return { shade: EMPTY, km2: {} };
+  // A morning of the engine's, as networkOf reads one: the ground, the lines and the towns.
+  const cityRegions = new Uint8Array(atlas.regions.length);
+  const towns = new Map();
+  for (const city of list(cities)) {
+    const region = atlas.regionAt(Number(city?.lng), Number(city?.lat));
+    if (region < 0 || !city?.name) continue;
+    cityRegions[region] = 1;
+    if (!towns.has(region)) towns.set(region, []);
+    towns.get(region).push({ name: String(city.name), capital: city.capital === true });
+  }
+  const seats = new Map();
+  const morning = {
+    networks: new Map(),
+    atlas,
+    holders,
+    ground,
+    relations,
+    level: readLevels(atlas, lines),
+    seaOpen: typeof seaOpen === "function" ? seaOpen : null,
+    cityRegions,
+    anyCity: towns.size > 0,
+    // (The region a country's capital is in, as the run finds it: run.js capitalRegionOf.)
+    capitalRegionOf: (name) => {
+      const key = nameKey(name);
+      if (seats.has(key)) return seats.get(key);
+      const said = typeof capitalOf === "function" ? nameKey(capitalOf(name)) : "";
+      let seat = -1;
+      for (const [region, found] of towns) {
+        if (found.some((town) => (said ? nameKey(town.name) === said : town.capital && nameKey(holders.sovereign(region)) === key))) {
+          seat = region;
+          break;
+        }
+      }
+      seats.set(key, seat);
+      return seat;
+    },
+  };
+  const enemies = new Set(relations.enemiesOf(player).map((name) => nameKey(name)));
+  const nets = new Map();
+  const netOf = (name) => {
+    const key = nameKey(name);
+    if (!nets.has(key)) nets.set(key, networkOf(morning, name));
+    return nets.get(key);
+  };
+  const features = [];
+  const km2 = {};
+  for (let region = 0; region < atlas.regions.length; region += 1) {
+    const holder = holders.holder(region);
+    const key = nameKey(holder);
+    let kind = "";
+    if (key === own) {
+      const net = netOf(holder);
+      const far = net.far[region];
+      // (A region whose line is still being laid is fed from the railhead, from a neighbour of its own the net reaches.)
+      const laying = morning.level[region] < 1;
+      const fed = laying ? (atlas.regions[region].links ?? []).some((at) => {
+        const next = acrossLink(atlas.links[at], region);
+        return nameKey(holders.holder(next)) === own && net.far[next] < Infinity;
+      }) : far < Infinity;
+      if (!fed) kind = "cut";
+      else if (laying || arrivesAt(far, era) < 1) kind = "stretched";
+    } else if (enemies.has(key) && !(netOf(holder).far[region] < Infinity)) kind = "theirs-cut";
+    if (!kind) continue;
+    const id = atlas.regions[region].id;
+    const polygons = regionPolygons(atlas, id);
+    if (!polygons?.length) continue;
+    features.push({ type: "Feature", properties: { kind, region: id }, geometry: { type: "MultiPolygon", coordinates: polygons } });
+    km2[kind] = (km2[kind] ?? 0) + Math.round(Number(atlas.regions[region].areaKm2) || 0);
   }
   return { shade: features.length > 0 ? { type: "FeatureCollection", features } : EMPTY, km2 };
 };

@@ -121,6 +121,14 @@ test("a rehearsal is drawn on the map as well as told: its gains and losses shad
   assert.match(read("../Map/WarRoomLayers.jsx"), /"gained", "rgba\(96, 186, 112, 0\.42\)",\s*"lost", "rgba\(210, 53, 61, 0\.4\)",/);
 });
 
+test("Supply shades by area as the engine works it out, the enemy's cut-off ground too, with km², through the room's one shading layer", () => {
+  const panel = read("forcesRoom.jsx");
+  assert.match(panel, /setWarRoom\(\{ supplyShade: open \? supply\?\.shade \?\? null : null \}\);/);
+  assert.match(panel, /supplyKm2=\{supply\?\.km2 \?\? null\}/);
+  assert.match(read("../Map/WarRoomLayers.jsx"), /"theirs-cut", "rgba\(236, 231, 218, 0\.34\)",/);
+  assert.doesNotMatch(read("../Map/ForcesLayers.jsx"), /forces-supply-source/, "drawn once, not twice");
+});
+
 test("Stand down: a key on the rail, a plate that withdraws home or disbands (asked twice), and all of them with none picked out", () => {
   const rail = read("forcesRail.jsx");
   const panel = read("forcesRoom.jsx");

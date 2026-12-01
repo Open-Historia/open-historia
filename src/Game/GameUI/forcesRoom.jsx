@@ -46,7 +46,7 @@ import { airOn, forcesAllowed, naviesOn, onOldBattlefields } from "../AI/frontsG
 import { isSimulationBusy } from "../AI/simulationStatus.js";
 import { closeWarRoom, getWarRoom, onWarRoomWay, openForcesRoom, setWarRoom, takeTool, useWarRoom } from "../Map/warRoomStore.js";
 import { useForcesView } from "../Map/forcesView.js";
-import { rehearsalShade } from "../Map/forcesShade.js";
+import { rehearsalShade, supplyShade } from "../Map/forcesShade.js";
 import { normalizeAirStrikeOrders, normalizeAirStrikes, strikeRadiusOf } from "../../runtime/fronts/airStrike.js";
 import { airReachOf, airUnitsOf, strikableStructures } from "../../runtime/fronts/airStrikeOps.js";
 import { MEN_PER_FORMATION } from "../../runtime/forces/constants.js";
@@ -382,6 +382,24 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
     const key = nameKey(player);
     return unlaidCount(forces?.lines, (id) => nameKey(view.groupOf(id) || view.landOf(id)) === key);
   }, [forces, view, player]);
+  // The Supply key's shading, by area, as the engine works supply out (Map/forcesShade.js supplyShade): the player's
+  // ground stretched or cut off, and the enemy's cut off, with the km² of each. Drawn by WarRoomLayers.jsx.
+  const supply = useMemo(() => (supplyOn && ground && view && player
+    ? supplyShade({
+      atlas: ground.atlas,
+      holders: ground.holders,
+      ground: ground.ground,
+      relations: relationsOf({ wars: world?.wars, access: view.access, kinOf: view.kinOf }),
+      lines: forces?.lines,
+      cities: view.cities,
+      capitalOf: view.capitalOf,
+      era: view.era ?? 2,
+      player,
+    })
+    : null), [supplyOn, ground, view, player, world?.wars, forces?.lines]);
+  useEffect(() => {
+    setWarRoom({ supplyShade: open ? supply?.shade ?? null : null });
+  }, [open, supply]);
   // The player's home towns, where formations withdrawn go (runtime/forces/muster.js stationsOf).
   const homeTowns = useMemo(() => (ground && player ? stationsOf(ground.atlas, player, { cities: view?.cities, holderOf: ground.holders.holder }) : NO_ROWS), [ground, player, view]);
 
@@ -1016,6 +1034,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
         supply={supplyOn}
         onSupply={() => setWarRoom({ supply: !getWarRoom().supply })}
         unlaid={unlaid}
+        supplyKm2={supply?.km2 ?? null}
         foot={open && foldedNow ? foot : 0}
       />
 
