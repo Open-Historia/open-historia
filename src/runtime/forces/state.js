@@ -750,9 +750,13 @@ export const normalizeForces = (value) => {
 const readForces = (value) => {
   const seen = new Set();
   const formations = [];
+  // (Forces raised when a point stood for more formations than it does now are read whole: they are brought down to
+  // what they would be given now by begin.js, those idle at home first, and cut at the most a world keeps here they
+  // lost whoever came last in the list, in the field or not.)
+  const most = Number(value.perPoint) > FORMATIONS_PER_POINT ? Infinity : FORMATIONS_MOST;
   for (const entry of list(value.formations)) {
     const formation = formationRecord(entry);
-    if (!formation || seen.has(formation.id) || formations.length >= FORMATIONS_MOST) continue;
+    if (!formation || seen.has(formation.id) || formations.length >= most) continue;
     seen.add(formation.id);
     formations.push(formation);
   }

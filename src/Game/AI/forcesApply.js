@@ -148,6 +148,8 @@ const beginWith = (world, setting) => beginForces({
   mixOf: setting.mixOf,
   menOf: setting.menOf,
   era: setting.era,
+  // (A played country's army is never brought down when the armies of an older save are: forces/begin.js.)
+  players: setting.players,
 });
 
 // A world's forces as the engine first finds them, with what was done to make

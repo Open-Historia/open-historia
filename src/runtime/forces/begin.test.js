@@ -4,8 +4,8 @@ import assert from "node:assert/strict";
 import { encodeTroops } from "../fronts/codec.js";
 import { projectorOf } from "../fronts/frame.js";
 import { beginForces, forcesFromBattlefields, raiseStandingArmies } from "./begin.js";
-import { MEN_PER_FORMATION } from "./constants.js";
-import { FORMATIONS_PER_POINT, FORMATIONS_PER_POINT_FIRST, standingSizeOf } from "./muster.js";
+import { FORMATIONS_MOST, MEN_PER_FORMATION } from "./constants.js";
+import { FORMATIONS_PER_POINT, FORMATIONS_PER_POINT_FIRST, armySizeOf, standingSizeOf } from "./muster.js";
 import { emptyForces, normalizeForces, renameInForces } from "./state.js";
 import { worldOf } from "./testKit.js";
 
@@ -188,6 +188,33 @@ test("a save whose armies were raised four times the size is brought down once: 
   const thinned = normalizeForces({ ...marching, formations: marching.formations.filter((formation) => formation.owner !== "Borduria" || formation.id.endsWith("1")) });
   const fewer = of(thinned, "Borduria").length;
   assert.equal(of(beginForces({ world: { forces: thinned }, atlas: kit.atlas, holderOf, weightOf: () => 8, era: 2 }).forces, "Borduria").length, fewer);
+});
+
+test("bringing an older save's armies down stands down only those at home among their bases: never the field, a played country's, nor a country at war below its whole army", () => {
+  // Aland's one town is in the far west; its border with Borduria is in the far east.
+  const kit = worldOf({ layout: ["AAAAAB", "AAAAAB"], legend, step: 1 });
+  const cities = [{ name: "Acity", lng: kit.place(0, 0)[0], lat: kit.place(0, 0)[1], population: 1e6, capital: true }, { name: "Bcity", lng: kit.place(1, 5)[0], lat: kit.place(1, 5)[1], population: 1e6, capital: true }];
+  const holderOf = (region) => kit.map.owners.get(kit.atlas.regions[region].id);
+  const raised = raiseStandingArmies(emptyForces(), { atlas: kit.atlas, cities, holderOf, weightOf: () => 32, era: 2 });
+  const large = normalizeForces({ ...raised, perPoint: 4 * FORMATIONS_PER_POINT });
+  const of = (forces, name) => forces.formations.filter((formation) => formation.owner === name);
+  // Forty of Aland's, stationed, under no order, were marched to the border and left there.
+  const field = new Set(of(large, "Aland").slice(0, 40).map((formation) => formation.id));
+  const [lng, lat] = kit.place(0, 4, 0.3);
+  const moved = normalizeForces({ ...large, formations: large.formations.map((formation) => (field.has(formation.id) ? { ...formation, lng, lat } : formation)) });
+  const begin = ({ world = {}, ...more } = {}) => beginForces({ world: { forces: moved, ...world }, atlas: kit.atlas, cities, holderOf, weightOf: () => 8, era: 2, ...more }).forces;
+  const peace = begin();
+  assert.equal(of(peace, "Aland").filter((formation) => field.has(formation.id)).length, field.size, "those at the border are in the field: none stood down");
+  assert.equal(of(peace, "Aland").length, Math.max(standingSizeOf(8), field.size), "the rest brought down at home");
+  assert.equal(of(begin({ players: ["Aland"] }), "Aland").length, of(moved, "Aland").length, "a played country's army is left as it is");
+  const atWar = of(begin({ world: { wars: [{ id: "w", status: "active", sideA: ["Aland"], sideB: ["Borduria"] }] } }), "Aland").length;
+  assert.equal(atWar, armySizeOf(8), "a country at war keeps its whole army");
+});
+
+test("forces raised at a larger size are read whole until they are brought down, not cut at the most a world keeps", () => {
+  const formations = Array.from({ length: FORMATIONS_MOST + 10 }, (_, at) => ({ id: `f${at + 1}`, owner: "Aland", lng: 20, lat: 50 }));
+  assert.equal(normalizeForces({ formations, perPoint: 4 * FORMATIONS_PER_POINT }).formations.length, formations.length);
+  assert.equal(normalizeForces({ formations, perPoint: FORMATIONS_PER_POINT }).formations.length, FORMATIONS_MOST);
 });
 
 test("an army raised while nobody knew its country's people is put right once its figures come", () => {
