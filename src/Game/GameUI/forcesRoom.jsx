@@ -46,6 +46,7 @@ import { airOn, forcesAllowed, naviesOn, onOldBattlefields } from "../AI/frontsG
 import { isSimulationBusy } from "../AI/simulationStatus.js";
 import { closeWarRoom, getWarRoom, onWarRoomWay, openForcesRoom, setWarRoom, takeTool, useWarRoom } from "../Map/warRoomStore.js";
 import { useForcesView } from "../Map/forcesView.js";
+import { rehearsalShade } from "../Map/forcesShade.js";
 import { normalizeAirStrikeOrders, normalizeAirStrikes, strikeRadiusOf } from "../../runtime/fronts/airStrike.js";
 import { airReachOf, airUnitsOf, strikableStructures } from "../../runtime/fronts/airStrikeOps.js";
 import { MEN_PER_FORMATION } from "../../runtime/forces/constants.js";
@@ -857,7 +858,14 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
     setNotice("");
     try {
       const found = await forcesRehearse({ days: REHEARSAL_DAYS });
-      setRehearsal(found ? { days: found.days, captures: found.result.captures ?? [], flips: found.result.flips ?? [], losses: found.result.losses ?? [] } : { days: 0, captures: [], flips: [], losses: [] });
+      // The ground the player would gain and lose by its end, shaded on the map (Map/forcesShade.js), with its km².
+      const shaded = found && ground
+        ? rehearsalShade({ atlas: ground.atlas, holders: ground.holders, before: { clock: forces?.clock, claims: forces?.claims, bases: forces?.bases }, after: found.result.forces ?? {}, flips: found.result.flips, player })
+        : null;
+      setWarRoom({ rehearsalShade: shaded?.shade.features.length > 0 ? shaded.shade : null });
+      setRehearsal(found
+        ? { days: found.days, captures: found.result.captures ?? [], flips: found.result.flips ?? [], losses: found.result.losses ?? [], gained: shaded?.km2.gained ?? 0, lost: shaded?.km2.lost ?? 0, shaded: Boolean(shaded?.shade.features.length) }
+        : { days: 0, captures: [], flips: [], losses: [], gained: 0, lost: 0, shaded: false });
     } catch (error) {
       setNotice(String(error?.message || error));
     } finally {
@@ -868,7 +876,16 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
   const ordersKey = useMemo(() => JSON.stringify((forces?.orders ?? NO_ROWS).map((order) => [order.id, order.state])), [forces]);
   useEffect(() => {
     setRehearsal(null);
+    setWarRoom({ rehearsalShade: null });
   }, [ordersKey, game?.gameDate]);
+  // Its shading on the map, shown or put away.
+  const rehearsalShown = useWarRoom((state) => Boolean(state.rehearsalShade));
+  const keptShadeRef = useRef(null);
+  const toggleRehearsalShade = () => {
+    const now = getWarRoom().rehearsalShade;
+    if (now) keptShadeRef.current = now;
+    setWarRoom({ rehearsalShade: now ? null : keptShadeRef.current });
+  };
 
   // ---- a game still on the old engine's battlefields ------------------------------------------
   const [moving, setMoving] = useState("");
@@ -1458,6 +1475,12 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
                 {rehearsal && (
                   <div data-oh-war-room-rehearsal="" style={row}>
                     {rehearsal.days === 0 && <div style={softText}>There was nothing to rehearse.</div>}
+                    {rehearsal.shaded && (
+                      <div data-oh-war-room-rehearsal-shade="" style={{ ...softText, marginBottom: "0.2rem" }}>
+                        Shaded on the map: in green the ground you would gain{rehearsal.gained > 0 && <>, about {rehearsal.gained.toLocaleString()} km²</>}; in red what you would lose{rehearsal.lost > 0 && <>, about {rehearsal.lost.toLocaleString()} km²</>}.
+                        {" "}<button type="button" onClick={toggleRehearsalShade} style={linkStyle}>{rehearsalShown ? <>Hide</> : <>Show</>}</button>
+                      </div>
+                    )}
                     {rehearsal.days > 0 && rehearsal.captures.length === 0 && rehearsal.flips.length === 0 && <div style={softText}>Over {rehearsal.days} days no town and no whole region changes hands.</div>}
                     {rehearsal.captures.slice(0, 8).map((capture) => (
                       <div key={`${capture.town}|${capture.day}`} style={softText}>

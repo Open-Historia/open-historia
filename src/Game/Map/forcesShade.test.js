@@ -1,0 +1,51 @@
+/*! Open Historia — the war room's shading of the ground on the forces engine: tests © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+// Run: node --test src/Game/Map/forcesShade.test.js
+
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import { holdersOf } from "../../runtime/forces/parties.js";
+import { worldOf } from "../../runtime/forces/testKit.js";
+import { rehearsalShade } from "./forcesShade.js";
+import { MAP_LAYER_ORDER } from "./mapLayerOrder.js";
+
+const legend = { A: "Aland", B: "Borduria" };
+const inside = (polygon, x, y) => {
+  let odd = false;
+  for (const ring of polygon) {
+    for (let at = 0, before = ring.length - 1; at < ring.length; before = at, at += 1) {
+      const [x1, y1] = ring[before];
+      const [x2, y2] = ring[at];
+      if ((y1 > y) === (y2 > y)) continue;
+      if (x < x1 + ((y - y1) * (x2 - x1)) / (y2 - y1)) odd = !odd;
+    }
+  }
+  return odd;
+};
+const kindAt = (shade, x, y) => shade.features.filter((feature) => inside(feature.geometry.coordinates, x, y)).map((feature) => feature.properties.kind);
+
+test("a rehearsal shades the ground the player would gain green and lose red, by the engine's own ground, with its km²", () => {
+  const kit = worldOf({ layout: ["AB"], legend, step: 2 });
+  const landOf = (id) => kit.map.owners.get(id) ?? "";
+  const holders = holdersOf(kit.atlas, { controllerOf: landOf, sovereignOf: landOf });
+  const id = kit.id(0, 1);
+  const [lng, lat] = kit.place(0, 1);
+  const after = { clock: 3, claims: { [id]: [["Aland", lng - 0.5, lat, lng + 0.5, lat, 20, 3]] } };
+  const { shade, km2 } = rehearsalShade({ atlas: kit.atlas, holders, before: {}, after, player: "Aland" });
+  assert.deepEqual(kindAt(shade, lng, lat), ["gained"], "where Aland's troops would have taken it");
+  assert.deepEqual(kindAt(shade, lng, lat + 0.8), [], "and not past it");
+  assert.ok(km2.gained > 0 && !km2.lost);
+  // The other side of the same: what Borduria would lose.
+  const theirs = rehearsalShade({ atlas: kit.atlas, holders, before: {}, after, player: "Borduria" });
+  assert.deepEqual(kindAt(theirs.shade, lng, lat), ["lost"]);
+  assert.equal(theirs.km2.lost, km2.gained);
+  // A region handed over whole is shaded whole, by its own outline.
+  const whole = rehearsalShade({ atlas: kit.atlas, holders, flips: [{ regionId: id, to: "Aland" }], player: "Aland" });
+  assert.equal(whole.shade.features.length, 1);
+  assert.deepEqual(kindAt(whole.shade, lng + 0.9, lat + 0.9), ["gained"]);
+  assert.ok(Math.abs(whole.km2.gained - kit.atlas.regions[kit.region(0, 1)].areaKm2) <= 1);
+  // Nothing changes: nothing is shaded.
+  assert.equal(rehearsalShade({ atlas: kit.atlas, holders, player: "Aland" }).shade.features.length, 0);
+  // On the map, with the room's other shading, under the borders.
+  assert.ok(MAP_LAYER_ORDER.indexOf("warroom-shade-fill") < MAP_LAYER_ORDER.indexOf("polity-boundaries"));
+});
