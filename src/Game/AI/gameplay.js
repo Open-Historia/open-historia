@@ -269,6 +269,7 @@ import { placeStrikes } from "./frontTurn.js";
 import { engineerLines } from "../../runtime/fronts/engineer.js";
 import { foreseeFronts } from "./foreseenFronts.js";
 import { offPageAvailable } from "./frontWorkerClient.js";
+import { foretoldOf } from "./forcesTurn.js";
 import { applyTurnForces, forcesAllowed, forcesOn, forcesSetting, forecastTurnForces, onOldBattlefields, rehearseForces, seatedWorldForces, withForcesWar, withTurnForces, worldForces } from "./forcesApply.js";
 import { SEATED, normalizeForces } from "../../runtime/forces/state.js";
 import { applyTurnFronts, citiesFollowCountries, withAirStrikes, withFrontManpower, withBlockadeEconomy, turnBlockades, regionHoldingsOf, forecastTurnFronts, frontsListBlock, frontPlansBlock, frontPowers, frontRegionTest, frontWarJoins, frontWarStarts, frontsLiveBlock, openScenarioFronts, routesIntoOthers, transportWaysFor, readFrontCities, scenarioFrontsPending, warRoomChartFor, warRoomIntelText, withFrontUnits, withoutFrontPowers } from "./frontApply.js";
@@ -9554,6 +9555,7 @@ const applySimulationResult = async ({
     requestedDays: result.requestedDays,
     signal: projects?.signal,
     warUpdates,
+    foretold: result.forcesForetold ?? null,
   });
   if (turnForces) freshEvents.splice(0, freshEvents.length, ...turnForces.events);
   // What the story told the armies that could not be done (a place the map has not, no formations left), told the
@@ -19581,6 +19583,9 @@ const finishTimelineJump = async ({ context, signal, state }) => {
     // And the orders players' actions gave through the skip's function, which
     // that period was fought again with (frontOrderFunction.js).
     frontsGiven: normalizeArray(context.variables?.frontsForecast?.given),
+    // And what the forces engine's period told it would change hands, for the turn to set right what did not
+    // (forcesTurn.js foretoldOf, foretoldNotDone).
+    forcesForetold: foretoldOf(context.variables?.forcesForecast),
     storylineUpdates: merged.storylineUpdates,
     seatAdvice: state.seatAdvice ?? null,
     breadthRepairContext: selectBreadthRepairContext(state, context),

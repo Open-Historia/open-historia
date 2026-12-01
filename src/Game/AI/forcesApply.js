@@ -44,7 +44,7 @@ import { bodyReport, bodyText, holdingsOf, holdingsText, readGround } from "../.
 import { readFrontMap, warStagesOf } from "./frontApply.js";
 import { forcesAllowed, forcesOn, onOldBattlefields } from "./frontsGate.js";
 import { engineRegionsOf, frontWorldReaders } from "./frontTurn.js";
-import { COMMANDER_OF_DIFFICULTY, COMMANDER_PLAINER, COMMANDER_THOROUGH, facingPlayers, forcesOnEvents, forcesSpan, landSpawnsAsOrders, menOfPeople, runTurnForces, stripForcesOps } from "./forcesTurn.js";
+import { COMMANDER_OF_DIFFICULTY, COMMANDER_PLAINER, COMMANDER_THOROUGH, facingPlayers, foretoldNotDone, forcesOnEvents, forcesSpan, landSpawnsAsOrders, menOfPeople, runTurnForces, stripForcesOps } from "./forcesTurn.js";
 import { difficultyMeta, normalizeDifficulty } from "../../runtime/difficulty.js";
 import { FAIR_EDGE, edgeOfDifficulty, shortEdge } from "../../runtime/forces/tilt.js";
 import { normalizeBlockades, shortageOfBlockade } from "../../runtime/naval/blockade.js";
@@ -364,7 +364,9 @@ export const rehearseForces = async ({ world = {}, game = {}, campaignId = "", d
 //   warUpdates   the turn's war ledger, a record at a time: the wars as it leaves them are what the run fights by
 // Returns { events, forces, fortifications, manpower, flips, battles, losses, incidents, days }
 // or null (the engine is off, or could not be run: the turn goes on without it and the forces stand).
-export const applyTurnForces = async ({ baseGame = {}, baseWorld = {}, campaignId = "", events = [], warUpdates = [], postures = [], loadRegions = null, nextGame = {}, requestedDays = 0, signal = null } = {}) => {
+//   foretold     what the story was told would change hands (forcesTurn.js foretoldOf): where it did not, and an event
+//                names the place, the record is set right (foretoldNotDone)
+export const applyTurnForces = async ({ baseGame = {}, baseWorld = {}, campaignId = "", events = [], warUpdates = [], postures = [], loadRegions = null, nextGame = {}, requestedDays = 0, signal = null, foretold = null } = {}) => {
   if (!forcesOn(baseWorld)) return null;
   const fromDate = clean(baseGame?.gameDate);
   const toDate = clean(nextGame?.gameDate) || fromDate;
@@ -382,6 +384,12 @@ export const applyTurnForces = async ({ baseGame = {}, baseWorld = {}, campaignI
     const warOf = (from, to) => wars.find((war) => clean(war?.status) !== "ended" && [[war.sideA, war.sideB], [war.sideB, war.sideA]].some(([one, other]) => list(one).some((name) => fold(name) === fold(from)) && list(other).some((name) => fold(name) === fold(to))))?.id ?? "";
     // (With the period's incursions: one no event of the story tells is reported by the engine, forcesTurn.js.)
     const attached = forcesOnEvents(told, result.flips, { dayOf: span.dayOf, players: setting.players, warOf, captures: result.captures, incursions: result.incursions, wars });
+    // Told equals happened: what the story told falling and the war did not bring about, set right in the record.
+    const righted = foretoldNotDone(foretold, result, told, { date: span.dateOf(Math.max(0, result.days - 1)), players: setting.players, warOf });
+    if (righted.length > 0) {
+      attached.events.push(...righted);
+      logDebugEvent("turn", `Forces: ${righted.length} place(s) the story told changing hands did not; set right by the engine.`, righted.map((event) => event.title), { verbose: true });
+    }
     const line = `${result.forces.formations.length} formations under arms; ${result.flips.length} regions changed hands and ${result.battles.length} fights were fought over ${result.days} days (${Date.now() - startedAt} ms).`;
     console.info(`[OH forces] ${line}`);
     logDebugEvent("turn", `Forces: ${line}`, { flips: result.flips.length, reports: attached.reports.length, incidents: result.incidents.length }, { verbose: true });

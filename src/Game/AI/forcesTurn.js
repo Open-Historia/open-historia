@@ -656,6 +656,91 @@ export const forcesOnEvents = (events, flips, { dayOf = () => 0, players = [], w
   return { events: [...next, ...reports], reports, untold };
 };
 
+// What the [Forces] block told the story would change hands, kept with the skip's answer so that the turn that applies
+// it can see what came of it (foretoldNotDone): { captures: [{ town, to, from, regionId }], flips: [{ regionId, name,
+// to, from }] }, the most of each FORETOLD_MOST. null where the period was not fought before its story.
+export const FORETOLD_MOST = 200;
+export const foretoldOf = (forecast) => {
+  const result = forecast?.result;
+  if (!result) return null;
+  return {
+    captures: list(result.captures).filter((capture) => clean(capture?.town) && clean(capture?.to)).slice(0, FORETOLD_MOST).map((capture) => ({ town: clean(capture.town), to: clean(capture.to), from: clean(capture.from), regionId: clean(capture.regionId) })),
+    flips: list(result.flips).filter((flip) => flip?.kind === "control" && clean(flip?.regionId)).slice(0, FORETOLD_MOST).map((flip) => ({ regionId: clean(flip.regionId), name: clean(flip.name), to: clean(flip.to), from: clean(flip.from) })),
+  };
+};
+
+// Told equals happened. The story was written from the period as the engine fought it before it was asked for
+// (foretoldOf); the turn fights it again with what the story itself did (applyTurnForces), and where the story changed
+// the war the two part ways: a town the story was told would fall, and told falling, may not have. Each such place an
+// event of the story names (its `places`, never its words) and that did not change hands as foretold is set right in
+// the record by an engine report of what did happen, as of the period's last day. No request is made for it.
+//   foretold  foretoldOf the forecast
+//   result    the applied run's ({ captures, flips })
+//   events    the turn's events
+//   date      the period's last day
+//   players   the countries people play
+export const foretoldNotDone = (foretold, result, events, { date = "", players = [], warOf = null } = {}) => {
+  if (!foretold) return [];
+  const human = new Set(list(players).map(fold).filter(Boolean));
+  const told = list(events).filter((event) => clean(event?.source) !== FORCES_MARK);
+  const names = (event) => list(event?.places).filter(isRecord);
+  const tellsTown = (town) => told.some((event) => names(event).some((place) => fold(place.name) === fold(town)));
+  const tellsRegion = (flip) => told.some((event) => names(event).some((place) => (flip.regionId && clean(place.regionId) === flip.regionId) || (flip.name && fold(place.name) === fold(flip.name))));
+  const reports = [];
+  const seen = new Set();
+  const report = ({ id, title, description, place, taker, holder }) => {
+    const warId = typeof warOf === "function" ? clean(warOf(holder, taker)) : "";
+    reports.push({
+      id,
+      date: clean(date),
+      title,
+      description,
+      kind: "military",
+      importance: "minor",
+      notable: false,
+      playerRelated: human.has(fold(taker)) || human.has(fold(holder)),
+      ...(warId ? { warId } : {}),
+      places: [place],
+      source: FORCES_MARK,
+      impacts: {},
+    });
+  };
+  for (const capture of list(foretold.captures)) {
+    const key = `town|${fold(capture.town)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const fell = list(result?.captures).filter((entry) => fold(entry?.town) === fold(capture.town));
+    if (fell.some((entry) => fold(entry.to) === fold(capture.to)) || !tellsTown(capture.town)) continue;
+    const holder = clean(fell.at(-1)?.to) || capture.from;
+    report({
+      id: `front-held-${slugOf(capture.town)}-${clean(date) || "end"}`,
+      title: holder ? `${capture.town} stays in ${holder}'s hands` : `${capture.town} is not taken`,
+      description: `${capture.to}'s troops did not take ${capture.town} in this period${holder ? `: ${holder} holds it as the period ends` : ""}.`,
+      place: { kind: "city", name: capture.town },
+      taker: capture.to,
+      holder,
+    });
+  }
+  for (const flip of list(foretold.flips)) {
+    const key = `region|${flip.regionId}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const went = list(result?.flips).filter((entry) => clean(entry?.regionId) === flip.regionId && entry?.kind === "control");
+    if (went.some((entry) => fold(entry.to) === fold(flip.to)) || !tellsRegion(flip)) continue;
+    const holder = clean(went.at(-1)?.to) || flip.from;
+    const name = flip.name || "the region";
+    report({
+      id: `front-held-${slugOf(flip.name || flip.regionId)}-${clean(date) || "end"}`,
+      title: holder ? `${name} stays ${holder}'s` : `${name} is not taken`,
+      description: `${flip.to}'s troops did not take all of ${flip.name ? `the region of ${flip.name}` : "the region"} in this period${holder ? `: it is ${holder}'s as the period ends` : ""}.`,
+      place: { kind: "region", name, ...(flip.regionId ? { regionId: flip.regionId } : {}) },
+      taker: flip.to,
+      holder,
+    });
+  }
+  return reports;
+};
+
 // The events with every land formation they raise the old way (a unitOps spawn of a land kind: forces/constants.js
 // LAND_KINDS) raised the engine's way: a call-up of one, forming up where the old one was placed
 // (runtime/forceOrders.js `raise`). On the forces engine a land unit of the world's own list is no formation, and was
