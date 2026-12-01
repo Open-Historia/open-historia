@@ -247,6 +247,16 @@ const hasOwn = (value, key) => Object.prototype.hasOwnProperty.call(value || {},
 // Shape only: no name is judged by its words (a leader called "Interim
 // Government" was refused in English alone); what a leader is, is the prompt's
 // rule (GENERATED_OP_NOTES).
+const validateGovernmentMembershipShape = (value, patch) => {
+  for (const field of ["rulingPartyIds","rulingParties","coalitionPartyIds","coalitionParties"]) {
+    if (hasOwn(value,field) && (!Array.isArray(value[field]) || value[field].some(token => typeof token !== "string" || !token.trim()))) return field + " must be an array of non-empty party references.";
+  }
+  if (patch && hasOwn(value,"rulingParty") && (typeof value.rulingParty !== "string" || !value.rulingParty.trim())) return "rulingParty must be a non-empty party reference.";
+  if (patch && hasOwn(value,"coalition") && typeof value.coalition !== "string"
+    && (!Array.isArray(value.coalition) || value.coalition.some(token => typeof token !== "string" || !token.trim()))) return "coalition must be a name or an array of non-empty party references.";
+  return "";
+};
+
 export const validatePoliticalActorOperationShape = (operation, { allowNativeDerived = true } = {}) => {
   const op = clean(operation?.op);
   const polityKey = clean(operation?.polityKey || operation?.polity || operation?.country);
@@ -300,6 +310,8 @@ export const validatePoliticalActorOperationShape = (operation, { allowNativeDer
   } else if (op === POLITICAL_ACTOR_OPS.SET_GOVERNMENT) {
     const patch = objectPatch(operation.patch);
     if (!patch || !Object.keys(patch).length) return "set-government requires a non-empty patch object.";
+    const membershipError = validateGovernmentMembershipShape(patch,true);
+    if (membershipError) return membershipError;
     if (hasOwn(patch, "approval") && patch.approval !== null && clampPercent(patch.approval) == null) return "set-government approval requires a numeric percent or null to clear it.";
     for (const key of LEGISLATIVE_EXTRA_SEAT_FIELDS) if (hasOwn(patch, key) && patch[key] !== null && seatInteger(patch[key]) === null) return `${key} requires a nonnegative integer or null to clear it.`;
     const electionError = validateElectionChangeShape(operation);
@@ -310,6 +322,8 @@ export const validatePoliticalActorOperationShape = (operation, { allowNativeDer
       }
     }
   } else if (op === POLITICAL_ACTOR_OPS.FORM_COALITION) {
+    const membershipError = validateGovernmentMembershipShape(operation,false);
+    if (membershipError) return membershipError;
     const ruling = asArray(operation.rulingPartyIds || operation.rulingParties);
     const coalition = asArray(operation.coalitionPartyIds || operation.coalitionParties);
     if (!ruling.length && !coalition.length) return "form-coalition requires at least one governing party.";

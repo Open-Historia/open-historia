@@ -8,9 +8,11 @@
 
 import {
   getPoliticalProfile,
+  getPoliticalProfileKey,
   normalizePoliticalActors,
   normalizePoliticalParty,
   normalizePoliticalPowerBloc,
+  normalizeOfficeholder,
   resolvePoliticalParty,
   resolvePoliticalPowerBloc,
 } from "../../runtime/politicalActors.js";
@@ -20,8 +22,11 @@ import {
   validatePoliticalActorOperationShape,
 } from "../../runtime/politicalActorOps.js";
 import { advancePoliticalActorPreview, previewPoliticalRenames } from "../../runtime/politicalEventPreview.js";
+import { compareGameDates, isCanonicalGameDate } from "../../runtime/gameDates.js";
 import { ELECTION_RESOLUTION_REQUIRED, carryElectionResolutionReason, electionDateWindow, electionObligationOf, normalizeElectionSchedule } from "../../runtime/electionSchedule.js";
+import { decodePoliticalClaimRepairEnvelope } from "./jsonSalvage.js";
 import { buildPoliticalDecisionContext } from "./politicalDecisionContext.js";
+import { allowsPoliticalContinuityOperation, PUBLIC_POLICY_FIELDS } from "./politicalContinuityReview.js";
 import {
   politicalCompletenessRowsForEvent,
   scriptedPoliticalClaimRowsForEvent,
@@ -81,6 +86,8 @@ const EFFECT_ALLOWED_OPS = Object.freeze({
     "set-strategy",
     "set-traits",
   ]),
+  "election-schedule": Object.freeze(["set-government"]),
+  "party-policy": Object.freeze(["update-party","update-power-bloc"]),
   government: Object.freeze(["set-government", "form-coalition", "leave-coalition", "replace-leader"]),
   coalition: Object.freeze(["form-coalition", "leave-coalition", "set-government"]),
   leadership: Object.freeze(["replace-leader", "set-government", "set-party-leader"]),
@@ -199,7 +206,9 @@ const officeholderName = (value) => {
   return clean(value.name || value.id);
 };
 
-const compactParty = (party) => ({
+const publicPolicy = entity => Object.fromEntries(PUBLIC_POLICY_FIELDS.filter(field=>Array.isArray(entity?.[field])).map(field=>[field,entity[field].slice(0,8).map(value=>clean(value).slice(0,300))]));
+const compactParty = (party, policy = false) => ({
+  ...(policy ? {...publicPolicy(party),publicDescription:clean(party?.publicDescription).slice(0,500)} : {}),
   id: clean(party?.id),
   name: clean(party?.name),
   ...(clean(party?.ideology) ? { ideology: clean(party.ideology) } : {}),
@@ -209,7 +218,8 @@ const compactParty = (party) => ({
   ...(officeholderName(party?.leader) ? { leader: officeholderName(party.leader) } : {}),
 });
 
-const compactBloc = (bloc) => ({
+const compactBloc = (bloc, policy = false) => ({
+  ...(policy ? {...publicPolicy(bloc),publicDescription:clean(bloc?.publicDescription).slice(0,500)} : {}),
   id: clean(bloc?.id),
   name: clean(bloc?.name),
   ...(clean(bloc?.kind) ? { kind: clean(bloc.kind) } : {}),
@@ -220,7 +230,7 @@ const compactBloc = (bloc) => ({
   ...(officeholderName(bloc?.leader) ? { leader: officeholderName(bloc.leader) } : {}),
 });
 
-const actorRepairContext = (world, polityKey) => {
+const actorRepairContext = (world, polityKey, policy = false) => {
   const actor = getPoliticalProfile(world, polityKey);
   const decision = buildPoliticalDecisionContext(world, polityKey, {
     maxChars: 4400,
@@ -246,9 +256,10 @@ const actorRepairContext = (world, polityKey) => {
     decisionText: clean(decision?.text) || "No mature Political Decision Context exists for this polity yet.",
     registry: actor ? {
       government: clone(actor.government || {}),
+      ...(policy ? {electionObligation:electionObligationOf(actor.government)} : {}),
       politicalSystem: clone(actor.politicalSystem || {}),
-      parties: list(actor.parties).slice(0, 24).map(compactParty),
-      powerBlocs: list(actor.powerBlocs).slice(0, 16).map(compactBloc),
+      parties: list(actor.parties).slice(0, 24).map(party=>compactParty(party,policy)),
+      powerBlocs: list(actor.powerBlocs).slice(0, 16).map(bloc=>compactBloc(bloc,policy)),
       leader: officeholderName(actor.leader),
     } : {
       government: {},
@@ -277,16 +288,18 @@ export const buildPoliticalClaimRepairRequest = ({ candidate, world, claimContex
     world,
     electionGaps,
   }).slice(0, 12);
+  targets.sort((a,b)=>a.eventNumber-b.eventNumber);
   if (electionGaps.length !== targets.reduce((n, target) => n + target.electionGaps.length, 0) || electionGaps.length > 12) {
     return { targets: [], systemPrompt: "", userMessage: "" };
   }
   if (!targets.length) return { targets: [], systemPrompt: "", userMessage: "" };
 
   const contexts = new Map();
+  const policyReviewKeys=new Set(targets.flatMap(target=>target.claims.filter(row=>row.effects.some(effect=>["election-schedule","party-policy"].includes(effect))).map(row=>lower(row.polityKey))));
   for (const target of targets) {
     for (const polityKey of target.allowedPolities) {
       const key = lower(polityKey);
-      if (!contexts.has(key)) contexts.set(key, actorRepairContext(world, polityKey));
+      if (!contexts.has(key)) contexts.set(key, actorRepairContext(world, polityKey, policyReviewKeys.has(key)));
     }
   }
 
@@ -296,11 +309,12 @@ export const buildPoliticalClaimRepairRequest = ({ candidate, world, claimContex
     "",
     "CREATIVE AUTHORITY: you ARE allowed to complete a plausible political outcome when the fixed event establishes that a transition happened but omits the exact coalition, cabinet composition, or successor. Use the supplied CURRENT Political World - party support/influence, leaders, blocs, pressures, system and government - to make that political choice. A democracy may form a plausible coalition from its real canonical parties. A succession may introduce a newly chosen/named officeholder when the event establishes that someone takes office. This is still AI simulation; native code will validate what you decide.",
     "",
-    "CANONICAL BOUNDARY: existing parties and power blocs MUST be reused by their exact stable ids from the supplied registry. Do not mint replacement parties merely to form a government. Create/update party or bloc state only when the event's declared effects actually include an election/party-landscape change. A newly chosen officeholder does not need to pre-exist as a separate entity: replace-leader may establish that person by name. A legislative election requires a quantified result and seats when the legislature is known, not a new cabinet unless the event separately establishes one. Match the exact office in office-specific claims. Do not invent a structural change unrelated to the declared effects.",
+    "CANONICAL BOUNDARY: existing parties and power blocs MUST be reused by their exact stable ids from the supplied registry. Do not mint replacement parties merely to form a government. Create/update party or bloc state only within the event's declared effects. A newly chosen officeholder does not need to pre-exist as a separate entity: replace-leader may establish that person by name. A legislative election requires a quantified result and seats when the legislature is known, not a new cabinet unless the event separately establishes one. Match the exact office in office-specific claims. Do not invent a structural change unrelated to the declared effects.",
     "",
     "LINKED ROLES: the exact native obligations below also authorize their associated office, party or bloc leader disposition even without a separate party-landscape claim. An outgoing officeholder may hold other offices or lead parties/blocs. For each native obligation, write the supported replacement, explicit vacancy, or justified retention. Do not retain someone the event establishes as dead or unable to serve. For parliamentary alignment, give the supported governing membership; a government change is not by itself a legislative result. Party/bloc positions can diverge from government policy.",
     "When the primary office write was missing, return it before its linked-role dispositions. Include the explicit disposition of other offices and party or bloc leaderships held by the outgoing person.",
     ...(electionGaps.length ? ["ELECTION RESOLUTION COMPLETION: electionRepairs is ONLY for the specifically numbered invalid set-government operations listed below. Return eventNumber, operationNumber, argsJson containing exactly {nextElection,electionResolution}. Supply the existing obligation's exact id, supported outcome/kind/reason, and the typed successor schedule preserving the original proposed date window or typed status. For a snap election announced but not held, do not report held. Do not change any other government fields, invent a date, or add a competing set-government operation to resolve the same schedule. Return all listed election repairs; use eventRepairs separately for any missing political operations."] : []),
+    ...(policyReviewKeys.size ? ["For an explicit election-schedule or party-policy claim, change only its typed schedule or named entity public policy fields. Preserve existing valid writes and unrelated faction positions."] : []),
     "TRANSACTION RULE: preserve every already-present valid politicalActorOp. Return ONLY missing/supporting operations for the numbered event. Do not return map, war, diplomacy, institution, Stats, project, unit, chat, storyline, or prose edits. If the supplied evidence cannot support a coherent completion, return no operations for that event; the engine will hold the turn rather than invent canon in native code.",
     "",
     "Use the exact native argsJson shapes below. argsJson itself is a JSON OBJECT SERIALIZED AS A STRING.",
@@ -328,7 +342,7 @@ export const buildPoliticalClaimRepairRequest = ({ candidate, world, claimContex
     `POLITY: ${entry.polityKey}`,
     entry.decisionText,
     "Exact canonical entity registry for references:",
-    JSON.stringify(entry.registry, null, 2),
+    JSON.stringify(entry.registry),
   ].join("\n"));
 
   const userMessage = [
@@ -370,6 +384,77 @@ export const completeGeneratedElectionReason = packed => {
   const next = carryElectionResolutionReason(schedule,args?.electionResolution);
   if (next === schedule) return packed;
   return {...packed,argsJson:JSON.stringify({...args,patch:{...args.patch,nextElection:next}})};
+};
+
+// A provider sometimes emits the exact obligation kind but omits its date
+// suffix. Recover only a uniquely current address for an explicit supersession,
+// never a stale full ID, a different kind, or a guessed decision. Native shape
+// and state validation must still accept the entire operation on a scratch
+// world. Return only corrections established by the validated event prefix.
+export const completeGeneratedElectionAddresses = (candidate, world) => {
+  const events = list(candidate?.events);
+  const abbreviated = packed => {
+    const args = packed?.op === "set-government" ? parseArgs(packed).args : null;
+    return /^election:(unspecified|head-of-state|head-of-government|legislative)$/.test(args?.electionResolution?.id ?? "");
+  };
+  const needsCompletion=packed=>{
+    const args=packed?.op==="set-government"?parseArgs(packed).args:null;
+    return abbreviated(packed)||args?.patch?.nextElection?.kind==="presidential"||
+      (args?.patch?.nextElection?.status==="scheduled"&&!Object.hasOwn(args,"electionResolution"));
+  };
+  if (!events.some(event => list(event?.impacts?.politicalActorOps).some(needsCompletion))) return [];
+  let scratch = clone(world || {});
+  scratch.politicalActors = normalizePoliticalActors(scratch.politicalActors);
+  const corrections = [], written = new Set();
+  for (const [eventIndex, event] of events.entries()) {
+    // After an identity transition, do not risk treating a previous schedule
+    // write under the old identity as a new, unambiguous election address.
+    if (written.size && list(event?.impacts?.polityChanges).some(change => clean(change?.name))) return corrections;
+    try { scratch = previewPoliticalRenames(scratch, event); } catch { return corrections; }
+    for (const [operationIndex, packed] of list(event?.impacts?.politicalActorOps).entries()) {
+      const parsed = parseArgs(packed);
+      if (parsed.error) return corrections;
+      let operation = {...parsed.args, op:clean(packed.op), polityKey:clean(packed.polityKey)};
+      const key = getPoliticalProfileKey(scratch, operation.polityKey) || operation.polityKey;
+      const government = getPoliticalProfile(scratch, key)?.government;
+      const originalSchedule = operation.patch?.nextElection;
+      // Exact provider spelling for the same office, never a new election kind.
+      if(operation.op==="set-government" && originalSchedule?.kind==="presidential"){
+        operation={...operation,patch:{...operation.patch,nextElection:{...originalSchedule,kind:"head-of-state"}}};
+      }
+      const obligation = electionObligationOf(government);
+      const resolution = operation.electionResolution;
+      const schedule = normalizeElectionSchedule(operation.patch?.nextElection);
+      let corrected = null;
+      if (operation.op==="set-government" && obligation && !written.has(key) &&
+          resolution?.id === "election:" + obligation.kind &&
+          resolution.outcome === "superseded" && schedule?.status === "scheduled" &&
+          schedule.kind === resolution.kind) {
+        operation = {...operation, electionResolution:{...resolution,id:obligation.id}};
+      } else if (operation.op==="set-government" && obligation && !written.has(key) &&
+          !Object.hasOwn(operation,"electionResolution") && schedule?.status==="scheduled" &&
+          schedule.kind!=="unspecified" && (obligation.kind==="unspecified"||obligation.kind===schedule.kind) &&
+          isCanonicalGameDate(event.date) && compareGameDates(event.date,schedule.earliestDate)<0 &&
+          compareGameDates(schedule.latestDate,obligation.earliestDate)<0) {
+        // An explicitly scheduled, non-overlapping earlier vote necessarily
+        // replaces this outstanding obligation. No winner, deferral, held
+        // election or reason for a political decision is inferred.
+        const reason=schedule.reason||"Superseded by an explicitly scheduled earlier election.";
+        operation={...operation,patch:{...operation.patch,nextElection:{...schedule,reason}},
+          electionResolution:{id:obligation.id,kind:schedule.kind,outcome:"superseded",reason}};
+      }
+      if(operation.patch!==parsed.args.patch || operation.electionResolution!==parsed.args.electionResolution){
+        const {op:_op,polityKey:_key,...args}=operation;
+        corrected={...packed,argsJson:JSON.stringify(args)};
+      }
+      if (validatePoliticalActorOperationShape(operation,{allowNativeDerived:false})) return corrections;
+      const result = applyPoliticalActorOperation(scratch,operation,{strictElectionTransitions:true,eventDate:event.date});
+      if (!result.applied) return corrections;
+      if (corrected) corrections.push({eventIndex,operationIndex,packed:corrected});
+      if (operation.op === "set-government" && Object.hasOwn(operation.patch || {}, "nextElection")) written.add(key);
+    }
+  }
+  return corrections;
 };
 
 // Detect only the exact missing-resolution native guard. This detached scan
@@ -505,6 +590,10 @@ const canonicalizeRepairOperation = (world, operation) => {
   const actor = getPoliticalProfile(world, operation.polityKey);
   const op = clean(operation.op);
   const next = clone(operation);
+  if (op === "set-government" || op === "form-coalition") {
+    const error = validatePoliticalActorOperationShape(next,{allowNativeDerived:false});
+    if (error) return {error};
+  }
 
   if (op === "create-party") {
     const normalized = normalizePoliticalParty(next.party);
@@ -546,18 +635,24 @@ const canonicalizeRepairOperation = (world, operation) => {
     delete next.powerBloc;
   } else if (op === "set-government" && next.patch && typeof next.patch === "object" && !Array.isArray(next.patch)) {
     const patch = { ...next.patch };
-    const hasRuling = Object.prototype.hasOwnProperty.call(patch, "rulingPartyIds") || Object.prototype.hasOwnProperty.call(patch, "rulingParties");
-    const hasCoalition = Object.prototype.hasOwnProperty.call(patch, "coalitionPartyIds") || Object.prototype.hasOwnProperty.call(patch, "coalition");
+    if (typeof patch.coalition === "string") {
+      if (!clean(patch.coalitionName)) patch.coalitionName = patch.coalition;
+      delete patch.coalition;
+    }
+    const hasRuling = ["rulingPartyIds","rulingParties","rulingParty"].some(key=>Object.hasOwn(patch,key));
+    const hasCoalition = ["coalitionPartyIds","coalitionParties","coalition"].some(key=>Object.hasOwn(patch,key));
     if (hasRuling) {
-      const ruling = canonicalizePartyTokens(actor, patch.rulingPartyIds || patch.rulingParties || []);
+      const ruling = canonicalizePartyTokens(actor, patch.rulingPartyIds || patch.rulingParties || (patch.rulingParty ? [patch.rulingParty] : []));
       if (ruling.error) return ruling;
       patch.rulingPartyIds = ruling.ids;
       delete patch.rulingParties;
+      delete patch.rulingParty;
     }
     if (hasCoalition) {
-      const coalition = canonicalizePartyTokens(actor, patch.coalitionPartyIds || patch.coalition || []);
+      const coalition = canonicalizePartyTokens(actor, patch.coalitionPartyIds || patch.coalitionParties || patch.coalition || []);
       if (coalition.error) return coalition;
       patch.coalitionPartyIds = coalition.ids;
+      delete patch.coalitionParties;
       delete patch.coalition;
     }
     next.patch = patch;
@@ -568,6 +663,86 @@ const canonicalizeRepairOperation = (world, operation) => {
 const packOperation = (operation) => {
   const { op, polityKey, ...args } = operation;
   return { op: clean(op), polityKey: clean(polityKey), argsJson: JSON.stringify(args) };
+};
+
+// Only a structural leadership claim can authorize this transport projection.
+const leadershipOnlyRepair = (target, polityLower) => {
+  const effects = target.claims.find(row => lower(row.polityKey) === polityLower)?.effects || [];
+  return effects.some(effect => ["leadership","head-of-state","head-of-government"].includes(effect))
+    && effects.every(effect => ["leadership","head-of-state","head-of-government","party-leadership","linked-office","linked-party","linked-bloc"].includes(effect));
+};
+const surplusStrategy = args => args && Object.keys(args).length === 1 && args.patch
+  && typeof args.patch === "object" && !Array.isArray(args.patch) && Object.keys(args.patch).length > 0
+  && Object.entries(args.patch).every(([key,values]) => ["goals","fears","ambitions","domesticPressures"].includes(key)
+    && Array.isArray(values) && values.every(value => typeof value === "string" && clean(value)));
+
+const officeKeys = ["headOfState","headOfGovernment"];
+const officeValue = (packed, office) => {
+  const args = parseArgs(packed).args;
+  if (packed?.op === "replace-leader" && args?.office === office) return args.leader;
+  if (packed?.op === "set-government" && Object.hasOwn(args?.patch || {},office)) return args.patch[office];
+  return undefined;
+};
+const preservesOfficeholder = (beforeValue, afterValue, {exact = false} = {}) => {
+  if (beforeValue === null || afterValue === null) return beforeValue === afterValue;
+  const before = normalizeOfficeholder(beforeValue), after = normalizeOfficeholder(afterValue);
+  if (!officeholderName(before) || officeholderName(before) !== officeholderName(after)) return false;
+  if (exact) return JSON.stringify(before) === JSON.stringify(after);
+  return typeof before !== "object" || Object.entries(before).every(([key,value]) =>
+    key === "name" || (typeof after === "object" && after[key] === value));
+};
+// Compare overlapping offices even when the previous operation used another
+// operation kind. An authored officeholder must remain exactly as supplied;
+// only newly staged repair assignments may gain compatible missing metadata.
+const officeOverlapError = (packed, prior, original, world) => {
+  const identity = entry => lower(getPoliticalProfileKey(world,entry.polityKey) || entry.polityKey);
+  const polity = identity(packed);
+  for (const office of officeKeys) {
+    const after = officeValue(packed,office);
+    if (after === undefined) continue;
+    for (const previous of prior) {
+      if (identity(previous) !== polity) continue;
+      const before = officeValue(previous,office);
+      if (before === undefined) continue;
+      if (!preservesOfficeholder(before,after,{exact:original.includes(previous)})) {
+        return "Leadership repair contradicts an already supplied office assignment.";
+      }
+    }
+  }
+  return "";
+};
+const leadershipOfficeScope = (target, polityLower, operation, native) => {
+  const effects = target.claims.find(row => lower(row.polityKey) === polityLower)?.effects || [];
+  const allowed = new Set(native?.missingOffices || []);
+  if (effects.includes("leadership") || effects.includes("head-of-state")) allowed.add("headOfState");
+  if (effects.includes("leadership") || effects.includes("head-of-government")) allowed.add("headOfGovernment");
+  if (operation.op === "replace-leader") return allowed.has(operation.office);
+  if (operation.op !== "set-government") return true;
+  if (operation.electionResolution) return false;
+  const keys = Object.keys(operation.patch || {});
+  return keys.length > 0 && keys.every(key => allowed.has(key) ||
+    (native?.needsAlignment && ["rulingPartyIds","coalitionPartyIds","coalitionName"].includes(key)));
+};
+
+const redundantOfficePatch = (args, priorReplacements) => {
+  if (!args?.patch || Object.keys(args).length !== 1) return null;
+  const offices = ["headOfState","headOfGovernment"].filter(office => Object.hasOwn(args.patch,office));
+  if (!offices.length) return null;
+  const matches = offices.map(office => priorReplacements.filter(entry => parseArgs(entry).args?.office === office));
+  if (!matches.some(rows => rows.length)) return null;
+  // Do not turn contradictory or competing leadership decisions into a
+  // successful repair. A consistent office restatement may supply metadata.
+  for (const [index,office] of offices.entries()) {
+    if (!matches[index].length) continue;
+    if (matches[index].length !== 1) return {error:"Leadership repair repeats an ambiguous office assignment."};
+    if (!preservesOfficeholder(parseArgs(matches[index][0]).args?.leader,args.patch[office])) {
+      return {error:"Leadership repair contradicts an already supplied office assignment."};
+    }
+  }
+  const withheld = Object.keys(args.patch).filter(key => !offices.includes(key));
+  if (!withheld.length) return null;
+  if (!matches.every(rows => rows.length === 1) || !withheld.every(key => ["status","stability"].includes(key))) return null;
+  return {withheld,args:{patch:Object.fromEntries(offices.map(office => [office,args.patch[office]]))}};
 };
 
 const validateRepairEnvelope = (payload, targets) => {
@@ -652,8 +827,22 @@ export const applyPoliticalClaimRepairResponse = ({ candidate, world, claimConte
       if (!target.allowedPolities.some((value) => lower(value) === polityLower)) {
         return { applied: false, added: 0, error: `Repair event ${index + 1} tried to mutate ${polityKey || "(blank)"}, which is outside that event's Political World claim.` };
       }
+      const leadershipOnly = leadershipOnlyRepair(target,polityLower);
+      const priorReplacements = event.impacts.politicalActorOps.slice(existing.length)
+        .filter(entry => entry.op === "replace-leader" && lower(entry.polityKey) === polityLower);
       if (!allowedOps.has(op) && !native?.effects.some(effect => EFFECT_ALLOWED_OPS[effect]?.includes(op))) {
-        return { applied: false, added: 0, error: `Repair event ${index + 1} tried ${op || "(blank op)"} for ${polityKey}; that operation is outside the event's declared Political World effects.` };
+        const refusal = { applied: false, added: 0, error: `Repair event ${index + 1} tried ${op || "(blank op)"} for ${polityKey}; that operation is outside the event's declared Political World effects.` };
+        // The strict transaction still refuses this operation. Only the wire
+        // adapter may withhold a well-formed unsolicited strategy suggestion,
+        // after a leadership disposition has passed the staged native checks.
+        const args = parseArgs(packed).args;
+        if (op === "set-strategy" && leadershipOnly && priorReplacements.length && !native
+          && getPoliticalProfile(scratch,polityKey) && surplusStrategy(args)
+          && !validatePoliticalActorOperationShape({...args,op,polityKey},{allowNativeDerived:false})
+          && row.politicalActorOps.filter(entry => entry?.op === op && lower(entry.polityKey) === polityLower).length === 1) {
+          refusal.wireProjection = {eventNumber:index+1,operationIndex,polityKey,withheld:[op],packed:null};
+        }
+        return refusal;
       }
       if (existing.some((entry) => samePackedOperation(entry, packed))) continue;
 
@@ -667,13 +856,46 @@ export const applyPoliticalClaimRepairResponse = ({ candidate, world, claimConte
 
       const parsed = parseArgs(packed);
       if (parsed.error) return { applied: false, added: 0, error: `Repair event ${index + 1} ${op}: ${parsed.error}` };
-      const rawOperation = { ...parsed.args, op, polityKey };
+      const completedArgs = parseArgs(completeGeneratedElectionReason(packed)).args || parsed.args;
+      const rawOperation = { ...completedArgs, op, polityKey };
+      if (op === "set-government" && leadershipOnly && priorReplacements.length
+          && !validatePoliticalActorOperationShape(rawOperation,{allowNativeDerived:false})) {
+        const projection = redundantOfficePatch(completedArgs,priorReplacements);
+        if (projection?.error) return {applied:false,added:0,error:projection.error};
+        if (projection?.withheld.length) return {applied:false,added:0,
+          error:"Leadership repair restated office assignments with unrelated government fields.",
+          wireProjection:{eventNumber:index+1,operationIndex,polityKey,withheld:projection.withheld,
+            packed:{...packed,argsJson:JSON.stringify(projection.args)}}};
+      }
       const canonicalized = canonicalizeRepairOperation(scratch, rawOperation);
       if (canonicalized.error) return { applied: false, added: 0, error: `Repair event ${index + 1} ${op}: ${canonicalized.error}` };
       const operation = canonicalized.operation;
       const ordinary = target.claims.find(row => lower(row.polityKey) === polityLower)?.effects
         .filter(effect => !["linked-office", "linked-party", "linked-bloc", "governing-alignment"].includes(effect))
         .some(effect => EFFECT_ALLOWED_OPS[effect]?.includes(op));
+      const officeError = officeOverlapError(packOperation(operation),event.impacts.politicalActorOps,existing,scratch);
+      if (officeError) {
+        const refusal = {applied:false,added:0,error:officeError};
+        // A correction must not alter an already-authored assignment, even
+        // by supplying a new title. A pure compatible restatement may be
+        // withheld as a whole; the original operations remain authoritative.
+        const fields = Object.keys(operation.patch || {});
+        if (leadershipOnly && op === "set-government" &&
+            Object.keys(completedArgs).length === 1 && fields.length &&
+            !validatePoliticalActorOperationShape(operation,{allowNativeDerived:false}) &&
+            fields.every(office => officeKeys.includes(office) &&
+              existing.some(entry => lower(entry.polityKey) === polityLower &&
+                officeValue(entry,office) !== undefined) &&
+              event.impacts.politicalActorOps.filter(entry =>
+                lower(entry.polityKey) === polityLower && officeValue(entry,office) !== undefined
+              ).every(entry=>preservesOfficeholder(officeValue(entry,office),operation.patch[office])))) {
+          refusal.wireProjection = {eventNumber:index+1,operationIndex,polityKey,withheld:fields,packed:null};
+        }
+        return refusal;
+      }
+      if (leadershipOnly && !leadershipOfficeScope(target,polityLower,operation,native)) {
+        return {applied:false,added:0,error:"Leadership repair attempted government fields or offices outside its declared authority."};
+      }
       if (!ordinary) {
         if (!native) return {applied:false, added:0, error:"Native linked-role repair attempted an unrelated political mutation."};
         const partyAllowed = op === "set-party-leader"
@@ -699,6 +921,12 @@ export const applyPoliticalClaimRepairResponse = ({ candidate, world, claimConte
           }
           return refusal;
         }
+      }
+      const effects = target.claims.find(row=>lower(row.polityKey)===polityLower)?.effects || [];
+      const broad = effects.some(effect=>!["election-schedule","party-policy","linked-office","linked-party","linked-bloc","governing-alignment"].includes(effect) && EFFECT_ALLOWED_OPS[effect]?.includes(op));
+      if (ordinary && !broad && (effects.includes("election-schedule") && op==="set-government" || effects.includes("party-policy") && ["update-party","update-power-bloc"].includes(op))) {
+        const scope={reviewRows:[{polityKey,allowSchedule:effects.includes("election-schedule"),allowPolicy:effects.includes("party-policy")}]};
+        if (!allowsPoliticalContinuityOperation(scope,operation,event.impacts.politicalActorOps,scratch)) return {applied:false,added:0,error:"Schedule/policy claim repair attempted an unrelated or conflicting write."};
       }
       const shapeError = validatePoliticalActorOperationShape(operation, { allowNativeDerived: false });
       if (shapeError) return { applied: false, added: 0, error: `Repair event ${index + 1} ${op}: ${shapeError}` };
@@ -743,24 +971,26 @@ export const applyPoliticalClaimRepairResponse = ({ candidate, world, claimConte
 };
 
 // Decode the repair wire response, never an original timeline operation.
-// A linked-role reply sometimes includes a descriptive or policy field copied
-// from the generic update example. The strict transaction has already proved
-// that the entity/role is exactly authorized and returned the permitted
-// projection. Drop only the surplus fields, then re-run the entire unchanged
-// strict transaction. Wrong entities, invalid leaders, incomplete claims and
-// every other refusal still fail closed; no partial candidate is committed.
+// A leadership reply can contain a valid disposition mixed with surplus
+// description, government or strategy suggestions. The strict transaction
+// refuses the excess and identifies only a bounded projection. Re-run every
+// native guard from the original world; no partial candidate is committed.
+// Wrong entities, conflicting assignments, incomplete claims and other
+// refusals are not eligible for recovery.
 export const applyPoliticalClaimRepairWireResponse = options => {
-  let payload = options.payload;
+  let payload = decodePoliticalClaimRepairEnvelope(options.payload) ?? options.payload;
   const projectedFields = [];
   for (let attempt = 0; attempt <= 12; attempt++) {
     const outcome = applyPoliticalClaimRepairResponse({...options,payload});
-    if (outcome.applied) return {...outcome,projectedFields};
+    if (outcome.applied) return {...outcome,projectedFields,
+      ...(projectedFields.length ? {summary:"Canonical repair passed after surplus content was withheld."} : {})};
     const projection = outcome.wireProjection;
     if (!projection || attempt === 12) return outcome;
     payload = clone(payload);
     const row = list(payload.eventRepairs).find(row => Number(row.eventNumber) === projection.eventNumber);
     if (!row?.politicalActorOps?.[projection.operationIndex]) return outcome;
-    row.politicalActorOps[projection.operationIndex] = projection.packed;
+    if (projection.packed === null) row.politicalActorOps.splice(projection.operationIndex,1);
+    else row.politicalActorOps[projection.operationIndex] = projection.packed;
     projectedFields.push({eventNumber:projection.eventNumber,polityKey:projection.polityKey,fields:projection.withheld});
   }
 };
@@ -782,7 +1012,7 @@ export const createPoliticalClaimCorrection = () => {
 };
 
 export const shouldPreventDeterministicFallback = (error) => Boolean(
-  error && error.preventDeterministicFallback === true && error.canonicalIntegrity === "political-world",
+  error && error.preventDeterministicFallback === true && ["political-world","timeline-transaction"].includes(error.canonicalIntegrity),
 );
 
 export const politicalClaimRepairHoldError = (message, { cause = null, correctionExhausted = false } = {}) => {

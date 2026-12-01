@@ -22,7 +22,8 @@
 
 import { MARKER_OPS, markerOpKind } from "../../runtime/markerOps.js";
 import { withSaidFamily } from "../../runtime/markerFamily.js";
-import { salvageBySchema } from "./schemaSalvage.js";
+import { salvageBySchema, parseErrorPath } from "./schemaSalvage.js";
+import { ANSWER_LEDGER_KEYS } from "./jumpAnswerShelves.js";
 
 const text = (value) => (typeof value === "string" ? value.trim() : "");
 const isRecord = (value) => Boolean(value && typeof value === "object" && !Array.isArray(value));
@@ -93,7 +94,28 @@ export const impactOperationPath = (segments) => (
 //   scoped Stats    atomic assessment; no field deletion may turn a rejected
 //                   patch into an accepted assessment that consumes evidence.
 //   every other     the smallest thing at the fault, as always.
+// Timeline events are causal addresses, not disposable list entries. The
+// native political/territorial ledgers must see the proposed transaction, not
+// a superficially valid one produced by deleting a claim, identity or write.
+// Existing partial unit/marker handling and presentation salvage stay intact.
+const jumpRootFacts = new Set(["stopDate","clearActions","politicalClaims",...ANSWER_LEDGER_KEYS,"frontOrders","occupationSettlements","warEndings","fiscalActionOutcomes","diplomaticOutreach"]);
+const eventAddresses = new Set(["id","date","title","description","digest","scriptedBeat","politicalClaims"]);
+const canonicalImpactFamilies = new Set(["actionIds","polityChanges","politicalActorOps","politicalPressureSignals","regionTransfers","regionControlOps","regionClaims","groupOps","institutionLifecycleOps","createdChats","projectOps","politicalClaims","scriptedBeat"]);
+const allowJumpRemoval = ({path}) => {
+  if(jumpRootFacts.has(path[0])||canonicalImpactFamilies.has(path[0])||path[0]==="impacts")return false;
+  if(path[0]!=="events")return true;
+  if(path.length<=2||eventAddresses.has(path[2]))return false;
+  if(path[2]==="impacts")return path.length>3&&!canonicalImpactFamilies.has(path[3]);
+  return !canonicalImpactFamilies.has(path[2]);
+};
+
+export const protectedJumpSchemaFailure = error => {
+  const parsed=parseErrorPath(error);
+  return Boolean(parsed?.segments.length && !allowJumpRemoval({path:parsed.segments}));
+};
+
 export const salvageTaskAnswer = (taskKey, value, validate, { atomic = false } = {}) => salvageBySchema(value, validate, {
+  ...(["jumpForward","autoJumpForward"].includes(taskKey)?{allowRemoval:allowJumpRemoval}:{}),
   protectedPathPrefixes: atomic ? ["$"] : taskKey === "pregameHistory" ? ["$.canonicalUpdates"] : [],
   ...(taskKey === "gameMaster" ? { confineTo: impactOperationPath } : {}),
   describe: (candidate, path) => (path[0] === "events" && typeof path[1] === "number"

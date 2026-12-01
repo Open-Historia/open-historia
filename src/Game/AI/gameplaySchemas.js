@@ -15,7 +15,7 @@ import {
 } from "../../runtime/territoryBasis.js";
 import { INSTITUTION_LIFECYCLE_DECISIONS } from "../../runtime/institutions.js";
 import { INSTITUTION_CHAT_ACTION_KINDS } from "./institutionChatActions.js";
-import { decodeCompleteJumpEventArray, extractJsonArray } from "./jsonSalvage.js";
+import { decodeCompleteJumpEventArray, decodeSpilledJumpEnvelope, extractJsonArray } from "./jsonSalvage.js";
 import { PLACE_FEED_MAX_TRENDS } from "../../runtime/placeFeed.js";
 import { AIR_ROLES, OPERATION_APPROACHES, WAR_ROOM_ORDERS, WAR_ROOM_STANCES } from "../../runtime/fronts/constants.js";
 import { FRONT_ORDERS_FIELD } from "./nativeFrontLedger.js";
@@ -1658,7 +1658,7 @@ const JUMP_FORWARD_LEAN_SCHEMA = (() => {
         ...leanJumpEventSchema,
         properties: {
           ...leanJumpEventSchema.properties,
-          politicalClaims: { type: "string", description: "Claims." },
+          politicalClaims: { type: "string", description: "Event-local polity~effectsCSV; effect names only." },
           puppetUpdates: { type: "string", description: "Client state." },
           storylineUpdates: { type: "string", description: "Storylines." },
         },
@@ -4754,6 +4754,44 @@ const checkedCustomTurnSchema = (schema, rows) => {
   };
   return visit(schema);
 };
+// Relocate exact independent scalar readings only under the active authored
+// layout. A display alias of a native metric is NOT a second writable owner.
+// Known canonical root fields, duplicate owners and malformed values are left
+// for strict validation; no reading is synthesized, clamped or discarded.
+export const rehomeCustomTurnReadings = (payload, rows) => {
+  if (!Array.isArray(rows) || !Array.isArray(payload?.events)) return {payload,moved:[]};
+  const moved=[];
+  const rootFields=new Set([...Object.keys(statsUpdateSchema.properties),STATS_BACKEND_FIELD]);
+  const events=payload.events.map((event,eventIndex)=>{
+    if(!Array.isArray(event?.impacts?.polityChanges))return event;
+    let changed=false;
+    const polityChanges=event.impacts.polityChanges.map((change,changeIndex)=>{
+      if(!isPlainRecord(change?.stats))return change;
+      const stats=change.stats;
+      if(Object.hasOwn(stats,"customStats")&&!isPlainRecord(stats.customStats))return change;
+      let next=stats;
+      for(const [key,value] of Object.entries(stats)){
+        if(rootFields.has(key)||Object.hasOwn(stats.customStats||{},key)||typeof value!=="number"||!Number.isFinite(value))continue;
+        const matching=rows.filter(row=>row?.key===key);
+        if(matching.length!==1||matching[0].nativeMetric||matching[0].kind==="composition"||
+          validateAgainstSchema(statSchemaForDefinition(matching[0]),value,"reading"))continue;
+        // A competing native field in the same patch is not evidence that
+        // either owner can be chosen. Keep that conflict visible.
+        if(["indices","economy","population","backend","gdpBreakdown"].some(root=>isPlainRecord(stats[root])&&Object.hasOwn(stats[root],key)))continue;
+        if(next===stats)next={...stats,customStats:{...stats.customStats}};
+        delete next[key];
+        next.customStats={...next.customStats,[key]:value};
+        moved.push({event:eventIndex,field:"impacts.polityChanges["+changeIndex+"].stats."+key,to:"stats.customStats."+key});
+      }
+      if(next===stats)return change;
+      changed=true;
+      return {...change,stats:next};
+    });
+    return changed?{...event,impacts:{...event.impacts,polityChanges}}:event;
+  });
+  return {payload:moved.length?{...payload,events}:payload,moved};
+};
+
 export const validateCustomTurnStatsPatch = (stats, rows, path) =>
   validateAgainstSchema(customTurnStatsSchema(statsUpdateSchema,rows,checkedCustomReadingSchema(rows)),stats,path);
 
@@ -5313,6 +5351,14 @@ const normalizeEventShape = (entry) => {
       if (impacts[field] === undefined && aliasValue !== undefined) impacts[field] = aliasValue;
       for (const alias of fieldAliases) delete impacts[alias];
     }
+    if (Array.isArray(impacts.regionControlOps)) {
+      impacts.regionControlOps=impacts.regionControlOps.map(op=>{
+        // A control write already names its new controller; an identical
+        // attacking actor is redundant, never a competing authority.
+        if(!isPlainRecord(op)||op.op!=="control"||typeof op.toCode!=="string"||!op.toCode.trim()||op.actorCode!==op.toCode)return op;
+        const {actorCode,...rest}=op;return rest;
+      });
+    }
     if (Array.isArray(impacts.markerOps)) {
       impacts.markerOps = impacts.markerOps.map(normalizeMarkerOperationShape);
     }
@@ -5619,7 +5665,7 @@ export const normalizeGameplayPayload = (taskKey, value) => {
     }
   }
 
-  const candidate = { ...source };
+  const candidate = decodeSpilledJumpEnvelope(source) || { ...source };
   // Decode the complete event array, including the bounded sibling-delimiter
   // recovery. Invalid or incomplete transport remains visible to validation.
   if (typeof candidate.events === "string") {
@@ -5656,11 +5702,42 @@ export const normalizeGameplayPayload = (taskKey, value) => {
   delete candidate.actionsResolved;
 
   if (Array.isArray(candidate.events)) candidate.events = candidate.events.map(normalizeEventShape);
+  // A custom reading belongs to the same polity change, not a second owner.
+  // Move an unambiguous misplaced object only; conflicting or malformed
+  // envelopes remain visible to the existing schema and native validators.
+  if (Array.isArray(candidate.events)) candidate.events = candidate.events.map(event => {
+    if (!Array.isArray(event?.impacts?.polityChanges)) return event;
+    const polityChanges = event.impacts.polityChanges.map(change => {
+      if (!isPlainRecord(change) || (change.stats !== undefined && !isPlainRecord(change.stats))) return change;
+      let next = change;
+      if (isPlainRecord(change.customStats) && !Object.hasOwn(change.stats || {}, "customStats")) {
+        const {customStats, ...rest} = next;
+        next = {...rest, stats:{...next.stats,customStats}};
+      }
+      const backend = next.backend;
+      const stats = next.stats || {};
+      if (isPlainRecord(backend) && Object.keys(backend).length && !Object.hasOwn(stats,"backend")
+        && !validateAgainstSchema(STATS_BACKEND_PATCH_SCHEMA,backend,"backend")
+        && !Object.keys(backend).some(key => key === "population"
+          ? Object.hasOwn(stats.population || {},"total") : Object.hasOwn(stats.economy || {},key))) {
+        const {backend, ...rest} = next;
+        next = {...rest, stats:{...stats,backend}};
+      }
+      return next;
+    });
+    return {...event, impacts:{...event.impacts,polityChanges}};
+  });
   // An event's board ops named by name alone, as the board's own (above).
   if (Array.isArray(candidate.events)) {
     candidate.events = candidate.events.map((event) => (isPlainRecord(event) && isPlainRecord(event.impacts) && Array.isArray(event.impacts.projectOps)
       ? { ...event, impacts: { ...event.impacts, projectOps: withoutProjectIds(event.impacts.projectOps) } }
       : event));
+  }
+  // An explicit empty string is the provider's empty outreach list. Never
+  // interpret nonempty prose as silence or discard malformed contacts.
+  if (typeof candidate.diplomaticOutreach === "string") {
+    if (!candidate.diplomaticOutreach.trim()) candidate.diplomaticOutreach = [];
+    else {try {const rows=JSON.parse(candidate.diplomaticOutreach);if(Array.isArray(rows))candidate.diplomaticOutreach=rows;}catch{/* strict schema rejects */}}
   }
   if (Array.isArray(candidate.diplomaticOutreach)) candidate.diplomaticOutreach = normalizeChatList(candidate.diplomaticOutreach);
   // A letter offering peace is the skip's own outreach (peacePrompt.js). One

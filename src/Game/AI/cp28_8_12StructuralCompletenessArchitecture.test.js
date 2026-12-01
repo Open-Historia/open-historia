@@ -30,7 +30,9 @@ test("world-change validation enforces Political World structural completeness t
   // A rename is a polityChanges op; an English regex over the prose no longer
   // refuses the answer for narrating one.
   assert.doesNotMatch(gameplay, /validatePolityImpactCompleteness/);
-  assert.match(gameplay, /write politicalClaims directly on that event: transient validation/);
+  assert.match(gameplay, /write politicalClaims on the event itself: polity~effectsCSV/);
+  assert.match(gameplay, /No arguments or descriptions in claims/);
+  assert.match(gameplay, /Claims never replace operations/);
 });
 
 test("jump political claims bind before event sorting and are removed before persistence", () => {

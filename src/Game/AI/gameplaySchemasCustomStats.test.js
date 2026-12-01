@@ -178,3 +178,40 @@ test("stringified jump events preserve custom-native Stats authority and bounds"
   }
  }
 });
+
+test("misplaced custom jump readings are rehomed without overwriting canonical readings or bypassing bounds",()=>{
+ for(const key of ["jumpForward","autoJumpForward"]){
+  const raw=jump({economy:{inflation:7}});
+  raw.events[0].impacts.polityChanges[0].customStats={grain:22};
+  const fixed=normalizeGameplayPayload(key,raw);
+  assert.deepEqual(fixed.events[0].impacts.polityChanges[0].stats,{economy:{inflation:7},customStats:{grain:22}});
+  assert.equal(validateGameplayPayload(key,fixed,{customTurnRows:nativeRows}).valid,true);
+  assert.deepEqual(raw.events[0].impacts.polityChanges[0].customStats,{grain:22});
+  for(const customStats of [{unknown:1},{grain:101},{monthly:4.5}]){
+   const bad=jump({});bad.events[0].impacts.polityChanges[0].customStats=customStats;
+   assert.deepEqual(normalizeGameplayPayload(key,bad),normalizeGameplayPayload(key,jump({customStats})));
+   assert.equal(validateGameplayPayload(key,normalizeGameplayPayload(key,bad),{customTurnRows:nativeRows}).valid,validateGameplayPayload(key,normalizeGameplayPayload(key,jump({customStats})),{customTurnRows:nativeRows}).valid);
+  }
+  const conflict=jump({customStats:{grain:10}});conflict.events[0].impacts.polityChanges[0].customStats={grain:22};
+  const unchanged=normalizeGameplayPayload(key,conflict);
+  assert.deepEqual(unchanged.events[0].impacts.polityChanges[0],conflict.events[0].impacts.polityChanges[0]);
+  assert.equal(validateGameplayPayload(key,unchanged,{customTurnRows:nativeRows}).valid,false);
+ }
+});
+
+test("captured misplaced backend patch preserves fiscal value and the custom contract",()=>{
+ for(const key of ["jumpForward","autoJumpForward"]){
+  const raw=jump({economy:{inflation:7}});const change=raw.events[0].impacts.polityChanges[0];change.backend={budgetBalance:-3.1};
+  const fixed=normalizeGameplayPayload(key,raw);
+  assert.deepEqual(fixed.events[0].impacts.polityChanges[0].stats,{economy:{inflation:7},backend:{budgetBalance:-3.1}});
+  assert.equal(validateGameplayPayload(key,fixed,{customTurnRows:nativeRows}).valid,true);
+  assert.equal(validateGameplayPayload(key,fixed).valid,false);
+  assert.deepEqual(change.backend,{budgetBalance:-3.1});
+  for(const [stats,backend] of [[{backend:{budgetBalance:0}},{budgetBalance:-3.1}],[{economy:{budgetBalance:0}},{budgetBalance:-3.1}],[{population:{total:1}},{population:2}],[{},{budgetBalance:101}],[{},{unknown:1}],[{},null],[{},{}]]){
+   const bad=jump(stats);bad.events[0].impacts.polityChanges[0].backend=backend;
+   const unchanged=normalizeGameplayPayload(key,bad);
+   assert.deepEqual(unchanged.events[0].impacts.polityChanges[0],bad.events[0].impacts.polityChanges[0]);
+   assert.equal(validateGameplayPayload(key,unchanged,{customTurnRows:nativeRows}).valid,false);
+  }
+ }
+});

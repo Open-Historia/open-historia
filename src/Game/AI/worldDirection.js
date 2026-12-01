@@ -187,7 +187,7 @@ export const scriptedBeatsInSpan = (beats, { originDate, targetDate, includeOrig
 // language, was taken for missing and the engine wrote the author's copy beside
 // it; a different event that shared a name or two was taken for the beat, had
 // the author's impacts put on it, and in exact wording had its text replaced.
-const beatKey = (value) => asText(value).replace(/^\[(.*)\]$/, "$1").toLowerCase().replace(/\s+/g, "");
+export const beatKey = (value) => asText(value).replace(/^\[(.*)\]$/, "$1").toLowerCase().replace(/\s+/g, "");
 export const beatIsWritten = (beat, events) => {
     const id = beatKey(beat?.id);
     return Boolean(id) && asArray(events).some((event) => beatKey(event?.scriptedBeat) === id);

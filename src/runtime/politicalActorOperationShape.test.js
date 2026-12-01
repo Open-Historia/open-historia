@@ -314,3 +314,19 @@ test("office writes reject blank holders rather than silently clearing an office
   }
   assert.equal(validatePoliticalActorOperationShape({ op: "set-government", polityKey: "Latvia", patch: { headOfState: null } }), "");
 });
+
+test("malformed government membership cannot silently dissolve a governing party or partner",()=>{
+ const make=()=>({politicalActors:normalizePoliticalActors({byPolity:{Ruritania:{polityKey:"Ruritania",parties:[{id:"red",name:"Red"},{id:"blue",name:"Blue"}],government:{rulingPartyIds:["red"],coalitionPartyIds:["blue"]}}}})});
+ for(const fields of [{rulingPartyIds:"red"},{coalitionPartyIds:null},{rulingParties:4},{coalitionParties:{}},{coalitionPartyIds:[""]}]){
+  const world=make(), before=structuredClone(world);
+  const op={op:"set-government",polityKey:"Ruritania",patch:fields};
+  assert.ok(validatePoliticalActorOperationShape(op),JSON.stringify(fields));
+  assert.equal(applyPoliticalActorOperation(world,op).applied,false);
+  assert.deepEqual(world,before);
+ }
+ const world=make(),before=structuredClone(world);
+ assert.equal(applyPoliticalActorOperation(world,{op:"form-coalition",polityKey:"Ruritania",rulingPartyIds:["red"],coalitionPartyIds:"blue"}).applied,false);
+ assert.deepEqual(world,before);
+ assert.equal(applyPoliticalActorOperation(world,{op:"set-government",polityKey:"Ruritania",patch:{coalitionPartyIds:[]}}).applied,true);
+ assert.deepEqual(getPoliticalProfile(world,"Ruritania").government.coalitionPartyIds,[]);
+});

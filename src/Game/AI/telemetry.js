@@ -285,18 +285,19 @@ const persist = (record) => {
   writes.set(record, state);
   const asked = state.asked;
   putCounter += 1;
+  const trimDue = putCounter === 1 || putCounter % 25 === 0;
   // A copy: the write waits for the database to open, and by then the record
   // may be one of the older ones and have dropped its text.
   idbPut({ ...record })
     .then(() => {
+      // The periodic trim must see the completed write and its size, not
+      // race the queued puts and size each newly written record again.
+      if (trimDue) trimPersistedRecords().catch(() => {});
       if (state.asked !== asked) return;
       state.stored = true;
       lightenOlderRecords();
     })
     .catch(() => { /* best-effort persistence */ });
-  // The first write of a session sizes whatever the store holds from before
-  // (idbPut trims as soon as the known total is over MAX_PERSISTED_BYTES).
-  if (putCounter === 1 || putCounter % 25 === 0) trimPersistedRecords().catch(() => {});
 };
 
 const announceComplete = (record) => {
@@ -465,11 +466,11 @@ export const finishAiRecord = (record, { ok = true, error = "", rawResponse = ""
   }
   // A failed call is final whatever the caller planned to attach.
   if (!ok) record.awaitingOutcome = false;
-  if (!record.awaitingOutcome) {
-    record.ok = Boolean(ok);
-    persist(record);
-    announceComplete(record);
-  }
+  if (!record.awaitingOutcome) record.ok = Boolean(ok);
+  // Preserve the actual answer even if validation later throws or the page
+  // closes. Pending is not accepted: no verdict or completion event yet.
+  persist(record);
+  if (!record.awaitingOutcome) announceComplete(record);
 };
 
 // The task runner's verdict on an answer, after schema and world validation.
@@ -497,9 +498,12 @@ const trimOnce = async () => {
   // Read before the ids: a record with an entry here was written before them.
   const sizes = readSizes();
   const ids = await idbKeysOldestFirst();
+  // Writes that completed during the key scan have already recorded their
+  // size. Only older/unindexed records need a full record read.
+  const settledSizes = readSizes();
   const known = {};
   for (const id of ids) {
-    const bytes = Number(sizes[id]);
+    const bytes = Number(settledSizes[id] ?? sizes[id]);
     known[id] = Number.isFinite(bytes) && bytes > 0 ? bytes : await idbSizeOf(id).catch(() => null);
   }
   let kept = 0;

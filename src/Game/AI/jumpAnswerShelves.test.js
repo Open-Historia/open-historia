@@ -102,7 +102,7 @@ test("the skip's answer passes its check with a ledger as a list, and the skip r
   assert.equal(validateGameplayPayload("jumpForward", payload).valid, true);
   assert.equal(validateGameplayPayload("jumpForward", { ...payload, puppetUpdates: 5 }).valid, false);
   const gameplay = fs.readFileSync(new URL("./gameplay.js", import.meta.url), "utf8").replace(/\r\n/g, "\n");
-  const shelf = gameplay.indexOf("const shelved = reshelveJumpAnswer(parsed);");
+  const shelf = gameplay.indexOf("const prepared=prepareJumpAnswer(taskKey,parsed");
   assert.ok(shelf > 0 && shelf < gameplay.indexOf("let validation = parsed", shelf));
 });
 
@@ -247,4 +247,122 @@ test("omitted-slot recovery is positional, independent of language, and does not
     const {payload}=reshelveJumpAnswer(answer([storyEvent("2016-10-03",wire)],{stopDate:"2016-10-27"}));
     assert.equal(decodeWorldStorylineUpdates(payload.storylineUpdates)[0].state,state);
   }
+});
+
+test("captured event-local political claim spellings retain exact effects and event bindings", async () => {
+  const {preparePoliticalClaimContext}=await import("./politicalImpactCompleteness.js");
+  const nextElection={status:"scheduled",kind:"head-of-state",earliestDate:"2026-01-31",latestDate:"2026-01-31"};
+  const op={op:"set-government",polityKey:"Russia",argsJson:JSON.stringify({patch:{nextElection}})};
+  for(const claim of ["Venezuela~head-of-state;head-of-government","Venezuela~head-of-state;Venezuela~head-of-government"]){
+    const raw=answer([{id:"a",politicalClaims:"Russia~election-schedule (typed nextElection: head-of-state, 2026-01-31)",politicalActorOps:[op]}, {id:"b",politicalClaims:claim}]);
+    const fixed=reshelveJumpAnswer(raw).payload;
+    assert.equal(fixed.politicalClaims,"1~Russia~election-schedule\n2~Venezuela~head-of-state\n2~Venezuela~head-of-government");
+    assert.notEqual(preparePoliticalClaimContext(fixed).mode,"invalid");
+    assert.deepEqual(fixed.events[0].impacts.politicalActorOps,[op]);
+    assert.deepEqual(reshelveJumpAnswer(fixed).payload,fixed);
+    assert.equal(raw.events[0].politicalClaims.includes("typed nextElection"),true);
+  }
+  for(const claim of [
+    "Russia~election-schedule (typed nextElection: head-of-state, 2026-02-01)",
+    "Russia~election-schedule (typed nextElection: head-of-government, 2026-01-31)",
+    "Other~election-schedule (typed nextElection: head-of-state, 2026-01-31)",
+    "Russia~election-schedule (ignore government)",
+    "Russia~head-of-state;unknown-effect",
+    "Russia~head-of-state;2~Other~head-of-government",
+    "Russia~head-of-state;",
+  ]){
+    const fixed=reshelveJumpAnswer(answer([{politicalClaims:claim,politicalActorOps:[op]}])).payload;
+    assert.equal(preparePoliticalClaimContext(fixed).mode,"invalid",claim);
+  }
+  const missing=reshelveJumpAnswer(answer([{politicalClaims:"Russia~election-schedule (typed nextElection: head-of-state, 2026-01-31)"}])).payload;
+  assert.equal(preparePoliticalClaimContext(missing).mode,"invalid");
+  assert.equal(preparePoliticalClaimContext(reshelveJumpAnswer(answer([{}],{politicalClaims:"1~Russia~head-of-state;head-of-government"})).payload).mode,"invalid");
+});
+
+test("nested political claims are lifted before schema salvage, including corroborated unpunctuated annotations", async () => {
+  const {preparePoliticalClaimContext}=await import("./politicalImpactCompleteness.js");
+  const nextElection={status:"scheduled",kind:"head-of-state",earliestDate:"2026-01-31",latestDate:"2026-01-31"};
+  const op={op:"set-government",polityKey:"Russia",argsJson:JSON.stringify({patch:{nextElection}})};
+  const claim="Russia~election-schedule (typed nextElection head-of-state 2026-01-31)";
+  const raw=answer([{date:"2026-01-02",title:"Snap election announced",description:"The president schedules the election.",politicalClaims:"Russia~government",impacts:{politicalActorOps:[op],politicalClaims:claim}}]);
+  const before=JSON.stringify(raw);
+  const fixed=reshelveJumpAnswer(raw).payload;
+  assert.equal(fixed.politicalClaims,"1~Russia~government\n1~Russia~election-schedule");
+  assert.deepEqual(fixed.events[0].impacts,{politicalActorOps:[op]});
+  assert.equal(validateGameplayPayload("jumpForward",fixed).valid,true);
+  assert.notEqual(preparePoliticalClaimContext(fixed).mode,"invalid");
+  assert.equal(JSON.stringify(raw),before);
+  for(const bad of [claim.replace("2026-01-31","2026-02-01"),claim.replace("head-of-state","head-of-government"),claim.replace("Russia","Other"),{polity:"Russia"}]){
+    const invalid=reshelveJumpAnswer(answer([{politicalClaims:"Russia~government",impacts:{politicalClaims:bad,politicalActorOps:[op]}}])).payload;
+    assert.equal(preparePoliticalClaimContext(invalid).mode,"invalid");
+  }
+  const both=reshelveJumpAnswer(answer([{impacts:{politicalClaims:"Russia~election-schedule",politicalActorOps:[op]}}])).payload;
+  assert.equal(both.politicalClaims,"1~Russia~election-schedule");
+});
+
+test("colon-form election schedule annotation requires exactly corroborating typed operation", async ()=>{
+  const {preparePoliticalClaimContext}=await import("./politicalImpactCompleteness.js");
+  const nextElection={status:"scheduled",kind:"head-of-state",earliestDate:"2026-01-31",latestDate:"2026-01-31"};
+  const op={op:"set-government",polityKey:"Russia",argsJson:JSON.stringify({patch:{nextElection}})};
+  const claim="Russia~election-schedule: nextElection head-of-state 2026-01-31";
+  const raw=answer([{politicalClaims:claim,impacts:{politicalActorOps:[op]}}]);
+  const before=JSON.stringify(raw),fixed=reshelveJumpAnswer(raw).payload;
+  assert.equal(fixed.politicalClaims,"1~Russia~election-schedule");
+  assert.notEqual(preparePoliticalClaimContext(fixed).mode,"invalid");
+  assert.deepEqual(fixed.events[0].impacts.politicalActorOps,[op]);
+  assert.equal(JSON.stringify(raw),before);
+  for(const [text,ops] of [
+    [claim,[]],[claim,[op,op]],
+    [claim.replace("2026-01-31","2026-02-01"),[op]],
+    [claim.replace("head-of-state","legislative"),[op]],
+    [claim.replace("Russia","Other"),[op]],
+    [claim+";unknown-effect",[op]],
+    [claim+" with unrelated instructions",[op]]
+  ]){
+    const bad=reshelveJumpAnswer(answer([{politicalClaims:text,impacts:{politicalActorOps:ops}}])).payload;
+    assert.equal(preparePoliticalClaimContext(bad).mode,"invalid",text);
+  }
+  assert.equal(preparePoliticalClaimContext(reshelveJumpAnswer(answer([{}],{politicalClaims:"1~"+claim})).payload).mode,"invalid");
+});
+
+test("unnumbered annotated election claim recovers only its uniquely matching typed event write",()=>{
+ const schedule={op:"set-government",polityKey:"North",argsJson:JSON.stringify({patch:{nextElection:{status:"scheduled",kind:"head-of-state",earliestDate:"2026-01-31",latestDate:"2026-01-31"}}})};
+ const claim="North~election-schedule~nextElection 2026-01-31, kind head-of-state";
+ const events=[{date:"2026-01-02",title:"Announcement",description:"The schedule is announced.",impacts:{politicalActorOps:[schedule]}},{date:"2026-01-03",title:"Campaign",description:"Campaign begins.",impacts:{}}];
+ const raw={events,politicalClaims:claim,stopDate:"2026-01-04"};
+ const before=structuredClone(raw),result=reshelveJumpAnswer(raw);
+ assert.equal(result.payload.politicalClaims,"1~North~election-schedule");
+ assert.deepEqual(result.payload.events,events);
+ assert.deepEqual(raw,before);
+ assert.deepEqual(reshelveJumpAnswer(result.payload).payload,result.payload);
+ for(const bad of [
+ {...raw,events:[events[0],{...events[1],impacts:{politicalActorOps:[schedule]}}]},
+ {...raw,events:[{...events[0],impacts:{politicalActorOps:[schedule,schedule]}},events[1]]},
+ {...raw,politicalClaims:claim.replace("2026-01-31","2026-02-01")},
+ {...raw,politicalClaims:claim.replace("head-of-state","legislative")},
+ {...raw,politicalClaims:claim+"; unrelated effect"},
+ {...raw,politicalClaims:claim.replace("North","Other")},
+ {...raw,politicalClaims:"North~election-schedule"},
+ {...raw,events:[events[1]]},
+ ])assert.equal(reshelveJumpAnswer(bad).payload.politicalClaims,bad.politicalClaims);
+});
+
+test("an empty root scriptedBeat is a redundant placeholder, not a canonical write",()=>{
+ const events=[{date:"2026-01-02",title:"A branch",description:"A branch is announced.",scriptedBeat:"known-beat",impacts:{}}];
+ const raw={events,scriptedBeat:"",stopDate:"2026-01-02"};
+ const before=structuredClone(raw),result=reshelveJumpAnswer(raw);
+ assert.deepEqual(result.payload,{events,stopDate:raw.stopDate});
+ assert.deepEqual(raw,before);
+ for(const root of ["known-beat","other-beat",null,17,[]])assert.deepEqual(reshelveJumpAnswer({...raw,scriptedBeat:root}).payload,{...raw,scriptedBeat:root});
+});
+
+test("typed object-style schedule annotations recover only exact existing scheduled writes",()=>{
+ const schedule={op:"set-government",polityKey:"North",argsJson:JSON.stringify({patch:{nextElection:{status:"scheduled",kind:"head-of-state",earliestDate:"2026-01-31",latestDate:"2026-01-31"}}})};
+ const claim="North~election-schedule, nextElection{status:scheduled, kind:head-of-state, earliestDate:2026-01-31, latestDate:2026-01-31}";
+ const events=[{date:"2026-01-02",title:"Announcement",description:"A vote is scheduled.",impacts:{politicalActorOps:[schedule]}},{date:"2026-01-03",title:"Campaign",description:"Campaign begins.",impacts:{}}];
+ const raw={events,politicalClaims:claim,stopDate:"2026-01-04"};
+ assert.equal(reshelveJumpAnswer(raw).payload.politicalClaims,"1~North~election-schedule");
+ for(const bad of [{...raw,events:[events[0],{...events[1],impacts:events[0].impacts}]},{...raw,politicalClaims:claim.replace("latestDate:2026-01-31","latestDate:2026-02-01")},{...raw,politicalClaims:claim.replace("status:scheduled","status:suspended")},{...raw,politicalClaims:claim.replace("kind:head-of-state","kind:legislative")},{...raw,politicalClaims:claim.replace("latestDate:","earliestDate:")},{...raw,politicalClaims:claim.replace("}",", reason:unknown}")},{...raw,politicalClaims:claim+"; unrelated effect"}]){
+  assert.equal(reshelveJumpAnswer(bad).payload.politicalClaims,bad.politicalClaims);
+ }
 });

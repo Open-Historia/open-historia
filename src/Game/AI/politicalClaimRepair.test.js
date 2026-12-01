@@ -906,3 +906,253 @@ test("generated election reason carry is idempotent and refuses to replace expli
  assert.equal(completeGeneratedElectionReason(malformed),malformed);
  const wrong=packed("update-party",electionPolity,valid);assert.equal(completeGeneratedElectionReason(wrong),wrong);
 });
+
+test("leadership wire recovery withholds only surplus same-polity strategy and redundant government fields",()=>{
+ const f=p0Fixture(), before=JSON.stringify(f.world);
+ const bloc=packed("update-power-bloc",p0Polity,{blocId:"governing-core",patch:{leader:"Incoming Person",publicDescription:"Unsolicited"}});
+ const government=packed("set-government",p0Polity,{patch:{headOfState:{name:"Incoming Person",title:"President"},headOfGovernment:{name:"Incoming Person",title:"President"},status:"unstable",stability:35}});
+ const strategy=packed("set-strategy",p0Polity,{patch:{goals:["Unrelated"],fears:["Unrelated"],ambitions:["Unrelated"],domesticPressures:["Unrelated"]}});
+ const payload={eventRepairs:[{eventNumber:1,politicalActorOps:[...p0Ops.slice(0,2),bloc,government,strategy],reason:"Complete fixed succession"}],summary:"Reconciled"};
+ const options={candidate:f.candidate,world:f.world,claimContext:f.context,targets:f.request.targets,payload};
+ const snapshot=JSON.stringify(payload),candidateBefore=JSON.stringify(f.candidate);
+ assert.equal(applyPoliticalClaimRepairResponse(options).applied,false);
+ assert.equal(JSON.stringify(f.candidate),candidateBefore);
+ const result=applyPoliticalClaimRepairWireResponse(options);
+ assert.equal(result.applied,true,result.error);
+ assert.equal(result.added,4);
+ assert.equal(JSON.stringify(payload),snapshot);
+ assert.equal(JSON.stringify(f.world),before);
+ const final=getPoliticalProfile(advancePoliticalActorPreview(f.world,f.candidate.events),p0Polity),original=getPoliticalProfile(f.world,p0Polity);
+ assert.equal(final.government.headOfState.name,"Incoming Person");
+ assert.equal(final.government.headOfGovernment.name,"Incoming Person");
+ assert.equal(final.government.headOfState.title,"President");
+ assert.equal(final.government.status,original.government.status);
+ assert.equal(final.government.stability,original.government.stability);
+ for(const field of ["goals","fears","ambitions","domesticPressures"]) assert.deepEqual(final[field],original[field]);
+ assert.equal(final.powerBlocs.find(b=>b.id==="governing-core").leader,"Incoming Person");
+ assert.deepEqual(final.powerBlocs.find(b=>b.id==="military-command"),original.powerBlocs.find(b=>b.id==="military-command"));
+ assert.equal(validatePoliticalImpactCompleteness(f.candidate,{world:f.world,claimContext:f.context}),"");
+ assert.ok(!f.candidate.events[0].impacts.politicalActorOps.some(op=>op.op==="set-strategy"));
+ assert.deepEqual(result.projectedFields.map(p=>p.fields),[["publicDescription"],["status","stability"],["set-strategy"]]);
+});
+
+test("leadership wire recovery refuses wrong polity, incomplete or malformed strategy, and conflicting office assignments",()=>{
+ const strategy=packed("set-strategy",p0Polity,{patch:{goals:["Unrelated"]}});
+ const cases=[
+  [strategy],
+  [...p0Ops.slice(0,1),strategy],
+  [...p0Ops,{...strategy,polityKey:"Other polity"}],
+  [...p0Ops,{...strategy,argsJson:"not JSON"}],
+  [...p0Ops,packed("set-strategy",p0Polity,{patch:{goals:["Unrelated"],unexpected:"wrong"}})],
+  [...p0Ops,packed("set-government",p0Polity,{patch:{headOfState:{name:"Conflicting Person"},status:"unstable"}}),strategy],
+  [...p0Ops,packed("update-power-bloc",p0Polity,{blocId:"military-command",patch:{leader:"Wrong"}}),strategy],
+ ];
+ for(const ops of cases){
+  const f=p0Fixture(),before=JSON.stringify(f.candidate),worldBefore=JSON.stringify(f.world);
+  const result=applyPoliticalClaimRepairWireResponse({candidate:f.candidate,world:f.world,claimContext:f.context,targets:f.request.targets,payload:{eventRepairs:[{eventNumber:1,politicalActorOps:ops,reason:"Complete succession"}],summary:"Reconciled"}});
+  assert.equal(result.applied,false,JSON.stringify(ops));
+  assert.equal(JSON.stringify(f.candidate),before);
+  assert.equal(JSON.stringify(f.world),worldBefore);
+ }
+});
+
+test("leadership repair cannot broaden a narrow office claim into unrelated government changes",()=>{
+ for(const ops of [
+  [packed("set-government",p0Polity,{patch:{headOfState:"Incoming Person",headOfGovernment:"Incoming Person",status:"unstable"}}),p0Ops[2]],
+  [...p0Ops,packed("set-government",p0Polity,{patch:{ideology:"Unrelated"}})],
+  [...p0Ops,packed("set-government",p0Polity,{patch:{headOfState:{name:"Incoming Person"},headOfGovernment:{name:"Incoming Person"},nextElection:"2027-01-01"}})],
+ ]){
+  const f=p0Fixture(),before=JSON.stringify(f.candidate);
+  const result=applyPoliticalClaimRepairWireResponse({candidate:f.candidate,world:f.world,claimContext:f.context,targets:f.request.targets,payload:{eventRepairs:[{eventNumber:1,politicalActorOps:ops,reason:"Complete succession"}],summary:"Repair"}});
+  assert.equal(result.applied,false,JSON.stringify(ops));assert.equal(JSON.stringify(f.candidate),before);
+ }
+ // An explicitly head-of-state-only claim is not permission to change
+ // a separately held premiership. No outgoing-person continuity binds them.
+ const world2=latviaWorld();
+ const candidate={events:[event("New president","A president takes office.")],politicalClaims:"1~Latvia~head-of-state"};
+ const {outcome}=repair({world:world2,candidate,payload:{eventRepairs:[{eventNumber:1,reason:"President elected",politicalActorOps:[
+  packed("replace-leader","Latvia",{office:"headOfState",leader:"New President"}),
+  packed("replace-leader","Latvia",{office:"headOfGovernment",leader:"Unrelated Premier"})
+ ]}],summary:"Repair"}});
+ assert.equal(outcome.applied,false);assert.equal(candidate.events[0].impacts.politicalActorOps.length,0);
+});
+
+test("repair cannot overwrite an original office assignment through another operation kind",()=>{
+ const candidate=linkedCandidate(),world=linkedWorld();
+ const context=preparePoliticalClaimContext(candidate);
+ const targets=collectPoliticalClaimRepairTargets(candidate,context,{world});
+ const snapshot=JSON.stringify(candidate),worldBefore=JSON.stringify(world);
+ // Original set-government already establishes the premiership. A generic
+ // leadership/government claim does not authorize contradicting that fact.
+ const bad=linkedOp("replace-leader",{office:"headOfGovernment",leader:"Other Premier"});
+ const result=applyPoliticalClaimRepairResponse({candidate,world,claimContext:context,targets,payload:{eventRepairs:[{eventNumber:1,politicalActorOps:[bad,...completeLinked],reason:"Repair"}],summary:"Repair"}});
+ assert.equal(result.applied,false);assert.equal(JSON.stringify(candidate),snapshot);assert.equal(JSON.stringify(world),worldBefore);
+ const f=p0Fixture();
+ f.candidate.events[0].impacts.politicalActorOps=[p0Ops[0]];
+ const failure=politicalImpactCompletenessFailure(f.candidate,{world:f.world,claimContext:f.context});
+ const request=buildPoliticalClaimRepairRequest({candidate:f.candidate,world:f.world,claimContext:f.context,validationFailure:failure,validationError:failure.issue.message});
+ const before=JSON.stringify(f.candidate);
+ const bad2=packed("set-government",p0Polity,{patch:{headOfState:"Different President",headOfGovernment:"Incoming Person"}});
+ const result2=applyPoliticalClaimRepairResponse({candidate:f.candidate,world:f.world,claimContext:f.context,targets:request.targets,payload:{eventRepairs:[{eventNumber:1,politicalActorOps:[bad2,p0Ops[2]],reason:"Repair"}],summary:"Repair"}});
+ assert.equal(result2.applied,false);assert.equal(JSON.stringify(f.candidate),before);
+});
+
+test("surplus-repair receipt does not report discarded strategy as applied",()=>{
+ const f=p0Fixture(),strategy=packed("set-strategy",p0Polity,{patch:{goals:["Unrelated"]}});
+ const result=applyPoliticalClaimRepairWireResponse({candidate:f.candidate,world:f.world,claimContext:f.context,targets:f.request.targets,payload:{eventRepairs:[{eventNumber:1,politicalActorOps:[...p0Ops,strategy],reason:"Complete succession"}],summary:"All strategy rewritten"}});
+ assert.equal(result.applied,true,result.error);assert.doesNotMatch(result.summary,/All strategy rewritten/);
+ assert.match(result.summary,/withheld/i);
+});
+
+test("repair membership canonicalization agrees with native partial government writes",()=>{
+  for(const [patch,expected] of [
+    [{coalition:"Renamed Alliance",rulingPartyIds:["New Unity"]},["union-greens-farmers"]],
+    [{rulingParty:"New Unity",coalitionParties:["The Progressives"]},["progressives"]],
+  ]){
+    const world=latviaWorld();
+    const gov=getPoliticalProfile(world,"Latvia").government;
+    gov.rulingPartyIds=["new-unity"];gov.coalitionPartyIds=["union-greens-farmers"];
+    const candidate={events:[event("Government adjustment","The coalition changes.")],politicalClaims:"1~Latvia~government"};
+    const {outcome}=repair({candidate,world,payload:{eventRepairs:[{eventNumber:1,reason:"Record government adjustment",politicalActorOps:[packed("set-government","Latvia",{patch})]}],summary:"Government adjusted"}});
+    assert.equal(outcome.applied,true,outcome.error);
+    const final=getPoliticalProfile(advancePoliticalActorPreview(world,candidate.events),"Latvia").government;
+    assert.deepEqual(final.rulingPartyIds,["new-unity"]);
+    assert.deepEqual(final.coalitionPartyIds,expected);
+    if(patch.coalition)assert.equal(final.coalitionName,patch.coalition);
+  }
+  for(const patch of [{rulingPartyIds:"new-unity",coalitionPartyIds:["progressives"]},{rulingPartyIds:["new-unity"],coalitionPartyIds:null}]){
+    const world=latviaWorld(),candidate={events:[event("Government adjustment","The coalition changes.")],politicalClaims:"1~Latvia~government"};
+    const before=JSON.stringify(candidate);
+    const {outcome}=repair({candidate,world,payload:{eventRepairs:[{eventNumber:1,reason:"Record government adjustment",politicalActorOps:[packed("set-government","Latvia",{patch})]}],summary:"Government adjusted"}});
+    assert.equal(outcome.applied,false);
+    assert.equal(JSON.stringify(candidate),before);
+  }
+});
+
+test("generated shorthand election address expands only to the uniquely current obligation before strict validation",async()=>{
+ const {completeGeneratedElectionAddresses}=await import("./politicalClaimRepair.js");
+ const {applyPoliticalActorOperation}=await import("../../runtime/politicalActorOps.js");
+ const f=electionGapFixture(),worldBefore=JSON.stringify(f.world);
+ const args={patch:{nextElection:{status:"scheduled",kind:"head-of-state",earliestDate:"2026-01-31",latestDate:"2026-01-31",reason:"Snap election announced"}},electionResolution:{id:"election:unspecified",kind:"head-of-state",outcome:"superseded",reason:"Snap election announced"}};
+ const op=packed("set-government",electionPolity,args);
+ f.candidate.events[0].impacts.politicalActorOps=[op];
+ const before=JSON.stringify(f.candidate.events[0]);
+ assert.equal(applyPoliticalActorOperation(structuredClone(f.world),{...args,op:"set-government",polityKey:electionPolity},{strictElectionTransitions:true,eventDate:f.candidate.events[0].date}).applied,false);
+ const fixed=completeGeneratedElectionAddresses(f.candidate,f.world);
+ assert.equal(fixed.length,1);
+ assert.equal(fixed[0].eventIndex,0);
+ assert.equal(fixed[0].operationIndex,0);
+ assert.equal(JSON.stringify(f.candidate.events[0]),before);
+ assert.equal(JSON.stringify(f.world),worldBefore);
+ const canonical=JSON.parse(fixed[0].packed.argsJson);
+ assert.deepEqual(canonical,{...args,electionResolution:{...args.electionResolution,id:f.gaps[0].obligation.id}});
+ f.candidate.events[0].impacts.politicalActorOps=[fixed[0].packed];
+ assert.equal(getPoliticalProfile(advancePoliticalActorPreview(f.world,f.candidate.events),electionPolity).government.nextElection.kind,"head-of-state");
+ assert.deepEqual(completeGeneratedElectionAddresses(f.candidate,f.world),[]);
+ for(const resolution of [
+  {...args.electionResolution,id:"election:unspecified:2025-01-01..2025-01-01"},
+  {...args.electionResolution,id:"election:legislative"},
+  {...args.electionResolution,outcome:"held"},
+  {...args.electionResolution,reason:"Inconsistent reason"},
+ ]){
+  f.candidate.events[0].impacts.politicalActorOps=[packed("set-government",electionPolity,{...args,electionResolution:resolution})];
+  assert.deepEqual(completeGeneratedElectionAddresses(f.candidate,f.world),[]);
+ }
+ f.candidate.events[0].impacts.politicalActorOps=[packed("set-government",electionPolity,{...args,patch:{nextElection:{...args.patch.nextElection,earliestDate:"2026-01-01",latestDate:"2026-01-01"}}})];
+ assert.deepEqual(completeGeneratedElectionAddresses(f.candidate,f.world),[]);
+});
+
+test("wire repair decodes complete encoded arrays and spilled envelopes without discarding fields", () => {
+  const rows = [{eventNumber:1,reason:"Record the announced government.",politicalActorOps:[packed("set-government","Latvia",{patch:{status:"permanent"}}),packed("form-coalition","Latvia",{rulingPartyIds:["new-unity"],coalitionPartyIds:["progressives"]})]}];
+  const summary="Government confirmed.";
+  const run = payload => {
+    const world=latviaWorld();
+    const candidate={events:[event("Permanent cabinet","The permanent cabinet is confirmed.")],politicalClaims:"1~Latvia~government"};
+    const claimContext=preparePoliticalClaimContext(candidate);
+    const targets=collectPoliticalClaimRepairTargets(candidate,claimContext);
+    const before=JSON.stringify(candidate);
+    const outcome=applyPoliticalClaimRepairWireResponse({candidate,world,claimContext,targets,payload});
+    if(!outcome.applied) assert.equal(JSON.stringify(candidate),before);
+    return {outcome,candidate};
+  };
+  const expected=run({eventRepairs:rows,summary});
+  assert.equal(expected.outcome.applied,true,expected.outcome.error);
+  for(const payload of [
+    {eventRepairs:JSON.stringify(rows),summary},
+    {eventRepairs:JSON.stringify({eventRepairs:rows,summary}).slice('{"eventRepairs":'.length)}
+  ]) assert.deepEqual(run(payload),expected);
+  for(const payload of [
+    {eventRepairs:JSON.stringify({eventRepairs:rows,summary}).slice('{"eventRepairs":'.length),summary:"conflicting"},
+    {eventRepairs:JSON.stringify(rows).replace('"eventNumber":1','"eventNumber":2,"eventNumber":1'),summary},
+    {eventRepairs:JSON.stringify(rows)+",broken",summary},
+    {eventRepairs:JSON.stringify({eventRepairs:rows,summary,unknown:true}).slice('{"eventRepairs":'.length)},
+    {eventRepairs:JSON.stringify([{...rows[0],eventNumber:2}]),summary}
+  ]) assert.equal(run(payload).outcome.applied,false);
+});
+
+test("wire repair withholds compatible restatements of original offices but never changes their assignments",()=>{
+ for(const mode of ["compatible","different-name","different-title","missing-office","unrelated-field"]){
+  const f=p0Fixture();
+  const original=structuredClone(p0Ops.slice(0,mode==="missing-office"?1:2));
+  if(mode==="different-title") original[0]=packed("replace-leader",p0Polity,{office:"headOfState",leader:{name:"Incoming Person",title:"Original Title"}});
+  f.candidate.events[0].impacts.politicalActorOps=original;
+  const failure=politicalImpactCompletenessFailure(f.candidate,{world:f.world,claimContext:f.context});
+  const request=buildPoliticalClaimRepairRequest({candidate:f.candidate,world:f.world,claimContext:f.context,validationFailure:failure,validationError:failure.issue.message});
+  const patch={headOfState:{name:mode==="different-name"?"Different Person":"Incoming Person",title:"President"},headOfGovernment:{name:"Incoming Person",title:"President"}};
+  if(mode==="unrelated-field") patch.status="unstable";
+  const payload={eventRepairs:[{eventNumber:1,politicalActorOps:[p0Ops[2],packed("set-government",p0Polity,{patch})],reason:"Resolve the linked bloc"}],summary:"Repair"};
+  const before=JSON.stringify(f.candidate),worldBefore=JSON.stringify(f.world);
+  const options={candidate:f.candidate,world:f.world,claimContext:f.context,targets:request.targets,payload};
+  assert.equal(applyPoliticalClaimRepairResponse(options).applied,false);
+  const result=applyPoliticalClaimRepairWireResponse(options);
+  assert.equal(result.applied,mode==="compatible",mode+": "+result.error);
+  assert.equal(JSON.stringify(f.world),worldBefore);
+  if(mode==="compatible"){
+    assert.equal(result.added,1);
+    assert.deepEqual(f.candidate.events[0].impacts.politicalActorOps.slice(0,2),original);
+    assert.deepEqual(result.projectedFields.map(row=>row.fields),[["headOfState","headOfGovernment"]]);
+    assert.equal(validatePoliticalImpactCompleteness(f.candidate,{world:f.world,claimContext:f.context}),"");
+  }else assert.equal(JSON.stringify(f.candidate),before);
+ }
+});
+
+test("early typed election replacement completes only redundant native bookkeeping, including presidential wire alias",async()=>{
+ const {completeGeneratedElectionAddresses}=await import("./politicalClaimRepair.js");
+ const f=electionGapFixture(),worldBefore=JSON.stringify(f.world);
+ const base={status:"scheduled",kind:"head-of-state",earliestDate:"2026-01-31",latestDate:"2026-01-31"};
+ for(const kind of ["head-of-state","presidential"]){
+  const args={patch:{nextElection:{...base,kind},status:"caretaker"}};
+  const op=packed("set-government",electionPolity,args);
+  f.candidate.events[0].impacts.politicalActorOps=[op];
+  const before=JSON.stringify(f.candidate);
+  const fixed=completeGeneratedElectionAddresses(f.candidate,f.world);
+  assert.equal(fixed.length,1,kind);
+  const canonical=JSON.parse(fixed[0].packed.argsJson);
+  assert.equal(canonical.patch.nextElection.kind,"head-of-state");
+  assert.equal(canonical.patch.nextElection.earliestDate,base.earliestDate);
+  assert.equal(canonical.patch.status,"caretaker");
+  assert.equal(canonical.electionResolution.id,f.gaps[0].obligation.id);
+  assert.equal(canonical.electionResolution.outcome,"superseded");
+  assert.equal(canonical.electionResolution.reason,canonical.patch.nextElection.reason);
+  assert.equal(JSON.stringify(f.candidate),before);
+  assert.equal(JSON.stringify(f.world),worldBefore);
+  f.candidate.events[0].impacts.politicalActorOps=[fixed[0].packed];
+  assert.equal(collectElectionResolutionGaps(f.candidate,f.world).length,0);
+  assert.equal(getPoliticalProfile(advancePoliticalActorPreview(f.world,f.candidate.events),electionPolity).government.nextElection.kind,"head-of-state");
+  assert.deepEqual(completeGeneratedElectionAddresses(f.candidate,f.world),[]);
+ }
+ for(const nextElection of [
+  {...base,earliestDate:"2026-10-01",latestDate:"2026-10-01"},
+  {...base,earliestDate:"2026-01-01",latestDate:"2026-01-01"},
+  {...base,earliestDate:"2026-01-31",latestDate:"2026-09-20"},
+  {...base,kind:"unspecified"},
+  {...base,kind:"presidential",reason:""},
+  {...base,kind:"parliamentary"},
+  {...base,status:"unknown"},null,"2026-01-31"
+ ]){
+  f.candidate.events[0].impacts.politicalActorOps=[packed("set-government",electionPolity,{patch:{nextElection}})];
+  assert.deepEqual(completeGeneratedElectionAddresses(f.candidate,f.world),[],JSON.stringify(nextElection));
+ }
+ f.candidate.events[0].impacts.politicalActorOps=[packed("set-government",electionPolity,{patch:{nextElection:base},electionResolution:null})];
+ assert.deepEqual(completeGeneratedElectionAddresses(f.candidate,f.world),[]);
+});

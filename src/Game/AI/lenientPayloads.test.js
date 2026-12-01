@@ -275,3 +275,60 @@ test("complete GLM event array with one missing sibling closing brace is recover
   }
  }
 });
+
+test("live GLM: recover complete events with premature event closers, not missing tails or duplicate keys",()=>{
+ const events=Array.from({length:18},(_,i)=>({date:"2026-01-02",description:'Complete prose with }, "kind": and escaped quotes.',title:"Event "+i,impacts:{},kind:"world",scriptedBeat:i===0?"beat-one":""}));
+ const raw={events:"["+events.map((e,i)=>JSON.stringify(e).replace('"impacts":{},','"impacts":{}},')).join(",")+"]",stopDate:"2026-01-11",summary:"Complete period",diplomaticOutreach:""};
+ const normalized=normalizeGameplayPayload("jumpForward",raw);
+ assert.deepEqual(normalized,normalizeGameplayPayload("jumpForward",{...raw,events,diplomaticOutreach:[]}));
+ assert.equal(validateGameplayPayload("jumpForward",normalized).valid,true);
+ for(const malformed of [raw.events.slice(0,-1),raw.events+" commentary",raw.events.replace('"kind":"world"','"title":"Overwritten","kind":"world"'),raw.events.replace('"kind":"world"','"ti\\u0074le":"Overwritten","kind":"world"')]){
+   assert.equal(typeof normalizeGameplayPayload("jumpForward",{...raw,events:malformed}).events,"string");
+ }
+ assert.equal(validateGameplayPayload("jumpForward",normalizeGameplayPayload("jumpForward",{...raw,diplomaticOutreach:"There was an actual diplomatic message."})).valid,false);
+});
+
+test("live GLM: restore the entire spilled root envelope without losing outer siblings or accepting collisions",()=>{
+ const events=[{date:"2026-01-22",title:"A report",description:"A complete report.",scriptedBeat:"one"},{date:"2026-01-26",title:"Second report",description:"A second report.",scriptedBeat:"two"}];
+ const expected={events,frontOrders:"",stopDate:"2026-01-28",summary:"A period",warFigures:""};
+ const spill=JSON.stringify({...expected,warFigures:undefined}).slice('{"events":'.length);
+ const raw={events:spill,warFigures:""};
+ const actual=normalizeGameplayPayload("jumpForward",raw);
+ assert.deepEqual(actual,normalizeGameplayPayload("jumpForward",expected));
+ assert.equal(validateGameplayPayload("jumpForward",actual).valid,true);
+ assert.equal(validateScriptedEventBindings(actual.events,[{id:"one"},{id:"two"}]),"");
+ assert.equal(normalizeGameplayPayload("jumpForward",{...raw,summary:"Outer presentation"}).summary,"Outer presentation");
+ for(const bad of [{...raw,stopDate:"2026-01-29"},{...raw,events:spill.slice(0,-1)},{...raw,events:spill+' trailing words'},{...raw,events:spill.replace('"summary":"A period"','"summary":"A period","summary":"Another"')}]) {
+   assert.equal(typeof normalizeGameplayPayload("jumpForward",bad).events,"string");
+ }
+});
+
+test("redundant actorCode is removed only for the same explicitly named controller",()=>{
+ const row={op:"control",regionId:"r",fromCode:"A",toCode:"B",actorCode:"B",note:"Change"};
+ const event={date:"2026-01-02",title:"Control changed",description:"A report",impacts:{regionControlOps:[row]}};
+ const turn={events:[event],stopDate:"2026-01-11",summary:"A period"};
+ const actual=normalizeGameplayPayload("jumpForward",turn);
+ assert.equal(Object.hasOwn(actual.events[0].impacts.regionControlOps[0],"actorCode"),false);
+ assert.equal(validateGameplayPayload("jumpForward",actual).valid,true);
+ assert.equal(row.actorCode,"B");
+ for(const other of [{...row,actorCode:"C"},{...row,toCode:""},{...row,toCode:undefined}]){
+   const bad=normalizeGameplayPayload("jumpForward",{...turn,events:[{...event,impacts:{regionControlOps:[other]}}]});
+   assert.deepEqual(bad.events[0].impacts.regionControlOps[0],other);
+   assert.equal(validateGameplayPayload("jumpForward",bad).valid,false);
+ }
+});
+
+test("live GLM: recover sibling delimiters within a spilled envelope without losing its tail",()=>{
+ const events=[{date:"2026-01-02",title:"First report",description:"A complete first report.",impacts:{},scriptedBeat:"one"},{date:"2026-01-03",title:"Second report",description:"A complete second report.",impacts:{},scriptedBeat:"two"}];
+ const expected={events,stopDate:"2026-01-11",summary:"Complete period",warUpdates:""};
+ const spill=JSON.stringify(expected).slice('{"events":'.length).replace('"impacts":{},','"impacts":{}},');
+ const fixed=normalizeGameplayPayload("jumpForward",{events:spill});
+ assert.deepEqual(fixed,normalizeGameplayPayload("jumpForward",expected));
+ assert.equal(validateGameplayPayload("jumpForward",fixed).valid,true);
+ assert.equal(validateScriptedEventBindings(fixed.events,[{id:"one"},{id:"two"}]),"");
+ for(const bad of [spill.slice(0,-1),spill+" trailing",spill.replace('"summary":','"stopDate":"2026-01-12","summary":'),spill.replace('"scriptedBeat":"one"','"title":"Duplicate","scriptedBeat":"one"'),spill.replace('"description":"A complete first report.",','')]){
+  assert.equal(typeof normalizeGameplayPayload("jumpForward",{events:bad}).events,"string");
+ }
+ assert.deepEqual(normalizeGameplayPayload("jumpForward",{events:spill,stopDate:"2026-01-11"}),normalizeGameplayPayload("jumpForward",expected));
+ assert.equal(typeof normalizeGameplayPayload("jumpForward",{events:spill,stopDate:"2026-01-12"}).events,"string");
+});

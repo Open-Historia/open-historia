@@ -158,6 +158,7 @@ import {
   buildPoliticalClaimRepairRequest,
   collectElectionResolutionGaps,
   completeGeneratedElectionReason,
+  completeGeneratedElectionAddresses,
   createPoliticalClaimCorrection,
   politicalClaimRepairHoldError,
   shouldPreventDeterministicFallback,
@@ -320,7 +321,9 @@ import { PEACE_BLOCK_HEADING, buildPeaceBlock } from "./peacePrompt.js";
 import { WAR_FIGURES_WANTED_MOST, buildWarFiguresBlock, readWarFigures } from "./warFiguresPrompt.js";
 import { applyOccupationSettlements, occupationAnswerPolity, planOccupationSettlements, readOccupationAnswers, readOccupationSettlements } from "../../runtime/occupationSettlements.js";
 import { divideLand, readWarEndings, recordWarEndings, warsAwaitingOutcome } from "../../runtime/warEndings.js";
-import { reshelveJumpAnswer } from "./jumpAnswerShelves.js";
+import { prepareJumpAnswer, jumpAnswerContractFit, timelineTransactionHoldError } from "./jumpAnswerPipeline.js";
+import { buildJumpDescriptionRepair, applyJumpDescriptionRepair, JUMP_DESCRIPTION_REPAIR_TOOL } from "./jumpDescriptionRepair.js";
+import { buildScriptedBindingRepair, applyScriptedBindingRepair, SCRIPTED_BINDING_REPAIR_TOOL, buildMissingScriptedBindingRepair, applyMissingScriptedBindingRepair, MISSING_SCRIPTED_BINDING_REPAIR_TOOL, mayRepairScriptedBindings } from "./scriptedBindingRepair.js";
 import { readPeaceVerdict, readTreatyLines, termsOfLetter } from "../../runtime/peaceTerms.js";
 import { PEACE_ANSWERS_FIELD, buildWarStatsBlock, describePeaceTalk, warsOf } from "./warStatsPrompt.js";
 import { readWarRoomAnswer, warRoomRequest, warRoomStanding, warRoomVariables } from "./warRoomContext.js";
@@ -333,7 +336,7 @@ import { countryClaimWithdrawals } from "./claimsByCountry.js";
 import { describeUndeployedPost, isMilitaryPost, postWantsFormation } from "./militaryPosts.js";
 import { findUnitByRef, newestTwinByRef, readNameRef, stripKindTags } from "./nameRefs.js";
 import { areaRegionsFor, buildAreaIndex, findArea, readAreaName } from "./namedAreas.js";
-import { EVENT_PLACES_RULE, findEventPlace, findEventPlaces, placesAsWritten, readEventPlace } from "./eventPlaces.js";
+import { EVENT_PLACES_RULE, findEventPlace, findEventPlaces, readEventPlace } from "./eventPlaces.js";
 import { normalizeEventPlaces } from "../../runtime/eventPlaces.js";
 import { describeTravelPace, eraOf, kmOnMap, seaShareOf } from "../../runtime/unitMotion.js";
 import { eraSettingOf } from "../../runtime/warSettings.js";
@@ -360,7 +363,7 @@ import {
   unlimitedRequests,
 } from "./requestBudget.js";
 import { describeSchemaRemoval, salvageBySchema } from "./schemaSalvage.js";
-import { salvageTaskAnswer, settleMarkerOps } from "./answerImpactOps.js";
+import { salvageTaskAnswer, settleMarkerOps, protectedJumpSchemaFailure } from "./answerImpactOps.js";
 import {
   TURN_REVIEW_TASK,
   buildTurnReviewPrompt,
@@ -1818,7 +1821,7 @@ const JUMP_LEVERS = [
   "Every change to the map, the units, the structures, a country or its politics rides in an event's impacts object, and no event's text may claim a change its impacts do not make. Wars, relations and agreements use the answer's own lines by event number. Client-state and storyline records belong directly on their causal event (puppetUpdates, storylineUpdates), outside impacts, with the event-number slot empty. Name the affected polities in concerns. Quiet storyline updates may be written at answer level with no event numbers. The output function describes each field; these need a word more, and every one of them is a list in an event's impacts:",
   "• polityChanges: after a rename the country IS the new name everywhere, so address the change to its current name, never the new one; stats carry only the fields that changed, tags the complete new list. A government overthrown across the whole country (a coup, a revolution or a movement that takes power, a new republic or regime proclaimed in its place) leaves the same country under a new regime: rename it to the name the event gives and replace its government, never create a second country beside it that holds no land. A country founded with land gets that land in the same event, as transfer or control entries to it; one that replaces another country outright takes all of it, with dissolve for the old one. A better intelligence service is built over time: open it as a project, never as an instant rating.",
   "• politicalActorOps {\"op\":\"<operation>\",\"polityKey\":\"<current full name; the new one if this event also renames it>\",\"argsJson\":\"<one JSON object, as a string>\"}: set-government, replace-leader, form-coalition / leave-coalition, create / update / set-party-*, create / update / set-power-bloc-*, set-political-system, set-strategy, set-traits, set-perceptions / remove-perception. Never guess the decoded argsJson shape: use the one given for the op below. Every change of government, leader or party carries these ops, or it changes only the story; stats.leader and stats.government never carry it.",
-  "• On an event that COMPLETES a national Political World structural change, write politicalClaims directly on that event: transient validation only, never world state. One line per polity: polity~effectsCSV (no event number). Effects: election (final legislative result; record seats where known), government, coalition, head-of-state, head-of-government, party-leadership, system, parties (founding/split/merger/dissolution/reorganization). For an executive election use the exact office effect, not a legislative election claim. Government formation is separate from results; do not appoint a cabinet merely because votes were counted. Use the same polityKey as that event's politicalActorOps (new key after a same-event rename). No line for campaigns, policy, subnational politics, references or later consequences. Empty string when none. Claims never replace politicalActorOps.",
+  "• On an event completing a national Political World change, write politicalClaims on the event itself: polity~effectsCSV, one line per polity. Use ONLY these effect names, comma-separated: election, election-schedule, party-policy, government, coalition, head-of-state, head-of-government, party-leadership, system, parties. No arguments or descriptions in claims; empty if none. Election means final legislative results; executive results use the office effect. For an announced or changed vote date, use election-schedule and write nextElection/electionResolution only in politicalActorOps. Explicit party/bloc policy changes use party-policy and their own policy patch. Government formation is separate from results; no claim for ordinary campaigning, national policy without party/bloc change, references or later consequences. Use the same polityKey as the causal event's operations. Claims never replace operations.",
   POLITICAL_ACTOR_GENERATED_ARG_GUIDANCE,
   `Political pressure evidence: on a new public event that establishes a material public or political constituency reaction, use impacts.politicalPressureSignals: each line polity~issue~direction~intensity~contentious, one per polity/issue, polity also in concerns. Direction negative/neutral/positive follows these axes: ${eventPressurePrompt()}. Neutral means mixed or unknown direction; intensity minor/moderate/major; contentious true/false, true only for evidenced conflict/strain. Do not duplicate structural economic, security, war or territory pressures, infer reactions from policy alone, or write percentages. Omit when unsupported.`,
   `When an election or a new government is the first settled politics of a young polity, set up its parties, governing force, system, goals and traits in the same event; while results are still being counted, narrate the count, not a result. Traits use only these keys: ${POLITICAL_TRAIT_KEYS.join(", ")}. Never use set-political-pressures or set-behavioral-disposition.`,
@@ -4178,6 +4181,8 @@ const runJsonTask = async (taskKey, {
   userMessage,
   validatePayload,
   reviewValidPayload = null,
+  repairInvalidPayload = null,
+  fixedJumpWindow = null,
   variables,
   // Batch routing (ported from the abdulrahman-2005 fork): sync:false marks a
   // task nobody is waiting on. When the player opted in (Settings → Batch
@@ -4347,6 +4352,7 @@ const runJsonTask = async (taskKey, {
   // actual text that failed to parse. Kept across attempts so whichever one
   // the loop last saw is what the warning below can show.
   let lastRawText = "";
+  let activeAttemptSink = null;
   // Whether ANY attempt got as far as a response body. An empty lastRawText has
   // two very different meanings — the request died in transport (a 404 from a
   // mistyped base URL, a timeout, DNS) so the model never answered, versus the
@@ -4369,6 +4375,7 @@ const runJsonTask = async (taskKey, {
   // carried through the task runner so a valid-but-unreconciled canonical turn
   // can be held by the jump instead of being replaced by deterministic filler.
   let noFallbackError = null;
+  let timelineIntegrityFailure = null;
   // The task ended on a connection that closed while the answer was arriving
   // (providerErrors.js connectionClosedError): the report below says that, not
   // that the request never got an answer.
@@ -4462,7 +4469,7 @@ const runJsonTask = async (taskKey, {
       }
       // Telemetry: the record for THIS attempt comes back through the sink, so
       // the validation outcome below lands on the call that produced it.
-      const attemptSink = {};
+      const attemptSink = activeAttemptSink = {};
       // One reader per attempt: a rejected attempt's events leave the panel when the next starts.
       const streamed = [];
       const eventReader = typeof onPartialEvents === "function"
@@ -4611,9 +4618,9 @@ const runJsonTask = async (taskKey, {
       // check does not insist on, and an answer without it is still complete.
       const WHOLE_ANSWER = contractKeys.length + 1;
       const contractFit = (value) => {
+        if(JUMP_TASK_KEYS.has(taskKey))return jumpAnswerContractFit(value,{taskKey,tool,fixedJumpWindow,customTurnRows,statSheetDefinition:customFullStatSheet?statSheetDefinition:null,validate:checkToolPayload});
         const unwrapped = unwrapMimickedToolCall(value, tool?.name);
-        let shaped = scopedAssessment ? unwrapped : normalizeGameplayPayload(taskKey, unwrapped);
-        if (JUMP_TASK_KEYS.has(taskKey)) shaped = reshelveJumpAnswer(shaped).payload;
+        const shaped = scopedAssessment ? unwrapped : normalizeGameplayPayload(taskKey, unwrapped);
         if (!shaped || typeof shaped !== "object" || Array.isArray(shaped)) return 0;
         const held = contractKeys.filter((key) => shaped[key] !== undefined).length;
         if (!held) return 0;
@@ -4683,7 +4690,13 @@ const runJsonTask = async (taskKey, {
       // envelope, a singular event, synonym keys, doubled impacts wrappers —
       // rewritten to the canonical shape before the schema sees them.
       // It also drops the `interactive event` a time skip no longer proposes.
-      if (!scopedAssessment) parsed = normalizeGameplayPayload(taskKey, parsed);
+      if (JUMP_TASK_KEYS.has(taskKey)) {
+        const prepared=prepareJumpAnswer(taskKey,parsed,{fixedJumpWindow:transportDecodeError?null:fixedJumpWindow,customTurnRows,statSheetDefinition:customFullStatSheet?statSheetDefinition:null});
+        parsed=prepared.payload;
+        if(prepared.completedMetadata)logDebugEvent("ai","Completed missing fixed-skip transport metadata from the requested date and existing event titles.",undefined,{verbose:true});
+        if(prepared.moved.length)logDebugEvent("ai",`Task "${taskKey}": ${prepared.moved.length} part(s) of the answer were put where they belong.`,prepared.moved);
+        if(prepared.rewrittenPlaces)logDebugEvent("ai",`Task "${taskKey}": ${prepared.rewrittenPlaces} place(s) written as objects were read as "kind: name".`);
+      } else if (!scopedAssessment) parsed = normalizeGameplayPayload(taskKey, parsed);
       if (taskKey === "pregameHistory" && outputAttempt > 1 && pregamePreservedTransportSections) {
         parsed = mergePregameHistoryTransportSections(parsed, pregamePreservedTransportSections);
         logDebugEvent("ai", 'Task "pregameHistory" corrective attempt preserved stable Round-Zero sections.', {
@@ -4881,20 +4894,7 @@ const runJsonTask = async (taskKey, {
       }
       // A time skip's answer read for what it means (jumpAnswerShelves.js): a change or a ledger record written
       // on an event, where the answer keeps it elsewhere, is put where it belongs rather than cut out as "not allowed".
-      if (parsed && JUMP_TASK_KEYS.has(taskKey)) {
-        const shelved = reshelveJumpAnswer(parsed);
-        if (shelved.moved.length) {
-          parsed = shelved.payload;
-          logDebugEvent("ai", `Task "${taskKey}": ${shelved.moved.length} part(s) of the answer written on an event were put where they belong.`, shelved.moved);
-        }
-        // Places written as objects of their parts, read as the words they stand for (eventPlaces.js).
-        const placed = placesAsWritten(parsed);
-        if (placed.rewritten) {
-          parsed = placed.payload;
-          logDebugEvent("ai", `Task "${taskKey}": ${placed.rewritten} place(s) written as objects were read as "kind: name".`);
-        }
-      }
-      if(parsed&&customFullStatSheet)decodeTaskFixedCompositions(taskKey,parsed,statContract.statSheetDefinition);
+      if(parsed&&customFullStatSheet&&!JUMP_TASK_KEYS.has(taskKey))decodeTaskFixedCompositions(taskKey,parsed,statContract.statSheetDefinition);
       let validation = parsed
         ? (taskKey === "countryStatSheet" && (customFullStatSheet || scopedStandard)
           ? { valid: true, error: "" }
@@ -4923,6 +4923,13 @@ const runJsonTask = async (taskKey, {
         const contractError = validateStatContract(taskKey, candidate, statContract);
         return contractError ? { valid: false, error: contractError } : verdict;
       };
+      // Missing narrative is repairable without regenerating or deleting its
+      // canonical event. A bounded callback can fill only those fields; the
+      // unchanged task schema and native validators still judge the result.
+      if (!validation.valid && parsed && lastChance && !transportDecodeError && repairInvalidPayload) {
+        const repaired = await repairInvalidPayload(parsed, validation, { signal: controller.signal });
+        if (repaired) { parsed = repaired; validation = checkAnswer(parsed); }
+      }
       // A fault the schema can point at is cut out rather than costing the whole
       // answer (schemaSalvage.js) — but only once nothing better is coming: while
       // a retry remains and requests are not being saved, the model is told and
@@ -4964,6 +4971,9 @@ const runJsonTask = async (taskKey, {
       // does so STRICTLY — for shape-of-story problems it would have salvaged
       // had this been the last word. Worth keeping for exactly that case.
       const schemaValid = validation.valid;
+      if(!schemaValid && parsed && JUMP_TASK_KEYS.has(taskKey) && protectedJumpSchemaFailure(validation.error)) {
+        timelineIntegrityFailure = timelineTransactionHoldError(validation.error);
+      }
       if (validation.valid && validatePayload) {
         // finalAttempt tells the validator this is the last chance: callers use
         // it to switch from strict (return a corrective error for the retry) to
@@ -5116,6 +5126,11 @@ const runJsonTask = async (taskKey, {
     }
   } catch (error) {
     const actualError = controller.signal.aborted ? controller.signal.reason : error;
+    // Exceptions in native validation (notably a canonical hold) skip the
+    // normal rejection branch. Settle the very attempt that produced it.
+    if (activeAttemptSink?.record?.awaitingOutcome) {
+      attachAttemptOutcome(activeAttemptSink.record,{ok:false,validationError:normalizeString(actualError?.message || actualError) || "Validation interrupted."});
+    }
     if (actualError?.providerFailure?.kind === "tooBig") tooBigForEveryModel = actualError;
     if (shouldPreventDeterministicFallback(actualError)) noFallbackError = actualError;
     connectionClosed = actualError?.connectionClosed === true;
@@ -5218,6 +5233,10 @@ const runJsonTask = async (taskKey, {
       // Salvage validation is best-effort; fall through to the fallback below.
     }
   }
+
+  // A protected schema failure may still be corrected by a valid retry or
+  // retained valid candidate above. Only now, before canned history, hold.
+  if (timelineIntegrityFailure) throw timelineIntegrityFailure;
 
   if (typeof fallback !== "function") {
     throw Object.assign(new Error(`AI task "${taskKey}" failed: ${failureReason}`), transportFailure ? { transportFailure: true } : {});
@@ -8078,6 +8097,13 @@ export const validateGeneratedWorldChanges = async (candidate, world, {
       if (completed !== packed) noteReceipt(receipt,"adjusted",`${titleAt(path)}: carried the explicit election resolution reason into its successor schedule.`);
       return completed;
     });
+  }
+  // Complete an unambiguous generated obligation address against the actual
+  // sequential political world, before looking for missing resolutions.
+  for (const {eventIndex,operationIndex,packed} of completeGeneratedElectionAddresses(candidate,politicalWorld)) {
+    const event = candidate.events[eventIndex];
+    event.impacts.politicalActorOps[operationIndex] = packed;
+    noteReceipt(receipt,"adjusted",`${event.title}: completed the election resolution address from the current obligation.`);
   }
   // A missing election resolution is a native operation gap, not a reason to
   // regenerate the entire otherwise usable turn. Ask the same bounded political
@@ -11328,7 +11354,7 @@ const buildWorldInitiativeContextBackground = async (bundle, options = {}, signa
 // local controller: the caller's `signal` stays un-aborted, so its catch sees an
 // ordinary failure, while the player's Cancel still cancels. `onRequest` counts
 // the call in what the skip cost (jumpTaskOptions(requests, "repair")).
-const callRepairAI = async ({ systemPrompt, userMessage, taskKey, tool, signal, reasoningEnabled, hardLimitMs, lookups = null, onRequest = null } = {}) =>
+const callRepairAI = async ({ systemPrompt, userMessage, taskKey, tool, signal, reasoningEnabled, hardLimitMs, lookups = null, onRequest = null, debugSink = null } = {}) =>
   runBoundedRepairCall(
     ({ signal: callSignal, deadline, onActivity }) =>
       callAI(systemPrompt, [
@@ -11341,6 +11367,7 @@ const callRepairAI = async ({ systemPrompt, userMessage, taskKey, tool, signal, 
         taskKey,
         tool,
         lookups,
+        ...(debugSink ? { __debugSink: debugSink } : {}),
         ...(onRequest ? { onRequest } : {}),
       }),
     { taskKey, signal, hardLimitMs },
@@ -11375,11 +11402,13 @@ const repairGeneratedPoliticalClaims = async ({
       })),
     }, { verbose: true });
 
+    const attemptSink = {};
     try {
       const response = await callRepairAI({
         systemPrompt: request.systemPrompt,
         userMessage: request.userMessage,
         taskKey: "politicalClaimRepair",
+        debugSink: attemptSink,
         tool: POLITICAL_CLAIM_REPAIR_TOOL,
         signal,
         onRequest: jumpTaskOptions(requests, "jumpRetry").onRequest,
@@ -11395,13 +11424,14 @@ const repairGeneratedPoliticalClaims = async ({
         payload,
         scriptedNativeOutcomes,
       });
+      attachAttemptOutcome(attemptSink.record,{ok:outcome.applied,validationError:outcome.error});
       if (!outcome.applied) {
         logDebugEvent("ai", `Political World claim repair was refused: ${outcome.error}`, payload, { problem: true });
         return { attempted: true, ...outcome };
       }
 
       for (const projection of outcome.projectedFields || []) {
-        noteReceipt(receipt,"withheld",`Political World repair event ${projection.eventNumber}: unrelated fields for ${projection.polityKey} were withheld (${projection.fields.join(", ")}); only the required linked leadership disposition was applied.`);
+        noteReceipt(receipt,"withheld",`Political World repair event ${projection.eventNumber}: surplus content for ${projection.polityKey} was withheld (${projection.fields.join(", ")}); retained operations passed native validation.`);
       }
       const reconciled = outcome.added + (outcome.correctedElections || 0);
       noteReceipt(
@@ -11414,8 +11444,9 @@ const repairGeneratedPoliticalClaims = async ({
       }, { verbose: true });
       return { attempted: true, ...outcome };
     } catch (error) {
-      if (signal?.aborted || error?.name === "AbortError") throw error;
       const reason = normalizeString(error?.message) || "the repair model returned no usable answer";
+      if (attemptSink.record?.awaitingOutcome) attachAttemptOutcome(attemptSink.record,{ok:false,validationError:reason});
+      if (signal?.aborted || error?.name === "AbortError") throw error;
       logDebugEvent("ai", `Political World claim repair failed: ${reason}`, error instanceof Error ? error : undefined, { problem: true });
       return { attempted: true, applied: false, added: 0, error: reason };
     }
@@ -12162,7 +12193,7 @@ const runWorldBreadthRepair = async ({
     });
 
     const rawText = typeof response === "string" ? response : normalizeString(response?.rawText);
-    const parsed = reshelveJumpAnswer(normalizeGameplayPayload("jumpForward", response?.toolInput ?? extractJsonPayload(rawText))).payload;
+    const parsed = prepareJumpAnswer("jumpForward", response?.toolInput ?? extractJsonPayload(rawText)).payload;
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       throw new Error("breadth repair response did not contain a structured jump payload");
     }
@@ -18521,6 +18552,8 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
       const spend = jumpTaskOptions(state.requests, "jump");
       const statuses = [];
       const politicalCorrection = createPoliticalClaimCorrection();
+      let descriptionRepairAttempted = false;
+      let scriptedBindingRepairAttempted = false;
 
       const askSegment = (folded) => runJsonTask(mode === "auto" ? "autoJumpForward" : "jumpForward", {
         // Function calling, when the player has it on (lookupFunctionsEnabled):
@@ -18534,6 +18567,28 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
         // Keep ordinary salvage behavior. A fully valid answer may receive one
         // optional election-coverage correction from the existing jump budget.
         salvage: true,
+        fixedJumpWindow: mode === "jump" ? {mode,originDate:state.segmentOrigin,targetDate:segmentTarget} : null,
+        repairInvalidPayload: async (candidate, validation, {signal: repairSignal}) => {
+          if (descriptionRepairAttempted) return null;
+          const request = buildJumpDescriptionRepair(candidate, scriptedBeats);
+          if (!request || (state.requests?.budget && !state.requests.budget.take("jumpRetry"))) return null;
+          descriptionRepairAttempted = true;
+          try {
+            const response = await callRepairAI({systemPrompt:request.systemPrompt,userMessage:request.userMessage,
+              taskKey:"jumpDescriptionRepair",tool:JUMP_DESCRIPTION_REPAIR_TOOL,signal:repairSignal,
+              onRequest:jumpTaskOptions(state.requests,"jumpRetry").onRequest});
+            const rawText = typeof response === "string" ? response : normalizeString(response?.rawText);
+            const payload = response?.toolInput ?? unwrapMimickedToolCall(extractJsonPayload(rawText),JUMP_DESCRIPTION_REPAIR_TOOL.name);
+            const repaired = applyJumpDescriptionRepair(candidate,request,payload);
+            if (repaired) logDebugEvent("ai",`Recovered ${request.targets.length} missing event description(s) without changing their canonical impacts.`,undefined,{verbose:true});
+            else logDebugEvent("ai","Missing event description repair returned an incomplete or invalid envelope.",undefined,{problem:true});
+            return repaired;
+          } catch (error) {
+            if (repairSignal?.aborted || error?.name === "AbortError") throw error;
+            logDebugEvent("ai",`Missing event description repair failed: ${normalizeString(error?.message)}`,undefined,{problem:true});
+            return null;
+          }
+        },
         reviewValidPayload: context.amend || !electionAttention.selected.length ? null : candidate => {
           if (politicalCorrection.attempted) return null;
           let review;
@@ -18607,6 +18662,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
           // attempt 1 skips this validator entirely, which used to make attempt 2
           // look "first" and leak strict feedback out as the fallback reason).
           const strict = !finalAttempt;
+          let bindingReconciled = false;
           let boundNativeOutcomes = [];
           let attemptSkippedNativeBeats = preSkippedNativeBeats;
           // A retry's events are new events in a period whose first answer used
@@ -18720,7 +18776,36 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
                 attemptSkippedNativeBeats = [...preSkippedNativeBeats, ...partitioned.skippedBeats];
               } catch (error) { return error.message; }
             }
-            const bindingError = validateScriptedEventBindings(candidate?.events, due);
+            let bindingError = validateScriptedEventBindings(candidate?.events, due);
+            if (bindingError && !scriptedBindingRepairAttempted && mayRepairScriptedBindings({finalAttempt,budget:state.requests?.budget})) {
+              const duplicateRequest=buildScriptedBindingRepair(candidate.events,due);
+              const missingRequest=duplicateRequest?null:buildMissingScriptedBindingRepair(candidate.events,due);
+              const request=duplicateRequest||missingRequest;
+              if (request && (!state.requests?.budget || state.requests.budget.take("jumpRetry"))) {
+                scriptedBindingRepairAttempted=true;
+                const tool=missingRequest?MISSING_SCRIPTED_BINDING_REPAIR_TOOL:SCRIPTED_BINDING_REPAIR_TOOL;
+                const attemptSink={};
+                try {
+                  const response=await callRepairAI({systemPrompt:request.systemPrompt,userMessage:request.userMessage,taskKey:"scriptedBindingRepair",tool,signal,debugSink:attemptSink,onRequest:jumpTaskOptions(state.requests,"jumpRetry").onRequest});
+                  const rawText=typeof response==="string"?response:normalizeString(response?.rawText);
+                  const payload=response?.toolInput??unwrapMimickedToolCall(extractJsonPayload(rawText),tool.name);
+                  const applied=missingRequest?applyMissingScriptedBindingRepair(candidate.events,request,payload):applyScriptedBindingRepair(candidate.events,request,payload);
+                  if (applied) {
+                    bindingError=validateScriptedEventBindings(candidate.events,due);
+                    if (!bindingError) {
+                      bindingReconciled=true;
+                      noteReceipt(draft,"adjusted","Scripted-event bindings were reconciled without changing their events or impacts.");
+                      logDebugEvent("ai",`Scripted binding repair reconciled ${missingRequest?request.missing.length:request.groups.length} ${missingRequest?"missing binding(s)":"duplicate group(s)"}.`,undefined,{verbose:true});
+                    }
+                  }
+                  attachAttemptOutcome(attemptSink.record,{ok:bindingReconciled,validationError:bindingReconciled?"":bindingError});
+                } catch(error) {
+                  if(attemptSink.record?.awaitingOutcome)attachAttemptOutcome(attemptSink.record,{ok:false,validationError:normalizeString(error?.message)});
+                  if(signal?.aborted || error?.name==="AbortError")throw error;
+                  logDebugEvent("ai",`Scripted binding repair failed: ${normalizeString(error?.message)}`,undefined,{problem:true});
+                }
+              }
+            }
             if (bindingError) {
               state.scriptedBindingFailure = bindingError;
               return bindingError;
@@ -18776,7 +18861,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
             politicalWorld: ledgerWorld,
             holdPoliticalFailures: true,
             allowEventPressure: true,
-            politicalClaimRepair: finalAttempt
+            politicalClaimRepair: (finalAttempt || bindingReconciled)
               ? async ({ candidate: repairCandidate, world: repairWorld, claimContext, validationError, validationFailure }) => {
                   const outcome = await repairGeneratedPoliticalClaims({
                     candidate: repairCandidate,
@@ -18961,8 +19046,6 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
         throughDate: scriptedStopDate,
       });
       verifyNativeScriptedCoverage(scriptedCommit.fired, segmentNativeOutcomes);
-      state.scriptedEventState = scriptedCommit.state;
-      state.scriptedEventPending = {};
 
       // runJsonTask's deterministic fallback bypasses the candidate validator.
       // Preserve the existing scripted-event guarantee there too: an eligible
@@ -18987,12 +19070,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
           actions: playerActionsFor(bundle.actions,bundle.game,bundle.world),
           playerCountry: bundle.game.country,
         });
-        if (authored.error) {
-          console.warn(`[ai] the fallback's scripted events kept their story without their authored impacts: ${authored.error}`);
-          for (const event of authored.events) {
-            noteReceipt(state.receipt, "dropped", `Event "${normalizeString(event?.title)}": the impacts its author attached could not be applied — ${firstComplaintLine(authored.error)}`);
-          }
-        }
+        if (authored.error) throw timelineTransactionHoldError("Fallback authored impacts could not be applied: "+authored.error);
       }
 
       // Only now is the answer taken, so only now does its draft count.
@@ -19046,6 +19124,8 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
         round: (bundle.game.round || 1) + 1,
       });
       state.segmentPayloads.push(payload);
+      state.scriptedEventState = scriptedCommit.state;
+      state.scriptedEventPending={};
       // What this segment asked the model to move, for the skip's one motion
       // repair pass. Recorded only with the committed segment, so a failed
       // attempt's selection never lingers into its retry.
@@ -19089,7 +19169,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
     // can ask the AI again while the campaign date/state remain untouched.
     if (shouldPreventDeterministicFallback(error) || state.scriptedBindingFailure) {
       holdTurn(HELD_TURN.segment, { context, state });
-      const failureDomain = state.scriptedBindingFailure ? "Scripted event binding" : "Political World repair";
+      const failureDomain = state.scriptedBindingFailure ? "Scripted event binding" : error?.canonicalIntegrity === "timeline-transaction" ? "Timeline transaction" : "Political World repair";
       console.warn(`[ai] ${failureDomain} failed (${reason}) — the turn is held, not canned.`);
       logDebugEvent("warn", `[turn] ${failureDomain} failed; the turn is HELD and nothing was written.`, {
         completedSegments: state.segmentPayloads.length,

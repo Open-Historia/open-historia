@@ -117,6 +117,7 @@ export const salvageBySchema = (value, validate, {
     describe = null,
     protectedPathPrefixes = [],
     confineTo = null,
+    allowRemoval = null,
 } = {}) => {
     const removed = [];
     let verdict = validate(value);
@@ -144,7 +145,7 @@ export const salvageBySchema = (value, validate, {
                 || removalPath.startsWith(`${normalized}[`)
                 || removalPath.startsWith(`${normalized}.`);
         });
-        if (protectedRemoval) break;
+        if (protectedRemoval || (typeof allowRemoval === "function" && !allowRemoval(removal, parsed, value))) break;
         let label = "";
         try {
             label = describe ? String(describe(value, removal.path) ?? "") : "";

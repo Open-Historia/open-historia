@@ -5,6 +5,7 @@ import { previewPoliticalRenames } from "../../runtime/politicalEventPreview.js"
 import { isUnknownPolity } from "../../runtime/polityFounding.js";
 import { basisMovesTheMap, normalizeTerritoryBasis } from "../../runtime/territoryBasis.js";
 import { scriptedImpactsOf } from "./scriptedEventImpacts.js";
+import { normalizeElectionSchedule } from "../../runtime/electionSchedule.js";
 
 // Whether a timeline event that changes a polity's government, leader, parties,
 // coalition or system carries the Political World ops that make the change.
@@ -125,17 +126,8 @@ const politicalActorMaturityGaps = (actor) => {
 
 export const isSparsePoliticalActor = (actor) => politicalActorMaturityGaps(actor).length >= 3;
 
-export const POLITICAL_CLAIM_EFFECTS = Object.freeze([
-  "election",
-  "government",
-  "coalition",
-  "leadership",
-  "head-of-state",
-  "head-of-government",
-  "party-leadership",
-  "system",
-  "parties",
-]);
+import { POLITICAL_CLAIM_EFFECTS } from "./politicalClaimWire.js";
+export { POLITICAL_CLAIM_EFFECTS } from "./politicalClaimWire.js";
 
 const POLITICAL_CLAIM_EFFECT_SET = new Set(POLITICAL_CLAIM_EFFECTS);
 const POLITICAL_CLAIM_ROWS = Symbol("openhistoria.politicalClaimRows");
@@ -550,6 +542,24 @@ const structuredPoliticalImpactCompletenessIssue = (event, { world = null, claim
         return {kind:"leadership-result", expected:[office], message:`Held election for ${polityKey} requires a named ${office} result, not a vacancy.`};
       }
     }
+
+    // A scheduled vote is not a held vote. It has its own claim and
+    // must write the typed schedule without manufacturing seats or winners.
+    if (effects.has("election-schedule") && !polityEntries.some(entry => {
+      const args = parsedArgs(entry);
+      const schedule = normalizeElectionSchedule(args.patch?.nextElection);
+      return entry.op === "set-government" && schedule && typeof schedule === "object" && args.electionResolution?.outcome !== "held";
+    })) return {
+      kind:"election-schedule", expected:["typed nextElection"],
+      message: "Political claim for event " + JSON.stringify(clean(event.title) || "untitled") + " says " + polityKey + " changes its election schedule but has no matching typed nextElection write.",
+    };
+    if (effects.has("party-policy") && !polityEntries.some(entry =>
+      ["update-party","update-power-bloc"].includes(entry.op) &&
+      ["goals","publicPriorities","publicForeignPolicy"].some(field => Array.isArray(parsedArgs(entry).patch?.[field]))
+    )) return {
+      kind:"party-policy", expected:["party or bloc policy update"],
+      message: "Political claim for event " + JSON.stringify(clean(event.title) || "untitled") + " says " + polityKey + " changes a party or power bloc policy but has no matching structured policy write.",
+    };
 
     if (effects.has("election")) {
       const actor = world ? getPoliticalProfile(world, polityKey) : null;

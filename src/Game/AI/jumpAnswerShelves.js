@@ -31,6 +31,7 @@
 // Pure, and loads in plain Node.
 
 import { gameDateDayNumber } from "../../runtime/gameDates.js";
+import { localPoliticalClaimRows, resolveAnnotatedScheduleClaim } from "./politicalClaimWire.js";
 
 // An event's impacts (gameplaySchemas.js impactsSchema and the folded skip's projectOps).
 export const EVENT_IMPACT_KEYS = Object.freeze([
@@ -204,22 +205,32 @@ export const reshelveJumpAnswer = (payload) => {
     if (!isRecord(event)) return event;
     const misplaced = [...EVENT_IMPACT_KEYS, ...LEDGER_NAMES].filter((key) => event[key] !== undefined);
     const inImpacts = isRecord(event.impacts) ? LEDGER_NAMES.filter((key) => event.impacts[key] !== undefined) : [];
-    const hasLocalClaims = Object.hasOwn(event, "politicalClaims");
-    if (misplaced.length === 0 && inImpacts.length === 0 && !hasLocalClaims) return event;
+    const hasLocalClaims = Object.hasOwn(event, "politicalClaims") || (isRecord(event.impacts) && Object.hasOwn(event.impacts, "politicalClaims"));
+    const hasNestedBeat = isRecord(event.impacts) && Object.hasOwn(event.impacts,"scriptedBeat");
+    if (misplaced.length === 0 && inImpacts.length === 0 && !hasLocalClaims && !hasNestedBeat) return event;
     const next = { ...event };
     const impacts = isRecord(event.impacts) ? { ...event.impacts } : {};
-    if (hasLocalClaims) {
-      // Native numbering is assigned while the answer is still in write order.
-      // The same existing claim reader/limits validate the lifted rows.
-      const raw = next.politicalClaims;
-      delete next.politicalClaims;
+    if(hasNestedBeat && typeof impacts.scriptedBeat==="string" && impacts.scriptedBeat.trim() &&
+       (!Object.hasOwn(next,"scriptedBeat") || next.scriptedBeat===impacts.scriptedBeat)){
+      next.scriptedBeat=impacts.scriptedBeat;
+      delete impacts.scriptedBeat;
+      moved.push({event:index,field:"impacts.scriptedBeat",to:"scriptedBeat"});
+    }
+    for (const [source, field] of [[next, "politicalClaims"], [impacts, "impacts.politicalClaims"]]) {
+      if (!Object.hasOwn(source, "politicalClaims")) continue;
+      // Preserve every supplied claim, including malformed metadata, before
+      // generic schema salvage can discard an incorrectly nested ledger.
+      const raw = source.politicalClaims;
+      delete source.politicalClaims;
       if (typeof raw === "string") {
-        for (const line of linesOf(raw)) localClaims.push(String(index + 1) + "~" + line);
+        for (const line of linesOf(raw)) {
+          for (const row of localPoliticalClaimRows(line,event)) localClaims.push(String(index + 1) + "~" + row);
+        }
       } else {
         // Preserve the existing malformed-metadata diagnostic, not fake claims.
         localClaims.push("malformed local claim");
       }
-      moved.push({ event: index, field: "politicalClaims", to: "politicalClaims" });
+      moved.push({ event: index, field, to: "politicalClaims" });
     }
     for (const key of inImpacts) {
       const value = impacts[key];
@@ -243,8 +254,20 @@ export const reshelveJumpAnswer = (payload) => {
   });
   const next = { ...payload, events };
   let changed = moved.length > 0;
+  // An empty misplaced binding carries no event identity or canonical write.
+  if(next.scriptedBeat===""){delete next.scriptedBeat;changed=true;}
   if (localClaims.length && (payload.politicalClaims === undefined || typeof payload.politicalClaims === "string")) {
     next.politicalClaims = [text(payload.politicalClaims), ...localClaims].filter(Boolean).join("\n");
+  }
+  if(typeof next.politicalClaims==="string" && next.politicalClaims.trim()){
+    const claims=next.politicalClaims.split(/\r?\n/).map(line=>{
+      const recovered=resolveAnnotatedScheduleClaim(line.trim(),events);
+      if(!recovered)return line;
+      changed=true;
+      moved.push({event:recovered.event,field:"politicalClaims",to:"numbered political claim"});
+      return recovered.row;
+    });
+    next.politicalClaims=claims.join("\n");
   }
   // A made-up ledger name at the answer's top level is its ledger too.
   const aliased = {};
