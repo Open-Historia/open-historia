@@ -74,7 +74,7 @@ import { ArmyPlate, CallUpPlate, StandDownPlate } from "./forcesPlates.jsx";
 import { FormationPlate } from "./forcesFormation.jsx";
 import { ForcesGeneralPanel } from "./forcesGeneral.jsx";
 import { ForcesRail } from "./forcesRail.jsx";
-import { armiesOf, boundsOf, callUpTownNear, goingHome, homewardOrder, kindCounts, modeCounts, ordersOf, ownFormations, placeNamer, sendBackOrder, unlaidCount, warPlaces, wayFromBody } from "./forcesRoomData.js";
+import { armiesOf, basesOf, boundsOf, callUpTownNear, goingHome, homewardOrder, kindCounts, modeCounts, ordersOf, ownFormations, placeNamer, sendBackOrder, unlaidCount, warPlaces, wayFromBody } from "./forcesRoomData.js";
 import { AircraftList, AircraftPlate } from "./warRoomAircraft.jsx";
 import { FleetsList, FleetsPlate } from "./warRoomFleets.jsx";
 import { FortifyPlate, LinesList } from "./warRoomFortify.jsx";
@@ -820,6 +820,14 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
     const orders = drawnFormations.map((entry, at) => formationOrder(entry.shape, formationPlans?.plans[at])).filter(Boolean);
     if (orders.length > 0) await giveOrders(orders);
   };
+  // The name of the one formation picked out, as it is being written; another picked out begins with its own.
+  const [nameDraft, setNameDraft] = useState("");
+  const pickedOne = pickedBody.length === 1 ? pickedBody[0] : null;
+  useEffect(() => {
+    setNameDraft(pickedOne?.name ?? "");
+  }, [pickedOne?.id, pickedOne?.name]);
+  // The player's bases (its stationed formations, as the map marks them).
+  const bases = useMemo(() => basesOf(mine), [mine]);
   // The army the formations picked out are all of, where they are of one.
   const pickedArmy = useMemo(() => {
     if (pickedBody.length === 0) return null;
@@ -1287,6 +1295,20 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
                       <div style={softText}>
                         {modeCounts(pickedBody).map((entry, at) => <span key={entry.mode}>{at > 0 && ", "}{entry.count} <ModeWord mode={entry.mode} /></span>)}.
                       </div>
+                      {/* One picked out: its own name, given or changed (runtime/forces/ops.js name). */}
+                      {pickedBody.length === 1 && (
+                        <form
+                          data-oh-war-room-name=""
+                          onSubmit={(event) => {
+                            event.preventDefault();
+                            act({ op: "name", unit: pickedBody[0].id, name: nameDraft });
+                          }}
+                          style={{ display: "flex", gap: "0.3rem", margin: "0.3rem 0" }}
+                        >
+                          <input type="text" aria-label="The formation's name" placeholder="Name" maxLength={80} value={nameDraft} disabled={locked} onChange={(event) => setNameDraft(event.target.value)} style={{ background: "rgba(0,0,0,0.3)", border: "1px solid var(--oh-grey-border)", borderRadius: "8px", boxSizing: "border-box", color: BONE, flex: 1, fontFamily: "inherit", fontSize: "0.78rem", minWidth: 0, outline: "none", padding: "0.3rem 0.45rem" }} />
+                          <button type="submit" className="oh-tap" disabled={locked || clean(nameDraft) === clean(pickedBody[0].name)} style={smallKey(false, locked || clean(nameDraft) === clean(pickedBody[0].name))}>{pickedBody[0].name ? <>Rename</> : <>Name it</>}</button>
+                        </form>
+                      )}
                       <div style={softText}>At {report.strength}% strength, with {report.stock} of {report.stockDays} days of supply.</div>
                       {report.regions.map((entry) => (
                         <div key={`${entry.name}|${entry.heldBy}`} style={softText}>
@@ -1348,6 +1370,33 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
                     </div>
                   )}
                 </div>
+
+                {/* The player's bases: its formations stationed, at home or on a host's ground. */}
+                {bases.length > 0 && (
+                  <>
+                    <Heading>Bases</Heading>
+                    {bases.map((base) => {
+                      const where = names.at(base.at[0], base.at[1]);
+                      const region = ground ? ground.atlas.regionAt(base.at[0], base.at[1]) : -1;
+                      const holder = region >= 0 ? ground.ground.holderAt(base.at[0], base.at[1], region) : "";
+                      return (
+                        <div key={base.ids[0]} data-oh-war-room-base="" style={row}>
+                          <div style={{ alignItems: "baseline", display: "flex", gap: "0.45rem" }}>
+                            <span style={{ flex: 1, fontSize: "0.8rem", fontWeight: 700, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                              {where.town || where.region ? <Name>{where.town || where.region}</Name> : <>A base</>}
+                            </span>
+                            <button type="button" className="oh-tap" onClick={() => goToPlaces(placesOf(base.ids))} style={{ ...linkStyle, flex: "0 0 auto" }}>Go to</button>
+                            <button type="button" className="oh-tap" onClick={() => pickArmy(base.ids)} style={{ ...linkStyle, flex: "0 0 auto" }}>Pick</button>
+                          </div>
+                          <div style={softText}>
+                            {base.count} formations stationed
+                            {holder && nameKey(holder) !== nameKey(player) && <>, on ground held by <Name>{holder}</Name></>}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </>
+                )}
 
                 {/* What has been ordered, and how it goes. */}
                 <Heading>Orders</Heading>

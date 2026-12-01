@@ -11,7 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { boundsOf, goingHome, homewardOrder, sendBackOrder, warPlaces, wayFromBody } from "./forcesRoomData.js";
+import { basesOf, boundsOf, goingHome, homewardOrder, sendBackOrder, warPlaces, wayFromBody } from "./forcesRoomData.js";
 import { applyForcesOp } from "../../runtime/forces/ops.js";
 import { emptyForces, withFormations } from "../../runtime/forces/state.js";
 
@@ -95,6 +95,22 @@ test("the camera goes to an army, an order or the whole war: the box round their
   assert.match(panel, /onClick=\{\(\) => goToPlaces\(placesOf\(army\.ids\)\)\}/);
   assert.match(panel, /onClick=\{\(\) => goToPlaces\(orderPlaces\(order\)\)\}/);
   assert.match(read("../Map/ForcesTools.jsx"), /duration: motionReduced\("camera"\) \? 0 : 900,/, "the camera's motion setting is respected");
+});
+
+test("a formation is named in the room, and the player's bases are listed as the map marks them", () => {
+  const formations = [
+    { id: "a", lng: 20, lat: 50, mode: "station" },
+    { id: "b", lng: 20.2, lat: 50, mode: "station" },
+    { id: "c", lng: 30, lat: 50, mode: "station" },
+    { id: "d", lng: 30.1, lat: 50, mode: "conquer" },
+  ];
+  assert.deepEqual(basesOf(formations), [{ ids: ["a", "b"], count: 2, at: [20.1, 50] }, { ids: ["c"], count: 1, at: [30, 50] }]);
+  assert.deepEqual(basesOf([]), []);
+  const panel = read("forcesRoom.jsx");
+  assert.match(panel, /act\(\{ op: "name", unit: pickedBody\[0\]\.id, name: nameDraft \}\);/, "the existing op");
+  assert.match(panel, /\{pickedBody\.length === 1 && \(/, "for the one picked out");
+  assert.match(panel, /<Heading>Bases<\/Heading>/);
+  assert.match(panel, /\{where\.town \|\| where\.region \? <Name>\{where\.town \|\| where\.region\}<\/Name> : <>A base<\/>\}/, "named by the place, never an id");
 });
 
 test("Stand down: a key on the rail, a plate that withdraws home or disbands (asked twice), and all of them with none picked out", () => {

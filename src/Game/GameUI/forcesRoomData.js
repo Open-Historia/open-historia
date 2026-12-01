@@ -10,6 +10,7 @@ import { kmBetween } from "../../runtime/forces/globe.js";
 import { nameKey } from "../../runtime/forces/parties.js";
 import { modeOf } from "../../runtime/forces/state.js";
 import { troopTypeName } from "../../runtime/forces/troopTypes.js";
+import { BASE_NEAR_KM } from "../Map/forcesFeatures.js";
 
 const list = (value) => (Array.isArray(value) ? value : []);
 // A town names a place this near it.
@@ -280,6 +281,29 @@ export const boundsOf = (places, padKm = 60) => {
 export const warPlaces = (forces, player, sides = []) => {
   const wanted = new Set([nameKey(player), ...list(sides).map((name) => nameKey(name))]);
   return list(forces?.formations).filter((formation) => wanted.has(nameKey(formation.owner))).map((formation) => [formation.lng, formation.lat]);
+};
+
+// The player's bases: its stationed formations, those within BASE_NEAR_KM of the first of a base one base (as the map
+// marks them: Map/forcesFeatures.js baseFeatures). [{ ids, count, at: [lng, lat] }], the largest first.
+export const basesOf = (formations) => {
+  const bases = [];
+  for (const formation of list(formations)) {
+    if (modeOf(formation) !== "station" || !Number.isFinite(formation?.lng) || !Number.isFinite(formation?.lat)) continue;
+    let base = bases.find((entry) => kmBetween(entry.first[0], entry.first[1], formation.lng, formation.lat) <= BASE_NEAR_KM);
+    if (!base) {
+      base = { first: [formation.lng, formation.lat], ids: [], lng: 0, lat: 0 };
+      bases.push(base);
+    }
+    let lng = formation.lng;
+    while (lng - base.first[0] > 180) lng -= 360;
+    while (lng - base.first[0] < -180) lng += 360;
+    base.lng += lng;
+    base.lat += formation.lat;
+    base.ids.push(formation.id);
+  }
+  return bases
+    .map((base) => ({ ids: base.ids, count: base.ids.length, at: [base.lng / base.ids.length, base.lat / base.ids.length] }))
+    .sort((one, other) => other.count - one.count);
 };
 
 // How many of a country's regions have no supply line laid in full.
