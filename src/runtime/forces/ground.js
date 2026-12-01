@@ -106,7 +106,7 @@
 // Pure, the same on every machine, and runs in bare node.
 
 import { inRegion, samplesOf } from "./atlas.js";
-import { CLAIMS_PER_REGION_MOST } from "./constants.js";
+import { CLAIMS_PER_REGION_MOST, GONE_ROOM_SHARE, GROUND_ROOM_LEAST, GROUND_ROOM_MOST, GROUND_ROOM_PER_DAY } from "./constants.js";
 import { unwrapLng } from "./globe.js";
 import { insideOutline, packOutline, simplifyOutline, traceOutline, unpackOutline } from "./outline.js";
 import { nameKey } from "./parties.js";
@@ -961,6 +961,30 @@ export const createGround = (atlas, holders, stored = {}) => {
     if ((lists.get(region)?.length ?? 0) > CLAIMS_PER_REGION_MOST) thin(region, CLAIMS_PER_REGION_MOST / 2);
   };
 
+  // How many numbers a world writes of a record (a day's taking's outline, odd places and ways; a part's corners; a
+  // fill's places, names and outline; a band's ends and corners): what it costs to keep (keepWithin). Kept with it.
+  const pointsOf = (shape) => {
+    let count = 0;
+    for (const polygon of Array.isArray(shape) ? shape : []) for (const ring of Array.isArray(polygon) ? polygon : []) count += Array.isArray(ring) ? ring.length : 0;
+    return count;
+  };
+  const costOf = (made) => {
+    if (made.cost === undefined) {
+      if (made.day) {
+        let numbers = 0;
+        for (const polygon of made.packed ?? []) for (const ring of polygon) numbers += ring.length;
+        made.cost = numbers + made.odd.length + made.ways.length;
+      } else if (made.part) made.cost = 2 * pointsOf(made.shape);
+      else if (made.fill) made.cost = made.at.length + made.fromNames.length + 2 * pointsOf(made.shape);
+      else made.cost = 7 + (made.more?.length ?? 0);
+    }
+    return made.cost;
+  };
+  const costOfList = (records) => {
+    let total = 0;
+    for (const made of records ?? []) total += costOf(made);
+    return total;
+  };
   // Of a region's records (filed: `filed.records`), those from `from` up to `to` laid down together as what they came
   // to: for each of their owners, a day's taking of its ground within the box its records there lie in (dayTakingOf,
   // as a day's strokes are laid down), dated as the newest of them, over the records under them; of the records from
@@ -1012,6 +1036,44 @@ export const createGround = (atlas, holders, stored = {}) => {
     lists.set(region, thinner);
     marked.delete(region);
     return true;
+  };
+  // What a war's run keeps of the ground within its room (constants.js GROUND_ROOM_*: so much to begin with, so much
+  // more each day it has run, and never more than the most), each evening once its strokes are laid down: past it, the
+  // regions that keep the most lay their oldest days of the run down together (thin), half of them at a time, the
+  // costliest region first, until it is within its room or no region has two days of the run left to lay together.
+  // (And what each was handed, past a row a holder, where that is still not enough.) Nothing taken is forgotten; the
+  // map plays the days laid together as one.
+  const roomOf = (share = 1) => {
+    const own = stored?.room;
+    const least = Number(own?.least ?? GROUND_ROOM_LEAST);
+    const perDay = Number(own?.perDay ?? GROUND_ROOM_PER_DAY);
+    const most = Number(own?.most ?? GROUND_ROOM_MOST);
+    return share * Math.min(most, least + perDay * Math.max(0, clock - begun + 1));
+  };
+  const keepWithin = () => {
+    const room = roomOf();
+    const costs = new Map();
+    let total = 0;
+    for (const [region, records] of lists) {
+      const cost = costOfList(records);
+      costs.set(region, cost);
+      total += cost;
+    }
+    if (total <= room) return;
+    const done = new Set();
+    while (total > room && done.size < costs.size) {
+      let costliest = -1;
+      for (const [region, cost] of costs) if (!done.has(region) && (costliest < 0 || cost > costs.get(costliest) || (cost === costs.get(costliest) && region < costliest))) costliest = region;
+      const region = costliest;
+      const records = lists.get(region);
+      if (!records || !(thin(region, Infinity) || foldHanded(region, new Set(records.slice(0, runRowsOf(records).handed).map((made) => made.key)).size))) {
+        done.add(region);
+        continue;
+      }
+      const cost = costOfList(lists.get(region));
+      total += cost - costs.get(region);
+      costs.set(region, cost);
+    }
   };
 
   // Of each region, everyone a record laid on it is (a band, fill, part or day's taking): Map of a name as it is
@@ -1373,8 +1435,8 @@ export const createGround = (atlas, holders, stored = {}) => {
   // the run first lays the region down (or it is past the most kept: `crowded`): laid down too, as what they came to,
   // a day's taking a holder other than its holder in the records (dayTakingOf), dated as the newest of them, under the
   // run's own rows. Its places are held as they were, its borders to within metres; and a region not yet settled is
-  // not made so (all parts). So what a region keeps does not grow from run to run. Once a run. Whether it laid
-  // anything down.
+  // not made so (all parts). So what a region keeps does not grow from run to run. Once a run (and again past the
+  // room a run keeps: keepWithin). Whether it laid anything down.
   const foldedHanded = new Set();
   const foldHanded = (region, most = HANDED_ROWS_MOST) => {
     if (!daily || (foldedHanded.has(region) && most === HANDED_ROWS_MOST)) return false;
@@ -1406,23 +1468,39 @@ export const createGround = (atlas, holders, stored = {}) => {
     lists.set(region, [...laid, ...records.slice(handed)]);
     return true;
   };
-  // Every region's strokes laid since it was last laid down, laid down (layDownRegion): each evening of a war's run.
+  // Every region's strokes laid since it was last laid down, laid down (layDownRegion): each evening of a war's run;
+  // and what the run keeps kept within its room (keepWithin).
   const layDown = () => {
     for (const region of [...freshIn].sort((one, other) => one - other)) layDownRegion(region);
+    if (daily) keepWithin();
   };
   // What a war's run lets go of a region's ground (handed over whole, settled, handed from one holder to another): its
   // strokes of the day laid down first, so that the day is kept too, and its rows as they then stood kept (`gone`)
   // with the day they went, the holder in the records they were laid over (the one its places were last measured
   // over: a region handed over whole is let go once the records name its new holder), and the day each had stood as
-  // it was since.
+  // it was since. Past the room what a run lets go of is kept within (GONE_ROOM_SHARE of what it keeps: roomOf), its
+  // days of the run are kept laid down together as what they came to (foldRange, over the holder they were laid over),
+  // what it was handed as it was: the map plays them as one.
+  let goneCost = 0;
   const keepGone = (region) => {
     if (!daily) return;
     const base = markedBase.has(region) ? markedBase.get(region) : holders.holder(region);
     layDownRegion(region, base, false);
     const records = lists.get(region);
     if (!records || records.length === 0) return;
+    let rows = records;
+    if (goneCost + costOfList(records) > roomOf(GONE_ROOM_SHARE)) {
+      const { handed, first } = runRowsOf(records);
+      if (first - handed >= 2) {
+        const filed = fileRecords(records, region);
+        filed.base = base;
+        const folded = foldRange(region, filed, handed, first, base);
+        if (folded.length < records.length) rows = folded;
+      }
+    }
+    goneCost += costOfList(rows);
     const kept = gone.get(region) ?? gone.set(region, []).get(region);
-    kept.push({ to: clock, base, rows: records.map((made) => [made.since ?? made.t, rowOf(made)]) });
+    kept.push({ to: clock, base, rows: rows.map((made) => [made.since ?? made.t, rowOf(made)]) });
   };
   // How far each of a region's places (samplesOf) lies from the region's own edge, in kilometres: measured once a
   // map is played, and kept with the region as its places are.

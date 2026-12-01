@@ -133,6 +133,17 @@ export const SAMPLES_MOST = 300;
 // was handed (ground.js crowded); a copy of the war trying a plan folds its region into a part a holder (ground.js
 // fold).
 export const CLAIMS_PER_REGION_MOST = 3000;
+// What a war's run keeps of the ground, in the numbers a world writes of it (a day's taking's outline, odd places and
+// ways, a part's corners, a fill's places, a band's ends: ground.js costOf): so many to begin with and so many more for
+// each day it has run, and never more than the most. Past that, the oldest days of the run in the regions that keep
+// the most are laid down together as what they came to, a row a holder (ground.js keepWithin): the map plays those
+// days as one, and nothing taken is forgotten. A month of the owner's war in Mexico keeps some 110,000; a world war
+// fought over hundreds of regions for ninety days kept a hundred times that and more. What the run lets go of (gone)
+// is kept within GONE_ROOM_SHARE of it again.
+export const GROUND_ROOM_LEAST = 200000;
+export const GROUND_ROOM_PER_DAY = 20000;
+export const GROUND_ROOM_MOST = 2000000;
+export const GONE_ROOM_SHARE = 0.5;
 
 // ---- supply ----------------------------------------------------------------------------
 // The days of supply a formation carries, what a day costs it, and how fast it

@@ -207,6 +207,44 @@ test("a region past the most kept with rows of the run lays its oldest days down
   assert.equal(ground.holderAt(lng + 0.25, lat + 0.2, region), "Aland");
 });
 
+// What a war's run keeps of the ground is kept within a room that grows with its days (constants.js GROUND_ROOM_*):
+// past it, the oldest days of the run in the regions that keep the most are laid down together as what they came to.
+// Nothing taken is forgotten, and nothing written is cut short: a world's limits (state.js) let go the newest of a
+// long war's ground and whole regions after it.
+test("past the room a run keeps, its oldest days are laid down together: the ground is kept, and what is kept stays small", () => {
+  const kit = front();
+  const LONG = 16;
+  const numbers = (claims) => JSON.stringify(Object.values(claims)).match(/-?\d+(\.\d+)?/g)?.length ?? 0;
+  const roomy = kit.run(LONG);
+  const room = { least: 150, perDay: 10, most: 300 };
+  const run = kit.begin({ room });
+  // Each evening the ground is just as it was before it was laid down and kept within its room.
+  const layDown = run.ground.layDown;
+  let evenings = 0;
+  run.ground.layDown = () => {
+    const before = readingOf(kit, run.ground);
+    layDown();
+    const after = readingOf(kit, run.ground);
+    assert.deepEqual(after.places, before.places, `evening ${evenings}: every region's places held as they were`);
+    assert.ok(share(after.net, before.net) <= 0.004, `evening ${evenings}: ${(share(after.net, before.net) * 100).toFixed(3)}% of the net otherwise`);
+    evenings += 1;
+  };
+  for (let day = 0; day < LONG; day += 1) run.step();
+  const kept = run.result().forces;
+  assert.ok(numbers(roomy.forces.claims) > 2 * room.most, `a run with all the room it wants keeps ${numbers(roomy.forces.claims)} numbers`);
+  assert.ok(numbers(kept.claims) <= 1.25 * room.most, `this one ${numbers(kept.claims)}`);
+  // What it let go of the regions taken whole, kept as their days laid together.
+  assert.ok(numbers(kept.gone) < numbers(roomy.forces.gone) / 2, `let go: ${numbers(kept.gone)} against ${numbers(roomy.forces.gone)}`);
+  assert.deepEqual(normalizeForces(JSON.parse(JSON.stringify(kept))).gone, kept.gone);
+  // Its last days are there as they were laid, the oldest laid together.
+  const days = new Set(Object.values(kept.claims).flat().filter((row) => row[1] === "day").map((row) => row[2]));
+  assert.ok(days.has(kept.clock - 1), `the last day kept: ${[...days].join(", ")}`);
+  // Read back as a world keeps it, the same ground at every place measured.
+  const again = readAgain(kit, run);
+  assert.deepEqual(namesAll(kit, again), namesAll(kit, run.ground));
+  assert.deepEqual(normalizeForces(JSON.parse(JSON.stringify(kept))).claims, kept.claims);
+});
+
 test("what a region keeps does not grow from run to run: the rows it was handed are laid down as the next run lays it down", () => {
   // (Squares a degree across, fought over for longer.)
   const kit = front(1);

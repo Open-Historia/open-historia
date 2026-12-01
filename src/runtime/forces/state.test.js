@@ -125,6 +125,18 @@ test("written down, each formation is a row, and a world read back has every for
   assert.equal(normalizeForces(written), normalizeForces(written));
 });
 
+// A world's ground is read whole: cut at a count of rows, the newest rows of a long war's ground were let go, and
+// every region after them. (A run keeps within a room of its own: ground.js keepWithin.)
+test("a world's ground is read whole, its newest rows and later regions with it", () => {
+  const claims = {};
+  for (let region = 0; region < 50; region += 1) {
+    claims[`R${region}`] = Array.from({ length: 2700 }, (_, at) => ["Aland", 20 + at * 1e-4, 50, 20.001 + at * 1e-4, 50, 1, at]);
+  }
+  const read = normalizeForces({ claims, bases: Object.fromEntries(Object.keys(claims).map((id) => [id, "Borduria"])) });
+  assert.equal(Object.keys(read.claims).length, 50);
+  assert.ok(Object.values(read.claims).every((rows) => rows.length === 2700 && rows.at(-1)[6] === 2699), "the newest row of every region kept");
+});
+
 // A country dissolved with no heir in a region: its ground there is the region's holder's. A row lies over the older
 // rows of its region, so it is kept as the holder's, not let go: let go, ground it had taken from a third country would
 // show through it as that country's again.

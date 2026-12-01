@@ -117,7 +117,7 @@
 //
 // Pure, and runs in bare node.
 
-import { ARMIES_MOST, BASE_WORKS_MOST, FORMATIONS_MOST, FORMATIONS_PER_OWNER_MOST, FULL_STRENGTH, LAND_KINDS, ORDERS_MOST } from "./constants.js";
+import { ARMIES_MOST, BASE_WORKS_MOST, FORMATIONS_MOST, FORMATIONS_PER_OWNER_MOST, FULL_STRENGTH, GONE_ROOM_SHARE, GROUND_ROOM_MOST, LAND_KINDS, ORDERS_MOST } from "./constants.js";
 import { formationKindOf } from "./formationNames.js";
 import { FORMATIONS_PER_POINT, FORMATIONS_PER_POINT_FIRST } from "./muster.js";
 import { emptyTracks, tracksOf } from "./tracks.js";
@@ -421,8 +421,12 @@ const linesOf = (value) => {
   return out;
 };
 
-// The bands of ground taken, a region's oldest first (ground.js reads them): what cannot be one is dropped.
-const CLAIMS_MOST = 120000;
+// The bands of ground taken, a region's oldest first (ground.js reads them): what cannot be one is dropped. A war's
+// run keeps what it writes of the ground within a room (constants.js GROUND_ROOM_*, ground.js keepWithin), laying its
+// oldest days down together past it: what a world keeps is read whole. Past this many numbers in all (four times the
+// most a run keeps: a world no run wrote), a region is left out whole, never cut inside: cut at a count of rows, a long
+// war's newest ground was let go, and every region after it.
+const CLAIMS_NUMBERS_MOST = 4 * GROUND_ROOM_MOST;
 // How many corners a band may have beyond its first two.
 const CLAIM_CORNERS_MORE = 30;
 // A fill: how many of a region's places it may have taken (a region is measured at 300 at most), and the names it
@@ -517,8 +521,17 @@ const dayRowOf = (owner, row) => {
   return [owner, "day", Math.max(0, Math.round(Number(row?.[2]) || 0)), shape, odd, wholeNumbers(row?.[5], 2 * DAY_WAYS_MOST) ?? []];
 };
 // A row of a region's ground (claimsOf), or null where it cannot be one.
-const claimRowOf = (row) => claimsOf({ one: [row] }).one?.[0] ?? null;
-const claimsOf = (value) => {
+const claimRowOf = (row) => claimsOf({ one: [row] }, Infinity).one?.[0] ?? null;
+// How many numbers a world keeps of a row as claimsOf reads it (ground.js costOf).
+const pointsIn = (shape) => list(shape).reduce((sum, polygon) => sum + list(polygon).reduce((count, ring) => count + list(ring).length, 0), 0);
+const numbersOfRow = (row) => (row[1] === "part"
+  ? 2 * pointsIn(row[3])
+  : row[1] === "fill"
+    ? row[3].length + row[4].length + 2 * pointsIn(row[5])
+    : row[1] === "day"
+      ? pointsIn(row[3]) + row[4].length + row[5].length
+      : row.length - 1);
+const claimsOf = (value, most = CLAIMS_NUMBERS_MOST) => {
   const out = {};
   let kept = 0;
   for (const [region, rows] of Object.entries(isRecord(value) ? value : {})) {
@@ -526,30 +539,20 @@ const claimsOf = (value) => {
     if (!id) continue;
     const bands = [];
     for (const row of list(rows)) {
-      if (kept >= CLAIMS_MOST) break;
       const owner = clean(row?.[0]);
       if (row?.[1] === "part") {
         const shape = shapeOf(row?.[3]);
-        if (owner && shape && shape.length > 0) {
-          bands.push([owner, "part", Math.max(0, Math.round(Number(row?.[2]) || 0)), shape]);
-          kept += 1;
-        }
+        if (owner && shape && shape.length > 0) bands.push([owner, "part", Math.max(0, Math.round(Number(row?.[2]) || 0)), shape]);
         continue;
       }
       if (row?.[1] === "fill") {
         const made = fillRowOf(owner, row);
-        if (made) {
-          bands.push(made);
-          kept += 1;
-        }
+        if (made) bands.push(made);
         continue;
       }
       if (row?.[1] === "day") {
         const made = dayRowOf(owner, row);
-        if (made) {
-          bands.push(made);
-          kept += 1;
-        }
+        if (made) bands.push(made);
         continue;
       }
       const numbers = list(row).slice(1, 7).map(Number);
@@ -558,9 +561,12 @@ const claimsOf = (value) => {
       const more = list(row).slice(7, 7 + 2 * CLAIM_CORNERS_MORE).map(Number);
       const corners = more.length >= 2 && more.length % 2 === 0 && more.every((value, at) => Number.isFinite(value) && (at % 2 === 0 || Math.abs(value) <= 90)) ? more.map((value) => round(value, 1e5)) : [];
       bands.push([owner, round(numbers[0], 1e5), round(numbers[1], 1e5), round(numbers[2], 1e5), round(numbers[3], 1e5), round(numbers[4], 100), Math.max(0, Math.round(numbers[5])), ...corners]);
-      kept += 1;
     }
-    if (bands.length > 0) out[id] = bands;
+    if (bands.length === 0) continue;
+    const numbers = bands.reduce((sum, row) => sum + numbersOfRow(row), 0);
+    if (kept + numbers > most) continue;
+    kept += numbers;
+    out[id] = bands;
   }
   return out;
 };
@@ -632,7 +638,9 @@ const callupsOf = (value) => {
 // it went from: { regionId: [[to, base, [[since, row], ...]], ...] }, each the region's rows as they stood when they
 // went, the day they went, the holder in the records they were laid over, and the day each had stood as it was since.
 // null where none was kept (forces written before runs kept it): the map then plays the run from the claims alone.
-const GONE_ROWS_MOST = 40000;
+// A run keeps what it lets go within a room too (ground.js keepGone); past four times that in all, a region's eras are
+// left out whole, never cut inside one.
+const GONE_NUMBERS_MOST = 4 * GONE_ROOM_SHARE * GROUND_ROOM_MOST;
 const goneOf = (value) => {
   if (!isRecord(value)) return null;
   const out = {};
@@ -641,21 +649,23 @@ const goneOf = (value) => {
     const id = clean(region, 80);
     if (!id) continue;
     const eras = [];
+    let numbers = 0;
     for (const entry of list(entries)) {
       const to = Math.round(Number(entry?.[0]));
       if (!Number.isFinite(to) || to < 0) continue;
       const rows = [];
       for (const pair of list(entry?.[2])) {
-        if (kept >= GONE_ROWS_MOST) break;
         const since = Math.round(Number(pair?.[0]));
         const row = claimRowOf(pair?.[1]);
         if (!Number.isFinite(since) || !row) continue;
         rows.push([since, row]);
-        kept += 1;
+        numbers += numbersOfRow(row);
       }
       eras.push([to, clean(entry?.[1]), rows]);
     }
-    if (eras.length > 0) out[id] = eras;
+    if (eras.length === 0 || kept + numbers > GONE_NUMBERS_MOST) continue;
+    kept += numbers;
+    out[id] = eras;
   }
   return out;
 };
