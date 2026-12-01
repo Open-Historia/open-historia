@@ -57,8 +57,8 @@ test("a group of a player's order turns aside to destroy a weak enemy beside its
   assert.ok(told.some((text) => text.startsWith("Destroyed Borduria's formation")), "and what came of it");
   assert.ok(noIds(told), `by names, never ids (${told})`);
 
-  // The same order given by a staff is followed to the letter: the group walks past him.
-  const control = beside({ by: "staff" });
+  // The same order given by the story is followed to the letter: the group walks past him.
+  const control = beside({ by: "story" });
   const literal = control.kit.begin({ players: ["Aland"] });
   for (let day = 0; day < 22; day += 1) literal.step();
   assert.equal(of(literal, control.foes[0].id).gone, false);
@@ -155,7 +155,7 @@ test("a group conquering past ground it has nearly surrounded closes the ring, a
   // (The strip itself: just below the top row, along the middle of the way.)
   const strip = ({ kit, run }) => [2, 3, 4].map((col) => run.ground.holderAt(...kit.place(1, col, 0, 0.4)));
   const intent = make("player");
-  const literal = make("staff");
+  const literal = make("story");
   const closed = shares(intent);
   assert.ok(closed.every((share) => share > 0.97), `the strip is Aland's (${closed.map((share) => share.toFixed(2))})`);
   // (Ground the group's own ways shut in between them falls whatever the order: closeNarrow, taking.js. The strip
@@ -193,7 +193,7 @@ test("its formations go to the help of one of their own that the enemy attacks",
     return { run, came, order: run.orders.find((entry) => entry.owner === "Aland") };
   };
   const helped = make("player");
-  const alone = make("staff");
+  const alone = make("story");
   assert.ok(helped.came <= CONTACT_KM[ERA] + 1, `the one beside it comes up to the attacker (${helped.came.toFixed(1)} km)`);
   assert.ok(alone.came > CONTACT_KM[ERA] + 3, `followed to the letter it walks on by (${alone.came.toFixed(1)} km)`);
   assert.ok(helped.order.notes.some((entry) => entry.text.startsWith("Went to the aid of")), "told");
@@ -222,7 +222,7 @@ test("the group keeps its front: the fast do not run on ahead of the slow beside
     return ahead;
   };
   const together = make("player");
-  const apart = make("staff");
+  const apart = make("story");
   // (Within a link of it, as a line is linked: lines.js.)
   assert.ok(together < LINK_KM[ERA], `the line holds (the first ${together.toFixed(1)} km ahead; ${apart.toFixed(1)} followed to the letter)`);
   assert.ok(apart > together + 25, `followed to the letter the armour runs on (${apart.toFixed(1)} km ahead)`);

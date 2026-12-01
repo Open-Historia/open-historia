@@ -78,9 +78,11 @@ import { fileNearby } from "./nearby.js";
 import { takeable } from "./taking.js";
 
 const RAD = 3.141592653589793 / 180;
-// The givers whose orders are an intent: the player, and his generals for him. (A staff and the story give orders
-// they mean to the letter, and work out themselves what is near: staff.js, director.js.)
-const GIVERS = new Set(["player", "general"]);
+// The givers whose orders are an intent: the player, his generals for him, and the staff of a country nobody plays,
+// whose groups turn aside on the same errands (to help one of their own, close a ring, strike one beside the way, take
+// a town held weakly) as a player's do: a staff's war closed no ring and helped nobody between its looks. (The story
+// gives orders it means to the letter: director.js.)
+const GIVERS = new Set(["player", "general", "staff"]);
 // The orders that send a group somewhere: to move, and to take ground.
 const KINDS = new Set(["move", "take"]);
 // How many ways out of a place are looked along to see what lies round it.
