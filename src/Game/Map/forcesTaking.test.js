@@ -317,3 +317,12 @@ test("the whole shapes go a day at a time with the frames, a fill on its own day
   unlisten();
   endPlaying(playingOf("run"));
 });
+
+test("the picture of the ground being taken sleeps while nothing moves: a moment held still is painted once", async () => {
+  const fs = await import("node:fs");
+  const hook = fs.readFileSync(new URL("./useGroundTaking.js", import.meta.url), "utf8");
+  // It ran every frame while an event was read, painting nothing; it is woken by what changes the picture.
+  assert.match(hook, /if \(going \|\| shown\.pending \|\| \(due\.size > 0 && !quiet\)\) frame = requestAnimationFrame\(draw\);/);
+  assert.doesNotMatch(hook, /if \(going \|\| due\.size > 0 \|\| shown\.pending\) frame = requestAnimationFrame\(draw\);/);
+  for (const waker of ["const unlistenPlaying = onPlaying(wake);", "const unlistenHeld = subscribeGroundHeldIds(wake);", "map.on(\"moveend\", onMoveEnd);"]) assert.ok(hook.includes(waker), waker);
+});

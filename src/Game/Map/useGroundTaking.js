@@ -507,8 +507,11 @@ export const useGroundTaking = ({ map, runKey, taking, ground, atlas, colourOf, 
       stats.px = layout ? [layout.width, layout.height] : [0, 0];
       if (playing) noteFrameCost(playing, spent);
       lastAt = at;
-      // On while the troops go, and while the map has not yet taken in the shapes of what was taken.
-      if (going || due.size > 0 || shown.pending) frame = requestAnimationFrame(draw);
+      // On while the troops go, while the map has not yet taken in the shapes of what was taken, and for the one frame
+      // after a picture is painted that stills the map's source. Not while nothing moves: a moment of the run held
+      // still (an event being read) is painted once, and the loop sleeps until it is woken (the playing, the ground
+      // handed over, the map moved, its style rebuilt). It ran every frame while an event was read, painting nothing.
+      if (going || shown.pending || (due.size > 0 && !quiet)) frame = requestAnimationFrame(draw);
     };
     const wake = () => {
       if (!frame) frame = requestAnimationFrame(draw);
