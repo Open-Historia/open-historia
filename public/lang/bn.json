@@ -19699,5 +19699,16 @@
   "Support estimates are inconsistent.": "Support estimates are inconsistent.",
   "Popular support": "Popular support",
   "Memberships and institutional history": "Memberships and institutional history",
-  "Support": "Support"
+  "Support": "Support",
+  "Conflicting Day-one relationship": "প্রথম দিনের সম্পর্কের বিরোধ",
+  "Draft score:": "খসড়ার স্কোর:",
+  "Earlier Day-one fact score:": "প্রথম দিনের আগের তথ্যের স্কোর:",
+  "Existing scenario score:": "বিদ্যমান দৃশ্যপটের স্কোর:",
+  "Relationship conflict resolved in the draft. Review and save the remaining changes.": "খসড়ায় সম্পর্কের বিরোধ সমাধান হয়েছে। বাকি পরিবর্তনগুলো পর্যালোচনা করে সংরক্ষণ করুন।",
+  "Remove conflicting fact": "বিরোধপূর্ণ তথ্য সরান",
+  "Remove only this conflicting Day-one fact from the draft?": "খসড়া থেকে শুধু প্রথম দিনের এই বিরোধপূর্ণ তথ্যটি সরাবেন?",
+  "Review relationship": "সম্পর্ক পর্যালোচনা করুন",
+  "Resolve the conflicting scores before saving. Other draft changes will be preserved.": "সংরক্ষণের আগে পরস্পরবিরোধী স্কোরের সমাধান করুন। খসড়ার অন্য পরিবর্তনগুলো সংরক্ষিত থাকবে।",
+  "To change the native scenario relationship itself, remove the conflicting fact and edit the relationship in the Map Editor.": "দৃশ্যপটের মূল সম্পর্কটি বদলাতে বিরোধপূর্ণ তথ্য সরিয়ে মানচিত্র সম্পাদকে সম্পর্কটি সম্পাদনা করুন।",
+  "Use existing score and wording": "বিদ্যমান স্কোর ও বর্ণনা ব্যবহার করুন"
 }

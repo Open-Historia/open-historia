@@ -9,6 +9,8 @@ import test from "node:test";
 import {
   answerLookupCalls,
   answeredLookupKeys,
+  answeredMapEvidenceKeys,
+  mapLookupEvidenceKey,
   anthropicMessagesFromHistory,
   appendLookupRound,
   carriedRoundCount,
@@ -191,4 +193,23 @@ test("a chat that repeats a lookup is told to answer, and a lookup that throws o
   assert.deepEqual(round.answered.map((entry) => entry.error), [true, false, false]);
   assert.equal(round.repeated, false);
   assert.deepEqual(await answerLookupCalls(null, { execute: async () => ({}) }), { results: [], answered: [], repeated: false });
+});
+
+test("N052: spelling variants that return identical map evidence end a redundant lookup loop without hiding new results",async()=>{
+ const call={id:"a",name:"find_city",args:{name:"L'viv"}};
+ const match={city:"Lviv",region:"Lviv Oblast",owner:"Ukraine",population:700000};
+ const first={id:"a",name:call.name,response:{query:"L'viv",matches:[match]}};
+ const history=appendLookupRound([], [call], [first]);
+ const evidence=answeredMapEvidenceKeys(history);
+ const round=await answerLookupCalls([{id:"b",name:"find_city",args:{name:"Lviv"}},{id:"c",name:"find_city",args:{name:"Warsaw"}}],{
+  answeredKeys:answeredLookupKeys(history),answeredMapEvidence:evidence,
+  execute:async(name,args)=>({query:args.name,matches:[args.name==="Lviv"?match:{city:"Warsaw",region:"Mazowieckie",owner:"Poland"}]})
+ });
+ assert.equal(round.repeated,true);assert.equal(round.answered[0].repeatedEvidence,true);
+ assert.equal(round.answered[1].repeatedEvidence,undefined);
+ assert.deepEqual(round.results[0].response.matches,[match]);assert.equal(round.results[1].response.matches[0].city,"Warsaw");
+ for(const response of [{query:"Lviv",matches:[]},{query:"Lviv",matches:[match,match]},{query:"Lviv",matches:[{...match,owner:"Poland"}]},{query:"Lviv",matches:[match],error:"failed"}]){
+   assert.ok(!evidence.has(mapLookupEvidenceKey("find_city",response)));
+ }
+ assert.equal(mapLookupEvidenceKey("list_cities",first.response),"");
 });

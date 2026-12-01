@@ -19690,5 +19690,16 @@
   "Support estimates are inconsistent.": "Support estimates are inconsistent.",
   "Popular support": "Popular support",
   "Memberships and institutional history": "Memberships and institutional history",
-  "Support": "Support"
+  "Support": "Support",
+  "Conflicting Day-one relationship": "Tegenstrijdige relatie op dag één",
+  "Draft score:": "Conceptscore:",
+  "Earlier Day-one fact score:": "Score van een eerder feit op dag één:",
+  "Existing scenario score:": "Bestaande scenarioscore:",
+  "Relationship conflict resolved in the draft. Review and save the remaining changes.": "Het relatieconflict is opgelost in het concept. Controleer en bewaar de overige wijzigingen.",
+  "Remove conflicting fact": "Tegenstrijdig feit verwijderen",
+  "Remove only this conflicting Day-one fact from the draft?": "Alleen dit tegenstrijdige feit op dag één uit het concept verwijderen?",
+  "Review relationship": "Relatie beoordelen",
+  "Resolve the conflicting scores before saving. Other draft changes will be preserved.": "Los de tegenstrijdige scores op vóór het opslaan. Andere conceptwijzigingen blijven behouden.",
+  "To change the native scenario relationship itself, remove the conflicting fact and edit the relationship in the Map Editor.": "Om de basisrelatie in het scenario zelf te wijzigen, verwijder je het tegenstrijdige feit en bewerk je de relatie in de kaarteditor.",
+  "Use existing score and wording": "Bestaande score en tekst gebruiken"
 }

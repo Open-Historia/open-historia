@@ -15,6 +15,7 @@ import {
   executeLookup,
   isLookupToolName,
 } from "../src/Game/AI/lookupTools.js";
+import { answerLookupCalls, answeredMapEvidenceKeys, appendLookupRound } from "../src/Game/AI/toolTurns.js";
 import { viewerAudience } from "../src/Game/AI/audience.js";
 import { militaryPower } from "../src/runtime/militaryPower.js";
 
@@ -660,4 +661,24 @@ test("power_info returns the same native military power as the UI, never a store
  assert.match(power.militaryPowerUnit,/equivalent thousands/);
  assert.equal(power.stats.militaryPower,undefined);
  assert.equal(executeLookup(ctx,"power_info",{name:"Ukraine"}).militaryPower,null);
+});
+
+test("N052: actual native city lookup aliases return the same evidence, without assuming two spellings are equivalent",async()=>{
+ const ctx=context(), execute=(name,args)=>executeLookup(ctx,name,args);
+ const call={id:"a",name:"find_city",args:{name:"Samar"}};
+ const first=await answerLookupCalls([call],{execute});
+ const history=appendLookupRound([], [call], first.results);
+ const answeredMapEvidence=answeredMapEvidenceKeys(history);
+ const round=await answerLookupCalls([
+  {id:"b",name:"find_city",args:{name:"Novomoskovsk"}},
+  {id:"c",name:"find_city",args:{name:"Kharkiv"}},
+  {id:"d",name:"find_city",args:{name:"Unmapped Place"}},
+ ],{execute,answeredMapEvidence});
+ assert.equal(round.repeated,true);
+ assert.equal(round.answered[0].repeatedEvidence,true);
+ assert.deepEqual(round.results[0].response.matches,first.results[0].response.matches);
+ assert.equal(round.answered[1].repeatedEvidence,undefined);
+ assert.equal(round.answered[2].repeatedEvidence,undefined);
+ assert.equal(round.results[1].response.matches[0].city,"Kharkiv");
+ assert.equal(round.results[2].response.matches.length,0);
 });

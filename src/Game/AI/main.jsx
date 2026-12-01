@@ -123,6 +123,8 @@ import {
 import {
     answerLookupCalls,
     answeredLookupKeys,
+    answeredMapEvidenceKeys,
+    mapLookupEvidenceKey,
     anthropicMessagesFromHistory,
     appendLookupRound,
     carriedRoundCount,
@@ -1792,6 +1794,7 @@ async function callOpenAIStyleChatCompletions({
         const data = responseType.includes("text/event-stream")
             ? await readOpenAIStreamedResponse(response, onActivity, onToolStream, onReceived)
             : await readJsonAnswer(response, providerLabel);
+        if (data?.closedAfterFinish) logDebugEvent("ai-call", "OpenAI-compatible stream closed after its explicit finish frame; validating the completed response.", undefined, { verbose: true });
         onUsage?.(data);
         // The answer names its server: a KoboldCpp is remembered for one.
         noteKoboldCpp(endpoint, data);
@@ -2873,6 +2876,7 @@ async function runWithLookups(lookups, history, dispatch, { label, provider, onR
     let conversation = withCarriedRounds(baseHistory, carry);
     // Every call this task has already had answered, on this attempt or an earlier one.
     const answeredKeys = answeredLookupKeys(carry?.rounds);
+    const answeredMapEvidence = answeredMapEvidenceKeys(carry?.rounds);
     let outputOnly = carry?.outputOnly === true;
     let roundStartedAt = Date.now();
     for (let round = 0; ; round += 1) {
@@ -2899,21 +2903,26 @@ async function runWithLookups(lookups, history, dispatch, { label, provider, onR
         const { results, answered, repeated } = await answerLookupCalls(calls, {
             execute: lookups.execute,
             answeredKeys,
+            answeredMapEvidence,
             outputToolName,
         });
         for (const call of calls) answeredKeys.add(lookupCallKey(call));
+        for (const result of results) {
+            const key = mapLookupEvidenceKey(result.name, result.response);
+            if (key) answeredMapEvidence.add(key);
+        }
         // Always logged: the calls and what they cost, one line. The full
         // arguments and answers ride along only in detailed mode.
         logDebugEvent("ai-call", `${label}: lookup round ${round + 1} on ${provider}: ${answered.map((entry) => entry.label).join("; ")}.`, {
             answers: answered.map((entry) => (entry.repeated
                 ? `${entry.name} REPEATED, not answered again`
-                : `${entry.name} ${entry.error ? "ERROR " : ""}${entry.response.length} chars`)).join("; "),
+                : `${entry.name} ${entry.repeatedEvidence ? "REPEATED MAP EVIDENCE " : ""}${entry.error ? "ERROR " : ""}${entry.response.length} chars`)).join("; "),
             modelMs: elapsedMs,
         });
         if (repeated && !outputOnly) {
             outputOnly = true;
             if (carry && typeof carry === "object") carry.outputOnly = true;
-            logDebugEvent("ai-call", `${label}: ${provider} asked a lookup it already had the answer to; from here it is offered only ${outputToolName || "its answer"}.`);
+            logDebugEvent("ai-call", `${label}: ${provider} repeated a lookup or returned identical resolved map evidence; from here it is offered only ${outputToolName || "its answer"}.`);
         }
         logDebugEvent("ai-call", `${label}: lookup round ${round + 1} in full.`, answered.map((entry) => ({
             call: entry.label, args: entry.args, response: entry.response,

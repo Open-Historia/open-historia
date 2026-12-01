@@ -19699,5 +19699,16 @@
   "Support estimates are inconsistent.": "Support estimates are inconsistent.",
   "Popular support": "Popular support",
   "Memberships and institutional history": "Memberships and institutional history",
-  "Support": "Support"
+  "Support": "Support",
+  "Conflicting Day-one relationship": "پہلے دن کے تعلق میں تضاد",
+  "Draft score:": "مسودے کا اسکور:",
+  "Earlier Day-one fact score:": "پہلے دن کی سابقہ حقیقت کا اسکور:",
+  "Existing scenario score:": "منظرنامے کا موجودہ اسکور:",
+  "Relationship conflict resolved in the draft. Review and save the remaining changes.": "مسودے میں تعلق کا تضاد حل ہو گیا ہے۔ باقی تبدیلیوں کا جائزہ لے کر محفوظ کریں۔",
+  "Remove conflicting fact": "متضاد حقیقت ہٹائیں",
+  "Remove only this conflicting Day-one fact from the draft?": "مسودے سے صرف پہلے دن کی یہ متضاد حقیقت ہٹا دیں؟",
+  "Review relationship": "تعلق کا جائزہ لیں",
+  "Resolve the conflicting scores before saving. Other draft changes will be preserved.": "محفوظ کرنے سے پہلے متضاد اسکورز کا مسئلہ حل کریں۔ مسودے کی دوسری تبدیلیاں برقرار رہیں گی۔",
+  "To change the native scenario relationship itself, remove the conflicting fact and edit the relationship in the Map Editor.": "منظرنامے کے بنیادی تعلق کو تبدیل کرنے کے لیے متضاد حقیقت ہٹائیں اور نقشہ ایڈیٹر میں تعلق کی تدوین کریں۔",
+  "Use existing score and wording": "موجودہ اسکور اور عبارت استعمال کریں"
 }

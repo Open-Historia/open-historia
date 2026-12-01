@@ -19690,5 +19690,16 @@
   "Support estimates are inconsistent.": "Support estimates are inconsistent.",
   "Popular support": "Popular support",
   "Memberships and institutional history": "Memberships and institutional history",
-  "Support": "Support"
+  "Support": "Support",
+  "Conflicting Day-one relationship": "시작일 관계 충돌",
+  "Draft score:": "초안 점수:",
+  "Earlier Day-one fact score:": "앞서 작성된 시작일 현황의 점수:",
+  "Existing scenario score:": "기존 시나리오 점수:",
+  "Relationship conflict resolved in the draft. Review and save the remaining changes.": "초안에서 관계 충돌을 해결했습니다. 나머지 변경 사항을 검토하고 저장하세요.",
+  "Remove conflicting fact": "충돌하는 항목 제거",
+  "Remove only this conflicting Day-one fact from the draft?": "초안에서 충돌하는 이 시작일 현황 항목만 제거할까요?",
+  "Review relationship": "관계 검토",
+  "Resolve the conflicting scores before saving. Other draft changes will be preserved.": "저장하기 전에 점수 충돌을 해결하세요. 초안의 다른 변경 사항은 유지됩니다.",
+  "To change the native scenario relationship itself, remove the conflicting fact and edit the relationship in the Map Editor.": "시나리오의 기본 관계 자체를 변경하려면 충돌하는 항목을 제거하고 지도 편집기에서 관계를 편집하세요.",
+  "Use existing score and wording": "기존 점수와 설명 사용"
 }

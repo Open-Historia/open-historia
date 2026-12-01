@@ -19690,5 +19690,16 @@
   "Support estimates are inconsistent.": "Support estimates are inconsistent.",
   "Popular support": "Popular support",
   "Memberships and institutional history": "Memberships and institutional history",
-  "Support": "Support"
+  "Support": "Support",
+  "Conflicting Day-one relationship": "Motstridiga relationer på dag ett",
+  "Draft score:": "Utkastets poäng:",
+  "Earlier Day-one fact score:": "Poäng för ett tidigare faktum på dag ett:",
+  "Existing scenario score:": "Befintlig scenariopoäng:",
+  "Relationship conflict resolved in the draft. Review and save the remaining changes.": "Relationskonflikten har lösts i utkastet. Granska och spara de återstående ändringarna.",
+  "Remove conflicting fact": "Ta bort motstridigt faktum",
+  "Remove only this conflicting Day-one fact from the draft?": "Ta bara bort detta motstridiga faktum för dag ett från utkastet?",
+  "Review relationship": "Granska relationen",
+  "Resolve the conflicting scores before saving. Other draft changes will be preserved.": "Lös de motstridiga poängen innan du sparar. Övriga ändringar i utkastet bevaras.",
+  "To change the native scenario relationship itself, remove the conflicting fact and edit the relationship in the Map Editor.": "För att ändra grundrelationen i själva scenariot, ta bort det motstridiga faktumet och redigera relationen i kartredigeraren.",
+  "Use existing score and wording": "Använd befintlig poäng och formulering"
 }

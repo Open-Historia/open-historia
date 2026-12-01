@@ -19690,5 +19690,16 @@
   "Support estimates are inconsistent.": "Support estimates are inconsistent.",
   "Popular support": "Popular support",
   "Memberships and institutional history": "Memberships and institutional history",
-  "Support": "Support"
+  "Support": "Support",
+  "Conflicting Day-one relationship": "Конфлікт відносин першого дня",
+  "Draft score:": "Оцінка в чернетці:",
+  "Earlier Day-one fact score:": "Оцінка в попередньому факті першого дня:",
+  "Existing scenario score:": "Поточна оцінка в сценарії:",
+  "Relationship conflict resolved in the draft. Review and save the remaining changes.": "Конфлікт відносин у чернетці вирішено. Перевірте та збережіть решту змін.",
+  "Remove conflicting fact": "Видалити конфліктний факт",
+  "Remove only this conflicting Day-one fact from the draft?": "Видалити з чернетки лише цей конфліктний факт першого дня?",
+  "Review relationship": "Переглянути відносини",
+  "Resolve the conflicting scores before saving. Other draft changes will be preserved.": "Усуньте суперечність між оцінками перед збереженням. Інші зміни в чернетці буде збережено.",
+  "To change the native scenario relationship itself, remove the conflicting fact and edit the relationship in the Map Editor.": "Щоб змінити початкові відносини в самому сценарії, видаліть конфліктний факт і відредагуйте відносини в редакторі мапи.",
+  "Use existing score and wording": "Використати наявну оцінку та формулювання"
 }

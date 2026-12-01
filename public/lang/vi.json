@@ -19690,5 +19690,16 @@
   "Support estimates are inconsistent.": "Support estimates are inconsistent.",
   "Popular support": "Popular support",
   "Memberships and institutional history": "Memberships and institutional history",
-  "Support": "Support"
+  "Support": "Support",
+  "Conflicting Day-one relationship": "Mâu thuẫn về quan hệ ngày đầu",
+  "Draft score:": "Điểm trong bản nháp:",
+  "Earlier Day-one fact score:": "Điểm của một mục tình hình ngày đầu trước đó:",
+  "Existing scenario score:": "Điểm hiện có trong kịch bản:",
+  "Relationship conflict resolved in the draft. Review and save the remaining changes.": "Đã giải quyết mâu thuẫn về quan hệ trong bản nháp. Hãy xem lại và lưu các thay đổi còn lại.",
+  "Remove conflicting fact": "Xóa mục mâu thuẫn",
+  "Remove only this conflicting Day-one fact from the draft?": "Chỉ xóa mục tình hình ngày đầu có mâu thuẫn này khỏi bản nháp?",
+  "Review relationship": "Xem lại quan hệ",
+  "Resolve the conflicting scores before saving. Other draft changes will be preserved.": "Hãy giải quyết mâu thuẫn về điểm trước khi lưu. Các thay đổi khác trong bản nháp sẽ được giữ nguyên.",
+  "To change the native scenario relationship itself, remove the conflicting fact and edit the relationship in the Map Editor.": "Để thay đổi quan hệ gốc của kịch bản, hãy xóa mục mâu thuẫn và chỉnh sửa quan hệ trong trình chỉnh sửa bản đồ.",
+  "Use existing score and wording": "Dùng điểm và nội dung mô tả hiện có"
 }

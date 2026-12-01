@@ -19694,5 +19694,16 @@
   "Support estimates are inconsistent.": "Support estimates are inconsistent.",
   "Popular support": "Popular support",
   "Memberships and institutional history": "Memberships and institutional history",
-  "Support": "Support"
+  "Support": "Support",
+  "Conflicting Day-one relationship": "Конфликт отношений на первый день",
+  "Draft score:": "Оценка в черновике:",
+  "Earlier Day-one fact score:": "Оценка в предыдущем факте первого дня:",
+  "Existing scenario score:": "Текущая оценка в сценарии:",
+  "Relationship conflict resolved in the draft. Review and save the remaining changes.": "Конфликт отношений в черновике устранён. Проверьте и сохраните остальные изменения.",
+  "Remove conflicting fact": "Удалить конфликтующий факт",
+  "Remove only this conflicting Day-one fact from the draft?": "Удалить из черновика только этот конфликтующий факт первого дня?",
+  "Review relationship": "Проверить отношения",
+  "Resolve the conflicting scores before saving. Other draft changes will be preserved.": "Устраните противоречие между оценками перед сохранением. Остальные изменения в черновике будут сохранены.",
+  "To change the native scenario relationship itself, remove the conflicting fact and edit the relationship in the Map Editor.": "Чтобы изменить исходные отношения в самом сценарии, удалите конфликтующий факт и отредактируйте отношения в редакторе карты.",
+  "Use existing score and wording": "Использовать существующую оценку и формулировку"
 }

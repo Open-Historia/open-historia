@@ -19690,5 +19690,16 @@
   "Support estimates are inconsistent.": "Support estimates are inconsistent.",
   "Popular support": "Popular support",
   "Memberships and institutional history": "Memberships and institutional history",
-  "Support": "Support"
+  "Support": "Support",
+  "Conflicting Day-one relationship": "開始時の関係が競合しています",
+  "Draft score:": "下書きのスコア：",
+  "Earlier Day-one fact score:": "先に記載された開始時の情勢のスコア：",
+  "Existing scenario score:": "シナリオの既存スコア：",
+  "Relationship conflict resolved in the draft. Review and save the remaining changes.": "下書きの関係の競合を解消しました。残りの変更を確認して保存してください。",
+  "Remove conflicting fact": "競合する項目を削除",
+  "Remove only this conflicting Day-one fact from the draft?": "下書きからこの競合する開始時の項目だけを削除しますか？",
+  "Review relationship": "関係を確認",
+  "Resolve the conflicting scores before saving. Other draft changes will be preserved.": "保存する前にスコアの競合を解消してください。下書きの他の変更は保持されます。",
+  "To change the native scenario relationship itself, remove the conflicting fact and edit the relationship in the Map Editor.": "シナリオの元の関係を変更するには、競合する項目を削除し、マップエディターで関係を編集してください。",
+  "Use existing score and wording": "既存のスコアと記述を使用"
 }

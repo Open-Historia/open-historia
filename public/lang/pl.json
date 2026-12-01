@@ -19690,5 +19690,16 @@
   "Support estimates are inconsistent.": "Support estimates are inconsistent.",
   "Popular support": "Popular support",
   "Memberships and institutional history": "Memberships and institutional history",
-  "Support": "Support"
+  "Support": "Support",
+  "Conflicting Day-one relationship": "Sprzeczność w relacji pierwszego dnia",
+  "Draft score:": "Wynik wersji roboczej:",
+  "Earlier Day-one fact score:": "Wynik wcześniejszego faktu pierwszego dnia:",
+  "Existing scenario score:": "Obecny wynik w scenariuszu:",
+  "Relationship conflict resolved in the draft. Review and save the remaining changes.": "Rozwiązano konflikt relacji w wersji roboczej. Sprawdź i zapisz pozostałe zmiany.",
+  "Remove conflicting fact": "Usuń sprzeczny fakt",
+  "Remove only this conflicting Day-one fact from the draft?": "Usunąć z wersji roboczej tylko ten sprzeczny fakt pierwszego dnia?",
+  "Review relationship": "Sprawdź relację",
+  "Resolve the conflicting scores before saving. Other draft changes will be preserved.": "Rozwiąż konflikt wyników przed zapisaniem. Pozostałe zmiany w wersji roboczej zostaną zachowane.",
+  "To change the native scenario relationship itself, remove the conflicting fact and edit the relationship in the Map Editor.": "Aby zmienić podstawową relację w scenariuszu, usuń sprzeczny fakt i edytuj relację w edytorze mapy.",
+  "Use existing score and wording": "Użyj istniejącego wyniku i opisu"
 }

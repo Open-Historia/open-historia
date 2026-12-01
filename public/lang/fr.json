@@ -19690,5 +19690,16 @@
   "Support estimates are inconsistent.": "Support estimates are inconsistent.",
   "Popular support": "Popular support",
   "Memberships and institutional history": "Memberships and institutional history",
-  "Support": "Support"
+  "Support": "Support",
+  "Conflicting Day-one relationship": "Relation du premier jour en conflit",
+  "Draft score:": "Score du brouillon :",
+  "Earlier Day-one fact score:": "Score d'un fait antérieur du premier jour :",
+  "Existing scenario score:": "Score existant du scénario :",
+  "Relationship conflict resolved in the draft. Review and save the remaining changes.": "Le conflit de relation a été résolu dans le brouillon. Vérifiez et enregistrez les modifications restantes.",
+  "Remove conflicting fact": "Supprimer le fait en conflit",
+  "Remove only this conflicting Day-one fact from the draft?": "Supprimer uniquement ce fait du premier jour en conflit du brouillon ?",
+  "Review relationship": "Examiner la relation",
+  "Resolve the conflicting scores before saving. Other draft changes will be preserved.": "Résolvez le conflit de scores avant d'enregistrer. Les autres modifications du brouillon seront conservées.",
+  "To change the native scenario relationship itself, remove the conflicting fact and edit the relationship in the Map Editor.": "Pour modifier la relation de base du scénario, supprimez le fait en conflit et modifiez la relation dans l'éditeur de carte.",
+  "Use existing score and wording": "Utiliser le score et le texte existants"
 }

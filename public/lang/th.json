@@ -19690,5 +19690,16 @@
   "Support estimates are inconsistent.": "Support estimates are inconsistent.",
   "Popular support": "Popular support",
   "Memberships and institutional history": "Memberships and institutional history",
-  "Support": "Support"
+  "Support": "Support",
+  "Conflicting Day-one relationship": "ความสัมพันธ์วันแรกที่ขัดแย้งกัน",
+  "Draft score:": "คะแนนในฉบับร่าง:",
+  "Earlier Day-one fact score:": "คะแนนจากข้อเท็จจริงวันแรกที่ระบุไว้ก่อนหน้า:",
+  "Existing scenario score:": "คะแนนเดิมของฉากทัศน์:",
+  "Relationship conflict resolved in the draft. Review and save the remaining changes.": "แก้ไขความขัดแย้งของความสัมพันธ์ในฉบับร่างแล้ว ตรวจสอบและบันทึกการเปลี่ยนแปลงที่เหลือ",
+  "Remove conflicting fact": "ลบข้อเท็จจริงที่ขัดแย้งกัน",
+  "Remove only this conflicting Day-one fact from the draft?": "ลบเฉพาะข้อเท็จจริงวันแรกที่ขัดแย้งกันนี้ออกจากฉบับร่างหรือไม่",
+  "Review relationship": "ตรวจสอบความสัมพันธ์",
+  "Resolve the conflicting scores before saving. Other draft changes will be preserved.": "แก้ไขคะแนนที่ขัดแย้งกันก่อนบันทึก การเปลี่ยนแปลงอื่นในฉบับร่างจะยังคงอยู่",
+  "To change the native scenario relationship itself, remove the conflicting fact and edit the relationship in the Map Editor.": "หากต้องการแก้ไขความสัมพันธ์พื้นฐานในฉากทัศน์ ให้ลบข้อเท็จจริงที่ขัดแย้งกันและแก้ไขความสัมพันธ์ในตัวแก้ไขแผนที่",
+  "Use existing score and wording": "ใช้คะแนนและข้อความเดิม"
 }

@@ -435,7 +435,12 @@ export const resolvePregameRelationBaselineMatch = ({ records = [], a = "", b = 
 export const mergePregameRelationBaselineRecord = ({ existing = null, incoming = null } = {}) => {
   if (!existing || !incoming || clean(existing.id) !== clean(incoming.id)) return { record: null, error: "Round-Zero relation merge requires the same canonical id." };
   if (relationPairKey(existing.a, existing.b) !== relationPairKey(incoming.a, incoming.b)) return { record: null, error: `Round-Zero relation ${existing.id} changes canonical pair identity.` };
-  if (Math.round(Number(existing.score)) !== Math.round(Number(incoming.score))) return { record: null, error: `Round-Zero relation ${existing.id} conflicts on absolute score.` };
+  if (Math.round(Number(existing.score)) !== Math.round(Number(incoming.score))) return {
+    record: null,
+    error: `Round-Zero relation ${existing.id} conflicts on absolute score.`,
+    relationConflict: { id: existing.id, a: existing.a, b: existing.b, existingScore: existing.score,
+      incomingScore: incoming.score, existingSummary: clean(existing.summary), incomingSummary: clean(incoming.summary) },
+  };
   return {
     record: {
       ...existing,

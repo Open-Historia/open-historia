@@ -38,6 +38,7 @@ import {
   changeManualAccessReciprocal,
   changeManualAgreementType,
   dayOneEditorProblems,
+  resolveDayOneRelationConflict,
   insertManualDayOneFact,
   updateDayOneFact,
 } from "../../runtime/scenarioPrehistoryDayOne.js";
@@ -245,6 +246,7 @@ const PrehistoryPanel = ({ details, onDetailsChange, onDomainState, parentBusy =
   const saved = useMemo(() => recordOf(details), [details]);
   const [draft, setDraft] = useState(() => saved ?? emptyScenarioPrehistory());
   const [canonicalDraft, setCanonicalDraft] = useState(() => scenarioCanonicalAgreements(details?.data?.world));
+  const [verifiedWorldProblems,setVerifiedWorldProblems]=useState(null);
   const [historyView,setHistoryView]=useState(agreementsOnly?"agreements":"events");
   const [selectedEventId,setSelectedEventId]=useState("");
   const [selectedFactKey,setSelectedFactKey]=useState("");
@@ -333,14 +335,15 @@ const PrehistoryPanel = ({ details, onDetailsChange, onDomainState, parentBusy =
   const polities = useMemo(() => collectScenarioPoliticalPolities(world)
     .map((entry) => entry.polityKey), [world]);
   const dayOneProblems = useMemo(() => dayOneEditorProblems(draft, { startDate }), [draft, startDate]);
+  const activeWorldProblems=verifiedWorldProblems?.draft===draft && verifiedWorldProblems.world===world && verifiedWorldProblems.canonicalDraft===canonicalDraft ? verifiedWorldProblems.problems : null;
   const dayOneProblemsByKey = useMemo(() => {
     const map = new Map();
-    for (const entry of dayOneProblems) {
+    for (const entry of [...dayOneProblems,...(activeWorldProblems||[])]) {
       const key = String(entry.family) + ":" + String(entry.index);
       map.set(key, [...(map.get(key) || []), entry.problem]);
     }
     return map;
-  }, [dayOneProblems]);
+  }, [dayOneProblems,activeWorldProblems]);
   const eventCount = draft.events.length;
 
   const setEvents = (events) => setDraft((current) => ({ ...current, events }));
@@ -449,9 +452,11 @@ const PrehistoryPanel = ({ details, onDetailsChange, onDomainState, parentBusy =
     const stagedWorld = canonicalDirty ? { ...world, agreements: canonicalValidation.agreements } : world;
     const verified = dayOneEditorProblems(draft, { startDate, world: stagedWorld, verifyWorld: true });
     if (verified.length) {
+      setVerifiedWorldProblems({draft,world,canonicalDraft,problems:verified});
       setError("Day-one facts could not be saved: " + verified.map((entry) => entry.problem).join(" "));
       return;
     }
+    setVerifiedWorldProblems(null);
     const record = normalizeScenarioPrehistory({ ...draft, prompt });
     const worldPatch = {
       ...(changed || (!agreementsOnly&&!saved && Boolean(briefing)) ? { prehistory: record } : {}),
@@ -598,7 +603,34 @@ const PrehistoryPanel = ({ details, onDetailsChange, onDomainState, parentBusy =
       <button type="button" className="oh-tap" style={buttonStyle} disabled={blocked} onClick={()=>setDiplomacyReview(null)}>Cancel</button>
     </div>}
   </section>:null;
+  const resolveConflict=(entry,choice)=>{
+    const stagedWorld=canonicalDirty?{...world,agreements:canonicalValidation.agreements}:world;
+    try {
+      const next=resolveDayOneRelationConflict(draft,{world:stagedWorld,startDate,index:entry.index,conflict:entry.relationConflict,choice});
+      setDraft(current=>current===draft?next:current);
+      setVerifiedWorldProblems(null);setError("");setMessage("Relationship conflict resolved in the draft. Review and save the remaining changes.");
+      setSelectedFactKey("");
+    } catch (nextError) { setError(nextError?.message||String(nextError)); }
+  };
   const actionsSection = (<div className={designer?"oh-ad-history-actions":undefined}>
+      {(activeWorldProblems||[]).filter(entry=>entry.relationConflict).map(entry=>{
+        const c=entry.relationConflict;
+        return <section key={c.factRef} role="alert" style={{...sectionStyle,marginTop:"0.6rem",overflowWrap:"anywhere"}}>
+          <strong>Conflicting Day-one relationship</strong>
+          <div data-no-translate>{c.a} / {c.b} ({c.id}; {c.factRef})</div>
+          <div>{c.origin==="native-baseline"?"Existing scenario score:":"Earlier Day-one fact score:"} <strong data-no-translate>{c.existingScore}</strong></div>
+          <div>Draft score: <strong data-no-translate>{c.incomingScore}</strong></div>
+          {c.existingSummary&&<div data-no-translate>{c.existingSummary}</div>}
+          {c.incomingSummary&&c.incomingSummary!==c.existingSummary&&<div data-no-translate>{c.incomingSummary}</div>}
+          <div style={hintStyle}>Resolve the conflicting scores before saving. Other draft changes will be preserved.</div>
+          <div style={{display:"flex",gap:"0.4rem",flexWrap:"wrap",marginTop:"0.4rem"}}>
+            {c.origin==="native-baseline"&&<button type="button" disabled={blocked} className="oh-tap" style={buttonStyle} onClick={()=>resolveConflict(entry,"keep-baseline")}>Use existing score and wording</button>}
+            <button type="button" disabled={blocked} className="oh-tap" style={buttonStyle} onClick={()=>{if(window.confirm("Remove only this conflicting Day-one fact from the draft?"))resolveConflict(entry,"remove");}}>Remove conflicting fact</button>
+            {designer&&!agreementsOnly&&<button type="button" disabled={blocked} className="oh-tap" style={buttonStyle} onClick={()=>{setHistoryView("facts");setFactFilter("relation");setRecordSearch("");setSelectedFactKey(["canonicalUpdates",entry.index].join(":"));}}>Review relationship</button>}
+          </div>
+          <div style={hintStyle}>To change the native scenario relationship itself, remove the conflicting fact and edit the relationship in the Map Editor.</div>
+        </section>;
+      })}
       {error ? <div style={{ color: "#fca5a5", fontSize: "0.72rem", lineHeight: 1.5, marginTop: "0.7rem", overflowWrap: "anywhere" }}>{error}</div> : null}
       {message ? <div style={{ color: "rgba(255,255,255,0.72)", fontSize: "0.72rem", lineHeight: 1.5, marginTop: "0.7rem" }}>{message}</div> : null}
       {problems.length ? <div style={{ color: "#fca5a5", fontSize: "0.72rem", lineHeight: 1.5, marginTop: "0.7rem" }}>Fix the events marked above before saving.</div> : null}

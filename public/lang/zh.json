@@ -19690,5 +19690,16 @@
   "Support estimates are inconsistent.": "Support estimates are inconsistent.",
   "Popular support": "Popular support",
   "Memberships and institutional history": "Memberships and institutional history",
-  "Support": "Support"
+  "Support": "Support",
+  "Conflicting Day-one relationship": "开局关系存在冲突",
+  "Draft score:": "草稿评分：",
+  "Earlier Day-one fact score:": "先前开局态势条目的评分：",
+  "Existing scenario score:": "剧本现有评分：",
+  "Relationship conflict resolved in the draft. Review and save the remaining changes.": "草稿中的关系冲突已解决。请检查并保存其余更改。",
+  "Remove conflicting fact": "移除冲突条目",
+  "Remove only this conflicting Day-one fact from the draft?": "仅从草稿中移除此冲突的开局态势条目？",
+  "Review relationship": "检查关系",
+  "Resolve the conflicting scores before saving. Other draft changes will be preserved.": "请先解决评分冲突再保存。草稿中的其他更改将保留。",
+  "To change the native scenario relationship itself, remove the conflicting fact and edit the relationship in the Map Editor.": "若要更改剧本本身的基础关系，请移除冲突条目，并在地图编辑器中编辑该关系。",
+  "Use existing score and wording": "使用现有评分和描述"
 }

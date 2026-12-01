@@ -21640,5 +21640,16 @@
   "assessed without changes",
   "awaiting assessment",
   "incomplete assessments",
-  "profiles with proposed changes"
+  "profiles with proposed changes",
+  "Conflicting Day-one relationship",
+  "Draft score:",
+  "Earlier Day-one fact score:",
+  "Existing scenario score:",
+  "Relationship conflict resolved in the draft. Review and save the remaining changes.",
+  "Remove conflicting fact",
+  "Remove only this conflicting Day-one fact from the draft?",
+  "Review relationship",
+  "Resolve the conflicting scores before saving. Other draft changes will be preserved.",
+  "To change the native scenario relationship itself, remove the conflicting fact and edit the relationship in the Map Editor.",
+  "Use existing score and wording"
 ]

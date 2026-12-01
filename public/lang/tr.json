@@ -19690,5 +19690,16 @@
   "Support estimates are inconsistent.": "Support estimates are inconsistent.",
   "Popular support": "Popular support",
   "Memberships and institutional history": "Memberships and institutional history",
-  "Support": "Support"
+  "Support": "Support",
+  "Conflicting Day-one relationship": "Çelişen ilk gün ilişkisi",
+  "Draft score:": "Taslak puanı:",
+  "Earlier Day-one fact score:": "Önceki ilk gün gerçeğinin puanı:",
+  "Existing scenario score:": "Mevcut senaryo puanı:",
+  "Relationship conflict resolved in the draft. Review and save the remaining changes.": "Taslakta ilişki çelişkisi çözüldü. Kalan değişiklikleri inceleyip kaydedin.",
+  "Remove conflicting fact": "Çelişen gerçeği kaldır",
+  "Remove only this conflicting Day-one fact from the draft?": "Yalnızca bu çelişen ilk gün gerçeği taslaktan kaldırılsın mı?",
+  "Review relationship": "İlişkiyi incele",
+  "Resolve the conflicting scores before saving. Other draft changes will be preserved.": "Kaydetmeden önce çelişen puanları çözün. Diğer taslak değişiklikleri korunacaktır.",
+  "To change the native scenario relationship itself, remove the conflicting fact and edit the relationship in the Map Editor.": "Senaryonun temel ilişkisini değiştirmek için çelişen gerçeği kaldırın ve ilişkiyi harita düzenleyicisinde düzenleyin.",
+  "Use existing score and wording": "Mevcut puanı ve ifadeyi kullan"
 }

@@ -19690,5 +19690,16 @@
   "Support estimates are inconsistent.": "Support estimates are inconsistent.",
   "Popular support": "Popular support",
   "Memberships and institutional history": "Memberships and institutional history",
-  "Support": "Support"
+  "Support": "Support",
+  "Conflicting Day-one relationship": "Hubungan hari pertama yang bertentangan",
+  "Draft score:": "Skor draf:",
+  "Earlier Day-one fact score:": "Skor fakta hari pertama sebelumnya:",
+  "Existing scenario score:": "Skor skenario yang ada:",
+  "Relationship conflict resolved in the draft. Review and save the remaining changes.": "Konflik hubungan telah diselesaikan dalam draf. Tinjau dan simpan perubahan lainnya.",
+  "Remove conflicting fact": "Hapus fakta yang bertentangan",
+  "Remove only this conflicting Day-one fact from the draft?": "Hapus hanya fakta hari pertama yang bertentangan ini dari draf?",
+  "Review relationship": "Tinjau hubungan",
+  "Resolve the conflicting scores before saving. Other draft changes will be preserved.": "Selesaikan skor yang bertentangan sebelum menyimpan. Perubahan draf lainnya akan dipertahankan.",
+  "To change the native scenario relationship itself, remove the conflicting fact and edit the relationship in the Map Editor.": "Untuk mengubah hubungan dasar skenario, hapus fakta yang bertentangan lalu edit hubungan di editor peta.",
+  "Use existing score and wording": "Gunakan skor dan redaksi yang ada"
 }
