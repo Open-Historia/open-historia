@@ -87,7 +87,7 @@ test("the tool bar keeps its layout: a rail at the left edge, a count at its hea
   // Its keys, top to bottom, with a rule between each group: picking and moving; the mode troops are in; where
   // they are sent; what an army is made of; what is built and what sails.
   const keys = [...rail.matchAll(/<RailKey label="([^"]+)"|<(Rule) \/>/g)].map((match) => match[1] ?? "|");
-  assert.deepEqual(keys, ["Select", "Move", "Advance", "Formation", "|", "At ease", "Station", "Defend", "Attack", "Conquer", "|", "Take", "Fall back", "Release", "Stand down", "|", "Call up", "Army", "Aircraft", "|", "Fortify", "Fleets", "Supply"]);
+  assert.deepEqual(keys, ["Select", "Move", "Advance", "Formation", "|", "At ease", "Station", "Defend", "Attack", "Conquer", "|", "Take", "Fall back", "Release", "Withdraw", "|", "Call up", "Army", "Aircraft", "|", "Fortify", "Fleets", "Supply"]);
   // What troops do is their mode, a key each, and the key of the mode those picked out are all in is lit. Only
   // conquering takes ground; moving takes none.
   assert.match(rail, /label="Move" title="Move: draw the way the formations picked out are to go, and they go along it to its end"/);

@@ -22,7 +22,7 @@
 //   At ease, Station,       the mode of the formations picked out (runtime/forces/state.js MODES). The key of the
 //   Defend, Attack, Conquer mode they are all in is lit. Only conquering takes ground
 //   Take, Fall back,        go through a region and take the whole of it; break off to a place; leave whatever
-//   Release, Stand down     order they are under; go home, or be stood down and their men sent home (its plate:
+//   Release, Withdraw       order they are under; go home, or be stood down and their men sent home (its plate:
 //                           forcesPlates.jsx StandDownPlate), those picked out or, with none picked out, all of them
 //   Call up, Army           new formations raised at home, near a town clicked on the map where one is; an army
 //                           made of those picked out
@@ -238,7 +238,7 @@ const ForcesRail = ({ shown, top, isMobile, tool, picked, locked, turnRunning, n
         <RailKey label="Fall back" title="Fall back: these formations break off and go to a place" on={tool === "fallback"} disabled={locked || none} onClick={() => onTool("fallback")}><FallBackIcon /></RailKey>
         <RailKey label="Release" title="Release: these formations leave the order they are under" disabled={locked || none} onClick={onRelease}><ReleaseIcon /></RailKey>
         {/* Home: those picked out, or with none picked out all of the player's, withdrawn to their towns or stood down. */}
-        <RailKey label="Stand down" title="Stand down: withdraw the formations picked out home, or all of yours with none picked out, or stand them down and send their men home" on={plate === "standdown"} disabled={locked || formations === 0} onClick={() => onPlate("standdown")}><StandDownIcon /></RailKey>
+        <RailKey label="Withdraw" title="Withdraw or stand down: withdraw the formations picked out home, or all of yours with none picked out, or stand them down and send their men home" on={plate === "standdown"} disabled={locked || formations === 0} onClick={() => onPlate("standdown")}><StandDownIcon /></RailKey>
         <Rule />
         {/* What an army is made of: more formations raised at home, and those picked out put under one general. */}
         <RailKey label="Call up" title="Call up: raise new formations from your country's men, in your own towns" on={tool === "callup"} disabled={locked} onClick={() => onTool("callup")}><CallUpIcon /></RailKey>

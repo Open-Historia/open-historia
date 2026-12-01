@@ -170,7 +170,7 @@ test("Stand down: a key on the rail, a plate that withdraws home or disbands (as
   const rail = read("forcesRail.jsx");
   const panel = read("forcesRoom.jsx");
   const plates = read("forcesPlates.jsx");
-  assert.match(rail, /<RailKey label="Stand down" title="[^"]+" on=\{plate === "standdown"\} disabled=\{locked \|\| formations === 0\} onClick=\{\(\) => onPlate\("standdown"\)\}>/, "it needs no formation picked out");
+  assert.match(rail, /<RailKey label="Withdraw" title="[^"]+" on=\{plate === "standdown"\} disabled=\{locked \|\| formations === 0\} onClick=\{\(\) => onPlate\("standdown"\)\}>/, "it needs no formation picked out");
   assert.match(panel, /const units = pickedOwn\.length > 0 \? pickedOwn : mine\.map\(\(formation\) => formation\.id\);\s*if \(await act\(\{ op: "standdown", units \}\)\)/, "the existing op, for those picked out or for all");
   assert.match(panel, /homewardOrder\(pickedOwn\.length > 0 \? pickedBody : mine, homeTowns, view\?\.atlas\?\.measure\)/);
   assert.match(panel, /await giveOrders\(\[\{ kind: homeward\.kind, units: homeward\.units, to: homeward\.to, slots: homeward\.slots \}\]\);/, "through the same door as any order");
