@@ -11,7 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { basesOf, boundsOf, goingHome, homewardOrder, sendBackOrder, warPlaces, wayFromBody } from "./forcesRoomData.js";
+import { armiesOf, basesOf, boundsOf, goingHome, homewardOrder, sendBackOrder, warPlaces, wayFromBody } from "./forcesRoomData.js";
 import { applyForcesOp } from "../../runtime/forces/ops.js";
 import { emptyForces, withFormations } from "../../runtime/forces/state.js";
 
@@ -127,6 +127,22 @@ test("Supply shades by area as the engine works it out, the enemy's cut-off grou
   assert.match(panel, /supplyKm2=\{supply\?\.km2 \?\? null\}/);
   assert.match(read("../Map/WarRoomLayers.jsx"), /"theirs-cut", "rgba\(236, 231, 218, 0\.34\)",/);
   assert.doesNotMatch(read("../Map/ForcesLayers.jsx"), /forces-supply-source/, "drawn once, not twice");
+});
+
+test("each army says what it is doing, near which place, and how many of it are cut off", () => {
+  const [forces, made] = withFormations(emptyForces(), [
+    { owner: "Aland", kind: "infantry", lng: 20, lat: 50, strength: 100, state: "cut-off", mode: "attack" },
+    { owner: "Aland", kind: "infantry", lng: 22, lat: 50, strength: 100, mode: "attack" },
+    { owner: "Aland", kind: "infantry", lng: 24, lat: 50, strength: 100, mode: "defend" },
+  ]);
+  const ids = made.map((formation) => formation.id);
+  const armed = applyForcesOp(forces, { op: "army", units: ids, name: "First" }, { player: "Aland" }).forces;
+  const [army] = armiesOf(armed, "Aland").armies;
+  assert.deepEqual({ cut: army.cut, dry: army.dry, mode: army.mode, at: army.at }, { cut: 1, dry: 1, mode: "attack", at: [22, 50] });
+  const panel = read("forcesRoom.jsx");
+  assert.match(panel, /<ArmyStatus group=\{army\} standing=\{orders\.standing\} names=\{names\} \/>/);
+  assert.match(panel, /\{near && <>, near <Name>\{near\}<\/Name><\/>\}/, "near a place by its name");
+  assert.match(panel, /\{group\.cut > 0 && <span style=\{\{ color: ALARM \}\}>; \{group\.cut\} cut off<\/span>\}/);
 });
 
 test("Stand down: a key on the rail, a plate that withdraws home or disbands (asked twice), and all of them with none picked out", () => {

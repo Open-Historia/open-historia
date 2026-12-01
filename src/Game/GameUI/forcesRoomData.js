@@ -48,7 +48,27 @@ const summed = (formations) => {
     // Those with nothing left to eat, or cut off from their country.
     dry: body.filter((formation) => formation.dry > 0 || formation.state === "cut-off").length,
     fighting: body.filter((formation) => formation.state === "fighting").length,
+    // Those cut off from their country, of them.
+    cut: body.filter((formation) => formation.state === "cut-off").length,
+    // The mode most of them are in, and where the middle of them is (for the place they are near).
+    mode: modeCounts(body)[0]?.mode ?? "",
+    at: middleOf(body),
   };
+};
+
+// The middle of some formations, longitudes the short way round from the first: [lng, lat], or null.
+const middleOf = (body) => {
+  if (body.length === 0) return null;
+  let lng = 0;
+  let lat = 0;
+  for (const formation of body) {
+    let at = formation.lng;
+    while (at - body[0].lng > 180) at -= 360;
+    while (at - body[0].lng < -180) at += 360;
+    lng += at;
+    lat += formation.lat;
+  }
+  return [lng / body.length, lat / body.length];
 };
 
 // The player's armies, each with its formations, and those in no army.

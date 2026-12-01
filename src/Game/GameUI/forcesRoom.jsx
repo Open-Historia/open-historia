@@ -170,6 +170,24 @@ const OrderWords = ({ order, names, home = false }) => {
   return spot ? <>Hold at {there}</> : <>Hold</>;
 };
 
+// What an army (or the formations in none) is doing, near which place, and how many of it are cut off: the order it
+// is under where it is under one (the newest of them), else the mode most of it is in.
+//   group     forcesRoomData.js armiesOf: an army, or `loose`
+//   standing  the orders that stand (ordersOf), names the room's placeNamer
+const ArmyStatus = ({ group, standing, names }) => {
+  const order = standing.find((entry) => entry.ids.some((id) => group.ids.includes(id))) ?? null;
+  const where = group.at ? names.at(group.at[0], group.at[1]) : null;
+  const near = where ? where.town || where.region : "";
+  return (
+    <div data-oh-war-room-army-status="" style={softText}>
+      {order ? <><OrderWords order={order} names={names} /></> : <span style={{ textTransform: "capitalize" }}><ModeWord mode={group.mode} /></span>}
+      {near && <>, near <Name>{near}</Name></>}
+      {group.cut > 0 && <span style={{ color: ALARM }}>; {group.cut} cut off</span>}
+      .
+    </div>
+  );
+};
+
 // Incursions gathered by whose they are (`found`, by name), each country once with every region named of it.
 const gatherIncursions = (found, entries) => {
   for (const entry of entries) {
@@ -1412,6 +1430,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
                         {army.fighting > 0 && <> · {army.fighting} fighting</>}
                         {army.dry > 0 && <span style={{ color: ALARM }}> · {army.dry} out of supply</span>}
                       </div>
+                      <ArmyStatus group={army} standing={orders.standing} names={names} />
                     </div>
                   ))}
                   {loose.count > 0 && (
@@ -1426,6 +1445,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
                         {loose.fighting > 0 && <> · {loose.fighting} fighting</>}
                         {loose.dry > 0 && <span style={{ color: ALARM }}> · {loose.dry} out of supply</span>}
                       </div>
+                      <ArmyStatus group={loose} standing={orders.standing} names={names} />
                     </div>
                   )}
                 </div>
