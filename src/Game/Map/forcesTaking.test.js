@@ -335,3 +335,14 @@ test("the ground being taken is worked out again only when what it is made of ch
   // And the forces read once a record of them.
   assert.match(layers, /let read = readForces\.get\(raw\);/);
 });
+
+test("while the map is moved about during a run, a region whose own drawing is left out is always on the picture, across the date line too", async () => {
+  const fs = await import("node:fs");
+  const hook = fs.readFileSync(new URL("./useGroundTaking.js", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  // Laid out in the copy of the world nearest the view's middle.
+  assert.match(hook, /const shift = Math\.round\(\(middle - \(box\.west \+ box\.east\) \/ 2\) \/ 360\) \* 360;/);
+  assert.match(hook, /const x = \(\(sheetX\(ring\[at\]\[0\] \+ drawShift\) - layout\.x0\) \* layout\.scale - left\) \/ size;/);
+  // Held (its own fill left out) only where the picture covers it.
+  assert.match(hook, /if \(layout\) for \(const id of \[\.\.\.due\.keys\(\)\]\) if \(!layout\.covers\(id\)\) due\.delete\(id\);/);
+  assert.ok(hook.indexOf("if (!layout.covers(id)) due.delete(id);") < hook.indexOf("hold(new Set(due.keys()));"));
+});
