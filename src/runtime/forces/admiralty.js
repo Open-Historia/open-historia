@@ -11,8 +11,9 @@
 //   blockade      where it outweighs the enemy at sea by BLOCKADE_ODDS, what is left of its battleline and escorts
 //                 closes the coast of the enemy with the most coast it can reach; its submarines raid that enemy's
 //                 shipping whatever the odds (a blockade of their own). "blockade enemies"
-//   home waters   escorts with nothing to cover hunt the enemy's submarines where there are any (they are at their
-//                 best against them), else patrol off its own coast
+//   home waters   escorts with nothing to cover hunt the enemy's troops at sea where there are any (sailing by
+//                 themselves or in his laden transports), else his submarines (they are at their best against
+//                 them), else patrol off its own coast
 //   transports    lie in port until somebody sends them (the story, a player, a landing: naval.js landTroops)
 //
 // An order the story or a player gave a fleet is theirs: the admiralty leaves it alone while it stands. A fleet's
@@ -89,8 +90,15 @@ export const admiralty = (run, { played = new Set() } = {}) => {
     else if (home) give(spare(line), { kind: "patrol", to: home });
     if (target) give(subs, { kind: "blockade", against: target });
     const rest = spare(escorts);
+    // (The enemy's troops at sea: those sailing by themselves, and his transports laden with them.)
+    const convoys = [
+      ...run.troops.filter((troop) => !troop.gone && foeKeys.has(troop.key) && troop.region < 0 && !troop.aboard && !troop.flight),
+      ...enemyFleets.filter((ship) => ship.kind === "transports" && ship.cargo.length > 0),
+    ];
+    const convoy = nearestOf(run, convoys, home ?? [mine[0].lng, mine[0].lat]);
     const hunted = nearestOf(run, enemyFleets.filter((ship) => ship.kind === "submarines"), home ?? [mine[0].lng, mine[0].lat]);
-    if (hunted) give(rest, { kind: "attack", to: [hunted.lng, hunted.lat] });
+    if (convoy) give(rest, { kind: "hunt", to: [convoy.lng, convoy.lat] });
+    else if (hunted) give(rest, { kind: "attack", to: [hunted.lng, hunted.lat] });
     else if (target && ours >= BLOCKADE_ODDS * theirs) give(rest, { kind: "blockade", against: target });
     else if (home) give(rest, { kind: "patrol", to: home });
     for (const ship of free) {

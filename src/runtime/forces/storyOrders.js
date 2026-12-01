@@ -246,7 +246,7 @@ const fleetOrder = (run, owner, order, place) => {
   } else {
     const water = waterOf(run, place);
     if (!water) return { done: false, reason: "no water there" };
-    given = order.aim === "attack" ? { kind: "attack", to: water, ...(place.country ? { against: place.country } : {}), ...(seaName ? { sea: seaName } : {}) } : { kind: "patrol", to: water, ...(seaName ? { sea: seaName } : {}) };
+    given = order.aim === "attack" || order.aim === "hunt" ? { kind: order.aim, to: water, ...(place.country ? { against: place.country } : {}), ...(seaName ? { sea: seaName } : {}) } : { kind: "patrol", to: water, ...(seaName ? { sea: seaName } : {}) };
   }
   if (!given) return { done: false, reason: "the order could not be given" };
   const took = run.orderFleets(owner, ids, { ...given, by: "story" });
@@ -287,6 +287,14 @@ export const carryOutStoryOrder = (run, input, { played = new Set() } = {}) => {
   const place = order.place ? placeOf(run, order.place, owner) : null;
   if (order.place && !place) return { done: false, reason: `no place on the map called ${placeKeyOf(order.place).name}` };
   if (order.op === "fleet") return fleetOrder(run, owner, order, place);
+  if (order.op === "air") return run.sendWings(owner, { count: order.count, mission: order.aim, place, by: "story" });
+  if (order.op === "airlift") {
+    if (place.region < 0) return { done: false, reason: "troops are flown to ground, not to sea" };
+    const mine = nearest(run, owner, place.at).filter((troop) => !troop.out && troop.kind !== "garrison" && troop.region >= 0 && troop.region !== place.region);
+    const sent = order.count === 0 ? mine : mine.slice(0, order.count);
+    if (sent.length === 0) return { done: false, reason: "none of its formations to fly" };
+    return run.flyTo(owner, { troops: sent, place, by: "story" });
+  }
   if (order.op === "land") {
     if (place.region < 0) return { done: false, reason: "a landing is made on a coast, not at sea" };
     const mine = nearest(run, owner, place.at).filter((troop) => !troop.out && troop.kind !== "garrison" && troop.region !== place.region);

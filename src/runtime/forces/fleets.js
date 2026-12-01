@@ -36,7 +36,8 @@
 import { FLEETS_MOST, FULL_STRENGTH, NAVAL_KINDS, TRANSPORT_LIFT } from "./constants.js";
 import { pointOf } from "./state.js";
 
-export const FLEET_ORDERS = Object.freeze(["sail", "patrol", "blockade", "attack", "escort", "transport", "port"]);
+// (`hunt`: after the enemy's troops at sea, sailing by themselves or in his laden transports: naval.js goalOf.)
+export const FLEET_ORDERS = Object.freeze(["sail", "patrol", "blockade", "attack", "escort", "transport", "port", "hunt"]);
 export const FLEET_ORDER_STATES = Object.freeze(["standing", "under-way", "done", "stopped"]);
 export const FLEET_GIVERS = Object.freeze(["player", "staff", "story"]);
 export const FLEET_STATES = Object.freeze(["in-port", "at-sea", "fighting", "refitting"]);

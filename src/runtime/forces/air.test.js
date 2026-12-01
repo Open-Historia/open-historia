@@ -2,7 +2,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { AIR_INTERDICT, AIR_SUPPORT, airlift, airliftMost, yearOf } from "./air.js";
+import { AIR_INTERDICT, AIR_SUPPORT, airStaff, airlift, airliftMost, yearOf } from "./air.js";
+import { carryOutStoryOrder } from "./storyOrders.js";
+import { forceOrderLine, readForceOrder } from "../forceOrders.js";
 import { war, worldOf } from "./testKit.js";
 
 const legend = { A: "Aland", B: "Borduria", I: "Isla" };
@@ -18,7 +20,7 @@ const attack = (days, more = {}) => {
   world.order({ owner: "Aland", kind: "take", units: attackers.map((troop) => troop.id), regions: [world.id(0, 7)] });
   const wings = (more.wings ?? []).map(([owner, row, col, extra = {}], at) => {
     const [lng, lat] = world.place(row, col);
-    return { id: `w${at}`, owner, lng, lat, strength: 100, ...extra };
+    return { id: `w${at}`, owner, lng, lat, strength: 100, by: "player", ...extra };
   });
   const result = world.run(days, { ...more, wings });
   const left = (troops) => troops.reduce((sum, troop) => sum + (result.at(troop.id)?.strength ?? 0), 0);
@@ -43,7 +45,7 @@ test("close support and interdiction are by superiority and cover: a lone wing o
   for (const row of [0, 1, 2]) world.stand("Aland", row, 3);
   for (const row of [0, 1, 2]) world.stand("Borduria", row, 4);
   const [lng, lat] = world.place(1, 1);
-  const run = world.begin({ wings: [{ id: "w", owner: "Aland", lng, lat, strength: 100 }] });
+  const run = world.begin({ wings: [{ id: "w", owner: "Aland", lng, lat, strength: 100, by: "player" }] });
   run.step();
   const own = run.troops.filter((troop) => troop.owner === "Aland" && troop.airPunch > 1);
   const theirs = run.troops.filter((troop) => troop.owner === "Borduria" && troop.airLegs < 1);
@@ -58,7 +60,7 @@ test("wings sent to strike go for the enemy's troops below, though nobody fights
     const mine = world.stand("Aland", 1, 3);
     const theirs = world.stand("Borduria", 1, 4);
     const [lng, lat] = world.place(1, 1);
-    const result = world.run(6, { wings: [{ id: "w", owner: "Aland", lng, lat, strength: 100, mission }] });
+    const result = world.run(6, { wings: [{ id: "w", owner: "Aland", lng, lat, strength: 100, mission, by: "player" }] });
     return { mine: result.at(mine.id)?.strength ?? 0, theirs: result.at(theirs.id)?.strength ?? 0 };
   };
   const support = quiet("support");
@@ -116,7 +118,7 @@ test("troops at sea are caught by the enemy's aircraft within reach, the more by
     world.order({ owner: "Aland", kind: "take", units: troops.map((troop) => troop.id), regions: [world.id(1, 10)] });
     const given = wings.map(([owner, mission], at) => {
       const [lng, lat] = world.place(1, owner === "Isla" ? 11 : 0);
-      return { id: `w${at}`, owner, lng, lat, strength: 100, mission };
+      return { id: `w${at}`, owner, lng, lat, strength: 100, mission, by: "player" };
     });
     const result = world.run(12, { wings: given });
     return { lost: troops.reduce((sum, troop) => sum + 100 - (result.at(troop.id)?.strength ?? 0), 0), caught: result.log.filter((entry) => entry.k === "intercepted").length };
@@ -150,4 +152,71 @@ test("formations are flown from the year aircraft first carried troops, a few at
   assert.equal(after.sent.flown.length, 3);
   assert.equal(after.landed, 3);
   assert.equal(yearOf("-0500-01-01"), -500);
+});
+
+test("a country nobody plays sends its wings: to hunt the enemy's troops at sea within reach, to strike where it outweighs his air, else to support", () => {
+  const world = worldOf({ layout: strait(), legend, step: 1, wars: [war("Aland", "Isla")] });
+  world.stand("Aland", 1, 1);
+  const [lng, lat] = world.place(1, 11);
+  const run = world.begin({ wings: [{ id: "i1", owner: "Isla", lng, lat, strength: 100 }, { id: "a1", owner: "Aland", lng: world.place(1, 0)[0], lat: world.place(1, 0)[1], strength: 100 }] });
+  airStaff(run);
+  // (Each outweighs nobody twice over: they support.)
+  assert.deepEqual(run.wings.map((wing) => wing.mission), ["support", "support"]);
+  // Aland's troops put to sea: Isla's wing goes after them.
+  const troop = run.troops.find((entry) => entry.owner === "Aland");
+  troop.region = -1;
+  troop.lng = world.place(1, 6)[0];
+  airStaff(run);
+  assert.equal(run.wings.find((wing) => wing.id === "i1").mission, "hunt");
+  // A player's wing is its player's.
+  const mine = worldOf({ layout: strait(), legend, step: 1, wars: [war("Aland", "Isla")] }).begin({ wings: [{ id: "p", owner: "Isla", lng, lat, strength: 100, mission: "grounded", by: "player" }] });
+  airStaff(mine);
+  assert.equal(mine.wings[0].mission, "grounded");
+});
+
+test("the story's air lines send a country's wings, or its air arm, and fly its formations; a fleet line hunts convoys", () => {
+  assert.deepEqual(readForceOrder("air~Aland~all~region: B0-5~strike"), { op: "air", country: "Aland", count: 0, aim: "strike", place: "region: B0-5" });
+  assert.deepEqual(readForceOrder("airlift~Aland~2~region: B0-5"), { op: "airlift", country: "Aland", count: 2, place: "region: B0-5" });
+  assert.equal(forceOrderLine(readForceOrder("air~Aland~2~hunt")), "air~Aland~2~hunt");
+  assert.equal(readForceOrder("airlift~Aland~2"), null);
+  assert.equal(readForceOrder("fleet~Aland~all~sea: North Sea~hunt").aim, "hunt");
+  const world = worldOf({ layout: land(), legend, step: 1, era: 3, wars: [war("Aland", "Borduria")] });
+  world.stand("Aland", 1, 0);
+  world.stand("Aland", 0, 0);
+  world.stand("Borduria", 1, 6);
+  const [lng, lat] = world.place(1, 1);
+  const run = world.begin({ date: "1950-01-01", wings: [{ id: "w", owner: "Aland", lng, lat, strength: 100 }] });
+  const target = `${world.id(1, 6)}`;
+  const sent = carryOutStoryOrder(run, `air~Aland~all~${target}~strike`);
+  assert.equal(sent.done, true);
+  assert.equal(run.wings[0].mission, "strike");
+  assert.equal(run.wings[0].by, "story");
+  // Borduria has no wings: its air arm is sent.
+  assert.deepEqual(carryOutStoryOrder(run, `air~Borduria~all~${target}~support`), { done: true, wings: 0, arm: true });
+  const flown = carryOutStoryOrder(run, `airlift~Aland~1~${world.id(1, 5)}`);
+  assert.equal(flown.done, true);
+  assert.equal(run.troops.filter((troop) => troop.flight).length, 1);
+  for (let day = 0; day < 3; day += 1) run.step();
+  assert.ok(run.troops.some((troop) => troop.owner === "Aland" && troop.region === world.region(1, 5)), "the flown formation landed");
+  // Before aircraft carried troops, none is flown.
+  const early = worldOf({ layout: land(), legend, step: 1, wars: [war("Aland", "Borduria")] });
+  early.stand("Aland", 1, 0);
+  assert.equal(carryOutStoryOrder(early.begin({ date: "1900-01-01" }), `airlift~Aland~1~${early.id(1, 5)}`).done, false);
+});
+
+test("a fleet sent to hunt goes after the enemy's troops at sea, and cuts them up", () => {
+  const voyage = (hunting) => {
+    const world = worldOf({ layout: strait(), legend, step: 1, wars: [war("Aland", "Isla")] });
+    const troops = [world.stand("Aland", 0, 1), world.stand("Aland", 2, 1)];
+    world.order({ owner: "Aland", kind: "take", units: troops.map((troop) => troop.id), regions: [world.id(1, 10)] });
+    const hunter = world.fleet("Isla", 0, 9, { kind: "escorts" });
+    world.forces.fleets.find((entry) => entry.id === hunter.id).order = hunting
+      ? { kind: "hunt", to: world.place(1, 6), by: "player", state: "standing" }
+      : { kind: "port", by: "player", state: "standing" };
+    const result = world.run(12);
+    return troops.reduce((sum, troop) => sum + 100 - (result.at(troop.id)?.strength ?? 0), 0);
+  };
+  const idle = voyage(false);
+  const hunted = voyage(true);
+  assert.ok(hunted > idle, `hunted they lost ${hunted}, left alone ${idle}`);
 });

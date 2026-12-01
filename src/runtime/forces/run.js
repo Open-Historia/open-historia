@@ -45,7 +45,7 @@ import { createDirector } from "./director.js";
 import { kmBetween } from "./globe.js";
 import { createGround } from "./ground.js";
 import { admiralty } from "./admiralty.js";
-import { airResult, enlistWings, flyTroops, interceptCarried, skyDay, wearWings } from "./air.js";
+import { airResult, airStaff, enlistWings, flyTo, flyTroops, interceptCarried, sendWings, skyDay, wearWings } from "./air.js";
 import { commandSea, enlistFleets, fightAtSea, fleetEvening, fleetsResult, landCargo, landTroops, launchFleets, layDown, orderFleets, pressBlockades, raiseFleet, sailFleets, seaResult, stowCargo } from "./naval.js";
 import { drawLines } from "./lines.js";
 import { fileNearby, sheetOf } from "./nearby.js";
@@ -414,6 +414,9 @@ export const createForcesRun = (input = {}) => {
   run.orderFleets = (owner, fleets, given) => orderFleets(run, owner, fleets, given);
   run.layDown = (owner, count, given) => layDown(run, owner, count, given);
   run.landTroops = (owner, given) => landTroops(run, owner, given);
+  // (And its wings sent, and formations flown: air.js.)
+  run.sendWings = (owner, given) => sendWings(run, owner, given);
+  run.flyTo = (owner, given) => flyTo(run, owner, given);
   // A formation raised during the run.
   run.raise = (given) => {
     const record = formationRecord({ stock: 0, ...given, id: `f${run.next}` });
@@ -850,6 +853,7 @@ export const createForcesRun = (input = {}) => {
     // (Ships done in the yards put to sea, and the admiralties of the countries nobody plays order their fleets.)
     launchFleets(run);
     admiralty(run, { played });
+    airStaff(run, { played });
     index();
     markIdle();
     drawLines(run);

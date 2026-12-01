@@ -372,6 +372,27 @@ const goalOf = (run, ship) => {
     }
     return prey ? [prey.lng, prey.lat] : order.to ?? null;
   }
+  if (order.kind === "hunt") {
+    // The nearest of the enemy's troops at sea within its sortie of where it was sent (his transports laden with them
+    // among them), else that place: it falls on them as any warship does (fightAtSea).
+    const reach = COMMAND_KM[run.era] * SORTIE_COMMANDS;
+    const about = order.to ?? [ship.lng, ship.lat];
+    let prey = null;
+    let least = Infinity;
+    const consider = (lng, lat, owner) => {
+      if (!run.relations.hostile(ship.owner, owner)) return;
+      if (order.against && nameKey(owner) !== nameKey(order.against)) return;
+      if (kmBetween(lng, lat, about[0], about[1], run.atlas.measure) > reach) return;
+      const km = kmBetween(lng, lat, ship.lng, ship.lat, run.atlas.measure);
+      if (km < least) {
+        least = km;
+        prey = [lng, lat];
+      }
+    };
+    for (const troop of run.troops) if (!troop.gone && troop.region < 0 && !troop.aboard && !troop.flight) consider(troop.lng, troop.lat, troop.owner);
+    for (const other of run.fleets) if (!other.gone && other.kind === "transports" && other.cargo.length > 0) consider(other.lng, other.lat, other.owner);
+    return prey ?? order.to ?? null;
+  }
   if (order.kind === "escort") {
     // The middle of what it covers that is still afloat or still to sail.
     let lng = 0;

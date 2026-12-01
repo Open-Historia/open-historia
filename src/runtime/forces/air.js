@@ -158,10 +158,14 @@ export const enlistWings = (run, input) => {
       attack: Number(given.attack) > 0 ? Number(given.attack) : 1,
       toughness: Number(given.toughness) > 0 ? Number(given.toughness) : 1,
       own: given.own === true,
+      // (Who said what it does: a player's or the story's mission stands; the air staff's is changed as it sees fit.)
+      by: ["player", "story"].includes(given.by) ? given.by : "",
       over: -1,
       flew: false,
     });
   }
+  // What the story said a country's air arm is to do (story lines: air~Germany~all~region: Kursk~strike).
+  run.armOrders = new Map();
   run.bombs = list(input.bombs).filter((bomb) => finite(bomb?.lng) && finite(bomb?.lat) && Number(bomb?.km) > 0 && Number(bomb?.hit) > 0);
 };
 
@@ -193,6 +197,11 @@ const airArms = (run, areas) => {
       const id = `air arm|${key}|${at}`;
       if (!run.armWings.has(id)) run.armWings.set(id, { id, owner: entry.owner, key, strength: FULL_STRENGTH, began: FULL_STRENGTH, mission: "support", target: null, attack: 1, toughness: 1, own: false, arm: true, over: -1, flew: false, lng: 0, lat: 0 });
       const wing = run.armWings.get(id);
+      const said = run.armOrders.get(key);
+      if (said) {
+        wing.mission = said.mission;
+        wing.target = said.target;
+      }
       if (wing.strength > 0) arms.push(wing);
     }
   }
@@ -353,6 +362,78 @@ export const wearWings = (run) => {
       wing.changed = true;
     }
   }
+};
+
+// ---- who sends the wings ----------------------------------------------------------------
+
+// The air staff of every country nobody plays, each morning, for the wings nobody else sent: the enemy's troops at
+// sea or in the air within reach are hunted; where its side outweighs the enemy's wings about by STRIKE_ODDS it
+// strikes the troops below; else it supports its own.
+export const STRIKE_ODDS = 2;
+export const airStaff = (run, { played = new Set() } = {}) => {
+  const reach = WING_SEA_KM[run.era] ?? 0;
+  const { measure } = run.atlas;
+  for (const wing of run.wings) {
+    if (!(wing.strength > 0) || wing.by || played.has(wing.key) || !run.relations.fights(wing.owner)) continue;
+    let prey = false;
+    for (const troop of run.troops) {
+      if (troop.gone || troop.region >= 0 || !run.relations.hostile(wing.owner, troop.owner)) continue;
+      if (kmBetween(wing.baseLng, wing.baseLat, troop.lng, troop.lat, measure) < reach) {
+        prey = true;
+        break;
+      }
+    }
+    if (prey) {
+      wing.mission = "hunt";
+      continue;
+    }
+    let ours = 0;
+    let theirs = 0;
+    for (const other of run.wings) {
+      if (!(other.strength > 0) || kmBetween(wing.baseLng, wing.baseLat, other.baseLng, other.baseLat, measure) > 2 * run.airReach) continue;
+      const weight = other.strength * (run.airOf(other.owner) || (other.own ? 1 : 0)) * other.attack;
+      if (other.key === wing.key || run.relations.together(wing.owner, other.owner)) ours += weight;
+      else if (run.relations.hostile(wing.owner, other.owner)) theirs += weight;
+    }
+    wing.mission = ours >= STRIKE_ODDS * theirs ? "strike" : "support";
+  }
+};
+
+// The story's word on a country's wings: so many of them nearest a place (all of them for 0) sent to do something
+// there; its air arm too, where it has no wings of its own. Returns what was done, as storyOrders.js tells it.
+export const sendWings = (run, owner, { count = 0, mission = "support", place = null, by = "story" } = {}) => {
+  if (!AIR_MISSIONS.includes(mission)) return { done: false, reason: `no such mission as ${mission}` };
+  if (!(run.airReach > 0)) return { done: false, reason: "nothing flew yet" };
+  const key = nameKey(owner);
+  const at = place?.at ?? null;
+  const mine = run.wings.filter((wing) => wing.key === key && wing.strength > 0);
+  if (mine.length === 0) {
+    if (!(run.airOf(owner) > 0)) return { done: false, reason: "it has no air force" };
+    run.armOrders.set(key, { mission, target: at });
+    return { done: true, wings: 0, arm: true };
+  }
+  const near = at ? [...mine].sort((one, other) => kmBetween(one.baseLng, one.baseLat, at[0], at[1], run.atlas.measure) - kmBetween(other.baseLng, other.baseLat, at[0], at[1], run.atlas.measure) || (one.id < other.id ? -1 : 1)) : mine;
+  const sent = count > 0 ? near.slice(0, count) : near;
+  for (const wing of sent) {
+    wing.mission = mission;
+    wing.target = at;
+    wing.by = by;
+    wing.changed = true;
+  }
+  return { done: true, wings: sent.length };
+};
+
+// Formations of a country flown to a place by the story or a player: those nearest it, so many (all for 0), given
+// to take it where it is the enemy's and to hold it where it is not, as they land.
+export const flyTo = (run, owner, { troops, place, by = "story" }) => {
+  const sent = airlift(run, owner, troops, place);
+  if (sent.flown.length === 0) return { done: false, reason: sent.reason };
+  const holder = run.holders.holder(place.region);
+  const enemy = run.relations.hostile(owner, holder);
+  const id = run.atlas.regions[place.region].id;
+  run.give({ owner, by, kind: enemy ? "take" : "move", units: sent.flown.map((troop) => troop.id), ...(enemy ? { regions: [id] } : { to: place.at }) });
+  // (Given an order, a formation in the air still flies: it takes the order up where it lands.)
+  return { done: true, flown: sent.flown.length };
 };
 
 // ---- bombs ------------------------------------------------------------------------------
