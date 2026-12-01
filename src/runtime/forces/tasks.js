@@ -658,13 +658,39 @@ const taskOfAttack = (run, order) => {
   else close(run, order, "done", "no enemy formation is left there to fight");
 };
 
+// A formation given a way drawn on the map joins it where it already is. The war room draws the way from where the
+// drag began, and that place is among the formations picked out, not behind them: one already beside the way, or past
+// its first places, went back to them first (it had got to none of them: march.js counts only those it reaches). So on
+// the day the order is given each formation is counted past every place it stands within JOIN_KM of, or nearer the
+// place after it than that place itself is: it is beside that place or beyond it. The way's end is never passed so.
+// (The old engine's routes did the same: a troop beside the first stretch, or near its first point, skipped it.)
+export const JOIN_KM = 20;
+const joinWay = (run, order) => {
+  const { measure } = run.atlas;
+  const points = [...order.via, order.to ?? order.via[order.via.length - 1]];
+  for (const troop of order.troops) {
+    if (troop.region < 0 || (order.passed[troop.id] ?? 0) > 0) continue;
+    let at = 0;
+    while (at < order.via.length) {
+      const [place, next] = [points[at], points[at + 1]];
+      const here = kmBetween(troop.lng, troop.lat, place[0], place[1], measure);
+      if (here > JOIN_KM && kmBetween(troop.lng, troop.lat, next[0], next[1], measure) >= kmBetween(place[0], place[1], next[0], next[1], measure)) break;
+      at += 1;
+    }
+    if (at > 0) order.passed[troop.id] = at;
+  }
+};
+
 const taskOfPlace = (run, order, kind) => {
   const goals = goalsOf(run, order);
   // Along a way drawn on the map, each makes for the next place on it it has not got to, and goes on from there
   // along the rest (`then`) as far as its day takes it; the march counts each it gets to in the order's `passed`.
   // In an advance, each along its own arrow.
-  const along = Array.isArray(order.via) && order.via.length > 0 ? wayAhead(run, order, goals) : order.arrows ? arrowsAhead(order, goals) : null;
-  if (along && !order.passed) order.passed = {};
+  const drawnWay = Array.isArray(order.via) && order.via.length > 0;
+  if ((drawnWay || order.arrows) && !order.passed) order.passed = {};
+  // (Joined where each stands, the day it is given: joinWay.)
+  if (drawnWay && order.issued === run.dateOf(run.day)) joinWay(run, order);
+  const along = drawnWay ? wayAhead(run, order, goals) : order.arrows ? arrowsAhead(order, goals) : null;
   order.troops.forEach((troop, index) => {
     const way = along ? along[index] : null;
     const goal = way ? way[0] ?? null : goals[index];

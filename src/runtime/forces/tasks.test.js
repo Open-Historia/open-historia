@@ -261,3 +261,30 @@ test("the golden spiral: the first on the place, each after it the golden angle 
   assert.ok(least >= 1 - 1e-9, `the nearest two a step apart (${least})`);
   assert.ok(Math.abs(GOLDEN_ANGLE - (137.50776405 * Math.PI) / 180) < 1e-9);
 });
+
+test("formations given a way drawn from where the drag began join it where they stand, and never walk back to its start", () => {
+  // The war room's Move sends the way from where the drag began (GameUI/forcesRoom.jsx): that place is among the
+  // formations picked out. Each had got to none of the way's places, and one well along it walked back to the first.
+  // (Before the railway, so that a day takes nobody to the next place on the way.)
+  const kit = worldOf({ layout: ["AAAAAA", "AAAAAA", "AAAAAA"], legend, step: 1, era: 1 });
+  const ahead = kit.stand("Aland", 1, 1);
+  const beside = kit.stand("Aland", 1, 0, { north: 0.15 });
+  const behind = kit.stand("Aland", 1, 0, { east: -0.45 });
+  const via = [kit.place(1, 0), kit.place(1, 3)];
+  const to = kit.place(1, 5);
+  const order = kit.order({ owner: "Aland", kind: "move", units: [ahead.id, beside.id, behind.id], to, via });
+  const run = kit.begin();
+  const at = (troop) => run.troops.find((entry) => entry.id === troop.id);
+  const from = new Map([ahead, beside, behind].map((troop) => [troop.id, [troop.lng, troop.lat]]));
+  run.step();
+  const live = run.orders.find((entry) => entry.id === order.id);
+  assert.equal(live.passed[ahead.id], 1, "one past the drag's start is counted past it");
+  assert.equal(live.passed[beside.id], 1, "and one beside it");
+  assert.equal(live.passed[behind.id] ?? 0, 0, "one behind it still goes by it");
+  const km = (one, other) => kmBetween(one[0], one[1], other[0], other[1], run.atlas.measure);
+  for (const troop of [ahead, beside]) {
+    const now = [at(troop).lng, at(troop).lat];
+    assert.ok(km(now, via[1]) < km(from.get(troop.id), via[1]) - 1, `${troop.id} went on toward the next place, not back`);
+    assert.ok(now[0] >= from.get(troop.id)[0] - 1e-9, `${troop.id} did not step back west`);
+  }
+});
