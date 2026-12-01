@@ -38,7 +38,7 @@
 // Pure, the same on every machine, and runs in bare node.
 
 import { linkPlace } from "./atlas.js";
-import { CLEAR_SHARE, FRONT_KM_OF_TAKE, LINK_KM, STAFF_ALL_OUT_ODDS, STAFF_ATTACK_ODDS, STAFF_CALL_UP_CEILING, STAFF_CALL_UP_DAYS, STAFF_CALL_UP_LOSING, STAFF_CALL_UP_MOBILISE, STAFF_CALL_UP_THIN, STAFF_CAPITAL_THREAT_KM, STAFF_EVERY_DAYS, STAFF_HOLDS_AGAINST, STAFF_HOMELAND_SHARE, STAFF_RESERVE, STAFF_THIN_SHARE, TAKE_KM } from "./constants.js";
+import { CLEAR_SHARE, FRONT_KM_OF_TAKE, LINK_KM, STAFF_ALL_OUT_ODDS, STAFF_ATTACKER_ADVANCES, STAFF_ATTACK_ODDS, STAFF_CALL_UP_CEILING, STAFF_CALL_UP_DAYS, STAFF_CALL_UP_LOSING, STAFF_CALL_UP_MOBILISE, STAFF_CALL_UP_THIN, STAFF_CAPITAL_THREAT_KM, STAFF_DEFENDER_ADVANCES, STAFF_DIGS_IN_UNDER, STAFF_EVERY_DAYS, STAFF_HOLDS_AGAINST, STAFF_HOMELAND_SHARE, STAFF_RESERVE, STAFF_RETAKE_ODDS, STAFF_THIN_SHARE, TAKE_KM } from "./constants.js";
 import { deployAttack, deployDefence, deployReserve, waitingOrders } from "./deploy.js";
 import { LINE_DENSITY } from "./formationKinds.js";
 import { bearingOf, kmBetween, pointBetween } from "./globe.js";
@@ -319,18 +319,81 @@ export const plainStaff = (run, owner, posture = "attack") => {
   holdReserve(run, owner, war, reserve);
 };
 
+// ---- the stance a staff fights in ----------------------------------------------------------------
+
+export const POSTURES = Object.freeze(["defend", "attack", "all-out"]);
+const postureWord = (value) => (POSTURES.includes(value) ? value : "");
+
+// Whether a country began a war it is in (it is on the side a war was begun by, its first side), or had one begun on it.
+export const warRoleOf = (run, owner) => {
+  const key = nameKey(owner);
+  let began = false;
+  let attacked = false;
+  for (const war of Array.isArray(run.wars) ? run.wars : []) {
+    const sideA = (Array.isArray(war?.sideA) ? war.sideA : []).map(nameKey);
+    const sideB = (Array.isArray(war?.sideB) ? war.sideB : []).map(nameKey);
+    if (sideA.includes(key) && sideB.some((name) => run.relations.hostile(owner, name))) began = true;
+    if (sideB.includes(key) && sideA.some((name) => run.relations.hostile(owner, name))) attacked = true;
+  }
+  return began ? "aggressor" : attacked ? "defender" : "";
+};
+
+// The stance a staff takes by its own judgement, where nobody has set one: by whether its country began the war, and
+// how its side's strength stands against its enemies' (each formation its strength). The side that began it attacks at
+// STAFF_ATTACKER_ADVANCES of the other's strength; the side it was begun on holds unless it has STAFF_DEFENDER_ADVANCES;
+// under STAFF_DIGS_IN_UNDER either holds; one whose capital the enemy holds goes for it at STAFF_RETAKE_ODDS. (As the
+// old engine's staffs did: fronts/staff.js staffDecision.) Holding, it still throws the enemy off its own ground and takes
+// back what of its land he holds (planner.js counter; plainStaff).
+export const judgedPosture = (run, owner) => {
+  const { relations, holders } = run;
+  let ours = 0;
+  let theirs = 0;
+  for (const troop of run.troops) {
+    if (troop.gone || troop.region < 0) continue;
+    if (relations.together(owner, troop.owner)) ours += troop.strength / 100;
+    else if (relations.hostile(owner, troop.owner)) theirs += troop.strength / 100;
+  }
+  const odds = theirs > 0 ? ours / theirs : Infinity;
+  const seat = run.capitalRegionOf(owner);
+  if (seat >= 0 && relations.hostile(owner, holders.holder(seat)) && odds >= STAFF_RETAKE_ODDS) return "attack";
+  if (odds < STAFF_DIGS_IN_UNDER) return "defend";
+  return odds >= (warRoleOf(run, owner) === "defender" ? STAFF_DEFENDER_ADVANCES : STAFF_ATTACKER_ADVANCES) ? "attack" : "defend";
+};
+
+// The stances a scenario's author gave the sides of its fronts (world.scenarioFronts: runtime/fronts/scenarioFronts.js),
+// as a staff's stance: (name) => "attack" for one told to advance, "defend" for one told to hold or dig in, "" for one
+// it says nothing of. The first front that names a country says.
+export const scenarioStances = (fronts) => {
+  const told = new Map();
+  for (const front of Array.isArray(fronts) ? fronts : []) {
+    for (const side of [0, 1]) {
+      const word = String(front?.stance?.[side] ?? "").trim().toLowerCase();
+      const posture = word === "advance" ? "attack" : word === "hold" || word === "dig in" ? "defend" : "";
+      if (!posture) continue;
+      for (const name of Array.isArray(front?.sides?.[side]) ? front.sides[side] : []) if (nameKey(name) && !told.has(nameKey(name))) told.set(nameKey(name), posture);
+    }
+  }
+  return (name) => told.get(nameKey(name)) ?? "";
+};
+
 // The staffs of every country nobody plays, as a run's `staff`: (run, day) => void.
 //   players     the names of the countries (and groups) that players command: those are left alone
 //   every       how many days between a staff's looks at its war
-//   postureOf   (owner) => "defend" | "attack" | "all-out"
+//   postureOf   (owner) => "defend" | "attack" | "all-out", what the story has told its staff, or "" where it has
+//               said nothing
+//   stanceOf    (owner) => the stance the scenario's author gave it (scenarioStances), or ""
 //   command     (run, owner, posture) => what a staff does when it looks (the plain way where none is given)
+// The stance a staff fights in: what the story told it, which stands until the story tells it otherwise; else the one
+// the scenario gave it, which stands the same way; else its own judgement, by its side's strength and whether it began
+// the war (judgedPosture). What stands is kept with the world (run.staffs: `stance`). A country at peace that an
+// incursion is made on defends itself.
 // A command that looks in two halves (planner.js createCommander with a search: `command.prepare`) has every
 // country that looks that day read its war first, as the morning left it, with the copies of the war it would try
 // its plans on; then the copies are tried, all of them, and each country gives its orders in turn, by its name.
 // So what one country gives that morning is not what another's copies are made of, and where the copies are tried,
 // here one after another (`staff(run, day)`) or on other cores together (`staff.async(run, day)`, with the
 // command's `pool`: trialPool.js), the war is the same war.
-export const createStaff = ({ players = [], every = STAFF_EVERY_DAYS, postureOf = null, command = plainStaff } = {}) => {
+export const createStaff = ({ players = [], every = STAFF_EVERY_DAYS, postureOf = null, stanceOf = null, command = plainStaff } = {}) => {
   const played = new Set((Array.isArray(players) ? players : []).map(nameKey));
   const halves = typeof command.prepare === "function";
   // The day's looks: each country that looks today, in the order of its name, as it looks (a command in one go), or
@@ -362,8 +425,13 @@ export const createStaff = ({ players = [], every = STAFF_EVERY_DAYS, postureOf 
       const foes = run.relations.enemiesOf(owner).map(nameKey).sort().join("|");
       const known = memory.get(key);
       if (known && known.foes === foes && known.struck === mark && day - known.looked < every) continue;
-      memory.set(key, { mobilised: -Infinity, mobilisedDate: "", ...known, owner, looked: day, lookedDate: run.dateOf(day), foes, struck: mark });
-      const posture = !atWar ? "defend" : typeof postureOf === "function" ? postureOf(owner) : "attack";
+      const entry = { mobilised: -Infinity, mobilisedDate: "", stance: "", ...known, owner, looked: day, lookedDate: run.dateOf(day), foes, struck: mark };
+      memory.set(key, entry);
+      // (What the story told it stands from now on; the scenario's stance stands the same way, from its first look.)
+      const told = postureWord(typeof postureOf === "function" ? postureOf(owner) : "");
+      if (told) entry.stance = told;
+      else if (!entry.stance) entry.stance = postureWord(typeof stanceOf === "function" ? stanceOf(owner) : "");
+      const posture = !atWar ? "defend" : entry.stance || judgedPosture(run, owner);
       if (!halves) {
         command(run, owner, posture);
         continue;

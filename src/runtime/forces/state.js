@@ -696,7 +696,7 @@ const partsOf = (value) => {
   return out;
 };
 
-// What each staff of a country nobody plays last did (staff.js), kept from turn to turn: [{ owner, looked, foes,
+// What each staff of a country nobody plays last did (staff.js), kept from turn to turn: [{ owner, looked, foes, stance,
 // struck, mobilised }], the date it last looked at its war, whom it was fighting then and who was making an incursion
 // on it (each their names as compared, joined by "|"), and the date it last called men up beyond what it keeps (a
 // mobilisation, staff.js). Each turn's run began with every staff looking on its first day, whenever it had looked
@@ -712,7 +712,9 @@ const staffsOf = (value) => {
     seen.add(key);
     const record = { owner, looked: clean(entry?.looked, 40), foes: clean(entry?.foes, 2000), struck: clean(entry?.struck, 2000) };
     const mobilised = clean(entry?.mobilised, 40);
-    out.push(mobilised ? { ...record, mobilised } : record);
+    // (The stance that stands for it: what the story or the scenario told it. staff.js createStaff)
+    const stance = ["defend", "attack", "all-out"].includes(entry?.stance) ? entry.stance : "";
+    out.push({ ...record, ...(mobilised ? { mobilised } : {}), ...(stance ? { stance } : {}) });
   }
   return out;
 };

@@ -223,6 +223,11 @@ export const STAFF_ALL_OUT_ODDS = 2;
 export const STAFF_HOLDS_AGAINST = 3;
 // The share of its army it keeps back from the front, at home.
 export const STAFF_RESERVE = 0.1;
+// The stance a staff takes by its own judgement (staff.js judgedPosture): by its side's strength against its enemies'.
+export const STAFF_ATTACKER_ADVANCES = 1.25;
+export const STAFF_DEFENDER_ADVANCES = 1.5;
+export const STAFF_DIGS_IN_UNDER = 0.55;
+export const STAFF_RETAKE_ODDS = 0.7;
 // A staff calls men up by need (staff.js mobilise), as the old engine's did (fronts/staff.js callUpNeed): the day its
 // country is first at war, all it can field; after that at most once in STAFF_CALL_UP_DAYS, so many of all it can field
 // as the need is:

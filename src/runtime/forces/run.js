@@ -376,6 +376,7 @@ export const createForcesRun = (input = {}) => {
     struck: entry.struck,
     mobilised: dayOfDate(entry.mobilised),
     mobilisedDate: entry.mobilised ?? "",
+    stance: entry.stance ?? "",
   }]));
   // (A copy of the war trying a plan is told how many of its days off each is, `after`: planner.js.)
   run.formationParts = stored.parts.map(({ due, after, ...part }) => {
@@ -998,7 +999,7 @@ export const createForcesRun = (input = {}) => {
       // (The parts still waiting to step off, each with the date it does: deploy.js.)
       parts: (run.formationParts ?? []).map(({ day, ...part }) => ({ ...part, due: dateOf(day) })),
       // (What each staff last did, its dates as written: staff.js.)
-      staffs: [...run.staffs.values()].map((entry) => ({ owner: entry.owner, looked: entry.lookedDate, foes: entry.foes, struck: entry.struck, ...(entry.mobilisedDate ? { mobilised: entry.mobilisedDate } : {}) })),
+      staffs: [...run.staffs.values()].map((entry) => ({ owner: entry.owner, looked: entry.lookedDate, foes: entry.foes, struck: entry.struck, ...(entry.mobilisedDate ? { mobilised: entry.mobilisedDate } : {}), ...(entry.stance ? { stance: entry.stance } : {}) })),
       // (Who has been given its peacetime army, and at what size, goes on as it came: begin.js reads it next turn.)
       mustered: stored.mustered,
       guessed: stored.guessed,

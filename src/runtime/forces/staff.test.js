@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { FORMATIONS_PER_OWNER_MOST, MEN_PER_FORMATION } from "./constants.js";
 import { kmBetween } from "./globe.js";
 import { BASE_SIZE, FORMATIONS_PER_POINT, FORMATIONS_PER_POINT_FIRST, armyAtHome, armySizeOf, baseGap, calledUp, kindsOf, shareOut, standingSizeOf, stationPlace, stationsOf } from "./muster.js";
-import { createStaff, mobilise as mobiliseOf } from "./staff.js";
+import { createStaff, judgedPosture, mobilise as mobiliseOf, scenarioStances } from "./staff.js";
 import { war, worldOf } from "./testKit.js";
 
 const legend = { A: "Aland", B: "Borduria", N: "Neutralia" };
@@ -37,6 +37,40 @@ test("a staff does not look again at the start of every turn: when it last looke
   later.setWars(atWar);
   later.step();
   assert.ok(looks.includes("Aland f1"), "a war begun is looked at the day it begins");
+});
+
+test("a staff judges its stance by whether its country began the war and how its strength stands: the side that began it attacks at 1.25, the other holds unless it has 1.5", () => {
+  const stanceWith = ({ aland, borduria, began = "Aland", capitalLost = false }) => {
+    const wars = [began === "Aland" ? war("Aland", "Borduria") : war("Borduria", "Aland")];
+    const kit = worldOf({ layout: ["AAAABBBB"], legend, wars, step: 0.5, control: capitalLost ? { "A0-0": "Borduria" } : {}, cities: [{ name: "Acity", lng: 20.25, lat: 51.75, population: 1e6, capital: true }] });
+    for (let at = 0; at < aland; at += 1) kit.stand("Aland", 0, 1 + (at % 3), { north: (at % 7) * 0.05 - 0.15 });
+    for (let at = 0; at < borduria; at += 1) kit.stand("Borduria", 0, 5 + (at % 3), { north: (at % 7) * 0.05 - 0.15 });
+    return judgedPosture(kit.begin(), "Aland");
+  };
+  assert.equal(stanceWith({ aland: 13, borduria: 10 }), "attack", "began it, 1.3 to 1: attacks");
+  assert.equal(stanceWith({ aland: 12, borduria: 10, began: "Borduria" }), "defend", "had it begun on it, 1.2 to 1: holds");
+  assert.equal(stanceWith({ aland: 16, borduria: 10, began: "Borduria" }), "attack", "and 1.6 to 1: attacks");
+  assert.equal(stanceWith({ aland: 5, borduria: 10 }), "defend", "outmatched, it holds whoever began it");
+  assert.equal(stanceWith({ aland: 8, borduria: 10, began: "Borduria", capitalLost: true }), "attack", "its capital lost, it goes for it at 0.7 and better");
+});
+
+test("a stance the scenario gave a staff stands, and one the story told it stands until it is told otherwise, kept with the world", () => {
+  const kit = worldOf({ layout: ["AAABBB"], legend, wars: atWar, step: 0.5 });
+  kit.stand("Aland", 0, 1);
+  kit.stand("Aland", 0, 1, { north: 0.2 });
+  kit.stand("Borduria", 0, 4);
+  const stances = scenarioStances([{ sides: [["Aland"], ["Borduria"]], stance: ["dig in", "advance"] }]);
+  assert.deepEqual([stances("aland"), stances("Borduria"), stances("Cisland")], ["defend", "attack", ""]);
+  const seen = [];
+  let told = "";
+  const run = kit.begin({ staff: createStaff({ postureOf: () => told, stanceOf: stances, command: (_, owner, posture) => owner === "Aland" && seen.push(posture) }) });
+  for (let day = 0; day < 6; day += 1) run.step();
+  told = "attack";
+  for (let day = 6; day < 11; day += 1) run.step();
+  told = "";
+  for (let day = 11; day < 16; day += 1) run.step();
+  assert.deepEqual(seen, ["defend", "defend", "attack", "attack"], "the scenario's, then the story's, which stands");
+  assert.equal(run.result().forces.staffs.find((entry) => entry.owner === "Aland").stance, "attack", "kept with the world");
 });
 
 test("a staff calls men up by need: all it can field the day its war begins, then once a month as much as is at stake", () => {

@@ -37,7 +37,7 @@ import { FULL_STRENGTH, LAND_KINDS, MEN_PER_FORMATION } from "../../runtime/forc
 import { armySizeOf } from "../../runtime/forces/muster.js";
 import { createCommander } from "../../runtime/forces/planner.js";
 import { createForcesRun } from "../../runtime/forces/run.js";
-import { createStaff } from "../../runtime/forces/staff.js";
+import { createStaff, scenarioStances } from "../../runtime/forces/staff.js";
 import { carryOutStoryOrder } from "../../runtime/forces/storyOrders.js";
 import { nameKey } from "../../runtime/forces/parties.js";
 import { normalizeForces } from "../../runtime/forces/state.js";
@@ -168,6 +168,15 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
   const byDay = new Map();
   for (const moment of moments) (byDay.get(moment.day) ?? byDay.set(moment.day, []).get(moment.day)).push(moment);
   const leaning = new Map();
+  // (A posture the story told a staff that the turn's glue keeps with the world's forces, where it keeps one: read as
+  // it is kept, a map of names or a list of { owner, posture }. Absent, the staff's own record of what it was told
+  // stands: runtime/forces/state.js staffs.)
+  const keptPostures = new Map();
+  const keptRecord = world.forces?.postures;
+  for (const [owner, posture] of Array.isArray(keptRecord) ? keptRecord.map((entry) => [entry?.owner, entry?.posture]) : isRecord(keptRecord) ? Object.entries(keptRecord).map(([owner, entry]) => [owner, isRecord(entry) ? entry.posture : entry]) : []) {
+    if (clean(owner) && POSTURES.includes(posture)) keptPostures.set(fold(owner), posture);
+  }
+  const keptPosture = (owner) => keptPostures.get(fold(owner)) ?? "";
   const militaryOf = (name) => readMilitary(typeof readers.militaryOf === "function" ? readers.militaryOf(name) : null);
   const groupAreas = isRecord(readers.groupAreas) ? readers.groupAreas : {};
   const underArms = new Map();
@@ -211,7 +220,10 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
     script: [...list(script), ...moments.filter((moment) => moment.script).map((moment) => ({ day: moment.day, ...moment.script }))],
     // Every country nobody plays is led by the commander (runtime/forces/planner.js): it reads its war and
     // decides, by what it has learnt, which way of fighting it calls for.
-    staff: createStaff({ players, postureOf: (owner) => leaning.get(fold(owner)) ?? "attack", command: typeof command === "function" ? command : createCommander({ search: COMMANDER_SEARCH, pool }) }),
+    // What the story has told a staff (this turn's, else the one kept with the world), and the stance the scenario's
+    // author gave it; with neither, its staff judges by its strength and whether its country began the war, and what
+    // it was told stands until it is told otherwise (runtime/forces/staff.js createStaff).
+    staff: createStaff({ players, postureOf: (owner) => leaning.get(fold(owner)) ?? keptPosture(owner), stanceOf: scenarioStances(world.scenarioFronts), command: typeof command === "function" ? command : createCommander({ search: COMMANDER_SEARCH, pool }) }),
     onDay: (run, day) => {
       for (const moment of byDay.get(day) ?? []) {
         if (moment.wars) run.setWars(moment.wars);
