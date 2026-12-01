@@ -23,6 +23,7 @@
 // map from its regions' own shapes and kept while it is played.
 
 import { logDebugEvent } from "../../runtime/debugLog.js";
+import { diffGameDays } from "../../runtime/gameDates.js";
 import { isActiveFeatureEnabled } from "../../runtime/gameFeatures.js";
 import { humanCountriesOf } from "../../runtime/humanPolities.js";
 import { waterTypeIds } from "../../runtime/regionTypes.js";
@@ -332,6 +333,8 @@ export const forecastTurnForces = async ({ world = {}, game = {}, campaignId = "
     if (value) {
       value.news = playerForcesNews(value.result, { players: fought.setting.players, wars: world?.wars });
       value.block = forcesLiveBlock(value, { world, atlas: fought.setting.atlas, cities: fought.setting.cities, readers: fought.setting.readers, player: clean(game?.country), players: fought.setting.players, posts: isActiveFeatureEnabled("socialMedia"), difficulty: fought.setting.difficulty });
+      // (And for some of its days, for a skip asked a segment at a time: forcesForecastBetween.)
+      blockMakers.set(value, (window) => forcesLiveBlock(value, { world, atlas: fought.setting.atlas, cities: fought.setting.cities, readers: fought.setting.readers, player: clean(game?.country), players: fought.setting.players, posts: isActiveFeatureEnabled("socialMedia"), difficulty: fought.setting.difficulty, window }));
     }
     foreseen.set(key, value);
     while (foreseen.size > FORESEEN_KEPT) foreseen.delete(foreseen.keys().next().value);
@@ -449,6 +452,54 @@ const some = (items, write, most = NAMES) => {
 // What each open order of a staff is doing, in words: "taking Pomorskie (6 formations, pincer)".
 const ORDER_WORDS = Object.freeze({ take: "taking", attack: "attacking", hold: "holding", dig: "digging in at", man: "manning the line at", withdraw: "falling back from", move: "moving to" });
 
+// A period's run cut to some of its days (forcesLiveBlock `window`): what is dated in them (a day on or after `from`
+// and before `to`, or on it for the last), what was undated in the first; and of how things stand as the period ends
+// (its formations, its open orders, its losses, what the story told staffs) nothing but in the last.
+const resultBetween = (result, { from = "", to = "", first = false, last = false } = {}) => {
+  const inside = (date) => {
+    const after = diffGameDays(from, clean(date));
+    const before = diffGameDays(clean(date), to);
+    if (after === null || before === null) return first;
+    return after >= 0 && (last ? before >= 0 : before > 0);
+  };
+  const overlaps = (start, end) => {
+    const after = diffGameDays(from, clean(end) || clean(start));
+    const before = diffGameDays(clean(start), to);
+    if (after === null || before === null) return first;
+    return after >= 0 && (last ? before >= 0 : before > 0);
+  };
+  const forces = result.forces ?? {};
+  return {
+    ...result,
+    captures: list(result.captures).filter((entry) => inside(entry.date)),
+    flips: list(result.flips).filter((entry) => inside(entry.date)),
+    battles: list(result.battles).filter((battle) => overlaps(battle.fromDate, battle.toDate)),
+    incursions: list(result.incursions).filter((entry) => inside(entry.date)),
+    incidents: list(result.incidents).filter((entry) => inside(entry.date)),
+    founded: list(result.founded),
+    losses: last ? list(result.losses) : [],
+    forces: last ? forces : { ...forces, formations: [], postures: [], holdOff: [], orders: list(forces.orders).filter((order) => inside(order.issued)) },
+  };
+};
+
+// The forecast of a period for some of its days: a skip asked a segment at a time is told, in each, only what its own
+// days hold, the [Forces] block made again for them (forcesLiveBlock `window`) and the players' news of them
+// (forcesNews.js), not the whole period's in every segment. The forecast as it was where it cannot be made again.
+const blockMakers = new WeakMap();
+export const forcesForecastBetween = (forecast, from, to, { last = false } = {}) => {
+  if (!forecast?.result) return forecast;
+  const first = clean(from) === clean(forecast.fromDate);
+  const window = { from: clean(from), to: clean(to), first, last };
+  const make = blockMakers.get(forecast);
+  const news = list(forecast.news).filter((item) => {
+    const after = diffGameDays(window.from, clean(item?.date));
+    const before = diffGameDays(clean(item?.date), window.to);
+    if (after === null || before === null) return first;
+    return after >= 0 && (last ? before >= 0 : before > 0);
+  });
+  return { ...forecast, news, block: make ? make(window) : forecast.block };
+};
+
 // What the model is told of the difficulty where it weighs the land war (forcesTurn.js forcesInput): the edge the
 // countries that fight a person are given, and who leads them, so that the story directs them as they are. "" at
 // Medium, or where no country nobody plays fights a person.
@@ -474,6 +525,8 @@ export const forcesDifficultyRule = (difficulty, { wars = [], players = [] } = {
 //   posts      whether the answer writes Rostra's posts (the socialMedia feature)
 //   difficulty the game's difficulty (forcesDifficultyRule)
 //   most       the most characters it holds (FORCES_BLOCK_MAX)
+//   window     { from, to, first, last }: only these days of the period, for a skip asked a segment at a time
+//              (forcesForecastBetween): what happened in them, and how things stand as the period ends only in the last
 // It opens with what the players' own troops did, by their own orders, and what the world is to do about it
 // (forcesNews.js): that is news, and the story answers it in the same period. Then how the land war is fought and the
 // rules that go with it, always. Then the period, a part at a time by what matters most to the story: the players'
@@ -481,9 +534,11 @@ export const forcesDifficultyRule = (difficulty, { wars = [], players = [] } = {
 // staff nobody plays is doing; the orders the story gave staffs that stand; then how each war stands and the rest.
 // Within each, what touches a player's war comes first, then the larger. A part with no room left is told in fewer
 // names, or left out, and the block ends by saying something was.
-export const forcesLiveBlock = (forecast, { world = {}, atlas = null, cities = [], readers = null, player = "", players = null, posts = false, difficulty = "", most = FORCES_BLOCK_MAX } = {}) => {
+export const forcesLiveBlock = (forecast, { world = {}, atlas = null, cities = [], readers = null, player = "", players = null, posts = false, difficulty = "", most = FORCES_BLOCK_MAX, window = null } = {}) => {
   if (!forecast?.result) return "";
-  const { result } = forecast;
+  const result = window ? resultBetween(forecast.result, window) : forecast.result;
+  // (How things stand as the period ends is told with its last days only: an earlier segment is not told its future.)
+  const endState = !window || window.last === true;
   const people = (Array.isArray(players) ? players : [player]).map(clean).filter(Boolean);
   const played = new Set(people.map(fold));
   const news = forcesNewsBlock(playerForcesNews(result, { players: people, wars: world?.wars }), { posts });
@@ -520,7 +575,7 @@ export const forcesLiveBlock = (forecast, { world = {}, atlas = null, cities = [
   const lines = [
     "[Forces]",
     ...(news ? [news] : []),
-    `The land war is fought by the game itself, on the map: every country's army is its formations, each doing one thing: standing at ease, stationed in a base, defending a line, attacking the enemy's troops, or conquering. Only troops that are conquering take ground: the ground they walk over as they go forward, so a border runs wherever they have pushed it, inside a region as readily as between two, and a town is taken the day the ground it stands on is. Below is how the days from ${forecast.fromDate} to ${forecast.toDate} go if you say nothing more of the fighting: tell them that way. You are the author: where the story needs the ground to be otherwise by a date, say what is to be so, and where it needs an army raised, sent, held back or lost, say so, as [Directing the War] tells: the armies make it so. You place no troop yourself.`,
+    `The land war is fought by the game itself, on the map: every country's army is its formations, each doing one thing: standing at ease, stationed in a base, defending a line, attacking the enemy's troops, or conquering. Only troops that are conquering take ground: the ground they walk over as they go forward, so a border runs wherever they have pushed it, inside a region as readily as between two, and a town is taken the day the ground it stands on is. Below is how the days from ${window?.from || forecast.fromDate} to ${window?.to || forecast.toDate} go if you say nothing more of the fighting: tell them that way. You are the author: where the story needs the ground to be otherwise by a date, say what is to be so, and where it needs an army raised, sent, held back or lost, say so, as [Directing the War] tells: the armies make it so. You place no troop yourself.`,
   ];
   const rule = forcesDifficultyRule(difficulty, { wars: world?.wars, players: people });
   if (rule) lines.push(rule);
@@ -542,7 +597,7 @@ export const forcesLiveBlock = (forecast, { world = {}, atlas = null, cities = [
 
   // Who holds what as the period ends: the world's own holders with the period's changes of hands on them.
   let ground = null;
-  if (atlas && readers) {
+  if (atlas && readers && endState) {
     const land = new Map();
     const group = new Map();
     for (const flip of result.flips) {
@@ -603,7 +658,7 @@ export const forcesLiveBlock = (forecast, { world = {}, atlas = null, cities = [
     entry.size += order.units.length;
   }
   const staffs = ordered([...intents.values()], (entry) => [entry.owner], (entry) => entry.size);
-  if (staffs.length > 0) parts.push(listPart(staffs, (names) => `What each staff nobody plays is doing as the period ends, on its own decision or yours: ${some(staffs, (entry) => `${entry.owner}${leaning.has(fold(entry.owner)) ? ` (told to ${leaning.get(fold(entry.owner))})` : ""} ${[...entry.doing.values()].sort((one, other) => other.count - one.count).slice(0, 3).map((doing) => `${doing.words} (${doing.count === 1 ? "1 formation" : `${doing.count} formations`}${doing.shape ? `, ${doing.shape}` : ""})`).join(", ")}`, names)}.`));
+  if (endState && staffs.length > 0) parts.push(listPart(staffs, (names) => `What each staff nobody plays is doing as the period ends, on its own decision or yours: ${some(staffs, (entry) => `${entry.owner}${leaning.has(fold(entry.owner)) ? ` (told to ${leaning.get(fold(entry.owner))})` : ""} ${[...entry.doing.values()].sort((one, other) => other.count - one.count).slice(0, 3).map((doing) => `${doing.words} (${doing.count === 1 ? "1 formation" : `${doing.count} formations`}${doing.shape ? `, ${doing.shape}` : ""})`).join(", ")}`, names)}.`));
   // What the story told staffs that stands until it says otherwise (runtime/forces/state.js postures, holdOff).
   const standing = [
     ...list(result.forces.postures).map((entry) => ({ names: [entry.owner], text: `${entry.owner} to ${entry.posture}${entry.since ? ` (since ${entry.since})` : ""}` })),

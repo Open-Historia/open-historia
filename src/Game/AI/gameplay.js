@@ -270,7 +270,7 @@ import { engineerLines } from "../../runtime/fronts/engineer.js";
 import { foreseeFronts } from "./foreseenFronts.js";
 import { offPageAvailable } from "./frontWorkerClient.js";
 import { foretoldOf } from "./forcesTurn.js";
-import { applyTurnForces, forcesAllowed, forcesOn, forcesSetting, forecastTurnForces, onOldBattlefields, rehearseForces, seatedWorldForces, withForcesWar, withTurnForces, worldForces } from "./forcesApply.js";
+import { applyTurnForces, forcesAllowed, forcesForecastBetween, forcesOn, forcesSetting, forecastTurnForces, onOldBattlefields, rehearseForces, seatedWorldForces, withForcesWar, withTurnForces, worldForces } from "./forcesApply.js";
 import { SEATED, normalizeForces } from "../../runtime/forces/state.js";
 import { applyTurnFronts, citiesFollowCountries, withAirStrikes, withFrontManpower, withBlockadeEconomy, turnBlockades, regionHoldingsOf, forecastTurnFronts, frontsListBlock, frontPlansBlock, frontPowers, frontRegionTest, frontWarJoins, frontWarStarts, frontsLiveBlock, openScenarioFronts, routesIntoOthers, transportWaysFor, readFrontCities, scenarioFrontsPending, warRoomChartFor, warRoomIntelText, withFrontUnits, withoutFrontPowers } from "./frontApply.js";
 import { STRIKES_PER_TURN_MOST, fliesAsAircraft, withTurnStrikes } from "../../runtime/strikes.js";
@@ -18173,17 +18173,23 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
       // What the player has going on across THIS segment's window, and the
       // block that tells the simulator about it (playerFocus.js). Written with
       // the code-appended directives, where an author's guidance cannot reach it.
+      // The forces engine's period, for this segment's days alone where the skip is asked a segment at a time
+      // (forcesApply.js forcesForecastBetween): its [Forces] block and the players' news of those days.
+      const segmentForces = segmentCount > 1 && variables.forcesForecast
+        ? forcesForecastBetween(variables.forcesForecast, state.segmentOrigin, segmentTarget, { last: isFinalSegment })
+        : variables.forcesForecast;
       // (With what the player's own troops do in the period: forcesNews.js, under [Forces].)
       const playerMaterial = playerMaterialFor(
         { ...bundle, events: segmentBundle.events },
         focusContext,
-        { originDate: state.segmentOrigin, targetDate: segmentTarget, forces: variables.forcesForecast?.news },
+        { originDate: state.segmentOrigin, targetDate: segmentTarget, forces: segmentForces?.news },
       );
       // The two minimums, settled here where both are known: the player's focus
       // wins where they overlap (docs/adr/0003).
       const segmentShares = combinedShares({ focus: focusContext.focus, worldShare: direction?.worldShare });
       const segmentVariables = {
         ...variables,
+        ...(segmentForces ? { forcesForecast: segmentForces } : {}),
         covertOperations: segmentIndex === 0 ? covertBrief : "",
         covertHiddenTargets,
         playerFocusWorldShare: segmentShares.world,

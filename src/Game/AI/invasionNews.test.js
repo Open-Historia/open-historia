@@ -126,7 +126,7 @@ test("the player's focus counts what its troops do among the player's business, 
   assert.equal(atWar.some((item) => item.kind === "incursion"), false);
   // The segment builds the focus with it, and the director reads the period's own incursions.
   const segments = functionBody("runJumpSegments");
-  assert.match(segments, /forces: variables\.forcesForecast\?\.news/);
+  assert.match(segments, /forces: segmentForces\?\.news/);
   assert.match(segments, /const foreseenIncursions = incursionsFromForces\(variables\.forcesForecast\?\.result\?\.incursions/);
   assert.match(segments, /buildWorldInitiativeContextBackground\(\n\s*directorBundle,/);
   assert.match(read("forcesApply.js"), /value\.news = playerForcesNews\(value\.result, \{ players: fought\.setting\.players, wars: world\?\.wars \}\);/);
