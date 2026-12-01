@@ -347,6 +347,42 @@ test("a formation takes only its enemies' ground: its ally's and a part a countr
   assert.equal(run.ground.holderAt(bx - 0.3, by), "Aland", "and the enemy's ground under the other is taken");
 });
 
+// What a war does with a region (clears it of the enemy, hands it to its taker) is done with the ground of those it is
+// fought by. A part a country at war with none of them owns there is its own still: let go with theirs, it was its
+// holder's again the evening the region was cleared, and its taker's when it was taken.
+test("a part of a region owned by a country outside its war stays its own as the region is cleared or taken", () => {
+  const setUp = (reach = 0.4, km = 12) => {
+    const kit = worldOf({ layout: ["AB"], legend, step: 1, wars: atWar, era: ERA });
+    const [bx, by] = kit.place(0, 1);
+    const region = kit.region(0, 1);
+    const run = kit.begin({ players: ["Aland", "Borduria"] });
+    run.ground.claim("Cisland", [bx + 0.2, by - reach], [bx + 0.2, by + reach], km, [region]);
+    run.step();
+    assert.equal(run.ground.settled(region), true);
+    return { kit, run, region, bx, by, cisland: run.ground.shareOf(region, (name) => name === "Cisland") };
+  };
+  // Cleared: Aland took a trace of it, nobody of Aland's stands in it.
+  const cleared = setUp();
+  const places = samplesOf(cleared.kit.atlas, cleared.region);
+  let west = 0;
+  for (let at = 0; at < places.length; at += 2) if (places[at] < places[west]) west = at;
+  cleared.run.ground.claim("Aland", [places[west], places[west + 1]], [places[west], places[west + 1]], 2, [cleared.region]);
+  assert.ok(cleared.run.ground.shareOf(cleared.region, (name) => name === "Aland") > 0);
+  cleared.run.step();
+  assert.equal(cleared.run.ground.shareOf(cleared.region, (name) => name === "Aland"), 0, "Aland's trace is forgotten");
+  assert.equal(cleared.run.ground.holderAt(cleared.bx + 0.2, cleared.by), "Cisland", "Cisland's part is Cisland's");
+  assert.equal(cleared.run.ground.shareOf(cleared.region, (name) => name === "Cisland"), cleared.cisland);
+  // Taken: Aland holds all but the last of it beside Cisland's small part, and nobody of Borduria's stands in it.
+  const taken = setUp(0.05, 4);
+  taken.run.ground.claim("Aland", [taken.bx - 0.5, taken.by], [taken.bx + 0.6, taken.by], 50, [taken.region], null, (name) => name === "Borduria");
+  assert.ok(taken.run.ground.shareOf(taken.region, (name) => name === "Borduria") > 0);
+  taken.run.step();
+  assert.deepEqual(taken.run.flips.map((flip) => flip.how), ["taken"]);
+  assert.equal(taken.run.holders.holder(taken.region), "Aland", "the region is Aland's in the records");
+  assert.equal(taken.run.ground.holderAt(taken.bx + 0.2, taken.by), "Cisland", "and Cisland's part of it Cisland's");
+  assert.equal(taken.run.ground.shareOf(taken.region, (name) => name === "Cisland"), taken.cisland);
+});
+
 test("a region its side owns lawfully and the enemy holds is taken back as it is covered", () => {
   const kit = worldOf({ layout: ["AB"], legend, step: 1, wars: atWar, era: ERA, control: { "B0-1": "Aland" } });
   const [bx, by] = kit.place(0, 1);

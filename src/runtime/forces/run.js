@@ -48,7 +48,7 @@ import { holdersOf, incursionsOf, incursionsWhere, nameKey, pressingModes, relat
 import { keepRunApart } from "./separation.js";
 import { FORCES_VERSION, MODES, SEATED, formationRecord, modeFitsOrder, modeForOrder, modeOf, normalizeForces, orderRecord } from "./state.js";
 import { consume, feedTroops, readLevels, writeLevels } from "./supply.js";
-import { claimGround, settleGround } from "./taking.js";
+import { bystanderTo, claimGround, settleGround } from "./taking.js";
 import { assignTasks } from "./tasks.js";
 import { createTrackRecorder, writeTracks } from "./tracks.js";
 import { fieldableTypes, mixTypesOf, troopFigures, troopTypeOf, troopTypesOf } from "./troopTypes.js";
@@ -517,8 +517,9 @@ export const createForcesRun = (input = {}) => {
     run.wake(run.holders.holder(region));
     // (Handed over, not fought for: where it goes to one who was beside its old holder the line stands.)
     if (!run.relations.together(before, run.holders.holder(region))) run.level[region] = 0;
-    // (The records say whose it is now: what troops had taken of it is let go.)
-    if (!keep) run.ground.drop(region);
+    // (The records say whose it is now: what troops had taken of it is let go. A part of a country at war with neither
+    // is its own still: taking.js bystanderTo.)
+    if (!keep) run.ground.drop(region, bystanderTo(run.relations, [before, run.holders.holder(region)]));
     run.ground.touch(region);
     run.cutOff.delete(region);
     run.networksStale = true;

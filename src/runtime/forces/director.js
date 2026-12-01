@@ -58,6 +58,7 @@ import { refugeOf } from "./combat.js";
 import { CONTACT_KM } from "./constants.js";
 import { kmBetween } from "./globe.js";
 import { nameKey } from "./parties.js";
+import { bystanderTo } from "./taking.js";
 
 // A drive sends one formation to so many square kilometres of what it is to take, no fewer and no more than these.
 export const DRIVE_KM2 = 4000;
@@ -178,8 +179,10 @@ export const createDirector = ({ script = [], players = [], settled = [] } = {})
           if (nameKey(holders.land(region)) !== nameKey(entry.land) || (holders.group(region) && relations.hostile(entry.land, holders.group(region)))) {
             run.setHolder(atlas.regions[region].id, { land: entry.land, ...(holders.group(region) && relations.hostile(entry.land, holders.group(region)) ? { group: "" } : {}) });
           } else if (ground.has(region)) {
-            // (Kept: what an enemy had taken of it is given up.)
-            ground.drop(region);
+            // (Kept: what an enemy had taken of it is given up. A part of a country at war with none of them is its own
+            // still: taking.js bystanderTo.)
+            const enemies = ground.presentIn(region).map((entry) => entry.owner).filter((owner) => relations.hostile(owner, entry.land));
+            ground.drop(region, bystanderTo(relations, [entry.land, ...enemies]));
             run.networksStale = true;
           }
           stands.set(region, entry.land);

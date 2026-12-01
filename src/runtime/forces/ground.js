@@ -1669,12 +1669,21 @@ export const createGround = (atlas, holders, stored = {}) => {
       }
       return found;
     },
-    // A region's bands let go: its ground is its holder's in the records again, all of it.
-    drop: (region) => {
+    // A region's bands let go: its ground is its holder's in the records again, all of it. With `keep` ((owner) =>
+    // whether its ground stays: taking.js bystanderTo), all but those of the owners it says stay, which hold what they
+    // held, laid over its holder: owned ground of a country outside what was done with the region.
+    drop: (region, keep = null) => {
       keepGone(region);
-      freshIn.delete(region);
       laidBy.delete(region);
       marked.delete(region);
+      const kept = keep ? (lists.get(region) ?? []).filter((made) => keep(made.o)) : [];
+      if (kept.length > 0) {
+        lists.set(region, kept);
+        if (!kept.some((made) => made.fresh)) freshIn.delete(region);
+        touch(region);
+        return;
+      }
+      freshIn.delete(region);
       if (lists.delete(region)) touch(region);
     },
     // The day's strokes of every region laid down as what they came to (layDownRegion): each evening of a war's run.

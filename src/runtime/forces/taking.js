@@ -152,6 +152,12 @@ export const whollyOurs = (run, owner, region) => {
   return !ground.has(region) || !(ground.shareOf(region, (name) => relations.hostile(owner, name)) > 0);
 };
 
+// Of those holding ground in a region, whether one is none of `sides` (its holder, who takes it, those it is cleared
+// of) and at war with none of them: a country outside what is done with the region. Its ground there is owned, and
+// stays its own whatever the sides do with the region (ground.js drop, `keep`): let go with theirs, a third country's
+// settled part was its holder's again the evening the region was cleared, and its new holder's when it changed hands.
+export const bystanderTo = (relations, sides) => (owner) => sides.every((side) => !side || (nameKey(owner) !== nameKey(side) && !relations.hostile(owner, side)));
+
 // Who a region goes to when `taker` has taken it.
 const captorOf = (run, taker, region) => {
   const { holders, relations } = run;
@@ -203,7 +209,8 @@ const changeHands = (run, region, taker, by, how) => {
   }
   const after = holders.holder(region);
   if (nameKey(after) === nameKey(before)) return false;
-  ground.drop(region);
+  // (What its sides held of it goes with it; a part of a country outside it is that country's still.)
+  ground.drop(region, bystanderTo(relations, [before, after, taker]));
   ground.touch(region);
   // Its new holder lays its own line through it from nothing, and the lines of the one who lost it are cut.
   run.level[region] = 0;
@@ -1710,7 +1717,9 @@ export const settleGround = (run) => {
       const theirs = ground.shareOf(region, (name) => Boolean(name) && relations.together(said.to, name));
       if (theirs >= FINISH_SHARE && theirs < 1 && standingIn(region, (owner) => relations.hostile(said.to, owner)).length === 0) {
         const record = atlas.regions[region];
-        ground.claim(said.to, record.at, record.at, 3 * record.spanKm, [region]);
+        // (All but a part of a country outside it, which is that country's still.)
+        const outside = bystanderTo(relations, [said.to, holders.holder(region)]);
+        ground.claim(said.to, record.at, record.at, 3 * record.spanKm, [region], null, (name) => !outside(name));
       }
       continue;
     }
@@ -1742,8 +1751,9 @@ export const settleGround = (run) => {
       }
     }
     // Nobody at war with its holder has more than a trace of it, or stands in it: what was taken of it is forgotten.
+    // (Its holder's and its enemies' strokes are let go; a part of a country at war with none of them stays its own.)
     const taken = shares.reduce((sum, entry) => sum + entry.share, 0);
-    if (holder && taken <= CLEAR_SHARE && standingIn(region, (owner) => relations.hostile(owner, holder)).length === 0) ground.drop(region);
+    if (holder && taken <= CLEAR_SHARE && standingIn(region, (owner) => relations.hostile(owner, holder)).length === 0) ground.drop(region, bystanderTo(relations, [holder, ...shares.map((entry) => entry.owner)]));
   }
 
   // The regions cut off from their holder's country, with none of its troops in them: they fall.
