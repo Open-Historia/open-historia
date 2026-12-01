@@ -42,6 +42,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { forcesRehearse, maybeBeginForces, warRoomChart } from "../AI/gameplayLazy.js";
+import { scheduleFrontsPrethink, stopFrontsPrethink } from "../AI/frontPrethink.js";
 import { airOn, forcesAllowed, naviesOn, onOldBattlefields } from "../AI/frontsGate.js";
 import { isSimulationBusy } from "../AI/simulationStatus.js";
 import { closeWarRoom, getWarRoom, onWarRoomWay, openForcesRoom, setWarRoom, takeTool, useWarRoom } from "../Map/warRoomStore.js";
@@ -794,6 +795,8 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
   const rehearse = async () => {
     setRehearsing(true);
     setNotice("");
+    // (What is being fought ahead waits: the rehearsal has the page.)
+    stopFrontsPrethink();
     try {
       const found = await forcesRehearse({ days: REHEARSAL_DAYS });
       setRehearsal(found ? { days: found.days, captures: found.result.captures ?? [], flips: found.result.flips ?? [], losses: found.result.losses ?? [] } : { days: 0, captures: [], flips: [], losses: [] });
@@ -801,6 +804,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
       setNotice(String(error?.message || error));
     } finally {
       setRehearsing(false);
+      scheduleFrontsPrethink();
     }
   };
   // What was rehearsed was rehearsed for the orders as they stood: new ones make it stale.
@@ -808,6 +812,13 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
   useEffect(() => {
     setRehearsal(null);
   }, [ordersKey, game?.gameDate]);
+  // And the next period fought ahead under them again (AI/forcesPrethink.js), once the room has given an order.
+  const ordersSeen = useRef("");
+  useEffect(() => {
+    if (!open) return;
+    if (ordersSeen.current && ordersSeen.current !== ordersKey) scheduleFrontsPrethink();
+    ordersSeen.current = ordersKey;
+  }, [open, ordersKey]);
 
   // ---- a game still on the old engine's battlefields ------------------------------------------
   const [moving, setMoving] = useState("");

@@ -13691,6 +13691,28 @@ export const prethinkFronts = ({ days = 30, signal = null } = {}) => {
   return foreseeFrom({ days, signal });
 };
 
+// The forces engine's next period, fought ahead while the player reads (forcesPrethink.js): the very forecast a skip
+// of `days` makes before its story is asked for (forcesApply.js forecastTurnForces), on the world as that skip reads
+// it, so that a skip of that length with nothing changed finds it fought and kept. Nothing is written and no model is
+// asked; never while a turn is being worked out.
+export const prethinkForces = async ({ days = 30, signal = null } = {}) => {
+  if (isSimulationBusy()) return null;
+  const bundle = withBoardsLent(await readGameStateBundle({ force: true }));
+  if (!forcesOn(bundle.world)) return null;
+  const span = Math.max(0, Number(days) || 0);
+  if (!(span >= 1)) return null;
+  const fromDate = normalizeString(bundle.game.gameDate);
+  return forecastTurnForces({
+    world: bundle.world,
+    game: bundle.game,
+    campaignId: activeCampaignId(),
+    toDate: jumpTargetDate(fromDate, span),
+    requestedDays: span,
+    loadRegions: createRenderedRegionsReader(),
+    signal,
+  });
+};
+
 // The way each transporter deployed in the war room would take, before it has
 // set out (frontApply.js transportWaysFor): found from the map, with no request.
 export const warRoomTransportWays = ({ world, game } = {}) =>
