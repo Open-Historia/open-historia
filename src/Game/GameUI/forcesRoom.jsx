@@ -36,6 +36,12 @@
 // And while the Call up key is in hand, its plate (forcesPlates.jsx): how many
 // new formations, and the town clicked on the map they form up nearest.
 //
+// There are no Board operation controls here (the old room's Redraw, Suggested way, Hold back and Send again for an
+// operation's arrow, warRoom.jsx): on the forces engine the player's projects give no orders to troops (the projects
+// engine, runtime/projectEngine.js, writes nothing to world.forces, and an order is given only by the player, a
+// general, the staff or the story: runtime/forces/state.js ORDER_GIVERS). Should a project come to send formations
+// somewhere, its orders would stand in Orders with the rest, and its controls belong beside them.
+//
 // Everything it changes goes through runtime/forcesWrites.js as an op
 // (runtime/forces/ops.js). Nothing moves when an order is given: the engine
 // puts orders to the formations when time next passes.
