@@ -71,6 +71,34 @@ const hashOf = (text) => {
   return (hash >>> 0).toString(36);
 };
 
+// A region's rows told by a number: each row's own, worked out once a row (a row is a record the world keeps whole,
+// and the rows of a region as of an evening of a run are the same rows, fewer of them), folded together in their
+// order. Every region and each of its neighbours was written out whole and hashed again at every evening of a run
+// being played, hundreds of rows of shapes each time.
+const rowHashes = new WeakMap();
+const rowHash = (row) => {
+  if (!row || typeof row !== "object") return hashOf(String(row));
+  let hash = rowHashes.get(row);
+  if (hash === undefined) {
+    hash = hashOf(JSON.stringify(row));
+    rowHashes.set(row, hash);
+  }
+  return hash;
+};
+const rowsHash = (rows) => {
+  let hash = 2166136261;
+  for (const row of rows) {
+    const one = rowHash(row);
+    for (let index = 0; index < one.length; index += 1) {
+      hash ^= one.charCodeAt(index);
+      hash = Math.imul(hash, 16777619);
+    }
+    hash ^= 124;
+    hash = Math.imul(hash, 16777619);
+  }
+  return `${rows.length}:${(hash >>> 0).toString(36)}`;
+};
+
 // The work to be done for a world's taken ground: [{ id, key, job }], a region each.
 //   atlas     the map (runtime/forces/atlas.js buildAtlas)
 //   claims    world.forces.claims: { regionId: [[owner, lngA, latA, lngB, latB, km, day], ...] }
@@ -109,7 +137,7 @@ export const groundJobs = ({ atlas, claims = {}, bases = null, landOf = () => ""
       for (const band of entry.bands) names.add(clean(band?.[0]));
     }
     const groups = [...names].filter((name) => name && isGroup(name)).sort();
-    const key = hashOf(JSON.stringify([own.land, own.group, own.bands, groups, neighbours.map((entry) => [entry.id, entry.land, entry.group, entry.bands])]));
+    const key = hashOf(JSON.stringify([own.land, own.group, rowsHash(own.bands), groups, neighbours.map((entry) => [entry.id, entry.land, entry.group, rowsHash(entry.bands)])]));
     jobs.push({ id, key: `${id}|${key}`, job: { ...own, flat: atlas.measure.flat === true, anchor, groups, neighbours } });
   }
   return jobs;

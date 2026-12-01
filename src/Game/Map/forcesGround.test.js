@@ -32,6 +32,23 @@ test("an answer that comes after the ground has changed again is drawn all the s
   resetForcesGroundForTest();
 });
 
+test("a region's piece of work is known by its rows: the same rows the same key, a row more or another row a new one", async () => {
+  const { worldOf } = await import("../../runtime/forces/testKit.js");
+  const { groundJobs } = await import("./forcesGroundJobs.js");
+  const kit = worldOf({ layout: ["AB"], legend: { A: "Aland", B: "Borduria" }, step: 2 });
+  const landOf = (id) => kit.map.owners.get(id) ?? "";
+  const id = kit.id(0, 1);
+  const [lng, lat] = kit.place(0, 1);
+  const first = ["Aland", lng - 0.5, lat, lng, lat, 20, 3];
+  const second = ["Aland", lng, lat, lng + 0.5, lat, 20, 4];
+  const keyOf = (rows) => groundJobs({ atlas: kit.atlas, claims: { [id]: rows }, landOf }).find((entry) => entry.id === id).key;
+  assert.equal(keyOf([first, second]), keyOf([first, second]), "the same rows, as another evening's list of them");
+  assert.equal(keyOf([first, second]), keyOf([[...first], [...second]]), "rows written alike are alike");
+  assert.notEqual(keyOf([first]), keyOf([first, second]), "a row more");
+  assert.notEqual(keyOf([first, second]), keyOf([second, first]), "in their order");
+  assert.notEqual(keyOf([first]), keyOf([["Aland", lng - 0.5, lat, lng, lat, 25, 3]]), "another row");
+});
+
 test("a region no longer wanted is let go, and an answer for it that comes late is not drawn", async () => {
   resetForcesGroundForTest();
   setForcesGroundJobs([job("r1", "r1@1"), job("r2", "r2@1")], 1);
