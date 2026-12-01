@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createTrackRecorder, writeTracks } from "../../runtime/forces/tracks.js";
 import { placeOnWay, replayFrame, splitMoving, waysOf } from "./forcesMarchReplay.js";
-import { beginPlaying, dayOf, endPlaying, FRAME_MS_MOST, frameOf, noteFrameCost, isFresh, noteGameOpened, noteShown, paceOf, playingOf, playLength, PLAY_MS_LEAST, PLAY_MS_MOST, QUIET_SHARE } from "./forcesPlay.js";
+import { beginPlaying, dayOf, endPlaying, FRAME_MS_MOST, frameOf, groundDayOf, motionSwitched, noteFrameCost, isFresh, noteGameOpened, noteShown, onGroundDay, paceOf, playingOf, playLength, PLAY_MS_LEAST, PLAY_MS_MOST, QUIET_SHARE } from "./forcesPlay.js";
 
 const counter = (id, lng, lat) => ({ type: "Feature", geometry: { type: "Point", coordinates: [lng, lat] }, properties: { id } });
 
@@ -184,4 +184,23 @@ test("a run is played once as it comes in, the save as opened is shown as it sta
   noteShown("");
   assert.equal(isFresh(""), false, "no ways, nothing to play");
   assert.equal(isFresh("next"), true, "the same run played again comes in anew");
+});
+
+test("Troops marching switched to reduced while a run plays: what is under way goes straight to where it was going, and the ground is told", () => {
+  const given = beginPlaying("switch", 0, 20, { now: 0, length: 10000 });
+  given.started = 0;
+  assert.equal(dayOf(given, 1000).done, false);
+  let told = 0;
+  const unlisten = onGroundDay(() => {
+    told += 1;
+  });
+  motionSwitched(1000, true);
+  assert.ok(told > 0, "the ground is told");
+  const reached = dayOf(given, 1001);
+  assert.deepEqual(reached, { day: 20, done: true }, "at its end at once");
+  assert.equal(groundDayOf("switch", true), 20);
+  unlisten();
+  endPlaying(given);
+  // Switched back on with nothing under way: nothing happens.
+  assert.doesNotThrow(() => motionSwitched(2000, false));
 });
