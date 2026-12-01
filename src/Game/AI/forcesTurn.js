@@ -38,6 +38,8 @@ import { armySizeOf } from "../../runtime/forces/muster.js";
 import { createCommander } from "../../runtime/forces/planner.js";
 import { createForcesRun } from "../../runtime/forces/run.js";
 import { createStaff } from "../../runtime/forces/staff.js";
+import { forcesEdgeOf } from "../../runtime/forces/edge.js";
+import { forewarnStaff } from "../../runtime/forces/intel.js";
 import { carryOutStoryOrder } from "../../runtime/forces/storyOrders.js";
 import { nameKey } from "../../runtime/forces/parties.js";
 import { normalizeForces } from "../../runtime/forces/state.js";
@@ -162,7 +164,10 @@ export const forcesMoments = ({ events = [], warsBefore = [], warsAfter = null, 
 //             (runtime/forces/tracks.js): for a turn's run, whose forces the world keeps
 //   pool      the cores the commanders' copies of the war are tried on, together (runtime/forces/trialPool.js): the
 //             run is then stepped by stepAsync (runTurnForces), and comes to the same days as without
-export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, fromDate = "", requestedDays = 0, toDate = "", seed = "", era = 2, players = [], events = [], warsAfter = null, postures = [], access = null, seaOpen = null, military = true, terrainAreas = [], script = [], command = null, drawFills = false, recordTracks = false, pool = null } = {}) => {
+//   spies     the world's agents, where the game has espionage: a country nobody plays digs in against the attacks
+//             its agents carry off (runtime/forces/intel.js forewarnStaff). [] where it has none
+//   difficulty  the game's: the edge it gives the countries fighting a player (runtime/forces/edge.js)
+export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, fromDate = "", requestedDays = 0, toDate = "", seed = "", era = 2, players = [], events = [], warsAfter = null, postures = [], access = null, seaOpen = null, military = true, terrainAreas = [], script = [], command = null, drawFills = false, recordTracks = false, pool = null, spies = [], difficulty = "" } = {}) => {
   const span = forcesSpan({ fromDate, toDate, requestedDays, events });
   const moments = forcesMoments({ events, warsBefore: world.wars, warsAfter, postures, fromDate, days: span.days, dayOf: span.dayOf });
   const byDay = new Map();
@@ -174,6 +179,8 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
   const menOf = menOfPeople(readers, { military });
   const played = new Set(list(players).map((name) => nameKey(name)));
   for (const formation of normalizeForces(world.forces).formations) underArms.set(fold(formation.owner), (underArms.get(fold(formation.owner)) ?? 0) + (formation.strength / FULL_STRENGTH) * MEN_PER_FORMATION[era]);
+  // (How hard each country's troops fight for the game's difficulty: its edge against a player, on even terms else.)
+  const edgeOf = forcesEdgeOf({ difficulty, players, wars: world.wars });
   return {
     atlas,
     forces: world.forces,
@@ -198,7 +205,7 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
     seaOpen,
     fortifications: world.fortifications,
     terrainAreas,
-    qualityOf: (owner) => (military ? landWorth(militaryOf(owner)) || 1 : 1),
+    qualityOf: (owner) => (military ? landWorth(militaryOf(owner)) || 1 : 1) * edgeOf(owner).power,
     // (The scenario's own unit types: a formation of a troop type fights, moves and takes ground as its type says,
     // and a call-up may be of one. runtime/forces/troopTypes.js)
     unitTypes: world.unitTypes,
@@ -211,7 +218,14 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
     script: [...list(script), ...moments.filter((moment) => moment.script).map((moment) => ({ day: moment.day, ...moment.script }))],
     // Every country nobody plays is led by the commander (runtime/forces/planner.js): it reads its war and
     // decides, by what it has learnt, which way of fighting it calls for.
-    staff: createStaff({ players, postureOf: (owner) => leaning.get(fold(owner)) ?? "attack", command: typeof command === "function" ? command : createCommander({ search: COMMANDER_SEARCH, pool }) }),
+    // And one that has an agent inside an enemy's country reads that enemy's plans as they stand at each of its looks,
+    // and prepares for them (runtime/forces/intel.js).
+    staff: createStaff({
+      players,
+      postureOf: (owner) => leaning.get(fold(owner)) ?? "attack",
+      command: typeof command === "function" ? command : createCommander({ search: COMMANDER_SEARCH, pool }),
+      forewarn: list(spies).length > 0 ? forewarnStaff({ spies }) : null,
+    }),
     onDay: (run, day) => {
       for (const moment of byDay.get(day) ?? []) {
         if (moment.wars) run.setWars(moment.wars);

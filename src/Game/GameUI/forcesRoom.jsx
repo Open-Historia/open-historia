@@ -73,6 +73,7 @@ import { FormationWords } from "./forcesDeployedWords.jsx";
 import { ArmyPlate, CallUpPlate } from "./forcesPlates.jsx";
 import { FormationPlate } from "./forcesFormation.jsx";
 import { ForcesGeneralPanel } from "./forcesGeneral.jsx";
+import { ForcesIntel } from "./forcesIntel.jsx";
 import { ForcesRail } from "./forcesRail.jsx";
 import { armiesOf, callUpTownNear, kindCounts, modeCounts, ordersOf, ownFormations, placeNamer, unlaidCount } from "./forcesRoomData.js";
 import { AircraftList, AircraftPlate } from "./warRoomAircraft.jsx";
@@ -1327,6 +1328,9 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
                     ))}
                   </div>
                 )}
+
+                {/* What the player's agents have carried off of other countries' plans (forcesIntel.jsx). */}
+                <ForcesIntel world={world} game={game} forces={forces} view={view} names={names} />
 
                 <FleetsList fleets={fleets} picked={pickedFleet} onPick={pickFleet} />
                 <AircraftList orders={strikesWaiting} flown={strikesFlown} names={wingName} onPick={pickWing} />

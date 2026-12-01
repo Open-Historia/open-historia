@@ -258,7 +258,9 @@ export const plainStaff = (run, owner, posture = "attack") => {
 // So what one country gives that morning is not what another's copies are made of, and where the copies are tried,
 // here one after another (`staff(run, day)`) or on other cores together (`staff.async(run, day)`, with the
 // command's `pool`: trialPool.js), the war is the same war.
-export const createStaff = ({ players = [], every = STAFF_EVERY_DAYS, postureOf = null, command = plainStaff } = {}) => {
+//   forewarn    (run, owner) => void: what a country does, once it has given its orders, about what its agents have
+//               carried off of its enemies' plans (intel.js forewarnStaff): none where nobody spies
+export const createStaff = ({ players = [], every = STAFF_EVERY_DAYS, postureOf = null, command = plainStaff, forewarn = null } = {}) => {
   const played = new Set((Array.isArray(players) ? players : []).map(nameKey));
   const last = new Map();
   // (Who was making an incursion on each at its last look.)
@@ -293,25 +295,37 @@ export const createStaff = ({ players = [], every = STAFF_EVERY_DAYS, postureOf 
       const posture = !atWar ? "defend" : typeof postureOf === "function" ? postureOf(owner) : "attack";
       if (!halves) {
         command(run, owner, posture);
+        warned(run, owner);
         continue;
       }
       const half = command.prepare(run, owner, posture);
-      if (half) prepared.push(half);
+      if (half) prepared.push({ half, owner });
+      else warned(run, owner);
     }
     return prepared;
   };
+  // (What it learnt of its enemies' plans is acted on once its own orders are given, with what they left free.)
+  const warned = (run, owner) => {
+    if (typeof forewarn === "function") forewarn(run, owner);
+  };
   const staff = (run, day) => {
-    for (const half of look(run, day)) half.finish(half.jobs.map(half.tryHere));
+    for (const { half, owner } of look(run, day)) {
+      half.finish(half.jobs.map(half.tryHere));
+      warned(run, owner);
+    }
   };
   // The same, its copies tried on the command's pool of cores together where it has one (each job a core could not
   // try is tried here).
   staff.async = async (run, day) => {
     const prepared = look(run, day);
-    const all = prepared.flatMap((half) => half.jobs.map((job) => ({ packet: half.packet, job })));
+    const all = prepared.flatMap(({ half }) => half.jobs.map((job) => ({ packet: half.packet, job })));
     const pool = halves ? command.pool : null;
     const afters = pool && all.length > 0 ? await pool.trials(all) : [];
     let at = 0;
-    for (const half of prepared) half.finish(half.jobs.map((job) => afters[at++] ?? half.tryHere(job)));
+    for (const { half, owner } of prepared) {
+      half.finish(half.jobs.map((job) => afters[at++] ?? half.tryHere(job)));
+      warned(run, owner);
+    }
   };
   return staff;
 };

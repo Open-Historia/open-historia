@@ -64,6 +64,9 @@
 //                 from: { regionId: [[to, base, [[since, row], ...]], ...] } (goneOf below; null where the run that
 //                 wrote the forces kept no such record)
 //     tracks      the way each formation went in the last run, made small (tracks.js), for the map's arrows
+//     known       only in what one government of a shared game is sent of the forces (forcesForViewer): what its
+//                 agents carried off of other countries' plans (intel.js knownPlans), since the orders themselves
+//                 are not sent it. Never kept in a world
 //   }
 //
 // A formation:
@@ -757,7 +760,43 @@ const readForces = (value) => {
   const claims = claimsOf(value.claims);
   const mustered = musteredOf(value.mustered);
   const guessed = musteredOf(value.guessed);
-  return read({ v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), clock: Math.round(numberIn(value.clock, 0, 1e7, 0)), claims, bases: basesOf(value.bases, claims), shares: sharesOf(value.shares, claims), spots: spotsOf(value.spots, claims), callups: callupsOf(value.callups), mustered, guessed, perPoint: perPointOf(value.perPoint, mustered, formations), seated: seatedOf(value.seated, formations), filled: filledOf(value.filled), gone: goneOf(value.gone), tracks: tracksOf(value.tracks, seen) });
+  const known = knownOf(value.known);
+  return read({ v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), clock: Math.round(numberIn(value.clock, 0, 1e7, 0)), claims, bases: basesOf(value.bases, claims), shares: sharesOf(value.shares, claims), spots: spotsOf(value.spots, claims), callups: callupsOf(value.callups), mustered, guessed, perPoint: perPointOf(value.perPoint, mustered, formations), seated: seatedOf(value.seated, formations), filled: filledOf(value.filled), gone: goneOf(value.gone), tracks: tracksOf(value.tracks, seen), ...(known.length > 0 ? { known } : {}) });
+};
+
+// Other countries' plans as a government's agents carried them off (intel.js knownPlans), read through their bounds:
+// [{ id, owner, kind, by, shape, shapeAt, regions, target, troops, ways }].
+const KNOWN_MOST = 120;
+const KNOWN_WAYS_MOST = 4;
+const knownOf = (value) => {
+  const out = [];
+  for (const entry of list(value)) {
+    if (out.length >= KNOWN_MOST) break;
+    const owner = clean(entry?.owner);
+    const kind = ORDER_KINDS.includes(entry?.kind) ? entry.kind : "";
+    if (!owner || !kind) continue;
+    const ways = list(entry.ways).map(pathOf).filter(Boolean).slice(0, KNOWN_WAYS_MOST);
+    out.push({
+      id: clean(entry.id, 40) || `known:${out.length}`,
+      owner,
+      kind,
+      by: ORDER_GIVERS.includes(entry.by) ? entry.by : "staff",
+      shape: formationKindOf(entry.shape),
+      shapeAt: clean(entry.shapeAt, 80),
+      regions: [...new Set(list(entry.regions).map((region) => clean(region)).filter(Boolean))].slice(0, ORDER_REGIONS_MOST),
+      target: clean(entry.target),
+      troops: Math.round(numberIn(entry.troops, 0, ORDER_UNITS_MOST, 0)),
+      ways,
+    });
+  }
+  return out;
+};
+
+// The forces as one government is sent them, with what its agents carried off of other countries' plans.
+export const withKnownPlans = (forces, plans) => {
+  const known = knownOf(plans);
+  const { known: _before, ...rest } = normalizeForces(forces);
+  return read(known.length > 0 ? { ...rest, known } : rest);
 };
 
 // A new id of a kind ("f" a formation, "a" an army, "o" an order), and the forces with the number spent.
@@ -834,7 +873,8 @@ export const withFormations = (forces, given) => {
 // are, how strong. What a country has ordered its own, what it is calling up
 // and who commands its armies are its own.
 export const forcesForViewer = (forces, viewer) => {
-  const all = normalizeForces(forces);
+  // (What another government was told its agents carried off is its own: withKnownPlans gives each its own.)
+  const { known: _known, ...all } = normalizeForces(forces);
   const mine = (owner) => clean(owner).toLowerCase() === clean(viewer).toLowerCase();
   return read({
     ...all,

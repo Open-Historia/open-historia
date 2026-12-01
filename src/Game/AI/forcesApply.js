@@ -224,6 +224,10 @@ const fight = async ({ world, game, campaignId, loadRegions, signal, fromDate, t
     drawFills: true,
     recordTracks,
     pool: trialPoolOf(setting.atlas),
+    // (The agents a country nobody plays has inside its enemies' countries tell it what they mean to do: it digs in
+    // against it. runtime/forces/intel.js)
+    spies: isActiveFeatureEnabled("espionage") ? list(world?.spies) : [],
+    difficulty: clean(game?.difficulty),
   });
   // What fell for being surrounded, each pocket made one shape for the map to close in on (its fills' outlines the
   // engine traced, and the regions it took whole).
@@ -260,7 +264,7 @@ export const forecastTurnForces = async ({ world = {}, game = {}, campaignId = "
   const fromDate = clean(game?.gameDate);
   const target = clean(toDate) || fromDate;
   const round = (Number(game?.round) || 1) + 1;
-  const key = [clean(campaignId), round, fromDate, target, Number(requestedDays) || 0, hashOf(JSON.stringify([world?.forces ?? null, world?.wars ?? null, world?.regionOwnershipOverrides ?? null, world?.groupAreas ?? null, world?.fortifications ?? null]))].join("|");
+  const key = [clean(campaignId), round, fromDate, target, Number(requestedDays) || 0, hashOf(JSON.stringify([world?.forces ?? null, world?.wars ?? null, world?.regionOwnershipOverrides ?? null, world?.groupAreas ?? null, world?.fortifications ?? null, list(world?.spies).map((spy) => [spy?.owner, spy?.target, spy?.status]), clean(game?.difficulty)]))].join("|");
   if (foreseen.has(key)) return foreseen.get(key);
   try {
     const startedAt = Date.now();

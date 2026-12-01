@@ -764,3 +764,32 @@ test("the Game Master's standing reminders reach every view, so every device's A
   assert.ok(Array.isArray(whole) && whole.length === 1, "the save keeps them");
   for (const viewer of [LATVIA, RUSSIA, ESTONIA]) assert.deepEqual(projectForViewer(docs, viewer).world.simulationReminders, whole);
 });
+
+// A country's orders are its own; of another's, a player is sent only what its own agents carried off
+// (runtime/forces/intel.js knownPlans): Russia's agent alive in Estonia sends Estonia's plans, and Latvia's agent in
+// Russia, which Russia turned, sends nothing of Russia's real ones.
+test("other countries' plans reach a player only through its own agents", () => {
+  const docs = state();
+  docs.world.forces = {
+    formations: [
+      { id: "f-ru", owner: RUSSIA, kind: "infantry", lng: 30, lat: 57, strength: 100, order: "o-ru" },
+      { id: "f-est", owner: ESTONIA, kind: "infantry", lng: 26, lat: 58.5, strength: 100, order: "o-est" },
+      { id: "f-lv", owner: LATVIA, kind: "infantry", lng: 24, lat: 57, strength: 100 },
+    ],
+    orders: [
+      { id: "o-ru", owner: RUSSIA, by: "player", kind: "attack", units: ["f-ru"], target: "CANARY-RU-TARGET", state: "standing" },
+      { id: "o-est", owner: ESTONIA, by: "staff", kind: "attack", units: ["f-est"], target: "CANARY-EST-TARGET", to: [27.5, 57.8], state: "standing" },
+    ],
+  };
+  const ru = projectForViewer(docs, RUSSIA);
+  assert.deepEqual(ru.world.forces.orders.map((order) => order.id), ["o-ru"]);
+  assert.deepEqual(ru.world.forces.known.map((plan) => [plan.owner, plan.target]), [[ESTONIA, "CANARY-EST-TARGET"]]);
+  assert.deepEqual(ru.world.forces.known[0].ways, [[[26, 58.5], [27.5, 57.8]]]);
+  const lv = projectForViewer(docs, LATVIA);
+  assert.equal(JSON.stringify(lv).includes("CANARY-RU-TARGET"), false, "a turned agent sends no real plan");
+  assert.equal(JSON.stringify(lv).includes("CANARY-EST-TARGET"), false, "Latvia has no agent in Estonia");
+  assert.equal(lv.world.forces.known, undefined);
+  const est = projectForViewer(docs, ESTONIA);
+  assert.equal(JSON.stringify(est).includes("CANARY-RU-TARGET"), false);
+  assert.equal(est.world.forces.known, undefined);
+});
