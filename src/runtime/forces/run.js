@@ -680,6 +680,13 @@ export const createForcesRun = (input = {}) => {
     const coming = comingOf(key);
     return Math.max(0, Math.min(Math.floor(Number(fieldable(owner)) - under - coming), peopleGive(owner, coming)));
   };
+  // All a country can field (muster.js armySizeOf of its weight), and how many it has under arms and coming: what a
+  // staff's call-up by need is measured against (staff.js mobilise).
+  run.armySizeOf = (owner) => Math.max(0, Number(fieldable(owner)) || 0);
+  run.underArmsOf = (owner) => {
+    const key = nameKey(owner);
+    return run.troops.reduce((count, troop) => count + (!troop.gone && troop.key === key ? 1 : 0), 0) + comingOf(key);
+  };
   // A country calls up so many formations more, from today: as many of them as it has left to call. Returns how many.
   // The most formations one call-up of the story's asks for at once (four times the 200 it was, with the armies: muster.js FORMATIONS_PER_POINT).
   const FORMATIONS_MOST_CALLED = 800;

@@ -38,7 +38,7 @@
 // Pure, the same on every machine, and runs in bare node.
 
 import { linkPlace } from "./atlas.js";
-import { CLEAR_SHARE, LINK_KM, STAFF_ALL_OUT_ODDS, STAFF_ATTACK_ODDS, STAFF_EVERY_DAYS, STAFF_HOLDS_AGAINST, STAFF_RESERVE, TAKE_KM } from "./constants.js";
+import { CLEAR_SHARE, FRONT_KM_OF_TAKE, LINK_KM, STAFF_ALL_OUT_ODDS, STAFF_ATTACK_ODDS, STAFF_CALL_UP_CEILING, STAFF_CALL_UP_DAYS, STAFF_CALL_UP_LOSING, STAFF_CALL_UP_MOBILISE, STAFF_CALL_UP_THIN, STAFF_CAPITAL_THREAT_KM, STAFF_EVERY_DAYS, STAFF_HOLDS_AGAINST, STAFF_HOMELAND_SHARE, STAFF_RESERVE, STAFF_THIN_SHARE, TAKE_KM } from "./constants.js";
 import { deployAttack, deployDefence, deployReserve, waitingOrders } from "./deploy.js";
 import { LINE_DENSITY } from "./formationKinds.js";
 import { bearingOf, kmBetween, pointBetween } from "./globe.js";
@@ -202,6 +202,78 @@ export const holdReserve = (run, owner, war, count) => {
   deployReserve(run, owner, { entry, troops: nearestFree(run, war.free, middleOf(entry.path), count), war });
 };
 
+// What a staff last did, kept with the world (run.staffs: state.js staffs), made where it is not there yet.
+const memoryOf = (run, owner) => {
+  const memory = run.staffs ?? (run.staffs = new Map());
+  const key = nameKey(owner);
+  if (!memory.has(key)) memory.set(key, { owner, looked: run.day, lookedDate: run.dateOf(run.day), foes: "", struck: "", mobilised: -Infinity, mobilisedDate: "" });
+  return memory.get(key);
+};
+
+// What a country needs called up, by what is at stake (STAFF_CALL_UP_*): { share, beyond }, or null where nothing.
+const callUpNeed = (run, owner, army) => {
+  const { atlas, ground, holders, relations, era } = run;
+  const key = nameKey(owner);
+  const hostile = (name) => Boolean(name) && relations.hostile(owner, name);
+  let all = 0;
+  let lost = 0;
+  let losing = false;
+  for (let region = 0; region < atlas.regions.length; region += 1) {
+    if (nameKey(holders.sovereign(region)) !== key) continue;
+    const area = atlas.regions[region].areaKm2 || 0;
+    const share = ground.has(region) ? ground.shareOf(region, hostile) : hostile(holders.holder(region)) ? 1 : 0;
+    all += area;
+    lost += area * share;
+    if (share > CLEAR_SHARE) losing = true;
+  }
+  const seat = run.capitalRegionOf(owner);
+  let threatened = seat >= 0 && hostile(holders.holder(seat));
+  if (!threatened && seat >= 0) {
+    const place = run.townOf?.[seat] ?? atlas.regions[seat].at;
+    const reach = STAFF_CAPITAL_THREAT_KM * TAKE_KM[era] * FRONT_KM_OF_TAKE;
+    for (const troop of run.nearby ? run.nearby.near(place[0], place[1], reach) : run.troops) {
+      if (!troop.gone && troop.region >= 0 && hostile(troop.owner) && kmBetween(place[0], place[1], troop.lng, troop.lat, atlas.measure) <= reach) {
+        threatened = true;
+        break;
+      }
+    }
+  }
+  if (threatened || (all > 0 && lost / all >= STAFF_HOMELAND_SHARE)) return { share: STAFF_CALL_UP_MOBILISE, beyond: true };
+  if (losing) return { share: STAFF_CALL_UP_LOSING, beyond: false };
+  if (run.underArmsOf(owner) < STAFF_THIN_SHARE * army) return { share: STAFF_CALL_UP_THIN, beyond: false };
+  return null;
+};
+
+// A staff's call-up, by need: the day its country is first at war (or first has an incursion made on it), all it can
+// field; after that, at most once in STAFF_CALL_UP_DAYS, as many as the need is, past all it can field only where its
+// heart is at stake, and never past STAFF_CALL_UP_CEILING times that. Returns how many it called up.
+export const mobilise = (run, owner) => {
+  const entry = memoryOf(run, owner);
+  const first = !(entry.mobilised > -Infinity);
+  if (!first && run.day - entry.mobilised < STAFF_CALL_UP_DAYS) return 0;
+  const mark = () => {
+    entry.mobilised = run.day;
+    entry.mobilisedDate = run.dateOf(run.day);
+  };
+  if (first) {
+    mark();
+    const reserve = run.reserveOf(owner);
+    return reserve > 0 ? run.callUp(owner, reserve) : 0;
+  }
+  const army = typeof run.armySizeOf === "function" ? run.armySizeOf(owner) : 0;
+  if (!(army > 0)) return 0;
+  const need = callUpNeed(run, owner, army);
+  if (!need) return 0;
+  const wanted = Math.ceil(need.share * army);
+  let called = run.callUp(owner, Math.min(wanted, run.reserveOf(owner)));
+  if (need.beyond && called < wanted) {
+    const room = Math.floor(STAFF_CALL_UP_CEILING * army) - run.underArmsOf(owner);
+    if (room > 0) called += run.callUp(owner, Math.min(wanted - called, room), { beyond: true });
+  }
+  if (called > 0) mark();
+  return called;
+};
+
 // The plain way: what a staff does by habit. Wherever it sends troops it deploys them in a formation chosen for the
 // place (deploy.js): its lines held along each border as the border calls for, each attack laid out as the target
 // calls for, its reserve held back behind the most threatened border.
@@ -209,7 +281,7 @@ export const plainStaff = (run, owner, posture = "attack") => {
   const { atlas } = run;
   const war = readWar(run, owner);
   if (war.own.length === 0) return;
-  if (run.reserveOf(owner) > 0) run.callUp(owner, run.reserveOf(owner));
+  mobilise(run, owner);
   const { free } = war;
 
   clearIntruders(run, owner, war, STAFF_ALL_OUT_ODDS);
@@ -280,9 +352,9 @@ export const createStaff = ({ players = [], every = STAFF_EVERY_DAYS, postureOf 
       const struck = typeof run.incursionsOn === "function" ? run.incursionsOn(owner) : [];
       const atWar = run.relations.atWar(owner);
       if (!atWar && struck.length === 0) {
-        // (At peace it fights nobody: a war begun again after is news.)
+        // (At peace it fights nobody: a war begun again after is news, and is mobilised for as a war first is.)
         const known = memory.get(key);
-        if (known && (known.foes || known.struck)) memory.set(key, { ...known, foes: "", struck: "" });
+        if (known && (known.foes || known.struck || known.mobilisedDate)) memory.set(key, { ...known, foes: "", struck: "", mobilised: -Infinity, mobilisedDate: "" });
         continue;
       }
       // (A war begun, joined or ended, or an incursion begun or ended, is looked at the same day.)

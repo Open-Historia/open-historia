@@ -59,7 +59,7 @@ import { bearingOf, cosine, kmBetween, sine } from "./globe.js";
 import { MIND_WEIGHTS } from "./mindWeights.js";
 import { nameKey } from "./parties.js";
 import { situationOf, standingOf } from "./planner.js";
-import { holdBorder, lineWants, plainStaff, readWar } from "./staff.js";
+import { holdBorder, lineWants, mobilise, plainStaff, readWar } from "./staff.js";
 import { pointOf } from "./state.js";
 
 // What a formation may be sent to do, in the order the network is told them.
@@ -627,7 +627,7 @@ export const createMindCommander = ({ weights = MIND_WEIGHTS, tell = null } = {}
     return;
   }
   if (!run.troops.some((troop) => !troop.gone && troop.key === nameKey(owner) && troop.region >= 0)) return;
-  if (run.reserveOf(owner) > 0) run.callUp(owner, run.reserveOf(owner));
+  mobilise(run, owner);
   const look = lookOf(run, owner, posture);
   const decisions = decideAll(look, weights);
   giveDecisions(look, decisions);

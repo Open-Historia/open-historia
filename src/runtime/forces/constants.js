@@ -223,6 +223,23 @@ export const STAFF_ALL_OUT_ODDS = 2;
 export const STAFF_HOLDS_AGAINST = 3;
 // The share of its army it keeps back from the front, at home.
 export const STAFF_RESERVE = 0.1;
+// A staff calls men up by need (staff.js mobilise), as the old engine's did (fronts/staff.js callUpNeed): the day its
+// country is first at war, all it can field; after that at most once in STAFF_CALL_UP_DAYS, so many of all it can field
+// as the need is:
+//   its heart at stake    its capital lost, or the enemy within STAFF_CAPITAL_THREAT_KM of it (scaled as the line's
+//                         distances are), or STAFF_HOMELAND_SHARE of its land lost: STAFF_CALL_UP_MOBILISE, and past all it
+//                         can field in peace if need be, to STAFF_CALL_UP_CEILING times it
+//   losing ground         the enemy holds ground of its own land: STAFF_CALL_UP_LOSING
+//   thin                  fewer under arms than STAFF_THIN_SHARE of all it can field: STAFF_CALL_UP_THIN
+// It called up all it could field at every look, so that every formation lost was made good within the week.
+export const STAFF_CALL_UP_DAYS = 30;
+export const STAFF_CALL_UP_MOBILISE = 0.5;
+export const STAFF_CALL_UP_LOSING = 0.25;
+export const STAFF_CALL_UP_THIN = 0.15;
+export const STAFF_THIN_SHARE = 0.8;
+export const STAFF_CALL_UP_CEILING = 1.5;
+export const STAFF_CAPITAL_THREAT_KM = 150;
+export const STAFF_HOMELAND_SHARE = 0.1;
 
 // ---- how finely a run works the ground out (run.js `fidelity`) ------------------------------
 // "the AI should not take forever" (the owner, of a time skip whose war took 45 s, 2026-11-28: "do 2 and 3"). A

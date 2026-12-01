@@ -61,7 +61,7 @@ import { PLANNER_POLICY } from "./plannerPolicy.js";
 import { PLANNER_WEIGHTS } from "./plannerWeights.js";
 import { createForcesRun } from "./run.js";
 import { deployAttack, deployDefence } from "./deploy.js";
-import { clearIntruders, createStaff, lineWants, nearestFree, plainStaff, readWar } from "./staff.js";
+import { clearIntruders, createStaff, lineWants, mobilise, nearestFree, plainStaff, readWar } from "./staff.js";
 import { writeLevels } from "./supply.js";
 import { writeLines } from "./works.js";
 
@@ -354,7 +354,7 @@ const always = (name) => {
   return (run, owner, posture) => {
     const war = readWar(run, owner);
     if (war.own.length === 0) return;
-    if (run.reserveOf(owner) > 0) run.callUp(owner, run.reserveOf(owner));
+    mobilise(run, owner);
     plan.give(run, owner, war, posture);
   };
 };
@@ -369,7 +369,7 @@ export const HABITS = Object.freeze({
   straight: (run, owner) => {
     const war = readWar(run, owner);
     if (war.own.length === 0) return;
-    if (run.reserveOf(owner) > 0) run.callUp(owner, run.reserveOf(owner));
+    mobilise(run, owner);
     const first = frontier(war).sort((one, other) => (other.capital ? 1 : 0) - (one.capital ? 1 : 0) || one.region - other.region)[0];
     if (!first) return;
     const seat = seatBehind(run, first.region);
@@ -1043,7 +1043,7 @@ export const createCommander = ({ policy = PLANNER_POLICY, teacher = null, follo
   // The morning's reading, the call-up, and the search's copies to be tried (null where it has nobody on land).
   const read = (run, owner, posture) => {
     if (!run.troops.some((troop) => !troop.gone && troop.key === nameKey(owner) && troop.region >= 0)) return null;
-    if (run.reserveOf(owner) > 0) run.callUp(owner, run.reserveOf(owner));
+    mobilise(run, owner);
     const byName = new Map(plans.map((plan) => [plan.name, plan]));
     const allowed = (name) => byName.has(name) && !(posture === "defend" && byName.get(name).attacks);
     const war = readWar(run, owner);

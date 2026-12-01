@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { FORMATIONS_PER_OWNER_MOST, MEN_PER_FORMATION } from "./constants.js";
 import { kmBetween } from "./globe.js";
 import { BASE_SIZE, FORMATIONS_PER_POINT, FORMATIONS_PER_POINT_FIRST, armyAtHome, armySizeOf, baseGap, calledUp, kindsOf, shareOut, standingSizeOf, stationPlace, stationsOf } from "./muster.js";
-import { createStaff } from "./staff.js";
+import { createStaff, mobilise as mobiliseOf } from "./staff.js";
 import { war, worldOf } from "./testKit.js";
 
 const legend = { A: "Aland", B: "Borduria", N: "Neutralia" };
@@ -37,6 +37,33 @@ test("a staff does not look again at the start of every turn: when it last looke
   later.setWars(atWar);
   later.step();
   assert.ok(looks.includes("Aland f1"), "a war begun is looked at the day it begins");
+});
+
+test("a staff calls men up by need: all it can field the day its war begins, then once a month as much as is at stake", () => {
+  const table = [1];
+  const setUp = ({ capitalNear = false } = {}) => {
+    const kit = worldOf({ layout: ["AAAAAAB", "AAAAAAB"], legend, wars: atWar, step: 0.5, cities: [{ name: "Acity", lng: kit0.place(0, capitalNear ? 5 : 0)[0], lat: kit0.place(0, 0)[1], population: 1e6, capital: true }] });
+    kit.stand("Aland", 1, 0);
+    kit.stand("Aland", 1, 1);
+    kit.stand("Borduria", 0, 6, { mode: "defend" });
+    return kit.begin({ armySizeOf: (owner) => (owner === "Aland" ? 10 : 2), musterOf: () => ({ table }), staff: createStaff({ command: (run, owner) => mobiliseOf(run, owner) }) });
+  };
+  const kit0 = worldOf({ layout: ["AAAAAAB", "AAAAAAB"], legend, step: 0.5 });
+  const under = (run) => run.troops.filter((troop) => !troop.gone && troop.owner === "Aland").length;
+  const run = setUp();
+  run.step();
+  assert.equal(under(run), 10, "the day its war begins, all it can field");
+  // Three are lost: a look within the month calls up nobody, as it did at every look.
+  for (const troop of run.troops.filter((entry) => entry.owner === "Aland").slice(0, 3)) run.finish(troop, "destroyed");
+  for (let day = 1; day < 29; day += 1) run.step();
+  assert.equal(under(run), 7, "nobody more within the month");
+  for (let day = 29; day < 31; day += 1) run.step();
+  assert.equal(under(run), 9, "a month on, thin: STAFF_CALL_UP_THIN of all it can field");
+  // Its capital within reach of the enemy: half of all it can field more, past it if need be, to one and a half times it.
+  const near = setUp({ capitalNear: true });
+  near.step();
+  for (let day = 1; day < 31; day += 1) near.step();
+  assert.equal(under(near), 15, "its heart at stake, past all it can field in peace");
 });
 
 test("a country's army: what it can field, what it keeps in peace, and of which kinds", () => {
