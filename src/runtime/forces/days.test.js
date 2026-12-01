@@ -78,7 +78,9 @@ test("each evening a region's strokes are laid down as what they came to, a row 
   assert.ok(holdersPainting >= 1);
   // Days of the run: each kept, by the day it was laid on, in the regions taken every day.
   const last = evenings.at(-1).laid;
-  const days = new Set(Object.values(last.claims).flat().filter((row) => row[1] === "day").map((row) => row[2]));
+  // (Where a region was handed over whole in the run, what it held went with the day it went: `gone`.)
+  const letGo = Object.values(run.ground.gone()).flat().flatMap((entry) => entry[2]).map(([, row]) => row);
+  const days = new Set([...Object.values(last.claims).flat(), ...letGo].filter((row) => row[1] === "day").map((row) => row[2]));
   assert.ok(days.size >= DAYS - 1, `the run's days kept: ${[...days].join(", ")}`);
   // As a world keeps it, read again from nothing, the same ground at every place measured.
   const again = readAgain(kit, run);

@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { ATTACK_COST, FIGHT_LOSS, LUCK, ODDS_MOST } from "./constants.js";
 import { dayLosses } from "./combat.js";
-import { offsetBy } from "./globe.js";
+import { kmBetween, offsetBy } from "./globe.js";
 import { war, worldOf } from "./testKit.js";
 
 const legend = { A: "Aland", B: "Borduria" };
@@ -111,6 +111,65 @@ test("flank and rear: works count only against a blow at the front, and a side o
   assert.ok(Math.abs(fromRear - 1.25 * 0.55) < 1e-9);
   // With no front (not yet in a fight) nothing is turned.
   assert.equal(defenceOf(run, { ...troop, front: null }, true, at(10, 0)), fromFront);
+});
+
+// A defender of Borduria holding (not to the last) in the middle of its first square, and `count` of Aland's coming at it
+// from the west, told to take Borduria's ground (`take`) or only to attack it. Days fought, until it breaks: how far
+// it was driven back before, the most it gave in a day, and where its attackers got to.
+const driven = ({ count = 3, take = true, days = 60, kind = "infantry", works = 0 } = {}) => {
+  const world = worldOf({ layout: ["ABBB"], legend, step: 1, wars: atWar });
+  const defender = world.stand("Borduria", 0, 1, { mode: "defend", works });
+  world.order({ owner: "Borduria", kind: "hold", units: [defender.id] });
+  const attackers = Array.from({ length: count }, (_, index) => world.stand("Aland", 0, 0, { east: 0.3, north: (index - (count - 1) / 2) * 0.05, kind }));
+  world.order(take ? { owner: "Aland", kind: "take", units: attackers.map((troop) => troop.id), regions: [world.id(0, 1), world.id(0, 2)] } : { owner: "Aland", kind: "attack", units: attackers.map((troop) => troop.id), regions: [world.id(0, 1)] });
+  const run = world.begin();
+  let most = 0;
+  let broke = -1;
+  let given = 0;
+  let followed = 0;
+  for (let day = 0; day < days; day += 1) {
+    const before = new Map(attackers.map((troop) => [troop.id, [of(run, troop).lng, of(run, troop).lat]]));
+    const was = [of(run, defender).lng, of(run, defender).lat];
+    run.step();
+    const troop = of(run, defender);
+    if (troop.out || troop.gone) {
+      broke = day;
+      break;
+    }
+    if (troop.gave > 0) {
+      // Driven away from those pressing it: farther from them, all told, than it stood.
+      let nearer = 0;
+      let farther = 0;
+      for (const attacker of attackers) {
+        const now = of(run, attacker);
+        if (!now.fought) continue;
+        const [lng, lat] = before.get(attacker.id);
+        if (now.gave === 0 && kmBetween(now.lng, now.lat, lng, lat) > 0.1) followed += 1;
+        nearer += kmBetween(was[0], was[1], lng, lat);
+        farther += kmBetween(troop.lng, troop.lat, lng, lat);
+      }
+      assert.ok(farther > nearer, `day ${day}: it gave ground away from them`);
+    }
+    most = Math.max(most, troop.gave);
+    given += troop.gave;
+  }
+  return { broke, given, most, followed, run };
+};
+
+test("ground moved by the odds: a defender pressed at long odds by those taking its ground gives ground in contact before it breaks, and they come on after it", () => {
+  const { broke, given, most, followed } = driven();
+  assert.ok(given > 5, `it was driven back ${given.toFixed(1)} km before it broke (day ${broke})`);
+  assert.ok(most > 0.5 && most < 6, `a few kilometres a day at most (${most.toFixed(2)})`);
+  assert.ok(followed > 0, "those that pressed it came on after it");
+});
+
+test("ground moved by the odds: against those that only attack it stands its ground, and at worse odds than 1.15 to 1 nothing moves", () => {
+  const attacked = driven({ take: false });
+  assert.ok(Math.abs(attacked.given) < 0.5, `it stands where it stood (${attacked.given.toFixed(2)} km) and fights it out`);
+  assert.ok(attacked.broke > 0, "until it breaks");
+  // One against one dug in: the odds are against the attacker, and the defender gives nothing.
+  const even = driven({ count: 1, works: 2, days: 20 });
+  assert.equal(even.most, 0);
 });
 
 test("three on one: the one pressed loses more than one alone would make it, and the three pay less between them than one alone", () => {

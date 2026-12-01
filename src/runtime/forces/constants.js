@@ -97,6 +97,13 @@ export const FLANK_REAR_COS = -0.7;
 export const FRONTAGE = 3;
 // A day's fighting goes this much better or worse by fortune (drawn from the run's seed).
 export const LUCK = 0.15;
+// Ground given by the odds (combat.js giveGround). A formation pressed at odds better than GIVE_FROM_ODDS against it
+// gives ground in contact, before it breaks: a share of its attackers' day's advance of GIVE_GAIN * (odds -
+// GIVE_FROM_ODDS) / (odds + GIVE_SOFTNESS), about a fifth of it at two to one and a third at three to one, and they
+// come on after it. Below GIVE_FROM_ODDS nothing moves. The old engine's figures (fronts/constants.js).
+export const GIVE_FROM_ODDS = 1.15;
+export const GIVE_SOFTNESS = 2;
+export const GIVE_GAIN = 0.9;
 // Below this strength a formation breaks off and falls back; an attacker gives up its attack below ATTACK_STOP.
 export const BREAK_AT = 30;
 export const ATTACK_STOP = 45;

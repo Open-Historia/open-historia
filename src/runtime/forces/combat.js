@@ -32,6 +32,9 @@
 //                  fight goes on: struck by one come round beside it, or
 //                  behind it, it stands the worse, and its works count only
 //                  against a blow at its front
+//   ground given   one pressed at long odds by those that mean to take its
+//                  ground gives ground in contact, by the odds, before it
+//                  breaks, and they come on after it (giveGround)
 //   who gives way  a formation worn below BREAK_AT falls back toward ground its
 //                  own side holds (unless told to stand to the last), and is
 //                  harried while the enemy stays on it. One worn to nothing is
@@ -40,16 +43,19 @@
 //                  assaults the stretch in its way and fights whoever mans it,
 //                  and pays for every day of it (works.js)
 //
-// Nothing here takes ground. A fight can be about nothing but the fight.
+// Nothing here takes ground (the ground given is taken by those that walk onto it: taking.js). A fight can be about
+// nothing but the fight.
 //
 // Pure, and runs in bare node.
 
 import { findRoute } from "./atlas.js";
-import { ATTACK_COST, ATTACK_STOP, BREAK_AT, CONTACT_KM, DEFENDER_EDGE, FIGHT_LOSS, FLANK_REAR_COS, FLANK_SIDE_COS, FLANKED_DEFENCE, FRONTAGE, SURROUNDED_DEFENCE, KIND_ATTACK, KIND_DEFENCE, LINE_FULL_KM, LUCK, ODDS_LEAST, ODDS_MOST, PURSUIT_SHARE, STARVED_ATTACK, STARVED_DEFENCE, STRAIT_ATTACK, TERRAIN_DEFENCE_PER_LEVEL, THIN_LEAST, TIRED_LEAST, TIRED_PER_FIGHT, assaultLossPerDay } from "./constants.js";
-import { drawFrom, kmBetween, localKm, localKmAround } from "./globe.js";
+import { ADVANCE_KM, ATTACK_COST, ATTACK_STOP, BREAK_AT, CONTACT_KM, DEFENDER_EDGE, FIGHT_LOSS, GIVE_FROM_ODDS, GIVE_GAIN, GIVE_SOFTNESS, FLANK_REAR_COS, FLANK_SIDE_COS, FLANKED_DEFENCE, FRONTAGE, SURROUNDED_DEFENCE, KIND_ATTACK, KIND_DEFENCE, LINE_FULL_KM, LUCK, ODDS_LEAST, ODDS_MOST, PURSUIT_SHARE, STARVED_ATTACK, STARVED_DEFENCE, STRAIT_ATTACK, TERRAIN_DEFENCE_PER_LEVEL, THIN_LEAST, TIRED_LEAST, TIRED_PER_FIGHT, assaultLossPerDay } from "./constants.js";
+import { drawFrom, kmBetween, localKm, localKmAround, offsetBy } from "./globe.js";
+import { mayStand } from "./march.js";
+import { keepRunApart } from "./separation.js";
 import { DRIVE_TILT } from "./tilt.js";
 import { stockFactor } from "./supply.js";
-import { wearLines, worksDefence } from "./works.js";
+import { barrierBetween, wearLines, worksDefence } from "./works.js";
 
 const tiredFactor = (troop) => 1 - (1 - TIRED_LEAST) * troop.tired;
 // The odds a fight is weighed at, held between ODDS_LEAST and ODDS_MOST: past them, more does not tell.
@@ -214,6 +220,8 @@ export const fightDay = (run) => {
     troop.pressed = 0;
     // (The odds against it today, where it is pressed: what those pressing it brought against what it stood with.)
     troop.odds = 0;
+    // (And the ground it gave today by them: giveGround.)
+    troop.gave = 0;
   }
   // Every pair in contact of which one means to fight. `a` comes before `b` in the list.
   const pairs = [];
@@ -382,4 +390,94 @@ export const fightDay = (run) => {
     troop.route = null;
     run.say({ k: "broke", id: troop.id, owner: troop.owner, at: troop.region });
   }
+  giveGround(run, blows);
+};
+
+// A formation moved by a day's fight to a place, if it may stand there: its region and the run's lists kept with it.
+const shift = (run, troop, place, km) => {
+  const region = run.atlas.regionAt(place[0], place[1]);
+  if (region < 0) return false;
+  troop.lng = place[0];
+  troop.lat = place[1];
+  troop.moved += km;
+  if (region !== troop.region) {
+    const here = run.byRegion.get(troop.region);
+    if (here) here.splice(here.indexOf(troop), 1);
+    (run.byRegion.get(region) ?? run.byRegion.set(region, []).get(region)).push(troop);
+    if (troop.region >= 0) run.entered(troop, region);
+    troop.region = region;
+  }
+  return true;
+};
+
+// Ground given by the odds. A formation pressed at odds better than GIVE_FROM_ODDS against it gives ground in
+// contact before it breaks: back, away from those pressing it, a share of their day's advance graded by the odds
+// (the old engine's GAIN * (odds - GIVE_FROM_ODDS) / (odds + GIVE_SOFTNESS): about a fifth of it at two to one and a
+// third at three: fronts/combat.js), and those that pressed it and nobody else come on after it as far. So a front
+// moves while the fight goes on, and what is conquered is painted as it goes (taking.js). Only those that mean to take
+// the ground drive it back: conquering, or taking back their own side's land; moving is not taking, and against
+// those that only attack it stands and fights it out until it breaks. It gives nothing where the
+// ground behind it is not its side's (it is cut off), across the sea, from a fortified line it mans, told to stand,
+// or sent by the story; and pressed from all round it has nowhere to give.
+const giveGround = (run, blows) => {
+  const { atlas, era, relations } = run;
+  const { measure } = atlas;
+  const shifted = new Set();
+  for (const [upon, list] of blows) {
+    const odds = upon.odds;
+    if (upon.gone || upon.out || upon.stand || upon.drive || upon.lineLevel > 0 || upon.region < 0 || !(odds > GIVE_FROM_ODDS)) continue;
+    const local = localKmAround(upon.lng, upon.lat, measure);
+    let east = 0;
+    let north = 0;
+    let pace = 0;
+    let driving = 0;
+    const ways = new Map();
+    const land = run.holders.land(upon.region);
+    for (const blow of list) {
+      const [x, y] = local(blow.from.lng, blow.from.lat);
+      const apart = Math.sqrt(x * x + y * y);
+      if (!(apart > 0)) continue;
+      ways.set(blow.from, [-x / apart, -y / apart]);
+      // Ground is given to those that mean to take it: conquering, or taking back their own side's land. (Pressed by
+      // those that only attack, to beat an army and not to take its ground, it stands and fights it out.)
+      if (blow.from.mode !== "conquer" && !relations.together(blow.from.owner, land)) continue;
+      east -= (blow.odds * x) / apart;
+      north -= (blow.odds * y) / apart;
+      const kind = Object.hasOwn(ADVANCE_KM, blow.from.kind) ? blow.from.kind : "infantry";
+      pace += blow.odds * ADVANCE_KM[kind][era] * blow.from.speed;
+      driving += blow.odds;
+    }
+    const length = Math.sqrt(east * east + north * north);
+    if (!(length > 0)) continue;
+    const gain = Math.min(1, (GIVE_GAIN * (odds - GIVE_FROM_ODDS)) / (odds + GIVE_SOFTNESS));
+    // (Their pace, by what each brings; as much of it as comes from those that drive it, and from one way: pressed
+    // from two sides at once, what each would drive it back undoes the other's.)
+    const km = gain * (pace / driving) * (length / odds);
+    if (km < 0.05) continue;
+    const away = [east / length, north / length];
+    const place = offsetBy(upon.lng, upon.lat, away[0] * km, away[1] * km, measure);
+    // (Back within the region it stands in, or into one its side holds; and only with supply reaching it: one cut off has
+    // its enemy's ground behind it.)
+    const region = atlas.regionAt(place[0], place[1]);
+    if (region < 0 || !(upon.feed > 0) || !mayStand(run, upon, region) || (region !== upon.region && !relations.together(upon.owner, run.holders.holder(region)))) continue;
+    if (!shift(run, upon, place, km)) continue;
+    upon.gave = km;
+    shifted.add(upon);
+    // Those that pressed it alone, and are pressed by nobody, come on after it: conquering, and so taking the ground
+    // as they go (taking.js), or onto ground of their own side's. (One that only attacks takes no ground, and would
+    // be led away from what feeds it: it comes up again by its own march, as its task says.)
+    for (const blow of list) {
+      const from = blow.from;
+      const way = ways.get(from);
+      if (!way || from.gone || from.out || from.pressed !== 1 || blows.has(from) || from.region < 0) continue;
+      const after = offsetBy(from.lng, from.lat, way[0] * km, way[1] * km, measure);
+      const into = atlas.regionAt(after[0], after[1]);
+      if (into < 0 || !mayStand(run, from, into)) continue;
+      if (from.mode !== "conquer" && !relations.together(from.owner, run.holders.holder(into))) continue;
+      if (run.lines.length > 0 && barrierBetween(run.lines, [from.lng, from.lat], after, (line) => run.standing(line) && relations.hostile(from.owner, line.owner), measure)) continue;
+      if (shift(run, from, after, km)) shifted.add(from);
+    }
+  }
+  // (At the end of the day nobody stands on another's place: those moved are kept apart from those that stood. separation.js)
+  if (shifted.size > 0) keepRunApart(run, { fresh: shifted });
 };
