@@ -232,6 +232,7 @@ export async function runWithFallback({
     const entries = typeof serves === "function" ? listed.filter((candidate) => serves(candidate)) : listed;
     if (listed.length && !entries.length) throw new Error(NOT_SERVED_MESSAGE);
     let lastError = null;
+    let lastTransportError = null;
     const skipped = [];
     const refused = [];
     const fail = (error) => {
@@ -282,6 +283,7 @@ export async function runWithFallback({
             return { result, entry: candidate };
         } catch (error) {
             const failure = error?.providerFailure;
+            if (failure?.kind === "busy" && failure.reason === "could not be reached") lastTransportError = error;
             // The player sent a request waiting on their own Agent on to the
             // next entry (Use API key, ADR 0008). Nothing failed: no mark, no
             // notice, just the next entry.
@@ -319,6 +321,10 @@ export async function runWithFallback({
     // Everything is Spent or Unusable: say when the list comes back. When the
     // last hope was only busy, its own message says that better.
     if (!fallbackAvailability({ entries, store, now }).canAnswer) throw fail(unavailableError(entries, store, now, formatTime, lastError));
+    // A missing local setup on a backup must not conceal a real connection
+    // failure. Its own entry still carries the setup mark in Settings.
+    if (lastTransportError && lastError?.providerFailure?.kind === "unusable" &&
+        ["no API key", "no endpoint set", "no model set"].includes(lastError.providerFailure.reason)) throw fail(lastTransportError);
     // The last thing that went wrong: for a request refused everywhere for its
     // size, the provider's own context-window message.
     throw fail(lastError ?? (typeof tooBigError === "function" && refused.length ? tooBigError(refused) : new Error("No model in your Fallback list answered.")));
