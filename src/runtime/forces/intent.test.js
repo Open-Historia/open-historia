@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { buildBriefing } from "./briefing.js";
 import { CONTACT_KM, LINK_KM, TRIAL_FIDELITY } from "./constants.js";
 import { offsetBy } from "./globe.js";
-import { corridorKm, detourKm, keepToIntent, nearestOnWay } from "./intent.js";
+import { corridorKm, detourKm, keepToIntent, nearestOnWay, ringClosed } from "./intent.js";
 import { war, worldOf } from "./testKit.js";
 
 // "make troop movements work more like in the old war engine where they can work together coherently and the path
@@ -40,6 +40,13 @@ const beside = ({ by = "player", mode = "attack", foe = { strength: 32 }, stand 
   const order = kit.order({ owner: "Aland", by, kind: "move", units: group.map((troop) => troop.id), via: [[kit.place(1, 2)[0], sy]], to: [kit.place(1, 6)[0], sy] });
   return { kit, group, foes, order, axis: sy };
 };
+
+test("a ring round enemy ground is closed when nearly all the ways out of it meet its enemy's ground, and open where they do not", () => {
+  const ringed = worldOf({ layout: ["AAA", "ABA", "AAA"], legend, wars: atWar, step: 0.5 });
+  const open = worldOf({ layout: Array.from({ length: 9 }, () => "AAABBBBBBBB"), legend, wars: atWar, step: 0.5 });
+  assert.equal(ringClosed(ringed.begin(), "Aland", ringed.place(1, 1)), true);
+  assert.equal(ringClosed(open.begin(), "Aland", open.place(4, 3)), false);
+});
 
 test("a staff's group turns aside on errands as a player's does, in the war; in a copy of it trying a plan, it does not", () => {
   const { kit, group } = beside({ by: "staff" });

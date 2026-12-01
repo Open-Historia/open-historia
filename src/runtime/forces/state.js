@@ -673,6 +673,20 @@ const goneOf = (value) => {
 // and the order each formation stands under while it waits ({ unitId: orderId }). Kept from turn to turn: a part whose
 // day fell in the next turn was lost, and its formations stood at their jump-off for good.
 const PARTS_MOST = 600;
+// What a part waits on (formationKinds.js later; deploy.js): { kind: "ring", at }, { kind: "drawn", units }, or
+// { kind: "advanced", units, from, km }; null for none.
+const partWhenOf = (value) => {
+  if (!isRecord(value)) return null;
+  if (value.kind === "ring") {
+    const at = pointOf(value.at);
+    return at ? { kind: "ring", at } : null;
+  }
+  if (value.kind !== "advanced" && value.kind !== "drawn") return null;
+  const units = [...new Set(list(value.units).map((unit) => clean(unit, 40)).filter(Boolean))].slice(0, ORDER_UNITS_MOST);
+  if (units.length === 0) return null;
+  if (value.kind === "drawn") return { kind: "drawn", units };
+  return { kind: "advanced", units, from: units.map((_, at) => pointOf(list(value.from)[at])), km: round(numberIn(value.km, 0, 10000, 0), 100) };
+};
 const PART_ORDER_FIELDS = Object.freeze(["kind", "to", "via", "path", "slots", "arrows", "regions", "line", "target", "pace", "trespass", "stand"]);
 const partsOf = (value) => {
   const out = [];
@@ -691,7 +705,7 @@ const partsOf = (value) => {
     }
     // (`after`: how many days off it is, where a copy of the war trying a plan is told so: planner.js. Never saved.)
     const after = Number(entry?.after);
-    out.push({ due: clean(entry?.due, 40), ...(Number.isFinite(after) && after >= 0 ? { after: Math.round(after) } : {}), owner, by: ORDER_GIVERS.includes(entry?.by) ? entry.by : "staff", units, order, marks: shape ? { shape, shapeAt: clean(entry?.marks?.shapeAt, 80) } : {}, under });
+    out.push({ due: clean(entry?.due, 40), ...(Number.isFinite(after) && after >= 0 ? { after: Math.round(after) } : {}), owner, by: ORDER_GIVERS.includes(entry?.by) ? entry.by : "staff", units, order, marks: shape ? { shape, shapeAt: clean(entry?.marks?.shapeAt, 80) } : {}, under, ...(partWhenOf(entry?.when) ? { when: partWhenOf(entry.when) } : {}) });
   }
   return out;
 };

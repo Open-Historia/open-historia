@@ -23,7 +23,8 @@
 // Pure, the same on every machine, and runs in bare node.
 
 import { attackOf } from "./combat.js";
-import { chooseFormation, layOutFormation } from "./formationKinds.js";
+import { WAIT_MOST_OF_DAYS, chooseFormation, layOutFormation } from "./formationKinds.js";
+import { ringClosed } from "./intent.js";
 import { ATTACKING_KINDS, DEFENDING_KINDS, formationKindOf } from "./formationNames.js";
 import { linkPlace } from "./atlas.js";
 import { bearingOf, cosine, homeLng, kmBetween, localKm, pointBetween, sine, unwrapLng } from "./globe.js";
@@ -254,6 +255,18 @@ const standingAs = (run, owner, by, part, marks) => {
 const giveLayout = (run, owner, layout, { by, place }) => {
   const marks = { shape: layout.kind, shapeAt: place };
   const orders = [];
+  // What a part waits on (formationKinds.js later), as the run reads it: the part it follows by its formations (and,
+  // to be gone so far in, where they stand now), or the pocket's place. null where there is nothing to wait on.
+  const placeOf = new Map(run.troops.map((troop) => [troop.id, [troop.lng, troop.lat]]));
+  const waitsOn = (when) => {
+    if (!when) return null;
+    if (when.kind === "ring") return Array.isArray(when.at) ? { kind: "ring", at: [when.at[0], when.at[1]] } : null;
+    const lead = layout.parts.find((other) => other && other.role === when.after);
+    if (!lead || lead.units.length === 0) return null;
+    return when.kind === "advanced"
+      ? { kind: "advanced", units: [...lead.units], from: lead.units.map((id) => placeOf.get(id) ?? null), km: Number(when.km) || 0 }
+      : { kind: "drawn", units: [...lead.units] };
+  };
   for (const part of layout.parts) {
     if (part.mode) run.setMode(owner, part.units, part.mode);
     if (part.after > 0) {
@@ -263,7 +276,9 @@ const giveLayout = (run, owner, layout, { by, place }) => {
       orders.push(held);
       const under = {};
       for (const troop of held.troops) under[troop.id] = held.id;
-      waitingOf(run).push({ day: run.day + part.after, owner, by, units: [...part.units], order: part.order, marks, under });
+      // (It goes when what it waits on is so; where nothing is, after its days; and at the latest after so many times them.)
+      const when = waitsOn(part.when);
+      waitingOf(run).push({ day: run.day + part.after * (when ? WAIT_MOST_OF_DAYS : 1), owner, by, units: [...part.units], order: part.order, marks, under, ...(when ? { when } : {}) });
       continue;
     }
     const given = standingAs(run, owner, by, part, marks) ?? run.give({ owner, by, ...part.order, units: part.units, ...marks });
@@ -278,8 +293,27 @@ export const giveDueParts = (run) => {
   const waiting = waitingOf(run);
   if (waiting.length === 0) return;
   const byId = new Map(run.troops.map((troop) => [troop.id, troop]));
+  // Whether what a part waits on is so (formationKinds.js later).
+  const ready = (entry) => {
+    const { when } = entry;
+    if (!when) return false;
+    if (when.kind === "ring") return ringClosed(run, entry.owner, when.at);
+    const lead = when.units.map((id) => byId.get(id)).filter((troop) => troop && !troop.gone);
+    if (lead.length === 0) return true;
+    if (when.kind === "drawn") return lead.some((troop) => troop.fought || troop.pinned);
+    let gone = 0;
+    let counted = 0;
+    when.units.forEach((id, at) => {
+      const troop = byId.get(id);
+      const from = when.from?.[at];
+      if (!troop || troop.gone || !Array.isArray(from)) return;
+      gone += kmBetween(from[0], from[1], troop.lng, troop.lat, run.atlas.measure);
+      counted += 1;
+    });
+    return counted > 0 && gone / counted >= when.km;
+  };
   run.formationParts = waiting.filter((entry) => {
-    if (entry.day > run.day) return true;
+    if (entry.day > run.day && !ready(entry)) return true;
     const units = entry.units.filter((id) => {
       const troop = byId.get(id);
       return troop && !troop.gone && troop.orderId === entry.under[id];

@@ -315,8 +315,19 @@ const going = (scene, role, units, regions, extra = {}) => {
   if (units.length === 0 || ids.length === 0) return null;
   return { role, units: units.map((unit) => unit.id), order: { kind: scene.aim === "strike" ? "attack" : "take", regions: ids }, ...extra };
 };
-// A part that waits so many days at its jump-off before it goes.
-const later = (part, days, wait) => (part ? { ...part, after: days, ...(wait ? { wait: wait.order } : {}) } : null);
+// A part that waits at its jump-off before it goes: for what it waits on (`when`), or so many days at the most.
+// "Phases by the ground, not the calendar": an encirclement's blow went in on its third day whether or not the ring had
+// closed, a main thrust after two whether or not the feint had drawn anybody. Now a part waits on:
+//   { kind: "advanced", after: role, km }   the part it follows has gone so far in (a wedge's point, a blitzkrieg's
+//                                           spearhead, the row or the step before)
+//   { kind: "ring", at }                    the ring round the pocket at that place is closed (intent.js ringClosed)
+//   { kind: "drawn", after: role }          the feint has drawn the enemy: it is in a fight
+// and goes the day that is so; where it is not, it goes all the same after WAIT_MOST_OF_DAYS times its days (deploy.js
+// giveDueParts), so that nothing waits for ever on what may never come.
+export const WAIT_MOST_OF_DAYS = 3;
+const later = (part, days, wait, when = null) => (part ? { ...part, after: days, ...(wait ? { wait: wait.order } : {}), ...(when ? { when } : {}) } : null);
+// How far in the part a wing or shoulder follows must have gone before it steps off: half a line's link.
+const inKmOf = (era) => LINK_KM[eraOf(era)] / 2;
 
 // The targets of an attack in the order they lie across the front, each with where across it (x) its door is.
 const across = (scene, frame) => list(scene.targets).map((target) => {
@@ -430,8 +441,8 @@ const LAYOUTS = {
       at: point.index,
       parts: [
         going(scene, "point", spear, [point, ...deeperOf(scene, point, POINT_DEEP)]),
-        later(going(scene, "left wing", left, leftTargets.length > 0 ? leftTargets : [point]), WING_DAYS),
-        later(going(scene, "right wing", right, rightTargets.length > 0 ? rightTargets : [point]), WING_DAYS),
+        later(going(scene, "left wing", left, leftTargets.length > 0 ? leftTargets : [point]), WING_DAYS, null, { kind: "advanced", after: "point", km: inKmOf(scene.era) }),
+        later(going(scene, "right wing", right, rightTargets.length > 0 ? rightTargets : [point]), WING_DAYS, null, { kind: "advanced", after: "point", km: inKmOf(scene.era) }),
       ],
     };
   },
@@ -453,7 +464,7 @@ const LAYOUTS = {
     const rows = Math.min(COLUMN_ROWS, near.length);
     const size = Math.ceil(near.length / rows);
     const parts = [];
-    for (let row = 0; row * size < near.length; row += 1) parts.push(later(going(scene, `row ${row + 1}`, near.slice(row * size, (row + 1) * size), way), row * ROW_DAYS));
+    for (let row = 0; row * size < near.length; row += 1) parts.push(later(going(scene, `row ${row + 1}`, near.slice(row * size, (row + 1) * size), way), row * ROW_DAYS, null, row > 0 ? { kind: "advanced", after: `row ${row}`, km: gapOf(scene.era) } : null));
     return { at: axis.index, parts };
   },
   // The armour massed on the narrowest, weakest place and driving deep beyond it, conquering; the infantry a day
@@ -470,8 +481,8 @@ const LAYOUTS = {
       at: breach.index,
       parts: [
         going(scene, "spearhead", pools.armour, [breach, ...deeperOf(scene, breach, BLITZ_DEEP)]),
-        later(going(scene, "left shoulder", left, shoulders[0] ? [shoulders[0]] : [breach]), FOLLOW_DAYS),
-        later(going(scene, "right shoulder", right, shoulders[1] ? [shoulders[1]] : [breach]), FOLLOW_DAYS),
+        later(going(scene, "left shoulder", left, shoulders[0] ? [shoulders[0]] : [breach]), FOLLOW_DAYS, null, { kind: "advanced", after: "spearhead", km: inKmOf(scene.era) }),
+        later(going(scene, "right shoulder", right, shoulders[1] ? [shoulders[1]] : [breach]), FOLLOW_DAYS, null, { kind: "advanced", after: "spearhead", km: inKmOf(scene.era) }),
         guns,
       ],
     };
@@ -513,7 +524,7 @@ const LAYOUTS = {
       at: pocket.index,
       parts: [
         closing ? { ...closing, mode: scene.aim === "strike" ? "attack" : "conquer" } : null,
-        later(going(scene, "blow", strike, [pocket]), RING_DAYS, jumpOff),
+        later(going(scene, "blow", strike, [pocket]), RING_DAYS, jumpOff, { kind: "ring", at: pocket.at }),
       ],
     };
   },
@@ -534,7 +545,7 @@ const LAYOUTS = {
       at: main.index,
       parts: [
         { role: "feint", units: feinting.map((unit) => unit.id), order: { kind: "attack", regions: [decoy.id] } },
-        later(going(scene, "main thrust", body, [main, ...deeperOf(scene, main, POINT_DEEP)]), FEINT_DAYS, jumpOff),
+        later(going(scene, "main thrust", body, [main, ...deeperOf(scene, main, POINT_DEEP)]), FEINT_DAYS, jumpOff, { kind: "drawn", after: "feint" }),
       ],
     };
   },
@@ -549,7 +560,7 @@ function echelon(scene, frame, pools, side) {
   for (let step = 0; step < steps; step += 1) {
     const ours = units.slice(Math.floor((step * units.length) / steps), Math.floor(((step + 1) * units.length) / steps));
     const theirs = targets.slice(Math.floor((step * targets.length) / steps), Math.floor(((step + 1) * targets.length) / steps));
-    parts.push(later(going(scene, `step ${step + 1}`, ours, theirs), step * ECHELON_DAYS));
+    parts.push(later(going(scene, `step ${step + 1}`, ours, theirs), step * ECHELON_DAYS, null, step > 0 ? { kind: "advanced", after: `step ${step}`, km: gapOf(scene.era) } : null));
   }
   return { at: targets[0]?.index ?? null, parts };
 }

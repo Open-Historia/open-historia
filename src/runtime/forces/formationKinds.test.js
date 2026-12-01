@@ -10,7 +10,7 @@ import { talkLine } from "../generalTalks.js";
 import { carryOutStoryOrder } from "./storyOrders.js";
 import { buildBriefing } from "./briefing.js";
 import { attackScene, defenceScene, deployAttack, deployDefence, giveDueParts } from "./deploy.js";
-import { ATTACKING_KINDS, DEFENDING_KINDS, FEINT_DAYS, RING_DAYS, chooseFormation, gapOf, layOutFormation, lineNeedOf, readScene } from "./formationKinds.js";
+import { ATTACKING_KINDS, DEFENDING_KINDS, FEINT_DAYS, RING_DAYS, WAIT_MOST_OF_DAYS, chooseFormation, gapOf, layOutFormation, lineNeedOf, readScene } from "./formationKinds.js";
 import { FORMATION_KINDS, FORMATION_WORDS, formationPhrase } from "./formationNames.js";
 import { layOutGeneralOps, readingOf } from "./generalFormations.js";
 import { kmBetween } from "./globe.js";
@@ -249,17 +249,29 @@ test("a deployment's parts are given as orders marked with the formation, and th
   // One of them is given something else meanwhile: it is left to that.
   const strayed = jumpOff.troops[0];
   run.give({ owner: "Aland", by: "player", kind: "hold", units: [strayed.id] });
-  for (let day = 0; day < FEINT_DAYS; day += 1) {
+  // It waits for the feint to draw the enemy into a fight; with none, it goes all the same after so many times its days.
+  for (let day = 0; day < FEINT_DAYS * WAIT_MOST_OF_DAYS; day += 1) {
     giveDueParts(run);
     assert.ok(!run.orders.some((order) => order.kind === "take" && order.shape === "feint"), `not yet on day ${day}`);
     run.day += 1;
   }
   giveDueParts(run);
   const thrust = run.orders.find((order) => order.kind === "take" && order.shape === "feint");
-  assert.ok(thrust, "the main thrust steps off on its day");
+  assert.ok(thrust, "the main thrust steps off at the latest");
   assert.equal(thrust.troops.length, jumpOff.units.length - 1);
   assert.ok(!thrust.troops.includes(strayed));
   assert.equal(run.formationParts.length, 0);
+  // The day the feint is in a fight, the main thrust goes.
+  {
+    const drawn = mapOf({ aland: 12, borduria: [[0, 4], [1, 4], [1, 4], [1, 4], [2, 4]] }).kit.begin();
+    const laid = deployAttack(drawn, "Aland", { regions: [kit.region(0, 4), kit.region(1, 4), kit.region(2, 4)], troops: troopsOf(drawn, "Aland"), war: readWar(drawn, "Aland"), allowed: ["feint"] });
+    const feint = laid.orders.find((order) => order.kind === "attack");
+    giveDueParts(drawn);
+    assert.ok(!drawn.orders.some((order) => order.kind === "take" && order.shape === "feint"), "not while the feint has drawn nobody");
+    feint.troops[0].fought = true;
+    giveDueParts(drawn);
+    assert.ok(drawn.orders.some((order) => order.kind === "take" && order.shape === "feint"), "and at once when it has");
+  }
   // A defence given the same twice is not given again: an order is not started over for nothing.
   const fresh = mapOf({ aland: 8 }).kit.begin();
   const holding = readWar(fresh, "Aland");

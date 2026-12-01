@@ -584,6 +584,36 @@ const nearestTo = (measure, troops, lng, lat) => {
 // ground) and the open ones lie together in no more than two gaps, each gap is told: { from, to, km }, the places
 // where its side's ground (or the sea) begins on either hand of it. null where there is nothing to close.
 export const ringOf = (run, owner, centre) => {
+  const read = raysRound(run, owner, centre);
+  if (!read) return null;
+  const { enemy, hits, closed, mine } = read;
+  const { measure } = run.atlas;
+  if (closed === RING_RAYS || closed < RING_CLOSED_LEAST * RING_RAYS || mine < RING_OURS_LEAST * RING_RAYS) return null;
+  // The gaps: the runs of open ways, each between the closed ones on either hand of it.
+  const gaps = [];
+  for (let ray = 0; ray < RING_RAYS; ray += 1) {
+    if (!hits[ray] || hits[(ray + 1) % RING_RAYS]) continue;
+    let after = (ray + 1) % RING_RAYS;
+    while (!hits[after]) after = (after + 1) % RING_RAYS;
+    gaps.push({ from: hits[ray], to: hits[after], km: kmBetween(hits[ray][0], hits[ray][1], hits[after][0], hits[after][1], measure) });
+  }
+  if (gaps.length === 0 || gaps.length > 2) return null;
+  return { enemy, gaps };
+};
+
+// Whether the ring round a place of the enemy's is closed, as a staff's encirclement waits for before its blow goes in
+// (formationKinds.js, deploy.js giveDueParts): RING_CLOSED_LEAST of the ways out of it shut, RING_OURS_LEAST of them by
+// the owner's side's own ground. Where the place is the enemy's no more, it is closed.
+export const ringClosed = (run, owner, centre) => {
+  const region = run.atlas.regionAt(centre[0], centre[1]);
+  if (region >= 0 && !run.relations.hostile(owner, run.ground.holderAt(centre[0], centre[1], region))) return true;
+  const read = raysRound(run, owner, centre);
+  return Boolean(read) && read.closed >= RING_CLOSED_LEAST * RING_RAYS && read.mine >= RING_OURS_LEAST * RING_RAYS;
+};
+
+// The ways out of a place of the enemy's, each looked along to where it meets what is not his (ringOf): { enemy, hits,
+// closed, mine }, or null where the place is not his.
+const raysRound = (run, owner, centre) => {
   const { atlas, ground, relations, era } = run;
   const { measure } = atlas;
   const start = atlas.regionAt(centre[0], centre[1]);
@@ -621,17 +651,7 @@ export const ringOf = (run, owner, centre) => {
     }
     if (hits[ray]) closed += 1;
   }
-  if (closed === RING_RAYS || closed < RING_CLOSED_LEAST * RING_RAYS || mine < RING_OURS_LEAST * RING_RAYS) return null;
-  // The gaps: the runs of open ways, each between the closed ones on either hand of it.
-  const gaps = [];
-  for (let ray = 0; ray < RING_RAYS; ray += 1) {
-    if (!hits[ray] || hits[(ray + 1) % RING_RAYS]) continue;
-    let after = (ray + 1) % RING_RAYS;
-    while (!hits[after]) after = (after + 1) % RING_RAYS;
-    gaps.push({ from: hits[ray], to: hits[after], km: kmBetween(hits[ray][0], hits[ray][1], hits[after][0], hits[after][1], measure) });
-  }
-  if (gaps.length === 0 || gaps.length > 2) return null;
-  return { enemy, gaps };
+  return { enemy, hits, closed, mine };
 };
 
 // ---- keeping together ---------------------------------------------------------------------
