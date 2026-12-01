@@ -11,7 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { goingHome, homewardOrder, sendBackOrder, wayFromBody } from "./forcesRoomData.js";
+import { boundsOf, goingHome, homewardOrder, sendBackOrder, warPlaces, wayFromBody } from "./forcesRoomData.js";
 import { applyForcesOp } from "../../runtime/forces/ops.js";
 import { emptyForces, withFormations } from "../../runtime/forces/state.js";
 
@@ -72,6 +72,29 @@ test("a way drawn with Move goes on from the formations: the places it begins wi
   assert.deepEqual(wayFromBody([[19.4, 50]], [22, 50], []), [[19.4, 50]]);
   // A way that turns back on itself ahead of them keeps its turn.
   assert.deepEqual(wayFromBody([[21, 50], [21, 51]], [20.5, 51], body), [[21, 50], [21, 51]]);
+});
+
+test("the camera goes to an army, an order or the whole war: the box round their places, the short way round", () => {
+  const [west, south, east, north] = boundsOf([[20, 50], [22, 51]], 0);
+  assert.deepEqual([west, south, east, north], [20, 50, 22, 51]);
+  // Astride the date line, the short way round.
+  const [w, , e] = boundsOf([[179, 10], [-179, 12]], 0);
+  assert.ok(Math.abs(w - 179) < 1e-9 && Math.abs(e - 181) < 1e-9, `${w} ${e}`);
+  // One place: a box round it.
+  const one = boundsOf([[10, 0]], 111.32);
+  assert.ok(Math.abs(one[1] + 1) < 1e-9 && Math.abs(one[3] - 1) < 1e-9 && one[0] < 10 && one[2] > 10);
+  assert.equal(boundsOf([]), null);
+  const [forces] = withFormations(emptyForces(), [
+    { owner: "Aland", kind: "infantry", lng: 1, lat: 1, strength: 100 },
+    { owner: "Borduria", kind: "infantry", lng: 5, lat: 5, strength: 100 },
+    { owner: "Cordonia", kind: "infantry", lng: 9, lat: 9, strength: 100 },
+  ]);
+  assert.deepEqual(warPlaces(forces, "Aland", ["Aland", "Borduria"]), [[1, 1], [5, 5]], "the war's sides, nobody else");
+  assert.deepEqual(warPlaces(forces, "Aland"), [[1, 1]], "at peace, the player's own");
+  const panel = read("forcesRoom.jsx");
+  assert.match(panel, /onClick=\{\(\) => goToPlaces\(placesOf\(army\.ids\)\)\}/);
+  assert.match(panel, /onClick=\{\(\) => goToPlaces\(orderPlaces\(order\)\)\}/);
+  assert.match(read("../Map/ForcesTools.jsx"), /duration: motionReduced\("camera"\) \? 0 : 900,/, "the camera's motion setting is respected");
 });
 
 test("Stand down: a key on the rail, a plate that withdraws home or disbands (asked twice), and all of them with none picked out", () => {

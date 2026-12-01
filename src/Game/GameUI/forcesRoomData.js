@@ -243,6 +243,45 @@ export const wayFromBody = (via, to, formations, measure) => {
   return way.slice(start);
 };
 
+// The box round some places, for the camera to go to: [west, south, east, north], west the short way round (east may
+// pass 180 where they lie astride it), and a box `padKm` wider each way where they are one place or close together.
+// null where there is none.
+export const boundsOf = (places, padKm = 60) => {
+  const points = list(places).filter((place) => Array.isArray(place) && Number.isFinite(place[0]) && Number.isFinite(place[1]));
+  if (points.length === 0) return null;
+  // (Longitudes the short way round from the middle of their spread on the circle.)
+  let x = 0;
+  let y = 0;
+  for (const [lng] of points) {
+    x += Math.cos((lng * Math.PI) / 180);
+    y += Math.sin((lng * Math.PI) / 180);
+  }
+  const middle = (Math.atan2(y, x) * 180) / Math.PI;
+  let west = Infinity;
+  let east = -Infinity;
+  let south = Infinity;
+  let north = -Infinity;
+  for (const [lng, lat] of points) {
+    let at = lng;
+    while (at - middle > 180) at -= 360;
+    while (at - middle < -180) at += 360;
+    west = Math.min(west, at);
+    east = Math.max(east, at);
+    south = Math.min(south, lat);
+    north = Math.max(north, lat);
+  }
+  const padLat = padKm / 111.32;
+  const padLng = padKm / (111.32 * Math.max(0.1, Math.cos((((south + north) / 2) * Math.PI) / 180)));
+  return [west - padLng, Math.max(-85, south - padLat), east + padLng, Math.min(85, north + padLat)];
+};
+
+// The places of a war, for the camera: the player's formations, and those of everybody it is at war with or fighting
+// beside (`sides`: the names of both sides of its wars). The player's alone where it is at war with nobody.
+export const warPlaces = (forces, player, sides = []) => {
+  const wanted = new Set([nameKey(player), ...list(sides).map((name) => nameKey(name))]);
+  return list(forces?.formations).filter((formation) => wanted.has(nameKey(formation.owner))).map((formation) => [formation.lng, formation.lat]);
+};
+
 // How many of a country's regions have no supply line laid in full.
 //   lines   world.forces.lines: { regionId: 0..1 }
 //   holds   (regionId) => whether the ground is the player's by the records

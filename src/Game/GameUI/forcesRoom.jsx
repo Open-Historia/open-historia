@@ -74,7 +74,7 @@ import { ArmyPlate, CallUpPlate, StandDownPlate } from "./forcesPlates.jsx";
 import { FormationPlate } from "./forcesFormation.jsx";
 import { ForcesGeneralPanel } from "./forcesGeneral.jsx";
 import { ForcesRail } from "./forcesRail.jsx";
-import { armiesOf, callUpTownNear, goingHome, homewardOrder, kindCounts, modeCounts, ordersOf, ownFormations, placeNamer, sendBackOrder, unlaidCount, wayFromBody } from "./forcesRoomData.js";
+import { armiesOf, boundsOf, callUpTownNear, goingHome, homewardOrder, kindCounts, modeCounts, ordersOf, ownFormations, placeNamer, sendBackOrder, unlaidCount, warPlaces, wayFromBody } from "./forcesRoomData.js";
 import { AircraftList, AircraftPlate } from "./warRoomAircraft.jsx";
 import { FleetsList, FleetsPlate } from "./warRoomFleets.jsx";
 import { FortifyPlate, LinesList } from "./warRoomFortify.jsx";
@@ -909,6 +909,24 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
     setWarRoom({ picked: ids });
     if (isMobile) setFolded(true);
   };
+  // The camera sent to some places (Map/ForcesTools.jsx fits them into what the drawer and the rail leave of the map).
+  const goToPlaces = (places) => {
+    const bounds = boundsOf(places);
+    if (!bounds) return;
+    setWarRoom({ goTo: { bounds, n: (getWarRoom().goTo?.n ?? 0) + 1 } });
+    if (isMobile) setFolded(true);
+  };
+  const placesOf = (ids) => ids.map((id) => mineById.get(id)).filter(Boolean).map((formation) => [formation.lng, formation.lat]);
+  // An order's formations and where it sends them.
+  const orderPlaces = (order) => [...placesOf(order.ids), ...(Array.isArray(order.to) ? [order.to] : []), ...(Array.isArray(order.path) ? order.path : [])];
+  // The whole war: the player's formations and those of everybody on either side of the wars it is in.
+  const warSides = useMemo(() => {
+    const key = nameKey(player);
+    return (Array.isArray(world?.wars) ? world.wars : NO_ROWS)
+      .filter((war) => clean(war?.status) === "active" && [...(war.sideA ?? []), ...(war.sideB ?? [])].some((name) => nameKey(name) === key))
+      .flatMap((war) => [...(war.sideA ?? []), ...(war.sideB ?? [])]);
+  }, [world?.wars, player]);
+  const goToWar = () => goToPlaces(warPlaces(forces, player, warSides));
   const smallKey = (on, disabled) => ({ ...keyStyle(on, disabled), fontSize: "0.7rem", padding: "0.3rem 0.5rem" });
   const row = { ...trayStyle(false), marginTop: "0.3rem", padding: "0.45rem 0.55rem" };
 
@@ -1245,6 +1263,9 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
                   <div style={{ alignItems: "baseline", display: "flex", gap: "0.5rem" }}>
                     <span style={{ fontSize: "1.05rem", fontWeight: 750 }}>{mine.length}</span>
                     <span style={{ ...softText, flex: 1 }}>formations at {strength}% strength</span>
+                    <button type="button" className="oh-tap" onClick={goToWar} data-oh-war-room-show-war="" title={warSides.length > 0 ? "Show your formations and those of every side of your wars on the map" : "Show all your formations on the map"} style={{ ...linkStyle, flex: "0 0 auto" }}>
+                      {warSides.length > 0 ? <>Show the war</> : <>Show them all</>}
+                    </button>
                   </div>
                   <div style={softText}>
                     About {men.toLocaleString()} men under arms.
@@ -1302,6 +1323,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
                           {army.name ? <Name>{army.name}</Name> : <>Army</>}
                         </span>
                         <button type="button" className="oh-tap" onClick={() => setTalking(army.id)} title="Speak to the general" style={{ ...linkStyle, flex: "0 0 auto" }}>Speak</button>
+                        <button type="button" className="oh-tap" onClick={() => goToPlaces(placesOf(army.ids))} data-oh-war-room-go-to="" style={{ ...linkStyle, flex: "0 0 auto" }}>Go to</button>
                         <button type="button" className="oh-tap" onClick={() => pickArmy(army.ids)} style={{ ...linkStyle, flex: "0 0 auto" }}>Pick</button>
                       </div>
                       <div style={softText}>
@@ -1315,6 +1337,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
                     <div data-oh-war-room-army-row="" style={row}>
                       <div style={{ alignItems: "baseline", display: "flex", gap: "0.45rem" }}>
                         <span style={{ flex: 1, fontSize: "0.8rem", fontWeight: 700 }}>In no army</span>
+                        <button type="button" className="oh-tap" onClick={() => goToPlaces(placesOf(loose.ids))} style={{ ...linkStyle, flex: "0 0 auto" }}>Go to</button>
                         <button type="button" className="oh-tap" onClick={() => pickArmy(loose.ids)} style={{ ...linkStyle, flex: "0 0 auto" }}>Pick</button>
                       </div>
                       <div style={softText}>
@@ -1343,6 +1366,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
                       {order.shape && <div data-oh-war-room-order-formation="" style={softText}><FormationWords kind={order.shape} place={order.shapeAt} /></div>}
                       <div style={{ alignItems: "baseline", display: "flex", gap: "0.5rem" }}>
                         <span style={{ ...softText, flex: 1 }}>{order.count} formations · <OrderState state={order.state} /></span>
+                        <button type="button" className="oh-tap" onClick={() => goToPlaces(orderPlaces(order))} style={{ ...linkStyle, flex: "0 0 auto" }}>Go to</button>
                         <button type="button" className="oh-tap" onClick={() => pickArmy(order.ids)} style={{ ...linkStyle, flex: "0 0 auto" }}>Pick</button>
                         {home && <button type="button" className="oh-tap" disabled={locked} onClick={() => sendBack(order)} data-oh-war-room-send-back="" style={{ ...linkStyle, color: locked ? BONE_FAINT : linkStyle.color, flex: "0 0 auto" }}>Send back</button>}
                         <button type="button" className="oh-tap" disabled={locked} onClick={() => act({ op: "cancel", order: order.id })} style={{ ...linkStyle, color: locked ? BONE_FAINT : linkStyle.color, flex: "0 0 auto" }}>Call off</button>
