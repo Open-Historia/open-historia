@@ -1,0 +1,154 @@
+// Run: node --test src/Game/AI/forcesTurnCore.test.js
+import test from "node:test";
+import assert from "node:assert/strict";
+import { war, worldOf } from "../../runtime/forces/testKit.js";
+import { buildAtlas } from "../../runtime/forces/atlas.js";
+import { createForcesRun } from "../../runtime/forces/run.js";
+import { applyTurn, checkpointEveryOf, forecastTurn, forgetForecast, watchedWorld, worldPrintOf } from "./forcesTurnCore.js";
+import { answerTurn } from "./forcesTurnWorkerCore.js";
+import { forcesInput, forcesPlanOf, resumeDayOf } from "./forcesTurn.js";
+
+const legend = { A: "Aland", B: "Borduria" };
+const FROM = "1941-06-22";
+const TO = "1941-07-12";
+const DAYS = 20;
+
+// Two countries at war, each led by its staff (nobody plays), Aland's troops sent to take Borduria's ground.
+const setup = () => {
+  const kit = worldOf({ layout: ["AAABBB", "AAABBB", "AAABBB"], legend, wars: [war("Aland", "Borduria", { startedDate: FROM })] });
+  const troops = [0, 1, 2].flatMap((row) => [kit.stand("Aland", row, 2, { north: 0.1 }), kit.stand("Aland", row, 1)]);
+  for (const row of [0, 1, 2]) kit.stand("Borduria", row, 3);
+  kit.order({ owner: "Aland", kind: "take", units: troops.map((troop) => troop.id), regions: [kit.id(1, 3), kit.id(1, 4)] });
+  const cities = [{ name: "Brod", lng: kit.place(1, 4)[0], lat: kit.place(1, 4)[1], population: 400000, capital: true }];
+  const world = { forces: kit.forces, wars: [war("Aland", "Borduria", { startedDate: FROM })], fortifications: [], unitTypes: [], countryStats: {} };
+  const game = { gameDate: FROM, round: 1 };
+  const front = { baseOwners: kit.map.owners, map: { key: "kit", cities } };
+  return { kit, world, game, front, regions: kit.map.regions };
+};
+
+const same = (result) => JSON.stringify({ ...result, forces: { ...result.forces }, dateOf: undefined });
+const turn = (setup, extra = {}) => ({ world: setup.world, game: setup.game, campaignId: "c", toDate: TO, requestedDays: DAYS, front: setup.front, atlas: setup.kit.atlas, mapKey: "kit", players: [], ...extra });
+const applied = (setup, extra = {}) => turn(setup, { round: 2, ...extra });
+
+// The applied run gone on with from the forecast, and the same applied run fought whole.
+const bothWays = async (extra) => {
+  const kit = setup();
+  forgetForecast();
+  await forecastTurn(turn(kit));
+  const resumed = await applyTurn(applied(kit, extra));
+  forgetForecast();
+  const whole = await applyTurn(applied(kit, extra));
+  assert.equal(whole.resumedFrom, null);
+  assert.equal(same(resumed.result), same(whole.result));
+  return resumed;
+};
+
+test("a run checkpointed on a morning goes on from it as it would have gone, and the checkpoint may be gone on from again", () => {
+  const kit = setup();
+  const inputOf = () => forcesInput({ world: kit.world, atlas: kit.kit.atlas, cities: kit.front.map.cities, readers: { controllerOf: (id) => kit.kit.map.owners.get(id) ?? "", sovereignOf: (id) => kit.kit.map.owners.get(id) ?? "", groupAreas: {}, isGroup: () => false, groupOwnerOf: () => "", strengthOf: () => 1, militaryOf: () => null }, fromDate: FROM, toDate: TO, seed: "s", era: 2, players: [], drawFills: true, recordTracks: true });
+  const whole = createForcesRun(inputOf());
+  let checkpoint = null;
+  for (let day = 0; day < DAYS; day += 1) {
+    if (day === 7) checkpoint = whole.checkpoint();
+    whole.step();
+  }
+  for (const time of [1, 2]) {
+    const resumed = createForcesRun(inputOf(), checkpoint);
+    assert.equal(resumed.day, 7, `time ${time}`);
+    for (let day = 7; day < DAYS; day += 1) resumed.step();
+    assert.equal(same(resumed.result()), same(whole.result()), `time ${time}`);
+  }
+});
+
+test("where the story changes nothing the applied war is the forecast's war, and no day is fought again", async () => {
+  const resumed = await bothWays({});
+  assert.equal(resumed.resumedFrom, DAYS);
+  assert.equal(resumed.days, 0);
+});
+
+test("where the story changes the war on day 10 the applied run goes on from the last checkpoint before it, and comes to the same war as fought whole", async () => {
+  const resumed = await bothWays({ events: [{ id: "e1", date: "1941-07-02", impacts: { forces: ["raise~Borduria~2"] } }] });
+  assert.ok(resumed.resumedFrom > 0 && resumed.resumedFrom <= 10, `resumed from ${resumed.resumedFrom}`);
+  assert.equal(resumed.resumedFrom % checkpointEveryOf(DAYS), 0);
+  assert.equal(resumed.days, DAYS - resumed.resumedFrom);
+});
+
+test("a war the ledger ends on day 10 is the same war gone on with as fought whole", async () => {
+  const ended = [{ ...war("Aland", "Borduria", { startedDate: FROM }), status: "ended", endedDate: "1941-07-02" }];
+  const resumed = await bothWays({ warsAfter: ended });
+  assert.ok(resumed.resumedFrom > 0 && resumed.resumedFrom <= 10);
+});
+
+test("a change on day 1 goes on from the first morning; ground the story hands over is told before the first day, and fought whole", async () => {
+  const early = await bothWays({ events: [{ id: "e1", date: "1941-06-23", impacts: { forces: ["raise~Borduria~2"] } }] });
+  assert.equal(early.resumedFrom, 0);
+  const kit = setup();
+  const scripted = await bothWays({ events: [{ id: "e2", date: "1941-07-02", impacts: { regionControlOps: [{ op: "control", regionId: kit.kit.id(1, 3), toCode: "Aland" }] } }] });
+  assert.equal(scripted.resumedFrom, 0);
+});
+
+test("a world that is not the same in every field the forecast read is fought whole", async () => {
+  const kit = setup();
+  forgetForecast();
+  await forecastTurn(turn(kit));
+  const other = await applyTurn(applied(kit, { world: { ...kit.world, countryStats: { Aland: { population: { total: 9 } } } } }));
+  assert.equal(other.resumedFrom, null);
+  // (A field it never read may differ.)
+  forgetForecast();
+  await forecastTurn(turn(kit));
+  const unread = await applyTurn(applied(kit, { world: { ...kit.world, chatter: "anything" } }));
+  assert.equal(unread.resumedFrom, DAYS);
+});
+
+test("the first changed day: a date, a moment, the end of either, and the script", () => {
+  const plan = (extra) => forcesPlanOf({ fromDate: FROM, toDate: TO, ...extra });
+  assert.equal(resumeDayOf(plan({}), plan({})), DAYS);
+  assert.equal(resumeDayOf(plan({}), plan({ toDate: "1941-07-02" })), 10);
+  assert.equal(resumeDayOf(plan({}), plan({ events: [{ date: "1941-06-27", impacts: { forces: ["posture~Aland~defend"] } }] })), 5);
+  assert.equal(resumeDayOf(plan({}), plan({ events: [{ date: "1941-07-05", impacts: { regionControlOps: [{ op: "control", regionId: "r", toCode: "Aland" }] } }] })), 0);
+  assert.equal(resumeDayOf(plan({}), plan({ fromDate: "1941-06-23" })), 0);
+});
+
+test("a world watched as it is read: the fields asked of it make its print", () => {
+  const { world, read } = watchedWorld({ a: 1, b: { c: 2 }, d: 3 });
+  assert.equal(world.a + world.b.c, 3);
+  assert.deepEqual([...read].sort(), ["a", "b"]);
+  assert.equal(worldPrintOf({ a: 1, b: { c: 2 }, d: 3 }, read), worldPrintOf({ a: 1, b: { c: 2 }, d: 4 }, read));
+  assert.notEqual(worldPrintOf({ a: 1, b: { c: 2 } }, read), worldPrintOf({ a: 1, b: { c: 5 } }, read));
+});
+
+test("the war fought in the worker, sent as data, is the war fought on the page; and the worker's checkpoints serve its applied run", async () => {
+  const kit = setup();
+  const events = [{ id: "e1", date: "1941-07-02", impacts: { forces: ["raise~Borduria~2"] } }];
+  forgetForecast();
+  const forecastHere = await forecastTurn(turn(kit));
+  const appliedHere = await applyTurn(applied(kit, { events }));
+  forgetForecast();
+  const state = { atlases: new Map(), aborted: new Set() };
+  const replies = [];
+  const ports = { state, buildAtlas, post: (reply) => replies.push(structuredClone(reply)) };
+  const data = (args) => {
+    const { atlas: _atlas, ...rest } = args;
+    return structuredClone(rest);
+  };
+  await answerTurn(structuredClone({ kind: "forecast", id: 1, key: "kit", args: data(turn(kit)) }), ports);
+  assert.equal(replies.at(-1).kind, "failed");
+  assert.equal(replies.at(-1).map, true);
+  await answerTurn(structuredClone({ kind: "map", key: "kit", regions: kit.regions, options: {} }), ports);
+  await answerTurn(structuredClone({ kind: "forecast", id: 2, key: "kit", args: data(turn(kit)) }), ports);
+  const forecastAway = replies.at(-1);
+  assert.equal(forecastAway.kind, "done");
+  assert.deepEqual(replies.filter((reply) => reply.kind === "day" && reply.id === 2).map((reply) => reply.day), Array.from({ length: DAYS }, (_, at) => at + 1));
+  assert.equal(same(forecastAway.value.result), same(forecastHere.result));
+  assert.equal(forecastAway.value.block, forecastHere.block);
+  await answerTurn(structuredClone({ kind: "apply", id: 3, key: "kit", args: data(applied(kit, { events })) }), ports);
+  const appliedAway = replies.at(-1);
+  assert.equal(appliedAway.kind, "done");
+  assert.equal(appliedAway.value.resumedFrom, appliedHere.resumedFrom);
+  assert.equal(same(appliedAway.value.result), same(appliedHere.result));
+  // Called off: stopped at the end of its day.
+  state.aborted.add(4);
+  await answerTurn(structuredClone({ kind: "forecast", id: 4, key: "kit", args: data(turn(kit)) }), ports);
+  assert.equal(replies.at(-1).kind, "failed");
+  assert.equal(replies.at(-1).aborted, true);
+});
