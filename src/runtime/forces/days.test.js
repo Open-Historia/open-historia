@@ -85,6 +85,41 @@ test("each evening a region's strokes are laid down as what they came to, a row 
   assert.deepEqual(namesAll(kit, again), namesAll(kit, run.ground));
 });
 
+// A troop type that takes a strip of ground a few hundred metres broad (troopTypes.js `ground`) lays bands narrower
+// than the usual net a day's taking is traced over: laid across the net's steps, most of such a band fell between its
+// points and was lost the evening it was laid down.
+test("a band narrower than the net is laid down whole, along its way and across its breadth", () => {
+  for (const km of [0.1, 0.2, 0.45]) {
+    const kit = worldOf({ layout: ["AB"], legend, step: 1, wars: [war("Aland", "Borduria")], era: 2 });
+    const [lng, lat] = kit.place(0, 1);
+    const region = kit.region(0, 1);
+    const run = kit.begin({ players: ["Aland", "Borduria"] });
+    const from = [lng - 0.27, lat + 0.013];
+    const to = [lng + 0.27, lat + 0.2137];
+    run.ground.claim("Aland", from, to, km, [region]);
+    // Along its way, and to each side of it a little more than half its breadth, across it.
+    const { kx, ky } = kit.atlas.regions[region];
+    const ex = (to[0] - from[0]) * kx;
+    const ey = (to[1] - from[1]) * ky;
+    const length = Math.sqrt(ex * ex + ey * ey);
+    const probe = () => {
+      const held = [];
+      for (let at = 1; at < 40; at += 1) {
+        for (const aside of [0, 0.6, -0.6]) {
+          const lngAt = from[0] + ((to[0] - from[0]) * at) / 40 + ((-ey / length) * aside * km) / kx;
+          const latAt = from[1] + ((to[1] - from[1]) * at) / 40 + ((ex / length) * aside * km) / ky;
+          held.push(run.ground.holderAt(lngAt, latAt, region));
+        }
+      }
+      return held;
+    };
+    assert.ok(probe().every((name) => name === "Aland"), `${km} km: the band itself`);
+    run.ground.layDown();
+    const after = probe();
+    assert.ok(after.filter((name) => name === "Aland").length >= after.length - 2, `${km} km: ${after.filter((name) => name === "Aland").length} of ${after.length} laid down`);
+  }
+});
+
 test("a region past the most kept lays its strokes down at once, and lays down the ground it was handed as what it came to", () => {
   const kit = worldOf({ layout: ["AB"], legend, step: 1, wars: [war("Aland", "Borduria")] });
   const region = kit.region(0, 1);

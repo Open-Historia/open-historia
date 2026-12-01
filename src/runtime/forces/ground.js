@@ -174,6 +174,30 @@ const PLACE_NEAR_STEPS = 8;
 // (where its edge crosses a step of the net is found to a few metres however far apart they are).
 const TRACE_POINTS = 20000;
 const TRACE_KM_LEAST = 0.6;
+// Ground laid by a band narrower than that step (a troop type that takes a strip of ground a few hundred metres
+// broad: troopTypes.js `ground`) is traced over a net no coarser than the band's breadth to each side, and no finer
+// than this: a coarser net passes between its points and leaves most of it out (2026-11-30, a band 0.1 km to each
+// side laid down across the net's steps kept 5 of 41 places along it). Where the finer net runs out of points before
+// the ground does (the band is part of much more ground of its holder's), it is traced over the usual one.
+const TRACE_KM_THINNEST = 0.05;
+// The narrowest band among some records (its breadth to each side, in kilometres), or Infinity where none is a band.
+const thinnestOf = (records) => {
+  let thin = Infinity;
+  for (const made of records) if (!made.fill && !made.part && !made.day && made.r < thin) thin = made.r;
+  return thin;
+};
+// Ground traced (`trace(km, most, report)`: outline.js traceOutline over a net `km` apart, `most` points at most,
+// `report.full` set where it ran out of them) over the usual net for its area, or, where the narrowest band of it
+// (`thin`) is narrower than that net's step, over one no coarser than that band: { traced, step }.
+const traceThin = (area, thin, trace) => {
+  const usual = Math.max(TRACE_KM_LEAST, Math.sqrt(area / TRACE_POINTS));
+  if (!(thin < usual)) return { traced: trace(usual, 4 * TRACE_POINTS, null), step: usual };
+  const step = Math.max(TRACE_KM_THINNEST, thin);
+  const report = {};
+  const traced = trace(step, 4 * TRACE_POINTS, report);
+  if (!report.full) return { traced, step };
+  return { traced: trace(usual, 4 * TRACE_POINTS, null), step: usual };
+};
 // A region's bands are filed by squares this many kilometres across (filedFor).
 const FILE_KM = 5;
 // How much more than a band's box another's may reach and still be asked whether it lies wholly under it (the two
@@ -1147,19 +1171,21 @@ export const createGround = (atlas, holders, stored = {}) => {
     }
     if (starts.length === 0) return null;
     const area = Math.min(record.areaKm2, (east - west) * (north - south), 1.5 * (held.size + 1) * spacing * spacing);
-    const step = Math.max(TRACE_KM_LEAST, Math.sqrt(area / TRACE_POINTS));    const traced = traceOutline({
+    const box = Math.abs(starts[0][0] - ox) < 180 ? [ox + west / record.kx, oy + south / record.ky, ox + east / record.kx, oy + north / record.ky] : null;
+    const { traced, step } = traceThin(area, thinnestOf(members), (km, most, report) => traceOutline({
+      report,
       starts,
       holds: (lng, lat) => inBox(lng, lat) && !outside(lng, lat) && keyAt(lng, lat, -1) === key,
-      km: step,
+      km,
       kx: record.kx,
       ky: record.ky,
-      most: 4 * TRACE_POINTS,
+      most,
       past: 0,
       halvings: DAY_HALVINGS,
       beyond: outside,
       // (In the same turn of the world as its first place: a region across the date line is asked as it comes.)
-      box: Math.abs(starts[0][0] - ox) < 180 ? [ox + west / record.kx, oy + south / record.ky, ox + east / record.kx, oy + north / record.ky] : null,
-    });
+      box,
+    }));
     // (As a world keeps it, made small to a metre, and so as the run goes on asking it: read again, it is the same to
     // the last place.)
     const packed = packOutline(simplifyOutline(traced, { km: DAY_SIMPLER_KM, kx: record.kx, ky: record.ky, beyond: outside, step: step / 2 }));

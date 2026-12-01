@@ -50,7 +50,9 @@ const CASES = [[], [[0, 3]], [[1, 0]], [[1, 3]], [[2, 1]], [[0, 1], [2, 3]], [[2
 //   box      [west, south, east, north]: where `holds` may say yes at all, where it is known (a day's taking holds
 //            nothing beyond the box its strokes lie in: ground.js). The net is then kept in an array over it, a step
 //            or two round it, and nothing beyond is asked: the same outline, found many times quicker
-export const traceOutline = ({ starts = [], holds, km, kx, ky, most = 20000, past = PAST_KM, beyond = null, halvings = HALVINGS, box = null } = {}) => {
+//   report   an object, or null: `full` is set on it where the net ran out of points (`most`) before the ground did,
+//            and the outline holds only what was reached (ground.js then traces it again over a coarser net)
+export const traceOutline = ({ starts = [], holds, km, kx, ky, most = 20000, past = PAST_KM, beyond = null, halvings = HALVINGS, box = null, report = null } = {}) => {
   if (starts.length === 0 || !(km > 0) || !(kx > 0) || !(ky > 0)) return [];
   const [ox, oy] = starts[0];
   const stepX = km / kx;
@@ -74,7 +76,10 @@ export const traceOutline = ({ starts = [], holds, km, kx, ky, most = 20000, pas
   let north = -Infinity;
   const queue = [];
   const reach = (col, row) => {
-    if (reached >= most) return false;
+    if (reached >= most) {
+      if (report) report.full = true;
+      return false;
+    }
     let at = -1;
     if (cells) {
       if (col < c0 || row < r0 || col >= c1 || row >= r1) return false;
