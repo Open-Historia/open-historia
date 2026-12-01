@@ -392,6 +392,15 @@ export const WORLD_DEFAULTS = {
 // Military units that ride along inside world state (world.units[]). Stored here
 // so they share every existing read/write/poll/normalize path with no server change.
 // (The kinds of unit are unitTypes.js's, beside the unit types a scenario names of its own.)
+//
+// "get rid of the old units system that existed in parallel to warfronts" (the
+// owner, 2026-11-29): armies and fleets are the forces engine's (world.forces:
+// runtime/forces/), raised, moved and fought there. What stays a unit of the
+// world's is an air wing, and a ship the story turns on (`storyVessel`), which
+// guards nothing. The land units and fleets of a save or a scenario written
+// before are kept apart as it is read (world.formerUnits, worldUnitsOf), and the
+// forces engine carries them over once as formations and fleets
+// (runtime/forces/begin.js), the turn that does it letting them go.
 export { UNIT_TYPES };
 const UNIT_TYPE_SET = new Set(UNIT_TYPES);
 // "pending" = a player deployment awaiting AI resolution (rendered translucent).
@@ -1441,10 +1450,6 @@ export const normalizeUnitEntry = (entry, index = 0) => {
     // The event that created or last moved this unit, so the popup can say what
     // put it there and click through to it.
     eventId: normalizeOptionalString(entry.eventId),
-    // The war the engine raised this formation for, when it was raised only so a
-    // war would have a counter (AI/nativeUnitDirector.js): it is disbanded when
-    // that war ends. Absent on every other unit.
-    ...(normalizeOptionalString(entry.raisedForWar) ? { raisedForWar: normalizeOptionalString(entry.raisedForWar) } : {}),
     // The battlefield this formation is fighting on (runtime/fronts/). There it
     // is one of its side's troops and the front engine moves it; the record
     // here keeps its name and what it is, and takes its place and strength back
@@ -1470,6 +1475,40 @@ export const normalizeUnits = (units) =>
   normalizeArray(units)
     .map((entry, index) => normalizeUnitEntry(entry, index))
     .filter(Boolean);
+
+// Whether a unit is still the world's own: an air wing, or a story's ship.
+export const isWorldUnit = (unit) => unit?.type === "air" || unit?.storyVessel === true;
+// A land unit or fleet of an older list as the forces engine carries it over (runtime/forces/begin.js): what it was,
+// whose, where and how strong, and what it was doing at sea.
+const formerUnitOf = (unit) => ({
+  id: unit.id,
+  name: unit.name,
+  type: unit.type,
+  ...(unit.unitType ? { unitType: unit.unitType } : {}),
+  ownerCode: unit.ownerCode,
+  strength: unit.strength,
+  lng: unit.lng,
+  lat: unit.lat,
+  ...(unit.composition ? { composition: unit.composition } : {}),
+  ...(unit.posture ? { posture: unit.posture } : {}),
+});
+const FORMER_UNITS_MOST = 4000;
+// The world's units and the former ones, from a world as it was written: [units, formerUnits]. A unit of a land kind
+// or a fleet (of the scenario's own type, by its base) is a former one; those kept already stay, each id once.
+export const worldUnitsOf = (units, former) => {
+  const kept = [];
+  const gone = [];
+  for (const unit of normalizeArray(units)) (isWorldUnit(unit) ? kept : gone).push(unit);
+  const seen = new Set();
+  const formerUnits = [];
+  for (const entry of [...normalizeArray(former), ...gone]) {
+    const unit = normalizeUnitEntry(entry);
+    if (!unit || isWorldUnit(unit) || seen.has(unit.id) || formerUnits.length >= FORMER_UNITS_MOST) continue;
+    seen.add(unit.id);
+    formerUnits.push(formerUnitOf({ ...unit, type: normalizeOptionalString(entry?.type).toLowerCase() || unit.type }));
+  }
+  return [kept, formerUnits];
+};
 
 // Great-circle distance in km. The implementation now lives in unitMotion.js —
 // which is import-free, so its tests run without a full install — and is
@@ -3016,11 +3055,11 @@ export const applyUnitOpBatch = (units, orders, ops, context = {}) => {
           unit.type = unitType.base;
         }
       }
-      // Nor of a kind the scenario fights without (the Wars feature): no air unit with air units off, no fleet
-      // with navies off. (A story ship is no fleet: it is drawn, and guards nothing.)
-      const wars = activeWars();
+      // An army or a fleet is no unit of the world's: they are the forces engine's, raised and moved by the story's
+      // force lines (runtime/forceOrders.js). An air wing is, and a story's ship. Nor is a wing raised in a scenario
+      // fought without air units (the Wars feature). (A story ship is no fleet: it is drawn, and guards nothing.)
       const spawnType = String(unit.type ?? "").toLowerCase();
-      if ((!wars.air && spawnType === "air") || (!wars.navies && spawnType === "naval" && !unit.storyVessel)) continue;
+      if (!unit.storyVessel && (spawnType !== "air" || !activeWars().air)) continue;
 
       // A story ship is a ship whatever the model called it, unlisted because
       // nothing guards it, and kept for STORY_VESSEL_ROUNDS at most.
@@ -4432,7 +4471,9 @@ export const normalizeWorldState = (world) => {
   // other owner; a unit of one is of that type's base kind, and one naming a type
   // the scenario does not have is an ordinary unit of its own kind.
   const unitTypes = normalizeUnitTypes(nextWorld.unitTypes, { resolveOwner });
-  const units = withUnitTypesApplied(withoutTwinsOfPlayerUnits(normalizeUnits(nextWorld.units)), unitTypes);
+  // (Only air wings and story ships stay the world's units: the land units and fleets of an older save are kept
+  // apart for the forces engine to carry over, once. worldUnitsOf)
+  const [units, formerUnits] = worldUnitsOf(withUnitTypesApplied(withoutTwinsOfPlayerUnits(normalizeUnits(nextWorld.units)), unitTypes), nextWorld.formerUnits);
 
   // The ledgers resolve their polity names against the overrides computed above,
   // not the raw input, so a renamed polity folds onto one identity.
@@ -4673,6 +4714,9 @@ export const normalizeWorldState = (world) => {
     simulationRules: normalizeOptionalString(nextWorld.simulationRules),
     startingTimelineText: normalizeOptionalString(nextWorld.startingTimelineText),
     units,
+    // The land units and fleets of an older list, waiting for the forces engine to carry them over (worldUnitsOf).
+    // Only a world that has some keeps the key.
+    ...(formerUnits.length > 0 ? { formerUnits } : {}),
     // Pruned against the units computed just above, on every read AND write, so
     // an order clears itself the moment its unit actually arrives — see
     // pruneSatisfiedUnitOrders.

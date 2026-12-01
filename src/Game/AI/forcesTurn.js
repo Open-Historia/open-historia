@@ -34,7 +34,7 @@ import { forcesSpan } from "../../runtime/forces/span.js";
 import { landWorth, mixOf, readMilitary } from "../../runtime/fronts/military.js";
 import { forceGroupDescription, normalizeGroupOp } from "../../runtime/groups.js";
 import { unitFigures } from "../../runtime/unitTypes.js";
-import { FULL_STRENGTH, LAND_KINDS, MEN_PER_FORMATION } from "../../runtime/forces/constants.js";
+import { FULL_STRENGTH, MEN_PER_FORMATION } from "../../runtime/forces/constants.js";
 import { armySizeOf } from "../../runtime/forces/muster.js";
 import { createCommander } from "../../runtime/forces/planner.js";
 import { createForcesRun } from "../../runtime/forces/run.js";
@@ -438,32 +438,6 @@ export const forcesOnEvents = (events, flips, { dayOf = () => 0, players = [], w
   reports.sort((one, other) => (diffGameDays(one.date, other.date) ?? 0) > 0 ? -1 : (diffGameDays(one.date, other.date) ?? 0) < 0 ? 1 : one.id < other.id ? -1 : 1);
   return { events: [...next, ...reports], reports, untold };
 };
-
-// The events with every land formation they raise the old way (a unitOps spawn of a land kind: forces/constants.js
-// LAND_KINDS) raised the engine's way: a call-up of one, forming up where the old one was placed
-// (runtime/forceOrders.js `raise`). On the forces engine a land unit of the world's own list is no formation, and was
-// let go the next turn (forcesApply.js withTurnForces): the army the story raised was never there. Everything else
-// the events carry is as it was.
-export const landSpawnsAsOrders = (events) => list(events).map((event) => {
-  const impacts = isRecord(event?.impacts) ? event.impacts : null;
-  if (!impacts || !list(impacts.unitOps).length) return event;
-  const kept = [];
-  const raised = [];
-  for (const op of list(impacts.unitOps)) {
-    const unit = isRecord(op?.unit) ? op.unit : op;
-    const owner = clean(unit?.ownerCode ?? unit?.owner);
-    const land = fold(op?.op) === "spawn" && LAND_KINDS.includes(unit?.type) && owner;
-    if (!land) {
-      kept.push(op);
-      continue;
-    }
-    const lng = Number(unit.lng);
-    const lat = Number(unit.lat);
-    raised.push(`raise~${owner}~1${Number.isFinite(lng) && Number.isFinite(lat) ? `~[${lng}, ${lat}]` : ""}`);
-  }
-  if (raised.length === 0) return event;
-  return { ...event, impacts: { ...impacts, unitOps: kept, forces: [...list(impacts.forces), ...raised] } };
-});
 
 // The events without what the engine added to them, and without the events it
 // wrote itself: a turn applied a second time works the land war out afresh.

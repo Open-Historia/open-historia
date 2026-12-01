@@ -35,7 +35,6 @@ import { mixOf, readMilitary, seaWorth } from "../../runtime/fronts/military.js"
 import { buildAtlas } from "../../runtime/forces/atlas.js";
 import { createTrialPool, trialCoresOf } from "../../runtime/forces/trialPool.js";
 import { beginForces } from "../../runtime/forces/begin.js";
-import { LAND_KINDS } from "../../runtime/forces/constants.js";
 import { fleetKindName } from "../../runtime/forces/fleetNames.js";
 import { formationPhrase } from "../../runtime/forces/formationNames.js";
 import { seatForces } from "../../runtime/forces/separation.js";
@@ -45,7 +44,7 @@ import { readFrontMap, warStagesOf } from "./frontApply.js";
 import { forcesAllowed, forcesOn, naviesOn, onOldBattlefields } from "./frontsGate.js";
 import { seasForMap } from "./placement.js";
 import { engineRegionsOf, frontWorldReaders } from "./frontTurn.js";
-import { forcesOnEvents, forcesSpan, landSpawnsAsOrders, menOfPeople, runTurnForces, stripForcesOps } from "./forcesTurn.js";
+import { forcesOnEvents, forcesSpan, menOfPeople, runTurnForces, stripForcesOps } from "./forcesTurn.js";
 import { forcesNewsBlock, playerForcesNews } from "./forcesNews.js";
 
 export { forcesAllowed, forcesOn, onOldBattlefields };
@@ -325,8 +324,7 @@ export const applyTurnForces = async ({ baseGame = {}, baseWorld = {}, campaignI
   const fromDate = clean(baseGame?.gameDate);
   const toDate = clean(nextGame?.gameDate) || fromDate;
   const round = Number(nextGame?.round) || (Number(baseGame?.round) || 1) + 1;
-  // (A land formation an event raises the old way is raised the engine's way: forcesTurn.js landSpawnsAsOrders.)
-  const told = landSpawnsAsOrders(stripForcesOps(events));
+  const told = stripForcesOps(events);
   const warsAfter = list(warUpdates).length > 0 ? list(warStagesOf({ wars: baseWorld?.wars, updates: warUpdates, events: told, stopDate: toDate, round })).at(-1) ?? null : null;
   try {
     const startedAt = Date.now();
@@ -351,8 +349,9 @@ export const applyTurnForces = async ({ baseGame = {}, baseWorld = {}, campaignI
 };
 
 // A world as the forces engine leaves it after a turn: its forces written, and
-// what the old engine kept of the same armies let go (its battlefields, and
-// the land units of the world's own list, which are formations now).
+// what the old engine and the old list of units kept of the same armies and
+// fleets let go (its battlefields, and the land units and fleets carried over,
+// which are formations and fleets now: gameState.js formerUnits).
 export const withTurnForces = (world, turnForces) => {
   if (!turnForces?.forces) return world;
   return {
@@ -360,7 +359,7 @@ export const withTurnForces = (world, turnForces) => {
     forces: turnForces.forces,
     fortifications: turnForces.fortifications ?? world.fortifications,
     battlefields: [],
-    units: list(world?.units).filter((unit) => !LAND_KINDS.includes(unit?.type)),
+    formerUnits: [],
   };
 };
 

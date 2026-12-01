@@ -15,9 +15,9 @@
 //                        its end for the next period to carry out
 //   withFrontUnits       the formations that went onto a battlefield or came back
 //   frontsLiveBlock      the [Fronts] block of a time skip's prompt
-//   frontPowers,         the old stand-ins for a front (a counter raised for a
-//   withoutFrontPowers,  power with none, the territory Director's marks) keep
-//   frontRegionTest      clear of the powers and the regions a battlefield has
+//   frontPowers,         the old stand-ins for a front (the territory Director's
+//   frontRegionTest      marks) keep clear of the powers and the regions a
+//                        battlefield has
 //
 // Every one of them does nothing, and reads nothing, in a game whose fronts are
 // switched off (frontsGate.js).
@@ -976,13 +976,6 @@ export const warRoomIntelText = ({ world, game, record, side, cities }) => warRo
 // The countries and groups the engine is fielding on a battlefield: none of
 // them is "at war with nobody on the map". [] with fronts off.
 export const frontPowers = (world) => (frontsOn() ? battlefieldPowers(world?.battlefields) : []);
-
-// The powers the unit Director would have a counter raised for, less the ones
-// a battlefield already fields (nativeUnitDirector.js missingCombatantSpawns).
-export const withoutFrontPowers = (missing, world) => {
-  const fielded = new Set(frontPowers(world).map(fold));
-  return fielded.size ? asArray(missing).filter((entry) => !fielded.has(fold(entry?.power))) : missing;
-};
 
 // The test the territory Director takes for "this region is on a battlefield"
 // (frontTurn.js battlefieldRegionTest), from the map's own catalog of regions.

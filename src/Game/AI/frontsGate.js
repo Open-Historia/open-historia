@@ -56,12 +56,13 @@ export const transportMediaOn = () => (FEATURE_KEYS.includes(FRONTS_FEATURE) ? a
 
 // What a time skip is told of the parts of war the scenario has switched off:
 // "" when it has all of them, so the prompt is then what it always was. The game
-// leaves out what it writes of them all the same (gameState.js applyUnitOpBatch).
+// leaves out what it writes of them all the same (gameState.js applyUnitOpBatch for aircraft; runtime/forces/storyOrders.js
+// and forcesApply.js for fleets).
 export const warPartsOffBlock = () => {
   const off = [airOn() ? "" : "air units", naviesOn() ? "" : "navies"].filter(Boolean);
   if (off.length === 0) return "";
-  const raise = [airOn() ? "" : "aircraft", naviesOn() ? "" : "fleets"].filter(Boolean).join(" or ");
-  return `[Wars]\nThis scenario's wars are fought without ${off.join(" and ")}. Raise, move or fight no ${raise} in unitOps or front orders: the game has none and leaves out any you write. Tell its wars on land${naviesOn() ? " and at sea" : ""}.`;
+  const raise = [airOn() ? "" : "aircraft in unitOps", naviesOn() ? "" : "fleets in force lines"].filter(Boolean).join(" or ");
+  return `[Wars]\nThis scenario's wars are fought without ${off.join(" and ")}. Raise, move or fight no ${raise}: the game has none and leaves out any you write. Tell its wars on land${naviesOn() ? " and at sea" : ""}.`;
 };
 
 // The pace the engine is told for its advances, as a factor of the game's own

@@ -29,7 +29,7 @@ const reset = () => {
   store.clear();
   writes.length = 0;
   store.set("game", JSON.stringify({ country: "France", gameDate: "1914-08-01", round: 3 }));
-  store.set("world", JSON.stringify({ units: [{ id: "u1", type: "infantry", ownerCode: "France", name: "1st Army", strength: 90, lng: 2, lat: 49 }] }));
+  store.set("world", JSON.stringify({ units: [{ id: "u1", type: "air", ownerCode: "France", name: "1st Army", strength: 90, lng: 2, lat: 49 }] }));
   store.set("actions", JSON.stringify([]));
 };
 
@@ -44,7 +44,7 @@ test.after(() => { console.warn = realWarn; });
 test("while a turn runs, placing, disbanding and moving a unit write nothing", async () => {
   reset();
   beginSimulation();
-  assert.equal(await deployUnit({ type: "infantry", strength: 100, name: "2nd Army", lng: 3, lat: 48 }), null);
+  assert.equal(await deployUnit({ type: "air", strength: 100, name: "2nd Army", lng: 3, lat: 48 }), null);
   assert.equal((await disbandUnit("u1")).ok, false);
   assert.equal(await updateUnitAdmin("u1", { lng: 4, lat: 47 }), null);
   await revertUnitOrder({ unitId: "u1", remove: true });
@@ -53,7 +53,7 @@ test("while a turn runs, placing, disbanding and moving a unit write nothing", a
 
 test("with no turn running, a unit is placed and its deploy order queued", async () => {
   reset();
-  const saved = await deployUnit({ type: "infantry", strength: 100, name: "2nd Army", lng: 3, lat: 48 });
+  const saved = await deployUnit({ type: "air", strength: 100, name: "2nd Army", lng: 3, lat: 48 });
   assert.deepEqual(saved, { ok: true });
   assert.ok(writes.includes("world"));
   assert.ok(writes.includes("actions"));

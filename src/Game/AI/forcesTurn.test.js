@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { createCommander } from "../../runtime/forces/planner.js";
 import { plainStaff } from "../../runtime/forces/staff.js";
 import { war, worldOf } from "../../runtime/forces/testKit.js";
-import { FORCES_MARK, forcesMoments, forcesOnEvents, forcesSpan, landSpawnsAsOrders, runTurnForces, stripForcesOps } from "./forcesTurn.js";
+import { FORCES_MARK, forcesMoments, forcesOnEvents, forcesSpan, runTurnForces, stripForcesOps } from "./forcesTurn.js";
 
 const legend = { A: "Aland", B: "Borduria", C: "Cisland" };
 const atWar = [war("Aland", "Borduria", { startedDate: "1941-06-01" })];
@@ -209,11 +209,3 @@ test("an event's troop orders are carried out on its day: one line each, by the 
   assert.equal(played.storyOrders[1].reason, "a player commands it");
 });
 
-test("a land formation an event raises the old way (unitOps spawn) is raised by the engine instead", () => {
-  const [event] = landSpawnsAsOrders([{ id: "e1", impacts: { unitOps: [
-    { op: "spawn", unit: { type: "infantry", ownerCode: "Aland", lng: 10.5, lat: 50.25 } },
-    { op: "spawn", unit: { type: "fleet", ownerCode: "Aland", lng: 3, lat: 3 } },
-  ] } }]);
-  assert.deepEqual(event.impacts.forces, ["raise~Aland~1~[10.5, 50.25]"]);
-  assert.deepEqual(event.impacts.unitOps.map((op) => op.unit.type), ["fleet"]);
-});
