@@ -27,6 +27,11 @@
 //                  back, pays half again by the square root of the odds the
 //                  other way (FIGHT_LOSS). Fortune moves each blow a little,
 //                  drawn from the run's seed
+//   which way      a formation in a fight faces the enemy it fights, or
+//                  straight out from its line, and keeps that front while the
+//                  fight goes on: struck by one come round beside it, or
+//                  behind it, it stands the worse, and its works count only
+//                  against a blow at its front
 //   who gives way  a formation worn below BREAK_AT falls back toward ground its
 //                  own side holds (unless told to stand to the last), and is
 //                  harried while the enemy stays on it. One worn to nothing is
@@ -40,8 +45,8 @@
 // Pure, and runs in bare node.
 
 import { findRoute } from "./atlas.js";
-import { ATTACK_COST, ATTACK_STOP, BREAK_AT, CONTACT_KM, DEFENDER_EDGE, FIGHT_LOSS, FRONTAGE, KIND_ATTACK, KIND_DEFENCE, LINE_FULL_KM, LUCK, ODDS_LEAST, ODDS_MOST, PURSUIT_SHARE, STARVED_ATTACK, STARVED_DEFENCE, STRAIT_ATTACK, TERRAIN_DEFENCE_PER_LEVEL, THIN_LEAST, TIRED_LEAST, TIRED_PER_FIGHT, assaultLossPerDay } from "./constants.js";
-import { drawFrom, kmBetween } from "./globe.js";
+import { ATTACK_COST, ATTACK_STOP, BREAK_AT, CONTACT_KM, DEFENDER_EDGE, FIGHT_LOSS, FLANK_REAR_COS, FLANK_SIDE_COS, FLANKED_DEFENCE, FRONTAGE, SURROUNDED_DEFENCE, KIND_ATTACK, KIND_DEFENCE, LINE_FULL_KM, LUCK, ODDS_LEAST, ODDS_MOST, PURSUIT_SHARE, STARVED_ATTACK, STARVED_DEFENCE, STRAIT_ATTACK, TERRAIN_DEFENCE_PER_LEVEL, THIN_LEAST, TIRED_LEAST, TIRED_PER_FIGHT, assaultLossPerDay } from "./constants.js";
+import { drawFrom, kmBetween, localKm, localKmAround } from "./globe.js";
 import { DRIVE_TILT } from "./tilt.js";
 import { stockFactor } from "./supply.js";
 import { wearLines, worksDefence } from "./works.js";
@@ -49,20 +54,103 @@ import { wearLines, worksDefence } from "./works.js";
 const tiredFactor = (troop) => 1 - (1 - TIRED_LEAST) * troop.tired;
 // The odds a fight is weighed at, held between ODDS_LEAST and ODDS_MOST: past them, more does not tell.
 const oddsHeld = (odds) => (odds < ODDS_LEAST ? ODDS_LEAST : odds > ODDS_MOST ? ODDS_MOST : odds);
+// Coming into a fight from several ways at once, a formation faces them all where what they bring comes from one way
+// more than this share; else the strongest of them.
+const FACE_HELD = 0.25;
 // What a day's fight at these odds costs, before fortune and the story: { hurt } to the one pressed, and { cost } to
 // those that pressed it, between them, where it stood and fought back.
 export const dayLosses = (odds) => ({ hurt: FIGHT_LOSS * Math.sqrt(oddsHeld(odds)), cost: FIGHT_LOSS * ATTACK_COST * Math.sqrt(oddsHeld(1 / odds)) });
 
 // What a formation brings to a fight it presses, before it is shared out.
 export const attackOf = (troop) => (troop.strength / 100) * troop.attack * troop.quality * (KIND_ATTACK[troop.kind] ?? 1) * stockFactor(troop, STARVED_ATTACK) * tiredFactor(troop);
-// What it takes to hurt it: standing its ground (behind its works or its line, on its ground), or met in the open.
-export const defenceOf = (run, troop, standing) => {
-  const base = troop.toughness * (KIND_DEFENCE[troop.kind] ?? 1) * stockFactor(troop, STARVED_DEFENCE);
+// Which side of a formation one at a place comes at: 1 its front, else what it is worth there (FLANKED_DEFENCE beside
+// it, SURROUNDED_DEFENCE behind it). A formation with no front (none set: faceUp) has none to be turned.
+export const sideOf = (troop, lng, lat, measure) => {
+  const front = troop.front;
+  if (!front) return 1;
+  const [x, y] = localKm(lng, lat, troop.lng, troop.lat, measure);
+  const apart = Math.sqrt(x * x + y * y);
+  if (!(apart > 0)) return 1;
+  const toward = (x * front[0] + y * front[1]) / apart;
+  return toward < FLANK_REAR_COS ? SURROUNDED_DEFENCE : toward < FLANK_SIDE_COS ? FLANKED_DEFENCE : 1;
+};
+// What it takes to hurt it: standing its ground (behind its works or its line, on its ground), or met in the open;
+// and, struck by `from`, the less where that one has come round beside or behind it, where its works count for nothing.
+export const defenceOf = (run, troop, standing, from = null) => {
+  const turned = from ? sideOf(troop, from.lng, from.lat, run.atlas.measure) : 1;
+  const base = troop.toughness * (KIND_DEFENCE[troop.kind] ?? 1) * stockFactor(troop, STARVED_DEFENCE) * turned;
   if (!standing) return base;
   const ground = troop.region >= 0 ? 1 + TERRAIN_DEFENCE_PER_LEVEL * run.terrain[troop.region] : 1;
   // (Troops at ease are caught as they are: the ground helps them, a defender's readiness does not.)
   const ready = troop.mode === "ease" ? 1 : DEFENDER_EDGE;
-  return base * ready * worksDefence(Math.max(troop.works, troop.lineLevel)) * ground;
+  return base * ready * (turned === 1 ? worksDefence(Math.max(troop.works, troop.lineLevel)) : 1) * ground;
+};
+
+// Which way each formation in a fight today faces: its FRONT, a way as plain east and north. It is kept from day to
+// day while it stays in the fight, so that an enemy who comes round it later comes at its side or its rear. Coming
+// into a fight it faces the enemies it fights, by what each brings; standing in a line with its own side's (lines.js)
+// it faces straight out from that line, toward them: a line struck from its end is struck in the flank.
+const faceUp = (run, live) => {
+  const { measure } = run.atlas;
+  const enemies = new Map();
+  for (const pair of live) {
+    (enemies.get(pair.a) ?? enemies.set(pair.a, []).get(pair.a)).push(pair.b);
+    (enemies.get(pair.b) ?? enemies.set(pair.b, []).get(pair.b)).push(pair.a);
+  }
+  let partners = null;
+  for (const [troop, them] of enemies) {
+    if (troop.out) {
+      troop.front = null;
+      continue;
+    }
+    const local = localKmAround(troop.lng, troop.lat, measure);
+    let face = troop.front && troop.frontDay === run.day - 1 ? troop.front : null;
+    if (!face) {
+      let east = 0;
+      let north = 0;
+      let total = 0;
+      let strongest = null;
+      for (const enemy of them) {
+        const [x, y] = local(enemy.lng, enemy.lat);
+        const apart = Math.sqrt(x * x + y * y);
+        if (!(apart > 0)) continue;
+        const weight = attackOf(enemy) + 1e-3;
+        east += (weight * x) / apart;
+        north += (weight * y) / apart;
+        total += weight;
+        if (!strongest || weight > strongest.weight) strongest = { weight, x: x / apart, y: y / apart };
+      }
+      const length = Math.sqrt(east * east + north * north);
+      // (Come at from all round at once, it faces the strongest of them.)
+      face = length > FACE_HELD * total ? [east / length, north / length] : strongest ? [strongest.x, strongest.y] : null;
+    }
+    if (face) {
+      if (!partners) {
+        partners = new Map();
+        for (const link of run.links ?? []) {
+          (partners.get(link.a) ?? partners.set(link.a, []).get(link.a)).push(link.b);
+          (partners.get(link.b) ?? partners.set(link.b, []).get(link.b)).push(link.a);
+        }
+      }
+      // The way its line runs through it, each neighbour's way turned to run with the first's; and straight out from it.
+      let along = null;
+      for (const other of partners.get(troop) ?? []) {
+        if (other.gone) continue;
+        const [x, y] = local(other.lng, other.lat);
+        const apart = Math.sqrt(x * x + y * y);
+        if (!(apart > 0)) continue;
+        const way = along && along[0] * x + along[1] * y < 0 ? [-x / apart, -y / apart] : [x / apart, y / apart];
+        along = along ? [along[0] + way[0], along[1] + way[1]] : way;
+      }
+      const length = along ? Math.sqrt(along[0] * along[0] + along[1] * along[1]) : 0;
+      if (length > 0) {
+        const out = [-along[1] / length, along[0] / length];
+        face = out[0] * face[0] + out[1] * face[1] >= 0 ? out : [-out[0], -out[1]];
+      }
+    }
+    troop.front = face;
+    troop.frontDay = run.day;
+  }
 };
 
 // Whether a formation means to fight one it is in contact with: it is conquering or attacking, and not breaking off.
@@ -216,6 +304,7 @@ export const fightDay = (run) => {
     if (pair.aWants) pair.a.pressed += 1;
     if (pair.bWants) pair.b.pressed += 1;
   }
+  faceUp(run, live);
   const date = run.dateOf(run.day);
   // Every blow of the day, by the one it falls on: a formation pressing another, at the odds of that blow, what the
   // one pressing brings (its share of itself, where it presses more than one) against what the one pressed stands
@@ -228,7 +317,7 @@ export const fightDay = (run) => {
       if (from.region !== upon.region && from.region >= 0 && upon.region >= 0 && atlas.linkOf(from.region, upon.region)?.kind === "strait") weight *= STRAIT_ATTACK;
       // (Where the line was struck between two of its formations, the one that answers for that stretch is spread along it.)
       if (pair.thin && pair.thin.of === from) weight *= pair.thin.share;
-      const stands = (upon.strength / 100) * defenceOf(run, upon, !back && !upon.out) * (pair.thin && pair.thin.of === upon ? pair.thin.share : 1);
+      const stands = (upon.strength / 100) * defenceOf(run, upon, !back && !upon.out, from) *(pair.thin && pair.thin.of === upon ? pair.thin.share : 1);
       const list = blows.get(upon) ?? blows.set(upon, []).get(upon);
       list.push({ from, pair, odds: weight / Math.max(1e-6, stands), back });
     }

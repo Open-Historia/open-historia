@@ -52,6 +52,67 @@ test("one against one standing its ground: a few points a day, not the old engin
   assert.ok(lostByDefender < 2.5 && lostByAttacker < 4, "a day costs a few points, not the 2 and 4 of before at evens behind field works, nor more");
 });
 
+// A defender dug in (field works) fought from the west for a day, its front so set; the next day a second attacker
+// joins from where it is told (east and north shares of a way from the defender, `km` off). What the defender lost on
+// the second day.
+const turned = ([east, north], km = 10) => {
+  const world = worldOf({ layout: ["ABB"], legend, step: 1, wars: atWar });
+  const [lng, lat] = world.place(0, 1);
+  const defender = world.stand("Borduria", 0, 1, { mode: "defend", works: 2 });
+  world.order({ owner: "Borduria", kind: "hold", units: [defender.id], stand: true });
+  const [ax, ay] = offsetBy(lng, lat, -10, 0, world.atlas.measure);
+  const first = world.stand("Aland", 0, 1, { lng: ax, lat: ay, mode: "attack" });
+  world.order({ owner: "Aland", kind: "attack", units: [first.id], regions: [world.id(0, 1)] });
+  const run = world.begin();
+  run.step();
+  const length = Math.sqrt(east * east + north * north);
+  const [bx, by] = offsetBy(lng, lat, (east / length) * km, (north / length) * km, world.atlas.measure);
+  const second = run.raise({ owner: "Aland", kind: "infantry", strength: 100, stock: 10, lng: bx, lat: by, mode: "attack" });
+  run.give({ owner: "Aland", kind: "attack", units: [second.id], regions: [world.id(0, 1)] });
+  const before = of(run, defender).strength;
+  run.step();
+  const after = of(run, defender);
+  return { lost: before - after.strength, front: after.front, second: of(run, second) };
+};
+
+test("flank and rear: a formation faces the enemy it fights, and one that comes round it later strikes its side or its rear", () => {
+  const front = turned([-1, 0.3]);
+  // (Beside it is past a right angle off its front: straight north of a formation facing west is still its front.)
+  const side = turned([0.45, 1]);
+  const rear = turned([1, 0]);
+  // Its front is the way its first enemy came from, kept into the second day.
+  assert.ok(front.front[0] < -0.9, `it faces west (${front.front.map((value) => value.toFixed(2))})`);
+  // (Behind field works, against two at its front the odds are 1 to 1; with the second beside it, 1.6 to 1; behind it,
+  // 2 to 1: by their square roots, a quarter and two fifths more lost.)
+  assert.ok(side.lost > front.lost * 1.15, `struck in the flank it loses more (${side.lost.toFixed(2)} against ${front.lost.toFixed(2)})`);
+  assert.ok(rear.lost > side.lost * 1.05, `and from behind more still (${rear.lost.toFixed(2)} against ${side.lost.toFixed(2)})`);
+});
+
+test("flank and rear: works count only against a blow at the front, and a side or rear blow cuts what the formation stands with", async () => {
+  const { sideOf, defenceOf } = await import("./combat.js");
+  const world = worldOf({ layout: ["ABB"], legend, step: 1, wars: atWar });
+  const run = world.begin();
+  const measure = world.atlas.measure;
+  const [lng, lat] = world.place(0, 1);
+  const troop = { lng, lat, front: [-1, 0], toughness: 1, kind: "infantry", stock: 10, works: 2, lineLevel: 0, mode: "defend", region: world.region(0, 1) };
+  const at = (east, north) => {
+    const [x, y] = offsetBy(lng, lat, east, north, measure);
+    return { lng: x, lat: y };
+  };
+  assert.equal(sideOf(troop, at(-10, 0).lng, at(-10, 0).lat, measure), 1);
+  assert.equal(sideOf(troop, at(-5, 9).lng, at(-5, 9).lat, measure), 1, "60 degrees off its front is still its front");
+  assert.equal(sideOf(troop, at(0, 10).lng, at(0, 10).lat, measure), 1, "and so, just, is straight beside it");
+  assert.equal(sideOf(troop, at(4, 10).lng, at(4, 10).lat, measure), 0.75);
+  assert.equal(sideOf(troop, at(10, 0).lng, at(10, 0).lat, measure), 0.55);
+  const fromFront = defenceOf(run, troop, true, at(-10, 0));
+  const fromRear = defenceOf(run, troop, true, at(10, 0));
+  // In front: the defender's edge and its works (field works, level 2). Behind: the edge alone, and the rear's share.
+  assert.ok(Math.abs(fromFront - 1.25 * 1.6) < 1e-9);
+  assert.ok(Math.abs(fromRear - 1.25 * 0.55) < 1e-9);
+  // With no front (not yet in a fight) nothing is turned.
+  assert.equal(defenceOf(run, { ...troop, front: null }, true, at(10, 0)), fromFront);
+});
+
 test("three on one: the one pressed loses more than one alone would make it, and the three pay less between them than one alone", () => {
   const one = contact();
   const three = contact({ ways: [[-1, 0], [-1, 0.25], [-1, -0.25]] });

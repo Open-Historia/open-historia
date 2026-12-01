@@ -83,6 +83,15 @@ export const ODDS_LEAST = 0.3;
 export const ODDS_MOST = 3;
 // What standing its ground is worth to the one attacked.
 export const DEFENDER_EDGE = 1.25;
+// Flank and rear. A formation in a fight faces the enemy it is fighting (or straight out from the line it stands in)
+// and keeps that front while the fight goes on (combat.js faceUp). Struck by one come round beside it (further off
+// its front than the angle whose cosine is FLANK_SIDE_COS, about 100 degrees) it stands at FLANKED_DEFENCE of what it
+// would; by one behind it (past FLANK_REAR_COS, about 135 degrees), at SURROUNDED_DEFENCE; and its works, dug facing
+// the enemy, count only against a blow at its front. The old engine's figures (fronts/constants.js).
+export const FLANKED_DEFENCE = 0.75;
+export const SURROUNDED_DEFENCE = 0.55;
+export const FLANK_SIDE_COS = -0.2;
+export const FLANK_REAR_COS = -0.7;
 // No more than this many formations can bear on one in a day: the rest wait
 // their turn behind. More attackers do not shorten a fight past this.
 export const FRONTAGE = 3;
