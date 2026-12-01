@@ -163,8 +163,9 @@ test("weather: each region's day is its zone's weather, drawn from the campaign'
 });
 
 test("weather: a blizzard slows a march to a third and blunts an attack, mud slows it, and the cold wears troops out in it", () => {
-  const march = (weather) => {
-    const world = worldOf({ layout: ["AAA"], legend, step: 1, era: 0 });
+  // (Aland at war, its formation in the field: at peace, or in its base, it is under a roof.)
+  const march = (weather, wars = atWar) => {
+    const world = worldOf({ layout: ["AAA"], legend, step: 1, era: 0, wars });
     const troop = world.stand("Aland", 0, 1, { east: -0.4 });
     world.order({ owner: "Aland", kind: "move", units: [troop.id], to: world.place(0, 1, 0.45) });
     const run = world.begin({ dateOf: DATES, weather: weather ? { seed: "campaign", zones: zoneOf(weather) } : null });
@@ -184,6 +185,7 @@ test("weather: a blizzard slows a march to a third and blunts an attack, mud slo
   assert.ok(lost > ATTRITION_WEATHER && lost < ATTRITION_WEATHER * 1.2, `the cold took ${lost.toFixed(3)}`);
   assert.deepEqual(blizzard.run.result().attrition.map((entry) => entry.owner), ["Aland"]);
   assert.deepEqual(clear.run.result().attrition, []);
+  assert.equal(march("blizzard", []).troop.strength, 100, "at peace, nothing");
   // What the cold takes: the more spent, the less dug in, the more short of supply.
   const cold = { ...CALM, cold: 1 };
   const loss = (given) => weatherLossOf({ region: 0, tired: 0, works: 0, feed: 1, ...given }, cold);

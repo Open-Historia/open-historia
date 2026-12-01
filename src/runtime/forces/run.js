@@ -812,6 +812,16 @@ export const createForcesRun = (input = {}) => {
   };
 
   const evening = () => {
+    // (Whose countries are at war today, or in an incursion: asked once a country.)
+    const warring = new Map();
+    const atWar = (troop) => {
+      let found = warring.get(troop.key);
+      if (found === undefined) {
+        found = run.relations.foesOf(troop.owner).length > 0;
+        warring.set(troop.key, found);
+      }
+      return found;
+    };
     for (const troop of run.troops) {
       if (troop.gone) continue;
       const still = troop.moved <= 2;
@@ -823,8 +833,10 @@ export const createForcesRun = (input = {}) => {
       // What the day did to how tired it is: marching, attacking, defending, or resting, in its weather (conditions.js).
       const sky = run.sky(troop.region);
       tireDay(troop, era, troop.region >= 0 && run.danger.get(troop.key)?.[troop.region] === 1, sky);
-      // And what its cold or heat took of it (conditions.js weatherLossOf).
-      const weathered = weatherLossOf(troop, sky);
+      // And what its cold or heat took of it, out in the field in a war (conditions.js weatherLossOf): not stationed in
+      // its base or standing at ease, and not at peace, when it is under a roof.
+      const sheltered = troop.mode === "station" || (troop.mode === "ease" && still);
+      const weathered = sky.cold + sky.heat > 0 && !sheltered && atWar(troop) ? weatherLossOf(troop, sky) : 0;
       if (weathered > 0) {
         const entry = run.attrition.get(troop.key) ?? run.attrition.set(troop.key, { owner: troop.owner, strength: 0 }).get(troop.key);
         entry.strength += Math.min(troop.strength, weathered);
