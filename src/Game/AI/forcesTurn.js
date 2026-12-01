@@ -242,18 +242,67 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
 
 // A turn's land war: the run, stepped (yielding to the page every few days
 // where `pause` is given), and its result.
-export const runTurnForces = async ({ pause = null, pauseEvery = 10, ...given } = {}) => {
+//   onDay            (day, days) => void, as each day is done: for the player to see the war going on
+//   checkpointEvery  so many days apart, and on the last morning, the run is checkpointed (runtime/forces/run.js
+//                    checkpoint): `checkpoints`, [{ day, checkpoint }], beside the result. 0 for none
+//   from             a checkpoint of this very run (the same world, seed and script, and the same days until its
+//                    morning: resumeDayOf), gone on with from its morning with this input
+export const runTurnForces = async ({ pause = null, pauseEvery = 10, onDay = null, checkpointEvery = 0, from = null, ...given } = {}) => {
   const input = forcesInput(given);
-  const run = createForcesRun(input);
-  for (let day = 0; day < input.days; day += 1) {
+  const run = createForcesRun(input, from);
+  const checkpoints = [];
+  const every = Math.max(0, Math.round(Number(checkpointEvery) || 0));
+  for (let day = run.day; day < input.days; day += 1) {
+    if (every > 0 && day % every === 0) checkpoints.push({ day, checkpoint: run.checkpoint() });
     // (With a pool of cores, the commanders' copies of the war are tried on them while this one waits: runtime/forces/trialPool.js.)
     if (given.pool) await run.stepAsync();
     else run.step();
+    if (typeof onDay === "function") onDay(day + 1, input.days);
     if (typeof pause === "function" && (day + 1) % pauseEvery === 0) await pause();
   }
+  if (every > 0) checkpoints.push({ day: run.day, checkpoint: run.checkpoint() });
   const result = run.result();
   // What the turn takes off the countries' people (frontApply.js withFrontManpower reads it as the old engine's).
-  return { ...result, manpower: result.drawn.map((entry) => ({ name: entry.owner, drawn: entry.men, returned: 0 })), fromDate: given.fromDate, dateOf: input.dateOf };
+  return { ...result, manpower: result.drawn.map((entry) => ({ name: entry.owner, drawn: entry.men, returned: 0 })), fromDate: given.fromDate, dateOf: input.dateOf, ...(every > 0 ? { checkpoints } : {}) };
+};
+
+// What a turn's run is told happens on which of its days, as resumeDayOf compares two of them: how many days it has,
+// the date of each, what the story's events and the war ledger put on each day (forcesMoments), and the script it is
+// told whole before its first day.
+export const forcesPlanOf = ({ fromDate = "", toDate = "", requestedDays = 0, events = [], warsBefore = [], warsAfter = null, postures = [] } = {}) => {
+  const span = forcesSpan({ fromDate, toDate, requestedDays, events });
+  const moments = forcesMoments({ events, warsBefore, warsAfter, postures, fromDate, days: span.days, dayOf: span.dayOf });
+  const byDay = new Map();
+  for (const moment of moments) {
+    if (moment.script) continue;
+    (byDay.get(moment.day) ?? byDay.set(moment.day, []).get(moment.day)).push(moment);
+  }
+  return {
+    days: span.days,
+    dates: Array.from({ length: span.days + 1 }, (_, day) => span.dateOf(day)),
+    told: [...byDay].map(([day, list]) => [day, JSON.stringify(list)]).sort((one, other) => one[0] - other[0]),
+    script: JSON.stringify(moments.filter((moment) => moment.script).map((moment) => [moment.day, moment.script])),
+  };
+};
+
+// The first morning on which a turn's run as `applied` would be told anything other than as `before` was: what
+// changes on that day (a war, an order, a region handed over, a lean on a staff), a day dated otherwise, or the end of
+// either. A run of `before` checkpointed on a morning no later than this one may be gone on with as `applied`
+// (runTurnForces `from`): every day before it was the same day. 0 where the script differs (the run is told it whole
+// before its first day). Both runs are of the same world, seed and setting: that is the caller's to know.
+export const resumeDayOf = (before, applied) => {
+  if (!before || !applied || before.script !== applied.script) return 0;
+  let day = Math.min(before.days, applied.days);
+  for (let at = 0; at <= day; at += 1) {
+    if (before.dates[at] !== applied.dates[at]) {
+      day = at;
+      break;
+    }
+  }
+  const told = new Map(before.told);
+  const telling = new Map(applied.told);
+  for (const at of new Set([...told.keys(), ...telling.keys()])) if (told.get(at) !== telling.get(at)) day = Math.min(day, at);
+  return Math.max(0, day);
 };
 
 const listed = (names) => (names.length <= REPORT_NAMES_MOST

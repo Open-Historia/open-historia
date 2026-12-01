@@ -9538,6 +9538,8 @@ const applySimulationResult = async ({
     requestedDays: result.requestedDays,
     signal: projects?.signal,
     warUpdates,
+    // (Each day fought again, where the story changed the war: forcesTurnCore.js applyTurn.)
+    onDay: (day, days) => phases?.enter("recordingWar", { detail: `day ${day} of ${days}` }),
   });
   if (turnForces) freshEvents.splice(0, freshEvents.length, ...turnForces.events);
   // What the story told the armies that could not be done (a place the map has not, no formations left), told the
@@ -19743,6 +19745,8 @@ export const simulateTimelineJump = async ({ days, mode = "jump", onEvents, onPr
     requestedDays: safeDays,
     loadRegions: createRenderedRegionsReader(),
     signal,
+    // (Each day as it is fought, for the player to see the war going on.)
+    onDay: (day, days) => phases.enter("fighting", { detail: `day ${day} of ${days}` }),
   });
   // (It rides with the variables the skip's prompt is built from.)
   if (forcesForecast) variables.forcesForecast = forcesForecast;
