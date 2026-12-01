@@ -211,6 +211,29 @@ test("the forces engine's layers have their place on the map", () => {
   assert.ok(index("forces-troops-lit") < index("forces-troops") && index("forces-troops-picked") > index("forces-troops"));
 });
 
+test("a line to form up along astride the date line is drawn the short way round, point to point", () => {
+  const [forces, made] = withFormations(emptyForces(), [{ owner: "Aland", kind: "infantry", lng: 178, lat: 60, strength: 100 }]);
+  const [ordered] = withOrder(forces, { owner: "Aland", kind: "hold", units: [made[0].id], path: [[179, 60], [-179, 61], [-177, 62]] });
+  const line = orderFeatures(ordered, { player: "Aland" }).features.find((feature) => feature.properties.drawn);
+  const lngs = line.geometry.coordinates.map(([lng]) => lng);
+  for (let at = 1; at < lngs.length; at += 1) assert.ok(Math.abs(lngs[at] - lngs[at - 1]) < 5, `no stretch round the world: ${lngs}`);
+});
+
+test("a pocket closing in across the date line from what is on the screen is still worked out", async () => {
+  const { fillingFeatures } = await import("./forcesFilling.js");
+  const closing = { box: [-179.5, 10, -178.5, 11], from: "Aland" };
+  // (Only whether it is passed over is asked here: one worked out has its colour asked for.)
+  let asked = 0;
+  const colourOf = () => {
+    asked += 1;
+    return "red";
+  };
+  try { fillingFeatures([closing], 0, { seen: [170, 0, 175, 20], colourOf }); } catch { /* not a whole closing */ }
+  assert.equal(asked, 0, "off the screen: passed over");
+  try { fillingFeatures([closing], 0, { seen: [175, 0, 185, 20], colourOf }); } catch { /* not a whole closing */ }
+  assert.equal(asked, 1, "the screen past 180 east has it on it: it is worked out");
+});
+
 test("an army in the field is a mark with its count from too far off for its counters: by its army, its order, or standing together", () => {
   const [forces, made] = withFormations(emptyForces(), [
     { owner: "Aland", kind: "infantry", lng: 20, lat: 50, strength: 100, army: "a1", state: "fighting" },

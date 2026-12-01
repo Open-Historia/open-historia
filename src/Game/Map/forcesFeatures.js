@@ -262,9 +262,12 @@ export const orderFeatures = (forces, { player = "", placeOf = () => null } = {}
     const properties = { id: order.id, kind: order.kind, colour, count: from.count };
     features.push({ type: "Feature", properties, geometry: { type: "LineString", coordinates: [...way, [end, to[1]]] } });
     if (path) {
-      // The line itself, drawn whole: in the copy of the world its middle is drawn in.
-      const shift = end - to[0];
-      features.push({ type: "Feature", properties: { ...properties, drawn: true }, geometry: { type: "LineString", coordinates: path.map(([lng, lat]) => [lng + shift, lat]) } });
+      // The line itself, drawn whole: each place the short way round from the one before it (a line astride the date
+      // line went the long way round the world), in the copy of the world its middle is drawn in.
+      const unwrapped = [];
+      for (const place of path) unwrapped.push(unwrapped.length > 0 ? near(place, unwrapped[unwrapped.length - 1][0]) : [place[0], place[1]]);
+      const shift = end - unwrapped[Math.floor(unwrapped.length / 2)][0];
+      features.push({ type: "Feature", properties: { ...properties, drawn: true }, geometry: { type: "LineString", coordinates: unwrapped.map(([lng, lat]) => [lng + shift, lat]) } });
     } else features.push({ type: "Feature", properties, geometry: { type: "Point", coordinates: [end, to[1]] } });
   }
   return collection(features);
