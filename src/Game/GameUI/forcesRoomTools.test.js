@@ -55,6 +55,12 @@ test("sent back: to where each stood before it was withdrawn; those whose place 
   assert.equal(sendBackOrder(["a"], { a: ["x", 1] }), null);
 });
 
+test("an advance being dragged reads the forces through state.js, as a world brought by the store writes them as rows", () => {
+  // After any reload no arrow was drawn while one was dragged: advanceFor was handed the rows.
+  const layers = read("../Map/AdvanceLayers.jsx");
+  assert.match(layers, /const selectForces = \(world\) => \(world\?\.forces \? normalizeForces\(world\.forces\) : null\);/);
+});
+
 test("Stand down: a key on the rail, a plate that withdraws home or disbands (asked twice), and all of them with none picked out", () => {
   const rail = read("forcesRail.jsx");
   const panel = read("forcesRoom.jsx");
