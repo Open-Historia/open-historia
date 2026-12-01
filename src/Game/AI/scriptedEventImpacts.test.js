@@ -306,6 +306,9 @@ test("troop orders an author attaches reach the event, give way to none of the m
     "send~Germany~6~region: Pomorskie #POL.11_1~take",
     "posture~Poland~defend",
   ]);
+  // The model's orders of the same kind for the same country elsewhere stand beside the author's.
+  const beside = mergeAuthoredImpacts({ forces: ["send~Germany~3~region: Silesia~hold", "send~Germany~2~region: Pomorskie~hold"] }, authored);
+  assert.deepEqual(beside.forces, ["send~Germany~3~region: Silesia~hold", "send~Germany~6~region: Pomorskie #POL.11_1~take", "posture~Poland~defend"]);
   const words = describeScriptedImpacts(authored);
   assert.equal(words, "Germany sends 6 formations to take Pomorskie; Poland's armies go over to the defence");
   assert.doesNotMatch(words, /POL\.11_1/, "names, never ids");
