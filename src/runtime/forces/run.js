@@ -35,7 +35,7 @@
 //
 // Pure, and runs in bare node.
 
-import { CONTACT_KM, FULL_STRENGTH, GONE_AT, IDLE_WAKE_OF_SEEK, MEN_PER_FORMATION, RALLY_AT, RALLY_DAYS, REPLACE_PER_DAY, SEEK_KM, STOCK_DAYS, STRETCH_KM, FULL_FIDELITY, TRIAL_FIDELITY } from "./constants.js";
+import { CONTACT_KM, FULL_STRENGTH, GONE_AT, IDLE_WAKE_OF_SEEK, MEN_PER_FORMATION, RALLY_AT, RALLY_DAYS, REPLACE_IN_FIGHT, REPLACE_PER_DAY, SEEK_KM, STOCK_DAYS, STRETCH_KM, FULL_FIDELITY, TRIAL_FIDELITY } from "./constants.js";
 import { fightDay } from "./combat.js";
 import { groundOf, tireDay } from "./conditions.js";
 import { createDirector } from "./director.js";
@@ -115,6 +115,8 @@ const terrainOf = (atlas, areas) => {
 //                    (troopTypes.js) has its figures, a call-up may name one, and a country's call-ups are partly of
 //                    those it may field that the scenario gives a share of its fielders' armies (muster.js makeupOf)
 //   menLeft          (owner) => the men it can still call on for replacements (Infinity where nobody counts)
+//   edgeOf           (owner) => { mend }: how much more than an ordinary country's its reserves make good of a
+//                    formation in a fight (the game's difficulty, for the side facing a player); none, ordinary
 //   seaOpen          (owner) => false where it cannot bring supply in by sea (a blockade)
 //   armySizeOf       (owner) => all the formations it can field (muster.js armySizeOf of its weight)
 //   musterOf         (owner) => { table }: the share of a call-up that has come in on each day since it began
@@ -294,6 +296,12 @@ export const createForcesRun = (input = {}) => {
   const unitTypes = troopTypesOf(input.unitTypes);
   run.unitTypes = unitTypes;
   const menLeft = typeof input.menLeft === "function" ? input.menLeft : () => Infinity;
+  // How much more (or less) than an ordinary country's its reserves make good in a fight: the game's difficulty's
+  // `mend` for the side facing a player, where the run is told one (input.edgeOf(owner) => { mend }); else 1.
+  const mendOf = (owner) => {
+    const mend = typeof input.edgeOf === "function" ? Number(input.edgeOf(owner)?.mend) : 1;
+    return mend > 0 ? mend : 1;
+  };
 
   run.say = (entry) => run.log.push({ day: run.day, date: dateOf(run.day), ...entry });
 
@@ -790,9 +798,11 @@ export const createForcesRun = (input = {}) => {
       else troop.quiet += 1;
       // What the day did to how tired it is: marching, attacking, defending, or resting (conditions.js tireDay).
       tireDay(troop, era, troop.region >= 0 && run.danger.get(troop.key)?.[troop.region] === 1);
-      // Replacements reach one at rest where supply does.
-      if (!troop.fought && still && troop.feed >= 0.5 && troop.strength < FULL_STRENGTH) {
-        const wanted = Math.min(FULL_STRENGTH - troop.strength, REPLACE_PER_DAY * troop.feed);
+      // Replacements reach one at rest where supply does; and, a little, one in a fight, from its country's reserves,
+      // where supply reaches it at all (by its difficulty's `mend`, where one is given: `edgeOf`).
+      const replace = !troop.fought && still && troop.feed >= 0.5 ? REPLACE_PER_DAY * troop.feed : troop.fought && !troop.out && troop.feed > 0 ? REPLACE_IN_FIGHT * troop.feed * mendOf(troop.owner) : 0;
+      if (replace > 0 && troop.strength < FULL_STRENGTH) {
+        const wanted = Math.min(FULL_STRENGTH - troop.strength, replace);
         const men = (wanted / FULL_STRENGTH) * MEN_PER_FORMATION[era];
         const entry = run.drawn.get(troop.key) ?? { owner: troop.owner, men: 0 };
         if (menLeft(troop.owner) - entry.men >= men) {

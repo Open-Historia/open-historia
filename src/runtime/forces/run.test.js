@@ -104,7 +104,9 @@ test("a defender attacked three to one is worn down, breaks and falls back; each
   world.order({ owner: "Aland", kind: "attack", units: attackers.map((troop) => troop.id), regions: [world.id(0, 1)] });
   const run = world.begin();
   const broke = firstDay(run, 60, () => troopOf(run, defender).out || troopOf(run, defender).gone);
-  assert.ok(broke > 8 && broke < 40, `it holds for a while and then breaks (${broke})`);
+  // (Dug in the days its attackers took to come up, made good a little by its reserves, against attackers who tire
+  // after a fortnight of attacking: a single wave breaks it in about six weeks. combat.js, conditions.js)
+  assert.ok(broke > 8 && broke < 50, `it holds for a while and then breaks (${broke})`);
   const weakest = Math.min(...attackers.map((troop) => troopOf(run, troop).strength));
   assert.ok(weakest > 70, `the attackers are still strong (${weakest})`);
   const result = run.result();

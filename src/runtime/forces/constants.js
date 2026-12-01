@@ -153,8 +153,12 @@ export const STRAIT_ATTACK = 0.6;
 // What each kind is worth attacking and defending, against infantry at 1.
 export const KIND_ATTACK = Object.freeze({ infantry: 1, armor: 1.5, artillery: 1.3, garrison: 0.6 });
 export const KIND_DEFENCE = Object.freeze({ infantry: 1, armor: 1.1, artillery: 0.7, garrison: 1.1 });
-// A formation at rest in supply is made good this much strength a day, from its country's men.
+// A formation at rest in supply is made good this much strength a day, from its country's men; one in a fight, with
+// supply reaching it at all, REPLACE_IN_FIGHT, from its country's reserves, by its difficulty's `mend` (run.js
+// edgeOf): the old engine made good a point a day of every troop not cut off, fighting or not (fronts/combat.js), at
+// a fight's cost of 0.6 a day. A little, here: a fight costs more, and it has to wear a formation down to break it.
 export const REPLACE_PER_DAY = 0.8;
+export const REPLACE_IN_FIGHT = 0.3;
 
 // ---- taking ground ---------------------------------------------------------------------
 // Ground follows the troops, and only as they go forward. A formation that is

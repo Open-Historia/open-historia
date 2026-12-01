@@ -1,7 +1,7 @@
 // Run: node --test src/runtime/forces/combat.test.js
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ATTACK_COST, FIGHT_LOSS, LUCK, ODDS_MOST } from "./constants.js";
+import { ADVANCE_KM, ATTACK_COST, FIGHT_LOSS, LUCK, ODDS_MOST, REPLACE_IN_FIGHT } from "./constants.js";
 import { dayLosses } from "./combat.js";
 import { kmBetween, offsetBy } from "./globe.js";
 import { war, worldOf } from "./testKit.js";
@@ -12,8 +12,9 @@ const of = (run, formation) => run.troops.find((troop) => troop.id === formation
 
 // A defender of Borduria standing its ground in the open (no works yet) in the middle of its square, and attackers of
 // Aland already in contact with it, `km` off it in the ways given (degrees clockwise from north, as east and north
-// shares), all attacking it. One day fought: what each lost.
-const contact = ({ ways = [[-1, 0]], km = 10, mode = "defend", days = 1, kind = "infantry" } = {}) => {
+// shares), all attacking it. One day fought: what each lost. (With no men left to make good what a fight costs, but
+// where `more` gives the run some: REPLACE_IN_FIGHT.)
+const contact = ({ ways = [[-1, 0]], km = 10, mode = "defend", days = 1, kind = "infantry", more = { menLeft: () => 0 } } = {}) => {
   const world = worldOf({ layout: ["ABB"], legend, step: 1, wars: atWar });
   const [lng, lat] = world.place(0, 1);
   const defender = world.stand("Borduria", 0, 1, { mode });
@@ -24,10 +25,38 @@ const contact = ({ ways = [[-1, 0]], km = 10, mode = "defend", days = 1, kind = 
     return world.stand("Aland", 0, 1, { lng: x, lat: y, mode: "attack", kind });
   });
   world.order({ owner: "Aland", kind: "attack", units: attackers.map((troop) => troop.id), regions: [world.id(0, 1)] });
-  const run = world.begin();
+  const run = world.begin(more);
   for (let day = 0; day < days; day += 1) run.step();
   return { run, defender: of(run, defender), attackers: attackers.map((troop) => of(run, troop)) };
 };
+
+test("reserves make good a little of a formation in a fight where supply reaches it, by the difficulty's mend, and none of one cut off", () => {
+  const none = contact();
+  const some = contact({ more: {} });
+  const hard = contact({ more: { edgeOf: (owner) => (owner === "Borduria" ? { mend: 2 } : null) } });
+  const made = (result) => result.defender.strength - none.defender.strength;
+  assert.ok(Math.abs(made(some) - REPLACE_IN_FIGHT) < 1e-9, `made good ${made(some)}`);
+  assert.ok(Math.abs(made(hard) - 2 * REPLACE_IN_FIGHT) < 1e-9, `on a harder difficulty, twice that (${made(hard)})`);
+  assert.ok(Math.abs(some.attackers[0].strength - none.attackers[0].strength - REPLACE_IN_FIGHT * some.attackers[0].feed) < 1e-9, "the attacker's too, by what supply reaches it");
+  // Its men are counted as drawn.
+  assert.ok(some.run.result().drawn.some((entry) => entry.owner === "Borduria" && entry.men > 0));
+  // Cut off (a Borduria formation deep in Aland's ground, nothing reaching it), none.
+  const cutOff = (more) => {
+    const world = worldOf({ layout: ["AAB"], legend, step: 1, wars: atWar });
+    const [lng, lat] = world.place(0, 0);
+    const pocket = world.stand("Borduria", 0, 0, { mode: "defend" });
+    world.order({ owner: "Borduria", kind: "hold", units: [pocket.id], stand: true });
+    const [x, y] = offsetBy(lng, lat, -10, 0, world.atlas.measure);
+    const attacker = world.stand("Aland", 0, 0, { lng: x, lat: y, mode: "attack" });
+    world.order({ owner: "Aland", kind: "attack", units: [attacker.id], regions: [world.id(0, 0)] });
+    const run = world.begin(more);
+    run.step();
+    return of(run, pocket);
+  };
+  const cut = cutOff({});
+  assert.equal(cut.feed, 0);
+  assert.equal(cut.strength, cutOff({ menLeft: () => 0 }).strength, "with no supply reaching it nothing is made good");
+});
 
 test("a day's fight goes by the square root of the odds: the one pressed by them, those pressing it half again the other way", () => {
   const even = dayLosses(1);
@@ -128,33 +157,42 @@ const driven = ({ count = 3, take = true, days = 60, kind = "infantry", works = 
   let given = 0;
   let followed = 0;
   for (let day = 0; day < days; day += 1) {
-    const before = new Map(attackers.map((troop) => [troop.id, [of(run, troop).lng, of(run, troop).lat]]));
-    const was = [of(run, defender).lng, of(run, defender).lat];
     run.step();
     const troop = of(run, defender);
     if (troop.out || troop.gone) {
       broke = day;
       break;
     }
-    if (troop.gave > 0) {
-      // Driven away from those pressing it: farther from them, all told, than it stood.
-      let nearer = 0;
-      let farther = 0;
-      for (const attacker of attackers) {
-        const now = of(run, attacker);
-        if (!now.fought) continue;
-        const [lng, lat] = before.get(attacker.id);
-        if (now.gave === 0 && kmBetween(now.lng, now.lat, lng, lat) > 0.1) followed += 1;
-        nearer += kmBetween(was[0], was[1], lng, lat);
-        farther += kmBetween(troop.lng, troop.lat, lng, lat);
-      }
-      assert.ok(farther > nearer, `day ${day}: it gave ground away from them`);
-    }
+    // (Those that pressed it alone came on after it as far, today: farther than their own march took them.)
+    if (troop.gave > 0) followed += attackers.filter((attacker) => of(run, attacker).fought && of(run, attacker).pressed === 1 && of(run, attacker).gave === 0 && of(run, attacker).moved >= troop.gave - 1e-9).length;
     most = Math.max(most, troop.gave);
     given += troop.gave;
   }
   return { broke, given, most, followed, run };
 };
+
+test("ground moved by the odds: driven back away from those pressing it, by its share of their advance", () => {
+  // Three of Aland's due west of it, in contact, conquering: it is driven east.
+  const world = worldOf({ layout: ["ABB"], legend, step: 1, wars: atWar });
+  const [lng, lat] = world.place(0, 1);
+  const defender = world.stand("Borduria", 0, 1, { mode: "defend" });
+  world.order({ owner: "Borduria", kind: "hold", units: [defender.id] });
+  const attackers = [-0.25, 0, 0.25].map((north) => {
+    const [x, y] = offsetBy(lng, lat, -10, north * 10, world.atlas.measure);
+    return world.stand("Aland", 0, 1, { lng: x, lat: y, mode: "conquer" });
+  });
+  world.order({ owner: "Aland", kind: "take", units: attackers.map((troop) => troop.id), regions: [world.id(0, 1)] });
+  const run = world.begin({ menLeft: () => 0 });
+  run.step();
+  const troop = of(run, defender);
+  const odds = troop.odds;
+  const gain = (0.9 * (odds - 1.15)) / (odds + 2);
+  assert.ok(troop.gave > 0, `odds of ${odds.toFixed(2)} against it`);
+  assert.ok(troop.lng > lng, "east, away from them");
+  assert.ok(Math.abs(kmBetween(lng, lat, troop.lng, troop.lat) - troop.gave) < 0.05);
+  // At most its share of a day's advance of theirs, the less for their coming at it from a little apart.
+  assert.ok(troop.gave <= gain * ADVANCE_KM.infantry[2] + 1e-9 && troop.gave > gain * ADVANCE_KM.infantry[2] * 0.9, `${troop.gave.toFixed(2)} km of ${(gain * ADVANCE_KM.infantry[2]).toFixed(2)}`);
+});
 
 test("ground moved by the odds: a defender pressed at long odds by those taking its ground gives ground in contact before it breaks, and they come on after it", () => {
   const { broke, given, most, followed } = driven();
