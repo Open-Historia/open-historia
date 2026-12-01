@@ -113,6 +113,7 @@ import { normalizeBattlefields, withWarIdFrontsRenamed } from "./fronts/record.j
 import { normalizeTransports } from "./fronts/transports.js";
 import { normalizeForces, renameInForces, withPartHandedOver, withoutPolityInForces } from "./forces/state.js";
 import { normalizeForcesWarLog } from "./forces/warLog.js";
+import { AIR_MISSIONS as UNIT_AIR_MISSIONS } from "./forces/air.js";
 import { sharesHeld } from "./dividedRegions.js";
 import { normalizeForceOrders } from "./forceOrders.js";
 import { normalizeStrikes } from "./strikes.js";
@@ -1420,6 +1421,7 @@ export const normalizeUnitEntry = (entry, index = 0) => {
   const status = normalizeOptionalString(entry.status).toLowerCase();
   const source = normalizeOptionalString(entry.source).toLowerCase();
   const posture = normalizeOptionalString(entry.posture).toLowerCase();
+  const mission = normalizeOptionalString(entry.mission).toLowerCase();
   const unitType = unitTypeRef(entry.unitType);
   const timestamp = new Date().toISOString();
 
@@ -1467,6 +1469,10 @@ export const normalizeUnitEntry = (entry, index = 0) => {
     // the scenario said (runtime/fronts/airStrike.js fightersShareOf). Absent on
     // every other unit, and on an air unit that said none.
     ...(UNIT_AIR_ROLES.includes(normalizeOptionalString(entry.airRole).toLowerCase()) ? { airRole: normalizeOptionalString(entry.airRole).toLowerCase() } : {}),
+    // What a player sent an air unit to do (runtime/forces/air.js AIR_MISSIONS), for the forces engine to fly it so
+    // (AI/forcesTurn.js wingsOf). Its owner's alone in a shared game (multiplayer/host/projection.js). Absent on an
+    // air unit given none, and where it names no mission there is.
+    ...(UNIT_AIR_MISSIONS.includes(mission) ? { mission } : {}),
     source: UNIT_SOURCE_SET.has(source) ? source : "scenario",
     orderId: normalizeOptionalString(entry.orderId),
     createdAt: normalizeOptionalString(entry.createdAt) || timestamp,

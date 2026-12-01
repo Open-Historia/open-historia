@@ -5,6 +5,7 @@ import { createCommander } from "../../runtime/forces/planner.js";
 import { plainStaff } from "../../runtime/forces/staff.js";
 import { war, worldOf } from "../../runtime/forces/testKit.js";
 import { FORCES_MARK, forcesMoments, forcesOnEvents, forcesSpan, runTurnForces, stripForcesOps, wingsOf } from "./forcesTurn.js";
+import { normalizeUnits } from "../../runtime/gameState.js";
 
 const legend = { A: "Aland", B: "Borduria", C: "Cisland" };
 const atWar = [war("Aland", "Borduria", { startedDate: "1941-06-01" })];
@@ -209,6 +210,17 @@ test("an event's troop orders are carried out on its day: one line each, by the 
   assert.equal(played.storyOrders[1].reason, "a player commands it");
 });
 
+
+test("an air unit's mission is kept as the world keeps its units, and the engine flies its wing on it as the player's", () => {
+  const units = normalizeUnits([
+    { id: "u1", type: "air", ownerCode: "Aland", lng: 20, lat: 50, strength: 90, mission: "Strike" },
+    { id: "u2", type: "air", ownerCode: "Aland", lng: 21, lat: 50, strength: 90, mission: "a parade" },
+    { id: "u3", type: "air", ownerCode: "Aland", lng: 22, lat: 50, strength: 90 },
+  ]);
+  assert.deepEqual(units.map((unit) => unit.mission ?? null), ["strike", null, null], "a mission there is, kept; one there is not, or none, absent");
+  assert.deepEqual(normalizeUnits(units).map((unit) => unit.mission ?? null), ["strike", null, null], "and kept again as read back");
+  assert.deepEqual(wingsOf({ units }).map((wing) => [wing.id, wing.mission ?? null, wing.by ?? null]), [["u1", "strike", "player"], ["u2", null, null], ["u3", null, null]]);
+});
 
 test("the air over a turn: the world's air wings fly, and the story's bombing runs fall on the formations where they fall, only aircraft's", async () => {
   const kit = worldOf({ layout: ["AAAABBBB", "AAAABBBB"], legend: { A: "Aland", B: "Borduria" }, step: 1, wars: atWar });

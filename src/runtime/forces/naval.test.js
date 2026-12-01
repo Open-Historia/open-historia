@@ -6,6 +6,7 @@ import { kmBetween } from "./globe.js";
 import { admiralty } from "./admiralty.js";
 import { fleetCourse, navyKinds } from "./naval.js";
 import { harboursOf } from "./sealanes.js";
+import { seaMoved } from "./supply.js";
 import { normalizeWorldState } from "../gameState.js";
 import { beginForces } from "./begin.js";
 import { applyForcesOp, atWarWith } from "./ops.js";
@@ -95,6 +96,61 @@ test("supply by sea comes only through a coast its side keeps open: an army over
   assert.ok(fed.feed > 0, `with the sea open it is fed (${fed.feed})`);
   assert.equal(starved.feed, 0, "with Isla's fleet commanding the water nothing comes");
   assert.ok(starved.stock < fed.stock, "and it lives on what it carried");
+});
+
+test("supply by sea follows the command of the water day by day: a coast that opens or shuts with no ground changing hands", () => {
+  // As above: Aland's region on Isla's shore, Isla's fleets commanding the sea between. Nothing changes hands; only the
+  // fleets come and go, and the supply nets kept from day to day (supply.js networkOf) must read the coasts afresh.
+  const layout = ["AA~~~~IIII", "AA~~~~IIII", "AA~~~~IIII"];
+  const setup = () => {
+    const world = worldOf({ layout, legend, step: 1, wars: [war("Aland", "Isla")], control: { [`I1-6`]: "Aland" } });
+    const troop = world.stand("Aland", 1, 6, { stock: 2, mode: "defend" });
+    world.fleet("Isla", 1, 3, { port: world.place(1, 9) });
+    world.fleet("Isla", 0, 4, { port: world.place(0, 9) });
+    const run = world.begin();
+    return { run, troop: () => run.troops.find((entry) => entry.id === troop.id), isla: () => run.fleets.filter((ship) => ship.owner === "Isla") };
+  };
+  const steps = (run, days) => {
+    for (let day = 0; day < days; day += 1) run.step();
+  };
+  // Shut, then the fleets gone (sunk, as fightAtSea sinks them): the coast opens the next morning.
+  const opened = setup();
+  steps(opened.run, 3);
+  assert.equal(opened.troop().feed, 0, "while Isla commands the water nothing comes");
+  const shutNet = opened.run.networks.get("aland");
+  for (const ship of opened.isla()) ship.gone = true;
+  steps(opened.run, 2);
+  assert.ok(opened.troop().feed > 0, `with Isla's fleets gone the sea is open and it is fed (${opened.troop().feed})`);
+  assert.notEqual(opened.run.networks.get("aland"), shutNet, "the net that read the coast shut was made again");
+  // Open, then the fleets come: the coast shuts the next morning.
+  const shut = setup();
+  const kept = shut.isla().map((ship) => [ship, ship.lng, ship.lat]);
+  for (const [ship] of kept) ship.gone = true;
+  steps(shut.run, 3);
+  assert.ok(shut.troop().feed > 0, "with no fleet about it is fed");
+  for (const [ship, lng, lat] of kept) Object.assign(ship, { gone: false, lng, lat });
+  steps(shut.run, 2);
+  assert.equal(shut.troop().feed, 0, "once Isla's fleets command the water again nothing comes");
+  // The same days give the same nets, however often run.
+  const again = setup();
+  steps(again.run, 3);
+  for (const ship of again.isla()) ship.gone = true;
+  steps(again.run, 2);
+  assert.equal(again.troop().feed, opened.troop().feed);
+  assert.equal(again.troop().stock, opened.troop().stock);
+});
+
+test("a supply net is let go only where a coast it read reads otherwise under the day's command of the sea", () => {
+  const net = (owner, asked) => ({ owner, seaAsked: asked === null ? null : new Map(asked) });
+  const run = {
+    networks: new Map([["aland", net("Aland", [[1, true], [2, false]])], ["borduria", net("Borduria", [[3, true]])], ["cordonia", net("Cordonia", [])], ["isla", net("Isla", null)]]),
+    seaOpenAt: (owner, region) => !(owner === "Aland" && region === 1),
+  };
+  seaMoved(run);
+  assert.deepEqual([...run.networks.keys()], ["borduria", "cordonia"], "Aland's shut coast and Isla's net made before any command of the sea are let go; the rest kept");
+  const none = { networks: new Map([["aland", net("Aland", [[1, true]])]]) };
+  seaMoved(none);
+  assert.equal(none.networks.size, 1, "with no command of the sea to ask, nothing is let go");
 });
 
 test("transports carry troops across the sea, aboard and out of reach of the land war, and put them ashore conquering: the region is taken", () => {

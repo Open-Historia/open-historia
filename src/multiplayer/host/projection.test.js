@@ -561,6 +561,27 @@ test("another country's fleets and air wings are seen as its formations are: nev
   assert.equal(ru.forces.fleets.find((fleet) => fleet.id === "f2").order?.landing, "CANARY-LANDING");
 });
 
+// The same of a world as the store keeps it (normalizeWorldState): the mission a player gave its air unit is kept, for
+// the engine to fly it on, and is still its owner's alone.
+test("an air unit's mission survives the world being normalised, and is still seen by its owner only", () => {
+  const docs = state();
+  docs.world = normalizeWorldState({
+    ...docs.world,
+    units: [
+      { id: "wing-ru", type: "air", ownerCode: RUSSIA, name: "1st Air Wing", lng: 30, lat: 57, strength: 100, mission: "strike" },
+      { id: "wing-lv", type: "air", ownerCode: LATVIA, name: "Latvian Wing", lng: 24, lat: 57, strength: 100, mission: "hunt" },
+    ],
+  });
+  assert.deepEqual(docs.world.units.filter((unit) => unit.type === "air").map((unit) => [unit.id, unit.mission]), [["wing-ru", "strike"], ["wing-lv", "hunt"]]);
+  const lv = projectForViewer(docs, LATVIA).world.units;
+  assert.equal(lv.find((unit) => unit.id === "wing-ru")?.mission, undefined, "Russia's wing is seen, its mission is not");
+  assert.ok(lv.some((unit) => unit.id === "wing-ru"));
+  assert.equal(lv.find((unit) => unit.id === "wing-lv")?.mission, "hunt", "its own wing's mission it has");
+  const ru = projectForViewer(docs, RUSSIA).world.units;
+  assert.equal(ru.find((unit) => unit.id === "wing-ru")?.mission, "strike");
+  assert.equal(ru.find((unit) => unit.id === "wing-lv")?.mission, undefined);
+});
+
 // Every key the game's code reads of the world, read from the code itself:
 // a key the views do not classify is in no view, and a key that only some
 // scenarios have (a map's projection, its seas) slipped past a check that knew

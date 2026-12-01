@@ -120,8 +120,11 @@ export const crossingHeld = (run, link, friend) => {
 
 // A country's supply net today: how far every region it can use is from a
 // source along laid ground (Infinity where none reaches: a pocket), and which
-// of them are fed across the sea. Kept for the day; made again when ground or a line changes.
-//   { far, sea, seaFar, ports, usable }
+// of them are fed across the sea. Kept for the day; made again when ground or a line changes, or when a coast it
+// read as open or shut reads otherwise under the day's command of the sea (seaMoved).
+//   { far, sea, seaFar, ports, usable, owner, seaAsked }
+//   seaAsked   Map region -> whether its coast was open to the owner's shipping as the net was made (run.seaOpenAt,
+//              naval.js commandSea); null where there was no command of the sea to ask
 export const networkOf = (run, owner) => {
   const key = nameKey(owner);
   const kept = run.networks.get(key);
@@ -152,7 +155,17 @@ export const networkOf = (run, owner) => {
   }
   // (By sea only through a coast its side keeps open: one whose water its enemies' fleets command brings nothing in
   // and sends nothing out. naval.js commandSea)
-  const open = (region) => typeof run.seaOpenAt !== "function" || run.seaOpenAt(owner, region);
+  // (Each coast asked once, and what it said kept with the net: seaMoved.)
+  const seaAsked = typeof run.seaOpenAt === "function" ? new Map() : null;
+  const open = (region) => {
+    if (!seaAsked) return true;
+    let answer = seaAsked.get(region);
+    if (answer === undefined) {
+      answer = run.seaOpenAt(owner, region) === true;
+      seaAsked.set(region, answer);
+    }
+    return answer;
+  };
   const SEA = count;
   const joined = (region, link, next) => laid[next] === 1 && crossingHeld(run, link, friend);
 
@@ -264,7 +277,7 @@ export const networkOf = (run, owner) => {
   }
   let ports = 0;
   for (let region = 0; region < count; region += 1) if (sea[region] && coastal(atlas, region)) ports += 1;
-  const net = { far, sea, seaFar: far[SEA], ports, usable };
+  const net = { far, sea, seaFar: far[SEA], ports, usable, owner, seaAsked };
   run.networks.set(key, net);
   return net;
 };
@@ -504,12 +517,32 @@ const feedOf = (run, troop, net) => {
   return { feed: best, sea };
 };
 
+// The nets kept from an earlier day that the day's command of the sea (naval.js commandSea, made again each morning)
+// reads otherwise: a coast one read as open now shut, or shut now open; or one made with no command of the sea to ask
+// where there now is one. Each such net is let go, to be made again as it is next asked for; the rest are kept. Which
+// are let go is decided by the coasts alone, whatever order the nets were made in.
+export const seaMoved = (run) => {
+  if (typeof run.seaOpenAt !== "function") return;
+  for (const [key, net] of run.networks) {
+    if (!net.seaAsked) {
+      run.networks.delete(key);
+      continue;
+    }
+    for (const [region, was] of net.seaAsked) {
+      if ((run.seaOpenAt(net.owner, region) === true) !== was) {
+        run.networks.delete(key);
+        break;
+      }
+    }
+  }
+};
+
 // The morning: every formation's supply for the day. What comes by sea is shared out where the ports cannot bring it all.
 export const feedTroops = (run) => {
   if (run.networksStale) {
     run.networks.clear();
     run.networksStale = false;
-  }
+  } else seaMoved(run);
   // (The pieces of held ground carts go along, and the straight ways over it, worked out afresh each morning:
   // piecesOf, heldWay.)
   run.heldPieces = new Map();
