@@ -326,3 +326,12 @@ test("the picture of the ground being taken sleeps while nothing moves: a moment
   assert.doesNotMatch(hook, /if \(going \|\| due\.size > 0 \|\| shown\.pending\) frame = requestAnimationFrame\(draw\);/);
   for (const waker of ["const unlistenPlaying = onPlaying(wake);", "const unlistenHeld = subscribeGroundHeldIds(wake);", "map.on(\"moveend\", onMoveEnd);"]) assert.ok(hook.includes(waker), waker);
 });
+
+test("the ground being taken is worked out again only when what it is made of changes, not at every change of the world", async () => {
+  const fs = await import("node:fs");
+  const layers = fs.readFileSync(new URL("./ForcesLayers.jsx", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  // The regions handed over, kept by what they are: a new reading of the game made the same rule anew each time.
+  assert.match(layers, /const handedOver = useMemo\(\(\) => \{\s*const handed = new Set\(handedKey \? handedKey\.split\("\\u001f"\) : \[\]\);\s*return \(id\) => handed\.has\(id\);\s*\}, \[handedKey\]\);/);
+  // And the forces read once a record of them.
+  assert.match(layers, /let read = readForces\.get\(raw\);/);
+});

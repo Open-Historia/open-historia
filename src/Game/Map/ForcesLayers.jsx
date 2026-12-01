@@ -146,7 +146,19 @@ const OUTLINE_WIDTH = ["interpolate", ["linear"], ["zoom"], 1, 1.1, 3, 1.6, 6, 2
 const OUTLINE_CASING_WIDTH = ["interpolate", ["linear"], ["zoom"], 1, 2.4, 3, 3.2, 6, 4.4, 9, 5.4, 12, 6.4];
 
 // (Read through state.js: a world as the store brings it writes each formation as a row. Read once a record.)
-const selectForces = (world) => (world?.forces ? normalizeForces(world.forces) : null);
+// (And once a record of the forces themselves: a change of the world elsewhere leaves them, and everything worked out
+// from them, as they were.)
+const readForces = new WeakMap();
+const selectForces = (world) => {
+  const raw = world?.forces;
+  if (!raw || typeof raw !== "object") return null;
+  let read = readForces.get(raw);
+  if (!read) {
+    read = normalizeForces(raw);
+    readForces.set(raw, read);
+  }
+  return read;
+};
 const selectWorld = (world) => world ?? null;
 const selectGame = (game) => game ?? null;
 
@@ -232,12 +244,19 @@ const ForcesLayers = () => {
   const basesThen = useMemo(() => basesAsOf(gone, { clock: forces?.clock, tracks, day: groundDay }), [gone, forces?.clock, tracks, groundDay]);
   const basesShown = useMemo(() => (basesThen.size === 0 ? forces?.bases ?? null : { ...(forces?.bases ?? {}), ...Object.fromEntries(basesThen) }), [forces?.bases, basesThen]);
   // (A region handed over whole in the records since its claims were laid is all its new holder's: forcesGroundJobs.js.)
-  const handedOver = useMemo(() => {
+  // (Kept by what it says, the regions handed over, not by the reading it was made from: the reading is made again at
+  // every change of the world or the game, and a new rule each time had the ground being taken worked out and its
+  // picture rebuilt again in the middle of a run being played.)
+  const handedKey = useMemo(() => {
     const bases = forces?.bases ?? null;
-    if (!bases || !view) return () => false;
+    if (!bases || !view) return "";
     const fold = (name) => String(name ?? "").replace(/\s+/g, " ").trim().toLowerCase();
-    return (id) => typeof bases[id] === "string" && fold(bases[id]) !== fold(view.groupOf(id) || view.landOf(id));
+    return Object.keys(bases).filter((id) => typeof bases[id] === "string" && fold(bases[id]) !== fold(view.groupOf(id) || view.landOf(id))).sort().join("\u001f");
   }, [forces?.bases, view]);
+  const handedOver = useMemo(() => {
+    const handed = new Set(handedKey ? handedKey.split("\u001f") : []);
+    return (id) => handed.has(id);
+  }, [handedKey]);
   // (The era, for how far a formation's brush reaches: a day's taking is played by where the troops went that day,
   // and in a world written before the engine kept its days, a part it folded a region's rows into by where they went
   // in the run: forcesTaking.js passedAt.)
