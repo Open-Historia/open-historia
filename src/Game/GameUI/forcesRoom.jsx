@@ -74,11 +74,12 @@ import { ADVISOR_SLIDE } from "./advisorSlide.js";
 import { FormationWords } from "./forcesDeployedWords.jsx";
 import { ArmyPlate, CallUpPlate, StandDownPlate } from "./forcesPlates.jsx";
 import { FormationPlate } from "./forcesFormation.jsx";
+import { requestDiplomaticChat } from "./chat.jsx";
 import { ForcesGeneralPanel } from "./forcesGeneral.jsx";
 import { weatherAhead } from "./forcesWeather.js";
 import { ForcesWeatherAhead } from "./forcesWeatherAhead.jsx";
 import { ForcesRail } from "./forcesRail.jsx";
-import { armiesOf, basesOf, boundsOf, callUpTownNear, goingHome, homewardOrder, kindCounts, modeCounts, ordersOf, ownFormations, placeNamer, sendBackOrder, unlaidCount, warPlaces, wayFromBody } from "./forcesRoomData.js";
+import { alliesOf, armiesOf, basesOf, boundsOf, callUpTownNear, goingHome, homewardOrder, kindCounts, modeCounts, ordersOf, ownFormations, placeNamer, sendBackOrder, unlaidCount, warPlaces, wayFromBody } from "./forcesRoomData.js";
 import { AircraftList, AircraftPlate } from "./warRoomAircraft.jsx";
 import { FleetsList, FleetsPlate } from "./warRoomFleets.jsx";
 import { FortifyPlate, LinesList } from "./warRoomFortify.jsx";
@@ -1011,6 +1012,13 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
       .flatMap((war) => [...(war.sideA ?? []), ...(war.sideB ?? [])]);
   }, [world?.wars, player]);
   const goToWar = () => goToPlaces(warPlaces(forces, player, warSides));
+  // Those fighting beside the player, and strategy agreed with an ally's leader: the room shuts and the conversation
+  // opens, as the old room's did (chat.jsx).
+  const allies = useMemo(() => alliesOf(forces, world?.wars, player), [forces, world?.wars, player]);
+  const talkStrategy = (name) => {
+    onClose?.();
+    requestDiplomaticChat({ name });
+  };
   const smallKey = (on, disabled) => ({ ...keyStyle(on, disabled), fontSize: "0.7rem", padding: "0.3rem 0.5rem" });
   const row = { ...trayStyle(false), marginTop: "0.3rem", padding: "0.45rem 0.55rem" };
 
@@ -1522,6 +1530,32 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
                         {war.ours.map(partyRow)}
                         <div style={{ ...softText, marginTop: "0.4rem" }}>Against</div>
                         {war.theirs.map(partyRow)}
+                      </div>
+                    ))}
+                  </>
+                )}
+
+                {/* Those fighting beside the player: their formations, the orders they are under, and a word with their leader. */}
+                {allies.length > 0 && (
+                  <>
+                    <Heading>Allies</Heading>
+                    <div style={{ ...softText, marginTop: "0.3rem" }}>Each ally commands its own formations. Agree a plan with its leader, and its formations carry it out when time passes.</div>
+                    {allies.map((ally) => (
+                      <div key={ally.name} data-oh-war-room-ally="" style={row}>
+                        <div style={{ alignItems: "baseline", display: "flex", gap: "0.45rem" }}>
+                          <span data-no-translate style={{ flex: 1, fontSize: "0.8rem", fontWeight: 700, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{ally.name}</span>
+                          {ally.count > 0 && <button type="button" className="oh-tap" onClick={() => goToPlaces(warPlaces(forces, ally.name))} style={{ ...linkStyle, flex: "0 0 auto" }}>Go to</button>}
+                        </div>
+                        <div style={softText}>{ally.count} formations{ally.count > 0 && <> at {ally.strength}%</>}</div>
+                        {ally.orders.length === 0
+                          ? <div style={softText}>No orders of its own yet.</div>
+                          : ally.orders.slice(0, 4).map((order) => (
+                            <div key={order.id} data-oh-war-room-ally-order="" style={softText}>
+                              <OrderWords order={order} names={names} /> ({order.count} formations)
+                            </div>
+                          ))}
+                        {ally.orders.length > 4 && <div style={softText}>And {ally.orders.length - 4} more orders.</div>}
+                        <button type="button" className="oh-tap" onClick={() => talkStrategy(ally.name)} data-oh-war-room-talk-strategy="" style={{ ...linkStyle, marginTop: "0.2rem" }}>Talk strategy with its leader</button>
                       </div>
                     ))}
                   </>

@@ -11,7 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { armiesOf, basesOf, boundsOf, goingHome, homewardOrder, sendBackOrder, warPlaces, wayFromBody } from "./forcesRoomData.js";
+import { alliesOf, armiesOf, basesOf, boundsOf, goingHome, homewardOrder, sendBackOrder, warPlaces, wayFromBody } from "./forcesRoomData.js";
 import { applyForcesOp } from "../../runtime/forces/ops.js";
 import { emptyForces, withFormations } from "../../runtime/forces/state.js";
 
@@ -143,6 +143,27 @@ test("each army says what it is doing, near which place, and how many of it are 
   assert.match(panel, /<ArmyStatus group=\{army\} standing=\{orders\.standing\} names=\{names\} \/>/);
   assert.match(panel, /\{near && <>, near <Name>\{near\}<\/Name><\/>\}/, "near a place by its name");
   assert.match(panel, /\{group\.cut > 0 && <span style=\{\{ color: ALARM \}\}>; \{group\.cut\} cut off<\/span>\}/);
+});
+
+test("allies: those fighting beside the player, their formations and orders, and Talk strategy opens diplomacy with their leader", () => {
+  const [forces, made] = withFormations(emptyForces(), [
+    { owner: "Aland", kind: "infantry", lng: 1, lat: 1, strength: 100 },
+    { owner: "Borduria", kind: "infantry", lng: 2, lat: 1, strength: 80 },
+    { owner: "Borduria", kind: "infantry", lng: 3, lat: 1, strength: 60 },
+    { owner: "Cordonia", kind: "infantry", lng: 9, lat: 9, strength: 100 },
+  ]);
+  const ordered = applyForcesOp(forces, { op: "order", kind: "hold", units: [made[1].id] }, { player: "Borduria" }).forces;
+  const wars = [
+    { status: "active", sideA: ["Aland", "Borduria"], sideB: ["Cordonia"] },
+    { status: "ended", sideA: ["Aland", "Elbonia"], sideB: ["Cordonia"] },
+    { status: "active", sideA: ["Freedonia"], sideB: ["Grand Fenwick"] },
+  ];
+  const allies = alliesOf(ordered, wars, "Aland");
+  assert.deepEqual(allies.map((ally) => [ally.name, ally.count, ally.strength, ally.orders.map((order) => [order.kind, order.count])]), [["Borduria", 2, 70, [["hold", 1]]]], "only its side of the wars that stand");
+  assert.deepEqual(alliesOf(ordered, wars, "Cordonia"), [], "nobody beside it");
+  const panel = read("forcesRoom.jsx");
+  assert.match(panel, /const talkStrategy = \(name\) => \{\s*onClose\?\.\(\);\s*requestDiplomaticChat\(\{ name \}\);/);
+  assert.match(panel, />Talk strategy with its leader<\/button>/);
 });
 
 test("Stand down: a key on the rail, a plate that withdraws home or disbands (asked twice), and all of them with none picked out", () => {

@@ -326,6 +326,26 @@ export const basesOf = (formations) => {
     .sort((one, other) => other.count - one.count);
 };
 
+// Those fighting beside the player: every country on its side of the wars it is in that stand, each once, by the
+// name the war record spells it, with its formations and the orders they are under (its own, its staff's, the
+// story's). [{ name, count, strength, orders: [order with ids, count] }], the most formations first.
+export const alliesOf = (forces, wars, player) => {
+  const own = nameKey(player);
+  if (!own) return [];
+  const found = new Map();
+  for (const war of list(wars)) {
+    if (String(war?.status ?? "").trim() !== "active") continue;
+    for (const side of [list(war.sideA), list(war.sideB)]) {
+      if (!side.some((name) => nameKey(name) === own)) continue;
+      for (const name of side) if (nameKey(name) && nameKey(name) !== own && !found.has(nameKey(name))) found.set(nameKey(name), String(name).trim());
+    }
+  }
+  return [...found.values()].map((name) => {
+    const body = ownFormations(forces, name);
+    return { name, count: body.length, strength: summed(body).strength, orders: ordersOf(forces, name).standing };
+  }).sort((one, other) => other.count - one.count || (one.name < other.name ? -1 : 1));
+};
+
 // How many of a country's regions have no supply line laid in full.
 //   lines   world.forces.lines: { regionId: 0..1 }
 //   holds   (regionId) => whether the ground is the player's by the records
