@@ -5,8 +5,9 @@ import { FAIR_EDGE } from "../fronts/handicap.js";
 import { edgePercent, forcesEdgeOf } from "./edge.js";
 import { kmBetween } from "./globe.js";
 import { MADE_UP_FAR_KM, digInAgainst, forewarnStaff, hasDoubleAgent, knownPlans, plansOf, runKnownPlans } from "./intel.js";
+import { applyForcesOp, cleanForcesOp } from "./ops.js";
 import { createStaff } from "./staff.js";
-import { forcesForViewer, normalizeForces, withKnownPlans } from "./state.js";
+import { FEINTS_PER_OWNER_MOST, forcesForViewer, normalizeForces, withKnownPlans } from "./state.js";
 import { war, worldOf } from "./testKit.js";
 
 const legend = { A: "Aland", B: "Borduria", C: "Carpania" };
@@ -127,6 +128,51 @@ test("a government is sent only what its own agents carried off of other countri
   assert.equal(forCarpania.known, undefined);
   // And one government's is never passed on in another's.
   assert.equal(forcesForViewer(forBorduria, "Carpania").known, undefined);
+});
+
+test("a diversion is drawn, kept as its maker's own, fed to a turned agent, believed, and spent when time passes", () => {
+  const world = worldOf({ layout: ["AABB", "AABB"], legend, step: 1, wars: [war("Aland", "Borduria")] });
+  const attackers = [world.stand("Aland", 0, 0), world.stand("Aland", 0, 1)];
+  world.order({ owner: "Aland", by: "player", kind: "take", units: attackers.map((troop) => troop.id), regions: [world.id(0, 3)] });
+  for (let at = 0; at < 8; at += 1) world.stand("Borduria", at < 4 ? 0 : 1, 3, { north: ((at % 4) - 1.5) * 0.1 });
+  // Drawn in the war room: along the lower row, made to look like the two picked out.
+  const way = [world.place(1, 0), world.place(1, 3)];
+  assert.deepEqual(cleanForcesOp({ op: "feint", way: [way[0]] }), null, "a way of one place is none");
+  const drawn = applyForcesOp(world.forces, { op: "feint", way, troops: 2 }, { player: "Aland", date: "d0" });
+  assert.ok(drawn.feint && drawn.forces.feints.length === 1);
+  assert.equal(drawn.feint.troops, 2);
+  // Nobody moves for it.
+  assert.deepEqual(drawn.forces.orders, normalizeForces(world.forces).orders);
+  // Only so many a country.
+  let many = drawn.forces;
+  for (let at = 0; at < FEINTS_PER_OWNER_MOST; at += 1) many = applyForcesOp(many, { op: "feint", way }, { player: "Aland" }).forces ?? many;
+  assert.equal(many.feints.length, FEINTS_PER_OWNER_MOST);
+  assert.ok(applyForcesOp(many, { op: "feint", way }, { player: "Aland" }).error);
+  // Another's is not another's to take off; its maker's is.
+  assert.ok(applyForcesOp(drawn.forces, { op: "unfeint", feint: drawn.feint.id }, { player: "Borduria" }).error);
+  assert.equal(applyForcesOp(drawn.forces, { op: "unfeint", feint: drawn.feint.id }, { player: "Aland" }).forces.feints, undefined);
+  // Seen by its maker only.
+  assert.equal(forcesForViewer(drawn.forces, "Aland").feints.length, 1);
+  assert.equal(forcesForViewer(drawn.forces, "Borduria").feints, undefined);
+  world.forces = drawn.forces;
+
+  // Borduria's agent in Aland, turned by Aland, sends the diversion home as Aland's plan; one alive sends the truth.
+  const turned = [spy("Borduria", "Aland", "turned")];
+  const fed = knownPlans({ forces: world.forces, spies: turned, viewer: "Borduria", played: ["Aland"] });
+  assert.deepEqual(fed.plans.map((plan) => plan.ways), [[way]]);
+  assert.deepEqual(fed.sources, [{ inside: "Aland", by: "agent" }]);
+  assert.equal(knownPlans({ forces: world.forces, spies: [spy("Borduria", "Aland")], viewer: "Borduria", played: ["Aland"] }).plans[0].kind, "take");
+  // Believed: Borduria digs in where the diversion would come onto its ground, the lower row, not where the blow falls.
+  const dugAt = (spies) => {
+    const run = world.begin({ players: ["Aland"], staff: createStaff({ players: ["Aland"], command: () => {}, forewarn: forewarnStaff({ spies, feints: world.forces.feints, played: ["Aland"] }) }) });
+    run.step();
+    return { run, rows: run.orders.filter((order) => order.owner === "Borduria" && order.kind === "dig").map((order) => run.atlas.regionAt(order.to[0], order.to[1])) };
+  };
+  assert.deepEqual(dugAt(turned).rows, [world.region(1, 2)]);
+  assert.deepEqual(dugAt([spy("Borduria", "Aland")]).rows, [world.region(0, 2)]);
+  // A period passed over it is its end.
+  const { run } = dugAt(turned);
+  assert.equal(run.result().forces.feints, undefined);
 });
 
 test("the difficulty's edge goes to a country nobody plays at war with a player, and to nobody else", () => {

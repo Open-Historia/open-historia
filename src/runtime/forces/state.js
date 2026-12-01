@@ -64,6 +64,11 @@
 //                 from: { regionId: [[to, base, [[since, row], ...]], ...] } (goneOf below; null where the run that
 //                 wrote the forces kept no such record)
 //     tracks      the way each formation went in the last run, made small (tracks.js), for the map's arrows
+//     feints      [{ id, owner, way, troops, at }]: diversions a player drew to be stolen and never made (the war
+//                 room's Diversion): a way, from his side toward where it ends, made to look like so many
+//                 formations, and the day it was drawn. An agent of another country's that he has turned sends it
+//                 home as his plan, and that country believes it (intel.js). A period passed over it is its end:
+//                 the run keeps none (run.js result)
 //     known       only in what one government of a shared game is sent of the forces (forcesForViewer): what its
 //                 agents carried off of other countries' plans (intel.js knownPlans), since the orders themselves
 //                 are not sent it. Never kept in a world
@@ -761,7 +766,56 @@ const readForces = (value) => {
   const mustered = musteredOf(value.mustered);
   const guessed = musteredOf(value.guessed);
   const known = knownOf(value.known);
-  return read({ v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), clock: Math.round(numberIn(value.clock, 0, 1e7, 0)), claims, bases: basesOf(value.bases, claims), shares: sharesOf(value.shares, claims), spots: spotsOf(value.spots, claims), callups: callupsOf(value.callups), mustered, guessed, perPoint: perPointOf(value.perPoint, mustered, formations), seated: seatedOf(value.seated, formations), filled: filledOf(value.filled), gone: goneOf(value.gone), tracks: tracksOf(value.tracks, seen), ...(known.length > 0 ? { known } : {}) });
+  const feints = feintsOf(value.feints);
+  for (const feint of feints) {
+    const number = Number(/(\d+)$/.exec(feint.id)?.[1]);
+    if (Number.isFinite(number) && number >= next) next = number + 1;
+  }
+  return read({ v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), clock: Math.round(numberIn(value.clock, 0, 1e7, 0)), claims, bases: basesOf(value.bases, claims), shares: sharesOf(value.shares, claims), spots: spotsOf(value.spots, claims), callups: callupsOf(value.callups), mustered, guessed, perPoint: perPointOf(value.perPoint, mustered, formations), seated: seatedOf(value.seated, formations), filled: filledOf(value.filled), gone: goneOf(value.gone), tracks: tracksOf(value.tracks, seen), ...(feints.length > 0 ? { feints } : {}), ...(known.length > 0 ? { known } : {}) });
+};
+
+// The diversions drawn to be stolen, read through their bounds: so many a country at most.
+export const FEINTS_PER_OWNER_MOST = 6;
+const FEINTS_MOST = 120;
+const feintsOf = (value) => {
+  const out = [];
+  const ids = new Set();
+  const count = new Map();
+  for (const entry of list(value)) {
+    const id = clean(entry?.id, 40);
+    const owner = clean(entry?.owner);
+    const way = pathOf(entry?.way);
+    const key = owner.toLowerCase();
+    if (!id || !owner || !way || ids.has(id) || (count.get(key) ?? 0) >= FEINTS_PER_OWNER_MOST || out.length >= FEINTS_MOST) continue;
+    ids.add(id);
+    count.set(key, (count.get(key) ?? 0) + 1);
+    out.push({ id, owner, way, troops: Math.round(numberIn(entry?.troops, 1, ORDER_UNITS_MOST, 1)), at: clean(entry?.at, 40) });
+  }
+  return out;
+};
+
+// The forces with a diversion drawn for a country: [forces, feint], the forces as they were where it has no way or
+// no room for another.
+export const withFeint = (forces, { owner, way, troops = 1, at = "" } = {}) => {
+  const all = normalizeForces(forces);
+  const name = clean(owner);
+  const drawn = pathOf(way);
+  const own = list(all.feints).filter((feint) => feint.owner.toLowerCase() === name.toLowerCase());
+  if (!name || !drawn || own.length >= FEINTS_PER_OWNER_MOST) return [forces, null];
+  const next = { ...all };
+  const feint = { id: mint(next, "d"), owner: name, way: drawn, troops: Math.round(numberIn(troops, 1, ORDER_UNITS_MOST, 1)), at: clean(at, 40) };
+  next.feints = [...list(all.feints), feint];
+  return [normalizeForces(next), feint];
+};
+
+// The forces without one of a country's diversions.
+export const withoutFeint = (forces, owner, id) => {
+  const all = normalizeForces(forces);
+  const mine = (feint) => feint.owner.toLowerCase() === clean(owner).toLowerCase() && feint.id === clean(id, 40);
+  if (!list(all.feints).some(mine)) return forces;
+  const { feints: _feints, ...rest } = all;
+  const left = list(all.feints).filter((feint) => !mine(feint));
+  return normalizeForces(left.length > 0 ? { ...rest, feints: left } : rest);
 };
 
 // Other countries' plans as a government's agents carried them off (intel.js knownPlans), read through their bounds:
@@ -874,7 +928,7 @@ export const withFormations = (forces, given) => {
 // and who commands its armies are its own.
 export const forcesForViewer = (forces, viewer) => {
   // (What another government was told its agents carried off is its own: withKnownPlans gives each its own.)
-  const { known: _known, ...all } = normalizeForces(forces);
+  const { known: _known, feints = [], ...all } = normalizeForces(forces);
   const mine = (owner) => clean(owner).toLowerCase() === clean(viewer).toLowerCase();
   return read({
     ...all,
@@ -882,6 +936,8 @@ export const forcesForViewer = (forces, viewer) => {
     armies: all.armies.filter((army) => mine(army.owner)),
     orders: all.orders.filter((order) => mine(order.owner)),
     callups: all.callups.filter((callup) => mine(callup.owner)),
+    // (A diversion is seen by its maker, and by another only as its plan, through an agent it was fed to: known.)
+    ...(feints.some((feint) => mine(feint.owner)) ? { feints: feints.filter((feint) => mine(feint.owner)) } : {}),
   });
 };
 

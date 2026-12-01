@@ -224,7 +224,7 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
       players,
       postureOf: (owner) => leaning.get(fold(owner)) ?? "attack",
       command: typeof command === "function" ? command : createCommander({ search: COMMANDER_SEARCH, pool }),
-      forewarn: list(spies).length > 0 ? forewarnStaff({ spies }) : null,
+      forewarn: list(spies).length > 0 ? forewarnStaff({ spies, feints: normalizeForces(world.forces).feints, played: players }) : null,
     }),
     onDay: (run, day) => {
       for (const moment of byDay.get(day) ?? []) {

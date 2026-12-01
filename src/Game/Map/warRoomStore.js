@@ -113,6 +113,8 @@ const CLOSED = Object.freeze({
   // of the other side's (runtime/fronts/plans.js plansOf / knownPlans).
   plans: Object.freeze([]),
   known: Object.freeze([]),
+  // On the forces engine: whether the way the Move key draws next is a diversion (GameUI/forcesIntel.jsx).
+  feinting: false,
   // How far the drawer covers the map from the right, in px, so that a
   // battlefield is fitted into what is left of it.
   cover: 0,
@@ -160,7 +162,7 @@ export const setWarRoom = (patch) => {
 
 export const openWarRoom = (battlefield, side) => setWarRoom({ open: true, forces: false, picked: [], battlefield, side, tool: "pan", selected: [], highlight: -1, replan: "", pointed: "", fit: state.fit + 1 });
 // The room opened on the forces engine: the whole map is its ground, and nothing is fitted or picked for it.
-export const openForcesRoom = () => setWarRoom({ open: true, forces: true, battlefield: "", side: -1, tool: "pan", selected: [], picked: [], highlight: -1, replan: "", pointed: "", pointedOrder: "", pointedArmy: "", formations: [], advance: null, callup: null });
+export const openForcesRoom = () => setWarRoom({ open: true, forces: true, battlefield: "", side: -1, tool: "pan", selected: [], picked: [], highlight: -1, replan: "", pointed: "", pointedOrder: "", pointedArmy: "", formations: [], advance: null, callup: null, feinting: false });
 export const closeWarRoom = () => {
   if (state === CLOSED) return;
   state = CLOSED;

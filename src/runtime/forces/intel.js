@@ -150,6 +150,15 @@ export const plansOf = (forces, owner, { placeOfRegion = null } = {}) => {
   return plans;
 };
 
+// The diversions a country's player drew (state.js `feints`), as the plans they are made to look like: an attack along
+// the way drawn, by so many formations.
+export const feintPlans = (forces, owner) => {
+  const key = nameKey(owner);
+  return list(forces?.feints).filter((feint) => nameKey(feint.owner) === key).map((feint) => ({
+    id: feint.id, owner: feint.owner, kind: "take", by: "player", shape: "", shapeAt: "", regions: [], target: "", troops: feint.troops, ways: [feint.way.map((point) => point.slice())],
+  }));
+};
+
 // The countries each country has agents in that still send, by the name of the country they are in, and whether any
 // of them is alive (a turned one sends what it is fed).
 //   { [target key]: { target, alive, turned } }
@@ -222,7 +231,9 @@ export const knownPlans = ({ forces, spies = [], viewer = "", played = [], watch
     let sent = [];
     if (alive || seen) sent = truth;
     else if (turned) {
-      if (!people.has(key)) {
+      // (A country a person plays feeds it what its player drew to be stolen; one nobody plays, what its staff makes up.)
+      if (people.has(key)) sent = feintPlans(forces, target);
+      else {
         const made = madeUpPlan(forces, target, viewer, truth, { seed });
         sent = made ? [made] : [];
       }
@@ -323,5 +334,11 @@ export const digInAgainst = (run, owner, plans) => {
 };
 
 // A run's `forewarn` for its staffs (staff.js createStaff): after a country nobody plays has looked at its war, it
-// digs in against what its agents carried off that morning.
-export const forewarnStaff = ({ spies = [], fedOf = null } = {}) => (run, owner) => digInAgainst(run, owner, runKnownPlans(run, owner, { spies, fedOf }));
+// digs in against what its agents carried off that morning. An agent turned by a country a person plays sends home
+// that player's diversions (`feints`, as the world keeps them: state.js), and they are believed as any plan is.
+//   played   the countries people play
+export const forewarnStaff = ({ spies = [], feints = [], played = [] } = {}) => {
+  const people = new Set(list(played).map(nameKey));
+  const fedOf = (_owner, target) => (people.has(nameKey(target)) ? feintPlans({ feints }, target) : []);
+  return (run, owner) => digInAgainst(run, owner, runKnownPlans(run, owner, { spies, fedOf }));
+};

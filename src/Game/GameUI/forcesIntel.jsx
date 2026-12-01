@@ -12,9 +12,16 @@
 //
 // In a shared game a government is sent only what its own agents carried off
 // (runtime/forces/state.js forcesForViewer, `known`): that is what is shown.
+//
+// And the player's own DIVERSIONS: a way drawn on the map with the Move key,
+// made to look like so many formations (those picked out), to be stolen and
+// never made (runtime/forces/ops.js `feint`). An agent of another country's
+// that the player has turned sends them home as his plan, and that country
+// digs in against them (runtime/forces/intel.js). Each is drawn dotted on the
+// map, and lasts until time next passes.
 
 import React, { useEffect, useMemo, useState } from "react";
-import { setWarRoom } from "../Map/warRoomStore.js";
+import { getWarRoom, setWarRoom, takeTool, useWarRoom } from "../Map/warRoomStore.js";
 import { createOwnerRgbResolver, ownerDisplayCss } from "../Map/ownerColors.js";
 import { getNationColors } from "../../runtime/assets.js";
 import { edgePercent, forcesEdgeOf } from "../../runtime/forces/edge.js";
@@ -23,7 +30,7 @@ import { nameKey } from "../../runtime/forces/parties.js";
 import { isActiveFeatureEnabled } from "../../runtime/gameFeatures.js";
 import { humanCountriesOf } from "../../runtime/humanPolities.js";
 import { FormationWords } from "./forcesDeployedWords.jsx";
-import { BONE_FAINT, BONE_SOFT, stencilStyle, trayStyle } from "./warRoomLook.js";
+import { AMBER, BONE_FAINT, BONE_SOFT, keyStyle, linkStyle, stencilStyle, trayStyle } from "./warRoomLook.js";
 
 const softText = { color: BONE_SOFT, fontSize: "0.74rem", lineHeight: 1.45 };
 const list = (value) => (Array.isArray(value) ? value : []);
@@ -102,7 +109,9 @@ const SourceWords = ({ source, capitalOf }) => {
 // The section, for the room's drawer.
 //   world, game, forces, view   as the room reads them (forcesRoom.jsx)
 //   names                       its place namer (forcesRoomData.js placeNamer)
-export const ForcesIntel = ({ world, game, forces, view, names }) => {
+//   act                         the room's op sender (runtime/forcesWrites.js sendForcesOp, with its notice)
+//   locked                      whether nothing can be ordered just now (a turn is being resolved)
+export const ForcesIntel = ({ world, game, forces, view, names, act = null, locked = false }) => {
   const player = clean(game?.country);
   const espionage = isActiveFeatureEnabled("espionage");
   const played = useMemo(() => humanCountriesOf(game), [game]);
@@ -155,6 +164,28 @@ export const ForcesIntel = ({ world, game, forces, view, names }) => {
   }, [intel]);
   const isPlayed = (name) => played.some((other) => nameKey(other) === nameKey(name));
 
+  // The player's diversions, drawn dotted on the map (Map/warRoomGeometry.js, tone "decoy").
+  const feints = useMemo(() => list(forces?.feints).filter((feint) => nameKey(feint.owner) === nameKey(player)), [forces, player]);
+  useEffect(() => {
+    setWarRoom({ plans: feints.map((feint) => ({ id: feint.id, kind: "diversion", ways: [feint.way] })) });
+  }, [feints]);
+  useEffect(() => () => setWarRoom({ plans: [], feinting: false }), []);
+  // A diversion is drawn with the Move key: put down, it is a Move again (forcesRoom.jsx reads `feinting`).
+  const feinting = useWarRoom((state) => state.feinting === true);
+  const tool = useWarRoom((state) => state.tool);
+  useEffect(() => {
+    if (feinting && tool !== "move") setWarRoom({ feinting: false });
+  }, [feinting, tool]);
+  const drawFeint = () => {
+    if (feinting) {
+      setWarRoom({ feinting: false });
+      if (getWarRoom().tool === "move") takeTool("move");
+      return;
+    }
+    if (getWarRoom().tool !== "move") takeTool("move");
+    setWarRoom({ feinting: true });
+  };
+
   return (
     <div data-oh-forces-intel="">
       <Heading>What is known of theirs</Heading>
@@ -200,6 +231,34 @@ export const ForcesIntel = ({ world, game, forces, view, names }) => {
           <SourceWords source={source} capitalOf={view?.capitalOf} />
         </div>
       ))}
+
+      {espionage && (
+        <div data-oh-forces-diversions="">
+          <Heading>Diversions</Heading>
+          <div style={{ ...softText, color: intel.double ? AMBER : BONE_SOFT, marginTop: "0.4rem" }}>
+            {intel.double
+              ? <>The agent of theirs you turned will send them your diversions in place of your plans.</>
+              : <>You have turned no agent of theirs, so there is nobody to show a diversion to. An agent of theirs you have not caught sends them your real plans.</>}
+          </div>
+          {feints.map((feint) => (
+            <div key={feint.id} style={{ ...trayStyle(false), alignItems: "center", display: "flex", gap: "0.5rem", marginTop: "0.3rem", padding: "0.4rem 0.5rem" }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: "0.78rem", fontWeight: 650 }}>Diversion</div>
+                <div style={softText}>made to look like {feint.troops} formations</div>
+              </div>
+              {typeof act === "function" && <button type="button" disabled={locked} onClick={() => act({ op: "unfeint", feint: feint.id })} style={linkStyle}>Remove</button>}
+            </div>
+          ))}
+          {typeof act === "function" && (
+            <div style={{ alignItems: "center", display: "flex", gap: "0.5rem", marginTop: "0.4rem" }}>
+              <button type="button" className="oh-tap" disabled={locked} onClick={drawFeint} style={{ ...keyStyle(feinting, locked), fontSize: "0.7rem", padding: "0.3rem 0.5rem" }}>
+                {feinting ? <>Cancel the diversion</> : <>Draw a diversion</>}
+              </button>
+            </div>
+          )}
+          {feinting && <div style={{ ...softText, marginTop: "0.3rem" }}>Draw on the map the way it is to seem to go. It is made to look like the formations picked out.</div>}
+        </div>
+      )}
     </div>
   );
 };

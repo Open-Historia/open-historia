@@ -457,8 +457,10 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
   // one does is the next time skip's to say (Game/AI/incursionsPrompt.js). Where it sends them, in a peaceful mode,
   // onto ground whose holder has not let them in, that is asked too: they go in without leave only on the player's word.
   const pickedRef = useRef(pickedOwn);
+  const actRef = useRef(act);
   useEffect(() => {
     pickedRef.current = pickedOwn;
+    actRef.current = act;
   });
   // The ground as the war room reads it, for the incursions troops would make (incursionsFor), and the player's
   // orders that stand.
@@ -591,7 +593,12 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
         const index = atlas && place ? atlas.regionAt(place[0], place[1]) : -1;
         return index >= 0 ? atlas.regions[index].id : "";
       };
-      if (named === "move" && place) {
+      if (named === "move" && getWarRoom().feinting) {
+        // A diversion drawn with the Move key (forcesIntel.jsx): nobody moves; it looks like the formations picked out.
+        setWarRoom({ feinting: false });
+        if (way?.length >= 2) await actRef.current({ op: "feint", way, troops: Math.max(1, pickedRef.current.length) });
+        else setNotice("Draw the way the diversion is to seem to go.");
+      } else if (named === "move" && place) {
         // A way drawn: they go along it, by each place on it in turn, to its end (the points that keep its shape, as
         // an order keeps them: formationShape.js formationWay). One place named: they go there.
         const drawn = way.length >= 2 ? formationWay(way, { measure: atlasRef.current?.measure }) : null;
@@ -1330,7 +1337,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
                 )}
 
                 {/* What the player's agents have carried off of other countries' plans (forcesIntel.jsx). */}
-                <ForcesIntel world={world} game={game} forces={forces} view={view} names={names} />
+                <ForcesIntel world={world} game={game} forces={forces} view={view} names={names} act={act} locked={locked} />
 
                 <FleetsList fleets={fleets} picked={pickedFleet} onPick={pickFleet} />
                 <AircraftList orders={strikesWaiting} flown={strikesFlown} names={wingName} onPick={pickWing} />
