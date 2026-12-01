@@ -97,7 +97,9 @@ test("nobody walks between two linked formations: he is stopped at the line and 
     kit.order({ owner: "Aland", kind: "move", units: [attacker.id], to: kit.place(0, 1, 0.3) });
     const run = kit.begin();
     steps(run, 12);
-    return { run, here: troopOf(run, attacker), holders: holders.map((holder) => troopOf(run, holder)), line: holders[0].lng };
+    // (The line where its two stand as the run ends: a line slides a little toward the fighting along it, front.js.)
+    const now = holders.map((holder) => troopOf(run, holder));
+    return { run, here: troopOf(run, attacker), holders: now, line: Math.min(...now.map((holder) => holder.lng)) };
   };
   // Forty kilometres apart they are a line, and each is more than the distance of contact from his way.
   const barred = passed(40);

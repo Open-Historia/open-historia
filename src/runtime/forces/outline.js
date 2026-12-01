@@ -229,13 +229,22 @@ export const traceOutline = ({ starts = [], holds, km, kx, ky, most = 20000, pas
 // corner is left out where it lies within `km` of the straight way between the corners kept round it, or where it and
 // the straight way lie wholly where the ground may not be at all (`beyond`, the way asked every `step` kilometres):
 // the outline runs on a step past a region's border along it, corner by corner of the net, and what lies there is
-// never asked. A ring left with fewer than three corners is let go (a polygon with it, where it was its outer ring).
+// never asked. A hole left with fewer than three corners is let go. An outer ring so left lay wholly where the ground
+// may not be, round all it held up to the region's border: it is kept as the box round it, which holds the same of
+// the region. (Let go, a holder that held a region whole up to its border held none of it between its places.)
 export const simplifyOutline = (shape, { km, kx, ky, beyond = null, step = 1 } = {}) => {
   const out = [];
   for (const polygon of Array.isArray(shape) ? shape : []) {
     const rings = [];
     for (let index = 0; index < polygon.length; index += 1) {
-      const kept = simplerRing(polygon[index], km, kx, ky, beyond, step);
+      let kept = simplerRing(polygon[index], km, kx, ky, beyond, step);
+      // (Only a ring that lay wholly beyond the border round ground the region may hold: a speck smaller than the
+      // simplification, and one that lay wholly beyond round nothing of it, are let go as ever. Kept as boxes, such
+      // specks swelled what a run keeps tenfold.)
+      if (kept.length < 4 && index === 0 && typeof beyond === "function" && polygon[0].length >= 4 && polygon[0].every(([lng, lat]) => beyond(lng, lat) === true)) {
+        const box = boxRing(polygon[0]);
+        if (box.length > 0 && holdsGround(box, beyond)) kept = box;
+      }
       if (kept.length < 4) {
         if (index === 0) break;
         continue;
@@ -245,6 +254,31 @@ export const simplifyOutline = (shape, { km, kx, ky, beyond = null, step = 1 } =
     if (rings.length > 0) out.push(rings);
   }
   return out;
+};
+// Whether a box takes in any ground that is not `beyond`: asked on a few rows across it.
+const BOX_ASKED = 5;
+const holdsGround = (box, beyond) => {
+  const [[west, south], , [east, north]] = box;
+  for (let row = 0; row < BOX_ASKED; row += 1) {
+    for (let col = 0; col < BOX_ASKED; col += 1) {
+      if (beyond(west + ((east - west) * (col + 0.5)) / BOX_ASKED, south + ((north - south) * (row + 0.5)) / BOX_ASKED) !== true) return true;
+    }
+  }
+  return false;
+};
+// The box round a ring, as a ring of its four corners, going round against the clock as an outer ring does.
+const boxRing = (ring) => {
+  let west = Infinity;
+  let east = -Infinity;
+  let south = Infinity;
+  let north = -Infinity;
+  for (const [x, y] of ring) {
+    if (x < west) west = x;
+    if (x > east) east = x;
+    if (y < south) south = y;
+    if (y > north) north = y;
+  }
+  return west < east && south < north ? [[west, south], [east, south], [east, north], [west, north], [west, south]] : [];
 };
 const simplerRing = (ring, km, kx, ky, beyond, step) => {
   const count = ring.length - 1;

@@ -97,7 +97,9 @@ test("an advance has no more lanes than its ground takes: the rest follow behind
   let back = 0;
   const day = () => {
     run.step();
-    for (const troop of of(run, "Aland")) back = Math.min(back, troop.lng - west.get(troop.id));
+    // (One sent back today to take ground of its regions left behind it, here between its lanes and the map's edge,
+    // goes to take it: that is no reserve marched back to stand behind another.)
+    for (const troop of of(run, "Aland")) if (!(troop.task?.kind === "take" && Array.isArray(troop.task.goal) && troop.task.goal[0] < west.get(troop.id) - 0.05)) back = Math.min(back, troop.lng - west.get(troop.id));
     west = new Map(of(run, "Aland").map((troop) => [troop.id, troop.lng]));
   };
   for (let count = 0; count < 3; count += 1) day();

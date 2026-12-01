@@ -305,6 +305,9 @@ export const wingsOf = (world) => list(world?.units)
 //   seaWorthOf  (owner) => what its ships are worth against an ordinary country's (0: it has no navy)
 //   seas      the seas the map names ([{ name, aliases, point }]: Game/AI/placement.js seasForMap)
 //   military  whether the scenario counts countries' own military figures (warSettings mechanics.military)
+//   weather   { seed, zones, freezing } where the scenario has seasons and weather (warSettings mechanics.weather): the
+//             campaign's own seed, its climate zones and the water that freezes (runtime/forces/warWeather.js
+//             warWeatherOf; conditions.js); null for none
 //   script    more of what is to be so on which day, beside what the events say: [{ day, regionId | from, land }]
 //   command   who leads the countries nobody plays, as a staff's `command` (runtime/forces/staff.js): the
 //             commander, by what it has learnt, where none is given
@@ -328,7 +331,7 @@ export const wingsOf = (world) => list(world?.units)
 //   navies   whether the game keeps navies: what crosses the sea goes in its country's transports (forces/air.js)
 //   air      whether the game's war has aircraft: the world's air wings, and the air arms of those with none on the map
 //   bombs    the war room's air strikes as they fell ([{ ref, owner, lng, lat, km, hit, day }]: runtime/fronts/airStrike.js)
-export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, fromDate = "", requestedDays = 0, toDate = "", seed = "", era = 2, players = [], events = [], warsAfter = null, postures = [], access = null, seaOpen = null, seaWorthOf = null, seas = [], military = true, terrainAreas = [], script = [], command = null, drawFills = false, recordTracks = false, pool = null, spies = [], difficulty = "", outcomes = [], edgeOf = null, orderOwners = null, operations = null, fidelity = FULL_FIDELITY, navies = false, air = false, bombs = [] } = {}) => {
+export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, fromDate = "", requestedDays = 0, toDate = "", seed = "", era = 2, players = [], events = [], warsAfter = null, postures = [], access = null, seaOpen = null, seaWorthOf = null, seas = [], military = true, terrainAreas = [], weather = null, script = [], command = null, drawFills = false, recordTracks = false, pool = null, spies = [], difficulty = "", outcomes = [], edgeOf = null, orderOwners = null, operations = null, fidelity = FULL_FIDELITY, navies = false, air = false, bombs = [] } = {}) => {
   const span = forcesSpan({ fromDate, toDate, requestedDays, events });
   const moments = forcesMoments({ events, warsBefore: world.wars, warsAfter, postures, fromDate, days: span.days, dayOf: span.dayOf, orderOwners });
   const byDay = new Map();
@@ -415,6 +418,10 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
     fortifications: world.fortifications,
     terrainAreas,
     // (Its edge's power is put on its troops as each is enlisted, through edgeOf: run.js. Not here too.)
+    // (Each region's type, as the Workshop sets its going: counted whatever the terrain switch says. runtime/forces/conditions.js)
+    regionTypes: world.regionTypes,
+    // (The seasons and weather, where the scenario has them: { seed, zones, freezing }. runtime/forces/conditions.js skyOn)
+    weather,
     qualityOf: (owner) => (military ? landWorth(militaryOf(owner)) || 1 : 1),
     // (The scenario's own unit types: a formation of a troop type fights, moves and takes ground as its type says,
     // and a call-up may be of one. runtime/forces/troopTypes.js)
@@ -502,8 +509,10 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
 // runtime/warResources.js):
 //   effort      [{ name, advanced, troopDays, warDays }]: formation-days at war, of them advancing (attacking or
 //               conquering, on the move or in a fight), and the days it had formations at war
-//   attrition   [{ name, lost, men, troopDays, harshDays, days }]: the strength (100 a formation) its formations
-//               lost to being out of supply, not to the fighting, and its formation-days at war
+//   attrition   [{ name, lost, men, troopDays, harshDays, days, weather }]: the strength (100 a formation) its
+//               formations lost to being out of supply and to the weather, not to the fighting (`weather` the share of it
+//               the cold and heat took: the run's own, run.js evening, conditions.js weatherLossOf), its formation-days
+//               at war, and of them those out in harsh weather (the same skies: run.sky)
 const createWarCount = (run, era) => {
   const effort = new Map();
   const worn = new Map();
@@ -528,13 +537,25 @@ const createWarCount = (run, era) => {
         const done = entryOf(effort, troop, (name) => ({ name, advanced: 0, troopDays: 0, warDays: 0 }));
         done.troopDays += 1;
         if ((troop.mode === "attack" || troop.mode === "conquer") && (troop.moved > 2 || troop.fought)) done.advanced += 1;
-        entryOf(worn, troop, (name) => ({ name, lost: 0, troopDays: 0, harshDays: 0 })).troopDays += 1;
+        const wornBy = entryOf(worn, troop, (name) => ({ name, lost: 0, troopDays: 0, harshDays: 0 }));
+        wornBy.troopDays += 1;
+        // (Out in cold or heat today, in the weather the run fights in.)
+        if (troop.region >= 0 && typeof run.sky === "function") {
+          const sky = run.sky(troop.region);
+          if (sky.cold + sky.heat > 0) wornBy.harshDays += 1;
+        }
       }
       for (const key of atWar) effort.get(key).warDays += 1;
     },
     write: (days) => ({
       effort: [...effort.values()],
-      attrition: [...worn.values()].map((entry) => ({ ...entry, lost: Math.round(entry.lost * 10) / 10, men: Math.round((entry.lost / FULL_STRENGTH) * MEN_PER_FORMATION[era]), days })),
+      // (With what the weather took of each, the run's own count of it: run.attrition.)
+      attrition: [...new Set([...worn.keys(), ...(run.attrition?.keys() ?? [])])].map((key) => {
+        const entry = worn.get(key) ?? { name: run.attrition.get(key).owner, lost: 0, troopDays: 0, harshDays: 0 };
+        const weather = run.attrition?.get(key)?.strength ?? 0;
+        const lost = entry.lost + weather;
+        return { ...entry, lost: Math.round(lost * 10) / 10, men: Math.round((lost / FULL_STRENGTH) * MEN_PER_FORMATION[era]), days, weather: Math.round(weather * 10) / 10 };
+      }),
     }),
     // (What a checkpoint of the run keeps of the count, as data, and the same put back: runTurnForces.)
     kept: () => ({ effort, worn }),

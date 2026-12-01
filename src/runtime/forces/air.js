@@ -117,8 +117,8 @@ export const yearOf = (date) => {
   return match ? Number(match[1]) : null;
 };
 
-// What the weather lets fly over a region today, 0 to 1. The weather is another part's (a run given
-// `weatherAt(region, day)` returning { air } reads it: 0 in a storm, a blizzard or fog); with none, everything flies.
+// What the weather lets fly over a region today, 0 to 1: the weather the land war is fought in (run.js weatherAt,
+// conditions.js skyOn: 0 in a storm, a blizzard or fog). With no weather (a scenario without it), everything flies.
 export const fliesAt = (run, region) => {
   if (typeof run.weatherAt !== "function") return 1;
   const air = Number(run.weatherAt(region, run.day)?.air);
@@ -239,7 +239,8 @@ export const skyDay = (run) => {
   }
   dropBombs(run);
   const areas = areasOf(run);
-  run.sky = new Map();
+  // (Who holds the sky over each area, by the weights of the wings there: run.airOver. run.sky is the day's weather.)
+  run.airOver = new Map();
   if (areas.size === 0) return;
   const { atlas } = run;
   const order = [...areas.keys()].sort((a, b) => a - b);
@@ -303,7 +304,7 @@ export const skyDay = (run) => {
   for (const area of areas.values()) {
     const near = nearOf(area.region);
     const weights = near.flatMap((region) => weighed.get(region) ?? []);
-    run.sky.set(area.region, weights);
+    run.airOver.set(area.region, weights);
     if (weights.length === 0) continue;
     const below = near.flatMap((region) => areas.get(region)?.troops ?? []);
     for (const troop of area.troops) {
@@ -347,7 +348,7 @@ export const skyDay = (run) => {
 // The evening: every wing that flew is worn, the side that lost the sky the more.
 export const wearWings = (run) => {
   for (const wing of run.flown ?? []) {
-    const weights = run.sky?.get(wing.over) ?? [];
+    const weights = run.airOver?.get(wing.over) ?? [];
     {
       if (!(wing.strength > 0)) continue;
       let friends = 0;

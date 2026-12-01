@@ -39,8 +39,9 @@
 //
 // Pure, and runs in bare node.
 
-import { CONTACT_KM, FULL_STRENGTH, GONE_AT, IDLE_WAKE_OF_SEEK, MEN_PER_FORMATION, RALLY_AT, RALLY_DAYS, REPLACE_PER_DAY, REST_PER_DAY, SEEK_KM, STOCK_DAYS, STRETCH_KM, TIRED_PER_MARCH, FORCED_COST, FULL_FIDELITY, TRIAL_FIDELITY } from "./constants.js";
+import { CONTACT_KM, FULL_STRENGTH, GONE_AT, IDLE_WAKE_OF_SEEK, MEN_PER_FORMATION, RALLY_AT, RALLY_DAYS, REPLACE_IN_FIGHT, REPLACE_PER_DAY, SEEK_KM, STOCK_DAYS, STRETCH_KM, FULL_FIDELITY, TRIAL_FIDELITY } from "./constants.js";
 import { fightDay } from "./combat.js";
+import { createSkies, frozenOn, groundOf, iceOf, skyOn, tireDay, weatherLossOf } from "./conditions.js";
 import { createDirector } from "./director.js";
 import { giveDueParts } from "./deploy.js";
 import { markPockets, staffsBetweenLooks, wearPockets } from "./pockets.js";
@@ -117,6 +118,12 @@ const terrainOf = (atlas, areas) => {
 //   access           (owner, host) => whether host lets owner's troops onto its ground
 //   fortifications   the world's fortified lines (runtime/warGeography.js)
 //   terrainAreas     the scenario's hard ground
+//   weather          { seed, zones }, where the scenario has seasons and weather: the campaign's own seed (the map's
+//                    weather is drawn from it) and its climate zones; the day's weather in each region slows marches,
+//                    blunts attacks, tires and wears troops out in it, and grounds aircraft (conditions.js skyOn); and
+//                    `freezing`: [{ id, box }], the water it lets freeze, crossed on foot when frozen (iceOf)
+//   regionTypes      the scenario's region types (world.regionTypes): each region's type, by the Workshop's Pathfinding
+//                    Speed, makes its ground slow or fast going and worth the more to its defenders (conditions.js)
 //   qualityOf        (owner) => what its troops are worth against an ordinary country's (1)
 //   figuresOf        (formation) => { attack, toughness, speed, ground } of a formation of no troop type the run is
 //                    told of (unitTypes): those of one are its type's
@@ -125,7 +132,7 @@ const terrainOf = (atlas, areas) => {
 //                    those it may field that the scenario gives a share of its fielders' armies (muster.js makeupOf)
 //   menLeft          (owner) => the men it can still call on for replacements (Infinity where nobody counts)
 //   edgeOf           (owner) => its edge (tilt.js): { power, pace, mend } on its troops as each is enlisted, power on
-//                    how hard they strike and are hurt, pace on their march, mend on their replacements (reserves is
+//                    how hard they strike and are hurt, pace on their march, mend on their replacements, at rest and in a fight (reserves is
 //                    the caller's, on armySizeOf). None, every figure 1
 //   seaOpen          (owner) => false where a blockade the world records as the period begins shuts its whole coast
 //                    (Game/AI/forcesTurnCore.js seaOpenOf of world.blockades). Read with the fleets' command of each
@@ -221,9 +228,6 @@ export const createForcesRun = (input = {}, from = null) => {
     railheads: new Map(),
     // (The blockades the world records as the period begins: read with the fleets' command of the sea, naval.js commandSea.)
     seaOpen: typeof input.seaOpen === "function" ? input.seaOpen : null,
-    // (What the weather lets fly over a region on a day, where the run is told: air.js fliesAt. Given with the input, so
-    // that a run gone on with from a checkpoint is told it as the run it goes on from was.)
-    weatherAt: typeof input.weatherAt === "function" ? input.weatherAt : null,
     danger: new Map(),
     driven: new Map(),
     links: [],
@@ -243,6 +247,37 @@ export const createForcesRun = (input = {}, from = null) => {
     drawn: new Map(),
     trespassed: new Set(),
   };
+  // The ground of every region: its type's and the scenario's hard ground, what each makes of a march and of a
+  // defence, and where nobody goes (conditions.js groundOf).
+  const ground = groundOf(atlas, { levels: run.terrain, types: input.regionTypes });
+  run.groundPace = ground.pace;
+  run.groundDefence = ground.defence;
+  run.barred = ground.barred;
+  // The day's weather in each region, where the scenario has seasons and weather (conditions.js skyOn): what it does to
+  // a march, an attack, tiredness and those out in it; and whether aircraft fly there today, for the air war.
+  // ONE weather: this is the weather the land war is fought in, what the air war flies in (air.js fliesAt reads
+  // weatherAt: nothing flies where its `air` is 0, in a storm, a blizzard or fog), and what the war room shows ahead
+  // (Game/GameUI/forcesWeather.js reads the same skies, of the same seed and zones, region by region). Made from the
+  // input again for a run gone on with from a checkpoint (UNKEPT): the same input, the same weather.
+  run.skies = createSkies(atlas, input.weather);
+  run.weatherAt = (region, day = run.day) => skyOn(run.skies, region, dateOf(day));
+  run.sky = (region) => run.weatherAt(region, run.day);
+  run.grounded = (region) => !(run.weatherAt(region, run.day).air > 0);
+  // The water the scenario lets freeze, and the crossings of it that are frozen today (conditions.js iceOf): walked
+  // over in winter, at ICE_SPEED (march.js).
+  run.ice = run.skies ? iceOf(atlas, input.weather?.freezing) : null;
+  let iceDay = -1;
+  let iceList = [];
+  run.iceToday = run.ice ? () => {
+    if (iceDay !== run.day) {
+      iceDay = run.day;
+      const frozen = run.ice.waters.map((water) => frozenOn(run.skies, water, dateOf(run.day)));
+      iceList = run.ice.crossings.filter((crossing) => frozen[crossing.water]);
+    }
+    return iceList;
+  } : null;
+  // What the weather took of each country's formations, in strength (also counted in its losses).
+  run.attrition = new Map();
 
   // The towns of each region: the place a taker makes for, and the names an event can say. (Which region each
   // town lies in is found once for a list of towns on a map, and kept with the map: a commander's copies of a
@@ -915,6 +950,16 @@ export const createForcesRun = (input = {}, from = null) => {
   };
 
   const evening = () => {
+    // (Whose countries are at war today, or in an incursion: asked once a country.)
+    const warring = new Map();
+    const atWar = (troop) => {
+      let found = warring.get(troop.key);
+      if (found === undefined) {
+        found = run.relations.foesOf(troop.owner).length > 0;
+        warring.set(troop.key, found);
+      }
+      return found;
+    };
     for (const troop of run.troops) {
       if (troop.gone) continue;
       const still = troop.moved <= 2;
@@ -923,12 +968,24 @@ export const createForcesRun = (input = {}, from = null) => {
       else if (!troop.fought && !troop.out && troop.task.kind === "stand") troop.works = dug(troop.works, era, worksMostOf(troop.mode));
       if (troop.fought) troop.quiet = 0;
       else troop.quiet += 1;
-      if (!troop.fought) {
-        troop.tired = still ? Math.max(0, troop.tired - REST_PER_DAY) : Math.min(1, troop.tired + TIRED_PER_MARCH * (troop.forced ? FORCED_COST : 1));
+      // What the day did to how tired it is: marching, attacking, defending, or resting, in its weather (conditions.js).
+      const sky = run.sky(troop.region);
+      tireDay(troop, era, troop.region >= 0 && run.danger.get(troop.key)?.[troop.region] === 1, sky);
+      // And what its cold or heat took of it, out in the field in a war (conditions.js weatherLossOf): not stationed in
+      // its base or standing at ease, and not at peace, when it is under a roof.
+      const sheltered = troop.mode === "station" || (troop.mode === "ease" && still);
+      const weathered = sky.cold + sky.heat > 0 && !sheltered && atWar(troop) ? weatherLossOf(troop, sky) : 0;
+      if (weathered > 0) {
+        const entry = run.attrition.get(troop.key) ?? run.attrition.set(troop.key, { owner: troop.owner, strength: 0 }).get(troop.key);
+        entry.strength += Math.min(troop.strength, weathered);
+        run.lose(troop, weathered);
+        if (troop.gone) continue;
       }
-      // Replacements reach one at rest where supply does.
-      if (!troop.fought && still && troop.feed >= 0.5 && troop.strength < FULL_STRENGTH) {
-        const wanted = Math.min(FULL_STRENGTH - troop.strength, REPLACE_PER_DAY * troop.mend * troop.feed);
+      // Replacements reach one at rest where supply does; and, a little, one in a fight, from its country's reserves,
+      // where supply reaches it at all: each by its edge's `mend` (the difficulty's, put on it as it was enlisted).
+      const replace = !troop.fought && still && troop.feed >= 0.5 ? REPLACE_PER_DAY * troop.mend * troop.feed : troop.fought && !troop.out && troop.feed > 0 ? REPLACE_IN_FIGHT * troop.mend * troop.feed : 0;
+      if (replace > 0 && troop.strength < FULL_STRENGTH) {
+        const wanted = Math.min(FULL_STRENGTH - troop.strength, replace);
         const men = (wanted / FULL_STRENGTH) * MEN_PER_FORMATION[era];
         const entry = run.drawn.get(troop.key) ?? { owner: troop.owner, men: 0 };
         if (menLeft(troop.owner) - entry.men >= men) {
@@ -1139,6 +1196,8 @@ export const createForcesRun = (input = {}, from = null) => {
         sides: [...battle.sides.values()].map((side) => ({ owner: side.owner, attacked: side.attacked, formations: side.formations.size, lost: Math.round(side.lost * 100) / 100 })),
       })),
       losses,
+      // Of those losses, what the weather took: [{ owner, strength, men }] (conditions.js weatherLossOf).
+      attrition: [...run.attrition.values()].map((entry) => ({ owner: entry.owner, strength: Math.round(entry.strength * 100) / 100, men: Math.round((entry.strength / FULL_STRENGTH) * MEN_PER_FORMATION[era]) })),
       drawn: [...run.drawn.values()].map((entry) => ({ owner: entry.owner, men: Math.round(entry.men) })),
       fortifications: writeLines(input.fortifications, run.lines),
       // (Not kept in the world: the outlines of each pocket's fills, for the turn to join, forcesApply.js.)
@@ -1240,8 +1299,9 @@ export const createForcesRun = (input = {}, from = null) => {
 // it keeps of itself), and what a commander's copies of the war are told once a run (planner.js), told again.
 // (Nor the day's filing of the warships by place, which commandSea makes again each morning before anything asks it, and
 // whose ways of asking point at the run it was made in; nor which relations the admiralty last read, which is told
-// as whether they are the run's own: naval.js, admiralty.js.)
-const UNKEPT = new Set(["input", "atlas", "relations", "warRelations", "holders", "ground", "tracker", "nearby", "trialSetting", "seaSheet", "admiraltyRead"]);
+// as whether they are the run's own: naval.js, admiralty.js. Nor the ground's going and the weather, read from the input
+// alone and made again with it, the day's weather worked out again from the date: conditions.js.)
+const UNKEPT = new Set(["input", "atlas", "relations", "warRelations", "holders", "ground", "tracker", "nearby", "trialSetting", "seaSheet", "admiraltyRead", "skies", "ice", "groundPace", "groundDefence", "barred"]);
 
 // A checkpoint copied for a run that goes on from it: the copy points where the checkpoint pointed, at its own copies.
 const resumedFrom = (from, atlas) => {

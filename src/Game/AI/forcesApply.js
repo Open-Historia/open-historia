@@ -28,6 +28,7 @@ import { normalizeDifficulty } from "../../runtime/difficulty.js";
 import { isActiveFeatureEnabled } from "../../runtime/gameFeatures.js";
 import { humanCountriesOf } from "../../runtime/humanPolities.js";
 import { waterTypeIds } from "../../runtime/regionTypes.js";
+import { warSettingsOf } from "../../runtime/warSettings.js";
 import { buildAtlas } from "../../runtime/forces/atlas.js";
 import { TRIAL_CORES_MOST, createTrialPool, trialCoresOf } from "../../runtime/forces/trialPool.js";
 import { seatForces } from "../../runtime/forces/separation.js";
@@ -113,7 +114,7 @@ const settingOf = async ({ world, game, campaignId, loadRegions }) => {
   const front = await readFrontMap(world, game, campaignId);
   const atlas = await atlasOf(front, world, loadRegions);
   if (!atlas) return null;
-  return settingFrom({ world, game, front, atlas, players: humanCountriesOf(game), groups: isActiveFeatureEnabled("groups"), navies: naviesOn(), air: airOn() });
+  return settingFrom({ world, game, campaignId, front, atlas, players: humanCountriesOf(game), groups: isActiveFeatureEnabled("groups"), navies: naviesOn(), air: airOn() });
 };
 
 export const forcesSetting = settingOf;
@@ -377,8 +378,9 @@ export const forecastTurnForces = async ({ world = {}, game = {}, campaignId = "
   const round = (Number(game?.round) || 1) + 1;
   const readings = pageReadingsOf(world, game);
   // (With what the war at sea and in the air reads: the blockades the world records, the seas it names, the old list
-  // of units carried over once, the air wings and the war room's strikes, and whether the wars have navies and aircraft.)
-  const key = [clean(campaignId), round, fromDate, target, Number(requestedDays) || 0, hashOf(JSON.stringify([world?.forces ?? null, world?.wars ?? null, world?.regionOwnershipOverrides ?? null, world?.groupAreas ?? null, world?.fortifications ?? null, readings.espionage ? list(world?.spies).map((spy) => [spy?.owner, spy?.target, spy?.status]) : [], clean(game?.difficulty), readings.operations, world?.blockades ?? null, world?.seas ?? null, world?.formerUnits ?? null, readings.air ? [world?.units ?? null, world?.airStrikeOrders ?? null] : null, readings.navies, readings.air]))].join("|");
+  // of units carried over once, the air wings and the war room's strikes, and whether the wars have navies and aircraft;
+  // and the weather and the ground's going: the climate zones and the water that freezes, and the region types.)
+  const key = [clean(campaignId), round, fromDate, target, Number(requestedDays) || 0, hashOf(JSON.stringify([world?.forces ?? null, world?.wars ?? null, world?.regionOwnershipOverrides ?? null, world?.groupAreas ?? null, world?.fortifications ?? null, readings.espionage ? list(world?.spies).map((spy) => [spy?.owner, spy?.target, spy?.status]) : [], clean(game?.difficulty), readings.operations, world?.blockades ?? null, world?.seas ?? null, world?.formerUnits ?? null, readings.air ? [world?.units ?? null, world?.airStrikeOrders ?? null] : null, readings.navies, readings.air, warSettingsOf(world).mechanics.weather === true ? [world?.climateZones ?? null, world?.freezingRegions ?? null] : null, world?.regionTypes ?? null]))].join("|");
   if (foreseen.has(key)) return foreseen.get(key);
   try {
     const startedAt = Date.now();

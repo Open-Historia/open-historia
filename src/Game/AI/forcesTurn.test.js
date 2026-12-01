@@ -102,8 +102,11 @@ test("the story may lean on a country's staff: told to defend, it does not attac
   };
   const attacking = await runTurnForces(turnOf(build(), { toDate: "1941-09-20" }));
   const defending = await runTurnForces(turnOf(build(), { toDate: "1941-09-20", postures: [{ owner: "Aland", posture: "defend" }] }));
-  assert.ok(attacking.forces.orders.some((order) => order.owner === "Aland" && order.kind === "take"));
-  assert.ok(!defending.forces.orders.some((order) => order.owner === "Aland" && order.kind === "take"));
+  // (Every order it gave: those still open, and those closed in the run, as the log tells them; a world keeps only
+  // so many closed orders.)
+  const tookGround = (result) => result.forces.orders.some((order) => order.owner === "Aland" && order.kind === "take") || result.log.some((entry) => entry.k === "order" && entry.owner === "Aland" && entry.what === "take");
+  assert.ok(tookGround(attacking));
+  assert.ok(!tookGround(defending));
   assert.ok(defending.forces.orders.some((order) => order.owner === "Aland" && order.kind === "dig"));
 });
 

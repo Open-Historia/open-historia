@@ -349,3 +349,91 @@ test("with fleets, a recorded blockade and air wings in play, the war fought in 
   assert.equal(appliedAway.value.resumedFrom, appliedHere.resumedFrom);
   assert.equal(same(appliedAway.value.result), same(appliedHere.result));
 });
+
+// A winter's war with everything in play at once: the weather (a winter of blizzards and snow over the whole map: the
+// troops are worn by the cold and the aircraft grounded on its worst days), Borduria's formation shut in a pocket on its
+// own ground, every formation tiring as it marches and fights, the fleets at sea, a blockade, and air wings.
+const WINTER_FROM = "1941-12-10";
+const WINTER_TO = "1941-12-30";
+const winterSetup = () => {
+  const wars = [war("Aland", "Borduria", { startedDate: WINTER_FROM }), { ...war("Aland", "Isla", { startedDate: WINTER_FROM }), id: "w-isla" }];
+  // (Borduria's square in the middle of the second row is wholly Aland's ground round it: a pocket.)
+  const kit = worldOf({ layout: ["AABB~~~~II", "ABAB~~~~II", "AA~~~~~~II"], legend: seaLegend, step: 1, wars });
+  const troops = [kit.stand("Aland", 0, 1), kit.stand("Aland", 1, 2), kit.stand("Aland", 1, 0)];
+  kit.stand("Borduria", 0, 2);
+  kit.stand("Borduria", 1, 3);
+  const pocketed = kit.stand("Borduria", 1, 1, { stock: 2 });
+  kit.stand("Isla", 1, 9);
+  kit.order({ owner: "Aland", kind: "take", units: troops.map((troop) => troop.id), regions: [kit.id(0, 2), kit.id(1, 3)] });
+  const blockaders = [kit.fleet("Aland", 2, 3), kit.fleet("Aland", 2, 4, { kind: "escorts" })];
+  for (const fleet of blockaders) kit.forces.fleets.find((entry) => entry.id === fleet.id).order = { kind: "blockade", against: "Isla", by: "player", state: "standing" };
+  kit.fleet("Isla", 1, 7, { port: kit.place(1, 9) });
+  const [lng, lat] = kit.place(2, 0);
+  const world = {
+    forces: kit.forces,
+    wars,
+    fortifications: [],
+    unitTypes: [],
+    countryStats: {},
+    units: [{ id: "wing-1", type: "air", ownerCode: "Aland", name: "1st Air Wing", lng, lat, strength: 100 }, { id: "wing-2", type: "air", ownerCode: "Aland", name: "2nd Air Wing", lng: lng + 0.3, lat, strength: 100 }],
+    blockades: [{ country: "Isla", by: ["Aland"], pressure: 0.6, covered: 0.9, days: 10, since: "1941-11-30" }],
+    seas: [{ name: "Narrow Sea", point: kit.place(1, 5) }],
+    climateZones: [{
+      id: "plain",
+      name: "The Plain",
+      rings: [[[19, 48], [31, 48], [31, 53], [19, 53], [19, 48]]],
+      seasons: [{ name: "Winter", kind: "winter", start: "12-01", end: "02-28", weather: { blizzard: 35, snow: 35, frost: 30 }, effects: { cold: 1 } }],
+    }],
+  };
+  const game = { gameDate: WINTER_FROM, round: 1 };
+  const front = { baseOwners: kit.map.owners, map: { key: "winter-kit", cities: [] } };
+  return { kit, world, game, front, regions: kit.map.regions, pocketed };
+};
+const winterTurn = (setup, extra = {}) => ({ world: setup.world, game: setup.game, campaignId: "c", toDate: WINTER_TO, requestedDays: DAYS, front: setup.front, atlas: setup.kit.atlas, mapKey: "winter-kit", players: [], navies: true, air: true, ...extra });
+const winterApplied = (setup, extra = {}) => winterTurn(setup, { round: 2, ...extra });
+
+test("with the weather, a pocket, tiredness, fleets and air wings all in play, the war fought in the worker is the war fought on the page, and gone on with from its checkpoints it is the war fought whole", async () => {
+  const setup = winterSetup();
+  // The story tells Borduria to dig in on day 10: the applied war is a change from that day.
+  const events = [{ id: "e1", date: "1941-12-20", impacts: { forces: ["posture~Borduria~defend"] } }];
+  forgetForecast();
+  const forecastHere = await forecastTurn(winterTurn(setup));
+  const appliedHere = await applyTurn(winterApplied(setup, { events }));
+  forgetForecast();
+  const wholeHere = await applyTurn(winterApplied(setup, { events }));
+  assert.equal(wholeHere.resumedFrom, null);
+  assert.ok(appliedHere.resumedFrom > 0 && appliedHere.resumedFrom <= 10, `resumed from ${appliedHere.resumedFrom}`);
+  assert.equal(same(appliedHere.result), same(wholeHere.result), "gone on with from a checkpoint, the very war fought whole");
+  // Everything was in play: the cold wore the troops, the pocket gave up or wastes, they tired, the fleets sailed, the
+  // wings flew.
+  const result = appliedHere.result;
+  assert.ok(result.attrition.some((entry) => entry.weather > 0 && entry.harshDays > 0 && entry.lost >= entry.weather), "the winter wore troops out, counted with what wears a country's war down");
+  assert.ok(result.log.some((entry) => entry.k === "surrendered" && entry.owner === "Borduria") || result.forces.formations.some((formation) => formation.id === setup.pocketed.id && formation.pocket > 0), "Borduria's formation was shut in a pocket");
+  assert.ok(result.forces.formations.some((formation) => formation.tired > 0), "the troops tired");
+  assert.ok(result.forces.fleets.length > 0);
+  assert.ok(result.air, "the wings flew");
+  // The same, sent to the worker as data: the weather made there from the world, the campaign and the map's regions.
+  forgetForecast();
+  const state = { atlases: new Map(), aborted: new Set() };
+  const replies = [];
+  const ports = { state, buildAtlas, post: (reply) => replies.push(structuredClone(reply)) };
+  const data = (args) => {
+    const { atlas: _atlas, ...rest } = args;
+    return structuredClone(rest);
+  };
+  await answerTurn(structuredClone({ kind: "map", key: "winter-kit", regions: setup.regions, options: {} }), ports);
+  await answerTurn({ kind: "forecast", id: 1, key: "winter-kit", args: data(winterTurn(setup)) }, ports);
+  const forecastAway = replies.at(-1);
+  assert.equal(forecastAway.kind, "done", forecastAway.error);
+  assert.equal(same(forecastAway.value.result), same(forecastHere.result));
+  assert.equal(forecastAway.value.block, forecastHere.block);
+  await answerTurn({ kind: "apply", id: 2, key: "winter-kit", args: data(winterApplied(setup, { events })) }, ports);
+  const appliedAway = replies.at(-1);
+  assert.equal(appliedAway.kind, "done", appliedAway.error);
+  assert.equal(appliedAway.value.resumedFrom, appliedHere.resumedFrom);
+  assert.equal(same(appliedAway.value.result), same(appliedHere.result));
+  // Another campaign's weather is another war: nothing of the forecast is gone on with.
+  forgetForecast();
+  await forecastTurn(winterTurn(setup));
+  assert.equal((await applyTurn(winterApplied(setup, { campaignId: "another" }))).resumedFrom, null);
+});

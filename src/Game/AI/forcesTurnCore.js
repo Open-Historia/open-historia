@@ -40,6 +40,7 @@ import { normalizeBlockades, shortageOfBlockade } from "../../runtime/naval/bloc
 import { shortagesTogether, wearinessGoingIn, wearyShortage } from "../../runtime/warWeariness.js";
 import { normalizeWarResources, resourceShortage } from "../../runtime/warResources.js";
 import { describeUnitType, normalizeUnitTypes } from "../../runtime/unitTypes.js";
+import { warWeatherOf } from "../../runtime/forces/warWeather.js";
 import { beginForces } from "../../runtime/forces/begin.js";
 import { LEAD_MEMBER_RULE } from "../../runtime/forces/coalition.js";
 import { fleetKindName } from "../../runtime/forces/fleetNames.js";
@@ -156,9 +157,10 @@ const capitalsOf = (world) => {
 //   atlas     the engine's map of it (runtime/forces/atlas.js)
 //   players   the countries people play (runtime/humanPolities.js humanCountriesOf)
 //   groups    whether the groups feature is on
+//   campaignId  the campaign's own id: the seed its weather is drawn from (runtime/forces/warWeather.js)
 //   navies, air   whether the scenario's wars have navies and aircraft (the Wars feature: frontsGate.js naviesOn,
 //             airOn), read on the page and sent as data (forcesApply.js pageReadingsOf)
-export const settingFrom = ({ world = {}, game = {}, front, atlas, players = [], groups = true, navies = false, air = false }) => {
+export const settingFrom = ({ world = {}, game = {}, campaignId = "", front, atlas, players = [], groups = true, navies = false, air = false }) => {
   const readers = { ...frontWorldReaders(world, { baseOwners: front.baseOwners, groups }), capitalOf: capitalsOf(world) };
   const settings = warSettingsOf(world);
   const military = settings.mechanics.military === true;
@@ -176,6 +178,10 @@ export const settingFrom = ({ world = {}, game = {}, front, atlas, players = [],
     difficulty: normalizeDifficulty(game?.difficulty),
     outcomes: list(settings.outcomes),
     terrainAreas: settings.mechanics.terrain === true ? normalizeTerrainAreas(terrainAreasOf(world)).filter((area) => area.level > 0) : [],
+    // The seasons and weather, where the scenario has them: the ONE weather the land war is fought in, the air war flies
+    // in and the war room shows ahead, drawn from the campaign's own seed as the map's is, with the water that freezes
+    // (runtime/forces/warWeather.js). Plain data, made here wherever the war is fought: on the page or in the worker.
+    weather: warWeatherOf(world, { seed: campaignId, regions: atlas.madeFrom?.regions }),
     holderOf: (region) => clean(groupAreas[atlas.regions[region].id]) || readers.controllerOf(atlas.regions[region].id),
     weightOf: readers.strengthOf,
     weighed: readers.weighed,
@@ -312,6 +318,7 @@ const runArgsOf = ({ world, setting, extras, campaignId = "", round, fromDate, t
   air: setting.air,
   bombs: bombsOf(world, setting, { seed, fromDate }),
   terrainAreas: setting.terrainAreas,
+  weather: setting.weather,
   // (The agents a country nobody plays has inside its enemies' countries tell it what they mean to do: it digs in
   // against it. runtime/forces/intel.js)
   spies: extras.spies,
@@ -360,8 +367,9 @@ export const forgetForecast = () => {
   kept = null;
 };
 
-// (Everything a run reads that is not of the world: the turn, the map, and the parts of war the game has.)
-const nonWorldOf = ({ campaignId, round, fromDate, setting, mapKey, groups }) => JSON.stringify([clean(campaignId), round, fromDate, setting.players, setting.era, setting.military, clean(mapKey), groups !== false, setting.navies, setting.air]);
+// (Everything a run reads that is not of the world: the turn, the map, the parts of war the game has, and the weather it
+// is fought in: a forecast fought in other weather is no checkpoint of the applied war.)
+const nonWorldOf = ({ campaignId, round, fromDate, setting, mapKey, groups }) => JSON.stringify([clean(campaignId), round, fromDate, setting.players, setting.era, setting.military, clean(mapKey), groups !== false, setting.navies, setting.air, hashOf(JSON.stringify(setting.weather ?? null))]);
 
 // The period a turn is ABOUT to cover, fought under the orders that stand, and kept for the applied run.
 // { fromDate, toDate, days, result, news, block, reading } or null where there is no whole day to run.
@@ -379,7 +387,7 @@ export const forecastTurn = async ({ world = {}, game = {}, campaignId = "", toD
   // (The last forecast's checkpoints let go before this one makes its own: never two wars' worth held at once.)
   kept = null;
   const watched = watchedWorld(world);
-  const setting = settingFrom({ world: watched.world, game, front, atlas, players, groups, navies, air });
+  const setting = settingFrom({ world: watched.world, game, campaignId, front, atlas, players, groups, navies, air });
   const extras = extrasOf(watched.world, setting, { espionage, operations });
   const plan = forcesPlanOf({ fromDate, toDate: target, requestedDays, events: [], warsBefore: world?.wars, fixed: extras.fixed });
   const result = await runTurnForces({
@@ -415,7 +423,7 @@ export const forecastTurn = async ({ world = {}, game = {}, campaignId = "", toD
 //                effect (forcesTurn.js forcesPlanOf, resumeDayOf)
 export const applyTurn = async ({ world = {}, game = {}, campaignId = "", toDate = "", requestedDays = 0, round, front, atlas, mapKey = "", players = [], groups = true, navies = false, air = false, events = [], warsAfter = null, postures = [], espionage = false, operations = null, orderOwners = null, pause = null, onDay = null, pool = null }) => {
   const fromDate = clean(game?.gameDate);
-  const setting = settingFrom({ world, game, front, atlas, players, groups, navies, air });
+  const setting = settingFrom({ world, game, campaignId, front, atlas, players, groups, navies, air });
   const extras = extrasOf(world, setting, { espionage, operations, orderOwners });
   const plan = forcesPlanOf({ fromDate, toDate, requestedDays, events, warsBefore: world?.wars, warsAfter, postures, orderOwners: extras.orderOwners, fixed: extras.fixed });
   // The forecast of this very turn, of this very world: gone on with from its last checkpoint before the story first
@@ -436,7 +444,7 @@ export const applyTurn = async ({ world = {}, game = {}, campaignId = "", toDate
 // The war room's rehearsal: the days ahead under the orders that stand, nothing kept.
 export const rehearseTurn = async ({ world = {}, game = {}, campaignId = "", days = 30, front, atlas, players = [], groups = true, navies = false, air = false, espionage = false, operations = null, pause = null, pool = null }) => {
   const fromDate = clean(game?.gameDate);
-  const setting = settingFrom({ world, game, front, atlas, players, groups, navies, air });
+  const setting = settingFrom({ world, game, campaignId, front, atlas, players, groups, navies, air });
   const result = await fightTurn({ world, setting, campaignId, fromDate, toDate: "", requestedDays: days, round: (Number(game?.round) || 1) + 1, espionage, operations, pause, pool });
   await drawn(result, atlas);
   return { fromDate, days: result.days, result };

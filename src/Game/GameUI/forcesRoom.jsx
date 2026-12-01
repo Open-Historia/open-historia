@@ -1003,8 +1003,8 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
     return { where: "army", at: middleOf(biggest ? biggest.ids.map((id) => mineById.get(id)).filter(Boolean) : mine) };
   }, [pickedBody, mine, mineById, armies, bases]);
   const weather = useMemo(
-    () => (open && weatherPlace.at ? weatherAhead(world, { seed: clean(getLibraryState()?.activeGameId), from: clean(game?.gameDate), at: weatherPlace.at }) : null),
-    [open, weatherPlace, world, game?.gameDate],
+    () => (open && weatherPlace.at ? weatherAhead(world, { seed: clean(getLibraryState()?.activeGameId), from: clean(game?.gameDate), at: weatherPlace.at, atlas: view?.atlas }) : null),
+    [open, weatherPlace, world, game?.gameDate, view],
   );
   // Its shading on the map, shown or put away.
   const rehearsalShown = useWarRoom((state) => Boolean(state.rehearsalShade));
