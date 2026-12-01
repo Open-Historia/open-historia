@@ -374,3 +374,34 @@ test("typed election authoring preserves legacy canon until an explicit valid co
   reopened.nextElectionSchedule={status:"suspended",kind:"legislative",reason:"Parliament dissolved by emergency decree"};
   assert.deepEqual(applyPoliticalEditorStateToWorld(world,"Test Empire",reopened).government.nextElection,reopened.nextElectionSchedule);
 });
+
+test("N055: authored governing ideology family survives the native editor and colours the actual map view",async()=>{
+ const {politicalActorsForMap}=await import("../../runtime/diplomaticWorldSlices.js");
+ const {buildDiplomaticView}=await import("../../runtime/diplomaticViews.js");
+ const {IDEOLOGIES}=await import("../../runtime/politics.js");
+ const {IDEOLOGY_COLORS}=await import("../../runtime/diplomaticPalette.js");
+ const actor=structuredClone(baseActor);
+ actor.polityKey="France";
+ actor.parties[0].ideology="Industrial Republicanism";
+ actor.parties[0].subideology="Authored custom detail";
+ actor.parties[1].ideologyFamily="socialDemocracy";
+ const world={politicalActors:{byPolity:{France:actor}}};
+ const editor=politicalActorToEditorState(actor);
+ const map=()=>buildDiplomaticView({playerCountry:"France",landedOwners:["France"],view:"government",governmentAxis:"ideology",world:{politicalActors:politicalActorsForMap(world.politicalActors)}});
+ assert.equal(map().infoOf("France").category,"unknown");
+ for(const family of IDEOLOGIES){
+   editor.parties[0].ideologyFamily=family.id;
+   const saved=applyPoliticalEditorStateToWorld(world,"France",editor);
+   assert.equal(saved.parties[0].ideologyFamily,family.id);
+   assert.equal(saved.parties[0].ideology,"Industrial Republicanism");
+   assert.equal(saved.parties[0].subideology,"Authored custom detail");
+   assert.equal(politicalActorToEditorState(saved).parties[0].ideologyFamily,family.id);
+   assert.equal(map().infoOf("France").category,family.id);
+   assert.equal(map().colorOf("France"),IDEOLOGY_COLORS[family.id]);
+ }
+ editor.parties[0].ideologyFamily="";
+ const cleared=applyPoliticalEditorStateToWorld(world,"France",editor);
+ assert.equal(cleared.parties[0].ideologyFamily,undefined);
+ assert.equal(cleared.parties[1].ideologyFamily,"socialDemocracy");
+ assert.equal(map().infoOf("France").category,"unknown");
+});

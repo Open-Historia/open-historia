@@ -16,7 +16,7 @@ const gov={governmentForm:["form",text],governmentIdeology:["ideology",text],gov
 const system={politicalSystemType:["type",text],politicalRepresentation:["representation",text],regimeCharacter:["regimeCharacter",text],politicalSystemLabel:["label",text],politicalSystemNotes:["notes",text]};
 const actor={politicalLeader:["leader",text],goalsText:["goals",lines],fearsText:["fears",lines],ambitionsText:["ambitions",lines],domesticPressuresText:["domesticPressures",lines]};
 const common={name:["name",text],shortName:["shortName",text],leader:["leader",text],ideology:["ideology",text],publicDescription:["publicDescription",text],publicPrioritiesText:["publicPriorities",lines],publicForeignPolicyText:["publicForeignPolicy",lines],_reviewAliases:["aliases",lines],_reviewGoals:["goals",lines],_reviewInternalStrategy:["internalStrategy",text],_reviewInternalPressure:["internalPressure",text],_reviewPrivateGoal:["privateGoal",text],influencePercent:["influence",num]};
-const party={...common,role:["role",text],seats:["seats",num],supportPercent:["support",num],nameNative:["nameNative",text],shortNameNative:["shortNameNative",text],founded:["founded",text],color:["color",text],politicalPosition:["politicalPosition",text]};
+const party={...common,role:["role",text],seats:["seats",num],supportPercent:["support",num],nameNative:["nameNative",text],shortNameNative:["shortNameNative",text],founded:["founded",text],color:["color",text],ideologyFamily:["ideologyFamily",text],politicalPosition:["politicalPosition",text]};
 const bloc={...common,kind:["kind",text],status:["status",text]};
 const groups={government:gov,politicalSystem:system,actor};
 const rowFields=k=>k==="parties"?party:bloc;

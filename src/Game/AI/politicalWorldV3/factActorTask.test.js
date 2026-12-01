@@ -2895,3 +2895,23 @@ test("PW-E14 incomplete named governing reference cannot turn into unrestricted 
  assert.equal(third.factDraft.complete,true,JSON.stringify(third.factDraft.draft.rejected.slice(-8)));
  assert.equal(third.factDraft.draft.patch.parties.length,4);
 });
+
+test("N055: detached review uses the same canonical ideology family and rejects unsupported IDs",async()=>{
+ const source=details();source.scenario.id="n055-detached-family";
+ const prepared=preparePoliticalActorReview({details:source,targets:["A"],fresh:true,evidencePolicy:"historical-comprehensive"});
+ const run=await runPoliticalActorReview({prepared,maxModelCalls:1,callModel:async()=>response(fullExperimentReply())});
+ const {openAuthorReviewSource,evaluateAuthorReview}=await import("./authorReviewDraft.js");
+ const {detachedPoliticalEditorState,detachedPoliticalEditorChanges}=await import("../../GameUI/detachedPoliticalEditor.js");
+ const opened=openAuthorReviewSource(run,"A"),initial=evaluateAuthorReview(opened),draft=detachedPoliticalEditorState(opened,initial.raw);
+ const party=draft.parties[0];
+ party.ideologyFamily="socialLiberalism";
+ const ops=detachedPoliticalEditorChanges(opened,[],draft);
+ assert.equal(ops.length,1);
+ assert.equal(ops[0].field,"ideologyFamily");
+ const final=evaluateAuthorReview(opened,ops);
+ assert.equal(final.raw.parties[0].ideologyFamily,"socialLiberalism");
+ assert.equal(final.raw.parties[0].ideology,initial.raw.parties[0].ideology);
+ assert.deepEqual(final.raw.government,initial.raw.government);
+ party.ideologyFamily="invalid-family";
+ assert.throws(()=>evaluateAuthorReview(opened,detachedPoliticalEditorChanges(opened,[],draft)),/Invalid selected value/);
+});

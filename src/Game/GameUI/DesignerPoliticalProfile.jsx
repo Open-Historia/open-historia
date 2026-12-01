@@ -4,7 +4,7 @@ import {reviewAttention} from "./politicalReviewNavigation.js";
 import { PoliticsFlag, PoliticsSections } from "./DesignerPoliticsPrimitives.jsx";
 import { POLITICAL_REGIME_CHARACTERS, POLITICAL_REPRESENTATIONS, POLITICAL_SYSTEM_TYPES } from "../../runtime/politicalActors.js";
 import { POLITICAL_TRAIT_REGISTRY } from "../../runtime/politicalTraitRegistry.js";
-import { PARTY_ROLE_LABELS } from "../../runtime/politics.js";
+import { IDEOLOGIES, PARTY_ROLE_LABELS } from "../../runtime/politics.js";
 import { DossierField, InlineValue, ListEntries, PartyColour, PercentControl, known, show } from "./DesignerPoliticalControls.jsx";
 import DesignerPoliticalPerceptions from "./DesignerPoliticalPerceptions.jsx";
 import PoliticalElectionAuthoring from "./PoliticalElectionAuthoring.jsx";
@@ -147,7 +147,7 @@ function EntityEditor({record,index,party,change,remove,close}) {
       <div className="oh-pwp-entity-minor">{party?identityFields.slice(2).map(field):field(["Status","status"])}</div>
     </Card>
     <div className="oh-pwp-pair">
-      <Card title="Political identity" reviewAnchor="identity"><div className="oh-pwp-stack">{field(["Leader","leader"])}{field(["Ideology","ideology","prose"])}{party&&<>{field(["Political position","politicalPosition"])}<DossierField label="Party role" editing={!record._reviewLocked?.includes("role")} kind="select" value={partyRole(record)} onChange={v=>update("role",v)} options={Object.entries(PARTY_ROLE_LABELS)} allowEmpty={false}/></>}</div></Card>
+      <Card title="Political identity" reviewAnchor="identity"><div className="oh-pwp-stack">{field(["Leader","leader"])}{field(["Ideology","ideology","prose"])}{party&&<>{field(["Ideology family","ideologyFamily","select",IDEOLOGIES.map(({id,name})=>[id,name])])}{field(["Political position","politicalPosition"])}<DossierField label="Party role" editing={!record._reviewLocked?.includes("role")} kind="select" value={partyRole(record)} onChange={v=>update("role",v)} options={Object.entries(PARTY_ROLE_LABELS)} allowEmpty={false}/></>}</div></Card>
       <Card title="Representation and influence" reviewAnchor="influence">{party&&<><div className="oh-pwp-seat-editor">{field(["Seats held","seats","integer"])}</div><div {...reviewAttrs(review,null,"supportPercent")} tabIndex={attention(review,null,"supportPercent")?-1:undefined}><PercentControl label="Support (%)" editing={!record._reviewLocked?.includes("supportPercent")} unit="%" value={record.supportPercent} onChange={v=>update("supportPercent",v)}/></div></>}<div {...reviewAttrs(review,null,"influencePercent")} tabIndex={attention(review,null,"influencePercent")?-1:undefined}><PercentControl label="Influence (%)" editing={!record._reviewLocked?.includes("influencePercent")} unit="%" value={record.influencePercent} onChange={v=>update("influencePercent",v)}/></div><div className="oh-pwp-stack">{field(["Influence label","influenceLabel"])}<small>Optional qualitative assessment when numeric influence is unknown. Examples: Strong, Moderate, Weak.</small></div></Card>
     </div>
     <Card title="Public description" reviewAnchor="public-description"><InlineValue label="Public description" editing={!record._reviewLocked?.includes("publicDescription")} kind="prose" value={record.publicDescription} onChange={v=>update("publicDescription",v)}/></Card>

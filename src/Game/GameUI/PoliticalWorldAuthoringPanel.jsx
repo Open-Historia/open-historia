@@ -21,7 +21,7 @@ import {
   canonicalPoliticalTraitKey,
   normalizePoliticalTraitValue,
 } from "../../runtime/politicalTraitRegistry.js";
-import { PARTY_ROLE_LABELS } from "../../runtime/politics.js";
+import { IDEOLOGIES, PARTY_ROLE_LABELS } from "../../runtime/politics.js";
 import { collectScenarioPoliticalPolities } from "../../runtime/scenarioPolities.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { removePoliticalActorFromWorld } from "../../../server/polityRename.js";
@@ -532,7 +532,10 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange,
                           <div style={{ display: "grid", gap: "0.5rem", gridTemplateColumns: "repeat(auto-fit, minmax(12rem, 1fr))", marginTop: "0.6rem" }}>
                             {[["Name", "name"], ["Short name", "shortName"], ["Native name", "nameNative"], ["Native abbreviation", "shortNameNative"], ["Leader", "leader"], ["Ideology", "ideology"], ["Political position", "politicalPosition"], ["Founded", "founded"], ["Party colour (hex)", "color"], ["Influence label", "influenceLabel"]].map(([label, field]) => <div key={field}><label style={labelStyle}>{label}</label><input style={inputStyle} value={party[field] ?? ""} onChange={(event) => editParty(index, field, event.target.value)} /></div>)}
                             <div>
-                              <label style={labelStyle}>Party role</label>
+                                <label style={labelStyle}>Ideology family</label>
+                                <select aria-label="Ideology family" style={inputStyle} value={party.ideologyFamily ?? ""} onChange={(event) => editParty(index, "ideologyFamily", event.target.value)}><option style={optionStyle} value="">Not set</option>{IDEOLOGIES.map(({id,name})=><option style={optionStyle} key={id} value={id}>{name}</option>)}</select>
+                              </div><div>
+                                <label style={labelStyle}>Party role</label>
                               <select style={inputStyle} value={party.ruling ? "governing" : party.coalition ? "coalition" : party.role || "opposition"} onChange={(event) => editParty(index, "role", event.target.value)}>
                                 {Object.entries(PARTY_ROLE_LABELS).map(([role, label]) => <option key={role} style={optionStyle} value={role}>{label}</option>)}
                               </select>
