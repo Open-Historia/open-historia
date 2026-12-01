@@ -2,9 +2,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { attackOf, defenceOf } from "./combat.js";
-import { CALM, createSkies, groundOf, guardLeft, legsLeft, paceOfType, punchLeft, skyOn, tireDay, weatherLossOf } from "./conditions.js";
+import { CALM, createSkies, frozenOn, groundOf, guardLeft, iceOf, legsLeft, paceOfType, punchLeft, skyOn, tireDay, weatherLossOf } from "./conditions.js";
+import { addGameDays } from "../gameDates.js";
 import { normalizeClimateZones } from "../warGeography.js";
-import { ADVANCE_KM, ATTRITION_WEATHER, GROUND_DEFENCE_MOST, MARCH_KM, STILL_EDGE, TIRED_ADVANCE, TIRED_ATTACK, TIRED_DEFEND, TIRED_MARCH, TIRED_REST, TIRED_REST_CUT, TIRED_REST_DUG } from "./constants.js";
+import { ADVANCE_KM, ATTRITION_WEATHER, GROUND_DEFENCE_MOST, ICE_SPEED, MARCH_KM, STILL_EDGE, THAW_LOSS, TIRED_ADVANCE, TIRED_ATTACK, TIRED_DEFEND, TIRED_MARCH, TIRED_REST, TIRED_REST_CUT, TIRED_REST_DUG } from "./constants.js";
 import { kmBetween, offsetBy } from "./globe.js";
 import { war, worldOf } from "./testKit.js";
 
@@ -206,4 +207,51 @@ test("weather: a blizzard slows a march to a third and blunts an attack, mud slo
     return of(run, defender).odds;
   };
   assert.ok(Math.abs(fight("blizzard") / fight(null) - 0.7) < 1e-9);
+});
+
+// A lake three squares across and three down in Aland's land, which the scenario lets freeze; the way round it by
+// land goes down past its foot. An Aland formation on its west shore sent to the east shore, from a date.
+const LAKE = { id: "lake", box: [20.5, 50.5, 22, 52] };
+const lakeSide = (from, { freezing = [LAKE], days = 40 } = {}) => {
+  const world = worldOf({ layout: ["A~~~A", "A~~~A", "A~~~A", "AAAAA"], legend, step: 0.5, era: 0 });
+  const troop = world.stand("Aland", 0, 0);
+  world.order({ owner: "Aland", kind: "move", units: [troop.id], to: world.place(0, 4) });
+  const run = world.begin({ dateOf: (day) => addGameDays(from, day), weather: { seed: "campaign", zones: [], freezing } });
+  let arrived = -1;
+  let thawed = -1;
+  for (let day = 0; day < days && arrived < 0; day += 1) {
+    run.step();
+    if (thawed < 0 && run.log.some((entry) => entry.k === "thaw")) thawed = day;
+    if (kmBetween(of(run, troop).lng, of(run, troop).lat, ...world.place(0, 4)) < 3) arrived = day;
+  }
+  return { run, troop: of(run, troop), arrived, thawed, world };
+};
+
+test("ice: water the scenario lets freeze is crossed on foot in a winter that freezes it, at ICE_SPEED, where that is much the shorter way", () => {
+  const world = worldOf({ layout: ["A~~~A", "A~~~A", "A~~~A", "AAAAA"], legend, step: 0.5 });
+  const ice = iceOf(world.atlas, [LAKE]);
+  const across = ice.crossings.find((crossing) => [crossing.a, crossing.b].includes(world.region(0, 0)) && [crossing.a, crossing.b].includes(world.region(0, 4)));
+  assert.ok(across && across.km > 90 && across.km < 120, "from shore to shore over the water");
+  const skies = createSkies(world.atlas, { seed: "campaign", zones: [] });
+  assert.equal(frozenOn(skies, LAKE, "1941-01-15"), true, "a continental winter freezes it");
+  assert.equal(frozenOn(skies, LAKE, "1941-07-15"), false);
+  assert.equal(frozenOn(null, LAKE, "1941-01-15"), false, "and with no weather, nothing does");
+  const winter = lakeSide("1941-01-05");
+  const summer = lakeSide("1941-07-05");
+  assert.ok(winter.arrived > 0 && summer.arrived > 0);
+  assert.ok(winter.arrived < summer.arrived, `over the ice in ${winter.arrived} days, round it in ${summer.arrived}`);
+  // On the ice it makes ICE_SPEED of its march: a hundred kilometres in about twelve days, on foot before 1500.
+  assert.ok(winter.arrived >= Math.floor(across.km / (MARCH_KM.infantry[0] * ICE_SPEED * 1.15)), `${winter.arrived} days`);
+  assert.ok(winter.troop.strength > 95, "worn a little by the winter's cold, and none lost to the ice");
+  assert.ok(!winter.run.log.some((entry) => entry.k === "thaw"));
+  // Water not marked as freezing is never crossed so.
+  assert.equal(lakeSide("1941-01-05", { freezing: [] }).arrived, summer.arrived);
+});
+
+test("ice: one caught on it when it thaws gets back to the shore it set out from, and loses THAW_LOSS of itself", () => {
+  // Set out a few days before the end of the winter: the spring comes while it is half way over.
+  const caught = lakeSide("1941-02-24", { days: 6 });
+  assert.ok(caught.thawed >= 0, "the ice thawed under it");
+  assert.ok(Math.abs(caught.troop.strength - 100 * (1 - THAW_LOSS)) < 1, `it lost ${(100 - caught.troop.strength).toFixed(1)}`);
+  assert.ok(caught.troop.lng < 20.6, "back on the west shore");
 });

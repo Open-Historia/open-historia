@@ -28,7 +28,7 @@ import { humanCountriesOf } from "../../runtime/humanPolities.js";
 import { waterTypeIds } from "../../runtime/regionTypes.js";
 import { eraOf } from "../../runtime/unitMotion.js";
 import { eraSettingOf, warSettingsOf } from "../../runtime/warSettings.js";
-import { normalizeClimateZones, normalizeTerrainAreas } from "../../runtime/warGeography.js";
+import { normalizeClimateZones, normalizeFreezingRegions, normalizeTerrainAreas } from "../../runtime/warGeography.js";
 import { climateZonesOf, terrainAreasOf } from "../../runtime/worldGeographyDefaults.js";
 import { isBoundToDefend } from "../../runtime/alliances.js";
 import { mixOf, readMilitary } from "../../runtime/fronts/military.js";
@@ -103,6 +103,14 @@ const capitalsOf = (world) => {
   return (owner) => named.get(fold(owner)) ?? "";
 };
 
+// The water a scenario lets freeze (world.freezingRegions), each by the box its shape lies in: [{ id, box }]. (Water is
+// no region of the engine's map: its shapes are those the map was read from, runtime/forces/atlas.js.)
+const freezingOf = (world, atlas) => {
+  const wanted = new Set(normalizeFreezingRegions(world?.freezingRegions));
+  if (wanted.size === 0) return [];
+  return list(atlas?.madeFrom?.regions).filter((region) => wanted.has(region.id) && Array.isArray(region.bbox)).map((region) => ({ id: region.id, box: region.bbox }));
+};
+
 // Everything the engine is told of a world that is not its forces: the map,
 // who holds what, the towns, each country's figures, who plays what. The war
 // room and the map read the same (forcesSetting), so what they show is what
@@ -126,7 +134,8 @@ const settingOf = async ({ world, game, campaignId, loadRegions }) => {
     terrainAreas: settings.mechanics.terrain === true ? normalizeTerrainAreas(terrainAreasOf(world)).filter((area) => area.level > 0) : [],
     // The seasons and weather, where the scenario has them: drawn from the campaign's own seed, as the map's weather
     // is (runtime/zoneWeather.js), so that the war is fought in the weather the map shows.
-    weather: settings.mechanics.weather === true && clean(campaignId) ? { seed: clean(campaignId), zones: normalizeClimateZones(climateZonesOf(world)) } : null,
+    // (With the water it lets freeze, by the box each lies in: crossed on foot in a winter that freezes it.)
+    weather: settings.mechanics.weather === true && clean(campaignId) ? { seed: clean(campaignId), zones: normalizeClimateZones(climateZonesOf(world)), freezing: freezingOf(world, atlas) } : null,
     holderOf: (region) => clean(groupAreas[atlas.regions[region].id]) || readers.controllerOf(atlas.regions[region].id),
     weightOf: readers.strengthOf,
     weighed: readers.weighed,

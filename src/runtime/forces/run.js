@@ -37,7 +37,7 @@
 
 import { CONTACT_KM, FULL_STRENGTH, GONE_AT, IDLE_WAKE_OF_SEEK, MEN_PER_FORMATION, RALLY_AT, RALLY_DAYS, REPLACE_IN_FIGHT, REPLACE_PER_DAY, SEEK_KM, STOCK_DAYS, STRETCH_KM, FULL_FIDELITY, TRIAL_FIDELITY } from "./constants.js";
 import { fightDay } from "./combat.js";
-import { createSkies, groundOf, skyOn, tireDay, weatherLossOf } from "./conditions.js";
+import { createSkies, frozenOn, groundOf, iceOf, skyOn, tireDay, weatherLossOf } from "./conditions.js";
 import { createDirector } from "./director.js";
 import { kmBetween } from "./globe.js";
 import { createGround } from "./ground.js";
@@ -108,7 +108,8 @@ const terrainOf = (atlas, areas) => {
 //   terrainAreas     the scenario's hard ground
 //   weather          { seed, zones }, where the scenario has seasons and weather: the campaign's own seed (the map's
 //                    weather is drawn from it) and its climate zones; the day's weather in each region slows marches,
-//                    blunts attacks, tires and wears troops out in it, and grounds aircraft (conditions.js skyOn)
+//                    blunts attacks, tires and wears troops out in it, and grounds aircraft (conditions.js skyOn); and
+//                    `freezing`: [{ id, box }], the water it lets freeze, crossed on foot when frozen (iceOf)
 //   regionTypes      the scenario's region types (world.regionTypes): each region's type, by the Workshop's Pathfinding
 //                    Speed, makes its ground slow or fast going and worth the more to its defenders (conditions.js)
 //   qualityOf        (owner) => what its troops are worth against an ordinary country's (1)
@@ -229,6 +230,19 @@ export const createForcesRun = (input = {}) => {
   run.skies = createSkies(atlas, input.weather);
   run.sky = (region) => skyOn(run.skies, region, dateOf(run.day));
   run.grounded = (region) => !(run.sky(region).air > 0);
+  // The water the scenario lets freeze, and the crossings of it that are frozen today (conditions.js iceOf): walked
+  // over in winter, at ICE_SPEED (march.js).
+  run.ice = run.skies ? iceOf(atlas, input.weather?.freezing) : null;
+  let iceDay = -1;
+  let iceList = [];
+  run.iceToday = run.ice ? () => {
+    if (iceDay !== run.day) {
+      iceDay = run.day;
+      const frozen = run.ice.waters.map((water) => frozenOn(run.skies, water, dateOf(run.day)));
+      iceList = run.ice.crossings.filter((crossing) => frozen[crossing.water]);
+    }
+    return iceList;
+  } : null;
   // What the weather took of each country's formations, in strength (also counted in its losses).
   run.attrition = new Map();
 

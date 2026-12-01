@@ -143,6 +143,13 @@ export const TIRED_ADVANCE = 0.05;
 // ATTRITION_WEATHER strength a day for each point of cold or heat (a blizzard is 1, frost 0.6, the desert's heat 0.5,
 // a hard zone's winter more), up to (1 + ATTRITION_TIRED) times that spent, ATTRITION_DUG of it behind works, up to (1
 // + ATTRITION_SHORT) times short of supply.
+// Frozen water (conditions.js iceOf): crossed between shores no farther apart than ICE_CROSS_MOST_KM (the shores of a
+// water its coast places within ICE_SHORE_KM of its box), at ICE_SPEED of a march; a formation on it when it thaws
+// loses THAW_LOSS of its strength getting back to the shore it set out from (the old engine's, fronts/constants.js).
+export const ICE_SPEED = 0.35;
+export const THAW_LOSS = 0.3;
+export const ICE_CROSS_MOST_KM = 120;
+export const ICE_SHORE_KM = 15;
 export const ATTRITION_WEATHER = 0.25;
 export const ATTRITION_TIRED = 1;
 export const ATTRITION_DUG = 0.6;

@@ -41,7 +41,7 @@
 // Pure, and runs in bare node.
 
 import { findRoute } from "./atlas.js";
-import { ADVANCE_KM, ARRIVED_KM, CONTACT_KM, FORCED_PACE, MARCH_KM, RAIL_KM, SEALIFT_KM, STARVED_PACE, TERRAIN_BARRED_LEVEL, TERRAIN_SLOW_PER_LEVEL, UNOPPOSED_PACE } from "./constants.js";
+import { ADVANCE_KM, ARRIVED_KM, CONTACT_KM, FORCED_PACE, ICE_SPEED, MARCH_KM, RAIL_KM, SEALIFT_KM, STARVED_PACE, TERRAIN_BARRED_LEVEL, TERRAIN_SLOW_PER_LEVEL, THAW_LOSS, UNOPPOSED_PACE } from "./constants.js";
 import { legsLeft } from "./conditions.js";
 import { drawFrom, kmBetween, pointBetween } from "./globe.js";
 import { lineAcross } from "./lines.js";
@@ -53,8 +53,13 @@ import { barrierBetween } from "./works.js";
 const SAME_GOAL_KM = 4;
 // How much more or less than its kind's pace a formation makes on a day, at most, as a share of it.
 export const STRIDE = 0.15;
-// The mark of a leg over the sea in a way's list of regions (-1 is a strait's crossing).
+// The mark of a leg over the sea in a way's list of regions (-1 is a strait's crossing), and of one over frozen water.
 export const SEA_LEG = -2;
+export const ICE_LEG = -3;
+// A way over the ice is taken where it comes to less than this share of the way round by land (or there is none).
+const ICE_SHORTER = 0.8;
+// How many crossings of frozen water a way is looked for over, the likeliest first.
+const ICE_TRIED = 2;
 // How many borders from where it is, and from where it is going, a harbour is looked for.
 const HARBOUR_STEPS = 8;
 const HARBOURS_TRIED = 5;
@@ -132,7 +137,9 @@ export const paceIn = (run, troop, region, own = -1) => {
   const kind = Object.hasOwn(MARCH_KM, troop.kind) ? troop.kind : "infantry";
   let base;
   if (region === SEA_LEG) return SEALIFT_KM[era];
-  if (region < 0) base = ADVANCE_KM[kind][era];
+  // (Over frozen water, a march at ICE_SPEED: conditions.js iceOf.)
+  if (region === ICE_LEG) base = MARCH_KM[kind][era] * ICE_SPEED;
+  else if (region < 0) base = ADVANCE_KM[kind][era];
   else {
     // Whose the ground it goes over is: where it stands and just ahead of it, the ground itself says
     // (ground.js); in a region farther along its way, the region's holder in the records.
@@ -255,9 +262,54 @@ const bySea = (run, troop, goal, afloat) => {
   return null;
 };
 
+// A way that crosses frozen water (conditions.js iceOf): overland to a shore, over the ice to another, and overland on.
+// Taken where it comes to less than ICE_SHORTER of the way round by land (`land`, its kilometres weighed as a
+// route weighs them), or there is none. The ice's kilometres weigh 1 / ICE_SPEED each.
+const byIce = (run, troop, goal, land) => {
+  const crossings = run.iceToday?.() ?? [];
+  if (crossings.length === 0) return null;
+  const { measure } = run.atlas;
+  const ends = [];
+  for (const crossing of crossings) {
+    for (const [from, to, start, end] of [[crossing.from, crossing.to, crossing.a, crossing.b], [crossing.to, crossing.from, crossing.b, crossing.a]]) {
+      const guess = kmBetween(troop.lng, troop.lat, from[0], from[1], measure) + crossing.km / ICE_SPEED + kmBetween(to[0], to[1], goal[0], goal[1], measure);
+      if (land && guess >= land.km * ICE_SHORTER) continue;
+      ends.push({ crossing, from, to, start, end, guess });
+    }
+  }
+  ends.sort((one, other) => one.guess - other.guess || one.crossing.a - other.crossing.a || one.crossing.b - other.crossing.b);
+  let best = null;
+  for (const tried of ends.slice(0, ICE_TRIED)) {
+    if (!mayStand(run, troop, tried.end)) continue;
+    const first = tried.start === troop.region && kmBetween(troop.lng, troop.lat, tried.from[0], tried.from[1], measure) <= ARRIVED_KM ? { points: [[troop.lng, troop.lat]], regions: [], km: 0 } : overland(run, troop, { lng: troop.lng, lat: troop.lat, region: troop.region }, { lng: tried.from[0], lat: tried.from[1], region: tried.start });
+    if (!first) continue;
+    const then = overland(run, troop, { lng: tried.to[0], lat: tried.to[1], region: tried.end }, { lng: goal[0], lat: goal[1] });
+    if (!then) continue;
+    const km = first.km + tried.crossing.km / ICE_SPEED + then.km;
+    if ((land && km >= land.km * ICE_SHORTER) || (best && km >= best.km)) continue;
+    const points = [[troop.lng, troop.lat]];
+    const regions = [];
+    for (let leg = 0; leg < first.regions.length; leg += 1) {
+      points.push(first.points[leg + 1]);
+      regions.push(first.regions[leg]);
+    }
+    points.push(tried.to);
+    regions.push(ICE_LEG);
+    for (let leg = 0; leg < then.regions.length; leg += 1) {
+      points.push(then.points[leg + 1]);
+      regions.push(then.regions[leg]);
+    }
+    best = { points, regions, km, ice: tried.crossing.water };
+  }
+  return best;
+};
+
 const planRoute = (run, troop, goal) => {
   const afloat = troop.region < 0;
-  const route = (afloat ? null : overland(run, troop, { lng: troop.lng, lat: troop.lat, region: troop.region }, { lng: goal[0], lat: goal[1] })) ?? bySea(run, troop, goal, afloat);
+  const land = afloat ? null : overland(run, troop, { lng: troop.lng, lat: troop.lat, region: troop.region }, { lng: goal[0], lat: goal[1] });
+  // (In a winter that freezes the water, over the ice where that is much the shorter way.)
+  const iced = afloat || !run.iceToday ? null : byIce(run, troop, goal, land);
+  const route = iced ?? land ?? bySea(run, troop, goal, afloat);
   troop.route = route;
   troop.leg = 0;
   troop.routeGoal = goal;
@@ -396,7 +448,7 @@ const marchOne = (run, troop) => {
   if (!route || troop.leg + 1 >= route.points.length) troop.route = null;
   // (Halted on the very border of the region it is counted in, it stands a few metres inside it: on the line itself
   // the map may find it in the region across it.)
-  if (troop.region >= 0 && atlas.regionAt(troop.lng, troop.lat) !== troop.region) {
+  if (troop.region >= 0 && !(troop.route && troop.route.regions[troop.leg] === ICE_LEG) && atlas.regionAt(troop.lng, troop.lat) !== troop.region) {
     const inside = atlas.regions[troop.region].at;
     const km = kmBetween(troop.lng, troop.lat, inside[0], inside[1], measure);
     const [lng, lat] = pointBetween(troop.lng, troop.lat, inside[0], inside[1], km > 0 ? Math.min(1, BORDER_STEP_KM / km) : 0, measure);
@@ -426,6 +478,16 @@ export const moveTroops = (run) => {
       continue;
     }
     troop.moved = 0;
+    // On frozen water that has thawed: it gets back to the shore it set out from, and loses THAW_LOSS of itself doing it.
+    if (troop.route && troop.route.regions[troop.leg] === ICE_LEG && !(run.iceToday?.() ?? []).some((crossing) => crossing.water === troop.route.ice)) {
+      const shore = troop.route.points[troop.leg];
+      troop.lng = shore[0];
+      troop.lat = shore[1];
+      troop.route = null;
+      run.say({ k: "thaw", id: troop.id, owner: troop.owner, at: troop.region });
+      run.lose(troop, troop.strength * THAW_LOSS);
+      if (troop.gone) continue;
+    }
     // Its own pace today, by chance from the run's seed.
     troop.stride = 1 + STRIDE * (2 * drawFrom(`${run.seed}|stride|${troop.id}|${run.day}`) - 1);
     // (Where its day began: the ground it takes today is along the way from there. taking.js)

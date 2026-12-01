@@ -22,11 +22,12 @@
 //
 // Pure, and runs in bare node.
 
-import { WEATHER, weatherOn } from "../fronts/weather.js";
+import { WEATHER, climateOf, seasonOf, weatherOn } from "../fronts/weather.js";
 import { curvedRings, zoneMixOn, zoneNeighbours, zoneWeathersOn, zoneLatOf } from "../fronts/climate.js";
 import { parseGameDate } from "../gameDates.js";
+import { kmBetween } from "./globe.js";
 import { isWaterType } from "../regionTypes.js";
-import { ATTRITION_DUG, ATTRITION_SHORT, ATTRITION_TIRED, ATTRITION_WEATHER, ADVANCE_KM, FORCED_COST, LOW_STOCK_DAYS, GROUND_DEFENCE_MOST, GROUND_PACE_LEAST, GROUND_PACE_MOST, GROUND_SLOW_DEFENCE, GROUND_SLOW_MOST, MARCH_KM, STILL_KM, TERRAIN_BARRED_LEVEL, TERRAIN_DEFENCE_PER_LEVEL, TERRAIN_SLOW_PER_LEVEL, TIRED_ADVANCE, TIRED_ATTACK, TIRED_DEFEND, TIRED_GUARD, TIRED_LEGS, TIRED_MARCH, TIRED_PUNCH, TIRED_REST, TIRED_REST_CUT, TIRED_REST_DUG } from "./constants.js";
+import { ATTRITION_DUG, ATTRITION_SHORT, ATTRITION_TIRED, ATTRITION_WEATHER, ADVANCE_KM, FORCED_COST, ICE_CROSS_MOST_KM, ICE_SHORE_KM, LOW_STOCK_DAYS, GROUND_DEFENCE_MOST, GROUND_PACE_LEAST, GROUND_PACE_MOST, GROUND_SLOW_DEFENCE, GROUND_SLOW_MOST, MARCH_KM, STILL_KM, TERRAIN_BARRED_LEVEL, TERRAIN_DEFENCE_PER_LEVEL, TERRAIN_SLOW_PER_LEVEL, TIRED_ADVANCE, TIRED_ATTACK, TIRED_DEFEND, TIRED_GUARD, TIRED_LEGS, TIRED_MARCH, TIRED_PUNCH, TIRED_REST, TIRED_REST_CUT, TIRED_REST_DUG } from "./constants.js";
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 
@@ -211,4 +212,67 @@ export const weatherLossOf = (troop, sky) => {
   if (!(harsh > 0) || troop.region < 0) return 0;
   const short = troop.feed > 0 ? 1 - Math.min(1, troop.feed) : 1;
   return harsh * ATTRITION_WEATHER * (1 + ATTRITION_TIRED * spent(troop.tired)) * (troop.works > 0 ? ATTRITION_DUG : 1) * (1 + ATTRITION_SHORT * short);
+};
+
+// ---- ice -----------------------------------------------------------------------------------------------------------
+
+// The water a scenario lets freeze (world.freezingRegions, each with the box its shape lies in) is no region of the
+// map's land: it is crossed by ships. Frozen, it is crossed on foot (the old engine's, fronts/climate.js freezesAt
+// and fronts/arena.js): between two of its shores, from a coast place of one region to one of another, where the way
+// between them runs over the water and is no longer than ICE_CROSS_MOST_KM, at ICE_SPEED of a march. Read once for a
+// map and its freezing water: { crossings: [{ water, a, b, from, to, km }] }, or null where there is none.
+const ICE_KEPT = new WeakMap();
+export const iceOf = (atlas, freezing) => {
+  const waters = (Array.isArray(freezing) ? freezing : []).filter((water) => Array.isArray(water?.box) && water.box.length >= 4 && water.box.every(Number.isFinite));
+  if (waters.length === 0) return null;
+  const mark = waters.map((water) => `${water.id}:${water.box.join(",")}`).join("|");
+  const kept = ICE_KEPT.get(atlas) ?? ICE_KEPT.set(atlas, new Map()).get(atlas);
+  if (kept.has(mark)) return kept.get(mark);
+  const { measure } = atlas;
+  const crossings = [];
+  waters.forEach((water, index) => {
+    const [west, south, east, north] = water.box;
+    // (Its shores: the coast places of the regions round it, within ICE_SHORE_KM of its box.)
+    const padY = ICE_SHORE_KM / 111;
+    const inBox = (place, pad) => place[0] >= west - pad * 2 && place[0] <= east + pad * 2 && place[1] >= south - pad && place[1] <= north + pad;
+    const shores = [];
+    for (const region of atlas.regions) {
+      const places = region.coast.filter((place) => inBox(place, padY));
+      if (places.length > 0) shores.push({ region: region.index, places });
+    }
+    for (let one = 0; one < shores.length; one += 1) {
+      for (let other = one + 1; other < shores.length; other += 1) {
+        let best = null;
+        for (const from of shores[one].places) {
+          for (const to of shores[other].places) {
+            const km = kmBetween(from[0], from[1], to[0], to[1], measure);
+            if (km > ICE_CROSS_MOST_KM || (best && km >= best.km)) continue;
+            // (Over the water: the way's middle lies in its box, not round by land.)
+            const middle = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2];
+            if (!inBox(middle, 0) || atlas.regionAt(middle[0], middle[1]) >= 0) continue;
+            best = { from, to, km };
+          }
+        }
+        if (best) crossings.push({ water: index, a: shores[one].region, b: shores[other].region, from: best.from, to: best.to, km: best.km });
+      }
+    }
+  });
+  const made = crossings.length > 0 ? { waters, crossings } : null;
+  if (kept.size > 4) kept.delete(kept.keys().next().value);
+  kept.set(mark, made);
+  return made;
+};
+
+// Whether a water is frozen on a date: by the climate zone over its middle, where one is (its season's `freezes`), else
+// by the world's own winter there, in a polar or continental climate (fronts/climate.js freezesAt). Not with no weather.
+export const frozenOn = (skies, water, date) => {
+  if (!skies || !water) return false;
+  const parsed = parseGameDate(date);
+  if (!parsed) return false;
+  const [west, south, east, north] = water.box;
+  const lng = (west + east) / 2;
+  const lat = (south + north) / 2;
+  for (const zone of skies.zones) if (insideZone(zone, lng, lat)) return zoneMixOn(zone, date, zoneLatOf(zone)).effects.freezes >= 0.5;
+  const climate = climateOf(lat);
+  return seasonOf(parsed.month, lat) === "winter" && (climate === "polar" || climate === "continental");
 };
