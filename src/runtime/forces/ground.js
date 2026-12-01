@@ -714,8 +714,16 @@ export const createGround = (atlas, holders, stored = {}) => {
         one -= 1;
         // A day's taking holds the region's places it was laid down holding, and between them what lies within its
         // outline.
-        if (record.day ? (near >= 0 ? record.held.has(near) : record.inside(x, lat)) : under(record, region, lng, lat)) return record;
-        continue;
+        if (record.day) {
+          if (near >= 0 ? record.held.has(near) : record.inside(x, lat)) return record;
+          continue;
+        }
+        if (!under(record, region, lng, lat)) continue;
+        // A band holds what it covers; one laid knowing whose it takes (`from`: claim), only what was theirs just
+        // before it. What lies under it of anybody else's is theirs still.
+        if (!record.from) return record;
+        const before = deciderAmong(filed, record.seq - 1, lng, lat, near);
+        return record.from.has(before ? before.key : nameKey(holders.holder(region))) ? record : before;
       }
       record = wide[other];
       other -= 1;
@@ -937,16 +945,43 @@ export const createGround = (atlas, holders, stored = {}) => {
     if ((lists.get(region)?.length ?? 0) > CLAIMS_PER_REGION_MOST) foldHanded(region, 0);
   };
 
+  // Of each region, everyone a record laid on it is (a band, fill, part or day's taking): Map of a name as it is
+  // compared -> the name, by the list they are in. Kept as records are laid on the list (claim, fill), made again for
+  // a new list, and for one whose records were handed to another (handOver). (One let go of the list may be left in
+  // it: who may lie under a new band is asked of it, and one more is only asked about.)
+  const ownersKept = new Map();
+  const ownersOf = (region, records) => {
+    let kept = ownersKept.get(region);
+    if (!kept || kept.records !== records) {
+      const keys = new Map();
+      for (const made of records) if (!keys.has(made.key)) keys.set(made.key, made.o);
+      kept = { records, keys };
+      ownersKept.set(region, kept);
+    }
+    return kept.keys;
+  };
+  const ownerLaid = (region, records, made) => {
+    const kept = ownersKept.get(region);
+    if (kept && kept.records === records && !kept.keys.has(made.key)) kept.keys.set(made.key, made.o);
+  };
+
   // A band taken: from one place to another, so many kilometres to each side
   // (with `more`, a flat list of further corners [lng, lat...] going round: the
   // whole shape those corners make, and so many kilometres beyond it), in each
   // of the regions given (those its taker may take ground in). A band an older
   // one of the same strokes (laid since they were last laid down) lies wholly
   // under takes that one's place.
-  const claim = (owner, from, to, km, regions, more = null) => {
+  // With `takes` ((name) => whether its taker takes ground of that holder's: those it is at war with, taking.js), it
+  // takes only theirs. Where a region holds ground of anybody else under it (an ally's, a country's outside the war:
+  // owned ground, which nobody takes who is not at war with its owner), it is laid knowing whose it takes (`from`), and
+  // what lies under it of anybody else's is theirs still (deciderAmong), as under a fill. Where everyone under it is
+  // its taker's enemy or its taker itself, it takes all it covers, and nothing more is asked of it.
+  const claim = (owner, from, to, km, regions, more = null, takes = null) => {
     const name = clean(owner);
     if (!name || !(km > 0)) return;
     const band = { o: name, key: nameKey(name), ax: from[0], ay: from[1], bx: to[0], by: to[1], r: km, t: clock, since: clock, fresh: true, more: more && more.length >= 2 ? [...more] : null };
+    // (A region nobody holds is anybody's to take.)
+    const mayTake = (other) => !other || takes(other);
     for (const region of regions) {
       let bands = lists.get(region);
       if (!bands) {
@@ -956,7 +991,12 @@ export const createGround = (atlas, holders, stored = {}) => {
         lists.set(region, bands);
       }
       // (Wholly under the new one: every corner of it lies inside the new band by more than its own breadth.)
-      const fresh = { ...band, corners: null };
+      const fresh = { ...band, corners: null, from: null };
+      if (takes) {
+        const base = holders.holder(region);
+        const beneath = [[nameKey(base), base], ...ownersOf(region, bands)];
+        if (beneath.some(([key, other]) => key !== band.key && !mayTake(other))) fresh.from = new Set(beneath.filter(([key, other]) => key !== band.key && mayTake(other)).map(([key]) => key));
+      }
       const covered = (older) => {
         if (!(offBand(fresh, region, older.ax, older.ay) + older.r <= band.r && offBand(fresh, region, older.bx, older.by) + older.r <= band.r)) return false;
         for (let at = 0; older.more && at < older.more.length; at += 2) if (!(offBand(fresh, region, older.more[at], older.more[at + 1]) + older.r <= band.r)) return false;
@@ -969,7 +1009,9 @@ export const createGround = (atlas, holders, stored = {}) => {
       // is the ground of the days before, which the map plays the run over.)
       const filed = filedIfKept(region, bands);
       const hidden = new Set();
-      for (const older of filed?.plain ? filed.within(fresh) : bands) if (older.fresh && !older.fill && covered(older)) hidden.add(older);
+      // (Nor one whose ground the new one does not take.)
+      const replaces = (older) => !fresh.from || older.key === fresh.key || fresh.from.has(older.key);
+      for (const older of filed?.plain ? filed.within(fresh) : bands) if (older.fresh && !older.fill && replaces(older) && covered(older)) hidden.add(older);
       if (hidden.size > 0) {
         let keep = 0;
         for (const older of bands) if (!hidden.has(older)) bands[keep++] = older;
@@ -978,12 +1020,13 @@ export const createGround = (atlas, holders, stored = {}) => {
       }
       bands.push(fresh);
       filed?.add(fresh);
+      ownerLaid(region, bands, fresh);
       freshIn.add(region);
-      // The places of the region it is measured at that the new band covers are its taker's now.
+      // The places of the region it is measured at that the new band covers are its taker's now (those it takes).
       const names = marked.get(region);
       if (names) {
         const places = samplesOf(atlas, region);
-        for (let at = 0; at < places.length; at += 2) if (under(fresh, region, places[at], places[at + 1])) names[at / 2] = fresh.o;
+        for (let at = 0; at < places.length; at += 2) if (under(fresh, region, places[at], places[at + 1]) && (!fresh.from || fresh.from.has(nameKey(names[at / 2])))) names[at / 2] = fresh.o;
       }
       touch(region);
       if (bands.length > CLAIMS_PER_REGION_MOST) crowded(region);
@@ -1049,6 +1092,7 @@ export const createGround = (atlas, holders, stored = {}) => {
     filedFor(region, records);
     records.push(made);
     filedFor(region, records).add(made);
+    ownerLaid(region, records, made);
     if (outline || narrow) made.shape = traceFill(region, made, narrow ? { starts, within, areaKm2, step } : {});
     if (taken.size === 0 && !(made.shape?.length > 0)) {
       // (Narrow ground with no outline to hold it by: nothing taken.)
@@ -1417,8 +1461,11 @@ export const createGround = (atlas, holders, stored = {}) => {
         record.from.add(toKey);
         record.fromNames = [...new Set(record.fromNames.map((other) => (nameKey(other) === fromKey ? name : other)))];
       }
+      // (And what a band was laid taking from it, from the other.)
+      if (!record.fill && record.from?.has(fromKey)) record.from = new Set([...record.from].map((other) => (other === fromKey ? toKey : other)));
     }
     for (const entry of laidBy.get(region) ?? []) entry.names = [...new Set(entry.names.map((other) => (nameKey(other) === fromKey ? name : other)))];
+    ownersKept.delete(region);
     marked.delete(region);
     touch(region);
   };

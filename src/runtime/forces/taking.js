@@ -132,20 +132,15 @@ export const takeable = (run, owner, region) => {
 };
 // Whether a formation of a country that is defending or attacking takes ground back in a region: it is its own
 // side's in the records and an enemy has taken ground of it, or it is its side's lawfully (its sovereign) and an
-// enemy holds it in the records (an occupation). Never where anybody but its side and its enemies holds ground (a
-// third country's part of it stays that country's), and never where the story has spoken (director.js). Its band
-// there covers its side's ground and the enemy's: the one is its own already, the other is taken back.
+// enemy holds it in the records (an occupation). Never where the story has spoken (director.js). Its band there
+// covers its side's ground and the enemy's, and takes the enemy's alone: the rest, its side's own and a third
+// country's part of it, stays as it is (ground.js claim, `takes`).
 export const reclaimable = (run, owner, region) => {
   const { holders, relations, ground } = run;
   if (run.driven.has(region)) return false;
   const holder = holders.holder(region);
   if (!holder) return false;
   const ours = (name) => Boolean(name) && relations.together(owner, name);
-  if (ground.has(region)) {
-    for (const entry of ground.sharesOf(region).values()) {
-      if (entry.owner && entry.share > 0 && !ours(entry.owner) && !relations.hostile(owner, entry.owner)) return false;
-    }
-  }
   if (ours(holder)) return ground.has(region) && ground.shareOf(region, (name) => relations.hostile(owner, name)) > 0;
   return ours(holders.sovereign(region)) && relations.hostile(owner, holder);
 };
@@ -346,11 +341,13 @@ export const claimGround = (run) => {
   // (`inner`: a band that closes nothing round itself the formation's others do not, one of its inner parts' as it
   // goes. `side`: of an outer part's, the side of its way the formation's ground ends on, 1 to the right and -1 to
   // the left; 0 standing, all round.)
+  // (Of what it covers, it takes its enemies' ground alone: an ally's, or a part a country outside the war owns, under
+  // it stays theirs. ground.js claim)
   const lay = (troop, from, to, km, inner = false, side = 0, kind = "") => {
     const reach = km + kmBetween(from[0], from[1], to[0], to[1], measure);
     const regions = atlas.regionsNear(from[0], from[1], reach).filter((region) => mayPaint(troop, region) && ground.reaches(region, from, to, km));
     if (regions.length === 0) return;
-    ground.claim(troop.owner, from, to, km, regions);
+    ground.claim(troop.owner, from, to, km, regions, null, (name) => run.relations.hostile(troop.owner, name));
     if (!inner) run.laidToday.push({ owner: troop.owner, troop, from, to, km, side, kind });
   };
   // (Those that painted today, each with the way it went and the breadth it held: the lines among them are swept.)
@@ -1189,7 +1186,10 @@ const fillSurrounded = (run, painted = [], narrow = null) => {
           }
           continue;
         }
-        // (The pieces of one region in it fall as one fill.)
+        // (The pieces of one region in it fall as one fill: those of its enemies. Ground of its side's held by a country
+        // it is not at war with, an ally of theirs outside the war, is that country's still: owned ground, which only an
+        // enemy of its owner takes.)
+        if (!relations.hostile(to, node.holder)) continue;
         const part = parts.get(node.region) ?? { places: [], from: new Set() };
         part.places.push(...node.members);
         part.from.add(node.holder);
@@ -1445,19 +1445,23 @@ const narrowReader = (run) => {
     const byRegion = new Map();
     const shapes = [];
     for (const cell of found.cells) {
+      // (Of its enemies' ground alone: fillSurrounded.)
+      if (!relations.hostile(to, cell.holder)) continue;
       const entry = byRegion.get(cell.region) ?? { starts: [], from: new Set() };
       entry.starts.push([cell.lng, cell.lat]);
       entry.from.add(cell.holder);
       byRegion.set(cell.region, entry);
     }
     for (const [region, entry] of [...byRegion].sort((one, other) => one[0] - other[0])) {
-      // (The places of the region's own that lie in it, held by its side.)
+      // (The places of the region's own that lie in it, held by its side: by those of it at war with its taker.)
       const places = [];
       const all = samplesOf(atlas, region);
       for (let place = 0; place < all.length / 2; place += 1) {
         const lng = all[place * 2];
         const lat = all[place * 2 + 1];
-        if (inside(lng, lat) && relations.together(ground.holderAt(lng, lat, region), found.side)) places.push(place);
+        if (!inside(lng, lat)) continue;
+        const holder = ground.holderAt(lng, lat, region);
+        if (relations.together(holder, found.side) && relations.hostile(to, holder)) places.push(place);
       }
       // (Its outline traced where the run is to be drawn, as a pocket's is; and always where it holds none of the
       // region's places, as narrow ground may not: its outline is then all it holds.)
@@ -1588,7 +1592,9 @@ const narrowReader = (run) => {
     if (!to) return;
     const fallen = { at: run.dateOf(run.day), from: side, to, regions: [], whole: [] };
     for (const region of regions.sort((one, other) => one - other)) {
-      const here = cells.filter((cell) => cell.region === region);
+      // (Of its enemies' ground alone: fillSurrounded.)
+      const here = cells.filter((cell) => cell.region === region && relations.hostile(to, cell.holder));
+      if (here.length === 0) continue;
       const from = [...new Set(here.map((cell) => cell.holder))];
       const made = ground.fill(to, region, [], from, { outline: true, starts: here.map((cell) => [cell.lng, cell.lat]), within: inside, areaKm2: here.length * step * step, step });
       if (!made) continue;
