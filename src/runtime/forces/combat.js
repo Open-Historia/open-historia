@@ -18,10 +18,15 @@
 //                  a fight past that
 //   what it costs  each formation's weight (its strength, its kind, its
 //                  country's quality, its unit type, its supply and how tired
-//                  it is) is shared among those it fights and taken off their
-//                  strength, less for one standing its ground: behind works,
-//                  a fortified line, hard ground, and with the defender's edge.
-//                  Fortune moves a day's fight a little, drawn from the run's seed
+//                  it is) is shared among those it presses, and weighed
+//                  against what each stands against it with (its own strength,
+//                  and more for one standing its ground: behind works, a
+//                  fortified line, hard ground, and with the defender's edge).
+//                  The one pressed loses by the square root of the odds
+//                  against it; each that pressed it, where it stood and fought
+//                  back, pays half again by the square root of the odds the
+//                  other way (FIGHT_LOSS). Fortune moves each blow a little,
+//                  drawn from the run's seed
 //   who gives way  a formation worn below BREAK_AT falls back toward ground its
 //                  own side holds (unless told to stand to the last), and is
 //                  harried while the enemy stays on it. One worn to nothing is
@@ -35,13 +40,18 @@
 // Pure, and runs in bare node.
 
 import { findRoute } from "./atlas.js";
-import { ATTACK_STOP, BREAK_AT, CONTACT_KM, DEFENDER_EDGE, FRONTAGE, KIND_ATTACK, KIND_DEFENCE, LINE_FULL_KM, LOSS_PER_DAY, LUCK, PURSUIT_SHARE, STARVED_ATTACK, STARVED_DEFENCE, STRAIT_ATTACK, TERRAIN_DEFENCE_PER_LEVEL, THIN_LEAST, TIRED_LEAST, TIRED_PER_FIGHT, assaultLossPerDay } from "./constants.js";
+import { ATTACK_COST, ATTACK_STOP, BREAK_AT, CONTACT_KM, DEFENDER_EDGE, FIGHT_LOSS, FRONTAGE, KIND_ATTACK, KIND_DEFENCE, LINE_FULL_KM, LUCK, ODDS_LEAST, ODDS_MOST, PURSUIT_SHARE, STARVED_ATTACK, STARVED_DEFENCE, STRAIT_ATTACK, TERRAIN_DEFENCE_PER_LEVEL, THIN_LEAST, TIRED_LEAST, TIRED_PER_FIGHT, assaultLossPerDay } from "./constants.js";
 import { drawFrom, kmBetween } from "./globe.js";
 import { DRIVE_TILT } from "./tilt.js";
 import { stockFactor } from "./supply.js";
 import { wearLines, worksDefence } from "./works.js";
 
 const tiredFactor = (troop) => 1 - (1 - TIRED_LEAST) * troop.tired;
+// The odds a fight is weighed at, held between ODDS_LEAST and ODDS_MOST: past them, more does not tell.
+const oddsHeld = (odds) => (odds < ODDS_LEAST ? ODDS_LEAST : odds > ODDS_MOST ? ODDS_MOST : odds);
+// What a day's fight at these odds costs, before fortune and the story: { hurt } to the one pressed, and { cost } to
+// those that pressed it, between them, where it stood and fought back.
+export const dayLosses = (odds) => ({ hurt: FIGHT_LOSS * Math.sqrt(oddsHeld(odds)), cost: FIGHT_LOSS * ATTACK_COST * Math.sqrt(oddsHeld(1 / odds)) });
 
 // What a formation brings to a fight it presses, before it is shared out.
 export const attackOf = (troop) => (troop.strength / 100) * troop.attack * troop.quality * (KIND_ATTACK[troop.kind] ?? 1) * stockFactor(troop, STARVED_ATTACK) * tiredFactor(troop);
@@ -114,6 +124,8 @@ export const fightDay = (run) => {
     troop.fought = false;
     troop.pairs = 0;
     troop.pressed = 0;
+    // (The odds against it today, where it is pressed: what those pressing it brought against what it stood with.)
+    troop.odds = 0;
   }
   // Every pair in contact of which one means to fight. `a` comes before `b` in the list.
   const pairs = [];
@@ -201,30 +213,57 @@ export const fightDay = (run) => {
   for (const pair of live) {
     pair.a.pairs += 1;
     pair.b.pairs += 1;
+    if (pair.aWants) pair.a.pressed += 1;
+    if (pair.bWants) pair.b.pressed += 1;
   }
   const date = run.dateOf(run.day);
-  const strike = (from, upon, fromWants, uponWants, thin) => {
-    // One falling back gives nothing; one harrying it takes a share of a day's toll.
-    if (from.out) return 0;
-    let weight = (attackOf(from) / from.pairs) * LOSS_PER_DAY;
-    if (upon.out) weight *= PURSUIT_SHARE;
-    if (fromWants && from.region !== upon.region && from.region >= 0 && upon.region >= 0 && atlas.linkOf(from.region, upon.region)?.kind === "strait") weight *= STRAIT_ATTACK;
-    // (Where the line was struck between two of its formations, the one that answers for that stretch is spread along it.)
-    if (thin && thin.of === from) weight *= thin.share;
-    // What the story has said is to happen: its troops strike the harder and are struck the less (director.js).
-    if (from.drive && !upon.drive) weight *= DRIVE_TILT;
-    else if (upon.drive && !from.drive) weight /= DRIVE_TILT;
-    const fortune = 1 + LUCK * (2 * drawFrom(`${run.seed}|${date}|${from.id}|${upon.id}`) - 1);
-    return (weight * fortune) / (defenceOf(run, upon, !uponWants && !upon.out) * (thin && thin.of === upon ? thin.share : 1));
-  };
-  const toll = new Map();
+  // Every blow of the day, by the one it falls on: a formation pressing another, at the odds of that blow, what the
+  // one pressing brings (its share of itself, where it presses more than one) against what the one pressed stands
+  // against it with. (One falling back presses nobody, and gives nothing.)
+  const blows = new Map();
   for (const pair of live) {
-    const onB = strike(pair.a, pair.b, pair.aWants, pair.bWants, pair.thin);
-    const onA = strike(pair.b, pair.a, pair.bWants, pair.aWants, pair.thin);
-    toll.set(pair.b, (toll.get(pair.b) ?? 0) + onB);
-    toll.set(pair.a, (toll.get(pair.a) ?? 0) + onA);
+    for (const [from, upon, wants, back] of [[pair.a, pair.b, pair.aWants, pair.bWants], [pair.b, pair.a, pair.bWants, pair.aWants]]) {
+      if (!wants || from.out) continue;
+      let weight = attackOf(from) / from.pressed;
+      if (from.region !== upon.region && from.region >= 0 && upon.region >= 0 && atlas.linkOf(from.region, upon.region)?.kind === "strait") weight *= STRAIT_ATTACK;
+      // (Where the line was struck between two of its formations, the one that answers for that stretch is spread along it.)
+      if (pair.thin && pair.thin.of === from) weight *= pair.thin.share;
+      const stands = (upon.strength / 100) * defenceOf(run, upon, !back && !upon.out) * (pair.thin && pair.thin.of === upon ? pair.thin.share : 1);
+      const list = blows.get(upon) ?? blows.set(upon, []).get(upon);
+      list.push({ from, pair, odds: weight / Math.max(1e-6, stands), back });
+    }
+  }
+  // What a blow does is a day's loss at even odds, by the square root of the odds: the one pressed loses by the odds
+  // against it, and those that pressed it, where it stood and fought back, pay ATTACK_COST times what the odds the
+  // other way come to, as the old engine had it (fronts/combat.js), shared among them by what each brought: what one
+  // formation fights back with is spread over all that come at it, so that more of them pay less each. By the odds
+  // themselves, every attacker of a side that outnumbers the other wears the defender down by the whole of its
+  // advantage, and a day's fight cost three to five times what it did. What the story has said is to happen tilts
+  // what is lost, not the odds: its troops strike the harder and are struck the less (director.js). Fortune moves
+  // each blow a little.
+  const fortune = (from, upon) => 1 + LUCK * (2 * drawFrom(`${run.seed}|${date}|${from.id}|${upon.id}`) - 1);
+  const tilt = (from, upon) => (from.drive && !upon.drive ? DRIVE_TILT : upon.drive && !from.drive ? 1 / DRIVE_TILT : 1);
+  const toll = new Map();
+  const noted = new Map(live.map((pair) => [pair, [0, 0]]));
+  const take = (troop, pair, lost) => {
+    toll.set(troop, (toll.get(troop) ?? 0) + lost);
+    noted.get(pair)[troop === pair.a ? 0 : 1] += lost;
+  };
+  for (const [upon, list] of blows) {
+    let odds = 0;
+    for (const blow of list) odds += blow.odds;
+    upon.odds = odds;
+    const { hurt, cost } = dayLosses(odds);
+    for (const blow of list) {
+      take(upon, blow.pair, hurt * (upon.out ? PURSUIT_SHARE : 1) * (blow.odds / odds) * fortune(blow.from, upon) * tilt(blow.from, upon));
+      // (Two that press each other meet in the open: each loses by the odds against it, and neither pays for an assault.)
+      if (!blow.back && !upon.out) take(blow.from, blow.pair, cost * (blow.odds / odds) * fortune(upon, blow.from) * tilt(upon, blow.from));
+    }
+  }
+  for (const pair of live) {
     pair.a.fought = true;
     pair.b.fought = true;
+    const [onA, onB] = noted.get(pair);
     run.noteFight(pair, onA, onB);
   }
   // An assault on a line costs each formation in it, by the line's level (constants.js assaultLossPerDay).

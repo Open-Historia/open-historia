@@ -67,9 +67,20 @@ export const THIN_LEAST = 0.5;
 export const SEEK_KM = Object.freeze([60, 80, 120, 180]);
 
 // ---- fighting --------------------------------------------------------------------------
-// The strength a full, ordinary, rested and supplied formation takes off one it
-// fights in a day in the open, before anything is weighed.
-export const LOSS_PER_DAY = 4;
+// What a day's fight costs, in strength, at even odds: what a formation brings to it against what the one it
+// presses stands against it with. A fight goes by the SQUARE ROOT of the odds, held between ODDS_LEAST and
+// ODDS_MOST: the one pressed loses by the odds against it, and those that press one standing its ground pay
+// ATTACK_COST times what the odds the other way come to, shared among them by what each brought (combat.js), as
+// the old engine had it (fronts/combat.js). Going by the odds themselves, the engine took three to five times the
+// old engine's losses a day, and every attacker of a side that outnumbered the other wore the defender down by the
+// whole of its advantage. At even odds the one pressed loses this much a day and the one pressing half again as
+// much: more than the old engine's 0.6 and 0.9, which had no breaking, made good a point a day in the fight and
+// moved ground instead; here a fight has to wear a formation down to break it inside a few weeks. At three to one
+// the one pressed loses 1.7 times this, and the three pay 0.87 times this between them.
+export const FIGHT_LOSS = 2;
+export const ATTACK_COST = 1.5;
+export const ODDS_LEAST = 0.3;
+export const ODDS_MOST = 3;
 // What standing its ground is worth to the one attacked.
 export const DEFENDER_EDGE = 1.25;
 // No more than this many formations can bear on one in a day: the rest wait
