@@ -81,14 +81,28 @@ export const offshoreOf = (atlas, node, km = OFFSHORE_KM) => {
   return atlas.regionAt(out[0], out[1]) < 0 ? out : [node.lng, node.lat];
 };
 
-// The harbours of the regions a country holds: [{ node, lng, lat, region }].
+// Whether a harbour is on the sea a fleet sails: the place a little out from it is water. (A region's coast is where
+// nothing of the map lies beside it, and a map drawn by hand leaves gaps between its regions inland too: a "harbour"
+// there opens on nothing. Kept with the map.)
+export const opensOnSea = (atlas, at) => {
+  const sea = harboursOf(atlas);
+  if (!sea.open) sea.open = new Map();
+  if (!sea.open.has(at)) {
+    const node = sea.nodes[at];
+    const out = offshoreOf(atlas, node);
+    sea.open.set(at, !(out[0] === node.lng && out[1] === node.lat));
+  }
+  return sea.open.get(at);
+};
+
+// The harbours of the regions a country holds that open on the sea: [{ node, lng, lat, region }].
 export const harboursHeldBy = (run, owner) => {
   const sea = harboursOf(run.atlas);
   const key = nameKey(owner);
   const found = [];
   for (const [region, nodes] of sea.byRegion) {
     if (nameKey(run.holders.holder(region)) !== key) continue;
-    for (const node of nodes) found.push({ node, ...sea.nodes[node] });
+    for (const node of nodes) if (opensOnSea(run.atlas, node)) found.push({ node, ...sea.nodes[node] });
   }
   return found.sort((one, other) => one.node - other.node);
 };
@@ -390,7 +404,7 @@ const beachOf = (run, ship) => {
   const region = run.atlas.indexOf.get(ship.order.landing);
   if (region === undefined) return null;
   const sea = harboursOf(run.atlas);
-  const nodes = sea.byRegion.get(region) ?? [];
+  const nodes = (sea.byRegion.get(region) ?? []).filter((at) => opensOnSea(run.atlas, at));
   let best = null;
   let least = Infinity;
   for (const at of nodes) {
@@ -949,10 +963,10 @@ const shoreNear = (run, owner, troops, ship, landing) => {
   const found = [];
   for (const [region, nodes] of sea.byRegion) {
     if (!run.relations.together(owner, run.holders.holder(region))) continue;
-    for (const at of nodes) found.push({ node: sea.nodes[at], at, km: kmBetween(sea.nodes[at].lng, sea.nodes[at].lat, mid[0], mid[1], run.atlas.measure) });
+    for (const at of nodes) if (opensOnSea(run.atlas, at)) found.push({ node: sea.nodes[at], at, km: kmBetween(sea.nodes[at].lng, sea.nodes[at].lat, mid[0], mid[1], run.atlas.measure) });
   }
   found.sort((one, other) => one.km - other.km || one.at - other.at);
-  const beach = (sea.byRegion.get(landing.index) ?? []).map((at) => offshoreOf(run.atlas, sea.nodes[at]));
+  const beach = (sea.byRegion.get(landing.index) ?? []).filter((at) => opensOnSea(run.atlas, at)).map((at) => offshoreOf(run.atlas, sea.nodes[at]));
   for (const { node } of found.slice(0, SHORES_TRIED)) {
     const off = offshoreOf(run.atlas, node);
     if (!run.courseKnown([ship.lng, ship.lat], off) || (beach.length > 0 && !beach.some((place) => run.courseKnown(off, place)))) continue;

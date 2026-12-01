@@ -30,7 +30,7 @@ import { decodeTroops } from "../fronts/codec.js";
 import { projectorOf } from "../fronts/frame.js";
 import { FIELD_WORKS_MOST, FLEETS_PER_POINT, FULL_STRENGTH, LAND_KINDS, MEN_PER_FORMATION, NAVY_MOST, STOCK_DAYS } from "./constants.js";
 import { fleetKindNamed } from "./fleetNames.js";
-import { navyKinds, offshoreOf } from "./naval.js";
+import { navyKinds, offshoreOf, opensOnSea } from "./naval.js";
 import { harboursOf, nearestHarbour } from "./sealanes.js";
 import { homeLng, kmBetween } from "./globe.js";
 import { FORMATIONS_PER_POINT, armyAtHome, standingSizeOf, stationsOf } from "./muster.js";
@@ -284,6 +284,7 @@ const portOf = (atlas, owner, holderOf, near) => {
   for (const [region, nodes] of sea.byRegion) {
     if (nameKey(holderOf(region)) !== key) continue;
     for (const at of nodes) {
+      if (!opensOnSea(atlas, at)) continue;
       const node = sea.nodes[at];
       const km = kmBetween(node.lng, node.lat, near[0], near[1], atlas.measure);
       if (km < least || (km === least && best && at < best.at)) {
@@ -307,7 +308,9 @@ export const raiseStandingNavies = (forces, { atlas, cities = [], holderOf, weig
   const all = normalizeForces(forces);
   const sea = harboursOf(atlas);
   const holders = new Map();
-  for (const region of sea.byRegion.keys()) {
+  for (const [region, nodes] of sea.byRegion) {
+    // (Only a coast on the sea a fleet sails: harbours that open on it.)
+    if (!nodes.some((at) => opensOnSea(atlas, at))) continue;
     const holder = clean(holderOf(region));
     if (holder && !holders.has(nameKey(holder))) holders.set(nameKey(holder), holder);
   }
@@ -329,7 +332,7 @@ export const raiseStandingNavies = (forces, { atlas, cities = [], holderOf, weig
     const ports = [];
     for (const [region, nodes] of sea.byRegion) {
       if (nameKey(holderOf(region)) !== key) continue;
-      for (const at of nodes) ports.push({ ...sea.nodes[at], at, km: seat ? kmBetween(sea.nodes[at].lng, sea.nodes[at].lat, seat.lng, seat.lat, atlas.measure) : at });
+      for (const at of nodes) if (opensOnSea(atlas, at)) ports.push({ ...sea.nodes[at], at, km: seat ? kmBetween(sea.nodes[at].lng, sea.nodes[at].lat, seat.lng, seat.lat, atlas.measure) : at });
     }
     ports.sort((one, other) => one.km - other.km || one.at - other.at);
     const bases = ports.slice(0, Math.max(1, Math.min(3, Math.ceil(count / 4))));

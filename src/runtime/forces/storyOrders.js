@@ -36,7 +36,7 @@
 import { placeKeyOf, readForceOrder } from "../forceOrders.js";
 import { BUILD_DAYS, COMMAND_KM } from "./constants.js";
 import { isWarship } from "./fleets.js";
-import { harboursHeldBy, offshoreOf } from "./naval.js";
+import { harboursHeldBy, offshoreOf, opensOnSea } from "./naval.js";
 import { harboursOf, nearestHarbour } from "./sealanes.js";
 import { refugeOf } from "./combat.js";
 import { deployAttack, deployDefence } from "./deploy.js";
@@ -168,6 +168,7 @@ const waterOf = (run, place) => {
   let best = null;
   let least = Infinity;
   for (const at of sea.byRegion.get(place.region) ?? []) {
+    if (!opensOnSea(run.atlas, at)) continue;
     const node = sea.nodes[at];
     const km = kmBetween(node.lng, node.lat, place.at[0], place.at[1], run.atlas.measure);
     if (km < least) {
@@ -196,6 +197,7 @@ const blockadedAt = (run, owner, place) => {
     const holder = run.holders.holder(region);
     if (!holder || !run.relations.hostile(owner, holder)) continue;
     for (const at of nodes) {
+      if (!opensOnSea(run.atlas, at)) continue;
       const node = sea.nodes[at];
       const km = kmBetween(node.lng, node.lat, place.at[0], place.at[1], run.atlas.measure);
       if (km <= reach && (km < least || (km === least && holder < best))) {
