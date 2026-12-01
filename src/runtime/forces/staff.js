@@ -260,17 +260,15 @@ export const plainStaff = (run, owner, posture = "attack") => {
 // command's `pool`: trialPool.js), the war is the same war.
 export const createStaff = ({ players = [], every = STAFF_EVERY_DAYS, postureOf = null, command = plainStaff } = {}) => {
   const played = new Set((Array.isArray(players) ? players : []).map(nameKey));
-  const last = new Map();
-  // (Who was making an incursion on each at its last look.)
-  const marks = new Map();
-  let seen = null;
   const halves = typeof command.prepare === "function";
   // The day's looks: each country that looks today, in the order of its name, as it looks (a command in one go), or
-  // its first half (a command in two).
+  // its first half (a command in two). When each staff last looked, whom it fought then and who was making an
+  // incursion on it are the world's (run.staffs: kept from turn to turn, state.js), so that a turn's run does not begin
+  // with every staff looking again on its first day: what one had decided a day before the turn ended (a withdrawal, a
+  // line to hold) stands its days like any other. One looks again when its days are up, or the day the wars it fights
+  // or the incursions made on it are not what they were when it last looked.
   const look = (run, day) => {
-    // A war begun, joined or ended is looked at the same day by everybody.
-    const changed = seen !== run.relations;
-    seen = run.relations;
+    const memory = run.staffs ?? (run.staffs = new Map());
     const owners = new Map();
     for (const troop of run.troops) if (!troop.gone && !played.has(troop.key) && !owners.has(troop.key)) owners.set(troop.key, troop.owner);
     const prepared = [];
@@ -281,13 +279,18 @@ export const createStaff = ({ players = [], every = STAFF_EVERY_DAYS, postureOf 
       // takes nothing of theirs. Whether it goes to war over it is the story's (Game/AI/incursionsPrompt.js).
       const struck = typeof run.incursionsOn === "function" ? run.incursionsOn(owner) : [];
       const atWar = run.relations.atWar(owner);
-      if (!atWar && struck.length === 0) continue;
-      // (An incursion begun or ended is looked at the same day, as a war is.)
+      if (!atWar && struck.length === 0) {
+        // (At peace it fights nobody: a war begun again after is news.)
+        const known = memory.get(key);
+        if (known && (known.foes || known.struck)) memory.set(key, { ...known, foes: "", struck: "" });
+        continue;
+      }
+      // (A war begun, joined or ended, or an incursion begun or ended, is looked at the same day.)
       const mark = struck.join("|");
-      const news = marks.get(key) !== mark;
-      marks.set(key, mark);
-      if (!changed && !news && last.has(key) && day - last.get(key) < every) continue;
-      last.set(key, day);
+      const foes = run.relations.enemiesOf(owner).map(nameKey).sort().join("|");
+      const known = memory.get(key);
+      if (known && known.foes === foes && known.struck === mark && day - known.looked < every) continue;
+      memory.set(key, { mobilised: -Infinity, mobilisedDate: "", ...known, owner, looked: day, lookedDate: run.dateOf(day), foes, struck: mark });
       const posture = !atWar ? "defend" : typeof postureOf === "function" ? postureOf(owner) : "attack";
       if (!halves) {
         command(run, owner, posture);

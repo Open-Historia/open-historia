@@ -48,6 +48,8 @@
 //                 its id (a country's call-up of no type is raised as its mix is)
 //     parts       [{ due, owner, by, units, order, marks, under }]: parts of formations laid out by a staff or
 //                 the story that wait to step off (deploy.js; partsOf below)
+//     staffs      [{ owner, looked, foes, struck, mobilised }]: what each staff of a country nobody plays last did
+//                 (staff.js; staffsOf below)
 //     mustered    [name, ...]: who has been given the army it keeps in peace
 //                 (begin.js). Nobody is given one twice: an army that is
 //                 destroyed is not there again the next turn
@@ -308,7 +310,7 @@ function writtenDown() {
 export const SEATED = 1;
 // (Forces with no formations have nobody to keep apart.)
 const seatedOf = (value, formations) => (formations.length === 0 || Number(value) >= SEATED ? SEATED : 0);
-export const emptyForces = () => read({ v: FORCES_VERSION, next: 1, formations: [], armies: [], orders: [], lines: {}, clock: 0, claims: {}, bases: {}, shares: {}, spots: {}, callups: [], parts: [], mustered: [], guessed: [], perPoint: FORMATIONS_PER_POINT, seated: SEATED, filled: [], gone: null, tracks: emptyTracks() });
+export const emptyForces = () => read({ v: FORCES_VERSION, next: 1, formations: [], armies: [], orders: [], lines: {}, clock: 0, claims: {}, bases: {}, shares: {}, spots: {}, callups: [], parts: [], staffs: [], mustered: [], guessed: [], perPoint: FORMATIONS_PER_POINT, seated: SEATED, filled: [], gone: null, tracks: emptyTracks() });
 
 // A formation read through its bounds, from a record or a row (formationRow); null where it is none.
 export const formationRecord = (given) => {
@@ -692,6 +694,27 @@ const partsOf = (value) => {
   return out;
 };
 
+// What each staff of a country nobody plays last did (staff.js), kept from turn to turn: [{ owner, looked, foes,
+// struck, mobilised }], the date it last looked at its war, whom it was fighting then and who was making an incursion
+// on it (each their names as compared, joined by "|"), and the date it last called men up beyond what it keeps (a
+// mobilisation, staff.js). Each turn's run began with every staff looking on its first day, whenever it had looked
+// last: what a staff had just decided (a withdrawal, a line) was decided again, often otherwise.
+const STAFFS_MOST = 4000;
+const staffsOf = (value) => {
+  const out = [];
+  const seen = new Set();
+  for (const entry of list(value)) {
+    const owner = clean(entry?.owner);
+    const key = owner.toLowerCase();
+    if (!owner || seen.has(key) || out.length >= STAFFS_MOST) continue;
+    seen.add(key);
+    const record = { owner, looked: clean(entry?.looked, 40), foes: clean(entry?.foes, 2000), struck: clean(entry?.struck, 2000) };
+    const mobilised = clean(entry?.mobilised, 40);
+    out.push(mobilised ? { ...record, mobilised } : record);
+  }
+  return out;
+};
+
 // What fell in the last turn for being surrounded (taking.js fillSurrounded), a pocket each: [{ at, from, to,
 // regions, whole, shape? }], the date it fell, who lost it and who took it, the regions it took in and of those
 // the ones it took wholly, and the shape of all of it as the map draws it (forcesFillShapes.js, a MultiPolygon's
@@ -793,7 +816,7 @@ const readForces = (value) => {
   const claims = claimsOf(value.claims);
   const mustered = musteredOf(value.mustered);
   const guessed = musteredOf(value.guessed);
-  return read({ v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), clock: Math.round(numberIn(value.clock, 0, 1e7, 0)), claims, bases: basesOf(value.bases, claims), shares: sharesOf(value.shares, claims), spots: spotsOf(value.spots, claims), callups: callupsOf(value.callups), parts: partsOf(value.parts), mustered, guessed, perPoint: perPointOf(value.perPoint, mustered, formations), seated: seatedOf(value.seated, formations), filled: filledOf(value.filled), gone: goneOf(value.gone), tracks: tracksOf(value.tracks, seen) });
+  return read({ v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), clock: Math.round(numberIn(value.clock, 0, 1e7, 0)), claims, bases: basesOf(value.bases, claims), shares: sharesOf(value.shares, claims), spots: spotsOf(value.spots, claims), callups: callupsOf(value.callups), parts: partsOf(value.parts), staffs: staffsOf(value.staffs), mustered, guessed, perPoint: perPointOf(value.perPoint, mustered, formations), seated: seatedOf(value.seated, formations), filled: filledOf(value.filled), gone: goneOf(value.gone), tracks: tracksOf(value.tracks, seen) });
 };
 
 // A new id of a kind ("f" a formation, "a" an army, "o" an order), and the forces with the number spent.
@@ -917,6 +940,7 @@ export const renameInForces = (forces, from, to) => {
     orders: all.orders.map((order) => swap(swap(order), "target")),
     callups: all.callups.map((callup) => swap(callup)),
     parts: all.parts.map((part) => ({ ...swap(part), order: swap(part.order, "target") })),
+    staffs: all.staffs.map((entry) => swap(entry)),
     claims,
     gone,
     bases,
@@ -980,6 +1004,7 @@ export const withoutPolityInForces = (forces, code, { heirOf = () => "", holderO
     orders: all.orders.filter((order) => !is(order.owner)),
     callups: all.callups.filter((callup) => !is(callup.owner)),
     parts: all.parts.filter((part) => !is(part.owner)),
+    staffs: all.staffs.filter((entry) => !is(entry.owner)),
     claims,
     bases,
     shares,

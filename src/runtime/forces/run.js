@@ -357,6 +357,22 @@ export const createForcesRun = (input = {}) => {
     if (order.stand) for (const troop of troops) troop.stand = true;
   }
   // The parts of formations that wait to step off (deploy.js), each on the day of this run its date falls on.
+  // What each staff last did (staff.js), by its country's name as compared: { owner, looked, foes, struck, mobilised },
+  // each date as the run's day it was (below its first day for one before the run; -Infinity where the date cannot be
+  // counted), and the date as it was written, kept where the run changes nothing of it.
+  const dayOfDate = (date) => {
+    const worked = date && daysSince ? Number(daysSince(date)) : NaN;
+    return Number.isFinite(worked) ? -worked : -Infinity;
+  };
+  run.staffs = new Map(stored.staffs.map((entry) => [nameKey(entry.owner), {
+    owner: entry.owner,
+    looked: dayOfDate(entry.looked),
+    lookedDate: entry.looked,
+    foes: entry.foes,
+    struck: entry.struck,
+    mobilised: dayOfDate(entry.mobilised),
+    mobilisedDate: entry.mobilised ?? "",
+  }]));
   // (A copy of the war trying a plan is told how many of its days off each is, `after`: planner.js.)
   run.formationParts = stored.parts.map(({ due, after, ...part }) => {
     const worked = Number.isFinite(after) ? -after : daysSince && due ? Number(daysSince(due)) : 0;
@@ -963,6 +979,8 @@ export const createForcesRun = (input = {}) => {
       callups: run.callups.map(({ began: _began, ...callup }) => callup),
       // (The parts still waiting to step off, each with the date it does: deploy.js.)
       parts: (run.formationParts ?? []).map(({ day, ...part }) => ({ ...part, due: dateOf(day) })),
+      // (What each staff last did, its dates as written: staff.js.)
+      staffs: [...run.staffs.values()].map((entry) => ({ owner: entry.owner, looked: entry.lookedDate, foes: entry.foes, struck: entry.struck, ...(entry.mobilisedDate ? { mobilised: entry.mobilisedDate } : {}) })),
       // (Who has been given its peacetime army, and at what size, goes on as it came: begin.js reads it next turn.)
       mustered: stored.mustered,
       guessed: stored.guessed,

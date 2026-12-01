@@ -10,6 +10,35 @@ import { war, worldOf } from "./testKit.js";
 const legend = { A: "Aland", B: "Borduria", N: "Neutralia" };
 const atWar = [war("Aland", "Borduria")];
 
+test("a staff does not look again at the start of every turn: when it last looked is kept with the world", () => {
+  const kit = worldOf({ layout: ["AAB", "AAB"], legend, wars: atWar });
+  kit.stand("Aland", 0, 0);
+  kit.stand("Borduria", 0, 2);
+  const looks = [];
+  const staff = () => createStaff({ command: (run, owner) => looks.push(`${owner} ${run.dateOf(run.day)}`) });
+  // The first turn: ten days, "d0" to "d9". The next begins on the tenth: "e0" is "d10".
+  const first = kit.begin({ staff: staff() });
+  for (let day = 0; day < 10; day += 1) first.step();
+  assert.deepEqual(looks.filter((entry) => entry.startsWith("Aland")), ["Aland d0", "Aland d5"]);
+  const saved = first.result().forces;
+  assert.ok(saved.staffs.some((entry) => entry.owner === "Aland" && entry.looked === "d5" && entry.foes === "borduria"), "kept: when, and whom it fought");
+  kit.forces = saved;
+  looks.length = 0;
+  const daysSince = (date) => (date.startsWith("d") ? 10 - Number(date.slice(1)) : -Number(date.slice(1)));
+  const next = kit.begin({ staff: staff(), dateOf: (day) => `e${day}`, daysSince });
+  for (let day = 0; day < 6; day += 1) next.step();
+  assert.deepEqual(looks.filter((entry) => entry.startsWith("Aland")), ["Aland e0", "Aland e5"], "on its own days, not again on the turn's first: d10 is e0");
+  // A war its country is in that changes is looked at the same day.
+  kit.forces = next.result().forces;
+  looks.length = 0;
+  const later = kit.begin({ staff: staff(), dateOf: (day) => `f${day}`, daysSince: (date) => (date.startsWith("e") ? 6 - Number(date.slice(1)) : -Number(date.slice(1))), wars: [] });
+  later.step();
+  assert.deepEqual(looks, [], "at peace, nobody looks");
+  later.setWars(atWar);
+  later.step();
+  assert.ok(looks.includes("Aland f1"), "a war begun is looked at the day it begins");
+});
+
 test("a country's army: what it can field, what it keeps in peace, and of which kinds", () => {
   assert.equal(armySizeOf(24), 576);
   assert.equal(standingSizeOf(24), 144);
