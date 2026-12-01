@@ -204,3 +204,27 @@ test("a formation whose arrow is bent goes by the place it turns at, and that it
   assert.ok(Math.min(...track.map((at) => km(at, turn))) < 2 * TAKE_KM[1] + 10, "it went by the turn");
   assert.ok(track.every((at) => km(at, kit.place(0, 1)) > 15), "not straight along the top row");
 });
+
+test("on a front that bends each formation's arrow goes straight out from its own stretch of it, where that is near the way drawn", () => {
+  // Borduria's corner: Aland above it and to the west of it; an advance dragged south-east.
+  const kit = worldOf({ layout: ["AAAA", "ABBB", "ABBB"], legend: { A: "Aland", B: "Borduria" }, step: 0.5 });
+  const above = kit.stand("Aland", 0, 2, { north: -0.3 });
+  const beside = kit.stand("Aland", 2, 0, { east: 0.3 });
+  const from = kit.place(1, 1);
+  const drawn = [from, [from[0] + 0.5, from[1] - 0.35]];
+  const landOf = (id) => kit.map.owners.get(id) ?? "";
+  const plan = advanceFor({ drawn, forces: kit.forces, player: "Aland", picked: [above.id, beside.id], atlas: kit.atlas, landOf });
+  const wayOf = (formation) => {
+    const way = plan.arrows.find((entry) => entry.unit === formation.id).way;
+    return localKm(way[1][0], way[1][1], way[0][0], way[0][1], kit.atlas.measure);
+  };
+  const [ax, ay] = wayOf(above);
+  const [bx, by] = wayOf(beside);
+  assert.ok(ay < 0 && Math.abs(ax) < Math.abs(ay) / 2, `the one above goes south, straight out of its stretch (${ax.toFixed(1)}, ${ay.toFixed(1)})`);
+  assert.ok(bx > 0 && Math.abs(by) < Math.abs(bx) / 2, `the one to the west goes east (${bx.toFixed(1)}, ${by.toFixed(1)})`);
+  // Without the map's holders, every arrow is the one drawn.
+  const plain = advanceFor({ drawn, forces: kit.forces, player: "Aland", picked: [above.id, beside.id], atlas: kit.atlas });
+  const ways = plain.arrows.map((entry) => localKm(entry.way[1][0], entry.way[1][1], entry.way[0][0], entry.way[0][1], kit.atlas.measure));
+  const turnOf = ([x, y]) => Math.atan2(x, y);
+  assert.ok(Math.abs(turnOf(ways[0]) - turnOf(ways[1])) < 0.01, "each sets off the way drawn");
+});

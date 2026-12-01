@@ -567,8 +567,11 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
 
   // What is named on the map with a tool in hand (Map/ForcesTools.jsx, WarRoomTools.jsx).
   const atlasRef = useRef(view?.atlas ?? null);
+  // (Who holds each region in the records: an advance's arrows go straight out from each stretch of the front. advance.js)
+  const landOfRef = useRef(view?.landOf ?? null);
   useEffect(() => {
     atlasRef.current = view?.atlas ?? null;
+    landOfRef.current = view?.landOf ?? null;
   }, [view]);
   // (And who holds the ground, the player and its towns, for the town a call-up is to form up nearest; and the forces,
   // for an advance's arrows.)
@@ -603,7 +606,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
       } else if (named === "advance" && way?.length >= 2) {
         // An advance: each formation picked out along its own arrow, the way and as far as the one dragged, as the map
         // showed them while it was dragged (runtime/forces/advance.js; Map/AdvanceLayers.jsx).
-        const plan = advanceFor({ drawn: way, forces: forcesRef.current, player: playerRef.current, picked: pickedRef.current, atlas: atlasRef.current });
+        const plan = advanceFor({ drawn: way, forces: forcesRef.current, player: playerRef.current, picked: pickedRef.current, atlas: atlasRef.current, landOf: landOfRef.current });
         const order = advanceOrder(plan);
         if (!order) setNotice("None of the formations picked out can go that way.");
         else {

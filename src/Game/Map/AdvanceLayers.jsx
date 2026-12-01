@@ -35,7 +35,7 @@ const AdvanceLayers = () => {
   const view = useForcesView();
   const data = useMemo(() => {
     if (!dragged) return EMPTY;
-    const plan = advanceFor({ drawn: [dragged.from, dragged.to], forces, player, picked, atlas: view?.atlas ?? null });
+    const plan = advanceFor({ drawn: [dragged.from, dragged.to], forces, player, picked, atlas: view?.atlas ?? null, landOf: view?.landOf ?? null });
     return plan ? advanceFeatures(plan) : EMPTY;
   }, [dragged, forces, player, picked, view]);
   if (!roomOpen) return null;
