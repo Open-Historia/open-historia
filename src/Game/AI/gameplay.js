@@ -29,6 +29,7 @@ import { uiString } from "../../runtime/translator.js";
 import { withTurnSeaBattles } from "../../runtime/naval/record.js";
 import { withFrontFortifications } from "../../runtime/warGeography.js";
 import { zoneWeatherFor } from "../../runtime/zoneWeather.js";
+import { logForcesWars } from "../../runtime/forces/warLog.js";
 import { militaryLookup } from "../../runtime/militaryStats.js";
 import { applyCountryCapabilityPatchToWorld, validateCountryCapabilityPatch } from "../../runtime/countryCapabilities.js";
 import { MILITARY_CHANGE_RULE, describeMilitaryStanding } from "../../runtime/militaryStanding.js";
@@ -9627,6 +9628,8 @@ const applySimulationResult = async ({
       // And the armies as the forces engine left them, with the lines as its fighting left them. (Its troops
       // are not on battlefields: an old save's are carried over once, and its battlefields let go.)
       ...(turnForces ? { forces: turnForces.forces, battlefields: [], fortifications: turnForces.fortifications, units: withTurnForces(baseWorld, turnForces).units } : null),
+      // And what each war came to in the run, for its after-action report when it ends (runtime/forces/warLog.js).
+      ...(turnForces ? { forcesWarLog: logForcesWars(baseWorld?.forcesWarLog, { wars: baseWorld?.wars, result: turnForces, date: nextGame.gameDate }) } : null),
       // And the transporters as the run left them, with those the answer ordered.
       ...(turnFronts?.transports ? { transports: turnFronts.transports } : null),
       // The missiles and bombing runs this answer told of, for the map to play; those of older turns are let go.

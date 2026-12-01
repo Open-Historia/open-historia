@@ -17,7 +17,9 @@ import { diffGameDays } from "../../runtime/gameDates.js";
 const LARGE_TOWN = 100000;
 export const momentWeight = (moment) => {
   if (moment?.k === "city") return moment.capital ? 100 : Number(moment.size) >= LARGE_TOWN ? 70 + Math.min(20, Number(moment.size) / 500000) : 30 + Math.min(20, Number(moment.size) / 10000);
-  if (moment?.k === "pocket") return 80;
+  if (moment?.k === "pocket" || moment?.k === "ring") return 80;
+  if (moment?.k === "region") return 55;
+  if (moment?.k === "battle") return 25 + Math.min(30, 3 * (Number(moment.days) || 0));
   if (moment?.k === "breached") return 75;
   if (moment?.k === "siege") return 65;
   if (moment?.k === "counter") return 60;
@@ -63,6 +65,37 @@ export const talliesOf = (chronicle) => [0, 1].map((side) => {
 // The reports there are for a player's country: each closed battlefield it fought on that kept its chronicle, newest first.
 export const reportsFor = (battlefields, country) => normalizeBattlefields(battlefields)
   .filter((record) => record.status === "closed" && record.chronicle && battlefieldSideOf(record, country) >= 0)
+  .sort((a, b) => (String(b.closedDate) > String(a.closedDate) ? 1 : String(b.closedDate) < String(a.closedDate) ? -1 : 0));
+
+// The reports of the wars fought on the forces engine, which has no battlefields: each war the player was a party
+// to that has ended, made from what its runs came to, turn by turn (world.forcesWarLog: runtime/forces/warLog.js),
+// in the shape a closed battlefield's report is read in: { name, sides, openedDate, closedDate, chronicle: { moments,
+// strength }, forces: { lost, regions } }. Newest first. A war that has not ended has none.
+export const forcesReportsFor = (world, country) => {
+  const log = world?.forcesWarLog;
+  if (!log || typeof log !== "object") return [];
+  const wars = new Map((Array.isArray(world?.wars) ? world.wars : []).map((war) => [String(war?.id ?? ""), war]));
+  const reports = [];
+  for (const [id, entry] of Object.entries(log)) {
+    const war = wars.get(id);
+    const closedDate = war ? (war.status === "ended" ? String(war.endedDate || war.lastUpdatedDate || entry.closed || "") : "") : String(entry.closed ?? "");
+    if (!closedDate) continue;
+    const record = {
+      name: String(entry.title || war?.title || ""),
+      sides: entry.sides,
+      openedDate: String(entry.opened || war?.startedDate || ""),
+      closedDate,
+      status: "closed",
+      chronicle: { moments: entry.moments ?? [], strength: entry.strength ?? [] },
+      forces: { lost: entry.lost ?? [0, 0], regions: entry.regions ?? [0, 0] },
+    };
+    if (record.name && battlefieldSideOf(record, country) >= 0) reports.push(record);
+  }
+  return reports.sort((a, b) => (a.closedDate < b.closedDate ? 1 : a.closedDate > b.closedDate ? -1 : 0));
+};
+
+// Every report there is for the player's country: the battlefields' and the forces engine's wars', newest first.
+export const allReportsFor = (world, country) => [...reportsFor(world?.battlefields, country), ...forcesReportsFor(world, country)]
   .sort((a, b) => (String(b.closedDate) > String(a.closedDate) ? 1 : String(b.closedDate) < String(a.closedDate) ? -1 : 0));
 
 // What a report is known by, in a campaign: the battlefield and the day it closed.
