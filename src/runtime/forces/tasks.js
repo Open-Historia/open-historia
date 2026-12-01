@@ -64,7 +64,7 @@
 import { ARRIVED_KM, ATTACK_STOP, CONTACT_KM, FRONTAGE, LINE_GAP, SEEK_KM, SPREAD_KM, TAKE_KM } from "./constants.js";
 import { KM_PER_DEGREE, arcTan2, bearingOf, cosine, cosineOfDegrees, drawFrom, homeLng, kmBetween, localKm, offsetBy, placeAlong, sine, spiralStep, unwrapLng, wayKm } from "./globe.js";
 import { ashore } from "./ashore.js";
-import { fallBackPlace, holdTheLine } from "./front.js";
+import { fallBackPlace, holdTheLine, keepTheFront } from "./front.js";
 import { mayStand } from "./march.js";
 import { intentDay, intentMorning, keepToIntent } from "./intent.js";
 import { nameKey } from "./parties.js";
@@ -526,7 +526,33 @@ const taskOfTake = (run, order) => {
     }
     // It keeps to the place it was making for while that is still to be taken, and is not well behind it: ground
     // the line has gone past is the reserve's to see to, and falls by itself once it is cut off.
-    const behindOf = (gx, gy) => (gx - x) * fx + (gy - y) * fy;
+    // (Ahead of it is outward from where it stands: toward the nearest of the ground still to be taken, its own way
+    // forward. One arrow for the whole order turned those on a curved front along it, or back on themselves; each now
+    // faces straight out from its own stretch of the front, as the old engine's general advance did. Where it stands on
+    // that ground already, the way the order faces. Settled the first time the formation is read for the regions gone at
+    // now, and kept, as the order's own facing is: one that turned as it went would cross its own lane.)
+    let nx = fx;
+    let ny = fy;
+    const outwardKey = `${order.id}|${order.waveKey}`;
+    if (troop.outward?.key === outwardKey) [nx, ny] = troop.outward.way;
+    else {
+      let least = Infinity;
+      let near = -1;
+      for (let at = 0; at < places.length; at += 1) {
+        const square = (xs[at] - x) * (xs[at] - x) + (ys[at] - y) * (ys[at] - y);
+        if (square < least) {
+          least = square;
+          near = at;
+        }
+      }
+      const km = Math.sqrt(least);
+      if (near >= 0 && km > BESIDE * TAKE_KM[run.era]) {
+        nx = (xs[near] - x) / km;
+        ny = (ys[near] - y) / km;
+      }
+      troop.outward = { key: outwardKey, way: [nx, ny] };
+    }
+    const behindOf = (gx, gy) => (gx - x) * nx + (gy - y) * ny;
     const kept = troop.sweepGoal;
     if (kept && kmBetween(troop.lng, troop.lat, kept[0], kept[1], measure) > ARRIVED_KM && !friend(ground.holderAt(kept[0], kept[1], kept[2]))) {
       const [kx, ky] = localKm(kept[0], kept[1], middle[0], middle[1], measure);
@@ -1042,6 +1068,8 @@ export const assignTasks = (run) => {
   intentDay(run);
   // Those holding a line between orders give ground, slide to the fighting and come up behind a front gone on (front.js).
   holdTheLine(run);
+  // Those conquering keep their rank and their room, and are pressed aside by strong defenders ahead (front.js).
+  keepTheFront(run);
   // A broken formation falls back, whatever it was told: to one place, straight back where it can (front.js
   // fallBackPlace), chosen once each time it breaks.
   for (const troop of run.troops) {

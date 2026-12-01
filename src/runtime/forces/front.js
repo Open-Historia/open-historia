@@ -34,7 +34,7 @@
 // Pure, the same on every machine (every list in the run's own order), and runs in bare node.
 
 import { samplesOf } from "./atlas.js";
-import { COME_UP_FROM, COME_UP_TO, CONTACT_KM, DEEP_KM, FALL_BACK_SEARCH_KM, FRONT_KM_OF_TAKE, GAVE_REST_DAYS, HOLD_BACK_TO, MARCH_KM, OUTFLANKED_FROM_KM, OUTFLANKED_NARROW, OUTFLANKED_NECK_KM, SLIDE_BAND, SLIDE_FAR_KM, SLIDE_KM, SLIDE_LEAST_DEPTH, SLIDE_NEAR_KM, STRAIGHT_FURTHER, TAKE_KM, TRIAL_FIDELITY } from "./constants.js";
+import { ATTACK_LAPSE_DAYS, COME_UP_FROM, COME_UP_TO, CONTACT_KM, DEEP_KM, LINE_GAP, RANK_BAND_KM, RANK_KM, RANK_LEAST, RANK_SLACK_KM, ROOM_KM, SPREAD_ROOM_KM, STALL_DAYS, STALL_KM, STEER_KM, STEER_PRESS, FALL_BACK_SEARCH_KM, FRONT_KM_OF_TAKE, GAVE_REST_DAYS, HOLD_BACK_TO, MARCH_KM, OUTFLANKED_FROM_KM, OUTFLANKED_NARROW, OUTFLANKED_NECK_KM, SLIDE_BAND, SLIDE_FAR_KM, SLIDE_KM, SLIDE_LEAST_DEPTH, SLIDE_NEAR_KM, STRAIGHT_FURTHER, TAKE_KM, TRIAL_FIDELITY } from "./constants.js";
 import { waitingOrders } from "./deploy.js";
 import { kmBetween, localKm, offsetBy } from "./globe.js";
 import { inContactAt } from "./march.js";
@@ -259,4 +259,148 @@ export const fallBackPlace = (run, troop) => {
   if (!refuge) return straight;
   const far = (place) => kmBetween(troop.lng, troop.lat, place[0], place[1], measure);
   return far(straight) <= far(refuge) * STRAIGHT_FURTHER + 1 ? straight : refuge;
+};
+
+// ---- a front that goes forward as a front -------------------------------------------------------------
+
+// Each conquering formation on its way (taking ground, or sent along a way, and not going for an enemy formation of
+// its own), measured by where it stands, not by how far it has come: its way today is from where it stands toward
+// where it is going. Of every country's, whatever order each is under (constants.js RANK_*, SPREAD_ROOM_KM, STEER_*):
+//   its rank   farther forward along its own way than those of its side about it, those abreast the more, by more
+//              than the slack: it waits a share of its day, the more the farther, to all but RANK_LEAST of it
+//   its room   more of its side close on one hand than the other: it eases its way over toward the emptier
+//   steering   strong defenders ahead of it press its way aside, toward the weaker ground
+// What it is eased aside by (`aside`, km to the right of its way) is kept from day to day while it lasts, and fades
+// when nothing presses it. Those that keep to these are the lanes of an order to take ground, whoever gave it (a group
+// sent along a way or to a place keeps its line by how far each has come: intent.js holdTogether); the line they keep
+// to is every conquering formation of their side about them, but their own order's reserve following behind by
+// design. The story's are followed to the letter. A copy of the war trying a plan does none of it.
+export const keepTheFront = (run) => {
+  if (run.fidelity === TRIAL_FIDELITY) return;
+  const { atlas, era, relations } = run;
+  const { measure } = atlas;
+  const scale = scaleOf(era);
+  const ways = new Map();
+  const sheet = sheetOf(measure);
+  // (The story's orders are followed to the letter: director.js, intent.js.)
+  const storyOrders = new Set(run.orders.filter((order) => order.by === "story").map((order) => order.id));
+  for (const troop of run.troops) {
+    if (troop.gone || troop.out || troop.region < 0 || troop.mode !== "conquer") continue;
+    // (Every one of a side's conquering formations is the line the others keep to, one held in a fight the most of all;
+    // those on their way are the ones that keep to it.)
+    sheet.add(troop);
+    if (troop.drive || troop.detour || storyOrders.has(troop.orderId)) continue;
+    const { task } = troop;
+    if (!task || task.prey || (task.kind !== "take" && task.kind !== "go") || !Array.isArray(task.goal)) continue;
+    const [x, y] = localKm(task.goal[0], task.goal[1], troop.lng, troop.lat, measure);
+    const length = Math.sqrt(x * x + y * y);
+    if (!(length > 1)) continue;
+    ways.set(troop, [x / length, y / length]);
+  }
+  if (ways.size === 0) return;
+  const rank = RANK_KM * scale;
+  const slack = RANK_SLACK_KM * scale;
+  const band = RANK_BAND_KM * scale;
+  const room = SPREAD_ROOM_KM * scale;
+  const steer = STEER_KM * scale;
+  const gap = LINE_GAP * TAKE_KM[era];
+  for (const [troop, [fx, fy]] of ways) {
+    let lead = 0;
+    let weight = 0;
+    let left = 0;
+    let right = 0;
+    for (const other of sheet.near(troop.lng, troop.lat, rank)) {
+      if (other === troop || !relations.together(troop.owner, other.owner)) continue;
+      // (Its own order's reserve, following in rows behind the line by design, is no part of the line it keeps to.)
+      if (other.orderId && other.orderId === troop.orderId && other.task?.kind === "take" && !other.sweepGoal && !other.task.prey) continue;
+      const [x, y] = localKm(other.lng, other.lat, troop.lng, troop.lat, measure);
+      const km = Math.sqrt(x * x + y * y);
+      if (!(km > 0) || km > rank) continue;
+      const along = x * fx + y * fy;
+      const across = x * fy - y * fx;
+      const abreast = (across * across) / (across * across + along * along);
+      lead -= abreast * (1 - km / rank) * along;
+      weight += abreast * (1 - km / rank);
+      if (km <= room && Math.abs(across) > 1e-6) {
+        if (across > 0) right += 1;
+        else left += 1;
+      }
+    }
+    // (A group sent along a way, or to a place, keeps its line by how far each has come: intent.js holdTogether.)
+    if (troop.task.kind === "take" && troop.sweepGoal && weight > 0 && lead / weight > slack) troop.wait = Math.max(troop.wait ?? 0, Math.min(1 - RANK_LEAST, ((1 - RANK_LEAST) * (lead / weight - slack)) / band));
+    // Its room, and what presses it aside: the strength of the enemy ahead of it on either hand. (Only where it takes
+    // ground across a lane of its own: one sent along a way, or to a place, goes there.)
+    if (troop.task.kind !== "take") continue;
+    let push = left > right ? ROOM_KM * scale : right > left ? -ROOM_KM * scale : 0;
+    let press = 0;
+    for (const enemy of run.nearby ? run.nearby.near(troop.lng, troop.lat, steer) : []) {
+      if (enemy.gone || enemy.out || !relations.hostile(troop.owner, enemy.owner)) continue;
+      const [x, y] = localKm(enemy.lng, enemy.lat, troop.lng, troop.lat, measure);
+      const km = Math.sqrt(x * x + y * y);
+      const along = x * fx + y * fy;
+      if (!(along > 0) || km > steer) continue;
+      const across = x * fy - y * fx;
+      press += (enemy.strength / 100) * (1 - km / steer) * (across >= 0 ? -1 : 1);
+    }
+    if (press !== 0) push += Math.sign(press) * Math.min(1, Math.abs(press)) * STEER_PRESS * gap;
+    const was = troop.aside ?? 0;
+    troop.aside = push !== 0 ? Math.max(-gap, Math.min(gap, was + push)) : Math.sign(was) * Math.max(0, Math.abs(was) - ROOM_KM * scale);
+    if (!troop.aside) continue;
+    const goal = troop.task.goal;
+    const moved = offsetBy(goal[0], goal[1], fy * troop.aside, -fx * troop.aside, measure);
+    if (atlas.regionAt(moved[0], moved[1]) < 0) continue;
+    troop.task = { ...troop.task, goal: goal.length > 2 ? [moved[0], moved[1], goal[2]] : moved };
+  }
+};
+
+// The orders that come to nothing (constants.js STALL_*, ATTACK_LAPSE_DAYS): each evening, where the formations of an
+// order to take or attack that its staff or a general gave stand, kept for STALL_DAYS; one whose formations have gone
+// forward less than STALL_KM in that time is given up, they are free again, and their staff looks again the next
+// morning (staff.js createStaff: its days are up). One that is breaching a fortified line, or that the story sent, is
+// never given up so. And one that nobody has given again in ATTACK_LAPSE_DAYS lapses, whoever gave it.
+export const watchStalls = (run) => {
+  if (run.fidelity === TRIAL_FIDELITY) return;
+  const { measure } = run.atlas;
+  const scale = scaleOf(run.era);
+  const marks = run.stallMarks ?? (run.stallMarks = new Map());
+  const give = (order, reason) => {
+    order.state = "stopped";
+    order.reason = reason;
+    order.closed = run.dateOf(run.day);
+    for (const troop of order.troops) if (troop.orderId === order.id) troop.orderId = "";
+    marks.delete(order.id);
+    run.wake(order.owner);
+    const entry = run.staffs?.get(nameKey(order.owner));
+    if (entry) entry.looked = -Infinity;
+    run.say({ k: "order", order: order.id, owner: order.owner, state: "stopped", reason, what: order.kind });
+  };
+  for (const order of run.orders) {
+    if ((order.state !== "standing" && order.state !== "under-way") || (order.kind !== "take" && order.kind !== "attack")) continue;
+    const troops = order.troops.filter((troop) => !troop.gone && troop.orderId === order.id);
+    if (troops.length === 0) continue;
+    const age = typeof run.dayOfDate === "function" ? run.day - run.dayOfDate(order.issued) : -Infinity;
+    if (order.by !== "story" && age >= ATTACK_LAPSE_DAYS) {
+      give(order, `nobody gave it again in ${ATTACK_LAPSE_DAYS} days`);
+      continue;
+    }
+    if (order.by !== "staff" && order.by !== "general") continue;
+    if (troops.some((troop) => troop.wall || troop.drive)) {
+      marks.delete(order.id);
+      continue;
+    }
+    const kept = marks.get(order.id) ?? [];
+    kept.push(new Map(troops.map((troop) => [troop.id, [troop.lng, troop.lat]])));
+    if (kept.length > STALL_DAYS + 1) kept.shift();
+    marks.set(order.id, kept);
+    if (kept.length < STALL_DAYS + 1) continue;
+    let gone = 0;
+    let counted = 0;
+    for (const troop of troops) {
+      const then = kept[0].get(troop.id);
+      if (!then) continue;
+      gone += kmBetween(then[0], then[1], troop.lng, troop.lat, measure);
+      counted += 1;
+    }
+    if (counted > 0 && gone / counted < STALL_KM * scale) give(order, `its formations gained no ground in ${STALL_DAYS} days`);
+  }
 };

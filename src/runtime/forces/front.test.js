@@ -91,6 +91,60 @@ test("a formation left far behind a front that has gone on comes up behind it, a
   assert.ok(km >= 2 * CONTACT_KM[ERA] - 3, `and stands back from the enemy's ground (${km.toFixed(1)} km)`);
 });
 
+test("formations taking ground keep their rank: those with open ground ahead wait for one held in a fight beside them", () => {
+  // Three abreast going east into Borduria by one order to take; a strong formation of Borduria's in front of the
+  // southern one holds it.
+  const kit = worldOf({ layout: ["ABBBBBBB", "ABBBBBBB", "ABBBBBBB"], legend, wars: atWar, step: 0.5, era: ERA });
+  const lanes = [0, 1, 2].map((row) => kit.stand("Aland", row, 0, { east: 0.3, mode: "conquer" }));
+  kit.stand("Borduria", 2, 1, { east: -0.2, mode: "defend", strength: 100 });
+  kit.order({ owner: "Aland", by: "staff", kind: "take", units: lanes.map((troop) => troop.id), regions: [0, 1, 2].flatMap((row) => [1, 2, 3, 4, 5, 6].map((col) => kit.id(row, col))) });
+  const run = kit.begin();
+  steps(run, 5);
+  const [north, middle, south] = lanes.map((formation) => at(run, formation));
+  assert.ok(south.fought || south.pinned, "the southern one is held in a fight");
+  // (Left to run on, the northern one was some 65 km past it by now.)
+  const ahead = (Math.max(north.lng, middle.lng) - south.lng) * 111.32 * Math.cos((51.5 * Math.PI) / 180);
+  assert.ok(ahead < 40, `the others have not run on past it (${ahead.toFixed(0)} km ahead)`);
+});
+
+test("formations of one order to take ground each face straight out from their own stretch of the front, not along one arrow", () => {
+  // Borduria's corner: one of Aland's above it, one to the west of it.
+  const kit = worldOf({ layout: ["AAA", "ABB", "ABB"], legend, wars: atWar, step: 0.5, era: ERA });
+  const above = kit.stand("Aland", 0, 1, { mode: "conquer" });
+  const beside = kit.stand("Aland", 1, 0, { mode: "conquer" });
+  kit.order({ owner: "Aland", by: "staff", kind: "take", units: [above.id, beside.id], regions: [kit.id(1, 1)] });
+  const run = kit.begin();
+  run.step();
+  const [north, west] = [above, beside].map((formation) => at(run, formation).outward.way);
+  assert.ok(north[1] < -0.5, `the one above faces south (${north.map((value) => value.toFixed(2))})`);
+  assert.ok(west[0] > 0.5, `the one to the west faces east (${west.map((value) => value.toFixed(2))})`);
+});
+
+test("an order to take ground its staff gave whose formations gain nothing for days is given up, and the staff looks again", () => {
+  // A fortified line nobody passes in the way: nothing is gained, and nothing will be.
+  const kit = worldOf({ layout: ["AB", "AB"], legend, wars: atWar, step: 0.5, era: ERA });
+  const stuck = [0, 1].map((row) => kit.stand("Aland", row, 0, { mode: "conquer", east: 0.4 }));
+  kit.stand("Borduria", 0, 1, { mode: "defend", east: -0.35, strength: 100 });
+  kit.stand("Borduria", 1, 1, { mode: "defend", east: -0.35, strength: 100 });
+  const order = kit.order({ owner: "Aland", by: "staff", kind: "attack", units: stuck.map((troop) => troop.id), regions: [kit.id(0, 1), kit.id(1, 1)] });
+  const run = kit.begin();
+  run.staffs.set("aland", { owner: "Aland", looked: 0, lookedDate: "d0", foes: "borduria", struck: "", mobilised: 0, mobilisedDate: "d0", stance: "" });
+  steps(run, 9);
+  const given = run.orders.find((entry) => entry.id === order.id);
+  assert.equal(given.state, "stopped");
+  assert.match(given.reason, /gained no ground/);
+  assert.ok(stuck.every((formation) => at(run, formation).orderId === ""), "its formations free again");
+  assert.equal(run.staffs.get("aland").looked, -Infinity, "and its staff looks the next morning");
+  // A player's own is his: it stands.
+  const his = worldOf({ layout: ["AB", "AB"], legend, wars: atWar, step: 0.5, era: ERA });
+  const mine = his.stand("Aland", 0, 0, { mode: "conquer", east: 0.4 });
+  his.stand("Borduria", 0, 1, { mode: "defend", east: -0.35 });
+  const kept = his.order({ owner: "Aland", kind: "attack", units: [mine.id], regions: [his.id(0, 1)] });
+  const played = his.begin({ players: ["Aland"] });
+  steps(played, 9);
+  assert.notEqual(played.orders.find((entry) => entry.id === kept.id).reason, "its formations gained no ground in 6 days");
+});
+
 test("a formation broken goes straight back from the enemy, not to the middle of a region off to one side", () => {
   const kit = worldOf({ layout: ["AAAB", "AAAB", "AAAB"], legend, wars: atWar, step: 0.5, era: ERA });
   const broken = kit.stand("Aland", 1, 2, { east: 0.35 });

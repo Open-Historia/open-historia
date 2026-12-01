@@ -40,6 +40,7 @@ import { fightDay } from "./combat.js";
 import { createDirector } from "./director.js";
 import { giveDueParts } from "./deploy.js";
 import { markPockets, staffsBetweenLooks, wearPockets } from "./pockets.js";
+import { watchStalls } from "./front.js";
 import { kmBetween } from "./globe.js";
 import { createGround } from "./ground.js";
 import { drawLines } from "./lines.js";
@@ -367,6 +368,12 @@ export const createForcesRun = (input = {}) => {
   const dayOfDate = (date) => {
     const worked = date && daysSince ? Number(daysSince(date)) : NaN;
     return Number.isFinite(worked) ? -worked : -Infinity;
+  };
+  // The day of the run a date falls on (below its first day for one before the run), NaN where it cannot be counted: how
+  // old an order is (front.js watchStalls).
+  run.dayOfDate = (date) => {
+    const worked = date && daysSince ? Number(daysSince(date)) : NaN;
+    return Number.isFinite(worked) ? -worked : NaN;
   };
   run.staffs = new Map(stored.staffs.map((entry) => [nameKey(entry.owner), {
     owner: entry.owner,
@@ -955,6 +962,8 @@ export const createForcesRun = (input = {}) => {
     evening();
     // (What being squeezed or shut in a pocket costs: pockets.js.)
     wearPockets(run);
+    // (Orders that come to nothing given up, and those nobody gave again in months lapsed: front.js.)
+    watchStalls(run);
     // (The day's strokes laid down as what they came to, a row or two a region: ground.js layDown. A copy of the war
     // trying a plan keeps its few as they are.)
     if (run.fidelity !== TRIAL_FIDELITY) run.ground.layDown();

@@ -307,6 +307,30 @@ export const SLIDE_LEAST_DEPTH = 0.7;
 export const COME_UP_FROM = 3.5;
 export const COME_UP_TO = 2;
 export const HOLD_BACK_TO = 1.1;
+// A front that goes forward as a front (front.js keepTheFront), each formation by itself:
+//   its rank  a formation conquering looks to those of its side conquering within RANK_KM of it, those abreast of it
+//             the more; where it stands farther forward along its own way than they do by more than RANK_SLACK_KM, it
+//             waits, more the farther, over RANK_BAND_KM to all but RANK_LEAST of its day: those that slip through do not
+//             run on as fingers, they hold the breach until the rest come up
+//   its room  with more of its side within SPREAD_ROOM_KM on one hand than the other, it eases its way over toward the
+//             emptier, ROOM_KM a day at most, to as far as a line's gap (tasks.js LINE_GAP)
+//   steering  strong defenders ahead of it within STEER_KM press its way aside, toward the weaker ground, by
+//             STEER_PRESS of a day's room
+export const RANK_KM = 100;
+export const RANK_SLACK_KM = 8;
+export const RANK_BAND_KM = 16;
+export const RANK_LEAST = 0.2;
+export const SPREAD_ROOM_KM = 24;
+export const ROOM_KM = 3;
+export const STEER_KM = 35;
+export const STEER_PRESS = 0.3;
+// An order to take or attack its staff (or a general) gave is given up where its formations have gone forward less
+// than STALL_KM in STALL_DAYS (they go back to their staff's plan: it looks again the next day); one nobody gave again
+// in ATTACK_LAPSE_DAYS lapses. (The old engine's: fronts/battle.js, orders.js.) Formations breaching a fortified line, or
+// sent by the story, are never stalled.
+export const STALL_KM = 4;
+export const STALL_DAYS = 6;
+export const ATTACK_LAPSE_DAYS = 120;
 export const FALL_BACK_SEARCH_KM = 52;
 export const STRAIGHT_FURTHER = 1.6;
 
