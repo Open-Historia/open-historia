@@ -394,6 +394,23 @@ export const applyTurnForces = async ({ baseGame = {}, baseWorld = {}, campaignI
   }
 };
 
+// What the turn's weariness, war resources and peace read of its land war (warAndPeace.js turnWarAndPeace `fronts`):
+// the old engine's run (its sea, its air strikes: with the forces engine on it fights no land war, and its land figures
+// are empty), with the forces engine's land war on it: the men each country called up and was given back, the regions
+// that changed hands, what hunger took and how much each advanced (forcesTurn.js runTurnForces). The old run as it was
+// where there is no forces run.
+export const withForcesWar = (fronts, turnForces) => {
+  if (!turnForces) return fronts;
+  const base = fronts ?? {};
+  return {
+    ...base,
+    manpower: [...list(base.manpower), ...list(turnForces.manpower)],
+    flips: [...list(base.flips), ...list(turnForces.flips)],
+    attrition: [...list(base.attrition), ...list(turnForces.attrition)],
+    effort: [...list(base.effort), ...list(turnForces.effort)],
+  };
+};
+
 // A world as the forces engine leaves it after a turn: its forces written, and
 // what the old engine kept of the same armies let go (its battlefields, and
 // the land units of the world's own list, which are formations now).

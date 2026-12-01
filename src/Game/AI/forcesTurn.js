@@ -33,8 +33,8 @@ import { diffGameDays } from "../../runtime/gameDates.js";
 import { forcesSpan } from "../../runtime/forces/span.js";
 import { landWorth, mixOf, readMilitary } from "../../runtime/fronts/military.js";
 import { forceGroupDescription, normalizeGroupOp } from "../../runtime/groups.js";
-import { FULL_STRENGTH, LAND_KINDS, MEN_PER_FORMATION } from "../../runtime/forces/constants.js";
-import { armySizeOf } from "../../runtime/forces/muster.js";
+import { FULL_STRENGTH, LAND_KINDS, MEN_PER_FORMATION, STARVING_LOSS } from "../../runtime/forces/constants.js";
+import { armySizeOf, standingSizeOf } from "../../runtime/forces/muster.js";
 import { PLANS, createCommander } from "../../runtime/forces/planner.js";
 import { FAIR_EDGE, edgeOfDifficulty } from "../../runtime/forces/tilt.js";
 import { normalizeWarOutcomes } from "../../runtime/warOutcomes.js";
@@ -325,20 +325,115 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
   };
 };
 
+// What the war did to each country besides the ground, counted a day at a time as the run goes (the old battlefields'
+// dawn.js effort and attrition.js, which the turn's weariness and war resources read: runtime/warWeariness.js,
+// runtime/warResources.js):
+//   effort      [{ name, advanced, troopDays, warDays }]: formation-days at war, of them advancing (attacking or
+//               conquering, on the move or in a fight), and the days it had formations at war
+//   attrition   [{ name, lost, men, troopDays, harshDays, days }]: the strength (100 a formation) its formations
+//               lost to being out of supply, not to the fighting, and its formation-days at war
+const createWarCount = (run, era) => {
+  const effort = new Map();
+  const worn = new Map();
+  const entryOf = (map, troop, made) => map.get(troop.key) ?? map.set(troop.key, made(troop.owner)).get(troop.key);
+  let before = new Map();
+  return {
+    // Before the day: each formation's strength, for what the day's hunger took.
+    morning: () => {
+      before = new Map();
+      for (const troop of run.troops) if (!troop.gone) before.set(troop, troop.strength);
+    },
+    evening: () => {
+      const atWar = new Set();
+      for (const [troop, had] of before) {
+        // (Hunger takes STARVING_LOSS a day from one that has run dry, and all that is left of one that gives up for it.)
+        if (troop.dry > 0) {
+          const lost = troop.gone ? had : Math.min(had, STARVING_LOSS);
+          if (lost > 0) entryOf(worn, troop, (name) => ({ name, lost: 0, troopDays: 0, harshDays: 0 })).lost += lost;
+        }
+        if (troop.gone || !run.relations.atWar(troop.owner)) continue;
+        atWar.add(troop.key);
+        const done = entryOf(effort, troop, (name) => ({ name, advanced: 0, troopDays: 0, warDays: 0 }));
+        done.troopDays += 1;
+        if ((troop.mode === "attack" || troop.mode === "conquer") && (troop.moved > 2 || troop.fought)) done.advanced += 1;
+        entryOf(worn, troop, (name) => ({ name, lost: 0, troopDays: 0, harshDays: 0 })).troopDays += 1;
+      }
+      for (const key of atWar) effort.get(key).warDays += 1;
+    },
+    write: (days) => ({
+      effort: [...effort.values()],
+      attrition: [...worn.values()].map((entry) => ({ ...entry, lost: Math.round(entry.lost * 10) / 10, men: Math.round((entry.lost / FULL_STRENGTH) * MEN_PER_FORMATION[era]), days })),
+    }),
+  };
+};
+
+// A country nobody plays that was at war in the period and is at peace as it ends DEMOBILISES: its army is brought
+// back to the size it keeps in peace (muster.js standingSizeOf of its weight), what it is still calling up called off
+// first, then its formations standing at home under no order stood down, the newest first, as the war room's
+// stand-down stands them down; those it has sent somewhere are never stood down here. Their men go home to their
+// people. Returns { forces, home: Map(name key => { owner, strength }) }.
+//   foughtIn   the name keys of those that were at war on some day of the period
+//   weightOf   (name) => its weight in a land war
+export const demobilise = (forces, { foughtIn = new Set(), fights = () => false, players = [], weightOf = () => 1 } = {}) => {
+  const played = new Set(list(players).map((name) => nameKey(name)));
+  const byOwner = new Map();
+  for (const formation of forces.formations) (byOwner.get(nameKey(formation.owner)) ?? byOwner.set(nameKey(formation.owner), []).get(nameKey(formation.owner))).push(formation);
+  const gone = new Set();
+  const home = new Map();
+  let callups = forces.callups;
+  for (const [key, mine] of [...byOwner].sort((one, other) => (one[0] < other[0] ? -1 : one[0] > other[0] ? 1 : 0))) {
+    const owner = mine[0].owner;
+    if (!foughtIn.has(key) || played.has(key) || fights(owner)) continue;
+    callups = callups.filter((callup) => nameKey(callup.owner) !== key);
+    const over = mine.length - Math.max(1, standingSizeOf(weightOf(owner)));
+    if (!(over > 0)) continue;
+    const idNumber = (id) => Number(/(\d+)$/.exec(String(id))?.[1]) || 0;
+    const standing = mine.filter((formation) => !formation.order && (formation.mode === "station" || formation.mode === "ease" || !formation.mode))
+      .sort((one, other) => idNumber(other.id) - idNumber(one.id)).slice(0, over);
+    for (const formation of standing) {
+      gone.add(formation.id);
+      const entry = home.get(key) ?? home.set(key, { owner, strength: 0 }).get(key);
+      entry.strength += formation.strength;
+    }
+  }
+  if (gone.size === 0 && callups === forces.callups) return { forces, home };
+  return { forces: normalizeForces({ ...forces, formations: forces.formations.filter((formation) => !gone.has(formation.id)), callups }), home };
+};
+
 // A turn's land war: the run, stepped (yielding to the page every few days
 // where `pause` is given), and its result.
 export const runTurnForces = async ({ pause = null, pauseEvery = 10, ...given } = {}) => {
   const input = forcesInput(given);
   const run = createForcesRun(input);
+  const count = createWarCount(run, run.era);
+  const foughtIn = new Set();
   for (let day = 0; day < input.days; day += 1) {
+    count.morning();
     // (With a pool of cores, the commanders' copies of the war are tried on them while this one waits: runtime/forces/trialPool.js.)
     if (given.pool) await run.stepAsync();
     else run.step();
+    count.evening();
+    for (const troop of run.troops) if (!troop.gone && run.relations.atWar(troop.owner)) foughtIn.add(troop.key);
     if (typeof pause === "function" && (day + 1) % pauseEvery === 0) await pause();
   }
   const result = run.result();
-  // What the turn takes off the countries' people (frontApply.js withFrontManpower reads it as the old engine's).
-  return { ...result, manpower: result.drawn.map((entry) => ({ name: entry.owner, drawn: entry.men, returned: 0 })), fromDate: given.fromDate, dateOf: input.dateOf };
+  // A war that ended in the period: those nobody plays go home to their peacetime armies (demobilise).
+  const readers = given.readers ?? {};
+  const after = demobilise(result.forces, { foughtIn, fights: (owner) => run.relations.fights(owner), players: given.players, weightOf: (owner) => (typeof readers.strengthOf === "function" ? readers.strengthOf(owner) : 1) });
+  // The men who go home: those demobilised, and those of the formations stood down since the last turn (state.js
+  // `returned`: the war room's stand-down), a formation's men for each full strength.
+  const men = MEN_PER_FORMATION[run.era];
+  const returned = new Map();
+  for (const entry of [...normalizeForces(given.world?.forces).returned, ...after.home.values()]) {
+    const key = nameKey(entry.owner);
+    const known = returned.get(key) ?? returned.set(key, { name: entry.owner, men: 0 }).get(key);
+    known.men += Math.round((entry.strength / FULL_STRENGTH) * men);
+  }
+  // What the turn takes off the countries' people and gives back (frontApply.js withFrontManpower reads it as the old
+  // engine's), and what the war did to each besides the ground (createWarCount): the turn's weariness and war resources.
+  const manpower = result.drawn.map((entry) => ({ name: entry.owner, drawn: entry.men, returned: returned.get(nameKey(entry.owner))?.men ?? 0 }));
+  for (const [key, entry] of returned) if (!result.drawn.some((drawn) => nameKey(drawn.owner) === key)) manpower.push({ name: entry.name, drawn: 0, returned: entry.men });
+  return { ...result, forces: after.forces, manpower, ...count.write(run.day), fromDate: given.fromDate, dateOf: input.dateOf };
 };
 
 const listed = (names) => (names.length <= REPORT_NAMES_MOST
