@@ -71,7 +71,7 @@ test("a fleet blockading an island presses on it, a share of its coast closed ea
   assert.deepEqual(blockade.by, ["Aland"]);
   // Its station is off Isla's coast.
   const station = result.fleet(fleets[0].id);
-  const harbours = harboursOf(world.atlas).nodes.filter((node) => world.map.owners.get(world.atlas.regions[node.region].id) === "Isla");
+  const harbours = harboursOf(world.atlas).nodes.filter((node) => node.region >= 0 && world.map.owners.get(world.atlas.regions[node.region].id) === "Isla");
   assert.ok(harbours.some((node) => kmBetween(node.lng, node.lat, station.lng, station.lat) < COMMAND_KM[2]), "it lies off Isla's coast");
 });
 

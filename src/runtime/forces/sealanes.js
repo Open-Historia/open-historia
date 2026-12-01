@@ -62,12 +62,58 @@ export const harboursOf = (atlas) => {
     if (kept.length === 0) continue;
     byRegion.set(region.index, kept.map((place) => nodes.push({ lng: place[0], lat: place[1], region: region.index }) - 1));
   }
+  // The open sea's own places (region -1): nobody embarks or lands at one, but a way may pass them.
+  for (const place of offingsOf(atlas)) nodes.push({ lng: place[0], lat: place[1], region: -1 });
   atlas.sea = { nodes, byRegion, lanes: new Map(), ways: new Map() };
   return atlas.sea;
 };
 
-// Whether the straight course between two places is over water all the way.
+// THE OFFING. Lanes run only between places that see each other over water, and a coast's harbours are few: round
+// a cape whose nearest harbours on either side are all hidden from each other by its land (Cape Horn, the Cape of
+// Good Hope seen from a few harbours each), no lane led, and a way between two oceans went the long way round the
+// world, or across the pole of a map that has no land drawn there (a fleet of Mexico's sent to the Gulf of Mexico
+// sailed by the Ross Sea). So the open sea has places of its own: a lattice of them, every OFFING_DEGREES on a
+// globe (every twelfth of the map's breadth on a flat map), wherever no region lies, out of the ice.
+const OFFING_DEGREES = 10;
+const OFFINGS_ACROSS_FLAT = 12;
+// The ice: on a globe nobody sails nearer the poles than this, drawn or not (a world map seldom draws Antarctica).
+export const ICE_SOUTH = -62;
+export const ICE_NORTH = 80;
+
+const iced = (atlas, lat) => !atlas.measure.flat && (lat < ICE_SOUTH || lat > ICE_NORTH);
+
+const offingsOf = (atlas) => {
+  const found = [];
+  if (atlas.measure.flat) {
+    let west = Infinity;
+    let east = -Infinity;
+    let south = Infinity;
+    let north = -Infinity;
+    for (const region of atlas.regions) {
+      for (const place of [region.at, ...region.coast]) {
+        if (!place) continue;
+        if (place[0] < west) west = place[0];
+        if (place[0] > east) east = place[0];
+        if (place[1] < south) south = place[1];
+        if (place[1] > north) north = place[1];
+      }
+    }
+    if (!(east > west) || !(north > south)) return found;
+    const step = Math.max(east - west, north - south) / OFFINGS_ACROSS_FLAT;
+    for (let lat = south - step; lat <= north + step; lat += step) {
+      for (let lng = west - step; lng <= east + step; lng += step) if (atlas.regionAt(lng, lat) < 0) found.push([lng, lat]);
+    }
+    return found;
+  }
+  for (let lat = Math.ceil(ICE_SOUTH / OFFING_DEGREES) * OFFING_DEGREES; lat <= ICE_NORTH; lat += OFFING_DEGREES) {
+    for (let lng = -180; lng < 180; lng += OFFING_DEGREES) if (atlas.regionAt(lng, lat) < 0) found.push([lng, lat]);
+  }
+  return found;
+};
+
+// Whether the straight course between two places is over water all the way (and out of the ice).
 export const openWater = (atlas, a, b) => {
+  if (iced(atlas, a[1]) || iced(atlas, b[1])) return false;
   const km = kmBetween(a[0], a[1], b[0], b[1], atlas.measure);
   if (km <= 2 * SHORE_KM) return true;
   const looks = Math.min(LOOKS_MOST, Math.max(2, Math.ceil((km - 2 * SHORE_KM) / LOOK_EVERY_KM)));
@@ -77,7 +123,7 @@ export const openWater = (atlas, a, b) => {
   for (let look = 0; look <= looks; look += 1) {
     const share = (SHORE_KM + ((km - 2 * SHORE_KM) * look) / looks) / km;
     const place = short ? [a[0] + (bx - a[0]) * share, a[1] + (b[1] - a[1]) * share] : pointBetween(a[0], a[1], b[0], b[1], share, atlas.measure);
-    if (atlas.regionAt(place[0], place[1]) >= 0) return false;
+    if (atlas.regionAt(place[0], place[1]) >= 0 || iced(atlas, place[1])) return false;
   }
   return true;
 };
@@ -93,6 +139,9 @@ const lanesFrom = (atlas, sea, from) => {
   // is gone through once (a short list each, nearest first), with no sorting of the thousands.
   const nearest = [];
   const eachWay = Array.from({ length: 8 }, () => []);
+  // (And the nearest places of the open sea in each direction: a harbour among islands may see none of the harbours
+  // nearest it, and still see the sea.)
+  const offingEachWay = Array.from({ length: 8 }, () => []);
   const keep = (into, most, entry) => {
     let at = into.length;
     while (at > 0 && (into[at - 1].far > entry.far || (into[at - 1].far === entry.far && into[at - 1].at > entry.at))) at -= 1;
@@ -112,6 +161,7 @@ const lanesFrom = (atlas, sea, from) => {
     const entry = { at, far: dx * dx + dy * dy };
     keep(nearest, NEAREST_TRIED, entry);
     keep(eachWay[way], TRIED_EACH_WAY, entry);
+    if (there.region < 0) keep(offingEachWay[way], TRIED_EACH_WAY, entry);
   }
   const seen = new Set();
   const lanes = [];
@@ -124,8 +174,9 @@ const lanesFrom = (atlas, sea, from) => {
     return true;
   };
   // The narrows: harbours of its own region, and of regions across a strait from it, that are close by.
-  const shores = new Set([here.region]);
-  for (const at of atlas.regions[here.region].links) {
+  // (A place of the open sea has no shore.)
+  const shores = new Set(here.region >= 0 ? [here.region] : []);
+  for (const at of here.region >= 0 ? atlas.regions[here.region].links : []) {
     const link = atlas.links[at];
     if (link.kind === "strait") shores.add(link.a === here.region ? link.b : link.a);
   }
@@ -146,6 +197,9 @@ const lanesFrom = (atlas, sea, from) => {
   }
   // In each direction, the nearest it can see.
   for (const there of eachWay) {
+    for (const other of there) if (tryLane(other.at)) break;
+  }
+  for (const there of offingEachWay) {
     for (const other of there) if (tryLane(other.at)) break;
   }
   sea.lanes.set(from, lanes);
@@ -189,6 +243,35 @@ export const seaWay = (atlas, fromRegion, toRegion, { near = null, toward = null
     return way;
   };
   if (shutIn(atlas, sea, goals, new Set(starts)) || shutIn(atlas, sea, starts, new Set(goals))) return remember(null);
+  // A lane is each harbour's own (the nearest few it sees), so one may be seen from the other end and not from this:
+  // a harbour deep in a fjord sees the sea, and nothing at sea counts it among its nearest. Where no way is found
+  // from here to there, the way from there to here is sailed backwards.
+  const taken = searchWay(atlas, sea, starts, goals, near, toward) ?? searchWay(atlas, sea, goals, starts, toward, near)?.reverse() ?? null;
+  if (!taken) return remember(null);
+  const { measure } = atlas;
+  // Straightened: from each harbour of the way, on to the farthest later one the course to which is open.
+  const course = [taken[0]];
+  for (let at = 0; at + 1 < taken.length;) {
+    let next = at + 1;
+    for (let far = taken.length - 1; far > at + 1; far -= 1) {
+      const a = sea.nodes[taken[at]];
+      const b = sea.nodes[taken[far]];
+      if (openWater(atlas, [a.lng, a.lat], [b.lng, b.lat])) {
+        next = far;
+        break;
+      }
+    }
+    course.push(taken[next]);
+    at = next;
+  }
+  const points = course.map((node) => [sea.nodes[node].lng, sea.nodes[node].lat]);
+  let km = 0;
+  for (let leg = 0; leg + 1 < points.length; leg += 1) km += kmBetween(points[leg][0], points[leg][1], points[leg + 1][0], points[leg + 1][1], measure);
+  return remember({ points, km, from: fromRegion, to: toRegion });
+};
+
+// The harbours of the shortest way from any of `starts` to any of `goals`, in order, or null.
+const searchWay = (atlas, sea, starts, goals, near, toward) => {
   const { measure } = atlas;
   const goal = new Map(goals.map((node) => [node, toward ? kmBetween(sea.nodes[node].lng, sea.nodes[node].lat, toward[0], toward[1], measure) : 0]));
   const guess = (node) => {
@@ -220,29 +303,10 @@ export const seaWay = (atlas, fromRegion, toRegion, { near = null, toward = null
     if (goal.has(node)) relax(END, total + goal.get(node), node, 0);
     for (const lane of lanesFrom(atlas, sea, node)) relax(lane.to, total + lane.km, node, guess(lane.to));
   }
-  if (!best.has(END)) return remember(null);
+  if (!best.has(END)) return null;
   const taken = [];
   for (let node = cameBy.get(END); node !== -2 && node !== undefined; node = cameBy.get(node)) taken.push(node);
-  taken.reverse();
-  // Straightened: from each harbour of the way, on to the farthest later one the course to which is open.
-  const course = [taken[0]];
-  for (let at = 0; at + 1 < taken.length;) {
-    let next = at + 1;
-    for (let far = taken.length - 1; far > at + 1; far -= 1) {
-      const a = sea.nodes[taken[at]];
-      const b = sea.nodes[taken[far]];
-      if (openWater(atlas, [a.lng, a.lat], [b.lng, b.lat])) {
-        next = far;
-        break;
-      }
-    }
-    course.push(taken[next]);
-    at = next;
-  }
-  const points = course.map((node) => [sea.nodes[node].lng, sea.nodes[node].lat]);
-  let km = 0;
-  for (let leg = 0; leg + 1 < points.length; leg += 1) km += kmBetween(points[leg][0], points[leg][1], points[leg + 1][0], points[leg + 1][1], measure);
-  return remember({ points, km, from: fromRegion, to: toRegion });
+  return taken.reverse();
 };
 
 // The harbour a place at sea makes for when it has nowhere else to go: the nearest it has open water to.
@@ -257,7 +321,8 @@ export const nearestHarbour = (atlas, lng, lat, wanted = () => true) => {
     // (No farther than a quarter of the way round the world.)
     if (Math.sqrt(far) * KM_PER_DEGREE > 10000) break;
     const node = sea.nodes[at];
-    if (wanted(node.region) && openWater(atlas, [lng, lat], [node.lng, node.lat])) return node;
+    // (A harbour: no place of the open sea.)
+    if (node.region >= 0 && wanted(node.region) && openWater(atlas, [lng, lat], [node.lng, node.lat])) return node;
   }
   return null;
 };
