@@ -16,6 +16,9 @@
 //                  battlefield's troops were drawn: a ring round one that is
 //                  dug in, a red edge on one cut off from its supplies, and its
 //                  kind and its name from close in
+//   the armies     from too far off for the counters, a mark an army in the
+//                  field with how many it is, and a mark a base: an army
+//                  marching or attacking is never lost from sight
 //   the orders     while the war room is open, what the player has ordered:
 //                  a line from each body of formations to where it is sent
 //   supply         while the war room's Supply key is down, the player's
@@ -56,7 +59,7 @@ import { GROUP_AREA_TINT_OPACITY } from "./GroupAreaLayers.jsx";
 import { getGroundHeldIds, setForcesGroundIds, subscribeGroundHeldIds } from "./frontGround.js";
 import { forcesGroundSettled, getForcesGround, setForcesGroundJobs, subscribeForcesGround } from "./forcesGround.js";
 import { groundJobs, regionPolygons } from "./forcesGroundJobs.js";
-import { MODE_COLOURS, baseFeatures, formationFeatures, groundFeatures, orderFeatures, supplyFeatures } from "./forcesFeatures.js";
+import { MODE_COLOURS, armyFeatures, baseFeatures, formationFeatures, groundFeatures, orderFeatures, supplyFeatures } from "./forcesFeatures.js";
 import { CLOSE_IN_MS, closedAt, closingOf, fillingFeatures, fillingPockets, netsFor } from "./forcesFilling.js";
 import { createGround } from "../../runtime/forces/ground.js";
 import { normalizeForces } from "../../runtime/forces/state.js";
@@ -117,6 +120,11 @@ const TROOP_MODE_RADIUS = [
 const BASE_RADIUS = ["interpolate", ["linear"], ["zoom"], 2.5, 3.5, 5.5, 8];
 const BASE_MIN_ZOOM = 2.6;
 const BASE_COUNT_MIN_ZOOM = 4;
+// An army's mark in the field, from too far off for its counters (forcesFeatures.js armyFeatures): larger the more
+// formations it has, and from how far off it is shown.
+const ARMY_RADIUS = ["interpolate", ["linear"], ["zoom"], 0, ["min", 7, ["+", 3, ["*", 0.6, ["sqrt", ["get", "count"]]]]], 5.5, ["min", 13, ["+", 6, ["*", 0.9, ["sqrt", ["get", "count"]]]]]];
+const ARMY_LIT_RADIUS = ["interpolate", ["linear"], ["zoom"], 0, ["min", 12, ["+", 7, ["*", 0.6, ["sqrt", ["get", "count"]]]]], 5.5, ["min", 20, ["+", 11, ["*", 0.9, ["sqrt", ["get", "count"]]]]]];
+const ARMY_COUNT_MIN_ZOOM = 2;
 // The pool of light a formation stands in while the war room points at its army or its order.
 const TROOP_LIT_RADIUS = ["interpolate", ["linear"], ["zoom"], 3, 7, 7, 13, 10, 19];
 // On the map at large a formation has its counter from this close in: every country's army seen from further off
@@ -271,6 +279,20 @@ const ForcesLayers = () => {
   // (useMarchReplay.js), none with Reduce motion on. Until it has, the counters are drawn as the run began.
   const troopShown = useMarchReplay({ map, forces: begun ? forces : null, troops: troopData, drawing: begun });
   const baseData = useMemo(() => (begun ? baseFeatures(forces, { colorOf: colors.counter, player }) : EMPTY), [begun, forces, colors, player]);
+  const armyData = useMemo(() => (begun ? armyFeatures(forces, { colorOf: colors.counter, player }) : EMPTY), [begun, forces, colors, player]);
+  // The army mark the pointer is over, by its key: lit, as one the war room points at is.
+  const [hoveredArmy, setHoveredArmy] = useState("");
+  useEffect(() => {
+    if (!map?.on || !begun) return undefined;
+    const over = (event) => setHoveredArmy(String(event.features?.[0]?.properties?.key ?? ""));
+    const out = () => setHoveredArmy("");
+    map.on("mousemove", "forces-armies", over);
+    map.on("mouseleave", "forces-armies", out);
+    return () => {
+      map.off("mousemove", "forces-armies", over);
+      map.off("mouseleave", "forces-armies", out);
+    };
+  }, [map, begun]);
   const orderData = useMemo(
     () => (begun && roomOpen && view?.atlas ? orderFeatures(forces, { player, placeOf: (id) => view.atlas.regions[view.atlas.indexOf.get(id)]?.at ?? null }) : EMPTY),
     [begun, roomOpen, forces, player, view],
@@ -466,6 +488,12 @@ const ForcesLayers = () => {
     : roomOpen && pointedOrder
       ? ["all", ["get", "mine"], ["==", ["get", "order"], pointedOrder]]
       : ["==", ["get", "id"], ""];
+  // The army mark the war room points at (its army, or the order it is under), or the pointer is over.
+  const armyLitFilter = ["any",
+    ["==", ["get", "key"], hoveredArmy || "\u0000"],
+    ...(roomOpen && pointedArmy ? [["all", ["get", "mine"], ["==", ["get", "army"], pointedArmy]]] : []),
+    ...(roomOpen && pointedOrder ? [["all", ["get", "mine"], ["==", ["get", "order"], pointedOrder]]] : []),
+  ];
 
   return (
     <>
@@ -667,6 +695,47 @@ const ForcesLayers = () => {
             "text-field": ["get", "label"],
             "text-font": ["Open Sans Bold", "Arial Unicode MS Bold"],
             "text-size": ["interpolate", ["linear"], ["zoom"], 4, 8, 5.5, 10],
+            "text-allow-overlap": true,
+            "text-ignore-placement": true,
+          }}
+          paint={{ "text-color": "#ffffff", "text-halo-color": "rgba(0,0,0,0.7)", "text-halo-width": 1 }}
+        />
+      </Source>
+      {/* Every country's armies in the field, from too far off for their counters: a mark an army with its count. */}
+      <Source id="forces-armies-source" type="geojson" data={armyData}>
+        <Layer
+          id="forces-armies-lit"
+          type="circle"
+          beforeId={troopBefore}
+          maxzoom={troopMinZoom}
+          filter={armyLitFilter}
+          paint={{ "circle-radius": ARMY_LIT_RADIUS, "circle-color": ACCENT, "circle-opacity": 0.32, "circle-blur": 0.5, "circle-pitch-alignment": "map" }}
+        />
+        <Layer
+          id="forces-armies"
+          type="circle"
+          beforeId={troopBefore}
+          maxzoom={troopMinZoom}
+          paint={{
+            "circle-radius": ARMY_RADIUS,
+            "circle-color": ["get", "rgb"],
+            "circle-opacity": 0.95,
+            "circle-stroke-width": ["case", ["get", "mine"], 2, 1.2],
+            // Yellow where some of it is fighting, as a counter's edge is.
+            "circle-stroke-color": ["case", ["get", "fighting"], "#ffd24a", "#ffffff"],
+            "circle-pitch-alignment": "map",
+          }}
+        />
+        <Layer
+          id="forces-armies-count"
+          type="symbol"
+          beforeId={troopBefore}
+          minzoom={Math.min(ARMY_COUNT_MIN_ZOOM, troopMinZoom)}
+          maxzoom={troopMinZoom}
+          layout={{
+            "text-field": ["get", "label"],
+            "text-font": ["Open Sans Bold", "Arial Unicode MS Bold"],
+            "text-size": ["interpolate", ["linear"], ["zoom"], 2, 8, 5.5, 11],
             "text-allow-overlap": true,
             "text-ignore-placement": true,
           }}

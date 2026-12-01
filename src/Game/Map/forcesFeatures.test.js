@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { emptyForces, withFormations, withOrder } from "../../runtime/forces/state.js";
-import { FORMATION_GLYPH, ORDER_COLOURS, advanceFeatures, formationFeatures, groundFeatures, orderFeatures, supplyFeatures } from "./forcesFeatures.js";
+import { FORMATION_GLYPH, ORDER_COLOURS, advanceFeatures, armyFeatures, formationFeatures, groundFeatures, orderFeatures, supplyFeatures } from "./forcesFeatures.js";
 import { getForcesGround, resetForcesGroundForTest, setForcesGroundJobs, subscribeForcesGround } from "./forcesGround.js";
 import { getForcesGroundIds, getGroundWantedIds, resetFrontGroundForTest, setForcesGroundIds, setGroundWantedIds, subscribeForcesGroundIds } from "./frontGround.js";
 import { MAP_LAYER_ORDER } from "./mapLayerOrder.js";
@@ -209,4 +209,31 @@ test("the forces engine's layers have their place on the map", () => {
   assert.ok(index("forces-troops") > index("cities-labels") && index("forces-troops") < index("units-fill"));
   assert.ok(index("forces-orders") < index("forces-troops"));
   assert.ok(index("forces-troops-lit") < index("forces-troops") && index("forces-troops-picked") > index("forces-troops"));
+});
+
+test("an army in the field is a mark with its count from too far off for its counters: by its army, its order, or standing together", () => {
+  const [forces, made] = withFormations(emptyForces(), [
+    { owner: "Aland", kind: "infantry", lng: 20, lat: 50, strength: 100, army: "a1", state: "fighting" },
+    { owner: "Aland", kind: "infantry", lng: 22, lat: 50, strength: 100, army: "a1" },
+    { owner: "Aland", kind: "infantry", lng: 30, lat: 50, strength: 100, mode: "station" },
+    { owner: "Aland", kind: "infantry", lng: 40, lat: 50, strength: 100 },
+    { owner: "Aland", kind: "infantry", lng: 40.5, lat: 50, strength: 100 },
+    { owner: "Aland", kind: "infantry", lng: 45, lat: 50, strength: 100 },
+    { owner: "Borduria", kind: "armor", lng: 40.2, lat: 50, strength: 100 },
+  ]);
+  assert.equal(made.length, 7);
+  const marks = armyFeatures(forces, { player: "Aland", colorOf: (owner) => (owner === "Aland" ? "red" : "blue") }).features;
+  const told = marks.map((mark) => [mark.properties.owner, mark.properties.count, mark.properties.army, mark.properties.mine, mark.properties.fighting]).sort();
+  assert.deepEqual(told, [
+    ["Aland", 1, "", true, false],
+    ["Aland", 2, "", true, false],
+    ["Aland", 2, "a1", true, true],
+    ["Borduria", 1, "", false, false],
+  ], "the stationed one is a base, not an army in the field; those standing together are one; another country's never with them");
+  const army = marks.find((mark) => mark.properties.army === "a1");
+  assert.deepEqual(army.geometry.coordinates, [21, 50], "where its middle is");
+  assert.equal(army.properties.label, "2");
+  assert.equal(new Set(marks.map((mark) => mark.properties.key)).size, marks.length, "each known by its own key");
+  const order = [...MAP_LAYER_ORDER];
+  assert.ok(order.indexOf("forces-bases-count") < order.indexOf("forces-armies") && order.indexOf("forces-armies-count") < order.indexOf("forces-troops-lit"));
 });
