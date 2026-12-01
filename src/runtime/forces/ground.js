@@ -181,6 +181,13 @@ const TRACE_KM_LEAST = 0.6;
 // side laid down across the net's steps kept 5 of 41 places along it). Where the finer net runs out of points before
 // the ground does (the band is part of much more ground of its holder's), it is traced over the usual one.
 const TRACE_KM_THINNEST = 0.05;
+// A record's own places (seedsOf): just inside its outline, this many kilometres in from a corner, at so many of its
+// corners at most (the ways round a corner tried in this order); along a band's way, a place at least every so many
+// times that, and so many to a stretch of it at most.
+const SEED_KM = 0.05;
+const SEED_CORNERS_MOST = 24;
+const SEED_AROUND = [[1, 0], [-1, 0], [0, 1], [0, -1], [0.71, 0.71], [0.71, -0.71], [-0.71, 0.71], [-0.71, -0.71]];
+const SEED_PIECES_MOST = 64;
 // The narrowest band among some records (its breadth to each side, in kilometres), or Infinity where none is a band.
 const thinnestOf = (records) => {
   let thin = Infinity;
@@ -1477,9 +1484,82 @@ export const createGround = (atlas, holders, stored = {}) => {
       : record.fill
         ? [record.o, FILL, record.t, [...record.fromNames], [...record.at], ...(record.shape ? [record.shape] : [])]
         : [record.o, round(record.ax, 1e5), round(record.ay, 1e5), round(record.bx, 1e5), round(record.by, 1e5), round(record.r, 100), record.t, ...(record.more ? record.more.map((value) => round(value, 1e5)) : [])]);
-  // The outline of what one holder holds of a region now, traced from the places it holds through its ground as
-  // the region's bands, fills, parts and days' takings give it (outline.js), exactly at its edge: a region settled
-  // again and again keeps its borders where they were.
+  // Places inside a record's own ground: along a band's way (its middle, which it covers however narrow it is), a
+  // fill's places, a day's taking's ways and the places it held, and just inside the outline of a fill, part or day's
+  // taking at a few of its corners. Ground narrower than the places its region is measured at lie apart may hold none
+  // of them: these say whether a record holds anything still (presentIn) and are where its holder's ground is traced
+  // from (trace), as a day's taking is traced from its strokes' own (dayTakingOf). [[lng, lat], ...], in the region's
+  // own turn of the world.
+  const seedsOf = (region, made) => {
+    const { kx, ky } = atlas.regions[region];
+    const out = [];
+    if (made.fill) for (let at = 0; at + 1 < made.at.length; at += 2) out.push([made.at[at], made.at[at + 1]]);
+    if (made.day) {
+      for (let at = 0; at + 1 < made.ways.length; at += 2) out.push([made.ways[at], made.ways[at + 1]]);
+      const places = samplesOf(atlas, region);
+      for (const place of made.held) out.push([places[place * 2], places[place * 2 + 1]]);
+    }
+    if (made.fill || made.part || made.day) {
+      const shape = Array.isArray(made.shape) ? made.shape : [];
+      if (shape.length === 0) return allInTurn(region, out);
+      if (!made.inside) made.inside = insideOutline(shape);
+      for (const polygon of shape) {
+        const ring = polygon[0] ?? [];
+        const every = Math.max(1, Math.floor((ring.length - 1) / SEED_CORNERS_MOST));
+        for (let at = 0; at + 1 < ring.length; at += every) {
+          for (const [dx, dy] of SEED_AROUND) {
+            const lng = ring[at][0] + (dx * SEED_KM) / kx;
+            const lat = ring[at][1] + (dy * SEED_KM) / ky;
+            if (!made.inside(lng, lat)) continue;
+            out.push([lng, lat]);
+            break;
+          }
+        }
+      }
+      return allInTurn(region, out);
+    }
+    const corners = [[made.ax, made.ay], [made.bx, made.by]];
+    for (let at = 0; made.more && at < made.more.length; at += 2) corners.push([made.more[at], made.more[at + 1]]);
+    for (let at = 0; at < corners.length; at += 1) {
+      if (corners.length === 2 && at === 1) break;
+      const [ax, ay] = corners[at];
+      const [bx, by] = corners[(at + 1) % corners.length];
+      const ex = across(bx - ax) * kx;
+      const ey = (by - ay) * ky;
+      const pieces = Math.min(SEED_PIECES_MOST, Math.max(1, Math.ceil(Math.sqrt(ex * ex + ey * ey) / Math.max(SEED_KM * 5, made.r))));
+      for (let piece = 0; piece <= pieces; piece += 1) out.push([ax + (across(bx - ax) * piece) / pieces, ay + ((by - ay) * piece) / pieces]);
+    }
+    return allInTurn(region, out);
+  };
+  // Everyone who holds any of a region's ground: [{ owner, share }], those who hold any of the places it is measured at
+  // with their shares (sharesOf), and then, by name, any other a record of which holds ground still (seedsOf: a strip
+  // between the places, its share 0). Ground that holds none of the places is ground all the same: read by the places
+  // alone, a strip a conquering formation stood on, or one a war left, was nobody's, and let go every evening.
+  const presentIn = (region) => {
+    const shares = [...sharesOf(region).values()].filter((entry) => entry.owner && entry.share > 0);
+    const records = lists.get(region);
+    if (!records) return shares;
+    const known = new Set(shares.map((entry) => nameKey(entry.owner)));
+    const base = nameKey(holders.holder(region));
+    const filed = filedFor(region, records);
+    const more = new Map();
+    // (The newest first: the likelier to hold what it was laid over.)
+    for (let at = records.length - 1; at >= 0; at -= 1) {
+      const made = records[at];
+      if (made.key === base || known.has(made.key) || more.has(made.key)) continue;
+      for (const [lng, lat] of seedsOf(region, made)) {
+        if (!inRegion(atlas, region, lng, lat)) continue;
+        if (deciderAmong(filed, Infinity, lng, lat, -1)?.key !== made.key) continue;
+        more.set(made.key, made.o);
+        break;
+      }
+    }
+    return [...shares, ...[...more].sort((one, other) => (one[0] < other[0] ? -1 : 1)).map(([, owner]) => ({ owner, share: 0 }))];
+  };
+  // The outline of what one holder holds of a region now, traced from the places it holds and from its records' own
+  // places (seedsOf) through its ground as the region's bands, fills, parts and days' takings give it (outline.js),
+  // exactly at its edge: a region settled again and again keeps its borders where they were, and ground of it that
+  // holds none of the region's places is traced too.
   const trace = (region, name) => {
     const records = lists.get(region) ?? [];
     const record = atlas.regions[region];
@@ -1490,20 +1570,23 @@ export const createGround = (atlas, holders, stored = {}) => {
     for (let place = 0; place < places.length / 2; place += 1) {
       if (nameKey(names ? names[place] : holders.holder(region)) === key) starts.push([places[place * 2], places[place * 2 + 1]]);
     }
-    if (starts.length === 0) return [];
     const area = Math.min(record.areaKm2, 1.5 * (starts.length + 1) * spacing * spacing);
+    const mine = records.filter((made) => made.key === key);
+    for (const made of mine) starts.push(...seedsOf(region, made));
+    if (starts.length === 0) return [];
     const filed = records.length > 0 ? filedFor(region, records) : null;
-    return traceOutline({
+    return traceThin(area, thinnestOf(mine), (km, most, report) => traceOutline({
+      report,
       starts: allInTurn(region, starts),
       holds: (lng, lat) => inRegion(atlas, region, lng, lat)
         && nameKey(records.length > 0 ? holderAmong(filed, Infinity, lng, lat, -1) : holders.holder(region)) === key,
-      km: Math.max(TRACE_KM_LEAST, Math.sqrt(area / TRACE_POINTS)),
+      km,
       kx: record.kx,
       ky: record.ky,
-      most: 4 * TRACE_POINTS,
+      most,
       past: 0,
       beyond: (lng, lat) => !inRegion(atlas, region, lng, lat),
-    });
+    })).traced;
   };
 
   return {
@@ -1516,6 +1599,7 @@ export const createGround = (atlas, holders, stored = {}) => {
     claim,
     fill,
     trace,
+    presentIn,
     handOver,
     // Of each region held in parts, a few places deep inside each holder's ground (spotsOf), as a world keeps them:
     // { regionId: { holder: [[lng, lat], ...] } }.

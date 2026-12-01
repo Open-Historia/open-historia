@@ -81,6 +81,58 @@ test("a conquering formation standing on the enemy's ground holds what it stands
   assert.ok(run.result().forces.claims[kit.id(0, 1)].length <= 8, "its bands are laid again over themselves, not piled up");
 });
 
+// Ground that holds none of the places its region is measured at is ground all the same (ground.js presentIn). Read by
+// the places alone, a formation standing where none lies near held nothing by the evening, every evening (the region
+// was "nobody else's" and let go, and standing as it stood it never laid its ground again); and a strip a war left was
+// let go at peace, or traced from the places alone as the region settled, and lost.
+test("ground holding none of its region's places is kept: under a formation standing on it, and owned once its war is over", () => {
+  const kit = worldOf({ layout: ["AB"], legend, step: 1, wars: atWar, era: ERA });
+  const region = kit.region(0, 1);
+  const places = samplesOf(kit.atlas, region);
+  const [bx, by] = kit.place(0, 1);
+  // The point of the region farthest from any of its places.
+  let far = null;
+  for (let x = -0.4; x <= 0.4; x += 0.02) {
+    for (let y = -0.4; y <= 0.4; y += 0.02) {
+      let least = Infinity;
+      for (let at = 0; at < places.length; at += 2) least = Math.min(least, Math.hypot((places[at] - bx - x) / east(1), (places[at + 1] - by - y) / north(1)));
+      if (!far || least > far.km) far = { lng: bx + x, lat: by + y, km: least };
+    }
+  }
+  assert.ok(far.km > 8);
+  kit.stand("Aland", 0, 1, { lng: far.lng, lat: far.lat, mode: "conquer", strength: 40 });
+  const run = kit.begin({ players: ["Aland", "Borduria"] });
+  for (let day = 0; day < 4; day += 1) {
+    run.step();
+    assert.equal(run.ground.holderAt(far.lng, far.lat), "Aland", `day ${day}: the ground it stands on is its own`);
+  }
+  assert.equal(run.ground.shareOf(region, (name) => name === "Aland"), 0, "none of the region's places");
+
+  // At peace: a strip of Aland's between two rows of the region's places, and a broad band apart from it.
+  const peace = worldOf({ layout: ["AB"], legend, step: 1, wars: [], era: ERA });
+  const settled = peace.begin({ players: ["Aland", "Borduria"] });
+  const lats = [...new Set(Array.from({ length: places.length / 2 }, (_, at) => places[at * 2 + 1]))].sort((one, other) => one - other);
+  let lat = by;
+  for (let at = 1; at < lats.length; at += 1) {
+    if (lats[at] - lats[at - 1] > 0.05) {
+      lat = (lats[at] + lats[at - 1]) / 2;
+      break;
+    }
+  }
+  settled.ground.claim("Aland", [bx - 0.3, lat], [bx + 0.3, lat], 0.6, [region]);
+  const strip = () => settled.ground.holderAt(bx, lat);
+  assert.equal(strip(), "Aland");
+  settled.step();
+  assert.equal(strip(), "Aland", "the strip alone, at peace: kept");
+  assert.equal(settled.ground.settled(region), true);
+  settled.ground.claim("Aland", [bx - 0.45, by - 0.4], [bx - 0.45, by + 0.4], 6, [region]);
+  settled.step();
+  assert.equal(strip(), "Aland", "settled with the band beside it: traced from its own ground as well as the places");
+  assert.equal(settled.ground.settled(region), true);
+  const again = createGround(kit.atlas, settled.holders, JSON.parse(JSON.stringify(settled.ground.write())));
+  assert.equal(again.holderAt(bx, lat), "Aland", "and read back so");
+});
+
 test("standing on a country's ground without leave, at peace, a conquering formation makes an incursion and holds what it stands on", () => {
   const kit = worldOf({ layout: ["AN"], legend, step: 1, era: ERA });
   const [lng, lat] = kit.place(0, 1);

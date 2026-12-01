@@ -384,10 +384,16 @@ export const claimGround = (run) => {
     // (Where it stands and how broadly, kept with it through the run: standing so again tomorrow, it lays the same.)
     const still = going ? "" : `${Math.round(here[0] * 1e4)}|${Math.round(here[1] * 1e4)}|${Math.round(km * 10)}`;
     const again = Boolean(still) && still === troop.stood;
-    // (Standing where it stood, as broadly, with nothing of the enemy's laid near it since it last laid its own: what
-    // it holds is as it was, and laying it again would change nothing.)
+    // (Standing where it stood, as broadly, with nothing of the enemy's laid near it since it last laid its own, and
+    // the ground under each of its parts none of the enemy's: what it holds is as it was, and laying it again would
+    // change nothing. Ground let go since, a region cleared or handed over, is laid again: let go, it was never laid
+    // again while the formation stood, and the formation held nothing it stood on.)
     const enemyOf = (name) => run.relations.hostile(troop.owner, name);
-    if (again && !atlas.regionsNear(here[0], here[1], most).some((region) => ground.laidSince(region, troop.laidOn, enemyOf))) continue;
+    const stillHeld = () => (troop.partEnds ?? []).every(([lng, lat]) => {
+      const region = atlas.regionAt(lng, lat);
+      return region < 0 || !mayPaint(troop, region) || !enemyOf(ground.holderAt(lng, lat, region));
+    });
+    if (again && !atlas.regionsNear(here[0], here[1], most).some((region) => ground.laidSince(region, troop.laidOn, enemyOf)) && stillHeld()) continue;
     troop.stood = still;
     troop.laidOn = ground.clock();
     // (A copy of the war trying a plan, worked out coarsely: one band along its way, as broad as its whole front.
@@ -1709,7 +1715,8 @@ export const settleGround = (run) => {
       continue;
     }
     const holder = holders.holder(region);
-    const present = [...ground.sharesOf(region).values()].filter((entry) => entry.owner && entry.share > 0);
+    // (Of the records, not of its measured places alone: a strip between them is somebody's ground too.)
+    const present = ground.presentIn(region);
     // Nothing of anyone else's on it: all of it is its holder's in the records.
     if (present.every((entry) => nameKey(entry.owner) === nameKey(holder))) {
       ground.drop(region);
