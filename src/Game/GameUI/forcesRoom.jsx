@@ -184,7 +184,11 @@ const OrderWords = ({ order, names, home = false }) => {
 //   group     forcesRoomData.js armiesOf: an army, or `loose`
 //   standing  the orders that stand (ordersOf), names the room's placeNamer
 const ArmyStatus = ({ group, standing, names }) => {
-  const order = standing.find((entry) => entry.ids.some((id) => group.ids.includes(id))) ?? null;
+  // (The order most of it is under; where none is, or fewer than half of it are under the one most are, its mode.)
+  const members = new Set(group.ids);
+  const under = (entry) => entry.ids.filter((id) => members.has(id)).length;
+  const most = standing.reduce((best, entry) => (under(entry) > (best ? under(best) : 0) ? entry : best), null);
+  const order = most && under(most) * 2 >= group.ids.length ? most : null;
   const where = group.at ? names.at(group.at[0], group.at[1]) : null;
   const near = where ? where.town || where.region : "";
   return (
