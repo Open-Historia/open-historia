@@ -41,7 +41,8 @@
 // Pure, and runs in bare node.
 
 import { findRoute } from "./atlas.js";
-import { ADVANCE_KM, ARRIVED_KM, CONTACT_KM, FORCED_PACE, MARCH_KM, RAIL_KM, SEALIFT_KM, STARVED_PACE, TERRAIN_BARRED_LEVEL, TERRAIN_SLOW_PER_LEVEL, TIRED_LEAST, UNOPPOSED_PACE } from "./constants.js";
+import { ADVANCE_KM, ARRIVED_KM, CONTACT_KM, FORCED_PACE, MARCH_KM, RAIL_KM, SEALIFT_KM, STARVED_PACE, TERRAIN_BARRED_LEVEL, TERRAIN_SLOW_PER_LEVEL, UNOPPOSED_PACE } from "./constants.js";
+import { legsLeft } from "./conditions.js";
 import { drawFrom, kmBetween, pointBetween } from "./globe.js";
 import { lineAcross } from "./lines.js";
 import { harboursOf, nearestHarbour, seaWay } from "./sealanes.js";
@@ -100,7 +101,7 @@ export const mayStand = (run, troop, region) => {
   return relations.mayEnter(troop.owner, holders.holder(region)) || relations.mayEnter(troop.owner, holders.land(region));
 };
 
-const tiredFactor = (troop) => 1 - (1 - TIRED_LEAST) * troop.tired;
+const tiredFactor = (troop) => legsLeft(troop.tired);
 // What a region's ground makes of a march (conditions.js groundOf; by its hard ground alone in a run given none).
 const groundPaceOf = (run, region) => (run.groundPace ? run.groundPace[region] : 1 / (1 + TERRAIN_SLOW_PER_LEVEL * run.terrain[region]));
 

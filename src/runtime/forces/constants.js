@@ -129,11 +129,25 @@ export const PURSUIT_SHARE = 0.5;
 // It stands again when it is this strong, or has had this many days out of contact.
 export const RALLY_AT = 50;
 export const RALLY_DAYS = 6;
-// Tiredness: a day's fighting adds, a day's march adds less, a day's rest takes off; at its worst a formation fights at TIRED_LEAST.
-export const TIRED_PER_FIGHT = 0.04;
-export const TIRED_PER_MARCH = 0.01;
-export const REST_PER_DAY = 0.05;
-export const TIRED_LEAST = 0.6;
+// Tiredness, 0 fresh to 1 spent (conditions.js tireDay), as the old engine had it (fronts/fatigue.js). A day adds
+// TIRED_ADVANCE for a full day's advance of its kind with the enemy about (ADVANCE_KM; a shorter one its share: the old
+// engine's march, which was all at the front), TIRED_MARCH for a full day's march on the road with nobody about
+// (MARCH_KM: what the engine had for any march), TIRED_ATTACK for a day it pressed an attack, TIRED_DEFEND for a day it
+// was only attacked; a day of none of them, going no farther than STILL_KM, takes TIRED_REST off: TIRED_REST_DUG
+// times that behind works, and only its supply's share of it short of supply, TIRED_REST_CUT of it with none reaching
+// it. A spent formation has lost TIRED_PUNCH of its attack, TIRED_GUARD of its defence and TIRED_LEGS of its pace. So
+// a side that attacks every day wears itself out in a fortnight or so, and one that holds while another attacks
+// comes back to it fresh.
+export const TIRED_ADVANCE = 0.05;
+export const TIRED_MARCH = 0.01;
+export const TIRED_ATTACK = 0.035;
+export const TIRED_DEFEND = 0.015;
+export const TIRED_REST = 0.07;
+export const TIRED_REST_DUG = 1.25;
+export const TIRED_REST_CUT = 0.25;
+export const TIRED_PUNCH = 0.35;
+export const TIRED_GUARD = 0.15;
+export const TIRED_LEGS = 0.4;
 // Attacking across a strait.
 export const STRAIT_ATTACK = 0.6;
 // What each kind is worth attacking and defending, against infantry at 1.

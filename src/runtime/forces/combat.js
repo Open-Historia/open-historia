@@ -49,7 +49,8 @@
 // Pure, and runs in bare node.
 
 import { findRoute } from "./atlas.js";
-import { ADVANCE_KM, ATTACK_COST, ATTACK_STOP, BREAK_AT, CONTACT_KM, DEFENDER_EDGE, FIGHT_LOSS, STILL_EDGE, STILL_KM, GIVE_FROM_ODDS, GIVE_GAIN, GIVE_SOFTNESS, FLANK_REAR_COS, FLANK_SIDE_COS, FLANKED_DEFENCE, FRONTAGE, SURROUNDED_DEFENCE, KIND_ATTACK, KIND_DEFENCE, LINE_FULL_KM, LUCK, ODDS_LEAST, ODDS_MOST, PURSUIT_SHARE, STARVED_ATTACK, STARVED_DEFENCE, STRAIT_ATTACK, TERRAIN_DEFENCE_PER_LEVEL, THIN_LEAST, TIRED_LEAST, TIRED_PER_FIGHT, assaultLossPerDay } from "./constants.js";
+import { ADVANCE_KM, ATTACK_COST, ATTACK_STOP, BREAK_AT, CONTACT_KM, DEFENDER_EDGE, FIGHT_LOSS, STILL_EDGE, STILL_KM, GIVE_FROM_ODDS, GIVE_GAIN, GIVE_SOFTNESS, FLANK_REAR_COS, FLANK_SIDE_COS, FLANKED_DEFENCE, FRONTAGE, SURROUNDED_DEFENCE, KIND_ATTACK, KIND_DEFENCE, LINE_FULL_KM, LUCK, ODDS_LEAST, ODDS_MOST, PURSUIT_SHARE, STARVED_ATTACK, STARVED_DEFENCE, STRAIT_ATTACK, TERRAIN_DEFENCE_PER_LEVEL, THIN_LEAST, assaultLossPerDay } from "./constants.js";
+import { guardLeft, punchLeft } from "./conditions.js";
 import { drawFrom, kmBetween, localKm, localKmAround, offsetBy } from "./globe.js";
 import { mayStand } from "./march.js";
 import { keepRunApart } from "./separation.js";
@@ -57,7 +58,7 @@ import { DRIVE_TILT } from "./tilt.js";
 import { stockFactor } from "./supply.js";
 import { barrierBetween, wearLines, worksDefence } from "./works.js";
 
-const tiredFactor = (troop) => 1 - (1 - TIRED_LEAST) * troop.tired;
+const tiredFactor = (troop) => punchLeft(troop.tired);
 // The odds a fight is weighed at, held between ODDS_LEAST and ODDS_MOST: past them, more does not tell.
 const oddsHeld = (odds) => (odds < ODDS_LEAST ? ODDS_LEAST : odds > ODDS_MOST ? ODDS_MOST : odds);
 // Coming into a fight from several ways at once, a formation faces them all where what they bring comes from one way
@@ -84,7 +85,8 @@ export const sideOf = (troop, lng, lat, measure) => {
 // and, struck by `from`, the less where that one has come round beside or behind it, where its works count for nothing.
 export const defenceOf = (run, troop, standing, from = null) => {
   const turned = from ? sideOf(troop, from.lng, from.lat, run.atlas.measure) : 1;
-  const base = troop.toughness * (KIND_DEFENCE[troop.kind] ?? 1) * stockFactor(troop, STARVED_DEFENCE) * turned;
+  // (Tired, it stands a little less well: conditions.js guardLeft.)
+  const base = troop.toughness * (KIND_DEFENCE[troop.kind] ?? 1) * stockFactor(troop, STARVED_DEFENCE) * guardLeft(troop.tired) * turned;
   if (!standing) return base;
   // (Its ground: the region's type and the scenario's hard ground over it, conditions.js groundOf.)
   const ground = troop.region < 0 ? 1 : run.groundDefence ? run.groundDefence[troop.region] : 1 + TERRAIN_DEFENCE_PER_LEVEL * run.terrain[troop.region];
@@ -382,7 +384,6 @@ export const fightDay = (run) => {
   for (const [troop, lost] of toll) {
     if (troop.gone) continue;
     run.lose(troop, lost);
-    troop.tired = Math.min(1, troop.tired + TIRED_PER_FIGHT);
     if (troop.gone || troop.out || troop.strength >= BREAK_AT || troop.stand) continue;
     troop.refuge = refugeOf(run, troop);
     if (!troop.refuge) continue;

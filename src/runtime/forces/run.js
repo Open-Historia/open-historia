@@ -35,9 +35,9 @@
 //
 // Pure, and runs in bare node.
 
-import { CONTACT_KM, FULL_STRENGTH, GONE_AT, IDLE_WAKE_OF_SEEK, MEN_PER_FORMATION, RALLY_AT, RALLY_DAYS, REPLACE_PER_DAY, REST_PER_DAY, SEEK_KM, STOCK_DAYS, STRETCH_KM, TIRED_PER_MARCH, FORCED_COST, FULL_FIDELITY, TRIAL_FIDELITY } from "./constants.js";
+import { CONTACT_KM, FULL_STRENGTH, GONE_AT, IDLE_WAKE_OF_SEEK, MEN_PER_FORMATION, RALLY_AT, RALLY_DAYS, REPLACE_PER_DAY, SEEK_KM, STOCK_DAYS, STRETCH_KM, FULL_FIDELITY, TRIAL_FIDELITY } from "./constants.js";
 import { fightDay } from "./combat.js";
-import { groundOf } from "./conditions.js";
+import { groundOf, tireDay } from "./conditions.js";
 import { createDirector } from "./director.js";
 import { kmBetween } from "./globe.js";
 import { createGround } from "./ground.js";
@@ -788,9 +788,8 @@ export const createForcesRun = (input = {}) => {
       else if (!troop.fought && !troop.out && troop.task.kind === "stand") troop.works = dug(troop.works, era, worksMostOf(troop.mode));
       if (troop.fought) troop.quiet = 0;
       else troop.quiet += 1;
-      if (!troop.fought) {
-        troop.tired = still ? Math.max(0, troop.tired - REST_PER_DAY) : Math.min(1, troop.tired + TIRED_PER_MARCH * (troop.forced ? FORCED_COST : 1));
-      }
+      // What the day did to how tired it is: marching, attacking, defending, or resting (conditions.js tireDay).
+      tireDay(troop, era, troop.region >= 0 && run.danger.get(troop.key)?.[troop.region] === 1);
       // Replacements reach one at rest where supply does.
       if (!troop.fought && still && troop.feed >= 0.5 && troop.strength < FULL_STRENGTH) {
         const wanted = Math.min(FULL_STRENGTH - troop.strength, REPLACE_PER_DAY * troop.feed);
