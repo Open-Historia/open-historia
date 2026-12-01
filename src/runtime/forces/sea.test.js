@@ -98,3 +98,23 @@ test("a country that gives no leave is not landed on by troops that were not tol
   assert.equal(world.atlas.regionAt(result.at(troop.id).lng, result.at(troop.id).lat), world.region(0, 0));
   assert.deepEqual(result.incidents, []);
 });
+
+test("a voyage lands where it was asked to land near, whoever asked for one between the same two regions before", () => {
+  // Two coasts facing each other across a strait, the far one with a cape at either end: a landing on the western cape
+  // and one on the eastern.
+  const shape = (id, points) => ({ id, name: id, geometry: { type: "Polygon", coordinates: [[...points, points[0]]] } });
+  const map = () => ({
+    regions: [shape("A1", [[20, 48], [30, 48], [30, 49], [20, 49]]), shape("B1", [[20, 44], [30, 44], [30, 46], [28, 46], [28, 45], [22, 45], [22, 46], [20, 46]])],
+    owners: new Map([["A1", "Aland"], ["B1", "Borduria"]]),
+  });
+  const atlasOf = () => worldOf({ map: map(), legend }).atlas;
+  const [west, east] = [[21, 45.5], [29, 45.5]];
+  const ask = (atlas, toward) => seaWay(atlas, atlas.indexOf.get("A1"), atlas.indexOf.get("B1"), { near: [25, 48.5], toward });
+  const alone = ask(atlasOf(), east);
+  const atlas = atlasOf();
+  const first = ask(atlas, west);
+  const after = ask(atlas, east);
+  assert.ok(first && alone, "there are both ways");
+  assert.ok(kmBetween(...alone.points.at(-1), ...east) < kmBetween(...first.points.at(-1), ...east), "the one asked to land in the east lands nearer it than the one asked to land in the west");
+  assert.deepEqual(after.points, alone.points, "the one asked to land in the east lands there, as it would have with nobody asking before");
+});
