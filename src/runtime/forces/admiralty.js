@@ -11,7 +11,8 @@
 //   blockade      where it outweighs the enemy at sea by BLOCKADE_ODDS, what is left of its battleline and escorts
 //                 closes the coast of the enemy with the most coast it can reach; its submarines raid that enemy's
 //                 shipping whatever the odds (a blockade of their own). "blockade enemies"
-//   home waters   escorts with nothing to cover patrol off its own coast, hunting the enemy's submarines there
+//   home waters   escorts with nothing to cover hunt the enemy's submarines where there are any (they are at their
+//                 best against them), else patrol off its own coast
 //   transports    lie in port until somebody sends them (the story, a player, a landing: naval.js landTroops)
 //
 // An order the story or a player gave a fleet is theirs: the admiralty leaves it alone while it stands. A fleet's
@@ -88,7 +89,9 @@ export const admiralty = (run, { played = new Set() } = {}) => {
     else if (home) give(spare(line), { kind: "patrol", to: home });
     if (target) give(subs, { kind: "blockade", against: target });
     const rest = spare(escorts);
-    if (target && !enemyFleets.some((ship) => ship.kind === "submarines") && ours >= BLOCKADE_ODDS * theirs) give(rest, { kind: "blockade", against: target });
+    const hunted = nearestOf(run, enemyFleets.filter((ship) => ship.kind === "submarines"), home ?? [mine[0].lng, mine[0].lat]);
+    if (hunted) give(rest, { kind: "attack", to: [hunted.lng, hunted.lat] });
+    else if (target && ours >= BLOCKADE_ODDS * theirs) give(rest, { kind: "blockade", against: target });
     else if (home) give(rest, { kind: "patrol", to: home });
     for (const ship of free) {
       if (ship.kind === "transports" && ship.cargo.length === 0 && !(ship.order && LIVE.has(ship.order.state))) give([ship], { kind: "port" });

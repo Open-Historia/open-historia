@@ -680,7 +680,11 @@ export const fightAtSea = (run) => {
   pairs.sort((a, b) => a.km - b.km || (a.one.id < b.one.id ? -1 : a.one.id > b.one.id ? 1 : a.two.id < b.two.id ? -1 : 1));
   for (const { one, two, share: when } of pairs) {
     if (one.gone || two.gone || one.fought || two.fought) continue;
-    let chance = ENGAGE_LEAST + ENGAGE_SPAN * Math.max(keenOf(one), keenOf(two));
+    // (A fleet that fought lately is refitting: it seeks no battle, and keeps clear of one where it can. Two that are
+    // both refitting do not meet; one that is not may bring the other to battle, the less likely for its keeping clear.)
+    if (one.refit > 0 && two.refit > 0) continue;
+    let chance = ENGAGE_LEAST + ENGAGE_SPAN * Math.max(one.refit > 0 ? 0 : keenOf(one), two.refit > 0 ? 0 : keenOf(two));
+    if (one.refit > 0 || two.refit > 0) chance *= EVADES;
     // A submarine not looking for a fight slips away, unless escorts are hunting it.
     const slips = (sub, other) => sub.kind === "submarines" && keenOf(sub) < KEEN.attack && other.kind !== "escorts";
     if (slips(one, two) || slips(two, one)) chance *= EVADES;

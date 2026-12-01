@@ -22,11 +22,11 @@ export const idlePulseEvent = (date, unitOps) => ({
 const clean = (value) => String(value ?? "").trim();
 
 // What the pulse may do. Its prompt ([World Pulse], gameplay.js) asks for at
-// most two ops, never on a unit the player owns and never moving a garrison,
-// but a model can ignore a prompt. The world acts on other powers' forces; the
-// player's own are theirs alone, so an op on one (or a spawn made for them) is
-// dropped here. So is an op on a unit that is not there, and a garrison "move"
-// the applier would refuse, so the sighting never reports what did not happen.
+// most two ops, never on a unit the player owns, but a model can ignore a
+// prompt. The world acts on other powers' air wings; the player's own are
+// theirs alone, so an op on one (or a spawn made for them) is dropped here. So
+// is an op on a unit that is not there, so the sighting never reports what did
+// not happen.
 // The player's units are the ones enforceUnitVolume (gameState.js) exempts.
 // `player` is the player's polity, or every polity people play in a shared
 // game (runtime/humanPolities.js humanCountriesOf).
@@ -41,8 +41,7 @@ export const idlePulseUnitOps = (world, unitOps, player) => {
       if (!op || typeof op !== "object") return false;
       if (op.op === "spawn") return !isPlayers(op.unit?.ownerCode);
       const unit = units.get(clean(op.unitId));
-      if (!unit || unit.source === "player" || isPlayers(unit.ownerCode)) return false;
-      return !(op.op === "move" && unit.type === "garrison");
+      return Boolean(unit) && unit.source !== "player" && !isPlayers(unit.ownerCode);
     })
     .slice(0, 2);
 };

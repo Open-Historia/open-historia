@@ -22,7 +22,7 @@ const DATE = "2014-04-21";
 const motion = { originDate: DATE, round: 3, tick: 1 };
 
 const unit = (id, ownerCode, extra = {}) => ({
-  id, name: id, ownerCode, type: "armor", strength: 100, lng: 37.62, lat: 55.75,
+  id, name: id, ownerCode, type: "air", strength: 100, lng: 37.62, lat: 55.75,
   regionId: "Moscow", status: "idle", posture: "holding", eventId: `event-origin-${id}`, ...extra,
 });
 const world = (units) => normalizeWorldState({ units });
@@ -72,19 +72,18 @@ test("a move of another power's unit becomes its standing order; the same move o
   assert.deepEqual(byId(after).get("us-air"), byId(before).get("us-air"));
 });
 
-test("the world raises nothing for the player, moves no garrison, touches no missing unit, and changes at most two things", () => {
+test("the world raises nothing for the player, touches no missing unit, and changes at most two things", () => {
   const before = world([
     unit("ru-armor", RUSSIA),
-    unit("ru-garrison", RUSSIA, { type: "garrison" }),
+    unit("ru-garrison", RUSSIA),
     unit("deployed-by-player", "Somewhere Else", { source: "player" }),
   ]);
   const allowed = idlePulseUnitOps(before, [
-    { op: "spawn", unit: { name: "Task Force 1", ownerCode: PLAYER, type: "naval", lng: 1, lat: 1 } },
-    { op: "move", unitId: "ru-garrison", toLng: 1, toLat: 1 },
+    { op: "spawn", unit: { name: "Task Force 1", ownerCode: PLAYER, type: "air", lng: 1, lat: 1 } },
     { op: "strength", unitId: "no-such-unit", strength: 50 },
     { op: "strength", unitId: "deployed-by-player", strength: 50 },
     { op: "strength", unitId: "ru-garrison", strength: 80 },
-    { op: "spawn", unit: { name: "Northern Fleet detachment", ownerCode: RUSSIA, type: "naval", lng: 33.4, lat: 69.1 } },
+    { op: "spawn", unit: { name: "Northern Fleet detachment", ownerCode: RUSSIA, type: "air", lng: 33.4, lat: 69.1 } },
     { op: "strength", unitId: "ru-armor", strength: 70 },
   ], PLAYER);
   assert.deepEqual(
@@ -97,7 +96,7 @@ test("a unit the pulse touched keeps the event it was detected with; nothing poi
   const before = world([unit("ru-armor", RUSSIA)]);
   const { after } = pulse(before, [
     { op: "strength", unitId: "ru-armor", strength: 55 },
-    { op: "spawn", unit: { name: "Northern Fleet detachment", ownerCode: RUSSIA, type: "naval", lng: 33.4, lat: 69.1 } },
+    { op: "spawn", unit: { name: "Northern Fleet detachment", ownerCode: RUSSIA, type: "air", lng: 33.4, lat: 69.1 } },
   ]);
   assert.equal(byId(after).get("ru-armor").eventId, "event-origin-ru-armor");
   const raised = after.units.find((entry) => entry.name === "Northern Fleet detachment");

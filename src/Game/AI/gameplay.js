@@ -300,7 +300,6 @@ import { bindFrontOrdersToEvents, decodeEventStrikes, describeDroppedFrontOrders
 import { buildOwnerAliasMap, canonicalOwnerName, toCountryName } from "../../runtime/ownerNames.js";
 import { countryGidFromIdentity } from "../../runtime/countryFlags.js";
 import { foldRegionKey, foldedRegionIndex, nearestRegionNames, regionNamedIn, regionsFoldedAs } from "./regionMatch.js";
-import { marchStoryCapturers } from "./storyMarch.js";
 import { countryClaimWithdrawals } from "./claimsByCountry.js";
 import { describeUndeployedPost, isMilitaryPost, postWantsFormation } from "./militaryPosts.js";
 import { findUnitByRef, newestTwinByRef, readNameRef, stripKindTags } from "./nameRefs.js";
@@ -3051,7 +3050,7 @@ const JUMP_RULES_ABOVE_POINTER = "How each change is recorded (the levers, what 
 // move accordingly so when that event happens, the region has been taken" (the
 // owner, 2026-10-28). The map follows: on a battlefield the taker's nearest
 // troops stand in it and the other side's fall back (fronts/engine.js
-// marchInto); off one, its nearest formation marches in (marchCapturersIn).
+// marchInto).
 const unitsOnTheMapBlock = (gameDate, era) => `[Units and Structures on the Map]
 When an event raises, moves, reinforces or wears down an air wing, that event carries the unitOps that show it; an army or a fleet, the force lines that direct it. When an event builds or establishes something that stands in one place, it carries a markerOps build at a place the map knows, with its country.
 ${describeTravelPace(gameDate, era)}`;
@@ -3060,7 +3059,7 @@ ${describeTravelPace(gameDate, era)}`;
 const WHAT_CHATS_BIND_HEADING = "[What Chats Bind]";
 const WHAT_CHATS_BIND = "What earlier chats agreed, promised, threatened or declared, and what still binds. Carry each through when its time comes: an agreed meeting, withdrawal or hand-over happens on its date, or an event says why it did not; a declared intention is acted on or visibly dropped; a credible threat is answered by the power it threatens, before its deadline. Where a summary and the exact words differ, follow the words, and a later pleasantry does not cancel an earlier threat or promise. A proposal nobody accepted is not an agreement.";
 const TAKING_GROUND_BLOCK = `[Taking Ground]
-An army may take a region in this period wherever what has led up to it makes that likely, or where history took it at this time and nothing in this game has turned that aside. Tell it in the event that takes it, and put the region in the taker's hands on that event: a regionControlOps control entry, basis occupation, the region by name. Move the formation that took it there in the same event when it has one on the map. A region is taken only where enough of the taker's troops stand near it, more for a larger region: where too few do, move them up first, in an earlier event, or the region stays where it was. From that event's date the map follows: the taker's nearest troops stand in the region, and the other side's fall back out of it. Only that entry moves the map: a region an event says was taken, with no entry for it, stays with its holder.`;
+An army may take a region in this period wherever what has led up to it makes that likely, or where history took it at this time and nothing in this game has turned that aside. Tell it in the event that takes it, and put the region in the taker's hands on that event: a regionControlOps control entry, basis occupation, the region by name. On a battlefield, from that event's date the map follows: the taker's nearest troops stand in the region, and the other side's fall back out of it. Only that entry moves the map: a region an event says was taken, with no entry for it, stays with its holder.`;
 // The same where the land war is the forces engine's (runtime/forces/director.js): "if the ai wants something
 // to happen, the engine should make that happen ... make the tools for the timeskip ai that writes the story
 // very easy to use and put that weight of making it happen on the engine to make it easier for weak dumb
@@ -7592,27 +7591,6 @@ const validateChatOpener = (chatLike, path) => {
   return "";
 };
 
-// A region an event gives a power away from any battlefield: the taker's
-// nearest land formations march in, and with too few near it is not taken
-// (storyMarch.js, where the rule is told in full). The map is read here.
-const marchCapturersIn = async (containers, world, { receipt = null, renderedRegions = null, lookupContext = null } = {}) => {
-  // Where the land war is the forces engine's, nothing is asked of the story here and no capture is refused:
-  // what it says is to be so is the engine's script, and its armies are made to get there by the date
-  // (runtime/forces/director.js, by way of forcesTurn.js).
-  if (forcesOn(world)) return 0;
-  const worldState = normalizeWorldState(world);
-  const asks = normalizeArray(containers).some(({ impacts }) => normalizeArray(impacts?.regionControlOps)
-    .some((op) => normalizeString(op?.op).toLowerCase() === "control" && op?.wholeCountry !== true && normalizeString(op?.regionId) && normalizeString(op?.toCode)));
-  if (!asks || !normalizeArray(worldState.units).length) return 0;
-  let context;
-  try {
-    context = await (lookupContext ?? lazyLookupContext({ world }, { renderedRegions }))();
-  } catch (error) {
-    console.warn("[story capture] the map could not be read; no formation was moved.", error);
-    return 0;
-  }
-  return marchStoryCapturers(containers, { ...worldState, battlefields: world?.battlefields }, { receipt, context });
-};
 
 // Where the places a turn's strikes name are (runtime/strikes.js), found on the
 // map as an event's own places are (a country at its capital, a region at its
@@ -8002,17 +7980,12 @@ export const validateGeneratedWorldChanges = async (candidate, world, {
   // coordinates it came with. Not on the Game Master's apply-time pass, which
   // may not reopen the map's geometry: its preview already placed everything.
   if (!resolvedRegionIdsOnly) await resolvePlacements(containers, world, { receipt, renderedRegions, lookupContext });
-  // A region an event gives a power, with none of its formations sent there,
-  // has the nearest of them march in (marchCapturersIn). The map moves only by
-  // what an event's impacts say: a capture or an annexation told only in its
-  // words moves nothing, in every language, as the skip is told (the Land and
-  // Orders lines of FOLDED_SKIP_CONSEQUENCES, [Taking Ground]). An English
-  // reader of the words used to write the operation it took them to mean
-  // (narratedCapture.js, orderedAnnexations.js), and send a strict attempt back
-  // over them: "dont do keywording its super unreliable" (the owner, 2026-11-06).
-  if (!strict && !resolvedRegionIdsOnly && Array.isArray(candidate?.events)) {
-    await marchCapturersIn(containers, world, { receipt, renderedRegions, lookupContext });
-  }
+  // The map moves only by what an event's impacts say: a capture or an
+  // annexation told only in its words moves nothing, in every language, as the
+  // skip is told (the Land and Orders lines of FOLDED_SKIP_CONSEQUENCES,
+  // [Taking Ground]): "dont do keywording its super unreliable" (the owner,
+  // 2026-11-06). (No army marches in for it here: armies are the forces
+  // engine's, which carries out a region-by-date itself.)
   // The places each event says it is about, found on the map as the kind each
   // was given (eventPlaces.js). What a card links to and where the camera
   // goes; never an error, and nothing the receipt mentions.

@@ -70,7 +70,7 @@ test("an answer without them decodes without them, so the English fallbacks deci
 // A real-key test of the GM console (2026-10-28) could not start a war: the
 // model gave a unit the posture "offensive", and its retry came back with the
 // array escaped once too often.
-const spawn = (posture) => ({ op: "spawn", unit: { name: "1st Army", type: "infantry", ownerCode: "France", strength: 100, composition: "3 divisions", posture } });
+const spawn = (posture) => ({ op: "spawn", unit: { name: "1st Army", type: "air", ownerCode: "France", strength: 100, composition: "3 divisions", posture } });
 const eventWith = (unitOps) => ({ date: "2016-05-01", title: "France attacks", description: "d", impacts: { unitOps } });
 
 test("array text escaped once too often decodes, with or without the quotes round it", () => {
@@ -114,5 +114,5 @@ test("a unit posture is one of the schema's own; any other word, in any language
 });
 
 test("the events field names the postures a unit may take, since the text carries no enum", () => {
-  assert.match(GAME_MASTER_TRANSPORT_SCHEMA.properties.eventsJson.description, /posture \(impacts\.unitOps\) is one of: holding, massing, patrol, transit, exercise, blockade, withdrawing, assaulting\./);
+  assert.match(GAME_MASTER_TRANSPORT_SCHEMA.properties.eventsJson.description, /posture \(impacts\.unitOps\) is one of: holding, massing, patrol, transit, exercise, withdrawing, assaulting\./);
 });

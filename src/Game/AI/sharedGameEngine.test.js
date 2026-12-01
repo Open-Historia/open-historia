@@ -34,7 +34,7 @@ const shared = { country: "France", humanCountries: ["France", "Germany"] };
 const unit = (id, ownerCode, index, source = "ai") => ({
   id,
   name: `${ownerCode} ${index}`,
-  type: "infantry",
+  type: "air",
   ownerCode,
   strength: 100 - index,
   source,
