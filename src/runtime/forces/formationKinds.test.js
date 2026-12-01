@@ -360,3 +360,34 @@ test("a ring closes round a pocket and the blow goes in once it is ringed", () =
   const far = Object.values(ring.order.slots).map((place) => kmBetween(place[0], place[1], at[0], at[1]));
   assert.ok(Math.min(...far) > 30, "round the pocket, not in it");
 });
+
+test("a formation is never laid out on a third country's ground: a ring round a pocket by a border, a hedgehog near one", () => {
+  // A ring laid round a pocket put a third of its places on a neutral's land, and as it was conquering it made an
+  // incursion on him and took his regions; a hedgehog's ring left formations stranded on a neutral's ground for good.
+  const layout = ["NNNNN", "NAAAN", "NABAN", "NAAAN", "NNNNN"];
+  const three = { A: "Aland", B: "Borduria", N: "Neutralia" };
+  const holderOf = (run, place) => run.holders.holder(run.atlas.regionAt(place[0], place[1]));
+  {
+    const kit = worldOf({ layout, legend: three, wars: atWar });
+    kit.stand("Borduria", 2, 2);
+    const mine = [];
+    for (let at = 0; at < 45; at += 1) mine.push(kit.stand("Aland", [1, 3][at % 2], 1 + (at % 3), { east: (((at * 7) % 10) - 5) / 12, north: (((at * 3) % 10) - 5) / 12 }).id);
+    const run = kit.begin();
+    const given = deployAttack(run, "Aland", { regions: [kit.region(2, 2)], troops: run.troops.filter((troop) => mine.includes(troop.id)), allowed: ["encirclement"] });
+    const ring = given.orders.find((order) => order.kind === "move");
+    assert.ok(Object.values(ring.slots).every((place) => holderOf(run, place) !== "Neutralia"), "no place of the ring on the neutral's land");
+    for (let day = 0; day < 7; day += 1) run.step();
+    assert.deepEqual([...run.incursionLog.values()].map((entry) => entry.on), [], "and no incursion made on him");
+    assert.equal(run.flips.filter((flip) => flip.from === "Neutralia").length, 0, "nor any of his ground taken");
+  }
+  {
+    const kit = worldOf({ layout, legend: three, wars: atWar });
+    for (let at = 0; at < 30; at += 1) kit.stand("Aland", 1 + (at % 3 === 0 ? 0 : 2), 1 + (at % 3), { east: (((at * 7) % 10) - 5) / 12, north: (((at * 3) % 10) - 5) / 12 });
+    const run = kit.begin();
+    carryOutStoryOrder(run, `send~Aland~30~region: ${run.atlas.regions[kit.region(3, 3)].name}~hold`);
+    const places = run.orders.filter((order) => order.by === "story").flatMap((order) => Object.values(order.slots ?? {}));
+    assert.ok(places.length > 0 && places.every((place) => holderOf(run, place) === "Aland"), "a hedgehog's places on its own ground");
+    for (let day = 0; day < 10; day += 1) run.step();
+    assert.equal(run.troops.filter((troop) => troop.stuck).length, 0, "nobody stranded");
+  }
+});

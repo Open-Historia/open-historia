@@ -163,16 +163,23 @@ export const frameOf = (scene) => {
   return { origin, km, toFlat, toPlace, left: xs.length > 0 ? Math.min(...xs) : 0, right: xs.length > 0 ? Math.max(...xs) : 0 };
 };
 
-// A place the scene's ground lets a formation stand on, from a flat place: where it is in the sea, the nearest place
-// on land back from it toward its own side, else in toward the middle of the front. null where there is none.
-const landed = (scene, frame, x, y) => {
+// A place the scene's ground lets a formation stand on, from a flat place: the place itself where it may stand there
+// (the scene's `land`: its own side's ground, and in an attack the enemy's; never the sea, nor a third country's,
+// deploy.js); else the nearest of the places back from it toward its own side, or in toward the middle of the front
+// (of a ring, in toward its `middle`), that is its own side's ground (`own`); else the nearest of those it may
+// stand on at all. null where there is none.
+const landed = (scene, frame, x, y, middle = null) => {
   const gap = gapOf(scene.era);
   const land = typeof scene.ground?.land === "function" ? scene.ground.land : () => true;
-  for (let back = 0; back <= 8; back += 1) {
-    for (const share of [1, 0.5, 0]) {
-      const place = frame.toPlace(x * share, y - (back * gap) / 2);
-      if (land(place[0], place[1])) return [round5(place[0]), round5(place[1])];
-    }
+  const own = typeof scene.ground?.own === "function" ? scene.ground.own : land;
+  const first = frame.toPlace(x, y);
+  if (land(first[0], first[1])) return [round5(first[0]), round5(first[1])];
+  const tried = [];
+  if (middle) for (const share of [0.75, 0.5, 0.25, 0]) tried.push(frame.toPlace(middle[0] + (x - middle[0]) * share, middle[1] + (y - middle[1]) * share));
+  else for (let back = 0; back <= 8; back += 1) for (const share of [1, 0.5, 0]) tried.push(frame.toPlace(x * share, y - (back * gap) / 2));
+  for (const fits of [own, land]) {
+    const place = tried.find((entry) => fits(entry[0], entry[1]));
+    if (place) return [round5(place[0]), round5(place[1])];
   }
   return null;
 };
@@ -267,12 +274,14 @@ const placed = (scene, frame, units, given0, closed = false) => {
   const flats = closed ? given0.slice(0, count) : given0.slice(0, count).sort((one, other) => one[0] - other[0] || one[1] - other[1]);
   const from = units.slice(0, count).map((unit) => frame.toFlat(unit.lng, unit.lat));
   const given = count <= UNCROSSED_MOST ? uncrossedPlaces(from, flats, { along: (point) => point[0], closed }) : inTurn(from, flats);
+  // (A ring's middle: a place of it that may not be stood on is moved in toward it. landed)
+  const middle = closed && flats.length > 0 ? [flats.reduce((sum, point) => sum + point[0], 0) / flats.length, flats.reduce((sum, point) => sum + point[1], 0) / flats.length] : null;
   const slots = {};
   const kept = [];
   const places = [];
   for (let at = 0; at < count; at += 1) {
     const flat = flats[given[at]];
-    const place = landed(scene, frame, flat[0], flat[1]);
+    const place = landed(scene, frame, flat[0], flat[1], middle);
     if (!place) continue;
     slots[units[at].id] = place;
     kept.push(units[at]);

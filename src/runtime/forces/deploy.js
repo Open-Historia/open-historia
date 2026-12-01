@@ -74,13 +74,33 @@ const sidesOf = (run, owner, war = null) => {
   return { mine, enemys, foeIn };
 };
 
-const ground = (run) => ({
-  land: (lng, lat) => run.atlas.regionAt(lng, lat) >= 0,
-  height: (lng, lat) => {
-    const region = run.atlas.regionAt(lng, lat);
-    return region >= 0 && run.terrain ? run.terrain[region] : 0;
-  },
-});
+// The ground a deployment's places may be on (formationKinds.js landed). Only ground its owner may stand on: its own
+// side's (or a host's that has let it in), and, for an attack, the enemy's. Never a third country's: a ring laid round a
+// pocket by a border, or a hedgehog round a town near one, put a third of its places on a neutral's land, and a
+// conquering ring sent there made an incursion on him and took eight of his regions; a hedgehog left those sent onto a
+// neutral's ground stranded there for good. `own` is its own side's ground alone, tried first where a place has to be
+// moved (formationKinds.js landed).
+const ground = (run, owner, { enemy = false } = {}) => {
+  const { atlas, relations } = run;
+  const holderAt = (lng, lat, region) => (run.ground && typeof run.ground.holderAt === "function" ? run.ground.holderAt(lng, lat, region) : run.holders.holder(region));
+  const ownAt = (lng, lat, region) => relations.feeds(owner, holderAt(lng, lat, region));
+  return {
+    own: (lng, lat) => {
+      const region = atlas.regionAt(lng, lat);
+      return region >= 0 && ownAt(lng, lat, region);
+    },
+    land: (lng, lat) => {
+      const region = atlas.regionAt(lng, lat);
+      if (region < 0) return false;
+      if (ownAt(lng, lat, region)) return true;
+      return enemy && (relations.hostile(owner, holderAt(lng, lat, region)) || relations.hostile(owner, run.holders.land(region)));
+    },
+    height: (lng, lat) => {
+      const region = atlas.regionAt(lng, lat);
+      return region >= 0 && run.terrain ? run.terrain[region] : 0;
+    },
+  };
+};
 const unitsOf = (troops) => troops.map((troop) => ({ id: troop.id, kind: troop.kind, lng: troop.lng, lat: troop.lat, strength: troop.strength, power: attackOf(troop) }));
 const powerOf = (troops) => troops.reduce((sum, troop) => sum + attackOf(troop), 0);
 const linkedOf = (atlas, region) => atlas.regions[region].links.map((at) => {
@@ -109,7 +129,7 @@ export const defenceScene = (run, owner, { entry = null, place = null, troops, w
     front: { way, facing, km: entry ? entry.km : 0, sea: across.length > 0 && across.every((next) => next.link.kind !== "land"), point: !entry },
     units: unitsOf(troops),
     foe: sides.foeIn(across.map((next) => next.region)).map((troop) => ({ lng: troop.lng, lat: troop.lat, power: attackOf(troop) })),
-    ground: ground(run),
+    ground: ground(run, owner),
     era: run.era,
     measure: atlas.measure,
   };
@@ -194,7 +214,7 @@ export const attackScene = (run, owner, { regions, troops, aim = "attack", war =
     behind,
     pocket,
     ...(targets.some((target) => target.index === focus) ? { focus } : {}),
-    ground: ground(run),
+    ground: ground(run, owner, { enemy: true }),
     era: run.era,
     measure,
   };
