@@ -10,6 +10,8 @@
 //   baseFeatures        a mark a base: the formations of one country stationed
 //                       together, told as one with how many they are (what the
 //                       map shows of an army from too far off for its counters)
+//   armyFeatures        a mark an army in the field, with how many it is: what
+//                       the map shows of the rest from too far off
 //   orderFeatures       what the player has ordered: a line from each body of
 //                       formations under an order to where it sends them, and
 //                       the line they are to form up along where one was drawn;
@@ -197,6 +199,50 @@ export const baseFeatures = (forces, { colorOf = () => "rgb(120, 120, 120)", pla
   return collection(features);
 };
 
+// A mark an army in the field, from too far off for its counters: the formations of one country that are not
+// stationed (those are its bases, baseFeatures), told as one where their middle is, with how many they are. They
+// are one by the army they are in; else by the order they are under; else, those under none, by standing together
+// (each within ARMY_NEAR_KM of the first of them). So an army marching or attacking is seen from any distance, as a
+// general's mark was on the old engine's map (FrontLayers.jsx fronts-sides). Each carries its army and its order, by
+// which the war room lights it, and how many of it are fighting.
+export const ARMY_NEAR_KM = 150;
+export const armyFeatures = (forces, { colorOf = () => "rgb(120, 120, 120)", player = "" } = {}) => {
+  const own = nameKey(player);
+  const groups = new Map();
+  const loose = new Map();
+  for (const formation of list(forces?.formations)) {
+    if (modeOf(formation) === "station" || !Number.isFinite(formation?.lng) || !Number.isFinite(formation?.lat)) continue;
+    const owner = nameKey(formation.owner);
+    let key = formation.army ? `${owner}|army|${formation.army}` : formation.order ? `${owner}|order|${formation.order}` : "";
+    if (!key) {
+      const near = (loose.get(owner) ?? []).find((first) => kmBetween(first.lng, first.lat, formation.lng, formation.lat) <= ARMY_NEAR_KM);
+      if (near) key = near.key;
+      else {
+        key = `${owner}|near|${formation.id}`;
+        loose.set(owner, [...(loose.get(owner) ?? []), { key, lng: formation.lng, lat: formation.lat }]);
+      }
+    }
+    const group = groups.get(key) ?? groups.set(key, { owner: formation.owner, army: formation.army || "", order: formation.army ? "" : formation.order || "", first: formation.lng, lng: 0, lat: 0, count: 0, fighting: 0 }).get(key);
+    // (Longitudes are added up the short way round from the first.)
+    let lng = formation.lng;
+    while (lng - group.first > 180) lng -= 360;
+    while (lng - group.first < -180) lng += 360;
+    group.lng += lng;
+    group.lat += formation.lat;
+    group.count += 1;
+    if (formation.state === "fighting") group.fighting += 1;
+  }
+  const features = [];
+  for (const [key, group] of groups) {
+    features.push({
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [group.lng / group.count, group.lat / group.count] },
+      properties: { key, owner: group.owner, mine: Boolean(own) && nameKey(group.owner) === own, rgb: colorOf(group.owner), army: group.army, order: group.order, count: group.count, fighting: group.fighting > 0, label: String(group.count) },
+    });
+  }
+  return collection(features);
+};
+
 // An arrow on the map, as its layers draw it: the way, each place the short way round from the one before it, and its
 // head, two short strokes back from its end along its last stretch (a fifth of the arrow long, within bounds, so that
 // a short arrow is not all head and a long one keeps a head that is seen). The way is a line as an order's is drawn;
@@ -305,9 +351,12 @@ export const orderFeatures = (forces, { player = "", placeOf = () => null } = {}
     const properties = { id: order.id, kind: order.kind, colour, count: from.count };
     features.push({ type: "Feature", properties, geometry: { type: "LineString", coordinates: [...way, [end, to[1]]] } });
     if (path) {
-      // The line itself, drawn whole: in the copy of the world its middle is drawn in.
-      const shift = end - to[0];
-      features.push({ type: "Feature", properties: { ...properties, drawn: true }, geometry: { type: "LineString", coordinates: path.map(([lng, lat]) => [lng + shift, lat]) } });
+      // The line itself, drawn whole: each place the short way round from the one before it (a line astride the date
+      // line went the long way round the world), in the copy of the world its middle is drawn in.
+      const unwrapped = [];
+      for (const place of path) unwrapped.push(unwrapped.length > 0 ? near(place, unwrapped[unwrapped.length - 1][0]) : [place[0], place[1]]);
+      const shift = end - unwrapped[Math.floor(unwrapped.length / 2)][0];
+      features.push({ type: "Feature", properties: { ...properties, drawn: true }, geometry: { type: "LineString", coordinates: unwrapped.map(([lng, lat]) => [lng + shift, lat]) } });
     } else features.push({ type: "Feature", properties, geometry: { type: "Point", coordinates: [end, to[1]] } });
   }
   return collection(features);

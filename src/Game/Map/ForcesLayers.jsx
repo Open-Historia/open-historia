@@ -16,10 +16,13 @@
 //                  battlefield's troops were drawn: a ring round one that is
 //                  dug in, a red edge on one cut off from its supplies, and its
 //                  kind and its name from close in
+//   the armies     from too far off for the counters, a mark an army in the
+//                  field with how many it is, and a mark a base: an army
+//                  marching or attacking is never lost from sight
 //   the orders     while the war room is open, what the player has ordered:
 //                  a line from each body of formations to where it is sent
-//   supply         while the war room's Supply key is down, the player's
-//                  ground where its supply line is not laid in full
+//   supply         while the war room's Supply key is down, its shading by
+//                  area (Map/forcesShade.js supplyShade), drawn by WarRoomLayers.jsx
 //   the ways       behind each formation, the way it came in the last skip, as
 //                  the old engine's arrows (ForcesArrows.jsx)
 //
@@ -45,7 +48,6 @@ import { diplomaticBorderPaint } from "./DiplomaticLayers.jsx";
 import { focusFilter, frontFilter } from "./diplomaticBorderFilters.js";
 import { useActiveGameCountry } from "../../runtime/library.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
-import { nameKey } from "../../runtime/forces/parties.js";
 import { forcesAllowed } from "../AI/frontsGate.js";
 import { useWorldState } from "./useWorldState.js";
 import { createOwnerRgbResolver, ownerDisplayCss } from "./ownerColors.js";
@@ -55,13 +57,13 @@ import { DIPLOMATIC_DIMMED_SHARE, DIPLOMATIC_FILL_OPACITY_STOPS, POLITICAL_FILL_
 import { GROUP_AREA_TINT_OPACITY } from "./GroupAreaLayers.jsx";
 import { getGroundHeldIds, setForcesGroundIds, subscribeGroundHeldIds } from "./frontGround.js";
 import { forcesGroundSettled, getForcesGround, setForcesGroundJobs, subscribeForcesGround } from "./forcesGround.js";
-import { groundJobs, regionPolygons } from "./forcesGroundJobs.js";
-import { MODE_COLOURS, baseFeatures, formationFeatures, groundFeatures, orderFeatures, seaFeatures, skyFeatures, supplyFeatures } from "./forcesFeatures.js";
+import { groundJobs } from "./forcesGroundJobs.js";
+import { MODE_COLOURS, armyFeatures, baseFeatures, formationFeatures, groundFeatures, orderFeatures, seaFeatures, skyFeatures } from "./forcesFeatures.js";
 import { CLOSE_IN_MS, closedAt, closingOf, fillingFeatures, fillingPockets, netsFor } from "./forcesFilling.js";
 import { createGround } from "../../runtime/forces/ground.js";
 import { normalizeForces } from "../../runtime/forces/state.js";
 import ForcesArrows from "./ForcesArrows.jsx";
-import { useMarchReplay } from "./useMarchReplay.js";
+import { MOVING_TROOP_SOURCE, TROOP_SOURCE, useMarchReplay } from "./useMarchReplay.js";
 import { groundDayOf, isFresh, onGroundDay, playingOf, runKeyOf } from "./forcesPlay.js";
 import { basesAsOf, claimsAsOf, pocketsDue } from "./forcesReveal.js";
 import { takingOf } from "./forcesTaking.js";
@@ -128,6 +130,11 @@ const TROOP_MODE_RADIUS = [
 const BASE_RADIUS = ["interpolate", ["linear"], ["zoom"], 2.5, 3.5, 5.5, 8];
 const BASE_MIN_ZOOM = 2.6;
 const BASE_COUNT_MIN_ZOOM = 4;
+// An army's mark in the field, from too far off for its counters (forcesFeatures.js armyFeatures): larger the more
+// formations it has, and from how far off it is shown.
+const ARMY_RADIUS = ["interpolate", ["linear"], ["zoom"], 0, ["min", 7, ["+", 3, ["*", 0.6, ["sqrt", ["get", "count"]]]]], 5.5, ["min", 13, ["+", 6, ["*", 0.9, ["sqrt", ["get", "count"]]]]]];
+const ARMY_LIT_RADIUS = ["interpolate", ["linear"], ["zoom"], 0, ["min", 12, ["+", 7, ["*", 0.6, ["sqrt", ["get", "count"]]]]], 5.5, ["min", 20, ["+", 11, ["*", 0.9, ["sqrt", ["get", "count"]]]]]];
+const ARMY_COUNT_MIN_ZOOM = 2;
 // The pool of light a formation stands in while the war room points at its army or its order.
 const TROOP_LIT_RADIUS = ["interpolate", ["linear"], ["zoom"], 3, 7, 7, 13, 10, 19];
 // On the map at large a formation has its counter from this close in: every country's army seen from further off
@@ -150,7 +157,19 @@ const OUTLINE_WIDTH = ["interpolate", ["linear"], ["zoom"], 1, 1.1, 3, 1.6, 6, 2
 const OUTLINE_CASING_WIDTH = ["interpolate", ["linear"], ["zoom"], 1, 2.4, 3, 3.2, 6, 4.4, 9, 5.4, 12, 6.4];
 
 // (Read through state.js: a world as the store brings it writes each formation as a row. Read once a record.)
-const selectForces = (world) => (world?.forces ? normalizeForces(world.forces) : null);
+// (And once a record of the forces themselves: a change of the world elsewhere leaves them, and everything worked out
+// from them, as they were.)
+const readForces = new WeakMap();
+const selectForces = (world) => {
+  const raw = world?.forces;
+  if (!raw || typeof raw !== "object") return null;
+  let read = readForces.get(raw);
+  if (!read) {
+    read = normalizeForces(raw);
+    readForces.set(raw, read);
+  }
+  return read;
+};
 const selectWorld = (world) => world ?? null;
 const selectGame = (game) => game ?? null;
 
@@ -173,7 +192,6 @@ const ForcesLayers = () => {
   const picked = useWarRoom((state) => state.picked);
   const pointedOrder = useWarRoom((state) => state.pointedOrder);
   const pointedArmy = useWarRoom((state) => state.pointedArmy);
-  const supplyShown = useWarRoom((state) => state.open && state.forces && state.supply);
   const everyTroopWanted = useEveryTroopShown();
 
   // The engine's own reading of the game (forcesView.js), told the game as it stands while it has armies to show.
@@ -237,12 +255,19 @@ const ForcesLayers = () => {
   const basesThen = useMemo(() => basesAsOf(gone, { clock: forces?.clock, tracks, day: groundDay }), [gone, forces?.clock, tracks, groundDay]);
   const basesShown = useMemo(() => (basesThen.size === 0 ? forces?.bases ?? null : { ...(forces?.bases ?? {}), ...Object.fromEntries(basesThen) }), [forces?.bases, basesThen]);
   // (A region handed over whole in the records since its claims were laid is all its new holder's: forcesGroundJobs.js.)
-  const handedOver = useMemo(() => {
+  // (Kept by what it says, the regions handed over, not by the reading it was made from: the reading is made again at
+  // every change of the world or the game, and a new rule each time had the ground being taken worked out and its
+  // picture rebuilt again in the middle of a run being played.)
+  const handedKey = useMemo(() => {
     const bases = forces?.bases ?? null;
-    if (!bases || !view) return () => false;
+    if (!bases || !view) return "";
     const fold = (name) => String(name ?? "").replace(/\s+/g, " ").trim().toLowerCase();
-    return (id) => typeof bases[id] === "string" && fold(bases[id]) !== fold(view.groupOf(id) || view.landOf(id));
+    return Object.keys(bases).filter((id) => typeof bases[id] === "string" && fold(bases[id]) !== fold(view.groupOf(id) || view.landOf(id))).sort().join("\u001f");
   }, [forces?.bases, view]);
+  const handedOver = useMemo(() => {
+    const handed = new Set(handedKey ? handedKey.split("\u001f") : []);
+    return (id) => handed.has(id);
+  }, [handedKey]);
   // (The era, for how far a formation's brush reaches: a day's taking is played by where the troops went that day,
   // and in a world written before the engine kept its days, a part it folded a region's rows into by where they went
   // in the run: forcesTaking.js passedAt.)
@@ -302,18 +327,24 @@ const ForcesLayers = () => {
     timer = window.setTimeout(tick, ORBIT_TICK_MS);
     return () => window.clearTimeout(timer);
   }, [map, begun, forces, colors]);
+  const armyData = useMemo(() => (begun ? armyFeatures(forces, { colorOf: colors.counter, player }) : EMPTY), [begun, forces, colors, player]);
+  // The army mark the pointer is over, by its key: lit, as one the war room points at is.
+  const [hoveredArmy, setHoveredArmy] = useState("");
+  useEffect(() => {
+    if (!map?.on || !begun) return undefined;
+    const over = (event) => setHoveredArmy(String(event.features?.[0]?.properties?.key ?? ""));
+    const out = () => setHoveredArmy("");
+    map.on("mousemove", "forces-armies", over);
+    map.on("mouseleave", "forces-armies", out);
+    return () => {
+      map.off("mousemove", "forces-armies", over);
+      map.off("mouseleave", "forces-armies", out);
+    };
+  }, [map, begun]);
   const orderData = useMemo(
     () => (begun && roomOpen && view?.atlas ? orderFeatures(forces, { player, placeOf: (id) => view.atlas.regions[view.atlas.indexOf.get(id)]?.at ?? null }) : EMPTY),
     [begun, roomOpen, forces, player, view],
   );
-  const supplyData = useMemo(() => {
-    if (!begun || !supplyShown || !view?.atlas) return EMPTY;
-    const own = nameKey(player);
-    return supplyFeatures(forces?.lines, {
-      holds: (id) => nameKey(view.groupOf(id) || view.landOf(id)) === own,
-      polygonsOf: (id) => regionPolygons(view.atlas, id),
-    });
-  }, [begun, supplyShown, forces, view, player]);
 
   // A scenario's own lighter fill ramp, while its relief tiles are shown (Nations.jsx draws its fills by the same).
   const shownRelief = useSyncExternalStore(subscribeShownRelief, getShownRelief, getShownRelief);
@@ -497,6 +528,12 @@ const ForcesLayers = () => {
     : roomOpen && pointedOrder
       ? ["all", ["get", "mine"], ["==", ["get", "order"], pointedOrder]]
       : ["==", ["get", "id"], ""];
+  // The army mark the war room points at (its army, or the order it is under), or the pointer is over.
+  const armyLitFilter = ["any",
+    ["==", ["get", "key"], hoveredArmy || "\u0000"],
+    ...(roomOpen && pointedArmy ? [["all", ["get", "mine"], ["==", ["get", "army"], pointedArmy]]] : []),
+    ...(roomOpen && pointedOrder ? [["all", ["get", "mine"], ["==", ["get", "order"], pointedOrder]]] : []),
+  ];
 
   return (
     <>
@@ -548,19 +585,6 @@ const ForcesLayers = () => {
             "line-color": "rgba(5, 8, 13, 0.96)",
             "line-width": ["interpolate", ["linear"], ["zoom"], ...POLITY_BOUNDARY_WIDTH_STOPS.flat()],
             "line-opacity": 0.94,
-          }}
-        />
-      </Source>
-      <Source id="forces-supply-source" type="geojson" data={supplyData} tolerance={0.4}>
-        <Layer
-          id="forces-supply-fill"
-          type="fill"
-          beforeId={fillBefore}
-          paint={{
-            // Amber where the line is partly laid, red where there is none.
-            "fill-color": ["interpolate", ["linear"], ["get", "level"], 0, "#e5484d", 0.5, "#f5a524", 1, "#f5a524"],
-            "fill-opacity": ["interpolate", ["linear"], ["get", "level"], 0, 0.5, 1, 0.12],
-            "fill-antialias": false,
           }}
         />
       </Source>
@@ -739,141 +763,187 @@ const ForcesLayers = () => {
           paint={{ "text-color": "#ffffff", "text-halo-color": "rgba(0,0,0,0.7)", "text-halo-width": 1 }}
         />
       </Source>
-      <Source id="forces-troops-source" type="geojson" data={troopShown}>
+      {/* Every country's armies in the field, from too far off for their counters: a mark an army with its count. */}
+      <Source id="forces-armies-source" type="geojson" data={armyData}>
         <Layer
-          id="forces-troops-lit"
+          id="forces-armies-lit"
           type="circle"
           beforeId={troopBefore}
-          minzoom={troopMinZoom}
-          filter={litFilter}
-          paint={{ "circle-radius": TROOP_LIT_RADIUS, "circle-color": ACCENT, "circle-opacity": 0.3, "circle-blur": 0.6, "circle-pitch-alignment": "map" }}
+          maxzoom={troopMinZoom}
+          filter={armyLitFilter}
+          paint={{ "circle-radius": ARMY_LIT_RADIUS, "circle-color": ACCENT, "circle-opacity": 0.32, "circle-blur": 0.5, "circle-pitch-alignment": "map" }}
         />
         <Layer
-          id="forces-troops-dug"
+          id="forces-armies"
           type="circle"
           beforeId={troopBefore}
-          minzoom={troopMinZoom}
-          filter={["get", "dug"]}
+          maxzoom={troopMinZoom}
           paint={{
-            "circle-radius": TROOP_RING_RADIUS,
-            "circle-color": "rgba(0, 0, 0, 0)",
-            "circle-stroke-width": 1.4,
-            "circle-stroke-color": "rgba(255, 255, 255, 0.75)",
-            "circle-pitch-alignment": "map",
-          }}
-        />
-        {/* What carries a formation at sea or in the air: a hull round its counter, in the accent's colour. */}
-        <Layer
-          id="forces-carriers"
-          type="circle"
-          beforeId={troopBefore}
-          minzoom={Math.max(0, troopMinZoom - 1.5)}
-          filter={["any", ["==", ["get", "state"], "at-sea"], ["==", ["get", "state"], "flying"]]}
-          paint={{
-            "circle-radius": FLEET_RADIUS,
-            "circle-color": "rgba(212, 212, 216, 0.35)",
-            "circle-stroke-width": ["case", ["==", ["get", "state"], "flying"], 2, 1.2],
-            "circle-stroke-color": ACCENT,
-            "circle-stroke-opacity": 0.9,
-            "circle-pitch-alignment": "map",
-          }}
-        />
-        <Layer
-          id="forces-troops"
-          type="circle"
-          beforeId={troopBefore}
-          minzoom={troopMinZoom}
-          filter={["!", ["has", "fleet"]]}
-          paint={{
-            "circle-radius": TROOP_RADIUS,
+            "circle-radius": ARMY_RADIUS,
             "circle-color": ["get", "rgb"],
-            // A formation worn down fades; one at sea is a ghost of itself until it lands.
-            "circle-opacity": ["case", ["==", ["get", "state"], "at-sea"], 0.45, ["interpolate", ["linear"], ["get", "strength"], 0, 0.5, 60, 0.95]],
-            "circle-stroke-width": ["case", ["get", "named"], 1.8, 1],
-            "circle-stroke-color": ["case", ["get", "dry"], "#ff6b6b", ["==", ["get", "state"], "fighting"], "#ffd24a", "#ffffff"],
-            "circle-stroke-opacity": 0.9,
-            "circle-pitch-alignment": "map",
-          }}
-        />
-        {/* A fleet: a counter of its own, larger, its edge the colour of the sea; worn down it fades. Seen from further off
-            than a formation, as a fleet is the more there is of it. */}
-        <Layer
-          id="forces-fleets"
-          type="circle"
-          beforeId={troopBefore}
-          minzoom={Math.max(0, troopMinZoom - 1.5)}
-          filter={["has", "fleet"]}
-          paint={{
-            "circle-radius": FLEET_RADIUS,
-            "circle-color": ["get", "rgb"],
-            "circle-opacity": ["interpolate", ["linear"], ["get", "strength"], 0, 0.5, 60, 0.95],
-            "circle-stroke-width": ["case", ["get", "mine"], 2.2, 1.6],
-            "circle-stroke-color": ["case", ["==", ["get", "state"], "fighting"], "#ffd24a", ACCENT],
-            "circle-stroke-opacity": 0.95,
-            "circle-pitch-alignment": "map",
-          }}
-        />
-        {/* What each of the player's own is doing: a ring in its mode's colour (none at ease). */}
-        <Layer
-          id="forces-troops-mode"
-          type="circle"
-          beforeId={troopBefore}
-          minzoom={troopMinZoom}
-          filter={["all", ["get", "mine"], ["!=", ["get", "mode"], "ease"]]}
-          paint={{
-            "circle-radius": TROOP_MODE_RADIUS,
-            "circle-color": "rgba(0, 0, 0, 0)",
-            "circle-stroke-width": 1.6,
-            "circle-stroke-color": ["match", ["get", "mode"], "station", MODE_COLOURS.station, "defend", MODE_COLOURS.defend, "attack", MODE_COLOURS.attack, "conquer", MODE_COLOURS.conquer, "#ffffff"],
-            "circle-pitch-alignment": "map",
-          }}
-        />
-        {/* The formations picked out in the war room: a ring round each. */}
-        <Layer
-          id="forces-troops-picked"
-          type="circle"
-          beforeId={troopBefore}
-          minzoom={ROOM_TROOP_MIN_ZOOM}
-          filter={pickedFilter}
-          paint={{
-            "circle-radius": TROOP_RING_RADIUS,
-            "circle-color": "rgba(0, 0, 0, 0)",
-            "circle-stroke-width": 2.2,
-            "circle-stroke-color": "#ffffff",
+            "circle-opacity": 0.95,
+            "circle-stroke-width": ["case", ["get", "mine"], 2, 1.2],
+            // Yellow where some of it is fighting, as a counter's edge is.
+            "circle-stroke-color": ["case", ["get", "fighting"], "#ffd24a", "#ffffff"],
             "circle-pitch-alignment": "map",
           }}
         />
         <Layer
-          id="forces-troops-kind"
+          id="forces-armies-count"
           type="symbol"
           beforeId={troopBefore}
-          minzoom={kindMinZoom}
+          minzoom={Math.min(ARMY_COUNT_MIN_ZOOM, troopMinZoom)}
+          maxzoom={troopMinZoom}
           layout={{
-            "text-field": ["get", "glyph"],
+            "text-field": ["get", "label"],
             "text-font": ["Open Sans Bold", "Arial Unicode MS Bold"],
-            "text-size": ["interpolate", ["linear"], ["zoom"], 6.5, 7, 10, 11],
+            "text-size": ["interpolate", ["linear"], ["zoom"], 2, 8, 5.5, 11],
             "text-allow-overlap": true,
             "text-ignore-placement": true,
           }}
-          paint={{ "text-color": "#ffffff", "text-halo-color": "rgba(0,0,0,0.65)", "text-halo-width": 1 }}
-        />
-        <Layer
-          id="forces-troops-name"
-          type="symbol"
-          beforeId={troopBefore}
-          minzoom={nameMinZoom}
-          filter={["all", ["get", "named"], ["!=", ["get", "label"], ""]]}
-          layout={{
-            "symbol-sort-key": ["-", ["get", "strength"]],
-            "text-field": ["get", "label"],
-            "text-font": ["Open Sans Bold", "Arial Unicode MS Bold"],
-            "text-padding": 2,
-            "text-offset": [0, 1.2],
-            "text-size": ["interpolate", ["linear"], ["zoom"], 6, 9, 10, 12],
-          }}
-          paint={{ "text-color": "#ffffff", "text-halo-color": "rgba(0,0,0,0.85)", "text-halo-width": 1.2 }}
+          paint={{ "text-color": "#ffffff", "text-halo-color": "rgba(0,0,0,0.7)", "text-halo-width": 1 }}
         />
       </Source>
+      {/* The counters: those that stand still all through a run being played, set once, and those that go somewhere
+          in it, handed to the map frame by frame (useMarchReplay.js). Each with the same layers. */}
+      {[[TROOP_SOURCE, troopShown.still, ""], [MOVING_TROOP_SOURCE, troopShown.moving, "-moving"]].map(([sourceId, data, suffix]) => (
+        <Source key={sourceId} id={sourceId} type="geojson" data={data}>
+          <Layer
+            id={`forces-troops-lit${suffix}`}
+            type="circle"
+            beforeId={troopBefore}
+            minzoom={troopMinZoom}
+            filter={litFilter}
+            paint={{ "circle-radius": TROOP_LIT_RADIUS, "circle-color": ACCENT, "circle-opacity": 0.3, "circle-blur": 0.6, "circle-pitch-alignment": "map" }}
+          />
+          <Layer
+            id={`forces-troops-dug${suffix}`}
+            type="circle"
+            beforeId={troopBefore}
+            minzoom={troopMinZoom}
+            filter={["get", "dug"]}
+            paint={{
+              "circle-radius": TROOP_RING_RADIUS,
+              "circle-color": "rgba(0, 0, 0, 0)",
+              "circle-stroke-width": 1.4,
+              "circle-stroke-color": "rgba(255, 255, 255, 0.75)",
+              "circle-pitch-alignment": "map",
+            }}
+          />
+          {/* What carries a formation at sea or in the air: a hull round its counter, in the accent's colour. */}
+          <Layer
+            id={`forces-carriers${suffix}`}
+            type="circle"
+            beforeId={troopBefore}
+            minzoom={Math.max(0, troopMinZoom - 1.5)}
+            filter={["any", ["==", ["get", "state"], "at-sea"], ["==", ["get", "state"], "flying"]]}
+            paint={{
+              "circle-radius": FLEET_RADIUS,
+              "circle-color": "rgba(212, 212, 216, 0.35)",
+              "circle-stroke-width": ["case", ["==", ["get", "state"], "flying"], 2, 1.2],
+              "circle-stroke-color": ACCENT,
+              "circle-stroke-opacity": 0.9,
+              "circle-pitch-alignment": "map",
+            }}
+          />
+          <Layer
+            id={`forces-troops${suffix}`}
+            type="circle"
+            beforeId={troopBefore}
+            minzoom={troopMinZoom}
+            filter={["!", ["has", "fleet"]]}
+            paint={{
+              "circle-radius": TROOP_RADIUS,
+              "circle-color": ["get", "rgb"],
+              // A formation worn down fades; one at sea is a ghost of itself until it lands.
+              "circle-opacity": ["case", ["==", ["get", "state"], "at-sea"], 0.45, ["interpolate", ["linear"], ["get", "strength"], 0, 0.5, 60, 0.95]],
+              "circle-stroke-width": ["case", ["get", "named"], 1.8, 1],
+              "circle-stroke-color": ["case", ["get", "dry"], "#ff6b6b", ["==", ["get", "state"], "fighting"], "#ffd24a", "#ffffff"],
+              "circle-stroke-opacity": 0.9,
+              "circle-pitch-alignment": "map",
+            }}
+          />
+          {/* A fleet: a counter of its own, larger, its edge the colour of the sea; worn down it fades. Seen from further off
+              than a formation, as a fleet is the more there is of it. (Among the counters, still or moving: a fleet that
+              sails in a run being played goes with the moving, as smoothly as a formation marches.) */}
+          <Layer
+            id={`forces-fleets${suffix}`}
+            type="circle"
+            beforeId={troopBefore}
+            minzoom={Math.max(0, troopMinZoom - 1.5)}
+            filter={["has", "fleet"]}
+            paint={{
+              "circle-radius": FLEET_RADIUS,
+              "circle-color": ["get", "rgb"],
+              "circle-opacity": ["interpolate", ["linear"], ["get", "strength"], 0, 0.5, 60, 0.95],
+              "circle-stroke-width": ["case", ["get", "mine"], 2.2, 1.6],
+              "circle-stroke-color": ["case", ["==", ["get", "state"], "fighting"], "#ffd24a", ACCENT],
+              "circle-stroke-opacity": 0.95,
+              "circle-pitch-alignment": "map",
+            }}
+          />
+          {/* What each of the player's own is doing: a ring in its mode's colour (none at ease). */}
+          <Layer
+            id={`forces-troops-mode${suffix}`}
+            type="circle"
+            beforeId={troopBefore}
+            minzoom={troopMinZoom}
+            filter={["all", ["get", "mine"], ["!=", ["get", "mode"], "ease"]]}
+            paint={{
+              "circle-radius": TROOP_MODE_RADIUS,
+              "circle-color": "rgba(0, 0, 0, 0)",
+              "circle-stroke-width": 1.6,
+              "circle-stroke-color": ["match", ["get", "mode"], "station", MODE_COLOURS.station, "defend", MODE_COLOURS.defend, "attack", MODE_COLOURS.attack, "conquer", MODE_COLOURS.conquer, "#ffffff"],
+              "circle-pitch-alignment": "map",
+            }}
+          />
+          {/* The formations picked out in the war room: a ring round each. */}
+          <Layer
+            id={`forces-troops-picked${suffix}`}
+            type="circle"
+            beforeId={troopBefore}
+            minzoom={ROOM_TROOP_MIN_ZOOM}
+            filter={pickedFilter}
+            paint={{
+              "circle-radius": TROOP_RING_RADIUS,
+              "circle-color": "rgba(0, 0, 0, 0)",
+              "circle-stroke-width": 2.2,
+              "circle-stroke-color": "#ffffff",
+              "circle-pitch-alignment": "map",
+            }}
+          />
+          <Layer
+            id={`forces-troops-kind${suffix}`}
+            type="symbol"
+            beforeId={troopBefore}
+            minzoom={kindMinZoom}
+            layout={{
+              "text-field": ["get", "glyph"],
+              "text-font": ["Open Sans Bold", "Arial Unicode MS Bold"],
+              "text-size": ["interpolate", ["linear"], ["zoom"], 6.5, 7, 10, 11],
+              "text-allow-overlap": true,
+              "text-ignore-placement": true,
+            }}
+            paint={{ "text-color": "#ffffff", "text-halo-color": "rgba(0,0,0,0.65)", "text-halo-width": 1 }}
+          />
+          <Layer
+            id={`forces-troops-name${suffix}`}
+            type="symbol"
+            beforeId={troopBefore}
+            minzoom={nameMinZoom}
+            filter={["all", ["get", "named"], ["!=", ["get", "label"], ""]]}
+            layout={{
+              "symbol-sort-key": ["-", ["get", "strength"]],
+              "text-field": ["get", "label"],
+              "text-font": ["Open Sans Bold", "Arial Unicode MS Bold"],
+              "text-padding": 2,
+              "text-offset": [0, 1.2],
+              "text-size": ["interpolate", ["linear"], ["zoom"], 6, 9, 10, 12],
+            }}
+            paint={{ "text-color": "#ffffff", "text-halo-color": "rgba(0,0,0,0.85)", "text-halo-width": 1.2 }}
+          />
+        </Source>
+      ))}
     </>
   );
 };

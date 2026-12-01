@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { emptyForces, withFormations, withOrder } from "../../runtime/forces/state.js";
 import { readFileSync } from "node:fs";
-import { FORMATION_GLYPH, ORDER_COLOURS, advanceFeatures, formationFeatures, groundFeatures, orderFeatures, skyFeatures, supplyFeatures } from "./forcesFeatures.js";
+import { FORMATION_GLYPH, ORDER_COLOURS, advanceFeatures, armyFeatures, formationFeatures, groundFeatures, orderFeatures, skyFeatures, supplyFeatures } from "./forcesFeatures.js";
 import { getForcesGround, resetForcesGroundForTest, setForcesGroundJobs, subscribeForcesGround } from "./forcesGround.js";
 import { getForcesGroundIds, getGroundWantedIds, resetFrontGroundForTest, setForcesGroundIds, setGroundWantedIds, subscribeForcesGroundIds } from "./frontGround.js";
 import { MAP_LAYER_ORDER } from "./mapLayerOrder.js";
@@ -230,7 +230,73 @@ test("wings circling are drawn: an orbit round each area a country's wings flew 
 
 test("those carried by sea or air wear a hull round their counter, under it", () => {
   const layers = readFileSync(new URL("./ForcesLayers.jsx", import.meta.url), "utf8");
-  assert.match(layers, /id="forces-carriers"[\s\S]*?filter=\{\["any", \["==", \["get", "state"\], "at-sea"\], \["==", \["get", "state"\], "flying"\]\]\}[\s\S]*?id="forces-troops"/);
+  // (Among the counters' layers, which are drawn twice: those standing still in a run being played, and those moving.)
+  assert.match(layers, /id=\{`forces-carriers\$\{suffix\}`\}[\s\S]*?filter=\{\["any", \["==", \["get", "state"\], "at-sea"\], \["==", \["get", "state"\], "flying"\]\]\}[\s\S]*?id=\{`forces-troops\$\{suffix\}`\}[\s\S]*?filter=\{\["!", \["has", "fleet"\]\]\}[\s\S]*?id=\{`forces-fleets\$\{suffix\}`\}[\s\S]*?filter=\{\["has", "fleet"\]\}/);
   assert.match(layers, /id="forces-sky-orbits"[\s\S]*?id="forces-sky-planes"/);
   assert.match(layers, /motionReduced\("troops"\)/);
+});
+
+test("the fleets, the water they command and the wings circling have their place on the map, still and moving", () => {
+  const index = (id) => MAP_LAYER_ORDER.indexOf(id);
+  for (const id of ["forces-sea", "forces-sea-edge", "forces-sky-orbits", "forces-sky-planes", "forces-carriers", "forces-fleets", "forces-carriers-moving", "forces-fleets-moving"]) {
+    assert.ok(index(id) >= 0, `${id} is missing from the map's order`);
+  }
+  // The water under every name; the wings under the counters; each hull under its counter, a fleet's over the formations'.
+  assert.ok(index("forces-sea-edge") > index("forces-sea") && index("forces-sea-edge") < index("country-curved-labels"));
+  assert.ok(index("forces-sky-planes") > index("forces-sky-orbits") && index("forces-sky-planes") < index("forces-troops"));
+  for (const suffix of ["", "-moving"]) {
+    assert.ok(index(`forces-carriers${suffix}`) < index(`forces-troops${suffix}`));
+    assert.ok(index(`forces-fleets${suffix}`) > index(`forces-troops${suffix}`) && index(`forces-fleets${suffix}`) < index(`forces-troops-mode${suffix}`));
+  }
+  assert.ok(index("forces-fleets") < index("forces-carriers-moving"), "the moving over all of those standing still");
+});
+
+test("a line to form up along astride the date line is drawn the short way round, point to point", () => {
+  const [forces, made] = withFormations(emptyForces(), [{ owner: "Aland", kind: "infantry", lng: 178, lat: 60, strength: 100 }]);
+  const [ordered] = withOrder(forces, { owner: "Aland", kind: "hold", units: [made[0].id], path: [[179, 60], [-179, 61], [-177, 62]] });
+  const line = orderFeatures(ordered, { player: "Aland" }).features.find((feature) => feature.properties.drawn);
+  const lngs = line.geometry.coordinates.map(([lng]) => lng);
+  for (let at = 1; at < lngs.length; at += 1) assert.ok(Math.abs(lngs[at] - lngs[at - 1]) < 5, `no stretch round the world: ${lngs}`);
+});
+
+test("a pocket closing in across the date line from what is on the screen is still worked out", async () => {
+  const { fillingFeatures } = await import("./forcesFilling.js");
+  const closing = { box: [-179.5, 10, -178.5, 11], from: "Aland" };
+  // (Only whether it is passed over is asked here: one worked out has its colour asked for.)
+  let asked = 0;
+  const colourOf = () => {
+    asked += 1;
+    return "red";
+  };
+  try { fillingFeatures([closing], 0, { seen: [170, 0, 175, 20], colourOf }); } catch { /* not a whole closing */ }
+  assert.equal(asked, 0, "off the screen: passed over");
+  try { fillingFeatures([closing], 0, { seen: [175, 0, 185, 20], colourOf }); } catch { /* not a whole closing */ }
+  assert.equal(asked, 1, "the screen past 180 east has it on it: it is worked out");
+});
+
+test("an army in the field is a mark with its count from too far off for its counters: by its army, its order, or standing together", () => {
+  const [forces, made] = withFormations(emptyForces(), [
+    { owner: "Aland", kind: "infantry", lng: 20, lat: 50, strength: 100, army: "a1", state: "fighting" },
+    { owner: "Aland", kind: "infantry", lng: 22, lat: 50, strength: 100, army: "a1" },
+    { owner: "Aland", kind: "infantry", lng: 30, lat: 50, strength: 100, mode: "station" },
+    { owner: "Aland", kind: "infantry", lng: 40, lat: 50, strength: 100 },
+    { owner: "Aland", kind: "infantry", lng: 40.5, lat: 50, strength: 100 },
+    { owner: "Aland", kind: "infantry", lng: 45, lat: 50, strength: 100 },
+    { owner: "Borduria", kind: "armor", lng: 40.2, lat: 50, strength: 100 },
+  ]);
+  assert.equal(made.length, 7);
+  const marks = armyFeatures(forces, { player: "Aland", colorOf: (owner) => (owner === "Aland" ? "red" : "blue") }).features;
+  const told = marks.map((mark) => [mark.properties.owner, mark.properties.count, mark.properties.army, mark.properties.mine, mark.properties.fighting]).sort();
+  assert.deepEqual(told, [
+    ["Aland", 1, "", true, false],
+    ["Aland", 2, "", true, false],
+    ["Aland", 2, "a1", true, true],
+    ["Borduria", 1, "", false, false],
+  ], "the stationed one is a base, not an army in the field; those standing together are one; another country's never with them");
+  const army = marks.find((mark) => mark.properties.army === "a1");
+  assert.deepEqual(army.geometry.coordinates, [21, 50], "where its middle is");
+  assert.equal(army.properties.label, "2");
+  assert.equal(new Set(marks.map((mark) => mark.properties.key)).size, marks.length, "each known by its own key");
+  const order = [...MAP_LAYER_ORDER];
+  assert.ok(order.indexOf("forces-bases-count") < order.indexOf("forces-armies") && order.indexOf("forces-armies-count") < order.indexOf("forces-troops-lit"));
 });

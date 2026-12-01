@@ -32,11 +32,16 @@ import { foldName, readNameRef } from "./nameRefs.js";
 import { ALL_FORMATIONS, MODE_WORDS } from "../../runtime/forces/briefing.js";
 import { formationPhrase } from "../../runtime/forces/formationNames.js";
 import { MODES } from "../../runtime/forces/state.js";
+import { COUNCIL_TALK } from "../../runtime/generalTalks.js";
 
 // What an order of his may be, the mode it may put his formations in, and whether he gives any.
 export const GENERAL_WHATS = Object.freeze(["move", "take", "attack", "hold", "fall back", "release", "mode only"]);
 export const GENERAL_MODES = Object.freeze(["unchanged", ...MODES]);
 export const GENERAL_GIVES = Object.freeze(["orders", "no orders"]);
+// Where he stands on what he was told: he carries it out, or he objects to it and says why (`objection`), and then
+// gives no order, whatever `gives` and `orders` hold. "A general pushes back when an order is unsound" (the old war
+// room's generals, whose objection dropped their orders): he objects once, and obeys when the commander insists.
+export const GENERAL_STANCES = Object.freeze(["obeys", "objects"]);
 // No more orders than this are read of one answer, and no more of the talk than this many lines is told again.
 export const GENERAL_ORDERS_MOST = 12;
 export const TALK_LINES_TOLD = 12;
@@ -82,10 +87,16 @@ const findPlace = (places, written, only = "") => {
 //           names of things ({ what, count, place, placeTo, regions, target, mode }); `quiet` marks the change of
 //           mode that follows an order of his and is told with it
 //   notes   [{ kind, written }]: what could not be given, and why
+//   objection  where he objects (`stance`), why, in his words: then no order of his is given
 export const readGeneralAnswer = (payload, briefing) => {
   const say = String(payload?.say ?? "").replace(/\r\n?/g, "\n").trim();
   const ops = [];
   const notes = [];
+  if (oneOf(payload?.stance, GENERAL_STANCES) === "objects") {
+    // (What he objects for, else what he said: an objection is never given as an order.)
+    const objection = String(payload?.objection ?? "").replace(/\r\n?/g, "\n").trim() || say;
+    return { say, ops, notes, objection };
+  }
   if (oneOf(payload?.gives, GENERAL_GIVES) !== "orders" || !briefing) return { say, ops, notes };
   const places = [
     ...briefing.lookup.towns.map((town) => ({ kind: "town", ...town })),
@@ -242,12 +253,50 @@ export const noteWords = (note) => {
 //   lines   an army's talk (runtime/generalTalks.js)
 export const talkText = (lines) => list(lines).slice(-TALK_LINES_TOLD).map((line) => {
   const parts = [`${line.who === "general" ? "You" : "The commander"}: ${line.text || "(nothing said)"}`];
+  if (line.objection) parts.push(`  You objected, and gave no order: ${line.objection}`);
   if (list(line.orders).length > 0) parts.push(`  Orders you gave with that: ${line.orders.map(shownWords).join("; ")}.`);
   if (list(line.notes).length > 0) parts.push(`  Not given: ${line.notes.map(noteWords).join("; ")}.`);
   return parts.join("\n");
 }).join("\n");
 
-// What the task's prompt is given (defaultPrompts.json tasks.armyGeneral).
+// The talk of the player's generals all together (councilBriefing), kept beside each army's own.
+export { COUNCIL_TALK };
+
+// All of the player's generals spoken to at once: ONE request for all of them, not one each (requests are the scarce
+// thing). Their briefings, each army's under its name and its general's, are one briefing: the lists of names they
+// may use are joined (a formation's label two armies share names neither: an order that writes it is not given, and
+// the game says so), and ALL is every formation of every army. { ...briefing, council: [{ army, general }] }, or null.
+export const councilBriefing = (briefings) => {
+  const all = list(briefings).filter(Boolean);
+  if (all.length === 0) return null;
+  const formations = new Map();
+  const shared = new Set();
+  for (const briefing of all) {
+    for (const [label, id] of briefing.lookup.formations) {
+      if (formations.has(label) && formations.get(label) !== id) shared.add(label);
+      else formations.set(label, id);
+    }
+  }
+  for (const label of shared) formations.delete(label);
+  const byHandle = (lists) => {
+    const seen = new Map();
+    for (const entry of lists.flat()) if (!seen.has(entry.handle)) seen.set(entry.handle, entry);
+    return [...seen.values()];
+  };
+  const names = (field) => all.map((briefing) => briefing[field]).filter(Boolean);
+  return {
+    ...all[0],
+    text: all.map((briefing) => `ARMY: ${briefing.army || "an army"}, under ${briefing.general || "its general"}\n${briefing.text}`).join("\n\n"),
+    lookup: { ...all[0].lookup, formations, towns: byHandle(all.map((briefing) => briefing.lookup.towns)), regions: byHandle(all.map((briefing) => briefing.lookup.regions)) },
+    names: { ...all[0].names, enemies: [...new Set(all.flatMap((briefing) => briefing.names.enemies))] },
+    general: listed(names("general")),
+    army: listed(names("army")),
+    council: all.map((briefing) => ({ army: briefing.army, general: briefing.general })),
+  };
+};
+
+// What the task's prompt is given (defaultPrompts.json tasks.armyGeneral). Spoken to all together (a council
+// briefing), the generals are told so, and how to answer for all of them in the one answer.
 //   language   the language he answers in
 export const generalVariables = ({ briefing, talk = [], language = "English" } = {}) => ({
   generalName: briefing.general || "the general",
@@ -256,4 +305,7 @@ export const generalVariables = ({ briefing, talk = [], language = "English" } =
   generalLanguage: text(language) || "English",
   generalBriefing: briefing.text,
   generalTalk: talkText(talk) || "Nothing has been said yet.",
+  generalCouncil: Array.isArray(briefing.council)
+    ? `\n[All Your Generals Together]\nThe commander is speaking to all his generals at once: ${briefing.council.map((entry) => `${entry.general || "the general"} of ${entry.army || "an army"}`).join("; ")}. This one answer is all of theirs. In \`say\`, each general who has something to say speaks in turn, a line each, beginning with his own name and a colon, about his own army; one with nothing to add says nothing. Each order is for formations of the army of the general who gives it, and [Your Briefing] lists each army's under its name. Where any of them objects, \`stance\` is "objects", \`objection\` says who objects and why, and no order is given by any of them in this answer.\n`
+    : "",
 });

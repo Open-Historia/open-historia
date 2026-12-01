@@ -477,8 +477,17 @@ export const regionGroundShapes = (clip, job) => {
   if (whole.length === 0) return { id: region.id, fills: [], borders: [], borderOwners: [], outlines: [] };
 
   // The parts: each taker's inside the region, and the rest of it for whoever has it by the records; a speck of
-  // one drawn as the part round it.
-  const parts = unseenGoOver(clip, partsOf(clip, region), region);
+  // one drawn as the part round it. Where the clipper cannot cut them even on a coarser grid, the region does not
+  // lose its taken ground: it is drawn as rows traced across it (roughParts), the whole region under them for whoever
+  // has it by the records, and the answer says it is rough.
+  let parts;
+  let rough = false;
+  try {
+    parts = unseenGoOver(clip, partsOf(clip, region), region);
+  } catch {
+    parts = roughParts(region);
+    rough = true;
+  }
 
   // What lies across each edge of each part: another part of the region, a neighbour, or nothing (the coast).
   // Inside the region that is read from the parts themselves, as they are drawn: a band's round end is drawn
@@ -548,10 +557,15 @@ export const regionGroundShapes = (clip, job) => {
             let inside = false;
             if (own.inside(px, py)) {
               inside = true;
-              // (Where no other part is across it, it is a seam of the part's own: nothing is drawn along it.)
+              // (Where no other part is across it, or the part itself is (two of its rows traced, where it is rough),
+              // it is a seam of the part's own: nothing is drawn along it.)
               other = part.side;
               for (let index = 0; index < parts.length; index += 1) {
-                if (parts[index] === part || !filedParts[index].inside(px, py)) continue;
+                if (parts[index] === part) {
+                  if (rough && filedParts[index].inside(px, py)) break;
+                  continue;
+                }
+                if (!filedParts[index].inside(px, py)) continue;
                 other = parts[index].side;
                 break;
               }
@@ -595,12 +609,65 @@ export const regionGroundShapes = (clip, job) => {
     }
   }
 
-  // One fill a pair of country and group.
+  // One fill a pair of country and group. (Rough, the whole region is drawn first and the rows taken over it.)
   const fills = new Map();
-  for (const part of parts) {
+  for (const part of rough ? [...parts].reverse() : parts) {
     const entry = fills.get(part.side.key) ?? { land: part.side.land, group: part.side.group, polygons: [] };
     entry.polygons.push(...part.polygons);
     fills.set(part.side.key, entry);
   }
-  return { id: region.id, fills: [...fills.values()], borders, borderOwners, outlines: [...outlines.values()] };
+  return { id: region.id, fills: [...fills.values()], borders, borderOwners, outlines: [...outlines.values()], ...(rough ? { rough: true } : {}) };
 };
+
+// A region's ground with no clipper: what the clipper could not cut is still drawn. The region is read across in rows
+// (ROUGH_ROWS of them over its longer side, as many places to a row), each place asked who holds it by the same rule
+// as everything here (the newest band or fill over it, else the records: readRegion sideAt), and each run of places of
+// one taker along a row is a strip of it. The takers' strips first, the whole region for its holder by the records
+// last: nothing is cut, so its strips lie over it, never over one another.
+const ROUGH_ROWS = 96;
+const roughParts = (region) => {
+  const whole = region.polygons;
+  const filed = fileEdges(whole);
+  const { west, east, south, north } = filed;
+  const wide = (east - west) * region.kx;
+  const tall = (north - south) * region.ky;
+  const step = Math.max(wide, tall) / ROUGH_ROWS;
+  if (!(step > 0)) return [{ side: region.base, polygons: whole }];
+  const dx = step / region.kx;
+  const dy = step / region.ky;
+  const takers = new Map();
+  for (let y = south; y < north; y += dy) {
+    const cy = y + dy / 2;
+    let run = null;
+    const close = () => {
+      if (!run) return;
+      const entry = takers.get(run.side.key) ?? takers.set(run.side.key, { side: run.side, polygons: [] }).get(run.side.key);
+      entry.polygons.push([[[run.from, y], [run.to, y], [run.to, y + dy], [run.from, y + dy], [run.from, y]]]);
+      run = null;
+    };
+    for (let x = west; x < east; x += dx) {
+      const cx = x + dx / 2;
+      const side = filed.inside(cx, cy) ? region.sideAt(cx, cy) : null;
+      if (!side || side.key === region.base.key) {
+        close();
+        continue;
+      }
+      if (run && run.side.key === side.key) run.to = x + dx;
+      else {
+        close();
+        run = { side, from: x, to: x + dx };
+      }
+    }
+    close();
+  }
+  return [...takers.values(), { side: region.base, polygons: whole }];
+};
+
+// A region's ground drawn without the clipper at all (roughParts): what is asked of a region the clipper failed on
+// outside the cutting itself.
+const NO_CLIP = Object.freeze({
+  union: () => { throw new Error("no clipper"); },
+  difference: () => { throw new Error("no clipper"); },
+  intersection: () => { throw new Error("no clipper"); },
+});
+export const roughGroundShapes = (job) => regionGroundShapes(NO_CLIP, job);

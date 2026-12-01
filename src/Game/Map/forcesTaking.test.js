@@ -317,3 +317,32 @@ test("the whole shapes go a day at a time with the frames, a fill on its own day
   unlisten();
   endPlaying(playingOf("run"));
 });
+
+test("the picture of the ground being taken sleeps while nothing moves: a moment held still is painted once", async () => {
+  const fs = await import("node:fs");
+  const hook = fs.readFileSync(new URL("./useGroundTaking.js", import.meta.url), "utf8");
+  // It ran every frame while an event was read, painting nothing; it is woken by what changes the picture.
+  assert.match(hook, /if \(going \|\| shown\.pending \|\| \(due\.size > 0 && !quiet\)\) frame = requestAnimationFrame\(draw\);/);
+  assert.doesNotMatch(hook, /if \(going \|\| due\.size > 0 \|\| shown\.pending\) frame = requestAnimationFrame\(draw\);/);
+  for (const waker of ["const unlistenPlaying = onPlaying(wake);", "const unlistenHeld = subscribeGroundHeldIds(wake);", "map.on(\"moveend\", onMoveEnd);"]) assert.ok(hook.includes(waker), waker);
+});
+
+test("the ground being taken is worked out again only when what it is made of changes, not at every change of the world", async () => {
+  const fs = await import("node:fs");
+  const layers = fs.readFileSync(new URL("./ForcesLayers.jsx", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  // The regions handed over, kept by what they are: a new reading of the game made the same rule anew each time.
+  assert.match(layers, /const handedOver = useMemo\(\(\) => \{\s*const handed = new Set\(handedKey \? handedKey\.split\("\\u001f"\) : \[\]\);\s*return \(id\) => handed\.has\(id\);\s*\}, \[handedKey\]\);/);
+  // And the forces read once a record of them.
+  assert.match(layers, /let read = readForces\.get\(raw\);/);
+});
+
+test("while the map is moved about during a run, a region whose own drawing is left out is always on the picture, across the date line too", async () => {
+  const fs = await import("node:fs");
+  const hook = fs.readFileSync(new URL("./useGroundTaking.js", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  // Laid out in the copy of the world nearest the view's middle.
+  assert.match(hook, /const shift = Math\.round\(\(middle - \(box\.west \+ box\.east\) \/ 2\) \/ 360\) \* 360;/);
+  assert.match(hook, /const x = \(\(sheetX\(ring\[at\]\[0\] \+ drawShift\) - layout\.x0\) \* layout\.scale - left\) \/ size;/);
+  // Held (its own fill left out) only where the picture covers it.
+  assert.match(hook, /if \(layout\) for \(const id of \[\.\.\.due\.keys\(\)\]\) if \(!layout\.covers\(id\)\) due\.delete\(id\);/);
+  assert.ok(hook.indexOf("if (!layout.covers(id)) due.delete(id);") < hook.indexOf("hold(new Set(due.keys()));"));
+});

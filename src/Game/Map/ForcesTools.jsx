@@ -48,6 +48,7 @@ import { useActiveGameCountry } from "../../runtime/library.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { nameKey } from "../../runtime/forces/parties.js";
 import { normalizeForces } from "../../runtime/forces/state.js";
+import { motionReduced } from "../../runtime/motion.js";
 import { passToMap } from "./mapGestures.js";
 import { nearLng, useMapScreen } from "./mapScreen.js";
 import { FORCES_TOOLS, getWarRoom, reportWarRoomWay, setWarRoom, takeTool, useWarRoom } from "./warRoomStore.js";
@@ -102,6 +103,27 @@ const ForcesTools = () => {
   const screen = useMapScreen(map, following);
 
   const mine = open && (tool === "select" || FORCES_TOOLS.includes(tool));
+
+  // The camera sent where the war room asks (an army, an order, the whole war: GameUI/forcesRoom.jsx), fitted into
+  // what the drawer and the rail leave of the map; at once where the map camera's motion is reduced (runtime/motion.js).
+  const goTo = useWarRoom((state) => (state.open && state.forces ? state.goTo : null));
+  useEffect(() => {
+    if (!goTo?.bounds || !map?.fitBounds) return;
+    const { cover, rail } = getWarRoom();
+    try {
+      const size = map.getContainer?.()?.getBoundingClientRect?.();
+      const right = Math.max(0, Math.min(cover, (size?.width ?? 0) - 240));
+      const left = Math.max(0, Math.min(rail, 120));
+      const [west, south, east, north] = goTo.bounds;
+      map.fitBounds([[west, south], [east, north]], {
+        padding: { top: 80, bottom: 80, left: left + 40, right: right + 40 },
+        duration: motionReduced("camera") ? 0 : 900,
+        maxZoom: 7.5,
+      });
+    } catch (error) {
+      console.warn("the war room could not move the camera:", error);
+    }
+  }, [goTo, map]);
 
   // Esc puts the tool down.
   useEffect(() => {

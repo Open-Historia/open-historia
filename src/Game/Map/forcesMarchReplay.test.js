@@ -2,8 +2,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createTrackRecorder, writeTracks } from "../../runtime/forces/tracks.js";
-import { placeOnWay, replayFrame, waysOf } from "./forcesMarchReplay.js";
-import { beginPlaying, dayOf, endPlaying, FRAME_MS_MOST, frameOf, noteFrameCost, isFresh, noteGameOpened, noteShown, paceOf, playingOf, playLength, PLAY_MS_LEAST, PLAY_MS_MOST, QUIET_SHARE } from "./forcesPlay.js";
+import { placeOnWay, replayFrame, splitMoving, waysOf } from "./forcesMarchReplay.js";
+import { beginPlaying, dayOf, endPlaying, FRAME_MS_MOST, frameOf, groundDayOf, motionSwitched, noteFrameCost, isFresh, noteGameOpened, noteRolledBack, noteShown, onGroundDay, paceOf, playingOf, playLength, PLAY_MS_LEAST, PLAY_MS_MOST, QUIET_SHARE } from "./forcesPlay.js";
 
 const counter = (id, lng, lat) => ({ type: "Feature", geometry: { type: "Point", coordinates: [lng, lat] }, properties: { id } });
 
@@ -43,6 +43,20 @@ test("a counter is played along the way its formation went, day by day, and stan
   // While it plays, only the counters in the view are drawn.
   assert.deepEqual(replayFrame(troops, ways, 5, { within: (lng) => lng > 2 }).features.map((feature) => feature.properties.id), ["f2", "f3"]);
   assert.deepEqual(placeOnWay([{ day: 2, lng: 0, lat: 0 }, { day: 4, lng: 2, lat: 2 }], 3), [1, 1]);
+});
+
+test("while a run plays only the counters that go somewhere in it are worked out frame by frame; the still ones are set once", () => {
+  const ways = waysOf(runOf());
+  const troops = { type: "FeatureCollection", features: [counter("f1", 1, 0), counter("f2", 5, 5), counter("f3", 3, 1)] };
+  const split = splitMoving(troops, ways, 0);
+  assert.deepEqual(split.still.features.map((feature) => feature.properties.id), ["f2"]);
+  assert.deepEqual(split.moving.features.map((feature) => feature.properties.id), ["f1", "f3"]);
+  // Taken up again past the end of f1's march, f1 stands still from there.
+  assert.deepEqual(splitMoving(troops, ways, 12).still.features.map((feature) => feature.properties.id), ["f1", "f2"]);
+  // A frame of the moving ones is the same counters as a frame of all of them, less the still.
+  const whole = replayFrame(troops, ways, 7).features.filter((feature) => feature.properties.id !== "f2");
+  assert.deepEqual(replayFrame(split.moving, ways, 7).features, whole);
+  assert.deepEqual(splitMoving(null, ways).still.features, []);
 });
 
 // Frames of a playing from `from` to `to` ms, `every` ms apart: the day it has reached at each, and whether it is done.
@@ -170,4 +184,44 @@ test("a run is played once as it comes in, the save as opened is shown as it sta
   noteShown("");
   assert.equal(isFresh(""), false, "no ways, nothing to play");
   assert.equal(isFresh("next"), true, "the same run played again comes in anew");
+});
+
+test("a turn undone: the run of the turn before it comes back with the world, and is shown as it stands, not played again", () => {
+  noteShown("turn-2");
+  // The rollback announced before the restored world is read: the run that comes back is not fresh, the next is.
+  noteRolledBack(1000);
+  assert.equal(isFresh("turn-1", 1500), false, "the restored run is not played again");
+  noteShown("turn-1");
+  assert.equal(isFresh("turn-3", 1600), true, "the next turn's run is");
+  // Read before it is announced: the playing it began is ended, and its run is the one shown.
+  noteShown("turn-2");
+  const begun = beginPlaying("turn-1", 0, 10, { now: 0 });
+  noteRolledBack(2000);
+  assert.equal(playingOf("turn-1"), null);
+  assert.equal(isFresh("turn-1", 2100), false);
+  assert.equal(isFresh("turn-3", 2100), true);
+  assert.ok(begun);
+  // Announced, and the restored world had no run to show: a while later a new run is fresh all the same.
+  noteRolledBack(3000);
+  assert.equal(isFresh("turn-4", 3000 + 60000), true);
+  noteShown("");
+});
+
+test("Troops marching switched to reduced while a run plays: what is under way goes straight to where it was going, and the ground is told", () => {
+  const given = beginPlaying("switch", 0, 20, { now: 0, length: 10000 });
+  given.started = 0;
+  assert.equal(dayOf(given, 1000).done, false);
+  let told = 0;
+  const unlisten = onGroundDay(() => {
+    told += 1;
+  });
+  motionSwitched(1000, true);
+  assert.ok(told > 0, "the ground is told");
+  const reached = dayOf(given, 1001);
+  assert.deepEqual(reached, { day: 20, done: true }, "at its end at once");
+  assert.equal(groundDayOf("switch", true), 20);
+  unlisten();
+  endPlaying(given);
+  // Switched back on with nothing under way: nothing happens.
+  assert.doesNotThrow(() => motionSwitched(2000, false));
 });

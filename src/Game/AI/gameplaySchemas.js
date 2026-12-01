@@ -26,7 +26,7 @@ import { CANON_KINDS } from "../../runtime/historyTiers.js";
 import { SOCIAL_POST_REACH } from "../../runtime/socialFeed.js";
 import { MARKER_FAMILIES, SAID_MARKER_FAMILIES } from "../../runtime/markerFamily.js";
 import { markerOpKind } from "../../runtime/markerOps.js";
-import { GENERAL_GIVES, GENERAL_MODES, GENERAL_WHATS } from "./armyGeneral.js";
+import { GENERAL_GIVES, GENERAL_MODES, GENERAL_STANCES, GENERAL_WHATS } from "./armyGeneral.js";
 import { ADVISOR_REPLY_FIELD, ADVISOR_REPLY_SCHEMA, withAdvisorReplyField } from "./advisorAutopilot.js";
 import { AGREEMENT_EFFECTS_SCHEMA } from "../../runtime/agreementEffects.js";
 import { GROUP_DEAL_TYPES } from "../../runtime/groupParties.js";
@@ -3791,6 +3791,10 @@ const armyGeneralSchema = (sent) => ({
   description: "What the general says to the commander, whether he gives orders now, and the orders.",
   properties: {
     say: textSchema("What the general says to the commander, in his own voice and in the first person."),
+    stance: sent
+      ? { type: "string", enum: [...GENERAL_STANCES], description: "Whether he carries out what he was told, or objects to it as unsound. Objecting, he gives no order now." }
+      : textSchema("Whether he carries out what he was told, or objects to it."),
+    objection: textSchema("Where he objects, why, and what he would do instead. Blank otherwise."),
     gives: sent
       ? { type: "string", enum: [...GENERAL_GIVES], description: "Whether he is giving orders to his formations now, or only answering, reporting or asking. With no orders, the list of orders is empty." }
       : textSchema("Whether he is giving orders now."),
@@ -3818,7 +3822,7 @@ const armyGeneralSchema = (sent) => ({
       },
     },
   },
-  required: sent ? ["say", "gives", "orders"] : ["say"],
+  required: sent ? ["say", "stance", "objection", "gives", "orders"] : ["say"],
   additionalProperties: false,
 });
 const ARMY_GENERAL_SCHEMA = armyGeneralSchema(false);
@@ -5435,7 +5439,14 @@ const normalizeArmyGeneralShape = (value) => {
     withoutLeave: order.withoutLeave === true,
   }));
   // (An answer that lists orders and does not say whether it gives them gives them: nothing in it says otherwise.)
-  return { say: typeof source.say === "string" ? source.say : "", gives: words(source.gives) || (orders.length > 0 ? "orders" : "no orders"), orders };
+  // (Where he says nothing of his stance, he carries it out: nothing in the answer says otherwise.)
+  return {
+    say: typeof source.say === "string" ? source.say : "",
+    stance: words(source.stance) || "obeys",
+    objection: typeof source.objection === "string" ? source.objection : "",
+    gives: words(source.gives) || (orders.length > 0 ? "orders" : "no orders"),
+    orders,
+  };
 };
 
 const normalizeCountryStatSheetShape = (value) => {

@@ -122,6 +122,9 @@ const CLOSED = Object.freeze({
   rail: 0,
   // Raised whenever the panel wants the battlefield fitted on the map again.
   fit: 0,
+  // On the forces engine, where the panel wants the camera to go (an army, an order, the whole war): { bounds:
+  // [west, south, east, north], n }, `n` raised each time it is asked (Map/ForcesTools.jsx), or null.
+  goTo: null,
   // The ground shaded on the map (warRoomCells.js): whether its supply is shown (the rail's Supply key) and what of
   // it is shaded, and what a rehearsal of the days ahead would gain and lose (GameUI/warRoomRehearsal.jsx).
   // GeoJSON, or null.

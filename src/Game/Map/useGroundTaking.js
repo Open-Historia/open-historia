@@ -176,25 +176,46 @@ export const useGroundTaking = ({ map, runKey, taking, ground, atlas, colourOf, 
     // The picture laid out over every region the run takes ground in, as far round the view as is seen: laid out
     // again only as the map is moved or zoomed (laying it out anew leaves the map without it for a frame).
     const runIds = [...taking.regions.keys()];
+    // Each region is laid out in the copy of the world nearest the middle of the view (`shifts`, whole turns of 360
+    // degrees by its id), so that one across the date line from the view is on the picture and not a world away.
+    const boxOfRegion = (id) => {
+      const region = atlas.regions[atlas.indexOf.get(id)];
+      let west = Infinity;
+      let east = -Infinity;
+      let south = Infinity;
+      let north = -Infinity;
+      for (const shape of region?.shapes ?? []) {
+        if (shape.west < west) west = shape.west;
+        if (shape.east > east) east = shape.east;
+        if (shape.south < south) south = shape.south;
+        if (shape.north > north) north = shape.north;
+      }
+      return west <= east ? { west, east, south, north } : null;
+    };
     const layoutFor = (ids) => {
       let west = Infinity;
       let east = -Infinity;
       let south = Infinity;
       let north = -Infinity;
-      for (const id of ids) {
-        const region = atlas.regions[atlas.indexOf.get(id)];
-        for (const shape of region?.shapes ?? []) {
-          if (shape.west < west) west = shape.west;
-          if (shape.east > east) east = shape.east;
-          if (shape.south < south) south = shape.south;
-          if (shape.north > north) north = shape.north;
-        }
-      }
       let bounds = null;
       try {
         bounds = map.getBounds();
       } catch {
         bounds = null;
+      }
+      const middle = bounds ? (bounds.getWest() + bounds.getEast()) / 2 : 0;
+      const shifts = new Map();
+      const boxes = new Map();
+      for (const id of ids) {
+        const box = boxOfRegion(id);
+        if (!box) continue;
+        const shift = Math.round((middle - (box.west + box.east) / 2) / 360) * 360;
+        shifts.set(id, shift);
+        boxes.set(id, box);
+        if (box.west + shift < west) west = box.west + shift;
+        if (box.east + shift > east) east = box.east + shift;
+        if (box.south < south) south = box.south;
+        if (box.north > north) north = box.north;
       }
       if (bounds) {
         const wide = (bounds.getEast() - bounds.getWest()) * VIEW_MARGIN;
@@ -218,7 +239,19 @@ export const useGroundTaking = ({ map, runKey, taking, ground, atlas, colourOf, 
       if (most > PICTURE_PX_MOST) scale *= PICTURE_PX_MOST / most;
       const width = Math.max(1, Math.round((sheetX(east) - x0) * scale));
       const height = Math.max(1, Math.round((sheetY(south) - y0) * scale));
-      return { west, east, south, north, x0, y0, scale, width, height, zoom, bounds, paths: new Map(), at: (layouts += 1) };
+      // (Whether a region lies on the picture at all: one that does not is neither painted nor has its own drawing
+      // left out, so that no region is ever left with nothing drawn of it while the map is moved about.)
+      const covers = (id) => {
+        const box = boxes.get(id);
+        const shift = shifts.get(id) ?? 0;
+        return Boolean(box) && box.west + shift < east && box.east + shift > west && box.south < north && box.north > south;
+      };
+      return { west, east, south, north, x0, y0, scale, width, height, zoom, bounds, shifts, covers, paths: new Map(), at: (layouts += 1) };
+    };
+    // The turn of the world the region being painted is laid out in (layout.shifts), set as each region is painted.
+    let drawShift = 0;
+    const shiftFor = (id) => {
+      drawShift = layout?.shifts?.get(id) ?? 0;
     };
     let layouts = 0;
     const stillFits = () => {
@@ -240,7 +273,7 @@ export const useGroundTaking = ({ map, runKey, taking, ground, atlas, colourOf, 
     const traceRings = (path, rings, left = 0, top = 0, size = 1) => {
       for (const ring of rings) {
         for (let at = 0; at < ring.length; at += 1) {
-          const x = ((sheetX(ring[at][0]) - layout.x0) * layout.scale - left) / size;
+          const x = ((sheetX(ring[at][0] + drawShift) - layout.x0) * layout.scale - left) / size;
           const y = ((sheetY(ring[at][1]) - layout.y0) * layout.scale - top) / size;
           if (at === 0) path.moveTo(x, y);
           else path.lineTo(x, y);
@@ -258,6 +291,7 @@ export const useGroundTaking = ({ map, runKey, taking, ground, atlas, colourOf, 
     const regionPath = (id) => {
       let path = layout.paths.get(id);
       if (!path) {
+        shiftFor(id);
         path = new Path2D();
         for (const polygon of regionPolygons(atlas, id) ?? []) traceRings(path, polygon);
         layout.paths.set(id, path);
@@ -278,7 +312,7 @@ export const useGroundTaking = ({ map, runKey, taking, ground, atlas, colourOf, 
       for (const polygon of entry.shape ?? []) {
         for (const ring of polygon) {
           for (const [lng, lat] of ring) {
-            const x = (sheetX(lng) - layout.x0) * layout.scale;
+            const x = (sheetX(lng + drawShift) - layout.x0) * layout.scale;
             const y = (sheetY(lat) - layout.y0) * layout.scale;
             if (x < left) left = x;
             if (x > right) right = x;
@@ -310,7 +344,7 @@ export const useGroundTaking = ({ map, runKey, taking, ground, atlas, colourOf, 
           for (let col = 0; col < cols; col += 1) {
             const cell = row * cols + col;
             if (covered[cell * 4 + 3] === 0) continue;
-            times[cell] = entry.reveal.timeAt(lngOfSheet(layout.x0 + (left + (col + 0.5) * REVEAL_CELL_PX) / layout.scale), lat);
+            times[cell] = entry.reveal.timeAt(lngOfSheet(layout.x0 + (left + (col + 0.5) * REVEAL_CELL_PX) / layout.scale) - drawShift, lat);
           }
         }
         const sheet = document.createElement("canvas");
@@ -352,6 +386,7 @@ export const useGroundTaking = ({ map, runKey, taking, ground, atlas, colourOf, 
       let rows = 0;
       context.save();
       context.clip(regionPath(id), "evenodd");
+      shiftFor(id);
       // (Painted a run of one holder's at a time, each run as one path: the newest over the older.)
       let path = null;
       let colour = "";
@@ -401,6 +436,7 @@ export const useGroundTaking = ({ map, runKey, taking, ground, atlas, colourOf, 
       const context = kept.getContext("2d");
       context.clearRect(0, 0, kept.width, kept.height);
       for (const [id, { whole }] of due) {
+        shiftFor(id);
         for (const fill of byId.get(id)?.shapes?.fills ?? []) {
           const path = new Path2D();
           for (const polygon of fill.polygons ?? []) traceRings(path, polygon);
@@ -454,6 +490,7 @@ export const useGroundTaking = ({ map, runKey, taking, ground, atlas, colourOf, 
         const rows = takingDue(entries, { from, at });
         if (rows.whole.length > 0 || rows.going.length > 0) due.set(id, rows);
       }
+      const wanted = due.size;
       if (due.size > 0) {
         if (!stillFits()) {
           layout = layoutFor(runIds);
@@ -467,7 +504,20 @@ export const useGroundTaking = ({ map, runKey, taking, ground, atlas, colourOf, 
             } catch { /* not loaded yet */ }
           }
         }
-        if (layout && ensure(layout)) {
+        // (Only the regions on the picture: one off it keeps its own drawing, not left out with nothing over it. With
+        // none on it the picture is kept laid out as it is, empty, until the map is moved.)
+        if (layout) for (const id of [...due.keys()]) if (!layout.covers(id)) due.delete(id);
+        if (layout && due.size === 0 && holding.size > 0) {
+          hold(new Set());
+          const context = picture.getContext("2d");
+          if (context) context.clearRect(0, 0, picture.width, picture.height);
+          try {
+            source()?.play?.();
+            source()?.pause?.();
+          } catch { /* not loaded yet */ }
+          lastSignature = "";
+        }
+        if (layout && due.size > 0 && ensure(layout)) {
           const whole = Math.floor(at + 1e-9);
           const keyOfKept = `${layout.at}|${[...due.keys()].join(",")}|${whole}|${shown.version}|${colourVersionRef.current}`;
           const signature = `${keyOfKept}|${at}`;
@@ -499,7 +549,9 @@ export const useGroundTaking = ({ map, runKey, taking, ground, atlas, colourOf, 
           }
         }
       }
-      if (due.size === 0 && (holding.size > 0 || layout)) clear();
+      // Nothing to draw over the map's own shapes any more: the picture is let go. (Something to draw, none of it on
+      // the picture as it is laid out: kept, empty, as above.)
+      if (wanted === 0 && (holding.size > 0 || layout)) clear();
       const spent = performance.now() - began;
       stats.at = at;
       stats.regions = due.size;
@@ -507,8 +559,11 @@ export const useGroundTaking = ({ map, runKey, taking, ground, atlas, colourOf, 
       stats.px = layout ? [layout.width, layout.height] : [0, 0];
       if (playing) noteFrameCost(playing, spent);
       lastAt = at;
-      // On while the troops go, and while the map has not yet taken in the shapes of what was taken.
-      if (going || due.size > 0 || shown.pending) frame = requestAnimationFrame(draw);
+      // On while the troops go, while the map has not yet taken in the shapes of what was taken, and for the one frame
+      // after a picture is painted that stills the map's source. Not while nothing moves: a moment of the run held
+      // still (an event being read) is painted once, and the loop sleeps until it is woken (the playing, the ground
+      // handed over, the map moved, its style rebuilt). It ran every frame while an event was read, painting nothing.
+      if (going || shown.pending || (due.size > 0 && !quiet)) frame = requestAnimationFrame(draw);
     };
     const wake = () => {
       if (!frame) frame = requestAnimationFrame(draw);

@@ -16,13 +16,16 @@ import { Layer, Source, useMap } from "react-map-gl/maplibre";
 import { useActiveGameCountry } from "../../runtime/library.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { advanceFor } from "../../runtime/forces/advance.js";
+import { normalizeForces } from "../../runtime/forces/state.js";
 import { advanceFeatures } from "./forcesFeatures.js";
 import { useForcesView } from "./forcesView.js";
 import { useWarRoom } from "./warRoomStore.js";
 
 const ACCENT = "#2bc1f3";
 const EMPTY = Object.freeze({ type: "FeatureCollection", features: [] });
-const selectForces = (world) => world?.forces ?? null;
+// (Read through state.js: a world as the store brings it writes each formation as a row, which advanceFor cannot
+// read: after a reload no arrow was drawn while one was dragged. Read once a record.)
+const selectForces = (world) => (world?.forces ? normalizeForces(world.forces) : null);
 
 const AdvanceLayers = () => {
   const { current: mapRef } = useMap();

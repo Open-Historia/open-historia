@@ -36,6 +36,12 @@
 // And while the Call up key is in hand, its plate (forcesPlates.jsx): how many
 // new formations, and the town clicked on the map they form up nearest.
 //
+// There are no Board operation controls here (the old room's Redraw, Suggested way, Hold back and Send again for an
+// operation's arrow, warRoom.jsx): on the forces engine the player's projects give no orders to troops (the projects
+// engine, runtime/projectEngine.js, writes nothing to world.forces, and an order is given only by the player, a
+// general, the staff or the story: runtime/forces/state.js ORDER_GIVERS). Should a project come to send formations
+// somewhere, its orders would stand in Orders with the rest, and its controls belong beside them.
+//
 // Everything it changes goes through runtime/forcesWrites.js as an op
 // (runtime/forces/ops.js). Nothing moves when an order is given: the engine
 // puts orders to the formations when time next passes.
@@ -45,8 +51,10 @@ import { forcesRehearse, maybeBeginForces, warRoomChart } from "../AI/gameplayLa
 import { scheduleFrontsPrethink, stopFrontsPrethink } from "../AI/frontPrethink.js";
 import { airOn, forcesAllowed, naviesOn, onOldBattlefields } from "../AI/frontsGate.js";
 import { isSimulationBusy } from "../AI/simulationStatus.js";
+import { inSharedGame } from "../../multiplayer/client/sharedGameBridge.js";
 import { closeWarRoom, getWarRoom, onWarRoomWay, openForcesRoom, setWarRoom, takeTool, useWarRoom } from "../Map/warRoomStore.js";
 import { useForcesView } from "../Map/forcesView.js";
+import { rehearsalShade, supplyShade } from "../Map/forcesShade.js";
 import { normalizeAirStrikeOrders, normalizeAirStrikes, strikeRadiusOf } from "../../runtime/fronts/airStrike.js";
 import { airReachOf, airUnitsOf, strikableStructures } from "../../runtime/fronts/airStrikeOps.js";
 import { MEN_PER_FORMATION } from "../../runtime/forces/constants.js";
@@ -63,6 +71,7 @@ import { fieldableTypes, troopTypesOf } from "../../runtime/forces/troopTypes.js
 import { sendForcesOp } from "../../runtime/forcesWrites.js";
 import { formatGameDateReadable } from "../../runtime/gameDates.js";
 import { useActiveFeatures } from "../../runtime/gameFeatures.js";
+import { getLibraryState } from "../../runtime/library.js";
 import { SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP } from "../../runtime/mobileUi.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
@@ -70,12 +79,16 @@ import { sendAirStrikeOp, sendFortifyOp } from "../../runtime/warRoomWrites.js";
 import { warSettingsOf } from "../../runtime/warSettings.js";
 import { ADVISOR_SLIDE } from "./advisorSlide.js";
 import { FormationWords } from "./forcesDeployedWords.jsx";
-import { ArmyPlate, CallUpPlate } from "./forcesPlates.jsx";
+import { ArmyPlate, CallUpPlate, StandDownPlate } from "./forcesPlates.jsx";
 import { FormationPlate } from "./forcesFormation.jsx";
+import { requestDiplomaticChat } from "./chat.jsx";
 import { ForcesGeneralPanel } from "./forcesGeneral.jsx";
 import { ForcesIntel } from "./forcesIntel.jsx";
+import { COUNCIL_TALK } from "../../runtime/generalTalks.js";
+import { weatherAhead } from "./forcesWeather.js";
+import { ForcesWeatherAhead } from "./forcesWeatherAhead.jsx";
 import { ForcesRail } from "./forcesRail.jsx";
-import { armiesOf, callUpTownNear, kindCounts, modeCounts, ordersOf, ownFormations, placeNamer, unlaidCount } from "./forcesRoomData.js";
+import { alliesOf, armiesOf, basesOf, boundsOf, callUpTownNear, goingHome, homewardOrder, kindCounts, modeCounts, ordersOf, ownFormations, placeNamer, sendBackOrder, unlaidCount, warPlaces, wayFromBody } from "./forcesRoomData.js";
 import { AircraftList, AircraftPlate } from "./warRoomAircraft.jsx";
 import { FleetsList, FleetsPlate } from "./warRoomFleets.jsx";
 import { FortifyPlate, LinesList } from "./warRoomFortify.jsx";
@@ -139,7 +152,7 @@ const AdvanceWords = ({ order }) => {
 };
 
 // What an order asks, in words.
-const OrderWords = ({ order, names }) => {
+const OrderWords = ({ order, names, home = false }) => {
   // (A line to form up along is told by the place its middle is at.)
   const line = Array.isArray(order.path) && order.path.length >= 2 ? order.path[Math.floor(order.path.length / 2)] : null;
   const spot = Array.isArray(order.to) ? order.to : line;
@@ -152,6 +165,7 @@ const OrderWords = ({ order, names }) => {
     : <>the ground marked</>;
   if (order.kind === "move" && order.arrows) return <AdvanceWords order={order} />;
   if (order.kind === "move") return line ? <>Form a line near {there}</> : Array.isArray(order.via) && order.via.length > 0 ? <>Move to {there} by the way drawn</> : <>Move to {there}</>;
+  if (order.kind === "withdraw" && home) return <>Withdraw home</>;
   if (order.kind === "withdraw") return <>Fall back to {there}</>;
   if (order.kind === "take") return <>Take {those}</>;
   if (order.kind === "attack") {
@@ -164,6 +178,28 @@ const OrderWords = ({ order, names }) => {
   if (line && order.slots) return <>Hold a formation near {there}</>;
   if (line) return <>Hold a line near {there}</>;
   return spot ? <>Hold at {there}</> : <>Hold</>;
+};
+
+// What an army (or the formations in none) is doing, near which place, and how many of it are cut off: the order it
+// is under where it is under one (the newest of them), else the mode most of it is in.
+//   group     forcesRoomData.js armiesOf: an army, or `loose`
+//   standing  the orders that stand (ordersOf), names the room's placeNamer
+const ArmyStatus = ({ group, standing, names }) => {
+  // (The order most of it is under; where none is, or fewer than half of it are under the one most are, its mode.)
+  const members = new Set(group.ids);
+  const under = (entry) => entry.ids.filter((id) => members.has(id)).length;
+  const most = standing.reduce((best, entry) => (under(entry) > (best ? under(best) : 0) ? entry : best), null);
+  const order = most && under(most) * 2 >= group.ids.length ? most : null;
+  const where = group.at ? names.at(group.at[0], group.at[1]) : null;
+  const near = where ? where.town || where.region : "";
+  return (
+    <div data-oh-war-room-army-status="" style={softText}>
+      {order ? <><OrderWords order={order} names={names} /></> : <span style={{ textTransform: "capitalize" }}><ModeWord mode={group.mode} /></span>}
+      {near && <>, near <Name>{near}</Name></>}
+      {group.cut > 0 && <span style={{ color: ALARM }}>; {group.cut} cut off</span>}
+      .
+    </div>
+  );
 };
 
 // Incursions gathered by whose they are (`found`, by name), each country once with every region named of it.
@@ -226,6 +262,26 @@ const Amount = ({ whole, part }) => {
   if (whole > 0 && part > 0) return <>{whole} and part of {part}</>;
   if (whole > 0) return <>{whole}</>;
   return <>part of {part}</>;
+};
+
+// Where formations withdrawn home stood when they were withdrawn, for Send back: { formationId: [lng, lat] }, kept on
+// this page for the game (a convenience of the player's: where none is kept, Send back calls the withdrawal off).
+const SENT_HOME_KEY = "oh:forces-sent-home";
+const SENT_HOME_GAMES = 8;
+const readSentHome = (gameId) => {
+  try {
+    const all = JSON.parse(globalThis.localStorage?.getItem(SENT_HOME_KEY) ?? "{}");
+    return all && typeof all === "object" && all[gameId] && typeof all[gameId] === "object" ? all[gameId] : {};
+  } catch {
+    return {};
+  }
+};
+const keepSentHome = (gameId, places) => {
+  try {
+    const all = JSON.parse(globalThis.localStorage?.getItem(SENT_HOME_KEY) ?? "{}");
+    const others = Object.entries(all && typeof all === "object" ? all : {}).filter(([key]) => key !== gameId).slice(0, SENT_HOME_GAMES - 1);
+    globalThis.localStorage?.setItem(SENT_HOME_KEY, JSON.stringify({ [gameId]: places, ...Object.fromEntries(others) }));
+  } catch { /* not kept: Send back calls the withdrawal off */ }
 };
 
 const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
@@ -293,6 +349,9 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
 
   // ---- the army --------------------------------------------------------------------------
   const allowed = useMemo(() => forcesAllowed(), []);
+  // A guest of a shared game: the host's page runs the game, so what only it can do (a rehearsal, moving a game's
+  // armies off its battlefields: AI/gameplayLazy.js hostOnly) is not offered here.
+  const guest = inSharedGame();
   const onBattlefields = allowed && onOldBattlefields(world);
   const mine = useMemo(() => ownFormations(forces, player), [forces, player]);
   const mineById = useMemo(() => new Map(mine.map((formation) => [formation.id, formation])), [mine]);
@@ -361,6 +420,28 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
     const key = nameKey(player);
     return unlaidCount(forces?.lines, (id) => nameKey(view.groupOf(id) || view.landOf(id)) === key);
   }, [forces, view, player]);
+  // The Supply key's shading, by area, as the engine works supply out (Map/forcesShade.js supplyShade): the player's
+  // ground stretched or cut off, and the enemy's cut off, with the km² of each. Drawn by WarRoomLayers.jsx.
+  const supply = useMemo(() => (supplyOn && ground && view && player
+    ? supplyShade({
+      atlas: ground.atlas,
+      holders: ground.holders,
+      ground: ground.ground,
+      relations: relationsOf({ wars: world?.wars, access: view.access, kinOf: view.kinOf }),
+      lines: forces?.lines,
+      cities: view.cities,
+      capitalOf: view.capitalOf,
+      era: view.era ?? 2,
+      player,
+      // (Whose fleets command which water: a coast shut to the player's shipping brings no supply in.)
+      fleets: forces?.fleets,
+    })
+    : null), [supplyOn, ground, view, player, world?.wars, forces?.lines, forces?.fleets]);
+  useEffect(() => {
+    setWarRoom({ supplyShade: open ? supply?.shade ?? null : null });
+  }, [open, supply]);
+  // The player's home towns, where formations withdrawn go (runtime/forces/muster.js stationsOf).
+  const homeTowns = useMemo(() => (ground && player ? stationsOf(ground.atlas, player, { cities: view?.cities, holderOf: ground.holders.holder }) : NO_ROWS), [ground, player, view]);
 
   // ---- fortified lines, fleets and aircraft (as the room always had them) ----------------------
   const navies = naviesOn();
@@ -617,7 +698,12 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
         // A way drawn: they go along it, by each place on it in turn, to its end (the points that keep its shape, as
         // an order keeps them: formationShape.js formationWay). One place named: they go there.
         const drawn = way.length >= 2 ? formationWay(way, { measure: atlasRef.current?.measure }) : null;
-        await giveOrderRef.current(drawn ? { kind: "move", to: drawn.way[drawn.way.length - 1], via: drawn.way.slice(0, -1) } : { kind: "move", to: way[way.length - 1] });
+        // (Not the places it begins with on or behind the formations picked out: they would turn back to them first.)
+        const picked = new Set(pickedRef.current);
+        const body = (forcesRef.current?.formations ?? NO_ROWS).filter((formation) => picked.has(formation.id));
+        const to = drawn ? drawn.way[drawn.way.length - 1] : way[way.length - 1];
+        const via = drawn ? wayFromBody(drawn.way.slice(0, -1), to, body, atlasRef.current?.measure) : [];
+        await giveOrderRef.current(via.length > 0 ? { kind: "move", to, via } : { kind: "move", to });
       } else if (named === "advance" && way?.length >= 2) {
         // An advance: each formation picked out along its own arrow, the way and as far as the one dragged, as the map
         // showed them while it was dragged (runtime/forces/advance.js; Map/AdvanceLayers.jsx).
@@ -709,6 +795,39 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
   const releasePicked = async () => {
     if (await act({ op: "release", units: pickedOwn })) setWarRoom({ picked: [] });
   };
+  // Stand down: those picked out, or with none picked out all of the player's.
+  const homeward = useMemo(
+    () => homewardOrder(pickedOwn.length > 0 ? pickedBody : mine, homeTowns, view?.atlas?.measure),
+    [pickedOwn, pickedBody, mine, homeTowns, view],
+  );
+  const gameKey = clean(game?.id);
+  // Withdrawn home: each to its nearest home town, by one order; where each stood is kept for Send back.
+  const withdrawHome = async () => {
+    if (!homeward) return;
+    const kept = readSentHome(gameKey);
+    for (const id of homeward.units) {
+      const formation = mineById.get(id);
+      if (formation) kept[id] = [formation.lng, formation.lat];
+    }
+    keepSentHome(gameKey, kept);
+    setPlate("");
+    await giveOrders([{ kind: homeward.kind, units: homeward.units, to: homeward.to, slots: homeward.slots }]);
+  };
+  // Stood down: disbanded, and their men go home (runtime/forces/ops.js standdown).
+  const standDown = async () => {
+    const units = pickedOwn.length > 0 ? pickedOwn : mine.map((formation) => formation.id);
+    if (await act({ op: "standdown", units })) {
+      setPlate("");
+      setWarRoom({ picked: [] });
+    }
+  };
+  // Sent back to where they stood before they were withdrawn home; where nobody's place was kept, the withdrawal is
+  // called off and they stand where they are.
+  const sendBack = async (order) => {
+    const back = sendBackOrder(order.ids, readSentHome(gameKey));
+    if (!(await act({ op: "cancel", order: order.id }))) return;
+    if (back) await giveOrder(back);
+  };
   const buildLine = async (title) => {
     const { draft: points, level: height } = getWarRoom();
     if (!points) return;
@@ -788,6 +907,14 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
     const orders = drawnFormations.map((entry, at) => formationOrder(entry.shape, formationPlans?.plans[at])).filter(Boolean);
     if (orders.length > 0) await giveOrders(orders);
   };
+  // The name of the one formation picked out, as it is being written; another picked out begins with its own.
+  const [nameDraft, setNameDraft] = useState("");
+  const pickedOne = pickedBody.length === 1 ? pickedBody[0] : null;
+  useEffect(() => {
+    setNameDraft(pickedOne?.name ?? "");
+  }, [pickedOne?.id, pickedOne?.name]);
+  // The player's bases (its stationed formations, as the map marks them).
+  const bases = useMemo(() => basesOf(mine), [mine]);
   // The army the formations picked out are all of, where they are of one.
   const pickedArmy = useMemo(() => {
     if (pickedBody.length === 0) return null;
@@ -819,7 +946,14 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
     stopFrontsPrethink();
     try {
       const found = await forcesRehearse({ days: REHEARSAL_DAYS });
-      setRehearsal(found ? { days: found.days, captures: found.result.captures ?? [], flips: found.result.flips ?? [], losses: found.result.losses ?? [] } : { days: 0, captures: [], flips: [], losses: [] });
+      // The ground the player would gain and lose by its end, shaded on the map (Map/forcesShade.js), with its km².
+      const shaded = found && ground
+        ? rehearsalShade({ atlas: ground.atlas, holders: ground.holders, before: { clock: forces?.clock, claims: forces?.claims, bases: forces?.bases }, after: found.result.forces ?? {}, flips: found.result.flips, player })
+        : null;
+      setWarRoom({ rehearsalShade: shaded?.shade.features.length > 0 ? shaded.shade : null });
+      setRehearsal(found
+        ? { days: found.days, captures: found.result.captures ?? [], flips: found.result.flips ?? [], losses: found.result.losses ?? [], gained: shaded?.km2.gained ?? 0, lost: shaded?.km2.lost ?? 0, shaded: Boolean(shaded?.shade.features.length) }
+        : { days: 0, captures: [], flips: [], losses: [], gained: 0, lost: 0, shaded: false });
     } catch (error) {
       setNotice(String(error?.message || error));
     } finally {
@@ -831,6 +965,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
   const ordersKey = useMemo(() => JSON.stringify((forces?.orders ?? NO_ROWS).map((order) => [order.id, order.state])), [forces]);
   useEffect(() => {
     setRehearsal(null);
+    setWarRoom({ rehearsalShade: null });
   }, [ordersKey, game?.gameDate]);
   // And the next period fought ahead under them again (AI/forcesPrethink.js), once the room has given an order.
   const ordersSeen = useRef("");
@@ -839,6 +974,34 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
     if (ordersSeen.current && ordersSeen.current !== ordersKey) scheduleFrontsPrethink();
     ordersSeen.current = ordersKey;
   }, [open, ordersKey]);
+  // The weather of the days ahead where the player's formations stand (forcesWeather.js): where those picked out
+  // stand, else where those fighting do, else where most of the army does; the same weather the turn draws.
+  const weatherPlace = useMemo(() => {
+    const middleOf = (body) => {
+      if (body.length === 0) return null;
+      const lng = body.reduce((sum, formation) => sum + formation.lng, 0) / body.length;
+      const lat = body.reduce((sum, formation) => sum + formation.lat, 0) / body.length;
+      return [lng, lat];
+    };
+    if (pickedBody.length > 0) return { where: "picked", at: middleOf(pickedBody) };
+    const fighting = mine.filter((formation) => formation.state === "fighting");
+    if (fighting.length > 0) return { where: "fighting", at: middleOf(fighting) };
+    // (Most of the army: the base or army in the field with the most formations, not the middle of a spread country.)
+    const biggest = [...armies, ...bases].sort((one, other) => other.count - one.count)[0];
+    return { where: "army", at: middleOf(biggest ? biggest.ids.map((id) => mineById.get(id)).filter(Boolean) : mine) };
+  }, [pickedBody, mine, mineById, armies, bases]);
+  const weather = useMemo(
+    () => (open && weatherPlace.at ? weatherAhead(world, { seed: clean(getLibraryState()?.activeGameId), from: clean(game?.gameDate), at: weatherPlace.at }) : null),
+    [open, weatherPlace, world, game?.gameDate],
+  );
+  // Its shading on the map, shown or put away.
+  const rehearsalShown = useWarRoom((state) => Boolean(state.rehearsalShade));
+  const keptShadeRef = useRef(null);
+  const toggleRehearsalShade = () => {
+    const now = getWarRoom().rehearsalShade;
+    if (now) keptShadeRef.current = now;
+    setWarRoom({ rehearsalShade: now ? null : keptShadeRef.current });
+  };
 
   // ---- a game still on the old engine's battlefields ------------------------------------------
   const [moving, setMoving] = useState("");
@@ -877,7 +1040,23 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
   }, [onResize, onResizeEnd]);
 
   const locked = turnRunning || busy;
-  const talkArmy = talking ? armies.find((army) => army.id === talking) ?? null : null;
+  // All of the player's generals at once, as one army is spoken to: their armies told together.
+  const council = useMemo(() => {
+    if (armies.length < 2) return null;
+    const count = armies.reduce((sum, army) => sum + army.count, 0);
+    return {
+      id: COUNCIL_TALK,
+      council: true,
+      name: "",
+      general: "",
+      generals: armies.map((army) => army.general).filter(Boolean),
+      count,
+      strength: count > 0 ? Math.round(armies.reduce((sum, army) => sum + army.strength * army.count, 0) / count) : 0,
+      fighting: armies.reduce((sum, army) => sum + army.fighting, 0),
+      dry: armies.reduce((sum, army) => sum + army.dry, 0),
+    };
+  }, [armies]);
+  const talkArmy = talking === COUNCIL_TALK ? council : talking ? armies.find((army) => army.id === talking) ?? null : null;
   const begun = mine.length > 0 || (forces?.formations?.length ?? 0) > 0;
   const panelWidth = `calc(${width || WAR_ROOM_WIDTH} + ${SAFE_RIGHT})`;
   // The tools are out while the map is in sight: always beside the drawer, and on a phone once the drawer is folded down.
@@ -886,6 +1065,31 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
   const pickArmy = (ids) => {
     setWarRoom({ picked: ids });
     if (isMobile) setFolded(true);
+  };
+  // The camera sent to some places (Map/ForcesTools.jsx fits them into what the drawer and the rail leave of the map).
+  const goToPlaces = (places) => {
+    const bounds = boundsOf(places);
+    if (!bounds) return;
+    setWarRoom({ goTo: { bounds, n: (getWarRoom().goTo?.n ?? 0) + 1 } });
+    if (isMobile) setFolded(true);
+  };
+  const placesOf = (ids) => ids.map((id) => mineById.get(id)).filter(Boolean).map((formation) => [formation.lng, formation.lat]);
+  // An order's formations and where it sends them.
+  const orderPlaces = (order) => [...placesOf(order.ids), ...(Array.isArray(order.to) ? [order.to] : []), ...(Array.isArray(order.path) ? order.path : [])];
+  // The whole war: the player's formations and those of everybody on either side of the wars it is in.
+  const warSides = useMemo(() => {
+    const key = nameKey(player);
+    return (Array.isArray(world?.wars) ? world.wars : NO_ROWS)
+      .filter((war) => clean(war?.status) === "active" && [...(war.sideA ?? []), ...(war.sideB ?? [])].some((name) => nameKey(name) === key))
+      .flatMap((war) => [...(war.sideA ?? []), ...(war.sideB ?? [])]);
+  }, [world?.wars, player]);
+  const goToWar = () => goToPlaces(warPlaces(forces, player, warSides));
+  // Those fighting beside the player, and strategy agreed with an ally's leader: the room shuts and the conversation
+  // opens, as the old room's did (chat.jsx).
+  const allies = useMemo(() => alliesOf(forces, world?.wars, player), [forces, world?.wars, player]);
+  const talkStrategy = (name) => {
+    onClose?.();
+    requestDiplomaticChat({ name });
   };
   const smallKey = (on, disabled) => ({ ...keyStyle(on, disabled), fontSize: "0.7rem", padding: "0.3rem 0.5rem" });
   const row = { ...trayStyle(false), marginTop: "0.3rem", padding: "0.45rem 0.55rem" };
@@ -927,6 +1131,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
         onClear={() => setWarRoom({ picked: [] })}
         plate={plate}
         onPlate={showPlate}
+        formations={mine.length}
         canFortify={canFortify}
         drafted={Boolean(draft)}
         formed={drawnFormations.length > 0}
@@ -950,6 +1155,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
         supply={supplyOn}
         onSupply={() => setWarRoom({ supply: !getWarRoom().supply })}
         unlaid={unlaid}
+        supplyKm2={supply?.km2 ?? null}
         foot={open && foldedNow ? foot : 0}
       />
 
@@ -1056,6 +1262,18 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
           onDisperse={async () => {
             if (pickedArmy && await act({ op: "disperse", army: pickedArmy.id })) setPlate("");
           }}
+          onClose={() => setPlate("")}
+        />
+      )}
+      {railShown && !draft && plate === "standdown" && (
+        <StandDownPlate
+          isMobile={isMobile}
+          picked={pickedOwn.length}
+          all={mine.length}
+          home={homeward?.home ?? ""}
+          locked={locked}
+          onWithdraw={withdrawHome}
+          onStandDown={standDown}
           onClose={() => setPlate("")}
         />
       )}
@@ -1187,9 +1405,12 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
               <div data-oh-war-room-move="" style={{ ...trayStyle(false), padding: "0.65rem 0.7rem" }}>
                 <div style={{ fontSize: "0.82rem", fontWeight: 700 }}>This game's armies stand on battlefields</div>
                 <div style={{ ...softText, marginTop: "0.3rem" }}>
-                  Move them onto the map to command them here. Its battlefields are let go, and the game cannot go back to them.
+                  {guest
+                    ? <>The host of this game can move them onto the map, to be commanded here.</>
+                    : <>Move them onto the map to command them here. Its battlefields are let go, and the game cannot go back to them.</>}
                 </div>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: "0.3rem", marginTop: "0.5rem" }}>
+                {/* (Moved by the page that runs the game: a guest of a shared game's host does not run it.) */}
+                {!guest && <div style={{ display: "flex", flexWrap: "wrap", gap: "0.3rem", marginTop: "0.5rem" }}>
                   {moving !== "sure" && <button type="button" className="oh-tap" disabled={locked || moving === "working"} onClick={() => setMoving("sure")} style={keyStyle(false, locked || moving === "working")}>{moving === "working" ? <>Moving them</> : <>Move its armies</>}</button>}
                   {moving === "sure" && (
                     <>
@@ -1197,7 +1418,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
                       <button type="button" className="oh-tap" onClick={() => setMoving("")} style={keyStyle(false, false)}>Cancel</button>
                     </>
                   )}
-                </div>
+                </div>}
                 {!isMobile && notice && <div role="alert" data-no-translate style={{ color: ALARM, fontSize: "0.74rem", marginTop: "0.4rem" }}>{notice}</div>}
               </div>
             )}
@@ -1213,6 +1434,9 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
                   <div style={{ alignItems: "baseline", display: "flex", gap: "0.5rem" }}>
                     <span style={{ fontSize: "1.05rem", fontWeight: 750 }}>{mine.length}</span>
                     <span style={{ ...softText, flex: 1 }}>formations at {strength}% strength</span>
+                    <button type="button" className="oh-tap" onClick={goToWar} data-oh-war-room-show-war="" title={warSides.length > 0 ? "Show your formations and those of every side of your wars on the map" : "Show all your formations on the map"} style={{ ...linkStyle, flex: "0 0 auto" }}>
+                      {warSides.length > 0 ? <>Show the war</> : <>Show them all</>}
+                    </button>
                   </div>
                   <div style={softText}>
                     About {men.toLocaleString()} men under arms.
@@ -1234,6 +1458,20 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
                       <div style={softText}>
                         {modeCounts(pickedBody).map((entry, at) => <span key={entry.mode}>{at > 0 && ", "}{entry.count} <ModeWord mode={entry.mode} /></span>)}.
                       </div>
+                      {/* One picked out: its own name, given or changed (runtime/forces/ops.js name). */}
+                      {pickedBody.length === 1 && (
+                        <form
+                          data-oh-war-room-name=""
+                          onSubmit={(event) => {
+                            event.preventDefault();
+                            act({ op: "name", unit: pickedBody[0].id, name: nameDraft });
+                          }}
+                          style={{ display: "flex", gap: "0.3rem", margin: "0.3rem 0" }}
+                        >
+                          <input type="text" aria-label="The formation's name" placeholder="Name" maxLength={80} value={nameDraft} disabled={locked} onChange={(event) => setNameDraft(event.target.value)} style={{ background: "rgba(0,0,0,0.3)", border: "1px solid var(--oh-grey-border)", borderRadius: "8px", boxSizing: "border-box", color: BONE, flex: 1, fontFamily: "inherit", fontSize: "0.78rem", minWidth: 0, outline: "none", padding: "0.3rem 0.45rem" }} />
+                          <button type="submit" className="oh-tap" disabled={locked || clean(nameDraft) === clean(pickedBody[0].name)} style={smallKey(false, locked || clean(nameDraft) === clean(pickedBody[0].name))}>{pickedBody[0].name ? <>Rename</> : <>Name it</>}</button>
+                        </form>
+                      )}
                       <div style={softText}>At {report.strength}% strength, with {report.stock} of {report.stockDays} days of supply.</div>
                       {report.regions.map((entry) => (
                         <div key={`${entry.name}|${entry.heldBy}`} style={softText}>
@@ -1256,6 +1494,12 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
 
                 {/* The armies, and the formations in none. */}
                 <Heading>Armies</Heading>
+                {/* All the generals at once: one request for all of them (forcesGeneral.jsx). */}
+                {council && (
+                  <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "0.3rem" }}>
+                    <button type="button" className="oh-tap" onClick={() => setTalking(COUNCIL_TALK)} data-oh-war-room-speak-all="" title="Speak to all your generals at once: one request for all of them" style={linkStyle}>Speak to all generals</button>
+                  </div>
+                )}
                 <div onPointerLeave={() => setWarRoom({ pointedArmy: "" })}>
                   {armies.length === 0 && <div style={{ ...softText, marginTop: "0.35rem" }}>None yet. Pick formations out on the map and press Army.</div>}
                   {armies.map((army) => (
@@ -1270,6 +1514,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
                           {army.name ? <Name>{army.name}</Name> : <>Army</>}
                         </span>
                         <button type="button" className="oh-tap" onClick={() => setTalking(army.id)} title="Speak to the general" style={{ ...linkStyle, flex: "0 0 auto" }}>Speak</button>
+                        <button type="button" className="oh-tap" onClick={() => goToPlaces(placesOf(army.ids))} data-oh-war-room-go-to="" style={{ ...linkStyle, flex: "0 0 auto" }}>Go to</button>
                         <button type="button" className="oh-tap" onClick={() => pickArmy(army.ids)} style={{ ...linkStyle, flex: "0 0 auto" }}>Pick</button>
                       </div>
                       <div style={softText}>
@@ -1277,12 +1522,14 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
                         {army.fighting > 0 && <> · {army.fighting} fighting</>}
                         {army.dry > 0 && <span style={{ color: ALARM }}> · {army.dry} out of supply</span>}
                       </div>
+                      <ArmyStatus group={army} standing={orders.standing} names={names} />
                     </div>
                   ))}
                   {loose.count > 0 && (
                     <div data-oh-war-room-army-row="" style={row}>
                       <div style={{ alignItems: "baseline", display: "flex", gap: "0.45rem" }}>
                         <span style={{ flex: 1, fontSize: "0.8rem", fontWeight: 700 }}>In no army</span>
+                        <button type="button" className="oh-tap" onClick={() => goToPlaces(placesOf(loose.ids))} style={{ ...linkStyle, flex: "0 0 auto" }}>Go to</button>
                         <button type="button" className="oh-tap" onClick={() => pickArmy(loose.ids)} style={{ ...linkStyle, flex: "0 0 auto" }}>Pick</button>
                       </div>
                       <div style={softText}>
@@ -1290,32 +1537,65 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
                         {loose.fighting > 0 && <> · {loose.fighting} fighting</>}
                         {loose.dry > 0 && <span style={{ color: ALARM }}> · {loose.dry} out of supply</span>}
                       </div>
+                      <ArmyStatus group={loose} standing={orders.standing} names={names} />
                     </div>
                   )}
                 </div>
+
+                {/* The player's bases: its formations stationed, at home or on a host's ground. */}
+                {bases.length > 0 && (
+                  <>
+                    <Heading>Bases</Heading>
+                    {bases.map((base) => {
+                      const where = names.at(base.at[0], base.at[1]);
+                      const region = ground ? ground.atlas.regionAt(base.at[0], base.at[1]) : -1;
+                      const holder = region >= 0 ? ground.ground.holderAt(base.at[0], base.at[1], region) : "";
+                      return (
+                        <div key={base.ids[0]} data-oh-war-room-base="" style={row}>
+                          <div style={{ alignItems: "baseline", display: "flex", gap: "0.45rem" }}>
+                            <span style={{ flex: 1, fontSize: "0.8rem", fontWeight: 700, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                              {where.town || where.region ? <Name>{where.town || where.region}</Name> : <>A base</>}
+                            </span>
+                            <button type="button" className="oh-tap" onClick={() => goToPlaces(placesOf(base.ids))} style={{ ...linkStyle, flex: "0 0 auto" }}>Go to</button>
+                            <button type="button" className="oh-tap" onClick={() => pickArmy(base.ids)} style={{ ...linkStyle, flex: "0 0 auto" }}>Pick</button>
+                          </div>
+                          <div style={softText}>
+                            {base.count} formations stationed
+                            {holder && nameKey(holder) !== nameKey(player) && <>, on ground held by <Name>{holder}</Name></>}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </>
+                )}
 
                 {/* What has been ordered, and how it goes. */}
                 <Heading>Orders</Heading>
                 <div onPointerLeave={() => setWarRoom({ pointedOrder: "" })}>
                   {orders.standing.length === 0 && <div style={{ ...softText, marginTop: "0.35rem" }}>None. Your formations stand where they are.</div>}
-                  {orders.standing.map((order) => (
+                  {orders.standing.map((order) => {
+                    const home = goingHome(order, homeTowns, view?.atlas?.measure);
+                    return (
                     <div
                       key={order.id}
                       data-oh-war-room-order={order.id}
                       onPointerEnter={() => setWarRoom({ pointedOrder: order.id })}
                       style={{ ...trayStyle(pointedOrder === order.id), marginTop: "0.3rem", padding: "0.45rem 0.55rem" }}
                     >
-                      <div style={{ fontSize: "0.8rem", fontWeight: 700 }}><OrderWords order={order} names={names} /></div>
+                      <div style={{ fontSize: "0.8rem", fontWeight: 700 }}><OrderWords order={order} names={names} home={home} /></div>
                       {order.shape && <div data-oh-war-room-order-formation="" style={softText}><FormationWords kind={order.shape} place={order.shapeAt} /></div>}
                       <div style={{ alignItems: "baseline", display: "flex", gap: "0.5rem" }}>
                         <span style={{ ...softText, flex: 1 }}>{order.count} formations · <OrderState state={order.state} /></span>
+                        <button type="button" className="oh-tap" onClick={() => goToPlaces(orderPlaces(order))} style={{ ...linkStyle, flex: "0 0 auto" }}>Go to</button>
                         <button type="button" className="oh-tap" onClick={() => pickArmy(order.ids)} style={{ ...linkStyle, flex: "0 0 auto" }}>Pick</button>
+                        {home && <button type="button" className="oh-tap" disabled={locked} onClick={() => sendBack(order)} data-oh-war-room-send-back="" style={{ ...linkStyle, color: locked ? BONE_FAINT : linkStyle.color, flex: "0 0 auto" }}>Send back</button>}
                         <button type="button" className="oh-tap" disabled={locked} onClick={() => act({ op: "cancel", order: order.id })} style={{ ...linkStyle, color: locked ? BONE_FAINT : linkStyle.color, flex: "0 0 auto" }}>Call off</button>
                       </div>
                       {/* What its formations last turned aside for on the way (runtime/forces/intent.js), in the engine's words. */}
                       {Array.isArray(order.notes) && order.notes.length > 0 && <div data-oh-war-room-order-aside="" style={{ ...softText, marginTop: "0.2rem" }}><Name>{order.notes[order.notes.length - 1].text}</Name></div>}
                     </div>
-                  ))}
+                    );
+                  })}
                   {orders.ended.map((order) => (
                     <div key={order.id} data-oh-war-room-order-ended={order.id} style={{ ...row, opacity: 0.75 }}>
                       <div style={{ fontSize: "0.78rem", fontWeight: 650 }}><OrderWords order={order} names={names} /></div>
@@ -1339,16 +1619,53 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
                   </>
                 )}
 
+                {/* Those fighting beside the player: their formations, the orders they are under, and a word with their leader. */}
+                {allies.length > 0 && (
+                  <>
+                    <Heading>Allies</Heading>
+                    <div style={{ ...softText, marginTop: "0.3rem" }}>Each ally commands its own formations. Agree a plan with its leader, and its formations carry it out when time passes.</div>
+                    {allies.map((ally) => (
+                      <div key={ally.name} data-oh-war-room-ally="" style={row}>
+                        <div style={{ alignItems: "baseline", display: "flex", gap: "0.45rem" }}>
+                          <span data-no-translate style={{ flex: 1, fontSize: "0.8rem", fontWeight: 700, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{ally.name}</span>
+                          {ally.count > 0 && <button type="button" className="oh-tap" onClick={() => goToPlaces(warPlaces(forces, ally.name))} style={{ ...linkStyle, flex: "0 0 auto" }}>Go to</button>}
+                        </div>
+                        <div style={softText}>{ally.count} formations{ally.count > 0 && <> at {ally.strength}%</>}</div>
+                        {ally.orders.length === 0
+                          ? <div style={softText}>No orders of its own yet.</div>
+                          : ally.orders.slice(0, 4).map((order) => (
+                            <div key={order.id} data-oh-war-room-ally-order="" style={softText}>
+                              <OrderWords order={order} names={names} /> ({order.count} formations)
+                            </div>
+                          ))}
+                        {ally.orders.length > 4 && <div style={softText}>And {ally.orders.length - 4} more orders.</div>}
+                        <button type="button" className="oh-tap" onClick={() => talkStrategy(ally.name)} data-oh-war-room-talk-strategy="" style={{ ...linkStyle, marginTop: "0.2rem" }}>Talk strategy with its leader</button>
+                      </div>
+                    ))}
+                  </>
+                )}
+
                 {/* The days ahead, fought ahead of time under the orders that stand. */}
                 <Heading>The days ahead</Heading>
-                <div style={{ alignItems: "center", display: "flex", gap: "0.5rem", marginTop: "0.4rem" }}>
-                  <button type="button" className="oh-tap" disabled={locked || rehearsing} onClick={rehearse} style={smallKey(false, locked || rehearsing)}>
-                    {rehearsing ? <>Rehearsing</> : <>Rehearse {REHEARSAL_DAYS} days</>}
-                  </button>
-                </div>
+                {/* And their weather, to time an offensive by. */}
+                {weather && <ForcesWeatherAhead ahead={weather} where={weatherPlace.where} />}
+                {/* (Rehearsed by the page that runs the game: a guest of a shared game's host does not run it.) */}
+                {!guest && (
+                  <div style={{ alignItems: "center", display: "flex", gap: "0.5rem", marginTop: "0.4rem" }}>
+                    <button type="button" className="oh-tap" disabled={locked || rehearsing} onClick={rehearse} style={smallKey(false, locked || rehearsing)}>
+                      {rehearsing ? <>Rehearsing</> : <>Rehearse {REHEARSAL_DAYS} days</>}
+                    </button>
+                  </div>
+                )}
                 {rehearsal && (
                   <div data-oh-war-room-rehearsal="" style={row}>
                     {rehearsal.days === 0 && <div style={softText}>There was nothing to rehearse.</div>}
+                    {rehearsal.shaded && (
+                      <div data-oh-war-room-rehearsal-shade="" style={{ ...softText, marginBottom: "0.2rem" }}>
+                        Shaded on the map: in green the ground you would gain{rehearsal.gained > 0 && <>, about {rehearsal.gained.toLocaleString()} km²</>}; in red what you would lose{rehearsal.lost > 0 && <>, about {rehearsal.lost.toLocaleString()} km²</>}.
+                        {" "}<button type="button" onClick={toggleRehearsalShade} style={linkStyle}>{rehearsalShown ? <>Hide</> : <>Show</>}</button>
+                      </div>
+                    )}
                     {rehearsal.days > 0 && rehearsal.captures.length === 0 && rehearsal.flips.length === 0 && <div style={softText}>Over {rehearsal.days} days no town and no whole region changes hands.</div>}
                     {rehearsal.captures.slice(0, 8).map((capture) => (
                       <div key={`${capture.town}|${capture.day}`} style={softText}>

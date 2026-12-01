@@ -148,6 +148,10 @@ export const MAP_LAYER_ORDER = [
   "fronts-arrows-edge",
   "fronts-arrows",
   // The ways the forces engine's formations came in the last skip, drawn as those arrows (ForcesArrows.jsx).
+  // The water each side's warships command (ForcesLayers.jsx): faint discs over the sea, under the ways the
+  // formations came and every name.
+  "forces-sea",
+  "forces-sea-edge",
   "forces-arrows-past",
   "forces-arrows-shadow",
   "forces-arrows-edge",
@@ -223,15 +227,34 @@ export const MAP_LAYER_ORDER = [
   "forces-advance-casing",
   "forces-advance",
   "forces-advance-head",
+  // Wings circling over the areas they flew over, and their aircraft on each orbit, under the counters.
+  "forces-sky-orbits",
+  "forces-sky-planes",
   "forces-bases",
   "forces-bases-count",
+  "forces-armies-lit",
+  "forces-armies",
+  "forces-armies-count",
   "forces-troops-lit",
   "forces-troops-dug",
+  // (The hull round one carried by sea or air, under its counter; a fleet's own counter over the formations'.)
+  "forces-carriers",
   "forces-troops",
+  "forces-fleets",
   "forces-troops-mode",
   "forces-troops-picked",
   "forces-troops-kind",
   "forces-troops-name",
+  // ...and those going somewhere in a run being played, over those standing still (useMarchReplay.js).
+  "forces-troops-lit-moving",
+  "forces-troops-dug-moving",
+  "forces-carriers-moving",
+  "forces-troops-moving",
+  "forces-fleets-moving",
+  "forces-troops-mode-moving",
+  "forces-troops-picked-moving",
+  "forces-troops-kind-moving",
+  "forces-troops-name-moving",
 
   // Transporters cross the map over the fronts they sail to (TransportLayers.jsx).
   "transports-way-casing",

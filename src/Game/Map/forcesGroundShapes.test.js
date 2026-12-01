@@ -9,7 +9,7 @@ import { createGround } from "../../runtime/forces/ground.js";
 import { holdersOf, nameKey } from "../../runtime/forces/parties.js";
 import { worldOf } from "../../runtime/forces/testKit.js";
 import { groundJobs, regionPolygons } from "./forcesGroundJobs.js";
-import { bandRing, regionGroundShapes } from "./forcesGroundShapes.js";
+import { bandRing, regionGroundShapes, roughGroundShapes } from "./forcesGroundShapes.js";
 
 const legend = { A: "Aland", B: "Borduria", N: "Neutralia" };
 
@@ -123,6 +123,31 @@ test("where troops have pushed across a region's edge, the border has gone with 
   assert.ok(inside(region.fills.find((fill) => fill.land === "Aland").polygons, west + 0.1, lat));
   assert.equal(inside(region.fills.find((fill) => fill.land === "Aland").polygons, west - 0.1, lat), false, "a part is never drawn outside its region");
   assert.ok(lng > west);
+});
+
+test("a region the clipper fails on keeps its taken ground: drawn rough, traced across in rows, by the same rule, and said to be rough", () => {
+  const kit = worldOf({ layout: ["AB"], legend, step: 2 });
+  const id = kit.id(0, 1);
+  const [lng, lat] = kit.place(0, 1);
+  // Aland's band, and Borduria's newer one over the east end of it: the newest holds.
+  const claims = { [id]: [["Aland", lng - 0.5, lat, lng + 0.5, lat, 20, 3], ["Borduria", lng + 0.4, lat, lng + 0.5, lat, 8, 4]] };
+  const landOf = (id2) => kit.map.owners.get(id2) ?? "";
+  const [{ job }] = groundJobs({ atlas: kit.atlas, claims, landOf, groupOf: () => "", isGroup: () => false });
+  const failing = { union: () => { throw new Error("Unable to complete output ring"); }, difference: () => { throw new Error("Unable to complete output ring"); }, intersection: () => { throw new Error("Unable to complete output ring"); } };
+  const region = regionGroundShapes(failing, job);
+  assert.equal(region.rough, true);
+  assert.deepEqual(roughGroundShapes(job).fills.map((fill) => fill.land), region.fills.map((fill) => fill.land));
+  // The whole region for its holder by the records first, Aland's strips over it.
+  assert.deepEqual(region.fills.map((fill) => fill.land), ["Borduria", "Aland"]);
+  const aland = region.fills[1];
+  assert.ok(inside(aland.polygons, lng, lat), "the ground taken is drawn");
+  assert.equal(inside(aland.polygons, lng, lat + 0.6), false, "and only that");
+  assert.equal(inside(aland.polygons, lng + 0.48, lat), false, "the newest band over a place holds it");
+  // The border is drawn round the ground taken, and no line between two of its own strips.
+  assert.ok(passes(region.borders, lng, lat + 20 / 111, 0.08), "along the band's side");
+  assert.equal(passes(region.borders, lng - 0.2, lat, 0.01), false, "no seam inside it");
+  // Exact where the clipper holds.
+  assert.equal(regionGroundShapes(clip, job).rough, undefined);
 });
 
 test("ground is retaken by covering it again: the newest band over a place holds it", () => {
@@ -247,10 +272,13 @@ test("where polygon-clipping fails on a region it is asked again on a grid, and 
   assert.ok(inside(belarus.polygons, ...strip), "a strip Belarus's troops took is drawn in Belarus's colour");
   assert.ok(!inside(poland.polygons, ...strip), "and not in Poland's");
   assert.ok(shapes.borders.length > 0);
-  // What cannot be cut on any grid is told, not answered with the whole region: the region keeps the map's own
-  // fill and borders (forcesGroundWorker.js).
+  // What cannot be cut on any grid is never answered with the whole region in one colour: it is drawn rough, the
+  // ground taken traced across in rows over the region, and said to be rough (forcesGround.js says so once).
   const failing = { ...clip, difference: () => { throw new Error("Unable to complete output ring"); } };
-  assert.throws(() => regionGroundShapes(failing, job), /Unable to complete output ring/);
+  const rough = regionGroundShapes(failing, job);
+  assert.equal(rough.rough, true);
+  assert.equal(rough.fills[0].land, "Poland", "the region under, for its holder by the records");
+  assert.ok(inside(rough.fills.find((fill) => fill.land === "Belarus").polygons, ...strip), "the strip Belarus's troops took is still Belarus's, drawn over it");
 });
 
 test("a piece too small to be seen apart is drawn as the part it lies against, with no border round it", () => {

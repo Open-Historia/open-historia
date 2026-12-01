@@ -263,8 +263,10 @@ test("no request is added: the news is built from what the turn already has, in 
   const forecast = read("forcesApply.js");
   const fore = forecast.slice(forecast.indexOf("export const forecastTurnForces"), forecast.indexOf("export const rehearseForces"));
   assert.doesNotMatch(fore, /runJsonTask|callAI/);
-  // gameplay.js asks in exactly the places it did before this change (27 tasks, 4 direct calls, at 31c664ea6).
-  assert.equal(count(gameplay, /runJsonTask\(/g), 27);
+  // gameplay.js asks in exactly the places it did before this change (27 tasks, 4 direct calls, at 31c664ea6), and the
+  // one the war room's generals asked together answer by since (askGeneralsTogether: one request a time the player
+  // speaks to them, never in a skip).
+  assert.equal(count(gameplay, /runJsonTask\(/g), 28);
   assert.equal(count(gameplay, /callAI\(/g), 4);
 });
 

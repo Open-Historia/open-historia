@@ -87,7 +87,7 @@ test("the tool bar keeps its layout: a rail at the left edge, a count at its hea
   // Its keys, top to bottom, with a rule between each group: picking and moving; the mode troops are in; where
   // they are sent; what an army is made of; what is built and what sails.
   const keys = [...rail.matchAll(/<RailKey label="([^"]+)"|<(Rule) \/>/g)].map((match) => match[1] ?? "|");
-  assert.deepEqual(keys, ["Select", "Move", "Advance", "Formation", "|", "At ease", "Station", "Defend", "Attack", "Conquer", "|", "Take", "Fall back", "Release", "|", "Call up", "Army", "Aircraft", "|", "Fortify", "Fleets", "Supply"]);
+  assert.deepEqual(keys, ["Select", "Move", "Advance", "Formation", "|", "At ease", "Station", "Defend", "Attack", "Conquer", "|", "Take", "Fall back", "Release", "Withdraw", "|", "Call up", "Army", "Aircraft", "|", "Fortify", "Fleets", "Supply"]);
   // What troops do is their mode, a key each, and the key of the mode those picked out are all in is lit. Only
   // conquering takes ground; moving takes none.
   assert.match(rail, /label="Move" title="Move: draw the way the formations picked out are to go, and they go along it to its end"/);
@@ -97,7 +97,8 @@ test("the tool bar keeps its layout: a rail at the left edge, a count at its hea
   assert.match(panel, /const setMode = async \(mode, \{ warned = false \} = \{\}\) => \{[\s\S]*?setAsking\(null\);\s*await act\(\{ op: "mode", units: pickedOwn, mode \}\);\s*\};/);
   // A way drawn with Move is the way they go, by each place on it in turn, to its end; forming up along a line is the
   // Formation tool's.
-  assert.match(panel, /const drawn = way\.length >= 2 \? formationWay\(way, \{ measure: atlasRef\.current\?\.measure \}\) : null;\s*await giveOrderRef\.current\(drawn \? \{ kind: "move", to: drawn\.way\[drawn\.way\.length - 1\], via: drawn\.way\.slice\(0, -1\) \} : \{ kind: "move", to: way\[way\.length - 1\] \}\);/);
+  assert.match(panel, /const drawn = way\.length >= 2 \? formationWay\(way, \{ measure: atlasRef\.current\?\.measure \}\) : null;/);
+  assert.match(panel, /const via = drawn \? wayFromBody\(drawn\.way\.slice\(0, -1\), to, body, atlasRef\.current\?\.measure\) : \[\];\s*await giveOrderRef\.current\(via\.length > 0 \? \{ kind: "move", to, via \} : \{ kind: "move", to \}\);/);
   assert.doesNotMatch(panel, /kind: "move", path:/);
   assert.match(read("../Map/ForcesTools.jsx"), /reportWarRoomWay\("move", points\.length >= 2 && length >= WAY_LEAST_PX \? points\.map\(home\) : \[home\(points\[points\.length - 1\]\)\], \{\}\);/);
   // What a key cannot do it says why, and the plate beside the rail speaks only while there is something to say.
@@ -113,7 +114,7 @@ test("the tool bar keeps its layout: a rail at the left edge, a count at its hea
 test("Advance: an arrow dragged on the map, an arrow a formation drawn while it is dragged, and one order through the same door as any order", () => {
   // "there should be an advance order that draws arrows for each troop individually" (the owner, 2026-11-26).
   assert.match(rail, /label="Advance" title="Advance: [^"]+" on=\{tool === "advance"\} disabled=\{locked \|\| none\} onClick=\{\(\) => onTool\("advance"\)\}><AdvanceArrowsIcon \/>/, "it needs formations picked out");
-  assert.match(rail, /const KEY_HEIGHT = `clamp\(2\.2rem, calc\(\(100vh - 19\.5rem\) \/ 18\), \$\{KEY_SIZE\}\)`;/, "every key still in sight, one more of them");
+  assert.match(rail, /const KEY_HEIGHT = `clamp\(2\.2rem, calc\(\(100vh - 19\.5rem\) \/ 19\), \$\{KEY_SIZE\}\)`;/, "every key still in sight, one more of them");
   const tools = read("../Map/ForcesTools.jsx");
   assert.match(tools, /const pushing = tool === "advance";/);
   assert.match(tools, /setWarRoom\(\{ advance: drawn \}\);/, "while it is dragged the room is told where");

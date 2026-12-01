@@ -13,7 +13,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { GENERAL_GIVES, GENERAL_MODES, GENERAL_ORDERS_MOST, GENERAL_WHATS, TALK_LINES_TOLD, generalVariables, noteWords, readGeneralAnswer, shownWords, talkText } from "./armyGeneral.js";
+import { GENERAL_GIVES, GENERAL_MODES, GENERAL_ORDERS_MOST, GENERAL_STANCES, GENERAL_WHATS, TALK_LINES_TOLD, councilBriefing, generalVariables, noteWords, readGeneralAnswer, shownWords, talkText } from "./armyGeneral.js";
 import { ARMY_GENERAL_TOOL, GAMEPLAY_SCHEMAS, GAMEPLAY_TOOLS, normalizeGameplayPayload, validateGameplayPayload } from "./gameplaySchemas.js";
 import { AI_TASK_ROUTING } from "./providerConfig.js";
 import { buildBriefing } from "../../runtime/forces/briefing.js";
@@ -181,7 +181,8 @@ test("the contract sent is closed and flat, and the one an answer is read by for
   const sent = ARMY_GENERAL_TOOL.schema;
   assert.equal(GAMEPLAY_TOOLS.armyGeneral, ARMY_GENERAL_TOOL);
   assert.equal(ARMY_GENERAL_TOOL.name, "submit_general_reply");
-  assert.deepEqual(sent.required, ["say", "gives", "orders"]);
+  assert.deepEqual(sent.required, ["say", "stance", "objection", "gives", "orders"]);
+  assert.deepEqual(sent.properties.stance.enum, [...GENERAL_STANCES]);
   assert.deepEqual(sent.properties.gives.enum, [...GENERAL_GIVES]);
   const item = sent.properties.orders.items;
   assert.deepEqual(item.required, ["what", "who", "place", "placeTo", "regions", "target", "mode", "withoutLeave"], "every field is asked for: one left out is one a small model forgets");
@@ -199,7 +200,7 @@ test("the contract sent is closed and flat, and the one an answer is read by for
   // What is read: the same fields, any text in the closed ones.
   assert.equal(GAMEPLAY_SCHEMAS.armyGeneral.properties.orders.items.properties.what.enum, undefined);
   const loose = normalizeGameplayPayload("armyGeneral", { reply: { say: "Yes.", orders: [{ what: "move", who: "ALL", place: "Mid", extra: 1 }, "noise"] } });
-  assert.deepEqual(loose, { say: "Yes.", gives: "orders", orders: [{ what: "move", who: ["ALL"], place: "Mid", placeTo: "", regions: [], target: "", mode: "", withoutLeave: false }] });
+  assert.deepEqual(loose, { say: "Yes.", stance: "obeys", objection: "", gives: "orders", orders: [{ what: "move", who: ["ALL"], place: "Mid", placeTo: "", regions: [], target: "", mode: "", withoutLeave: false }] });
   assert.equal(validateGameplayPayload("armyGeneral", loose).valid, true);
   assert.equal(normalizeGameplayPayload("armyGeneral", { say: "Nothing to report." }).gives, "no orders");
   assert.equal(validateGameplayPayload("armyGeneral", normalizeGameplayPayload("armyGeneral", { say: "Nothing to report." })).valid, true);
@@ -219,7 +220,8 @@ test("the task is one of the game's own: a prompt, a model of its own to pick, n
   assert.ok(!prompt.includes("—"), "no dash a sentence is hung on");
   const { briefing } = stage();
   const variables = generalVariables({ briefing, talk: [], language: "Polish" });
-  assert.deepEqual(Object.keys(variables).sort(), ["generalArmy", "generalBriefing", "generalLanguage", "generalLinkKm", "generalName", "generalTalk"]);
+  assert.deepEqual(Object.keys(variables).sort(), ["generalArmy", "generalBriefing", "generalCouncil", "generalLanguage", "generalLinkKm", "generalName", "generalTalk"]);
+  assert.equal(variables.generalCouncil, "", "one general is told nothing of a council");
   assert.equal(variables.generalName, "Gen. Varga");
   assert.equal(variables.generalArmy, "First Army");
   assert.equal(variables.generalLinkKm, "60");
@@ -269,4 +271,50 @@ test("what was said is told again with the orders he gave and what could not be 
   assert.equal(shown({ what: "fall back", place: "A" }), "fall back to A (1 formation)");
   assert.equal(shown({ what: "release" }), "stand under no order (1 formation)");
   assert.equal(shown({ what: "mode only", mode: "station", count: 4 }), "change mode: stationed (4 formations)");
+});
+
+test("a general who objects says why and gives no order, whatever his answer lists; told again, he remembers objecting", () => {
+  const { briefing, order } = stage();
+  const objected = readGeneralAnswer({ say: "That is folly.", stance: "objects", objection: "Our left is open at Mid, and the enemy is twice our strength there.", gives: "orders", orders: [order({ place: "Mid" })] }, briefing);
+  assert.deepEqual(objected.ops, [], "no order of his is given");
+  assert.equal(objected.objection, "Our left is open at Mid, and the enemy is twice our strength there.");
+  assert.equal(readGeneralAnswer({ say: "No.", stance: "OBJECTS" }, briefing).objection, "No.", "his words, where he wrote no reason");
+  const obeyed = readGeneralAnswer({ say: "At once.", stance: "obeys", objection: "", gives: "orders", orders: [order({ place: "Mid" })] }, briefing);
+  assert.equal(obeyed.ops.length, 1);
+  assert.equal(obeyed.objection, undefined);
+  assert.equal(readGeneralAnswer({ say: "At once.", stance: "whatever", gives: "orders", orders: [order({ place: "Mid" })] }, briefing).ops.length, 1, "only the closed word objects");
+  assert.match(talkText([{ who: "general", text: "That is folly.", objection: "Our left is open." }]), /You objected, and gave no order: Our left is open\./);
+  // The prompt tells him when to object, and that he objects once.
+  const prompt = JSON.parse(read("defaultPrompts.json")).tasks.armyGeneral;
+  for (const stance of GENERAL_STANCES) assert.ok(prompt.includes(`\\"${stance}\\"`) || prompt.includes(`"${stance}"`), stance);
+  assert.ok(prompt.includes("You object once"));
+  assert.ok(prompt.includes("${generalCouncil}"));
+});
+
+test("all the generals at once are one briefing and one request: each army's under its name, their lists joined", () => {
+  const { world, briefing, one, tanks, order } = stage();
+  const second = { ...briefing, army: "Second Army", general: "Gen. Horvath", text: "SECOND", lookup: { ...briefing.lookup, formations: new Map([["Infantry 1", "other-id"], ["Hussars", "h-id"]]) } };
+  const council = councilBriefing([briefing, second]);
+  assert.match(council.text, /^ARMY: First Army, under Gen\. Varga\n/);
+  assert.match(council.text, /\n\nARMY: Second Army, under Gen\. Horvath\nSECOND$/);
+  assert.equal(council.lookup.formations.get("Iron Guard"), tanks.id);
+  assert.equal(council.lookup.formations.get("Hussars"), "h-id");
+  assert.equal(council.lookup.formations.has("Infantry 1"), false, "a label two armies share names neither");
+  assert.deepEqual(council.council, [{ army: "First Army", general: "Gen. Varga" }, { army: "Second Army", general: "Gen. Horvath" }]);
+  const variables = generalVariables({ briefing: council });
+  assert.equal(variables.generalName, "Gen. Varga and Gen. Horvath");
+  assert.match(variables.generalCouncil, /all his generals at once: Gen\. Varga of First Army; Gen\. Horvath of Second Army/);
+  // An order naming what both lists hold is given; one naming the shared label is said not to be.
+  const together = readGeneralAnswer({ say: "Varga: yes.\nHorvath: yes.", stance: "obeys", gives: "orders", orders: [order({ who: ["Iron Guard", "Hussars"], place: "Mid" }), order({ who: ["Infantry 1"], place: "Mid" })] }, council);
+  assert.deepEqual(together.ops[0].op.units, [tanks.id, "h-id"]);
+  assert.deepEqual(together.notes.map((note) => note.kind), ["unknown-formation", "nobody"]);
+  assert.equal(councilBriefing([]), null);
+  assert.ok(world && one);
+  // Asked in gameplay.js as one request through the general's own task.
+  const gameplay = read("gameplay.js");
+  const from = gameplay.indexOf("export const askGeneralsTogether = ");
+  const body = gameplay.slice(from, gameplay.indexOf("\n};", from));
+  assert.equal(body.match(/runJsonTask\(/g).length, 1, "one request for all of them");
+  assert.match(body, /const briefing = councilBriefing\(armies\.map\(\(army\) => buildBriefing\(\{/);
+  assert.match(read("gameplayLazy.js"), /export const askGeneralsTogether = async \(\.\.\.args\) => \(await gameplay\(\)\)\.askGeneralsTogether\(\.\.\.args\);/);
 });

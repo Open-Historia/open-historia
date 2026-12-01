@@ -43,7 +43,7 @@
 // run is played out to its end at the pace above. With Reduce motion on, the clock jumps: nothing is moved.
 
 import { kmBetween } from "../../runtime/forces/globe.js";
-import { motionReduced } from "../../runtime/motion.js";
+import { motionReduced, subscribeMotion } from "../../runtime/motion.js";
 
 // As a battlefield's run was played (FrontLayers.jsx): how long a day takes, and the least and most a playing lasts.
 export const PLAY_MS_PER_DAY = 320;
@@ -177,7 +177,26 @@ export const noteGameOpened = () => {
 };
 if (typeof window !== "undefined" && typeof window.addEventListener === "function") window.addEventListener("oh:active-game-changed", noteGameOpened);
 
-export const isFresh = (key) => Boolean(key) && shown !== null && key !== shown && !motionReduced("troops");
+// A turn undone: the world comes back with the run of the turn before it, which was played when that turn landed. It
+// is shown as it stands, not played again; the next run to come in after it is. (AI/gameplay.js announces a rollback.)
+// (The world restored may be read before the rollback is announced or after it: a playing it began already is ended
+// and its run is the one shown; else the first run read in the moments after it is shown as it stands.)
+const ROLLED_BACK = "\u0000rolled back";
+const ROLLED_BACK_MS = 5000;
+let rolledAt = -Infinity;
+export const noteRolledBack = (now = Date.now()) => {
+  if (playing) {
+    const key = playing.key;
+    endPlaying(playing);
+    shown = key;
+    return;
+  }
+  shown = ROLLED_BACK;
+  rolledAt = now;
+};
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") window.addEventListener("oh:rolled-back", () => noteRolledBack());
+
+export const isFresh = (key, now = Date.now()) => Boolean(key) && shown !== null && !(shown === ROLLED_BACK && now - rolledAt < ROLLED_BACK_MS) && key !== shown && !motionReduced("troops");
 // The map shows a run as it stands ("" none): it is played no more, and the next to come in is.
 export const noteShown = (key) => {
   shown = key || "";
@@ -337,6 +356,28 @@ export const onGroundDay = (listener) => {
     unlisten();
   };
 };
+
+// "Troops marching" switched while a run plays (Settings → Accessibility: runtime/motion.js). Switched to reduced, the
+// playing under way goes straight to where it was going, as steer would have sent it had it been reduced when the
+// clock was sent, and the ground is told (groundDayOf reads the switch as it now stands): the counters, the arrows
+// and the ground had read the switch once, as the clock was sent, and went on playing, or the ground jumped to the
+// end while the counters still marched. Switched back on, what is under way goes on as it is.
+export const motionSwitched = (now = performance.now(), reduce = motionReduced("troops")) => {
+  const given = playing;
+  if (!given) return;
+  if (reduce && !given.resting && given.length > 0) {
+    if (given.started < 0) {
+      given.started = now;
+      given.last = now;
+    }
+    given.spent = given.length;
+    given.last = now;
+    given.frame = null;
+  }
+  tellGround();
+  tell();
+};
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") subscribeMotion(() => motionSwitched());
 // (A frame has reached a day: the ground is told when it has passed another evening.)
 const noteWholeDay = (given, day) => {
   const whole = wholeDayOf(day);

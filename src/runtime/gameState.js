@@ -112,6 +112,7 @@ import { compareGameDates, diffGameDays, normalizeGameDate } from "./gameDates.j
 import { normalizeBattlefields, withWarIdFrontsRenamed } from "./fronts/record.js";
 import { normalizeTransports } from "./fronts/transports.js";
 import { normalizeForces, renameInForces, withPartHandedOver, withoutPolityInForces } from "./forces/state.js";
+import { normalizeForcesWarLog } from "./forces/warLog.js";
 import { sharesHeld } from "./dividedRegions.js";
 import { normalizeForceOrders } from "./forceOrders.js";
 import { normalizeStrikes } from "./strikes.js";
@@ -361,6 +362,8 @@ export const WORLD_DEFAULTS = {
   frozenRegions: [],
   // Each climate zone's weather as the last turn left it (runtime/zoneWeather.js): the map's patches of weather.
   zoneWeather: null,
+  // What each war fought on the forces engine came to, turn by turn, for its after-action report (forces/warLog.js).
+  forcesWarLog: null,
   // Peace (peaceTerms.js): the offers that wait for an answer or were given
   // one, the reparations being paid, and the last peaces made on terms.
   peaceOffers: [],
@@ -4693,6 +4696,7 @@ export const normalizeWorldState = (world) => {
     freezingRegions: normalizeFreezingRegions(nextWorld.freezingRegions),
     frozenRegions: normalizeFreezingRegions(nextWorld.frozenRegions),
     zoneWeather: normalizeZoneWeather(nextWorld.zoneWeather),
+    forcesWarLog: normalizeForcesWarLog(nextWorld.forcesWarLog),
     peaceOffers: normalizePeaceOffers(nextWorld.peaceOffers),
     reparations: normalizeReparations(nextWorld.reparations),
     peaceTreaties: normalizePeaceTreaties(nextWorld.peaceTreaties),

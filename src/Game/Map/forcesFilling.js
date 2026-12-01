@@ -448,8 +448,10 @@ export const closingAt = (closing, share) => {
 //   seen       [west, south, east, north] of what is on the screen: a pocket wholly off it is not worked out
 export const fillingFeatures = (closings, share, { colourOf = () => "rgb(120, 120, 120)", seen = null } = {}) => {
   const features = [];
+  // (What is on the screen may lie past 180 east or west: a pocket is on it where any copy of it round the world is.)
+  const across = (box) => [-360, 0, 360].some((turn) => !(box[2] + turn < seen[0] || box[0] + turn > seen[2]));
   for (const closing of list(closings)) {
-    if (seen && (closing.box[2] < seen[0] || closing.box[0] > seen[2] || closing.box[3] < seen[1] || closing.box[1] > seen[3])) continue;
+    if (seen && (!across(closing.box) || closing.box[3] < seen[1] || closing.box[1] > seen[3])) continue;
     const { fills, fronts } = closingAt(closing, share);
     const rgb = colourOf(closing.from);
     for (const polygon of fills) features.push({ type: "Feature", properties: { kind: "fill", rgb }, geometry: { type: "Polygon", coordinates: polygon } });

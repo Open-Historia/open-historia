@@ -15,10 +15,11 @@
 const NONE = Object.freeze([]);
 
 let wanted = NONE;
-// The shapes held, by region id: { key, shapes, day }.
+// The shapes held, by region id: { key, shapes, day, asked }, `asked` the number of the request they were asked in.
 const held = new Map();
-// The day each piece of work asked for was drawn as of, by its key.
+// The day each piece of work asked for was drawn as of, by its key, and the number of the request it was asked in.
 const dayOfKey = new Map();
+const askedOfKey = new Map();
 let wantedDay = Infinity;
 // The pieces of work that could not be done, by their keys: not asked for again as they are.
 const failed = new Set();
@@ -59,31 +60,60 @@ export const subscribeForcesGround = (listener) => {
   return () => listeners.delete(listener);
 };
 
+// What could not be drawn as it is is said once a region, not at every evening of a run.
+const told = new Set();
+const tellOnce = (id, words) => {
+  if (told.has(id)) return;
+  told.add(id);
+  console.warn(words);
+};
+
 const take = (results) => {
   const keys = new Map(wanted.map((entry) => [entry.id, entry.key]));
   for (const result of Array.isArray(results) ? results : []) {
+    // A region that could not be drawn even without the clipper keeps what it was drawn as before (it never loses the
+    // ground taken in it for a newer answer that failed), or, drawn for the first time, the map's own fill. Said once
+    // a region.
     if (result.error || !result.shapes) {
-      console.warn(`The ground taken in a region could not be drawn (${result.error ?? "no shapes"}); the map's own fill stays.`);
+      tellOnce(result.id, `The ground taken in a region could not be drawn (${result.error ?? "no shapes"}); it keeps what it was drawn as before.`);
       failed.add(result.key);
-      if (keys.get(result.id) === result.key) held.delete(result.id);
       continue;
     }
-    // (An answer for a region whose ground has changed again since is out of date: the newer one is on its way.)
-    if (keys.get(result.id) === result.key) held.set(result.id, { key: result.key, shapes: result.shapes, day: dayOfKey.get(result.key) ?? wantedDay });
+    // (One the clipper could not cut is drawn rough, traced across in rows: forcesGroundShapes.js roughParts.)
+    if (result.shapes.rough) tellOnce(result.id, `The ground taken in region ${result.id} could not be cut exactly; it is drawn traced across in rows.`);
+    // An answer for a region whose ground has changed again since is drawn all the same where it is newer than what
+    // the region has: it is the ground as of its own day (its `day`), and what was taken after that day is drawn over
+    // it as the troops go (useGroundTaking.js) until the newer one is in. ("border shift updates a few seconds after
+    // the territory is painted", the owner: while a run was played, the worker was slower than one evening of it, so
+    // every answer was out of date by the time it came, every one was thrown away, and no region taken was drawn
+    // again until the clock stopped.) An answer older than what the region has is let go.
+    const asked = askedOfKey.get(result.key) ?? 0;
+    const now = held.get(result.id);
+    if (keys.has(result.id) && (!now || now.key === result.key || (now.asked ?? 0) < asked)) {
+      held.set(result.id, { key: result.key, shapes: result.shapes, day: dayOfKey.get(result.key) ?? wantedDay, asked });
+    }
   }
-  for (const result of Array.isArray(results) ? results : []) dayOfKey.delete(result.key);
+  for (const result of Array.isArray(results) ? results : []) {
+    dayOfKey.delete(result.key);
+    askedOfKey.delete(result.key);
+  }
   publish();
 };
 
 // Worked out on the page itself, where there is no worker to do it (a test, a browser without module workers).
 const workHere = async (jobs) => {
-  const [{ regionGroundShapes }, module] = await Promise.all([import("./forcesGroundShapes.js"), import("polygon-clipping")]);
+  const [{ regionGroundShapes, roughGroundShapes }, module] = await Promise.all([import("./forcesGroundShapes.js"), import("polygon-clipping")]);
   const clip = module.default ?? module;
   return jobs.map((entry) => {
     try {
       return { id: entry.id, key: entry.key, shapes: regionGroundShapes(clip, entry.job) };
     } catch (error) {
-      return { id: entry.id, key: entry.key, error: error instanceof Error ? error.message : String(error) };
+      // (As the worker does: drawn without the clipper, else nothing new.)
+      try {
+        return { id: entry.id, key: entry.key, shapes: roughGroundShapes(entry.job) };
+      } catch {
+        return { id: entry.id, key: entry.key, error: error instanceof Error ? error.message : String(error) };
+      }
     }
   });
 };
@@ -128,8 +158,11 @@ pump = () => {
   if (inFlight) return;
   const due = wanted.filter((entry) => held.get(entry.id)?.key !== entry.key && !failed.has(entry.key));
   if (due.length === 0) return;
-  for (const entry of due) dayOfKey.set(entry.key, wantedDay);
   request += 1;
+  for (const entry of due) {
+    dayOfKey.set(entry.key, wantedDay);
+    askedOfKey.set(entry.key, request);
+  }
   const requestId = `forces-ground-${request}`;
   inFlight = requestId;
   const off = workerOf();
@@ -160,6 +193,8 @@ export const resetForcesGroundForTest = () => {
   held.clear();
   failed.clear();
   dayOfKey.clear();
+  askedOfKey.clear();
+  told.clear();
   wantedDay = Infinity;
   shown = NONE;
   listeners.clear();

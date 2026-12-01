@@ -102,6 +102,9 @@ export const PUBLIC_WORLD_KEYS = Object.freeze([
   // And the water frozen now, and each climate zone's weather: there for all to see.
   "frozenRegions",
   "zoneWeather",
+  // What each war on the forces engine came to, for its after-action report (runtime/forces/warLog.js): towns and
+  // regions taken, fights and losses, as the map shows them to all.
+  "forcesWarLog",
   "reparations",
   "peaceTreaties",
   // Rostra, the social network (runtime/socialFeed.js): posts are public.

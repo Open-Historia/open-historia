@@ -349,6 +349,8 @@ export const forcesRehearse = hostOnly(async (...args) => (await gameplay()).for
 // for one thing said, made on this page with the player's own model, in a shared game too. Nothing is written by
 // it: the orders in his answer are sent as the war room sends its own.
 export const askArmyGeneral = async (...args) => (await gameplay()).askArmyGeneral(...args);
+// And all of them at once (gameplay.js askGeneralsTogether): one request for all of them, made the same way.
+export const askGeneralsTogether = async (...args) => (await gameplay()).askGeneralsTogether(...args);
 // The war room: what its fortified lines and fleets are held to on the map
 // (where the sea is, whose the ground). Read from the map, with no request made
 // and nothing written.
