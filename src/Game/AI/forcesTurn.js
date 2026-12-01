@@ -187,7 +187,7 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
   };
   // (Those the story told anything of their own in the period: no lead member's word directs them.)
   const told = new Set(moments.filter((moment) => moment.order).map((moment) => nameKey(moment.order.country)));
-  const militaryOf =(name) => readMilitary(typeof readers.militaryOf === "function" ? readers.militaryOf(name) : null);
+  const militaryOf = (name) =>readMilitary(typeof readers.militaryOf === "function" ? readers.militaryOf(name) : null);
   const groupAreas = isRecord(readers.groupAreas) ? readers.groupAreas : {};
   const underArms = new Map();
   const menOf = menOfPeople(readers, { military });
