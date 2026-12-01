@@ -235,6 +235,14 @@ export const MAP_LAYER_ORDER = [
   "forces-troops-picked",
   "forces-troops-kind",
   "forces-troops-name",
+  // ...and those going somewhere in a run being played, over those standing still (useMarchReplay.js).
+  "forces-troops-lit-moving",
+  "forces-troops-dug-moving",
+  "forces-troops-moving",
+  "forces-troops-mode-moving",
+  "forces-troops-picked-moving",
+  "forces-troops-kind-moving",
+  "forces-troops-name-moving",
 
   // Transporters cross the map over the fronts they sail to (TransportLayers.jsx).
   "transports-way-casing",

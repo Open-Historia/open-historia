@@ -7,20 +7,28 @@
 // has landed waits to be played, and while it plays, its counters as the run
 // began, so they are never seen where they end before they have gone there.
 //
+// The counters are two sources while a run is held: those that stand still all
+// through it, set once, and those that go somewhere in it, the only ones worked
+// out and handed to the map frame by frame (forcesMarchReplay.js splitMoving).
+// Once it has been played, all of them stand in the first, as they now are.
+//
 // The clock may stop short of the run's end and stand (the player reading an
 // event: forcesReveal.js); the counters then stand where they were that day,
 // every one of them drawn, until it is sent on.
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { replayFrame, waysOf } from "./forcesMarchReplay.js";
+import { replayFrame, splitMoving, waysOf } from "./forcesMarchReplay.js";
 import { isTouchPrimary } from "../../runtime/mobileUi.js";
 import { FRAMES_PER_SECOND_TOUCH, arrive, frameOf, isFresh, noteFrameCost, onPlaying, playingOf, runKeyOf } from "./forcesPlay.js";
 
-const TROOP_SOURCE = "forces-troops-source";
+export const TROOP_SOURCE = "forces-troops-source";
+export const MOVING_TROOP_SOURCE = "forces-troops-moving-source";
+const EMPTY = Object.freeze({ type: "FeatureCollection", features: [] });
 // While it plays, counters this far round the view (a share of its width and height) are drawn too.
 const VIEW_MARGIN = 0.5;
 
-// The counters for the troops' source: as they now stand, or as the run began while it is to be played.
+// The counters for the troops' two sources: { still, moving }. As they now stand (all of them still), or as the run
+// began while it is to be played.
 //   map       the MapLibre map
 //   forces    the world's forces as the map draws them
 //   troops    the counters as they now stand (formationFeatures)
@@ -39,22 +47,37 @@ export const useMarchReplay = ({ map, forces, troops, drawing }) => {
   const held = drawing && Boolean(key) && (Boolean(mine) || isFresh(key));
   // (Where the clock was taken up from: the run's first day for one that has just landed.)
   const first = mine ? mine.from : 0;
-  // (Made once a run held, and again only as the clock is taken up anew, from where it was: the source is not set
+  // (Made once a run held, and again only as the clock is taken up anew, from where it was: the sources are not set
   // back while it plays, however often the world is read back as new objects in the meantime, its ways with it.)
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const shown = useMemo(() => (held ? replayFrame(troops, ways, first) : troops), [held, key, first, held ? null : troops]);
+  const shown = useMemo(() => {
+    if (!held) return { still: troops, moving: EMPTY };
+    const split = splitMoving(troops, ways, first);
+    return { still: split.still, moving: replayFrame(split.moving, ways, first) };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [held, key, first, held ? null : troops]);
   const active = Boolean(mine) && drawing;
   // Told to draw the counters again where the clock stands (they or their places changed while it stood).
   const redrawRef = useRef(() => {});
 
   useEffect(() => {
     if (!active || !map?.getSource) return undefined;
-    const source = () => {
+    const sourceOf = (id) => {
       try {
-        return map.getSource(TROOP_SOURCE) ?? null;
+        return map.getSource(id) ?? null;
       } catch {
         return null;
       }
+    };
+    // The counters as they now stand, split once for each record of them (not each frame).
+    let splitFor = null;
+    let split = null;
+    const parts = () => {
+      if (splitFor !== now.current) {
+        splitFor = now.current;
+        split = splitMoving(now.current, ways, playingOf(key)?.from ?? 0);
+        sourceOf(TROOP_SOURCE)?.setData(split.still);
+      }
+      return split;
     };
     // (Only those in and round the view are drawn while it plays: a world may field tens of thousands.)
     const within = () => {
@@ -80,12 +103,12 @@ export const useMarchReplay = ({ map, forces, troops, drawing }) => {
       if (reached.done) {
         arrive(playing);
         // (Standing short of the run's end: every counter where it was that day, the map free to be moved about.)
-        if (playingOf(key)) source()?.setData(replayFrame(now.current, ways, reached.day));
+        if (playingOf(key)) sourceOf(MOVING_TROOP_SOURCE)?.setData(replayFrame(parts().moving, ways, reached.day));
         return;
       }
       if (reached.draw) {
         const began = performance.now();
-        source()?.setData(replayFrame(now.current, ways, reached.day, { within: within() }));
+        sourceOf(MOVING_TROOP_SOURCE)?.setData(replayFrame(parts().moving, ways, reached.day, { within: within() }));
         noteFrameCost(playing, performance.now() - began);
       }
       frame = requestAnimationFrame(draw);
@@ -100,7 +123,8 @@ export const useMarchReplay = ({ map, forces, troops, drawing }) => {
       unlisten();
       redrawRef.current = () => {};
       if (frame) cancelAnimationFrame(frame);
-      source()?.setData(now.current);
+      sourceOf(TROOP_SOURCE)?.setData(now.current);
+      sourceOf(MOVING_TROOP_SOURCE)?.setData(EMPTY);
     };
   }, [active, key, map, ways]);
 

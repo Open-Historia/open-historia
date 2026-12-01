@@ -59,6 +59,24 @@ export const placeOnWay = (points, day) => {
 // arrows (forcesArrows.js) put their heads here too, so that each stands on its counter.
 export const counterPlace = (points, day) => placeOnWay(points, day);
 
+// The counters split, for a run played from day `from`, into those that stand still all through it (no way, or one
+// done by then) and those that go somewhere in it: { still, moving }, each a FeatureCollection. Only the moving are
+// worked out and handed to the map frame by frame (their own source: ForcesLayers.jsx); the still are set once a run.
+// Every frame was a new collection of every counter of every country.
+export const splitMoving = (troops, ways, from = 0) => {
+  const features = Array.isArray(troops?.features) ? troops.features : [];
+  const still = [];
+  const moving = [];
+  for (const feature of features) {
+    const way = ways.get(feature?.properties?.id);
+    (way && from < way[way.length - 1].day ? moving : still).push(feature);
+  }
+  return {
+    still: still.length > 0 ? { type: "FeatureCollection", features: still } : EMPTY,
+    moving: moving.length > 0 ? { type: "FeatureCollection", features: moving } : EMPTY,
+  };
+};
+
 // The counters (formationFeatures, forcesFeatures.js) as they stand on a day of the run: each that went somewhere
 // where its way has it that day, one raised during the run not yet there before the day it was raised, and once its
 // way is done, as it now stands; the rest as they are.

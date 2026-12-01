@@ -63,7 +63,7 @@ import { CLOSE_IN_MS, closedAt, closingOf, fillingFeatures, fillingPockets, nets
 import { createGround } from "../../runtime/forces/ground.js";
 import { normalizeForces } from "../../runtime/forces/state.js";
 import ForcesArrows from "./ForcesArrows.jsx";
-import { useMarchReplay } from "./useMarchReplay.js";
+import { MOVING_TROOP_SOURCE, TROOP_SOURCE, useMarchReplay } from "./useMarchReplay.js";
 import { groundDayOf, isFresh, onGroundDay, playingOf, runKeyOf } from "./forcesPlay.js";
 import { basesAsOf, claimsAsOf, pocketsDue } from "./forcesReveal.js";
 import { takingOf } from "./forcesTaking.js";
@@ -738,106 +738,110 @@ const ForcesLayers = () => {
           paint={{ "text-color": "#ffffff", "text-halo-color": "rgba(0,0,0,0.7)", "text-halo-width": 1 }}
         />
       </Source>
-      <Source id="forces-troops-source" type="geojson" data={troopShown}>
-        <Layer
-          id="forces-troops-lit"
-          type="circle"
-          beforeId={troopBefore}
-          minzoom={troopMinZoom}
-          filter={litFilter}
-          paint={{ "circle-radius": TROOP_LIT_RADIUS, "circle-color": ACCENT, "circle-opacity": 0.3, "circle-blur": 0.6, "circle-pitch-alignment": "map" }}
-        />
-        <Layer
-          id="forces-troops-dug"
-          type="circle"
-          beforeId={troopBefore}
-          minzoom={troopMinZoom}
-          filter={["get", "dug"]}
-          paint={{
-            "circle-radius": TROOP_RING_RADIUS,
-            "circle-color": "rgba(0, 0, 0, 0)",
-            "circle-stroke-width": 1.4,
-            "circle-stroke-color": "rgba(255, 255, 255, 0.75)",
-            "circle-pitch-alignment": "map",
-          }}
-        />
-        <Layer
-          id="forces-troops"
-          type="circle"
-          beforeId={troopBefore}
-          minzoom={troopMinZoom}
-          paint={{
-            "circle-radius": TROOP_RADIUS,
-            "circle-color": ["get", "rgb"],
-            // A formation worn down fades; one at sea is a ghost of itself until it lands.
-            "circle-opacity": ["case", ["==", ["get", "state"], "at-sea"], 0.45, ["interpolate", ["linear"], ["get", "strength"], 0, 0.5, 60, 0.95]],
-            "circle-stroke-width": ["case", ["get", "named"], 1.8, 1],
-            "circle-stroke-color": ["case", ["get", "dry"], "#ff6b6b", ["==", ["get", "state"], "fighting"], "#ffd24a", "#ffffff"],
-            "circle-stroke-opacity": 0.9,
-            "circle-pitch-alignment": "map",
-          }}
-        />
-        {/* What each of the player's own is doing: a ring in its mode's colour (none at ease). */}
-        <Layer
-          id="forces-troops-mode"
-          type="circle"
-          beforeId={troopBefore}
-          minzoom={troopMinZoom}
-          filter={["all", ["get", "mine"], ["!=", ["get", "mode"], "ease"]]}
-          paint={{
-            "circle-radius": TROOP_MODE_RADIUS,
-            "circle-color": "rgba(0, 0, 0, 0)",
-            "circle-stroke-width": 1.6,
-            "circle-stroke-color": ["match", ["get", "mode"], "station", MODE_COLOURS.station, "defend", MODE_COLOURS.defend, "attack", MODE_COLOURS.attack, "conquer", MODE_COLOURS.conquer, "#ffffff"],
-            "circle-pitch-alignment": "map",
-          }}
-        />
-        {/* The formations picked out in the war room: a ring round each. */}
-        <Layer
-          id="forces-troops-picked"
-          type="circle"
-          beforeId={troopBefore}
-          minzoom={ROOM_TROOP_MIN_ZOOM}
-          filter={pickedFilter}
-          paint={{
-            "circle-radius": TROOP_RING_RADIUS,
-            "circle-color": "rgba(0, 0, 0, 0)",
-            "circle-stroke-width": 2.2,
-            "circle-stroke-color": "#ffffff",
-            "circle-pitch-alignment": "map",
-          }}
-        />
-        <Layer
-          id="forces-troops-kind"
-          type="symbol"
-          beforeId={troopBefore}
-          minzoom={kindMinZoom}
-          layout={{
-            "text-field": ["get", "glyph"],
-            "text-font": ["Open Sans Bold", "Arial Unicode MS Bold"],
-            "text-size": ["interpolate", ["linear"], ["zoom"], 6.5, 7, 10, 11],
-            "text-allow-overlap": true,
-            "text-ignore-placement": true,
-          }}
-          paint={{ "text-color": "#ffffff", "text-halo-color": "rgba(0,0,0,0.65)", "text-halo-width": 1 }}
-        />
-        <Layer
-          id="forces-troops-name"
-          type="symbol"
-          beforeId={troopBefore}
-          minzoom={nameMinZoom}
-          filter={["all", ["get", "named"], ["!=", ["get", "label"], ""]]}
-          layout={{
-            "symbol-sort-key": ["-", ["get", "strength"]],
-            "text-field": ["get", "label"],
-            "text-font": ["Open Sans Bold", "Arial Unicode MS Bold"],
-            "text-padding": 2,
-            "text-offset": [0, 1.2],
-            "text-size": ["interpolate", ["linear"], ["zoom"], 6, 9, 10, 12],
-          }}
-          paint={{ "text-color": "#ffffff", "text-halo-color": "rgba(0,0,0,0.85)", "text-halo-width": 1.2 }}
-        />
-      </Source>
+      {/* The counters: those that stand still all through a run being played, set once, and those that go somewhere
+          in it, handed to the map frame by frame (useMarchReplay.js). Each with the same layers. */}
+      {[[TROOP_SOURCE, troopShown.still, ""], [MOVING_TROOP_SOURCE, troopShown.moving, "-moving"]].map(([sourceId, data, suffix]) => (
+        <Source key={sourceId} id={sourceId} type="geojson" data={data}>
+          <Layer
+            id={`forces-troops-lit${suffix}`}
+            type="circle"
+            beforeId={troopBefore}
+            minzoom={troopMinZoom}
+            filter={litFilter}
+            paint={{ "circle-radius": TROOP_LIT_RADIUS, "circle-color": ACCENT, "circle-opacity": 0.3, "circle-blur": 0.6, "circle-pitch-alignment": "map" }}
+          />
+          <Layer
+            id={`forces-troops-dug${suffix}`}
+            type="circle"
+            beforeId={troopBefore}
+            minzoom={troopMinZoom}
+            filter={["get", "dug"]}
+            paint={{
+              "circle-radius": TROOP_RING_RADIUS,
+              "circle-color": "rgba(0, 0, 0, 0)",
+              "circle-stroke-width": 1.4,
+              "circle-stroke-color": "rgba(255, 255, 255, 0.75)",
+              "circle-pitch-alignment": "map",
+            }}
+          />
+          <Layer
+            id={`forces-troops${suffix}`}
+            type="circle"
+            beforeId={troopBefore}
+            minzoom={troopMinZoom}
+            paint={{
+              "circle-radius": TROOP_RADIUS,
+              "circle-color": ["get", "rgb"],
+              // A formation worn down fades; one at sea is a ghost of itself until it lands.
+              "circle-opacity": ["case", ["==", ["get", "state"], "at-sea"], 0.45, ["interpolate", ["linear"], ["get", "strength"], 0, 0.5, 60, 0.95]],
+              "circle-stroke-width": ["case", ["get", "named"], 1.8, 1],
+              "circle-stroke-color": ["case", ["get", "dry"], "#ff6b6b", ["==", ["get", "state"], "fighting"], "#ffd24a", "#ffffff"],
+              "circle-stroke-opacity": 0.9,
+              "circle-pitch-alignment": "map",
+            }}
+          />
+          {/* What each of the player's own is doing: a ring in its mode's colour (none at ease). */}
+          <Layer
+            id={`forces-troops-mode${suffix}`}
+            type="circle"
+            beforeId={troopBefore}
+            minzoom={troopMinZoom}
+            filter={["all", ["get", "mine"], ["!=", ["get", "mode"], "ease"]]}
+            paint={{
+              "circle-radius": TROOP_MODE_RADIUS,
+              "circle-color": "rgba(0, 0, 0, 0)",
+              "circle-stroke-width": 1.6,
+              "circle-stroke-color": ["match", ["get", "mode"], "station", MODE_COLOURS.station, "defend", MODE_COLOURS.defend, "attack", MODE_COLOURS.attack, "conquer", MODE_COLOURS.conquer, "#ffffff"],
+              "circle-pitch-alignment": "map",
+            }}
+          />
+          {/* The formations picked out in the war room: a ring round each. */}
+          <Layer
+            id={`forces-troops-picked${suffix}`}
+            type="circle"
+            beforeId={troopBefore}
+            minzoom={ROOM_TROOP_MIN_ZOOM}
+            filter={pickedFilter}
+            paint={{
+              "circle-radius": TROOP_RING_RADIUS,
+              "circle-color": "rgba(0, 0, 0, 0)",
+              "circle-stroke-width": 2.2,
+              "circle-stroke-color": "#ffffff",
+              "circle-pitch-alignment": "map",
+            }}
+          />
+          <Layer
+            id={`forces-troops-kind${suffix}`}
+            type="symbol"
+            beforeId={troopBefore}
+            minzoom={kindMinZoom}
+            layout={{
+              "text-field": ["get", "glyph"],
+              "text-font": ["Open Sans Bold", "Arial Unicode MS Bold"],
+              "text-size": ["interpolate", ["linear"], ["zoom"], 6.5, 7, 10, 11],
+              "text-allow-overlap": true,
+              "text-ignore-placement": true,
+            }}
+            paint={{ "text-color": "#ffffff", "text-halo-color": "rgba(0,0,0,0.65)", "text-halo-width": 1 }}
+          />
+          <Layer
+            id={`forces-troops-name${suffix}`}
+            type="symbol"
+            beforeId={troopBefore}
+            minzoom={nameMinZoom}
+            filter={["all", ["get", "named"], ["!=", ["get", "label"], ""]]}
+            layout={{
+              "symbol-sort-key": ["-", ["get", "strength"]],
+              "text-field": ["get", "label"],
+              "text-font": ["Open Sans Bold", "Arial Unicode MS Bold"],
+              "text-padding": 2,
+              "text-offset": [0, 1.2],
+              "text-size": ["interpolate", ["linear"], ["zoom"], 6, 9, 10, 12],
+            }}
+            paint={{ "text-color": "#ffffff", "text-halo-color": "rgba(0,0,0,0.85)", "text-halo-width": 1.2 }}
+          />
+        </Source>
+      ))}
     </>
   );
 };

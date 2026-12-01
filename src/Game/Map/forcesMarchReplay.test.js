@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createTrackRecorder, writeTracks } from "../../runtime/forces/tracks.js";
-import { placeOnWay, replayFrame, waysOf } from "./forcesMarchReplay.js";
+import { placeOnWay, replayFrame, splitMoving, waysOf } from "./forcesMarchReplay.js";
 import { beginPlaying, dayOf, endPlaying, FRAME_MS_MOST, frameOf, noteFrameCost, isFresh, noteGameOpened, noteShown, paceOf, playingOf, playLength, PLAY_MS_LEAST, PLAY_MS_MOST, QUIET_SHARE } from "./forcesPlay.js";
 
 const counter = (id, lng, lat) => ({ type: "Feature", geometry: { type: "Point", coordinates: [lng, lat] }, properties: { id } });
@@ -43,6 +43,20 @@ test("a counter is played along the way its formation went, day by day, and stan
   // While it plays, only the counters in the view are drawn.
   assert.deepEqual(replayFrame(troops, ways, 5, { within: (lng) => lng > 2 }).features.map((feature) => feature.properties.id), ["f2", "f3"]);
   assert.deepEqual(placeOnWay([{ day: 2, lng: 0, lat: 0 }, { day: 4, lng: 2, lat: 2 }], 3), [1, 1]);
+});
+
+test("while a run plays only the counters that go somewhere in it are worked out frame by frame; the still ones are set once", () => {
+  const ways = waysOf(runOf());
+  const troops = { type: "FeatureCollection", features: [counter("f1", 1, 0), counter("f2", 5, 5), counter("f3", 3, 1)] };
+  const split = splitMoving(troops, ways, 0);
+  assert.deepEqual(split.still.features.map((feature) => feature.properties.id), ["f2"]);
+  assert.deepEqual(split.moving.features.map((feature) => feature.properties.id), ["f1", "f3"]);
+  // Taken up again past the end of f1's march, f1 stands still from there.
+  assert.deepEqual(splitMoving(troops, ways, 12).still.features.map((feature) => feature.properties.id), ["f1", "f2"]);
+  // A frame of the moving ones is the same counters as a frame of all of them, less the still.
+  const whole = replayFrame(troops, ways, 7).features.filter((feature) => feature.properties.id !== "f2");
+  assert.deepEqual(replayFrame(split.moving, ways, 7).features, whole);
+  assert.deepEqual(splitMoving(null, ways).still.features, []);
 });
 
 // Frames of a playing from `from` to `to` ms, `every` ms apart: the day it has reached at each, and whether it is done.
