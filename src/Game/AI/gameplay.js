@@ -288,7 +288,7 @@ import { cessionsPeopleKeep, polityChangesPeopleKeep } from "../../runtime/proje
 import { chatMessageTags } from "./chatTags.js";
 import { PEACE_BLOCK_HEADING, buildPeaceBlock } from "./peacePrompt.js";
 import { buildIncursionsBlock, incursionsNewsBlock, incursionsOutreachBlock } from "./incursionsPrompt.js";
-import { annexationsOf, incursionsFromForces, withIncursions } from "../../runtime/incursions.js";
+import { annexationsOf, incursionsFromForces, peacefulHandOvers, withIncursions } from "../../runtime/incursions.js";
 import { regionOwnerNow } from "../../runtime/gmAnnex.js";
 import { WAR_FIGURES_WANTED_MOST, buildWarFiguresBlock, readWarFigures } from "./warFiguresPrompt.js";
 import { applyOccupationSettlements, occupationAnswerPolity, planOccupationSettlements, readOccupationAnswers, readOccupationSettlements } from "../../runtime/occupationSettlements.js";
@@ -10137,6 +10137,8 @@ const applySimulationResult = async ({
       after: (region) => regionOwnerNow(region, worldWithImpacts?.regionOwnershipOverrides),
       wars: [...normalizeArray(baseWorld?.wars), ...normalizeArray(worldWithImpacts?.wars)],
       skip: moved,
+      // (What the events handed over by a treaty, a sale, a cession or a union is no annexation.)
+      peaceful: peacefulHandOvers(freshEvents),
       date: normalizeString(nextGame.gameDate),
       round,
     });
