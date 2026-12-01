@@ -223,6 +223,15 @@ export const STAFF_ALL_OUT_ODDS = 2;
 export const STAFF_HOLDS_AGAINST = 3;
 // The share of its army it keeps back from the front, at home.
 export const STAFF_RESERVE = 0.1;
+// A staff outmatched (its side's strength under ENGINEER_OUTMATCHED of its enemies') asks for a fortified line along
+// its most threatened border, ENGINEER_BEHIND_KM back from it (scaled as the line's distances are); it is built at the
+// highest level up to ENGINEER_LEVEL_MOST whose building takes no longer than ENGINEER_DAYS_MOST, and where none would,
+// shortened about its middle down to ENGINEER_KM_LEAST (staff.js, engineer.js; the old engine's lab engineer's figures).
+export const ENGINEER_OUTMATCHED = 0.8;
+export const ENGINEER_BEHIND_KM = 25;
+export const ENGINEER_LEVEL_MOST = 7;
+export const ENGINEER_DAYS_MOST = 60;
+export const ENGINEER_KM_LEAST = 30;
 // The stance a staff takes by its own judgement (staff.js judgedPosture): by its side's strength against its enemies'.
 export const STAFF_ATTACKER_ADVANCES = 1.25;
 export const STAFF_DEFENDER_ADVANCES = 1.5;

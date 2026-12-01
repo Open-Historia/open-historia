@@ -266,6 +266,7 @@ import { knownPolityNames } from "../../runtime/countryInfoPanel.js";
 import { airOn, frontsOn, naviesOn, strategyNetOn, transportMediaOn, warPartsOffBlock } from "./frontsGate.js";
 import { placeStrikes } from "./frontTurn.js";
 import { engineerLines } from "../../runtime/fronts/engineer.js";
+import { buildStaffLines } from "../../runtime/forces/engineer.js";
 import { foreseeFronts } from "./foreseenFronts.js";
 import { offPageAvailable } from "./frontWorkerClient.js";
 import { applyTurnForces, forcesAllowed, forcesOn, forcesSetting, forecastTurnForces, onOldBattlefields, rehearseForces, seatedWorldForces, withTurnForces, worldForces } from "./forcesApply.js";
@@ -9708,6 +9709,21 @@ const applySimulationResult = async ({
       }
     } catch (error) {
       console.warn("[fronts] no line could be planned for the countries nobody plays this turn.", error);
+    }
+  }
+  // On the forces engine a country nobody plays that is outmatched has its staff ask for a fortified line behind its
+  // most threatened border (runtime/forces/staff.js); it is built by the very op a person's war room sends, on its own
+  // ground only (runtime/forces/engineer.js).
+  if (normalizeArray(turnForces?.fortify).length > 0) {
+    try {
+      const chart = await warRoomChartFor({ world: impactedWorld, game: nextGame, campaignId: activeCampaignId(), loadRegions: createRenderedRegionsReader() });
+      if (chart) {
+        const engineered = buildStaffLines(impactedWorld, turnForces.fortify, { players: humanCountriesOf(nextGame), date: nextGame.gameDate, chart });
+        impactedWorld = engineered.world;
+        if (engineered.built.length) logDebugEvent("turn", `Forces: ${engineered.built.map((line) => `${line.owner} began a level ${line.level} line of ${line.km} km (${line.days} days)`).join("; ")}.`, engineered.built);
+      }
+    } catch (error) {
+      console.warn("[forces] no line could be built for the countries nobody plays this turn.", error);
     }
   }
   // A polity renamed this turn — by an event's polityChanges, or a record whose

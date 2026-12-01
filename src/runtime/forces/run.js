@@ -1044,6 +1044,8 @@ export const createForcesRun = (input = {}) => {
       fortifications: writeLines(input.fortifications, run.lines),
       // (Not kept in the world: the outlines of each pocket's fills, for the turn to join, forcesApply.js.)
       fillsMade: run.fillsMade,
+      // (Not kept in the world: the fortified lines staffs asked to have built, for the turn to build: forces/engineer.js.)
+      fortify: run.fortifyAsked ?? [],
     };
   };
 

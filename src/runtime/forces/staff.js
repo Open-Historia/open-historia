@@ -38,7 +38,7 @@
 // Pure, the same on every machine, and runs in bare node.
 
 import { linkPlace } from "./atlas.js";
-import { CLEAR_SHARE, FRONT_KM_OF_TAKE, LINK_KM, STAFF_ALL_OUT_ODDS, STAFF_ATTACKER_ADVANCES, STAFF_ATTACK_ODDS, STAFF_CALL_UP_CEILING, STAFF_CALL_UP_DAYS, STAFF_CALL_UP_LOSING, STAFF_CALL_UP_MOBILISE, STAFF_CALL_UP_THIN, STAFF_CAPITAL_THREAT_KM, STAFF_DEFENDER_ADVANCES, STAFF_DIGS_IN_UNDER, STAFF_EVERY_DAYS, STAFF_HOLDS_AGAINST, STAFF_HOMELAND_SHARE, STAFF_RESERVE, STAFF_RETAKE_ODDS, STAFF_THIN_SHARE, TAKE_KM } from "./constants.js";
+import { CLEAR_SHARE, ENGINEER_BEHIND_KM, ENGINEER_OUTMATCHED, FRONT_KM_OF_TAKE, LINK_KM, STAFF_ALL_OUT_ODDS, STAFF_ATTACKER_ADVANCES, STAFF_ATTACK_ODDS, STAFF_CALL_UP_CEILING, STAFF_CALL_UP_DAYS, STAFF_CALL_UP_LOSING, STAFF_CALL_UP_MOBILISE, STAFF_CALL_UP_THIN, STAFF_CAPITAL_THREAT_KM, STAFF_DEFENDER_ADVANCES, STAFF_DIGS_IN_UNDER, STAFF_EVERY_DAYS, STAFF_HOLDS_AGAINST, STAFF_HOMELAND_SHARE, STAFF_RESERVE, STAFF_RETAKE_ODDS, STAFF_THIN_SHARE, TAKE_KM } from "./constants.js";
 import { deployAttack, deployDefence, deployReserve, waitingOrders } from "./deploy.js";
 import { LINE_DENSITY } from "./formationKinds.js";
 import { bearingOf, kmBetween, pointBetween } from "./globe.js";
@@ -319,6 +319,34 @@ export const plainStaff = (run, owner, posture = "attack") => {
   holdReserve(run, owner, war, reserve);
 };
 
+// ---- a fortified line behind a threatened front ---------------------------------------------------
+
+// "Make it also be able to control and understand fortifications" (the owner, 2026-10-14). A player draws fortified
+// lines in the war room; a country nobody plays had nobody to draw any (the old engine's engineer, fronts/engineer.js,
+// was the lab's alone). A staff whose side is outmatched (its strength under ENGINEER_OUTMATCHED of its enemies') and
+// that is building no line already asks for one when it looks: along its most threatened border, ENGINEER_BEHIND_KM
+// (scaled) back from it into its own ground. The run hands the asking out (its result's `fortify`); the turn has it
+// built by the very op a player's war room sends, on the country's own ground only, at the highest level its treasury
+// and men build within ENGINEER_DAYS_MOST (forces/engineer.js buildStaffLines). One asking a run.
+const askForLine = (run, owner) => {
+  const key = nameKey(owner);
+  const asked = run.fortifyAsked ?? (run.fortifyAsked = []);
+  if (asked.some((entry) => nameKey(entry.owner) === key)) return;
+  if (run.lines.some((line) => nameKey(line.owner) === key && !run.standing(line))) return;
+  if (strengthOdds(run, owner) >= ENGINEER_OUTMATCHED) return;
+  const war = readWar(run, owner);
+  const entry = [...war.threatened].sort((one, other) => other.threat - one.threat || other.km - one.km || one.region - other.region)[0];
+  if (!entry || entry.path.length < 2) return;
+  const { atlas, era } = run;
+  const inside = atlas.regions[entry.region].at;
+  const back = ENGINEER_BEHIND_KM * TAKE_KM[era] * FRONT_KM_OF_TAKE;
+  const points = entry.path.map((point) => {
+    const far = kmBetween(point[0], point[1], inside[0], inside[1], atlas.measure);
+    return far > 0 ? pointBetween(point[0], point[1], inside[0], inside[1], Math.min(0.8, back / far), atlas.measure) : point;
+  });
+  asked.push({ owner, points, name: `${owner} line before ${atlas.regions[entry.region].name}` });
+};
+
 // ---- the stance a staff fights in ----------------------------------------------------------------
 
 export const POSTURES = Object.freeze(["defend", "attack", "all-out"]);
@@ -344,8 +372,9 @@ export const warRoleOf = (run, owner) => {
 // under STAFF_DIGS_IN_UNDER either holds; one whose capital the enemy holds goes for it at STAFF_RETAKE_ODDS. (As the
 // old engine's staffs did: fronts/staff.js staffDecision.) Holding, it still throws the enemy off its own ground and takes
 // back what of its land he holds (planner.js counter; plainStaff).
-export const judgedPosture = (run, owner) => {
-  const { relations, holders } = run;
+// Its side's strength against its enemies', each formation its strength (Infinity where it has no enemy on land).
+export const strengthOdds = (run, owner) => {
+  const { relations } = run;
   let ours = 0;
   let theirs = 0;
   for (const troop of run.troops) {
@@ -353,7 +382,11 @@ export const judgedPosture = (run, owner) => {
     if (relations.together(owner, troop.owner)) ours += troop.strength / 100;
     else if (relations.hostile(owner, troop.owner)) theirs += troop.strength / 100;
   }
-  const odds = theirs > 0 ? ours / theirs : Infinity;
+  return theirs > 0 ? ours / theirs : Infinity;
+};
+export const judgedPosture = (run, owner) => {
+  const { relations, holders } = run;
+  const odds = strengthOdds(run, owner);
   const seat = run.capitalRegionOf(owner);
   if (seat >= 0 && relations.hostile(owner, holders.holder(seat)) && odds >= STAFF_RETAKE_ODDS) return "attack";
   if (odds < STAFF_DIGS_IN_UNDER) return "defend";
@@ -432,6 +465,8 @@ export const createStaff = ({ players = [], every = STAFF_EVERY_DAYS, postureOf 
       if (told) entry.stance = told;
       else if (!entry.stance) entry.stance = postureWord(typeof stanceOf === "function" ? stanceOf(owner) : "");
       const posture = !atWar ? "defend" : entry.stance || judgedPosture(run, owner);
+      // (Outmatched, it asks for a fortified line behind its most threatened border.)
+      if (atWar) askForLine(run, owner);
       if (!halves) {
         command(run, owner, posture);
         continue;
