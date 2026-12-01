@@ -44,6 +44,21 @@ export const TERRAIN_SLOW_PER_LEVEL = 0.15;
 export const TERRAIN_BARRED_LEVEL = 10;
 // What a level of terrain adds to the defence of troops standing on it.
 export const TERRAIN_DEFENCE_PER_LEVEL = 0.05;
+// The ground of every region by its type (conditions.js groundOf): the Workshop's Pathfinding Speed of a region's type,
+// held between GROUND_PACE_LEAST and GROUND_PACE_MOST, is what it makes of a march; slow ground is worth 1 + (1 -
+// its pace, at most GROUND_SLOW_MOST) * GROUND_SLOW_DEFENCE to whoever defends it, and nothing is worth more than
+// GROUND_DEFENCE_MOST with the scenario's hard ground over it. The old engine's figures (fronts/constants.js,
+// fronts/combat.js terrainDefence).
+export const GROUND_PACE_LEAST = 0.2;
+export const GROUND_PACE_MOST = 2;
+export const GROUND_SLOW_MOST = 0.8;
+export const GROUND_SLOW_DEFENCE = 1.25;
+export const GROUND_DEFENCE_MOST = 2;
+// A formation that did not advance the day before (it made no attack, and went no farther than STILL_KM) fights a
+// little harder the next, attacking and defending: "make it so troops that are not advancing also get a small
+// strength boost" (the owner, 2026-10-14; fronts/dawn.js).
+export const STILL_EDGE = 0.08;
+export const STILL_KM = 2;
 // How close two hostile formations come before they are in contact: neither
 // passes the other, and they fight if either means to.
 export const CONTACT_KM = Object.freeze([8, 10, 15, 25]);

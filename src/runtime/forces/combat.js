@@ -49,7 +49,7 @@
 // Pure, and runs in bare node.
 
 import { findRoute } from "./atlas.js";
-import { ADVANCE_KM, ATTACK_COST, ATTACK_STOP, BREAK_AT, CONTACT_KM, DEFENDER_EDGE, FIGHT_LOSS, GIVE_FROM_ODDS, GIVE_GAIN, GIVE_SOFTNESS, FLANK_REAR_COS, FLANK_SIDE_COS, FLANKED_DEFENCE, FRONTAGE, SURROUNDED_DEFENCE, KIND_ATTACK, KIND_DEFENCE, LINE_FULL_KM, LUCK, ODDS_LEAST, ODDS_MOST, PURSUIT_SHARE, STARVED_ATTACK, STARVED_DEFENCE, STRAIT_ATTACK, TERRAIN_DEFENCE_PER_LEVEL, THIN_LEAST, TIRED_LEAST, TIRED_PER_FIGHT, assaultLossPerDay } from "./constants.js";
+import { ADVANCE_KM, ATTACK_COST, ATTACK_STOP, BREAK_AT, CONTACT_KM, DEFENDER_EDGE, FIGHT_LOSS, STILL_EDGE, STILL_KM, GIVE_FROM_ODDS, GIVE_GAIN, GIVE_SOFTNESS, FLANK_REAR_COS, FLANK_SIDE_COS, FLANKED_DEFENCE, FRONTAGE, SURROUNDED_DEFENCE, KIND_ATTACK, KIND_DEFENCE, LINE_FULL_KM, LUCK, ODDS_LEAST, ODDS_MOST, PURSUIT_SHARE, STARVED_ATTACK, STARVED_DEFENCE, STRAIT_ATTACK, TERRAIN_DEFENCE_PER_LEVEL, THIN_LEAST, TIRED_LEAST, TIRED_PER_FIGHT, assaultLossPerDay } from "./constants.js";
 import { drawFrom, kmBetween, localKm, localKmAround, offsetBy } from "./globe.js";
 import { mayStand } from "./march.js";
 import { keepRunApart } from "./separation.js";
@@ -86,7 +86,8 @@ export const defenceOf = (run, troop, standing, from = null) => {
   const turned = from ? sideOf(troop, from.lng, from.lat, run.atlas.measure) : 1;
   const base = troop.toughness * (KIND_DEFENCE[troop.kind] ?? 1) * stockFactor(troop, STARVED_DEFENCE) * turned;
   if (!standing) return base;
-  const ground = troop.region >= 0 ? 1 + TERRAIN_DEFENCE_PER_LEVEL * run.terrain[troop.region] : 1;
+  // (Its ground: the region's type and the scenario's hard ground over it, conditions.js groundOf.)
+  const ground = troop.region < 0 ? 1 : run.groundDefence ? run.groundDefence[troop.region] : 1 + TERRAIN_DEFENCE_PER_LEVEL * run.terrain[troop.region];
   // (Troops at ease are caught as they are: the ground helps them, a defender's readiness does not.)
   const ready = troop.mode === "ease" ? 1 : DEFENDER_EDGE;
   return base * ready * (turned === 1 ? worksDefence(Math.max(troop.works, troop.lineLevel)) : 1) * ground;
@@ -321,11 +322,12 @@ export const fightDay = (run) => {
   for (const pair of live) {
     for (const [from, upon, wants, back] of [[pair.a, pair.b, pair.aWants, pair.bWants], [pair.b, pair.a, pair.bWants, pair.aWants]]) {
       if (!wants || from.out) continue;
-      let weight = attackOf(from) / from.pressed;
+      // (One that did not advance yesterday comes at it, or stands, the stronger for it: STILL_EDGE.)
+      let weight = (attackOf(from) / from.pressed) * (from.rested ? 1 + STILL_EDGE : 1);
       if (from.region !== upon.region && from.region >= 0 && upon.region >= 0 && atlas.linkOf(from.region, upon.region)?.kind === "strait") weight *= STRAIT_ATTACK;
       // (Where the line was struck between two of its formations, the one that answers for that stretch is spread along it.)
       if (pair.thin && pair.thin.of === from) weight *= pair.thin.share;
-      const stands = (upon.strength / 100) * defenceOf(run, upon, !back && !upon.out, from) *(pair.thin && pair.thin.of === upon ? pair.thin.share : 1);
+      const stands = (upon.strength / 100) * defenceOf(run, upon, !back && !upon.out, from) * (pair.thin && pair.thin.of === upon ? pair.thin.share : 1) * (upon.rested ? 1 + STILL_EDGE : 1);
       const list = blows.get(upon) ?? blows.set(upon, []).get(upon);
       list.push({ from, pair, odds: weight / Math.max(1e-6, stands), back });
     }
@@ -391,6 +393,8 @@ export const fightDay = (run) => {
     run.say({ k: "broke", id: troop.id, owner: troop.owner, at: troop.region });
   }
   giveGround(run, blows);
+  // Who did not advance today, for tomorrow's fight: it made no attack and went nowhere (STILL_EDGE).
+  for (const troop of run.troops) troop.rested = !troop.gone && !troop.out && !(troop.pressed > 0) && !(troop.moved > STILL_KM);
 };
 
 // A formation moved by a day's fight to a place, if it may stand there: its region and the run's lists kept with it.

@@ -96,7 +96,7 @@ test("troops keep off ground they have no leave to enter, unless told to trespas
   assert.equal(guest.result.incidents.length, 0);
 });
 
-test("a defender attacked three to one is worn down, breaks and falls back; the attackers lose less", () => {
+test("a defender attacked three to one is worn down, breaks and falls back; each attacker loses less", () => {
   const world = worldOf({ layout: ["ABB"], legend, step: 1, wars: atWar });
   const defender = world.stand("Borduria", 0, 1);
   world.order({ owner: "Borduria", kind: "hold", units: [defender.id] });
@@ -115,7 +115,11 @@ test("a defender attacked three to one is worn down, breaks and falls back; the 
   const sides = Object.fromEntries(result.battles[0].sides.map((side) => [side.owner, side]));
   assert.equal(sides.Aland.attacked, true);
   assert.equal(sides.Borduria.attacked, false);
-  assert.ok(sides.Borduria.lost > sides.Aland.lost);
+  // Each of the three loses far less than the one they broke. (Between them they pay about what it lost: it had dug in
+  // the days they took to come up, and a defender standing behind works makes those that press it pay, as the old
+  // engine had it: combat.js.)
+  assert.ok(sides.Borduria.lost > 2 * (sides.Aland.lost / sides.Aland.formations), `${sides.Borduria.lost} against ${sides.Aland.lost} among three`);
+  assert.ok(sides.Aland.lost < 1.25 * sides.Borduria.lost);
 });
 
 test("more attackers than can come at one defender do not break it sooner", () => {

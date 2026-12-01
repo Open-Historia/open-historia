@@ -90,7 +90,7 @@ export const markDanger = (run) => {
 
 // Whether a formation may go onto a region's ground.
 export const mayStand = (run, troop, region) => {
-  if (run.terrain[region] >= TERRAIN_BARRED_LEVEL) return false;
+  if (run.barred ? run.barred[region] === 1 : run.terrain[region] >= TERRAIN_BARRED_LEVEL) return false;
   // A region the story has settled on its enemy is not gone into for the rest of the period (director.js).
   // One falling back may cross it: it is leaving.
   const said = run.driven.get(region);
@@ -101,6 +101,8 @@ export const mayStand = (run, troop, region) => {
 };
 
 const tiredFactor = (troop) => 1 - (1 - TIRED_LEAST) * troop.tired;
+// What a region's ground makes of a march (conditions.js groundOf; by its hard ground alone in a run given none).
+const groundPaceOf = (run, region) => (run.groundPace ? run.groundPace[region] : 1 / (1 + TERRAIN_SLOW_PER_LEVEL * run.terrain[region]));
 
 // How far ahead of a formation, along its way to a place in the region it is in, the ground is its own
 // side's: 0 where it stands on ground that is not, Infinity where nothing of the region has been taken and
@@ -145,7 +147,8 @@ export const paceIn = (run, troop, region, own = -1) => {
     else base = MARCH_KM[kind][era];
   }
   const forced = troop.task.forced && base !== RAIL_KM[era] ? FORCED_PACE : 1;
-  const ground = region >= 0 ? 1 / (1 + TERRAIN_SLOW_PER_LEVEL * run.terrain[region]) : 1;
+  // (Over its ground: its type's going and the scenario's hard ground, conditions.js groundOf.)
+  const ground = region >= 0 ? groundPaceOf(run, region) : 1;
   const pace = base * troop.speed * (troop.stride > 0 ? troop.stride : 1) * forced * ground * stockFactor(troop, STARVED_PACE) * tiredFactor(troop);
   // (Sent by the story to be somewhere by a date, it is hurried enough to be there: director.js.)
   return troop.drive ? Math.max(pace, troop.drive.pace) : pace;
@@ -166,7 +169,7 @@ export const inContactAt = (run, troop, lng, lat) => {
 
 const overland = (run, troop, from, to) => findRoute(run.atlas, from, to, {
   enter: (region) => mayStand(run, troop, region),
-  cost: (region) => 1 + TERRAIN_SLOW_PER_LEVEL * run.terrain[region],
+  cost: (region) => 1 / Math.max(1e-3, groundPaceOf(run, region)),
 });
 
 // The regions with a harbour that can be got to overland from one, the nearest first (itself first of all).
@@ -388,7 +391,20 @@ const marchOne = (run, troop) => {
     }
   }
   if (!route || troop.leg + 1 >= route.points.length) troop.route = null;
+  // (Halted on the very border of the region it is counted in, it stands a few metres inside it: on the line itself
+  // the map may find it in the region across it.)
+  if (troop.region >= 0 && atlas.regionAt(troop.lng, troop.lat) !== troop.region) {
+    const inside = atlas.regions[troop.region].at;
+    const km = kmBetween(troop.lng, troop.lat, inside[0], inside[1], measure);
+    const [lng, lat] = pointBetween(troop.lng, troop.lat, inside[0], inside[1], km > 0 ? Math.min(1, BORDER_STEP_KM / km) : 0, measure);
+    if (atlas.regionAt(lng, lat) === troop.region) {
+      troop.lng = lng;
+      troop.lat = lat;
+    }
+  }
 };
+// How far in from a border a formation halted on it is stood.
+const BORDER_STEP_KM = 0.01;
 
 // The day's marching, every formation in the order of the list. (One idle today, run.js markIdle, with nowhere to go
 // stands where it is, as marchOne leaves one with no goal, and its pace for the day is never asked.)

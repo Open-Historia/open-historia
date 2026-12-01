@@ -198,6 +198,8 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
     seaOpen,
     fortifications: world.fortifications,
     terrainAreas,
+    // (Each region's type, as the Workshop sets its going: counted whatever the terrain switch says. runtime/forces/conditions.js)
+    regionTypes: world.regionTypes,
     qualityOf: (owner) => (military ? landWorth(militaryOf(owner)) || 1 : 1),
     // (The scenario's own unit types: a formation of a troop type fights, moves and takes ground as its type says,
     // and a call-up may be of one. runtime/forces/troopTypes.js)
