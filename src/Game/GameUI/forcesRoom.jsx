@@ -74,7 +74,7 @@ import { ArmyPlate, CallUpPlate, StandDownPlate } from "./forcesPlates.jsx";
 import { FormationPlate } from "./forcesFormation.jsx";
 import { ForcesGeneralPanel } from "./forcesGeneral.jsx";
 import { ForcesRail } from "./forcesRail.jsx";
-import { armiesOf, callUpTownNear, goingHome, homewardOrder, kindCounts, modeCounts, ordersOf, ownFormations, placeNamer, sendBackOrder, unlaidCount } from "./forcesRoomData.js";
+import { armiesOf, callUpTownNear, goingHome, homewardOrder, kindCounts, modeCounts, ordersOf, ownFormations, placeNamer, sendBackOrder, unlaidCount, wayFromBody } from "./forcesRoomData.js";
 import { AircraftList, AircraftPlate } from "./warRoomAircraft.jsx";
 import { FleetsList, FleetsPlate } from "./warRoomFleets.jsx";
 import { FortifyPlate, LinesList } from "./warRoomFortify.jsx";
@@ -617,7 +617,12 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
         // A way drawn: they go along it, by each place on it in turn, to its end (the points that keep its shape, as
         // an order keeps them: formationShape.js formationWay). One place named: they go there.
         const drawn = way.length >= 2 ? formationWay(way, { measure: atlasRef.current?.measure }) : null;
-        await giveOrderRef.current(drawn ? { kind: "move", to: drawn.way[drawn.way.length - 1], via: drawn.way.slice(0, -1) } : { kind: "move", to: way[way.length - 1] });
+        // (Not the places it begins with on or behind the formations picked out: they would turn back to them first.)
+        const picked = new Set(pickedRef.current);
+        const body = (forcesRef.current?.formations ?? NO_ROWS).filter((formation) => picked.has(formation.id));
+        const to = drawn ? drawn.way[drawn.way.length - 1] : way[way.length - 1];
+        const via = drawn ? wayFromBody(drawn.way.slice(0, -1), to, body, atlasRef.current?.measure) : [];
+        await giveOrderRef.current(via.length > 0 ? { kind: "move", to, via } : { kind: "move", to });
       } else if (named === "advance" && way?.length >= 2) {
         // An advance: each formation picked out along its own arrow, the way and as far as the one dragged, as the map
         // showed them while it was dragged (runtime/forces/advance.js; Map/AdvanceLayers.jsx).

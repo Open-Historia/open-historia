@@ -202,6 +202,47 @@ export const sendBackOrder = (units, from) => {
   return { kind: "move", units: ids, to: slots[ids[0]], slots };
 };
 
+// A way drawn with Move begins where the player put the pointer down, which is on or behind the formations picked
+// out: they were sent back to it before they set off along the rest. Its places are let go from its start while they
+// lie on the formations (within ON_BODY_KM of one), or behind the middle of them as the way goes on from there (the
+// way from the middle to the place, against the way from the middle to the next place). The engine's side keeps the
+// rest as given (runtime/forces/tasks.js wayAhead). Returns the places on the way still to go, before `to`.
+const ON_BODY_KM = 25;
+export const wayFromBody = (via, to, formations, measure) => {
+  const body = list(formations).filter((formation) => Number.isFinite(formation?.lng) && Number.isFinite(formation?.lat));
+  const way = list(via);
+  if (body.length === 0 || way.length === 0) return way;
+  let lng = 0;
+  let lat = 0;
+  for (const formation of body) {
+    let at = formation.lng;
+    while (at - body[0].lng > 180) at -= 360;
+    while (at - body[0].lng < -180) at += 360;
+    lng += at;
+    lat += formation.lat;
+  }
+  const middle = [lng / body.length, lat / body.length];
+  const squeeze = Math.cos((middle[1] * Math.PI) / 180);
+  const from = (place) => {
+    let east = place[0] - middle[0];
+    while (east > 180) east -= 360;
+    while (east < -180) east += 360;
+    return [east * squeeze, place[1] - middle[1]];
+  };
+  let start = 0;
+  while (start < way.length) {
+    const place = way[start];
+    const next = way[start + 1] ?? to;
+    const onBody = body.some((formation) => kmBetween(place[0], place[1], formation.lng, formation.lat, measure) <= ON_BODY_KM);
+    const [px, py] = from(place);
+    const [nx, ny] = next ? from(next) : [0, 0];
+    const behind = Boolean(next) && px * nx + py * ny <= 0;
+    if (!onBody && !behind) break;
+    start += 1;
+  }
+  return way.slice(start);
+};
+
 // How many of a country's regions have no supply line laid in full.
 //   lines   world.forces.lines: { regionId: 0..1 }
 //   holds   (regionId) => whether the ground is the player's by the records

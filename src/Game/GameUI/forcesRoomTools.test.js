@@ -11,7 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { goingHome, homewardOrder, sendBackOrder } from "./forcesRoomData.js";
+import { goingHome, homewardOrder, sendBackOrder, wayFromBody } from "./forcesRoomData.js";
 import { applyForcesOp } from "../../runtime/forces/ops.js";
 import { emptyForces, withFormations } from "../../runtime/forces/state.js";
 
@@ -59,6 +59,19 @@ test("an advance being dragged reads the forces through state.js, as a world bro
   // After any reload no arrow was drawn while one was dragged: advanceFor was handed the rows.
   const layers = read("../Map/AdvanceLayers.jsx");
   assert.match(layers, /const selectForces = \(world\) => \(world\?\.forces \? normalizeForces\(world\.forces\) : null\);/);
+});
+
+test("a way drawn with Move goes on from the formations: the places it begins with on them or behind them are let go", () => {
+  const body = [{ id: "a", lng: 20, lat: 50 }, { id: "b", lng: 20.1, lat: 50 }];
+  // Drawn from on top of them, eastward.
+  assert.deepEqual(wayFromBody([[20.05, 50], [20.6, 50], [21.2, 50.1]], [22, 50], body), [[20.6, 50], [21.2, 50.1]]);
+  // Begun a little behind them (west of them, the way going east).
+  assert.deepEqual(wayFromBody([[19.4, 50], [20.8, 50]], [22, 50], body), [[20.8, 50]]);
+  // Every place ahead of them is kept, and so is a way with nobody picked out.
+  assert.deepEqual(wayFromBody([[20.8, 50], [21.5, 50]], [22, 50], body), [[20.8, 50], [21.5, 50]]);
+  assert.deepEqual(wayFromBody([[19.4, 50]], [22, 50], []), [[19.4, 50]]);
+  // A way that turns back on itself ahead of them keeps its turn.
+  assert.deepEqual(wayFromBody([[21, 50], [21, 51]], [20.5, 51], body), [[21, 50], [21, 51]]);
 });
 
 test("Stand down: a key on the rail, a plate that withdraws home or disbands (asked twice), and all of them with none picked out", () => {
