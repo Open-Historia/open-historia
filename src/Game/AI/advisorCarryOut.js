@@ -36,6 +36,10 @@
 export const CARRY_OUT_FENCE = "carryout";
 export const CARRY_OUT_KINDS = Object.freeze(["order", "letter", "peace", "deal", "statement"]);
 export const CARRY_OUT_MAX_ENTRIES = 16;
+// The most deals one reply puts. Each is answered by its leader in a request of its own (gameplay.js
+// proposeAdvisorDeal: the leader writes the treaty), and requests are what a free key has least of: a reply that put a
+// deal to every power would spend a request on each. One a reply; the next goes in the next reply.
+export const CARRY_OUT_DEALS_MOST = 1;
 const LETTER_MAX_CHARS = 4000;
 const TITLE_MAX_CHARS = 240;
 const ORDER_MAX_CHARS = 12000;
@@ -116,6 +120,7 @@ export const readCarryOutBlock = (json, { statements = false, drafts = 0, deals 
     if (kind === "deal") {
       if (!deals) { problems.push(`${at} was a deal, which cannot be proposed here.`); return; }
       if (to.length !== 1) { problems.push(`${at} put a deal to more than one; each needs its own entry.`); return; }
+      if (deeds.filter((deed) => deed.kind === "deal").length >= CARRY_OUT_DEALS_MOST) { problems.push(`${at} was another deal: one reply puts one deal, so it waits for the next reply.`); return; }
       const deal = clean(raw.text).slice(0, DEAL_MAX_CHARS);
       if (!deal) { problems.push(`${at} was a deal with nothing in it.`); return; }
       deeds.push({ kind, to, text: deal, terms: "" });
@@ -175,7 +180,7 @@ When the player gives you a task (tells you to do something, or says yes to some
 - An order for this turn: {"kind":"order","title":"<short title>","text":"<the order in full>"}. Change a queued order with its "id" copied exactly from [Current Planned Actions] and the fields that change; remove one with {"kind":"order","id":"<its id>","remove":true}. It is queued at once, marked as yours; the player can still change or remove it.
 - A letter: {"kind":"letter","to":["<exact country name>"],"text":"<the letter>"}. One name sends it privately; several send one letter to all of them together. It is ${name}'s letter, in ${name}'s own voice, and it goes out at once; each government answers it in its own time.
 - Peace with a country at war with ${name}: {"kind":"peace","to":["<that country>"],"terms":"<the terms>","text":"<the letter that puts them>"}, one entry per enemy, the terms ${termsForm || "as the game writes them"}. The terms go before that government, which accepts, declines or counters in its own answer.${deals ? `
-- A deal with a country or group: {"kind":"deal","to":["<its exact name>"],"text":"<the deal in ${name}'s words: what each side gives and gets, and for how long>"}, one entry per partner. It is put to them at once as ${name}'s proposal, and their leader accepts it, counters it or refuses it in their answer.` : ""}${statements ? `
+- A deal with a country or group: {"kind":"deal","to":["<its exact name>"],"text":"<the deal in ${name}'s words: what each side gives and gets, and for how long>"}, one partner, and one deal in a reply: put the next in your next reply. It is put to them at once as ${name}'s proposal, and their leader accepts it, counters it or refuses it in their answer.` : ""}${statements ? `
 - A public statement in ${name}'s name: draft it in your publicstatement block as [Official public communications] says, then publish it with {"kind":"statement","draft":<its place in that block, from 1>}. It is published at once.` : ""}
 Plans are opened, funded and called off in the projects block, as [Projects & Operations] says: that block acts too.
 The \`\`\`actions block is only for what you recommend without being told to: use it when the player asks for ideas or options, never for what they told you to do.

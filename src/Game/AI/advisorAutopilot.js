@@ -36,6 +36,26 @@ export const withAdvisorAutopilot = (game, on) => ({
   [ADVISOR_AUTOPILOT_FIELD]: { ...record(game), on: on === true },
 });
 
+// The fields of game.json the player sets while a skip may be running: the switch and the round the advisor claimed.
+// A skip builds the game it writes from the game as it began (gameplay.js applySimulationResult) and writes it whole,
+// so a switch thrown while it ran was put back as it was when it landed. Each is the player's: where it changed while
+// the skip ran, the game written keeps it as it is now (withPlayerSettingsKept).
+export const PLAYER_SET_GAME_FIELDS = Object.freeze([ADVISOR_AUTOPILOT_FIELD]);
+//   next     the game the skip is about to write
+//   before   the game as the skip began
+//   now      the game as it is stored now (null where it cannot be read: next as it is)
+export const withPlayerSettingsKept = (next, before, now) => {
+  if (!now || typeof now !== "object" || !next || typeof next !== "object") return next;
+  let kept = next;
+  for (const field of PLAYER_SET_GAME_FIELDS) {
+    if (JSON.stringify(now[field] ?? null) === JSON.stringify(before?.[field] ?? null)) continue;
+    kept = { ...kept };
+    if (now[field] === undefined) delete kept[field];
+    else kept[field] = now[field];
+  }
+  return kept;
+};
+
 // The round it last gave its orders for: 0 when it never has.
 export const advisorAutopilotRound = (game) => roundOf(record(game).round);
 

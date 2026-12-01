@@ -162,12 +162,19 @@ const frontBeside = (run, owner, region) => {
 // `reason` where nothing could be done (no such place, none of its formations, its player commands it); a send says
 // the formation it was laid out in (`formation`, a kind; "" where the plain order was given).
 //   played   the names of the countries people play, as compared
-export const carryOutStoryOrder = (run, input, { played = new Set() } = {}) => {
+//   commander  the name, as compared, of the country whose player gave this very order (an order of the player's own,
+//            the event that tells it resolving it: Game/AI/forcesTurn.js forcesMoments). Its troops are moved as the
+//            war room moves them: given as the player's, and called up only as far as its army may grow
+//            (run.js reserveOf), never past it as the story's own raise may. A posture is no player's: a staff leads
+//            only the countries nobody plays
+export const carryOutStoryOrder = (run, input, { played = new Set(), commander = "" } = {}) => {
   const order = typeof input === "string" || !input?.country ? readForceOrder(input) : input;
   if (!order) return { done: false, reason: "not an order" };
   const owner = clean(order.country);
   const key = nameKey(owner);
-  if (order.op !== "lose" && played.has(key)) return { done: false, reason: "a player commands it" };
+  const commanded = Boolean(commander) && commander === key && order.op !== "posture";
+  if (order.op !== "lose" && played.has(key) && !commanded) return { done: false, reason: "a player commands it" };
+  const by = commanded ? "player" : "story";
   if (order.op === "posture") return { done: true, posture: order.posture };
   const place = order.place ? placeOf(run, order.place, owner) : null;
   if (order.place && !place) return { done: false, reason: `no place on the map called ${placeKeyOf(order.place).name}` };
@@ -179,7 +186,7 @@ export const carryOutStoryOrder = (run, input, { played = new Set() } = {}) => {
       if (!type) return { done: false, reason: `the scenario has no troop type called ${order.unitType}` };
       if (!mayFieldUnitType(type, owner)) return { done: false, reason: `${owner} may not field ${type.name}` };
     }
-    const raised = run.callUp(owner, order.count === 0 ? Infinity : order.count, { near: place?.at ?? null, beyond: true, unitType: order.unitType ?? "" });
+    const raised = run.callUp(owner, order.count === 0 ? Infinity : order.count, { near: place?.at ?? null, beyond: !commanded, unitType: order.unitType ?? "" });
     return raised > 0 ? { done: true, raised } : { done: false, reason: "it has nobody left to call up" };
   }
   if (order.op === "send") {
@@ -193,7 +200,7 @@ export const carryOutStoryOrder = (run, input, { played = new Set() } = {}) => {
     let given = null;
     if (order.aim === "take" || order.aim === "attack") {
       const around = wanted ? frontBeside(run, owner, place.region) : [];
-      given = deployAttack(run, owner, { regions: [place.region], troops: sent, by: "story", aim: order.aim === "take" ? "attack" : "strike", wanted, around });
+      given = deployAttack(run, owner, { regions: [place.region], troops: sent, by, aim: order.aim === "take" ? "attack" : "strike", wanted, around });
     } else {
       const enemys = (region) => {
         const holder = run.holders.holder(region);
@@ -202,8 +209,8 @@ export const carryOutStoryOrder = (run, input, { played = new Set() } = {}) => {
       const ours = nameKey(run.holders.holder(place.region)) === key;
       const line = ours ? borderLine(run, place.region, enemys) : null;
       given = line
-        ? deployDefence(run, owner, { entry: { region: place.region, path: line.path, km: line.km, threat: 0 }, troops: sent, by: "story", wanted })
-        : deployDefence(run, owner, { place: { region: place.region, at: place.at }, troops: sent, by: "story", wanted });
+        ? deployDefence(run, owner, { entry: { region: place.region, path: line.path, km: line.km, threat: 0 }, troops: sent, by, wanted })
+        : deployDefence(run, owner, { place: { region: place.region, at: place.at }, troops: sent, by, wanted });
     }
     return given && given.orders.length > 0 ? { done: true, sent: sent.length, formation: given.kind } : { done: false, reason: "the order could not be given" };
   }
@@ -213,7 +220,7 @@ export const carryOutStoryOrder = (run, input, { played = new Set() } = {}) => {
     for (const troop of leaving) {
       const refuge = refugeOf(run, troop);
       if (!refuge) continue;
-      if (run.give({ owner, by: "story", kind: "withdraw", units: [troop.id], to: refuge })) pulled += 1;
+      if (run.give({ owner, by, kind: "withdraw", units: [troop.id], to: refuge })) pulled += 1;
     }
     return pulled > 0 ? { done: true, pulled } : { done: false, reason: "none of its formations there" };
   }

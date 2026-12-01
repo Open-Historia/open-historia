@@ -11,6 +11,8 @@ import { runTurnForces } from "../../Game/AI/forcesTurn.js";
 const legend = { A: "Aland", B: "Borduria" };
 const front = (extra = {}) => normalizeScenarioFronts([{ name: "The Western Front", sides: [["Aland"], ["Borduria"]], war: true, troops: [4, 0], stance: ["dig in", "advance"], generals: [[], []], ...extra }]);
 
+const postures = (forces) => forces.postures.map((entry) => [entry.owner, entry.posture, entry.since]);
+
 const scene = () => {
   const world = worldOf({ layout: ["AAABBB", "AAABBB"], legend, step: 1 });
   world.stand("Aland", 0, 0);
@@ -47,24 +49,28 @@ test("a scenario's front stands on the border from the first day: formations dug
   const take = forces.orders.find((order) => order.owner === "Borduria");
   assert.equal(take.kind, "take");
   assert.deepEqual([...take.regions].sort(), [world.id(0, 2), world.id(1, 2)].sort());
-  // And each staff stands under its stance.
-  assert.deepEqual(forces.stances, { Aland: "defend", Borduria: "attack" });
+  // And each staff stands under its stance: a posture, as the story's are, from the game's first day.
+  assert.deepEqual(postures(forces), [["Aland", "defend", "1916-02-21"], ["Borduria", "attack", "1916-02-21"]]);
   assert.equal(stood.stood.length, 2);
-  // A country's stance is its own in a shared game.
-  assert.equal(forcesForViewer(forces, "Aland").stances, undefined);
+  // A country's posture is its own in a shared game.
+  assert.deepEqual(postures(forcesForViewer(forces, "Aland")), [["Aland", "defend", "1916-02-21"]]);
+  assert.deepEqual(forcesForViewer(forces, "Cisland").postures, []);
   // Kept as the world keeps forces.
-  assert.deepEqual(normalizeForces(JSON.parse(JSON.stringify(forces))).stances, forces.stances);
+  assert.deepEqual(normalizeForces(JSON.parse(JSON.stringify(forces))).postures, forces.postures);
+  // A save from before stances were postures has them read as postures, a later posture of the story's over them.
+  assert.deepEqual(postures(normalizeForces({ stances: { Aland: "defend", Borduria: "attack", Cisland: "nonsense" }, postures: [{ owner: "Borduria", posture: "all-out", since: "1916-03-01" }] })), [["Aland", "defend", ""], ["Borduria", "all-out", "1916-03-01"]]);
+  assert.equal(normalizeForces({ stances: { Aland: "defend" } }).stances, undefined);
 });
 
 test("a front a player stands on is his own order, and his country has no stance; a border at peace is held", () => {
   const { world, holderOf } = scene();
   const played = scenarioFrontsOnForces({ forces: world.forces, fronts: front(), atlas: world.atlas, holderOf, players: ["Aland"], date: "1916-02-21", era: 1 });
   assert.equal(played.forces.orders.find((order) => order.owner === "Aland").by, "player");
-  assert.deepEqual(played.forces.stances, { Borduria: "attack" });
+  assert.deepEqual(postures(played.forces), [["Borduria", "attack", "1916-02-21"]]);
   const peace = scenarioFrontsOnForces({ forces: world.forces, fronts: front({ war: false, stance: ["dig in", "advance"] }), atlas: world.atlas, holderOf, date: "1950-01-01", era: 2 });
   assert.deepEqual(peace.wars, []);
   assert.deepEqual(peace.forces.orders.map((order) => order.kind).sort(), ["dig", "hold"]);
-  assert.equal(peace.forces.stances, undefined);
+  assert.deepEqual(peace.forces.postures, []);
 });
 
 test("a stance stands from turn to turn until an event changes it, or its country is at war no more", async () => {
@@ -84,11 +90,11 @@ test("a stance stands from turn to turn until an event changes it, or its countr
   // Under "defend" neither staff sends anybody to take anything.
   const quiet = await turn();
   assert.equal(quiet.forces.orders.some((order) => order.by === "staff" && order.kind === "take"), false);
-  assert.deepEqual(quiet.forces.stances, { Aland: "defend", Borduria: "defend" });
-  // The story leans on Borduria: its stance is gone, Aland's stands.
+  assert.deepEqual(postures(quiet.forces), [["Aland", "defend", "1916-02-21"], ["Borduria", "defend", "1916-02-21"]]);
+  // The story leans on Borduria: its posture is the story's from that day, Aland's stands.
   const leaned = await turn({ events: [{ id: "e1", date: "1916-02-22", impacts: { forces: ["posture~Borduria~attack"] } }] });
-  assert.deepEqual(leaned.forces.stances, { Aland: "defend" });
-  // The war over: no stance stands.
+  assert.deepEqual(postures(leaned.forces), [["Aland", "defend", "1916-02-21"], ["Borduria", "attack", "1916-02-22"]]);
+  // The war over: no posture stands.
   const peace = await turn({ warsAfter: stood.wars.map((war) => ({ ...war, status: "ended", endedDate: "1916-02-22" })) });
-  assert.equal(peace.forces.stances, undefined);
+  assert.deepEqual(peace.forces.postures, []);
 });

@@ -64,15 +64,38 @@ export const incursionsFromForces = (made, { round = 0 } = {}) => list(made)
   .map((entry) => normalizeIncursion({ ...entry, how: "troops", round }))
   .filter(Boolean);
 
-// The regions a turn's own events handed from one country to another it is at peace with: an annexation.
+// The hand-overs a turn's events made by consent, not by force: a regionTransfers or regionControlOps entry whose
+// basis (runtime/territoryBasis.js) is a treaty (agreed, sold, ceded, or imposed by a peace), a unification (polities
+// merging of their own will) or independence (a new state governing it). Annexation and occupation are taken by
+// force, and so is an entry that gives no basis. { regions: Set of region ids, pairs: Set of "to|from" (folded) for an
+// entry that hands a whole country }: annexationsOf counts none of them.
+export const PEACEFUL_BASES = Object.freeze(["treaty", "unification", "independence"]);
+export const peacefulHandOvers = (events) => {
+  const regions = new Set();
+  const pairs = new Set();
+  for (const event of list(events)) {
+    const impacts = event?.impacts && typeof event.impacts === "object" ? event.impacts : {};
+    for (const entry of [...list(impacts.regionTransfers), ...list(impacts.regionControlOps)]) {
+      const basis = fold(entry?.basis).replace(/[\s-]+/g, "_");
+      if (!PEACEFUL_BASES.includes(basis)) continue;
+      if (entry?.wholeCountry === true) {
+        if (clean(entry?.toCode) && clean(entry?.fromCode)) pairs.add(`${fold(entry.toCode)}|${fold(entry.fromCode)}`);
+      } else if (clean(entry?.regionId)) regions.add(clean(entry.regionId));
+    }
+  }
+  return { regions, pairs };
+};
+
+// The regions a turn's own events handed from one country to another it is at peace with, by force: an annexation.
 //   regions   the map's regions: [{ id, name }]
 //   before    (region) => who held it as the turn began
 //   after     (region) => who holds it as the turn ends
 //   wars      the wars that were not over as the turn began, and as it ends: what passes between two at war is the war's
 //   skip      the ids of regions the forces engine moved this turn (its own incursions are told as such, its war's are the war's)
+//   peaceful  what the turn handed over by consent (peacefulHandOvers): a treaty, a sale or a union is no annexation
 // One record for each taker and loser, with the regions by name. A region that went to a country that held nothing
 // as the turn began (one founded by it, a breakaway) is no annexation.
-export const annexationsOf = ({ regions = [], before = () => "", after = () => "", wars = [], skip = new Set(), date = "", round = 0 } = {}) => {
+export const annexationsOf = ({ regions = [], before = () => "", after = () => "", wars = [], skip = new Set(), peaceful = null, date = "", round = 0 } = {}) => {
   const held = new Set();
   for (const region of list(regions)) {
     const owner = fold(before(region));
@@ -86,6 +109,7 @@ export const annexationsOf = ({ regions = [], before = () => "", after = () => "
     // (Told by its name, never its id: a region the map names nothing is left out.)
     const name = clean(region?.name);
     if (!name || !from || !to || fold(from) === fold(to) || !held.has(fold(to)) || atWarIn(wars, from, to)) continue;
+    if (peaceful && (peaceful.regions?.has(clean(region?.id)) || peaceful.pairs?.has(`${fold(to)}|${fold(from)}`))) continue;
     const key = `${fold(to)}|${fold(from)}`;
     if (!found.has(key)) found.set(key, { by: to, on: from, how: "annexed", regions: [], taken: [], date, round });
     found.get(key).regions.push(name);

@@ -255,6 +255,7 @@ import {
   withSocialPosts,
   POLL_RESULTS_FIELD,
   withoutGroupOps,
+  withoutForceOrders,
   withoutEspionage,
   withUnitTypeNames,
   withWarParts,
@@ -268,7 +269,8 @@ import { placeStrikes } from "./frontTurn.js";
 import { engineerLines } from "../../runtime/fronts/engineer.js";
 import { foreseeFronts } from "./foreseenFronts.js";
 import { offPageAvailable } from "./frontWorkerClient.js";
-import { applyTurnForces, forcesAllowed, forcesOn, forcesSetting, forecastTurnForces, onOldBattlefields, rehearseForces, scenarioFrontForces, seatedWorldForces, withTurnForces, worldForces } from "./forcesApply.js";
+import { foretoldOf } from "./forcesTurn.js";
+import { applyTurnForces, forcesAllowed, forcesForecastBetween, forcesOn, forcesSetting, forecastTurnForces, onOldBattlefields, rehearseForces, scenarioFrontForces, seatedWorldForces, withForcesWar, withTurnForces, worldForces } from "./forcesApply.js";
 import { SEATED, normalizeForces } from "../../runtime/forces/state.js";
 import { applyTurnFronts, citiesFollowCountries, withAirStrikes, withFrontManpower, withBlockadeEconomy, turnBlockades, regionHoldingsOf, forecastTurnFronts, frontsListBlock, frontPlansBlock, frontPowers, frontRegionTest, frontWarJoins, frontWarStarts, frontsLiveBlock, openScenarioFronts, routesIntoOthers, transportWaysFor, readFrontCities, scenarioFrontsPending, warRoomChartFor, warRoomIntelText, withFrontUnits, withoutFrontPowers } from "./frontApply.js";
 import { STRIKES_PER_TURN_MOST, fliesAsAircraft, withTurnStrikes } from "../../runtime/strikes.js";
@@ -286,7 +288,7 @@ import { cessionsPeopleKeep, polityChangesPeopleKeep } from "../../runtime/proje
 import { chatMessageTags } from "./chatTags.js";
 import { PEACE_BLOCK_HEADING, buildPeaceBlock } from "./peacePrompt.js";
 import { buildIncursionsBlock, incursionsNewsBlock, incursionsOutreachBlock } from "./incursionsPrompt.js";
-import { annexationsOf, incursionsFromForces, withIncursions } from "../../runtime/incursions.js";
+import { annexationsOf, incursionsFromForces, peacefulHandOvers, withIncursions } from "../../runtime/incursions.js";
 import { regionOwnerNow } from "../../runtime/gmAnnex.js";
 import { WAR_FIGURES_WANTED_MOST, buildWarFiguresBlock, readWarFigures } from "./warFiguresPrompt.js";
 import { applyOccupationSettlements, occupationAnswerPolity, planOccupationSettlements, readOccupationAnswers, readOccupationSettlements } from "../../runtime/occupationSettlements.js";
@@ -294,7 +296,7 @@ import { divideLand, readWarEndings, recordWarEndings, warsAwaitingOutcome } fro
 import { reshelveJumpAnswer } from "./jumpAnswerShelves.js";
 import { readPeaceVerdict, readTreatyLines, termsOfLetter } from "../../runtime/peaceTerms.js";
 import { PEACE_ANSWERS_FIELD, buildWarStatsBlock, describePeaceTalk, warsOf } from "./warStatsPrompt.js";
-import { advisorAutopilotOn, advisorReplyDirective, advisorReplyMessage, withAdvisorReply, withAdvisorReplyField } from "./advisorAutopilot.js";
+import { advisorAutopilotOn, advisorReplyDirective, advisorReplyMessage, withAdvisorReply, withAdvisorReplyField, withPlayerSettingsKept } from "./advisorAutopilot.js";
 import { readWarRoomAnswer, warRoomRequest, warRoomStanding, warRoomVariables } from "./warRoomContext.js";
 import { bindFrontOrdersToEvents, decodeEventStrikes, describeDroppedFrontOrders, screenFrontOrders } from "./nativeFrontLedger.js";
 import { buildOwnerAliasMap, canonicalOwnerName, toCountryName } from "../../runtime/ownerNames.js";
@@ -1712,6 +1714,8 @@ const buildTemplateVariables = async (bundle, options = {}) => {
   }
   // The names of the scenario's own unit types, for the task's output function (taskToolFor): not a template's.
   variables.unitTypeNames = unitTypeNamesOf(bundle.world);
+  // And which land war it is fought by, for the orders the function carries (forActiveFeatures).
+  variables.warEngine = warEngineOf(bundle.world);
   // Groups switched off for this game (server/gameFeatures.js): no task is
   // given them, which also leaves out the time skip's [Groups] rule and the
   // Game Master's block (both read these).
@@ -3085,7 +3089,7 @@ You are the author of this war; the game's armies carry out what you say, on the
   lose~Germany~3~city: Kyiv   3 of its formations, those nearest the place, are lost (the place may be left out)
   A count may be all. A place is any name the map has, said with its kind and country. Land armies are raised and moved only so, never by unitOps (which are for fleets and aircraft).
 - To strike: raise in an earlier event where it has too few near (a call-up takes time to form up), then in the event of the blow send with take or attack and a formation, and posture all-out for a war it means to win: raise~Germany~20~city: Stettin; later, send~Germany~all~region: Pomorskie~take~column and posture~Germany~all-out.
-Only these move the map and the armies: a region an event says was taken, with no entry for it, stays with its holder. Where you say nothing, the armies fight it out by themselves, and a country at peace sends none across a border. The player's own country is the player's: you send, raise, lean on and pull back none of its troops (only lose befalls them), and its answer is its player's to give.`;
+Only these move the map and the armies: a region an event says was taken, with no entry for it, stays with its holder. Where you say nothing, the armies fight it out by themselves, and a country at peace sends none across a border. The player's own country is the player's: you send, raise, lean on and pull back none of its troops (only lose befalls them), and its answer is its player's to give. Only where the player's own order this turn commands its troops (to raise them, send them somewhere, hold or pull back) do you write that command, as the player gave it, in forces lines for the player's country, in the event that resolves that order (the one listing its id in actionIds) and in no other.`;
 // [Who Spies on the Player], or with several people playing [Who Spies on the
 // Players], one line each (spiesOnPlayers.js whoSpiesBlock).
 
@@ -3135,8 +3139,10 @@ const buildJumpStaticRules = async (variables = {}) => {
     `${DIPLOMATIC_LEDGER_RULES_HEADING}\n${diplomaticLedgerRules(playerName)}`,
     `[Reading the Diplomatic Ledger]\n${DIPLOMATIC_SLICE_RULES}`,
     `${WHAT_CHATS_BIND_HEADING}\n${WHAT_CHATS_BIND} A thread's standing memory comes with its latest words below.`,
-    // (Telling only the transports the Wars feature has on: FRONT_ORDER_LINES_BLOCK with all of them.)
-    frontsOn() ? frontOrderLinesBlock(transportMediaOn()) : "",
+    // (Telling only the transports the Wars feature has on: FRONT_ORDER_LINES_BLOCK with all of them.) Only where the
+    // land war is still fought on battlefields: a game on the forces engine is taught [Directing the War] alone, and
+    // two order languages that contradict each other cost it tokens and its story the war it meant.
+    frontsOn() && !forcesOn(world) ? frontOrderLinesBlock(transportMediaOn()) : "",
     espionage && spiedOn ? whoSpiesBlock(humanCountriesOf(game)) : "",
     espionage ? buildSpyOrdersDirective(playerName) : "",
   ].filter(Boolean).join("\n\n");
@@ -3157,15 +3163,26 @@ const withoutFeaturesOff = (tool) => {
   const posted = isActiveFeatureEnabled("socialMedia") ? spied : withSocialPosts(spied, false);
   return withWarParts(posted, { air: airOn(), navies: naviesOn() });
 };
-const forActiveFeatures = (tool) => {
+// Which land war the game fights decides which orders its tool carries (warEngineOf): the battlefields' frontOrders,
+// required, only where the war is fought on battlefields; the events' `forces` lines only where it is the forces
+// engine's. Each is the other engine's language, and neither is shown where nothing would read it.
+const forActiveFeatures = (tool, engine = warEngineOf(null)) => {
   // Who decided each event, read by the integrity screen in place of its words:
   // sent wherever it fits (gameplaySchemas.js withEventActors), which is every
   // game but a shared game's host.
   const decided = withEventActors(tool, !hostingSharedGame());
   const grouped = isActiveFeatureEnabled("groups") ? decided : withoutGroupOps(decided);
   const shown = withEventImpacts(withEventAudience(withoutFeaturesOff(grouped), hostingSharedGame()));
-  return frontsOn() ? withWarFigures(withFrontOrders(shown)) : shown;
+  const directed = engine?.forces ? shown : withoutForceOrders(shown);
+  if (!frontsOn()) return directed;
+  return withWarFigures(engine?.battlefields ? withFrontOrders(directed) : directed);
 };
+// The land war a world is fought by: { forces, battlefields } (frontsGate.js forcesOn). Without a world (a task that
+// has none in hand), as a new game would be.
+function warEngineOf(world) {
+  const forces = forcesOn(world);
+  return { forces, battlefields: frontsOn() && !forces };
+}
 
 // The names of the scenario's own unit types (runtime/unitTypes.js): what a spawned unit's unitType may be in the
 // tool the model is shown (gameplaySchemas.js withUnitTypeNames), and no such field where the scenario has none.
@@ -3569,7 +3586,7 @@ const taskToolFor = (taskKey, { customFullStatSheet, customStatRows, statIndexRo
   // (A spawned unit's unitType as the scenario's own unit types have it: buildTemplateVariables unitTypeNames.)
   const featureTool = withUnitTypeNames(forActiveFeatures(customFullStatSheet
     ? getGameplayToolForCustomStatSheet(taskKey, customStatRows, { custom: true })
-    : getGameplayToolForStatIndices(taskKey, statIndexRows, { custom: customStatIndices })), variables?.unitTypeNames);
+    : getGameplayToolForStatIndices(taskKey, statIndexRows, { custom: customStatIndices }), variables?.warEngine), variables?.unitTypeNames);
   // The scripted beat an event tells, by its id (worldDirection.js beatIsWritten): in a game whose scenario has
   // scripted events, on every skip of it, so the function stays the same from turn to turn.
   const beatTool = JUMP_TASK_KEYS.has(taskKey) && normalizeArray(getActiveWorldDirection()?.scriptedEvents).length ? withScriptedBeat(featureTool) : featureTool;
@@ -4242,7 +4259,7 @@ const runJsonTask = async (taskKey, {
   if (!sync && typeof onBatchResult === "function" && batchBackgroundTasksEnabled()) {
     const batchTool = withUnitTypeNames(forActiveFeatures(customFullStatSheet
       ? getGameplayToolForCustomStatSheet(taskKey, customStatRows, { custom: true })
-      : getGameplayToolForStatIndices(taskKey, statIndexRows, { custom: customStatIndices })), variables?.unitTypeNames);
+      : getGameplayToolForStatIndices(taskKey, statIndexRows, { custom: customStatIndices }), variables?.warEngine), variables?.unitTypeNames);
     const requestedBatchTool = withRequestedStatSheetTool(taskKey, batchTool, variables, { customFullStatSheet });
     if (requestedBatchTool && providerSupportsBatch(taskKey)) {
       const customId = `oh_${taskKey}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`.slice(0, 64);
@@ -9538,13 +9555,21 @@ const applySimulationResult = async ({
     requestedDays: result.requestedDays,
     signal: projects?.signal,
     warUpdates,
+    foretold: result.forcesForetold ?? null,
+    // Who gave each of the players' orders: an event resolving one carries that player's command of its own troops.
+    orderOwners: (id) => {
+      const action = normalizeArray(baseActions).find((entry) => normalizeString(entry?.id) === id);
+      return action ? orderOwner(action, baseGame) : "";
+    },
   });
   if (turnForces) freshEvents.splice(0, freshEvents.length, ...turnForces.events);
   // What the story told the armies that could not be done (a place the map has not, no formations left), told the
   // model at the top of its next turn with what it wrote (runtime/forces/storyOrders.js).
   if (receipt && turnForces) {
-    for (const entry of normalizeArray(turnForces.storyOrders).filter((row) => row && row.done === false && row.reason !== "a player commands it").slice(0, 6)) {
-      noteReceipt(receipt, "dropped", `forces "${entry.line}": not carried out, ${entry.reason}.`);
+    // (A player's own order for its troops says so; one written for a player's troops in an event that resolves no
+    // order of that player's is told as not carried out, a player commanding them, so that the next answer knows.)
+    for (const entry of normalizeArray(turnForces.storyOrders).filter((row) => row && row.done === false).slice(0, 6)) {
+      noteReceipt(receipt, "dropped", entry.player ? `the player's order for its troops, forces "${entry.line}": not carried out, ${entry.reason}.` : `forces "${entry.line}": not carried out, ${entry.reason}.`);
     }
   }
   if (phaseBeforeWar) phases?.enter(phaseBeforeWar);
@@ -10062,7 +10087,8 @@ const applySimulationResult = async ({
     date: nextGame.gameDate,
     round: nextGame.round,
     players: humanCountriesOf(nextGame),
-    fronts: turnFronts,
+    // (With the forces engine's land war on it, where this game fights one: forcesApply.js withForcesWar.)
+    fronts: withForcesWar(turnFronts, turnForces),
     held: await regionHoldingsOf(worldWithImpacts, nextGame, campaignId),
     // (With a player's offer of peace the skip ended the war over: that offer accepted, on its own terms, playersWarsHold.js.)
     treaties: turnTreaties,
@@ -10111,6 +10137,8 @@ const applySimulationResult = async ({
       after: (region) => regionOwnerNow(region, worldWithImpacts?.regionOwnershipOverrides),
       wars: [...normalizeArray(baseWorld?.wars), ...normalizeArray(worldWithImpacts?.wars)],
       skip: moved,
+      // (What the events handed over by a treaty, a sale, a cession or a union is no annexation.)
+      peaceful: peacefulHandOvers(freshEvents),
       date: normalizeString(nextGame.gameDate),
       round,
     });
@@ -10868,6 +10896,11 @@ const applySimulationResult = async ({
   // (runtime/turnCommit.js restorePointsFor).
   assertCampaignUnchanged(campaignId, activeCampaignId());
 
+  // What the player set on the game while the skip ran ("Advisor runs my country") is theirs, and is kept as it is
+  // now rather than put back as it was when the skip began (advisorAutopilot.js withPlayerSettingsKept).
+  const gameNow = await readGameData({ force: true }).catch(() => null);
+  const nextGameKept = withPlayerSettingsKept(nextGame, baseGame, gameNow);
+
   // Publish the complete canonical turn as ONE generation. Desktop persists the
   // six domains behind a recovery journal; web mode updates its single game
   // record transactionally. Client caches switch generation before listeners
@@ -10876,7 +10909,7 @@ const applySimulationResult = async ({
     actions: actionsToWrite,
     chats: chatsToWrite,
     events: nextEvents,
-    game: nextGame,
+    game: nextGameKept,
     colors: nextColors,
     world: nextWorld,
   }, {
@@ -12142,7 +12175,7 @@ const runWorldBreadthRepair = async ({
       userMessage,
       signal,
       taskKey: "worldBreadthRepair",
-      tool: withUnitTypeNames(forActiveFeatures(getGameplayTool("jumpForward")), unitTypeNamesOf(bundle?.world)),
+      tool: withUnitTypeNames(forActiveFeatures(getGameplayTool("jumpForward"), warEngineOf(bundle?.world)), unitTypeNamesOf(bundle?.world)),
       onRequest,
     });
 
@@ -18182,17 +18215,23 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
       // What the player has going on across THIS segment's window, and the
       // block that tells the simulator about it (playerFocus.js). Written with
       // the code-appended directives, where an author's guidance cannot reach it.
+      // The forces engine's period, for this segment's days alone where the skip is asked a segment at a time
+      // (forcesApply.js forcesForecastBetween): its [Forces] block and the players' news of those days.
+      const segmentForces = segmentCount > 1 && variables.forcesForecast
+        ? forcesForecastBetween(variables.forcesForecast, state.segmentOrigin, segmentTarget, { last: isFinalSegment })
+        : variables.forcesForecast;
       // (With what the player's own troops do in the period: forcesNews.js, under [Forces].)
       const playerMaterial = playerMaterialFor(
         { ...bundle, events: segmentBundle.events },
         focusContext,
-        { originDate: state.segmentOrigin, targetDate: segmentTarget, forces: variables.forcesForecast?.news },
+        { originDate: state.segmentOrigin, targetDate: segmentTarget, forces: segmentForces?.news },
       );
       // The two minimums, settled here where both are known: the player's focus
       // wins where they overlap (docs/adr/0003).
       const segmentShares = combinedShares({ focus: focusContext.focus, worldShare: direction?.worldShare });
       const segmentVariables = {
         ...variables,
+        ...(segmentForces ? { forcesForecast: segmentForces } : {}),
         covertOperations: segmentIndex === 0 ? covertBrief : "",
         covertHiddenTargets,
         playerFocusWorldShare: segmentShares.world,
@@ -19601,6 +19640,9 @@ const finishTimelineJump = async ({ context, signal, state }) => {
     // And the orders players' actions gave through the skip's function, which
     // that period was fought again with (frontOrderFunction.js).
     frontsGiven: normalizeArray(context.variables?.frontsForecast?.given),
+    // And what the forces engine's period told it would change hands, for the turn to set right what did not
+    // (forcesTurn.js foretoldOf, foretoldNotDone).
+    forcesForetold: foretoldOf(context.variables?.forcesForecast),
     storylineUpdates: merged.storylineUpdates,
     seatAdvice: state.seatAdvice ?? null,
     breadthRepairContext: selectBreadthRepairContext(state, context),

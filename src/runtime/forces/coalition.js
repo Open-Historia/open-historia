@@ -18,10 +18,10 @@
 //                      army first, which its formations reach by sea
 //                      (sealanes.js). Its staff's reading of its war (staff.js
 //                      readWar) takes them as its targets
-//   alliesRule         what the story is told of the player's allies nobody
-//                      plays: that it writes their orders, honouring what was
-//                      agreed with them, and that a lead member's line also
-//                      directs its coalition's members
+//   LEAD_MEMBER_RULE   what the story is told, beside the players' allies
+//                      nobody plays (Game/AI/forcesApply.js forcesLiveBlock):
+//                      that a lead member's line also directs its coalition's
+//                      members
 //
 // Pure, the same on every machine, and runs in bare node.
 
@@ -108,24 +108,6 @@ export const reachableTargets = (run, owner, { foe, atWarWith }) => {
   return [...found.values()];
 };
 
-// The allies' rule of a time skip's [Forces] block: "" where the player has no ally nobody plays in a war.
-//   wars      the war ledger
-//   player    the game's country
-//   played    the countries people play
-export const alliesRule = ({ wars = [], player = "", played = [] } = {}) => {
-  const people = new Set(list(played).map(nameKey));
-  const me = nameKey(player);
-  const allies = [];
-  for (const war of list(wars)) {
-    if (!live(war)) continue;
-    for (const side of [list(war.sideA), list(war.sideB)]) {
-      if (!side.some((name) => nameKey(name) === me)) continue;
-      for (const member of side) {
-        if (people.has(nameKey(member)) || nameKey(member) === me || allies.some((name) => nameKey(name) === nameKey(member))) continue;
-        allies.push(clean(member));
-      }
-    }
-  }
-  if (allies.length === 0) return "";
-  return `Allies of ${clean(player)} nobody plays: ${allies.join(", ")}. Each fights beside it by its own staff, wherever it stands, overseas too. Write their send, posture and withdraw lines where what was agreed with them in talks, or what their interests call for, says how they fight. A line for a war side's lead member (the first named) directs that side's members nobody plays that were given no line of their own.`;
-};
+// What the story is told of a lead member's line, beside the player's allies nobody plays in a time skip's [Forces]
+// block (Game/AI/forcesApply.js forcesLiveBlock): it directs its coalition's members (followersOf).
+export const LEAD_MEMBER_RULE = "A send, posture or withdraw line for a war side's lead member (the first named) directs that side's members nobody plays that were given no line of their own.";

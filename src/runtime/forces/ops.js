@@ -25,7 +25,8 @@
 //              of those it has is moved. All of one of the scenario's troop types
 //              where it names one (`unitType`, its id: troopTypes.js), which the
 //              country must be one that may field; else as its army is raised
-//   standdown  the formations picked out stood down: they go home and are no more
+//   standdown  the formations picked out stood down: they go home and are no more, and their men go back to their
+//              people when the turn is applied (state.js `returned`)
 //   feint      a diversion drawn to be stolen (`way`, made to look like `troops` formations): moves nobody, and
 //              an agent of another country's the player has turned sends it home as his plan (intel.js)
 //   unfeint    one of them taken off (`feint`, its id)
@@ -245,11 +246,14 @@ export const applyForcesOp = (forces, op, { player = "", date = "", fieldable = 
     if (picked.length === 0) return { error: "None of your formations was picked out." };
     const gone = new Set(picked);
     const formations = all.formations.filter((formation) => !gone.has(formation.id));
+    // (What they were, kept for the turn to send their men home: state.js `returned`.)
+    const home = all.formations.filter((formation) => gone.has(formation.id)).reduce((sum, formation) => sum + formation.strength, 0);
+    const returned = home > 0 ? [...all.returned, { owner: spelled, strength: home }] : all.returned;
     const followed = new Set(formations.map((formation) => formation.order).filter(Boolean));
     const orders = all.orders.map((order) => ((order.state === "standing" || order.state === "under-way") && !followed.has(order.id)
       ? { ...order, state: "stopped", reason: "its formations were stood down", closed: date }
       : order));
-    return { forces: normalizeForces({ ...all, formations, orders }) };
+    return { forces: normalizeForces({ ...all, formations, orders, returned }) };
   }
 
   if (sent.op === "feint") {

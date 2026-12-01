@@ -19,6 +19,7 @@ import {
   withAdvisorAutopilot,
   withAdvisorReply,
   withAdvisorReplyField,
+  withPlayerSettingsKept,
 } from "./advisorAutopilot.js";
 import { GAMEPLAY_TOOLS, IDLE_DIPLOMACY_SCHEMA, IDLE_DIPLOMACY_TOOL, validateGameplayPayload } from "./gameplaySchemas.js";
 
@@ -146,4 +147,22 @@ test("both foreign-note requests fold the advisor's reply in, and ask for it onl
     assert.match(body, /on: advisorAnswers && advisorAutopilotOn\(await readGameData\(\{ force: true \}\)/, name);
     assert.equal((body.match(/runJsonTask\("idleDiplomacy"/g) || []).length, 1, `${name} still makes one request`);
   }
+});
+
+// "Advisor runs my country" switched while a skip ran: the skip writes the game it built from the game as it began,
+// and put the switch back as it was. What the player set meanwhile is kept as it is now.
+test("a switch thrown while a skip runs survives the skip's write", () => {
+  const before = { round: 4, gameDate: "1941-06-22" };
+  const next = { round: 5, gameDate: "1941-07-22" };
+  const now = withAdvisorAutopilot(before, true);
+  assert.deepEqual(withPlayerSettingsKept(next, before, now)[ADVISOR_AUTOPILOT_FIELD], { on: true });
+  assert.equal(withPlayerSettingsKept(next, before, now).round, 5, "the skip's own fields are its own");
+  // Switched off while it ran.
+  const on = withAdvisorAutopilot(before, true);
+  assert.equal(advisorAutopilotOn(withPlayerSettingsKept({ ...next, [ADVISOR_AUTOPILOT_FIELD]: { on: true } }, on, withAdvisorAutopilot(on, false))), false);
+  // Untouched, or not readable: the skip's game as it built it.
+  assert.equal(withPlayerSettingsKept(next, before, { ...before }), next);
+  assert.equal(withPlayerSettingsKept(next, before, null), next);
+  assert.match(gameplaySource, /const nextGameKept = withPlayerSettingsKept\(nextGame, baseGame, gameNow\);/);
+  assert.match(gameplaySource, /game: nextGameKept,/);
 });

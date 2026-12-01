@@ -49,6 +49,7 @@ import { keepRunApart } from "./separation.js";
 import { FORCES_VERSION, MODES, SEATED, formationRecord, modeFitsOrder, modeForOrder, modeOf, normalizeForces, orderRecord } from "./state.js";
 import { consume, feedTroops, readLevels, writeLevels } from "./supply.js";
 import { claimGround, settleGround } from "./taking.js";
+import { readEdge } from "./tilt.js";
 import { assignTasks } from "./tasks.js";
 import { createTrackRecorder, writeTracks } from "./tracks.js";
 import { fieldableTypes, mixTypesOf, troopFigures, troopTypeOf, troopTypesOf } from "./troopTypes.js";
@@ -112,6 +113,9 @@ const terrainOf = (atlas, areas) => {
 //                    (troopTypes.js) has its figures, a call-up may name one, and a country's call-ups are partly of
 //                    those it may field that the scenario gives a share of its fielders' armies (muster.js makeupOf)
 //   menLeft          (owner) => the men it can still call on for replacements (Infinity where nobody counts)
+//   edgeOf           (owner) => its edge (tilt.js): { power, pace, mend } on its troops as each is enlisted, power on
+//                    how hard they strike and are hurt, pace on their march, mend on their replacements (reserves is
+//                    the caller's, on armySizeOf). None, every figure 1
 //   seaOpen          (owner) => false where it cannot bring supply in by sea (a blockade)
 //   armySizeOf       (owner) => all the formations it can field (muster.js armySizeOf of its weight)
 //   musterOf         (owner) => { table }: the share of a call-up that has come in on each day since it began
@@ -122,6 +126,9 @@ const terrainOf = (atlas, areas) => {
 //   players          the countries people play: the script orders none of their formations
 //   onDay            (run, day) => what the caller puts on this day (orders through run.give, wars through run.setWars)
 //   staff            (run, day) => the orders of countries nobody plays
+//   heldOff          (owner, region) => whether the story pulled owner's troops back from that region, so its staff
+//                    sends none there (staff.js readWar)
+//   standing         { postures(), holdOff() }: what the story told the staffs, as the run's forces are to keep it
 //   recordTracks     whether the way each formation goes is kept, for the map's arrows (tracks.js): only for a run
 //                    whose forces the world keeps
 //   fidelity         how finely the ground is worked out (constants.js FULL_FIDELITY, TRIAL_FIDELITY): in full but
@@ -285,6 +292,7 @@ export const createForcesRun = (input = {}) => {
   const unitTypes = troopTypesOf(input.unitTypes);
   run.unitTypes = unitTypes;
   const menLeft = typeof input.menLeft === "function" ? input.menLeft : () => Infinity;
+  const edgeOf = typeof input.edgeOf === "function" ? (owner) => readEdge(input.edgeOf(owner)) : () => readEdge(null);
 
   run.say = (entry) => run.log.push({ day: run.day, date: dateOf(run.day), ...entry });
 
@@ -293,16 +301,19 @@ export const createForcesRun = (input = {}) => {
     const figures = type ? troopFigures(type) : figuresOf(formation) ?? ORDINARY;
     const quality = Number(qualityOf(formation.owner));
     const ground = Number(figures.ground);
+    const edge = edgeOf(formation.owner);
     const troop = {
       ...formation,
       at: run.troops.length,
       key: nameKey(formation.owner),
       // (`placed`: the regions a copy's formations are known to stand in, by their ids. planner.js)
       region: input.placed?.get(formation.id) ?? atlas.regionAt(formation.lng, formation.lat),
-      quality: quality > 0 ? quality : 1,
+      quality: (quality > 0 ? quality : 1) * edge.power,
       attack: Number(figures.attack) > 0 ? Number(figures.attack) : 1,
-      toughness: Number(figures.toughness) > 0 ? Number(figures.toughness) : 1,
-      speed: Number(figures.speed) > 0 ? Number(figures.speed) : 1,
+      toughness: (Number(figures.toughness) > 0 ? Number(figures.toughness) : 1) * edge.power,
+      speed: (Number(figures.speed) > 0 ? Number(figures.speed) : 1) * edge.pace,
+      // (How fast it is brought back up to strength, against an ordinary formation's: its country's edge, tilt.js.)
+      mend: edge.mend,
       // How broad the ground it takes is, against an ordinary formation's: its troop type's (taking.js); 0 takes none.
       brush: Number.isFinite(ground) && ground >= 0 ? ground : 1,
       mode: modeOf(formation),
@@ -784,7 +795,7 @@ export const createForcesRun = (input = {}) => {
       }
       // Replacements reach one at rest where supply does.
       if (!troop.fought && still && troop.feed >= 0.5 && troop.strength < FULL_STRENGTH) {
-        const wanted = Math.min(FULL_STRENGTH - troop.strength, REPLACE_PER_DAY * troop.feed);
+        const wanted = Math.min(FULL_STRENGTH - troop.strength, REPLACE_PER_DAY * troop.mend * troop.feed);
         const men = (wanted / FULL_STRENGTH) * MEN_PER_FORMATION[era];
         const entry = run.drawn.get(troop.key) ?? { owner: troop.owner, men: 0 };
         if (menLeft(troop.owner) - entry.men >= men) {
@@ -905,8 +916,10 @@ export const createForcesRun = (input = {}) => {
       callups: run.callups.map(({ began: _began, ...callup }) => callup),
       // (The Board's operations whose troops were sent, as the caller left them: operations.js carryOutOperations.)
       sent: Array.isArray(run.sent) ? run.sent : stored.sent,
-      // (And the stances a scenario's fronts stood countries under, as the caller left them: scenarioFronts.js.)
-      stances: run.stances ?? stored.stances,
+      // (What the story, or a scenario's fronts, told the staffs and stands, as the period leaves it: the caller's, else
+      // as it was. state.js)
+      postures: typeof input.standing?.postures === "function" ? input.standing.postures() : stored.postures,
+      holdOff: typeof input.standing?.holdOff === "function" ? input.standing.holdOff() : stored.holdOff,
       // (Who has been given its peacetime army, and at what size, goes on as it came: begin.js reads it next turn.)
       mustered: stored.mustered,
       guessed: stored.guessed,

@@ -35,11 +35,14 @@ const bareName = (value) => lower(value).normalize("NFD").replace(/[̀-ͯ]/g, ""
 const regionKeys = (entry) => [bareName(entry?.regionId), bareName(entry?.regionName)].filter(Boolean);
 const claimKey = (entry) => `${bareName(entry?.regionId)}|${entry?.allClaimants ? "*" : lower(entry?.claimantCode)}`;
 const polityKey = (entry) => `${lower(entry?.operation)}|${lower(entry?.code)}`;
-// A troop order (runtime/forceOrders.js) by what it does and whose: the model's of the same kind for the same
-// country gives way to the author's.
+// A troop order (runtime/forceOrders.js) by what it does, whose, and where: the model's of the same kind for the same
+// country at the same place gives way to the author's. A send to one place leaves the model's sends elsewhere standing
+// (an author's attack on Pomorskie is no reason to drop the model's defence of Silesia); a posture is the country's
+// whole staff's, and gives way by the country alone. The place by its name, its kind's "region:" aside.
 const forceKey = (line) => {
   const order = readForceOrder(line);
-  return order ? `${order.op}|${lower(order.country)}` : `?|${lower(line)}`;
+  if (!order) return `?|${lower(line)}`;
+  return order.op === "posture" ? `${order.op}|${lower(order.country)}` : `${order.op}|${lower(order.country)}|${bareName(placeNameOf(order.place ?? ""))}`;
 };
 
 // The answer's impacts with the author's added: what the model wrote for the

@@ -2,8 +2,9 @@
 // The land war is fought on even terms on Medium. Above it, a country nobody plays that is at war with a country a
 // person plays is given an edge, the larger the harder the level; below it, it is held back. The edge is the old
 // engine's own table (fronts/constants.js DIFFICULTY_EDGES, fronts/handicap.js), so a game reads one difficulty
-// whichever engine fights its wars. The forces engine weighs the first of its four figures, how hard the country's
-// troops fight in attack and in defence: forcesTurn.js multiplies a country's quality by it.
+// whichever engine fights its wars. The forces engine weighs all four of its figures (Game/AI/forcesTurn.js edgeFor,
+// through the run's edgeOf: run.js): power on how hard its troops strike and are hurt, pace on their march, mend on
+// their replacements, reserves on its army's size.
 //
 // Who is weighed, with any number of parties: a country nobody plays, at war with a country somebody plays, and on
 // no side of any war beside one. Nobody is handicapped against another player, a war between countries nobody plays

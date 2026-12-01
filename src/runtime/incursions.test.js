@@ -6,7 +6,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { INCURSIONS_KEPT, annexationsOf, atWarIn, incursionsFromForces, incursionsToTell, normalizeIncursions, withIncursions } from "./incursions.js";
+import { INCURSIONS_KEPT, annexationsOf, atWarIn, incursionsFromForces, incursionsToTell, normalizeIncursions, peacefulHandOvers, withIncursions } from "./incursions.js";
 
 const WAR = { id: "war-1", status: "active", sideA: ["Aland"], sideB: ["Borduria"] };
 
@@ -38,6 +38,21 @@ test("a region a turn's events handed from a country to another it is at peace w
     round: 4,
   });
   assert.deepEqual(found, [{ by: "Aland", on: "Neutralia", how: "annexed", regions: ["Ontario", "Quebec"], taken: ["Ontario", "Quebec"], date: "1914-05-01", round: 4 }]);
+});
+
+test("a region handed over by consent (a treaty, a sale, a cession, a union, independence) is no annexation; one taken by force is", () => {
+  const events = [
+    { id: "e1", impacts: { regionTransfers: [{ regionId: "n1", fromCode: "Neutralia", toCode: "Aland", basis: "treaty" }] } },
+    { id: "e2", impacts: { regionControlOps: [{ op: "control", regionId: "n2", fromCode: "Neutralia", toCode: "Aland", basis: "annexation" }] } },
+    { id: "e3", impacts: { regionTransfers: [{ wholeCountry: true, fromCode: "Smallia", toCode: "Aland", basis: "unification" }] } },
+  ];
+  const peaceful = peacefulHandOvers(events);
+  assert.deepEqual([...peaceful.regions], ["n1"]);
+  assert.deepEqual([...peaceful.pairs], ["aland|smallia"]);
+  const regions = [{ id: "n1", name: "Ontario" }, { id: "n2", name: "Quebec" }, { id: "s1", name: "Smallshire" }, { id: "a1", name: "Alandia" }];
+  const before = { n1: "Neutralia", n2: "Neutralia", s1: "Smallia", a1: "Aland" };
+  const found = annexationsOf({ regions, before: (region) => before[region.id] ?? "", after: (region) => (region.id === "a1" ? "Aland" : "Aland"), wars: [], peaceful, date: "1914-05-01", round: 4 });
+  assert.deepEqual(found.map((entry) => [entry.by, entry.on, entry.regions]), [["Aland", "Neutralia", ["Quebec"]]]);
 });
 
 test("the skip after a turn is told what that turn recorded, between two still at peace, and nothing touches the wars", () => {

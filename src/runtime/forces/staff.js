@@ -117,14 +117,18 @@ export const readWar = (run, owner) => {
   };
   const wars = run.warRelations ?? relations;
   const atWarWith = (region) => wars.hostile(owner, holders.holder(region)) || wars.hostile(owner, holders.land(region));
+  // (Where the story pulled its troops back from, it sends none again until the story says: Game/AI/forcesTurn.js.)
+  const heldOff = typeof run.input?.heldOff === "function" ? (region) => run.input.heldOff(owner, region) : () => false;
   const intruded = [];
   const threatened = [];
   const targets = new Map();
+  // (Whether the enemy's ground is next to its own, held off from or not: then it does not look further afield.)
+  let beside = false;
   for (let region = 0; region < count; region += 1) {
     if (!mine(region)) continue;
-    if (foe[region] > 0) intruded.push({ region, foe: foe[region] });
+    if (foe[region] > 0 && !heldOff(region)) intruded.push({ region, foe: foe[region] });
     // Ground the enemy has taken of its own region is to be taken back, before anything of his.
-    if (run.ground.has(region) && run.ground.shareOf(region, (name) => Boolean(name) && relations.hostile(owner, name)) > CLEAR_SHARE) {
+    if (!heldOff(region) && run.ground.has(region) && run.ground.shareOf(region, (name) => Boolean(name) && relations.hostile(owner, name)) > CLEAR_SHARE) {
       targets.set(region, { region, foe: foe[region], lawful: true, town: run.cityRegions[region] === 1, capital: run.capitalIn(region) });
     }
     let near = 0;
@@ -136,7 +140,8 @@ export const readWar = (run, owner) => {
       // (Only a war takes a staff onto the other's ground: one making an incursion on it is held off and thrown
       // out, and nothing of his is taken for it.)
       if (!atWarWith(other)) continue;
-      if (takeable(run, owner, other) && !targets.has(other)) {
+      if (takeable(run, owner, other) && nameKey(holders.sovereign(other)) !== key) beside = true;
+      if (takeable(run, owner, other) && !targets.has(other) && !heldOff(other)) {
         targets.set(other, { region: other, foe: foe[other], lawful: nameKey(holders.sovereign(other)) === key, town: run.cityRegions[other] === 1, capital: run.capitalIn(other) });
       }
     }
@@ -144,9 +149,10 @@ export const readWar = (run, owner) => {
     if (line) threatened.push({ region, threat: near, path: line.path, km: line.km });
   }
   // One at war with none of the enemy's ground next to its own (an ally overseas, or behind another's lines) goes for
-  // him where it can reach him: through its allies' ground, or by sea (coalition.js).
-  if (wars.atWar(owner) && ![...targets.values()].some((target) => !target.lawful)) {
-    for (const target of reachableTargets(run, owner, { foe, atWarWith })) if (!targets.has(target.region)) targets.set(target.region, target);
+  // him where it can reach him: through its allies' ground, or by sea (coalition.js). Never where the story pulled it
+  // back from.
+  if (wars.atWar(owner) && !beside && ![...targets.values()].some((target) => !target.lawful)) {
+    for (const target of reachableTargets(run, owner, { foe, atWarWith })) if (!targets.has(target.region) && !heldOff(target.region)) targets.set(target.region, target);
   }
   const live = new Map(run.orders.filter((order) => order.state === "standing" || order.state === "under-way").map((order) => [order.id, order]));
   // (One standing at its jump-off for a part of a formation still to step off is not free: deploy.js.)

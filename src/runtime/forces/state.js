@@ -64,9 +64,15 @@
 //                 from: { regionId: [[to, base, [[since, row], ...]], ...] } (goneOf below; null where the run that
 //                 wrote the forces kept no such record)
 //     tracks      the way each formation went in the last run, made small (tracks.js), for the map's arrows
-//     stances     { country: posture }: what the staff of a country nobody plays fights under (defend, attack or
-//                 all-out) since a front of its scenario's stood it so (scenarioFronts.js), until an event changes
-//                 it (Game/AI/forcesTurn.js)
+//     postures    [{ owner, posture, since }]: how a country's staff fights (defend, attack, all-out), standing from
+//                 that date until an event changes it: the story leaning on it (Game/AI/forcesTurn.js), or a front
+//                 of its scenario's standing it so from the game's first day (scenarioFronts.js). Dropped once its
+//                 country is at war no more. A save's old `stances` map ({ country: posture }) is read into it
+//     holdOff     [{ owner, regionId, since }]: where the story pulled a country's troops back from (a withdraw):
+//                 its staff does not send them back there until the story sends them, or tells it to attack again
+//     returned    [{ owner, strength }]: the formations stood down since the last turn, as their strength summed
+//                 (100 a formation at full strength), whose men go home to their people when the turn is applied
+//                 (Game/AI/forcesTurn.js runTurnForces); a run's forces carry none
 //     sent        [projectId, ...]: the Board's operations under way whose troops have been sent (operations.js):
 //                 each is sent once while it is under way
 //     feints      [{ id, owner, way, troops, at }]: diversions a player drew to be stolen and never made (the war
@@ -319,7 +325,48 @@ function writtenDown() {
 export const SEATED = 1;
 // (Forces with no formations have nobody to keep apart.)
 const seatedOf = (value, formations) => (formations.length === 0 || Number(value) >= SEATED ? SEATED : 0);
-export const emptyForces = () => read({ v: FORCES_VERSION, next: 1, formations: [], armies: [], orders: [], lines: {}, clock: 0, claims: {}, bases: {}, shares: {}, spots: {}, callups: [], mustered: [], guessed: [], perPoint: FORMATIONS_PER_POINT, seated: SEATED, filled: [], gone: null, tracks: emptyTracks() });
+export const emptyForces = () => read({ v: FORCES_VERSION, next: 1, formations: [], armies: [], orders: [], lines: {}, clock: 0, claims: {}, bases: {}, shares: {}, spots: {}, callups: [], mustered: [], guessed: [], perPoint: FORMATIONS_PER_POINT, seated: SEATED, filled: [], gone: null, tracks: emptyTracks(), returned: [], postures: [], holdOff: [] });
+
+// What the story has told the staffs and stands until it says otherwise (`postures`, `holdOff`).
+const STANDING_MOST = 2000;
+const POSTURE_WORDS = Object.freeze(["defend", "attack", "all-out"]);
+export const posturesOf = (value) => {
+  const kept = new Map();
+  for (const entry of list(value)) {
+    const owner = clean(entry?.owner);
+    if (!owner || !POSTURE_WORDS.includes(entry?.posture) || (!kept.has(owner.toLowerCase()) && kept.size >= STANDING_MOST)) continue;
+    // (The newest said stands; the name as it was first spelled.)
+    kept.set(owner.toLowerCase(), { owner: kept.get(owner.toLowerCase())?.owner ?? owner, posture: entry.posture, since: clean(entry?.since, 40) });
+  }
+  return [...kept.values()];
+};
+export const holdOffOf = (value) => {
+  const kept = new Map();
+  for (const entry of list(value)) {
+    const owner = clean(entry?.owner);
+    const regionId = clean(entry?.regionId, 80);
+    const key = `${owner.toLowerCase()}|${regionId}`;
+    if (!owner || !regionId || (!kept.has(key) && kept.size >= STANDING_MOST)) continue;
+    kept.set(key, { owner, regionId, since: clean(entry?.since, 40) });
+  }
+  return [...kept.values()];
+};
+
+// The formations stood down and not yet sent home (`returned`): a country once, its strength summed.
+const RETURNED_MOST = 4000;
+export const returnedOf = (value) => {
+  const kept = new Map();
+  for (const entry of list(value)) {
+    const owner = clean(entry?.owner);
+    const strength = Number(entry?.strength);
+    if (!owner || !(strength > 0) || !Number.isFinite(strength)) continue;
+    const key = owner.toLowerCase();
+    if (!kept.has(key) && kept.size >= RETURNED_MOST) continue;
+    const known = kept.get(key);
+    kept.set(key, { owner: known?.owner ?? owner, strength: round((known?.strength ?? 0) + strength, 100) });
+  }
+  return [...kept.values()];
+};
 
 // A formation read through its bounds, from a record or a row (formationRow); null where it is none.
 export const formationRecord = (given) => {
@@ -774,30 +821,19 @@ const readForces = (value) => {
   const guessed = musteredOf(value.guessed);
   const known = knownOf(value.known);
   const sent = [...new Set(list(value.sent).map((id) => clean(id, 160)).filter(Boolean))].slice(0, SENT_MOST);
-  const stances = stancesOf(value.stances);
   const feints = feintsOf(value.feints);
   for (const feint of feints) {
     const number = Number(/(\d+)$/.exec(feint.id)?.[1]);
     if (Number.isFinite(number) && number >= next) next = number + 1;
   }
-  return read({ v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), clock: Math.round(numberIn(value.clock, 0, 1e7, 0)), claims, bases: basesOf(value.bases, claims), shares: sharesOf(value.shares, claims), spots: spotsOf(value.spots, claims), callups: callupsOf(value.callups), mustered, guessed, perPoint: perPointOf(value.perPoint, mustered, formations), seated: seatedOf(value.seated, formations), filled: filledOf(value.filled), gone: goneOf(value.gone), tracks: tracksOf(value.tracks, seen), ...(Object.keys(stances).length > 0 ? { stances } : {}), ...(sent.length > 0 ? { sent } : {}), ...(feints.length > 0 ? { feints } : {}), ...(known.length > 0 ? { known } : {}) });
+  return read({ v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), clock: Math.round(numberIn(value.clock, 0, 1e7, 0)), claims, bases: basesOf(value.bases, claims), shares: sharesOf(value.shares, claims), spots: spotsOf(value.spots, claims), callups: callupsOf(value.callups), mustered, guessed, perPoint: perPointOf(value.perPoint, mustered, formations), seated: seatedOf(value.seated, formations), filled: filledOf(value.filled), gone: goneOf(value.gone), tracks: tracksOf(value.tracks, seen), returned: returnedOf(value.returned), postures: posturesOf([...stancesOf(value.stances), ...list(value.postures)]), holdOff: holdOffOf(value.holdOff), ...(sent.length > 0 ? { sent } : {}), ...(feints.length > 0 ? { feints } : {}), ...(known.length > 0 ? { known } : {}) });
 };
 // The Board's operations kept as sent: as many as the Boards hold.
 const SENT_MOST = 240;
-// The stances a scenario's fronts stood countries under: each country once, by its name as written.
-export const STANCES = Object.freeze(["defend", "attack", "all-out"]);
-const STANCES_MOST = 400;
-const stancesOf = (value) => {
-  const out = {};
-  const seen = new Set();
-  for (const [name, stance] of Object.entries(isRecord(value) ? value : {})) {
-    const owner = clean(name);
-    if (!owner || seen.has(owner.toLowerCase()) || !STANCES.includes(stance) || seen.size >= STANCES_MOST) continue;
-    seen.add(owner.toLowerCase());
-    out[owner] = stance;
-  }
-  return out;
-};
+// A save's stances from before they were postures (`stances`, { country: posture }: a scenario's fronts stood them),
+// read as postures standing from the game's first day: [{ owner, posture, since: "" }]. Postures of the same
+// country written after them stand over them (posturesOf).
+const stancesOf = (value) => Object.entries(isRecord(value) ? value : {}).map(([owner, posture]) => ({ owner, posture, since: "" }));
 
 // The diversions drawn to be stolen, read through their bounds: so many a country at most.
 export const FEINTS_PER_OWNER_MOST = 6;
@@ -954,8 +990,8 @@ export const withFormations = (forces, given) => {
 export const forcesForViewer = (forces, viewer) => {
   // (What another government was told its agents carried off is its own: withKnownPlans gives each its own.)
   // (Which of the Boards' operations have been sent names other countries' operations: the host's alone.)
-  // (And the stances other countries' staffs fight under are theirs.)
-  const { known: _known, sent: _sent, stances: _stances, feints = [], ...all } = normalizeForces(forces);
+  // (And how other countries' staffs were told to fight, and where they were told to keep out of, are theirs.)
+  const { known: _known, sent: _sent, feints = [], ...all } = normalizeForces(forces);
   const mine = (owner) => clean(owner).toLowerCase() === clean(viewer).toLowerCase();
   return read({
     ...all,
@@ -963,6 +999,8 @@ export const forcesForViewer = (forces, viewer) => {
     armies: all.armies.filter((army) => mine(army.owner)),
     orders: all.orders.filter((order) => mine(order.owner)),
     callups: all.callups.filter((callup) => mine(callup.owner)),
+    postures: all.postures.filter((entry) => mine(entry.owner)),
+    holdOff: all.holdOff.filter((entry) => mine(entry.owner)),
     // (A diversion is seen by its maker, and by another only as its plan, through an agent it was fed to: known.)
     ...(feints.some((feint) => mine(feint.owner)) ? { feints: feints.filter((feint) => mine(feint.owner)) } : {}),
   });
@@ -1009,6 +1047,10 @@ export const renameInForces = (forces, from, to) => {
     spots,
     mustered: musteredOf(all.mustered.map((entry) => (is(entry) ? name : entry))),
     filled: all.filled.map((entry) => swap(swap(entry, "from"), "to")),
+    postures: all.postures.map((entry) => swap(entry)),
+    holdOff: all.holdOff.map((entry) => swap(entry)),
+    returned: all.returned.map((entry) => swap(entry)),
+    ...(all.feints ? { feints: all.feints.map((entry) => swap(entry)) } : {}),
   });
 };
 

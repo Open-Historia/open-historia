@@ -955,7 +955,9 @@ export const seasLiveBlock = (world, game, foreseen = null) => (frontsOn() && na
   ? buildSeasBlock({ sea: foreseen?.sea ?? null, units: world?.units, wars: world?.wars, players: humanCountriesOf(game), date: clean(game?.gameDate || game?.startDate), blockades: world?.blockades, era: eraSettingOf(world) })
   : "");
 
-const landBlock = (world, game, foreseen = null, { orderLines = true } = {}) => (frontsOn()
+// (Only where the land war is fought on battlefields: a game on the forces engine is told its war in [Forces], and the
+// battlefields' rules, "No battlefield is open now" and their reinforce lines would teach it a second order language.)
+const landBlock = (world, game, foreseen = null, { orderLines = true } = {}) => (frontsOn() && !forcesOn(world)
   ? buildFrontsBlock({ battlefields: world?.battlefields, players: humanCountriesOf(game), period: foreseen, transports: world?.transports, difficulty: normalizeDifficulty(game?.difficulty), orderFunction: foreseen?.orderFunction === true, orderLines, transportMedia: transportMediaOn() })
   : "");
 

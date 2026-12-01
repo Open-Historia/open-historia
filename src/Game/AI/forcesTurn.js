@@ -33,16 +33,18 @@ import { diffGameDays } from "../../runtime/gameDates.js";
 import { forcesSpan } from "../../runtime/forces/span.js";
 import { landWorth, mixOf, readMilitary } from "../../runtime/fronts/military.js";
 import { forceGroupDescription, normalizeGroupOp } from "../../runtime/groups.js";
-import { FULL_STRENGTH, LAND_KINDS, MEN_PER_FORMATION } from "../../runtime/forces/constants.js";
-import { armySizeOf } from "../../runtime/forces/muster.js";
-import { createCommander } from "../../runtime/forces/planner.js";
+import { FULL_STRENGTH, LAND_KINDS, MEN_PER_FORMATION, STARVING_LOSS } from "../../runtime/forces/constants.js";
+import { armySizeOf, standingSizeOf } from "../../runtime/forces/muster.js";
+import { PLANS, createCommander } from "../../runtime/forces/planner.js";
+import { forcesEdgeOf } from "../../runtime/forces/edge.js";
+import { FAIR_EDGE } from "../../runtime/forces/tilt.js";
+import { normalizeWarOutcomes } from "../../runtime/warOutcomes.js";
 import { createForcesRun } from "../../runtime/forces/run.js";
 import { createStaff } from "../../runtime/forces/staff.js";
-import { forcesEdgeOf } from "../../runtime/forces/edge.js";
 import { forewarnStaff } from "../../runtime/forces/intel.js";
 import { carryOutOperations } from "../../runtime/forces/operations.js";
 import { FOLLOWED_OPS, followersOf } from "../../runtime/forces/coalition.js";
-import { carryOutStoryOrder } from "../../runtime/forces/storyOrders.js";
+import { carryOutStoryOrder, placeOf } from "../../runtime/forces/storyOrders.js";
 import { nameKey } from "../../runtime/forces/parties.js";
 import { normalizeForces } from "../../runtime/forces/state.js";
 import { forceOrderWords, readForceOrder } from "../../runtime/forceOrders.js";
@@ -52,6 +54,76 @@ import { eventPartyNames } from "./eventParties.js";
 // three plans its network puts first, each tried four days ahead on a copy of the war. Only where what it has learnt
 // is a network (plannerPolicy.js); "Both": a detailed reading and a small search in a game (the owner, 2026-11-18).
 export const COMMANDER_SEARCH = Object.freeze({ shortlist: 3, days: 4 });
+// Who leads a country that fights a person, by the game's difficulty: "Difficulty sets the commander: Easy gets the
+// plainer commander, Normal the current one, Hard one that also weighs your likely replies" (the owner, 2026-10-16,
+// of the old battlefields, runtime/fronts/mind/commanders.js). On the forces engine the commander is one network with
+// a search of more or fewer plans: the plainer decides by its network alone and tries nothing (a shortlist of one);
+// the current one tries the three it puts first; the thorough one tries every plan there is. A country that fights no
+// person is led by the current one at every level, and one a scenario's designer meant to lose (its warOutcomes) by
+// the plainer one, at every level.
+export const COMMANDER_PLAINER = Object.freeze({ shortlist: 1, days: 4 });
+export const COMMANDER_THOROUGH = Object.freeze({ shortlist: PLANS.length, days: 4 });
+export const COMMANDER_OF_DIFFICULTY = Object.freeze({
+  "very-easy": COMMANDER_PLAINER,
+  easy: COMMANDER_PLAINER,
+  medium: COMMANDER_SEARCH,
+  hard: COMMANDER_THOROUGH,
+  "very-hard": COMMANDER_THOROUGH,
+  impossible: COMMANDER_THOROUGH,
+});
+
+// Of the wars, the countries that fight a person, as runtime/forces/edge.js weighs them (one reading of who is given the
+// difficulty's edge, and so who is led by the difficulty's commander and told of in its rule): nobody a person plays,
+// at war with a country a person plays, and on no side of any war beside one. Nobody is handicapped against another
+// player. Name keys.
+export const facingPlayers = (wars, players) => {
+  const played = new Set(list(players).map((name) => nameKey(name)).filter(Boolean));
+  const facing = new Set();
+  if (played.size === 0) return facing;
+  // (Any level with an edge says who it weighs: Hard's, whatever the game's.)
+  const weighed = forcesEdgeOf({ difficulty: "hard", players, wars });
+  for (const war of list(wars)) {
+    for (const name of [...list(war?.sideA), ...list(war?.sideB)]) if (weighed(name) !== FAIR_EDGE) facing.add(nameKey(name));
+  }
+  return facing;
+};
+// Of the wars, the countries a scenario's designer meant to lose them (warOutcomes.js): the loser of an outcome, in a
+// war not over with its winner on the other side. Name keys.
+export const meantLosers = (wars, outcomes) => {
+  const rules = normalizeWarOutcomes(outcomes);
+  const losers = new Set();
+  if (rules.length === 0) return losers;
+  for (const war of list(wars)) {
+    if (clean(war?.status) === "ended") continue;
+    const sides = [list(war?.sideA), list(war?.sideB)].map((side) => new Set(side.map((name) => nameKey(name))));
+    for (const rule of rules) {
+      for (const at of [0, 1]) if (sides[at].has(nameKey(rule.loser)) && sides[1 - at].has(nameKey(rule.winner))) losers.add(nameKey(rule.loser));
+    }
+  }
+  return losers;
+};
+
+// The commanders of a run, one for each search (createCommander), chosen for each country as it looks: a staff's
+// `command` (runtime/forces/staff.js), in one go or in two halves as the one it is given looks.
+export const commanderByDifficulty = ({ difficulty, facing, losers, pool }) => {
+  const made = new Map();
+  const commanderFor = (search) => made.get(search) ?? made.set(search, createCommander({ search, pool })).get(search);
+  const searchOf = (owner) => {
+    const key = nameKey(owner);
+    if (losers.has(key)) return COMMANDER_PLAINER;
+    return facing.has(key) ? COMMANDER_OF_DIFFICULTY[fold(difficulty)] ?? COMMANDER_SEARCH : COMMANDER_SEARCH;
+  };
+  const command = (run, owner, posture) => commanderFor(searchOf(owner))(run, owner, posture);
+  command.prepare = (run, owner, posture) => {
+    const chosen = commanderFor(searchOf(owner));
+    if (typeof chosen.prepare === "function") return chosen.prepare(run, owner, posture);
+    chosen(run, owner, posture);
+    return null;
+  };
+  command.pool = pool;
+  command.searchOf = searchOf;
+  return command;
+};
 
 // The mark on what the engine itself wrote into a turn's events: the same as
 // the old engine's, so that a turn applied a second time takes it out again
@@ -95,7 +167,12 @@ export { forcesSpan };
 //   events      the turn's events (those the engine wrote itself are left out)
 //   warsAfter   the wars as the ledger leaves them, where it changed them
 //   postures    [{ owner, posture, date? }]: how the story leans on a country's staff
-export const forcesMoments = ({ events = [], warsBefore = [], warsAfter = null, postures = [], fromDate = "", days = 0, dayOf = () => 0 } = {}) => {
+//   orderOwners (id) => who gave the player's order of that id (runtime/humanPolities.js orderOwner): an event that
+//               resolves a player's own order (its impacts.actionIds) carries that player's word for its own troops,
+//               and an order line of its for that player's country is the player's command (`commander`), carried out
+//               as the war room would (storyOrders.js). "Whose voice" is the prompt's: [Directing the War] tells the
+//               model to write a player's troops' lines only there, as the player gave them
+export const forcesMoments = ({ events = [], warsBefore = [], warsAfter = null, postures = [], fromDate = "", days = 0, dayOf = () => 0, orderOwners = null } = {}) => {
   const moments = [];
   const dayOn = (date) => {
     const day = diffGameDays(fromDate, date);
@@ -131,10 +208,12 @@ export const forcesMoments = ({ events = [], warsBefore = [], warsAfter = null, 
         if (clean(transfer?.fromCode)) moments.push({ day, script: { from: clean(transfer.fromCode), land: clean(transfer.toCode) } });
       } else if (clean(transfer?.regionId)) moments.push({ day, script: { regionId: clean(transfer.regionId), land: clean(transfer.toCode), ...(clean(transfer?.heldBy) ? { heldBy: clean(transfer.heldBy) } : {}) } });
     }
-    // What the story tells the armies (runtime/forceOrders.js), on the event's day: storyOrders.js carries it out.
+    // What the story tells the armies (runtime/forceOrders.js), on the event's day: storyOrders.js carries it out. Those
+    // for a country whose player's own order this event resolves are that player's command.
+    const commanders = new Set(typeof orderOwners === "function" ? list(impacts.actionIds).map((id) => nameKey(orderOwners(clean(id)))).filter(Boolean) : []);
     for (const line of list(impacts.forces)) {
       const order = readForceOrder(line);
-      if (order) moments.push({ day, order });
+      if (order) moments.push({ day, order, ...(commanders.has(nameKey(order.country)) ? { commander: nameKey(order.country) } : {}) });
     }
     for (const raw of list(impacts.groupOps)) {
       const op = raw?.by === FORCES_MARK ? null : normalizeGroupOp(raw);
@@ -168,33 +247,67 @@ export const forcesMoments = ({ events = [], warsBefore = [], warsAfter = null, 
 //             run is then stepped by stepAsync (runTurnForces), and comes to the same days as without
 //   spies     the world's agents, where the game has espionage: a country nobody plays digs in against the attacks
 //             its agents carry off (runtime/forces/intel.js forewarnStaff). [] where it has none
-//   difficulty  the game's: the edge it gives the countries fighting a player (runtime/forces/edge.js)
+//   difficulty  the game's difficulty (runtime/difficulty.js): the edge the countries that fight a person are given
+//             (runtime/forces/edge.js, the one table), and who leads them (COMMANDER_OF_DIFFICULTY)
+//   outcomes  the scenario's wars meant to end one way (warSettings outcomes): their losers are led by the plainer commander
+//   edgeOf    (owner) => more of an edge, beside the difficulty's (a blockade's shortage: forcesApply.js), multiplied in
+//   orderOwners  (id) => who gave the player's order of that id (forcesMoments)
 //   operations  the Boards' operations under way that move troops (runtime/forces/operations.js readOperations): on
 //             the first day those not yet sent are, and those no longer under way are called off. null leaves the
 //             Boards out
-export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, fromDate = "", requestedDays = 0, toDate = "", seed = "", era = 2, players = [], events = [], warsAfter = null, postures = [], access = null, seaOpen = null, military = true, terrainAreas = [], script = [], command = null, drawFills = false, recordTracks = false, pool = null, spies = [], difficulty = "", operations = null } = {}) => {
+export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, fromDate = "", requestedDays = 0, toDate = "", seed = "", era = 2, players = [], events = [], warsAfter = null, postures = [], access = null, seaOpen = null, military = true, terrainAreas = [], script = [], command = null, drawFills = false, recordTracks = false, pool = null, spies = [], difficulty = "", outcomes = [], edgeOf = null, orderOwners = null, operations = null } = {}) => {
   const span = forcesSpan({ fromDate, toDate, requestedDays, events });
-  const moments = forcesMoments({ events, warsBefore: world.wars, warsAfter, postures, fromDate, days: span.days, dayOf: span.dayOf });
+  const moments = forcesMoments({ events, warsBefore: world.wars, warsAfter, postures, fromDate, days: span.days, dayOf: span.dayOf, orderOwners });
   const byDay = new Map();
   for (const moment of moments) (byDay.get(moment.day) ?? byDay.set(moment.day, []).get(moment.day)).push(moment);
-  const leaning = new Map();
-  // The stances a scenario's fronts stood countries under (runtime/forces/scenarioFronts.js): each stands until an
-  // event changes it, a posture the story gives that country (and the run's end drops those no longer at war).
-  const standing = new Map(Object.entries(normalizeForces(world.forces).stances ?? {}).map(([name, stance]) => [fold(name), { name, stance }]));
-  const lean = (owner, posture) => {
+  // How the story leans on each staff, and where it pulled troops back from: what it said in turns before stands
+  // (world.forces postures and holdOff, state.js) until it says otherwise, and what it says in this one is kept for the
+  // next (`standing`). "posture~X~defend" holds "from then", as [Directing the War] tells it, not for a period. A
+  // scenario's front stands its countries under a posture the same way, from the game's first day
+  // (runtime/forces/scenarioFronts.js). The run's end drops those of countries no longer at war (runTurnForces).
+  const stored = normalizeForces(world.forces);
+  const leaning = new Map(stored.postures.map((entry) => [fold(entry.owner), entry.posture]));
+  const leaned = new Map(stored.postures.map((entry) => [fold(entry.owner), entry]));
+  const holdOff = new Map(stored.holdOff.map((entry) => [`${nameKey(entry.owner)}|${entry.regionId}`, entry]));
+  const regionIdOf = (region) => (region >= 0 ? clean(atlas?.regions?.[region]?.id) : "");
+  const lean = (run, owner, posture, day) => {
     leaning.set(fold(owner), posture);
-    standing.delete(fold(owner));
+    leaned.set(fold(owner), { owner: clean(owner), posture, since: run.dateOf(day) });
+    // (Told to fight again, it may go back where it was pulled out of.)
+    if (posture !== "defend") for (const key of [...holdOff.keys()]) if (key.startsWith(`${nameKey(owner)}|`)) holdOff.delete(key);
+  };
+  // A story order carried out for a country, and what stands of it: the posture it gives, and the region a withdraw
+  // pulled its troops out of (held off) or a send sent them to (no longer held off).
+  const carry = (run, day, order, commander = "") => {
+    const came = carryOutStoryOrder(run, order, { played, commander });
+    if (came.posture) lean(run, order.country, came.posture, day);
+    const placed = came.done && order.place && (order.op === "withdraw" || order.op === "send") ? placeOf(run, order.place, order.country) : null;
+    const regionId = placed ? regionIdOf(placed.region) : "";
+    if (regionId && order.op === "withdraw") holdOff.set(`${nameKey(order.country)}|${regionId}`, { owner: clean(order.country), regionId, since: run.dateOf(day) });
+    if (regionId && order.op === "send") holdOff.delete(`${nameKey(order.country)}|${regionId}`);
+    return came;
   };
   // (Those the story told anything of their own in the period: no lead member's word directs them.)
   const told = new Set(moments.filter((moment) => moment.order).map((moment) => nameKey(moment.order.country)));
-  const militaryOf = (name) =>readMilitary(typeof readers.militaryOf === "function" ? readers.militaryOf(name) : null);
+  const militaryOf = (name) => readMilitary(typeof readers.militaryOf === "function" ? readers.militaryOf(name) : null);
   const groupAreas = isRecord(readers.groupAreas) ? readers.groupAreas : {};
   const underArms = new Map();
   const menOf = menOfPeople(readers, { military });
   const played = new Set(list(players).map((name) => nameKey(name)));
-  for (const formation of normalizeForces(world.forces).formations) underArms.set(fold(formation.owner), (underArms.get(fold(formation.owner)) ?? 0) + (formation.strength / FULL_STRENGTH) * MEN_PER_FORMATION[era]);
-  // (How hard each country's troops fight for the game's difficulty: its edge against a player, on even terms else.)
-  const edgeOf = forcesEdgeOf({ difficulty, players, wars: world.wars });
+  for (const formation of stored.formations) underArms.set(fold(formation.owner), (underArms.get(fold(formation.owner)) ?? 0) + (formation.strength / FULL_STRENGTH) * MEN_PER_FORMATION[era]);
+  // Who fights a person, and who was meant to lose, by the wars as they stand and as the ledger leaves them.
+  const wars = [...list(world.wars), ...list(warsAfter)];
+  const facing = facingPlayers(wars, players);
+  const losers = meantLosers(wars, outcomes);
+  // (The difficulty's edge: runtime/forces/edge.js. All four of its figures reach the run through edgeOf: power on how
+  // hard its troops strike and are hurt, pace on their march, mend on their replacements, reserves on its army's size.)
+  const byDifficulty = forcesEdgeOf({ difficulty, players, wars });
+  const more = typeof edgeOf === "function" ? edgeOf : null;
+  const edgeFor = (owner) => {
+    const base = byDifficulty(owner);
+    const also = more ? more(owner) : null;
+    return also ? { power: base.power * also.power, pace: base.pace * also.pace, reserves: base.reserves * also.reserves, mend: base.mend * also.mend } : base;
+  };
   return {
     atlas,
     forces: world.forces,
@@ -219,12 +332,15 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
     seaOpen,
     fortifications: world.fortifications,
     terrainAreas,
-    qualityOf: (owner) => (military ? landWorth(militaryOf(owner)) || 1 : 1) * edgeOf(owner).power,
+    // (Its edge's power is put on its troops as each is enlisted, through edgeOf: run.js. Not here too.)
+    qualityOf: (owner) => (military ? landWorth(militaryOf(owner)) || 1 : 1),
     // (The scenario's own unit types: a formation of a troop type fights, moves and takes ground as its type says,
     // and a call-up may be of one. runtime/forces/troopTypes.js)
     unitTypes: world.unitTypes,
     mixOf: (owner) => (military ? mixOf(militaryOf(owner)) : null),
-    armySizeOf: (owner) => armySizeOf(typeof readers.strengthOf === "function" ? readers.strengthOf(owner) : 1),
+    // (As many more or fewer as its edge's reserves say: tilt.js.)
+    armySizeOf: (owner) => Math.round(armySizeOf(typeof readers.strengthOf === "function" ? readers.strengthOf(owner) : 1) * edgeFor(owner).reserves),
+    edgeOf: edgeFor,
     musterOf: readers.musterOf,
     // The men it can still call on: all its people can give, less those under arms already.
     menLeft: (owner) => Math.max(0, menOf(owner) - (underArms.get(fold(owner)) ?? 0)),
@@ -232,39 +348,124 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
     script: [...list(script), ...moments.filter((moment) => moment.script).map((moment) => ({ day: moment.day, ...moment.script }))],
     // Every country nobody plays is led by the commander (runtime/forces/planner.js): it reads its war and
     // decides, by what it has learnt, which way of fighting it calls for.
-    // And one that has an agent inside an enemy's country reads that enemy's plans as they stand at each of its looks,
-    // and prepares for them (runtime/forces/intel.js).
+    // (By the difficulty, for those that fight a person: commanderByDifficulty.) And one that has an agent inside an
+    // enemy's country reads that enemy's plans as they stand at each of its looks, and prepares for them
+    // (runtime/forces/intel.js).
     staff: createStaff({
       players,
-      postureOf: (owner) => leaning.get(fold(owner)) ?? standing.get(fold(owner))?.stance ?? "attack",
-      command: typeof command === "function" ? command : createCommander({ search: COMMANDER_SEARCH, pool }),
-      forewarn: list(spies).length > 0 ? forewarnStaff({ spies, feints: normalizeForces(world.forces).feints, played: players }) : null,
+      postureOf: (owner) => leaning.get(fold(owner)) ?? "attack",
+      command: typeof command === "function" ? command : commanderByDifficulty({ difficulty, facing, losers, pool }),
+      forewarn: list(spies).length > 0 ? forewarnStaff({ spies, feints: stored.feints, played: players }) : null,
     }),
+    // Where the story pulled a country's troops back from: its staff sends none there on any look, the first of a
+    // run's included, until the story sends them there itself or tells it to fight again (runtime/forces/staff.js).
+    heldOff: (owner, region) => holdOff.size > 0 && holdOff.has(`${nameKey(owner)}|${regionIdOf(region)}`),
+    standing: {
+      postures: () => [...leaned.values()],
+      holdOff: () => [...holdOff.values()],
+      // (A posture stands no longer once its country is at war no more: runTurnForces, as the run ends.)
+      endPeace: (atWar) => {
+        for (const [key, entry] of [...leaned]) {
+          if (atWar(entry.owner)) continue;
+          leaned.delete(key);
+          leaning.delete(key);
+        }
+      },
+    },
     onDay: (run, day) => {
       // (The Boards' operations, through the same door as every order, before any staff looks: operations.js.)
-      if (day === 0 && Array.isArray(operations)) run.sent = carryOutOperations(run, operations, { sent: normalizeForces(world.forces).sent, played });
+      if (day === 0 && Array.isArray(operations)) run.sent = carryOutOperations(run, operations, { sent: stored.sent, played });
       for (const moment of byDay.get(day) ?? []) {
         if (moment.wars) run.setWars(moment.wars);
         if (moment.holder) run.setHolder(moment.holder.regionId, moment.holder);
-        if (moment.posture) lean(moment.posture.owner, moment.posture.posture);
+        if (moment.posture) lean(run, moment.posture.owner, moment.posture.posture, day);
         if (moment.order) {
-          const came = carryOutStoryOrder(run, moment.order, { played });
-          if (came.posture) lean(moment.order.country, came.posture);
-          run.storyOrders.push({ day, line: forceOrderWords(moment.order), ...came });
+          const came = carry(run, day, moment.order, moment.commander ?? "");
+          run.storyOrders.push({ day, line: forceOrderWords(moment.order), ...came, ...(moment.commander ? { player: true } : {}) });
           // A coalition's lead member's word directs its members nobody plays that were told nothing of their own
           // (runtime/forces/coalition.js), as the old engine's lead member's orders did (fronts/orders.js takesOrder).
           if (came.done && FOLLOWED_OPS.includes(moment.order.op)) {
-            for (const member of followersOf(run.wars, moment.order.country, { played, own: told })) {
-              const followed = carryOutStoryOrder(run, { ...moment.order, country: member }, { played });
-              if (followed.posture) lean(member, followed.posture);
-            }
+            for (const member of followersOf(run.wars, moment.order.country, { played, own: told })) carry(run, day, { ...moment.order, country: member });
           }
         }
       }
-      // (The stances that still stand, for the forces the run leaves: run.js result.)
-      run.stances = Object.fromEntries([...standing.values()].map((entry) => [entry.name, entry.stance]));
     },
   };
+};
+
+// What the war did to each country besides the ground, counted a day at a time as the run goes (the old battlefields'
+// dawn.js effort and attrition.js, which the turn's weariness and war resources read: runtime/warWeariness.js,
+// runtime/warResources.js):
+//   effort      [{ name, advanced, troopDays, warDays }]: formation-days at war, of them advancing (attacking or
+//               conquering, on the move or in a fight), and the days it had formations at war
+//   attrition   [{ name, lost, men, troopDays, harshDays, days }]: the strength (100 a formation) its formations
+//               lost to being out of supply, not to the fighting, and its formation-days at war
+const createWarCount = (run, era) => {
+  const effort = new Map();
+  const worn = new Map();
+  const entryOf = (map, troop, made) => map.get(troop.key) ?? map.set(troop.key, made(troop.owner)).get(troop.key);
+  let before = new Map();
+  return {
+    // Before the day: each formation's strength, for what the day's hunger took.
+    morning: () => {
+      before = new Map();
+      for (const troop of run.troops) if (!troop.gone) before.set(troop, troop.strength);
+    },
+    evening: () => {
+      const atWar = new Set();
+      for (const [troop, had] of before) {
+        // (Hunger takes STARVING_LOSS a day from one that has run dry, and all that is left of one that gives up for it.)
+        if (troop.dry > 0) {
+          const lost = troop.gone ? had : Math.min(had, STARVING_LOSS);
+          if (lost > 0) entryOf(worn, troop, (name) => ({ name, lost: 0, troopDays: 0, harshDays: 0 })).lost += lost;
+        }
+        if (troop.gone || !run.relations.atWar(troop.owner)) continue;
+        atWar.add(troop.key);
+        const done = entryOf(effort, troop, (name) => ({ name, advanced: 0, troopDays: 0, warDays: 0 }));
+        done.troopDays += 1;
+        if ((troop.mode === "attack" || troop.mode === "conquer") && (troop.moved > 2 || troop.fought)) done.advanced += 1;
+        entryOf(worn, troop, (name) => ({ name, lost: 0, troopDays: 0, harshDays: 0 })).troopDays += 1;
+      }
+      for (const key of atWar) effort.get(key).warDays += 1;
+    },
+    write: (days) => ({
+      effort: [...effort.values()],
+      attrition: [...worn.values()].map((entry) => ({ ...entry, lost: Math.round(entry.lost * 10) / 10, men: Math.round((entry.lost / FULL_STRENGTH) * MEN_PER_FORMATION[era]), days })),
+    }),
+  };
+};
+
+// A country nobody plays that was at war in the period and is at peace as it ends DEMOBILISES: its army is brought
+// back to the size it keeps in peace (muster.js standingSizeOf of its weight), what it is still calling up called off
+// first, then its formations standing at home under no order stood down, the newest first, as the war room's
+// stand-down stands them down; those it has sent somewhere are never stood down here. Their men go home to their
+// people. Returns { forces, home: Map(name key => { owner, strength }) }.
+//   foughtIn   the name keys of those that were at war on some day of the period
+//   weightOf   (name) => its weight in a land war
+export const demobilise = (forces, { foughtIn = new Set(), fights = () => false, players = [], weightOf = () => 1 } = {}) => {
+  const played = new Set(list(players).map((name) => nameKey(name)));
+  const byOwner = new Map();
+  for (const formation of forces.formations) (byOwner.get(nameKey(formation.owner)) ?? byOwner.set(nameKey(formation.owner), []).get(nameKey(formation.owner))).push(formation);
+  const gone = new Set();
+  const home = new Map();
+  let callups = forces.callups;
+  for (const [key, mine] of [...byOwner].sort((one, other) => (one[0] < other[0] ? -1 : one[0] > other[0] ? 1 : 0))) {
+    const owner = mine[0].owner;
+    if (!foughtIn.has(key) || played.has(key) || fights(owner)) continue;
+    callups = callups.filter((callup) => nameKey(callup.owner) !== key);
+    const over = mine.length - Math.max(1, standingSizeOf(weightOf(owner)));
+    if (!(over > 0)) continue;
+    const idNumber = (id) => Number(/(\d+)$/.exec(String(id))?.[1]) || 0;
+    const standing = mine.filter((formation) => !formation.order && (formation.mode === "station" || formation.mode === "ease" || !formation.mode))
+      .sort((one, other) => idNumber(other.id) - idNumber(one.id)).slice(0, over);
+    for (const formation of standing) {
+      gone.add(formation.id);
+      const entry = home.get(key) ?? home.set(key, { owner, strength: 0 }).get(key);
+      entry.strength += formation.strength;
+    }
+  }
+  if (gone.size === 0 && callups === forces.callups) return { forces, home };
+  return { forces: normalizeForces({ ...forces, formations: forces.formations.filter((formation) => !gone.has(formation.id)), callups }), home };
 };
 
 // A turn's land war: the run, stepped (yielding to the page every few days
@@ -272,17 +473,37 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
 export const runTurnForces = async ({ pause = null, pauseEvery = 10, ...given } = {}) => {
   const input = forcesInput(given);
   const run = createForcesRun(input);
+  const count = createWarCount(run, run.era);
+  const foughtIn = new Set();
   for (let day = 0; day < input.days; day += 1) {
+    count.morning();
     // (With a pool of cores, the commanders' copies of the war are tried on them while this one waits: runtime/forces/trialPool.js.)
     if (given.pool) await run.stepAsync();
     else run.step();
+    count.evening();
+    for (const troop of run.troops) if (!troop.gone && run.relations.atWar(troop.owner)) foughtIn.add(troop.key);
     if (typeof pause === "function" && (day + 1) % pauseEvery === 0) await pause();
   }
-  // (A scenario's stance stands no longer once its country is at war no more.)
-  if (run.stances) run.stances = Object.fromEntries(Object.entries(run.stances).filter(([name]) => run.relations.atWar(name)));
+  // (A posture, a scenario's front's or the story's, stands no longer once its country is at war no more.)
+  input.standing?.endPeace?.((owner) => run.relations.atWar(owner));
   const result = run.result();
-  // What the turn takes off the countries' people (frontApply.js withFrontManpower reads it as the old engine's).
-  return { ...result, manpower: result.drawn.map((entry) => ({ name: entry.owner, drawn: entry.men, returned: 0 })), fromDate: given.fromDate, dateOf: input.dateOf };
+  // A war that ended in the period: those nobody plays go home to their peacetime armies (demobilise).
+  const readers = given.readers ?? {};
+  const after = demobilise(result.forces, { foughtIn, fights: (owner) => run.relations.fights(owner), players: given.players, weightOf: (owner) => (typeof readers.strengthOf === "function" ? readers.strengthOf(owner) : 1) });
+  // The men who go home: those demobilised, and those of the formations stood down since the last turn (state.js
+  // `returned`: the war room's stand-down), a formation's men for each full strength.
+  const men = MEN_PER_FORMATION[run.era];
+  const returned = new Map();
+  for (const entry of [...normalizeForces(given.world?.forces).returned, ...after.home.values()]) {
+    const key = nameKey(entry.owner);
+    const known = returned.get(key) ?? returned.set(key, { name: entry.owner, men: 0 }).get(key);
+    known.men += Math.round((entry.strength / FULL_STRENGTH) * men);
+  }
+  // What the turn takes off the countries' people and gives back (frontApply.js withFrontManpower reads it as the old
+  // engine's), and what the war did to each besides the ground (createWarCount): the turn's weariness and war resources.
+  const manpower = result.drawn.map((entry) => ({ name: entry.owner, drawn: entry.men, returned: returned.get(nameKey(entry.owner))?.men ?? 0 }));
+  for (const [key, entry] of returned) if (!result.drawn.some((drawn) => nameKey(drawn.owner) === key)) manpower.push({ name: entry.name, drawn: 0, returned: entry.men });
+  return { ...result, forces: after.forces, manpower, ...count.write(run.day), fromDate: given.fromDate, dateOf: input.dateOf };
 };
 
 const listed = (names) => (names.length <= REPORT_NAMES_MOST
@@ -478,6 +699,91 @@ export const forcesOnEvents = (events, flips, { dayOf = () => 0, players = [], w
   }
   reports.sort((one, other) => (diffGameDays(one.date, other.date) ?? 0) > 0 ? -1 : (diffGameDays(one.date, other.date) ?? 0) < 0 ? 1 : one.id < other.id ? -1 : 1);
   return { events: [...next, ...reports], reports, untold };
+};
+
+// What the [Forces] block told the story would change hands, kept with the skip's answer so that the turn that applies
+// it can see what came of it (foretoldNotDone): { captures: [{ town, to, from, regionId }], flips: [{ regionId, name,
+// to, from }] }, the most of each FORETOLD_MOST. null where the period was not fought before its story.
+export const FORETOLD_MOST = 200;
+export const foretoldOf = (forecast) => {
+  const result = forecast?.result;
+  if (!result) return null;
+  return {
+    captures: list(result.captures).filter((capture) => clean(capture?.town) && clean(capture?.to)).slice(0, FORETOLD_MOST).map((capture) => ({ town: clean(capture.town), to: clean(capture.to), from: clean(capture.from), regionId: clean(capture.regionId) })),
+    flips: list(result.flips).filter((flip) => flip?.kind === "control" && clean(flip?.regionId)).slice(0, FORETOLD_MOST).map((flip) => ({ regionId: clean(flip.regionId), name: clean(flip.name), to: clean(flip.to), from: clean(flip.from) })),
+  };
+};
+
+// Told equals happened. The story was written from the period as the engine fought it before it was asked for
+// (foretoldOf); the turn fights it again with what the story itself did (applyTurnForces), and where the story changed
+// the war the two part ways: a town the story was told would fall, and told falling, may not have. Each such place an
+// event of the story names (its `places`, never its words) and that did not change hands as foretold is set right in
+// the record by an engine report of what did happen, as of the period's last day. No request is made for it.
+//   foretold  foretoldOf the forecast
+//   result    the applied run's ({ captures, flips })
+//   events    the turn's events
+//   date      the period's last day
+//   players   the countries people play
+export const foretoldNotDone = (foretold, result, events, { date = "", players = [], warOf = null } = {}) => {
+  if (!foretold) return [];
+  const human = new Set(list(players).map(fold).filter(Boolean));
+  const told = list(events).filter((event) => clean(event?.source) !== FORCES_MARK);
+  const names = (event) => list(event?.places).filter(isRecord);
+  const tellsTown = (town) => told.some((event) => names(event).some((place) => fold(place.name) === fold(town)));
+  const tellsRegion = (flip) => told.some((event) => names(event).some((place) => (flip.regionId && clean(place.regionId) === flip.regionId) || (flip.name && fold(place.name) === fold(flip.name))));
+  const reports = [];
+  const seen = new Set();
+  const report = ({ id, title, description, place, taker, holder }) => {
+    const warId = typeof warOf === "function" ? clean(warOf(holder, taker)) : "";
+    reports.push({
+      id,
+      date: clean(date),
+      title,
+      description,
+      kind: "military",
+      importance: "minor",
+      notable: false,
+      playerRelated: human.has(fold(taker)) || human.has(fold(holder)),
+      ...(warId ? { warId } : {}),
+      places: [place],
+      source: FORCES_MARK,
+      impacts: {},
+    });
+  };
+  for (const capture of list(foretold.captures)) {
+    const key = `town|${fold(capture.town)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const fell = list(result?.captures).filter((entry) => fold(entry?.town) === fold(capture.town));
+    if (fell.some((entry) => fold(entry.to) === fold(capture.to)) || !tellsTown(capture.town)) continue;
+    const holder = clean(fell.at(-1)?.to) || capture.from;
+    report({
+      id: `front-held-${slugOf(capture.town)}-${clean(date) || "end"}`,
+      title: holder ? `${capture.town} stays in ${holder}'s hands` : `${capture.town} is not taken`,
+      description: `${capture.to}'s troops did not take ${capture.town} in this period${holder ? `: ${holder} holds it as the period ends` : ""}.`,
+      place: { kind: "city", name: capture.town },
+      taker: capture.to,
+      holder,
+    });
+  }
+  for (const flip of list(foretold.flips)) {
+    const key = `region|${flip.regionId}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const went = list(result?.flips).filter((entry) => clean(entry?.regionId) === flip.regionId && entry?.kind === "control");
+    if (went.some((entry) => fold(entry.to) === fold(flip.to)) || !tellsRegion(flip)) continue;
+    const holder = clean(went.at(-1)?.to) || flip.from;
+    const name = flip.name || "the region";
+    report({
+      id: `front-held-${slugOf(flip.name || flip.regionId)}-${clean(date) || "end"}`,
+      title: holder ? `${name} stays ${holder}'s` : `${name} is not taken`,
+      description: `${flip.to}'s troops did not take all of ${flip.name ? `the region of ${flip.name}` : "the region"} in this period${holder ? `: it is ${holder}'s as the period ends` : ""}.`,
+      place: { kind: "region", name, ...(flip.regionId ? { regionId: flip.regionId } : {}) },
+      taker: flip.to,
+      holder,
+    });
+  }
+  return reports;
 };
 
 // The events with every land formation they raise the old way (a unitOps spawn of a land kind: forces/constants.js

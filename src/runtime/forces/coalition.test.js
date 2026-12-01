@@ -1,7 +1,7 @@
 // Run: node --test src/runtime/forces/coalition.test.js
 import test from "node:test";
 import assert from "node:assert/strict";
-import { alliesRule, followersOf } from "./coalition.js";
+import { LEAD_MEMBER_RULE, followersOf } from "./coalition.js";
 import { readWar } from "./staff.js";
 import { war, worldOf } from "./testKit.js";
 import { runTurnForces } from "../../Game/AI/forcesTurn.js";
@@ -68,11 +68,7 @@ test("an ally with no border of its own with the enemy goes for him through its 
   assert.ok(shores.includes(overseas.region(0, 4)) && shores.includes(overseas.region(1, 4)), "nearest its army first");
 });
 
-test("the story is told of the player's allies nobody plays, and of what a lead member's line does", () => {
-  const wars = [war(["Aland", "Cisland", "Dacia"], "Borduria")];
-  const rule = alliesRule({ wars, player: "Aland", played: ["Aland", "Dacia"] });
-  assert.ok(rule.startsWith("Allies of Aland nobody plays: Cisland."), rule);
-  assert.ok(rule.includes("lead member"));
-  assert.equal(alliesRule({ wars, player: "Borduria", played: ["Borduria"] }), "");
-  assert.equal(alliesRule({ wars: [], player: "Aland" }), "");
+test("the story is told what a lead member's line does", () => {
+  assert.ok(LEAD_MEMBER_RULE.includes("lead member"));
+  assert.ok(LEAD_MEMBER_RULE.includes("send, posture or withdraw"));
 });

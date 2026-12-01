@@ -108,6 +108,15 @@ test("each entry is read by its shape: orders as Action ops, the rest as deeds, 
   assert.match(wrong.problems[1], /entry 2 named no statement drafted in the reply/);
   assert.match(wrong.problems[2], /entry 3 put a deal to more than one/);
   assert.match(wrong.problems[3], /entry 4 was a deal with nothing in it/);
+  // One deal a reply: each is a request of its leader's, and a reply that put one to every power would spend one each.
+  const many = readCarryOutBlock([
+    { kind: "deal", to: ["France"], text: "A loan." },
+    { kind: "deal", to: ["Spain"], text: "A port." },
+    { kind: "letter", to: ["Spain"], text: "Greetings." },
+  ], { deals: true });
+  assert.deepEqual(many.deeds.map((deed) => [deed.kind, deed.to[0]]), [["deal", "France"], ["letter", "Spain"]]);
+  assert.match(many.problems[0], /entry 2 was another deal: one reply puts one deal, so it waits for the next reply/);
+  assert.match(buildAdvisorCarryOutDirective({ deals: true }), /one partner, and one deal in a reply: put the next in your next reply/);
 });
 
 test("a block that is no list, too long, or a statement in a game that cannot make one does nothing", () => {

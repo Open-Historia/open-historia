@@ -22,9 +22,10 @@
 //                  somebody plays is given it as his own order, to change as he
 //                  likes; one nobody plays as the story's, which its staff
 //                  does not take back for plans of its own
-//   the stance     of a country nobody plays at war: what its staff fights
-//                  under from then (defend for "hold" and "dig in", attack for
-//                  "advance"), kept with the forces (state.js `stances`). It
+//   the stance     of a country nobody plays at war: the posture its staff
+//                  fights under from the game's first day (defend for "hold"
+//                  and "dig in", attack for "advance"), kept with the forces
+//                  as the story's postures are (state.js `postures`). It
 //                  stands until an event changes it: a posture the story gives
 //                  that country, or its being at war no more (forcesTurn.js)
 //   the war        a front at war with no war between its sides in the ledger
@@ -108,7 +109,7 @@ const lineOf = (places) => (places.length <= PATH_POINTS_MOST ? places : spread(
 export const scenarioFrontsOnForces = ({ forces, fronts = [], atlas, holderOf, wars = [], players = [], date = "", era = 2 } = {}) => {
   const played = new Set(list(players).map(nameKey));
   let next = normalizeForces(forces);
-  const stances = { ...(next.stances ?? {}) };
+  const postures = [];
   const stood = [];
   const ledger = [...list(wars), ...scenarioFrontWars(fronts, wars, date)];
   for (const front of list(fronts)) {
@@ -152,11 +153,11 @@ export const scenarioFrontsOnForces = ({ forces, fronts = [], atlas, holderOf, w
           : { owner: spelled, by, kind, units, path: lineOf(stretch.places) };
         const [ordered] = withOrder(next, given, { date });
         next = ordered;
-        if (front.war && !played.has(key)) stances[spelled] = STANCE_POSTURES[stance] ?? "defend";
+        if (front.war && !played.has(key)) postures.push({ owner: spelled, posture: STANCE_POSTURES[stance] ?? "defend", since: clean(date) });
         stood.push({ front: front.name, owner: spelled, count: units.length, raised: raised.length, stance, units });
       });
     }
   }
-  next = normalizeForces(Object.keys(stances).length > 0 ? { ...next, stances } : next);
+  next = normalizeForces(postures.length > 0 ? { ...next, postures: [...next.postures, ...postures] } : next);
   return { forces: next, wars: ledger, stood: stood.map(({ units: _units, ...entry }) => entry) };
 };
