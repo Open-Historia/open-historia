@@ -224,13 +224,16 @@ export const traceOutline = ({ starts = [], holds, km, kx, ky, most = 20000, pas
 // corner is left out where it lies within `km` of the straight way between the corners kept round it, or where it and
 // the straight way lie wholly where the ground may not be at all (`beyond`, the way asked every `step` kilometres):
 // the outline runs on a step past a region's border along it, corner by corner of the net, and what lies there is
-// never asked. A ring left with fewer than three corners is let go (a polygon with it, where it was its outer ring).
+// never asked. A hole left with fewer than three corners is let go. An outer ring so left lay wholly where the ground
+// may not be, round all it held up to the region's border: it is kept as the box round it, which holds the same of
+// the region. (Let go, a holder that held a region whole up to its border held none of it between its places.)
 export const simplifyOutline = (shape, { km, kx, ky, beyond = null, step = 1 } = {}) => {
   const out = [];
   for (const polygon of Array.isArray(shape) ? shape : []) {
     const rings = [];
     for (let index = 0; index < polygon.length; index += 1) {
-      const kept = simplerRing(polygon[index], km, kx, ky, beyond, step);
+      let kept = simplerRing(polygon[index], km, kx, ky, beyond, step);
+      if (kept.length < 4 && index === 0 && typeof beyond === "function" && polygon[0].length >= 4) kept = boxRing(polygon[0]);
       if (kept.length < 4) {
         if (index === 0) break;
         continue;
@@ -240,6 +243,20 @@ export const simplifyOutline = (shape, { km, kx, ky, beyond = null, step = 1 } =
     if (rings.length > 0) out.push(rings);
   }
   return out;
+};
+// The box round a ring, as a ring of its four corners, going round against the clock as an outer ring does.
+const boxRing = (ring) => {
+  let west = Infinity;
+  let east = -Infinity;
+  let south = Infinity;
+  let north = -Infinity;
+  for (const [x, y] of ring) {
+    if (x < west) west = x;
+    if (x > east) east = x;
+    if (y < south) south = y;
+    if (y > north) north = y;
+  }
+  return west < east && south < north ? [[west, south], [east, south], [east, north], [west, north], [west, south]] : [];
 };
 const simplerRing = (ring, km, kx, ky, beyond, step) => {
   const count = ring.length - 1;
