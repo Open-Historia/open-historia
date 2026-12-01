@@ -58,11 +58,14 @@ export const SEARCH_BUDGET = 16000;
 export const COMMANDER_SEARCH = Object.freeze({ shortlist: 3, days: 4, budget: SEARCH_BUDGET });
 // And the ground: a war's day works out the ground its troops take in full (every stroke, line and neck, the narrow
 // ground closed, each evening's taking laid down and traced, regions settled into parts: runtime/forces/taking.js),
-// and that grows with the ground taken; a season of a big war took four seconds a day by its end. A skip of more
-// than FULL_GROUND_DAYS_MOST days works its ground out as a commander's copy of the war does (constants.js
-// TRIAL_FIDELITY: a band a formation, regions handed over as they are fought for, nothing traced), the same on every
-// machine: its whole run some three times quicker, and the map shows its ground as the bands its troops laid.
-export const FULL_GROUND_DAYS_MOST = 31;
+// and that grows with the ground taken; a season of a big war took four seconds a day by its end, and the owner's
+// month of his US-Mexico war with four other wars, in a browser, seven seconds a day (most of it the ground: the
+// strokes swept between neighbours, the narrow ground closed, each evening traced). A skip of more than
+// FULL_GROUND_DAYS_MOST days works its ground out as a commander's copy of the war does (constants.js TRIAL_FIDELITY:
+// a band a formation, regions handed over as they are fought for, nothing traced), the same on every machine: its
+// whole run some three times quicker, and the map shows its ground as the bands its troops laid. A fortnight or less
+// is worked out in full.
+export const FULL_GROUND_DAYS_MOST = 14;
 export const groundFidelityOf = (days) => (Number(days) > FULL_GROUND_DAYS_MOST ? TRIAL_FIDELITY : FULL_FIDELITY);
 
 // The mark on what the engine itself wrote into a turn's events: the same as
@@ -176,9 +179,10 @@ export const forcesMoments = ({ events = [], warsBefore = [], warsAfter = null, 
 //             (runtime/forces/ground.js traceFill) for the map
 //   recordTracks  whether the way each formation goes is kept with its forces, for the map's arrows
 //             (runtime/forces/tracks.js): for a turn's run, whose forces the world keeps
+//   fidelity  how finely its ground is worked out (constants.js; groundFidelityOf a turn's days, for the game)
 //   pool      the cores the commanders' copies of the war are tried on, together (runtime/forces/trialPool.js): the
 //             run is then stepped by stepAsync (runTurnForces), and comes to the same days as without
-export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, fromDate = "", requestedDays = 0, toDate = "", seed = "", era = 2, players = [], events = [], warsAfter = null, postures = [], access = null, seaOpen = null, military = true, terrainAreas = [], script = [], command = null, drawFills = false, recordTracks = false, pool = null } = {}) => {
+export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, fromDate = "", requestedDays = 0, toDate = "", seed = "", era = 2, players = [], events = [], warsAfter = null, postures = [], access = null, seaOpen = null, military = true, terrainAreas = [], script = [], command = null, drawFills = false, recordTracks = false, pool = null, fidelity = FULL_FIDELITY } = {}) => {
   const span = forcesSpan({ fromDate, toDate, requestedDays, events });
   const moments = forcesMoments({ events, warsBefore: world.wars, warsAfter, postures, fromDate, days: span.days, dayOf: span.dayOf });
   const byDay = new Map();
@@ -195,7 +199,7 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
     forces: world.forces,
     wars: world.wars,
     drawFills: drawFills === true,
-    fidelity: groundFidelityOf(span.days),
+    fidelity: fidelity === TRIAL_FIDELITY ? TRIAL_FIDELITY : FULL_FIDELITY,
     recordTracks: recordTracks === true,
     days: span.days,
     date: fromDate,

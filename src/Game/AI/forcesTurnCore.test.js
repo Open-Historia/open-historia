@@ -89,7 +89,7 @@ test("a change on day 1, or ground the story hands over (told before the first d
 });
 
 test("a season's skip works its ground out coarsely, the same on every machine, and is gone on with as exactly", async () => {
-  assert.equal(groundFidelityOf(DAYS), FULL_FIDELITY);
+  assert.equal(groundFidelityOf(FULL_GROUND_DAYS_MOST), FULL_FIDELITY);
   assert.equal(groundFidelityOf(FULL_GROUND_DAYS_MOST + 1), TRIAL_FIDELITY);
   const resumed = await bothWays({ toDate: "1941-08-11", requestedDays: 50, events: [{ id: "e1", date: "1941-07-22", impacts: { forces: ["raise~Borduria~2"] } }] });
   assert.ok(resumed.resumedFrom > 0 && resumed.resumedFrom <= 30);

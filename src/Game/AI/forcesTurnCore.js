@@ -36,7 +36,7 @@ import { beginForces } from "../../runtime/forces/begin.js";
 import { formationPhrase } from "../../runtime/forces/formationNames.js";
 import { bodyReport, bodyText, holdingsOf, holdingsText, readGround } from "../../runtime/forces/report.js";
 import { frontWorldReaders } from "./frontTurn.js";
-import { forcesPlanOf, menOfPeople, resumeDayOf, runTurnForces } from "./forcesTurn.js";
+import { forcesPlanOf, forcesSpan, groundFidelityOf, menOfPeople, resumeDayOf, runTurnForces } from "./forcesTurn.js";
 import { forcesNewsBlock, playerForcesNews } from "./forcesNews.js";
 
 const list = (value) => (Array.isArray(value) ? value : []);
@@ -176,6 +176,7 @@ export const fightTurn = async ({ world, setting, campaignId = "", fromDate, toD
     drawFills: true,
     // (Kept for every turn's run: the forecast's war is the applied war where the story changes nothing.)
     recordTracks: true,
+    fidelity: groundFidelityOf(forcesSpan({ fromDate, toDate, requestedDays, events }).days),
     pool,
   });
   return result;
@@ -238,6 +239,7 @@ export const forecastTurn = async ({ world = {}, game = {}, campaignId = "", toD
     onDay,
     drawFills: true,
     recordTracks: true,
+    fidelity: groundFidelityOf(plan.days),
     pool,
     checkpointEvery: checkpointEveryOf(plan.days),
   });
@@ -271,7 +273,7 @@ export const applyTurn = async ({ world = {}, game = {}, campaignId = "", toDate
   // The forecast of this very turn, of this very world: gone on with from its last checkpoint before the story first
   // changes anything.
   let from = null;
-  if (kept && kept.nonWorld === nonWorldOf({ campaignId, round, fromDate, setting, mapKey, groups }) && kept.print === worldPrintOf(world, kept.fields)) {
+  if (kept && kept.nonWorld === nonWorldOf({ campaignId, round, fromDate, setting, mapKey, groups }) && kept.print === worldPrintOf(world, kept.fields) && groundFidelityOf(kept.plan.days) === groundFidelityOf(plan.days)) {
     const upTo = resumeDayOf(kept.plan, plan);
     for (const entry of kept.checkpoints) if (entry.day <= upTo && (!from || entry.day > from.day)) from = entry;
   }
@@ -297,6 +299,7 @@ export const applyTurn = async ({ world = {}, game = {}, campaignId = "", toDate
     onDay,
     drawFills: true,
     recordTracks: true,
+    fidelity: groundFidelityOf(plan.days),
     pool,
     from: from?.checkpoint ?? null,
   });
