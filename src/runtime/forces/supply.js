@@ -44,8 +44,8 @@
 // Pure, and runs in bare node.
 
 import { acrossLink, heapPop, heapPush, linkPlace, samplesOf } from "./atlas.js";
-import { FORCED_COST, FORWARD_KM, HAUL_KM, HOME_RELINK, TAKE_KM, LOW_STOCK_DAYS, PORT_FEEDS, RAILHEAD_KM, REFILL_PER_DAY, STARVING_LOSS, STOCK_DAYS, SUPPLY_FAR, SUPPLY_FULL_KM, SUPPLY_LEAST, SURRENDER_DAYS, TRIAL_FIDELITY, USE_FIGHT, USE_MARCH, USE_REST } from "./constants.js";
-import { kmBetween, pointBetween } from "./globe.js";
+import { CORRIDOR_COST, CORRIDOR_KM, CORRIDOR_TROOPS_KM, FORCED_COST, FORWARD_KM, HAUL_KM, HOME_RELINK, TAKE_KM, LOW_STOCK_DAYS, PORT_FEEDS, RAILHEAD_KM, REFILL_PER_DAY, STARVING_LOSS, STOCK_DAYS, SUPPLY_FAR, SUPPLY_FULL_KM, SUPPLY_LEAST, SURRENDER_DAYS, TRIAL_FIDELITY, USE_FIGHT, USE_MARCH, USE_REST } from "./constants.js";
+import { kmBetween, offsetBy, pointBetween } from "./globe.js";
 import { nameKey } from "./parties.js";
 
 // What bringing a line across the sea counts as, in kilometres of line, each end.
@@ -60,6 +60,90 @@ const LIVES_ON_SHARE = 0.25;
 const LIVES_ON_LEAST = 3;
 // How many borders out a formation's carts look for laid ground.
 const HAUL_STEPS_MOST = 6;
+
+// ---- corridors: supply carried within reach of the enemy's ground -------------------------------------------------
+// A road the enemy's ground lies near is a road under his guns (the old engine's, with its supply mechanic:
+// fronts/supply.js): every kilometre of supply carried within CORRIDOR_KM of ground its enemy holds counts as
+// CORRIDOR_COST, by the line and by the carts alike, where the enemy has troops about (one of his formations within
+// CORRIDOR_TROOPS_KM). So a thrust fed down a narrow corridor between his armies is fed
+// the worse the longer the corridor, cut or not, and a broad advance, whose roads run well behind its own line,
+// hardly so at all; ground of his that nobody of his stands near shoots at nobody.
+// A road is read at the places it is laid between: each region's own inside place and each of its crossings' (a
+// stretch of it, from one to the other, is under the guns by the share of its two ends that are). Each is asked once a
+// day for a side. (A copy of the war trying a plan reads no corridors: constants.js TRIAL_FIDELITY.)
+const SQRT_HALF = Math.sqrt(0.5);
+// The places round a place looked at for the enemy's ground: eight ways at the corridor's reach.
+const GUN_RING = [[1, 0], [SQRT_HALF, SQRT_HALF], [0, 1], [-SQRT_HALF, SQRT_HALF], [-1, 0], [-SQRT_HALF, -SQRT_HALF], [0, -1], [SQRT_HALF, -SQRT_HALF]];
+const gunsKept = (run) => {
+  if (run.gunsDay !== run.day || !run.guns) {
+    run.guns = new Map();
+    run.gunsNear = new Map();
+    run.gunsDay = run.day;
+  }
+  return run.guns;
+};
+// Whether a place is within reach of ground that `side`'s enemies hold. Asked first of the regions round it, by their
+// records and what has been taken of them (none of an enemy's: no), then at the place and the places round it.
+//   key   what the place is kept by for the day, where it is one of the map's own (a region's inside, a crossing)
+export const underGuns = (run, side, lng, lat, key = "") => {
+  const { atlas, ground, holders, relations } = run;
+  const kept = gunsKept(run);
+  const asked = key ? `${nameKey(side)}|${key}` : "";
+  if (asked && kept.has(asked)) return kept.get(asked);
+  const enemy = (name) => Boolean(name) && relations.hostile(side, name);
+  const enemyIn = (region) => {
+    const near = `${nameKey(side)}|${region}`;
+    let found = run.gunsNear.get(near);
+    if (found === undefined) {
+      found = enemy(holders.holder(region)) || (ground.has(region) && ground.namesOf(region).some(enemy));
+      run.gunsNear.set(near, found);
+    }
+    return found;
+  };
+  // (Only where the enemy has troops about, within CORRIDOR_TROOPS_KM: ground of his with nobody near shoots at nobody.
+  // By the squares the run files its formations in, nearby.js; where it files none, by the regions it marks as those
+  // the enemy is about in, march.js markDanger.)
+  let about = false;
+  if (run.nearby) {
+    for (const other of run.nearby.near(lng, lat, CORRIDOR_TROOPS_KM[run.era])) {
+      if (other.gone || !enemy(other.owner) || kmBetween(lng, lat, other.lng, other.lat, atlas.measure) > CORRIDOR_TROOPS_KM[run.era]) continue;
+      about = true;
+      break;
+    }
+  } else {
+    const here = atlas.regionAt(lng, lat);
+    about = here >= 0 && run.danger?.get(nameKey(side))?.[here] === 1;
+  }
+  let near = false;
+  for (const region of about ? atlas.regionsNear(lng, lat, CORRIDOR_KM) : []) {
+    if (!enemyIn(region)) continue;
+    near = true;
+    break;
+  }
+  let found = false;
+  if (near) {
+    const here = atlas.regionAt(lng, lat);
+    found = here >= 0 && enemy(ground.holderAt(lng, lat, here));
+    for (let at = 0; !found && at < GUN_RING.length; at += 1) {
+      const [x, y] = offsetBy(lng, lat, GUN_RING[at][0] * CORRIDOR_KM, GUN_RING[at][1] * CORRIDOR_KM, atlas.measure);
+      const region = atlas.regionAt(x, y);
+      if (region >= 0 && enemyIn(region) && enemy(ground.holderAt(x, y, region))) found = true;
+    }
+  }
+  if (asked) kept.set(asked, found);
+  return found;
+};
+// What `km` of supply carried from one place to another counts as: CORRIDOR_COST times over for the share of its two
+// ends under the enemy's guns. Each end is [lng, lat, key]: where it is one of the map's own places (a region's
+// inside, a place on a border) its key, by which it is asked once a day for a side.
+export const carriedKm = (run, side, from, to, km) => {
+  if (!(km > 0) || run.fidelity === TRIAL_FIDELITY) return km;
+  const guns = (underGuns(run, side, from[0], from[1], from[2] ?? "") ? 1 : 0) + (underGuns(run, side, to[0], to[1], to[2] ?? "") ? 1 : 0);
+  return guns === 0 ? km : km * (1 + ((CORRIDOR_COST - 1) * guns) / 2);
+};
+// A region's inside place, and a place of a border, as carriedKm's ends.
+const insideEnd = (atlas, region) => [atlas.regions[region].at[0], atlas.regions[region].at[1], `r${region}`];
+const crossingEnd = (place, link, at) => [place[0], place[1], `l${link.index}|${at}`];
 
 // The levels of every region as a run begins: 1 for all but those the world kept as less.
 export const readLevels = (atlas, lines) => {
@@ -252,7 +336,11 @@ export const networkOf = (run, owner) => {
       const link = atlas.links[at];
       const next = acrossLink(link, node);
       if (!joined(node, link, next)) continue;
-      const total = d + spokeOf(atlas, node, link) + spokeOf(atlas, next, link) + link.gapKm;
+      // (Each region's way in to its crossing and out from it, the dearer under the enemy's guns: carriedKm.)
+      const total = d
+        + carriedKm(run, owner, insideEnd(atlas, node), crossingEnd(linkPlace(link, node), link, node === link.a ? "a" : "b"), spokeOf(atlas, node, link))
+        + carriedKm(run, owner, crossingEnd(linkPlace(link, next), link, next === link.a ? "a" : "b"), insideEnd(atlas, next), spokeOf(atlas, next, link))
+        + link.gapKm;
       if (total >= far[next]) continue;
       far[next] = total;
       sea[next] = sea[node];
@@ -469,12 +557,14 @@ const feedOf = (run, troop, net) => {
   let edge = [from];
   for (let step = 0; step <= HAUL_STEPS_MOST && edge.length > 0; step += 1) {
     const next = [];
-    for (const { region, at, km } of edge) {
+    for (const { region, at, km, key = "" } of edge) {
+      // (Where the carts set out from, as carriedKm reads it: a place on a border is asked once a day.)
+      const start = [at[0], at[1], key];
       if (net.usable[region] && level[region] >= 1 && net.far[region] < Infinity) {
         offer(net.far[region], km, net.sea[region] === 1);
       } else {
         const head = run.railheads.get(region);
-        if (head && friend(holders.holder(region))) offer(head.far, km + kmBetween(at[0], at[1], head.at[0], head.at[1], atlas.measure), head.sea);
+        if (head && friend(holders.holder(region))) offer(head.far, km + carriedKm(run, troop.owner, start, [head.at[0], head.at[1], `h${region}`], kmBetween(at[0], at[1], head.at[0], head.at[1], atlas.measure)), head.sea);
       }
       for (const index of atlas.regions[region].links) {
         const link = atlas.links[index];
@@ -482,18 +572,26 @@ const feedOf = (run, troop, net) => {
         // By the nearest place of the border that its side holds on both sides, with the way to it its side's too.
         const places = crossingsOf(link);
         let place = null;
+        let placeKey = "";
         let total = Infinity;
-        for (const tried of places ?? [linkPlace(link, region)]) {
-          const far = km + kmBetween(at[0], at[1], tried[0], tried[1], atlas.measure) + link.gapKm;
+        const tries = places ?? [linkPlace(link, region)];
+        for (let at2 = 0; at2 < tries.length; at2 += 1) {
+          const tried = tries[at2];
+          const straight = kmBetween(at[0], at[1], tried[0], tried[1], atlas.measure);
+          if (km + straight + link.gapKm >= total || km + straight + link.gapKm > haul) continue;
+          // (The carts' way the dearer under the enemy's guns: carriedKm.)
+          const end = crossingEnd(tried, link, places ? `p${at2}` : region === link.a ? "a" : "b");
+          const far = km + carriedKm(run, troop.owner, start, end, straight) + link.gapKm;
           if (far >= total || far > haul) continue;
           const held = places ? heldAt(run, link, tried, friend) : friend(ground.holderAt(tried[0], tried[1], region)) && friend(ground.holderAt(linkPlace(link, other)[0], linkPlace(link, other)[1], other));
           if (!held || !(heldWay(run, at, tried, friend, troop.key) || joinedOver(run, region, at, tried, friend, troop.key))) continue;
           place = tried;
+          placeKey = places ? end[2] : `l${link.index}|${other === link.a ? "a" : "b"}`;
           total = far;
         }
         if (!place || (reached.has(other) && reached.get(other) <= total)) continue;
         reached.set(other, total);
-        next.push({ region: other, at: places ? place : linkPlace(link, other), km: total });
+        next.push({ region: other, at: places ? place : linkPlace(link, other), km: total, key: placeKey });
       }
     }
     edge = next;

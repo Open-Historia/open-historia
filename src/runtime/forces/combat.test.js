@@ -149,8 +149,13 @@ const driven = ({ count = 3, take = true, days = 60, kind = "infantry", works = 
   const world = worldOf({ layout: ["ABBB"], legend, step: 1, wars: atWar });
   const defender = world.stand("Borduria", 0, 1, { mode: "defend", works });
   world.order({ owner: "Borduria", kind: "hold", units: [defender.id] });
-  const attackers = Array.from({ length: count }, (_, index) => world.stand("Aland", 0, 0, { east: 0.3, north: (index - (count - 1) / 2) * 0.05, kind }));
-  world.order(take ? { owner: "Aland", kind: "take", units: attackers.map((troop) => troop.id), regions: [world.id(0, 1), world.id(0, 2)] } : { owner: "Aland", kind: "attack", units: attackers.map((troop) => troop.id), regions: [world.id(0, 1)] });
+  // (In contact already, a little apart across its front.)
+  const [lng, lat] = world.place(0, 1);
+  const attackers = Array.from({ length: count }, (_, index) => {
+    const [x, y] = offsetBy(lng, lat, -10, (index - (count - 1) / 2) * 4, world.atlas.measure);
+    return world.stand("Aland", 0, 1, { lng: x, lat: y, kind, mode: take ? "conquer" : "attack" });
+  });
+  world.order({ owner: "Aland", kind: take ? "take" : "attack", units: attackers.map((troop) => troop.id), regions: [world.id(0, 1)] });
   const run = world.begin();
   let most = 0;
   let broke = -1;

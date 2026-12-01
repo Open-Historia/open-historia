@@ -211,6 +211,13 @@ export const HOME_RELINK = 2;
 export const LINE_WORKS_AT = 0.5;
 // How far carts and lorries carry from the end of the line to the troops.
 export const HAUL_KM = Object.freeze([50, 80, 200, 350]);
+// Supply carried within CORRIDOR_KM of ground the enemy holds, by the line or by the carts, counts CORRIDOR_COST
+// kilometres for each it goes (supply.js carriedKm): a narrow corridor starves the thrust at its end, cut or not.
+// The old engine's figures (fronts/constants.js). Only where the enemy has troops about, one of his formations within
+// CORRIDOR_TROOPS_KM (three times the reach of contact): his empty ground shoots at nobody.
+export const CORRIDOR_KM = 20;
+export const CORRIDOR_COST = 4;
+export const CORRIDOR_TROOPS_KM = Object.freeze([24, 30, 45, 75]);
 // A formation standing on ground its side does not hold (one sent to attack, or only to move) is still
 // reached from ground its side does hold when that is no farther off than this. Past it, it lives on its stock.
 export const FORWARD_KM = Object.freeze([20, 25, 40, 60]);
