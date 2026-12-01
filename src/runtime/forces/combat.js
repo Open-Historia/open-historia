@@ -410,7 +410,8 @@ const shift = (run, troop, place, km) => {
   troop.moved += km;
   if (region !== troop.region) {
     const here = run.byRegion.get(troop.region);
-    if (here) here.splice(here.indexOf(troop), 1);
+    const at = here ? here.indexOf(troop) : -1;
+    if (at >= 0) here.splice(at, 1);
     (run.byRegion.get(region) ?? run.byRegion.set(region, []).get(region)).push(troop);
     if (troop.region >= 0) run.entered(troop, region);
     troop.region = region;
