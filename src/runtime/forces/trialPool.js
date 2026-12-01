@@ -32,16 +32,23 @@ import { trialOf } from "./planner.js";
 
 // How many cores try the copies, of the machine's: two are left to the page and the run, and none are used on a
 // machine of fewer than four (they would only take turns with the page). Each keeps a map of its own in memory.
-export const TRIAL_CORES_MOST = 6;
-export const trialCoresOf = (threads, most = TRIAL_CORES_MOST) => {
+// (Four: a turn's trying is held to a budget (Game/AI/forcesTurn.js SEARCH_BUDGET), and every core is a map more in
+// the tab's memory.)
+export const TRIAL_CORES_MOST = 4;
+// And no more than the machine's memory has room for (`memoryGb`, as the browser reports it: navigator.deviceMemory,
+// which says at most 8): each core holds the map, a few hundred megabytes in all with what it works out of it, and a
+// tab that runs out of memory is lost with the game in it. Where the memory is not told, it is not held against it.
+export const TRIAL_CORE_GB = 1.5;
+export const trialCoresOf = (threads, most = TRIAL_CORES_MOST, memoryGb = null) => {
   const count = Math.floor(Number(threads) || 0);
-  return count >= 4 ? Math.max(0, Math.min(most, count - 2)) : 0;
+  const room = Number(memoryGb) > 0 ? Math.floor((Number(memoryGb) - 2) / TRIAL_CORE_GB) : Infinity;
+  return count >= 4 ? Math.max(0, Math.min(most, count - 2, room)) : 0;
 };
 // Cores that fail this many times are not made again: the run's own core tries everything, as before.
 const LOSSES_MOST = 3;
 // How many runs' settings, and how many copies' packets, a core keeps.
 const SETTINGS_KEPT = 4;
-const PACKETS_KEPT = 96;
+const PACKETS_KEPT = 24;
 
 // A core's answer to what it is sent: the map (built at once), a run's setting, a copy's packet (kept), and a job
 // (tried on it: its standing after, or null where it could not be).
@@ -61,6 +68,11 @@ export const answerTrial = (state, message) => {
     if (!state.settings) state.settings = new Map();
     state.settings.set(message.setting.id, message.setting);
     while (state.settings.size > SETTINGS_KEPT) state.settings.delete(state.settings.keys().next().value);
+    return null;
+  }
+  // (A day's batch is over: its copies are let go, each a megabyte or more of a war.)
+  if (message?.kind === "forget") {
+    state.packets?.clear();
     return null;
   }
   if (message?.kind === "packet") {
@@ -235,6 +247,17 @@ export const createTrialPool = ({ size = 2, spawn = null, map = null, idleMs = 6
       }
       if (batch.left > 0) return;
       current = null;
+      // A copy is made for one look of one morning and tried in that morning's batch alone: once it is over, the cores
+      // let go of every copy they were sent (a long skip's war sent each core hundreds of them, kept by the hundred).
+      for (const core of cores) {
+        if (core.gone || core.packets.size === 0) continue;
+        core.packets.clear();
+        try {
+          core.worker.postMessage({ kind: "forget" });
+        } catch {
+          // (gone already)
+        }
+      }
       batch.resolve(batch.afters);
     }
   };

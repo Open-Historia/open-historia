@@ -70,9 +70,8 @@ const withDate = (tracks, date) => {
 // Keeps a run's ways a day at a time. `day(run)` is told each day once
 // everybody has marched (run.js step): it takes where each formation is now,
 // as the day's evening, and where it began the day for one it has not seen
-// before (one raised today began where it was raised).
-export const createTrackRecorder = () => {
-  const ways = new Map();
+// before (one raised today began where it was raised). (`ways`: those a checkpoint of a run kept, to go on from.)
+export const createTrackRecorder = (ways = new Map()) => {
   return {
     ways,
     day: (run) => {

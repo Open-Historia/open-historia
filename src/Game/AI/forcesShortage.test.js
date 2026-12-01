@@ -45,6 +45,7 @@ test("a shortage is an edge on the country's own troops, and none where it is sh
 });
 
 test("the turn's run is handed both: the shut sea and the shortage's edge", () => {
-  const source = fs.readFileSync(new URL("./forcesApply.js", import.meta.url), "utf8");
+  // (Where the run's input is made, in the worker or on the page: forcesTurnCore.js runArgsOf.)
+  const source = fs.readFileSync(new URL("./forcesTurnCore.js", import.meta.url), "utf8");
   assert.match(source, /seaOpen: setting\.seaOpen,\s*edgeOf: setting\.shortEdgeOf,/);
 });

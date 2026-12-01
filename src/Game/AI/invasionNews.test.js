@@ -100,7 +100,8 @@ test("the skip that covers an invasion is told it first, as the player's own doi
   // The skip's live records carry the block whole: no tier or focus cuts it (promptFocus.js trims the map's powers,
   // never a live block), and it is built with every player and with Rostra where the game has it.
   assert.match(functionBody("buildJumpLiveState"), /if \(variables\.forcesForecast\?\.block\) blocks\.push\(variables\.forcesForecast\.block\);/);
-  assert.match(read("forcesApply.js"), /players: fought\.setting\.players, posts: isActiveFeatureEnabled\("socialMedia"\), difficulty: fought\.setting\.difficulty \}\);/);
+  assert.match(read("forcesTurnCore.js"), /player, players: setting\.players, posts, difficulty: setting\.difficulty \}\);/);
+  assert.match(read("forcesApply.js"), /posts: isActiveFeatureEnabled\("socialMedia"\) \}/);
 });
 
 test("an invasion nobody plays made is answered in the same period too, by the country it was against", async () => {
@@ -129,7 +130,7 @@ test("the player's focus counts what its troops do among the player's business, 
   assert.match(segments, /forces: segmentForces\?\.news/);
   assert.match(segments, /const foreseenIncursions = incursionsFromForces\(variables\.forcesForecast\?\.result\?\.incursions/);
   assert.match(segments, /buildWorldInitiativeContextBackground\(\n\s*directorBundle,/);
-  assert.match(read("forcesApply.js"), /value\.news = playerForcesNews\(value\.result, \{ players: fought\.setting\.players, wars: world\?\.wars \}\);/);
+  assert.match(read("forcesTurnCore.js"), /value\.news = playerForcesNews\(fought, \{ players: setting\.players, wars: world\?\.wars \}\);/);
 });
 
 test("a ring the player's troops close is news of its own, once for each place however many days it closed", () => {

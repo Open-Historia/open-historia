@@ -339,5 +339,17 @@ export const createStaff = ({ players = [], every = STAFF_EVERY_DAYS, postureOf 
       warned(run, owner);
     }
   };
+  // What a checkpoint of a run keeps of its staff (run.js), and the same put back on a staff of a run that goes on
+  // from it: when each country last looked, who was making an incursion on it then, whether the wars have changed
+  // since the last morning (the run's relations are made again for the run that goes on), and what its command keeps.
+  staff.kept = (run) => ({ last, marks, current: seen !== null && seen === run.relations, began: seen !== null, command: typeof command.kept === "function" ? command.kept() : null });
+  staff.resume = (was, run) => {
+    last.clear();
+    for (const [key, day] of was.last) last.set(key, day);
+    marks.clear();
+    for (const [key, mark] of was.marks) marks.set(key, mark);
+    seen = was.current ? run.relations : was.began ? {} : null;
+    if (was.command && typeof command.resume === "function") command.resume(was.command);
+  };
   return staff;
 };

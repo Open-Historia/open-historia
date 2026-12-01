@@ -29,11 +29,12 @@ const COLUMNS = Math.round(360 / SQUARE_DEGREES);
 // The formations filed by square: { near(lng, lat, km) => [troop...] }, or null where the map is measured its own way.
 //   troops    the run's formations, each with lng, lat and `at`, its place in the run's list
 //   keep      (troop) => whether it is filed (one gone, or at sea, is not)
-export const fileNearby = (troops, measure, keep = () => true) => {
+//   was       what a checkpoint of a run kept of a filing (`kept`): the same squares, not filed again
+export const fileNearby = (troops, measure, keep = () => true, was = null) => {
   if (measure?.metric) return null;
-  const sheet = sheetOf(measure);
-  for (const troop of troops) if (keep(troop)) sheet.add(troop);
-  return { near: sheet.near };
+  const sheet = sheetOf(measure, was);
+  if (!was) for (const troop of troops) if (keep(troop)) sheet.add(troop);
+  return { near: sheet.near, kept: sheet.kept };
 };
 
 // The fewest kilometres a degree of a world projection measured its own way (globe.js metric) is anywhere on it:
@@ -55,22 +56,24 @@ const leastOfMetric = (metric) => {
 // of the place, in the order they were filed square by square. It files on any map: a world projection measured its
 // own way by the fewest kilometres a degree of it is anywhere (and where even that cannot be told, everything filed
 // is near everything).
-export const sheetOf = (measure) => {
+// (`was`: what a checkpoint kept of one, `kept`, to go on from.)
+export const sheetOf = (measure, was = null) => {
   const flat = Boolean(measure?.flat);
   const metric = measure?.metric ? leastOfMetric(measure.metric) : null;
-  const all = [];
+  const all = was?.all ?? [];
   if (measure?.metric && !metric) {
     return {
       add: (thing) => {
         if (Number.isFinite(thing?.lng) && Number.isFinite(thing?.lat)) all.push(thing);
       },
       near: () => all,
+      kept: () => ({ all, squares: null }),
     };
   }
   const perDegree = flat ? (measure.scale > 0 ? measure.scale : KM_PER_DEGREE) : KM_PER_DEGREE * (measure?.factor > 0 ? measure.factor : 1);
   const rowOf = (lat) => Math.floor(lat / SQUARE_DEGREES);
   const columnOf = (lng) => Math.floor((flat ? lng : homeLng(lng)) / SQUARE_DEGREES);
-  const squares = new Map();
+  const squares = was?.squares ?? new Map();
   const add = (thing) => {
     if (!Number.isFinite(thing?.lng) || !Number.isFinite(thing?.lat)) return;
     const key = rowOf(thing.lat) * 4 * COLUMNS + columnOf(thing.lng);
@@ -99,5 +102,5 @@ export const sheetOf = (measure) => {
     }
     return found;
   };
-  return { add, near };
+  return { add, near, kept: () => ({ all, squares }) };
 };

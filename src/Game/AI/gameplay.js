@@ -9561,6 +9561,8 @@ const applySimulationResult = async ({
       const action = normalizeArray(baseActions).find((entry) => normalizeString(entry?.id) === id);
       return action ? orderOwner(action, baseGame) : "";
     },
+    // (Each day fought again, where the story changed the war: forcesTurnCore.js applyTurn.)
+    onDay: (day, days) => phases?.enter("recordingWar", { detail: `day ${day} of ${days}` }),
   });
   if (turnForces) freshEvents.splice(0, freshEvents.length, ...turnForces.events);
   // What the story told the armies that could not be done (a place the map has not, no formations left), told the
@@ -13727,7 +13729,8 @@ export const prethinkFronts = ({ days = 30, signal = null } = {}) => {
 // The forces engine's next period, fought ahead while the player reads (forcesPrethink.js): the very forecast a skip
 // of `days` makes before its story is asked for (forcesApply.js forecastTurnForces), on the world as that skip reads
 // it, so that a skip of that length with nothing changed finds it fought and kept. Nothing is written and no model is
-// asked; never while a turn is being worked out.
+// asked; never while a turn is being worked out. Fought in the land war's own worker only (`pageToo: false`), never
+// holding the page, and its checkpoints kept there for the run that applies the story (forcesTurnCore.js applyTurn).
 export const prethinkForces = async ({ days = 30, signal = null } = {}) => {
   if (isSimulationBusy()) return null;
   const bundle = withBoardsLent(await readGameStateBundle({ force: true }));
@@ -13743,6 +13746,7 @@ export const prethinkForces = async ({ days = 30, signal = null } = {}) => {
     requestedDays: span,
     loadRegions: createRenderedRegionsReader(),
     signal,
+    pageToo: false,
   });
 };
 
@@ -19823,6 +19827,8 @@ export const simulateTimelineJump = async ({ days, mode = "jump", onEvents, onPr
     requestedDays: safeDays,
     loadRegions: createRenderedRegionsReader(),
     signal,
+    // (Each day as it is fought, for the player to see the war going on.)
+    onDay: (day, days) => phases.enter("fighting", { detail: `day ${day} of ${days}` }),
   });
   // (It rides with the variables the skip's prompt is built from.)
   if (forcesForecast) variables.forcesForecast = forcesForecast;

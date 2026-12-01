@@ -19,12 +19,15 @@
 // calls this off too, so every place that stops or starts thinking ahead does
 // both).
 //
-// THE SEAM. How the period is fought ahead is `foresee`: by default the
-// forecast on the page (it gives way to the page after every day, and the
-// commanders' copies of the war are tried on the trial pool's worker cores:
-// runtime/forces/trialPool.js). Where the whole run is fought in a worker of
-// its own, with checkpoints the applied run goes on from, that worker's
-// forecast is handed in here (setForcesForesee) and nothing else changes.
+// THE SEAM. How the period is fought ahead is `foresee`: the land war's own
+// worker's forecast (forcesTurnWorker.js, by gameplay.js prethinkForces and
+// forcesApply.js forecastTurnForces with `pageToo` false). It is fought there
+// whole, never on the page, and the worker keeps its checkpoints: a skip of
+// that length finds the forecast made (forecastTurnForces keeps it by what it
+// was fought from), and the run that applies the story goes on from the last
+// checkpoint before the first day the story changed anything
+// (forcesTurnCore.js applyTurn). Where no worker can be had nothing is fought
+// ahead. Another may be handed in (setForcesForesee): a test's, or none.
 
 import { forcesAllowed } from "./frontsGate.js";
 import { prethinkForces } from "./gameplayLazy.js";
@@ -35,14 +38,14 @@ export const FORCES_PRETHINK_DELAY_MS = 2500;
 // Where no skip has been made on this device yet: a month.
 export const FORCES_PRETHINK_DAYS = 30;
 
-const pageForesee = (asked) => prethinkForces(asked);
-let foresee = pageForesee;
+const workerForesee = (asked) => prethinkForces(asked);
+let foresee = workerForesee;
 let timer = null;
 let running = null;
 
-// How the period is fought ahead: ({ days, signal }) => Promise. None given puts back the page's own.
+// How the period is fought ahead: ({ days, signal }) => Promise. None given puts back the worker's forecast.
 export const setForcesForesee = (given) => {
-  foresee = typeof given === "function" ? given : pageForesee;
+  foresee = typeof given === "function" ? given : workerForesee;
 };
 
 // Whether this screen fights ahead at all.

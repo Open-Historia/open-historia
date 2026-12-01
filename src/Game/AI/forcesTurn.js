@@ -33,12 +33,13 @@ import { diffGameDays } from "../../runtime/gameDates.js";
 import { forcesSpan } from "../../runtime/forces/span.js";
 import { landWorth, mixOf, readMilitary } from "../../runtime/fronts/military.js";
 import { forceGroupDescription, normalizeGroupOp } from "../../runtime/groups.js";
-import { FULL_STRENGTH, LAND_KINDS, MEN_PER_FORMATION, STARVING_LOSS } from "../../runtime/forces/constants.js";
+import { FULL_FIDELITY, FULL_STRENGTH, LAND_KINDS, MEN_PER_FORMATION, STARVING_LOSS, TRIAL_FIDELITY } from "../../runtime/forces/constants.js";
 import { armySizeOf, standingSizeOf } from "../../runtime/forces/muster.js";
 import { PLANS, createCommander } from "../../runtime/forces/planner.js";
 import { forcesEdgeOf } from "../../runtime/forces/edge.js";
 import { FAIR_EDGE } from "../../runtime/forces/tilt.js";
 import { normalizeWarOutcomes } from "../../runtime/warOutcomes.js";
+import { copier } from "../../runtime/forces/copy.js";
 import { createForcesRun } from "../../runtime/forces/run.js";
 import { createStaff } from "../../runtime/forces/staff.js";
 import { forewarnStaff } from "../../runtime/forces/intel.js";
@@ -53,7 +54,25 @@ import { eventPartyNames } from "./eventParties.js";
 // The small search a country nobody plays makes before it gives a plan (planner.js createCommander): the first
 // three plans its network puts first, each tried four days ahead on a copy of the war. Only where what it has learnt
 // is a network (plannerPolicy.js); "Both": a detailed reading and a small search in a game (the owner, 2026-11-18).
-export const COMMANDER_SEARCH = Object.freeze({ shortlist: 3, days: 4 });
+// "this is ridiculous" (the owner, 2026-11-29, of a 90-day skip whose war was still being fought after six minutes):
+// most of a long war's time was its commanders trying plans on copies of it, every country at war every few days. A
+// turn's whole run may spend so much on trying (copy-days: planner.js searchCost), spread over its days; past it, a
+// commander gives what its judgement puts first. A week's skip of a big war still tries most of its looks; a
+// season's tries the first few of each stretch of days. Counted in the war's own terms, so the same turn is the same
+// war on any machine. (One budget a run, whichever commander spends it: commanderByDifficulty.)
+export const SEARCH_BUDGET = 16000;
+export const COMMANDER_SEARCH = Object.freeze({ shortlist: 3, days: 4, budget: SEARCH_BUDGET });
+// And the ground: a war's day works out the ground its troops take in full (every stroke, line and neck, the narrow
+// ground closed, each evening's taking laid down and traced, regions settled into parts: runtime/forces/taking.js),
+// and that grows with the ground taken; a season of a big war took four seconds a day by its end, and the owner's
+// month of his US-Mexico war with four other wars, in a browser, seven seconds a day (most of it the ground: the
+// strokes swept between neighbours, the narrow ground closed, each evening traced). A skip of more than
+// FULL_GROUND_DAYS_MOST days works its ground out as a commander's copy of the war does (constants.js TRIAL_FIDELITY:
+// a band a formation, regions handed over as they are fought for, nothing traced), the same on every machine: its
+// whole run some three times quicker, and the map shows its ground as the bands its troops laid. A fortnight or less
+// is worked out in full.
+export const FULL_GROUND_DAYS_MOST = 14;
+export const groundFidelityOf = (days) => (Number(days) > FULL_GROUND_DAYS_MOST ? TRIAL_FIDELITY : FULL_FIDELITY);
 // Who leads a country that fights a person, by the game's difficulty: "Difficulty sets the commander: Easy gets the
 // plainer commander, Normal the current one, Hard one that also weighs your likely replies" (the owner, 2026-10-16,
 // of the old battlefields, runtime/fronts/mind/commanders.js). On the forces engine the commander is one network with
@@ -61,8 +80,8 @@ export const COMMANDER_SEARCH = Object.freeze({ shortlist: 3, days: 4 });
 // the current one tries the three it puts first; the thorough one tries every plan there is. A country that fights no
 // person is led by the current one at every level, and one a scenario's designer meant to lose (its warOutcomes) by
 // the plainer one, at every level.
-export const COMMANDER_PLAINER = Object.freeze({ shortlist: 1, days: 4 });
-export const COMMANDER_THOROUGH = Object.freeze({ shortlist: PLANS.length, days: 4 });
+export const COMMANDER_PLAINER = Object.freeze({ shortlist: 1, days: 4, budget: SEARCH_BUDGET });
+export const COMMANDER_THOROUGH = Object.freeze({ shortlist: PLANS.length, days: 4, budget: SEARCH_BUDGET });
 export const COMMANDER_OF_DIFFICULTY = Object.freeze({
   "very-easy": COMMANDER_PLAINER,
   easy: COMMANDER_PLAINER,
@@ -104,10 +123,14 @@ export const meantLosers = (wars, outcomes) => {
 };
 
 // The commanders of a run, one for each search (createCommander), chosen for each country as it looks: a staff's
-// `command` (runtime/forces/staff.js), in one go or in two halves as the one it is given looks.
-export const commanderByDifficulty = ({ difficulty, facing, losers, pool }) => {
+// `command` (runtime/forces/staff.js), in one go or in two halves as the one it is given looks. They spend one budget
+// of trying between them (planner.js `purse`), over the run's `span` days; and what each keeps is kept for a
+// checkpoint of the run and put back on the run that goes on from it (`kept`, `resume`: run.js checkpoint).
+const SEARCH_NAMES = new Map([[COMMANDER_PLAINER, "plainer"], [COMMANDER_SEARCH, "search"], [COMMANDER_THOROUGH, "thorough"]]);
+export const commanderByDifficulty = ({ difficulty, facing, losers, pool, span = 1 }) => {
   const made = new Map();
-  const commanderFor = (search) => made.get(search) ?? made.set(search, createCommander({ search, pool })).get(search);
+  const purse = { spent: 0 };
+  const commanderFor = (search) => made.get(search) ?? made.set(search, createCommander({ search: { ...search, span }, pool, purse })).get(search);
   const searchOf = (owner) => {
     const key = nameKey(owner);
     if (losers.has(key)) return COMMANDER_PLAINER;
@@ -122,6 +145,20 @@ export const commanderByDifficulty = ({ difficulty, facing, losers, pool }) => {
   };
   command.pool = pool;
   command.searchOf = searchOf;
+  // (Each commander made so far, by its search's name, and what the run's trying has cost.)
+  command.kept = () => ({
+    spent: purse.spent,
+    made: [...made].map(([search, one]) => [SEARCH_NAMES.get(search), typeof one.kept === "function" ? one.kept() : null]),
+  });
+  command.resume = (was) => {
+    for (const [name, kept] of list(was?.made)) {
+      const search = [...SEARCH_NAMES].find(([, known]) => known === name)?.[0];
+      if (!search) continue;
+      const one = commanderFor(search);
+      if (kept && typeof one.resume === "function") one.resume(kept);
+    }
+    purse.spent = Number(was?.spent) || 0;
+  };
   return command;
 };
 
@@ -243,6 +280,7 @@ export const forcesMoments = ({ events = [], warsBefore = [], warsAfter = null, 
 //             (runtime/forces/ground.js traceFill) for the map
 //   recordTracks  whether the way each formation goes is kept with its forces, for the map's arrows
 //             (runtime/forces/tracks.js): for a turn's run, whose forces the world keeps
+//   fidelity  how finely its ground is worked out (constants.js; groundFidelityOf a turn's days, for the game)
 //   pool      the cores the commanders' copies of the war are tried on, together (runtime/forces/trialPool.js): the
 //             run is then stepped by stepAsync (runTurnForces), and comes to the same days as without
 //   spies     the world's agents, where the game has espionage: a country nobody plays digs in against the attacks
@@ -255,7 +293,7 @@ export const forcesMoments = ({ events = [], warsBefore = [], warsAfter = null, 
 //   operations  the Boards' operations under way that move troops (runtime/forces/operations.js readOperations): on
 //             the first day those not yet sent are, and those no longer under way are called off. null leaves the
 //             Boards out
-export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, fromDate = "", requestedDays = 0, toDate = "", seed = "", era = 2, players = [], events = [], warsAfter = null, postures = [], access = null, seaOpen = null, military = true, terrainAreas = [], script = [], command = null, drawFills = false, recordTracks = false, pool = null, spies = [], difficulty = "", outcomes = [], edgeOf = null, orderOwners = null, operations = null } = {}) => {
+export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, fromDate = "", requestedDays = 0, toDate = "", seed = "", era = 2, players = [], events = [], warsAfter = null, postures = [], access = null, seaOpen = null, military = true, terrainAreas = [], script = [], command = null, drawFills = false, recordTracks = false, pool = null, spies = [], difficulty = "", outcomes = [], edgeOf = null, orderOwners = null, operations = null, fidelity = FULL_FIDELITY } = {}) => {
   const span = forcesSpan({ fromDate, toDate, requestedDays, events });
   const moments = forcesMoments({ events, warsBefore: world.wars, warsAfter, postures, fromDate, days: span.days, dayOf: span.dayOf, orderOwners });
   const byDay = new Map();
@@ -313,6 +351,7 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
     forces: world.forces,
     wars: world.wars,
     drawFills: drawFills === true,
+    fidelity: fidelity === TRIAL_FIDELITY ? TRIAL_FIDELITY : FULL_FIDELITY,
     recordTracks: recordTracks === true,
     days: span.days,
     date: fromDate,
@@ -348,13 +387,13 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
     script: [...list(script), ...moments.filter((moment) => moment.script).map((moment) => ({ day: moment.day, ...moment.script }))],
     // Every country nobody plays is led by the commander (runtime/forces/planner.js): it reads its war and
     // decides, by what it has learnt, which way of fighting it calls for.
-    // (By the difficulty, for those that fight a person: commanderByDifficulty.) And one that has an agent inside an
-    // enemy's country reads that enemy's plans as they stand at each of its looks, and prepares for them
-    // (runtime/forces/intel.js).
+    // (By the difficulty, for those that fight a person: commanderByDifficulty, trying plans within the run's budget
+    // over its days.) And one that has an agent inside an enemy's country reads that enemy's plans as they stand at
+    // each of its looks, and prepares for them (runtime/forces/intel.js).
     staff: createStaff({
       players,
       postureOf: (owner) => leaning.get(fold(owner)) ?? "attack",
-      command: typeof command === "function" ? command : commanderByDifficulty({ difficulty, facing, losers, pool }),
+      command: typeof command === "function" ? command : commanderByDifficulty({ difficulty, facing, losers, pool, span: span.days }),
       forewarn: list(spies).length > 0 ? forewarnStaff({ spies, feints: stored.feints, played: players }) : null,
     }),
     // Where the story pulled a country's troops back from: its staff sends none there on any look, the first of a
@@ -372,8 +411,9 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
         }
       },
     },
-    onDay: (run, day) => {
-      // (The Boards' operations, through the same door as every order, before any staff looks: operations.js.)
+    onDay: Object.assign((run, day) => {
+      // (The Boards' operations, through the same door as every order, before any staff looks: operations.js. What
+      // was sent is the run's own (run.sent), kept with a checkpoint of it.)
       if (day === 0 && Array.isArray(operations)) run.sent = carryOutOperations(run, operations, { sent: stored.sent, played });
       for (const moment of byDay.get(day) ?? []) {
         if (moment.wars) run.setWars(moment.wars);
@@ -389,7 +429,19 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
           }
         }
       }
-    },
+    }, {
+      // (What a checkpoint of the run keeps of it, and the same put back: how the story has leant on each staff, since
+      // when, and where it pulled troops back from: what stands of it, `standing`.)
+      kept: () => ({ leaning, leaned, holdOff }),
+      resume: (was) => {
+        leaning.clear();
+        for (const [key, posture] of was.leaning) leaning.set(key, posture);
+        leaned.clear();
+        for (const [key, entry] of was.leaned) leaned.set(key, entry);
+        holdOff.clear();
+        for (const [key, entry] of was.holdOff) holdOff.set(key, entry);
+      },
+    }),
   };
 };
 
@@ -432,6 +484,14 @@ const createWarCount = (run, era) => {
       effort: [...effort.values()],
       attrition: [...worn.values()].map((entry) => ({ ...entry, lost: Math.round(entry.lost * 10) / 10, men: Math.round((entry.lost / FULL_STRENGTH) * MEN_PER_FORMATION[era]), days })),
     }),
+    // (What a checkpoint of the run keeps of the count, as data, and the same put back: runTurnForces.)
+    kept: () => ({ effort, worn }),
+    resume: (was) => {
+      effort.clear();
+      for (const [key, entry] of was.effort) effort.set(key, entry);
+      worn.clear();
+      for (const [key, entry] of was.worn) worn.set(key, entry);
+    },
   };
 };
 
@@ -470,20 +530,39 @@ export const demobilise = (forces, { foughtIn = new Set(), fights = () => false,
 
 // A turn's land war: the run, stepped (yielding to the page every few days
 // where `pause` is given), and its result.
-export const runTurnForces = async ({ pause = null, pauseEvery = 10, ...given } = {}) => {
+//   onDay            (day, days) => void, as each day is done: for the player to see the war going on
+//   checkpointEvery  so many days apart, and on the last morning, the run is checkpointed (runtime/forces/run.js
+//                    checkpoint): `checkpoints`, [{ day, checkpoint }], beside the result. 0 for none
+//   from             a checkpoint of this very run (the same world, seed and script, and the same days until its
+//                    morning: resumeDayOf), gone on with from its morning with this input
+export const runTurnForces = async ({ pause = null, pauseEvery = 10, onDay = null, checkpointEvery = 0, from = null, ...given } = {}) => {
   const input = forcesInput(given);
-  const run = createForcesRun(input);
+  const run = createForcesRun(input, from?.turn ? from.engine : from);
   const count = createWarCount(run, run.era);
   const foughtIn = new Set();
-  for (let day = 0; day < input.days; day += 1) {
+  // (A checkpoint of a turn's run is the engine's run's (run.js checkpoint) with what is counted here beside it, each
+  // copied for the run that goes on from it: a checkpoint may be gone on from again.)
+  if (from?.turn) {
+    const was = copier()(from.turn);
+    count.resume(was.count);
+    for (const key of was.foughtIn) foughtIn.add(key);
+  }
+  const checkpoints = [];
+  const every = Math.max(0, Math.round(Number(checkpointEvery) || 0));
+  const checkpoint = () => ({ engine: run.checkpoint(), turn: copier()({ count: count.kept(), foughtIn }) });
+  for (let day = run.day; day < input.days; day += 1) {
+    // (Not on the first morning: going on from there is fighting the run whole.)
+    if (every > 0 && day > 0 && day % every === 0) checkpoints.push({ day, checkpoint: checkpoint() });
     count.morning();
     // (With a pool of cores, the commanders' copies of the war are tried on them while this one waits: runtime/forces/trialPool.js.)
     if (given.pool) await run.stepAsync();
     else run.step();
     count.evening();
     for (const troop of run.troops) if (!troop.gone && run.relations.atWar(troop.owner)) foughtIn.add(troop.key);
+    if (typeof onDay === "function") onDay(day + 1, input.days);
     if (typeof pause === "function" && (day + 1) % pauseEvery === 0) await pause();
   }
+  if (every > 0) checkpoints.push({ day: run.day, checkpoint: checkpoint() });
   // (A posture, a scenario's front's or the story's, stands no longer once its country is at war no more.)
   input.standing?.endPeace?.((owner) => run.relations.atWar(owner));
   const result = run.result();
@@ -503,7 +582,57 @@ export const runTurnForces = async ({ pause = null, pauseEvery = 10, ...given } 
   // engine's), and what the war did to each besides the ground (createWarCount): the turn's weariness and war resources.
   const manpower = result.drawn.map((entry) => ({ name: entry.owner, drawn: entry.men, returned: returned.get(nameKey(entry.owner))?.men ?? 0 }));
   for (const [key, entry] of returned) if (!result.drawn.some((drawn) => nameKey(drawn.owner) === key)) manpower.push({ name: entry.name, drawn: 0, returned: entry.men });
-  return { ...result, forces: after.forces, manpower, ...count.write(run.day), fromDate: given.fromDate, dateOf: input.dateOf };
+  return { ...result, forces: after.forces, manpower, ...count.write(run.day), fromDate: given.fromDate, dateOf: input.dateOf, ...(every > 0 ? { checkpoints } : {}) };
+};
+
+// What a turn's run is told happens on which of its days, as resumeDayOf compares two of them: how many days it has,
+// the date of each, what the story's events and the war ledger put on each day (forcesMoments), and the script it is
+// told whole before its first day; and what it reads from its first morning to its last beside the world it is fought
+// on (`fixed`: the Boards' operations, sent on the first day; the agents a staff reads its enemies' plans by; the
+// game's difficulty and the scenario's meant outcomes, which give the edges and the commanders): any of them other,
+// and nothing of the run is the same from its first day.
+//   orderOwners  as forcesMoments: a player's own command, on the day of the event that resolves its order
+//   fixed        { operations, spies, difficulty, outcomes }, as the run is given them (forcesInput)
+export const forcesPlanOf = ({ fromDate = "", toDate = "", requestedDays = 0, events = [], warsBefore = [], warsAfter = null, postures = [], orderOwners = null, fixed = {} } = {}) => {
+  const span = forcesSpan({ fromDate, toDate, requestedDays, events });
+  const moments = forcesMoments({ events, warsBefore, warsAfter, postures, fromDate, days: span.days, dayOf: span.dayOf, orderOwners });
+  const byDay = new Map();
+  for (const moment of moments) {
+    if (moment.script) continue;
+    (byDay.get(moment.day) ?? byDay.set(moment.day, []).get(moment.day)).push(moment);
+  }
+  return {
+    days: span.days,
+    dates: Array.from({ length: span.days + 1 }, (_, day) => span.dateOf(day)),
+    told: [...byDay].map(([day, list]) => [day, JSON.stringify(list)]).sort((one, other) => one[0] - other[0]),
+    script: JSON.stringify(moments.filter((moment) => moment.script).map((moment) => [moment.day, moment.script])),
+    fixed: JSON.stringify([
+      Array.isArray(fixed?.operations) ? fixed.operations : null,
+      list(fixed?.spies),
+      clean(fixed?.difficulty),
+      list(fixed?.outcomes),
+    ]),
+  };
+};
+
+// The first morning on which a turn's run as `applied` would be told anything other than as `before` was: what
+// changes on that day (a war, an order, a region handed over, a lean on a staff), a day dated otherwise, or the end of
+// either. A run of `before` checkpointed on a morning no later than this one may be gone on with as `applied`
+// (runTurnForces `from`): every day before it was the same day. 0 where the script differs (the run is told it whole
+// before its first day). Both runs are of the same world, seed and setting: that is the caller's to know.
+export const resumeDayOf = (before, applied) => {
+  if (!before || !applied || before.script !== applied.script || before.fixed !== applied.fixed) return 0;
+  let day = Math.min(before.days, applied.days);
+  for (let at = 0; at <= day; at += 1) {
+    if (before.dates[at] !== applied.dates[at]) {
+      day = at;
+      break;
+    }
+  }
+  const told = new Map(before.told);
+  const telling = new Map(applied.told);
+  for (const at of new Set([...told.keys(), ...telling.keys()])) if (told.get(at) !== telling.get(at)) day = Math.min(day, at);
+  return Math.max(0, day);
 };
 
 const listed = (names) => (names.length <= REPORT_NAMES_MOST

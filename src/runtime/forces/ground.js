@@ -210,9 +210,12 @@ export const SPOTS_MOST = 4;
 //             `daily`: the ground of a war's run (run.js), laid down each
 //             evening (layDown) and keeping what it lets go (`gone`); a copy
 //             of it trying a plan is not
+//             `resume`: the ground as a checkpoint of it left it (`checkpoint`, copied for this ground alone): it
+//             goes on from there, its claims not read again
 export const createGround = (atlas, holders, stored = {}) => {
   const { flat } = atlas.measure;
   const daily = stored?.daily === true;
+  const resume = stored?.resume ?? null;
   const lists = new Map();
   const versions = new Map();
   const measured = new Map();
@@ -228,9 +231,9 @@ export const createGround = (atlas, holders, stored = {}) => {
     }
   }
   const touched = new Set();
-  let clock = Math.max(0, Math.round(Number(stored?.clock) || 0));
+  let clock = Math.max(0, Math.round(Number(resume ? resume.clock : stored?.clock) || 0));
   // (The day this ground was read on: what was laid before it is what the run was handed.)
-  const begun = clock;
+  const begun = resume ? resume.begun : clock;
   // The regions with strokes laid since they were last laid down (layDown), and of a war's run, what it let go of
   // each region's ground: [{ to, base, rows: [[since, row], ...] }], each the region's rows as they stood when they
   // went, each with the day it had stood as it was since.
@@ -427,7 +430,7 @@ export const createGround = (atlas, holders, stored = {}) => {
   };
 
   const bases = stored?.bases && typeof stored.bases === "object" ? stored.bases : null;
-  for (const [id, rows] of Object.entries(stored?.claims && typeof stored.claims === "object" ? stored.claims : {})) {
+  for (const [id, rows] of Object.entries(!resume && stored?.claims && typeof stored.claims === "object" ? stored.claims : {})) {
     const region = atlas.indexOf.get(id);
     if (region === undefined) continue;
     // (Handed over whole in the records since its ground was laid: all of it is its new holder's.)
@@ -471,7 +474,9 @@ export const createGround = (atlas, holders, stored = {}) => {
   // (claim, fill): filed again from nothing whenever a band had been laid since, a day in a region of thousands of
   // bands was mostly filing them again, and a commander's copies of the war, four days each, did so all the more
   // (the owner's month in Mexico, 2026-11-28).
-  const fileRecords = (records, region) => {
+  // (`was`: the filing as a checkpoint kept it, { squares, wide, turn }: the same squares in the same order, not filed
+  // again.)
+  const fileRecords = (records, region, was = null) => {
     const record = atlas.regions[region];
     const { kx, ky } = record;
     let west = Infinity;
@@ -488,9 +493,9 @@ export const createGround = (atlas, holders, stored = {}) => {
     const rows = Math.max(1, Math.ceil(((north - south) * ky) / FILE_KM));
     const colAt = (km) => Math.max(0, Math.min(cols - 1, Math.floor(km / FILE_KM)));
     const rowAt = (km) => Math.max(0, Math.min(rows - 1, Math.floor(km / FILE_KM)));
-    const squares = Array.from({ length: cols * rows }, () => []);
-    const wide = [];
-    let turn = 0;
+    const squares = was ? was.squares : Array.from({ length: cols * rows }, () => []);
+    const wide = was ? was.wide : [];
+    let turn = was ? was.turn : 0;
     // (The squares a band's box meets.)
     const boxOf = (band) => {
       cornersOf(band, region);
@@ -574,11 +579,13 @@ export const createGround = (atlas, holders, stored = {}) => {
       const [c0, c1, r0, r1] = boxOf(made);
       for (let row = r0; row <= r1; row += 1) for (let col = c0; col <= c1; col += 1) squares[row * cols + col].push(made);
     };
-    for (const made of records) add(made);
+    if (!was) for (const made of records) add(made);
     return {
       records,
       region,
       wide,
+      // (What a checkpoint keeps of the filing.)
+      kept: () => ({ squares, wide, turn }),
       // (Whether the region lies within one turn of the world, where boxes measured from different corners agree.)
       plain: flat || (west >= -180 && east <= 180),
       at: (lng, lat) => squares[rowAt((lat - south) * ky) * cols + colAt(across(lng - west) * kx)],
@@ -1408,7 +1415,55 @@ export const createGround = (atlas, holders, stored = {}) => {
     });
   };
 
+  // Going on from a checkpoint: everything the ground holds, as it held it then.
+  if (resume) {
+    for (const [region, records] of resume.lists) lists.set(region, records);
+    for (const [region, version] of resume.versions) versions.set(region, version);
+    for (const [region, made] of resume.measured) measured.set(region, made);
+    for (const [region, names] of resume.marked) marked.set(region, names);
+    for (const [region, base] of resume.markedBase) markedBase.set(region, base);
+    for (const region of resume.touched) touched.add(region);
+    for (const region of resume.freshIn) freshIn.add(region);
+    for (const [region, by] of resume.laidBy) laidBy.set(region, by);
+    for (const [region, entries] of resume.gone) gone.set(region, entries);
+    for (const region of resume.foldedHanded) foldedHanded.add(region);
+    for (const [region, made] of resume.spotsMade) spotsMade.set(region, made);
+    for (const entry of resume.filed) filedNow.set(entry.region, fileRecords(entry.records, entry.region, entry));
+  }
+
   return {
+    // What a checkpoint keeps of this ground (run.js checkpoint): all it holds, through the run's copy (copy.js
+    // copier), for a ground made from it (`resume`) to go on as this one would. What is read of a day's taking once
+    // and never changed (its outline, the places it holds, its squares), and every record's outline, are pointed at,
+    // not copied: `shared`, for the copy that resumes it to point at the same.
+    checkpoint: (copy) => {
+      const shared = [];
+      const share = (thing) => {
+        if (thing && typeof thing === "object") {
+          copy.keep(thing);
+          shared.push(thing);
+        }
+      };
+      for (const records of lists.values()) {
+        for (const record of records) {
+          share(record.shape);
+          if (record.day) {
+            share(record.read);
+            share(record.held);
+            share(record.odd);
+            share(record.cells);
+            share(record.ways);
+            share(record.packed);
+          }
+        }
+      }
+      const filed = [];
+      for (const [region, kept] of filedNow) filed.push({ region, records: kept.records, ...kept.kept() });
+      return {
+        shared,
+        state: copy({ lists, versions, measured, marked, markedBase, touched, clock, begun, freshIn, laidBy, gone, foldedHanded, spotsMade, filed }),
+      };
+    },
     holderAt,
     sharesOf,
     shareOf,

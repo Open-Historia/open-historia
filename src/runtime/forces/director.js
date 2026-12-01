@@ -93,7 +93,7 @@ export const createDirector = ({ script = [], players = [], settled = [] } = {})
   const stands = new Map();
   let begun = false;
 
-  return (run) => {
+  const direct = (run) => {
     const { atlas, holders, relations, ground, era } = run;
     run.driven = new Map();
     for (const troop of run.troops) troop.drive = null;
@@ -266,4 +266,18 @@ export const createDirector = ({ script = [], players = [], settled = [] } = {})
       }
     }
   };
+  // What a checkpoint keeps (run.js), and the same put back: how far the script has come, the drives under way, and
+  // what the story has settled so far. (The script itself is the run's input: one resumed is given the same.)
+  direct.kept = () => ({ done: entries.map((entry) => entry.done), drives, stands, begun });
+  direct.resume = (was) => {
+    entries.forEach((entry, at) => {
+      entry.done = was.done[at] === true;
+    });
+    drives.clear();
+    for (const [key, drive] of was.drives) drives.set(key, drive);
+    stands.clear();
+    for (const [region, land] of was.stands) stands.set(region, land);
+    begun = was.begun;
+  };
+  return direct;
 };

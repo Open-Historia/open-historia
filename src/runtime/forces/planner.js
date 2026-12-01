@@ -1020,6 +1020,16 @@ export const prepareLook = (run, owner, posture = "attack", { weights = PLANNER_
 
 // ---- the commander ---------------------------------------------------------------------
 
+// What a look's trying costs, in copy-days: the formations of the war it is made of (theatreOf), times its days, times
+// the copies it tries (each plan against each reply). Counted whether or not a copy was tried before (tryouts): what
+// a run may spend is the same however many of its copies a machine happens to know.
+export const searchCost = (run, owner, { plans = 0, replies = 0, days = LOOK_DAYS } = {}) => {
+  const theatre = theatreOf(run, owner);
+  let formations = 0;
+  for (const troop of run.troops) if (!troop.gone && theatre.has(troop.key)) formations += 1;
+  return formations * Math.max(0, days) * Math.max(0, plans) * Math.max(1, replies);
+};
+
 // A commander, as a staff's `command`: (run, owner, posture) => void.
 //   policy    what it has learnt (plannerPolicy.js): it decides by this, and tries nothing out
 //   teacher   training only: { weights, days, replies, robust } has every plan tried on a copy at every look
@@ -1031,15 +1041,35 @@ export const prepareLook = (run, owner, posture = "attack", { weights = PLANNER_
 //   search    { shortlist, days, replies?, robust? }: the plans its judgement puts first, so many, each tried on a copy of the war for
 //             so many days (rehearsePlans), and the best of them given. The owner, 2026-11-18, of a commander
 //             that could not learn from its reading what the search sees: "Both": the reading made detailed, and a
-////             small search in a game. Only where what it has learnt is a network; null for none
+//             small search in a game. Only where what it has learnt is a network; null for none.
+//             `budget`, `span`: how much trying a whole run may cost (copy-days: each copy's formations times its
+//             days, as searchCost counts them), spread over its `span` days: a look tries its plans only while what
+//             the run's looks have cost so far, with this one's, is within what the days gone by allow; past it, the
+//             commander gives what its judgement puts first, as a commander with no search does. Counted in the war's
+//             own terms, never by a clock, so the same war is the same war on any machine. With no budget, every
+//             look tries its plans
+//   purse     { spent }: what the run's trying has cost, shared by the commanders of one run (Game/AI/forcesTurn.js
+//             commanderByDifficulty), so that their budget is the run's one budget. Its own where none is given
 //   pool      where the search's copies may be tried on other cores together (trialPool.js), for a run stepped by
 //             stepAsync. With or without one, every country that looks on a day reads its war as the morning left
 //             it, before any of them gives its orders; their copies are tried, and each then gives its plan in turn
 //             by its name (staff.js createStaff). The same war on one core or on sixteen: a copy comes to the same
 //             end wherever it is tried, and the plans are weighed and given in the same order
-export const createCommander = ({ policy = PLANNER_POLICY, teacher = null, follow = "policy", plans = PLANS, tell = null, search = null, pool = null } = {}) => {
+export const createCommander = ({ policy = PLANNER_POLICY, teacher = null, follow = "policy", plans = PLANS, tell = null, search = null, pool = null, purse = null } = {}) => {
   // (What each country's war stood at its last look: how it has moved since is part of its reading.)
   const lastLook = new Map();
+  // (What the run's looks have cost so far, in copy-days: the run's one purse where its commanders share it.)
+  const spending = purse && typeof purse === "object" ? purse : { spent: 0 };
+  if (!(Number(spending.spent) >= 0)) spending.spent = 0;
+  const budget = Number(search?.budget) > 0 ? Number(search.budget) : Infinity;
+  const span = Math.max(1, Math.round(Number(search?.span) || 1));
+  const affords = (run, owner, shortlist) => {
+    if (budget === Infinity) return true;
+    const cost = searchCost(run, owner, { plans: shortlist.length, replies: Array.isArray(search.replies) ? search.replies.length : 0, days: Number(search.days) || LOOK_DAYS });
+    if (spending.spent + cost > (budget * Math.min(span, run.day + 1)) / span) return false;
+    spending.spent += cost;
+    return true;
+  };
   const searching = Boolean(search) && policy?.kind === "net" && Number(search.shortlist) > 1;
   // The morning's reading, the call-up, and the search's copies to be tried (null where it has nobody on land).
   const read = (run, owner, posture) => {
@@ -1054,8 +1084,10 @@ export const createCommander = ({ policy = PLANNER_POLICY, teacher = null, follo
     lastLook.set(nameKey(owner), standing);
     const decided = choosePlan(policy, features, allowed, detail);
     // A game's small search: its judgement's first few, to be tried and weighed.
-    const look = searching
-      ? prepareLook(run, owner, posture, { days: Number(search.days) || LOOK_DAYS, plans: shortlistOf(policy, features, allowed, Number(search.shortlist), detail).map((name) => byName.get(name)), replies: search.replies ?? null, robust: Number(search.robust ?? 0.5) })
+    const shortlist = searching ? shortlistOf(policy, features, allowed, Number(search.shortlist), detail) : [];
+    // (Past what the run may spend on trying, its judgement's first.)
+    const look = searching && affords(run, owner, shortlist)
+      ? prepareLook(run, owner, posture, { days: Number(search.days) || LOOK_DAYS, plans: shortlist.map((name) => byName.get(name)), replies: search.replies ?? null, robust: Number(search.robust ?? 0.5) })
       : null;
     return { byName, war, features, detail, decided, look };
   };
@@ -1108,9 +1140,18 @@ export const createCommander = ({ policy = PLANNER_POLICY, teacher = null, follo
       }
       const reading = read(run, owner, posture);
       if (!reading) return null;
+      if (!reading.look) return { packet: null, jobs: [], tryHere: () => null, finish: () => give(run, owner, posture, reading, []) };
       return { packet: reading.look.packet, jobs: reading.look.jobs, tryHere: (job) => trialOf(run.atlas, reading.look.packet, job), finish: (afters) => give(run, owner, posture, reading, afters) };
     };
     command.pool = pool;
   }
+  // What a checkpoint of a run keeps of it (staff.js), and the same put back: each country's war as it stood at its
+  // last look.
+  command.kept = () => ({ lastLook, spent: spending.spent });
+  command.resume = (was) => {
+    lastLook.clear();
+    for (const [key, standing] of was.lastLook) lastLook.set(key, standing);
+    spending.spent = was.spent ?? 0;
+  };
   return command;
 };

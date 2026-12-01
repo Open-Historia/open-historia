@@ -303,6 +303,17 @@ export const holdersOf = (atlas, { controllerOf = null, sovereignOf = null, grou
   }
   const groups = new Set();
   return {
+    // What a checkpoint keeps (run.js), and the same put back: who holds each region now, and the groups founded.
+    kept: () => ({ land, sovereign, group, groups }),
+    resume: (was) => {
+      for (let region = 0; region < count; region += 1) {
+        land[region] = was.land[region];
+        sovereign[region] = was.sovereign[region];
+        group[region] = was.group[region];
+      }
+      groups.clear();
+      for (const name of was.groups) groups.add(name);
+    },
     holder: (region) => group[region] || land[region] || "",
     land: (region) => land[region] ?? "",
     sovereign: (region) => sovereign[region] ?? "",
