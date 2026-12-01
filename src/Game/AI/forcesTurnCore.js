@@ -213,6 +213,8 @@ export const forecastTurn = async ({ world = {}, game = {}, campaignId = "", toD
   const fromDate = clean(game?.gameDate);
   const target = clean(toDate) || fromDate;
   const round = (Number(game?.round) || 1) + 1;
+  // (The last forecast's checkpoints let go before this one makes its own: never two wars' worth held at once.)
+  kept = null;
   const watched = watchedWorld(world);
   const setting = settingFrom({ world: watched.world, game, front, atlas, players, groups });
   const plan = forcesPlanOf({ fromDate, toDate: target, requestedDays, events: [], warsBefore: world?.wars });

@@ -34,7 +34,7 @@ import { forcesSpan } from "../../runtime/forces/span.js";
 import { landWorth, mixOf, readMilitary } from "../../runtime/fronts/military.js";
 import { forceGroupDescription, normalizeGroupOp } from "../../runtime/groups.js";
 import { unitFigures } from "../../runtime/unitTypes.js";
-import { FULL_STRENGTH, LAND_KINDS, MEN_PER_FORMATION } from "../../runtime/forces/constants.js";
+import { FULL_FIDELITY, FULL_STRENGTH, LAND_KINDS, MEN_PER_FORMATION, TRIAL_FIDELITY } from "../../runtime/forces/constants.js";
 import { armySizeOf } from "../../runtime/forces/muster.js";
 import { createCommander } from "../../runtime/forces/planner.js";
 import { createForcesRun } from "../../runtime/forces/run.js";
@@ -56,6 +56,14 @@ import { eventPartyNames } from "./eventParties.js";
 // war on any machine.
 export const SEARCH_BUDGET = 16000;
 export const COMMANDER_SEARCH = Object.freeze({ shortlist: 3, days: 4, budget: SEARCH_BUDGET });
+// And the ground: a war's day works out the ground its troops take in full (every stroke, line and neck, the narrow
+// ground closed, each evening's taking laid down and traced, regions settled into parts: runtime/forces/taking.js),
+// and that grows with the ground taken; a season of a big war took four seconds a day by its end. A skip of more
+// than FULL_GROUND_DAYS_MOST days works its ground out as a commander's copy of the war does (constants.js
+// TRIAL_FIDELITY: a band a formation, regions handed over as they are fought for, nothing traced), the same on every
+// machine: its whole run some three times quicker, and the map shows its ground as the bands its troops laid.
+export const FULL_GROUND_DAYS_MOST = 31;
+export const groundFidelityOf = (days) => (Number(days) > FULL_GROUND_DAYS_MOST ? TRIAL_FIDELITY : FULL_FIDELITY);
 
 // The mark on what the engine itself wrote into a turn's events: the same as
 // the old engine's, so that a turn applied a second time takes it out again
@@ -187,6 +195,7 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
     forces: world.forces,
     wars: world.wars,
     drawFills: drawFills === true,
+    fidelity: groundFidelityOf(span.days),
     recordTracks: recordTracks === true,
     days: span.days,
     date: fromDate,

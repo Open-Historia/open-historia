@@ -6,7 +6,8 @@ import { buildAtlas } from "../../runtime/forces/atlas.js";
 import { createForcesRun } from "../../runtime/forces/run.js";
 import { applyTurn, checkpointEveryOf, forecastTurn, forgetForecast, watchedWorld, worldPrintOf } from "./forcesTurnCore.js";
 import { answerTurn } from "./forcesTurnWorkerCore.js";
-import { forcesInput, forcesPlanOf, resumeDayOf } from "./forcesTurn.js";
+import { FULL_GROUND_DAYS_MOST, forcesInput, forcesPlanOf, groundFidelityOf, resumeDayOf } from "./forcesTurn.js";
+import { FULL_FIDELITY, TRIAL_FIDELITY } from "../../runtime/forces/constants.js";
 
 const legend = { A: "Aland", B: "Borduria" };
 const FROM = "1941-06-22";
@@ -34,7 +35,7 @@ const applied = (setup, extra = {}) => turn(setup, { round: 2, ...extra });
 const bothWays = async (extra) => {
   const kit = setup();
   forgetForecast();
-  await forecastTurn(turn(kit));
+  await forecastTurn(turn(kit, { toDate: extra.toDate ?? TO, requestedDays: extra.requestedDays ?? DAYS }));
   const resumed = await applyTurn(applied(kit, extra));
   forgetForecast();
   const whole = await applyTurn(applied(kit, extra));
@@ -85,6 +86,16 @@ test("a change on day 1 goes on from the first morning; ground the story hands o
   const kit = setup();
   const scripted = await bothWays({ events: [{ id: "e2", date: "1941-07-02", impacts: { regionControlOps: [{ op: "control", regionId: kit.kit.id(1, 3), toCode: "Aland" }] } }] });
   assert.equal(scripted.resumedFrom, 0);
+});
+
+test("a season's skip works its ground out coarsely, the same on every machine, and is gone on with as exactly", async () => {
+  assert.equal(groundFidelityOf(DAYS), FULL_FIDELITY);
+  assert.equal(groundFidelityOf(FULL_GROUND_DAYS_MOST + 1), TRIAL_FIDELITY);
+  const resumed = await bothWays({ toDate: "1941-08-11", requestedDays: 50, events: [{ id: "e1", date: "1941-07-22", impacts: { forces: ["raise~Borduria~2"] } }] });
+  assert.ok(resumed.resumedFrom > 0 && resumed.resumedFrom <= 30);
+  assert.equal(resumed.result.days, 50);
+  // (Nothing laid down each evening: the ground is its troops' bands.)
+  assert.deepEqual(resumed.result.forces.gone ?? {}, {});
 });
 
 test("a world that is not the same in every field the forecast read is fought whole", async () => {
