@@ -166,6 +166,40 @@ test("a strait is crossed where the mover can cross water, and not where it cann
   assert.equal(findRoute(atlas, from, to, { straits: false }), null);
 });
 
+// Whether a place lies in a region is read by the square of the map it lies in (inRegion, by atlas squareAt): a
+// square two regions' shapes both lie over is read by the shapes, so a place there is in both, and the square never
+// says "in the other one" of a place the asked region's shape holds.
+test("a place where two regions' shapes lie over each other is in both of them", () => {
+  const square = (id, west, south, east, north) => ({ id, geometry: { type: "Polygon", coordinates: [[[west, south], [east, south], [east, north], [west, north], [west, south]]] } });
+  // Two drawn over each other in part, and an enclave drawn on top of a region with no hole cut for it.
+  const atlas = buildAtlas([square("A", 20, 50, 21, 51), square("B", 20.5, 50, 21.5, 51), square("C", 30, 50, 32, 52), square("D", 30.8, 50.8, 31.2, 51.2)]);
+  const of = (id) => atlas.indexOf.get(id);
+  for (const [lng, lat, id, inside] of [[20.75, 50.5, "A", true], [20.75, 50.5, "B", true], [20.25, 50.5, "B", false], [21.25, 50.5, "A", false], [31, 51, "C", true], [31, 51, "D", true], [30.3, 51, "D", false], [31.02, 50.97, "C", true]]) {
+    // (Asked once of the map first, so that the square is read before the region is asked.)
+    atlas.regionAt(lng, lat);
+    assert.equal(inRegion(atlas, of(id), lng, lat), inside, `${id} at ${lng}, ${lat}`);
+  }
+  // And at places spread over random shapes drawn over one another: the same answer as each shape alone gives.
+  const shapes = [];
+  for (let one = 0; one < 6; one += 1) {
+    const cx = 40 + seededDraw(`x${one}`) * 0.6;
+    const cy = 50 + seededDraw(`y${one}`) * 0.6;
+    const ring = [];
+    for (let at = 0; at < 7; at += 1) {
+      const far = 0.05 + seededDraw(`r${one}|${at}`) * 0.3;
+      ring.push([cx + cosine((at / 7) * 2 * Math.PI) * far, cy + sine((at / 7) * 2 * Math.PI) * far * 0.7]);
+    }
+    shapes.push({ id: `R${one}`, geometry: { type: "Polygon", coordinates: [[...ring, ring[0]]] } });
+  }
+  const together = buildAtlas(shapes);
+  const alone = shapes.map((shape) => buildAtlas([shape]));
+  for (let at = 0; at < 3000; at += 1) {
+    const lng = 39.6 + seededDraw(`p${at}|x`) * 1.4;
+    const lat = 49.6 + seededDraw(`p${at}|y`) * 1.4;
+    for (let one = 0; one < shapes.length; one += 1) assert.equal(inRegion(together, together.indexOf.get(`R${one}`), lng, lat), alone[one].regionAt(lng, lat) === 0);
+  }
+});
+
 test("a straight way that leaves a region is taken by the region's inside place", () => {
   // A region shaped like a horseshoe round a neighbour: from one tip to the other the straight way crosses the neighbour.
   const horseshoe = { id: "U", geometry: { type: "Polygon", coordinates: [[[20, 52], [23, 52], [23, 50], [22, 50], [22, 51], [21, 51], [21, 50], [20, 50], [20, 52]]] } };

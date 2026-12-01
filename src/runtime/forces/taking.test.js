@@ -81,6 +81,58 @@ test("a conquering formation standing on the enemy's ground holds what it stands
   assert.ok(run.result().forces.claims[kit.id(0, 1)].length <= 8, "its bands are laid again over themselves, not piled up");
 });
 
+// Ground that holds none of the places its region is measured at is ground all the same (ground.js presentIn). Read by
+// the places alone, a formation standing where none lies near held nothing by the evening, every evening (the region
+// was "nobody else's" and let go, and standing as it stood it never laid its ground again); and a strip a war left was
+// let go at peace, or traced from the places alone as the region settled, and lost.
+test("ground holding none of its region's places is kept: under a formation standing on it, and owned once its war is over", () => {
+  const kit = worldOf({ layout: ["AB"], legend, step: 1, wars: atWar, era: ERA });
+  const region = kit.region(0, 1);
+  const places = samplesOf(kit.atlas, region);
+  const [bx, by] = kit.place(0, 1);
+  // The point of the region farthest from any of its places.
+  let far = null;
+  for (let x = -0.4; x <= 0.4; x += 0.02) {
+    for (let y = -0.4; y <= 0.4; y += 0.02) {
+      let least = Infinity;
+      for (let at = 0; at < places.length; at += 2) least = Math.min(least, Math.hypot((places[at] - bx - x) / east(1), (places[at + 1] - by - y) / north(1)));
+      if (!far || least > far.km) far = { lng: bx + x, lat: by + y, km: least };
+    }
+  }
+  assert.ok(far.km > 8);
+  kit.stand("Aland", 0, 1, { lng: far.lng, lat: far.lat, mode: "conquer", strength: 40 });
+  const run = kit.begin({ players: ["Aland", "Borduria"] });
+  for (let day = 0; day < 4; day += 1) {
+    run.step();
+    assert.equal(run.ground.holderAt(far.lng, far.lat), "Aland", `day ${day}: the ground it stands on is its own`);
+  }
+  assert.equal(run.ground.shareOf(region, (name) => name === "Aland"), 0, "none of the region's places");
+
+  // At peace: a strip of Aland's between two rows of the region's places, and a broad band apart from it.
+  const peace = worldOf({ layout: ["AB"], legend, step: 1, wars: [], era: ERA });
+  const settled = peace.begin({ players: ["Aland", "Borduria"] });
+  const lats = [...new Set(Array.from({ length: places.length / 2 }, (_, at) => places[at * 2 + 1]))].sort((one, other) => one - other);
+  let lat = by;
+  for (let at = 1; at < lats.length; at += 1) {
+    if (lats[at] - lats[at - 1] > 0.05) {
+      lat = (lats[at] + lats[at - 1]) / 2;
+      break;
+    }
+  }
+  settled.ground.claim("Aland", [bx - 0.3, lat], [bx + 0.3, lat], 0.6, [region]);
+  const strip = () => settled.ground.holderAt(bx, lat);
+  assert.equal(strip(), "Aland");
+  settled.step();
+  assert.equal(strip(), "Aland", "the strip alone, at peace: kept");
+  assert.equal(settled.ground.settled(region), true);
+  settled.ground.claim("Aland", [bx - 0.45, by - 0.4], [bx - 0.45, by + 0.4], 6, [region]);
+  settled.step();
+  assert.equal(strip(), "Aland", "settled with the band beside it: traced from its own ground as well as the places");
+  assert.equal(settled.ground.settled(region), true);
+  const again = createGround(kit.atlas, settled.holders, JSON.parse(JSON.stringify(settled.ground.write())));
+  assert.equal(again.holderAt(bx, lat), "Aland", "and read back so");
+});
+
 test("standing on a country's ground without leave, at peace, a conquering formation makes an incursion and holds what it stands on", () => {
   const kit = worldOf({ layout: ["AN"], legend, step: 1, era: ERA });
   const [lng, lat] = kit.place(0, 1);
@@ -164,6 +216,18 @@ test("narrow ground holding none of the places its region is measured at falls b
   assert.equal(again.holderAt(21.15, middle + north(30)), "Borduria");
 });
 
+// A pocket is of the ground of one side joined (fillSurrounded, narrowReader): an ally of the enemy's that is at peace
+// with the taker owns its part of it still, and only the enemy's falls.
+test("a strip shut in falls to its taker but for a part of it owned by a country the taker is not at war with", () => {
+  const { run, middle } = strip({ wars: [...atWar, war(["Borduria", "Cisland"], "Neutralia", { id: "other" })] });
+  run.ground.claim("Cisland", [21.55, middle], [21.65, middle], 1.5, [run.atlas.regionAt(21.6, middle)]);
+  assert.equal(run.ground.holderAt(21.6, middle), "Cisland");
+  run.step();
+  assert.equal(run.ground.holderAt(22.2, middle), "Aland", "Borduria's ground in it fell");
+  assert.equal(run.ground.holderAt(21.6, middle), "Cisland", "Cisland's part of it is Cisland's");
+  assert.ok(run.filled.every((entry) => entry.from !== "Cisland"));
+});
+
 test("a strip with a formation of the enemy's on it is not filled, nor one left open at its end", () => {
   const held = strip({ enemyInside: true });
   held.run.step();
@@ -242,6 +306,81 @@ test("defending or attacking, a formation takes back its own side's ground the e
   run.ground.claim("Aland", [20.9, by], [bx + 0.3, by], 15, [kit.region(0, 1)]);
   steps(run, 3);
   assert.equal(run.ground.holderAt(bx - 0.3, by), "Aland");
+});
+
+// Ground is owned: a formation takes its enemies' ground, and nobody else's, wherever its brush goes. An ally of the
+// region's holder defending or conquering in it painted the holder's own ground as its own; a country at war with the
+// holder painted over a part a country outside the war owns there.
+test("a formation takes only its enemies' ground: its ally's and a part a country outside the war owns stay theirs", () => {
+  for (const mode of ["defend", "conquer"]) {
+    const kit = worldOf({ layout: ["AB"], legend, step: 1, wars: [war("Aland", ["Borduria", "Cisland"])], era: ERA });
+    const [bx, by] = kit.place(0, 1);
+    const region = kit.region(0, 1);
+    // Cisland, Borduria's ally, stands deep in Borduria's region, of which Aland took a band (taken back by its
+    // allies as they cover it: the test above).
+    kit.stand("Cisland", 0, 1, { lng: bx + 0.3, lat: by + 0.3, mode });
+    const run = kit.begin({ players: ["Aland", "Borduria", "Cisland"] });
+    run.ground.claim("Aland", [20.9, by - 0.3], [bx - 0.2, by - 0.3], 8, [region]);
+    const aland = run.ground.shareOf(region, (name) => name === "Aland");
+    steps(run, 5);
+    assert.equal(run.ground.holderAt(bx + 0.3, by + 0.3), "Borduria", `${mode}: its ally's ground under it is its ally's`);
+    assert.equal(run.ground.shareOf(region, (name) => name === "Cisland"), 0, `${mode}: none of it is Cisland's`);
+    assert.equal(run.ground.shareOf(region, (name) => name === "Aland"), aland);
+    // Measured at the region's places as a ground read afresh measures them.
+    const fresh = createGround(kit.atlas, run.holders, JSON.parse(JSON.stringify(run.ground.write())));
+    assert.deepEqual(fresh.namesOf(region), run.ground.namesOf(region), `${mode}: measured as it holds`);
+  }
+  // Aland at war with Borduria, and Cisland at peace with both owns a part of Borduria's region: Aland's formation
+  // conquering inside that part takes none of it.
+  const kit = worldOf({ layout: ["AB"], legend, step: 1, wars: atWar, era: ERA });
+  const [bx, by] = kit.place(0, 1);
+  const region = kit.region(0, 1);
+  kit.stand("Aland", 0, 1, { lng: bx + 0.2, lat: by, mode: "conquer" });
+  kit.stand("Aland", 0, 1, { lng: bx - 0.3, lat: by, mode: "conquer" });
+  const run = kit.begin({ players: ["Aland", "Borduria"] });
+  run.ground.claim("Cisland", [bx + 0.2, by - 0.4], [bx + 0.2, by + 0.4], 12, [region]);
+  run.ground.settle(region, [{ owner: "Cisland", shape: run.ground.trace(region, "Cisland") }]);
+  const cisland = run.ground.shareOf(region, (name) => name === "Cisland");
+  steps(run, 3);
+  assert.equal(run.ground.holderAt(bx + 0.2, by), "Cisland", "the neutral's part under the formation is the neutral's");
+  assert.equal(run.ground.shareOf(region, (name) => name === "Cisland"), cisland);
+  assert.equal(run.ground.holderAt(bx - 0.3, by), "Aland", "and the enemy's ground under the other is taken");
+});
+
+// What a war does with a region (clears it of the enemy, hands it to its taker) is done with the ground of those it is
+// fought by. A part a country at war with none of them owns there is its own still: let go with theirs, it was its
+// holder's again the evening the region was cleared, and its taker's when it was taken.
+test("a part of a region owned by a country outside its war stays its own as the region is cleared or taken", () => {
+  const setUp = (reach = 0.4, km = 12) => {
+    const kit = worldOf({ layout: ["AB"], legend, step: 1, wars: atWar, era: ERA });
+    const [bx, by] = kit.place(0, 1);
+    const region = kit.region(0, 1);
+    const run = kit.begin({ players: ["Aland", "Borduria"] });
+    run.ground.claim("Cisland", [bx + 0.2, by - reach], [bx + 0.2, by + reach], km, [region]);
+    run.step();
+    assert.equal(run.ground.settled(region), true);
+    return { kit, run, region, bx, by, cisland: run.ground.shareOf(region, (name) => name === "Cisland") };
+  };
+  // Cleared: Aland took a trace of it, nobody of Aland's stands in it.
+  const cleared = setUp();
+  const places = samplesOf(cleared.kit.atlas, cleared.region);
+  let west = 0;
+  for (let at = 0; at < places.length; at += 2) if (places[at] < places[west]) west = at;
+  cleared.run.ground.claim("Aland", [places[west], places[west + 1]], [places[west], places[west + 1]], 2, [cleared.region]);
+  assert.ok(cleared.run.ground.shareOf(cleared.region, (name) => name === "Aland") > 0);
+  cleared.run.step();
+  assert.equal(cleared.run.ground.shareOf(cleared.region, (name) => name === "Aland"), 0, "Aland's trace is forgotten");
+  assert.equal(cleared.run.ground.holderAt(cleared.bx + 0.2, cleared.by), "Cisland", "Cisland's part is Cisland's");
+  assert.equal(cleared.run.ground.shareOf(cleared.region, (name) => name === "Cisland"), cleared.cisland);
+  // Taken: Aland holds all but the last of it beside Cisland's small part, and nobody of Borduria's stands in it.
+  const taken = setUp(0.05, 4);
+  taken.run.ground.claim("Aland", [taken.bx - 0.5, taken.by], [taken.bx + 0.6, taken.by], 50, [taken.region], null, (name) => name === "Borduria");
+  assert.ok(taken.run.ground.shareOf(taken.region, (name) => name === "Borduria") > 0);
+  taken.run.step();
+  assert.deepEqual(taken.run.flips.map((flip) => flip.how), ["taken"]);
+  assert.equal(taken.run.holders.holder(taken.region), "Aland", "the region is Aland's in the records");
+  assert.equal(taken.run.ground.holderAt(taken.bx + 0.2, taken.by), "Cisland", "and Cisland's part of it Cisland's");
+  assert.equal(taken.run.ground.shareOf(taken.region, (name) => name === "Cisland"), taken.cisland);
 });
 
 test("a region its side owns lawfully and the enemy holds is taken back as it is covered", () => {

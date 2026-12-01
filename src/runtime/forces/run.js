@@ -49,7 +49,7 @@ import { keepRunApart } from "./separation.js";
 import { FORCES_VERSION, MODES, SEATED, formationRecord, modeFitsOrder, modeForOrder, modeOf, normalizeForces, orderRecord } from "./state.js";
 import { consume, feedTroops, readLevels, writeLevels } from "./supply.js";
 import { copier, mapParts } from "./copy.js";
-import { claimGround, settleGround } from "./taking.js";
+import { bystanderTo, claimGround, settleGround } from "./taking.js";
 import { readEdge } from "./tilt.js";
 import { assignTasks } from "./tasks.js";
 import { createTrackRecorder, writeTracks } from "./tracks.js";
@@ -257,9 +257,10 @@ export const createForcesRun = (input = {}, from = null) => {
 
   // The ground: who holds each region in the records, with what has been taken inside them (ground.js).
   if (was) run.holders.resume(was.holders);
+  // (`input.room`: the room what the run keeps of the ground is kept within, where it is not constants.js's.)
   run.ground = was
-    ? createGround(atlas, run.holders, { resume: was.ground, bases: stored.bases, daily: run.fidelity !== TRIAL_FIDELITY })
-    : createGround(atlas, run.holders, { clock: stored.clock, claims: stored.claims, bases: stored.bases, marks: input.marks, daily: run.fidelity !== TRIAL_FIDELITY });
+    ? createGround(atlas, run.holders, { resume: was.ground, bases: stored.bases, daily: run.fidelity !== TRIAL_FIDELITY, room: input.room })
+    : createGround(atlas, run.holders, { clock: stored.clock, claims: stored.claims, bases: stored.bases, marks: input.marks, daily: run.fidelity !== TRIAL_FIDELITY, room: input.room });
   // Each town with who holds the ground it stands on, to tell the day that changes.
   for (const [region, found] of towns) for (const town of found) town.holder = run.ground.holderAt(town.lng, town.lat, region);
   run.townsIn = (region) => towns.get(region) ?? [];
@@ -538,8 +539,9 @@ export const createForcesRun = (input = {}, from = null) => {
     run.wake(run.holders.holder(region));
     // (Handed over, not fought for: where it goes to one who was beside its old holder the line stands.)
     if (!run.relations.together(before, run.holders.holder(region))) run.level[region] = 0;
-    // (The records say whose it is now: what troops had taken of it is let go.)
-    if (!keep) run.ground.drop(region);
+    // (The records say whose it is now: what troops had taken of it is let go. A part of a country at war with neither
+    // is its own still: taking.js bystanderTo.)
+    if (!keep) run.ground.drop(region, bystanderTo(run.relations, [before, run.holders.holder(region)]));
     run.ground.touch(region);
     run.cutOff.delete(region);
     run.networksStale = true;
