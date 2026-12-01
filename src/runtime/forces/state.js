@@ -64,6 +64,19 @@
 //                 from: { regionId: [[to, base, [[since, row], ...]], ...] } (goneOf below; null where the run that
 //                 wrote the forces kept no such record)
 //     tracks      the way each formation went in the last run, made small (tracks.js), for the map's arrows
+//     stances     { country: posture }: what the staff of a country nobody plays fights under (defend, attack or
+//                 all-out) since a front of its scenario's stood it so (scenarioFronts.js), until an event changes
+//                 it (Game/AI/forcesTurn.js)
+//     sent        [projectId, ...]: the Board's operations under way whose troops have been sent (operations.js):
+//                 each is sent once while it is under way
+//     feints      [{ id, owner, way, troops, at }]: diversions a player drew to be stolen and never made (the war
+//                 room's Diversion): a way, from his side toward where it ends, made to look like so many
+//                 formations, and the day it was drawn. An agent of another country's that he has turned sends it
+//                 home as his plan, and that country believes it (intel.js). A period passed over it is its end:
+//                 the run keeps none (run.js result)
+//     known       only in what one government of a shared game is sent of the forces (forcesForViewer): what its
+//                 agents carried off of other countries' plans (intel.js knownPlans), since the orders themselves
+//                 are not sent it. Never kept in a world
 //   }
 //
 // A formation:
@@ -405,6 +418,8 @@ export const orderRecord = (value) => {
     // The formation it is part of, where a country nobody plays deployed its troops in one (deploy.js), and the place
     // it was laid out at, by its name: told in words (formationNames.js formationPhrase), never as it is kept.
     ...(shape ? { shape, shapeAt: clean(value.shapeAt, 80) } : {}),
+    // The Board's operation it carries out, by the operation's id (operations.js), where it was given for one.
+    ...(clean(value.operation, 160) ? { operation: clean(value.operation, 160) } : {}),
     state,
     reason: clean(value.reason, 200),
     closed: clean(value.closed, 40),
@@ -757,7 +772,110 @@ const readForces = (value) => {
   const claims = claimsOf(value.claims);
   const mustered = musteredOf(value.mustered);
   const guessed = musteredOf(value.guessed);
-  return read({ v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), clock: Math.round(numberIn(value.clock, 0, 1e7, 0)), claims, bases: basesOf(value.bases, claims), shares: sharesOf(value.shares, claims), spots: spotsOf(value.spots, claims), callups: callupsOf(value.callups), mustered, guessed, perPoint: perPointOf(value.perPoint, mustered, formations), seated: seatedOf(value.seated, formations), filled: filledOf(value.filled), gone: goneOf(value.gone), tracks: tracksOf(value.tracks, seen) });
+  const known = knownOf(value.known);
+  const sent = [...new Set(list(value.sent).map((id) => clean(id, 160)).filter(Boolean))].slice(0, SENT_MOST);
+  const stances = stancesOf(value.stances);
+  const feints = feintsOf(value.feints);
+  for (const feint of feints) {
+    const number = Number(/(\d+)$/.exec(feint.id)?.[1]);
+    if (Number.isFinite(number) && number >= next) next = number + 1;
+  }
+  return read({ v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), clock: Math.round(numberIn(value.clock, 0, 1e7, 0)), claims, bases: basesOf(value.bases, claims), shares: sharesOf(value.shares, claims), spots: spotsOf(value.spots, claims), callups: callupsOf(value.callups), mustered, guessed, perPoint: perPointOf(value.perPoint, mustered, formations), seated: seatedOf(value.seated, formations), filled: filledOf(value.filled), gone: goneOf(value.gone), tracks: tracksOf(value.tracks, seen), ...(Object.keys(stances).length > 0 ? { stances } : {}), ...(sent.length > 0 ? { sent } : {}), ...(feints.length > 0 ? { feints } : {}), ...(known.length > 0 ? { known } : {}) });
+};
+// The Board's operations kept as sent: as many as the Boards hold.
+const SENT_MOST = 240;
+// The stances a scenario's fronts stood countries under: each country once, by its name as written.
+export const STANCES = Object.freeze(["defend", "attack", "all-out"]);
+const STANCES_MOST = 400;
+const stancesOf = (value) => {
+  const out = {};
+  const seen = new Set();
+  for (const [name, stance] of Object.entries(isRecord(value) ? value : {})) {
+    const owner = clean(name);
+    if (!owner || seen.has(owner.toLowerCase()) || !STANCES.includes(stance) || seen.size >= STANCES_MOST) continue;
+    seen.add(owner.toLowerCase());
+    out[owner] = stance;
+  }
+  return out;
+};
+
+// The diversions drawn to be stolen, read through their bounds: so many a country at most.
+export const FEINTS_PER_OWNER_MOST = 6;
+const FEINTS_MOST = 120;
+const feintsOf = (value) => {
+  const out = [];
+  const ids = new Set();
+  const count = new Map();
+  for (const entry of list(value)) {
+    const id = clean(entry?.id, 40);
+    const owner = clean(entry?.owner);
+    const way = pathOf(entry?.way);
+    const key = owner.toLowerCase();
+    if (!id || !owner || !way || ids.has(id) || (count.get(key) ?? 0) >= FEINTS_PER_OWNER_MOST || out.length >= FEINTS_MOST) continue;
+    ids.add(id);
+    count.set(key, (count.get(key) ?? 0) + 1);
+    out.push({ id, owner, way, troops: Math.round(numberIn(entry?.troops, 1, ORDER_UNITS_MOST, 1)), at: clean(entry?.at, 40) });
+  }
+  return out;
+};
+
+// The forces with a diversion drawn for a country: [forces, feint], the forces as they were where it has no way or
+// no room for another.
+export const withFeint = (forces, { owner, way, troops = 1, at = "" } = {}) => {
+  const all = normalizeForces(forces);
+  const name = clean(owner);
+  const drawn = pathOf(way);
+  const own = list(all.feints).filter((feint) => feint.owner.toLowerCase() === name.toLowerCase());
+  if (!name || !drawn || own.length >= FEINTS_PER_OWNER_MOST) return [forces, null];
+  const next = { ...all };
+  const feint = { id: mint(next, "d"), owner: name, way: drawn, troops: Math.round(numberIn(troops, 1, ORDER_UNITS_MOST, 1)), at: clean(at, 40) };
+  next.feints = [...list(all.feints), feint];
+  return [normalizeForces(next), feint];
+};
+
+// The forces without one of a country's diversions.
+export const withoutFeint = (forces, owner, id) => {
+  const all = normalizeForces(forces);
+  const mine = (feint) => feint.owner.toLowerCase() === clean(owner).toLowerCase() && feint.id === clean(id, 40);
+  if (!list(all.feints).some(mine)) return forces;
+  const { feints: _feints, ...rest } = all;
+  const left = list(all.feints).filter((feint) => !mine(feint));
+  return normalizeForces(left.length > 0 ? { ...rest, feints: left } : rest);
+};
+
+// Other countries' plans as a government's agents carried them off (intel.js knownPlans), read through their bounds:
+// [{ id, owner, kind, by, shape, shapeAt, regions, target, troops, ways }].
+const KNOWN_MOST = 120;
+const KNOWN_WAYS_MOST = 4;
+const knownOf = (value) => {
+  const out = [];
+  for (const entry of list(value)) {
+    if (out.length >= KNOWN_MOST) break;
+    const owner = clean(entry?.owner);
+    const kind = ORDER_KINDS.includes(entry?.kind) ? entry.kind : "";
+    if (!owner || !kind) continue;
+    const ways = list(entry.ways).map(pathOf).filter(Boolean).slice(0, KNOWN_WAYS_MOST);
+    out.push({
+      id: clean(entry.id, 40) || `known:${out.length}`,
+      owner,
+      kind,
+      by: ORDER_GIVERS.includes(entry.by) ? entry.by : "staff",
+      shape: formationKindOf(entry.shape),
+      shapeAt: clean(entry.shapeAt, 80),
+      regions: [...new Set(list(entry.regions).map((region) => clean(region)).filter(Boolean))].slice(0, ORDER_REGIONS_MOST),
+      target: clean(entry.target),
+      troops: Math.round(numberIn(entry.troops, 0, ORDER_UNITS_MOST, 0)),
+      ways,
+    });
+  }
+  return out;
+};
+
+// The forces as one government is sent them, with what its agents carried off of other countries' plans.
+export const withKnownPlans = (forces, plans) => {
+  const known = knownOf(plans);
+  const { known: _before, ...rest } = normalizeForces(forces);
+  return read(known.length > 0 ? { ...rest, known } : rest);
 };
 
 // A new id of a kind ("f" a formation, "a" an army, "o" an order), and the forces with the number spent.
@@ -834,7 +952,10 @@ export const withFormations = (forces, given) => {
 // are, how strong. What a country has ordered its own, what it is calling up
 // and who commands its armies are its own.
 export const forcesForViewer = (forces, viewer) => {
-  const all = normalizeForces(forces);
+  // (What another government was told its agents carried off is its own: withKnownPlans gives each its own.)
+  // (Which of the Boards' operations have been sent names other countries' operations: the host's alone.)
+  // (And the stances other countries' staffs fight under are theirs.)
+  const { known: _known, sent: _sent, stances: _stances, feints = [], ...all } = normalizeForces(forces);
   const mine = (owner) => clean(owner).toLowerCase() === clean(viewer).toLowerCase();
   return read({
     ...all,
@@ -842,6 +963,8 @@ export const forcesForViewer = (forces, viewer) => {
     armies: all.armies.filter((army) => mine(army.owner)),
     orders: all.orders.filter((order) => mine(order.owner)),
     callups: all.callups.filter((callup) => mine(callup.owner)),
+    // (A diversion is seen by its maker, and by another only as its plan, through an agent it was fed to: known.)
+    ...(feints.some((feint) => mine(feint.owner)) ? { feints: feints.filter((feint) => mine(feint.owner)) } : {}),
   });
 };
 

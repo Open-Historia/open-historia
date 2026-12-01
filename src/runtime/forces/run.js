@@ -903,6 +903,10 @@ export const createForcesRun = (input = {}) => {
       shares: kept.shares,
       spots: run.ground.spots(),
       callups: run.callups.map(({ began: _began, ...callup }) => callup),
+      // (The Board's operations whose troops were sent, as the caller left them: operations.js carryOutOperations.)
+      sent: Array.isArray(run.sent) ? run.sent : stored.sent,
+      // (And the stances a scenario's fronts stood countries under, as the caller left them: scenarioFronts.js.)
+      stances: run.stances ?? stored.stances,
       // (Who has been given its peacetime army, and at what size, goes on as it came: begin.js reads it next turn.)
       mustered: stored.mustered,
       guessed: stored.guessed,

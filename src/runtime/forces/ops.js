@@ -26,6 +26,9 @@
 //              where it names one (`unitType`, its id: troopTypes.js), which the
 //              country must be one that may field; else as its army is raised
 //   standdown  the formations picked out stood down: they go home and are no more
+//   feint      a diversion drawn to be stolen (`way`, made to look like `troops` formations): moves nobody, and
+//              an agent of another country's the player has turned sends it home as his plan (intel.js)
+//   unfeint    one of them taken off (`feint`, its id)
 //
 // Nothing moves for an op: the engine puts orders to the formations when time
 // next passes (run.js).
@@ -36,9 +39,9 @@ import { formationKindOf } from "./formationNames.js";
 import { nameKey } from "./parties.js";
 import { troopTypeOf, troopTypesOf } from "./troopTypes.js";
 import { mayFieldUnitType } from "../unitTypes.js";
-import { MODES, ORDER_KINDS, ORDER_UNITS_MOST, arrowsOf, formationRecord, modeFitsOrder, modeOf, normalizeForces, orderRecord, pathOf, slotsOf, viaOf, withArmy, withOrder } from "./state.js";
+import { MODES, ORDER_KINDS, ORDER_UNITS_MOST, arrowsOf, formationRecord, modeFitsOrder, modeOf, normalizeForces, orderRecord, pathOf, slotsOf, viaOf, withArmy, withFeint, withOrder, withoutFeint } from "./state.js";
 
-export const FORCES_OPS = Object.freeze(["order", "mode", "release", "cancel", "army", "disperse", "name", "callup", "standdown"]);
+export const FORCES_OPS = Object.freeze(["order", "mode", "release", "cancel", "army", "disperse", "name", "callup", "standdown", "feint", "unfeint"]);
 // An order may name every formation a country fields (state.js), so that "all of them" is never cut short.
 const UNITS_MOST = ORDER_UNITS_MOST;
 const REGIONS_MOST = 200;
@@ -110,6 +113,12 @@ export const cleanForcesOp = (op) => {
     const unitType = clean(op.unitType, 64);
     return Number.isFinite(count) && count > 0 ? { op: "callup", count: Math.min(count, CALLUP_MOST), ...(near ? { near } : {}), ...(unitType ? { unitType } : {}) } : null;
   }
+  if (op.op === "feint") {
+    const way = pathOf(op.way);
+    const troops = Math.round(Number(op.troops));
+    return way ? { op: "feint", way, troops: Number.isFinite(troops) && troops > 0 ? Math.min(troops, UNITS_MOST) : 1 } : null;
+  }
+  if (op.op === "unfeint") return clean(op.feint, 40) ? { op: "unfeint", feint: clean(op.feint, 40) } : null;
   return null;
 };
 
@@ -241,6 +250,16 @@ export const applyForcesOp = (forces, op, { player = "", date = "", fieldable = 
       ? { ...order, state: "stopped", reason: "its formations were stood down", closed: date }
       : order));
     return { forces: normalizeForces({ ...all, formations, orders }) };
+  }
+
+  if (sent.op === "feint") {
+    const [next, feint] = withFeint(all, { owner: spelled, way: sent.way, troops: sent.troops, at: date });
+    return feint ? { forces: next, feint } : { error: "No more diversions can be drawn until time passes." };
+  }
+
+  if (sent.op === "unfeint") {
+    const next = withoutFeint(all, owner, sent.feint);
+    return next === all ? { error: "That diversion is not yours." } : { forces: next };
   }
 
   return { error: "Nothing was asked." };

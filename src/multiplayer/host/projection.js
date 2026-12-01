@@ -43,7 +43,8 @@ import { normalizeReports } from "../../runtime/reports.js";
 import { visiblePuppetsFor } from "../../runtime/puppets.js";
 import { buildPublicPoliticalView } from "../../runtime/politicalKnowledge.js";
 import { battlefieldsForViewer } from "../../runtime/fronts/view.js";
-import { forcesForViewer } from "../../runtime/forces/state.js";
+import { forcesForViewer, normalizeForces, withKnownPlans } from "../../runtime/forces/state.js";
+import { knownPlans } from "../../runtime/forces/intel.js";
 import { polityMatches, spyAsSeenBy, viewerAudience } from "../../Game/AI/audience.js";
 import { eventNamesPolity } from "../../runtime/eventConcerns.js";
 import { formerNamesOf } from "./foundings.js";
@@ -278,7 +279,12 @@ const FILTERED_WORLD_KEYS = Object.freeze({
   // (runtime/fronts/view.js), and the engine's bookkeeping stays with the host.
   battlefields: (world, viewer) => battlefieldsForViewer(world.battlefields, viewer),
   // Every formation is seen, as units are; a country's orders, call-ups and armies are its own (runtime/forces/state.js).
-  forces: (world, viewer) => forcesForViewer(world.forces, viewer),
+  // Of other countries' orders it is sent only what its own agents carried off (runtime/forces/intel.js knownPlans):
+  // an agent alive inside sends its real plans, one turned sends what it is fed.
+  forces: (world, viewer, { people = [], date = "" } = {}) => withKnownPlans(
+    forcesForViewer(world.forces, viewer),
+    knownPlans({ forces: normalizeForces(world.forces), spies: world.spies, viewer, played: people, seed: date }).plans,
+  ),
 
   // An agent is known to its owner (who never learns it was turned) and to the
   // country that caught it; to nobody else. One caught whose sender was never
@@ -468,11 +474,11 @@ export const FILTERED_WORLD_KEY_NAMES = Object.freeze([...Object.keys(FILTERED_W
 
 // `hiddenEventIds`: the events this viewer is not shown (eventsHiddenFrom), so
 // a turn's record does not count them either.
-export const projectWorld = (world, viewer, { host = "", hiddenEventIds = new Set(), readers = [viewer], actions = [], date = "" } = {}) => {
+export const projectWorld = (world, viewer, { host = "", hiddenEventIds = new Set(), readers = [viewer], actions = [], date = "", people = [host] } = {}) => {
   const full = normalizeWorldState(world);
   const out = {};
   for (const key of PUBLIC_WORLD_KEYS) if (full[key] !== undefined) out[key] = full[key];
-  for (const [key, filter] of Object.entries(FILTERED_WORLD_KEYS)) out[key] = filter(full, viewer, { host, hiddenEventIds, readers, actions, date });
+  for (const [key, filter] of Object.entries(FILTERED_WORLD_KEYS)) out[key] = filter(full, viewer, { host, hiddenEventIds, readers, actions, date, people });
   if (same(host, viewer)) for (const key of HOST_SEAT_WORLD_KEYS) if (full[key] !== undefined) out[key] = full[key];
   // The seal of the viewer's own agents' traffic, which its intercepts view is
   // sealed with (runtime/spySeal.js sealOf): the host's for the host, each other
@@ -696,7 +702,7 @@ export const projectForViewer = ({ world, game, events, chat, actions, intercept
   const shown = new Set(list(seenEvents).map((event) => clean(event?.id)));
   // The world's parts sent as documents of their own (game/messages.js
   // VIEW_PARTS): Rostra's feed, which a post changes and nothing else does.
-  const seenWorld = projectWorld(world ?? {}, seat, { host, readers, hiddenEventIds: eventsHiddenFrom(events, readers), actions, date: clean(game?.gameDate) });
+  const seenWorld = projectWorld(world ?? {}, seat, { host, readers, hiddenEventIds: eventsHiddenFrom(events, readers), actions, date: clean(game?.gameDate), people });
   const parts = {};
   for (const [part, { of, key }] of Object.entries(VIEW_PARTS)) {
     if (of !== "world") continue;

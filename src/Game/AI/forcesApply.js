@@ -42,6 +42,11 @@ import { troopTypeName, troopTypesOf } from "../../runtime/forces/troopTypes.js"
 import { describeUnitType } from "../../runtime/unitTypes.js";
 import { bodyReport, bodyText, holdingsOf, holdingsText, readGround } from "../../runtime/forces/report.js";
 import { readFrontMap, warStagesOf } from "./frontApply.js";
+import { boardsOf } from "./frontPlans.js";
+import { readOperations } from "../../runtime/forces/operations.js";
+import { alliesRule } from "../../runtime/forces/coalition.js";
+import { scenarioFrontsOnForces } from "../../runtime/forces/scenarioFronts.js";
+import { normalizeScenarioFronts } from "../../runtime/fronts/scenarioFronts.js";
 import { forcesAllowed, forcesOn, onOldBattlefields } from "./frontsGate.js";
 import { engineRegionsOf, frontWorldReaders } from "./frontTurn.js";
 import { forcesOnEvents, forcesSpan, landSpawnsAsOrders, menOfPeople, runTurnForces, stripForcesOps } from "./forcesTurn.js";
@@ -158,6 +163,28 @@ export const worldForces = async ({ world = {}, game = {}, campaignId = "", load
   return beginWith(world, setting);
 };
 
+// A new game's forces with the fronts its scenario begins with stood up on them (runtime/forces/scenarioFronts.js):
+// every country's army as the game first finds it, then each front's formations on its border, dug in, under the
+// orders and stances their author gave them. { forces, wars, stood }, `wars` the ledger with the fronts' wars written
+// into it; null where the map cannot be read or the scenario has no fronts.
+export const scenarioFrontForces = async ({ world = {}, game = {}, campaignId = "", loadRegions = null } = {}) => {
+  const fronts = normalizeScenarioFronts(world?.scenarioFronts);
+  if (fronts.length === 0) return null;
+  const setting = await settingOf({ world, game, campaignId, loadRegions });
+  if (!setting) return null;
+  const began = beginWith(world, setting);
+  return scenarioFrontsOnForces({
+    forces: began.forces,
+    fronts,
+    atlas: setting.atlas,
+    holderOf: setting.holderOf,
+    wars: list(world?.wars),
+    players: setting.players,
+    date: clean(game?.gameDate || game?.startDate),
+    era: setting.era,
+  });
+};
+
 // A world's forces from before formations were kept apart, re-seated so that nobody stands on another's place
 // (forces/separation.js seatForces: round where each stood, its works kept), and marked so: done once. null where
 // the map cannot be read.
@@ -224,6 +251,13 @@ const fight = async ({ world, game, campaignId, loadRegions, signal, fromDate, t
     drawFills: true,
     recordTracks,
     pool: trialPoolOf(setting.atlas),
+    // (The agents a country nobody plays has inside its enemies' countries tell it what they mean to do: it digs in
+    // against it. runtime/forces/intel.js)
+    spies: isActiveFeatureEnabled("espionage") ? list(world?.spies) : [],
+    difficulty: clean(game?.difficulty),
+    // (Every Board's operations under way that happen at a place, the player's, a seat's, those of the countries
+    // nobody plays and those the story opened: their troops are sent. runtime/forces/operations.js)
+    operations: readOperations(boardsOf(world, game)),
   });
   // What fell for being surrounded, each pocket made one shape for the map to close in on (its fills' outlines the
   // engine traced, and the regions it took whole).
@@ -260,7 +294,7 @@ export const forecastTurnForces = async ({ world = {}, game = {}, campaignId = "
   const fromDate = clean(game?.gameDate);
   const target = clean(toDate) || fromDate;
   const round = (Number(game?.round) || 1) + 1;
-  const key = [clean(campaignId), round, fromDate, target, Number(requestedDays) || 0, hashOf(JSON.stringify([world?.forces ?? null, world?.wars ?? null, world?.regionOwnershipOverrides ?? null, world?.groupAreas ?? null, world?.fortifications ?? null]))].join("|");
+  const key = [clean(campaignId), round, fromDate, target, Number(requestedDays) || 0, hashOf(JSON.stringify([world?.forces ?? null, world?.wars ?? null, world?.regionOwnershipOverrides ?? null, world?.groupAreas ?? null, world?.fortifications ?? null, list(world?.spies).map((spy) => [spy?.owner, spy?.target, spy?.status]), clean(game?.difficulty), readOperations(boardsOf(world, game))]))].join("|");
   if (foreseen.has(key)) return foreseen.get(key);
   try {
     const startedAt = Date.now();
@@ -272,6 +306,9 @@ export const forecastTurnForces = async ({ world = {}, game = {}, campaignId = "
     if (value) {
       value.news = playerForcesNews(value.result, { players: fought.setting.players, wars: world?.wars });
       value.block = forcesLiveBlock(value, { world, atlas: fought.setting.atlas, cities: fought.setting.cities, readers: fought.setting.readers, player: clean(game?.country), players: fought.setting.players, posts: isActiveFeatureEnabled("socialMedia") });
+      // (And the player's allies nobody plays: the story writes their lines, a lead member's directing its coalition.)
+      const allies = value.block ? alliesRule({ wars: world?.wars, player: clean(game?.country), played: fought.setting.players }) : "";
+      if (allies) value.block = `${value.block}\n${allies}`;
     }
     foreseen.set(key, value);
     while (foreseen.size > FORESEEN_KEPT) foreseen.delete(foreseen.keys().next().value);
