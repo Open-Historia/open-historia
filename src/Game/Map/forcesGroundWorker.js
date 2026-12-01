@@ -5,7 +5,7 @@
 // stand still for: it is done here. The page sends the regions that have
 // changed (forcesGround.js) and is sent their shapes back.
 
-import { regionGroundShapes } from "./forcesGroundShapes.js";
+import { regionGroundShapes, roughGroundShapes } from "./forcesGroundShapes.js";
 
 let clipper = null;
 const loadClipper = () => {
@@ -23,8 +23,13 @@ self.onmessage = async ({ data }) => {
       try {
         results.push({ id: entry.id, key: entry.key, shapes: regionGroundShapes(clip, entry.job) });
       } catch (error) {
-        // One region that cannot be cut keeps the map's own fill: the others are drawn.
-        results.push({ id: entry.id, key: entry.key, error: error instanceof Error ? error.message : String(error) });
+        // One region that cannot be cut is drawn without the clipper (roughGroundShapes); one that cannot be drawn
+        // even so keeps what it was drawn as before: the others are drawn.
+        try {
+          results.push({ id: entry.id, key: entry.key, shapes: roughGroundShapes(entry.job) });
+        } catch {
+          results.push({ id: entry.id, key: entry.key, error: error instanceof Error ? error.message : String(error) });
+        }
       }
     }
     self.postMessage({ requestId, results });

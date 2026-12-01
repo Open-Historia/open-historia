@@ -60,15 +60,27 @@ export const subscribeForcesGround = (listener) => {
   return () => listeners.delete(listener);
 };
 
+// What could not be drawn as it is is said once a region, not at every evening of a run.
+const told = new Set();
+const tellOnce = (id, words) => {
+  if (told.has(id)) return;
+  told.add(id);
+  console.warn(words);
+};
+
 const take = (results) => {
   const keys = new Map(wanted.map((entry) => [entry.id, entry.key]));
   for (const result of Array.isArray(results) ? results : []) {
+    // A region that could not be drawn even without the clipper keeps what it was drawn as before (it never loses the
+    // ground taken in it for a newer answer that failed), or, drawn for the first time, the map's own fill. Said once
+    // a region.
     if (result.error || !result.shapes) {
-      console.warn(`The ground taken in a region could not be drawn (${result.error ?? "no shapes"}); the map's own fill stays.`);
+      tellOnce(result.id, `The ground taken in a region could not be drawn (${result.error ?? "no shapes"}); it keeps what it was drawn as before.`);
       failed.add(result.key);
-      if (keys.get(result.id) === result.key) held.delete(result.id);
       continue;
     }
+    // (One the clipper could not cut is drawn rough, traced across in rows: forcesGroundShapes.js roughParts.)
+    if (result.shapes.rough) tellOnce(result.id, `The ground taken in region ${result.id} could not be cut exactly; it is drawn traced across in rows.`);
     // An answer for a region whose ground has changed again since is drawn all the same where it is newer than what
     // the region has: it is the ground as of its own day (its `day`), and what was taken after that day is drawn over
     // it as the troops go (useGroundTaking.js) until the newer one is in. ("border shift updates a few seconds after
@@ -90,13 +102,18 @@ const take = (results) => {
 
 // Worked out on the page itself, where there is no worker to do it (a test, a browser without module workers).
 const workHere = async (jobs) => {
-  const [{ regionGroundShapes }, module] = await Promise.all([import("./forcesGroundShapes.js"), import("polygon-clipping")]);
+  const [{ regionGroundShapes, roughGroundShapes }, module] = await Promise.all([import("./forcesGroundShapes.js"), import("polygon-clipping")]);
   const clip = module.default ?? module;
   return jobs.map((entry) => {
     try {
       return { id: entry.id, key: entry.key, shapes: regionGroundShapes(clip, entry.job) };
     } catch (error) {
-      return { id: entry.id, key: entry.key, error: error instanceof Error ? error.message : String(error) };
+      // (As the worker does: drawn without the clipper, else nothing new.)
+      try {
+        return { id: entry.id, key: entry.key, shapes: roughGroundShapes(entry.job) };
+      } catch {
+        return { id: entry.id, key: entry.key, error: error instanceof Error ? error.message : String(error) };
+      }
     }
   });
 };
@@ -177,6 +194,7 @@ export const resetForcesGroundForTest = () => {
   failed.clear();
   dayOfKey.clear();
   askedOfKey.clear();
+  told.clear();
   wantedDay = Infinity;
   shown = NONE;
   listeners.clear();
