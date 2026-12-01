@@ -441,6 +441,23 @@ test("the same world, orders and seed give the same days, and the first days of 
   assert.notEqual(other.run(5).at(d.id).strength, same.run(5).at(d2.id).strength);
 });
 
+test("men asked for while a call-up is still coming in come in on their own days, not the next morning", () => {
+  const kit = worldOf({ layout: ["AAAA", "AAAA"], legend, cities: [{ name: "Acity", lng: 20.75, lat: 51.75, population: 1e6, capital: true }] });
+  kit.stand("Aland", 0, 0);
+  const table = Array.from({ length: 60 }, (_, day) => Math.min(1, day / 60));
+  const run = kit.begin({ armySizeOf: () => 500, musterOf: () => ({ table }) });
+  const count = () => run.troops.filter((troop) => !troop.gone).length;
+  run.callUp("Aland", 60);
+  for (let day = 0; day < 45; day += 1) run.step();
+  const before = count();
+  run.callUp("Aland", 40);
+  run.step();
+  assert.ok(count() - before <= 2, `a day after asking for 40 more, ${count() - before} came`);
+  assert.deepEqual(run.callups.map((callup) => callup.want), [60, 40], "two call-ups, each with its own days");
+  const kept = normalizeForces(run.result().forces).callups;
+  assert.equal(kept.length, 2, "and both are kept");
+});
+
 test("an order or a mode given in the run finds a country's formations however its name is written, as the story and the staffs write it", () => {
   const kit = worldOf({ layout: ["AAB"], legend, wars: atWar });
   const troop = kit.stand("Aland", 0, 0);

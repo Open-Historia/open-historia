@@ -616,9 +616,10 @@ const callupsOf = (value) => {
     const owner = clean(entry?.owner);
     const want = Math.round(numberIn(entry?.want, 0, FORMATIONS_MOST, 0));
     const raised = Math.round(numberIn(entry?.raised, 0, FORMATIONS_MOST, 0));
-    // (One call-up a country and a troop type: those of no type are one, each type's another.)
+    // (One call-up a country, a troop type and a day it began: those of no type are one, each type's another, and men
+    // asked for again later come in on their own days. run.js callUp.)
     const unitType = clean(entry?.unitType, 60);
-    const key = `${owner}|${unitType}`;
+    const key = `${owner}|${unitType}|${clean(entry?.since, 40)}`;
     if (!owner || seen.has(key) || !(want > raised)) continue;
     seen.add(key);
     // (Where the story said they are to form up: its towns nearest there first. run.js callUp.)

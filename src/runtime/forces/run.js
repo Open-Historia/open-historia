@@ -671,7 +671,9 @@ export const createForcesRun = (input = {}) => {
     if (!(more > 0)) return 0;
     run.wake(owner);
     const typeId = type?.id ?? "";
-    const known = run.callups.find((callup) => nameKey(callup.owner) === key && (callup.unitType ?? "") === typeId);
+    // (Men asked for again while an earlier call-up is still coming in are a call-up of their own, from today: added to
+    // the earlier one they came in on its old days, most of them the next morning.)
+    const known = run.callups.find((callup) => nameKey(callup.owner) === key && (callup.unitType ?? "") === typeId && callup.began === run.day);
     if (known) known.want += more;
     else run.callups.push({ owner: clean(owner), since: dateOf(run.day), want: more, raised: 0, began: run.day, ...(typeId ? { unitType: typeId } : {}) });
     if (Array.isArray(near)) (known ?? run.callups[run.callups.length - 1]).near = near;
