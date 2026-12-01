@@ -245,6 +245,40 @@ export const TRIAL_FRONT_OF_BRUSH = 1.1;
 // comes within contact of it by evening.
 export const IDLE_WAKE_OF_SEEK = 1.25;
 
+// ---- a line that gives and takes (front.js) -------------------------------------------------
+// What a line holding its ground does between orders, as the old engine's did (fronts/move.js hold). Every distance
+// is the old engine's own, as it stood for its third era, scaled by the era's breadth of ground taken (TAKE_KM: 10 km
+// in the third era, so the old figures as they were; a half of them before 1500).
+//   depth     how far from the enemy's ground a formation holding a line stands: its contact distance (CONTACT_KM)
+//   outflanked  its way back to its own side's deep ground (DEEP_KM from any of the enemy's), from FROM_KM behind it
+//             on, passes nearer ground the enemy has TAKEN than NECK_KM (and, the farther back, NARROW of how far
+//             back): it gives a day's march of ground along that way rather than be shut in, and does not come up
+//             again for GAVE_REST_DAYS
+//   slide     with its own side's formations fighting SLIDE_NEAR_KM to SLIDE_FAR_KM along its line, and the enemy's
+//             ground SLIDE_BAND depths off, it moves SLIDE_KM a day along its own ground toward them, never turning
+//             back on itself, never nearer the enemy's ground than SLIDE_LEAST_DEPTH depths
+//   come up   a line the fighting has gone on from (the enemy's ground more than COME_UP_FROM depths off) comes up a
+//             day's march, to COME_UP_TO depths of it
+//   fall back a formation broken goes to one place: straight back from the enemy's ground, to the first of its own
+//             side's ground HOLD_BACK_TO depths from it, within FALL_BACK_SEARCH_KM; but to the nearest of its side's
+//             ground it can get to where going straight back is STRAIGHT_FURTHER times as far
+export const FRONT_KM_OF_TAKE = 1 / 10;
+export const DEEP_KM = 80;
+export const OUTFLANKED_FROM_KM = 16;
+export const OUTFLANKED_NECK_KM = 12;
+export const OUTFLANKED_NARROW = 0.75;
+export const GAVE_REST_DAYS = 5;
+export const SLIDE_NEAR_KM = 30;
+export const SLIDE_FAR_KM = 75;
+export const SLIDE_KM = 6;
+export const SLIDE_BAND = Object.freeze([0.8, 3.5]);
+export const SLIDE_LEAST_DEPTH = 0.7;
+export const COME_UP_FROM = 3.5;
+export const COME_UP_TO = 2;
+export const HOLD_BACK_TO = 1.1;
+export const FALL_BACK_SEARCH_KM = 52;
+export const STRAIGHT_FURTHER = 1.6;
+
 // ---- a player's order as an intent (intent.js) ------------------------------------------
 // How far to either side of its own way a formation of a player's order may go, and how far it may walk in all on
 // one errand off it, in days of an infantry march of its era: the faster the age, the wider the room.

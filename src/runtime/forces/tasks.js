@@ -64,6 +64,7 @@
 import { ARRIVED_KM, ATTACK_STOP, CONTACT_KM, FRONTAGE, LINE_GAP, SEEK_KM, SPREAD_KM, TAKE_KM } from "./constants.js";
 import { KM_PER_DEGREE, arcTan2, bearingOf, cosine, cosineOfDegrees, drawFrom, homeLng, kmBetween, localKm, offsetBy, placeAlong, sine, spiralStep, unwrapLng, wayKm } from "./globe.js";
 import { ashore } from "./ashore.js";
+import { fallBackPlace, holdTheLine } from "./front.js";
 import { mayStand } from "./march.js";
 import { intentDay, intentMorning, keepToIntent } from "./intent.js";
 import { nameKey } from "./parties.js";
@@ -1039,10 +1040,14 @@ export const assignTasks = (run) => {
   }
   // The player's orders are an intent: each one's formations look round them as one group (intent.js).
   intentDay(run);
-  // A broken formation falls back, whatever it was told.
+  // Those holding a line between orders give ground, slide to the fighting and come up behind a front gone on (front.js).
+  holdTheLine(run);
+  // A broken formation falls back, whatever it was told: to one place, straight back where it can (front.js
+  // fallBackPlace), chosen once each time it breaks.
   for (const troop of run.troops) {
     if (troop.gone || !troop.out) continue;
-    troop.task = { kind: "back", goal: troop.refuge ?? null, region: -1, regions: null, prey: null, forced: false, trespass: true };
+    if (!troop.backTo || troop.backTo.refuge !== troop.refuge) troop.backTo = { refuge: troop.refuge, place: fallBackPlace(run, troop) };
+    troop.task = { kind: "back", goal: troop.backTo.place ?? null, region: -1, regions: null, prey: null, forced: false, trespass: true };
   }
   formUp(run);
   standApart(run);
