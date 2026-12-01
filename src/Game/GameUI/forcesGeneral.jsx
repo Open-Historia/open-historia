@@ -209,7 +209,7 @@ const ForcesGeneralPanel = ({ army, world, game, locked = false, turnRunning = f
 
       {/* What has been said. */}
       <div role="log" aria-live="polite" style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "0.7rem 0.85rem 0.6rem 1rem" }}>
-        {lines.length === 0 && !busy && <div style={softText}>Nothing has been said yet. Ask him how things stand, or tell him what to do.</div>}
+        {lines.length === 0 && !busy && <div style={softText}>{council ? <>Nothing has been said yet. Ask them how things stand, or tell them what to do: one answer comes from all of them.</> : <>Nothing has been said yet. Ask him how things stand, or tell him what to do.</>}</div>}
         {lines.map((line, at) => {
           // The day, where it is another than the line before was said on.
           const date = line.date && line.date !== (lines[at - 1]?.date ?? "") ? line.date : "";
@@ -257,8 +257,8 @@ const ForcesGeneralPanel = ({ army, world, game, locked = false, turnRunning = f
           value={draft}
           rows={2}
           disabled={busy}
-          placeholder="Speak to the general"
-          aria-label="Speak to the general"
+          placeholder={council ? "Speak to all your generals" : "Speak to the general"}
+          aria-label={council ? "Speak to all your generals" : "Speak to the general"}
           dir="auto"
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {
