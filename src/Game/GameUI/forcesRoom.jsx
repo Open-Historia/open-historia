@@ -50,6 +50,7 @@ import { normalizeAirStrikeOrders, normalizeAirStrikes, strikeRadiusOf } from ".
 import { airReachOf, airUnitsOf, strikableStructures } from "../../runtime/fronts/airStrikeOps.js";
 import { MEN_PER_FORMATION } from "../../runtime/forces/constants.js";
 import { kmBetween } from "../../runtime/forces/globe.js";
+import { wayAshore } from "../../runtime/forces/ashore.js";
 import { advanceFor, advanceOrder, advanceReach, compassOf, roughKm } from "../../runtime/forces/advance.js";
 import { formationOrder, formationReach, formationWay, planFormations } from "../../runtime/forces/formationShape.js";
 import { armySizeOf, stationsOf } from "../../runtime/forces/muster.js";
@@ -594,7 +595,11 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
         // A way drawn: they go along it, by each place on it in turn, to its end (the points that keep its shape, as
         // an order keeps them: formationShape.js formationWay). One place named: they go there.
         const drawn = way.length >= 2 ? formationWay(way, { measure: atlasRef.current?.measure }) : null;
-        await giveOrderRef.current(drawn ? { kind: "move", to: drawn.way[drawn.way.length - 1], via: drawn.way.slice(0, -1) } : { kind: "move", to: way[way.length - 1] });
+        // (Its places over the water brought ashore, those far out at sea left out: runtime/forces/ashore.js.)
+        const atlas = atlasRef.current;
+        const kept = atlas ? wayAshore(atlas, drawn ? drawn.way : [way[way.length - 1]]) : drawn ? drawn.way : [way[way.length - 1]];
+        if (!kept) setNotice("There is no land there.");
+        else await giveOrderRef.current(kept.length >= 2 ? { kind: "move", to: kept[kept.length - 1], via: kept.slice(0, -1) } : { kind: "move", to: kept[0] });
       } else if (named === "advance" && way?.length >= 2) {
         // An advance: each formation picked out along its own arrow, the way and as far as the one dragged, as the map
         // showed them while it was dragged (runtime/forces/advance.js; Map/AdvanceLayers.jsx).
@@ -614,7 +619,9 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
         if (!town) setNotice("Your country has no town to call men up in.");
         else setWarRoom({ callup: { at: town.at, name: where.town || where.region } });
       } else if (named === "fallback" && place) {
-        await giveOrderRef.current({ kind: "withdraw", to: place });
+        const back = atlasRef.current ? wayAshore(atlasRef.current, [place]) : [place];
+        if (!back) setNotice("There is no land there.");
+        else await giveOrderRef.current({ kind: "withdraw", to: back[0] });
       } else if (named === "take" && place) {
         const region = regionAt();
         if (!region) setNotice("There is no land there.");

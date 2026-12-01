@@ -288,3 +288,23 @@ test("formations given a way drawn from where the drag began join it where they 
     assert.ok(now[0] >= from.get(troop.id)[0] - 1e-9, `${troop.id} did not step back west`);
   }
 });
+
+test("a place drawn over the water is taken at the nearest land: a way across a bay is gone along, a formation's place past a coast is stood at", () => {
+  const water = { A: "Aland" };
+  {
+    const kit = worldOf({ layout: ["AA~AA", "AA~AA", "AAAAA"], legend: water });
+    const troop = kit.stand("Aland", 0, 0);
+    kit.order({ owner: "Aland", kind: "move", units: [troop.id], to: kit.place(0, 4), via: [kit.place(0, 1), kit.place(0, 2), kit.place(0, 3)] });
+    const out = kit.run(10);
+    assert.equal(out.forces.orders[0].state, "done", "the way over the bay is no reason to stop");
+  }
+  {
+    const kit = worldOf({ layout: ["AA~AA", "AA~AA", "AAAAA"], legend: water });
+    const troops = [0, 1, 2].map((col) => kit.stand("Aland", 2, col));
+    const slots = { [troops[0].id]: kit.place(0, 1), [troops[1].id]: kit.place(0, 2), [troops[2].id]: kit.place(1, 2, 0.1) };
+    kit.order({ owner: "Aland", kind: "hold", units: troops.map((troop) => troop.id), slots, path: [kit.place(0, 1), kit.place(0, 3)] });
+    const out = kit.run(20);
+    assert.equal(out.forces.orders[0].state, "standing", "every formation got to a place of its own on land");
+    assert.equal(out.run.troops.filter((troop) => troop.stuck).length, 0, "nobody stuck at the shore");
+  }
+});

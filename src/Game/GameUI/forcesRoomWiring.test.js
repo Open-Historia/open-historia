@@ -96,8 +96,8 @@ test("the tool bar keeps its layout: a rail at the left edge, a count at its hea
   assert.match(rail, /label="At ease" title="At ease: these formations take no ground, start no fight and hold no line" on=\{mode === "ease"\}/);
   assert.match(panel, /const setMode = async \(mode, \{ warned = false \} = \{\}\) => \{[\s\S]*?setAsking\(null\);\s*await act\(\{ op: "mode", units: pickedOwn, mode \}\);\s*\};/);
   // A way drawn with Move is the way they go, by each place on it in turn, to its end; forming up along a line is the
-  // Formation tool's.
-  assert.match(panel, /const drawn = way\.length >= 2 \? formationWay\(way, \{ measure: atlasRef\.current\?\.measure \}\) : null;\s*await giveOrderRef\.current\(drawn \? \{ kind: "move", to: drawn\.way\[drawn\.way\.length - 1\], via: drawn\.way\.slice\(0, -1\) \} : \{ kind: "move", to: way\[way\.length - 1\] \}\);/);
+  // Formation tool's. Its places over the water are brought ashore first (runtime/forces/ashore.js).
+  assert.match(panel, /const drawn = way\.length >= 2 \? formationWay\(way, \{ measure: atlasRef\.current\?\.measure \}\) : null;[\s\S]*?const kept = atlas \? wayAshore\(atlas, drawn \? drawn\.way : \[way\[way\.length - 1\]\]\)[\s\S]*?await giveOrderRef\.current\(kept\.length >= 2 \? \{ kind: "move", to: kept\[kept\.length - 1\], via: kept\.slice\(0, -1\) \} : \{ kind: "move", to: kept\[0\] \}\);/);
   assert.doesNotMatch(panel, /kind: "move", path:/);
   assert.match(read("../Map/ForcesTools.jsx"), /reportWarRoomWay\("move", points\.length >= 2 && length >= WAY_LEAST_PX \? points\.map\(home\) : \[home\(points\[points\.length - 1\]\)\], \{\}\);/);
   // What a key cannot do it says why, and the plate beside the rail speaks only while there is something to say.

@@ -63,6 +63,7 @@
 
 import { ARRIVED_KM, ATTACK_STOP, CONTACT_KM, FRONTAGE, LINE_GAP, SEEK_KM, SPREAD_KM, TAKE_KM } from "./constants.js";
 import { KM_PER_DEGREE, arcTan2, bearingOf, cosine, cosineOfDegrees, drawFrom, homeLng, kmBetween, localKm, offsetBy, placeAlong, sine, spiralStep, unwrapLng, wayKm } from "./globe.js";
+import { ashore } from "./ashore.js";
 import { mayStand } from "./march.js";
 import { intentDay, intentMorning, keepToIntent } from "./intent.js";
 import { nameKey } from "./parties.js";
@@ -691,9 +692,12 @@ const taskOfPlace = (run, order, kind) => {
   // (Joined where each stands, the day it is given: joinWay.)
   if (drawnWay && order.issued === run.dateOf(run.day)) joinWay(run, order);
   const along = drawnWay ? wayAhead(run, order, goals) : order.arrows ? arrowsAhead(order, goals) : null;
+  // (Each place it is sent to ashore: one drawn over the water is the nearest land to it. ashore.js)
+  const kept = run.ashoreKept ?? (run.ashoreKept = new Map());
+  const land = (place) => (place ? ashore(run.atlas, place, kept) ?? place : place);
   order.troops.forEach((troop, index) => {
-    const way = along ? along[index] : null;
-    const goal = way ? way[0] ?? null : goals[index];
+    const way = along ? along[index].map(land) : null;
+    const goal = way ? way[0] ?? null : land(goals[index]);
     troop.task = { kind, goal, region: -1, regions: null, prey: null, forced: order.pace === "forced", trespass: order.trespass, ...(way && way.length > 1 ? { then: way.slice(1), passing: order.passed } : {}) };
   });
   // (Whether everybody is there is told once the places they end at are held apart: standApart, arrivals.)
