@@ -72,6 +72,7 @@
 import { ARRIVED_KM, ATTACK_STOP, CLEAR_SHARE, COHERE_BAND, COHERE_BEHIND, COHERE_SLACK, COHERE_WAIT_MOST, CONTACT_KM, DEFENDER_EDGE, CORRIDOR_MARCHES, DETOUR_DAYS_MOST, DETOUR_MARCHES, DETOUR_SHARE_MOST, FRONTAGE, LINE_GAP, LINK_KM, MARCH_KM, RING_CLOSED_LEAST, RING_OURS_LEAST, STAFF_ATTACK_ODDS, SUPPORT_ODDS, TAKE_KM } from "./constants.js";
 import { attackOf, defenceOf, presses } from "./combat.js";
 import { KM_PER_DEGREE, cosine, cosineOfDegrees, kmBetween, localKm, offsetBy, pointBetween, sine } from "./globe.js";
+import { ashore } from "./ashore.js";
 import { mayStand } from "./march.js";
 import { fileNearby } from "./nearby.js";
 import { takeable } from "./taking.js";
@@ -730,6 +731,10 @@ export const keepToIntent = (run) => {
       cut.push(km > 0 ? pointBetween(from[0], from[1], place[0], place[1], rest / km, measure) : place);
       break;
     }
+    // (A place drawn back to the edge of its room may be over the water, where there is no way to: it is taken at the
+    // nearest land. ashore.js)
+    const ashoreKept = run.ashoreKept ?? (run.ashoreKept = new Map());
+    for (let at = 0; at < cut.length; at += 1) cut[at] = ashore(atlas, cut[at], ashoreKept) ?? cut[at];
     const task = { ...troop.task, goal: cut[0] };
     if (cut.length > 1) task.then = cut.slice(1);
     else delete task.then;

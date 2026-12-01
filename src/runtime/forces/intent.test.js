@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { buildBriefing } from "./briefing.js";
 import { CONTACT_KM, LINK_KM } from "./constants.js";
 import { offsetBy } from "./globe.js";
-import { corridorKm, detourKm, nearestOnWay } from "./intent.js";
+import { corridorKm, detourKm, keepToIntent, nearestOnWay } from "./intent.js";
 import { war, worldOf } from "./testKit.js";
 
 // "make troop movements work more like in the old war engine where they can work together coherently and the path
@@ -248,4 +248,18 @@ test("the same world, orders and seed give the same days", () => {
     return JSON.stringify([result.forces, result.log, result.battles]);
   };
   assert.equal(once(), once());
+});
+
+test("an errand's place drawn back to the edge of its room is never left over the water", () => {
+  // A coast running north and south: land to the west, the sea to the east. An errand along the coast, sent out to sea.
+  const kit = worldOf({ layout: ["AA~~~~", "AA~~~~", "AA~~~~"], legend: { A: "Aland" }, step: 0.5 });
+  const formation = kit.stand("Aland", 1, 1, { east: 0.3 });
+  const run = kit.begin();
+  const troop = run.troops[0];
+  const way = [[troop.lng, troop.lat + 1], [troop.lng, troop.lat - 1]];
+  troop.detour = { order: "o1", day: 0, km: 0, way, passing: {} };
+  troop.task = { kind: "go", goal: kit.place(1, 5), region: -1, regions: null, prey: null, forced: false, trespass: false };
+  keepToIntent(run);
+  const [lng, lat] = troop.task.goal;
+  assert.ok(run.atlas.regionAt(lng, lat) >= 0, `the place it is held to is on land (${lng.toFixed(3)}, ${lat.toFixed(3)}) for ${formation.id}`);
 });
