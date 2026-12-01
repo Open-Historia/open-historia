@@ -2,8 +2,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { attackOf, defenceOf } from "./combat.js";
-import { groundOf, guardLeft, legsLeft, paceOfType, punchLeft, tireDay } from "./conditions.js";
-import { ADVANCE_KM, GROUND_DEFENCE_MOST, MARCH_KM, STILL_EDGE, TIRED_ADVANCE, TIRED_ATTACK, TIRED_DEFEND, TIRED_MARCH, TIRED_REST, TIRED_REST_CUT, TIRED_REST_DUG } from "./constants.js";
+import { CALM, createSkies, groundOf, guardLeft, legsLeft, paceOfType, punchLeft, skyOn, tireDay, weatherLossOf } from "./conditions.js";
+import { normalizeClimateZones } from "../warGeography.js";
+import { ADVANCE_KM, ATTRITION_WEATHER, GROUND_DEFENCE_MOST, MARCH_KM, STILL_EDGE, TIRED_ADVANCE, TIRED_ATTACK, TIRED_DEFEND, TIRED_MARCH, TIRED_REST, TIRED_REST_CUT, TIRED_REST_DUG } from "./constants.js";
 import { kmBetween, offsetBy } from "./globe.js";
 import { war, worldOf } from "./testKit.js";
 
@@ -133,4 +134,76 @@ test("tiredness cuts attack, defence and pace: a spent formation hits a third le
   const troop = { strength: 100, attack: 1, quality: 1, kind: "infantry", stock: 10, toughness: 1, works: 0, lineLevel: 0, mode: "defend", region: world.region(0, 1), front: null };
   assert.equal(attackOf({ ...troop, tired: 1 }) / attackOf({ ...troop, tired: 0 }), 0.65);
   assert.ok(Math.abs(defenceOf(run, { ...troop, tired: 1 }, true) / defenceOf(run, { ...troop, tired: 0 }, true) - 0.85) < 1e-12);
+});
+
+// A climate zone over the whole of the small test map, whose one season the year round brings this weather and does this.
+const zoneOf = (weather, effects = {}) => normalizeClimateZones([{ id: "steppe", name: "Steppe", rings: [[[18, 49], [26, 49], [26, 54], [18, 54], [18, 49]]], blendKm: 0, transitionDays: 0, seasons: [{ name: "Long winter", start: "01-01", end: "12-31", weather: { [weather]: 1 }, effects }] }]);
+const DATES = (day) => `1941-${day < 31 ? `01-${String(day + 1).padStart(2, "0")}` : "02-01"}`;
+
+test("weather: each region's day is its zone's weather, drawn from the campaign's seed, the same on every machine; none with no seed", () => {
+  const world = worldOf({ layout: ["AAA"], legend, step: 1 });
+  const skies = createSkies(world.atlas, { seed: "campaign", zones: zoneOf("blizzard", { cold: 0.5 }) });
+  const sky = skyOn(skies, world.region(0, 1), "1941-01-10");
+  assert.equal(sky.state, "blizzard");
+  assert.equal(sky.pace, 0.3);
+  assert.equal(sky.attack, 0.7);
+  assert.equal(sky.cold, 1.5, "a blizzard's cold and the zone's winter's");
+  assert.equal(sky.air, 0, "and nothing flies");
+  assert.equal(createSkies(world.atlas, { seed: "", zones: zoneOf("blizzard") }), null);
+  assert.equal(skyOn(null, 0, "1941-01-10"), CALM);
+  // Outside every zone, the world's own weather by latitude, in squares of five degrees: the same for the same seed and day.
+  const open = createSkies(world.atlas, { seed: "campaign", zones: [] });
+  const states = Array.from({ length: 60 }, (_, day) => skyOn(open, 0, `1941-${String(1 + Math.floor(day / 28)).padStart(2, "0")}-${String(1 + (day % 28)).padStart(2, "0")}`).state);
+  const again = createSkies(world.atlas, { seed: "campaign", zones: [] });
+  assert.deepEqual(Array.from({ length: 60 }, (_, day) => skyOn(again, 0, `1941-${String(1 + Math.floor(day / 28)).padStart(2, "0")}-${String(1 + (day % 28)).padStart(2, "0")}`).state), states);
+  assert.ok(states.includes("clear") && new Set(states).size > 1, `a continental winter's skies: ${[...new Set(states)]}`);
+  assert.equal(skyOn(open, 0, "1941-01-10").freezes, true, "a continental winter freezes the water");
+  assert.equal(skyOn(open, 0, "1941-07-10").freezes, false);
+});
+
+test("weather: a blizzard slows a march to a third and blunts an attack, mud slows it, and the cold wears troops out in it", () => {
+  const march = (weather) => {
+    const world = worldOf({ layout: ["AAA"], legend, step: 1, era: 0 });
+    const troop = world.stand("Aland", 0, 1, { east: -0.4 });
+    world.order({ owner: "Aland", kind: "move", units: [troop.id], to: world.place(0, 1, 0.45) });
+    const run = world.begin({ dateOf: DATES, weather: weather ? { seed: "campaign", zones: zoneOf(weather) } : null });
+    const from = [of(run, troop).lng, of(run, troop).lat];
+    run.step();
+    return { km: kmBetween(from[0], from[1], of(run, troop).lng, of(run, troop).lat), run, troop: of(run, troop) };
+  };
+  const clear = march(null);
+  const blizzard = march("blizzard");
+  const mud = march("mud");
+  assert.ok(Math.abs(blizzard.km / clear.km - 0.3) < 0.06, `in a blizzard ${blizzard.km.toFixed(1)} km of ${clear.km.toFixed(1)}`);
+  assert.ok(Math.abs(mud.km / clear.km - 0.45) < 0.08, `in mud ${mud.km.toFixed(1)} km`);
+  assert.equal(blizzard.run.grounded(blizzard.troop.region), true, "aircraft are grounded in it");
+  assert.equal(clear.run.grounded(clear.troop.region), false);
+  // A blizzard's cold: ATTRITION_WEATHER a day, a little more for the march's tiredness, to a formation in supply.
+  const lost = 100 - blizzard.troop.strength;
+  assert.ok(lost > ATTRITION_WEATHER && lost < ATTRITION_WEATHER * 1.2, `the cold took ${lost.toFixed(3)}`);
+  assert.deepEqual(blizzard.run.result().attrition.map((entry) => entry.owner), ["Aland"]);
+  assert.deepEqual(clear.run.result().attrition, []);
+  // What the cold takes: the more spent, the less dug in, the more short of supply.
+  const cold = { ...CALM, cold: 1 };
+  const loss = (given) => weatherLossOf({ region: 0, tired: 0, works: 0, feed: 1, ...given }, cold);
+  assert.equal(loss({}), ATTRITION_WEATHER);
+  assert.equal(loss({ tired: 1 }), ATTRITION_WEATHER * 2);
+  assert.ok(Math.abs(loss({ works: 1 }) - ATTRITION_WEATHER * 0.6) < 1e-12);
+  assert.equal(loss({ feed: 0 }), ATTRITION_WEATHER * 2);
+  assert.equal(loss({ region: -1 }), 0, "at sea, the fleets' weather");
+  assert.equal(weatherLossOf({ region: 0, tired: 0, works: 0, feed: 1 }, CALM), 0);
+  // And it blunts an attack: the odds a blow comes at are its weather's share of what they would be.
+  const fight = (weather) => {
+    const world = worldOf({ layout: ["ABB"], legend, step: 1, wars: atWar });
+    const [lng, lat] = world.place(0, 1);
+    const defender = world.stand("Borduria", 0, 1, { mode: "defend" });
+    world.order({ owner: "Borduria", kind: "hold", units: [defender.id], stand: true });
+    const [x, y] = offsetBy(lng, lat, -10, 0, world.atlas.measure);
+    const attacker = world.stand("Aland", 0, 1, { lng: x, lat: y, mode: "attack" });
+    world.order({ owner: "Aland", kind: "attack", units: [attacker.id], regions: [world.id(0, 1)] });
+    const run = world.begin({ dateOf: DATES, weather: weather ? { seed: "campaign", zones: zoneOf(weather) } : null });
+    run.step();
+    return of(run, defender).odds;
+  };
+  assert.ok(Math.abs(fight("blizzard") / fight(null) - 0.7) < 1e-9);
 });

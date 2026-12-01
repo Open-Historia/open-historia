@@ -150,7 +150,9 @@ export const paceIn = (run, troop, region, own = -1) => {
   const forced = troop.task.forced && base !== RAIL_KM[era] ? FORCED_PACE : 1;
   // (Over its ground: its type's going and the scenario's hard ground, conditions.js groundOf.)
   const ground = region >= 0 ? groundPaceOf(run, region) : 1;
-  const pace = base * troop.speed * (troop.stride > 0 ? troop.stride : 1) * forced * ground * stockFactor(troop, STARVED_PACE) * tiredFactor(troop);
+  // (And its weather: mud, snow and blizzards slow it, conditions.js skyOn. At sea, the fleets'.)
+  const weather = region === SEA_LEG || !run.sky ? 1 : run.sky(region >= 0 ? region : troop.region).pace;
+  const pace = base * troop.speed * (troop.stride > 0 ? troop.stride : 1) * forced * ground * weather * stockFactor(troop, STARVED_PACE) * tiredFactor(troop);
   // (Sent by the story to be somewhere by a date, it is hurried enough to be there: director.js.)
   return troop.drive ? Math.max(pace, troop.drive.pace) : pace;
 };

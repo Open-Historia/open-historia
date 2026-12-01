@@ -28,8 +28,8 @@ import { humanCountriesOf } from "../../runtime/humanPolities.js";
 import { waterTypeIds } from "../../runtime/regionTypes.js";
 import { eraOf } from "../../runtime/unitMotion.js";
 import { eraSettingOf, warSettingsOf } from "../../runtime/warSettings.js";
-import { normalizeTerrainAreas } from "../../runtime/warGeography.js";
-import { terrainAreasOf } from "../../runtime/worldGeographyDefaults.js";
+import { normalizeClimateZones, normalizeTerrainAreas } from "../../runtime/warGeography.js";
+import { climateZonesOf, terrainAreasOf } from "../../runtime/worldGeographyDefaults.js";
 import { isBoundToDefend } from "../../runtime/alliances.js";
 import { mixOf, readMilitary } from "../../runtime/fronts/military.js";
 import { buildAtlas } from "../../runtime/forces/atlas.js";
@@ -124,6 +124,9 @@ const settingOf = async ({ world, game, campaignId, loadRegions }) => {
     military,
     players: humanCountriesOf(game),
     terrainAreas: settings.mechanics.terrain === true ? normalizeTerrainAreas(terrainAreasOf(world)).filter((area) => area.level > 0) : [],
+    // The seasons and weather, where the scenario has them: drawn from the campaign's own seed, as the map's weather
+    // is (runtime/zoneWeather.js), so that the war is fought in the weather the map shows.
+    weather: settings.mechanics.weather === true && clean(campaignId) ? { seed: clean(campaignId), zones: normalizeClimateZones(climateZonesOf(world)) } : null,
     holderOf: (region) => clean(groupAreas[atlas.regions[region].id]) || readers.controllerOf(atlas.regions[region].id),
     weightOf: readers.strengthOf,
     weighed: readers.weighed,
@@ -217,6 +220,7 @@ const fight = async ({ world, game, campaignId, loadRegions, signal, fromDate, t
     access: setting.access,
     military: setting.military,
     terrainAreas: setting.terrainAreas,
+    weather: setting.weather,
     pause: pauseFor(signal),
     // (After every day the run gives way to the page; and while the commanders' copies of the war are tried on other
     // cores, the page has its own core to itself.)

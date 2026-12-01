@@ -37,7 +37,7 @@
 
 import { CONTACT_KM, FULL_STRENGTH, GONE_AT, IDLE_WAKE_OF_SEEK, MEN_PER_FORMATION, RALLY_AT, RALLY_DAYS, REPLACE_IN_FIGHT, REPLACE_PER_DAY, SEEK_KM, STOCK_DAYS, STRETCH_KM, FULL_FIDELITY, TRIAL_FIDELITY } from "./constants.js";
 import { fightDay } from "./combat.js";
-import { groundOf, tireDay } from "./conditions.js";
+import { createSkies, groundOf, skyOn, tireDay, weatherLossOf } from "./conditions.js";
 import { createDirector } from "./director.js";
 import { kmBetween } from "./globe.js";
 import { createGround } from "./ground.js";
@@ -106,6 +106,9 @@ const terrainOf = (atlas, areas) => {
 //   access           (owner, host) => whether host lets owner's troops onto its ground
 //   fortifications   the world's fortified lines (runtime/warGeography.js)
 //   terrainAreas     the scenario's hard ground
+//   weather          { seed, zones }, where the scenario has seasons and weather: the campaign's own seed (the map's
+//                    weather is drawn from it) and its climate zones; the day's weather in each region slows marches,
+//                    blunts attacks, tires and wears troops out in it, and grounds aircraft (conditions.js skyOn)
 //   regionTypes      the scenario's region types (world.regionTypes): each region's type, by the Workshop's Pathfinding
 //                    Speed, makes its ground slow or fast going and worth the more to its defenders (conditions.js)
 //   qualityOf        (owner) => what its troops are worth against an ordinary country's (1)
@@ -221,6 +224,13 @@ export const createForcesRun = (input = {}) => {
   run.groundPace = ground.pace;
   run.groundDefence = ground.defence;
   run.barred = ground.barred;
+  // The day's weather in each region, where the scenario has seasons and weather (conditions.js skyOn): what it does to
+  // a march, an attack, tiredness and those out in it; and whether aircraft fly there today, for the air war.
+  run.skies = createSkies(atlas, input.weather);
+  run.sky = (region) => skyOn(run.skies, region, dateOf(run.day));
+  run.grounded = (region) => !(run.sky(region).air > 0);
+  // What the weather took of each country's formations, in strength (also counted in its losses).
+  run.attrition = new Map();
 
   // The towns of each region: the place a taker makes for, and the names an event can say. (Which region each
   // town lies in is found once for a list of towns on a map, and kept with the map: a commander's copies of a
@@ -796,8 +806,17 @@ export const createForcesRun = (input = {}) => {
       else if (!troop.fought && !troop.out && troop.task.kind === "stand") troop.works = dug(troop.works, era, worksMostOf(troop.mode));
       if (troop.fought) troop.quiet = 0;
       else troop.quiet += 1;
-      // What the day did to how tired it is: marching, attacking, defending, or resting (conditions.js tireDay).
-      tireDay(troop, era, troop.region >= 0 && run.danger.get(troop.key)?.[troop.region] === 1);
+      // What the day did to how tired it is: marching, attacking, defending, or resting, in its weather (conditions.js).
+      const sky = run.sky(troop.region);
+      tireDay(troop, era, troop.region >= 0 && run.danger.get(troop.key)?.[troop.region] === 1, sky);
+      // And what its cold or heat took of it (conditions.js weatherLossOf).
+      const weathered = weatherLossOf(troop, sky);
+      if (weathered > 0) {
+        const entry = run.attrition.get(troop.key) ?? run.attrition.set(troop.key, { owner: troop.owner, strength: 0 }).get(troop.key);
+        entry.strength += Math.min(troop.strength, weathered);
+        run.lose(troop, weathered);
+        if (troop.gone) continue;
+      }
       // Replacements reach one at rest where supply does; and, a little, one in a fight, from its country's reserves,
       // where supply reaches it at all (by its difficulty's `mend`, where one is given: `edgeOf`).
       const replace = !troop.fought && still && troop.feed >= 0.5 ? REPLACE_PER_DAY * troop.feed : troop.fought && !troop.out && troop.feed > 0 ? REPLACE_IN_FIGHT * troop.feed * mendOf(troop.owner) : 0;
@@ -961,6 +980,8 @@ export const createForcesRun = (input = {}) => {
         sides: [...battle.sides.values()].map((side) => ({ owner: side.owner, attacked: side.attacked, formations: side.formations.size, lost: Math.round(side.lost * 100) / 100 })),
       })),
       losses,
+      // Of those losses, what the weather took: [{ owner, strength, men }] (conditions.js weatherLossOf).
+      attrition: [...run.attrition.values()].map((entry) => ({ owner: entry.owner, strength: Math.round(entry.strength * 100) / 100, men: Math.round((entry.strength / FULL_STRENGTH) * MEN_PER_FORMATION[era]) })),
       drawn: [...run.drawn.values()].map((entry) => ({ owner: entry.owner, men: Math.round(entry.men) })),
       fortifications: writeLines(input.fortifications, run.lines),
       // (Not kept in the world: the outlines of each pocket's fills, for the turn to join, forcesApply.js.)

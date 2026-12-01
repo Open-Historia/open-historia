@@ -7,6 +7,12 @@
 //                  GROUND_DEFENCE_MOST; fast ground is marched over the faster, up to GROUND_PACE_MOST. Ground no
 //                  unit may enter is not entered. The type of a region counts whatever the scenario's terrain
 //                  switch says, as it did in the old engine (fronts/arena.js speedOfType); the areas only with it on.
+//   the weather    each day's, where the scenario has seasons and weather: the very weather the map draws, each of its
+//                  climate zones' (runtime/zoneWeather.js, fronts/climate.js), and where no zone reaches, the world's
+//                  own by latitude, in squares of five degrees as the naval engine reads the sea's (fronts/weather.js).
+//                  Mud, snow and blizzards slow a march and blunt an attack; cold and heat wear troops out in them
+//                  (attrition, the worse tired and short of supply, the less dug in); storms, blizzards and fog
+//                  ground aircraft (skyOn, weatherLossOf)
 //
 // And what the days do to the formations themselves:
 //
@@ -16,8 +22,11 @@
 //
 // Pure, and runs in bare node.
 
+import { WEATHER, weatherOn } from "../fronts/weather.js";
+import { curvedRings, zoneMixOn, zoneNeighbours, zoneWeathersOn, zoneLatOf } from "../fronts/climate.js";
+import { parseGameDate } from "../gameDates.js";
 import { isWaterType } from "../regionTypes.js";
-import { ADVANCE_KM, FORCED_COST, LOW_STOCK_DAYS, GROUND_DEFENCE_MOST, GROUND_PACE_LEAST, GROUND_PACE_MOST, GROUND_SLOW_DEFENCE, GROUND_SLOW_MOST, MARCH_KM, STILL_KM, TERRAIN_BARRED_LEVEL, TERRAIN_DEFENCE_PER_LEVEL, TERRAIN_SLOW_PER_LEVEL, TIRED_ADVANCE, TIRED_ATTACK, TIRED_DEFEND, TIRED_GUARD, TIRED_LEGS, TIRED_MARCH, TIRED_PUNCH, TIRED_REST, TIRED_REST_CUT, TIRED_REST_DUG } from "./constants.js";
+import { ATTRITION_DUG, ATTRITION_SHORT, ATTRITION_TIRED, ATTRITION_WEATHER, ADVANCE_KM, FORCED_COST, LOW_STOCK_DAYS, GROUND_DEFENCE_MOST, GROUND_PACE_LEAST, GROUND_PACE_MOST, GROUND_SLOW_DEFENCE, GROUND_SLOW_MOST, MARCH_KM, STILL_KM, TERRAIN_BARRED_LEVEL, TERRAIN_DEFENCE_PER_LEVEL, TERRAIN_SLOW_PER_LEVEL, TIRED_ADVANCE, TIRED_ATTACK, TIRED_DEFEND, TIRED_GUARD, TIRED_LEGS, TIRED_MARCH, TIRED_PUNCH, TIRED_REST, TIRED_REST_CUT, TIRED_REST_DUG } from "./constants.js";
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 
@@ -75,16 +84,131 @@ export const legsLeft = (tired) => 1 - TIRED_LEGS * spent(tired);
 // the less supply reaches it.
 //   era        the run's
 //   advancing  whether it went with the enemy about (march.js markDanger)
-export const tireDay = (troop, era, advancing = false) => {
+//   sky        the day's weather where it is (skyOn): what a busy day in it adds (`wear`), and what is left of a rest
+export const tireDay = (troop, era, advancing = false, sky = CALM) => {
   if (troop.fought || troop.moved > STILL_KM) {
     const kind = Object.hasOwn(MARCH_KM, troop.kind) ? troop.kind : "infantry";
     const full = (advancing ? ADVANCE_KM : MARCH_KM)[kind][era];
     const marched = full > 0 ? Math.min(1, troop.moved / full) * (troop.forced ? FORCED_COST : 1) : 0;
-    const rise = (advancing ? TIRED_ADVANCE : TIRED_MARCH) * marched + (troop.pressed > 0 ? TIRED_ATTACK : troop.fought ? TIRED_DEFEND : 0);
+    const rise = (advancing ? TIRED_ADVANCE : TIRED_MARCH) * marched + (troop.pressed > 0 ? TIRED_ATTACK : troop.fought ? TIRED_DEFEND : 0) + sky.wear;
     troop.tired = Math.min(1, troop.tired + rise);
     return;
   }
   // (Short of supply: by what it has in hand, below LOW_STOCK_DAYS; cut off, with nothing reaching it at all.)
   const fed = troop.feed > 0 ? Math.max(TIRED_REST_CUT, Math.min(1, troop.stock / LOW_STOCK_DAYS)) : TIRED_REST_CUT;
-  troop.tired = Math.max(0, troop.tired - TIRED_REST * (troop.works > 0 ? TIRED_REST_DUG : 1) * fed);
+  troop.tired = Math.max(0, troop.tired - TIRED_REST * (troop.works > 0 ? TIRED_REST_DUG : 1) * fed * sky.rest);
+};
+
+// ---- the weather ---------------------------------------------------------------------------------------------------
+
+// A day with no weather to speak of: what a run with none reads everywhere.
+export const CALM = Object.freeze({ state: "clear", pace: 1, attack: 1, wear: 0, rest: 1, air: 1, cold: 0, heat: 0, freezes: false });
+
+// Whether a place lies inside a climate zone's outline, rounded off as the engine and the map read it
+// (fronts/climate.js curvedRings): its weather is the zone's.
+const insideZone = (zone, lng, lat) => {
+  let inside = false;
+  for (const ring of curvedRings(zone)) {
+    for (let at = 0, back = ring.length - 1; at < ring.length; back = at, at += 1) {
+      const [ax, ay] = ring[back];
+      const [bx, by] = ring[at];
+      if ((by > lat) !== (ay > lat) && lng < ((ax - bx) * (lat - by)) / (ay - by) + bx) inside = !inside;
+    }
+  }
+  return inside;
+};
+
+// The weather of a run: what is kept to read each region's day by. null where the run has none (no seed, or the
+// scenario's weather mechanic is off: the caller gives none).
+//   weather   { seed, zones }: the campaign's own seed, as the map's weather is drawn from (runtime/zoneWeather.js),
+//             and the scenario's climate zones as warGeography.js normalizes them (none: the world's own everywhere)
+// Every region is in the zone its inside place lies in (the first of them, where zones overlap), or in none.
+// (Kept with the map for the same zones: a commander's copies of the war read the same.)
+const ZONE_OF_KEPT = new WeakMap();
+export const createSkies = (atlas, weather) => {
+  const seed = clean(weather?.seed);
+  if (!seed) return null;
+  const zones = Array.isArray(weather?.zones) ? weather.zones.filter((zone) => zone && Array.isArray(zone.rings)) : [];
+  const mark = zones.map((zone) => `${zone.id}:${zone.rings.length}:${zone.rings[0]?.length ?? 0}`).join("|");
+  const kept = ZONE_OF_KEPT.get(atlas) ?? ZONE_OF_KEPT.set(atlas, new Map()).get(atlas);
+  let zoneOf = kept.get(mark);
+  if (!zoneOf) {
+    zoneOf = new Int16Array(atlas.regions.length).fill(-1);
+    for (let region = 0; region < atlas.regions.length; region += 1) {
+      const [lng, lat] = atlas.regions[region].at;
+      for (let at = 0; at < zones.length; at += 1) {
+        if (!insideZone(zones[at], lng, lat)) continue;
+        zoneOf[region] = at;
+        break;
+      }
+    }
+    if (kept.size > 8) kept.delete(kept.keys().next().value);
+    kept.set(mark, zoneOf);
+  }
+  return { atlas, seed, zones, zoneOf, neighbours: zones.length > 0 ? zoneNeighbours(zones) : null, date: "", today: new Map() };
+};
+
+// A region's weather on a date: { state, pace, attack, wear, rest, air, cold, heat, freezes }. The weather's own
+// effects (fronts/weather.js WEATHER) with what its zone's season does there (pace and attack times, wear, cold and
+// heat added, air times, whether water freezes); outside every zone, the world's own weather by latitude in its
+// square of five degrees, freezing in a polar or continental winter. CALM with no weather, or on a date the calendar
+// cannot read. Worked out once a day for each zone and each square.
+export const skyOn = (skies, region, date) => {
+  if (!skies || region < 0) return CALM;
+  if (skies.date !== date) {
+    skies.date = date;
+    skies.today = new Map();
+    skies.zoned = null;
+  }
+  const zone = skies.zoneOf[region];
+  const key = zone >= 0 ? `z${zone}` : (() => {
+    const [lng, lat] = skies.atlas.regions[region].at;
+    return `s${Math.round(lng / SKY_SQUARE)}|${Math.round(lat / SKY_SQUARE)}`;
+  })();
+  const known = skies.today.get(key);
+  if (known) return known;
+  const parsed = parseGameDate(date);
+  let sky = CALM;
+  if (parsed) {
+    if (zone >= 0) {
+      if (!skies.zoned) skies.zoned = zoneWeathersOn({ seed: skies.seed, zones: skies.zones, date, neighbours: skies.neighbours });
+      const state = skies.zoned[zone]?.state ?? "clear";
+      const own = zoneMixOn(skies.zones[zone], date, zoneLatOf(skies.zones[zone])).effects;
+      sky = effectsOf(state, own);
+    } else {
+      const [lng, lat] = skies.atlas.regions[region].at;
+      const square = [Math.round(lng / SKY_SQUARE), Math.round(lat / SKY_SQUARE)];
+      const middle = square[1] * SKY_SQUARE;
+      const { state, season, climate } = weatherOn({ seed: skies.seed, place: `land ${square[0]} ${square[1]}`, lat: middle, date });
+      sky = effectsOf(state, null, season === "winter" && (climate === "polar" || climate === "continental"));
+    }
+  }
+  skies.today.set(key, sky);
+  return sky;
+};
+// How many degrees a side the squares are that the world's own weather is drawn for, outside every zone.
+const SKY_SQUARE = 5;
+const effectsOf = (state, own, winter = false) => {
+  const base = WEATHER[state] ?? WEATHER.clear;
+  return Object.freeze({
+    state,
+    pace: base.pace * (own ? own.pace : 1),
+    attack: base.attack * (own ? own.attack : 1),
+    wear: base.wear + (own ? own.wear : 0),
+    rest: base.rest,
+    air: base.air * (own ? own.air : 1),
+    cold: base.cold + (own ? own.cold : 0),
+    heat: base.heat + (own ? own.heat : 0),
+    freezes: own ? own.freezes >= 0.5 : winter,
+  });
+};
+
+// What a day of its weather takes from a formation out in it, in strength: ATTRITION_WEATHER a point of cold or heat,
+// up to (1 + ATTRITION_TIRED) times that spent, ATTRITION_DUG of it behind works, and up to (1 + ATTRITION_SHORT)
+// times short of supply (none reaching it, the whole of that). At sea, nothing: that is the fleets' weather.
+export const weatherLossOf = (troop, sky) => {
+  const harsh = sky.cold + sky.heat;
+  if (!(harsh > 0) || troop.region < 0) return 0;
+  const short = troop.feed > 0 ? 1 - Math.min(1, troop.feed) : 1;
+  return harsh * ATTRITION_WEATHER * (1 + ATTRITION_TIRED * spent(troop.tired)) * (troop.works > 0 ? ATTRITION_DUG : 1) * (1 + ATTRITION_SHORT * short);
 };

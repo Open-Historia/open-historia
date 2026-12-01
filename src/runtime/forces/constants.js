@@ -139,6 +139,14 @@ export const RALLY_DAYS = 6;
 // a side that attacks every day wears itself out in a fortnight or so, and one that holds while another attacks
 // comes back to it fresh.
 export const TIRED_ADVANCE = 0.05;
+// What the weather takes of a formation out in it (conditions.js weatherLossOf), the old engine's (fronts/weather.js):
+// ATTRITION_WEATHER strength a day for each point of cold or heat (a blizzard is 1, frost 0.6, the desert's heat 0.5,
+// a hard zone's winter more), up to (1 + ATTRITION_TIRED) times that spent, ATTRITION_DUG of it behind works, up to (1
+// + ATTRITION_SHORT) times short of supply.
+export const ATTRITION_WEATHER = 0.25;
+export const ATTRITION_TIRED = 1;
+export const ATTRITION_DUG = 0.6;
+export const ATTRITION_SHORT = 1;
 export const TIRED_MARCH = 0.01;
 export const TIRED_ATTACK = 0.035;
 export const TIRED_DEFEND = 0.015;

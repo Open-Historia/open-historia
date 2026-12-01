@@ -153,6 +153,8 @@ export const forcesMoments = ({ events = [], warsBefore = [], warsAfter = null, 
 //   access    (owner, host) => whether host lets owner's troops onto its ground
 //   seaOpen   (owner) => false where it is blockaded
 //   military  whether the scenario counts countries' own military figures (warSettings mechanics.military)
+//   weather   { seed, zones } where the scenario has seasons and weather (warSettings mechanics.weather): the
+//             campaign's own seed and its climate zones (runtime/forces/conditions.js); null for none
 //   script    more of what is to be so on which day, beside what the events say: [{ day, regionId | from, land }]
 //   command   who leads the countries nobody plays, as a staff's `command` (runtime/forces/staff.js): the
 //             commander, by what it has learnt, where none is given
@@ -162,7 +164,7 @@ export const forcesMoments = ({ events = [], warsBefore = [], warsAfter = null, 
 //             (runtime/forces/tracks.js): for a turn's run, whose forces the world keeps
 //   pool      the cores the commanders' copies of the war are tried on, together (runtime/forces/trialPool.js): the
 //             run is then stepped by stepAsync (runTurnForces), and comes to the same days as without
-export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, fromDate = "", requestedDays = 0, toDate = "", seed = "", era = 2, players = [], events = [], warsAfter = null, postures = [], access = null, seaOpen = null, military = true, terrainAreas = [], script = [], command = null, drawFills = false, recordTracks = false, pool = null } = {}) => {
+export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, fromDate = "", requestedDays = 0, toDate = "", seed = "", era = 2, players = [], events = [], warsAfter = null, postures = [], access = null, seaOpen = null, military = true, terrainAreas = [], weather = null, script = [], command = null, drawFills = false, recordTracks = false, pool = null } = {}) => {
   const span = forcesSpan({ fromDate, toDate, requestedDays, events });
   const moments = forcesMoments({ events, warsBefore: world.wars, warsAfter, postures, fromDate, days: span.days, dayOf: span.dayOf });
   const byDay = new Map();
@@ -200,6 +202,8 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
     terrainAreas,
     // (Each region's type, as the Workshop sets its going: counted whatever the terrain switch says. runtime/forces/conditions.js)
     regionTypes: world.regionTypes,
+    // (The seasons and weather, where the scenario has them: { seed, zones }. runtime/forces/conditions.js skyOn)
+    weather,
     qualityOf: (owner) => (military ? landWorth(militaryOf(owner)) || 1 : 1),
     // (The scenario's own unit types: a formation of a troop type fights, moves and takes ground as its type says,
     // and a call-up may be of one. runtime/forces/troopTypes.js)

@@ -326,6 +326,8 @@ export const fightDay = (run) => {
       if (!wants || from.out) continue;
       // (One that did not advance yesterday comes at it, or stands, the stronger for it: STILL_EDGE.)
       let weight = (attackOf(from) / from.pressed) * (from.rested ? 1 + STILL_EDGE : 1);
+      // (Its weather blunts it: fog, mud, storms, a blizzard. conditions.js skyOn)
+      if (from.region >= 0 && run.sky) weight *= run.sky(from.region).attack;
       if (from.region !== upon.region && from.region >= 0 && upon.region >= 0 && atlas.linkOf(from.region, upon.region)?.kind === "strait") weight *= STRAIT_ATTACK;
       // (Where the line was struck between two of its formations, the one that answers for that stretch is spread along it.)
       if (pair.thin && pair.thin.of === from) weight *= pair.thin.share;
