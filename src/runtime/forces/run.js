@@ -427,8 +427,54 @@ export const createForcesRun = (input = {}) => {
       seen.add(troop.key);
       if (before.enemiesOf(troop.key).sort().join("|") !== run.relations.enemiesOf(troop.key).sort().join("|")) run.wake(troop.key);
     }
+    const warsBefore = run.warRelations;
     run.warRelations = relationsOf({ wars, access: input.access, kinOf: input.kinOf });
+    standDownAfterWar(warsBefore);
     run.networksStale = true;
+  };
+  // A war ended, or stilled by a ceasefire: those of either side still conquering or attacking on the other's ground,
+  // or sent against him, stand where they are, defending. (They would go on taking his ground, now as an incursion
+  // made on a country at peace: parties.js. Fighting on is a new war's, or an order's given again.) An order of theirs
+  // to take or attack is given up, with the reason said.
+  const standDownAfterWar = (warsBefore) => {
+    const peace = new Map();
+    const madePeaceWith = (troop) => {
+      let names = peace.get(troop.key);
+      if (!names) {
+        names = new Set(warsBefore.enemiesOf(troop.owner).filter((name) => !run.warRelations.hostile(troop.owner, name)));
+        peace.set(troop.key, names);
+      }
+      return names;
+    };
+    const orders = new Map(run.orders.filter((order) => order.state === "standing" || order.state === "under-way").map((order) => [order.id, order]));
+    const ended = new Set();
+    for (const troop of run.troops) {
+      if (troop.gone || (troop.mode !== "conquer" && troop.mode !== "attack")) continue;
+      const names = madePeaceWith(troop);
+      if (names.size === 0) continue;
+      const order = orders.get(troop.orderId);
+      const onTheirs = troop.region >= 0 && [run.ground.holderAt(troop.lng, troop.lat, troop.region), run.holders.holder(troop.region), run.holders.land(troop.region)].some((name) => names.has(nameKey(name)));
+      const sentAgainst = Boolean(order) && (order.kind === "take" || order.kind === "attack")
+        && (names.has(nameKey(order.target)) || order.regions.some((id) => {
+          const region = atlas.indexOf.get(id);
+          return region !== undefined && [run.holders.holder(region), run.holders.land(region)].some((name) => names.has(nameKey(name)));
+        }));
+      if (!onTheirs && !sentAgainst) continue;
+      troop.mode = "defend";
+      if (order && (order.kind === "take" || order.kind === "attack")) {
+        troop.orderId = "";
+        ended.add(order);
+      }
+      run.wake(troop.owner);
+    }
+    for (const order of ended) {
+      order.troops = order.troops.filter((troop) => troop.orderId === order.id);
+      if (order.troops.length > 0) continue;
+      order.state = "stopped";
+      order.reason = "the war it was given for is over";
+      order.closed = dateOf(run.day);
+      run.say({ k: "order", order: order.id, owner: order.owner, state: "stopped", reason: order.reason, what: order.kind });
+    }
   };
   // The incursions made today, read each morning before the staffs look and again before the day's tasks (the
   // orders they gave count too: tasks.js assignTasks), by the one rule (parties.js): every formation that is

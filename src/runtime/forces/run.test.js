@@ -440,3 +440,23 @@ test("the same world, orders and seed give the same days, and the first days of 
   same.order({ owner: "Aland", kind: "attack", units: [a2.id], target: "Borduria" });
   assert.notEqual(other.run(5).at(d.id).strength, same.run(5).at(d2.id).strength);
 });
+
+test("a war ended or stilled by a ceasefire is no incursion: those on the other's ground stand, defending, and their orders against him are given up", () => {
+  for (const status of ["ended", "ceasefire"]) {
+    const kit = worldOf({ layout: ["AABB"], legend, wars: atWar });
+    const taker = kit.stand("Aland", 0, 2, { mode: "conquer" });
+    const sent = kit.stand("Aland", 0, 1, { mode: "conquer" });
+    kit.stand("Borduria", 0, 3, { mode: "defend" });
+    const order = kit.order({ owner: "Aland", kind: "take", units: [sent.id], regions: [kit.id(0, 3)] });
+    const run = kit.begin();
+    run.step();
+    run.setWars([war("Aland", "Borduria", { status })]);
+    run.step();
+    run.step();
+    assert.deepEqual([...run.incursionPairs], [], `${status}: no incursion made`);
+    assert.equal(run.relations.hostile("Aland", "Borduria"), false, `${status}: nobody fights on`);
+    assert.deepEqual([troopOf(run, taker).mode, troopOf(run, sent).mode], ["defend", "defend"], `${status}: both stand, defending`);
+    const closed = run.orders.find((entry) => entry.id === order.id);
+    assert.deepEqual([closed.state, closed.reason], ["stopped", "the war it was given for is over"]);
+  }
+});
