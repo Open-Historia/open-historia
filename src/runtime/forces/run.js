@@ -49,7 +49,7 @@ import { keepRunApart } from "./separation.js";
 import { FORCES_VERSION, MODES, SEATED, formationRecord, modeFitsOrder, modeForOrder, modeOf, normalizeForces, orderRecord } from "./state.js";
 import { consume, feedTroops, readLevels, writeLevels } from "./supply.js";
 import { claimGround, settleGround } from "./taking.js";
-import { FAIR_EDGE, readEdge } from "./tilt.js";
+import { readEdge } from "./tilt.js";
 import { assignTasks } from "./tasks.js";
 import { createTrackRecorder, writeTracks } from "./tracks.js";
 import { fieldableTypes, mixTypesOf, troopFigures, troopTypeOf, troopTypesOf } from "./troopTypes.js";
@@ -292,7 +292,7 @@ export const createForcesRun = (input = {}) => {
   const unitTypes = troopTypesOf(input.unitTypes);
   run.unitTypes = unitTypes;
   const menLeft = typeof input.menLeft === "function" ? input.menLeft : () => Infinity;
-  const edgeOf = typeof input.edgeOf === "function" ? (owner) => readEdge(input.edgeOf(owner)) : () => FAIR_EDGE;
+  const edgeOf = typeof input.edgeOf === "function" ? (owner) => readEdge(input.edgeOf(owner)) : () => readEdge(null);
 
   run.say = (entry) => run.log.push({ day: run.day, date: dateOf(run.day), ...entry });
 

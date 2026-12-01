@@ -8,42 +8,12 @@ export const DRIVE_TILT = 3;
 //   pace       how fast they march
 //   reserves   how many more formations it can field than its weight says (its call-ups: run.js reserveOf)
 //   mend       how fast they are brought back up to strength at rest
-// Two things give one: the game's difficulty, to the countries that fight a person (DIFFICULTY_EDGES: "Medium" is the
-// fight as it is, the same for both sides; above it they have an edge, on Impossible a huge one; below it they are
-// held back), and being SHORT (shortEdge): cut off from the sea by a blockade, weary of the war, or out of war
-// resources. The figures are the old battlefields' (runtime/fronts/constants.js), so a level means what it meant.
-export const FAIR_EDGE = Object.freeze({ power: 1, pace: 1, reserves: 1, mend: 1 });
-export const DIFFICULTY_EDGES = Object.freeze({
-  "very-easy": Object.freeze({ power: 0.85, pace: 0.9, reserves: 0.7, mend: 0.75 }),
-  easy: Object.freeze({ power: 0.93, pace: 0.95, reserves: 0.85, mend: 0.9 }),
-  medium: FAIR_EDGE,
-  hard: Object.freeze({ power: 1.15, pace: 1.1, reserves: 1.3, mend: 1.25 }),
-  "very-hard": Object.freeze({ power: 1.35, pace: 1.2, reserves: 1.75, mend: 1.6 }),
-  impossible: Object.freeze({ power: 1.75, pace: 1.4, reserves: 3, mend: 2.5 }),
-});
-// What a country loses of each at a shortage of 1 (and its share of it below that).
-export const SHORTAGE_EDGE = Object.freeze({ power: 0.15, pace: 0.15, reserves: 0.5, mend: 0.5 });
-
-const foldId = (value) => String(value ?? "").replace(/\s+/g, " ").trim().toLowerCase();
-
-// The edge of a difficulty, by its id (runtime/difficulty.js): Medium's for one the game does not know.
-export const edgeOfDifficulty = (difficulty) => {
-  const id = foldId(difficulty);
-  return Object.hasOwn(DIFFICULTY_EDGES, id) ? DIFFICULTY_EDGES[id] : FAIR_EDGE;
-};
-
-// An edge with what a country is short of taken off it (shortage 0 to 1): the edge itself where it is short of nothing.
-export const shortEdge = (edge, shortage) => {
-  const short = Number(shortage);
-  if (!(short > 0)) return edge;
-  const by = short > 1 ? 1 : short;
-  return {
-    power: edge.power * (1 - SHORTAGE_EDGE.power * by),
-    pace: edge.pace * (1 - SHORTAGE_EDGE.pace * by),
-    reserves: edge.reserves * (1 - SHORTAGE_EDGE.reserves * by),
-    mend: edge.mend * (1 - SHORTAGE_EDGE.mend * by),
-  };
-};
+// Two things give one: the game's difficulty, to the countries that fight a person (edge.js forcesEdgeOf, the old
+// engine's own table: one difficulty whichever engine fights a game's wars), and being SHORT (shortEdge): cut off
+// from the sea by a blockade, weary of the war, or out of war resources. The figures and the shortage are the old
+// battlefields' (runtime/fronts/handicap.js), read from there so that there is one table of them.
+export { FAIR_EDGE, edgeOfDifficulty, shortEdge } from "../fronts/handicap.js";
+export { DIFFICULTY_EDGES, SHORTAGE_EDGE } from "../fronts/constants.js";
 
 // An edge as a run reads it: each figure a number above nothing, else 1.
 export const readEdge = (edge) => {

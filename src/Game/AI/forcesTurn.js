@@ -36,7 +36,8 @@ import { forceGroupDescription, normalizeGroupOp } from "../../runtime/groups.js
 import { FULL_STRENGTH, LAND_KINDS, MEN_PER_FORMATION, STARVING_LOSS } from "../../runtime/forces/constants.js";
 import { armySizeOf, standingSizeOf } from "../../runtime/forces/muster.js";
 import { PLANS, createCommander } from "../../runtime/forces/planner.js";
-import { FAIR_EDGE, edgeOfDifficulty } from "../../runtime/forces/tilt.js";
+import { forcesEdgeOf } from "../../runtime/forces/edge.js";
+import { FAIR_EDGE } from "../../runtime/forces/tilt.js";
 import { normalizeWarOutcomes } from "../../runtime/warOutcomes.js";
 import { createForcesRun } from "../../runtime/forces/run.js";
 import { createStaff } from "../../runtime/forces/staff.js";
@@ -68,20 +69,18 @@ export const COMMANDER_OF_DIFFICULTY = Object.freeze({
   impossible: COMMANDER_THOROUGH,
 });
 
-// Of the wars, the countries that fight a person: on a side of a war that is not over with a country (or group) a
-// person plays on the other side, and none on their own. The countries beside a person, and those in a war with
-// people on both sides, are weighed by nothing: nobody is handicapped against another player. Name keys.
+// Of the wars, the countries that fight a person, as runtime/forces/edge.js weighs them (one reading of who is given the
+// difficulty's edge, and so who is led by the difficulty's commander and told of in its rule): nobody a person plays,
+// at war with a country a person plays, and on no side of any war beside one. Nobody is handicapped against another
+// player. Name keys.
 export const facingPlayers = (wars, players) => {
   const played = new Set(list(players).map((name) => nameKey(name)).filter(Boolean));
   const facing = new Set();
   if (played.size === 0) return facing;
+  // (Any level with an edge says who it weighs: Hard's, whatever the game's.)
+  const weighed = forcesEdgeOf({ difficulty: "hard", players, wars });
   for (const war of list(wars)) {
-    if (clean(war?.status) === "ended") continue;
-    const sides = [list(war?.sideA), list(war?.sideB)].map((side) => side.map((name) => nameKey(name)).filter(Boolean));
-    for (const at of [0, 1]) {
-      if (sides[at].some((key) => played.has(key)) || !sides[1 - at].some((key) => played.has(key))) continue;
-      for (const key of sides[at]) facing.add(key);
-    }
+    for (const name of [...list(war?.sideA), ...list(war?.sideB)]) if (weighed(name) !== FAIR_EDGE) facing.add(nameKey(name));
   }
   return facing;
 };
@@ -100,13 +99,7 @@ export const meantLosers = (wars, outcomes) => {
   }
   return losers;
 };
-// What a country's troops are given by the difficulty (runtime/forces/tilt.js): the level's edge to one that fights a
-// person, nothing to anyone else.
-//   facing   facingPlayers
-export const difficultyEdgeOf = (difficulty, facing) => {
-  const edge = edgeOfDifficulty(difficulty);
-  return (owner) => (edge !== FAIR_EDGE && facing.has(nameKey(owner)) ? edge : FAIR_EDGE);
-};
+
 // The commanders of a run, one for each search (createCommander), chosen for each country as it looks: a staff's
 // `command` (runtime/forces/staff.js), in one go or in two halves as the one it is given looks.
 export const commanderByDifficulty = ({ difficulty, facing, losers, pool }) => {
@@ -283,7 +276,9 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
   const wars = [...list(world.wars), ...list(warsAfter)];
   const facing = facingPlayers(wars, players);
   const losers = meantLosers(wars, outcomes);
-  const byDifficulty = difficultyEdgeOf(difficulty, facing);
+  // (The difficulty's edge: runtime/forces/edge.js. All four of its figures reach the run through edgeOf: power on how
+  // hard its troops strike and are hurt, pace on their march, mend on their replacements, reserves on its army's size.)
+  const byDifficulty = forcesEdgeOf({ difficulty, players, wars });
   const more = typeof edgeOf === "function" ? edgeOf : null;
   const edgeFor = (owner) => {
     const base = byDifficulty(owner);
