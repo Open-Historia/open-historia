@@ -24,18 +24,14 @@ const clean = (value) => String(value ?? "").trim().toLowerCase();
 // the refusal, or "" when the request may go on.
 const GATES = Object.freeze({
   agent: (features) => (isFeatureEnabled(features, "espionage") ? "" : NO_ESPIONAGE),
-  fleet: (features) => (warsOf(features).navies ? "" : NO_NAVIES),
+  // The forces engine's fleets are ordered, landed and built through the war room's forces ops (runtime/forces/ops.js).
+  forces: (features, request) => (["fleet", "landing", "build"].includes(clean(request?.op?.op)) && !warsOf(features).navies ? NO_NAVIES : ""),
   airstrike: (features) => (warsOf(features).air ? "" : NO_AIR),
   // The war room is a battlefield's: with none, nothing is there to order.
   warroom: (features) => (warsOf(features).battlefields ? "" : NO_BATTLEFIELDS),
   post: (features) => (isFeatureEnabled(features, "socialMedia") ? "" : NO_SOCIAL_MEDIA),
-  // A formation is raised of a kind the game fights with.
-  deploy: (features, request) => {
-    const type = clean(request?.type);
-    if (type === "naval" && !warsOf(features).navies) return NO_NAVIES;
-    if (type === "air" && !warsOf(features).air) return NO_AIR;
-    return "";
-  },
+  // An air wing is raised only in a game that fights with them (armies and fleets are the forces engine's).
+  deploy: (features, request) => (clean(request?.type) === "air" && !warsOf(features).air ? NO_AIR : ""),
 });
 
 // The host's reason for refusing `request` in a game with these features, or

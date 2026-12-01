@@ -4,7 +4,7 @@ import { normalizeCanonFacts, normalizeHistoryEras, normalizeHistoryYears } from
 import { JSON_URLS, getPrimedScenarioRegionCatalog, loadTurnRestorePoint, primeJson, publishJsonWriteBatch, readJson, reportPerfOperation, writeJson } from "./assets.js";
 import { withMapClaims } from "./mapClaims.js";
 import { populationFigureOf } from "./populationFigure.js";
-import { normalizeNaviesRaised, normalizeSeaBattles } from "./naval/record.js";
+import { normalizeSeaBattles } from "./naval/record.js";
 import { normalizeBlockades } from "./naval/blockade.js";
 import { normalizeCallsToArms } from "./alliances.js";
 import { normalizePeaceOffers, normalizePeaceTreaties, normalizeReparations } from "./peaceTerms.js";
@@ -334,9 +334,6 @@ export const WORLD_DEFAULTS = {
   // The battles the last turns' fleets fought (naval/record.js), for the map to
   // mark. What a battle did to the fleets is on the fleets.
   seaBattles: [],
-  // When each country was last given a navy by the game, or lost the last of
-  // one (naval/record.js): a navy sunk is not handed back the turn after.
-  naviesRaised: [],
   // The blockades that stand (naval/blockade.js): how hard each presses on its
   // country and how many days it has stood. Written by the war at sea; the
   // land war and the economy read them.
@@ -4596,23 +4593,6 @@ export const normalizeWorldState = (world) => {
           .slice(0, 64),
       ),
     } : {}),
-    // And what a shared game's other players still see of each fleet a player
-    // ordered since the last skip (multiplayer/host/onlyOrdered.js
-    // withFleetOrdered): as it stood before, on the date it was ordered, and
-    // what the order made of it. What is only ordered stays private. Only a
-    // world that has the key keeps it.
-    ...(Object.prototype.hasOwnProperty.call(nextWorld, "seenFleetPostures") && nextWorld.seenFleetPostures && typeof nextWorld.seenFleetPostures === "object" && !Array.isArray(nextWorld.seenFleetPostures) ? {
-      seenFleetPostures: Object.fromEntries(Object.entries(nextWorld.seenFleetPostures)
-        .filter(([id, seen]) => normalizeOptionalString(id) && seen && typeof seen === "object")
-        .slice(0, 2000)
-        .map(([id, seen]) => [normalizeOptionalString(id), {
-          posture: normalizeOptionalString(seen.posture),
-          status: normalizeOptionalString(seen.status),
-          updatedAt: normalizeOptionalString(seen.updatedAt),
-          since: normalizeOptionalString(seen.since),
-          ordered: { posture: normalizeOptionalString(seen.ordered?.posture), status: normalizeOptionalString(seen.ordered?.status) },
-        }])),
-    } : {}),
     // And what those players left waiting while nobody shares the game
     // (multiplayer/host/heldSeats.js): their orders, threads and secret
     // events, kept as they were, read by nothing until the session is taken
@@ -4667,7 +4647,6 @@ export const normalizeWorldState = (world) => {
     airStrikeOrders: normalizeAirStrikeOrders(nextWorld.airStrikeOrders),
     airStrikes: normalizeAirStrikes(nextWorld.airStrikes),
     seaBattles: normalizeSeaBattles(nextWorld.seaBattles),
-    naviesRaised: normalizeNaviesRaised(nextWorld.naviesRaised),
     blockades: normalizeBlockades(nextWorld.blockades),
     warWeariness: normalizeWarWeariness(nextWorld.warWeariness),
     warResources: normalizeWarResources(nextWorld.warResources),

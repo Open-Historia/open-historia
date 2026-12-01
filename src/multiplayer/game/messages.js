@@ -282,11 +282,6 @@ export const PLAYER_REQUESTS = Object.freeze({
   // own fields (cleanFortifyOp), builds it for the seat's country only, and on
   // ground its own map says that country holds.
   fortify: obj({ t: literal("fortify"), id: REQUEST_ID, op: json(4) }),
-  // And its fleets (runtime/naval/fleetOps.js): a posture, a place at sea to
-  // sail to or patrol, a blockade, an escort, or a standing order called off,
-  // for one of the seat's own fleets (cleanFleetOp), sent only where the
-  // host's own map says there is sea.
-  fleet: obj({ t: literal("fleet"), id: REQUEST_ID, op: json(3) }),
   // And its air units (runtime/fronts/airStrikeOps.js): an air strike on troops
   // on a battlefield, an enemy's structure or a city, or one called off, for
   // one of the seat's own air units (cleanAirStrikeOp).

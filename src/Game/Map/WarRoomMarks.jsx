@@ -12,7 +12,11 @@
 
 import React, { useEffect, useMemo } from "react";
 import { Layer, Source, useMap } from "react-map-gl/maplibre";
-import { fleetsOf } from "../../runtime/naval/fleetOps.js";
+import { SEA_CONTACT_KM } from "../../runtime/forces/constants.js";
+import { nameKey } from "../../runtime/forces/parties.js";
+import { normalizeForces } from "../../runtime/forces/state.js";
+import { eraOf } from "../../runtime/unitMotion.js";
+import { eraSettingOf } from "../../runtime/warSettings.js";
 import { normalizeAirStrikeOrders, normalizeAirStrikes } from "../../runtime/fronts/airStrike.js";
 import { airReachOf } from "../../runtime/fronts/airStrikeOps.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
@@ -24,7 +28,9 @@ import { useWarRoom } from "./warRoomStore.js";
 const NONE = Object.freeze([]);
 const selectLines = (world) => (Array.isArray(world?.fortifications) ? world.fortifications : NONE);
 const selectUnits = (world) => (Array.isArray(world?.units) ? world.units : NONE);
-const selectOrders = (world) => (Array.isArray(world?.pendingUnitOrders) ? world.pendingUnitOrders : NONE);
+// (Read through state.js: the forces' fleets as they are kept. Read once a record.)
+const selectFleets = (world) => (world?.forces ? normalizeForces(world.forces).fleets : NONE);
+const selectEra = (world) => eraSettingOf(world);
 const selectStrikeOrders = (world) => (Array.isArray(world?.airStrikeOrders) ? world.airStrikeOrders : NONE);
 const selectStrikes = (world) => (Array.isArray(world?.airStrikes) ? world.airStrikes : NONE);
 const selectWarSettings = (world) => world?.warSettings ?? null;
@@ -60,7 +66,8 @@ const WarRoomMarks = () => {
   const round = useRuntimeState("game", selectRound);
   const lines = useRuntimeState("world", selectLines);
   const units = useRuntimeState("world", selectUnits);
-  const orders = useRuntimeState("world", selectOrders);
+  const fleets = useRuntimeState("world", selectFleets);
+  const eraSet = useRuntimeState("world", selectEra);
   const country = useRuntimeState("game", selectCountry);
   const date = useRuntimeState("game", selectDate);
   const lineData = useMemo(
@@ -68,8 +75,8 @@ const WarRoomMarks = () => {
     [open, lines, draft, level, country, date],
   );
   const fleetData = useMemo(
-    () => fleetFeatures({ fleets: open ? fleetsOf({ units, pendingUnitOrders: orders }, country) : NONE, picked }),
-    [open, units, orders, country, picked],
+    () => fleetFeatures({ fleets: open ? fleets.filter((fleet) => nameKey(fleet.owner) === nameKey(country)) : NONE, picked, patrolKm: SEA_CONTACT_KM[eraOf(date, eraSet)] }),
+    [open, fleets, country, picked, date, eraSet],
   );
 
   const airData = useMemo(() => {

@@ -9544,7 +9544,7 @@ const applySimulationResult = async ({
   if (turnForces) freshEvents.splice(0, freshEvents.length, ...turnForces.events);
   // What the period's fleets did at sea (runtime/forces/naval.js): its battles, and the blockades pressed, with the
   // days the period covered, for the world to keep and the economies to pay.
-  const turnSea = turnForces?.seas ? { ...turnForces.seas, days: turnForces.days, fromDate: normalizeString(baseGame?.gameDate) } : turnFronts?.sea ?? null;
+  const turnSea = turnForces?.seas ? { ...turnForces.seas, days: turnForces.days, fromDate: normalizeString(baseGame?.gameDate) } : null;
   // What the story told the armies that could not be done (a place the map has not, no formations left), told the
   // model at the top of its next turn with what it wrote (runtime/forces/storyOrders.js).
   if (receipt && turnForces) {
@@ -9642,7 +9642,6 @@ const applySimulationResult = async ({
         : null),
       // And the battles its fleets fought, for the map to mark (runtime/naval/record.js); those of older turns are let go.
       ...(turnSea || turnFronts ? { seaBattles: withTurnSeaBattles(baseWorld?.seaBattles, turnSea?.battles, nextGame.round) } : null),
-      ...(turnFronts?.sea ? { naviesRaised: turnFronts.sea.raised } : null),
       // And the walls as the fighting left them: their breaches and wear (runtime/fronts/walls.js).
       ...(turnFronts?.fortifications?.length ? { fortifications: withFrontFortifications(baseWorld?.fortifications, turnFronts.fortifications) } : null),
       // And the water frozen this turn, for the map to show as ice (runtime/fronts/climate.js).

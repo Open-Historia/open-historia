@@ -52,13 +52,12 @@ import { opsPlaceStructures, seatProjectOps } from "./seatProjects.js";
 import { deployFor, disbandFor, revertOrderFor } from "./forces.js";
 import { orderCapRefusal } from "./orderCap.js";
 import { rewordAction } from "../../runtime/actionEdit.js";
-import { huntSeenBy, opaqueId, withFleetOrdered, withLineGivenUp, withOrdersSeen, withRenamed } from "./onlyOrdered.js";
+import { huntSeenBy, opaqueId, withLineGivenUp, withOrdersSeen, withRenamed } from "./onlyOrdered.js";
 import { agentOrderFor } from "./agents.js";
 import { institutionThreadRefusal } from "./institutions.js";
 import { acceptStructure, canSettleStructure, moveStructure, structureMoveRefusal } from "../../runtime/structurePlacement.js";
 import { applyWarRoomOp, cleanWarRoomOp } from "../../runtime/fronts/warRoomOps.js";
 import { applyFortifyOp, cleanFortifyOp } from "../../runtime/fronts/fortifyOps.js";
-import { applyFleetOp, cleanFleetOp } from "../../runtime/naval/fleetOps.js";
 import { applyAirStrikeOp, cleanAirStrikeOp } from "../../runtime/fronts/airStrikeOps.js";
 import { applyForcesOp, atWarWith, cleanForcesOp } from "../../runtime/forces/ops.js";
 import { armySizeOf } from "../../runtime/forces/muster.js";
@@ -1568,11 +1567,11 @@ export const createGameHost = ({
       round.touch(seat.country);
       return refusal;
     },
-    // The war room's fortified lines (runtime/fronts/fortifyOps.js) and fleets
-    // (runtime/naval/fleetOps.js), by the same rule: a line is the seat's
-    // country's and a fleet must be, whatever the op says, and both are held
-    // to the host's own map (readChart), read in the same entry as the write:
-    // a line is built and a fleet sails as time passes.
+    // The war room's fortified lines (runtime/fronts/fortifyOps.js), by the
+    // same rule: a line is the seat's country's, whatever the op says, and is
+    // held to the host's own map (readChart), read in the same entry as the
+    // write: a line is built as time passes. (Fleets are the forces engine's,
+    // ordered through `forces` below.)
     fortify: async (connection, { op }, seat, { store, hold }) => {
       const sent = cleanFortifyOp(op);
       if (!sent) return "Nothing was asked.";
@@ -1592,23 +1591,6 @@ export const createGameHost = ({
         const made = clean(result.line?.id);
         const lines = list(result.world?.fortifications);
         return { world: made ? { ...result.world, fortifications: withRenamed(lines, made, opaqueId("line-", lines.map((line) => line?.id))) } : result.world };
-      });
-      round.touch(seat.country);
-      return refusal;
-    },
-    fleet: async (connection, { op }, seat, { store, hold }) => {
-      const sent = cleanFleetOp(op);
-      if (!sent) return "Nothing was asked.";
-      const chart = ["station", "blockade", "escort"].includes(sent.op) ? await hold(Promise.resolve().then(readChart).catch(() => null)) : null;
-      let refusal = "";
-      await store.updateForces(({ world, game }) => {
-        const result = applyFleetOp(world, sent, { player: seat.country, date: clean(game?.gameDate), round: game?.round, chart, at: new Date(now()).toISOString() });
-        if (result.error) {
-          refusal = result.error;
-          return null;
-        }
-        // The others see the fleet as it stood until the skip (host/onlyOrdered.js).
-        return { world: withFleetOrdered(world, result.world, sent.unit, clean(game?.gameDate)) };
       });
       round.touch(seat.country);
       return refusal;
@@ -1640,7 +1622,7 @@ export const createGameHost = ({
     // The war room on the forces engine (runtime/forces/ops.js), by the same rule: the formations are the seat's
     // country's, whatever the op says, and it can call up no more than that country can field. Nothing moves for
     // it: the engine puts orders to the formations when the round is resolved.
-    forces: async (connection, { op, general }, seat) => {
+    forces: async (connection, { op, general }, seat, { store }) => {
       if (round.status().phase === "resolving") return "The round is being resolved: orders are taken once it has landed.";
       const sent = cleanForcesOp(op);
       if (!sent) return "Nothing was asked.";

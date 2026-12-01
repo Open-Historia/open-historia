@@ -306,7 +306,8 @@ const ForcesRail = ({ shown, top, isMobile, tool, picked, locked, turnRunning, n
           {!turnRunning && tool === "fortify" && <>Draw the fortified line on the map. You choose how strong it is to be once it is drawn.</>}
           {!turnRunning && tool === "aircraft" && <>Click what the air unit is to strike. Its bombs fall inside the ring. Drag to move the map.</>}
           {!turnRunning && tool === "fleet" && station === "patrol" && <>Click the place at sea the fleet is to patrol. Drag to move the map.</>}
-          {!turnRunning && tool === "fleet" && station !== "patrol" && <>Click the place at sea the fleet is to sail to. Drag to move the map.</>}
+          {!turnRunning && tool === "fleet" && station === "attack" && <>Click the water where the fleet is to seek out the enemy's fleets. Drag to move the map.</>}
+          {!turnRunning && tool === "fleet" && station === "landing" && <>Click the coast to land the formations picked out on. Drag to move the map.</>}
           {!turnRunning && !drawing && supply && (
             <div data-oh-war-room-supply="">
               Supply: your ground in amber has its supply line partly laid, in red it has none.

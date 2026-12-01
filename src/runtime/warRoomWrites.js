@@ -4,8 +4,8 @@
 // op (runtime/fronts/warRoomOps.js): an order for troops picked out, a route
 // drawn for them, what was said to the generals and what they took from it, a
 // diversion, a Board operation's arrow redrawn; and a fortified line to be
-// built (fronts/fortifyOps.js), an order for a fleet (naval/fleetOps.js) or an
-// air strike (fronts/airStrikeOps.js).
+// built (fronts/fortifyOps.js) or an air strike (fronts/airStrikeOps.js).
+// (Fleets are the forces engine's: runtime/forcesWrites.js.)
 //
 // Through the write queue, on the world as it stands when the write's turn
 // comes, so it cannot put back a world another writer has changed since. A
@@ -28,7 +28,6 @@ import { applyWarRoomOp, cleanWarRoomOp } from "./fronts/warRoomOps.js";
 import { activeTransportMedia, activeWars } from "./gameFeatures.js";
 import { mutateWorldState, readGameData } from "./gameState.js";
 import { transportFiguresOf } from "./militaryStats.js";
-import { applyFleetOp, cleanFleetOp } from "./naval/fleetOps.js";
 import { eraSettingOf } from "./warSettings.js";
 
 export const TURN_RUNNING_REFUSAL = "A turn is being resolved: the generals take orders once it has landed.";
@@ -60,10 +59,10 @@ export const sendWarRoomOp = async (op, { turnRunning = () => false } = {}) => {
   if (refusal) throw new Error(refusal);
 };
 
-// The war room's fortified lines (runtime/fronts/fortifyOps.js) and fleets
-// (runtime/naval/fleetOps.js) go the same way, each by an op of its own and a
-// request of its own to the host ("fortify", "fleet"). Both are held to the
-// map (runtime/warRoomChart.js: where the sea is, whose the ground is), which
+// The war room's fortified lines (runtime/fronts/fortifyOps.js) and air strikes
+// go the same way, each by an op of its own and a request of its own to the
+// host ("fortify", "airstrike"). Both are held to the map
+// (runtime/warRoomChart.js: where the sea is, whose the ground is), which
 // the caller reads (`readChart`, resolving with a chart or null) and which is
 // asked for only where this page writes the world itself: the host of a shared
 // game reads its own. So are a city struck and how many live in it, read here
@@ -101,13 +100,6 @@ export const sendFortifyOp = async (op, { turnRunning = () => false, readChart =
   const sent = cleanFortifyOp(op);
   if (!sent) throw new Error("Nothing was asked.");
   await sendHeldToMap(sent, { request: "fortify", apply: applyFortifyOp, needsChart: sent.op === "fortify" }, { turnRunning, readChart });
-};
-
-// An order for one of the player's fleets.
-export const sendFleetOp = async (op, { turnRunning = () => false, readChart = async () => null } = {}) => {
-  const sent = cleanFleetOp(op);
-  if (!sent) throw new Error("Nothing was asked.");
-  await sendHeldToMap(sent, { request: "fleet", apply: applyFleetOp, needsChart: ["station", "blockade", "escort"].includes(sent.op) }, { turnRunning, readChart });
 };
 
 // An air strike for one of the player's air units, or its strike called off. The map is read for a city struck:

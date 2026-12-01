@@ -36,14 +36,15 @@ test("a line stands once it is built, and is drawn broken until then; the line d
 
 test("a fleet has its ring, a patrol its station, and a move its arrow, the one picked out brighter", () => {
   const fleets = [
-    { id: "u1", lng: 5.5, lat: 52.5, order: { kind: "patrol", toLng: 5.2, toLat: 51.6, radiusKm: 150 } },
-    { id: "u2", lng: 5.5, lat: 52.5, order: { kind: "move", toLng: -1.5, toLat: 52.5 } },
-    { id: "u3", lng: 178, lat: 10, order: { kind: "move", toLng: -178, toLat: 10 } },
+    { id: "u1", lng: 5.5, lat: 52.5, order: { kind: "patrol", to: [5.2, 51.6], state: "under-way" } },
+    { id: "u2", lng: 5.5, lat: 52.5, order: { kind: "attack", to: [-1.5, 52.5], state: "standing" } },
+    { id: "u3", lng: 178, lat: 10, order: { kind: "blockade", against: "Isla", to: [-178, 10], state: "under-way" } },
     { id: "u4", lng: 1, lat: 1, order: null },
     { id: "u5", lng: "x", lat: 1 },
+    { id: "u6", lng: 2, lat: 2, order: { kind: "sail", to: [3, 3], state: "done" } },
   ];
-  const drawn = fleetFeatures({ fleets, picked: "u2" });
-  assert.deepEqual(what(drawn), ["fleet", "station", "fleet", "course", "head", "fleet", "course", "head", "fleet"]);
+  const drawn = fleetFeatures({ fleets, picked: "u2", patrolKm: 150 });
+  assert.deepEqual(what(drawn), ["fleet", "station", "fleet", "course", "head", "fleet", "course", "head", "fleet", "fleet"]);
   const lit = drawn.features.filter((feature) => feature.properties.lit).map((feature) => feature.properties.what);
   assert.deepEqual(lit, ["fleet", "course", "head"]);
   assert.equal(drawn.features[2].properties.colour, FLEET_COLOURS.picked);

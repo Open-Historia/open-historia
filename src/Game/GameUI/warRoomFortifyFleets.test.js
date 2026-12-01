@@ -2,7 +2,7 @@
 // Run: node --test src/Game/GameUI/warRoomFortifyFleets.test.js
 //
 // What a line and a fleet order are and do is tested where they live
-// (runtime/fortifyCost, warRoomChart, fronts/fortifyOps, naval/fleetOps;
+// (runtime/fortifyCost, warRoomChart, fronts/fortifyOps, forces/ops, forces/naval;
 // Map/warRoomMarks; multiplayer/host/gameHost). This is the war room's hold on
 // them: the keys on the rail, the stroke and the click on the map, the plates
 // beside the rail, the ops sent through the war room's seam, and the requests a
@@ -25,6 +25,9 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const read = (relative) => fs.readFileSync(path.join(here, relative), "utf8").replace(/\r\n/g, "\n");
 const rail = read("warRoomRail.jsx");
 const panel = read("warRoom.jsx");
+// (Fleets are the forces engine's, and are commanded from its room: forcesRoom.jsx, forcesRail.jsx.)
+const room = read("forcesRoom.jsx");
+const forcesRail = read("forcesRail.jsx");
 const fortify = read("warRoomFortify.jsx");
 const fleets = read("warRoomFleets.jsx");
 const tools = read("../Map/WarRoomTools.jsx");
@@ -32,15 +35,17 @@ const writes = read("../../runtime/warRoomWrites.js");
 
 test("the rail has a key that draws a fortified line, and one that puts out the fleets", () => {
   assert.match(rail, /<RailKey label="Fortify" [^>]*on=\{tool === "fortify" \|\| drafted\} disabled=\{locked \|\| !canFortify\} onClick=\{\(\) => onTool\("fortify"\)\}>/);
-  assert.match(rail, /<RailKey label="Fleets" [^>]*disabled=\{fleets === 0\} onClick=\{onFleets\}>/);
-  // (No Fleets key in a scenario without navies: the Wars feature.)
-  assert.match(rail, /\{navies && <RailKey label="Fleets" /);
-  assert.match(panel, /canFortify=\{canFortify\}\s*drafted=\{Boolean\(draft\)\}\s*navies=\{navies\}\s*fleets=\{fleets\.length\}\s*fleetsOut=\{fleetsOut\}\s*onFleets=\{\(\) => setWarRoom\(\{ fleets: !getWarRoom\(\)\.fleets, aircraft: false \}\)\}/);
+  assert.match(forcesRail, /<RailKey label="Fleets" [^>]*disabled=\{fleets === 0\} onClick=\{onFleets\}>/);
+  // (No Fleets key in a scenario without navies: the Wars feature; and none in the battlefields' room.)
+  assert.match(forcesRail, /\{navies && <RailKey label="Fleets" /);
+  assert.doesNotMatch(rail, /label="Fleets"/);
+  assert.match(room, /navies=\{navies\}\s*fleets=\{fleets\.length\}\s*fleetsOut=\{fleetsOut\}\s*onFleets=\{/);
   // A line is drawn only where the scenario's wars have fortified lines.
   assert.match(panel, /const canFortify = useMemo\(\(\) => warSettingsOf\(\{ warSettings: world\?\.warSettings \}\)\.mechanics\.walls === true/);
   // What the tool in hand wants done is said beside the rail.
   assert.match(rail, /tool === "fortify" && <>Draw the fortified line on the map\./);
-  assert.match(rail, /tool === "fleet" && station === "patrol" && <>Click the place at sea the fleet is to patrol\./);
+  assert.match(forcesRail, /tool === "fleet" && station === "patrol" && <>Click the place at sea the fleet is to patrol\./);
+  assert.match(forcesRail, /tool === "fleet" && station === "landing" && <>Click the coast to land the formations picked out on\./);
 });
 
 test("the tools are in the store, with what a click orders for the fleet, and put down like any other", () => {
@@ -79,19 +84,22 @@ test("on the map: a line is a stroke in its level's colour, and a fleet's place 
 
 test("the drawer takes the line drawn and the place clicked, and sends them through the war room's seam", () => {
   assert.match(panel, /\} else if \(drawn === "fortify"\) \{[\s\S]*?setWarRoom\(\{ draft: way \}\);/);
-  assert.match(panel, /\} else if \(drawn === "fleet" && extra\?\.fleet && way\[0\]\) \{[\s\S]*?await orderWith\(sendFleetOp, \{ op: "station", unit: extra\.fleet, to: way\[0\], order: extra\.station === "patrol" \? "patrol" : "move" \}\);/);
+  // A fleet's place clicked is an order of the forces engine's (runtime/forces/ops.js): the water to hold or to seek the
+  // enemy in, or the coast the formations picked out are landed on.
+  assert.match(room, /else if \(named === "fleet" && extra\?\.fleet && place\) \{[\s\S]*?actRef\.current\(\{ op: "landing", units: pickedRef\.current, region, fleets: \[extra\.fleet\] \}\)[\s\S]*?actRef\.current\(\{ op: "fleet", fleets: \[extra\.fleet\], order: \{ kind: extra\.station === "attack" \? "attack" : "patrol", to: place \} \}\)/);
   assert.match(panel, /if \(await orderWith\(sendFortifyOp, \{ op: "fortify", points, level: height, name: title \}\)\) setWarRoom\(\{ draft: null \}\);/);
   assert.match(panel, /await send\(op, \{ turnRunning: isSimulationBusy, readChart: \(\) => warRoomChart\(\) \}\);/);
-  assert.match(panel, /onOrder=\{\(op\) => orderWith\(sendFleetOp, op\)\}/);
+  assert.match(room, /onOrder=\{\(order\) => act\(\{ op: "fleet", fleets: \[pickedFleet\], order \}\)\}/);
+  assert.match(room, /onBuild=\{\(kind, count\) => act\(\{ op: "build", kind, count \}\)\}/);
   assert.match(panel, /onStop=\{\(id\) => orderWith\(sendFortifyOp, \{ op: "unfortify", id \}\)\}/);
   assert.doesNotMatch(panel, /mutateWorldState|writeWorldState|readWorldState\(/, "the panel never writes the world itself");
   // The plates come out beside the rail: the line drawn first, the fleets otherwise.
   assert.match(panel, /\{railShown && draft && \(\s*<FortifyPlate/);
-  assert.match(panel, /\{railShown && !draft && fleetsOut && \(\s*<FleetsPlate/);
+  assert.match(room, /\{railShown && !draft && !plate && fleetsOut && \(\s*<FleetsPlate/);
   // The seams: the host in a shared game, the write queue otherwise and never while a turn runs, the map read only here.
   assert.match(writes, /export const sendFortifyOp = async \(op, \{ turnRunning = \(\) => false, readChart = async \(\) => null \} = \{\}\) => \{/);
   assert.match(writes, /await sendHeldToMap\(sent, \{ request: "fortify", apply: applyFortifyOp, needsChart: sent\.op === "fortify" \}/);
-  assert.match(writes, /await sendHeldToMap\(sent, \{ request: "fleet", apply: applyFleetOp, needsChart: \["station", "blockade", "escort"\]\.includes\(sent\.op\) \}/);
+  assert.doesNotMatch(writes, /sendFleetOp|request: "fleet"/, "fleets go through the forces' own seam");
   assert.match(writes, /if \(inSharedGame\(\)\) \{\s*const answer = await requestFromHost\(request, \{ op: sent \}\);/);
   assert.equal(writes.split("if (turnRunning()) throw new Error(TURN_RUNNING_REFUSAL);").length - 1, 3, "the war room's own ops once, and the lines and fleets before the map is read and after");
   // The map is read by the game's own engine code, with no request made; the host reads its own.
@@ -109,25 +117,26 @@ test("the line's plate says how long it is, what it holds, and how long it takes
   assert.match(fortify, /onClick=\{\(\) => onConfirm\(name\)\}[^>]*>Confirm<\/button>/);
   assert.match(fortify, /onClick=\{onCancel\}[^>]*>Cancel<\/button>/);
   for (const word of ["Palisade", "Impassable"]) assert.ok(fortify.includes(`<>${word}</>`), word);
-  // The fleets' plate gives the six postures, a place, a blockade and an escort.
-  assert.match(fleets, /const POSTURE_KEYS = Object\.freeze\(\["patrol", "blockade", "assaulting", "holding", "withdrawing", "transit"\]\);/);
-  assert.match(fleets, /onClick=\{\(\) => onOrder\(\{ op: "posture", unit: fleet\.id, posture \}\)\}/);
-  assert.match(fleets, /onClick=\{\(\) => onOrder\(\{ op: "blockade", unit: fleet\.id, country: target \}\)\}/);
-  assert.match(fleets, /onClick=\{\(\) => onOrder\(\{ op: "escort", unit: fleet\.id, transport: covered \}\)\}/);
+  // The fleets' plate gives a place to patrol or to seek battle in, port, a blockade, an escort, a landing and the yards.
   assert.match(fleets, /onClick=\{\(\) => onPlace\("patrol"\)\}/);
+  assert.match(fleets, /onClick=\{\(\) => onPlace\("attack"\)\}/);
+  assert.match(fleets, /onClick=\{\(\) => onOrder\(\{ kind: "port" \}\)\}/);
+  assert.match(fleets, /onClick=\{\(\) => onOrder\(\{ kind: "blockade", against: target \}\)\}/);
+  assert.match(fleets, /onClick=\{\(\) => onOrder\(\{ kind: "escort", cover: covering \}\)\}/);
+  assert.match(fleets, /onClick=\{\(\) => onPlace\("landing"\)\}/);
+  assert.match(fleets, /onClick=\{\(\) => onBuild\(building, 1\)\}/);
   // Names are the game's own text: not translated.
-  assert.match(fleets, /<span data-no-translate style=\{\{ flex: 1, [^}]*\}\}>\{entry\.name\}<\/span>/);
+  assert.match(fleets, /<span data-no-translate style=\{\{ flex: 1, [^}]*\}\}>\{fleetTitle\(entry, era\)\}<\/span>/);
 });
 
-test("a shared game carries a line and a fleet's order as requests of their own, held to their size", () => {
+test("a shared game carries a line as a request of its own, and a fleet's order as a forces op, held to their size", () => {
   const ask = (t, op) => validate(PLAYER_REQUESTS[t], { t, id: "00000000000000a1", op });
   assert.equal(ask("fortify", { op: "fortify", points: [[20, 50], [20.6, 50.4]], level: 6, name: "A line" }).ok, true);
   assert.equal(ask("fortify", { op: "unfortify", id: "built-1" }).ok, true);
-  assert.equal(ask("fleet", { op: "station", unit: "u1", to: [21, 57.5], order: "move" }).ok, true);
-  assert.equal(ask("fleet", { op: "blockade", unit: "u1", country: "Latvia" }).ok, true);
-  assert.equal(ask("fleet", { op: "station", unit: "u1", to: [[[21]]] }).ok, false, "nothing nested past what an order has");
+  assert.equal(PLAYER_REQUESTS.fleet, undefined, "fleets have no request of their own");
+  assert.equal(ask("forces", { op: "fleet", fleets: ["f1"], order: { kind: "blockade", against: "Latvia" } }).ok, true);
   assert.equal(ask("fortify", { op: "fortify", points: [[[[20]]]] }).ok, false);
-  assert.equal(validate(PLAYER_REQUESTS.fleet, { t: "fleet", id: "00000000000000a1", op: { op: "stand", unit: "u1" }, extra: 1 }).ok, false, "and nothing beside it");
+  assert.equal(validate(PLAYER_REQUESTS.fortify, { t: "fortify", id: "00000000000000a1", op: { op: "unfortify", id: "built-1" }, extra: 1 }).ok, false, "and nothing beside it");
 });
 
 test("on the map: the lines lie under the planned movements, and the marks on the fleets under their counters", () => {

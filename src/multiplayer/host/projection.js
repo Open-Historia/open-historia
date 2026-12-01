@@ -53,7 +53,7 @@ import { sealOf } from "../../runtime/spySeal.js";
 import { advisorOfSeat } from "../../runtime/seatAdvisors.js";
 import { sharedLetterOf } from "../../Game/AI/sharedLetters.js";
 import { VIEW_PARTS } from "../game/messages.js";
-import { fleetAsSeen, isOwnOrder, linesGivenUpSeenBy, transportSeenBy } from "./onlyOrdered.js";
+import { isOwnOrder, linesGivenUpSeenBy, transportSeenBy } from "./onlyOrdered.js";
 import { withoutLedger } from "./requestLedger.js";
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
@@ -133,8 +133,8 @@ export const HOST_ONLY_WORLD_KEYS = Object.freeze([
   // the skip's to read. What was taken is on everybody's map already.
   "incursions",
   "actionSuggestions", "chargedRefusals", "chatKnowledgeCursors", "consolidatedHistory",
-  "gmAudit", "gmChanges", "historyDocument", "idlePulseTick", "lastJumpSummary", "naviesRaised", "notes",
-  "cancelledPublicDrafts", "pendingEventOutreach", "politicalSimulation", "seatBoards", "seatSeals", "seenFleetPostures",
+  "gmAudit", "gmChanges", "historyDocument", "idlePulseTick", "lastJumpSummary", "notes",
+  "cancelledPublicDrafts", "pendingEventOutreach", "politicalSimulation", "seatBoards", "seatSeals",
   // A beta save's record of the work its older lending put on the game's
   // board (runtime/seatBoards.js settleBoards reads it, and drops it).
   // Projects deliberately shelved by the game owner are save-management
@@ -242,17 +242,15 @@ const unidentifiedAgentIds = (spies, viewer) => new Map(list(spies)
 // Filtered keys: each is given the whole world and returns what the viewer may
 // have of that key. `actions`: the order queue, for what is only ordered.
 const FILTERED_WORLD_KEYS = Object.freeze({
-  // Units are seen, their orders are not. Another country's formation raised
-  // this round (pending) is not seen yet, one it stood down still is, and a
-  // fleet a player ordered today is as it stood before the order
-  // (host/onlyOrdered.js fleetAsSeen).
-  units: (world, viewer, { actions = [], host = "", date = "" } = {}) => {
-    const asSeen = (unit) => fleetAsSeen(unit, world, date);
+  // Units (the air wings) are seen, their orders are not. Another country's
+  // wing raised this round (pending) is not seen yet, and one it stood down
+  // still is.
+  units: (world, viewer, { actions = [], host = "" } = {}) => {
     const standing = list(world.units)
       .filter((unit) => same(unit?.ownerCode, viewer) || clean(unit?.status) !== "pending")
-      .map((unit) => (same(unit?.ownerCode, viewer) ? unit : { ...asSeen(unit), orderId: "" }));
+      .map((unit) => (same(unit?.ownerCode, viewer) ? unit : { ...unit, orderId: "" }));
     const ids = new Set(standing.map((unit) => clean(unit?.id)));
-    const stoodDown = standingDown(actions, viewer, host).filter((unit) => !ids.has(clean(unit.id))).map((unit) => ({ ...asSeen(unit), orderId: "" }));
+    const stoodDown = standingDown(actions, viewer, host).filter((unit) => !ids.has(clean(unit.id))).map((unit) => ({ ...unit, orderId: "" }));
     return [...standing, ...stoodDown];
   },
   // Transporters are seen as fleets are, once under way: a convoy only ordered
