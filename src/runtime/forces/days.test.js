@@ -177,6 +177,36 @@ test("a region past the most kept lays its strokes down at once, and lays down t
   assert.equal(run.ground.holderAt(lng + 0.25, lat + 0.2, region), "Aland");
 });
 
+// Past the most kept with rows of the run's own (not strokes, nor what it was handed), a region was laid down again at
+// every band laid on it, a trace a band, and never came under the most.
+test("a region past the most kept with rows of the run lays its oldest days down together, once, and not a band at a time", () => {
+  const kit = worldOf({ layout: ["AB"], legend, step: 1, wars: [war("Aland", "Borduria")] });
+  const region = kit.region(0, 1);
+  const [lng, lat] = kit.place(0, 1);
+  const rows = [];
+  for (let at = 0; at <= CLAIMS_PER_REGION_MOST; at += 1) {
+    const x = lng - 0.4 + (at % 60) * 0.004;
+    const y = lat - 0.3 + Math.floor(at / 60) * 0.004;
+    rows.push(["Aland", x, y, x + 0.003, y, 0.4, 0]);
+  }
+  const ground = createGround(kit.atlas, { holder: (at) => (at === region ? "Borduria" : "Aland") }, { clock: 0, claims: { [kit.id(0, 1)]: rows }, daily: true });
+  const before = readingOf(kit, ground);
+  ground.claim("Aland", [lng + 0.2, lat + 0.2], [lng + 0.3, lat + 0.2], 3, [region]);
+  const once = ground.write().claims[kit.id(0, 1)];
+  assert.ok(once.length <= CLAIMS_PER_REGION_MOST / 2 + 1, `laid down to half the most: ${once.length}`);
+  // More bands the same day are strokes, laid down that evening: not each by itself.
+  for (let at = 0; at < 40; at += 1) ground.claim("Aland", [lng + 0.2, lat - 0.2 + at * 0.005], [lng + 0.3, lat - 0.2 + at * 0.005], 1, [region]);
+  const after = ground.write().claims[kit.id(0, 1)];
+  assert.equal(after.length, once.length + 40);
+  assert.equal(after.filter((row) => row[1] !== "day").length, once.filter((row) => row[1] !== "day").length + 40);
+  // Its places are held as they were, but the new strokes'.
+  const now = readingOf(kit, ground);
+  const changed = before.places.filter((name, at) => name !== now.places[at]).length;
+  assert.ok(changed <= 8, `${changed}`);
+  assert.equal(ground.holderAt(lng - 0.3, lat - 0.25, region), "Aland");
+  assert.equal(ground.holderAt(lng + 0.25, lat + 0.2, region), "Aland");
+});
+
 test("what a region keeps does not grow from run to run: the rows it was handed are laid down as the next run lays it down", () => {
   // (Squares a degree across, fought over for longer.)
   const kit = front(1);

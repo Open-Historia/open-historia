@@ -700,6 +700,9 @@ export const createGround = (atlas, holders, stored = {}) => {
     made.rivals = rivals;
     return rivals;
   };
+  // The holder in the records a region's filed records lie over: its holder now, or, of records kept as a region was
+  // let go (keepGone), the one they were laid over (`base`).
+  const baseOf = (filed) => filed.base ?? holders.holder(filed.region);
   // What holds a place, of what lies on a region up to a turn of its list (`upTo`, a record's `seq`): the newest band
   // over it, fill or day's taking that holds it, or part it lies in; null where none does (the region's holder in the
   // records holds it). `near` is the place's index where it is one of the region's own places (-1 where it is not).
@@ -730,7 +733,7 @@ export const createGround = (atlas, holders, stored = {}) => {
         // before it. What lies under it of anybody else's is theirs still.
         if (!record.from) return record;
         const before = deciderAmong(filed, record.seq - 1, lng, lat, near);
-        return record.from.has(before ? before.key : nameKey(holders.holder(region))) ? record : before;
+        return record.from.has(before ? before.key : nameKey(baseOf(filed))) ? record : before;
       }
       record = wide[other];
       other -= 1;
@@ -744,7 +747,7 @@ export const createGround = (atlas, holders, stored = {}) => {
       if (near >= 0) {
         if (!record.places.has(near)) continue;
         const before = deciderAmong(filed, record.seq - 1, lng, lat, near);
-        return record.from.has(nameKey(before ? before.o : holders.holder(region))) ? record : before;
+        return record.from.has(nameKey(before ? before.o : baseOf(filed))) ? record : before;
       }
       // ...and between them, a place that was its side's just before it and lies within its outline, where it was
       // traced (traceFill: the ground its places were joined to, which the ring enclosed); where it never was (a
@@ -754,10 +757,10 @@ export const createGround = (atlas, holders, stored = {}) => {
         if (!record.inside) record.inside = insideOutline(record.shape);
         if (!record.inside(x, lat)) continue;
         const before = deciderAmong(filed, record.seq - 1, lng, lat, near);
-        return record.from.has(nameKey(before ? before.o : holders.holder(region))) ? record : before;
+        return record.from.has(nameKey(before ? before.o : baseOf(filed))) ? record : before;
       }
       const before = deciderAmong(filed, record.seq - 1, lng, lat, near);
-      if (!record.from.has(nameKey(before ? before.o : holders.holder(region)))) return before;
+      if (!record.from.has(nameKey(before ? before.o : baseOf(filed)))) return before;
       const rivals = rivalsOf(filed, record);
       const nearest = placeNear(region, lng, lat, (place) => record.places.has(place) || rivals.has(place));
       return nearest >= 0 && record.places.has(nearest) ? record : before;
@@ -768,7 +771,7 @@ export const createGround = (atlas, holders, stored = {}) => {
   // region's holder in the records.
   const holderAmong = (filed, upTo, lng, lat, near) => {
     const record = deciderAmong(filed, upTo, lng, lat, near);
-    return record ? record.o : holders.holder(filed.region);
+    return record ? record.o : baseOf(filed);
   };
   // Who holds a place: the newest band over it or fill that holds it, else the region's holder in the records.
   // "" in the sea. `region` is the place's region where the caller already knows it.
@@ -931,7 +934,8 @@ export const createGround = (atlas, holders, stored = {}) => {
     const records = lists.get(region);
     if (!records || records.length === 0) return;
     const holder = nameKey(holders.holder(region));
-    const owners = [...measure(region).shares.values()].filter((entry) => entry.owner && entry.share > 0 && nameKey(entry.owner) !== holder).map((entry) => entry.owner);
+    // (Everyone holding any of it: ground between its places too, presentIn.)
+    const owners = presentIn(region).filter((entry) => nameKey(entry.owner) !== holder).map((entry) => entry.owner);
     const parts = owners.map((owner) => ({ owner, shape: trace(region, owner) }))
       .filter((part) => part.shape.length > 0)
       .map((part) => ({ part: true, o: part.owner, key: nameKey(part.owner), t: clock, since: clock, shape: part.shape, inside: null }));
@@ -940,16 +944,74 @@ export const createGround = (atlas, holders, stored = {}) => {
     touch(region);
   };
   // Of a war's run, a region past CLAIMS_PER_REGION_MOST: its strokes laid since it was last laid down are laid down
-  // now (layDownRegion), and nothing laid in the run is folded away. Where it is still past the most, what it was
-  // handed as the run began is laid down too, as what it came to (foldHanded), under the run's own rows: the run's
-  // days are all there still.
+  // now (layDownRegion), once a day, or again the same day where they alone are past half the most. Where it is still
+  // past the most (rows of days, not strokes), its oldest days of the run are laid down together as what they came to
+  // (foldRange), down to half the most: the map plays them as one. Laid down at every band past the most, a region
+  // with more than the most rows of days laid each band down by itself, a trace a band, and never came under it.
+  const laidOn = new Map();
   const crowded = (region) => {
     if (!daily) {
       fold(region);
       return;
     }
-    layDownRegion(region);
-    if ((lists.get(region)?.length ?? 0) > CLAIMS_PER_REGION_MOST) foldHanded(region, 0);
+    const records = lists.get(region);
+    let fresh = 0;
+    for (let at = records.length - 1; at >= 0 && records[at].fresh; at -= 1) fresh += 1;
+    if (laidOn.get(region) !== clock || fresh > CLAIMS_PER_REGION_MOST / 2) layDownRegion(region);
+    if ((lists.get(region)?.length ?? 0) > CLAIMS_PER_REGION_MOST) thin(region, CLAIMS_PER_REGION_MOST / 2);
+  };
+
+  // Of a region's records (filed: `filed.records`), those from `from` up to `to` laid down together as what they came
+  // to: for each of their owners, a day's taking of its ground within the box its records there lie in (dayTakingOf,
+  // as a day's strokes are laid down), dated as the newest of them, over the records under them; of the records from
+  // the first, none for the holder in the records (nothing lies under them). What each place is held by is as it was.
+  // Returns the region's records with them in their place.
+  const foldRange = (region, filed, from, to, base = baseOf(filed)) => {
+    const { records } = filed;
+    const range = records.slice(from, to);
+    const baseKey = nameKey(base);
+    const upTo = records[to - 1].seq;
+    let t = 0;
+    for (const made of range) if (made.t > t) t = made.t;
+    const named = new Map();
+    for (const made of range) if (!named.has(made.key) && !(from === 0 && made.key === baseKey)) named.set(made.key, made.o);
+    const laid = [];
+    for (const [key, name] of named) {
+      const made = dayTakingOf(region, filed, { upTo, base, key, name, members: range.filter((one) => one.key === key), boxed: true, t });
+      if (made) laid.push(made);
+    }
+    return [...records.slice(0, from), ...laid, ...records.slice(to)];
+  };
+  // Where a region's records of the run begin and its strokes not yet laid down begin: { handed, first }.
+  const runRowsOf = (records) => {
+    let handed = 0;
+    while (handed < records.length && records[handed].since < begun) handed += 1;
+    let first = records.length;
+    while (first > handed && records[first - 1].fresh) first -= 1;
+    return { handed, first };
+  };
+  // A region's oldest days of the run laid down together (foldRange), so that it keeps no more than `keep` records,
+  // or the oldest half of them; the newest days, the strokes not laid down and what it was handed stay as they are.
+  // Whether anything was laid down.
+  // (Days of a few holders each laid together may come to as many rows as they were: then all its days of the run are,
+  // and where even that is no fewer, nothing is.)
+  const thin = (region, keep) => {
+    const records = lists.get(region);
+    if (!records) return false;
+    const { handed, first } = runRowsOf(records);
+    const count = first - handed;
+    if (count < 2) return false;
+    const filed = filedFor(region, records);
+    let to = handed + Math.min(count, Math.max(2, records.length > keep ? records.length - keep + 1 : Math.ceil(count / 2)));
+    let thinner = foldRange(region, filed, handed, to);
+    if (thinner.length >= records.length && to < first) {
+      to = first;
+      thinner = foldRange(region, filed, handed, to);
+    }
+    if (thinner.length >= records.length) return false;
+    lists.set(region, thinner);
+    marked.delete(region);
+    return true;
   };
 
   // Of each region, everyone a record laid on it is (a band, fill, part or day's taking): Map of a name as it is
@@ -1290,6 +1352,7 @@ export const createGround = (atlas, holders, stored = {}) => {
     let first = records.length;
     while (first > 0 && records[first - 1].fresh) first -= 1;
     if (first === records.length) return;
+    laidOn.set(region, clock);
     const fresh = records.slice(first);
     const filed = filedFor(region, records);
     const named = new Map();
@@ -1310,16 +1373,17 @@ export const createGround = (atlas, holders, stored = {}) => {
   // the run first lays the region down (or it is past the most kept: `crowded`): laid down too, as what they came to,
   // a day's taking a holder other than its holder in the records (dayTakingOf), dated as the newest of them, under the
   // run's own rows. Its places are held as they were, its borders to within metres; and a region not yet settled is
-  // not made so (all parts). So what a region keeps does not grow from run to run. Once a run.
+  // not made so (all parts). So what a region keeps does not grow from run to run. Once a run. Whether it laid
+  // anything down.
   const foldedHanded = new Set();
   const foldHanded = (region, most = HANDED_ROWS_MOST) => {
-    if (!daily || (foldedHanded.has(region) && most === HANDED_ROWS_MOST)) return;
+    if (!daily || (foldedHanded.has(region) && most === HANDED_ROWS_MOST)) return false;
     foldedHanded.add(region);
     const records = lists.get(region);
-    if (!records) return;
+    if (!records) return false;
     let handed = 0;
     while (handed < records.length && records[handed].since < begun) handed += 1;
-    if (handed <= most) return;
+    if (handed <= most) return false;
     const prefix = records.slice(0, handed);
     const filed = filedFor(region, records);
     const upTo = records[handed - 1].seq;
@@ -1340,6 +1404,7 @@ export const createGround = (atlas, holders, stored = {}) => {
       if (made) laid.push(made);
     }
     lists.set(region, [...laid, ...records.slice(handed)]);
+    return true;
   };
   // Every region's strokes laid since it was last laid down, laid down (layDownRegion): each evening of a war's run.
   const layDown = () => {
