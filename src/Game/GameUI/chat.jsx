@@ -1836,7 +1836,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
             const repliedOn = asked?.time || gameDate;
             try {
                 const proposal = proposalsRef.current.has(playerMessage);
-                const { reply, reaction, memorySummary, peace, treaty } = await sendDiplomaticMessage(playerMessage, country.name, countries, { chatId: chat.id, catchUp: asked?.catchUp || "", proposal });
+                const { reply, reaction, memorySummary, peace, treaty } = await sendDiplomaticMessage(playerMessage, country.name, countries, { chatId: chat.id, catchUp: asked?.catchUp || "", proposal, messageTime: repliedOn });
                 // The thread's rolling durable memory rides on the reply that
                 // produced it, so a reopened thread, the advisor's one-off sends
                 // and the world director read the same continuity. Its id is set
