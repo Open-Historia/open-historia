@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { buildBriefing } from "./briefing.js";
-import { CONTACT_KM, LINK_KM } from "./constants.js";
+import { CONTACT_KM, LINK_KM, TRIAL_FIDELITY } from "./constants.js";
 import { offsetBy } from "./globe.js";
 import { corridorKm, detourKm, keepToIntent, nearestOnWay } from "./intent.js";
 import { war, worldOf } from "./testKit.js";
@@ -40,6 +40,20 @@ const beside = ({ by = "player", mode = "attack", foe = { strength: 32 }, stand 
   const order = kit.order({ owner: "Aland", by, kind: "move", units: group.map((troop) => troop.id), via: [[kit.place(1, 2)[0], sy]], to: [kit.place(1, 6)[0], sy] });
   return { kit, group, foes, order, axis: sy };
 };
+
+test("a staff's group turns aside on errands as a player's does, in the war; in a copy of it trying a plan, it does not", () => {
+  const { kit, group } = beside({ by: "staff" });
+  const run = kit.begin({ players: [] });
+  let widest = 0;
+  for (let day = 0; day < 22; day += 1) {
+    run.step();
+    for (const troop of group) widest = Math.max(widest, northOf(of(run, troop.id), beside().axis));
+  }
+  assert.ok(widest > CONTACT_KM[ERA], `in the war some left the way for him (${widest.toFixed(1)} km)`);
+  const copy = beside({ by: "staff" }).kit.begin({ players: [], fidelity: TRIAL_FIDELITY });
+  for (let day = 0; day < 8; day += 1) copy.step();
+  assert.ok(copy.troops.every((troop) => !troop.detour), "in a copy, none on an errand");
+});
 
 test("a group of a player's order turns aside to destroy a weak enemy beside its way, and goes back to its way after", () => {
   const { kit, group, foes, order, axis } = beside();

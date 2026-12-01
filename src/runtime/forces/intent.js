@@ -69,7 +69,7 @@
 // Pure, the same on every machine (every list gone through in the run's own
 // order, every tie broken by it), and runs in bare node.
 
-import { ARRIVED_KM, ATTACK_STOP, CLEAR_SHARE, COHERE_BAND, COHERE_BEHIND, COHERE_SLACK, COHERE_WAIT_MOST, CONTACT_KM, DEFENDER_EDGE, CORRIDOR_MARCHES, DETOUR_DAYS_MOST, DETOUR_MARCHES, DETOUR_SHARE_MOST, FRONTAGE, LINE_GAP, LINK_KM, MARCH_KM, RING_CLOSED_LEAST, RING_OURS_LEAST, STAFF_ATTACK_ODDS, SUPPORT_ODDS, TAKE_KM } from "./constants.js";
+import { ARRIVED_KM, ATTACK_STOP, TRIAL_FIDELITY, CLEAR_SHARE, COHERE_BAND, COHERE_BEHIND, COHERE_SLACK, COHERE_WAIT_MOST, CONTACT_KM, DEFENDER_EDGE, CORRIDOR_MARCHES, DETOUR_DAYS_MOST, DETOUR_MARCHES, DETOUR_SHARE_MOST, FRONTAGE, LINE_GAP, LINK_KM, MARCH_KM, RING_CLOSED_LEAST, RING_OURS_LEAST, STAFF_ATTACK_ODDS, SUPPORT_ODDS, TAKE_KM } from "./constants.js";
 import { attackOf, defenceOf, presses } from "./combat.js";
 import { KM_PER_DEGREE, cosine, cosineOfDegrees, kmBetween, localKm, offsetBy, pointBetween, sine } from "./globe.js";
 import { ashore } from "./ashore.js";
@@ -280,6 +280,8 @@ export const intentDay = (run) => {
   }
   for (const order of run.orders) {
     if (!isIntent(order) || order.troops.length === 0) continue;
+    // (A copy of the war trying a plan does not send a staff's groups on errands: the cheap way, constants.js TRIAL_FIDELITY.)
+    if (order.by === "staff" && run.fidelity === TRIAL_FIDELITY) continue;
     groupDay(run, order, named.get(order.owner) ?? new Set());
   }
 };
