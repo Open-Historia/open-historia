@@ -141,7 +141,7 @@ test("the room writes through its own seam, and a shared game's host writes the 
   assert.match(writes, /if \(turnRunning\(\)\) throw new Error\(FORCES_TURN_RUNNING\);/);
   assert.match(writes, /const result = applyForcesOp\(world\?\.forces, sent, \{ player: game\?\.country, date: game\?\.gameDate \|\| game\?\.startDate, fieldable, by: general \? "general" : "player", era: eraOf\(String\(game\?\.gameDate \?\? ""\), eraSettingOf\(world\)\), atWar: atWarWith\(world\?\.wars, game\?\.country\) \}\);/);
   const host = read("../../multiplayer/host/gameHost.js");
-  assert.match(host, /forces: async \(connection, \{ op, general \}, seat\) => \{\s*if \(round\.status\(\)\.phase === "resolving"\) return "The round is being resolved: orders are taken once it has landed\.";\s*const sent = cleanForcesOp\(op\);/);
+  assert.match(host, /forces: async \(connection, \{ op, general \}, seat, \{ store \}\) => \{\s*if \(round\.status\(\)\.phase === "resolving"\) return "The round is being resolved: orders are taken once it has landed\.";\s*const sent = cleanForcesOp\(op\);/);
   assert.match(host, /const result = applyForcesOp\(world\?\.forces, sent, \{ player: seat\.country, date: clean\(game\?\.gameDate\), fieldable, by: general === true \? "general" : "player", era: eraOf\(clean\(game\?\.gameDate\), eraSettingOf\(world\)\), atWar: atWarWith\(world\?\.wars, seat\.country\) \}\);/, "whose formations they are is the seat's country");
   assert.match(read("../../multiplayer/game/messages.js"), /forces: obj\(\{ t: literal\("forces"\), id: REQUEST_ID, op: json\(4\), general: bool\(\) \}, \["general"\]\),/);
   // Troops are sent onto ground they have no leave to be on only on the player's word.
@@ -246,7 +246,7 @@ test("the room and the map read the engine's own reading of the game, and a game
   // A game that has been played on battlefields is never moved behind its player's back.
   assert.match(body, /const unplayed = \(Number\(bundle\.game\?\.round\) \|\| 1\) === 1 && normalizeArray\(world\.simulationHistory\)\.length === 0;/);
   assert.match(body, /if \(onBattlefields && !move && !unplayed\) return null;/);
-  assert.match(body, /return onBattlefields \? withTurnForces\(current, made\) : \{ \.\.\.current, forces: made\.forces \};/, "one that only begins keeps its record as it was");
+  assert.match(body, /return onBattlefields \? withTurnForces\(current, made\) : \{ \.\.\.current, forces: made\.forces, formerUnits: \[\] \};/, "one that only begins keeps its record as it was");
   assert.match(panel, /const outcome = await maybeBeginForces\(\{ move: true \}\);/, "moved from the room, when the player says so");
   assert.match(panel, /\{moving === "sure" && \(/, "and asked twice, in the page");
   assert.doesNotMatch(panel, /window\.confirm|confirm\(/);

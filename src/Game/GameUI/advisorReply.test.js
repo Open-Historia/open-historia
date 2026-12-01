@@ -114,7 +114,8 @@ test("the queue it was given is never modified", () => {
 
 // ── filterAdvisorDeployments ─────────────────────────────────────────────────
 
-const unit = (over = {}) => ({ type: "infantry", name: "3rd Army", lng: 24.1, lat: 50.2, ...over });
+// (An air wing: the one kind the advisor places. Armies and fleets are the forces engine's, raised in the war room.)
+const unit = (over = {}) => ({ type: "air", name: "3rd Army", lng: 24.1, lat: 50.2, ...over });
 
 test("well-formed deployments pass, each with its index", () => {
   const out = filterAdvisorDeployments([unit(), unit({ name: "1st Wing", type: "AIR" })]);
@@ -140,21 +141,25 @@ test("a deployment with no real type, name or coordinates gets no button, and sa
   assert.match(problems[4], /entry 5 was not an object/);
 });
 
-// B201: an air wing in a medieval scenario that allows only infantry and garrison.
+// B201: an air wing in a medieval scenario that allows only infantry and garrison. (And an army, which is never placed
+// here: the forces engine's.)
 test("a type the scenario does not allow gets no button, and its index holds", () => {
   const problems = [];
   const out = filterAdvisorDeployments(
-    [unit({ name: "1st Air Wing", type: "air" }), unit({ name: "Levy", type: "Infantry" })],
-    ["infantry", "garrison"],
+    [unit({ name: "1st Air Wing", type: "air" }), unit({ name: "Levy", type: "Infantry" }), unit({ name: "2nd Wing", type: "Air" })],
+    ["air", "garrison"],
     problems,
   );
-  assert.deepEqual(out.map((entry) => [entry.name, entry.index]), [["Levy", 1]], "Levy keeps index 1, which placedDeployments records");
-  assert.match(problems[0], /"1st Air Wing" is air, which this scenario does not allow \(only infantry, garrison\)/);
+  assert.deepEqual(out.map((entry) => [entry.name, entry.index]), [["1st Air Wing", 0], ["2nd Wing", 1]], "2nd Wing keeps index 1, which placedDeployments records");
+  assert.match(problems[0], /"Levy" had the type "Infantry"/);
+  const none = [];
+  assert.deepEqual(filterAdvisorDeployments([unit({ name: "1st Air Wing" })], ["infantry", "garrison"], none), []);
+  assert.match(none[0], /"1st Air Wing" is air, which this scenario does not allow \(only infantry, garrison\)/);
 });
 
 test("an empty allowed list means every type", () => {
-  assert.equal(filterAdvisorDeployments([unit({ type: "naval" })], []).length, 1);
-  assert.equal(filterAdvisorDeployments([unit({ type: "naval" })], null).length, 1);
+  assert.equal(filterAdvisorDeployments([unit()], []).length, 1);
+  assert.equal(filterAdvisorDeployments([unit()], null).length, 1);
 });
 
 // ── draft receipts ───────────────────────────────────────────────────────────
@@ -195,11 +200,11 @@ test("a reply's fences are stripped and each becomes what the panel draws", () =
     "",
     "> Dear Poland, we propose a pact.",
     fence("senddraft", '[{"country":"Poland"}]'),
-    fence("deploy", JSON.stringify([unit(), unit({ name: "1st Air Wing", type: "air" })])),
+    fence("deploy", JSON.stringify([unit(), unit({ name: "1st Air Wing", type: "infantry" })])),
     fence("institutiondraft", '[{"type":"vote","institutionId":"league","proposalId":"p1","choice":"yes"}]'),
     fence("actions", '[{"title":"Hold the river"}]'),
   ].join("\n");
-  const parsed = parseAdvisorReply(reply, { allowedUnitTypes: ["infantry"] });
+  const parsed = parseAdvisorReply(reply, { allowedUnitTypes: ["air"] });
   assert.ok(!parsed.text.includes("```"));
   assert.ok(parsed.text.startsWith("We should hold the river."));
   assert.equal(parsed.messageDrafts[0].country, "Poland");

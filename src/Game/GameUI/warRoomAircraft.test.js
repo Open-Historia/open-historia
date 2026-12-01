@@ -40,7 +40,7 @@ test("the rail has an Aircraft key beside Deploy, only where the scenario has ai
   assert.match(panel, /const aircraft = airOn\(\);/);
   // The whole world, so that a front's air arm is counted (airArmsOf reads the battlefields).
   assert.match(panel, /const wings = useMemo\(\(\) => \(aircraft \? airUnitsOf\(world, game\.country\) : \[\]\), \[aircraft, world, game\.country\]\);/);
-  assert.match(panel, /\{railShown && !draft && !fleetsOut && aircraftOut && \(\s*<AircraftPlate/);
+  assert.match(panel, /\{railShown && !draft && aircraftOut && \(\s*<AircraftPlate/);
   assert.match(panel, /<AircraftList orders=\{strikesWaiting\} flown=\{strikesFlown\} names=\{wingName\} onPick=\{pickWing\} \/>/);
 });
 

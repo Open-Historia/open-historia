@@ -29,7 +29,7 @@ test("a spawned unit's unitType is offered as the scenario's unit types by name,
   const named = withUnitTypeNames(jump, ["Dragon", " Dragon ", "War Elephants", ""]);
   assert.deepEqual(spawnUnitOf(named).properties.unitType.enum, ["Dragon", "War Elephants"]);
   assert.deepEqual(Object.keys(spawnUnitOf(named).properties), [...Object.keys(spawnUnitOf(jump).properties), "unitType"]);
-  assert.equal(spawnUnitOf(named).properties.type.enum.length, 6, "the kinds are left as they are");
+  assert.deepEqual(spawnUnitOf(named).properties.type.enum, ["air"], "the kinds are left as they are");
   // The tools that carry the field of themselves (the unit director's, idle diplomacy's) are sent none without names.
   for (const key of ["unitDirector", "idleDiplomacy"]) {
     assert.ok(JSON.stringify(GAMEPLAY_TOOLS[key].schema).includes("\"unitType\""), key);

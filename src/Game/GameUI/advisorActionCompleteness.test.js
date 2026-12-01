@@ -21,12 +21,12 @@ test("1912 October 14: native naval deployment is reported to the Action checker
   const source = [
     "The French Northern Squadron is ready for confirmation.",
     "```deploy",
-    JSON.stringify([{ type: "naval", name: "French Northern Squadron", strength: 85, lng: -4.77, lat: 48.35 }]),
+    JSON.stringify([{ type: "air", name: "French Northern Squadron", strength: 85, lng: -4.77, lat: 48.35 }]),
     "```",
   ].join("\n");
   let receipts = null;
   const result = await completeAdvisorActionReply({
-    reply: source, canPropose: true, allowedUnitTypes: ["naval", "infantry"],
+    reply: source, canPropose: true, allowedUnitTypes: ["air", "infantry"],
     check: async ({ delivered }) => { receipts = delivered; return "NO_MISSING_ACTION"; },
   });
   assert.deepEqual(receipts, { deployments: 1, projects: 0, diplomaticDrafts: 0, institutionDrafts: 0, publicStatements: 0 });
@@ -37,10 +37,10 @@ test("1912 October 14: native naval deployment is reported to the Action checker
 });
 
 test("a delivered deployment does not block a separately requested Action check", async () => {
-  const source = "```deploy\n" + JSON.stringify([{ type: "naval", name: "French Northern Squadron", strength: 85, lng: -4.77, lat: 48.35 }]) + "\n```";
+  const source = "```deploy\n" + JSON.stringify([{ type: "air", name: "French Northern Squadron", strength: 85, lng: -4.77, lat: 48.35 }]) + "\n```";
   let calls = 0;
   const result = await completeAdvisorActionReply({
-    reply: source, canPropose: true, allowedUnitTypes: ["naval"],
+    reply: source, canPropose: true, allowedUnitTypes: ["air"],
     check: async ({ delivered }) => { calls++; assert.equal(delivered.deployments, 1); return actionBlock; },
   });
   assert.equal(calls, 1);
