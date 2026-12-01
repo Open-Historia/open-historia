@@ -41,6 +41,7 @@ import { createStaff } from "../../runtime/forces/staff.js";
 import { forcesEdgeOf } from "../../runtime/forces/edge.js";
 import { forewarnStaff } from "../../runtime/forces/intel.js";
 import { carryOutOperations } from "../../runtime/forces/operations.js";
+import { FOLLOWED_OPS, followersOf } from "../../runtime/forces/coalition.js";
 import { carryOutStoryOrder } from "../../runtime/forces/storyOrders.js";
 import { nameKey } from "../../runtime/forces/parties.js";
 import { normalizeForces } from "../../runtime/forces/state.js";
@@ -177,7 +178,9 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
   const byDay = new Map();
   for (const moment of moments) (byDay.get(moment.day) ?? byDay.set(moment.day, []).get(moment.day)).push(moment);
   const leaning = new Map();
-  const militaryOf = (name) => readMilitary(typeof readers.militaryOf === "function" ? readers.militaryOf(name) : null);
+  // (Those the story told anything of their own in the period: no lead member's word directs them.)
+  const told = new Set(moments.filter((moment) => moment.order).map((moment) => nameKey(moment.order.country)));
+  const militaryOf =(name) => readMilitary(typeof readers.militaryOf === "function" ? readers.militaryOf(name) : null);
   const groupAreas = isRecord(readers.groupAreas) ? readers.groupAreas : {};
   const underArms = new Map();
   const menOf = menOfPeople(readers, { military });
@@ -241,6 +244,14 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
           const came = carryOutStoryOrder(run, moment.order, { played });
           if (came.posture) leaning.set(fold(moment.order.country), came.posture);
           run.storyOrders.push({ day, line: forceOrderWords(moment.order), ...came });
+          // A coalition's lead member's word directs its members nobody plays that were told nothing of their own
+          // (runtime/forces/coalition.js), as the old engine's lead member's orders did (fronts/orders.js takesOrder).
+          if (came.done && FOLLOWED_OPS.includes(moment.order.op)) {
+            for (const member of followersOf(run.wars, moment.order.country, { played, own: told })) {
+              const followed = carryOutStoryOrder(run, { ...moment.order, country: member }, { played });
+              if (followed.posture) leaning.set(fold(member), followed.posture);
+            }
+          }
         }
       }
     },

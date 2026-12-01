@@ -44,6 +44,7 @@ import { bodyReport, bodyText, holdingsOf, holdingsText, readGround } from "../.
 import { readFrontMap, warStagesOf } from "./frontApply.js";
 import { boardsOf } from "./frontPlans.js";
 import { readOperations } from "../../runtime/forces/operations.js";
+import { alliesRule } from "../../runtime/forces/coalition.js";
 import { forcesAllowed, forcesOn, onOldBattlefields } from "./frontsGate.js";
 import { engineRegionsOf, frontWorldReaders } from "./frontTurn.js";
 import { forcesOnEvents, forcesSpan, landSpawnsAsOrders, menOfPeople, runTurnForces, stripForcesOps } from "./forcesTurn.js";
@@ -281,6 +282,9 @@ export const forecastTurnForces = async ({ world = {}, game = {}, campaignId = "
     if (value) {
       value.news = playerForcesNews(value.result, { players: fought.setting.players, wars: world?.wars });
       value.block = forcesLiveBlock(value, { world, atlas: fought.setting.atlas, cities: fought.setting.cities, readers: fought.setting.readers, player: clean(game?.country), players: fought.setting.players, posts: isActiveFeatureEnabled("socialMedia") });
+      // (And the player's allies nobody plays: the story writes their lines, a lead member's directing its coalition.)
+      const allies = value.block ? alliesRule({ wars: world?.wars, player: clean(game?.country), played: fought.setting.players }) : "";
+      if (allies) value.block = `${value.block}\n${allies}`;
     }
     foreseen.set(key, value);
     while (foreseen.size > FORESEEN_KEPT) foreseen.delete(foreseen.keys().next().value);

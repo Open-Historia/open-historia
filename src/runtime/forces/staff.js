@@ -38,6 +38,7 @@
 // Pure, the same on every machine, and runs in bare node.
 
 import { linkPlace } from "./atlas.js";
+import { reachableTargets } from "./coalition.js";
 import { CLEAR_SHARE, LINK_KM, STAFF_ALL_OUT_ODDS, STAFF_ATTACK_ODDS, STAFF_EVERY_DAYS, STAFF_HOLDS_AGAINST, STAFF_RESERVE, TAKE_KM } from "./constants.js";
 import { deployAttack, deployDefence, deployReserve, giveDueParts, waitingOrders } from "./deploy.js";
 import { LINE_DENSITY } from "./formationKinds.js";
@@ -141,6 +142,11 @@ export const readWar = (run, owner) => {
     }
     const line = borderLine(run, region, enemys);
     if (line) threatened.push({ region, threat: near, path: line.path, km: line.km });
+  }
+  // One at war with none of the enemy's ground next to its own (an ally overseas, or behind another's lines) goes for
+  // him where it can reach him: through its allies' ground, or by sea (coalition.js).
+  if (wars.atWar(owner) && ![...targets.values()].some((target) => !target.lawful)) {
+    for (const target of reachableTargets(run, owner, { foe, atWarWith })) if (!targets.has(target.region)) targets.set(target.region, target);
   }
   const live = new Map(run.orders.filter((order) => order.state === "standing" || order.state === "under-way").map((order) => [order.id, order]));
   // (One standing at its jump-off for a part of a formation still to step off is not free: deploy.js.)
