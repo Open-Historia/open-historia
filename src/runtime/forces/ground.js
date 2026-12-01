@@ -107,6 +107,7 @@
 
 import { inRegion, samplesOf } from "./atlas.js";
 import { CLAIMS_PER_REGION_MOST } from "./constants.js";
+import { unwrapLng } from "./globe.js";
 import { insideOutline, packOutline, simplifyOutline, traceOutline, unpackOutline } from "./outline.js";
 import { nameKey } from "./parties.js";
 
@@ -270,6 +271,26 @@ export const createGround = (atlas, holders, stored = {}) => {
   };
   // A difference of longitudes the short way round.
   const across = (degrees) => (flat ? degrees : degrees > 180 ? degrees - 360 : degrees < -180 ? degrees + 360 : degrees);
+  // A longitude in a region's own turn of the world. A region drawn across the date line has shapes that go on past
+  // 180 (or -180: atlas.js), and its places are kept in the map's own turn, -180 up to 180, some on each side of the
+  // line: its ground is traced in one turn, about the middle of its box, and every place asked of an outline is asked
+  // in that turn. (Traced from places on both sides of the line, its ground was traced twice over, once in each turn,
+  // and read so it held nothing between its places: lost the evening it was laid down.) Any other region's turn is the
+  // map's own, as its places are, and nothing is changed.
+  const turnOf = (region) => {
+    const record = atlas.regions[region];
+    if (record.turnAt === undefined) {
+      if (!record.box) record.box = boxOfShapes(record.shapes);
+      record.turnAt = flat || (record.box[0] >= -180 && record.box[2] <= 180) ? null : (record.box[0] + record.box[2]) / 2;
+    }
+    return record.turnAt;
+  };
+  const inTurn = (region, lng) => {
+    const at = turnOf(region);
+    return at === null ? lng : unwrapLng(lng, at);
+  };
+  // Places [[lng, lat], ...] in a region's own turn of the world.
+  const allInTurn = (region, places) => (turnOf(region) === null ? places : places.map(([lng, lat]) => [inTurn(region, lng), lat]));
   // How far a place is from the stretch between two others, all in kilometres from one corner.
   const offStretch = (px, py, ax, ay, bx, by) => {
     const ex = bx - ax;
@@ -438,7 +459,7 @@ export const createGround = (atlas, holders, stored = {}) => {
     if (!made) {
       const inside = shape.length > 0 ? insideOutline(shape) : () => false;
       const held = new Set();
-      for (let place = 0; place < places.length / 2; place += 1) if (inside(places[place * 2], places[place * 2 + 1])) held.add(place);
+      for (let place = 0; place < places.length / 2; place += 1) if (inside(inTurn(region, places[place * 2]), places[place * 2 + 1])) held.add(place);
       for (const place of odd) {
         if (held.has(place)) held.delete(place);
         else held.add(place);
@@ -680,6 +701,8 @@ export const createGround = (atlas, holders, stored = {}) => {
   const deciderAmong = (filed, upTo, lng, lat, near) => {
     const { region, wide } = filed;
     const some = filed.at(lng, lat);
+    // (Its outlines are asked in the region's own turn of the world.)
+    const x = inTurn(region, lng);
     let one = some.length - 1;
     let other = wide.length - 1;
     while (one >= 0 && some[one].seq > upTo) one -= 1;
@@ -691,14 +714,14 @@ export const createGround = (atlas, holders, stored = {}) => {
         one -= 1;
         // A day's taking holds the region's places it was laid down holding, and between them what lies within its
         // outline.
-        if (record.day ? (near >= 0 ? record.held.has(near) : record.inside(lng, lat)) : under(record, region, lng, lat)) return record;
+        if (record.day ? (near >= 0 ? record.held.has(near) : record.inside(x, lat)) : under(record, region, lng, lat)) return record;
         continue;
       }
       record = wide[other];
       other -= 1;
       if (record.part) {
         if (!record.inside) record.inside = insideOutline(record.shape);
-        if (record.inside(lng, lat)) return record;
+        if (record.inside(x, lat)) return record;
         continue;
       }
       // A fill holds one of the places it took, where that was its side's just before it, and no other place of
@@ -714,7 +737,7 @@ export const createGround = (atlas, holders, stored = {}) => {
       // (Outside its outline it holds nothing, and what holds the place is what held it before: asked on.)
       if (Array.isArray(record.shape)) {
         if (!record.inside) record.inside = insideOutline(record.shape);
-        if (!record.inside(lng, lat)) continue;
+        if (!record.inside(x, lat)) continue;
         const before = deciderAmong(filed, record.seq - 1, lng, lat, near);
         return record.from.has(nameKey(before ? before.o : holders.holder(region))) ? record : before;
       }
@@ -982,7 +1005,7 @@ export const createGround = (atlas, holders, stored = {}) => {
     const area = Math.min(record.areaKm2, areaKm2 > 0 ? areaKm2 : 1.5 * (made.places.size + 1) * spacing * spacing);
     const filed = filedFor(region);
     return traceOutline({
-      starts: starts ?? [...made.places].sort((one, other) => one - other).map((place) => [places[place * 2], places[place * 2 + 1]]),
+      starts: allInTurn(region, starts ?? [...made.places].sort((one, other) => one - other).map((place) => [places[place * 2], places[place * 2 + 1]])),
       holds: (lng, lat) => inRegion(atlas, region, lng, lat)
         && (within ? within(lng, lat) : !made.rivals.has(placeNear(region, lng, lat)))
         && made.from.has(nameKey(holderAmong(filed, made.seq - 1, lng, lat, -1))),
@@ -1171,10 +1194,13 @@ export const createGround = (atlas, holders, stored = {}) => {
     }
     if (starts.length === 0) return null;
     const area = Math.min(record.areaKm2, (east - west) * (north - south), 1.5 * (held.size + 1) * spacing * spacing);
-    const box = Math.abs(starts[0][0] - ox) < 180 ? [ox + west / record.kx, oy + south / record.ky, ox + east / record.kx, oy + north / record.ky] : null;
+    // (All in the region's own turn of the world, the net and its box with them.)
+    const from = allInTurn(region, starts);
+    const tx = inTurn(region, ox);
+    const box = Math.abs(from[0][0] - tx) < 180 ? [tx + west / record.kx, oy + south / record.ky, tx + east / record.kx, oy + north / record.ky] : null;
     const { traced, step } = traceThin(area, thinnestOf(members), (km, most, report) => traceOutline({
       report,
-      starts,
+      starts: from,
       holds: (lng, lat) => inBox(lng, lat) && !outside(lng, lat) && keyAt(lng, lat, -1) === key,
       km,
       kx: record.kx,
@@ -1183,7 +1209,6 @@ export const createGround = (atlas, holders, stored = {}) => {
       past: 0,
       halvings: DAY_HALVINGS,
       beyond: outside,
-      // (In the same turn of the world as its first place: a region across the date line is asked as it comes.)
       box,
     }));
     // (As a world keeps it, made small to a metre, and so as the run goes on asking it: read again, it is the same to
@@ -1193,7 +1218,7 @@ export const createGround = (atlas, holders, stored = {}) => {
     if (held.size === 0 && shape.length === 0) return null;
     const inside = shape.length > 0 ? insideOutline(shape) : () => false;
     const odd = [];
-    for (let place = 0; place < count; place += 1) if (held.has(place) !== inside(places[place * 2], places[place * 2 + 1])) odd.push(place);
+    for (let place = 0; place < count; place += 1) if (held.has(place) !== inside(inTurn(region, places[place * 2]), places[place * 2 + 1])) odd.push(place);
     const read = { region: record, oddText: odd.join(","), shape, inside, held, odd, cells: null };
     DAYS_READ.set(packed, read);
     return { day: true, o: name, key, t, since: t, shape, inside, held, odd, ways, cells: null, read, packed };
@@ -1422,7 +1447,7 @@ export const createGround = (atlas, holders, stored = {}) => {
     const area = Math.min(record.areaKm2, 1.5 * (starts.length + 1) * spacing * spacing);
     const filed = records.length > 0 ? filedFor(region, records) : null;
     return traceOutline({
-      starts,
+      starts: allInTurn(region, starts),
       holds: (lng, lat) => inRegion(atlas, region, lng, lat)
         && nameKey(records.length > 0 ? holderAmong(filed, Infinity, lng, lat, -1) : holders.holder(region)) === key,
       km: Math.max(TRACE_KM_LEAST, Math.sqrt(area / TRACE_POINTS)),

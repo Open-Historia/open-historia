@@ -120,6 +120,30 @@ test("a band narrower than the net is laid down whole, along its way and across 
   }
 });
 
+// A region drawn across the date line (its shape from 179.5 to 180.5 east) has places kept on both sides of the line,
+// some at 179.x and some at -179.x: traced from both, its ground was traced twice over, once in each turn of the
+// world, and read as holding nothing between its places, and was lost the evening it was laid down.
+test("ground taken across the date line is laid down in the region's own turn of the world, and held on both sides of the line", () => {
+  const kit = worldOf({ layout: ["AB"], legend, step: 1, west: 178.5, north: 60, wars: [war("Aland", "Borduria")], era: 2 });
+  const region = kit.region(0, 1);
+  const run = kit.begin({ players: ["Aland", "Borduria"] });
+  const lat = 59.5;
+  run.ground.claim("Aland", [179.6, lat], [180.4, lat], 8, [region]);
+  const probe = () => [179.7, 179.9, 180.1, -179.9, -179.7, -179.6].map((lng) => run.ground.holderAt(lng, lat));
+  assert.ok(probe().every((name) => name === "Aland"));
+  const shares = Object.fromEntries([...run.ground.sharesOf(region).values()].map((entry) => [entry.owner, entry.share]));
+  run.ground.layDown();
+  assert.deepEqual(probe(), probe().map(() => "Aland"), "held on both sides of the line once laid down");
+  assert.deepEqual(Object.fromEntries([...run.ground.sharesOf(region).values()].map((entry) => [entry.owner, entry.share])), shares);
+  // One outline, in one turn of the world, about the region's own middle.
+  const [row] = run.ground.write().claims[kit.id(0, 1)];
+  const read = createGround(kit.atlas, { holder: (at) => (at === region ? "Borduria" : "Aland") }, { clock: 1, claims: { [kit.id(0, 1)]: [row] } });
+  assert.equal(row[1], "day");
+  assert.ok([179.7, 180.1, -179.7].every((lng) => read.holderAt(lng, lat) === "Aland"), "and so when read again");
+  assert.equal(read.holderAt(179.4, lat), "Aland", "the region to the west is Aland's own");
+  assert.equal(read.holderAt(-179.4, lat), "", "the sea beyond");
+});
+
 test("a region past the most kept lays its strokes down at once, and lays down the ground it was handed as what it came to", () => {
   const kit = worldOf({ layout: ["AB"], legend, step: 1, wars: [war("Aland", "Borduria")] });
   const region = kit.region(0, 1);
