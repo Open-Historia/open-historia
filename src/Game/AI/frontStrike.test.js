@@ -299,7 +299,8 @@ test("the world keeps its strikes, every player's map is given them, and the tur
   assert.deepEqual(kept, [{ id: "s1", eventId: "", date: "", round: 4, owner: "Aland", weapon: "bombing run", count: 12, down: 2, from: null, to: { name: "city: Brod", lng: 51, lat: 45 } }]);
   assert.ok(PUBLIC_WORLD_KEYS.includes("strikes"));
   const gameplay = read("./gameplay.js");
-  assert.match(gameplay, /\.\.\.\(turnFronts \? airStrikeVisuals\(turnFronts\.airStrikes\) : \[\]\)\], nextGame\.round\)/);
+  // (Where the forces engine ran, the bombs' hits on its formations are put on the strikes drawn: runtime/forces/air.js.)
+  assert.match(gameplay, /\.\.\.\(turnFronts \? airStrikeVisuals\(turnForces \? withTroopHits\(turnFronts\.airStrikes, turnForces\.airStrikeHits\) : turnFronts\.airStrikes\) : \[\]\)\], nextGame\.round\)/);
   assert.match(gameplay, /import \{ STRIKES_PER_TURN_MOST, fliesAsAircraft, withTurnStrikes \} from "\.\.\/\.\.\/runtime\/strikes\.js";/);
   // A run that could not be made tells of no strike rather than of none it knows.
   // (Nor of the war room's air strikes: they wait to be flown.)
