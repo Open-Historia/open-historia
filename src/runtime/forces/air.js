@@ -629,6 +629,20 @@ export const interceptCarried = (run) => {
 
 // ---- what the run did in the air --------------------------------------------------------
 
+// Where the run's wings circled, for the forces kept (state.js skies): [owner, lng, lat, wings, mission], the mission
+// striking where any of them struck. null where none flew.
+export const skiesFrom = (run) => {
+  const rows = [];
+  for (const tally of [...run.airDays.values()].sort((one, other) => one.region - other.region)) {
+    const at = run.atlas.regions[tally.region].at;
+    for (const [, entry] of [...tally.owners].sort((one, other) => (one[0] < other[0] ? -1 : one[0] > other[0] ? 1 : 0))) {
+      const mission = entry.missions.has("strike") ? "strike" : entry.missions.has("hunt") ? "hunt" : "support";
+      rows.push([entry.owner, Math.round(at[0] * 1e4) / 1e4, Math.round(at[1] * 1e4) / 1e4, entry.wings, mission]);
+    }
+  }
+  return rows.length > 0 ? rows : null;
+};
+
 // For the turn and the map: where wings circled and whose they were ([{ owner, lng, lat, wings, missions, days }],
 // a region's at most a row a country), the strikes' hits for the strikes drawn, and what became of the world's wings
 // ([{ unitId, strength } | { unitId, remove: true }]).

@@ -45,7 +45,7 @@ import { createDirector } from "./director.js";
 import { kmBetween } from "./globe.js";
 import { createGround } from "./ground.js";
 import { admiralty } from "./admiralty.js";
-import { airResult, airStaff, enlistWings, flyTo, flyTroops, interceptCarried, sendWings, skyDay, wearWings } from "./air.js";
+import { airResult, airStaff, enlistWings, flyTo, flyTroops, interceptCarried, sendWings, skiesFrom, skyDay, wearWings } from "./air.js";
 import { commandSea, enlistFleets, fightAtSea, fleetEvening, fleetsResult, landCargo, landTroops, launchFleets, layDown, orderFleets, pressBlockades, raiseFleet, sailFleets, seaResult, stowCargo } from "./naval.js";
 import { drawLines } from "./lines.js";
 import { fileNearby, sheetOf } from "./nearby.js";
@@ -810,7 +810,7 @@ export const createForcesRun = (input = {}) => {
     consume(run);
     for (const troop of run.troops) {
       if (troop.gone) continue;
-      troop.state = troop.region < 0 ? "at-sea" : troop.out ? "falling-back" : troop.fought ? "fighting" : troop.dry > 0 && !(troop.feed > 0) ? "cut-off" : troop.moved > 2 ? "moving" : "ready";
+      troop.state = troop.flight ? "flying" : troop.region < 0 ? "at-sea" : troop.out ? "falling-back" : troop.fought ? "fighting" : troop.dry > 0 && !(troop.feed > 0) ? "cut-off" : troop.moved > 2 ? "moving" : "ready";
     }
     // An order that cannot be carried out says why, once: nobody under it can get anywhere.
     for (const order of run.orders) {
@@ -945,6 +945,8 @@ export const createForcesRun = (input = {}) => {
       navies: stored.navies,
       yards: run.yards.map(({ began: _began, ...entry }) => entry),
       seas,
+      // (Where its wings circled, for the map: air.js.)
+      skies: skiesFrom(run),
     });
     const losses = [...run.losses.values()].map((entry) => ({ owner: entry.owner, strength: Math.round(entry.strength * 100) / 100, men: Math.round((entry.strength / FULL_STRENGTH) * MEN_PER_FORMATION[era]), destroyed: entry.destroyed, surrendered: entry.surrendered }));
     return {

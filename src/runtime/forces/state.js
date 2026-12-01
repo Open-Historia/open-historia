@@ -68,6 +68,8 @@
 //                 after `since` in its harbour nearest `near` (naval.js)
 //     seas        what the last run's fleets did at sea, for the turn to keep and tell: its battles, the blockades
 //                 it pressed and the water each side commanded (naval.js seaResult)
+//     skies       [[owner, lng, lat, wings, mission], ...]: where the last run's wings circled, a row an area a
+//                 country, for the map to draw (air.js airResult); null where none flew
 //   }
 //
 // A formation:
@@ -146,7 +148,7 @@ export const modeFitsOrder = (mode, kind) => {
 export const ORDER_KINDS = Object.freeze(["move", "take", "attack", "hold", "dig", "man", "withdraw"]);
 export const ORDER_STATES = Object.freeze(["standing", "under-way", "done", "stopped"]);
 export const ORDER_GIVERS = Object.freeze(["player", "staff", "story", "general"]);
-export const FORMATION_STATES = Object.freeze(["ready", "moving", "fighting", "falling-back", "cut-off", "at-sea"]);
+export const FORMATION_STATES = Object.freeze(["ready", "moving", "fighting", "falling-back", "cut-off", "at-sea", "flying"]);
 // Closed orders are kept this long for the war room to show what became of them.
 export const CLOSED_ORDERS_KEPT = 60;
 // An order can be given to every formation one country fields.
@@ -311,7 +313,7 @@ function writtenDown() {
 export const SEATED = 1;
 // (Forces with no formations have nobody to keep apart.)
 const seatedOf = (value, formations) => (formations.length === 0 || Number(value) >= SEATED ? SEATED : 0);
-export const emptyForces = () => read({ v: FORCES_VERSION, next: 1, formations: [], armies: [], orders: [], lines: {}, clock: 0, claims: {}, bases: {}, shares: {}, spots: {}, callups: [], mustered: [], guessed: [], perPoint: FORMATIONS_PER_POINT, seated: SEATED, filled: [], gone: null, tracks: emptyTracks(), fleets: [], navies: [], yards: [], seas: null });
+export const emptyForces = () => read({ v: FORCES_VERSION, next: 1, formations: [], armies: [], orders: [], lines: {}, clock: 0, claims: {}, bases: {}, shares: {}, spots: {}, callups: [], mustered: [], guessed: [], perPoint: FORMATIONS_PER_POINT, seated: SEATED, filled: [], gone: null, tracks: emptyTracks(), fleets: [], navies: [], yards: [], seas: null, skies: null });
 
 // A formation read through its bounds, from a record or a row (formationRow); null where it is none.
 export const formationRecord = (given) => {
@@ -767,7 +769,7 @@ const readForces = (value) => {
   const guessed = musteredOf(value.guessed);
   // (The ways of the fleets are kept with those of the formations.)
   const tracked = new Set([...seen, ...fleets.map((fleet) => fleet.id)]);
-  return read({ v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), clock: Math.round(numberIn(value.clock, 0, 1e7, 0)), claims, bases: basesOf(value.bases, claims), shares: sharesOf(value.shares, claims), spots: spotsOf(value.spots, claims), callups: callupsOf(value.callups), mustered, guessed, perPoint: perPointOf(value.perPoint, mustered, formations), seated: seatedOf(value.seated, formations), filled: filledOf(value.filled), gone: goneOf(value.gone), tracks: tracksOf(value.tracks, tracked), fleets, navies: musteredOf(value.navies), yards: yardsOf(value.yards), seas: seasOf(value.seas) });
+  return read({ v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), clock: Math.round(numberIn(value.clock, 0, 1e7, 0)), claims, bases: basesOf(value.bases, claims), shares: sharesOf(value.shares, claims), spots: spotsOf(value.spots, claims), callups: callupsOf(value.callups), mustered, guessed, perPoint: perPointOf(value.perPoint, mustered, formations), seated: seatedOf(value.seated, formations), filled: filledOf(value.filled), gone: goneOf(value.gone), tracks: tracksOf(value.tracks, tracked), fleets, navies: musteredOf(value.navies), yards: yardsOf(value.yards), seas: seasOf(value.seas), skies: skiesOf(value.skies) });
 };
 
 // Ships a country is building: [{ owner, kind, since, days, near? }], each launched as a fleet `days` after `since`.
@@ -803,6 +805,21 @@ const seasOf = (value) => {
   }
   return { battles, blockades, command };
 };
+
+// Where the last run's wings circled: a row an area a country, its wings and what they were mostly sent to do.
+const SKIES_MOST = 600;
+const skiesOf = (value) => {
+  if (!Array.isArray(value)) return null;
+  const rows = [];
+  for (const row of value) {
+    const owner = clean(row?.[0]);
+    const [lng, lat, wings] = [Number(row?.[1]), Number(row?.[2]), Math.round(Number(row?.[3]))];
+    if (!owner || !Number.isFinite(lng) || !Number.isFinite(lat) || Math.abs(lat) > 90 || !(wings >= 1) || rows.length >= SKIES_MOST) continue;
+    rows.push([owner, round(lng, 1e4), round(lat, 1e4), Math.min(99, wings), AIR_MISSION_WORDS.includes(row?.[4]) ? row[4] : "support"]);
+  }
+  return rows.length > 0 ? rows : null;
+};
+const AIR_MISSION_WORDS = Object.freeze(["support", "strike", "hunt", "grounded"]);
 
 // A new id of a kind ("f" a formation, "a" an army, "o" an order), and the forces with the number spent.
 const mint = (forces, letter) => {
