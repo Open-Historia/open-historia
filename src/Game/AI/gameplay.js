@@ -255,6 +255,7 @@ import {
   withSocialPosts,
   POLL_RESULTS_FIELD,
   withoutGroupOps,
+  withoutForceOrders,
   withoutEspionage,
   withUnitTypeNames,
   withWarParts,
@@ -1712,6 +1713,8 @@ const buildTemplateVariables = async (bundle, options = {}) => {
   }
   // The names of the scenario's own unit types, for the task's output function (taskToolFor): not a template's.
   variables.unitTypeNames = unitTypeNamesOf(bundle.world);
+  // And which land war it is fought by, for the orders the function carries (forActiveFeatures).
+  variables.warEngine = warEngineOf(bundle.world);
   // Groups switched off for this game (server/gameFeatures.js): no task is
   // given them, which also leaves out the time skip's [Groups] rule and the
   // Game Master's block (both read these).
@@ -3135,8 +3138,10 @@ const buildJumpStaticRules = async (variables = {}) => {
     `${DIPLOMATIC_LEDGER_RULES_HEADING}\n${diplomaticLedgerRules(playerName)}`,
     `[Reading the Diplomatic Ledger]\n${DIPLOMATIC_SLICE_RULES}`,
     `${WHAT_CHATS_BIND_HEADING}\n${WHAT_CHATS_BIND} A thread's standing memory comes with its latest words below.`,
-    // (Telling only the transports the Wars feature has on: FRONT_ORDER_LINES_BLOCK with all of them.)
-    frontsOn() ? frontOrderLinesBlock(transportMediaOn()) : "",
+    // (Telling only the transports the Wars feature has on: FRONT_ORDER_LINES_BLOCK with all of them.) Only where the
+    // land war is still fought on battlefields: a game on the forces engine is taught [Directing the War] alone, and
+    // two order languages that contradict each other cost it tokens and its story the war it meant.
+    frontsOn() && !forcesOn(world) ? frontOrderLinesBlock(transportMediaOn()) : "",
     espionage && spiedOn ? whoSpiesBlock(humanCountriesOf(game)) : "",
     espionage ? buildSpyOrdersDirective(playerName) : "",
   ].filter(Boolean).join("\n\n");
@@ -3157,15 +3162,26 @@ const withoutFeaturesOff = (tool) => {
   const posted = isActiveFeatureEnabled("socialMedia") ? spied : withSocialPosts(spied, false);
   return withWarParts(posted, { air: airOn(), navies: naviesOn() });
 };
-const forActiveFeatures = (tool) => {
+// Which land war the game fights decides which orders its tool carries (warEngineOf): the battlefields' frontOrders,
+// required, only where the war is fought on battlefields; the events' `forces` lines only where it is the forces
+// engine's. Each is the other engine's language, and neither is shown where nothing would read it.
+const forActiveFeatures = (tool, engine = warEngineOf(null)) => {
   // Who decided each event, read by the integrity screen in place of its words:
   // sent wherever it fits (gameplaySchemas.js withEventActors), which is every
   // game but a shared game's host.
   const decided = withEventActors(tool, !hostingSharedGame());
   const grouped = isActiveFeatureEnabled("groups") ? decided : withoutGroupOps(decided);
   const shown = withEventImpacts(withEventAudience(withoutFeaturesOff(grouped), hostingSharedGame()));
-  return frontsOn() ? withWarFigures(withFrontOrders(shown)) : shown;
+  const directed = engine?.forces ? shown : withoutForceOrders(shown);
+  if (!frontsOn()) return directed;
+  return withWarFigures(engine?.battlefields ? withFrontOrders(directed) : directed);
 };
+// The land war a world is fought by: { forces, battlefields } (frontsGate.js forcesOn). Without a world (a task that
+// has none in hand), as a new game would be.
+function warEngineOf(world) {
+  const forces = forcesOn(world);
+  return { forces, battlefields: frontsOn() && !forces };
+}
 
 // The names of the scenario's own unit types (runtime/unitTypes.js): what a spawned unit's unitType may be in the
 // tool the model is shown (gameplaySchemas.js withUnitTypeNames), and no such field where the scenario has none.
@@ -3569,7 +3585,7 @@ const taskToolFor = (taskKey, { customFullStatSheet, customStatRows, statIndexRo
   // (A spawned unit's unitType as the scenario's own unit types have it: buildTemplateVariables unitTypeNames.)
   const featureTool = withUnitTypeNames(forActiveFeatures(customFullStatSheet
     ? getGameplayToolForCustomStatSheet(taskKey, customStatRows, { custom: true })
-    : getGameplayToolForStatIndices(taskKey, statIndexRows, { custom: customStatIndices })), variables?.unitTypeNames);
+    : getGameplayToolForStatIndices(taskKey, statIndexRows, { custom: customStatIndices }), variables?.warEngine), variables?.unitTypeNames);
   // The scripted beat an event tells, by its id (worldDirection.js beatIsWritten): in a game whose scenario has
   // scripted events, on every skip of it, so the function stays the same from turn to turn.
   const beatTool = JUMP_TASK_KEYS.has(taskKey) && normalizeArray(getActiveWorldDirection()?.scriptedEvents).length ? withScriptedBeat(featureTool) : featureTool;
@@ -4242,7 +4258,7 @@ const runJsonTask = async (taskKey, {
   if (!sync && typeof onBatchResult === "function" && batchBackgroundTasksEnabled()) {
     const batchTool = withUnitTypeNames(forActiveFeatures(customFullStatSheet
       ? getGameplayToolForCustomStatSheet(taskKey, customStatRows, { custom: true })
-      : getGameplayToolForStatIndices(taskKey, statIndexRows, { custom: customStatIndices })), variables?.unitTypeNames);
+      : getGameplayToolForStatIndices(taskKey, statIndexRows, { custom: customStatIndices }), variables?.warEngine), variables?.unitTypeNames);
     const requestedBatchTool = withRequestedStatSheetTool(taskKey, batchTool, variables, { customFullStatSheet });
     if (requestedBatchTool && providerSupportsBatch(taskKey)) {
       const customId = `oh_${taskKey}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`.slice(0, 64);
@@ -12142,7 +12158,7 @@ const runWorldBreadthRepair = async ({
       userMessage,
       signal,
       taskKey: "worldBreadthRepair",
-      tool: withUnitTypeNames(forActiveFeatures(getGameplayTool("jumpForward")), unitTypeNamesOf(bundle?.world)),
+      tool: withUnitTypeNames(forActiveFeatures(getGameplayTool("jumpForward"), warEngineOf(bundle?.world)), unitTypeNamesOf(bundle?.world)),
       onRequest,
     });
 

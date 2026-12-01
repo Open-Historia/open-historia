@@ -1300,7 +1300,9 @@ export const runTurnFronts = async ({
   const struck = written.filter((order) => order.order === "strike" && (air !== false || !fliesAsAircraft(order.weapon))).slice(0, STRIKES_PER_TURN_MOST);
   const orders = written.filter((order) => order.order !== "strike" && !Object.hasOwn(TRANSPORT_ORDERS, order.order));
   const carriedBy = (order) => TRANSPORT_ORDERS[order.order];
-  const dispatches = written.filter((order) => Object.hasOwn(TRANSPORT_ORDERS, order.order)
+  // (None where the land war is the forces engine's (land false): its formations go by sea through its own sea lanes,
+  // and a transporter set up here would be sailed by nothing and fill the world's list of them.)
+  const dispatches = land === false ? [] : written.filter((order) => Object.hasOwn(TRANSPORT_ORDERS, order.order)
     && !(naval === false && carriedBy(order) === "sea") && !(air === false && carriedBy(order) === "air")
     && !(Array.isArray(transportMedia) && !transportMedia.includes(carriedBy(order))));
   const atWar = stages.some((wars) => wars.some((war) => clean(war?.status) !== "ended"));

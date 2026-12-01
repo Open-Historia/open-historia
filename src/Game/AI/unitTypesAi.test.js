@@ -75,7 +75,7 @@ test("the time skip offers the scenario's unit types, and refuses one its owner 
   assert.match(source, /variables\.unitTypeNames = unitTypeNamesOf\(bundle\.world\);/, "the names ride with the task's variables");
   assert.match(source, /const featureTool = withUnitTypeNames\(forActiveFeatures\(/, "and shape every task's output function");
   assert.match(source, /const batchTool = withUnitTypeNames\(forActiveFeatures\(/, "a batched task's too");
-  assert.match(source, /tool: withUnitTypeNames\(forActiveFeatures\(getGameplayTool\("jumpForward"\)\), unitTypeNamesOf\(bundle\?\.world\)\)/, "and the breadth repair's");
+  assert.match(source, /tool: withUnitTypeNames\(forActiveFeatures\(getGameplayTool\("jumpForward"\), warEngineOf\(bundle\?\.world\)\), unitTypeNamesOf\(bundle\?\.world\)\)/, "and the breadth repair's");
   assert.match(source, /schema: withUnitTypeNames\(withoutFeaturesOff\(getGameplayTool\(job\.taskKey\)\), unitTypeNamesOf\(bundle\.world\)\)\?\.schema/, "and the review's");
   // The check in validateGeneratedWorldChanges: by name, against the world's types, the owner folded like any owner.
   const at = source.indexOf("const typeRef = normalizeString(operation.unit?.unitType);");

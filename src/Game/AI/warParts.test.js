@@ -118,7 +118,7 @@ test("each transport has its switch: what may carry troops, what the turn sends,
   const none = frontOrderLinesBlock([]);
   assert.doesNotMatch(none, /TRANSPORTER|airlift|~ship~|~rail~/);
   // And where the skip's prompt and the turn's run read it.
-  assert.match(read("./gameplay.js"), /frontsOn\(\) \? frontOrderLinesBlock\(transportMediaOn\(\)\) : "",/);
+  assert.match(read("./gameplay.js"), /frontsOn\(\) && !forcesOn\(world\) \? frontOrderLinesBlock\(transportMediaOn\(\)\) : "",/);
   const apply = read("./frontApply.js");
   assert.match(apply, /transportMedia: transportMediaOn\(\),/);
   assert.match(apply, /orderLines, transportMedia: transportMediaOn\(\) \}\)/);

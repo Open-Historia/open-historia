@@ -3996,6 +3996,21 @@ const dropGroupOps = (schema) => {
   ]));
 };
 export const withoutGroupOps = (tool) => (tool?.schema ? { ...tool, schema: dropGroupOps(tool.schema) } : tool);
+// The same with the events' `forces` lines taken out (the orders the story gives the forces engine's armies,
+// runtime/forceOrders.js): for a game whose land war is not that engine's, where nothing would read them.
+export const withoutForceOrders = (tool) => (tool?.schema ? { ...tool, schema: dropForceOrders(tool.schema) } : tool);
+const dropForceOrders = (schema, owner = "") => {
+  if (Array.isArray(schema)) return schema.map((entry) => dropForceOrders(entry, owner));
+  if (!schema || typeof schema !== "object") return schema;
+  return Object.fromEntries(Object.entries(schema).map(([key, value]) => [
+    key,
+    key === "properties" && value && typeof value === "object" && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value)
+        .filter(([field]) => !(field === "forces" && owner === "impacts"))
+        .map(([field, entry]) => [field, dropForceOrders(entry, field)]))
+      : key === "required" && Array.isArray(value) && owner === "impacts" ? value.filter((field) => field !== "forces") : dropForceOrders(value, owner),
+  ]));
+};
 
 // "features disabled in scenarios and stuff should not have the stuff about them in the system prompts" (the owner,
 // 2026-11-11). The same tool with what only a switched-off feature uses taken out, the way withoutGroupOps does for
