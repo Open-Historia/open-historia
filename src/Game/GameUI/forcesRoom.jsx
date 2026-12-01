@@ -50,6 +50,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { forcesRehearse, maybeBeginForces, warRoomChart } from "../AI/gameplayLazy.js";
 import { airOn, forcesAllowed, naviesOn, onOldBattlefields } from "../AI/frontsGate.js";
 import { isSimulationBusy } from "../AI/simulationStatus.js";
+import { inSharedGame } from "../../multiplayer/client/sharedGameBridge.js";
 import { closeWarRoom, getWarRoom, onWarRoomWay, openForcesRoom, setWarRoom, takeTool, useWarRoom } from "../Map/warRoomStore.js";
 import { useForcesView } from "../Map/forcesView.js";
 import { rehearsalShade, supplyShade } from "../Map/forcesShade.js";
@@ -342,6 +343,9 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
 
   // ---- the army --------------------------------------------------------------------------
   const allowed = useMemo(() => forcesAllowed(), []);
+  // A guest of a shared game: the host's page runs the game, so what only it can do (a rehearsal, moving a game's
+  // armies off its battlefields: AI/gameplayLazy.js hostOnly) is not offered here.
+  const guest = inSharedGame();
   const onBattlefields = allowed && onOldBattlefields(world);
   const mine = useMemo(() => ownFormations(forces, player), [forces, player]);
   const mineById = useMemo(() => new Map(mine.map((formation) => [formation.id, formation])), [mine]);
@@ -1336,9 +1340,12 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
               <div data-oh-war-room-move="" style={{ ...trayStyle(false), padding: "0.65rem 0.7rem" }}>
                 <div style={{ fontSize: "0.82rem", fontWeight: 700 }}>This game's armies stand on battlefields</div>
                 <div style={{ ...softText, marginTop: "0.3rem" }}>
-                  Move them onto the map to command them here. Its battlefields are let go, and the game cannot go back to them.
+                  {guest
+                    ? <>The host of this game can move them onto the map, to be commanded here.</>
+                    : <>Move them onto the map to command them here. Its battlefields are let go, and the game cannot go back to them.</>}
                 </div>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: "0.3rem", marginTop: "0.5rem" }}>
+                {/* (Moved by the page that runs the game: a guest of a shared game's host does not run it.) */}
+                {!guest && <div style={{ display: "flex", flexWrap: "wrap", gap: "0.3rem", marginTop: "0.5rem" }}>
                   {moving !== "sure" && <button type="button" className="oh-tap" disabled={locked || moving === "working"} onClick={() => setMoving("sure")} style={keyStyle(false, locked || moving === "working")}>{moving === "working" ? <>Moving them</> : <>Move its armies</>}</button>}
                   {moving === "sure" && (
                     <>
@@ -1346,7 +1353,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
                       <button type="button" className="oh-tap" onClick={() => setMoving("")} style={keyStyle(false, false)}>Cancel</button>
                     </>
                   )}
-                </div>
+                </div>}
                 {!isMobile && notice && <div role="alert" data-no-translate style={{ color: ALARM, fontSize: "0.74rem", marginTop: "0.4rem" }}>{notice}</div>}
               </div>
             )}
@@ -1571,11 +1578,14 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
                 <Heading>The days ahead</Heading>
                 {/* And their weather, to time an offensive by. */}
                 {weather && <ForcesWeatherAhead ahead={weather} where={weatherPlace.where} />}
-                <div style={{ alignItems: "center", display: "flex", gap: "0.5rem", marginTop: "0.4rem" }}>
-                  <button type="button" className="oh-tap" disabled={locked || rehearsing} onClick={rehearse} style={smallKey(false, locked || rehearsing)}>
-                    {rehearsing ? <>Rehearsing</> : <>Rehearse {REHEARSAL_DAYS} days</>}
-                  </button>
-                </div>
+                {/* (Rehearsed by the page that runs the game: a guest of a shared game's host does not run it.) */}
+                {!guest && (
+                  <div style={{ alignItems: "center", display: "flex", gap: "0.5rem", marginTop: "0.4rem" }}>
+                    <button type="button" className="oh-tap" disabled={locked || rehearsing} onClick={rehearse} style={smallKey(false, locked || rehearsing)}>
+                      {rehearsing ? <>Rehearsing</> : <>Rehearse {REHEARSAL_DAYS} days</>}
+                    </button>
+                  </div>
+                )}
                 {rehearsal && (
                   <div data-oh-war-room-rehearsal="" style={row}>
                     {rehearsal.days === 0 && <div style={softText}>There was nothing to rehearse.</div>}

@@ -15200,6 +15200,7 @@
  "The host keeps you as {{from}}.",
  "The host let you play {{to}}.",
  "The host of a shared game now chooses whose AI answers the messages players write to countries the AI plays: the host's, as before, or each player's own. It is set when the lobby is opened, and the host can change it during the game under Players.",
+ "The host of this game can move them onto the map, to be commanded here.",
  "The host pays for round {{round}} itself.",
  "The host plays its own game's country.",
  "The host refused.",
