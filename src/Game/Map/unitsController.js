@@ -23,12 +23,10 @@ import {
   clearStaleUnitMotion,
   normalizeUnitEntry,
   recenterPatrolOrders,
-  UNIT_TYPES,
 } from "../../runtime/gameState.js";
 import { activeWars } from "../../runtime/gameFeatures.js";
 import { wrapLng } from "../../runtime/unitMotion.js";
 import { normalizeUnitTypes, unitTypeOf } from "../../runtime/unitTypes.js";
-import { LAND_KINDS } from "../../runtime/forces/constants.js";
 import { TURN_RUNNING_NOTE, isSimulationBusy } from "../AI/simulationStatus.js";
 import { inSharedGame, requestFromHost } from "../../multiplayer/client/sharedGameBridge.js";
 import { ORDER_MAX_CHARS } from "../../multiplayer/game/messages.js";
@@ -52,10 +50,6 @@ let playerCode = "";
 let round = 1;
 let gameDate = "";
 let allowedUnitTypes = null; // null = all types allowed; else the scenario's whitelist
-// Whether the game's armies are the forces engine's formations (runtime/forces/): its land troops are then raised,
-// organised and ordered in the war room, and no land unit is listed or deployed here.
-let landIsFormations = false;
-const LAND_UNIT_KINDS = new Set(LAND_KINDS);
 // The scenario's own unit types (world.unitTypes, runtime/unitTypes.js): what the Forces panel and the unit card call a
 // unit of one, and the mark they show it with.
 let unitTypes = [];
@@ -108,13 +102,10 @@ export const getUnitOrder = (unitId) =>
   (ordersOverride ?? pendingOrders).find((order) => order.unitId === unitId) ?? null;
 export const getPlayerCode = () => playerCode;
 // The scenario's allowed deployable troop types, or null when unrestricted.
-// The scenario's allowed types, less what its wars are fought without (the Wars feature: no air units, no navies).
-// null when every type is allowed.
-const effectiveAllowedUnitTypes = () => {
-  const wars = activeWars();
-  if (wars.air && wars.navies && !landIsFormations) return allowedUnitTypes;
-  return (allowedUnitTypes ?? UNIT_TYPES).filter((type) => (wars.air || type !== "air") && (wars.navies || type !== "naval") && !(landIsFormations && LAND_UNIT_KINDS.has(type)));
-};
+// The world's units are air wings (armies and fleets are the forces engine's: raised, organised and ordered in the war
+// room), so the one type deployed here is air, where the scenario allows it and its wars have air units (the Wars
+// feature).
+const effectiveAllowedUnitTypes = () => (activeWars().air && (!allowedUnitTypes || allowedUnitTypes.includes("air")) ? ["air"] : []);
 export const getAllowedUnitTypes = () => effectiveAllowedUnitTypes();
 // The scenario's own unit types, and the one a unit is of (null for an ordinary unit).
 export const getUnitTypes = () => unitTypes;
@@ -198,13 +189,7 @@ const sameOrders = (a, b) => {
 const adoptWorld = (world, { notify = true } = {}) => {
   if (!world || typeof world !== "object" || busy) return false;
 
-  // Where the game's armies are the forces engine's formations (runtime/forces/), the land units of this list
-  // are formations now and are drawn as such (ForcesLayers.jsx): what is left here are the fleets and the air units.
-  const formed = Array.isArray(world.forces?.formations) && world.forces.formations.length > 0;
-  const formedChanged = formed !== landIsFormations;
-  landIsFormations = formed;
-  const listed = Array.isArray(world.units) ? world.units : [];
-  const nextUnits = formed && listed.some((unit) => LAND_UNIT_KINDS.has(unit?.type)) ? listed.filter((unit) => !LAND_UNIT_KINDS.has(unit?.type)) : listed;
+  const nextUnits = Array.isArray(world.units) ? world.units : [];
   const nextAllowed =
     Array.isArray(world.allowedUnitTypes) && world.allowedUnitTypes.length
       ? world.allowedUnitTypes
@@ -223,7 +208,7 @@ const adoptWorld = (world, { notify = true } = {}) => {
   if (ordersChanged) pendingOrders = nextOrders;
   if (ownTypesChanged) unitTypes = nextUnitTypes;
 
-  const changed = unitsChanged || typesChanged || ordersChanged || ownTypesChanged || formedChanged;
+  const changed = unitsChanged || typesChanged || ordersChanged || ownTypesChanged;
   if (notify && changed) emit();
   return changed;
 };

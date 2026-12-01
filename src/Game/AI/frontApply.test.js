@@ -20,7 +20,7 @@ import { createApplicationReceipt } from "../../runtime/applicationReceipt.js";
 import { enlarge, syntheticMap } from "../../runtime/fronts/syntheticMap.js";
 import { setActiveFeatures } from "../../runtime/gameFeatures.js";
 import { normalizeEvents } from "../../runtime/gameState.js";
-import { applyTurnFronts, forecastTurnFronts, frontPowers, frontRegionTest, frontsLiveBlock, withFrontUnits, withoutFrontPowers } from "./frontApply.js";
+import { applyTurnFronts, forecastTurnFronts, frontPowers, frontRegionTest, frontsLiveBlock, withFrontUnits } from "./frontApply.js";
 import { airOn, frontsOn, frontsPace, naviesOn, unitsOffBattlefields } from "./frontsGate.js";
 import { FRONT_MARK } from "./frontTurn.js";
 
@@ -131,7 +131,6 @@ test("with fronts off nothing runs, nothing is read and nothing is said", async 
   const units = [{ id: "u1", name: "1st Army", ownerCode: "Aland", committedTo: "The Border" }, { id: "u2", name: "Home Fleet", ownerCode: "Aland" }];
   const before = world({ battlefields: [record], units });
   const events = normalizeEvents([{ id: "e1", date: "2024-03-04", title: "x", description: "x", impacts: { regionControlOps: [{ op: "control", regionId: "r6-2", fromCode: "Borduria", toCode: "Aland", by: FRONT_MARK }] } }]);
-  const missing = [{ power: "Aland", warId: "war-1", events: [] }];
   try {
     setActiveFeatures({ fronts: { enabled: false } }, null);
     assert.equal(frontsOn(), false);
@@ -140,7 +139,6 @@ test("with fronts off nothing runs, nothing is read and nothing is said", async 
     assert.equal(withFrontUnits(before, null), before, "the world is the object it was");
     assert.equal(frontsLiveBlock(before, game), "", "no [Fronts] block");
     assert.deepEqual(frontPowers(before), [], "nobody is fielded by a battlefield");
-    assert.equal(withoutFrontPowers(missing, before), missing);
     assert.equal(await frontRegionTest(before), null, "the territory Director is handed no test");
     assert.equal(unitsOffBattlefields(units), units, "the unit list is the whole list");
   } finally {
@@ -151,7 +149,6 @@ test("with fronts off nothing runs, nothing is read and nothing is said", async 
   assert.match(frontsLiveBlock(before, game), /\nNeutralia is played by a person: /);
   assert.match(frontsLiveBlock(before, game), /\nBattlefields open now:\n- The Border: Aland against Borduria/);
   assert.deepEqual(frontPowers(before), ["Aland", "Borduria"]);
-  assert.deepEqual(withoutFrontPowers([...missing, { power: "Cisland" }], before), [{ power: "Cisland" }]);
   assert.deepEqual(unitsOffBattlefields(units).map((unit) => unit.id), ["u2"]);
   const free = units.slice(1);
   assert.equal(unitsOffBattlefields(free), free, "a list with nothing on a battlefield is the list it was");
@@ -378,12 +375,10 @@ test("a time skip's prompt gains the block only with fronts on, after the rules 
   assert.ok(rules.indexOf("FOLDED_SKIP_CONSEQUENCES") < rules.indexOf("FRONT_ORDER_LINES_BLOCK"));
   assert.ok(rules.indexOf("unitsOnTheMapBlock(") < rules.indexOf("FRONT_ORDER_LINES_BLOCK"));
   assert.ok(rules.indexOf("TAKING_GROUND_BLOCK") < rules.indexOf("FRONT_ORDER_LINES_BLOCK"));
-  // (The land's block, then the sea's, navalPrompt.js, then the war room's air strikes as the period flew them,
-  // runtime/fronts/airStrike.js: each "" with fronts off.)
-  assert.ok(read("frontApply.js").includes("export const frontsLiveBlock = (world, game, foreseen = null, options = {}) => [landBlock(world, game, foreseen, options), seasLiveBlock(world, game, foreseen), airStrikesLiveBlock(foreseen)].filter(Boolean).join(\"\\n\\n\");"));
+  // (The land's block, then the war room's air strikes as the period flew them, runtime/fronts/airStrike.js: each ""
+  // with fronts off. The war at sea is told in [Forces]: forcesApply.js.)
+  assert.ok(read("frontApply.js").includes("export const frontsLiveBlock = (world, game, foreseen = null, options = {}) => [landBlock(world, game, foreseen, options), airStrikesLiveBlock(foreseen)].filter(Boolean).join(\"\\n\\n\");"));
   assert.match(read("frontApply.js"), /export const airStrikesLiveBlock = \(foreseen = null\) => \(frontsOn\(\) && airOn\(\) \? airStrikesBlock\(foreseen\?\.airStrikes\) : ""\);/);
-  // (The sea's also "" with navies off: the Wars feature.)
-  assert.match(read("frontApply.js"), /export const seasLiveBlock = \(world, game, foreseen = null\) => \(frontsOn\(\) && naviesOn\(\)\s*\n\s*\? buildSeasBlock\(/);
   assert.match(read("frontApply.js"), /const landBlock = \(world, game, foreseen = null, \{ orderLines = true \} = \{\}\) => \(frontsOn\(\) && !forcesOn\(world\)\s*\n\s*\? buildFrontsBlock\(\{ battlefields: world\?\.battlefields, players: humanCountriesOf\(game\), period: foreseen, transports: world\?\.transports, difficulty: normalizeDifficulty\(game\?\.difficulty\), orderFunction: foreseen\?\.orderFunction === true, orderLines, transportMedia: transportMediaOn\(\) \}\)\s*\n\s*: ""\);/);
   // The contract carries the field under the same switch, and only where the war is fought on battlefields.
   assert.match(gameplay, /if \(!frontsOn\(\)\) return directed;\s*return withWarFigures\(engine\?\.battlefields \? withFrontOrders\(directed\) : directed\);/);
@@ -397,7 +392,6 @@ test("a time skip's prompt gains the block only with fronts on, after the rules 
 });
 
 test("the old stand-ins are handed the battlefields to keep clear of", () => {
-  assert.match(functionBody("raiseMissingCombatants"), /const missing = withoutFrontPowers\(missingCombatantSpawns\(input, answer\.payload\), bundle\?\.world\);/);
   assert.equal(gameplay.split("battlefieldRegions: () => frontRegionTest(bundle.world),").length - 1, 2, "a time skip's Directors and a Scene's");
   const consequences = read("mapConsequences.js");
   assert.match(consequences, /directGeneratedTerritoryOps\(\{ events: current, world, findPlaces, signal, battlefieldRegions, analyzeBatch: asking\(analyze\.territory\) \}\)/);

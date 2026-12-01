@@ -253,8 +253,8 @@ export const TROOPS_FACTOR_MOST = 4;
 // (The troops a deployment drawn in the war room calls up are held only by the
 // men there are and the line's room: engine.js callUpDeployed.)
 export const REINFORCE_ORDER = "reinforce";
-// A REGION THE STORY SAYS WAS TAKEN (engine.js marchInto, and gameplay.js
-// marchCapturersIn off a battlefield). "the max number of nearby units
+// A REGION THE STORY SAYS WAS TAKEN on a battlefield (engine.js marchInto).
+// "the max number of nearby units
 // redirected should be based on the size of the region. there should also be a
 // minimum number and if that minimum is not met then the region transfer
 // fails" (the owner, 2026-10-28). A region takes one of the taker's troops for

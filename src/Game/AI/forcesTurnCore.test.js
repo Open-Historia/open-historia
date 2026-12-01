@@ -227,3 +227,125 @@ test("with the difficulty, standing postures, a Board's operation and a player's
   await forecastTurn(turn(kit, { ...common }));
   assert.equal((await applyTurn(applied(kit, { ...common, operations: [] }))).resumedFrom, null);
 });
+
+// ---- the war at sea and in the air, through the same doors --------------------------------------------------------
+
+// Aland fights Borduria on land and Isla across the Narrow Sea: Aland's fleets blockade Isla and Isla's lies in its own
+// waters, Aland's air wings fly over the land war, and the world records a blockade of Isla's coast as the period begins.
+const seaLegend = { A: "Aland", B: "Borduria", I: "Isla" };
+const seaSetup = () => {
+  const wars = [war("Aland", "Borduria", { startedDate: FROM }), { ...war("Aland", "Isla", { startedDate: FROM }), id: "w-isla" }];
+  const kit = worldOf({ layout: ["AABB~~~~II", "AABB~~~~II", "AA~~~~~~II"], legend: seaLegend, step: 1, wars });
+  const troops = [kit.stand("Aland", 0, 1), kit.stand("Aland", 1, 1), kit.stand("Aland", 1, 0)];
+  kit.stand("Borduria", 0, 2);
+  kit.stand("Borduria", 1, 3);
+  kit.stand("Isla", 1, 9);
+  kit.order({ owner: "Aland", kind: "take", units: troops.map((troop) => troop.id), regions: [kit.id(0, 3), kit.id(1, 3)] });
+  const blockaders = [kit.fleet("Aland", 2, 3), kit.fleet("Aland", 2, 4, { kind: "escorts" })];
+  for (const fleet of blockaders) kit.forces.fleets.find((entry) => entry.id === fleet.id).order = { kind: "blockade", against: "Isla", by: "player", state: "standing" };
+  kit.fleet("Isla", 1, 7, { port: kit.place(1, 9) });
+  const [lng, lat] = kit.place(1, 0);
+  const world = {
+    forces: kit.forces,
+    wars,
+    fortifications: [],
+    unitTypes: [],
+    countryStats: {},
+    // The air wings of the world's list of units (forcesTurn.js wingsOf), and a blockade the world records.
+    units: [{ id: "wing-1", type: "air", ownerCode: "Aland", name: "1st Air Wing", lng, lat, strength: 100 }, { id: "wing-2", type: "air", ownerCode: "Aland", name: "2nd Air Wing", lng: lng + 0.3, lat, strength: 100 }],
+    blockades: [{ country: "Isla", by: ["Aland"], pressure: 0.6, covered: 0.9, days: 10, since: "1941-06-12" }],
+    seas: [{ name: "Narrow Sea", point: kit.place(1, 5) }],
+  };
+  const game = { gameDate: FROM, round: 1 };
+  const front = { baseOwners: kit.map.owners, map: { key: "sea-kit", cities: [] } };
+  return { kit, world, game, front, regions: kit.map.regions };
+};
+const seaTurn = (setup, extra = {}) => ({ world: setup.world, game: setup.game, campaignId: "c", toDate: TO, requestedDays: DAYS, front: setup.front, atlas: setup.kit.atlas, mapKey: "sea-kit", players: [], navies: true, air: true, ...extra });
+const seaApplied = (setup, extra = {}) => seaTurn(setup, { round: 2, ...extra });
+
+test("a coast is shut in one place: by a blockade the world records, whatever fleets are about, and else by who commands the water", () => {
+  const kit = seaSetup().kit;
+  const coast = kit.region(1, 9);
+  const run = kit.begin({ seaOpen: (owner) => owner !== "Isla" });
+  run.step();
+  assert.equal(run.seaOpenAt("Isla", coast), false, "the recorded blockade shuts Isla's sea");
+  assert.equal(run.seaOpenAt("Aland", kit.region(2, 1)), true, "and nobody else's");
+  const open = kit.begin({});
+  open.step();
+  assert.equal(typeof open.seaOpenAt, "function");
+  // (Without the record, it is the fleets' command of the water alone that decides: naval.test.js.)
+});
+
+test("with fleets, a recorded blockade and air wings in play, a run checkpointed on a morning goes on from it as it would have gone", () => {
+  const setup = seaSetup();
+  const readers = { controllerOf: (id) => setup.kit.map.owners.get(id) ?? "", sovereignOf: (id) => setup.kit.map.owners.get(id) ?? "", groupAreas: {}, isGroup: () => false, groupOwnerOf: () => "", strengthOf: () => 1, militaryOf: () => null };
+  const inputOf = () => forcesInput({ world: setup.world, atlas: setup.kit.atlas, cities: [], readers, fromDate: FROM, toDate: TO, seed: "s", era: 2, players: [], drawFills: true, recordTracks: true, seaOpen: (owner) => owner !== "Isla", seaWorthOf: () => 1, seas: setup.world.seas, navies: true, air: true });
+  const whole = createForcesRun(inputOf());
+  let checkpoint = null;
+  for (let day = 0; day < DAYS; day += 1) {
+    if (day === 7) checkpoint = whole.checkpoint();
+    whole.step();
+  }
+  const result = whole.result();
+  assert.ok(result.forces.fleets.length > 0, "the fleets are kept");
+  assert.ok(result.air, "the wings flew");
+  for (const time of [1, 2]) {
+    const resumed = createForcesRun(inputOf(), checkpoint);
+    assert.equal(resumed.day, 7, `time ${time}`);
+    for (let day = 7; day < DAYS; day += 1) resumed.step();
+    assert.equal(same(resumed.result()), same(result), `time ${time}`);
+  }
+});
+
+test("with fleets, a recorded blockade and air wings in play, the war fought in the worker is the war fought on the page, and gone on with from its checkpoints exactly; a naval story line is a change from its day", async () => {
+  const setup = seaSetup();
+  // The story sends Aland's fleets against Isla's on day 10, and its wings to strike in Borduria on day 12.
+  const events = [
+    { id: "e1", date: "1941-07-02", impacts: { forces: ["fleet~Aland~all~sea: Narrow Sea~attack"] } },
+    { id: "e2", date: "1941-07-04", impacts: { forces: [`air~Aland~all~region: ${setup.kit.atlas.regions[setup.kit.region(1, 3)].name}~strike`] } },
+  ];
+  forgetForecast();
+  const forecastHere = await forecastTurn(seaTurn(setup));
+  const appliedHere = await applyTurn(seaApplied(setup, { events }));
+  forgetForecast();
+  const wholeHere = await applyTurn(seaApplied(setup, { events }));
+  assert.equal(wholeHere.resumedFrom, null);
+  assert.ok(appliedHere.resumedFrom > 0 && appliedHere.resumedFrom <= 10, `resumed from ${appliedHere.resumedFrom}`);
+  assert.equal(same(appliedHere.result), same(wholeHere.result), "gone on with from a checkpoint, the very war fought whole");
+  // What was in play reached the run: the fleets, the story's fleet line, the wings, and the [Forces] block tells the sea.
+  assert.ok(appliedHere.result.forces.fleets.length > 0);
+  assert.ok(appliedHere.result.storyOrders.some((entry) => entry.line.startsWith("fleet~Aland") && entry.done), "the story's fleet line was carried out");
+  assert.ok(appliedHere.result.air, "the wings flew");
+  assert.match(forecastHere.block, /Fleets at sea as the period ends: /);
+  assert.ok(forecastHere.block.length <= 14000);
+  // A story line at sea on a day is a change from that day: nothing of the forecast is gone on with past it.
+  forgetForecast();
+  await forecastTurn(seaTurn(setup));
+  const early = await applyTurn(seaApplied(setup, { events: [{ id: "e3", date: "1941-06-23", impacts: { forces: ["fleet~Aland~all~sea: Narrow Sea~attack"] } }] }));
+  assert.equal(early.resumedFrom, null);
+  // Navies or aircraft other than the forecast's: nothing is gone on with.
+  forgetForecast();
+  await forecastTurn(seaTurn(setup));
+  assert.equal((await applyTurn(seaApplied(setup, { air: false }))).resumedFrom, null);
+
+  // The same, sent to the worker as data.
+  forgetForecast();
+  const state = { atlases: new Map(), aborted: new Set() };
+  const replies = [];
+  const ports = { state, buildAtlas, post: (reply) => replies.push(structuredClone(reply)) };
+  const data = (args) => {
+    const { atlas: _atlas, ...rest } = args;
+    return structuredClone(rest);
+  };
+  await answerTurn(structuredClone({ kind: "map", key: "sea-kit", regions: setup.regions, options: {} }), ports);
+  await answerTurn({ kind: "forecast", id: 1, key: "sea-kit", args: data(seaTurn(setup)) }, ports);
+  const forecastAway = replies.at(-1);
+  assert.equal(forecastAway.kind, "done", forecastAway.error);
+  assert.equal(same(forecastAway.value.result), same(forecastHere.result));
+  assert.equal(forecastAway.value.block, forecastHere.block);
+  await answerTurn({ kind: "apply", id: 2, key: "sea-kit", args: data(seaApplied(setup, { events })) }, ports);
+  const appliedAway = replies.at(-1);
+  assert.equal(appliedAway.kind, "done", appliedAway.error);
+  assert.equal(appliedAway.value.resumedFrom, appliedHere.resumedFrom);
+  assert.equal(same(appliedAway.value.result), same(appliedHere.result));
+});

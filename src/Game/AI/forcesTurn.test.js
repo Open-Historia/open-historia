@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { createCommander } from "../../runtime/forces/planner.js";
 import { plainStaff } from "../../runtime/forces/staff.js";
 import { war, worldOf } from "../../runtime/forces/testKit.js";
-import { FORCES_MARK, forcesMoments, forcesOnEvents, forcesSpan, landSpawnsAsOrders, runTurnForces, stripForcesOps } from "./forcesTurn.js";
+import { FORCES_MARK, forcesMoments, forcesOnEvents, forcesSpan, runTurnForces, stripForcesOps, wingsOf } from "./forcesTurn.js";
 
 const legend = { A: "Aland", B: "Borduria", C: "Cisland" };
 const atWar = [war("Aland", "Borduria", { startedDate: "1941-06-01" })];
@@ -209,11 +209,22 @@ test("an event's troop orders are carried out on its day: one line each, by the 
   assert.equal(played.storyOrders[1].reason, "a player commands it");
 });
 
-test("a land formation an event raises the old way (unitOps spawn) is raised by the engine instead", () => {
-  const [event] = landSpawnsAsOrders([{ id: "e1", impacts: { unitOps: [
-    { op: "spawn", unit: { type: "infantry", ownerCode: "Aland", lng: 10.5, lat: 50.25 } },
-    { op: "spawn", unit: { type: "fleet", ownerCode: "Aland", lng: 3, lat: 3 } },
-  ] } }]);
-  assert.deepEqual(event.impacts.forces, ["raise~Aland~1~[10.5, 50.25]"]);
-  assert.deepEqual(event.impacts.unitOps.map((op) => op.unit.type), ["fleet"]);
+
+test("the air over a turn: the world's air wings fly, and the story's bombing runs fall on the formations where they fall, only aircraft's", async () => {
+  const kit = worldOf({ layout: ["AAAABBBB", "AAAABBBB"], legend: { A: "Aland", B: "Borduria" }, step: 1, wars: atWar });
+  const target = kit.stand("Borduria", 0, 6);
+  const [lng, lat] = kit.place(0, 1);
+  const units = [{ id: "u1", type: "air", ownerCode: "Aland", lng, lat, strength: 90 }, { id: "u2", type: "land", ownerCode: "Aland", lng, lat, strength: 90 }];
+  assert.deepEqual(wingsOf({ units }).map((wing) => [wing.id, wing.owner, wing.strength]), [["u1", "Aland", 90]]);
+  const events = [{ id: "e1", date: "1941-06-22", impacts: { strikes: [`Aland~bombing run~~${kit.id(0, 6)}~3`, `Aland~missile strike~~${kit.id(0, 6)}~3`] } }];
+  const moments = forcesMoments({ events, fromDate: "1941-06-22", days: 5, dayOf: () => 1 });
+  assert.deepEqual(moments.filter((moment) => moment.bomb).map((moment) => [moment.day, moment.bomb.owner, moment.bomb.count]), [[1, "Aland", 3]]);
+  const given = turnOf(kit, { events, air: true, toDate: "1941-06-27" });
+  const ran = await runTurnForces({ ...given, world: { ...given.world, units } });
+  const struck = ran.forces.formations.find((formation) => formation.id === target.id);
+  assert.ok(!struck || struck.strength < 100, "the bombing run hit Borduria's formation");
+  assert.ok((ran.air?.strikes ?? []).some((note) => note.ref === "e1|event-strike-0" && note.hits.length === 1));
+  // Without the air war nothing flies and nothing falls.
+  const grounded = await runTurnForces({ ...turnOf(kit, { events, toDate: "1941-06-27" }), world: { ...given.world, units } });
+  assert.equal(grounded.air, null);
 });

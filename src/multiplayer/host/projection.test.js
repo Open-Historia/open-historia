@@ -27,7 +27,7 @@ const RUSSIA = "Russian Federation"; // a second person
 const ESTONIA = "Republic of Estonia"; // the AI's
 
 const unit = (id, ownerCode, extra = {}) => ({
-  id, name: id, type: "infantry", ownerCode, strength: 90, lng: 25, lat: 57, status: "idle", source: "ai", ...extra,
+  id, name: id, type: "air", ownerCode, strength: 90, lng: 25, lat: 57, status: "idle", source: "ai", ...extra,
 });
 
 const state = () => ({
@@ -530,6 +530,37 @@ test("a player's advisor brings them their government's secrets, in a thread of 
   assert.equal(JSON.stringify(projectForViewer(docs, ESTONIA)).includes("CANARY-CAUGHT"), false);
 });
 
+// Fleets and air wings are seen as formations are: where they are, whose, how strong; what another country told them
+// (an order, a wing's mission), what a fleet carries and the ships it is building are that country's. And the old list
+// of units an old save's forces are carried over from is the host's alone.
+test("another country's fleets and air wings are seen as its formations are: never their orders, cargo, missions or yards", () => {
+  const docs = state();
+  docs.world.forces = {
+    formations: [{ id: "f1", owner: RUSSIA, kind: "infantry", lng: 30, lat: 57, strength: 100 }],
+    fleets: [
+      { id: "f2", owner: RUSSIA, kind: "transports", lng: 22, lat: 58, strength: 100, cargo: ["f1"], order: { kind: "transport", by: "player", state: "under-way", landing: "CANARY-LANDING" } },
+      { id: "f3", owner: LATVIA, kind: "escorts", lng: 21, lat: 57, strength: 100, order: { kind: "patrol", by: "player", state: "standing", to: [20, 57] } },
+    ],
+    yards: [{ owner: RUSSIA, kind: "battleline", since: "2026-01-01", days: 300 }, { owner: LATVIA, kind: "escorts", since: "2026-01-01", days: 200 }],
+  };
+  docs.world.units = [{ id: "wing-ru", type: "air", ownerCode: RUSSIA, name: "1st Air Wing", lng: 30, lat: 57, strength: 100, mission: "CANARY-MISSION" }];
+  docs.world.formerUnits = [{ id: "old", type: "naval", ownerCode: RUSSIA, name: "CANARY-FORMER", lng: 22, lat: 58, strength: 100 }];
+  const lv = projectForViewer(docs, LATVIA).world;
+  const seen = lv.forces.fleets.find((fleet) => fleet.id === "f2");
+  assert.ok(seen, "the fleet is seen");
+  assert.equal(seen.order, null);
+  assert.equal(seen.cargo, undefined);
+  assert.equal(lv.forces.fleets.find((fleet) => fleet.id === "f3").order?.kind, "patrol", "its own fleet's order it has");
+  assert.deepEqual(lv.forces.yards.map((entry) => entry.owner), [LATVIA]);
+  assert.ok(lv.units.some((unit) => unit.id === "wing-ru"), "the wing is seen");
+  assert.equal(JSON.stringify(lv).includes("CANARY-MISSION"), false);
+  assert.equal(JSON.stringify(lv).includes("CANARY-LANDING"), false);
+  assert.equal(JSON.stringify(lv).includes("CANARY-FORMER"), false);
+  const ru = projectForViewer(docs, RUSSIA).world;
+  assert.ok(ru.units.some((unit) => unit.id === "wing-ru"));
+  assert.equal(ru.forces.fleets.find((fleet) => fleet.id === "f2").order?.landing, "CANARY-LANDING");
+});
+
 // Every key the game's code reads of the world, read from the code itself:
 // a key the views do not classify is in no view, and a key that only some
 // scenarios have (a map's projection, its seas) slipped past a check that knew
@@ -546,7 +577,7 @@ const NOT_THE_WORLD = new Map([
   // runtime/forces/testKit.js: a test world's own helpers.
   ["army", "forces test kit"], ["begin", "forces test kit"], ["id", "forces test kit"], ["input", "forces test kit"],
   ["order", "forces test kit"], ["place", "forces test kit"], ["region", "forces test kit"], ["run", "forces test kit"],
-  ["stand", "forces test kit"],
+  ["stand", "forces test kit"], ["fleet", "forces test kit"],
   // Game/Map/seasonTint.js: a colour and how strongly it tints.
   ["rgb", "a season's tint"], ["strength", "a season's tint"],
 ]);
@@ -615,16 +646,6 @@ test("another country's formation raised this round is not seen until the skip; 
   // After the skip the order is no longer planned: the formation is gone for everyone.
   docs.actions = [{ ...docs.actions[0], status: "resolved" }];
   assert.equal(projectForViewer(docs, LATVIA).world.units.some((entry) => entry.id === "ru-gone"), false);
-});
-
-test("a fleet's new posture is seen by others only as it stood before it was ordered, until the skip", () => {
-  const docs = state();
-  docs.world.units = [unit("ru-fleet", RUSSIA, { type: "naval", posture: "blockade", status: "idle" })];
-  // Ordered on the game's date (host/onlyOrdered.js withFleetOrdered).
-  docs.world.seenFleetPostures = { "ru-fleet": { posture: "patrol", status: "idle", since: "2014-04-01", ordered: { posture: "blockade", status: "idle" } } };
-  assert.equal(projectForViewer(docs, LATVIA).world.units[0].posture, "patrol");
-  assert.equal(projectForViewer(docs, RUSSIA).world.units[0].posture, "blockade", "its own as ordered");
-  assert.equal("seenFleetPostures" in projectForViewer(docs, LATVIA).world, false, "the host's bookkeeping");
 });
 
 test("a convoy only ordered is its owner's, and whom a country's ships hunt is that country's own", () => {

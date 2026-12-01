@@ -1,13 +1,13 @@
 // Run: node --test src/Game/AI/forcesTroopTypes.test.js
 //
 // A scenario's own troop types in a time skip on the forces engine (runtime/forces/troopTypes.js): the model is told
-// them and the formations of them by their names, never the ids they are kept by, and a land unit it spawns of one is
-// raised as a formation of it.
+// them and the formations of them by their names, never the ids they are kept by, and a raise it writes of one is of
+// that type. (A unit operation raises no army: the world's units are air wings, runtime/forces/begin.js formerUnits.)
 import test from "node:test";
 import assert from "node:assert/strict";
 import { war, worldOf } from "../../runtime/forces/testKit.js";
 import { forcesLiveBlock } from "./forcesApply.js";
-import { landSpawnsAsOrders, runTurnForces } from "./forcesTurn.js";
+import { forcesMoments, runTurnForces } from "./forcesTurn.js";
 
 const legend = { A: "Aland", B: "Borduria" };
 const atWar = [war("Aland", "Borduria", { startedDate: "1941-06-01" })];
@@ -17,14 +17,12 @@ const UNIT_TYPES = [
   { id: "dragon", name: "Dragon", base: "air" },
 ];
 
-test("a land unit the model spawns of one of the scenario's types is raised as a formation of that type", () => {
-  const [event] = landSpawnsAsOrders([{ id: "e1", impacts: { unitOps: [
-    { op: "spawn", unit: { ownerCode: "Aland", type: "infantry", unitType: "Storm Troops", lng: 21.5, lat: 51.5 } },
-    { op: "spawn", unit: { ownerCode: "Aland", type: "infantry" } },
-    { op: "spawn", unit: { ownerCode: "Aland", type: "air", unitType: "Dragon" } },
-  ] } }]);
-  assert.deepEqual(event.impacts.forces, ["raise~Aland~1~[21.5, 51.5]~Storm Troops", "raise~Aland~1"]);
-  assert.equal(event.impacts.unitOps.length, 1, "the air unit stays the world's");
+test("a raise the story writes of one of the scenario's types is of that type; a unit it spawns raises no army", () => {
+  const moments = forcesMoments({ events: [{ id: "e1", impacts: {
+    forces: ["raise~Aland~1~[21.5, 51.5]~Storm Troops"],
+    unitOps: [{ op: "spawn", unit: { ownerCode: "Aland", type: "infantry", unitType: "Storm Troops", lng: 21.5, lat: 51.5 } }],
+  } }], days: 10 });
+  assert.deepEqual(moments.map((moment) => [moment.order?.op, moment.order?.unitType]), [["raise", "Storm Troops"]]);
 });
 
 test("the [Forces] block tells the scenario's troop types, and the formations of them, by their names", async () => {

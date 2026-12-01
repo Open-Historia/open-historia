@@ -176,7 +176,7 @@ test("a turn's strikes come back with their places found, in peace as in war, an
   const again = await runTurnFronts(turn(map, world, { events, frontOrders: orders }));
   assert.deepEqual(again.strikes, run.strikes);
   // With a fleet of its own on the map, the submarine's missile leaves from there.
-  const fleet = worldOn(map, { markers, units: [{ id: "u1", name: "3rd Submarine Flotilla", type: "naval", ownerCode: "Aland", lng: 20, lat: 47 }] });
+  const fleet = worldOn(map, { markers, forces: { fleets: [{ id: "f1", name: "3rd Submarine Flotilla", kind: "submarines", owner: "Aland", lng: 20, lat: 47 }] } });
   const sailed = await runTurnFronts(turn(map, fleet, { events, frontOrders: orders }));
   assert.deepEqual(sailed.strikes[2].from, { name: "3rd Submarine Flotilla", lng: 20, lat: 47 });
   // A turn with no strike has none, and no more than a turn may add are kept.
@@ -299,7 +299,8 @@ test("the world keeps its strikes, every player's map is given them, and the tur
   assert.deepEqual(kept, [{ id: "s1", eventId: "", date: "", round: 4, owner: "Aland", weapon: "bombing run", count: 12, down: 2, from: null, to: { name: "city: Brod", lng: 51, lat: 45 } }]);
   assert.ok(PUBLIC_WORLD_KEYS.includes("strikes"));
   const gameplay = read("./gameplay.js");
-  assert.match(gameplay, /\.\.\.\(turnFronts \? airStrikeVisuals\(turnFronts\.airStrikes\) : \[\]\)\], nextGame\.round\)/);
+  // (Where the forces engine ran, the bombs' hits on its formations are put on the strikes drawn: runtime/forces/air.js.)
+  assert.match(gameplay, /\.\.\.\(turnFronts \? airStrikeVisuals\(turnForces \? withTroopHits\(turnFronts\.airStrikes, turnForces\.airStrikeHits\) : turnFronts\.airStrikes\) : \[\]\)\], nextGame\.round\)/);
   assert.match(gameplay, /import \{ STRIKES_PER_TURN_MOST, fliesAsAircraft, withTurnStrikes \} from "\.\.\/\.\.\/runtime\/strikes\.js";/);
   // A run that could not be made tells of no strike rather than of none it knows.
   // (Nor of the war room's air strikes: they wait to be flown.)

@@ -16,7 +16,7 @@ const spawnedCarrier = (unitFields = {}) => ({
   unit: {
     id: "unit-1-ru-admiral-kuznetsov",
     name: "Адмирал Кузнецов",
-    type: "naval",
+    type: "air",
     ownerCode: "Russian Federation",
     strength: 85,
     composition: "1 aircraft carrier, 2 destroyers, 3 frigates",
@@ -103,9 +103,9 @@ test("an unknown status that is not a posture either is dropped, not guessed at"
   assert.equal("posture" in unitOf(normalized), false);
 });
 
-// A posture is one of the schema's eight. Any other word is left out, in English as in French: once "offensive" read
+// A posture is one of the schema's seven. Any other word is left out, in English as in French: once "offensive" read
 // as assaulting and "offensif" failed the month; now both are no posture, and neither fails the answer.
-test("a posture outside the schema's eight is left out, in any language, and the month stands", () => {
+test("a posture outside the schema's seven is left out, in any language, and the month stands", () => {
   const move = (posture) => ({ op: "move", unitId: "Адмирал Кузнецов", at: "city: Sevastopol, country: Ukraine", posture });
   const read = (posture) => {
     const normalized = normalizeGameplayPayload("jumpForward", jumpWith([spawnedCarrier({ posture }), move(posture)]));
@@ -118,9 +118,9 @@ test("a posture outside the schema's eight is left out, in any language, and the
     assert.equal("posture" in moved, false, posture);
   }
   assert.deepEqual(read("offensive"), read("offensif"));
-  const [spawned, moved] = read(" Blockade ");
-  assert.equal(spawned.unit.posture, "blockade", "the schema's own word, case and spaces aside");
-  assert.equal(moved.posture, "blockade");
+  const [spawned, moved] = read(" Patrol ");
+  assert.equal(spawned.unit.posture, "patrol", "the schema's own word, case and spaces aside");
+  assert.equal(moved.posture, "patrol");
 });
 
 test("a real status survives, only its case is tidied", () => {

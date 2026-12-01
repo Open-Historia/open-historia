@@ -70,5 +70,5 @@ test("the turn keeps the ground taken in peace and the skip asks of it, with no 
   assert.match(gameplay, /const incursions = buildIncursionsBlock\(\{ world, game, players: humanCountriesOf\(game\) \}\);\s*if \(incursions\) blocks\.push\(incursions\);/);
   assert.ok(gameplay.indexOf("const incursions = buildIncursionsBlock(") > gameplay.indexOf("const peace = buildPeaceBlock({ world, game, players: humanCountriesOf(game) });"));
   // And the period's own, as the engine fought it before the story was asked: told in [Forces] as it happened.
-  assert.match(read("forcesApply.js"), /Troops sent against a country at peace with their own, which began no war/);
+  assert.match(read("forcesTurnCore.js"), /Troops sent against a country at peace with their own, which began no war/);
 });

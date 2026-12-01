@@ -65,7 +65,7 @@ import {
   worldShareNote,
 } from "../../runtime/receiptPlayerNotes.js";
 import { normalizeFiledEvents, previewFiledMark, toFiledEvent } from "../../runtime/filedEvents.js";
-import { buildUnitDirectorInput, directGeneratedUnitOps, landHolders, missingCombatantSpawns, nativeCombatantSpawn, nearestOwnRegion, pickCombatantPlace, pruneWarUnits, strengthGiven } from "./nativeUnitDirector.js";
+import { buildUnitDirectorInput, directGeneratedUnitOps, landHolders, pruneWarUnits, strengthGiven } from "./nativeUnitDirector.js";
 import { applyMapConsequences, markOrderedEvents, markSceneOutcome, sceneChangedMap } from "./mapConsequences.js";
 import { buildTerritoryDirectorInput, directGeneratedTerritoryOps } from "./nativeTerritoryDirector.js";
 import { buildStructureDirectorInput, directGeneratedStructureOps } from "./nativeStructureDirector.js";
@@ -264,7 +264,7 @@ import { findUnitType, mayFieldUnitType, normalizeUnitTypes } from "../../runtim
 import { placeRostraLines, readSkipPollResults, readSkipPosts, rostraRefreshRules, socialFeedPromptBlock, withSkipPosts } from "../../runtime/socialFeed.js";
 import { hasComments, readCommentsAnswer, rostraCommentsRules, withPostComments } from "../../runtime/rostraComments.js";
 import { knownPolityNames } from "../../runtime/countryInfoPanel.js";
-import { airOn, frontsOn, naviesOn, strategyNetOn, transportMediaOn, warPartsOffBlock } from "./frontsGate.js";
+import { airOn, frontsOn, strategyNetOn, transportMediaOn, warPartsOffBlock } from "./frontsGate.js";
 import { placeStrikes } from "./frontTurn.js";
 import { engineerLines } from "../../runtime/fronts/engineer.js";
 import { foreseeFronts } from "./foreseenFronts.js";
@@ -272,9 +272,9 @@ import { offPageAvailable } from "./frontWorkerClient.js";
 import { foretoldOf } from "./forcesTurn.js";
 import { applyTurnForces, forcesAllowed, forcesForecastBetween, forcesOn, forcesSetting, forecastTurnForces, onOldBattlefields, rehearseForces, scenarioFrontForces, seatedWorldForces, withForcesWar, withTurnForces, worldForces } from "./forcesApply.js";
 import { SEATED, normalizeForces } from "../../runtime/forces/state.js";
-import { applyTurnFronts, citiesFollowCountries, withAirStrikes, withFrontManpower, withBlockadeEconomy, turnBlockades, regionHoldingsOf, forecastTurnFronts, frontsListBlock, frontPlansBlock, frontPowers, frontRegionTest, frontWarJoins, frontWarStarts, frontsLiveBlock, openScenarioFronts, routesIntoOthers, transportWaysFor, readFrontCities, scenarioFrontsPending, warRoomChartFor, warRoomIntelText, withFrontUnits, withoutFrontPowers } from "./frontApply.js";
+import { applyTurnFronts, citiesFollowCountries, withAirStrikes, withFrontManpower, withBlockadeEconomy, turnBlockades, regionHoldingsOf, forecastTurnFronts, frontsListBlock, frontPlansBlock, frontPowers, frontRegionTest, frontWarJoins, frontWarStarts, frontsLiveBlock, openScenarioFronts, routesIntoOthers, transportWaysFor, readFrontCities, scenarioFrontsPending, warRoomChartFor, warRoomIntelText, withFrontUnits } from "./frontApply.js";
 import { STRIKES_PER_TURN_MOST, fliesAsAircraft, withTurnStrikes } from "../../runtime/strikes.js";
-import { airStrikeVisuals } from "../../runtime/fronts/airStrike.js";
+import { airStrikeVisuals, withTroopHits } from "../../runtime/fronts/airStrike.js";
 import { answerPeaceProposal, offerPeace, playerDiplomacy, turnDays, turnWarAndPeace } from "./warAndPeace.js";
 import { breakAgreement, settleAgreementEnds, settleAgreementStarts, turnAgreements } from "./agreementEngine.js";
 import { GROUP_DIPLOMACY_RULE, describeGroupLeaderBrief, describeGroupStanding } from "./groupDealTalk.js";
@@ -302,7 +302,6 @@ import { bindFrontOrdersToEvents, decodeEventStrikes, describeDroppedFrontOrders
 import { buildOwnerAliasMap, canonicalOwnerName, toCountryName } from "../../runtime/ownerNames.js";
 import { countryGidFromIdentity } from "../../runtime/countryFlags.js";
 import { foldRegionKey, foldedRegionIndex, nearestRegionNames, regionNamedIn, regionsFoldedAs } from "./regionMatch.js";
-import { marchStoryCapturers } from "./storyMarch.js";
 import { countryClaimWithdrawals } from "./claimsByCountry.js";
 import { describeUndeployedPost, isMilitaryPost, postWantsFormation } from "./militaryPosts.js";
 import { findUnitByRef, newestTwinByRef, readNameRef, stripKindTags } from "./nameRefs.js";
@@ -807,7 +806,7 @@ relationUpdates is one string, one record per line: A~B~score~status~eventNumber
 puppetUpdates is one string, one record per line: op~overlord~puppet~kind~loyalty~secrecy~eventNumbersCSV~note, for one polity directing another's will while it stays a separate country with its own land. op is install, reclassify (a new kind), loyalty (move the score), reveal (covert becomes open, for good), release, annex, revolt (thrown off) or suppress (a rising crushed; loyalty forced up, the overlord's reputation down). kind is protectorate (surrenders foreign policy), satellite (formal sovereignty, no real independence) or client (a bought or installed government) — which powers the overlord holds, not how tightly; loyalty is 0-100; secrecy is open or covert; only install needs kind, loyalty and secrecy. A polity has one overlord at most, and a puppet holds no puppets of its own. A puppet is a separate country with its own interests: it may refuse its overlord, loyalty says how likely that is, and a puppet whose loyalty has collapsed may rise (revolt) or be crushed (suppress) — unrest an overlord with an agent inside it or a strong service would see coming. The engine already charges an overlord's reputation for annexing its own puppet and a puppet's loyalty for refusing a demand in a chat; do not charge either again. A covert puppet acts as a fully independent country toward everyone outside the arrangement.
 Any event that makes one polity the puppet, vassal, protectorate, satellite, client state or tributary of another — by treaty, surrender terms, an installed government, a forced submission, or the player's own order succeeding — gets the matching install line in puppetUpdates, with that event's number; a polity founded in the same event as someone's puppet is installed there too. An event that frees, annexes or sees a puppet throw off its overlord gets a release, annex or revolt line the same way. These lines, like every relation, agreement and war record, are the answer's own, beside its events: never inside an event or its impacts. Without the line the story says it and the world never records it: the overlord has no puppet.
 A deal both sides accepted in a chat is an agreement from the moment it is made: an agreementUpdates start records it, naming by number the event that reports it, unless the ledger above already has it, with the terms written out in full — what each side does and by when. Chats fade from view after a while; the ledger does not, so a deal left out of it is forgotten.
-The terms of an active agreement are commitments. One that promises something still to happen (a hand-over or annexation, a withdrawal, a payment, a delivery, a vote, a meeting) happens when it falls due, in an event whose impacts carry the operations that make it real (an impacts.regionTransfers entry for land, an impacts.unitOps move for troops), or an event says why it did not and the agreement is suspended or ended with a record. Never let a due term pass in silence. Once every term is carried out, an update records it in the terms.
+The terms of an active agreement are commitments. One that promises something still to happen (a hand-over or annexation, a withdrawal, a payment, a delivery, a vote, a meeting) happens when it falls due, in an event whose impacts carry the operations that make it real (an impacts.regionTransfers entry for land, a force line for troops or ships), or an event says why it did not and the agreement is suspended or ended with a record. Never let a due term pass in silence. Once every term is carried out, an update records it in the terms.
 Empty strings when nothing changes.`;
 
 const buildDiplomaticLedgerDirective = (variables, { rulesAbove = false } = {}) => {
@@ -1809,7 +1808,7 @@ const FOLDED_SKIP_CONSEQUENCES = [
   "[Every Event Carries Its Consequences]",
   "Nothing checks your events afterwards. What an event's impacts say is ALL that happens to the map, the units, the structures and the board, so finish each event before you start the next: once its text is written, give it every consequence that text states. Each consequence below is a list in that event's impacts object (impacts.regionControlOps, impacts.unitOps and so on), never a field of the event itself.",
   "• Land. Every region the text says was captured, occupied, liberated, retaken or overrun is a regionControlOps control entry, from the side that held it to the side that took it; fighting inside a named region with no decisive result is a contest; a withdrawal, ceasefire or armistice that ends a front is a clear_contest. A legal change of ownership is a regionTransfers entry for each region. The whole of a country, territory or dependency is \"country: <name>\" in the region field (\"country: Puerto Rico\", \"country: Greenland\"): that one entry is every region of it the losing side holds. Armies moving nearby change no control, and an unresolved clash names no winner. A side that is NOT a country on the map (rebels, an insurgency, a militia, a breakaway army) is a group, unless it holds a whole part of the country as a state of its own, which is one split entry ([Levers]): the first event that has it holding ground founds it with that ground (groupOps create), a town it captures is a groupOps take, and a town a government wins back from it is a groupOps release. This holds for every war, the player's or not: \"Aleppo falls\" always carries the op that shows it, whoever took it.",
-  "• Units. Check the event against Current Military Units. A formation the text has advancing, retreating, redeploying, massing on a border or going into action is MOVED: its name in unitId, an `at`, and the posture it now has (fighting is a move into contact with posture assaulting). Losses, attrition, reinforcement or refit change its strength; destruction or disbandment removes it. Reuse the formation that already exists before raising another: the army that fought last month is the army fighting this month. A ship, submarine or squadron commissioned, delivered or stood up, and a division raised or mobilised, is a NEW formation: spawn it for the power that raised it, at its named port or base, even when that power already has units. A war is fought by formations the map shows, on BOTH sides, whether or not the player is in it: when an event has a power or a group attacking, defending, besieging or falling back somewhere and it has no formation there among Current Military Units, spawn one where the event puts it (a group's formation carries the group's exact name as ownerCode), and move it in later events as the front moves.",
+  "• Units. Current Military Units are the air wings. A wing the text has redeploying, massing near a border or going into action is MOVED: its name in unitId, an `at`, and the posture it now has. Losses, reinforcement or refit change its strength; destruction or disbandment removes it. Reuse the wing that already exists before raising another. A squadron or air wing stood up is a NEW unit: spawn it for the power that raised it, at its named base. Armies and fleets are no units: what they do is said in force lines ([Directing the War]).",
   "• Structures. Anything physical and fixed that the text says was built, opened, completed, commissioned, activated or begun (a base, shipyard, port, airfield, factory, plant, reactor, laboratory, data centre, radar or ground station, launch site, depot, embassy, fortification) is a markerOps build: a specific name, a short lowercase kind, its owner's full name, `at` the place the event names, and a status of planned, under_construction or active. A meeting, study, budget or plan builds nothing; nothing in orbit is a structure, though the ground station that serves it is; a ship or an aircraft is a unit; and nothing already on the map is built twice.",
   EVENT_PLACES_RULE,
   "• Orders. An event that gives one of the player's orders its outcome lists that order's id in impacts.actionIds. When that outcome moves land (an annexation carried out, a region taken), the same event carries the regionTransfers or regionControlOps that move it; an order that fails or is put off moves none.",
@@ -3055,16 +3054,16 @@ const JUMP_RULES_ABOVE_POINTER = "How each change is recorded (the levers, what 
 // move accordingly so when that event happens, the region has been taken" (the
 // owner, 2026-10-28). The map follows: on a battlefield the taker's nearest
 // troops stand in it and the other side's fall back (fronts/engine.js
-// marchInto); off one, its nearest formation marches in (marchCapturersIn).
+// marchInto).
 const unitsOnTheMapBlock = (gameDate, era) => `[Units and Structures on the Map]
-When an event raises, moves, reinforces or wears down a force, that event carries the unitOps that show it. When an event builds or establishes something that stands in one place, it carries a markerOps build at a place the map knows, with its country.
+When an event raises, moves, reinforces or wears down an air wing, that event carries the unitOps that show it; an army or a fleet, the force lines that direct it. When an event builds or establishes something that stands in one place, it carries a markerOps build at a place the map knows, with its country.
 ${describeTravelPace(gameDate, era)}`;
 // What the player's chats bind: the rule of the old [Diplomatic Memory] block,
 // whose data is now each thread's memory in [Diplomacy So Far].
 const WHAT_CHATS_BIND_HEADING = "[What Chats Bind]";
 const WHAT_CHATS_BIND = "What earlier chats agreed, promised, threatened or declared, and what still binds. Carry each through when its time comes: an agreed meeting, withdrawal or hand-over happens on its date, or an event says why it did not; a declared intention is acted on or visibly dropped; a credible threat is answered by the power it threatens, before its deadline. Where a summary and the exact words differ, follow the words, and a later pleasantry does not cancel an earlier threat or promise. A proposal nobody accepted is not an agreement.";
 const TAKING_GROUND_BLOCK = `[Taking Ground]
-An army may take a region in this period wherever what has led up to it makes that likely, or where history took it at this time and nothing in this game has turned that aside. Tell it in the event that takes it, and put the region in the taker's hands on that event: a regionControlOps control entry, basis occupation, the region by name. Move the formation that took it there in the same event when it has one on the map. A region is taken only where enough of the taker's troops stand near it, more for a larger region: where too few do, move them up first, in an earlier event, or the region stays where it was. From that event's date the map follows: the taker's nearest troops stand in the region, and the other side's fall back out of it. Only that entry moves the map: a region an event says was taken, with no entry for it, stays with its holder.`;
+An army may take a region in this period wherever what has led up to it makes that likely, or where history took it at this time and nothing in this game has turned that aside. Tell it in the event that takes it, and put the region in the taker's hands on that event: a regionControlOps control entry, basis occupation, the region by name. On a battlefield, from that event's date the map follows: the taker's nearest troops stand in the region, and the other side's fall back out of it. Only that entry moves the map: a region an event says was taken, with no entry for it, stays with its holder.`;
 // The same where the land war is the forces engine's (runtime/forces/director.js): "if the ai wants something
 // to happen, the engine should make that happen ... make the tools for the timeskip ai that writes the story
 // very easy to use and put that weight of making it happen on the engine to make it easier for weak dumb
@@ -3087,7 +3086,11 @@ You are the author of this war; the game's armies carry out what you say, on the
   posture~Poland~defend   how its staff fights from then: defend, attack or all-out
   withdraw~Germany~region: Pomorskie   its troops there fall back to its own ground
   lose~Germany~3~city: Kyiv   3 of its formations, those nearest the place, are lost (the place may be left out)
-  A count may be all. A place is any name the map has, said with its kind and country. Land armies are raised and moved only so, never by unitOps (which are for fleets and aircraft).
+  fleet~Germany~4~sea: North Sea~blockade   its 4 fleets nearest there: patrol the water there (the default), blockade the enemy's coast there (or a country's: country: Britain), attack the enemy's fleets there, hunt his troops at sea, escort its troops at sea, or port; then, if you like, the kind of ship: battleships, escorts, submarines or transports. fleet~Germany~3~city: Kiel~build~submarines lays 3 down in its yards, at sea months later
+  land~Germany~10~region: Normandy   its 10 formations nearest go by sea and land there, taking it, carried by its transports and escorted by its fleets (troops cross the sea only in their country's ships)
+  airlift~Germany~2~region: Crete   its 2 formations nearest are flown there (from the 1930s), taking it if it is the enemy's
+  air~Germany~all~region: Kursk~strike   its aircraft nearest there: support its troops (the default), strike the enemy's, hunt his troops at sea, or grounded
+  A count may be all. A place is any name the map has, said with its kind and country; a sea by its name (sea: North Sea). Armies and fleets are raised and moved only so, never by unitOps (which are for aircraft).
 - To strike: raise in an earlier event where it has too few near (a call-up takes time to form up), then in the event of the blow send with take or attack and a formation, and posture all-out for a war it means to win: raise~Germany~20~city: Stettin; later, send~Germany~all~region: Pomorskie~take~column and posture~Germany~all-out.
 Only these move the map and the armies: a region an event says was taken, with no entry for it, stays with its holder. Where you say nothing, the armies fight it out by themselves, and a country at peace sends none across a border. The player's own country is the player's: you send, raise, lean on and pull back none of its troops (only lose befalls them), and its answer is its player's to give. Only where the player's own order this turn commands its troops (to raise them, send them somewhere, hold or pull back) do you write that command, as the player gave it, in forces lines for the player's country, in the event that resolves that order (the one listing its id in actionIds) and in no other.`;
 // [Who Spies on the Player], or with several people playing [Who Spies on the
@@ -3157,11 +3160,11 @@ const buildJumpStaticRules = async (variables = {}) => {
 // And what the other switched-off features alone use (withoutFeaturesOff): no
 // spy fields with espionage off, no posts or polls without social media (a
 // repair pass asks with the skip's contract too, and taskToolFor is not its
-// way in), no air or naval units without them.
+// way in), no air units without them.
 const withoutFeaturesOff = (tool) => {
   const spied = isActiveFeatureEnabled("espionage") ? tool : withoutEspionage(tool);
   const posted = isActiveFeatureEnabled("socialMedia") ? spied : withSocialPosts(spied, false);
-  return withWarParts(posted, { air: airOn(), navies: naviesOn() });
+  return withWarParts(posted, { air: airOn() });
 };
 // Which land war the game fights decides which orders its tool carries (warEngineOf): the battlefields' frontOrders,
 // required, only where the war is fought on battlefields; the events' `forces` lines only where it is the forces
@@ -3757,7 +3760,7 @@ const buildTaskSystemPrompt = async (taskKey, { variables, lookups = null, remin
   // whose stored idleDiplomacy prompt predates any of this.
   if (taskKey === "idleDiplomacy") {
     const playerName = normalizeString(variables.playerPolity) || "the player's polity";
-    systemPrompt = `${systemPrompt}\n\n[World Pulse]\nOnly minutes of real time have passed and the game date has NOT advanced, so any movement is a step, never a redeployment. Return at most two unitOps, and an empty list is the normal answer. Move only what already has a reason to move: a war under way, a crisis already named in recent events, a border already tense, a fleet already at sea. Never invent a new conflict here.\nPrefer moving or re-posturing an EXISTING unit over spawning one. Prefer movement ${playerName} can actually see - near their borders, waters, allies and rivals; a division shuffling across the far side of the world is invisible and not worth an operation. Never move a garrison, and never touch a unit owned by ${playerName}.\nWrite composition and a one-sentence note on anything you spawn, and set posture on anything you touch. Return a sighting ONLY when the movement is inside or near ${playerName}'s sphere and their services would plausibly have seen it; otherwise sighting is null and the movement is silent.\n
+    systemPrompt = `${systemPrompt}\n\n[World Pulse]\nOnly minutes of real time have passed and the game date has NOT advanced, so any movement is a step, never a redeployment. Return at most two unitOps, and an empty list is the normal answer. Move only what already has a reason to move: a war under way, a crisis already named in recent events, a border already tense. Never invent a new conflict here. The units are air wings: armies and fleets are the war engine's.\nPrefer moving or re-posturing an EXISTING unit over spawning one. Prefer movement ${playerName} can actually see - near their borders, waters, allies and rivals; a wing shuffling across the far side of the world is invisible and not worth an operation. Never touch a unit owned by ${playerName}.\nWrite composition and a one-sentence note on anything you spawn, and set posture on anything you touch. Return a sighting ONLY when the movement is inside or near ${playerName}'s sphere and their services would plausibly have seen it; otherwise sighting is null and the movement is silent.\n
 
 [What the Sender Knows]
 You are shown every chat in the campaign so you can judge WHO would plausibly speak and about what. The polity you then write as does NOT share that view. It knows only: the chats it was itself a participant in, whatever is public knowledge in the events above, and what ${playerName} has told it directly. It has NOT read ${playerName}'s correspondence with anyone else.
@@ -3906,7 +3909,7 @@ So use the wider picture to choose the sender and the moment — never to give t
   if (taskKey === "unitDirector") {
     const directorUnits = normalizeString(variables.unitDirectorUnits) || "[]";
     const directorCandidates = normalizeString(variables.unitDirectorCandidates) || "[]";
-    systemPrompt = `${systemPrompt}\n\n[Native Unit Director — runtime rules]\nYou are NOT writing new history. The supplied events are already canonical candidates. Your only job is to make existing persistent military units behave consistently with those events.\n\nCURRENT GAME DATE: ${normalizeString(variables.unitDirectorGameDate)}\nCURRENT ROUND: ${normalizeString(variables.unitDirectorRound)}\n\nCURRENT PERSISTENT UNITS:\n${directorUnits}\n\nMILITARY EVENT CANDIDATES:\n${directorCandidates}\n\nPriority order:\n1. REUSE existing unit ids. CURRENT PERSISTENT UNITS is authoritative; do not spend lookup rounds rediscovering units or powers that are already supplied here. Existing armies should move, fight, weaken, retreat and persist across turns.\n2. MOVE a current unit whenever the event establishes that formation at a materially different place: advances, marches, crosses, enters, reaches, arrives, embarks, sails, retreats, redeploys, establishes a camp/encampment, or fights at a named battlefield away from its current position. Set posture to what it is doing there (assaulting, massing, holding, withdrawing, transit, patrol, blockade, exercise). Fighting is a move into contact with posture assaulting.\n3. EXPLICIT RELOCATION IS NOT OPTIONAL. If a supplied event clearly says an identifiable existing formation changed location, return a move for that unit. Use the event's destination wording in 'at' (for example 'Etruria', 'toward Rome', 'Apulia') and let the native placement/unit engine ground it and enforce travel speed. A destination may be far away: the engine advances long orders over time as standing orders, so do NOT omit a move merely because the objective is beyond one turn's travel.\n4. A conscription law, mobilization order with no field movement, readiness measure, exercise, procurement, training, administrative integration or other military-policy event is NOT movement or combat.\n5. A POWER WITH NO COUNTER IS NOT REPRESENTED. When an event has a power fighting, invading, defending or holding a front, and CURRENT PERSISTENT UNITS has no unit of that power (a candidate's combatantsWithoutUnits lists the ones the engine can tell), spawn ONE formation for it where the event puts its forces (for example 'Russian forces' at 'Donetsk Oblast, Ukraine'), even though the event does not say the formation is new. Its later events then move and weaken that same unit.\n6. Otherwise SPAWN only when the event genuinely creates a new formation, mobilization or reinforcement that is not already represented. Never spawn a new counter merely because an existing army is fighting again. A warship or submarine commissioned or delivered into service, or a squadron, air wing or task group formed or stood up, IS a new formation: spawn it for the power that commissioned it, at its home port or base, even when that power already has units. Laying down hulls, ordering ships or funding a programme is not.\n7. strength only when the event itself narrates casualties, attrition, disease, desertion, refit, reinforcement or demobilization for that formation. remove only for explicit destruction or disbandment.\n8. Do not invent military activity for diplomatic, political or economic events. Return no ops only when the event truly leaves every supplied persistent unit materially unchanged.\n9. Never change territory. The territory layer is separate.\n10. Use only supplied existing unit ids for moves, strength and removal. Prefer 'at' to coordinates; copy the event's named destination instead of guessing longitude/latitude, and name the country after it ('Kharkiv, Ukraine').\n\nReturn exactly the required tool payload.`;
+    systemPrompt = `${systemPrompt}\n\n[Native Unit Director — runtime rules]\nYou are NOT writing new history. The supplied events are already canonical candidates. Your only job is to make the persistent air wings and story ships behave consistently with those events. Armies and fleets are not units: the war engine raises, moves and fights them, and the story directs them with force lines; never spawn, move, weaken or remove one here.\n\nCURRENT GAME DATE: ${normalizeString(variables.unitDirectorGameDate)}\nCURRENT ROUND: ${normalizeString(variables.unitDirectorRound)}\n\nCURRENT PERSISTENT UNITS:\n${directorUnits}\n\nMILITARY EVENT CANDIDATES:\n${directorCandidates}\n\nPriority order:\n1. REUSE existing unit ids. CURRENT PERSISTENT UNITS is authoritative; do not spend lookup rounds rediscovering units or powers that are already supplied here. Existing air wings should move, fight, weaken and persist across turns.\n2. MOVE a current unit whenever the event establishes it at a materially different place: it redeploys to another base, flies a campaign over a named place, or a story ship sails or arrives. Set posture to what it is doing there (assaulting, massing, holding, withdrawing, transit, patrol, exercise).\n3. EXPLICIT RELOCATION IS NOT OPTIONAL. If a supplied event clearly says an identifiable existing unit changed location, return a move for that unit. Use the event's destination wording in 'at' and let the native placement engine ground it and enforce travel speed. A destination may be far away: the engine advances long orders over time as standing orders, so do NOT omit a move merely because the objective is beyond one turn's travel.\n4. A procurement, training, readiness or other military-policy event is NOT movement or combat.\n5. SPAWN only when the event genuinely forms a new air wing (a squadron or air wing formed or stood up), for the power that formed it, at its home base, even when that power already has units; or puts to sea a ship the player's story turns on. Ordering aircraft or funding a programme is not.\n6. strength only when the event itself narrates losses, refit, reinforcement or demobilization for that unit. remove only for explicit destruction or disbandment.\n7. Do not invent military activity for diplomatic, political or economic events. Return no ops only when the event truly leaves every supplied persistent unit materially unchanged.\n8. Never change territory. The territory layer is separate.\n9. Use only supplied existing unit ids for moves, strength and removal. Prefer 'at' to coordinates; copy the event's named destination instead of guessing longitude/latitude, and name the country after it ('Kharkiv, Ukraine').\n\nReturn exactly the required tool payload.`;
   }
 
   // GM territorial semantics: regionTransfers move LEGAL sovereignty, regionControlOps
@@ -7607,27 +7610,6 @@ const validateChatOpener = (chatLike, path) => {
   return "";
 };
 
-// A region an event gives a power away from any battlefield: the taker's
-// nearest land formations march in, and with too few near it is not taken
-// (storyMarch.js, where the rule is told in full). The map is read here.
-const marchCapturersIn = async (containers, world, { receipt = null, renderedRegions = null, lookupContext = null } = {}) => {
-  // Where the land war is the forces engine's, nothing is asked of the story here and no capture is refused:
-  // what it says is to be so is the engine's script, and its armies are made to get there by the date
-  // (runtime/forces/director.js, by way of forcesTurn.js).
-  if (forcesOn(world)) return 0;
-  const worldState = normalizeWorldState(world);
-  const asks = normalizeArray(containers).some(({ impacts }) => normalizeArray(impacts?.regionControlOps)
-    .some((op) => normalizeString(op?.op).toLowerCase() === "control" && op?.wholeCountry !== true && normalizeString(op?.regionId) && normalizeString(op?.toCode)));
-  if (!asks || !normalizeArray(worldState.units).length) return 0;
-  let context;
-  try {
-    context = await (lookupContext ?? lazyLookupContext({ world }, { renderedRegions }))();
-  } catch (error) {
-    console.warn("[story capture] the map could not be read; no formation was moved.", error);
-    return 0;
-  }
-  return marchStoryCapturers(containers, { ...worldState, battlefields: world?.battlefields }, { receipt, context });
-};
 
 // Where the places a turn's strikes name are (runtime/strikes.js), found on the
 // map as an event's own places are (a country at its capital, a region at its
@@ -8017,17 +7999,12 @@ export const validateGeneratedWorldChanges = async (candidate, world, {
   // coordinates it came with. Not on the Game Master's apply-time pass, which
   // may not reopen the map's geometry: its preview already placed everything.
   if (!resolvedRegionIdsOnly) await resolvePlacements(containers, world, { receipt, renderedRegions, lookupContext });
-  // A region an event gives a power, with none of its formations sent there,
-  // has the nearest of them march in (marchCapturersIn). The map moves only by
-  // what an event's impacts say: a capture or an annexation told only in its
-  // words moves nothing, in every language, as the skip is told (the Land and
-  // Orders lines of FOLDED_SKIP_CONSEQUENCES, [Taking Ground]). An English
-  // reader of the words used to write the operation it took them to mean
-  // (narratedCapture.js, orderedAnnexations.js), and send a strict attempt back
-  // over them: "dont do keywording its super unreliable" (the owner, 2026-11-06).
-  if (!strict && !resolvedRegionIdsOnly && Array.isArray(candidate?.events)) {
-    await marchCapturersIn(containers, world, { receipt, renderedRegions, lookupContext });
-  }
+  // The map moves only by what an event's impacts say: a capture or an
+  // annexation told only in its words moves nothing, in every language, as the
+  // skip is told (the Land and Orders lines of FOLDED_SKIP_CONSEQUENCES,
+  // [Taking Ground]): "dont do keywording its super unreliable" (the owner,
+  // 2026-11-06). (No army marches in for it here: armies are the forces
+  // engine's, which carries out a region-by-date itself.)
   // The places each event says it is about, found on the map as the kind each
   // was given (eventPlaces.js). What a card links to and where the camera
   // goes; never an error, and nothing the receipt mentions.
@@ -9565,6 +9542,9 @@ const applySimulationResult = async ({
     onDay: (day, days) => phases?.enter("recordingWar", { detail: `day ${day} of ${days}` }),
   });
   if (turnForces) freshEvents.splice(0, freshEvents.length, ...turnForces.events);
+  // What the period's fleets did at sea (runtime/forces/naval.js): its battles, and the blockades pressed, with the
+  // days the period covered, for the world to keep and the economies to pay.
+  const turnSea = turnForces?.seas ? { ...turnForces.seas, days: turnForces.days, fromDate: normalizeString(baseGame?.gameDate) } : null;
   // What the story told the armies that could not be done (a place the map has not, no formations left), told the
   // model at the top of its next turn with what it wrote (runtime/forces/storyOrders.js).
   if (receipt && turnForces) {
@@ -9653,18 +9633,17 @@ const applySimulationResult = async ({
       ...(turnFronts?.battlefields ? { battlefields: turnFronts.battlefields } : null),
       // And the armies as the forces engine left them, with the lines as its fighting left them. (Its troops
       // are not on battlefields: an old save's are carried over once, and its battlefields let go.)
-      ...(turnForces ? { forces: turnForces.forces, battlefields: [], fortifications: turnForces.fortifications, units: withTurnForces(baseWorld, turnForces).units } : null),
+      ...(turnForces ? { forces: turnForces.forces, battlefields: [], fortifications: turnForces.fortifications, formerUnits: withTurnForces(baseWorld, turnForces).formerUnits } : null),
       // And the transporters as the run left them, with those the answer ordered.
       ...(turnFronts?.transports ? { transports: turnFronts.transports } : null),
       // The missiles and bombing runs this answer told of, for the map to play; those of older turns are let go.
       // (With the war room's air strikes, flown as the period began: runtime/fronts/airStrike.js.)
       // (And the ones the events tell of, above.)
       ...(turnFronts || eventStrikes.length
-        ? { strikes: withTurnStrikes(baseWorld?.strikes, [...(turnFronts?.strikes ?? []), ...eventStrikes, ...(turnFronts ? airStrikeVisuals(turnFronts.airStrikes) : [])], nextGame.round) }
+        ? { strikes: withTurnStrikes(baseWorld?.strikes, [...(turnFronts?.strikes ?? []), ...eventStrikes, ...(turnFronts ? airStrikeVisuals(turnForces ? withTroopHits(turnFronts.airStrikes, turnForces.airStrikeHits) : turnFronts.airStrikes) : [])], nextGame.round) }
         : null),
       // And the battles its fleets fought, for the map to mark (runtime/naval/record.js); those of older turns are let go.
-      ...(turnFronts ? { seaBattles: withTurnSeaBattles(baseWorld?.seaBattles, turnFronts.sea?.battles, nextGame.round) } : null),
-      ...(turnFronts?.sea ? { naviesRaised: turnFronts.sea.raised } : null),
+      ...(turnSea || turnFronts ? { seaBattles: withTurnSeaBattles(baseWorld?.seaBattles, turnSea?.battles, nextGame.round) } : null),
       // And the walls as the fighting left them: their breaches and wear (runtime/fronts/walls.js).
       ...(turnFronts?.fortifications?.length ? { fortifications: withFrontFortifications(baseWorld?.fortifications, turnFronts.fortifications) } : null),
       // And the water frozen this turn, for the map to show as ice (runtime/fronts/climate.js).
@@ -9673,7 +9652,7 @@ const applySimulationResult = async ({
       // land war's is (runtime/zoneWeather.js): the same patches of weather on every screen of a shared game.
       zoneWeather: zoneWeatherFor(baseWorld, { seed: campaignId, date: nextGame.gameDate }),
       // And the blockades that stand as the turn ends, each with the days it has stood (runtime/naval/blockade.js).
-      ...(turnFronts ? { blockades: turnBlockades(baseWorld, turnFronts) } : null),
+      ...(turnSea || turnFronts ? { blockades: turnBlockades(baseWorld, { sea: turnSea }) } : null),
       // Whatever comes through here ends a scene: a skip is refused while one is
       // in progress and clears a leftover one, and a scene resolving is this.
       activeInteractive: null,
@@ -9769,6 +9748,8 @@ const applySimulationResult = async ({
   // one (frontApply.js): before the standing orders advance, since a formation
   // on a battlefield keeps none, and before the unit caps, which leave it out.
   impactedWorld = withFrontUnits(impactedWorld, turnFronts);
+  // (And the air wings the forces engine's air war wore: runtime/forces/air.js.)
+  if (turnForces) impactedWorld = withFrontUnits(impactedWorld, { unitChanges: turnForces.unitChanges });
   // And what the troops raised this turn cost their countries in people, less
   // the men who came home (runtime/fronts/manpower.js): "military recruitment
   // directly draws from and reduces the available population pool."
@@ -9777,7 +9758,7 @@ const applySimulationResult = async ({
   if (turnForces) impactedWorld = withFrontManpower(impactedWorld, turnForces, applyCountryStatPatchToWorld);
   // And what a blockade cost the country it was laid on, off its economy
   // (runtime/naval/blockade.js): "make blockades affect the economy".
-  impactedWorld = withBlockadeEconomy(impactedWorld, turnFronts, applyCountryStatPatchToWorld);
+  impactedWorld = withBlockadeEconomy(impactedWorld, { sea: turnSea }, applyCountryStatPatchToWorld);
   // And what the war room's air strikes did (runtime/fronts/airStrike.js): kept for the war room, the war stats and
   // the map, a structure struck damaged or destroyed, a city struck its people killed and its country's economy hurt.
   impactedWorld = withAirStrikes(impactedWorld, turnFronts, { round: nextGame.round, date: baseGame.gameDate, patch: applyCountryStatPatchToWorld });
@@ -10161,14 +10142,13 @@ const applySimulationResult = async ({
       noteReceipt(receipt, "dropped", `"end" for ${warNameOf(entry.warId)}: ${entry.to} took ${entry.from}'s offer of peace, but the peace could not be made, and the war goes on.`);
     }
   }
-  // A war's end and a country's fall clear the map (nativeUnitDirector.js
-  // pruneWarUnits): the counters raised for a war that has ended, and the units
-  // of a power that held land when the turn began and holds none now.
+  // A country's fall clears the map (nativeUnitDirector.js pruneWarUnits): the
+  // units of a power that held land when the turn began and holds none now, and
+  // a story ship whose voyage is over.
   {
     const pruned = pruneWarUnits({
       units: worldWithImpacts.units,
       orders: worldWithImpacts.pendingUnitOrders,
-      wars: worldWithImpacts.wars,
       heldBefore: landHolders(baseWorld),
       heldAfter: landHolders(worldWithImpacts),
       round: nextGame.round,
@@ -13827,9 +13807,9 @@ export const maybeBeginForces = async ({ move = false } = {}) => {
       // Made already by another page of this game, or the game was changed.
       if (!sameGame() || begun(current)) return null;
       written = true;
-      // (A game moved over lets go its battlefields and the land units that are formations now; one that
-      // only begins keeps its record as it was, with its forces beside it, until a turn is fought.)
-      return onBattlefields ? withTurnForces(current, made) : { ...current, forces: made.forces };
+      // (A game moved over lets go its battlefields; one that only begins keeps its record as it was, with its
+      // forces beside it, until a turn is fought. Either lets go the old land units and fleets carried over.)
+      return onBattlefields ? withTurnForces(current, made) : { ...current, forces: made.forces, formerUnits: [] };
     });
     if (written) {
       logDebugEvent("turn", `Forces: ${made.forces.formations.length} formations stand on the map: ${made.carried.taken} carried over from the old engine, ${made.raised} raised at home.`, {
@@ -19055,66 +19035,6 @@ const TIMELINE_CURATOR_INSTRUCTION =
 
 const unitDirectorUnavailable = () => ({ eventOrders: [], summary: "Unit director unavailable; existing simulator unitOps preserved." });
 
-// The places an event's own `places` field names, on the map (eventPlacesOnMap),
-// as pickCombatantPlace reads them: each by its name with its kind, the region
-// it is in, and who holds that region now. Never what its words mention.
-const combatantPlacesOf = (event, gazetteer, world) => eventPlacesOnMap(event, gazetteer, { impacts: event?.impacts, units: normalizeArray(world?.units) })
-  .map((place) => {
-    const region = place.region ?? gazetteer.regionAt(place.point);
-    return region ? { place: `${place.kind}: ${place.name}`, regionId: normalizeString(region.id), controller: normalizeString(region.owner) } : null;
-  })
-  .filter(Boolean);
-
-// A warring power the director left with no counter gets one from the engine
-// (nativeUnitDirector.js missingCombatantSpawns), placed like the director's own
-// spawns and kept by the same rules. In place, on the answer this skip uses.
-// `events`: the events the director was given, which the candidates number.
-const raiseMissingCombatants = async (answer, input, bundle, events = []) => {
-  if (!answer) return;
-  // Less the powers a battlefield already fields: their troops are the front
-  // engine's to raise (frontApply.js).
-  const missing = withoutFrontPowers(missingCombatantSpawns(input, answer.payload), bundle?.world);
-  if (!missing.length) return;
-  const context = await lazyLookupContext(bundle)();
-  let gazetteer = null;
-  try {
-    gazetteer = buildPlacementGazetteer(context, bundle?.world);
-  } catch (error) {
-    console.warn("[unit director] the map could not be read; a missing combatant is raised in its own land.", error);
-  }
-  const payload = answer.payload && typeof answer.payload === "object" ? answer.payload : (answer.payload = { eventOrders: [] });
-  payload.eventOrders = normalizeArray(payload.eventOrders);
-  for (const { power, warId, events: telling } of missing) {
-    let chosen = null;
-    let anchor = null;
-    for (const { eventIndex } of telling) {
-      const pick = gazetteer ? pickCombatantPlace(power, combatantPlacesOf(normalizeArray(events)[eventIndex], gazetteer, bundle?.world)) : null;
-      if (pick?.at) { chosen = { eventIndex, at: pick.at }; break; }
-      if (pick?.anchorRegionId && !anchor) anchor = { eventIndex, regionId: pick.anchorRegionId };
-    }
-    // The events' places are only ones another power holds: the power's own
-    // land nearest the first of them, its side of the front.
-    if (!chosen && anchor) {
-      const centre = normalizeArray(context?.rows).find((row) => row.id === anchor.regionId)?.centroid;
-      const own = nearestOwnRegion({ power, anchor: centre, rows: context?.rows });
-      if (own) chosen = { eventIndex: anchor.eventIndex, at: own };
-    }
-    // No event's places are on the map (a live check, 2026-10-02: "off Odesa"
-    // where the map says Odessa, and "the Black Sea"): the power's own land.
-    // A power that holds none (fighting on in exile, its land all taken) has
-    // nowhere to be raised: its name named no place, and the same formation was
-    // refused at every skip (a player's log, 2026-11-06: the State of Israel,
-    // twenty-six times). Its war goes on in the story.
-    if (!chosen && !normalizeArray(context?.rows).some((row) => normalizeString(row?.owner).toLowerCase() === normalizeString(power).toLowerCase())) {
-      logDebugEvent("turn", `${power} is at war with no unit on the map and holds no land to raise one on.`, null, { verbose: true });
-      continue;
-    }
-    chosen ??= { eventIndex: telling[0].eventIndex, at: power };
-    payload.eventOrders.push({ eventIndex: chosen.eventIndex, unitOps: [nativeCombatantSpawn(power, chosen.at, warId)] });
-    logDebugEvent("turn", `${power} is at war with no unit on the map: one formation is raised at ${chosen.at}.`);
-  }
-};
-
 // The director's orders may say where in words too. Placed here, before the
 // director's own rules measure the move, because those rules read coordinates.
 // Where the events' own units stand once they are applied: the formations a
@@ -19199,7 +19119,6 @@ const directorAnalyzers = ({ bundle, review, sections = null, receipt = null }) 
 
   const units = !runs("units") ? null : async (input, events) => {
     const answer = { payload: review.parts.units ?? unitDirectorUnavailable(), generation: { source: review.parts.units ? "ai" : "fallback" } };
-    await raiseMissingCombatants(answer, input, bundle, events);
     await placeDirectorOrders(answer.payload, bundle.world, events, receipt);
     return answer;
   };

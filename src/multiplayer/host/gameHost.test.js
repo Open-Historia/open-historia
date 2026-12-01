@@ -8,6 +8,7 @@
 // leaver's country goes to the AI and comes back with its player.
 
 import test from "node:test";
+import { normalizeForces } from "../../runtime/forces/state.js";
 import assert from "node:assert/strict";
 
 import { createGameHost, MAX_ORDERS_PER_ROUND, VIEW_ACK_MS } from "./gameHost.js";
@@ -321,7 +322,7 @@ test("orders the last skip left unanswered are not this round's: they do not cou
   await s.request(s.guest, { t: "order", id: id(200), text: "One more" });
   assert.match(s.ack(s.guest, id(200)).error, /At most 12 orders a round/, "this round's are still held to the limit");
   // A formation raised counts the same way (host/forces.js).
-  await s.request(s.guest, { t: "deploy", id: id(201), type: "infantry", lng: 30.3, lat: 59.9 });
+  await s.request(s.guest, { t: "deploy", id: id(201), type: "air", lng: 30.3, lat: 59.9 });
   assert.match(s.ack(s.guest, id(201)).error, /At most 12 orders a round/);
   // Withdrawn, an overdue order goes like any other.
   await s.request(s.guest, { t: "unorder", id: id(202), order: "order-ru-old-0" });
@@ -580,7 +581,7 @@ test("a player's forces: raised and stood down by the host, for the player who a
   s.host.join(s.hostPlayer);
   s.host.join(s.guest);
   await s.request(s.guest, { t: "pick", id: id(1), country: RUSSIA });
-  const brigade = { type: "armor", strength: 80, name: "4th Guards", composition: "T-90 tanks", lng: 28.3, lat: 57.8 };
+  const brigade = { type: "air", strength: 80, name: "4th Guards", composition: "T-90 tanks", lng: 28.3, lat: 57.8 };
   await s.request(s.guest, { t: "deploy", id: id(2), ...brigade });
   assert.match(s.ack(s.guest, id(2)).error, /while a round is being planned/);
   await s.host.control.start();
@@ -591,7 +592,7 @@ test("a player's forces: raised and stood down by the host, for the player who a
   await s.request(s.guest, { t: "deploy", id: id(3), ...brigade });
   assert.equal(s.ack(s.guest, id(3)).ok, true);
   const raised = s.store.docs.world.units.at(-1);
-  assert.deepEqual([raised.ownerCode, raised.status, raised.source, raised.type], [RUSSIA, "pending", "player", "armor"]);
+  assert.deepEqual([raised.ownerCode, raised.status, raised.source, raised.type], [RUSSIA, "pending", "player", "air"]);
   const request = s.store.docs.actions.find((action) => action.unitRevert?.unitId === raised.id);
   assert.equal(request.ownerCode, RUSSIA);
   // Only ordered: its owner sees the formation and the request, and nobody else sees either until the skip (the
@@ -611,7 +612,7 @@ test("a player's forces: raised and stood down by the host, for the player who a
   assert.equal(s.shown(s.hostPlayer).world.units.some((unit) => unit.id === raised.id), false);
 
   // A standing formation stood down leaves the map with an order that says so.
-  s.store.docs.world.units = [{ id: "ru-1", name: "76th Division", type: "infantry", ownerCode: RUSSIA, strength: 90, lng: 28.3, lat: 57.8, status: "idle", source: "ai" }];
+  s.store.docs.world.units = [{ id: "ru-1", name: "76th Division", type: "air", ownerCode: RUSSIA, strength: 90, lng: 28.3, lat: 57.8, status: "idle", source: "ai" }];
   await s.request(s.guest, { t: "disband", id: id(6), unit: "ru-1" });
   assert.equal(s.ack(s.guest, id(6)).ok, true);
   assert.deepEqual(s.store.docs.world.units, []);
@@ -860,7 +861,7 @@ test("a player whose people found a country plays it from then on, with their qu
       docs.events.push({ id: "ev-ru-secret", date: "2014-04-02", title: "A mole is found in Pskov", description: "", audience: [RUSSIA] });
       docs.world = { ...docs.world, spies: [{ id: "spy-ru", owner: RUSSIA, target: ESTONIA, status: "active" }] };
       // Its army, and what it built: a fort on the ground it gave the new country, a depot on the ground it kept.
-      docs.world.units = [{ id: "ru-army", name: "6th Army", type: "infantry", ownerCode: RUSSIA, strength: 90, lng: 28.3, lat: 57.8, status: "idle", source: "player" }];
+      docs.world.units = [{ id: "ru-army", name: "6th Army", type: "air", ownerCode: RUSSIA, strength: 90, lng: 28.3, lat: 57.8, status: "idle", source: "player" }];
       docs.world.markers = [
         { id: "fort-pskov", name: "Pskov fort", kind: "fort", ownerCode: RUSSIA, lng: 28.3, lat: 57.8 },
         { id: "depot-moscow", name: "Moscow depot", kind: "depot", ownerCode: RUSSIA, lng: 37.6, lat: 55.7 },
@@ -1042,7 +1043,7 @@ test("what a player does in the war room is written for its own side, and its wa
   assert.equal(hostSees.troops[0], record().troops[0]);
 });
 
-test("the war room's fortified lines and fleets are the seat's own, held to the host's own map", async () => {
+test("the war room's fortified lines and fleets are the seat's own, a line held to the host's own map", async () => {
   // The host's chart of its map: Russia's ground west of 22°E, Latvia's east of it, and the sea north of 55°N.
   let readable = true;
   const reads = [];
@@ -1054,17 +1055,16 @@ test("the war room's fortified lines and fleets are the seat's own, held to the 
     coastOff: (country) => (fold(country) === fold(LATVIA) ? [23.5, 55.6] : null),
   };
   const s = setup({ readChart: async () => { reads.push(true); return readable ? chart : null; } });
-  s.store.docs.world.units = [
-    { id: "ru-fleet", name: "Baltic Fleet", type: "naval", ownerCode: RUSSIA, strength: 90, lng: 20.5, lat: 56.5, status: "idle", posture: "patrol" },
-    { id: "lv-fleet", name: "Latvian Navy", type: "naval", ownerCode: LATVIA, strength: 30, lng: 23.5, lat: 56.5, status: "idle", posture: "holding" },
-  ];
+  s.store.docs.world.forces = { next: 3, fleets: [
+    { id: "f1", owner: RUSSIA, kind: "battleline", strength: 90, lng: 20.5, lat: 56.5 },
+    { id: "f2", owner: LATVIA, kind: "escorts", strength: 30, lng: 23.5, lat: 56.5 },
+  ] };
   s.store.docs.world.wars = [{ id: "war-1", status: "active", sideA: [RUSSIA], sideB: [LATVIA] }];
   s.host.join(s.hostPlayer);
   s.host.join(s.guest);
   await s.request(s.guest, { t: "pick", id: id(1), country: RUSSIA });
   await s.host.control.start();
   const lines = () => s.store.docs.world.fortifications ?? [];
-  const orderOf = (unitId) => (s.store.docs.world.pendingUnitOrders ?? []).find((entry) => entry.unitId === unitId) ?? null;
 
   // The guest plays Russia: a line for Latvia, or on Latvia's ground, is refused.
   await s.request(s.guest, { t: "fortify", id: id(2), op: { op: "fortify", points: [[20, 50], [20.6, 50.4]], level: 6, owner: LATVIA } });
@@ -1085,37 +1085,24 @@ test("the war room's fortified lines and fleets are the seat's own, held to the 
   assert.equal(s.shown(s.guest).world.fortifications.length, 1);
   assert.equal(s.shown(s.hostPlayer).world.fortifications.length, 0);
 
-  // A fleet: only the seat's own.
-  await s.request(s.guest, { t: "fleet", id: id(6), op: { op: "posture", unit: "lv-fleet", posture: "withdrawing" } });
-  assert.match(s.ack(s.guest, id(6)).error, /not a fleet of yours/);
-  assert.equal(s.store.docs.world.units[1].posture, "holding");
-  // Sent only to the sea.
-  await s.request(s.guest, { t: "fleet", id: id(7), op: { op: "station", unit: "ru-fleet", to: [21, 54], order: "move" } });
-  assert.match(s.ack(s.guest, id(7)).error, /not at sea/);
-  await s.request(s.guest, { t: "fleet", id: id(8), op: { op: "station", unit: "ru-fleet", to: [21, 57.5], order: "move" } });
+  // A fleet (the forces engine's, runtime/forces/ops.js): only the seat's own, and a blockade only of an enemy.
+  await s.request(s.guest, { t: "forces", id: id(6), op: { op: "fleet", fleets: ["f2"], order: { kind: "port" } } });
+  assert.match(s.ack(s.guest, id(6)).error, /None of your fleets/);
+  await s.request(s.guest, { t: "forces", id: id(7), op: { op: "fleet", fleets: ["f1"], order: { kind: "blockade", against: ESTONIA } } });
+  assert.match(s.ack(s.guest, id(7)).error, /at war with no such country/);
+  await s.request(s.guest, { t: "forces", id: id(8), op: { op: "fleet", fleets: ["f1"], order: { kind: "blockade", against: LATVIA } } });
   assert.equal(s.ack(s.guest, id(8)).ok, true);
-  assert.deepEqual([orderOf("ru-fleet").kind, orderOf("ru-fleet").toLng, orderOf("ru-fleet").toLat], ["move", 21, 57.5]);
-  // A blockade of the enemy, from the water off its coast that the host's map finds.
-  await s.request(s.guest, { t: "fleet", id: id(9), op: { op: "blockade", unit: "ru-fleet", country: LATVIA } });
-  assert.equal(s.ack(s.guest, id(9)).ok, true);
-  assert.deepEqual([s.store.docs.world.units[0].posture, orderOf("ru-fleet").toLng, orderOf("ru-fleet").toLat], ["blockade", 23.5, 55.6]);
-  // The host's own fleet is the host's to command.
-  await s.request(s.hostPlayer, { t: "fleet", id: id(10), op: { op: "posture", unit: "lv-fleet", posture: "assaulting" } });
-  assert.equal(s.ack(s.hostPlayer, id(10)).ok, true);
-  // Each sees its own fleet's standing order, and not the other's.
-  assert.deepEqual(s.shown(s.guest).world.pendingUnitOrders.map((entry) => entry.unitId), ["ru-fleet"]);
-  assert.deepEqual(s.shown(s.hostPlayer).world.pendingUnitOrders ?? [], []);
-  // A posture needs no map; a station cannot be checked when the host's map could not be read.
-  const asked = reads.length;
-  await s.request(s.guest, { t: "fleet", id: id(11), op: { op: "posture", unit: "ru-fleet", posture: "patrol" } });
-  assert.equal(reads.length, asked);
+  const fleetOf = (fleetId) => normalizeForces(s.store.docs.world.forces).fleets.find((fleet) => fleet.id === fleetId);
+  assert.deepEqual([fleetOf("f1").order.kind, fleetOf("f1").order.against, fleetOf("f1").order.by], ["blockade", LATVIA, "player"]);
+  assert.equal(fleetOf("f2").order, null);
+  // Each sees where the other's fleets are, and only its own fleets' orders.
+  assert.equal(normalizeForces(s.shown(s.hostPlayer).world.forces).fleets.find((fleet) => fleet.id === "f1").order, null);
+  assert.equal(normalizeForces(s.shown(s.guest).world.forces).fleets.find((fleet) => fleet.id === "f1").order.kind, "blockade");
   readable = false;
-  await s.request(s.guest, { t: "fleet", id: id(12), op: { op: "station", unit: "ru-fleet", to: [21, 57.5] } });
-  assert.match(s.ack(s.guest, id(12)).error, /could not be read/);
   await s.request(s.guest, { t: "fortify", id: id(13), op: { op: "fortify", points: [[20, 51], [20.6, 51.4]], level: 4 } });
   assert.match(s.ack(s.guest, id(13)).error, /could not be read/);
   // What is no op of theirs is refused in words.
-  await s.request(s.guest, { t: "fleet", id: id(14), op: { op: "sink", unit: "lv-fleet" } });
+  await s.request(s.guest, { t: "forces", id: id(14), op: { op: "sink", fleets: ["f2"] } });
   assert.match(s.ack(s.guest, id(14)).error, /Nothing was asked/);
 });
 
@@ -2492,7 +2479,7 @@ test("a country gone takes its player's queued orders with it, and what they rai
   await s.request(s.guest, { t: "pick", id: id(1), country: ESTONIA });
   await s.host.control.start();
   await s.request(s.guest, { t: "order", id: id(2), text: "Fortify Narva." });
-  await s.request(s.guest, { t: "deploy", id: id(3), name: "Narva Guard", type: "infantry", strength: 20, lng: 28.2, lat: 59.4 });
+  await s.request(s.guest, { t: "deploy", id: id(3), name: "Narva Guard", type: "air", strength: 20, lng: 28.2, lat: 59.4 });
   assert.equal(s.ack(s.guest, id(3)).ok, true);
   assert.equal(s.store.docs.actions.filter((action) => action.ownerCode === ESTONIA).length, 2);
   assert.ok(s.store.docs.world.units.some((unit) => unit.ownerCode === ESTONIA && unit.status === "pending"));
@@ -2861,7 +2848,7 @@ test("a seat the host takes back leaves the next player of that country none of 
 
 // What is only ordered stays private until the skip (decision 6), as a property of the order and its date, not of a
 // snapshot taken when a round landed or sharing began (the review of 2026-11-18, wars 5, 6; views 10).
-test("a fleet ordered, in the lobby or in a round, and a line given up are seen by the others as they stood until the skip", async () => {
+test("a line given up is seen by the others as it stood until the skip", async () => {
   const chart = { sea: (lng, lat) => lat > 55, joins: () => true, holds: (country, lng, lat) => (lat > 55 ? null : country === RUSSIA), coastOff: () => null };
   const s = setup({
     readChart: async () => chart,
@@ -2870,30 +2857,24 @@ test("a fleet ordered, in the lobby or in a round, and a line given up are seen 
       docs.game = { ...docs.game, gameDate: "2014-05-01" };
     },
   });
-  s.store.docs.world.units = [{ id: "ru-fleet", name: "Baltic Fleet", type: "naval", ownerCode: RUSSIA, strength: 90, lng: 20.5, lat: 56.5, status: "idle", posture: "patrol" }];
   s.store.docs.world.fortifications = [{ id: "built-1", name: "The Old Line", owner: RUSSIA, level: 5, points: [[20, 50], [20.6, 50.4]], building: { since: "2014-03-01", days: 90 } }];
   s.host.join(s.hostPlayer);
   s.host.join(s.guest);
   await s.request(s.guest, { t: "pick", id: id(1), country: RUSSIA });
-  // In the lobby: a fleet's order was counted seen the moment the game started.
-  await s.request(s.guest, { t: "fleet", id: id(2), op: { op: "posture", unit: "ru-fleet", posture: "holding" } });
-  assert.equal(s.ack(s.guest, id(2)).ok, true);
   await s.host.control.start();
   await s.request(s.guest, { t: "fortify", id: id(3), op: { op: "unfortify", id: "built-1" } });
   assert.equal(s.ack(s.guest, id(3)).ok, true);
   await s.request(s.hostPlayer, { t: "order", id: id(4), text: "Watch the coast" });
   const hostSees = () => s.shown(s.hostPlayer).world;
-  assert.equal(hostSees().units.find((unit) => unit.id === "ru-fleet").posture, "patrol", "the host sees the fleet as it stood");
-  assert.deepEqual(hostSees().fortifications.map((line) => line.id), ["built-1"], "and the line it had seen being built");
+  assert.deepEqual(hostSees().fortifications.map((line) => line.id), ["built-1"], "the host sees the line it had seen being built");
   assert.deepEqual(s.shown(s.guest).world.fortifications, [], "its owner gave it up");
   assert.equal(s.store.docs.world.fortifications.length, 0, "gone from the world at once, as in single player");
   // The round lands: everyone sees the world as it is.
   s.host.control.resolveNow();
   await s.clock.flush();
   await s.request(s.hostPlayer, { t: "order", id: id(5), text: "Watch the coast again" });
-  assert.equal(hostSees().units.find((unit) => unit.id === "ru-fleet").posture, "holding");
   assert.deepEqual(hostSees().fortifications, []);
-  assert.deepEqual([s.store.docs.world.seenFleetPostures, s.store.docs.world.linesGivenUp], [{}, []], "nothing kept once seen");
+  assert.deepEqual(s.store.docs.world.linesGivenUp, [], "nothing kept once seen");
 });
 
 // A hunt could name a convoy only ordered, which the hunter's view did not hold, and the smallest-number ids of the
@@ -3408,9 +3389,9 @@ test("the host refuses a request for what its game has switched off, with its re
   const before = JSON.stringify(s.store.docs.world);
   await s.request(s.guest, { t: "agent", id: id(2), op: "deploy", target: ESTONIA, spy: "", story: "" });
   assert.equal(s.ack(s.guest, id(2)).error, "This game has no espionage.");
-  await s.request(s.guest, { t: "fleet", id: id(3), op: { op: "posture", unit: "ru-fleet", posture: "withdrawing" } });
+  await s.request(s.guest, { t: "forces", id: id(3), op: { op: "fleet", fleets: ["f1"], order: { kind: "port" } } });
   assert.equal(s.ack(s.guest, id(3)).error, "This game has no navies.");
-  await s.request(s.guest, { t: "deploy", id: id(4), type: "naval", strength: 100, name: "", composition: "", lng: 20, lat: 59 });
+  await s.request(s.guest, { t: "forces", id: id(4), op: { op: "build", kind: "escorts", count: 1 } });
   assert.equal(s.ack(s.guest, id(4)).error, "This game has no navies.");
   assert.equal(JSON.stringify(s.store.docs.world), before);
   // What the game does have is taken as ever.
@@ -3600,7 +3581,7 @@ test("a player who releases part of their own land as a puppet keeps their seat 
       docs.actions.push({ id: "order-ru-puppet", status: "resolved", ownerCode: RUSSIA, text: "Release Pskov as a puppet state" });
       docs.events.push(founding({ id: "ev-pskov", from: RUSSIA, to: PSKOV, order: "order-ru-puppet" }));
       docs.world.polityOverrides[PSKOV] = { code: PSKOV, name: PSKOV, status: "active" };
-      docs.world.units = [{ id: "ru-army", name: "6th Army", type: "infantry", ownerCode: RUSSIA, strength: 90, lng: 28.3, lat: 57.8, status: "idle", source: "player" }];
+      docs.world.units = [{ id: "ru-army", name: "6th Army", type: "air", ownerCode: RUSSIA, strength: 90, lng: 28.3, lat: 57.8, status: "idle", source: "player" }];
     },
   });
   s.host.join(s.hostPlayer);

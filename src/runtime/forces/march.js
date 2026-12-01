@@ -14,7 +14,12 @@
 //   by sea         where there is no way overland it marches to a harbour,
 //                  sails from coast to coast (sealanes.js) and comes ashore at
 //                  the harbour nearest where it was sent, on a friend's coast
-//                  or an enemy's. At sea it fights nobody and is fed by its ships
+//                  or an enemy's. At sea it fights nobody and is fed by its
+//                  ships, and an enemy's warships that come upon it with none
+//                  of its own side's about cut it up (naval.js). One aboard a
+//                  transport does not march: it goes where the ship goes. It sails
+//                  only where its country has the ships to carry it (air.js
+//                  mayEmbark): with none to spare it waits at the quay
 //   what stops it  an enemy formation: nobody walks past one. It halts in
 //                  contact, and fights if either means to (combat.js). The
 //                  enemy's line: nobody walks between two of his formations
@@ -44,6 +49,7 @@ import { findRoute } from "./atlas.js";
 import { ADVANCE_KM, ARRIVED_KM, CONTACT_KM, FORCED_PACE, MARCH_KM, RAIL_KM, SEALIFT_KM, STARVED_PACE, TERRAIN_BARRED_LEVEL, TERRAIN_SLOW_PER_LEVEL, TIRED_LEAST, UNOPPOSED_PACE } from "./constants.js";
 import { drawFrom, kmBetween, pointBetween } from "./globe.js";
 import { lineAcross } from "./lines.js";
+import { mayEmbark } from "./air.js";
 import { harboursOf, nearestHarbour, seaWay } from "./sealanes.js";
 import { stockFactor } from "./supply.js";
 import { barrierBetween } from "./works.js";
@@ -146,7 +152,8 @@ export const paceIn = (run, troop, region, own = -1) => {
   }
   const forced = troop.task.forced && base !== RAIL_KM[era] ? FORCED_PACE : 1;
   const ground = region >= 0 ? 1 / (1 + TERRAIN_SLOW_PER_LEVEL * run.terrain[region]) : 1;
-  const pace = base * troop.speed * (troop.stride > 0 ? troop.stride : 1) * forced * ground * stockFactor(troop, STARVED_PACE) * tiredFactor(troop);
+  // (Over its own ground or the enemy's, the enemy holding the sky slows it: interdiction, air.js.)
+  const pace = base * troop.speed * (troop.stride > 0 ? troop.stride : 1) * forced * ground * stockFactor(troop, STARVED_PACE) * tiredFactor(troop) * (region >= 0 ? troop.airLegs ?? 1 : 1);
   // (Sent by the story to be somewhere by a date, it is hurried enough to be there: director.js.)
   return troop.drive ? Math.max(pace, troop.drive.pace) : pace;
 };
@@ -375,6 +382,12 @@ const marchOne = (run, troop) => {
       troop.leg += 1;
       const into = troop.leg < route.regions.length ? route.regions[troop.leg] : region === SEA_LEG ? route.landing ?? -1 : troop.region;
       if (into === SEA_LEG) {
+        // At the quay it sails only where its country has the ships to carry it (air.js mayEmbark); else it waits there.
+        if (troop.region >= 0 && !mayEmbark(run, troop)) {
+          troop.leg -= 1;
+          troop.waiting = "ships";
+          break;
+        }
         // Embarked: at sea it stands in no region.
         if (troop.region >= 0) run.say({ k: "embarked", id: troop.id, owner: troop.owner, at: troop.region });
         troop.region = -1;
@@ -395,6 +408,16 @@ const marchOne = (run, troop) => {
 export const moveTroops = (run) => {
   for (const troop of run.troops) {
     if (troop.gone) continue;
+    // (One aboard a transport goes where the ship goes: naval.js. One in the air flies: air.js.)
+    if (troop.aboard || troop.flight) {
+      troop.moved = 0;
+      troop.fromLng = troop.lng;
+      troop.fromLat = troop.lat;
+      troop.fromRegion = troop.region;
+      troop.pinned = false;
+      troop.stuck = "";
+      continue;
+    }
     if (troop.idle && !troop.task.goal && !Array.isArray(troop.task.then)) {
       troop.moved = 0;
       troop.fromLng = troop.lng;

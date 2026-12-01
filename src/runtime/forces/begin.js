@@ -13,6 +13,12 @@
 //                 units of the world's own list (a named field army) come with
 //                 them. Whoever had no troops on a battlefield is given its
 //                 peacetime army like anyone in a new game
+//   its fleets    "get rid of the old units system that existed in parallel
+//                 to warfronts" (the owner, 2026-11-29): the fleets of the
+//                 world's own old list of units become fleets of the forces,
+//                 once, where they lay (fleets.js); and every country with a
+//                 coast that has never had one is given the navy it keeps in
+//                 peace, in its harbours nearest its capital
 //
 // The battlefields themselves, their cells, sides and private supply, are read
 // for nothing else and are not kept by the new engine.
@@ -22,13 +28,16 @@
 import { TROOP_KINDS } from "../fronts/constants.js";
 import { decodeTroops } from "../fronts/codec.js";
 import { projectorOf } from "../fronts/frame.js";
-import { FIELD_WORKS_MOST, FULL_STRENGTH, LAND_KINDS, MEN_PER_FORMATION, STOCK_DAYS } from "./constants.js";
+import { FIELD_WORKS_MOST, FLEETS_PER_POINT, FULL_STRENGTH, LAND_KINDS, MEN_PER_FORMATION, NAVY_MOST, STOCK_DAYS } from "./constants.js";
+import { fleetKindNamed } from "./fleetNames.js";
+import { navyKinds, offshoreOf, opensOnSea } from "./naval.js";
+import { harboursOf, nearestHarbour } from "./sealanes.js";
 import { homeLng, kmBetween } from "./globe.js";
 import { FORMATIONS_PER_POINT, armyAtHome, standingSizeOf, stationsOf } from "./muster.js";
 import { nameKey } from "./parties.js";
 import { seatForces } from "./separation.js";
 import { mixTypesOf, troopTypesOf } from "./troopTypes.js";
-import { modeOf, normalizeForces, withFormations } from "./state.js";
+import { modeOf, normalizeForces, withFleets, withFormations } from "./state.js";
 
 // A troop of an old battlefield that stood in the sea of the map as the atlas
 // reads it (its sheet was coarser than the coast) comes ashore at the nearest
@@ -57,7 +66,7 @@ const onLand = (atlas, lng, lat) => {
 // own land units, added as formations: [forces, { taken, left }] (`left` those
 // that stood where the map has no land near).
 //   battlefields   world.battlefields (runtime/fronts/record.js)
-//   units          world.units: those of a land kind come too; fleets and air wings stay the world's
+//   units          the land units of the world's old list (gameState.js formerUnits): they come too
 export const forcesFromBattlefields = (forces, { atlas, battlefields = [], units = [], era = 2 } = {}) => {
   const seeds = [];
   let left = 0;
@@ -244,16 +253,129 @@ const madeUp = (all, { holders, weight, peopleGive, except = new Set() }) => {
   return callups;
 };
 
+// The forces with the fleets of the world's old list of units carried over (gameState.js formerUnits, the naval ones),
+// each where it lay (at the nearest open water, where that was ashore as the atlas reads the coast), of the kind its
+// ships were called by where that says one, its port its country's harbour nearest it. A fleet that was patrolling
+// patrols there still; any other's orders are its country's to give again. [forces, carried]
+export const fleetsFromUnits = (forces, { atlas, units = [], holderOf = null } = {}) => {
+  const seeds = [];
+  for (const unit of list(units)) {
+    const owner = clean(unit?.ownerCode ?? unit?.owner);
+    const lng = Number(unit?.lng);
+    const lat = Number(unit?.lat);
+    if (!owner || unit?.type !== "naval" || !(Number(unit.strength) > 0) || !Number.isFinite(lng) || !Number.isFinite(lat)) continue;
+    const kind = fleetKindNamed(unit.composition) || "battleline";
+    let at = [atlas.measure.flat ? lng : homeLng(lng), lat];
+    if (atlas.regionAt(at[0], at[1]) >= 0) {
+      const harbour = nearestHarbour(atlas, at[0], at[1]);
+      if (!harbour) continue;
+      at = offshoreOf(atlas, harbour);
+    }
+    const port = portOf(atlas, owner, holderOf, at);
+    seeds.push({ owner, kind, unitType: clean(unit.unitType), name: clean(unit.name), lng: at[0], lat: at[1], strength: Number(unit.strength), ...(port ? { port } : {}), state: "at-sea",
+      ...(clean(unit.posture) === "patrol" ? { order: { kind: "patrol", to: at, by: "player", state: "standing" } } : {}) });
+  }
+  const [next, added] = withFleets(normalizeForces(forces), seeds);
+  return [next, added.length];
+};
+
+// A country's harbour nearest a place, as the place off it a fleet puts into: null where it holds no coast.
+const portOf = (atlas, owner, holderOf, near) => {
+  if (typeof holderOf !== "function") return null;
+  const sea = harboursOf(atlas);
+  const key = nameKey(owner);
+  let best = null;
+  let least = Infinity;
+  for (const [region, nodes] of sea.byRegion) {
+    if (nameKey(holderOf(region)) !== key) continue;
+    for (const at of nodes) {
+      if (!opensOnSea(atlas, at)) continue;
+      const node = sea.nodes[at];
+      const km = kmBetween(node.lng, node.lat, near[0], near[1], atlas.measure);
+      if (km < least || (km === least && best && at < best.at)) {
+        least = km;
+        best = { ...node, at };
+      }
+    }
+  }
+  return best ? offshoreOf(atlas, best) : null;
+};
+
+// The forces with a peacetime navy for every holder of a coast that has never had one (state.js `navies`, as
+// `mustered` is for armies: a navy sunk is not given back for nothing). Its size goes by its weight and by what its
+// country's ships are worth (`seaWorthOf`: 0 for one with no navy at all), FLEETS_PER_POINT a point, never more than
+// NAVY_MOST; its kinds by its era's shares (naval.js navyKinds). They lie in its harbours nearest its capital, a few
+// harbours shared out, each a little further out to sea than the one before it there.
+//   holderOf    (region index) => who holds it
+//   weightOf    (name) => its weight
+//   seaWorthOf  (name) => what its ships are worth (1 an ordinary country's)
+export const raiseStandingNavies = (forces, { atlas, cities = [], holderOf, weightOf, seaWorthOf = null, era = 2 } = {}) => {
+  const all = normalizeForces(forces);
+  const sea = harboursOf(atlas);
+  const holders = new Map();
+  for (const [region, nodes] of sea.byRegion) {
+    // (Only a coast on the sea a fleet sails: harbours that open on it.)
+    if (!nodes.some((at) => opensOnSea(atlas, at))) continue;
+    const holder = clean(holderOf(region));
+    if (holder && !holders.has(nameKey(holder))) holders.set(nameKey(holder), holder);
+  }
+  const known = new Set(all.navies.map((name) => nameKey(name)));
+  const afloat = new Set(all.fleets.map((fleet) => nameKey(fleet.owner)));
+  const navies = [...all.navies];
+  const seeds = [];
+  for (const key of [...holders.keys()].sort()) {
+    if (known.has(key)) continue;
+    const owner = holders.get(key);
+    navies.push(owner);
+    if (afloat.has(key)) continue;
+    const worth = typeof seaWorthOf === "function" ? Number(seaWorthOf(owner)) : 1;
+    if (!(worth > 0)) continue;
+    const weight = typeof weightOf === "function" ? Number(weightOf(owner)) || 0 : 1;
+    const count = Math.max(1, Math.min(NAVY_MOST, Math.round(weight * FLEETS_PER_POINT * worth)));
+    // (Its harbours, those nearest its capital first: a few of them, a navy's bases.)
+    const seat = stationsOf(atlas, owner, { cities, holderOf })[0];
+    const ports = [];
+    for (const [region, nodes] of sea.byRegion) {
+      if (nameKey(holderOf(region)) !== key) continue;
+      for (const at of nodes) if (opensOnSea(atlas, at)) ports.push({ ...sea.nodes[at], at, km: seat ? kmBetween(sea.nodes[at].lng, sea.nodes[at].lat, seat.lng, seat.lat, atlas.measure) : at });
+    }
+    ports.sort((one, other) => one.km - other.km || one.at - other.at);
+    const bases = ports.slice(0, Math.max(1, Math.min(3, Math.ceil(count / 4))));
+    navyKinds(count, era).forEach((kind, index) => {
+      const base = bases[index % bases.length];
+      const port = offshoreOf(atlas, base);
+      const [lng, lat] = offshoreOf(atlas, base, 12 + 6 * Math.floor(index / bases.length));
+      seeds.push({ owner, kind, lng, lat, strength: FULL_STRENGTH, port, state: "in-port" });
+    });
+  }
+  if (seeds.length === 0 && navies.length === all.navies.length) return all;
+  const [next] = withFleets(all, seeds);
+  return normalizeForces({ ...next, navies });
+};
+
 // A world's forces as the engine first finds them: what it already keeps, else
 // read out of its old battlefields, and an army at home for everybody left without one.
 //   world     its forces, battlefields and units
 //   readers   controllerOf, groupAreas, strengthOf, weighed, militaryMix (frontTurn.js frontWorldReaders, and mixOf of its figures)
 //   menOf     (name) => all the men its people can give under arms (Game/AI/forcesTurn.js menOfPeople)
-export const beginForces = ({ world = {}, atlas, cities = [], holderOf, weightOf, weighed = null, mixOf = null, menOf = null, era = 2 } = {}) => {
+//   navies    whether the war at sea is fought (the Wars feature's navies): with it, the old list's fleets are carried
+//             over and every country with a coast is given its peacetime navy (raiseStandingNavies)
+//   seaWorthOf   (name) => what its ships are worth
+export const beginForces = ({ world = {}, atlas, cities = [], holderOf, weightOf, weighed = null, mixOf = null, menOf = null, era = 2, navies = false, seaWorthOf = null } = {}) => {
   let forces = normalizeForces(world.forces);
   let carried = { taken: 0, left: 0 };
-  if (forces.formations.length === 0 && (list(world.battlefields).length > 0 || list(world.units).some((unit) => LAND_KINDS.includes(unit?.type)))) {
-    [forces, carried] = forcesFromBattlefields(forces, { atlas, battlefields: world.battlefields, units: world.units, era });
+  // (The old list of units, as the world was last read: gameState.js keeps what it had of land and sea for this door.)
+  const former = list(world.formerUnits);
+  if (forces.formations.length === 0 && (list(world.battlefields).length > 0 || former.some((unit) => LAND_KINDS.includes(unit?.type)))) {
+    [forces, carried] = forcesFromBattlefields(forces, { atlas, battlefields: world.battlefields, units: former, era });
+  }
+  if (navies) {
+    if (forces.fleets.length === 0 && former.some((unit) => unit?.type === "naval")) {
+      let fleets = 0;
+      [forces, fleets] = fleetsFromUnits(forces, { atlas, units: former, holderOf });
+      carried = { ...carried, fleets };
+    }
+    forces = raiseStandingNavies(forces, { atlas, cities, holderOf, weightOf, seaWorthOf, era });
   }
   const before = forces.formations.length;
   forces = raiseStandingArmies(forces, { atlas, cities, holderOf, weightOf, weighed, mixOf, menOf, era, unitTypes: world.unitTypes });

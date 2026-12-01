@@ -28,19 +28,20 @@ test("with every part on nothing changes: all three on, no [Wars] block", () => 
   setActiveFeatures(null, null);
   assert.deepEqual([frontsOn(), airOn(), naviesOn()], [true, true, true]);
   assert.equal(warPartsOffBlock(), "", "the prompt is what it always was");
-  assert.deepEqual(spawned([spawn("a", "air"), spawn("n", "naval"), spawn("i", "infantry")]), ["air", "infantry", "naval"]);
+  // (Armies and fleets are the forces engine's: unit operations raise air wings alone.)
+  assert.deepEqual(spawned([spawn("a", "air"), spawn("n", "naval"), spawn("i", "infantry")]), ["air"]);
 });
 
 test("air units and navies off: no air unit or fleet is raised, and the skip is told so", () => {
   try {
     setActiveFeatures({ fronts: { air: false, navies: false } }, null);
-    assert.deepEqual(spawned([spawn("a", "air"), spawn("n", "naval"), spawn("i", "infantry")]), ["infantry"]);
+    assert.deepEqual(spawned([spawn("a", "air"), spawn("n", "naval"), spawn("i", "infantry")]), []);
     const block = warPartsOffBlock();
-    assert.match(block, /^\[Wars\]\nThis scenario's wars are fought without air units and navies\. Raise, move or fight no aircraft or fleets/);
+    assert.match(block, /^\[Wars\]\nThis scenario's wars are fought without air units and navies\. Raise, move or fight no aircraft in unitOps or fleets in force lines/);
     assert.doesNotMatch(block, /at sea/);
     setActiveFeatures({ fronts: { navies: false } }, null);
     assert.deepEqual(spawned([spawn("a", "air"), spawn("n", "naval")]), ["air"]);
-    assert.match(warPartsOffBlock(), /without navies\. Raise, move or fight no fleets/);
+    assert.match(warPartsOffBlock(), /without navies\. Raise, move or fight no fleets in force lines/);
   } finally {
     setActiveFeatures(null, null);
   }

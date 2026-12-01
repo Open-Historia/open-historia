@@ -8,7 +8,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { war, worldOf } from "../../runtime/forces/testKit.js";
-import { forcesMoments, landSpawnsAsOrders, runTurnForces } from "./forcesTurn.js";
+import { forcesMoments, runTurnForces } from "./forcesTurn.js";
 
 const legend = { A: "Aland", B: "Borduria" };
 const atWar = [war("Aland", "Borduria", { startedDate: "1941-06-01" })];
@@ -78,10 +78,6 @@ test("a player's call-up goes as far as the war room's would, never past the arm
   assert.equal(raised.done, true, JSON.stringify(raised));
   // (Its army may be 24 formations by its weight of 1: muster.js armySizeOf. One stands already.)
   assert.ok(raised.raised <= 23, `${raised.raised} called up`);
-  // And a land unit the player's order spawned the old way is the same command, raised the engine's way.
-  const spawned = landSpawnsAsOrders([{ id: "e1", impacts: { actionIds: ["act-1"], unitOps: [{ op: "spawn", unit: { type: "infantry", ownerCode: "Aland", lng: 20, lat: 52 } }] } }]);
-  assert.deepEqual(spawned[0].impacts.forces, ["raise~Aland~1~[20, 52]"]);
-  assert.deepEqual(spawned[0].impacts.actionIds, ["act-1"]);
 });
 
 test("the model is told so, and the turn tells it next time what was not carried out", () => {

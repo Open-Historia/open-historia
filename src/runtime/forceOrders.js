@@ -28,6 +28,24 @@
 //   withdraw~Germany~region: Pomorskie       its formations there fall back to its own ground
 //   lose~Germany~3~city: Kyiv                3 of its formations, those nearest there, are lost (the place may be
 //                                            left out: its weakest)
+//   fleet~Germany~4~sea: North Sea~blockade  "lets build a full naval war system into the war engine" (the owner,
+//                                            2026-11-29): its 4 fleets nearest there are sent: to `patrol` the water
+//                                            there (the default), `blockade` the coast of the enemy there (or of the
+//                                            country named: "country: Britain"), `attack` the enemy's fleets about it,
+//                                            `escort` its troops at sea there, or put into `port`; `build` lays so many
+//                                            down in its yards nearest the place. Then, if it likes, the kind of ship
+//                                            (forces/fleets.js: "submarines", "escorts", "battleships",
+//                                            "transports"). An aim and a kind are each known by being one, so either
+//                                            may stand first, and the place may be left out where the aim needs none
+//   land~Germany~10~region: Normandy         its 10 formations nearest there go by sea and land there, taking it:
+//                                            carried by its transports where it has them free, escorted by its fleets
+//   airlift~Germany~2~region: Crete          "build all those things" (the owner, 2026-11-30): its 2 formations
+//                                            nearest there are flown there (from the 1930s), and take it where it
+//                                            is the enemy's (forces/air.js)
+//   air~Germany~all~region: Kursk~strike     its wings nearest there (all of them; its air arm where it has none on
+//                                            the map) sent to `support` its troops there, `strike` the enemy's,
+//                                            `hunt` his troops at sea or in the air, or kept `grounded`
+// A fleet line may also `hunt`: go after the enemy's troops at sea and his laden transports.
 //
 // A count may be "all". A place is any name the map has, said as everything is said (nameRefs.js: "city: Kharkiv,
 // country: Ukraine"), or a region's own key. A scripted event's author picks regions on the map, and they are kept
@@ -38,9 +56,14 @@
 // The same lines for the time skip's model, for a scripted event's author (server/scriptedImpacts.js) and for the
 // stored event. Pure; it imports only the formations' names.
 
+import { fleetKindNamed } from "./forces/fleetNames.js";
 import { ATTACKING_KINDS, formationKindNamed, formationLineName } from "./forces/formationNames.js";
 
-export const FORCE_ORDER_OPS = Object.freeze(["raise", "send", "posture", "withdraw", "lose"]);
+export const FORCE_ORDER_OPS = Object.freeze(["raise", "send", "posture", "withdraw", "lose", "fleet", "land", "airlift", "air"]);
+// What a fleet line may send its fleets to do (the first, where it says none).
+export const FLEET_AIMS = Object.freeze(["patrol", "blockade", "attack", "escort", "port", "build", "hunt"]);
+// What an air line may send its wings to do (the first, where it says none: forces/air.js AIR_MISSIONS).
+export const AIR_AIMS = Object.freeze(["support", "strike", "hunt", "grounded"]);
 export const FORCE_POSTURES = Object.freeze(["defend", "attack", "all-out"]);
 export const FORCE_SEND_AIMS = Object.freeze(["hold", "attack", "take"]);
 // The most of them an event carries, and the most formations one line may name.
@@ -80,7 +103,23 @@ export const readForceOrder = (input) => {
   }
   const count = countOf(rest ? rest[0] : source.count);
   if (count === null) return null;
+  if (op === "fleet") {
+    // What follows the count: a place, an aim and a kind of ship, the aim and the kind each known by being one.
+    const after = rest ? rest.slice(1, 4) : [source.place, source.aim, source.kind];
+    const aim = after.map(fold).find((word) => FLEET_AIMS.includes(word)) ?? "patrol";
+    const kind = after.map(fleetKindNamed).find(Boolean) ?? "";
+    const place = clean(after.find((word) => clean(word) && !FLEET_AIMS.includes(fold(word)) && !fleetKindNamed(word)) ?? "");
+    return { op, country, count, aim, ...(place ? { place } : {}), ...(kind ? { kind } : {}) };
+  }
+  if (op === "air") {
+    // What follows the count: a place and an aim, the aim known by being one.
+    const after = rest ? rest.slice(1, 3) : [source.place, source.aim];
+    const aim = after.map(fold).find((word) => AIR_AIMS.includes(word)) ?? "support";
+    const place = clean(after.find((word) => clean(word) && !AIR_AIMS.includes(fold(word))) ?? "");
+    return { op, country, count, aim, ...(place ? { place } : {}) };
+  }
   const place = clean(rest ? rest[1] : source.place);
+  if ((op === "land" || op === "airlift") && !place) return null;
   if (op === "send") {
     if (!place) return null;
     // What follows the place: an aim and a formation, each known by being one.
@@ -99,6 +138,8 @@ export const forceOrderLine = (order) => {
   const count = order.count === 0 ? "all" : String(order.count ?? "");
   if (order.op === "posture") return `posture~${order.country}~${order.posture}`;
   if (order.op === "withdraw") return `withdraw~${order.country}~${order.place}`;
+  if (order.op === "fleet") return ["fleet", order.country, count, order.place ?? "", order.aim, ...(order.kind ? [order.kind] : [])].join("~");
+  if (order.op === "air") return ["air", order.country, count, ...(order.place ? [order.place] : []), order.aim].join("~");
   if (order.op === "send") {
     const formation = formationLineName(order.formation);
     return `send~${order.country}~${count}~${order.place}~${order.aim}${formation ? `~${formation}` : ""}`;

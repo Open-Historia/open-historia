@@ -114,7 +114,8 @@ test("written down, each formation is a row, and a world read back has every for
   assert.ok(written.formations.every(Array.isArray), "rows, not records");
   // What says nothing (at ease, ready, no name) is left off the end of a row.
   assert.deepEqual(written.formations[2], ["f3", "Aland", "infantry", 20.75, 51.25, 100, 0, 0, 0]);
-  assert.ok(text.length < JSON.stringify({ ...forces, formations: forces.formations.map((formation) => ({ ...formation })) }).length * 0.6);
+  // (The formations, as rows against as records: what else the forces keep is written the same either way.)
+  assert.ok(JSON.stringify(written.formations).length < JSON.stringify(forces.formations.map((formation) => ({ ...formation }))).length * 0.6);
   // Read back, by the world's own reading too: the same formations.
   assert.deepEqual(normalizeForces(written).formations, forces.formations);
   assert.deepEqual(normalizeWorldState({ forces: written }).forces.formations, forces.formations);

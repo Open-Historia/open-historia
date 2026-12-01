@@ -420,6 +420,8 @@ const copyDataOf = (run, theatre) => {
     clock: kept.clock,
     claims: kept.claims,
     callups: run.callups.filter((callup) => theatre.has(nameKey(callup.owner))).map((callup) => ({ owner: callup.owner, since: callup.since, want: callup.want, raised: callup.raised, ...(callup.unitType ? { unitType: callup.unitType } : {}) })),
+    // (And their fleets, which hold the sea lanes the copy's armies overseas are supplied by: naval.js.)
+    fleets: (run.fleets ?? []).filter((ship) => !ship.gone && theatre.has(ship.key)).map((ship) => ({ id: ship.id, owner: ship.owner, kind: ship.kind, unitType: ship.unitType, lng: ship.lng, lat: ship.lat, strength: ship.strength, port: ship.port, refit: ship.refit, cargo: ship.cargo, order: ship.order, state: ship.state })),
   };
   // (What each was in the middle of this morning: in a fight, pinned, and on the way it had found to where it is going,
   // so that the copy goes on along it as the war does, and does not find every formation's way again.)
@@ -498,6 +500,7 @@ export const trialPacketOf = (run, theatre, data = copyDataOf(run, theatre), { d
         seaOpen: has(input, "seaOpen") ? input.seaOpen(owner) : undefined,
         // (Its edge, tilt.js: a copy of the war fights it with the same.)
         edge: has(input, "edgeOf") ? input.edgeOf(owner) ?? null : undefined,
+        seaWorth: has(input, "seaWorthOf") ? input.seaWorthOf(owner) : undefined,
       };
       tables.owners.set(owner, entry);
     }
@@ -579,7 +582,7 @@ export const trialPacketOf = (run, theatre, data = copyDataOf(run, theatre), { d
     unitTypes: run.unitTypes ?? [],
     dates,
     since,
-    has: { qualityOf: has(input, "qualityOf"), menLeft: has(input, "menLeft"), armySizeOf: has(input, "armySizeOf"), musterOf: has(input, "musterOf"), mixOf: has(input, "mixOf"), seaOpen: has(input, "seaOpen"), daysSince: has(input, "daysSince"), access: has(input, "access"), edgeOf: has(input, "edgeOf") },
+    has: { qualityOf: has(input, "qualityOf"), menLeft: has(input, "menLeft"), armySizeOf: has(input, "armySizeOf"), musterOf: has(input, "musterOf"), mixOf: has(input, "mixOf"), seaOpen: has(input, "seaOpen"), daysSince: has(input, "daysSince"), seaWorthOf: has(input, "seaWorthOf"), access: has(input, "access"), edgeOf: has(input, "edgeOf") },
   };
 };
 // A copy of a war made from what it is told (trialPacketOf), on a map (atlas.js buildAtlas: the same map the war is
@@ -618,6 +621,7 @@ export const copyFromPacket = (atlas, packet, { staff = null, seed = "" } = {}) 
     mixOf: given.mixOf ? (owner) => country(owner)?.mix ?? null : null,
     seaOpen: given.seaOpen ? (owner) => country(owner)?.seaOpen ?? true : null,
     edgeOf: given.edgeOf ? (owner) => country(owner)?.edge ?? null : null,
+    seaWorthOf: given.seaWorthOf ? (owner) => country(owner)?.seaWorth ?? 1 : null,
     figuresOf: packet.figures ? (formation) => {
       const known = packet.figures[`id|${formation.id}`] ?? packet.figures[`kind|${formation.owner}|${formation.kind}`];
       return known && known !== NO_ANSWER && Object.keys(known).length > 0 ? known : null;

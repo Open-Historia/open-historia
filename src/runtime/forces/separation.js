@@ -174,7 +174,8 @@ const STILL = Object.freeze({ kind: "stand", trespass: false });
 export const keepRunApart = (run, { fresh = null } = {}) => {
   const { atlas, era } = run;
   const { measure } = atlas;
-  const live = run.troops.filter((troop) => !troop.gone && Number.isFinite(troop.lng) && Number.isFinite(troop.lat));
+  // (Those in the air are kept apart from nobody: air.js flies them, and they come down where they were sent.)
+  const live = run.troops.filter((troop) => !troop.gone && !troop.flight && Number.isFinite(troop.lng) && Number.isFinite(troop.lat));
   const come = fresh instanceof Set ? live.filter((troop) => fresh.has(troop)) : [];
   const there = come.length > 0 ? live.filter((troop) => !fresh.has(troop)) : live;
   const still = there.filter((troop) => !(troop.moved > STILL_KM));

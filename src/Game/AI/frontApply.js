@@ -15,9 +15,9 @@
 //                        its end for the next period to carry out
 //   withFrontUnits       the formations that went onto a battlefield or came back
 //   frontsLiveBlock      the [Fronts] block of a time skip's prompt
-//   frontPowers,         the old stand-ins for a front (a counter raised for a
-//   withoutFrontPowers,  power with none, the territory Director's marks) keep
-//   frontRegionTest      clear of the powers and the regions a battlefield has
+//   frontPowers,         the old stand-ins for a front (the territory Director's
+//   frontRegionTest      marks) keep clear of the powers and the regions a
+//                        battlefield has
 //
 // Every one of them does nothing, and reads nothing, in a game whose fronts are
 // switched off (frontsGate.js).
@@ -26,8 +26,6 @@ import { noteReceipt } from "../../runtime/applicationReceipt.js";
 import { JSON_URLS, loadRegionCatalog, readJson } from "../../runtime/assets.js";
 import { citiesFollowing, cityPopulationKey, cityPopulationOverridesByTileName, countryPopulationMoves, effectiveCityPopulation } from "../../runtime/cityPopulation.js";
 import { frontCitiesOf, readFrontCities } from "../../runtime/frontCities.js";
-import { MAX_UNITS_GLOBAL, MAX_UNITS_PER_POLITY } from "../../runtime/gameState.js";
-import { buildSeasBlock } from "./navalPrompt.js";
 import { budgetUnderBlockade, gdpUnderBlockade, withTurnBlockades } from "../../runtime/naval/blockade.js";
 import { arenaFor } from "../../runtime/fronts/arena.js";
 import { decodeTroops } from "../../runtime/fronts/codec.js";
@@ -242,8 +240,6 @@ const turnRunInput = ({ world, game, campaignId, loadRegions, signal, round, fro
     tempo: direction?.territoryTempo > 0 ? direction.territoryTempo : 0,
     // The same turn of the same campaign is the same run, whoever applies it and how often.
     seed: `${clean(campaignId)}|${round}|${fromDate}`,
-    // What a fleet the war at sea commissions is held to (runtime/naval/engine.js).
-    unitCaps: { perCountry: MAX_UNITS_PER_POLITY, world: MAX_UNITS_GLOBAL },
     // EXPERIMENT, in the lab: the trained staff, when its switch is on and one is shipped (runtime/fronts/mind/trained.js).
     // (A side the scenario's designer meant its war to lose is led by a plainer commander: runtime/warOutcomes.js.)
     // (And the commander a side fighting a person is given by the game's difficulty: trained.js COMMANDER_OF_DIFFICULTY.)
@@ -376,7 +372,7 @@ export const forecastTurnFronts = async ({ world = {}, game = {}, campaignId = "
     }, signal);
     const days = Number(run?.stats?.days) || 0;
     const value = run?.battlefields && days > 0
-      ? { fromDate, toDate: target, days, battlefields: run.battlefields, news: asArray(run.news), flips: asArray(run.flips), transports: asArray(run.transports), voyages: asArray(run.voyages), sea: run.sea ?? null, airStrikes: asArray(run.airStrikes), ...(asArray(given).length ? { given: asArray(given) } : {}) }
+      ? { fromDate, toDate: target, days, battlefields: run.battlefields, news: asArray(run.news), flips: asArray(run.flips), transports: asArray(run.transports), voyages: asArray(run.voyages), airStrikes: asArray(run.airStrikes), ...(asArray(given).length ? { given: asArray(given) } : {}) }
       : null;
     foreseen.set(key, value);
     while (foreseen.size > FORESEEN_KEPT) foreseen.delete(foreseen.keys().next().value);
@@ -923,10 +919,8 @@ export { scenarioFrontsPending };
 // stood, and a formation on a battlefield keeps no standing order of its own,
 // since the engine is what moves it now.
 export const withFrontUnits = (world, fronts) => {
-  // (A fleet the war at sea commissioned for a country that had none is one of the world's formations from now.)
-  const commissioned = asArray(fronts?.sea?.commissioned).filter((unit) => clean(unit?.id) && !asArray(world?.units).some((entry) => clean(entry?.id) === clean(unit.id)));
-  if (!fronts || (asArray(fronts.unitChanges).length === 0 && commissioned.length === 0)) return world;
-  const units = [...applyFrontUnitChanges(world?.units, fronts.unitChanges), ...commissioned.map((unit) => ({ ...unit }))];
+  if (!fronts || asArray(fronts.unitChanges).length === 0) return world;
+  const units = applyFrontUnitChanges(world?.units, fronts.unitChanges);
   const committed = new Set(units.filter((unit) => clean(unit?.committedTo)).map((unit) => unit.id));
   return {
     ...world,
@@ -943,17 +937,11 @@ export const withFrontUnits = (world, fronts) => {
 // battlefields as the period leaves them and what happened on them.
 // `options.orderLines: false` where the prompt states how an order line is
 // written elsewhere (frontPrompt.js FRONT_ORDER_LINES_BLOCK).
-export const frontsLiveBlock = (world, game, foreseen = null, options = {}) => [landBlock(world, game, foreseen, options), seasLiveBlock(world, game, foreseen), airStrikesLiveBlock(foreseen)].filter(Boolean).join("\n\n");
+// (The war at sea is the forces engine's, and the skip is told of it in [Forces]: forcesApply.js.)
+export const frontsLiveBlock = (world, game, foreseen = null, options = {}) => [landBlock(world, game, foreseen, options), airStrikesLiveBlock(foreseen)].filter(Boolean).join("\n\n");
 // The war room's air strikes as the period's run flew them (runtime/fronts/airStrike.js): "" when none flew, or the
 // period was not fought before the story (they are flown when the turn is applied all the same, and told the next).
 export const airStrikesLiveBlock = (foreseen = null) => (frontsOn() && airOn() ? airStrikesBlock(foreseen?.airStrikes) : "");
-
-// What the skip is told of the war at sea (navalPrompt.js), after the land's:
-// the period's battles where the period was fought beforehand, else the fleets
-// of the countries at war as they stand. "" with fronts off or no such fleet.
-export const seasLiveBlock = (world, game, foreseen = null) => (frontsOn() && naviesOn()
-  ? buildSeasBlock({ sea: foreseen?.sea ?? null, units: world?.units, wars: world?.wars, players: humanCountriesOf(game), date: clean(game?.gameDate || game?.startDate), blockades: world?.blockades, era: eraSettingOf(world) })
-  : "");
 
 // (Only where the land war is fought on battlefields: a game on the forces engine is told its war in [Forces], and the
 // battlefields' rules, "No battlefield is open now" and their reinforce lines would teach it a second order language.)
@@ -990,13 +978,6 @@ export const warRoomIntelText = ({ world, game, record, side, cities }) => warRo
 // The countries and groups the engine is fielding on a battlefield: none of
 // them is "at war with nobody on the map". [] with fronts off.
 export const frontPowers = (world) => (frontsOn() ? battlefieldPowers(world?.battlefields) : []);
-
-// The powers the unit Director would have a counter raised for, less the ones
-// a battlefield already fields (nativeUnitDirector.js missingCombatantSpawns).
-export const withoutFrontPowers = (missing, world) => {
-  const fielded = new Set(frontPowers(world).map(fold));
-  return fielded.size ? asArray(missing).filter((entry) => !fielded.has(fold(entry?.power))) : missing;
-};
 
 // The test the territory Director takes for "this region is on a battlefield"
 // (frontTurn.js battlefieldRegionTest), from the map's own catalog of regions.

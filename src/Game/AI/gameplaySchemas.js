@@ -348,16 +348,17 @@ const polityChangeSchema = {
 // Each name is said with its kind (AI/nameRefs.js): Georgia is a country and a state.
 const atSchema = { type: "string", description: "Where, in words, each name with its kind: \"region: Montana, country: United States\". Preferred to lng/lat." };
 
+// An air wing (armies and fleets are the forces engine's, directed by force lines: runtime/forceOrders.js).
 const unitSchema = {
   type: "object",
-  description: "A military unit to create on the map.",
+  description: "An air wing to create on the map.",
   properties: {
     id: textSchema("Stable unit identifier."),
     name: nonEmptyTextSchema("Display name for the unit."),
     type: {
       type: "string",
       description: "Unit type.",
-      enum: ["infantry", "armor", "air", "naval", "artillery", "garrison"],
+      enum: ["air"],
     },
     // One of the scenario's own unit types (runtime/unitTypes.js), by its name. Read in every answer; shown to the
     // model only where the scenario has some, as an enum of their names (withUnitTypeNames below).
@@ -369,7 +370,7 @@ const unitSchema = {
       minimum: 1,
       maximum: 100,
     },
-    composition: nonEmptyTextSchema("What it is made of, in a few words: \"1 carrier, 2 frigates\", \"3 tank regiments\"."),
+    composition: nonEmptyTextSchema("What it is made of, in a few words: \"2 fighter squadrons\"."),
     at: atSchema,
     lng: { type: "number", description: "Only with no `at`.", minimum: -180, maximum: 180 },
     lat: { type: "number", description: "Only with no `at`.", minimum: -90, maximum: 90 },
@@ -382,7 +383,7 @@ const unitSchema = {
     posture: {
       type: "string",
       description: "What it is DOING; the engine keeps a patrolling unit on station, so say it once.",
-      enum: ["holding", "massing", "patrol", "transit", "exercise", "blockade", "withdrawing", "assaulting"],
+      enum: ["holding", "massing", "patrol", "transit", "exercise", "withdrawing", "assaulting"],
     },
     note: textSchema("One present-tense sentence on what it is doing and where; shown to the player."),
     // kw5-units: what an air unit flies, which decides its share of fighters in an
@@ -427,7 +428,7 @@ const unitOpSchema = {
         posture: {
           type: "string",
           description: "Only when the move changes what it is doing.",
-          enum: ["holding", "massing", "patrol", "transit", "exercise", "blockade", "withdrawing", "assaulting"],
+          enum: ["holding", "massing", "patrol", "transit", "exercise", "withdrawing", "assaulting"],
         },
         note: textSchema("Brief explanation."),
       },
@@ -4047,14 +4048,10 @@ export const withoutEspionage = (tool) => pruneTool(tool, {
   drop: (field, owner) => ESPIONAGE_FIELDS.has(field) || (field === "intelligence" && owner === "polityChanges"),
 });
 
-// Air units or navies off (the Wars feature): a unit is never raised as one, and with no navy nothing blockades.
-export const withWarParts = (tool, { air = true, navies = true } = {}) => (air && navies ? tool : pruneTool(tool, {
-  keep: (field, value, values) => {
-    // A unit's type and posture: the enums that list "infantry", and "blockade".
-    if (field === "type" && values.includes("infantry")) return !((!air && value === "air") || (!navies && value === "naval"));
-    if (field === "posture" && values.includes("blockade")) return navies || value !== "blockade";
-    return true;
-  },
+// Air units off (the Wars feature): the world's units are air wings, so nothing is raised or moved by unit
+// operations; only the unit director keeps them, for a story's ship (its eventOrders).
+export const withWarParts = (tool, { air = true } = {}) => (air ? tool : pruneTool(tool, {
+  drop: (field, owner) => field === "unitOps" && owner !== "eventOrders",
 }));
 
 // The scenario's own unit types (runtime/unitTypes.js): a spawned unit's unitType offered as their names, one of

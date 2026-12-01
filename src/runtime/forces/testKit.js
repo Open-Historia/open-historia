@@ -16,7 +16,7 @@
 
 import { buildAtlas } from "./atlas.js";
 import { createForcesRun } from "./run.js";
-import { emptyForces, withArmy, withFormation, withOrder } from "./state.js";
+import { emptyForces, withArmy, withFleets, withFormation, withOrder } from "./state.js";
 import { squareMap } from "./testMap.js";
 
 export const war = (sideA, sideB, extra = {}) => ({ id: `war-${[sideA, sideB].flat().join("-")}`, status: "active", sideA: [sideA].flat(), sideB: [sideB].flat(), ...extra });
@@ -37,6 +37,13 @@ export const worldOf = ({ layout, legend, map: given = null, step = 0.5, west = 
     const [forces, formation] = withFormation(world.forces, { owner, kind: "infantry", strength: 100, stock, lng, lat, ...given });
     world.forces = forces;
     return formation;
+  };
+  // A fleet of a country put at a square of sea (or a place it names), in port there unless it says otherwise.
+  world.fleet = (owner, row, col, given = {}) => {
+    const [lng, lat] = Number.isFinite(given.lng) && Number.isFinite(given.lat) ? [given.lng, given.lat] : world.place(row, col, given.east ?? 0, given.north ?? 0);
+    const [forces, [fleet]] = withFleets(world.forces, [{ owner, kind: "battleline", strength: 100, lng, lat, port: [lng, lat], ...given }]);
+    world.forces = forces;
+    return fleet;
   };
   world.order = (given) => {
     const [forces, order] = withOrder(world.forces, given, { date: "d0" });
@@ -75,7 +82,8 @@ export const worldOf = ({ layout, legend, map: given = null, step = 0.5, west = 
     for (let day = 0; day < days; day += 1) run.step();
     const result = run.result();
     const byId = new Map(result.forces.formations.map((formation) => [formation.id, formation]));
-    return { ...result, run, at: (id) => byId.get(id), order: (id) => result.forces.orders.find((order) => order.id === id), holder: (row, col) => run.holders.holder(world.region(row, col)) };
+    const fleets = new Map(result.forces.fleets.map((fleet) => [fleet.id, fleet]));
+    return { ...result, run, at: (id) => byId.get(id), fleet: (id) => fleets.get(id), order: (id) => result.forces.orders.find((order) => order.id === id), holder: (row, col) => run.holders.holder(world.region(row, col)) };
   };
   return world;
 };

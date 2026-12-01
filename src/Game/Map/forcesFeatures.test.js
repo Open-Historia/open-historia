@@ -3,7 +3,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { emptyForces, withFormations, withOrder } from "../../runtime/forces/state.js";
-import { FORMATION_GLYPH, ORDER_COLOURS, advanceFeatures, formationFeatures, groundFeatures, orderFeatures, supplyFeatures } from "./forcesFeatures.js";
+import { readFileSync } from "node:fs";
+import { FORMATION_GLYPH, ORDER_COLOURS, advanceFeatures, formationFeatures, groundFeatures, orderFeatures, skyFeatures, supplyFeatures } from "./forcesFeatures.js";
 import { getForcesGround, resetForcesGroundForTest, setForcesGroundJobs, subscribeForcesGround } from "./forcesGround.js";
 import { getForcesGroundIds, getGroundWantedIds, resetFrontGroundForTest, setForcesGroundIds, setGroundWantedIds, subscribeForcesGroundIds } from "./frontGround.js";
 import { MAP_LAYER_ORDER } from "./mapLayerOrder.js";
@@ -209,4 +210,27 @@ test("the forces engine's layers have their place on the map", () => {
   assert.ok(index("forces-troops") > index("cities-labels") && index("forces-troops") < index("units-fill"));
   assert.ok(index("forces-orders") < index("forces-troops"));
   assert.ok(index("forces-troops-lit") < index("forces-troops") && index("forces-troops-picked") > index("forces-troops"));
+});
+
+test("wings circling are drawn: an orbit round each area a country's wings flew over, its aircraft going round it, two countries apart", () => {
+  const forces = { skies: [["Aland", 20, 50, 2, "strike"], ["Borduria", 20, 50, 6, "support"], ["Aland", 30, 50, 0, "support"]] };
+  const at = (turn) => skyFeatures(forces, { colorOf: (owner) => (owner === "Aland" ? "rgb(1, 2, 3)" : "rgb(4, 5, 6)"), turn });
+  const still = at(0);
+  assert.equal(still.orbits.features.length, 2);
+  assert.deepEqual(still.orbits.features.map((feature) => [feature.properties.owner, feature.properties.mission]), [["Aland", "strike"], ["Borduria", "support"]]);
+  // As many aircraft as wings, four at most, each on its orbit.
+  assert.deepEqual(still.planes.features.map((feature) => feature.properties.owner), ["Aland", "Aland", "Borduria", "Borduria", "Borduria", "Borduria"]);
+  // The second country's orbit is the wider, and its aircraft go round the other way.
+  const span = (feature) => Math.max(...feature.geometry.coordinates.map((point) => point[1])) - 50;
+  assert.ok(span(still.orbits.features[1]) > span(still.orbits.features[0]));
+  const later = at(0.25);
+  assert.notDeepEqual(later.planes.features[0].geometry.coordinates, still.planes.features[0].geometry.coordinates);
+  assert.deepEqual(skyFeatures({}).orbits.features, []);
+});
+
+test("those carried by sea or air wear a hull round their counter, under it", () => {
+  const layers = readFileSync(new URL("./ForcesLayers.jsx", import.meta.url), "utf8");
+  assert.match(layers, /id="forces-carriers"[\s\S]*?filter=\{\["any", \["==", \["get", "state"\], "at-sea"\], \["==", \["get", "state"\], "flying"\]\]\}[\s\S]*?id="forces-troops"/);
+  assert.match(layers, /id="forces-sky-orbits"[\s\S]*?id="forces-sky-planes"/);
+  assert.match(layers, /motionReduced\("troops"\)/);
 });

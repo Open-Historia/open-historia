@@ -56,7 +56,7 @@ import { GROUP_AREA_TINT_OPACITY } from "./GroupAreaLayers.jsx";
 import { getGroundHeldIds, setForcesGroundIds, subscribeGroundHeldIds } from "./frontGround.js";
 import { forcesGroundSettled, getForcesGround, setForcesGroundJobs, subscribeForcesGround } from "./forcesGround.js";
 import { groundJobs, regionPolygons } from "./forcesGroundJobs.js";
-import { MODE_COLOURS, baseFeatures, formationFeatures, groundFeatures, orderFeatures, supplyFeatures } from "./forcesFeatures.js";
+import { MODE_COLOURS, baseFeatures, formationFeatures, groundFeatures, orderFeatures, seaFeatures, skyFeatures, supplyFeatures } from "./forcesFeatures.js";
 import { CLOSE_IN_MS, closedAt, closingOf, fillingFeatures, fillingPockets, netsFor } from "./forcesFilling.js";
 import { createGround } from "../../runtime/forces/ground.js";
 import { normalizeForces } from "../../runtime/forces/state.js";
@@ -88,6 +88,9 @@ const NEUTRAL_LAND_COLOR = "rgb(88, 98, 110)";
 const UNOWNED_COLOR = "rgb(120, 120, 120)";
 const GROUP_COLOR = "#e11d48";
 const ACCENT = "#2bc1f3";
+// How long wings take to go once round their orbit, and how often their aircraft are moved on it.
+const ORBIT_SECONDS = 24;
+const ORBIT_TICK_MS = 120;
 
 // A counter, in px, as a battlefield's troops were drawn (FrontLayers.jsx): one with a name of its own draws larger.
 const TROOP_RADIUS = [
@@ -96,6 +99,14 @@ const TROOP_RADIUS = [
   4.75, ["case", ["get", "named"], 4.2, 3.1],
   7, ["case", ["get", "named"], 7.2, 5.6],
   10, ["case", ["get", "named"], 11, 9],
+];
+// A fleet's counter: a little larger than a formation's.
+const FLEET_RADIUS = [
+  "interpolate", ["linear"], ["zoom"],
+  2.5, ["case", ["get", "named"], 4, 3.4],
+  4.75, ["case", ["get", "named"], 5.8, 4.7],
+  7, ["case", ["get", "named"], 8.8, 7.2],
+  10, ["case", ["get", "named"], 12.6, 10.6],
 ];
 // The rampart round one that is dug in, and the ring round one picked out: this much wider than its counter.
 const TROOP_RING_RADIUS = [
@@ -271,6 +282,26 @@ const ForcesLayers = () => {
   // (useMarchReplay.js), none with Reduce motion on. Until it has, the counters are drawn as the run began.
   const troopShown = useMarchReplay({ map, forces: begun ? forces : null, troops: troopData, drawing: begun });
   const baseData = useMemo(() => (begun ? baseFeatures(forces, { colorOf: colors.counter, player }) : EMPTY), [begun, forces, colors, player]);
+  // The water each side's fleets command (runtime/forces/naval.js): what supply by sea and a blockade go by.
+  const seaData = useMemo(() => (begun ? seaFeatures(forces, { colorOf: colors.counter, player }) : EMPTY), [begun, forces, colors, player]);
+  // Where wings circled (runtime/forces/air.js): their orbits, and their aircraft going round them as time goes by
+  // (standing still with Reduce motion on).
+  const skyData = useMemo(() => (begun ? skyFeatures(forces, { colorOf: colors.counter }) : { orbits: EMPTY, planes: EMPTY }), [begun, forces, colors]);
+  useEffect(() => {
+    if (!map?.getSource || !begun || !(forces?.skies?.length > 0) || motionReduced("troops")) return undefined;
+    let timer = 0;
+    const began = performance.now();
+    const tick = () => {
+      try {
+        map.getSource("forces-sky-planes-source")?.setData(skyFeatures(forces, { colorOf: colors.counter, turn: ((performance.now() - began) / ORBIT_SECONDS / 1000) % 1 }).planes);
+      } catch {
+        /* the map is gone */
+      }
+      timer = window.setTimeout(tick, ORBIT_TICK_MS);
+    };
+    timer = window.setTimeout(tick, ORBIT_TICK_MS);
+    return () => window.clearTimeout(timer);
+  }, [map, begun, forces, colors]);
   const orderData = useMemo(
     () => (begun && roomOpen && view?.atlas ? orderFeatures(forces, { player, placeOf: (id) => view.atlas.regions[view.atlas.indexOf.get(id)]?.at ?? null }) : EMPTY),
     [begun, roomOpen, forces, player, view],
@@ -640,6 +671,41 @@ const ForcesLayers = () => {
           }}
         />
       </Source>
+      {/* The water each side's warships command: faint discs in their countries' colours, the edge dashed. */}
+      <Source id="forces-sea-source" type="geojson" data={seaData}>
+        <Layer id="forces-sea" type="fill" beforeId={lineBefore} paint={{ "fill-color": ["get", "rgb"], "fill-opacity": 0.07 }} />
+        <Layer
+          id="forces-sea-edge"
+          type="line"
+          beforeId={lineBefore}
+          layout={{ "line-cap": "round", "line-join": "round" }}
+          paint={{ "line-color": ["get", "rgb"], "line-width": ["case", ["get", "mine"], 1.4, 1], "line-opacity": 0.45, "line-dasharray": [3, 2] }}
+        />
+      </Source>
+      {/* Wings circling over the areas they flew over: an orbit each, dashed, and their aircraft on it. */}
+      <Source id="forces-sky-source" type="geojson" data={skyData.orbits}>
+        <Layer
+          id="forces-sky-orbits"
+          type="line"
+          beforeId={troopBefore}
+          layout={{ "line-cap": "round", "line-join": "round" }}
+          paint={{ "line-color": ["get", "rgb"], "line-width": ["case", ["==", ["get", "mission"], "strike"], 1.6, 1.1], "line-opacity": 0.7, "line-dasharray": [1, 2] }}
+        />
+      </Source>
+      <Source id="forces-sky-planes-source" type="geojson" data={skyData.planes}>
+        <Layer
+          id="forces-sky-planes"
+          type="circle"
+          beforeId={troopBefore}
+          paint={{
+            "circle-radius": ["interpolate", ["linear"], ["zoom"], 2.5, 2.2, 6, 3.4, 10, 5],
+            "circle-color": ["get", "rgb"],
+            "circle-stroke-width": 1.2,
+            "circle-stroke-color": ["case", ["==", ["get", "mission"], "strike"], "#ff6b6b", "#ffffff"],
+            "circle-pitch-alignment": "map",
+          }}
+        />
+      </Source>
       {/* A country's bases, from too far off for the counters of those stationed in them. */}
       <Source id="forces-bases-source" type="geojson" data={baseData}>
         <Layer
@@ -696,11 +762,28 @@ const ForcesLayers = () => {
             "circle-pitch-alignment": "map",
           }}
         />
+        {/* What carries a formation at sea or in the air: a hull round its counter, in the accent's colour. */}
+        <Layer
+          id="forces-carriers"
+          type="circle"
+          beforeId={troopBefore}
+          minzoom={Math.max(0, troopMinZoom - 1.5)}
+          filter={["any", ["==", ["get", "state"], "at-sea"], ["==", ["get", "state"], "flying"]]}
+          paint={{
+            "circle-radius": FLEET_RADIUS,
+            "circle-color": "rgba(212, 212, 216, 0.35)",
+            "circle-stroke-width": ["case", ["==", ["get", "state"], "flying"], 2, 1.2],
+            "circle-stroke-color": ACCENT,
+            "circle-stroke-opacity": 0.9,
+            "circle-pitch-alignment": "map",
+          }}
+        />
         <Layer
           id="forces-troops"
           type="circle"
           beforeId={troopBefore}
           minzoom={troopMinZoom}
+          filter={["!", ["has", "fleet"]]}
           paint={{
             "circle-radius": TROOP_RADIUS,
             "circle-color": ["get", "rgb"],
@@ -709,6 +792,24 @@ const ForcesLayers = () => {
             "circle-stroke-width": ["case", ["get", "named"], 1.8, 1],
             "circle-stroke-color": ["case", ["get", "dry"], "#ff6b6b", ["==", ["get", "state"], "fighting"], "#ffd24a", "#ffffff"],
             "circle-stroke-opacity": 0.9,
+            "circle-pitch-alignment": "map",
+          }}
+        />
+        {/* A fleet: a counter of its own, larger, its edge the colour of the sea; worn down it fades. Seen from further off
+            than a formation, as a fleet is the more there is of it. */}
+        <Layer
+          id="forces-fleets"
+          type="circle"
+          beforeId={troopBefore}
+          minzoom={Math.max(0, troopMinZoom - 1.5)}
+          filter={["has", "fleet"]}
+          paint={{
+            "circle-radius": FLEET_RADIUS,
+            "circle-color": ["get", "rgb"],
+            "circle-opacity": ["interpolate", ["linear"], ["get", "strength"], 0, 0.5, 60, 0.95],
+            "circle-stroke-width": ["case", ["get", "mine"], 2.2, 1.6],
+            "circle-stroke-color": ["case", ["==", ["get", "state"], "fighting"], "#ffd24a", ACCENT],
+            "circle-stroke-opacity": 0.95,
             "circle-pitch-alignment": "map",
           }}
         />

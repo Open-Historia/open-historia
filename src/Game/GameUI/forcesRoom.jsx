@@ -64,10 +64,9 @@ import { sendForcesOp } from "../../runtime/forcesWrites.js";
 import { formatGameDateReadable } from "../../runtime/gameDates.js";
 import { useActiveFeatures } from "../../runtime/gameFeatures.js";
 import { SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP } from "../../runtime/mobileUi.js";
-import { convoysOf, enemiesOf, fleetsOf } from "../../runtime/naval/fleetOps.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
-import { sendAirStrikeOp, sendFleetOp, sendFortifyOp } from "../../runtime/warRoomWrites.js";
+import { sendAirStrikeOp, sendFortifyOp } from "../../runtime/warRoomWrites.js";
 import { warSettingsOf } from "../../runtime/warSettings.js";
 import { ADVISOR_SLIDE } from "./advisorSlide.js";
 import { FormationWords } from "./forcesDeployedWords.jsx";
@@ -367,9 +366,24 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
   const navies = naviesOn();
   const aircraft = airOn();
   const canFortify = useMemo(() => warSettingsOf({ warSettings: world?.warSettings }).mechanics.walls === true, [world?.warSettings]);
-  const fleets = useMemo(() => (navies ? fleetsOf({ units: world?.units, pendingUnitOrders: world?.pendingUnitOrders }, player) : NO_ROWS), [navies, world?.units, world?.pendingUnitOrders, player]);
-  const enemies = useMemo(() => enemiesOf({ wars: world?.wars }, player), [world?.wars, player]);
-  const convoys = useMemo(() => convoysOf({ transports: world?.transports }, player), [world?.transports, player]);
+  // The player's fleets (runtime/forces/fleets.js), what it is at war with, and what it has at sea to escort: its
+  // transports carrying or about to carry troops, and its formations at sea.
+  const fleets = useMemo(() => (navies && forces ? forces.fleets.filter((fleet) => nameKey(fleet.owner) === nameKey(player)) : NO_ROWS), [navies, forces, player]);
+  const enemies = useMemo(() => {
+    const found = new Set();
+    for (const war of Array.isArray(world?.wars) ? world.wars : []) {
+      if (clean(war?.status) === "ended") continue;
+      const sides = [war?.sideA, war?.sideB].map((side) => (Array.isArray(side) ? side.map(clean) : []));
+      sides.forEach((side, index) => {
+        if (side.some((name) => nameKey(name) === nameKey(player))) for (const name of sides[1 - index]) if (name) found.add(name);
+      });
+    }
+    return [...found].sort();
+  }, [world?.wars, player]);
+  const fleetCover = useMemo(() => ({
+    transports: fleets.filter((fleet) => fleet.kind === "transports" && (fleet.cargo?.length > 0 || (fleet.order?.kind === "transport" && (fleet.order.state === "standing" || fleet.order.state === "under-way")))).map((fleet) => fleet.id),
+    troops: forces ? forces.formations.filter((formation) => formation.state === "at-sea" && nameKey(formation.owner) === nameKey(player)).map((formation) => formation.id) : NO_ROWS,
+  }), [fleets, forces, player]);
   const wings = useMemo(() => (aircraft && world ? airUnitsOf(world, player) : NO_ROWS), [aircraft, world, player]);
   const { reach: airReach, blast: airBlast } = useMemo(() => airReachOf({ warSettings: world?.warSettings }, game?.gameDate), [world?.warSettings, game?.gameDate]);
   const ownStrike = useCallback((entry) => nameKey(entry?.owner) === nameKey(player), [player]);
@@ -652,7 +666,13 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
       } else if (named === "aircraft" && extra?.wing && place) {
         await orderWith(sendAirStrikeOp, { ...(await strikeAtRef.current(extra.wing, extra.kind, place)), radius: strikeRadiusOf(extra.radius) });
       } else if (named === "fleet" && extra?.fleet && place) {
-        await orderWith(sendFleetOp, { op: "station", unit: extra.fleet, to: place, order: extra.station === "patrol" ? "patrol" : "move" });
+        // A fleet's place: the water it is to hold, or about which it seeks the enemy's fleets; or the coast the
+        // formations picked out are to be landed on, with the fleet escorting them (runtime/forces/ops.js).
+        if (extra.station === "landing") {
+          const region = regionAt();
+          if (!region) setNotice("Click the coast to land them on.");
+          else if (await actRef.current({ op: "landing", units: pickedRef.current, region, fleets: [extra.fleet] })) setWarRoom({ tool: "pan" });
+        } else if (await actRef.current({ op: "fleet", fleets: [extra.fleet], order: { kind: extra.station === "attack" || extra.station === "hunt" ? extra.station : "patrol", to: place } })) setWarRoom({ tool: "pan" });
       }
     });
   }, [open, orderWith]);
@@ -1045,13 +1065,16 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
           fleets={fleets}
           picked={pickedFleet}
           enemies={enemies}
-          convoys={convoys}
+          cover={fleetCover}
+          landing={pickedOwn.length}
+          era={era}
           locked={locked}
           tool={tool}
           station={station}
           onPick={pickFleet}
-          onOrder={(op) => orderWith(sendFleetOp, op)}
+          onOrder={(order) => act({ op: "fleet", fleets: [pickedFleet], order })}
           onPlace={(kind) => takeTool("fleet", { station: kind })}
+          onBuild={(kind, count) => act({ op: "build", kind, count })}
           onClose={() => setWarRoom({ fleets: false })}
         />
       )}
@@ -1350,7 +1373,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
                 {/* What the player's agents have carried off of other countries' plans (forcesIntel.jsx). */}
                 <ForcesIntel world={world} game={game} forces={forces} view={view} names={names} act={act} locked={locked} />
 
-                <FleetsList fleets={fleets} picked={pickedFleet} onPick={pickFleet} />
+                <FleetsList fleets={fleets} picked={pickedFleet} era={era} onPick={pickFleet} />
                 <AircraftList orders={strikesWaiting} flown={strikesFlown} names={wingName} onPick={pickWing} />
                 <LinesList world={world} country={player} gameDate={game?.gameDate} locked={locked} onStop={(id) => orderWith(sendFortifyOp, { op: "unfortify", id })} />
               </>

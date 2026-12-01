@@ -30,7 +30,6 @@ import { humanCountriesOf } from "../../runtime/humanPolities.js";
 import { waterTypeIds } from "../../runtime/regionTypes.js";
 import { buildAtlas } from "../../runtime/forces/atlas.js";
 import { TRIAL_CORES_MOST, createTrialPool, trialCoresOf } from "../../runtime/forces/trialPool.js";
-import { LAND_KINDS } from "../../runtime/forces/constants.js";
 import { seatForces } from "../../runtime/forces/separation.js";
 import { readGround } from "../../runtime/forces/report.js";
 import { readOperations } from "../../runtime/forces/operations.js";
@@ -38,9 +37,9 @@ import { scenarioFrontsOnForces } from "../../runtime/forces/scenarioFronts.js";
 import { normalizeScenarioFronts } from "../../runtime/fronts/scenarioFronts.js";
 import { readFrontMap, warStagesOf } from "./frontApply.js";
 import { boardsOf } from "./frontPlans.js";
-import { forcesAllowed, forcesOn, onOldBattlefields } from "./frontsGate.js";
+import { airOn, forcesAllowed, forcesOn, naviesOn, onOldBattlefields } from "./frontsGate.js";
 import { engineRegionsOf } from "./frontTurn.js";
-import { foretoldNotDone, forcesOnEvents, forcesSpan, landSpawnsAsOrders, stripForcesOps } from "./forcesTurn.js";
+import { foretoldNotDone, forcesOnEvents, forcesSpan, stripForcesOps } from "./forcesTurn.js";
 import {
   FORCES_BLOCK_MAX,
   SEA_SHUT_COVERED,
@@ -106,14 +105,15 @@ const trialPoolOf = (atlas) => {
 };
 
 // Everything the engine is told of a world that is not its forces: the map,
-// who holds what, the towns, each country's figures, who plays what
-// (forcesTurnCore.js settingFrom). The war room and the map read the same
-// (forcesSetting), so what they show is what the engine fights on.
+// who holds what, the towns, each country's figures, who plays what, and
+// whether its wars have navies and aircraft (forcesTurnCore.js settingFrom).
+// The war room and the map read the same (forcesSetting), so what they show is
+// what the engine fights on.
 const settingOf = async ({ world, game, campaignId, loadRegions }) => {
   const front = await readFrontMap(world, game, campaignId);
   const atlas = await atlasOf(front, world, loadRegions);
   if (!atlas) return null;
-  return settingFrom({ world, game, front, atlas, players: humanCountriesOf(game), groups: isActiveFeatureEnabled("groups") });
+  return settingFrom({ world, game, front, atlas, players: humanCountriesOf(game), groups: isActiveFeatureEnabled("groups"), navies: naviesOn(), air: airOn() });
 };
 
 export const forcesSetting = settingOf;
@@ -253,6 +253,10 @@ const workerOf = () => {
   return turnWorker;
 };
 
+// What of the map record the engine's map measures by (runtime/forces/globe.js measureOf), as data a worker can be
+// sent: a worker's map measured otherwise than the page's would be another map.
+const measureFieldsOf = (map) => (map && typeof map === "object" ? { flat: map.flat === true, scale: map.scale, factor: map.factor, metric: map.metric ?? null } : null);
+
 // What the engine's map of a game's map is built from: its regions, named, and the water (atlasOf builds the page's
 // own from the same).
 const mapMadeOf = async (front, world, loadRegions) => {
@@ -275,7 +279,7 @@ const fightAway = async (kind, args, { front, world, loadRegions, signal = null,
     if (!mapsInWorker.has(key)) {
       const made = await mapMadeOf(front, world, loadRegions);
       if (!made) return { none: true };
-      target.postMessage({ kind: "map", key, regions: made.regions, options: { water: made.options.water } });
+      target.postMessage({ kind: "map", key, regions: made.regions, options: { water: made.options.water, map: measureFieldsOf(made.options.map) } });
       mapsInWorker.add(key);
     }
     return new Promise((resolve, reject) => {
@@ -319,12 +323,15 @@ const fightAway = async (kind, args, { front, world, loadRegions, signal = null,
 // region in the map's own records, and the towns.
 const frontOf = (front) => ({ baseOwners: front.baseOwners, map: { key: front.map?.key ?? "", cities: list(front.map?.cities) } });
 
-// What the page knows of a game that the war reads and a worker cannot ask, as data (forcesTurnCore.js extrasOf):
-// whether the game has espionage (its agents), and every Board's operations under way that move troops
-// (runtime/forces/operations.js readOperations of frontPlans.js boardsOf).
+// What the page knows of a game that the war reads and a worker cannot ask, as data (forcesTurnCore.js extrasOf,
+// settingFrom): whether the game has espionage (its agents), every Board's operations under way that move troops
+// (runtime/forces/operations.js readOperations of frontPlans.js boardsOf), and whether its wars have navies and
+// aircraft (the Wars feature: frontsGate.js).
 const pageReadingsOf = (world, game) => ({
   espionage: isActiveFeatureEnabled("espionage"),
   operations: readOperations(boardsOf(world, game)),
+  navies: naviesOn(),
+  air: airOn(),
 });
 
 // A turn's war fought where it can be: in the worker, else on the page with the page's own map and cores (`doing`, the
@@ -369,7 +376,9 @@ export const forecastTurnForces = async ({ world = {}, game = {}, campaignId = "
   const target = clean(toDate) || fromDate;
   const round = (Number(game?.round) || 1) + 1;
   const readings = pageReadingsOf(world, game);
-  const key = [clean(campaignId), round, fromDate, target, Number(requestedDays) || 0, hashOf(JSON.stringify([world?.forces ?? null, world?.wars ?? null, world?.regionOwnershipOverrides ?? null, world?.groupAreas ?? null, world?.fortifications ?? null, readings.espionage ? list(world?.spies).map((spy) => [spy?.owner, spy?.target, spy?.status]) : [], clean(game?.difficulty), readings.operations]))].join("|");
+  // (With what the war at sea and in the air reads: the blockades the world records, the seas it names, the old list
+  // of units carried over once, the air wings and the war room's strikes, and whether the wars have navies and aircraft.)
+  const key = [clean(campaignId), round, fromDate, target, Number(requestedDays) || 0, hashOf(JSON.stringify([world?.forces ?? null, world?.wars ?? null, world?.regionOwnershipOverrides ?? null, world?.groupAreas ?? null, world?.fortifications ?? null, readings.espionage ? list(world?.spies).map((spy) => [spy?.owner, spy?.target, spy?.status]) : [], clean(game?.difficulty), readings.operations, world?.blockades ?? null, world?.seas ?? null, world?.formerUnits ?? null, readings.air ? [world?.units ?? null, world?.airStrikeOrders ?? null] : null, readings.navies, readings.air]))].join("|");
   if (foreseen.has(key)) return foreseen.get(key);
   try {
     const startedAt = Date.now();
@@ -433,15 +442,15 @@ const ownersTable = (events, orderOwners) => {
 //   orderOwners  (id) => who gave the player's order of that id: an event resolving it carries that player's command of
 //                its own troops (forcesTurn.js forcesMoments). Asked here, on the page, of every order the turn's events
 //                resolve, and sent with the war as data (ownersTable)
-// Returns { events, forces, fortifications, manpower, flips, battles, losses, incidents, days, resumedFrom, fought }
+// Returns { events, forces, fortifications, manpower, flips, battles, losses, incidents, seas, air, days, resumedFrom,
+// fought, unitChanges, airStrikeHits }
 // or null (the engine is off, or could not be run: the turn goes on without it and the forces stand).
 export const applyTurnForces = async ({ baseGame = {}, baseWorld = {}, campaignId = "", events = [], warUpdates = [], postures = [], loadRegions = null, nextGame = {}, requestedDays = 0, signal = null, onDay = null, foretold = null, orderOwners = null } = {}) => {
   if (!forcesOn(baseWorld)) return null;
   const fromDate = clean(baseGame?.gameDate);
   const toDate = clean(nextGame?.gameDate) || fromDate;
   const round = Number(nextGame?.round) || (Number(baseGame?.round) || 1) + 1;
-  // (A land formation an event raises the old way is raised the engine's way: forcesTurn.js landSpawnsAsOrders.)
-  const told = landSpawnsAsOrders(stripForcesOps(events));
+  const told = stripForcesOps(events);
   const warsAfter = list(warUpdates).length > 0 ? list(warStagesOf({ wars: baseWorld?.wars, updates: warUpdates, events: told, stopDate: toDate, round })).at(-1) ?? null : null;
   try {
     const startedAt = Date.now();
@@ -463,7 +472,8 @@ export const applyTurnForces = async ({ baseGame = {}, baseWorld = {}, campaignI
     const line = `${result.forces.formations.length} formations under arms; ${result.flips.length} regions changed hands and ${result.battles.length} fights were fought over ${result.days} days; ${again} (${Date.now() - startedAt} ms).`;
     console.info(`[OH forces] ${line}`);
     logDebugEvent("turn", `Forces: ${line}`, { flips: result.flips.length, reports: attached.reports.length, incidents: result.incidents.length, resumedFrom: fought.resumedFrom, fought: fought.days, ms: Date.now() - startedAt }, { verbose: true });
-    return { ...result, events: attached.events, resumedFrom: fought.resumedFrom, fought: fought.days };
+    // (What the air did: the world's air wings worn, gameplay.js withFrontUnits; the bombs' hits for the strikes drawn.)
+    return { ...result, events: attached.events, resumedFrom: fought.resumedFrom, fought: fought.days, unitChanges: list(result.air?.wings), airStrikeHits: list(result.air?.strikes) };
   } catch (error) {
     if (signal?.aborted || error?.name === "AbortError") throw error;
     console.warn("[forces] the forces engine could not be run for this turn; the turn goes on without it and the armies stand as they were.", error);
@@ -490,8 +500,9 @@ export const withForcesWar = (fronts, turnForces) => {
 };
 
 // A world as the forces engine leaves it after a turn: its forces written, and
-// what the old engine kept of the same armies let go (its battlefields, and
-// the land units of the world's own list, which are formations now).
+// what the old engine and the old list of units kept of the same armies and
+// fleets let go (its battlefields, and the land units and fleets carried over,
+// which are formations and fleets now: gameState.js formerUnits).
 export const withTurnForces = (world, turnForces) => {
   if (!turnForces?.forces) return world;
   return {
@@ -499,7 +510,7 @@ export const withTurnForces = (world, turnForces) => {
     forces: turnForces.forces,
     fortifications: turnForces.fortifications ?? world.fortifications,
     battlefields: [],
-    units: list(world?.units).filter((unit) => !LAND_KINDS.includes(unit?.type)),
+    formerUnits: [],
   };
 };
 

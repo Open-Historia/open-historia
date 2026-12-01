@@ -31,9 +31,13 @@
 
 import { diffGameDays } from "../../runtime/gameDates.js";
 import { forcesSpan } from "../../runtime/forces/span.js";
-import { landWorth, mixOf, readMilitary } from "../../runtime/fronts/military.js";
+import { airWorth, landWorth, mixOf, readMilitary } from "../../runtime/fronts/military.js";
+import { fliesAsAircraft } from "../../runtime/strikes.js";
+import { storyBomb } from "../../runtime/forces/air.js";
+import { decodeEventStrikes } from "./nativeFrontLedger.js";
 import { forceGroupDescription, normalizeGroupOp } from "../../runtime/groups.js";
-import { FULL_FIDELITY, FULL_STRENGTH, LAND_KINDS, MEN_PER_FORMATION, STARVING_LOSS, TRIAL_FIDELITY } from "../../runtime/forces/constants.js";
+import { ORDINARY, unitFigures } from "../../runtime/unitTypes.js";
+import { FULL_FIDELITY, FULL_STRENGTH, MEN_PER_FORMATION, STARVING_LOSS, TRIAL_FIDELITY } from "../../runtime/forces/constants.js";
 import { armySizeOf, standingSizeOf } from "../../runtime/forces/muster.js";
 import { PLANS, createCommander } from "../../runtime/forces/planner.js";
 import { forcesEdgeOf } from "../../runtime/forces/edge.js";
@@ -252,6 +256,11 @@ export const forcesMoments = ({ events = [], warsBefore = [], warsAfter = null, 
       const order = readForceOrder(line);
       if (order) moments.push({ day, order, ...(commanders.has(nameKey(order.country)) ? { commander: nameKey(order.country) } : {}) });
     }
+    // The strikes it tells of by aircraft fall on the formations where they fall, on its day (forces/air.js storyBomb).
+    for (const strike of decodeEventStrikes(impacts.strikes, event?.id)) {
+      if (strike.problem || !fliesAsAircraft(strike.weapon)) continue;
+      moments.push({ day, bomb: { owner: strike.side, target: strike.objective, count: strike.count, ref: `${clean(event?.id)}|${strike.id}` } });
+    }
     for (const raw of list(impacts.groupOps)) {
       const op = raw?.by === FORCES_MARK ? null : normalizeGroupOp(raw);
       if (!op || (op.op !== "take" && op.op !== "create" && op.op !== "release")) continue;
@@ -266,12 +275,34 @@ export const forcesMoments = ({ events = [], warsBefore = [], warsAfter = null, 
   return moments.sort((one, other) => one.day - other.day);
 };
 
+// The world's air wings as the forces engine flies them (forces/air.js): its air units on the map, at their bases, with
+// what their type makes of them (runtime/unitTypes.js) and the mission a player gave one.
+export const wingsOf = (world) => list(world?.units)
+  .filter((unit) => fold(unit?.type) === "air" && Number(unit?.strength) > 0 && Number.isFinite(Number(unit?.lng)) && Number.isFinite(Number(unit?.lat)) && fold(unit?.status) !== "pending")
+  .map((unit) => {
+    const figures = unitFigures(world?.unitTypes, unit);
+    return {
+      id: clean(unit.id),
+      owner: clean(unit.ownerCode ?? unit.owner),
+      lng: Number(unit.lng),
+      lat: Number(unit.lat),
+      strength: Number(unit.strength),
+      ...(clean(unit.mission) ? { mission: clean(unit.mission), by: "player" } : {}),
+      attack: Number(figures?.attack) > 0 ? Number(figures.attack) : 1,
+      toughness: Number(figures?.toughness) > 0 ? Number(figures.toughness) : 1,
+      ...(figures !== ORDINARY ? { own: true } : {}),
+    };
+  });
+
 // What the engine is given of a world.
 //   readers   who holds and owns each region, each country's weight, military figures, mustering and people
 //             (frontTurn.js frontWorldReaders)
 //   players   the countries and groups people play: their formations are theirs to command
 //   access    (owner, host) => whether host lets owner's troops onto its ground
-//   seaOpen   (owner) => false where it is blockaded
+//   seaOpen   (owner) => false where a blockade the world records shuts its sea (forcesTurnCore.js seaOpenOf): read with
+//             the fleets' command of each coast, runtime/forces/naval.js commandSea
+//   seaWorthOf  (owner) => what its ships are worth against an ordinary country's (0: it has no navy)
+//   seas      the seas the map names ([{ name, aliases, point }]: Game/AI/placement.js seasForMap)
 //   military  whether the scenario counts countries' own military figures (warSettings mechanics.military)
 //   script    more of what is to be so on which day, beside what the events say: [{ day, regionId | from, land }]
 //   command   who leads the countries nobody plays, as a staff's `command` (runtime/forces/staff.js): the
@@ -293,7 +324,10 @@ export const forcesMoments = ({ events = [], warsBefore = [], warsAfter = null, 
 //   operations  the Boards' operations under way that move troops (runtime/forces/operations.js readOperations): on
 //             the first day those not yet sent are, and those no longer under way are called off. null leaves the
 //             Boards out
-export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, fromDate = "", requestedDays = 0, toDate = "", seed = "", era = 2, players = [], events = [], warsAfter = null, postures = [], access = null, seaOpen = null, military = true, terrainAreas = [], script = [], command = null, drawFills = false, recordTracks = false, pool = null, spies = [], difficulty = "", outcomes = [], edgeOf = null, orderOwners = null, operations = null, fidelity = FULL_FIDELITY } = {}) => {
+//   navies   whether the game keeps navies: what crosses the sea goes in its country's transports (forces/air.js)
+//   air      whether the game's war has aircraft: the world's air wings, and the air arms of those with none on the map
+//   bombs    the war room's air strikes as they fell ([{ ref, owner, lng, lat, km, hit, day }]: runtime/fronts/airStrike.js)
+export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, fromDate = "", requestedDays = 0, toDate = "", seed = "", era = 2, players = [], events = [], warsAfter = null, postures = [], access = null, seaOpen = null, seaWorthOf = null, seas = [], military = true, terrainAreas = [], script = [], command = null, drawFills = false, recordTracks = false, pool = null, spies = [], difficulty = "", outcomes = [], edgeOf = null, orderOwners = null, operations = null, fidelity = FULL_FIDELITY, navies = false, air = false, bombs = [] } = {}) => {
   const span = forcesSpan({ fromDate, toDate, requestedDays, events });
   const moments = forcesMoments({ events, warsBefore: world.wars, warsAfter, postures, fromDate, days: span.days, dayOf: span.dayOf, orderOwners });
   const byDay = new Map();
@@ -369,6 +403,14 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
     capitalOf: typeof readers.capitalOf === "function" ? readers.capitalOf : null,
     access,
     seaOpen,
+    seaWorthOf,
+    seas,
+    navies: navies === true,
+    // The air over the war (forces/air.js): the world's air wings, what each country's air arm is worth, and the bombs.
+    wings: air === true ? wingsOf(world) : [],
+    airOf: (owner) => (air !== true ? 0 : military ? airWorth(militaryOf(owner)) : 1),
+    airArms: air === true,
+    bombs: air === true ? list(bombs) : [],
     fortifications: world.fortifications,
     terrainAreas,
     // (Its edge's power is put on its troops as each is enlisted, through edgeOf: run.js. Not here too.)
@@ -419,6 +461,10 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
         if (moment.wars) run.setWars(moment.wars);
         if (moment.holder) run.setHolder(moment.holder.regionId, moment.holder);
         if (moment.posture) lean(run, moment.posture.owner, moment.posture.posture, day);
+        if (moment.bomb) {
+          const place = placeOf(run, moment.bomb.target, moment.bomb.owner);
+          storyBomb(run, { ...moment.bomb, place });
+        }
         if (moment.order) {
           const came = carry(run, day, moment.order, moment.commander ?? "");
           run.storyOrders.push({ day, line: forceOrderWords(moment.order), ...came, ...(moment.commander ? { player: true } : {}) });
@@ -914,35 +960,6 @@ export const foretoldNotDone = (foretold, result, events, { date = "", players =
   }
   return reports;
 };
-
-// The events with every land formation they raise the old way (a unitOps spawn of a land kind: forces/constants.js
-// LAND_KINDS) raised the engine's way: a call-up of one, forming up where the old one was placed
-// (runtime/forceOrders.js `raise`). On the forces engine a land unit of the world's own list is no formation, and was
-// let go the next turn (forcesApply.js withTurnForces): the army the story raised was never there. Everything else
-// the events carry is as it was.
-export const landSpawnsAsOrders = (events) => list(events).map((event) => {
-  const impacts = isRecord(event?.impacts) ? event.impacts : null;
-  if (!impacts || !list(impacts.unitOps).length) return event;
-  const kept = [];
-  const raised = [];
-  for (const op of list(impacts.unitOps)) {
-    const unit = isRecord(op?.unit) ? op.unit : op;
-    const owner = clean(unit?.ownerCode ?? unit?.owner);
-    const land = fold(op?.op) === "spawn" && LAND_KINDS.includes(unit?.type) && owner;
-    if (!land) {
-      kept.push(op);
-      continue;
-    }
-    const lng = Number(unit.lng);
-    const lat = Number(unit.lat);
-    // (A unit of one of the scenario's own unit types is a formation of that troop type: the field after the place.)
-    const where = Number.isFinite(lng) && Number.isFinite(lat) ? `[${lng}, ${lat}]` : "";
-    const unitType = clean(unit.unitType).replace(/~/g, " ");
-    raised.push(unitType ? `raise~${owner}~1~${where}~${unitType}` : `raise~${owner}~1${where ? `~${where}` : ""}`);
-  }
-  if (raised.length === 0) return event;
-  return { ...event, impacts: { ...impacts, unitOps: kept, forces: [...list(impacts.forces), ...raised] } };
-});
 
 // The events without what the engine added to them, and without the events it
 // wrote itself: a turn applied a second time works the land war out afresh.

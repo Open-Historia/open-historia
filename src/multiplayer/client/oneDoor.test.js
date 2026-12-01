@@ -76,7 +76,7 @@ const strictHook = ({ key, wanted, held }) => {
 };
 
 // As the host's world has it: normalized, so stamped (gameState.js normalizeUnits).
-const stale = { id: "u-stale", name: "1st Army", type: "infantry", ownerCode: "Estonia", strength: 80, lng: 25, lat: 59, status: "moving", createdAt: "2014-01-01T00:00:00.000Z", updatedAt: "2014-01-01T00:00:00.000Z" };
+const stale = { id: "u-stale", name: "1st Army", type: "air", ownerCode: "Estonia", strength: 80, lng: 25, lat: 59, status: "moving", createdAt: "2014-01-01T00:00:00.000Z", updatedAt: "2014-01-01T00:00:00.000Z" };
 const GAME = {
   world: { units: [stale], markers: [{ id: "fort-1", ownerCode: "Estonia", lng: 24, lat: 59, approximate: true }] },
   game: { country: "Estonia", round: 3, gameDate: "2014-04-01" },
@@ -141,7 +141,7 @@ test("the map's units on a shared page: the stale-motion repair writes nothing t
     for (let tries = 0; tries < 100 && !units.getUnitById("u-stale"); tries += 1) await settle(10);
     await settle();
     assert.deepEqual(saves, [], "the host's world is repaired when its host plays it alone");
-    assert.deepEqual(await units.deployUnit({ type: "infantry", strength: 50, name: "2nd Army", composition: "", lng: 25, lat: 58 }), { ok: true });
+    assert.deepEqual(await units.deployUnit({ type: "air", strength: 50, name: "2nd Army", composition: "", lng: 25, lat: 58 }), { ok: true });
     await units.disbandUnit("u-stale");
     assert.deepEqual(asked.map((entry) => entry.t), ["deploy", "disband"]);
     assert.deepEqual(saves, [], "asked, never saved");
