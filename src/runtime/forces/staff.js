@@ -116,14 +116,16 @@ export const readWar = (run, owner) => {
   };
   const wars = run.warRelations ?? relations;
   const atWarWith = (region) => wars.hostile(owner, holders.holder(region)) || wars.hostile(owner, holders.land(region));
+  // (Where the story pulled its troops back from, it sends none again until the story says: Game/AI/forcesTurn.js.)
+  const heldOff = typeof run.input?.heldOff === "function" ? (region) => run.input.heldOff(owner, region) : () => false;
   const intruded = [];
   const threatened = [];
   const targets = new Map();
   for (let region = 0; region < count; region += 1) {
     if (!mine(region)) continue;
-    if (foe[region] > 0) intruded.push({ region, foe: foe[region] });
+    if (foe[region] > 0 && !heldOff(region)) intruded.push({ region, foe: foe[region] });
     // Ground the enemy has taken of its own region is to be taken back, before anything of his.
-    if (run.ground.has(region) && run.ground.shareOf(region, (name) => Boolean(name) && relations.hostile(owner, name)) > CLEAR_SHARE) {
+    if (!heldOff(region) && run.ground.has(region) && run.ground.shareOf(region, (name) => Boolean(name) && relations.hostile(owner, name)) > CLEAR_SHARE) {
       targets.set(region, { region, foe: foe[region], lawful: true, town: run.cityRegions[region] === 1, capital: run.capitalIn(region) });
     }
     let near = 0;
@@ -135,7 +137,7 @@ export const readWar = (run, owner) => {
       // (Only a war takes a staff onto the other's ground: one making an incursion on it is held off and thrown
       // out, and nothing of his is taken for it.)
       if (!atWarWith(other)) continue;
-      if (takeable(run, owner, other) && !targets.has(other)) {
+      if (takeable(run, owner, other) && !targets.has(other) && !heldOff(other)) {
         targets.set(other, { region: other, foe: foe[other], lawful: nameKey(holders.sovereign(other)) === key, town: run.cityRegions[other] === 1, capital: run.capitalIn(other) });
       }
     }

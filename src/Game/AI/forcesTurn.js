@@ -40,7 +40,7 @@ import { FAIR_EDGE, edgeOfDifficulty } from "../../runtime/forces/tilt.js";
 import { normalizeWarOutcomes } from "../../runtime/warOutcomes.js";
 import { createForcesRun } from "../../runtime/forces/run.js";
 import { createStaff } from "../../runtime/forces/staff.js";
-import { carryOutStoryOrder } from "../../runtime/forces/storyOrders.js";
+import { carryOutStoryOrder, placeOf } from "../../runtime/forces/storyOrders.js";
 import { nameKey } from "../../runtime/forces/parties.js";
 import { normalizeForces } from "../../runtime/forces/state.js";
 import { forceOrderWords, readForceOrder } from "../../runtime/forceOrders.js";
@@ -251,13 +251,26 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
   const moments = forcesMoments({ events, warsBefore: world.wars, warsAfter, postures, fromDate, days: span.days, dayOf: span.dayOf });
   const byDay = new Map();
   for (const moment of moments) (byDay.get(moment.day) ?? byDay.set(moment.day, []).get(moment.day)).push(moment);
-  const leaning = new Map();
+  // How the story leans on each staff, and where it pulled troops back from: what it said in turns before stands
+  // (world.forces postures and holdOff, state.js) until it says otherwise, and what it says in this one is kept for the
+  // next (`standing`). "posture~X~defend" holds "from then", as [Directing the War] tells it, not for a period.
+  const stored = normalizeForces(world.forces);
+  const leaning = new Map(stored.postures.map((entry) => [fold(entry.owner), entry.posture]));
+  const leaned = new Map(stored.postures.map((entry) => [fold(entry.owner), entry]));
+  const holdOff = new Map(stored.holdOff.map((entry) => [`${nameKey(entry.owner)}|${entry.regionId}`, entry]));
+  const regionIdOf = (region) => (region >= 0 ? clean(atlas?.regions?.[region]?.id) : "");
+  const lean = (run, owner, posture, day) => {
+    leaning.set(fold(owner), posture);
+    leaned.set(fold(owner), { owner: clean(owner), posture, since: run.dateOf(day) });
+    // (Told to fight again, it may go back where it was pulled out of.)
+    if (posture !== "defend") for (const key of [...holdOff.keys()]) if (key.startsWith(`${nameKey(owner)}|`)) holdOff.delete(key);
+  };
   const militaryOf = (name) => readMilitary(typeof readers.militaryOf === "function" ? readers.militaryOf(name) : null);
   const groupAreas = isRecord(readers.groupAreas) ? readers.groupAreas : {};
   const underArms = new Map();
   const menOf = menOfPeople(readers, { military });
   const played = new Set(list(players).map((name) => nameKey(name)));
-  for (const formation of normalizeForces(world.forces).formations) underArms.set(fold(formation.owner), (underArms.get(fold(formation.owner)) ?? 0) + (formation.strength / FULL_STRENGTH) * MEN_PER_FORMATION[era]);
+  for (const formation of stored.formations) underArms.set(fold(formation.owner), (underArms.get(fold(formation.owner)) ?? 0) + (formation.strength / FULL_STRENGTH) * MEN_PER_FORMATION[era]);
   // Who fights a person, and who was meant to lose, by the wars as they stand and as the ledger leaves them.
   const wars = [...list(world.wars), ...list(warsAfter)];
   const facing = facingPlayers(wars, players);
@@ -310,14 +323,26 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
     // decides, by what it has learnt, which way of fighting it calls for.
     // (By the difficulty, for those that fight a person: commanderByDifficulty.)
     staff: createStaff({ players, postureOf: (owner) => leaning.get(fold(owner)) ?? "attack", command: typeof command === "function" ? command : commanderByDifficulty({ difficulty, facing, losers, pool }) }),
+    // Where the story pulled a country's troops back from: its staff sends none there on any look, the first of a
+    // run's included, until the story sends them there itself or tells it to fight again (runtime/forces/staff.js).
+    heldOff: (owner, region) => holdOff.size > 0 && holdOff.has(`${nameKey(owner)}|${regionIdOf(region)}`),
+    standing: {
+      postures: () => [...leaned.values()],
+      holdOff: () => [...holdOff.values()],
+    },
     onDay: (run, day) => {
       for (const moment of byDay.get(day) ?? []) {
         if (moment.wars) run.setWars(moment.wars);
         if (moment.holder) run.setHolder(moment.holder.regionId, moment.holder);
-        if (moment.posture) leaning.set(fold(moment.posture.owner), moment.posture.posture);
+        if (moment.posture) lean(run, moment.posture.owner, moment.posture.posture, day);
         if (moment.order) {
           const came = carryOutStoryOrder(run, moment.order, { played });
-          if (came.posture) leaning.set(fold(moment.order.country), came.posture);
+          if (came.posture) lean(run, moment.order.country, came.posture, day);
+          // (The region a withdraw pulled its troops out of, or a send sent them to: the place it names.)
+          const placed = came.done && moment.order.place && (moment.order.op === "withdraw" || moment.order.op === "send") ? placeOf(run, moment.order.place, moment.order.country) : null;
+          const regionId = placed ? regionIdOf(placed.region) : "";
+          if (regionId && moment.order.op === "withdraw") holdOff.set(`${nameKey(moment.order.country)}|${regionId}`, { owner: clean(moment.order.country), regionId, since: run.dateOf(day) });
+          if (regionId && moment.order.op === "send") holdOff.delete(`${nameKey(moment.order.country)}|${regionId}`);
           run.storyOrders.push({ day, line: forceOrderWords(moment.order), ...came });
         }
       }

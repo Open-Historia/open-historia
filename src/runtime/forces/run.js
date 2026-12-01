@@ -126,6 +126,9 @@ const terrainOf = (atlas, areas) => {
 //   players          the countries people play: the script orders none of their formations
 //   onDay            (run, day) => what the caller puts on this day (orders through run.give, wars through run.setWars)
 //   staff            (run, day) => the orders of countries nobody plays
+//   heldOff          (owner, region) => whether the story pulled owner's troops back from that region, so its staff
+//                    sends none there (staff.js readWar)
+//   standing         { postures(), holdOff() }: what the story told the staffs, as the run's forces are to keep it
 //   recordTracks     whether the way each formation goes is kept, for the map's arrows (tracks.js): only for a run
 //                    whose forces the world keeps
 //   fidelity         how finely the ground is worked out (constants.js FULL_FIDELITY, TRIAL_FIDELITY): in full but
@@ -911,6 +914,9 @@ export const createForcesRun = (input = {}) => {
       shares: kept.shares,
       spots: run.ground.spots(),
       callups: run.callups.map(({ began: _began, ...callup }) => callup),
+      // (What the story told the staffs and stands, as the period leaves it: the caller's, else as it was. state.js)
+      postures: typeof input.standing?.postures === "function" ? input.standing.postures() : stored.postures,
+      holdOff: typeof input.standing?.holdOff === "function" ? input.standing.holdOff() : stored.holdOff,
       // (Who has been given its peacetime army, and at what size, goes on as it came: begin.js reads it next turn.)
       mustered: stored.mustered,
       guessed: stored.guessed,

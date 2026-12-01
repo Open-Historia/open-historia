@@ -64,6 +64,10 @@
 //                 from: { regionId: [[to, base, [[since, row], ...]], ...] } (goneOf below; null where the run that
 //                 wrote the forces kept no such record)
 //     tracks      the way each formation went in the last run, made small (tracks.js), for the map's arrows
+//     postures    [{ owner, posture, since }]: how the story leaned on a country's staff (defend, attack, all-out),
+//                 standing from that date until the story leans on it again (Game/AI/forcesTurn.js)
+//     holdOff     [{ owner, regionId, since }]: where the story pulled a country's troops back from (a withdraw):
+//                 its staff does not send them back there until the story sends them, or tells it to attack again
 //     returned    [{ owner, strength }]: the formations stood down since the last turn, as their strength summed
 //                 (100 a formation at full strength), whose men go home to their people when the turn is applied
 //                 (Game/AI/forcesTurn.js runTurnForces); a run's forces carry none
@@ -309,7 +313,32 @@ function writtenDown() {
 export const SEATED = 1;
 // (Forces with no formations have nobody to keep apart.)
 const seatedOf = (value, formations) => (formations.length === 0 || Number(value) >= SEATED ? SEATED : 0);
-export const emptyForces = () => read({ v: FORCES_VERSION, next: 1, formations: [], armies: [], orders: [], lines: {}, clock: 0, claims: {}, bases: {}, shares: {}, spots: {}, callups: [], mustered: [], guessed: [], perPoint: FORMATIONS_PER_POINT, seated: SEATED, filled: [], gone: null, tracks: emptyTracks(), returned: [] });
+export const emptyForces = () => read({ v: FORCES_VERSION, next: 1, formations: [], armies: [], orders: [], lines: {}, clock: 0, claims: {}, bases: {}, shares: {}, spots: {}, callups: [], mustered: [], guessed: [], perPoint: FORMATIONS_PER_POINT, seated: SEATED, filled: [], gone: null, tracks: emptyTracks(), returned: [], postures: [], holdOff: [] });
+
+// What the story has told the staffs and stands until it says otherwise (`postures`, `holdOff`).
+const STANDING_MOST = 2000;
+const POSTURE_WORDS = Object.freeze(["defend", "attack", "all-out"]);
+export const posturesOf = (value) => {
+  const kept = new Map();
+  for (const entry of list(value)) {
+    const owner = clean(entry?.owner);
+    if (!owner || !POSTURE_WORDS.includes(entry?.posture) || (!kept.has(owner.toLowerCase()) && kept.size >= STANDING_MOST)) continue;
+    // (The newest said stands; the name as it was first spelled.)
+    kept.set(owner.toLowerCase(), { owner: kept.get(owner.toLowerCase())?.owner ?? owner, posture: entry.posture, since: clean(entry?.since, 40) });
+  }
+  return [...kept.values()];
+};
+export const holdOffOf = (value) => {
+  const kept = new Map();
+  for (const entry of list(value)) {
+    const owner = clean(entry?.owner);
+    const regionId = clean(entry?.regionId, 80);
+    const key = `${owner.toLowerCase()}|${regionId}`;
+    if (!owner || !regionId || (!kept.has(key) && kept.size >= STANDING_MOST)) continue;
+    kept.set(key, { owner, regionId, since: clean(entry?.since, 40) });
+  }
+  return [...kept.values()];
+};
 
 // The formations stood down and not yet sent home (`returned`): a country once, its strength summed.
 const RETURNED_MOST = 4000;
@@ -776,7 +805,7 @@ const readForces = (value) => {
   const claims = claimsOf(value.claims);
   const mustered = musteredOf(value.mustered);
   const guessed = musteredOf(value.guessed);
-  return read({ v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), clock: Math.round(numberIn(value.clock, 0, 1e7, 0)), claims, bases: basesOf(value.bases, claims), shares: sharesOf(value.shares, claims), spots: spotsOf(value.spots, claims), callups: callupsOf(value.callups), mustered, guessed, perPoint: perPointOf(value.perPoint, mustered, formations), seated: seatedOf(value.seated, formations), filled: filledOf(value.filled), gone: goneOf(value.gone), tracks: tracksOf(value.tracks, seen), returned: returnedOf(value.returned) });
+  return read({ v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), clock: Math.round(numberIn(value.clock, 0, 1e7, 0)), claims, bases: basesOf(value.bases, claims), shares: sharesOf(value.shares, claims), spots: spotsOf(value.spots, claims), callups: callupsOf(value.callups), mustered, guessed, perPoint: perPointOf(value.perPoint, mustered, formations), seated: seatedOf(value.seated, formations), filled: filledOf(value.filled), gone: goneOf(value.gone), tracks: tracksOf(value.tracks, seen), returned: returnedOf(value.returned), postures: posturesOf(value.postures), holdOff: holdOffOf(value.holdOff) });
 };
 
 // A new id of a kind ("f" a formation, "a" an army, "o" an order), and the forces with the number spent.
