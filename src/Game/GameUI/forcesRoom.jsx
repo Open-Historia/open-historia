@@ -83,6 +83,7 @@ import { ArmyPlate, CallUpPlate, StandDownPlate } from "./forcesPlates.jsx";
 import { FormationPlate } from "./forcesFormation.jsx";
 import { requestDiplomaticChat } from "./chat.jsx";
 import { ForcesGeneralPanel } from "./forcesGeneral.jsx";
+import { COUNCIL_TALK } from "../../runtime/generalTalks.js";
 import { weatherAhead } from "./forcesWeather.js";
 import { ForcesWeatherAhead } from "./forcesWeatherAhead.jsx";
 import { ForcesRail } from "./forcesRail.jsx";
@@ -994,7 +995,23 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
   }, [onResize, onResizeEnd]);
 
   const locked = turnRunning || busy;
-  const talkArmy = talking ? armies.find((army) => army.id === talking) ?? null : null;
+  // All of the player's generals at once, as one army is spoken to: their armies told together.
+  const council = useMemo(() => {
+    if (armies.length < 2) return null;
+    const count = armies.reduce((sum, army) => sum + army.count, 0);
+    return {
+      id: COUNCIL_TALK,
+      council: true,
+      name: "",
+      general: "",
+      generals: armies.map((army) => army.general).filter(Boolean),
+      count,
+      strength: count > 0 ? Math.round(armies.reduce((sum, army) => sum + army.strength * army.count, 0) / count) : 0,
+      fighting: armies.reduce((sum, army) => sum + army.fighting, 0),
+      dry: armies.reduce((sum, army) => sum + army.dry, 0),
+    };
+  }, [armies]);
+  const talkArmy = talking === COUNCIL_TALK ? council : talking ? armies.find((army) => army.id === talking) ?? null : null;
   const begun = mine.length > 0 || (forces?.formations?.length ?? 0) > 0;
   const panelWidth = `calc(${width || WAR_ROOM_WIDTH} + ${SAFE_RIGHT})`;
   // The tools are out while the map is in sight: always beside the drawer, and on a phone once the drawer is folded down.
@@ -1429,6 +1446,12 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
 
                 {/* The armies, and the formations in none. */}
                 <Heading>Armies</Heading>
+                {/* All the generals at once: one request for all of them (forcesGeneral.jsx). */}
+                {council && (
+                  <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "0.3rem" }}>
+                    <button type="button" className="oh-tap" onClick={() => setTalking(COUNCIL_TALK)} data-oh-war-room-speak-all="" title="Speak to all your generals at once: one request for all of them" style={linkStyle}>Speak to all generals</button>
+                  </div>
+                )}
                 <div onPointerLeave={() => setWarRoom({ pointedArmy: "" })}>
                   {armies.length === 0 && <div style={{ ...softText, marginTop: "0.35rem" }}>None yet. Pick formations out on the map and press Army.</div>}
                   {armies.map((army) => (

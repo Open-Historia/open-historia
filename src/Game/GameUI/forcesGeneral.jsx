@@ -23,7 +23,7 @@
 // is back in the box, and nothing is kept of it.
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { askArmyGeneral } from "../AI/gameplayLazy.js";
+import { askArmyGeneral, askGeneralsTogether } from "../AI/gameplayLazy.js";
 import { isSimulationBusy } from "../AI/simulationStatus.js";
 import { inSharedGame } from "../../multiplayer/client/sharedGameBridge.js";
 import { isComposerSendKey } from "../../runtime/composerKeys.js";
@@ -101,6 +101,8 @@ const ForcesGeneralPanel = ({ army, world, game, locked = false, turnRunning = f
   // (Which game it is, for a shared game's talk, which is kept on this page under it.)
   const campaign = clean(getLibraryState()?.activeGameId);
   const armyId = army?.id ?? "";
+  // All of the player's generals at once (its talk kept as COUNCIL_TALK).
+  const council = army?.council === true;
   const [lines, setLines] = useState(() => readTalk({ world, shared, campaign, armyId }));
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
@@ -140,7 +142,10 @@ const ForcesGeneralPanel = ({ army, world, game, locked = false, turnRunning = f
     setDraft("");
     let answer = null;
     try {
-      answer = await askArmyGeneral({ armyId, text, talk: before, signal: controller.signal });
+      // (All of them at once: one request for all, never one each.)
+      answer = council
+        ? await askGeneralsTogether({ text, talk: before, signal: controller.signal })
+        : await askArmyGeneral({ armyId, text, talk: before, signal: controller.signal });
     } catch (error) {
       // Nothing came of it: what was written is back in the box, and nothing is kept.
       if (mounted.current) {
@@ -166,7 +171,7 @@ const ForcesGeneralPanel = ({ army, world, game, locked = false, turnRunning = f
         notes.push({ kind: "refused", written: "", reason: String(error?.message || error) });
       }
     }
-    const reply = { who: "general", text: answer.say, date, ...(given.length > 0 ? { orders: given } : {}), ...(notes.length > 0 ? { notes } : {}) };
+    const reply = { who: "general", text: answer.say, date, ...(answer.objection ? { objection: answer.objection } : {}), ...(given.length > 0 ? { orders: given } : {}), ...(notes.length > 0 ? { notes } : {}) };
     if (mounted.current) {
       setLines([...before, mine, reply]);
       setBusy(false);
@@ -176,7 +181,7 @@ const ForcesGeneralPanel = ({ army, world, game, locked = false, turnRunning = f
     } catch (error) {
       if (mounted.current) setProblem(String(error?.message || error));
     }
-  }, [draft, busy, locked, armyId, game?.gameDate, shared, campaign]);
+  }, [draft, busy, locked, armyId, council, game?.gameDate, shared, campaign]);
 
   const cancel = () => controllerRef.current?.abort(new DOMException("Cancelled.", "AbortError"));
   const cannotSend = busy || locked || !draft.trim();
@@ -191,10 +196,11 @@ const ForcesGeneralPanel = ({ army, world, game, locked = false, turnRunning = f
         <button type="button" className="oh-tap" onClick={onClose} title="Back to the war room" aria-label="Back to the war room" style={{ ...keyStyle(false, false), flex: "0 0 auto", fontSize: "0.9rem", padding: "0.25rem 0.5rem" }}>‹</button>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ color: BONE, fontSize: "0.84rem", fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-            {general ? <Name>{general}</Name> : <>The general</>}
+            {council ? <>All your generals</> : general ? <Name>{general}</Name> : <>The general</>}
           </div>
           <div style={{ ...softText, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-            {army.name && <><Name>{army.name}</Name> · </>}{army.count} formations at {army.strength}%
+            {council && army.generals?.length > 0 && <><Name>{army.generals.join(", ")}</Name> · </>}
+            {!council && army.name && <><Name>{army.name}</Name> · </>}{army.count} formations at {army.strength}%
             {army.fighting > 0 && <> · {army.fighting} fighting</>}
             {army.dry > 0 && <span style={{ color: ALARM }}> · {army.dry} out of supply</span>}
           </div>
@@ -214,6 +220,12 @@ const ForcesGeneralPanel = ({ army, world, game, locked = false, turnRunning = f
               <div style={{ display: "flex", justifyContent: his ? "flex-start" : "flex-end", marginTop: "0.35rem" }}>
                 <div style={{ ...trayStyle(!his), color: BONE, fontSize: "0.8rem", lineHeight: 1.45, maxWidth: "92%", padding: "0.45rem 0.6rem" }}>
                   {line.text && <div data-no-translate dir="auto" style={{ overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}>{line.text}</div>}
+                  {/* He objected (armyGeneral.js GENERAL_STANCES): why, in his words, and no order of his was given. */}
+                  {line.objection && (
+                    <div role="alert" data-oh-general-objection="" style={{ ...softText, borderTop: line.text ? "1px solid var(--oh-grey-border)" : "none", color: ALARM, marginTop: line.text ? "0.4rem" : 0, paddingTop: line.text ? "0.35rem" : 0 }}>
+                      <span style={{ fontWeight: 650 }}>Objects:</span> <Name>{line.objection}</Name> No order was given. Say it again to have it carried out.
+                    </div>
+                  )}
                   {(line.orders ?? []).map((order, index) => (
                     <div key={`order-${index}`} data-oh-general-order="" style={{ ...softText, borderTop: index === 0 && line.text ? "1px solid var(--oh-grey-border)" : "none", marginTop: index === 0 && line.text ? "0.4rem" : 0, paddingTop: index === 0 && line.text ? "0.35rem" : "0.1rem" }}>
                       <span style={{ color: AMBER, fontWeight: 650 }}>Order given:</span> <OrderWords order={order} />

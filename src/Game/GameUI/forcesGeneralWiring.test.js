@@ -96,11 +96,13 @@ test("in a shared game the host is asked, told only that a general gave it, and 
 });
 
 test("one thing said is one request, and one that fails costs nothing else", () => {
-  assert.match(panel, /import \{ askArmyGeneral \} from "\.\.\/AI\/gameplayLazy\.js";/);
+  assert.match(panel, /import \{ askArmyGeneral, askGeneralsTogether \} from "\.\.\/AI\/gameplayLazy\.js";/);
   assert.equal(panel.match(/askArmyGeneral\(/g).length, 1, "asked in one place, once a message");
-  assert.match(panel, /answer = await askArmyGeneral\(\{ armyId, text, talk: before, signal: controller\.signal \}\);/);
+  // (All the generals at once is one request too, for all of them: never one each.)
+  assert.equal(panel.match(/askGeneralsTogether\(/g).length, 1);
+  assert.match(panel, /answer = council\s*\? await askGeneralsTogether\(\{ text, talk: before, signal: controller\.signal \}\)\s*: await askArmyGeneral\(\{ armyId, text, talk: before, signal: controller\.signal \}\);/);
   // What failed is undone: what was written is back in the box, the talk is as it was, and nothing is kept.
-  const failed = panel.slice(panel.indexOf("} catch (error) {", panel.indexOf("answer = await askArmyGeneral(")), panel.indexOf("// His orders, sent as the room's own are."));
+  const failed = panel.slice(panel.indexOf("} catch (error) {", panel.indexOf("answer = council")), panel.indexOf("// His orders, sent as the room's own are."));
   assert.match(failed, /setLines\(before\);/);
   assert.match(failed, /setDraft\(text\);/);
   assert.match(failed, /if \(!controller\.signal\.aborted\) setProblem\(String\(error\?\.message \|\| error\)\);/);

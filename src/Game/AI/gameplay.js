@@ -622,7 +622,7 @@ import { buildPublicPoliticalView, normalizePoliticalIntelligenceAssessment } fr
 import { placeFeedReadingLanguage, placeFeedPlace, normalizePlaceFeedPosts, normalizePlaceFeedTrends } from "../../runtime/placeFeed.js";
 import { getStoredLanguage, languageDisplayName, readingLanguageName } from "../../runtime/i18n.js";
 import { describePlaceFeedPlace, placeFeedPlaceLabel, placeFeedRequest } from "./placeFeedContext.js";
-import { generalVariables, readGeneralAnswer } from "./armyGeneral.js";
+import { councilBriefing, generalVariables, readGeneralAnswer } from "./armyGeneral.js";
 import { layOutGeneralOps, readingOf } from "../../runtime/forces/generalFormations.js";
 import { buildBriefing } from "../../runtime/forces/briefing.js";
 import { buildRealHistoryDirective } from "./futureHistoryBoundary.js";
@@ -13837,6 +13837,54 @@ export const askArmyGeneral = async ({ armyId = "", text = "", talk = [], signal
   // (His order to several formations is laid out in the formation the place calls for: runtime/forces/generalFormations.js.)
   const reading = readingOf({ atlas: setting.atlas, era: setting.era, cities: setting.cities, forces: bundle.world.forces, wars: bundle.world.wars, controllerOf: setting.readers.controllerOf, sovereignOf: setting.readers.sovereignOf, groupOf: (id) => normalizeString(groupAreas[id]), isGroup: setting.readers.isGroup, kinOf: setting.readers.groupOwnerOf });
   return layOutGeneralOps(readGeneralAnswer(payload, briefing), reading, army.owner);
+};
+
+// All of the player's generals spoken to at once, from the war room (GameUI/forcesGeneral.jsx): ONE request for all
+// of them, never one each. Each army's briefing is made as for its own general, and they are told as one
+// (armyGeneral.js councilBriefing); the answer is read, and nothing written, as one general's is.
+//   text, talk   what the player said, and what was said to all of them so far (runtime/generalTalks.js COUNCIL_TALK)
+// Returns { say, ops, notes, objection? } (armyGeneral.js readGeneralAnswer).
+export const askGeneralsTogether = async ({ text = "", talk = [], signal = null } = {}) => {
+  const said = normalizeString(text);
+  if (!said) throw new Error("Nothing was said.");
+  const bundle = await readGameStateBundle({ force: true });
+  const player = normalizeString(bundle.game?.country);
+  const armies = normalizeArray(bundle.world?.forces?.armies).filter((entry) => normalizeString(entry?.owner).toLowerCase() === player.toLowerCase());
+  if (armies.length === 0) throw new Error("You have no army to speak to.");
+  const setting = await forcesSetting({ world: bundle.world, game: bundle.game, campaignId: activeCampaignId(), loadRegions: createRenderedRegionsReader() });
+  if (!setting) throw new Error("The map could not be read.");
+  const groupAreas = setting.readers.groupAreas ?? {};
+  const briefing = councilBriefing(armies.map((army) => buildBriefing({
+    atlas: setting.atlas,
+    cities: setting.cities,
+    era: setting.era,
+    forces: bundle.world.forces,
+    wars: bundle.world.wars,
+    army,
+    date: normalizeString(bundle.game?.gameDate),
+    controllerOf: setting.readers.controllerOf,
+    sovereignOf: setting.readers.sovereignOf,
+    groupOf: (id) => normalizeString(groupAreas[id]),
+    isGroup: setting.readers.isGroup,
+    capitalOf: setting.readers.capitalOf,
+    kinOf: setting.readers.groupOwnerOf,
+    unitTypes: bundle.world.unitTypes,
+  })));
+  if (!briefing) throw new Error("Your armies have no formations.");
+  const variables = await buildTemplateVariables(bundle, { taskKey: "armyGeneral" });
+  const { payload } = await runJsonTask("armyGeneral", {
+    signal,
+    userMessage: said,
+    agentKind: "advisor",
+    salvage: true,
+    variables: {
+      ...variables,
+      ...generalVariables({ briefing, talk, language: readingLanguageName(normalizeString(bundle.world?.language || bundle.game?.language), { chat: true }) }),
+    },
+    validatePayload: (candidate) => (normalizeString(candidate?.say) || normalizeArray(candidate?.orders).length > 0 ? "" : "say must hold what the generals answer."),
+  });
+  const reading = readingOf({ atlas: setting.atlas, era: setting.era, cities: setting.cities, forces: bundle.world.forces, wars: bundle.world.wars, controllerOf: setting.readers.controllerOf, sovereignOf: setting.readers.sovereignOf, groupOf: (id) => normalizeString(groupAreas[id]), isGroup: setting.readers.isGroup, kinOf: setting.readers.groupOwnerOf });
+  return layOutGeneralOps(readGeneralAnswer(payload, briefing), reading, player);
 };
 
 // What the player's generals answer when he speaks to them over one battlefield

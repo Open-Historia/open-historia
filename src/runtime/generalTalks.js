@@ -27,6 +27,8 @@
 import { formationKindOf } from "./forces/formationNames.js";
 
 export const TALK_LINES_KEPT = 40;
+// The talk with all of a player's generals together (Game/AI/armyGeneral.js councilBriefing): no army's own.
+export const COUNCIL_TALK = "council";
 export const TALK_TEXT_MOST = 2400;
 export const TALK_ARMIES_KEPT = 60;
 const ORDERS_MOST = 16;
@@ -66,8 +68,10 @@ export const talkLine = (value) => {
   const text = said(value.text);
   const orders = list(value.orders).map(orderShown).filter(Boolean).slice(0, ORDERS_MOST);
   const notes = list(value.notes).map(noteShown).filter(Boolean).slice(0, NOTES_MOST);
-  if (!text && orders.length === 0 && notes.length === 0) return null;
-  return { who: value.who, text, date: clean(value.date, 40), ...(orders.length > 0 ? { orders } : {}), ...(notes.length > 0 ? { notes } : {}) };
+  // (Where he objected, why: no order of his was given with it. Game/AI/armyGeneral.js GENERAL_STANCES.)
+  const objection = value.who === "general" ? said(value.objection) : "";
+  if (!text && !objection && orders.length === 0 && notes.length === 0) return null;
+  return { who: value.who, text, date: clean(value.date, 40), ...(objection ? { objection } : {}), ...(orders.length > 0 ? { orders } : {}), ...(notes.length > 0 ? { notes } : {}) };
 };
 
 // Every army's talk as a world keeps it: each read through its bounds.
@@ -93,7 +97,8 @@ export const withTalkLines = (talks, armyId, lines, { armies = null } = {}) => {
   if (key && added.length > 0) all[key] = [...(all[key] ?? []), ...added].slice(-TALK_LINES_KEPT);
   if (armies) {
     const there = new Set(list(armies).map((id) => clean(id, 40)));
-    for (const id of Object.keys(all)) if (!there.has(id)) delete all[id];
+    // (The talk with all the generals together is no army's, and is kept while there are any: COUNCIL_TALK.)
+    for (const id of Object.keys(all)) if (!there.has(id) && !(id === COUNCIL_TALK && there.size > 0)) delete all[id];
   }
   return all;
 };
