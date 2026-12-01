@@ -126,6 +126,9 @@ export const PUBLIC_WORLD_KEYS = Object.freeze([
 
 // The narrator's and the engine's own. Never in any view.
 export const HOST_ONLY_WORLD_KEYS = Object.freeze([
+  // The land units and fleets of an old save's list of units, kept for the forces engine to carry over once
+  // (gameState.js; runtime/forces/begin.js): the engine runs on the host, and every view has the forces they became.
+  "formerUnits",
   // Ground taken from countries at peace, kept for the next skip to ask whether it means war (runtime/incursions.js):
   // the skip's to read. What was taken is on everybody's map already.
   "incursions",

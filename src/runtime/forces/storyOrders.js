@@ -17,16 +17,27 @@
 //   withdraw   its formations in the place's region, or within WITHDRAW_KM of the place, fall back to the nearest
 //              ground of its own
 //   lose       so many of its formations are lost, those nearest the place, or its weakest where none is named
+//   fleet      its fleets nearest the place (of the kind said, where one is), so many, given the order the aim says
+//              (naval.js): patrol the water there, blockade the coast of the enemy there (or of the country named),
+//              attack the enemy's fleets about it, escort its troops at sea there, or put into port; or `build`: so
+//              many laid down in its yards nearest the place, launched when their days are done
+//   land       its formations nearest the place, so many, go by sea and land in the place's region, taking it: carried
+//              by its transports where it has them free, escorted by its warships nearest them (naval.js landTroops)
 //
 // A country somebody plays is commanded by its player: the story raises, sends, leans on and pulls back none of its
 // formations. What befalls it (lose) still befalls it.
 //
 // Places are found by name on the engine's own map (its regions and towns), by a region's own key, or by the key a
-// scripted event's map pick carries ("region: Pomorskie #PL-22"): placeOf.
+// scripted event's map pick carries ("region: Pomorskie #PL-22"); and a sea by the name the map knows it by ("sea: North
+// Sea": the run's `seas`): placeOf.
 //
 // Pure, the same on every machine, and runs in bare node.
 
 import { placeKeyOf, readForceOrder } from "../forceOrders.js";
+import { BUILD_DAYS, COMMAND_KM } from "./constants.js";
+import { isWarship } from "./fleets.js";
+import { harboursHeldBy, offshoreOf } from "./naval.js";
+import { harboursOf, nearestHarbour } from "./sealanes.js";
 import { refugeOf } from "./combat.js";
 import { deployAttack, deployDefence } from "./deploy.js";
 import { kmBetween } from "./globe.js";
@@ -38,7 +49,8 @@ export const WITHDRAW_KM = 80;
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 // A name as two spellings of it are told to be one: case, accents and punctuation aside.
 const fold = (value) => clean(value).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-const KINDS = new Set(["city", "region", "country"]);
+const KINDS = new Set(["city", "region", "country", "sea"]);
+const LIVE = new Set(["standing", "under-way"]);
 
 // The map's names, kept with the run: region names and town names, folded, to where they are.
 const namesOf = (run) => {
@@ -101,6 +113,16 @@ export const placeOf = (run, written, owner = "") => {
   }
   const key = fold(name);
   if (!key) return null;
+  // A sea: open water the map names, where it lies (the run's `seas`: their names and other names). No region.
+  const seaNamed = () => {
+    for (const sea of Array.isArray(run.input?.seas) ? run.input.seas : []) {
+      const names = [sea?.name, ...(Array.isArray(sea?.aliases) ? sea.aliases : [])].map(fold).filter(Boolean);
+      const point = Array.isArray(sea?.point) ? sea.point : null;
+      if (point && names.includes(key)) return { region: -1, at: [Number(point[0]), Number(point[1])], sea: clean(sea.name) };
+    }
+    return null;
+  };
+  if (kind === "sea") return seaNamed();
   const prefer = [country, owner].map(nameKey).filter(Boolean);
   const rank = (region) => {
     const at = prefer.findIndex((wanted) => nameKey(holders.holder(region)) === wanted || nameKey(holders.land(region)) === wanted || nameKey(holders.sovereign(region)) === wanted);
@@ -123,16 +145,110 @@ export const placeOf = (run, written, owner = "") => {
       return { region, at: atlas.regions[region].at };
     }
     if (kind === "region") return null;
+    // (Said with no kind, a sea of the name before a country of it.)
+    const sea = seaNamed();
+    if (sea) return sea;
   }
   // A country: its capital, where it has one, else its largest region.
   const seat = run.capitalRegionOf(name);
-  if (seat >= 0) return { region: seat, at: atlas.regions[seat].at };
+  if (seat >= 0) return { region: seat, at: atlas.regions[seat].at, country: clean(name) };
   let largest = -1;
   for (let region = 0; region < atlas.regions.length; region += 1) {
     if (nameKey(holders.land(region)) !== nameKey(name)) continue;
     if (largest < 0 || atlas.regions[region].areaKm2 > atlas.regions[largest].areaKm2) largest = region;
   }
-  return largest >= 0 ? { region: largest, at: atlas.regions[largest].at } : null;
+  return largest >= 0 ? { region: largest, at: atlas.regions[largest].at, country: clean(name) } : null;
+};
+
+// The water off a place, for a fleet sent there: the place itself at sea, else off the harbour of its region nearest it,
+// else off the harbour nearest it of any coast.
+const waterOf = (run, place) => {
+  if (place.region < 0) return place.at;
+  const sea = harboursOf(run.atlas);
+  let best = null;
+  let least = Infinity;
+  for (const at of sea.byRegion.get(place.region) ?? []) {
+    const node = sea.nodes[at];
+    const km = kmBetween(node.lng, node.lat, place.at[0], place.at[1], run.atlas.measure);
+    if (km < least) {
+      least = km;
+      best = node;
+    }
+  }
+  const node = best ?? nearestHarbour(run.atlas, place.at[0], place.at[1]);
+  return node ? offshoreOf(run.atlas, node) : null;
+};
+
+// Whom a blockade sent to a place closes: the country it names; else the holder of the land it names, where its
+// owner is at war with it; else, at sea, of the enemies whose coast lies within a fleet's command of the place, the
+// nearest. "" where there is none.
+const blockadedAt = (run, owner, place) => {
+  if (place.country) return run.relations.hostile(owner, place.country) ? place.country : "";
+  if (place.region >= 0) {
+    const holder = run.holders.holder(place.region);
+    return holder && run.relations.hostile(owner, holder) ? holder : "";
+  }
+  const reach = COMMAND_KM[run.era];
+  let best = "";
+  let least = Infinity;
+  const sea = harboursOf(run.atlas);
+  for (const [region, nodes] of sea.byRegion) {
+    const holder = run.holders.holder(region);
+    if (!holder || !run.relations.hostile(owner, holder)) continue;
+    for (const at of nodes) {
+      const node = sea.nodes[at];
+      const km = kmBetween(node.lng, node.lat, place.at[0], place.at[1], run.atlas.measure);
+      if (km <= reach && (km < least || (km === least && holder < best))) {
+        least = km;
+        best = holder;
+      }
+    }
+  }
+  return best;
+};
+
+// The story's fleet line, carried out: its fleets nearest the place sent, or ships laid down.
+const fleetOrder = (run, owner, order, place) => {
+  if (order.aim === "build") {
+    const laid = run.layDown(owner, order.count === 0 ? 1 : order.count, { kind: order.kind ?? "", near: place?.at ?? null, days: BUILD_DAYS[run.era] });
+    return laid > 0 ? { done: true, laid } : { done: false, reason: "it has no coast to build ships on" };
+  }
+  const at = place?.at ?? null;
+  // Of its fleets afloat: those of the kind said, else its warships (transports go only where they carry: land).
+  const mine = run.fleets.filter((ship) => !ship.gone && ship.owner === owner && (order.kind ? ship.kind === order.kind : isWarship(ship)))
+    .map((ship) => ({ ship, km: at ? kmBetween(ship.lng, ship.lat, at[0], at[1], run.atlas.measure) : 0 }))
+    .sort((one, other) => one.km - other.km || (one.ship.id < other.ship.id ? -1 : 1))
+    .map((entry) => entry.ship);
+  const sent = order.count === 0 ? mine : mine.slice(0, order.count);
+  if (sent.length === 0) return { done: false, reason: "none of its fleets to send" };
+  const ids = sent.map((ship) => ship.id);
+  const seaName = place?.sea ?? "";
+  let given = null;
+  if (order.aim === "port") given = { kind: "port" };
+  else if (!place) return { done: false, reason: "no place said for its fleets" };
+  else if (order.aim === "blockade") {
+    const against = blockadedAt(run, owner, place);
+    if (!against) return { done: false, reason: "it is at war with nobody whose coast is there" };
+    // (From the water named, where that is within its command of the coast; else off the coast nearest each fleet.)
+    const held = place.region < 0 ? harboursHeldBy(run, against) : [];
+    const near = held.some((harbour) => kmBetween(harbour.lng, harbour.lat, place.at[0], place.at[1], run.atlas.measure) <= COMMAND_KM[run.era]);
+    given = { kind: "blockade", against, ...(near ? { to: place.at } : {}), ...(seaName ? { sea: seaName } : {}) };
+  } else if (order.aim === "escort") {
+    // Its troops at sea nearest there, and its transports with troops aboard.
+    const cover = [
+      ...run.troops.filter((troop) => !troop.gone && troop.owner === owner && troop.region < 0 && !troop.aboard).map((troop) => troop.id),
+      ...run.fleets.filter((ship) => !ship.gone && ship.owner === owner && ship.kind === "transports" && (ship.cargo.length > 0 || (ship.order && LIVE.has(ship.order.state) && ship.order.kind === "transport"))).map((ship) => ship.id),
+    ].sort();
+    const water = waterOf(run, place);
+    given = cover.length > 0 ? { kind: "escort", cover } : water ? { kind: "patrol", to: water, ...(seaName ? { sea: seaName } : {}) } : null;
+  } else {
+    const water = waterOf(run, place);
+    if (!water) return { done: false, reason: "no water there" };
+    given = order.aim === "attack" ? { kind: "attack", to: water, ...(place.country ? { against: place.country } : {}), ...(seaName ? { sea: seaName } : {}) } : { kind: "patrol", to: water, ...(seaName ? { sea: seaName } : {}) };
+  }
+  if (!given) return { done: false, reason: "the order could not be given" };
+  const took = run.orderFleets(owner, ids, { ...given, by: "story" });
+  return took.length > 0 ? { done: true, sent: took.length } : { done: false, reason: "the order could not be given" };
 };
 
 // Its formations, nearest a point first (by id where two are as near): those on the map and in the field.
@@ -168,6 +284,15 @@ export const carryOutStoryOrder = (run, input, { played = new Set() } = {}) => {
   if (order.op === "posture") return { done: true, posture: order.posture };
   const place = order.place ? placeOf(run, order.place, owner) : null;
   if (order.place && !place) return { done: false, reason: `no place on the map called ${placeKeyOf(order.place).name}` };
+  if (order.op === "fleet") return fleetOrder(run, owner, order, place);
+  if (order.op === "land") {
+    if (place.region < 0) return { done: false, reason: "a landing is made on a coast, not at sea" };
+    const mine = nearest(run, owner, place.at).filter((troop) => !troop.out && troop.kind !== "garrison" && troop.region !== place.region);
+    const sent = order.count === 0 ? mine : mine.slice(0, order.count);
+    if (sent.length === 0) return { done: false, reason: "none of its formations to send" };
+    const landed = run.landTroops(owner, { troops: sent, region: place.region, by: "story" });
+    return landed ? { done: true, sent: sent.length, carried: landed.carried, escorts: landed.escorts } : { done: false, reason: "the landing could not be made" };
+  }
   if (order.op === "raise") {
     const raised = run.callUp(owner, order.count === 0 ? Infinity : order.count, { near: place?.at ?? null, beyond: true });
     return raised > 0 ? { done: true, raised } : { done: false, reason: "it has nobody left to call up" };

@@ -31,16 +31,19 @@ import { eraSettingOf, warSettingsOf } from "../../runtime/warSettings.js";
 import { normalizeTerrainAreas } from "../../runtime/warGeography.js";
 import { terrainAreasOf } from "../../runtime/worldGeographyDefaults.js";
 import { isBoundToDefend } from "../../runtime/alliances.js";
-import { mixOf, readMilitary } from "../../runtime/fronts/military.js";
+import { mixOf, readMilitary, seaWorth } from "../../runtime/fronts/military.js";
 import { buildAtlas } from "../../runtime/forces/atlas.js";
 import { createTrialPool, trialCoresOf } from "../../runtime/forces/trialPool.js";
 import { beginForces } from "../../runtime/forces/begin.js";
 import { LAND_KINDS } from "../../runtime/forces/constants.js";
+import { fleetKindName } from "../../runtime/forces/fleetNames.js";
 import { formationPhrase } from "../../runtime/forces/formationNames.js";
 import { seatForces } from "../../runtime/forces/separation.js";
+import { normalizeForces } from "../../runtime/forces/state.js";
 import { bodyReport, bodyText, holdingsOf, holdingsText, readGround } from "../../runtime/forces/report.js";
 import { readFrontMap, warStagesOf } from "./frontApply.js";
-import { forcesAllowed, forcesOn, onOldBattlefields } from "./frontsGate.js";
+import { forcesAllowed, forcesOn, naviesOn, onOldBattlefields } from "./frontsGate.js";
+import { seasForMap } from "./placement.js";
 import { engineRegionsOf, frontWorldReaders } from "./frontTurn.js";
 import { forcesOnEvents, forcesSpan, landSpawnsAsOrders, menOfPeople, runTurnForces, stripForcesOps } from "./forcesTurn.js";
 import { forcesNewsBlock, playerForcesNews } from "./forcesNews.js";
@@ -130,23 +133,35 @@ const settingOf = async ({ world, game, campaignId, loadRegions }) => {
     menOf: menOfPeople(readers, { military }),
     // A country lets onto its ground the troops of one it is bound to defend, or that is bound to defend it.
     access: (owner, host) => isBoundToDefend(world, owner, host) || isBoundToDefend(world, host, owner),
+    // The war at sea (the Wars feature's navies): what each country's ships are worth (0 for one with no navy), and
+    // the seas the map names, for the story's orders to a sea and what a battle there is called.
+    navies: naviesOn(),
+    seaWorthOf: (owner) => (military ? seaWorth(readMilitary(readers.militaryOf(owner))) : 1),
+    seas: seasForMap({ regionAt: (point) => atlas.regionAt(Number(point?.[0]), Number(point?.[1])) >= 0, declared: world?.seas }),
   };
 };
 
 export const forcesSetting = settingOf;
 
 // A world's forces as the engine first finds them, on the setting read for it (forces/begin.js).
-const beginWith = (world, setting) => beginForces({
-  world,
-  atlas: setting.atlas,
-  cities: setting.cities,
-  holderOf: setting.holderOf,
-  weightOf: setting.weightOf,
-  weighed: setting.weighed,
-  mixOf: setting.mixOf,
-  menOf: setting.menOf,
-  era: setting.era,
-});
+// (A scenario fought without navies has none: what fleets a save kept are let go, with the ships in its yards.)
+const beginWith = (world, setting) => {
+  const began = beginForces({
+    world,
+    atlas: setting.atlas,
+    cities: setting.cities,
+    holderOf: setting.holderOf,
+    weightOf: setting.weightOf,
+    weighed: setting.weighed,
+    mixOf: setting.mixOf,
+    menOf: setting.menOf,
+    era: setting.era,
+    navies: setting.navies,
+    seaWorthOf: setting.seaWorthOf,
+  });
+  if (setting.navies || (began.forces.fleets.length === 0 && began.forces.yards.length === 0)) return began;
+  return { ...began, forces: normalizeForces({ ...began.forces, fleets: [], yards: [] }) };
+};
 
 // A world's forces as the engine first finds them, with what was done to make
 // them: { forces, carried, raised }. null where the map cannot be read.
@@ -215,6 +230,8 @@ const fight = async ({ world, game, campaignId, loadRegions, signal, fromDate, t
     access: setting.access,
     military: setting.military,
     terrainAreas: setting.terrainAreas,
+    seaWorthOf: setting.navies ? setting.seaWorthOf : () => 0,
+    seas: setting.seas,
     pause: pauseFor(signal),
     // (After every day the run gives way to the page; and while the commanders' copies of the war are tried on other
     // cores, the page has its own core to itself.)
@@ -263,7 +280,7 @@ export const forecastTurnForces = async ({ world = {}, game = {}, campaignId = "
   try {
     const startedAt = Date.now();
     const fought = await fight({ world, game, campaignId, loadRegions, signal, fromDate, toDate: target, requestedDays, round });
-    const value = fought && fought.result.days > 0 ? { fromDate, toDate: target, days: fought.result.days, result: fought.result } : null;
+    const value = fought && fought.result.days > 0 ? { fromDate, toDate: target, days: fought.result.days, era: fought.setting.era, result: fought.result } : null;
     // What the skip's prompt is told of it, written now: the map is in hand here and not where the prompt is put together.
     // What the players' own troops did in it is news the story answers (forcesNews.js): kept beside the block, for the
     // player's focus to count among the player's business.
@@ -348,6 +365,51 @@ export const withTurnForces = (world, turnForces) => {
 };
 
 const NAMES = 8;
+
+// What the period's fleets did at sea, for the [Forces] block (runtime/forces/naval.js): the battles, the landings,
+// the troops lost at sea, the blockades, and the fleets of the countries at war as it ends. Every name a name.
+const seaLines = (result, { world = {}, era = 2 } = {}) => {
+  const seas = result?.seas;
+  const lines = [];
+  const battles = list(seas?.battles);
+  if (battles.length > 0) {
+    lines.push(`At sea: ${some(battles, (battle) => {
+      const side = (index) => [...new Set(list(battle.fleets?.[index]).map((fleet) => fleet.owner))].join(" and ");
+      const told = list(battle.fleets).flat().map((fleet) => `${fleet.name} ${fleet.before}% to ${fleet.after}%${fleet.sunk ? ", sunk" : fleet.broke ? ", broke off" : ""}`).join("; ");
+      const verb = battle.winner === 0 ? `${side(0)} had the better of ${side(1)}` : battle.winner === 1 ? `${side(1)} had the better of ${side(0)}` : `${side(0)} and ${side(1)} fought with neither the better of it`;
+      return `${battle.date} ${battle.place}: ${verb} (${told})`;
+    })}.`);
+  }
+  const landings = list(seas?.log).filter((entry) => entry.k === "landing");
+  if (landings.length > 0) lines.push(`Landings: ${some(landings, (entry) => `${entry.date} ${entry.owner} put ${entry.formations === 1 ? "1 formation" : `${entry.formations} formations`} ashore in ${entry.name}`)}.`);
+  const convoys = list(seas?.log).filter((entry) => entry.k === "convoy");
+  if (convoys.length > 0) {
+    const byOwner = new Map();
+    for (const entry of convoys) {
+      const known = byOwner.get(entry.owner) ?? { owner: entry.owner, lost: 0, sunk: 0, place: entry.place };
+      known.lost += entry.lost;
+      known.sunk += entry.sunk ? 1 : 0;
+      byOwner.set(entry.owner, known);
+    }
+    lines.push(`Troops caught at sea without an escort: ${some([...byOwner.values()], (entry) => `${entry.owner}'s, ${entry.place}${entry.sunk > 0 ? `, ${entry.sunk === 1 ? "1 formation" : `${entry.sunk} formations`} lost with their ships` : ""}`)}.`);
+  }
+  const blockades = list(seas?.blockades);
+  if (blockades.length > 0) lines.push(`Blockades: ${some(blockades, (entry) => `${entry.country} blockaded by ${list(entry.by).join(" and ")}, about ${Math.round((Number(entry.pressure) || 0) * 100)}% of its trade by sea cut over ${entry.days} days`)}. A blockade shrinks the country's economy and starves its armies overseas of what came by sea.`);
+  const fighting = new Set();
+  for (const war of list(world?.wars)) {
+    if (clean(war?.status) !== "active") continue;
+    for (const name of [...list(war.sideA), ...list(war.sideB)]) fighting.add(fold(name));
+  }
+  const afloat = new Map();
+  for (const fleet of list(result?.forces?.fleets)) {
+    if (!fighting.has(fold(fleet.owner))) continue;
+    const entry = afloat.get(fold(fleet.owner)) ?? { owner: fleet.owner, kinds: new Map() };
+    entry.kinds.set(fleet.kind, (entry.kinds.get(fleet.kind) ?? 0) + 1);
+    afloat.set(fold(fleet.owner), entry);
+  }
+  if (afloat.size > 0) lines.push(`Fleets at sea as the period ends: ${[...afloat.values()].slice(0, 24).map((entry) => `${entry.owner}: ${[...entry.kinds].map(([kind, count]) => `${count} ${count === 1 ? "fleet" : "fleets"} of ${fleetKindName(kind, era)}`).join(", ")}`).join("; ")}.`);
+  return lines;
+};
 const some = (items, write) => {
   const shown = items.slice(0, NAMES).map(write);
   return items.length > NAMES ? `${shown.join("; ")}; and ${items.length - NAMES} more` : shown.join("; ");
@@ -389,6 +451,7 @@ export const forcesLiveBlock = (forecast, { world = {}, atlas = null, cities = [
   const fights = [...result.battles].sort((one, other) => other.sides.reduce((sum, side) => sum + side.lost, 0) - one.sides.reduce((sum, side) => sum + side.lost, 0));
   if (fights.length > 0) lines.push(`The heaviest fighting: ${some(fights, (battle) => `${battle.name}${battle.towns[0] ? ` (${battle.towns[0]})` : ""}, ${battle.fromDate} to ${battle.toDate}: ${battle.sides.map((side) => `${side.owner}${side.attacked ? " attacking" : " defending"} with ${side.formations === 1 ? "1 formation" : `${side.formations} formations`}`).join(", ")}`)}.`);
   if (result.losses.length > 0) lines.push(`Losses: ${some([...result.losses].sort((one, other) => other.men - one.men), (loss) => `${loss.owner} about ${loss.men.toLocaleString("en-US")} men${loss.destroyed + loss.surrendered > 0 ? `, ${loss.destroyed + loss.surrendered === 1 ? "1 formation" : `${loss.destroyed + loss.surrendered} formations`} destroyed or surrendered` : ""}`)}.`);
+  lines.push(...seaLines(result, { world, era: forecast.era }));
   if (result.incidents.length > 0) lines.push(`Troops that went onto ground they had no leave to be on: ${some(result.incidents, (entry) => `${entry.owner}'s into ${entry.on}'s ${entry.name} on ${entry.date}`)}.`);
   // Ground taken from a country at peace with the taker (runtime/forces/parties.js, an incursion): no war came of it
   // by itself. The country it was taken from answers in this same period, as the world answers a player's (above);

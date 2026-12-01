@@ -85,7 +85,8 @@ export const forcesArrowStage = (forces) => {
     const owners = new Map();
     // How many formations each country fields in all: an arrow from far off is drawn only for a fair part of them.
     const fielded = new Map();
-    for (const formation of list(forces.formations)) {
+    // (The fleets' ways are drawn with the formations': runtime/forces/fleets.js.)
+    for (const formation of [...list(forces.formations), ...list(forces.fleets)]) {
       const owner = String(formation?.owner ?? "");
       fielded.set(owner, (fielded.get(owner) ?? 0) + 1);
       const points = tracks.t[formation?.id] ? decodeTrack(tracks.t[formation.id]) : [];

@@ -143,21 +143,3 @@ export const fleetsOf = (value, formations = null) => {
 export const navyWeight = (fleets, owner) => list(fleets).reduce((sum, fleet) => sum + (fleet.owner === owner && isWarship(fleet) ? fleet.strength : 0), 0);
 // How many land formations a transport fleet lifts as strong as it is now.
 export const liftOf = (fleet, era) => (fleet?.kind === "transports" ? Math.max(1, Math.floor((TRANSPORT_LIFT[Math.max(0, Math.min(3, era))] * fleet.strength) / FULL_STRENGTH)) : 0);
-
-// What each kind is called in an age: what the player and the model read, never the kind itself.
-const KIND_NAMES = Object.freeze({
-  battleline: ["war galleys", "ships of the line", "battleships", "a carrier group"],
-  escorts: ["light galleys", "frigates", "cruisers and destroyers", "destroyers and frigates"],
-  submarines: ["submarines", "submarines", "submarines", "submarines"],
-  transports: ["transports", "transports", "troopships", "amphibious ships"],
-});
-export const fleetKindName = (kind, era = 2) => KIND_NAMES[kind]?.[Math.max(0, Math.min(3, Math.round(Number(era) || 0)))] ?? "ships";
-// A kind as the story or a player says it: its own name, any age's name of it, or the plain words for it.
-const KIND_WORDS = Object.freeze({
-  battleline: ["battleline", "battle line", "battle fleet", "battleships", "battleship", "ships of the line", "carrier", "carriers", "carrier group", "war galleys", "capital ships", "fleet"],
-  escorts: ["escorts", "escort", "cruisers", "destroyers", "frigates", "cruisers and destroyers", "destroyers and frigates", "light galleys", "corvettes"],
-  submarines: ["submarines", "submarine", "u-boats", "u-boat", "subs"],
-  transports: ["transports", "transport", "troopships", "troopship", "amphibious ships", "landing ships"],
-});
-const WORD_KIND = new Map(Object.entries(KIND_WORDS).flatMap(([kind, words]) => words.map((word) => [word, kind])));
-export const fleetKindNamed = (value) => WORD_KIND.get(clean(value).toLowerCase()) ?? "";

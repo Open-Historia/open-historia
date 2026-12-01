@@ -4,7 +4,9 @@
 // plain GeoJSON collection, made again only when what it is made from changes.
 //
 //   formationFeatures   a counter a formation, where it stands, with the
-//                       mode it is in
+//                       mode it is in; and a counter a fleet, at sea
+//   seaFeatures         the water each side's warships command, a disc
+//                       round each, in its country's colour
 //   baseFeatures        a mark a base: the formations of one country stationed
 //                       together, told as one with how many they are (what the
 //                       map shows of an army from too far off for its counters)
@@ -29,8 +31,9 @@ const EMPTY = Object.freeze({ type: "FeatureCollection", features: [] });
 const list = (value) => (Array.isArray(value) ? value : []);
 const collection = (features) => (features.length > 0 ? { type: "FeatureCollection", features } : EMPTY);
 
-// The letter a counter carries for its kind, as a battlefield's troops carried it.
+// The letter a counter carries for its kind, as a battlefield's troops carried it; a fleet's for its ships.
 export const FORMATION_GLYPH = Object.freeze({ infantry: "I", armor: "A", artillery: "G", garrison: "F" });
+export const FLEET_GLYPH = Object.freeze({ battleline: "B", escorts: "E", submarines: "U", transports: "T" });
 // Orders that send formations somewhere, and the colour their line is drawn in.
 export const ORDER_COLOURS = Object.freeze({ move: "#2bc1f3", withdraw: "#2bc1f3", hold: "#2bc1f3", dig: "#2bc1f3", take: "#3ddc84", attack: "#ff6b6b" });
 // The colour of the ring a formation of the player's wears for its mode (none at ease).
@@ -67,6 +70,60 @@ export const formationFeatures = (forces, { colorOf = () => "rgb(120, 120, 120)"
         glyph: FORMATION_GLYPH[formation.kind] ?? "I",
       },
     });
+  }
+  // The fleets (runtime/forces/fleets.js), with the same counters' properties, marked as fleets.
+  for (const fleet of list(forces?.fleets)) {
+    if (!Number.isFinite(fleet?.lng) || !Number.isFinite(fleet?.lat)) continue;
+    features.push({
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [fleet.lng, fleet.lat] },
+      properties: {
+        id: fleet.id,
+        army: "",
+        order: "",
+        fleet: true,
+        mine: Boolean(own) && nameKey(fleet.owner) === own,
+        rgb: colorOf(fleet.owner),
+        strength: fleet.strength,
+        state: fleet.state,
+        mode: "ease",
+        dug: false,
+        dry: false,
+        named: Boolean(fleet.name),
+        label: fleet.name || "",
+        glyph: FLEET_GLYPH[fleet.kind] ?? "B",
+        // (What it is doing, for the ring a fleet of the player's wears: runtime/forces/fleets.js orders.)
+        task: fleet.order?.kind ?? "",
+      },
+    });
+  }
+  return collection(features);
+};
+
+// The water each side's warships command as the last run ended (runtime/forces/naval.js seaResult `command`): a disc
+// round each warship, as far as it commands, in its country's colour. The map draws them faint, one over another:
+// where a side's discs crowd, the sea is its.
+const DISC_SIDES = 48;
+const discOf = (lng, lat, km) => {
+  const ring = [];
+  const angular = km / 6371;
+  const phi = (lat * Math.PI) / 180;
+  const lambda = (lng * Math.PI) / 180;
+  for (let step = 0; step <= DISC_SIDES; step += 1) {
+    const bearing = (2 * Math.PI * (step % DISC_SIDES)) / DISC_SIDES;
+    const latTo = Math.asin(Math.sin(phi) * Math.cos(angular) + Math.cos(phi) * Math.sin(angular) * Math.cos(bearing));
+    const lngTo = lambda + Math.atan2(Math.sin(bearing) * Math.sin(angular) * Math.cos(phi), Math.cos(angular) - Math.sin(phi) * Math.sin(latTo));
+    ring.push([lng + (((lngTo * 180) / Math.PI - lng + 540) % 360) - 180, (latTo * 180) / Math.PI]);
+  }
+  return ring;
+};
+export const seaFeatures = (forces, { colorOf = () => "rgb(120, 120, 120)", player = "" } = {}) => {
+  const own = nameKey(player);
+  const features = [];
+  for (const row of list(forces?.seas?.command)) {
+    const [owner, lng, lat, km] = row;
+    if (!owner || !Number.isFinite(lng) || !Number.isFinite(lat) || !(km > 0)) continue;
+    features.push({ type: "Feature", geometry: { type: "Polygon", coordinates: [discOf(lng, lat, km)] }, properties: { owner, rgb: colorOf(owner), mine: Boolean(own) && nameKey(owner) === own } });
   }
   return collection(features);
 };

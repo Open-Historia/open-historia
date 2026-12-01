@@ -3083,7 +3083,9 @@ You are the author of this war; the game's armies carry out what you say, on the
   posture~Poland~defend   how its staff fights from then: defend, attack or all-out
   withdraw~Germany~region: Pomorskie   its troops there fall back to its own ground
   lose~Germany~3~city: Kyiv   3 of its formations, those nearest the place, are lost (the place may be left out)
-  A count may be all. A place is any name the map has, said with its kind and country. Land armies are raised and moved only so, never by unitOps (which are for fleets and aircraft).
+  fleet~Germany~4~sea: North Sea~blockade   its 4 fleets nearest there: patrol the water there (the default), blockade the enemy's coast there (or a country's: country: Britain), attack the enemy's fleets there, escort its troops at sea, or port; then, if you like, the kind of ship: battleships, escorts, submarines or transports. fleet~Germany~3~city: Kiel~build~submarines lays 3 down in its yards, at sea months later
+  land~Germany~10~region: Normandy   its 10 formations nearest go by sea and land there, taking it, carried by its transports and escorted by its fleets
+  A count may be all. A place is any name the map has, said with its kind and country; a sea by its name (sea: North Sea). Armies and fleets are raised and moved only so, never by unitOps (which are for aircraft).
 - To strike: raise in an earlier event where it has too few near (a call-up takes time to form up), then in the event of the blow send with take or attack and a formation, and posture all-out for a war it means to win: raise~Germany~20~city: Stettin; later, send~Germany~all~region: Pomorskie~take~column and posture~Germany~all-out.
 Only these move the map and the armies: a region an event says was taken, with no entry for it, stays with its holder. Where you say nothing, the armies fight it out by themselves, and a country at peace sends none across a border. The player's own country is the player's: you send, raise, lean on and pull back none of its troops (only lose befalls them), and its answer is its player's to give.`;
 // [Who Spies on the Player], or with several people playing [Who Spies on the
@@ -9540,6 +9542,9 @@ const applySimulationResult = async ({
     warUpdates,
   });
   if (turnForces) freshEvents.splice(0, freshEvents.length, ...turnForces.events);
+  // What the period's fleets did at sea (runtime/forces/naval.js): its battles, and the blockades pressed, with the
+  // days the period covered, for the world to keep and the economies to pay.
+  const turnSea = turnForces?.seas ? { ...turnForces.seas, days: turnForces.days, fromDate: normalizeString(baseGame?.gameDate) } : turnFronts?.sea ?? null;
   // What the story told the armies that could not be done (a place the map has not, no formations left), told the
   // model at the top of its next turn with what it wrote (runtime/forces/storyOrders.js).
   if (receipt && turnForces) {
@@ -9636,7 +9641,7 @@ const applySimulationResult = async ({
         ? { strikes: withTurnStrikes(baseWorld?.strikes, [...(turnFronts?.strikes ?? []), ...eventStrikes, ...(turnFronts ? airStrikeVisuals(turnFronts.airStrikes) : [])], nextGame.round) }
         : null),
       // And the battles its fleets fought, for the map to mark (runtime/naval/record.js); those of older turns are let go.
-      ...(turnFronts ? { seaBattles: withTurnSeaBattles(baseWorld?.seaBattles, turnFronts.sea?.battles, nextGame.round) } : null),
+      ...(turnSea || turnFronts ? { seaBattles: withTurnSeaBattles(baseWorld?.seaBattles, turnSea?.battles, nextGame.round) } : null),
       ...(turnFronts?.sea ? { naviesRaised: turnFronts.sea.raised } : null),
       // And the walls as the fighting left them: their breaches and wear (runtime/fronts/walls.js).
       ...(turnFronts?.fortifications?.length ? { fortifications: withFrontFortifications(baseWorld?.fortifications, turnFronts.fortifications) } : null),
@@ -9646,7 +9651,7 @@ const applySimulationResult = async ({
       // land war's is (runtime/zoneWeather.js): the same patches of weather on every screen of a shared game.
       zoneWeather: zoneWeatherFor(baseWorld, { seed: campaignId, date: nextGame.gameDate }),
       // And the blockades that stand as the turn ends, each with the days it has stood (runtime/naval/blockade.js).
-      ...(turnFronts ? { blockades: turnBlockades(baseWorld, turnFronts) } : null),
+      ...(turnSea || turnFronts ? { blockades: turnBlockades(baseWorld, { sea: turnSea }) } : null),
       // Whatever comes through here ends a scene: a skip is refused while one is
       // in progress and clears a leftover one, and a scene resolving is this.
       activeInteractive: null,
@@ -9750,7 +9755,7 @@ const applySimulationResult = async ({
   if (turnForces) impactedWorld = withFrontManpower(impactedWorld, turnForces, applyCountryStatPatchToWorld);
   // And what a blockade cost the country it was laid on, off its economy
   // (runtime/naval/blockade.js): "make blockades affect the economy".
-  impactedWorld = withBlockadeEconomy(impactedWorld, turnFronts, applyCountryStatPatchToWorld);
+  impactedWorld = withBlockadeEconomy(impactedWorld, { sea: turnSea }, applyCountryStatPatchToWorld);
   // And what the war room's air strikes did (runtime/fronts/airStrike.js): kept for the war room, the war stats and
   // the map, a structure struck damaged or destroyed, a city struck its people killed and its country's economy hurt.
   impactedWorld = withAirStrikes(impactedWorld, turnFronts, { round: nextGame.round, date: baseGame.gameDate, patch: applyCountryStatPatchToWorld });

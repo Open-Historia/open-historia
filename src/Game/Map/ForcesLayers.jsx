@@ -56,7 +56,7 @@ import { GROUP_AREA_TINT_OPACITY } from "./GroupAreaLayers.jsx";
 import { getGroundHeldIds, setForcesGroundIds, subscribeGroundHeldIds } from "./frontGround.js";
 import { forcesGroundSettled, getForcesGround, setForcesGroundJobs, subscribeForcesGround } from "./forcesGround.js";
 import { groundJobs, regionPolygons } from "./forcesGroundJobs.js";
-import { MODE_COLOURS, baseFeatures, formationFeatures, groundFeatures, orderFeatures, supplyFeatures } from "./forcesFeatures.js";
+import { MODE_COLOURS, baseFeatures, formationFeatures, groundFeatures, orderFeatures, seaFeatures, supplyFeatures } from "./forcesFeatures.js";
 import { CLOSE_IN_MS, closedAt, closingOf, fillingFeatures, fillingPockets, netsFor } from "./forcesFilling.js";
 import { createGround } from "../../runtime/forces/ground.js";
 import { normalizeForces } from "../../runtime/forces/state.js";
@@ -271,6 +271,8 @@ const ForcesLayers = () => {
   // (useMarchReplay.js), none with Reduce motion on. Until it has, the counters are drawn as the run began.
   const troopShown = useMarchReplay({ map, forces: begun ? forces : null, troops: troopData, drawing: begun });
   const baseData = useMemo(() => (begun ? baseFeatures(forces, { colorOf: colors.counter, player }) : EMPTY), [begun, forces, colors, player]);
+  // The water each side's fleets command (runtime/forces/naval.js): what supply by sea and a blockade go by.
+  const seaData = useMemo(() => (begun ? seaFeatures(forces, { colorOf: colors.counter, player }) : EMPTY), [begun, forces, colors, player]);
   const orderData = useMemo(
     () => (begun && roomOpen && view?.atlas ? orderFeatures(forces, { player, placeOf: (id) => view.atlas.regions[view.atlas.indexOf.get(id)]?.at ?? null }) : EMPTY),
     [begun, roomOpen, forces, player, view],
@@ -640,6 +642,17 @@ const ForcesLayers = () => {
           }}
         />
       </Source>
+      {/* The water each side's warships command: faint discs in their countries' colours, the edge dashed. */}
+      <Source id="forces-sea-source" type="geojson" data={seaData}>
+        <Layer id="forces-sea" type="fill" beforeId={lineBefore} paint={{ "fill-color": ["get", "rgb"], "fill-opacity": 0.07 }} />
+        <Layer
+          id="forces-sea-edge"
+          type="line"
+          beforeId={lineBefore}
+          layout={{ "line-cap": "round", "line-join": "round" }}
+          paint={{ "line-color": ["get", "rgb"], "line-width": ["case", ["get", "mine"], 1.4, 1], "line-opacity": 0.45, "line-dasharray": [3, 2] }}
+        />
+      </Source>
       {/* A country's bases, from too far off for the counters of those stationed in them. */}
       <Source id="forces-bases-source" type="geojson" data={baseData}>
         <Layer
@@ -701,6 +714,7 @@ const ForcesLayers = () => {
           type="circle"
           beforeId={troopBefore}
           minzoom={troopMinZoom}
+          filter={["!", ["has", "fleet"]]}
           paint={{
             "circle-radius": TROOP_RADIUS,
             "circle-color": ["get", "rgb"],
@@ -709,6 +723,24 @@ const ForcesLayers = () => {
             "circle-stroke-width": ["case", ["get", "named"], 1.8, 1],
             "circle-stroke-color": ["case", ["get", "dry"], "#ff6b6b", ["==", ["get", "state"], "fighting"], "#ffd24a", "#ffffff"],
             "circle-stroke-opacity": 0.9,
+            "circle-pitch-alignment": "map",
+          }}
+        />
+        {/* A fleet: a counter of its own, larger, its edge the colour of the sea; worn down it fades. Seen from further off
+            than a formation, as a fleet is the more there is of it. */}
+        <Layer
+          id="forces-fleets"
+          type="circle"
+          beforeId={troopBefore}
+          minzoom={Math.max(0, troopMinZoom - 1.5)}
+          filter={["has", "fleet"]}
+          paint={{
+            "circle-radius": TROOP_RADIUS + 1.5,
+            "circle-color": ["get", "rgb"],
+            "circle-opacity": ["interpolate", ["linear"], ["get", "strength"], 0, 0.5, 60, 0.95],
+            "circle-stroke-width": ["case", ["get", "mine"], 2.2, 1.6],
+            "circle-stroke-color": ["case", ["==", ["get", "state"], "fighting"], "#ffd24a", ACCENT],
+            "circle-stroke-opacity": 0.95,
             "circle-pitch-alignment": "map",
           }}
         />

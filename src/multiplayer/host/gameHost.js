@@ -60,13 +60,14 @@ import { applyWarRoomOp, cleanWarRoomOp } from "../../runtime/fronts/warRoomOps.
 import { applyFortifyOp, cleanFortifyOp } from "../../runtime/fronts/fortifyOps.js";
 import { applyFleetOp, cleanFleetOp } from "../../runtime/naval/fleetOps.js";
 import { applyAirStrikeOp, cleanAirStrikeOp } from "../../runtime/fronts/airStrikeOps.js";
-import { applyForcesOp, cleanForcesOp } from "../../runtime/forces/ops.js";
+import { applyForcesOp, atWarWith, cleanForcesOp } from "../../runtime/forces/ops.js";
 import { armySizeOf } from "../../runtime/forces/muster.js";
 import { frontWorldReaders } from "../../Game/AI/frontTurn.js";
 import { frontCitiesOf } from "../../runtime/frontCities.js";
 import { activeTransportMedia, activeWars, isActiveFeatureEnabled } from "../../runtime/gameFeatures.js";
 import { transportFiguresOf } from "../../runtime/militaryStats.js";
 import { eraSettingOf } from "../../runtime/warSettings.js";
+import { eraOf } from "../../runtime/unitMotion.js";
 import { humanCountriesOf } from "../../runtime/humanPolities.js";
 import { playerDiplomacy } from "../../Game/AI/warAndPeace.js";
 import { unratedOf } from "../../Game/AI/militaryRating.js";
@@ -1647,7 +1648,7 @@ export const createGameHost = ({
       await store.updateForces(({ world, game }) => {
         const fieldable = sent.op === "callup" ? armySizeOf(frontWorldReaders(world, { groups: isActiveFeatureEnabled("groups") }).strengthOf(seat.country)) : 0;
         // (An order one of the seat's own generals gave for it is told as his: that, or the seat's own, and nothing else.)
-        const result = applyForcesOp(world?.forces, sent, { player: seat.country, date: clean(game?.gameDate), fieldable, by: general === true ? "general" : "player" });
+        const result = applyForcesOp(world?.forces, sent, { player: seat.country, date: clean(game?.gameDate), fieldable, by: general === true ? "general" : "player", era: eraOf(clean(game?.gameDate), eraSettingOf(world)), atWar: atWarWith(world?.wars, seat.country) });
         if (result.error) {
           refusal = result.error;
           return null;

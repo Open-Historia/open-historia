@@ -152,7 +152,8 @@ export const forcesMoments = ({ events = [], warsBefore = [], warsAfter = null, 
 //             (frontTurn.js frontWorldReaders)
 //   players   the countries and groups people play: their formations are theirs to command
 //   access    (owner, host) => whether host lets owner's troops onto its ground
-//   seaOpen   (owner) => false where it is blockaded
+//   seaWorthOf  (owner) => what its ships are worth against an ordinary country's (0: it has no navy)
+//   seas      the seas the map names ([{ name, aliases, point }]: Game/AI/placement.js seasForMap)
 //   military  whether the scenario counts countries' own military figures (warSettings mechanics.military)
 //   script    more of what is to be so on which day, beside what the events say: [{ day, regionId | from, land }]
 //   command   who leads the countries nobody plays, as a staff's `command` (runtime/forces/staff.js): the
@@ -163,7 +164,7 @@ export const forcesMoments = ({ events = [], warsBefore = [], warsAfter = null, 
 //             (runtime/forces/tracks.js): for a turn's run, whose forces the world keeps
 //   pool      the cores the commanders' copies of the war are tried on, together (runtime/forces/trialPool.js): the
 //             run is then stepped by stepAsync (runTurnForces), and comes to the same days as without
-export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, fromDate = "", requestedDays = 0, toDate = "", seed = "", era = 2, players = [], events = [], warsAfter = null, postures = [], access = null, seaOpen = null, military = true, terrainAreas = [], script = [], command = null, drawFills = false, recordTracks = false, pool = null } = {}) => {
+export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, fromDate = "", requestedDays = 0, toDate = "", seed = "", era = 2, players = [], events = [], warsAfter = null, postures = [], access = null, seaWorthOf = null, seas = [], military = true, terrainAreas = [], script = [], command = null, drawFills = false, recordTracks = false, pool = null } = {}) => {
   const span = forcesSpan({ fromDate, toDate, requestedDays, events });
   const moments = forcesMoments({ events, warsBefore: world.wars, warsAfter, postures, fromDate, days: span.days, dayOf: span.dayOf });
   const byDay = new Map();
@@ -196,7 +197,8 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
     // The town the game names as a country's capital, where it names one (its sheet of statistics).
     capitalOf: typeof readers.capitalOf === "function" ? readers.capitalOf : null,
     access,
-    seaOpen,
+    seaWorthOf,
+    seas,
     fortifications: world.fortifications,
     terrainAreas,
     qualityOf: (owner) => (military ? landWorth(militaryOf(owner)) || 1 : 1),

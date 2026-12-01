@@ -35,7 +35,8 @@
 // Pure, the same on every machine, and runs in bare node.
 
 import { BREAKS_AT, COMMAND_KM, CONVOY_LOSS, DOCKYARD_PER_DAY, ENGAGE_LEAST, ENGAGE_SPAN, EVADES, FLEET_KM, FULL_STRENGTH, HUNTS_SUBMARINES, KEEN, KIND_PACE, LOST_UNDER, NAVAL_KINDS, NAVY_MIX, PORT_KM, PREYS_ON_SHIPPING, REFIT_DAYS, SEA_ATTACK, SEA_BATTLE_LOSS, SEA_CONTACT_KM, SEA_DEFENCE, SORTIE_COMMANDS, SUNK_AT, BLOCKADE_STATIONS } from "./constants.js";
-import { fleetKindName, fleetOrderOf, fleetRecord, isWarship, liftOf } from "./fleets.js";
+import { fleetKindName } from "./fleetNames.js";
+import { fleetOrderOf, fleetRecord, isWarship, liftOf } from "./fleets.js";
 import { drawFrom, kmBetween, pointBetween } from "./globe.js";
 import { sheetOf } from "./nearby.js";
 import { nameKey } from "./parties.js";
@@ -432,6 +433,7 @@ const embark = (run, ship) => {
     if (!beach) {
       order.state = "stopped";
       order.reason = "there is no coast to land on there";
+      carryOn(run, ship);
       return;
     }
     order.to = beach.at;
@@ -440,6 +442,7 @@ const embark = (run, ship) => {
   } else if (ship.cargo.length === 0 && (waiting.length === 0 || ship.waited > EMBARK_WAIT_DAYS)) {
     order.state = "stopped";
     order.reason = "nobody came aboard";
+    carryOn(run, ship);
   }
 };
 
@@ -450,12 +453,18 @@ export const sailFleets = (run) => {
   run.troopById.clear();
   for (const troop of run.troops) run.troopById.set(troop.id, troop);
   const { measure } = run.atlas;
-  for (const ship of run.fleets) {
+  // (Those escorting sail last, to where what they cover has got to today.)
+  const escorting = (ship) => ship.order?.kind === "escort" && LIVE.has(ship.order.state);
+  for (const ship of [...run.fleets.filter((each) => !escorting(each)), ...run.fleets.filter(escorting)]) {
     if (ship.gone) continue;
     ship.fromLng = ship.lng;
     ship.fromLat = ship.lat;
     ship.fought = false;
-    if (ship.order && LIVE.has(ship.order.state) && ship.order.kind === "transport") embark(run, ship);
+    if (ship.order && LIVE.has(ship.order.state) && ship.order.kind === "transport") {
+      // (A landing the war room ordered says only who is carried and where to: where they go aboard is found now.)
+      if (!ship.order.sailed && !ship.order.to) gather(run, ship);
+      if (LIVE.has(ship.order.state)) embark(run, ship);
+    }
     const goal = goalOf(run, ship);
     if (!goal) continue;
     if (ship.order?.state === "standing") ship.order.state = "under-way";
@@ -466,6 +475,7 @@ export const sailFleets = (run) => {
       if (!ship.course) {
         ship.order.state = "stopped";
         ship.order.reason = "no sea leads there from where it is";
+        if (ship.order.kind === "transport" && !ship.order.sailed) carryOn(run, ship);
         continue;
       }
     }
@@ -526,34 +536,53 @@ export const stowCargo = (run) => {
 // is done, and it makes for its port.
 export const landCargo = (run) => {
   for (const ship of run.fleets) {
-    if (ship.gone || ship.cargo.length === 0 || !ship.order?.sailed || !ship.order.to) continue;
-    if (kmBetween(ship.lng, ship.lat, ship.order.to[0], ship.order.to[1], run.atlas.measure) > THERE_KM + 1) continue;
-    const region = run.atlas.indexOf.get(ship.order.landing);
-    if (region === undefined) continue;
-    const inside = run.atlas.regions[region].at;
-    const ashore = [];
-    ship.cargo.forEach((id, index) => {
-      const troop = run.troopById.get(id);
-      if (!troop || troop.gone) return;
-      const share = 0.08 + 0.04 * (index % 4);
-      const [lng, lat] = pointBetween(ship.order.to[0], ship.order.to[1], inside[0], inside[1], share, run.atlas.measure);
-      const at = run.atlas.regionAt(lng, lat) === region ? [lng, lat] : pointBetween(ship.order.to[0], ship.order.to[1], inside[0], inside[1], 0.3, run.atlas.measure);
-      troop.lng = at[0];
-      troop.lat = at[1];
-      troop.region = region;
-      troop.aboard = "";
-      troop.route = null;
-      troop.works = 0;
-      run.say({ k: "landed", id: troop.id, owner: troop.owner, at: region, on: run.holders.holder(region) });
-      run.entered(troop, region);
-      ashore.push(troop.id);
-    });
-    ship.cargo = [];
-    if (ashore.length > 0) run.give({ owner: ship.owner, by: ship.order.by === "staff" ? "staff" : ship.order.by, kind: "take", units: ashore, regions: [ship.order.landing] });
-    run.seaLog.push({ k: "landing", day: run.day, date: run.dateOf(run.day), owner: ship.owner, regionId: ship.order.landing, name: run.atlas.regions[region].name, formations: ashore.length });
-    ship.order = { kind: "port", by: ship.order.by, issued: run.dateOf(run.day), state: "standing" };
-    ship.course = null;
+    if (ship.gone || ship.cargo.length === 0 || !ship.order) continue;
+    const order = ship.order;
+    // At the beach of a landing: ashore there, conquering.
+    if (order.kind === "transport" && order.sailed && order.to) {
+      if (kmBetween(ship.lng, ship.lat, order.to[0], order.to[1], run.atlas.measure) > THERE_KM + 1) continue;
+      const region = run.atlas.indexOf.get(order.landing);
+      if (region === undefined) continue;
+      const ashore = putAshore(run, ship, region, order.to);
+      if (ashore.length > 0) run.give({ owner: ship.owner, by: order.by === "staff" ? "staff" : order.by, kind: "take", units: ashore, regions: [order.landing] });
+      run.seaLog.push({ k: "landing", day: run.day, date: run.dateOf(run.day), owner: ship.owner, regionId: order.landing, name: run.atlas.regions[region].name, formations: ashore.length });
+      ship.order = { kind: "port", by: order.by, issued: run.dateOf(run.day), state: "standing" };
+      ship.course = null;
+      continue;
+    }
+    // Turned back (beaten off on the way): those aboard go ashore again in its port, under no order.
+    if (order.kind === "port" && ship.port && kmBetween(ship.lng, ship.lat, ship.port[0], ship.port[1], run.atlas.measure) <= PORT_KM) {
+      const harbour = nearestHarbour(run.atlas, ship.port[0], ship.port[1]);
+      if (!harbour || !run.relations.together(ship.owner, run.holders.holder(harbour.region))) continue;
+      putAshore(run, ship, harbour.region, ship.port);
+      run.seaLog.push({ k: "turned-back", day: run.day, date: run.dateOf(run.day), owner: ship.owner, name: run.atlas.regions[harbour.region].name });
+    }
   }
+};
+
+// Those aboard a ship put ashore in a region from the water off it (`from`): each a little inland of the beach.
+// Returns their ids.
+const putAshore = (run, ship, region, from) => {
+  const inside = run.atlas.regions[region].at;
+  const ashore = [];
+  ship.cargo.forEach((id, index) => {
+    const troop = run.troopById.get(id);
+    if (!troop || troop.gone) return;
+    const share = 0.08 + 0.04 * (index % 4);
+    const [lng, lat] = pointBetween(from[0], from[1], inside[0], inside[1], share, run.atlas.measure);
+    const at = run.atlas.regionAt(lng, lat) === region ? [lng, lat] : pointBetween(from[0], from[1], inside[0], inside[1], 0.3, run.atlas.measure);
+    troop.lng = at[0];
+    troop.lat = at[1];
+    troop.region = region;
+    troop.aboard = "";
+    troop.route = null;
+    troop.works = 0;
+    run.say({ k: "landed", id: troop.id, owner: troop.owner, at: region, on: run.holders.holder(region) });
+    run.entered(troop, region);
+    ashore.push(troop.id);
+  });
+  ship.cargo = [];
+  return ashore;
 };
 
 // ---- fighting -------------------------------------------------------------------------------
@@ -886,8 +915,9 @@ export const landTroops = (run, owner, { troops, region, by = "story", escorts =
     const lift = liftOf(ship, run.era);
     const load = left.slice(0, lift);
     left = left.slice(lift);
-    // (It lies off the shore nearest them, and they go down to it to go aboard.)
-    const shore = shoreNear(run, owner, load);
+    // (It lies off the shore nearest them that it can sail to and sail from to the landing, and they go down to it to
+    // go aboard.)
+    const shore = shoreNear(run, owner, load, ship, landing);
     orderFleets(run, owner, [ship.id], { kind: "transport", by, landing: landing.id, landingName: landing.name, carry: load.map((troop) => troop.id), ...(shore ? { to: shore.off } : {}) });
     run.give({ owner, by, kind: "move", units: load.map((troop) => troop.id), to: shore ? shore.on : [ship.lng, ship.lat] });
     covered.push(ship.id);
@@ -905,25 +935,50 @@ export const landTroops = (run, owner, { troops, region, by = "story", escorts =
   if (guard.length > 0 && covered.length > 0) orderFleets(run, owner, guard.map((ship) => ship.id), { kind: "escort", by, cover: covered });
   return { carried, sailing: left.length, escorts: guard.length };
 };
-// Where formations go aboard: of the harbours of its own side's ground, the one nearest the middle of them, as the
-// place a transport lies off it (`off`) and the place on the shore they wait at (`on`). null where it has none.
-const shoreNear = (run, owner, troops) => {
+// Where formations go aboard: of the harbours of its own side's ground, the nearest the middle of them that the
+// transport can sail to and from which there is water to the landing, as the place a transport lies off it (`off`)
+// and the place on the shore they wait at (`on`). null where it has none.
+const SHORES_TRIED = 12;
+const shoreNear = (run, owner, troops, ship, landing) => {
   const mid = troops.reduce((sum, troop) => [sum[0] + troop.lng / troops.length, sum[1] + troop.lat / troops.length], [0, 0]);
   const sea = harboursOf(run.atlas);
-  let best = null;
-  let least = Infinity;
+  const found = [];
   for (const [region, nodes] of sea.byRegion) {
     if (!run.relations.together(owner, run.holders.holder(region))) continue;
-    for (const at of nodes) {
-      const node = sea.nodes[at];
-      const km = kmBetween(node.lng, node.lat, mid[0], mid[1], run.atlas.measure);
-      if (km < least) {
-        least = km;
-        best = node;
-      }
-    }
+    for (const at of nodes) found.push({ node: sea.nodes[at], at, km: kmBetween(sea.nodes[at].lng, sea.nodes[at].lat, mid[0], mid[1], run.atlas.measure) });
   }
-  if (!best) return null;
-  const inside = run.atlas.regions[best.region].at;
-  return { off: offshoreOf(run.atlas, best), on: pointBetween(best.lng, best.lat, inside[0], inside[1], 0.1, run.atlas.measure) };
+  found.sort((one, other) => one.km - other.km || one.at - other.at);
+  const beach = (sea.byRegion.get(landing.index) ?? []).map((at) => offshoreOf(run.atlas, sea.nodes[at]));
+  for (const { node } of found.slice(0, SHORES_TRIED)) {
+    const off = offshoreOf(run.atlas, node);
+    if (!run.courseKnown([ship.lng, ship.lat], off) || (beach.length > 0 && !beach.some((place) => run.courseKnown(off, place)))) continue;
+    const inside = run.atlas.regions[node.region].at;
+    return { off, on: pointBetween(node.lng, node.lat, inside[0], inside[1], 0.1, run.atlas.measure) };
+  }
+  return null;
+};
+
+// A transport told whom to carry and where to land them, and no more (a landing the war room ordered: ops.js): it
+// lies off the shore nearest them it can sail from to the landing, and they are sent down to it to go aboard.
+const gather = (run, ship) => {
+  const order = ship.order;
+  const troops = list(order.carry).map((id) => run.troopById.get(id)).filter((troop) => troop && !troop.gone && !troop.aboard && troop.region >= 0);
+  const region = run.atlas.indexOf.get(order.landing);
+  const shore = troops.length > 0 && region !== undefined ? shoreNear(run, ship.owner, troops, ship, run.atlas.regions[region]) : null;
+  if (!shore) {
+    order.state = "stopped";
+    order.reason = troops.length > 0 ? "no sea leads there from where it is" : "nobody came aboard";
+    carryOn(run, ship);
+    return;
+  }
+  order.to = shore.off;
+  run.give({ owner: ship.owner, by: order.by, kind: "move", units: troops.map((troop) => troop.id), to: shore.on });
+};
+
+// A transport's order that came to nothing before it sailed: those it was to carry who are not aboard go by
+// whatever shipping there is, under an order to take the region it was to land them in (march.js sails them).
+const carryOn = (run, ship) => {
+  const order = ship.order;
+  const left = list(order.carry).map((id) => run.troopById?.get(id)).filter((troop) => troop && !troop.gone && !troop.aboard);
+  if (left.length > 0 && order.landing) run.give({ owner: ship.owner, by: order.by, kind: "take", units: left.map((troop) => troop.id), regions: [order.landing] });
 };
