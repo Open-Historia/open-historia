@@ -441,6 +441,16 @@ test("the same world, orders and seed give the same days, and the first days of 
   assert.notEqual(other.run(5).at(d.id).strength, same.run(5).at(d2.id).strength);
 });
 
+test("an order or a mode given in the run finds a country's formations however its name is written, as the story and the staffs write it", () => {
+  const kit = worldOf({ layout: ["AAB"], legend, wars: atWar });
+  const troop = kit.stand("Aland", 0, 0);
+  const run = kit.begin();
+  const order = run.give({ owner: "aland", by: "story", kind: "hold", units: [troop.id] });
+  assert.ok(order, "an order given as the story spells the name");
+  assert.equal(order.owner, "Aland", "kept under the name its formations carry");
+  assert.equal(run.setMode(" ALAND ", [troop.id], "attack"), 1, "and a mode set the same way");
+});
+
 test("a war ended or stilled by a ceasefire is no incursion: those on the other's ground stand, defending, and their orders against him are given up", () => {
   for (const status of ["ended", "ceasefire"]) {
     const kit = worldOf({ layout: ["AABB"], legend, wars: atWar });

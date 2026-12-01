@@ -363,9 +363,9 @@ export const createForcesRun = (input = {}) => {
     const owner = clean(given?.owner);
     const wanted = new Set(list(given?.units));
     const army = clean(given?.army);
-    const troops = run.troops.filter((troop) => !troop.gone && troop.owner === owner && (wanted.has(troop.id) || (army && troop.army === army)));
+    const troops = run.troops.filter((troop) => !troop.gone && troop.key === nameKey(owner) && (wanted.has(troop.id) || (army && troop.army === army)));
     if (troops.length === 0) return null;
-    const record = orderRecord({ ...given, id: `o${run.next}`, units: troops.map((troop) => troop.id), issued: given?.issued || dateOf(run.day), state: "standing", reason: "", closed: "" });
+    const record = orderRecord({ ...given, owner: troops[0].owner, id: `o${run.next}`, units: troops.map((troop) => troop.id), issued: given?.issued || dateOf(run.day), state: "standing", reason: "", closed: "" });
     if (!record) return null;
     run.next += 1;
     const left = new Set(troops.map((troop) => troop.orderId).filter(Boolean));
@@ -397,7 +397,7 @@ export const createForcesRun = (input = {}) => {
     const kinds = new Map(run.orders.map((order) => [order.id, order.kind]));
     let changed = 0;
     for (const troop of run.troops) {
-      if (troop.gone || troop.owner !== clean(owner) || !wanted.has(troop.id) || troop.mode === mode) continue;
+      if (troop.gone || troop.key !== nameKey(owner) || !wanted.has(troop.id) || troop.mode === mode) continue;
       troop.mode = mode;
       if (troop.orderId && !modeFitsOrder(mode, kinds.get(troop.orderId))) troop.orderId = "";
       changed += 1;
