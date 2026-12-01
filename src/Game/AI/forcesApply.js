@@ -36,7 +36,7 @@ import { buildAtlas } from "../../runtime/forces/atlas.js";
 import { createTrialPool, trialCoresOf } from "../../runtime/forces/trialPool.js";
 import { beginForces } from "../../runtime/forces/begin.js";
 import { LAND_KINDS } from "../../runtime/forces/constants.js";
-import { formationPhrase } from "../../runtime/forces/formationNames.js";
+import { formationLineName, formationPhrase } from "../../runtime/forces/formationNames.js";
 import { seatForces } from "../../runtime/forces/separation.js";
 import { troopTypeName, troopTypesOf } from "../../runtime/forces/troopTypes.js";
 import { describeUnitType } from "../../runtime/unitTypes.js";
@@ -425,11 +425,18 @@ export const withTurnForces = (world, turnForces) => {
   };
 };
 
+// The most the [Forces] block holds, in characters: about the old [Fronts] block's room (frontPrompt.js
+// FRONTS_BLOCK_MAX). A world war's holdings, fights and losses grow with it; what does not fit is left out, the least
+// of it first (forcesLiveBlock), and the block says so.
+export const FORCES_BLOCK_MAX = 14000;
 const NAMES = 8;
-const some = (items, write) => {
-  const shown = items.slice(0, NAMES).map(write);
-  return items.length > NAMES ? `${shown.join("; ")}; and ${items.length - NAMES} more` : shown.join("; ");
+const some = (items, write, most = NAMES) => {
+  const shown = items.slice(0, most).map(write);
+  return items.length > most ? `${shown.join("; ")}; and ${items.length - most} more` : shown.join("; ");
 };
+
+// What each open order of a staff is doing, in words: "taking Pomorskie (6 formations, pincer)".
+const ORDER_WORDS = Object.freeze({ take: "taking", attack: "attacking", hold: "holding", dig: "digging in at", man: "manning the line at", withdraw: "falling back from", move: "moving to" });
 
 // What the model is told of the difficulty where it weighs the land war (forcesTurn.js forcesInput): the edge the
 // countries that fight a person are given, and who leads them, so that the story directs them as they are. "" at
@@ -455,14 +462,50 @@ export const forcesDifficultyRule = (difficulty, { wars = [], players = [] } = {
 //   players    the countries people play (the game's country alone when not given)
 //   posts      whether the answer writes Rostra's posts (the socialMedia feature)
 //   difficulty the game's difficulty (forcesDifficultyRule)
+//   most       the most characters it holds (FORCES_BLOCK_MAX)
 // It opens with what the players' own troops did, by their own orders, and what the world is to do about it
-// (forcesNews.js): that is news, and the story answers it in the same period.
-export const forcesLiveBlock = (forecast, { world = {}, atlas = null, cities = [], readers = null, player = "", players = null, posts = false, difficulty = "" } = {}) => {
+// (forcesNews.js): that is news, and the story answers it in the same period. Then how the land war is fought and the
+// rules that go with it, always. Then the period, a part at a time by what matters most to the story: the players'
+// own army; the towns and regions that changed hands; troops cut off; the heaviest fighting; the losses; what each
+// staff nobody plays is doing; the orders the story gave staffs that stand; then how each war stands and the rest.
+// Within each, what touches a player's war comes first, then the larger. A part with no room left is told in fewer
+// names, or left out, and the block ends by saying something was.
+export const forcesLiveBlock = (forecast, { world = {}, atlas = null, cities = [], readers = null, player = "", players = null, posts = false, difficulty = "", most = FORCES_BLOCK_MAX } = {}) => {
   if (!forecast?.result) return "";
   const { result } = forecast;
   const people = (Array.isArray(players) ? players : [player]).map(clean).filter(Boolean);
   const played = new Set(people.map(fold));
   const news = forcesNewsBlock(playerForcesNews(result, { players: people, wars: world?.wars }), { posts });
+  const activeWars = list(world?.wars).filter((war) => clean(war?.status) === "active");
+  // Who is in a war with a player in it (either side), and of them who fights beside one.
+  const inPlayersWar = new Set();
+  const allies = new Map();
+  for (const war of activeWars) {
+    const sides = [list(war.sideA), list(war.sideB)];
+    if (!sides.some((side) => side.some((name) => played.has(fold(name))))) continue;
+    for (const side of sides) {
+      for (const name of side) if (clean(name)) inPlayersWar.add(fold(name));
+      if (side.some((name) => played.has(fold(name)))) for (const name of side) if (clean(name) && !played.has(fold(name))) allies.set(fold(name), clean(name));
+    }
+  }
+  // How near a thing is to the players' wars, by the names it touches: a player's own, a war of a player's, the rest.
+  const rankOf = (names) => {
+    const folded = names.map(fold);
+    return folded.some((name) => played.has(name)) ? 0 : folded.some((name) => inPlayersWar.has(name)) ? 1 : 2;
+  };
+  const ordered = (items, namesOf, sizeOf) => items.map((item, index) => ({ item, index, rank: rankOf(namesOf(item)), size: sizeOf(item) }))
+    .sort((one, other) => one.rank - other.rank || other.size - one.size || one.index - other.index).map((entry) => entry.item);
+  const regionName = (id) => {
+    const at = atlas?.indexOf?.get(clean(id));
+    return at === undefined ? "" : clean(atlas.regions[at]?.name);
+  };
+  const regionAtName = (lng, lat) => {
+    if (!atlas) return "";
+    const at = atlas.regionAt(Number(lng), Number(lat));
+    return at >= 0 ? clean(atlas.regions[at]?.name) : "";
+  };
+
+  // Always told: what the players' troops did, how the war is fought, and the rules of the day.
   const lines = [
     "[Forces]",
     ...(news ? [news] : []),
@@ -470,6 +513,9 @@ export const forcesLiveBlock = (forecast, { world = {}, atlas = null, cities = [
   ];
   const rule = forcesDifficultyRule(difficulty, { wars: world?.wars, players: people });
   if (rule) lines.push(rule);
+  // The countries that fight beside a player and that nobody plays: theirs to direct as any country's, by what was
+  // agreed with the player.
+  if (allies.size > 0) lines.push(`Fighting beside a player's country, and played by nobody: ${[...allies.values()].slice(0, 12).join(", ")}${allies.size > 12 ? ` and ${allies.size - 12} more` : ""}. You direct their troops as any country's: where a player and one of them agreed a plan (in their talks, a treaty or an alliance's terms), carry it out in that country's forces lines on the date agreed, and where they agreed nothing, they fight their own war.`);
   // The scenario's own troop types (runtime/forces/troopTypes.js), by their names: what each is, and how the story
   // raises one.
   const types = troopTypesOf(world?.unitTypes);
@@ -477,37 +523,22 @@ export const forcesLiveBlock = (forecast, { world = {}, atlas = null, cities = [
     lines.push(`This scenario's own troop types: a raise may be all of one, its name after the place (raise~Germany~4~city: Berlin~${types[0].name}; with no place: raise~Germany~4~~${types[0].name}), for a country that may field it. Left out, they are raised as the country's army is.`);
     for (const type of types) lines.push(describeUnitType(type));
   }
-  const towns = list(result.captures);
-  if (towns.length > 0) lines.push(`Towns taken: ${some(towns, (capture) => `${capture.date} ${capture.town}${capture.capital ? " (a capital)" : ""}, taken from ${capture.from} by ${capture.to}`)}.`);
-  if (result.flips.length > 0) lines.push(`Regions wholly taken: ${some(result.flips, (flip) => `${flip.date} ${flip.name}, from ${flip.from || "nobody"} by ${flip.to}`)}.`);
-  if (towns.length === 0 && result.flips.length === 0) lines.push("No town and no whole region changed hands.");
-  // How the countries nobody plays deployed their troops in the period: the formation each deployment was laid out
-  // in (runtime/forces/deploy.js), said by the place, never by what the engine keeps.
-  const deployed = new Map();
-  for (const order of list(result.forces?.orders)) {
-    if (!order?.shape || (order.by !== "staff" && order.by !== "story")) continue;
-    const words = `${order.owner} in ${formationPhrase(order.shape, order.shapeAt)}`;
-    if (!deployed.has(words)) deployed.set(words, order.issued);
-  }
-  if (deployed.size > 0) lines.push(`How troops were deployed: ${some([...deployed].sort((one, other) => (one[1] < other[1] ? -1 : one[1] > other[1] ? 1 : 0)), ([words, issued]) => `${issued ? `${issued} ` : ""}${words}`)}.`);
-  const fights = [...result.battles].sort((one, other) => other.sides.reduce((sum, side) => sum + side.lost, 0) - one.sides.reduce((sum, side) => sum + side.lost, 0));
-  if (fights.length > 0) lines.push(`The heaviest fighting: ${some(fights, (battle) => `${battle.name}${battle.towns[0] ? ` (${battle.towns[0]})` : ""}, ${battle.fromDate} to ${battle.toDate}: ${battle.sides.map((side) => `${side.owner}${side.attacked ? " attacking" : " defending"} with ${side.formations === 1 ? "1 formation" : `${side.formations} formations`}`).join(", ")}`)}.`);
-  if (result.losses.length > 0) lines.push(`Losses: ${some([...result.losses].sort((one, other) => other.men - one.men), (loss) => `${loss.owner} about ${loss.men.toLocaleString("en-US")} men${loss.destroyed + loss.surrendered > 0 ? `, ${loss.destroyed + loss.surrendered === 1 ? "1 formation" : `${loss.destroyed + loss.surrendered} formations`} destroyed or surrendered` : ""}`)}.`);
-  if (result.incidents.length > 0) lines.push(`Troops that went onto ground they had no leave to be on: ${some(result.incidents, (entry) => `${entry.owner}'s into ${entry.on}'s ${entry.name} on ${entry.date}`)}.`);
-  // Ground taken from a country at peace with the taker (runtime/forces/parties.js, an incursion): no war came of it
-  // by itself. The country it was taken from answers in this same period, as the world answers a player's (above);
-  // the next period is asked again while no war has come of it (incursionsPrompt.js). A player's own are above.
-  const incursions = list(result.incursions).filter((entry) => !played.has(fold(entry.by)));
-  if (incursions.length > 0) lines.push(`Troops sent against a country at peace with their own, which began no war by itself: ${some(incursions, (entry) => `${entry.by}'s against ${entry.on} from ${entry.date}${entry.regions.length > 0 ? ` in ${entry.regions.join(", ")}` : ""}${entry.taken.length > 0 ? `, taking ${entry.taken.join(", ")}` : ""}`)}. Each country they went against answers in this period as its government would: a protest, demands, a mobilisation, or war, written as that war's start record in warUpdates with the taker on the side that began it; a country a person plays answers for itself.`);
+
+  // The parts told as there is room, each { lines: (most) => [line...], count }: most is how many of its names it may
+  // name. In the order they matter.
+  const parts = [];
+  const listPart = (items, write) => ({ count: items.length, lines: (names) => [write(names)] });
+
+  // Who holds what as the period ends: the world's own holders with the period's changes of hands on them.
+  let ground = null;
   if (atlas && readers) {
-    // Who holds what as the period ends: the world's own holders with the period's changes of hands on them.
     const land = new Map();
     const group = new Map();
     for (const flip of result.flips) {
       if (flip.kind === "control") land.set(flip.regionId, flip.to);
       else group.set(flip.regionId, flip.kind === "groupTake" ? flip.to : "");
     }
-    const ground = readGround({
+    ground = readGround({
       atlas,
       cities,
       // (With the ground troops have taken inside regions, as the period leaves it.)
@@ -518,19 +549,82 @@ export const forcesLiveBlock = (forecast, { world = {}, atlas = null, cities = [
       groupOf: (id) => (group.has(id) ? group.get(id) : clean(readers.groupAreas?.[id])),
       isGroup: readers.isGroup,
     });
+    const own = result.forces.formations.filter((formation) => fold(formation.owner) === fold(player));
+    if (own.length > 0) parts.push({ count: 1, lines: () => [`${clean(player)}'s army as the period ends: ${bodyText(bodyReport(ground, own, { forces: result.forces, wars: world?.wars }))}`] });
+  }
+
+  const towns = ordered(list(result.captures), (capture) => [capture.to, capture.from], (capture) => (capture.capital ? 1 : 0));
+  if (towns.length > 0) parts.push(listPart(towns, (names) => `Towns taken: ${some(towns, (capture) => `${capture.date} ${capture.town}${capture.capital ? " (a capital)" : ""}, taken from ${capture.from} by ${capture.to}`, names)}.`));
+  const flips = ordered(list(result.flips), (flip) => [flip.to, flip.from], () => 0);
+  if (flips.length > 0) parts.push(listPart(flips, (names) => `Regions wholly taken: ${some(flips, (flip) => `${flip.date} ${flip.name}, from ${flip.from || "nobody"} by ${flip.to}`, names)}.`));
+  if (towns.length === 0 && flips.length === 0) parts.push({ count: 1, lines: () => ["No town and no whole region changed hands."] });
+
+  // Troops cut off as the period ends: a country's formations out of supply, by where they stand, and for how long.
+  const cut = new Map();
+  for (const formation of result.forces.formations) {
+    if (formation.state !== "cut-off" || !(formation.dry > 0)) continue;
+    const place = regionAtName(formation.lng, formation.lat);
+    const key = `${fold(formation.owner)}|${fold(place)}`;
+    const entry = cut.get(key) ?? cut.set(key, { owner: clean(formation.owner), place, count: 0, days: 0 }).get(key);
+    entry.count += 1;
+    entry.days = Math.max(entry.days, formation.dry);
+  }
+  const pockets = ordered([...cut.values()], (entry) => [entry.owner], (entry) => entry.count);
+  if (pockets.length > 0) parts.push(listPart(pockets, (names) => `Troops cut off from supply as the period ends: ${some(pockets, (entry) => `${entry.owner}'s troops cut off ${entry.place ? `at ${entry.place} ` : ""}for ${entry.days === 1 ? "1 day" : `${entry.days} days`} (${entry.count === 1 ? "1 formation" : `${entry.count} formations`})`, names)}. Troops cut off waste away, and give themselves up within weeks unless they are reached.`));
+
+  const fights = ordered([...result.battles], (battle) => battle.sides.map((side) => side.owner), (battle) => battle.sides.reduce((sum, side) => sum + side.lost, 0));
+  if (fights.length > 0) parts.push(listPart(fights, (names) => `The heaviest fighting: ${some(fights, (battle) => `${battle.name}${battle.towns[0] ? ` (${battle.towns[0]})` : ""}, ${battle.fromDate} to ${battle.toDate}: ${battle.sides.map((side) => `${side.owner}${side.attacked ? " attacking" : " defending"} with ${side.formations === 1 ? "1 formation" : `${side.formations} formations`}`).join(", ")}`, names)}.`));
+  const losses = ordered([...result.losses], (loss) => [loss.owner], (loss) => loss.men);
+  if (losses.length > 0) parts.push(listPart(losses, (names) => `Losses: ${some(losses, (loss) => `${loss.owner} about ${loss.men.toLocaleString("en-US")} men${loss.destroyed + loss.surrendered > 0 ? `, ${loss.destroyed + loss.surrendered === 1 ? "1 formation" : `${loss.destroyed + loss.surrendered} formations`} destroyed or surrendered` : ""}`, names)}.`));
+
+  // What each staff of a country nobody plays is doing as the period ends, by its own decision or the story's: its
+  // open orders in words, where, with how many, and in which formation.
+  const leaning = new Map(list(result.forces.postures).map((entry) => [fold(entry.owner), entry.posture]));
+  const intents = new Map();
+  for (const order of list(result.forces.orders)) {
+    if ((order.state !== "standing" && order.state !== "under-way") || (order.by !== "staff" && order.by !== "story") || played.has(fold(order.owner))) continue;
+    const place = order.regions.map(regionName).filter(Boolean).slice(0, 2).join(" and ") || clean(order.shapeAt) || (order.to ? regionAtName(order.to[0], order.to[1]) : "");
+    const shape = order.shape ? formationLineName(order.shape) : "";
+    const words = `${ORDER_WORDS[order.kind] ?? order.kind}${place ? ` ${place}` : ""}`;
+    const entry = intents.get(fold(order.owner)) ?? intents.set(fold(order.owner), { owner: clean(order.owner), size: 0, doing: new Map() }).get(fold(order.owner));
+    const known = entry.doing.get(`${words}|${shape}`) ?? entry.doing.set(`${words}|${shape}`, { words, shape, count: 0 }).get(`${words}|${shape}`);
+    known.count += order.units.length;
+    entry.size += order.units.length;
+  }
+  const staffs = ordered([...intents.values()], (entry) => [entry.owner], (entry) => entry.size);
+  if (staffs.length > 0) parts.push(listPart(staffs, (names) => `What each staff nobody plays is doing as the period ends, on its own decision or yours: ${some(staffs, (entry) => `${entry.owner}${leaning.has(fold(entry.owner)) ? ` (told to ${leaning.get(fold(entry.owner))})` : ""} ${[...entry.doing.values()].sort((one, other) => other.count - one.count).slice(0, 3).map((doing) => `${doing.words} (${doing.count === 1 ? "1 formation" : `${doing.count} formations`}${doing.shape ? `, ${doing.shape}` : ""})`).join(", ")}`, names)}.`));
+  // What the story told staffs that stands until it says otherwise (runtime/forces/state.js postures, holdOff).
+  const standing = [
+    ...list(result.forces.postures).map((entry) => ({ names: [entry.owner], text: `${entry.owner} to ${entry.posture}${entry.since ? ` (since ${entry.since})` : ""}` })),
+    ...list(result.forces.holdOff).map((entry) => ({ names: [entry.owner], text: `${entry.owner} kept out of ${regionName(entry.regionId) || "a region"}${entry.since ? ` (since ${entry.since})` : ""}` })),
+  ];
+  const stands = ordered(standing, (entry) => entry.names, () => 0);
+  if (stands.length > 0) parts.push(listPart(stands, (names) => `What you told staffs, which stands until you say otherwise: ${some(stands, (entry) => entry.text, names)}.`));
+
+  const incidents = ordered(list(result.incidents), (entry) => [entry.owner, entry.on], () => 0);
+  if (incidents.length > 0) parts.push(listPart(incidents, (names) => `Troops that went onto ground they had no leave to be on: ${some(incidents, (entry) => `${entry.owner}'s into ${entry.on}'s ${entry.name} on ${entry.date}`, names)}.`));
+  // Ground taken from a country at peace with the taker (runtime/forces/parties.js, an incursion): no war came of it
+  // by itself. The country it was taken from answers in this same period, as the world answers a player's (above);
+  // the next period is asked again while no war has come of it (incursionsPrompt.js). A player's own are above.
+  const incursions = ordered(list(result.incursions).filter((entry) => !played.has(fold(entry.by))), (entry) => [entry.by, entry.on], (entry) => entry.taken.length);
+  if (incursions.length > 0) parts.push(listPart(incursions, (names) => `Troops sent against a country at peace with their own, which began no war by itself: ${some(incursions, (entry) => `${entry.by}'s against ${entry.on} from ${entry.date}${entry.regions.length > 0 ? ` in ${entry.regions.join(", ")}` : ""}${entry.taken.length > 0 ? `, taking ${entry.taken.join(", ")}` : ""}`, names)}. Each country they went against answers in this period as its government would: a protest, demands, a mobilisation, or war, written as that war's start record in warUpdates with the taker on the side that began it; a country a person plays answers for itself.`));
+
+  if (ground) {
     const fighting = new Map();
-    for (const war of list(world?.wars)) {
-      if (clean(war?.status) !== "active") continue;
+    for (const war of activeWars) {
       for (const name of [...list(war.sideA), ...list(war.sideB)]) if (clean(name)) fighting.set(fold(name), clean(name));
     }
-    for (const name of [...fighting.values()].slice(0, 24)) lines.push(`- ${holdingsText(holdingsOf(ground, name))}`);
     // How many formations each side has, as the period ends: what a send or a raise ([Directing the War]) has to go by.
     const counts = new Map();
     for (const formation of result.forces.formations) {
       if (!fighting.has(fold(formation.owner))) continue;
       counts.set(fold(formation.owner), (counts.get(fold(formation.owner)) ?? 0) + 1);
     }
-    if (counts.size > 0) lines.push(`Under arms as the period ends: ${[...fighting].filter(([key]) => counts.has(key)).slice(0, 24).map(([key, name]) => `${name} ${counts.get(key) === 1 ? "1 formation" : `${counts.get(key)} formations`}`).join(", ")}.`);
+    const sides = ordered([...fighting.values()], (name) => [name], (name) => counts.get(fold(name)) ?? 0).slice(0, 24);
+    // How each war stands: a line a belligerent, a player's wars first, then the larger armies.
+    parts.push({ count: sides.length, start: sides.length, lines: (names) => sides.slice(0, names).map((name) => `- ${holdingsText(holdingsOf(ground, name))}`) });
+    const armed = sides.filter((name) => counts.has(fold(name)));
+    if (armed.length > 0) parts.push({ ...listPart(armed, (names) => `Under arms as the period ends: ${some(armed, (name) => `${name} ${counts.get(fold(name)) === 1 ? "1 formation" : `${counts.get(fold(name))} formations`}`, names)}.`), start: armed.length });
     // Of them, those of the scenario's own troop types, each by its type's name.
     if (types.length > 0) {
       const typed = new Map();
@@ -540,10 +634,55 @@ export const forcesLiveBlock = (forecast, { world = {}, atlas = null, cities = [
         const each = typed.get(fold(formation.owner)) ?? typed.set(fold(formation.owner), new Map()).get(fold(formation.owner));
         each.set(type, (each.get(type) ?? 0) + 1);
       }
-      if (typed.size > 0) lines.push(`Of them, of this scenario's troop types: ${[...fighting].filter(([key]) => typed.has(key)).slice(0, 24).map(([key, name]) => `${name} ${[...typed.get(key)].map(([type, count]) => `${count} ${type}`).join(", ")}`).join("; ")}.`);
+      const kinds = sides.filter((name) => typed.has(fold(name)));
+      if (kinds.length > 0) parts.push({ count: 1, lines: () => [`Of them, of this scenario's troop types: ${kinds.map((name) => `${name} ${[...typed.get(fold(name))].map(([type, count]) => `${count} ${type}`).join(", ")}`).join("; ")}.`] });
     }
-    const own = result.forces.formations.filter((formation) => fold(formation.owner) === fold(player));
-    if (own.length > 0) lines.push(`${clean(player)}'s army as the period ends: ${bodyText(bodyReport(ground, own, { forces: result.forces, wars: world?.wars }))}`);
   }
+  // How the countries nobody plays deployed their troops in the period: the formation each deployment was laid out
+  // in (runtime/forces/deploy.js), said by the place, never by what the engine keeps.
+  const deployed = new Map();
+  for (const order of list(result.forces?.orders)) {
+    if (!order?.shape || (order.by !== "staff" && order.by !== "story")) continue;
+    const words = `${order.owner} in ${formationPhrase(order.shape, order.shapeAt)}`;
+    if (!deployed.has(words)) deployed.set(words, { issued: order.issued, owner: order.owner });
+  }
+  const deployments = ordered([...deployed].sort((one, other) => (one[1].issued < other[1].issued ? -1 : one[1].issued > other[1].issued ? 1 : 0)), ([, entry]) => [entry.owner], () => 0);
+  if (deployments.length > 0) parts.push(listPart(deployments, (names) => `How troops were deployed: ${some(deployments, ([words, entry]) => `${entry.issued ? `${entry.issued} ` : ""}${words}`, names)}.`));
+
+  // Filled as there is room, in two passes: first every part in its fewest names, in order, as long as each fits (so
+  // that the fighting is not crowded out by a long list of towns); then each told part, in order, grown back to as
+  // many of its names as the room left allows. Room is kept for the line that says something was left out.
+  const LEFT_OUT = "(More of the period's war than there is room for is not told here: what is told comes first.)";
+  const sizeOf = (made) => made.reduce((sum, line) => sum + line.length + 1, 0);
+  let used = sizeOf(lines) + LEFT_OUT.length + 1;
+  let short = false;
+  const told = parts.map((part) => {
+    const made = part.lines(1);
+    const size = sizeOf(made);
+    if (used + size > most) {
+      short = true;
+      return null;
+    }
+    used += size;
+    return { part, made, size, full: Math.max(1, Math.min(part.start ?? NAMES, part.count)) };
+  });
+  for (const entry of told) {
+    if (!entry || entry.full <= 1) continue;
+    let names = entry.full;
+    while (names > 1) {
+      const made = entry.part.lines(names);
+      const size = sizeOf(made);
+      if (used - entry.size + size <= most) {
+        used += size - entry.size;
+        entry.made = made;
+        entry.size = size;
+        break;
+      }
+      names = Math.floor(names / 2);
+    }
+    if (names < entry.full) short = true;
+  }
+  for (const entry of told) if (entry) lines.push(...entry.made);
+  if (short) lines.push(LEFT_OUT);
   return lines.join("\n");
 };

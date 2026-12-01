@@ -100,7 +100,7 @@ test("the skip that covers an invasion is told it first, as the player's own doi
   // The skip's live records carry the block whole: no tier or focus cuts it (promptFocus.js trims the map's powers,
   // never a live block), and it is built with every player and with Rostra where the game has it.
   assert.match(functionBody("buildJumpLiveState"), /if \(variables\.forcesForecast\?\.block\) blocks\.push\(variables\.forcesForecast\.block\);/);
-  assert.match(read("forcesApply.js"), /players: fought\.setting\.players, posts: isActiveFeatureEnabled\("socialMedia"\) \}\);/);
+  assert.match(read("forcesApply.js"), /players: fought\.setting\.players, posts: isActiveFeatureEnabled\("socialMedia"\), difficulty: fought\.setting\.difficulty \}\);/);
 });
 
 test("an invasion nobody plays made is answered in the same period too, by the country it was against", async () => {
