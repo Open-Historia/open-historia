@@ -46,7 +46,10 @@ import { forcesAllowed, forcesOn, onOldBattlefields } from "./frontsGate.js";
 import { engineRegionsOf, frontWorldReaders } from "./frontTurn.js";
 import { COMMANDER_OF_DIFFICULTY, COMMANDER_PLAINER, COMMANDER_THOROUGH, facingPlayers, forcesOnEvents, forcesSpan, landSpawnsAsOrders, menOfPeople, runTurnForces, stripForcesOps } from "./forcesTurn.js";
 import { difficultyMeta, normalizeDifficulty } from "../../runtime/difficulty.js";
-import { FAIR_EDGE, edgeOfDifficulty } from "../../runtime/forces/tilt.js";
+import { FAIR_EDGE, edgeOfDifficulty, shortEdge } from "../../runtime/forces/tilt.js";
+import { normalizeBlockades, shortageOfBlockade } from "../../runtime/naval/blockade.js";
+import { shortagesTogether, wearinessGoingIn, wearyShortage } from "../../runtime/warWeariness.js";
+import { normalizeWarResources, resourceShortage } from "../../runtime/warResources.js";
 import { forcesNewsBlock, playerForcesNews } from "./forcesNews.js";
 
 export { forcesAllowed, forcesOn, onOldBattlefields };
@@ -95,6 +98,44 @@ const trialPoolOf = (atlas) => {
   return trialPool;
 };
 
+// ---- the sea and what a country is short of, for its land war ----------------------------------------------------
+// (Kept here, apart from the rest of the run's setting, so that the war at sea the forces engine is to fight itself
+// (the naval-in-forces work) replaces only these two readers: where its own fleets decide who is cut off, seaOpenOf
+// and the blockade's part of landShortagesOf read that instead of world.blockades.)
+//
+// A blockade that closes at least SEA_SHUT_COVERED of a country's coast shuts its sea: its supply comes by land
+// alone (runtime/forces/supply.js `seaOpen`), so a blockaded island army is cut off from home as it should be.
+export const SEA_SHUT_COVERED = 0.5;
+// (owner) => false where its sea is shut by the blockades standing as the period begins (runtime/naval/blockade.js).
+export const seaOpenOf = (world) => {
+  const shut = new Set(normalizeBlockades(world?.blockades).filter((record) => record.covered >= SEA_SHUT_COVERED).map((record) => fold(record.country)));
+  return (owner) => !shut.has(fold(owner));
+};
+// How short each country's armies are, 0 to 1, as the period begins: by a blockade that has stood (shortageOfBlockade),
+// by weariness of its wars past WEARY_FROM (wearyShortage), and, where the scenario's wars spend war resources, by
+// running low on them (resourceShortage), all together. What the old battlefields weighed a side by (frontTurn.js);
+// on the forces engine each country's own troops (tilt.js shortEdge): they fight and march a little worse, are mended
+// more slowly, and it may field fewer. A Map of name keys (fold); a country short of nothing is not in it.
+//   wars      the wars the period is fought by
+//   startOf   (name) => the weariness a country at war the game holds none for goes in with (its military figures)
+//   supply    whether the scenario's wars spend war resources (warSettings mechanics.supply)
+export const landShortagesOf = (world, { wars = [], startOf = null, supply = false } = {}) => {
+  const short = new Map();
+  const add = (country, lacks) => {
+    if (!(lacks > 0) || !clean(country)) return;
+    short.set(fold(country), shortagesTogether(short.get(fold(country)) ?? 0, lacks));
+  };
+  for (const record of normalizeBlockades(world?.blockades)) add(record.country, shortageOfBlockade(record));
+  for (const entry of wearinessGoingIn(world?.warWeariness, { wars, startOf })) add(entry.country, wearyShortage(entry.value));
+  if (supply) for (const entry of normalizeWarResources(world?.warResources)) add(entry.country, resourceShortage(entry.value));
+  return short;
+};
+// (owner) => the edge its shortage leaves it (tilt.js shortEdge), or null where it is short of nothing.
+export const shortageEdgeOf = (short) => (owner) => {
+  const lacks = short.get(fold(owner)) ?? 0;
+  return lacks > 0 ? shortEdge(FAIR_EDGE, lacks) : null;
+};
+
 // The town a country's sheet of statistics names as its capital, by the country's name: "" where it names none.
 const capitalsOf = (world) => {
   const named = new Map();
@@ -138,6 +179,13 @@ const settingOf = async ({ world, game, campaignId, loadRegions }) => {
     menOf: menOfPeople(readers, { military }),
     // A country lets onto its ground the troops of one it is bound to defend, or that is bound to defend it.
     access: (owner, host) => isBoundToDefend(world, owner, host) || isBoundToDefend(world, host, owner),
+    // Whose sea the blockades shut, and how short each country is (seaOpenOf, landShortagesOf: the naval work's seam).
+    seaOpen: seaOpenOf(world),
+    shortEdgeOf: shortageEdgeOf(landShortagesOf(world, {
+      wars: list(world?.wars),
+      startOf: military ? (name) => readers.militaryOf(name)?.weariness ?? null : null,
+      supply: settings.mechanics.supply === true,
+    })),
   };
 };
 
@@ -224,6 +272,9 @@ const fight = async ({ world, game, campaignId, loadRegions, signal, fromDate, t
     military: setting.military,
     difficulty: setting.difficulty,
     outcomes: setting.outcomes,
+    // A blockade's shut sea and every country's shortage reach its land war (seaOpenOf, landShortagesOf).
+    seaOpen: setting.seaOpen,
+    edgeOf: setting.shortEdgeOf,
     terrainAreas: setting.terrainAreas,
     pause: pauseFor(signal),
     // (After every day the run gives way to the page; and while the commanders' copies of the war are tried on other
