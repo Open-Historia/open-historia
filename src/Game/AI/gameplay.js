@@ -268,7 +268,7 @@ import { placeStrikes } from "./frontTurn.js";
 import { engineerLines } from "../../runtime/fronts/engineer.js";
 import { foreseeFronts } from "./foreseenFronts.js";
 import { offPageAvailable } from "./frontWorkerClient.js";
-import { applyTurnForces, forcesAllowed, forcesOn, forcesSetting, forecastTurnForces, onOldBattlefields, rehearseForces, seatedWorldForces, withTurnForces, worldForces } from "./forcesApply.js";
+import { applyTurnForces, forcesAllowed, forcesOn, forcesSetting, forecastTurnForces, onOldBattlefields, rehearseForces, scenarioFrontForces, seatedWorldForces, withTurnForces, worldForces } from "./forcesApply.js";
 import { SEATED, normalizeForces } from "../../runtime/forces/state.js";
 import { applyTurnFronts, citiesFollowCountries, withAirStrikes, withFrontManpower, withBlockadeEconomy, turnBlockades, regionHoldingsOf, forecastTurnFronts, frontsListBlock, frontPlansBlock, frontPowers, frontRegionTest, frontWarJoins, frontWarStarts, frontsLiveBlock, openScenarioFronts, routesIntoOthers, transportWaysFor, readFrontCities, scenarioFrontsPending, warRoomChartFor, warRoomIntelText, withFrontUnits, withoutFrontPowers } from "./frontApply.js";
 import { STRIKES_PER_TURN_MOST, fliesAsAircraft, withTurnStrikes } from "../../runtime/strikes.js";
@@ -13587,6 +13587,21 @@ export const maybeOpenScenarioFronts = async () => {
     if (!sameGame()) return null;
     const world = normalizeWorldState(bundle.world);
     if (!scenarioFrontsPending(world)) return null;
+    // On the forces engine a scenario's fronts are formations standing on its borders, under their stances, and no
+    // battlefields (forcesApply.js scenarioFrontForces): stood up with every country's army, the game's first forces.
+    if (forcesAllowed() && !onOldBattlefields(world)) {
+      const stood = await scenarioFrontForces({ world, game: bundle.game, campaignId, loadRegions: createRenderedRegionsReader() });
+      if (!stood) return "later";
+      if (!sameGame()) return null;
+      let stoodUp = false;
+      await mutateWorldState((current) => {
+        if (!sameGame() || !scenarioFrontsPending(current)) return null;
+        stoodUp = true;
+        return { ...current, forces: stood.forces, wars: stood.wars, scenarioFronts: [] };
+      });
+      if (stoodUp) logDebugEvent("turn", `Forces: the scenario's fronts stood up, ${stood.stood.length} stretches of border held.`, { stood: stood.stood }, { verbose: true });
+      return stoodUp ? true : null;
+    }
     const built = await openScenarioFronts({ world, game: bundle.game, campaignId, loadRegions: createRenderedRegionsReader() });
     if (!built) return null;
     if (!built.battlefields) return "later";

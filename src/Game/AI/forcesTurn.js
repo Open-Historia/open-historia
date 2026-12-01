@@ -178,6 +178,13 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
   const byDay = new Map();
   for (const moment of moments) (byDay.get(moment.day) ?? byDay.set(moment.day, []).get(moment.day)).push(moment);
   const leaning = new Map();
+  // The stances a scenario's fronts stood countries under (runtime/forces/scenarioFronts.js): each stands until an
+  // event changes it, a posture the story gives that country (and the run's end drops those no longer at war).
+  const standing = new Map(Object.entries(normalizeForces(world.forces).stances ?? {}).map(([name, stance]) => [fold(name), { name, stance }]));
+  const lean = (owner, posture) => {
+    leaning.set(fold(owner), posture);
+    standing.delete(fold(owner));
+  };
   // (Those the story told anything of their own in the period: no lead member's word directs them.)
   const told = new Set(moments.filter((moment) => moment.order).map((moment) => nameKey(moment.order.country)));
   const militaryOf =(name) => readMilitary(typeof readers.militaryOf === "function" ? readers.militaryOf(name) : null);
@@ -229,7 +236,7 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
     // and prepares for them (runtime/forces/intel.js).
     staff: createStaff({
       players,
-      postureOf: (owner) => leaning.get(fold(owner)) ?? "attack",
+      postureOf: (owner) => leaning.get(fold(owner)) ?? standing.get(fold(owner))?.stance ?? "attack",
       command: typeof command === "function" ? command : createCommander({ search: COMMANDER_SEARCH, pool }),
       forewarn: list(spies).length > 0 ? forewarnStaff({ spies, feints: normalizeForces(world.forces).feints, played: players }) : null,
     }),
@@ -239,21 +246,23 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
       for (const moment of byDay.get(day) ?? []) {
         if (moment.wars) run.setWars(moment.wars);
         if (moment.holder) run.setHolder(moment.holder.regionId, moment.holder);
-        if (moment.posture) leaning.set(fold(moment.posture.owner), moment.posture.posture);
+        if (moment.posture) lean(moment.posture.owner, moment.posture.posture);
         if (moment.order) {
           const came = carryOutStoryOrder(run, moment.order, { played });
-          if (came.posture) leaning.set(fold(moment.order.country), came.posture);
+          if (came.posture) lean(moment.order.country, came.posture);
           run.storyOrders.push({ day, line: forceOrderWords(moment.order), ...came });
           // A coalition's lead member's word directs its members nobody plays that were told nothing of their own
           // (runtime/forces/coalition.js), as the old engine's lead member's orders did (fronts/orders.js takesOrder).
           if (came.done && FOLLOWED_OPS.includes(moment.order.op)) {
             for (const member of followersOf(run.wars, moment.order.country, { played, own: told })) {
               const followed = carryOutStoryOrder(run, { ...moment.order, country: member }, { played });
-              if (followed.posture) leaning.set(fold(member), followed.posture);
+              if (followed.posture) lean(member, followed.posture);
             }
           }
         }
       }
+      // (The stances that still stand, for the forces the run leaves: run.js result.)
+      run.stances = Object.fromEntries([...standing.values()].map((entry) => [entry.name, entry.stance]));
     },
   };
 };
@@ -269,6 +278,8 @@ export const runTurnForces = async ({ pause = null, pauseEvery = 10, ...given } 
     else run.step();
     if (typeof pause === "function" && (day + 1) % pauseEvery === 0) await pause();
   }
+  // (A scenario's stance stands no longer once its country is at war no more.)
+  if (run.stances) run.stances = Object.fromEntries(Object.entries(run.stances).filter(([name]) => run.relations.atWar(name)));
   const result = run.result();
   // What the turn takes off the countries' people (frontApply.js withFrontManpower reads it as the old engine's).
   return { ...result, manpower: result.drawn.map((entry) => ({ name: entry.owner, drawn: entry.men, returned: 0 })), fromDate: given.fromDate, dateOf: input.dateOf };

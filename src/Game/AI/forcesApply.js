@@ -45,6 +45,8 @@ import { readFrontMap, warStagesOf } from "./frontApply.js";
 import { boardsOf } from "./frontPlans.js";
 import { readOperations } from "../../runtime/forces/operations.js";
 import { alliesRule } from "../../runtime/forces/coalition.js";
+import { scenarioFrontsOnForces } from "../../runtime/forces/scenarioFronts.js";
+import { normalizeScenarioFronts } from "../../runtime/fronts/scenarioFronts.js";
 import { forcesAllowed, forcesOn, onOldBattlefields } from "./frontsGate.js";
 import { engineRegionsOf, frontWorldReaders } from "./frontTurn.js";
 import { forcesOnEvents, forcesSpan, landSpawnsAsOrders, menOfPeople, runTurnForces, stripForcesOps } from "./forcesTurn.js";
@@ -159,6 +161,28 @@ export const worldForces = async ({ world = {}, game = {}, campaignId = "", load
   const setting = await settingOf({ world, game, campaignId, loadRegions });
   if (!setting) return null;
   return beginWith(world, setting);
+};
+
+// A new game's forces with the fronts its scenario begins with stood up on them (runtime/forces/scenarioFronts.js):
+// every country's army as the game first finds it, then each front's formations on its border, dug in, under the
+// orders and stances their author gave them. { forces, wars, stood }, `wars` the ledger with the fronts' wars written
+// into it; null where the map cannot be read or the scenario has no fronts.
+export const scenarioFrontForces = async ({ world = {}, game = {}, campaignId = "", loadRegions = null } = {}) => {
+  const fronts = normalizeScenarioFronts(world?.scenarioFronts);
+  if (fronts.length === 0) return null;
+  const setting = await settingOf({ world, game, campaignId, loadRegions });
+  if (!setting) return null;
+  const began = beginWith(world, setting);
+  return scenarioFrontsOnForces({
+    forces: began.forces,
+    fronts,
+    atlas: setting.atlas,
+    holderOf: setting.holderOf,
+    wars: list(world?.wars),
+    players: setting.players,
+    date: clean(game?.gameDate || game?.startDate),
+    era: setting.era,
+  });
 };
 
 // A world's forces from before formations were kept apart, re-seated so that nobody stands on another's place

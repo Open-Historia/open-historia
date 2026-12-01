@@ -64,6 +64,9 @@
 //                 from: { regionId: [[to, base, [[since, row], ...]], ...] } (goneOf below; null where the run that
 //                 wrote the forces kept no such record)
 //     tracks      the way each formation went in the last run, made small (tracks.js), for the map's arrows
+//     stances     { country: posture }: what the staff of a country nobody plays fights under (defend, attack or
+//                 all-out) since a front of its scenario's stood it so (scenarioFronts.js), until an event changes
+//                 it (Game/AI/forcesTurn.js)
 //     sent        [projectId, ...]: the Board's operations under way whose troops have been sent (operations.js):
 //                 each is sent once while it is under way
 //     feints      [{ id, owner, way, troops, at }]: diversions a player drew to be stolen and never made (the war
@@ -771,15 +774,30 @@ const readForces = (value) => {
   const guessed = musteredOf(value.guessed);
   const known = knownOf(value.known);
   const sent = [...new Set(list(value.sent).map((id) => clean(id, 160)).filter(Boolean))].slice(0, SENT_MOST);
+  const stances = stancesOf(value.stances);
   const feints = feintsOf(value.feints);
   for (const feint of feints) {
     const number = Number(/(\d+)$/.exec(feint.id)?.[1]);
     if (Number.isFinite(number) && number >= next) next = number + 1;
   }
-  return read({ v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), clock: Math.round(numberIn(value.clock, 0, 1e7, 0)), claims, bases: basesOf(value.bases, claims), shares: sharesOf(value.shares, claims), spots: spotsOf(value.spots, claims), callups: callupsOf(value.callups), mustered, guessed, perPoint: perPointOf(value.perPoint, mustered, formations), seated: seatedOf(value.seated, formations), filled: filledOf(value.filled), gone: goneOf(value.gone), tracks: tracksOf(value.tracks, seen), ...(sent.length > 0 ? { sent } : {}), ...(feints.length > 0 ? { feints } : {}), ...(known.length > 0 ? { known } : {}) });
+  return read({ v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), clock: Math.round(numberIn(value.clock, 0, 1e7, 0)), claims, bases: basesOf(value.bases, claims), shares: sharesOf(value.shares, claims), spots: spotsOf(value.spots, claims), callups: callupsOf(value.callups), mustered, guessed, perPoint: perPointOf(value.perPoint, mustered, formations), seated: seatedOf(value.seated, formations), filled: filledOf(value.filled), gone: goneOf(value.gone), tracks: tracksOf(value.tracks, seen), ...(Object.keys(stances).length > 0 ? { stances } : {}), ...(sent.length > 0 ? { sent } : {}), ...(feints.length > 0 ? { feints } : {}), ...(known.length > 0 ? { known } : {}) });
 };
 // The Board's operations kept as sent: as many as the Boards hold.
 const SENT_MOST = 240;
+// The stances a scenario's fronts stood countries under: each country once, by its name as written.
+export const STANCES = Object.freeze(["defend", "attack", "all-out"]);
+const STANCES_MOST = 400;
+const stancesOf = (value) => {
+  const out = {};
+  const seen = new Set();
+  for (const [name, stance] of Object.entries(isRecord(value) ? value : {})) {
+    const owner = clean(name);
+    if (!owner || seen.has(owner.toLowerCase()) || !STANCES.includes(stance) || seen.size >= STANCES_MOST) continue;
+    seen.add(owner.toLowerCase());
+    out[owner] = stance;
+  }
+  return out;
+};
 
 // The diversions drawn to be stolen, read through their bounds: so many a country at most.
 export const FEINTS_PER_OWNER_MOST = 6;
@@ -936,7 +954,8 @@ export const withFormations = (forces, given) => {
 export const forcesForViewer = (forces, viewer) => {
   // (What another government was told its agents carried off is its own: withKnownPlans gives each its own.)
   // (Which of the Boards' operations have been sent names other countries' operations: the host's alone.)
-  const { known: _known, sent: _sent, feints = [], ...all } = normalizeForces(forces);
+  // (And the stances other countries' staffs fight under are theirs.)
+  const { known: _known, sent: _sent, stances: _stances, feints = [], ...all } = normalizeForces(forces);
   const mine = (owner) => clean(owner).toLowerCase() === clean(viewer).toLowerCase();
   return read({
     ...all,
