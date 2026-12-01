@@ -233,8 +233,22 @@ const readPoliticalClaimContext = (candidate) => {
 // Weak: an entry goes with its candidate.
 const PREPARED_CLAIM_CONTEXTS = new WeakMap();
 
-export const preparePoliticalClaimContext = (candidate) => {
-  const context = readPoliticalClaimContext(candidate);
+export const preparePoliticalClaimContext = (candidate, { partial = false } = {}) => {
+  let context = readPoliticalClaimContext(candidate);
+  if(partial && context.error){
+    const lines=typeof candidate?.politicalClaims==="string"?candidate.politicalClaims.split(/\r?\n/).map(clean).filter(Boolean):[];
+    const kept=[],ignored=[];
+    for(const line of lines.slice(0,Math.max(64,list(candidate?.events).length*4))){
+      const result=readPoliticalClaimContext({events:candidate.events,politicalClaims:line});
+      if(result.error)ignored.push(result.error);
+      else kept.push(line);
+    }
+    // Individual probes bind only valid rows; clear their temporary symbols
+    // before installing the final merged map.
+    for(const event of list(candidate?.events))if(event&&typeof event==="object")delete event[POLITICAL_CLAIM_ROWS];
+    candidate.politicalClaims=kept.join("\n");
+    context={...readPoliticalClaimContext(candidate),discarded:true,ignored:ignored.length?ignored:[context.error]};
+  }
   if (candidate && typeof candidate === "object") PREPARED_CLAIM_CONTEXTS.set(candidate, context);
   return context;
 };
@@ -779,7 +793,7 @@ export const buildScriptedPoliticalImpactInstruction = (requirements, { world = 
     + "Do not hardcode the real-history successor or settlement when campaign canon has diverged, and do not rewrite the beat to avoid its authored structural change.\n"
     + rows.map(({ beat, rows: claims }) => `- ${clean(beat?.date) || "(due date)"} — ${clean(beat?.title) || clean(beat?.text) || "scripted event"}: ${claims.map((row) => describeAuthoredChange(beat, row)).join("; ")}.`).join("\n")
     + `\n${scriptedPoliticalActorContext(rows, world)}`
-    + "\nUse the normal politicalActorOps contract and exact native argsJson shapes. If the current canon supports a successor or settlement, encode it rather than merely narrating it. If canon genuinely leaves the consequence unresolved, represent only what is established; never invent a silent state change. A completed structural claim without valid matching operations must remain invalid for the normal corrective path.";
+    + "\nUse the normal politicalActorOps contract and exact native argsJson shapes. If the current canon supports a successor or settlement, encode it rather than merely narrating it. If canon genuinely leaves the consequence unresolved, represent only what is established; never invent a silent state change. The engine applies valid operations independently and reports any missing canonical changes.";
 };
 
 // Binds to each event that tells a fired beat (scriptedEventImpacts.js

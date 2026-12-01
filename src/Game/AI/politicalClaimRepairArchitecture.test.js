@@ -5,18 +5,15 @@ import fs from "node:fs";
 const source = fs.readFileSync(new URL("./gameplay.js", import.meta.url), "utf8");
 const providerConfig = fs.readFileSync(new URL("./providerConfig.js", import.meta.url), "utf8");
 
-test("timeline final-attempt Political World repair is wired through the bounded native-validation seam", () => {
-  assert.match(source, /from "\.\/politicalClaimRepair\.js"/);
-  assert.match(source, /const repairGeneratedPoliticalClaims = async/);
-  assert.match(source, /taskKey: "politicalClaimRepair"/);
-  assert.match(source, /tool: POLITICAL_CLAIM_REPAIR_TOOL/);
-  assert.match(source, /correction\.run\(\{ request, budget: requests\?\.budget,/);
-  assert.match(source, /politicalClaimRepair: \(finalAttempt \|\| bindingReconciled\)\s*\?/);
-  assert.doesNotMatch(source, /politicalClaimRepair: finalAttempt && Number\(attempt\) >= 2/);
-  assert.match(source, /politicalClaimContext\?\.mode === "structured" \|\| scriptedPoliticalClaimRowsForEvent\(politicalFailure\?\.event\)\.length/);
-  assert.match(source, /if \(politicalIssues\.length\) throw politicalClaimRepairHoldError\(politicalIssues\[0\]\.message\)/);
-  assert.match(source, /politicalClaimRepair: \(finalAttempt \|\| bindingReconciled\)/);
-  assert.match(source, /politicalImpactCompletenessFailure\(candidate, \{ world: politicalWorld, claimContext: politicalClaimContext \}\)/);
+test("normal timeline settles generated operations individually, without an AI claim repair",()=>{
+ assert.ok(source.includes("settleGeneratedPoliticalEvent(politicalValidationWorld,event,"));
+ const start=source.indexOf("const runJumpSegments = async");
+ const end=source.indexOf("const ledgerError = validateSegmentLedgers",start);
+ assert.ok(start>=0&&end>start);
+ const jump=source.slice(start,end);
+ assert.match(jump,/gracefulTimeline: true/);
+ assert.doesNotMatch(jump,/politicalClaimRepair:|repairGeneratedPoliticalClaims\(|reviewValidPayload:|repairInvalidPayload:/);
+ assert.match(source,/if\(gracefulTimeline\)\{\s*for\(const issue of politicalIssues\)noteReceipt/);
 });
 
 test("unresolved canonical Political World repair bypasses canned fallback and is held", () => {
@@ -45,16 +42,10 @@ test("late salvage cannot erase a Political World no-fallback hold", () => {
   assert.ok(salvageBlock.includes("if (shouldPreventDeterministicFallback(error)) throw error;"));
 });
 
-test("last-chance first jump can use bounded correction rather than regenerate the full answer",()=>{
-  assert.match(source,/salvage: true,[\s\S]*?politicalClaimRepair: \(finalAttempt \|\| bindingReconciled\)\s*\?/);
-  assert.match(source,/const politicalCorrection = createPoliticalClaimCorrection\(\)/);
-  assert.match(source,/correction: politicalCorrection/);
-  assert.match(source,/error\.correctionExhausted \|\| !budget\?\.free/);
-  assert.match(source,/\{ correctionExhausted: politicalCorrection\.attempted \}/);
-  assert.match(source,/if \(politicalCorrection\.attempted\) return null/);
-  const repair=fs.readFileSync(new URL("./politicalClaimRepair.js",import.meta.url),"utf8");
-  assert.match(repair,/budget && !budget\.take\("jumpRetry"\)/);
-  assert.doesNotMatch(repair,/budget\.take\("repair"\)/);
+test("existing optional repair budget remains bounded outside normal acceptance",()=>{
+ const repair=fs.readFileSync(new URL("./politicalClaimRepair.js",import.meta.url),"utf8");
+ assert.match(repair,/budget && !budget\.take\("jumpRetry"\)/);
+ assert.doesNotMatch(repair,/budget\.take\("repair"\)/);
 });
 
 test("no speculative political review; description repair precedes schema salvage",()=>{
@@ -65,11 +56,9 @@ test("no speculative political review; description repair precedes schema salvag
   assert.match(source.slice(repair,salvage),/validation = checkAnswer\(parsed\)/);
 });
 
-test("a thrown native verdict finalizes the exact task attempt and repair telemetry reports canonical outcome",()=>{
+test("a thrown native verdict finalizes the exact task attempt",()=>{
   const runner=source.slice(source.indexOf("const runJsonTask = async"),source.indexOf("// ---- Storyline motion repair"));
   assert.match(runner,/const attemptSink = activeAttemptSink = \{\}/);
   assert.match(runner,/if \(activeAttemptSink\?\.record\?\.awaitingOutcome\) \{\s*attachAttemptOutcome\(activeAttemptSink\.record,\{ok:false,validationError:/);
-  const repair=source.slice(source.indexOf("const repairGeneratedPoliticalClaims = async"),source.indexOf("// ---- Storyline motion repair"));
-  assert.match(repair,/debugSink: attemptSink/);
-  assert.match(repair,/attachAttemptOutcome\(attemptSink\.record,\{ok:outcome\.applied,validationError:outcome\.error\}\)/);
+  assert.doesNotMatch(source,/const repairGeneratedPoliticalClaims = async/);
 });

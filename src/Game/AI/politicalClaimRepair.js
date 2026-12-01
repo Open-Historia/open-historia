@@ -22,6 +22,8 @@ import {
   validatePoliticalActorOperationShape,
 } from "../../runtime/politicalActorOps.js";
 import { advancePoliticalActorPreview, previewPoliticalRenames } from "../../runtime/politicalEventPreview.js";
+import { validateExplicitLegislativeEvent } from "../../runtime/politicalLegislature.js";
+import { matchesScriptedPoliticalOperation, scriptedPoliticalRequirements } from "../../runtime/scriptedPoliticalOutcomes.js";
 import { compareGameDates, isCanonicalGameDate } from "../../runtime/gameDates.js";
 import { ELECTION_RESOLUTION_REQUIRED, carryElectionResolutionReason, electionDateWindow, electionObligationOf, normalizeElectionSchedule } from "../../runtime/electionSchedule.js";
 import { decodePoliticalClaimRepairEnvelope } from "./jsonSalvage.js";
@@ -455,6 +457,93 @@ export const completeGeneratedElectionAddresses = (candidate, world) => {
     }
   }
   return corrections;
+};
+
+// Timeline acceptance uses the same native operation validators as strict
+// repair, but an invalid generated operation has no authority over its peers.
+// Work on detached actor maps; a failed write cannot leave an empty actor
+// behind. Explicit authored outcomes still have their separate exact receipts.
+export const settleGeneratedPoliticalEvent = (world,event,{authoredChanges=[],scriptedNativeOutcomes=[]}={}) => {
+  let next={...world,politicalActors:{...world.politicalActors,byPolity:{...world.politicalActors?.byPolity}}};
+  if(!next.politicalActors.schemaVersion)next.politicalActors=normalizePoliticalActors(next.politicalActors);
+  const initial=next.politicalActors.byPolity;
+  const before=new Map(),accepted=[],refused=[],adjusted=[];
+  const nativeRequirements=scriptedPoliticalRequirements(scriptedNativeOutcomes).filter(req=>req.eventId===event.id);
+  const isAuthored=packed=>nativeRequirements.some(req=>matchesScriptedPoliticalOperation(packed,req));
+  const attempt=(input,authored=false)=>{
+    let packed=completeGeneratedElectionReason(input);
+    let parsed=parseArgs(packed);
+    if(parsed.error){refused.push({op:packed?.op,reason:parsed.error});return;}
+    // A common wire mistake: a trait patch is put under the generic patch key.
+    // The existing trait validator still decides whether the moved object is legal.
+    if(packed.op==="set-traits"&&!Object.hasOwn(parsed.args,"traits")&&
+       Object.keys(parsed.args).length===1&&parsed.args.patch&&typeof parsed.args.patch==="object"&&!Array.isArray(parsed.args.patch)){
+      const patch=parsed.args.patch;
+      const traits=Object.keys(patch).length===1&&Object.hasOwn(patch,"traits")?patch.traits:patch;
+      packed={...packed,argsJson:JSON.stringify({traits})};
+    }
+    const completed=completeGeneratedElectionAddresses({events:[{date:event.date,impacts:{politicalActorOps:[packed]}}]},next)[0]?.packed;
+    if(completed)packed=completed;
+    parsed=parseArgs(packed);
+    const operation={...parsed.args,op:clean(packed.op),polityKey:clean(packed.polityKey)};
+    const shapeError=validatePoliticalActorOperationShape(operation,{allowNativeDerived:false});
+    if(shapeError){refused.push({op:packed.op,polityKey:packed.polityKey,reason:shapeError});return;}
+    const trial={...next,politicalActors:{...next.politicalActors,byPolity:{...next.politicalActors.byPolity}}};
+    const oldKey=getPoliticalProfileKey(next,operation.polityKey)||operation.polityKey;
+    const outcome=applyPoliticalActorOperation(trial,operation,{strictElectionTransitions:true,eventDate:event.date});
+    if(!outcome.applied){refused.push({op:packed.op,polityKey:packed.polityKey,reason:outcome.error||"Native political operation refused."});return;}
+    const key=getPoliticalProfileKey(trial,operation.polityKey)||oldKey;
+    if(!before.has(key))before.set(key,next.politicalActors.byPolity[oldKey]);
+    next=trial;
+    accepted.push({packed,key,authored:authored||isAuthored(input)});
+    if(packed!==input)adjusted.push({op:packed.op,polityKey:packed.polityKey});
+  };
+  for(const packed of list(event?.impacts?.politicalActorOps))attempt(packed);
+  // Old authored leader/government impacts are explicit facts, not narrative
+  // hints. Project only those named facts into the present canonical owner.
+  // The legacy singular leader denotes head of state; a shared presidential
+  // executive may carry the same successor if its other office is unchanged.
+  const nameOf=v=>typeof v==="string"?clean(v):clean(v?.name);
+  for(const change of list(authoredChanges)){
+    if(clean(change?.operation).toLowerCase()!=="update")continue;
+    const polityKey=clean(change.code),stats=change.stats||{};
+    if(!polityKey)continue;
+    const actor=getPoliticalProfile(next,polityKey);
+    const old=getPoliticalProfile({...world,politicalActors:{...next.politicalActors,byPolity:initial}},polityKey);
+    const leader=clean(stats.leader),form=clean(stats.government);
+    const pack=(op,args)=>({op,polityKey,argsJson:JSON.stringify(args)});
+    if(leader&&!nativeRequirements.some(req=>req.authoredPolity===polityKey&&req.office==="headOfState")&&
+       nameOf(actor?.government?.headOfState)!==leader){
+      attempt(pack("replace-leader",{office:"headOfState",leader}),true);
+    }
+    if(leader&&old?.politicalSystem?.type==="presidential_republic"&&nameOf(old.government?.headOfState)&&
+       nameOf(old.government.headOfState)===nameOf(old.government.headOfGovernment)&&
+       nameOf(getPoliticalProfile(next,polityKey)?.government?.headOfGovernment)===nameOf(old.government.headOfGovernment)&&
+       !nativeRequirements.some(req=>req.authoredPolity===polityKey&&req.office==="headOfGovernment")){
+      attempt(pack("replace-leader",{office:"headOfGovernment",leader}),true);
+    }
+    if(form&&clean(getPoliticalProfile(next,polityKey)?.government?.form)!==form)
+      attempt(pack("set-government",{patch:{form}}),true);
+  }
+  // Existing legislative validation is event-scoped, because a valid transfer
+  // may temporarily exceed the chamber. Roll back just the offending actor's
+  // generated batch, then keep exact authored writes if any.
+  for(const [key,prior] of before){
+    const reason=validateExplicitLegislativeEvent(prior,next.politicalActors.byPolity[key]);
+    if(!reason)continue;
+    const related=accepted.filter(entry=>entry.key===key);
+    next={...next,politicalActors:{...next.politicalActors,byPolity:{...next.politicalActors.byPolity}}};
+    if(prior)next.politicalActors.byPolity[key]=prior;
+    else delete next.politicalActors.byPolity[key];
+    for(const entry of related)accepted.splice(accepted.indexOf(entry),1);
+    for(const entry of related){
+      if(entry.authored)attempt(entry.packed,true);
+      else refused.push({op:entry.packed.op,polityKey:entry.packed.polityKey,reason});
+    }
+    // A genuinely impossible authored legislative outcome is still detected
+    // by the unchanged exact authored-outcome verification.
+  }
+  return {world:next,operations:accepted.map(entry=>entry.packed),refused,adjusted};
 };
 
 // Detect only the exact missing-resolution native guard. This detached scan

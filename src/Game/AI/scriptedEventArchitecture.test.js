@@ -62,21 +62,15 @@ test("the Features editor delegates scripted event arrays to a dedicated world-a
   assert.doesNotMatch(scriptedEditor, /War ID/);
 });
 
-test("bounded binding repair is budgeted and cannot bypass native authored checks",()=>{
- const start=gameplay.indexOf("let bindingError = validateScriptedEventBindings(candidate?.events, due);");
- const ensure=gameplay.indexOf("const scripted = ensureScriptedEventsWithImpacts(candidate?.events, due",start);
- assert.ok(start>=0&&ensure>start);
- const block=gameplay.slice(start,ensure);
- assert.match(block,/if \(bindingError && !scriptedBindingRepairAttempted && mayRepairScriptedBindings\(\{finalAttempt,budget:state\.requests\?\.budget\}\)\)/);
- assert.match(block,/buildMissingScriptedBindingRepair\(candidate\.events,due\)/);
- assert.match(block,/applyMissingScriptedBindingRepair\(candidate\.events,request,payload\)/);
- assert.match(block,/attachAttemptOutcome\(attemptSink\.record,\{ok:bindingReconciled/);
- assert.match(block,/state\.requests\.budget\.take\("jumpRetry"\)/);
- assert.match(block,/applyScriptedBindingRepair[\s\S]*?bindingError=validateScriptedEventBindings/);
- assert.match(block,/if \(bindingError\) \{[\s\S]*?state\.scriptedBindingFailure = bindingError;[\s\S]*?return bindingError;/);
- assert.match(gameplay,/prepareJumpAnswer\(taskKey,parsed,\{fixedJumpWindow:transportDecodeError\?null:fixedJumpWindow,/);
- const pipeline=fs.readFileSync(new URL("./jumpAnswerPipeline.js",import.meta.url),"utf8");
- assert.match(pipeline,/taskKey==="jumpForward"&&fixedJumpWindow \? completeFixedJumpMetadata\(shaped,fixedJumpWindow\):shaped/);
+test("native binding recovery precedes authored verification without a repair request",()=>{
+ const start=gameplay.indexOf("reconcileScriptedEventBindings(candidate.events,due)");
+ const ensure=gameplay.indexOf("ensureScriptedEventsWithImpacts(candidate.events,due",start);
+ const check=gameplay.indexOf("validateScriptedEventBindings(candidate.events,due)",ensure);
+ assert.ok(start>=0&&ensure>start&&check>ensure);
+ assert.match(gameplay.slice(ensure,check),/scriptedBeatWrittenNote/);
+ assert.doesNotMatch(gameplay,/taskKey:"scriptedBindingRepair"/);
+ assert.ok(gameplay.includes("verifyNativeScriptedRecords(boundNativeOutcomes, candidate, ledgerWorld)"));
+ assert.ok(gameplay.includes("prepareJumpAnswer(taskKey,parsed,{fixedJumpWindow:transportDecodeError?null:fixedJumpWindow,"));
 });
 
 test("scripted resolution is committed only after screening and the successful native ledger preview",()=>{
@@ -92,5 +86,5 @@ test("scripted resolution is committed only after screening and the successful n
 
 test("valid authored ID bindings do not require a separate narrative AI certification",()=>{
  assert.doesNotMatch(gameplay,/requiresSelectedOutcomeReview|scriptedOutcomeReview|selectedReviewProofs/);
- assert.match(gameplay,/if \(bindingError && !scriptedBindingRepairAttempted && mayRepairScriptedBindings/);
+ assert.match(gameplay,/reconcileScriptedEventBindings\(candidate\.events,due\)/);
 });

@@ -11,6 +11,18 @@ import { decodeTaskFixedCompositions } from "./customStatsAssessment.js";
 
 export const prepareJumpAnswer = (taskKey, value, {fixedJumpWindow=null,customTurnRows=null,statSheetDefinition=null}={}) => {
   const shaped=normalizeGameplayPayload(taskKey,structuredClone(value));
+  // A missing headline or body may use the provider's own digest. Recover
+  // presentation before completing the fixed jump's engine-owned metadata.
+  const narrative=[];
+  for(const [index,event] of (Array.isArray(shaped?.events)?shaped.events:[]).entries()){
+    if(!event||typeof event!=="object"||typeof event.digest!=="string"||!event.digest.trim())continue;
+    for(const field of ["title","description"]){
+      if(!Object.hasOwn(event,field)||(typeof event[field]==="string"&&!event[field].trim())){
+        event[field]=event.digest;
+        narrative.push({event:index,field:"digest",to:field});
+      }
+    }
+  }
   const completed=taskKey==="jumpForward"&&fixedJumpWindow ? completeFixedJumpMetadata(shaped,fixedJumpWindow):shaped;
   const shelved=reshelveJumpAnswer(completed);
   // Shelving may expose operations that were not yet under impacts when the
@@ -19,7 +31,7 @@ export const prepareJumpAnswer = (taskKey, value, {fixedJumpWindow=null,customTu
   const readings=rehomeCustomTurnReadings(nested,customTurnRows);
   const placed=placesAsWritten(readings.payload);
   if(statSheetDefinition)decodeTaskFixedCompositions(taskKey,placed.payload,statSheetDefinition);
-  return {payload:placed.payload,moved:[...shelved.moved,...readings.moved],completedMetadata:completed!==shaped,rewrittenPlaces:placed.rewritten};
+  return {payload:placed.payload,moved:[...shelved.moved,...readings.moved,...narrative],completedMetadata:completed!==shaped,rewrittenPlaces:placed.rewritten};
 };
 
 // Use the same decoded representation when selecting a complete answer

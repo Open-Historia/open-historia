@@ -645,7 +645,9 @@ const decodeRelationLine = (line, index) => {
   // legacy/current six-field form with eventNumbersCSV in slot 5.
   const [a, b, scoreRaw, status, eventNumbers, summary] =
     rawParts.length === 5
-      ? [rawParts[0], rawParts[1], rawParts[2], rawParts[3], "", rawParts[4]]
+      ? (/^\d+(?:\s*,\s*\d+)*$/.test(clean(rawParts[4]))
+          ? [rawParts[0], rawParts[1], rawParts[2], rawParts[3], rawParts[4], ""]
+          : [rawParts[0], rawParts[1], rawParts[2], rawParts[3], "", rawParts[4]])
       : splitFixedFields(normalizedText, 5);
 
   const score = Number(scoreRaw);

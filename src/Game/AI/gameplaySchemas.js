@@ -4754,34 +4754,59 @@ const checkedCustomTurnSchema = (schema, rows) => {
   };
   return visit(schema);
 };
-// Relocate exact independent scalar readings only under the active authored
-// layout. A display alias of a native metric is NOT a second writable owner.
-// Known canonical root fields, duplicate owners and malformed values are left
-// for strict validation; no reading is synthesized, clamped or discarded.
+// Relocate explicitly declared scalar readings from the wrong wire shelf.
+// The selected layout, not a guessed name or a global alias, owns each value.
+// All moved values still pass the original destination schema. Contradictions
+// stay visible for operation-level salvage; no value is overwritten or clamped.
 export const rehomeCustomTurnReadings = (payload, rows) => {
   if (!Array.isArray(rows) || !Array.isArray(payload?.events)) return {payload,moved:[]};
   const moved=[];
-  const rootFields=new Set([...Object.keys(statsUpdateSchema.properties),STATS_BACKEND_FIELD]);
+  const nativeProperties=customTurnNativeProperties(rows);
+  const owners=[];
+  for(const row of rows){
+    if(row?.kind==="composition"||!row?.key)continue;
+    const owner=nativeStatOwnerMetric(row.nativeMetric);
+    if(row.nativeMetric){
+      if(!CUSTOM_NATIVE_ADDITIONAL_METRIC_KEYS.includes(owner))continue;
+      const path=NATIONAL_NATIVE_METRICS[owner].path;
+      const schema=path.length===1?nativeProperties[path[0]]:nativeProperties[path[0]]?.properties?.[path[1]];
+      if(schema)owners.push({path,aliases:new Set([row.key,owner,path.at(-1)]),schema});
+    }else{
+      owners.push({path:["customStats",row.key],aliases:new Set([row.key]),schema:statSchemaForDefinition(row)});
+    }
+  }
+  const samePath=(a,b)=>a.length===b.length&&a.every((key,index)=>key===b[index]);
   const events=payload.events.map((event,eventIndex)=>{
     if(!Array.isArray(event?.impacts?.polityChanges))return event;
     let changed=false;
     const polityChanges=event.impacts.polityChanges.map((change,changeIndex)=>{
       if(!isPlainRecord(change?.stats))return change;
       const stats=change.stats;
-      if(Object.hasOwn(stats,"customStats")&&!isPlainRecord(stats.customStats))return change;
+      const fields=Object.entries(stats).filter(([,v])=>typeof v==="number").map(([key,value])=>({path:[key],value}));
+      for(const root of ["customStats","indices","economy"]){
+        if(!isPlainRecord(stats[root]))continue;
+        for(const [key,value] of Object.entries(stats[root]))fields.push({path:[root,key],value});
+      }
       let next=stats;
-      for(const [key,value] of Object.entries(stats)){
-        if(rootFields.has(key)||Object.hasOwn(stats.customStats||{},key)||typeof value!=="number"||!Number.isFinite(value))continue;
-        const matching=rows.filter(row=>row?.key===key);
-        if(matching.length!==1||matching[0].nativeMetric||matching[0].kind==="composition"||
-          validateAgainstSchema(statSchemaForDefinition(matching[0]),value,"reading"))continue;
-        // A competing native field in the same patch is not evidence that
-        // either owner can be chosen. Keep that conflict visible.
-        if(["indices","economy","population","backend","gdpBreakdown"].some(root=>isPlainRecord(stats[root])&&Object.hasOwn(stats[root],key)))continue;
-        if(next===stats)next={...stats,customStats:{...stats.customStats}};
-        delete next[key];
-        next.customStats={...next.customStats,[key]:value};
-        moved.push({event:eventIndex,field:"impacts.polityChanges["+changeIndex+"].stats."+key,to:"stats.customStats."+key});
+      for(const field of fields){
+        const {path,value}=field;
+        if(typeof value!=="number"||!Number.isFinite(value)||owners.some(owner=>samePath(owner.path,path)))continue;
+        const matching=owners.filter(owner=>owner.aliases.has(path.at(-1)));
+        if(matching.length!==1)continue;
+        const owner=matching[0],destination=owner.path;
+        if(validateAgainstSchema(owner.schema,value,"reading"))continue;
+        const conflicts=fields.filter(other=>other!==field &&
+          (samePath(other.path,destination)||(!owners.some(entry=>samePath(entry.path,other.path))&&owner.aliases.has(other.path.at(-1)))));
+        if(conflicts.length)continue;
+        const parent=destination.length===1?stats:stats[destination[0]];
+        if(parent!==undefined&&(!isPlainRecord(parent)||Object.hasOwn(parent,destination.at(-1))))continue;
+        if(next===stats)next=structuredClone(stats);
+        const source=path.length===1?next:next[path[0]];
+        delete source[path.at(-1)];
+        if(path.length>1&&!Object.keys(source).length)delete next[path[0]];
+        if(destination.length===1)next[destination[0]]=value;
+        else (next[destination[0]]??={})[destination[1]]=value;
+        moved.push({event:eventIndex,field:"impacts.polityChanges["+changeIndex+"].stats."+path.join("."),to:"stats."+destination.join(".")});
       }
       if(next===stats)return change;
       changed=true;

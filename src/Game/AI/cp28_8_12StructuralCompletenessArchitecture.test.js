@@ -6,27 +6,22 @@ const gameplay = fs.readFileSync(new URL("./gameplay.js", import.meta.url), "utf
 const prompts = fs.readFileSync(new URL("./gameplayPrompts.js", import.meta.url), "utf8");
 const channels = fs.readFileSync(new URL("../../runtime/institutionalChannels.js", import.meta.url), "utf8");
 
-test("world-change validation enforces PWv2 structural political completeness", () => {
+test("world-change validation reports incomplete timeline politics but preserves strict callers", () => {
   // Every offending event, from the candidate and the world (and, when the
   // caller has one, the claim context the candidate was prepared with).
   assert.match(gameplay, /politicalImpactCompletenessIssues\(candidate,\s*\{\s*world\b[^}]*\}\)/);
-  // A strict attempt is told the exact event; salvage must hold the turn.
+  // Ordinary jumps report withheld effects; strict callers retain their checks.
   assert.match(gameplay, /if \(politicalIssues\.length && strict\) return politicalIssues\[0\]\.message;/);
   assert.match(gameplay, /if \(politicalIssues\.length\) throw politicalClaimRepairHoldError\(politicalIssues\[0\]\.message\)/);
-  assert.match(gameplay, /if \(politicalClaimContext\.error\) \{\s*if \(strict\) return politicalClaimContext\.error;\s*throw politicalClaimRepairHoldError\(politicalClaimContext\.error\);/);
-  assert.match(gameplay, /politicalActorOps before the event can enter the timeline/);
+  assert.match(gameplay, /preparePoliticalClaimContext\(candidate,\{partial:true\}\)/);
+  assert.match(gameplay, /if\(gracefulTimeline\)\{\s*for\(const issue of politicalIssues\)noteReceipt/);
+  assert.match(gameplay, /operations remain the only state authority; incomplete claims are reported/);
 });
 
 test("world-change validation enforces Political World structural completeness through transient claims", () => {
-  assert.match(gameplay, /preparePoliticalClaimContext\(candidate\)/);
-  assert.match(
-    gameplay,
-    /let politicalFailure = politicalImpactCompletenessFailure\(candidate, \{ world: politicalWorld, claimContext: politicalClaimContext \}\)/,
-  );
-  assert.match(
-    gameplay,
-    /if \(politicalCompletenessError && typeof politicalClaimRepair === "function"[\s\S]*?await politicalClaimRepair\([\s\S]*?politicalFailure = politicalImpactCompletenessFailure\(candidate, \{ world: politicalWorld, claimContext: politicalClaimContext \}\)[\s\S]*?if \(politicalCompletenessError\) \{[\s\S]*?throw politicalClaimRepairHoldError\(politicalCompletenessError\);[\s\S]*?return politicalCompletenessError;/,
-  );
+  assert.match(gameplay, /preparePoliticalClaimContext\(candidate,\{partial:true\}\)/);
+  assert.match(gameplay, /const politicalFailure = politicalImpactCompletenessFailure\(candidate, \{ world: politicalWorld, claimContext: politicalClaimContext \}\)/);
+  assert.doesNotMatch(gameplay, /await politicalClaimRepair\(/);
   // A rename is a polityChanges op; an English regex over the prose no longer
   // refuses the answer for narrating one.
   assert.doesNotMatch(gameplay, /validatePolityImpactCompleteness/);
@@ -36,20 +31,20 @@ test("world-change validation enforces Political World structural completeness t
 });
 
 test("jump political claims bind before event sorting and are removed before persistence", () => {
-  const prepareIndex = gameplay.indexOf("const politicalClaimContext = preparePoliticalClaimContext(candidate);");
+  const prepareIndex = gameplay.indexOf("const politicalClaimContext = preparePoliticalClaimContext(candidate,{partial:true});");
   const sortIndex = gameplay.indexOf("sortTimelineEventsChronologically(candidate);", prepareIndex);
   const validateIndex = gameplay.indexOf(
     "const worldChangeError = await validateGeneratedWorldChanges(candidate, bundle.world, {",
     sortIndex,
   );
-  const repairIndex = gameplay.indexOf("politicalClaimRepair:", validateIndex);
+  const gracefulIndex = gameplay.indexOf("gracefulTimeline: true", validateIndex);
   const clearIndex = gameplay.indexOf("clearPoliticalClaimBindings(candidate);", validateIndex);
   const deleteIndex = gameplay.indexOf("delete candidate.politicalClaims;", clearIndex);
 
   assert.ok(prepareIndex >= 0, "political claims must bind before the jump is sorted");
   assert.ok(sortIndex > prepareIndex, "event sorting must happen after transient claim binding");
   assert.ok(validateIndex > sortIndex, "world-change validation must see the bound claim context");
-  assert.ok(repairIndex > validateIndex && repairIndex < clearIndex, "bounded political repair must run inside validation before transient claims are cleared");
+  assert.ok(gracefulIndex > validateIndex && gracefulIndex < clearIndex, "normal acceptance settles the effects before clearing claims");
   assert.ok(clearIndex > validateIndex, "claim bindings must survive through world-change validation");
   assert.ok(deleteIndex > clearIndex, "transient politicalClaims must be removed only after bindings are cleared");
 });

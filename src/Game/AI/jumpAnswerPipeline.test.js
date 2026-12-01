@@ -12,35 +12,30 @@ const rows=[{key:"grain",kind:"index",minimum:0,maximum:100},{key:"nativeAlias",
 const check=(task,value)=>validateGameplayPayload(task,value,{customTurnRows:rows});
 const change=stats=>({operation:"update",code:"Aland",stats});
 
-test("production jump salvage cannot delete causal event addresses, political writes or Stats owners",()=>{
+test("jump salvage preserves event addresses and valid sibling effects",()=>{
  for(const task of ["jumpForward","autoJumpForward"]){
-  const cases=[
-   answer([event(),event({title:undefined})],{politicalClaims:"2~Aland~leadership"}),
-   answer([event({scriptedBeat:17}),event()]),
-   answer([event()],{politicalClaims:17}),
-   answer([event({impacts:{politicalActorOps:[{op:"set-government",polityKey:"Aland"}]}})]),
-   answer([event({impacts:{polityChanges:[change({customStats:{grain:5},grain:8})]}})]),
-   answer([event({impacts:{polityChanges:[change({customStats:{unknown:4}})]}})]),
-   answer([event({impacts:{scriptedBeat:"one"}})]),
-   answer([event()],{warUpdates:19}),
-  ];
-  for(const raw of cases){
-   const before=structuredClone(raw);
-   const result=salvageTaskAnswer(task,raw,value=>check(task,value));
-   assert.equal(result.valid,false,JSON.stringify(before));
-   assert.deepEqual(result.removed,[]);
-   assert.deepEqual(raw,before);
-  }
-  // Existing deliberately partial unit-operation salvage is not broadened or removed.
-  const optional=answer([event({impacts:{unitOps:[{op:"strength",unitId:"u-1",strength:5000},{op:"move",unitId:"u-2",toLng:30.5,toLat:50.4}]}})]);
-  const result=salvageTaskAnswer(task,optional,value=>check(task,value));
+  const valid={op:"set-government",polityKey:"Aland",argsJson:'{"patch":{"status":"permanent"}}'};
+  const raw=answer([event({scriptedBeat:17,impacts:{politicalActorOps:[{op:"set-government",polityKey:"Aland"},valid],polityChanges:[change({customStats:{grain:5,unknown:4}})],unitOps:[{op:"strength",unitId:"u-1",strength:5000},{op:"move",unitId:"u-2",toLng:30.5,toLat:50.4}]}}),event({title:"Independent event"})],{politicalClaims:17,warUpdates:19});
+  const result=salvageTaskAnswer(task,raw,value=>check(task,value));
   assert.equal(result.valid,true,result.error);
-  assert.equal(optional.events.length,1);
-  assert.ok(optional.events[0].impacts.unitOps.some(op=>op.unitId==="u-2"));
+  assert.equal(raw.events.length,2);
+  assert.equal(raw.events[1].title,"Independent event");
+  assert.deepEqual(raw.events[0].impacts.politicalActorOps,[valid]);
+  assert.deepEqual(raw.events[0].impacts.polityChanges[0].stats.customStats,{grain:5});
+  assert.ok(raw.events[0].impacts.unitOps.some(op=>op.unitId==="u-2"));
+  assert.equal(Object.hasOwn(raw.events[0],"scriptedBeat"),false);
+  assert.equal(Object.hasOwn(raw,"politicalClaims"),false);
+  assert.ok(result.removed.length>=5);
+  for(const broken of [answer([event(),event({title:undefined})]),answer([event({date:undefined})]),answer([event()],{stopDate:undefined})]){
+   const before=structuredClone(broken);
+   const held=salvageTaskAnswer(task,broken,v=>check(task,v));
+   assert.equal(held.valid,false);
+   assert.deepEqual(broken,before);
+  }
  }
 });
 
-test("exact independently authored scalar readings move to their declared custom owner, without guessing native aliases",()=>{
+test("declared readings are moved without overriding canonical readings; unsupported values are omitted",()=>{
  for(const task of ["jumpForward","autoJumpForward"]){
   const raw=answer([event({polityChanges:[change({internationalReputation:65,grain:0})]})]);
   const before=structuredClone(raw),p=prepareJumpAnswer(task,raw,{customTurnRows:rows});
@@ -48,18 +43,25 @@ test("exact independently authored scalar readings move to their declared custom
   assert.equal(check(task,p.payload).valid,true);
   assert.deepEqual(raw,before);
   assert.deepEqual(prepareJumpAnswer(task,p.payload,{customTurnRows:rows}).payload,p.payload);
-  for(const stats of [{grain:101},{grain:12.5},{grain:"5"},{nativeAlias:5},{grain:8,customStats:{grain:8}},{grain:8,customStats:{grain:9}},{grain:8,customStats:null},{unknown:5}]){
+  for(const stats of [{grain:101},{grain:12.5},{grain:"5"},{grain:8,customStats:{grain:8}},{grain:8,customStats:{grain:9}},{grain:8,customStats:null},{unknown:5}]){
    const bad=answer([event({impacts:{polityChanges:[change(stats)]}})]);
    const shaped=prepareJumpAnswer(task,bad,{customTurnRows:rows}).payload;
    assert.equal(check(task,shaped).valid,false,JSON.stringify(stats));
-   assert.equal(salvageTaskAnswer(task,structuredClone(shaped),value=>check(task,value)).valid,false);
+   const salvaged=salvageTaskAnswer(task,structuredClone(shaped),value=>check(task,value));
+   assert.equal(salvaged.valid,true,salvaged.error);
+   assert.equal(salvaged.value.events.length,1);
+   const remaining=salvaged.value.events[0].impacts.polityChanges[0]?.stats?.customStats?.grain;
+   assert.equal(remaining,stats.customStats?.grain);
   }
+  const native=prepareJumpAnswer(task,answer([event({impacts:{polityChanges:[change({nativeAlias:5})]}})]),{customTurnRows:rows}).payload;
+  assert.equal(check(task,native).valid,true);
+  assert.equal(native.events[0].impacts.polityChanges[0].stats.indices.sovereignty,5);
   const ordinary=prepareJumpAnswer(task,answer([event({impacts:{polityChanges:[change({grain:5})]}})])).payload;
   assert.equal(validateGameplayPayload(task,ordinary).valid,false);
  }
 });
 
-test("the shared transport path retains nested scripted address only if unambiguous and never deletes conflicts",()=>{
+test("the shared transport path retains nested scripted address only if unambiguous and omits invalid nested metadata",()=>{
  const raw=answer([event({impacts:{scriptedBeat:"one"},politicalClaims:"Aland~leadership"})]);
  const p=prepareJumpAnswer("jumpForward",raw).payload;
  assert.equal(p.events[0].scriptedBeat,"one");
@@ -68,7 +70,10 @@ test("the shared transport path retains nested scripted address only if unambigu
  assert.equal(preparePoliticalClaimContext(p).mode,"structured");
  for(const nested of ["two",4]){
   const conflict=prepareJumpAnswer("jumpForward",answer([event({scriptedBeat:"one",impacts:{scriptedBeat:nested}})])).payload;
-  assert.equal(salvageTaskAnswer("jumpForward",conflict,v=>validateGameplayPayload("jumpForward",v)).valid,false);
+  const result=salvageTaskAnswer("jumpForward",conflict,v=>validateGameplayPayload("jumpForward",v));
+  assert.equal(result.valid,true,result.error);
+  assert.equal(result.value.events[0].scriptedBeat,"one");
+  assert.equal(Object.hasOwn(result.value.events[0].impacts,"scriptedBeat"),false);
  }
 });
 
@@ -77,11 +82,11 @@ test("protected schema rejection retains the held-turn route, while ordinary pre
  const {timelineTransactionHoldError,jumpAnswerContractFit}=await import("./jumpAnswerPipeline.js");
  const {shouldPreventDeterministicFallback}=await import("./politicalClaimRepair.js");
  const {JUMP_FORWARD_TOOL}=await import("./gameplaySchemas.js");
- for(const error of ["$.events must be array; received string.","$.events[0].title is required.","$.events[0].impacts.polityChanges[0].stats.grain is not allowed.","$.politicalClaims must be string.","$.events[0].impacts.scriptedBeat is not allowed."]){
+ for(const error of ["$.events must be array; received string.","$.events[0].title is required.","$.stopDate is required."]){
   assert.equal(protectedJumpSchemaFailure(error),true,error);
   assert.equal(shouldPreventDeterministicFallback(timelineTransactionHoldError(error)),true);
  }
- for(const error of ["$.events[0].places must be array.","$.events[0].impacts.unitOps[0].strength must be at most 1000.","Provider unavailable."])assert.equal(protectedJumpSchemaFailure(error),false,error);
+ for(const error of ["$.events[0].impacts.polityChanges[0].stats.grain is not allowed.","$.politicalClaims must be string.","$.events[0].impacts.scriptedBeat is not allowed.","$.events[0].places must be array.","$.events[0].impacts.unitOps[0].strength must be at most 1000.","Provider unavailable."])assert.equal(protectedJumpSchemaFailure(error),false,error);
  assert.equal(shouldPreventDeterministicFallback(new Error("Provider unavailable")),false);
  const raw=answer([event({impacts:{polityChanges:[change({grain:5})]}})]);
  assert.equal(jumpAnswerContractFit(raw,{taskKey:"jumpForward",tool:JUMP_FORWARD_TOOL,customTurnRows:rows}),JUMP_FORWARD_TOOL.schema.required.length+1);
@@ -101,14 +106,15 @@ test("the live task ranks and prepares with the same seam, and protects the fina
  assert.ok(hold>runner.indexOf("if (salvageCandidate)")&&hold<runner.indexOf('if (typeof fallback !== "function")'));
 });
 
-test("unaddressed canonical root operations cannot be silently removed from Timeline",()=>{
+test("unaddressed generated root operations are reported and omitted rather than guessed",()=>{
  for(const task of ["jumpForward","autoJumpForward"]){
   const raw=answer([event()],{politicalActorOps:JSON.stringify([{op:"set-government",polityKey:"Aland",argsJson:'{"patch":{"status":"permanent"}}'}])});
   const before=structuredClone(raw);
   const result=salvageTaskAnswer(task,raw,value=>check(task,value));
-  assert.equal(result.valid,false);
-  assert.deepEqual(result.removed,[]);
-  assert.deepEqual(raw,before);
+  assert.equal(result.valid,true,result.error);
+  assert.equal(result.removed[0].path,"$.politicalActorOps");
+  assert.deepEqual(raw.events,before.events);
+  assert.equal(Object.hasOwn(raw,"politicalActorOps"),false);
  }
 });
 test("complete spilled timeline with a single redundant final array closer is decoded losslessly",async()=>{
@@ -135,5 +141,39 @@ test("complete spilled envelope may repeat identical fields and presentation sum
  assert.deepEqual(raw,before);
  for(const conflict of [{stopDate:"2026-01-12"},{clearActions:true},{politicalClaims:"2~Aland~government"},{warUpdates:"conflicting operation"},{summary:17}]){
   assert.equal(decodeSpilledJumpEnvelope({...raw,...conflict}),null);
+ }
+});
+
+test("repaired encoded timeline retains digest-only headlines without another model request",()=>{
+ const e1={date:"2026-01-03",digest:"A supplied headline.",description:"A complete development.",impacts:{politicalActorOps:[{op:"set-government",polityKey:"Aland",argsJson:'{"patch":{"form":"Republic"}}'}]}};
+ const e2={date:"2026-01-04",digest:"An independent event.",description:"Another complete development."};
+ const original=answer([e1,e2]);
+ const encoded=JSON.stringify(original).slice('{"events":'.length).replace(']}},{"date":"2026-01-04"',']},{"date":"2026-01-04"');
+ assert.notEqual(encoded,JSON.stringify(original).slice('{"events":'.length));
+ const {payload}=prepareJumpAnswer("jumpForward",{events:encoded});
+ assert.equal(Array.isArray(payload.events),true);
+ assert.equal(payload.events.length,2);
+ assert.equal(payload.events[0].title,e1.digest);
+ assert.deepEqual(payload.events[0].impacts.politicalActorOps,e1.impacts.politicalActorOps);
+ assert.equal(payload.events[1].title,e2.digest);
+ assert.equal(validateGameplayPayload("jumpForward",payload).valid,true);
+});
+
+test("split event metadata joins its preceding complete dated narrative, not a second event",()=>{
+ const e1={date:"2026-01-03",digest:"A supplied headline.",description:"A complete development.",impacts:{politicalActorOps:[{op:"set-government",polityKey:"Aland",argsJson:'{"patch":{"form":"Republic"}}'}]}};
+ const continuation={importance:"major",kind:"politics",title:"Actual title",scriptedBeat:"scripted-a"};
+ const e2={date:"2026-01-04",digest:"Another event",description:"Another complete development."};
+ const encoded=JSON.stringify([e1,continuation,e2]).replace(']}},{"importance"',']},{"importance"');
+ const {payload}=prepareJumpAnswer("jumpForward",answer(encoded));
+ assert.equal(Array.isArray(payload.events),true);
+ assert.equal(payload.events.length,2);
+ assert.equal(payload.events[0].title,continuation.title);
+ assert.equal(payload.events[0].scriptedBeat,continuation.scriptedBeat);
+ assert.deepEqual(payload.events[0].impacts.politicalActorOps,e1.impacts.politicalActorOps);
+ assert.equal(payload.events[1].title,e2.digest);
+ assert.equal(validateGameplayPayload("jumpForward",payload).valid,true);
+ for(const invalid of [{...continuation,date:"2026-01-03"},{...continuation,impacts:{regionTransfers:[]}},{...continuation,digest:"another event"}]){
+  const raw=JSON.stringify([e1,invalid,e2]).replace(']}},{"importance"',']},{"importance"');
+  assert.equal(Array.isArray(prepareJumpAnswer("jumpForward",answer(raw)).payload.events),false);
  }
 });

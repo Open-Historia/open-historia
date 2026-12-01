@@ -60,8 +60,8 @@ const uniqueJsonObjectKeys = source => {
 // immediately before another property of that event is the inverse slip.
 const repairJumpEventArrayText = (text,allowEnvelopeTail=false) => {
   if (!text.trimStart().startsWith("[")) return null;
-  const stack = [], insertions = [], deletions = [];
-  let quoted = false, escaped = false, previous = "";
+  const stack = [], insertions = [], deletions = [], splitIndexes = new Set();
+  let quoted = false, escaped = false, previous = "", eventIndex = -1;
   for (let at = 0; at < text.length; at++) {
     const char = text[at];
     if (quoted) {
@@ -71,7 +71,10 @@ const repairJumpEventArrayText = (text,allowEnvelopeTail=false) => {
       continue;
     }
     if (char === '"') { quoted = true; previous = char; continue; }
-    if (char === "{" || char === "[") stack.push(char);
+    if (char === "{" || char === "[") {
+      if(char==="{"&&stack.length===1&&stack[0]==="[")eventIndex++;
+      stack.push(char);
+    }
     else if (char === "}" || char === "]") {
       // A closer after a complete nested object followed by a quoted key
       // cannot end an array element. Remove only that premature delimiter.
@@ -87,6 +90,7 @@ const repairJumpEventArrayText = (text,allowEnvelopeTail=false) => {
       while (next < text.length && /\s/.test(text[next])) next++;
       if (text[next] === "{") {
         insertions.push(at);
+        splitIndexes.add(eventIndex+1);
         stack.pop();
         if (insertions.length > 4) return null;
       }
@@ -97,7 +101,30 @@ const repairJumpEventArrayText = (text,allowEnvelopeTail=false) => {
   let fixed = text;
   const edits=[...insertions.map(at=>({at,insert:true})),...deletions.map(at=>({at,insert:false}))].sort((a,b)=>b.at-a.at);
   for (const {at,insert} of edits) fixed = fixed.slice(0,at)+(insert?"}":"")+fixed.slice(at+(insert?0:1));
-  return fixed;
+  return {text:fixed,splitIndexes};
+};
+// An event with a complete date and supplied narrative does not need another
+// generation just because its headline was omitted. A digest is its own text.
+const hasText = value => typeof value === "string" && Boolean(value.trim());
+const completeRecoveredEvent = event => event && typeof event==="object" && !Array.isArray(event) &&
+  hasText(event.date) && (hasText(event.title)||hasText(event.digest)) &&
+  (hasText(event.description)||hasText(event.digest));
+const continuationFields = new Set(["title","importance","kind","notable","playerRelated","places","scriptedBeat","warId","combatants","tags","quote","audience","actors","concerns","storylineIds"]);
+// Only the exact boundary where a missing event closer was repaired can
+// contain a continuation. A metadata-only fragment with no date, narrative,
+// or impacts belongs to the preceding untitled narrative when fields agree.
+const joinRecoveredEventMetadata = (events, splitIndexes) => {
+  const joined=[];
+  for(const [index,event] of events.entries()){
+    const prior=joined.at(-1);
+    if(splitIndexes.has(index) && completeRecoveredEvent(prior) && !hasText(prior.title) &&
+      event && typeof event==="object" && !Array.isArray(event) && hasText(event.title) &&
+      Object.keys(event).every(key=>continuationFields.has(key) &&
+        (!Object.hasOwn(prior,key)||JSON.stringify(prior[key])===JSON.stringify(event[key])))){
+      joined[joined.length-1]={...prior,...event};
+    }else joined.push(event);
+  }
+  return joined;
 };
 export const decodeCompleteJumpEventArray = text => {
   if (typeof text !== "string") return null;
@@ -108,11 +135,10 @@ export const decodeCompleteJumpEventArray = text => {
   const fixed = repairJumpEventArrayText(text);
   if (!fixed) return null;
   try {
-    const events = JSON.parse(fixed);
-    return uniqueJsonObjectKeys(fixed) && Array.isArray(events) && events.length > 1 && events.every(event =>
-      event && typeof event === "object" && !Array.isArray(event) &&
-      ["date", "title", "description"].every(key => typeof event[key] === "string" && event[key].trim())
-    ) ? events : null;
+    const decoded = JSON.parse(fixed.text);
+    if(!uniqueJsonObjectKeys(fixed.text)||!Array.isArray(decoded))return null;
+    const events=joinRecoveredEventMetadata(decoded,fixed.splitIndexes);
+    return events.length>1&&events.every(completeRecoveredEvent)?events:null;
   } catch { return null; }
 };
 
@@ -145,7 +171,7 @@ export const decodePoliticalClaimRepairEnvelope = source => {
 export const decodeSpilledJumpEnvelope = source => {
   if (!source || typeof source.events !== "string" || !source.events.trimStart().startsWith("[")) return null;
   try {
-    let raw = '{"events":' + source.events, inner, repaired=false;
+    let raw = '{"events":' + source.events, inner, repaired=false, splitIndexes=new Set();
     try { inner = JSON.parse(raw); } catch {
       // Some encoded root envelopes have a single redundant array closer
       // after their complete root object. Remove only that exact delimiter;
@@ -157,19 +183,20 @@ export const decodeSpilledJumpEnvelope = source => {
       if(!repaired){
         const fixed=repairJumpEventArrayText(source.events,true);
         if (!fixed) return null;
-        raw='{"events":'+fixed;
+        raw='{"events":'+fixed.text;
         inner=JSON.parse(raw);
+        splitIndexes=fixed.splitIndexes;
         repaired=true;
       }
     }
-    if (!uniqueJsonObjectKeys(raw) || !Array.isArray(inner.events) || !inner.events.length ||
-        !inner.events.every(event=>event && typeof event==="object" && !Array.isArray(event) &&
-          (repaired?["date","title","description"]:["date","title"]).every(field=>typeof event[field]==="string" && event[field].trim())) ||
+    if (!uniqueJsonObjectKeys(raw) || !Array.isArray(inner.events))return null;
+    const events=joinRecoveredEventMetadata(inner.events,splitIndexes);
+    if (!events.length || !events.every(completeRecoveredEvent) ||
         Object.keys(inner).length < 2 ||
         Object.keys(inner).some(key=>key!=="events" && Object.hasOwn(source,key) &&
           !(key==="summary" && typeof source.summary==="string" && typeof inner.summary==="string") &&
           JSON.stringify(source[key])!==JSON.stringify(inner[key]))) return null;
-    return {...inner,...source,events:inner.events};
+    return {...inner,...source,events};
   } catch { return null; }
 };
 

@@ -2444,6 +2444,19 @@ export const validateWorldStorylinePayload = (
   return "";
 };
 
+// Use the original storyline validator, but retain the preceding valid rows
+// when a later row is malformed. The previous native storyline remains intact.
+export const settleGeneratedStorylineUpdates = (candidate,options) => {
+  const kept=[],refused=[];
+  for(const update of decodeWorldStorylineUpdates(candidate?.storylineUpdates)){
+    const error=validateWorldStorylinePayload({...candidate,storylineUpdates:[...kept,update]},options);
+    if(error)refused.push({id:update.id,error});
+    else kept.push(update);
+  }
+  candidate.storylineUpdates=kept;
+  return refused;
+};
+
 export const applyWorldStorylineUpdates = ({
   world,
   updates,

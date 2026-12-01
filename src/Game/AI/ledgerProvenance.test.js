@@ -69,7 +69,7 @@ test("exact native scripted install preserves authored authority but not other r
 });
 test("skip performs scope check after native event changes and before ledger validation/authority",()=>{
  const source=readFileSync(new URL("./gameplay.js",import.meta.url),"utf8");
- const start=source.indexOf("const politicalClaimContext = preparePoliticalClaimContext(candidate)");
+ const start=source.indexOf("const politicalClaimContext = preparePoliticalClaimContext(candidate,{partial:true})");
  const guard=source.indexOf("screenBoundLedgerProvenance(candidate, ledgerWorld,",start);
  assert.ok(start>=0 && guard>source.indexOf("if (worldChangeError) return worldChangeError;",start));
  assert.ok(guard<source.indexOf("const ledgerError = validateSegmentLedgers(candidate",start));

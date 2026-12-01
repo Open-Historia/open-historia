@@ -5,6 +5,7 @@ import { impactRowProblems, isScriptedOfficeImpact, isScriptedPartyImpact, isScr
 import { applyPoliticalActorOperation, validatePoliticalActorOperationShape } from "../../runtime/politicalActorOps.js";
 import { getPoliticalProfile, resolvePoliticalParty } from "../../runtime/politicalActors.js";
 import { advancePoliticalActorPreview, previewPoliticalRenames } from "../../runtime/politicalEventPreview.js";
+import { settleGeneratedPoliticalEvent } from "./politicalClaimRepair.js";
 import { exactScriptedParty, scriptedPoliticalOperation, verifyScriptedPoliticalRecord, verifyScriptedPoliticalState, sameScriptedPoliticalReceipt } from "../../runtime/scriptedPoliticalOutcomes.js";
 import { resolveScriptedPolityIdentity } from "./scriptedEventResolution.js";
 import { beatIsWritten } from "./worldDirection.js";
@@ -391,7 +392,7 @@ const bindPoliticalParty = (event, req, world) => {
 
 // The candidate already has its model ledger links pinned by ID. Author rows
 // replace duplicate model starts, not independent declarations elsewhere.
-export const bindNativeScriptedOutcomes = (candidate, beats, requirements, world) => {
+export const bindNativeScriptedOutcomes = (candidate, beats, requirements, world, { onPoliticalRefused = null } = {}) => {
   const events = list(candidate.events);
   const bound = [];
   const authoredWars = [];
@@ -465,9 +466,16 @@ export const bindNativeScriptedOutcomes = (candidate, beats, requirements, world
       }
       // Only earlier operations are needed to resolve later party references.
       // Renames for this event were already applied above.
-      if (index < lastPartyIndex) politicalWorld = advancePoliticalActorPreview(politicalWorld, [
-        {...event, impacts: {...event.impacts, polityChanges: []}},
-      ]);
+        if (index < lastPartyIndex) {
+          if (typeof onPoliticalRefused === "function") {
+            const settled=settleGeneratedPoliticalEvent(politicalWorld,event,{scriptedNativeOutcomes:bound});
+            politicalWorld=settled.world;
+            if(event.impacts&&(Array.isArray(event.impacts.politicalActorOps)||settled.operations.length))event.impacts.politicalActorOps=settled.operations;
+            for(const refusal of settled.refused)onPoliticalRefused(event,refusal);
+          } else politicalWorld = advancePoliticalActorPreview(politicalWorld, [
+            {...event, impacts: {...event.impacts, polityChanges: []}},
+          ]);
+        }
     }
   }
 

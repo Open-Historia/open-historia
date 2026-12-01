@@ -61,8 +61,9 @@ test("the real task runner reviews only fully validated answers, charges its nor
   const noFallback=runner.indexOf("if (noFallbackError &&");
   const salvage=runner.indexOf("if (salvageCandidate)");
   assert.ok(cancel>=0&&recover>cancel&&noFallback>recover&&salvage>noFallback);
-  assert.match(source,/reviewValidPayload: context\.amend \|\| !electionAttention\.selected\.length \? null/);
-  assert.match(source,/segmentDraft = accepted\.draft;\s*segmentNativeOutcomes = accepted\.outcomes;\s*acceptedSkippedNativeBeats = accepted\.skipped/);
+  assert.doesNotMatch(source,/reviewValidPayload: context\.amend \|\| !electionAttention\.selected\.length \? null/);
+  assert.match(source,/if \(!storylineError\) \{\s*segmentNativeOutcomes = boundNativeOutcomes;\s*acceptedSkippedNativeBeats = attemptSkippedNativeBeats;/);
+  assert.match(source,/onAccepted: \(draft\) => \{ segmentDraft = draft;/);
   const verify=source.indexOf("verifyElectionResolutionSources(freshEvents,");
   const receipt=source.indexOf("refreshElectionCoverageReceipt(receipt, result.electionAttention",verify);
   const journal=source.indexOf("electionAttention: result.electionAttention,",receipt);

@@ -222,8 +222,8 @@ export const reshelveJumpAnswer = (payload) => {
       // generic schema salvage can discard an incorrectly nested ledger.
       const raw = source.politicalClaims;
       delete source.politicalClaims;
-      if (typeof raw === "string") {
-        for (const line of linesOf(raw)) {
+      if (typeof raw === "string" || (Array.isArray(raw) && raw.every(line=>typeof line==="string"))) {
+        for (const line of linesOf(raw).flatMap(linesOf)) {
           for (const row of localPoliticalClaimRows(line,event)) localClaims.push(String(index + 1) + "~" + row);
         }
       } else {
@@ -256,8 +256,12 @@ export const reshelveJumpAnswer = (payload) => {
   let changed = moved.length > 0;
   // An empty misplaced binding carries no event identity or canonical write.
   if(next.scriptedBeat===""){delete next.scriptedBeat;changed=true;}
-  if (localClaims.length && (payload.politicalClaims === undefined || typeof payload.politicalClaims === "string")) {
-    next.politicalClaims = [text(payload.politicalClaims), ...localClaims].filter(Boolean).join("\n");
+  if(Array.isArray(next.politicalClaims) && next.politicalClaims.every(line=>typeof line==="string")){
+    next.politicalClaims=next.politicalClaims.flatMap(linesOf).join("\n");
+    changed=true;
+  }
+  if (localClaims.length && (next.politicalClaims === undefined || typeof next.politicalClaims === "string")) {
+    next.politicalClaims = [text(next.politicalClaims), ...localClaims].filter(Boolean).join("\n");
   }
   if(typeof next.politicalClaims==="string" && next.politicalClaims.trim()){
     const claims=next.politicalClaims.split(/\r?\n/).map(line=>{

@@ -217,6 +217,48 @@ export const validateScriptedEventBindings = (events, due) => {
     return missing.length ? "Missing scriptedBeat bindings: " + missing.join(", ") + ". Bind each eligible ID to its one generated event; preserve distinct follow-up events and their impacts. Do not repeat a telling." : "";
 };
 
+// A provider's tag is a reference, not the authority to fire a beat. Prefer
+// an exact ID, then a uniquely truncated ID; keep one source per eligible beat.
+// Missing beats are materialized by ensureScriptedEvents, as in the old native
+// fallback. Distinct generated events keep their own IDs and impacts.
+export const reconcileScriptedEventBindings = (events,due) => {
+    const expected=new Map(asArray(due).map(beat=>[beatKey(beat.id),beat]));
+    const tagged=new Map(),notes=[];
+    for(const event of asArray(events)){
+        const key=beatKey(event?.scriptedBeat);
+        if(!key)continue;
+        let matched=expected.get(key);
+        if(!matched){
+            const matches=[...expected.entries()].filter(([id])=>key.length>9&&id.startsWith(key+"-"));
+            if(matches.length===1)matched=matches[0][1];
+        }
+        if(!matched){
+            notes.push({event:event.title,reason:"Unrecognized or ineligible scripted event reference was left out."});
+            delete event.scriptedBeat;
+            continue;
+        }
+        const id=beatKey(matched.id),entries=tagged.get(id)||[];
+        entries.push({event,exact:key===id});
+        tagged.set(id,entries);
+        if(event.scriptedBeat!==matched.id){
+            event.scriptedBeat=matched.id;
+            notes.push({event:event.title,reason:"Restored the unique eligible scripted event ID."});
+        }
+    }
+    for(const [id,entries] of tagged){
+        if(entries.length<2)continue;
+        const beat=expected.get(id);
+        const chosen=entries.find(row=>row.exact&&row.event.date===beat.date)||
+            entries.find(row=>row.exact)||entries.find(row=>row.event.date===beat.date)||entries[0];
+        for(const row of entries){
+            if(row===chosen)continue;
+            delete row.event.scriptedBeat;
+            notes.push({event:row.event.title,reason:"Repeated scripted reference removed; only one source receives authored effects."});
+        }
+    }
+    return notes;
+};
+
 // The event the engine writes for a beat the answer left out: the author's own
 // words, on the author's date, marked as the world's and as worth stopping for,
 // and naming the beat it tells as the model's own telling would.
@@ -325,7 +367,7 @@ export const buildScriptedEventsInstruction = (beats, { language = "" } = {}) =>
         + (inLanguage
             ? `Write each of them in ${language}, on the date given, keeping the names of its people and places as the entry gives them. `
             : "")
-        + "They are history in this world: nothing you write may contradict or pre-empt them. Missing, repeated or ineligible scriptedBeat bindings are rejected before the turn is applied.\n"
+        + "They are history in this world: nothing you write may contradict or pre-empt them. Use exact eligible IDs; the engine restores missing authored beats and applies each beat only once.\n"
         + rows.join("\n");
 };
 

@@ -379,7 +379,7 @@ test("the period is told its beats, each with its id, what to put in scriptedBea
     assert.match(text, /^\[Scripted events this period/);
     assert.match(text, /- \[sarajevo\] 1914-06-28 — Archduke Franz Ferdinand is assassinated in Sarajevo\./);
     assert.match(text, /Set that event's scriptedBeat to the id in square brackets at the start of the entry's line/);
-    assert.match(text, /Missing, repeated or ineligible scriptedBeat bindings are rejected/);
+    assert.match(text, /engine restores missing authored beats and applies each beat only once/);
     // The same rule whatever the language the period is told in.
     assert.match(buildScriptedEventsInstruction(beats, { language: "Japanese" }), /Set that event's scriptedBeat to the id in square brackets/);
     assert.match(buildScriptedEventsInstruction([{ ...beats[0], parentText: "War looms." }]), /- \[sarajevo\] 1914-06-28 — Parent event: War looms\./);

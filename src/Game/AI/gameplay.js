@@ -131,6 +131,7 @@ import {
   normalizeWorldStorylineEventLinks,
   settleMotionRepairCall,
   settleSkipStorylineUpdates,
+  settleGeneratedStorylineUpdates,
   stripQuietDeferredStorylineUpdates,
   validateWorldEventConsequencePayload,
   validateWorldStorylinePayload,
@@ -149,17 +150,12 @@ import {
   politicalImpactCompletenessIssues,
   preparePoliticalClaimContext,
   scriptedPoliticalImpactRequirements,
-  scriptedPoliticalClaimRowsForEvent,
   validatePoliticalImpactCompleteness,
 } from "./politicalImpactCompleteness.js";
 import {
-  POLITICAL_CLAIM_REPAIR_TOOL,
-  applyPoliticalClaimRepairWireResponse,
-  buildPoliticalClaimRepairRequest,
-  collectElectionResolutionGaps,
   completeGeneratedElectionReason,
   completeGeneratedElectionAddresses,
-  createPoliticalClaimCorrection,
+  settleGeneratedPoliticalEvent,
   politicalClaimRepairHoldError,
   shouldPreventDeterministicFallback,
 } from "./politicalClaimRepair.js";
@@ -322,8 +318,6 @@ import { WAR_FIGURES_WANTED_MOST, buildWarFiguresBlock, readWarFigures } from ".
 import { applyOccupationSettlements, occupationAnswerPolity, planOccupationSettlements, readOccupationAnswers, readOccupationSettlements } from "../../runtime/occupationSettlements.js";
 import { divideLand, readWarEndings, recordWarEndings, warsAwaitingOutcome } from "../../runtime/warEndings.js";
 import { prepareJumpAnswer, jumpAnswerContractFit, timelineTransactionHoldError } from "./jumpAnswerPipeline.js";
-import { buildJumpDescriptionRepair, applyJumpDescriptionRepair, JUMP_DESCRIPTION_REPAIR_TOOL } from "./jumpDescriptionRepair.js";
-import { buildScriptedBindingRepair, applyScriptedBindingRepair, SCRIPTED_BINDING_REPAIR_TOOL, buildMissingScriptedBindingRepair, applyMissingScriptedBindingRepair, MISSING_SCRIPTED_BINDING_REPAIR_TOOL, mayRepairScriptedBindings } from "./scriptedBindingRepair.js";
 import { readPeaceVerdict, readTreatyLines, termsOfLetter } from "../../runtime/peaceTerms.js";
 import { PEACE_ANSWERS_FIELD, buildWarStatsBlock, describePeaceTalk, warsOf } from "./warStatsPrompt.js";
 import { readWarRoomAnswer, warRoomRequest, warRoomStanding, warRoomVariables } from "./warRoomContext.js";
@@ -385,7 +379,7 @@ import { activeSpies, applySpyOps, espionageBrief, intelligenceOf, interceptTabl
 import { syncBoardsWithAgents } from "../../runtime/agentBoards.js";
 import { boardSeenBy, withBoardsHome, withBoardsLent } from "../../runtime/seatBoards.js";
 import { assertPoliticalLandscapeConsistency, normalizePoliticalLandscape } from "../../runtime/politics.js";
-import { planElectionAttention, describeElectionAttention, electionCorrectionReview, refreshElectionCoverageReceipt, verifyElectionResolutionSources } from "../../runtime/electionObligations.js";
+import { planElectionAttention, describeElectionAttention, refreshElectionCoverageReceipt, verifyElectionResolutionSources } from "../../runtime/electionObligations.js";
 import { createOptionalAnswerCorrection } from "./optionalAnswerCorrection.js";
 import { foldLandscapeIntoActor, partiesCompiled } from "../../runtime/politicalLandscapeFold.js";
 import { buildSpyOrdersDirective } from "./spyOrdersDirective.js";
@@ -680,6 +674,8 @@ import {
   firstSkipIncludesScriptedOrigin,
   scriptedBeatsInSpan,
   validateScriptedEventBindings,
+  reconcileScriptedEventBindings,
+  beatIsWritten,
   worldShareShortfall,
 } from "./worldDirection.js";
 import {
@@ -693,6 +689,7 @@ import {
   ensureScriptedEventsWithImpacts,
   resolveFallbackScriptedImpacts,
   scriptedBeatWrittenNote,
+  scriptedImpactsOf,
   scriptedEventsCarryingImpacts,
 } from "./scriptedEventImpacts.js";
 import {
@@ -1116,6 +1113,7 @@ const validateSegmentStorylines = (candidate, {
   targetDate,
   gameCountry,
   board = [],
+  receipt = null,
 }) => {
   normalizeWorldStorylineEventLinks(candidate);
   const deferredSalvage = stripQuietDeferredStorylineUpdates(candidate, analysis?.deferredStorylines);
@@ -1142,7 +1140,7 @@ const validateSegmentStorylines = (candidate, {
       .map((index) => normalizeString(normalizeArray(candidate?.events)[index]?.id))
       .filter(Boolean)
     : [];
-  const storylineError = validateWorldStorylinePayload(candidate, {
+  const storylineOptions = {
     existingStorylines: world?.storylines,
     selectedStorylines: analysis?.attentionStorylines,
     deferredStorylines: analysis?.deferredStorylines,
@@ -1151,7 +1149,12 @@ const validateSegmentStorylines = (candidate, {
     world,
     enforceAntiStasis: false,
     enforceSelectedCoverage: false,
-  });
+  };
+  if(!strict){
+    for(const refusal of settleGeneratedStorylineUpdates(candidate,storylineOptions))
+      noteReceipt(receipt,"dropped","Storyline "+refusal.id+": "+refusal.error+" Previous state retained.");
+  }
+  const storylineError=validateWorldStorylinePayload(candidate,storylineOptions);
   if (storylineError) return storylineError;
   return validateWorldExplorationAudit(candidate, analysis, { finalAttempt, world, gameCountry });
 };
@@ -7834,6 +7837,9 @@ export const validateGeneratedWorldChanges = async (candidate, world, {
   // Earlier accepted segments are authoritative for political references only.
   politicalWorld = world,
   holdPoliticalFailures = false,
+  gracefulTimeline = false,
+  scriptedBeats = [],
+  scriptedNativeOutcomes = [],
   allowEventPressure = false,
   // The projects a time skip (or a scene) may open: only for countries nobody
   // plays, each with a plan, and no more than the engine's caps
@@ -7843,11 +7849,6 @@ export const validateGeneratedWorldChanges = async (candidate, world, {
   worldProjects = false,
   players = null,
   loadProjectStatDefinition = null,
-  // Last-chance bounded AI bridge supplied by the timeline jump. It may
-  // complete a structured political decision with canonical operations, but the
-  // operations still pass native shape/reference/dry-run validation before they
-  // are attached to the candidate. Null everywhere else.
-  politicalClaimRepair = null,
   // How an operation of an event that cannot be applied as written (a unit or a
   // structure it does not name, a project not on the board, a report to nobody)
   // is met: strict sends the answer back with the reason, otherwise it is left
@@ -7872,7 +7873,11 @@ export const validateGeneratedWorldChanges = async (candidate, world, {
   for (const { impacts, path } of containers) {
     for (const [index, change] of normalizeArray(impacts?.polityChanges).entries()) {
       const issue = readinessEventShiftIssue(world, change);
-      if (issue) return path + ".polityChanges[" + index + "].military.readiness: " + issue;
+      if (issue) {
+        if(!gracefulTimeline)return path + ".polityChanges[" + index + "].military.readiness: " + issue;
+        delete change.military.readiness;
+        noteReceipt(receipt,"dropped",path+".polityChanges["+index+"].military.readiness: "+issue);
+      }
     }
   }
   const titleAt = (path) => normalizeString(containers.find((container) => container.path === path)?.event?.title);
@@ -8090,7 +8095,7 @@ export const validateGeneratedWorldChanges = async (candidate, world, {
   // The explicitly supplied non-held resolution reason is canonical in both
   // fields. Complete only a missing duplicate before the scratch-world scan;
   // no native validation is bypassed, and explicit conflicts are not changed.
-  for (const {impacts,path} of containers) {
+  if(!gracefulTimeline) for (const {impacts,path} of containers) {
     if (!Array.isArray(impacts?.politicalActorOps)) continue;
     impacts.politicalActorOps = impacts.politicalActorOps.map(packed => {
       const completed = completeGeneratedElectionReason(packed);
@@ -8100,26 +8105,10 @@ export const validateGeneratedWorldChanges = async (candidate, world, {
   }
   // Complete an unambiguous generated obligation address against the actual
   // sequential political world, before looking for missing resolutions.
-  for (const {eventIndex,operationIndex,packed} of completeGeneratedElectionAddresses(candidate,politicalWorld)) {
+  if(!gracefulTimeline) for (const {eventIndex,operationIndex,packed} of completeGeneratedElectionAddresses(candidate,politicalWorld)) {
     const event = candidate.events[eventIndex];
     event.impacts.politicalActorOps[operationIndex] = packed;
     noteReceipt(receipt,"adjusted",`${event.title}: completed the election resolution address from the current obligation.`);
-  }
-  // A missing election resolution is a native operation gap, not a reason to
-  // regenerate the entire otherwise usable turn. Ask the same bounded political
-  // repair to complete it (and other missing claims) before the strict dry-run.
-  if (typeof politicalClaimRepair === "function" && Array.isArray(candidate?.events)) {
-    const electionGaps = collectElectionResolutionGaps(candidate, politicalWorld);
-    if (electionGaps.length) {
-      await politicalClaimRepair({
-        candidate, world: politicalWorld, claimContext: politicalClaimContext,
-        validationError: "Changing an established election obligation requires an explicit electionResolution.",
-        validationFailure: { eventIndex: electionGaps[0].eventNumber - 1, electionGaps },
-      });
-      // The transactional repair may replace an impacts object. All later
-      // validators must read its accepted replacement, not the pre-repair object.
-      for (const container of containers) container.impacts = container.event?.impacts;
-    }
   }
   const politicalValidationSource = typeof structuredClone === "function"
     ? structuredClone(politicalWorld || {})
@@ -8136,6 +8125,19 @@ export const validateGeneratedWorldChanges = async (candidate, world, {
       return reason;
     }
 
+    if(gracefulTimeline){
+      const authored=scriptedBeats.find(beat=>beatIsWritten(beat,[event]));
+      const settled=settleGeneratedPoliticalEvent(politicalValidationWorld,event,{
+        authoredChanges:authored?scriptedImpactsOf(authored).polityChanges:[],
+        scriptedNativeOutcomes,
+      });
+      politicalValidationWorld=settled.world;
+      if(Array.isArray(impacts.politicalActorOps)||settled.operations.length)impacts.politicalActorOps=settled.operations;
+      for(const refusal of settled.refused)
+        drop(path,"Political Actor operation "+(refusal.op||"(unknown)")+" was left out: "+refusal.reason,"politicalRefused");
+      for(const adjustment of settled.adjusted)
+        noteReceipt(receipt,"adjusted",titleAt(path)+": normalized "+adjustment.op+" for "+adjustment.polityKey+".");
+    }else{
     const keptPoliticalOps = [];
     for (let index = 0; index < normalizeArray(impacts.politicalActorOps).length; index += 1) {
       const packed = normalizeArray(impacts.politicalActorOps)[index];
@@ -8176,6 +8178,7 @@ export const validateGeneratedWorldChanges = async (candidate, world, {
       keptPoliticalOps.push(packed);
     }
     if (Array.isArray(impacts.politicalActorOps)) impacts.politicalActorOps = keptPoliticalOps;
+    }
     if (impacts.politicalPressureSignals !== undefined) {
       const evidence = validateEventPressure(event, politicalValidationWorld);
       const reason = evidence.error || (!allowEventPressure && evidence.rows.length ? "event pressure evidence is only supported for timeline jumps" : "");
@@ -8187,44 +8190,18 @@ export const validateGeneratedWorldChanges = async (candidate, world, {
     }
   }
 
-  // A completed structural political event may not exist as narrative-only history.
-  // PWv2 is the canonical owner of governments, leaders, parties, coalitions and
-  // political systems; if an event establishes one of those facts, require the
-  // matching politicalActorOps before the event can enter the timeline. This is
-  // deliberately semantic/completeness validation, not a second political engine.
-  // What an event changes is structure only: a jump's transient claims, the
-  // event's own ops, a scripted beat's authored impacts. No event's words are
-  // read (politicalImpactCompleteness.js). politicalActorOps remain the canonical
-  // state authority.
-  let politicalFailure = politicalImpactCompletenessFailure(candidate, { world: politicalWorld, claimContext: politicalClaimContext });
-  let politicalCompletenessError = politicalFailure?.issue?.message || "";
-  if (politicalCompletenessError && typeof politicalClaimRepair === "function"
-    && (politicalClaimContext?.mode === "structured" || scriptedPoliticalClaimRowsForEvent(politicalFailure?.event).length
-      || politicalFailure?.issue?.kind === "founding-government" || politicalFailure?.issue?.kind === "leadership-continuity")) {
-    await politicalClaimRepair({
-      candidate,
-      world: politicalWorld,
-      claimContext: politicalClaimContext,
-      validationError: politicalCompletenessError,
-      validationFailure: politicalFailure,
-    });
-    for (const container of containers) container.impacts = container.event?.impacts;
-    politicalFailure = politicalImpactCompletenessFailure(candidate, { world: politicalWorld, claimContext: politicalClaimContext });
-    politicalCompletenessError = politicalFailure?.issue?.message || "";
-    // The repair completes the outcome or holds the turn (it throws), so a fault
-    // still found here is one it reported as repaired: that answer is not taken.
-    if (politicalCompletenessError) {
-      if (!strict || politicalFailure?.issue?.kind === "founding-government") throw politicalClaimRepairHoldError(politicalCompletenessError);
-      return politicalCompletenessError;
-    }
-  }
-  // Incomplete declared canonical outcomes cannot be salvaged as prose-only
-  // history. Retry while the provider has attempts; hold the turn otherwise.
-  // Unclaimed ordinary prose still does not authorize or require mutations.
+// Generated claims are advisory during ordinary timeline acceptance. Native
+  // operations remain the only state authority; incomplete claims are reported.
+  const politicalFailure = politicalImpactCompletenessFailure(candidate, { world: politicalWorld, claimContext: politicalClaimContext });
+  const politicalCompletenessError = politicalFailure?.issue?.message || "";
   const politicalIssues = politicalCompletenessError
     ? politicalImpactCompletenessIssues(candidate, { world: politicalWorld, claimContext: politicalClaimContext }) : [];
-  if (politicalIssues.length && strict) return politicalIssues[0].message;
-  if (politicalIssues.length) throw politicalClaimRepairHoldError(politicalIssues[0].message);
+  if(gracefulTimeline){
+    for(const issue of politicalIssues)noteReceipt(receipt,"withheld",issue.message,receiptPlayerNote("politicalRefused",{},issue.title));
+  }else{
+    if (politicalIssues.length && strict) return politicalIssues[0].message;
+    if (politicalIssues.length) throw politicalClaimRepairHoldError(politicalIssues[0].message);
+  }
 
   const unitIds = new Set(normalizeWorldState(world).units.map((unit) => normalizeString(unit.id)).filter(Boolean));
   // The scenario's own unit types (runtime/unitTypes.js) a spawn may name, and who may field each.
@@ -11372,86 +11349,6 @@ const callRepairAI = async ({ systemPrompt, userMessage, taskKey, tool, signal, 
       }),
     { taskKey, signal, hardLimitMs },
   );
-
-// A main jump may make a coherent political decision in prose/claims and still
-// omit the Political Actor operations that make it canonical. On the last-chance
-// validation (normally the first answer), use a bounded correction to translate that fixed
-// outcome into native operations. The repair is generative where politics is:
-// it may choose a plausible coalition/successor from the supplied current
-// Political World, while native validation remains the authority on ids, shapes
-// and referential integrity.
-const repairGeneratedPoliticalClaims = async ({
-  candidate,
-  world,
-  claimContext,
-  scriptedNativeOutcomes = [],
-  validationError,
-  validationFailure,
-  requests,
-  signal,
-  receipt,
-  correction,
-} = {}) => {
-  const request = buildPoliticalClaimRepairRequest({ candidate, world, claimContext, validationError, validationFailure });
-  return correction.run({ request, budget: requests?.budget, execute: async () => {
-    logDebugEvent("ai", `Political World claim repair: ${request.targets.length} event(s) need canonical reconciliation.`, {
-      targets: request.targets.map((target) => ({
-        eventNumber: target.eventNumber,
-        title: normalizeString(target.event?.title),
-        claims: target.claims,
-      })),
-    }, { verbose: true });
-
-    const attemptSink = {};
-    try {
-      const response = await callRepairAI({
-        systemPrompt: request.systemPrompt,
-        userMessage: request.userMessage,
-        taskKey: "politicalClaimRepair",
-        debugSink: attemptSink,
-        tool: POLITICAL_CLAIM_REPAIR_TOOL,
-        signal,
-        onRequest: jumpTaskOptions(requests, "jumpRetry").onRequest,
-      });
-      const rawText = typeof response === "string" ? response : normalizeString(response?.rawText);
-      const payload = response?.toolInput
-        ?? unwrapMimickedToolCall(extractJsonPayload(rawText), POLITICAL_CLAIM_REPAIR_TOOL.name);
-      const outcome = applyPoliticalClaimRepairWireResponse({
-        candidate,
-        world,
-        claimContext,
-        targets: request.targets,
-        payload,
-        scriptedNativeOutcomes,
-      });
-      attachAttemptOutcome(attemptSink.record,{ok:outcome.applied,validationError:outcome.error});
-      if (!outcome.applied) {
-        logDebugEvent("ai", `Political World claim repair was refused: ${outcome.error}`, payload, { problem: true });
-        return { attempted: true, ...outcome };
-      }
-
-      for (const projection of outcome.projectedFields || []) {
-        noteReceipt(receipt,"withheld",`Political World repair event ${projection.eventNumber}: surplus content for ${projection.polityKey} was withheld (${projection.fields.join(", ")}); retained operations passed native validation.`);
-      }
-      const reconciled = outcome.added + (outcome.correctedElections || 0);
-      noteReceipt(
-        receipt,
-        "adjusted",
-        `Political World repair reconciled ${reconciled} canonical operation${reconciled === 1 ? "" : "s"} with the generated political outcome.`,
-      );
-      logDebugEvent("ai", `Political World claim repair accepted ${reconciled} canonical operation(s).`, {
-        summary: outcome.summary,
-      }, { verbose: true });
-      return { attempted: true, ...outcome };
-    } catch (error) {
-      const reason = normalizeString(error?.message) || "the repair model returned no usable answer";
-      if (attemptSink.record?.awaitingOutcome) attachAttemptOutcome(attemptSink.record,{ok:false,validationError:reason});
-      if (signal?.aborted || error?.name === "AbortError") throw error;
-      logDebugEvent("ai", `Political World claim repair failed: ${reason}`, error instanceof Error ? error : undefined, { problem: true });
-      return { attempted: true, applied: false, added: 0, error: reason };
-    }
-  } });
-};
 
 // ---- Storyline motion repair (Continuum 07.2) -----------------------------
 // A selected storyline that the finished skip still left objectively unchanged
@@ -18551,9 +18448,6 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
       // would not take can be told from an answer that was simply no good.
       const spend = jumpTaskOptions(state.requests, "jump");
       const statuses = [];
-      const politicalCorrection = createPoliticalClaimCorrection();
-      let descriptionRepairAttempted = false;
-      let scriptedBindingRepairAttempted = false;
 
       const askSegment = (folded) => runJsonTask(mode === "auto" ? "autoJumpForward" : "jumpForward", {
         // Function calling, when the player has it on (lookupFunctionsEnabled):
@@ -18564,48 +18458,9 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
         lookups: withFrontOrderFunction(buildTaskLookups(segmentBundle, { enabled: skipRules().lookups }), frontOrderCall(context)),
         // The skip itself always runs; asking again is what the budget weighs.
         ...spend,
-        // Keep ordinary salvage behavior. A fully valid answer may receive one
-        // optional election-coverage correction from the existing jump budget.
+        // Keep the first usable generated turn; invalid optional effects are omitted.
         salvage: true,
         fixedJumpWindow: mode === "jump" ? {mode,originDate:state.segmentOrigin,targetDate:segmentTarget} : null,
-        repairInvalidPayload: async (candidate, validation, {signal: repairSignal}) => {
-          if (descriptionRepairAttempted) return null;
-          const request = buildJumpDescriptionRepair(candidate, scriptedBeats);
-          if (!request || (state.requests?.budget && !state.requests.budget.take("jumpRetry"))) return null;
-          descriptionRepairAttempted = true;
-          try {
-            const response = await callRepairAI({systemPrompt:request.systemPrompt,userMessage:request.userMessage,
-              taskKey:"jumpDescriptionRepair",tool:JUMP_DESCRIPTION_REPAIR_TOOL,signal:repairSignal,
-              onRequest:jumpTaskOptions(state.requests,"jumpRetry").onRequest});
-            const rawText = typeof response === "string" ? response : normalizeString(response?.rawText);
-            const payload = response?.toolInput ?? unwrapMimickedToolCall(extractJsonPayload(rawText),JUMP_DESCRIPTION_REPAIR_TOOL.name);
-            const repaired = applyJumpDescriptionRepair(candidate,request,payload);
-            if (repaired) logDebugEvent("ai",`Recovered ${request.targets.length} missing event description(s) without changing their canonical impacts.`,undefined,{verbose:true});
-            else logDebugEvent("ai","Missing event description repair returned an incomplete or invalid envelope.",undefined,{problem:true});
-            return repaired;
-          } catch (error) {
-            if (repairSignal?.aborted || error?.name === "AbortError") throw error;
-            logDebugEvent("ai",`Missing event description repair failed: ${normalizeString(error?.message)}`,undefined,{problem:true});
-            return null;
-          }
-        },
-        reviewValidPayload: context.amend || !electionAttention.selected.length ? null : candidate => {
-          if (politicalCorrection.attempted) return null;
-          let review;
-          try { review = electionCorrectionReview(electionAttention, ledgerWorld, candidate.events, {
-            stopDate: normalizeString(candidate.stopDate) || segmentTarget,
-            eventCeiling: maxEvents,
-            authoredCount: scriptedBeats.filter(beat => compareGameDates(beat.date, normalizeString(candidate.stopDate) || segmentTarget) <= 0).length,
-          }); } catch (error) { throw politicalClaimRepairHoldError(error?.message || "Election coverage preview failed."); }
-          const accepted = { draft: segmentDraft, outcomes: segmentNativeOutcomes, skipped: acceptedSkippedNativeBeats, complaints: [...segmentComplaints] };
-          return { ...review, restore: () => {
-            segmentDraft = accepted.draft;
-            segmentNativeOutcomes = accepted.outcomes;
-            acceptedSkippedNativeBeats = accepted.skipped;
-            segmentComplaints.splice(0, segmentComplaints.length, ...accepted.complaints);
-            state.scriptedBindingFailure = "";
-          } };
-        },
         onRequest: (status) => {
           statuses.push(Number(status));
           spend.onRequest?.(status);
@@ -18662,7 +18517,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
           // attempt 1 skips this validator entirely, which used to make attempt 2
           // look "first" and leak strict feedback out as the fallback reason).
           const strict = !finalAttempt;
-          let bindingReconciled = false;
+          let acceptedDue = [];
           let boundNativeOutcomes = [];
           let attemptSkippedNativeBeats = preSkippedNativeBeats;
           // A retry's events are new events in a period whose first answer used
@@ -18678,11 +18533,9 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
           // numbers to the actual event objects BEFORE chronological sorting so
           // the claim cannot drift onto another event when the model wrote dates
           // out of order. The context is transient and never enters saved state.
-          const politicalClaimContext = preparePoliticalClaimContext(candidate);
-          if (politicalClaimContext.error) {
-            if (strict) return politicalClaimContext.error;
-            throw politicalClaimRepairHoldError(politicalClaimContext.error);
-          }
+          const politicalClaimContext = preparePoliticalClaimContext(candidate,{partial:true});
+          for(const issue of politicalClaimContext.ignored||[])
+            noteReceipt(draft,"dropped","Malformed political claim left out: "+issue);
           // Every ledger of the answer (wars, relations, agreements, puppets,
           // storylines, the battlefields' orders) names its events by their
           // place in the answer as it was written: each is tied to the events
@@ -18751,9 +18604,8 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
               receiptPlayerNote("datesClamped"),
             );
           }
-          // A generated answer must bind eligible scripted beats exactly once.
-          // Do not insert authored prose into an ambiguous AI timeline. A truly
-          // canned turn still gets its separate deterministic scripted fallback.
+          // Recover missing and repeated references before enforcing the once-only
+          // authored-outcome invariant. The generated narrative is retained.
           // Auto jumps owe only the eligible beats through their actual stop.
           if (scriptedBeats.length || normalizeArray(candidate?.events).some(event => normalizeString(event?.scriptedBeat))) {
             const stopKey = mode === "auto" ? dateKey(candidate?.stopDate) : null;
@@ -18776,47 +18628,17 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
                 attemptSkippedNativeBeats = [...preSkippedNativeBeats, ...partitioned.skippedBeats];
               } catch (error) { return error.message; }
             }
-            let bindingError = validateScriptedEventBindings(candidate?.events, due);
-            if (bindingError && !scriptedBindingRepairAttempted && mayRepairScriptedBindings({finalAttempt,budget:state.requests?.budget})) {
-              const duplicateRequest=buildScriptedBindingRepair(candidate.events,due);
-              const missingRequest=duplicateRequest?null:buildMissingScriptedBindingRepair(candidate.events,due);
-              const request=duplicateRequest||missingRequest;
-              if (request && (!state.requests?.budget || state.requests.budget.take("jumpRetry"))) {
-                scriptedBindingRepairAttempted=true;
-                const tool=missingRequest?MISSING_SCRIPTED_BINDING_REPAIR_TOOL:SCRIPTED_BINDING_REPAIR_TOOL;
-                const attemptSink={};
-                try {
-                  const response=await callRepairAI({systemPrompt:request.systemPrompt,userMessage:request.userMessage,taskKey:"scriptedBindingRepair",tool,signal,debugSink:attemptSink,onRequest:jumpTaskOptions(state.requests,"jumpRetry").onRequest});
-                  const rawText=typeof response==="string"?response:normalizeString(response?.rawText);
-                  const payload=response?.toolInput??unwrapMimickedToolCall(extractJsonPayload(rawText),tool.name);
-                  const applied=missingRequest?applyMissingScriptedBindingRepair(candidate.events,request,payload):applyScriptedBindingRepair(candidate.events,request,payload);
-                  if (applied) {
-                    bindingError=validateScriptedEventBindings(candidate.events,due);
-                    if (!bindingError) {
-                      bindingReconciled=true;
-                      noteReceipt(draft,"adjusted","Scripted-event bindings were reconciled without changing their events or impacts.");
-                      logDebugEvent("ai",`Scripted binding repair reconciled ${missingRequest?request.missing.length:request.groups.length} ${missingRequest?"missing binding(s)":"duplicate group(s)"}.`,undefined,{verbose:true});
-                    }
-                  }
-                  attachAttemptOutcome(attemptSink.record,{ok:bindingReconciled,validationError:bindingReconciled?"":bindingError});
-                } catch(error) {
-                  if(attemptSink.record?.awaitingOutcome)attachAttemptOutcome(attemptSink.record,{ok:false,validationError:normalizeString(error?.message)});
-                  if(signal?.aborted || error?.name==="AbortError")throw error;
-                  logDebugEvent("ai",`Scripted binding repair failed: ${normalizeString(error?.message)}`,undefined,{problem:true});
-                }
-              }
-            }
-            if (bindingError) {
-              state.scriptedBindingFailure = bindingError;
-              return bindingError;
-            }
-            const scripted = ensureScriptedEventsWithImpacts(candidate?.events, due, { language: scriptedLanguage });
-            // Exact wording can replace a matched event even with zero insertions.
-            candidate.events = scripted.events;
-            if (scripted.inserted.length) {
-              state.scriptedBindingFailure = "Scripted event binding invariant failed: generated answer would require an authored copy.";
-              return state.scriptedBindingFailure;
-            }
+            acceptedDue=due;
+            for(const adjustment of reconcileScriptedEventBindings(candidate.events,due))
+              noteReceipt(draft,"adjusted",adjustment.event+": "+adjustment.reason);
+            const scripted=ensureScriptedEventsWithImpacts(candidate.events,due,{language:scriptedLanguage});
+            candidate.events=scripted.events;
+            giveSegmentEventIds(candidate.events,segmentIndex);
+            for(const beat of scripted.inserted)
+              noteReceipt(draft,"adjusted",scriptedBeatWrittenNote(beat),
+                receiptPlayerNote("scriptedBeatWritten",{title:beat.title,date:readableReceiptDate(beat.date)}));
+            const bindingError=validateScriptedEventBindings(candidate.events,due);
+            if(bindingError){state.scriptedBindingFailure=bindingError;return bindingError;}
             sortTimelineEventsChronologically(candidate);
             // A beat whose authored impacts give a polity a new leader or
             // government claims that change through the event that tells it: that
@@ -18825,7 +18647,9 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
             bindScriptedPoliticalClaims(scriptedEventsCarryingImpacts(candidate.events), scriptedPoliticalImpactRequirements(due));
             if (authoredNativeOutcomes) {
               try {
-                boundNativeOutcomes = bindNativeScriptedOutcomes(candidate, due, requirements, ledgerWorld);
+                boundNativeOutcomes = bindNativeScriptedOutcomes(candidate, due, requirements, ledgerWorld,{
+                  onPoliticalRefused:(event,refusal)=>noteReceipt(draft,"dropped",event.title+": "+refusal.reason,receiptPlayerNote("politicalRefused",{},event.title)),
+                });
                 sortTimelineEventsChronologically(candidate);
               } catch (error) { return error.message; }
             }
@@ -18859,30 +18683,10 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
             loadProjectStatDefinition: loadStatSheetDefinition,
             politicalClaimContext,
             politicalWorld: ledgerWorld,
-            holdPoliticalFailures: true,
+            gracefulTimeline: true,
+            scriptedBeats: acceptedDue,
+            scriptedNativeOutcomes: boundNativeOutcomes,
             allowEventPressure: true,
-            politicalClaimRepair: (finalAttempt || bindingReconciled)
-              ? async ({ candidate: repairCandidate, world: repairWorld, claimContext, validationError, validationFailure }) => {
-                  const outcome = await repairGeneratedPoliticalClaims({
-                    candidate: repairCandidate,
-                    world: repairWorld,
-                    claimContext,
-                    validationError,
-                    validationFailure,
-                    scriptedNativeOutcomes: boundNativeOutcomes,
-                    requests: state.requests,
-                    signal,
-                    receipt: draft,
-                    correction: politicalCorrection,
-                  });
-                  if (!outcome.applied) {
-                    throw politicalClaimRepairHoldError(
-                      `${validationError} Repair failed: ${outcome.error || "no coherent canonical operation set was returned"}`,
-                      { correctionExhausted: politicalCorrection.attempted },
-                    );
-                  }
-                }
-              : null,
           });
           if (worldChangeError) return worldChangeError;
           // Claims are generation-only semantic metadata. Canonical Political
@@ -18911,6 +18715,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
             targetDate: segmentTarget,
             gameCountry: bundle.game.country,
             board: normalizeArray(bundle.world?.projects),
+            receipt: draft,
           });
           if (!storylineError) {
             segmentNativeOutcomes = boundNativeOutcomes;
