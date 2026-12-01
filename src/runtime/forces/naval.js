@@ -892,7 +892,9 @@ export const fleetsResult = (run) => run.fleets.filter((ship) => !ship.gone).map
 
 // What the run did at sea, for the turn to keep and tell and the map to draw: its battles; the blockades it pressed,
 // each the mean of the run's days (runtime/naval/blockade.js withTurnBlockades keeps them, days and all); the water
-// each warship commands at its end, as [owner, lng, lat, km]. null where the run had no fleet and fought nothing at sea.
+// each warship of a country at war commands at its end, as [owner, lng, lat, km] (a navy at peace contests no water,
+// and drawn it hid the map under the discs of every navy in the world). null where the run had no fleet and fought
+// nothing at sea.
 export const seaResult = (run) => {
   const days = Math.max(1, run.day);
   const blockades = [];
@@ -902,7 +904,7 @@ export const seaResult = (run) => {
     blockades.push({ country: entry.country, by: [...entry.by].sort(), pressure: Math.round(pressure * 1000) / 1000, covered: Math.round((entry.covered / entry.days) * 1000) / 1000, days: entry.days });
   }
   const reach = COMMAND_KM[run.era];
-  const command = run.fleets.filter((ship) => !ship.gone && isWarship(ship)).map((ship) => [ship.owner, Math.round(ship.lng * 1e4) / 1e4, Math.round(ship.lat * 1e4) / 1e4, Math.round(reach * Math.min(1, 0.4 + 0.6 * (ship.strength / FULL_STRENGTH)))]);
+  const command = run.fleets.filter((ship) => !ship.gone && isWarship(ship) && run.relations.fights(ship.owner)).map((ship) => [ship.owner, Math.round(ship.lng * 1e4) / 1e4, Math.round(ship.lat * 1e4) / 1e4, Math.round(reach * Math.min(1, 0.4 + 0.6 * (ship.strength / FULL_STRENGTH)))]);
   if (run.fleets.length === 0 && run.seaBattles.length === 0 && blockades.length === 0 && run.seaLog.length === 0) return null;
   return { battles: run.seaBattles, blockades, command, log: run.seaLog };
 };

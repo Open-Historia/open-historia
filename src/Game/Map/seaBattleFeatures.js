@@ -96,6 +96,9 @@ export const blockadeFeatures = ({ blockades = [], fleets = [], viewer = "", dat
   const reach = COMMAND_KM[eraOf(date, era)];
   const rings = [];
   const labels = [];
+  // (Fleets keep station together: one ring for a station, and a blockade's figure once, at its first.)
+  const stations = new Set();
+  const told = new Set();
   for (const fleet of list(fleets)) {
     if (!fleet || fleet.order?.kind !== "blockade" || !["standing", "under-way"].includes(fleet.order.state)) continue;
     const lng = Number(fleet.lng);
@@ -106,12 +109,18 @@ export const blockadeFeatures = ({ blockades = [], fleets = [], viewer = "", dat
     if (mine.length === 0) continue;
     const tone = blockadeTone(mine, viewer);
     const id = clean(fleet.id) || `${fold(fleet.owner)}:${lng}:${lat}`;
-    if (!flat) rings.push({ type: "Feature", geometry: { type: "LineString", coordinates: ringOf(lng, lat, reach) }, properties: { id, tone } });
+    const station = `${Math.round(lng * 4)}|${Math.round(lat * 4)}`;
+    const fresh = !stations.has(station);
+    stations.add(station);
+    if (!flat && fresh) rings.push({ type: "Feature", geometry: { type: "LineString", coordinates: ringOf(lng, lat, reach) }, properties: { id, tone } });
+    const untold = mine.filter((blockade) => !told.has(fold(blockade.country)));
+    if (untold.length === 0) continue;
+    for (const blockade of untold) told.add(fold(blockade.country));
     labels.push({
       type: "Feature",
       geometry: { type: "Point", coordinates: [lng, lat] },
       // (A country's name and a figure: nothing here is the interface's own wording.)
-      properties: { id, tone, label: mine.map((blockade) => `${clean(blockade.country)} ${Math.round(Number(blockade.pressure) * 100)}%`).join("\n") },
+      properties: { id, tone, label: untold.map((blockade) => `${clean(blockade.country)} ${Math.round(Number(blockade.pressure) * 100)}%`).join("\n") },
     });
   }
   return { rings: collection(rings), labels: collection(labels) };

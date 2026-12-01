@@ -97,6 +97,14 @@ const TROOP_RADIUS = [
   7, ["case", ["get", "named"], 7.2, 5.6],
   10, ["case", ["get", "named"], 11, 9],
 ];
+// A fleet's counter: a little larger than a formation's.
+const FLEET_RADIUS = [
+  "interpolate", ["linear"], ["zoom"],
+  2.5, ["case", ["get", "named"], 4, 3.4],
+  4.75, ["case", ["get", "named"], 5.8, 4.7],
+  7, ["case", ["get", "named"], 8.8, 7.2],
+  10, ["case", ["get", "named"], 12.6, 10.6],
+];
 // The rampart round one that is dug in, and the ring round one picked out: this much wider than its counter.
 const TROOP_RING_RADIUS = [
   "interpolate", ["linear"], ["zoom"],
@@ -735,7 +743,7 @@ const ForcesLayers = () => {
           minzoom={Math.max(0, troopMinZoom - 1.5)}
           filter={["has", "fleet"]}
           paint={{
-            "circle-radius": TROOP_RADIUS + 1.5,
+            "circle-radius": FLEET_RADIUS,
             "circle-color": ["get", "rgb"],
             "circle-opacity": ["interpolate", ["linear"], ["get", "strength"], 0, 0.5, 60, 0.95],
             "circle-stroke-width": ["case", ["get", "mine"], 2.2, 1.6],
