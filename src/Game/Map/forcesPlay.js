@@ -177,7 +177,26 @@ export const noteGameOpened = () => {
 };
 if (typeof window !== "undefined" && typeof window.addEventListener === "function") window.addEventListener("oh:active-game-changed", noteGameOpened);
 
-export const isFresh = (key) => Boolean(key) && shown !== null && key !== shown && !motionReduced("troops");
+// A turn undone: the world comes back with the run of the turn before it, which was played when that turn landed. It
+// is shown as it stands, not played again; the next run to come in after it is. (AI/gameplay.js announces a rollback.)
+// (The world restored may be read before the rollback is announced or after it: a playing it began already is ended
+// and its run is the one shown; else the first run read in the moments after it is shown as it stands.)
+const ROLLED_BACK = "\u0000rolled back";
+const ROLLED_BACK_MS = 5000;
+let rolledAt = -Infinity;
+export const noteRolledBack = (now = Date.now()) => {
+  if (playing) {
+    const key = playing.key;
+    endPlaying(playing);
+    shown = key;
+    return;
+  }
+  shown = ROLLED_BACK;
+  rolledAt = now;
+};
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") window.addEventListener("oh:rolled-back", () => noteRolledBack());
+
+export const isFresh = (key, now = Date.now()) => Boolean(key) && shown !== null && !(shown === ROLLED_BACK && now - rolledAt < ROLLED_BACK_MS) && key !== shown && !motionReduced("troops");
 // The map shows a run as it stands ("" none): it is played no more, and the next to come in is.
 export const noteShown = (key) => {
   shown = key || "";

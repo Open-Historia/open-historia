@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createTrackRecorder, writeTracks } from "../../runtime/forces/tracks.js";
 import { placeOnWay, replayFrame, splitMoving, waysOf } from "./forcesMarchReplay.js";
-import { beginPlaying, dayOf, endPlaying, FRAME_MS_MOST, frameOf, groundDayOf, motionSwitched, noteFrameCost, isFresh, noteGameOpened, noteShown, onGroundDay, paceOf, playingOf, playLength, PLAY_MS_LEAST, PLAY_MS_MOST, QUIET_SHARE } from "./forcesPlay.js";
+import { beginPlaying, dayOf, endPlaying, FRAME_MS_MOST, frameOf, groundDayOf, motionSwitched, noteFrameCost, isFresh, noteGameOpened, noteRolledBack, noteShown, onGroundDay, paceOf, playingOf, playLength, PLAY_MS_LEAST, PLAY_MS_MOST, QUIET_SHARE } from "./forcesPlay.js";
 
 const counter = (id, lng, lat) => ({ type: "Feature", geometry: { type: "Point", coordinates: [lng, lat] }, properties: { id } });
 
@@ -184,6 +184,27 @@ test("a run is played once as it comes in, the save as opened is shown as it sta
   noteShown("");
   assert.equal(isFresh(""), false, "no ways, nothing to play");
   assert.equal(isFresh("next"), true, "the same run played again comes in anew");
+});
+
+test("a turn undone: the run of the turn before it comes back with the world, and is shown as it stands, not played again", () => {
+  noteShown("turn-2");
+  // The rollback announced before the restored world is read: the run that comes back is not fresh, the next is.
+  noteRolledBack(1000);
+  assert.equal(isFresh("turn-1", 1500), false, "the restored run is not played again");
+  noteShown("turn-1");
+  assert.equal(isFresh("turn-3", 1600), true, "the next turn's run is");
+  // Read before it is announced: the playing it began is ended, and its run is the one shown.
+  noteShown("turn-2");
+  const begun = beginPlaying("turn-1", 0, 10, { now: 0 });
+  noteRolledBack(2000);
+  assert.equal(playingOf("turn-1"), null);
+  assert.equal(isFresh("turn-1", 2100), false);
+  assert.equal(isFresh("turn-3", 2100), true);
+  assert.ok(begun);
+  // Announced, and the restored world had no run to show: a while later a new run is fresh all the same.
+  noteRolledBack(3000);
+  assert.equal(isFresh("turn-4", 3000 + 60000), true);
+  noteShown("");
 });
 
 test("Troops marching switched to reduced while a run plays: what is under way goes straight to where it was going, and the ground is told", () => {
