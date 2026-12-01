@@ -16,7 +16,7 @@
 // A part of a formation that waits (a wedge's wings, the rows of a column, a
 // main thrust behind its feint) stands under the order it waits under (its
 // jump-off, or where it is) and is given its own when its day comes: the
-// staffs' daily look gives it (giveDueParts, from createStaff), to those of
+// run gives it each morning (giveDueParts, from run.js), to those of
 // its formations still under the order it waits under. One that has since
 // been given anything else is left to that.
 //

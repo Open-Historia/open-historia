@@ -361,6 +361,26 @@ test("a ring closes round a pocket and the blow goes in once it is ringed", () =
   assert.ok(Math.min(...far) > 30, "round the pocket, not in it");
 });
 
+test("the parts of a formation still waiting at the end of a turn step off in the next, on their own day", () => {
+  const kit = worldOf({ layout: ["AAABBBB", "AAABBBB"], legend, wars: atWar });
+  for (let at = 0; at < 12; at += 1) kit.stand("Aland", at % 2, at % 3, { east: (((at * 7) % 10) - 5) / 12 });
+  kit.stand("Borduria", 0, 4);
+  const run = kit.begin();
+  carryOutStoryOrder(run, `send~Aland~12~region: ${run.atlas.regions[kit.region(0, 3)].name}~take~column`);
+  const waiting = run.formationParts.length;
+  assert.ok(waiting > 0, "a column's rows wait their turn");
+  run.step();
+  const saved = run.result().forces;
+  assert.equal(saved.parts.length, waiting, "kept with the world");
+  assert.ok(saved.parts.every((part) => part.due && part.units.length > 0 && part.order.kind === "take"));
+  kit.forces = saved;
+  const next = kit.begin();
+  for (let day = 0; day < 10; day += 1) next.step();
+  const out = next.result().forces;
+  assert.equal(out.parts.length, 0, "every row stepped off");
+  assert.equal(out.orders.filter((order) => order.by === "story" && order.kind === "take").length, waiting + 1, "each row given its own order to take");
+});
+
 test("a formation is never laid out on a third country's ground: a ring round a pocket by a border, a hedgehog near one", () => {
   // A ring laid round a pocket put a third of its places on a neutral's land, and as it was conquering it made an
   // incursion on him and took his regions; a hedgehog's ring left formations stranded on a neutral's ground for good.

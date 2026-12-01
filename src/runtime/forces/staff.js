@@ -39,7 +39,7 @@
 
 import { linkPlace } from "./atlas.js";
 import { CLEAR_SHARE, LINK_KM, STAFF_ALL_OUT_ODDS, STAFF_ATTACK_ODDS, STAFF_EVERY_DAYS, STAFF_HOLDS_AGAINST, STAFF_RESERVE, TAKE_KM } from "./constants.js";
-import { deployAttack, deployDefence, deployReserve, giveDueParts, waitingOrders } from "./deploy.js";
+import { deployAttack, deployDefence, deployReserve, waitingOrders } from "./deploy.js";
 import { LINE_DENSITY } from "./formationKinds.js";
 import { bearingOf, kmBetween, pointBetween } from "./globe.js";
 import { shareOut } from "./muster.js";
@@ -268,8 +268,6 @@ export const createStaff = ({ players = [], every = STAFF_EVERY_DAYS, postureOf 
   // The day's looks: each country that looks today, in the order of its name, as it looks (a command in one go), or
   // its first half (a command in two).
   const look = (run, day) => {
-    // The parts of formations deployed on an earlier day whose day has come step off (deploy.js).
-    giveDueParts(run);
     // A war begun, joined or ended is looked at the same day by everybody.
     const changed = seen !== run.relations;
     seen = run.relations;

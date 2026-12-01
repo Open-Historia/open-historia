@@ -420,6 +420,8 @@ const copyDataOf = (run, theatre) => {
     clock: kept.clock,
     claims: kept.claims,
     callups: run.callups.filter((callup) => theatre.has(nameKey(callup.owner))).map((callup) => ({ owner: callup.owner, since: callup.since, want: callup.want, raised: callup.raised, ...(callup.unitType ? { unitType: callup.unitType } : {}) })),
+    // (The parts of formations still waiting to step off step off in the copy on the same days as in the war: deploy.js.)
+    parts: (run.formationParts ?? []).filter((part) => theatre.has(nameKey(part.owner))).map(({ day, ...part }) => ({ ...part, after: Math.max(0, day - base) })),
   };
   // (What each was in the middle of this morning: in a fight, pinned, and on the way it had found to where it is going,
   // so that the copy goes on along it as the war does, and does not find every formation's way again.)

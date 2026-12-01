@@ -38,6 +38,7 @@
 import { CONTACT_KM, FULL_STRENGTH, GONE_AT, IDLE_WAKE_OF_SEEK, MEN_PER_FORMATION, RALLY_AT, RALLY_DAYS, REPLACE_PER_DAY, REST_PER_DAY, SEEK_KM, STOCK_DAYS, STRETCH_KM, TIRED_PER_MARCH, FORCED_COST, FULL_FIDELITY, TRIAL_FIDELITY } from "./constants.js";
 import { fightDay } from "./combat.js";
 import { createDirector } from "./director.js";
+import { giveDueParts } from "./deploy.js";
 import { kmBetween } from "./globe.js";
 import { createGround } from "./ground.js";
 import { drawLines } from "./lines.js";
@@ -355,6 +356,12 @@ export const createForcesRun = (input = {}) => {
     run.orders.push({ ...order, troops });
     if (order.stand) for (const troop of troops) troop.stand = true;
   }
+  // The parts of formations that wait to step off (deploy.js), each on the day of this run its date falls on.
+  // (A copy of the war trying a plan is told how many of its days off each is, `after`: planner.js.)
+  run.formationParts = stored.parts.map(({ due, after, ...part }) => {
+    const worked = Number.isFinite(after) ? -after : daysSince && due ? Number(daysSince(due)) : 0;
+    return { ...part, day: Number.isFinite(worked) ? Math.max(0, -worked) : 0 };
+  });
 
   // ---- what the caller and the staffs may do on a day ------------------------------------
 
@@ -877,6 +884,9 @@ export const createForcesRun = (input = {}) => {
     if (typeof input.onDay === "function") input.onDay(run, run.day);
     index();
     direct(run);
+    // (The parts of formations laid out on an earlier day, or an earlier turn, whose day has come step off: deploy.js.
+    // The run gives them, whoever laid them out: a played country's the story sent in a formation as much as a staff's.)
+    giveDueParts(run);
     // (The incursions made this morning, before the staffs look: the country one is made on defends itself. staff.js)
     run.markIncursions();
   };
@@ -951,6 +961,8 @@ export const createForcesRun = (input = {}) => {
       shares: kept.shares,
       spots: run.ground.spots(),
       callups: run.callups.map(({ began: _began, ...callup }) => callup),
+      // (The parts still waiting to step off, each with the date it does: deploy.js.)
+      parts: (run.formationParts ?? []).map(({ day, ...part }) => ({ ...part, due: dateOf(day) })),
       // (Who has been given its peacetime army, and at what size, goes on as it came: begin.js reads it next turn.)
       mustered: stored.mustered,
       guessed: stored.guessed,

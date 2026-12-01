@@ -46,6 +46,8 @@
 //                 up, since when, how many in all and how many have come; of one of
 //                 the scenario's troop types (troopTypes.js) where it names one, by
 //                 its id (a country's call-up of no type is raised as its mix is)
+//     parts       [{ due, owner, by, units, order, marks, under }]: parts of formations laid out by a staff or
+//                 the story that wait to step off (deploy.js; partsOf below)
 //     mustered    [name, ...]: who has been given the army it keeps in peace
 //                 (begin.js). Nobody is given one twice: an army that is
 //                 destroyed is not there again the next turn
@@ -306,7 +308,7 @@ function writtenDown() {
 export const SEATED = 1;
 // (Forces with no formations have nobody to keep apart.)
 const seatedOf = (value, formations) => (formations.length === 0 || Number(value) >= SEATED ? SEATED : 0);
-export const emptyForces = () => read({ v: FORCES_VERSION, next: 1, formations: [], armies: [], orders: [], lines: {}, clock: 0, claims: {}, bases: {}, shares: {}, spots: {}, callups: [], mustered: [], guessed: [], perPoint: FORMATIONS_PER_POINT, seated: SEATED, filled: [], gone: null, tracks: emptyTracks() });
+export const emptyForces = () => read({ v: FORCES_VERSION, next: 1, formations: [], armies: [], orders: [], lines: {}, clock: 0, claims: {}, bases: {}, shares: {}, spots: {}, callups: [], parts: [], mustered: [], guessed: [], perPoint: FORMATIONS_PER_POINT, seated: SEATED, filled: [], gone: null, tracks: emptyTracks() });
 
 // A formation read through its bounds, from a record or a row (formationRow); null where it is none.
 export const formationRecord = (given) => {
@@ -661,6 +663,35 @@ const goneOf = (value) => {
   return out;
 };
 
+// The parts of formations a staff or the story laid out that wait to step off (deploy.js): [{ due, owner, by, units,
+// order, marks, under }], the date each steps off on, whose and given by whom, the formations it is for, the order it
+// gives them then (as an order is kept, without its id or its life), the formation it is part of ({ shape, shapeAt }),
+// and the order each formation stands under while it waits ({ unitId: orderId }). Kept from turn to turn: a part whose
+// day fell in the next turn was lost, and its formations stood at their jump-off for good.
+const PARTS_MOST = 600;
+const PART_ORDER_FIELDS = Object.freeze(["kind", "to", "via", "path", "slots", "arrows", "regions", "line", "target", "pace", "trespass", "stand"]);
+const partsOf = (value) => {
+  const out = [];
+  for (const entry of list(value)) {
+    if (out.length >= PARTS_MOST) break;
+    const owner = clean(entry?.owner);
+    const units = [...new Set(list(entry?.units).map((unit) => clean(unit, 40)).filter(Boolean))].slice(0, ORDER_UNITS_MOST);
+    const record = orderRecord({ ...(isRecord(entry?.order) ? entry.order : {}), id: "part", owner, units });
+    if (!owner || units.length === 0 || !record) continue;
+    const order = Object.fromEntries(PART_ORDER_FIELDS.filter((field) => record[field] !== undefined).map((field) => [field, record[field]]));
+    const shape = formationKindOf(entry?.marks?.shape);
+    const under = {};
+    for (const unit of units) {
+      const id = clean(entry?.under?.[unit], 40);
+      if (id) under[unit] = id;
+    }
+    // (`after`: how many days off it is, where a copy of the war trying a plan is told so: planner.js. Never saved.)
+    const after = Number(entry?.after);
+    out.push({ due: clean(entry?.due, 40), ...(Number.isFinite(after) && after >= 0 ? { after: Math.round(after) } : {}), owner, by: ORDER_GIVERS.includes(entry?.by) ? entry.by : "staff", units, order, marks: shape ? { shape, shapeAt: clean(entry?.marks?.shapeAt, 80) } : {}, under });
+  }
+  return out;
+};
+
 // What fell in the last turn for being surrounded (taking.js fillSurrounded), a pocket each: [{ at, from, to,
 // regions, whole, shape? }], the date it fell, who lost it and who took it, the regions it took in and of those
 // the ones it took wholly, and the shape of all of it as the map draws it (forcesFillShapes.js, a MultiPolygon's
@@ -758,7 +789,7 @@ const readForces = (value) => {
   const claims = claimsOf(value.claims);
   const mustered = musteredOf(value.mustered);
   const guessed = musteredOf(value.guessed);
-  return read({ v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), clock: Math.round(numberIn(value.clock, 0, 1e7, 0)), claims, bases: basesOf(value.bases, claims), shares: sharesOf(value.shares, claims), spots: spotsOf(value.spots, claims), callups: callupsOf(value.callups), mustered, guessed, perPoint: perPointOf(value.perPoint, mustered, formations), seated: seatedOf(value.seated, formations), filled: filledOf(value.filled), gone: goneOf(value.gone), tracks: tracksOf(value.tracks, seen) });
+  return read({ v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), clock: Math.round(numberIn(value.clock, 0, 1e7, 0)), claims, bases: basesOf(value.bases, claims), shares: sharesOf(value.shares, claims), spots: spotsOf(value.spots, claims), callups: callupsOf(value.callups), parts: partsOf(value.parts), mustered, guessed, perPoint: perPointOf(value.perPoint, mustered, formations), seated: seatedOf(value.seated, formations), filled: filledOf(value.filled), gone: goneOf(value.gone), tracks: tracksOf(value.tracks, seen) });
 };
 
 // A new id of a kind ("f" a formation, "a" an army, "o" an order), and the forces with the number spent.
@@ -843,6 +874,7 @@ export const forcesForViewer = (forces, viewer) => {
     armies: all.armies.filter((army) => mine(army.owner)),
     orders: all.orders.filter((order) => mine(order.owner)),
     callups: all.callups.filter((callup) => mine(callup.owner)),
+    parts: all.parts.filter((part) => mine(part.owner)),
   });
 };
 
@@ -880,6 +912,7 @@ export const renameInForces = (forces, from, to) => {
     armies: all.armies.map((army) => swap(army)),
     orders: all.orders.map((order) => swap(swap(order), "target")),
     callups: all.callups.map((callup) => swap(callup)),
+    parts: all.parts.map((part) => ({ ...swap(part), order: swap(part.order, "target") })),
     claims,
     gone,
     bases,
@@ -942,6 +975,7 @@ export const withoutPolityInForces = (forces, code, { heirOf = () => "", holderO
     armies: all.armies.filter((army) => !is(army.owner)),
     orders: all.orders.filter((order) => !is(order.owner)),
     callups: all.callups.filter((callup) => !is(callup.owner)),
+    parts: all.parts.filter((part) => !is(part.owner)),
     claims,
     bases,
     shares,
