@@ -249,7 +249,7 @@ const pauseFor = (signal) => async () => {
   if (signal?.aborted) throw (signal.reason instanceof Error ? signal.reason : new DOMException("Timeline jump cancelled.", "AbortError"));
 };
 
-const fight = async ({ world, game, campaignId, loadRegions, signal, fromDate, toDate, requestedDays, round, events = [], warsAfter = null, postures = [], pauseEvery = 1, recordTracks = false }) => {
+const fight = async ({ world, game, campaignId, loadRegions, signal, fromDate, toDate, requestedDays, round, events = [], warsAfter = null, postures = [], pauseEvery = 1, recordTracks = false, orderOwners = null }) => {
   const setting = await settingOf({ world, game, campaignId, loadRegions });
   if (!setting) return null;
   const began = beginWith(world, setting);
@@ -268,6 +268,7 @@ const fight = async ({ world, game, campaignId, loadRegions, signal, fromDate, t
     events,
     warsAfter,
     postures,
+    orderOwners,
     access: setting.access,
     military: setting.military,
     difficulty: setting.difficulty,
@@ -366,7 +367,9 @@ export const rehearseForces = async ({ world = {}, game = {}, campaignId = "", d
 // or null (the engine is off, or could not be run: the turn goes on without it and the forces stand).
 //   foretold     what the story was told would change hands (forcesTurn.js foretoldOf): where it did not, and an event
 //                names the place, the record is set right (foretoldNotDone)
-export const applyTurnForces = async ({ baseGame = {}, baseWorld = {}, campaignId = "", events = [], warUpdates = [], postures = [], loadRegions = null, nextGame = {}, requestedDays = 0, signal = null, foretold = null } = {}) => {
+//   orderOwners  (id) => who gave the player's order of that id: an event resolving it carries that player's command of
+//                its own troops (forcesTurn.js forcesMoments)
+export const applyTurnForces = async ({ baseGame = {}, baseWorld = {}, campaignId = "", events = [], warUpdates = [], postures = [], loadRegions = null, nextGame = {}, requestedDays = 0, signal = null, foretold = null, orderOwners = null } = {}) => {
   if (!forcesOn(baseWorld)) return null;
   const fromDate = clean(baseGame?.gameDate);
   const toDate = clean(nextGame?.gameDate) || fromDate;
@@ -376,7 +379,7 @@ export const applyTurnForces = async ({ baseGame = {}, baseWorld = {}, campaignI
   const warsAfter = list(warUpdates).length > 0 ? list(warStagesOf({ wars: baseWorld?.wars, updates: warUpdates, events: told, stopDate: toDate, round })).at(-1) ?? null : null;
   try {
     const startedAt = Date.now();
-    const fought = await fight({ world: baseWorld, game: baseGame, campaignId, loadRegions, signal, fromDate, toDate, requestedDays, round, events: told, warsAfter, postures, recordTracks: true });
+    const fought = await fight({ world: baseWorld, game: baseGame, campaignId, loadRegions, signal, fromDate, toDate, requestedDays, round, events: told, warsAfter, postures, recordTracks: true, orderOwners });
     if (!fought) return null;
     const { result, setting } = fought;
     const span = forcesSpan({ fromDate, toDate, requestedDays, events: told });

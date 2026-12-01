@@ -3089,7 +3089,7 @@ You are the author of this war; the game's armies carry out what you say, on the
   lose~Germany~3~city: Kyiv   3 of its formations, those nearest the place, are lost (the place may be left out)
   A count may be all. A place is any name the map has, said with its kind and country. Land armies are raised and moved only so, never by unitOps (which are for fleets and aircraft).
 - To strike: raise in an earlier event where it has too few near (a call-up takes time to form up), then in the event of the blow send with take or attack and a formation, and posture all-out for a war it means to win: raise~Germany~20~city: Stettin; later, send~Germany~all~region: Pomorskie~take~column and posture~Germany~all-out.
-Only these move the map and the armies: a region an event says was taken, with no entry for it, stays with its holder. Where you say nothing, the armies fight it out by themselves, and a country at peace sends none across a border. The player's own country is the player's: you send, raise, lean on and pull back none of its troops (only lose befalls them), and its answer is its player's to give.`;
+Only these move the map and the armies: a region an event says was taken, with no entry for it, stays with its holder. Where you say nothing, the armies fight it out by themselves, and a country at peace sends none across a border. The player's own country is the player's: you send, raise, lean on and pull back none of its troops (only lose befalls them), and its answer is its player's to give. Only where the player's own order this turn commands its troops (to raise them, send them somewhere, hold or pull back) do you write that command, as the player gave it, in forces lines for the player's country, in the event that resolves that order (the one listing its id in actionIds) and in no other.`;
 // [Who Spies on the Player], or with several people playing [Who Spies on the
 // Players], one line each (spiesOnPlayers.js whoSpiesBlock).
 
@@ -9556,13 +9556,20 @@ const applySimulationResult = async ({
     signal: projects?.signal,
     warUpdates,
     foretold: result.forcesForetold ?? null,
+    // Who gave each of the players' orders: an event resolving one carries that player's command of its own troops.
+    orderOwners: (id) => {
+      const action = normalizeArray(baseActions).find((entry) => normalizeString(entry?.id) === id);
+      return action ? orderOwner(action, baseGame) : "";
+    },
   });
   if (turnForces) freshEvents.splice(0, freshEvents.length, ...turnForces.events);
   // What the story told the armies that could not be done (a place the map has not, no formations left), told the
   // model at the top of its next turn with what it wrote (runtime/forces/storyOrders.js).
   if (receipt && turnForces) {
-    for (const entry of normalizeArray(turnForces.storyOrders).filter((row) => row && row.done === false && row.reason !== "a player commands it").slice(0, 6)) {
-      noteReceipt(receipt, "dropped", `forces "${entry.line}": not carried out, ${entry.reason}.`);
+    // (A player's own order for its troops says so; one written for a player's troops in an event that resolves no
+    // order of that player's is told as not carried out, a player commanding them, so that the next answer knows.)
+    for (const entry of normalizeArray(turnForces.storyOrders).filter((row) => row && row.done === false).slice(0, 6)) {
+      noteReceipt(receipt, "dropped", entry.player ? `the player's order for its troops, forces "${entry.line}": not carried out, ${entry.reason}.` : `forces "${entry.line}": not carried out, ${entry.reason}.`);
     }
   }
   if (phaseBeforeWar) phases?.enter(phaseBeforeWar);

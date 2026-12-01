@@ -171,7 +171,12 @@ export { forcesSpan };
 //   events      the turn's events (those the engine wrote itself are left out)
 //   warsAfter   the wars as the ledger leaves them, where it changed them
 //   postures    [{ owner, posture, date? }]: how the story leans on a country's staff
-export const forcesMoments = ({ events = [], warsBefore = [], warsAfter = null, postures = [], fromDate = "", days = 0, dayOf = () => 0 } = {}) => {
+//   orderOwners (id) => who gave the player's order of that id (runtime/humanPolities.js orderOwner): an event that
+//               resolves a player's own order (its impacts.actionIds) carries that player's word for its own troops,
+//               and an order line of its for that player's country is the player's command (`commander`), carried out
+//               as the war room would (storyOrders.js). "Whose voice" is the prompt's: [Directing the War] tells the
+//               model to write a player's troops' lines only there, as the player gave them
+export const forcesMoments = ({ events = [], warsBefore = [], warsAfter = null, postures = [], fromDate = "", days = 0, dayOf = () => 0, orderOwners = null } = {}) => {
   const moments = [];
   const dayOn = (date) => {
     const day = diffGameDays(fromDate, date);
@@ -207,10 +212,12 @@ export const forcesMoments = ({ events = [], warsBefore = [], warsAfter = null, 
         if (clean(transfer?.fromCode)) moments.push({ day, script: { from: clean(transfer.fromCode), land: clean(transfer.toCode) } });
       } else if (clean(transfer?.regionId)) moments.push({ day, script: { regionId: clean(transfer.regionId), land: clean(transfer.toCode), ...(clean(transfer?.heldBy) ? { heldBy: clean(transfer.heldBy) } : {}) } });
     }
-    // What the story tells the armies (runtime/forceOrders.js), on the event's day: storyOrders.js carries it out.
+    // What the story tells the armies (runtime/forceOrders.js), on the event's day: storyOrders.js carries it out. Those
+    // for a country whose player's own order this event resolves are that player's command.
+    const commanders = new Set(typeof orderOwners === "function" ? list(impacts.actionIds).map((id) => nameKey(orderOwners(clean(id)))).filter(Boolean) : []);
     for (const line of list(impacts.forces)) {
       const order = readForceOrder(line);
-      if (order) moments.push({ day, order });
+      if (order) moments.push({ day, order, ...(commanders.has(nameKey(order.country)) ? { commander: nameKey(order.country) } : {}) });
     }
     for (const raw of list(impacts.groupOps)) {
       const op = raw?.by === FORCES_MARK ? null : normalizeGroupOp(raw);
@@ -246,9 +253,10 @@ export const forcesMoments = ({ events = [], warsBefore = [], warsAfter = null, 
 //             (tilt.js), and who leads them (COMMANDER_OF_DIFFICULTY)
 //   outcomes  the scenario's wars meant to end one way (warSettings outcomes): their losers are led by the plainer commander
 //   edgeOf    (owner) => more of an edge, beside the difficulty's (a blockade's shortage: forcesApply.js), multiplied in
-export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, fromDate = "", requestedDays = 0, toDate = "", seed = "", era = 2, players = [], events = [], warsAfter = null, postures = [], access = null, seaOpen = null, military = true, terrainAreas = [], script = [], command = null, drawFills = false, recordTracks = false, pool = null, difficulty = "", outcomes = [], edgeOf = null } = {}) => {
+//   orderOwners  (id) => who gave the player's order of that id (forcesMoments)
+export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, fromDate = "", requestedDays = 0, toDate = "", seed = "", era = 2, players = [], events = [], warsAfter = null, postures = [], access = null, seaOpen = null, military = true, terrainAreas = [], script = [], command = null, drawFills = false, recordTracks = false, pool = null, difficulty = "", outcomes = [], edgeOf = null, orderOwners = null } = {}) => {
   const span = forcesSpan({ fromDate, toDate, requestedDays, events });
-  const moments = forcesMoments({ events, warsBefore: world.wars, warsAfter, postures, fromDate, days: span.days, dayOf: span.dayOf });
+  const moments = forcesMoments({ events, warsBefore: world.wars, warsAfter, postures, fromDate, days: span.days, dayOf: span.dayOf, orderOwners });
   const byDay = new Map();
   for (const moment of moments) (byDay.get(moment.day) ?? byDay.set(moment.day, []).get(moment.day)).push(moment);
   // How the story leans on each staff, and where it pulled troops back from: what it said in turns before stands
@@ -336,14 +344,14 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
         if (moment.holder) run.setHolder(moment.holder.regionId, moment.holder);
         if (moment.posture) lean(run, moment.posture.owner, moment.posture.posture, day);
         if (moment.order) {
-          const came = carryOutStoryOrder(run, moment.order, { played });
+          const came = carryOutStoryOrder(run, moment.order, { played, commander: moment.commander ?? "" });
           if (came.posture) lean(run, moment.order.country, came.posture, day);
           // (The region a withdraw pulled its troops out of, or a send sent them to: the place it names.)
           const placed = came.done && moment.order.place && (moment.order.op === "withdraw" || moment.order.op === "send") ? placeOf(run, moment.order.place, moment.order.country) : null;
           const regionId = placed ? regionIdOf(placed.region) : "";
           if (regionId && moment.order.op === "withdraw") holdOff.set(`${nameKey(moment.order.country)}|${regionId}`, { owner: clean(moment.order.country), regionId, since: run.dateOf(day) });
           if (regionId && moment.order.op === "send") holdOff.delete(`${nameKey(moment.order.country)}|${regionId}`);
-          run.storyOrders.push({ day, line: forceOrderWords(moment.order), ...came });
+          run.storyOrders.push({ day, line: forceOrderWords(moment.order), ...came, ...(moment.commander ? { player: true } : {}) });
         }
       }
     },
