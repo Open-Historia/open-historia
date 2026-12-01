@@ -176,7 +176,7 @@ test("a turn's strikes come back with their places found, in peace as in war, an
   const again = await runTurnFronts(turn(map, world, { events, frontOrders: orders }));
   assert.deepEqual(again.strikes, run.strikes);
   // With a fleet of its own on the map, the submarine's missile leaves from there.
-  const fleet = worldOn(map, { markers, units: [{ id: "u1", name: "3rd Submarine Flotilla", type: "naval", ownerCode: "Aland", lng: 20, lat: 47 }] });
+  const fleet = worldOn(map, { markers, forces: { fleets: [{ id: "f1", name: "3rd Submarine Flotilla", kind: "submarines", owner: "Aland", lng: 20, lat: 47 }] } });
   const sailed = await runTurnFronts(turn(map, fleet, { events, frontOrders: orders }));
   assert.deepEqual(sailed.strikes[2].from, { name: "3rd Submarine Flotilla", lng: 20, lat: 47 });
   // A turn with no strike has none, and no more than a turn may add are kept.

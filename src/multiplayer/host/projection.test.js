@@ -27,7 +27,7 @@ const RUSSIA = "Russian Federation"; // a second person
 const ESTONIA = "Republic of Estonia"; // the AI's
 
 const unit = (id, ownerCode, extra = {}) => ({
-  id, name: id, type: "infantry", ownerCode, strength: 90, lng: 25, lat: 57, status: "idle", source: "ai", ...extra,
+  id, name: id, type: "air", ownerCode, strength: 90, lng: 25, lat: 57, status: "idle", source: "ai", ...extra,
 });
 
 const state = () => ({

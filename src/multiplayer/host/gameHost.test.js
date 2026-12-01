@@ -322,7 +322,7 @@ test("orders the last skip left unanswered are not this round's: they do not cou
   await s.request(s.guest, { t: "order", id: id(200), text: "One more" });
   assert.match(s.ack(s.guest, id(200)).error, /At most 12 orders a round/, "this round's are still held to the limit");
   // A formation raised counts the same way (host/forces.js).
-  await s.request(s.guest, { t: "deploy", id: id(201), type: "infantry", lng: 30.3, lat: 59.9 });
+  await s.request(s.guest, { t: "deploy", id: id(201), type: "air", lng: 30.3, lat: 59.9 });
   assert.match(s.ack(s.guest, id(201)).error, /At most 12 orders a round/);
   // Withdrawn, an overdue order goes like any other.
   await s.request(s.guest, { t: "unorder", id: id(202), order: "order-ru-old-0" });
@@ -581,7 +581,7 @@ test("a player's forces: raised and stood down by the host, for the player who a
   s.host.join(s.hostPlayer);
   s.host.join(s.guest);
   await s.request(s.guest, { t: "pick", id: id(1), country: RUSSIA });
-  const brigade = { type: "armor", strength: 80, name: "4th Guards", composition: "T-90 tanks", lng: 28.3, lat: 57.8 };
+  const brigade = { type: "air", strength: 80, name: "4th Guards", composition: "T-90 tanks", lng: 28.3, lat: 57.8 };
   await s.request(s.guest, { t: "deploy", id: id(2), ...brigade });
   assert.match(s.ack(s.guest, id(2)).error, /while a round is being planned/);
   await s.host.control.start();
@@ -592,7 +592,7 @@ test("a player's forces: raised and stood down by the host, for the player who a
   await s.request(s.guest, { t: "deploy", id: id(3), ...brigade });
   assert.equal(s.ack(s.guest, id(3)).ok, true);
   const raised = s.store.docs.world.units.at(-1);
-  assert.deepEqual([raised.ownerCode, raised.status, raised.source, raised.type], [RUSSIA, "pending", "player", "armor"]);
+  assert.deepEqual([raised.ownerCode, raised.status, raised.source, raised.type], [RUSSIA, "pending", "player", "air"]);
   const request = s.store.docs.actions.find((action) => action.unitRevert?.unitId === raised.id);
   assert.equal(request.ownerCode, RUSSIA);
   // Only ordered: its owner sees the formation and the request, and nobody else sees either until the skip (the
@@ -612,7 +612,7 @@ test("a player's forces: raised and stood down by the host, for the player who a
   assert.equal(s.shown(s.hostPlayer).world.units.some((unit) => unit.id === raised.id), false);
 
   // A standing formation stood down leaves the map with an order that says so.
-  s.store.docs.world.units = [{ id: "ru-1", name: "76th Division", type: "infantry", ownerCode: RUSSIA, strength: 90, lng: 28.3, lat: 57.8, status: "idle", source: "ai" }];
+  s.store.docs.world.units = [{ id: "ru-1", name: "76th Division", type: "air", ownerCode: RUSSIA, strength: 90, lng: 28.3, lat: 57.8, status: "idle", source: "ai" }];
   await s.request(s.guest, { t: "disband", id: id(6), unit: "ru-1" });
   assert.equal(s.ack(s.guest, id(6)).ok, true);
   assert.deepEqual(s.store.docs.world.units, []);
@@ -861,7 +861,7 @@ test("a player whose people found a country plays it from then on, with their qu
       docs.events.push({ id: "ev-ru-secret", date: "2014-04-02", title: "A mole is found in Pskov", description: "", audience: [RUSSIA] });
       docs.world = { ...docs.world, spies: [{ id: "spy-ru", owner: RUSSIA, target: ESTONIA, status: "active" }] };
       // Its army, and what it built: a fort on the ground it gave the new country, a depot on the ground it kept.
-      docs.world.units = [{ id: "ru-army", name: "6th Army", type: "infantry", ownerCode: RUSSIA, strength: 90, lng: 28.3, lat: 57.8, status: "idle", source: "player" }];
+      docs.world.units = [{ id: "ru-army", name: "6th Army", type: "air", ownerCode: RUSSIA, strength: 90, lng: 28.3, lat: 57.8, status: "idle", source: "player" }];
       docs.world.markers = [
         { id: "fort-pskov", name: "Pskov fort", kind: "fort", ownerCode: RUSSIA, lng: 28.3, lat: 57.8 },
         { id: "depot-moscow", name: "Moscow depot", kind: "depot", ownerCode: RUSSIA, lng: 37.6, lat: 55.7 },
@@ -2479,7 +2479,7 @@ test("a country gone takes its player's queued orders with it, and what they rai
   await s.request(s.guest, { t: "pick", id: id(1), country: ESTONIA });
   await s.host.control.start();
   await s.request(s.guest, { t: "order", id: id(2), text: "Fortify Narva." });
-  await s.request(s.guest, { t: "deploy", id: id(3), name: "Narva Guard", type: "infantry", strength: 20, lng: 28.2, lat: 59.4 });
+  await s.request(s.guest, { t: "deploy", id: id(3), name: "Narva Guard", type: "air", strength: 20, lng: 28.2, lat: 59.4 });
   assert.equal(s.ack(s.guest, id(3)).ok, true);
   assert.equal(s.store.docs.actions.filter((action) => action.ownerCode === ESTONIA).length, 2);
   assert.ok(s.store.docs.world.units.some((unit) => unit.ownerCode === ESTONIA && unit.status === "pending"));
@@ -3581,7 +3581,7 @@ test("a player who releases part of their own land as a puppet keeps their seat 
       docs.actions.push({ id: "order-ru-puppet", status: "resolved", ownerCode: RUSSIA, text: "Release Pskov as a puppet state" });
       docs.events.push(founding({ id: "ev-pskov", from: RUSSIA, to: PSKOV, order: "order-ru-puppet" }));
       docs.world.polityOverrides[PSKOV] = { code: PSKOV, name: PSKOV, status: "active" };
-      docs.world.units = [{ id: "ru-army", name: "6th Army", type: "infantry", ownerCode: RUSSIA, strength: 90, lng: 28.3, lat: 57.8, status: "idle", source: "player" }];
+      docs.world.units = [{ id: "ru-army", name: "6th Army", type: "air", ownerCode: RUSSIA, strength: 90, lng: 28.3, lat: 57.8, status: "idle", source: "player" }];
     },
   });
   s.host.join(s.hostPlayer);

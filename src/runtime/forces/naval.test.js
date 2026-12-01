@@ -6,6 +6,8 @@ import { kmBetween } from "./globe.js";
 import { admiralty } from "./admiralty.js";
 import { fleetCourse, navyKinds } from "./naval.js";
 import { harboursOf } from "./sealanes.js";
+import { normalizeWorldState } from "../gameState.js";
+import { beginForces } from "./begin.js";
 import { applyForcesOp, atWarWith } from "./ops.js";
 import { carryOutStoryOrder } from "./storyOrders.js";
 import { forceOrderLine, readForceOrder } from "../forceOrders.js";
@@ -277,4 +279,36 @@ test("the war room commands the player's own fleets: an order, a blockade only o
   const result = world.run(12);
   assert.ok(result.run.log.filter((entry) => entry.k === "landed").length >= 2, "they were landed");
   assert.ok(troops.every((troop) => result.at(troop.id) && world.atlas.regionAt(result.at(troop.id).lng, result.at(troop.id).lat) === world.region(1, 10) || world.map.owners.get(world.id(1, 10)) !== result.holder(1, 10)));
+});
+
+test("an old save's land units and fleets are carried over once: the units as formations, the fleets as fleets, its air wings kept", () => {
+  const world = worldOf({ layout: strait(), legend, step: 1, wars: [war("Aland", "Isla")] });
+  const saved = normalizeWorldState({
+    units: [
+      { id: "u1", name: "1st Army", type: "infantry", ownerCode: "Aland", strength: 80, lng: world.place(1, 0)[0], lat: world.place(1, 0)[1] },
+      { id: "u2", name: "Home Fleet", type: "naval", ownerCode: "Aland", strength: 70, lng: world.place(1, 4)[0], lat: world.place(1, 4)[1], posture: "patrol", composition: "destroyers" },
+      { id: "u3", name: "1st Air Wing", type: "air", ownerCode: "Aland", strength: 90, lng: world.place(1, 1)[0], lat: world.place(1, 1)[1] },
+    ],
+  });
+  // As the world is read: the air wing stays a unit, the army and the fleet wait to be carried over.
+  assert.deepEqual(saved.units.map((unit) => unit.id), ["u3"]);
+  assert.deepEqual(saved.formerUnits.map((unit) => [unit.id, unit.type]), [["u1", "infantry"], ["u2", "naval"]]);
+  // Read again, it is the same: nothing is lost or carried twice.
+  assert.deepEqual(normalizeWorldState(saved).formerUnits, saved.formerUnits);
+  const holderOf = (region) => world.map.owners.get(world.atlas.regions[region].id) ?? "";
+  const began = beginForces({ world: saved, atlas: world.atlas, holderOf, weightOf: () => 4, era: 2, navies: true });
+  const army = began.forces.formations.find((formation) => formation.name === "1st Army");
+  assert.ok(army && army.owner === "Aland" && army.strength === 80, "the army is a formation");
+  const fleet = began.forces.fleets.find((entry) => entry.name === "Home Fleet");
+  assert.deepEqual([fleet.owner, fleet.kind, fleet.strength, fleet.order.kind], ["Aland", "escorts", 70, "patrol"]);
+  assert.ok(fleet.port, "with a port of its country's");
+  // Isla, which had no fleet, is given the navy it keeps in peace; Aland, which had one, is given none more.
+  assert.ok(began.forces.fleets.some((entry) => entry.owner === "Isla"));
+  assert.equal(began.forces.fleets.filter((entry) => entry.owner === "Aland").length, 1);
+  assert.deepEqual([...began.forces.navies].sort(), ["Aland", "Isla"]);
+  // Begun again from what it made, nothing more is made.
+  const again = beginForces({ world: { ...saved, forces: began.forces, formerUnits: [] }, atlas: world.atlas, holderOf, weightOf: () => 4, era: 2, navies: true });
+  assert.equal(again.forces.fleets.length, began.forces.fleets.length);
+  // Without navies none is made.
+  assert.equal(beginForces({ world: saved, atlas: world.atlas, holderOf, weightOf: () => 4, era: 2 }).forces.fleets.length, 0);
 });

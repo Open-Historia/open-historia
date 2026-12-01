@@ -51,6 +51,7 @@ import { waterTypeIds } from "../../runtime/regionTypes.js";
 import { normalizeBlockades, shortageOfBlockade } from "../../runtime/naval/blockade.js";
 import { shortagesTogether, wearinessGoingIn, wearyShortage } from "../../runtime/warWeariness.js";
 import { normalizeWarResources, resourceShortage } from "../../runtime/warResources.js";
+import { normalizeForces } from "../../runtime/forces/state.js";
 import { STRIKES_PER_TURN_MOST, findStrikePlace, fliesAsAircraft, pickStrikeOrigin, seaLaunchPlace } from "../../runtime/strikes.js";
 
 export const FRONT_MARK = "front";
@@ -512,12 +513,12 @@ export const placeStrikes = async (struck, { events = [], cities = [], world = n
   for (const [at, order] of asArray(struck).entries()) {
     const event = asArray(order.eventIds).map((id) => told.get(id)).find(Boolean) ?? null;
     const owner = clean(withoutKind(order.side));
-    const known = { places: asArray(event?.places), cities: asArray(cities), markers: asArray(world?.markers), units: asArray(world?.units) };
+    const known = { places: asArray(event?.places), cities: asArray(cities), markers: asArray(world?.markers), units: asArray(world?.units), fleets: normalizeForces(world?.forces).fleets };
     const target = await found(order.objective, known);
     const launch = clean(order.from) ? await found(order.from, known) : null;
     const picked = launch
       ? null
-      : pickStrikeOrigin({ weapon: order.weapon, owner, to: target, markers: known.markers, units: known.units })
+      : pickStrikeOrigin({ weapon: order.weapon, owner, to: target, markers: known.markers, units: known.units, fleets: known.fleets })
         // (A submarine with no fleet to stand for it: the battlefield turn puts it to sea; elsewhere the map draws it from its owner's country.)
         ?? (order.weapon !== "submarine missile" && typeof strikePlaces?.origin === "function" ? await lookedFor(() => strikePlaces.origin({ owner, weapon: order.weapon, to: target })) : null);
     placed.push({

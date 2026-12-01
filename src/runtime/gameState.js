@@ -3072,16 +3072,6 @@ export const applyUnitOpBatch = (units, orders, ops, context = {}) => {
       // Reach/supply feasibility: a spawn its owner could not support where the
       // model put it is downgraded rather than dropped.
       if (isUnsupportedSpawn(unit, anchors, unit.type, gameDate, era)) {
-        // A fixed installation is the one thing that cannot simply be detected
-        // into existence — it has to be built. Downgrade it to the troops it
-        // would take rather than dropping the op, because a silently dropped op
-        // leaves the event narrating a deployment the map never shows, which is
-        // the failure describeUnitOpRejection exists to make visible.
-        // (And a garrison of a type of the scenario's is no longer of that type.)
-        if (unit.type === "garrison") {
-          unit.type = "infantry";
-          delete unit.unitType;
-        }
         unit.covert = true;
         if (!unit.posture) unit.posture = "transit";
       }

@@ -26,7 +26,7 @@ test("an order with no owner is the host's, in every view and in the queue alike
   assert.equal(isOwnOrder({ ownerCode: RUSSIA }, RUSSIA, LATVIA), true);
   // A formation the host stood down in single player before sharing: its order has no owner. The host's own view
   // showed it still standing (the review of 2026-11-18, wars 12); Russia's still sees it until the skip.
-  const gone = { id: "lv-gone", name: "lv-gone", type: "infantry", ownerCode: LATVIA, strength: 50, lng: 24, lat: 57, status: "idle" };
+  const gone = { id: "lv-gone", name: "lv-gone", type: "air", ownerCode: LATVIA, strength: 50, lng: 24, lat: 57, status: "idle" };
   const docs = {
     game: { country: LATVIA, humanCountries: [LATVIA, RUSSIA], gameDate: TODAY },
     world: { units: [] },
