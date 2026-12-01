@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { normalizeWorldState } from "../gameState.js";
-import { emptyForces, forcesForViewer, normalizeForces, renameInForces, viaOf, withArmy, withFormation, withFormations, withOrder } from "./state.js";
+import { emptyForces, forcesForViewer, normalizeForces, renameInForces, viaOf, withArmy, withFormation, withFormations, withOrder, withoutPolityInForces } from "./state.js";
 
 const build = () => {
   let forces = emptyForces();
@@ -123,4 +123,23 @@ test("written down, each formation is a row, and a world read back has every for
   assert.ok(JSON.parse(JSON.stringify(forcesForViewer(forces, "Aland"))).formations.every(Array.isArray));
   // A record handed in is read once: the map reads the world at every change of it.
   assert.equal(normalizeForces(written), normalizeForces(written));
+});
+
+// A country dissolved with no heir in a region: its ground there is the region's holder's. A row lies over the older
+// rows of its region, so it is kept as the holder's, not let go: let go, ground it had taken from a third country would
+// show through it as that country's again.
+test("a dissolved country's ground in another's region is that region's holder's, over what it had taken from a third", () => {
+  const part = (owner, west) => [owner, "part", 3, [[[[west, 50], [11, 50], [11, 51], [west, 51], [west, 50]]]]];
+  const forces = normalizeForces({
+    claims: { R2: [part("Cisland", 10), part("Ruritania", 10.5)] },
+    bases: { R2: "Borduria" },
+    shares: { R2: { Borduria: 0.5, Cisland: 0.25, Ruritania: 0.25 } },
+  });
+  const after = withoutPolityInForces(forces, "Ruritania", { holderOf: () => "Borduria" });
+  assert.deepEqual(after.claims.R2.map((row) => row[0]), ["Cisland", "Borduria"], "its row is the holder's, laid over Cisland's as it was");
+  assert.deepEqual(after.claims.R2[1][3], forces.claims.R2[1][3]);
+  assert.deepEqual(after.shares.R2, { Borduria: 0.75, Cisland: 0.25 });
+  // With nothing but its own ground there, the region is all its holder's: nothing is kept of it.
+  const alone = withoutPolityInForces(normalizeForces({ claims: { R3: [part("Ruritania", 10)] }, bases: { R3: "Borduria" }, shares: { R3: { Borduria: 0.5, Ruritania: 0.5 } } }), "Ruritania", { holderOf: () => "Borduria" });
+  assert.equal(alone.claims.R3, undefined);
 });

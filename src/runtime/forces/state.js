@@ -909,8 +909,10 @@ export const withoutPolityInForces = (forces, code, { heirOf = () => "", holderO
     const to = clean(heirOf(region)) || holder;
     const kept = [];
     for (const row of rows) {
-      // Its own ground: its heir's, or let go where that is the region's holder's anyway.
-      if (is(row[0]) && (!to || to.toLowerCase() === holder.toLowerCase())) continue;
+      // Its own ground: its heir's, or the region's holder's. Kept as that one's, not let go: a row lies over the older
+      // rows of the region, and let go, a third holder's ground it had taken would show through it again as that
+      // holder's. (Where nobody is named at all, there is nobody for it to be.)
+      if (is(row[0]) && !to) continue;
       const owned = is(row[0]) ? [to, ...row.slice(1)] : row;
       // (A fill names those it was taken from as well.)
       kept.push(owned[1] === "fill" && owned[3].some(is) ? [...owned.slice(0, 3), [...new Set(owned[3].map((other) => (is(other) ? to || holder : other)).filter(Boolean))], ...owned.slice(4)] : owned);
