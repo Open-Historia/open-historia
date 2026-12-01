@@ -63,6 +63,7 @@ import { fieldableTypes, troopTypesOf } from "../../runtime/forces/troopTypes.js
 import { sendForcesOp } from "../../runtime/forcesWrites.js";
 import { formatGameDateReadable } from "../../runtime/gameDates.js";
 import { useActiveFeatures } from "../../runtime/gameFeatures.js";
+import { getLibraryState } from "../../runtime/library.js";
 import { SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP } from "../../runtime/mobileUi.js";
 import { convoysOf, enemiesOf, fleetsOf } from "../../runtime/naval/fleetOps.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
@@ -74,6 +75,8 @@ import { FormationWords } from "./forcesDeployedWords.jsx";
 import { ArmyPlate, CallUpPlate, StandDownPlate } from "./forcesPlates.jsx";
 import { FormationPlate } from "./forcesFormation.jsx";
 import { ForcesGeneralPanel } from "./forcesGeneral.jsx";
+import { weatherAhead } from "./forcesWeather.js";
+import { ForcesWeatherAhead } from "./forcesWeatherAhead.jsx";
 import { ForcesRail } from "./forcesRail.jsx";
 import { armiesOf, basesOf, boundsOf, callUpTownNear, goingHome, homewardOrder, kindCounts, modeCounts, ordersOf, ownFormations, placeNamer, sendBackOrder, unlaidCount, warPlaces, wayFromBody } from "./forcesRoomData.js";
 import { AircraftList, AircraftPlate } from "./warRoomAircraft.jsx";
@@ -896,6 +899,26 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
     setRehearsal(null);
     setWarRoom({ rehearsalShade: null });
   }, [ordersKey, game?.gameDate]);
+  // The weather of the days ahead where the player's formations stand (forcesWeather.js): where those picked out
+  // stand, else where those fighting do, else where most of the army does; the same weather the turn draws.
+  const weatherPlace = useMemo(() => {
+    const middleOf = (body) => {
+      if (body.length === 0) return null;
+      const lng = body.reduce((sum, formation) => sum + formation.lng, 0) / body.length;
+      const lat = body.reduce((sum, formation) => sum + formation.lat, 0) / body.length;
+      return [lng, lat];
+    };
+    if (pickedBody.length > 0) return { where: "picked", at: middleOf(pickedBody) };
+    const fighting = mine.filter((formation) => formation.state === "fighting");
+    if (fighting.length > 0) return { where: "fighting", at: middleOf(fighting) };
+    // (Most of the army: the base or army in the field with the most formations, not the middle of a spread country.)
+    const biggest = [...armies, ...bases].sort((one, other) => other.count - one.count)[0];
+    return { where: "army", at: middleOf(biggest ? biggest.ids.map((id) => mineById.get(id)).filter(Boolean) : mine) };
+  }, [pickedBody, mine, mineById, armies, bases]);
+  const weather = useMemo(
+    () => (open && weatherPlace.at ? weatherAhead(world, { seed: clean(getLibraryState()?.activeGameId), from: clean(game?.gameDate), at: weatherPlace.at }) : null),
+    [open, weatherPlace, world, game?.gameDate],
+  );
   // Its shading on the map, shown or put away.
   const rehearsalShown = useWarRoom((state) => Boolean(state.rehearsalShade));
   const keptShadeRef = useRef(null);
@@ -1486,6 +1509,8 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
 
                 {/* The days ahead, fought ahead of time under the orders that stand. */}
                 <Heading>The days ahead</Heading>
+                {/* And their weather, to time an offensive by. */}
+                {weather && <ForcesWeatherAhead ahead={weather} where={weatherPlace.where} />}
                 <div style={{ alignItems: "center", display: "flex", gap: "0.5rem", marginTop: "0.4rem" }}>
                   <button type="button" className="oh-tap" disabled={locked || rehearsing} onClick={rehearse} style={smallKey(false, locked || rehearsing)}>
                     {rehearsing ? <>Rehearsing</> : <>Rehearse {REHEARSAL_DAYS} days</>}
