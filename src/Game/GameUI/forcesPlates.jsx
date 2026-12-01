@@ -1,5 +1,5 @@
 /*! Open Historia — the war room on the forces engine: calling men up, and making an army © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
-// Two plates that stand beside the rail (forcesRail.jsx), as the fortified
+// The plates that stand beside the rail (forcesRail.jsx), as the fortified
 // line's, the fleets' and the aircraft's do (warRoomFortify.jsx besideRailStyle):
 //
 //   Call up   a country keeps a part of its army under arms in peace and calls
@@ -13,6 +13,7 @@
 //             It stands while the Call up tool is in hand (Map/ForcesTools.jsx)
 //   Army      the formations picked out put under one general, with a name: an
 //             army is picked out and ordered as one
+//   Stand down  those picked out, or all of them, withdrawn home or disbanded
 //
 // Both only show and ask: the panel (forcesRoom.jsx) writes.
 
@@ -96,6 +97,49 @@ export const CallUpPlate = ({ isMobile, under, coming, reserve, town = "", types
           </div>
         </>
       )}
+    </div>
+  );
+};
+
+// Stand down: the formations picked out, or with none picked out all of the player's, sent home. Withdrawn, they
+// break off and march to the country's towns nearest them, and can be sent back to where they stood; stood down,
+// they are disbanded and their men go home (runtime/forces/ops.js standdown), asked twice, in the page.
+//   picked     how many are picked out; all, how many the player has
+//   home       the town most of them would withdraw to, by its name ("" where the country has none)
+//   locked     nothing can be ordered now
+//   onWithdraw(), onStandDown(), onClose()
+export const StandDownPlate = ({ isMobile, picked, all, home = "", locked, onWithdraw, onStandDown, onClose }) => {
+  const rail = useWarRoom((state) => state.rail);
+  const [sure, setSure] = useState(false);
+  const count = picked > 0 ? picked : all;
+  // (Others picked out: asked again.)
+  useEffect(() => setSure(false), [count]);
+  const off = locked || count === 0;
+  return (
+    <div role="dialog" aria-label="Stand down" data-oh-war-room-standdown="" style={besideRailStyle(rail, isMobile)}>
+      <div style={{ alignItems: "center", display: "flex", gap: "0.5rem" }}>
+        <div style={{ ...stencilStyle, flex: 1 }}>Stand down</div>
+        <button type="button" onClick={onClose} style={linkStyle}>Close</button>
+      </div>
+      <div style={softText}>{picked > 0 ? <>The {picked} picked out.</> : <>None is picked out: all {all} of your formations.</>}</div>
+      <div style={softText}>
+        {home
+          ? <>Withdrawn, they break off and march to your towns nearest them, most to <Name>{home}</Name>. You can send them back.</>
+          : <>Your country has no town to withdraw them to.</>}
+      </div>
+      <div style={{ display: "flex", gap: "0.3rem" }}>
+        <button type="button" className="oh-tap" disabled={off || !home} onClick={onWithdraw} style={keyStyle(false, off || !home)}>Withdraw home</button>
+      </div>
+      <div style={softText}>Stood down, they are disbanded and their men go home.</div>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "0.3rem" }}>
+        {!sure && <button type="button" className="oh-tap" disabled={off} onClick={() => setSure(true)} style={keyStyle(false, off)}>Stand them down</button>}
+        {sure && (
+          <>
+            <button type="button" className="oh-tap" disabled={off} onClick={onStandDown} data-oh-war-room-standdown-sure="" style={keyStyle(true, off)}>Stand down {count}</button>
+            <button type="button" className="oh-tap" onClick={() => setSure(false)} style={keyStyle(false, false)}>Cancel</button>
+          </>
+        )}
+      </div>
     </div>
   );
 };

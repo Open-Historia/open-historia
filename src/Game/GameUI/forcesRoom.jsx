@@ -70,11 +70,11 @@ import { sendAirStrikeOp, sendFleetOp, sendFortifyOp } from "../../runtime/warRo
 import { warSettingsOf } from "../../runtime/warSettings.js";
 import { ADVISOR_SLIDE } from "./advisorSlide.js";
 import { FormationWords } from "./forcesDeployedWords.jsx";
-import { ArmyPlate, CallUpPlate } from "./forcesPlates.jsx";
+import { ArmyPlate, CallUpPlate, StandDownPlate } from "./forcesPlates.jsx";
 import { FormationPlate } from "./forcesFormation.jsx";
 import { ForcesGeneralPanel } from "./forcesGeneral.jsx";
 import { ForcesRail } from "./forcesRail.jsx";
-import { armiesOf, callUpTownNear, kindCounts, modeCounts, ordersOf, ownFormations, placeNamer, unlaidCount } from "./forcesRoomData.js";
+import { armiesOf, callUpTownNear, goingHome, homewardOrder, kindCounts, modeCounts, ordersOf, ownFormations, placeNamer, sendBackOrder, unlaidCount } from "./forcesRoomData.js";
 import { AircraftList, AircraftPlate } from "./warRoomAircraft.jsx";
 import { FleetsList, FleetsPlate } from "./warRoomFleets.jsx";
 import { FortifyPlate, LinesList } from "./warRoomFortify.jsx";
@@ -138,7 +138,7 @@ const AdvanceWords = ({ order }) => {
 };
 
 // What an order asks, in words.
-const OrderWords = ({ order, names }) => {
+const OrderWords = ({ order, names, home = false }) => {
   // (A line to form up along is told by the place its middle is at.)
   const line = Array.isArray(order.path) && order.path.length >= 2 ? order.path[Math.floor(order.path.length / 2)] : null;
   const spot = Array.isArray(order.to) ? order.to : line;
@@ -151,6 +151,7 @@ const OrderWords = ({ order, names }) => {
     : <>the ground marked</>;
   if (order.kind === "move" && order.arrows) return <AdvanceWords order={order} />;
   if (order.kind === "move") return line ? <>Form a line near {there}</> : Array.isArray(order.via) && order.via.length > 0 ? <>Move to {there} by the way drawn</> : <>Move to {there}</>;
+  if (order.kind === "withdraw" && home) return <>Withdraw home</>;
   if (order.kind === "withdraw") return <>Fall back to {there}</>;
   if (order.kind === "take") return <>Take {those}</>;
   if (order.kind === "attack") {
@@ -225,6 +226,26 @@ const Amount = ({ whole, part }) => {
   if (whole > 0 && part > 0) return <>{whole} and part of {part}</>;
   if (whole > 0) return <>{whole}</>;
   return <>part of {part}</>;
+};
+
+// Where formations withdrawn home stood when they were withdrawn, for Send back: { formationId: [lng, lat] }, kept on
+// this page for the game (a convenience of the player's: where none is kept, Send back calls the withdrawal off).
+const SENT_HOME_KEY = "oh:forces-sent-home";
+const SENT_HOME_GAMES = 8;
+const readSentHome = (gameId) => {
+  try {
+    const all = JSON.parse(globalThis.localStorage?.getItem(SENT_HOME_KEY) ?? "{}");
+    return all && typeof all === "object" && all[gameId] && typeof all[gameId] === "object" ? all[gameId] : {};
+  } catch {
+    return {};
+  }
+};
+const keepSentHome = (gameId, places) => {
+  try {
+    const all = JSON.parse(globalThis.localStorage?.getItem(SENT_HOME_KEY) ?? "{}");
+    const others = Object.entries(all && typeof all === "object" ? all : {}).filter(([key]) => key !== gameId).slice(0, SENT_HOME_GAMES - 1);
+    globalThis.localStorage?.setItem(SENT_HOME_KEY, JSON.stringify({ [gameId]: places, ...Object.fromEntries(others) }));
+  } catch { /* not kept: Send back calls the withdrawal off */ }
 };
 
 const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
@@ -360,6 +381,8 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
     const key = nameKey(player);
     return unlaidCount(forces?.lines, (id) => nameKey(view.groupOf(id) || view.landOf(id)) === key);
   }, [forces, view, player]);
+  // The player's home towns, where formations withdrawn go (runtime/forces/muster.js stationsOf).
+  const homeTowns = useMemo(() => (ground && player ? stationsOf(ground.atlas, player, { cities: view?.cities, holderOf: ground.holders.holder }) : NO_ROWS), [ground, player, view]);
 
   // ---- fortified lines, fleets and aircraft (as the room always had them) ----------------------
   const navies = naviesOn();
@@ -680,6 +703,39 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
   const releasePicked = async () => {
     if (await act({ op: "release", units: pickedOwn })) setWarRoom({ picked: [] });
   };
+  // Stand down: those picked out, or with none picked out all of the player's.
+  const homeward = useMemo(
+    () => homewardOrder(pickedOwn.length > 0 ? pickedBody : mine, homeTowns, view?.atlas?.measure),
+    [pickedOwn, pickedBody, mine, homeTowns, view],
+  );
+  const gameKey = clean(game?.id);
+  // Withdrawn home: each to its nearest home town, by one order; where each stood is kept for Send back.
+  const withdrawHome = async () => {
+    if (!homeward) return;
+    const kept = readSentHome(gameKey);
+    for (const id of homeward.units) {
+      const formation = mineById.get(id);
+      if (formation) kept[id] = [formation.lng, formation.lat];
+    }
+    keepSentHome(gameKey, kept);
+    setPlate("");
+    await giveOrders([{ kind: homeward.kind, units: homeward.units, to: homeward.to, slots: homeward.slots }]);
+  };
+  // Stood down: disbanded, and their men go home (runtime/forces/ops.js standdown).
+  const standDown = async () => {
+    const units = pickedOwn.length > 0 ? pickedOwn : mine.map((formation) => formation.id);
+    if (await act({ op: "standdown", units })) {
+      setPlate("");
+      setWarRoom({ picked: [] });
+    }
+  };
+  // Sent back to where they stood before they were withdrawn home; where nobody's place was kept, the withdrawal is
+  // called off and they stand where they are.
+  const sendBack = async (order) => {
+    const back = sendBackOrder(order.ids, readSentHome(gameKey));
+    if (!(await act({ op: "cancel", order: order.id }))) return;
+    if (back) await giveOrder(back);
+  };
   const buildLine = async (title) => {
     const { draft: points, level: height } = getWarRoom();
     if (!points) return;
@@ -888,6 +944,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
         onClear={() => setWarRoom({ picked: [] })}
         plate={plate}
         onPlate={showPlate}
+        formations={mine.length}
         canFortify={canFortify}
         drafted={Boolean(draft)}
         formed={drawnFormations.length > 0}
@@ -1017,6 +1074,18 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
           onDisperse={async () => {
             if (pickedArmy && await act({ op: "disperse", army: pickedArmy.id })) setPlate("");
           }}
+          onClose={() => setPlate("")}
+        />
+      )}
+      {railShown && !draft && plate === "standdown" && (
+        <StandDownPlate
+          isMobile={isMobile}
+          picked={pickedOwn.length}
+          all={mine.length}
+          home={homeward?.home ?? ""}
+          locked={locked}
+          onWithdraw={withdrawHome}
+          onStandDown={standDown}
           onClose={() => setPlate("")}
         />
       )}
@@ -1256,24 +1325,28 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
                 <Heading>Orders</Heading>
                 <div onPointerLeave={() => setWarRoom({ pointedOrder: "" })}>
                   {orders.standing.length === 0 && <div style={{ ...softText, marginTop: "0.35rem" }}>None. Your formations stand where they are.</div>}
-                  {orders.standing.map((order) => (
+                  {orders.standing.map((order) => {
+                    const home = goingHome(order, homeTowns, view?.atlas?.measure);
+                    return (
                     <div
                       key={order.id}
                       data-oh-war-room-order={order.id}
                       onPointerEnter={() => setWarRoom({ pointedOrder: order.id })}
                       style={{ ...trayStyle(pointedOrder === order.id), marginTop: "0.3rem", padding: "0.45rem 0.55rem" }}
                     >
-                      <div style={{ fontSize: "0.8rem", fontWeight: 700 }}><OrderWords order={order} names={names} /></div>
+                      <div style={{ fontSize: "0.8rem", fontWeight: 700 }}><OrderWords order={order} names={names} home={home} /></div>
                       {order.shape && <div data-oh-war-room-order-formation="" style={softText}><FormationWords kind={order.shape} place={order.shapeAt} /></div>}
                       <div style={{ alignItems: "baseline", display: "flex", gap: "0.5rem" }}>
                         <span style={{ ...softText, flex: 1 }}>{order.count} formations · <OrderState state={order.state} /></span>
                         <button type="button" className="oh-tap" onClick={() => pickArmy(order.ids)} style={{ ...linkStyle, flex: "0 0 auto" }}>Pick</button>
+                        {home && <button type="button" className="oh-tap" disabled={locked} onClick={() => sendBack(order)} data-oh-war-room-send-back="" style={{ ...linkStyle, color: locked ? BONE_FAINT : linkStyle.color, flex: "0 0 auto" }}>Send back</button>}
                         <button type="button" className="oh-tap" disabled={locked} onClick={() => act({ op: "cancel", order: order.id })} style={{ ...linkStyle, color: locked ? BONE_FAINT : linkStyle.color, flex: "0 0 auto" }}>Call off</button>
                       </div>
                       {/* What its formations last turned aside for on the way (runtime/forces/intent.js), in the engine's words. */}
                       {Array.isArray(order.notes) && order.notes.length > 0 && <div data-oh-war-room-order-aside="" style={{ ...softText, marginTop: "0.2rem" }}><Name>{order.notes[order.notes.length - 1].text}</Name></div>}
                     </div>
-                  ))}
+                    );
+                  })}
                   {orders.ended.map((order) => (
                     <div key={order.id} data-oh-war-room-order-ended={order.id} style={{ ...row, opacity: 0.75 }}>
                       <div style={{ fontSize: "0.78rem", fontWeight: 650 }}><OrderWords order={order} names={names} /></div>

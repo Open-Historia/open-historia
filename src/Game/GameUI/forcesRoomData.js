@@ -149,6 +149,59 @@ export const callUpTownNear = (stations, [lng, lat], measure) => {
   return best ? { at: [best.lng, best.lat], name: String(best.name ?? "") } : null;
 };
 
+// Formations withdrawn home: each to the home town of its country's nearest it, of the towns its call-ups form up in
+// (runtime/forces/muster.js stationsOf), as one order that gives each its own place (`slots`), its `to` the town
+// most of them go to. { kind: "withdraw", units, to, slots, home } (home: that town's name), or null where the
+// country has no town or nobody is withdrawn.
+export const homewardOrder = (formations, stations, measure) => {
+  const towns = list(stations);
+  const body = list(formations).filter((formation) => Number.isFinite(formation?.lng) && Number.isFinite(formation?.lat));
+  if (towns.length === 0 || body.length === 0) return null;
+  const slots = {};
+  const counts = new Map();
+  for (const formation of body) {
+    let best = towns[0];
+    let least = Infinity;
+    for (const town of towns) {
+      const far = kmBetween(formation.lng, formation.lat, town.lng, town.lat, measure);
+      if (far < least) {
+        least = far;
+        best = town;
+      }
+    }
+    slots[formation.id] = [best.lng, best.lat];
+    counts.set(best, (counts.get(best) ?? 0) + 1);
+  }
+  const [top] = [...counts].sort((one, other) => other[1] - one[1])[0];
+  return { kind: "withdraw", units: body.map((formation) => formation.id), to: [top.lng, top.lat], slots, home: String(top.name ?? "") };
+};
+
+// A home town is the place an order sends a formation to where it lies this near one.
+const HOME_NEAR_KM = 1;
+// Whether an order withdraws its formations home: a withdrawal that gives each formation its own place, every one of
+// them one of the country's home towns (homewardOrder).
+export const goingHome = (order, stations, measure) => {
+  if (order?.kind !== "withdraw" || !order.slots) return false;
+  const places = Object.values(order.slots);
+  const towns = list(stations);
+  return places.length > 0 && places.every((place) => towns.some((town) => kmBetween(place[0], place[1], town.lng, town.lat, measure) <= HOME_NEAR_KM));
+};
+
+// Formations sent back to where they stood before they were withdrawn home: one move order that gives each its own
+// place again. `from` is { formationId: [lng, lat] } as they stood; those with no place kept are left out.
+// { kind: "move", units, to, slots }, or null where none of them has one.
+export const sendBackOrder = (units, from) => {
+  const slots = {};
+  for (const id of list(units)) {
+    const place = from?.[id];
+    if (Array.isArray(place) && Number.isFinite(place[0]) && Number.isFinite(place[1])) slots[id] = [place[0], place[1]];
+  }
+  const ids = Object.keys(slots);
+  if (ids.length === 0) return null;
+  // (Its one place is the place of the first of them: each goes to its own.)
+  return { kind: "move", units: ids, to: slots[ids[0]], slots };
+};
+
 // How many of a country's regions have no supply line laid in full.
 //   lines   world.forces.lines: { regionId: 0..1 }
 //   holds   (regionId) => whether the ground is the player's by the records

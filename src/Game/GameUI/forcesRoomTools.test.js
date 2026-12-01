@@ -1,0 +1,71 @@
+/*! Open Historia — the war room on the forces engine: its tools, read from the world's forces: tests © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+// Run: node --test src/Game/GameUI/forcesRoomTools.test.js
+//
+// What the room's tools work out before anything is sent (forcesRoomData.js): where formations withdrawn home go and
+// where they are sent back to, and the rest of what its drawer reads. Pure; the components are read in
+// forcesRoomWiring.test.js.
+
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { goingHome, homewardOrder, sendBackOrder } from "./forcesRoomData.js";
+import { applyForcesOp } from "../../runtime/forces/ops.js";
+import { emptyForces, withFormations } from "../../runtime/forces/state.js";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const read = (relative) => fs.readFileSync(path.join(here, relative), "utf8").replace(/\r\n/g, "\n");
+
+const TOWNS = [{ lng: 21, lat: 52.2, name: "Warszawa" }, { lng: 19.9, lat: 50.06, name: "Kraków" }];
+
+test("withdrawn home: each formation to its country's town nearest it, by one order, and the order is known as going home", () => {
+  const formations = [
+    { id: "a", lng: 20.8, lat: 52.6 },
+    { id: "b", lng: 20.5, lat: 52.0 },
+    { id: "c", lng: 19.5, lat: 49.9 },
+  ];
+  const order = homewardOrder(formations, TOWNS);
+  assert.deepEqual(order.units, ["a", "b", "c"]);
+  assert.deepEqual(order.slots, { a: [21, 52.2], b: [21, 52.2], c: [19.9, 50.06] });
+  assert.deepEqual(order.to, [21, 52.2], "its one place is the town most of them go to");
+  assert.equal(order.home, "Warszawa", "named by the town, never an id");
+  assert.equal(homewardOrder(formations, []), null, "a country with no town has nowhere to withdraw them to");
+  assert.equal(homewardOrder([], TOWNS), null);
+  assert.equal(goingHome(order, TOWNS), true);
+  assert.equal(goingHome({ ...order, kind: "move" }, TOWNS), false, "a move is not a withdrawal");
+  assert.equal(goingHome({ kind: "withdraw", to: [21, 52.2] }, TOWNS), false, "a fall back to a place is not going home");
+  assert.equal(goingHome({ ...order, slots: { ...order.slots, c: [18, 50] } }, TOWNS), false, "every one of them to a home town");
+
+  // It is an order the engine takes as it is: one withdrawal that gives each its own place.
+  const [forces, made] = withFormations(emptyForces(), formations.map((entry) => ({ owner: "Poland", kind: "infantry", lng: entry.lng, lat: entry.lat, strength: 100 })));
+  const ids = made.map((formation) => formation.id);
+  const homeward = homewardOrder(made, TOWNS);
+  const given = applyForcesOp(forces, { op: "order", ...homeward }, { player: "Poland", date: "1939-09-01" });
+  assert.equal(given.order.kind, "withdraw");
+  assert.deepEqual(Object.keys(given.order.slots).sort(), [...ids].sort());
+  assert.equal(goingHome(given.order, TOWNS), true);
+});
+
+test("sent back: to where each stood before it was withdrawn; those whose place was not kept are left out", () => {
+  const back = sendBackOrder(["a", "b", "c"], { a: [10, 50], b: [11, 51], z: [0, 0] });
+  assert.deepEqual(back, { kind: "move", units: ["a", "b"], to: [10, 50], slots: { a: [10, 50], b: [11, 51] } });
+  assert.equal(sendBackOrder(["a"], {}), null, "nobody's place kept: the withdrawal is only called off");
+  assert.equal(sendBackOrder(["a"], { a: ["x", 1] }), null);
+});
+
+test("Stand down: a key on the rail, a plate that withdraws home or disbands (asked twice), and all of them with none picked out", () => {
+  const rail = read("forcesRail.jsx");
+  const panel = read("forcesRoom.jsx");
+  const plates = read("forcesPlates.jsx");
+  assert.match(rail, /<RailKey label="Stand down" title="[^"]+" on=\{plate === "standdown"\} disabled=\{locked \|\| formations === 0\} onClick=\{\(\) => onPlate\("standdown"\)\}>/, "it needs no formation picked out");
+  assert.match(panel, /const units = pickedOwn\.length > 0 \? pickedOwn : mine\.map\(\(formation\) => formation\.id\);\s*if \(await act\(\{ op: "standdown", units \}\)\)/, "the existing op, for those picked out or for all");
+  assert.match(panel, /homewardOrder\(pickedOwn\.length > 0 \? pickedBody : mine, homeTowns, view\?\.atlas\?\.measure\)/);
+  assert.match(panel, /await giveOrders\(\[\{ kind: homeward\.kind, units: homeward\.units, to: homeward\.to, slots: homeward\.slots \}\]\);/, "through the same door as any order");
+  assert.match(panel, /const back = sendBackOrder\(order\.ids, readSentHome\(gameKey\)\);\s*if \(!\(await act\(\{ op: "cancel", order: order\.id \}\)\)\) return;\s*if \(back\) await giveOrder\(back\);/);
+  assert.match(panel, /\{home && <button[^>]*onClick=\{\(\) => sendBack\(order\)\}[^>]*>Send back<\/button>\}/);
+  assert.match(panel, /if \(order\.kind === "withdraw" && home\) return <>Withdraw home<\/>;/);
+  assert.match(plates, /\{!sure && <button[^>]*onClick=\{\(\) => setSure\(true\)\}[^>]*>Stand them down<\/button>\}/, "asked twice, in the page");
+  assert.doesNotMatch(plates, /window\.confirm|confirm\(/);
+});

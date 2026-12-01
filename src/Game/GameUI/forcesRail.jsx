@@ -22,7 +22,8 @@
 //   At ease, Station,       the mode of the formations picked out (runtime/forces/state.js MODES). The key of the
 //   Defend, Attack, Conquer mode they are all in is lit. Only conquering takes ground
 //   Take, Fall back,        go through a region and take the whole of it; break off to a place; leave whatever
-//   Release                 order they are under
+//   Release, Stand down     order they are under; go home, or be stood down and their men sent home (its plate:
+//                           forcesPlates.jsx StandDownPlate), those picked out or, with none picked out, all of them
 //   Call up, Army           new formations raised at home, near a town clicked on the map where one is; an army
 //                           made of those picked out
 //   Aircraft                the plate that sends an air unit to strike (warRoomAircraft.jsx)
@@ -41,7 +42,7 @@ import { AircraftIcon, FallBackIcon, FleetIcon, FortifyIcon, HoldIcon, Icon, RAI
 const KEY_SIZE = "3.05rem";
 // A key is as tall as it is wide where the screen has the height for all of them, and lower where it has not:
 // every key is in sight on a laptop's screen, and none has to be found by scrolling a rail with no scroll bar.
-const KEY_HEIGHT = `clamp(2.2rem, calc((100vh - 19.5rem) / 18), ${KEY_SIZE})`;
+const KEY_HEIGHT = `clamp(2.2rem, calc((100vh - 19.5rem) / 19), ${KEY_SIZE})`;
 
 // Three arrows pushing forward, each from its own place and each as far: an advance, a formation an arrow.
 const AdvanceArrowsIcon = () => <Icon><path d="M5.5 20.5v-9M3 14l2.5-2.5L8 14" /><path d="M12 17V5M9.5 7.5L12 5l2.5 2.5" /><path d="M18.5 21v-9M16 14.5l2.5-2.5 2.5 2.5" /></Icon>;
@@ -61,6 +62,8 @@ const FormationIcon = () => <Icon><path d="M4 16c2.5-6 13.5-6 16 0" strokeDashar
 const CallUpIcon = () => <Icon><path d="M3.5 8.5h10v8h-10z" /><path d="M3.5 8.5l10 8M13.5 8.5l-10 8" /><path d="M18.5 9v7M15 12.5h7" /></Icon>;
 // Chevrons of rank.
 const ArmyIcon = () => <Icon><path d="M5 9l7-4 7 4" /><path d="M5 14l7-4 7 4" /><path d="M5 19l7-4 7 4" /></Icon>;
+// A counter going home under a roof.
+const StandDownIcon = () => <Icon><path d="M3.5 11L12 4l8.5 7" /><path d="M6 9.5V20h12V9.5" /><path d="M9 15h6M12.5 12.5L15 15l-2.5 2.5" /></Icon>;
 
 const keyLook = (on, disabled) => ({
   alignItems: "center",
@@ -125,7 +128,8 @@ const plateBeside = (isMobile) => ({
 //   onTool(tool) a tool taken up, or put down
 //   mode         the mode the formations picked out are all in ("" where they are in several); onMode(mode), they are put in one
 //   onRelease    the formations picked out leave their order; onClear, nothing is picked out any more
-//   plate        the plate out beside the rail: "army", "" (the panel's). Call up's stands while its tool is in hand
+//   plate        the plate out beside the rail: "army", "standdown", "" (the panel's). Call up's stands while its tool is in hand
+//   formations   how many formations the player has (Stand down, with none picked out, is for all of them)
 //   onPlate(name)   that plate put out, or away
 //   canFortify   fortified lines are part of this scenario's wars, so one may be drawn
 //   drafted      a line has been drawn and waits for its level (warRoomFortify.jsx)
@@ -137,7 +141,7 @@ const plateBeside = (isMobile) => ({
 //   supply       the map shades the supply lines; onSupply, shown or not; unlaid, how many regions of the player's
 //                ground have no line laid in full
 //   foot         how much of the screen's foot the drawer covers, in px (a phone's folded drawer)
-const ForcesRail = ({ shown, top, isMobile, tool, picked, locked, turnRunning, notice, onTool, mode = "", onMode = () => {}, onRelease, onClear, plate = "", onPlate = () => {}, canFortify = false, drafted = false, formed = false, navies = true, fleets = 0, fleetsOut = false, onFleets = () => {}, station = "", aircraft = true, wings = 0, aircraftOut = false, onAircraft = () => {}, supply = false, onSupply = () => {}, unlaid = 0, foot = 0 }) => {
+const ForcesRail = ({ shown, top, isMobile, tool, picked, locked, turnRunning, notice, onTool, mode = "", onMode = () => {}, onRelease, onClear, plate = "", onPlate = () => {}, formations = 0, canFortify = false, drafted = false, formed = false, navies = true, fleets = 0, fleetsOut = false, onFleets = () => {}, station = "", aircraft = true, wings = 0, aircraftOut = false, onAircraft = () => {}, supply = false, onSupply = () => {}, unlaid = 0, foot = 0 }) => {
   const none = picked.length === 0;
   const drawing = tool !== "pan";
   // Tucked away against the edge, should the player want the map under it. It comes out again each time the room is opened.
@@ -233,6 +237,8 @@ const ForcesRail = ({ shown, top, isMobile, tool, picked, locked, turnRunning, n
         <RailKey label="Take" title="Take: the formations picked out go through a region and take the whole of it" on={tool === "take"} disabled={locked || none} onClick={() => onTool("take")}><TakeIcon /></RailKey>
         <RailKey label="Fall back" title="Fall back: these formations break off and go to a place" on={tool === "fallback"} disabled={locked || none} onClick={() => onTool("fallback")}><FallBackIcon /></RailKey>
         <RailKey label="Release" title="Release: these formations leave the order they are under" disabled={locked || none} onClick={onRelease}><ReleaseIcon /></RailKey>
+        {/* Home: those picked out, or with none picked out all of the player's, withdrawn to their towns or stood down. */}
+        <RailKey label="Stand down" title="Stand down: withdraw the formations picked out home, or all of yours with none picked out, or stand them down and send their men home" on={plate === "standdown"} disabled={locked || formations === 0} onClick={() => onPlate("standdown")}><StandDownIcon /></RailKey>
         <Rule />
         {/* What an army is made of: more formations raised at home, and those picked out put under one general. */}
         <RailKey label="Call up" title="Call up: raise new formations from your country's men, in your own towns" on={tool === "callup"} disabled={locked} onClick={() => onTool("callup")}><CallUpIcon /></RailKey>
