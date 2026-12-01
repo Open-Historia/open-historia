@@ -141,8 +141,9 @@ export const beginWith = (world, setting) => beginForces({
 });
 
 // How many days apart a period's run is checkpointed: so that a season's war keeps a handful (each a copy of the
-// whole war as it stood), and the applied run is fought again at most so many days less one.
-export const CHECKPOINTS_MOST = 6;
+// whole war as it stood: some 40 MB of a world of 8,000 formations at war on five fronts), and the applied run is
+// fought again at most so many days less one. With the last evening's, CHECKPOINTS_MOST in all.
+export const CHECKPOINTS_MOST = 4;
 export const checkpointEveryOf = (days) => Math.max(1, Math.ceil(Math.max(1, Number(days) || 1) / CHECKPOINTS_MOST));
 
 // The period fought on a setting: the run (from a checkpoint, where `from` is one), its pockets drawn for the map.

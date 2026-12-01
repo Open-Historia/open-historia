@@ -262,7 +262,8 @@ export const runTurnForces = async ({ pause = null, pauseEvery = 10, onDay = nul
   const checkpoints = [];
   const every = Math.max(0, Math.round(Number(checkpointEvery) || 0));
   for (let day = run.day; day < input.days; day += 1) {
-    if (every > 0 && day % every === 0) checkpoints.push({ day, checkpoint: run.checkpoint() });
+    // (Not on the first morning: going on from there is fighting the run whole.)
+    if (every > 0 && day > 0 && day % every === 0) checkpoints.push({ day, checkpoint: run.checkpoint() });
     // (With a pool of cores, the commanders' copies of the war are tried on them while this one waits: runtime/forces/trialPool.js.)
     if (given.pool) await run.stepAsync();
     else run.step();

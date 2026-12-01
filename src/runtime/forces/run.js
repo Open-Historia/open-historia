@@ -947,6 +947,17 @@ export const createForcesRun = (input = {}, from = null) => {
   run.checkpoint = () => {
     const copy = copier(mapParts(atlas));
     const ground = run.ground.checkpoint(copy);
+    // (What only grows, a day at a time, is pointed at with how far it had come: the log, each entry made once, and
+    // the ways kept, a point a day. A run gone on with takes as much of each as there was.)
+    const shared = [...ground.shared, run.log];
+    const ways = [];
+    if (run.tracker) {
+      for (const [id, way] of run.tracker.ways) {
+        ways.push([id, way, way.days.length]);
+        shared.push(way, way.days, way.lngs, way.lats, way.back);
+      }
+    }
+    for (const thing of shared) copy.keep(thing);
     const data = {};
     for (const key of Object.keys(run)) {
       if (typeof run[key] === "function" || UNKEPT.has(key)) continue;
@@ -956,12 +967,13 @@ export const createForcesRun = (input = {}, from = null) => {
     for (const found of towns.values()) for (const town of found) townHolders.push(town.holder);
     return {
       day: run.day,
-      shared: ground.shared,
+      shared,
       ground: ground.state,
       run: copy(data),
+      log: run.log.length,
       holders: copy(run.holders.kept()),
       nearby: run.nearby ? copy(run.nearby.kept()) : null,
-      tracker: run.tracker ? copy(run.tracker.ways) : null,
+      tracker: run.tracker ? ways : null,
       director: copy(direct.kept()),
       staff: typeof input.staff?.kept === "function" ? copy(input.staff.kept(run)) : null,
       onDay: typeof input.onDay?.kept === "function" ? copy(input.onDay.kept()) : null,
@@ -977,6 +989,7 @@ export const createForcesRun = (input = {}, from = null) => {
         for (const pair of value) incursionPairs.add(pair);
       } else run[key] = value;
     }
+    run.log = run.log.slice(0, was.log);
     incursionsRead = was.own.incursionsRead;
     foesKept = null;
     awake.clear();
@@ -993,7 +1006,9 @@ export const createForcesRun = (input = {}, from = null) => {
     run.relations = relationsOf({ wars: run.wars, access: input.access, kinOf: input.kinOf, incursion, incursionFoes, incursionStamp });
     run.warRelations = relationsOf({ wars: run.wars, access: input.access, kinOf: input.kinOf });
     run.nearby = was.nearby ? fileNearby(null, atlas.measure, undefined, was.nearby) : null;
-    run.tracker = input.recordTracks === true ? createTrackRecorder(was.tracker ?? new Map()) : null;
+    run.tracker = input.recordTracks === true
+      ? createTrackRecorder(new Map((was.tracker ?? []).map(([id, way, length]) => [id, { days: way.days.slice(0, length), lngs: way.lngs.slice(0, length), lats: way.lats.slice(0, length), back: way.back.slice(0, length) }])))
+      : null;
     direct.resume(was.director);
     if (was.staff && typeof input.staff?.resume === "function") input.staff.resume(was.staff, run);
     if (was.onDay && typeof input.onDay?.resume === "function") input.onDay.resume(was.onDay);

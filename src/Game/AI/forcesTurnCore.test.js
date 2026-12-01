@@ -80,12 +80,12 @@ test("a war the ledger ends on day 10 is the same war gone on with as fought who
   assert.ok(resumed.resumedFrom > 0 && resumed.resumedFrom <= 10);
 });
 
-test("a change on day 1 goes on from the first morning; ground the story hands over is told before the first day, and fought whole", async () => {
+test("a change on day 1, or ground the story hands over (told before the first day), is fought whole: no checkpoint is kept of the first morning", async () => {
   const early = await bothWays({ events: [{ id: "e1", date: "1941-06-23", impacts: { forces: ["raise~Borduria~2"] } }] });
-  assert.equal(early.resumedFrom, 0);
+  assert.equal(early.resumedFrom, null);
   const kit = setup();
   const scripted = await bothWays({ events: [{ id: "e2", date: "1941-07-02", impacts: { regionControlOps: [{ op: "control", regionId: kit.kit.id(1, 3), toCode: "Aland" }] } }] });
-  assert.equal(scripted.resumedFrom, 0);
+  assert.equal(scripted.resumedFrom, null);
 });
 
 test("a season's skip works its ground out coarsely, the same on every machine, and is gone on with as exactly", async () => {

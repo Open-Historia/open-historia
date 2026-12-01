@@ -32,7 +32,9 @@ import { trialOf } from "./planner.js";
 
 // How many cores try the copies, of the machine's: two are left to the page and the run, and none are used on a
 // machine of fewer than four (they would only take turns with the page). Each keeps a map of its own in memory.
-export const TRIAL_CORES_MOST = 6;
+// (Four: a turn's trying is held to a budget (Game/AI/forcesTurn.js SEARCH_BUDGET), and every core is a map more in
+// the tab's memory.)
+export const TRIAL_CORES_MOST = 4;
 // And no more than the machine's memory has room for (`memoryGb`, as the browser reports it: navigator.deviceMemory,
 // which says at most 8): each core holds the map, a few hundred megabytes in all with what it works out of it, and a
 // tab that runs out of memory is lost with the game in it. Where the memory is not told, it is not held against it.
