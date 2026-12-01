@@ -307,6 +307,7 @@ const ForcesRail = ({ shown, top, isMobile, tool, picked, locked, turnRunning, n
           {!turnRunning && tool === "aircraft" && <>Click what the air unit is to strike. Its bombs fall inside the ring. Drag to move the map.</>}
           {!turnRunning && tool === "fleet" && station === "patrol" && <>Click the place at sea the fleet is to patrol. Drag to move the map.</>}
           {!turnRunning && tool === "fleet" && station === "attack" && <>Click the water where the fleet is to seek out the enemy's fleets. Drag to move the map.</>}
+          {!turnRunning && tool === "fleet" && station === "hunt" && <>Click the water where the fleet is to hunt the enemy's troops at sea. Drag to move the map.</>}
           {!turnRunning && tool === "fleet" && station === "landing" && <>Click the coast to land the formations picked out on. Drag to move the map.</>}
           {!turnRunning && !drawing && supply && (
             <div data-oh-war-room-supply="">

@@ -31,9 +31,13 @@
 
 import { diffGameDays } from "../../runtime/gameDates.js";
 import { forcesSpan } from "../../runtime/forces/span.js";
-import { landWorth, mixOf, readMilitary } from "../../runtime/fronts/military.js";
+import { airWorth, landWorth, mixOf, readMilitary } from "../../runtime/fronts/military.js";
+import { fliesAsAircraft } from "../../runtime/strikes.js";
+import { storyBomb } from "../../runtime/forces/air.js";
+import { placeOf } from "../../runtime/forces/storyOrders.js";
+import { decodeEventStrikes } from "./nativeFrontLedger.js";
 import { forceGroupDescription, normalizeGroupOp } from "../../runtime/groups.js";
-import { unitFigures } from "../../runtime/unitTypes.js";
+import { ORDINARY, unitFigures } from "../../runtime/unitTypes.js";
 import { FULL_STRENGTH, MEN_PER_FORMATION } from "../../runtime/forces/constants.js";
 import { armySizeOf } from "../../runtime/forces/muster.js";
 import { createCommander } from "../../runtime/forces/planner.js";
@@ -133,6 +137,11 @@ export const forcesMoments = ({ events = [], warsBefore = [], warsAfter = null, 
       const order = readForceOrder(line);
       if (order) moments.push({ day, order });
     }
+    // The strikes it tells of by aircraft fall on the formations where they fall, on its day (forces/air.js storyBomb).
+    for (const strike of decodeEventStrikes(impacts.strikes, event?.id)) {
+      if (strike.problem || !fliesAsAircraft(strike.weapon)) continue;
+      moments.push({ day, bomb: { owner: strike.side, target: strike.objective, count: strike.count, ref: `${clean(event?.id)}|${strike.id}` } });
+    }
     for (const raw of list(impacts.groupOps)) {
       const op = raw?.by === FORCES_MARK ? null : normalizeGroupOp(raw);
       if (!op || (op.op !== "take" && op.op !== "create" && op.op !== "release")) continue;
@@ -164,7 +173,29 @@ export const forcesMoments = ({ events = [], warsBefore = [], warsAfter = null, 
 //             (runtime/forces/tracks.js): for a turn's run, whose forces the world keeps
 //   pool      the cores the commanders' copies of the war are tried on, together (runtime/forces/trialPool.js): the
 //             run is then stepped by stepAsync (runTurnForces), and comes to the same days as without
-export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, fromDate = "", requestedDays = 0, toDate = "", seed = "", era = 2, players = [], events = [], warsAfter = null, postures = [], access = null, seaWorthOf = null, seas = [], military = true, terrainAreas = [], script = [], command = null, drawFills = false, recordTracks = false, pool = null } = {}) => {
+// The world's air wings as the forces engine flies them (forces/air.js): its air units on the map, at their bases, with
+// what their type makes of them (runtime/unitTypes.js) and the mission a player gave one.
+export const wingsOf = (world) => list(world?.units)
+  .filter((unit) => fold(unit?.type) === "air" && Number(unit?.strength) > 0 && Number.isFinite(Number(unit?.lng)) && Number.isFinite(Number(unit?.lat)) && fold(unit?.status) !== "pending")
+  .map((unit) => {
+    const figures = unitFigures(world?.unitTypes, unit);
+    return {
+      id: clean(unit.id),
+      owner: clean(unit.ownerCode ?? unit.owner),
+      lng: Number(unit.lng),
+      lat: Number(unit.lat),
+      strength: Number(unit.strength),
+      ...(clean(unit.mission) ? { mission: clean(unit.mission), by: "player" } : {}),
+      attack: Number(figures?.attack) > 0 ? Number(figures.attack) : 1,
+      toughness: Number(figures?.toughness) > 0 ? Number(figures.toughness) : 1,
+      ...(figures !== ORDINARY ? { own: true } : {}),
+    };
+  });
+
+//   navies   whether the game keeps navies: what crosses the sea goes in its country's transports (forces/air.js)
+//   air      whether the game's war has aircraft: the world's air wings, and the air arms of those with none on the map
+//   bombs    the war room's air strikes as they fell ([{ ref, owner, lng, lat, km, hit, day }]: runtime/fronts/airStrike.js)
+export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, fromDate = "", requestedDays = 0, toDate = "", seed = "", era = 2, players = [], events = [], warsAfter = null, postures = [], access = null, seaWorthOf = null, seas = [], military = true, terrainAreas = [], script = [], command = null, drawFills = false, recordTracks = false, pool = null, navies = false, air = false, bombs = [] } = {}) => {
   const span = forcesSpan({ fromDate, toDate, requestedDays, events });
   const moments = forcesMoments({ events, warsBefore: world.wars, warsAfter, postures, fromDate, days: span.days, dayOf: span.dayOf });
   const byDay = new Map();
@@ -199,6 +230,12 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
     access,
     seaWorthOf,
     seas,
+    navies: navies === true,
+    // The air over the war (forces/air.js): the world's air wings, what each country's air arm is worth, and the bombs.
+    wings: air === true ? wingsOf(world) : [],
+    airOf: (owner) => (air !== true ? 0 : military ? airWorth(militaryOf(owner)) : 1),
+    airArms: air === true,
+    bombs: air === true ? list(bombs) : [],
     fortifications: world.fortifications,
     terrainAreas,
     qualityOf: (owner) => (military ? landWorth(militaryOf(owner)) || 1 : 1),
@@ -218,6 +255,10 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
         if (moment.wars) run.setWars(moment.wars);
         if (moment.holder) run.setHolder(moment.holder.regionId, moment.holder);
         if (moment.posture) leaning.set(fold(moment.posture.owner), moment.posture.posture);
+        if (moment.bomb) {
+          const place = placeOf(run, moment.bomb.target, moment.bomb.owner);
+          storyBomb(run, { ...moment.bomb, place });
+        }
         if (moment.order) {
           const came = carryOutStoryOrder(run, moment.order, { played });
           if (came.posture) leaning.set(fold(moment.order.country), came.posture);

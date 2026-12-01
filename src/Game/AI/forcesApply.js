@@ -41,7 +41,10 @@ import { seatForces } from "../../runtime/forces/separation.js";
 import { normalizeForces } from "../../runtime/forces/state.js";
 import { bodyReport, bodyText, holdingsOf, holdingsText, readGround } from "../../runtime/forces/report.js";
 import { readFrontMap, warStagesOf } from "./frontApply.js";
-import { forcesAllowed, forcesOn, naviesOn, onOldBattlefields } from "./frontsGate.js";
+import { airOn, forcesAllowed, forcesOn, naviesOn, onOldBattlefields } from "./frontsGate.js";
+import { resolveAirStrikes } from "../../runtime/fronts/airStrike.js";
+import { airArmsForOrders } from "../../runtime/fronts/airStrikeOps.js";
+import { normalizeUnitTypes } from "../../runtime/unitTypes.js";
 import { seasForMap } from "./placement.js";
 import { engineRegionsOf, frontWorldReaders } from "./frontTurn.js";
 import { forcesOnEvents, forcesSpan, menOfPeople, runTurnForces, stripForcesOps } from "./forcesTurn.js";
@@ -135,6 +138,8 @@ const settingOf = async ({ world, game, campaignId, loadRegions }) => {
     // The war at sea (the Wars feature's navies): what each country's ships are worth (0 for one with no navy), and
     // the seas the map names, for the story's orders to a sea and what a battle there is called.
     navies: naviesOn(),
+    // The war in the air (the Wars feature's aircraft): the world's air wings fly over the war (forces/air.js).
+    air: airOn(),
     seaWorthOf: (owner) => (military ? seaWorth(readMilitary(readers.militaryOf(owner))) : 1),
     seas: seasForMap({ regionAt: (point) => atlas.regionAt(Number(point?.[0]), Number(point?.[1])) >= 0, declared: world?.seas }),
   };
@@ -207,10 +212,31 @@ const pauseFor = (signal) => async () => {
   if (signal?.aborted) throw (signal.reason instanceof Error ? signal.reason : new DOMException("Timeline jump cancelled.", "AbortError"));
 };
 
+// The war room's air strikes as they fall as the period begins (runtime/fronts/airStrike.js, flown the same, from the
+// same seed, as the strikes the map shows): their bombs, for the run to drop on the formations where they fall.
+const bombsOf = (world, setting, { seed, fromDate }) => {
+  if (!setting.air || list(world?.airStrikeOrders).length === 0) return [];
+  const flown = resolveAirStrikes({
+    orders: world.airStrikeOrders,
+    units: [...list(world?.units), ...airArmsForOrders(world)],
+    wars: list(world?.wars),
+    seed,
+    era: setting.era,
+    measure: setting.atlas.measure,
+    militaryOf: setting.military ? setting.readers.militaryOf : null,
+    markers: list(world?.markers),
+    peopleOf: setting.readers.peopleOf,
+    date: fromDate,
+    unitTypes: normalizeUnitTypes(world?.unitTypes),
+  });
+  return list(flown.moments).filter((moment) => moment?.type === "airstrike").map((moment) => ({ ref: moment.ref, owner: moment.owner, lng: moment.lng, lat: moment.lat, km: moment.km, hit: moment.hit, day: Number(moment.day) || 0 }));
+};
+
 const fight = async ({ world, game, campaignId, loadRegions, signal, fromDate, toDate, requestedDays, round, events = [], warsAfter = null, postures = [], pauseEvery = 1, recordTracks = false }) => {
   const setting = await settingOf({ world, game, campaignId, loadRegions });
   if (!setting) return null;
   const began = beginWith(world, setting);
+  const seed = `${clean(campaignId)}|${round}|${fromDate}`;
   const result = await runTurnForces({
     world: { ...world, forces: began.forces },
     atlas: setting.atlas,
@@ -220,7 +246,7 @@ const fight = async ({ world, game, campaignId, loadRegions, signal, fromDate, t
     toDate,
     requestedDays,
     // The same turn of the same campaign is the same run, whoever fights it and how often.
-    seed: `${clean(campaignId)}|${round}|${fromDate}`,
+    seed,
     era: setting.era,
     players: setting.players,
     events,
@@ -229,8 +255,12 @@ const fight = async ({ world, game, campaignId, loadRegions, signal, fromDate, t
     access: setting.access,
     military: setting.military,
     terrainAreas: setting.terrainAreas,
-    seaWorthOf: setting.navies ? setting.seaWorthOf : () => 0,
+    // (What its ships are worth carries its troops overseas where the game keeps no navies: forces/air.js shipping.)
+    seaWorthOf: setting.seaWorthOf,
+    navies: setting.navies,
     seas: setting.seas,
+    air: setting.air,
+    bombs: bombsOf(world, setting, { seed, fromDate }),
     pause: pauseFor(signal),
     // (After every day the run gives way to the page; and while the commanders' copies of the war are tried on other
     // cores, the page has its own core to itself.)
@@ -339,7 +369,8 @@ export const applyTurnForces = async ({ baseGame = {}, baseWorld = {}, campaignI
     const line = `${result.forces.formations.length} formations under arms; ${result.flips.length} regions changed hands and ${result.battles.length} fights were fought over ${result.days} days (${Date.now() - startedAt} ms).`;
     console.info(`[OH forces] ${line}`);
     logDebugEvent("turn", `Forces: ${line}`, { flips: result.flips.length, reports: attached.reports.length, incidents: result.incidents.length }, { verbose: true });
-    return { ...result, events: attached.events };
+    // (What the air did: the world's air wings worn, gameplay.js withFrontUnits; the bombs' hits for the strikes drawn.)
+    return { ...result, events: attached.events, unitChanges: list(result.air?.wings), airStrikeHits: list(result.air?.strikes) };
   } catch (error) {
     if (signal?.aborted || error?.name === "AbortError") throw error;
     console.warn("[forces] the forces engine could not be run for this turn; the turn goes on without it and the armies stand as they were.", error);

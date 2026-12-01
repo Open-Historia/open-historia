@@ -5,7 +5,7 @@
 // The rail's Fleets key puts out a plate beside it (beside the map its orders are given on): the player's fleets, one
 // to pick out, and for the one picked what it can be told (runtime/forces/ops.js `fleet`, `landing`, `build`):
 //
-//   orders       Patrol at, or Seek battle about, a place clicked on the map; Put into port; Call off
+//   orders       Patrol at, Seek battle about, or Hunt convoys about, a place clicked on the map; Put into port; Call off
 //   a blockade   of a country the player is at war with, from the water off its coast nearest the fleet
 //   an escort    of the player's transports and troops at sea
 //   a landing    the formations picked out in the room carried across the sea and put ashore in the region clicked,
@@ -35,6 +35,7 @@ const OrderWord = ({ fleet }) => {
   if (order.kind === "patrol") return <>patrolling</>;
   if (order.kind === "blockade") return <>blockading {order.against}</>;
   if (order.kind === "attack") return <>seeking battle</>;
+  if (order.kind === "hunt") return <>hunting convoys</>;
   if (order.kind === "escort") return <>escorting</>;
   if (order.kind === "transport") return fleet.cargo?.length > 0 ? <>carrying troops to {order.landingName}</> : <>waiting for troops</>;
   if (order.kind === "port") return <>making for port</>;
@@ -68,7 +69,7 @@ export const fleetTitle = (fleet, era) => fleet.name || `${fleet.owner} ${fleetK
 //   era        the game's age, for what its ships are called
 //   locked     nothing can be ordered now
 //   tool, station   the tool in hand, and what a click orders for the fleet
-//   onPick(id), onOrder(order | null), onPlace("patrol" | "attack" | "landing"), onBuild(kind, count), onClose()
+//   onPick(id), onOrder(order | null), onPlace("patrol" | "attack" | "hunt" | "landing"), onBuild(kind, count), onClose()
 export const FleetsPlate = ({ isMobile, fleets, picked, enemies, cover, landing, era, locked, tool, station, onPick, onOrder, onPlace, onBuild, onClose }) => {
   const rail = useWarRoom((state) => state.rail);
   const fleet = fleets.find((entry) => entry.id === picked) ?? null;
@@ -118,6 +119,7 @@ export const FleetsPlate = ({ isMobile, fleets, picked, enemies, cover, landing,
           <div style={{ display: "flex", flexWrap: "wrap", gap: "0.25rem" }}>
             <button type="button" className="oh-tap" aria-pressed={placing("patrol")} data-oh-war-room-fleet-order="patrol" disabled={off} onClick={() => onPlace("patrol")} title="Hold the water about a place: click it on the map" style={smallKey(placing("patrol"), off)}>Patrol at</button>
             <button type="button" className="oh-tap" aria-pressed={placing("attack")} data-oh-war-room-fleet-order="attack" disabled={off || !warship} onClick={() => onPlace("attack")} title="Go after the enemy's fleets about a place: click it on the map" style={smallKey(placing("attack"), off || !warship)}>Seek battle</button>
+            <button type="button" className="oh-tap" aria-pressed={placing("hunt")} data-oh-war-room-fleet-order="hunt" disabled={off || !warship} onClick={() => onPlace("hunt")} title="Go after the enemy's troops at sea and his laden transports about a place: click it on the map" style={smallKey(placing("hunt"), off || !warship)}>Hunt convoys</button>
             <button type="button" className="oh-tap" data-oh-war-room-fleet-order="port" disabled={off} onClick={() => onOrder({ kind: "port" })} style={smallKey(false, off)}>Put into port</button>
             <button type="button" className="oh-tap" disabled={off || !fleet.order} onClick={() => onOrder(null)} style={smallKey(false, off || !fleet.order)}>Call off</button>
           </div>

@@ -470,9 +470,10 @@ export const bombAt = (run, bomb) => {
 // A strike the story tells of, on its day: its country's aircraft over the place it names.
 //   strike   { owner, place: { at: [lng, lat] }, count, ref }
 export const storyBomb = (run, strike) => {
-  if (!(AIR_BLAST_KM[run.era] > 0) || !strike?.place?.at) return false;
-  const power = Math.min(100, STORY_STRIKE_POWER * Math.max(1, Number(strike.count) || 1)) * Math.max(0.2, Math.min(2, run.airOf(strike.owner) || 0));
-  if (!(power > 0)) return false;
+  // (None from a country with no air arm, nor in a game whose war has no aircraft: airOf is 0 there.)
+  const worth = run.airOf(strike.owner);
+  if (!(AIR_BLAST_KM[run.era] > 0) || !strike?.place?.at || !(worth > 0)) return false;
+  const power = Math.min(100, STORY_STRIKE_POWER * Math.max(1, Number(strike.count) || 1)) * Math.min(2, worth);
   bombAt(run, { owner: strike.owner, ref: strike.ref, lng: strike.place.at[0], lat: strike.place.at[1], km: AIR_BLAST_KM[run.era], hit: AIR_BOMB_TROOPS * power });
   return true;
 };

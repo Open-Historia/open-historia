@@ -86,7 +86,7 @@ test("the drawer takes the line drawn and the place clicked, and sends them thro
   assert.match(panel, /\} else if \(drawn === "fortify"\) \{[\s\S]*?setWarRoom\(\{ draft: way \}\);/);
   // A fleet's place clicked is an order of the forces engine's (runtime/forces/ops.js): the water to hold or to seek the
   // enemy in, or the coast the formations picked out are landed on.
-  assert.match(room, /else if \(named === "fleet" && extra\?\.fleet && place\) \{[\s\S]*?actRef\.current\(\{ op: "landing", units: pickedRef\.current, region, fleets: \[extra\.fleet\] \}\)[\s\S]*?actRef\.current\(\{ op: "fleet", fleets: \[extra\.fleet\], order: \{ kind: extra\.station === "attack" \? "attack" : "patrol", to: place \} \}\)/);
+  assert.match(room, /else if \(named === "fleet" && extra\?\.fleet && place\) \{[\s\S]*?actRef\.current\(\{ op: "landing", units: pickedRef\.current, region, fleets: \[extra\.fleet\] \}\)[\s\S]*?actRef\.current\(\{ op: "fleet", fleets: \[extra\.fleet\], order: \{ kind: extra\.station === "attack" \|\| extra\.station === "hunt" \? extra\.station : "patrol", to: place \} \}\)/);
   assert.match(panel, /if \(await orderWith\(sendFortifyOp, \{ op: "fortify", points, level: height, name: title \}\)\) setWarRoom\(\{ draft: null \}\);/);
   assert.match(panel, /await send\(op, \{ turnRunning: isSimulationBusy, readChart: \(\) => warRoomChart\(\) \}\);/);
   assert.match(room, /onOrder=\{\(order\) => act\(\{ op: "fleet", fleets: \[pickedFleet\], order \}\)\}/);
