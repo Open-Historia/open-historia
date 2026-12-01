@@ -50,6 +50,7 @@ import { forewarnStaff } from "../../runtime/forces/intel.js";
 import { carryOutOperations } from "../../runtime/forces/operations.js";
 import { FOLLOWED_OPS, followersOf } from "../../runtime/forces/coalition.js";
 import { carryOutStoryOrder, placeOf } from "../../runtime/forces/storyOrders.js";
+import { scenarioStances } from "../../runtime/forces/scenarioFronts.js";
 import { nameKey } from "../../runtime/forces/parties.js";
 import { normalizeForces } from "../../runtime/forces/state.js";
 import { forceOrderWords, readForceOrder } from "../../runtime/forceOrders.js";
@@ -432,9 +433,14 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
     // (By the difficulty, for those that fight a person: commanderByDifficulty, trying plans within the run's budget
     // over its days.) And one that has an agent inside an enemy's country reads that enemy's plans as they stand at
     // each of its looks, and prepares for them (runtime/forces/intel.js).
+    // The stance each fights in, from one source each, in turn: what the story told it, this turn or before, which stands
+    // until it says otherwise (`leaning`: the world's postures, those a scenario's fronts stood up on its first day
+    // among them); else the stance the scenario's author gave its side (scenarioFronts.js scenarioStances); else its
+    // staff's own judgement, by its side's strength and whether its country began the war (staff.js judgedPosture).
     staff: createStaff({
       players,
-      postureOf: (owner) => leaning.get(fold(owner)) ?? "attack",
+      postureOf: (owner) => leaning.get(fold(owner)) ?? "",
+      stanceOf: scenarioStances(world.scenarioFronts),
       command: typeof command === "function" ? command : commanderByDifficulty({ difficulty, facing, losers, pool, span: span.days }),
       forewarn: list(spies).length > 0 ? forewarnStaff({ spies, feints: stored.feints, played: players }) : null,
     }),

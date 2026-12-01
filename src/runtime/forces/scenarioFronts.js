@@ -36,7 +36,7 @@
 //
 // Pure, the same on every machine, and runs in bare node.
 
-import { scenarioFrontWars } from "../fronts/scenarioFronts.js";
+import { normalizeScenarioFronts, scenarioFrontWars } from "../fronts/scenarioFronts.js";
 import { FIELD_WORKS_MOST, STOCK_DAYS } from "./constants.js";
 import { kmBetween } from "./globe.js";
 import { nameKey } from "./parties.js";
@@ -48,6 +48,21 @@ const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 
 // The stance a staff fights under, for what a front's side is told.
 export const STANCE_POSTURES = Object.freeze({ hold: "defend", "dig in": "defend", advance: "attack" });
+// The stances a scenario's author gave the sides of its fronts (world.scenarioFronts), as a staff's stance (staff.js
+// createStaff `stanceOf`): (name) => the posture of its side's stance (STANCE_POSTURES), "" for a country no front names.
+// The first front that names a country says. A staff fights under it where the story has told it nothing that stands
+// (the world's postures, among them the ones stood up with the fronts on the game's first day: scenarioFrontsOnForces).
+export const scenarioStances = (fronts) => {
+  const told = new Map();
+  for (const front of normalizeScenarioFronts(fronts)) {
+    for (const side of [0, 1]) {
+      const posture = STANCE_POSTURES[front.stance[side]] ?? "";
+      if (!posture) continue;
+      for (const name of front.sides[side]) if (nameKey(name) && !told.has(nameKey(name))) told.set(nameKey(name), posture);
+    }
+  }
+  return (name) => told.get(nameKey(name)) ?? "";
+};
 // The orders a front's side stands under, for what it is told.
 const ORDER_OF_STANCE = Object.freeze({ hold: "hold", "dig in": "dig", advance: "take" });
 

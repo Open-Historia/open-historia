@@ -69,17 +69,20 @@
 // Pure, the same on every machine (every list gone through in the run's own
 // order, every tie broken by it), and runs in bare node.
 
-import { ARRIVED_KM, ATTACK_STOP, CLEAR_SHARE, COHERE_BAND, COHERE_BEHIND, COHERE_SLACK, COHERE_WAIT_MOST, CONTACT_KM, DEFENDER_EDGE, CORRIDOR_MARCHES, DETOUR_DAYS_MOST, DETOUR_MARCHES, DETOUR_SHARE_MOST, FRONTAGE, LINE_GAP, LINK_KM, MARCH_KM, RING_CLOSED_LEAST, RING_OURS_LEAST, STAFF_ATTACK_ODDS, SUPPORT_ODDS, TAKE_KM } from "./constants.js";
+import { ARRIVED_KM, ATTACK_STOP, TRIAL_FIDELITY, CLEAR_SHARE, COHERE_BAND, COHERE_BEHIND, COHERE_SLACK, COHERE_WAIT_MOST, CONTACT_KM, DEFENDER_EDGE, CORRIDOR_MARCHES, DETOUR_DAYS_MOST, DETOUR_MARCHES, DETOUR_SHARE_MOST, FRONTAGE, LINE_GAP, LINK_KM, MARCH_KM, RING_CLOSED_LEAST, RING_OURS_LEAST, STAFF_ATTACK_ODDS, SUPPORT_ODDS, TAKE_KM } from "./constants.js";
 import { attackOf, defenceOf, presses } from "./combat.js";
 import { KM_PER_DEGREE, cosine, cosineOfDegrees, kmBetween, localKm, offsetBy, pointBetween, sine } from "./globe.js";
+import { ashore } from "./ashore.js";
 import { mayStand } from "./march.js";
 import { fileNearby } from "./nearby.js";
 import { takeable } from "./taking.js";
 
 const RAD = 3.141592653589793 / 180;
-// The givers whose orders are an intent: the player, and his generals for him. (A staff and the story give orders
-// they mean to the letter, and work out themselves what is near: staff.js, director.js.)
-const GIVERS = new Set(["player", "general"]);
+// The givers whose orders are an intent: the player, his generals for him, and the staff of a country nobody plays,
+// whose groups turn aside on the same errands (to help one of their own, close a ring, strike one beside the way, take
+// a town held weakly) as a player's do: a staff's war closed no ring and helped nobody between its looks. (The story
+// gives orders it means to the letter: director.js.)
+const GIVERS = new Set(["player", "general", "staff"]);
 // The orders that send a group somewhere: to move, and to take ground.
 const KINDS = new Set(["move", "take"]);
 // How many ways out of a place are looked along to see what lies round it.
@@ -277,6 +280,8 @@ export const intentDay = (run) => {
   }
   for (const order of run.orders) {
     if (!isIntent(order) || order.troops.length === 0) continue;
+    // (A copy of the war trying a plan does not send a staff's groups on errands: the cheap way, constants.js TRIAL_FIDELITY.)
+    if (order.by === "staff" && run.fidelity === TRIAL_FIDELITY) continue;
     groupDay(run, order, named.get(order.owner) ?? new Set());
   }
 };
@@ -579,6 +584,36 @@ const nearestTo = (measure, troops, lng, lat) => {
 // ground) and the open ones lie together in no more than two gaps, each gap is told: { from, to, km }, the places
 // where its side's ground (or the sea) begins on either hand of it. null where there is nothing to close.
 export const ringOf = (run, owner, centre) => {
+  const read = raysRound(run, owner, centre);
+  if (!read) return null;
+  const { enemy, hits, closed, mine } = read;
+  const { measure } = run.atlas;
+  if (closed === RING_RAYS || closed < RING_CLOSED_LEAST * RING_RAYS || mine < RING_OURS_LEAST * RING_RAYS) return null;
+  // The gaps: the runs of open ways, each between the closed ones on either hand of it.
+  const gaps = [];
+  for (let ray = 0; ray < RING_RAYS; ray += 1) {
+    if (!hits[ray] || hits[(ray + 1) % RING_RAYS]) continue;
+    let after = (ray + 1) % RING_RAYS;
+    while (!hits[after]) after = (after + 1) % RING_RAYS;
+    gaps.push({ from: hits[ray], to: hits[after], km: kmBetween(hits[ray][0], hits[ray][1], hits[after][0], hits[after][1], measure) });
+  }
+  if (gaps.length === 0 || gaps.length > 2) return null;
+  return { enemy, gaps };
+};
+
+// Whether the ring round a place of the enemy's is closed, as a staff's encirclement waits for before its blow goes in
+// (formationKinds.js, deploy.js giveDueParts): RING_CLOSED_LEAST of the ways out of it shut, RING_OURS_LEAST of them by
+// the owner's side's own ground. Where the place is the enemy's no more, it is closed.
+export const ringClosed = (run, owner, centre) => {
+  const region = run.atlas.regionAt(centre[0], centre[1]);
+  if (region >= 0 && !run.relations.hostile(owner, run.ground.holderAt(centre[0], centre[1], region))) return true;
+  const read = raysRound(run, owner, centre);
+  return Boolean(read) && read.closed >= RING_CLOSED_LEAST * RING_RAYS && read.mine >= RING_OURS_LEAST * RING_RAYS;
+};
+
+// The ways out of a place of the enemy's, each looked along to where it meets what is not his (ringOf): { enemy, hits,
+// closed, mine }, or null where the place is not his.
+const raysRound = (run, owner, centre) => {
   const { atlas, ground, relations, era } = run;
   const { measure } = atlas;
   const start = atlas.regionAt(centre[0], centre[1]);
@@ -616,17 +651,7 @@ export const ringOf = (run, owner, centre) => {
     }
     if (hits[ray]) closed += 1;
   }
-  if (closed === RING_RAYS || closed < RING_CLOSED_LEAST * RING_RAYS || mine < RING_OURS_LEAST * RING_RAYS) return null;
-  // The gaps: the runs of open ways, each between the closed ones on either hand of it.
-  const gaps = [];
-  for (let ray = 0; ray < RING_RAYS; ray += 1) {
-    if (!hits[ray] || hits[(ray + 1) % RING_RAYS]) continue;
-    let after = (ray + 1) % RING_RAYS;
-    while (!hits[after]) after = (after + 1) % RING_RAYS;
-    gaps.push({ from: hits[ray], to: hits[after], km: kmBetween(hits[ray][0], hits[ray][1], hits[after][0], hits[after][1], measure) });
-  }
-  if (gaps.length === 0 || gaps.length > 2) return null;
-  return { enemy, gaps };
+  return { enemy, hits, closed, mine };
 };
 
 // ---- keeping together ---------------------------------------------------------------------
@@ -730,6 +755,10 @@ export const keepToIntent = (run) => {
       cut.push(km > 0 ? pointBetween(from[0], from[1], place[0], place[1], rest / km, measure) : place);
       break;
     }
+    // (A place drawn back to the edge of its room may be over the water, where there is no way to: it is taken at the
+    // nearest land. ashore.js)
+    const ashoreKept = run.ashoreKept ?? (run.ashoreKept = new Map());
+    for (let at = 0; at < cut.length; at += 1) cut[at] = ashore(atlas, cut[at], ashoreKept) ?? cut[at];
     const task = { ...troop.task, goal: cut[0] };
     if (cut.length > 1) task.then = cut.slice(1);
     else delete task.then;

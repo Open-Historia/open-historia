@@ -10,7 +10,7 @@ import { talkLine } from "../generalTalks.js";
 import { carryOutStoryOrder } from "./storyOrders.js";
 import { buildBriefing } from "./briefing.js";
 import { attackScene, defenceScene, deployAttack, deployDefence, giveDueParts } from "./deploy.js";
-import { ATTACKING_KINDS, DEFENDING_KINDS, FEINT_DAYS, RING_DAYS, chooseFormation, gapOf, layOutFormation, lineNeedOf, readScene } from "./formationKinds.js";
+import { ATTACKING_KINDS, DEFENDING_KINDS, FEINT_DAYS, RING_DAYS, WAIT_MOST_OF_DAYS, chooseFormation, gapOf, layOutFormation, lineNeedOf, readScene } from "./formationKinds.js";
 import { FORMATION_KINDS, FORMATION_WORDS, formationPhrase } from "./formationNames.js";
 import { layOutGeneralOps, readingOf } from "./generalFormations.js";
 import { kmBetween } from "./globe.js";
@@ -249,17 +249,29 @@ test("a deployment's parts are given as orders marked with the formation, and th
   // One of them is given something else meanwhile: it is left to that.
   const strayed = jumpOff.troops[0];
   run.give({ owner: "Aland", by: "player", kind: "hold", units: [strayed.id] });
-  for (let day = 0; day < FEINT_DAYS; day += 1) {
+  // It waits for the feint to draw the enemy into a fight; with none, it goes all the same after so many times its days.
+  for (let day = 0; day < FEINT_DAYS * WAIT_MOST_OF_DAYS; day += 1) {
     giveDueParts(run);
     assert.ok(!run.orders.some((order) => order.kind === "take" && order.shape === "feint"), `not yet on day ${day}`);
     run.day += 1;
   }
   giveDueParts(run);
   const thrust = run.orders.find((order) => order.kind === "take" && order.shape === "feint");
-  assert.ok(thrust, "the main thrust steps off on its day");
+  assert.ok(thrust, "the main thrust steps off at the latest");
   assert.equal(thrust.troops.length, jumpOff.units.length - 1);
   assert.ok(!thrust.troops.includes(strayed));
   assert.equal(run.formationParts.length, 0);
+  // The day the feint is in a fight, the main thrust goes.
+  {
+    const drawn = mapOf({ aland: 12, borduria: [[0, 4], [1, 4], [1, 4], [1, 4], [2, 4]] }).kit.begin();
+    const laid = deployAttack(drawn, "Aland", { regions: [kit.region(0, 4), kit.region(1, 4), kit.region(2, 4)], troops: troopsOf(drawn, "Aland"), war: readWar(drawn, "Aland"), allowed: ["feint"] });
+    const feint = laid.orders.find((order) => order.kind === "attack");
+    giveDueParts(drawn);
+    assert.ok(!drawn.orders.some((order) => order.kind === "take" && order.shape === "feint"), "not while the feint has drawn nobody");
+    feint.troops[0].fought = true;
+    giveDueParts(drawn);
+    assert.ok(drawn.orders.some((order) => order.kind === "take" && order.shape === "feint"), "and at once when it has");
+  }
   // A defence given the same twice is not given again: an order is not started over for nothing.
   const fresh = mapOf({ aland: 8 }).kit.begin();
   const holding = readWar(fresh, "Aland");
@@ -359,4 +371,55 @@ test("a ring closes round a pocket and the blow goes in once it is ringed", () =
   const at = kit.place(1, 4);
   const far = Object.values(ring.order.slots).map((place) => kmBetween(place[0], place[1], at[0], at[1]));
   assert.ok(Math.min(...far) > 30, "round the pocket, not in it");
+});
+
+test("the parts of a formation still waiting at the end of a turn step off in the next, on their own day", () => {
+  const kit = worldOf({ layout: ["AAABBBB", "AAABBBB"], legend, wars: atWar });
+  for (let at = 0; at < 12; at += 1) kit.stand("Aland", at % 2, at % 3, { east: (((at * 7) % 10) - 5) / 12 });
+  kit.stand("Borduria", 0, 4);
+  const run = kit.begin();
+  carryOutStoryOrder(run, `send~Aland~12~region: ${run.atlas.regions[kit.region(0, 3)].name}~take~column`);
+  const waiting = run.formationParts.length;
+  assert.ok(waiting > 0, "a column's rows wait their turn");
+  run.step();
+  const saved = run.result().forces;
+  assert.equal(saved.parts.length, waiting, "kept with the world");
+  assert.ok(saved.parts.every((part) => part.due && part.units.length > 0 && part.order.kind === "take"));
+  kit.forces = saved;
+  const next = kit.begin();
+  for (let day = 0; day < 10; day += 1) next.step();
+  const out = next.result().forces;
+  assert.equal(out.parts.length, 0, "every row stepped off");
+  assert.equal(out.orders.filter((order) => order.by === "story" && order.kind === "take").length, waiting + 1, "each row given its own order to take");
+});
+
+test("a formation is never laid out on a third country's ground: a ring round a pocket by a border, a hedgehog near one", () => {
+  // A ring laid round a pocket put a third of its places on a neutral's land, and as it was conquering it made an
+  // incursion on him and took his regions; a hedgehog's ring left formations stranded on a neutral's ground for good.
+  const layout = ["NNNNN", "NAAAN", "NABAN", "NAAAN", "NNNNN"];
+  const three = { A: "Aland", B: "Borduria", N: "Neutralia" };
+  const holderOf = (run, place) => run.holders.holder(run.atlas.regionAt(place[0], place[1]));
+  {
+    const kit = worldOf({ layout, legend: three, wars: atWar });
+    kit.stand("Borduria", 2, 2);
+    const mine = [];
+    for (let at = 0; at < 45; at += 1) mine.push(kit.stand("Aland", [1, 3][at % 2], 1 + (at % 3), { east: (((at * 7) % 10) - 5) / 12, north: (((at * 3) % 10) - 5) / 12 }).id);
+    const run = kit.begin();
+    const given = deployAttack(run, "Aland", { regions: [kit.region(2, 2)], troops: run.troops.filter((troop) => mine.includes(troop.id)), allowed: ["encirclement"] });
+    const ring = given.orders.find((order) => order.kind === "move");
+    assert.ok(Object.values(ring.slots).every((place) => holderOf(run, place) !== "Neutralia"), "no place of the ring on the neutral's land");
+    for (let day = 0; day < 7; day += 1) run.step();
+    assert.deepEqual([...run.incursionLog.values()].map((entry) => entry.on), [], "and no incursion made on him");
+    assert.equal(run.flips.filter((flip) => flip.from === "Neutralia").length, 0, "nor any of his ground taken");
+  }
+  {
+    const kit = worldOf({ layout, legend: three, wars: atWar });
+    for (let at = 0; at < 30; at += 1) kit.stand("Aland", 1 + (at % 3 === 0 ? 0 : 2), 1 + (at % 3), { east: (((at * 7) % 10) - 5) / 12, north: (((at * 3) % 10) - 5) / 12 });
+    const run = kit.begin();
+    carryOutStoryOrder(run, `send~Aland~30~region: ${run.atlas.regions[kit.region(3, 3)].name}~hold`);
+    const places = run.orders.filter((order) => order.by === "story").flatMap((order) => Object.values(order.slots ?? {}));
+    assert.ok(places.length > 0 && places.every((place) => holderOf(run, place) === "Aland"), "a hedgehog's places on its own ground");
+    for (let day = 0; day < 10; day += 1) run.step();
+    assert.equal(run.troops.filter((troop) => troop.stuck).length, 0, "nobody stranded");
+  }
 });

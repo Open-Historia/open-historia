@@ -216,6 +216,8 @@ export const beginWith = (world, setting) => {
     era: setting.era,
     navies: setting.navies,
     seaWorthOf: setting.seaWorthOf,
+    // (A played country's army is never brought down when the armies of an older save are: forces/begin.js.)
+    players: setting.players,
   });
   if (setting.navies || (began.forces.fleets.length === 0 && began.forces.yards.length === 0)) return began;
   return { ...began, forces: normalizeForces({ ...began.forces, fleets: [], yards: [] }) };

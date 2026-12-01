@@ -96,9 +96,8 @@ test("the tool bar keeps its layout: a rail at the left edge, a count at its hea
   assert.match(rail, /label="At ease" title="At ease: these formations take no ground, start no fight and hold no line" on=\{mode === "ease"\}/);
   assert.match(panel, /const setMode = async \(mode, \{ warned = false \} = \{\}\) => \{[\s\S]*?setAsking\(null\);\s*await act\(\{ op: "mode", units: pickedOwn, mode \}\);\s*\};/);
   // A way drawn with Move is the way they go, by each place on it in turn, to its end; forming up along a line is the
-  // Formation tool's.
-  assert.match(panel, /const drawn = way\.length >= 2 \? formationWay\(way, \{ measure: atlasRef\.current\?\.measure \}\) : null;/);
-  assert.match(panel, /const via = drawn \? wayFromBody\(drawn\.way\.slice\(0, -1\), to, body, atlasRef\.current\?\.measure\) : \[\];\s*await giveOrderRef\.current\(via\.length > 0 \? \{ kind: "move", to, via \} : \{ kind: "move", to \}\);/);
+  // Formation tool's. Its places over the water are brought ashore first (runtime/forces/ashore.js).
+  assert.match(panel, /const drawn = way\.length >= 2 \? formationWay\(way, \{ measure: atlasRef\.current\?\.measure \}\) : null;[\s\S]*?const kept = atlas \? wayAshore\(atlas, drawn \? drawn\.way : \[way\[way\.length - 1\]\]\)[\s\S]*?const to = kept\[kept\.length - 1\];\s*const via = wayFromBody\(kept\.slice\(0, -1\), to, body, atlas\?\.measure\);\s*await giveOrderRef\.current\(via\.length > 0 \? \{ kind: "move", to, via \} : \{ kind: "move", to \}\);/);
   assert.doesNotMatch(panel, /kind: "move", path:/);
   assert.match(read("../Map/ForcesTools.jsx"), /reportWarRoomWay\("move", points\.length >= 2 && length >= WAY_LEAST_PX \? points\.map\(home\) : \[home\(points\[points\.length - 1\]\)\], \{\}\);/);
   // What a key cannot do it says why, and the plate beside the rail speaks only while there is something to say.
@@ -121,10 +120,11 @@ test("Advance: an arrow dragged on the map, an arrow a formation drawn while it 
   assert.match(tools, /reportWarRoomWay\("advance", \[\[homeLng\(done\.from\[0\]\), done\.from\[1\]\], \[homeLng\(placeAt\(point\)\[0\]\), placeAt\(point\)\[1\]\]\], \{\}\);/);
   // Each one's arrow is drawn as it is dragged, from the same reading the order is given by, as one GeoJSON source.
   const layers = read("../Map/AdvanceLayers.jsx");
-  assert.match(layers, /const plan = advanceFor\(\{ drawn: \[dragged\.from, dragged\.to\], forces, player, picked, atlas: view\?\.atlas \?\? null \}\);/);
+  // (With who holds each region, each arrow goes straight out from its own stretch of the front: advance.js.)
+  assert.match(layers, /const plan = advanceFor\(\{ drawn: \[dragged\.from, dragged\.to\], forces, player, picked, atlas: view\?\.atlas \?\? null, landOf: view\?\.landOf \?\? null \}\);/);
   assert.match(layers, /<Source id="forces-advance-source" type="geojson" data=\{data\}>/);
   assert.match(read("../Map/MapScene.jsx"), /<ForcesLayers \/>\s*<AdvanceLayers \/>\s*<ForcesTools \/>/);
-  assert.match(panel, /const plan = advanceFor\(\{ drawn: way, forces: forcesRef\.current, player: playerRef\.current, picked: pickedRef\.current, atlas: atlasRef\.current \}\);\s*const order = advanceOrder\(plan\);/);
+  assert.match(panel, /const plan = advanceFor\(\{ drawn: way, forces: forcesRef\.current, player: playerRef\.current, picked: pickedRef\.current, atlas: atlasRef\.current, landOf: landOfRef\.current \}\);\s*const order = advanceOrder\(plan\);/);
   assert.match(panel, /await giveOrderRef\.current\(order\);/);
   // Its end is asked about as any place an order sends troops is (the question of leave).
   assert.match(panel, /: Array\.isArray\(order\.path\) \? \[\.\.\.order\.path, \.\.\.Object\.values\(order\.slots \?\? \{\}\)\] : Object\.values\(order\.slots \?\? \{\}\);/);

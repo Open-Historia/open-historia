@@ -80,8 +80,10 @@ test("the skip that covers an invasion is told it first, as the player's own doi
   assert.ok(lines.indexOf(lines.find((line) => line.startsWith("The land war is fought by the game itself"))) > 2);
   assert.match(block, /^- From 1941-06-22, Aland's troops went into Borduria, a country at peace with Aland, in Borduria 0-1, and took Borduria 0-1 whole\. No war has been declared\.$/m);
   assert.match(block, /^- Aland's troops took Brod \(the capital\) on 1941-06-2\d from Borduria\.$/m);
-  // (No ring is closed here: nothing of Borduria's is shut in.)
-  assert.doesNotMatch(block, /closed a ring round/);
+  // (The two go forward each in a lane of its own, eased apart where they have room (runtime/forces/front.js
+  // keepTheFront): the ground between their bands is shut in and falls the day they pass it. A ring the player's troops
+  // close is told as its own doing, as everything they do is.)
+  assert.match(block, /^- On 1941-06-2\d, Aland's troops closed a ring round Borduria's ground at Borduria 0-1, and it fell to them\.$/m);
   // The world answers it now: the victim's government (war through the ledger's own door, the taker on the side that
   // began it), those with a stake, notes to the player and Rostra's posts; never the player's own side.
   assert.match(block, /These are Aland's own acts, by its own orders, and the world hears of them as they happen\. Answer them in this period/);
@@ -116,11 +118,11 @@ test("an invasion nobody plays made is answered in the same period too, by the c
 test("the player's focus counts what its troops do among the player's business, named in a few words", async () => {
   const { result } = await invaded();
   const news = playerForcesNews(result, { players: [PLAYER], wars: [] });
-  assert.deepEqual(news.map((item) => item.kind), ["incursion", "towns"]);
+  assert.deepEqual(news.map((item) => item.kind), ["incursion", "towns", "pocket"]);
   const material = collectPlayerMaterial({ playerNames: [PLAYER], forces: news, originDate: "1941-06-22", targetDate: "1941-07-22" });
-  assert.deepEqual(material.map((item) => item.label), ["into Borduria, a country at peace with it", "Brod taken from Borduria"]);
+  assert.deepEqual(material.map((item) => item.label), ["into Borduria, a country at peace with it", "Brod taken from Borduria", "a ring closed at Borduria 0-1"]);
   const directive = buildPlayerFocusDirective({ focus: "balanced", material, playerName: PLAYER });
-  assert.match(directive, /What its own troops do this period, which the world answers \(told under \[Forces\]\): into Borduria, a country at peace with it; Brod taken from Borduria/);
+  assert.match(directive, /What its own troops do this period, which the world answers \(told under \[Forces\]\): into Borduria, a country at peace with it; Brod taken from Borduria; a ring closed at Borduria 0-1/);
   assert.doesNotMatch(directive, /has nothing in particular going on/);
   // At war with it already, an advance is no incursion.
   const atWar = playerForcesNews(result, { players: [PLAYER], wars: [{ id: "w", status: "active", sideA: [PLAYER], sideB: [VICTIM] }] });

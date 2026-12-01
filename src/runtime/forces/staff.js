@@ -39,8 +39,8 @@
 
 import { linkPlace } from "./atlas.js";
 import { reachableTargets } from "./coalition.js";
-import { CLEAR_SHARE, LINK_KM, STAFF_ALL_OUT_ODDS, STAFF_ATTACK_ODDS, STAFF_EVERY_DAYS, STAFF_HOLDS_AGAINST, STAFF_RESERVE, TAKE_KM } from "./constants.js";
-import { deployAttack, deployDefence, deployReserve, giveDueParts, waitingOrders } from "./deploy.js";
+import { CLEAR_SHARE, ENGINEER_BEHIND_KM, ENGINEER_OUTMATCHED, FRONT_KM_OF_TAKE, LINK_KM, STAFF_ALL_OUT_ODDS, STAFF_ATTACKER_ADVANCES, STAFF_ATTACK_ODDS, STAFF_CALL_UP_CEILING, STAFF_CALL_UP_DAYS, STAFF_CALL_UP_LOSING, STAFF_CALL_UP_MOBILISE, STAFF_CALL_UP_THIN, STAFF_CAPITAL_THREAT_KM, STAFF_DEFENDER_ADVANCES, STAFF_DIGS_IN_UNDER, STAFF_EVERY_DAYS, STAFF_HOLDS_AGAINST, STAFF_HOMELAND_SHARE, STAFF_RESERVE, STAFF_RETAKE_ODDS, STAFF_THIN_SHARE, TAKE_KM } from "./constants.js";
+import { deployAttack, deployDefence, deployReserve, waitingOrders } from "./deploy.js";
 import { LINE_DENSITY } from "./formationKinds.js";
 import { bearingOf, kmBetween, pointBetween } from "./globe.js";
 import { shareOut } from "./muster.js";
@@ -214,6 +214,78 @@ export const holdReserve = (run, owner, war, count) => {
   deployReserve(run, owner, { entry, troops: nearestFree(run, war.free, middleOf(entry.path), count), war });
 };
 
+// What a staff last did, kept with the world (run.staffs: state.js staffs), made where it is not there yet.
+const memoryOf = (run, owner) => {
+  const memory = run.staffs ?? (run.staffs = new Map());
+  const key = nameKey(owner);
+  if (!memory.has(key)) memory.set(key, { owner, looked: run.day, lookedDate: run.dateOf(run.day), foes: "", struck: "", mobilised: -Infinity, mobilisedDate: "" });
+  return memory.get(key);
+};
+
+// What a country needs called up, by what is at stake (STAFF_CALL_UP_*): { share, beyond }, or null where nothing.
+const callUpNeed = (run, owner, army) => {
+  const { atlas, ground, holders, relations, era } = run;
+  const key = nameKey(owner);
+  const hostile = (name) => Boolean(name) && relations.hostile(owner, name);
+  let all = 0;
+  let lost = 0;
+  let losing = false;
+  for (let region = 0; region < atlas.regions.length; region += 1) {
+    if (nameKey(holders.sovereign(region)) !== key) continue;
+    const area = atlas.regions[region].areaKm2 || 0;
+    const share = ground.has(region) ? ground.shareOf(region, hostile) : hostile(holders.holder(region)) ? 1 : 0;
+    all += area;
+    lost += area * share;
+    if (share > CLEAR_SHARE) losing = true;
+  }
+  const seat = run.capitalRegionOf(owner);
+  let threatened = seat >= 0 && hostile(holders.holder(seat));
+  if (!threatened && seat >= 0) {
+    const place = run.townOf?.[seat] ?? atlas.regions[seat].at;
+    const reach = STAFF_CAPITAL_THREAT_KM * TAKE_KM[era] * FRONT_KM_OF_TAKE;
+    for (const troop of run.nearby ? run.nearby.near(place[0], place[1], reach) : run.troops) {
+      if (!troop.gone && troop.region >= 0 && hostile(troop.owner) && kmBetween(place[0], place[1], troop.lng, troop.lat, atlas.measure) <= reach) {
+        threatened = true;
+        break;
+      }
+    }
+  }
+  if (threatened || (all > 0 && lost / all >= STAFF_HOMELAND_SHARE)) return { share: STAFF_CALL_UP_MOBILISE, beyond: true };
+  if (losing) return { share: STAFF_CALL_UP_LOSING, beyond: false };
+  if (run.underArmsOf(owner) < STAFF_THIN_SHARE * army) return { share: STAFF_CALL_UP_THIN, beyond: false };
+  return null;
+};
+
+// A staff's call-up, by need: the day its country is first at war (or first has an incursion made on it), all it can
+// field; after that, at most once in STAFF_CALL_UP_DAYS, as many as the need is, past all it can field only where its
+// heart is at stake, and never past STAFF_CALL_UP_CEILING times that. Returns how many it called up.
+export const mobilise = (run, owner) => {
+  const entry = memoryOf(run, owner);
+  const first = !(entry.mobilised > -Infinity);
+  if (!first && run.day - entry.mobilised < STAFF_CALL_UP_DAYS) return 0;
+  const mark = () => {
+    entry.mobilised = run.day;
+    entry.mobilisedDate = run.dateOf(run.day);
+  };
+  if (first) {
+    mark();
+    const reserve = run.reserveOf(owner);
+    return reserve > 0 ? run.callUp(owner, reserve) : 0;
+  }
+  const army = typeof run.armySizeOf === "function" ? run.armySizeOf(owner) : 0;
+  if (!(army > 0)) return 0;
+  const need = callUpNeed(run, owner, army);
+  if (!need) return 0;
+  const wanted = Math.ceil(need.share * army);
+  let called = run.callUp(owner, Math.min(wanted, run.reserveOf(owner)));
+  if (need.beyond && called < wanted) {
+    const room = Math.floor(STAFF_CALL_UP_CEILING * army) - run.underArmsOf(owner);
+    if (room > 0) called += run.callUp(owner, Math.min(wanted - called, room), { beyond: true });
+  }
+  if (called > 0) mark();
+  return called;
+};
+
 // The plain way: what a staff does by habit. Wherever it sends troops it deploys them in a formation chosen for the
 // place (deploy.js): its lines held along each border as the border calls for, each attack laid out as the target
 // calls for, its reserve held back behind the most threatened border.
@@ -221,7 +293,7 @@ export const plainStaff = (run, owner, posture = "attack") => {
   const { atlas } = run;
   const war = readWar(run, owner);
   if (war.own.length === 0) return;
-  if (run.reserveOf(owner) > 0) run.callUp(owner, run.reserveOf(owner));
+  mobilise(run, owner);
   const { free } = war;
 
   clearIntruders(run, owner, war, STAFF_ALL_OUT_ODDS);
@@ -259,11 +331,92 @@ export const plainStaff = (run, owner, posture = "attack") => {
   holdReserve(run, owner, war, reserve);
 };
 
+// ---- a fortified line behind a threatened front ---------------------------------------------------
+
+// "Make it also be able to control and understand fortifications" (the owner, 2026-10-14). A player draws fortified
+// lines in the war room; a country nobody plays had nobody to draw any (the old engine's engineer, fronts/engineer.js,
+// was the lab's alone). A staff whose side is outmatched (its strength under ENGINEER_OUTMATCHED of its enemies') and
+// that is building no line already asks for one when it looks: along its most threatened border, ENGINEER_BEHIND_KM
+// (scaled) back from it into its own ground. The run hands the asking out (its result's `fortify`); the turn has it
+// built by the very op a player's war room sends, on the country's own ground only, at the highest level its treasury
+// and men build within ENGINEER_DAYS_MOST (forces/engineer.js buildStaffLines). One asking a run.
+const askForLine = (run, owner) => {
+  const key = nameKey(owner);
+  const asked = run.fortifyAsked ?? (run.fortifyAsked = []);
+  if (asked.some((entry) => nameKey(entry.owner) === key)) return;
+  if (run.lines.some((line) => nameKey(line.owner) === key && !run.standing(line))) return;
+  if (strengthOdds(run, owner) >= ENGINEER_OUTMATCHED) return;
+  const war = readWar(run, owner);
+  const entry = [...war.threatened].sort((one, other) => other.threat - one.threat || other.km - one.km || one.region - other.region)[0];
+  if (!entry || entry.path.length < 2) return;
+  const { atlas, era } = run;
+  const inside = atlas.regions[entry.region].at;
+  const back = ENGINEER_BEHIND_KM * TAKE_KM[era] * FRONT_KM_OF_TAKE;
+  const points = entry.path.map((point) => {
+    const far = kmBetween(point[0], point[1], inside[0], inside[1], atlas.measure);
+    return far > 0 ? pointBetween(point[0], point[1], inside[0], inside[1], Math.min(0.8, back / far), atlas.measure) : point;
+  });
+  asked.push({ owner, points, name: `${owner} line before ${atlas.regions[entry.region].name}` });
+};
+
+// ---- the stance a staff fights in ----------------------------------------------------------------
+
+export const POSTURES = Object.freeze(["defend", "attack", "all-out"]);
+const postureWord = (value) => (POSTURES.includes(value) ? value : "");
+
+// Whether a country began a war it is in (it is on the side a war was begun by, its first side), or had one begun on it.
+export const warRoleOf = (run, owner) => {
+  const key = nameKey(owner);
+  let began = false;
+  let attacked = false;
+  for (const war of Array.isArray(run.wars) ? run.wars : []) {
+    const sideA = (Array.isArray(war?.sideA) ? war.sideA : []).map(nameKey);
+    const sideB = (Array.isArray(war?.sideB) ? war.sideB : []).map(nameKey);
+    if (sideA.includes(key) && sideB.some((name) => run.relations.hostile(owner, name))) began = true;
+    if (sideB.includes(key) && sideA.some((name) => run.relations.hostile(owner, name))) attacked = true;
+  }
+  return began ? "aggressor" : attacked ? "defender" : "";
+};
+
+// The stance a staff takes by its own judgement, where nobody has set one: by whether its country began the war, and
+// how its side's strength stands against its enemies' (each formation its strength). The side that began it attacks at
+// STAFF_ATTACKER_ADVANCES of the other's strength; the side it was begun on holds unless it has STAFF_DEFENDER_ADVANCES;
+// under STAFF_DIGS_IN_UNDER either holds; one whose capital the enemy holds goes for it at STAFF_RETAKE_ODDS. (As the
+// old engine's staffs did: fronts/staff.js staffDecision.) Holding, it still throws the enemy off its own ground and takes
+// back what of its land he holds (planner.js counter; plainStaff).
+// Its side's strength against its enemies', each formation its strength (Infinity where it has no enemy on land).
+export const strengthOdds = (run, owner) => {
+  const { relations } = run;
+  let ours = 0;
+  let theirs = 0;
+  for (const troop of run.troops) {
+    if (troop.gone || troop.region < 0) continue;
+    if (relations.together(owner, troop.owner)) ours += troop.strength / 100;
+    else if (relations.hostile(owner, troop.owner)) theirs += troop.strength / 100;
+  }
+  return theirs > 0 ? ours / theirs : Infinity;
+};
+export const judgedPosture = (run, owner) => {
+  const { relations, holders } = run;
+  const odds = strengthOdds(run, owner);
+  const seat = run.capitalRegionOf(owner);
+  if (seat >= 0 && relations.hostile(owner, holders.holder(seat)) && odds >= STAFF_RETAKE_ODDS) return "attack";
+  if (odds < STAFF_DIGS_IN_UNDER) return "defend";
+  return odds >= (warRoleOf(run, owner) === "defender" ? STAFF_DEFENDER_ADVANCES : STAFF_ATTACKER_ADVANCES) ? "attack" : "defend";
+};
+
 // The staffs of every country nobody plays, as a run's `staff`: (run, day) => void.
 //   players     the names of the countries (and groups) that players command: those are left alone
 //   every       how many days between a staff's looks at its war
-//   postureOf   (owner) => "defend" | "attack" | "all-out"
+//   postureOf   (owner) => "defend" | "attack" | "all-out", what the story has told its staff, or "" where it has
+//               said nothing
+//   stanceOf    (owner) => the stance the scenario's author gave it (scenarioFronts.js scenarioStances), or ""
 //   command     (run, owner, posture) => what a staff does when it looks (the plain way where none is given)
+// The stance a staff fights in: what the story told it, which stands until the story tells it otherwise; else the one
+// the scenario gave it, which stands the same way; else its own judgement, by its side's strength and whether it began
+// the war (judgedPosture). What the story told stands is kept with the world's forces once, as its postures (state.js
+// `postures`: the turn reads them into `postureOf` and keeps what it is told: Game/AI/forcesTurn.js); the scenario's
+// stance is read from the scenario each time. A country at peace that an incursion is made on defends itself.
 // A command that looks in two halves (planner.js createCommander with a search: `command.prepare`) has every
 // country that looks that day read its war first, as the morning left it, with the copies of the war it would try
 // its plans on; then the copies are tried, all of them, and each country gives its orders in turn, by its name.
@@ -272,21 +425,17 @@ export const plainStaff = (run, owner, posture = "attack") => {
 // command's `pool`: trialPool.js), the war is the same war.
 //   forewarn    (run, owner) => void: what a country does, once it has given its orders, about what its agents have
 //               carried off of its enemies' plans (intel.js forewarnStaff): none where nobody spies
-export const createStaff = ({ players = [], every = STAFF_EVERY_DAYS, postureOf = null, command = plainStaff, forewarn = null } = {}) => {
+export const createStaff = ({ players = [], every = STAFF_EVERY_DAYS, postureOf = null, stanceOf = null, command = plainStaff, forewarn = null } = {}) => {
   const played = new Set((Array.isArray(players) ? players : []).map(nameKey));
-  const last = new Map();
-  // (Who was making an incursion on each at its last look.)
-  const marks = new Map();
-  let seen = null;
   const halves = typeof command.prepare === "function";
   // The day's looks: each country that looks today, in the order of its name, as it looks (a command in one go), or
-  // its first half (a command in two).
+  // its first half (a command in two). When each staff last looked, whom it fought then and who was making an
+  // incursion on it are the world's (run.staffs: kept from turn to turn, state.js), so that a turn's run does not begin
+  // with every staff looking again on its first day: what one had decided a day before the turn ended (a withdrawal, a
+  // line to hold) stands its days like any other. One looks again when its days are up, or the day the wars it fights
+  // or the incursions made on it are not what they were when it last looked.
   const look = (run, day) => {
-    // The parts of formations deployed on an earlier day whose day has come step off (deploy.js).
-    giveDueParts(run);
-    // A war begun, joined or ended is looked at the same day by everybody.
-    const changed = seen !== run.relations;
-    seen = run.relations;
+    const memory = run.staffs ?? (run.staffs = new Map());
     const owners = new Map();
     for (const troop of run.troops) if (!troop.gone && !played.has(troop.key) && !owners.has(troop.key)) owners.set(troop.key, troop.owner);
     const prepared = [];
@@ -297,14 +446,23 @@ export const createStaff = ({ players = [], every = STAFF_EVERY_DAYS, postureOf 
       // takes nothing of theirs. Whether it goes to war over it is the story's (Game/AI/incursionsPrompt.js).
       const struck = typeof run.incursionsOn === "function" ? run.incursionsOn(owner) : [];
       const atWar = run.relations.atWar(owner);
-      if (!atWar && struck.length === 0) continue;
-      // (An incursion begun or ended is looked at the same day, as a war is.)
+      if (!atWar && struck.length === 0) {
+        // (At peace it fights nobody: a war begun again after is news, and is mobilised for as a war first is.)
+        const known = memory.get(key);
+        if (known && (known.foes || known.struck || known.mobilisedDate)) memory.set(key, { ...known, foes: "", struck: "", mobilised: -Infinity, mobilisedDate: "" });
+        continue;
+      }
+      // (A war begun, joined or ended, or an incursion begun or ended, is looked at the same day.)
       const mark = struck.join("|");
-      const news = marks.get(key) !== mark;
-      marks.set(key, mark);
-      if (!changed && !news && last.has(key) && day - last.get(key) < every) continue;
-      last.set(key, day);
-      const posture = !atWar ? "defend" : typeof postureOf === "function" ? postureOf(owner) : "attack";
+      const foes = run.relations.enemiesOf(owner).map(nameKey).sort().join("|");
+      const known = memory.get(key);
+      if (known && known.foes === foes && known.struck === mark && day - known.looked < every) continue;
+      memory.set(key, { mobilised: -Infinity, mobilisedDate: "", ...known, owner, looked: day, lookedDate: run.dateOf(day), foes, struck: mark });
+      // (What the story told it, which stands until it tells it otherwise; else the scenario's stance; else its own
+      // judgement. One source each: what was told is the world's postures, kept by the turn: Game/AI/forcesTurn.js.)
+      const posture = !atWar ? "defend" : postureWord(typeof postureOf === "function" ? postureOf(owner) : "") || postureWord(typeof stanceOf === "function" ? stanceOf(owner) : "") || judgedPosture(run, owner);
+      // (Outmatched, it asks for a fortified line behind its most threatened border.)
+      if (atWar) askForLine(run, owner);
       if (!halves) {
         command(run, owner, posture);
         warned(run, owner);
@@ -340,15 +498,10 @@ export const createStaff = ({ players = [], every = STAFF_EVERY_DAYS, postureOf 
     }
   };
   // What a checkpoint of a run keeps of its staff (run.js), and the same put back on a staff of a run that goes on
-  // from it: when each country last looked, who was making an incursion on it then, whether the wars have changed
-  // since the last morning (the run's relations are made again for the run that goes on), and what its command keeps.
-  staff.kept = (run) => ({ last, marks, current: seen !== null && seen === run.relations, began: seen !== null, command: typeof command.kept === "function" ? command.kept() : null });
-  staff.resume = (was, run) => {
-    last.clear();
-    for (const [key, day] of was.last) last.set(key, day);
-    marks.clear();
-    for (const [key, mark] of was.marks) marks.set(key, mark);
-    seen = was.current ? run.relations : was.began ? {} : null;
+  // from it: what its command keeps. (When each country last looked, whom it fought and who was making an incursion
+  // on it then are the run's own, run.staffs, kept with the rest of the run.)
+  staff.kept = () => ({ command: typeof command.kept === "function" ? command.kept() : null });
+  staff.resume = (was) => {
     if (was.command && typeof command.resume === "function") command.resume(was.command);
   };
   return staff;

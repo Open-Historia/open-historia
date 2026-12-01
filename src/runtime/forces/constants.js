@@ -241,6 +241,37 @@ export const STAFF_ALL_OUT_ODDS = 2;
 export const STAFF_HOLDS_AGAINST = 3;
 // The share of its army it keeps back from the front, at home.
 export const STAFF_RESERVE = 0.1;
+// A staff outmatched (its side's strength under ENGINEER_OUTMATCHED of its enemies') asks for a fortified line along
+// its most threatened border, ENGINEER_BEHIND_KM back from it (scaled as the line's distances are); it is built at the
+// highest level up to ENGINEER_LEVEL_MOST whose building takes no longer than ENGINEER_DAYS_MOST, and where none would,
+// shortened about its middle down to ENGINEER_KM_LEAST (staff.js, engineer.js; the old engine's lab engineer's figures).
+export const ENGINEER_OUTMATCHED = 0.8;
+export const ENGINEER_BEHIND_KM = 25;
+export const ENGINEER_LEVEL_MOST = 7;
+export const ENGINEER_DAYS_MOST = 60;
+export const ENGINEER_KM_LEAST = 30;
+// The stance a staff takes by its own judgement (staff.js judgedPosture): by its side's strength against its enemies'.
+export const STAFF_ATTACKER_ADVANCES = 1.25;
+export const STAFF_DEFENDER_ADVANCES = 1.5;
+export const STAFF_DIGS_IN_UNDER = 0.55;
+export const STAFF_RETAKE_ODDS = 0.7;
+// A staff calls men up by need (staff.js mobilise), as the old engine's did (fronts/staff.js callUpNeed): the day its
+// country is first at war, all it can field; after that at most once in STAFF_CALL_UP_DAYS, so many of all it can field
+// as the need is:
+//   its heart at stake    its capital lost, or the enemy within STAFF_CAPITAL_THREAT_KM of it (scaled as the line's
+//                         distances are), or STAFF_HOMELAND_SHARE of its land lost: STAFF_CALL_UP_MOBILISE, and past all it
+//                         can field in peace if need be, to STAFF_CALL_UP_CEILING times it
+//   losing ground         the enemy holds ground of its own land: STAFF_CALL_UP_LOSING
+//   thin                  fewer under arms than STAFF_THIN_SHARE of all it can field: STAFF_CALL_UP_THIN
+// It called up all it could field at every look, so that every formation lost was made good within the week.
+export const STAFF_CALL_UP_DAYS = 30;
+export const STAFF_CALL_UP_MOBILISE = 0.5;
+export const STAFF_CALL_UP_LOSING = 0.25;
+export const STAFF_CALL_UP_THIN = 0.15;
+export const STAFF_THIN_SHARE = 0.8;
+export const STAFF_CALL_UP_CEILING = 1.5;
+export const STAFF_CAPITAL_THREAT_KM = 150;
+export const STAFF_HOMELAND_SHARE = 0.1;
 
 // ---- how finely a run works the ground out (run.js `fidelity`) ------------------------------
 // "the AI should not take forever" (the owner, of a time skip whose war took 45 s, 2026-11-28: "do 2 and 3"). A
@@ -328,6 +359,99 @@ export const FLEETS_MOST = 4000;
 export const BUILD_DAYS = Object.freeze([60, 120, 240, 300]);
 // A blockade is pressed from within COMMAND_KM of the blockaded coast; the coast is read at this many places at most.
 export const BLOCKADE_STATIONS = 48;
+
+// ---- a line that gives and takes (front.js) -------------------------------------------------
+// What a line holding its ground does between orders, as the old engine's did (fronts/move.js hold). Every distance
+// is the old engine's own, as it stood for its third era, scaled by the era's breadth of ground taken (TAKE_KM: 10 km
+// in the third era, so the old figures as they were; a half of them before 1500).
+//   depth     how far from the enemy's ground a formation holding a line stands: its contact distance (CONTACT_KM)
+//   outflanked  its way back to its own side's deep ground (DEEP_KM from any of the enemy's), from FROM_KM behind it
+//             on, passes nearer ground the enemy has TAKEN than NECK_KM (and, the farther back, NARROW of how far
+//             back): it gives a day's march of ground along that way rather than be shut in, and does not come up
+//             again for GAVE_REST_DAYS
+//   slide     with its own side's formations fighting SLIDE_NEAR_KM to SLIDE_FAR_KM along its line, and the enemy's
+//             ground SLIDE_BAND depths off, it moves SLIDE_KM a day along its own ground toward them, never turning
+//             back on itself, never nearer the enemy's ground than SLIDE_LEAST_DEPTH depths
+//   come up   a line the fighting has gone on from (the enemy's ground more than COME_UP_FROM depths off) comes up a
+//             day's march, to COME_UP_TO depths of it
+//   fall back a formation broken goes to one place: straight back from the enemy's ground, to the first of its own
+//             side's ground HOLD_BACK_TO depths from it, within FALL_BACK_SEARCH_KM; but to the nearest of its side's
+//             ground it can get to where going straight back is STRAIGHT_FURTHER times as far
+export const FRONT_KM_OF_TAKE = 1 / 10;
+export const DEEP_KM = 80;
+export const OUTFLANKED_FROM_KM = 16;
+export const OUTFLANKED_NECK_KM = 12;
+export const OUTFLANKED_NARROW = 0.75;
+export const GAVE_REST_DAYS = 5;
+export const SLIDE_NEAR_KM = 30;
+export const SLIDE_FAR_KM = 75;
+export const SLIDE_KM = 6;
+export const SLIDE_BAND = Object.freeze([0.8, 3.5]);
+export const SLIDE_LEAST_DEPTH = 0.7;
+export const COME_UP_FROM = 3.5;
+export const COME_UP_TO = 2;
+export const HOLD_BACK_TO = 1.1;
+// A front that goes forward as a front (front.js keepTheFront), each formation by itself:
+//   its rank  a formation conquering looks to those of its side conquering within RANK_KM of it, those abreast of it
+//             the more; where it stands farther forward along its own way than they do by more than RANK_SLACK_KM, it
+//             waits, more the farther, over RANK_BAND_KM to all but RANK_LEAST of its day: those that slip through do not
+//             run on as fingers, they hold the breach until the rest come up
+//   its room  with more of its side within SPREAD_ROOM_KM on one hand than the other, it eases its way over toward the
+//             emptier, ROOM_KM a day at most, to as far as a line's gap (tasks.js LINE_GAP)
+//   steering  strong defenders ahead of it within STEER_KM press its way aside, toward the weaker ground, by
+//             STEER_PRESS of a day's room
+export const RANK_KM = 100;
+export const RANK_SLACK_KM = 8;
+export const RANK_BAND_KM = 16;
+export const RANK_LEAST = 0.2;
+export const SPREAD_ROOM_KM = 24;
+export const ROOM_KM = 3;
+export const STEER_KM = 35;
+export const STEER_PRESS = 0.3;
+// An order to take or attack its staff (or a general) gave is given up where its formations have gone forward less
+// than STALL_KM in STALL_DAYS (they go back to their staff's plan: it looks again the next day); one nobody gave again
+// in ATTACK_LAPSE_DAYS lapses. (The old engine's: fronts/battle.js, orders.js.) Formations breaching a fortified line, or
+// sent by the story, are never stalled.
+export const STALL_KM = 4;
+export const STALL_DAYS = 6;
+export const ATTACK_LAPSE_DAYS = 120;
+export const FALL_BACK_SEARCH_KM = 52;
+export const STRAIGHT_FURTHER = 1.6;
+
+// ---- ground nearly shut in, and pockets (pockets.js) --------------------------------------
+// Of eight ways out of the place a formation stands on its own side's ground, each looked along to GRIP_KM (scaled as
+// the line's distances are, FRONT_KM_OF_TAKE): where SQUEEZED_CLOSED of them meet ground that is not its side's (the
+// enemy's, the sea, a country outside the war), SQUEEZED_ENEMY of them the enemy's, it is squeezed: cut off in all but
+// name, and it wastes SQUEEZED_LOSS a day. Where POCKET_CLOSED are shut and no supply reaches it, it is in a pocket:
+// it fights at POCKET_ATTACK and POCKET_DEFENCE of itself, wastes POCKET_LOSS a day, and after POCKET_DAYS of it gives
+// itself up where the enemy is at hand.
+export const GRIP_KM = 40;
+export const SQUEEZED_CLOSED = 6;
+export const SQUEEZED_ENEMY = 4;
+export const POCKET_CLOSED = 7;
+export const SQUEEZED_LOSS = 1;
+export const POCKET_LOSS = 2;
+export const POCKET_ATTACK = 0.7;
+export const POCKET_DEFENCE = 0.75;
+export const POCKET_DAYS = 10;
+// The staff of a country nobody plays draws its formations in on a pocket of the enemy's from round it: those within
+// CLOSE_KM (scaled), the nearest first, each from a way that is no nearer another's than CLOSE_APART_COS (the cosine of
+// the angle between them), until it has CLOSE_ODDS of what is in the pocket, or CLOSE_MOST have gone.
+export const CLOSE_KM = 150;
+export const CLOSE_APART_COS = 0.5;
+export const CLOSE_ODDS = 2;
+export const CLOSE_MOST = 8;
+// A breakthrough: an enemy formation on a country's own land with that country's ground on BREAKTHROUGH_ENCLOSED of
+// the eight points of the compass at BREAKTHROUGH_RING_KM round it is a spearhead, and its staff answers it the day it
+// sees it (and again while it lasts, BREAKTHROUGH_LOOK_DAYS apart), between its looks: every formation of its own free
+// to go that is not outmatched where it stands (its side's worth within BREAKTHROUGH_ODDS_KM at least
+// BREAKTHROUGH_COUNTER_ODDS of the enemy's) counter-attacks it.
+export const BREAKTHROUGH_RING_KM = 40;
+export const BREAKTHROUGH_ENCLOSED = 5;
+export const BREAKTHROUGH_ODDS_KM = 50;
+export const BREAKTHROUGH_COUNTER_ODDS = 0.8;
+export const BREAKTHROUGH_LOOK_DAYS = 3;
+export const BREAKTHROUGH_REACH_KM = 120;
 
 // ---- a player's order as an intent (intent.js) ------------------------------------------
 // How far to either side of its own way a formation of a player's order may go, and how far it may walk in all on

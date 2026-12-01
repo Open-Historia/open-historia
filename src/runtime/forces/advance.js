@@ -31,6 +31,7 @@
 import { ARRIVED_KM } from "./constants.js";
 import { arcTan2, cosine, homeLng, localKm, offsetBy, sine, unwrapLng, wayKm } from "./globe.js";
 import { nameKey } from "./parties.js";
+import { readGround } from "./report.js";
 import { ORDER_UNITS_MOST, pointOf } from "./state.js";
 
 const RAD = 3.141592653589793 / 180;
@@ -112,30 +113,49 @@ const filing = (cell) => {
 //   measure      the engine's
 // Returns { km, bearing, arrows: [{ unit, way: [[lng, lat]...] }], left: [ids] }, the arrows in the order of the
 // formations' ids and `left` those that cannot go that way at all; or null where the arrow drawn is none.
-export const planAdvance = ({ drawn, formations = [], land = () => true, measure } = {}) => {
+//   outwardOf    (formation) => the bearing straight out from the front where it stands (toward the nearest ground
+//                not its own side's: outwardBearing), or null; where it is within ADVANCE_OUTWARD_MOST of the way drawn,
+//                its arrow goes that way, as long as the one drawn: a curved front advances outward from each stretch
+//                of it, as the old engine's general advance did, and does not fan along itself
+export const ADVANCE_OUTWARD_MOST = 75;
+export const planAdvance = ({ drawn, formations = [], land = () => true, measure, outwardOf = null } = {}) => {
   const arrow = advanceDrawn(drawn, measure);
   if (!arrow) return null;
   const pool = list(formations).filter((formation) => formation && Number.isFinite(formation.lng) && Number.isFinite(formation.lat)).sort(byId).slice(0, ORDER_UNITS_MOST);
   const [aroundLng, aroundLat] = arrow.from;
   const flat = (place) => localKm(place[0], place[1], aroundLng, aroundLat, measure);
   const laid = filing(Math.max(2, arrow.km / 4));
+  // Each formation's own way: the one drawn, or straight out from its own stretch of the front where that is near it.
+  const wayOf = (formation) => {
+    const bearing = typeof outwardOf === "function" ? outwardOf(formation) : null;
+    if (!Number.isFinite(bearing)) return [arrow.east, arrow.north];
+    const off = Math.abs((((bearing - arrow.bearing) % 360) + 540) % 360 - 180);
+    if (off > ADVANCE_OUTWARD_MOST) return [arrow.east, arrow.north];
+    return [arrow.km * sine(bearing * RAD), arrow.km * cosine(bearing * RAD)];
+  };
   // First each formation's arrow straight on, as far as the land goes. Arrows drawn the same way from different
   // places never cross one another.
-  const entries = pool.map((formation) => {
+  const straightOn = (formation, [wayEast, wayNorth]) => {
     const from = [formation.lng, formation.lat];
-    const end = offsetBy(from[0], from[1], arrow.east, arrow.north, measure);
+    const end = offsetBy(from[0], from[1], wayEast, wayNorth, measure);
     const share = landShare(from, end, arrow.km, land);
     const coast = share >= 1 ? end : between(from, end, share);
-    return { formation, from, end, coast, left: arrow.km * (1 - share), way: share > 0 ? [from, coast] : [from] };
+    return { formation, from, end, coast, east: wayEast, north: wayNorth, left: arrow.km * (1 - share), way: share > 0 ? [from, coast] : [from] };
+  };
+  const entries = pool.map((formation) => {
+    const own = straightOn(formation, wayOf(formation));
+    // (One straight out from its stretch that would cross another's arrow, where a front bends in, goes the way drawn.)
+    const entry = own.way.length === 2 && own.east !== arrow.east && laid.crosses(flat(own.from), flat(own.coast)) ? straightOn(formation, [arrow.east, arrow.north]) : own;
+    if (entry.way.length === 2) laid.add(flat(entry.from), flat(entry.coast));
+    return entry;
   });
-  for (const entry of entries) if (entry.way.length === 2) laid.add(flat(entry.from), flat(entry.coast));
   // Then each that met the sea, turned at the coast as little as takes it on over land, to the side that keeps it
   // nearer where it was to end (the right hand first where both are as near), and never across another's arrow.
   for (const entry of entries) {
     if (!(entry.left > 1e-6)) continue;
     const start = entry.coast;
-    const lx = (arrow.east * entry.left) / arrow.km;
-    const ly = (arrow.north * entry.left) / arrow.km;
+    const lx = (entry.east * entry.left) / arrow.km;
+    const ly = (entry.north * entry.left) / arrow.km;
     const [gx, gy] = flat(entry.end);
     const from = flat(start);
     let best = null;
@@ -178,15 +198,61 @@ export const planAdvance = ({ drawn, formations = [], land = () => true, measure
   return { km: arrow.km, bearing: arrow.bearing, arrows, left };
 };
 
+// The bearing straight out from the front where a formation stands: toward the ground about it, within OUTWARD_KM,
+// that is not its own country's (the nearer the more), looked along OUTWARD_RAYS ways out a few kilometres at a time.
+// null where all about it is its own. `reading` is the ground as the room reads it (report.js readGround).
+const OUTWARD_KM = 150;
+const OUTWARD_STEP_KM = 5;
+const OUTWARD_RAYS = 16;
+export const outwardBearing = (reading, owner, lng, lat) => {
+  const { atlas, ground } = reading;
+  const key = nameKey(owner);
+  let east = 0;
+  let north = 0;
+  for (let ray = 0; ray < OUTWARD_RAYS; ray += 1) {
+    const turn = (ray * 360 * RAD) / OUTWARD_RAYS;
+    const [ex, ny] = [sine(turn), cosine(turn)];
+    for (let km = OUTWARD_STEP_KM; km <= OUTWARD_KM; km += OUTWARD_STEP_KM) {
+      const at = offsetBy(lng, lat, ex * km, ny * km, atlas.measure);
+      const region = atlas.regionAt(at[0], at[1]);
+      if (region < 0) break;
+      const holder = nameKey(ground.holderAt(at[0], at[1], region));
+      if (!holder || holder === key) continue;
+      east += ex / km;
+      north += ny / km;
+      break;
+    }
+  }
+  if (!(east * east + north * north > 1e-12)) return null;
+  return ((arcTan2(east, north) / RAD) + 360) % 360;
+};
+// (The ground read once for each state of the forces, and each formation's way out once: a drag asks it at every move.)
+const READINGS = new WeakMap();
+
 // The player's own formations picked out, and the advance they would make along an arrow drawn, on the engine's map.
 //   forces, player, picked (ids), atlas   the world's forces, the country commanding, those picked out, the map
-export const advanceFor = ({ drawn, forces, player, picked = [], atlas = null } = {}) => {
+//   landOf    (regionId) => who holds a region in the records (the forces view's): with it, each formation's arrow goes
+//             straight out from its own stretch of the front where that is near the way drawn (planAdvance outwardOf)
+export const advanceFor = ({ drawn, forces, player, picked = [], atlas = null, landOf = null } = {}) => {
   const key = nameKey(player);
   const chosen = new Set(list(picked));
   if (!key || chosen.size === 0) return null;
   const formations = list(forces?.formations).filter((formation) => chosen.has(formation.id) && nameKey(formation.owner) === key);
   const land = atlas && typeof atlas.regionAt === "function" ? (lng, lat) => atlas.regionAt(lng, lat) >= 0 : () => true;
-  return planAdvance({ drawn, formations, land, measure: atlas?.measure });
+  let outwardOf = null;
+  if (atlas && typeof landOf === "function" && forces && typeof forces === "object") {
+    let kept = READINGS.get(forces);
+    if (!kept || kept.atlas !== atlas) {
+      kept = { atlas, reading: readGround({ atlas, forces, controllerOf: landOf, sovereignOf: landOf }), ways: new Map() };
+      READINGS.set(forces, kept);
+    }
+    outwardOf = (formation) => {
+      const at = `${key}|${formation.id}|${formation.lng}|${formation.lat}`;
+      if (!kept.ways.has(at)) kept.ways.set(at, outwardBearing(kept.reading, player, formation.lng, formation.lat));
+      return kept.ways.get(at);
+    };
+  }
+  return planAdvance({ drawn, formations, land, measure: atlas?.measure, outwardOf });
 };
 
 // The order an advance worked out gives (the room's act({ op: "order", ... }) takes it as it is): each formation goes

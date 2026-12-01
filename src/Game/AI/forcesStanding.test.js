@@ -88,3 +88,28 @@ test("a world keeps what the story told the staffs, each once", () => {
   assert.deepEqual(forces.postures, [{ owner: "Aland", posture: "attack", since: "1941-06-24" }]);
   assert.equal(forces.holdOff.length, 1);
 });
+
+test("a staff's stance has one source each, in turn: what the story told it (the world's postures), else the scenario's stance for its side, else its own judgement", async () => {
+  const kit = worldOf({ layout: ["AAABBB"], legend, wars: atWar });
+  kit.stand("Aland", 0, 1);
+  kit.stand("Aland", 0, 0);
+  kit.stand("Borduria", 0, 4);
+  const fronts = [{ name: "The border", sides: [["Aland"], ["Borduria"]], war: true, troops: [0, 0], stance: ["dig in", "advance"] }];
+  const postureOf = (seen, owner) => [...new Set(seen.filter(([, who]) => who === owner).map(([, , posture]) => posture))];
+  // Nothing told: the scenario's stance for each side.
+  const scenarioSeen = [];
+  const first = await runTurnForces(turnOf(kit, kit.forces, { command: watching(scenarioSeen), world: { forces: kit.forces, wars: kit.wars, fortifications: kit.fortifications, unitTypes: [], scenarioFronts: fronts } }));
+  assert.deepEqual([postureOf(scenarioSeen, "Aland"), postureOf(scenarioSeen, "Borduria")], [["defend"], ["attack"]]);
+  assert.deepEqual(first.forces.postures, [], "the scenario's stance is read from the scenario, not kept as told");
+  // Told: it stands over the scenario's, this turn and the next.
+  const toldSeen = [];
+  const second = await runTurnForces(turnOf(kit, first.forces, { command: watching(toldSeen), world: { forces: first.forces, wars: kit.wars, fortifications: kit.fortifications, unitTypes: [], scenarioFronts: fronts }, fromDate: "1941-06-27", toDate: "1941-07-02", events: told("1941-06-27", "posture~Aland~all-out") }));
+  assert.deepEqual(postureOf(toldSeen, "Aland"), ["all-out"]);
+  const standsSeen = [];
+  await runTurnForces(turnOf(kit, second.forces, { command: watching(standsSeen), world: { forces: second.forces, wars: kit.wars, fortifications: kit.fortifications, unitTypes: [], scenarioFronts: fronts }, fromDate: "1941-07-02", toDate: "1941-07-07" }));
+  assert.deepEqual(postureOf(standsSeen, "Aland"), ["all-out"]);
+  // Neither: its own judgement (Aland began the war, two to one: it attacks; Borduria, outmatched, holds).
+  const judgedSeen = [];
+  await runTurnForces(turnOf(kit, kit.forces, { command: watching(judgedSeen) }));
+  assert.deepEqual([postureOf(judgedSeen, "Aland"), postureOf(judgedSeen, "Borduria")], [["attack"], ["defend"]]);
+});

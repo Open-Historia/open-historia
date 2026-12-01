@@ -16,14 +16,15 @@
 // A part of a formation that waits (a wedge's wings, the rows of a column, a
 // main thrust behind its feint) stands under the order it waits under (its
 // jump-off, or where it is) and is given its own when its day comes: the
-// staffs' daily look gives it (giveDueParts, from createStaff), to those of
+// run gives it each morning (giveDueParts, from run.js), to those of
 // its formations still under the order it waits under. One that has since
 // been given anything else is left to that.
 //
 // Pure, the same on every machine, and runs in bare node.
 
 import { attackOf } from "./combat.js";
-import { chooseFormation, layOutFormation } from "./formationKinds.js";
+import { WAIT_MOST_OF_DAYS, chooseFormation, layOutFormation } from "./formationKinds.js";
+import { ringClosed } from "./intent.js";
 import { ATTACKING_KINDS, DEFENDING_KINDS, formationKindOf } from "./formationNames.js";
 import { linkPlace } from "./atlas.js";
 import { bearingOf, cosine, homeLng, kmBetween, localKm, pointBetween, sine, unwrapLng } from "./globe.js";
@@ -74,13 +75,33 @@ const sidesOf = (run, owner, war = null) => {
   return { mine, enemys, foeIn };
 };
 
-const ground = (run) => ({
-  land: (lng, lat) => run.atlas.regionAt(lng, lat) >= 0,
-  height: (lng, lat) => {
-    const region = run.atlas.regionAt(lng, lat);
-    return region >= 0 && run.terrain ? run.terrain[region] : 0;
-  },
-});
+// The ground a deployment's places may be on (formationKinds.js landed). Only ground its owner may stand on: its own
+// side's (or a host's that has let it in), and, for an attack, the enemy's. Never a third country's: a ring laid round a
+// pocket by a border, or a hedgehog round a town near one, put a third of its places on a neutral's land, and a
+// conquering ring sent there made an incursion on him and took eight of his regions; a hedgehog left those sent onto a
+// neutral's ground stranded there for good. `own` is its own side's ground alone, tried first where a place has to be
+// moved (formationKinds.js landed).
+const ground = (run, owner, { enemy = false } = {}) => {
+  const { atlas, relations } = run;
+  const holderAt = (lng, lat, region) => (run.ground && typeof run.ground.holderAt === "function" ? run.ground.holderAt(lng, lat, region) : run.holders.holder(region));
+  const ownAt = (lng, lat, region) => relations.feeds(owner, holderAt(lng, lat, region));
+  return {
+    own: (lng, lat) => {
+      const region = atlas.regionAt(lng, lat);
+      return region >= 0 && ownAt(lng, lat, region);
+    },
+    land: (lng, lat) => {
+      const region = atlas.regionAt(lng, lat);
+      if (region < 0) return false;
+      if (ownAt(lng, lat, region)) return true;
+      return enemy && (relations.hostile(owner, holderAt(lng, lat, region)) || relations.hostile(owner, run.holders.land(region)));
+    },
+    height: (lng, lat) => {
+      const region = atlas.regionAt(lng, lat);
+      return region >= 0 && run.terrain ? run.terrain[region] : 0;
+    },
+  };
+};
 const unitsOf = (troops) => troops.map((troop) => ({ id: troop.id, kind: troop.kind, lng: troop.lng, lat: troop.lat, strength: troop.strength, power: attackOf(troop) }));
 const powerOf = (troops) => troops.reduce((sum, troop) => sum + attackOf(troop), 0);
 const linkedOf = (atlas, region) => atlas.regions[region].links.map((at) => {
@@ -109,7 +130,7 @@ export const defenceScene = (run, owner, { entry = null, place = null, troops, w
     front: { way, facing, km: entry ? entry.km : 0, sea: across.length > 0 && across.every((next) => next.link.kind !== "land"), point: !entry },
     units: unitsOf(troops),
     foe: sides.foeIn(across.map((next) => next.region)).map((troop) => ({ lng: troop.lng, lat: troop.lat, power: attackOf(troop) })),
-    ground: ground(run),
+    ground: ground(run, owner),
     era: run.era,
     measure: atlas.measure,
   };
@@ -194,7 +215,7 @@ export const attackScene = (run, owner, { regions, troops, aim = "attack", war =
     behind,
     pocket,
     ...(targets.some((target) => target.index === focus) ? { focus } : {}),
-    ground: ground(run),
+    ground: ground(run, owner, { enemy: true }),
     era: run.era,
     measure,
   };
@@ -234,6 +255,18 @@ const standingAs = (run, owner, by, part, marks) => {
 const giveLayout = (run, owner, layout, { by, place }) => {
   const marks = { shape: layout.kind, shapeAt: place };
   const orders = [];
+  // What a part waits on (formationKinds.js later), as the run reads it: the part it follows by its formations (and,
+  // to be gone so far in, where they stand now), or the pocket's place. null where there is nothing to wait on.
+  const placeOf = new Map(run.troops.map((troop) => [troop.id, [troop.lng, troop.lat]]));
+  const waitsOn = (when) => {
+    if (!when) return null;
+    if (when.kind === "ring") return Array.isArray(when.at) ? { kind: "ring", at: [when.at[0], when.at[1]] } : null;
+    const lead = layout.parts.find((other) => other && other.role === when.after);
+    if (!lead || lead.units.length === 0) return null;
+    return when.kind === "advanced"
+      ? { kind: "advanced", units: [...lead.units], from: lead.units.map((id) => placeOf.get(id) ?? null), km: Number(when.km) || 0 }
+      : { kind: "drawn", units: [...lead.units] };
+  };
   for (const part of layout.parts) {
     if (part.mode) run.setMode(owner, part.units, part.mode);
     if (part.after > 0) {
@@ -243,7 +276,9 @@ const giveLayout = (run, owner, layout, { by, place }) => {
       orders.push(held);
       const under = {};
       for (const troop of held.troops) under[troop.id] = held.id;
-      waitingOf(run).push({ day: run.day + part.after, owner, by, units: [...part.units], order: part.order, marks, under });
+      // (It goes when what it waits on is so; where nothing is, after its days; and at the latest after so many times them.)
+      const when = waitsOn(part.when);
+      waitingOf(run).push({ day: run.day + part.after * (when ? WAIT_MOST_OF_DAYS : 1), owner, by, units: [...part.units], order: part.order, marks, under, ...(when ? { when } : {}) });
       continue;
     }
     const given = standingAs(run, owner, by, part, marks) ?? run.give({ owner, by, ...part.order, units: part.units, ...marks });
@@ -258,8 +293,27 @@ export const giveDueParts = (run) => {
   const waiting = waitingOf(run);
   if (waiting.length === 0) return;
   const byId = new Map(run.troops.map((troop) => [troop.id, troop]));
+  // Whether what a part waits on is so (formationKinds.js later).
+  const ready = (entry) => {
+    const { when } = entry;
+    if (!when) return false;
+    if (when.kind === "ring") return ringClosed(run, entry.owner, when.at);
+    const lead = when.units.map((id) => byId.get(id)).filter((troop) => troop && !troop.gone);
+    if (lead.length === 0) return true;
+    if (when.kind === "drawn") return lead.some((troop) => troop.fought || troop.pinned);
+    let gone = 0;
+    let counted = 0;
+    when.units.forEach((id, at) => {
+      const troop = byId.get(id);
+      const from = when.from?.[at];
+      if (!troop || troop.gone || !Array.isArray(from)) return;
+      gone += kmBetween(from[0], from[1], troop.lng, troop.lat, run.atlas.measure);
+      counted += 1;
+    });
+    return counted > 0 && gone / counted >= when.km;
+  };
   run.formationParts = waiting.filter((entry) => {
-    if (entry.day > run.day) return true;
+    if (entry.day > run.day && !ready(entry)) return true;
     const units = entry.units.filter((id) => {
       const troop = byId.get(id);
       return troop && !troop.gone && troop.orderId === entry.under[id];

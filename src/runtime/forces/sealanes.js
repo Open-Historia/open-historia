@@ -206,6 +206,9 @@ const lanesFrom = (atlas, sea, from) => {
   return lanes;
 };
 
+// The most voyages a map keeps worked out: past it, they are worked out again as they are asked for.
+const SEA_WAYS_KEPT_MOST = 20000;
+
 // Whether the harbours a few lanes out from some harbours are all there is of their water (a lake, a closed bay)
 // and none of `wanted` is among them: then no way leads from them to those, and nobody need search for one.
 const CLOSED_WATER_MOST = 80;
@@ -235,11 +238,19 @@ export const seaWay = (atlas, fromRegion, toRegion, { near = null, toward = null
   const starts = sea.byRegion.get(fromRegion);
   const goals = sea.byRegion.get(toRegion);
   if (!starts || !goals) return null;
-  // (Kept by the two regions: the same voyage is asked for every day it lasts, by everybody making it.)
-  const kept = sea.ways.get(fromRegion * 65536 + toRegion);
+  // (Kept: the same voyage is asked for every day it lasts, by everybody making it. Which harbours it sails from and
+  // lands at depends on `near` and `toward`, so a way is kept by them as well as by the two regions: kept by the
+  // regions alone, the first asker's way was every later one's, and what a run came to hung on who had asked first,
+  // in this run or an earlier one on the same map, on one core or on several. That no water joins two regions is
+  // the same whoever asks: that is kept by the regions alone.)
+  const pair = fromRegion * 65536 + toRegion;
+  if (sea.ways.get(pair) === null) return null;
+  const key = `${pair}|${near ? `${near[0]},${near[1]}` : ""}|${toward ? `${toward[0]},${toward[1]}` : ""}`;
+  const kept = sea.ways.get(key);
   if (kept !== undefined) return kept;
   const remember = (way) => {
-    sea.ways.set(fromRegion * 65536 + toRegion, way);
+    if (sea.ways.size >= SEA_WAYS_KEPT_MOST) sea.ways.clear();
+    sea.ways.set(way === null ? pair : key, way);
     return way;
   };
   if (shutIn(atlas, sea, goals, new Set(starts)) || shutIn(atlas, sea, starts, new Set(goals))) return remember(null);

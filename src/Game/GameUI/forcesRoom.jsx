@@ -59,6 +59,7 @@ import { normalizeAirStrikeOrders, normalizeAirStrikes, strikeRadiusOf } from ".
 import { airReachOf, airUnitsOf, strikableStructures } from "../../runtime/fronts/airStrikeOps.js";
 import { MEN_PER_FORMATION } from "../../runtime/forces/constants.js";
 import { kmBetween } from "../../runtime/forces/globe.js";
+import { wayAshore } from "../../runtime/forces/ashore.js";
 import { advanceFor, advanceOrder, advanceReach, compassOf, roughKm } from "../../runtime/forces/advance.js";
 import { formationOrder, formationReach, formationWay, planFormations } from "../../runtime/forces/formationShape.js";
 import { armySizeOf, stationsOf } from "../../runtime/forces/muster.js";
@@ -665,8 +666,11 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
 
   // What is named on the map with a tool in hand (Map/ForcesTools.jsx, WarRoomTools.jsx).
   const atlasRef = useRef(view?.atlas ?? null);
+  // (Who holds each region in the records: an advance's arrows go straight out from each stretch of the front. advance.js)
+  const landOfRef = useRef(view?.landOf ?? null);
   useEffect(() => {
     atlasRef.current = view?.atlas ?? null;
+    landOfRef.current = view?.landOf ?? null;
   }, [view]);
   // (And who holds the ground, the player and its towns, for the town a call-up is to form up nearest; and the forces,
   // for an advance's arrows.)
@@ -698,16 +702,22 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
         // A way drawn: they go along it, by each place on it in turn, to its end (the points that keep its shape, as
         // an order keeps them: formationShape.js formationWay). One place named: they go there.
         const drawn = way.length >= 2 ? formationWay(way, { measure: atlasRef.current?.measure }) : null;
-        // (Not the places it begins with on or behind the formations picked out: they would turn back to them first.)
-        const picked = new Set(pickedRef.current);
-        const body = (forcesRef.current?.formations ?? NO_ROWS).filter((formation) => picked.has(formation.id));
-        const to = drawn ? drawn.way[drawn.way.length - 1] : way[way.length - 1];
-        const via = drawn ? wayFromBody(drawn.way.slice(0, -1), to, body, atlasRef.current?.measure) : [];
-        await giveOrderRef.current(via.length > 0 ? { kind: "move", to, via } : { kind: "move", to });
+        // (Its places over the water brought ashore, those far out at sea left out: runtime/forces/ashore.js.)
+        const atlas = atlasRef.current;
+        const kept = atlas ? wayAshore(atlas, drawn ? drawn.way : [way[way.length - 1]]) : drawn ? drawn.way : [way[way.length - 1]];
+        if (!kept) setNotice("There is no land there.");
+        else {
+          // (Not the places it begins with on or behind the formations picked out: they would turn back to them first.)
+          const picked = new Set(pickedRef.current);
+          const body = (forcesRef.current?.formations ?? NO_ROWS).filter((formation) => picked.has(formation.id));
+          const to = kept[kept.length - 1];
+          const via = wayFromBody(kept.slice(0, -1), to, body, atlas?.measure);
+          await giveOrderRef.current(via.length > 0 ? { kind: "move", to, via } : { kind: "move", to });
+        }
       } else if (named === "advance" && way?.length >= 2) {
         // An advance: each formation picked out along its own arrow, the way and as far as the one dragged, as the map
         // showed them while it was dragged (runtime/forces/advance.js; Map/AdvanceLayers.jsx).
-        const plan = advanceFor({ drawn: way, forces: forcesRef.current, player: playerRef.current, picked: pickedRef.current, atlas: atlasRef.current });
+        const plan = advanceFor({ drawn: way, forces: forcesRef.current, player: playerRef.current, picked: pickedRef.current, atlas: atlasRef.current, landOf: landOfRef.current });
         const order = advanceOrder(plan);
         if (!order) setNotice("None of the formations picked out can go that way.");
         else {
@@ -723,7 +733,9 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
         if (!town) setNotice("Your country has no town to call men up in.");
         else setWarRoom({ callup: { at: town.at, name: where.town || where.region } });
       } else if (named === "fallback" && place) {
-        await giveOrderRef.current({ kind: "withdraw", to: place });
+        const back = atlasRef.current ? wayAshore(atlasRef.current, [place]) : [place];
+        if (!back) setNotice("There is no land there.");
+        else await giveOrderRef.current({ kind: "withdraw", to: back[0] });
       } else if (named === "take" && place) {
         const region = regionAt();
         if (!region) setNotice("There is no land there.");

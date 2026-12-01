@@ -63,6 +63,8 @@
 
 import { ARRIVED_KM, ATTACK_STOP, CONTACT_KM, FRONTAGE, LINE_GAP, SEEK_KM, SPREAD_KM, TAKE_KM } from "./constants.js";
 import { KM_PER_DEGREE, arcTan2, bearingOf, cosine, cosineOfDegrees, drawFrom, homeLng, kmBetween, localKm, offsetBy, placeAlong, sine, spiralStep, unwrapLng, wayKm } from "./globe.js";
+import { ashore } from "./ashore.js";
+import { fallBackPlace, holdTheLine, keepTheFront } from "./front.js";
 import { mayStand } from "./march.js";
 import { intentDay, intentMorning, keepToIntent } from "./intent.js";
 import { nameKey } from "./parties.js";
@@ -524,7 +526,33 @@ const taskOfTake = (run, order) => {
     }
     // It keeps to the place it was making for while that is still to be taken, and is not well behind it: ground
     // the line has gone past is the reserve's to see to, and falls by itself once it is cut off.
-    const behindOf = (gx, gy) => (gx - x) * fx + (gy - y) * fy;
+    // (Ahead of it is outward from where it stands: toward the nearest of the ground still to be taken, its own way
+    // forward. One arrow for the whole order turned those on a curved front along it, or back on themselves; each now
+    // faces straight out from its own stretch of the front, as the old engine's general advance did. Where it stands on
+    // that ground already, the way the order faces. Settled the first time the formation is read for the regions gone at
+    // now, and kept, as the order's own facing is: one that turned as it went would cross its own lane.)
+    let nx = fx;
+    let ny = fy;
+    const outwardKey = `${order.id}|${order.waveKey}`;
+    if (troop.outward?.key === outwardKey) [nx, ny] = troop.outward.way;
+    else {
+      let least = Infinity;
+      let near = -1;
+      for (let at = 0; at < places.length; at += 1) {
+        const square = (xs[at] - x) * (xs[at] - x) + (ys[at] - y) * (ys[at] - y);
+        if (square < least) {
+          least = square;
+          near = at;
+        }
+      }
+      const km = Math.sqrt(least);
+      if (near >= 0 && km > BESIDE * TAKE_KM[run.era]) {
+        nx = (xs[near] - x) / km;
+        ny = (ys[near] - y) / km;
+      }
+      troop.outward = { key: outwardKey, way: [nx, ny] };
+    }
+    const behindOf = (gx, gy) => (gx - x) * nx + (gy - y) * ny;
     const kept = troop.sweepGoal;
     if (kept && kmBetween(troop.lng, troop.lat, kept[0], kept[1], measure) > ARRIVED_KM && !friend(ground.holderAt(kept[0], kept[1], kept[2]))) {
       const [kx, ky] = localKm(kept[0], kept[1], middle[0], middle[1], measure);
@@ -658,16 +686,45 @@ const taskOfAttack = (run, order) => {
   else close(run, order, "done", "no enemy formation is left there to fight");
 };
 
+// A formation given a way drawn on the map joins it where it already is. The war room draws the way from where the
+// drag began, and that place is among the formations picked out, not behind them: one already beside the way, or past
+// its first places, went back to them first (it had got to none of them: march.js counts only those it reaches). So on
+// the day the order is given each formation is counted past every place it stands within JOIN_KM of, or nearer the
+// place after it than that place itself is: it is beside that place or beyond it. The way's end is never passed so.
+// (The old engine's routes did the same: a troop beside the first stretch, or near its first point, skipped it.)
+export const JOIN_KM = 20;
+const joinWay = (run, order) => {
+  const { measure } = run.atlas;
+  const points = [...order.via, order.to ?? order.via[order.via.length - 1]];
+  for (const troop of order.troops) {
+    if (troop.region < 0 || (order.passed[troop.id] ?? 0) > 0) continue;
+    let at = 0;
+    while (at < order.via.length) {
+      const [place, next] = [points[at], points[at + 1]];
+      const here = kmBetween(troop.lng, troop.lat, place[0], place[1], measure);
+      if (here > JOIN_KM && kmBetween(troop.lng, troop.lat, next[0], next[1], measure) >= kmBetween(place[0], place[1], next[0], next[1], measure)) break;
+      at += 1;
+    }
+    if (at > 0) order.passed[troop.id] = at;
+  }
+};
+
 const taskOfPlace = (run, order, kind) => {
   const goals = goalsOf(run, order);
   // Along a way drawn on the map, each makes for the next place on it it has not got to, and goes on from there
   // along the rest (`then`) as far as its day takes it; the march counts each it gets to in the order's `passed`.
   // In an advance, each along its own arrow.
-  const along = Array.isArray(order.via) && order.via.length > 0 ? wayAhead(run, order, goals) : order.arrows ? arrowsAhead(order, goals) : null;
-  if (along && !order.passed) order.passed = {};
+  const drawnWay = Array.isArray(order.via) && order.via.length > 0;
+  if ((drawnWay || order.arrows) && !order.passed) order.passed = {};
+  // (Joined where each stands, the day it is given: joinWay.)
+  if (drawnWay && order.issued === run.dateOf(run.day)) joinWay(run, order);
+  const along = drawnWay ? wayAhead(run, order, goals) : order.arrows ? arrowsAhead(order, goals) : null;
+  // (Each place it is sent to ashore: one drawn over the water is the nearest land to it. ashore.js)
+  const kept = run.ashoreKept ?? (run.ashoreKept = new Map());
+  const land = (place) => (place ? ashore(run.atlas, place, kept) ?? place : place);
   order.troops.forEach((troop, index) => {
-    const way = along ? along[index] : null;
-    const goal = way ? way[0] ?? null : goals[index];
+    const way = along ? along[index].map(land) : null;
+    const goal = way ? way[0] ?? null : land(goals[index]);
     troop.task = { kind, goal, region: -1, regions: null, prey: null, forced: order.pace === "forced", trespass: order.trespass, ...(way && way.length > 1 ? { then: way.slice(1), passing: order.passed } : {}) };
   });
   // (Whether everybody is there is told once the places they end at are held apart: standApart, arrivals.)
@@ -1009,10 +1066,16 @@ export const assignTasks = (run) => {
   }
   // The player's orders are an intent: each one's formations look round them as one group (intent.js).
   intentDay(run);
-  // A broken formation falls back, whatever it was told.
+  // Those holding a line between orders give ground, slide to the fighting and come up behind a front gone on (front.js).
+  holdTheLine(run);
+  // Those conquering keep their rank and their room, and are pressed aside by strong defenders ahead (front.js).
+  keepTheFront(run);
+  // A broken formation falls back, whatever it was told: to one place, straight back where it can (front.js
+  // fallBackPlace), chosen once each time it breaks.
   for (const troop of run.troops) {
     if (troop.gone || !troop.out) continue;
-    troop.task = { kind: "back", goal: troop.refuge ?? null, region: -1, regions: null, prey: null, forced: false, trespass: true };
+    if (!troop.backTo || troop.backTo.refuge !== troop.refuge) troop.backTo = { refuge: troop.refuge, place: fallBackPlace(run, troop) };
+    troop.task = { kind: "back", goal: troop.backTo.place ?? null, region: -1, regions: null, prey: null, forced: false, trespass: true };
   }
   formUp(run);
   standApart(run);

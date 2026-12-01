@@ -96,7 +96,10 @@ test("the same war goes further for the side the level favours", async () => {
   const hard = await lost("impossible", "Aland");
   const soft = await lost("very-easy", "Aland");
   assert.ok(hard < soft, `the side that fights the player loses less where the level is harder: ${hard} against ${soft}`);
-  assert.ok(await lost("impossible", "Borduria") >= await lost("very-easy", "Borduria"), "and the player's troops no less");
+  // (The player's troops fare no better: what is left of them. What they lose counts what was made good of them before
+  // they went, which a longer fight gives them more of.)
+  const left = async (difficulty, owner) => (await runTurnForces(turnOf(invasion(), { players: ["Borduria"], difficulty }))).forces.formations.filter((formation) => formation.owner === owner).reduce((sum, formation) => sum + formation.strength, 0);
+  assert.ok(await left("impossible", "Borduria") <= await left("very-easy", "Borduria"), "and the player's troops no better");
 });
 
 test("the story is told the level where it weighs the land war, and nothing at Medium", () => {

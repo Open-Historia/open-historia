@@ -1,7 +1,7 @@
 // Run: node --test src/runtime/forces/run.test.js
 import test from "node:test";
 import assert from "node:assert/strict";
-import { FRONTAGE, LINE_DAYS, STOCK_DAYS, SURRENDER_DAYS, UNMANNED_SHARE } from "./constants.js";
+import { FRONTAGE, LINE_DAYS, POCKET_DAYS, STOCK_DAYS, SURRENDER_DAYS, UNMANNED_SHARE } from "./constants.js";
 import { kmBetween } from "./globe.js";
 import { normalizeForces } from "./state.js";
 import { war, worldOf } from "./testKit.js";
@@ -242,17 +242,18 @@ test("ground taken has no supply line until one is laid through it, region by re
   assert.ok(Object.keys(stored).every((id) => stored[id] < 1));
 });
 
-test("troops cut off from their country go dry and surrender to the enemy at hand", () => {
+test("troops cut off from their country give themselves up to the enemy at hand, after a pocket's days", () => {
   // Aland's pocket: one region of its own with Borduria's ground all round it and no coast, and one of Borduria's watching it.
   const world = worldOf({ layout: ["BBB", "BAB", "BBB"], legend, wars: atWar, sovereign: {} });
   const pocket = world.stand("Aland", 1, 1);
   world.order({ owner: "Aland", kind: "hold", units: [pocket.id] });
   world.stand("Borduria", 1, 0);
   const run = world.begin({ sovereignOf: (id) => (id === world.id(1, 1) ? "Borduria" : world.map.owners.get(id)) });
-  const dry = firstDay(run, 60, () => troopOf(run, pocket).stock <= 0);
-  assert.ok(dry >= STOCK_DAYS[2] && dry <= STOCK_DAYS[2] * 2 + 2, `it lives on its stock for a while (${dry})`);
-  const gone = dry + 1 + firstDay(run, 60, () => troopOf(run, pocket).gone);
-  assert.ok(gone - dry >= SURRENDER_DAYS - 1 && gone - dry <= SURRENDER_DAYS + 12, `then it gives up (${gone - dry} days later)`);
+  // A held pocket gives up after its days (pockets.js), before its stock is gone: as the old engine's did. (It lived on
+  // its stock, and then ten days more.)
+  const gone = firstDay(run, 60, () => troopOf(run, pocket).gone);
+  assert.ok(gone >= POCKET_DAYS - 2 && gone <= POCKET_DAYS + 1, `it gives up after a pocket's days (${gone})`);
+  assert.ok(gone < STOCK_DAYS[2] + SURRENDER_DAYS, "well before it would have starved");
   assert.equal(troopOf(run, pocket).fate, "surrendered");
   assert.equal(run.result().losses.find((entry) => entry.owner === "Aland").surrendered, 1);
   // With nobody of the enemy's near to give itself up to, it wastes away where it stands instead.
@@ -439,4 +440,51 @@ test("the same world, orders and seed give the same days, and the first days of 
   const a2 = same.stand("Aland", 0, 2, { east: -0.1 });
   same.order({ owner: "Aland", kind: "attack", units: [a2.id], target: "Borduria" });
   assert.notEqual(other.run(5).at(d.id).strength, same.run(5).at(d2.id).strength);
+});
+
+test("men asked for while a call-up is still coming in come in on their own days, not the next morning", () => {
+  const kit = worldOf({ layout: ["AAAA", "AAAA"], legend, cities: [{ name: "Acity", lng: 20.75, lat: 51.75, population: 1e6, capital: true }] });
+  kit.stand("Aland", 0, 0);
+  const table = Array.from({ length: 60 }, (_, day) => Math.min(1, day / 60));
+  const run = kit.begin({ armySizeOf: () => 500, musterOf: () => ({ table }) });
+  const count = () => run.troops.filter((troop) => !troop.gone).length;
+  run.callUp("Aland", 60);
+  for (let day = 0; day < 45; day += 1) run.step();
+  const before = count();
+  run.callUp("Aland", 40);
+  run.step();
+  assert.ok(count() - before <= 2, `a day after asking for 40 more, ${count() - before} came`);
+  assert.deepEqual(run.callups.map((callup) => callup.want), [60, 40], "two call-ups, each with its own days");
+  const kept = normalizeForces(run.result().forces).callups;
+  assert.equal(kept.length, 2, "and both are kept");
+});
+
+test("an order or a mode given in the run finds a country's formations however its name is written, as the story and the staffs write it", () => {
+  const kit = worldOf({ layout: ["AAB"], legend, wars: atWar });
+  const troop = kit.stand("Aland", 0, 0);
+  const run = kit.begin();
+  const order = run.give({ owner: "aland", by: "story", kind: "hold", units: [troop.id] });
+  assert.ok(order, "an order given as the story spells the name");
+  assert.equal(order.owner, "Aland", "kept under the name its formations carry");
+  assert.equal(run.setMode(" ALAND ", [troop.id], "attack"), 1, "and a mode set the same way");
+});
+
+test("a war ended or stilled by a ceasefire is no incursion: those on the other's ground stand, defending, and their orders against him are given up", () => {
+  for (const status of ["ended", "ceasefire"]) {
+    const kit = worldOf({ layout: ["AABB"], legend, wars: atWar });
+    const taker = kit.stand("Aland", 0, 2, { mode: "conquer" });
+    const sent = kit.stand("Aland", 0, 1, { mode: "conquer" });
+    kit.stand("Borduria", 0, 3, { mode: "defend" });
+    const order = kit.order({ owner: "Aland", kind: "take", units: [sent.id], regions: [kit.id(0, 3)] });
+    const run = kit.begin();
+    run.step();
+    run.setWars([war("Aland", "Borduria", { status })]);
+    run.step();
+    run.step();
+    assert.deepEqual([...run.incursionPairs], [], `${status}: no incursion made`);
+    assert.equal(run.relations.hostile("Aland", "Borduria"), false, `${status}: nobody fights on`);
+    assert.deepEqual([troopOf(run, taker).mode, troopOf(run, sent).mode], ["defend", "defend"], `${status}: both stand, defending`);
+    const closed = run.orders.find((entry) => entry.id === order.id);
+    assert.deepEqual([closed.state, closed.reason], ["stopped", "the war it was given for is over"]);
+  }
 });

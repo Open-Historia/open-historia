@@ -163,16 +163,23 @@ export const frameOf = (scene) => {
   return { origin, km, toFlat, toPlace, left: xs.length > 0 ? Math.min(...xs) : 0, right: xs.length > 0 ? Math.max(...xs) : 0 };
 };
 
-// A place the scene's ground lets a formation stand on, from a flat place: where it is in the sea, the nearest place
-// on land back from it toward its own side, else in toward the middle of the front. null where there is none.
-const landed = (scene, frame, x, y) => {
+// A place the scene's ground lets a formation stand on, from a flat place: the place itself where it may stand there
+// (the scene's `land`: its own side's ground, and in an attack the enemy's; never the sea, nor a third country's,
+// deploy.js); else the nearest of the places back from it toward its own side, or in toward the middle of the front
+// (of a ring, in toward its `middle`), that is its own side's ground (`own`); else the nearest of those it may
+// stand on at all. null where there is none.
+const landed = (scene, frame, x, y, middle = null) => {
   const gap = gapOf(scene.era);
   const land = typeof scene.ground?.land === "function" ? scene.ground.land : () => true;
-  for (let back = 0; back <= 8; back += 1) {
-    for (const share of [1, 0.5, 0]) {
-      const place = frame.toPlace(x * share, y - (back * gap) / 2);
-      if (land(place[0], place[1])) return [round5(place[0]), round5(place[1])];
-    }
+  const own = typeof scene.ground?.own === "function" ? scene.ground.own : land;
+  const first = frame.toPlace(x, y);
+  if (land(first[0], first[1])) return [round5(first[0]), round5(first[1])];
+  const tried = [];
+  if (middle) for (const share of [0.75, 0.5, 0.25, 0]) tried.push(frame.toPlace(middle[0] + (x - middle[0]) * share, middle[1] + (y - middle[1]) * share));
+  else for (let back = 0; back <= 8; back += 1) for (const share of [1, 0.5, 0]) tried.push(frame.toPlace(x * share, y - (back * gap) / 2));
+  for (const fits of [own, land]) {
+    const place = tried.find((entry) => fits(entry[0], entry[1]));
+    if (place) return [round5(place[0]), round5(place[1])];
   }
   return null;
 };
@@ -267,12 +274,14 @@ const placed = (scene, frame, units, given0, closed = false) => {
   const flats = closed ? given0.slice(0, count) : given0.slice(0, count).sort((one, other) => one[0] - other[0] || one[1] - other[1]);
   const from = units.slice(0, count).map((unit) => frame.toFlat(unit.lng, unit.lat));
   const given = count <= UNCROSSED_MOST ? uncrossedPlaces(from, flats, { along: (point) => point[0], closed }) : inTurn(from, flats);
+  // (A ring's middle: a place of it that may not be stood on is moved in toward it. landed)
+  const middle = closed && flats.length > 0 ? [flats.reduce((sum, point) => sum + point[0], 0) / flats.length, flats.reduce((sum, point) => sum + point[1], 0) / flats.length] : null;
   const slots = {};
   const kept = [];
   const places = [];
   for (let at = 0; at < count; at += 1) {
     const flat = flats[given[at]];
-    const place = landed(scene, frame, flat[0], flat[1]);
+    const place = landed(scene, frame, flat[0], flat[1], middle);
     if (!place) continue;
     slots[units[at].id] = place;
     kept.push(units[at]);
@@ -306,8 +315,19 @@ const going = (scene, role, units, regions, extra = {}) => {
   if (units.length === 0 || ids.length === 0) return null;
   return { role, units: units.map((unit) => unit.id), order: { kind: scene.aim === "strike" ? "attack" : "take", regions: ids }, ...extra };
 };
-// A part that waits so many days at its jump-off before it goes.
-const later = (part, days, wait) => (part ? { ...part, after: days, ...(wait ? { wait: wait.order } : {}) } : null);
+// A part that waits at its jump-off before it goes: for what it waits on (`when`), or so many days at the most.
+// "Phases by the ground, not the calendar": an encirclement's blow went in on its third day whether or not the ring had
+// closed, a main thrust after two whether or not the feint had drawn anybody. Now a part waits on:
+//   { kind: "advanced", after: role, km }   the part it follows has gone so far in (a wedge's point, a blitzkrieg's
+//                                           spearhead, the row or the step before)
+//   { kind: "ring", at }                    the ring round the pocket at that place is closed (intent.js ringClosed)
+//   { kind: "drawn", after: role }          the feint has drawn the enemy: it is in a fight
+// and goes the day that is so; where it is not, it goes all the same after WAIT_MOST_OF_DAYS times its days (deploy.js
+// giveDueParts), so that nothing waits for ever on what may never come.
+export const WAIT_MOST_OF_DAYS = 3;
+const later = (part, days, wait, when = null) => (part ? { ...part, after: days, ...(wait ? { wait: wait.order } : {}), ...(when ? { when } : {}) } : null);
+// How far in the part a wing or shoulder follows must have gone before it steps off: half a line's link.
+const inKmOf = (era) => LINK_KM[eraOf(era)] / 2;
 
 // The targets of an attack in the order they lie across the front, each with where across it (x) its door is.
 const across = (scene, frame) => list(scene.targets).map((target) => {
@@ -421,8 +441,8 @@ const LAYOUTS = {
       at: point.index,
       parts: [
         going(scene, "point", spear, [point, ...deeperOf(scene, point, POINT_DEEP)]),
-        later(going(scene, "left wing", left, leftTargets.length > 0 ? leftTargets : [point]), WING_DAYS),
-        later(going(scene, "right wing", right, rightTargets.length > 0 ? rightTargets : [point]), WING_DAYS),
+        later(going(scene, "left wing", left, leftTargets.length > 0 ? leftTargets : [point]), WING_DAYS, null, { kind: "advanced", after: "point", km: inKmOf(scene.era) }),
+        later(going(scene, "right wing", right, rightTargets.length > 0 ? rightTargets : [point]), WING_DAYS, null, { kind: "advanced", after: "point", km: inKmOf(scene.era) }),
       ],
     };
   },
@@ -444,7 +464,7 @@ const LAYOUTS = {
     const rows = Math.min(COLUMN_ROWS, near.length);
     const size = Math.ceil(near.length / rows);
     const parts = [];
-    for (let row = 0; row * size < near.length; row += 1) parts.push(later(going(scene, `row ${row + 1}`, near.slice(row * size, (row + 1) * size), way), row * ROW_DAYS));
+    for (let row = 0; row * size < near.length; row += 1) parts.push(later(going(scene, `row ${row + 1}`, near.slice(row * size, (row + 1) * size), way), row * ROW_DAYS, null, row > 0 ? { kind: "advanced", after: `row ${row}`, km: gapOf(scene.era) } : null));
     return { at: axis.index, parts };
   },
   // The armour massed on the narrowest, weakest place and driving deep beyond it, conquering; the infantry a day
@@ -461,8 +481,8 @@ const LAYOUTS = {
       at: breach.index,
       parts: [
         going(scene, "spearhead", pools.armour, [breach, ...deeperOf(scene, breach, BLITZ_DEEP)]),
-        later(going(scene, "left shoulder", left, shoulders[0] ? [shoulders[0]] : [breach]), FOLLOW_DAYS),
-        later(going(scene, "right shoulder", right, shoulders[1] ? [shoulders[1]] : [breach]), FOLLOW_DAYS),
+        later(going(scene, "left shoulder", left, shoulders[0] ? [shoulders[0]] : [breach]), FOLLOW_DAYS, null, { kind: "advanced", after: "spearhead", km: inKmOf(scene.era) }),
+        later(going(scene, "right shoulder", right, shoulders[1] ? [shoulders[1]] : [breach]), FOLLOW_DAYS, null, { kind: "advanced", after: "spearhead", km: inKmOf(scene.era) }),
         guns,
       ],
     };
@@ -504,7 +524,7 @@ const LAYOUTS = {
       at: pocket.index,
       parts: [
         closing ? { ...closing, mode: scene.aim === "strike" ? "attack" : "conquer" } : null,
-        later(going(scene, "blow", strike, [pocket]), RING_DAYS, jumpOff),
+        later(going(scene, "blow", strike, [pocket]), RING_DAYS, jumpOff, { kind: "ring", at: pocket.at }),
       ],
     };
   },
@@ -525,7 +545,7 @@ const LAYOUTS = {
       at: main.index,
       parts: [
         { role: "feint", units: feinting.map((unit) => unit.id), order: { kind: "attack", regions: [decoy.id] } },
-        later(going(scene, "main thrust", body, [main, ...deeperOf(scene, main, POINT_DEEP)]), FEINT_DAYS, jumpOff),
+        later(going(scene, "main thrust", body, [main, ...deeperOf(scene, main, POINT_DEEP)]), FEINT_DAYS, jumpOff, { kind: "drawn", after: "feint" }),
       ],
     };
   },
@@ -540,7 +560,7 @@ function echelon(scene, frame, pools, side) {
   for (let step = 0; step < steps; step += 1) {
     const ours = units.slice(Math.floor((step * units.length) / steps), Math.floor(((step + 1) * units.length) / steps));
     const theirs = targets.slice(Math.floor((step * targets.length) / steps), Math.floor(((step + 1) * targets.length) / steps));
-    parts.push(later(going(scene, `step ${step + 1}`, ours, theirs), step * ECHELON_DAYS));
+    parts.push(later(going(scene, `step ${step + 1}`, ours, theirs), step * ECHELON_DAYS, null, step > 0 ? { kind: "advanced", after: `step ${step}`, km: gapOf(scene.era) } : null));
   }
   return { at: targets[0]?.index ?? null, parts };
 }

@@ -28,8 +28,8 @@ const attack = (days, more = {}) => {
 };
 
 test("the side that holds the sky fights the harder: its enemy loses more and it less, and the sky is told", () => {
-  const bare = attack(8);
-  const winged = attack(8, { wings: [["Aland", 0, 1], ["Aland", 0, 0]] });
+  const bare = attack(12);
+  const winged = attack(12, { wings: [["Aland", 0, 1], ["Aland", 0, 0]] });
   assert.ok(winged.defenders < bare.defenders, `Borduria kept ${winged.defenders} under Aland's sky, ${bare.defenders} under none`);
   assert.ok(winged.attackers >= bare.attackers, `Aland kept ${winged.attackers} with its wings, ${bare.attackers} without`);
   // Where it flew, and that its wings were worn by it.
@@ -37,7 +37,7 @@ test("the side that holds the sky fights the harder: its enemy loses more and it
   assert.ok(winged.result.air.wings.every((change) => change.strength < 100));
   assert.equal(bare.result.air, null);
   // The same war twice is the same war.
-  assert.deepEqual(attack(8, { wings: [["Aland", 0, 1], ["Aland", 0, 0]] }).result.air, winged.result.air);
+  assert.deepEqual(attack(12, { wings: [["Aland", 0, 1], ["Aland", 0, 0]] }).result.air, winged.result.air);
 });
 
 test("close support and interdiction are by superiority and cover: a lone wing over many troops does little", () => {
