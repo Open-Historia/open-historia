@@ -35,7 +35,9 @@ import { landWorth, mixOf, readMilitary } from "../../runtime/fronts/military.js
 import { forceGroupDescription, normalizeGroupOp } from "../../runtime/groups.js";
 import { FULL_STRENGTH, LAND_KINDS, MEN_PER_FORMATION } from "../../runtime/forces/constants.js";
 import { armySizeOf } from "../../runtime/forces/muster.js";
-import { createCommander } from "../../runtime/forces/planner.js";
+import { PLANS, createCommander } from "../../runtime/forces/planner.js";
+import { FAIR_EDGE, edgeOfDifficulty } from "../../runtime/forces/tilt.js";
+import { normalizeWarOutcomes } from "../../runtime/warOutcomes.js";
 import { createForcesRun } from "../../runtime/forces/run.js";
 import { createStaff } from "../../runtime/forces/staff.js";
 import { carryOutStoryOrder } from "../../runtime/forces/storyOrders.js";
@@ -48,6 +50,84 @@ import { eventPartyNames } from "./eventParties.js";
 // three plans its network puts first, each tried four days ahead on a copy of the war. Only where what it has learnt
 // is a network (plannerPolicy.js); "Both": a detailed reading and a small search in a game (the owner, 2026-11-18).
 export const COMMANDER_SEARCH = Object.freeze({ shortlist: 3, days: 4 });
+// Who leads a country that fights a person, by the game's difficulty: "Difficulty sets the commander: Easy gets the
+// plainer commander, Normal the current one, Hard one that also weighs your likely replies" (the owner, 2026-10-16,
+// of the old battlefields, runtime/fronts/mind/commanders.js). On the forces engine the commander is one network with
+// a search of more or fewer plans: the plainer decides by its network alone and tries nothing (a shortlist of one);
+// the current one tries the three it puts first; the thorough one tries every plan there is. A country that fights no
+// person is led by the current one at every level, and one a scenario's designer meant to lose (its warOutcomes) by
+// the plainer one, at every level.
+export const COMMANDER_PLAINER = Object.freeze({ shortlist: 1, days: 4 });
+export const COMMANDER_THOROUGH = Object.freeze({ shortlist: PLANS.length, days: 4 });
+export const COMMANDER_OF_DIFFICULTY = Object.freeze({
+  "very-easy": COMMANDER_PLAINER,
+  easy: COMMANDER_PLAINER,
+  medium: COMMANDER_SEARCH,
+  hard: COMMANDER_THOROUGH,
+  "very-hard": COMMANDER_THOROUGH,
+  impossible: COMMANDER_THOROUGH,
+});
+
+// Of the wars, the countries that fight a person: on a side of a war that is not over with a country (or group) a
+// person plays on the other side, and none on their own. The countries beside a person, and those in a war with
+// people on both sides, are weighed by nothing: nobody is handicapped against another player. Name keys.
+export const facingPlayers = (wars, players) => {
+  const played = new Set(list(players).map((name) => nameKey(name)).filter(Boolean));
+  const facing = new Set();
+  if (played.size === 0) return facing;
+  for (const war of list(wars)) {
+    if (clean(war?.status) === "ended") continue;
+    const sides = [list(war?.sideA), list(war?.sideB)].map((side) => side.map((name) => nameKey(name)).filter(Boolean));
+    for (const at of [0, 1]) {
+      if (sides[at].some((key) => played.has(key)) || !sides[1 - at].some((key) => played.has(key))) continue;
+      for (const key of sides[at]) facing.add(key);
+    }
+  }
+  return facing;
+};
+// Of the wars, the countries a scenario's designer meant to lose them (warOutcomes.js): the loser of an outcome, in a
+// war not over with its winner on the other side. Name keys.
+export const meantLosers = (wars, outcomes) => {
+  const rules = normalizeWarOutcomes(outcomes);
+  const losers = new Set();
+  if (rules.length === 0) return losers;
+  for (const war of list(wars)) {
+    if (clean(war?.status) === "ended") continue;
+    const sides = [list(war?.sideA), list(war?.sideB)].map((side) => new Set(side.map((name) => nameKey(name))));
+    for (const rule of rules) {
+      for (const at of [0, 1]) if (sides[at].has(nameKey(rule.loser)) && sides[1 - at].has(nameKey(rule.winner))) losers.add(nameKey(rule.loser));
+    }
+  }
+  return losers;
+};
+// What a country's troops are given by the difficulty (runtime/forces/tilt.js): the level's edge to one that fights a
+// person, nothing to anyone else.
+//   facing   facingPlayers
+export const difficultyEdgeOf = (difficulty, facing) => {
+  const edge = edgeOfDifficulty(difficulty);
+  return (owner) => (edge !== FAIR_EDGE && facing.has(nameKey(owner)) ? edge : FAIR_EDGE);
+};
+// The commanders of a run, one for each search (createCommander), chosen for each country as it looks: a staff's
+// `command` (runtime/forces/staff.js), in one go or in two halves as the one it is given looks.
+export const commanderByDifficulty = ({ difficulty, facing, losers, pool }) => {
+  const made = new Map();
+  const commanderFor = (search) => made.get(search) ?? made.set(search, createCommander({ search, pool })).get(search);
+  const searchOf = (owner) => {
+    const key = nameKey(owner);
+    if (losers.has(key)) return COMMANDER_PLAINER;
+    return facing.has(key) ? COMMANDER_OF_DIFFICULTY[fold(difficulty)] ?? COMMANDER_SEARCH : COMMANDER_SEARCH;
+  };
+  const command = (run, owner, posture) => commanderFor(searchOf(owner))(run, owner, posture);
+  command.prepare = (run, owner, posture) => {
+    const chosen = commanderFor(searchOf(owner));
+    if (typeof chosen.prepare === "function") return chosen.prepare(run, owner, posture);
+    chosen(run, owner, posture);
+    return null;
+  };
+  command.pool = pool;
+  command.searchOf = searchOf;
+  return command;
+};
 
 // The mark on what the engine itself wrote into a turn's events: the same as
 // the old engine's, so that a turn applied a second time takes it out again
@@ -162,7 +242,11 @@ export const forcesMoments = ({ events = [], warsBefore = [], warsAfter = null, 
 //             (runtime/forces/tracks.js): for a turn's run, whose forces the world keeps
 //   pool      the cores the commanders' copies of the war are tried on, together (runtime/forces/trialPool.js): the
 //             run is then stepped by stepAsync (runTurnForces), and comes to the same days as without
-export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, fromDate = "", requestedDays = 0, toDate = "", seed = "", era = 2, players = [], events = [], warsAfter = null, postures = [], access = null, seaOpen = null, military = true, terrainAreas = [], script = [], command = null, drawFills = false, recordTracks = false, pool = null } = {}) => {
+//   difficulty  the game's difficulty (runtime/difficulty.js): the edge the countries that fight a person are given
+//             (tilt.js), and who leads them (COMMANDER_OF_DIFFICULTY)
+//   outcomes  the scenario's wars meant to end one way (warSettings outcomes): their losers are led by the plainer commander
+//   edgeOf    (owner) => more of an edge, beside the difficulty's (a blockade's shortage: forcesApply.js), multiplied in
+export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, fromDate = "", requestedDays = 0, toDate = "", seed = "", era = 2, players = [], events = [], warsAfter = null, postures = [], access = null, seaOpen = null, military = true, terrainAreas = [], script = [], command = null, drawFills = false, recordTracks = false, pool = null, difficulty = "", outcomes = [], edgeOf = null } = {}) => {
   const span = forcesSpan({ fromDate, toDate, requestedDays, events });
   const moments = forcesMoments({ events, warsBefore: world.wars, warsAfter, postures, fromDate, days: span.days, dayOf: span.dayOf });
   const byDay = new Map();
@@ -174,6 +258,17 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
   const menOf = menOfPeople(readers, { military });
   const played = new Set(list(players).map((name) => nameKey(name)));
   for (const formation of normalizeForces(world.forces).formations) underArms.set(fold(formation.owner), (underArms.get(fold(formation.owner)) ?? 0) + (formation.strength / FULL_STRENGTH) * MEN_PER_FORMATION[era]);
+  // Who fights a person, and who was meant to lose, by the wars as they stand and as the ledger leaves them.
+  const wars = [...list(world.wars), ...list(warsAfter)];
+  const facing = facingPlayers(wars, players);
+  const losers = meantLosers(wars, outcomes);
+  const byDifficulty = difficultyEdgeOf(difficulty, facing);
+  const more = typeof edgeOf === "function" ? edgeOf : null;
+  const edgeFor = (owner) => {
+    const base = byDifficulty(owner);
+    const also = more ? more(owner) : null;
+    return also ? { power: base.power * also.power, pace: base.pace * also.pace, reserves: base.reserves * also.reserves, mend: base.mend * also.mend } : base;
+  };
   return {
     atlas,
     forces: world.forces,
@@ -203,7 +298,9 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
     // and a call-up may be of one. runtime/forces/troopTypes.js)
     unitTypes: world.unitTypes,
     mixOf: (owner) => (military ? mixOf(militaryOf(owner)) : null),
-    armySizeOf: (owner) => armySizeOf(typeof readers.strengthOf === "function" ? readers.strengthOf(owner) : 1),
+    // (As many more or fewer as its edge's reserves say: tilt.js.)
+    armySizeOf: (owner) => Math.round(armySizeOf(typeof readers.strengthOf === "function" ? readers.strengthOf(owner) : 1) * edgeFor(owner).reserves),
+    edgeOf: edgeFor,
     musterOf: readers.musterOf,
     // The men it can still call on: all its people can give, less those under arms already.
     menLeft: (owner) => Math.max(0, menOf(owner) - (underArms.get(fold(owner)) ?? 0)),
@@ -211,7 +308,8 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
     script: [...list(script), ...moments.filter((moment) => moment.script).map((moment) => ({ day: moment.day, ...moment.script }))],
     // Every country nobody plays is led by the commander (runtime/forces/planner.js): it reads its war and
     // decides, by what it has learnt, which way of fighting it calls for.
-    staff: createStaff({ players, postureOf: (owner) => leaning.get(fold(owner)) ?? "attack", command: typeof command === "function" ? command : createCommander({ search: COMMANDER_SEARCH, pool }) }),
+    // (By the difficulty, for those that fight a person: commanderByDifficulty.)
+    staff: createStaff({ players, postureOf: (owner) => leaning.get(fold(owner)) ?? "attack", command: typeof command === "function" ? command : commanderByDifficulty({ difficulty, facing, losers, pool }) }),
     onDay: (run, day) => {
       for (const moment of byDay.get(day) ?? []) {
         if (moment.wars) run.setWars(moment.wars);

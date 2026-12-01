@@ -44,7 +44,9 @@ import { bodyReport, bodyText, holdingsOf, holdingsText, readGround } from "../.
 import { readFrontMap, warStagesOf } from "./frontApply.js";
 import { forcesAllowed, forcesOn, onOldBattlefields } from "./frontsGate.js";
 import { engineRegionsOf, frontWorldReaders } from "./frontTurn.js";
-import { forcesOnEvents, forcesSpan, landSpawnsAsOrders, menOfPeople, runTurnForces, stripForcesOps } from "./forcesTurn.js";
+import { COMMANDER_OF_DIFFICULTY, COMMANDER_PLAINER, COMMANDER_THOROUGH, facingPlayers, forcesOnEvents, forcesSpan, landSpawnsAsOrders, menOfPeople, runTurnForces, stripForcesOps } from "./forcesTurn.js";
+import { difficultyMeta, normalizeDifficulty } from "../../runtime/difficulty.js";
+import { FAIR_EDGE, edgeOfDifficulty } from "../../runtime/forces/tilt.js";
 import { forcesNewsBlock, playerForcesNews } from "./forcesNews.js";
 
 export { forcesAllowed, forcesOn, onOldBattlefields };
@@ -123,6 +125,10 @@ const settingOf = async ({ world, game, campaignId, loadRegions }) => {
     era,
     military,
     players: humanCountriesOf(game),
+    // The game's difficulty and the scenario's wars meant to end one way: what the countries that fight a person are
+    // given, and who leads them (forcesTurn.js forcesInput).
+    difficulty: normalizeDifficulty(game?.difficulty),
+    outcomes: list(settings.outcomes),
     terrainAreas: settings.mechanics.terrain === true ? normalizeTerrainAreas(terrainAreasOf(world)).filter((area) => area.level > 0) : [],
     holderOf: (region) => clean(groupAreas[atlas.regions[region].id]) || readers.controllerOf(atlas.regions[region].id),
     weightOf: readers.strengthOf,
@@ -216,6 +222,8 @@ const fight = async ({ world, game, campaignId, loadRegions, signal, fromDate, t
     postures,
     access: setting.access,
     military: setting.military,
+    difficulty: setting.difficulty,
+    outcomes: setting.outcomes,
     terrainAreas: setting.terrainAreas,
     pause: pauseFor(signal),
     // (After every day the run gives way to the page; and while the commanders' copies of the war are tried on other
@@ -271,7 +279,7 @@ export const forecastTurnForces = async ({ world = {}, game = {}, campaignId = "
     // player's focus to count among the player's business.
     if (value) {
       value.news = playerForcesNews(value.result, { players: fought.setting.players, wars: world?.wars });
-      value.block = forcesLiveBlock(value, { world, atlas: fought.setting.atlas, cities: fought.setting.cities, readers: fought.setting.readers, player: clean(game?.country), players: fought.setting.players, posts: isActiveFeatureEnabled("socialMedia") });
+      value.block = forcesLiveBlock(value, { world, atlas: fought.setting.atlas, cities: fought.setting.cities, readers: fought.setting.readers, player: clean(game?.country), players: fought.setting.players, posts: isActiveFeatureEnabled("socialMedia"), difficulty: fought.setting.difficulty });
     }
     foreseen.set(key, value);
     while (foreseen.size > FORESEEN_KEPT) foreseen.delete(foreseen.keys().next().value);
@@ -355,6 +363,22 @@ const some = (items, write) => {
   return items.length > NAMES ? `${shown.join("; ")}; and ${items.length - NAMES} more` : shown.join("; ");
 };
 
+// What the model is told of the difficulty where it weighs the land war (forcesTurn.js forcesInput): the edge the
+// countries that fight a person are given, and who leads them, so that the story directs them as they are. "" at
+// Medium, or where no country nobody plays fights a person.
+export const forcesDifficultyRule = (difficulty, { wars = [], players = [] } = {}) => {
+  const edge = edgeOfDifficulty(difficulty);
+  if (edge === FAIR_EDGE || facingPlayers(wars, players).size === 0) return "";
+  const level = difficultyMeta(difficulty).label;
+  const percent = (value) => `${Math.round(value * 100)}%`;
+  const figures = `they fight at ${percent(edge.power)} of their strength, march at ${percent(edge.pace)} of their pace and may field ${percent(edge.reserves)} of the formations their weight gives them`;
+  const search = COMMANDER_OF_DIFFICULTY[normalizeDifficulty(difficulty)];
+  const leader = search === COMMANDER_THOROUGH ? "its most thorough commander, who weighs every plan" : search === COMMANDER_PLAINER ? "its plainer commander" : "its usual commander";
+  return edge.power > 1
+    ? `The difficulty is ${level}: the game gives the troops of the countries that fight a player's country an edge (${figures}), and they are led by ${leader}. Direct them to use it: they attack where they stand the stronger and do not wait to be attacked.`
+    : `The difficulty is ${level}: the game holds back the troops of the countries that fight a player's country (${figures}), and they are led by ${leader}. Direct them with the caution that calls for.`;
+};
+
 // The [Forces] block of a time skip's prompt: the period as it was fought
 // before the story was asked for, and how each war stands. "" where there is nothing to tell.
 //   forecast   what forecastTurnForces returned
@@ -362,9 +386,10 @@ const some = (items, write) => {
 //   player     the game's country, whose army is described
 //   players    the countries people play (the game's country alone when not given)
 //   posts      whether the answer writes Rostra's posts (the socialMedia feature)
+//   difficulty the game's difficulty (forcesDifficultyRule)
 // It opens with what the players' own troops did, by their own orders, and what the world is to do about it
 // (forcesNews.js): that is news, and the story answers it in the same period.
-export const forcesLiveBlock = (forecast, { world = {}, atlas = null, cities = [], readers = null, player = "", players = null, posts = false } = {}) => {
+export const forcesLiveBlock = (forecast, { world = {}, atlas = null, cities = [], readers = null, player = "", players = null, posts = false, difficulty = "" } = {}) => {
   if (!forecast?.result) return "";
   const { result } = forecast;
   const people = (Array.isArray(players) ? players : [player]).map(clean).filter(Boolean);
@@ -375,6 +400,8 @@ export const forcesLiveBlock = (forecast, { world = {}, atlas = null, cities = [
     ...(news ? [news] : []),
     `The land war is fought by the game itself, on the map: every country's army is its formations, each doing one thing: standing at ease, stationed in a base, defending a line, attacking the enemy's troops, or conquering. Only troops that are conquering take ground: the ground they walk over as they go forward, so a border runs wherever they have pushed it, inside a region as readily as between two, and a town is taken the day the ground it stands on is. Below is how the days from ${forecast.fromDate} to ${forecast.toDate} go if you say nothing more of the fighting: tell them that way. You are the author: where the story needs the ground to be otherwise by a date, say what is to be so, and where it needs an army raised, sent, held back or lost, say so, as [Directing the War] tells: the armies make it so. You place no troop yourself.`,
   ];
+  const rule = forcesDifficultyRule(difficulty, { wars: world?.wars, players: people });
+  if (rule) lines.push(rule);
   // The scenario's own troop types (runtime/forces/troopTypes.js), by their names: what each is, and how the story
   // raises one.
   const types = troopTypesOf(world?.unitTypes);

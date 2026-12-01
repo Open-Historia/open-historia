@@ -49,6 +49,7 @@ import { keepRunApart } from "./separation.js";
 import { FORCES_VERSION, MODES, SEATED, formationRecord, modeFitsOrder, modeForOrder, modeOf, normalizeForces, orderRecord } from "./state.js";
 import { consume, feedTroops, readLevels, writeLevels } from "./supply.js";
 import { claimGround, settleGround } from "./taking.js";
+import { FAIR_EDGE, readEdge } from "./tilt.js";
 import { assignTasks } from "./tasks.js";
 import { createTrackRecorder, writeTracks } from "./tracks.js";
 import { fieldableTypes, mixTypesOf, troopFigures, troopTypeOf, troopTypesOf } from "./troopTypes.js";
@@ -112,6 +113,9 @@ const terrainOf = (atlas, areas) => {
 //                    (troopTypes.js) has its figures, a call-up may name one, and a country's call-ups are partly of
 //                    those it may field that the scenario gives a share of its fielders' armies (muster.js makeupOf)
 //   menLeft          (owner) => the men it can still call on for replacements (Infinity where nobody counts)
+//   edgeOf           (owner) => its edge (tilt.js): { power, pace, mend } on its troops as each is enlisted, power on
+//                    how hard they strike and are hurt, pace on their march, mend on their replacements (reserves is
+//                    the caller's, on armySizeOf). None, every figure 1
 //   seaOpen          (owner) => false where it cannot bring supply in by sea (a blockade)
 //   armySizeOf       (owner) => all the formations it can field (muster.js armySizeOf of its weight)
 //   musterOf         (owner) => { table }: the share of a call-up that has come in on each day since it began
@@ -285,6 +289,7 @@ export const createForcesRun = (input = {}) => {
   const unitTypes = troopTypesOf(input.unitTypes);
   run.unitTypes = unitTypes;
   const menLeft = typeof input.menLeft === "function" ? input.menLeft : () => Infinity;
+  const edgeOf = typeof input.edgeOf === "function" ? (owner) => readEdge(input.edgeOf(owner)) : () => FAIR_EDGE;
 
   run.say = (entry) => run.log.push({ day: run.day, date: dateOf(run.day), ...entry });
 
@@ -293,16 +298,19 @@ export const createForcesRun = (input = {}) => {
     const figures = type ? troopFigures(type) : figuresOf(formation) ?? ORDINARY;
     const quality = Number(qualityOf(formation.owner));
     const ground = Number(figures.ground);
+    const edge = edgeOf(formation.owner);
     const troop = {
       ...formation,
       at: run.troops.length,
       key: nameKey(formation.owner),
       // (`placed`: the regions a copy's formations are known to stand in, by their ids. planner.js)
       region: input.placed?.get(formation.id) ?? atlas.regionAt(formation.lng, formation.lat),
-      quality: quality > 0 ? quality : 1,
+      quality: (quality > 0 ? quality : 1) * edge.power,
       attack: Number(figures.attack) > 0 ? Number(figures.attack) : 1,
-      toughness: Number(figures.toughness) > 0 ? Number(figures.toughness) : 1,
-      speed: Number(figures.speed) > 0 ? Number(figures.speed) : 1,
+      toughness: (Number(figures.toughness) > 0 ? Number(figures.toughness) : 1) * edge.power,
+      speed: (Number(figures.speed) > 0 ? Number(figures.speed) : 1) * edge.pace,
+      // (How fast it is brought back up to strength, against an ordinary formation's: its country's edge, tilt.js.)
+      mend: edge.mend,
       // How broad the ground it takes is, against an ordinary formation's: its troop type's (taking.js); 0 takes none.
       brush: Number.isFinite(ground) && ground >= 0 ? ground : 1,
       mode: modeOf(formation),
@@ -784,7 +792,7 @@ export const createForcesRun = (input = {}) => {
       }
       // Replacements reach one at rest where supply does.
       if (!troop.fought && still && troop.feed >= 0.5 && troop.strength < FULL_STRENGTH) {
-        const wanted = Math.min(FULL_STRENGTH - troop.strength, REPLACE_PER_DAY * troop.feed);
+        const wanted = Math.min(FULL_STRENGTH - troop.strength, REPLACE_PER_DAY * troop.mend * troop.feed);
         const men = (wanted / FULL_STRENGTH) * MEN_PER_FORMATION[era];
         const entry = run.drawn.get(troop.key) ?? { owner: troop.owner, men: 0 };
         if (menLeft(troop.owner) - entry.men >= men) {
