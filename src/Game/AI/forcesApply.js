@@ -42,6 +42,8 @@ import { troopTypeName, troopTypesOf } from "../../runtime/forces/troopTypes.js"
 import { describeUnitType } from "../../runtime/unitTypes.js";
 import { bodyReport, bodyText, holdingsOf, holdingsText, readGround } from "../../runtime/forces/report.js";
 import { readFrontMap, warStagesOf } from "./frontApply.js";
+import { boardsOf } from "./frontPlans.js";
+import { readOperations } from "../../runtime/forces/operations.js";
 import { forcesAllowed, forcesOn, onOldBattlefields } from "./frontsGate.js";
 import { engineRegionsOf, frontWorldReaders } from "./frontTurn.js";
 import { forcesOnEvents, forcesSpan, landSpawnsAsOrders, menOfPeople, runTurnForces, stripForcesOps } from "./forcesTurn.js";
@@ -228,6 +230,9 @@ const fight = async ({ world, game, campaignId, loadRegions, signal, fromDate, t
     // against it. runtime/forces/intel.js)
     spies: isActiveFeatureEnabled("espionage") ? list(world?.spies) : [],
     difficulty: clean(game?.difficulty),
+    // (Every Board's operations under way that happen at a place, the player's, a seat's, those of the countries
+    // nobody plays and those the story opened: their troops are sent. runtime/forces/operations.js)
+    operations: readOperations(boardsOf(world, game)),
   });
   // What fell for being surrounded, each pocket made one shape for the map to close in on (its fills' outlines the
   // engine traced, and the regions it took whole).
@@ -264,7 +269,7 @@ export const forecastTurnForces = async ({ world = {}, game = {}, campaignId = "
   const fromDate = clean(game?.gameDate);
   const target = clean(toDate) || fromDate;
   const round = (Number(game?.round) || 1) + 1;
-  const key = [clean(campaignId), round, fromDate, target, Number(requestedDays) || 0, hashOf(JSON.stringify([world?.forces ?? null, world?.wars ?? null, world?.regionOwnershipOverrides ?? null, world?.groupAreas ?? null, world?.fortifications ?? null, list(world?.spies).map((spy) => [spy?.owner, spy?.target, spy?.status]), clean(game?.difficulty)]))].join("|");
+  const key = [clean(campaignId), round, fromDate, target, Number(requestedDays) || 0, hashOf(JSON.stringify([world?.forces ?? null, world?.wars ?? null, world?.regionOwnershipOverrides ?? null, world?.groupAreas ?? null, world?.fortifications ?? null, list(world?.spies).map((spy) => [spy?.owner, spy?.target, spy?.status]), clean(game?.difficulty), readOperations(boardsOf(world, game))]))].join("|");
   if (foreseen.has(key)) return foreseen.get(key);
   try {
     const startedAt = Date.now();

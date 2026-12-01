@@ -64,6 +64,8 @@
 //                 from: { regionId: [[to, base, [[since, row], ...]], ...] } (goneOf below; null where the run that
 //                 wrote the forces kept no such record)
 //     tracks      the way each formation went in the last run, made small (tracks.js), for the map's arrows
+//     sent        [projectId, ...]: the Board's operations under way whose troops have been sent (operations.js):
+//                 each is sent once while it is under way
 //     feints      [{ id, owner, way, troops, at }]: diversions a player drew to be stolen and never made (the war
 //                 room's Diversion): a way, from his side toward where it ends, made to look like so many
 //                 formations, and the day it was drawn. An agent of another country's that he has turned sends it
@@ -413,6 +415,8 @@ export const orderRecord = (value) => {
     // The formation it is part of, where a country nobody plays deployed its troops in one (deploy.js), and the place
     // it was laid out at, by its name: told in words (formationNames.js formationPhrase), never as it is kept.
     ...(shape ? { shape, shapeAt: clean(value.shapeAt, 80) } : {}),
+    // The Board's operation it carries out, by the operation's id (operations.js), where it was given for one.
+    ...(clean(value.operation, 160) ? { operation: clean(value.operation, 160) } : {}),
     state,
     reason: clean(value.reason, 200),
     closed: clean(value.closed, 40),
@@ -766,13 +770,16 @@ const readForces = (value) => {
   const mustered = musteredOf(value.mustered);
   const guessed = musteredOf(value.guessed);
   const known = knownOf(value.known);
+  const sent = [...new Set(list(value.sent).map((id) => clean(id, 160)).filter(Boolean))].slice(0, SENT_MOST);
   const feints = feintsOf(value.feints);
   for (const feint of feints) {
     const number = Number(/(\d+)$/.exec(feint.id)?.[1]);
     if (Number.isFinite(number) && number >= next) next = number + 1;
   }
-  return read({ v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), clock: Math.round(numberIn(value.clock, 0, 1e7, 0)), claims, bases: basesOf(value.bases, claims), shares: sharesOf(value.shares, claims), spots: spotsOf(value.spots, claims), callups: callupsOf(value.callups), mustered, guessed, perPoint: perPointOf(value.perPoint, mustered, formations), seated: seatedOf(value.seated, formations), filled: filledOf(value.filled), gone: goneOf(value.gone), tracks: tracksOf(value.tracks, seen), ...(feints.length > 0 ? { feints } : {}), ...(known.length > 0 ? { known } : {}) });
+  return read({ v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), clock: Math.round(numberIn(value.clock, 0, 1e7, 0)), claims, bases: basesOf(value.bases, claims), shares: sharesOf(value.shares, claims), spots: spotsOf(value.spots, claims), callups: callupsOf(value.callups), mustered, guessed, perPoint: perPointOf(value.perPoint, mustered, formations), seated: seatedOf(value.seated, formations), filled: filledOf(value.filled), gone: goneOf(value.gone), tracks: tracksOf(value.tracks, seen), ...(sent.length > 0 ? { sent } : {}), ...(feints.length > 0 ? { feints } : {}), ...(known.length > 0 ? { known } : {}) });
 };
+// The Board's operations kept as sent: as many as the Boards hold.
+const SENT_MOST = 240;
 
 // The diversions drawn to be stolen, read through their bounds: so many a country at most.
 export const FEINTS_PER_OWNER_MOST = 6;
@@ -928,7 +935,8 @@ export const withFormations = (forces, given) => {
 // and who commands its armies are its own.
 export const forcesForViewer = (forces, viewer) => {
   // (What another government was told its agents carried off is its own: withKnownPlans gives each its own.)
-  const { known: _known, feints = [], ...all } = normalizeForces(forces);
+  // (Which of the Boards' operations have been sent names other countries' operations: the host's alone.)
+  const { known: _known, sent: _sent, feints = [], ...all } = normalizeForces(forces);
   const mine = (owner) => clean(owner).toLowerCase() === clean(viewer).toLowerCase();
   return read({
     ...all,

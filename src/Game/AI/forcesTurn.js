@@ -40,6 +40,7 @@ import { createForcesRun } from "../../runtime/forces/run.js";
 import { createStaff } from "../../runtime/forces/staff.js";
 import { forcesEdgeOf } from "../../runtime/forces/edge.js";
 import { forewarnStaff } from "../../runtime/forces/intel.js";
+import { carryOutOperations } from "../../runtime/forces/operations.js";
 import { carryOutStoryOrder } from "../../runtime/forces/storyOrders.js";
 import { nameKey } from "../../runtime/forces/parties.js";
 import { normalizeForces } from "../../runtime/forces/state.js";
@@ -167,7 +168,10 @@ export const forcesMoments = ({ events = [], warsBefore = [], warsAfter = null, 
 //   spies     the world's agents, where the game has espionage: a country nobody plays digs in against the attacks
 //             its agents carry off (runtime/forces/intel.js forewarnStaff). [] where it has none
 //   difficulty  the game's: the edge it gives the countries fighting a player (runtime/forces/edge.js)
-export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, fromDate = "", requestedDays = 0, toDate = "", seed = "", era = 2, players = [], events = [], warsAfter = null, postures = [], access = null, seaOpen = null, military = true, terrainAreas = [], script = [], command = null, drawFills = false, recordTracks = false, pool = null, spies = [], difficulty = "" } = {}) => {
+//   operations  the Boards' operations under way that move troops (runtime/forces/operations.js readOperations): on
+//             the first day those not yet sent are, and those no longer under way are called off. null leaves the
+//             Boards out
+export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, fromDate = "", requestedDays = 0, toDate = "", seed = "", era = 2, players = [], events = [], warsAfter = null, postures = [], access = null, seaOpen = null, military = true, terrainAreas = [], script = [], command = null, drawFills = false, recordTracks = false, pool = null, spies = [], difficulty = "", operations = null } = {}) => {
   const span = forcesSpan({ fromDate, toDate, requestedDays, events });
   const moments = forcesMoments({ events, warsBefore: world.wars, warsAfter, postures, fromDate, days: span.days, dayOf: span.dayOf });
   const byDay = new Map();
@@ -227,6 +231,8 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
       forewarn: list(spies).length > 0 ? forewarnStaff({ spies, feints: normalizeForces(world.forces).feints, played: players }) : null,
     }),
     onDay: (run, day) => {
+      // (The Boards' operations, through the same door as every order, before any staff looks: operations.js.)
+      if (day === 0 && Array.isArray(operations)) run.sent = carryOutOperations(run, operations, { sent: normalizeForces(world.forces).sent, played });
       for (const moment of byDay.get(day) ?? []) {
         if (moment.wars) run.setWars(moment.wars);
         if (moment.holder) run.setHolder(moment.holder.regionId, moment.holder);
