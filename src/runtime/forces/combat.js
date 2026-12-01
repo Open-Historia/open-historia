@@ -44,10 +44,11 @@ import { wearLines, worksDefence } from "./works.js";
 const tiredFactor = (troop) => 1 - (1 - TIRED_LEAST) * troop.tired;
 
 // What a formation brings to a fight it presses, before it is shared out.
-export const attackOf = (troop) => (troop.strength / 100) * troop.attack * troop.quality * (KIND_ATTACK[troop.kind] ?? 1) * stockFactor(troop, STARVED_ATTACK) * tiredFactor(troop);
+// (And the sky over it: close support where its side holds it, air.js.)
+export const attackOf = (troop) => (troop.strength / 100) * troop.attack * troop.quality * (KIND_ATTACK[troop.kind] ?? 1) * stockFactor(troop, STARVED_ATTACK) * tiredFactor(troop) * (troop.airPunch ?? 1);
 // What it takes to hurt it: standing its ground (behind its works or its line, on its ground), or met in the open.
 export const defenceOf = (run, troop, standing) => {
-  const base = troop.toughness * (KIND_DEFENCE[troop.kind] ?? 1) * stockFactor(troop, STARVED_DEFENCE);
+  const base = troop.toughness * (KIND_DEFENCE[troop.kind] ?? 1) * stockFactor(troop, STARVED_DEFENCE) * (troop.airGuard ?? 1);
   if (!standing) return base;
   const ground = troop.region >= 0 ? 1 + TERRAIN_DEFENCE_PER_LEVEL * run.terrain[troop.region] : 1;
   // (Troops at ease are caught as they are: the ground helps them, a defender's readiness does not.)

@@ -45,6 +45,7 @@ import { createDirector } from "./director.js";
 import { kmBetween } from "./globe.js";
 import { createGround } from "./ground.js";
 import { admiralty } from "./admiralty.js";
+import { airResult, enlistWings, flyTroops, interceptCarried, skyDay, wearWings } from "./air.js";
 import { commandSea, enlistFleets, fightAtSea, fleetEvening, fleetsResult, landCargo, landTroops, launchFleets, layDown, orderFleets, pressBlockades, raiseFleet, sailFleets, seaResult, stowCargo } from "./naval.js";
 import { drawLines } from "./lines.js";
 import { fileNearby, sheetOf } from "./nearby.js";
@@ -353,6 +354,11 @@ export const createForcesRun = (input = {}) => {
   // The fleets, and those aboard them (naval.js).
   const seaWorthOf = typeof input.seaWorthOf === "function" ? input.seaWorthOf : () => 1;
   enlistFleets(run, stored, { figuresOf, qualityOf: (owner) => seaWorthOf(owner), daysSince: input.daysSince });
+  // What a country can carry by sea is its transports' where the game keeps navies, its shipping where it does not.
+  run.seaWorthOf = seaWorthOf;
+  run.naviesKept = input.navies === true;
+  // The wings over the war, and the bombs that fall on it (air.js).
+  enlistWings(run, input);
 
   // ---- what the caller and the staffs may do on a day ------------------------------------
 
@@ -850,10 +856,13 @@ export const createForcesRun = (input = {}) => {
     markDanger(run);
     // (Who commands the water this morning: what comes in by sea comes through a coast its side keeps open.)
     commandSea(run);
+    // (Who holds the sky over each area this morning, and the bombs that fall today.)
+    skyDay(run);
     feedTroops(run);
     assignTasks(run);
     sailFleets(run);
     moveTroops(run);
+    flyTroops(run);
     // (However close they passed by one another on the way, at the end of the day nobody stands on another's place;
     // those aboard a ship are where it is.)
     keepRunApart(run);
@@ -863,6 +872,8 @@ export const createForcesRun = (input = {}) => {
     manLines(run.lines, run.troops, { friendly: run.relations.together, standing: run.standing, measure: atlas.measure });
     fightDay(run);
     fightAtSea(run);
+    // (And those afloat or flying that the enemy's wings, or his ships, catch on the way.)
+    interceptCarried(run);
     // (Those aboard a ship a battle held are where it was held.)
     stowCargo(run);
     landCargo(run);
@@ -873,6 +884,7 @@ export const createForcesRun = (input = {}) => {
     evening();
     fleetEvening(run);
     pressBlockades(run);
+    wearWings(run);
     // (The day's strokes laid down as what they came to, a row or two a region: ground.js layDown. A copy of the war
     // trying a plan keeps its few as they are.)
     if (run.fidelity !== TRIAL_FIDELITY) run.ground.layDown();
@@ -965,6 +977,8 @@ export const createForcesRun = (input = {}) => {
       fillsMade: run.fillsMade,
       // What was done at sea (naval.js seaResult): its battles, the blockades pressed, the water commanded. null for nothing.
       seas,
+      // What was done in the air (air.js airResult): where wings circled, the bombs' hits, the world's wings worn. null for nothing.
+      air: airResult(run),
     };
   };
 

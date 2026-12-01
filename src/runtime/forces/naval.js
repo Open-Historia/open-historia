@@ -761,7 +761,8 @@ export const fightAtSea = (run) => {
   // Troops at sea that a hostile warship has come upon today, with none of their own side's warships about to screen
   // them, are cut up as they sail (or go down, with their ships). Those aboard a transport are its to lose: above.
   for (const troop of run.troops) {
-    if (troop.gone || troop.region >= 0 || troop.aboard) continue;
+    // (Those flying are the air's to catch: air.js.)
+    if (troop.gone || troop.region >= 0 || troop.aboard || troop.flight) continue;
     let attack = 0;
     let screened = false;
     const sailed = kmBetween(troop.fromLng, troop.fromLat, troop.lng, troop.lat, measure);
