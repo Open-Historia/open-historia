@@ -304,6 +304,44 @@ const simplerRing = (ring, km, kx, ky, beyond, step) => {
   return out;
 };
 
+// An outline kept within what a world keeps of one (state.js: so many corners in all, polygons, and rings to a
+// polygon), made no smaller than it must be: as it is where it is within it; else made simpler (simplifyOutline), to
+// within `km` and then twice that again and again, until its corners are few enough; and then, where it still has too
+// many polygons or holes, or too many corners in them, its smallest polygons and holes let go, the largest kept. Over
+// the most, a world let the whole outline go: a part of a region, a day's taking, all of it.
+const FIT_TURNS_MOST = 16;
+const ringArea = (ring, kx, ky) => {
+  let twice = 0;
+  for (let at = 1; at < ring.length; at += 1) twice += (ring[at - 1][0] * ring[at][1] - ring[at][0] * ring[at - 1][1]) * kx * ky;
+  return Math.abs(twice) / 2;
+};
+const cornersIn = (shape) => shape.reduce((sum, polygon) => sum + polygon.reduce((count, ring) => count + ring.length, 0), 0);
+export const outlineWithin = (shape, { points, polygons, rings }, { km = 0.01, kx, ky, beyond = null, step = 1 } = {}) => {
+  let out = Array.isArray(shape) ? shape : [];
+  const within = () => out.length <= polygons && out.every((polygon) => polygon.length <= rings) && cornersIn(out) <= points;
+  if (within()) return out;
+  for (let turn = 0, tolerance = km; turn < FIT_TURNS_MOST && cornersIn(out) > points; turn += 1, tolerance *= 2) out = simplifyOutline(out, { km: tolerance, kx, ky, beyond, step });
+  if (within()) return out;
+  // (The largest first: a polygon's own area, its holes' left out of it.)
+  const sized = out.map((polygon, at) => ({ at, area: ringArea(polygon[0], kx, ky), rings: [polygon[0], ...polygon.slice(1).map((ring) => ({ ring, area: ringArea(ring, kx, ky) })).sort((one, other) => other.area - one.area).slice(0, rings - 1).map((entry) => entry.ring)] }));
+  sized.sort((one, other) => other.area - one.area || one.at - other.at);
+  const kept = [];
+  let count = 0;
+  for (const entry of sized) {
+    if (kept.length >= polygons) break;
+    const corners = entry.rings.reduce((sum, ring) => sum + ring.length, 0);
+    if (count + corners > points) {
+      if (count + entry.rings[0].length > points) continue;
+      kept.push({ at: entry.at, rings: [entry.rings[0]] });
+      count += entry.rings[0].length;
+      continue;
+    }
+    kept.push(entry);
+    count += corners;
+  }
+  return kept.sort((one, other) => one.at - other.at).map((entry) => entry.rings);
+};
+
 // An outline made small, as a world keeps a day's taking (ground.js DAY): each ring of each polygon as whole numbers,
 // [lng, lat, dLng, dLat, ...] in hundred-thousandths of a degree (about a metre), the first corner as it is and each
 // after it as the change from the one before, the ring's closing corner left off. A third of the outline written out.

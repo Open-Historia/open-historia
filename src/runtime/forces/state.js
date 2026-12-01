@@ -117,9 +117,11 @@
 //
 // Pure, and runs in bare node.
 
-import { ARMIES_MOST, BASE_WORKS_MOST, FORMATIONS_MOST, FORMATIONS_PER_OWNER_MOST, FULL_STRENGTH, GONE_ROOM_SHARE, GROUND_ROOM_MOST, LAND_KINDS, ORDERS_MOST } from "./constants.js";
+import { ARMIES_MOST, BASE_WORKS_MOST, FORMATIONS_MOST, FORMATIONS_PER_OWNER_MOST, FULL_STRENGTH, GONE_ROOM_SHARE, GROUND_ROOM_MOST, LAND_KINDS, ORDERS_MOST, SHAPE_MOST, SHAPE_POINTS_MOST, SHAPE_POLYGONS_MOST, SHAPE_RINGS_MOST } from "./constants.js";
+import { KM_PER_DEGREE, cosineOfDegrees } from "./globe.js";
 import { formationKindOf } from "./formationNames.js";
 import { FORMATIONS_PER_POINT, FORMATIONS_PER_POINT_FIRST } from "./muster.js";
+import { outlineWithin, packOutline, unpackOutline } from "./outline.js";
 import { emptyTracks, tracksOf } from "./tracks.js";
 
 export const FORCES_VERSION = 1;
@@ -433,21 +435,33 @@ const CLAIM_CORNERS_MORE = 30;
 // was taken from.
 const FILL_PLACES_MOST = 400;
 const FILL_FROM_MOST = 8;
-// A shape as the map draws it (a MultiPolygon's coordinates): its points in all, its polygons, a polygon's rings.
-const SHAPE_POINTS_MOST = 12000;
-const SHAPE_POLYGONS_MOST = 200;
-const SHAPE_RINGS_MOST = 64;
+// A shape as the map draws it (a MultiPolygon's coordinates): its points in all, its polygons, a polygon's rings
+// (constants.js SHAPE_MOST). One past them is made simpler, and its smallest pieces let go, never the whole of it
+// (outline.js outlineWithin): let go, a settled part of a region, or a day's taking, went with it. Read no further than
+// this many times them (a world no run wrote).
+const SHAPE_READ_TIMES = 16;
+// Kilometres to a degree across and up about an outline, for making it simpler (globe.js, no trigonometry).
+const scaleOf = (shape) => {
+  let lat = 0;
+  let count = 0;
+  for (const polygon of shape) for (const point of polygon[0] ?? []) {
+    lat += point[1];
+    count += 1;
+  }
+  const ky = KM_PER_DEGREE;
+  return { kx: Math.max(0.05, cosineOfDegrees(count > 0 ? lat / count : 0)) * ky, ky };
+};
+const fitted = (shape) => outlineWithin(shape, SHAPE_MOST, scaleOf(shape));
 // A drawn shape kept whole and rounded (to about a metre), or null where it cannot be one. An empty one is kept
 // as []: worked out, and nothing to draw.
 export const shapeOf = (value) => {
   if (!Array.isArray(value)) return null;
   const out = [];
-  let points = 0;
-  for (const polygon of value.slice(0, SHAPE_POLYGONS_MOST)) {
+  for (const polygon of value.slice(0, SHAPE_READ_TIMES * SHAPE_POLYGONS_MOST)) {
     const rings = [];
-    for (const ring of list(polygon).slice(0, SHAPE_RINGS_MOST)) {
+    for (const ring of list(polygon).slice(0, SHAPE_READ_TIMES * SHAPE_RINGS_MOST)) {
       const kept = [];
-      for (const point of list(ring)) {
+      for (const point of list(ring).slice(0, SHAPE_READ_TIMES * SHAPE_POINTS_MOST)) {
         const lng = Number(point?.[0]);
         const lat = Number(point?.[1]);
         if (!Number.isFinite(lng) || !Number.isFinite(lat) || Math.abs(lat) > 90) continue;
@@ -457,13 +471,12 @@ export const shapeOf = (value) => {
         if (rings.length === 0) break;
         continue;
       }
-      if (points + kept.length > SHAPE_POINTS_MOST) return null;
-      points += kept.length;
       rings.push(kept);
     }
     if (rings.length > 0) out.push(rings);
   }
-  return out;
+  const fit = fitted(out);
+  return fit === out ? out : fit.map((polygon) => polygon.map((ring) => ring.map(([lng, lat]) => [round(lng, 1e5), round(lat, 1e5)])));
 };
 const fillRowOf = (owner, row) => {
   const from = [...new Set(list(row?.[3]).map((name) => clean(name)).filter(Boolean))].slice(0, FILL_FROM_MOST);
@@ -498,21 +511,23 @@ const packedOf = (value) => {
   }
   const out = [];
   let points = 0;
-  for (const polygon of list(value).slice(0, SHAPE_POLYGONS_MOST)) {
+  for (const polygon of list(value).slice(0, SHAPE_READ_TIMES * SHAPE_POLYGONS_MOST)) {
     const rings = [];
-    for (const ring of list(polygon).slice(0, SHAPE_RINGS_MOST)) {
-      const numbers = wholeNumbers(ring, 2 * SHAPE_POINTS_MOST);
+    for (const ring of list(polygon).slice(0, SHAPE_READ_TIMES * SHAPE_RINGS_MOST)) {
+      const numbers = wholeNumbers(ring, 2 * SHAPE_READ_TIMES * SHAPE_POINTS_MOST);
       if (!numbers || numbers.length < 6) {
         if (rings.length === 0) break;
         continue;
       }
-      if (points + numbers.length / 2 > SHAPE_POINTS_MOST) return null;
       points += numbers.length / 2;
       rings.push(numbers);
     }
     if (rings.length > 0) out.push(rings);
   }
-  return out;
+  if (out.length <= SHAPE_POLYGONS_MOST && out.every((polygon) => polygon.length <= SHAPE_RINGS_MOST) && points <= SHAPE_POINTS_MOST) return out;
+  // (Past the most, written out, kept within it and made small again. A run keeps its days' takings within it: this is
+  // a world no run wrote, and the places such a one holds by its outline may be read a little otherwise near its edge.)
+  return packOutline(fitted(unpackOutline(out)));
 };
 const dayRowOf = (owner, row) => {
   const shape = packedOf(row?.[3]);

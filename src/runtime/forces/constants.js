@@ -144,6 +144,13 @@ export const GROUND_ROOM_LEAST = 200000;
 export const GROUND_ROOM_PER_DAY = 20000;
 export const GROUND_ROOM_MOST = 2000000;
 export const GONE_ROOM_SHARE = 0.5;
+// An outline as a world keeps it (a part of a region, a day's taking, a fill: state.js): so many corners in all, so
+// many polygons, and so many rings to a polygon at most. Past them it is made simpler, and then its smallest pieces
+// let go (outline.js outlineWithin), never the whole of it.
+export const SHAPE_POINTS_MOST = 12000;
+export const SHAPE_POLYGONS_MOST = 200;
+export const SHAPE_RINGS_MOST = 64;
+export const SHAPE_MOST = Object.freeze({ points: SHAPE_POINTS_MOST, polygons: SHAPE_POLYGONS_MOST, rings: SHAPE_RINGS_MOST });
 
 // ---- supply ----------------------------------------------------------------------------
 // The days of supply a formation carries, what a day costs it, and how fast it

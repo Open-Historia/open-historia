@@ -106,9 +106,9 @@
 // Pure, the same on every machine, and runs in bare node.
 
 import { inRegion, samplesOf } from "./atlas.js";
-import { CLAIMS_PER_REGION_MOST, GONE_ROOM_SHARE, GROUND_ROOM_LEAST, GROUND_ROOM_MOST, GROUND_ROOM_PER_DAY } from "./constants.js";
+import { CLAIMS_PER_REGION_MOST, GONE_ROOM_SHARE, GROUND_ROOM_LEAST, GROUND_ROOM_MOST, GROUND_ROOM_PER_DAY, SHAPE_MOST } from "./constants.js";
 import { unwrapLng } from "./globe.js";
-import { insideOutline, packOutline, simplifyOutline, traceOutline, unpackOutline } from "./outline.js";
+import { insideOutline, outlineWithin, packOutline, simplifyOutline, traceOutline, unpackOutline } from "./outline.js";
 import { nameKey } from "./parties.js";
 
 const list = (value) => (Array.isArray(value) ? value : []);
@@ -159,6 +159,9 @@ const unpackWays = (numbers) => {
 const DAY_HALVINGS = 8;
 // ...and made simpler to within this many kilometres (outline.js simplifyOutline): ten metres.
 const DAY_SIMPLER_KM = 0.01;
+// ...and where it runs on past its region's border, asked along a straight way every so many kilometres whether the way
+// lies beyond the border all along (outline.js simplifyOutline), as a part is made simpler.
+const PART_STEP_KM = 0.25;
 // Of the ways a day's strokes were laid along, a place is kept for every square this share of the region's places'
 // spacing across (supply.js joins what lies within nearly twice that spacing).
 const DAY_WAY_OF_SPACING = 0.5;
@@ -1224,7 +1227,8 @@ export const createGround = (atlas, holders, stored = {}) => {
     records.push(made);
     filedFor(region, records).add(made);
     ownerLaid(region, records, made);
-    if (outline || narrow) made.shape = traceFill(region, made, narrow ? { starts, within, areaKm2, step } : {});
+    // (Within what a world keeps of an outline: outlineWithin.)
+    if (outline || narrow) made.shape = keptOutline(region, traceFill(region, made, narrow ? { starts, within, areaKm2, step } : {}));
     if (taken.size === 0 && !(made.shape?.length > 0)) {
       // (Narrow ground with no outline to hold it by: nothing taken.)
       records.pop();
@@ -1388,7 +1392,9 @@ export const createGround = (atlas, holders, stored = {}) => {
     }));
     // (As a world keeps it, made small to a metre, and so as the run goes on asking it: read again, it is the same to
     // the last place.)
-    const packed = packOutline(simplifyOutline(traced, { km: DAY_SIMPLER_KM, kx: record.kx, ky: record.ky, beyond: outside, step: step / 2 }));
+    // (Within what a world keeps of an outline, before the places it holds the other way about are found: outlineWithin.)
+    const simpler = { km: DAY_SIMPLER_KM, kx: record.kx, ky: record.ky, beyond: outside, step: step / 2 };
+    const packed = packOutline(outlineWithin(simplifyOutline(traced, simpler), SHAPE_MOST, { ...simpler, km: 2 * DAY_SIMPLER_KM }));
     const shape = unpackOutline(packed);
     if (held.size === 0 && shape.length === 0) return null;
     const inside = shape.length > 0 ? insideOutline(shape) : () => false;
@@ -1619,6 +1625,21 @@ export const createGround = (atlas, holders, stored = {}) => {
     marked.delete(region);
     touch(region);
   };
+  // An outline within what a world keeps of one (constants.js SHAPE_MOST, outline.js outlineWithin): past it, made
+  // simpler and its smallest pieces let go, never the whole of it, as a world would have let it go.
+  const outsideOf = (region) => (lng, lat) => !inRegion(atlas, region, lng, lat);
+  const keptOutline = (region, shape) => {
+    const { kx, ky } = atlas.regions[region];
+    return outlineWithin(shape, SHAPE_MOST, { km: 2 * DAY_SIMPLER_KM, kx, ky, beyond: outsideOf(region), step: PART_STEP_KM });
+  };
+  // A part's outline as a world keeps it: traced to its edge (trace) and made simpler as a day's taking is, to within
+  // DAY_SIMPLER_KM, its corners where it runs on past the region's own border (beyond it, where nothing is asked) let
+  // go; and within what a world keeps of one. Traced at the edge of a large holding with every corner of the region's
+  // border it runs along, a part was past what a world keeps, and let go whole when the world was read.
+  const partOutline = (region, shape) => {
+    const { kx, ky } = atlas.regions[region];
+    return keptOutline(region, simplifyOutline(shape, { km: DAY_SIMPLER_KM, kx, ky, beyond: outsideOf(region), step: PART_STEP_KM }));
+  };
   // A band, fill, part or day's taking as a world keeps it.
   const rowOf = (record) => (record.part
     ? [record.o, PART, record.t, record.shape]
@@ -1763,7 +1784,8 @@ export const createGround = (atlas, holders, stored = {}) => {
     settle: (region, parts) => {
       const kept = list(parts)
         .filter((part) => clean(part?.owner) && Array.isArray(part?.shape) && part.shape.length > 0)
-        .map((part) => ({ part: true, o: clean(part.owner), key: nameKey(part.owner), t: clock, since: clock, shape: part.shape, inside: null }));
+        .map((part) => ({ part: true, o: clean(part.owner), key: nameKey(part.owner), t: clock, since: clock, shape: partOutline(region, part.shape), inside: null }))
+        .filter((part) => part.shape.length > 0);
       keepGone(region);
       freshIn.delete(region);
       laidBy.delete(region);

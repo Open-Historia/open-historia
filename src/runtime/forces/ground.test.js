@@ -332,6 +332,10 @@ test("a war ends with the ground as the troops left it: settled, owned, and read
   const forces = run.result().forces;
   assert.ok(forces.claims[id].every((row) => row[1] === "part"), "kept as parts, not strokes");
   assert.deepEqual(forces.claims[id].map((row) => row[0]), ["Borduria"]);
+  // (Made simpler as a day's taking is: where it runs on past the region's border, its corners are let go, and every
+  // place of the region is held as it was.)
+  const corners = (shape) => shape.flat(1).reduce((sum, ring) => sum + ring.length, 0);
+  assert.ok(corners(forces.claims[id][0][3]) < corners(run.ground.trace(region, "Borduria")) / 2, `${corners(forces.claims[id][0][3])} corners against ${corners(run.ground.trace(region, "Borduria"))} traced`);
   assert.equal(forces.bases[id], "Aland");
   assert.ok(forces.shares[id].Aland > 0.5 && forces.shares[id].Borduria > 0.2, JSON.stringify(forces.shares[id]));
   // Another evening changes nothing: settled ground stays as it is.
