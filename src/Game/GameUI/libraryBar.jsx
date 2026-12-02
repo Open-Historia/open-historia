@@ -5571,6 +5571,10 @@ const LibraryTopBar = ({ onOpenSettings }) => {
                       borderRadius: "10px",
                       fontSize: "0.86rem",
                       fontWeight: activeTab === tab.id ? 700 : 500,
+                      // Never squeezed under its name: with the Leaderboard
+                      // and the Account button the row is wider than a phone,
+                      // and it scrolls instead (overflowX above).
+                      flexShrink: 0,
                       minHeight: "2.35rem",
                       minWidth: "0",
                       padding: "0 0.85rem",
