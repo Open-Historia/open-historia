@@ -232,8 +232,10 @@ export const createTreeGround = (atlas, holders, stored = {}) => {
   // place's own region's painter left a sliver along every border the front reached.)
   const holderAt = (lng, lat, region = atlas.regionAt(lng, lat)) => {
     if (region < 0) return "";
-    let n = leafAt(lng, lat);
     const t = s.t;
+    // (A region nobody has painted is its holder's in the records, all of it: nothing to look for.)
+    if (!t.held.has(region)) return holders.holder(region);
+    let n = leafAt(lng, lat);
     if (n >= 0 && t.reg[n] !== region && (t.flag[n] & MIXED) && t.depth[n] >= FRONT_DEPTH - 2) {
       for (let edge = 0; edge < 3; edge += 1) {
         const m = acrossLeaf(n, edge);
