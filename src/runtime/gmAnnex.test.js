@@ -95,13 +95,13 @@ test("a region already the new owner's is left alone", () => {
 // ---- a country that holds regions in parts (dividedRegions.js) ---------------
 
 test("annexing a country hands over its parts, and leaves the others theirs", () => {
-  const shape = [[[[-84, 41], [-83, 41], [-83, 42], [-84, 42], [-84, 41]]]];
   const world = baseWorld({
     polityOverrides: { Canada: { code: "Canada", name: "Canada" }, Mexico: { code: "Mexico", name: "Mexico" }, "United States": { code: "United States", name: "United States" } },
     // Canada holds Ontario whole, 36% of the United States' Ohio, and 70% of its own Michigan.
     regionOwnershipOverrides: { ON: "Canada", OH: "United States", MI: "Canada" },
     forces: {
-      claims: { OH: [["Canada", "part", 3, shape]], MI: [["United States", "part", 3, shape]] },
+      // (Their ground as the ground tree's painted leaves, runtime/forces/tree/painted.js: a leaf each.)
+      tree: { v: 1, names: ["Canada", "United States"], regions: { OH: { c: [0, 20], h: [0, 1] }, MI: { c: [4096, 20], h: [1, 1] } } },
       bases: { OH: "United States", MI: "Canada" },
       shares: { OH: { "United States": 0.64, Canada: 0.36 }, MI: { Canada: 0.7, "United States": 0.3 } },
     },
