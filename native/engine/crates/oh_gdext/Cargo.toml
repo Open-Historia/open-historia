@@ -12,9 +12,13 @@ crate-type = ["cdylib"]
 godot.workspace = true
 ohmap = { path = "../ohmap" }
 ohfronts = { path = "../ohfronts" }
+flagcraft = { path = "../../../../crates/flagcraft" }
 
 [target.'cfg(not(any(target_os = "linux", target_os = "android")))'.dependencies]
 ohweb = { path = "../ohweb" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libloading = "0.8"
+
+[dev-dependencies]
+serde_json.workspace = true

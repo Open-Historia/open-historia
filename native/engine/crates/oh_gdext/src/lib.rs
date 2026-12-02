@@ -7,6 +7,7 @@ use std::thread;
 use godot::prelude::*;
 use ohmap::{BakedMap, PickIndex};
 
+mod flag_editor;
 mod frontframes;
 mod mapmath;
 mod projector;
