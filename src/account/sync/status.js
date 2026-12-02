@@ -2,7 +2,7 @@
 // Never per action (the owner's budget is the free plan). A sync runs:
 //   - when the game starts, or the player signs in, with the vault open;
 //   - when the player returns to the main menu, if anything changed;
-//   - at most every ten minutes while something keeps changing (a time skip,
+//   - at most every fifteen minutes while something keeps changing (a time skip,
 //     an achievement, a library change): one timer, set by the first change
 //     after a sync, never a loop;
 //   - when the game is put away (the tab hidden, the app sent to the
@@ -17,7 +17,7 @@ import { QuotaError, createSyncEngine, syncStateKey } from "./engine.js";
 import { cloudSyncRemote } from "./remote.js";
 import { createSources } from "./sources.js";
 
-export const SYNC_EVERY_MS = 10 * 60_000;
+export const SYNC_EVERY_MS = 15 * 60_000;
 
 const INITIAL = Object.freeze({
   state: "off", // off | locked | idle | syncing | error | quota
