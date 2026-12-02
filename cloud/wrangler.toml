@@ -1,0 +1,92 @@
+# Open Historia — the optional cloud Worker (accounts, encrypted sync, leaderboard,
+# reports and moderation, public multiplayer lobby). © 2026 Nicholas Krol, AGPL-3.0-or-later.
+#
+# NOTHING HERE IS DEPLOYED YET. Every id below is a placeholder. SETUP.md lists,
+# in order, what to create and where each value comes from. The values that are
+# secrets (OH_SESSION_SECRET, OH_PEPPER, the Google client secret, the Turnstile
+# secret, TURN secrets) are never written in this file: `wrangler secret put`.
+name = "open-historia-cloud"
+main = "src/index.js"
+compatibility_date = "2025-09-01"
+
+# The custom domain matters: the Cache API (the edge copy of the leaderboard,
+# profiles and the lobby list) does nothing on a workers.dev address. Uncomment
+# once the zone is chosen (SETUP.md step 7).
+# routes = [{ pattern = "api.openhistoria.com", custom_domain = true }]
+
+# Accounts, sessions, the sync index, stats, reports, moderation (migrations/).
+[[d1_databases]]
+binding = "DB"
+database_name = "oh-cloud"
+database_id = "PLACEHOLDER-D1-DATABASE-ID"
+migrations_dir = "migrations"
+
+# Encrypted sync chunks (u/<account>/c/<chunk>) and the public JSON the cron
+# makes (public/leaderboard.json, public/profiles/<account>.json). R2 has no
+# egress fee, which is why the blobs live here and not in D1 or KV.
+[[r2_buckets]]
+binding = "BLOBS"
+bucket_name = "oh-cloud-blobs"
+
+# The public lobby: one Durable Object holds the listing and passes signaling
+# (src/lobby/). SQLite-backed, which is what the free plan allows, and it uses
+# the WebSocket Hibernation API, so idle sockets cost nothing.
+[[durable_objects.bindings]]
+name = "LOBBY"
+class_name = "LobbyDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["LobbyDO"]
+
+# Sign-in, sign-up and recovery attempts: 10 a minute per address. Kept by
+# Cloudflare in memory; free. namespace_id is any number unique to the account.
+[[ratelimits]]
+name = "AUTH_LIMITER"
+namespace_id = "2611"
+simple = { limit = 10, period = 60 }
+
+# The scenario import counter (tools/import-counter), for the Imports column.
+# A Worker cannot reach another Worker of the same account by its workers.dev
+# address, so it is bound directly. Leave it commented out if the counter is
+# not deployed: the Imports column then stays at 0.
+# [[services]]
+# binding = "IMPORT_COUNTER"
+# service = "oh-import-counter"
+
+# Once an hour: the leaderboard is made into one JSON file, imports of posted
+# scenarios are counted, sync garbage is collected, old sessions are dropped.
+[triggers]
+crons = ["7 * * * *"]
+
+[vars]
+# Where the API is reached from the outside (used for the Google redirect and
+# the Turnstile page). Placeholder until the custom domain exists.
+OH_PUBLIC_URL = "https://api.openhistoria.com"
+# Pages that may call the API (CORS): exact origins, or "http://localhost:*".
+OH_APP_ORIGINS = "https://openhistoria.com,https://www.openhistoria.com,http://app.openhistoria,http://localhost:*,http://127.0.0.1:*"
+# Google sign-in (OAuth 2.0 web client id). Empty: the Google button is hidden.
+OH_GOOGLE_CLIENT_ID = ""
+# Cloudflare Turnstile site key. Empty: Turnstile is not asked for (development).
+OH_TURNSTILE_SITE_KEY = ""
+# The accounts that are administrators, by email, comma separated (the owner's).
+OH_ADMIN_EMAILS = ""
+# Shown in a ban message and on the moderation page: where to appeal.
+OH_APPEAL_CONTACT = ""
+# Email verification: "off" (default), or "on" once an email sender is set up
+# (OH_MAIL_PROVIDER). With no provider it stays off whatever this says.
+OH_EMAIL_VERIFY = "off"
+OH_MAIL_PROVIDER = ""
+# Sync limits, per account (MB). R2's free tier is 10 GB in all.
+OH_SYNC_QUOTA_MB = "100"
+OH_SYNC_MAX_ITEM_MB = "64"
+# Stats a client may add in one UTC day (cheap sanity bounds, not anti-cheat).
+OH_MAX_TURNS_PER_DAY = "600"
+OH_MAX_TOKENS_PER_DAY = "30000000"
+# TURN for public lobbies: "none" (direct connections, STUN only), "coturn"
+# (OH_TURN_URLS + secret OH_TURN_SECRET, the server-mp scheme), or "cloudflare"
+# (Cloudflare Realtime TURN: OH_CF_TURN_KEY_ID + secret OH_CF_TURN_API_TOKEN).
+OH_TURN_MODE = "none"
+OH_TURN_URLS = ""
+OH_TURN_TTL_SECONDS = "900"
+OH_CF_TURN_KEY_ID = ""

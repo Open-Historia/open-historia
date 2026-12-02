@@ -1,0 +1,149 @@
+/*! Open Historia — the cloud Worker: every route, and the hourly cron © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+// One Worker for everything the optional cloud does (SETUP.md has the
+// resources, docs/accounts.md the design):
+//
+//   /v1/config, /v1/turnstile                      public settings, the robot check
+//   /v1/auth/*                                     sign up, in, out, recovery, Google
+//   /v1/vault/*                                    the vault key's wrappings
+//   /v1/account/*                                  name, leaderboard switch, devices, deletion
+//   /v1/sync/*                                     the encrypted sync store (sync.js)
+//   /v1/stats, /v1/profile/achievements, /v1/hub/claim
+//   /v1/leaderboard, /v1/profiles/:id              public, cached at the edge
+//   /v1/reports, /v1/mod/*, /mod                   reports and moderation
+//   /v1/lobby/*                                    public multiplayer lobbies (the LobbyDO)
+//
+// Authorization is a bearer access token checked here, without a database
+// read (tokens.js). Each route that changes something about an account reads
+// what it needs; moderators' roles are read again from the database.
+
+import { changePassword, createVault, googleSignIn, login, logout, prelogin, publicConfig, readVault, recoverFinish, recoverStart, refresh, replaceRecoveryCode, setPassphrase, signup, vaultByRecovery } from "./auth.js";
+import { clearWarning, deleteAccount, getAccount, listDevices, patchAccount, revokeDevice } from "./accountRoutes.js";
+import { accountsEnabled, readConfig } from "./config.js";
+import { googleCallback } from "./google.js";
+import { corsHeaders, errorResponse, fail, html, json } from "./http.js";
+import { handleLobby } from "./lobbyRoutes.js";
+import { MOD_PAGE } from "./modPage.js";
+import { closeReport, fileReport, getModAccount, listReports, moderate, modLog, pruneModeration, searchAccounts } from "./moderation.js";
+import { claimScenario, countImports, getLeaderboard, getProfile, materializeLeaderboard, reportAchievements, reportStats } from "./stats.js";
+import { collectGarbage, commitItems, downloadChunks, purgeDeleted, syncIndex, uploadChunks } from "./sync.js";
+import { bearerOf, verifyJwt } from "./tokens.js";
+import { turnstilePage } from "./turnstile.js";
+
+export { LobbyDO } from "./lobby/LobbyDO.js";
+
+const requireAuth = async (request, config) => {
+  const claims = await verifyJwt(config.sessionSecret, bearerOf(request));
+  if (!claims) fail(401, "signed-out", "Sign in again.");
+  return claims;
+};
+
+// [method, pattern, handler(request, env, config, ctx, url, match), needs auth]
+const ROUTES = [
+  ["POST", /^\/v1\/auth\/prelogin$/, (r, e, c) => prelogin(r, e, c)],
+  ["POST", /^\/v1\/auth\/signup$/, (r, e, c) => signup(r, e, c)],
+  ["POST", /^\/v1\/auth\/login$/, (r, e, c) => login(r, e, c)],
+  ["POST", /^\/v1\/auth\/refresh$/, (r, e, c) => refresh(r, e, c)],
+  ["POST", /^\/v1\/auth\/logout$/, (r, e) => logout(r, e)],
+  ["POST", /^\/v1\/auth\/recover\/start$/, (r, e, c) => recoverStart(r, e, c)],
+  ["POST", /^\/v1\/auth\/recover\/finish$/, (r, e, c) => recoverFinish(r, e, c)],
+  ["POST", /^\/v1\/auth\/google$/, (r, e, c) => googleSignIn(r, e, c)],
+  ["POST", /^\/v1\/auth\/password$/, (r, e, c, x, u, m, a) => changePassword(r, e, c, a), true],
+  ["POST", /^\/v1\/vault$/, (r, e, c, x, u, m, a) => createVault(r, e, c, a), true],
+  ["GET", /^\/v1\/vault$/, (r, e, c, x, u, m, a) => readVault(r, e, c, a), true],
+  ["POST", /^\/v1\/vault\/recovery$/, (r, e, c, x, u, m, a) => vaultByRecovery(r, e, c, a), true],
+  ["POST", /^\/v1\/vault\/passphrase$/, (r, e, c, x, u, m, a) => setPassphrase(r, e, c, a), true],
+  ["POST", /^\/v1\/vault\/recovery-code$/, (r, e, c, x, u, m, a) => replaceRecoveryCode(r, e, c, a), true],
+  ["GET", /^\/v1\/account$/, (r, e, c, x, u, m, a) => getAccount(r, e, c, a), true],
+  ["PATCH", /^\/v1\/account$/, (r, e, c, x, u, m, a) => patchAccount(r, e, c, a, x), true],
+  ["DELETE", /^\/v1\/account$/, (r, e, c, x, u, m, a) => deleteAccount(r, e, c, a), true],
+  ["DELETE", /^\/v1\/account\/warning$/, (r, e, c, x, u, m, a) => clearWarning(r, e, c, a), true],
+  ["GET", /^\/v1\/account\/devices$/, (r, e, c, x, u, m, a) => listDevices(r, e, c, a), true],
+  ["DELETE", /^\/v1\/account\/devices\/([A-Za-z0-9_-]{1,64})$/, (r, e, c, x, u, m, a) => revokeDevice(r, e, c, a, m[1]), true],
+  ["GET", /^\/v1\/sync\/index$/, (r, e, c, x, u, m, a) => syncIndex(r, e, c, a, u), true],
+  ["POST", /^\/v1\/sync\/chunks$/, (r, e, c, x, u, m, a) => uploadChunks(r, e, c, a), true],
+  ["POST", /^\/v1\/sync\/chunks\/get$/, (r, e, c, x, u, m, a) => downloadChunks(r, e, c, a), true],
+  ["POST", /^\/v1\/sync\/commit$/, (r, e, c, x, u, m, a) => commitItems(r, e, c, a), true],
+  ["POST", /^\/v1\/stats$/, (r, e, c, x, u, m, a) => reportStats(r, e, c, a, x), true],
+  ["POST", /^\/v1\/profile\/achievements$/, (r, e, c, x, u, m, a) => reportAchievements(r, e, c, a, x), true],
+  ["POST", /^\/v1\/hub\/claim$/, (r, e, c, x, u, m, a) => claimScenario(r, e, c, a), true],
+  ["POST", /^\/v1\/reports$/, (r, e, c, x, u, m, a) => fileReport(r, e, c, a), true],
+  ["GET", /^\/v1\/mod\/reports$/, (r, e, c, x, u, m, a) => listReports(r, e, c, a, u), true],
+  ["POST", /^\/v1\/mod\/reports\/([A-Za-z0-9_-]{1,64})$/, (r, e, c, x, u, m, a) => closeReport(r, e, c, a, m[1]), true],
+  ["GET", /^\/v1\/mod\/accounts$/, (r, e, c, x, u, m, a) => searchAccounts(r, e, c, a, u), true],
+  ["GET", /^\/v1\/mod\/accounts\/([A-Za-z0-9_-]{1,64})$/, (r, e, c, x, u, m, a) => getModAccount(r, e, c, a, m[1]), true],
+  ["POST", /^\/v1\/mod\/actions$/, (r, e, c, x, u, m, a) => moderate(r, e, c, a, x), true],
+  ["GET", /^\/v1\/mod\/log$/, (r, e, c, x, u, m, a) => modLog(r, e, c, a, u), true],
+];
+
+const withCors = (response, cors) => {
+  if (!cors["Access-Control-Allow-Origin"] || response.status === 101) return response;
+  const out = new Response(response.body, response);
+  for (const [key, value] of Object.entries(cors)) out.headers.set(key, value);
+  return out;
+};
+
+export const handleRequest = async (request, env, ctx) => {
+  const config = readConfig(env);
+  const url = new URL(request.url);
+  const cors = corsHeaders(request, config);
+  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
+  try {
+    const path = url.pathname;
+    if (path === "/v1/config" && request.method === "GET") return withCors(json(publicConfig(config), 200, { "Cache-Control": "public, max-age=300" }), cors);
+    if (!accountsEnabled(config)) fail(503, "accounts-off", "Accounts are not switched on on this server yet.");
+    if (path === "/v1/turnstile") return turnstilePage(url, config);
+    if (path === "/v1/auth/google/callback") return googleCallback(url, config);
+    if (path === "/mod" || path === "/mod/") {
+      return html(MOD_PAGE, 200, { "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" });
+    }
+    if (path.startsWith("/v1/lobby/")) {
+      const lobby = await handleLobby(request, env, ctx, url);
+      if (lobby) return withCors(lobby, cors);
+    }
+    if (path === "/v1/leaderboard" && request.method === "GET") return getLeaderboard(request, env, config, ctx, cors);
+    const profile = /^\/v1\/profiles\/([A-Za-z0-9_-]{1,64})$/.exec(path);
+    if (profile && request.method === "GET") return await getProfile(request, env, config, ctx, cors, profile[1], url);
+    for (const [method, pattern, handler, needsAuth] of ROUTES) {
+      if (method !== request.method) continue;
+      const match = pattern.exec(path);
+      if (!match) continue;
+      const auth = needsAuth ? await requireAuth(request, config) : null;
+      return withCors(await handler(request, env, config, ctx, url, match, auth), cors);
+    }
+    fail(404, "not-found", "There is nothing here.");
+  } catch (error) {
+    return withCors(errorResponse(error), cors);
+  }
+};
+
+// The hourly cron: the leaderboard, imports, sync garbage, old sessions, and
+// once a day the old reports and log lines.
+export const runScheduled = async (env, { at = Date.now() } = {}) => {
+  const now = Math.floor(at / 1000);
+  const steps = {
+    leaderboard: () => materializeLeaderboard(env),
+    imports: () => countImports(env),
+    garbage: () => collectGarbage(env),
+    purge: () => purgeDeleted(env),
+    sessions: () => env.DB.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(now).run(),
+    resets: () => env.DB.prepare("DELETE FROM resets WHERE expires_at < ?").bind(now).run(),
+    daily: () => env.DB.prepare("DELETE FROM stats_daily WHERE day < ?").bind(new Date((now - 3 * 86_400) * 1000).toISOString().slice(0, 10)).run(),
+    ...(new Date(at).getUTCHours() === 3 ? { moderation: () => pruneModeration(env, now) } : {}),
+  };
+  const outcome = {};
+  // Imports first: the leaderboard then shows what they just became.
+  for (const name of ["imports", ...Object.keys(steps).filter((key) => key !== "imports")]) {
+    try {
+      outcome[name] = await steps[name]();
+    } catch (error) {
+      outcome[name] = `failed: ${error?.message || error}`;
+      console.error(`cloud cron: ${name} failed`, error);
+    }
+  }
+  return outcome;
+};
+
+export default {
+  fetch: handleRequest,
+  scheduled: (event, env, ctx) => ctx.waitUntil(runScheduled(env, { at: event.scheduledTime })),
+};

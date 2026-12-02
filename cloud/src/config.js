@@ -1,0 +1,58 @@
+/*! Open Historia — the cloud Worker's settings, read from its environment © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+// Every setting comes from wrangler.toml [vars] or a secret, read once per
+// isolate per env object. A missing secret switches its feature off rather
+// than letting it run half set up: no OH_SESSION_SECRET means no accounts at
+// all (every route that needs one answers 503), no Google client means no
+// Google button, no Turnstile secret means Turnstile is not asked for (which
+// is only acceptable in development, and SETUP.md says so).
+
+const number = (value, fallback, { min = 0, max = Number.MAX_SAFE_INTEGER } = {}) => {
+  // An empty setting is an unset one (Number("") would be 0).
+  if (value === undefined || value === null || String(value).trim() === "") return fallback;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? Math.min(max, Math.max(min, parsed)) : fallback;
+};
+const list = (value) => String(value ?? "").split(",").map((entry) => entry.trim()).filter(Boolean);
+const MB = 1024 * 1024;
+
+const cache = new WeakMap();
+
+export const readConfig = (env = {}) => {
+  if (env && typeof env === "object" && cache.has(env)) return cache.get(env);
+  const turnMode = ["none", "coturn", "cloudflare"].includes(env.OH_TURN_MODE) ? env.OH_TURN_MODE : "none";
+  const config = Object.freeze({
+    publicUrl: String(env.OH_PUBLIC_URL || "").replace(/\/+$/, ""),
+    appOrigins: list(env.OH_APP_ORIGINS),
+    sessionSecret: String(env.OH_SESSION_SECRET || ""),
+    pepper: String(env.OH_PEPPER || env.OH_SESSION_SECRET || ""),
+    googleClientId: String(env.OH_GOOGLE_CLIENT_ID || ""),
+    googleClientSecret: String(env.OH_GOOGLE_CLIENT_SECRET || ""),
+    turnstileSiteKey: String(env.OH_TURNSTILE_SITE_KEY || ""),
+    turnstileSecret: String(env.OH_TURNSTILE_SECRET || ""),
+    adminEmails: new Set(list(env.OH_ADMIN_EMAILS).map((email) => email.toLowerCase())),
+    appealContact: String(env.OH_APPEAL_CONTACT || "").slice(0, 300),
+    emailVerification: env.OH_EMAIL_VERIFY === "on" && Boolean(env.OH_MAIL_PROVIDER),
+    mailProvider: String(env.OH_MAIL_PROVIDER || ""),
+    syncQuotaBytes: number(env.OH_SYNC_QUOTA_MB, 100, { min: 1, max: 100_000 }) * MB,
+    syncMaxItemBytes: number(env.OH_SYNC_MAX_ITEM_MB, 64, { min: 1, max: 10_000 }) * MB,
+    maxTurnsPerDay: number(env.OH_MAX_TURNS_PER_DAY, 600, { min: 1 }),
+    maxTokensPerDay: number(env.OH_MAX_TOKENS_PER_DAY, 30_000_000, { min: 1 }),
+    turn: Object.freeze({
+      mode: turnMode,
+      urls: list(env.OH_TURN_URLS),
+      ttlSeconds: number(env.OH_TURN_TTL_SECONDS, 900, { min: 60, max: 86_400 }),
+      secret: String(env.OH_TURN_SECRET || ""),
+      cfKeyId: String(env.OH_CF_TURN_KEY_ID || ""),
+      cfApiToken: String(env.OH_CF_TURN_API_TOKEN || ""),
+    }),
+    // Token lifetimes. The access token is what the lobby reads a ban from, so
+    // a ban reaches a connection already open through the Durable Object's
+    // own list (lobby), and everything else within this long.
+    accessTtlSeconds: number(env.OH_ACCESS_TTL_SECONDS, 30 * 60, { min: 60, max: 24 * 3600 }),
+    refreshTtlSeconds: number(env.OH_REFRESH_TTL_SECONDS, 60 * 24 * 3600, { min: 3600 }),
+  });
+  if (env && typeof env === "object") cache.set(env, config);
+  return config;
+};
+
+export const accountsEnabled = (config) => config.sessionSecret.length >= 32;
