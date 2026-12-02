@@ -342,3 +342,14 @@ export const flagValueForStorage = (value) => {
   if (!clean.ok) throw new Error(`That SVG flag cannot be used: ${clean.error}.`);
   return svgFlagDataUrl(clean.svg);
 };
+
+/**
+ * The SVG of a flag made in the flag creator (it carries its design in
+ * `<metadata id="oh-flag">`), or null for any other flag value: the flag menus
+ * offer "Edit this flag" for those.
+ */
+export const designedFlagSvg = (value) => {
+  if (!isSvgFlagValue(value)) return null;
+  const svg = svgFromFlagValue(value);
+  return svg && svg.includes(`<metadata id="${POLICY.metadataId}">`) ? svg : null;
+};

@@ -22,6 +22,7 @@ import { BACK_CHANNELS_CHROME } from "./backChannelsChrome.js";
 import { CHRONICLE_CHROME } from "./chronicleChrome.js";
 import { DIPLOMATIC_ATLAS_CHROME } from "./diplomaticAtlasChrome.js";
 import { ESPIONAGE_2_CHROME } from "./espionage2Chrome.js";
+import { FLAG_CREATOR_CHROME } from "./flagCreatorChrome.js";
 import { MUSIC_CHROME } from "./musicChrome.js";
 import { PROJECTS_CHROME } from "./projectsChrome.js";
 import { ROSTRA_CHROME } from "./rostraChrome.js";
@@ -32,6 +33,7 @@ import { THEMES_CHROME } from "./themesChrome.js";
 import { WARS_AND_FRONTS_2_CHROME } from "./warsAndFronts2Chrome.js";
 
 export const THEMES = Object.freeze({
+  flagCreator: { Page: lazy(() => import("./FlagCreator.jsx")), chrome: FLAG_CREATOR_CHROME },
   backChannels: { Page: lazy(() => import("./BackChannels.jsx")), chrome: BACK_CHANNELS_CHROME },
   sharedWorlds: { Page: lazy(() => import("./SharedWorlds.jsx")), chrome: SHARED_WORLDS_CHROME },
   diplomaticAtlas: { Page: lazy(() => import("./DiplomaticAtlas.jsx")), chrome: DIPLOMATIC_ATLAS_CHROME },

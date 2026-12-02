@@ -97,7 +97,8 @@ test("every flag the interface draws goes through bundledFlagUrl", () => {
     "src/Editor/FlagPicker.jsx": "src={bundledFlagUrl(imageUrl)}",
     "src/Game/GameUI/GameFlagPicker.jsx": "src={bundledFlagUrl(imageUrl)}",
     "src/Game/GameUI/chat.jsx": "src={bundledFlagUrl(url)}",
-    "src/Game/Map/unitFlagIcons.js": "image.src = bundledFlagUrl(url, { raster: true });",
+    // An SVG flag is first made a PNG (runtime/flagRaster.js svgFlagAsPng); what comes out is drawn as ever.
+    "src/Game/Map/unitFlagIcons.js": "image.src = bundledFlagUrl(source, { raster: true });",
   };
   for (const [rel, needle] of Object.entries(expectations)) {
     assert.ok(fs.readFileSync(path.join(ROOT, rel), "utf8").includes(needle), `${rel} draws through bundledFlagUrl`);
