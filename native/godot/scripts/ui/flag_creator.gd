@@ -64,6 +64,8 @@ const ICONS := {
 	"close": ["M6 6l12 12", "M18 6L6 18"],
 	"up": ["M6 15l6-6 6 6"],
 	"down": ["M6 9l6 6 6-6"],
+	"flipH": ["M4 9h16", "M16 5l4 4-4 4", "M20 15H4", "M8 11l-4 4 4 4"],
+	"flipV": ["M9 20V4", "M5 8l4-4 4 4", "M15 4v16", "M11 16l4 4 4-4"],
 }
 
 static var _icon_cache := {}
@@ -1470,8 +1472,10 @@ func _render_props() -> void:
 	var mirror := _section()
 	mirror.add_child(_section_title("Mirror"))
 	var mirror_row := _row(6)
-	for entry in [["⇋ Flip horizontally", "x", false], ["⇵ Flip vertically", "y", false], ["Mirror copy", "x", true]]:
+	for entry in [["Flip horizontally", "x", false, "flipH"], ["Flip vertically", "y", false, "flipV"], ["Mirror copy", "x", true, ""]]:
 		var node := _button(str(entry[0]))
+		if not str(entry[3]).is_empty():
+			node.icon = _icon(str(entry[3]), 13)
 		node.pressed.connect(_run.bind({"cmd": "mirror", "ids": _selection.duplicate(), "axis": str(entry[1]), "copy": bool(entry[2])}, "other"))
 		mirror_row.add_child(node)
 	mirror.add_child(mirror_row)
