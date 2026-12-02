@@ -219,5 +219,8 @@ static func default_banner(banner: Dictionary, update: Dictionary, ctx: Dictiona
 	if palette.has("card") and not str(palette.get("card", "")).is_empty():
 		card["background"] = palette_colour(palette, "card", Color(1, 1, 1, 0.04))
 	body.add_child(UpdateKit.feature_cards(banner.get("sections", []), accent, soft, card, UpdateKit.BASE_FONT, true, 450.0, still))
+	if not str(banner.get("footnote", "")).is_empty():
+		body.add_child(UpdateKit.gap(px(1.0)))
+		body.add_child(UpdateKit.reveal(UpdateKit.para(str(banner.get("footnote", "")), px(0.74), Color(soft, soft.a * 0.75), UpdateKit.BASE_FONT, 400, false, 1.45), 600.0, still))
 	plate.add_child(UpdateKit.margins(body, px(2.0), px(2.0), px(2.0), px(1.6)))
 	return UpdateKit.plate_reveal(plate, still)

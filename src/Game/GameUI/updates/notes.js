@@ -54,6 +54,54 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    "id": "2026-12-native-flag-creator",
+    "kind": "major",
+    "date": "2026-12-02",
+    "banners": [
+      {
+        "title": "Design your own flag",
+        "subtitle": "A vector flag creator in the flag menu and the Workshop",
+        "lead": "Open your country's flag menu and press Design a flag. Start from a template, add symbols and lettering, and save a sharp flag that shows everywhere your country does.",
+        "palette": {
+          "accent": "#e0b44c",
+          "ground": "#131416",
+          "buttonInk": "#17130a"
+        },
+        "sections": [
+          {
+            "heading": "Start fast",
+            "icon": "flag",
+            "items": [
+              "Thirteen starting designs: stripes, crosses, cantons, saltires, borders and more",
+              "Every common flag shape, from 2:3 and 1:2 to square",
+              "A palette of flag colours, or any colour you like"
+            ]
+          },
+          {
+            "heading": "Draw anything",
+            "icon": "star",
+            "items": [
+              "Thirty symbols: stars, crescents, suns, crosses, crowns, an eagle, laurels and more",
+              "Lettering in the game's own typefaces",
+              "Layers, undo and redo, snapping, alignment and mirroring",
+              "Combine shapes: unite, subtract, intersect and exclude"
+            ]
+          },
+          {
+            "heading": "Bring your own",
+            "icon": "book",
+            "items": [
+              "Open an SVG and edit its shapes",
+              "Trace over your current flag",
+              "Saved flags open again just as you left them, and work in shared games"
+            ]
+          }
+        ],
+        "footnote": "Built on VectorCraft's geometry and path operations (MIT or Apache-2.0)."
+      }
+    ]
+  },
+  {
     "id": "2026-11-interactive-event-history",
     "kind": "major",
     "date": "2026-11-21",
