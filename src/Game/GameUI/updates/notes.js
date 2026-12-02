@@ -54,6 +54,80 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    // "lets build achievements. there should be 2 achievement types, global ones that are for the whole game, and ones
+    // that can be made custom for scenarios ... using block code like scratch" (the owner). The game's own achievements
+    // (runtime/achievements/globalAchievements.js) and a scenario's own, made with blocks in the Workshop's Achievements
+    // tab, are one program format the engine runs as the world changes; no AI request. Not in shared games, and never in
+    // a game the cheats changed (the owner's rulings, 2026-12-01).
+    id: "2026-12-achievements",
+    kind: "major",
+    date: "2026-12-01",
+    channel: "alpha",
+    banners: [
+      {
+        theme: "achievements",
+        scene: "cabinet",
+        title: "Achievements",
+        subtitle: "Over a hundred goals, in every scenario",
+        lead: "Open Historia now keeps track of what you achieve. Win wars, sign treaties, outlast the impossible and hold the map: every achievement works in any scenario, and unlocks as you play.",
+        sections: [
+          {
+            heading: "Earning them",
+            icon: "star",
+            items: [
+              "Over a hundred achievements in war, diplomacy, projects, espionage, groups, survival, time and territory, some of them secret.",
+              "They unlock as the world changes, whatever changed it, and a card tells you the moment one does.",
+              "Progress bars count what takes longer, in one game or across all of your games.",
+            ],
+          },
+          {
+            heading: "Seeing them",
+            icon: "book",
+            items: [
+              "Open Achievements from the main menu, or from the game menu while you play.",
+              "See what you have unlocked and when, how far along the rest are, and how much of the whole you have done. Hidden ones show as ??? until you find them.",
+            ],
+          },
+          {
+            heading: "Fair play",
+            icon: "flag",
+            items: [
+              "A game changed with the cheats no longer earns achievements, and says so. What you unlocked before stays yours.",
+              "Shared games do not earn achievements.",
+            ],
+          },
+        ],
+      },
+      {
+        theme: "achievements",
+        scene: "blocks",
+        title: "Make Your Own",
+        subtitle: "Achievements for your scenarios, built from blocks",
+        lead: "Scenario authors can give their scenarios achievements of their own, made by snapping blocks together, with no code to write.",
+        sections: [
+          {
+            heading: "Building",
+            icon: "gear",
+            items: [
+              "The Workshop has a new Achievements tab: name each achievement, say what it asks, pick its icon and choose whether it is hidden.",
+              "Build its rule from blocks: when a war ends, wait for a treaty within 30 days, hold your regions for a year, count and compare, then unlock.",
+              "Test a rule against your scenario before you share it.",
+            ],
+          },
+          {
+            heading: "Playing",
+            icon: "people",
+            items: [
+              "A scenario's achievements travel with it, to the community too, and show under This scenario.",
+              "The blocks work on phones and tablets as well as with a mouse.",
+            ],
+          },
+        ],
+        button: "Start earning",
+      },
+    ],
+  },
+  {
     // Five player reports (2026-11-26): a goal cut off at three lines; a played group's paid projects stalled for good
     // because its economy had never been read; a structure shown while a skip streamed, then gone from the turn it wrote;
     // a finished project's effects passed over in silence, on a narrow guess at the sheet's figures; a defeated group
