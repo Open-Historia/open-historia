@@ -450,3 +450,4 @@ export * as actionEdit from "../../src/runtime/actionEdit.js";
 export * as mpOrders from "../../src/multiplayer/client/sharedOrders.js";
 export * as publicCommunications from "../../src/runtime/publicCommunications.js";
 export * as publicPublication from "../../src/runtime/publicPublication.js";
+export * as fcFlagSvg from "../../server/flagSvg.js";

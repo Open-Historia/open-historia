@@ -19,7 +19,8 @@ func request_raw(method: String, args := {}) -> Dictionary:
 		"workshop.flags.save":
 			var reply: Dictionary = await engine.request("picker.flags.save", {"owner": str(args.get("owner", "")), "name": str(args.get("name", "")), "dataUrl": str(args.get("dataUrl", ""))})
 			if reply.get("ok", false):
-				current = str(args.get("dataUrl", ""))
+				var result: Variant = reply.get("result")
+				current = str((result as Dictionary).get("value", args.get("dataUrl", ""))) if result is Dictionary else str(args.get("dataUrl", ""))
 				chosen.emit(current)
 			return reply
 	return await engine.request(method, args)

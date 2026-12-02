@@ -156,6 +156,14 @@ export const flagFile = (ctx, url) => {
   return file;
 };
 
+export const storableFlag = (ctx, value) => {
+  const flagSvg = ctx.engine.fcFlagSvg;
+  if (typeof flagSvg?.flagValueForStorage !== "function") throw new Error("This build of the app is missing part of the game engine.");
+  return flagSvg.flagValueForStorage(value);
+};
+
+export const saveFlagToLibrary = async (ctx, flag) => ctx.engine.wsFlagLibrary.saveFlag({ ...flag, dataUrl: storableFlag(ctx, flag?.dataUrl) });
+
 let countryNamesPromise = null;
 export const countryNameRows = (ctx) => {
   if (!countryNamesPromise) {

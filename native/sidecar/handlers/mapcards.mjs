@@ -12,6 +12,7 @@ import {
   loadExtras,
   polityNameResolver,
   regionCatalog,
+  storableFlag,
 } from "./country.mjs";
 
 const TURN_RUNNING_NOTE = "A turn is running. This can be changed once it ends.";
@@ -646,6 +647,7 @@ export const register = (ctx) => {
   };
 
   const applyFlag = async (extras, polity, dataUrl) => {
+    const value = storableFlag(ctx, cleanText(dataUrl));
     const world = await readWorld();
     const key = extras.polityFlags.resolveWritablePolityKey(polity, world);
     if (!key) throw new Error("Cannot change a flag without a resolvable polity identity.");
@@ -656,7 +658,6 @@ export const register = (ctx) => {
       throw new Error("The game's flags could not be read, so nothing was changed. Try again.");
     }
     const next = extras.polityFlags.canonicalizeFlagMap(current, world);
-    const value = cleanText(dataUrl);
     if (value) next[key] = value;
     else delete next[key];
     await engine.assets.writeJson(engine.JSON_URLS.flags, next, { pretty: true });

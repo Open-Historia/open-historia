@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { flagFile as flagFileOf } from "./country.mjs";
+import { flagFile as flagFileOf, saveFlagToLibrary, storableFlag } from "./country.mjs";
 
 const GRAND_STRATEGY_PALETTE = [
   [65, 105, 175], [175, 55, 60], [95, 135, 90], [195, 150, 60], [110, 115, 125], [75, 135, 130], [170, 90, 60], [135, 75, 115],
@@ -201,12 +201,13 @@ export const register = (ctx) => {
       });
     },
     "picker.flags.save": async ({ owner = "", name = "", dataUrl = "" } = {}) => {
+      const value = storableFlag(ctx, dataUrl);
       try {
-        await engine.wsFlagLibrary.saveFlag({ name: clean(name) || clean(owner) || "Flag", code: clean(owner), polity: clean(owner), author: "", dataUrl });
+        await saveFlagToLibrary(ctx, { name: clean(name) || clean(owner) || "Flag", code: clean(owner), polity: clean(owner), author: "", dataUrl: value });
       } catch (error) {
         console.warn("[picker] could not save flag to the library:", error);
       }
-      return { value: dataUrl, file: flagFileOf(ctx, dataUrl) };
+      return { value, file: flagFileOf(ctx, value) };
     },
     "picker.flags.file": async ({ value = "" } = {}) => ({ file: flagFileOf(ctx, value) }),
     "picker.start": async ({ scenarioId, country = "", difficulty = "", faction = null, group = null, economicDisplayCurrency = "" }) => {
@@ -233,7 +234,7 @@ export const register = (ctx) => {
           if (lead?.flag) {
             try {
               const flags = await engine.readJson(engine.JSON_URLS.flags, { defaultValue: {}, force: true });
-              await engine.assets.writeJson(engine.JSON_URLS.flags, { ...flags, [key]: lead.flag }, { pretty: true });
+              await engine.assets.writeJson(engine.JSON_URLS.flags, { ...flags, [key]: storableFlag(ctx, lead.flag) }, { pretty: true });
             } catch {}
           }
         } catch (failure) {

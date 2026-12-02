@@ -6,6 +6,7 @@ import path from "node:path";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { FMG_BRIDGE_FILE, FMG_BRIDGE_PAGE } from "./fmg_bridge.mjs";
+import { saveFlagToLibrary, storableFlag } from "./country.mjs";
 
 const NEUTRAL = [130, 130, 138];
 const EARTH = 6378137;
@@ -518,8 +519,9 @@ export const register = (ctx) => {
   const setFlag = (s, country, dataUrl) => {
     const owner = clean(country);
     if (!owner) return;
+    const value = dataUrl ? storableFlag(ctx, dataUrl) : null;
     const next = { ...(s.doc.flags || {}) };
-    if (dataUrl) next[owner] = dataUrl; else delete next[owner];
+    if (value) next[owner] = value; else delete next[owner];
     s.doc = { ...s.doc, flags: next };
     dirty(s);
   };
@@ -4130,12 +4132,13 @@ export const register = (ctx) => {
     },
     "workshop.flags.save": async ({ session: id, owner = "", name = "", dataUrl = "" } = {}) => {
       const s = need(id);
+      const value = storableFlag(ctx, dataUrl);
       try {
-        await engine.wsFlagLibrary.saveFlag({ name: clean(name) || owner || "Flag", code: owner || "", polity: owner || "", author: s.doc.metadata?.author || "", dataUrl });
+        await saveFlagToLibrary(ctx, { name: clean(name) || owner || "Flag", code: owner || "", polity: owner || "", author: s.doc.metadata?.author || "", dataUrl: value });
       } catch (error) {
         console.warn("[editor] could not save flag to the library:", error);
       }
-      setFlag(s, owner, dataUrl);
+      setFlag(s, owner, value);
       return delta(s, { doc: true });
     },
     "workshop.flags.community": async ({ force = false } = {}) => {
@@ -4165,9 +4168,9 @@ export const register = (ctx) => {
       const post = flagPosts.find((entry) => String(entry.id ?? "") === String(postId));
       try {
         if (!post) throw new Error("Could not download that flag.");
-        const dataUrl = await engine.ctCommunityFlags.loadCommunityFlagDataUrl(post);
+        const dataUrl = storableFlag(ctx, await engine.ctCommunityFlags.loadCommunityFlagDataUrl(post));
         try {
-          await engine.wsFlagLibrary.saveFlag({
+          await saveFlagToLibrary(ctx, {
             name: post.title || post.polity || post.code || "Flag",
             code: post.polity || post.code || "",
             polity: post.polity || "",
@@ -4191,7 +4194,7 @@ export const register = (ctx) => {
         let saved = 0;
         for (const flag of flags) {
           try {
-            await engine.wsFlagLibrary.saveFlag({
+            await saveFlagToLibrary(ctx, {
               name: flag.code || post.title,
               code: flag.code || "",
               polity: flag.code || "",
