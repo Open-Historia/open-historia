@@ -64,8 +64,15 @@ export const stretchesCross = (ax, ay, bx, by, cx, cy, dx, dy) => {
 // "make it so there are 4 times the troops again" (the owner, 2026-11-26): where an army stands in bases, every one
 // of its formations has hundreds of its own within reach, and measuring each of them along the globe was most of
 // the time a commander took to try his plans.
+// (Those found round one are put in order of how far they are by rings RINGS_OF_REACH to the reach, nearest ring first
+// and each ring as found: one that stands between two is within the circle's far side of the first of them, and a
+// ring wholly beyond that holds none. A third beyond it is never between, so those of the last ring looked at that
+// are beyond it change nothing. In a crowd of hundreds, sorting them all was most of what drawing the lines cost.)
+const RINGS_OF_REACH = 64;
 export const linksAmong = (places, { linked, reach, measure, near = null }) => {
   const links = [];
+  const ring = reach / RINGS_OF_REACH;
+  const counts = new Int32Array(RINGS_OF_REACH + 2);
   for (let at = 0; at < places.length; at += 1) {
     const one = places[at];
     const found = [];
@@ -78,9 +85,17 @@ export const linksAmong = (places, { linked, reach, measure, near = null }) => {
       if (r > reach) continue;
       found.push({ other, x, y, r });
     }
-    // (Nearest first: one that stands between two is nearer the first of them than the circle's far side, so the
-    // rest need not be looked at, and in a crowd one between is found among the first.)
-    const nearest = [...found].sort((a, b) => a.r - b.r);
+    // (Nearest ring first: one that stands between two is nearer the first of them than the circle's far side, so the
+    // rings beyond need not be looked at, and in a crowd one between is found among the first.)
+    counts.fill(0);
+    for (const entry of found) counts[Math.min(RINGS_OF_REACH, Math.floor(entry.r / ring)) + 1] += 1;
+    for (let at2 = 1; at2 < counts.length; at2 += 1) counts[at2] += counts[at2 - 1];
+    const nearest = new Array(found.length);
+    for (const entry of found) {
+      const band = Math.min(RINGS_OF_REACH, Math.floor(entry.r / ring));
+      nearest[counts[band]] = entry;
+      counts[band] += 1;
+    }
     for (const entry of found) {
       if (entry.other.at <= one.at) continue;
       const mx = entry.x / 2;
@@ -89,7 +104,7 @@ export const linksAmong = (places, { linked, reach, measure, near = null }) => {
       const within = entry.r / 2 + half + 1e-6;
       let between = false;
       for (const third of nearest) {
-        if (third.r > within) break;
+        if (third.r > within + ring) break;
         if (third === entry) continue;
         const dx = third.x - mx;
         const dy = third.y - my;
