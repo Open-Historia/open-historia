@@ -863,6 +863,10 @@ const SURROUNDED_MOST = 40;
 // ground itself (narrowReader, below), and that reading decides it.
 //   painted   the regions that had ground taken in them as the evening began (some may have been handed over since)
 //   narrow    the evening's narrowReader
+// A square of a region's places by its column and row, as one number (each well within SQUARE_SPAN of the region's
+// first place: a region is never a million of its spacings across).
+const SQUARE_SPAN = 1 << 22;
+const squareKey = (column, row) => (column + SQUARE_SPAN / 2) * SQUARE_SPAN + (row + SQUARE_SPAN / 2);
 const fillSurrounded = (run, painted = [], narrow = null) => {
   const { atlas, ground, relations, holders, era } = run;
   const { measure } = atlas;
@@ -926,7 +930,7 @@ const fillSurrounded = (run, painted = [], narrow = null) => {
       const origin = [places[0], places[1]];
       const filed = new Map();
       for (let at = 0; at < count; at += 1) {
-        const key = `${Math.floor(((places[at * 2] - origin[0]) * kx) / spacing)}|${Math.floor(((places[at * 2 + 1] - origin[1]) * ky) / spacing)}`;
+        const key = squareKey(Math.floor(((places[at * 2] - origin[0]) * kx) / spacing), Math.floor(((places[at * 2 + 1] - origin[1]) * ky) / spacing));
         const bucket = filed.get(key);
         if (bucket) bucket.push(at);
         else filed.set(key, [at]);
@@ -949,7 +953,7 @@ const fillSurrounded = (run, painted = [], narrow = null) => {
     let least = near * near;
     for (let dx = -steps; dx <= steps; dx += 1) {
       for (let dy = -steps; dy <= steps; dy += 1) {
-        for (const at of read.filed.get(`${cx + dx}|${cy + dy}`) ?? []) {
+        for (const at of read.filed.get(squareKey(cx + dx, cy + dy)) ?? []) {
           const x = (read.places[at * 2] - lng) * kx;
           const y = (read.places[at * 2 + 1] - lat) * ky;
           const far = x * x + y * y;

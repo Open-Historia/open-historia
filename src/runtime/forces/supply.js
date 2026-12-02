@@ -422,11 +422,25 @@ export const layLines = (run) => {
 const LOOKS_MOST = 16;
 // (Within a morning the ground does not change, and the same ways are asked again and again: every formation of a
 // side going out from the same crossings. Each is worked out once a morning for a side: run.heldWays, feedTroops.)
+// (Kept by the places themselves, as the run holds them: a border's places are the map's own, and a way from one is
+// asked of by every formation of a side going out by it. Two places that are the same but held apart are asked twice.)
 const heldWay = (run, from, to, friend, side = "") => {
-  const key = side ? `${side}|${from[0]}|${from[1]}|${to[0]}|${to[1]}` : "";
-  if (key && run.heldWays?.has(key)) return run.heldWays.get(key);
-  const held = wayHeld(run, from, to, friend);
-  if (key && run.heldWays) run.heldWays.set(key, held);
+  if (!side || !run.heldWays) return wayHeld(run, from, to, friend);
+  let fromHere = run.heldWays.get(from);
+  if (!fromHere) {
+    fromHere = new Map();
+    run.heldWays.set(from, fromHere);
+  }
+  let toThere = fromHere.get(to);
+  if (!toThere) {
+    toThere = new Map();
+    fromHere.set(to, toThere);
+  }
+  let held = toThere.get(side);
+  if (held === undefined) {
+    held = wayHeld(run, from, to, friend);
+    toThere.set(side, held);
+  }
   return held;
 };
 const wayHeld = (run, from, to, friend) => {
@@ -449,6 +463,10 @@ const wayHeld = (run, from, to, friend) => {
 // came: they do not cross ground the enemy holds, and they do not need a straight way either. (A copy of the war
 // trying a plan joins the region's own places alone, as coarsely as it takes the ground: constants.js TRIAL_FIDELITY.)
 const PIECE_NEAR = 1.8;
+// A square of `reach` by its column and row, as one number (a place's kilometres east and north of the map's middle
+// are never millions of `reach`).
+const CELL_SPAN = 1 << 24;
+const cellKey = (column, row) => (column + CELL_SPAN / 2) * CELL_SPAN + (row + CELL_SPAN / 2);
 const piecesOf = (run, region, friend, side) => {
   const { atlas, ground, holders } = run;
   const base = holders.holder(region);
@@ -470,7 +488,7 @@ const piecesOf = (run, region, friend, side) => {
   const reach = PIECE_NEAR * spacing;
   // (Each place filed by the square of `reach` it lies in, so that only those beside it are asked.)
   const file = new Map();
-  const cellOf = (at) => `${Math.floor((places[at * 2] * kx) / reach)}|${Math.floor((places[at * 2 + 1] * ky) / reach)}`;
+  const cellOf = (at) => cellKey(Math.floor((places[at * 2] * kx) / reach), Math.floor((places[at * 2 + 1] * ky) / reach));
   for (let at = 0; at < count; at += 1) {
     if (!held[at]) continue;
     const cell = cellOf(at);
@@ -490,7 +508,7 @@ const piecesOf = (run, region, friend, side) => {
       const cy = Math.floor((places[at * 2 + 1] * ky) / reach);
       for (let dx = -1; dx <= 1; dx += 1) {
         for (let dy = -1; dy <= 1; dy += 1) {
-          for (const other of file.get(`${cx + dx}|${cy + dy}`) ?? []) {
+          for (const other of file.get(cellKey(cx + dx, cy + dy)) ?? []) {
             if (piece[other] >= 0) continue;
             const ex = (places[at * 2] - places[other * 2]) * kx;
             const ey = (places[at * 2 + 1] - places[other * 2 + 1]) * ky;
@@ -520,7 +538,7 @@ const joinedOver = (run, region, from, to, friend, side) => {
     const cy = Math.floor((point[1] * ky) / reach);
     for (let dx = -1; dx <= 1; dx += 1) {
       for (let dy = -1; dy <= 1; dy += 1) {
-        for (const at of file.get(`${cx + dx}|${cy + dy}`) ?? []) {
+        for (const at of file.get(cellKey(cx + dx, cy + dy)) ?? []) {
           const ex = (places[at * 2] - point[0]) * kx;
           const ey = (places[at * 2 + 1] - point[1]) * ky;
           const square = ex * ex + ey * ey;
