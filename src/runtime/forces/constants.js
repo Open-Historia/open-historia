@@ -339,10 +339,12 @@ export const ENGINEER_BEHIND_KM = 25;
 export const ENGINEER_LEVEL_MOST = 7;
 export const ENGINEER_DAYS_MOST = 60;
 export const ENGINEER_KM_LEAST = 30;
-// The stance a staff takes by its own judgement (staff.js judgedPosture): by its side's strength against its enemies'.
-export const STAFF_ATTACKER_ADVANCES = 1.25;
-export const STAFF_DEFENDER_ADVANCES = 1.5;
-export const STAFF_DIGS_IN_UNDER = 0.55;
+// The stance a staff takes by its own judgement (staff.js judgedPosture): by its side's strength against its enemies',
+// those called up and still coming counted. Lower than the old engine's 1.25, 1.5 and 0.55, which probed between
+// (fronts/staff.js): "lower the attack threshold, the game should be engaging" (the owner, 2026-12-01).
+export const STAFF_ATTACKER_ADVANCES = 1;
+export const STAFF_DEFENDER_ADVANCES = 1.2;
+export const STAFF_DIGS_IN_UNDER = 0.45;
 export const STAFF_RETAKE_ODDS = 0.7;
 // A staff calls men up by need (staff.js mobilise), as the old engine's did (fronts/staff.js callUpNeed): the day its
 // country is first at war, all it can field; after that at most once in STAFF_CALL_UP_DAYS, so many of all it can field

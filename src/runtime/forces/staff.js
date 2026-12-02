@@ -39,7 +39,7 @@
 
 import { linkPlace } from "./atlas.js";
 import { reachableTargets } from "./coalition.js";
-import { CLEAR_SHARE, ENGINEER_BEHIND_KM, ENGINEER_OUTMATCHED, FRONT_KM_OF_TAKE, LINK_KM, STAFF_ALL_OUT_ODDS, STAFF_ATTACKER_ADVANCES, STAFF_ATTACK_ODDS, STAFF_CALL_UP_CEILING, STAFF_CALL_UP_DAYS, STAFF_CALL_UP_LOSING, STAFF_CALL_UP_MOBILISE, STAFF_CALL_UP_THIN, STAFF_CAPITAL_THREAT_KM, STAFF_DEFENDER_ADVANCES, STAFF_DIGS_IN_UNDER, STAFF_EVERY_DAYS, STAFF_HOLDS_AGAINST, STAFF_HOMELAND_SHARE, STAFF_RESERVE, STAFF_RETAKE_ODDS, STAFF_THIN_SHARE, TAKE_KM } from "./constants.js";
+import { CLEAR_SHARE, ENGINEER_BEHIND_KM, ENGINEER_OUTMATCHED, FRONT_KM_OF_TAKE, FULL_STRENGTH, LINK_KM, STAFF_ALL_OUT_ODDS, STAFF_ATTACKER_ADVANCES, STAFF_ATTACK_ODDS, STAFF_CALL_UP_CEILING, STAFF_CALL_UP_DAYS, STAFF_CALL_UP_LOSING, STAFF_CALL_UP_MOBILISE, STAFF_CALL_UP_THIN, STAFF_CAPITAL_THREAT_KM, STAFF_DEFENDER_ADVANCES, STAFF_DIGS_IN_UNDER, STAFF_EVERY_DAYS, STAFF_HOLDS_AGAINST, STAFF_HOMELAND_SHARE, STAFF_RESERVE, STAFF_RETAKE_ODDS, STAFF_THIN_SHARE, TAKE_KM } from "./constants.js";
 import { deployAttack, deployDefence, deployReserve, waitingOrders } from "./deploy.js";
 import { LINE_DENSITY } from "./formationKinds.js";
 import { bearingOf, kmBetween, pointBetween } from "./globe.js";
@@ -384,16 +384,22 @@ export const warRoleOf = (run, owner) => {
 // under STAFF_DIGS_IN_UNDER either holds; one whose capital the enemy holds goes for it at STAFF_RETAKE_ODDS. (As the
 // old engine's staffs did: fronts/staff.js staffDecision.) Holding, it still throws the enemy off its own ground and takes
 // back what of its land he holds (planner.js counter; plainStaff).
-// Its side's strength against its enemies', each formation its strength (Infinity where it has no enemy on land).
+// Its side's strength against its enemies', each formation its strength (Infinity where it has no enemy on land): those
+// ashore, those on their way by sea or by air, and those called up and still coming in, at their full strength. (Not
+// counting what is coming, a side that has just called up its men judged itself by the few it had, and held.)
 export const strengthOdds = (run, owner) => {
   const { relations } = run;
   let ours = 0;
   let theirs = 0;
+  const add = (other, worth) => {
+    if (relations.together(owner, other)) ours += worth;
+    else if (relations.hostile(owner, other)) theirs += worth;
+  };
   for (const troop of run.troops) {
-    if (troop.gone || troop.region < 0) continue;
-    if (relations.together(owner, troop.owner)) ours += troop.strength / 100;
-    else if (relations.hostile(owner, troop.owner)) theirs += troop.strength / 100;
+    if (troop.gone || (troop.region < 0 && !troop.aboard && !troop.flight)) continue;
+    add(troop.owner, troop.strength / 100);
   }
+  for (const callup of Array.isArray(run.callups) ? run.callups : []) add(callup.owner, Math.max(0, (Number(callup.want) || 0) - (Number(callup.raised) || 0)) * (FULL_STRENGTH / 100));
   return theirs > 0 ? ours / theirs : Infinity;
 };
 export const judgedPosture = (run, owner) => {
