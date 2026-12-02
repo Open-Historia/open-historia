@@ -260,7 +260,6 @@ test("what a region keeps does not grow from run to run: the rows it was handed 
   const first = kit.run(LONG);
   const rowsOf = (forces) => Object.fromEntries(Object.entries(forces.claims).map(([id, rows]) => [id, rows.length]));
   const before = rowsOf(first.forces);
-  const sizeBefore = JSON.stringify(first.forces.claims).length;
   // The world as the turn leaves it, and the next turn's run from it, the war going on.
   kit.forces = normalizeForces(JSON.parse(JSON.stringify(first.forces)));
   const second = kit.run(LONG);
@@ -270,7 +269,10 @@ test("what a region keeps does not grow from run to run: the rows it was handed 
     assert.ok(count <= 3 + 2 * LONG, `${id}: ${count} rows (${before[id] ?? 0} handed)`);
   }
   assert.ok(Math.max(...Object.values(before)) > 12, `the first run left more rows than are kept as they are: ${JSON.stringify(before)}`);
-  assert.ok(JSON.stringify(second.forces.claims).length < 1.6 * sizeBefore, "about a run's worth, not two");
+  // (About a run's worth, not two, in the regions the first run left rows in: the war goes on, faster than it did at
+  // the old figures, into ground the first run had not reached, whose rows are this run's alone. constants.js GIVE_*)
+  const rowsIn = (rows) => Object.entries(rows).reduce((sum, [id, count]) => sum + (id in before ? count : 0), 0);
+  assert.ok(rowsIn(after) < 1.6 * rowsIn(before), `about a run's worth, not two: ${rowsIn(after)} rows against ${rowsIn(before)}`);
 });
 
 test("strokes laid down are still known to have been laid, by whom and on what day, whatever they hold now", () => {

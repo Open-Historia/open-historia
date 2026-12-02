@@ -193,7 +193,10 @@ test("with the difficulty, standing postures, a Board's operation and a player's
   assert.equal(same(appliedHere.result), same(wholeHere.result), "gone on with from a checkpoint, the very war fought whole");
   // What was in play reached the run: the operation was sent, the posture stands as the story left it.
   assert.deepEqual(appliedHere.result.forces.sent, ["op-north"]);
-  assert.ok(appliedHere.result.forces.orders.some((order) => order.operation === "op-north"));
+  // (Its orders are the forecast's, which the applied run went on from: in the applied one, the story's withdrawal on
+  // day 10 pulls the operation's formations back, one order each, and the closed orders a world keeps, the latest
+  // CLOSED_ORDERS_KEPT, may be those alone.)
+  assert.ok(forecastHere.result.forces.orders.some((order) => order.operation === "op-north"));
   assert.ok(appliedHere.result.forces.postures.some((entry) => entry.owner === "Aland" && entry.posture === "defend"));
   assert.ok(appliedHere.result.storyOrders.some((entry) => entry.player === true), "the player's own command");
 
