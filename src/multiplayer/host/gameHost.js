@@ -214,6 +214,11 @@ const mintId = (prefix) => blindId(prefix);
 // that reconnects is never asked to follow numbers it has not seen.
 const mintEpoch = () => blindToken();
 
+// What a muted player may not send in a public game: their own words to the
+// other players. Everything else (orders, diplomacy offers, votes) stands.
+const MUTED_REQUESTS = new Set(["say", "thread", "post"]);
+const MUTED_REFUSAL = "A moderator has muted you in public games, so you cannot write to other players here.";
+
 export const createGameHost = ({
   transport,
   settings,
@@ -378,6 +383,11 @@ export const createGameHost = ({
   // after a player leaves: someone who misbehaved and went can still be
   // reported. Never saved with the session, and a mute stays here unsent.
   const accounts = new Map();
+  // Devices whose account a moderator muted (the lobby's stamp, session/host.js
+  // `account.muted`): in a public game they cannot put their words before the
+  // other players (lines in a conversation, conversations, Rostra posts). Kept
+  // here, never sent to anyone; the rest of the game is theirs to play.
+  const mutedDevices = new Set();
   const accountOfPlayer = (player) => {
     const checked = validate(SEAT_ACCOUNT, player?.account ? { id: player.account.id, name: player.account.name } : null);
     return checked.ok ? checked.value : null;
@@ -2504,6 +2514,7 @@ export const createGameHost = ({
     if (needsSeat && (!seat || seat.status !== SEAT_STATUS.HUMAN)) error = "Take a country first.";
     else if (!needsSeat && message.t === "viewed" && !viewerOf(connection)) error = "Take a country first.";
     else if (switchedOff) error = switchedOff;
+    else if (MUTED_REQUESTS.has(message.t) && mutedDevices.has(connection.device) && !isHost(connection)) error = MUTED_REFUSAL;
     else if (bounded && queue.waitingOf(connection.device) >= SEAT_WAITING_MOST) error = BOUND_REFUSALS.waiting;
     else if (paced && !(AT_ONCE.has(message.t) ? bounds.admitAtOnce(connection.device) : bounds.admit(connection.device))) error = BOUND_REFUSALS.rate;
     else {
@@ -2569,6 +2580,8 @@ export const createGameHost = ({
       const account = accountOfPlayer(player);
       if (account) accounts.set(player.device, account);
       else accounts.delete(player.device);
+      if (account && player.account?.muted === true) mutedDevices.add(player.device);
+      else mutedDevices.delete(player.device);
       // A new connection, a new name for its views: the page starts again from a
       // whole view, whatever it held before.
       connections.set(player.id, {

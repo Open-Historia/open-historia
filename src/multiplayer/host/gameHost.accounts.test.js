@@ -124,6 +124,31 @@ test("an account stays named after its player leaves, and a reconnection's own a
   assert.equal("account" in s.lobbyOf(hostScreen).seats.find((seat) => seat.country === ESTONIA), false);
 });
 
+test("a muted player cannot write to the others; the rest of the game stands", async () => {
+  const s = setup();
+  s.host.join(hostScreen);
+  s.host.join(ada);
+  s.host.join(bo);
+  await s.host.receive(ada, { t: "pick", id: id(1), country: RUSSIA });
+  await s.host.receive(bo, { t: "pick", id: id(2), country: ESTONIA });
+  await flush();
+  const ackOf = (player, requestId) => s.sent.filter((entry) => entry.id === player.id && entry.message.t === "ack" && entry.message.id === requestId).at(-1)?.message;
+  await s.host.receive(ada, { t: "post", id: id(3), text: "Hello, Baltic!" });
+  await flush();
+  assert.match(ackOf(ada, id(3)).error, /muted/, "Ada's post is refused");
+  await s.host.receive(bo, { t: "post", id: id(4), text: "Hello, Baltic!" });
+  await flush();
+  assert.doesNotMatch(String(ackOf(bo, id(4))?.error ?? ""), /muted/, "Bo is not muted");
+  await s.host.receive(ada, { t: "ready", id: id(5), ready: true });
+  await flush();
+  assert.doesNotMatch(String(ackOf(ada, id(5))?.error ?? ""), /muted/, "a muted player still plays");
+  // Back without the mute (it ended): her words go through again.
+  s.host.join({ ...ada, id: "p-ada-2", account: { ...ADA_ACCOUNT, muted: false } });
+  await s.host.receive({ ...ada, id: "p-ada-2" }, { t: "post", id: id(6), text: "Back." });
+  await flush();
+  assert.doesNotMatch(String(ackOf({ id: "p-ada-2" }, id(6))?.error ?? ""), /muted/);
+});
+
 test("a private game's lobby names no account, and reads as before", async () => {
   const s = setup();
   s.host.join({ ...hostScreen, account: undefined });
