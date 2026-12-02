@@ -1,7 +1,7 @@
 // Run: node --test src/runtime/forces/combat.test.js
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ADVANCE_KM, ATTACK_COST, FIGHT_LOSS, LUCK, ODDS_MOST, REPLACE_IN_FIGHT } from "./constants.js";
+import { ADVANCE_KM, ATTACK_COST, FIGHT_LOSS, GIVE_FROM_ODDS, GIVE_GAIN, GIVE_SOFTNESS, LUCK, ODDS_MOST, REPLACE_IN_FIGHT } from "./constants.js";
 import { dayLosses } from "./combat.js";
 import { kmBetween, offsetBy } from "./globe.js";
 import { war, worldOf } from "./testKit.js";
@@ -193,7 +193,7 @@ test("ground moved by the odds: driven back away from those pressing it, by its 
   run.step();
   const troop = of(run, defender);
   const odds = troop.odds;
-  const gain = (0.9 * (odds - 1.15)) / (odds + 2);
+  const gain = (GIVE_GAIN * (odds - GIVE_FROM_ODDS)) / (odds + GIVE_SOFTNESS);
   assert.ok(troop.gave > 0, `odds of ${odds.toFixed(2)} against it`);
   assert.ok(troop.lng > lng, "east, away from them");
   assert.ok(Math.abs(kmBetween(lng, lat, troop.lng, troop.lat) - troop.gave) < 0.05);
@@ -208,7 +208,7 @@ test("ground moved by the odds: a defender pressed at long odds by those taking 
   assert.ok(followed > 0, "those that pressed it came on after it");
 });
 
-test("ground moved by the odds: against those that only attack it stands its ground, and at worse odds than 1.15 to 1 nothing moves", () => {
+test("ground moved by the odds: against those that only attack it stands its ground, and at even odds or worse nothing moves", () => {
   const attacked = driven({ take: false });
   assert.ok(Math.abs(attacked.given) < 0.5, `it stands where it stood (${attacked.given.toFixed(2)} km) and fights it out`);
   assert.ok(attacked.broke > 0, "until it breaks");

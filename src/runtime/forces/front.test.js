@@ -4,8 +4,8 @@
 // it was shut in, slid to the fighting, came up behind a front that had gone on, and one driven off went straight back.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CONTACT_KM } from "./constants.js";
-import { fallBackPlace } from "./front.js";
+import { CONTACT_KM, FULL_FIDELITY, STALL_DAYS } from "./constants.js";
+import { fallBackPlace, watchStalls } from "./front.js";
 import { war, worldOf } from "./testKit.js";
 
 const legend = { A: "Aland", B: "Borduria" };
@@ -129,7 +129,8 @@ test("an order to take ground its staff gave whose formations gain nothing for d
   const order = kit.order({ owner: "Aland", by: "staff", kind: "attack", units: stuck.map((troop) => troop.id), regions: [kit.id(0, 1), kit.id(1, 1)] });
   const run = kit.begin();
   run.staffs.set("aland", { owner: "Aland", looked: 0, lookedDate: "d0", foes: "borduria", struck: "", mobilised: 0, mobilisedDate: "d0", stance: "" });
-  steps(run, 9);
+  // (Kept STALL_DAYS: a slow push is given time before it is given up.)
+  steps(run, STALL_DAYS + 3);
   const given = run.orders.find((entry) => entry.id === order.id);
   assert.equal(given.state, "stopped");
   assert.match(given.reason, /gained no ground/);
@@ -141,8 +142,35 @@ test("an order to take ground its staff gave whose formations gain nothing for d
   his.stand("Borduria", 0, 1, { mode: "defend", east: -0.35 });
   const kept = his.order({ owner: "Aland", kind: "attack", units: [mine.id], regions: [his.id(0, 1)] });
   const played = his.begin({ players: ["Aland"] });
-  steps(played, 9);
-  assert.notEqual(played.orders.find((entry) => entry.id === kept.id).reason, "its formations gained no ground in 6 days");
+  steps(played, STALL_DAYS + 3);
+  assert.notEqual(played.orders.find((entry) => entry.id === kept.id).reason, `its formations gained no ground in ${STALL_DAYS} days`);
+});
+
+test("an order whose formations stand while their side takes its ground a little at a time is kept; with nothing taken it is given up", () => {
+  // (A slow push: the line given back a few hundred metres a day, the formations themselves hardly moving. Gauged on
+  // a run's bare bones: front.js watchStalls reads only these.)
+  const kept = (gainPerDay) => {
+    let share = 0;
+    const troops = ["f1", "f2"].map((id, at) => ({ id, gone: false, orderId: "o1", lng: 20 + at * 0.1, lat: 50 }));
+    const order = { id: "o1", owner: "Aland", by: "staff", kind: "take", state: "under-way", troops, regions: ["r0"], issued: "d0" };
+    const run = {
+      fidelity: FULL_FIDELITY, era: 2, day: 0, orders: [order], staffs: new Map(),
+      atlas: { indexOf: new Map([["r0", 0]]), regions: [{ id: "r0", areaKm2: 20000 }] },
+      relations: { together: (one, other) => one === other },
+      ground: { has: () => true, shareOf: (region, mine) => (mine("Aland") ? share : 1 - share) },
+      holders: { holder: () => "Borduria" },
+      dayOfDate: () => 0, dateOf: (day) => `d${day}`, wake() {}, say() {},
+    };
+    for (let day = 0; day <= STALL_DAYS + 2; day += 1) {
+      run.day = day;
+      share += gainPerDay;
+      watchStalls(run);
+    }
+    return order.state;
+  };
+  // (Two formations a front of 2 x 10 km each: 4 km forward along it is 160 km2. A hundredth of the region a day is 200.)
+  assert.equal(kept(0.01), "under-way", "taking ground: kept");
+  assert.equal(kept(0), "stopped", "nothing taken: given up");
 });
 
 test("a formation broken goes straight back from the enemy, not to the middle of a region off to one side", () => {

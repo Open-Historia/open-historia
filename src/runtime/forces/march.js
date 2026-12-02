@@ -46,7 +46,7 @@
 // Pure, and runs in bare node.
 
 import { findRoute } from "./atlas.js";
-import { ADVANCE_KM, ARRIVED_KM, CONTACT_KM, FORCED_PACE, ICE_SPEED, MARCH_KM, RAIL_KM, SEALIFT_KM, STARVED_PACE, TERRAIN_BARRED_LEVEL, TERRAIN_SLOW_PER_LEVEL, THAW_LOSS, UNOPPOSED_PACE } from "./constants.js";
+import { ADVANCE_KM, ARRIVED_KM, CONTACT_KM, FORCED_PACE, ICE_SPEED, MARCH_KM, RAIL_KM, SEALIFT_KM, STARVED_PACE, TERRAIN_BARRED_LEVEL, TERRAIN_SLOW_PER_LEVEL, THAW_LOSS, UNOPPOSED_PACE, WARY_KM } from "./constants.js";
 import { legsLeft } from "./conditions.js";
 import { drawFrom, kmBetween, pointBetween } from "./globe.js";
 import { lineAcross } from "./lines.js";
@@ -71,8 +71,8 @@ const HARBOUR_STEPS = 8;
 const HARBOURS_TRIED = 5;
 
 // The regions in which each country at war (or in an incursion: parties.js foesOf) has the enemy about: one holding an
-// enemy formation, or next to one that does. There a march is an advance and
-// looks out for contact; elsewhere nobody is looked for.
+// enemy formation, or next to one that does. Nobody is looked for elsewhere; there, a formation marching asks whether
+// the enemy is within WARY_KM of where it is (wary): if he is, its march is an advance and looks out for contact.
 export const markDanger = (run) => {
   const { atlas, relations } = run;
   run.danger = new Map();
@@ -136,9 +136,24 @@ const ownAhead = (run, troop, region, end, most) => {
   return km;
 };
 
+// Whether the enemy is about a formation where it stands (march.js marchOne): one of his formations within WARY_KM of it.
+// A region is too coarse to tell it by: a province of the enemy's neighbour is some hundreds of kilometres across, and
+// every formation anywhere in it crept forward at an advance's pace, days from the front. (Where the run files no
+// formations by square, nearby.js, the region's mark says, as before.)
+const wary = (run, troop) => {
+  if (!run.nearby) return true;
+  const reach = WARY_KM[run.era];
+  for (const other of run.nearby.near(troop.lng, troop.lat, reach)) {
+    if (other.gone || !run.relations.hostile(troop.owner, other.owner)) continue;
+    if (kmBetween(troop.lng, troop.lat, other.lng, other.lat, run.atlas.measure) <= reach) return true;
+  }
+  return false;
+};
+
 // How many kilometres a day a formation makes in a region today (-1 is a strait's crossing).
 //   own   in the region it stands in: how far ahead of it the ground is its side's (ownAhead); -1 where not asked
-export const paceIn = (run, troop, region, own = -1) => {
+//   about whether the enemy is about it (wary), where that has been asked; else the region's mark (markDanger)
+export const paceIn = (run, troop, region, own = -1, about = null) => {
   const { era, holders, relations, level } = run;
   const kind = Object.hasOwn(MARCH_KM, troop.kind) ? troop.kind : "infantry";
   let base;
@@ -150,7 +165,7 @@ export const paceIn = (run, troop, region, own = -1) => {
     // Whose the ground it goes over is: where it stands and just ahead of it, the ground itself says
     // (ground.js); in a region farther along its way, the region's holder in the records.
     const friendly = own >= 0 ? own > 1 : relations.together(troop.owner, region === troop.region ? run.ground.holderAt(troop.lng, troop.lat, region) : holders.holder(region));
-    const danger = run.danger.get(troop.key)?.[region] === 1;
+    const danger = typeof about === "boolean" ? about : run.danger.get(troop.key)?.[region] === 1;
     if (!friendly || danger) {
       // No supply left: back and sideways, never forward onto the enemy's ground.
       if (!friendly && troop.stock <= 0 && troop.task.kind !== "back" && !troop.drive) return 0;
@@ -342,6 +357,7 @@ const marchOne = (run, troop) => {
   troop.barred = null;
   troop.stuck = "";
   troop.forced = task.forced;
+  troop.wary = false;
   const afloat = troop.region < 0;
   // At sea with nowhere to go, it makes for the nearest harbour of its own side's.
   let goal = task.goal ?? (afloat ? homePort(run, troop) : null);
@@ -392,15 +408,20 @@ const marchOne = (run, troop) => {
     // On ground its side holds it goes at the road's pace, as far as that ground reaches ahead of it; past
     // its edge, at an advance's.
     const own = region >= 0 && region === troop.region ? ownAhead(run, troop, region, end, left) : -1;
-    const pace = paceIn(run, troop, region, own);
+    // (Where the enemy is about the region, whether he is about it: wary. Not, it goes at the road's pace, a stretch at
+    // a time, and asks again.)
+    const marked = region >= 0 && run.danger.get(troop.key)?.[region] === 1;
+    const about = marked ? wary(run, troop) : false;
+    if (about) troop.wary = true;
+    const pace = paceIn(run, troop, region, own, marked ? about : null);
     if (!(pace > 0)) {
       // (With what it carries spent it goes no further onto the enemy's ground. Where supply still reaches it,
       // it waits for that to come up and goes on; where nothing does, it is stuck, and its order is given up.)
       if (region >= 0 && troop.stock <= 0 && !(troop.feed > 0)) troop.stuck = "it has no supply left to go forward on";
       break;
     }
-    const reach = Math.min(left, pace * share, own > 1 ? own : Infinity);
-    const watch = region >= 0 && !leaving && run.danger.get(troop.key)?.[region] === 1;
+    const reach = Math.min(left, pace * share, own > 1 ? own : Infinity, marked && !about ? WARY_KM[run.era] - CONTACT_KM[run.era] : Infinity);
+    const watch = about && !leaving;
     // Watching for the enemy it goes a little at a time; with nobody about, and at sea, the day's stretch in one.
     const pieces = region !== SEA_LEG && (watch || run.lines.length > 0) ? Math.max(1, Math.ceil(reach / step)) : 1;
     let gone = 0;
@@ -480,6 +501,7 @@ export const moveTroops = (run) => {
   for (const troop of run.troops) {
     if (troop.gone) continue;
     // (One aboard a transport goes where the ship goes: naval.js. One in the air flies: air.js.)
+    troop.wary = false;
     if (troop.aboard || troop.flight) {
       troop.moved = 0;
       troop.fromLng = troop.lng;

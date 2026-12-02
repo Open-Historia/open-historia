@@ -66,6 +66,10 @@ export const CONTACT_KM = Object.freeze([8, 10, 15, 25]);
 export const SPREAD_KM = Object.freeze([4, 5, 8, 12]);
 // A formation is at its goal when it is this near it.
 export const ARRIVED_KM = 2;
+// A formation marching has the enemy about it where one of his formations is within this of it (march.js wary): a day's
+// march of his and of its own, and the reach of contact. Then it feels its way forward at an advance's pace and looks out
+// for contact; farther off it goes at the road's (or the railway's) pace, even in a region the enemy is about.
+export const WARY_KM = Object.freeze(MARCH_KM.infantry.map((km, era) => 2 * km + CONTACT_KM[era]));
 // Going forward over ground the enemy holds with none of his formations about: this share of a march.
 export const UNOPPOSED_PACE = 0.6;
 
@@ -89,10 +93,12 @@ export const SEEK_KM = Object.freeze([60, 80, 120, 180]);
 // the old engine had it (fronts/combat.js). Going by the odds themselves, the engine took three to five times the
 // old engine's losses a day, and every attacker of a side that outnumbered the other wore the defender down by the
 // whole of its advantage. At even odds the one pressed loses this much a day and the one pressing half again as
-// much: more than the old engine's 0.6 and 0.9, which had no breaking, made good a point a day in the fight and
-// moved ground instead; here a fight has to wear a formation down to break it inside a few weeks. At three to one
-// the one pressed loses 1.7 times this, and the three pay 0.87 times this between them.
-export const FIGHT_LOSS = 2;
+// much: about the old engine's 0.6 and 0.9. "Go lower and accept slower breakthroughs" (the owner, 2026-12-01): at 2
+// a fight wore a formation down to breaking inside a few weeks, and the whole map lost 3 a fighting formation-day;
+// here it loses some 1.4 (a 30-day run of five wars), a formation breaks in weeks to months (BREAK_AT), and what moves
+// the fronts is ground given by the odds (GIVE_*), flanks, pockets and rings closed. At three to one the one pressed
+// loses 1.7 times this, and the three pay 0.87 times this between them.
+export const FIGHT_LOSS = 0.85;
 export const ATTACK_COST = 1.5;
 export const ODDS_LEAST = 0.3;
 export const ODDS_MOST = 3;
@@ -114,20 +120,24 @@ export const FRONTAGE = 3;
 export const LUCK = 0.15;
 // Ground given by the odds (combat.js giveGround). A formation pressed at odds better than GIVE_FROM_ODDS against it
 // gives ground in contact, before it breaks: a share of its attackers' day's advance of GIVE_GAIN * (odds -
-// GIVE_FROM_ODDS) / (odds + GIVE_SOFTNESS), about a fifth of it at two to one and a third at three to one, and they
-// come on after it. Below GIVE_FROM_ODDS nothing moves. The old engine's figures (fronts/constants.js).
-export const GIVE_FROM_ODDS = 1.15;
+// GIVE_FROM_ODDS) / (odds + GIVE_SOFTNESS), about a third of it at two to one and a half at three to one, and they
+// come on after it. At even odds and worse nothing moves. Above the old engine's figures (fronts/constants.js: from
+// 1.15, a gain of 0.9): with a day's fight costing what it did there, the ground given is what moves a front, more
+// than the breaking of the formations holding it.
+export const GIVE_FROM_ODDS = 1;
 export const GIVE_SOFTNESS = 2;
-export const GIVE_GAIN = 0.9;
-// Below this strength a formation breaks off and falls back; an attacker gives up its attack below ATTACK_STOP.
-export const BREAK_AT = 30;
-export const ATTACK_STOP = 45;
+export const GIVE_GAIN = 1.35;
+// Below this strength a formation breaks off and falls back; an attacker gives up its attack below ATTACK_STOP. (At
+// half its strength, and not at 30: with a day's fight costing what it does, FIGHT_LOSS, a three-to-one attack on one
+// holding its ground broke it in some three months at 30, after its attackers were spent; at half, in about two.)
+export const BREAK_AT = 50;
+export const ATTACK_STOP = 65;
 // At or below this it is finished: destroyed, or surrendered where it was cut off.
 export const GONE_AT = 8;
 // A formation falling back with the enemy still on it takes this share of a day's losses, and gives none.
 export const PURSUIT_SHARE = 0.5;
 // It stands again when it is this strong, or has had this many days out of contact.
-export const RALLY_AT = 50;
+export const RALLY_AT = 70;
 export const RALLY_DAYS = 6;
 // Tiredness, 0 fresh to 1 spent (conditions.js tireDay), as the old engine had it (fronts/fatigue.js). A day adds
 // TIRED_ADVANCE for a full day's advance of its kind with the enemy about (ADVANCE_KM; a shorter one its share: the old
@@ -171,9 +181,10 @@ export const KIND_DEFENCE = Object.freeze({ infantry: 1, armor: 1.1, artillery: 
 // A formation at rest in supply is made good this much strength a day, from its country's men; one in a fight, with
 // supply reaching it at all, REPLACE_IN_FIGHT, from its country's reserves, by its difficulty's `mend` (run.js
 // edgeOf): the old engine made good a point a day of every troop not cut off, fighting or not (fronts/combat.js), at
-// a fight's cost of 0.6 a day. A little, here: a fight costs more, and it has to wear a formation down to break it.
+// a fight's cost of 0.6 a day. A little, here, an eighth of a day's fight at even odds (FIGHT_LOSS): more, and a fight
+// at the odds a staff attacks at never wears the one it presses down to breaking before its attackers are spent.
 export const REPLACE_PER_DAY = 0.8;
-export const REPLACE_IN_FIGHT = 0.3;
+export const REPLACE_IN_FIGHT = 0.1;
 
 // ---- taking ground ---------------------------------------------------------------------
 // Ground follows the troops, and only as they go forward. A formation that is
@@ -316,10 +327,12 @@ export const ENGINEER_BEHIND_KM = 25;
 export const ENGINEER_LEVEL_MOST = 7;
 export const ENGINEER_DAYS_MOST = 60;
 export const ENGINEER_KM_LEAST = 30;
-// The stance a staff takes by its own judgement (staff.js judgedPosture): by its side's strength against its enemies'.
-export const STAFF_ATTACKER_ADVANCES = 1.25;
-export const STAFF_DEFENDER_ADVANCES = 1.5;
-export const STAFF_DIGS_IN_UNDER = 0.55;
+// The stance a staff takes by its own judgement (staff.js judgedPosture): by its side's strength against its enemies',
+// those called up and still coming counted. Lower than the old engine's 1.25, 1.5 and 0.55, which probed between
+// (fronts/staff.js): "lower the attack threshold, the game should be engaging" (the owner, 2026-12-01).
+export const STAFF_ATTACKER_ADVANCES = 1;
+export const STAFF_DEFENDER_ADVANCES = 1.2;
+export const STAFF_DIGS_IN_UNDER = 0.45;
 export const STAFF_RETAKE_ODDS = 0.7;
 // A staff calls men up by need (staff.js mobilise), as the old engine's did (fronts/staff.js callUpNeed): the day its
 // country is first at war, all it can field; after that at most once in STAFF_CALL_UP_DAYS, so many of all it can field
@@ -474,12 +487,14 @@ export const SPREAD_ROOM_KM = 24;
 export const ROOM_KM = 3;
 export const STEER_KM = 35;
 export const STEER_PRESS = 0.3;
-// An order to take or attack its staff (or a general) gave is given up where its formations have gone forward less
-// than STALL_KM in STALL_DAYS (they go back to their staff's plan: it looks again the next day); one nobody gave again
-// in ATTACK_LAPSE_DAYS lapses. (The old engine's: fronts/battle.js, orders.js.) Formations breaching a fortified line, or
-// sent by the story, are never stalled.
+// An order to take or attack its staff (or a general) gave is given up where in STALL_DAYS its formations have gone
+// forward less than STALL_KM and their side has taken less of the order's ground than they would have going STALL_KM
+// forward along their fronts (front.js watchStalls: they go back to their staff's plan, which looks again the next
+// day); one nobody gave again in ATTACK_LAPSE_DAYS lapses. (The old engine's, fronts/battle.js, orders.js, watched six
+// days; with breakthroughs slower, FIGHT_LOSS, a push that wears its way forward is given a fortnight's grace less two
+// days.) Formations breaching a fortified line, or sent by the story, are never stalled.
 export const STALL_KM = 4;
-export const STALL_DAYS = 6;
+export const STALL_DAYS = 12;
 export const ATTACK_LAPSE_DAYS = 120;
 export const FALL_BACK_SEARCH_KM = 52;
 export const STRAIGHT_FURTHER = 1.6;

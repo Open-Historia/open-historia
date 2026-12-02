@@ -6,7 +6,7 @@ import { buildAtlas } from "../../runtime/forces/atlas.js";
 import { createForcesRun } from "../../runtime/forces/run.js";
 import { applyTurn, checkpointEveryOf, forecastTurn, forgetForecast, watchedWorld, worldPrintOf } from "./forcesTurnCore.js";
 import { answerTurn } from "./forcesTurnWorkerCore.js";
-import { FULL_GROUND_DAYS_MOST, forcesInput, forcesPlanOf, groundFidelityOf, resumeDayOf } from "./forcesTurn.js";
+import { forcesInput, forcesPlanOf, groundFidelityOf, resumeDayOf } from "./forcesTurn.js";
 import { FULL_FIDELITY, TRIAL_FIDELITY } from "../../runtime/forces/constants.js";
 
 const legend = { A: "Aland", B: "Borduria" };
@@ -88,14 +88,14 @@ test("a change on day 1, or ground the story hands over (told before the first d
   assert.equal(scripted.resumedFrom, null);
 });
 
-test("a season's skip works its ground out coarsely, the same on every machine, and is gone on with as exactly", async () => {
-  assert.equal(groundFidelityOf(FULL_GROUND_DAYS_MOST), FULL_FIDELITY);
-  assert.equal(groundFidelityOf(FULL_GROUND_DAYS_MOST + 1), TRIAL_FIDELITY);
+test("a season's skip works its ground out in full detail, as a short one does, and is gone on with as exactly", async () => {
+  // (Every skip, whatever its length, in full; only the commanders' copies of the war work it out coarsely.)
+  for (const days of [1, 14, 15, 50, 365]) assert.equal(groundFidelityOf(days), FULL_FIDELITY, `${days} days`);
+  assert.notEqual(groundFidelityOf(50), TRIAL_FIDELITY);
+  // (The resumed run comes to the same war as the whole run fought: bothWays.)
   const resumed = await bothWays({ toDate: "1941-08-11", requestedDays: 50, events: [{ id: "e1", date: "1941-07-22", impacts: { forces: ["raise~Borduria~2"] } }] });
   assert.ok(resumed.resumedFrom > 0 && resumed.resumedFrom <= 30);
   assert.equal(resumed.result.days, 50);
-  // (Nothing laid down each evening: the ground is its troops' bands.)
-  assert.deepEqual(resumed.result.forces.gone ?? {}, {});
 });
 
 test("a world that is not the same in every field the forecast read is fought whole", async () => {
@@ -193,7 +193,10 @@ test("with the difficulty, standing postures, a Board's operation and a player's
   assert.equal(same(appliedHere.result), same(wholeHere.result), "gone on with from a checkpoint, the very war fought whole");
   // What was in play reached the run: the operation was sent, the posture stands as the story left it.
   assert.deepEqual(appliedHere.result.forces.sent, ["op-north"]);
-  assert.ok(appliedHere.result.forces.orders.some((order) => order.operation === "op-north"));
+  // (Its orders are the forecast's, which the applied run went on from: in the applied one, the story's withdrawal on
+  // day 10 pulls the operation's formations back, one order each, and the closed orders a world keeps, the latest
+  // CLOSED_ORDERS_KEPT, may be those alone.)
+  assert.ok(forecastHere.result.forces.orders.some((order) => order.operation === "op-north"));
   assert.ok(appliedHere.result.forces.postures.some((entry) => entry.owner === "Aland" && entry.posture === "defend"));
   assert.ok(appliedHere.result.storyOrders.some((entry) => entry.player === true), "the player's own command");
 

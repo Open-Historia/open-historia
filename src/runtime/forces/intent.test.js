@@ -66,7 +66,9 @@ test("a group of a player's order turns aside to destroy a weak enemy beside its
   const { kit, group, foes, order, axis } = beside();
   const run = kit.begin({ players: ["Aland"] });
   let widest = 0;
-  for (let day = 0; day < 22; day += 1) {
+  // (A fight it is at grips in is seen out: two of them wear a third of a formation, standing to the last, down to
+  // nothing in some four weeks, at a day's fight's cost. combat.js dayLosses)
+  for (let day = 0; day < 40; day += 1) {
     run.step();
     for (const troop of group) widest = Math.max(widest, northOf(of(run, troop.id), axis));
   }
@@ -81,7 +83,7 @@ test("a group of a player's order turns aside to destroy a weak enemy beside its
   // The same order given by the story is followed to the letter: the group walks past him.
   const control = beside({ by: "story" });
   const literal = control.kit.begin({ players: ["Aland"] });
-  for (let day = 0; day < 22; day += 1) literal.step();
+  for (let day = 0; day < 40; day += 1) literal.step();
   assert.equal(of(literal, control.foes[0].id).gone, false);
   assert.ok(of(literal, control.foes[0].id).strength >= 32, "untouched");
 });

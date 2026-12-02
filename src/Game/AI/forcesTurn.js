@@ -69,15 +69,11 @@ export const SEARCH_BUDGET = 16000;
 export const COMMANDER_SEARCH = Object.freeze({ shortlist: 3, days: 4, budget: SEARCH_BUDGET });
 // And the ground: a war's day works out the ground its troops take in full (every stroke, line and neck, the narrow
 // ground closed, each evening's taking laid down and traced, regions settled into parts: runtime/forces/taking.js),
-// and that grows with the ground taken; a season of a big war took four seconds a day by its end, and the owner's
-// month of his US-Mexico war with four other wars, in a browser, seven seconds a day (most of it the ground: the
-// strokes swept between neighbours, the narrow ground closed, each evening traced). A skip of more than
-// FULL_GROUND_DAYS_MOST days works its ground out as a commander's copy of the war does (constants.js TRIAL_FIDELITY:
-// a band a formation, regions handed over as they are fought for, nothing traced), the same on every machine: its
-// whole run some three times quicker, and the map shows its ground as the bands its troops laid. A fortnight or less
-// is worked out in full.
-export const FULL_GROUND_DAYS_MOST = 14;
-export const groundFidelityOf = (days) => (Number(days) > FULL_GROUND_DAYS_MOST ? TRIAL_FIDELITY : FULL_FIDELITY);
+// for every skip, whatever its length: the forecast and the applied run alike (the owner, 2026-12-01: every skip in
+// full detail). Only the commanders' copies of the war, trying their plans, work it out coarsely (constants.js
+// TRIAL_FIDELITY: planner.js). (A skip of more than a fortnight was once worked out as coarsely as those copies, to be
+// quicker; no longer.)
+export const groundFidelityOf = () => FULL_FIDELITY;
 // Who leads a country that fights a person, by the game's difficulty: "Difficulty sets the commander: Easy gets the
 // plainer commander, Normal the current one, Hard one that also weighs your likely replies" (the owner, 2026-10-16,
 // of the old battlefields, runtime/fronts/mind/commanders.js). On the forces engine the commander is one network with

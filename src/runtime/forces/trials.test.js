@@ -203,6 +203,9 @@ test("an idle formation is woken by an enemy marching on it, and stays awake whi
   for (let day = 0; day < 40; day += 1) {
     run.step();
     const troop = run.troops.find((one) => one.id === a.id);
+    // (While he is there: deep in Aland with nothing reaching him, he may starve before he gets to it, marching at the
+    // road's pace until he is near, march.js wary. Gone, he wakes nobody.)
+    if (run.troops.find((one) => one.id === b.id).gone) break;
     seen.push(troop.idle ? "idle" : troop.fought ? "fought" : "awake");
   }
   assert.equal(seen[0], "idle");

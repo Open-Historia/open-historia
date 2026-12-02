@@ -40,19 +40,29 @@ test("a staff does not look again at the start of every turn: when it last looke
   assert.ok(looks.includes("Aland f1"), "a war begun is looked at the day it begins");
 });
 
-test("a staff judges its stance by whether its country began the war and how its strength stands: the side that began it attacks at 1.25, the other holds unless it has 1.5", () => {
-  const stanceWith = ({ aland, borduria, began = "Aland", capitalLost = false }) => {
+test("a staff judges its stance by whether its country began the war and how its strength stands: the side that began it attacks at even strength, the other holds unless it has 1.2", () => {
+  // (Lower than the old engine's 1.25 and 1.5, which had its probes between: "lower the attack threshold, the game
+  // should be engaging", the owner, 2026-12-01.)
+  const stanceWith = ({ aland, borduria, began = "Aland", capitalLost = false, coming = 0, theirsComing = 0 }) => {
     const wars = [began === "Aland" ? war("Aland", "Borduria") : war("Borduria", "Aland")];
     const kit = worldOf({ layout: ["AAAABBBB"], legend, wars, step: 0.5, control: capitalLost ? { "A0-0": "Borduria" } : {}, cities: [{ name: "Acity", lng: 20.25, lat: 51.75, population: 1e6, capital: true }] });
     for (let at = 0; at < aland; at += 1) kit.stand("Aland", 0, 1 + (at % 3), { north: (at % 7) * 0.05 - 0.15 });
     for (let at = 0; at < borduria; at += 1) kit.stand("Borduria", 0, 5 + (at % 3), { north: (at % 7) * 0.05 - 0.15 });
-    return judgedPosture(kit.begin(), "Aland");
+    const run = kit.begin();
+    // (Men called up and still coming in, as a call-up stands the day after it was made: run.js callUp.)
+    if (coming > 0) run.callups.push({ owner: "Aland", since: "d0", want: coming, raised: 0, began: 0 });
+    if (theirsComing > 0) run.callups.push({ owner: "Borduria", since: "d0", want: theirsComing, raised: 0, began: 0 });
+    return judgedPosture(run, "Aland");
   };
-  assert.equal(stanceWith({ aland: 13, borduria: 10 }), "attack", "began it, 1.3 to 1: attacks");
-  assert.equal(stanceWith({ aland: 12, borduria: 10, began: "Borduria" }), "defend", "had it begun on it, 1.2 to 1: holds");
-  assert.equal(stanceWith({ aland: 16, borduria: 10, began: "Borduria" }), "attack", "and 1.6 to 1: attacks");
-  assert.equal(stanceWith({ aland: 5, borduria: 10 }), "defend", "outmatched, it holds whoever began it");
+  assert.equal(stanceWith({ aland: 10, borduria: 10 }), "attack", "began it, even: attacks");
+  assert.equal(stanceWith({ aland: 9, borduria: 10 }), "defend", "began it, 0.9 to 1: holds");
+  assert.equal(stanceWith({ aland: 11, borduria: 10, began: "Borduria" }), "defend", "had it begun on it, 1.1 to 1: holds");
+  assert.equal(stanceWith({ aland: 12, borduria: 10, began: "Borduria" }), "attack", "and 1.2 to 1: attacks");
+  assert.equal(stanceWith({ aland: 4, borduria: 10 }), "defend", "outmatched, it holds whoever began it");
   assert.equal(stanceWith({ aland: 8, borduria: 10, began: "Borduria", capitalLost: true }), "attack", "its capital lost, it goes for it at 0.7 and better");
+  // Those called up and still on their way count, its own and the enemy's.
+  assert.equal(stanceWith({ aland: 6, borduria: 10, coming: 5 }), "attack", "six under arms and five coming against ten: attacks");
+  assert.equal(stanceWith({ aland: 10, borduria: 6, theirsComing: 6 }), "defend", "ten against six and six of his coming: holds");
 });
 
 test("a staff fights in what the story told it, else the stance the scenario gave it, else its own judgement; the staff keeps none of them itself", () => {
