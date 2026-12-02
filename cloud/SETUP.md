@@ -44,7 +44,7 @@ Until step 12 is done, every build hides accounts, sync, the leaderboard and pub
 10. **TURN for public lobbies** (optional). `OH_TURN_MODE`:
     - `"none"` (default): public games connect directly, as invite-code games do: the host and each player see each other's network address. Free.
     - `"coturn"`: your own coturn (the `ops/` folder's VM setup): `OH_TURN_URLS = "turn:mp.example.org:3478?transport=udp"` and `npx wrangler secret put OH_TURN_SECRET` (coturn's `static-auth-secret`). Players then see only the relay's address.
-    - `"cloudflare"`: Cloudflare Realtime TURN. Dashboard → Realtime → TURN → create a key; `OH_CF_TURN_KEY_ID = "<key id>"` and `npx wrangler secret put OH_CF_TURN_API_TOKEN`. Pricing (checked 2026-12-01): the first 1,000 GB a month free, then $0.05 per GB; a shared game moves a few MB per player per hour, so the free part is far beyond what public lobbies use. Read Cloudflare's Realtime pricing page before switching it on.
+    - `"cloudflare"`: Cloudflare Realtime TURN. Dashboard → Realtime → TURN Server → create a key, and save its ID (`uid`) and its secret, which is shown only then; `OH_CF_TURN_KEY_ID = "<the key ID>"` and `npx wrangler secret put OH_CF_TURN_API_TOKEN` (paste the key secret). The Worker asks Cloudflare for each connection credential (`generate-ice-servers`, checked against Cloudflare's docs 2026-12-02). Pricing (checked 2026-12-01): the first 1,000 GB a month free, then $0.05 per GB; a shared game moves a few MB per player per hour, so the free part is far beyond what public lobbies use. Read Cloudflare's Realtime pricing page before switching it on.
 
 11. **Deploy:** `npx wrangler deploy`. Check: `curl https://api.openhistoria.com/v1/config` answers `"accounts": true`.
 
