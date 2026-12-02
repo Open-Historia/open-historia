@@ -4,7 +4,7 @@
 // the same framing as the server's), and the commit.
 
 import { CloudError, cloudRequest } from "../session.js";
-import { QuotaError } from "./engine.js";
+import { QuotaError } from "./errors.js";
 
 export const encodeFrames = (entries) => {
   let total = 0;

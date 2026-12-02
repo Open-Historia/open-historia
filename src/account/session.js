@@ -24,21 +24,25 @@
 // body for that.
 
 import { useSyncExternalStore } from "react";
-import {
-  DEFAULT_KDF,
-  deriveFromPassword,
-  fromBase64Url,
-  newRecoveryCode,
-  newSalt,
-  newVaultKey,
-  parseRecoveryCode,
-  recoveryKeys,
-  toBase64Url,
-  unwrapVaultKey,
-  vaultKeys,
-  vaultProof,
-  wrapVaultKey,
-} from "./crypto.js";
+
+// The keys (Argon2id, XChaCha20) load with the first sign-in or sync, not
+// with the menu, which only asks whether anyone is signed in.
+let cryptoModule = null;
+const loadCrypto = () => (cryptoModule ??= import("./crypto.js"));
+
+const toBase64Url = (bytes) => {
+  let text = "";
+  for (let at = 0; at < bytes.length; at += 0x8000) text += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+  return btoa(text).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+};
+const fromBase64Url = (text) => {
+  const clean = String(text ?? "");
+  if (!/^[A-Za-z0-9_-]*$/.test(clean)) throw new TypeError("not base64url");
+  const binary = atob(clean.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((clean.length + 3) % 4));
+  const out = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) out[index] = binary.charCodeAt(index);
+  return out;
+};
 
 export const ACCOUNT_STORE_KEY = "oh:account:v1";
 export const VAULT_STORE_KEY = "oh:account:vault:v1";
@@ -185,9 +189,11 @@ export const accountSnapshot = () => {
 };
 
 // The vault's keys while it is open on this device, else null.
-export const openVault = () => {
+export const openVault = async () => {
   const key = state.signedIn ? readVaultKey() : null;
-  return key ? vaultKeys(key) : null;
+  if (!key) return null;
+  const { vaultKeys } = await loadCrypto();
+  return vaultKeys(key);
 };
 
 // --- Requests -------------------------------------------------------------------
@@ -350,6 +356,7 @@ const cleanEmail = (email) => String(email ?? "").trim().toLowerCase();
 // A new email account. Returns the recovery code, which the screen shows once:
 // nothing else can open the vault after a forgotten password.
 export const signUp = async ({ email, password, displayName, turnstile = "", onProgress } = {}) => {
+  const { DEFAULT_KDF, deriveFromPassword, newRecoveryCode, newSalt, newVaultKey, recoveryKeys, vaultProof, wrapVaultKey } = await loadCrypto();
   const salt = newSalt();
   const kdf = DEFAULT_KDF;
   const { authKey, kek } = await deriveFromPassword(password, salt, kdf, { onProgress });
@@ -375,6 +382,7 @@ export const signUp = async ({ email, password, displayName, turnstile = "", onP
 };
 
 export const signIn = async ({ email, password, turnstile = "", onProgress } = {}) => {
+  const { deriveFromPassword, unwrapVaultKey } = await loadCrypto();
   const pre = await request("/v1/auth/prelogin", { method: "POST", body: { email: cleanEmail(email) } });
   const { authKey, kek } = await deriveFromPassword(password, pre.salt, pre.kdf, { onProgress });
   const answer = await request("/v1/auth/login", { method: "POST", body: { email: cleanEmail(email), authKey, turnstile, device: deviceLabel() } });
@@ -386,6 +394,7 @@ export const signIn = async ({ email, password, turnstile = "", onProgress } = {
 // A forgotten password: the recovery code opens the vault, and a new password
 // wraps it again. Every other device is signed out.
 export const recoverAccount = async ({ email, recoveryCode, newPassword, turnstile = "", onProgress } = {}) => {
+  const { DEFAULT_KDF, deriveFromPassword, newSalt, parseRecoveryCode, recoveryKeys, unwrapVaultKey, wrapVaultKey } = await loadCrypto();
   const bytes = parseRecoveryCode(recoveryCode);
   if (!bytes) throw new CloudError(400, "bad-code", "That is not a recovery code: it has 32 letters and numbers.");
   const rk = recoveryKeys(bytes);
@@ -406,6 +415,7 @@ export const recoverAccount = async ({ email, recoveryCode, newPassword, turnsti
 // A first sign-in makes the vault and returns its recovery code; on another
 // device the vault stays locked until the passphrase or the code opens it.
 export const finishGoogleSignIn = async ({ code, verifier, redirectUri }) => {
+  const { newRecoveryCode, newVaultKey, recoveryKeys, vaultProof, wrapVaultKey } = await loadCrypto();
   const answer = await request("/v1/auth/google", { method: "POST", body: { code, verifier, redirectUri, device: deviceLabel() } });
   adopt(answer, { keepVault: false });
   if (answer.vault?.exists) return { account: answer.account, recoveryCode: "" };
@@ -421,6 +431,7 @@ export const finishGoogleSignIn = async ({ code, verifier, redirectUri }) => {
 // --- The vault on this device ----------------------------------------------------
 
 export const unlockWithRecoveryCode = async (recoveryCode) => {
+  const { parseRecoveryCode, recoveryKeys, unwrapVaultKey } = await loadCrypto();
   const bytes = parseRecoveryCode(recoveryCode);
   if (!bytes) throw new CloudError(400, "bad-code", "That is not a recovery code: it has 32 letters and numbers.");
   const rk = recoveryKeys(bytes);
@@ -429,6 +440,7 @@ export const unlockWithRecoveryCode = async (recoveryCode) => {
 };
 
 export const unlockWithPassphrase = async (passphrase, { onProgress } = {}) => {
+  const { deriveFromPassword, unwrapVaultKey } = await loadCrypto();
   const answer = await cloudRequest("/v1/vault");
   if (!answer.wrappedByPassphrase) throw new CloudError(404, "no-passphrase", "This account has no vault passphrase. Use your recovery code.");
   const { kek } = await deriveFromPassword(passphrase, answer.passphraseSalt, answer.kdf, { onProgress });
@@ -437,6 +449,7 @@ export const unlockWithPassphrase = async (passphrase, { onProgress } = {}) => {
 
 // A Google player's own passphrase for opening the vault on a new device.
 export const setVaultPassphrase = async (passphrase, { onProgress } = {}) => {
+  const { DEFAULT_KDF, deriveFromPassword, newSalt, vaultProof, wrapVaultKey } = await loadCrypto();
   const key = readVaultKey();
   if (!key) throw new CloudError(409, "vault-locked", "Open your vault on this device first.");
   const salt = newSalt();
@@ -446,6 +459,7 @@ export const setVaultPassphrase = async (passphrase, { onProgress } = {}) => {
 
 // A new recovery code in place of the old one (which stops working).
 export const replaceRecoveryCode = async () => {
+  const { newRecoveryCode, recoveryKeys, vaultProof, wrapVaultKey } = await loadCrypto();
   const key = readVaultKey();
   if (!key) throw new CloudError(409, "vault-locked", "Open your vault on this device first.");
   const recovery = newRecoveryCode();
@@ -455,6 +469,7 @@ export const replaceRecoveryCode = async () => {
 };
 
 export const changePassword = async ({ currentPassword, newPassword, onProgress } = {}) => {
+  const { DEFAULT_KDF, deriveFromPassword, newSalt, wrapVaultKey } = await loadCrypto();
   const key = readVaultKey();
   if (!key) throw new CloudError(409, "vault-locked", "Open your vault on this device first.");
   const email = stored?.account?.email;
@@ -498,6 +513,7 @@ export const revokeDevice = async (id) => cloudRequest(`/v1/account/devices/${en
 // Deletes the account and everything the server holds of it. A password
 // account proves the password once more.
 export const deleteAccount = async ({ password = "", onProgress } = {}) => {
+  const { deriveFromPassword } = await loadCrypto();
   let authKey = "";
   if (stored?.account?.provider === "password") {
     const pre = await request("/v1/auth/prelogin", { method: "POST", body: { email: stored.account.email } });

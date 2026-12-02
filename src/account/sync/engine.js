@@ -31,6 +31,9 @@
 
 import { itemIdFor, openMeta, randomBytes, sealMeta, toHex } from "../crypto.js";
 import { cutItem, joinItem, openDownloaded, sealForUpload } from "./chunks.js";
+import { QuotaError } from "./errors.js";
+
+export { QuotaError };
 
 const STATE_VERSION = 1;
 const UPLOAD_BATCH_BYTES = 8 * 1024 * 1024;
@@ -41,14 +44,6 @@ const COMMIT_BATCH_ITEMS = 150;
 const BACKUPS_KEY = "oh:sync:replaced:v1";
 
 export const syncStateKey = (accountId, vaultCheck) => `oh:sync:v1:${accountId}:${vaultCheck}`;
-
-export class QuotaError extends Error {
-  constructor(used, quota) {
-    super("Your synced things have reached the space your account has.");
-    this.used = used;
-    this.quota = quota;
-  }
-}
 
 const sameList = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((value, index) => value === b[index]);
 

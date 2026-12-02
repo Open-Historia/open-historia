@@ -26,7 +26,7 @@ const source = {
   read: async (entry) => ({ meta: { name: games.get(entry.localId).name }, parts: { head: JSON.stringify({ game: { name: games.get(entry.localId).name } }), "data.world": JSON.stringify(games.get(entry.localId).world) } }),
   create: async () => "x", replace: async () => {}, remove: async () => {}, copyName: (n) => n,
 };
-const engine = createSyncEngine({ sources: [source], remote: cloudSyncRemote(), keys: openVault(), device: "Smoke", storage: localStorage, stateKey: "s" });
+const engine = createSyncEngine({ sources: [source], remote: cloudSyncRemote(), keys: await openVault(), device: "Smoke", storage: localStorage, stateKey: "s" });
 const first = await engine.run();
 ok(`sync pushed the game (${first.pushed})`, first.pushed === 1);
 const second = await engine.run();

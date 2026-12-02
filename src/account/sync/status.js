@@ -13,9 +13,9 @@
 import { useSyncExternalStore } from "react";
 import { getLibraryState, refreshLibraryCatalog, subscribeToLibraryState } from "../../runtime/library.js";
 import { ACCOUNT_CHANGED_EVENT, accountsOffered, deviceLabel, getAccountState, openVault } from "../session.js";
-import { QuotaError, createSyncEngine, syncStateKey } from "./engine.js";
-import { cloudSyncRemote } from "./remote.js";
-import { createSources } from "./sources.js";
+// The engine, its sources and the crypto load with the first sync, not with
+// the menu (the Account button only needs the status below).
+import { QuotaError } from "./errors.js";
 
 export const SYNC_EVERY_MS = 15 * 60_000;
 
@@ -83,11 +83,17 @@ export const runSync = async ({ reason = "" } = {}) => {
   }
   clearTimeout(timer);
   timer = null;
-  const keys = openVault();
   const account = getAccountState().account;
   set({ state: "syncing", phase: "checking", progress: null, message: "", dirty: false });
   running = (async () => {
     try {
+      const [keys, { createSyncEngine, syncStateKey }, { cloudSyncRemote }, { createSources }] = await Promise.all([
+        openVault(),
+        import("./engine.js"),
+        import("./remote.js"),
+        import("./sources.js"),
+      ]);
+      if (!keys) throw new Error("Your synced things are not open on this device.");
       const engine = createSyncEngine({
         sources: createSources({
           gameOpen: () => environment.gameOpen(),
