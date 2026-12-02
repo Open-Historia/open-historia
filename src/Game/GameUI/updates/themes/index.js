@@ -16,6 +16,7 @@
 
 import { lazy } from "react";
 
+import { ACCOUNTS_CHROME } from "./accountsChrome.js";
 import { ACHIEVEMENTS_CHROME } from "./achievementsChrome.js";
 import { AI_OVERHAUL_CHROME } from "./aiOverhaulChrome.js";
 import { AIR_RAID_CHROME } from "./airRaidChrome.js";
@@ -33,6 +34,7 @@ import { THEMES_CHROME } from "./themesChrome.js";
 import { WARS_AND_FRONTS_2_CHROME } from "./warsAndFronts2Chrome.js";
 
 export const THEMES = Object.freeze({
+  accounts: { Page: lazy(() => import("./Accounts.jsx")), chrome: ACCOUNTS_CHROME },
   achievements: { Page: lazy(() => import("./Achievements.jsx")), chrome: ACHIEVEMENTS_CHROME },
   backChannels: { Page: lazy(() => import("./BackChannels.jsx")), chrome: BACK_CHANNELS_CHROME },
   sharedWorlds: { Page: lazy(() => import("./SharedWorlds.jsx")), chrome: SHARED_WORLDS_CHROME },

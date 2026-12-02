@@ -54,6 +54,128 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    // Optional accounts, as the owner asked: sign in with Google or an email and a password (account/session.js); every
+    // one of a player's things synced across their devices, end-to-end encrypted (account/sync/); a leaderboard of turns
+    // played, output tokens and imports of the scenarios a player posted, whose players open into public profiles with all
+    // their achievements; and public multiplayer lobbies, which need an account, with reports and moderators who can warn,
+    // mute or ban. Without an account the game is exactly what it was. Its own look: themes/Accounts.jsx.
+    id: "2026-12-accounts",
+    kind: "major",
+    date: "2026-12-02",
+    channel: "alpha",
+    banners: [
+      {
+        theme: "accounts",
+        scene: "pass",
+        title: "Accounts",
+        subtitle: "Sign in with Google or an email, if you want to",
+        lead: "You can now make an Open Historia account. Signing in is optional: everything works without one. With an account, your things sync between your devices, end-to-end encrypted so that only you can read them.",
+        sections: [
+          {
+            heading: "Signing in",
+            icon: "people",
+            items: [
+              "Sign in with Google, or with an email and a password, from Account in the main menu.",
+              "Signing in is optional. Without an account the game works exactly as before, with everything kept on your device.",
+              "Choose the name other players see. You can change it once a day.",
+            ],
+          },
+          {
+            heading: "Your account",
+            icon: "gear",
+            items: [
+              "See every device signed in to your account, and sign out any of them.",
+              "Change your password or make a new recovery code whenever you like.",
+              "Signing out, or deleting your account, never touches the games on your device.",
+            ],
+          },
+        ],
+      },
+      {
+        theme: "accounts",
+        scene: "sync",
+        title: "Sync",
+        subtitle: "Your things on every device, sealed on the way",
+        lead: "Sign in on your computer and your phone, and your games follow you. Everything is encrypted on your device before it leaves it: nobody else can read it, not even Open Historia.",
+        sections: [
+          {
+            heading: "What syncs",
+            icon: "phone",
+            items: [
+              "Your games, scenarios, Workshop maps, settings, AI connections and keys, and achievements.",
+              "Restore points and downloaded maps stay on each device.",
+              "A game you are playing syncs when you go back to the main menu.",
+              "When a game, scenario or Workshop map was changed on two devices, both copies are kept.",
+            ],
+          },
+          {
+            heading: "End-to-end encrypted",
+            icon: "lock",
+            items: [
+              "Everything you sync is encrypted on your device before it leaves it. Nobody else can read it, not even Open Historia.",
+              "Keep the recovery code you are given when your account is made: if you forget your password, only it can open what you synced.",
+              "With a Google account, a new device opens your synced things with your recovery code or a passphrase you set.",
+              "Account shows when you last synced and how much of your space is used, and you can sync at any time.",
+            ],
+          },
+        ],
+      },
+      {
+        theme: "accounts",
+        scene: "board",
+        title: "The Leaderboard",
+        subtitle: "Who has played the most, and what they have achieved",
+        lead: "Players with an account can appear on the new leaderboard. See who has played the most, open anyone on it, and see every achievement they have unlocked.",
+        sections: [
+          {
+            heading: "The boards",
+            icon: "star",
+            items: [
+              "Three boards: turns played, output tokens your AI has written, and imports of the scenarios you posted to the community.",
+              "The boards are updated every hour, and count only what you play while signed in.",
+              "You appear under your display name. To leave the board, turn off Show me on the leaderboard in Account.",
+            ],
+          },
+          {
+            heading: "Profiles",
+            icon: "book",
+            items: [
+              "Open any player on the board to see when they joined and their three numbers.",
+              "Their profile lists every achievement they have unlocked, with the date, and how far along they are toward the rest.",
+            ],
+          },
+        ],
+      },
+      {
+        theme: "accounts",
+        scene: "lobbies",
+        title: "Public Lobbies",
+        subtitle: "Find a game, take a seat",
+        lead: "Multiplayer games no longer need an invite code to be found. Browse the public games players are hosting and join one, or host your own for anyone signed in to find.",
+        sections: [
+          {
+            heading: "Finding a game",
+            icon: "map",
+            items: [
+              "Browse public games with their scenario, their host and the seats still open, and join one.",
+              "Host a game as a public lobby, with a password if you only want friends to join.",
+              "Public lobbies need an account. Games by invite code work as before, without one.",
+            ],
+          },
+          {
+            heading: "Playing fair",
+            icon: "flag",
+            items: [
+              "In a public game, report a player from the lobby's seat list or the game's Players list: choose a reason and add a note.",
+              "A moderator reads every report, and can warn a player, mute them, or ban them from public lobbies.",
+            ],
+          },
+        ],
+        button: "Take a seat",
+      },
+    ],
+  },
+  {
     // "lets build achievements. there should be 2 achievement types, global ones that are for the whole game, and ones
     // that can be made custom for scenarios ... using block code like scratch" (the owner). The game's own achievements
     // (runtime/achievements/globalAchievements.js) and a scenario's own, made with blocks in the Workshop's Achievements
