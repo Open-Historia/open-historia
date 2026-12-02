@@ -47,3 +47,34 @@ jobs:
       # The same step the installer workflows run before they build.
       - name: Run the tests
         run: npm test
+
+  # The flag creator's Rust core (crates/, docs/flag-creator.md): its own tests and
+  # lints, the vendored VectorCraft code unchanged from its pinned commit, and the
+  # committed WebAssembly rebuilt from scratch with the pinned toolchain
+  # (crates/flagcraft-wasm/Dockerfile) and compared byte for byte.
+  flag-creator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Install the pinned Rust toolchain (crates/rust-toolchain.toml)
+        working-directory: crates
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - name: Vendored VectorCraft matches its upstream commit
+        run: node scripts/flagcraft/vendor-vectorcraft.mjs --check
+
+      - name: Rust tests and lints
+        working-directory: crates
+        run: |
+          rustup component add clippy
+          cargo test --locked -p flagcraft
+          cargo clippy --locked -p flagcraft -p flagcraft-wasm --all-targets -- -D warnings
+
+      - name: The shipped WebAssembly is reproducible
+        run: node scripts/flagcraft/build-wasm.mjs --check
