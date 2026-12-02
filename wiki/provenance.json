@@ -403,7 +403,8 @@
       "src/runtime/difficulty.js",
       "src/runtime/puppets.js",
       "src/runtime/groups.js",
-      "src/Editor/scenarioPuppets.js"
+      "src/Editor/scenarioPuppets.js",
+      "src/runtime/achievements/cheatMark.js"
     ],
     "tools/saves.md": [
       "src/runtime/gameState.js",
@@ -582,6 +583,15 @@
       "src/Game/AI/frontApply.js",
       "src/runtime/warWeariness.js",
       "src/runtime/warResources.js"
+    ],
+    "play/achievements.md": [
+      "src/runtime/achievements/globalAchievements.js",
+      "src/runtime/achievements/worldFacts.js",
+      "src/runtime/achievements/eligibility.js",
+      "src/runtime/achievements/cheatMark.js",
+      "src/Game/GameUI/achievements/AchievementsScreen.jsx",
+      "src/Game/GameUI/ScenarioAchievementsPanel.jsx",
+      "src/Editor/achievements/blockDefinitions.js"
     ]
   },
   "images": {
