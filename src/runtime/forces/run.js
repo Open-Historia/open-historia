@@ -415,6 +415,8 @@ export const createForcesRun = (input = {}, from = null) => {
       seaFed: false,
       moved: 0,
       forced: false,
+      // Whether it marched with the enemy about it today (march.js wary).
+      wary: false,
       fought: false,
       pinned: false,
       stuck: "",
@@ -970,7 +972,8 @@ export const createForcesRun = (input = {}, from = null) => {
       else troop.quiet += 1;
       // What the day did to how tired it is: marching, attacking, defending, or resting, in its weather (conditions.js).
       const sky = run.sky(troop.region);
-      tireDay(troop, era, troop.region >= 0 && run.danger.get(troop.key)?.[troop.region] === 1, sky);
+      // (Advancing: it marched with the enemy about it, or fought where he is about. march.js wary)
+      tireDay(troop, era, troop.wary || (troop.fought && troop.region >= 0 && run.danger.get(troop.key)?.[troop.region] === 1), sky);
       // And what its cold or heat took of it, out in the field in a war (conditions.js weatherLossOf): not stationed in
       // its base or standing at ease, and not at peace, when it is under a roof.
       const sheltered = troop.mode === "station" || (troop.mode === "ease" && still);
