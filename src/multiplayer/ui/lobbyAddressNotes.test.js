@@ -111,7 +111,10 @@ test("the services that see a device's address are the ones the notes name", () 
   assert.deepEqual(urls, ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"]);
   const peer = fs.readFileSync(new URL("../transport/peer.js", import.meta.url), "utf8");
   assert.match(peer, /relayOnly = false,/, "direct unless a caller says otherwise");
-  // And no caller does: nothing else in multiplayer names the relay-only switch.
+  // And no invite-code game turns it on: the only other file naming the
+  // relay-only switch is the public lobby's (signaling/lobbyServer.js), which
+  // connects relay-only when the cloud runs a TURN relay, and says so in the
+  // public lobby's own note.
   const root = new URL("../", import.meta.url);
   const naming = [];
   const walk = (directory) => {
@@ -124,7 +127,7 @@ test("the services that see a device's address are the ones the notes name", () 
     }
   };
   walk(root);
-  assert.deepEqual(naming, ["transport/peer.js"]);
+  assert.deepEqual(naming.sort(), ["signaling/lobbyServer.js", "transport/peer.js"]);
 });
 
 test("the two notes say so, each as one whole sentence run", () => {

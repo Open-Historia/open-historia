@@ -19,7 +19,7 @@ import { deriveRoomKeys } from "../invite.js";
 import { fromBase64Url, equalBytes, randomBytes, toHex } from "../bytes.js";
 import { signFields, verifyFields } from "../identity.js";
 import { PLAYER_MESSAGE_MAX_CHARS, createDecoder, encodeMessage } from "../protocol/codec.js";
-import { validate } from "../protocol/validate.js";
+import { NAME, bool, obj, str, validate } from "../protocol/validate.js";
 import { createNostrChannel } from "../signaling/nostr.js";
 import { createPeer } from "../transport/peer.js";
 import { PROTOCOL_VERSION, SIGNAL, createMessageSchema, isFresh, signed } from "./messages.js";
@@ -52,6 +52,10 @@ const DEFAULT_LIMITS = Object.freeze({
   pingIntervalMs: 15_000,
   answerCacheMs: 60_000,
 });
+
+// The account a public lobby stamps on an offer it passes to the host, null
+// when there is none (or it is not that shape: nothing unchecked is kept).
+const OFFER_ACCOUNT = { ...obj({ id: str(64, { min: 1, pattern: /^[A-Za-z0-9_-]+$/ }), name: NAME(64), muted: bool() }), nullable: true };
 
 const sameProof = (a, b) => {
   try {
@@ -114,7 +118,13 @@ export const createHostSession = ({
   const seated = () => [...players.values()].filter((player) => player.status === "connected").length;
   const hasRoom = (device) => (typeof roomFor === "function" ? Boolean(roomFor(device)) : seated() < roomInfo.seats);
   const openNow = () => (typeof openSeats === "function" ? Math.max(0, Math.trunc(Number(openSeats()) || 0)) : Math.max(0, roomInfo.seats - seated()));
-  const publicPlayer = (player) => ({ id: player.id, name: player.name, device: player.device, status: player.status, rttMs: player.rttMs ?? null });
+  // `account`: on a public lobby, the account whose offer opened the player's
+  // connection, as the lobby stamped it ({ id, name, muted }), so the game can
+  // offer "Report" beside that player. A private game's players have none.
+  const publicPlayer = (player) => ({
+    id: player.id, name: player.name, device: player.device, status: player.status, rttMs: player.rttMs ?? null,
+    ...(player.account ? { account: { ...player.account } } : {}),
+  });
 
   // Joiners the host answered whose connection never opened: device → { name,
   // at }. The host's screen says so, because from the host's side they are
@@ -298,6 +308,9 @@ export const createHostSession = ({
     Object.assign(player, {
       name: hello.name, peer: entry.peer, decoder: entry.decoder, session: entry.session,
       status: "connected", tokens: limits.messageBurst, bucketAt: now(), lastSeen: now(),
+      // The account of the offer that opened this connection: one that comes
+      // back is who it is now.
+      account: entry.account,
     });
     unreachable.delete(hello.device);
     entry.bind(player);
@@ -340,7 +353,7 @@ export const createHostSession = ({
     }
   };
 
-  const handleOffer = async (offer) => {
+  const handleOffer = async (offer, account = null) => {
     if (!isFresh(offer.ts, now())) return;
     const cached = answered.get(offer.session);
     if (cached && cached.expires > now()) {
@@ -381,6 +394,7 @@ export const createHostSession = ({
       session: offer.session,
       device: offer.device,
       name: offer.name,
+      account,
       opened: false,
       decoder: createDecoder({ maxMessageLength: limits.maxMessageChars }),
       bind: (player) => { bound = player; },
@@ -439,10 +453,16 @@ export const createHostSession = ({
     }
   };
 
-  const onPayload = (payload) => {
+  // `meta`: what the channel knows of where a payload came from. The public
+  // lobby's (signaling/lobbyServer.js) names the account that sent an offer;
+  // the relays' (signaling/nostr.js) never does, so a private game's players
+  // have no account.
+  const onPayload = (payload, meta = {}) => {
     const checked = validate(SIGNAL, payload);
     if (!checked.ok) return log(`a malformed signaling message (${checked.error})`);
-    if (checked.value.t === "offer") handleOffer(checked.value);
+    if (checked.value.t !== "offer") return undefined;
+    const said = validate(OFFER_ACCOUNT, meta?.account ?? null);
+    handleOffer(checked.value, said.ok ? said.value : null);
     return undefined;
   };
 

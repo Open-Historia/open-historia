@@ -13,6 +13,15 @@
 //
 // The host's screen opens the game with a control ("open", with its settings);
 // until then this page waits.
+//
+// A game whose settings say visibility "public" is found in the public lobbies
+// (signaling/lobbyServer.js) instead of with an invite code: its room is made
+// from this device's key and a nonce kept per campaign (publicRoom.js), listed
+// with the game's rules and its open seats (kept current as players come and
+// go, taken down on Stop), and its players' offers come through the lobby,
+// each connection relay-only with a TURN credential of its own when the lobby
+// has TURN on. That needs this device signed in to an account the lobby has
+// not banned; the game's password, if it has one, never leaves this window.
 
 import { getLibraryState, refreshLibraryCatalog } from "../../runtime/library.js";
 import { JSON_URLS, loadRegionCatalog, readJson } from "../../runtime/assets.js";
@@ -50,6 +59,8 @@ import { createInvite, parseInvite } from "../invite.js";
 import { loadDeviceIdentity } from "../identity.js";
 import { PLAYER_REQUESTS, SHARED_GAME_VERSION } from "../game/messages.js";
 import { relayChannelFactory, usesCustomRelays } from "../signaling/relays.js";
+import { createLobbyConnection, createPublicHosting, lobbyHostChannel, lobbyPeerFactory, publicLobbyRefusal } from "../signaling/lobbyServer.js";
+import { keptRoomNonce, publicInviteFor, publicRoomFrom, roomIdFor } from "../publicRoom.js";
 import { describeClock, offsetClock, readSignalingClock } from "../client/clock.js";
 import { createGameHost } from "./gameHost.js";
 import { createInstitutionDesk } from "./institutions.js";
@@ -63,7 +74,7 @@ import {
   commitInstitutionalPlayerVoteRequest,
 } from "../../runtime/institutionalGovernance.js";
 import { commitWithVotingRuleBackfill } from "../../Game/AI/institutionGovernanceRetry.js";
-import { normalizeSettings } from "./settings.js";
+import { isPublicGame, normalizeSettings, settingsForPlayers } from "./settings.js";
 import { setWorldLanguage, writingLanguageCode } from "../../runtime/i18n.js";
 import { getActiveFeatures, sharedGameFeaturesOf } from "../../runtime/gameFeatures.js";
 import { credentialFromAddress, installWriteCredential } from "../../runtime/writeCredential.js";
@@ -212,6 +223,15 @@ const rotateInvite = (campaign, identity) => {
   }
   return invite;
 };
+// A public game's room (publicRoom.js): its id from this device's key and the
+// nonce kept for the campaign, so a host that closes and reopens its game is
+// listed under the same id; `fresh` makes a new one (the host's new code).
+// Its invite is made, not drawn, the password in its secret.
+const publicRoomOf = (campaign, identity, password, { fresh = false } = {}) => {
+  const nonce = keptRoomNonce(localStorage, campaign, { fresh });
+  const invite = publicInviteFor({ roomId: roomIdFor(identity.id, nonce), hostKey: identity.id, password });
+  return { nonce, roomId: invite.roomId, password, invite };
+};
 
 // Every change the engine makes to the shared game is an entry in the host's
 // one queue (host/worldQueue.js), the round's skip among them. Set while a game
@@ -331,6 +351,12 @@ const boot = async () => {
   let token = "";
   let campaign = "";
   let relays = null;
+  // A public game's room ({ nonce, roomId, password, invite }), its socket to
+  // the lobby and its place in the listing (signaling/lobbyServer.js); null
+  // for a game shared with an invite code.
+  let publicRoom = null;
+  let lobby = null;
+  let publicHosting = null;
   // People the lobby's player list does not show: those whose connection is
   // being opened, and those the host answered whose connection never opened
   // (session/host.js report). The host's screen names them, because a lobby
@@ -387,6 +413,10 @@ const boot = async () => {
     if (!session) return;
     logDebugEvent("shared game", "this window is closing: every player is told the game is closed");
     session.stop();
+    // And a public game leaves the listing: its unhost goes out before the
+    // socket closes (otherwise the lobby lists it through its 30 s grace).
+    void publicHosting?.stop();
+    lobby?.close();
   };
   window.__ohSharedGameFarewell = farewell;
   window.addEventListener("pagehide", farewell);
@@ -411,7 +441,12 @@ const boot = async () => {
     const players = gameHost?.status().players ?? [];
     loopback.status({
       open: Boolean(gameHost),
-      token,
+      // A public game has no invite code to hand out: it is found in the
+      // listing, and its token reaches the host only through the lobby.
+      token: publicRoom ? "" : token,
+      // A public game's place in the listing ({ roomId, listed, code?, error? },
+      // lobbyServer.js createPublicHosting), for the host's screen; null otherwise.
+      publicLobby: publicHosting ? publicHosting.status() : null,
       campaign,
       relays: relays ?? null,
       error: failure || null,
@@ -448,6 +483,13 @@ const boot = async () => {
   const openGame = async ({ settings: input, name } = {}) => {
     const checked = normalizeSettings(input ?? {});
     if (!checked.ok) throw new Error(checked.error);
+    // A public game needs an account the lobby takes: refused now, in words,
+    // before the game's start spends anything (the host's screen asked first).
+    const listed = isPublicGame(checked.settings);
+    if (listed) {
+      const refused = publicLobbyRefusal();
+      if (refused) throw new Error(refused);
+    }
     const docs = await store.read();
     // A stand-in shows a shared game this device joined: it is no game to share
     // (runtime/standInGames.js), whatever it is called.
@@ -499,7 +541,8 @@ const boot = async () => {
     const entry = list(library.games).find((game) => game?.id === library.activeGameId) ?? null;
     const scenario = list(library.scenarios).find((candidate) => candidate?.id === entry?.scenarioId) ?? null;
     campaign = clean(library.activeGameId) || clean(host);
-    const invite = loadInvite(campaign, identity);
+    const room = listed ? publicRoomOf(campaign, identity, settings.password) : null;
+    const invite = room ? room.invite : loadInvite(campaign, identity);
     token = invite.token;
     // The session this game saved when it was last shared, taken up again: its
     // seats are their devices' (host/sessionRecord.js). A record that does not
@@ -530,15 +573,19 @@ const boot = async () => {
     const saved = await store.readShared().catch(() => null);
     const restored = sessionFromRecord(saved, { campaign, hostDevice: identity.id });
     if (restored) logDebugEvent("shared game", `taking up the session saved with this game: round ${restored.round}, ${restored.seats.length} seat(s)`);
+    // Its map by checksum (server/scenarioFingerprint.js): each guest's copy
+    // must be this map, or it draws another world. A public game's listing
+    // states the same.
+    const lobbyScenario = { id: clean(entry?.scenarioId).slice(0, 120), name: clean(scenario?.name || entry?.name || "Open Historia").slice(0, 120), hash: fingerprint };
     gameHost = createGameHost({
       transport: {
         send: (playerId, message) => (playerId === SCREEN ? loopback.send(message) : session?.send(playerId, message)),
       },
-      settings,
+      // Without the password: the lobby every player is sent, and the session
+      // saved with the game, never carry it (host/settings.js).
+      settings: settingsForPlayers(settings),
       hostSeat: { device: identity.id, name: clean(name) || "Host", country: host },
-      // Its map by checksum (server/scenarioFingerprint.js): each guest's copy
-      // must be this map, or it draws another world.
-      scenario: { id: clean(entry?.scenarioId).slice(0, 120), name: clean(scenario?.name || entry?.name || "Open Historia").slice(0, 120), hash: fingerprint },
+      scenario: lobbyScenario,
       features: sharedGameFeaturesOf(getActiveFeatures()),
       rules: readRules(),
       countries: gameCountries(started.world, started.game),
@@ -670,6 +717,8 @@ const boot = async () => {
         hostStatus = status;
         // The readings the game makes by itself follow who answers (runtime/sharedReadings.js).
         setHostReadsFigures(status?.lobby?.settings?.replies !== "own");
+        // A seat taken or let go changes what a public listing says is open.
+        publicHosting?.refresh();
         report();
       },
       // A change the queue has applied for long, in the host's diagnostics log
@@ -702,11 +751,34 @@ const boot = async () => {
     // (client/clock.js): a host whose clock is out cannot be found at all.
     const clock = await readSignalingClock({ customRelays: usesCustomRelays() });
     if (clock.offsetMs) logDebugEvent("shared game", describeClock(clock));
+    const hostNow = offsetClock(clock.offsetMs);
+    // A public game: its socket to the lobby, and its room in the listing,
+    // registered once the socket opens and kept current (lobbyServer.js).
+    publicRoom = room;
+    if (publicRoom) {
+      const lobbyLog = (text) => logDebugEvent("shared game", `public lobbies: ${text}`);
+      lobby = createLobbyConnection({ log: lobbyLog });
+      publicHosting = createPublicHosting({
+        lobby,
+        identity,
+        now: hostNow,
+        roomOf: () => publicRoomFrom({
+          hostKey: identity.id, nonce: publicRoom.nonce, settings, scenario: lobbyScenario,
+          open: gameHost?.openSeats() ?? 0, version: SHARED_GAME_VERSION,
+        }),
+        log: lobbyLog,
+        onStatus: () => report(),
+      });
+    }
     session = createHostSession({
       invite,
       host: identity,
-      channelFactory: relayChannelFactory,
-      now: offsetClock(clock.offsetMs),
+      // A public game's offers come through the lobby, each connection with a
+      // TURN credential of its own when the lobby has TURN on; a private one's
+      // through the relays, as ever.
+      channelFactory: lobby ? lobbyHostChannel({ lobby, roomId: () => publicRoom?.roomId }) : relayChannelFactory,
+      ...(lobby ? { peerFactory: lobbyPeerFactory({ lobby }) } : {}),
+      now: hostNow,
       room: { name: settings.name, seats: settings.seats, version: SHARED_GAME_VERSION },
       appMessages: PLAYER_REQUESTS,
       // A device the host banned from this game, saved with it, is turned away
@@ -729,6 +801,8 @@ const boot = async () => {
           unreachable: list(status?.unreachable).map(clean).filter(Boolean).slice(0, 64),
           clockRefused: status?.clockRefused === true,
         };
+        // A player in or gone changes what a public listing says is open.
+        publicHosting?.refresh();
         report();
       },
       // Who asked to join, who was answered and who never got through: this
@@ -813,9 +887,12 @@ const boot = async () => {
       case "seat": return gameHost.control.seat({ op: clean(args?.op), from: clean(args?.from) });
       case "cancelRound": return gameHost?.control.cancelRound();
       case "rotate": {
-        const next = rotateInvite(campaign, identity);
+        // A public game: a new room id (a new nonce), listed in place of the old one.
+        if (publicRoom) publicRoom = publicRoomOf(campaign, identity, publicRoom.password, { fresh: true });
+        const next = publicRoom ? publicRoom.invite : rotateInvite(campaign, identity);
         token = next.token;
         session?.rotate(next);
+        publicHosting?.refresh();
         return report();
       }
       case "stop": {
@@ -827,6 +904,15 @@ const boot = async () => {
         forgetRules();
         session?.stop();
         session = null;
+        // A public game leaves the listing, waited for a moment at most: the
+        // lobby takes it down by itself 30 s after the socket closes.
+        const unlisting = publicHosting;
+        const closingLobby = lobby;
+        publicHosting = null;
+        lobby = null;
+        publicRoom = null;
+        if (unlisting) await Promise.race([unlisting.stop(), new Promise((resolve) => setTimeout(resolve, 3000))]).catch(() => {});
+        closingLobby?.close();
         await stopping.stop();
         writeInOrder = (label, write) => write({ fence: null });
         setReadingsOrder(null);
