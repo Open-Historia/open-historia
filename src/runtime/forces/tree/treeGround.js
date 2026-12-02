@@ -189,6 +189,11 @@ export const createTreeGround = (atlas, holders, stored = {}) => {
     settled: new Set(),
     pending: new Set(),
   };
+  // How deep a front is painted: FRONT_DEPTH; in a copy of the war trying a plan (`daily` false: constants.js
+  // TRIAL_FIDELITY, where today's ground is worked out coarsely too), four halvings coarser (3.6 km), and its halves are
+  // not joined again in the evening (it lives four days).
+  const trial = stored?.daily === false;
+  const paintDepth = trial ? FRONT_DEPTH - 4 : FRONT_DEPTH;
   const codes = new Map(s.names.map((name, code) => [nameKey(name), code]));
   codes.delete("");
   const v = new Float64Array(6);
@@ -359,7 +364,7 @@ export const createTreeGround = (atlas, holders, stored = {}) => {
         continue;
       }
       const mixed = tree.flag[n] & MIXED;
-      if (tree.depth[n] < FRONT_DEPTH && (mixed || lie === 1)) {
+      if (tree.depth[n] < paintDepth && (mixed || lie === 1)) {
         // (Halved only where it would change: ground under it already its painter's, or not his to take, is left whole.)
         if (!mixed && want(n) < 0) continue;
         split(s.t, map, n, onSplit);
@@ -530,7 +535,7 @@ export const createTreeGround = (atlas, holders, stored = {}) => {
   // FRONT_DEPTH.
   const refine = (n, rough) => {
     if (s.t.kid[n] < 0) {
-      if (s.t.depth[n] >= FRONT_DEPTH || !rough(n)) return;
+      if (s.t.depth[n] >= paintDepth || !rough(n)) return;
       split(s.t, map, n, onSplit);
     }
     const c = s.t.kid[n];
@@ -565,7 +570,7 @@ export const createTreeGround = (atlas, holders, stored = {}) => {
     const closed = (lng, lat) => (narrow ? within(lng, lat) : !rivals.has(placeNear(region, lng, lat, (place) => taken.has(place) || rivals.has(place))));
     // (A leaf larger than the edge of what was closed round, partly in it: halved until it is not, down to FRONT_DEPTH.)
     const doubtful = (n) => {
-      if (s.t.depth[n] >= FRONT_DEPTH || (!narrow && rivals.size === 0)) return false;
+      if (s.t.depth[n] >= paintDepth || (!narrow && rivals.size === 0)) return false;
       cornersOf(s.t, n, v);
       const corners = [v[0], v[1], v[2], v[3], v[4], v[5]];
       const first = closed(toLng((corners[0] + corners[2] + corners[4]) / 3), toLat((corners[1] + corners[3] + corners[5]) / 3));
@@ -604,7 +609,7 @@ export const createTreeGround = (atlas, holders, stored = {}) => {
     };
     // First the region's border is cut fine where the flood meets it (over and over, as cutting it reaches new ground),
     // then the flood is made through the region's own leaves alone.
-    const rough = (n) => s.t.kid[n] < 0 && s.t.depth[n] < FRONT_DEPTH && ((s.t.flag[n] & MIXED) || doubtful(n));
+    const rough = (n) => s.t.kid[n] < 0 && s.t.depth[n] < paintDepth && ((s.t.flag[n] & MIXED) || doubtful(n));
     for (let pass = 0; pass < 12; pass += 1) {
       const coarse = floodFrom(false).filter(rough);
       if (coarse.length === 0) break;
@@ -863,7 +868,7 @@ export const createTreeGround = (atlas, holders, stored = {}) => {
     clock: () => s.clock,
     // The evening: halves alike joined again (a front that moved on leaves big triangles behind it), and the day turns.
     tick: () => {
-      mergeAll(s.t, map, s.pending);
+      if (!trial) mergeAll(s.t, map, s.pending);
       s.pending.clear();
       s.clock += 1;
     },
