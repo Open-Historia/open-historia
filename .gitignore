@@ -79,3 +79,7 @@ electron/channel.json
 
 # Relocatable wiki preview (scripts/build-wiki-preview.mjs) — a build output, like dist-site.
 dist-wiki-preview/
+
+# The flag creator's Rust build output (scripts/flagcraft/build-wasm.mjs writes the
+# WebAssembly it ships into src/Editor/FlagCreator/wasm/, which is committed).
+/crates/target/
