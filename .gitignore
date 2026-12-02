@@ -89,3 +89,6 @@ dist-wiki-preview/
 /native/godot/android/
 /native/android/out/
 /native/android/node/out/
+# The flag creator's Rust build output (scripts/flagcraft/build-wasm.mjs writes the
+# WebAssembly it ships into src/Editor/FlagCreator/wasm/, which is committed).
+/crates/target/
