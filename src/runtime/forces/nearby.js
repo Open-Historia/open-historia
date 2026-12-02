@@ -25,7 +25,6 @@ import { KM_PER_DEGREE, cosineOfDegrees, homeLng } from "./globe.js";
 import { nameKey } from "./parties.js";
 
 export const SQUARE_DEGREES = 0.25;
-const COLUMNS = Math.round(360 / SQUARE_DEGREES);
 
 // The formations filed by square: { near(lng, lat, km) => [troop...] }, or null where the map is measured its own way.
 //   troops    the run's formations, each with lng, lat and `at`, its place in the run's list
@@ -54,9 +53,25 @@ export const foeViewOf = (run, owner) => {
 // The formations the run files (run.nearby) that are near a place and of a country hostile to `owner` (as near
 // gives them, the rest left out: those gone or broken since they were filed are the caller's to pass over). A front
 // asks of its every formation who of the enemy is near it, and most of those near are its own side's.
+// (Whether each country is the enemy, asked once a view: a square of a base holds hundreds of one country's.)
+const foeKeys = new Map();
 export const foesNear = (run, owner, lng, lat, km) => {
   const { relations } = run;
-  return run.nearby.nearWhere(lng, lat, km, foeViewOf(run, owner), (other) => relations.hostile(owner, other.owner));
+  const view = foeViewOf(run, owner);
+  let known = foeKeys.get(view);
+  if (!known) {
+    if (foeKeys.size >= 4096) foeKeys.clear();
+    known = new Map();
+    foeKeys.set(view, known);
+  }
+  return run.nearby.nearWhere(lng, lat, km, view, (other) => {
+    let foe = known.get(other.key);
+    if (foe === undefined) {
+      foe = relations.hostile(owner, other.owner);
+      known.set(other.key, foe);
+    }
+    return foe;
+  });
 };
 
 // Every formation of the run of a country hostile to `owner`, in the order of the run's list (those gone or at sea
@@ -97,8 +112,11 @@ const leastOfMetric = (metric) => {
 // of the place, in the order they were filed square by square. It files on any map: a world projection measured its
 // own way by the fewest kilometres a degree of it is anywhere (and where even that cannot be told, everything filed
 // is near everything).
-// (`was`: what a checkpoint kept of one, `kept`, to go on from.)
-export const sheetOf = (measure, was = null) => {
+// (`was`: what a checkpoint kept of one, `kept`, to go on from. `degrees`: the side of its squares, SQUARE_DEGREES but
+// for a sheet asked only of a few hundred metres round a place: what it gives of a place is everything within the
+// distance asked, whatever the squares.)
+export const sheetOf = (measure, was = null, degrees = SQUARE_DEGREES) => {
+  const COLUMNS = Math.round(360 / degrees);
   const flat = Boolean(measure?.flat);
   const metric = measure?.metric ? leastOfMetric(measure.metric) : null;
   const all = was?.all ?? [];
@@ -113,8 +131,8 @@ export const sheetOf = (measure, was = null) => {
     };
   }
   const perDegree = flat ? (measure.scale > 0 ? measure.scale : KM_PER_DEGREE) : KM_PER_DEGREE * (measure?.factor > 0 ? measure.factor : 1);
-  const rowOf = (lat) => Math.floor(lat / SQUARE_DEGREES);
-  const columnOf = (lng) => Math.floor((flat ? lng : homeLng(lng)) / SQUARE_DEGREES);
+  const rowOf = (lat) => Math.floor(lat / degrees);
+  const columnOf = (lng) => Math.floor((flat ? lng : homeLng(lng)) / degrees);
   const squares = was?.squares ?? new Map();
   // (Views of the squares: each square's things that `keep` keeps, by the name of the view, found the first time a
   // square is asked of in it and let go when anything more is filed. nearWhere)
@@ -137,7 +155,7 @@ export const sheetOf = (measure, was = null) => {
     const lastRow = rowOf(lat + padY);
     const whole = !flat && 2 * padX >= 360;
     const firstColumn = whole ? 0 : columnOf(lng - padX);
-    const span = whole ? COLUMNS - 1 : Math.min(COLUMNS - 1, Math.floor((flat ? lng + padX : lng + padX) / SQUARE_DEGREES) - Math.floor((lng - padX) / SQUARE_DEGREES));
+    const span = whole ? COLUMNS - 1 : Math.min(COLUMNS - 1, Math.floor((flat ? lng + padX : lng + padX) / degrees) - Math.floor((lng - padX) / degrees));
     for (let row = firstRow; row <= lastRow; row += 1) {
       for (let step = 0; step <= span; step += 1) {
         let column = firstColumn + step;

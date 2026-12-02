@@ -194,8 +194,11 @@ export const placeApart = (at, { measure, regionAt, steps, fits, free, least, tr
 //   spirals          the regions of spirals drawn before, kept by the caller (placeApart), or null
 //   wantsOf(thing)   "land" where every kind of ground it may be put on is on land, "sea" where at sea, else ""
 // Returns how many were moved.
+// (Filed by squares of a hundredth of a degree: whether a place is free is asked within a few hundred metres of it, of
+// every formation every evening, and a square of a quarter of a degree in a base holds hundreds.)
+const APART_SQUARE_DEGREES = 0.01;
 export const keepApart = (things, { measure, regionAt, apartKm, stepsOf, fitsOf, groundOf = () => "", wantsOf = () => "", move, spirals = null }) => {
-  const sheet = sheetOf(measure);
+  const sheet = sheetOf(measure, null, APART_SQUARE_DEGREES);
   const memo = new Map();
   const free = (lng, lat, km) => {
     for (const other of sheet.near(lng, lat, km)) if (kmBetween(lng, lat, other.lng, other.lat, measure) < km) return false;
