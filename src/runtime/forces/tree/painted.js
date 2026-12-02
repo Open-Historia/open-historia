@@ -263,19 +263,25 @@ export const readDays = (days) => {
 };
 // Of the regions a run's days changed (readDays), each one's ground as it stood on an evening of the run (`day`: its
 // days counted from the run's first, the evening that day ends; -1 the morning it began): Map regionId -> { base,
-// cells }. Days before the first kept are the ground the days kept begin from.
+// cells }. Days before the first kept are the ground the days kept begin from. Each evening worked out is kept with the
+// days read (`read.evenings`), and a later one goes on from the latest kept before it: a run played day by day lays
+// each day once.
 export const groundOfDay = (read, day) => {
-  const out = new Map();
-  if (!read) return out;
-  for (const [id, entry] of read.from) out.set(id, entry);
+  if (!read) return new Map();
   const last = Math.min(read.each.length - 1, Math.floor(day) - read.first);
-  for (let at = 0; at <= last; at += 1) {
+  read.evenings ??= new Map();
+  if (read.evenings.has(last)) return new Map(read.evenings.get(last));
+  let start = -1;
+  for (const kept of read.evenings.keys()) if (kept < last && kept > start) start = kept;
+  const out = new Map(start >= 0 ? read.evenings.get(start) : read.from);
+  for (let at = start + 1; at <= last; at += 1) {
     for (const [id, entry] of read.each[at]) {
       const was = out.get(id) ?? { base: entry.base ?? "", cells: { codes: [], depths: [], names: [] } };
       const base = entry.base ?? was.base;
       out.set(id, { base, cells: laidOver(was.cells, entry.cells, base) });
     }
   }
+  read.evenings.set(last, new Map(out));
   return out;
 };
 
