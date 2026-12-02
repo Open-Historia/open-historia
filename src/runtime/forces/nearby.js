@@ -34,7 +34,7 @@ export const fileNearby = (troops, measure, keep = () => true, was = null) => {
   if (measure?.metric) return null;
   const sheet = sheetOf(measure, was);
   if (!was) for (const troop of troops) if (keep(troop)) sheet.add(troop);
-  return { near: sheet.near, nearWhere: sheet.nearWhere, kept: sheet.kept };
+  return { near: sheet.near, nearWhere: sheet.nearWhere, anyWhere: sheet.anyWhere, kept: sheet.kept };
 };
 
 // A country's enemies on the ground as the run stands now: a name for the view of them (nearWhere), the same while
@@ -55,23 +55,31 @@ export const foeViewOf = (run, owner) => {
 // asks of its every formation who of the enemy is near it, and most of those near are its own side's.
 // (Whether each country is the enemy, asked once a view: a square of a base holds hundreds of one country's.)
 const foeKeys = new Map();
-export const foesNear = (run, owner, lng, lat, km) => {
+const foeTest = (run, owner, view) => {
   const { relations } = run;
-  const view = foeViewOf(run, owner);
   let known = foeKeys.get(view);
   if (!known) {
     if (foeKeys.size >= 4096) foeKeys.clear();
     known = new Map();
     foeKeys.set(view, known);
   }
-  return run.nearby.nearWhere(lng, lat, km, view, (other) => {
+  return (other) => {
     let foe = known.get(other.key);
     if (foe === undefined) {
       foe = relations.hostile(owner, other.owner);
       known.set(other.key, foe);
     }
     return foe;
-  });
+  };
+};
+export const foesNear = (run, owner, lng, lat, km) => {
+  const view = foeViewOf(run, owner);
+  return run.nearby.nearWhere(lng, lat, km, view, foeTest(run, owner, view));
+};
+// Whether any of foesNear passes `test`, asked no further than the first that does.
+export const anyFoeNear = (run, owner, lng, lat, km, test) => {
+  const view = foeViewOf(run, owner);
+  return run.nearby.anyWhere(lng, lat, km, view, foeTest(run, owner, view), test);
 };
 
 // Every formation of the run of a country hostile to `owner`, in the order of the run's list (those gone or at sea
@@ -127,6 +135,7 @@ export const sheetOf = (measure, was = null, degrees = SQUARE_DEGREES) => {
       },
       near: () => all,
       nearWhere: (lng, lat, km, view, keep) => all.filter(keep),
+      anyWhere: (lng, lat, km, view, keep, test) => all.some((thing) => keep(thing) && test(thing)),
       kept: () => ({ all, squares: null }),
     };
   }
@@ -145,7 +154,7 @@ export const sheetOf = (measure, was = null, degrees = SQUARE_DEGREES) => {
     else squares.set(key, [thing]);
     if (views.size > 0) views.clear();
   };
-  // The squares that come within `km` of a place, each as `visit(key)` (nearWhere, near).
+  // The squares that come within `km` of a place, each as `visit(key)` (nearWhere, near), until one returns true.
   const eachSquare = (lng, lat, km, visit) => {
     const padY = metric ? km / metric.up : km / perDegree;
     // (East and west as far as the distance goes at the box's edge nearest a pole, where a degree is shortest.)
@@ -160,9 +169,10 @@ export const sheetOf = (measure, was = null, degrees = SQUARE_DEGREES) => {
       for (let step = 0; step <= span; step += 1) {
         let column = firstColumn + step;
         if (!flat) column = ((column + COLUMNS / 2) % COLUMNS + COLUMNS) % COLUMNS - COLUMNS / 2;
-        visit(row * 4 * COLUMNS + column);
+        if (visit(row * 4 * COLUMNS + column) === true) return true;
       }
     }
+    return false;
   };
   const near = (lng, lat, km) => {
     const found = [];
@@ -176,24 +186,41 @@ export const sheetOf = (measure, was = null, degrees = SQUARE_DEGREES) => {
   // are kept under that name until anything more is filed. For asking again and again after the few of a crowd that
   // matter (a country's enemies among a base's hundreds of its own: lines.js foesNear), with `keep` the same for the
   // same view.
-  const nearWhere = (lng, lat, km, view, keep) => {
+  const viewOf = (view) => {
     let kept = views.get(view);
     if (!kept) {
       kept = new Map();
       views.set(view, kept);
     }
+    return kept;
+  };
+  const keptIn = (kept, key, keep) => {
+    let here = kept.get(key);
+    if (here === undefined) {
+      const all = squares.get(key);
+      here = all ? all.filter(keep) : null;
+      if (here && here.length === 0) here = null;
+      kept.set(key, here);
+    }
+    return here;
+  };
+  const nearWhere = (lng, lat, km, view, keep) => {
+    const kept = viewOf(view);
     const found = [];
     eachSquare(lng, lat, km, (key) => {
-      let here = kept.get(key);
-      if (here === undefined) {
-        const all = squares.get(key);
-        here = all ? all.filter(keep) : null;
-        if (here && here.length === 0) here = null;
-        kept.set(key, here);
-      }
+      const here = keptIn(kept, key, keep);
       if (here) for (const thing of here) found.push(thing);
     });
     return found;
   };
-  return { add, near, nearWhere, kept: () => ({ all, squares }) };
+  // Whether any of those nearWhere gives passes `test`: asked of them square by square, and no further once one does.
+  const anyWhere = (lng, lat, km, view, keep, test) => {
+    const kept = viewOf(view);
+    return eachSquare(lng, lat, km, (key) => {
+      const here = keptIn(kept, key, keep);
+      if (here) for (const thing of here) if (test(thing)) return true;
+      return false;
+    });
+  };
+  return { add, near, nearWhere, anyWhere, kept: () => ({ all, squares }) };
 };

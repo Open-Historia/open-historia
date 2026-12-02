@@ -50,7 +50,7 @@ import { ADVANCE_KM, ARRIVED_KM, CONTACT_KM, FORCED_PACE, ICE_SPEED, MARCH_KM, R
 import { legsLeft } from "./conditions.js";
 import { drawFrom, kmBetween, pointBetween } from "./globe.js";
 import { lineAcross } from "./lines.js";
-import { foesNear } from "./nearby.js";
+import { anyFoeNear, foesNear } from "./nearby.js";
 import { mayEmbark } from "./air.js";
 import { harboursOf, nearestHarbour, seaWay } from "./sealanes.js";
 import { stockFactor } from "./supply.js";
@@ -144,11 +144,7 @@ const ownAhead = (run, troop, region, end, most) => {
 const wary = (run, troop) => {
   if (!run.nearby) return true;
   const reach = WARY_KM[run.era];
-  for (const other of foesNear(run, troop.owner, troop.lng, troop.lat, reach)) {
-    if (other.gone || !run.relations.hostile(troop.owner, other.owner)) continue;
-    if (kmBetween(troop.lng, troop.lat, other.lng, other.lat, run.atlas.measure) <= reach) return true;
-  }
-  return false;
+  return anyFoeNear(run, troop.owner, troop.lng, troop.lat, reach, (other) => !other.gone && run.relations.hostile(troop.owner, other.owner) && kmBetween(troop.lng, troop.lat, other.lng, other.lat, run.atlas.measure) <= reach);
 };
 
 // How many kilometres a day a formation makes in a region today (-1 is a strait's crossing).
