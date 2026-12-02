@@ -702,9 +702,14 @@ export const baseTree = (atlas) => {
   };
   for (let n = 0; n < ROOTS; n += 1) cut(n, all);
   // Made conforming. Across its long edge a leaf meets one as deep or one shallower (whose short side its long edge
-  // is); across a short side, one as deep or one deeper. Where the leaf across is shallower than that, it is halved;
-  // where it is deeper, the leaf itself is. Over and over until nothing more is. (Halved by place, as a leaf knows no
+  // is); across a short side, one as deep or one deeper. Where the leaf across is shallower than that, it is halved
+  // (and the halves are looked at in their turn, as every leaf is once). (Halved by place, as a leaf knows no
   // neighbours yet: its long edge's partner found where it lies.)
+  const queue = [];
+  const halved = (n) => {
+    divide(t, map, n);
+    queue.push(t.kid[n], t.kid[n] + 1);
+  };
   const loose = (n) => {
     if (t.kid[n] >= 0) return;
     let b = acrossByPlace(t, map, n, 0);
@@ -712,25 +717,19 @@ export const baseTree = (atlas) => {
       loose(b);
       b = acrossByPlace(t, map, n, 0);
     }
-    divide(t, map, n);
-    if (b >= 0 && t.kid[b] < 0 && t.depth[b] === t.depth[n]) divide(t, map, b);
+    halved(n);
+    if (b >= 0 && t.kid[b] < 0 && t.depth[b] === t.depth[n]) halved(b);
   };
-  for (let changed = true; changed;) {
-    changed = false;
-    forEachLeaf(t, (n) => {
-      for (let edge = 0; edge < 3 && t.kid[n] < 0; edge += 1) {
-        const b = acrossByPlace(t, map, n, edge);
-        if (b < 0) continue;
-        const least = edge === 0 ? t.depth[n] - 1 : t.depth[n];
-        if (t.depth[b] < least) {
-          changed = true;
-          loose(b);
-        } else if (t.depth[b] > least + 1) {
-          changed = true;
-          loose(n);
-        }
+  forEachLeaf(t, (n) => queue.push(n));
+  for (let at = 0; at < queue.length; at += 1) {
+    const n = queue[at];
+    for (let edge = 0; edge < 3 && t.kid[n] < 0; edge += 1) {
+      const b = acrossByPlace(t, map, n, edge);
+      if (b >= 0 && t.depth[b] < (edge === 0 ? t.depth[n] - 1 : t.depth[n])) {
+        loose(b);
+        edge = -1;
       }
-    });
+    }
   }
   linkAll(t, map);
   // (The totals, from the leaves.)
