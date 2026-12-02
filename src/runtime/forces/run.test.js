@@ -1,7 +1,7 @@
 // Run: node --test src/runtime/forces/run.test.js
 import test from "node:test";
 import assert from "node:assert/strict";
-import { FRONTAGE, LINE_DAYS, POCKET_DAYS, STOCK_DAYS, SURRENDER_DAYS, UNMANNED_SHARE } from "./constants.js";
+import { BREAK_AT, FRONTAGE, LINE_DAYS, POCKET_DAYS, STOCK_DAYS, SURRENDER_DAYS, UNMANNED_SHARE } from "./constants.js";
 import { kmBetween } from "./globe.js";
 import { normalizeForces } from "./state.js";
 import { war, worldOf } from "./testKit.js";
@@ -103,25 +103,35 @@ test("a defender attacked three to one is worn down, breaks and falls back; each
   const attackers = [-1, 0, 1].map((row) => world.stand("Aland", 0, 0, { north: row * 0.2 }));
   world.order({ owner: "Aland", kind: "attack", units: attackers.map((troop) => troop.id), regions: [world.id(0, 1)] });
   const run = world.begin();
-  const broke = firstDay(run, 60, () => troopOf(run, defender).out || troopOf(run, defender).gone);
+  const broke = firstDay(run, 120, () => troopOf(run, defender).out || troopOf(run, defender).gone);
   // (Dug in the days its attackers took to come up, made good a little by its reserves, against attackers who tire
-  // after a fortnight of attacking: a single wave breaks it in about six weeks. combat.js, conditions.js)
-  assert.ok(broke > 8 && broke < 50, `it holds for a while and then breaks (${broke})`);
+  // after a few weeks of attacking and, a month into the enemy's ground, run short of what they carry: at a day's
+  // fight's cost, constants.js FIGHT_LOSS, a single wave breaks it in some three months, not the six weeks it did at
+  // two and a half times that. Caught holding with its attackers on it, it breaks in about two: the next test.
+  // combat.js, conditions.js, supply.js)
+  assert.ok(broke > 8 && broke < 110, `it holds for a while and then breaks (${broke})`);
   const weakest = Math.min(...attackers.map((troop) => troopOf(run, troop).strength));
-  assert.ok(weakest > 70, `the attackers are still strong (${weakest})`);
+  assert.ok(weakest > BREAK_AT, `the attackers are still standing: none of them broke (${weakest})`);
   const result = run.result();
   // An attack takes no ground: a battle fought to beat an army.
   assert.deepEqual(result.flips, []);
-  assert.equal(result.battles.length, 1);
-  assert.equal(result.battles[0].regionId, world.id(0, 1));
-  const sides = Object.fromEntries(result.battles[0].sides.map((side) => [side.owner, side]));
+  // (Fought over some three months, with days between when its tired attackers drew breath: one battle or a few, all
+  // at the one place, taken together.)
+  assert.ok(result.battles.length >= 1 && result.battles.every((battle) => battle.regionId === world.id(0, 1)), `${result.battles.length} battles`);
+  const sides = {};
+  for (const battle of result.battles) {
+    for (const side of battle.sides) {
+      const was = sides[side.owner] ?? { owner: side.owner, attacked: false, lost: 0, formations: 0 };
+      sides[side.owner] = { ...was, attacked: was.attacked || side.attacked, lost: was.lost + side.lost, formations: Math.max(was.formations, side.formations) };
+    }
+  }
   assert.equal(sides.Aland.attacked, true);
   assert.equal(sides.Borduria.attacked, false);
-  // Each of the three loses far less than the one they broke. (Between them they pay about what it lost: it had dug in
-  // the days they took to come up, and a defender standing behind works makes those that press it pay, as the old
-  // engine had it: combat.js.)
-  assert.ok(sides.Borduria.lost > 2 * (sides.Aland.lost / sides.Aland.formations), `${sides.Borduria.lost} against ${sides.Aland.lost} among three`);
-  assert.ok(sides.Aland.lost < 1.25 * sides.Borduria.lost);
+  // Each of the three loses less than the one they broke. (Between them they pay more than it lost: it had dug in the
+  // days they took to come up, and a defender standing behind works makes those that press it pay, as the old engine
+  // had it, combat.js; the more so the longer it holds, its attackers tired and short of supply.)
+  assert.ok(sides.Borduria.lost > sides.Aland.lost / sides.Aland.formations, `${sides.Borduria.lost} against ${sides.Aland.lost} among three`);
+  assert.ok(sides.Aland.lost < 2.5 * sides.Borduria.lost, `${sides.Aland.lost} among three against ${sides.Borduria.lost}`);
 });
 
 test("more attackers than can come at one defender do not break it sooner", () => {
@@ -136,8 +146,10 @@ test("more attackers than can come at one defender do not break it sooner", () =
   };
   const atFrontage = breaks(FRONTAGE);
   const mass = breaks(FRONTAGE * 3);
-  assert.ok(atFrontage > 0 && mass > 0);
-  assert.ok(Math.abs(mass - atFrontage) <= 2, `nine break it in ${mass} days, three in ${atFrontage}`);
+  // (Three on one holding its ground break it in about two months: constants.js FIGHT_LOSS, BREAK_AT.)
+  assert.ok(atFrontage > 0 && atFrontage <= 65 && mass > 0, `three break it in ${atFrontage} days`);
+  // (Over a fight of two months the luck of who comes at it first moves it a few days: within a tenth.)
+  assert.ok(Math.abs(mass - atFrontage) <= Math.max(2, 0.1 * atFrontage), `nine break it in ${mass} days, three in ${atFrontage}`);
   const one = breaks(1);
   assert.ok(one === -1 || one > atFrontage * 2, `one alone does not, or far later (${one})`);
 });

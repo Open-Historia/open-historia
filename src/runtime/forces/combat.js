@@ -425,9 +425,10 @@ const shift = (run, troop, place, km) => {
 
 // Ground given by the odds. A formation pressed at odds better than GIVE_FROM_ODDS against it gives ground in
 // contact before it breaks: back, away from those pressing it, a share of their day's advance graded by the odds
-// (the old engine's GAIN * (odds - GIVE_FROM_ODDS) / (odds + GIVE_SOFTNESS): about a fifth of it at two to one and a
-// third at three: fronts/combat.js), and those that pressed it and nobody else come on after it as far. So a front
-// moves while the fight goes on, and what is conquered is painted as it goes (taking.js). Only those that mean to take
+// (GIVE_GAIN * (odds - GIVE_FROM_ODDS) / (odds + GIVE_SOFTNESS), as the old engine's GAIN, fronts/combat.js, with
+// figures of its own: about a third of it at two to one and a half at three), and those that pressed it and nobody
+// else come on after it as far. So a front moves while the fight goes on, and what is conquered is painted as it goes
+// (taking.js). Only those that mean to take
 // the ground drive it back: conquering, or taking back their own side's land; moving is not taking, and against
 // those that only attack it stands and fights it out until it breaks. It gives nothing where the
 // ground behind it is not its side's (it is cut off), across the sea, from a fortified line it mans, told to stand,
