@@ -171,15 +171,17 @@ export const lineAcross = (run, troop, from, to) => {
   // (Of the lines near, only those the enemy holds at an end: foeLinksOf.)
   const links = foeLinksOf(run, foeViewOf(run, troop.owner), (name) => run.relations.hostile(troop.owner, name))(troop.region);
   const { measure } = run.atlas;
-  const [tx, ty] = localKm(to[0], to[1], from[0], from[1], measure);
+  // (Every place as kilometres round where it is: localKm round the one place, its cosine found once.)
+  const local = localKmAround(from[0], from[1], measure);
+  const [tx, ty] = local(to[0], to[1]);
   let best = null;
   let least = Infinity;
   for (const link of links) {
     const foeA = run.relations.hostile(troop.owner, link.a.owner);
     const foeB = run.relations.hostile(troop.owner, link.b.owner);
     if ((!foeA && !foeB) || link.a.gone || link.b.gone || link.a.out || link.b.out) continue;
-    const [ax, ay] = localKm(link.a.lng, link.a.lat, from[0], from[1], measure);
-    const [bx, by] = localKm(link.b.lng, link.b.lat, from[0], from[1], measure);
+    const [ax, ay] = local(link.a.lng, link.a.lat);
+    const [bx, by] = local(link.b.lng, link.b.lat);
     if (!stretchesCross(0, 0, tx, ty, ax, ay, bx, by)) continue;
     const km = kmFromStretch(0, 0, ax, ay, bx, by);
     if (km >= least) continue;
