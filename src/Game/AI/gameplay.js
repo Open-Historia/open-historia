@@ -10634,7 +10634,10 @@ const applySimulationResult = async ({
   // where nothing listens. Firing here — the single choke point every turn type runs
   // through (jump, auto-jump, interactive event, game-master) — means the sync's full scan
   // sees the committed round.
-  if (typeof window !== "undefined") window.dispatchEvent(new Event("oh:turn-complete"));
+  // detail.skip: a time skip (its phases are tracked), which is what the
+  // leaderboard counts as a turn played (account/stats.js); an interactive
+  // event or a Game Master command commits here too and is not one.
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("oh:turn-complete", { detail: { skip: Boolean(phases) } }));
 
   // Spies report on the world the turn just produced. Awaited so the reports are
   // there when the player opens the Spy tab, but never allowed to fail the turn.

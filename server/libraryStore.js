@@ -4992,6 +4992,51 @@ const importGameBundle = (bundle) => {
   return getGameDetails(gameId);
 };
 
+// Sync's replace (src/account/sync/sources.js): a game this library already
+// holds takes another device's copy of itself, end to end encrypted on the way.
+// Unlike an import it keeps its id, its place in the order and whether it is
+// the active game; its name is the other copy's as written (no "(Imported)"),
+// and its restore points stay this device's own. The scenario it names is
+// resolved like an import's. The sync never calls this for the game the player
+// has open: that one waits until it is closed.
+const replaceGameFromBundle = (gameId, bundle) => {
+  ensureGameStore();
+  if (!bundle || typeof bundle !== "object" || !ACCEPTED_GAME_BUNDLE_SCHEMAS.has(bundle.schema)) {
+    throw new Error("Unsupported game bundle schema.");
+  }
+  const current = getGameSummary(gameId);
+  const meta = bundle.game && typeof bundle.game === "object" ? bundle.game : {};
+  const data = bundle.data && typeof bundle.data === "object" ? bundle.data : {};
+  const ref = bundle.scenarioRef && typeof bundle.scenarioRef === "object" ? bundle.scenarioRef : {};
+  const requestedScenarioId = String(ref.scenarioId ?? "").trim();
+  const scenarioId = requestedScenarioId
+    ? importedGameScenarioId({ ...ref, scenarioId: requestedScenarioId }, getScenarioCatalog().scenarios)
+    : current.scenarioId;
+  const text = (value, fallback) => String(value ?? "").trim() || fallback;
+  writeGameMeta(gameId, {
+    accentColor: text(meta.accentColor, current.accentColor),
+    features: normalizeFeatureOverrides(meta.features),
+    description: text(meta.description, current.description),
+    eyebrow: text(meta.eyebrow, current.eyebrow),
+    heroSubtitle: text(meta.heroSubtitle, current.heroSubtitle),
+    heroTitle: text(meta.heroTitle, current.heroTitle),
+    name: text(meta.name, current.name),
+    scenarioId,
+    subtitle: text(meta.subtitle, current.subtitle),
+  });
+  for (const assetKey of GAME_BUNDLE_DATA_KEYS) {
+    const value = data[assetKey];
+    const filePath = getGameJsonPath(gameId, assetKey);
+    if (value === undefined && OPTIONAL_GAME_BUNDLE_KEYS.has(assetKey)) {
+      removeFileIfPresent(filePath);
+      continue;
+    }
+    writeJsonFile(filePath, cloneJson(value ?? JSON_ASSET_DEFAULTS[assetKey] ?? {}));
+  }
+  invalidateOwnerSchemaCache("game", gameId);
+  return getGameDetails(gameId);
+};
+
 // Restore points move as text on the CLIENT side, so the browser never parses
 // them. The server is not the memory-constrained end, so here they are ordinary
 // JSON: the route parses the body, this writes it (one file each, as a turn
@@ -5073,6 +5118,7 @@ export {
   getScenarioDetails,
   readScenarioLanguagePack,
   importGameBundle,
+  replaceGameFromBundle,
   importScenarioBundle,
   listTrash,
   purgeOldTrash,

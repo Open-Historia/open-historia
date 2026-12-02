@@ -303,7 +303,16 @@ const announceComplete = (record) => {
   if (record.announced || typeof window === "undefined") return;
   record.announced = true;
   window.dispatchEvent(new CustomEvent(GENERATION_COMPLETE_EVENT, {
-    detail: { recordId: record.id, taskKey: record.taskKey, ok: record.ok },
+    // outputTokens: what the provider says its answer cost, or the answer's
+    // length / 4 where it says nothing (the leaderboard's output tokens,
+    // account/stats.js). Output only.
+    detail: {
+      recordId: record.id,
+      taskKey: record.taskKey,
+      ok: record.ok,
+      outputTokens: Number.isFinite(record.usage?.outputTokens) ? record.usage.outputTokens : Math.round((record.responseChars || 0) / 4),
+      estimated: !Number.isFinite(record.usage?.outputTokens),
+    },
   }));
 };
 

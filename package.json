@@ -21,7 +21,7 @@
     "preview": "vite preview",
     "preview:web": "vite preview --outDir dist-web",
     "preview:site": "vite preview --outDir dist-site",
-    "test": "node --test \"server/**/*.test.js\" \"src/**/*.test.js\"",
+    "test": "node --test \"server/**/*.test.js\" \"src/**/*.test.js\" \"cloud/test/**/*.test.js\"",
     "electron": "electron .",
     "dist:win": "node scripts/stamp-channel.mjs stable && node scripts/fetch-fmg.mjs && npm run build && node scripts/package-desktop.mjs --win",
     "dist:mac": "node scripts/stamp-channel.mjs stable && node scripts/fetch-fmg.mjs && npm run build && node scripts/package-desktop.mjs --mac",

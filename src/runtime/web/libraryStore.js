@@ -1963,7 +1963,7 @@ const applyScenarioBundleAsset = async (scenarioId, key, descriptor) => {
   }
 };
 
-const importScenarioBundle = async (bundle) => {
+const importScenarioBundle = async (bundle, { setSelected = true } = {}) => {
   // Accept every schema we can read, not just the one we write — a v1 bundle
   // imports fine, arriving unmarked and named by the migration on first read.
   if (!bundle || typeof bundle !== "object" || !isScenarioBundleSchema(bundle.schema)) throw new Error("Unsupported scenario bundle.");
@@ -1998,7 +1998,7 @@ const importScenarioBundle = async (bundle) => {
     writeScenarioMeta(record, { ...(hubOrigin ? { hubOrigin } : {}), ...(missingBasemap ? { missingBasemap } : {}) });
     await putScenario(record);
   }
-  await setSelectedScenario(newId);
+  if (setSelected) await setSelectedScenario(newId);
   return getScenarioDetails(newId);
 };
 
@@ -2367,7 +2367,8 @@ export const handleScenarios = async ({ method, segments, body, rawBody, content
     }
     // /api/scenarios/selected|active
     if ((id === "selected" || id === "active") && method === "PUT") return jsonResponse(await setSelectedScenario(body?.scenarioId));
-    if (id === "import" && method === "POST") return jsonResponse(await importScenarioBundle(body ?? {}), 201);
+    // ?select=0: the sync brings a scenario in without making it the chosen one (server twin).
+    if (id === "import" && method === "POST") return jsonResponse(await importScenarioBundle(body ?? {}, { setSelected: query?.get?.("select") !== "0" }), 201);
 
     const sub = segments[1];
     if (!sub) {
@@ -2523,6 +2524,46 @@ const uniqueGameName = async (requested) => {
     attempt += 1;
   }
   return candidate;
+};
+
+// Server twin: replaceGameFromBundle. Sync's replace keeps the id, the order,
+// whether it is active, and this browser's restore points.
+const replaceGameFromBundle = async (id, bundle) => {
+  if (!bundle || typeof bundle !== "object" || !ACCEPTED_GAME_BUNDLE_SCHEMAS.has(bundle.schema)) throw new Error("Unsupported game bundle schema.");
+  const metaIn = bundle.game && typeof bundle.game === "object" ? bundle.game : {};
+  const data = bundle.data && typeof bundle.data === "object" ? bundle.data : {};
+  const ref = bundle.scenarioRef && typeof bundle.scenarioRef === "object" ? bundle.scenarioRef : {};
+  const requestedScenarioId = trimmed(ref.scenarioId);
+  const scenarios = requestedScenarioId ? (await getScenarioCatalog()).scenarios : [];
+  await mutateGame(id, (record) => {
+    const current = readGameMeta(id, record.meta ?? {});
+    const scenarioId = requestedScenarioId ? importedGameScenarioId({ ...ref, scenarioId: requestedScenarioId }, scenarios) : current.scenarioId;
+    record.json = record.json && typeof record.json === "object" ? record.json : {};
+    for (const key of GAME_BUNDLE_DATA_KEYS) {
+      const value = data[key];
+      const optionalOnRecord = OPTIONAL_JSON_ASSET_KEYS.includes(key);
+      if (value === undefined && OPTIONAL_GAME_BUNDLE_KEYS.has(key)) {
+        if (optionalOnRecord) record[key] = undefined;
+        else delete record.json[key];
+        continue;
+      }
+      const canonical = cloneJson(value ?? JSON_ASSET_DEFAULTS[key] ?? {});
+      if (optionalOnRecord) record[key] = canonical;
+      else record.json[key] = canonical;
+    }
+    writeGameMeta(record, {
+      accentColor: trimmed(metaIn.accentColor) || current.accentColor,
+      features: metaIn.features,
+      description: trimmed(metaIn.description) || current.description,
+      eyebrow: trimmed(metaIn.eyebrow) || current.eyebrow,
+      heroSubtitle: trimmed(metaIn.heroSubtitle) || current.heroSubtitle,
+      heroTitle: trimmed(metaIn.heroTitle) || current.heroTitle,
+      name: trimmed(metaIn.name) || current.name,
+      scenarioId,
+      subtitle: trimmed(metaIn.subtitle) || current.subtitle,
+    });
+  });
+  return getGameDetails(id);
 };
 
 // Not createGame: that seeds from a scenario and throws on an unknown id, and an
@@ -2689,6 +2730,7 @@ export const handleGames = async ({ method, segments, body, rawBody, contentType
       return null;
     }
     if (sub === "export" && method === "GET") return jsonResponse(await exportGameBundle(id));
+    if (sub === "sync" && method === "PUT") return jsonResponse(await replaceGameFromBundle(id, body ?? {}));
     if (sub === "snapshots") {
       if (method === "GET") return jsonResponse(await readGameSnapshots(id));
       if (method === "PUT") return jsonResponse(await writeGameSnapshots(id, body));

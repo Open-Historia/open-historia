@@ -27,6 +27,7 @@ import {
   scenarioMapFingerprint,
   readScenarioLanguagePack,
   importGameBundle,
+  replaceGameFromBundle,
   importScenarioBundle,
   listScenariosNamingTiledBasemap,
   migrateEmbeddedTiledArchives,
@@ -1011,7 +1012,8 @@ app.get("/api/scenarios/:scenarioId/export", (req, res) => {
 
 app.post("/api/scenarios/import", largeJsonParser, async (req, res) => {
   try {
-    const imported = importScenarioBundle(req.body ?? {}, { setSelected: true });
+    // ?select=0: the sync brings a scenario in without making it the chosen one.
+    const imported = importScenarioBundle(req.body ?? {}, { setSelected: req.query?.select !== "0" });
     // A bundle from the first cut of scenario relief carries its archive; it
     // becomes a Tiled Basemap before anyone reads the scenario back.
     await migrateEmbeddedTiledArchives();
@@ -1124,6 +1126,16 @@ app.post("/api/games/import", largeJsonParser, (req, res) => {
 // size and the client moves them as text it never parses. Only reachable per
 // game id — /api/runtime/json/snapshots is scoped to the ACTIVE game and an
 // export is usually of some other one.
+// Sync's replace: another device's copy of a game this library holds
+// (libraryStore.js replaceGameFromBundle). Same writer guard as every game write.
+app.put("/api/games/:gameId/sync", oneWriter((req) => ({ gameId: req.params.gameId })), largeJsonParser, (req, res) => {
+  try {
+    res.json(replaceGameFromBundle(req.params.gameId, req.body ?? {}));
+  } catch (error) {
+    sendError(res, 400, error);
+  }
+});
+
 app.get("/api/games/:gameId/snapshots", (req, res) => {
   try {
     res.json(readGameSnapshots(req.params.gameId));
