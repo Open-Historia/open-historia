@@ -1,6 +1,7 @@
 class_name WorkshopFlags
 extends WorkshopOverlay
 
+const FlagCreator := preload("res://scripts/ui/flag_creator.gd")
 const MIN_CARD := 128.0
 const GAP := 11.0
 
@@ -22,6 +23,7 @@ var _community_error := ""
 var _community_notice := ""
 var _hub_url := ""
 var _busy_id := ""
+var _design: Button
 var on_pick := Callable()
 
 
@@ -66,6 +68,15 @@ func _build_header() -> void:
 	upload.tooltip_text = "Upload your own"
 	upload.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	upload.pressed.connect(_upload)
+	if FlagCreator.available():
+		_design = WorkshopUI.base_button("Design a flag")
+		var accent := UiTheme.accented(UI.ACCENT)
+		var design_style := UI.box(accent, accent, 8, 1, Vector4(11, 6, 11, 6))
+		WorkshopUI._flat_styles(_design, design_style, UI.box(accent.lightened(0.08), accent.lightened(0.08), 8, 1, Vector4(11, 6, 11, 6)), design_style, design_style)
+		WorkshopUI._ink(_design, Color("#06141b"), 13.0, 700)
+		_design.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		_design.pressed.connect(_design_flag)
+		header.add_child(_design)
 	header.add_child(upload)
 	_remove_holder = HBoxContainer.new()
 	_remove_holder.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -92,6 +103,8 @@ func _load() -> void:
 		_render()
 		return
 	_catalog = reply["result"]
+	if _design and is_instance_valid(_design):
+		_design.text = "Edit this flag" if FlagCreator.made_here(_current_svg()) else "Design a flag"
 	WorkshopUI.clear(_remove_holder)
 	if _catalog.get("current") != null and not str(_catalog.get("current")).is_empty():
 		var remove := _close_button("Remove")
@@ -150,6 +163,61 @@ func _upload() -> void:
 		return
 	await host.request("workshop.flags.save", {"owner": polity_key, "name": path.get_file().get_basename(), "dataUrl": data_url})
 	closed.emit()
+
+
+func _current_value() -> String:
+	var current: Variant = _catalog.get("current")
+	return str(current) if current != null else ""
+
+
+func _file_for(value: String) -> String:
+	if value.is_empty():
+		return ""
+	for group in ["builtIn", "inThisMap", "mine"]:
+		var rows: Variant = _catalog.get(group, [])
+		if not (rows is Array):
+			continue
+		for entry in rows:
+			var row: Dictionary = entry
+			if value in [str(row.get("imageUrl", "")), str(row.get("value", "")), str(row.get("dataUrl", ""))] and not str(row.get("file", "")).is_empty():
+				return str(row.get("file", ""))
+	var suggested: Variant = _catalog.get("suggested")
+	if suggested is Dictionary and str((suggested as Dictionary).get("imageUrl", "")) == value:
+		return str((suggested as Dictionary).get("file", ""))
+	return ""
+
+
+func _current_svg() -> String:
+	var value := _current_value()
+	var svg := FlagCreator.svg_of_value(value)
+	return svg if not svg.is_empty() else FlagCreator.svg_of_file(_file_for(value))
+
+
+func _design_flag() -> void:
+	var value := _current_value()
+	var svg := _current_svg()
+	var trace := FlagCreator.trace_of_value(value)
+	if trace.is_empty():
+		trace = FlagCreator.trace_of_file(_file_for(value))
+	var creator: Control = FlagCreator.new({"subject": polity_key, "svg": svg if FlagCreator.made_here(svg) else "", "current_svg": svg, "current_trace": trace, "saver": _save_designed})
+	creator.connect("finished", _on_creator_finished)
+	FlagCreator.mount(self, creator)
+
+
+func _save_designed(data_url: String) -> String:
+	var reply := await host.request_raw("workshop.flags.save", {"owner": "" if on_pick.is_valid() else polity_key, "name": polity_key, "dataUrl": data_url})
+	if not reply.get("ok", false):
+		var problem := str(reply.get("error", ""))
+		return problem if not problem.is_empty() else "Something went wrong."
+	if on_pick.is_valid():
+		var result: Variant = reply.get("result")
+		on_pick.call(str((result as Dictionary).get("value", data_url)) if result is Dictionary else data_url)
+	return ""
+
+
+func _on_creator_finished(saved: bool) -> void:
+	if saved:
+		closed.emit()
 
 
 func _delete(flag: Dictionary) -> void:

@@ -10,6 +10,7 @@ signal open_rostra(place: Dictionary)
 signal card_opened
 
 const Country := preload("res://scripts/ui/country_panel.gd")
+const FlagCreator := preload("res://scripts/ui/flag_creator.gd")
 const CARD_TINT := Color(24 / 255.0, 24 / 255.0, 27 / 255.0, 0.95)
 const PANEL_TINT := Color(24 / 255.0, 24 / 255.0, 27 / 255.0, 0.97)
 const PICK_RADIUS := 12.0
@@ -1625,6 +1626,8 @@ class FlagPicker extends Control:
 	var _search: LineEdit
 	var _dialog: FileDialog
 	var _closing := false
+	var _design: Button
+	var _creator: Control
 
 	func _init(link: EngineLink, target: Dictionary) -> void:
 		engine = link
@@ -1788,6 +1791,19 @@ class FlagPicker extends Control:
 		var space := Control.new()
 		space.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_tool_row.add_child(space)
+		if FlagCreator.available():
+			_design = _button("Edit this flag" if _designed() else "Design a flag")
+			var accent := UiTheme.accented(UI.ACCENT)
+			var fill := UI.box(accent, accent, 9, 1, Vector4(12, 8.8, 12, 8.8))
+			var lit := UI.box(accent.lightened(0.08), accent.lightened(0.08), 9, 1, Vector4(12, 8.8, 12, 8.8))
+			for state in [["normal", fill], ["focus", fill], ["disabled", fill], ["hover", lit], ["pressed", lit], ["hover_pressed", lit]]:
+				_design.add_theme_stylebox_override(state[0], state[1])
+			for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color", "font_disabled_color"]:
+				_design.add_theme_color_override(state, Color("#06141b"))
+			_design.disabled = busy
+			_design.modulate.a = 0.5 if busy else 1.0
+			_design.pressed.connect(_open_creator)
+			_tool_row.add_child(_design)
 		var upload := _button("Upload image")
 		upload.disabled = busy
 		upload.modulate.a = 0.5 if busy else 1.0
@@ -1801,6 +1817,8 @@ class FlagPicker extends Control:
 		_tool_row.add_child(standard)
 
 	func _input(event: InputEvent) -> void:
+		if _creator and is_instance_valid(_creator):
+			return
 		if event is InputEventKey and (event as InputEventKey).pressed and (event as InputEventKey).keycode == KEY_ESCAPE:
 			get_viewport().set_input_as_handled()
 			close()
@@ -1853,6 +1871,8 @@ class FlagPicker extends Control:
 		var current := _texture(str(game_view.get("current", "")))
 		_current.texture = current
 		_current_empty.visible = current == null
+		if _design and is_instance_valid(_design):
+			_design.text = "Edit this flag" if _designed() else "Design a flag"
 		for child in _error_holder.get_children():
 			child.queue_free()
 		_error_holder.visible = not error.is_empty()
@@ -2154,6 +2174,49 @@ class FlagPicker extends Control:
 		if view.get("ok", false):
 			game_view = view.get("result", {})
 		_render()
+
+	func _current_file() -> String:
+		return str(game_view.get("current", ""))
+
+	func _designed() -> bool:
+		return FlagCreator.made_here(FlagCreator.svg_of_file(_current_file()))
+
+	func _open_creator() -> void:
+		if busy or (_creator and is_instance_valid(_creator)):
+			return
+		var file := _current_file()
+		var svg := FlagCreator.svg_of_file(file)
+		_creator = FlagCreator.new({"subject": str(game_view.get("name", polity.get("name", ""))), "svg": svg if FlagCreator.made_here(svg) else "", "current_svg": svg, "current_trace": FlagCreator.trace_of_file(file), "saver": _save_designed})
+		_creator.connect("finished", _on_creator_finished)
+		FlagCreator.mount(self, _creator)
+
+	func _on_creator_finished(_saved: bool) -> void:
+		_creator = null
+
+	func _save_designed(data_url: String) -> String:
+		if busy:
+			return "Could not change the flag."
+		busy = true
+		error = ""
+		_build_tools()
+		var reply: Dictionary = await engine.request("mapcards.flags.apply", {"polity": polity, "dataUrl": data_url})
+		busy = false
+		var result: Dictionary = reply.get("result", {}) if reply.get("ok", false) else {"ok": false, "error": str(reply.get("error", ""))}
+		var problem := ""
+		if not result.get("ok", false):
+			problem = str(result.get("error", ""))
+			if problem.is_empty():
+				problem = "Could not change the flag."
+		else:
+			applied.emit()
+		if _closing:
+			return problem
+		_build_tools()
+		var view: Dictionary = await engine.request("mapcards.flags.view", {"polity": polity, "query": query if tab == "game" else ""})
+		if view.get("ok", false) and not _closing:
+			game_view = view.get("result", {})
+			_render()
+		return problem
 
 	func _upload(path: String) -> void:
 		var extension := path.get_extension().to_lower()
