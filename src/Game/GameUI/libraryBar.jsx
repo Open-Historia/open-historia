@@ -114,6 +114,10 @@ import {
 } from "./ScenarioSuggestions.jsx";
 import { CommunitySkeleton, LobbiesSkeleton, MenuCardSkeletons } from "./menuSkeleton.jsx";
 import { gameCardActions } from "./gameCardMenu.js";
+import { accountsOffered } from "../../account/session.js";
+import { noteMainMenu } from "../../account/sync/status.js";
+import { AccountEntry } from "./account/AccountEntry.jsx";
+import { takeAccountPageCall, useAccountNotices } from "./account/accountNotices.js";
 
 const UNIT_TYPE_LABELS = {
   infantry: "Infantry",
@@ -133,6 +137,11 @@ const CommunityPanel = lazy(() => import("./communityHub.jsx"));
 const LobbiesTab = lazy(() => import("../../multiplayer/ui/LobbiesTab.jsx"));
 // Achievements: every one, as this player stands with it (achievements/AchievementsScreen.jsx).
 const AchievementsScreen = lazy(() => import("./achievements/AchievementsScreen.jsx"));
+// The leaderboard with the players' public profiles, and the player's own
+// account: signing in, sync, security (account/). Both only where the build
+// has a cloud to talk to (account/session.js accountsOffered).
+const LeaderboardScreen = lazy(() => import("./account/LeaderboardScreen.jsx"));
+const AccountScreen = lazy(() => import("./account/AccountScreen.jsx"));
 // Every update to the game, on a timeline: opened from the menu's mark.
 const UpdateHistory = lazy(() => import("./updates/UpdateHistory.jsx"));
 // Lazy so OpenLayers only loads when the country picker map is opened.
@@ -418,6 +427,15 @@ const ButtonIcon = ({ kind, size = 15, strokeWidth = 1.9 }) => {
           <path d="M14.8 14.6c.5-.2 1.1-.3 1.7-.3 2.3 0 4 1.5 4.5 4.2" />
         </svg>
       );
+    case "leaderboard":
+      return (
+        <svg aria-hidden="true" {...common}>
+          <path d="M9 20.5v-9h6v9" />
+          <path d="M3.5 20.5v-5.5H9M15 13.5h5.5v7" />
+          <path d="M2.5 20.5h19" />
+          <path d="m12 3.3.95 1.9 2.1.3-1.5 1.5.35 2.1L12 8.1l-1.9 1 .35-2.1-1.5-1.5 2.1-.3z" />
+        </svg>
+      );
     default:
       return null;
   }
@@ -432,7 +450,11 @@ const MENU_TABS = Object.freeze([
   Object.freeze({ id: "community", label: "Community" }),
   Object.freeze({ id: "lobbies", label: "Lobbies" }),
   Object.freeze({ id: "achievements", label: "Achievements" }),
+  Object.freeze({ id: "leaderboard", label: "Leaderboard" }),
 ]);
+// A build with no cloud (account/session.js accountsOffered) has no
+// leaderboard to show, and no Account page.
+const shownMenuTabs = () => (accountsOffered() ? MENU_TABS : MENU_TABS.filter((tab) => tab.id !== "leaderboard"));
 const MENU_RAIL_WIDTH = "6.9rem";
 const MENU_RAIL_ICON = 22;
 
@@ -460,8 +482,10 @@ const railButtonStyle = (active) => ({
 });
 
 // The rail down the left of the main menu, on a screen wide enough for it: the
-// mark and the name, a rounded square for each page, and Settings at its
-// foot. A phone keeps the pages as a row across the top.
+// mark and the name, a rounded square for each page, and at its foot the
+// Account (the player's initial and name, or "Sign in", with the sync dot:
+// account/AccountEntry.jsx) above Settings. A phone keeps the pages as a row
+// across the top.
 const MenuRail = ({ activeTab, onTab, onOpenSettings, onOpenHistory }) => (
   <nav
     style={{
@@ -495,7 +519,7 @@ const MenuRail = ({ activeTab, onTab, onOpenSettings, onOpenHistory }) => (
       </div>
     </button>
     <div style={{ flex: 1, minHeight: "0.6rem" }} />
-    {MENU_TABS.map((tab) => (
+    {shownMenuTabs().map((tab) => (
       <button
         key={tab.id}
         aria-current={activeTab === tab.id ? "page" : undefined}
@@ -510,6 +534,18 @@ const MenuRail = ({ activeTab, onTab, onOpenSettings, onOpenHistory }) => (
       </button>
     ))}
     <div style={{ flex: 1, minHeight: "0.6rem" }} />
+    {accountsOffered() && (
+      <button
+        aria-current={activeTab === "account" ? "page" : undefined}
+        className="oh-tap-row"
+        data-oh-theme-nav=""
+        onClick={() => onTab("account")}
+        style={{ ...railButtonStyle(activeTab === "account"), position: "relative" }}
+        type="button"
+      >
+        <AccountEntry layout="rail" size={MENU_RAIL_ICON + 4} />
+      </button>
+    )}
     {typeof onOpenSettings === "function" && (
       <button className="oh-tap-row" data-oh-theme-nav="" onClick={onOpenSettings} style={railButtonStyle(false)} type="button">
         <ButtonIcon kind="settings" size={MENU_RAIL_ICON} />
@@ -2831,10 +2867,14 @@ const LibraryTopBar = ({ onOpenSettings }) => {
   }, []);
   const setMenuOpen = (open) => {
     if (!mountedRef.current) return;
+    const opening = open && !menuOpenDefault;
     menuOpenDefault = open;
     setMenuOpenState(open);
     if (!open) setMenuOverGame(false);
     mainMenuListeners.forEach((listener) => listener());
+    // Back on the menu from a game: what sync held back while it was being
+    // played goes now (account/sync/status.js noteMainMenu).
+    if (opening) noteMainMenu(true);
   };
   // The ⌂ Exit Game buttons: the menu, over the game the player is in.
   const exitToMenu = () => {
@@ -2853,6 +2893,13 @@ const LibraryTopBar = ({ onOpenSettings }) => {
     setMenuOpen(false);
   };
   _enterActiveGame = enterActiveGame;
+  // The Account page, when it owes the player something: a recovery code to
+  // save, or the Google sign-in the website came back from as the game
+  // started (account/accountNotices.js). Once per call, whatever remounts.
+  const accountNotices = useAccountNotices();
+  useEffect(() => {
+    if (takeAccountPageCall()) setActiveTab("account");
+  }, [accountNotices]);
   // Bridge for outside callers: open the main menu on a library tab.
   _openLibraryTab = (tab) => {
     setActiveTab(tab);
@@ -4845,7 +4892,7 @@ const LibraryTopBar = ({ onOpenSettings }) => {
 
   // The open tab's own actions: in the bar on a desktop, heading the page on a
   // phone. The Community tab brings its own; the Lobbies tab's is hosting one.
-  const tabActions = activeTab === "community" || activeTab === "achievements" ? [] : activeTab === "lobbies" ? [
+  const tabActions = activeTab === "community" || activeTab === "achievements" || activeTab === "leaderboard" || activeTab === "account" ? [] : activeTab === "lobbies" ? [
     { icon: "host", label: "Host a lobby", run: () => setLobbyHosting(true) },
   ] : [
     { icon: "refresh", label: "Refresh", run: () => { refreshTrash(); refreshLibraryCatalog({ force: true }).catch(() => {}); } },
@@ -5492,15 +5539,17 @@ const LibraryTopBar = ({ onOpenSettings }) => {
           }}
         >
           {isMobile ? (
-            <div style={{ background: "var(--oh-ui-overlay-strong, rgba(15,15,17,0.92))", backdropFilter: "blur(14px)", borderBottom: "1px solid rgba(255,255,255,0.08)", flexShrink: 0 }}>
+            <div style={{ alignItems: "center", background: "var(--oh-ui-overlay-strong, rgba(15,15,17,0.92))", backdropFilter: "blur(14px)", borderBottom: "1px solid rgba(255,255,255,0.08)", display: "flex", flexShrink: 0 }}>
               <div
                 style={{
                   alignItems: "center",
                   display: "flex",
+                  flex: 1,
                   gap: "0.45rem",
                   minHeight: `calc(3.4rem + ${SAFE_TOP})`,
+                  minWidth: 0,
                   overflowX: "auto",
-                  padding: `calc(${SAFE_TOP} + 0.35rem) calc(0.65rem + ${SAFE_RIGHT}) 0.35rem calc(0.65rem + ${SAFE_LEFT})`,
+                  padding: `calc(${SAFE_TOP} + 0.35rem) ${accountsOffered() ? "0.35rem" : `calc(0.65rem + ${SAFE_RIGHT})`} 0.35rem calc(0.65rem + ${SAFE_LEFT})`,
                   scrollbarWidth: "none",
                 }}
               >
@@ -5508,7 +5557,7 @@ const LibraryTopBar = ({ onOpenSettings }) => {
                 <button aria-label="Update history" className="oh-tap" onClick={() => setHistoryOpen(true)} style={{ background: "none", border: "none", cursor: "pointer", flexShrink: 0, padding: "0 0.25rem 0 0" }} title="Update history: every update to Open Historia" type="button">
                   <img alt="" src="/logo.png" style={{ display: "block", height: "1.85rem", width: "1.85rem" }} />
                 </button>
-                {MENU_TABS.map((tab) => (
+                {shownMenuTabs().map((tab) => (
                   <button
                     key={tab.id}
                     aria-current={activeTab === tab.id ? "page" : undefined}
@@ -5533,6 +5582,35 @@ const LibraryTopBar = ({ onOpenSettings }) => {
                   </button>
                 ))}
               </div>
+              {/* Pinned outside the row, so it never scrolls away: the
+                  player's mark with the sync dot, or "Sign in". */}
+              {accountsOffered() && (
+                <div style={{ flexShrink: 0, padding: `calc(${SAFE_TOP} + 0.35rem) calc(0.65rem + ${SAFE_RIGHT}) 0.35rem 0.1rem` }}>
+                  <button
+                    aria-current={activeTab === "account" ? "page" : undefined}
+                    className="oh-tap"
+                    data-oh-theme-nav=""
+                    onClick={() => setActiveTab("account")}
+                    style={touchFit({
+                      ...themeButtonStyle,
+                      background: activeTab === "account" ? "var(--oh-grey-selected)" : "rgba(255,255,255,0.04)",
+                      borderColor: activeTab === "account" ? "var(--oh-grey-border-strong)" : "rgba(255,255,255,0.08)",
+                      borderRadius: "10px",
+                      fontSize: "0.86rem",
+                      fontWeight: activeTab === "account" ? 700 : 500,
+                      gap: "0.45rem",
+                      minHeight: "2.35rem",
+                      minWidth: "2.35rem",
+                      padding: "0 0.5rem",
+                      position: "relative",
+                      whiteSpace: "nowrap",
+                    }, touch, { icon: true })}
+                    type="button"
+                  >
+                    <AccountEntry layout="compact" size={22} />
+                  </button>
+                </div>
+              )}
             </div>
           ) : (
             <MenuRail activeTab={activeTab} onOpenHistory={() => setHistoryOpen(true)} onOpenSettings={onOpenSettings} onTab={setActiveTab} />
@@ -5555,7 +5633,7 @@ const LibraryTopBar = ({ onOpenSettings }) => {
                 }}
               >
                 <h1 style={{ color: "#fff", fontSize: "1.42rem", fontWeight: 800, letterSpacing: "-0.03em", margin: 0, minWidth: 0 }}>
-                  {MENU_TABS.find((tab) => tab.id === activeTab)?.label ?? ""}
+                  {activeTab === "account" ? "Account" : MENU_TABS.find((tab) => tab.id === activeTab)?.label ?? ""}
                 </h1>
                 <div style={{ alignItems: "center", display: "flex", flexShrink: 0, gap: "0.55rem", justifyContent: "flex-end" }}>
                   {tabActions.map(({ icon, label, run }) => (
@@ -5587,7 +5665,7 @@ const LibraryTopBar = ({ onOpenSettings }) => {
                 ))}
               </div>
             )}
-            {activeTab !== "community" && activeTab !== "lobbies" && activeTab !== "achievements" && (
+            {activeTab !== "community" && activeTab !== "lobbies" && activeTab !== "achievements" && activeTab !== "leaderboard" && activeTab !== "account" && (
               <SuggestionsBanner scenarios={scenarios} onOpen={(scenario) => openScenarioEditor(scenario.id)} />
             )}
             {/* While a page, or what it lists, is on its way: the outlines of
@@ -5599,6 +5677,14 @@ const LibraryTopBar = ({ onOpenSettings }) => {
                   place="menu"
                   scenario={activeGame?.scenarioId ? { key: activeGame.scenarioId, name: scenarios.find((entry) => entry.id === activeGame.scenarioId)?.name || "" } : null}
                 />
+              </Suspense>
+            ) : activeTab === "leaderboard" ? (
+              <Suspense fallback={null}>
+                <LeaderboardScreen onOpenAccount={accountsOffered() ? () => setActiveTab("account") : undefined} />
+              </Suspense>
+            ) : activeTab === "account" ? (
+              <Suspense fallback={null}>
+                <AccountScreen />
               </Suspense>
             ) : activeTab === "lobbies" ? (
               <Suspense fallback={<LobbiesSkeleton label="Loading lobbies…" />}>

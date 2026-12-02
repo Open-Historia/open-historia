@@ -20,6 +20,7 @@ import { startMusic } from "./runtime/ambientMusic.js";
 import "./runtime/settingsLog.js";
 import App from "./App.jsx";
 import { installRemoteRuntime } from "./multiplayer/client/remoteRuntime.js";
+import { startAccounts } from "./Game/GameUI/account/startAccounts.js";
 import "maplibre-gl/dist/maplibre-gl.css";
 import "./styles.css";
 
@@ -61,6 +62,12 @@ const mount = () => {
     // never looks: their messages are looked up in the same pack (nativeDialogs.js).
     installNativeDialogTranslation(window, translateNow);
     registerServiceWorker();
+    // The optional account's work: sync, the leaderboard's counts, and a Google
+    // sign-in the website has just come back from (Game/GameUI/account/
+    // startAccounts.js). Here, because the website's /api backend is in place
+    // by the time mount() runs (below) and sync reads and writes through it.
+    // A build with no cloud starts none of it.
+    startAccounts();
     // Listen in kept the feeds it had shown in IndexedDB (oh-listen-in). Rostra,
     // the social network, took its place on 2026-11-02 and nothing reads them now.
     try {

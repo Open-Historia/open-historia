@@ -219,7 +219,9 @@ test("the UI refresh intentionally leaves the decorative page background for lat
 // buttons on a menu on the left side of the screen. restyle all 4 main menu
 // pages to fit better like this." (the owner, 2026-10-14)
 test("on a wide screen the main menu's pages are rounded squares on a rail down the left", () => {
-  assert.match(source, /const MENU_TABS = Object\.freeze\(\[\s+Object\.freeze\(\{ id: "games", label: "Games" \}\),\s+Object\.freeze\(\{ id: "scenarios", label: "Scenarios" \}\),\s+Object\.freeze\(\{ id: "community", label: "Community" \}\),\s+Object\.freeze\(\{ id: "lobbies", label: "Lobbies" \}\),\s+Object\.freeze\(\{ id: "achievements", label: "Achievements" \}\),\s+\]\);/);
+  assert.match(source, /const MENU_TABS = Object\.freeze\(\[\s+Object\.freeze\(\{ id: "games", label: "Games" \}\),\s+Object\.freeze\(\{ id: "scenarios", label: "Scenarios" \}\),\s+Object\.freeze\(\{ id: "community", label: "Community" \}\),\s+Object\.freeze\(\{ id: "lobbies", label: "Lobbies" \}\),\s+Object\.freeze\(\{ id: "achievements", label: "Achievements" \}\),\s+Object\.freeze\(\{ id: "leaderboard", label: "Leaderboard" \}\),\s+\]\);/);
+  // The Leaderboard needs the cloud; a build without one leaves it out (2026-12-01).
+  assert.match(source, /const shownMenuTabs = \(\) => \(accountsOffered\(\) \? MENU_TABS : MENU_TABS\.filter\(\(tab\) => tab\.id !== "leaderboard"\)\);/);
   const rail = source.slice(source.indexOf("const railButtonStyle = "), source.indexOf("// On a touch screen .oh-tap"));
   // Semi-square: rounded corners, square proportions, the icon over the name.
   assert.match(rail, /borderRadius: "16px",/);
@@ -228,12 +230,13 @@ test("on a wide screen the main menu's pages are rounded squares on a rail down 
   assert.match(rail, /width: "5\.4rem",/);
   assert.doesNotMatch(rail.slice(0, rail.indexOf("const MenuRail = ")), /999px/, "no pill among the rail's buttons");
   // One per page, each with its own icon, the open one marked as the current page.
-  assert.match(rail, /\{MENU_TABS\.map\(\(tab\) => \(\s+<button\s+key=\{tab\.id\}\s+aria-current=\{activeTab === tab\.id \? "page" : undefined\}/);
+  assert.match(rail, /\{shownMenuTabs\(\)\.map\(\(tab\) => \(\s+<button\s+key=\{tab\.id\}\s+aria-current=\{activeTab === tab\.id \? "page" : undefined\}/);
   assert.match(rail, /<ButtonIcon kind=\{tab\.id\} size=\{MENU_RAIL_ICON\} \/>/);
   // (Achievements joined the rail on 2026-12-01, every one a page of its own.)
-  for (const kind of ["games", "scenarios", "community", "lobbies", "achievements"]) assert.match(source, new RegExp(`case "${kind}":`));
-  // The mark and the name at its head, Settings at its foot.
-  assert.ok(rail.indexOf("Open Historia") < rail.indexOf("MENU_TABS.map"));
+  for (const kind of ["games", "scenarios", "community", "lobbies", "achievements", "leaderboard"]) assert.match(source, new RegExp(`case "${kind}":`));
+  // The mark and the name at its head, the Account (with a cloud) and Settings at its foot.
+  assert.ok(rail.indexOf("Open Historia") < rail.indexOf("shownMenuTabs().map"));
+  assert.ok(rail.indexOf("<AccountEntry layout=\"rail\"") < rail.indexOf("<span>Settings</span>"));
   assert.ok(rail.indexOf("<div style={{ flex: 1, minHeight: \"0.6rem\" }} />") < rail.indexOf("<span>Settings</span>"));
   // Grey, as every control on these screens.
   assert.doesNotMatch(rail, /#2bc1f3|rgba\(43, ?193, ?243/i);
@@ -243,11 +246,11 @@ test("each page has a header of its own on a wide screen: its name and its actio
   const menu = source.slice(source.indexOf("{/* The Main Menu: a full page over everything in-game."), source.indexOf("<EditorDrawer"));
   assert.match(menu, /flexDirection: isMobile \? "column" : "row",/);
   assert.match(menu, /<MenuRail activeTab=\{activeTab\} onOpenHistory=\{\(\) => setHistoryOpen\(true\)\} onOpenSettings=\{onOpenSettings\} onTab=\{setActiveTab\} \/>/);
-  assert.match(menu, /<h1 style=\{\{[^}]*\}\}>\s+\{MENU_TABS\.find\(\(tab\) => tab\.id === activeTab\)\?\.label \?\? ""\}\s+<\/h1>/);
+  assert.match(menu, /<h1 style=\{\{[^}]*\}\}>\s+\{activeTab === "account" \? "Account" : MENU_TABS\.find\(\(tab\) => tab\.id === activeTab\)\?\.label \?\? ""\}\s+<\/h1>/);
   assert.match(menu, /\{tabActions\.map\(\(\{ icon, label, run \}\) => \(/);
   // A phone: the pages across the top, the actions heading the page by name.
   // A phone's header stands on a solid backdrop, so its row of pages reads over the library scrolling under it.
-  assert.match(menu, /\{isMobile \? \(\s+<div style=\{\{ background: "var\(--oh-ui-overlay-strong, rgba\(15,15,17,0\.92\)\)", backdropFilter: "blur\(14px\)", borderBottom: "1px solid rgba\(255,255,255,0\.08\)", flexShrink: 0 \}\}>/);
+  assert.match(menu, /\{isMobile \? \(\s+<div style=\{\{ alignItems: "center", background: "var\(--oh-ui-overlay-strong, rgba\(15,15,17,0\.92\)\)", backdropFilter: "blur\(14px\)", borderBottom: "1px solid rgba\(255,255,255,0\.08\)", display: "flex", flexShrink: 0 \}\}>/);
   assert.match(menu, /\{isMobile && \(typeof onOpenSettings === "function" \|\| tabActions\.length > 0\) && \(/);
   // The Lobbies page reads from the left edge like the others; the Community
   // page's controls stay together on the right of its help.
