@@ -1,0 +1,78 @@
+/*! Open Historia — which games earn achievements © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+// Two rulings of the owner (2026-12-01):
+//
+//   "Cheats mean no achievements." The first time a game's world is changed by
+//   the cheats (the Cheats panel and every tool in it, the Game Master console
+//   among them, or the game editor moving the player's country or the date),
+//   the game is marked for good, and from then on evaluates nothing and
+//   unlocks nothing. What it unlocked before stays unlocked.
+//
+//   "Multiplayer has no achievements at all." A shared game never loads or runs
+//   an achievement program: nothing unlocks there and no progress is kept.
+//
+// The mark is kept twice in the game's save: in its world (world.achievementsVoid,
+// written in the cheat's own queue) and in its achievements file (storage/
+// achievements.json, `void`), which no restore point holds, so undoing a turn
+// cannot take it back. It is set through one door (cheatMark.js
+// markAchievementsVoid). A save that was changed outside the simulation before
+// achievements existed says so in its own records (world.gmChanges, gmAudit,
+// simulationReminders: every one of them written only by the cheats), and is
+// marked the first time it is opened.
+//
+// Pure, and loads in plain Node.
+
+export const VOID_FIELD = "achievementsVoid";
+// Why a game no longer earns achievements.
+export const VOID_REASONS = Object.freeze(["cheats", "game-editor", "earlier-cheats"]);
+
+const list = (value) => (Array.isArray(value) ? value : []);
+const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
+const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
+
+export const voidMark = ({ by = "cheats", round = 0, date = "", at = "" } = {}) => ({
+  by: VOID_REASONS.includes(by) ? by : "cheats",
+  round: Math.max(0, Math.trunc(Number(round) || 0)),
+  date: clean(date),
+  at: clean(at),
+});
+
+const readMark = (value) => (isRecord(value) ? voidMark(value) : null);
+
+// The world with the mark, or the world as it is when it already has one.
+export const withVoidMark = (world, mark) => {
+  const base = isRecord(world) ? world : {};
+  return isRecord(base[VOID_FIELD]) ? base : { ...base, [VOID_FIELD]: voidMark(mark) };
+};
+
+// What an older save's own records say: it was changed outside the simulation.
+export const earlierCheatMark = (world) => {
+  if (!isRecord(world)) return null;
+  const changes = list(world.gmChanges);
+  if (changes.length === 0 && list(world.gmAudit).length === 0 && list(world.simulationReminders).length === 0) return null;
+  const first = changes[changes.length - 1] ?? {};
+  return voidMark({ by: "earlier-cheats", round: first.round, date: first.date, at: first.at });
+};
+
+// The mark a game carries, from its achievements file, its world, or its own
+// records of changes made outside the simulation; null for a game that earns
+// achievements.
+export const voidMarkOf = ({ world = null, state = null } = {}) =>
+  readMark(state?.void) ?? readMark(world?.[VOID_FIELD]) ?? earlierCheatMark(world);
+
+// Whether a save is, or was, a shared game: its host listed other people's
+// countries, or it holds what only a shared game writes (multiplayer/host:
+// seatBoards, seatsHeld). `live`: this page is in a shared game now.
+export const isSharedGameSave = ({ game = null, world = null, live = false } = {}) => {
+  if (live) return true;
+  const own = clean(game?.country).toLowerCase();
+  if (list(game?.humanCountries).some((name) => clean(name) && clean(name).toLowerCase() !== own)) return true;
+  return isRecord(world) && (Object.prototype.hasOwnProperty.call(world, "seatBoards") || Object.prototype.hasOwnProperty.call(world, "seatsHeld"));
+};
+
+// Whether a game evaluates achievements at all, and if not, why:
+// { eligible: true } | { eligible: false, reason: "shared" | "void", mark? }.
+export const achievementEligibility = ({ game = null, world = null, state = null, liveShared = false } = {}) => {
+  if (isSharedGameSave({ game, world, live: liveShared })) return { eligible: false, reason: "shared" };
+  const mark = voidMarkOf({ world, state });
+  return mark ? { eligible: false, reason: "void", mark } : { eligible: true };
+};

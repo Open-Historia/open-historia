@@ -1,0 +1,11 @@
+/*! Open Historia — what the achievements say on the page © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+// The window events the achievements raise, in a module of their own so a
+// screen can listen without loading the engine. Pure.
+
+// An achievement was unlocked, or a scenario's program showed a message:
+// detail { key, id?, title?, description?, icon?, message?, scenario }.
+export const ACHIEVEMENT_UNLOCKED_EVENT = "oh:achievement-unlocked";
+// The open game was marked as no longer earning achievements: detail is the mark.
+export const ACHIEVEMENTS_VOID_EVENT = "oh:achievements-void";
+// Asks the game's screen to open the Achievements panel.
+export const OPEN_ACHIEVEMENTS_EVENT = "oh:open-achievements";

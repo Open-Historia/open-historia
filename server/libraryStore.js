@@ -459,6 +459,12 @@ const RUNTIME_ONLY_JSON_ASSET_FILES = {
   // again another day. Written by the host's engine window only; never part of
   // an export, and a copy of the game is a new campaign it does not apply to.
   shared: "storage/shared.json",
+  // What the game's achievements have seen and are waiting for (src/runtime/achievements/
+  // runtime.js): each program's variables, progress and waiting scripts, and the mark of a
+  // game whose world was changed by the cheats. Its own file so no turn writer can
+  // overwrite it from an older copy, and kept out of the restore points: undoing a turn
+  // never takes back what the achievements saw, nor the mark.
+  achievements: "storage/achievements.json",
 };
 const RESTORE_POINT_DIR = "storage/snapshots";
 
@@ -536,6 +542,7 @@ const JSON_ASSET_DEFAULTS = {
   snapshotsIndex: { entries: [] },
   intercepts: {},
   shared: {},
+  achievements: {},
 };
 
 // The world keys a fresh game inherits from its scenario. MIRRORED in
@@ -594,6 +601,8 @@ const TEMPLATE_WORLD_OVERRIDE_KEYS = [
   "warSettings",
   // Its own unit types (src/runtime/unitTypes.js).
   "unitTypes",
+  // Its own achievements (src/runtime/achievements/definitions.js).
+  "achievements",
   // What the scenario draws on its map for war (src/runtime/warGeography.js).
   "terrainAreas",
   "fortifications",
@@ -4771,12 +4780,14 @@ const GAME_BUNDLE_DATA_KEYS = [
   "stats",
   "institutionLogos",
   "intercepts",
+  // The game's achievement progress (src/runtime/achievements/runtime.js).
+  "achievements",
 ];
 
 // Keys whose file is legitimately absent on a game that never had one. Writing
 // an empty one on import is harmless but noisy, and `flags: {}` is not the same
 // statement as "this game has no flags file".
-const OPTIONAL_GAME_BUNDLE_KEYS = new Set(["colors", "flags", "tags", "stats", "institutionLogos", "intercepts"]);
+const OPTIONAL_GAME_BUNDLE_KEYS = new Set(["colors", "flags", "tags", "stats", "institutionLogos", "intercepts", "achievements"]);
 
 // Scenarios every install already has, so a game played on one never needs to
 // carry a map. CLASSIC_SCENARIO_ID is where campaigns started on the older

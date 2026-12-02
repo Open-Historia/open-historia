@@ -5265,6 +5265,13 @@ const RUNTIME_DOCUMENTS = {
     read: () => readJson(JSON_URLS.flags, { force: true }),
     write: (value, options) => writeJson(JSON_URLS.flags, value && typeof value === "object" && !Array.isArray(value) ? value : {}, options),
   },
+  // The game's achievement progress (achievements/runtime.js): written only by
+  // the achievements, through this queue, so a turn's commit and the mark the
+  // cheats leave never cross.
+  achievements: {
+    read: () => readJson(JSON_URLS.achievements, { defaultValue: {}, force: true }),
+    write: (value, options) => writeJson(JSON_URLS.achievements, value && typeof value === "object" && !Array.isArray(value) ? value : {}, options),
+  },
   // The advisor's conversation: written by its panel, by document notices and
   // by a rollback, so all three meet here too.
   advisor: {
@@ -5310,6 +5317,7 @@ export const mutateInterceptsState = (mutator, options) => mutateRuntimeDocument
 export const mutateAdvisorState = (mutator, options) => mutateRuntimeDocument("advisor", mutator, options);
 export const mutateSharedSessionState = (mutator, options) => mutateRuntimeDocument("shared", mutator, options);
 export const mutateFlagsState = (mutator, options) => mutateRuntimeDocument("flags", mutator, options);
+export const mutateAchievementsState = (mutator, options) => mutateRuntimeDocument("achievements", mutator, options);
 
 // A write another thread performs, run while this page's write queue is held.
 // The country-stats worker reads world.json, merges one sheet in and PUTs the

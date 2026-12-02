@@ -1,0 +1,198 @@
+/*! Open Historia — one game's achievements across readings: the tests © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+// Run: node --test src/runtime/achievements/session.test.js
+//
+// What the page relies on (runtime.js): game_start once per game; a waiting
+// script carried from one session to the next through the saved state; old
+// saves and old scenarios loading as ever; a scenario's own achievements run
+// beside the game's; a turn undone puts the achievements back; and the owner's
+// two rulings: a shared game evaluates nothing and keeps nothing, and a game
+// the cheats changed stops for good while what it unlocked stays.
+
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import { createAchievementSession } from "./session.js";
+import { normalizeAchievement, scenarioAchievementsRecord } from "./definitions.js";
+import { VOID_FIELD, voidMark } from "./eligibility.js";
+import { createProfile, mapOf } from "./testKit.js";
+import { addProgress, eq, field, gt, is, on, program, unlock, waitFor, yes } from "./build.js";
+
+const define = (id, prog, extra = {}) => {
+  const checked = normalizeAchievement({ id, title: id, description: "", category: "first-steps", icon: "star", program: prog, ...extra }, { source: "global" });
+  assert.ok(checked.ok, JSON.stringify(checked.problems));
+  return checked.def;
+};
+
+const START = define("start", program(on("game_start", unlock())));
+const SEQUENCE = define("sequence", program(on("war_started", yes("involvesPlayer"),
+  waitFor("treaty_signed", { filter: is("type", "peace_settlement"), within: 60 }),
+  unlock())));
+const SKIPS = define("skips", program(on("turn", addProgress(1))), { progress: { target: 10, scope: "game" } });
+const GLOBALS = [START, SEQUENCE, SKIPS];
+
+const catalog = mapOf({ France: 3, Spain: 3 });
+const docsAt = (date, round, world = {}, extra = {}) => ({
+  world: { wars: [], agreements: [], ...world },
+  game: { country: "France", gameDate: date, startDate: "1900-01-01", round, ...extra },
+  events: [],
+  chats: [],
+});
+const WAR = { id: "w1", title: "The War", status: "active", sideA: ["France"], sideB: ["Spain"], startedDate: "1900-02-01" };
+const PEACE = { id: "a1", type: "peace_settlement", status: "active", parties: ["France", "Spain"] };
+const sessionFor = (profile, extra = {}) => createAchievementSession({
+  game: { id: "g1", name: "Game", scenarioKey: "scn", scenarioName: "Test scenario", ...extra },
+  profile,
+  globals: GLOBALS,
+  now: () => "2026-12-01T00:00:00.000Z",
+});
+
+test("game_start fires once per game: a later session does not start it again", () => {
+  const profile = createProfile();
+  const first = sessionFor(profile);
+  const begun = first.begin(docsAt("1900-01-01", 1), { savedState: {}, catalog });
+  assert.equal(begun.mode, "on");
+  assert.deepEqual(begun.result.unlocked.map((entry) => entry.key), ["global:start"]);
+  const saved = JSON.parse(JSON.stringify(first.state()));
+  assert.equal(saved.startedAt, "2026-12-01T00:00:00.000Z");
+
+  const again = createProfile();
+  const second = sessionFor(again);
+  second.begin(docsAt("1900-01-01", 1), { savedState: saved, catalog });
+  assert.equal(again.done.has("global:start"), false);
+});
+
+test("a waiting script is carried from one session to the next by the saved state", () => {
+  const profile = createProfile();
+  const first = sessionFor(profile);
+  first.begin(docsAt("1900-01-01", 1), { savedState: {}, catalog });
+  first.update(docsAt("1900-02-01", 2, { wars: [WAR] }));
+  const saved = JSON.parse(JSON.stringify(first.state()));
+  assert.ok(Object.keys(saved.programs["global:sequence"].threads).length === 1, "the sequence waits");
+
+  // The game is closed and opened again: a new session over the saved state.
+  const second = sessionFor(profile);
+  second.begin(docsAt("1900-02-01", 2, { wars: [WAR] }), { savedState: saved, catalog });
+  const out = second.update(docsAt("1900-03-01", 3, { wars: [WAR], agreements: [PEACE] }));
+  assert.ok(out.result.unlocked.some((entry) => entry.key === "global:sequence"));
+});
+
+test("an old save (no achievements file) and an old scenario (no achievements) load as ever", () => {
+  const profile = createProfile();
+  const session = sessionFor(profile);
+  for (const savedState of [undefined, null, {}, "garbage"]) {
+    const out = session.begin(docsAt("1900-01-01", 1), { savedState, catalog });
+    assert.equal(out.mode, "on");
+  }
+  assert.deepEqual(session.scenario(), { list: [], rejected: [] });
+});
+
+test("a scenario's own achievements run beside the game's, by their own key; a bad one is reported, not run", () => {
+  const profile = createProfile();
+  const record = scenarioAchievementsRecord([
+    { id: "big", title: "Big", description: "Hold five regions.", icon: "crown", program: program(on("region_gained", gt({ op: "regionCount", country: { op: "player" } }, 4), unlock())) },
+    { id: "broken", title: "Broken", program: program(on("no_such_trigger", unlock())) },
+  ]);
+  const session = sessionFor(profile);
+  session.begin(docsAt("1900-01-01", 1, { achievements: record }), { savedState: {}, catalog });
+  assert.deepEqual(session.scenario().list.map((def) => def.id), ["big"]);
+  assert.deepEqual(session.scenario().rejected.map((row) => row.id), ["broken"]);
+  const out = session.update(docsAt("1900-02-01", 2, { achievements: record, regionOwnershipOverrides: { "SPA-1": "France", "SPA-2": "France" } }));
+  assert.ok(out.result.unlocked.some((entry) => entry.key === "scenario:scn:big"));
+});
+
+test("a turn undone puts the achievements back as they stood when its round began", () => {
+  const profile = createProfile();
+  const session = sessionFor(profile);
+  session.begin(docsAt("1900-01-01", 1), { savedState: {}, catalog });
+  session.update(docsAt("1900-02-01", 2));
+  session.update(docsAt("1900-03-01", 3));
+  assert.equal(session.state().programs["global:skips"].progress, 2);
+  // Back to the start of round 2.
+  assert.equal(session.rolledBack(docsAt("1900-02-01", 2)), true);
+  assert.equal(session.state().programs["global:skips"].progress, 1);
+  // The restored world is the new starting point: nothing it differs by counts.
+  const out = session.update(docsAt("1900-02-01", 2));
+  assert.equal(out.triggers.length, 0);
+});
+
+test("ruling 1: a shared game evaluates nothing, unlocks nothing and keeps no progress", () => {
+  for (const options of [
+    { docs: docsAt("1900-01-01", 1), liveShared: true },
+    { docs: docsAt("1900-01-01", 1, { seatBoards: {} }), liveShared: false },
+    { docs: docsAt("1900-01-01", 1, {}, { humanCountries: ["France", "Spain"] }), liveShared: false },
+  ]) {
+    const profile = createProfile();
+    const session = sessionFor(profile);
+    const out = session.begin(options.docs, { savedState: {}, catalog, liveShared: options.liveShared });
+    assert.equal(out.mode, "shared");
+    assert.equal(profile.done.size, 0);
+    assert.deepEqual(session.state().programs, {});
+    assert.equal(session.state().startedAt, undefined);
+    const later = session.update(docsAt("1900-02-01", 2, { wars: [WAR] }), { liveShared: options.liveShared });
+    assert.deepEqual(later.triggers, []);
+    assert.equal(profile.done.size, 0);
+  }
+});
+
+test("ruling 2: once the cheats change the world the game stops for good, and what it unlocked stays", () => {
+  const profile = createProfile();
+  const session = sessionFor(profile);
+  session.begin(docsAt("1900-01-01", 1), { savedState: {}, catalog });
+  assert.ok(profile.done.has("global:start"));
+  session.update(docsAt("1900-02-01", 2));
+  const progressBefore = session.state().programs["global:skips"].progress;
+
+  // A cheat marks the world.
+  const marked = docsAt("1900-03-01", 3, { [VOID_FIELD]: voidMark({ by: "cheats", round: 2 }) });
+  const out = session.update(marked);
+  assert.equal(out.mode, "void");
+  // The achievements file is not marked yet: the caller marks it through the one door.
+  assert.equal(out.needsMark, true);
+  // Nothing is evaluated from then on, even with the world's mark gone (a turn undone).
+  session.voided(voidMark({ by: "cheats", round: 2 }));
+  const after = session.update(docsAt("1900-04-01", 4, { wars: [WAR] }));
+  assert.deepEqual(after.triggers, []);
+  assert.equal(session.state().programs["global:skips"].progress, progressBefore);
+  assert.ok(profile.done.has("global:start"), "an achievement unlocked before stays unlocked");
+
+  // Reopened later: the mark in the saved state keeps it stopped.
+  const saved = JSON.parse(JSON.stringify(session.state()));
+  assert.ok(saved.void);
+  const reopened = sessionFor(createProfile());
+  assert.equal(reopened.begin(docsAt("1900-04-01", 4), { savedState: saved, catalog }).mode, "void");
+});
+
+test("ruling 2: a save the cheats changed before achievements existed is never evaluated", () => {
+  const profile = createProfile();
+  const session = sessionFor(profile);
+  const out = session.begin(docsAt("1900-01-01", 1, { gmChanges: [{ kind: "territory", summary: "Annexed by hand.", round: 1 }] }), { savedState: {}, catalog });
+  assert.equal(out.mode, "void");
+  assert.equal(out.needsMark, true);
+  assert.equal(profile.done.size, 0);
+  assert.equal(eq(field("x"), 1).op, "=");
+});
+
+// Found in a real run of the web build: the game's own achievements are written
+// by hand (build.js), and a variable declared with no starting value reached the
+// engine unchecked, which threw as the game opened. Every achievement is now read
+// through normalizeAchievement before it runs.
+test("the game's own achievements are checked before they run: a variable with no starting value works", () => {
+  const raw = {
+    id: "raw", title: "Raw", description: "", category: "first-steps", icon: "star",
+    program: program({ variables: [{ name: "count" }, { name: "seen", type: "set" }] }, on("turn", { op: "changeVar", name: "count", by: { op: "num", value: 1 } }, { op: "addToSet", name: "seen", item: { op: "text", value: "x" } })),
+  };
+  const profile = createProfile();
+  const session = createAchievementSession({ game: { id: "g", scenarioKey: "s" }, profile, globals: [raw], now: () => "2026-12-01T00:00:00.000Z" });
+  assert.doesNotThrow(() => session.begin(docsAt("1900-01-01", 1), { savedState: {}, catalog }));
+  session.update(docsAt("1900-02-01", 2));
+  assert.deepEqual(session.state().programs["global:raw"].vars, { count: 1, seen: ["x"] });
+});
+
+test("every one of the game's own achievements runs through a session without throwing", async () => {
+  const { GLOBAL_ACHIEVEMENTS } = await import("./globalAchievements.js");
+  const { checkedGlobals } = await import("./session.js");
+  assert.equal(checkedGlobals(GLOBAL_ACHIEVEMENTS).length, GLOBAL_ACHIEVEMENTS.length);
+  const session = createAchievementSession({ game: { id: "g", scenarioKey: "s", scenarioName: "S" }, profile: createProfile() });
+  assert.doesNotThrow(() => session.begin(docsAt("1900-01-01", 1), { savedState: {}, catalog }));
+  assert.doesNotThrow(() => session.update(docsAt("1901-02-01", 2, { wars: [WAR] })));
+});

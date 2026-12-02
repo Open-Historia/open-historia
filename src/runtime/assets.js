@@ -112,6 +112,8 @@ export const JSON_URLS = {
   ownBasemapsData: "",
   world: "",
   intercepts: "",
+  // The game's achievement progress (achievements/runtime.js).
+  achievements: "",
   // A shared game's session, the host's engine window's (multiplayer/host/sessionRecord.js).
   shared: "",
 };
@@ -348,6 +350,7 @@ const isMutableRuntimeJsonUrl = (url) =>
   url === JSON_URLS.events ||
   url === JSON_URLS.game ||
   url === JSON_URLS.intercepts ||
+  url === JSON_URLS.achievements ||
   url === JSON_URLS.shared ||
   url === JSON_URLS.prompts ||
   url === JSON_URLS.snapshots ||
@@ -672,6 +675,7 @@ export const setRuntimeAssetEndpoints = ({ token = "" } = {}) => {
   JSON_URLS.world = withRuntimeToken("/api/runtime/json/world");
   JSON_URLS.intercepts = withRuntimeToken("/api/runtime/json/intercepts");
   JSON_URLS.shared = withRuntimeToken("/api/runtime/json/shared");
+  JSON_URLS.achievements = withRuntimeToken("/api/runtime/json/achievements");
 
   PMTILES_ARCHIVES.cities = buildAbsoluteUrl("/api/runtime/pmtiles/cities");
   PMTILES_ARCHIVES.countries = buildAbsoluteUrl("/api/runtime/pmtiles/countries");

@@ -152,6 +152,10 @@ export const HOST_ONLY_WORLD_KEYS = Object.freeze([
   // What an old save kept apart, folded into the Political World on reading
   // (runtime/politicalLandscapeFold.js).
   "politics",
+  // The scenario's own achievements and the cheat mark (runtime/achievements/):
+  // shared games earn no achievements (the owner, 2026-12-01), so no view needs
+  // either.
+  "achievements", "achievementsVoid",
 ]);
 
 // The host seat's single-player features (a scene in progress, the key its own

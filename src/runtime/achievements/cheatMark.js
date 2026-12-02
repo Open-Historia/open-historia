@@ -1,0 +1,77 @@
+/*! Open Historia — the one door a cheat goes through © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+// "Cheats mean no achievements" (the owner, 2026-12-01; eligibility.js says
+// what it means). Every way a player can change a game's world outside the
+// simulation reaches the mark through markAchievementsVoid:
+//
+//   - the Cheats panel (GameUI/cheats.jsx) takes every writer it uses from
+//     markingWriters below, so each of its tools, the Game Master console, the
+//     Event Editor, the Country and Region tools, the reminders and the roll
+//     back of a turn all mark the game when their write lands, and a tool
+//     added later marks it too without a line of its own;
+//   - the game editor (GameUI/libraryBar.jsx) marks a game whose country or
+//     date it changed;
+//   - the achievements themselves (runtime.js) mark a save whose own records
+//     say it was changed so before achievements existed.
+// (The AI debug console only reads; it changes nothing.)
+//
+// The mark goes into the world, through the canonical write queue, and into
+// the game's achievements file, which no restore point holds; then the page is
+// told (ACHIEVEMENTS_VOID_EVENT), and the achievements of the open game stop.
+
+import { getLibraryState, saveGame } from "../library.js";
+import { JSON_URLS } from "../assets.js";
+import { mutateAchievementsState, mutateWorldState, readGameData } from "../gameState.js";
+import { VOID_FIELD, voidMark, withVoidMark } from "./eligibility.js";
+import { ACHIEVEMENTS_VOID_EVENT } from "./events.js";
+
+export { ACHIEVEMENTS_VOID_EVENT };
+
+// The open game marked in this session, by its runtime address, so a panel
+// that saves on every keystroke marks it once.
+let markedUrl = "";
+
+// Marks a game as no longer earning achievements. `by`: eligibility.js
+// VOID_REASONS. `gameId`: a game other than the open one (the game editor can
+// edit any game), marked through its library record. Never throws; resolves to
+// whether a mark was written.
+export const markAchievementsVoid = async (by = "cheats", { gameId = "" } = {}) => {
+  try {
+    const activeId = String(getLibraryState()?.activeGameId ?? "");
+    const at = new Date().toISOString();
+    if (gameId && gameId !== activeId) {
+      const details = await saveGame(gameId, { worldPatch: { [VOID_FIELD]: voidMark({ by, at }) } }, { refresh: false });
+      return Boolean(details);
+    }
+    const url = String(JSON_URLS.game || "");
+    if (!url || markedUrl === url) return false;
+    const game = await readGameData({ force: false }).catch(() => null);
+    const mark = voidMark({ by, round: game?.round, date: game?.gameDate || game?.startDate, at });
+    await Promise.all([
+      mutateWorldState((world) => (world && typeof world === "object" && world[VOID_FIELD] ? null : withVoidMark(world, mark))),
+      mutateAchievementsState((state) => (state && typeof state === "object" && state.void ? null : { ...(state && typeof state === "object" ? state : {}), void: mark })),
+    ]);
+    markedUrl = url;
+    if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(ACHIEVEMENTS_VOID_EVENT, { detail: mark }));
+    return true;
+  } catch (error) {
+    console.warn("[achievements] the game could not be marked as no longer earning achievements:", error?.message || error);
+    return false;
+  }
+};
+
+// The writers a cheats tool uses, each marking the game once its write has
+// landed: `markingWriters({ writeWorldState, mutateWorldState, … })` returns
+// the same names. A write that fails marks nothing.
+// (`mark` is the door itself; a test hands in its own.)
+export const markingWriters = (writers, by = "cheats", { mark = markAchievementsVoid } = {}) => Object.fromEntries(
+  Object.entries(writers).map(([name, write]) => [name, async (...args) => {
+    const result = await write(...args);
+    await mark(by);
+    return result;
+  }]),
+);
+
+// For the tests: forget which game was marked in this session.
+export const __resetCheatMarkForTests = () => {
+  markedUrl = "";
+};

@@ -8,20 +8,21 @@ import {
     loadCountryNames,
     loadRegionCatalog,
     readJson,
-    writeJson,
+    writeJson as writeJsonUnmarked,
 } from "../../runtime/assets.js";
 import {
     applyCountryStatPatchToWorld,
     applyEventImpactsToWorld,
     MARKER_STATUSES,
-    mutateWorldState,
+    mutateWorldState as mutateWorldStateUnmarked,
     readEventsState,
     readGameData,
     readWorldState,
-    writeEventsState,
-    writeGameData,
-    writeWorldState,
+    writeEventsState as writeEventsStateUnmarked,
+    writeGameData as writeGameDataUnmarked,
+    writeWorldState as writeWorldStateUnmarked,
 } from "../../runtime/gameState.js";
+import { markingWriters } from "../../runtime/achievements/cheatMark.js";
 import COUNTRY_NAMES from "../../runtime/generated/countryNames.js";
 import {
     GROUP_DESCRIPTION_MAX,
@@ -43,7 +44,7 @@ import { PUPPET_COUP_LOYALTY, puppetKindLabel } from "../../runtime/puppets.js";
 import { PUPPET_KIND_OPTIONS, PUPPET_SECRECY_OPTIONS } from "../../Editor/scenarioPuppets.js";
 import { applyGmPuppetChange, gmPuppetRows } from "./puppetStatesTool.js";
 import { DIFFICULTY_LEVELS, normalizeDifficulty } from "../../runtime/difficulty.js";
-import { applyGameMasterPreview, previewGameMasterCommand, previewGameMasterRevision } from "../AI/gameplayLazy.js";
+import { applyGameMasterPreview as applyGameMasterPreviewUnmarked, previewGameMasterCommand, previewGameMasterRevision } from "../AI/gameplayLazy.js";
 import { HISTORY_CONSOLIDATION, countWords, describeHistoryConsolidation, seedHistoryDocumentText } from "../AI/historyConsolidation.js";
 import { normalizeCanonFacts } from "../../runtime/historyTiers.js";
 import {
@@ -94,6 +95,26 @@ import {
     recordGmChange,
     removeReminder,
 } from "../../runtime/gmChanges.js";
+
+// Every write this panel makes goes through these: each marks the game as one
+// that no longer earns achievements once it lands (runtime/achievements/
+// cheatMark.js, "cheats mean no achievements", the owner, 2026-12-01). The
+// panel imports no other writer, so a tool added later is marked too.
+const {
+    applyGameMasterPreview,
+    mutateWorldState,
+    writeEventsState,
+    writeGameData,
+    writeJson,
+    writeWorldState,
+} = markingWriters({
+    applyGameMasterPreview: applyGameMasterPreviewUnmarked,
+    mutateWorldState: mutateWorldStateUnmarked,
+    writeEventsState: writeEventsStateUnmarked,
+    writeGameData: writeGameDataUnmarked,
+    writeJson: writeJsonUnmarked,
+    writeWorldState: writeWorldStateUnmarked,
+});
 
 const PANEL_TOP = "4.75rem";
 const EMPTY_FEATURES = { type: "FeatureCollection", features: [] };
