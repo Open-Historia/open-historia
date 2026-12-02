@@ -173,7 +173,7 @@ test("what the story says is to be so is made to happen: a region it puts in a c
   assert.ok(!result.forces.formations.some((formation) => formation.owner === "Borduria" && formation.state !== "falling-back" && kit.atlas.regionAt(formation.lng, formation.lat) === kit.region(0, 1)), "Borduria's troops are out of it, or leaving");
   // The change of hands is the story's own event's to tell: the engine adds none of its own for it.
   assert.equal(result.flips.length, 0);
-  assert.equal(kit.id(0, 1) in result.forces.claims, false, "and no half-taken ground is left behind in it");
+  assert.equal(kit.id(0, 1) in result.forces.tree.regions, false, "and no half-taken ground is left behind in it");
   // All the land of a country in one entry of the story.
   const whole = forcesMoments({ events: [{ date: "1941-06-30", impacts: { regionControlOps: [{ op: "control", regionId: "Borduria", fromCode: "Borduria", toCode: "Aland", wholeCountry: true }] } }], fromDate: "1941-06-22", days: 30, dayOf: () => 8 });
   assert.deepEqual(whole, [{ day: 8, script: { from: "Borduria", land: "Aland" } }]);

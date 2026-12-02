@@ -334,7 +334,7 @@ export const noteFrameCost = (given, ms) => {
 // (forcesTaking.js, useGroundTaking.js). With "Troops marching" reduced (the land taken is the troops' own motion:
 // runtime/motion.js), the ground goes straight to the day the clock is going to, as the counters do.
 //
-//   groundDayOf    the day the ground's whole shapes are drawn at for a run (forcesReveal.js claimsAsOf): the whole
+//   groundDayOf    the day the ground's whole shapes are drawn at for a run (forcesGroundJobs.js groundAt): the whole
 //                  day the frames have reached, or where the clock is going with the troops' motion reduced; the
 //                  run's end where it is shown as it stands
 //   onGroundDay    told each time that changes

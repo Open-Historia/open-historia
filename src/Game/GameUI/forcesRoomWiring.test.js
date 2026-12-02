@@ -2,7 +2,7 @@
 // Run: node --test src/Game/GameUI/forcesRoomWiring.test.js
 //
 // The room's parts are tested where they live (runtime/forces/ops, Map/
-// forcesGroundShapes, forcesFeatures). This is what holds them together: that
+// forcesTreeShapes, forcesFeatures). This is what holds them together: that
 // the room is always there, in the game's own style, with its tool bar laid
 // out as it always was; what it reads and what it writes through; and which
 // game is fought on the forces engine. The components cannot be loaded under

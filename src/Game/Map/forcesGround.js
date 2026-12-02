@@ -1,6 +1,6 @@
 /*! Open Historia — the ground troops have taken: the shapes the map is drawing of it © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 // The regions with ground taken inside them, each as the shapes its layers
-// draw (forcesGroundShapes.js). What is to be drawn is told here as pieces of
+// draw (forcesTreeShapes.js). What is to be drawn is told here as pieces of
 // work (forcesGroundJobs.js), each with a key: a region whose key has not
 // changed keeps the shapes it has, one whose key has changed is worked out
 // again in the worker (forcesGroundWorker.js), and one no longer told is let
@@ -15,6 +15,10 @@
 const NONE = Object.freeze([]);
 
 let wanted = NONE;
+// The map the work is of: { key, atlas } (the engine's map, atlas.madeFrom what it was built from), and whether the
+// worker has been sent it.
+let mapOf = null;
+let mapSent = "";
 // The shapes held, by region id: { key, shapes, day, asked }, `asked` the number of the request they were asked in.
 const held = new Map();
 // The day each piece of work asked for was drawn as of, by its key, and the number of the request it was asked in.
@@ -49,8 +53,8 @@ const publish = () => {
   emit();
 };
 
-// The regions being drawn now: [{ id, key, shapes, day }], shapes as forcesGroundShapes.js regionGroundShapes gives
-// them, drawn as the ground stood on the evening of `day` of the run (Infinity, as it stands).
+// The regions being drawn now: [{ id, key, shapes, day }], shapes as forcesTreeShapes.js treeRegionShapes gives them,
+// drawn as the ground stood on the evening of `day` of the run (Infinity, as it stands).
 export const getForcesGround = () => shown;
 // Whether every region asked for is drawn as it now is (or could not be cut, and keeps the map's own fill): what is
 // on the map is the ground as the world has it, not as it was.
@@ -79,8 +83,6 @@ const take = (results) => {
       failed.add(result.key);
       continue;
     }
-    // (One the clipper could not cut is drawn rough, traced across in rows: forcesGroundShapes.js roughParts.)
-    if (result.shapes.rough) tellOnce(result.id, `The ground taken in region ${result.id} could not be cut exactly; it is drawn traced across in rows.`);
     // An answer for a region whose ground has changed again since is drawn all the same where it is newer than what
     // the region has: it is the ground as of its own day (its `day`), and what was taken after that day is drawn over
     // it as the troops go (useGroundTaking.js) until the newer one is in. ("border shift updates a few seconds after
@@ -100,20 +102,16 @@ const take = (results) => {
   publish();
 };
 
-// Worked out on the page itself, where there is no worker to do it (a test, a browser without module workers).
-const workHere = async (jobs) => {
-  const [{ regionGroundShapes, roughGroundShapes }, module] = await Promise.all([import("./forcesGroundShapes.js"), import("polygon-clipping")]);
+// Worked out on the page itself, where there is no worker to do it (a test, a browser without module workers): on the
+// page's own map, its tree made here.
+const workHere = async (jobs, atlas) => {
+  const [{ drawRegion }, module] = await Promise.all([import("./forcesGroundTree.js"), import("polygon-clipping")]);
   const clip = module.default ?? module;
   return jobs.map((entry) => {
     try {
-      return { id: entry.id, key: entry.key, shapes: regionGroundShapes(clip, entry.job) };
+      return { id: entry.id, key: entry.key, shapes: drawRegion(clip, atlas, entry.job) };
     } catch (error) {
-      // (As the worker does: drawn without the clipper, else nothing new.)
-      try {
-        return { id: entry.id, key: entry.key, shapes: roughGroundShapes(entry.job) };
-      } catch {
-        return { id: entry.id, key: entry.key, error: error instanceof Error ? error.message : String(error) };
-      }
+      return { id: entry.id, key: entry.key, error: error instanceof Error ? error.message : String(error) };
     }
   });
 };
@@ -145,6 +143,7 @@ const workerOf = () => {
     worker = null;
     return null;
   }
+  mapSent = "";
   worker.onmessage = ({ data }) => {
     if (!data?.requestId || data.requestId !== inFlight) return;
     if (data.error) abandonWorker();
@@ -165,12 +164,22 @@ pump = () => {
   }
   const requestId = `forces-ground-${request}`;
   inFlight = requestId;
-  const off = workerOf();
+  const off = mapOf?.atlas?.madeFrom ? workerOf() : null;
   if (off) {
-    off.postMessage({ requestId, jobs: due });
+    // (The map first, where the worker has not had it: what the engine's map was built from.)
+    if (mapSent !== mapOf.key) {
+      const made = mapOf.atlas.madeFrom;
+      off.postMessage({ kind: "map", key: mapOf.key, regions: made.regions, options: made.options });
+      mapSent = mapOf.key;
+    }
+    off.postMessage({ requestId, map: mapOf.key, jobs: due });
     return;
   }
-  workHere(due).then((results) => settle(requestId, results)).catch((error) => {
+  if (!mapOf?.atlas) {
+    if (inFlight === requestId) inFlight = "";
+    return;
+  }
+  workHere(due, mapOf.atlas).then((results) => settle(requestId, results)).catch((error) => {
     console.warn("The ground troops have taken could not be drawn:", error);
     for (const entry of due) failed.add(entry.key);
     if (inFlight === requestId) inFlight = "";
@@ -178,9 +187,11 @@ pump = () => {
 };
 
 // What is to be drawn: the pieces of work forcesGroundJobs.js groundJobs gives, a region each, the ground as it
-// stood on the evening of `day` of the run. The same again asks for nothing (the same shapes, whatever the day).
-export const setForcesGroundJobs = (jobs, day = Infinity) => {
+// stood on the evening of `day` of the run, on a map ({ key, atlas }: the engine's map, its key the map's own). The
+// same again asks for nothing (the same shapes, whatever the day).
+export const setForcesGroundJobs = (jobs, day = Infinity, map = null) => {
   const next = (Array.isArray(jobs) ? jobs : []).filter((entry) => entry?.id && entry.key && entry.job);
+  if (map?.atlas && (!mapOf || mapOf.atlas !== map.atlas)) mapOf = { key: String(map.key ?? map.atlas.madeFrom?.key ?? ""), atlas: map.atlas };
   if (next.length === wanted.length && next.every((entry, at) => entry.key === wanted[at].key)) return;
   wantedDay = Number.isNaN(Number(day)) ? Infinity : Number(day);
   wanted = next.length > 0 ? next : NONE;
@@ -196,6 +207,8 @@ export const resetForcesGroundForTest = () => {
   askedOfKey.clear();
   told.clear();
   wantedDay = Infinity;
+  mapOf = null;
+  mapSent = "";
   shown = NONE;
   listeners.clear();
   inFlight = "";

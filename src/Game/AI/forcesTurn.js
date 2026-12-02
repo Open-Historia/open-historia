@@ -311,8 +311,8 @@ export const wingsOf = (world) => list(world?.units)
 //   script    more of what is to be so on which day, beside what the events say: [{ day, regionId | from, land }]
 //   command   who leads the countries nobody plays, as a staff's `command` (runtime/forces/staff.js): the
 //             commander, by what it has learnt, where none is given
-//   drawFills whether what falls for being surrounded is to be drawn: the run traces each fill's outline
-//             (runtime/forces/ground.js traceFill) for the map
+//   drawFills whether what falls for being surrounded is to be drawn: the run hands out the leaves each fill took
+//             (runtime/forces/ground.js fill) for the map
 //   recordTracks  whether the way each formation goes is kept with its forces, for the map's arrows
 //             (runtime/forces/tracks.js): for a turn's run, whose forces the world keeps
 //   fidelity  how finely its ground is worked out (constants.js; groundFidelityOf a turn's days, for the game)

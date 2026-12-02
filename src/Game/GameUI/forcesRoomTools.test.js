@@ -115,7 +115,7 @@ test("a formation is named in the room, and the player's bases are listed as the
 
 test("a rehearsal is drawn on the map as well as told: its gains and losses shaded, gone once the orders change", () => {
   const panel = read("forcesRoom.jsx");
-  assert.match(panel, /rehearsalShade\(\{ atlas: ground\.atlas, holders: ground\.holders, before: \{ clock: forces\?\.clock, claims: forces\?\.claims, bases: forces\?\.bases \}, after: found\.result\.forces \?\? \{\}, flips: found\.result\.flips, player \}\)/);
+  assert.match(panel, /rehearsalShade\(\{ atlas: ground\.atlas, holders: ground\.holders, before: forces \?\? \{\}, after: found\.result\.forces \?\? \{\}, flips: found\.result\.flips, player \}\)/);
   assert.match(panel, /setRehearsal\(null\);\s*setWarRoom\(\{ rehearsalShade: null \}\);/, "stale with the orders it was rehearsed for");
   // Drawn by the room's own shading layer, as the old rehearsal's was.
   assert.match(read("../Map/WarRoomLayers.jsx"), /"gained", "rgba\(96, 186, 112, 0\.42\)",\s*"lost", "rgba\(210, 53, 61, 0\.4\)",/);
