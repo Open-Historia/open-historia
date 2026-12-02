@@ -51,7 +51,7 @@
 import { findRoute } from "./atlas.js";
 import { ADVANCE_KM, ATTACK_COST, ATTACK_STOP, BREAK_AT, CONTACT_KM, DEFENDER_EDGE, FIGHT_LOSS, STILL_EDGE, STILL_KM, GIVE_FROM_ODDS, GIVE_GAIN, GIVE_SOFTNESS, FLANK_REAR_COS, FLANK_SIDE_COS, FLANKED_DEFENCE, FRONTAGE, SURROUNDED_DEFENCE, KIND_ATTACK, KIND_DEFENCE, LINE_FULL_KM, LUCK, ODDS_LEAST, ODDS_MOST, POCKET_ATTACK, POCKET_DEFENCE, PURSUIT_SHARE, STARVED_ATTACK, STARVED_DEFENCE, STRAIT_ATTACK, TERRAIN_DEFENCE_PER_LEVEL, THIN_LEAST, assaultLossPerDay } from "./constants.js";
 import { guardLeft, punchLeft } from "./conditions.js";
-import { drawFrom, kmBetween, localKm, localKmAround, offsetBy } from "./globe.js";
+import { drawFrom, kmApartAtLeast, kmBetween, localKm, localKmAround, offsetBy } from "./globe.js";
 import { mayStand } from "./march.js";
 import { keepRunApart } from "./separation.js";
 import { DRIVE_TILT } from "./tilt.js";
@@ -250,7 +250,7 @@ export const fightDay = (run) => {
       for (let slot = 0; slot < here.length; slot += 1) {
         const other = here[slot];
         if (other.gone || other === troop || other.key === troop.key || (other.at <= troop.at && !other.idle) || !relations.hostile(troop.owner, other.owner)) continue;
-        if (kmBetween(troop.lng, troop.lat, other.lng, other.lat, atlas.measure) > reach) continue;
+        if (kmApartAtLeast(troop.lat, other.lat, atlas.measure) > reach || kmBetween(troop.lng, troop.lat, other.lng, other.lat, atlas.measure) > reach) continue;
         if (other.at > troop.at) {
           const pair = add(troop, other, presses(troop), presses(other));
           if (pair) pair.order = [troop.at, near, slot];

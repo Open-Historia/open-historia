@@ -28,7 +28,7 @@
 // Pure, the same on every machine, and runs in bare node.
 
 import { LINK_KM } from "./constants.js";
-import { fileNearby, foeViewOf } from "./nearby.js";
+import { fileNearby, foeViewOf, sheetOf } from "./nearby.js";
 import { kmBetween, localKm, localKmAround, offsetBy } from "./globe.js";
 
 // How far a point is from the stretch between two others, all as plain kilometres on one patch.
@@ -121,15 +121,25 @@ export const linksAmong = (places, { linked, reach, measure, near = null }) => {
 
 // Whether a formation stands in a line today: on land, not broken, of a country at war (or in an incursion, either
 // side of it: parties.js fights), and not at ease
-// (troops at ease are in their quarters, not in a line: whoever wants a front held puts them to it).
-const stands = (run, troop) => !troop.gone && !troop.out && troop.region >= 0 && troop.mode !== "ease" && run.relations.fights(troop.owner);
+// (troops at ease are in their quarters, not in a line: whoever wants a front held puts them to it). drawLines reads it,
+// for each formation of the day: `standing`.
 
 // The day's lines: run.links ([{ a, b, km, mid }]) and, for looking them up by
 // place, run.linksBy (region -> the links that pass near it).
 export const drawLines = (run) => {
   const { atlas, relations, era } = run;
   const reach = LINK_KM[era];
-  const standing = run.troops.filter((troop) => stands(run, troop));
+  // (Whether each country fights, asked once a country.)
+  const fighting = new Map();
+  const fights = (troop) => {
+    let known = fighting.get(troop.key);
+    if (known === undefined) {
+      known = run.relations.fights(troop.owner);
+      fighting.set(troop.key, known);
+    }
+    return known;
+  };
+  const standing = run.troops.filter((troop) => !troop.gone && !troop.out && troop.region >= 0 && troop.mode !== "ease" && fights(troop));
   // (Who stands is asked once a day, and the standing of each region are kept together: each formation's
   // neighbours are asked for region by region, and a region of a base holds hundreds.)
   const standingIn = new Map();
@@ -139,13 +149,15 @@ export const drawLines = (run) => {
     else standingIn.set(troop.region, [troop]);
   }
   const filed = fileNearby(standing, atlas.measure);
+  // (One's own are always its side: most of a formation's neighbours are its own country's.)
+  const linked = (one, other) => one.key === other.key || relations.together(one.owner, other.owner);
   run.links = linksAmong(standing, {
     reach,
     measure: atlas.measure,
-    // (One's own are always its side: most of a formation's neighbours are its own country's.)
-    linked: (one, other) => one.key === other.key || relations.together(one.owner, other.owner),
+    linked,
+    // (Of those filed near it, its own side's alone: a view of the filing for each country, nearby.js nearWhere.)
     near: (troop) => {
-      if (filed) return filed.near(troop.lng, troop.lat, reach);
+      if (filed) return filed.nearWhere(troop.lng, troop.lat, reach, troop.key, (other) => linked(troop, other));
       const found = [];
       for (const region of atlas.regionsNear(troop.lng, troop.lat, reach)) {
         for (const other of standingIn.get(region) ?? []) found.push(other);
@@ -155,7 +167,9 @@ export const drawLines = (run) => {
   });
   run.linksBy = new Map();
   for (const link of run.links) {
-    for (const region of atlas.regionsNear(link.mid[0], link.mid[1], link.km / 2 + reach / 4)) {
+    // (And the regions it passes near kept with it: enemyNearShape.)
+    link.regions = atlas.regionsNear(link.mid[0], link.mid[1], link.km / 2 + reach / 4);
+    for (const region of link.regions) {
       const here = run.linksBy.get(region);
       if (here) here.push(link);
       else run.linksBy.set(region, [link]);
@@ -177,14 +191,16 @@ export const lineAcross = (run, troop, from, to) => {
   let best = null;
   let least = Infinity;
   for (const link of links) {
-    const foeA = run.relations.hostile(troop.owner, link.a.owner);
-    const foeB = run.relations.hostile(troop.owner, link.b.owner);
-    if ((!foeA && !foeB) || link.a.gone || link.b.gone || link.a.out || link.b.out) continue;
+    if (link.a.gone || link.b.gone || link.a.out || link.b.out) continue;
     const [ax, ay] = local(link.a.lng, link.a.lat);
     const [bx, by] = local(link.b.lng, link.b.lat);
     if (!stretchesCross(0, 0, tx, ty, ax, ay, bx, by)) continue;
     const km = kmFromStretch(0, 0, ax, ay, bx, by);
     if (km >= least) continue;
+    // (Whose each end is, asked only of a line it would cross.)
+    const foeA = run.relations.hostile(troop.owner, link.a.owner);
+    const foeB = run.relations.hostile(troop.owner, link.b.owner);
+    if (!foeA && !foeB) continue;
     least = km;
     const nearerA = ax * ax + ay * ay <= bx * bx + by * by;
     best = { link, holder: foeA && (nearerA || !foeB) ? link.a : link.b };
@@ -249,6 +265,30 @@ const foeLinksOf = (run, view, foe) => {
   };
 };
 
+// The day's lines the enemy of a country (`view`) holds at either end, filed by the squares of the map along each
+// (nearby.js addSpan): those near a place, of every one near it. Filed once a view for the day's lines, as they stand
+// when first asked (the evening's taking, when nobody moves); null where the map is measured its own way.
+const foeSpanViews = new WeakMap();
+const foeSpansOf = (run, view, foe) => {
+  const by = run.linksBy;
+  if (!by || !run.nearby || !Array.isArray(run.links)) return null;
+  let views = foeSpanViews.get(by);
+  if (!views) {
+    views = new Map();
+    foeSpanViews.set(by, views);
+  }
+  let sheet = views.get(view);
+  if (sheet === undefined) {
+    sheet = sheetOf(run.atlas.measure);
+    if (!sheet.addSpan) sheet = null;
+    else for (const link of run.links) if (link.regions && (foe(link.a.owner) || foe(link.b.owner))) sheet.addSpan(link, link.a.lng, link.a.lat, link.b.lng, link.b.lat);
+    views.set(view, sheet);
+  }
+  return sheet;
+};
+// (Each look's regions marked with its number: whether a line passes near one of them.)
+const regionMarks = new WeakMap();
+
 // How near the enemy is to a shape (its corners going round, as hullOf gives
 // them: one place, a stretch between two, or more): the nearest of his
 // standing formations and of the lines they make, in kilometres, 0 for one
@@ -311,9 +351,40 @@ export const enemyNearShape = (run, owner, corners, reach, among = null) => {
     const km = off(x, y);
     if (km < least) least = km;
   }
-  const linksIn = foeLinksOf(run, view, foe);
   looks += 1;
   const stamp = looks;
+  // The enemy's lines that pass near the regions round the shape (run.linksBy), and of those only the ones that may
+  // reach the shape: those filed along their way in the squares round it (foeSpansOf), each kept where it passes near
+  // one of those regions. One filed nowhere near lies farther than `reach` all along, and never comes nearer.
+  const spans = foeSpansOf(run, view, foe);
+  if (spans) {
+    let marks = regionMarks.get(atlas);
+    if (!marks) {
+      marks = new Float64Array(atlas.regions.length);
+      regionMarks.set(atlas, marks);
+    }
+    for (const region of regions) marks[region] = stamp;
+    for (const link of spans.near(middle[0], middle[1], around)) {
+      if (link.looked === stamp) continue;
+      link.looked = stamp;
+      let passes = false;
+      for (const region of link.regions) {
+        if (marks[region] === stamp) {
+          passes = true;
+          break;
+        }
+      }
+      if (!passes || link.a.gone || link.b.gone || link.a.out || link.b.out) continue;
+      const [ax, ay] = from(link.a.lng, link.a.lat);
+      const [bx, by] = from(link.b.lng, link.b.lat);
+      for (const share of [0.25, 0.5, 0.75]) {
+        const km = off(ax + (bx - ax) * share, ay + (by - ay) * share);
+        if (km < least) least = km;
+      }
+    }
+    return least <= reach ? least : Infinity;
+  }
+  const linksIn = foeLinksOf(run, view, foe);
   for (const region of regions) {
     // (A line is the enemy's all along it: its quarter places stand for it.)
     for (const link of linksIn(region)) {

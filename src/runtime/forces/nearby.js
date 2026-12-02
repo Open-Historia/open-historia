@@ -21,7 +21,7 @@
 //
 // Pure, and runs in bare node.
 
-import { KM_PER_DEGREE, cosineOfDegrees, homeLng } from "./globe.js";
+import { KM_PER_DEGREE, cosineOfDegrees, homeLng, unwrapLng } from "./globe.js";
 import { nameKey } from "./parties.js";
 
 export const SQUARE_DEGREES = 0.25;
@@ -135,6 +135,7 @@ export const sheetOf = (measure, was = null, degrees = SQUARE_DEGREES) => {
       },
       near: () => all,
       nearWhere: (lng, lat, km, view, keep) => all.filter(keep),
+      addSpan: null,
       anyWhere: (lng, lat, km, view, keep, test) => all.some((thing) => keep(thing) && test(thing)),
       kept: () => ({ all, squares: null }),
     };
@@ -222,5 +223,25 @@ export const sheetOf = (measure, was = null, degrees = SQUARE_DEGREES) => {
       return false;
     });
   };
-  return { add, near, nearWhere, anyWhere, kept: () => ({ all, squares }) };
+  // A thing that lies along the way between two places (a line between two formations: no longer than a few hundred
+  // kilometres), filed in every square of the box round both: near gives it of any place within the distance of any
+  // point of that way.
+  const addSpan = (thing, lngA, latA, lngB, latB) => {
+    if (![lngA, latA, lngB, latB].every(Number.isFinite)) return;
+    const west = flat ? lngA : homeLng(lngA);
+    const east = flat ? lngB : unwrapLng(lngB, west);
+    const firstColumn = Math.floor(Math.min(west, east) / degrees);
+    const lastColumn = Math.floor(Math.max(west, east) / degrees);
+    for (let row = rowOf(Math.min(latA, latB)); row <= rowOf(Math.max(latA, latB)); row += 1) {
+      for (let at = firstColumn; at <= lastColumn; at += 1) {
+        const column = flat ? at : ((at + COLUMNS / 2) % COLUMNS + COLUMNS) % COLUMNS - COLUMNS / 2;
+        const key = row * 4 * COLUMNS + column;
+        const here = squares.get(key);
+        if (here) here.push(thing);
+        else squares.set(key, [thing]);
+      }
+    }
+    if (views.size > 0) views.clear();
+  };
+  return { add, addSpan, near, nearWhere, anyWhere, kept: () => ({ all, squares }) };
 };

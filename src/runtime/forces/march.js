@@ -48,7 +48,7 @@
 import { findRoute } from "./atlas.js";
 import { ADVANCE_KM, ARRIVED_KM, CONTACT_KM, FORCED_PACE, ICE_SPEED, MARCH_KM, RAIL_KM, SEALIFT_KM, STARVED_PACE, TERRAIN_BARRED_LEVEL, TERRAIN_SLOW_PER_LEVEL, THAW_LOSS, UNOPPOSED_PACE, WARY_KM } from "./constants.js";
 import { legsLeft } from "./conditions.js";
-import { drawFrom, kmBetween, pointBetween } from "./globe.js";
+import { drawFrom, kmApartAtLeast, kmBetween, pointBetween } from "./globe.js";
 import { lineAcross } from "./lines.js";
 import { anyFoeNear, foesNear } from "./nearby.js";
 import { mayEmbark } from "./air.js";
@@ -191,7 +191,7 @@ export const inContactAt = (run, troop, lng, lat) => {
   const near = run.nearby ? foesNear(run, troop.owner, lng, lat, reach) : run.atlas.regionsNear(lng, lat, reach).flatMap((region) => run.byRegion.get(region) ?? []);
   for (const other of near) {
     if (other.gone || other.out || !run.relations.hostile(troop.owner, other.owner)) continue;
-    if (kmBetween(lng, lat, other.lng, other.lat, run.atlas.measure) <= reach) found.push(other);
+    if (kmApartAtLeast(lat, other.lat, run.atlas.measure) <= reach && kmBetween(lng, lat, other.lng, other.lat, run.atlas.measure) <= reach) found.push(other);
   }
   return found;
 };
