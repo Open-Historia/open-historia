@@ -932,6 +932,9 @@ const readForces = (value) => {
     if (Number.isFinite(number) && number >= next) next = number + 1;
   }
   const claims = claimsOf(value.claims);
+  // (The ground kept as a tree, tree/treeGround.js writeTree: its regions are those its bases, shares and spots are of.)
+  const tree = isRecord(value.tree) && isRecord(value.tree.regions) ? value.tree : null;
+  const ofGround = tree ? { ...claims, ...Object.fromEntries(Object.keys(tree.regions).map((id) => [id, true])) } : claims;
   const mustered = musteredOf(value.mustered);
   const guessed = musteredOf(value.guessed);
   const known = knownOf(value.known);
@@ -943,7 +946,7 @@ const readForces = (value) => {
   }
   // (The ways of the fleets are kept with those of the formations.)
   const tracked = new Set([...seen, ...fleets.map((fleet) => fleet.id)]);
-  return read({ v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), clock: Math.round(numberIn(value.clock, 0, 1e7, 0)), claims, bases: basesOf(value.bases, claims), shares: sharesOf(value.shares, claims), spots: spotsOf(value.spots, claims), callups: callupsOf(value.callups), parts: partsOf(value.parts), staffs: staffsOf(value.staffs), mustered, guessed, perPoint: perPointOf(value.perPoint, mustered, formations), seated: seatedOf(value.seated, formations), filled: filledOf(value.filled), gone: goneOf(value.gone), tracks: tracksOf(value.tracks, tracked), returned: returnedOf(value.returned), postures: posturesOf([...stancesOf(value.stances), ...staffStancesOf(value.staffs), ...list(value.postures)]), holdOff: holdOffOf(value.holdOff), fleets, navies: musteredOf(value.navies), yards: yardsOf(value.yards), seas: seasOf(value.seas), skies: skiesOf(value.skies), ...(sent.length > 0 ? { sent } : {}), ...(feints.length > 0 ? { feints } : {}), ...(known.length > 0 ? { known } : {}) });
+  return read({ v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), clock: Math.round(numberIn(value.clock, 0, 1e7, 0)), claims, ...(tree ? { tree } : {}), bases: basesOf(value.bases, ofGround), shares: sharesOf(value.shares, ofGround), spots: spotsOf(value.spots, ofGround), callups: callupsOf(value.callups), parts: partsOf(value.parts), staffs: staffsOf(value.staffs), mustered, guessed, perPoint: perPointOf(value.perPoint, mustered, formations), seated: seatedOf(value.seated, formations), filled: filledOf(value.filled), gone: goneOf(value.gone), tracks: tracksOf(value.tracks, tracked), returned: returnedOf(value.returned), postures: posturesOf([...stancesOf(value.stances), ...staffStancesOf(value.staffs), ...list(value.postures)]), holdOff: holdOffOf(value.holdOff), fleets, navies: musteredOf(value.navies), yards: yardsOf(value.yards), seas: seasOf(value.seas), skies: skiesOf(value.skies), ...(sent.length > 0 ? { sent } : {}), ...(feints.length > 0 ? { feints } : {}), ...(known.length > 0 ? { known } : {}) });
 };
 // The Board's operations kept as sent: as many as the Boards hold.
 const SENT_MOST = 240;

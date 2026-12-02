@@ -71,6 +71,8 @@ export const worldOf = ({ layout, legend, map: given = null, step = 0.5, west = 
     access,
     fortifications: world.fortifications,
     terrainAreas,
+    // (FORCES_GROUND_TREE=1: the engine's tests fought on the ground tree, tree/treeGround.js.)
+    ...(typeof process !== "undefined" && process.env?.FORCES_GROUND_TREE === "1" ? { groundTree: true } : {}),
     ...extra,
     ...more,
   });

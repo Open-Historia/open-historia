@@ -9,6 +9,9 @@
 //
 // Pure, and runs in bare node: the map (runtime/forces/atlas.js) is handed in.
 
+import { createTreeGround } from "../../runtime/forces/tree/treeGround.js";
+import { treeJobs } from "../../runtime/forces/tree/treeDraw.js";
+
 const list = (value) => (Array.isArray(value) ? value : []);
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 
@@ -141,4 +144,23 @@ export const groundJobs = ({ atlas, claims = {}, bases = null, landOf = () => ""
     jobs.push({ id, key: `${id}|${key}`, job: { ...own, flat: atlas.measure.flat === true, anchor, groups, neighbours } });
   }
   return jobs;
+};
+
+// ---- the ground kept as a tree (runtime/forces/tree: a prototype) ------------------------------------------------
+
+// A world's tree (world.forces.tree) read onto the map once, by the tree as the world keeps it.
+const treesRead = new WeakMap();
+// The work to be done for ground kept as a tree: [{ id, key, job }], a region each, as groundJobs gives it; the job is
+// drawn by forcesTreeShapes.js (the worker tells them apart by `job.tree`). The map's own tree is made once a map
+// (tree/bintree.js baseTree, a few seconds for the whole world) and each world's leaves read into a copy of it.
+export const treeGroundJobs = ({ atlas, tree, clock = 0, landOf = () => "", groupOf = () => "", isGroup = () => false, also = null } = {}) => {
+  if (!atlas?.regions?.length || !tree || typeof tree !== "object") return [];
+  const holderOf = (region) => clean(groupOf(atlas.regions[region].id)) || clean(landOf(atlas.regions[region].id));
+  let read = treesRead.get(tree);
+  if (!read || read.atlas !== atlas) {
+    read = { atlas, ground: createTreeGround(atlas, { holder: holderOf }, { tree, clock }) };
+    treesRead.set(tree, read);
+  }
+  const { ground } = read;
+  return treeJobs({ atlas, t: ground.tree(), map: ground.map, names: ground.names(), holderOf, landOf, groupOf }, { also, isGroup });
 };

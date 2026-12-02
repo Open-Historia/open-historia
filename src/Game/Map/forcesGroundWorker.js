@@ -6,6 +6,7 @@
 // changed (forcesGround.js) and is sent their shapes back.
 
 import { regionGroundShapes, roughGroundShapes } from "./forcesGroundShapes.js";
+import { treeRegionShapes } from "./forcesTreeShapes.js";
 
 let clipper = null;
 const loadClipper = () => {
@@ -21,7 +22,8 @@ self.onmessage = async ({ data }) => {
     const results = [];
     for (const entry of Array.isArray(jobs) ? jobs : []) {
       try {
-        results.push({ id: entry.id, key: entry.key, shapes: regionGroundShapes(clip, entry.job) });
+        // (Ground kept as a tree is drawn from its leaves: forcesTreeShapes.js.)
+        results.push({ id: entry.id, key: entry.key, shapes: entry.job?.tree ? treeRegionShapes(clip, entry.job) : regionGroundShapes(clip, entry.job) });
       } catch (error) {
         // One region that cannot be cut is drawn without the clipper (roughGroundShapes); one that cannot be drawn
         // even so keeps what it was drawn as before: the others are drawn.

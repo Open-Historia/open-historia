@@ -48,6 +48,7 @@ import { markPockets, staffsBetweenLooks, wearPockets } from "./pockets.js";
 import { watchStalls } from "./front.js";
 import { kmBetween } from "./globe.js";
 import { createGround } from "./ground.js";
+import { createTreeGround } from "./tree/treeGround.js";
 import { admiralty } from "./admiralty.js";
 import { airResult, airStaff, enlistWings, flyTo, flyTroops, interceptCarried, sendWings, skiesFrom, skyDay, wearWings } from "./air.js";
 import { commandSea, enlistFleets, fightAtSea, fleetEvening, fleetsResult, landCargo, landTroops, launchFleets, layDown, orderFleets, pressBlockades, raiseFleet, sailFleets, seaResult, stowCargo } from "./naval.js";
@@ -312,9 +313,13 @@ export const createForcesRun = (input = {}, from = null) => {
   // The ground: who holds each region in the records, with what has been taken inside them (ground.js).
   if (was) run.holders.resume(was.holders);
   // (`input.room`: the room what the run keeps of the ground is kept within, where it is not constants.js's.)
+  // (`input.groundTree`, or a world whose ground is kept as a tree: the ground tree, tree/treeGround.js, a prototype
+  // asked the same way.)
+  const onTree = was ? Boolean(was.ground?.t) : input.groundTree === true || Boolean(stored.tree);
+  const groundOn = onTree ? createTreeGround : createGround;
   run.ground = was
-    ? createGround(atlas, run.holders, { resume: was.ground, bases: stored.bases, daily: run.fidelity !== TRIAL_FIDELITY, room: input.room })
-    : createGround(atlas, run.holders, { clock: stored.clock, claims: stored.claims, bases: stored.bases, marks: input.marks, daily: run.fidelity !== TRIAL_FIDELITY, room: input.room });
+    ? groundOn(atlas, run.holders, { resume: was.ground, bases: stored.bases, daily: run.fidelity !== TRIAL_FIDELITY, room: input.room })
+    : groundOn(atlas, run.holders, { clock: stored.clock, claims: stored.claims, bases: stored.bases, tree: stored.tree, state: input.groundState ?? null, marks: input.marks, daily: run.fidelity !== TRIAL_FIDELITY, room: input.room });
   // Each town with who holds the ground it stands on, to tell the day that changes.
   for (const [region, found] of towns) for (const town of found) town.holder = run.ground.holderAt(town.lng, town.lat, region);
   run.townsIn = (region) => towns.get(region) ?? [];
@@ -1136,6 +1141,7 @@ export const createForcesRun = (input = {}, from = null) => {
       lines: writeLevels(atlas, run.level),
       clock: kept.clock,
       claims: kept.claims,
+      ...(kept.tree ? { tree: kept.tree } : {}),
       bases: kept.bases,
       shares: kept.shares,
       spots: run.ground.spots(),

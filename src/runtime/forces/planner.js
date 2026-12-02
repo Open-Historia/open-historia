@@ -419,6 +419,7 @@ const copyDataOf = (run, theatre) => {
     lines: writeLevels(atlas, run.level),
     clock: kept.clock,
     claims: kept.claims,
+    ...(kept.tree ? { tree: kept.tree } : {}),
     callups: run.callups.filter((callup) => theatre.has(nameKey(callup.owner))).map((callup) => ({ owner: callup.owner, since: callup.since, want: callup.want, raised: callup.raised, ...(callup.unitType ? { unitType: callup.unitType } : {}) })),
     // (And their fleets, which hold the sea lanes the copy's armies overseas are supplied by: naval.js.)
     fleets: (run.fleets ?? []).filter((ship) => !ship.gone && theatre.has(ship.key)).map((ship) => ({ id: ship.id, owner: ship.owner, kind: ship.kind, unitType: ship.unitType, lng: ship.lng, lat: ship.lat, strength: ship.strength, port: ship.port, refit: ship.refit, cargo: ship.cargo, order: ship.order, state: ship.state })),
@@ -570,6 +571,8 @@ export const trialPacketOf = (run, theatre, data = copyDataOf(run, theatre), { d
     forces: data.forces,
     wars: run.wars,
     marks: run.ground.marks(),
+    // (Ground kept as a tree goes with the copy as the tree itself, copied once: tree/treeGround.js snapshot.)
+    ...(run.ground.snapshot ? { groundState: run.ground.snapshot() } : {}),
     placed: data.live.map((troop) => [troop.id, troop.region]),
     midst: data.midst,
     script: data.script,
@@ -602,6 +605,7 @@ export const copyFromPacket = (atlas, packet, { staff = null, seed = "" } = {}) 
     forces: packet.forces,
     wars: packet.wars,
     marks: packet.marks,
+    groundState: packet.groundState ?? null,
     placed: new Map(packet.placed),
     seed,
     era: setting.era,

@@ -57,7 +57,7 @@ import { DIPLOMATIC_DIMMED_SHARE, DIPLOMATIC_FILL_OPACITY_STOPS, POLITICAL_FILL_
 import { GROUP_AREA_TINT_OPACITY } from "./GroupAreaLayers.jsx";
 import { getGroundHeldIds, setForcesGroundIds, subscribeGroundHeldIds } from "./frontGround.js";
 import { forcesGroundSettled, getForcesGround, setForcesGroundJobs, subscribeForcesGround } from "./forcesGround.js";
-import { groundJobs } from "./forcesGroundJobs.js";
+import { groundJobs, treeGroundJobs } from "./forcesGroundJobs.js";
 import { MODE_COLOURS, armyFeatures, baseFeatures, formationFeatures, groundFeatures, orderFeatures, seaFeatures, skyFeatures } from "./forcesFeatures.js";
 import { CLOSE_IN_MS, closedAt, closingOf, fillingFeatures, fillingPockets, netsFor } from "./forcesFilling.js";
 import { createGround } from "../../runtime/forces/ground.js";
@@ -286,8 +286,13 @@ const ForcesLayers = () => {
     const then = (id) => basesThen.get(id);
     const landOf = basesThen.size === 0 ? view.landOf : (id) => (then(id) === undefined || view.isGroup(then(id)) ? view.landOf(id) : then(id));
     const groupOf = basesThen.size === 0 ? view.groupOf : (id) => (then(id) === undefined ? view.groupOf(id) : view.isGroup(then(id)) ? then(id) : "");
+    // (Ground kept as a tree, a prototype: drawn from its leaves as it stands at the end of the run. tree/treeGround.js)
+    if (forces?.tree) {
+      setForcesGroundJobs(treeGroundJobs({ atlas: view.atlas, tree: forces.tree, clock: forces.clock, landOf: view.landOf, groupOf: view.groupOf, isGroup: view.isGroup, also: runRegions }), Infinity);
+      return;
+    }
     setForcesGroundJobs(groundJobs({ atlas: view.atlas, claims, bases: basesShown, landOf, groupOf, isGroup: view.isGroup, also: runRegions }), groundDay);
-  }, [begun, view, claims, basesThen, basesShown, runRegions, groundDay]);
+  }, [begun, view, claims, basesThen, basesShown, runRegions, groundDay, forces?.tree, forces?.clock]);
   const ground = useSyncExternalStore(subscribeForcesGround, getForcesGround, getForcesGround);
   // The regions drawn here are told to the political map, which hides their fills and leaves their borders out.
   useEffect(() => {
