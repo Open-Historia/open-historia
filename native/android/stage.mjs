@@ -95,8 +95,8 @@ console.log(`bundled ${seen.size} server packages`);
 const publicDir = path.join(repo, "public");
 copy(path.join(repo, "scripts", "map-assets.json"), path.join(stage, "scripts", "map-assets.json"));
 const publicParts = lean
-  ? ["logo.png", "icon-192.png", "icon-512.png", "scenario-placeholder.webp", "flags", "fonts", "assets"]
-  : ["logo.png", "icon-192.png", "icon-512.png", "scenario-placeholder.webp", "flags", "lang", "fonts", "offline-relief", "audio", "assets", "models"];
+  ? ["logo.png", "icon-192.png", "icon-512.png", "scenario-placeholder.webp", "flags", "flagcraft", "licenses", "fonts", "assets"]
+  : ["logo.png", "icon-192.png", "icon-512.png", "scenario-placeholder.webp", "flags", "flagcraft", "licenses", "lang", "fonts", "offline-relief", "audio", "assets", "models"];
 for (const name of publicParts) {
   if (fs.existsSync(path.join(publicDir, name))) copy(path.join(publicDir, name), path.join(stage, "public", name));
 }
