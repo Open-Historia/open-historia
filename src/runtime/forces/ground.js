@@ -1076,14 +1076,14 @@ export const createGround = (atlas, holders, stored = {}) => {
       return out;
     },
     clock: () => s.clock,
-    // The evening: the day's changes kept (a war's run), halves alike joined again (a front that moved on leaves big
-    // triangles behind it), and the day turns.
+    // The evening: halves alike joined again (a front that moved on leaves big triangles behind it), the day's changes
+    // kept (a war's run: in as few leaves as hold them, joined), and the day turns.
     tick: () => {
+      if (!trial) mergeAll(s.t, map, s.pending);
+      s.pending.clear();
       if (s.days) evening();
       else s.today.clear();
       s.edges.clear();
-      if (!trial) mergeAll(s.t, map, s.pending);
-      s.pending.clear();
       s.clock += 1;
     },
     write,
