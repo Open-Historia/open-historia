@@ -54,6 +54,22 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    // "make this a theme preset called darkborn" (the owner, 2026-12-01): black background, a deep brown surface and
+    // a burnt orange accent, beside the other presets in Settings (runtime/uiTheme.js).
+    id: "2026-12-darkborn-theme",
+    kind: "minor",
+    date: "2026-12-01",
+    channel: "alpha",
+    banners: [
+      {
+        title: "A new theme: Darkborn",
+        items: [
+          "Settings has a new interface theme, Darkborn: a black background, deep brown panels and a burnt orange accent.",
+        ],
+      },
+    ],
+  },
+  {
     // Five player reports (2026-11-26): a goal cut off at three lines; a played group's paid projects stalled for good
     // because its economy had never been read; a structure shown while a skip streamed, then gone from the turn it wrote;
     // a finished project's effects passed over in silence, on a narrow guess at the sheet's figures; a defeated group

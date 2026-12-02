@@ -10,6 +10,7 @@ export const UI_THEME_PRESETS = Object.freeze([
   Object.freeze({ id: "forest", name: "Forest", colors: Object.freeze({ background: "#121E19", surface: "#283C32", accent: "#78C8A1" }) }),
   Object.freeze({ id: "oxblood", name: "Oxblood", colors: Object.freeze({ background: "#21171B", surface: "#3D2830", accent: "#DA929E" }) }),
   Object.freeze({ id: "sepia", name: "Sepia", colors: Object.freeze({ background: "#241F19", surface: "#403528", accent: "#D6B77D" }) }),
+  Object.freeze({ id: "darkborn", name: "Darkborn", colors: Object.freeze({ background: "#000000", surface: "#2D1206", accent: "#BF6E2B" }) }),
 ]);
 
 const preset = (id) => UI_THEME_PRESETS.find((item) => item.id === id);
