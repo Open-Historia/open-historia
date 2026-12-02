@@ -52,6 +52,20 @@ fn a_designed_flag_saves_and_opens_the_same() {
 }
 
 #[test]
+fn lettering_keeps_its_shape_when_one_side_is_typed() {
+    let mut e = Editor::new(Ratio { h: 2, w: 3 });
+    fonts(&mut e);
+    let id = selected(&run(&mut e, json!({"cmd": "add", "kind": "text", "text": "CONCORDIA"})))[0].clone();
+    let (w, h) = (e.doc().layer(&id).unwrap().w, e.doc().layer(&id).unwrap().h);
+    run(&mut e, json!({"cmd": "set", "ids": [id], "patch": {"h": h / 2.0}}));
+    let l = e.doc().layer(&id).unwrap();
+    assert!((l.w - w / 2.0).abs() < 1e-9 && (l.h - h / 2.0).abs() < 1e-9);
+    // Both sides given: stretched as asked.
+    run(&mut e, json!({"cmd": "set", "ids": [id], "patch": {"w": 100, "h": 100}}));
+    assert_eq!((e.doc().layer(&id).unwrap().w, e.doc().layer(&id).unwrap().h), (100.0, 100.0));
+}
+
+#[test]
 fn drags_are_one_undo_step() {
     let mut e = Editor::new(Ratio { h: 2, w: 3 });
     let r = run(&mut e, json!({"cmd": "add", "kind": "rect"}));

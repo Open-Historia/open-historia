@@ -862,11 +862,20 @@ fn apply_patch(l: &mut Layer, p: &Patch) {
         if let Some(v) = fin(p.y) {
             l.y = v;
         }
+        // Lettering keeps its proportions when only one side is given (a typed height).
+        let keep = l.kind == Kind::Text && (fin(p.w).is_some() != fin(p.h).is_some());
+        let (w0, h0) = (l.w, l.h);
         if let Some(v) = fin(p.w) {
             l.w = v.max(0.5);
+            if keep {
+                l.h = (h0 * l.w / w0).max(0.5);
+            }
         }
         if let Some(v) = fin(p.h) {
             l.h = v.max(0.5);
+            if keep {
+                l.w = (w0 * l.h / h0).max(0.5);
+            }
         }
         if let Some(v) = fin(p.rot) {
             l.rot = v % 360.0;
