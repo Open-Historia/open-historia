@@ -62,6 +62,7 @@ Until step 12 is done, every build hides accounts, sync, the leaderboard and pub
 | `OH_SYNC_MAX_ITEM_MB` | 64 | The largest single item (a game or scenario, before compression). |
 | `OH_MAX_TURNS_PER_DAY` | 600 | Turns one account may add to the leaderboard in a UTC day. |
 | `OH_MAX_TOKENS_PER_DAY` | 30,000,000 | Output tokens one account may add in a UTC day. |
+| `OH_TURN_TTL_SECONDS` | 43200 | With a TURN relay, how long a credential lasts, and so how long a relayed game connection can last: the game does not renew one mid-game. 12 hours; at most 172800 (Cloudflare's 48 h). |
 | `OH_ACCESS_TTL_SECONDS` | 1800 | Access token lifetime: also how long a ban made elsewhere can take to reach a token (the lobby gets bans at once). |
 | `OH_APP_ORIGINS` | the site, the apps, localhost | Pages allowed to call the API. |
 

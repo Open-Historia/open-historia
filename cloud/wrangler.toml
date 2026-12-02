@@ -88,5 +88,7 @@ OH_MAX_TOKENS_PER_DAY = "30000000"
 # (Cloudflare Realtime TURN: OH_CF_TURN_KEY_ID + secret OH_CF_TURN_API_TOKEN).
 OH_TURN_MODE = "none"
 OH_TURN_URLS = ""
-OH_TURN_TTL_SECONDS = "900"
+# How long a TURN credential lasts, so how long a relayed game connection can
+# last: the game does not renew one mid-game. 12 hours; at most 172800 (48 h).
+OH_TURN_TTL_SECONDS = "43200"
 OH_CF_TURN_KEY_ID = ""

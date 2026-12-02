@@ -104,7 +104,7 @@ Not synced: restore points (twelve worlds each), downloaded tiles and basemaps, 
 - The host learns who is knocking (`account: { id, name, muted }` on each offer) and the listing names the host's account; the game keeps a player's account with their seat, so players can be reported: from the public listing (the host), the lobby's seat list, the round bar's Players and the game menu's Players (`src/multiplayer/client/reportTargets.js` says whom; never yourself, never in an invite code's game).
 - **Hibernation**: no timers; a literal `ping` is answered by `setWebSocketAutoResponse` without waking the object; socket state lives in attachments, rooms and bans in storage; the 30-second grace ends by an alarm.
 - **Rooms**: a public room's id is `roomIdFor(hostKey, nonce)`; its secret is derived from the room id, or from a password (so only those who know it can make the host's join proof; the server never learns it). The result is an ordinary invite token: the session code joins with it unchanged.
-- **TURN**: `none` (direct, as invite codes), `coturn` (server-mp's scheme) or `cloudflare` (Realtime TURN). With a relay, connections are relay-only and each gets its own credential.
+- **TURN**: `none` (direct, as invite codes), `coturn` (server-mp's scheme) or `cloudflare` (Realtime TURN). With a relay, connections are relay-only and each gets its own credential. A relayed connection lasts as long as its credential, and the game does not renew one mid-game (that would take an ICE restart), so credentials are asked for 12 hours (`OH_TURN_TTL_SECONDS`, at most 48).
 - Private invite-code games are unchanged: Nostr relays, no account.
 
 ## Reports and moderation

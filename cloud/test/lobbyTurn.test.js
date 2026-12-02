@@ -107,13 +107,15 @@ test("a room hands its joiners twice its seats and two credentials per lifetime,
   checkCredentials(await ask("198.51.100.5"), clock.now());
 });
 
-test("a credential lasts OH_TURN_TTL_SECONDS, 900 unless set", async () => {
+// 12 hours unless set: a relayed connection ends with its credential, and the
+// game does not renew one mid-game, so it must outlast a long session.
+test("a credential lasts OH_TURN_TTL_SECONDS, 12 hours unless set", async () => {
   const clock = manualClock();
   const { OH_TURN_TTL_SECONDS: unset, ...vars } = COTURN;
   assert.equal(unset, "600");
   const lobby = startLobby({ clock, vars });
   const { client: host } = await hostRoom(lobby);
-  checkCredentials(await host.request({ t: "turn" }, "turn"), clock.now(), 900);
+  checkCredentials(await host.request({ t: "turn" }, "turn"), clock.now(), 43_200);
 });
 
 test("with TURN off, or set up only halfway, the answer is an empty list, for anyone", async () => {

@@ -40,7 +40,11 @@ export const readConfig = (env = {}) => {
     turn: Object.freeze({
       mode: turnMode,
       urls: list(env.OH_TURN_URLS),
-      ttlSeconds: number(env.OH_TURN_TTL_SECONDS, 900, { min: 60, max: 86_400 }),
+      // A relayed connection lasts as long as its credential (the relay refuses
+      // an expired one when the browser refreshes its allocation), and the game
+      // does not renew one mid-game, so a credential is asked for the length of
+      // a long session: 12 hours, up to Cloudflare's 48.
+      ttlSeconds: number(env.OH_TURN_TTL_SECONDS, 43_200, { min: 60, max: 172_800 }),
       secret: String(env.OH_TURN_SECRET || ""),
       cfKeyId: String(env.OH_CF_TURN_KEY_ID || ""),
       cfApiToken: String(env.OH_CF_TURN_API_TOKEN || ""),
