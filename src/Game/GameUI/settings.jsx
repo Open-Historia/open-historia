@@ -3441,6 +3441,8 @@ const SettingsMenu = ({
     onOpenDebugConsole,
     onOpenEvents,
     onOpenGameManagement,
+    // The Achievements panel; not given in a shared game, which earns none.
+    onOpenAchievements,
     onClose,
     discordUrl,
     redditUrl,
@@ -3620,6 +3622,9 @@ const SettingsMenu = ({
                 <ContextSummaryCard context={context} />
                 {typeof onOpenGameManagement === "function" && (
                     <QuickAction title="Game Management" description="Switch, duplicate, import or manage campaigns" symbol="▦" onClick={() => runAndClose(onOpenGameManagement)} />
+                )}
+                {typeof onOpenAchievements === "function" && (
+                    <QuickAction title="Achievements" description="What you have unlocked, and what is still to earn" symbol="★" onClick={() => runAndClose(onOpenAchievements)} />
                 )}
             </QuickMenuPanel>
         );

@@ -45,6 +45,7 @@ import {
   withSingleLibraryRefresh,
   writeGameSnapshotsText,
 } from "../../runtime/library.js";
+import { markAchievementsVoid } from "../../runtime/achievements/cheatMark.js";
 import { enterGame, hasEnteredGame, leaveGame, useGameEntered } from "../../runtime/gameEntry.js";
 import { loadCountryNames, normalizeOwnBasemaps, readJson, writeJson, JSON_URLS } from "../../runtime/assets.js";
 import { ownBasemapsFromGame } from "../../Editor/ownBasemaps.js";
@@ -61,6 +62,7 @@ import ScenarioMilitaryPanel from "./ScenarioMilitaryPanel.jsx";
 import ScenarioUnitTypes from "./ScenarioUnitTypes.jsx";
 import { compactWarSettings } from "./scenarioWarSettings.js";
 import { formUnitTypes, savedUnitTypes, withRenamedUnitTypeOwners } from "./scenarioUnitTypes.js";
+import { scenarioAchievementsRecord } from "../../runtime/achievements/definitions.js";
 import { militaryDefaultsFor } from "../../Editor/militaryForm.js";
 import ScenarioMusicPanel, { ScenarioMusicCredits } from "./ScenarioMusicPanel.jsx";
 import { normalizeScenarioMusic } from "../../runtime/scenarioMusic.js";
@@ -69,6 +71,8 @@ import { normalizeScenarioLanguages } from "../../../server/scenarioLanguages.js
 const PoliticalWorldAuthoringPanel = lazy(() => import("./PoliticalWorldAuthoringPanel.jsx"));
 const PoliticalWorldGenerationPanel = lazy(() => import("./PoliticalWorldGenerationPanel.jsx"));
 const ProjectRecoveryDialog = lazy(() => import("./ProjectRecoveryDialog.jsx"));
+// The Workshop's Achievements tab, with its block editor: a chunk of its own (Blockly comes with it).
+const ScenarioAchievementsPanel = lazy(() => import("./ScenarioAchievementsPanel.jsx"));
 import { isFeatureEnabled, normalizeFeatureOverrides, normalizeFeatureSettings } from "../../runtime/gameFeatures.js";
 import { flattenStatSheetRows, normalizeStatSheetDefinition, serializeStatSheet } from "../../runtime/statIndexDefinitions.js";
 import { UNIT_TYPES } from "../../runtime/gameState.js";
@@ -127,6 +131,8 @@ const CommunityPanel = lazy(() => import("./communityHub.jsx"));
 // Lobbies: join a private one by invite code, host one, and the public list
 // (multiplayer/).
 const LobbiesTab = lazy(() => import("../../multiplayer/ui/LobbiesTab.jsx"));
+// Achievements: every one, as this player stands with it (achievements/AchievementsScreen.jsx).
+const AchievementsScreen = lazy(() => import("./achievements/AchievementsScreen.jsx"));
 // Every update to the game, on a timeline: opened from the menu's mark.
 const UpdateHistory = lazy(() => import("./updates/UpdateHistory.jsx"));
 // Lazy so OpenLayers only loads when the country picker map is opened.
@@ -395,6 +401,14 @@ const ButtonIcon = ({ kind, size = 15, strokeWidth = 1.9 }) => {
           <path d="M12 3.5c2.3 2.3 3.5 5.2 3.5 8.5s-1.2 6.2-3.5 8.5c-2.3-2.3-3.5-5.2-3.5-8.5s1.2-6.2 3.5-8.5z" />
         </svg>
       );
+    case "achievements":
+      return (
+        <svg aria-hidden="true" {...common}>
+          <path d="M8 4.5h8v4.5a4 4 0 0 1-8 0z" />
+          <path d="M8 6.5H5.5a2.5 2.5 0 0 0 2.6 3.4M16 6.5h2.5a2.5 2.5 0 0 1-2.6 3.4" />
+          <path d="M12 13v3.5M8.5 19.5h7M10 16.5h4v3h-4z" />
+        </svg>
+      );
     case "lobbies":
       return (
         <svg aria-hidden="true" {...common}>
@@ -417,6 +431,7 @@ const MENU_TABS = Object.freeze([
   Object.freeze({ id: "scenarios", label: "Scenarios" }),
   Object.freeze({ id: "community", label: "Community" }),
   Object.freeze({ id: "lobbies", label: "Lobbies" }),
+  Object.freeze({ id: "achievements", label: "Achievements" }),
 ]);
 const MENU_RAIL_WIDTH = "6.9rem";
 const MENU_RAIL_ICON = 22;
@@ -576,6 +591,7 @@ const gameAssetAccept = {
 };
 
 const editorSectionLabels = {
+  achievements: "Achievements",
   assets: "Assets",
   bundles: "Bundles",
   features: "Features",
@@ -627,6 +643,8 @@ const buildScenarioEditorState = (details) => {
     warSettings: compactWarSettings(world.warSettings),
     // Its own unit types (the Features tab, under Wars: ScenarioUnitTypes.jsx); [] for none.
     unitTypes: formUnitTypes(world),
+    // Its own achievements (the Achievements tab: ScenarioAchievementsPanel.jsx), as written; [] for none.
+    achievements: Array.isArray(world.achievements?.list) ? world.achievements.list : [],
   };
 };
 
@@ -1963,7 +1981,7 @@ const CreateScenarioTile = ({ busy, onCreate }) => (
 const EDITOR_SECTION_GROUPS = Object.freeze([
   Object.freeze({ label: "Presentation", sections: Object.freeze(["overview", "assets", "music", "languages"]) }),
   Object.freeze({ label: "Setting", sections: Object.freeze(["world", "history", "politics"]) }),
-  Object.freeze({ label: "Rules and AI", sections: Object.freeze(["stats", "features", "prompts"]) }),
+  Object.freeze({ label: "Rules and AI", sections: Object.freeze(["stats", "features", "achievements", "prompts"]) }),
   Object.freeze({ label: "Sharing", sections: Object.freeze(["bundles"]) }),
 ]);
 
@@ -1977,6 +1995,7 @@ const EDITOR_SECTION_BLURBS = Object.freeze({
   politics: "Governments, parties and institutions.",
   stats: "The national stats every country is measured by.",
   features: "Which gameplay features are on, and under Wars how its wars are fought, every country's military and the fronts it begins with.",
+  achievements: "Achievements players can earn in it, built with blocks.",
   prompts: "The instructions the AI follows.",
   bundles: "Download it as one file to share or keep.",
 });
@@ -2004,6 +2023,7 @@ const EditorSectionIcon = ({ kind, size = 17 }) => {
     politics: <><path d="M4 9.5 12 5l8 4.5M5.5 19.5h13M7 10.5v7M12 10.5v7M17 10.5v7" /></>,
     stats: <><path d="M5 19.5V11M10 19.5V6M15 19.5v-6M20 19.5V9" /></>,
     features: <><path d="M6 6.5h12M6 12h12M6 17.5h12" /><circle cx="9" cy="6.5" r="1.8" /><circle cx="15" cy="12" r="1.8" /><circle cx="10" cy="17.5" r="1.8" /></>,
+    achievements: <><path d="M8 4.5h8v5a4 4 0 0 1-8 0z" /><path d="M8 6.5H5.5a2.5 2.5 0 0 0 2.6 3.4M16 6.5h2.5a2.5 2.5 0 0 1-2.6 3.4M12 13.5v3M9 19.5h6M10 16.5h4" /></>,
     prompts: <><path d="M5 5.5h14v10H9.5L5 19.5z" /><path d="M8.5 9.5h7M8.5 12.5h4.5" /></>,
     bundles: <><path d="M12 4.5v10M8 10.5l4 4 4-4" /><path d="M5 16.5v2a1.5 1.5 0 0 0 1.5 1.5h11a1.5 1.5 0 0 0 1.5-1.5v-2" /></>,
   };
@@ -2069,7 +2089,7 @@ const EditorDrawer = ({
   const record = kind === "scenario" ? details.scenario : details.game;
   const visibleSections =
     kind === "scenario"
-      ? ["overview", "world", "history", "politics", "stats", "features", "prompts", "assets", "music", "languages", "bundles"]
+      ? ["overview", "world", "history", "politics", "stats", "features", "achievements", "prompts", "assets", "music", "languages", "bundles"]
       : ["overview", "world", "features", "prompts", "assets"];
   const groups = EDITOR_SECTION_GROUPS
     .map((group) => ({ ...group, sections: group.sections.filter((key) => visibleSections.includes(key)) }))
@@ -2684,6 +2704,21 @@ const EditorDrawer = ({
 
       {/* The hub tracks the scenario plays in each situation of a game
           (ScenarioMusicPanel.jsx). Part of the form: Save below writes them. */}
+      {/* Its own achievements, each with a program built with blocks
+          (ScenarioAchievementsPanel.jsx). Part of the form: Save below writes them. */}
+      {editorSection === "achievements" && kind === "scenario" && (
+        <Suspense fallback={<div style={{ color: "rgba(255,255,255,0.55)", fontSize: "0.82rem", padding: "1rem" }}>Opening achievements…</div>}>
+          <ScenarioAchievementsPanel
+            countryOptions={countryOptions}
+            details={details}
+            formState={formState}
+            onChange={(next) => onChange("achievements", next)}
+            statsValue={statsValue}
+            value={formState.achievements ?? []}
+          />
+        </Suspense>
+      )}
+
       {editorSection === "music" && kind === "scenario" && (
         <ScenarioMusicPanel
           music={formState.music}
@@ -3872,6 +3907,12 @@ const LibraryTopBar = ({ onOpenSettings }) => {
             ...(savedUnitTypes(editorState.unitTypes).length > 0 || currentWorld.unitTypes !== undefined
               ? { unitTypes: savedUnitTypes(editorState.unitTypes) }
               : {}),
+            // Its own achievements, with the format and its version
+            // (runtime/achievements/definitions.js): written only once it has
+            // had some, and null when the author took every one away.
+            ...(scenarioAchievementsRecord(editorState.achievements) || currentWorld.achievements !== undefined
+              ? { achievements: scenarioAchievementsRecord(editorState.achievements) }
+              : {}),
           },
         });
         if (editorStatsFailed) {
@@ -3923,6 +3964,12 @@ const LibraryTopBar = ({ onOpenSettings }) => {
           subtitle: editorState.subtitle,
           ...(Object.keys(worldPatch).length ? { worldPatch } : null),
         });
+        // Moving the player's country or the date by hand changes the world
+        // outside the simulation: the game no longer earns achievements
+        // (runtime/achievements/cheatMark.js).
+        if (Object.prototype.hasOwnProperty.call(gamePatch, "country") || Object.prototype.hasOwnProperty.call(gamePatch, "gameDate")) {
+          await markAchievementsVoid("game-editor", { gameId: editorDetails.game.id });
+        }
         setEditorDetails(details);
         setEditorState(buildGameEditorState(details));
       }
@@ -4798,7 +4845,7 @@ const LibraryTopBar = ({ onOpenSettings }) => {
 
   // The open tab's own actions: in the bar on a desktop, heading the page on a
   // phone. The Community tab brings its own; the Lobbies tab's is hosting one.
-  const tabActions = activeTab === "community" ? [] : activeTab === "lobbies" ? [
+  const tabActions = activeTab === "community" || activeTab === "achievements" ? [] : activeTab === "lobbies" ? [
     { icon: "host", label: "Host a lobby", run: () => setLobbyHosting(true) },
   ] : [
     { icon: "refresh", label: "Refresh", run: () => { refreshTrash(); refreshLibraryCatalog({ force: true }).catch(() => {}); } },
@@ -5540,13 +5587,20 @@ const LibraryTopBar = ({ onOpenSettings }) => {
                 ))}
               </div>
             )}
-            {activeTab !== "community" && activeTab !== "lobbies" && (
+            {activeTab !== "community" && activeTab !== "lobbies" && activeTab !== "achievements" && (
               <SuggestionsBanner scenarios={scenarios} onOpen={(scenario) => openScenarioEditor(scenario.id)} />
             )}
             {/* While a page, or what it lists, is on its way: the outlines of
                 its cards with a glimmer over them, never the word "Loading"
                 (menuSkeleton.jsx). A screen reader is told in these words. */}
-            {activeTab === "lobbies" ? (
+            {activeTab === "achievements" ? (
+              <Suspense fallback={null}>
+                <AchievementsScreen
+                  place="menu"
+                  scenario={activeGame?.scenarioId ? { key: activeGame.scenarioId, name: scenarios.find((entry) => entry.id === activeGame.scenarioId)?.name || "" } : null}
+                />
+              </Suspense>
+            ) : activeTab === "lobbies" ? (
               <Suspense fallback={<LobbiesSkeleton label="Loading lobbies…" />}>
                 <LobbiesTab hosting={lobbyHosting} onHostingChange={setLobbyHosting} onEnterGame={enterActiveGame} />
               </Suspense>
