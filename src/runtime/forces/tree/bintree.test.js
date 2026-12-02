@@ -11,6 +11,7 @@ import { war, worldOf } from "../testKit.js";
 import { CELLS, CELL_KM2, FRONT_DEPTH, MIXED, ROOTS, across, baseTree, cloneTree, codeOf, cornersOf, cornersOfCode, countOf, ensure, forEachLeaf, forEachLeafIn, mapOf, mergeAll, regionBox, split } from "./bintree.js";
 import { kmPerUnitAt, toLat, toLng, toX, toY, UNIT_KM } from "./project.js";
 import { createTreeGround } from "./treeGround.js";
+import { findTreeRoute } from "./treeRoute.js";
 
 const legend = { A: "Aland", B: "Borduria", N: "Neutralia" };
 
@@ -282,4 +283,22 @@ test("a war fought on the tree: deterministic, and gone on with from a checkpoin
     for (let day = 5; day < days; day += 1) goneOn.step();
     assert.equal(JSON.stringify(goneOn.result()), result, `time ${time}`);
   }
+});
+
+test("a way over the tree's leaves goes round the sea and through ground the mover may go on, and is pulled straight", () => {
+  const kit = worldOf({ layout: ["AAAAA", "A~~~A", "A~~~A", "AAAAA"], legend, step: 1 });
+  const holders = holdersOf(kit.atlas, kit.input());
+  const ground = createTreeGround(kit.atlas, holders);
+  const [fromLng, fromLat] = kit.place(1, 0);
+  const [toLng, toLat] = kit.place(1, 4);
+  const way = findTreeRoute(ground, { lng: fromLng, lat: fromLat }, { lng: toLng, lat: toLat });
+  assert.ok(way, "a way is found");
+  for (const [lng, lat] of way.points) assert.ok(kit.atlas.regionAt(lng, lat) >= 0, `on land at ${lng} ${lat}`);
+  // Round the top of the sea: about 4 degrees across and up and down a degree, no zigzag of triangles.
+  assert.ok(way.km < 4.5 * 111.32 * Math.cos((50.5 * Math.PI) / 180) + 2 * 111.32, `${way.km} km`);
+  assert.ok(way.points.length < 12, `${way.points.length} places`);
+  // Barred from the top row, it goes round the bottom.
+  const top = new Set([0, 1, 2, 3, 4].map((col) => kit.region(0, col)));
+  const low = findTreeRoute(ground, { lng: fromLng, lat: fromLat }, { lng: toLng, lat: toLat }, { enter: (region) => !top.has(region) });
+  assert.ok(low && low.points.every(([, lat]) => lat < kit.place(1, 0)[1] + 0.5));
 });
