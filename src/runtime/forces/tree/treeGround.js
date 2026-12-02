@@ -44,6 +44,9 @@ const PLACE_NEAR_STEPS = 8;
 // Of the ways painted along, a place is kept for every square this many kilometres across (supply.js: carts go the way
 // troops went).
 const WAY_KM = 5;
+// A speck shut in by a painter's ground is his: so many leaves of it at most, and so many square kilometres.
+const HOLE_LEAVES_MOST = 12;
+const HOLE_KM2_MOST = 4;
 
 // ---- a band as the flat world has it -------------------------------------------------------------------------------
 
@@ -219,11 +222,24 @@ export const createTreeGround = (atlas, holders, stored = {}) => {
   };
 
   // Who holds a place: the leaf it lies in, painted, else the holder of its region in the records. "" in the sea.
+  // (A place in a small leaf a border runs through, the leaf another region's by its middle: the place is of its own
+  // region, held as that region's leaf beside it is. Painting cuts such leaves down to FRONT_DEPTH; read by the leaf, the
+  // place's own region's painter left a sliver along every border the front reached.)
   const holderAt = (lng, lat, region = atlas.regionAt(lng, lat)) => {
     if (region < 0) return "";
-    const n = leafAt(lng, lat);
-    if (n < 0 || !s.t.hold[n]) return holders.holder(region);
-    return s.names[s.t.hold[n]];
+    let n = leafAt(lng, lat);
+    const t = s.t;
+    if (n >= 0 && t.reg[n] !== region && (t.flag[n] & MIXED) && t.depth[n] >= FRONT_DEPTH - 2) {
+      for (let edge = 0; edge < 3; edge += 1) {
+        const m = acrossLeaf(n, edge);
+        if (m >= 0 && t.reg[m] === region) {
+          n = m;
+          break;
+        }
+      }
+    }
+    if (n < 0 || !t.hold[n]) return holders.holder(region);
+    return s.names[t.hold[n]];
   };
 
   // How much of a region each holder has: Map of a holder's name as it is compared -> { owner, share }, the shares
@@ -325,7 +341,7 @@ export const createTreeGround = (atlas, holders, stored = {}) => {
 
   // A band painted: every leaf under it that `want(n)` gives a new hold (else -1) takes it. Leaves its edge crosses are
   // halved down to FRONT_DEPTH, and those whose middle it covers there are taken. The regions it changed are touched.
-  const paint = (band, want, changed) => {
+  const paint = (band, want, changed, painted = null) => {
     const stack = [];
     // (From the deepest node that holds all of the band's box.)
     const top = nodeHolding(s.t, band.west, band.south, band.east, band.north);
@@ -356,13 +372,53 @@ export const createTreeGround = (atlas, holders, stored = {}) => {
       setHold(tree, n, hold);
       s.pending.add(tree.up[n]);
       changed.add(tree.reg[n]);
+      if (painted) painted.push(n);
     }
   };
-  const paintBand = (from, to, breadth, more, want, changed) => {
+  const paintBand = (from, to, breadth, more, want, changed, painted = null) => {
     const band = bandOf(from, to, breadth, more);
-    paint(band, want, changed);
-    if (band.west < 0) paint(bandOf(from, to, breadth, more, X_TURN), want, changed);
-    if (band.east > X_TURN) paint(bandOf(from, to, breadth, more, -X_TURN), want, changed);
+    paint(band, want, changed, painted);
+    if (band.west < 0) paint(bandOf(from, to, breadth, more, X_TURN), want, changed, painted);
+    if (band.east > X_TURN) paint(bandOf(from, to, breadth, more, -X_TURN), want, changed, painted);
+  };
+  // Specks left between a band's leaves and the painter's ground round them: where ground the painter may take lies
+  // shut in by his own on every side, no more than a few leaves of it (HOLE_LEAVES_MOST, HOLE_KM2_MOST: a leaf's middle
+  // a band's edge missed), it is his, as ground a ring closes round falls (by flood, through what he may take).
+  const closeSpecks = (painted, want, owned, changed) => {
+    const tried = new Set();
+    for (const n of painted) {
+      if (s.t.kid[n] >= 0) continue;
+      for (let edge = 0; edge < 3; edge += 1) {
+        const first = acrossLeaf(n, edge);
+        if (first < 0 || tried.has(first) || want(first) < 0) continue;
+        const speck = [first];
+        const seen = new Set([first]);
+        tried.add(first);
+        let shut = true;
+        let cells = 0;
+        for (let at = 0; at < speck.length && shut; at += 1) {
+          cells += CELLS[s.t.depth[speck[at]]];
+          if (speck.length > HOLE_LEAVES_MOST || cells * CELL_KM2 > HOLE_KM2_MOST) shut = false;
+          for (let side = 0; side < 3 && shut; side += 1) {
+            const next = acrossLeaf(speck[at], side);
+            if (next < 0) shut = false;
+            else if (seen.has(next) || owned(next)) continue;
+            else if (want(next) < 0) shut = false;
+            else {
+              seen.add(next);
+              tried.add(next);
+              speck.push(next);
+            }
+          }
+        }
+        if (!shut) continue;
+        for (const leaf of speck) {
+          setHold(s.t, leaf, want(leaf));
+          s.pending.add(s.t.up[leaf]);
+          changed.add(s.t.reg[leaf]);
+        }
+      }
+    }
   };
   // What was painted where, for laidSince and waysOf.
   const noteLaid = (region, name) => {
@@ -400,11 +456,23 @@ export const createTreeGround = (atlas, holders, stored = {}) => {
       return hold;
     };
     const changed = new Set();
-    paintBand(from, to, breadth, more, want, changed);
+    const painted = [];
+    paintBand(from, to, breadth, more, want, changed, painted);
+    if (painted.length > 0) closeSpecks(painted, want, (n) => nameKey(holderOfLeaf(n)) === key, changed);
+    // (The way it was laid along, a place every WAY_KM, in each region of it painted: where carts can go.)
+    const { kx, ky } = atlas.regions[[...allowed][0]];
+    const ex = homeLng(to[0] - from[0]) * kx;
+    const ey = (to[1] - from[1]) * ky;
+    const length = Math.sqrt(ex * ex + ey * ey);
+    const steps = Math.min(64, Math.max(1, Math.ceil(length / WAY_KM)));
+    for (let step = 0; step <= steps; step += 1) {
+      const lng = from[0] + (homeLng(to[0] - from[0]) * step) / steps;
+      const lat = from[1] + ((to[1] - from[1]) * step) / steps;
+      const region = atlas.regionAt(lng, lat);
+      if (allowed.has(region)) noteWay(region, name, lng, lat);
+    }
     for (const region of allowed) {
       noteLaid(region, name);
-      noteWay(region, name, from[0], from[1]);
-      noteWay(region, name, to[0], to[1]);
       if (changed.has(region)) {
         s.settled.delete(region);
         touch(region);
@@ -505,11 +573,15 @@ export const createTreeGround = (atlas, holders, stored = {}) => {
       return false;
     };
     // (Through the old holder's ground: a leaf of the region, or one the region's border runs through.)
+    // (A small leaf the region's border runs through, another region's by its middle, is passed through, not taken:
+    // the sliver of the region in it is read as the region's leaf beside it (holderAt).)
+    const passage = (n) => s.t.reg[n] !== region && (s.t.flag[n] & MIXED) && s.t.depth[n] >= FRONT_DEPTH - 2;
     const through = (n, strict) => {
       const tree = s.t;
       const own = tree.reg[n] === region;
-      if (!own && (strict || !(tree.flag[n] & MIXED))) return false;
-      if (!from.has(nameKey(tree.hold[n] ? s.names[tree.hold[n]] : baseName(own ? region : tree.reg[n]) || baseName(region)))) return false;
+      if (!own && !(tree.flag[n] & MIXED)) return false;
+      if (!own && strict && !passage(n)) return false;
+      if (!from.has(nameKey(tree.hold[n] ? s.names[tree.hold[n]] : (strict ? baseName(region) : baseName(own ? region : tree.reg[n]) || baseName(region))))) return false;
       if (!narrow && rivals.size === 0) return true;
       if (!strict && doubtful(n)) return true;
       const [lng, lat] = middleOf(n);
@@ -538,7 +610,7 @@ export const createTreeGround = (atlas, holders, stored = {}) => {
       if (coarse.length === 0) break;
       for (const n of coarse) refine(n, rough);
     }
-    const leaves = floodFrom(true);
+    const leaves = floodFrom(true).filter((n) => s.t.reg[n] === region);
     if (leaves.length === 0) return null;
     const code = codeFor(name);
     const hold = holdFor(region, code);
@@ -593,7 +665,33 @@ export const createTreeGround = (atlas, holders, stored = {}) => {
   };
   // A region settled (taking.js settleRegion): its ground stays as the war left it, owned. Ground of its holder in
   // the records is 0 again (and joins), the rest is kept as it is: there is nothing to trace.
+  // (Its ground as it stood when it was traced (trace, before the records were changed and its war's ground let go:
+  // taking.js settleRegion) is laid again, each holder's as it was, its new holder's in the records as 0.)
+  const traced = new Map();
+  const traceRegion = (region) => {
+    if (traced.get(region)?.clock === s.clock && traced.get(region).version === (s.versions.get(region) ?? 0)) return;
+    const leaves = [];
+    forEachLeafOf(s.t, map, region, (n) => leaves.push(codeOf(s.t, n), s.t.depth[n], holderOfLeaf(n, region)));
+    traced.set(region, { clock: s.clock, version: s.versions.get(region) ?? 0, leaves });
+  };
   const settle = (region) => {
+    const was = traced.get(region);
+    traced.delete(region);
+    if (was) {
+      for (let at = 0; at < was.leaves.length; at += 3) {
+        const hold = holdFor(region, codeFor(was.leaves[at + 2]));
+        const mark = (k) => {
+          if (s.t.kid[k] >= 0) {
+            mark(s.t.kid[k]);
+            mark(s.t.kid[k] + 1);
+          } else if (s.t.reg[k] === region && s.t.hold[k] !== hold) {
+            setHold(s.t, k, hold);
+            s.pending.add(s.t.up[k]);
+          }
+        };
+        mark(ensure(s.t, map, was.leaves[at], was.leaves[at + 1]));
+      }
+    }
     const base = nameKey(holders.holder(region));
     eachPainted(region, (n) => {
       if (nameKey(s.names[s.t.hold[n]]) !== base) return;
@@ -718,8 +816,12 @@ export const createTreeGround = (atlas, holders, stored = {}) => {
     reaches,
     claim,
     fill,
-    // (Nothing is traced: a region settled keeps its leaves. settle is told no outlines.)
-    trace: () => [],
+    // (Nothing is traced: a region settled keeps its leaves, as they stood when it was asked to trace them (settle).
+    // Told as an outline of nothing but its name.)
+    trace: (region, name) => {
+      traceRegion(region);
+      return [[[["tree", clean(name)]]]];
+    },
     presentIn,
     handOver,
     spots: () => {
