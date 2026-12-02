@@ -934,6 +934,29 @@ const spanOf = (atlas, region, one, other) => {
   return span;
 };
 
+// The way across a region between two places of it (wayAcross), kept with the atlas by the very places: a route's
+// way is walked from crossing to crossing, and the places of the borders it crosses are the same for every route
+// that crosses them so. (Kept as WAYS_KEPT_MOST at most, and the older half of them let go past it.)
+const WAYS_KEPT_MOST = 65536;
+const keptWayAcross = (atlas, region, from, to) => {
+  if (!atlas.ways) atlas.ways = new Map();
+  const key = `${region}|${from[0]}|${from[1]}|${to[0]}|${to[1]}`;
+  let way = atlas.ways.get(key);
+  if (way === undefined && atlas.waysOld) {
+    way = atlas.waysOld.get(key);
+    if (way !== undefined) atlas.ways.set(key, way);
+  }
+  if (way === undefined) {
+    way = wayAcross(atlas, region, from, to);
+    if (atlas.ways.size >= WAYS_KEPT_MOST) {
+      atlas.waysOld = atlas.ways;
+      atlas.ways = new Map();
+    }
+    atlas.ways.set(key, way);
+  }
+  return { km: way.km, via: way.via ? [way.via[0], way.via[1]] : false };
+};
+
 // A heap of [cost, node], the least cost first and the lower node first of equals.
 export const heapPush = (heap, cost, node) => {
   let at = heap.length;
@@ -1095,7 +1118,8 @@ export const findRoute = (atlas, from, to, { enter = null, cost = null, straits 
     const into = node & 1 ? link.a : link.b;
     const toward = at + 1 < taken.length ? linkPlace(atlas.links[taken[at + 1] >> 1], into) : b;
     const out = crossingPlace(atlas, link, region, here, toward);
-    walk(region, wayAcross(atlas, region, here, out), out);
+    // (From a border to a border, the way across is the same for every route that crosses them at those places.)
+    walk(region, at > 0 ? keptWayAcross(atlas, region, here, out) : wayAcross(atlas, region, here, out), out);
     here = out;
     if (link.kind === "strait") {
       here = linkPlace(link, into);
