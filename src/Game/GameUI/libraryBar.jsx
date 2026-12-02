@@ -458,7 +458,10 @@ const shownMenuTabs = () => (accountsOffered() ? MENU_TABS : MENU_TABS.filter((t
 const MENU_RAIL_WIDTH = "6.9rem";
 const MENU_RAIL_ICON = 22;
 
-// A page's button on the rail: a rounded square, its icon over its name.
+// A page's button on the rail: a rounded square, its icon over its name. On a
+// window too short for every button at full height (eight of them with the
+// Leaderboard and the Account) they give up a little height each, down to
+// minHeight, before the rail has to scroll; a tall window sees them unchanged.
 const railButtonStyle = (active) => ({
   alignItems: "center",
   background: active ? "var(--oh-ui-active, rgba(255,255,255,0.11))" : "rgba(255,255,255,0.035)",
@@ -469,13 +472,14 @@ const railButtonStyle = (active) => ({
   cursor: "pointer",
   display: "flex",
   flexDirection: "column",
-  flexShrink: 0,
+  flexShrink: 1,
   fontSize: "0.74rem",
   fontWeight: 700,
   gap: "0.45rem",
   height: "5.1rem",
   justifyContent: "center",
   letterSpacing: "0.01em",
+  minHeight: "4rem",
   padding: "0.5rem 0.3rem",
   transition: actionButtonStyle.transition,
   width: "5.4rem",

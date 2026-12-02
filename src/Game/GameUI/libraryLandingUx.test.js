@@ -228,6 +228,8 @@ test("on a wide screen the main menu's pages are rounded squares on a rail down 
   assert.match(rail, /flexDirection: "column",/);
   assert.match(rail, /height: "5\.1rem",/);
   assert.match(rail, /width: "5\.4rem",/);
+  // On a short window the eight buttons give up a little height before the rail scrolls (2026-12-02).
+  assert.match(rail, /flexShrink: 1,[\s\S]*minHeight: "4rem",/);
   assert.doesNotMatch(rail.slice(0, rail.indexOf("const MenuRail = ")), /999px/, "no pill among the rail's buttons");
   // One per page, each with its own icon, the open one marked as the current page.
   assert.match(rail, /\{shownMenuTabs\(\)\.map\(\(tab\) => \(\s+<button\s+key=\{tab\.id\}\s+aria-current=\{activeTab === tab\.id \? "page" : undefined\}/);
