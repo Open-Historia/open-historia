@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { normalizeWorldState } from "../gameState.js";
 import { emptyForces, forcesForViewer, normalizeForces, renameInForces, viaOf, withArmy, withFormation, withFormations, withOrder, withoutPolityInForces } from "./state.js";
+import { readCells } from "./tree/painted.js";
 
 const build = () => {
   let forces = emptyForces();
@@ -162,7 +163,8 @@ test("a dissolved country's ground in another's region is that region's holder's
     shares: { R2: { Borduria: 0.5, Cisland: 0.25, Ruritania: 0.25 } },
   });
   const after = withoutPolityInForces(forces, "Ruritania", { holderOf: () => "Borduria" });
-  assert.deepEqual(after.tree.regions.R2, { c: [0, 20], h: [0, 1] }, "its leaf is the holder's: the region's own again");
+  const left = readCells(after.tree.regions.R2, after.tree.names);
+  assert.deepEqual([left.codes, left.depths, left.names], [[0], [20], ["Cisland"]], "its leaf is the holder's: the region's own again");
   assert.deepEqual(after.tree.names, ["Cisland"]);
   assert.deepEqual(after.shares.R2, { Borduria: 0.75, Cisland: 0.25 });
   // With nothing but its own ground there, the region is all its holder's: nothing is kept of it.

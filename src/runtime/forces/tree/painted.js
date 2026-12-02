@@ -9,10 +9,12 @@
 // the readers of a world ask so (savedGround).
 //
 //   the world's tree    world.forces.tree: { v, names, regions: { regionId: { c, h, s } } }
-//                       `c` [gap, depth, gap, depth, ...]: each triangle's code as how far it lies past the end of the
-//                       one before (0 where they touch), and its depth; `h` [name, count, ...]: who holds them, run by
-//                       run (an index into `names`); `s` the same of the triangles of another region's leaves the
-//                       region's border runs through, holding the region's ground in them (bintree.js side)
+//                       `c` the triangles made small (packCells): each triangle's code as how far it lies past the end
+//                       of the one before (0 where they touch), and its depth, as one whole number, (gap x 32 + depth),
+//                       written seven bits a byte and the bytes as letters (a URL's Base64); `h` [name, count, ...]: who
+//                       holds them, run by run (an index into `names`); `s` the same of the triangles of another
+//                       region's leaves the region's border runs through, holding the region's ground in them
+//                       (bintree.js side). (`c` may also be told as the numbers themselves, [gap, depth, ...].)
 //   the run's days      world.forces.days: the ground of each region the last run changed, as it stood on the morning
 //                       of its first day kept (`from`, with the region's holder in the records then, `b`), and each day
 //                       after what that day changed (`d`, a day each: the triangles whose holder changed, a holder's
@@ -29,11 +31,73 @@ const list = (value) => (Array.isArray(value) ? value : []);
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 const TOP = CELLS[0];
 
+// The letters a list of triangles is written in (a URL's Base64), and each letter's worth.
+const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+const WORTH = new Map([...LETTERS].map((letter, at) => [letter, at]));
+// Triangles (their codes and depths, in order) made small: (gap x 32 + depth) each, seven bits to a byte with the
+// eighth set where more follow, the bytes three to four letters. Whole numbers and no more: the same on every machine.
+export const packCells = (codes, depths) => {
+  const bytes = [];
+  let end = 0;
+  for (let at = 0; at < codes.length; at += 1) {
+    let value = (codes[at] - end) * 32 + depths[at];
+    end = codes[at] + CELLS[depths[at]];
+    while (value >= 128) {
+      const low = value % 128;
+      bytes.push(low + 128);
+      value = (value - low) / 128;
+    }
+    bytes.push(value);
+  }
+  let out = "";
+  for (let at = 0; at < bytes.length; at += 3) {
+    const one = bytes[at];
+    const two = at + 1 < bytes.length ? bytes[at + 1] : 0;
+    const three = at + 2 < bytes.length ? bytes[at + 2] : 0;
+    out += LETTERS[one >> 2] + LETTERS[((one & 3) << 4) | (two >> 4)];
+    if (at + 1 < bytes.length) out += LETTERS[((two & 15) << 2) | (three >> 6)];
+    if (at + 2 < bytes.length) out += LETTERS[three & 63];
+  }
+  return out;
+};
+// ...and read again: [gap, depth, gap, depth, ...]. A letter that is not one of them ends it.
+const unpackCells = (text) => {
+  const bytes = [];
+  let bits = 0;
+  let held = 0;
+  for (const letter of text) {
+    const worth = WORTH.get(letter);
+    if (worth === undefined) break;
+    held = (held << 6) | worth;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      bytes.push((held >> bits) & 255);
+      held &= (1 << bits) - 1;
+    }
+  }
+  const out = [];
+  let value = 0;
+  let scale = 1;
+  for (const byte of bytes) {
+    value += (byte % 128) * scale;
+    if (byte >= 128) {
+      scale *= 128;
+      continue;
+    }
+    const depth = value % 32;
+    out.push((value - depth) / 32, depth);
+    value = 0;
+    scale = 1;
+  }
+  return out;
+};
+
 // A list of triangles read from a world's { c, h } and its names: { codes: [], depths: [], names: [] } in order. A
 // triangle out of order, or past what can be, ends it.
 export const readCells = (row, names) => {
   const out = { codes: [], depths: [], names: [] };
-  const c = list(row?.c);
+  const c = typeof row?.c === "string" ? unpackCells(row.c) : list(row?.c);
   const h = list(row?.h);
   let end = 0;
   let run = 0;
@@ -61,13 +125,9 @@ export const readCells = (row, names) => {
 // array `names`); null where it is empty.
 export const writeCells = (cells, table, names) => {
   if (!cells || cells.codes.length === 0) return null;
-  const c = [];
   const h = [];
-  let end = 0;
   let last = -1;
   for (let at = 0; at < cells.codes.length; at += 1) {
-    c.push(cells.codes[at] - end, cells.depths[at]);
-    end = cells.codes[at] + CELLS[cells.depths[at]];
     const name = cells.names[at];
     let index = table.get(name);
     if (index === undefined) {
@@ -81,7 +141,7 @@ export const writeCells = (cells, table, names) => {
       last = index;
     }
   }
-  return { c, h };
+  return { c: packCells(cells.codes, cells.depths), h };
 };
 // Run-length flags, one a triangle: [flag, count, ...] read into an array of 0 and 1 as long as `count`.
 export const readFlags = (runs, count) => {

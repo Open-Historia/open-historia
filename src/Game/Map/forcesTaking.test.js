@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createTrackRecorder, writeTracks } from "../../runtime/forces/tracks.js";
 import { war, worldOf } from "../../runtime/forces/testKit.js";
-import { readFlags } from "../../runtime/forces/tree/painted.js";
+import { readCells, readFlags } from "../../runtime/forces/tree/painted.js";
 import { waysOf } from "./forcesMarchReplay.js";
 import { endPlaying, frameOf, groundDayOf, noteGameOpened, noteShown, onGroundDay, playingOf, steer } from "./forcesPlay.js";
 import { groundAt } from "./forcesGroundJobs.js";
@@ -67,7 +67,7 @@ test("each day's taking of a run is drawn over its own day as its holder's troop
   for (const [at, day] of forces.days.d.entries()) {
     for (const [id, row] of Object.entries(day)) {
       if (!row.c) continue;
-      const flags = readFlags(row.f, row.c.length / 2);
+      const flags = readFlags(row.f, readCells(row, forces.days.names).codes.length);
       const fell = flags.reduce((sum, flag) => sum + flag, 0);
       const drawn = (taking.regions.get(id) ?? []).filter((entry) => entry.r === forces.days.first + at).reduce((sum, entry) => sum + entry.cells.length / 2, 0);
       assert.equal(drawn, flags.length - fell, `${id} day ${at}`);

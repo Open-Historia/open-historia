@@ -500,9 +500,11 @@ const wholeNumbers = (value, most = Infinity) => {
   const numbers = list(value).slice(0, most).map(Number);
   return numbers.every((number) => Number.isInteger(number) && number >= 0) && numbers.length % 2 === 0 ? numbers : null;
 };
-// A list of leaves as a world keeps it ({ c, h }), or null.
+// A list of leaves as a world keeps it ({ c, h }: `c` made small, letters of a URL's Base64, or the numbers
+// themselves: tree/painted.js packCells), or null.
+const PACKED = /^[A-Za-z0-9_-]+$/;
 const cellsRowOf = (row) => {
-  const c = wholeNumbers(row?.c);
+  const c = typeof row?.c === "string" ? (PACKED.test(row.c) ? row.c : null) : wholeNumbers(row?.c);
   const h = wholeNumbers(row?.h);
   return c && h && c.length > 0 && h.length > 0 ? { c, h } : null;
 };
