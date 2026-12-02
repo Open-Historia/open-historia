@@ -354,15 +354,31 @@ export const keepTheFront = (run) => {
 };
 
 // The orders that come to nothing (constants.js STALL_*, ATTACK_LAPSE_DAYS): each evening, where the formations of an
-// order to take or attack that its staff or a general gave stand, kept for STALL_DAYS; one whose formations have gone
-// forward less than STALL_KM in that time is given up, they are free again, and their staff looks again the next
-// morning (staff.js createStaff: its days are up). One that is breaching a fortified line, or that the story sent, is
-// never given up so. And one that nobody has given again in ATTACK_LAPSE_DAYS lapses, whoever gave it.
+// order to take or attack that its staff or a general gave stand, and how much of the order's ground their side holds,
+// kept for STALL_DAYS; one whose formations have gone forward less than STALL_KM in that time, and whose side has taken
+// less of its ground than they would have going STALL_KM forward along their fronts, is given up, they are free again,
+// and their staff looks again the next morning (staff.js createStaff: its days are up). (A slow push that is still
+// taking ground, its line given back a little at a time, is not given up.) One that is breaching a fortified line, or
+// that the story sent, is never given up so. And one that nobody has given again in ATTACK_LAPSE_DAYS lapses, whoever
+// gave it.
 export const watchStalls = (run) => {
   if (run.fidelity === TRIAL_FIDELITY) return;
-  const { measure } = run.atlas;
+  const { atlas } = run;
+  const { measure } = atlas;
   const scale = scaleOf(run.era);
   const marks = run.stallMarks ?? (run.stallMarks = new Map());
+  // (The ground of an order's own regions its side holds, in km2.)
+  const heldOf = (order) => {
+    const ours = (name) => Boolean(name) && run.relations.together(order.owner, name);
+    let km2 = 0;
+    for (const id of order.regions ?? []) {
+      const region = atlas.indexOf.get(id);
+      if (region === undefined) continue;
+      const share = run.ground.has(region) ? run.ground.shareOf(region, ours) : ours(run.holders.holder(region)) ? 1 : 0;
+      km2 += (atlas.regions[region].areaKm2 || 0) * share;
+    }
+    return km2;
+  };
   const give = (order, reason) => {
     order.state = "stopped";
     order.reason = reason;
@@ -389,18 +405,19 @@ export const watchStalls = (run) => {
       continue;
     }
     const kept = marks.get(order.id) ?? [];
-    kept.push(new Map(troops.map((troop) => [troop.id, [troop.lng, troop.lat]])));
+    kept.push({ at: new Map(troops.map((troop) => [troop.id, [troop.lng, troop.lat]])), held: heldOf(order) });
     if (kept.length > STALL_DAYS + 1) kept.shift();
     marks.set(order.id, kept);
     if (kept.length < STALL_DAYS + 1) continue;
     let gone = 0;
     let counted = 0;
     for (const troop of troops) {
-      const then = kept[0].get(troop.id);
+      const then = kept[0].at.get(troop.id);
       if (!then) continue;
       gone += kmBetween(then[0], then[1], troop.lng, troop.lat, measure);
       counted += 1;
     }
-    if (counted > 0 && gone / counted < STALL_KM * scale) give(order, `its formations gained no ground in ${STALL_DAYS} days`);
+    const taken = kept[kept.length - 1].held - kept[0].held;
+    if (counted > 0 && gone / counted < STALL_KM * scale && taken < counted * 2 * TAKE_KM[run.era] * STALL_KM * scale) give(order, `its formations gained no ground in ${STALL_DAYS} days`);
   }
 };

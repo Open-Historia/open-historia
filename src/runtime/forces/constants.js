@@ -499,12 +499,14 @@ export const SPREAD_ROOM_KM = 24;
 export const ROOM_KM = 3;
 export const STEER_KM = 35;
 export const STEER_PRESS = 0.3;
-// An order to take or attack its staff (or a general) gave is given up where its formations have gone forward less
-// than STALL_KM in STALL_DAYS (they go back to their staff's plan: it looks again the next day); one nobody gave again
-// in ATTACK_LAPSE_DAYS lapses. (The old engine's: fronts/battle.js, orders.js.) Formations breaching a fortified line, or
-// sent by the story, are never stalled.
+// An order to take or attack its staff (or a general) gave is given up where in STALL_DAYS its formations have gone
+// forward less than STALL_KM and their side has taken less of the order's ground than they would have going STALL_KM
+// forward along their fronts (front.js watchStalls: they go back to their staff's plan, which looks again the next
+// day); one nobody gave again in ATTACK_LAPSE_DAYS lapses. (The old engine's, fronts/battle.js, orders.js, watched six
+// days; with breakthroughs slower, FIGHT_LOSS, a push that wears its way forward is given a fortnight's grace less two
+// days.) Formations breaching a fortified line, or sent by the story, are never stalled.
 export const STALL_KM = 4;
-export const STALL_DAYS = 6;
+export const STALL_DAYS = 12;
 export const ATTACK_LAPSE_DAYS = 120;
 export const FALL_BACK_SEARCH_KM = 52;
 export const STRAIGHT_FURTHER = 1.6;
