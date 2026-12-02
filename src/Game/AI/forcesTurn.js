@@ -68,7 +68,7 @@ import { eventPartyNames } from "./eventParties.js";
 export const SEARCH_BUDGET = 16000;
 export const COMMANDER_SEARCH = Object.freeze({ shortlist: 3, days: 4, budget: SEARCH_BUDGET });
 // And the ground: a war's day works out the ground its troops take in full (every stroke, line and neck, the narrow
-// ground closed, each evening's taking laid down and traced, regions settled into parts: runtime/forces/taking.js),
+// ground closed, each day painted into the ground tree at its finest, regions settled: runtime/forces/taking.js, ground.js),
 // for every skip, whatever its length: the forecast and the applied run alike (the owner, 2026-12-01: every skip in
 // full detail). Only the commanders' copies of the war, trying their plans, work it out coarsely (constants.js
 // TRIAL_FIDELITY: planner.js). (A skip of more than a fortnight was once worked out as coarsely as those copies, to be
