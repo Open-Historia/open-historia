@@ -18,6 +18,7 @@ import { buildAtlas } from "./atlas.js";
 import { createForcesRun } from "./run.js";
 import { emptyForces, withArmy, withFleets, withFormation, withOrder } from "./state.js";
 import { squareMap } from "./testMap.js";
+import { readCells } from "./tree/painted.js";
 
 export const war = (sideA, sideB, extra = {}) => ({ id: `war-${[sideA, sideB].flat().join("-")}`, status: "active", sideA: [sideA].flat(), sideB: [sideB].flat(), ...extra });
 
@@ -71,8 +72,6 @@ export const worldOf = ({ layout, legend, map: given = null, step = 0.5, west = 
     access,
     fortifications: world.fortifications,
     terrainAreas,
-    // (FORCES_GROUND_TREE=1: the engine's tests fought on the ground tree, tree/treeGround.js.)
-    ...(typeof process !== "undefined" && process.env?.FORCES_GROUND_TREE === "1" ? { groundTree: true } : {}),
     ...extra,
     ...more,
   });
@@ -90,14 +89,14 @@ export const worldOf = ({ layout, legend, map: given = null, step = 0.5, west = 
   return world;
 };
 
-// The strokes of each day of a run as they were laid, before its evening laid them down as what they came to (ground.js
-// layDown): the ground as a world would have kept it just then, a day each, the newest last.
-export const keepStrokes = (run) => {
-  const days = [];
-  const layDown = run.ground.layDown;
-  run.ground.layDown = () => {
-    days.push(run.ground.write());
-    layDown();
-  };
-  return days;
+// Of a world's forces as a run left them, how many of the ground tree's painted leaves each holder holds: Map name ->
+// count, over every region (tree/painted.js).
+export const paintedLeaves = (forces) => {
+  const out = new Map();
+  for (const row of Object.values(forces?.tree?.regions ?? {})) {
+    for (const cells of [readCells(row, forces.tree.names), readCells(row.s, forces.tree.names)]) {
+      for (const name of cells.names) out.set(name, (out.get(name) ?? 0) + 1);
+    }
+  }
+  return out;
 };

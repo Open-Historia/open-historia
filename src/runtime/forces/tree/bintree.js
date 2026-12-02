@@ -1,30 +1,39 @@
 /*! Open Historia — forces: the ground tree, the whole map in right triangles halved where there is detail © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
-// The ground as one map (a prototype beside ground.js, behind input.groundTree):
-// the world laid flat with every piece its true size (project.js), cut into
-// right triangles, each halved along its long edge where there is detail to
-// keep (a binary triangle tree, as terrain meshes are cut: RTIN, ROAM) and two
-// halves joined again where there is none. A triangle that is not cut further
-// is a leaf, and a leaf is one thing all through:
+// The ground as one map: the world laid flat with every piece its true size
+// (project.js), cut into right triangles, each halved along its long edge
+// where there is detail to keep (a binary triangle tree, as terrain meshes are
+// cut: RTIN, ROAM) and two halves joined again where there is none. A
+// triangle that is not cut further is a leaf, and a leaf is one thing all
+// through:
 //
 //   reg     the region of the map it lies in (that of its middle), or SEA
-//   hold    who holds it: 0 for the region's holder in the records, else a
-//           holder of the ground's own list (treeGround.js)
+//   hold    who holds its ground of that region: 0 for the region's holder in
+//           the records, else a holder of the ground's own list (ground.js)
 //   flag    MIXED where a region's border or a coast runs through it
+//   side    of a leaf a region's border runs through, who holds its ground of
+//           each OTHER region it reaches into (`t.side`, only where that is
+//           not the region's holder in the records): a place is held as its
+//           own region's ground in the leaf it lies in is, never as the
+//           ground of the region beside it, however small the leaf's piece of
+//           its region is
 //
 // Small triangles lie only where there is detail: along the regions' borders
 // and the coasts (BORDER_DEPTH, 14 km), and where troops have painted ground
 // (FRONT_DEPTH, under a kilometre): a border is cut finer where ground on it is
 // painted, and only there, so the tree grows with the war, not with the map.
 // Everywhere else a triangle is as big as the ground under it is all one: one
-// region, one holder. Where ground nobody has painted (hold 0) lies across a
-// border, the region at a place is the map's own (atlas.js regionAt): the
-// tree's region of a leaf is that of its middle, and asked only where it was
-// painted (treeGround.js holderAt).
+// region, one holder.
 //
 // The tree is kept CONFORMING: no corner of one leaf lies part way along the
 // edge of another (split forces the neighbour across a long edge to be halved
 // first, as ROAM does), so each edge of a leaf is the whole of one edge of the
-// leaf across it, and every leaf has three neighbours at most (across).
+// leaf across it, and every leaf has three neighbours at most. Each leaf keeps
+// them (`nb`, three a node: across its long edge, the side from its right
+// angle to L, the side from R to its right angle), kept as leaves are halved
+// and joined, so a neighbour is found without looking from the root. The world
+// is a whole turn: the leaves along the 180th meridian are neighbours of those
+// across it (project.js), and a region across it is one piece of ground. (A
+// flat map, a sheet with edges, is not joined round.)
 //
 // Corners are whole numbers of units, and a leaf's area is a whole number of
 // the finest triangles (CELLS), so totals add and take away exactly: the same
@@ -37,7 +46,7 @@
 //
 // Pure, the same on every machine, and runs in bare node.
 
-import { COLS, ROWS, SIDE, SIDE_KM, X_MOST, X_TURN, Y_MOST, toLat, toLng, toX, toY } from "./project.js";
+import { COLS, ROWS, SIDE, SIDE_KM, X_MOST, Y_MOST, toLat, toLng, toX, toY } from "./project.js";
 
 export const SEA = 0xffff;
 export const MIXED = 1;
@@ -46,10 +55,9 @@ export const MIXED = 1;
 export const MAX_DEPTH = 30;
 export const FRONT_DEPTH = 26;
 export const BORDER_DEPTH = 18;
-// The map's borders are filed by squares of 2 to the 16th units (29 km).
-const GRID_SHIFT = 16;
+// The map's borders are filed by squares of 2 to the 16th units (28 km).
 const GRID = 65536;
-const GRID_COLS = (COLS * SIDE) / GRID;
+const GRID_COLS = X_MOST / GRID;
 
 // The eight ways a triangle's right angle may face, by steps of 45° from east.
 const DX = [1, 1, 0, -1, -1, -1, 0, 1];
@@ -75,43 +83,42 @@ export const CELLS = new Float64Array(MAX_DEPTH + 2);
 export const CELL_KM2 = (SIDE_KM * SIDE_KM) / 2 / CELLS[0];
 export const ROOTS = COLS * ROWS * 2;
 
-const FIELDS = [["kid", Int32Array], ["up", Int32Array], ["ax", Int32Array], ["ay", Int32Array], ["dir", Uint8Array], ["depth", Uint8Array], ["reg", Uint16Array], ["hold", Uint16Array], ["flag", Uint8Array]];
+// The arrays a node is kept in, `nb` three to a node.
+const FIELDS = [["kid", Int32Array, 1], ["up", Int32Array, 1], ["nb", Int32Array, 3], ["ax", Int32Array, 1], ["ay", Int32Array, 1], ["dir", Uint8Array, 1], ["depth", Uint8Array, 1], ["reg", Uint16Array, 1], ["hold", Uint16Array, 1], ["flag", Uint8Array, 1]];
 
 const grow = (t, need) => {
   if (need <= t.cap) return;
   let cap = t.cap;
   while (cap < need) cap *= 2;
-  for (const [name, Type] of FIELDS) {
-    const made = new Type(cap);
+  for (const [name, Type, per] of FIELDS) {
+    const made = new Type(cap * per);
     made.set(t[name]);
     t[name] = made;
   }
   t.cap = cap;
 };
 
+// A place's x brought into the world's one turn.
+const wrapX = (x) => (x < 0 ? x + X_MOST : x >= X_MOST ? x - X_MOST : x);
+
 // ---- the map's borders, filed by place, once a map ----------------------------------------------------------------
 
 const maps = new WeakMap();
 // The map as the tree reads it: its borders and coasts as straight edges on the flat world (x0, y0, x1, y1, the two
-// regions either side, the depth they are cut to), filed by squares; how deep each region's border is cut; and the
-// region at a place.
+// regions either side, a and b, SEA for the coast), filed by squares; and the region at a place. A border across the
+// 180th meridian is filed on both sides of it.
 export const mapOf = (atlas) => {
   let made = maps.get(atlas);
   if (made) return made;
   const count = atlas.regions.length;
+  const flat = atlas.measure?.flat === true;
   const seen = new Map();
   const xs0 = [];
   const ys0 = [];
   const xs1 = [];
   const ys1 = [];
-  const sides = [];
-  const add = (lngA, latA, lngB, latB, region, turn) => {
-    xs0.push(toX(lngA + turn));
-    ys0.push(toY(latA));
-    xs1.push(toX(lngB + turn));
-    ys1.push(toY(latB));
-    sides.push([region, SEA]);
-  };
+  const sideA = [];
+  const sideB = [];
   for (const record of atlas.regions) {
     for (const shape of record.shapes) {
       for (const { xs, ys } of shape.rings) {
@@ -123,32 +130,37 @@ export const mapOf = (atlas) => {
           const key = a < b ? `${a}|${b}` : `${b}|${a}`;
           const known = seen.get(key);
           if (known !== undefined) {
-            for (const edge of known) if (sides[edge][0] !== record.index && sides[edge][1] === SEA) sides[edge][1] = record.index;
+            for (const edge of known) if (sideA[edge] !== record.index && sideB[edge] === SEA) sideB[edge] = record.index;
             continue;
           }
-          const made = [];
+          const madeEdges = [];
           const turns = [0];
-          if (xs[at] > 180 || xs[next] > 180) turns.push(-360);
-          if (xs[at] < -180 || xs[next] < -180) turns.push(360);
+          if (!flat && (xs[at] > 180 || xs[next] > 180)) turns.push(-360);
+          if (!flat && (xs[at] < -180 || xs[next] < -180)) turns.push(360);
           for (const turn of turns) {
-            made.push(sides.length);
-            add(xs[at], ys[at], xs[next], ys[next], record.index, turn);
+            madeEdges.push(sideA.length);
+            xs0.push(toX(xs[at] + turn));
+            ys0.push(toY(ys[at]));
+            xs1.push(toX(xs[next] + turn));
+            ys1.push(toY(ys[next]));
+            sideA.push(record.index);
+            sideB.push(SEA);
           }
-          seen.set(key, made);
+          seen.set(key, madeEdges);
         }
       }
     }
   }
   seen.clear();
-  const edges = sides.length;
-  const e = { x0: Float64Array.from(xs0), y0: Float64Array.from(ys0), x1: Float64Array.from(xs1), y1: Float64Array.from(ys1), depth: new Uint8Array(edges).fill(BORDER_DEPTH) };
+  const edgeCount = sideA.length;
+  const edges = { x0: Float64Array.from(xs0), y0: Float64Array.from(ys0), x1: Float64Array.from(xs1), y1: Float64Array.from(ys1), a: Uint16Array.from(sideA), b: Uint16Array.from(sideB) };
   // Filed by every square an edge's box meets.
   const lists = new Map();
-  for (let edge = 0; edge < edges; edge += 1) {
-    const gx0 = Math.floor(Math.min(e.x0[edge], e.x1[edge]) / GRID);
-    const gx1 = Math.floor(Math.max(e.x0[edge], e.x1[edge]) / GRID);
-    const gy0 = Math.floor(Math.min(e.y0[edge], e.y1[edge]) / GRID);
-    const gy1 = Math.floor(Math.max(e.y0[edge], e.y1[edge]) / GRID);
+  for (let edge = 0; edge < edgeCount; edge += 1) {
+    const gx0 = Math.floor(Math.min(edges.x0[edge], edges.x1[edge]) / GRID);
+    const gx1 = Math.floor(Math.max(edges.x0[edge], edges.x1[edge]) / GRID);
+    const gy0 = Math.floor(Math.min(edges.y0[edge], edges.y1[edge]) / GRID);
+    const gy1 = Math.floor(Math.max(edges.y0[edge], edges.y1[edge]) / GRID);
     for (let gy = gy0; gy <= gy1; gy += 1) {
       for (let gx = gx0; gx <= gx1; gx += 1) {
         if (gx < 0 || gx >= GRID_COLS || gy < 0) continue;
@@ -162,11 +174,10 @@ export const mapOf = (atlas) => {
   const grid = new Map();
   for (const [key, bucket] of lists) grid.set(key, Int32Array.from(bucket));
   const regionOf = (x, y) => {
-    if (x >= X_TURN || x < 0) return SEA;
-    const region = atlas.regionAt(toLng(x), toLat(y));
+    const region = atlas.regionAt(toLng(wrapX(x)), toLat(y));
     return region < 0 ? SEA : region;
   };
-  made = { atlas, count, edges: e, edgeCount: edges, grid, regionOf, box: new Map() };
+  made = { atlas, count, flat, edges, edgeCount, grid, regionOf, box: new Map() };
   maps.set(atlas, made);
   return made;
 };
@@ -198,14 +209,14 @@ const inTriangle = (v, px, py) => {
   const three = orient(v[4], v[5], v[0], v[1], px, py);
   return (one >= 0 && two >= 0 && three >= 0) || (one <= 0 && two <= 0 && three <= 0);
 };
+const onStretch = (px, py, qx, qy, rx, ry) => Math.min(px, qx) <= rx && rx <= Math.max(px, qx) && Math.min(py, qy) <= ry && ry <= Math.max(py, qy);
 const segmentsMeet = (ax, ay, bx, by, cx, cy, dx, dy) => {
   const d1 = orient(cx, cy, dx, dy, ax, ay);
   const d2 = orient(cx, cy, dx, dy, bx, by);
   const d3 = orient(ax, ay, bx, by, cx, cy);
   const d4 = orient(ax, ay, bx, by, dx, dy);
   if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) return true;
-  const on = (px, py, qx, qy, rx, ry) => Math.min(px, qx) <= rx && rx <= Math.max(px, qx) && Math.min(py, qy) <= ry && ry <= Math.max(py, qy);
-  return (d1 === 0 && on(cx, cy, dx, dy, ax, ay)) || (d2 === 0 && on(cx, cy, dx, dy, bx, by)) || (d3 === 0 && on(ax, ay, bx, by, cx, cy)) || (d4 === 0 && on(ax, ay, bx, by, dx, dy));
+  return (d1 === 0 && onStretch(cx, cy, dx, dy, ax, ay)) || (d2 === 0 && onStretch(cx, cy, dx, dy, bx, by)) || (d3 === 0 && onStretch(ax, ay, bx, by, cx, cy)) || (d4 === 0 && onStretch(ax, ay, bx, by, dx, dy));
 };
 // Whether an edge of the map runs through a triangle (or lies in it).
 const edgeIn = (v, px, py, qx, qy) => {
@@ -213,20 +224,14 @@ const edgeIn = (v, px, py, qx, qy) => {
   return segmentsMeet(px, py, qx, qy, v[0], v[1], v[2], v[3]) || segmentsMeet(px, py, qx, qy, v[2], v[3], v[4], v[5]) || segmentsMeet(px, py, qx, qy, v[4], v[5], v[0], v[1]);
 };
 
-// Whether the map's borders run through a triangle, and if so how deep they are to be cut there: { mixed, target,
-// list }. `from` the edges to look among (its parent's, while the tree is first made), else those filed round it.
+// Whether the map's borders run through a triangle: { mixed, list } (`list` the edges that do, where asked). `from`
+// the edges to look among (its parent's, while the tree is first made), else those filed round it.
 const mixOf = (map, v, from = null, keepList = false) => {
   const west = Math.min(v[0], v[2], v[4]);
   const east = Math.max(v[0], v[2], v[4]);
   const south = Math.min(v[1], v[3], v[5]);
   const north = Math.max(v[1], v[3], v[5]);
   let mixed = false;
-  let target = 0;
-  // (The edge of the world's one turn, past which is nobody's: a border like any other.)
-  if (west < X_TURN && east > X_TURN) {
-    mixed = true;
-    target = BORDER_DEPTH;
-  }
   const list = keepList ? [] : null;
   const { edges } = map;
   const look = (edge) => {
@@ -238,7 +243,6 @@ const mixOf = (map, v, from = null, keepList = false) => {
     if ((y0 < south && y1 < south) || (y0 > north && y1 > north)) return;
     if (!edgeIn(v, x0, y0, x1, y1)) return;
     mixed = true;
-    if (edges.depth[edge] > target) target = edges.depth[edge];
     if (list) list.push(edge);
   };
   if (from) for (let at = 0; at < from.length; at += 1) look(from[at]);
@@ -257,20 +261,34 @@ const mixOf = (map, v, from = null, keepList = false) => {
             if (met.has(bucket[at])) continue;
             met.add(bucket[at]);
           }
+          if (!keepList && mixed) return { mixed, list };
           look(bucket[at]);
         }
       }
     }
   }
-  return { mixed, target, list };
+  return { mixed, list };
 };
 const regionOfCorners = (map, v) => map.regionOf((v[0] + v[2] + v[4]) / 3, (v[1] + v[3] + v[5]) / 3);
+
+// The regions a leaf reaches into: its own and those either side of each border through it (a coast's sea left out).
+export const regionsIn = (t, map, n) => {
+  const own = t.reg[n];
+  if (!(t.flag[n] & MIXED)) return own === SEA ? [] : [own];
+  const { list } = mixOf(map, cornersOf(t, n, scratchRegions), null, true);
+  const found = own === SEA ? [] : [own];
+  for (const edge of list) {
+    for (const region of [map.edges.a[edge], map.edges.b[edge]]) if (region !== SEA && !found.includes(region)) found.push(region);
+  }
+  return found.sort((one, other) => one - other);
+};
+const scratchRegions = new Float64Array(6);
 
 // ---- the tree ------------------------------------------------------------------------------------------------------
 
 const emptyTree = (count, cap) => {
-  const t = { cap, size: 0, free: [], regions: count, regionCells: new Float64Array(count), held: new Map() };
-  for (const [name, Type] of FIELDS) t[name] = new Type(cap);
+  const t = { cap, size: 0, free: [], regions: count, regionCells: new Float64Array(count), held: new Map(), side: new Map(), sides: new Map() };
+  for (const [name, Type, per] of FIELDS) t[name] = new Type(cap * per);
   return t;
 };
 const rootOf = (x, y) => {
@@ -282,50 +300,25 @@ const rootOf = (x, y) => {
   return (row * COLS + col) * 2 + (u + w <= SIDE ? 0 : 1);
 };
 
-// The leaf a place lies in (x, y in units), or -1 off the world. `depth`: stop at a node that deep.
-export const locate = (t, x, y, depth = 255) => {
-  let n = rootOf(x, y);
+// The leaf a place lies in (x, y in units; x of any turn of the world), or -1 off the world.
+export const locate = (t, x, y) => {
+  let n = rootOf(wrapX(x), y);
   if (n < 0) return -1;
+  const px = wrapX(x);
   const { kid, ax, ay, dir } = t;
   const nodeDepth = t.depth;
-  while (kid[n] >= 0 && nodeDepth[n] < depth) {
+  while (kid[n] >= 0) {
     const m = MAG[nodeDepth[n]];
     const d = dir[n];
-    const side = DX[d] * m * (y - ay[n]) - DY[d] * m * (x - ax[n]);
+    const side = DX[d] * m * (y - ay[n]) - DY[d] * m * (px - ax[n]);
     n = side >= 0 ? kid[n] : kid[n] + 1;
   }
   return n;
 };
 
-// Whether a node is a node of the tree now (not one let go when its parent's halves were joined).
-const current = (t, n) => {
-  if (n < 0 || n >= t.size) return false;
-  const parent = t.up[n];
-  return parent < 0 ? n < ROOTS : t.kid[parent] === n || t.kid[parent] + 1 === n;
-};
 // Whether a node's triangle holds a place (on its edges too).
 const holds = (t, n, x, y) => inTriangle(cornersOf(t, n, scratchHold), x, y);
 const scratchHold = new Float64Array(6);
-// The leaf a place lies in, looked for from a node near it (`hint`, a leaf found before): up from it to the first
-// node that holds the place, then down. The same leaf locate finds, sooner where the place is near the hint.
-export const locateFrom = (t, hint, x, y, depth = 255) => {
-  if (!current(t, hint)) return locate(t, x, y, depth);
-  let k = hint;
-  while (k >= 0 && !holds(t, k, x, y)) k = t.up[k];
-  if (k < 0) return locate(t, x, y, depth);
-  // (A place on an edge is in the half locate would go to: asked again from the top of the edge's two sides.)
-  if (t.up[k] >= 0) k = t.up[k];
-  const { kid, ax, ay, dir } = t;
-  const nodeDepth = t.depth;
-  let n = k;
-  while (kid[n] >= 0 && nodeDepth[n] < depth) {
-    const m = MAG[nodeDepth[n]];
-    const d = dir[n];
-    const side = DX[d] * m * (y - ay[n]) - DY[d] * m * (x - ax[n]);
-    n = side >= 0 ? kid[n] : kid[n] + 1;
-  }
-  return n;
-};
 
 // The deepest node whose triangle holds the whole of a box (in units), or -1 where no root does.
 export const nodeHolding = (t, west, south, east, north) => {
@@ -341,9 +334,12 @@ export const nodeHolding = (t, west, south, east, north) => {
   }
 };
 
-// The leaf across one edge of a node (0 its long edge, 1 the side from A to L, 2 from R to A), or -1 off the world:
-// found at a place a quarter of a unit past the middle of the edge. `depth`: the node that deep, where there is one.
-export const across = (t, n, edge, depth = 255) => {
+// The leaf across one edge of a leaf (0 its long edge, 1 the side from A to L, 2 from R to A), or -1 off the world.
+export const across = (t, n, edge) => t.nb[n * 3 + edge];
+
+// The leaf across an edge found by place: a quarter of a unit past the middle of the edge (while the tree is first
+// made, before its leaves know their neighbours). -1 off the world, or past its edge on a flat map.
+const acrossByPlace = (t, map, n, edge) => {
   const v = cornersOf(t, n, scratch);
   const dir = t.dir[n];
   let x;
@@ -362,7 +358,9 @@ export const across = (t, n, edge, depth = 255) => {
     y = (v[1] + v[5]) / 2;
     out = (dir + 5) & 7;
   }
-  return locateFrom(t, n, x + DX[out] * 0.25, y + DY[out] * 0.25, depth);
+  const px = x + DX[out] * 0.25;
+  if (map.flat && (px < 0 || px >= X_MOST)) return -1;
+  return locate(t, px, y + DY[out] * 0.25);
 };
 
 const addHeld = (t, region, hold, cells) => {
@@ -383,7 +381,32 @@ const addRegion = (t, region, cells) => {
   if (region !== SEA) t.regionCells[region] += cells;
 };
 
-// A node's two halves made (no more): the half on L's side first. Their region and flag are their parent's.
+// Who holds a leaf's ground of a region: its hold where it is that region's leaf, else its side's (0 none).
+export const holdIn = (t, n, region) => (t.reg[n] === region ? t.hold[n] : t.side.get(n)?.get(region) ?? 0);
+// A leaf's ground of another region than its own given a holder (0: that region's holder in the records again).
+export const setSide = (t, n, region, hold) => {
+  let each = t.side.get(n);
+  const was = each?.get(region) ?? 0;
+  if (was === hold) return;
+  if (hold === 0) {
+    each.delete(region);
+    if (each.size === 0) t.side.delete(n);
+  } else {
+    if (!each) {
+      each = new Map();
+      t.side.set(n, each);
+    }
+    each.set(region, hold);
+  }
+  const count = (t.sides.get(region) ?? 0) + (hold === 0 ? -1 : was === 0 ? 1 : 0);
+  if (count > 0) t.sides.set(region, count);
+  else t.sides.delete(region);
+};
+// Whether any of a region's ground is painted (held by another than its holder in the records): its own leaves'
+// or its side of a leaf of the region beside it.
+export const anyPainted = (t, region) => t.held.has(region) || t.sides.has(region);
+
+// A node's two halves made (no more): the half on L's side first. Their region, holder and flag are their parent's.
 const halve = (t, n) => {
   let c;
   if (t.free.length > 0) c = t.free.pop();
@@ -413,46 +436,84 @@ const halve = (t, n) => {
   return c;
 };
 
-// A leaf halved, its halves told what lies in them, and the totals kept.
+// A leaf halved, its halves told what lies in them, and the totals kept. A half of a leaf a border runs through
+// keeps who held each region's ground of the leaf: its own region's as its hold, the others' as its side.
 const divide = (t, map, n) => {
   const c = halve(t, n);
   if (!(t.flag[n] & MIXED)) return c;
   const cells = CELLS[t.depth[c]];
-  addRegion(t, t.reg[n], -2 * cells);
-  addHeld(t, t.reg[n], t.hold[n], -2 * cells);
+  const parentReg = t.reg[n];
+  const parentHold = t.hold[n];
+  // (Copied: the parent's own is let go below.)
+  const parentSide = t.side.has(n) ? new Map(t.side.get(n)) : null;
+  addRegion(t, parentReg, -2 * cells);
+  addHeld(t, parentReg, parentHold, -2 * cells);
+  if (parentSide) for (const region of [...parentSide.keys()]) setSide(t, n, region, 0);
+  const heldOf = (region) => (region === parentReg ? parentHold : parentSide?.get(region) ?? 0);
   for (let half = 0; half < 2; half += 1) {
     const k = c + half;
     const v = cornersOf(t, k, scratch);
     const { mixed } = mixOf(map, v);
     t.flag[k] = mixed ? MIXED : 0;
-    t.reg[k] = regionOfCorners(map, cornersOf(t, k, scratch));
+    t.reg[k] = regionOfCorners(map, v);
+    t.hold[k] = t.reg[k] === SEA ? 0 : heldOf(t.reg[k]);
     addRegion(t, t.reg[k], cells);
     addHeld(t, t.reg[k], t.hold[k], cells);
+    if (mixed && (parentSide || (parentHold && t.reg[k] !== parentReg))) {
+      for (const region of regionsIn(t, map, k)) if (region !== t.reg[k] && heldOf(region)) setSide(t, k, region, heldOf(region));
+    }
   }
   return c;
+};
+
+// Of a leaf X beside a node, its neighbour `from` made `to`.
+const relink = (t, x, from, to) => {
+  if (x < 0) return;
+  for (let edge = 0; edge < 3; edge += 1) {
+    if (t.nb[x * 3 + edge] === from) {
+      t.nb[x * 3 + edge] = to;
+      return;
+    }
+  }
+};
+// A leaf's halves told their neighbours (and its neighbours told them): its long edge's partner `b` (as deep, halved
+// with it, its halves `d`) or -1. The half on L's side has A to L as its long edge and lies, across its side from R to
+// its right angle, beside the partner's half on R's side; the other the other way about.
+const linkHalves = (t, n, c, b, d) => {
+  const left = t.nb[n * 3 + 1];
+  const right = t.nb[n * 3 + 2];
+  t.nb[c * 3] = left;
+  t.nb[c * 3 + 1] = c + 1;
+  t.nb[c * 3 + 2] = b >= 0 ? d + 1 : -1;
+  t.nb[(c + 1) * 3] = right;
+  t.nb[(c + 1) * 3 + 1] = b >= 0 ? d : -1;
+  t.nb[(c + 1) * 3 + 2] = c;
+  relink(t, left, n, c);
+  relink(t, right, n, c + 1);
 };
 
 // A leaf halved keeping the tree conforming: the leaf across its long edge, where it is larger, is halved first (and
 // so on outward), and the one across it as large is halved with it. `onSplit(n)` is told of every node halved.
 export const split = (t, map, n, onSplit = null) => {
   if (t.kid[n] >= 0) return;
-  let b = across(t, n, 0);
+  let b = t.nb[n * 3];
   if (b >= 0 && t.depth[b] < t.depth[n]) {
     split(t, map, b, onSplit);
-    b = across(t, n, 0);
+    b = t.nb[n * 3];
   }
-  divide(t, map, n);
+  const c = divide(t, map, n);
+  let d = -1;
+  if (b >= 0) d = divide(t, map, b);
+  linkHalves(t, n, c, b, d);
+  if (b >= 0) linkHalves(t, b, d, n, c);
   if (onSplit) onSplit(n);
-  if (b >= 0 && t.kid[b] < 0 && t.depth[b] === t.depth[n]) {
-    divide(t, map, b);
-    if (onSplit) onSplit(b);
-  }
+  if (b >= 0 && onSplit) onSplit(b);
 };
 
 // Whether a node's two halves may be one leaf again: both leaves, alike, and the whole no finer than the map's borders
-// through it ask. Painted ground on a border is kept as finely as it was painted (joined, a leaf of it would reach
-// over the border into ground nobody painted). The flag the whole would have; else WAIT (not yet: its halves are not
-// leaves, or not alike) or NEVER (the map's borders through it are to be cut as finely as it is).
+// through it ask. Ground of a leaf a border runs through, painted, is kept as finely as it was painted (joined, a leaf of
+// it would reach over the border into ground nobody painted). The flag the whole would have; else WAIT (not yet: its
+// halves are not leaves, or not alike) or NEVER (the map's borders through it are to be cut as finely as it is).
 const WAIT = -1;
 const NEVER = -2;
 // (The region the whole is of, where its halves' differ: that of its middle.)
@@ -460,13 +521,13 @@ let joinedRegion = -1;
 const joinable = (t, map, n) => {
   const c = t.kid[n];
   if (c < 0 || t.kid[c] >= 0 || t.kid[c + 1] >= 0) return WAIT;
-  if (t.hold[c] !== t.hold[c + 1]) return WAIT;
+  if (t.hold[c] !== t.hold[c + 1] || t.side.has(c) || t.side.has(c + 1)) return WAIT;
   joinedRegion = t.reg[c];
   if (!((t.flag[c] | t.flag[c + 1]) & MIXED) && t.reg[c] === t.reg[c + 1]) return 0;
   if (t.hold[c] !== 0) return WAIT;
   const v = cornersOf(t, n, scratch);
-  const { mixed, target } = mixOf(map, v);
-  if (mixed && t.depth[n] < target) return NEVER;
+  const { mixed } = mixOf(map, v);
+  if (mixed && t.depth[n] < BORDER_DEPTH) return NEVER;
   joinedRegion = regionOfCorners(map, cornersOf(t, n, scratch));
   return mixed ? MIXED : 0;
 };
@@ -477,6 +538,12 @@ const join = (t, n, flag, region) => {
     addRegion(t, t.reg[c + half], -cells);
     addHeld(t, t.reg[c + half], t.hold[c + half], -cells);
   }
+  const left = t.nb[c * 3];
+  const right = t.nb[(c + 1) * 3];
+  t.nb[n * 3 + 1] = left;
+  t.nb[n * 3 + 2] = right;
+  relink(t, left, c, n);
+  relink(t, right, c + 1, n);
   t.reg[n] = region;
   t.hold[n] = t.hold[c];
   t.flag[n] = flag;
@@ -484,6 +551,13 @@ const join = (t, n, flag, region) => {
   addHeld(t, t.reg[n], t.hold[n], 2 * cells);
   t.kid[n] = -1;
   t.free.push(c);
+};
+// The node across a node's long edge, as deep as it is (its halves beside the node's), or -1 at the world's edge.
+const partnerOf = (t, n) => {
+  let x = t.nb[t.kid[n] * 3 + 2];
+  if (x < 0) return -1;
+  while (t.depth[x] > t.depth[n] + 1) x = t.up[x];
+  return t.depth[x] === t.depth[n] + 1 ? t.up[x] : -1;
 };
 // A node's halves joined again, with those of the node across its long edge (its diamond: the corner they share goes
 // with them), where both may be: true, else WAIT or NEVER (joinable), and `stuck` told the nodes whose halves are to
@@ -497,20 +571,21 @@ export const merge = (t, map, n, stuck = null) => {
     return flag;
   }
   const region = joinedRegion;
-  const b = across(t, n, 0, t.depth[n]);
+  const b = partnerOf(t, n);
   partner = b;
   let other = -1;
   if (b >= 0) {
-    if (t.depth[b] !== t.depth[n] || t.kid[b] < 0) return NEVER;
     other = joinable(t, map, b);
     if (other < 0) {
-      if (other === WAIT && stuck) stuck(t.kid[b], t.kid[b] + 1);
+      if (other === WAIT && stuck && t.kid[b] >= 0) stuck(t.kid[b], t.kid[b] + 1);
       return other;
     }
   }
   const otherRegion = joinedRegion;
   join(t, n, flag, region);
   if (b >= 0) join(t, b, other, otherRegion);
+  t.nb[n * 3] = b;
+  if (b >= 0) t.nb[b * 3] = n;
   return true;
 };
 // Nodes joined where they may be, the deepest first, and their parents after them; where a node waits on the halves
@@ -569,12 +644,25 @@ export const setHold = (t, n, hold) => {
   addHeld(t, t.reg[n], hold, cells);
   t.hold[n] = hold;
 };
+// A leaf's ground of a region given a holder: its hold where it is that region's leaf, else its side.
+export const setHoldIn = (t, n, region, hold) => {
+  if (t.reg[n] === region) setHold(t, n, hold);
+  else setSide(t, n, region, hold);
+};
 
 // ---- made from the map ---------------------------------------------------------------------------------------------
 
+// Every leaf told its three neighbours, found by place: once, as the tree is first made.
+const linkAll = (t, map) => {
+  forEachLeaf(t, (n) => {
+    for (let edge = 0; edge < 3; edge += 1) t.nb[n * 3 + edge] = acrossByPlace(t, map, n, edge);
+  });
+};
+
 const bases = new WeakMap();
-// The tree of a map as nobody has painted it: every region's border and coast cut to its depth, conforming. Made
-// once a map and copied for each ground (cloneTree).
+// The tree of a map as nobody has painted it: every region's border and coast cut to BORDER_DEPTH, conforming, each
+// leaf knowing its neighbours. Made once a map (cached by the map) and copied for each ground (cloneTree); a worker
+// is handed it whole (bareTree, treeOfBare).
 export const baseTree = (atlas) => {
   let made = bases.get(atlas);
   if (made) return made;
@@ -601,9 +689,9 @@ export const baseTree = (atlas) => {
   // (Cut as the borders ask, not yet conforming: each half told the edges of its parent's that run through it.)
   const cut = (n, from) => {
     cornersOf(t, n, v);
-    const { mixed, target, list } = mixOf(map, v, from, true);
+    const { mixed, list } = mixOf(map, v, from, true);
     t.flag[n] = mixed ? MIXED : 0;
-    if (!mixed || t.depth[n] >= target) {
+    if (!mixed || t.depth[n] >= BORDER_DEPTH) {
       t.reg[n] = regionOfCorners(map, v);
       return;
     }
@@ -614,25 +702,37 @@ export const baseTree = (atlas) => {
   };
   for (let n = 0; n < ROOTS; n += 1) cut(n, all);
   // Made conforming. Across its long edge a leaf meets one as deep or one shallower (whose short side its long edge
-  // is); across a short side, one as deep or one deeper. Where the leaf across is shallower than that, it is halved
-  // (conforming: split); where it is deeper, the leaf itself is. Over and over until nothing more is.
+  // is); across a short side, one as deep or one deeper. Where the leaf across is shallower than that, it is halved;
+  // where it is deeper, the leaf itself is. Over and over until nothing more is. (Halved by place, as a leaf knows no
+  // neighbours yet: its long edge's partner found where it lies.)
+  const loose = (n) => {
+    if (t.kid[n] >= 0) return;
+    let b = acrossByPlace(t, map, n, 0);
+    if (b >= 0 && t.depth[b] < t.depth[n]) {
+      loose(b);
+      b = acrossByPlace(t, map, n, 0);
+    }
+    divide(t, map, n);
+    if (b >= 0 && t.kid[b] < 0 && t.depth[b] === t.depth[n]) divide(t, map, b);
+  };
   for (let changed = true; changed;) {
     changed = false;
     forEachLeaf(t, (n) => {
       for (let edge = 0; edge < 3 && t.kid[n] < 0; edge += 1) {
-        const b = across(t, n, edge);
+        const b = acrossByPlace(t, map, n, edge);
         if (b < 0) continue;
         const least = edge === 0 ? t.depth[n] - 1 : t.depth[n];
         if (t.depth[b] < least) {
           changed = true;
-          split(t, map, b);
+          loose(b);
         } else if (t.depth[b] > least + 1) {
           changed = true;
-          split(t, map, n);
+          loose(n);
         }
       }
     });
   }
+  linkAll(t, map);
   // (The totals, from the leaves.)
   forEachLeaf(t, (n) => addRegion(t, t.reg[n], CELLS[t.depth[n]]));
   made = { t, map };
@@ -643,14 +743,36 @@ export const baseTree = (atlas) => {
 // A tree copied (its arrays cut to what is used, with room to grow).
 export const cloneTree = (t) => {
   const cap = Math.max(1024, Math.ceil(t.size * 1.25));
-  const out = { cap, size: t.size, free: [...t.free], regions: t.regions, regionCells: t.regionCells.slice(), held: new Map() };
-  for (const [name, Type] of FIELDS) {
-    const made = new Type(cap);
-    made.set(t[name].subarray(0, t.size));
+  const out = { cap, size: t.size, free: [...t.free], regions: t.regions, regionCells: t.regionCells.slice(), held: new Map(), side: new Map(), sides: new Map(t.sides) };
+  for (const [name, Type, per] of FIELDS) {
+    const made = new Type(cap * per);
+    made.set(t[name].subarray(0, t.size * per));
     out[name] = made;
   }
   for (const [region, each] of t.held) out.held.set(region, new Map(each));
+  for (const [n, each] of t.side) out.side.set(n, new Map(each));
   return out;
+};
+
+// A map's tree as nobody has painted it, as plain arrays to hand to another thread (or keep): its typed arrays cut to
+// what is used. And the tree again from them, as baseTree would make it for that map (kept for it: baseTree then
+// gives it at once).
+export const bareTree = (t) => {
+  const out = { size: t.size, regions: t.regions, regionCells: t.regionCells.slice() };
+  for (const [name, , per] of FIELDS) out[name] = t[name].slice(0, t.size * per);
+  return out;
+};
+export const treeOfBare = (atlas, bare) => {
+  const known = bases.get(atlas);
+  if (known) return known;
+  const map = mapOf(atlas);
+  const t = emptyTree(map.count, Math.max(1024, bare.size));
+  t.size = bare.size;
+  for (const [name, , per] of FIELDS) t[name].set(bare[name].subarray(0, bare.size * per));
+  t.regionCells.set(bare.regionCells);
+  const made = { t, map };
+  bases.set(atlas, made);
+  return made;
 };
 
 // ---- walking it ----------------------------------------------------------------------------------------------------
@@ -669,18 +791,31 @@ export const forEachLeaf = (t, visit) => {
     }
   }
 };
-// Every leaf whose triangle meets a box (in units), in the tree's order.
+// Every leaf whose triangle meets a box (in units; the box may reach past the 180th meridian, round the world), in the
+// tree's order, each once.
 export const forEachLeafIn = (t, west, south, east, north, visit) => {
   const v = new Float64Array(6);
+  const pieces = east - west >= X_MOST ? [[0, X_MOST]] : [[west, east]];
+  if (pieces.length === 1 && west < 0) pieces.splice(0, 1, [0, east], [west + X_MOST, X_MOST]);
+  else if (pieces.length === 1 && east > X_MOST) pieces.splice(0, 1, [0, east - X_MOST], [west, X_MOST]);
+  const seen = pieces.length > 1 ? new Set() : null;
   const stack = [];
   for (let n = ROOTS - 1; n >= 0; n -= 1) stack.push(n);
   while (stack.length > 0) {
     const n = stack.pop();
     cornersOf(t, n, v);
-    if (Math.max(v[0], v[2], v[4]) < west || Math.min(v[0], v[2], v[4]) > east || Math.max(v[1], v[3], v[5]) < south || Math.min(v[1], v[3], v[5]) > north) continue;
+    const left = Math.min(v[0], v[2], v[4]);
+    const right = Math.max(v[0], v[2], v[4]);
+    if (Math.max(v[1], v[3], v[5]) < south || Math.min(v[1], v[3], v[5]) > north) continue;
+    if (!pieces.some(([from, to]) => !(right < from || left > to))) continue;
     const c = t.kid[n];
-    if (c < 0) visit(n);
-    else {
+    if (c < 0) {
+      if (seen) {
+        if (seen.has(n)) continue;
+        seen.add(n);
+      }
+      visit(n);
+    } else {
       stack.push(c + 1);
       stack.push(c);
     }
@@ -695,8 +830,8 @@ export const countOf = (t) => {
   return { leaves, nodes: t.size - 2 * t.free.length };
 };
 
-// A region's box on the flat world, in units, kept with the map: [west, south, east, north] (a region across the
-// 180th meridian: the whole width of the world).
+// A region's box on the flat world, in units, kept with the map: [west, south, east, north], in the region's own turn
+// of the world (a region across the 180th meridian reaches past one edge of it).
 export const regionBox = (map, region) => {
   let box = map.box.get(region);
   if (box) return box;
@@ -710,19 +845,25 @@ export const regionBox = (map, region) => {
     south = Math.min(south, toY(shape.south));
     north = Math.max(north, toY(shape.north));
   }
-  if (west < 0 || east > X_TURN) {
-    west = 0;
-    east = X_TURN;
-  }
   box = [west - 2, south - 2, east + 2, north + 2];
   map.box.set(region, box);
   return box;
 };
-// Every leaf of a region.
-export const forEachLeafOf = (t, map, region, visit) => {
+// Every leaf of a region, and every leaf another region's that reaches into it (`also`: its border runs through it),
+// in the tree's order: visit(n, own).
+export const forEachLeafOf = (t, map, region, visit, also = false) => {
   const [west, south, east, north] = regionBox(map, region);
   forEachLeafIn(t, west, south, east, north, (n) => {
-    if (t.reg[n] === region) visit(n);
+    if (t.reg[n] === region) visit(n, true);
+    else if (also && (t.flag[n] & MIXED) && regionsIn(t, map, n).includes(region)) visit(n, false);
+  });
+};
+// Every leaf another region's that reaches into a region and has ground of it painted (its side), in the tree's order.
+export const forEachSideOf = (t, map, region, visit) => {
+  if (!t.sides.has(region)) return;
+  const [west, south, east, north] = regionBox(map, region);
+  forEachLeafIn(t, west, south, east, north, (n) => {
+    if (t.reg[n] !== region && t.side.get(n)?.has(region)) visit(n);
   });
 };
 
@@ -739,7 +880,7 @@ export const flood = (t, starts, ok) => {
   for (let at = 0; at < out.length; at += 1) {
     const n = out[at];
     for (let edge = 0; edge < 3; edge += 1) {
-      const next = across(t, n, edge);
+      const next = t.nb[n * 3 + edge];
       if (next < 0 || seen.has(next)) continue;
       seen.add(next);
       if (ok(next)) out.push(next);
@@ -752,11 +893,10 @@ export const flood = (t, starts, ok) => {
 
 const TOP = CELLS[0];
 // A node as a number: its root, and the halves taken from it written as a fraction of 2 to the 30th, left-aligned (so
-// that the tree's order is the order of the numbers), with its depth: [code, depth].
+// that the tree's order is the order of the numbers).
 export const codeOf = (t, n) => {
   let pos = 0;
   let k = n;
-  const depth = t.depth[n];
   while (t.up[k] >= 0) {
     const parent = t.up[k];
     if (k !== t.kid[parent]) pos += CELLS[t.depth[k] - 1] / 2;
@@ -766,11 +906,11 @@ export const codeOf = (t, n) => {
 };
 // The node a code names, made where the tree is coarser there (halved down to it, conforming): the leaf of that code,
 // or a node of it with finer leaves under it.
-export const ensure = (t, map, code, depth) => {
+export const ensure = (t, map, code, depth, onSplit = null) => {
   let n = Math.floor(code / TOP);
   let pos = code - n * TOP;
   for (let at = 0; at < depth; at += 1) {
-    if (t.kid[n] < 0) split(t, map, n);
+    if (t.kid[n] < 0) split(t, map, n, onSplit);
     const half = CELLS[at] / 2;
     if (pos >= half) {
       pos -= half;
@@ -805,4 +945,30 @@ export const cornersOfCode = (code, depth) => {
   const hx = DX[dir] * m;
   const hy = DY[dir] * m;
   return [ax, ay, ax + hx - hy, ay + hy + hx, ax + hx + hy, ay + hy - hx];
+};
+// The code of the finest triangle a place lies in, without a tree (x, y in units): the place's own number in the
+// tree's order, which lies within the code range of every leaf holding it ([code, code + CELLS[depth])).
+export const codeAt = (x, y) => {
+  const px = wrapX(x);
+  const root = rootOf(px, y);
+  if (root < 0) return -1;
+  const square = root >> 1;
+  const col = square % COLS;
+  const row = (square - col) / COLS;
+  let ax = col * SIDE + (root & 1) * SIDE;
+  let ay = row * SIDE + (root & 1) * SIDE;
+  let dir = root & 1 ? 5 : 1;
+  let pos = 0;
+  for (let at = 0; at < MAX_DEPTH; at += 1) {
+    const m = MAG[at];
+    const side = DX[dir] * m * (y - ay) - DY[dir] * m * (px - ax);
+    ax += DX[dir] * m;
+    ay += DY[dir] * m;
+    if (side >= 0) dir = (dir + 3) & 7;
+    else {
+      pos += CELLS[at] / 2;
+      dir = (dir + 5) & 7;
+    }
+  }
+  return root * TOP + pos;
 };

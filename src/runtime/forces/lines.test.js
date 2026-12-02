@@ -8,7 +8,7 @@ import { hullOf, linksAmong } from "./lines.js";
 import { PARTS } from "./taking.js";
 import { applyForcesOp } from "./ops.js";
 import { MODES, modeFitsOrder, modeForOrder, modeOf, normalizeForces } from "./state.js";
-import { keepStrokes, war, worldOf } from "./testKit.js";
+import { war, worldOf } from "./testKit.js";
 
 const legend = { A: "Aland", B: "Borduria" };
 const atWar = [war("Aland", "Borduria")];
@@ -126,22 +126,25 @@ test("conquering troops paint the ground they walk over, each by itself: two far
     const troops = [north, -north].map((off) => kit.stand("Aland", 0, 0, { east: 0.45, north: off, mode: "conquer" }));
     troops.forEach((troop, index) => kit.order({ owner: "Aland", kind: "move", units: [troop.id], to: kit.place(0, 1, 0.2, index === 0 ? north : -north) }));
     const run = kit.begin();
-    const strokes = keepStrokes(run);
     steps(run, 4);
-    return { kit, run, strokes, troops, here: troopOf(run, troops[0]), middle: kit.place(0, 1)[1] };
+    return { kit, run, troops, here: troopOf(run, troops[0]), middle: kit.place(0, 1)[1] };
   };
   const line = two(40);
   assert.ok(LINE_GAP * TAKE_KM[2] < 40 && 40 < LINK_KM[2]);
   assert.equal(line.run.ground.holderAt(line.here.lng - 0.15, line.middle), "Aland", "the ground between two of a line is theirs");
-  const { kit, run, strokes, here, middle } = two(80);
+  const { kit, run, here, middle } = two(80);
   assert.ok(80 > LINK_KM[2]);
   assert.equal(run.ground.holderAt(here.lng - 0.15, here.lat), "Aland", "the ground its way went over is its own");
   assert.equal(run.ground.holderAt(here.lng - 0.15, middle), "Borduria", "the ground between two columns is not");
-  // What each part of a formation walked over is laid as a band of its own: a body of men, not one stamp. (Each
-  // evening the day's strokes are laid down as what they came to: ground.js layDown.)
-  const rows = strokes.at(-1).claims[kit.id(0, 1)].filter((row) => typeof row[1] === "number");
-  assert.ok(rows.every((row) => row.length === 7), "a part's way is kept as two ends, a breadth and a day");
-  assert.ok(rows.length >= 2 * PARTS, "each of a formation's parts paints its own way");
+  // What each part of a formation walked over is its own: a body of men, not one stamp. Its ground is painted along
+  // its way, from where it set out to where it is, a column as broad as its parts go abreast.
+  const start = kit.place(0, 0, 0.45, 40 / 2 / 222.4)[0];
+  for (let lng = start + 0.1; lng < here.lng - 0.05; lng += 0.1) assert.equal(run.ground.holderAt(lng, here.lat), "Aland", `along its way at ${lng.toFixed(2)}`);
+  assert.ok(PARTS >= 2);
+  // Each evening what the day changed is kept for the map to play (ground.js days): the four days the troops went.
+  const days = run.result().forces.days;
+  assert.equal(days.d.length, 4);
+  assert.ok(days.d.some((day) => day[kit.id(0, 1)]?.h?.length > 0), "the days it painted the region are kept");
   // Kept by the world and read again, it is the same ground.
   kit.forces = run.result().forces;
   assert.equal(kit.begin().ground.holderAt(here.lng - 0.15, here.lat), "Aland");
@@ -168,12 +171,12 @@ test("at ease troops start no fight and take nothing; attacking they fight and t
   const quiet = meet("ease");
   assert.ok(kmBetween(quiet.troop.lng, quiet.troop.lat, quiet.defender.lng, quiet.defender.lat) <= CONTACT_KM[2] + 1, "sent up to him, it halts in contact");
   assert.deepEqual([quiet.troop.strength, quiet.defender.strength], [100, 100], "and nobody fights");
-  assert.deepEqual(quiet.run.result().forces.claims, {});
+  assert.deepEqual(quiet.run.result().forces.tree.regions, {});
   // Attacking, and under no order, it goes for the enemy within reach and fights him. No ground changes hands.
   const fight = meet("attack");
   assert.ok(34 < SEEK_KM[2]);
   assert.ok(fight.defender.strength < 100 && fight.troop.strength < 100);
-  assert.deepEqual(fight.run.result().forces.claims, {});
+  assert.deepEqual(fight.run.result().forces.tree.regions, {});
   assert.equal(fight.run.flips.length, 0);
 });
 
@@ -206,25 +209,21 @@ test("ground cut off with nobody on it falls to the enemy round it; held by a fo
     const run = kit.begin();
     run.ground.claim("Aland", kit.place(0, 1, 0.1, 0.5), kit.place(0, 1, 0.5, 0.1), 18, [kit.region(0, 1)]);
     assert.equal(run.ground.holderAt(...corner), "Borduria", "the corner beyond the band is still Borduria's");
-    const strokes = keepStrokes(run);
     run.step();
-    return { run, corner, kit, strokes };
+    return { run, corner, kit };
   };
   const empty = cut(false);
   assert.equal(empty.run.ground.holderAt(...empty.corner), "Aland");
   assert.ok(empty.run.log.some((entry) => entry.k === "pocket" && entry.from === "Borduria" && entry.to === "Aland"));
   assert.equal(empty.run.ground.holderAt(...empty.kit.place(0, 1, -0.2, -0.2)), "Borduria", "the body of the region is no pocket");
-  // "why is it using circles like that at all" (the owner, 2026-11-15): what fell is kept as a fill, the places it
-  // took and who it took them from, and no band is made up for it. (As the day laid it, before its evening laid the
-  // day's strokes down: ground.js layDown.)
-  const rows = empty.strokes[0].claims[empty.kit.id(0, 1)];
-  // (Besides the band, the formation standing on it holds where it stands: its parts' bands of no length.)
-  const bands = rows.filter((row) => row[1] !== "fill");
-  assert.equal(bands.filter((row) => row[1] !== row[3] || row[2] !== row[4]).length, 1, "the one band Aland took, and no other");
-  assert.ok(bands.every((row) => row[0] === "Aland"));
-  const [fill] = rows.filter((row) => row[1] === "fill");
-  assert.deepEqual([fill[0], fill[3]], ["Aland", ["Borduria"]]);
-  assert.ok(fill[4].length >= 2 && fill.length === 5, "its places, and no shape: the turn works that out (forcesFillShapes.js)");
+  // "why is it using circles like that at all" (the owner, 2026-11-15): what fell is the ground the ring closed round,
+  // leaf by leaf, and no shape is made up for it. The evening keeps those leaves marked as fallen in a pocket (the map
+  // closes them in: forcesFilling.js), the band's and its formation's as painted.
+  assert.deepEqual(empty.run.filled.map((pocket) => [pocket.from, pocket.to]), [["Borduria", "Aland"]]);
+  const day = empty.run.result().forces.days.d[0][empty.kit.id(0, 1)];
+  assert.ok(day.f?.some((flag, at) => at % 2 === 0 && flag === 1), "the leaves that fell are marked so");
+  assert.ok(day.f?.some((flag, at) => at % 2 === 0 && flag === 0), "and those painted are not");
+  assert.deepEqual([...new Set(empty.run.result().forces.days.names)].filter(Boolean).sort(), ["Aland", "Borduria"]);
   // Between the strokes it reaches as far as the corner did; it never reaches past the band into the body.
   assert.equal(empty.run.ground.holderAt(...empty.kit.place(0, 1, 0.47, 0.47)), "Aland");
   assert.equal(empty.run.ground.holderAt(...empty.kit.place(0, 1, 0.05, 0.05)), "Borduria");

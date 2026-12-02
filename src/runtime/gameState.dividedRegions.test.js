@@ -11,13 +11,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { applyEventImpactsToWorld, normalizeEvents } from "./gameState.js";
+import { readCells } from "./forces/tree/painted.js";
 
 const event = (impacts) => ({ date: "1914-03-01", title: "Hand-over", description: "test", impacts });
+// (Its ground as the ground tree's painted leaves, runtime/forces/tree/painted.js: Canada's part, a leaf.)
 const divided = () => ({
   polityOverrides: {},
   regionOwnershipOverrides: { OHIO: "United States" },
-  forces: { claims: { OHIO: [["Canada", "part", 3, [[[[-84, 41], [-83, 41], [-83, 42], [-84, 42], [-84, 41]]]]]] }, bases: { OHIO: "United States" }, shares: { OHIO: { "United States": 0.64, Canada: 0.36 } } },
+  forces: { tree: { v: 1, names: ["Canada"], regions: { OHIO: { c: [0, 20], h: [0, 1] } } }, bases: { OHIO: "United States" }, shares: { OHIO: { "United States": 0.64, Canada: 0.36 } } },
 });
+// Who holds a region's painted leaves.
+const holdersIn = (forces, id) => (forces.tree?.regions?.[id] ? readCells(forces.tree.regions[id], forces.tree.names).names : undefined);
 
 test("a part that is not the region's holder's in the records moves on the ground, not in the records", () => {
   for (const impacts of [
@@ -55,7 +59,6 @@ test("a hand-over keeps the part it names when its event is read", () => {
 // an heir, to that heir, the others keeping their parts; in another's region, back to that region's holder.
 test("a dissolved state's armies and ground leave the forces map with it", async () => {
   const { dissolvePolity } = await import("./gameState.js");
-  const part = (owner) => [owner, "part", 3, [[[[10, 50], [11, 50], [11, 51], [10, 50]]]]];
   const world = {
     polityOverrides: { Ruritania: { code: "Ruritania", name: "Ruritania", aliases: [], color: "", note: "" } },
     regionOwnershipOverrides: { R1: "Ruritania", R2: "Borduria" },
@@ -63,7 +66,7 @@ test("a dissolved state's armies and ground leave the forces map with it", async
     regionClaimants: {},
     forces: {
       formations: [{ id: "f1", owner: "Ruritania", lng: 10.5, lat: 50.5 }, { id: "f2", owner: "Borduria", lng: 12, lat: 50.5 }],
-      claims: { R1: [part("Borduria")], R2: [part("Ruritania")] },
+      tree: { v: 1, names: ["Borduria", "Ruritania"], regions: { R1: { c: [0, 20], h: [0, 1] }, R2: { c: [4096, 20], h: [1, 1] } } },
       bases: { R1: "Ruritania", R2: "Borduria" },
       shares: { R1: { Ruritania: 0.7, Borduria: 0.3 }, R2: { Borduria: 0.6, Ruritania: 0.4 } },
       spots: { R1: { Ruritania: [[10.2, 50.2]], Borduria: [[10.8, 50.8]] }, R2: { Borduria: [[12.2, 50.2]], Ruritania: [[11.8, 50.8]] } },
@@ -72,11 +75,11 @@ test("a dissolved state's armies and ground leave the forces map with it", async
   assert.equal(dissolvePolity(world, "Ruritania", { heirOf: (id) => (id === "R1" ? "Aland" : "") }), true);
   assert.equal(world.regionOwnershipOverrides.R1, "Aland");
   assert.deepEqual(world.forces.formations.map((formation) => formation.id), ["f2"], "its armies leave with it");
-  assert.deepEqual(world.forces.claims.R1.map((row) => row[0]), ["Borduria"], "Borduria keeps its part of the region that went to Aland");
+  assert.deepEqual(holdersIn(world.forces, "R1"), ["Borduria"], "Borduria keeps its part of the region that went to Aland");
   assert.equal(world.forces.bases.R1, "Aland", "laid over its heir now, not let go as a region handed over whole");
   assert.deepEqual(world.forces.shares.R1, { Aland: 0.7, Borduria: 0.3 });
   assert.deepEqual(Object.keys(world.forces.spots.R1).sort(), ["Aland", "Borduria"]);
-  assert.equal(world.forces.claims.R2, undefined, "its part of Borduria's region is Borduria's again: the region whole");
+  assert.equal(holdersIn(world.forces, "R2"), undefined, "its part of Borduria's region is Borduria's again: the region whole");
   assert.equal(world.forces.shares.R2, undefined);
 });
 
@@ -84,12 +87,12 @@ test("a dissolved state's armies and ground leave the forces map with it", async
 // run (a peace, a treaty's cession, an annexation) moves on the ground too, through the same door.
 test("a part handed over outside the forces engine's run moves its ground, and a region all its holder's is whole again", () => {
   const moved = applyEventImpactsToWorld({ colors: {}, world: divided(), events: [event({ regionTransfers: [{ regionId: "OHIO", fromCode: "Canada", toCode: "Mexico", heldBy: "Canada", basis: "treaty" }] })] }).world;
-  assert.deepEqual(moved.forces.claims.OHIO.map((row) => row[0]), ["Mexico"]);
+  assert.deepEqual(holdersIn(moved.forces, "OHIO"), ["Mexico"]);
   assert.deepEqual(moved.forces.shares.OHIO, { "United States": 0.64, Mexico: 0.36 });
   assert.equal(moved.forces.bases.OHIO, "United States");
   // Given back to the region's holder: the region is whole.
   const back = applyEventImpactsToWorld({ colors: {}, world: divided(), events: [event({ regionControlOps: [{ op: "control", regionId: "OHIO", fromCode: "Canada", toCode: "United States", heldBy: "Canada", basis: "treaty" }] })] }).world;
-  assert.equal(back.forces.claims?.OHIO, undefined);
+  assert.equal(holdersIn(back.forces, "OHIO"), undefined);
   assert.equal(back.forces.shares?.OHIO, undefined);
   // The holder's own part, with the records: the ground is laid over the new holder, and the other part stands.
   const records = applyEventImpactsToWorld({ colors: {}, world: divided(), events: [event({ regionControlOps: [{ op: "control", regionId: "OHIO", fromCode: "United States", toCode: "Mexico", heldBy: "United States", basis: "occupation" }] })] }).world;
@@ -97,7 +100,7 @@ test("a part handed over outside the forces engine's run moves its ground, and a
   assert.deepEqual(records.forces.shares.OHIO, { Mexico: 0.64, Canada: 0.36 });
   // A part its giver no longer holds (the engine's run already moved it): nothing more moves.
   const already = divided();
-  already.forces.claims.OHIO[0][0] = "Mexico";
+  already.forces.tree.names = ["Mexico"];
   already.forces.shares.OHIO = { "United States": 0.64, Mexico: 0.36 };
   const again = applyEventImpactsToWorld({ colors: {}, world: already, events: [event({ regionTransfers: [{ regionId: "OHIO", fromCode: "Canada", toCode: "Mexico", heldBy: "Canada", basis: "treaty" }] })] }).world;
   assert.deepEqual(again.forces.shares.OHIO, { "United States": 0.64, Mexico: 0.36 });

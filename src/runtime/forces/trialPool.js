@@ -49,6 +49,8 @@ const LOSSES_MOST = 3;
 // How many runs' settings, and how many copies' packets, a core keeps.
 const SETTINGS_KEPT = 4;
 const PACKETS_KEPT = 24;
+// How many of the war's grounds (its tree as a morning left it: ground.js snapshot) a core keeps.
+const GROUNDS_KEPT = 2;
 
 // A core's answer to what it is sent: the map (built at once), a run's setting, a copy's packet (kept), and a job
 // (tried on it: its standing after, or null where it could not be).
@@ -75,6 +77,13 @@ export const answerTrial = (state, message) => {
     state.packets?.clear();
     return null;
   }
+  // (The ground the copies of a morning are made on: one a morning, sent once to each core, and kept for its packets.)
+  if (message?.kind === "ground") {
+    if (!state.grounds) state.grounds = new Map();
+    state.grounds.set(message.id, message.ground);
+    while (state.grounds.size > GROUNDS_KEPT) state.grounds.delete(state.grounds.keys().next().value);
+    return null;
+  }
   if (message?.kind === "packet") {
     if (!state.packets) state.packets = new Map();
     state.packets.set(message.id, message.packet);
@@ -85,9 +94,10 @@ export const answerTrial = (state, message) => {
   let after = null;
   const kept = state.packets?.get(message.packet);
   const setting = kept ? state.settings?.get(kept.setting) : null;
-  if (state.atlas && kept && setting) {
+  const groundState = kept ? state.grounds?.get(kept.ground) : null;
+  if (state.atlas && kept && setting && groundState) {
     try {
-      after = trialOf(state.atlas, { ...kept, setting }, message.job);
+      after = trialOf(state.atlas, { ...kept, setting, groundState }, message.job);
     } catch {
       after = null;
     }
@@ -142,7 +152,7 @@ export const createTrialPool = ({ size = 2, spawn = null, map = null, idleMs = 6
     letGo();
     try {
       for (let index = 0; index < most; index += 1) {
-        const core = { worker: spawn(index), settings: new Set(), packets: new Set(), owners: new Set(), at: -1, gone: false };
+        const core = { worker: spawn(index), settings: new Set(), packets: new Set(), grounds: new Set(), owners: new Set(), at: -1, gone: false };
         core.worker.onmessage = (event) => heard(core, event?.data);
         core.worker.onerror = () => lost(core);
         core.worker.onmessageerror = () => lost(core);
@@ -156,6 +166,17 @@ export const createTrialPool = ({ size = 2, spawn = null, map = null, idleMs = 6
       return false;
     }
     return true;
+  };
+  let groundsMade = 0;
+  const groundIds = new WeakMap();
+  const groundIdOf = (ground) => {
+    let id = groundIds.get(ground);
+    if (!id) {
+      groundsMade += 1;
+      id = groundsMade;
+      groundIds.set(ground, id);
+    }
+    return id;
   };
   const packetIdOf = (packet) => {
     let id = packetIds.get(packet);
@@ -188,9 +209,15 @@ export const createTrialPool = ({ size = 2, spawn = null, map = null, idleMs = 6
         core.worker.postMessage({ kind: "setting", setting });
         core.settings.add(setting.id);
       }
+      const ground = groundIdOf(packet.groundState);
+      if (!core.grounds.has(ground)) {
+        core.worker.postMessage({ kind: "ground", id: ground, ground: packet.groundState });
+        core.grounds.add(ground);
+        if (core.grounds.size > GROUNDS_KEPT) core.grounds.delete(core.grounds.values().next().value);
+      }
       const id = packetIdOf(packet);
       if (!core.packets.has(id)) {
-        core.worker.postMessage({ kind: "packet", id, packet: { ...packet, setting: setting.id } });
+        core.worker.postMessage({ kind: "packet", id, packet: { ...packet, setting: setting.id, groundState: null, ground } });
         core.packets.add(id);
         // (A core keeps so many: past them, what it was sent before is sent again.)
         if (core.packets.size > PACKETS_KEPT) core.packets.delete(core.packets.values().next().value);

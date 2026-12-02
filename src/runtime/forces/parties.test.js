@@ -10,7 +10,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { incursionsOf, incursionsWhere, pressingModes, relationsOf } from "./parties.js";
 import { modeForOrder } from "./state.js";
-import { war, worldOf } from "./testKit.js";
+import { paintedLeaves, war, worldOf } from "./testKit.js";
 
 const legend = { A: "Aland", B: "Borduria", C: "Cisland", N: "Neutralia" };
 // Aland, with Cisland beside it, at war with Borduria; Neutralia, between them, at peace with everybody.
@@ -105,7 +105,7 @@ test("the country an incursion is made on fights the troops that make it where t
 
 // A long country at peace beside Aland: far enough in that troops outrun what they carry.
 const deepOf = () => worldOf({ layout: ["AANNNNNN"], legend, wars: [] });
-const takenBy = (result, owner) => Object.values(result.forces.claims ?? {}).flat().filter((band) => band[0] === owner).length;
+const takenBy = (result, owner) => paintedLeaves(result.forces).get(owner) ?? 0;
 
 test("troops conquering, sent only to move onto a country at peace, take ground as they go: an incursion, recorded", () => {
   const kit = deepOf();

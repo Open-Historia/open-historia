@@ -203,29 +203,10 @@ export const CLEAR_SHARE = 0.02;
 export const SAMPLE_KM2 = 120;
 export const SAMPLES_LEAST = 24;
 export const SAMPLES_MOST = 300;
-// The most rows of taken ground kept for one region. A war's run lays a region's strokes down each evening as what
-// they came to, a row a holder (ground.js layDown), and past this lays them down at once, folding only the ground it
-// was handed (ground.js crowded); a copy of the war trying a plan folds its region into a part a holder (ground.js
-// fold).
-export const CLAIMS_PER_REGION_MOST = 3000;
-// What a war's run keeps of the ground, in the numbers a world writes of it (a day's taking's outline, odd places and
-// ways, a part's corners, a fill's places, a band's ends: ground.js costOf): so many to begin with and so many more for
-// each day it has run, and never more than the most. Past that, the oldest days of the run in the regions that keep
-// the most are laid down together as what they came to, a row a holder (ground.js keepWithin): the map plays those
-// days as one, and nothing taken is forgotten. A month of the owner's war in Mexico keeps some 110,000; a world war
-// fought over hundreds of regions for ninety days kept a hundred times that and more. What the run lets go of (gone)
-// is kept within GONE_ROOM_SHARE of it again.
-export const GROUND_ROOM_LEAST = 200000;
-export const GROUND_ROOM_PER_DAY = 20000;
-export const GROUND_ROOM_MOST = 2000000;
-export const GONE_ROOM_SHARE = 0.5;
-// An outline as a world keeps it (a part of a region, a day's taking, a fill: state.js): so many corners in all, so
-// many polygons, and so many rings to a polygon at most. Past them it is made simpler, and then its smallest pieces
-// let go (outline.js outlineWithin), never the whole of it.
-export const SHAPE_POINTS_MOST = 12000;
-export const SHAPE_POLYGONS_MOST = 200;
-export const SHAPE_RINGS_MOST = 64;
-export const SHAPE_MOST = Object.freeze({ points: SHAPE_POINTS_MOST, polygons: SHAPE_POLYGONS_MOST, rings: SHAPE_RINGS_MOST });
+// What a war's run keeps of its days for the map (ground.js writeDays: the ground of each region it changed as it
+// began, and each day the leaves whose holder changed), in the numbers a world writes of it. Past this its first days
+// are laid together into the ground it began from, and the map plays those days as one; nothing taken is forgotten.
+export const DAYS_NUMBERS_MOST = 1500000;
 
 // ---- supply ----------------------------------------------------------------------------
 // The days of supply a formation carries, what a day costs it, and how fast it

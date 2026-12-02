@@ -1,17 +1,20 @@
 /*! Open Historia — forces: the ground tree's flat world, every square of it its true size © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 // The ground tree (bintree.js) lays its triangles over a flat world in which
-// every piece has its true area: a cylindrical equal-area projection, true to
-// shape along the 30th parallels north and south (Behrmann's). So a triangle's
-// area, counted in the finest triangles of the tree, is its area on the
-// globe, and the shares of a region each holder has are true shares of it.
+// every piece has its true area: a cylindrical equal-area projection. So a
+// triangle's area, counted in the finest triangles of the tree, is its area on
+// the globe, and the shares of a region each holder has are true shares of it.
 //
-//   x   east from the 180th meridian, R cos 30° times the longitude
-//   y   north from the south pole, R sin(latitude) / cos 30°, the equator half way
+//   x   east from the 180th meridian, R cos φ0 times the longitude
+//   y   north from the south pole, R sin(latitude) / cos φ0, the equator half way
 //
-// in whole units of UNIT_KM (about 0.44 m), so that the corners of the tree's
+// in whole units of UNIT_KM (about 0.43 m), so that the corners of the tree's
 // triangles are whole numbers, the same on every machine. The world is five
-// squares across and two up, each SIDE units on a side: the strip past the
-// 180th meridian on the east (a fifth of a turn) is nobody's (bintree.js VOID).
+// squares across and two up, each SIDE units on a side, and it fills them
+// exactly: true to shape along the parallels φ0 north and south whose cosine
+// squared is 5 / 2π (26.8°), a turn of the world is five squares and pole to
+// pole is two. So the 180th meridian is the squares' own edge on both sides,
+// the tree's triangles meet across it as they meet anywhere (bintree.js), and
+// a region across it is one piece of ground.
 //
 // The sine is the globe's own series (globe.js): + - * / and the square root only.
 //
@@ -22,8 +25,8 @@ import { arcTan2, cosineOfDegrees, sineOfDegrees } from "../globe.js";
 export const EARTH_KM = 6371.0088;
 const PI = 3.141592653589793;
 const RAD = PI / 180;
-// The cosine of the parallel the flat world is true to shape along (30°): the square root of three, halved.
-export const COS_TRUE = Math.sqrt(3) / 2;
+// The cosine of the parallel the flat world is true to shape along (26.8°): that whose square is 5 / 2π.
+export const COS_TRUE = Math.sqrt(5 / (2 * PI));
 // The squares of the flat world: so many across and up, each SIDE units on a side (2 to the 24th).
 export const COLS = 5;
 export const ROWS = 2;
@@ -31,13 +34,13 @@ export const SIDE = 16777216;
 // A square's side in kilometres (half the world's height), and a unit's.
 export const SIDE_KM = EARTH_KM / COS_TRUE;
 export const UNIT_KM = SIDE_KM / SIDE;
-// Units to a degree of longitude, and in a whole turn of the world.
-const X_PER_DEGREE = (EARTH_KM * COS_TRUE * RAD) / UNIT_KM;
-export const X_TURN = 360 * X_PER_DEGREE;
+// The world's width (a whole turn) and height in units, and units to a degree of longitude.
 export const X_MOST = COLS * SIDE;
 export const Y_MOST = ROWS * SIDE;
+export const X_TURN = X_MOST;
+const X_PER_DEGREE = X_MOST / 360;
 
-// A place on the flat world, in units: [x, y]. The longitude as given (one past 180 lies past X_TURN).
+// A place on the flat world, in units: [x, y]. The longitude as given (one past 180 lies past X_TURN, a turn on).
 export const toX = (lng) => (lng + 180) * X_PER_DEGREE;
 export const toY = (lat) => ((EARTH_KM * sineOfDegrees(lat)) / COS_TRUE + SIDE_KM) / UNIT_KM;
 // ...and back.

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { samplesOf } from "./atlas.js";
 import { TAKE_KM } from "./constants.js";
 import { createGround } from "./ground.js";
-import { keepStrokes, war, worldOf } from "./testKit.js";
+import { war, worldOf } from "./testKit.js";
 
 // The owner's playtest of 2026-11-27, the United States invading Mexico: "why are my troops not properly taking
 // territory despite being in conquour mode" (formations standing on Mexican ground took none of it), "why are these
@@ -73,12 +73,13 @@ test("a conquering formation standing on the enemy's ground holds what it stands
   assert.equal(run.ground.holderAt(lng, lat + north(3 * TAKE_KM[ERA])), "Borduria", "and no farther than it reaches");
   const first = run.ground.shareOf(kit.region(0, 1), (name) => name === "Aland");
   assert.ok(first > 0.02 && first < 0.2, `${first}`);
+  const laid = JSON.stringify(run.ground.write().tree);
   steps(run, 5);
   const later = run.ground.shareOf(kit.region(0, 1), (name) => name === "Aland");
   assert.equal(later, first, "standing, it spreads no farther");
   const resting = troopOf(run, idle);
   assert.equal(run.ground.holderAt(resting.lng, resting.lat), "Borduria", "one at ease takes nothing where it stands");
-  assert.ok(run.result().forces.claims[kit.id(0, 1)].length <= 8, "its bands are laid again over themselves, not piled up");
+  assert.equal(JSON.stringify(run.ground.write().tree), laid, "its ground is painted again over itself: the same leaves, the same holder");
 });
 
 // Ground that holds none of the places its region is measured at is ground all the same (ground.js presentIn). Read by
@@ -106,7 +107,9 @@ test("ground holding none of its region's places is kept: under a formation stan
     run.step();
     assert.equal(run.ground.holderAt(far.lng, far.lat), "Aland", `day ${day}: the ground it stands on is its own`);
   }
-  assert.equal(run.ground.shareOf(region, (name) => name === "Aland"), 0, "none of the region's places");
+  // (None of the region's places, and its ground all the same: a share of the region's area as the tree measures it.)
+  assert.ok(!run.ground.namesOf(region).includes("Aland"), "none of the region's places");
+  assert.ok(run.ground.shareOf(region, (name) => name === "Aland") > 0, "its ground, by its area");
 
   // At peace: a strip of Aland's between two rows of the region's places, and a broad band apart from it.
   const peace = worldOf({ layout: ["AB"], legend, step: 1, wars: [], era: ERA });
@@ -168,7 +171,6 @@ test("a strip between two lanes, shut in by what they took, with nobody of the e
   const { run, middle } = strip();
   assert.equal(run.ground.holderAt(21.6, middle), "Borduria", "a strip of Borduria's runs between the lanes");
   assert.equal(run.ground.holderAt(22.2, middle), "Borduria");
-  const strokes = keepStrokes(run);
   run.step();
   assert.equal(run.ground.holderAt(21.6, middle), "Aland", "it fell");
   assert.equal(run.ground.holderAt(22.2, middle), "Aland");
@@ -176,13 +178,12 @@ test("a strip between two lanes, shut in by what they took, with nobody of the e
   // (Traced over the ground it held, no farther: the region north of the lanes is still Borduria's.)
   assert.equal(run.ground.holderAt(21.6, middle + north(30)), "Borduria");
   assert.equal(run.ground.holderAt(22.2, middle - north(30)), "Borduria");
-  // Laid as a fill with its traced outline (and that evening laid down with the day's strokes as what they came to:
-  // ground.js layDown), and read back from the world the same.
+  // The leaves it took handed out for the map to close in on (as a turn runs it: forcesApply.js), and read back from
+  // the world the same.
   const id = run.atlas.regions[run.atlas.regionAt(21.6, middle)].id;
   const kept = run.result().forces;
-  const fill = strokes[0].claims[id].find((row) => row[1] === "fill");
-  assert.ok(fill && Array.isArray(fill[5]) && fill[5].length > 0, "a fill, its outline traced");
-  const again = createGround(run.atlas, run.holders, JSON.parse(JSON.stringify({ clock: kept.clock, claims: kept.claims })));
+  assert.ok(run.fillsMade.some((made) => made.region === id && made.cells.length > 0), "the leaves that fell, for the map");
+  const again = createGround(run.atlas, run.holders, JSON.parse(JSON.stringify({ clock: kept.clock, tree: kept.tree })));
   for (const place of [[21.6, middle], [22.2, middle], [21.6, middle + north(30)]]) assert.equal(again.holderAt(...place), run.ground.holderAt(...place));
 });
 
@@ -205,13 +206,10 @@ test("narrow ground holding none of the places its region is measured at falls b
   const run = kit.begin({ drawFills: true });
   for (const lat of [middle + north(13), middle - north(13)]) run.ground.claim("Aland", [20.9, lat], [until, lat], 12, [kit.region(1, 1)]);
   assert.equal(run.ground.holderAt(21.15, middle), "Borduria");
-  const strokes = keepStrokes(run);
   run.step();
   assert.equal(run.ground.holderAt(21.15, middle), "Aland", "it fell");
   const kept = run.result().forces;
-  const fill = strokes[0].claims[kit.id(1, 1)].find((row) => row[1] === "fill");
-  assert.ok(fill && fill[4].length === 0 && fill[5].length > 0, "a fill with no places, held by its outline");
-  const again = createGround(kit.atlas, run.holders, JSON.parse(JSON.stringify({ clock: kept.clock, claims: kept.claims })));
+  const again = createGround(kit.atlas, run.holders, JSON.parse(JSON.stringify({ clock: kept.clock, tree: kept.tree })));
   assert.equal(again.holderAt(21.15, middle), "Aland");
   assert.equal(again.holderAt(21.15, middle + north(30)), "Borduria");
 });
@@ -325,7 +323,8 @@ test("a formation takes only its enemies' ground: its ally's and a part a countr
     steps(run, 5);
     assert.equal(run.ground.holderAt(bx + 0.3, by + 0.3), "Borduria", `${mode}: its ally's ground under it is its ally's`);
     assert.equal(run.ground.shareOf(region, (name) => name === "Cisland"), 0, `${mode}: none of it is Cisland's`);
-    assert.equal(run.ground.shareOf(region, (name) => name === "Aland"), aland);
+    // (The same share as the tree measures it, within what its leaves along the region's border are halved and joined.)
+    assert.ok(Math.abs(run.ground.shareOf(region, (name) => name === "Aland") - aland) < 0.01, `${mode}: Aland's share as it was`);
     // Measured at the region's places as a ground read afresh measures them.
     const fresh = createGround(kit.atlas, run.holders, JSON.parse(JSON.stringify(run.ground.write())));
     assert.deepEqual(fresh.namesOf(region), run.ground.namesOf(region), `${mode}: measured as it holds`);
@@ -339,7 +338,7 @@ test("a formation takes only its enemies' ground: its ally's and a part a countr
   kit.stand("Aland", 0, 1, { lng: bx - 0.3, lat: by, mode: "conquer" });
   const run = kit.begin({ players: ["Aland", "Borduria"] });
   run.ground.claim("Cisland", [bx + 0.2, by - 0.4], [bx + 0.2, by + 0.4], 12, [region]);
-  run.ground.settle(region, [{ owner: "Cisland", shape: run.ground.trace(region, "Cisland") }]);
+  run.ground.settle(region);
   const cisland = run.ground.shareOf(region, (name) => name === "Cisland");
   steps(run, 3);
   assert.equal(run.ground.holderAt(bx + 0.2, by), "Cisland", "the neutral's part under the formation is the neutral's");
@@ -371,7 +370,8 @@ test("a part of a region owned by a country outside its war stays its own as the
   cleared.run.step();
   assert.equal(cleared.run.ground.shareOf(cleared.region, (name) => name === "Aland"), 0, "Aland's trace is forgotten");
   assert.equal(cleared.run.ground.holderAt(cleared.bx + 0.2, cleared.by), "Cisland", "Cisland's part is Cisland's");
-  assert.equal(cleared.run.ground.shareOf(cleared.region, (name) => name === "Cisland"), cleared.cisland);
+  // (Its share as the tree measures it: the same within what its leaves along the coast are halved and joined.)
+  assert.ok(Math.abs(cleared.run.ground.shareOf(cleared.region, (name) => name === "Cisland") - cleared.cisland) < 0.01);
   // Taken: Aland holds all but the last of it beside Cisland's small part, and nobody of Borduria's stands in it.
   const taken = setUp(0.05, 4);
   taken.run.ground.claim("Aland", [taken.bx - 0.5, taken.by], [taken.bx + 0.6, taken.by], 50, [taken.region], null, (name) => name === "Borduria");
@@ -380,7 +380,7 @@ test("a part of a region owned by a country outside its war stays its own as the
   assert.deepEqual(taken.run.flips.map((flip) => flip.how), ["taken"]);
   assert.equal(taken.run.holders.holder(taken.region), "Aland", "the region is Aland's in the records");
   assert.equal(taken.run.ground.holderAt(taken.bx + 0.2, taken.by), "Cisland", "and Cisland's part of it Cisland's");
-  assert.equal(taken.run.ground.shareOf(taken.region, (name) => name === "Cisland"), taken.cisland);
+  assert.ok(Math.abs(taken.run.ground.shareOf(taken.region, (name) => name === "Cisland") - taken.cisland) < 0.01);
 });
 
 test("a region its side owns lawfully and the enemy holds is taken back as it is covered", () => {
@@ -405,6 +405,6 @@ test("the same ground is taken and filled on every machine", () => {
   };
   const one = once();
   const other = once();
-  assert.deepEqual(JSON.parse(JSON.stringify(one.forces.claims)), JSON.parse(JSON.stringify(other.forces.claims)));
+  assert.deepEqual(JSON.parse(JSON.stringify([one.forces.tree, one.forces.days])), JSON.parse(JSON.stringify([other.forces.tree, other.forces.days])));
   assert.deepEqual(one.log, other.log);
 });

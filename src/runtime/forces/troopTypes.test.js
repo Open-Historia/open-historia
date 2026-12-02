@@ -82,7 +82,8 @@ test("the ground a troop type takes is as broad as its type says: twice as broad
   // (Half as broad is a quarter of the area: measured in a smaller region, against an ordinary formation in one.)
   const small = standingPaint("", 0.5);
   const narrow = standingPaint("sappers", 0.5);
-  assert.equal(small.reach, plain.reach);
+  // (The same within a front leaf of the ground tree, 0.9 km, whose leaves lie otherwise over a smaller region.)
+  assert.ok(Math.abs(small.reach - plain.reach) <= 1, `${small.reach} against ${plain.reach}`);
   assert.ok(plain.reach > 0.3 * TAKE_KM[ERA], `an ordinary formation takes ground round it: ${plain.reach} km`);
   assert.equal(levy.reach, plain.reach, "a type of ordinary breadth takes what an ordinary formation does");
   assert.equal(levy.share, plain.share);

@@ -5,13 +5,12 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { buildAtlas, inRegion, samplesOf } from "../atlas.js";
 import { createGround } from "../ground.js";
+import { readOldGround } from "../oldGround.js";
 import { holdersOf } from "../parties.js";
 import { createForcesRun } from "../run.js";
 import { war, worldOf } from "../testKit.js";
 import { CELLS, CELL_KM2, FRONT_DEPTH, MIXED, ROOTS, across, baseTree, cloneTree, codeOf, cornersOf, cornersOfCode, countOf, ensure, forEachLeaf, forEachLeafIn, mapOf, mergeAll, regionBox, split } from "./bintree.js";
-import { kmPerUnitAt, toLat, toLng, toX, toY, UNIT_KM } from "./project.js";
-import { createTreeGround } from "./treeGround.js";
-import { findTreeRoute } from "./treeRoute.js";
+import { COS_TRUE, X_MOST, kmPerUnitAt, toLat, toLng, toX, toY, UNIT_KM } from "./project.js";
 
 const legend = { A: "Aland", B: "Borduria", N: "Neutralia" };
 
@@ -20,7 +19,8 @@ const legend = { A: "Aland", B: "Borduria", N: "Neutralia" };
 const unconformed = (t) => {
   const v = new Float64Array(6);
   const w = new Float64Array(6);
-  const key = (x, y) => `${x},${y}`;
+  // (Corners on the 180th meridian are the same corners on either side of it.)
+  const key = (x, y) => `${x % X_MOST},${y}`;
   const pairs = [[2, 4], [0, 2], [4, 0]];
   let bad = 0;
   forEachLeaf(t, (n) => {
@@ -78,9 +78,11 @@ test("the flat world: a place there and back, and a unit's area the same everywh
     const [across, up] = kmPerUnitAt(lat);
     assert.ok(Math.abs(across * up - UNIT_KM * UNIT_KM) < 1e-15, `${lat}`);
   }
-  // True to shape at 30°.
-  const [across, up] = kmPerUnitAt(30);
+  // True to shape where the cosine of the latitude is COS_TRUE (26.8°), and a turn of the world five squares across:
+  // the 180th meridian is the edge of a square on both sides.
+  const [across, up] = kmPerUnitAt((Math.acos(COS_TRUE) * 180) / Math.PI);
   assert.ok(Math.abs(across / up - 1) < 1e-9);
+  assert.ok(Math.abs(toX(180) - X_MOST) < 1e-6 && toX(-180) === 0);
 });
 
 test("the tree made from a map is conforming, every place in exactly one leaf, and the same on every making", () => {
@@ -149,7 +151,7 @@ test("halving and joining: a patch painted and let go again leaves the tree as i
 test("the ground on the tree: a place is held by its leaf, painted, else by its region's holder in the records", () => {
   const kit = worldOf({ layout: ["AB"], legend, step: 2 });
   const holders = holdersOf(kit.atlas, kit.input());
-  const ground = createTreeGround(kit.atlas, holders);
+  const ground = createGround(kit.atlas, holders);
   const region = kit.region(0, 1);
   const [lng, lat] = kit.place(0, 1);
   assert.equal(ground.holderAt(lng, lat), "Borduria");
@@ -183,9 +185,11 @@ test("the ground on the tree: a place is held by its leaf, painted, else by its 
   assert.equal(ground.holderAt(lng, lat + 0.35), "Borduria", "past its breadth");
   // Kept by a world and read again, it is the same ground.
   const kept = ground.write();
-  const again = createTreeGround(kit.atlas, holders, JSON.parse(JSON.stringify(kept)));
+  const again = createGround(kit.atlas, holders, JSON.parse(JSON.stringify(kept)));
   for (let dx = -1; dx <= 1; dx += 0.05) for (const dy of [-0.3, -0.1, 0, 0.12, 0.25]) assert.equal(again.holderAt(lng + dx, lat + dy), ground.holderAt(lng + dx, lat + dy), `${dx} ${dy}`);
-  assert.deepEqual(again.write(), kept);
+  // (Read again, the halves alike are joined: the same ground in as few leaves as hold it, read so again and again.)
+  assert.deepEqual(again.write().shares, kept.shares);
+  assert.deepEqual(createGround(kit.atlas, holders, JSON.parse(JSON.stringify(again.write()))).write(), again.write());
   // Let go, the region is its holder's in the records again, all of it, and the tree as it was made.
   ground.drop(region);
   ground.tick();
@@ -197,7 +201,7 @@ test("the ground on the tree: a place is held by its leaf, painted, else by its 
 test("a pocket falls by flood through its old holder's ground, stopped by the ring round it", () => {
   const kit = worldOf({ layout: ["B"], legend, step: 2 });
   const holders = holdersOf(kit.atlas, kit.input());
-  const ground = createTreeGround(kit.atlas, holders);
+  const ground = createGround(kit.atlas, holders);
   const region = kit.region(0, 0);
   const [lng, lat] = kit.place(0, 0);
   // A ring of Aland's ground round the middle, painted as four bands; Borduria's ground inside it falls.
@@ -222,7 +226,7 @@ test("a pocket falls by flood through its old holder's ground, stopped by the ri
   for (let at = 0; at < samples.length; at += 2) if (Math.abs(samples[at] - lng) < r - 0.06 && Math.abs(samples[at + 1] - lat) < r - 0.04) inside.push(at / 2);
   assert.ok(inside.includes(nearest));
   const made = ground.fill("Aland", region, inside, ["Borduria"]);
-  assert.ok(made && made.leaves > 0);
+  assert.ok(made && made.cells.length > 0);
   assert.equal(ground.holderAt(lng, lat), "Aland");
   assert.equal(ground.holderAt(lng + 0.2, lat - 0.2), "Aland");
   assert.equal(ground.holderAt(lng + 0.6, lat), "Borduria", "outside the ring");
@@ -231,17 +235,25 @@ test("a pocket falls by flood through its old holder's ground, stopped by the ri
   assert.ok(after > before * 1.5, `${before} -> ${after}`);
 });
 
-test("today's ground read into the tree once: who holds what is the same nearly everywhere", () => {
+test("a world's ground from before the tree is read into it once: who holds what is the same nearly everywhere", () => {
   const kit = worldOf({ layout: ["AB"], legend, step: 2 });
   const holders = holdersOf(kit.atlas, kit.input());
-  const old = createGround(kit.atlas, holders);
   const region = kit.region(0, 1);
   const [lng, lat] = kit.place(0, 1);
-  old.claim("Aland", [lng - 0.8, lat - 0.2], [lng + 0.3, lat + 0.4], 15, [region]);
-  old.claim("Aland", [lng - 0.6, lat + 0.5], [lng - 0.1, lat - 0.6], 9, [region]);
-  old.tick();
-  old.claim("Borduria", [lng, lat], [lng, lat], 12, [region]);
-  const tree = createTreeGround(kit.atlas, holders, old.write());
+  // Bands as a world kept them then ([owner, lngA, latA, lngB, latB, km, day]), the newest over a place holding it.
+  const stored = {
+    clock: 2,
+    claims: {
+      [kit.id(0, 1)]: [
+        ["Aland", lng - 0.8, lat - 0.2, lng + 0.3, lat + 0.4, 15, 0],
+        ["Aland", lng - 0.6, lat + 0.5, lng - 0.1, lat - 0.6, 9, 0],
+        ["Borduria", lng, lat, lng, lat, 12, 1],
+      ],
+    },
+    bases: { [kit.id(0, 1)]: "Borduria" },
+  };
+  const old = readOldGround(kit.atlas, holders, stored);
+  const tree = createGround(kit.atlas, holders, stored);
   let same = 0;
   let all = 0;
   for (let dx = -0.95; dx < 1; dx += 0.05) {
@@ -252,9 +264,11 @@ test("today's ground read into the tree once: who holds what is the same nearly 
     }
   }
   assert.ok(same / all > 0.99, `${same} of ${all}`);
-  const a = old.sharesOf(region).get("aland").share;
-  const b = tree.sharesOf(region).get("aland").share;
-  assert.ok(Math.abs(a - b) < 0.03, `${a} against ${b}`);
+  assert.equal(tree.holderAt(lng, lat), "Borduria");
+  assert.equal(tree.holderAt(lng - 0.6, lat - 0.15), "Aland");
+  // Written, it is a tree: the records are read once.
+  const kept = tree.write();
+  assert.ok(kept.tree.regions[kit.id(0, 1)] && kept.claims === undefined);
 });
 
 test("a war fought on the tree: deterministic, and gone on with from a checkpoint it comes to the same war", () => {
@@ -266,7 +280,7 @@ test("a war fought on the tree: deterministic, and gone on with from a checkpoin
   };
   const days = 12;
   const world = make();
-  const whole = world.begin({ groundTree: true });
+  const whole = world.begin();
   let checkpoint = null;
   for (let day = 0; day < days; day += 1) {
     if (day === 5) checkpoint = whole.checkpoint();
@@ -275,30 +289,12 @@ test("a war fought on the tree: deterministic, and gone on with from a checkpoin
   const result = JSON.stringify(whole.result());
   assert.ok(JSON.parse(result).forces.tree, "the ground is kept as a tree");
   assert.ok(Object.keys(JSON.parse(result).forces.tree.regions).length > 0, "ground was taken");
-  const again = make().begin({ groundTree: true });
+  const again = make().begin();
   for (let day = 0; day < days; day += 1) again.step();
   assert.equal(JSON.stringify(again.result()), result, "the same war twice");
   for (const time of [1, 2]) {
-    const goneOn = createForcesRun(make().input({ groundTree: true }), checkpoint);
+    const goneOn = createForcesRun(make().input(), checkpoint);
     for (let day = 5; day < days; day += 1) goneOn.step();
     assert.equal(JSON.stringify(goneOn.result()), result, `time ${time}`);
   }
-});
-
-test("a way over the tree's leaves goes round the sea and through ground the mover may go on, and is pulled straight", () => {
-  const kit = worldOf({ layout: ["AAAAA", "A~~~A", "A~~~A", "AAAAA"], legend, step: 1 });
-  const holders = holdersOf(kit.atlas, kit.input());
-  const ground = createTreeGround(kit.atlas, holders);
-  const [fromLng, fromLat] = kit.place(1, 0);
-  const [toLng, toLat] = kit.place(1, 4);
-  const way = findTreeRoute(ground, { lng: fromLng, lat: fromLat }, { lng: toLng, lat: toLat });
-  assert.ok(way, "a way is found");
-  for (const [lng, lat] of way.points) assert.ok(kit.atlas.regionAt(lng, lat) >= 0, `on land at ${lng} ${lat}`);
-  // Round the top of the sea: about 4 degrees across and up and down a degree, no zigzag of triangles.
-  assert.ok(way.km < 4.5 * 111.32 * Math.cos((50.5 * Math.PI) / 180) + 2 * 111.32, `${way.km} km`);
-  assert.ok(way.points.length < 12, `${way.points.length} places`);
-  // Barred from the top row, it goes round the bottom.
-  const top = new Set([0, 1, 2, 3, 4].map((col) => kit.region(0, col)));
-  const low = findTreeRoute(ground, { lng: fromLng, lat: fromLat }, { lng: toLng, lat: toLat }, { enter: (region) => !top.has(region) });
-  assert.ok(low && low.points.every(([, lat]) => lat < kit.place(1, 0)[1] + 0.5));
 });
