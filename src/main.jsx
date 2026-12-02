@@ -20,6 +20,7 @@ import { startMusic } from "./runtime/ambientMusic.js";
 import "./runtime/settingsLog.js";
 import App from "./App.jsx";
 import { installRemoteRuntime } from "./multiplayer/client/remoteRuntime.js";
+import { settleFormerAgentEntries } from "./Game/AI/harnessConnection.js";
 import "maplibre-gl/dist/maplibre-gl.css";
 import "./styles.css";
 
@@ -74,6 +75,9 @@ const mount = () => {
     // After Android stopped the page's renderer and the app built the page again,
     // the diagnostics log says so (runtime/native/rendererRestart.js).
     if (import.meta.env.VITE_OH_NATIVE) void reportRendererRestart();
+    // An Agent entry from before coding agents answered by themselves becomes
+    // one, or goes (Game/AI/harnessConnection.js). Once, in the background.
+    void settleFormerAgentEntries({ localServer: !import.meta.env.VITE_OH_WEB }).catch(() => {});
 };
 
 // Before anything else runs, so the diagnostics log in Settings covers the whole

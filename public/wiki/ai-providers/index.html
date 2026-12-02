@@ -170,13 +170,13 @@ quality, then speed.</p>
 page. The desktop and self-hosted builds relay around this automatically, and the Android app
 reaches a model on your own network directly; the hosted website cannot. See
 <a href="/wiki/ai-setup/">connecting an AI provider</a>.</p>
-<p class="beta-note"><b>On beta, the desktop app has a sixth kind: Your own Agent.</b> It plays on
-a subscription you already pay for instead of an API key. Your own Claude Code, Codex, OpenCode or
-Antigravity CLI, opened in the game's Agent folder, answers what you start — a time skip, the
-advisor, your diplomatic messages, the Game Master, interactive events — when you type
-<code>/answer</code>. The game never starts the agent itself, so what the game does on its own,
-such as Background AI, goes to the entries below it in your list. The models are chosen inside
-your agent, not in the game.</p><h2 id="defaults">Defaults</h2>
+<p class="beta-note"><b>On beta, the desktop app has a sixth kind: Coding agent.</b> It plays on
+a subscription you already pay for instead of an API key. A coding agent installed on your
+computer and signed in to your account (Claude Code, Codex, OpenCode, or any agent that speaks the
+Agent Client Protocol, such as Gemini CLI, Cursor CLI, GitHub Copilot CLI or Qwen Code) answers
+every call the game makes, as an API would: the game runs it for each call with no tools and
+nothing of yours in reach. Its model and effort are chosen from the agent's own list. The website
+and the Android app cannot run a program, so they do not offer it.</p><h2 id="defaults">Defaults</h2>
 <div class="table-scroll"><table>
 <thead>
 <tr>

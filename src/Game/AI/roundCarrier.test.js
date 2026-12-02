@@ -131,7 +131,7 @@ test("the paying device asks its own AI with the request as built, adding no lan
   const heard = () => {};
   assert.equal(payerCallOf(call, { onRequest: heard }).opts.onRequest, heard);
   assert.equal(payerCallOf(call, {}).opts.lookups, undefined, "with nobody to answer them, no lookups are offered");
-  assert.equal("spender" in opts || "agentKind" in opts, false, "nothing that would let another of the device's entries answer for it");
+  assert.equal("spender" in opts, false, "the host's own skip budget stays the host's");
   // The difficulty's line the host's callAI led the prompt with is kept, and the
   // device's callAI, reading its own view's level, adds none of its own.
   const led = withDifficultyPriority({ systemPrompt: "The world.", taskKey: "jumpForward", difficulty: "hard" }).systemPrompt;

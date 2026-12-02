@@ -489,7 +489,7 @@ test("Settings lists today's requests by task, most first, under their names", (
         const time = fs.readFileSync(new URL("../GameUI/time.jsx", import.meta.url), "utf8");
         assert.match(time, /import \{[^}]*savingRequests[^}]*\} from "\.\.\/AI\/requestBudget\.js"/);
         const gameplay = fs.readFileSync(new URL("./gameplay.js", import.meta.url), "utf8");
-        assert.match(gameplay, /const lookupFunctionsEnabled = \(\) => !savingRequests\(\)/);
+        assert.match(gameplay, /const lookupFunctionsEnabled = \(taskKey = ""\) => !savingRequests\(\)/);
         const settingsUi = fs.readFileSync(new URL("../GameUI/settings.jsx", import.meta.url), "utf8");
         assert.match(settingsUi, /useState\(\(\) => requestSettings\.noRequestLimit\(\)\)/);
     });

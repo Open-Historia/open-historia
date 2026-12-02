@@ -92,15 +92,12 @@ A first Gemini connection fills the list with Google's defaults — `gemini-3.5-
 Anthropic one runs `claude-haiku-4-5`.
 
 <p class="beta-note"><b>On beta the key field has an eye button</b> to show or hide the key as
-you type it, and in the desktop app there is a sixth provider, <b>Your own Agent</b>, under
-<i>Your subscription</i>. It needs no key: what you start waits for your own Claude Code, Codex,
-OpenCode or Antigravity CLI, signed in with your own account and opened in the Agent folder
-(<b>Open the Agent folder</b>, and a <b>Copy the command for…</b> button for each), where typing
-<code>/answer</code> answers everything waiting, a whole time skip included. Its switches say which
-of Time skips, Advisor, Diplomacy, Game Master and Interactive events go to it; <b>Pause my
-Agent</b> sends everything to the entry below it while you are away. Anything unticked, and what
-the game starts by itself, goes to the next entry in the list — with nothing below it, that
-background work does not run.</p>
+you type it, and in the desktop app there is a sixth provider, <b>Coding agent</b>, under
+<i>Your subscription</i>. It needs no key: a coding agent installed on your computer and signed in
+to your account answers every call, run by the game for each one with no tools. The
+<b>Coding agents</b> section lists every agent the game knows with its version and whether it is
+signed in, with <b>Sign in</b>, <b>Test</b> and <b>Add to my list</b>; an entry's model and effort
+come from the agent's own list.</p>
 
 ### AI requests
 
