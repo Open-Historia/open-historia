@@ -107,7 +107,7 @@ import { acrossLink, inRegion, linkPlace, samplesOf } from "./atlas.js";
 import { CLEAR_SHARE, CONTACT_KM, FINISH_SHARE, LINK_KM, MOP_UP_DAYS, TAKE_KM, TRIAL_FIDELITY, TRIAL_FRONT_OF_BRUSH } from "./constants.js";
 import { cosine, drawFrom, kmBetween, localKm, offsetBy, pointBetween, sine } from "./globe.js";
 import { enemyNearShape } from "./lines.js";
-import { sheetOf } from "./nearby.js";
+import { foesNear, sheetOf } from "./nearby.js";
 import { nameKey } from "./parties.js";
 import { crossingHeld, networkOf } from "./supply.js";
 
@@ -656,7 +656,8 @@ const sweepLines = (run, painters, { lay, chance }) => {
     if (run.nearby) {
       const middle = pointBetween(a.here[0], a.here[1], b.here[0], b.here[1], 0.5, measure);
       const within = (span / 2 + 2 * Math.max(a.km, b.km)) * (1 + FOES_SLACK) + FOES_SLACK_KM;
-      among = run.nearby.near(middle[0], middle[1], within).filter((other) => !other.gone && !other.out && (run.relations.hostile(a.troop.owner, other.owner) || run.relations.hostile(b.troop.owner, other.owner)));
+      // (The two are of one country: lineNeighbours. Its enemies alone are asked after: nearby.js foesNear.)
+      among = foesNear(run, a.troop.owner, middle[0], middle[1], within).filter((other) => !other.gone && !other.out && (run.relations.hostile(a.troop.owner, other.owner) || run.relations.hostile(b.troop.owner, other.owner)));
     }
     const fromBefore = (share) => {
       const place = share * (before.length - 1);

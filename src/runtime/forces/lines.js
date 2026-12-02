@@ -152,8 +152,9 @@ export const drawLines = (run) => {
 // it would cross one: the link, and the one of its two formations it would
 // meet (the nearer that is its enemy). null where the way is open.
 export const lineAcross = (run, troop, from, to) => {
-  const links = run.linksBy?.get(troop.region);
-  if (!links) return null;
+  if (!run.linksBy?.has(troop.region)) return null;
+  // (Of the lines near, only those the enemy holds at an end: foeLinksOf.)
+  const links = foeLinksOf(run, foeViewOf(run, troop.owner), (name) => run.relations.hostile(troop.owner, name))(troop.region);
   const { measure } = run.atlas;
   const [tx, ty] = localKm(to[0], to[1], from[0], from[1], measure);
   let best = null;
@@ -204,6 +205,8 @@ export const hullOf = (places, measure) => {
 // either end, each region's found the first time it is asked of: (region) => [link...]. A front's every formation
 // asks after the enemy's lines near it, and most of the lines near are its own side's.
 const NO_LINKS = Object.freeze([]);
+// (Each look's number, kept on a line it has measured: a line met again in another region is not measured again.)
+let looks = 0;
 const foeLinkViews = new WeakMap();
 const foeLinksOf = (run, view, foe) => {
   const by = run.linksBy;
@@ -292,9 +295,13 @@ export const enemyNearShape = (run, owner, corners, reach, among = null) => {
     if (km < least) least = km;
   }
   const linksIn = foeLinksOf(run, view, foe);
+  looks += 1;
+  const stamp = looks;
   for (const region of regions) {
     // (A line is the enemy's all along it: its quarter places stand for it.)
     for (const link of linksIn(region)) {
+      if (link.looked === stamp) continue;
+      link.looked = stamp;
       if (link.a.gone || link.b.gone || link.a.out || link.b.out) continue;
       const [ax, ay] = from(link.a.lng, link.a.lat);
       const [bx, by] = from(link.b.lng, link.b.lat);

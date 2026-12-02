@@ -47,6 +47,7 @@
 import { acrossLink, heapPop, heapPush, linkPlace, samplesOf } from "./atlas.js";
 import { CORRIDOR_COST, CORRIDOR_KM, CORRIDOR_TROOPS_KM, FORCED_COST, FORWARD_KM, HAUL_KM, HOME_RELINK, TAKE_KM, LOW_STOCK_DAYS, PORT_FEEDS, RAILHEAD_KM, REFILL_PER_DAY, STARVING_LOSS, STOCK_DAYS, SUPPLY_FAR, SUPPLY_FULL_KM, SUPPLY_LEAST, SURRENDER_DAYS, TRIAL_FIDELITY, USE_FIGHT, USE_MARCH, USE_REST } from "./constants.js";
 import { kmBetween, offsetBy, pointBetween } from "./globe.js";
+import { foesNear } from "./nearby.js";
 import { nameKey } from "./parties.js";
 
 // What bringing a line across the sea counts as, in kilometres of line, each end.
@@ -106,7 +107,7 @@ export const underGuns = (run, side, lng, lat, key = "") => {
   // the enemy is about in, march.js markDanger.)
   let about = false;
   if (run.nearby) {
-    for (const other of run.nearby.near(lng, lat, CORRIDOR_TROOPS_KM[run.era])) {
+    for (const other of foesNear(run, side, lng, lat, CORRIDOR_TROOPS_KM[run.era])) {
       if (other.gone || !enemy(other.owner) || kmBetween(lng, lat, other.lng, other.lat, atlas.measure) > CORRIDOR_TROOPS_KM[run.era]) continue;
       about = true;
       break;

@@ -59,6 +59,25 @@ export const foesNear = (run, owner, lng, lat, km) => {
   return run.nearby.nearWhere(lng, lat, km, foeViewOf(run, owner), (other) => relations.hostile(owner, other.owner));
 };
 
+// Every formation of the run of a country hostile to `owner`, in the order of the run's list (those gone or at sea
+// with them: the caller's to pass over), kept while the run's list, relations and incursions are as they were. An
+// attack's every order asked it of the whole list.
+const foeLists = new WeakMap();
+export const foeTroopsOf = (run, owner) => {
+  let kept = foeLists.get(run.troops);
+  if (!kept || kept.count !== run.troops.length) {
+    kept = { count: run.troops.length, views: new Map() };
+    foeLists.set(run.troops, kept);
+  }
+  const view = foeViewOf(run, owner);
+  let found = kept.views.get(view);
+  if (!found) {
+    found = run.troops.filter((other) => run.relations.hostile(owner, other.owner));
+    kept.views.set(view, found);
+  }
+  return found;
+};
+
 // The fewest kilometres a degree of a world projection measured its own way (globe.js metric) is anywhere on it:
 // across (its table of kilometres a degree east), and up (its table of kilometres up the map's height, which a degree
 // of latitude never climbs less of). null where its tables say nothing that can be gone by.
