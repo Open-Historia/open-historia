@@ -14,7 +14,8 @@
     "dev": "wrangler dev --local",
     "migrate:local": "wrangler d1 migrations apply oh-cloud --local",
     "migrate:remote": "wrangler d1 migrations apply oh-cloud --remote",
-    "deploy": "wrangler deploy"
+    "deploy": "wrangler deploy",
+    "smoke": "node dev/smoke.mjs http://127.0.0.1:8787"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"

@@ -63,9 +63,17 @@ const salt16 = (value) => {
 };
 
 // Ten attempts a minute from one address (wrangler.toml AUTH_LIMITER).
+// A limiter that cannot be asked (an outage of the binding, or the local
+// simulator's own fault) lets the attempt through: Turnstile and the slow
+// password hashing on the device still stand, and nobody is locked out.
 export const limitAttempts = async (env, key) => {
   if (!env.AUTH_LIMITER?.limit) return;
-  const { success } = await env.AUTH_LIMITER.limit({ key });
+  let success = true;
+  try {
+    ({ success } = await env.AUTH_LIMITER.limit({ key }));
+  } catch (error) {
+    console.warn("cloud: the rate limiter could not be asked", error?.message || error);
+  }
   if (!success) fail(429, "slow-down", "Too many attempts. Wait a minute and try again.");
 };
 
