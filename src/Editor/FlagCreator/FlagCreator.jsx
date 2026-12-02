@@ -152,36 +152,42 @@ const FlagCreator = ({ onClose, onSave, initialSvg = null, currentFlagUrl = null
             const typing = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
             const mod = event.ctrlKey || event.metaKey;
             const key = String(event.key || "").toLowerCase();
-            if (mod && (key === "z" || key === "y")) {
+            // The creator is over everything: the keys it uses are its own, not the game's or the
+            // Workshop's behind it (caught first, and stopped there).
+            const own = () => {
                 event.preventDefault();
+                event.stopPropagation();
+            };
+            if (mod && (key === "z" || key === "y")) {
+                own();
                 run({ cmd: key === "y" || event.shiftKey ? "redo" : "undo" });
                 return;
             }
             if (typing) return;
             const sel = stateRef.current?.selection || [];
             if (event.key === "Escape") {
-                event.preventDefault();
+                own();
                 if (sel.length) run({ cmd: "select", ids: [] });
                 else requestClose();
                 return;
             }
             if (!sel.length) return;
             if (event.key === "Delete" || event.key === "Backspace") {
-                event.preventDefault();
+                own();
                 run({ cmd: "delete", ids: sel });
             } else if (mod && key === "d") {
-                event.preventDefault();
+                own();
                 run({ cmd: "duplicate", ids: sel });
             } else if (event.key.startsWith("Arrow")) {
-                event.preventDefault();
+                own();
                 const step = event.shiftKey ? 20 : 2;
                 const dx = event.key === "ArrowLeft" ? -step : event.key === "ArrowRight" ? step : 0;
                 const dy = event.key === "ArrowUp" ? -step : event.key === "ArrowDown" ? step : 0;
                 run({ cmd: "move", ids: sel, dx, dy });
             }
         };
-        window.addEventListener("keydown", onKey);
-        return () => window.removeEventListener("keydown", onKey);
+        window.addEventListener("keydown", onKey, true);
+        return () => window.removeEventListener("keydown", onKey, true);
     });
 
     const ratio = state?.doc?.ratio || { h: 2, w: 3 };
