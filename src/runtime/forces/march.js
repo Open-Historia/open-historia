@@ -50,6 +50,7 @@ import { ADVANCE_KM, ARRIVED_KM, CONTACT_KM, FORCED_PACE, ICE_SPEED, MARCH_KM, R
 import { legsLeft } from "./conditions.js";
 import { drawFrom, kmBetween, pointBetween } from "./globe.js";
 import { lineAcross } from "./lines.js";
+import { foesNear } from "./nearby.js";
 import { mayEmbark } from "./air.js";
 import { harboursOf, nearestHarbour, seaWay } from "./sealanes.js";
 import { stockFactor } from "./supply.js";
@@ -143,7 +144,7 @@ const ownAhead = (run, troop, region, end, most) => {
 const wary = (run, troop) => {
   if (!run.nearby) return true;
   const reach = WARY_KM[run.era];
-  for (const other of run.nearby.near(troop.lng, troop.lat, reach)) {
+  for (const other of foesNear(run, troop.owner, troop.lng, troop.lat, reach)) {
     if (other.gone || !run.relations.hostile(troop.owner, other.owner)) continue;
     if (kmBetween(troop.lng, troop.lat, other.lng, other.lat, run.atlas.measure) <= reach) return true;
   }
@@ -190,8 +191,8 @@ export const paceIn = (run, troop, region, own = -1, about = null) => {
 export const inContactAt = (run, troop, lng, lat) => {
   const reach = CONTACT_KM[run.era];
   const found = [];
-  // (By the squares the run files its formations in, where it does: nearby.js.)
-  const near = run.nearby ? run.nearby.near(lng, lat, reach) : run.atlas.regionsNear(lng, lat, reach).flatMap((region) => run.byRegion.get(region) ?? []);
+  // (By the squares the run files its formations in, where it does, and of those only the enemy's: nearby.js.)
+  const near = run.nearby ? foesNear(run, troop.owner, lng, lat, reach) : run.atlas.regionsNear(lng, lat, reach).flatMap((region) => run.byRegion.get(region) ?? []);
   for (const other of near) {
     if (other.gone || other.out || !run.relations.hostile(troop.owner, other.owner)) continue;
     if (kmBetween(lng, lat, other.lng, other.lat, run.atlas.measure) <= reach) found.push(other);
@@ -199,10 +200,22 @@ export const inContactAt = (run, troop, lng, lat) => {
   return found;
 };
 
-const overland = (run, troop, from, to) => findRoute(run.atlas, from, to, {
-  enter: (region) => mayStand(run, troop, region),
-  cost: (region) => 1 / Math.max(1e-3, groundPaceOf(run, region)),
-});
+// (Whether it may go into each region, asked once a region of the search: a route's search comes to a region by each
+// of its borders.)
+const overland = (run, troop, from, to) => {
+  const may = new Map();
+  return findRoute(run.atlas, from, to, {
+    enter: (region) => {
+      let known = may.get(region);
+      if (known === undefined) {
+        known = mayStand(run, troop, region);
+        may.set(region, known);
+      }
+      return known;
+    },
+    cost: (region) => 1 / Math.max(1e-3, groundPaceOf(run, region)),
+  });
+};
 
 // The regions with a harbour that can be got to overland from one, the nearest first (itself first of all).
 const harbourRegions = (run, troop, start) => {

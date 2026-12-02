@@ -28,7 +28,7 @@
 // Pure, the same on every machine, and runs in bare node.
 
 import { LINK_KM } from "./constants.js";
-import { fileNearby } from "./nearby.js";
+import { fileNearby, foeViewOf } from "./nearby.js";
 import { kmBetween, localKm, localKmAround, offsetBy } from "./globe.js";
 
 // How far a point is from the stretch between two others, all as plain kilometres on one patch.
@@ -200,12 +200,42 @@ export const hullOf = (places, measure) => {
   return round.map((point) => places[point.index]);
 };
 
+// The day's lines that pass near a region and that the enemy of a country (`view`: nearby.js foeViewOf) holds at
+// either end, each region's found the first time it is asked of: (region) => [link...]. A front's every formation
+// asks after the enemy's lines near it, and most of the lines near are its own side's.
+const NO_LINKS = Object.freeze([]);
+const foeLinkViews = new WeakMap();
+const foeLinksOf = (run, view, foe) => {
+  const by = run.linksBy;
+  if (!by) return () => NO_LINKS;
+  let views = foeLinkViews.get(by);
+  if (!views) {
+    views = new Map();
+    foeLinkViews.set(by, views);
+  }
+  let kept = views.get(view);
+  if (!kept) {
+    kept = new Map();
+    views.set(view, kept);
+  }
+  return (region) => {
+    let here = kept.get(region);
+    if (here === undefined) {
+      const all = by.get(region);
+      here = all ? all.filter((link) => foe(link.a.owner) || foe(link.b.owner)) : NO_LINKS;
+      kept.set(region, here);
+    }
+    return here;
+  };
+};
+
 // How near the enemy is to a shape (its corners going round, as hullOf gives
 // them: one place, a stretch between two, or more): the nearest of his
 // standing formations and of the lines they make, in kilometres, 0 for one
 // inside it. Infinity where none is within `reach`. `among`, where given, is
 // a list of formations that holds every one of the enemy's within `reach` of
 // the shape (more do no harm): his formations are looked for among those.
+// (The nearest of all: one formation or line met twice, by two squares or two regions, is as near the second time.)
 export const enemyNearShape = (run, owner, corners, reach, among = null) => {
   const { atlas, relations } = run;
   const { measure } = atlas;
@@ -242,7 +272,6 @@ export const enemyNearShape = (run, owner, corners, reach, among = null) => {
     return left === xs.length || right === xs.length ? 0 : least;
   };
   let least = Infinity;
-  const seen = new Set();
   // (Whether each country met is the enemy, asked once a look: those near are a few countries' hundreds.)
   const foes = new Map();
   const foe = (name) => {
@@ -253,21 +282,20 @@ export const enemyNearShape = (run, owner, corners, reach, among = null) => {
     }
     return known;
   };
+  const view = foeViewOf(run, owner);
   const regions = atlas.regionsNear(middle[0], middle[1], around);
-  // (The enemy's formations near, by the squares they stand in where the run files them so: nearby.js.)
-  for (const other of among ?? (run.nearby ? run.nearby.near(middle[0], middle[1], around) : regions.flatMap((region) => run.byRegion.get(region) ?? []))) {
+  // (The enemy's formations near, by the squares they stand in where the run files them so: nearby.js. Only his.)
+  for (const other of among ?? (run.nearby ? run.nearby.nearWhere(middle[0], middle[1], around, view, (one) => foe(one.owner)) : regions.flatMap((region) => run.byRegion.get(region) ?? []))) {
     if (other.gone || other.out || !foe(other.owner)) continue;
     const [x, y] = from(other.lng, other.lat);
     const km = off(x, y);
     if (km < least) least = km;
   }
+  const linksIn = foeLinksOf(run, view, foe);
   for (const region of regions) {
     // (A line is the enemy's all along it: its quarter places stand for it.)
-    for (const link of run.linksBy?.get(region) ?? []) {
-      if (seen.has(link)) continue;
-      seen.add(link);
+    for (const link of linksIn(region)) {
       if (link.a.gone || link.b.gone || link.a.out || link.b.out) continue;
-      if (!foe(link.a.owner) && !foe(link.b.owner)) continue;
       const [ax, ay] = from(link.a.lng, link.a.lat);
       const [bx, by] = from(link.b.lng, link.b.lat);
       for (const share of [0.25, 0.5, 0.75]) {

@@ -22,6 +22,7 @@
 // Pure, and runs in bare node.
 
 import { KM_PER_DEGREE, cosineOfDegrees, homeLng } from "./globe.js";
+import { nameKey } from "./parties.js";
 
 export const SQUARE_DEGREES = 0.25;
 const COLUMNS = Math.round(360 / SQUARE_DEGREES);
@@ -34,7 +35,28 @@ export const fileNearby = (troops, measure, keep = () => true, was = null) => {
   if (measure?.metric) return null;
   const sheet = sheetOf(measure, was);
   if (!was) for (const troop of troops) if (keep(troop)) sheet.add(troop);
-  return { near: sheet.near, kept: sheet.kept };
+  return { near: sheet.near, nearWhere: sheet.nearWhere, kept: sheet.kept };
+};
+
+// A country's enemies on the ground as the run stands now: a name for the view of them (nearWhere), the same while
+// the run's relations and incursions are (run.incursionStamp), and changed when either is.
+const relationsSeen = new WeakMap();
+let relationsCounted = 0;
+export const foeViewOf = (run, owner) => {
+  let id = relationsSeen.get(run.relations);
+  if (id === undefined) {
+    relationsCounted += 1;
+    id = relationsCounted;
+    relationsSeen.set(run.relations, id);
+  }
+  return `${nameKey(owner)}\u0000${id}\u0000${typeof run.incursionStamp === "function" ? run.incursionStamp() : 0}`;
+};
+// The formations the run files (run.nearby) that are near a place and of a country hostile to `owner` (as near
+// gives them, the rest left out: those gone or broken since they were filed are the caller's to pass over). A front
+// asks of its every formation who of the enemy is near it, and most of those near are its own side's.
+export const foesNear = (run, owner, lng, lat, km) => {
+  const { relations } = run;
+  return run.nearby.nearWhere(lng, lat, km, foeViewOf(run, owner), (other) => relations.hostile(owner, other.owner));
 };
 
 // The fewest kilometres a degree of a world projection measured its own way (globe.js metric) is anywhere on it:
@@ -67,6 +89,7 @@ export const sheetOf = (measure, was = null) => {
         if (Number.isFinite(thing?.lng) && Number.isFinite(thing?.lat)) all.push(thing);
       },
       near: () => all,
+      nearWhere: (lng, lat, km, view, keep) => all.filter(keep),
       kept: () => ({ all, squares: null }),
     };
   }
@@ -74,19 +97,23 @@ export const sheetOf = (measure, was = null) => {
   const rowOf = (lat) => Math.floor(lat / SQUARE_DEGREES);
   const columnOf = (lng) => Math.floor((flat ? lng : homeLng(lng)) / SQUARE_DEGREES);
   const squares = was?.squares ?? new Map();
+  // (Views of the squares: each square's things that `keep` keeps, by the name of the view, found the first time a
+  // square is asked of in it and let go when anything more is filed. nearWhere)
+  const views = new Map();
   const add = (thing) => {
     if (!Number.isFinite(thing?.lng) || !Number.isFinite(thing?.lat)) return;
     const key = rowOf(thing.lat) * 4 * COLUMNS + columnOf(thing.lng);
     const here = squares.get(key);
     if (here) here.push(thing);
     else squares.set(key, [thing]);
+    if (views.size > 0) views.clear();
   };
-  const near = (lng, lat, km) => {
+  // The squares that come within `km` of a place, each as `visit(key)` (nearWhere, near).
+  const eachSquare = (lng, lat, km, visit) => {
     const padY = metric ? km / metric.up : km / perDegree;
     // (East and west as far as the distance goes at the box's edge nearest a pole, where a degree is shortest.)
     const poleward = Math.min(89.9, Math.abs(lat) + padY);
     const padX = flat ? padY : metric ? km / metric.across : km / (Math.max(0.05, cosineOfDegrees(poleward)) * perDegree);
-    const found = [];
     const firstRow = rowOf(lat - padY);
     const lastRow = rowOf(lat + padY);
     const whole = !flat && 2 * padX >= 360;
@@ -96,11 +123,40 @@ export const sheetOf = (measure, was = null) => {
       for (let step = 0; step <= span; step += 1) {
         let column = firstColumn + step;
         if (!flat) column = ((column + COLUMNS / 2) % COLUMNS + COLUMNS) % COLUMNS - COLUMNS / 2;
-        const here = squares.get(row * 4 * COLUMNS + column);
-        if (here) for (const thing of here) found.push(thing);
+        visit(row * 4 * COLUMNS + column);
       }
     }
+  };
+  const near = (lng, lat, km) => {
+    const found = [];
+    eachSquare(lng, lat, km, (key) => {
+      const here = squares.get(key);
+      if (here) for (const thing of here) found.push(thing);
+    });
     return found;
   };
-  return { add, near, kept: () => ({ all, squares }) };
+  // Of those near gives, only those `keep` keeps (in the same order): `view` names what it keeps, and each square's
+  // are kept under that name until anything more is filed. For asking again and again after the few of a crowd that
+  // matter (a country's enemies among a base's hundreds of its own: lines.js foesNear), with `keep` the same for the
+  // same view.
+  const nearWhere = (lng, lat, km, view, keep) => {
+    let kept = views.get(view);
+    if (!kept) {
+      kept = new Map();
+      views.set(view, kept);
+    }
+    const found = [];
+    eachSquare(lng, lat, km, (key) => {
+      let here = kept.get(key);
+      if (here === undefined) {
+        const all = squares.get(key);
+        here = all ? all.filter(keep) : null;
+        if (here && here.length === 0) here = null;
+        kept.set(key, here);
+      }
+      if (here) for (const thing of here) found.push(thing);
+    });
+    return found;
+  };
+  return { add, near, nearWhere, kept: () => ({ all, squares }) };
 };
