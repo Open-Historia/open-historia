@@ -30,7 +30,8 @@ import { GENERATION_COMPLETE_EVENT, adoptStoredAiRecord } from "../../Game/AI/te
 import { UNROUTED_NOTICE, planGameWrite, planWorldWrite, revealedTurnOf, suggestionsOutlived, unroutedChanges, unroutedRefusal } from "./seatWrites.js";
 import { createGameClient } from "./gameClient.js";
 import { remoteRuntimeActive, startRemoteRuntime, stopRemoteRuntime } from "./remoteRuntime.js";
-import { setSharedAdvisorRefusal, setSharedGamePeople, setSharedGameRole, setSharedGameSeats, setSharedGameSettings, setSharedNotices, setSharedRequester, setSharedRequestsHeld, setSharedRoundBase, setSharedRoundDays, setSharedRoundPhase, SHARED_ROUND_LANDED } from "./sharedGameBridge.js";
+import { setSharedAdvisorRefusal, setSharedGamePeople, setSharedGameRole, setSharedGameSeats, setSharedGameSettings, setSharedNotices, setSharedReportRoom, setSharedRequester, setSharedRequestsHeld, setSharedRoundBase, setSharedRoundDays, setSharedRoundPhase, SHARED_ROUND_LANDED } from "./sharedGameBridge.js";
+import { reportRoomOf } from "./reportTargets.js";
 import { roundBaseOf } from "./roundBase.js";
 import { createRoundPayer } from "./roundPayer.js";
 import { createLoopbackScreenSide } from "../transport/loopback.js";
@@ -103,6 +104,9 @@ let state = endedBefore ? { ...IDLE, mode: "ended", error: endedBefore.text, ban
 const listeners = new Set();
 const set = (patch) => {
   state = { ...state, ...patch };
+  // The public game a report from the game menu's Players names: the host's
+  // once its engine lists the game, a guest's as it joined; none otherwise.
+  setSharedReportRoom(reportRoomOf(state));
   for (const listener of [...listeners]) listener(state);
 };
 

@@ -13,7 +13,10 @@
 
 const ACCOUNT_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
-const accountOf = (value) => {
+// An account as a seat or a listing names it ({ id, name }), or null when it
+// is not one. The game's own Players list keeps it on its rows through this
+// (client/seatRoster.js rosterOf).
+export const accountOf = (value) => {
   if (!value || typeof value !== "object") return null;
   const id = String(value.id ?? "");
   const name = String(value.name ?? "").replace(/\s+/g, " ").trim().slice(0, 64);

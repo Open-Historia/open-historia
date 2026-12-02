@@ -3,15 +3,19 @@
 // menu, as the button opened it before, and Players, which drops down who plays
 // what, the same list as the round bar's Players panel (country, player, "(you)",
 // the host, who is away). Single player never shows it: there the button opens
-// the game menu at once.
+// the game menu at once. In a public game a signed-in player can report another
+// from that list, as from the round bar's (client/reportTargets.js says whom).
 //
 // Closes on Escape, on a press outside it, and when an item is chosen. The
 // seats come from the bridge (client/sharedGameBridge.js), so the game's UI
 // loads none of the multiplayer code for it.
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { Suspense, lazy, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { gameMenuItems, playerListRows } from "./gameMenuItems.js";
 import { playedByAPerson } from "../../multiplayer/client/seatRoster.js";
+import { seatReportTarget } from "../../multiplayer/client/reportTargets.js";
+import { sharedReportRoom, subscribeSharedGameRole } from "../../multiplayer/client/sharedGameBridge.js";
+import { useAccount } from "../../account/session.js";
 import { SAFE_LEFT } from "../../runtime/mobileUi.js";
 import { reduceMotionEnabled } from "../../runtime/mapSettings.js";
 
@@ -51,31 +55,52 @@ const soft = { color: "rgba(255,255,255,0.6)", fontSize: "0.76rem" };
 const isolate = { unicodeBidi: "isolate" };
 // The drop-down opens with a short fall and fade; none with Reduce motion.
 const dropStyle = { animation: "ohGameMenuDrop 140ms ease-out both" };
+const reportButton = {
+  background: "rgba(255,255,255,0.06)",
+  border: "1px solid rgba(255,255,255,0.14)",
+  borderRadius: "6px",
+  color: "rgba(255,255,255,0.85)",
+  cursor: "pointer",
+  fontSize: "0.74rem",
+  fontWeight: 650,
+  marginInlineStart: "auto",
+  minHeight: "1.6rem",
+  padding: "0 0.5rem",
+};
+// The report form loads when it is first opened.
+const ReportDialog = lazy(() => import("./account/ReportDialog.jsx"));
 
-// Who plays what, one row a seat.
-export const PlayerList = ({ seats }) => {
+// Who plays what, one row a seat. `onReport` (a public game only): Report
+// beside each other player with an account, for the signed-in `ownId`.
+export const PlayerList = ({ seats, ownId = "", onReport = null }) => {
   const rows = playerListRows(seats);
   if (!rows.length) return <div style={{ ...soft, padding: "0.4rem 0.6rem" }}>No one has taken a country yet.</div>;
   return (
     <div role="list" style={{ maxHeight: "min(50dvh, 22rem)", overflowY: "auto", padding: "0.15rem 0.6rem 0.35rem" }}>
-      {rows.map((row) => (
-        <div key={row.key} role="listitem" style={{ alignItems: "baseline", borderTop: "1px solid rgba(255,255,255,0.06)", display: "flex", flexWrap: "wrap", fontSize: "0.82rem", gap: "0.15rem 0.5rem", padding: "0.35rem 0" }}>
-          <span data-no-translate style={{ ...isolate, flex: "1 1 8rem", fontWeight: 650, minWidth: 0, overflowWrap: "anywhere" }}>{row.country}</span>
-          <span style={{ ...isolate, color: "rgba(255,255,255,0.7)", minWidth: 0, overflowWrap: "anywhere" }}>
-            {row.name ? <span data-no-translate>{row.name}</span> : null}
-            {row.you ? <span> (you)</span> : null}
-          </span>
-          {row.state ? <span style={soft}>{row.state}</span> : null}
-        </div>
-      ))}
+      {rows.map((row) => {
+        const target = onReport ? seatReportTarget(row, ownId) : null;
+        return (
+          <div key={row.key} role="listitem" style={{ alignItems: "baseline", borderTop: "1px solid rgba(255,255,255,0.06)", display: "flex", flexWrap: "wrap", fontSize: "0.82rem", gap: "0.15rem 0.5rem", padding: "0.35rem 0" }}>
+            <span data-no-translate style={{ ...isolate, flex: "1 1 8rem", fontWeight: 650, minWidth: 0, overflowWrap: "anywhere" }}>{row.country}</span>
+            <span style={{ ...isolate, color: "rgba(255,255,255,0.7)", minWidth: 0, overflowWrap: "anywhere" }}>
+              {row.name ? <span data-no-translate>{row.name}</span> : null}
+              {row.you ? <span> (you)</span> : null}
+            </span>
+            {row.state ? <span style={soft}>{row.state}</span> : null}
+            {target ? <button type="button" className="oh-tap-row" style={reportButton} title="Report this player to the moderators" onClick={() => onReport(target)}>Report</button> : null}
+          </div>
+        );
+      })}
     </div>
   );
 };
 
 // Mounted only while open, so the list folds back up whenever the menu closes
 // and it opens on its items.
-const OpenMenu = ({ items, seats, top, onOpenGameMenu, onClose }) => {
+const OpenMenu = ({ items, seats, top, onOpenGameMenu, onClose, onReport }) => {
   const [showPlayers, setShowPlayers] = useState(false);
+  const { signedIn, account } = useAccount();
+  const ownId = signedIn ? String(account?.id || "") : "";
   const ref = useRef(null);
 
   useEffect(() => {
@@ -121,7 +146,7 @@ const OpenMenu = ({ items, seats, top, onOpenGameMenu, onClose }) => {
                 <span data-no-translate style={soft}>{seats.filter(playedByAPerson).length}</span>
                 <span aria-hidden="true" style={{ ...soft, display: "inline-block", transform: showPlayers ? "rotate(180deg)" : "none" }}>{"▾"}</span>
               </button>
-              {showPlayers ? <PlayerList seats={seats} /> : null}
+              {showPlayers ? <PlayerList seats={seats} ownId={ownId} onReport={onReport} /> : null}
             </React.Fragment>
           );
         }
@@ -136,8 +161,24 @@ const OpenMenu = ({ items, seats, top, onOpenGameMenu, onClose }) => {
   );
 };
 
+// The report form stands apart from the menu, which closes as it opens (a
+// press in the form would otherwise be a press outside the menu).
 export default function GameMenuDropdown({ open, seats, top, onOpenGameMenu, onClose }) {
   const items = gameMenuItems({ seats });
-  if (!open || !items.length) return null;
-  return <OpenMenu items={items} seats={seats} top={top} onOpenGameMenu={onOpenGameMenu} onClose={onClose} />;
+  const room = useSyncExternalStore(subscribeSharedGameRole, sharedReportRoom, sharedReportRoom);
+  const [reporting, setReporting] = useState(null);
+  const menu = open && items.length
+    ? <OpenMenu items={items} seats={seats} top={top} onOpenGameMenu={onOpenGameMenu} onClose={onClose} onReport={room ? (player) => { setReporting(player); onClose?.(); } : null} />
+    : null;
+  if (!menu && !reporting) return null;
+  return (
+    <>
+      {menu}
+      {reporting ? (
+        <Suspense fallback={null}>
+          <ReportDialog player={reporting} room={room} onClose={() => setReporting(null)} />
+        </Suspense>
+      ) : null}
+    </>
+  );
 }

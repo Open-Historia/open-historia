@@ -104,6 +104,20 @@ export const setSharedGameSeats = (list) => {
   if (changed && before === people) for (const listener of [...roleListeners]) listener();
 };
 
+// The public game this page plays, as a report names it ({ id, name },
+// client/reportTargets.js reportRoomOf), for the game menu's Players: null in
+// an invite code's game and in no shared game. For useSyncExternalStore, with
+// the role's subscription.
+let reportRoom = null;
+export const sharedReportRoom = () => reportRoom;
+export const setSharedReportRoom = (room) => {
+  const id = room && typeof room === "object" ? String(room.id ?? "") : "";
+  const next = id ? Object.freeze({ id, name: String(room.name ?? "") }) : null;
+  if ((next?.id ?? "") === (reportRoom?.id ?? "") && (next?.name ?? "") === (reportRoom?.name ?? "")) return;
+  reportRoom = next;
+  for (const listener of [...roleListeners]) listener();
+};
+
 export const playedByPerson = (country) => {
   const key = String(country ?? "").replace(/\s+/g, " ").trim().toLowerCase();
   return Boolean(key) && people.some((name) => name.toLowerCase() === key);
