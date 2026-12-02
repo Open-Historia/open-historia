@@ -23,10 +23,10 @@ world stops responding: time skips fall back to canned events and the advisor ca
 Google's free tier is enough for solo play — a time skip is a single request — and a local model
 costs nothing at all.
 
-<p class="beta-note"><b>On beta the desktop app can use your own Agent.</b> Instead of an API
-key, your own Claude Code, Codex, OpenCode or Antigravity CLI, on your own subscription, can
-answer the time skips, chats and scenes you start. See
-<a href="/wiki/ai-setup/#your-own-agent">connecting an AI provider</a>.</p>
+<p class="beta-note"><b>On beta the desktop app can use a coding agent.</b> Instead of an API
+key, a coding agent you are signed in to, such as Claude Code, Codex, OpenCode or Gemini CLI,
+can answer for the game on your own subscription. See
+<a href="/wiki/ai-setup/#coding-agents">connecting an AI provider</a>.</p>
 
 ## Deep dives
 

@@ -182,21 +182,13 @@ _Avoid_: Quota exceeded (for a short-window limit)
 A Fallback entry that failed in a way waiting cannot fix, such as a rejected key or a model the provider does not know. It is skipped until the player edits it, and it shows the player what went wrong.
 _Avoid_: Broken, Spent (for this case)
 
-**Agent Connection**:
-A Connection answered by an Agent on the player's own subscription rather than by a provider's API. It answers only what the player starts, of the kinds it ticks (time skips, the advisor, diplomacy, the Game Master, interactive events), and can be paused. It waits until it is answered, the player cancels, or the player sends the request to the next entry. Desktop only. See `docs/adr/0008-subscription-agents-answer-through-the-game.md`.
-_Avoid_: Subscription mode, bridge (for the Connection itself)
+**Harness Connection**:
+A Connection answered by a coding agent the player has installed and signed in to (Claude Code, Codex, OpenCode, or an agent that speaks the Agent Client Protocol), which the local server runs for each call, as a provider. It names the agent; its entries name a model and an effort from the agent's own list. Desktop only. See `docs/adr/0009-coding-agents-answer-as-providers.md`, which superseded the Agent Connection of ADR 0008.
+_Avoid_: Agent Connection (the removed queue), bridge, subscription mode
 
-**Agent**:
-The program that answers an Agent Connection: Claude Code, Codex, OpenCode or Antigravity CLI, started and signed in by the player, never by the game. It returns answers; it never writes the save.
+**Coding agent** (harness):
+The program that answers a Harness Connection, started by the local server with no tools and nothing of the player's in reach, and signed in by the player. It returns answers; it never writes the save.
 _Avoid_: Bot, AI player
-
-**Agent queue**:
-The requests an Agent Connection is waiting on, held by the local server until an Agent answers them.
-_Avoid_: Inbox, jobs
-
-**Agent folder**:
-The folder the install ships for the player to open their own Agent in: its instructions, the `/answer` skill (and `/skip`, the same command), the MCP server's settings, the player's choice of models for Open Historia, and the prompt files of the Agent queue.
-_Avoid_: Workspace, agent files
 
 ### Subordination
 
