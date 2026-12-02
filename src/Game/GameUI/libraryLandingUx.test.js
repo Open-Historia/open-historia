@@ -219,7 +219,7 @@ test("the UI refresh intentionally leaves the decorative page background for lat
 // buttons on a menu on the left side of the screen. restyle all 4 main menu
 // pages to fit better like this." (the owner, 2026-10-14)
 test("on a wide screen the main menu's pages are rounded squares on a rail down the left", () => {
-  assert.match(source, /const MENU_TABS = Object\.freeze\(\[\s+Object\.freeze\(\{ id: "games", label: "Games" \}\),\s+Object\.freeze\(\{ id: "scenarios", label: "Scenarios" \}\),\s+Object\.freeze\(\{ id: "community", label: "Community" \}\),\s+Object\.freeze\(\{ id: "lobbies", label: "Lobbies" \}\),\s+\]\);/);
+  assert.match(source, /const MENU_TABS = Object\.freeze\(\[\s+Object\.freeze\(\{ id: "games", label: "Games" \}\),\s+Object\.freeze\(\{ id: "scenarios", label: "Scenarios" \}\),\s+Object\.freeze\(\{ id: "community", label: "Community" \}\),\s+Object\.freeze\(\{ id: "lobbies", label: "Lobbies" \}\),\s+Object\.freeze\(\{ id: "achievements", label: "Achievements" \}\),\s+\]\);/);
   const rail = source.slice(source.indexOf("const railButtonStyle = "), source.indexOf("// On a touch screen .oh-tap"));
   // Semi-square: rounded corners, square proportions, the icon over the name.
   assert.match(rail, /borderRadius: "16px",/);
@@ -230,7 +230,8 @@ test("on a wide screen the main menu's pages are rounded squares on a rail down 
   // One per page, each with its own icon, the open one marked as the current page.
   assert.match(rail, /\{MENU_TABS\.map\(\(tab\) => \(\s+<button\s+key=\{tab\.id\}\s+aria-current=\{activeTab === tab\.id \? "page" : undefined\}/);
   assert.match(rail, /<ButtonIcon kind=\{tab\.id\} size=\{MENU_RAIL_ICON\} \/>/);
-  for (const kind of ["games", "scenarios", "community", "lobbies"]) assert.match(source, new RegExp(`case "${kind}":`));
+  // (Achievements joined the rail on 2026-12-01, every one a page of its own.)
+  for (const kind of ["games", "scenarios", "community", "lobbies", "achievements"]) assert.match(source, new RegExp(`case "${kind}":`));
   // The mark and the name at its head, Settings at its foot.
   assert.ok(rail.indexOf("Open Historia") < rail.indexOf("MENU_TABS.map"));
   assert.ok(rail.indexOf("<div style={{ flex: 1, minHeight: \"0.6rem\" }} />") < rail.indexOf("<span>Settings</span>"));

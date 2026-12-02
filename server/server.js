@@ -102,6 +102,7 @@ import {
 } from "./officialBasemaps.js";
 import { listFlags, createFlag, deleteFlag } from "./flagStore.js";
 import { HUB_COUNT_KEY, HUB_IMPORTED_KEY, keepHubCountKey, mergeHubImported } from "./hubImported.js";
+import { mergeAchievementProfiles, normalizeAchievementProfile } from "./achievementProfile.js";
 import { HUB_CACHE_NAMES_MARKER, renameHubCacheBundles, renameScenarioBundleBytes, writeFileAtomic } from "./scenarioBundleNames.js";
 import {
   clearHubCache,
@@ -552,6 +553,43 @@ app.put("/api/ui-settings", jsonParser, (req, res) => {
     if (countKey) next[HUB_COUNT_KEY] = countKey;
     fs.mkdirSync(path.dirname(uiSettingsFile), { recursive: true });
     fs.writeFileSync(uiSettingsFile, JSON.stringify(next, null, 2));
+    res.json(next);
+  } catch (error) {
+    sendError(res, 500, error);
+  }
+});
+
+// ---- Achievements -----------------------------------------------------------
+// The player's achievements (achievementProfile.js): what is unlocked, and what
+// is counted across games. Beside the settings in the data folder, so updates
+// never touch it. A PUT is merged into what is kept, never put in its place:
+// nothing unlocked is ever taken back by a write.
+const achievementsFile = path.join(DATA_DIR, "achievements.json");
+
+const readAchievementProfile = () => {
+  try {
+    return normalizeAchievementProfile(JSON.parse(fs.readFileSync(achievementsFile, "utf8")));
+  } catch {
+    return normalizeAchievementProfile({});
+  }
+};
+
+app.get("/api/achievements", (_req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.json(readAchievementProfile());
+});
+
+app.put("/api/achievements", jsonParser, (req, res) => {
+  try {
+    if (!Number(req.headers["content-length"])) {
+      return sendError(res, 400, new Error("Refusing to write achievements: the request had no body."));
+    }
+    const next = mergeAchievementProfiles(readAchievementProfile(), req.body);
+    fs.mkdirSync(path.dirname(achievementsFile), { recursive: true });
+    const temporary = `${achievementsFile}.tmp`;
+    fs.writeFileSync(temporary, JSON.stringify(next));
+    fs.renameSync(temporary, achievementsFile);
+    res.setHeader("Cache-Control", "no-store");
     res.json(next);
   } catch (error) {
     sendError(res, 500, error);

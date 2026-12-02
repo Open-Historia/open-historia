@@ -12,6 +12,7 @@ import {
   normalizeEvents,
   normalizeWorldState,
 } from "../../runtime/gameState.js";
+import { filterToRenderedRegions } from "../../runtime/renderedRegions.js";
 import { buildRegionOwnershipText, buildUnruledBordersText, hasUnruledLand, ownerRoster, regionOwnerName, regionTouchingMapSliced } from "./regionVocab.js";
 import { buildPromptSnapshot, changedSinceSnapshot, neighbourPowers, splitInView, storylinePowers } from "./promptFocus.js";
 import { IDLE_BACKGROUND_LIMIT, rankRelevantPolities } from "./idlePoliticalDiplomacyContext.js";
@@ -1702,23 +1703,9 @@ export const promptRegionNamer = async (worldLike, catalog = null) => {
   return regionNamer(filterToRenderedRegions(rows, world), { countries });
 };
 
-const STOCK_REGION_ID = /^[A-Z]{3}\.\d+(?:_\d+)?$/;
-const isStockRegionId = (id) => STOCK_REGION_ID.test(String(id ?? ""));
-
 // A scenario that renders its own geometry shows the model ONLY the regions on
-// that map. loadRegionCatalog merges the stock GADM index with the scenario's
-// own regions; on a hand-drawn world the stock rows are not land here — the
-// fill paints them neutral and the transfer resolver ignores them — but they
-// still reached the prompt as province names and ids that exist nowhere, and
-// inflated every power's region count. Stock rows the world DOES list (a
-// hybrid map, a re-ownership preset) stay.
-export const filterToRenderedRegions = (regions, world) => {
-  const list = normalizeArray(regions);
-  if (!world?.customRegions) return list;
-  const overrides = world.regionOwnershipOverrides ?? {};
-  if (!list.some((region) => !isStockRegionId(region?.id))) return list;
-  return list.filter((region) => !isStockRegionId(region?.id) || region?.custom === true || overrides[String(region?.id)] !== undefined);
-};
+// that map (runtime/renderedRegions.js, where the rule lives).
+export { filterToRenderedRegions };
 
 const recentEventList = (events, count = 12) => {
   const list = Array.isArray(events) ? events : Object.values(events ?? {}).flat();

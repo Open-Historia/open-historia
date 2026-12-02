@@ -125,7 +125,7 @@ const readLibrary = async () => {
       if (!db.objectStoreNames.contains(store)) continue;
       const records = await request(db.transaction(store).objectStore(store).getAll());
       for (const record of records) {
-        if (store === "kv" && !["game-manifest", "scenario-manifest", "ui-settings"].includes(record?.key)) continue;
+        if (store === "kv" && !["game-manifest", "scenario-manifest", "ui-settings", "achievements-profile"].includes(record?.key)) continue;
         entries.push({ store, record });
         if (store === "games") games += 1;
         else if (store === "scenarios") scenarios += 1;

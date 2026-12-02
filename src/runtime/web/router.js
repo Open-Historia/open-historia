@@ -11,7 +11,7 @@ import { handleMapEditor } from "./editorStore.js";
 import { handleBasemaps } from "./basemapStore.js";
 import { handleFlags } from "./flagStore.js";
 import { handleLibrary, handleScenarios, handleGames, handleTrash, handleRuntimeJson, handleRuntimeSnapshot, handleRuntimeTurnCommit, handleScenarioInstitutionLogo, handleRuntimeInstitutionLogo, getScenarioPmtilesOverride, earlierBuiltInMapUrl } from "./libraryStore.js";
-import { handleLang, handleUiSettings } from "./settingsStore.js";
+import { handleAchievements, handleLang, handleUiSettings } from "./settingsStore.js";
 import { mapArchiveUrl } from "../worldFiles.js";
 import { isHandoverBuild } from "../native/appMove.js";
 
@@ -162,6 +162,11 @@ const route = async (request, url) => {
   }
   if (domain === "lang") {
     const response = await handleLang(ctx);
+    if (response) return response;
+  }
+  // The player's achievements (server/achievementProfile.js), in IndexedDB.
+  if (domain === "achievements") {
+    const response = await handleAchievements(ctx);
     if (response) return response;
   }
 

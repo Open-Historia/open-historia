@@ -1096,6 +1096,7 @@ const setGameSnapshots = (record, snapshots) => {
 const runtimeValueFromRecord = (record, assetKey, scenarioScope = false) => {
   if (OPTIONAL_JSON_ASSET_KEYS.includes(assetKey)) return record[assetKey];
   if (assetKey === "intercepts") return scenarioScope ? undefined : record.json?.intercepts; // spy reports: game-only, plain json slot
+  if (assetKey === "achievements") return scenarioScope ? undefined : record.json?.achievements; // achievement progress: game-only too
   if (JSON_ASSET_KEYS.includes(assetKey)) return record.json?.[assetKey];
   return undefined;
 };

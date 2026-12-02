@@ -1,6 +1,8 @@
 /*! Open Historia — portions (mobile HUD wiring + advisor/forces launchers) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { GenerationRatingToast } from "./generationRatingToast.jsx";
+import { AchievementToast } from "./achievements/AchievementToast.jsx";
+import { OPEN_ACHIEVEMENTS_EVENT } from "../../runtime/achievements/events.js";
 import { SettingsButton, SettingsMenu } from "./settings";
 import { Presence } from "./presence.jsx";
 import { LibraryTopBar, TOP_BAR_OFFSET, openLibraryTab, useMainMenuOpen } from "./libraryBar";
@@ -138,6 +140,10 @@ const LazyCheatsPanel = lazy(() =>
 // panel: most sessions never open it.
 const LazyDebugConsole = lazy(() =>
   import("./debugConsole.jsx").then((module) => ({ default: module.DebugConsole })),
+);
+// The Achievements panel (achievements/AchievementsOverlay.jsx): loaded when first opened.
+const LazyAchievementsOverlay = lazy(() =>
+  import("./achievements/AchievementsOverlay.jsx").then((module) => ({ default: module.AchievementsOverlay })),
 );
 // Interactive events (interactive.jsx): nothing of them loads until the player takes one up.
 const LazyInteractivePanel = lazy(() =>
@@ -350,6 +356,8 @@ const Main = ({
   const [isDebugConsoleOpen, setIsDebugConsoleOpen] = useState(false);
   const [shouldLoadDebugConsole, setShouldLoadDebugConsole] = useState(false);
   const [isInteractiveOpen, setIsInteractiveOpen] = useState(false);
+  const [isAchievementsOpen, setIsAchievementsOpen] = useState(false);
+  const [shouldLoadAchievements, setShouldLoadAchievements] = useState(false);
   const [isAdvisorOpen, setIsAdvisorOpen] = useState(false);
   const [isCountryOpen, setIsCountryOpen] = useState(false);
   const [isWarRoomOpen, setIsWarRoomOpen] = useState(false);
@@ -797,6 +805,7 @@ const Main = ({
   useBackToClose(isCheatsOpen, () => setIsCheatsOpen(false));
   useBackToClose(isDebugConsoleOpen, () => setIsDebugConsoleOpen(false));
   useBackToClose(isInteractiveOpen, () => setIsInteractiveOpen(false));
+  useBackToClose(isAchievementsOpen, () => setIsAchievementsOpen(false));
   useBackToClose(isSettingsOpen, () => {
     setSettingsInitialSection(null);
     setIsSettingsOpen(false);
@@ -832,6 +841,40 @@ const Main = ({
     };
     window.addEventListener(OPEN_COUNTRY_STATS_EVENT, openCountryStats);
     return () => window.removeEventListener(OPEN_COUNTRY_STATS_EVENT, openCountryStats);
+  }, []);
+
+  // The achievements watch the open game (runtime/achievements/runtime.js),
+  // loaded with the game and never in a shared one: "multiplayer has no
+  // achievements at all" (the owner, 2026-12-01). They make no AI request.
+  useEffect(() => {
+    if (!gameEntered || !activeGame?.id || sharedRole || inSharedGame()) return undefined;
+    let stop = null;
+    let cancelled = false;
+    void import("../../runtime/achievements/runtime.js").then(({ startAchievementRuntime }) => {
+      if (cancelled) return;
+      stop = startAchievementRuntime({
+        id: activeGame.id,
+        name: activeGame.name || "",
+        scenarioKey: activeGame.scenarioId || runtimeScenario?.id || "",
+        scenarioName: runtimeScenario?.name || "",
+        fromCommunity: Boolean(runtimeScenario?.hubOrigin),
+      });
+    }).catch((error) => console.warn("[achievements] could not start:", error?.message || error));
+    return () => {
+      cancelled = true;
+      stop?.();
+    };
+  // The game's name may change while it is open; the achievements follow the game, not its name.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gameEntered, activeGame?.id, activeGame?.scenarioId, sharedRole, runtimeScenario?.id]);
+  // A tap on an unlock toast opens the Achievements panel.
+  useEffect(() => {
+    const openAchievements = () => {
+      setShouldLoadAchievements(true);
+      setIsAchievementsOpen(true);
+    };
+    window.addEventListener(OPEN_ACHIEVEMENTS_EVENT, openAchievements);
+    return () => window.removeEventListener(OPEN_ACHIEVEMENTS_EVENT, openAchievements);
   }, []);
 
   // An interactive event opens from the card of the event a time skip offered,
@@ -977,6 +1020,15 @@ const Main = ({
         </Presence>
       </Suspense>
       <GenerationRatingToast />
+      {/* Shared games earn no achievements: no toast and no panel there. An
+          unlock made while the game is loading, or while the AI setup prompt
+          covers it, waits until the map can be seen. */}
+      <AchievementToast hidden={Boolean(sharedRole) || !gameEntered || showGameLoading || showApiPrompt} top={TOP_BAR_OFFSET} />
+      <Suspense fallback={null}>
+        {shouldLoadAchievements && !sharedRole && (
+          <LazyAchievementsOverlay open={isAchievementsOpen} onClose={() => setIsAchievementsOpen(false)} />
+        )}
+      </Suspense>
       <Presence open={showGameLoading} leaveMs={450}>
         <GameLoadingScreen
           gameName={activeGame?.name || ""}
@@ -1053,6 +1105,12 @@ const Main = ({
           onOpenCheats={sharedRole ? undefined : () => {
             setShouldLoadCheats(true);
             setIsCheatsOpen(true);
+            setIsSettingsOpen(false);
+          }}
+          // Shared games earn no achievements, so the game menu does not offer them there.
+          onOpenAchievements={sharedRole || !gameEntered ? undefined : () => {
+            setShouldLoadAchievements(true);
+            setIsAchievementsOpen(true);
             setIsSettingsOpen(false);
           }}
           onOpenDebugConsole={() => {

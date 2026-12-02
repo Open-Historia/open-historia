@@ -31,6 +31,7 @@ import { normalizeUnitTypes, unitTypeOf } from "../../runtime/unitTypes.js";
 import { TURN_RUNNING_NOTE, isSimulationBusy } from "../AI/simulationStatus.js";
 import { inSharedGame, requestFromHost } from "../../multiplayer/client/sharedGameBridge.js";
 import { ORDER_MAX_CHARS } from "../../multiplayer/game/messages.js";
+import { markAchievementsVoid } from "../../runtime/achievements/cheatMark.js";
 
 // A turn reads world.json when it starts and writes it back whole when it
 // lands, so a unit placed, disbanded or moved in between would be undone
@@ -432,6 +433,9 @@ export const updateUnitAdmin = async (unitId, patch = {}) => {
     { orders },
   );
 
+  // A unit edited by hand is a cheat: the game no longer earns achievements
+  // (runtime/achievements/cheatMark.js). Both admin seams come through here.
+  if (saved) await markAchievementsVoid("cheats");
   return saved ? saved.find((unit) => unit.id === id) ?? null : null;
 };
 
