@@ -67,6 +67,15 @@ export const economicDisplayMinorValue = (value, currency = DEFAULT_ECONOMIC_DIS
   const rounded = (magnitude * numerator + denominator / 2n) / denominator;
   return cents < 0n ? -rounded : rounded;
 };
+// Explicitly reviewed modeled-equivalent amount, not historical FX. Quantize
+// directly from original minor units to native USD cents, once, in integers.
+export const canonicalMinorFromModeledMoney = (value, minorDigits, currency) => {
+  if(!validEconomicDisplayCurrency(currency)||!Number.isSafeInteger(value)||value<0||!Number.isInteger(minorDigits)||minorDigits<0||minorDigits>6)return null;
+  const [numerator,denominator]=USD_REFERENCE[currency].map(rate=>BigInt(Math.round(rate*10000)));
+  const divisor=numerator*10n**BigInt(minorDigits),scaled=BigInt(value)*denominator*100n;
+  const result=(scaled+divisor/2n)/divisor;
+  return result<=BigInt(Number.MAX_SAFE_INTEGER)?Number(result):null;
+};
 export const formatEconomicDisplayMinor = (value, currency = DEFAULT_ECONOMIC_DISPLAY_CURRENCY) => {
   const converted = economicDisplayMinorValue(value, currency);
   if (converted === null) return "\u2014";

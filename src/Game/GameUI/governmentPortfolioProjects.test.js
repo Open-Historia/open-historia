@@ -36,3 +36,14 @@ test("a sourced settled account does not extrapolate a finite cash stock into an
   assert.match(source, /hasSettledProjectTreasury\(engineWorld, projectOwnerOf\(project, playerCountry\)\)/);
   assert.match(source, /nationalTreasury: treasury/);
 });
+
+test("portfolio allowance and runway use the same financing-aware read projection; no historical underfunded badge",()=>{
+ assert.match(source,/projectFundingProjection\(\{\.\.\.engineWorld,projectFinance:financing\}/);
+ assert.match(source,/fundingProjection=\{fundingProjection\?\.byProject.get\(project.id\)\}/);
+ assert.match(source,/ordinaryCommitment \/ means.budget/);
+ assert.match(source,/treasuryCashRunway\(treasuryView,fundingProjection\?\?means.committed\)/);
+ assert.match(card,/Received \{\{share\}\}% of planned funding last period/);
+ assert.doesNotMatch(card,/uiString\("Underfunded"\)/);
+ assert.doesNotMatch(card,/No finish in sight/);
+ assert.match(source,/if\(sharedSession\|\|hiddenFinanceEvents.size/);
+});

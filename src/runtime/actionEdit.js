@@ -69,7 +69,7 @@ export const rewordAction = (action, { title, text, chatStarter } = {}) => {
   if (opening) next.chatStarter = opening;
   const changed = ["text", "rawInput", "title", "chatStarter"].some((key) => next[key] !== action[key]);
   // The player approved the exact original fiscal scope, not arbitrary new words.
-  if(changed)delete next.fiscalIntent;
+  if(changed){delete next.fiscalIntent;delete next.fiscalApproval;}
   return changed ? next : action;
 };
 

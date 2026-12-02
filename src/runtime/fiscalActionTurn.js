@@ -3,7 +3,7 @@ import { compareGameDates,isCanonicalGameDate } from "./gameDates.js";
 import { nationalTreasuryView } from "./nationalTreasuryView.js";
 import { eligibleGovernmentSource,governmentSourceText } from "./recordedGovernmentSource.js";
 import { buildOwnerAliasMap,createOwnerResolver,toCountryName } from "./ownerNames.js";
-import { normalizeFiscalIntent,normalizeFiscalOutcome,withinFiscalLimit,sameFiscalIntent } from "./fiscalAction.js";
+import { normalizeFiscalIntent,normalizeFiscalOutcome,withinFiscalLimit,sameFiscalIntent,isApprovedFiscalAction } from "./fiscalAction.js";
 
 const fail=message=>{throw new Error("Fiscal Action: "+message);};
 const fingerprint=event=>JSON.stringify([governmentSourceText(event),event.playerRelated,event.kind??null,event.audience??[],event.agency??null,event.impacts?.actionIds??[],event.fiscalOutcome??null]);
@@ -25,7 +25,7 @@ export function acceptedFiscalActionReview({world,game,events,actions,mode,share
     const result=normalizeFiscalOutcome(event.fiscalOutcome);
     const matches=planned.filter(action=>action.id===result.actionId);
     const action=matches[0];
-    if(matches.length!==1||action.source!=="advisor"||action.kind!=="action"||action.unitRevert
+    if(matches.length!==1||!isApprovedFiscalAction(action,game)||action.kind!=="action"||action.unitRevert
       ||(action.ownerCode&&resolve(toCountryName(action.ownerCode))!==owner)
       ||byAction.has(action.id)||captured.has(event.id)||events.filter(row=>row.id===event.id).length!==1
       ||!event.impacts?.actionIds?.includes(action.id)||!eligibleGovernmentSource(event,owner,resolve)
@@ -64,12 +64,12 @@ export function acceptedFiscalActionReview({world,game,events,actions,mode,share
   };
   return {verifyEvents,review:outcomes.length||cashOutcomes.length?{game,mode,shared,unseen,events,actions,outcomes,cashOutcomes,authorize:({entry,action,event})=>{
     const source=expected.get(event.id);
-    return Boolean(source&&source.action.id===action.id&&sameFiscalIntent(source.action.fiscalIntent,action.fiscalIntent)
+    return Boolean(source&&source.action.id===action.id&&isApprovedFiscalAction(action,game)&&sameFiscalIntent(source.action.fiscalIntent,action.fiscalIntent)
       &&fingerprint(source.event)===fingerprint(event)&&entry.sourceEventId===event.id
       &&entry.owner===owner&&entry.effectiveDate===source.outcome.effectiveDate&&exactRate(entry.monthlyCashFlows,source.outcome.monthlyCashFlows));
   },authorizeCash:({entry,action,event})=>{
     const source=expectedCash.get(event.id);
-    return Boolean(source&&source.action.id===action.id&&sameFiscalIntent(source.action.fiscalIntent,action.fiscalIntent)
+    return Boolean(source&&source.action.id===action.id&&isApprovedFiscalAction(action,game)&&sameFiscalIntent(source.action.fiscalIntent,action.fiscalIntent)
       &&fingerprint(source.event)===fingerprint(event)&&entry.sourceEventId===event.id&&entry.actionId===action.id
       &&entry.owner===owner&&entry.date===source.outcome.effectiveDate&&entry.deltaMinor===source.outcome.deltaMinor);
   }}:null};

@@ -78,10 +78,11 @@ export default function NationalTreasuryCard({ target, shared, own, financeWidge
   const status = view.status === "settled" ? uiString("Settled cash")
     : view.status === "opening" ? uiString("Opening balance only")
       : view.status === "clock-mismatch" ? uiString("Last settled balance") : uiString("Not assessed");
+  const openFinance=own&&!shared&&view.status==="settled"&&!financeOverview?()=>window.dispatchEvent(new Event("oh:open-government-finances")):null;
   if(financeWidget){
     // The native view resolves canonical ownership independently of the UI.
     if(!own||shared||(!view.owner&&!view.openingAvailable))return null;
-    return <StatsFinanceSummary displayCurrency={displayCurrency} view={view} fiscal={fiscal} status={status} onReview={onDetails} detailsOpen={detailsOpen}/>;
+    return <StatsFinanceSummary displayCurrency={displayCurrency} view={view} fiscal={fiscal} status={status} onReview={onDetails} onFinance={openFinance} detailsOpen={detailsOpen}/>;
   }
   const detailsLabel = view.openingAvailable ? uiString("Assess Treasury opening") : uiString("Treasury details");
   const launch = onDetails && (view.owner || view.openingAvailable) && <button type="button" className="oh-treasury-stat-trigger" disabled={detailsOpen} aria-expanded={detailsOpen} aria-label={detailsLabel} title={detailsLabel} onClick={onDetails}>
@@ -130,6 +131,7 @@ export default function NationalTreasuryCard({ target, shared, own, financeWidge
       {widget && launch}
       {!widget && view.openingAvailable && !reviewing && <button type="button" className="oh-treasury-review-launch oh-tap-row" onClick={() => setReviewKey(scopeKey)}>{uiString("Assess Treasury opening")}</button>}
       {!widget && view.openingAvailable && reviewing && <TreasuryOpeningReview owner={view.openingOwner} onClose={closeReview} />}
+      {!widget&&!reviewing&&openFinance&&<button type="button" className="oh-treasury-review-launch oh-tap-row" onClick={openFinance}>{uiString("Government Finances")}</button>}
       {!widget && view.status === "settled" && !reviewing && <button type="button" className="oh-treasury-review-launch oh-tap-row" onClick={() => setReviewKey(scopeKey)}>{uiString("Review future fiscal rates")}</button>}
       {!widget && view.status === "settled" && reviewing && <TreasuryRateReview target={target} owner={view.owner} onClose={closeReview} />}
       {!widget && view.monthlyCashFlows && !financeOverview && <RateRows rates={view.monthlyCashFlows} displayCurrency={displayCurrency} />}

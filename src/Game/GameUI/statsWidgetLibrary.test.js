@@ -49,7 +49,9 @@ test("finance UI reads only native Treasury and keeps private visibility and exp
  assert.match(card,/if\(!own\|\|shared\|\|\(!view.owner&&!view.openingAvailable\)\)return null/);
  assert.match(card,/nationalTreasuryView\(world, game, \{ target, shared \}\)/);
  assert.match(card,/modeledFiscalResult\(view.receipts\?\.\[0\]\)/);
- assert.match(card,/onReview=\{onDetails\} detailsOpen=\{detailsOpen\}/);
+ assert.match(card,/onReview=\{onDetails\} onFinance=\{openFinance\} detailsOpen=\{detailsOpen\}/);
+ assert.match(card,/const openFinance=own&&!shared&&view.status==="settled"&&!financeOverview\?/);
+ assert.match(summary,/!illustrative&&onFinance&&<button[^>]+onClick=\{onFinance\}/);
  assert.match(stats,/activeTreasurySection===section.key&&<NationalTreasuryCard/);
  assert.doesNotMatch(card,/showModal|createPortal|<dialog/);
  assert.match(summary,/Partial coverage; not the annual national budget balance/);

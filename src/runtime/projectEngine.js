@@ -38,7 +38,7 @@
 import { addGameDays, diffGameDays, gameDateDayNumber, normalizeGameDate } from "./gameDates.js";
 import { treasuryFactor } from "./militaryFunding.js";
 import { militaryReadinessOf, readinessTargetIssue } from "./militaryStats.js";
-import { openProjectFinanceClock } from "./projectFinance.js";
+import { openProjectFinanceClock, projectFinanceSnapshot } from "./projectFinance.js";
 import { openTreasuryPaymentClock } from "./nationalTreasurySettlement.js";
 import { nameKey, sameName } from "../../server/nameKey.js";
 import { NATIONAL_NATIVE_METRICS, normalizeStatSheetDefinition } from "./statIndexDefinitions.js";
@@ -1017,6 +1017,8 @@ export const tickProjects = ({ projects = [], world = {}, fromDate = "", toDate 
   if (treasury?.settlement && nonmonetary) throw new Error("Treasury: cash settlement requires monetary funding.");
   const cashClock = openTreasuryPaymentClock(treasury, { fromDate, toDate, exceptionalTransactions, reparationClaims,agreementFunding });
   const available = owner => cashClock?.available(owner) ?? null;
+  const treasuryBorrowers = financeClock?.treasuryBorrowers ?? [];
+  for (const owner of treasuryBorrowers) if (available(owner) === null) throw new Error("Treasury: sovereign debt requires its sourced cash account.");
   const cashLimitedPool = (owner, pool) => {
     const cash = available(owner);
     // The existing Project/Finance numeric envelope is much smaller than
@@ -1118,6 +1120,13 @@ export const tickProjects = ({ projects = [], world = {}, fromDate = "", toDate 
   for (let day = 1; day <= days; day += 1) {
     const date = addGameDays(fromDate, day);
     cashClock?.advanceDay(date);
+    // Sovereign coupons and matured principal use available cash, not the
+    // separate Project allowance. Existing restricted finance is unchanged.
+    for (const owner of treasuryBorrowers) {
+      const cash=available(owner);
+      const paid=financeClock.service(owner,date,Number(cash>BigInt(Number.MAX_SAFE_INTEGER)?BigInt(Number.MAX_SAFE_INTEGER):cash),"treasury");
+      cashClock.spendService(owner,paid);
+    }
     const serviced=new Map();
     if(cashClock?.hasBilateral){
       for(const {owner,daily} of owners.values())if(hasFinance(owner)){
@@ -1318,6 +1327,65 @@ export const ownerMeans = (world, owner, projects = [], host = "") => {
     covered: mode === "nonmonetary" || committed <= 0 ? 1 : budget === null ? 0 : within(budget / committed, 0, 1),
     capacity: capacityOf(sheet),
   };
+};
+
+// Read-only next-30-day cost allocation at current planned funding levels.
+// The native finance clock is the only rule for which buckets can pay and
+// when. This private projection never persists receipts, advances work,
+// assumes Treasury cash exists, or counts unallocated proceeds as funding.
+// Funds-stalled work is included as a planned commitment if it resumes.
+export const projectFundingProjection = (world, owner, projects = [], host = "", date = "") => {
+  const means=ownerMeans(world,owner,projects,host);
+  if(means.mode==="nonmonetary"||normalizeGameDate(date)!==date||gameDateDayNumber(date)===null)return null;
+  const horizon=DAYS_PER_MONTH,end=addGameDays(date,horizon);
+  if(!end)return null;
+  const rows=new Map();
+  for(const project of asArray(projects)){
+    if(!isRecord(project)||isBelief(project)||!sameName(projectOwnerOf(project,host),owner))continue;
+    const daily=ticks(project)?dailyCostOf(project):0;
+    rows.set(project.id,{projectId:project.id,daily,allocatedMinor:0n,financedMinor:0n,eligibleFrom:null});
+  }
+  const ledger=world?.projectFinance;
+  const facilities=ledger?.receipts?.length?projectFinanceSnapshot(ledger,date):[];
+  for(const facility of facilities){
+    if(facility.terms.borrower!==owner)continue;
+    for(const bucket of facility.buckets){
+      const row=rows.get(bucket.projectId);
+      if(!row||!bucket.remainingMinor)continue;
+      row.allocatedMinor+=BigInt(bucket.remainingMinor);
+      if(!row.eligibleFrom||diffGameDays(bucket.eligibleFrom,row.eligibleFrom)>0)row.eligibleFrom=bucket.eligibleFrom;
+    }
+  }
+  // No need to run an unused clock. Do not write a second funding balance.
+  const clock=[...rows.values()].some(row=>row.allocatedMinor>0n&&row.daily>0)?
+    openProjectFinanceClock(ledger,{fromDate:date,toDate:end}):null;
+  const dailyGovernmentMinor=[];
+  for(let day=1;day<=horizon;day++){
+    const current=addGameDays(date,day);
+    let cash=0n;
+    for(const row of rows.values()){
+      if(!(row.daily>0))continue;
+      const due=Math.floor(row.daily*100);
+      const accrued=Math.round(row.daily*day*100),previous=Math.round(row.daily*(day-1)*100);
+      if(!Number.isSafeInteger(due)||!Number.isSafeInteger(accrued)||!Number.isSafeInteger(previous))throw new Error("Project funding projection exceeds safe minor-unit accounting.");
+      const financed=clock&&row.allocatedMinor>row.financedMinor?BigInt(clock.fund(owner,row.projectId,current,due)):0n;
+      row.financedMinor+=financed;
+      cash+=BigInt(accrued-previous)-financed;
+    }
+    dailyGovernmentMinor.push(cash.toString());
+  }
+  let restricted=0n,remaining=0n;
+  const byProject=new Map();
+  for(const row of rows.values()){
+    const financed=Number(row.financedMinor)/100,gross=row.daily*horizon;
+    restricted+=row.financedMinor;
+    remaining+=row.allocatedMinor-row.financedMinor;
+    byProject.set(row.projectId,{gross,financed,government:Math.max(0,gross-financed),
+      allocatedMinor:row.allocatedMinor.toString(),eligibleFrom:row.eligibleFrom});
+  }
+  const financed=Number(restricted)/100,government=Number(dailyGovernmentMinor.reduce((sum,cost)=>sum+BigInt(cost),0n))/100;
+  return {...means,financed,government,covered:government<=0?1:means.budget===null?0:within(means.budget/government,0,1),
+    remainingAllocatedMinor:remaining.toString(),dailyGovernmentMinor,byProject};
 };
 
 // A project's expected finish as the board shows it between turns: a one-day

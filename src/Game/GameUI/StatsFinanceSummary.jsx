@@ -7,7 +7,7 @@ import { formatFiscalMinor } from "../../runtime/nationalTreasuryFiscalView.js";
 
 const sampleView={liquidCashMinor:"120000000000",asOfDate:"2026-01-01",monthlyCashFlows:{revenueMinor:"28000000000",ordinaryExpenditureMinor:"24000000000"}};
 const sampleFiscal={fromDate:"2025-12-01",toDate:"2026-01-01",modeledNetMinor:"2500000000"};
-export default function StatsFinanceSummary({view,fiscal,status,onReview,detailsOpen=false,illustrative=false,displayCurrency="USD"}){
+export default function StatsFinanceSummary({view,fiscal,status,onReview,onFinance,detailsOpen=false,illustrative=false,displayCurrency="USD"}){
   if(illustrative){view=sampleView;fiscal=sampleFiscal;status=uiString("Illustrative values only");}
   return <div className="oh-swg-reading oh-swg-system oh-swg-finances" data-oh-finances-widget>
     <div className="oh-swg-finance-heading"><strong>{uiString("Finances")}</strong><small>{status}</small></div>
@@ -20,5 +20,6 @@ export default function StatsFinanceSummary({view,fiscal,status,onReview,details
     </dl>
     {fiscal&&<div className="oh-swg-note"><span data-no-translate>{fiscal.fromDate} - {fiscal.toDate}</span> / {uiString("Partial coverage; not the annual national budget balance.")}</div>}
     {illustrative?<span className="oh-swg-finance-review">{uiString("Treasury details")}</span>:<button type="button" className="oh-swg-finance-review" disabled={detailsOpen||!onReview||(!view?.owner&&!view?.openingAvailable)} aria-expanded={detailsOpen} onClick={onReview}>{view?.openingAvailable?uiString("Assess Treasury opening"):uiString("Treasury details")}</button>}
+    {!illustrative&&onFinance&&<button type="button" className="oh-swg-finance-review" onClick={onFinance}>{uiString("Government Finances")}</button>}
   </div>;
 }

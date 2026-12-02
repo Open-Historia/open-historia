@@ -29,6 +29,9 @@ import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { getLibraryState } from "../../runtime/library.js";
 import { playerActionsFor, playerWriteOptions } from "../../runtime/playerControlActions.js";
 import { uiString } from "../../runtime/translator.js";
+import { APPROVE_FISCAL_DRAFT } from "../../runtime/fiscalAction.js";
+import { queueManualFiscalAction } from "../../runtime/manualFiscalActionApproval.js";
+import { formatEconomicDisplayMinor } from "../../runtime/economicDisplayCurrency.js";
 import { useFailureReportButton } from "../../runtime/saveDebugLog.js";
 import { queuedActionIds, seatAdviceKey, selectSavedSuggestions, suggestionsFellBack } from "./actionSuggestions.js";
 import { refusedOrdersKey } from "./overdueOrders.js";
@@ -58,6 +61,7 @@ const selectGameHeader = (game) => ({
     round: Number(game?.round) || 0,
     playerControl: game?.playerControl,
     humanCountries: game?.humanCountries,
+    economicDisplayCurrency:game?.economicDisplayCurrency,
 });
 
 const ACTIONS_STYLE_ID = "actions-style";
@@ -378,7 +382,13 @@ const ActionEditor = ({ action, blocked, sharedGame, onSave, onCancel }) => {
 // place (`onEdit(fields)`, which answers "" or why it was not kept).
 // `refusal`: { fate, note } when the last time skip wrote an event for this
 // order and the engine kept it off the timeline (overdueOrders.js).
-const ActionItem = ({ action, onDelete, onEdit, editBlock = "", sharedGame = false, locked = false, refusal = null }) => {
+const fiscalTermsLabel=(intent,currency)=>{
+    const negative=BigInt(intent.maxDeltaMinor)<0n;
+    const label=intent.metric==="cashDeltaMinor"?uiString(negative?"One-off expenditure":"One-off income"):uiString(intent.metric==="revenueMinor"?"Government revenue":"Ordinary expenditure");
+    const amount=formatEconomicDisplayMinor(intent.maxDeltaMinor.replace(/^-/,""),currency);
+    return `${label} · ${uiString("Maximum")}: ${intent.metric==="cashDeltaMinor"?"":negative?"−":"+"}${amount}${intent.metric==="cashDeltaMinor"?"":" · "+uiString("Monthly")}`;
+};
+const ActionItem = ({ action, displayCurrency, onDelete, onEdit, editBlock = "", sharedGame = false, locked = false, refusal = null }) => {
     const [editing, setEditing] = React.useState(false);
     const [expanded, setExpanded] = React.useState(false);
     const normalized = normalizeActionEntry(action);
@@ -441,6 +451,7 @@ const ActionItem = ({ action, onDelete, onEdit, editBlock = "", sharedGame = fal
             {"✕"}
             </button>
         </div>
+        {normalized.fiscalIntent&&<span style={{fontSize:"0.72rem",color:"var(--oh-ui-muted, rgba(255,255,255,0.65))"}}>{fiscalTermsLabel(normalized.fiscalIntent,displayCurrency)}</span>}
         {showTitle && (
             <div data-no-translate style={{ fontSize: "0.92rem", fontWeight: 750, lineHeight: 1.4, overflowWrap: "anywhere" }}>
             {normalized.title}
@@ -1020,6 +1031,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
     }, [tab]);
     const [actions, setActions] = React.useState([]);
     const [inputValue, setInputValue] = React.useState("");
+    const [fiscalDraft,setFiscalDraft]=React.useState(null);
     const game = useRuntimeState("game", selectGameHeader);
     const actorAliases = useRuntimeState("world", world=>world?.polityOverrides ?? {});
     const campaignId=getLibraryState()?.activeGameId;
@@ -1187,6 +1199,14 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
 
         setIsSubmitting(true);
         try {
+            if(fiscalDraft){
+                try{
+                    const saved=await queueManualFiscalAction({action:nextAction,draft:fiscalDraft,game,campaignId,approval:APPROVE_FISCAL_DRAFT});
+                    if(!saved)throw Error(ORDER_NOT_SAVED);
+                    setActions(saved);setSaveError("");setInputValue("");setFiscalDraft(null);setImproveFailure(null);
+                }catch(error){setSaveError(error?.message||ORDER_NOT_SAVED);}
+                return;
+            }
             // In a shared game an order is the host's to queue; its answer comes
             // back in the next view.
             if (inSharedGame()) {
@@ -1238,6 +1258,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
             }
             const improvedText = refined?.action?.text || buildActionDisplayText(refined?.action) || trimmed;
             setInputValue(improvedText);
+            setFiscalDraft(refined.fiscalDraft??null);
             inputRef.current?.focus();
         } catch (error) {
             // Stopping on purpose is not a failure, and it must leave the text the
@@ -1483,7 +1504,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
         {/* The Projects & Operations board, under the same header (projects.jsx). */}
         {boardOpened && (
             <div style={{ display: tab === "projects" ? "flex" : "none", flex: 1, flexDirection: "column", minHeight: 0 }}>
-            <ProjectsBoard isOpen={isOpen && tab === "projects"} onOpenAdvisor={onOpenAdvisor} mapRef={mapRef} />
+            <ProjectsBoard isOpen={isOpen && tab === "projects"} onOpenAdvisor={onOpenAdvisor} mapRef={mapRef} financeRequest={requestedTab?.finance===true?requestedTab:null} />
             </div>
         )}
 
@@ -1633,6 +1654,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
                         <ActionItem
                         key={normalized.id || originalIndex}
                         action={normalized}
+                        displayCurrency={game.economicDisplayCurrency}
                         refusal={refusedOrders[normalized.id] ?? null}
                         locked={turnRunning && movesUnit(normalized)}
                         editBlock={orderEditBlock(normalized, { turnRunning, sharedGame, roundPhase })}
@@ -1659,6 +1681,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
             </div>
         )}
 
+        {fiscalDraft&&<div role="status" style={{padding:"0 1.25rem 0.4rem",fontSize:"0.72rem",color:"var(--oh-ui-text)"}}>{fiscalTermsLabel(fiscalDraft.intent,game.economicDisplayCurrency)}</div>}
         {saveError && (
             <div role="alert" style={{ color: "rgba(253,186,116,0.9)", fontSize: "0.72rem", lineHeight: "1.45", padding: "0 1.25rem 0.5rem" }}>
             {saveError}
@@ -1687,7 +1710,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
         maxLength={sharedGame ? ORDER_MAX_CHARS : undefined}
         value={inputValue}
         enterKeyHint="enter"
-        onChange={(event) => setInputValue(event.target.value)}
+        onChange={(event) => {setInputValue(event.target.value);setFiscalDraft(null);}}
         onKeyDown={handleKeyDown}
         style={{
             background: "var(--oh-ui-overlay-strong, rgba(0,0,0,0.2))",

@@ -44,3 +44,20 @@ test("Government Finances uses canonical history and navigates to the actual rec
  assert.match(scope,/unseen: hiddenFinanceEvents/);
  assert.match(adviser,/governmentFinanceAdvisorContext\(worldData,gameData,\{shared:isSharedMultiplayerSession\(\),unseen:Boolean\(hiddenFinanceEvents\?\.size\)\}\)/);
 });
+
+test("History renders rows with or without a facility link",()=>{
+ assert.match(finance,/row\.facilityIds\?\.map\(id=>/);
+ assert.doesNotMatch(finance,/row\.facilityIds\u00b7\.map/);
+});
+
+test("recorded loan review exposes individual field errors and does not silently disable for missing confirmations",()=>{
+ const loan=read("./RecordedLoanPanel.jsx");
+ assert.match(loan,/inspectRecordedLoanForm\(form,/);
+ assert.match(loan,/aria-invalid/);
+ assert.match(loan,/Required or invalid:/);
+ assert.match(loan,/disabled=\{!mayEdit\} onClick=\{createPreview\}/);
+ assert.match(loan,/target\?\.focus/);
+ assert.match(loan,/\{blocked\}\s*<button[^>]+onClick=\{\(\)=>onAccept\(preview.command\)\}/);
+ assert.match(finance,/blockedReason=\{blockedReason\} busy=\{busy\|\|aiBusy\} status=\{status\}/);
+ assert.match(finance,/Refresh before confirming any financial record\./);
+});

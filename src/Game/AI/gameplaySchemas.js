@@ -2075,6 +2075,7 @@ export const DESCRIPTION_TO_ACTION_SCHEMA = {
     kind: textSchema('Command kind: "action" unless the player explicitly asked to open a diplomatic chat.'),
     invitees: stringArraySchema("Exact polity names invited to a chat; empty for a normal action."),
     chatStarter: textSchema("Opening message for a chat; empty for a normal action."),
+    fiscalIntent:{type:"object",description:"Optional explicitly fiscal draft for player review, only where authorized.",properties:{metric:{type:"string",enum:["revenueMinor","ordinaryExpenditureMinor","cashDeltaMinor"]},maxDeltaMinor:{type:"string",description:"Signed exact modeled USD-2026 cents, recurring per 30 days or one-off cash."}},required:["metric","maxDeltaMinor"],additionalProperties:false},
   },
   required: ["title", "text", "kind"],
   additionalProperties: false,

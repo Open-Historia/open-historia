@@ -3,7 +3,7 @@ import { isPolityLandless } from "../../runtime/gameState.js";
 import { acceptedFiscalActionReview } from "../../runtime/fiscalActionTurn.js";
 import { prepareNativeReparationClaims } from "../../runtime/nativeReparationTurn.js";
 import { createNativeAgreementCollector,settleNativeAgreementPayments,executeNativeAgreementBoundary,prepareNativeAgreementFunding } from "../../runtime/nativeAgreementTurn.js";
-import { fiscalActionDirective } from "../../runtime/fiscalAction.js";
+import { fiscalActionDirective, createManualFiscalDraft } from "../../runtime/fiscalAction.js";
 import { nationalTreasuryView } from "../../runtime/nationalTreasuryView.js";
 import { nextTask } from "../../runtime/nextTask.js";
 import { primeRuntimeCountryStats } from "../../runtime/runtimeStore.js";
@@ -16175,6 +16175,8 @@ export const confirmNativeStatsCalibration = async ({ review, approved, signal }
 export const refinePlayerAction = async (rawInput, { persist = true, signal } = {}) => {
   const campaign=activeCampaignId();
   const bundle = await readSeenGameStateBundle({ force: true });
+  const fiscalView=!persist&&!inSharedGame()&&!hostingSharedGame()&&!bundle.unseen?.size&&!bundle.world.activeInteractive?nationalTreasuryView(bundle.world,bundle.game):null;
+  const canDraftFiscal=fiscalView?.status==="settled"&&Boolean(fiscalView.monthlyCashFlows);
   const variables = await buildTemplateVariables(bundle, { actionInput: rawInput, taskKey: "descriptionToAction", lookups: true });
   const { payload, generation } = await runJsonTask("descriptionToAction", {
     lookups: buildTaskLookups(bundle),
@@ -16185,6 +16187,7 @@ export const refinePlayerAction = async (rawInput, { persist = true, signal } = 
     // stops rather than running to completion unheard.
     signal,
     userMessage: "Convert the player's raw intent into one structured in-game command as JSON only.",
+    systemPromptSuffix:canDraftFiscal?`For an explicitly fiscal domestic Action only, you may add fiscalIntent {metric: revenueMinor | ordinaryExpenditureMinor | cashDeltaMinor, maxDeltaMinor: signed nonzero modeled USD-2026 cents string}. Current fiscal rates: ${JSON.stringify(fiscalView.monthlyCashFlows)} per 30 days. A recurring rate is per 30 days; one-off cash is domestic non-project, non-financing only. Propose a defensible bounded maximum, never infer an amount from unrelated GDP growth, and do not claim it is enacted. Omit fiscalIntent if uncertain, for ordinary Actions, chats, loans, Projects or treaty transfers. The player reviews and submits the terms separately.`:"Do not return fiscalIntent.",
     variables,
   });
 
@@ -16204,15 +16207,20 @@ export const refinePlayerAction = async (rawInput, { persist = true, signal } = 
     throw new Error("Could not convert the action into a structured command.");
   }
 
+  let fiscalDraft;
+  if(payload?.fiscalIntent!==undefined){
+    if(!canDraftFiscal||action.kind!=="action"||generation?.source==="fallback")throw Error("Fiscal terms require a settled solo government Action review.");
+    fiscalDraft=createManualFiscalDraft({intent:payload.fiscalIntent,text:action.text,game:bundle.game,campaignId:campaign});
+  }
   if (persist) {
     await mutatePlayerActionsState((actions) => [...actions, action],playerWriteOptions(bundle.savedGame??bundle.game,campaign));
   }
-
   // `source` says whether the model wrote it or the canned template did, so the
   // Actions panel never presents the template as an improvement.
   const fellBack = generation?.source === "fallback";
   return {
     action,
+    ...(fiscalDraft?{fiscalDraft}:{}),
     source: fellBack ? "fallback" : "ai",
     fallbackReason: fellBack ? normalizeString(generation.fallbackReason) || "The model did not return valid structured output." : "",
     rawResponse: fellBack ? normalizeString(generation.rawResponse) : "",

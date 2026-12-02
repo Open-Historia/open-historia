@@ -101,7 +101,7 @@ import { settleNationalTreasuryPeriod } from "./nationalTreasurySettlement.js";
 import { assertNativeReparationWorld, prepareNativeReparationClaims, settleNativeReparationWorld } from "./nativeReparationTurn.js";
 import { prepareAcceptedFiscalRates } from "./nationalTreasuryTurn.js";
 import { prepareNativeAgreementFunding,applyNativeAgreementDebt } from "./nativeAgreementTurn.js";
-import { normalizeFiscalIntent, normalizeFiscalOutcome } from "./fiscalAction.js";
+import { normalizeFiscalIntent, normalizeFiscalOutcome, normalizeManualFiscalApproval } from "./fiscalAction.js";
 import { advanceCountryStatsInterval } from "./countryStatsProgression.js";
 import { normalizeFrozenCustomGrowthRules } from "./customStatGrowth.js";
 import {
@@ -654,6 +654,7 @@ export const normalizeActionEntry = (entry, index = 0) => {
     title: title || rawInput || text,
     ...(unitRevert ? { unitRevert } : {}),
     ...(entry.fiscalIntent === undefined ? {} : {fiscalIntent:normalizeFiscalIntent(entry.fiscalIntent)}),
+    ...(entry.fiscalApproval === undefined ? {} : {fiscalApproval:normalizeManualFiscalApproval(entry.fiscalApproval)}),
     // The round a skip carried the order out in (AI/playerFocus.js settleOrders).
     ...(Number.isInteger(entry.resolvedRound) ? { resolvedRound: entry.resolvedRound } : {}),
     // Carried over unanswered from the last time skip (AI/playerFocus.js

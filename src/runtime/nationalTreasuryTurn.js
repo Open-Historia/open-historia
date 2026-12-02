@@ -4,7 +4,7 @@ import { buildOwnerAliasMap, createOwnerResolver, toCountryName } from "./ownerN
 import { projectFundingMode } from "./projectEngine.js";
 import { appendNationalTreasuryRateAmendment } from "./nationalTreasurySettlement.js";
 import { eligibleGovernmentSource, governmentSourceText } from "./recordedGovernmentSource.js";
-import { normalizeFiscalIntent, normalizeFiscalOutcome, withinFiscalLimit } from "./fiscalAction.js";
+import { normalizeFiscalIntent, normalizeFiscalOutcome, withinFiscalLimit, isApprovedFiscalAction } from "./fiscalAction.js";
 
 const fail = message => { throw new Error("Treasury: "+message); };
 const exact = (value, keys) => value && typeof value==="object" && !Array.isArray(value)
@@ -63,12 +63,13 @@ export function prepareAcceptedFiscalRates(base,period,review){
       ||compareGameDates(outcome.effectiveDate,event.date)<0){
       fail("fiscal outcome has no eligible dated Action source");
     }
+    if(action.source==="reviewed-fiscal"&&!isApprovedFiscalAction(action,game))fail("invalid reviewed fiscal Action approval");
     if(!cash&&action.fiscalIntent?.metric==="cashDeltaMinor")fail("one-off cash is not a recurring rate");
     const captured=sameSource(event);
     if(cash){
       const intent=normalizeFiscalIntent(action.fiscalIntent);
       const result=normalizeFiscalOutcome(event.fiscalOutcome);
-      if(action.source!=="advisor"||intent.metric!=="cashDeltaMinor"||result.actionId!==action.id
+      if(!isApprovedFiscalAction(action,game)||intent.metric!=="cashDeltaMinor"||result.actionId!==action.id
         ||result.deltaMinor!==outcome.deltaMinor||result.effectiveDate!==outcome.effectiveDate
         ||outcome.deltaMinor==="0"||!withinFiscalLimit(intent,outcome.deltaMinor)
         ||compareGameDates(outcome.effectiveDate,fromDate)<=0||compareGameDates(outcome.effectiveDate,toDate)>0){

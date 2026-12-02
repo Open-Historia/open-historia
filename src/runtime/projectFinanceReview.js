@@ -5,7 +5,7 @@ import { getLibraryState } from "./library.js";
 import { unseenEvents } from "./unseenEvents.js";
 import { isSharedMultiplayerSession } from "../multiplayer/client/sharedGameBridge.js";
 import { isSimulationBusy, enterSimulation, endSimulation } from "../Game/AI/simulationStatus.js";
-import { bookProjectFinance, eligibleFinanceSource, financeReviewStamp } from "./projectFinanceWorld.js";
+import { acceptMarketLoan, bookProjectFinance, eligibleFinanceSource, financeReviewStamp } from "./projectFinanceWorld.js";
 import { buildOwnerAliasMap, createOwnerResolver, toCountryName } from "./ownerNames.js";
 
 const assertActiveSinglePlayerCampaign = (scope) => {
@@ -50,9 +50,8 @@ export const captureFinanceReview = async () => {
   };
 };
 
-export const commitFinanceReview = async (review, command) => {
-  const accepted = { campaignId: review?.campaignId, gameUrl: review?.gameUrl, stamp: structuredClone(review?.stamp) };
-  const approvedCommand = structuredClone(command);
+const commitFinanceCommand = async (review, execute) => {
+  const accepted = { campaignId: review?.campaignId, gameUrl: review?.gameUrl };
   assertActiveSinglePlayerCampaign(accepted);
   if (isSimulationBusy()) throw new Error("Finish the current simulation before confirming financing.");
   // Acquire the same simulation lock as Stats and time advancement before
@@ -66,12 +65,10 @@ export const commitFinanceReview = async (review, command) => {
       const [game, events] = await Promise.all([readGameData({ force: true }), readEventsState({ force: true })]);
       assertActiveSinglePlayerCampaign(accepted);
       assertWorldReady(world);
-      return bookProjectFinance({
+      return execute({
         world,
         game,
         events,
-        command: approvedCommand,
-        expected: accepted.stamp,
         shared: isSharedMultiplayerSession(),
         unseen: unseenEvents.unseenFor(world).size > 0,
       });
@@ -79,4 +76,14 @@ export const commitFinanceReview = async (review, command) => {
   } finally {
     endSimulation();
   }
+};
+
+export const commitFinanceReview = (review, command) => {
+  const expected=structuredClone(review?.stamp),approvedCommand=structuredClone(command);
+  return commitFinanceCommand(review, context=>bookProjectFinance({...context,command:approvedCommand,expected}));
+};
+
+export const commitMarketLoanReview = (review, offerReview, approval) => {
+  const approved=structuredClone(offerReview);
+  return commitFinanceCommand(review, context=>acceptMarketLoan({...context,review:approved,approval}));
 };

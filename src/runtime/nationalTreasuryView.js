@@ -61,7 +61,7 @@ export const nationalTreasuryView = (world, game, { target = game?.country, shar
   const asOfDate = last?.toDate ?? account.cashAsOfDate;
   // Boundary payments are accepted at the same date, outside ordinary period
   // receipts. Read the actual replayed balance, never the preceding close.
-  const liquidCashMinor = treasury.settlement.agreementBoundaries?.length
+  const liquidCashMinor = (treasury.settlement.agreementBoundaries?.length || treasury.settlement.marketDraws?.length)
     ? fiscalCashBalances(treasury).find(row=>row.owner===actor).liquidCashMinor
     : last?.closingCashMinor ?? account.liquidCashMinor;
   const schedule = (treasury.settlement.rateAmendments ?? []).filter((entry) => entry.owner === actor);

@@ -480,8 +480,18 @@ const assertEnrollmentEndpoints = (owner, reparationHistory, agreementProgress, 
   }
 };
 
+// Market draws are immediate, source-bound cash deposits at an existing
+// accepted clock boundary. Their ordering relative to account enrollment and
+// Agreement boundaries matters; a deposit cannot rewrite a prior period.
+const MARKET_DRAW_LIMIT = 4096;
+const marketDrawEntry = (draw, account, date, receipts, boundaryCount, enrollmentCount) => ({
+  drawId: identifier(draw.id), accountId: treasuryReparationAccountId(account), date,
+  amountMinor: minorOut(minor(draw.amountMinor)),
+  afterReceiptCount: receipts.length, afterReceiptId: receipts.at(-1)?.id??null,
+  afterBoundaryCount: boundaryCount, afterEnrollmentCount: enrollmentCount,
+});
 const settlementSnapshot = (accounts, settlement, resolveOwner = owner => owner) => {
-  exactKeys(settlement, ["version", "receipts"], ["rateAmendments", "ordinaryArrearsSince", "reparationPeriods", "agreementBoundaries", "agreementPeriods", "accountEnrollments"]);
+  exactKeys(settlement, ["version", "receipts"], ["rateAmendments", "ordinaryArrearsSince", "reparationPeriods", "agreementBoundaries", "agreementPeriods", "accountEnrollments", "marketDraws"]);
   if (![LEGACY_SETTLEMENT_VERSION, TREASURY_SETTLEMENT_VERSION].includes(settlement.version) || !Array.isArray(settlement.receipts)
     || settlement.receipts.length > TREASURY_SETTLEMENT_RECEIPT_LIMIT) {
     fail("unsupported or oversized fiscal settlement journal");
@@ -525,8 +535,22 @@ const settlementSnapshot = (accounts, settlement, resolveOwner = owner => owner)
   const agreementPeriods=[];let agreementPeriodIndex=0;
   const agreementBoundaries=[];
   let agreementProgress=emptyAgreementBoundaryState(),boundaryIndex=0;
+  const rawMarketDraws=settlement.marketDraws??[],marketDraws=[],marketIds=new Set();
+  if(has(settlement,"marketDraws")&&(!Array.isArray(rawMarketDraws)||!rawMarketDraws.length||rawMarketDraws.length>MARKET_DRAW_LIMIT))fail("invalid market draw journal capacity");
+  let marketIndex=0;
   const applyBoundaries=(reparationRows=[])=>{
     for (;;) {
+      const deposit=rawMarketDraws[marketIndex];
+      if(deposit?.afterReceiptCount===receipts.length&&deposit.afterBoundaryCount===boundaryIndex&&deposit.afterEnrollmentCount===enrollmentIndex){
+        const index=accounts.slice(0,activeCount).findIndex(account=>treasuryReparationAccountId(account)===deposit.accountId);
+        if(index<0||marketIds.has(deposit.drawId)||states.some(state=>state.asOfDate!==deposit.date))fail("invalid market draw boundary");
+        dateOf(deposit.date);
+        const expected=marketDrawEntry({id:deposit.drawId,amountMinor:deposit.amountMinor},accounts[index],deposit.date,receipts,boundaryIndex,enrollmentIndex);
+        exactKeys(deposit,Object.keys(expected));
+        if(!minor(expected.amountMinor)||Object.keys(expected).some(key=>expected[key]!==deposit[key]))fail("market draw differs from accepted cash boundary");
+        states[index]={...states[index],cash:minor(minorOut(states[index].cash+minor(expected.amountMinor)))};
+        marketIds.add(deposit.drawId);marketDraws.push(expected);marketIndex++;continue;
+      }
       const enrollment=enrollments[enrollmentIndex];
       if (enrollment?.afterReceiptCount===receipts.length && enrollment.afterBoundaryCount===boundaryIndex) {
         const account=accounts[activeCount];
@@ -606,6 +630,7 @@ const settlementSnapshot = (accounts, settlement, resolveOwner = owner => owner)
   }
   if(enrollmentIndex!==enrollments.length||activeCount!==accounts.length)fail("unmatched or misordered fiscal enrollment boundary");
   if(boundaryIndex!==rawBoundaries.length)fail("unmatched or misordered Agreement boundary");
+  if(marketIndex!==rawMarketDraws.length)fail("unmatched or misordered market draw boundary");
   if(agreementPeriodIndex!==rawAgreementPeriods.length)fail("unmatched or misordered Agreement daily period");
   if(reparationIndex!==rawReparations.length)fail("unmatched or misordered reparation period");
   exceptionalSeen(receipts, amendments);
@@ -619,6 +644,7 @@ const settlementSnapshot = (accounts, settlement, resolveOwner = owner => owner)
       ...(reparationPeriods.length ? {reparationPeriods} : {}),
       ...(agreementBoundaries.length ? {agreementBoundaries} : {}),
       ...(agreementPeriods.length ? {agreementPeriods} : {}),
+      ...(marketDraws.length ? {marketDraws} : {}),
     },
     states, schedules, reparationHistory,agreementProgress,
   };
@@ -660,11 +686,22 @@ const assertFinanceReceiptIntegrity = (accounts, settlement, states, projectFina
     }
   }
   const borrowers = new Map(), actualCosts = new Map(), actualService = new Map();
+  const sovereignFacilities=new Map(),deposits=new Map((settlement.marketDraws??[]).map(row=>[row.drawId,row]));
   for (const receipt of normalizeProjectFinance(projectFinance).receipts) {
     if (exceptionalEvents.has(receipt.sourceEventId)) fail("exceptional transaction shares an N010 finance source");
     if (receipt.type === "authorize") {
       borrowers.set(receipt.facilityId, resolveOwner(receipt.borrower));
+      if(receipt.repaymentSource==="treasury")sovereignFacilities.set(receipt.facilityId,{receipt,drawn:false});
       continue;
+    }
+    if(receipt.type==="draw"&&sovereignFacilities.has(receipt.facilityId)){
+      const facility=sovereignFacilities.get(receipt.facilityId),deposit=deposits.get(receipt.id);
+      const index=accounts.findIndex(a=>a.owner===borrowers.get(receipt.facilityId));
+      if(facility.drawn||index<0||dateOf(receipt.date)<dateOf(accounts[index].cashAsOfDate)||dateOf(receipt.date)>dateOf(states[index].asOfDate))fail("sovereign debt has no current sourced Treasury");
+      if(facility.receipt.earmark){
+        if(deposit)fail("earmarked sovereign proceeds cannot enter unrestricted cash");
+      }else if(!deposit||deposit.accountId!==treasuryReparationAccountId(accounts[index])||deposit.date!==receipt.date||minor(deposit.amountMinor)!==minor(receipt.amountMinor))fail("market debt has no matching Treasury disbursement");
+      facility.drawn=true;deposits.delete(receipt.id);
     }
     if (receipt.type !== "cost" && receipt.type !== "service") continue;
     const owner = borrowers.get(receipt.facilityId);
@@ -683,6 +720,7 @@ const assertFinanceReceiptIntegrity = (accounts, settlement, states, projectFina
       actualService.set(key, total);
     }
   }
+  if(deposits.size||[...sovereignFacilities.values()].some(facility=>!facility.drawn))fail("unmatched market financing or Treasury disbursement");
   if (expectedCosts.size !== actualCosts.size
     || [...expectedCosts].some(([key, value]) => actualCosts.get(key) !== value)) {
     fail("N010 restricted Project cost does not match national fiscal receipts");
@@ -777,6 +815,29 @@ export const appendNationalTreasuryRateAmendment = (treasury, raw, {
   });
   if (authorize(structuredClone(candidate), structuredClone(account)) !== true) fail("rate amendment mandate refused");
   return { ...treasury, settlement: result.settlement };
+};
+
+// A native loan acceptance must append both finance receipts and the cash
+// deposit atomically. No caller-supplied amount becomes an independent credit.
+export const appendMarketTreasuryDraw = (treasury,{gameDate,financeBefore,financeAfter,authorize,resolveOwner=owner=>owner}={})=>{
+  if(!treasury?.settlement||typeof authorize!=="function")fail("no authorized market draw");
+  const current=settlementSnapshot(treasury.accounts,treasury.settlement,resolveOwner);
+  assertFinanceReceiptIntegrity(treasury.accounts,current.settlement,current.states,financeBefore,resolveOwner);
+  dateOf(gameDate);
+  if(current.states.some(state=>state.asOfDate!==gameDate))fail("market draw clock mismatch");
+  const suffix=financeNewReceipts(financeBefore,financeAfter);
+  if(suffix.length!==2||suffix[0].type!=="authorize"||suffix[0].repaymentSource!=="treasury"||suffix[1].type!=="draw"
+    ||suffix[0].earmark||suffix[0].facilityId!==suffix[1].facilityId||suffix.some(row=>row.date!==gameDate))fail("market draw requires one complete accepted unrestricted loan");
+  const [terms,draw]=suffix;
+  const account=treasury.accounts.find(a=>a.owner===resolveOwner(terms.borrower));
+  if(!account)fail("market draw has no sourced account");
+  const entries=current.settlement.marketDraws??[];
+  if(entries.length>=MARKET_DRAW_LIMIT)fail("market draw journal capacity exceeded");
+  const entry=marketDrawEntry(draw,account,gameDate,current.settlement.receipts,(current.settlement.agreementBoundaries??[]).length,(current.settlement.accountEnrollments??[]).length);
+  if(authorize(structuredClone({terms,draw,entry}))!==true)fail("market draw mandate refused");
+  const next=settlementSnapshot(treasury.accounts,{...current.settlement,marketDraws:[...entries,entry]},resolveOwner);
+  assertFinanceReceiptIntegrity(treasury.accounts,next.settlement,next.states,financeAfter,resolveOwner);
+  return {...treasury,settlement:next.settlement};
 };
 
 // Native-only boundary writer. A trusted controller must verify each source

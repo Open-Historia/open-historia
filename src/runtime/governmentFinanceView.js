@@ -3,7 +3,7 @@ import { nationalTreasuryView } from "./nationalTreasuryView.js";
 import { modeledFiscalResult } from "./nationalTreasuryFiscalView.js";
 import { treasuryReparationAccountId } from "./treasuryReparationPeriod.js";
 import { projectFinanceSnapshot } from "./projectFinance.js";
-import { ownerMeans } from "./projectEngine.js";
+import { ownerMeans, projectFundingProjection } from "./projectEngine.js";
 import { buildOwnerAliasMap,createOwnerResolver,toCountryName } from "./ownerNames.js";
 import { compareGameDates,isCanonicalGameDate } from "./gameDates.js";
 import { formatEconomicDisplayMinor,formatEconomicDisplayValue,normalizeEconomicDisplayCurrency } from "./economicDisplayCurrency.js";
@@ -11,6 +11,37 @@ import { formatEconomicDisplayMinor,formatEconomicDisplayValue,normalizeEconomic
 const cents=value=>BigInt(value).toString();
 const total=(rows,select)=>rows.reduce((sum,row)=>sum+BigInt(select(row)),0n).toString();
 export const ordinaryFiscalNet = rates=>rates ? cents(BigInt(rates.revenueMinor)-BigInt(rates.ordinaryExpenditureMinor)) : null;
+
+// Current-rate estimate, not a payment simulation. A finite reserve must not
+// be extrapolated as permanent income. Within the projection window, use the
+// native daily financing split; beyond it, only extrapolate if no reserve
+// remains. Debt service, rate amendments and other transfers are excluded.
+export function treasuryCashRunway(treasury,commitments){
+  const projection=commitments&&typeof commitments==="object"?commitments:null;
+  const planned=projection?projection.government:commitments;
+  if(treasury?.status!=="settled"||!treasury.monthlyCashFlows||!Number.isFinite(planned)||planned<0)return null;
+  const commitmentMinor=Math.round(planned*100);
+  if(!Number.isSafeInteger(commitmentMinor))return null;
+  const ordinary=BigInt(ordinaryFiscalNet(treasury.monthlyCashFlows));
+  const monthlyNet=ordinary-BigInt(commitmentMinor);
+  const cash=BigInt(treasury.liquidCashMinor),arrears=BigInt(treasury.ordinaryArrearsMinor??0);
+  const available=cash>arrears?cash-arrears:0n;
+  let days=monthlyNet<0n?available*30n/(-monthlyNet):null;
+  if(projection&&(projection.financed>0||BigInt(projection.remainingAllocatedMinor)>0n)){
+    let balance=available*30n;
+    days=null;
+    for(const [index,cost] of projection.dailyGovernmentMinor.entries()){
+      balance+=ordinary-BigInt(cost)*30n;
+      if(balance<=0n){days=BigInt(index);break;}
+    }
+    if(days===null&&BigInt(projection.remainingAllocatedMinor)===0n){
+      const gross=Math.round(projection.committed*100);
+      const deficit=Number.isSafeInteger(gross)?BigInt(gross)-ordinary:0n;
+      if(deficit>0n)days=30n+balance/deficit;
+    }
+  }
+  return {monthlyNetMinor:monthlyNet.toString(),days:days===null?null:Number(days>36500n?36500n:days),exhausted:cash===0n,arrears:arrears>0n,warning:cash===0n||arrears>0n||(days!==null&&days<=30n)};
+}
 
 export function governmentFinanceSummary(world,game,{target=game?.country,shared=false,unseen=false}={}){
   const resolve=createOwnerResolver(buildOwnerAliasMap(world?.polityOverrides));
@@ -20,9 +51,12 @@ export function governmentFinanceSummary(world,game,{target=game?.country,shared
   if(treasury.status==="nonmonetary"||treasury.status==="clock-mismatch")return null;
   const facilities=projectFinanceSnapshot(world?.projectFinance,game.gameDate).filter(row=>row.terms.borrower===owner);
   const means=ownerMeans(world,owner,world?.projects,owner);
+  const projection=projectFundingProjection(world,owner,world?.projects,owner,game.gameDate);
   return {owner,treasury,ordinaryNetMinor:ordinaryFiscalNet(treasury.monthlyCashFlows),
     latestFiscal:modeledFiscalResult(treasury.receipts?.[0]),
     projectCapacity:means.budget,projectCommitments:means.committed,
+    governmentProjectCommitments:projection?.government??means.committed,financedProjectCommitments:projection?.financed??0,
+    runway:treasuryCashRunway(treasury,projection??means.committed),
     facilities,financing:{outstandingMinor:total(facilities,f=>f.outstandingMinor),
       restrictedMinor:total(facilities,f=>f.remainingMinor),undrawnMinor:total(facilities,f=>f.undrawnMinor),
       arrearsMinor:total(facilities,f=>BigInt(f.arrearsPrincipalMinor)+BigInt(f.arrearsInterestMinor)),
@@ -111,10 +145,11 @@ export function governmentFinanceHistory(world,game,options={}){
   for(const receipt of finance){
     if(represented.has(receipt.id))continue;
     const amount=receipt.type==="authorize"?receipt.limitMinor:receipt.type==="service"?BigInt(receipt.interestMinor)+BigInt(receipt.principalMinor):receipt.amountMinor;
-    rows.push({id:JSON.stringify(["finance",receipt.id]),kind:receipt.type,scope:"financing",date:receipt.date,receiptId:receipt.id,
-      amountMinor:amount==null?null:cents(["cost","service","return"].includes(receipt.type)?-BigInt(amount):amount),
-      cashDeltaMinor:null,facilityIds:[receipt.facilityId],...(receipt.projectId?{projectId:receipt.projectId}:{}),
-      ...(receipt.sourceEventId?{sourceEventId:receipt.sourceEventId}:{})});
+    const marketDraw=receipt.type==="draw"&&(Boolean(receipt.marketOfferId)||receipt.recordedLoan===true&&facilities.some(f=>f.terms.facilityId===receipt.facilityId&&!f.terms.earmark));
+    rows.push({id:JSON.stringify(["finance",receipt.id]),kind:marketDraw?"marketLoanProceeds":receipt.type,scope:marketDraw?"treasury":"financing",date:receipt.date,receiptId:receipt.id,
+      amountMinor:amount==null?null:cents(["cost","service","return","restrictedExpense"].includes(receipt.type)?-BigInt(amount):amount),
+      cashDeltaMinor:marketDraw?cents(receipt.amountMinor):null,facilityIds:[receipt.facilityId],...(receipt.projectId?{projectId:receipt.projectId}:{}),
+      ...(receipt.sourceEventId?{sourceEventId:receipt.sourceEventId}:{}),...(receipt.expensePurpose?{expensePurpose:receipt.expensePurpose}:{}),...(receipt.sourceDate?{sourceDate:receipt.sourceDate}:{})});
   }
   return rows.sort((a,b)=>compareGameDates(b.date,a.date)||a.id.localeCompare(b.id,"en"));
 }
@@ -161,9 +196,12 @@ export function governmentFinanceAdvisorContext(world,game,options={}){
       ordinaryExpenditurePer30Days:show(treasury.monthlyCashFlows?.ordinaryExpenditureMinor),ordinaryNet:show(rest.ordinaryNetMinor),
       projectCapacity:rest.projectCapacity==null?null:formatEconomicDisplayValue(rest.projectCapacity,currency,{compact:false}),
       projectCommitments:formatEconomicDisplayValue(rest.projectCommitments,currency,{compact:false}),
+      governmentProjectCommitments:formatEconomicDisplayValue(rest.governmentProjectCommitments,currency,{compact:false}),
+      financedProjectCommitments:formatEconomicDisplayValue(rest.financedProjectCommitments,currency,{compact:false}),
       financing:Object.fromEntries(Object.entries(rest.financing).map(([key,value])=>[key,show(value)]))},
     facilities:facilities.slice(0,24).map(({terms,...f})=>({id:terms.facilityId,lenderId:terms.lenderId,lenderKind:terms.lenderKind,
-      maturity:terms.maturity,annualRateBps:terms.annualRateBps,limitMinor:terms.limitMinor,projectIds:terms.projectIds,currency:terms.currency,minorDigits:terms.minorDigits,originalLimitMinor:terms.originalLimitMinor,
+      maturity:terms.maturity,annualRateBps:terms.annualRateBps,limitMinor:terms.limitMinor,repaymentSource:terms.repaymentSource,projectIds:terms.projectIds,
+      ...(terms.contractDate?{contractDate:terms.contractDate,earmark:terms.earmark,sourceEventId:terms.sourceEventId}:{}),currency:terms.currency,minorDigits:terms.minorDigits,originalLimitMinor:terms.originalLimitMinor,
       ...Object.fromEntries(Object.entries(f).filter(([key])=>key!=="buckets"))})),omittedFacilities:Math.max(0,facilities.length-24),
     recentSettlements:(treasury.receipts??[]).slice(0,3).map(modeledFiscalResult),latestProjectPayments:payments.slice(0,40),
     omittedLatestProjectPayments:Math.max(0,payments.length-40),
@@ -171,9 +209,9 @@ export function governmentFinanceAdvisorContext(world,game,options={}){
     recentAgreementPayments:governmentFinanceHistory(world,game,options).filter(r=>r.kind==="agreementIncome"||r.kind==="agreementExpenditure").slice(0,12),
     recentExceptionalTransactions:recentExceptional.slice(0,12),omittedRecentExceptionalTransactions:Math.max(0,recentExceptional.length-12)};
   return ["[Own-government finances - canonical readings]",
-    "Exact fields ending in Minor are constant-2026 USD cents; project capacity and commitments are USD major units per 30 days. Displayed values use the player's selected currency. Null means unknown, not zero. Ordinary net excludes Projects and debt service. Project capacity is an estimate, not cash or new income. Coverage is partial: optional budget composition estimates describe assessed recurring rates, not actual category-level payments or appropriations. Unclassified amounts are unknown in composition; stale categories are not current. Unreviewed transactions are not tracked. Ordinary net excludes one-off transactions; only native accepted receipts are booked. Unpaid obligations are not savings. Do not count restricted funding as Treasury cash.",
+    "Exact fields ending in Minor are constant-2026 USD cents; project capacity and commitments are USD major units per 30 days. Displayed values use the player's selected currency. Null means unknown, not zero. Ordinary net excludes Projects and debt service. Project capacity is an estimate, not cash or new income. Government and financed Project commitments split the next 30 days at current planned costs; finite eligible reserves reduce government-funded costs only until exhausted. Coverage is partial: optional budget composition estimates describe assessed recurring rates, not actual category-level payments or appropriations. Unclassified amounts are unknown in composition; stale categories are not current. Unreviewed transactions are not tracked. Ordinary net excludes one-off transactions; only native accepted receipts are booked. Unpaid obligations are not savings. Do not count restricted funding as Treasury cash.",
     rest.latestFiscal?"Actual recent settlements and project payments are already booked. Do not book them again.":"No accepted fiscal interval yet; opening balance and rates are not transaction history.",
-    "Financing records here are agreement or funding records, not extra Treasury deposits. Original contractual minor units are in the currency and minorDigits of their agreement, not USD cents. Recent exceptional transactions are actual dated cash receipts from at most the latest three accepted periods (up to 12 rows), not pending Actions. Do not fabricate omitted historical detail.",
+    "Restricted financing records are not extra Treasury deposits. A market loan draw is already credited to available Treasury cash. Do not book it again. Original contractual minor units are in the currency and minorDigits of their agreement, not USD cents. Recent exceptional transactions are actual dated cash receipts from at most the latest three accepted periods (up to 12 rows), not pending Actions. Do not fabricate omitted historical detail.",
     "Reparation and Agreement receipts from an unassessed payer use modeled foreign debt funding when GDP and debt are known, not an assessed foreign cash stock. Do not treat an outstanding receivable as money received.",
     "Budget composition is advisory evidence only. Never use it to book cash, claim a sector received actual payments, infer the unclassified split, or silently rescale stale categories. Agreement boundary totals are separate from the latest fiscal interval.",
     "Discuss fiscal options in ordinary language. Propose Actions for player review where appropriate; approval queues an order, not enacted fiscal policy. Do not claim a rate change or payment is booked unless recorded.",

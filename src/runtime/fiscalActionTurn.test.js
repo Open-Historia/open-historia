@@ -7,7 +7,7 @@ import { approveAdvisorAction } from "../Game/GameUI/advisorActionApproval.js";
 import { actionProposalsFromReply,planApprovedAdvisorAction,advisorActionCardState } from "../Game/GameUI/advisorActionReview.js";
 import { rewordAction,orderEditBlock } from "./actionEdit.js";
 import { acceptedFiscalActionReview } from "./fiscalActionTurn.js";
-import { fiscalActionPrompt,fiscalActionDirective } from "./fiscalAction.js";
+import { fiscalActionPrompt,fiscalActionDirective,createManualFiscalDraft,approveManualFiscalAction,APPROVE_FISCAL_DRAFT,isApprovedFiscalAction } from "./fiscalAction.js";
 import { getGameplayTool,withFiscalActionOutcomes,normalizeGameplayPayload,validateGameplayPayload } from "../Game/AI/gameplaySchemas.js";
 const fromDate="1912-01-01",toDate="1912-01-31",host="France",round=2;
 const game={country:host,gameDate:fromDate,round:1};
@@ -230,4 +230,34 @@ test("unaffordable accepted exceptional expense holds the entire prepared turn w
  const before=structuredClone(world),actions=queue("cashDeltaMinor","-5"),events=eventFor(actions[0],"-5");
  assert.throws(()=>run(world,actions,events),/insufficient cash for accepted exceptional expenditure/);
  assert.deepEqual(world,before);
+});
+
+test("reviewed direct fiscal orders settle through the same bounded accepted-turn contract",()=>{
+ const w=base(),manual=normalizeActionEntry({kind:"action",source:"manual",status:"planned",text:"Improve tax collection with a quantified recurring revenue limit."});
+ const draft=createManualFiscalDraft({intent:{metric:"revenueMinor",maxDeltaMinor:"90"},text:manual.text,game,campaignId:"campaign"});
+ const approve=(patch={})=>approveManualFiscalAction({action:manual,draft,game,campaignId:"campaign",approval:APPROVE_FISCAL_DRAFT,...patch});
+ for(const patch of [{approval:""},{campaignId:"wrong"},{game:{...game,round:2}},{action:{...manual,text:"changed"}}])assert.throws(()=>approve(patch),/reviewed fiscal order changed/);
+ const action=normalizeActionEntry(approve());assert.equal(action.source,"reviewed-fiscal");assert.equal(isApprovedFiscalAction(action,game),true);
+ assert.equal(isApprovedFiscalAction({...action,text:"different"},game),false);
+ assert.equal(isApprovedFiscalAction({...action,fiscalIntent:{...action.fiscalIntent,maxDeltaMinor:"900"}},game),false);
+ assert.equal(isApprovedFiscalAction(action,{...game,country:"Germany"}),false);
+ assert.equal(isApprovedFiscalAction(action,{...game,playerControl:{revision:1}}),false);
+ const n=run(w,[action],eventFor(action,"60"));
+ assert.equal(n.nationalTreasury.settlement.rateAmendments[0].monthlyCashFlows.revenueMinor,360);
+ for(const changed of [{...action,fiscalApproval:undefined},{...action,text:"different"},{...action,source:"manual"}])
+  assert.throws(()=>acceptedFiscalActionReview(inputs(w,[changed],eventFor(changed,"60"))),/Fiscal Action:/);
+ assert.equal(rewordAction(action,{text:"Changed"}).fiscalApproval,undefined);
+ const cashDraft=createManualFiscalDraft({intent:{metric:"cashDeltaMinor",maxDeltaMinor:"90"},text:manual.text,game,campaignId:"campaign"});
+ const cash=normalizeActionEntry(approve({draft:cashDraft})),paid=run(w,[cash],eventFor(cash,"60"));
+ assert.equal(paid.nationalTreasury.settlement.receipts[0].exceptionalTransactions[0].deltaMinor,"60");
+});
+test("action refinement offers optional fiscal terms, without making ordinary output require them",()=>{
+ const ordinary={kind:"action",title:"Reform",text:"Improve services."};
+ assert.equal(validateGameplayPayload("descriptionToAction",ordinary).valid,true);
+ assert.equal(validateGameplayPayload("descriptionToAction",{...ordinary,fiscalIntent:{metric:"revenueMinor",maxDeltaMinor:"90"}}).valid,true);
+ assert.equal(validateGameplayPayload("descriptionToAction",{...ordinary,fiscalIntent:{metric:"debt",maxDeltaMinor:"90"}}).valid,false);
+ const ui=readFileSync(new URL("../Game/GameUI/actions.jsx",import.meta.url),"utf8");
+ assert.match(ui,/queueManualFiscalAction\(\{action:nextAction,draft:fiscalDraft,game,campaignId,approval:APPROVE_FISCAL_DRAFT\}\)/);
+ assert.match(ui,/setFiscalDraft\(refined.fiscalDraft\?\?null\)/);
+ assert.match(ui,/setInputValue\(event.target.value\);setFiscalDraft\(null\)/);
 });
