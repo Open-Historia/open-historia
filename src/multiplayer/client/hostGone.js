@@ -77,22 +77,39 @@ export const endedWords = ({ wasIn = false, connection = "", reason = "", messag
     : joinFailure({ connection, reason, message, network })
 );
 
-// Kept for the page that loads next, so the menu says why, once.
-export const keepEndedNotice = (storage, text) => {
+// A ban as the public lobbies state it ({ until: unix seconds or null for
+// good, reason, appeal }), kept to the fields the ban notice reads, or null.
+export const keptBan = (ban) => {
+  if (!ban || typeof ban !== "object" || Array.isArray(ban)) return null;
+  const until = Number.isFinite(Number(ban.until)) && ban.until !== null && ban.until !== "" ? Math.trunc(Number(ban.until)) : null;
+  const words = (value) => String(value ?? "").replace(/\p{Cc}+/gu, " ").trim().slice(0, 2000);
+  return { until, reason: words(ban.reason), appeal: words(ban.appeal) };
+};
+
+// Kept for the page that loads next, so the menu says why, once. `ban`: the
+// ban that ended the game, when the public lobbies banned this account, so the
+// menu can say when it ends and why (Game/GameUI/account/BanNotice.jsx).
+export const keepEndedNotice = (storage, text, ban = null) => {
   try {
-    storage?.setItem(ENDED_KEY, JSON.stringify({ text: String(text || "").slice(0, 300) }));
+    const kept = keptBan(ban);
+    storage?.setItem(ENDED_KEY, JSON.stringify({ text: String(text || "").slice(0, 300), ...(kept ? { ban: kept } : {}) }));
   } catch {
     // unsaved: the menu says nothing, and the game is closed all the same
   }
 };
 
-// The notice kept by the page before, taken (it is said once), or "".
-export const takeEndedNotice = (storage) => {
+// What the page before kept, taken (it is said once): { text, ban } with the
+// ban or null, or null when nothing was kept.
+export const takeEndedRecord = (storage) => {
   try {
     const kept = JSON.parse(storage?.getItem(ENDED_KEY) || "null");
     storage?.removeItem(ENDED_KEY);
-    return String(kept?.text || "");
+    const text = String(kept?.text || "");
+    return text ? { text, ban: keptBan(kept?.ban) } : null;
   } catch {
-    return "";
+    return null;
   }
 };
+
+// The notice kept by the page before, taken (it is said once), or "".
+export const takeEndedNotice = (storage) => takeEndedRecord(storage)?.text ?? "";

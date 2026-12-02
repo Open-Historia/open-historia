@@ -51,7 +51,7 @@ import { loadDeviceIdentity } from "../identity.js";
 import { parseInvite } from "../invite.js";
 import { HOST_MESSAGES, SHARED_GAME_VERSION } from "../game/messages.js";
 import { advisorChangesOf } from "../game/advisorChanges.js";
-import { cutOffAfter, cutOffRefusal, endedWords, keepEndedNotice, takeEndedNotice } from "./hostGone.js";
+import { cutOffAfter, cutOffRefusal, endedWords, keepEndedNotice, keptBan, takeEndedRecord } from "./hostGone.js";
 
 const IDLE = Object.freeze({
   mode: "off", // off | opening | lobby | playing | ended
@@ -80,7 +80,15 @@ const IDLE = Object.freeze({
   // When the player last opened the host's notices (under Players): those
   // since are marked new.
   noticesReadAt: 0,
+  // A guest's game from the public lobbies: its room's id, which a report of
+  // a player names with the lobby's name (ui/SharedGameOverlay.jsx); "" for
+  // an invite code's game. The host's is its engine's (engine.publicLobby).
+  publicRoom: "",
   error: "",
+  // The ban that ended this page's game ({ until, reason, appeal }), when the
+  // public lobbies banned this account: the ended box says when it ends and
+  // why (Game/GameUI/account/BanNotice.jsx). Null for any other end.
+  ban: null,
   // A shared game that ended for this page, while the page is taken out of it
   // (endForThisPage): its box says why, with nothing to press.
   leaving: false,
@@ -88,9 +96,10 @@ const IDLE = Object.freeze({
 
 // A shared game that ended for the page before this one, which was taken out
 // of it (endForThisPage): the menu says why, once (client/hostGone.js). Nothing
-// else of it is kept: the page opens the menu, never the dead game.
-const endedBefore = typeof sessionStorage === "undefined" ? "" : takeEndedNotice(sessionStorage);
-let state = endedBefore ? { ...IDLE, mode: "ended", error: endedBefore } : IDLE;
+// else of it is kept: the page opens the menu, never the dead game. A ban that
+// ended it is kept with it, so the menu can say when the ban ends and why.
+const endedBefore = typeof sessionStorage === "undefined" ? null : takeEndedRecord(sessionStorage);
+let state = endedBefore ? { ...IDLE, mode: "ended", error: endedBefore.text, ban: endedBefore.ban } : IDLE;
 const listeners = new Set();
 const set = (patch) => {
   state = { ...state, ...patch };
@@ -648,7 +657,7 @@ const joinWithInvite = async ({ invite, name, publicRoom = null }) => {
   if (sharedGameActive()) throw new Error("A shared game is already open.");
   // A public game's token is made from its listing and reaches the host only
   // through the lobby: it is no invite code to pass on, so none is shown.
-  set({ ...IDLE, mode: "opening", role: "guest", token: publicRoom ? "" : invite.token });
+  set({ ...IDLE, mode: "opening", role: "guest", token: publicRoom ? "" : invite.token, publicRoom: publicRoom ? publicRoom.roomId : "" });
   setSharedGameRole("guest");
   current = { pendingViews: [], runtime: null, gameId: "", preparing: null };
   const joining = current;
@@ -677,7 +686,8 @@ const joinWithInvite = async ({ invite, name, publicRoom = null }) => {
       logDebugEvent("shared game", `joining ended: the public lobbies said ${error.code}`, undefined, { problem: true });
       const words = error.code === "unknown-room" ? publicJoinFailure({ connection: "lost", reason: "room-gone" }) : lobbyProblemWords(error);
       session.leave();
-      void endForThisPage(words, { wasIn });
+      // A ban is told with its end, its reason and who to appeal to.
+      void endForThisPage(words, { wasIn, ban: error.code === "banned" ? keptBan(error) : null });
     };
     lobbyParts = {
       channelFactory: lobbyJoinChannel({ lobby, roomId: publicRoom.roomId, onProblem, closeLobby: true }),
@@ -834,22 +844,24 @@ export const sharedRemainingMs = () => current?.client?.remainingMs() ?? 0;
 // to the menu (a reload, as Leave does: every cache is this device's own game
 // again), which says why, once (keepEndedNotice). One still joining had
 // nothing of the game yet: it is told why where it asked to join.
-const endForThisPage = async (words, { wasIn = true } = {}) => {
-  if (wasIn) keepEndedNotice(typeof sessionStorage === "undefined" ? null : sessionStorage, words);
+// `ban`: the public lobbies' ban that ended it, kept with the words.
+const endForThisPage = async (words, { wasIn = true, ban = null } = {}) => {
+  if (wasIn) keepEndedNotice(typeof sessionStorage === "undefined" ? null : sessionStorage, words, ban);
   try {
-    await leaveSharedGame({ endedWith: words, reloading: wasIn });
+    await leaveSharedGame({ endedWith: words, reloading: wasIn, ban });
   } finally {
     if (wasIn && typeof window !== "undefined") window.location.reload();
   }
 };
 
 // `endedWith`: the game ended for this page (endForThisPage); its box says
-// why while the page is taken out, and after, unless the page is `reloading`.
+// why while the page is taken out, and after, unless the page is `reloading`;
+// `ban` is the public lobbies' ban that ended it (BanNotice.jsx says it).
 // Serialized through `leavingPromise` so a concurrent leave (e.g. card menu click
 // while endForThisPage is already cleaning up a stand-in) waits for cleanup
 // instead of reloading prematurely.
 let leavingPromise = null;
-export const leaveSharedGame = async ({ stopHosting = true, endedWith = "", reloading = false } = {}) => {
+export const leaveSharedGame = async ({ stopHosting = true, endedWith = "", reloading = false, ban = null } = {}) => {
   if (leavingPromise) return leavingPromise;
   const leaving = current;
   // An engine window that never answered this page, or stopped answering it,
@@ -857,7 +869,7 @@ export const leaveSharedGame = async ({ stopHosting = true, endedWith = "", relo
   const unanswered = Boolean(leaving?.screen) && (leaving.engineGone || !state.engine?.open);
   current = null;
   // The game's screens and round bar go at once; the box says why meanwhile.
-  if (endedWith) set({ mode: "ended", error: endedWith, leaving: true });
+  if (endedWith) set({ mode: "ended", error: endedWith, leaving: true, ban: keptBan(ban) });
   let finishLeave = () => {};
   leavingPromise = new Promise((resolve) => { finishLeave = resolve; });
   try {
@@ -879,7 +891,7 @@ export const leaveSharedGame = async ({ stopHosting = true, endedWith = "", relo
     // A public game's lobby socket, closed with its session's channel, and here
     // in any case (a session that never opened one).
     leaving?.lobby?.close();
-    set(endedWith ? { ...IDLE, mode: "ended", error: endedWith, leaving: reloading } : { ...IDLE });
+    set(endedWith ? { ...IDLE, mode: "ended", error: endedWith, leaving: reloading, ban: keptBan(ban) } : { ...IDLE });
     setSharedGameRole("");
     setSharedGamePeople([]);
     setSharedGameSeats([]);

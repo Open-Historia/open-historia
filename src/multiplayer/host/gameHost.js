@@ -39,7 +39,7 @@ import { createHostAnswers, hostAnswersSpent, hostTurnsSpent, liveAnswersSpent, 
 import { createRoundPayers } from "./roundPayers.js";
 import { GAME_MASTER_COMMAND_MAX, gameMasterEntryOf, gameMasterNotice, keptGameMasterLog, withGameMasterEntry } from "./gameMaster.js";
 import { projectForViewer } from "./projection.js";
-import { COUNTRY_MAX_CHARS, HOST_MESSAGES, ORDER_MAX_CHARS, ORDER_TITLE_MAX, THREAD_MEMBERS_MAX, THREAD_TITLE_MAX, VIEW_KEYS } from "../game/messages.js";
+import { COUNTRY_MAX_CHARS, HOST_MESSAGES, ORDER_MAX_CHARS, ORDER_TITLE_MAX, SEAT_ACCOUNT, THREAD_MEMBERS_MAX, THREAD_TITLE_MAX, VIEW_KEYS } from "../game/messages.js";
 import { createPlayerPollEvent, eventsFromLegacyChat, projectChatThread, withUnloggedMessages } from "../../runtime/chatThreads.js";
 import { openDemandOf, playerAnswerEvent, playerDemandEvent } from "../../runtime/demandCheck.js";
 import { livePuppetsFor } from "../../runtime/puppets.js";
@@ -372,6 +372,17 @@ export const createGameHost = ({
   // playerId → { id, device, name, epoch, rev, sent: Map(key → json),
   // sums: Map(key → digest), acked, lastAckAt, resyncAt }
   const connections = new Map();
+  // device → { id, name }: the account each player came in with through a
+  // public lobby (session/host.js `account`, the host's own from its engine),
+  // so every seat's row can name it and any player can report another. Kept
+  // after a player leaves: someone who misbehaved and went can still be
+  // reported. Never saved with the session, and a mute stays here unsent.
+  const accounts = new Map();
+  const accountOfPlayer = (player) => {
+    const checked = validate(SEAT_ACCOUNT, player?.account ? { id: player.account.id, name: player.account.name } : null);
+    return checked.ok ? checked.value : null;
+  };
+  const accountRow = (device) => (device && accounts.has(device) ? { account: { ...accounts.get(device) } } : {});
   // device → Map(request id → its ack, or null while it is being applied).
   // The latest of each device's are saved with the session (ANSWERS_SAVED):
   // a request applied just before the engine closed, and sent again by its
@@ -609,6 +620,8 @@ export const createGameHost = ({
         you: Boolean(connection) && seat.device === connection.device,
         // With settings.payment "cycle": whether its device takes its turn to pay.
         ...(settings.payment === "cycle" && seat.device ? { pays: payers.canPay(seat.device, hostSeat.device) } : {}),
+        // In a game of the public lobbies, its player's account.
+        ...accountRow(seat.device),
       })),
       ...seats.watching().map((entry) => ({
         country: entry.was,
@@ -616,6 +629,7 @@ export const createGameHost = ({
         status: "watching",
         held: true,
         you: Boolean(connection) && entry.device === connection.device,
+        ...accountRow(entry.device),
       })),
     ].filter((seat) => fits(seat.country)).slice(0, 64),
     started: seats.started,
@@ -2549,6 +2563,12 @@ export const createGameHost = ({
     // A player's connection (session/host.js onJoin, or the host's own screen).
     join(player) {
       if (stopped || banned.has(player.device)) return;
+      // The account this connection came in with is who the player is now
+      // (a device signed in to another account since is that one); one with
+      // none (a private game's player) has none.
+      const account = accountOfPlayer(player);
+      if (account) accounts.set(player.device, account);
+      else accounts.delete(player.device);
       // A new connection, a new name for its views: the page starts again from a
       // whole view, whatever it held before.
       connections.set(player.id, {

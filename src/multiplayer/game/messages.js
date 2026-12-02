@@ -25,6 +25,7 @@ import { MILITARY_BATCH_MOST } from "../../Game/AI/militaryRating.js";
 import { POLL_LABEL_MAX_CHARS, POLL_OPTION_LIMIT, POLL_QUESTION_MAX_CHARS } from "../../runtime/chatThreads.js";
 import { DIFFICULTY_LEVELS } from "../../runtime/difficulty.js";
 import { PAY_FAILURE_KINDS, REASONING_SENT_MAX } from "../../Game/AI/roundCarrier.js";
+import { ACCOUNT_ID, ACCOUNT_NAME } from "../signaling/publicServers.js";
 
 const DIFFICULTY_IDS = Object.freeze(DIFFICULTY_LEVELS.map((level) => level.id));
 
@@ -96,7 +97,12 @@ const DIFFICULTY_IDS = Object.freeze(DIFFICULTY_LEVELS.map((level) => level.id))
 // Version 18: a player edits a queued order of their own in the Actions panel,
 // through "reword", which may give an order that opens a conversation a new
 // opening line (`chatStarter`).
-export const SHARED_GAME_VERSION = "18";
+// Version 19: public lobbies. The lobby's settings may say how players find
+// the game (`visibility`), and a seat whose player came in through a public
+// lobby names that player's account (`account`: its id and display name, as
+// the lobby stated them), so every screen can offer to report them. A screen
+// from before would refuse every lobby of such a game.
+export const SHARED_GAME_VERSION = "19";
 
 // The documents a player's view holds: the game itself first (a screen that
 // asks for one before the first view arrives waits for it), then the three a
@@ -457,6 +463,12 @@ export const PLAYER_REQUESTS = Object.freeze({
   viewed: obj({ t: literal("viewed"), epoch: EPOCH, rev: REV, ok: bool() }),
 });
 
+// The account a player came in with through a public lobby, as the lobby
+// stamped it on their offer (session/host.js): its public id, which a report
+// names, and its display name. Whether the account is muted stays with the
+// host: it is nobody else's business. Private games have no accounts.
+export const SEAT_ACCOUNT = obj({ id: ACCOUNT_ID, name: ACCOUNT_NAME });
+
 const SEAT = obj({
   country: COUNTRY,
   name: str(40),
@@ -469,7 +481,9 @@ const SEAT = obj({
   // With settings.payment "cycle": its device has said it can pay for a round
   // (the "canPay" request), so it takes its turn.
   pays: bool(),
-}, ["pays"]);
+  // The player's account, in a game of the public lobbies.
+  account: SEAT_ACCOUNT,
+}, ["pays", "account"]);
 
 export const HOST_MESSAGES = Object.freeze({
   lobby: obj({

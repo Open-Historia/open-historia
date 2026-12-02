@@ -60,6 +60,7 @@ import { loadDeviceIdentity } from "../identity.js";
 import { PLAYER_REQUESTS, SHARED_GAME_VERSION } from "../game/messages.js";
 import { relayChannelFactory, usesCustomRelays } from "../signaling/relays.js";
 import { createLobbyConnection, createPublicHosting, lobbyHostChannel, lobbyPeerFactory, publicLobbyRefusal } from "../signaling/lobbyServer.js";
+import { accountSnapshot } from "../../account/session.js";
 import { keptRoomNonce, publicInviteFor, publicRoomFrom, roomIdFor } from "../publicRoom.js";
 import { describeClock, offsetClock, readSignalingClock } from "../client/clock.js";
 import { createGameHost } from "./gameHost.js";
@@ -357,6 +358,11 @@ const boot = async () => {
   let publicRoom = null;
   let lobby = null;
   let publicHosting = null;
+  // The host's own account in a public game ({ id, name }), read when the game
+  // opens: before the game exists, so the host's screen, which says hello as
+  // soon as it does, is never seated without it. This window shares the host's
+  // storage, so it reads the account the host's screen signed in to.
+  let hostAccount = null;
   // People the lobby's player list does not show: those whose connection is
   // being opened, and those the host answered whose connection never opened
   // (session/host.js report). The host's screen names them, because a lobby
@@ -391,7 +397,10 @@ const boot = async () => {
     onHello: ({ device, name }) => {
       // The host's screen is this device, on this origin; nothing else is.
       if (device !== identity.id || !gameHost) return;
-      gameHost.join({ id: SCREEN, device, name });
+      // In a public game the host is a player with an account like every
+      // other (the lobby lists the game under it), and can be reported like
+      // one: its seat names it (gameHost.js accounts).
+      gameHost.join({ id: SCREEN, device, name, ...(hostAccount ? { account: { ...hostAccount } } : {}) });
     },
     onRequest: (message) => gameHost?.receive({ id: SCREEN, device: identity.id, name: "" }, message),
     onBye: () => gameHost?.leave({ id: SCREEN }),
@@ -434,6 +443,10 @@ const boot = async () => {
     loopback.log(fresh);
   });
 
+  const publicLobbyNow = () => {
+    const ban = lobby?.status().ban;
+    return { ...publicHosting.status(), ...(ban ? { ban: { until: ban.until ?? null, reason: String(ban.reason ?? ""), appeal: String(ban.appeal ?? "") } } : {}) };
+  };
   // Plain JSON only: the screen checks it, and refuses a status with anything
   // else in it (an undefined field included).
   const report = () => {
@@ -445,8 +458,10 @@ const boot = async () => {
       // listing, and its token reaches the host only through the lobby.
       token: publicRoom ? "" : token,
       // A public game's place in the listing ({ roomId, listed, code?, error? },
-      // lobbyServer.js createPublicHosting), for the host's screen; null otherwise.
-      publicLobby: publicHosting ? publicHosting.status() : null,
+      // lobbyServer.js createPublicHosting), for the host's screen; null
+      // otherwise. With the ban ({ until, reason, appeal }) when the lobby
+      // banned the host's account, so the screen can say when it ends and why.
+      publicLobby: publicHosting ? publicLobbyNow() : null,
       campaign,
       relays: relays ?? null,
       error: failure || null,
@@ -490,6 +505,8 @@ const boot = async () => {
       const refused = publicLobbyRefusal();
       if (refused) throw new Error(refused);
     }
+    const own = listed ? accountSnapshot() : null;
+    hostAccount = own?.signedIn && own.id ? { id: own.id, name: own.name } : null;
     const docs = await store.read();
     // A stand-in shows a shared game this device joined: it is no game to share
     // (runtime/standInGames.js), whatever it is called.
@@ -911,6 +928,7 @@ const boot = async () => {
         publicHosting = null;
         lobby = null;
         publicRoom = null;
+        hostAccount = null;
         if (unlisting) await Promise.race([unlisting.stop(), new Promise((resolve) => setTimeout(resolve, 3000))]).catch(() => {});
         closingLobby?.close();
         await stopping.stop();
