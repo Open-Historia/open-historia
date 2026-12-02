@@ -252,7 +252,18 @@ const FlagPicker = ({ open, onClose, ownerCode, currentFlag, mapFlags = {}, auth
     ? community.filter((p) => `${p.title} ${p.author} ${p.code || ""} ${p.polity || ""}`.toLowerCase().includes(q))
     : community;
 
-  const pick = (dataUrlOrUrl) => { onPick(dataUrlOrUrl); onClose(); };
+  // An SVG that cannot be used as a flag (server/flagSvg.js) is said here,
+  // before the Workshop's setFlag would quietly refuse it.
+  const pick = (dataUrlOrUrl) => {
+    try {
+      if (dataUrlOrUrl) flagValueForStorage(dataUrlOrUrl);
+    } catch (e) {
+      setError(e?.message || "That flag cannot be used.");
+      return;
+    }
+    onPick(dataUrlOrUrl);
+    onClose();
+  };
 
   // A flag made in the creator: kept in My flags like an upload, so it can be
   // used on other maps, then set on this country.

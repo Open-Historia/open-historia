@@ -85,3 +85,11 @@ test("old saves read as before: flagcdn addresses, PNG uploads and a polity reco
     assert.equal(next.Borduria, "data:image/png;base64,CCCC");
   });
 });
+
+test("the Workshop's flag door cleans SVG flags the same way, and its picker says when one cannot be used", async () => {
+  const fs = await import("node:fs");
+  const doc = fs.readFileSync(new URL("../Editor/useMapDocument.js", import.meta.url), "utf8");
+  assert.match(doc, /value = dataUrl \? flagValueForStorage\(dataUrl\) : dataUrl;/);
+  const picker = fs.readFileSync(new URL("../Editor/FlagPicker.jsx", import.meta.url), "utf8");
+  assert.match(picker, /if \(dataUrlOrUrl\) flagValueForStorage\(dataUrlOrUrl\);/);
+});
