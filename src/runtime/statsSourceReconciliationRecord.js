@@ -38,10 +38,12 @@ export const normalizeStatSourceReconciliations = (value) => {
         || typeof entry.legacyKey !== "string" || !STAT_INDEX_KEY_PATTERN.test(entry.legacyKey)
         || typeof entry.cardKey !== "string" || !STAT_INDEX_KEY_PATTERN.test(entry.cardKey)
         || typeof entry.nativeMetric !== "string" || !Object.hasOwn(NATIONAL_NATIVE_METRICS, entry.nativeMetric)
-        || (NATIONAL_NATIVE_METRICS[entry.nativeMetric].presentationOnly && !["intelligenceService", "militaryPower", "militaryReadiness"].includes(entry.nativeMetric))
+        || (NATIONAL_NATIVE_METRICS[entry.nativeMetric].presentationOnly && !["intelligenceService", "militaryPower", "militaryReadiness", "treasuryCash"].includes(entry.nativeMetric))
         || (["intelligenceService", "militaryReadiness"].includes(entry.nativeMetric) && (!Number.isInteger(entry.nativeValueAtReview) || entry.nativeValueAtReview < 0 || entry.nativeValueAtReview > 100))
         || (entry.nativeMetric === "militaryPower" && entry.nativeValueAtReview < 0)
-        || !finite(entry.legacyValue) || !finite(entry.nativeValueAtReview)
+        || !finite(entry.legacyValue)
+        || (entry.nativeMetric === "treasuryCash" ? Object.hasOwn(entry, "nativeValueAtReview") : !finite(entry.nativeValueAtReview))
+        || Object.hasOwn(entry, "nativeCashMinorAtReview") || Object.hasOwn(entry, "nativeCashSourceAtReview")
         || (entry.nativeMetric === "gdpGrowthMonthly"
           ? !matchesMonthlyProjection(entry)
           : Object.hasOwn(entry, "nativeAnnualGrowthAtReview"))
@@ -59,7 +61,7 @@ export const normalizeStatSourceReconciliations = (value) => {
       legacyKey: entry.legacyKey,
       nativeMetric: entry.nativeMetric,
       legacyValue: entry.legacyValue,
-      nativeValueAtReview: entry.nativeValueAtReview,
+      ...(entry.nativeMetric === "treasuryCash" ? {} : { nativeValueAtReview: entry.nativeValueAtReview }),
       ...(entry.nativeMetric === "gdpGrowthMonthly" ? { nativeAnnualGrowthAtReview: entry.nativeAnnualGrowthAtReview } : {}),
       date: entry.date,
       round: entry.round,

@@ -19701,5 +19701,12 @@
   "Review relationship": "Relatie beoordelen",
   "Resolve the conflicting scores before saving. Other draft changes will be preserved.": "Los de tegenstrijdige scores op vóór het opslaan. Andere conceptwijzigingen blijven behouden.",
   "To change the native scenario relationship itself, remove the conflicting fact and edit the relationship in the Map Editor.": "Om de basisrelatie in het scenario zelf te wijzigen, verwijder je het tegenstrijdige feit en bewerk je de relatie in de kaarteditor.",
-  "Use existing score and wording": "Bestaande score en tekst gebruiken"
+  "Use existing score and wording": "Bestaande score en tekst gebruiken",
+  "Select a public audience": "Kies het publieke doelpubliek",
+  "Military readiness is required for complete national assessments because the Statistics layout uses it. Unknown readings remain unassessed.": "Militaire paraatheid is vereist voor volledige nationale beoordelingen omdat de statistiekindeling deze gebruikt. Onbekende waarden blijven onbeoordeeld.",
+  "The scenario Statistics definition changed while this editor was open. Reload before editing statistics.": "De statistiekdefinitie van het scenario is gewijzigd terwijl deze editor openstond. Laad opnieuw voordat je statistieken bewerkt.",
+  "These values come from this scenario's canonical Stats definition. Only explicitly changed metrics are saved. A blank metric is unset, not zero. Native bindings use their canonical sources; independent metrics keep their own values. Calculated readings and ledger-owned cash are read-only here. Native currency amounts are in modeled 2026 USD.": "Deze waarden komen uit de canonieke statistiekdefinitie van het scenario. Alleen expliciete wijzigingen worden opgeslagen. Een leeg veld is niet ingesteld, niet nul. Native koppelingen gebruiken hun canonieke bronnen; onafhankelijke statistieken behouden hun waarden. Berekende waarden en kasgeld in het grootboek zijn hier alleen-lezen. Native valutabedragen zijn in gemodelleerde USD van 2026.",
+  "(2026 USD)": "(USD van 2026)",
+  "{{label}} (2026 USD) (live intelligence)": "{{label}} (USD van 2026) (actuele inlichtingen)",
+  "{{label}} (2026 USD)": "{{label}} (USD van 2026)"
 }

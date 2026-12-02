@@ -161,6 +161,7 @@ import { militaryReadinessOf } from "../../runtime/militaryStats.js";
 import { describeCountryStatsForAdvisor, normalizeCountryStatsHistory } from "../../runtime/countryStats.js";
 import { describeWorldLedgersForAdvisor, polityEntry } from "./advisorLedgers.js";
 import { loadStatSheetDefinition } from "../../runtime/statsSheet.js";
+import { describeProjectStatTargets } from "../../runtime/projectEngine.js";
 import { renderReminders } from "../../runtime/gmChanges.js";
 import { describeGoalForAdvisor, playerGoalOf } from "../../runtime/playerGoal.js";
 import { describeReportsForPrompt, normalizeReports } from "../../runtime/reports.js";
@@ -3679,7 +3680,7 @@ Example of a table that earns its place:
 // that if the advisor never opens one, nothing will — hence the instruction to
 // open one whenever a sustained effort is actually settled on, rather than
 // waiting to be asked.
-const buildAdvisorProjectsDirective = (projectsSummary) => `[Projects & Operations]
+const buildAdvisorProjectsDirective = (projectsSummary, statDefinition) => `[Projects & Operations]
 The player has a Projects & Operations board: their long-term efforts — research and industrial programmes, construction projects, military and covert operations, sustained political campaigns — and the projects of other countries their services know of. The engine runs every project by itself: each day its owner's budget pays its monthly cost, and the work moves at the pace its plan, its funding and the country's economy and stability allow. Its checkpoints, its completion and what it then does to the world (its effects) are the engine's. The player starts their own projects from the Projects tab (a name and a goal, then a plan they accept or discard), sets each one's funding — none, low, normal or high: what it costs a month and how fast it goes — and may call one off. Neither you nor they move a project's progress or its dates.
 
 You can change the board directly from this conversation, with no separate confirmation step, in a fenced \`\`\`projects block:
@@ -3691,6 +3692,7 @@ That is all you can do to the board. You never move a project's progress, comple
 
 [How a Plan Is Written]
 durationDays: the days of work at normal funding (14 to 3650), as long as it would really take in this era and this country. monthlyCost: for monetary Projects, what it costs a month at normal funding in constant 2026 USD accounting units, never domestic currency (e.g. lev) or the player's display currency; the country's Project allowance is about 2% of canonical GDP a year (adjusted for deficit and debt), and one Project may cost at most half of it per month at creation. In non-monetary scenarios set monthlyCost to 0; no cash is recorded. milestones: two to five checkpoints, each at the share of the work when it is reached (atProgress, 1-99). effects: what it does to the world once, when done. ${PROJECT_EFFECTS_RULE}
+Scenario metric targets: ${describeProjectStatTargets(statDefinition) || "[]"} Use only listed independent customStats keys; if a valid measurable benefit is uncertain, open a planning entry without a plan for review.
 
 [Whose project it is]
 A project the board marks with another country's name is THEIRS: the player only watches it. If they tell you to cancel, fund or otherwise steer another government's programme, REFUSE in one sentence — nobody here holds that lever — and send no op for it. Offer instead what they can do: their OWN effort against it (sabotage, a covert operation, diplomatic pressure, an embargo, outbuilding them), which is a project of theirs you may open once they settle on it. Their programme runs on until the world's events stop it.
@@ -3830,11 +3832,10 @@ ${lines.join("\n")}${more > 0 ? `\n…and ${more} more.` : ""}`;
 // country), with the scenario's own labels when it defines a custom sheet, and
 // the recorded samples its Advanced statistics chart. A definition that fails
 // to load still leaves the standard figures.
-async function describePlayerStatsForAdvisor(worldData, country, displayCurrency) {
+async function describePlayerStatsForAdvisor(worldData, country, displayCurrency, definition) {
     const name = String(country || "").trim();
     const sheet = polityEntry(worldData?.countryStats, name);
     if (!sheet) return "";
-    const definition = await loadStatSheetDefinition().catch(() => null);
     return describeCountryStatsForAdvisor(sheet, {
         name,
         definition,
@@ -3920,7 +3921,8 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
         plannedActions: PLANNED_ACTIONS_IN_ACTION_PLANNING,
     };
     const helperValues = resolveHelperValues(promptPack.helpers, variables);
-    const officialStats = await describePlayerStatsForAdvisor(worldData, gameData?.country || "", gameData?.economicDisplayCurrency);
+    const statDefinition = await loadStatSheetDefinition().catch(() => null);
+    const officialStats = await describePlayerStatsForAdvisor(worldData, gameData?.country || "", gameData?.economicDisplayCurrency, statDefinition);
 
     // The briefing and the rules also ride inside the world summary; keep one
     // copy of each, as runJsonTask does for the gameplay tasks.
@@ -3986,7 +3988,7 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
         ].join("\n") : "",
         discussionOnly || meetingMode ? "" : ADVISOR_INSTITUTION_DRAFT_DIRECTIVE,
         discussionOnly || meetingMode ? "" : ADVISOR_DEPLOY_DIRECTIVE,
-        discussionOnly ? "" : buildAdvisorProjectsDirective(variables.projectsSummary),
+        discussionOnly ? "" : buildAdvisorProjectsDirective(variables.projectsSummary, statDefinition),
         // Subordinations as the PLAYER knows them (runtime/puppets.js). worldData
         // is already the world as the player has been shown it (viewAsSeen), so a
         // subordination a still-unrevealed event installed is not on it yet —

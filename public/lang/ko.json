@@ -19701,5 +19701,12 @@
   "Review relationship": "관계 검토",
   "Resolve the conflicting scores before saving. Other draft changes will be preserved.": "저장하기 전에 점수 충돌을 해결하세요. 초안의 다른 변경 사항은 유지됩니다.",
   "To change the native scenario relationship itself, remove the conflicting fact and edit the relationship in the Map Editor.": "시나리오의 기본 관계 자체를 변경하려면 충돌하는 항목을 제거하고 지도 편집기에서 관계를 편집하세요.",
-  "Use existing score and wording": "기존 점수와 설명 사용"
+  "Use existing score and wording": "기존 점수와 설명 사용",
+  "Select a public audience": "공개 성명의 대상 선택",
+  "Military readiness is required for complete national assessments because the Statistics layout uses it. Unknown readings remain unassessed.": "통계 레이아웃에서 사용하므로 국가 평가를 완료하려면 군사 대비태세가 필요합니다. 알 수 없는 값은 미평가 상태로 유지됩니다.",
+  "The scenario Statistics definition changed while this editor was open. Reload before editing statistics.": "편집기가 열려 있는 동안 시나리오 통계 정의가 변경되었습니다. 편집하기 전에 다시 불러오세요.",
+  "These values come from this scenario's canonical Stats definition. Only explicitly changed metrics are saved. A blank metric is unset, not zero. Native bindings use their canonical sources; independent metrics keep their own values. Calculated readings and ledger-owned cash are read-only here. Native currency amounts are in modeled 2026 USD.": "이 값은 시나리오의 정식 통계 정의에서 가져옵니다. 명시적인 변경만 저장됩니다. 빈 지표는 미설정 상태이며 0이 아닙니다. 네이티브 연결은 정식 원본을 사용하고 독립 지표는 자체 값을 유지합니다. 계산된 값과 재정 원장의 현금은 여기에서 읽기 전용입니다. 네이티브 통화 금액은 2026년 모델 USD 단위입니다.",
+  "(2026 USD)": "(2026년 미국 달러)",
+  "{{label}} (2026 USD) (live intelligence)": "{{label}} (2026년 미국 달러) (현재 정보기관 평가)",
+  "{{label}} (2026 USD)": "{{label}} (2026년 미국 달러)"
 }

@@ -390,3 +390,17 @@ test("historical worklist isolates large candidates and counts verification batc
   assert.equal(summary.pending,2);
   assert.equal(summary.estimatedCallsRemaining,2);
 });
+
+test("Facts V3 remaining-call estimates account for completed multi-call actors", async () => {
+  const { FACT_ACTOR_CONTRACT } = await import("../politicalWorldV3/factActorTask.js");
+  const checkpoint = base(["A"]);
+  checkpoint.actorGenerationContract = FACT_ACTOR_CONTRACT;
+  checkpoint.coverage["political-actor"] = ["A"];
+  checkpoint.coverage["governing-alignment"] = ["A"];
+  const initial = summarizePoliticalWorldV2Worklist({checkpoint,inputs});
+  checkpoint.modelCallMetrics = Array.from({length:5},(_,i)=>({call:i+1,type:"political-actor",targets:["A"]}));
+  checkpoint.modelCallMetrics.push({call:6,type:"political-actor",targets:["B"]});
+  const revised = summarizePoliticalWorldV2Worklist({checkpoint,inputs});
+  assert.equal(revised.pending,initial.pending);
+  assert.equal(revised.estimatedCallsRemaining-initial.estimatedCallsRemaining,7);
+});

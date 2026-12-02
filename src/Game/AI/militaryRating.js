@@ -110,10 +110,10 @@ export const describeMilitary = (military, population = 0) => {
 //   rated      [{ name, military, population? }]: the polities already rated, the scale it keeps to
 //   date, era, rules   the scenario's date, the era its wars are fought in (0 to 3, or null), its own rules
 // Returns { systemPrompt, userMessage, asked }: `asked`, the exact names an answer may give figures for.
-export const militaryRatingRequest = ({ polities = [], pickFrom = [], pick = MILITARY_BATCH_MOST, rated = [], date = "", era = null, rules = "" } = {}) => {
+export const militaryRatingRequest = ({ polities = [], pickFrom = [], pick = MILITARY_BATCH_MOST, rated = [], date = "", era = null, rules = "", includeReadiness = false } = {}) => {
   const picking = list(polities).length === 0 && list(pickFrom).length > 0;
   const asked = (picking ? list(pickFrom) : list(polities).slice(0, MILITARY_BATCH_MOST))
-    .map((entry) => ({ name: clean(entry?.name), note: clean(entry?.note), population: people(entry?.population) }))
+    .map((entry) => ({ name: clean(entry?.name), note: clean(entry?.note), population: people(entry?.population), group: entry?.group === true }))
     .filter((entry) => entry.name)
     .slice(0, picking ? MILITARY_SCALE_MOST : MILITARY_BATCH_MOST);
   const most = Math.max(1, Math.min(MILITARY_BATCH_MOST, Math.floor(Number(pick) || MILITARY_BATCH_MOST)));
@@ -126,6 +126,7 @@ export const militaryRatingRequest = ({ polities = [], pickFrom = [], pick = MIL
     MILITARY_RELATIVE_LINE,
     "Each of these is a whole number from 0 to 100, where 50 is an ordinary army of its era:",
     ...MILITARY_FIGURE_LINES,
+    ...(includeReadiness ? ["The scenario displays native military readiness. Assess readiness for each requested national polity where the era and scenario support an estimate; a missing reading leaves its assessment incomplete. Do not copy military power or invent a neutral default. Group readiness remains optional."] : []),
     "population: its people, as a plain count, for every polity you rate (a polity whose people you are given: that figure).",
     "Go by the era, the world as described and what is said of each polity. Leave out a figure you cannot judge.",
     "",
@@ -136,7 +137,7 @@ export const militaryRatingRequest = ({ polities = [], pickFrom = [], pick = MIL
       : "One entry for every polity you are asked to rate, in the order given, each under the exact name given.",
   ].join("\n");
   // (What the scenario says of a polity it is asked to rate; not of every polity of a world it picks from.)
-  const line = (entry) => `- ${entry.name}${entry.population > 0 ? `; its people ${entry.population}` : ""}${!picking && entry.note ? `; what the scenario says of it: ${entry.note.slice(0, 400)}` : ""}`;
+  const line = (entry) => `- ${entry.name}${includeReadiness && entry.group ? " (group)" : ""}${entry.population > 0 ? `; its people ${entry.population}` : ""}${!picking && entry.note ? `; what the scenario says of it: ${entry.note.slice(0, 400)}` : ""}`;
   const userMessage = [
     clean(date) ? `The scenario's date: ${clean(date)}` : "",
     Number.isInteger(era) && ERA_LABELS[era] ? `The era its wars are fought in: ${ERA_LABELS[era]}` : "",

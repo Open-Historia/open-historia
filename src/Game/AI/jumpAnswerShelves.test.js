@@ -366,3 +366,21 @@ test("typed object-style schedule annotations recover only exact existing schedu
   assert.equal(reshelveJumpAnswer(bad).payload.politicalClaims,bad.politicalClaims);
  }
 });
+
+test("STATS8-003/005: explicitly addressed root political operations and order outcomes survive; unresolved records remain for strict salvage",()=>{
+  const op={op:"set-government",polityKey:"Aland",argsJson:JSON.stringify({patch:{nextElection:{status:"scheduled",kind:"head-of-state",earliestDate:"2026-01-31",latestDate:"2026-01-31"}}})};
+  const other={op:"replace-leader",polityKey:"Bland",argsJson:JSON.stringify({office:"headOfState",leader:"New leader"})};
+  const events=[{id:"e1",date:"2026-01-03",title:"Succession",description:"A government change.",impacts:{}},{id:"e2",date:"2026-01-01",title:"Election announced",description:"A date is set.",impacts:{}}];
+  const raw=answer(events,{politicalActorOps:JSON.stringify([{...op,eventId:"e2",eventIndex:1},{...other,eventIndex:0},{...other,eventId:"missing"},{...other,eventId:"e2",eventIndex:0},other]),actionOutcomeAssociations:[{actionId:"order-1",eventId:"e2"},{actionId:"order-2",eventIndex:0},{actionId:"ambiguous",eventIndex:0},{actionId:"ambiguous",eventIndex:1}]});
+  const before=structuredClone(raw),{payload,moved}=reshelveJumpAnswer(raw);
+  assert.deepEqual(raw,before);assert.equal(moved.length,4);
+  assert.deepEqual(payload.events[1].impacts,{politicalActorOps:[op],actionIds:["order-1"]});
+  assert.deepEqual(payload.events[0].impacts,{politicalActorOps:[other],actionIds:["order-2"]});
+  assert.equal(payload.politicalActorOps.length,3);assert.equal(payload.actionOutcomeAssociations.length,2);
+  const {politicalActorOps:_unbound,actionOutcomeAssociations:_ambiguous,...canonical}=payload;
+  assert.equal(validateGameplayPayload("jumpForward",canonical).valid,true);
+  const duplicate=reshelveJumpAnswer(answer([{...events[0],impacts:{politicalActorOps:[other],actionIds:["order-2"]}}],{politicalActorOps:[{...other,eventIndex:0}],actionOutcomeAssociations:[{actionId:"order-2",eventIndex:0}]})).payload;
+  assert.deepEqual(duplicate.events[0].impacts,{politicalActorOps:[other],actionIds:["order-2"]});
+  assert.equal(Object.hasOwn(duplicate,"politicalActorOps"),false);
+  assert.equal(Object.hasOwn(duplicate,"actionOutcomeAssociations"),false);
+});

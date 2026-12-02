@@ -710,7 +710,7 @@ export const describeProjectStatTargets = (definitionInput) => {
 // COST_SHARE_OF_BUDGET_MOST of the owner's budget, and each custom figure it
 // moves bounded against what that figure is now. `sheetFor(country)` gives the
 // sheet of a country another effect names (the owner's when it names none).
-export const boundPlanForOwner = (plan, sheet, { sheetFor = () => sheet, statDefinition = null, owner = "", resolveOwner = value => value } = {}) => {
+export const boundPlanForOwner = (plan, sheet, { sheetFor = () => sheet, statDefinition = null, owner = "", resolveOwner = value => value, resolveRelationOwner = resolveOwner } = {}) => {
   const issue = projectStatTargetIssue(plan, statDefinition);
   if (issue) throw new Error(issue);
   const expanded = plan?.benefitVersion === PROJECT_BENEFIT_VERSION;
@@ -747,7 +747,12 @@ export const boundPlanForOwner = (plan, sheet, { sheetFor = () => sheet, statDef
   }
   const contracts = new Map(customKeysOf(normalized.effects, normalized.yields)
     .filter(key => rowByKey.has(key)).map(key => [key, customContractFromRow(rowByKey.get(key))]));
-  const bound = (effects, scale) => effects.map(effect => {
+  // A bilateral benefit has no self-target. Drop it before pricing/admission;
+  // reviewed plans still reject any omitted benefit through their existing checks.
+  // Compare canonical identities even when a legacy plan keeps old sheet lookup.
+  const ownRelation = effect => effect.type === "relation" && owner &&
+    sameName(resolveRelationOwner(effect.country) || effect.country, resolveRelationOwner(owner) || owner);
+  const bound = (effects, scale) => effects.filter(effect => !ownRelation(effect)).map(effect => {
     if (effect.type !== "stat") return effect;
     const contract = statMeasure(effect.stat) === "custom" ? contracts.get(effect.stat.slice("customStats.".length)) : null;
     if (!contract) return { ...effect, change: boundStatChange(effect.stat, effect.change, targetSheet(effect), scale, normalized.benefitVersion) };
@@ -878,12 +883,13 @@ export const acceptProjectPlanForOwner = (plan, sheet, options = {}) =>
 // owner lookup; versioned plans resolve every target before pricing.
 export const acceptProjectPlanInWorld = (plan, world, owner, statDefinition = null) => {
   const readSheet = projectPlanHasReadiness(plan) ? projectStatSheetOf : sheetOf;
+  const resolveRelationOwner = createOwnerResolver(buildOwnerAliasMap(world?.polityOverrides));
   const resolveOwner = plan?.benefitVersion === PROJECT_BENEFIT_VERSION || statDefinition || projectPlanHasReadiness(plan)
-    ? createOwnerResolver(buildOwnerAliasMap(world?.polityOverrides))
+    ? resolveRelationOwner
     : value => value;
   const canonical = resolveOwner(owner) || owner;
   return acceptProjectPlanForOwner(plan, canonical ? readSheet(world, canonical) : null, {
-    owner: canonical, resolveOwner, sheetFor: country => readSheet(world, resolveOwner(country) || country),
+    owner: canonical, resolveOwner, resolveRelationOwner, sheetFor: country => readSheet(world, resolveOwner(country) || country),
     statDefinition, fundingMode: projectFundingMode(world),
   });
 };

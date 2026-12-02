@@ -19701,5 +19701,12 @@
   "Review relationship": "संबंध की समीक्षा करें",
   "Resolve the conflicting scores before saving. Other draft changes will be preserved.": "सहेजने से पहले परस्पर विरोधी स्कोर का समाधान करें। मसौदे के अन्य बदलाव सुरक्षित रहेंगे।",
   "To change the native scenario relationship itself, remove the conflicting fact and edit the relationship in the Map Editor.": "परिदृश्य का मूल संबंध बदलने के लिए टकराव वाला तथ्य हटाएँ और मानचित्र संपादक में संबंध संपादित करें।",
-  "Use existing score and wording": "मौजूदा स्कोर और विवरण का उपयोग करें"
+  "Use existing score and wording": "मौजूदा स्कोर और विवरण का उपयोग करें",
+  "Select a public audience": "सार्वजनिक वक्तव्य के श्रोता चुनें",
+  "Military readiness is required for complete national assessments because the Statistics layout uses it. Unknown readings remain unassessed.": "पूर्ण राष्ट्रीय आकलन के लिए सैन्य तत्परता आवश्यक है क्योंकि आँकड़ों का लेआउट इसका उपयोग करता है। अज्ञात मानों का आकलन नहीं किया जाता।",
+  "The scenario Statistics definition changed while this editor was open. Reload before editing statistics.": "इस संपादक के खुले रहने के दौरान परिदृश्य की सांख्यिकी परिभाषा बदल गई। संपादन से पहले पुनः लोड करें।",
+  "These values come from this scenario's canonical Stats definition. Only explicitly changed metrics are saved. A blank metric is unset, not zero. Native bindings use their canonical sources; independent metrics keep their own values. Calculated readings and ledger-owned cash are read-only here. Native currency amounts are in modeled 2026 USD.": "ये मान परिदृश्य की प्रामाणिक सांख्यिकी परिभाषा से आते हैं। केवल स्पष्ट परिवर्तन सहेजे जाते हैं। रिक्त मान अनिर्धारित है, शून्य नहीं। मूल खेल से जुड़े मान प्रामाणिक स्रोतों का उपयोग करते हैं; स्वतंत्र मापदंड अपने मान रखते हैं। गणना किए गए मान और खाते की नकदी यहाँ केवल पढ़ने के लिए हैं। मूल मुद्रा राशि 2026 के मॉडल किए गए USD में है।",
+  "(2026 USD)": "(2026 अमेरिकी डॉलर)",
+  "{{label}} (2026 USD) (live intelligence)": "{{label}} (2026 अमेरिकी डॉलर) (वर्तमान खुफिया आकलन)",
+  "{{label}} (2026 USD)": "{{label}} (2026 अमेरिकी डॉलर)"
 }

@@ -6873,7 +6873,7 @@ export const applyProjectOpsToWorld = ({
   const resolveOwner = createOwnerResolver(buildOwnerAliasMap(nextWorld.polityOverrides));
   const resolved = normalizeArray(ops).map((raw) => resolveProjectOpOwner(withoutBelief(raw), resolveOwner));
   const refused = new Set();
-  const player = normalizeOptionalString(playerCountry);
+  const player = resolveOwner(normalizeOptionalString(playerCountry)) || normalizeOptionalString(playerCountry);
   const isPlayersOwn = (owner) => !normalizeOptionalString(owner) || samePolityName(owner, player);
 
   const allowed = resolved.filter((raw) => {

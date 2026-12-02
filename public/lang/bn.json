@@ -19710,5 +19710,12 @@
   "Review relationship": "সম্পর্ক পর্যালোচনা করুন",
   "Resolve the conflicting scores before saving. Other draft changes will be preserved.": "সংরক্ষণের আগে পরস্পরবিরোধী স্কোরের সমাধান করুন। খসড়ার অন্য পরিবর্তনগুলো সংরক্ষিত থাকবে।",
   "To change the native scenario relationship itself, remove the conflicting fact and edit the relationship in the Map Editor.": "দৃশ্যপটের মূল সম্পর্কটি বদলাতে বিরোধপূর্ণ তথ্য সরিয়ে মানচিত্র সম্পাদকে সম্পর্কটি সম্পাদনা করুন।",
-  "Use existing score and wording": "বিদ্যমান স্কোর ও বর্ণনা ব্যবহার করুন"
+  "Use existing score and wording": "বিদ্যমান স্কোর ও বর্ণনা ব্যবহার করুন",
+  "Select a public audience": "জনসমক্ষে প্রকাশের জন্য শ্রোতা নির্বাচন করুন",
+  "Military readiness is required for complete national assessments because the Statistics layout uses it. Unknown readings remain unassessed.": "পরিসংখ্যানের বিন্যাসে সামরিক প্রস্তুতি ব্যবহৃত হওয়ায় পূর্ণাঙ্গ জাতীয় মূল্যায়নের জন্য এটি প্রয়োজন। অজানা মান মূল্যায়নহীন থাকবে।",
+  "The scenario Statistics definition changed while this editor was open. Reload before editing statistics.": "সম্পাদক খোলা থাকার সময় দৃশ্যপটের পরিসংখ্যানের সংজ্ঞা বদলেছে। সম্পাদনার আগে পুনরায় লোড করুন।",
+  "These values come from this scenario's canonical Stats definition. Only explicitly changed metrics are saved. A blank metric is unset, not zero. Native bindings use their canonical sources; independent metrics keep their own values. Calculated readings and ledger-owned cash are read-only here. Native currency amounts are in modeled 2026 USD.": "মানগুলি দৃশ্যপটের প্রামাণ্য পরিসংখ্যান সংজ্ঞা থেকে আসে। শুধু স্পষ্ট পরিবর্তন সংরক্ষিত হয়। ফাঁকা মান অনির্ধারিত, শূন্য নয়। নেটিভ সংযোগ প্রামাণ্য উৎস ব্যবহার করে, স্বাধীন সূচক নিজস্ব মান রাখে। গণনাকৃত মান ও খতিয়ানের নগদ এখানে শুধু পঠনযোগ্য। নেটিভ মুদ্রার পরিমাণ ২০২৬ মডেলের USD-তে।",
+  "(2026 USD)": "(২০২৬ মার্কিন ডলার)",
+  "{{label}} (2026 USD) (live intelligence)": "{{label}} (২০২৬ মার্কিন ডলার) (বর্তমান গোয়েন্দা মান)",
+  "{{label}} (2026 USD)": "{{label}} (২০২৬ মার্কিন ডলার)"
 }

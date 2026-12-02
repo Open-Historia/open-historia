@@ -21,7 +21,7 @@ import { getPoliticalProfile } from "../../runtime/politicalActors.js";
 import StorageProblemNotice from "./storageProblemNotice.jsx";
 import AdvisorRecipients from "./AdvisorRecipients.jsx";
 import AdvisorMic from "./AdvisorMic.jsx";
-import { describeReplyProblems, extractFencedJson, looksLikeProjectOps } from "./advisorBlocks.js";
+import { describeReplyProblems, extractProjectBlocks, looksLikeProjectOps } from "./advisorBlocks.js";
 import { reviewAdvisorActionProposals, advisorActionCardState, mergeAdvisorActionReceiptIntoView } from "./advisorActionReview.js";
 import { approveAdvisorAction, cancelApprovedAdvisorAction } from "./advisorActionApproval.js";
 import { applyAdvisorProjectProposal, canAdvisorApplyProjectOps } from "./advisorProjectRouting.js";
@@ -1515,7 +1515,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
 
         // `round` rides along with the date for applyAdvisorProjects — see its
         // comment for why a project update without one reads as stale.
-        const { gameDate, round: gameRound } = await readJson(JSON_URLS.game, {
+        const { gameDate, round: gameRound, country: playerCountry } = await readJson(JSON_URLS.game, {
             defaultValue: { gameDate: null, round: 0 },
             force: true,
         }).catch(() => ({ gameDate: null, round: 0 }));
@@ -1594,7 +1594,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
                             : await prepareAdvisorGroupMemberReply({
                                 ...record, replyId, recipient: currentRecipient,
                                 allowedUnitTypes: Array.isArray(moment.world?.allowedUnitTypes) ? moment.world.allowedUnitTypes : null,
-                                gameDate, round: gameRound, mutateWorldState, applyProjectOpsToWorld, loadStatDefinition: loadStatSheetDefinition,
+                                gameDate, round: gameRound, playerCountry, mutateWorldState, applyProjectOpsToWorld, loadStatDefinition: loadStatSheetDefinition,
                                 currentActions: await readJson(JSON_URLS.actions, { force: true }),
                             })),
                         time: askedOn, at: new Date().toISOString(),
@@ -1648,7 +1648,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
                         entries: staged.map((record) => ({
                             speakerId: record.speakerId, proposal: record.projectOps,
                         })),
-                        gameDate, round: gameRound, mutateWorldState, applyProjectOpsToWorld, loadStatDefinition: loadStatSheetDefinition,
+                        gameDate, round: gameRound, playerCountry, mutateWorldState, applyProjectOpsToWorld, loadStatDefinition: loadStatSheetDefinition,
                         onRefused: (speakerId, reason) => refusedBySpeaker.set(speakerId, reason),
                     });
                     const at = new Date().toISOString();
@@ -1731,22 +1731,28 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             // enough to be cut off mid-array by the reply token cap.
             const { json: projectsProposal, truncated: projectsTruncated, reason: projectsReason,
                 dropped: projectsDropped, excerpt: projectsExcerpt } =
-                extractFencedJson(reply, "projects", { salvageTruncated: true });
+                extractProjectBlocks(reply, { salvageTruncated: true });
             const canApplyProjects = canAdvisorApplyProjectOps(threadId, recipient);
             // In a shared game the host's refusal, in its words: it was told as
             // a reply whose entries named no project on the board.
             let projectsRefusal = "";
+            const projectPlanIssues = [];
             const projectsSummary = canApplyProjects
                 ? await applyAdvisorProjectProposal({
                     proposal: projectsProposal,
                     gameDate,
                     round: gameRound,
+                    playerCountry,
                     mutateWorldState,
                     applyProjectOpsToWorld,
                     loadStatDefinition: loadStatSheetDefinition,
+                    onPlanRefused: issue => projectPlanIssues.push(issue),
                 }).catch((error) => {
                     if (error?.refusedByHost) projectsRefusal = String(error.message || "");
-                    else console.error("Failed to apply advisor-proposed projects:", error);
+                    else {
+                        projectPlanIssues.push(String(error?.message || error));
+                        console.error("Failed to apply advisor-proposed projects:", error);
+                    }
                     return null;
                 }) : null;
             // Every way this can fail used to look identical to the player: a wall
@@ -1757,17 +1763,17 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             const projectsProblem = !canApplyProjects ? ""
                 : projectsRefusal ? "refused"
                 : projectsSummary
-                    ? (projectsTruncated ? "truncated" : (projectsDropped > 0 ? "partial" : ""))
-                    : (looksLikeProjectOps(reply) ? (projectsTruncated ? "truncated-empty" : "unusable") : "");
+                    ? (projectPlanIssues.length ? "partial" : projectsTruncated ? "truncated" : projectsDropped > 0 ? "partial" : "")
+                    : (projectPlanIssues.length ? "unusable" : looksLikeProjectOps(reply) ? (projectsTruncated ? "truncated-empty" : "unusable") : "");
             // "None of the ops applied" is a distinct failure from "we could not
             // read them": the block parsed fine and every op named a project that
             // does not exist. Telling them apart is the difference between "ask
             // again" and "it is trying to update something that was never opened".
             const projectsDetail = projectsProblem === "refused" ? projectsRefusal
                 : projectsProblem === "partial"
-                ? `${projectsDropped} entr${projectsDropped === 1 ? "y was" : "ies were"} malformed and skipped.`
+                ? [...projectPlanIssues, ...(projectsDropped ? [`${projectsDropped} entr${projectsDropped === 1 ? "y was" : "ies were"} malformed and skipped.`] : []), ...(projectsTruncated ? ["The AI proposal was cut short."] : [])].join("; ")
                 : projectsProblem === "unusable"
-                    ? (projectsReason || "every entry referred to a project that is not on the board")
+                    ? (projectPlanIssues.join("; ") || projectsReason || "every entry referred to a project that is not on the board")
                     : "";
             // The desktop build has no developer tools bound, so the text that
             // actually broke has to reach the screen or it is unreportable.

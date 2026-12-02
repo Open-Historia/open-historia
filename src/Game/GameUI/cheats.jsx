@@ -71,9 +71,11 @@ import { switchPlayerControl } from "../../runtime/playerControlSwitch.js";
 import { createSerialQueue } from "../../runtime/serialQueue.js";
 import { annexationImpacts, regionOwnerNow, regionsHeldBy } from "../../runtime/gmAnnex.js";
 import { polityNameInUse } from "../../runtime/gmPolityNames.js";
-import { changedEditorFields, countryCustomStatEditFromForm, countryCustomStatFormFromSheet, compositionEditorKey, countryStatPatchFromForm, editorStateChanged } from "./countryEditorStats.js";
+import { changedEditorFields, countryCustomStatEditFromForm, countryCustomStatFormFromSheet, countryEditorTreasuryText, countryNativeStatEditBlocker, compositionEditorKey, countryStatPatchFromForm, editorStateChanged } from "./countryEditorStats.js";
 import { loadStatSheetDefinition } from "../../runtime/statsSheet.js";
 import { isIntelligenceRated } from "../../runtime/spycraft.js";
+import { nationalTreasuryView } from "../../runtime/nationalTreasuryView.js";
+import { isSharedGame } from "../../runtime/humanPolities.js";
 import { economicCurrencySymbol, economicDisplayUnitLabel, fromDisplayCurrency, normalizeEconomicDisplayCurrency, toDisplayCurrency } from "../../runtime/economicDisplayCurrency.js";
 import {
     COUNTRY_CAPABILITY_FIELDS,
@@ -738,6 +740,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                 const gdp = Number(sheet?.economy?.gdp);
                 const perCapita = Number(sheet?.economy?.gdpPerCapita);
 
+                const treasuryCash = countryEditorTreasuryText(nationalTreasuryView(world, gameData, { target, shared: isSharedGame(gameData) }), gameData?.gameDate);
                 const loadedCapabilities = countryCapabilityFormFromWorld(world, target);
                 const loadedPolitics = politicalEditorStateFromWorld(world, target);
                 const loadedForm = {
@@ -775,7 +778,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                     statsDefinition,
                     statsError: statsRead.error,
                     liveIntelligence,
-                    customStats: countryCustomStatFormFromSheet({ sheet, definition: statsDefinition, liveIntelligence }),
+                    customStats: countryCustomStatFormFromSheet({ sheet, definition: statsDefinition, liveIntelligence, treasuryCash }),
                     capabilities: loadedCapabilities,
                     perCapita: Number.isFinite(perCapita) ? toDisplayCurrency(perCapita, displayCurrency) : null,
                     economicDisplayCurrency: displayCurrency,
@@ -783,7 +786,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                     politics: loadedPolitics,
                 });
                 setPoliticsForm(loadedPolitics);
-                setCustomStatForm(countryCustomStatFormFromSheet({ sheet, definition: statsDefinition, liveIntelligence }));
+                setCustomStatForm(countryCustomStatFormFromSheet({ sheet, definition: statsDefinition, liveIntelligence, treasuryCash }));
                 setCapabilityForm(loadedCapabilities);
                 setPoliticsDebug(politicalDebugSnapshotFromWorld(world, target));
                 setDecisionContextText(buildPoliticalDecisionContext(world, target, { maxChars: 12000 })?.text || "");
@@ -973,6 +976,11 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
 
         let nextSheet = world.countryStats?.[target] ?? null;
         const changedCustom = changedEditorFields(customStatForm, baseline?.customStats);
+        if (hasCustomStatDefinition && changedCustom.size) {
+            const currentDefinition = await loadStatSheetDefinition({ force: true });
+            if (JSON.stringify(currentDefinition) !== JSON.stringify(baseline.statsDefinition))
+                throw new Error("The scenario Statistics definition changed while this editor was open. Reload before editing statistics.");
+        }
         if (hasCustomStatDefinition && changedCustom.has("intelligenceService")) {
             const ratedNow = isIntelligenceRated(world, target);
             if (ratedNow !== Number.isFinite(baseline?.liveIntelligence)
@@ -983,7 +991,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
         const customEdit = hasCustomStatDefinition
             ? countryCustomStatEditFromForm({
                 form: customStatForm, loaded: baseline?.customStats,
-                definition: baseline.statsDefinition, liveIntelligence: baseline.liveIntelligence,
+                definition: baseline.statsDefinition, liveIntelligence: baseline.liveIntelligence, sheet: sheetBefore,
             })
             : { patch: null, intelligenceRating: null };
         const capabilityPatch = countryCapabilityPatchFromForm({
@@ -1023,7 +1031,9 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
             await writeJson(JSON_URLS.colors, { ...colors, [target]: rgb }, { pretty: true });
         }
 
-        const customUpdates = Object.entries(customEdit.patch?.customStats || {});
+        const nativeUpdates = Object.entries(customEdit.patch || {}).filter(([key]) => key !== "customStats").flatMap(([key, value]) =>
+            typeof value === "object" ? Object.entries(value).map(([field, reading]) => [key + "." + field, reading]) : [[key, value]]);
+        const customUpdates = [...nativeUpdates, ...Object.entries(customEdit.patch?.customStats || {})];
         const customNotes = customUpdates.slice(0, 6).map(([key, value]) => key+": "+(typeof value==="object"?JSON.stringify(value):value));
         if (customUpdates.length > customNotes.length) customNotes.push(`and ${customUpdates.length - customNotes.length} more Stats edits`);
         const edits = [
@@ -1527,8 +1537,8 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                             <div style={editorSectionLabelStyle}>Scenario-defined national statistics</div>
                             <div style={{ color: "rgba(255,255,255,0.58)", fontSize: "0.65rem", lineHeight: 1.5, marginBottom: "0.55rem" }}>
                                 These values come from this scenario's canonical Stats definition. Only explicitly changed metrics are saved.
-                                A blank metric is unset, not zero. The hidden simulation population/economy backend is independent
-                                and is not silently rewritten when similarly named scenario metrics change.
+                                A blank metric is unset, not zero. Native bindings use their canonical sources; independent metrics keep their own values.
+                                Calculated readings and ledger-owned cash are read-only here. Native currency amounts are in modeled 2026 USD.
                             </div>
                             {(baseline?.statsDefinition?.sections || []).map((section) => (
                                 <div key={section.key} style={{ marginTop: "0.75rem" }}>
@@ -1548,6 +1558,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                                             <div key={stat.key} style={{ minWidth: 0 }}>
                                                 <label style={{ ...labelStyle, fontSize: "0.64rem", marginTop: 0 }} htmlFor={`country-stat-${stat.key}`}>
                                                     {stat.label}
+                                                    {stat.nativeMetric && stat.kind === "currency" ? " (2026 USD)" : ""}
                                                     {stat.key === "intelligenceService" && Number.isFinite(baseline?.liveIntelligence) ? " (live intelligence)" : ""}
                                                 </label>
                                                 <input
@@ -1559,10 +1570,11 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                                                     step={stat.decimals > 0 ? 10 ** -stat.decimals : 1}
                                                     style={{ ...inputStyle, width: "100%" }}
                                                     value={customStatForm[stat.key] ?? ""}
+                                                    readOnly={Boolean(countryNativeStatEditBlocker(stat, baseline?.sheet))}
                                                     onChange={(event) => changeCustomStat(stat.key, event.target.value)}
                                                 />
                                                 <div style={{ color: "rgba(255,255,255,0.38)", fontSize: "0.58rem", marginTop: "0.2rem", overflowWrap: "anywhere" }}>
-                                                    {stat.description || stat.key}
+                                                    {countryNativeStatEditBlocker(stat, baseline?.sheet) || stat.description || stat.key}
                                                 </div>
                                             </div>
                                         ))}

@@ -19710,5 +19710,12 @@
   "Review relationship": "تعلق کا جائزہ لیں",
   "Resolve the conflicting scores before saving. Other draft changes will be preserved.": "محفوظ کرنے سے پہلے متضاد اسکورز کا مسئلہ حل کریں۔ مسودے کی دوسری تبدیلیاں برقرار رہیں گی۔",
   "To change the native scenario relationship itself, remove the conflicting fact and edit the relationship in the Map Editor.": "منظرنامے کے بنیادی تعلق کو تبدیل کرنے کے لیے متضاد حقیقت ہٹائیں اور نقشہ ایڈیٹر میں تعلق کی تدوین کریں۔",
-  "Use existing score and wording": "موجودہ اسکور اور عبارت استعمال کریں"
+  "Use existing score and wording": "موجودہ اسکور اور عبارت استعمال کریں",
+  "Select a public audience": "عوامی بیان کے مخاطبین منتخب کریں",
+  "Military readiness is required for complete national assessments because the Statistics layout uses it. Unknown readings remain unassessed.": "قومی جائزے مکمل کرنے کے لیے فوجی تیاری ضروری ہے کیونکہ اعداد و شمار کی ترتیب اسے استعمال کرتی ہے۔ نامعلوم قدروں کا جائزہ نہیں لیا جاتا۔",
+  "The scenario Statistics definition changed while this editor was open. Reload before editing statistics.": "اس مدیر کے کھلے ہونے کے دوران منظرنامے کی شماریات کی تعریف بدل گئی۔ ترمیم سے پہلے دوبارہ لوڈ کریں۔",
+  "These values come from this scenario's canonical Stats definition. Only explicitly changed metrics are saved. A blank metric is unset, not zero. Native bindings use their canonical sources; independent metrics keep their own values. Calculated readings and ledger-owned cash are read-only here. Native currency amounts are in modeled 2026 USD.": "یہ قدریں منظرنامے کی مستند شماریات کی تعریف سے آتی ہیں۔ صرف واضح تبدیلیاں محفوظ ہوتی ہیں۔ خالی خانہ غیر متعین ہے، صفر نہیں۔ مقامی روابط مستند ذرائع استعمال کرتے ہیں؛ آزاد پیمانے اپنی قدریں رکھتے ہیں۔ حساب شدہ قدریں اور مالی کھاتے کی نقدی یہاں صرف پڑھنے کے لیے ہیں۔ مقامی مالی رقوم 2026 کے ماڈل شدہ USD میں ہیں۔",
+  "(2026 USD)": "(۲۰۲۶ امریکی ڈالر)",
+  "{{label}} (2026 USD) (live intelligence)": "{{label}} (۲۰۲۶ امریکی ڈالر) (موجودہ انٹیلی جنس)",
+  "{{label}} (2026 USD)": "{{label}} (۲۰۲۶ امریکی ڈالر)"
 }

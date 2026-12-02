@@ -46,6 +46,8 @@ import NativeStatsCalibrationReview from "./NativeStatsCalibrationReview.jsx";
 import { nativeStatsCalibrationAllowed } from "../../runtime/nativeStatsCalibrationReview.js";
 import StatAssessmentHistory from "./StatAssessmentHistory.jsx";
 import { useUnseenEventIds } from "./useUnseenEvents.js";
+import { unseenEvents } from "../../runtime/unseenEvents.js";
+import { formatTreasuryMinor } from "../../runtime/nationalTreasuryView.js";
 import { filterAndSortCountryRelations } from "./countryDiplomacyView.js";
 import { buildRanking, openingMetric, rankingMetricsFor } from "./countryRanking.js";
 import { MANPOWER_PERCENT, formatMilitaryPower, militaryProfile } from "../../runtime/militaryPower.js";
@@ -56,7 +58,7 @@ import { PeaceControls, ReparationsNote } from "./warAndPeace.jsx";
 import { WarReportsList } from "./afterAction.jsx";
 import { institutionPortfolioForPolity } from "../../runtime/institutionLifecycleCore.js";
 import { isSimulationBusy } from "../AI/simulationStatus.js";
-import { inSharedGame, sharedGameRole, sharedRequestsHeld, subscribeSharedGameRole } from "../../multiplayer/client/sharedGameBridge.js";
+import { inSharedGame, isSharedMultiplayerSession, sharedGameRole, sharedRequestsHeld, subscribeSharedGameRole } from "../../multiplayer/client/sharedGameBridge.js";
 import { logSettingChange } from "../../runtime/debugLog.js";
 import { STATS_REFRESH_BATCH_MOST, STATS_REFRESH_MONTH_CHOICES, deviceStorage, readStatsRefreshMonths, writeStatsRefreshMonths } from "../AI/statsRefresh.js";
 import { validateGameplayPayload } from "../AI/gameplaySchemas.js";
@@ -1780,6 +1782,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
     // In a shared game a sheet once written stands, for everyone: its figures
     // move only as the rounds move them, so there is nothing to read again.
     const sharedGame = Boolean(useSyncExternalStore(subscribeSharedGameRole, sharedGameRole, sharedGameRole));
+    const sourceReviewUnseen = useUnseenEventIds();
     // A sheet asked of the host while a round is resolved waits for the round
     // (host/requestWaits.js): said as the world finishing its update, not left
     // to look stuck.
@@ -2428,6 +2431,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                 definition: statSheetDefinition, country: targetCountry, sheet, date: player.date, round: player.round,
                 growthRules: worldSnapshot?.customStatGrowthRules ?? [],
                 projectWorld: worldSnapshot, projectHost: player.code,
+                shared: sharedGame || isSharedMultiplayerSession(), unseen: sourceReviewUnseen.size > 0,
             });
             // A custom sheet without any source collision needs no migration
             // panel at all, including while game identity is still loading.
@@ -2451,7 +2455,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
         } catch (error) {
             return { canApply: false, entries: [], blockers: [error?.message || "Source review failed."] };
         }
-    }, [sheet, statSheetDefinition, targetCountry, player.date, player.round, player.gameKey, activeGameId, player.code, worldSnapshot]);
+    }, [sheet, statSheetDefinition, targetCountry, player.date, player.round, player.gameKey, activeGameId, player.code, worldSnapshot, sharedGame, sourceReviewUnseen.size]);
     const activeSourceReviewAction = sourceReviewAction.target === targetCountry ? sourceReviewAction : null;
     const sourceReviewScope = JSON.stringify([player.gameKey, targetCountry, player.date, player.round]);
     const openSourceReview = () => {
@@ -2472,7 +2476,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
         setSourceReviewFocus(null);
     }, [advancedOpen, sourceReviewFocus, sourceReviewScope]);
     const applySourceReview = async () => {
-        if (!sourceReview?.canApply || sharedGame || isSimulationBusy() || sourceReviewAction.busy) return;
+        if (!sourceReview?.canApply || sharedGame || isSimulationBusy() || isSharedMultiplayerSession() || sourceReviewAction.busy) return;
         const reviewedCountry = sourceReview.country;
         const assertReviewedCampaign = () => assertNationalStatsReviewCampaign(sourceReview, {
             activeGameId: getLibraryState()?.activeGameId,
@@ -2495,7 +2499,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                 }
                 const definition = await loadStatSheetDefinition({ force: true });
                 assertReviewedCampaign();
-                return applyNationalStatsSourceReviewToWorld(world, sourceReview, definition, KEEP_NATIVE_DECISION, { projectHost: currentGame.country });
+                return applyNationalStatsSourceReviewToWorld(world, sourceReview, definition, KEEP_NATIVE_DECISION, { projectHost: currentGame.country, shared: isSharedMultiplayerSession(), unseen: unseenEvents.unseenFor(world).size > 0 });
             });
             const current = await readWorldStateView({ force: true });
             assertReviewedCampaign();
@@ -3039,7 +3043,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                         <div style={{ display: "grid", gap: "0.3rem", margin: "0.5rem 0" }}>
                             {sourceReview.entries.map((entry) => (
                                 <div key={`${entry.nativeMetric}:${entry.legacyKey}`} data-no-translate style={{ fontSize: "0.69rem", overflowWrap: "anywhere" }}>
-                                    {entry.legacyKey}: {entry.legacyValue.toLocaleString()} → native {entry.nativeMetric}: {entry.nativeValueAtReview.toLocaleString()}
+                                    {entry.legacyKey}: {entry.legacyValue.toLocaleString()} → native {entry.nativeMetric}: {entry.nativeMetric === "treasuryCash" ? formatTreasuryMinor(entry.nativeCashMinorAtReview, "USD") : entry.nativeValueAtReview.toLocaleString()}
                                     {entry.nativeMetric === "gdpGrowthMonthly" && <span> (effective %/month; annual source: {entry.nativeAnnualGrowthAtReview.toLocaleString()}%)</span>}
                                 </div>
                             ))}
@@ -3097,7 +3101,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                                 {sheet.statSourceReconciliations.map((entry) => (
                                     <div key={entry.id} data-no-translate style={{ fontSize: "0.66rem", overflowWrap: "anywhere" }}>
                                         {entry.date} · {entry.legacyKey}: {entry.legacyValue.toLocaleString()} ·
-                                        native {entry.nativeMetric}: {entry.nativeValueAtReview.toLocaleString()} · {entry.decision}
+                                        native {entry.nativeMetric}{entry.nativeMetric !== "treasuryCash" && <>: {entry.nativeValueAtReview.toLocaleString()}</>} · {entry.decision}
                                         {entry.nativeMetric === "gdpGrowthMonthly" && <span> (effective %/month; annual source: {entry.nativeAnnualGrowthAtReview.toLocaleString()}%)</span>}
                                     </div>
                                 ))}

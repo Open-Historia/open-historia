@@ -117,3 +117,35 @@ test("empty/no-op Projects do not write world; storage failure is not falsely ac
     applyProjectOpsToWorld: () => { throw Error("Unexpected planning"); },
   }), /world write rejected/);
 });
+
+test("invalid advisor plan is refused intact while distinct valid named work is submitted natively", async () => {
+  const proposal = [
+    {op:"create", name:"Industry", plan:{durationDays:180, monthlyCost:10, effects:[{type:"stat",stat:"customStats.invented",change:5}]}},
+    {op:"update", name:"Housing", lastUpdate:"Construction continues"},
+  ];
+  const { projectStatTargetIssue } = await import("../../runtime/projectEngine.js");
+  const { normalizeStatSheetDefinition } = await import("../../runtime/statIndexDefinitions.js");
+  const definition = normalizeStatSheetDefinition({version:2,sections:[{key:"economy",label:"Economy",stats:[{key:"known",label:"Known",kind:"index",min:0,max:100}]}]});
+  assert.match(projectStatTargetIssue(proposal[0].plan, definition), /independently authored/);
+  const h = makeHarness({projects:[project("housing", "Housing")]});
+  const refused = [];
+  let applied;
+  const result = await applyAdvisorProjectProposal({
+    proposal, ...h, mutateWorldState:h.mutateWorldState, loadStatDefinition:async()=>definition,
+    onPlanRefused:issue=>refused.push(issue),
+    applyProjectOpsToWorld:({ops,world})=>{
+      applied = ops;
+      return {world:{...world,projects:[{...world.projects[0],updatedAt:"new",lastUpdate:ops[0].lastUpdate}]}};
+    },
+  });
+  assert.deepEqual(applied,[proposal[1]]);
+  assert.deepEqual(result,[{change:"updated",title:"Housing"}]);
+  assert.match(refused[0], /Industry: Project statistic invented/);
+  assert.equal(h.writes,1);
+  assert.equal(proposal[0].plan.effects[0].stat,"customStats.invented");
+  await assert.rejects(applyAdvisorProjectProposal({
+    proposal:[proposal[0], {op:"update",name:"industry",lastUpdate:"dependent"}],
+    ...h,mutateWorldState:h.mutateWorldState,loadStatDefinition:async()=>definition,onPlanRefused:()=>{},
+  }), /independently authored/);
+  assert.equal(h.writes,1);
+});

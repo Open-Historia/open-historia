@@ -19701,5 +19701,12 @@
   "Review relationship": "Переглянути відносини",
   "Resolve the conflicting scores before saving. Other draft changes will be preserved.": "Усуньте суперечність між оцінками перед збереженням. Інші зміни в чернетці буде збережено.",
   "To change the native scenario relationship itself, remove the conflicting fact and edit the relationship in the Map Editor.": "Щоб змінити початкові відносини в самому сценарії, видаліть конфліктний факт і відредагуйте відносини в редакторі мапи.",
-  "Use existing score and wording": "Використати наявну оцінку та формулювання"
+  "Use existing score and wording": "Використати наявну оцінку та формулювання",
+  "Select a public audience": "Виберіть аудиторію публічної заяви",
+  "Military readiness is required for complete national assessments because the Statistics layout uses it. Unknown readings remain unassessed.": "Військова готовність необхідна для повної оцінки держави, оскільки її використовує макет статистики. Невідомі значення залишаються неоціненими.",
+  "The scenario Statistics definition changed while this editor was open. Reload before editing statistics.": "Визначення статистики сценарію змінилося, поки редактор був відкритий. Перезавантажте дані перед редагуванням.",
+  "These values come from this scenario's canonical Stats definition. Only explicitly changed metrics are saved. A blank metric is unset, not zero. Native bindings use their canonical sources; independent metrics keep their own values. Calculated readings and ledger-owned cash are read-only here. Native currency amounts are in modeled 2026 USD.": "Ці значення походять із канонічного визначення статистики сценарію. Зберігаються лише явні зміни. Порожнє поле означає відсутність значення, а не нуль. Вбудовані прив'язки використовують канонічні джерела; незалежні показники зберігають власні значення. Розраховані показники та готівка реєстру тут лише для читання. Вбудовані грошові суми подано в модельних доларах США 2026 року.",
+  "(2026 USD)": "(Долари США (2026))",
+  "{{label}} (2026 USD) (live intelligence)": "{{label}} (Долари США (2026)) (поточна оцінка розвідки)",
+  "{{label}} (2026 USD)": "{{label}} (Долари США (2026))"
 }

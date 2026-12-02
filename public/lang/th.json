@@ -19701,5 +19701,12 @@
   "Review relationship": "ตรวจสอบความสัมพันธ์",
   "Resolve the conflicting scores before saving. Other draft changes will be preserved.": "แก้ไขคะแนนที่ขัดแย้งกันก่อนบันทึก การเปลี่ยนแปลงอื่นในฉบับร่างจะยังคงอยู่",
   "To change the native scenario relationship itself, remove the conflicting fact and edit the relationship in the Map Editor.": "หากต้องการแก้ไขความสัมพันธ์พื้นฐานในฉากทัศน์ ให้ลบข้อเท็จจริงที่ขัดแย้งกันและแก้ไขความสัมพันธ์ในตัวแก้ไขแผนที่",
-  "Use existing score and wording": "ใช้คะแนนและข้อความเดิม"
+  "Use existing score and wording": "ใช้คะแนนและข้อความเดิม",
+  "Select a public audience": "เลือกกลุ่มผู้รับสารสาธารณะ",
+  "Military readiness is required for complete national assessments because the Statistics layout uses it. Unknown readings remain unassessed.": "ความพร้อมทางทหารจำเป็นต่อการประเมินระดับชาติให้ครบถ้วน เนื่องจากรูปแบบสถิติใช้ค่านี้ ค่าที่ไม่ทราบจะยังไม่ได้รับการประเมิน",
+  "The scenario Statistics definition changed while this editor was open. Reload before editing statistics.": "นิยามสถิติของสถานการณ์เปลี่ยนแปลงขณะเปิดตัวแก้ไขนี้ โปรดโหลดใหม่ก่อนแก้ไขสถิติ",
+  "These values come from this scenario's canonical Stats definition. Only explicitly changed metrics are saved. A blank metric is unset, not zero. Native bindings use their canonical sources; independent metrics keep their own values. Calculated readings and ledger-owned cash are read-only here. Native currency amounts are in modeled 2026 USD.": "ค่าเหล่านี้มาจากนิยามสถิติหลักของสถานการณ์ ระบบบันทึกเฉพาะการเปลี่ยนแปลงที่ชัดเจน ช่องว่างคือค่าที่ยังไม่ได้กำหนด ไม่ใช่ศูนย์ การเชื่อมโยงกับระบบเกมใช้แหล่งข้อมูลหลัก และตัวชี้วัดอิสระคงค่าของตนเอง ค่าที่คำนวณและเงินสดในบัญชีการเงินอ่านได้อย่างเดียวที่นี่ จำนวนเงินของระบบเกมเป็น USD แบบจำลองปี 2026",
+  "(2026 USD)": "(ดอลลาร์สหรัฐปี 2026)",
+  "{{label}} (2026 USD) (live intelligence)": "{{label}} (ดอลลาร์สหรัฐปี 2026) (การประเมินข่าวกรองปัจจุบัน)",
+  "{{label}} (2026 USD)": "{{label}} (ดอลลาร์สหรัฐปี 2026)"
 }

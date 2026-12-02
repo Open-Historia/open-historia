@@ -240,6 +240,22 @@ const actorBatchCount = (targets, checkpoint, inputs, completeness) => {
   return calls;
 };
 
+// Facts V3 emits one actor per request, but an actor can require several
+// requests. Estimate remaining runnable work from actual completed actors.
+const estimateFactActorCalls = (targets, checkpoint, fallback) => {
+  if (checkpoint?.actorGenerationContract !== FACT_ACTOR_CONTRACT) return fallback;
+  const counts = new Map();
+  for (const row of array(checkpoint.modelCallMetrics)) {
+    if (row.type !== "political-actor" || array(row.targets).length !== 1) continue;
+    const key = row.targets[0];
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  const samples = [...coverageSet(checkpoint, "political-actor")].map(key => counts.get(key)).filter(n => n > 0);
+  if (!samples.length) return fallback;
+  const average = samples.reduce((sum, n) => sum + n, 0) / samples.length;
+  return Math.ceil(targets.reduce((sum, key) => sum + Math.max(1, average - (counts.get(key) || 0)), 0));
+};
+
 const verificationBatch = (targets, checkpoint, inputs, kind) => {
   const focused = kind === "historical-verification";
   const retry = politicalWorldV2AttemptCount(checkpoint, kind, targets[0]) > 0;
@@ -434,7 +450,7 @@ export const summarizePoliticalWorldV2Worklist = ({ checkpoint, inputs } = {}) =
     const deferred = [...actorDeferred,...[["governing-alignment",alignmentMissing],["historical-verification",challengeList],["temporal-sentinel",sentinelCandidates]].flatMap(([kind,targets])=>exhaustedTargets(targets,checkpoint,kind).map(target=>({kind,target})))];
     const pending = actorCalls || alignmentCalls || verificationCalls;
     const running = checkpoint.currentTask?.payload?.actorWave===true?array(checkpoint.currentTask.targets).length:checkpoint.currentTask?1:0;
-    return {total:pending,pending:Math.max(0,pending-running),running,completed:0,failed:deferred.length,deferred,paused:checkpoint.status==="paused"?1:0,skipped:0,runnable:pending>0?1:0,estimatedCallsRemaining:(staged?.estimatedCalls??actorCalls)+alignmentCalls+verificationCalls,membership};
+    return {total:pending,pending:Math.max(0,pending-running),running,completed:0,failed:deferred.length,deferred,paused:checkpoint.status==="paused"?1:0,skipped:0,runnable:pending>0?1:0,estimatedCallsRemaining:(staged?.estimatedCalls??estimateFactActorCalls(actorRetryable, checkpoint, actorCalls))+alignmentCalls+verificationCalls,membership};
   }
   let pending = 0;
   // One bounded-out actor/alignment target no longer stalls independent world
@@ -494,7 +510,7 @@ export const summarizePoliticalWorldV2Worklist = ({ checkpoint, inputs } = {}) =
     paused: checkpoint?.status === "paused" ? 1 : 0,
     skipped: 0,
     runnable: pending > 0 ? 1 : 0,
-    estimatedCallsRemaining: estimatePoliticalWorldV2CallsRemaining({ checkpoint, inputs, expected, actorCalls:staged?.estimatedCalls??actorCalls, membership, powerRetryable, verified, challengeList }),
+    estimatedCallsRemaining: estimatePoliticalWorldV2CallsRemaining({ checkpoint, inputs, expected, actorCalls:staged?.estimatedCalls??estimateFactActorCalls(actorRetryable, checkpoint, actorCalls), membership, powerRetryable, verified, challengeList }),
     membership,
   };
 };

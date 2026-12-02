@@ -19701,5 +19701,12 @@
   "Review relationship": "関係を確認",
   "Resolve the conflicting scores before saving. Other draft changes will be preserved.": "保存する前にスコアの競合を解消してください。下書きの他の変更は保持されます。",
   "To change the native scenario relationship itself, remove the conflicting fact and edit the relationship in the Map Editor.": "シナリオの元の関係を変更するには、競合する項目を削除し、マップエディターで関係を編集してください。",
-  "Use existing score and wording": "既存のスコアと記述を使用"
+  "Use existing score and wording": "既存のスコアと記述を使用",
+  "Select a public audience": "声明の公開対象を選択",
+  "Military readiness is required for complete national assessments because the Statistics layout uses it. Unknown readings remain unassessed.": "統計レイアウトで使用されるため、国家評価を完了するには軍事即応性が必要です。不明な値は未評価のままです。",
+  "The scenario Statistics definition changed while this editor was open. Reload before editing statistics.": "このエディターを開いている間にシナリオの統計定義が変更されました。編集前に再読み込みしてください。",
+  "These values come from this scenario's canonical Stats definition. Only explicitly changed metrics are saved. A blank metric is unset, not zero. Native bindings use their canonical sources; independent metrics keep their own values. Calculated readings and ledger-owned cash are read-only here. Native currency amounts are in modeled 2026 USD.": "これらの値はシナリオの正規の統計定義に基づきます。明示的な変更のみが保存されます。空欄は未設定であり、ゼロではありません。ネイティブ連携は正規のデータ源を使用し、独立指標は独自の値を保持します。計算値と財務台帳の現金残高はここでは読み取り専用です。ネイティブの通貨額は2026年モデルの米ドル単位です。",
+  "(2026 USD)": "(2026年米ドル)",
+  "{{label}} (2026 USD) (live intelligence)": "{{label}} (2026年米ドル) (現在の諜報評価)",
+  "{{label}} (2026 USD)": "{{label}} (2026年米ドル)"
 }

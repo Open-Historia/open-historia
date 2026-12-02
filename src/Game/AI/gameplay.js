@@ -273,6 +273,7 @@ import {
   SCENE_MAP_CHANGED_WHEN,
   SOCIAL_POSTS_FIELD,
   normalizeGameplayPayload,
+  prepareScopedCountryAssessment,
   validateGameplayPayload,
   withEventActors,
   withEventAudience,
@@ -1824,7 +1825,7 @@ const JUMP_LEVERS = [
   "Every change to the map, the units, the structures, a country or its politics rides in an event's impacts object, and no event's text may claim a change its impacts do not make. Wars, relations and agreements use the answer's own lines by event number. Client-state and storyline records belong directly on their causal event (puppetUpdates, storylineUpdates), outside impacts, with the event-number slot empty. Name the affected polities in concerns. Quiet storyline updates may be written at answer level with no event numbers. The output function describes each field; these need a word more, and every one of them is a list in an event's impacts:",
   "• polityChanges: after a rename the country IS the new name everywhere, so address the change to its current name, never the new one; stats carry only the fields that changed, tags the complete new list. A government overthrown across the whole country (a coup, a revolution or a movement that takes power, a new republic or regime proclaimed in its place) leaves the same country under a new regime: rename it to the name the event gives and replace its government, never create a second country beside it that holds no land. A country founded with land gets that land in the same event, as transfer or control entries to it; one that replaces another country outright takes all of it, with dissolve for the old one. A better intelligence service is built over time: open it as a project, never as an instant rating.",
   "• politicalActorOps {\"op\":\"<operation>\",\"polityKey\":\"<current full name; the new one if this event also renames it>\",\"argsJson\":\"<one JSON object, as a string>\"}: set-government, replace-leader, form-coalition / leave-coalition, create / update / set-party-*, create / update / set-power-bloc-*, set-political-system, set-strategy, set-traits, set-perceptions / remove-perception. Never guess the decoded argsJson shape: use the one given for the op below. Every change of government, leader or party carries these ops, or it changes only the story; stats.leader and stats.government never carry it.",
-  "• On an event completing a national Political World change, write politicalClaims on the event itself: polity~effectsCSV, one line per polity. Use ONLY these effect names, comma-separated: election, election-schedule, party-policy, government, coalition, head-of-state, head-of-government, party-leadership, system, parties. No arguments or descriptions in claims; empty if none. Election means final legislative results; executive results use the office effect. For an announced or changed vote date, use election-schedule and write nextElection/electionResolution only in politicalActorOps. Explicit party/bloc policy changes use party-policy and their own policy patch. Government formation is separate from results; no claim for ordinary campaigning, national policy without party/bloc change, references or later consequences. Use the same polityKey as the causal event's operations. Claims never replace operations.",
+  "• On an event completing a national Political World change, write politicalClaims on the event itself: polity~effectsCSV, one line per polity. Use ONLY these effect names, comma-separated: election, election-schedule, party-policy, strategy, government, coalition, head-of-state, head-of-government, party-leadership, system, parties. No arguments or descriptions in claims; empty if none. Election means final legislative results; executive results use the office effect. For an announced or changed vote date, use election-schedule and write nextElection/electionResolution only in politicalActorOps. Explicit party/bloc policy changes use party-policy and their own policy patch. Durable national strategic realignment uses strategy and set-strategy on changed goals, fears or ambitions; faction policy changes only if established separately. Government formation is separate from results; no claim for ordinary campaigning, routine policy, references or later consequences. Use the same polityKey as the causal event's operations. Claims never replace operations.",
   POLITICAL_ACTOR_GENERATED_ARG_GUIDANCE,
   `Political pressure evidence: on a new public event that establishes a material public or political constituency reaction, use impacts.politicalPressureSignals: each line polity~issue~direction~intensity~contentious, one per polity/issue, polity also in concerns. Direction negative/neutral/positive follows these axes: ${eventPressurePrompt()}. Neutral means mixed or unknown direction; intensity minor/moderate/major; contentious true/false, true only for evidenced conflict/strain. Do not duplicate structural economic, security, war or territory pressures, infer reactions from policy alone, or write percentages. Omit when unsupported.`,
   `When an election or a new government is the first settled politics of a young polity, set up its parties, governing force, system, goals and traits in the same event; while results are still being counted, narrate the count, not a result. Traits use only these keys: ${POLITICAL_TRAIT_KEYS.join(", ")}. Never use set-political-pressures or set-behavioral-disposition.`,
@@ -4266,6 +4267,7 @@ const runJsonTask = async (taskKey, {
   const { statSheetDefinition, customFullStatSheet, customStatRows, statIndexRows, statIndexKeys, customStatIndices } = statContract;
   const scopedStandard = Boolean(statContract.standardAssessment);
   const scopedAssessment = scopedStandard || Boolean(statContract.customAssessment);
+  const scopedWireOptions = { targets: variables?.statsAssessmentTargets || [], allowIntelligence: variables?.statsRateIntelligence === true };
 
   // Batch routing (see the parameter): a deferred task leaves here with no
   // answer and no attempt loop; its result arrives through pollPendingBatches.
@@ -4623,7 +4625,7 @@ const runJsonTask = async (taskKey, {
       const contractFit = (value) => {
         if(JUMP_TASK_KEYS.has(taskKey))return jumpAnswerContractFit(value,{taskKey,tool,fixedJumpWindow,customTurnRows,statSheetDefinition:customFullStatSheet?statSheetDefinition:null,validate:checkToolPayload});
         const unwrapped = unwrapMimickedToolCall(value, tool?.name);
-        const shaped = scopedAssessment ? unwrapped : normalizeGameplayPayload(taskKey, unwrapped);
+        const shaped = scopedAssessment ? prepareScopedCountryAssessment(unwrapped, scopedWireOptions).payload : normalizeGameplayPayload(taskKey, unwrapped);
         if (!shaped || typeof shaped !== "object" || Array.isArray(shaped)) return 0;
         const held = contractKeys.filter((key) => shaped[key] !== undefined).length;
         if (!held) return 0;
@@ -4699,7 +4701,12 @@ const runJsonTask = async (taskKey, {
         if(prepared.completedMetadata)logDebugEvent("ai","Completed missing fixed-skip transport metadata from the requested date and existing event titles.",undefined,{verbose:true});
         if(prepared.moved.length)logDebugEvent("ai",`Task "${taskKey}": ${prepared.moved.length} part(s) of the answer were put where they belong.`,prepared.moved);
         if(prepared.rewrittenPlaces)logDebugEvent("ai",`Task "${taskKey}": ${prepared.rewrittenPlaces} place(s) written as objects were read as "kind: name".`);
-      } else if (!scopedAssessment) parsed = normalizeGameplayPayload(taskKey, parsed);
+      } else if (scopedAssessment) {
+        const prepared = prepareScopedCountryAssessment(parsed, scopedWireOptions);
+        parsed = prepared.payload;
+        if (prepared.unwrapped) logDebugEvent("ai", "Recovered a scoped Stats assessment written under its exact target.");
+        if (prepared.intelligenceOmitted) logDebugEvent("ai", "A malformed separate intelligence rating was left unassessed; the Stats transaction is still checked in full.", undefined, { problem: true });
+      } else parsed = normalizeGameplayPayload(taskKey, parsed);
       if (taskKey === "pregameHistory" && outputAttempt > 1 && pregamePreservedTransportSections) {
         parsed = mergePregameHistoryTransportSections(parsed, pregamePreservedTransportSections);
         logDebugEvent("ai", 'Task "pregameHistory" corrective attempt preserved stable Round-Zero sections.', {
@@ -8203,7 +8210,15 @@ export const validateGeneratedWorldChanges = async (candidate, world, {
     if (politicalIssues.length) throw politicalClaimRepairHoldError(politicalIssues[0].message);
   }
 
-  const unitIds = new Set(normalizeWorldState(world).units.map((unit) => normalizeString(unit.id)).filter(Boolean));
+  // Both independent validators start from the same unmodified world. Do
+  // not normalize the entire save for absent operations; share the initial
+  // normalization when both validators need it. Unit IDs are captured before
+  // the lifecycle scratch world advances.
+  let validationBaseWorld = null;
+  const validationBase = () => validationBaseWorld ??= normalizeWorldState(world);
+  const unitIds = containers.some(({impacts}) => normalizeArray(impacts?.unitOps).length)
+    ? new Set(validationBase().units.map((unit) => normalizeString(unit.id)).filter(Boolean))
+    : new Set();
   // The scenario's own unit types (runtime/unitTypes.js) a spawn may name, and who may field each.
   const scenarioUnitTypes = normalizeUnitTypes(world?.unitTypes);
   let unitTypeOwnerAliases = null;
@@ -8215,7 +8230,7 @@ export const validateGeneratedWorldChanges = async (candidate, world, {
   // can legitimately refer to an institution/case created by an earlier event,
   // while an impossible or sovereign-player act is stripped before canon sees
   // it. No request is added: this is native validation only.
-  let lifecycleValidationWorld = normalizeWorldState(world);
+  let lifecycleValidationWorld = null;
   let lifecycleValidationChats = [];
   for (const { event, impacts, path } of containers) {
     if (!impacts || typeof impacts !== "object") continue;
@@ -8224,7 +8239,7 @@ export const validateGeneratedWorldChanges = async (candidate, world, {
       const operation = impacts.institutionLifecycleOps[index];
       const operationPath = `${path}.institutionLifecycleOps[${index}]`;
       const outcome = applyInstitutionLifecycleImpactBatchCore({
-        world: lifecycleValidationWorld,
+        world: lifecycleValidationWorld ??= validationBase(),
         chats: lifecycleValidationChats,
         playerCountry,
         people: normalizeArray(players ?? [playerCountry]),
@@ -14565,6 +14580,7 @@ export const ensureMilitaryFigures = (targets, { reason = "", commit = null } = 
         date,
         era: eraOf(date, warSettingsOf(world).era),
         rules: normalizeString(world.simulationRules),
+        includeReadiness,
       });
       if (!picking) for (const { name } of batch) {
         asked.add(name.toLowerCase());
@@ -15337,7 +15353,7 @@ Reassess existing values only as a response to newly changed canonical evidence.
       treasuryFiscalContext(worldAtStart, bundle.game, { target: statCode || target, shared: inSharedGame() || hostingSharedGame() }),
       rateIntelligence ? intelligenceRatingInstruction(target, currentDate) : "",
     ].filter(Boolean).join("\n\n"),
-    variables: { ...variables, statsCustomAssessment: assessment, statsCustomAssessmentOptions: assessmentOptions, ...(rateIntelligence ? { statsRateIntelligence: true } : {}) },
+    variables: { ...variables, statsAssessmentTargets: [statCode, target], statsCustomAssessment: assessment, statsCustomAssessmentOptions: assessmentOptions, ...(rateIntelligence ? { statsRateIntelligence: true } : {}) },
   });
   if (rateIntelligence) onIntelligenceRating?.(payload?.[INTELLIGENCE_RATING_FIELD] ?? null);
 
@@ -15867,7 +15883,7 @@ export const generateCountryStatSheet = async ({ code, name, forceReassess = fal
         treasuryFiscalContext(worldAtStart, bundle.game, { target: statCode || target, shared: inSharedGame() || hostingSharedGame() }),
         rateIntelligence ? intelligenceRatingInstruction(target, currentDate) : "",
       ].filter(Boolean).join("\n\n"),
-      variables: { ...variables, statsStandardAssessment: standardAssessment, ...(rateIntelligence ? { statsRateIntelligence: true } : {}) },
+      variables: { ...variables, statsAssessmentTargets: [statCode, target], statsStandardAssessment: standardAssessment, ...(rateIntelligence ? { statsRateIntelligence: true } : {}) },
     });
     const reading = readStandardManualAssessment(payload, previous, assessmentRows, standardAssessment);
     if (reading.error) throw new Error(reading.error);

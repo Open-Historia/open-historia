@@ -4,7 +4,7 @@ import {startingStatBaselineIssue,normalizeBaselineDefinition} from "../../runti
 import {POPULATION_FIGURE_MOST} from "../../runtime/populationFigure.js";
 import {eraOf} from "../../runtime/unitMotion.js";
 import {normalizeWarSettings} from "../../runtime/warSettings.js";
-import {MILITARY_RATED_FIELDS,MILITARY_BATCH_MOST,ratedFigures,wantsRating,rateMilitaryBatch} from "../AI/militaryRating.js";
+import {MILITARY_RATED_FIELDS,MILITARY_BATCH_MOST,ratedFigures,wantsRating,rateMilitaryBatch,readinessBindingEnabled} from "../AI/militaryRating.js";
 import {scenarioMilitaryRoster,nextMilitaryRequest,scenarioMilitaryPopulation} from "./scenarioMilitary.js";
 import {militaryEntryId} from "./designerMilitaryDraft.js";
 
@@ -20,9 +20,11 @@ export const militaryGenerationInput=(details,definition)=>({
  rules:details?.data?.world?.simulationRules??"",
  history:details?.data?.world?.startingTimelineText??"",
  customStats:normalizeBaselineDefinition(definition).custom,
+ ...(readinessBindingEnabled(normalizeBaselineDefinition(definition))?{includeReadiness:true}:{}),
  roster:scenarioMilitaryRoster(details?.data?.world??{}),
 });
-export const militaryGenerationTargets=(input,mode)=>input.roster.filter(row=>mode==="all"||wantsRating(row.military)||!row.population);
+export const militaryGenerationNeedsRating=(input,row)=>wantsRating(row.military,{includeReadiness:Boolean(input.includeReadiness&&!row.group)});
+export const militaryGenerationTargets=(input,mode)=>input.roster.filter(row=>mode==="all"||militaryGenerationNeedsRating(input,row)||!row.population);
 export const newMilitaryCheckpoint=(input,mode)=>({
  version:1,input:structuredClone(input),mode,attempted:[],proposals:{},selection:{},calls:0,lastError:""
 });
@@ -38,9 +40,9 @@ export function militaryProposalChanges(row,proposal,mode){
  if(!row.population&&militaryPopulationEstimateValid(proposal?.population))changes.population=proposal.population;
  return changes;
 }
-export function militaryProposalComplete(row,proposal,mode){
+export function militaryProposalComplete(row,proposal,mode,{includeReadiness=false}={}){
  const m=mode==="all"?proposal?.military:{...row.military,...proposal?.military};
- return !wantsRating(m)&&Boolean(row.population||militaryPopulationEstimateValid(proposal?.population));
+ return !wantsRating(m,{includeReadiness:includeReadiness&&!row.group})&&Boolean(row.population||militaryPopulationEstimateValid(proposal?.population));
 }
 export function validMilitaryCheckpoint(cp,input){
  if(!input?.id||!Array.isArray(input.roster)||!militaryCheckpointMatches(cp,input)||!["missing","all"].includes(cp.mode)||typeof cp.lastError!=="string"||!Number.isSafeInteger(cp.calls)||cp.calls<0||cp.calls>MILITARY_RUN_CEILING||!Array.isArray(cp.attempted)||!record(cp.proposals)||!record(cp.selection))return false;
@@ -63,7 +65,7 @@ export function militaryReview(cp){
  return target.map(row=>{
   const id=militaryEntryId(row),proposal=cp.proposals[id],attempted=cp.attempted.includes(id);
   const changes=militaryProposalChanges(row,proposal,cp.mode);
-  return {id,row,proposal,changes,selected:cp.selection[id]??[],attempted,complete:attempted&&militaryProposalComplete(row,proposal,cp.mode)};
+  return {id,row,proposal,changes,selected:cp.selection[id]??[],attempted,complete:attempted&&militaryProposalComplete(row,proposal,cp.mode,{includeReadiness:cp.input.includeReadiness})};
  });
 }
 // Count actual changes, not merely provider responses or complete profiles.
@@ -88,7 +90,7 @@ export function nextStagedMilitaryRequest(cp){
  });
  // Keep incomplete attempted entries out of the remaining worklist until an
  // explicit retry. The native comparative planner still establishes its scale.
- return nextMilitaryRequest(list,{tried:new Set(cp.attempted),again:cp.mode==="all"});
+ return nextMilitaryRequest(list,{tried:new Set(cp.attempted),again:cp.mode==="all",includeReadiness:Boolean(cp.input.includeReadiness)});
 }
 export function recordMilitaryBatch(cp,request,ratings){
  const next=structuredClone(cp),wanted=new Map(request.wanted.map(r=>[fold(r.name),r.key]));
@@ -148,7 +150,7 @@ export async function runMilitaryAssessment(cp,{budget,shouldPause=()=>false,onC
   // Do not spend if persistence fails. A failed/interrupted call counts too.
   next={...next,calls:next.calls+1,lastError:""};persist(next);onCheckpoint(next);
   try{
-   const ratings=await rate({...(request.pickFrom?{pickFrom:request.pickFrom}:{polities:request.polities}),rated:request.rated,date:next.input.date,era:next.input.era,rules:next.input.rules});
+   const ratings=await rate({...(request.pickFrom?{pickFrom:request.pickFrom}:{polities:request.polities}),rated:request.rated,date:next.input.date,era:next.input.era,rules:next.input.rules,includeReadiness:Boolean(next.input.includeReadiness)});
    next=recordMilitaryBatch(next,request,ratings);
   }catch(error){next={...next,lastError:String(error?.message??error)};}
   // Expose results even if storage is now unavailable; UI reports the error

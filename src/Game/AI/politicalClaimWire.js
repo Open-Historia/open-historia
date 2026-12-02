@@ -2,6 +2,7 @@ export const POLITICAL_CLAIM_EFFECTS = Object.freeze([
   "election",
   "election-schedule",
   "party-policy",
+  "strategy",
   "government",
   "coalition",
   "leadership",
@@ -11,6 +12,10 @@ export const POLITICAL_CLAIM_EFFECTS = Object.freeze([
   "system",
   "parties",
 ]);
+
+// Strategy is national priorities, not independently owned faction policy or
+// domestic pressure evidence. Explicit clearing is allowed.
+export const POLITICAL_STRATEGY_CLAIM_FIELDS = Object.freeze(["goals","fears","ambitions"]);
 
 // Event-local provider claim transport. The canonical numbered ledger remains strict.
 const text = value => String(value ?? "").trim();

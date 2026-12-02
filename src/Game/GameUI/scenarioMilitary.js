@@ -68,18 +68,18 @@ export const scenarioMilitaryRoster = (world = {}) => {
 };
 
 // Whether a polity of the roster wants rating: a figure the AI rates that it lacks, or its people.
-export const wantsMilitaryRating = (entry) => wantsRating(entry?.military) || !(Number(entry?.population) > 0);
+export const wantsMilitaryRating = (entry, { includeReadiness = false } = {}) => wantsRating(entry?.military, { includeReadiness: includeReadiness && !entry?.group }) || !(Number(entry?.population) > 0);
 
 // The next request of a run: { polities } (up to MILITARY_BATCH_MOST to rate) or, nobody rated yet and more to rate
 // than one request takes, { pickFrom } (the strongest of them first); with `rated`, the scale, and `wanted`, the
 // roster's entries asked of. null when nothing is left.
 //   tried   the keys asked of already in this run: each is asked of once
 //   again   every polity rated afresh, those rated before the run too: the scale is then only those rated in it
-export const nextMilitaryRequest = (roster = [], { tried = new Set(), again = false } = {}) => {
-  const wanted = roster.filter((entry) => !tried.has(entry.key) && (again || wantsMilitaryRating(entry)));
+export const nextMilitaryRequest = (roster = [], { tried = new Set(), again = false, includeReadiness = false } = {}) => {
+  const wanted = roster.filter((entry) => !tried.has(entry.key) && (again || wantsMilitaryRating(entry, { includeReadiness })));
   if (wanted.length === 0) return null;
   const rated = ratedScaleOf(again ? roster.filter((entry) => tried.has(entry.key)) : roster, wanted.map((entry) => entry.name));
-  const asking = (entries) => entries.map(({ name, note, population }) => ({ name, note, population }));
+  const asking = (entries) => entries.map(({ name, note, population, group }) => ({ name, note, population, ...(includeReadiness && group ? { group: true } : {}) }));
   if (rated.length === 0 && wanted.length > MILITARY_BATCH_MOST) return { pickFrom: asking(wanted), rated, wanted };
   const batch = wanted.slice(0, MILITARY_BATCH_MOST);
   return { polities: asking(batch), rated, wanted: batch };

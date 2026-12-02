@@ -183,3 +183,17 @@ test("assertPublicStatementsRetained tolerates non-array input and unclosed publ
   const cjkSentenceCtx = advisorRostraContext({ feed: bigFeed, round: 9, query: "東京の鉄道計画について教えて", enabled: true });
   assert.match(cjkSentenceCtx, /"id":"p2"/);
 });
+
+test("STATS8-011 missing audience preserves wording for review but cannot authorize publication",()=>{
+ const {audience: _omitted,...speech}=draft;
+ const fence=String.fromCharCode(96).repeat(3);
+ const parse=value=>parseAdvisorReply(fence+"publicstatement\n"+JSON.stringify([value])+"\n"+fence);
+ const result=parse(speech);
+ const recovered=result.publicDrafts[0];
+ assert.deepEqual(recovered,{...speech,audience:{kind:"",target:""}});
+ assert.match(result.publicProblems.join(" "),/omitted the public audience/);
+ assert.equal(normalizePublicDraft(recovered),null);
+ assert.throws(()=>publish({draft:recovered}));
+ assert.deepEqual(publish({draft:{...recovered,audience:draft.audience}}).events[0].publicStatement.body,speech.body);
+ for(const bad of [{...speech,body:"x".repeat(4001)},{...speech,issuerId:"foreign-ruler"},{...speech,audience:null},{...speech,audience:{kind:"foreign-public",target:""}}])assert.equal(parse(bad).publicDrafts[0],null);
+});

@@ -168,7 +168,7 @@ export const applySimpleAccounting = (checkpoint, task, result, stagedWorld, inp
     // The existing alignment executor accepts actors that need no repair,
     // with no mutation or provider call. Record that same native result now.
     // Do not defer independently finished V3 profiles behind unfinished ones.
-    if(next.actorGenerationContract===FACT_ACTOR_CONTRACT&&next.actorReviewOnly===true){
+    if(next.actorGenerationContract===FACT_ACTOR_CONTRACT){
       const aligned=accepted.filter(key=>!politicalGoverningAlignmentCandidate(key,next.stagedWorld.politicalActors.byPolity[key],inputs?.relevanceByPolity?.[key]?.depth));
       recordCoverage(next,"governing-alignment",aligned);
     }
@@ -465,7 +465,7 @@ export const runSimplePoliticalWorldV2 = async ({
     return true;
   };
 
-  if(current.actorReviewOnly===true&&current.actorGenerationContract===FACT_ACTOR_CONTRACT){
+  if(current.actorGenerationContract===FACT_ACTOR_CONTRACT){
     const materialized=acceptedPoliticalWorldV2ActorTargets({checkpoint:current,inputs,targets:[...coverageSet(current,"political-actor")]});
     recordCoverage(current,"governing-alignment",materialized.filter(key=>
       !politicalGoverningAlignmentCandidate(key,current.stagedWorld.politicalActors.byPolity[key],inputs?.relevanceByPolity?.[key]?.depth)));

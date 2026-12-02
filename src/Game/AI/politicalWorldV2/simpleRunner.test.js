@@ -573,3 +573,20 @@ test("unsupported actor generation contract cannot silently fall back to legacy 
  checkpoint.actorGenerationContract="future-unsupported";
  await assert.rejects(runSimplePoliticalWorldV2({checkpoint,inputs,maxModelCalls:5,callModel:noCalls}),/Unsupported Political World actor generation contract/);
 });
+
+test("whole-world Facts V3 resumes admitted native-aligned actors at the spent ceiling without requests", async () => {
+  const { FACT_ACTOR_CONTRACT } = await import("../politicalWorldV3/factActorTask.js");
+  const checkpoint = readyCheckpoint();
+  checkpoint.actorGenerationContract = FACT_ACTOR_CONTRACT;
+  checkpoint.coverage["governing-alignment"] = [];
+  checkpoint.totalModelCallCeiling = 5;
+  checkpoint.modelCalls = 5;
+  // C still needs alignment; B is not an admitted actor.
+  checkpoint.stagedWorld.politicalActors.byPolity.C.government.rulingPartyIds = [];
+  checkpoint.coverage["political-actor"] = ["A", "C"];
+  delete checkpoint.stagedWorld.politicalActors.byPolity.B;
+  const result = await runSimplePoliticalWorldV2({checkpoint,inputs,maxModelCalls:0,callModel:async()=>{throw Error("Unexpected paid request");}});
+  assert.deepEqual(result.coverage["governing-alignment"],["A"]);
+  assert.equal(result.modelCalls,5);
+  assert.equal(result.quality.canonicalReady,false);
+});

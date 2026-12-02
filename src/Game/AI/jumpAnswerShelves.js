@@ -156,6 +156,72 @@ const consolidateLocalStorylines = (own, local, events, stopDate) => {
   return local.map((row,index) => replacements.has(index) ? replacements.get(index) : row).filter(row => row !== null);
 };
 
+// A root-level political operation may still carry an explicit causal address.
+// Bind exact ids or zero-based indexes before chronological sorting; an
+// unaddressed operation is NOT a political fact about some guessed event.
+const rootAddress = (row, events) => {
+  const hasId = Object.hasOwn(row,"eventId"), hasIndex = Object.hasOwn(row,"eventIndex");
+  if (!hasId && !hasIndex) return -1;
+  const matches = hasId && typeof row.eventId==="string" && row.eventId
+    ? events.flatMap((e,i)=>e?.id===row.eventId?[i]:[]) : [];
+  if (hasId && matches.length!==1) return -1;
+  if (hasIndex && (!Number.isInteger(row.eventIndex) || row.eventIndex<0 || row.eventIndex>=events.length || !isRecord(events[row.eventIndex]))) return -1;
+  if (hasId && hasIndex && matches[0]!==row.eventIndex) return -1;
+  return hasId?matches[0]:row.eventIndex;
+};
+const rootRows = value => {
+  if (Array.isArray(value)) return value;
+  if (typeof value === "string") { try { const parsed=JSON.parse(value); return Array.isArray(parsed)?parsed:null; } catch {} }
+  return null;
+};
+const relocateRootPoliticalOps = (next, moved) => {
+  const rows=rootRows(next.politicalActorOps);
+  if (!rows) return false;
+  const remaining=[];
+  for (const row of rows) {
+    if (!isRecord(row)) { remaining.push(row); continue; }
+    const index=rootAddress(row,next.events);
+    const {eventId:_id,eventIndex:_index,...op}=row;
+    const event=next.events[index];
+    if(index<0 || !isRecord(event) || Object.keys(op).some(key=>!["op","polityKey","argsJson"].includes(key)) ||
+       !["op","polityKey","argsJson"].every(key=>typeof op[key]==="string"&&op[key].trim()) ||
+       (event.impacts!==undefined&&!isRecord(event.impacts)) ||
+       (event.impacts?.politicalActorOps!==undefined&&!Array.isArray(event.impacts.politicalActorOps))) { remaining.push(row);continue; }
+    const existing=event.impacts?.politicalActorOps??[];
+    const duplicate=existing.some(e=>e?.op===op.op&&e?.polityKey===op.polityKey&&e?.argsJson===op.argsJson);
+    if(!duplicate)next.events[index]={...event,impacts:{...event.impacts,politicalActorOps:[...existing,op]}};
+    moved.push({event:index,field:"politicalActorOps",to:"impacts.politicalActorOps"});
+  }
+  if(remaining.length===rows.length)return false;
+  if(remaining.length)next.politicalActorOps=remaining;else delete next.politicalActorOps;
+  return true;
+};
+
+// An explicit order-outcome association is the same stable link as actionIds.
+// Refuse contradictory addresses, and let the existing queued-id validator
+// decide which ids are actually authorized in the current turn.
+const relocateRootActionAssociations = (next,moved) => {
+  const rows=rootRows(next.actionOutcomeAssociations);
+  if(!rows)return false;
+  const address=row=>isRecord(row)&&typeof row.actionId==="string"&&row.actionId.trim()&&
+    Object.keys(row).every(key=>["actionId","eventId","eventIndex"].includes(key))?rootAddress(row,next.events):-1;
+  const remaining=[];
+  for(const row of rows){
+    const index=address(row),event=next.events[index],id=row?.actionId;
+    if(index<0||!isRecord(event)||
+       (event.impacts!==undefined&&!isRecord(event.impacts))||
+       (event.impacts?.actionIds!==undefined&&!Array.isArray(event.impacts.actionIds))||
+       rows.some(other=>other?.actionId===id&&address(other)!==index)||
+       next.events.some((e,i)=>i!==index&&asList(e?.impacts?.actionIds).includes(id))){remaining.push(row);continue;}
+    const existing=event.impacts?.actionIds??[];
+    if(!existing.includes(id))next.events[index]={...event,impacts:{...event.impacts,actionIds:[...existing,id]}};
+    moved.push({event:index,field:"actionOutcomeAssociations",to:"impacts.actionIds"});
+  }
+  if(remaining.length===rows.length)return false;
+  if(remaining.length)next.actionOutcomeAssociations=remaining;else delete next.actionOutcomeAssociations;
+  return true;
+};
+
 // { payload, moved: [{ event, field, to }] }: the answer with every misplaced part where it belongs (a new object
 // where anything moved; the same one where nothing did).
 export const reshelveJumpAnswer = (payload) => {
@@ -254,6 +320,8 @@ export const reshelveJumpAnswer = (payload) => {
   });
   const next = { ...payload, events };
   let changed = moved.length > 0;
+  if(relocateRootPoliticalOps(next,moved))changed=true;
+  if(relocateRootActionAssociations(next,moved))changed=true;
   // An empty misplaced binding carries no event identity or canonical write.
   if(next.scriptedBeat===""){delete next.scriptedBeat;changed=true;}
   if(Array.isArray(next.politicalClaims) && next.politicalClaims.every(line=>typeof line==="string")){

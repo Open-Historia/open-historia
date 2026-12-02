@@ -421,6 +421,31 @@ export const extractFencedJson = (text, lang, { salvageTruncated = false, stream
   };
 };
 
+// Project proposals may occupy several independent fences in a single reply.
+// Preserve their order and the original parser's salvage/streaming policy.
+export const extractProjectBlocks = (text, { salvageTruncated = false, streaming = false } = {}) => {
+  let rest = text, found = false, usable = false, truncated = false, dropped = 0, reason = "", excerpt = "";
+  const operations = [];
+  while (true) {
+    const block = extractFencedJson(rest, "projects", { salvageTruncated, streaming: streaming || !salvageTruncated });
+    if (block.rest === rest) break;
+    found = true;
+    rest = block.rest;
+    truncated ||= block.truncated;
+    dropped += block.dropped;
+    if (Array.isArray(block.json)) {
+      usable = true;
+      operations.push(...block.json);
+    } else if (!streaming) {
+      dropped += 1;
+      reason ||= block.reason || "invalid or incomplete Project block";
+    }
+    reason ||= block.reason;
+    excerpt ||= block.excerpt;
+  }
+  return { rest, json: usable ? operations : null, truncated, dropped, reason, excerpt, found };
+};
+
 // Did the model clearly TRY to send a projects block that we could not use?
 //
 // Without this, the ways it can go wrong — no fence at all, an unterminated fence

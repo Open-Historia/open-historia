@@ -29,6 +29,7 @@ import { ELECTION_RESOLUTION_REQUIRED, carryElectionResolutionReason, electionDa
 import { decodePoliticalClaimRepairEnvelope } from "./jsonSalvage.js";
 import { buildPoliticalDecisionContext } from "./politicalDecisionContext.js";
 import { allowsPoliticalContinuityOperation, PUBLIC_POLICY_FIELDS } from "./politicalContinuityReview.js";
+import { POLITICAL_STRATEGY_CLAIM_FIELDS } from "./politicalClaimWire.js";
 import {
   politicalCompletenessRowsForEvent,
   scriptedPoliticalClaimRowsForEvent,
@@ -90,6 +91,7 @@ const EFFECT_ALLOWED_OPS = Object.freeze({
   ]),
   "election-schedule": Object.freeze(["set-government"]),
   "party-policy": Object.freeze(["update-party","update-power-bloc"]),
+  strategy: Object.freeze(["set-strategy"]),
   government: Object.freeze(["set-government", "form-coalition", "leave-coalition", "replace-leader"]),
   coalition: Object.freeze(["form-coalition", "leave-coalition", "set-government"]),
   leadership: Object.freeze(["replace-leader", "set-government", "set-party-leader"]),
@@ -317,6 +319,7 @@ export const buildPoliticalClaimRepairRequest = ({ candidate, world, claimContex
     "When the primary office write was missing, return it before its linked-role dispositions. Include the explicit disposition of other offices and party or bloc leaderships held by the outgoing person.",
     ...(electionGaps.length ? ["ELECTION RESOLUTION COMPLETION: electionRepairs is ONLY for the specifically numbered invalid set-government operations listed below. Return eventNumber, operationNumber, argsJson containing exactly {nextElection,electionResolution}. Supply the existing obligation's exact id, supported outcome/kind/reason, and the typed successor schedule preserving the original proposed date window or typed status. For a snap election announced but not held, do not report held. Do not change any other government fields, invent a date, or add a competing set-government operation to resolve the same schedule. Return all listed election repairs; use eventRepairs separately for any missing political operations."] : []),
     ...(policyReviewKeys.size ? ["For an explicit election-schedule or party-policy claim, change only its typed schedule or named entity public policy fields. Preserve existing valid writes and unrelated faction positions."] : []),
+    ...(targets.some(target=>target.claims.some(row=>row.effects.includes("strategy"))) ? ["A strategy claim authorizes only supported national goals, fears or ambitions; retain unrelated priorities and do not overwrite existing writes or infer faction positions."] : []),
     "TRANSACTION RULE: preserve every already-present valid politicalActorOp. Return ONLY missing/supporting operations for the numbered event. Do not return map, war, diplomacy, institution, Stats, project, unit, chat, storyline, or prose edits. If the supplied evidence cannot support a coherent completion, return no operations for that event; the engine will hold the turn rather than invent canon in native code.",
     "",
     "Use the exact native argsJson shapes below. argsJson itself is a JSON OBJECT SERIALIZED AS A STRING.",
@@ -501,8 +504,11 @@ export const settleGeneratedPoliticalEvent = (world,event,{authoredChanges=[],sc
   for(const packed of list(event?.impacts?.politicalActorOps))attempt(packed);
   // Old authored leader/government impacts are explicit facts, not narrative
   // hints. Project only those named facts into the present canonical owner.
-  // The legacy singular leader denotes head of state; a shared presidential
-  // executive may carry the same successor if its other office is unchanged.
+  // The legacy singular leader denotes head of state. A shared presidential
+  // executive, or two canonical records of the exact same titled office, may
+  // carry the authored successor to the second office. Regime classification
+  // is not constitutional office identity (e.g. personalist regimes). Explicit
+  // office dispositions always take priority; never transfer party leadership.
   const nameOf=v=>typeof v==="string"?clean(v):clean(v?.name);
   for(const change of list(authoredChanges)){
     if(clean(change?.operation).toLowerCase()!=="update")continue;
@@ -516,9 +522,25 @@ export const settleGeneratedPoliticalEvent = (world,event,{authoredChanges=[],sc
        nameOf(actor?.government?.headOfState)!==leader){
       attempt(pack("replace-leader",{office:"headOfState",leader}),true);
     }
-    if(leader&&old?.politicalSystem?.type==="presidential_republic"&&nameOf(old.government?.headOfState)&&
-       nameOf(old.government.headOfState)===nameOf(old.government.headOfGovernment)&&
-       nameOf(getPoliticalProfile(next,polityKey)?.government?.headOfGovernment)===nameOf(old.government.headOfGovernment)&&
+    const oldState=normalizeOfficeholder(old?.government?.headOfState);
+    const oldGovernment=normalizeOfficeholder(old?.government?.headOfGovernment);
+    const sameIdentity=Boolean(nameOf(oldState)&&nameOf(oldState)===nameOf(oldGovernment)&&
+      !(oldState?.id&&oldGovernment?.id&&oldState.id!==oldGovernment.id));
+    const titleOf=holder=>typeof holder==="object"&&holder?clean(holder.title):"";
+    const sameTitle=Boolean(titleOf(oldState)&&titleOf(oldState)===titleOf(oldGovernment));
+    const separateTitles=Boolean(titleOf(oldState)&&titleOf(oldGovernment)&&!sameTitle);
+    const sharedOffice=sameIdentity&&(sameTitle||(old?.politicalSystem?.type==="presidential_republic"&&!separateTitles));
+    const explicitGovernmentDisposition=accepted.some(entry=>{
+      if(entry.key!==(getPoliticalProfileKey(next,polityKey)||polityKey))return false;
+      const args=parseArgs(entry.packed).args;
+      return (entry.packed.op==="replace-leader"&&args?.office==="headOfGovernment")||
+        (entry.packed.op==="set-government"&&Object.hasOwn(args?.patch||{},"headOfGovernment"))||
+        entry.packed.op==="set-political-system"||
+        (entry.packed.op==="set-government"&&Object.hasOwn(args?.patch||{},"form"));
+    });
+    if(leader&&sharedOffice&&!form&&!explicitGovernmentDisposition&&
+       nameOf(getPoliticalProfile(next,polityKey)?.government?.headOfState)===leader&&
+       nameOf(getPoliticalProfile(next,polityKey)?.government?.headOfGovernment)===nameOf(oldGovernment)&&
        !nativeRequirements.some(req=>req.authoredPolity===polityKey&&req.office==="headOfGovernment")){
       attempt(pack("replace-leader",{office:"headOfGovernment",leader}),true);
     }
@@ -1016,6 +1038,14 @@ export const applyPoliticalClaimRepairResponse = ({ candidate, world, claimConte
       if (ordinary && !broad && (effects.includes("election-schedule") && op==="set-government" || effects.includes("party-policy") && ["update-party","update-power-bloc"].includes(op))) {
         const scope={reviewRows:[{polityKey,allowSchedule:effects.includes("election-schedule"),allowPolicy:effects.includes("party-policy")}]};
         if (!allowsPoliticalContinuityOperation(scope,operation,event.impacts.politicalActorOps,scratch)) return {applied:false,added:0,error:"Schedule/policy claim repair attempted an unrelated or conflicting write."};
+      }
+      if(op==="set-strategy" && effects.includes("strategy") &&
+         !effects.some(effect=>effect!=="strategy"&&EFFECT_ALLOWED_OPS[effect]?.includes(op))){
+        const fields=Object.keys(operation.patch||{});
+        const written=new Set(event.impacts.politicalActorOps.filter(entry=>entry.op===op&&lower(entry.polityKey)===polityLower)
+          .flatMap(entry=>Object.keys(parseArgs(entry).args?.patch||{})));
+        if(!fields.length||fields.some(field=>!POLITICAL_STRATEGY_CLAIM_FIELDS.includes(field)||written.has(field)))
+          return {applied:false,added:0,error:"Strategy claim repair attempted an unrelated or conflicting write."};
       }
       const shapeError = validatePoliticalActorOperationShape(operation, { allowNativeDerived: false });
       if (shapeError) return { applied: false, added: 0, error: `Repair event ${index + 1} ${op}: ${shapeError}` };

@@ -19701,5 +19701,12 @@
   "Review relationship": "Xem lại quan hệ",
   "Resolve the conflicting scores before saving. Other draft changes will be preserved.": "Hãy giải quyết mâu thuẫn về điểm trước khi lưu. Các thay đổi khác trong bản nháp sẽ được giữ nguyên.",
   "To change the native scenario relationship itself, remove the conflicting fact and edit the relationship in the Map Editor.": "Để thay đổi quan hệ gốc của kịch bản, hãy xóa mục mâu thuẫn và chỉnh sửa quan hệ trong trình chỉnh sửa bản đồ.",
-  "Use existing score and wording": "Dùng điểm và nội dung mô tả hiện có"
+  "Use existing score and wording": "Dùng điểm và nội dung mô tả hiện có",
+  "Select a public audience": "Chọn đối tượng tiếp nhận tuyên bố công khai",
+  "Military readiness is required for complete national assessments because the Statistics layout uses it. Unknown readings remain unassessed.": "Mức độ sẵn sàng quân sự là điều kiện để hoàn tất đánh giá quốc gia vì bố cục thống kê sử dụng chỉ số này. Các giá trị chưa biết vẫn chưa được đánh giá.",
+  "The scenario Statistics definition changed while this editor was open. Reload before editing statistics.": "Định nghĩa thống kê của kịch bản đã thay đổi khi trình chỉnh sửa đang mở. Hãy tải lại trước khi chỉnh sửa.",
+  "These values come from this scenario's canonical Stats definition. Only explicitly changed metrics are saved. A blank metric is unset, not zero. Native bindings use their canonical sources; independent metrics keep their own values. Calculated readings and ledger-owned cash are read-only here. Native currency amounts are in modeled 2026 USD.": "Các giá trị này lấy từ định nghĩa thống kê chuẩn của kịch bản. Chỉ các thay đổi rõ ràng mới được lưu. Ô trống là chưa thiết lập, không phải số không. Các liên kết bản địa dùng nguồn dữ liệu chuẩn; chỉ số độc lập giữ giá trị riêng. Giá trị tính toán và tiền mặt trong sổ tài chính chỉ được đọc tại đây. Số tiền bản địa tính bằng USD mô hình hóa năm 2026.",
+  "(2026 USD)": "(USD năm 2026)",
+  "{{label}} (2026 USD) (live intelligence)": "{{label}} (USD năm 2026) (tình báo hiện tại)",
+  "{{label}} (2026 USD)": "{{label}} (USD năm 2026)"
 }

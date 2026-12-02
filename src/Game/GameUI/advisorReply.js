@@ -9,7 +9,7 @@
 // reply arrives (advisor.jsx runTurn), which is where the *Problems lists are
 // kept on the message: what the advisor offered and the panel did not draw, told
 // to it before the next question (advisorBlocks.js describeReplyProblems).
-import { extractFencedJson, filterAdvisorDeployments, validateChartConfig } from "./advisorBlocks.js";
+import { extractProjectBlocks, extractFencedJson, filterAdvisorDeployments, validateChartConfig } from "./advisorBlocks.js";
 import { buildMessageDrafts } from "./advisorDrafts.js";
 import { normalizePublicDraft } from "../../runtime/publicCommunications.js";
 import { buildInstitutionDrafts } from "./advisorInstitutionDrafts.js";
@@ -31,6 +31,16 @@ const blockProblems = (json, reason) => {
   if (reason) return [`it was ${reason}, so nothing in it was offered`];
   if (json !== null && !Array.isArray(json)) return ["it was not a list, so nothing in it was offered"];
   return [];
+};
+
+// Preserve a complete speech that lacks only audience metadata for HUMAN
+// selection. This is not a normalized publication draft: the empty kind
+// cannot pass normalizePublicDraft or the native publication planner.
+const publicReviewDraft = (input) => {
+  const valid = normalizePublicDraft(input);
+  if (valid || !input || typeof input !== "object" || Array.isArray(input) || Object.hasOwn(input, "audience")) return valid;
+  const wording = normalizePublicDraft({ ...input, audience: { kind: "domestic", target: "" } });
+  return wording ? { ...wording, audience: { kind: "", target: "" } } : null;
 };
 
 // A provider may emit several independent ```actions arrays even though the
@@ -79,7 +89,7 @@ export const parseAdvisorReply = (rawText, { allowedUnitTypes = null, streaming 
   const { rest: publicRest, json: publicRaw, reason: publicReason } = extractFencedJson(afterActions, "publicstatement", { streaming });
   const unclosedPublic = !publicRaw && !publicReason && UNCLOSED_PUBLIC_STATEMENT.test(publicRest);
   const afterPublic = unclosedPublic ? publicRest.replace(UNCLOSED_PUBLIC_STATEMENT, "") : publicRest;
-  const publicDrafts = Array.isArray(publicRaw) && publicRaw.length <= 4 ? publicRaw.map(normalizePublicDraft) : [];
+  const publicDrafts = Array.isArray(publicRaw) && publicRaw.length <= 4 ? publicRaw.map(publicReviewDraft) : [];
   const publicProblems = blockProblems(publicRaw, publicReason);
   if (unclosedPublic && !streaming) {
     publicProblems.push("The public statement block was cut off before it closed.");
@@ -87,10 +97,13 @@ export const parseAdvisorReply = (rawText, { allowedUnitTypes = null, streaming 
   if (Array.isArray(publicRaw) && (publicRaw.length > 4 || publicDrafts.some((draft) => !draft))) {
     publicProblems.push("A public statement draft was invalid or exceeded the draft limit.");
   }
+  if (!streaming && publicDrafts.some(draft => draft?.audience.kind === "")) {
+    publicProblems.push("The advisor omitted the public audience. Select it before authorizing publication.");
+  }
   const { rest: afterDrafts, json: draftsRaw, reason: draftsReason } = extractFencedJson(afterPublic, "senddraft", { streaming });
   const { rest: afterInstitutionDrafts, json: institutionDraftsRaw, reason: institutionDraftsReason } = extractFencedJson(afterDrafts, "institutiondraft", { streaming });
   const { rest: afterDeploy, json: deployRaw, reason: deployReason } = extractFencedJson(afterInstitutionDrafts, "deploy", { streaming });
-  const { rest, json: projectsRaw, truncated: projectsTruncated } = extractFencedJson(afterDeploy, "projects", { salvageTruncated: true, streaming });
+  const { rest, json: projectsRaw, truncated: projectsTruncated } = extractProjectBlocks(afterDeploy, { salvageTruncated: true, streaming });
 
   const draftProblems = blockProblems(draftsRaw, draftsReason);
   const messageDrafts = Array.isArray(draftsRaw) ? buildMessageDrafts(draftsRaw, afterPublic, draftProblems) : null;

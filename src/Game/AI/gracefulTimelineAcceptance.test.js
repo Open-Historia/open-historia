@@ -123,3 +123,36 @@ test("an invalid storyline status is omitted while independent valid row remains
  assert.deepEqual(candidate.storylineUpdates.map(r=>r.id),["good"]);
  assert.equal(validateWorldStorylinePayload(candidate,options),"");
 });
+
+test("STATS8-005: authored singular succession follows the same titled executive even in a personalist regime, but never invents a bloc successor",()=>{
+ const base=world(),p=actor(base);
+ p.politicalSystem.type="personalist_regime";
+ p.government.headOfState={name:"Outgoing Person",title:"President",id:"old-president"};
+ p.government.headOfGovernment={name:"Outgoing Person",title:"President",id:"old-president"};
+ const authoredChanges=[{operation:"update",code:country,stats:{leader:"Incoming Person"}}];
+ const e=event([pack("replace-leader",{office:"headOfState",leader:"Incoming Person"})]);
+ const frozen=JSON.stringify(base);const settled=settleGeneratedPoliticalEvent(base,e,{authoredChanges});
+ assert.equal(JSON.stringify(base),frozen);assert.deepEqual(settled.refused,[]);
+ assert.equal(settled.operations.length,2);e.impacts.politicalActorOps=settled.operations;
+ const actual=commit(base,[e]).world;
+ assert.equal(name(actor(actual).government.headOfState),"Incoming Person");
+ assert.equal(name(actor(actual).government.headOfGovernment),"Incoming Person");
+ assert.equal(name(actor(actual).powerBlocs[0].leader),"Outgoing Person");
+ const variants=[
+   {holder:{name:"Outgoing Person",title:"Prime Minister",id:"old-president"}},
+   {holder:{name:"Outgoing Person",title:"President",id:"different-person"}},
+   {holder:"Outgoing Person"},
+   {holder:p.government.headOfGovernment,ops:[pack("replace-leader",{office:"headOfGovernment",leader:"Outgoing Person"})]},
+   {holder:p.government.headOfGovernment,ops:[pack("set-government",{patch:{headOfGovernment:null}})]},
+   {holder:p.government.headOfGovernment,ops:[pack("set-government",{patch:{form:"Provisional council"}})]},
+ ];
+ for(const v of variants){
+   const b=structuredClone(base);actor(b).government.headOfGovernment=v.holder;
+   const proposed=event([pack("replace-leader",{office:"headOfState",leader:"Incoming Person"}),...(v.ops||[])]);
+   const result=settleGeneratedPoliticalEvent(b,proposed,{authoredChanges});
+   assert.equal(result.operations.length,proposed.impacts.politicalActorOps.length,JSON.stringify(v));
+   assert.notEqual(name(actor(result.world).government.headOfGovernment),"Incoming Person");
+ }
+ const generatedOnly=settleGeneratedPoliticalEvent(base,event([pack("replace-leader",{office:"headOfState",leader:"Incoming Person"})]));
+ assert.equal(name(actor(generatedOnly.world).government.headOfGovernment),"Outgoing Person","no speculative promotion without authored authority");
+});

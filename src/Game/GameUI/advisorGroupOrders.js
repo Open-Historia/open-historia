@@ -3,7 +3,7 @@
 // reply, never on a synthetic "group" official.
 import { parseAdvisorReply } from "./advisorReply.js";
 import { reviewAdvisorActionProposals } from "./advisorActionReview.js";
-import { extractFencedJson, looksLikeProjectOps } from "./advisorBlocks.js";
+import { extractProjectBlocks, looksLikeProjectOps } from "./advisorBlocks.js";
 import { applyAdvisorProjectProposal, canAdvisorApplyProjectOps } from "./advisorProjectRouting.js";
 
 // An entire provider batch is parsed before the world is writable. Every
@@ -28,7 +28,7 @@ export const stageAdvisorGroupBatch = (records, { allowedUnitTypes, makeReplyId,
     if ([...parsed.actionBlockProblems, ...problems].length) {
       throw new Error(`Group batch has invalid Action proposals from ${record.speakerId}.`);
     }
-    const project = extractFencedJson(record.text, "projects", { salvageTruncated: false });
+    const project = extractProjectBlocks(record.text, { salvageTruncated: false });
     const projectFence = /```projects\b/i.test(record.text);
     if (projectFence && (!Array.isArray(project.json) || project.truncated || project.dropped > 0)) {
       throw new Error(`Group batch has invalid Project operations from ${record.speakerId}.`);
@@ -48,7 +48,7 @@ export const stageAdvisorGroupBatch = (records, { allowedUnitTypes, makeReplyId,
 
 export const prepareAdvisorGroupMemberReply = async ({
   speakerId, recipient, replyId, text, memory = "", allowedUnitTypes,
-  gameDate, round, mutateWorldState, applyProjectOpsToWorld, currentActions, loadStatDefinition = null,
+  gameDate, round, playerCountry = "", mutateWorldState, applyProjectOpsToWorld, currentActions, loadStatDefinition = null,
 } = {}) => {
   if (!speakerId || !replyId || !String(text || "").trim()) {
     throw new Error("A group Advisor reply must identify its speaker and message.");
@@ -62,15 +62,17 @@ export const prepareAdvisorGroupMemberReply = async ({
     reviewAdvisorActionProposals(actionsProposal, replyId, currentActions);
   const actionsProblems = [...actionBlockProblems, ...invalidProposals];
   const { json: projectsProposal, truncated, reason, dropped, excerpt } =
-    extractFencedJson(text, "projects", { salvageTruncated: true });
+    extractProjectBlocks(text, { salvageTruncated: true });
 
   let projectsSummary = null;
   let projectsFailure = "";
+  const planIssues = [];
   let refusedByHost = false;
   if (projectsProposal) {
     try {
       projectsSummary = await applyAdvisorProjectProposal({
-        proposal: projectsProposal, gameDate, round, mutateWorldState, applyProjectOpsToWorld, loadStatDefinition,
+        proposal: projectsProposal, gameDate, round, playerCountry, mutateWorldState, applyProjectOpsToWorld, loadStatDefinition,
+        onPlanRefused: issue => planIssues.push(issue),
       });
     } catch (error) {
       projectsFailure = error?.message || String(error);
@@ -79,9 +81,9 @@ export const prepareAdvisorGroupMemberReply = async ({
   }
   // A shared game's host that refused the changes is said as that (advisorProjectRouting.js hostRefusal).
   const projectsProblem = refusedByHost ? "refused" : projectsSummary
-    ? truncated ? "truncated" : dropped > 0 ? "partial" : ""
-    : looksLikeProjectOps(text) ? truncated ? "truncated-empty" : "unusable" : "";
-  const projectsDetail = projectsFailure || (projectsProblem === "partial"
+    ? planIssues.length ? "partial" : truncated ? "truncated" : dropped > 0 ? "partial" : ""
+    : planIssues.length ? "unusable" : looksLikeProjectOps(text) ? truncated ? "truncated-empty" : "unusable" : "";
+  const projectsDetail = projectsFailure || (planIssues.length ? [...planIssues, ...(dropped ? [`${dropped} malformed project entries were skipped.`] : []), ...(truncated ? ["The AI proposal was cut short."] : [])].join("; ") : "") || (projectsProblem === "partial"
     ? `${dropped} malformed project entries were skipped.`
     : projectsProblem === "unusable" ? reason || "No valid Project changes were applied." : "");
 

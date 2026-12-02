@@ -19701,5 +19701,12 @@
   "Review relationship": "检查关系",
   "Resolve the conflicting scores before saving. Other draft changes will be preserved.": "请先解决评分冲突再保存。草稿中的其他更改将保留。",
   "To change the native scenario relationship itself, remove the conflicting fact and edit the relationship in the Map Editor.": "若要更改剧本本身的基础关系，请移除冲突条目，并在地图编辑器中编辑该关系。",
-  "Use existing score and wording": "使用现有评分和描述"
+  "Use existing score and wording": "使用现有评分和描述",
+  "Select a public audience": "选择公开声明的受众",
+  "Military readiness is required for complete national assessments because the Statistics layout uses it. Unknown readings remain unassessed.": "由于统计布局使用军事战备水平，完整的国家评估必须包含该项指标。未知数值仍保持未评估状态。",
+  "The scenario Statistics definition changed while this editor was open. Reload before editing statistics.": "此编辑器打开期间，剧本的统计定义已更改。请重新加载后再编辑统计数据。",
+  "These values come from this scenario's canonical Stats definition. Only explicitly changed metrics are saved. A blank metric is unset, not zero. Native bindings use their canonical sources; independent metrics keep their own values. Calculated readings and ledger-owned cash are read-only here. Native currency amounts are in modeled 2026 USD.": "这些值来自剧本的权威统计定义。仅保存明确的修改。空白表示未设置，而非零。原生绑定使用其权威数据源，独立指标保留各自的值。计算值和财务账本中的现金在此处为只读。原生货币金额以2026年模型美元计价。",
+  "(2026 USD)": "(2026年美元)",
+  "{{label}} (2026 USD) (live intelligence)": "{{label}} (2026年美元) (当前情报评估)",
+  "{{label}} (2026 USD)": "{{label}} (2026年美元)"
 }

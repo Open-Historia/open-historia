@@ -19701,5 +19701,12 @@
   "Review relationship": "Sprawdź relację",
   "Resolve the conflicting scores before saving. Other draft changes will be preserved.": "Rozwiąż konflikt wyników przed zapisaniem. Pozostałe zmiany w wersji roboczej zostaną zachowane.",
   "To change the native scenario relationship itself, remove the conflicting fact and edit the relationship in the Map Editor.": "Aby zmienić podstawową relację w scenariuszu, usuń sprzeczny fakt i edytuj relację w edytorze mapy.",
-  "Use existing score and wording": "Użyj istniejącego wyniku i opisu"
+  "Use existing score and wording": "Użyj istniejącego wyniku i opisu",
+  "Select a public audience": "Wybierz odbiorców publicznego oświadczenia",
+  "Military readiness is required for complete national assessments because the Statistics layout uses it. Unknown readings remain unassessed.": "Gotowość wojskowa jest wymagana do pełnej oceny państwa, ponieważ korzysta z niej układ statystyk. Nieznane wartości pozostają nieocenione.",
+  "The scenario Statistics definition changed while this editor was open. Reload before editing statistics.": "Definicja statystyk scenariusza zmieniła się podczas pracy z edytorem. Wczytaj ponownie przed edycją statystyk.",
+  "These values come from this scenario's canonical Stats definition. Only explicitly changed metrics are saved. A blank metric is unset, not zero. Native bindings use their canonical sources; independent metrics keep their own values. Calculated readings and ledger-owned cash are read-only here. Native currency amounts are in modeled 2026 USD.": "Te wartości pochodzą z kanonicznej definicji statystyk scenariusza. Zapisywane są tylko wyraźne zmiany. Puste pole oznacza brak wartości, a nie zero. Powiązania natywne korzystają z kanonicznych źródeł; niezależne wskaźniki zachowują własne wartości. Obliczone wartości i gotówka w księdze finansowej są tu tylko do odczytu. Natywne kwoty podano w modelowanych USD z 2026 roku.",
+  "(2026 USD)": "(USD z 2026 r.)",
+  "{{label}} (2026 USD) (live intelligence)": "{{label}} (USD z 2026 r.) (aktualna ocena wywiadu)",
+  "{{label}} (2026 USD)": "{{label}} (USD z 2026 r.)"
 }

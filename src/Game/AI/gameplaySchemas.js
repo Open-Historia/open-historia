@@ -4180,19 +4180,27 @@ export const withWarEndings = (tool, entries = []) => {
 //
 // And its one-line digest, for the same reason: optional, a small model leaves
 // it off, and a later skip then shows that event's history as a cut of its
-// story instead (promptContext.js). Both stay optional in a save.
+// story instead (promptContext.js). Political claims and the two small native
+// consequence arrays must also be explicitly considered, including empty
+// values. This affects the SENT contract only, not the saved answer schema.
 export const withEventImpacts = (tool) => {
   const event = tool?.schema?.properties?.events?.items;
   if (!tool?.schema?.properties?.stopDate || !event?.properties?.impacts) return tool;
   const required = Array.isArray(event.required) ? event.required : [];
-  const asked = ["impacts", ...(event.properties.digest ? ["digest"] : [])].filter((name) => !required.includes(name));
-  if (!asked.length) return tool;
+  const asked = ["impacts", "digest", "politicalClaims"].filter(name => event.properties[name] && !required.includes(name));
+  const impacts = event.properties.impacts;
+  const impactRequired = Array.isArray(impacts.required) ? impacts.required : [];
+  const impactAsked = ["actionIds", "politicalActorOps"].filter(name => impacts.properties?.[name] && !impactRequired.includes(name));
+  if (!asked.length && !impactAsked.length) return tool;
   const events = tool.schema.properties.events;
   return {
     ...tool,
     schema: {
       ...tool.schema,
-      properties: { ...tool.schema.properties, events: { ...events, items: { ...event, required: [...required, ...asked] } } },
+      properties: { ...tool.schema.properties, events: { ...events, items: {
+        ...event, required: [...required, ...asked],
+        properties: { ...event.properties, impacts: { ...impacts, required: [...impactRequired, ...impactAsked] } },
+      } } },
     },
   };
 };
@@ -5590,6 +5598,28 @@ const normalizePlaceFeedShape = (value) => {
       ? { trends: trends.map((entry) => String(entry ?? "").trim()).filter(Boolean).slice(0, PLACE_FEED_MAX_TRENDS) }
       : {}),
   };
+};
+
+// Scoped assessments have a native target. A redundant provider envelope is
+// lossless only if it names that exact target and has no competing fields.
+// A separately owned intelligence rating is an independent optional reading:
+// keep the complete Stats transaction, never invent a rationale for a scalar.
+export const prepareScopedCountryAssessment = (value, { targets = [], allowIntelligence = false } = {}) => {
+  let payload = value, unwrapped = false, intelligenceOmitted = false;
+  if (isPlainRecord(value) && Object.keys(value).length === 1 && isPlainRecord(value.countryStatSheet)) {
+    const entries = Object.entries(value.countryStatSheet);
+    if (entries.length === 1 && targets.some(target => typeof target === "string" && target && target === entries[0][0]) && isPlainRecord(entries[0][1])) {
+      payload = entries[0][1];
+      unwrapped = true;
+    }
+  }
+  if (allowIntelligence && isPlainRecord(payload) && Object.hasOwn(payload, "intelligenceService")
+      && !isPlainRecord(payload.intelligenceService)) {
+    const { intelligenceService: _invalid, ...stats } = payload;
+    payload = stats;
+    intelligenceOmitted = true;
+  }
+  return { payload, unwrapped, intelligenceOmitted };
 };
 
 const normalizeCountryStatSheetShape = (value) => {

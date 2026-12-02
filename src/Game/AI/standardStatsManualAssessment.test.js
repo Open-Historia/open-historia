@@ -88,7 +88,7 @@ test("G5C: explicit no change is valid but malformed, unauthorized and impossibl
 test("G5C: live standard manual path selects patch authority, validates before normalization and fences actual map/evidence before commit",()=>{
   const src=readFileSync(new URL("./gameplay.js",import.meta.url),"utf8");
   assert.match(src,/const selectedTool = scoped \? getStandardStatsAssessmentTool\(statIndexRows, scoped\.previous\) : tool/);
-  assert.match(src,/if \(!scopedAssessment\) parsed = normalizeGameplayPayload/);
+  assert.match(src,/else if \(scopedAssessment\) \{[\s\S]*?prepareScopedCountryAssessment\(parsed, scopedWireOptions\)[\s\S]*?parsed = prepared\.payload;[\s\S]*?else parsed = normalizeGameplayPayload\(taskKey, parsed\)/);
   assert.match(src,/!customFullStatSheet && !scopedStandard && parsed/);
   assert.match(src,/return readStandardManualAssessment\(parsed, standardAssessment\.previous, statIndexRows, standardAssessment\)\.error/);
   const manual=src.slice(src.indexOf("if (statCode && mayScopeStandardStatsAssessment("),src.indexOf("const componentSplitOutcome = new WeakMap()"));

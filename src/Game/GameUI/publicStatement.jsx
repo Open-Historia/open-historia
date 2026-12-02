@@ -30,7 +30,7 @@ const audienceLabelFor = (draft, options) => {
   if (kind === "institution") {
     return options.institutions.find((inst) => inst.id === target)?.label || target;
   }
-  return uiString(AUDIENCE_LABELS[kind] || kind);
+  return uiString(AUDIENCE_LABELS[kind] || "Select a public audience");
 };
 
 const Megaphone = () => (
@@ -42,7 +42,7 @@ const Megaphone = () => (
 
 export const PublicStatementCard = ({ draft: original, threadId, replyId, index, onDiscuss }) => {
   const [draft, setDraft] = useState(original);
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(() => original.audience.kind === "");
   const [review, setReview] = useState(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
@@ -232,6 +232,7 @@ export const PublicStatementCard = ({ draft: original, threadId, replyId, index,
           <label>
             Audience
             <select aria-label={uiString("Audience")} value={kind} disabled={busy} onChange={(event) => updateDraft({ ...draft, audience: { kind: event.target.value, target: "" } })}>
+              <option value="" disabled>{uiString("Select a public audience")}</option>
               {Object.entries(AUDIENCE_LABELS).map(([key, label]) => <option key={key} value={key}>{uiString(label)}</option>)}
             </select>
           </label>

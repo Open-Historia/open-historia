@@ -19701,5 +19701,12 @@
   "Review relationship": "İlişkiyi incele",
   "Resolve the conflicting scores before saving. Other draft changes will be preserved.": "Kaydetmeden önce çelişen puanları çözün. Diğer taslak değişiklikleri korunacaktır.",
   "To change the native scenario relationship itself, remove the conflicting fact and edit the relationship in the Map Editor.": "Senaryonun temel ilişkisini değiştirmek için çelişen gerçeği kaldırın ve ilişkiyi harita düzenleyicisinde düzenleyin.",
-  "Use existing score and wording": "Mevcut puanı ve ifadeyi kullan"
+  "Use existing score and wording": "Mevcut puanı ve ifadeyi kullan",
+  "Select a public audience": "Kamuya açık açıklamanın hedef kitlesini seçin",
+  "Military readiness is required for complete national assessments because the Statistics layout uses it. Unknown readings remain unassessed.": "İstatistik düzeni kullandığı için askerî hazırlık, ulusal değerlendirmelerin tamamlanması açısından gereklidir. Bilinmeyen değerler değerlendirilmeden kalır.",
+  "The scenario Statistics definition changed while this editor was open. Reload before editing statistics.": "Bu düzenleyici açıkken senaryonun istatistik tanımı değişti. Düzenlemeden önce yeniden yükleyin.",
+  "These values come from this scenario's canonical Stats definition. Only explicitly changed metrics are saved. A blank metric is unset, not zero. Native bindings use their canonical sources; independent metrics keep their own values. Calculated readings and ledger-owned cash are read-only here. Native currency amounts are in modeled 2026 USD.": "Bu değerler senaryonun kanonik istatistik tanımından gelir. Yalnızca açık değişiklikler kaydedilir. Boş alan sıfır değil, belirlenmemiş değerdir. Yerleşik bağlantılar kanonik kaynaklarını kullanır; bağımsız ölçümler kendi değerlerini korur. Hesaplanan değerler ve mali defterdeki nakit burada salt okunurdur. Yerleşik parasal tutarlar modellenmiş 2026 USD cinsindendir.",
+  "(2026 USD)": "(2026 ABD doları)",
+  "{{label}} (2026 USD) (live intelligence)": "{{label}} (2026 ABD doları) (güncel istihbarat)",
+  "{{label}} (2026 USD)": "{{label}} (2026 ABD doları)"
 }

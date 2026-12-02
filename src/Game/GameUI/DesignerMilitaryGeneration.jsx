@@ -4,10 +4,10 @@ import {uiString} from "../../runtime/translator.js";
 import {saveTextToDisk} from "../../runtime/saveFile.js";
 import {loadScenarioDetails,downloadScenarioJsonAsset,saveScenario} from "../../runtime/library.js";
 import {ERA_LABELS} from "../../runtime/warSettings.js";
-import {wantsRating,MILITARY_RATED_FIELDS,MILITARY_BATCH_MOST} from "../AI/militaryRating.js";
+import {MILITARY_RATED_FIELDS,MILITARY_BATCH_MOST} from "../AI/militaryRating.js";
 import {usePoliticsDomain,PoliticsFlag,useDesignerScenarioFlags} from "./DesignerPoliticsPrimitives.jsx";
 import {militaryEntryId} from "./designerMilitaryDraft.js";
-import {MILITARY_RUN_CEILING,militaryGenerationInput,militaryGenerationTargets,newMilitaryCheckpoint,validMilitaryCheckpoint,militaryReview,militaryReviewSummary,nextStagedMilitaryRequest,readMilitaryCheckpoint,saveMilitaryCheckpoint,clearMilitaryCheckpoint,runMilitaryAssessment,retryMilitaryIncomplete,selectMilitaryProposal,planMilitaryAssessmentApply} from "./militaryGeneration.js";
+import {MILITARY_RUN_CEILING,militaryGenerationInput,militaryGenerationTargets,militaryGenerationNeedsRating,newMilitaryCheckpoint,validMilitaryCheckpoint,militaryReview,militaryReviewSummary,nextStagedMilitaryRequest,readMilitaryCheckpoint,saveMilitaryCheckpoint,clearMilitaryCheckpoint,runMilitaryAssessment,retryMilitaryIncomplete,selectMilitaryProposal,planMilitaryAssessmentApply} from "./militaryGeneration.js";
 import "./designerMilitaryGeneration.css";
 
 const emptyDefinition={custom:false};
@@ -50,7 +50,7 @@ export default function DesignerMilitaryGeneration({details,definition=emptyDefi
  const valid=cp&&validMilitaryCheckpoint(cp,input);
  const reviews=valid?militaryReview(cp):[];
  const reviewMap=new Map(reviews.map(r=>[r.id,r]));
- const complete=rows.filter(r=>!wantsRating(r.military)).length;
+ const complete=rows.filter(r=>!militaryGenerationNeedsRating(input,r)).length;
  const populationKnown=rows.filter(r=>r.population>0).length;
  const conflicts=rows.filter(r=>r.populationConflict).length,invalid=rows.some(r=>r.populationSource==="invalid");
  const targets=militaryGenerationTargets(input,mode).length;
@@ -112,7 +112,7 @@ export default function DesignerMilitaryGeneration({details,definition=emptyDefi
  };
  const filtered=rows.filter(row=>{
   const r=reviewMap.get(militaryEntryId(row));
-  return (!search||row.name.toLowerCase().includes(search.toLowerCase()))&&(filter==="all"||filter==="missing"&&(wantsRating(row.military)||!row.population)||filter==="conflicts"&&row.populationConflict||filter==="proposals"&&r?.proposal||filter==="incomplete"&&r?.attempted&&!r.complete);
+  return (!search||row.name.toLowerCase().includes(search.toLowerCase()))&&(filter==="all"||filter==="missing"&&(militaryGenerationNeedsRating(input,row)||!row.population)||filter==="conflicts"&&row.populationConflict||filter==="proposals"&&r?.proposal||filter==="incomplete"&&r?.attempted&&!r.complete);
  }).sort((a,b)=>a.name.localeCompare(b.name));
  const pageSize=20,last=Math.max(0,Math.ceil(filtered.length/pageSize)-1),index=Math.min(page,last);
  return <div className="oh-military-config oh-mg-studio">
@@ -131,7 +131,7 @@ export default function DesignerMilitaryGeneration({details,definition=emptyDefi
       {valid&&<><Meter value={reviews.length-remaining} total={reviews.length}/><div className="oh-mg-run-counts"><div><small>Requests used</small><strong data-no-translate>{cp.calls} / {MILITARY_RUN_CEILING}</strong></div><div><small>Complete assessments</small><strong data-no-translate>{summary.complete}</strong></div><div><small>Need attention</small><strong data-no-translate>{incomplete}</strong></div></div>{incomplete>0&&<button type="button" disabled={busy||blocked||cp.calls>=MILITARY_RUN_CEILING||!validBudget} onClick={()=>run(true)}>Retry incomplete assessments</button>}</>}
      </div>
     </section>
-    <section className="oh-military-card oh-mg-coverage">{cardTitle("What the AI assesses","Required field coverage")}{MILITARY_RATED_FIELDS.map(key=>{const n=rows.filter(r=>r.military?.[key]!=null).length;return <div className="oh-mg-coverage-row" key={key}><div><strong>{labels[key]}</strong><small>{descriptions[key]}</small></div><Meter value={n} total={rows.length}/><span data-no-translate>{n} / {rows.length}</span></div>;})}<div className="oh-mg-coverage-row"><div><strong>Military readiness</strong><small>Optional preparedness rating</small></div><Meter value={rows.filter(r=>r.military?.readiness!=null).length} total={rows.length}/><span data-no-translate>{rows.filter(r=>r.military?.readiness!=null).length} / {rows.length}</span></div><p>Readiness is optional and is not required for profile completeness.</p></section>
+    <section className="oh-military-card oh-mg-coverage">{cardTitle("What the AI assesses","Required field coverage")}{MILITARY_RATED_FIELDS.map(key=>{const n=rows.filter(r=>r.military?.[key]!=null).length;return <div className="oh-mg-coverage-row" key={key}><div><strong>{labels[key]}</strong><small>{descriptions[key]}</small></div><Meter value={n} total={rows.length}/><span data-no-translate>{n} / {rows.length}</span></div>;})}<div className="oh-mg-coverage-row"><div><strong>Military readiness</strong><small>{input.includeReadiness?"Required field coverage":"Optional preparedness rating"}</small></div><Meter value={rows.filter(r=>r.military?.readiness!=null).length} total={rows.length}/><span data-no-translate>{rows.filter(r=>r.military?.readiness!=null).length} / {rows.length}</span></div><p>{input.includeReadiness?"Military readiness is required for complete national assessments because the Statistics layout uses it. Unknown readings remain unassessed.":"Readiness is optional and is not required for profile completeness."}</p></section>
    </div>
    <section className="oh-military-card oh-mg-population">{cardTitle("Population dependencies","Statistics owns demographics")}
     <div className="oh-mg-pop-counts">{Object.entries(sources).filter(([key])=>key!=="invalid").map(([key,label])=><div key={key}><small>{label}</small><strong data-no-translate>{rows.filter(r=>r.populationSource===key).length}</strong></div>)}<button type="button" aria-pressed={filter==="conflicts"} onClick={()=>{setFilter("conflicts");setPage(0);}}><small>Conflicting population</small><strong data-no-translate>{conflicts}</strong></button></div>
@@ -143,7 +143,7 @@ export default function DesignerMilitaryGeneration({details,definition=emptyDefi
     {valid&&<p>Only selected changes will be written when you choose Apply to scenario. Existing campaigns are unaffected. Click a profile to review individual fields.</p>}
     <div className="oh-mg-filters"><input type="search" aria-label="Search military assessments" placeholder={uiString("Search country or group")} value={search} onChange={e=>{setSearch(e.target.value);setPage(0);}}/><select aria-label="Assessment status" value={filter} onChange={e=>{setFilter(e.target.value);setPage(0);}}>{[["all","All profiles"],["missing","Missing figures or population"],["conflicts","Population conflicts"],["proposals","With proposals"],["incomplete","Incomplete assessments"]].map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></div>
     <div className="oh-mg-table-scroll"><div className="oh-mg-table-head"><span>Polity</span>{tableFields.map(k=><span key={k}>{labels[k]}</span>)}<span>Status</span></div>
-    {filtered.slice(index*pageSize,(index+1)*pageSize).map(row=>{const key=militaryEntryId(row),r=reviewMap.get(key);return <button type="button" className="oh-mg-row" aria-pressed={selected===key} key={key} onClick={()=>setSelected(selected===key?"":key)}><span><PoliticsFlag url={row.group?null:flags(row.key)}/><strong data-no-translate>{row.name}</strong></span>{tableFields.map(k=><ReviewRating key={k} field={k} row={row} review={r}/>)}<span>{r?reviewStatus(r):wantsRating(row.military)?"Missing ratings":row.populationConflict?"Population conflict":!row.population?"Missing population":"Complete"} ›</span></button>;})}
+    {filtered.slice(index*pageSize,(index+1)*pageSize).map(row=>{const key=militaryEntryId(row),r=reviewMap.get(key);return <button type="button" className="oh-mg-row" aria-pressed={selected===key} key={key} onClick={()=>setSelected(selected===key?"":key)}><span><PoliticsFlag url={row.group?null:flags(row.key)}/><strong data-no-translate>{row.name}</strong></span>{tableFields.map(k=><ReviewRating key={k} field={k} row={row} review={r}/>)}<span>{r?reviewStatus(r):militaryGenerationNeedsRating(input,row)?"Missing ratings":row.populationConflict?"Population conflict":!row.population?"Missing population":"Complete"} ›</span></button>;})}
     {!filtered.length&&<p>No results.</p>}</div>
     <div className="oh-mg-pagination"><small data-no-translate>{filtered.length?index*pageSize+1:0}–{Math.min(filtered.length,(index+1)*pageSize)} / {filtered.length}</small><button type="button" disabled={index===0} onClick={()=>setPage(index-1)}>Previous</button><button type="button" disabled={index>=last} onClick={()=>setPage(index+1)}>Next</button></div>
     {current&&<ReviewDetail entry={current} review={reviewMap.get(selected)} disabled={busy||blocked} onSelect={select} onClose={()=>setSelected("")}/>}

@@ -176,3 +176,33 @@ test("review table exposes staged deltas and distinguishes incomplete runs befor
  assert.match(src,/No changed figures were proposed/);
  assert.match(src,/planMilitaryAssessmentApply\(fresh,def,cp\)/);
 });
+
+test("STATS8-010 native readiness binding controls missing work, completeness and AI request without inventing a rating",async()=>{
+ const d=base();d.data.world.polityOverrides.C.military={...full,readiness:0};
+ const bound={custom:true,version:2,sections:[{key:"national",label:"National",stats:[{key:"readiness",label:"Military readiness",kind:"index",nativeMetric:"militaryReadiness"}]}]};
+ const input=militaryGenerationInput(d,bound);
+ assert.equal(input.includeReadiness,true);
+ assert.deepEqual(militaryGenerationTargets(input,"missing").map(r=>r.name),["A","B","Group"]);
+ assert.deepEqual(militaryGenerationTargets(militaryGenerationInput(d,null),"missing").map(r=>r.name),["B","Group"]);
+ let cp=newMilitaryCheckpoint(input,"missing");
+ cp=await runMilitaryAssessment(cp,{budget:1,persist:()=>{},rate:async options=>{
+  assert.equal(options.includeReadiness,true);
+  return rateMilitaryBatch(options,{call:async(sys,msg)=>{
+   assert.match(sys,/scenario displays native military readiness/);
+   assert.match(msg[0].parts[0].text,/Group \(group\)/);
+   return JSON.stringify({polities:[{polity:"A",military:{readiness:75}},{polity:"B",population:7000,military:full},{polity:"Group",military:full}]});
+  }});
+ }});
+ assert.equal(cp.lastError,"");
+ const review=militaryReview(cp);
+ assert.equal(review.find(r=>r.row.name==="A").complete,true);
+ assert.equal(review.find(r=>r.row.name==="B").complete,false);
+ assert.equal(review.find(r=>r.row.name==="Group").complete,true);
+ assert.deepEqual(review.find(r=>r.row.name==="A").changes,{readiness:75});
+ const patch=planMilitaryAssessmentApply(d,bound,cp).worldPatch;
+ assert.equal(patch.polityOverrides.A.military.readiness,75);
+ assert.equal(patch.polityOverrides.B.military.readiness,undefined);
+ assert.equal(patch.polityOverrides.C.military.readiness,0);
+ assert.equal(d.data.world.polityOverrides.A.military.readiness,undefined);
+ assert.ok(!validMilitaryCheckpoint(cp,militaryGenerationInput(d,null)));
+});

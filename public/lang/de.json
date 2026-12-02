@@ -19710,5 +19710,12 @@
   "Review relationship": "Beziehung prüfen",
   "Resolve the conflicting scores before saving. Other draft changes will be preserved.": "Löse die widersprüchlichen Werte vor dem Speichern. Andere Entwurfsänderungen bleiben erhalten.",
   "To change the native scenario relationship itself, remove the conflicting fact and edit the relationship in the Map Editor.": "Um die ursprüngliche Beziehung im Szenario selbst zu ändern, entferne die widersprüchliche Tatsache und bearbeite die Beziehung im Karteneditor.",
-  "Use existing score and wording": "Vorhandenen Wert und Wortlaut verwenden"
+  "Use existing score and wording": "Vorhandenen Wert und Wortlaut verwenden",
+  "Select a public audience": "Öffentliches Publikum auswählen",
+  "Military readiness is required for complete national assessments because the Statistics layout uses it. Unknown readings remain unassessed.": "Die militärische Einsatzbereitschaft ist für vollständige nationale Bewertungen erforderlich, da das Statistiklayout sie verwendet. Unbekannte Werte bleiben unbewertet.",
+  "The scenario Statistics definition changed while this editor was open. Reload before editing statistics.": "Die Statistikdefinition des Szenarios wurde geändert, während dieser Editor geöffnet war. Vor dem Bearbeiten neu laden.",
+  "These values come from this scenario's canonical Stats definition. Only explicitly changed metrics are saved. A blank metric is unset, not zero. Native bindings use their canonical sources; independent metrics keep their own values. Calculated readings and ledger-owned cash are read-only here. Native currency amounts are in modeled 2026 USD.": "Diese Werte stammen aus der maßgeblichen Statistikdefinition des Szenarios. Nur ausdrückliche Änderungen werden gespeichert. Ein leeres Feld ist nicht festgelegt, nicht null. Native Verknüpfungen verwenden ihre maßgeblichen Quellen; unabhängige Kennzahlen behalten eigene Werte. Berechnete Werte und der Kassenbestand sind hier schreibgeschützt. Native Währungsbeträge sind in modellierten USD von 2026 angegeben.",
+  "(2026 USD)": "(US-Dollar (2026))",
+  "{{label}} (2026 USD) (live intelligence)": "{{label}} (US-Dollar (2026)) (aktuelle Nachrichtendienstbewertung)",
+  "{{label}} (2026 USD)": "{{label}} (US-Dollar (2026))"
 }

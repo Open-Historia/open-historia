@@ -126,7 +126,7 @@ const politicalActorMaturityGaps = (actor) => {
 
 export const isSparsePoliticalActor = (actor) => politicalActorMaturityGaps(actor).length >= 3;
 
-import { POLITICAL_CLAIM_EFFECTS } from "./politicalClaimWire.js";
+import { POLITICAL_CLAIM_EFFECTS, POLITICAL_STRATEGY_CLAIM_FIELDS } from "./politicalClaimWire.js";
 export { POLITICAL_CLAIM_EFFECTS } from "./politicalClaimWire.js";
 
 const POLITICAL_CLAIM_EFFECT_SET = new Set(POLITICAL_CLAIM_EFFECTS);
@@ -573,6 +573,14 @@ const structuredPoliticalImpactCompletenessIssue = (event, { world = null, claim
     )) return {
       kind:"party-policy", expected:["party or bloc policy update"],
       message: "Political claim for event " + JSON.stringify(clean(event.title) || "untitled") + " says " + polityKey + " changes a party or power bloc policy but has no matching structured policy write.",
+    };
+
+    if (effects.has("strategy") && !polityEntries.some(entry =>
+      clean(entry.op).toLowerCase() === "set-strategy" &&
+      POLITICAL_STRATEGY_CLAIM_FIELDS.some(field => Array.isArray(parsedArgs(entry).patch?.[field]))
+    )) return {
+      kind:"strategy", expected:["set-strategy with goals, fears or ambitions"],
+      message: "Political claim for event " + JSON.stringify(clean(event.title) || "untitled") + " says " + polityKey + " changes its durable national strategy but has no matching set-strategy priority write.",
     };
 
     if (effects.has("election")) {

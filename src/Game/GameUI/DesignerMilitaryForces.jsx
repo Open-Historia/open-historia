@@ -5,7 +5,7 @@ import {loadScenarioDetails,saveScenario} from "../../runtime/library.js";
 import {militaryDefaultsFor,unitMixEra} from "../../Editor/militaryForm.js";
 import {DesignerMusterCurve} from "./DesignerMusterCurve.jsx";
 import {warSettingsOf} from "../../runtime/warSettings.js";
-import {MILITARY_RATED_FIELDS,wantsRating} from "../AI/militaryRating.js";
+import {MILITARY_RATED_FIELDS,wantsRating,readinessBindingEnabled} from "../AI/militaryRating.js";
 import {scenarioMilitaryRoster} from "./scenarioMilitary.js";
 import {militaryEntryId,militaryProfileBaseline,militaryProfileDraft,militaryProfilePatch,militaryFieldLimits,readMilitaryProfileDraft} from "./designerMilitaryDraft.js";
 import {PoliticsFlag,PoliticsMeter,PoliticsFacts,useDesignerScenarioFlags,usePoliticsDomain} from "./DesignerPoliticsPrimitives.jsx";
@@ -53,7 +53,7 @@ function Profile({entry,draft,change,defaults,flag,blocked}){
   <Card title="Mobilisation" editing={editing.muster} onEdit={edit("muster")} blocked={blocked}><DesignerMusterCurve draft={draft} defaults={defaults} change={change} editing={Boolean(editing.muster)&&!blocked}/></Card>
  </>;
 }
-export default function DesignerMilitaryForces({details,form,onDetailsChange,parentBusy,onDomainState,navigationRef,onTab,onMap,onStatistics}){
+export default function DesignerMilitaryForces({details,form,definition,onDetailsChange,parentBusy,onDomainState,navigationRef,onTab,onMap,onStatistics}){
  const world=details?.data?.world??emptyWorld;
  const rows=useMemo(()=>scenarioMilitaryRoster(world).sort((a,b)=>a.name.localeCompare(b.name)),[world]);
  const [selected,setSelected]=useState(()=>rows[0]?militaryEntryId(rows[0]):"");
@@ -88,16 +88,17 @@ export default function DesignerMilitaryForces({details,form,onDetailsChange,par
  const navigation=useDesignerDraftNavigation({designer:true,dirty,blocked,navigationRef,save,discard});
  const select=row=>navigation.requestNavigation(()=>{setSelected(militaryEntryId(row));reset(row);});
  const change=(key,value)=>{if(!blocked){setDraft(old=>({...old,[key]:value}));setMessage("");}};
- const filtered=rows.filter(row=>(kind==="all"||(kind==="groups")===row.group)&&(rating==="all"||(rating==="missing")===wantsRating(row.military))&&row.name.toLowerCase().includes(query.trim().toLowerCase()));
- const count=rows.filter(row=>!wantsRating(row.military)).length;
+ const needsRating=row=>wantsRating(row.military,{includeReadiness:readinessBindingEnabled(definition)&&!row.group});
+ const filtered=rows.filter(row=>(kind==="all"||(kind==="groups")===row.group)&&(rating==="all"||(rating==="missing")===needsRating(row))&&row.name.toLowerCase().includes(query.trim().toLowerCase()));
+ const count=rows.filter(row=>!needsRating(row)).length;
  const flag=entry&&!entry.group?flags(entry.key):null;
  return <div className="oh-politics-workbench oh-military-forces">
   <aside className="oh-politics-roster"><header className="oh-politics-pane-header"><strong>Military roster</strong><small data-no-translate>{count} / {rows.length}</small></header>
    <input type="search" aria-label="Search country or group" placeholder="Search..." value={query} onChange={e=>setQuery(e.target.value)}/>
    <div className="oh-politics-sections">{[["all","All"],["countries","Countries"],["groups","Groups"]].map(([key,label])=><button type="button" key={key} aria-pressed={kind===key} onClick={()=>setKind(key)}>{label}</button>)}</div>
    <select aria-label="Rating status" value={rating} onChange={e=>setRating(e.target.value)}><option value="all">All rating states</option><option value="rated">Rated</option><option value="missing">Missing ratings</option></select>
-   <div className="oh-politics-roster-scroll">{filtered.map(row=><button type="button" className="oh-politics-roster-row" key={militaryEntryId(row)} aria-pressed={selected===militaryEntryId(row)} disabled={blocked} onClick={()=>select(row)}><PoliticsFlag url={row.group?null:flags(row.key)}/><span><strong data-no-translate>{row.name}</strong><small>{row.group?"Group":"Country"}</small></span><i className="oh-military-rating-dot" data-rated={!wantsRating(row.military)||undefined} title={uiString(wantsRating(row.military)?"Missing ratings":"Rated")}/></button>)}{!filtered.length&&<p>No results.</p>}</div>
-   <div className="oh-military-roster-footer"><small>Comparative rating coverage</small><div className="oh-military-track"><i style={{width:100*count/Math.max(1,rows.length)+"%"}}/></div></div>
+   <div className="oh-politics-roster-scroll">{filtered.map(row=><button type="button" className="oh-politics-roster-row" key={militaryEntryId(row)} aria-pressed={selected===militaryEntryId(row)} disabled={blocked} onClick={()=>select(row)}><PoliticsFlag url={row.group?null:flags(row.key)}/><span><strong data-no-translate>{row.name}</strong><small>{row.group?"Group":"Country"}</small></span><i className="oh-military-rating-dot" data-rated={!needsRating(row)||undefined} title={uiString(needsRating(row)?"Missing ratings":"Rated")}/></button>)}{!filtered.length&&<p>No results.</p>}</div>
+   <div className="oh-military-roster-footer"><small>{readinessBindingEnabled(definition)?"Required field coverage":"Comparative rating coverage"}</small><div className="oh-military-track"><i style={{width:100*count/Math.max(1,rows.length)+"%"}}/></div></div>
   </aside>
   <div className="oh-politics-main oh-military-main">{entry?<Profile key={selected} {...{entry,draft,change,defaults,flag,blocked}}/>:<p>No military profiles available.</p>}</div>
   <aside className="oh-politics-inspector"><header className="oh-politics-pane-header"><strong>Military inspector</strong></header>

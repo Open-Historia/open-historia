@@ -19701,5 +19701,12 @@
   "Review relationship": "Examiner la relation",
   "Resolve the conflicting scores before saving. Other draft changes will be preserved.": "Résolvez le conflit de scores avant d'enregistrer. Les autres modifications du brouillon seront conservées.",
   "To change the native scenario relationship itself, remove the conflicting fact and edit the relationship in the Map Editor.": "Pour modifier la relation de base du scénario, supprimez le fait en conflit et modifiez la relation dans l'éditeur de carte.",
-  "Use existing score and wording": "Utiliser le score et le texte existants"
+  "Use existing score and wording": "Utiliser le score et le texte existants",
+  "Select a public audience": "Choisir le public destinataire",
+  "Military readiness is required for complete national assessments because the Statistics layout uses it. Unknown readings remain unassessed.": "La préparation militaire est nécessaire pour achever les évaluations nationales, car la disposition des statistiques l'utilise. Les valeurs inconnues restent non évaluées.",
+  "The scenario Statistics definition changed while this editor was open. Reload before editing statistics.": "La définition des statistiques du scénario a changé pendant que cet éditeur était ouvert. Rechargez avant de modifier les statistiques.",
+  "These values come from this scenario's canonical Stats definition. Only explicitly changed metrics are saved. A blank metric is unset, not zero. Native bindings use their canonical sources; independent metrics keep their own values. Calculated readings and ledger-owned cash are read-only here. Native currency amounts are in modeled 2026 USD.": "Ces valeurs proviennent de la définition canonique des statistiques du scénario. Seules les modifications explicites sont enregistrées. Un champ vide est non renseigné, et non nul. Les liens natifs utilisent leurs sources canoniques ; les indicateurs indépendants conservent leurs propres valeurs. Les valeurs calculées et les liquidités du registre sont ici en lecture seule. Les montants natifs sont exprimés en USD modélisés de 2026.",
+  "(2026 USD)": "(USD de 2026)",
+  "{{label}} (2026 USD) (live intelligence)": "{{label}} (USD de 2026) (renseignement actuel)",
+  "{{label}} (2026 USD)": "{{label}} (USD de 2026)"
 }

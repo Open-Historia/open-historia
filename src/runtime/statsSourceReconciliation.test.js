@@ -274,3 +274,38 @@ test("Project source dependencies follow target polity, canonical aliases and bl
   assert.equal(can({ ...project, ownerCode: country, believedBy: "France" }), true, "belief is not real work");
   assert.equal(can({ ...project, ownerCode: country, plan: { effects: [{ ...effect, stat: "economy.gdp" }] } }), true, "native effect does not depend on legacy storage");
 });
+
+test("Treasury recovery archives only legacy cash, compares exact current private cents and preserves the ledger", () => {
+  const def = definitionOf(bound("nationalTreasury", "treasuryCash"), unbound("loyalty"));
+  const source = normalizeCountryStatSheet({ customStats: { nationalTreasury: 123, loyalty: 70 } });
+  const world = normalizeWorldState({ countryStats: { [country]: source }, nationalTreasury: {
+    version: 1, accountingUnit: "USD_2026_CENTS", accounts: [{
+      owner: country, cashAsOfDate: date, liquidCashMinor: "90071992547409931234",
+      source: { kind: "scenario", id: "scenario:cash" },
+    }],
+  } });
+  const original = structuredClone(world);
+  const review = preview(source, def, { projectWorld: world, projectHost: country });
+  assert.equal(review.canApply, true);
+  assert.equal(review.entries[0].nativeCashMinorAtReview, "90071992547409931234");
+  for (const options of [{ shared: true }, { unseen: true }, { projectHost: "France" }, { date: "1912-01-02" }, { projectWorld: { ...world, activeInteractive: {} } }]) {
+    const blocked = preview(source, def, { projectWorld: world, projectHost: country, ...options });
+    assert.equal(blocked.canApply, false);
+    assert.deepEqual(blocked.entries, []);
+  }
+  const changed = structuredClone(world);
+  changed.nationalTreasury.accounts[0].liquidCashMinor = "90071992547409931235";
+  assert.throws(() => applyNationalStatsSourceReviewToWorld(changed, review, def, KEEP_NATIVE_DECISION, { projectHost: country }), /no longer valid/);
+  assert.throws(() => applyNationalStatsSourceReviewToWorld(world, review, def, KEEP_NATIVE_DECISION, { projectHost: country, unseen: true }), /no longer valid/);
+  const next = applyNationalStatsSourceReviewToWorld(world, review, def, KEEP_NATIVE_DECISION, { projectHost: country });
+  assert.deepEqual(world, original);
+  assert.deepEqual(next.nationalTreasury, world.nationalTreasury);
+  assert.deepEqual(next.countryStats[country].customStats, { loyalty: 70 });
+  const archive = next.countryStats[country].statSourceReconciliations[0];
+  assert.equal(archive.legacyValue, 123);
+  assert.equal(archive.nativeMetric, "treasuryCash");
+  assert.equal(Object.hasOwn(archive, "nativeValueAtReview"), false);
+  assert.equal(Object.hasOwn(archive, "nativeCashMinorAtReview"), false);
+  assert.deepEqual(normalizeWorldState(JSON.parse(JSON.stringify(next))).countryStats[country].statSourceReconciliations, [archive]);
+  assert.throws(() => normalizeCountryStatSheet({ ...source, statSourceReconciliations: [{ ...archive, nativeValueAtReview: 123 }] }), /Malformed/);
+});

@@ -19701,5 +19701,12 @@
   "Review relationship": "Tinjau hubungan",
   "Resolve the conflicting scores before saving. Other draft changes will be preserved.": "Selesaikan skor yang bertentangan sebelum menyimpan. Perubahan draf lainnya akan dipertahankan.",
   "To change the native scenario relationship itself, remove the conflicting fact and edit the relationship in the Map Editor.": "Untuk mengubah hubungan dasar skenario, hapus fakta yang bertentangan lalu edit hubungan di editor peta.",
-  "Use existing score and wording": "Gunakan skor dan redaksi yang ada"
+  "Use existing score and wording": "Gunakan skor dan redaksi yang ada",
+  "Select a public audience": "Pilih audiens publik",
+  "Military readiness is required for complete national assessments because the Statistics layout uses it. Unknown readings remain unassessed.": "Kesiapan militer diperlukan untuk penilaian nasional yang lengkap karena tata letak statistik menggunakannya. Nilai yang tidak diketahui tetap belum dinilai.",
+  "The scenario Statistics definition changed while this editor was open. Reload before editing statistics.": "Definisi statistik skenario berubah saat editor ini terbuka. Muat ulang sebelum mengedit statistik.",
+  "These values come from this scenario's canonical Stats definition. Only explicitly changed metrics are saved. A blank metric is unset, not zero. Native bindings use their canonical sources; independent metrics keep their own values. Calculated readings and ledger-owned cash are read-only here. Native currency amounts are in modeled 2026 USD.": "Nilai ini berasal dari definisi statistik kanonis skenario. Hanya perubahan eksplisit yang disimpan. Metrik kosong belum ditetapkan, bukan nol. Ikatan native memakai sumber kanonis; metrik independen mempertahankan nilainya. Nilai hasil perhitungan dan kas buku besar hanya dapat dibaca di sini. Jumlah mata uang native dalam USD model 2026.",
+  "(2026 USD)": "(USD 2026)",
+  "{{label}} (2026 USD) (live intelligence)": "{{label}} (USD 2026) (intelijen saat ini)",
+  "{{label}} (2026 USD)": "{{label}} (USD 2026)"
 }

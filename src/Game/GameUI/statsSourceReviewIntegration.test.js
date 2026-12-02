@@ -33,7 +33,7 @@ test("P1B: commit operates inside the canonical generation write queue, never fr
   assert.match(apply, /await mutateWorldState\(async \(world\) => \{/);
   assert.match(apply, /readGameData\(\{ force: true \}\)/);
   assert.match(apply, /loadStatSheetDefinition\(\{ force: true \}\)/);
-  assert.match(apply, /applyNationalStatsSourceReviewToWorld\(world, sourceReview, definition, KEEP_NATIVE_DECISION, \{ projectHost: currentGame.country \}\)/);
+  assert.match(apply, /applyNationalStatsSourceReviewToWorld\(world, sourceReview, definition, KEEP_NATIVE_DECISION, \{ projectHost: currentGame.country, shared: isSharedMultiplayerSession\(\), unseen: unseenEvents\.unseenFor\(world\)\.size > 0 \}\)/);
   assert.match(apply, /readWorldStateView\(\{ force: true \}\)/);
   assert.match(queue, /export const mutateWorldState = \(mutator, options\) => mutateRuntimeDocument\("world", mutator, options\)/);
   assert.match(queue, /const current = await document\.read\(\)/);

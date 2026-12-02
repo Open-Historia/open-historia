@@ -405,10 +405,11 @@ const MENU_TABS = Object.freeze([
   Object.freeze({ id: "community", label: "Community" }),
   Object.freeze({ id: "lobbies", label: "Lobbies" }),
 ]);
-const MENU_RAIL_WIDTH = "12.5rem";
+const MENU_RAIL_WIDTH = "10.5rem";
 const MENU_RAIL_ICON = 17;
+const MENU_TILE_ICON = 24;
 
-// Compact, labelled navigation matching the Scenario Designer.
+// Compact utility rows at the foot of the rail.
 const railButtonStyle = (active) => ({
   alignItems: "center",
   background: active ? "var(--oh-ui-active, rgba(255,255,255,0.11))" : "transparent",
@@ -432,7 +433,7 @@ const railButtonStyle = (active) => ({
 });
 
 // The rail down the left of the main menu, on a screen wide enough for it: the
-// mark and the name, a labelled row for each page, and Settings at its
+// mark and the name, a balanced group of page tiles, and utilities at its
 // foot. A phone keeps the pages as a row across the top.
 const MenuRail = ({ activeTab, onTab, onOpenSettings, onOpenHistory, onOpenDebugConsole }) => (
   <nav
@@ -454,35 +455,35 @@ const MenuRail = ({ activeTab, onTab, onOpenSettings, onOpenHistory, onOpenDebug
     {/* The mark opens the history of the game's updates (updates/UpdateHistory.jsx). */}
     <button
       aria-label="Update history"
-      className="oh-tap"
+      className="oh-tap oh-menu-rail-brand"
       onClick={onOpenHistory}
-      style={{ alignItems: "center", background: "none", border: "none", color: "inherit", cursor: "pointer", display: "flex", flexDirection: "row", flexShrink: 0, gap: "0.65rem", padding: "0.35rem 0.25rem 1rem", width: "100%" }}
       title="Update history: every update to Open Historia"
       type="button"
     >
-      <div style={{ alignItems: "center", background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "999px", display: "flex", height: "2.1rem", justifyContent: "center", overflow: "hidden", width: "2.1rem" }}>
-        <img alt="" src="/logo.png" style={{ height: "1.55rem", width: "1.55rem" }} />
+      <div className="oh-menu-rail-mark">
+        <img alt="" src="/logo.png" />
       </div>
-      <div style={{ color: "#fff", fontSize: "0.95rem", fontWeight: 800, letterSpacing: "-0.01em", lineHeight: 1.15, textAlign: "left" }}>
+      <div className="oh-menu-rail-name">
         Open Historia
       </div>
     </button>
     <div className="oh-menu-rail-divider" />
-    {MENU_TABS.map((tab) => (
-      <button
-        key={tab.id}
-        aria-current={activeTab === tab.id ? "page" : undefined}
-        data-oh-theme-nav=""
-        className="oh-tap-row"
-        onClick={() => onTab(tab.id)}
-        style={railButtonStyle(activeTab === tab.id)}
-        type="button"
-      >
-        <ButtonIcon kind={tab.id} size={MENU_RAIL_ICON} />
-        <span>{tab.label}</span>
-      </button>
-    ))}
-    <div style={{ flex: 1, minHeight: "0.6rem" }} />
+    <div className="oh-menu-rail-pages">
+      {MENU_TABS.map((tab) => (
+        <button
+          key={tab.id}
+          aria-current={activeTab === tab.id ? "page" : undefined}
+          data-oh-theme-nav=""
+          className="oh-tap-row oh-menu-rail-tile"
+          onClick={() => onTab(tab.id)}
+          type="button"
+        >
+          <ButtonIcon kind={tab.id} size={MENU_TILE_ICON} />
+          <span>{tab.label}</span>
+        </button>
+      ))}
+    </div>
+    <div className="oh-menu-rail-divider" />
     {typeof onOpenDebugConsole === "function" && (
       <button className="oh-tap-row" data-oh-theme-nav="" onClick={onOpenDebugConsole} style={railButtonStyle(false)} type="button">
         <span aria-hidden="true" style={{width:MENU_RAIL_ICON,textAlign:"center"}}>{"\u25c8"}</span><span>AI debug console</span>

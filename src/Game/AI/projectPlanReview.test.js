@@ -94,3 +94,17 @@ test("reviewed fresh creation refuses a name collision rather than silently chan
  assert.equal(stale.refusedProjectIds.length,1);
  assert.equal(stale.world.projects.length,0);
 });
+
+test("STATS8-008 a reviewed plan rejects its own diplomatic benefit instead of promising a self-relation",()=>{
+ const politicalWorld={...world,polityOverrides:{France:{code:"France",name:"French Republic"}}};
+ const relation=country=>({type:"relation",country,change:3});
+ for(const target of ["France","French Republic","FRA"]){
+  const p=candidate([relation(target)]);
+  assert.throws(()=>reviewProjectPlanCandidate(p,{world:politicalWorld,owner:"France",statDefinition:definition}),/benefit/);
+  assert.deepEqual(acceptProjectPlanInWorld(p,politicalWorld,"France").effects,[]);
+ }
+ const p=candidate([relation("Germany")]);
+ assert.deepEqual(acceptProjectPlanInWorld(p,politicalWorld,"France").effects,p.effects);
+ const ongoing=candidate([],{ongoing:true,yields:[relation("French Republic"),relation("Germany")]});
+ assert.deepEqual(acceptProjectPlanInWorld(ongoing,politicalWorld,"France").yields,acceptProjectPlanInWorld({...ongoing,yields:[relation("Germany")]},politicalWorld,"France").yields);
+});

@@ -19701,5 +19701,12 @@
   "Review relationship": "Revisar relação",
   "Resolve the conflicting scores before saving. Other draft changes will be preserved.": "Resolva o conflito entre as pontuações antes de salvar. As demais alterações do rascunho serão preservadas.",
   "To change the native scenario relationship itself, remove the conflicting fact and edit the relationship in the Map Editor.": "Para alterar a relação original do cenário, remova o fato em conflito e edite a relação no editor de mapas.",
-  "Use existing score and wording": "Usar a pontuação e o texto existentes"
+  "Use existing score and wording": "Usar a pontuação e o texto existentes",
+  "Select a public audience": "Selecionar o público destinatário",
+  "Military readiness is required for complete national assessments because the Statistics layout uses it. Unknown readings remain unassessed.": "A prontidão militar é necessária para completar as avaliações nacionais porque o layout das estatísticas a utiliza. Os valores desconhecidos permanecem sem avaliação.",
+  "The scenario Statistics definition changed while this editor was open. Reload before editing statistics.": "A definição de estatísticas do cenário mudou enquanto este editor estava aberto. Recarregue antes de editar as estatísticas.",
+  "These values come from this scenario's canonical Stats definition. Only explicitly changed metrics are saved. A blank metric is unset, not zero. Native bindings use their canonical sources; independent metrics keep their own values. Calculated readings and ledger-owned cash are read-only here. Native currency amounts are in modeled 2026 USD.": "Estes valores vêm da definição canônica de estatísticas do cenário. Somente alterações explícitas são salvas. Um campo vazio não está definido, não é zero. As conexões nativas usam suas fontes canônicas; métricas independentes mantêm seus próprios valores. Valores calculados e o caixa do livro financeiro são somente leitura aqui. Os valores nativos estão em USD modelados de 2026.",
+  "(2026 USD)": "(USD de 2026)",
+  "{{label}} (2026 USD) (live intelligence)": "{{label}} (USD de 2026) (inteligência atual)",
+  "{{label}} (2026 USD)": "{{label}} (USD de 2026)"
 }

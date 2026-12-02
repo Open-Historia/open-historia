@@ -19701,5 +19701,12 @@
   "Review relationship": "بررسی رابطه",
   "Resolve the conflicting scores before saving. Other draft changes will be preserved.": "پیش از ذخیره، تعارض امتیازها را برطرف کنید. سایر تغییرات پیش‌نویس حفظ می‌شوند.",
   "To change the native scenario relationship itself, remove the conflicting fact and edit the relationship in the Map Editor.": "برای تغییر رابطهٔ اصلی خود سناریو، واقعیت متعارض را حذف کنید و رابطه را در ویرایشگر نقشه تغییر دهید.",
-  "Use existing score and wording": "استفاده از امتیاز و متن موجود"
+  "Use existing score and wording": "استفاده از امتیاز و متن موجود",
+  "Select a public audience": "مخاطبان بیانیه عمومی را انتخاب کنید",
+  "Military readiness is required for complete national assessments because the Statistics layout uses it. Unknown readings remain unassessed.": "آمادگی نظامی برای تکمیل ارزیابی‌های ملی لازم است، زیرا چیدمان آمار از آن استفاده می‌کند. مقادیر نامشخص ارزیابی‌نشده باقی می‌مانند.",
+  "The scenario Statistics definition changed while this editor was open. Reload before editing statistics.": "تعریف آمار سناریو هنگام باز بودن این ویرایشگر تغییر کرده است. پیش از ویرایش دوباره بارگیری کنید.",
+  "These values come from this scenario's canonical Stats definition. Only explicitly changed metrics are saved. A blank metric is unset, not zero. Native bindings use their canonical sources; independent metrics keep their own values. Calculated readings and ledger-owned cash are read-only here. Native currency amounts are in modeled 2026 USD.": "این مقادیر از تعریف مرجع آمار سناریو می‌آیند. فقط تغییرات صریح ذخیره می‌شوند. مقدار خالی تعیین نشده است، نه صفر. پیوندهای بومی از منابع مرجع استفاده می‌کنند و شاخص‌های مستقل مقادیر خود را دارند. مقادیر محاسبه‌شده و نقد دفتر مالی اینجا فقط خواندنی هستند. مبالغ بومی به دلار مدل‌سازی‌شده سال ۲۰۲۶ هستند.",
+  "(2026 USD)": "(دلار آمریکا (۲۰۲۶))",
+  "{{label}} (2026 USD) (live intelligence)": "{{label}} (دلار آمریکا (۲۰۲۶)) (اطلاعات جاری)",
+  "{{label}} (2026 USD)": "{{label}} (دلار آمریکا (۲۰۲۶))"
 }

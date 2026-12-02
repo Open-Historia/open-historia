@@ -176,7 +176,7 @@ test("G5A: production request parsing and both persistence paths honor the same 
   const worker=readFileSync(new URL("./countryStatsWorker.js",import.meta.url),"utf8");
   assert.equal((source.match(/assessment: variables\?\.statsCustomAssessment/g)||[]).length,2);
   assert.match(source,/const scopedAssessment = scopedStandard \|\| Boolean\(statContract\.customAssessment\)/);
-  assert.match(source,/if \(!scopedAssessment\) parsed = normalizeGameplayPayload/);
+  assert.match(source,/else if \(scopedAssessment\) \{[\s\S]*?prepareScopedCountryAssessment\(parsed, scopedWireOptions\)[\s\S]*?parsed = prepared\.payload;[\s\S]*?else parsed = normalizeGameplayPayload\(taskKey, parsed\)/);
   assert.match(source,/return readCustomStatsAssessment\(parsed, customAssessment, statSheetDefinition, customAssessmentOptions\)\.error/);
   assert.match(source,/const write = scoped \? assessmentPatch : sheet/);
   assert.match(source,/persistCountryStatsBackground\(\{ code, sheet: write, replaceComponents: !scoped, expectedPrevious/);
@@ -228,4 +228,26 @@ test("G5M monthly and annual cards share exactly one annual assessment authority
  assert.deepEqual(missing.requiredBackendKeys,["population","gdp"]);
  assert.deepEqual(missing.nativeReadingKeys,["gdpGrowth"]);
  assert.deepEqual(missing.optionalAttemptKeys,["gdpGrowth"]);
+});
+
+import { prepareScopedCountryAssessment } from "./gameplaySchemas.js";
+test("STATS8-007 a redundant exact single-country envelope is lossless; an invalid independent rating is not a stat write",()=>{
+  const stats={customStats:{cohesion:0,grain:100},backend:{population:80_000_000,gdp:580_000_000_000}};
+  const wrapped={countryStatSheet:{Aland:{...stats,intelligenceService:40}}};
+  const before=structuredClone(wrapped),opts={targets:["Aland"],allowIntelligence:true};
+  const prepared=prepareScopedCountryAssessment(wrapped,opts);
+  assert.deepEqual(prepared,{payload:stats,unwrapped:true,intelligenceOmitted:true});
+  assert.deepEqual(wrapped,before);
+  const plan=assess(null,"incomplete-baseline");
+  assert.equal(readCustomStatsAssessment(prepared.payload,plan,definition,{allowIntelligence:true}).error,"");
+  for(const bad of [{countryStatSheet:{Other:stats}},{countryStatSheet:{Aland:stats,Other:stats}},{...wrapped,backend:stats.backend},{countryStatSheet:{Aland:[stats]}}]){
+    assert.equal(prepareScopedCountryAssessment(bad,opts).payload,bad);
+    assert.ok(readCustomStatsAssessment(bad,plan,definition,{allowIntelligence:true}).error);
+  }
+  const rating={intelligence:40,rationale:"A professional service of limited reach."};
+  assert.deepEqual(prepareScopedCountryAssessment({countryStatSheet:{Aland:{...stats,intelligenceService:rating}}},opts).payload,{...stats,intelligenceService:rating});
+  assert.equal(prepareScopedCountryAssessment(wrapped,{targets:["Aland"]}).payload.intelligenceService,40);
+  assert.ok(readCustomStatsAssessment(prepareScopedCountryAssessment(wrapped,{targets:["Aland"]}).payload,plan,definition).error);
+  const partial={countryStatSheet:{Aland:{customStats:{cohesion:0},backend:stats.backend,intelligenceService:40}}};
+  assert.match(readCustomStatsAssessment(prepareScopedCountryAssessment(partial,opts).payload,plan,definition,{allowIntelligence:true}).error,/missing required.*grain/);
 });

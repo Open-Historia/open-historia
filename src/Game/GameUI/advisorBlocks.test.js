@@ -8,6 +8,7 @@ import {
   ADVISOR_FENCE_LANGS,
   closeObjectsBeforeList,
   extractFencedJson,
+  extractProjectBlocks,
   looksLikeProjectOps,
   recoverOpsElementwise,
   repairJsonStringValues,
@@ -425,4 +426,20 @@ test("a list closed while its last object is still open gets the brace it lacks,
   assert.equal(closeObjectsBeforeList('{"a":"]"}'), null, "a bracket inside a string is not one");
   // Cut off rather than mis-closed: still nothing, as before (an incomplete fence is never an Action).
   assert.equal(extractFencedJson(fence("actions", '[{"title":"A","kind":"action"},{"title":"B"'), "actions", { streaming: true }).json, null);
+});
+
+test("separate Project fences are read in order and hidden from prose", () => {
+  const first = [{op:"create", name:"Programme"}];
+  const second = [{op:"update", name:"Housing", lastUpdate:"Review"}];
+  const raw = ["First.", fence("projects", JSON.stringify(first)), "Second.", fence("projects", JSON.stringify(second))].join("\n");
+  const parsed = extractProjectBlocks(raw, {salvageTruncated:true});
+  assert.deepEqual(parsed.json, [...first, ...second]);
+  assert.equal(parsed.dropped, 0);
+  assert.doesNotMatch(parsed.rest, /"op"|projects/);
+  const incomplete = extractProjectBlocks(raw + "\n" + "```projects\n[", {salvageTruncated:false});
+  assert.deepEqual(incomplete.json, [...first, ...second]);
+  assert.ok(incomplete.dropped > 0);
+  const streamed = extractProjectBlocks(raw + "\n" + "```projects\n[", {streaming:true});
+  assert.deepEqual(streamed.json, [...first, ...second]);
+  assert.doesNotMatch(streamed.rest, /projects/);
 });

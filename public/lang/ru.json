@@ -19958,5 +19958,12 @@
   "USD 2026": "Доллары США 2026 года",
   "Public debt (% of GDP)": "Государственный долг (% ВВП)",
   "Budget balance (% of GDP)": "Бюджетное сальдо (% ВВП)",
-  "Public communications": "Публичные коммуникации"
+  "Public communications": "Публичные коммуникации",
+  "Select a public audience": "Выберите аудиторию публичного заявления",
+  "Military readiness is required for complete national assessments because the Statistics layout uses it. Unknown readings remain unassessed.": "Боеготовность необходима для полной оценки государства, поскольку она используется в макете статистики. Неизвестные значения остаются неоценёнными.",
+  "The scenario Statistics definition changed while this editor was open. Reload before editing statistics.": "Определение статистики сценария изменилось, пока редактор был открыт. Перезагрузите данные перед редактированием статистики.",
+  "These values come from this scenario's canonical Stats definition. Only explicitly changed metrics are saved. A blank metric is unset, not zero. Native bindings use their canonical sources; independent metrics keep their own values. Calculated readings and ledger-owned cash are read-only here. Native currency amounts are in modeled 2026 USD.": "Эти значения берутся из канонического определения статистики сценария. Сохраняются только явные изменения. Пустое поле означает отсутствие значения, а не ноль. Привязки к встроенным показателям используют канонические источники; независимые показатели сохраняют собственные значения. Расчётные показатели и денежный остаток реестра здесь доступны только для чтения. Встроенные денежные показатели выражены в модельных долларах США 2026 года.",
+  "(2026 USD)": "(Доллары США (2026))",
+  "{{label}} (2026 USD) (live intelligence)": "{{label}} (Доллары США (2026)) (текущая оценка разведки)",
+  "{{label}} (2026 USD)": "{{label}} (Доллары США (2026))"
 }
