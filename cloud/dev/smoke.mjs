@@ -42,7 +42,9 @@ const cron = await fetch(`${base}/cdn-cgi/handler/scheduled?cron=7+*+*+*+*`);
 ok(`cron ran (${cron.status})`, cron.ok);
 const board = await fetch(`${base}/v1/leaderboard`).then((r) => r.json());
 const mine = board.boards?.turns?.find((row) => row.name === `Smoke ${stamp}`);
-ok("on the leaderboard", Boolean(mine));
+// The leaderboard is cached for up to 5 minutes (stats.js cachedPublic): a second
+// run within that time is shown the board from before its own account.
+ok(mine ? "on the leaderboard" : "on the leaderboard (a run in the last 5 minutes leaves it cached: wait and run again)", Boolean(mine));
 const profile = await fetch(`${base}/v1/profiles/${mine?.id}?v=${mine?.v}`).then((r) => r.json());
 ok("profile with the achievement", profile.achievements?.unlocked?.[0]?.title === "Time Marches On");
 
