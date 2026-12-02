@@ -702,105 +702,120 @@ test("the Advisor Report has its own routing row and starts on the stat-sheet pi
   assert.equal(config.resolveTaskFallbackEntries("countryStatSheet").preferredEntryId, statSheet, "the stat sheet never inherits back");
 });
 
-// --- an Agent Connection (docs/adr/0008-subscription-agents-answer-through-the-game.md) ---
+// --- a coding agent (docs/adr/0009-coding-agents-answer-as-providers.md) ---
 
-test("an Agent Connection needs no key, endpoint or model, and starts with every kind ticked and not paused", () => {
-  const connectionId = config.addConnection({ provider: "agent", name: "My Claude" });
+// A list as a device has it saved, past every earlier one-time reset.
+const storeAsSaved = ({ connections, list, picks = {} }) => {
+  store.set("ai_connections", JSON.stringify(connections));
+  store.set("ai_fallback_list", JSON.stringify(list));
+  store.set("ai_task_picks", JSON.stringify(picks));
+  store.set("ai_gemini_default_chain", "1");
+};
+
+test("a Harness Connection names its coding agent, and an entry its effort; it is set up once an agent is chosen", () => {
+  const connectionId = config.addConnection({ provider: "harness", name: "Claude Code", harness: "claude" });
   config.clearFallbackList();
-  config.addEntry({ connectionId });
+  const entryId = config.addEntry({ connectionId, model: "opus" });
+  config.updateEntry(entryId, { effort: "high" });
   const [row] = resolved();
-  assert.equal(row.provider, "agent");
-  assert.equal(row.connectionName, "My Claude");
-  assert.deepEqual(row.kinds, ["skip", "advisor", "diplomacy", "gameMaster", "interactive"]);
-  assert.equal(row.paused, false);
-  assert.equal(config.isFallbackListConfigured(), true, "the start-of-game prompt must not ask for a key");
-  assert.equal(config.providerSetupRequirement("agent"), "none");
+  assert.equal(row.provider, "harness");
+  assert.equal(row.harness, "claude");
+  assert.equal(row.model, "opus");
+  assert.equal(row.effort, "high");
+  assert.equal(config.providerSetupRequirement("harness"), "harness");
+  assert.equal(config.describeProviderSetupNeed("harness"), "a coding agent");
+  assert.equal(config.isFallbackListConfigured(), true, "no key is asked for");
+  config.updateConnection(connectionId, { harness: "" });
+  assert.equal(config.isFallbackListConfigured(), false, "with no agent chosen, nothing can answer");
 });
 
-test("an Agent Connection saved before the kinds existed answers every kind", () => {
-  store.set("ai_connections", JSON.stringify([{ id: "c1", provider: "agent", name: "Old", tasks: ["jump", "review"] }]));
-  store.set("ai_fallback_list", JSON.stringify([{ id: "e1", connectionId: "c1" }]));
-  const [row] = resolved();
-  assert.deepEqual(row.kinds, ["skip", "advisor", "diplomacy", "gameMaster", "interactive"]);
+test("a coding agent's id is kept only as the registry writes one", () => {
+  const connectionId = config.addConnection({ provider: "harness", harness: "claude; rm -rf /" });
+  assert.equal(config.getConnections().find((candidate) => candidate.id === connectionId).harness, "");
+  config.updateConnection(connectionId, { harness: "codex" });
+  assert.equal(config.getConnections().find((candidate) => candidate.id === connectionId).harness, "codex");
 });
 
-test("unticking a kind and pausing are kept", () => {
-  const connectionId = config.addConnection({ provider: "agent" });
-  config.updateConnection(connectionId, { kinds: ["skip", "advisor"], paused: true });
-  const connection = config.getConnections().find((candidate) => candidate.id === connectionId);
-  assert.deepEqual(connection.kinds, ["skip", "advisor"]);
-  assert.equal(connection.paused, true);
+test("the coding-agent kind is offered only where a local server runs", () => {
+  assert.equal(config.providerOptionsFor({ localServer: true }).some((option) => option.value === "harness"), true);
+  assert.equal(config.providerOptionsFor({ localServer: false }).some((option) => option.value === "harness"), false);
+  assert.equal(config.providerOptionsFor({ localServer: true }).some((option) => option.value === "agent"), false, "the old Agent kind is gone");
 });
 
-test("an Agent entry serves what the player started, of the kinds it ticks, and nothing while paused", () => {
-  const agent = { provider: "agent", kinds: ["skip", "advisor", "diplomacy", "gameMaster", "interactive"], paused: false };
-  const serves = (call, entry = agent) => config.entryServesCall(entry, call);
-  assert.equal(serves({ spender: "jump" }), true, "a time-skip call is the skip kind");
-  assert.equal(serves({ spender: "jumpRetry" }), true);
-  assert.equal(serves({ agentKind: "skip", spender: "stats" }), true, "a skip's follow-up");
-  assert.equal(serves({ agentKind: "advisor" }), true);
-  assert.equal(serves({ agentKind: "diplomacy" }), true);
-  assert.equal(serves({ agentKind: "gameMaster" }), true);
-  assert.equal(serves({ agentKind: "interactive" }), true);
-  assert.equal(serves({}), false, "a call that does not say the player started it never goes to the Agent");
-  assert.equal(serves({ agentKind: "advisor", requestKind: "background" }), false, "nobody is at the terminal for background AI");
-  assert.equal(serves({ agentKind: "skip", requestKind: "background" }), true, "a skip's own follow-up is the player's skip, though the game asks it");
-  assert.equal(serves({ spender: "jump", sharedGame: true }), false, "a shared game never waits on one player's terminal");
-  assert.equal(serves({ agentKind: "diplomacy" }, { ...agent, kinds: ["skip"] }), false, "an unticked kind goes to the entry below");
-  assert.equal(serves({ spender: "jump" }, { ...agent, paused: true }), false, "paused, it serves nothing");
-  assert.equal(serves({ spender: "review", skipPassedOn: true }), false, "the rest of a skip the player sent to their key");
-  assert.equal(serves({ agentKind: "skip", spender: "stats", skipPassedOn: true }), false);
-  assert.equal(serves({ agentKind: "advisor", skipPassedOn: true }), true, "a chat is not the skip");
-  assert.equal(config.entryServesCall({ provider: "gemini" }, {}), true, "every other Connection serves every call");
+test("a task starts on a coding agent when the first entry it would try is one, and so builds its prompt without lookups", () => {
+  storeAsSaved({
+    connections: [{ id: "c-h", provider: "harness", name: "Claude Code", harness: "claude" }, { id: "c-g", provider: "gemini", name: "Gemini", apiKey: "AIzaKEY" }],
+    list: [{ id: "e-h", connectionId: "c-h" }, { id: "e-g", connectionId: "c-g", model: "gemini-3.5-flash-lite" }],
+    picks: { countryStatSheet: "e-g" },
+  });
+  assert.equal(config.taskStartsOnHarness("jumpForward"), true);
+  assert.equal(config.taskStartsOnHarness(""), true, "no task: the top of the list");
+  assert.equal(config.taskStartsOnHarness("countryStatSheet"), false, "a task picked onto a key starts there");
+  config.fallbackStateStore.set("e-h", { unusable: "Not signed in" });
+  assert.equal(config.taskStartsOnHarness("jumpForward"), false, "an agent that cannot answer is passed, so the key answers");
 });
 
-// The follow-ups of 2026-11-18, C1: a shared game's guest whose list held only its own Agent was counted set up
-// (isFallbackListConfigured: an Agent needs no key), and never asked, while its suggestions, Plan it, the generals,
-// Search, the sheets it opened and its turn to pay went to no AI at all: an Agent answers only what its player starts.
-test("a list answers the game's own calls only with an entry that is no Agent and has what its provider needs", () => {
-  const agent = { provider: "agent", label: "Your Agent", kinds: ["skip", "advisor", "diplomacy"], paused: false };
-  const gemini = { provider: "gemini", label: "Gemini", apiKey: "AIzaKEY" };
-  const keyless = { provider: "gemini", label: "Spare", apiKey: "" };
-  assert.equal(config.fallbackListAnswersGameCalls([agent]), false);
-  assert.equal(config.fallbackListAnswersGameCalls([agent, keyless]), false);
-  assert.equal(config.fallbackListAnswersGameCalls([agent, gemini]), true);
-  assert.equal(config.fallbackListAnswersGameCalls([]), false);
-  assert.equal(config.fallbackListHasAgent([agent, keyless]), true);
-  assert.equal(config.fallbackListHasAgent([gemini]), false);
-  // Read as the device stores it; single player's own question is unchanged.
-  store.set("ai_connections", JSON.stringify([{ id: "c-agent", provider: "agent", name: "Claude Code" }]));
-  store.set("ai_fallback_list", JSON.stringify([{ id: "e-agent", connectionId: "c-agent" }]));
-  assert.equal(config.isFallbackListConfigured(), true, "single player counts its Agent as set up, as before");
-  assert.equal(config.fallbackListAnswersGameCalls(), false);
-  assert.equal(config.fallbackListHasAgent(), true);
+// The Agent Connection, removed 2026-12-01: its requests waited for the player's /answer. It becomes a coding agent's
+// entry if one is installed, or goes.
+test("an old Agent Connection becomes a Harness one that names no agent yet, keeping its place and its entries", () => {
+  storeAsSaved({
+    connections: [{ id: "c-agent", provider: "agent", name: "Your own Agent", kinds: ["skip"], paused: true }, { id: "c-g", provider: "gemini", name: "Gemini", apiKey: "AIzaKEY" }],
+    list: [{ id: "e-agent", connectionId: "c-agent" }, { id: "e-g", connectionId: "c-g", model: "gemini-3.5-flash-lite" }],
+  });
+  const connections = config.getConnections();
+  const former = connections.find((candidate) => candidate.id === "c-agent");
+  assert.equal(former.provider, "harness", "not read as a Gemini Connection");
+  assert.equal(former.harness, "");
+  assert.equal(former.migratedFromAgent, true);
+  assert.equal(former.name, "", "the old kind's own name is not kept as the player's");
+  assert.equal("kinds" in former || "paused" in former, false);
+  assert.deepEqual(config.getFallbackList().map((entry) => entry.id), ["e-agent", "e-g"]);
 });
 
-test("the Agent Connection kind is offered only where a local server runs", () => {
-  assert.equal(config.providerOptionsFor({ localServer: true }).some((option) => option.value === "agent"), true);
-  assert.equal(config.providerOptionsFor({ localServer: false }).some((option) => option.value === "agent"), false);
+test("once agents are known, the old Agent entry takes the first one installed", () => {
+  storeAsSaved({
+    connections: [{ id: "c-agent", provider: "agent", name: "Claude via Agent" }],
+    list: [{ id: "e-agent", connectionId: "c-agent" }],
+  });
+  assert.deepEqual(config.settleFormerAgentConnections(["codex", "gemini"], { codex: "Codex", gemini: "Gemini CLI" }), { kept: 1, dropped: 0 });
+  const [connection] = config.getConnections();
+  assert.equal(connection.harness, "codex");
+  assert.equal(connection.migratedFromAgent, undefined);
+  assert.equal(connection.name, "Claude via Agent", "a name the player gave is kept");
+  assert.equal(config.getFallbackList().length, 1);
+  assert.deepEqual(config.settleFormerAgentConnections(["claude"]), { kept: 0, dropped: 0 }, "once");
 });
 
-// #1042: a shared game's rounds are asked on the host's computer, where an Agent Connection never answers (a shared game
-// never waits on one player's terminal). A list of Agents alone opened a lobby whose every round then failed; one with a
-// key beneath the Agent sent the rounds there without a word. The host is refused before the lobby opens, or told.
-test("a shared game's rounds are answered by the first entry that is no Agent and has its key; a list of Agents alone cannot host", () => {
-  const agent = { provider: "agent", label: "Your Agent", kinds: ["skip", "advisor"], paused: false };
+test("an old Agent entry under the kind's own name takes the agent's name", () => {
+  storeAsSaved({
+    connections: [{ id: "c-agent", provider: "agent", name: "Your own Agent" }],
+    list: [{ id: "e-agent", connectionId: "c-agent" }],
+  });
+  config.settleFormerAgentConnections(["claude"], { claude: "Claude Code" });
+  const [connection] = config.getConnections();
+  assert.deepEqual([connection.harness, connection.name], ["claude", "Claude Code"]);
+});
+
+test("with no coding agent installed, the old Agent entry and its Connection go, and the rest stays", () => {
+  storeAsSaved({
+    connections: [{ id: "c-agent", provider: "agent" }, { id: "c-g", provider: "gemini", name: "Gemini", apiKey: "AIzaKEY" }],
+    list: [{ id: "e-agent", connectionId: "c-agent" }, { id: "e-g", connectionId: "c-g", model: "gemini-3.5-flash-lite" }],
+    picks: { jumpForward: "e-agent" },
+  });
+  assert.deepEqual(config.settleFormerAgentConnections([]), { kept: 0, dropped: 1 });
+  assert.deepEqual(config.getConnections().map((connection) => connection.id), ["c-g"]);
+  assert.deepEqual(config.getFallbackList().map((entry) => entry.id), ["e-g"]);
+  assert.equal(config.getTaskPick("jumpForward"), "", "a pick on the dropped entry goes with it");
+});
+
+test("a shared game's rounds are answered by the first entry that has what it needs", () => {
+  const harness = { provider: "harness", label: "Claude Code", harness: "claude" };
   const gemini = { provider: "gemini", label: "gemini-3.5-flash-lite (Gemini)", apiKey: "AIzaKEY" };
   const keyless = { provider: "gemini", label: "gemini-3.5-flash-lite (Spare)", apiKey: "" };
-  assert.deepEqual(config.sharedRoundAnswerer([agent, gemini]), { label: gemini.label, passedAgent: true });
-  assert.deepEqual(config.sharedRoundAnswerer([gemini, agent]), { label: gemini.label, passedAgent: false });
-  assert.equal(config.sharedRoundAnswerer([agent]), null);
-  assert.equal(config.sharedRoundAnswerer([agent, keyless]), null, "an entry with no key answers nothing either");
-  assert.equal(config.sharedRoundRefusal([agent, gemini]), "");
-  assert.equal(config.sharedRoundRefusal([agent]), config.SHARED_GAME_AGENT_MESSAGE);
+  assert.deepEqual(config.sharedRoundAnswerer([harness, gemini]), { label: harness.label });
+  assert.deepEqual(config.sharedRoundAnswerer([keyless, gemini]), { label: gemini.label });
+  assert.equal(config.sharedRoundAnswerer([keyless]), null);
   assert.equal(config.sharedRoundRefusal([keyless]), config.SHARED_GAME_NEEDS_AI_MESSAGE);
   assert.equal(config.sharedRoundRefusal([]), config.SHARED_GAME_NEEDS_AI_MESSAGE);
-  // The device's own list, read as it is stored.
-  store.set("ai_connections", JSON.stringify([{ id: "c-agent", provider: "agent", name: "Claude Code" }]));
-  store.set("ai_fallback_list", JSON.stringify([{ id: "e-agent", connectionId: "c-agent" }]));
-  assert.equal(config.sharedRoundRefusal(), config.SHARED_GAME_AGENT_MESSAGE);
-  store.set("ai_connections", JSON.stringify([{ id: "c-agent", provider: "agent", name: "Claude Code" }, { id: "c-g", provider: "gemini", name: "Gemini", apiKey: "AIzaKEY" }]));
-  store.set("ai_fallback_list", JSON.stringify([{ id: "e-agent", connectionId: "c-agent" }, { id: "e-g", connectionId: "c-g", model: "gemini-3.5-flash-lite" }]));
-  assert.equal(config.sharedRoundRefusal(), "");
-  assert.equal(config.sharedRoundAnswerer().passedAgent, true);
+  assert.equal(config.sharedRoundRefusal([harness]), "");
 });

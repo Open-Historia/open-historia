@@ -544,7 +544,7 @@ import { MAP_SETTING_KEYS, getMapSetting, getMapSettingDefaultOn } from "../../r
 import { AI_FIRST_BYTE_TIMEOUT_MS, AI_IDLE_TIMEOUT_MS, createIdleDeadline, runWithIdleDeadline } from "./idleDeadline.js";
 import { REPAIR_STOP_TIME_BUDGET, runBoundedRepairCall } from "./repairCall.js";
 import { isDebugLogVerbose, logDebugEvent } from "../../runtime/debugLog.js";
-import { isFallbackListConfigured } from "./providerConfig.js";
+import { isFallbackListConfigured, taskStartsOnHarness } from "./providerConfig.js";
 import { assertCampaignUnchanged, campaignChanged } from "../../runtime/campaignGuard.js";
 import { HELD_TURN_STALE_NOTE, heldTurnOutdated, mergeActionsAtCommit, restorePointProblem, restorePointsFor, storedActionsForMerge } from "../../runtime/turnCommit.js";
 import { restoredAlone } from "../../runtime/seatsLeftBehind.js";
@@ -1662,7 +1662,7 @@ const buildTemplateVariables = async (bundle, options = {}) => {
   // functions carry the detail); with the setting off it gets the full one.
   // `spending`: a skip's rules, by whoever pays for it (skipRules).
   const spending = options?.spending ?? null;
-  const lookups = Boolean(options?.lookups) && (spending ? spending.lookups === true : lookupFunctionsEnabled());
+  const lookups = Boolean(options?.lookups) && (spending ? spending.lookups === true : lookupFunctionsEnabled(taskKey));
   // With no request limit, slimmer still: the model may ask more rounds, so
   // less is sent up front (promptContext.js `leanLookups`).
   const leanLookups = lookups && (spending ? spending.unlimited === true : unlimitedRequests());
@@ -1945,10 +1945,14 @@ const abortableWait = (ms, signal) => new Promise((resolve, reject) => {
 // is three requests at most, and that function calling is the only thing that
 // makes it more than one.
 //
-//
-// The player's own Agent calls them as tools of the game's MCP server while it
-// answers (ADR 0008), so they are on for it exactly as for an API entry.
-const lookupFunctionsEnabled = () => !savingRequests() && getMapSettingDefaultOn(MAP_SETTING_KEYS.lookupFunctions);
+// A coding agent (a Harness entry) cannot take the game's functions, so a
+// task that starts on one has them off and the full prompt, as with Save AI
+// requests: one request, answered from the prompt
+// (docs/adr/0009-coding-agents-answer-as-providers.md). `taskKey`: the task,
+// where it is known; without one, the top of the list decides.
+const lookupFunctionsEnabled = (taskKey = "") => !savingRequests()
+  && getMapSettingDefaultOn(MAP_SETTING_KEYS.lookupFunctions)
+  && !taskStartsOnHarness(taskKey);
 
 // What a time skip may spend, by the settings of whoever's key pays for it:
 // this device's, or, for a shared round another player's device pays
@@ -1961,7 +1965,7 @@ const lookupFunctionsEnabled = () => !savingRequests() && getMapSettingDefaultOn
 // 2026-11-18, cost 2 and 8).
 const skipRules = () => carriedSkipRules() ?? {
   unlimited: unlimitedRequests(),
-  lookups: lookupFunctionsEnabled(),
+  lookups: lookupFunctionsEnabled("jumpForward"),
   segmented: getMapSetting(MAP_SETTING_KEYS.chunkLongJumps),
   // (Asked of this device's own Fallback list where it is wanted: main.jsx geminiDeclaresTaskFunction.)
   declares: null,
@@ -4127,11 +4131,6 @@ const runJsonTask = async (taskKey, {
   spender = "",
   requestKind,
   onRequest,
-  // What the player started, for their own Agent (providerConfig.js
-  // AGENT_KINDS): an advisor or diplomatic reply, a Game Master command, an
-  // interactive event, a skip's follow-up. A task that names none never waits
-  // on the player's Agent.
-  agentKind = "",
   // A task whose answer is worth a second request even while requests are being
   // saved: it keeps strict-then-retry. For something asked once per campaign and
   // built on for the rest of it, not for anything asked every turn.
@@ -4280,7 +4279,6 @@ const runJsonTask = async (taskKey, {
   // scope and leaves the `signal` this task was handed untouched, so without
   // this it is one more failed call and takes the fallback below.
   let cancelledAll = null;
-  let agentCancelled = null;
   // While requests are being saved (requestBudget.js) the FIRST answer is judged
   // the way the last one always was: the task validator repairs it in place
   // instead of sending it back, and a fault the schema names is cut out
@@ -4434,10 +4432,8 @@ const runJsonTask = async (taskKey, {
           __debugSink: attemptSink,
           ...(requestKind ? { requestKind } : {}),
           ...(typeof onRequest === "function" ? { onRequest } : {}),
-          // What the skip spends on, and what else the player started: what an
-          // Agent entry answers.
+          // What the skip spends on (requestBudget.js).
           ...(budget || spender ? { spender: outputAttempt === 1 ? (spender || taskKey) : `${spender || taskKey}Retry` } : {}),
-          ...(agentKind ? { agentKind } : {}),
           // The arguments as they assemble (streamAssembly.js). A lookup round's
           // call is ignored by name, so only the answer itself is read.
           ...(eventReader ? {
@@ -4985,9 +4981,6 @@ const runJsonTask = async (taskKey, {
     connectionClosed = actualError?.connectionClosed === true;
     transportFailure = connectionClosed || isUnreachableError(actualError);
     if (isCancelAllAbort(actualError)) cancelledAll = actualError;
-    // The player cancelled a request waiting on their own Agent: a cancel,
-    // not a failure to cover with the task's canned answer (ADR 0008).
-    if (actualError?.agentCancelled === true) agentCancelled = actualError;
     const transportReason = normalizeString(actualError?.message || actualError);
     // The retry dying in transport used to ERASE why the first answer was
     // rejected, so the debug report the player copies out read "Internal server
@@ -5026,7 +5019,6 @@ const runJsonTask = async (taskKey, {
   // salvage below, too: an earlier answer is not a turn the player still wants.
   // Every other task keeps its harmless fallback, as with the two cases after
   // this one.
-  if (agentCancelled) throw agentCancelled;
   if (cancelledAll && ["jumpForward", "autoJumpForward"].includes(taskKey)) {
     throw cancelledAll;
   }
@@ -12979,7 +12971,7 @@ export const generateCountryStats = async ({ code, name } = {}) => {
   // per-task model picks, and no stat-sheet temperature on prose.
   const raw = await callAIWithTaskLimit(system, [
     { role: "user", parts: [{ text: `Give me the intelligence briefing on ${target}.` }] },
-  ], { taskKey: "countryBriefing", agentKind: "advisor" });
+  ], { taskKey: "countryBriefing" });
   return String(raw || "").trim();
 };
 
@@ -14252,7 +14244,7 @@ export const ensureMilitaryFigures = (targets, { reason = "", commit = null } = 
 //   needBackend   the sheet is wanted for what the war reads (runtime/statsBackend.js): a
 //                 scenario's own sheet that is complete but was written before it kept a
 //                 backend is written again, once, with one
-export const ensureCountryStatSheet = (target, { reason = "", rateIntelligence = false, needBackend = false, agentKind = "" } = {}) =>
+export const ensureCountryStatSheet = (target, { reason = "", rateIntelligence = false, needBackend = false } = {}) =>
   firstReading("stat sheet", target, reason, async (name) => {
     const [world, definition] = await Promise.all([
       readWorldState({ force: false }).then(normalizeWorldState),
@@ -14273,7 +14265,6 @@ export const ensureCountryStatSheet = (target, { reason = "", rateIntelligence =
       code: name,
       name,
       requestKind: BACKGROUND_REQUEST,
-      ...(agentKind ? { agentKind } : {}),
       ...(rate ? { rateIntelligence: true, onIntelligenceRating: (value) => { assessment = value; } } : {}),
     });
     // After the sheet is written, so the two writes never race. A missing or
@@ -14794,7 +14785,6 @@ const generateScenarioCustomStatSheet = async ({
   // As generateCountryStatSheet's: a first reading nobody asked for is
   // BACKGROUND_REQUEST, and a skip's refresh asks its budget.
   requestKind,
-  agentKind = "",
   budget = null,
   onRequest,
   rateIntelligence = false,
@@ -14854,7 +14844,6 @@ const generateScenarioCustomStatSheet = async ({
     lookups: buildTaskLookups(bundle),
     signal,
     ...(requestKind ? { requestKind } : {}),
-    ...(agentKind ? { agentKind } : {}),
     ...(budget ? { budget, spender: "stats" } : {}),
     ...(typeof onRequest === "function" ? { onRequest } : {}),
     userMessage: [
@@ -14920,7 +14909,7 @@ Reassess existing values only as a response to newly changed canonical evidence.
 // ({ code, sheet, continuity }) => the sheet as it then stands. A page playing
 // a shared game whose host leaves the figures to each player's own AI key
 // hands its sheet to the host there (gameplayLazy.js), and writes nothing.
-export const generateCountryStatSheet = async ({ code, name, forceReassess = false, signal, requestKind, agentKind = "", budget = null, onRequest, rateIntelligence = false, onIntelligenceRating = null, commit = null } = {}) => {
+export const generateCountryStatSheet = async ({ code, name, forceReassess = false, signal, requestKind, budget = null, onRequest, rateIntelligence = false, onIntelligenceRating = null, commit = null } = {}) => {
   // Issue #724: wait out any running simulation before reading the world.
   // The Stats pane calls this directly, not through ensureCountryStatSheet, so
   // it skipped the idle wait every other out-of-turn writer takes — on a fresh
@@ -14956,7 +14945,6 @@ export const generateCountryStatSheet = async ({ code, name, forceReassess = fal
       signal,
       campaign,
       requestKind,
-      agentKind,
       budget,
       onRequest,
       rateIntelligence,
@@ -15362,7 +15350,6 @@ export const generateCountryStatSheet = async ({ code, name, forceReassess = fal
     lookups: buildTaskLookups(bundle),
     signal,
     ...(requestKind ? { requestKind } : {}),
-    ...(agentKind ? { agentKind } : {}),
     ...(budget ? { budget, spender: "stats" } : {}),
     ...(typeof onRequest === "function" ? { onRequest } : {}),
     userMessage: [
@@ -15631,7 +15618,6 @@ const institutionGovernancePrompt = (world, institutionId, people = "") => {
 };
 
 export const runChatActionBatch = async ({
-  agentKind = "",
   chat,
   playerMessage = "",
   playerCountry = "",
@@ -15936,7 +15922,6 @@ export const runChatActionBatch = async ({
   const { payload, generation } = await runJsonTask("chatActions", {
     fallback: () => ({ actions: [] }),
     signal,
-    ...(agentKind ? { agentKind } : {}),
     userMessage: [
       // Whose words these are: "its talking to washington but it is playing the united states" (the owner, 2026-10-25).
       [
@@ -16168,7 +16153,6 @@ export const runChatActionBatch = async ({
 //   refused: how many of the model's actions were refused.
 export const writeTableReply = async ({ chat, playerCountry = "", playerMessage = "", governments = [], signal = null } = {}) => {
   const outcome = await runChatActionBatch({
-    agentKind: "diplomacy",
     chat,
     playerCountry,
     playerMessage,
@@ -16352,7 +16336,6 @@ export const checkDemandReply = async ({ chat, speaker, reply, answering = "", m
     fallback: () => ({ outcome: "none", summary: "" }),
     signal,
     // Checks the reply to the player's own message.
-    agentKind: "diplomacy",
     userMessage: demandCheckPrompt({ context, reply, openDemand, answering, demands: stored.demands }),
     variables: {},
     // A player request, not background: it is the direct result of a message
@@ -16416,7 +16399,6 @@ export const createInteractive = async ({ eventId = "", angle = "", force = true
     const asked = normalizeString(angle).slice(0, 1200);
     const variables = await buildTemplateVariables(bundle, { taskKey: "interactiveCreation", lookups: true });
     const { generation, payload } = await runJsonTask("interactiveCreation", {
-      agentKind: "interactive",
       lookups: buildTaskLookups(bundle),
       fallback: () => ({ choices: [], opening: "", premise: "", title: "" }),
       userMessage: [offeredSceneDirective(event, asked), "Design the scene as JSON only."].join("\n\n"),
@@ -16781,7 +16763,6 @@ const resolveInteractiveScene = async ({ bundle, baseColors, campaignId, interac
       interactivePremise: interactive.premise || interactive.title || "",
     });
     ({ generation: summaryGeneration, payload: summaryPayload } = await runJsonTask("interactiveSummary", {
-      agentKind: "interactive",
       fallback: () => ({ description: "", importance: "major", title: "" }),
       userMessage: "Summarize the finished interactive event into one campaign event as JSON only. "
         + `Set ${SCENE_MAP_CHANGED_FIELD.summary} true if the event ${SCENE_MAP_CHANGED_WHEN}; leave it out otherwise.`,
@@ -16899,7 +16880,6 @@ const sceneMapConsequences = async ({ bundle, outcome, generation, mapChanged = 
       signal: null,
       state: { generation, hiddenEvents: [] },
       // The scene's own map check: part of the interactive event the player plays.
-      agentKind: "interactive",
       mapChanged,
     });
   } catch (error) {
@@ -16996,7 +16976,6 @@ export const advanceActiveInteractive = async (choiceText) => {
   });
 
   const { generation, payload } = await runJsonTask("interactiveExecutor", {
-    agentKind: "interactive",
     lookups: buildTaskLookups(bundle),
     fallback: () => ({ nextChoices: [], resolved: false, summary: "" }),
     // A move that ends the scene also writes its record, so the scene does not
@@ -18581,7 +18560,7 @@ const BOARD_HIDDEN_NOTE = "\n\nEvents marked (kept off the timeline) happened, b
 // sceneChangedMap): with no word of it, none is asked, in any language, so the
 // map check is never a request the Scene's own answer did not call for. The
 // Board keeps its own reasons below.
-const runSceneReview = async ({ context, merged, signal, state, agentKind = "", mapChanged = false }) => {
+const runSceneReview = async ({ context, merged, signal, state, mapChanged = false }) => {
   const { bundle } = context;
   // `failure` is the error when the request itself failed; `missing` names the
   // jobs asked of it that came back with no usable part.
@@ -18711,7 +18690,6 @@ const runSceneReview = async ({ context, merged, signal, state, agentKind = "", 
       logLabel: `task "${TURN_REVIEW_TASK}"`,
       taskKey: TURN_REVIEW_TASK,
       __debug: { taskKey: TURN_REVIEW_TASK, attempt: 1, maxAttempts: 1, simulatedDays: null },
-      ...(agentKind ? { agentKind } : {}),
     });
     const rawText = typeof response === "string" ? response : normalizeString(response?.rawText);
     answer = response?.toolInput ?? unwrapMimickedToolCall(extractJsonPayload(rawText), tool.name);
@@ -20193,7 +20171,6 @@ export const previewGameMasterCommand = async (requestText, { mode = GM_AUTO_MOD
     };
 
     const { generation, payload, removed } = await runJsonTask("gameMaster", {
-      agentKind: "gameMaster",
       lookups: buildTaskLookups(bundle),
       userMessage: `Generate a ${selectedMode} GM transaction preview for the administrator request. Do not apply anything.`,
       // Each answer's notes are its own: the last one checked is the one kept.
@@ -20380,7 +20357,6 @@ Retain all unaffected operations and the original authored event. Output only yo
       return "";
     };
     const { generation, payload } = await runJsonTask("gameMaster", {
-      agentKind: "gameMaster",
       lookups: buildTaskLookups(bundle),
       toolOverride: GAME_MASTER_EDIT_TOOL,
       customToolPayload: true,

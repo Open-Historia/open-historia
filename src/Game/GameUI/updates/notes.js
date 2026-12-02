@@ -54,6 +54,61 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    // "make it so you can connect directly to a harness like codex, claude code, antigravity, opencode or others to
+    // use as your provider. then get rid of the existing system that makes it so you have to manually send messages
+    // and only works with timeskips" (the owner, 2026-12-01): coding agents answer as providers, and the Agent
+    // Connection with its /answer is gone (docs/adr/0009-coding-agents-answer-as-providers.md).
+    id: "2026-12-coding-agents",
+    kind: "major",
+    date: "2026-12-01",
+    channel: "alpha",
+    banners: [
+      {
+        theme: "codingAgents",
+        title: "Coding Agents",
+        subtitle: "Your own agent, answering every turn",
+        lead: "On the desktop app, a coding agent you are already signed in to, such as Claude Code, Codex, OpenCode or Gemini CLI, can now answer for the game like any AI model, on your own plan.",
+        sections: [
+          {
+            heading: "Plug in your agent",
+            icon: "gear",
+            items: [
+              "Settings, AI, Coding agents lists every agent the game knows, with its version and whether it is signed in.",
+              "Sign in from there, test it with one short question, and add it to your list of models.",
+              "Choose its model and effort from the agent's own list, or keep its defaults.",
+            ],
+          },
+          {
+            heading: "Every call, by itself",
+            icon: "star",
+            items: [
+              "Time skips, the Advisor, diplomacy, the Game Master and everything else are answered by the agent with no step from you.",
+              "You no longer type /answer in a terminal: the old Agent entry becomes your installed agent, or goes if none is found.",
+              "A time skip is still one request, and its events still appear as they are written.",
+            ],
+          },
+          {
+            heading: "Kept on a short leash",
+            icon: "eye",
+            items: [
+              "The game runs the agent in an empty folder with its tools, files and web access turned off.",
+              "Cancel stops it at once, and when it cannot answer, its own message shows and the next model in your list takes over.",
+            ],
+          },
+          {
+            heading: "Many agents",
+            icon: "people",
+            items: [
+              "Antigravity, Cursor, GitHub Copilot, Qwen Code and other agents that speak the Agent Client Protocol work too, and so can one you name yourself.",
+              "It needs the desktop app: the website and the Android app cannot run a program.",
+            ],
+          },
+        ],
+        button: "Plug it in",
+      },
+    ],
+  },
+  {
     // Five player reports (2026-11-26): a goal cut off at three lines; a played group's paid projects stalled for good
     // because its economy had never been read; a structure shown while a skip streamed, then gone from the turn it wrote;
     // a finished project's effects passed over in silence, on a narrow guess at the sheet's figures; a defeated group

@@ -12,7 +12,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  REQUEST_AGENT,
   REQUEST_THINKING,
   REQUEST_WAITING,
   REQUEST_WRITING,
@@ -206,15 +205,14 @@ test("the log clause says how long the request was open and what it had received
   );
 });
 
-test("a request handed to the player's Agent reads as waiting for the Agent, and is never 'still working'", () => {
+test("a request to a coding agent is a request like any other: waiting, then still working after a minute", () => {
   const { now, advance } = clock();
   const activity = createRequestActivity({ now });
-  const live = activity.open({ label: "jumpForward → My Claude" });
+  const live = activity.open({ label: "jumpForward → Claude Code" });
   live.sent();
-  live.agentWaiting();
   advance(10 * 60 * 1000);
   const shown = activity.current();
-  assert.equal(shown.state, REQUEST_AGENT);
-  assert.equal(shown.stillWorking, false, "it waits on the player, not on a slow model");
-  assert.match(describeRequestActivity(shown), /waiting for the player's Agent/);
+  assert.equal(shown.state, REQUEST_WAITING);
+  assert.equal(shown.stillWorking, true);
+  assert.equal("agentWaiting" in live, false, "nothing waits on the player any more");
 });
