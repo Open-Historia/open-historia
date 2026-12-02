@@ -38,6 +38,9 @@ main { max-width:68rem; margin:0 auto; padding:1rem; display:grid; gap:.8rem; }
 label { display:grid; gap:.3rem; font-size:.8rem; color:var(--soft); }
 input, select, textarea { background:var(--raised); border:1px solid var(--line); border-radius:9px; padding:.5rem .65rem; min-height:2.3rem; width:100%; }
 textarea { min-height:4.5rem; resize:vertical; }
+input[type="checkbox"] { width:1.15rem; height:1.15rem; min-height:0; padding:0; accent-color:var(--accent); }
+.check { display:flex; align-items:center; gap:.5rem; color:var(--text); font-size:.9rem; min-height:2.3rem; }
+[hidden] { display:none !important; }
 .grid { display:grid; gap:.6rem; grid-template-columns:repeat(auto-fit, minmax(12rem, 1fr)); }
 .error { color:#fca5a5; }
 .empty { text-align:center; color:var(--soft); padding:2rem 0; }
@@ -136,7 +139,7 @@ textarea { min-height:4.5rem; resize:vertical; }
       const newName = el("input", { placeholder: "Leave empty for a plain new name" });
       const role = el("select", {}, el("option", { value: "user", text: "Player" }), el("option", { value: "mod", text: "Moderator" }));
       const message = el("div", { class: "soft" });
-      const durationRow = el("div", { class: "grid" }, el("label", {}, "Days", days), el("label", { style: "align-content:end" }, el("span", { class: "row" }, forever, "For good")));
+      const durationRow = el("div", { class: "grid" }, el("label", {}, "Days", days), el("label", { class: "check", style: "align-self:end" }, forever, "For good"));
       const nameRow = el("label", {}, "New name", newName);
       const roleRow = el("label", {}, "Role", role);
       const sync = () => { durationRow.hidden = !["mute", "ban"].includes(action.value); nameRow.hidden = action.value !== "rename"; roleRow.hidden = action.value !== "set-role"; };
@@ -151,7 +154,7 @@ textarea { min-height:4.5rem; resize:vertical; }
       show(
         el("article", { class: "card" },
           el("h2", { style: "margin:0;font-size:1.15rem", text: account.name }),
-          el("div", { class: "soft", text: "Joined " + when(account.createdAt) + " · signs in with " + (account.provider === "google" ? "Google" : "a password") + (account.hidden ? " · profile hidden" : "") + (account.listed ? "" : " · off the leaderboard") }),
+          el("div", { class: "soft", text: "Joined " + new Date(account.createdAt * 1000).toLocaleDateString() + " · signs in with " + (account.provider === "google" ? "Google" : "a password") + (account.hidden ? " · profile hidden" : "") + (account.listed ? "" : " · off the leaderboard") }),
           el("div", { class: "row", style: "margin-top:.4rem" },
             el("span", { class: "pill", text: account.stats.turns.toLocaleString() + " turns" }),
             el("span", { class: "pill", text: account.stats.outputTokens.toLocaleString() + " output tokens" }),
