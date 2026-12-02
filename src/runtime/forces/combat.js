@@ -249,7 +249,7 @@ export const fightDay = (run) => {
       const here = run.byRegion.get(regions[near]) ?? [];
       for (let slot = 0; slot < here.length; slot += 1) {
         const other = here[slot];
-        if (other.gone || other === troop || (other.at <= troop.at && !other.idle) || !relations.hostile(troop.owner, other.owner)) continue;
+        if (other.gone || other === troop || other.key === troop.key || (other.at <= troop.at && !other.idle) || !relations.hostile(troop.owner, other.owner)) continue;
         if (kmBetween(troop.lng, troop.lat, other.lng, other.lat, atlas.measure) > reach) continue;
         if (other.at > troop.at) {
           const pair = add(troop, other, presses(troop), presses(other));
