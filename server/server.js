@@ -1,5 +1,6 @@
 /*! Open Historia — portions (CORS, AI relay, shutdown endpoint, hub proxy) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import { spawn } from "child_process";
+import { createOAuthLanding } from "./oauthLanding.js";
 import crypto from "crypto";
 import dns from "dns";
 import express from "express";
@@ -463,6 +464,12 @@ const readUiSettings = () => {
     return {};
   }
 };
+
+// Google sign-in's way back to the desktop app (oauthLanding.js): the system
+// browser lands here, and the game's page waits on one request for the code.
+const oauthLanding = createOAuthLanding();
+app.get("/api/oauth/landing", (req, res) => oauthLanding.landing(req, res));
+app.get("/api/oauth/wait", (req, res) => oauthLanding.wait(req, res));
 
 app.get("/api/ui-settings", (_req, res) => {
   res.json(readUiSettings());

@@ -1,0 +1,67 @@
+/*! Open Historia — the leaderboard, public profiles and reports, from the device © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+// The leaderboard and the profiles are public and cached at the edge for a few
+// minutes (cloud/src/stats.js), so reading them needs no account and costs the
+// cloud almost nothing. A profile is asked for with the version the
+// leaderboard named, so a changed profile is never read from an old copy.
+// Reporting needs an account.
+
+import { CloudError, cloudBaseUrl, cloudRequest } from "./session.js";
+
+export const REPORT_CATEGORIES = Object.freeze([
+  Object.freeze({ id: "harassment", label: "Harassment or bullying" }),
+  Object.freeze({ id: "hate", label: "Hate or discrimination" }),
+  Object.freeze({ id: "threats", label: "Threats of harm" }),
+  Object.freeze({ id: "sexual-content", label: "Sexual content" }),
+  Object.freeze({ id: "cheating", label: "Cheating or griefing" }),
+  Object.freeze({ id: "spam", label: "Spam or advertising" }),
+  Object.freeze({ id: "offensive-name", label: "An offensive name" }),
+  Object.freeze({ id: "other", label: "Something else" }),
+]);
+
+export const BOARDS = Object.freeze([
+  Object.freeze({ id: "turns", label: "Turns played" }),
+  Object.freeze({ id: "outputTokens", label: "Output tokens" }),
+  Object.freeze({ id: "imports", label: "Scenario imports" }),
+]);
+
+const getPublic = async (path) => {
+  const base = cloudBaseUrl();
+  if (!base) throw new CloudError(0, "no-cloud", "The leaderboard is not available in this version of Open Historia.");
+  let response;
+  try {
+    response = await fetch(`${base}${path}`, { credentials: "omit" });
+  } catch {
+    throw new CloudError(0, "offline", "Open Historia's servers could not be reached. Check your connection.");
+  }
+  const data = await response.json().catch(() => null);
+  if (!response.ok) throw new CloudError(response.status, data?.error || "error", data?.message || `The server answered ${response.status}.`);
+  return data;
+};
+
+// { generatedAt, boards: { turns: [{ rank, id, name, value, v }], outputTokens, imports } }
+export const fetchLeaderboard = () => getPublic("/v1/leaderboard");
+
+// { id, name, version, joined: "YYYY-MM", stats: { turns, outputTokens, imports },
+//   achievements: { unlocked: [{ key, title, description, icon, at, date?, scenario? }],
+//   progress: [{ key, title, description, icon, value, target }], globalTotal } }
+export const fetchProfile = (id, version = 0) => getPublic(`/v1/profiles/${encodeURIComponent(id)}?v=${Math.max(0, Number(version) || 0)}`);
+
+// Reports a player by account. `message`: only what the reporter chose to attach.
+export const reportPlayer = ({ reported, category, note = "", message = "", room = null }) =>
+  cloudRequest("/v1/reports", {
+    method: "POST",
+    body: { reported, category, ...(note ? { note } : {}), ...(message ? { message } : {}), ...(room ? { room } : {}) },
+  });
+
+// The moderation page, opened with this moderator's session in its address's
+// fragment (never sent to a server). Only an account with the role sees the button.
+export const moderationPageUrl = (accessToken) => `${cloudBaseUrl()}/mod#t=${encodeURIComponent(accessToken)}`;
+
+// "1,234", "12.3 k", "4.5 M" for the boards' large numbers.
+export const compactNumber = (value) => {
+  const number = Number(value) || 0;
+  if (number < 10_000) return number.toLocaleString("en-US");
+  if (number < 1_000_000) return `${(number / 1000).toFixed(number < 100_000 ? 1 : 0)} k`;
+  if (number < 1_000_000_000) return `${(number / 1_000_000).toFixed(1)} M`;
+  return `${(number / 1_000_000_000).toFixed(1)} B`;
+};
