@@ -247,6 +247,7 @@ import { acceptedCustomStatContinuity, buildCustomStatContinuity, customStatRefr
 import { statAssessmentContext } from "../../runtime/statAssessmentReceipts.js";
 import { nativeStatsCalibrationIntent, nativeStatsCalibrationAllowed, previewNativeStatsCalibration, applyReviewedNativeStatsCalibration } from "../../runtime/nativeStatsCalibrationReview.js";
 import { normalizeNativeScopeReview, nativeStatsMembershipOf, nativeCurrentDonorScope, NativeScopeReviewRequired } from "../../runtime/nativeStatsScopeReview.js";
+import { prepareNativeScopeAssessment } from "./nativeStatsScopeAssessment.js";
 import { assertNationalStatsReviewCampaign } from "../../runtime/statsSourceReconciliation.js";
 import {
   standardStatsMutationError,
@@ -15452,7 +15453,8 @@ export const generateCountryStatSheet = async ({ code, name, forceReassess = fal
     try{return previewNativeStatsCalibration({world:live.world,basis});}
     catch(error){
       if(!(error instanceof NativeScopeReviewRequired))throw error;
-      return {basis,expectedPrevious:previous,scopeDraft:error.draft};
+      return {basis,expectedPrevious:previous,scopeDraft:error.draft,
+        scopeContext:buildStatsPopulationCalibrationCanon({bundle:live,statCode,normalizedWorld:live.world})};
     }
   }
   if(requestedScopeReview!==undefined)throw new Error("Scope review requires native territorial reconciliation.");
@@ -16195,7 +16197,15 @@ const readNativeCalibrationBasis = async (bundle, country, { signal, intent, sco
 };
 export const proposeNativeStatsCalibration = async ({ code, name, signal, intent, scopeReview, scopeDraftBasis, scopeDraftPrevious } = {}) => {
   if (inSharedGame() || hostingSharedGame()) throw new Error("Native calibration is a solo reviewed repair.");
-  return generateCountryStatSheet({ code, name, signal, forceReassess: true, nativeBackendCalibration: NATIVE_BACKEND_CALIBRATION, requestedCalibrationIntent:intent, requestedScopeReview:scopeReview, scopeDraftBasis,scopeDraftPrevious });
+  const propose=(input,draft)=>generateCountryStatSheet({code,name,signal,forceReassess:true,
+    nativeBackendCalibration:NATIVE_BACKEND_CALIBRATION,requestedCalibrationIntent:intent,
+    requestedScopeReview:input,scopeDraftBasis:draft?.basis,scopeDraftPrevious:draft?.expectedPrevious});
+  const initial=await propose(scopeReview,scopeDraftBasis?{basis:scopeDraftBasis,expectedPrevious:scopeDraftPrevious}:undefined);
+  return prepareNativeScopeAssessment({initial,propose,signal,
+    ask:({systemPrompt,userMessage,tool},requestSignal)=>callAIWithTaskLimit(
+      systemPrompt,[{role:"user",parts:[{text:userMessage}]}],
+      {taskKey:"countryStatSheet",tool,signal:requestSignal,reasoningEnabled:false,logLabel:"Territorial reconciliation assessment"}),
+  });
 };
 export const confirmNativeStatsCalibration = async ({ review, approved, revaluationApproved, signal } = {}) => {
   if (approved !== true || inSharedGame() || hostingSharedGame()) throw new Error("Native calibration requires explicit solo approval.");

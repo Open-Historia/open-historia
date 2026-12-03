@@ -19800,5 +19800,20 @@
   "Core": "المناطق الأساسية",
   "Integrated": "المناطق المدمجة",
   "Overseas/dependent": "ما وراء البحار / التابعة",
-  "I have reviewed the mapping and sources.": "راجعت المطابقات والمصادر."
+  "I have reviewed the mapping and sources.": "راجعت المطابقات والمصادر.",
+  "Automatic reconciliation could not finish. Your existing statistics are unchanged.": "تعذّر إكمال التسوية التلقائية. لم تتغير إحصاءاتك الحالية.",
+  "Review manually": "مراجعة يدوية",
+  "Choose the current regions that correspond to the old names. Leave uncertain matches unresolved.": "اختر المناطق الحالية التي تقابل الأسماء القديمة. اترك المطابقات غير المؤكدة دون حل.",
+  "I have reviewed the proposed changes.": "راجعت التغييرات المقترحة.",
+  "Review proposed territorial changes": "راجع التغييرات الإقليمية المقترحة",
+  "The game matches regions and estimates only new territory if needed. Review before saving.": "تطابق اللعبة المناطق وتقدّر بيانات الأراضي الجديدة فقط عند الحاجة. راجع النتائج قبل الحفظ.",
+  "Import custom statistics": "استيراد إحصاءات مخصصة",
+  "Export custom statistics": "تصدير إحصاءات مخصصة",
+  "The statistics file is too large.": "ملف الإحصاءات كبير جدًا.",
+  "The statistics draft changed during import. Try again.": "تغيرت مسودة الإحصاءات أثناء الاستيراد. حاول مجددًا.",
+  "Replace the current custom statistics? Existing starting readings will be kept. You can undo this change.": "هل تريد استبدال الإحصاءات المخصصة الحالية؟ ستبقى القراءات الابتدائية الحالية. يمكنك التراجع عن هذا التغيير.",
+  "Imported custom statistics. Save the scenario to keep your changes.": "تم استيراد الإحصاءات المخصصة. احفظ السيناريو للاحتفاظ بتغييراتك.",
+  "Exported custom statistics with layout and connections.": "تم تصدير الإحصاءات المخصصة مع التخطيط والارتباطات.",
+  "This is not a supported custom statistics export.": "هذا ليس ملف تصدير إحصاءات مخصصة مدعومًا.",
+  "The statistics file contains invalid or unsupported definitions. Nothing was imported.": "يحتوي ملف الإحصاءات على تعريفات غير صالحة أو غير مدعومة. لم يُستورد شيء."
 }

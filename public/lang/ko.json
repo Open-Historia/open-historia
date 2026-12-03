@@ -19791,5 +19791,20 @@
   "Core": "핵심",
   "Integrated": "통합",
   "Overseas/dependent": "해외/종속",
-  "I have reviewed the mapping and sources.": "매핑과 출처를 검토했습니다."
+  "I have reviewed the mapping and sources.": "매핑과 출처를 검토했습니다.",
+  "Automatic reconciliation could not finish. Your existing statistics are unchanged.": "자동 조정을 완료하지 못했습니다. 기존 통계는 변경되지 않았습니다.",
+  "Review manually": "수동 검토",
+  "Choose the current regions that correspond to the old names. Leave uncertain matches unresolved.": "이전 이름에 해당하는 현재 지역을 선택하세요. 불확실한 대응은 미해결 상태로 두세요.",
+  "I have reviewed the proposed changes.": "제안된 변경 사항을 검토했습니다.",
+  "Review proposed territorial changes": "제안된 영토 변경 검토",
+  "The game matches regions and estimates only new territory if needed. Review before saving.": "게임이 지역을 연결하고 필요한 경우 새 영토만 추정합니다. 저장 전에 검토하세요.",
+  "Import custom statistics": "맞춤 통계 가져오기",
+  "Export custom statistics": "맞춤 통계 내보내기",
+  "The statistics file is too large.": "통계 파일이 너무 큽니다.",
+  "The statistics draft changed during import. Try again.": "가져오는 동안 통계 초안이 변경되었습니다. 다시 시도하세요.",
+  "Replace the current custom statistics? Existing starting readings will be kept. You can undo this change.": "현재 맞춤 통계를 교체할까요? 기존 초기 값은 유지됩니다. 이 변경은 실행 취소할 수 있습니다.",
+  "Imported custom statistics. Save the scenario to keep your changes.": "맞춤 통계를 가져왔습니다. 변경 사항을 유지하려면 시나리오를 저장하세요.",
+  "Exported custom statistics with layout and connections.": "레이아웃과 연결을 포함한 맞춤 통계를 내보냈습니다.",
+  "This is not a supported custom statistics export.": "지원되는 맞춤 통계 내보내기 파일이 아닙니다.",
+  "The statistics file contains invalid or unsupported definitions. Nothing was imported.": "통계 파일에 잘못되었거나 지원되지 않는 정의가 있습니다. 아무것도 가져오지 않았습니다."
 }

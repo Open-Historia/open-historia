@@ -1312,6 +1312,7 @@ export const buildTargetStatsTerritorialBasisKernel = async ({
       ...(includeScopeReview ? {scopeRegions: rows.flatMap(row=>row.regions.map(region=>({
         id:region.id,name:region.name,baseOwner:canonicalCached(region.baseOwner),
         sovereign:canonicalCached(region.sovereign),
+        lat:region.lat,lng:region.lng,
       }))).sort((a,b)=>a.id.localeCompare(b.id))} : {}),
     } : {}),
     macroPlan: macroPlan.map((bucket) => ({

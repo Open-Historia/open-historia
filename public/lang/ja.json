@@ -19791,5 +19791,20 @@
   "Core": "中核",
   "Integrated": "統合済み",
   "Overseas/dependent": "海外領土・従属地域",
-  "I have reviewed the mapping and sources.": "対応関係と情報源を確認しました。"
+  "I have reviewed the mapping and sources.": "対応関係と情報源を確認しました。",
+  "Automatic reconciliation could not finish. Your existing statistics are unchanged.": "自動照合を完了できませんでした。既存の統計は変更されていません。",
+  "Review manually": "手動で確認",
+  "Choose the current regions that correspond to the old names. Leave uncertain matches unresolved.": "旧名称に対応する現在の地域を選択してください。不確かな対応は未解決のままにしてください。",
+  "I have reviewed the proposed changes.": "提案された変更を確認しました。",
+  "Review proposed territorial changes": "提案された領土変更を確認",
+  "The game matches regions and estimates only new territory if needed. Review before saving.": "ゲームは地域を照合し、必要な場合のみ新しい領土を推定します。保存前に確認してください。",
+  "Import custom statistics": "カスタム統計をインポート",
+  "Export custom statistics": "カスタム統計をエクスポート",
+  "The statistics file is too large.": "統計ファイルが大きすぎます。",
+  "The statistics draft changed during import. Try again.": "インポート中に統計の下書きが変更されました。もう一度お試しください。",
+  "Replace the current custom statistics? Existing starting readings will be kept. You can undo this change.": "現在のカスタム統計を置き換えますか？既存の初期値は保持されます。この変更は元に戻せます。",
+  "Imported custom statistics. Save the scenario to keep your changes.": "カスタム統計をインポートしました。変更を保持するにはシナリオを保存してください。",
+  "Exported custom statistics with layout and connections.": "レイアウトと接続を含むカスタム統計をエクスポートしました。",
+  "This is not a supported custom statistics export.": "対応しているカスタム統計のエクスポートファイルではありません。",
+  "The statistics file contains invalid or unsupported definitions. Nothing was imported.": "統計ファイルに無効または未対応の定義があります。何もインポートされませんでした。"
 }

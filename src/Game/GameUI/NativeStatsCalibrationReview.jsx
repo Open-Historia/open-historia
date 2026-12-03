@@ -1,5 +1,5 @@
 /*! Open Historia - explicit native backend review, separate from custom readings. */
-import React, { useEffect, useId, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { confirmNativeStatsCalibration, proposeNativeStatsCalibration } from "../AI/gameplayLazy.js";
 import { isSimulationBusy } from "../AI/simulationStatus.js";
 import { nativeStatsCalibrationAllowed, nativeStatsCalibrationIntent } from "../../runtime/nativeStatsCalibrationReview.js";
@@ -14,74 +14,102 @@ const ValueRow = ({ label, before, after, format }) => <>
   <dd data-no-translate>{format(before)}{after !== undefined && <> {"\u2192"} {format(after)}</>}</dd>
 </>;
 
-const parseIds = value => String(value??"").split(",").map(id=>id.trim()).filter(Boolean);
-
-function ScopeReviewDraft({draft,busy,onSubmit,onCancel}){
+function ScopeReviewDraft({draft,busy,onSubmit,onRetry,onCancel}){
   const scope=draft.scopeDraft,legacy=scope.kind==="legacy";
   const previous=draft.basis.scopeReview;
-  const [source,setSource]=useState(previous?.source??"");
   const [confirmed,setConfirmed]=useState(false);
   const [showAll,setShowAll]=useState(false);
-  const [mapping,setMapping]=useState(()=>Object.fromEntries((scope.membership??[]).map(row=>[row.geography,row.regionIds.join(", ")])));
-  const [values,setValues]=useState(()=>Object.fromEntries((scope.rows??[]).map(row=>[row.geography,{population:"",gdpPerCapita:"",group:"",source:""}])));
-  const regionList=useId(),regions=new Map((scope.regions??[]).map(region=>[region.id,region.name]));
-  const rows=(scope.membership??[]).map(row=>({geography:row.geography,regionIds:parseIds(mapping[row.geography])}));
+  const [mapping,setMapping]=useState(()=>Object.fromEntries((scope.membership??[]).map(row=>[row.geography,row.regionIds])));
+  const [values,setValues]=useState(()=>Object.fromEntries((scope.rows??[]).map(row=>[row.geography,{population:"",gdpPerCapita:"",group:""}])));
+  const regions=[...(scope.regions??[])].sort((a,b)=>a.name.localeCompare(b.name));
+  const rows=(scope.membership??[]).map(row=>({geography:row.geography,regionIds:mapping[row.geography]}));
   const ids=rows.flatMap(row=>row.regionIds);
   const validMapping=rows.length>0&&rows.every(row=>row.regionIds.length)&&new Set(ids).size===ids.length;
   const validValues=(scope.rows??[]).every(row=>{
     const v=values[row.geography];
-    return v.group&&v.population.trim()&&v.gdpPerCapita.trim()&&v.source.trim()
+    return v.group&&v.population.trim()&&v.gdpPerCapita.trim()
       && Number.isSafeInteger(Number(v.population))&&Number(v.population)>=0
       && Number.isFinite(Number(v.gdpPerCapita))&&Number(v.gdpPerCapita)>0;
   });
-  const ready=source.trim()&&confirmed&&(legacy?validMapping:validValues);
+  const ready=confirmed&&(legacy?validMapping:validValues);
   const change=(name,key,value)=>{setValues(old=>({...old,[name]:{...old[name],[key]:value}}));setConfirmed(false);};
   const submit=()=>{
     if(!ready||busy)return;
-    const input=legacy?{source,membership:rows,additions:[]}:
-      {...previous,source,additions:[...(previous?.additions??[]),...scope.rows.map(row=>{
+    // i18n-ignore: persisted provenance, not a UI translation.
+    const input=legacy?{source:"Player-reviewed named region selections from the current map; legacy scope is not independently verified.",membership:rows,additions:[]}:
+      {...previous,source:previous?.source??"Saved native membership; player-reviewed estimates for unassessed territory.",additions:[...(previous?.additions??[]),...scope.rows.map(row=>{
         const v=values[row.geography];
-        return {regionIds:row.regionIds,population:Number(v.population),gdpPerCapita:Number(v.gdpPerCapita),group:v.group,source:v.source};
+        return {regionIds:row.regionIds,population:Number(v.population),gdpPerCapita:Number(v.gdpPerCapita),group:v.group,source:"Player-provided estimate, not independently verified."};
       })]};
     onSubmit(input);
   };
   return <div className="oh-treasury-review oh-native-scope-review" data-oh-native-scope-draft={scope.kind}>
     <strong>{uiString("Territorial reconciliation")}</strong>
-    {legacy ? <>
-      <p className="oh-treasury-muted">{uiString("Review region IDs against your source. Exact names are suggestions, not proof. Enter comma-separated stable IDs for multi-region components.")}</p>
-      <p>{number(rows.filter(row=>row.regionIds.length).length)} / {uiString("{{componentCount}} territorial components",{componentCount:rows.length})}</p>
-      <label className="oh-treasury-confirm"><input type="checkbox" checked={showAll} onChange={event=>setShowAll(event.target.checked)}/>{uiString("Show all")}</label>
-      <datalist id={regionList}>{(scope.regions??[]).map(region=><option key={region.id} value={region.id}>{region.name}</option>)}</datalist>
-      <div className="oh-native-scope-mapping">
-        {scope.membership.filter(row=>showAll||!row.regionIds.length).map(row=><label key={row.geography}>
-          <span data-no-translate>{row.geography}</span>
-          <input aria-label={uiString("Stable region ID")+" - "+row.geography} list={regionList} value={mapping[row.geography]}
-            onChange={event=>{setMapping(old=>({...old,[row.geography]:event.target.value}));setConfirmed(false);}}/>
-          <small data-no-translate>{parseIds(mapping[row.geography]).map(id=>(regions.get(id)??uiString("Not assessed"))+" ["+id+"]").join(", ")}</small>
-        </label>)}
-      </div>
-    </> : <>
-      <p className="oh-treasury-muted">{uiString("Review only the unassessed territorial components below. Retained economic values will not change.")}</p>
-      {scope.rows.map(row=><div className="oh-treasury-source" key={row.geography} data-oh-native-new-component={row.regionIds.join(",")}>
-        <strong data-no-translate>{row.geography}</strong>
-        <small data-no-translate>{row.names.join(", ")} [{row.regionIds.join(", ")}]</small>
-        <label>{uiString("Economic group")}
-          <select value={values[row.geography].group} onChange={event=>change(row.geography,"group",event.target.value)}>
-            <option value="">{uiString("Select")}</option>
-            <option value="core">{uiString("Core")}</option>
-            <option value="integrated">{uiString("Integrated")}</option>
-            <option value="overseas/dependent">{uiString("Overseas/dependent")}</option>
-          </select>
-        </label>
-        <label>{uiString("Population")}<input type="number" min="0" step="1" value={values[row.geography].population} onChange={event=>change(row.geography,"population",event.target.value)}/></label>
-        <label>{uiString("GDP per capita · 2026-USD equivalent")}<input type="number" min="0.01" step="0.01" value={values[row.geography].gdpPerCapita} onChange={event=>change(row.geography,"gdpPerCapita",event.target.value)}/></label>
-        <label>{uiString("Source")}<textarea rows={2} maxLength={1200} value={values[row.geography].source} onChange={event=>change(row.geography,"source",event.target.value)}/></label>
-      </div>)}
-    </>}
-    <label>{uiString("Source")}<textarea rows={3} maxLength={1200} value={source} onChange={event=>{setSource(event.target.value);setConfirmed(false);}}/></label>
-    <label className="oh-treasury-confirm"><input type="checkbox" checked={confirmed} onChange={event=>setConfirmed(event.target.checked)}/>{uiString("I have reviewed the mapping and sources.")}</label>
-    <button type="button" disabled={!ready||busy} onClick={submit}>{uiString("Review territorial reconciliation")}</button>
+    <p className="oh-treasury-muted">{uiString("Automatic reconciliation could not finish. Your existing statistics are unchanged.")}</p>
+    {draft.scopeProblem && <p role="alert" className="oh-treasury-muted">{draft.scopeProblem}</p>}
+    <button type="button" disabled={busy} onClick={onRetry}>{uiString("Retry")}</button>
     <button type="button" disabled={busy} onClick={onCancel}>{uiString("Cancel")}</button>
+    <details>
+      <summary>{uiString("Review manually")}</summary>
+      {legacy ? <>
+        <p className="oh-treasury-muted">{uiString("Choose the current regions that correspond to the old names. Leave uncertain matches unresolved.")}</p>
+        <p>{number(rows.filter(row=>row.regionIds.length).length)} / {uiString("{{componentCount}} territorial components",{componentCount:rows.length})}</p>
+        <label className="oh-treasury-confirm"><input type="checkbox" checked={showAll} onChange={event=>setShowAll(event.target.checked)}/>{uiString("Show all")}</label>
+        <div className="oh-native-scope-mapping">
+          {scope.membership.filter(row=>showAll||!row.regionIds.length).map(row=>{
+            const used=new Set(rows.filter(other=>other.geography!==row.geography).flatMap(other=>other.regionIds));
+            const available=regions.filter(region=>!used.has(region.id));
+            return <label key={row.geography}>
+              <span data-no-translate>{row.geography}</span>
+              <select multiple size={Math.min(5,Math.max(2,available.length))} aria-label={row.geography} value={mapping[row.geography]}
+                onChange={event=>{const selected=Array.from(event.target.selectedOptions,option=>option.value);setMapping(old=>({...old,[row.geography]:selected}));setConfirmed(false);}}>
+                {available.map(region=><option key={region.id} value={region.id}>{region.name}{region.baseOwner?" ("+region.baseOwner+")":""}</option>)}
+              </select>
+            </label>;
+          })}
+        </div>
+      </> : <>
+        <p className="oh-treasury-muted">{uiString("Review only the unassessed territorial components below. Retained economic values will not change.")}</p>
+        {scope.rows.map(row=><div className="oh-treasury-source" key={row.geography} data-oh-native-new-component={row.regionIds.join(",")}>
+          <strong data-no-translate>{row.names.join(", ")}</strong>
+          <label>{uiString("Economic group")}
+            <select value={values[row.geography].group} onChange={event=>change(row.geography,"group",event.target.value)}>
+              <option value="">{uiString("Select")}</option>
+              <option value="core">{uiString("Core")}</option>
+              <option value="integrated">{uiString("Integrated")}</option>
+              <option value="overseas/dependent">{uiString("Overseas/dependent")}</option>
+            </select>
+          </label>
+          <label>{uiString("Population")}<input type="number" min="0" step="1" value={values[row.geography].population} onChange={event=>change(row.geography,"population",event.target.value)}/></label>
+          <label>{uiString("GDP per capita · 2026-USD equivalent")}<input type="number" min="0.01" step="0.01" value={values[row.geography].gdpPerCapita} onChange={event=>change(row.geography,"gdpPerCapita",event.target.value)}/></label>
+        </div>)}
+      </>}
+      <label className="oh-treasury-confirm"><input type="checkbox" checked={confirmed} onChange={event=>setConfirmed(event.target.checked)}/>{uiString("I have reviewed the proposed changes.")}</label>
+      <button type="button" disabled={!ready||busy} onClick={submit}>{uiString("Review territorial reconciliation")}</button>
+    </details>
+  </div>;
+}
+
+function ScopeChanges({review}){
+  const scope=review.basis.scopeReview;
+  if(!scope)return null;
+  const regions=new Map((review.basis.territory.scopeRegions??[]).map(region=>[region.id,region.name]));
+  const renamed=(scope.membership??[]).map(row=>({old:row.geography,names:row.regionIds.map(id=>regions.get(id)).filter(Boolean)}))
+    .filter(row=>row.names.length&&(row.names.length!==1||row.names[0]!==row.old));
+  return <div className="oh-treasury-source">
+    <strong>{uiString("Review proposed territorial changes")}</strong>
+    <p className="oh-treasury-muted">{uiString("Current → proposed. These are estimates, not independently verified historical measurements.")}</p>
+    {renamed.map(row=><p key={row.old} data-no-translate>{row.old} {"\u2192"} {row.names.join(", ")}</p>)}
+    {review.accounting.added.map(row=><div key={row.regionIds.join(",")} className="oh-treasury-source">
+      <strong data-no-translate>{row.component.geography}</strong>
+      <dl className="oh-treasury-rows">
+        <ValueRow label="Population" before={row.component.population} format={number}/>
+        <ValueRow label="GDP per capita · 2026-USD equivalent" before={row.component.gdpPerCapita} format={money}/>
+        <dt>{uiString("Economic group")}</dt><dd>{uiString(row.component.group==="core"?"Core":row.component.group==="integrated"?"Integrated":"Overseas/dependent")}</dd>
+      </dl>
+      {row.source && <p data-no-translate>{row.source}</p>}
+    </div>)}
+    <details><summary>{uiString("Source")}</summary><p data-no-translate>{scope.source}</p></details>
   </div>;
 }
 
@@ -136,7 +164,7 @@ export default function NativeStatsCalibrationReview({ target, sheet, definition
     {eligible && !review && !scopeDraft && <button type="button" className="oh-treasury-review-launch oh-tap-row" disabled={Boolean(busy)||isSimulationBusy()} onClick={()=>start()}>
       {uiString(busy==="estimate"?"Assessing native baseline.":intent==="reconcile"?"Review territorial reconciliation":"Review mapped native baseline")}
     </button>}
-    {eligible && !review && !scopeDraft && <p className="oh-treasury-muted">{uiString(intent==="reconcile"?"Preserve established economic values; unresolved territorial mappings cannot be approved.":"Requests a new map-aware estimate for review. No figures are saved until approval.")}</p>}
+    {eligible && !review && !scopeDraft && <p className="oh-treasury-muted">{uiString(intent==="reconcile"?"The game matches regions and estimates only new territory if needed. Review before saving.":"Requests a new map-aware estimate for review. No figures are saved until approval.")}</p>}
     {canRevalue && !review && !scopeDraft && <details>
       <summary>{uiString("Economic revaluation")}</summary>
       <p className="oh-treasury-muted">{uiString("Revaluation replaces the established economic baseline. Use it to correct valuation, not to reconcile territory.")}</p>
@@ -145,6 +173,7 @@ export default function NativeStatsCalibrationReview({ target, sheet, definition
     {eligible && scopeDraft && <ScopeReviewDraft key={scopeDraft.scopeDraft.kind+":"+scopeDraft.basis.territory.fingerprint}
       draft={scopeDraft} busy={Boolean(busy)||isSimulationBusy()}
       onSubmit={input=>start(false,"reconcile",input,scopeDraft)}
+      onRetry={()=>start(false,"reconcile",scopeDraft.basis.scopeReview,scopeDraft)}
       onCancel={()=>{setScopeDraft(null);setError("");}}/>}
     {eligible && review && <div className="oh-treasury-review">
       <strong>{uiString(review.intent==="reconcile"?"Territorial reconciliation":review.intent==="revalue"?"Economic revaluation":"Proposed native calibration")}</strong>
@@ -172,11 +201,7 @@ export default function NativeStatsCalibrationReview({ target, sheet, definition
         <p data-no-translate>{review.estimate.economicCalibration.anchorYear} {review.estimate.economicCalibration.anchorCurrency}: {review.estimate.economicCalibration.basis}</p>
         <p data-no-translate>{review.estimate.components.length} {uiString("Territorial components")}</p>
       </div>}
-      {review.basis.scopeReview && <div className="oh-treasury-source">
-        <strong>{uiString("Source")}</strong>
-        <p data-no-translate>{review.basis.scopeReview.source}</p>
-        {review.accounting.added.filter(row=>row.source).map(row=><p key={row.regionIds.join(",")} data-no-translate>{row.component.geography}: {row.source}</p>)}
-      </div>}
+      {review.basis.scopeReview && <ScopeChanges review={review}/>}
       <p className="oh-treasury-muted">{uiString("Approval replaces only the native territorial population and GDP baseline. Existing booked debt amounts and cash are preserved; a debt ratio may change with GDP. Independent custom readings remain separate.")}</p>
       <button type="button" disabled={Boolean(busy)||isSimulationBusy()} onClick={()=>start(true)}>{uiString(busy==="apply"?"Saving native baseline.":review.intent==="revalue"?"Approve economic revaluation":review.intent==="reconcile"?"Approve territorial reconciliation":"Approve native calibration")}</button>
       <button type="button" disabled={Boolean(busy)} onClick={()=>{setReview(null);setError("");}}>{uiString("Cancel")}</button>

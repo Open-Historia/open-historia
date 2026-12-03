@@ -20048,5 +20048,20 @@
   "Core": "Ядро",
   "Integrated": "Интегрированные",
   "Overseas/dependent": "Заморские/зависимые",
-  "I have reviewed the mapping and sources.": "Я проверил соответствия и источники."
+  "I have reviewed the mapping and sources.": "Я проверил соответствия и источники.",
+  "Automatic reconciliation could not finish. Your existing statistics are unchanged.": "Не удалось завершить автоматическое согласование. Существующая статистика не изменилась.",
+  "Review manually": "Проверить вручную",
+  "Choose the current regions that correspond to the old names. Leave uncertain matches unresolved.": "Выберите нынешние регионы, соответствующие старым названиям. Оставьте сомнительные соответствия нерешёнными.",
+  "I have reviewed the proposed changes.": "Я проверил предложенные изменения.",
+  "Review proposed territorial changes": "Проверить предложенные территориальные изменения",
+  "The game matches regions and estimates only new territory if needed. Review before saving.": "Игра сопоставляет регионы и при необходимости оценивает только новые территории. Проверьте результат перед сохранением.",
+  "Import custom statistics": "Импортировать пользовательскую статистику",
+  "Export custom statistics": "Экспортировать пользовательскую статистику",
+  "The statistics file is too large.": "Файл статистики слишком большой.",
+  "The statistics draft changed during import. Try again.": "Черновик статистики изменился во время импорта. Попробуйте снова.",
+  "Replace the current custom statistics? Existing starting readings will be kept. You can undo this change.": "Заменить текущую пользовательскую статистику? Существующие начальные значения будут сохранены. Это изменение можно отменить.",
+  "Imported custom statistics. Save the scenario to keep your changes.": "Пользовательская статистика импортирована. Сохраните сценарий, чтобы сохранить изменения.",
+  "Exported custom statistics with layout and connections.": "Пользовательская статистика экспортирована вместе с раскладкой и связями.",
+  "This is not a supported custom statistics export.": "Этот файл экспорта пользовательской статистики не поддерживается.",
+  "The statistics file contains invalid or unsupported definitions. Nothing was imported.": "Файл содержит недопустимые или неподдерживаемые определения. Ничего не импортировано."
 }

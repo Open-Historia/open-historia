@@ -19791,5 +19791,20 @@
   "Core": "Kärnområde",
   "Integrated": "Integrerat",
   "Overseas/dependent": "Utomeuropeiskt/beroende",
-  "I have reviewed the mapping and sources.": "Jag har granskat kopplingarna och källorna."
+  "I have reviewed the mapping and sources.": "Jag har granskat kopplingarna och källorna.",
+  "Automatic reconciliation could not finish. Your existing statistics are unchanged.": "Den automatiska avstämningen kunde inte slutföras. Din befintliga statistik är oförändrad.",
+  "Review manually": "Granska manuellt",
+  "Choose the current regions that correspond to the old names. Leave uncertain matches unresolved.": "Välj de nuvarande regioner som motsvarar de gamla namnen. Lämna osäkra matchningar olösta.",
+  "I have reviewed the proposed changes.": "Jag har granskat de föreslagna ändringarna.",
+  "Review proposed territorial changes": "Granska föreslagna territoriella ändringar",
+  "The game matches regions and estimates only new territory if needed. Review before saving.": "Spelet matchar regioner och uppskattar vid behov endast nytt territorium. Granska innan du sparar.",
+  "Import custom statistics": "Importera anpassad statistik",
+  "Export custom statistics": "Exportera anpassad statistik",
+  "The statistics file is too large.": "Statistikfilen är för stor.",
+  "The statistics draft changed during import. Try again.": "Statistikutkastet ändrades under importen. Försök igen.",
+  "Replace the current custom statistics? Existing starting readings will be kept. You can undo this change.": "Ersätta nuvarande anpassad statistik? Befintliga startvärden behålls. Du kan ångra ändringen.",
+  "Imported custom statistics. Save the scenario to keep your changes.": "Anpassad statistik importerad. Spara scenariot för att behålla ändringarna.",
+  "Exported custom statistics with layout and connections.": "Anpassad statistik exporterad med layout och kopplingar.",
+  "This is not a supported custom statistics export.": "Detta är inte en export av anpassad statistik som stöds.",
+  "The statistics file contains invalid or unsupported definitions. Nothing was imported.": "Filen innehåller ogiltiga definitioner eller definitioner som inte stöds. Inget importerades."
 }

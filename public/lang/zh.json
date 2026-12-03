@@ -19791,5 +19791,20 @@
   "Core": "核心",
   "Integrated": "整合",
   "Overseas/dependent": "海外/属地",
-  "I have reviewed the mapping and sources.": "我已审核映射关系和来源。"
+  "I have reviewed the mapping and sources.": "我已审核映射关系和来源。",
+  "Automatic reconciliation could not finish. Your existing statistics are unchanged.": "无法完成自动核对。现有统计数据未更改。",
+  "Review manually": "手动检查",
+  "Choose the current regions that correspond to the old names. Leave uncertain matches unresolved.": "选择与旧名称对应的当前地区。不确定的匹配保持未解决。",
+  "I have reviewed the proposed changes.": "我已检查拟议的变更。",
+  "Review proposed territorial changes": "检查拟议的领土变更",
+  "The game matches regions and estimates only new territory if needed. Review before saving.": "游戏会匹配地区，并在需要时仅估算新领土。保存前请检查。",
+  "Import custom statistics": "导入自定义统计",
+  "Export custom statistics": "导出自定义统计",
+  "The statistics file is too large.": "统计文件过大。",
+  "The statistics draft changed during import. Try again.": "导入期间统计草稿已更改。请重试。",
+  "Replace the current custom statistics? Existing starting readings will be kept. You can undo this change.": "替换当前自定义统计？现有初始数值将保留。您可以撤销此更改。",
+  "Imported custom statistics. Save the scenario to keep your changes.": "已导入自定义统计。保存剧本以保留更改。",
+  "Exported custom statistics with layout and connections.": "已导出自定义统计及其布局和关联。",
+  "This is not a supported custom statistics export.": "这不是受支持的自定义统计导出文件。",
+  "The statistics file contains invalid or unsupported definitions. Nothing was imported.": "统计文件包含无效或不受支持的定义。未导入任何内容。"
 }

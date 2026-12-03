@@ -19791,5 +19791,20 @@
   "Core": "هسته",
   "Integrated": "ادغام‌شده",
   "Overseas/dependent": "فراساحلی/وابسته",
-  "I have reviewed the mapping and sources.": "تطبیق‌ها و منابع را بررسی کرده‌ام."
+  "I have reviewed the mapping and sources.": "تطبیق‌ها و منابع را بررسی کرده‌ام.",
+  "Automatic reconciliation could not finish. Your existing statistics are unchanged.": "تطبیق خودکار کامل نشد. آمار موجود شما تغییری نکرده است.",
+  "Review manually": "بازبینی دستی",
+  "Choose the current regions that correspond to the old names. Leave uncertain matches unresolved.": "مناطق فعلی متناظر با نام‌های قدیمی را انتخاب کنید. موارد نامطمئن را حل‌نشده بگذارید.",
+  "I have reviewed the proposed changes.": "تغییرات پیشنهادی را بررسی کرده‌ام.",
+  "Review proposed territorial changes": "بازبینی تغییرات سرزمینی پیشنهادی",
+  "The game matches regions and estimates only new territory if needed. Review before saving.": "بازی مناطق را تطبیق می‌دهد و در صورت نیاز فقط سرزمین جدید را برآورد می‌کند. پیش از ذخیره بازبینی کنید.",
+  "Import custom statistics": "وارد کردن آمار سفارشی",
+  "Export custom statistics": "خروجی گرفتن از آمار سفارشی",
+  "The statistics file is too large.": "فایل آمار بیش از حد بزرگ است.",
+  "The statistics draft changed during import. Try again.": "پیش‌نویس آمار هنگام ورود تغییر کرد. دوباره تلاش کنید.",
+  "Replace the current custom statistics? Existing starting readings will be kept. You can undo this change.": "آمار سفارشی فعلی جایگزین شود؟ مقادیر اولیه موجود حفظ می‌شوند. می‌توانید این تغییر را لغو کنید.",
+  "Imported custom statistics. Save the scenario to keep your changes.": "آمار سفارشی وارد شد. برای حفظ تغییرات، سناریو را ذخیره کنید.",
+  "Exported custom statistics with layout and connections.": "آمار سفارشی همراه با چیدمان و پیوندها صادر شد.",
+  "This is not a supported custom statistics export.": "این فایل خروجی آمار سفارشی پشتیبانی نمی‌شود.",
+  "The statistics file contains invalid or unsupported definitions. Nothing was imported.": "فایل آمار حاوی تعریف‌های نامعتبر یا پشتیبانی‌نشده است. چیزی وارد نشد."
 }

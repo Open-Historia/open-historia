@@ -19791,5 +19791,20 @@
   "Core": "Nucleo",
   "Integrated": "Integrato",
   "Overseas/dependent": "Oltremare/dipendente",
-  "I have reviewed the mapping and sources.": "Ho verificato le corrispondenze e le fonti."
+  "I have reviewed the mapping and sources.": "Ho verificato le corrispondenze e le fonti.",
+  "Automatic reconciliation could not finish. Your existing statistics are unchanged.": "La riconciliazione automatica non è stata completata. Le statistiche esistenti sono invariate.",
+  "Review manually": "Verifica manualmente",
+  "Choose the current regions that correspond to the old names. Leave uncertain matches unresolved.": "Scegli le regioni attuali corrispondenti ai vecchi nomi. Lascia irrisolte le corrispondenze incerte.",
+  "I have reviewed the proposed changes.": "Ho verificato le modifiche proposte.",
+  "Review proposed territorial changes": "Verifica le modifiche territoriali proposte",
+  "The game matches regions and estimates only new territory if needed. Review before saving.": "Il gioco associa le regioni e stima solo i nuovi territori, se necessario. Verifica prima di salvare.",
+  "Import custom statistics": "Importa statistiche personalizzate",
+  "Export custom statistics": "Esporta statistiche personalizzate",
+  "The statistics file is too large.": "Il file delle statistiche è troppo grande.",
+  "The statistics draft changed during import. Try again.": "La bozza delle statistiche è cambiata durante l’importazione. Riprova.",
+  "Replace the current custom statistics? Existing starting readings will be kept. You can undo this change.": "Sostituire le statistiche personalizzate attuali? I valori iniziali esistenti saranno conservati. Puoi annullare questa modifica.",
+  "Imported custom statistics. Save the scenario to keep your changes.": "Statistiche personalizzate importate. Salva lo scenario per conservare le modifiche.",
+  "Exported custom statistics with layout and connections.": "Statistiche personalizzate esportate con layout e collegamenti.",
+  "This is not a supported custom statistics export.": "Questo non è un file di esportazione delle statistiche personalizzate supportato.",
+  "The statistics file contains invalid or unsupported definitions. Nothing was imported.": "Il file contiene definizioni non valide o non supportate. Non è stato importato nulla."
 }

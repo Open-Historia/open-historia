@@ -1,11 +1,14 @@
 /*! Open Historia - Advanced Statistics authoring workbench. */
 import ColorPicker from "../../runtime/ColorPicker.jsx";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { MAX_CUSTOM_STATS, MAX_STAT_DESCRIPTION_CHARS, MAX_STAT_INFLUENCE_CHARS, MAX_STAT_SECTIONS, MAX_STATS_PER_SECTION, NATIONAL_NATIVE_METRICS, STAT_KINDS, addStatsWidget, MAX_COMPOSITION_CATEGORIES, COMPOSITION_NATIVE_TOTALS, eligibleCompositionTotal } from "../../runtime/statIndexDefinitions.js";
 import { formatCustomStatValue, formatTreasuryWidgetValue } from "./customStatFormatting.js";
 import { uiString } from "../../runtime/translator.js";
 import { editableStatsSections, advancedStatsValue, customizeStats, standardStats, moveStatsItem, stepStatsItem, addStatsSection, addStatsMetric, patchStatsSection, patchStatsMetric, removeStatsItem, statsRemovalDependencies, suggestStatsBindings, applyStatsBindingSuggestions, addBuiltInStatsMetric, repeatedStatsConnections, addCompositionCategories, copyMetricDraft, pasteMetricDraft } from "./advancedStatsDraft.js";
 import { designerShortcut } from "./designerEditHistory.js";
+import { saveTextToDisk } from "../../runtime/saveFile.js";
+import { acceptFor } from "../../runtime/fileAccept.js";
+import { statsPackFromDraft, statsDraftFromPack, assertStatsImportBaselines, MAX_STATS_PACK_BYTES } from "./statsPack.js";
 import StatsColorBandsEditor from "./StatsColorBandsEditor.jsx";
 import CharacterLimitCounter from "./CharacterLimitCounter.jsx";
 import { conditionalStatColor } from "./statColorPresentation.js";
@@ -154,9 +157,43 @@ export default function AdvancedStatsWorkspace({value,onChange,failed,busy,edito
   const [deletion,setDeletion]=useState(null);
   const [dragPreview,setDragPreview]=useState(null),[checked,setChecked]=useState([]);
   const root=useRef(null),session=useRef(null),suppressClick=useRef(false);
+  const transferFile=useRef(null),transferToken=useRef(null),latest=useRef(null);
+  const [transferring,setTransferring]=useState(false),[transfer,setTransfer]=useState(null);
+  useLayoutEffect(()=>{latest.current={value,onChange,scenarioId:baselineScenarioId,baselines,world:baselineWorld,busy,failed,scratch:baselineScratch};});
+  useEffect(()=>()=>{transferToken.current=null;},[]);
   const [lastCustom,setLastCustom]=useState(null),[readingGroup,setReadingGroup]=useState(""),[readingSearch,setReadingSearch]=useState(""),[readingCategory,setReadingCategory]=useState("");
   const sections=editableStatsSections(value),custom=Boolean(value?.custom),visible=dragPreview?.sections??sections;
-  const rows=allRows(sections),total=rows.length,editingAllowed=custom&&!failed&&!busy;
+  const rows=allRows(sections),total=rows.length,editingAllowed=custom&&!failed&&!busy&&!transferring;
+  const transferDisabled=busy||failed||transferring||Boolean(dragPreview);
+  const importPack=async event=>{
+    const file=event.currentTarget.files?.[0];event.currentTarget.value="";
+    if(!file||transferDisabled||transferToken.current||session.current)return;
+    const token={},base=value,scenarioId=baselineScenarioId;
+    transferToken.current=token;setTransferring(true);setTransfer(null);
+    try{
+      if(file.size>MAX_STATS_PACK_BYTES)throw new Error(uiString("The statistics file is too large."));
+      const next=statsDraftFromPack(await file.text());
+      if(transferToken.current!==token)return;
+      const current=latest.current;
+      if(current.scenarioId!==scenarioId||current.value!==base||current.busy||current.failed)throw new Error(uiString("The statistics draft changed during import. Try again."));
+      if(Object.keys(current.scratch??{}).length)throw new Error(uiString("Review invalid baseline readings before saving."));
+      assertStatsImportBaselines(next,current.baselines,current.world);
+      if(base?.custom&&!window.confirm(uiString("Replace the current custom statistics? Existing starting readings will be kept. You can undo this change.")))return;
+      if(current.onChange(next)===false)return;
+      setLastCustom(null);setSelected(null);setCreate(null);setDeletion(null);setChecked([]);setReadingGroup("");setError("");setMode("layout");
+      setTransfer({error:false,text:uiString("Imported custom statistics. Save the scenario to keep your changes.")});
+    }catch(error){if(transferToken.current===token)setTransfer({error:true,text:uiString(String(error.message))});}
+    finally{if(transferToken.current===token){transferToken.current=null;setTransferring(false);}}
+  };
+  const exportPack=async()=>{
+    if(transferDisabled||!custom||transferToken.current||session.current)return;
+    const token={};transferToken.current=token;setTransferring(true);setTransfer(null);
+    try{
+      await saveTextToDisk(JSON.stringify(statsPackFromDraft(value),null,2),(baselineScenarioId||"scenario")+"-statistics.json");
+      if(transferToken.current===token)setTransfer({error:false,text:uiString("Exported custom statistics with layout and connections.")});
+    }catch(error){if(transferToken.current===token)setTransfer({error:true,text:uiString(String(error.message))});}
+    finally{if(transferToken.current===token){transferToken.current=null;setTransferring(false);}}
+  };
   const suggestions=editingAllowed?suggestStatsBindings(sections):[];
   const repeated=repeatedStatsConnections(sections),repeatedIds=new Set(repeated.map(([id])=>id));
   const catalogGroup=sections.find(s=>s.key===readingGroup)??sections[0];
@@ -294,11 +331,12 @@ export default function AdvancedStatsWorkspace({value,onChange,failed,busy,edito
     onPointerCancel={event=>{if(session.current?.pointerId===event.pointerId)finish();}} onLostPointerCapture={event=>{if(session.current?.pointerId===event.pointerId)finish();}}
     onClickCapture={event=>{if(suppressClick.current){event.preventDefault();event.stopPropagation();}}}
     onKeyDownCapture={event=>{if(session.current&&event.key==="Escape"){event.preventDefault();event.stopPropagation();finish();}else if(session.current&&(event.ctrlKey||event.metaKey)){event.preventDefault();event.stopPropagation();}}}>
-    <DesignerModeBar className="oh-ads-toolbar oh-ads-modebar" actions={<div className="oh-ads-toolbar-actions">{custom?<><span className="oh-ads-count"><span data-no-translate>{total}/{MAX_CUSTOM_STATS}</span> {uiString("statistics")}</span>{mode==="metrics"&&<><button type="button" className="oh-ads-quiet" disabled={!editingAllowed||sections.length>=MAX_STAT_SECTIONS} onClick={()=>beginCreate("section")}>+ Add section</button><button type="button" className="oh-ads-quiet" data-add-statistic="toolbar" disabled={!editingAllowed||total>=MAX_CUSTOM_STATS||!addDestination} onClick={()=>beginCreate("metric",addDestination.key)}>+ {uiString("Add statistic")}</button></>}<details className="oh-ads-options"><summary aria-label={uiString("Options")} title={uiString("Options")}>&#8943;</summary><div className="oh-ads-options-menu"><button type="button" disabled={!editingAllowed} className="oh-ads-quiet" onClick={e=>{e.currentTarget.closest("details").open=false;if(window.confirm(uiString("Restore the built-in statistics? This replaces your custom definitions and widget layout in this draft. Existing campaign readings are not erased."))){setLastCustom(value);onChange(standardStats());setSelected(null);setCreate(null);setChecked([]);}}}>Restore built-in statistics</button></div></details></>:<button type="button" disabled={busy||failed} className="oh-ad-primary" onClick={()=>{onChange(lastCustom||customizeStats());setSelected(null);setMode("layout");}}>{lastCustom?uiString("Restore custom draft"):uiString("Edit custom statistics")}</button>}</div>}>
+    <DesignerModeBar className="oh-ads-toolbar oh-ads-modebar" actions={<div className="oh-ads-toolbar-actions"><button type="button" className="oh-ads-quiet oh-tap-row" disabled={transferDisabled} onClick={()=>transferFile.current?.click()}>{uiString("Import custom statistics")}</button>{custom&&<button type="button" className="oh-ads-quiet oh-tap-row" disabled={transferDisabled} onClick={exportPack}>{uiString("Export custom statistics")}</button>}<input type="file" ref={transferFile} hidden accept={acceptFor(".json,application/json")} onChange={importPack}/>{custom?<><span className="oh-ads-count"><span data-no-translate>{total}/{MAX_CUSTOM_STATS}</span> {uiString("statistics")}</span>{mode==="metrics"&&<><button type="button" className="oh-ads-quiet" disabled={!editingAllowed||sections.length>=MAX_STAT_SECTIONS} onClick={()=>beginCreate("section")}>+ Add section</button><button type="button" className="oh-ads-quiet" data-add-statistic="toolbar" disabled={!editingAllowed||total>=MAX_CUSTOM_STATS||!addDestination} onClick={()=>beginCreate("metric",addDestination.key)}>+ {uiString("Add statistic")}</button></>}<details className="oh-ads-options"><summary aria-label={uiString("Options")} title={uiString("Options")}>&#8943;</summary><div className="oh-ads-options-menu"><button type="button" disabled={!editingAllowed} className="oh-ads-quiet" onClick={e=>{e.currentTarget.closest("details").open=false;if(window.confirm(uiString("Restore the built-in statistics? This replaces your custom definitions and widget layout in this draft. Existing campaign readings are not erased."))){setLastCustom(value);onChange(standardStats());setSelected(null);setCreate(null);setChecked([]);}}}>Restore built-in statistics</button></div></details></>:<button type="button" disabled={transferDisabled} className="oh-ad-primary" onClick={()=>{onChange(lastCustom||customizeStats());setSelected(null);setMode("layout");}}>{lastCustom?uiString("Restore custom draft"):uiString("Edit custom statistics")}</button>}</div>}>
       <button type="button" disabled={!custom} aria-pressed={mode==="layout"} onClick={()=>{setMode("layout");setCreate(null);}}>Layout</button><button type="button" disabled={!custom} aria-pressed={mode==="metrics"} onClick={()=>setMode("metrics")}>Statistics</button><button type="button" disabled={!custom} aria-pressed={mode==="connections"} onClick={()=>{setMode("connections");setCreate(null);setChecked([]);}}>{uiString("Connections")}{suggestions.length>0&&<small className="oh-ads-tab-count" data-no-translate>{suggestions.length}</small>}</button><button type="button" aria-pressed={mode==="readings"} onClick={()=>{setMode("readings");setCreate(null);}}>Built-in readings</button>
       <button type="button" aria-pressed={mode==="baselines"} onClick={()=>{setMode("baselines");setCreate(null);}}>Baselines</button>
     </DesignerModeBar>
-    {mode==="baselines"&&<StatsBaselinesWorkspace value={baselines} world={baselineWorld} definition={value} onChange={onBaselinesChange} busy={busy||failed} scenarioId={baselineScenarioId} scenarioCountry={baselineCountry} scratch={baselineScratch} onScratchChange={onBaselineScratchChange}/>}
+    {transfer&&<p role={transfer.error?"alert":"status"} className={transfer.error?"oh-ad-error":"oh-ad-note"}>{transfer.text}</p>}
+    {mode==="baselines"&&<StatsBaselinesWorkspace value={baselines} world={baselineWorld} definition={value} onChange={onBaselinesChange} busy={busy||failed||transferring} scenarioId={baselineScenarioId} scenarioCountry={baselineCountry} scratch={baselineScratch} onScratchChange={onBaselineScratchChange}/>}
     {!custom&&mode!=="readings"&&mode!=="baselines"&&<div className="oh-ads-standard"><div><h2>Built-in dashboard</h2><p>This scenario uses OpenHistoria's built-in dashboard.</p><p>Choose Edit custom statistics to design your own.</p></div></div>}
     {deletion&&<StatsDeletionReview label={deletion.label} section={deletion.item.type==="section"} dependencies={deletion.dependencies}
       onClose={()=>setDeletion(null)} onApply={resolutions=>{if(deletion.base!==value||!editingAllowed){setDeletion(null);return false;}return finishRemoval(deletion.item,resolutions);}}/>}

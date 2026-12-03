@@ -19800,5 +19800,20 @@
   "Core": "Kerngebiet",
   "Integrated": "Integriert",
   "Overseas/dependent": "Übersee/abhängig",
-  "I have reviewed the mapping and sources.": "Ich habe die Zuordnung und die Quellen geprüft."
+  "I have reviewed the mapping and sources.": "Ich habe die Zuordnung und die Quellen geprüft.",
+  "Automatic reconciliation could not finish. Your existing statistics are unchanged.": "Der automatische Abgleich konnte nicht abgeschlossen werden. Deine bestehenden Statistiken sind unverändert.",
+  "Review manually": "Manuell prüfen",
+  "Choose the current regions that correspond to the old names. Leave uncertain matches unresolved.": "Wähle die heutigen Regionen aus, die den alten Namen entsprechen. Lass unsichere Zuordnungen offen.",
+  "I have reviewed the proposed changes.": "Ich habe die vorgeschlagenen Änderungen geprüft.",
+  "Review proposed territorial changes": "Vorgeschlagene Gebietsänderungen prüfen",
+  "The game matches regions and estimates only new territory if needed. Review before saving.": "Das Spiel ordnet Regionen zu und schätzt bei Bedarf nur neues Gebiet. Prüfe das Ergebnis vor dem Speichern.",
+  "Import custom statistics": "Benutzerdefinierte Statistiken importieren",
+  "Export custom statistics": "Benutzerdefinierte Statistiken exportieren",
+  "The statistics file is too large.": "Die Statistikdatei ist zu groß.",
+  "The statistics draft changed during import. Try again.": "Der Statistikentwurf wurde während des Imports geändert. Versuche es erneut.",
+  "Replace the current custom statistics? Existing starting readings will be kept. You can undo this change.": "Aktuelle benutzerdefinierte Statistiken ersetzen? Vorhandene Ausgangswerte bleiben erhalten. Du kannst diese Änderung rückgängig machen.",
+  "Imported custom statistics. Save the scenario to keep your changes.": "Benutzerdefinierte Statistiken importiert. Speichere das Szenario, um die Änderungen zu behalten.",
+  "Exported custom statistics with layout and connections.": "Benutzerdefinierte Statistiken mit Layout und Verknüpfungen exportiert.",
+  "This is not a supported custom statistics export.": "Dies ist kein unterstützter Export benutzerdefinierter Statistiken.",
+  "The statistics file contains invalid or unsupported definitions. Nothing was imported.": "Die Statistikdatei enthält ungültige oder nicht unterstützte Definitionen. Es wurde nichts importiert."
 }

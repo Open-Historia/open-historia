@@ -19791,5 +19791,20 @@
   "Core": "Kerngebied",
   "Integrated": "Geïntegreerd",
   "Overseas/dependent": "Overzees/afhankelijk",
-  "I have reviewed the mapping and sources.": "Ik heb de koppelingen en bronnen gecontroleerd."
+  "I have reviewed the mapping and sources.": "Ik heb de koppelingen en bronnen gecontroleerd.",
+  "Automatic reconciliation could not finish. Your existing statistics are unchanged.": "De automatische afstemming kon niet worden voltooid. Je bestaande statistieken zijn ongewijzigd.",
+  "Review manually": "Handmatig beoordelen",
+  "Choose the current regions that correspond to the old names. Leave uncertain matches unresolved.": "Kies de huidige regio’s die bij de oude namen horen. Laat onzekere koppelingen onopgelost.",
+  "I have reviewed the proposed changes.": "Ik heb de voorgestelde wijzigingen beoordeeld.",
+  "Review proposed territorial changes": "Voorgestelde territoriale wijzigingen beoordelen",
+  "The game matches regions and estimates only new territory if needed. Review before saving.": "Het spel koppelt regio’s en schat zo nodig alleen nieuw grondgebied. Controleer vóór het opslaan.",
+  "Import custom statistics": "Aangepaste statistieken importeren",
+  "Export custom statistics": "Aangepaste statistieken exporteren",
+  "The statistics file is too large.": "Het statistiekbestand is te groot.",
+  "The statistics draft changed during import. Try again.": "Het statistiekconcept is tijdens het importeren gewijzigd. Probeer opnieuw.",
+  "Replace the current custom statistics? Existing starting readings will be kept. You can undo this change.": "Huidige aangepaste statistieken vervangen? Bestaande beginwaarden blijven behouden. Je kunt deze wijziging ongedaan maken.",
+  "Imported custom statistics. Save the scenario to keep your changes.": "Aangepaste statistieken geïmporteerd. Sla het scenario op om je wijzigingen te behouden.",
+  "Exported custom statistics with layout and connections.": "Aangepaste statistieken geëxporteerd met indeling en koppelingen.",
+  "This is not a supported custom statistics export.": "Dit is geen ondersteund exportbestand voor aangepaste statistieken.",
+  "The statistics file contains invalid or unsupported definitions. Nothing was imported.": "Het bestand bevat ongeldige of niet-ondersteunde definities. Er is niets geïmporteerd."
 }

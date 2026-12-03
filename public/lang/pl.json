@@ -19791,5 +19791,20 @@
   "Core": "Rdzeń",
   "Integrated": "Zintegrowane",
   "Overseas/dependent": "Zamorskie/zależne",
-  "I have reviewed the mapping and sources.": "Sprawdziłem przypisania i źródła."
+  "I have reviewed the mapping and sources.": "Sprawdziłem przypisania i źródła.",
+  "Automatic reconciliation could not finish. Your existing statistics are unchanged.": "Nie udało się zakończyć automatycznego uzgadniania. Dotychczasowe statystyki nie uległy zmianie.",
+  "Review manually": "Sprawdź ręcznie",
+  "Choose the current regions that correspond to the old names. Leave uncertain matches unresolved.": "Wybierz obecne regiony odpowiadające dawnym nazwom. Nie rozstrzygaj niepewnych dopasowań.",
+  "I have reviewed the proposed changes.": "Sprawdziłem proponowane zmiany.",
+  "Review proposed territorial changes": "Sprawdź proponowane zmiany terytorialne",
+  "The game matches regions and estimates only new territory if needed. Review before saving.": "Gra dopasowuje regiony i w razie potrzeby szacuje tylko nowe terytorium. Sprawdź przed zapisaniem.",
+  "Import custom statistics": "Importuj statystyki niestandardowe",
+  "Export custom statistics": "Eksportuj statystyki niestandardowe",
+  "The statistics file is too large.": "Plik statystyk jest za duży.",
+  "The statistics draft changed during import. Try again.": "Szkic statystyk zmienił się podczas importu. Spróbuj ponownie.",
+  "Replace the current custom statistics? Existing starting readings will be kept. You can undo this change.": "Zastąpić bieżące statystyki niestandardowe? Istniejące wartości początkowe zostaną zachowane. Możesz cofnąć tę zmianę.",
+  "Imported custom statistics. Save the scenario to keep your changes.": "Zaimportowano statystyki niestandardowe. Zapisz scenariusz, aby zachować zmiany.",
+  "Exported custom statistics with layout and connections.": "Wyeksportowano statystyki niestandardowe wraz z układem i połączeniami.",
+  "This is not a supported custom statistics export.": "To nie jest obsługiwany eksport statystyk niestandardowych.",
+  "The statistics file contains invalid or unsupported definitions. Nothing was imported.": "Plik zawiera nieprawidłowe lub nieobsługiwane definicje. Niczego nie zaimportowano."
 }

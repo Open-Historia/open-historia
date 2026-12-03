@@ -19800,5 +19800,20 @@
   "Core": "মূল",
   "Integrated": "একীভূত",
   "Overseas/dependent": "বিদেশস্থ/নির্ভরশীল",
-  "I have reviewed the mapping and sources.": "আমি মানচিত্রের মিল ও উৎসগুলি পর্যালোচনা করেছি।"
+  "I have reviewed the mapping and sources.": "আমি মানচিত্রের মিল ও উৎসগুলি পর্যালোচনা করেছি।",
+  "Automatic reconciliation could not finish. Your existing statistics are unchanged.": "স্বয়ংক্রিয় সমন্বয় শেষ করা যায়নি। আপনার বিদ্যমান পরিসংখ্যান অপরিবর্তিত আছে।",
+  "Review manually": "নিজে পর্যালোচনা করুন",
+  "Choose the current regions that correspond to the old names. Leave uncertain matches unresolved.": "পুরোনো নামের সঙ্গে মেলে এমন বর্তমান অঞ্চল বেছে নিন। অনিশ্চিত মিল অমীমাংসিত রাখুন।",
+  "I have reviewed the proposed changes.": "আমি প্রস্তাবিত পরিবর্তনগুলি পর্যালোচনা করেছি।",
+  "Review proposed territorial changes": "প্রস্তাবিত আঞ্চলিক পরিবর্তন পর্যালোচনা করুন",
+  "The game matches regions and estimates only new territory if needed. Review before saving.": "গেম অঞ্চল মেলায় এবং প্রয়োজনে শুধু নতুন ভূখণ্ডের হিসাব অনুমান করে। সংরক্ষণের আগে পর্যালোচনা করুন।",
+  "Import custom statistics": "কাস্টম পরিসংখ্যান আমদানি করুন",
+  "Export custom statistics": "কাস্টম পরিসংখ্যান রপ্তানি করুন",
+  "The statistics file is too large.": "পরিসংখ্যান ফাইলটি অতিরিক্ত বড়।",
+  "The statistics draft changed during import. Try again.": "আমদানির সময় পরিসংখ্যানের খসড়া বদলেছে। আবার চেষ্টা করুন।",
+  "Replace the current custom statistics? Existing starting readings will be kept. You can undo this change.": "বর্তমান কাস্টম পরিসংখ্যান প্রতিস্থাপন করবেন? বিদ্যমান প্রারম্ভিক মানগুলি রাখা হবে। পরিবর্তনটি পূর্বাবস্থায় ফেরানো যাবে।",
+  "Imported custom statistics. Save the scenario to keep your changes.": "কাস্টম পরিসংখ্যান আমদানি হয়েছে। পরিবর্তন রাখতে দৃশ্যপট সংরক্ষণ করুন।",
+  "Exported custom statistics with layout and connections.": "বিন্যাস ও সংযোগসহ কাস্টম পরিসংখ্যান রপ্তানি হয়েছে।",
+  "This is not a supported custom statistics export.": "এটি সমর্থিত কাস্টম পরিসংখ্যান রপ্তানি ফাইল নয়।",
+  "The statistics file contains invalid or unsupported definitions. Nothing was imported.": "পরিসংখ্যান ফাইলে অবৈধ বা অসমর্থিত সংজ্ঞা আছে। কিছুই আমদানি করা হয়নি।"
 }

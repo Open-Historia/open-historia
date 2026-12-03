@@ -19791,5 +19791,20 @@
   "Core": "Núcleo",
   "Integrated": "Integrado",
   "Overseas/dependent": "Ultramar/dependente",
-  "I have reviewed the mapping and sources.": "Verifiquei as correspondências e as fontes."
+  "I have reviewed the mapping and sources.": "Verifiquei as correspondências e as fontes.",
+  "Automatic reconciliation could not finish. Your existing statistics are unchanged.": "Não foi possível concluir a reconciliação automática. As estatísticas existentes não foram alteradas.",
+  "Review manually": "Rever manualmente",
+  "Choose the current regions that correspond to the old names. Leave uncertain matches unresolved.": "Escolha as regiões atuais que correspondem aos nomes antigos. Deixe as correspondências incertas por resolver.",
+  "I have reviewed the proposed changes.": "Revi as alterações propostas.",
+  "Review proposed territorial changes": "Rever as alterações territoriais propostas",
+  "The game matches regions and estimates only new territory if needed. Review before saving.": "O jogo associa regiões e estima apenas o novo território, se necessário. Reveja antes de guardar.",
+  "Import custom statistics": "Importar estatísticas personalizadas",
+  "Export custom statistics": "Exportar estatísticas personalizadas",
+  "The statistics file is too large.": "O ficheiro de estatísticas é demasiado grande.",
+  "The statistics draft changed during import. Try again.": "O rascunho das estatísticas mudou durante a importação. Tente novamente.",
+  "Replace the current custom statistics? Existing starting readings will be kept. You can undo this change.": "Substituir as estatísticas personalizadas atuais? Os valores iniciais existentes serão mantidos. Pode desfazer esta alteração.",
+  "Imported custom statistics. Save the scenario to keep your changes.": "Estatísticas personalizadas importadas. Guarde o cenário para manter as alterações.",
+  "Exported custom statistics with layout and connections.": "Estatísticas personalizadas exportadas com o layout e as ligações.",
+  "This is not a supported custom statistics export.": "Este não é um ficheiro de exportação de estatísticas personalizadas suportado.",
+  "The statistics file contains invalid or unsupported definitions. Nothing was imported.": "O ficheiro contém definições inválidas ou não suportadas. Nada foi importado."
 }

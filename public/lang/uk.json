@@ -19791,5 +19791,20 @@
   "Core": "Ядро",
   "Integrated": "Інтегровані",
   "Overseas/dependent": "Заморські/залежні",
-  "I have reviewed the mapping and sources.": "Я перевірив відповідності та джерела."
+  "I have reviewed the mapping and sources.": "Я перевірив відповідності та джерела.",
+  "Automatic reconciliation could not finish. Your existing statistics are unchanged.": "Не вдалося завершити автоматичне узгодження. Наявна статистика не змінилася.",
+  "Review manually": "Переглянути вручну",
+  "Choose the current regions that correspond to the old names. Leave uncertain matches unresolved.": "Виберіть нинішні регіони, що відповідають старим назвам. Залиште непевні відповідності невирішеними.",
+  "I have reviewed the proposed changes.": "Я переглянув запропоновані зміни.",
+  "Review proposed territorial changes": "Переглянути запропоновані територіальні зміни",
+  "The game matches regions and estimates only new territory if needed. Review before saving.": "Гра зіставляє регіони та за потреби оцінює лише нові території. Перегляньте результат перед збереженням.",
+  "Import custom statistics": "Імпортувати власну статистику",
+  "Export custom statistics": "Експортувати власну статистику",
+  "The statistics file is too large.": "Файл статистики завеликий.",
+  "The statistics draft changed during import. Try again.": "Чернетка статистики змінилася під час імпорту. Спробуйте ще раз.",
+  "Replace the current custom statistics? Existing starting readings will be kept. You can undo this change.": "Замінити поточну власну статистику? Наявні початкові значення буде збережено. Цю зміну можна скасувати.",
+  "Imported custom statistics. Save the scenario to keep your changes.": "Власну статистику імпортовано. Збережіть сценарій, щоб зберегти зміни.",
+  "Exported custom statistics with layout and connections.": "Власну статистику експортовано разом із макетом і зв’язками.",
+  "This is not a supported custom statistics export.": "Цей файл експорту власної статистики не підтримується.",
+  "The statistics file contains invalid or unsupported definitions. Nothing was imported.": "Файл містить недійсні або непідтримувані визначення. Нічого не імпортовано."
 }
