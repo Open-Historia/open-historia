@@ -54,7 +54,7 @@ import { DAYS_NUMBERS_MOST } from "./constants.js";
 import { homeLng } from "./globe.js";
 import { readOldGround } from "./oldGround.js";
 import { nameKey } from "./parties.js";
-import { CELLS, CELL_KM2, FRONT_DEPTH, MIXED, ROOTS, SEA, anyPainted, baseTree, cloneTree, mapOf, codeOf, cornersOf, countOf, ensure, forEachLeafIn, forEachLeafOf, forEachSideOf, holdIn, locate, mergeAll, nodeHolding, regionBox as regionBoxOf, regionsIn, setHoldIn, split } from "./tree/bintree.js";
+import { CELLS, CELL_KM2, FRONT_DEPTH, MIXED, ROOTS, SEA, anyPainted, baseTree, cloneTree, mapOf, codeOf, cornersOf, countOf, cutRegion, ensure, forEachLeafIn, forEachLeafOf, forEachSideOf, holdIn, locate, mergeAll, nodeHolding, regionBox as regionBoxOf, regionsIn, setHoldIn, split, uncut } from "./tree/bintree.js";
 import { laidOver, outlineOfCells, readCells, writeCells, writeFlags } from "./tree/painted.js";
 import { X_TURN, kmPerUnitAt, toLat, toLng, toX, toY } from "./tree/project.js";
 
@@ -257,7 +257,10 @@ export const createGround = (atlas, holders, stored = {}) => {
   // Of a leaf the regions it holds ground of: its own, and where a border runs through it, those across the border.
   const regionsOf = (n) => (s.t.flag[n] & MIXED ? regionsIn(s.t, map, n) : s.t.reg[n] === SEA ? [] : [s.t.reg[n]]);
   // Whether a leaf holds ground of a region.
-  const reachesInto = (n, region) => s.t.reg[n] === region || ((s.t.flag[n] & MIXED) !== 0 && regionsIn(s.t, map, n).includes(region));
+  // (A leaf coarser than the borders through it meets no region the tree is cut for: bintree.js uncut.)
+  const reachesInto = (n, region) => s.t.reg[n] === region || ((s.t.flag[n] & MIXED) !== 0 && !(uncut(s.t, n) && s.t.cut.has(region)) && regionsIn(s.t, map, n).includes(region));
+  // A region's leaves cut as the map's borders ask, before its ground is first painted or written (bintree.js cutRegion).
+  const ready = (region) => cutRegion(s.t, map, region);
 
   const touch = (region) => {
     s.versions.set(region, (s.versions.get(region) ?? 0) + 1);
@@ -426,6 +429,8 @@ export const createGround = (atlas, holders, stored = {}) => {
         continue;
       }
       if (tree.reg[n] === SEA && !(tree.flag[n] & MIXED)) continue;
+      // (Coarser than the borders through it: of no region it may paint, which are all cut.)
+      if (uncut(tree, n)) continue;
       const regions = regionsOf(n);
       if (lie === 1 && tree.depth[n] < paintDepth) {
         // (Halved only where it would change: ground under it already its painter's, or not his to take, is left whole.)
@@ -522,6 +527,7 @@ export const createGround = (atlas, holders, stored = {}) => {
     const key = nameKey(name);
     const allowed = new Set(list(regions));
     if (allowed.size === 0) return;
+    for (const region of allowed) ready(region);
     const want = (n, region) => {
       if (region === SEA || !allowed.has(region)) return -1;
       const hold = holdFor(region, code);
@@ -614,6 +620,7 @@ export const createGround = (atlas, holders, stored = {}) => {
   const fill = (owner, region, places, fromNames, { starts = null, within = null, outline = false } = {}) => {
     const name = clean(owner);
     const fromList = [...new Set(list(fromNames).map(clean).filter(Boolean))];
+    ready(region);
     const all = samplesOf(atlas, region);
     const taken = new Set(list(places).filter((place) => Number.isInteger(place) && place >= 0 && place < all.length / 2));
     const narrow = typeof within === "function" && Array.isArray(starts) && starts.length > 0;
@@ -732,6 +739,7 @@ export const createGround = (atlas, holders, stored = {}) => {
     const holder = holders.holder(region);
     if (!holder) return;
     const hold = codeFor(holder);
+    ready(region);
     const base = [];
     const [west, south, east, north] = regionBoxOf(map, region);
     forEachLeafIn(s.t, west, south, east, north, (n) => {
@@ -1124,6 +1132,7 @@ export const readTree = (t, map, kept, codeFor, holders, onSplit = null) => {
   for (const [id, row] of Object.entries(kept?.regions && typeof kept.regions === "object" ? kept.regions : {})) {
     const region = map.atlas.indexOf.get(id);
     if (region === undefined) continue;
+    cutRegion(t, map, region);
     const base = nameKey(holders.holder(region));
     for (const cells of [readCells(row, names), readCells(row?.s, names)]) {
       for (let at = 0; at < cells.codes.length; at += 1) {
@@ -1146,6 +1155,7 @@ export const readTree = (t, map, kept, codeFor, holders, onSplit = null) => {
 export const convertRecords = (t, map, old, codeFor, holders, onSplit = null) => {
   const v = new Float64Array(6);
   for (const region of old.regions()) {
+    cutRegion(t, map, region);
     const base = nameKey(holders.holder(region));
     const ask = (x, y) => {
       const lng = toLng(x);

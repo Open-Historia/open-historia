@@ -287,7 +287,7 @@ const scratchRegions = new Float64Array(6);
 // ---- the tree ------------------------------------------------------------------------------------------------------
 
 const emptyTree = (count, cap) => {
-  const t = { cap, size: 0, free: [], regions: count, regionCells: new Float64Array(count), held: new Map(), side: new Map(), sides: new Map() };
+  const t = { cap, size: 0, free: [], regions: count, regionCells: new Float64Array(count), held: new Map(), side: new Map(), sides: new Map(), cut: new Set() };
   for (const [name, Type, per] of FIELDS) t[name] = new Type(cap * per);
   return t;
 };
@@ -652,23 +652,22 @@ export const setHoldIn = (t, n, region, hold) => {
 
 // ---- made from the map ---------------------------------------------------------------------------------------------
 
-// Every leaf told its three neighbours, found by place: once, as the tree is first made.
-const linkAll = (t, map) => {
-  forEachLeaf(t, (n) => {
-    for (let edge = 0; edge < 3; edge += 1) t.nb[n * 3 + edge] = acrossByPlace(t, map, n, edge);
-  });
-};
+// Whether a leaf is coarser than the map's borders through it ask: a border or a coast runs through it and it is not
+// cut to BORDER_DEPTH. Such a leaf meets no region the tree has been cut for (cutRegion).
+export const uncut = (t, n) => (t.flag[n] & MIXED) !== 0 && t.depth[n] < BORDER_DEPTH;
 
 const bases = new WeakMap();
-// The tree of a map as nobody has painted it: every region's border and coast cut to BORDER_DEPTH, conforming, each
-// leaf knowing its neighbours. Made once a map (cached by the map) and copied for each ground (cloneTree); a worker
-// is handed it whole (bareTree, treeOfBare).
+// The tree of a map as nobody has painted it: its first triangles (two to each of the world's squares), each told the
+// region its middle lies in, whether a border runs through it, and its neighbours. Its regions are cut as the map's
+// borders ask only where the war goes (cutRegion): the tree grows with the war, not with the map. Made once a map
+// (cached by the map) and copied for each ground (cloneTree).
 export const baseTree = (atlas) => {
   let made = bases.get(atlas);
   if (made) return made;
   const map = mapOf(atlas);
-  const t = emptyTree(map.count, 1 << 20);
+  const t = emptyTree(map.count, 1024);
   t.size = ROOTS;
+  const v = new Float64Array(6);
   for (let row = 0; row < ROWS; row += 1) {
     for (let col = 0; col < COLS; col += 1) {
       const root = (row * COLS + col) * 2;
@@ -680,69 +679,76 @@ export const baseTree = (atlas) => {
         t.ay[n] = row * SIDE + half * SIDE;
         t.dir[n] = half === 0 ? 1 : 5;
         t.depth[n] = 0;
+        cornersOf(t, n, v);
+        t.flag[n] = mixOf(map, v).mixed ? MIXED : 0;
+        t.reg[n] = regionOfCorners(map, v);
       }
     }
   }
-  const all = new Int32Array(map.edgeCount);
-  for (let edge = 0; edge < all.length; edge += 1) all[edge] = edge;
-  const v = new Float64Array(6);
-  // (Cut as the borders ask, not yet conforming: each half told the edges of its parent's that run through it.)
-  const cut = (n, from) => {
-    cornersOf(t, n, v);
-    const { mixed, list } = mixOf(map, v, from, true);
-    t.flag[n] = mixed ? MIXED : 0;
-    if (!mixed || t.depth[n] >= BORDER_DEPTH) {
-      t.reg[n] = regionOfCorners(map, v);
-      return;
-    }
-    const c = halve(t, n);
-    const edges = Int32Array.from(list);
-    cut(c, edges);
-    cut(c + 1, edges);
-  };
-  for (let n = 0; n < ROOTS; n += 1) cut(n, all);
-  // Made conforming. Across its long edge a leaf meets one as deep or one shallower (whose short side its long edge
-  // is); across a short side, one as deep or one deeper. Where the leaf across is shallower than that, it is halved
-  // (and the halves are looked at in their turn, as every leaf is once). (Halved by place, as a leaf knows no
-  // neighbours yet: its long edge's partner found where it lies.)
-  const queue = [];
-  const halved = (n) => {
-    divide(t, map, n);
-    queue.push(t.kid[n], t.kid[n] + 1);
-  };
-  const loose = (n) => {
-    if (t.kid[n] >= 0) return;
-    let b = acrossByPlace(t, map, n, 0);
-    if (b >= 0 && t.depth[b] < t.depth[n]) {
-      loose(b);
-      b = acrossByPlace(t, map, n, 0);
-    }
-    halved(n);
-    if (b >= 0 && t.kid[b] < 0 && t.depth[b] === t.depth[n]) halved(b);
-  };
-  forEachLeaf(t, (n) => queue.push(n));
-  for (let at = 0; at < queue.length; at += 1) {
-    const n = queue[at];
-    for (let edge = 0; edge < 3 && t.kid[n] < 0; edge += 1) {
-      const b = acrossByPlace(t, map, n, edge);
-      if (b >= 0 && t.depth[b] < (edge === 0 ? t.depth[n] - 1 : t.depth[n])) {
-        loose(b);
-        edge = -1;
-      }
-    }
+  for (let n = 0; n < ROOTS; n += 1) {
+    for (let edge = 0; edge < 3; edge += 1) t.nb[n * 3 + edge] = acrossByPlace(t, map, n, edge);
   }
-  linkAll(t, map);
-  // (The totals, from the leaves.)
-  forEachLeaf(t, (n) => addRegion(t, t.reg[n], CELLS[t.depth[n]]));
   made = { t, map };
   bases.set(atlas, made);
   return made;
 };
 
+// The map's borders and coasts that bound each region (edges with it on one side), once a map.
+const edgesOfRegion = (map, region) => {
+  if (!map.byRegion) {
+    const counts = new Int32Array(map.count + 1);
+    const { a, b } = map.edges;
+    for (let edge = 0; edge < map.edgeCount; edge += 1) {
+      if (a[edge] !== SEA) counts[a[edge]] += 1;
+      if (b[edge] !== SEA && b[edge] !== a[edge]) counts[b[edge]] += 1;
+    }
+    const lists = Array.from({ length: map.count }, (_, at) => new Int32Array(counts[at]));
+    const filled = new Int32Array(map.count);
+    for (let edge = 0; edge < map.edgeCount; edge += 1) {
+      if (a[edge] !== SEA) lists[a[edge]][filled[a[edge]]++] = edge;
+      if (b[edge] !== SEA && b[edge] !== a[edge]) lists[b[edge]][filled[b[edge]]++] = edge;
+    }
+    map.byRegion = lists;
+  }
+  return map.byRegion[region] ?? new Int32Array(0);
+};
+
+// A region's leaves cut as the map's borders ask (every leaf its border or a coast of it runs through halved down to
+// BORDER_DEPTH), the first time its ground is painted or read; conforming, as every halving is (split). Each leaf is
+// asked only about the region's own edges, and its halves about those of its edges that run through it. Whatever order
+// regions are cut in, the tree comes out the same: the coarsest conforming one with all their borders cut.
+export const cutRegion = (t, map, region) => {
+  if (region === SEA || !(region >= 0) || t.cut.has(region)) return;
+  t.cut.add(region);
+  const mine = edgesOfRegion(map, region);
+  if (mine.length === 0) return;
+  const [west, south, east, north] = regionBox(map, region);
+  const todo = [];
+  forEachLeafIn(t, west, south, east, north, (n) => {
+    if (uncut(t, n)) todo.push(n, mine);
+  });
+  const v = new Float64Array(6);
+  while (todo.length > 0) {
+    const from = todo.pop();
+    const n = todo.pop();
+    // (Halved meanwhile, to keep a neighbour conforming: its halves looked at in its stead.)
+    if (t.kid[n] >= 0) {
+      todo.push(t.kid[n], from, t.kid[n] + 1, from);
+      continue;
+    }
+    if (!uncut(t, n)) continue;
+    const { list } = mixOf(map, cornersOf(t, n, v), from, true);
+    if (list.length === 0) continue;
+    split(t, map, n);
+    const edges = Int32Array.from(list);
+    todo.push(t.kid[n], edges, t.kid[n] + 1, edges);
+  }
+};
+
 // A tree copied (its arrays cut to what is used, with room to grow).
 export const cloneTree = (t) => {
   const cap = Math.max(1024, Math.ceil(t.size * 1.25));
-  const out = { cap, size: t.size, free: [...t.free], regions: t.regions, regionCells: t.regionCells.slice(), held: new Map(), side: new Map(), sides: new Map(t.sides) };
+  const out = { cap, size: t.size, free: [...t.free], regions: t.regions, regionCells: t.regionCells.slice(), held: new Map(), side: new Map(), sides: new Map(t.sides), cut: new Set(t.cut) };
   for (const [name, Type, per] of FIELDS) {
     const made = new Type(cap * per);
     made.set(t[name].subarray(0, t.size * per));
@@ -757,7 +763,7 @@ export const cloneTree = (t) => {
 // what is used. And the tree again from them, as baseTree would make it for that map (kept for it: baseTree then
 // gives it at once).
 export const bareTree = (t) => {
-  const out = { size: t.size, regions: t.regions, regionCells: t.regionCells.slice() };
+  const out = { size: t.size, regions: t.regions, regionCells: t.regionCells.slice(), cut: [...t.cut] };
   for (const [name, , per] of FIELDS) out[name] = t[name].slice(0, t.size * per);
   return out;
 };
@@ -769,6 +775,7 @@ export const treeOfBare = (atlas, bare) => {
   t.size = bare.size;
   for (const [name, , per] of FIELDS) t[name].set(bare[name].subarray(0, bare.size * per));
   t.regionCells.set(bare.regionCells);
+  for (const region of bare.cut ?? []) t.cut.add(region);
   const made = { t, map };
   bases.set(atlas, made);
   return made;
@@ -854,7 +861,7 @@ export const forEachLeafOf = (t, map, region, visit, also = false) => {
   const [west, south, east, north] = regionBox(map, region);
   forEachLeafIn(t, west, south, east, north, (n) => {
     if (t.reg[n] === region) visit(n, true);
-    else if (also && (t.flag[n] & MIXED) && regionsIn(t, map, n).includes(region)) visit(n, false);
+    else if (also && (t.flag[n] & MIXED) && !(uncut(t, n) && t.cut.has(region)) && regionsIn(t, map, n).includes(region)) visit(n, false);
   });
 };
 // Every leaf another region's that reaches into a region and has ground of it painted (its side), in the tree's order.

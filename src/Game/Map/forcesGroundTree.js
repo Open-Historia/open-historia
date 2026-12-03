@@ -4,27 +4,28 @@
 // region's painted leaves as the world keeps them (runtime/forces/tree/painted.js)
 // and the leaves round them the region's holder in the records holds. The
 // leaves come from the map's own tree (runtime/forces/tree/bintree.js baseTree:
-// the map's borders and coasts cut, made once a map, a few seconds for the whole
-// world, in the ground worker), copied once to draw on: a region's painted
-// leaves are halved into it where it is coarser (as the engine's tree was), so
-// its leaves meet theirs edge to edge, and nothing is painted on it. It is let
-// go and copied afresh once it has grown four times as big.
+// made once a map, in the ground worker), copied once to draw on: a region
+// drawn is cut as the map's borders ask (cutRegion) and its painted leaves are
+// halved into it where it is coarser (as the engine's tree was), so its leaves
+// meet theirs edge to edge, and nothing is painted on it. It is let go and
+// copied afresh once it has grown past GROWN_MOST nodes.
 //
 // Pure, and runs in bare node (and in the ground worker, forcesGroundWorker.js).
 
-import { baseTree, cloneTree, codeOf, ensure, forEachLeafOf } from "../../runtime/forces/tree/bintree.js";
+import { baseTree, cloneTree, codeOf, cutRegion, ensure, forEachLeafOf } from "../../runtime/forces/tree/bintree.js";
 import { cellAt } from "../../runtime/forces/tree/painted.js";
 import { treeRegionShapes } from "./forcesTreeShapes.js";
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
-const GROWN_MOST = 4;
+// (Copied afresh once it has grown past this many nodes.)
+const GROWN_MOST = 1 << 22;
 
 const drawing = new WeakMap();
 const drawingOf = (atlas) => {
   let made = drawing.get(atlas);
-  if (!made || made.t.size > GROWN_MOST * made.baseSize) {
+  if (!made || made.t.size > GROWN_MOST) {
     const { t, map } = baseTree(atlas);
-    made = { t: cloneTree(t), map, baseSize: t.size };
+    made = { t: cloneTree(t), map };
     drawing.set(atlas, made);
   }
   return made;
@@ -35,6 +36,7 @@ const drawingOf = (atlas) => {
 //   base      who holds the rest of it (the region's holder in the records)
 export const regionLeaves = (atlas, region, painted, base) => {
   const { t, map } = drawingOf(atlas);
+  cutRegion(t, map, region);
   for (let at = 0; at < painted.codes.length; at += 1) ensure(t, map, painted.codes[at], painted.depths[at]);
   const cells = [];
   const holder = clean(base);

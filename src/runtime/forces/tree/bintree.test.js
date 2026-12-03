@@ -9,7 +9,7 @@ import { readOldGround } from "../oldGround.js";
 import { holdersOf } from "../parties.js";
 import { createForcesRun } from "../run.js";
 import { war, worldOf } from "../testKit.js";
-import { CELLS, CELL_KM2, FRONT_DEPTH, MIXED, ROOTS, across, baseTree, cloneTree, codeOf, cornersOf, cornersOfCode, countOf, ensure, forEachLeaf, forEachLeafIn, mapOf, mergeAll, regionBox, split } from "./bintree.js";
+import { CELLS, CELL_KM2, FRONT_DEPTH, MIXED, ROOTS, across, baseTree, cloneTree, codeOf, cornersOf, cornersOfCode, countOf, cutRegion, ensure, forEachLeaf, forEachLeafIn, mapOf, mergeAll, regionBox, split } from "./bintree.js";
 import { COS_TRUE, X_MOST, kmPerUnitAt, toLat, toLng, toX, toY, UNIT_KM } from "./project.js";
 
 const legend = { A: "Aland", B: "Borduria", N: "Neutralia" };
@@ -87,15 +87,22 @@ test("the flat world: a place there and back, and a unit's area the same everywh
 
 test("the tree made from a map is conforming, every place in exactly one leaf, and the same on every making", () => {
   const map = worldOf({ layout: ["AAB~", "ABB~", "~NBA"], legend, step: 0.5, gap: 0.01 });
-  const one = baseTree(map.atlas).t;
+  // (Its regions cut as the war reaches them: here all of them, one way round and the other.)
+  const one = cloneTree(baseTree(map.atlas).t);
+  for (let region = 0; region < map.atlas.regions.length; region += 1) cutRegion(one, mapOf(map.atlas), region);
   assert.equal(unconformed(one), 0);
   const { leaves, nodes } = countOf(one);
   assert.equal(nodes, 2 * leaves - ROOTS);
-  // A whole other making of the same map: byte for byte the same.
+  assert.ok(leaves > 10 * ROOTS, `${leaves} leaves`);
+  // A whole other making of the same map, its regions cut in the other order: byte for byte the same leaves.
   const again = worldOf({ layout: ["AAB~", "ABB~", "~NBA"], legend, step: 0.5, gap: 0.01 });
-  const other = baseTree(again.atlas).t;
+  const other = cloneTree(baseTree(again.atlas).t);
+  for (let region = again.atlas.regions.length - 1; region >= 0; region -= 1) cutRegion(other, mapOf(again.atlas), region);
   assert.equal(leavesKey(other), leavesKey(one));
-  for (const name of ["kid", "ax", "ay", "dir", "depth", "reg", "hold", "flag"]) assert.deepEqual(other[name].subarray(0, other.size), one[name].subarray(0, one.size), name);
+  // (And every making of the map's first triangles is the same, number for number.)
+  const first = baseTree(map.atlas).t;
+  const second = baseTree(again.atlas).t;
+  for (const name of ["kid", "ax", "ay", "dir", "depth", "reg", "hold", "flag", "nb"]) assert.deepEqual(second[name].subarray(0, second.size), first[name].subarray(0, first.size), name);
   // A leaf's code names it, and its corners can be had from the code alone.
   const v = new Float64Array(6);
   let checked = 0;
@@ -131,17 +138,19 @@ test("halving and joining: a patch painted and let go again leaves the tree as i
   const world = worldOf({ layout: ["AB"], legend, step: 1 });
   const { t: base, map } = baseTree(world.atlas);
   const t = cloneTree(base);
+  for (let region = 0; region < world.atlas.regions.length; region += 1) cutRegion(t, map, region);
   const before = leavesKey(t);
+  const cutLeaves = countOf(t).leaves;
   const [lng, lat] = world.place(0, 1);
   // Every leaf near the middle of B halved down to the front's depth, then given back.
   const pending = new Set();
   const [x, y] = [toX(lng), toY(lat)];
-  for (let pass = 0; pass < 8; pass += 1) {
+  for (let pass = 0; pass < 12; pass += 1) {
     forEachLeafIn(t, x - 20000, y - 20000, x + 20000, y + 20000, (n) => {
       if (t.depth[n] < FRONT_DEPTH && t.kid[n] < 0) split(t, map, n, (m) => pending.add(m));
     });
   }
-  assert.ok(countOf(t).leaves > countOf(base).leaves + 100);
+  assert.ok(countOf(t).leaves > cutLeaves + 100);
   assert.equal(unconformed(t), 0);
   mergeAll(t, map, pending);
   assert.equal(leavesKey(t), before);
@@ -190,12 +199,15 @@ test("the ground on the tree: a place is held by its leaf, painted, else by its 
   // (Read again, the halves alike are joined: the same ground in as few leaves as hold it, read so again and again.)
   assert.deepEqual(again.write().shares, kept.shares);
   assert.deepEqual(createGround(kit.atlas, holders, JSON.parse(JSON.stringify(again.write()))).write(), again.write());
-  // Let go, the region is its holder's in the records again, all of it, and the tree as it was made.
+  // Let go, the region is its holder's in the records again, all of it, and the tree as it was made, the region's border
+  // cut as the map's borders ask.
   ground.drop(region);
   ground.tick();
   assert.equal(ground.holderAt(lng, lat), "Borduria");
   assert.equal(ground.has(region), false);
-  assert.equal(leavesKey(ground.tree()), leavesKey(baseTree(kit.atlas).t));
+  const fresh = cloneTree(baseTree(kit.atlas).t);
+  for (const each of ground.tree().cut) cutRegion(fresh, mapOf(kit.atlas), each);
+  assert.equal(leavesKey(ground.tree()), leavesKey(fresh));
 });
 
 test("a pocket falls by flood through its old holder's ground, stopped by the ring round it", () => {
