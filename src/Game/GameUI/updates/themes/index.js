@@ -22,6 +22,7 @@ import { AI_OVERHAUL_CHROME } from "./aiOverhaulChrome.js";
 import { AIR_RAID_CHROME } from "./airRaidChrome.js";
 import { BACK_CHANNELS_CHROME } from "./backChannelsChrome.js";
 import { CHRONICLE_CHROME } from "./chronicleChrome.js";
+import { CODING_AGENTS_CHROME } from "./codingAgentsChrome.js";
 import { DIPLOMATIC_ATLAS_CHROME } from "./diplomaticAtlasChrome.js";
 import { ESPIONAGE_2_CHROME } from "./espionage2Chrome.js";
 import { MUSIC_CHROME } from "./musicChrome.js";
@@ -36,6 +37,7 @@ import { WARS_AND_FRONTS_2_CHROME } from "./warsAndFronts2Chrome.js";
 export const THEMES = Object.freeze({
   accounts: { Page: lazy(() => import("./Accounts.jsx")), chrome: ACCOUNTS_CHROME },
   achievements: { Page: lazy(() => import("./Achievements.jsx")), chrome: ACHIEVEMENTS_CHROME },
+  codingAgents: { Page: lazy(() => import("./CodingAgents.jsx")), chrome: CODING_AGENTS_CHROME },
   backChannels: { Page: lazy(() => import("./BackChannels.jsx")), chrome: BACK_CHANNELS_CHROME },
   sharedWorlds: { Page: lazy(() => import("./SharedWorlds.jsx")), chrome: SHARED_WORLDS_CHROME },
   diplomaticAtlas: { Page: lazy(() => import("./DiplomaticAtlas.jsx")), chrome: DIPLOMATIC_ATLAS_CHROME },

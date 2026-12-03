@@ -22,7 +22,7 @@ import { JSON_URLS, readJson } from "../../runtime/assets.js";
 import { keptSettingsOf } from "../host/sessionRecord.js";
 import { hostSharedGame, joinSharedGame, useSharedGame } from "../client/sharedGame.js";
 import { PLAYER_NAME_MAX, cleanPlayerName, rememberPlayerName, rememberedPlayerName } from "../client/playerName.js";
-import { sharedRoundAnswerer, sharedRoundRefusal } from "../../Game/AI/providerConfig.js";
+import { sharedRoundRefusal } from "../../Game/AI/providerConfig.js";
 import { STAND_IN_NOT_SHARED } from "../../runtime/standInGames.js";
 import PublicLobbies from "./PublicLobbies.jsx";
 import { HostCostFields, HostCostSummary } from "./HostCostFields.jsx";
@@ -133,10 +133,8 @@ const InviteBar = ({ onEnterGame }) => {
   );
 };
 
-// What answers a shared game's rounds on this computer (AI/providerConfig.js):
-// an Agent Connection never does, so a list of Agents alone cannot host, and
-// one above a key is passed over.
-const readAi = () => ({ refusal: sharedRoundRefusal(), answerer: sharedRoundAnswerer() });
+// What answers a shared game's rounds on this computer (AI/providerConfig.js).
+const readAi = () => ({ refusal: sharedRoundRefusal() });
 
 // How players find the game (host/settings.js `visibility`): with the invite
 // code the host hands out, as ever, or listed in the public lobbies for every
@@ -305,7 +303,6 @@ const HostPanel = ({ onClose, onEnterGame }) => {
         <>
           {kept ? <p style={note}>These are this game&apos;s settings from the last time it was shared.</p> : null}
           {ai.refusal ? <p style={errorText}>{ai.refusal}</p> : null}
-          {!ai.refusal && ai.answerer?.passedAgent ? <p style={note}>{`Your own Agent does not answer a shared game: its rounds go to ${ai.answerer.label}.`}</p> : null}
           {offered ? <WhoCanJoin settings={settings} setSettings={setSettings} problem={problemOf("password")} /> : null}
           <div style={grid}>
             <Field title="Your name in the game"><input data-no-translate style={input} value={name} maxLength={PLAYER_NAME_MAX} onChange={(event) => setName(event.target.value)} placeholder="Host" autoComplete="nickname" /></Field>

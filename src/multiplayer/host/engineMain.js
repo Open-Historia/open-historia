@@ -511,9 +511,9 @@ const boot = async () => {
     // A stand-in shows a shared game this device joined: it is no game to share
     // (runtime/standInGames.js), whatever it is called.
     if (standInOf(docs.game)) throw new Error(STAND_IN_NOT_SHARED);
-    // Every round is asked of this computer's AI, which an Agent Connection
-    // never answers there (#1042): a list that cannot answer a round is refused
-    // now, not after everyone has joined a lobby whose every round fails.
+    // Every round is asked of this computer's AI: a list that cannot answer a
+    // round is refused now, not after everyone has joined a lobby whose every
+    // round fails.
     const noAi = sharedRoundRefusal(getResolvedFallbackList());
     if (noAi) throw new Error(noAi);
     // The world's language, a rule of the game (host/settings.js `language`):

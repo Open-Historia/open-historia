@@ -176,6 +176,61 @@ const NEW_UPDATES = [
     ],
   },
   {
+    // "make it so you can connect directly to a harness like codex, claude code, antigravity, opencode or others to
+    // use as your provider. then get rid of the existing system that makes it so you have to manually send messages
+    // and only works with timeskips" (the owner, 2026-12-01): coding agents answer as providers, and the Agent
+    // Connection with its /answer is gone (docs/adr/0009-coding-agents-answer-as-providers.md).
+    id: "2026-12-coding-agents",
+    kind: "major",
+    date: "2026-12-01",
+    channel: "alpha",
+    banners: [
+      {
+        theme: "codingAgents",
+        title: "Coding Agents",
+        subtitle: "Your own agent, answering every turn",
+        lead: "On the desktop app, a coding agent you are already signed in to, such as Claude Code, Codex, OpenCode or Gemini CLI, can now answer for the game like any AI model, on your own plan.",
+        sections: [
+          {
+            heading: "Plug in your agent",
+            icon: "gear",
+            items: [
+              "Settings, AI, Coding agents lists every agent the game knows, with its version and whether it is signed in.",
+              "Sign in from there, test it with one short question, and add it to your list of models.",
+              "Choose its model and effort from the agent's own list, or keep its defaults.",
+            ],
+          },
+          {
+            heading: "Every call, by itself",
+            icon: "star",
+            items: [
+              "Time skips, the Advisor, diplomacy, the Game Master and everything else are answered by the agent with no step from you.",
+              "You no longer type /answer in a terminal: the old Agent entry becomes your installed agent, or goes if none is found.",
+              "A time skip is still one request, and its events still appear as they are written.",
+            ],
+          },
+          {
+            heading: "Kept on a short leash",
+            icon: "eye",
+            items: [
+              "The game runs the agent in an empty folder with its tools, files and web access turned off.",
+              "Cancel stops it at once, and when it cannot answer, its own message shows and the next model in your list takes over.",
+            ],
+          },
+          {
+            heading: "Many agents",
+            icon: "people",
+            items: [
+              "Antigravity, Cursor, GitHub Copilot, Qwen Code and other agents that speak the Agent Client Protocol work too, and so can one you name yourself.",
+              "It needs the desktop app: the website and the Android app cannot run a program.",
+            ],
+          },
+        ],
+        button: "Plug it in",
+      },
+    ],
+  },
+  {
     // "lets build achievements. there should be 2 achievement types, global ones that are for the whole game, and ones
     // that can be made custom for scenarios ... using block code like scratch" (the owner). The game's own achievements
     // (runtime/achievements/globalAchievements.js) and a scenario's own, made with blocks in the Workshop's Achievements

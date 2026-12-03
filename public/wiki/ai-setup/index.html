@@ -112,7 +112,7 @@
     <h1>Connecting an AI Provider</h1>
     <p class="tagline">Open Historia is driven by a language model you supply. Set up Gemini, OpenAI, Anthropic, or a local model on your own machine.</p>
     
-    <nav class="wiki-toc" aria-label="On this page"><b>On this page</b><ul><li class="d2"><a href="#what-the-ai-actually-does">What the AI actually does</a></li><li class="d2"><a href="#where-to-put-the-key">Where to put the key</a></li><li class="d2"><a href="#the-five-provider-types">The five provider types</a></li><li class="d3"><a href="#a-note-on-browser-restrictions">A note on browser restrictions</a></li><li class="d2"><a href="#google-gemini-free-and-the-quickest-start">Google Gemini — free, and the quickest start</a></li><li class="d2"><a href="#anthropic-claude">Anthropic Claude</a></li><li class="d2"><a href="#openai">OpenAI</a></li><li class="d2"><a href="#a-local-model-free-private-offline">A local model — free, private, offline</a></li><li class="d3"><a href="#ollama-easiest">Ollama (easiest)</a></li><li class="d3"><a href="#lm-studio">LM Studio</a></li><li class="d3"><a href="#llamacpp">llama.cpp</a></li><li class="d3"><a href="#context-windows">Context windows</a></li><li class="d3"><a href="#be-realistic-about-model-size">Be realistic about model size</a></li><li class="d2"><a href="#other-cloud-services">Other cloud services</a></li><li class="d2"><a href="#backup-models">Backup models</a></li><li class="d3"><a href="#adding-backups">Adding backups</a></li><li class="d3"><a href="#connections">Connections</a></li><li class="d3"><a href="#what-each-entry-says">What each entry says</a></li><li class="d3"><a href="#when-a-model-can39t-answer">When a model can&#39;t answer</a></li><li class="d3"><a href="#rate-limits-wait-or-move-on">Rate limits: wait, or move on</a></li><li class="d3"><a href="#a-model-for-each-task">A model for each task</a></li><li class="d3"><a href="#if-you-set-up-ai-before-the-list-existed">If you set up AI before the list existed</a></li><li class="d3"><a href="#using-more-than-one-google-account">Using more than one Google account</a></li><li class="d2"><a href="#your-own-agent">Your own Agent</a></li><li class="d2"><a href="#worth-knowing">Worth knowing</a></li><li class="d2"><a href="#next">Next</a></li></ul></nav>
+    <nav class="wiki-toc" aria-label="On this page"><b>On this page</b><ul><li class="d2"><a href="#what-the-ai-actually-does">What the AI actually does</a></li><li class="d2"><a href="#where-to-put-the-key">Where to put the key</a></li><li class="d2"><a href="#the-five-provider-types">The five provider types</a></li><li class="d3"><a href="#a-note-on-browser-restrictions">A note on browser restrictions</a></li><li class="d2"><a href="#google-gemini-free-and-the-quickest-start">Google Gemini — free, and the quickest start</a></li><li class="d2"><a href="#anthropic-claude">Anthropic Claude</a></li><li class="d2"><a href="#openai">OpenAI</a></li><li class="d2"><a href="#a-local-model-free-private-offline">A local model — free, private, offline</a></li><li class="d3"><a href="#ollama-easiest">Ollama (easiest)</a></li><li class="d3"><a href="#lm-studio">LM Studio</a></li><li class="d3"><a href="#llamacpp">llama.cpp</a></li><li class="d3"><a href="#context-windows">Context windows</a></li><li class="d3"><a href="#be-realistic-about-model-size">Be realistic about model size</a></li><li class="d2"><a href="#other-cloud-services">Other cloud services</a></li><li class="d2"><a href="#backup-models">Backup models</a></li><li class="d3"><a href="#adding-backups">Adding backups</a></li><li class="d3"><a href="#connections">Connections</a></li><li class="d3"><a href="#what-each-entry-says">What each entry says</a></li><li class="d3"><a href="#when-a-model-can39t-answer">When a model can&#39;t answer</a></li><li class="d3"><a href="#rate-limits-wait-or-move-on">Rate limits: wait, or move on</a></li><li class="d3"><a href="#a-model-for-each-task">A model for each task</a></li><li class="d3"><a href="#if-you-set-up-ai-before-the-list-existed">If you set up AI before the list existed</a></li><li class="d3"><a href="#using-more-than-one-google-account">Using more than one Google account</a></li><li class="d2"><a href="#coding-agents">Coding agents</a></li><li class="d2"><a href="#worth-knowing">Worth knowing</a></li><li class="d2"><a href="#next">Next</a></li></ul></nav>
     <p>Open Historia does not ship with a model and does not sell you one. You point it at a provider —
 a cloud API you have a key for, or a model running on your own computer — and it uses that for
 everything the world does.</p>
@@ -199,9 +199,9 @@ box, in the prompt and in Settings, shows or hides what you pasted.</p><h2 id="t
 </tbody></table></div>
 <p>Most third-party services fall under <strong>OpenAI Compatible</strong>. If a service tells you its base URL
 ends in <code>/v1</code> and it takes an <code>Authorization: Bearer</code> header, that is the one to pick.</p>
-<p class="beta-note"><b>On beta the desktop app has a sixth: Your own Agent.</b> Your own Claude
-Code, Codex, OpenCode or Antigravity CLI answers, on your own subscription and with no API key.
-See <a href="#your-own-agent">your own Agent</a> below.</p><h3 id="a-note-on-browser-restrictions">A note on browser restrictions</h3>
+<p class="beta-note"><b>On beta the desktop app has a sixth: Coding agent.</b> A coding agent you
+are signed in to, such as Claude Code, Codex, OpenCode or Gemini CLI, answers on your own
+subscription with no API key. See <a href="#coding-agents">coding agents</a> below.</p><h3 id="a-note-on-browser-restrictions">A note on browser restrictions</h3>
 <p>Some provider APIs refuse requests made directly from a web page. On the desktop and
 self-hosted builds this is handled for you: the game tries the provider directly, and if the
 browser blocks it, it retries through a relay on your own local server. On
@@ -452,30 +452,31 @@ limits. Google can suspend your access to its APIs without notice, and
 serious or repeated breaches. Open Historia never spreads requests across keys to get more usage.</p>
 <p>Note that Gemini&#39;s <a href="https://ai.google.dev/gemini-api/docs/rate-limits">limits count per project</a>,
 not per key, so several keys in one project share the same allowance.</p>
-<h2 id="your-own-agent">Your own Agent</h2>
-<p class="beta-note"><b>Beta channel only, and the desktop app only:</b> the Agent waits on the
-desktop app's own local server, so the website and the Android app do not offer it.</p><p>If you pay for Claude Code, Codex, OpenCode or Antigravity CLI, it can answer Open Historia for
-you, on your own subscription, with no API key. In <strong>☰ → Settings → AI</strong>, add an entry to the
-list (or open one) and choose the provider <strong>Your own Agent</strong>, under <em>Your subscription</em>. Keep it
-at the top, with an entry that has a key below it. It is not offered in the first-run prompt.</p>
-<p>The Agent&#39;s settings show the <strong>Agent folder</strong>, with <strong>Open the Agent folder</strong> and a <strong>Copy the
-command for …</strong> button for each Agent. Open a terminal in that folder, start your Agent there,
-signed in with your own account, and type <strong>/answer</strong> whenever something is waiting. One /answer
-answers all of it, a whole time skip included. The first /answer asks which models to use for
-Open Historia; <code>/answer models</code> asks again. The game never starts your Agent and never reads its
-sign-in.</p>
+<h2 id="coding-agents">Coding agents</h2>
+<p class="beta-note"><b>Beta channel only, and the desktop app only:</b> the desktop app's own
+local server runs the agent, so the website and the Android app do not offer it.</p><p>If you have a coding agent installed and signed in to your account, it can answer Open Historia
+on your own subscription, with no API key. <strong>☰ → Settings → AI → Coding agents</strong> lists every
+agent the game knows, each with whether it is installed, its version and whether it is signed in:</p>
 <ul>
-<li><strong>What it answers</strong> is what you start, one switch each: <strong>Time skips</strong>, <strong>Advisor</strong>,
-<strong>Diplomacy</strong> (replies to your messages), <strong>Game Master</strong> and <strong>Interactive events</strong>. All are
-on when you add it.</li>
-<li><strong>Everything else goes to the entry below it</strong>: anything switched off, and what the game
-starts by itself, such as background diplomacy, idle chats and automatic stat tracking. With
-nothing below it, those don&#39;t run, so keep a free Gemini key under it.</li>
-<li><strong>Pause my Agent</strong> sends everything to the entry below, for when you are away from your
-terminal. In a shared game the Agent sits out the same way.</li>
-<li><strong>While a skip waits</strong>, the time panel says <em>Waiting for your Agent</em>, and <strong>Use API key</strong> sends
-the rest of that skip on to the next entry instead.</li>
+<li><strong>Claude Code</strong>, <strong>Codex</strong> and <strong>OpenCode</strong>, each spoken to in its own way;</li>
+<li>any agent that speaks the Agent Client Protocol: <strong>Gemini CLI</strong>, <strong>Antigravity</strong>, <strong>Cursor
+CLI</strong>, <strong>GitHub Copilot CLI</strong>, <strong>Qwen Code</strong>, <strong>Amp</strong>, <strong>goose</strong>, <strong>Kiro CLI</strong>, <strong>Kimi CLI</strong>,
+<strong>Kilo</strong>, <strong>Cline</strong>, <strong>Factory Droid</strong>, <strong>Devin</strong>, <strong>Mistral Vibe</strong> and <strong>Auggie CLI</strong>;</li>
+<li>a <strong>Custom command</strong>: any other agent that speaks the Agent Client Protocol, named by its program
+and arguments in the file <code>harness-custom.json</code> in the game&#39;s data folder (<strong>Open the file</strong>).</li>
 </ul>
+<p><strong>Sign in</strong> runs the agent&#39;s own sign-in, in a terminal window or your browser. <strong>Test</strong> sends a
+one-line question and shows the reply. <strong>Add to my list</strong> puts it in your list like any model;
+in its entry, choose the model and the effort from the agent&#39;s own list, or leave them blank for
+its defaults.</p>
+<p>Once it is in your list it answers every call the game makes, time skips included, by itself:
+nothing waits for you. The game runs the agent for each call in an empty folder of its own, with
+its tools, files, MCP servers and web access switched off and every permission refused, and
+nothing it says is kept by the agent. A time skip is still one request. When the agent cannot
+answer (not signed in, its plan&#39;s limit reached, or it stops with an error), its own message
+shows in Settings and the call goes on to the next entry in your list.</p>
+<p>Whether a plan may be used this way is for its provider&#39;s terms to say, and they change; check
+them before you rely on it.</p>
 <h2 id="worth-knowing">Worth knowing</h2>
 <ul>
 <li><strong>You can switch provider at any time</strong>, mid-campaign. Each key is a connection and stays until

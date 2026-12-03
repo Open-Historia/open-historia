@@ -532,7 +532,7 @@ test("function calling inside a skip spends the skip's budget: a round is a requ
   // Decided after the attempt's own request is taken, so `free` is what is left.
   assert.ok(task.indexOf("budget.take(outputAttempt === 1 ?") < task.indexOf("const lookupRounds ="));
   // Function calling is still the player's switch, and off while saving.
-  assert.match(gameplaySource, /const lookupFunctionsEnabled = \(\) => !savingRequests\(\) && getMapSettingDefaultOn\(MAP_SETTING_KEYS\.lookupFunctions\);/);
+  assert.match(gameplaySource, /const lookupFunctionsEnabled = \(taskKey = ""\) => !savingRequests\(\)\r?\n\s+&& getMapSettingDefaultOn\(MAP_SETTING_KEYS\.lookupFunctions\)\r?\n\s+&& !taskStartsOnHarness\(taskKey\);/);
 });
 
 test("the folded review takes the ops off the events before anything applies them", () => {
