@@ -13,6 +13,15 @@ export const POLITICAL_CLAIM_EFFECTS = Object.freeze([
   "parties",
 ]);
 
+// New provider-facing labels remove two ambiguous abbreviations. Both
+// spellings retain the exact existing canonical obligation; no claim is erased
+// or inferred from the presence/absence of a mutation.
+const wireNames=Object.freeze({election:"legislative-election-result",government:"government-formation"});
+export const POLITICAL_CLAIM_WIRE_EFFECTS=Object.freeze(POLITICAL_CLAIM_EFFECTS
+  .filter(effect=>effect!=="leadership").map(effect=>Object.hasOwn(wireNames,effect)?wireNames[effect]:effect));
+export const canonicalPoliticalClaimEffect=value=>
+  Object.entries(wireNames).find(([,wire])=>wire===value)?.[0]??value;
+
 // Strategy is national priorities, not independently owned faction policy or
 // domestic pressure evidence. Explicit clearing is allowed.
 export const POLITICAL_STRATEGY_CLAIM_FIELDS = Object.freeze(["goals","fears","ambitions"]);
@@ -52,7 +61,7 @@ export const localPoliticalClaimRows = (line,event) => {
     const annotation=/^election-schedule\s*\(\s*typed\s+nextElection(?:\s*:\s*|\s+)(head-of-state|head-of-government|legislative)(?:\s*,\s*|\s+)(\d{4}-\d{2}-\d{2})\s*\)$/i.exec(raw)
       || /^election-schedule\s*:\s*nextElection\s+(head-of-state|head-of-government|legislative)\s+(\d{4}-\d{2}-\d{2})$/i.exec(raw);
     const tokens=annotation && corroboratedSchedule(event,polity,annotation[1].toLowerCase(),annotation[2])
-      ? ["election-schedule"] : raw.split(",").map(key);
+      ? ["election-schedule"] : raw.split(",").map(key).map(canonicalPoliticalClaimEffect);
     if (!tokens.length || tokens.some(token=>!effects.has(token))) return [line];
     rows.push(polity+"~"+tokens.join(","));
   }

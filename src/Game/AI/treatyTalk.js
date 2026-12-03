@@ -150,6 +150,7 @@ export const describeTreatyTalk = ({ world = {}, speaker = "", player = "", prop
 export const describeTableTreaties = ({ governments = [], people = [] } = {}) => (list(governments).length < 2 ? "" : [
   "[Treaties at the Table]",
   `A treaty the governments ${list(governments).join(", ")} agree among themselves in this turn goes in ${TREATIES_FIELD}: a JSON array of {"type":T,"parties":[...],"title":"","terms":"","effects":{...}}, T one of ${AGREEMENT_TYPE_VALUES.join(", ")}. Never one binding ${list(people).join(" or ") || "a person"}: a person agrees for itself. "[]" when none.`,
+  "Do not sign a treaty from a refused or unfinished ballot, or repeat a treaty already signed this date and round.",
   AGREEMENT_EFFECTS_FORMAT,
 ].join("\n"));
 

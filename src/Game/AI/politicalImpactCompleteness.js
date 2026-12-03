@@ -126,7 +126,7 @@ const politicalActorMaturityGaps = (actor) => {
 
 export const isSparsePoliticalActor = (actor) => politicalActorMaturityGaps(actor).length >= 3;
 
-import { POLITICAL_CLAIM_EFFECTS, POLITICAL_STRATEGY_CLAIM_FIELDS } from "./politicalClaimWire.js";
+import { POLITICAL_CLAIM_EFFECTS, POLITICAL_STRATEGY_CLAIM_FIELDS, canonicalPoliticalClaimEffect } from "./politicalClaimWire.js";
 export { POLITICAL_CLAIM_EFFECTS } from "./politicalClaimWire.js";
 
 const POLITICAL_CLAIM_EFFECT_SET = new Set(POLITICAL_CLAIM_EFFECTS);
@@ -199,7 +199,7 @@ const readPoliticalClaimContext = (candidate) => {
 
     const effects = [...new Set(fields[2]
       .split(",")
-      .map((entry) => clean(entry).toLowerCase())
+      .map((entry) => canonicalPoliticalClaimEffect(clean(entry).toLowerCase()))
       .filter(Boolean))];
     if (!effects.length) return fail(`line ${lineIndex + 1} has no effect.`);
     const unknown = effects.find((effect) => !POLITICAL_CLAIM_EFFECT_SET.has(effect));
@@ -263,7 +263,7 @@ export const clearPoliticalClaimBindings = (candidate) => {
   }
 };
 
-const declaredPoliticalClaimRows = (claimContext, event) => (
+export const declaredPoliticalClaimRows = (claimContext, event) => (
   claimContext?.mode === "structured"
     ? claimContext?.byEvent?.get?.(event)
       || (event && typeof event === "object" ? event[POLITICAL_CLAIM_ROWS] : null)
@@ -309,6 +309,12 @@ const quantifiedElectionWrite = (entry) => {
     const percent = typeof value === "object" ? value?.percent : value;
     return finitePoliticalNumber(percent) && Number(percent) <= 100;
   });
+};
+// Shared by the completeness report and generated election admission.
+export const missingLegislativeElectionResult = (actor,entries) => {
+  const requiresSeats = actor?.politicalSystem?.representation === "electoral"
+    && Number(actor?.government?.legislatureSeats) > 0;
+  return !list(entries).some(quantifiedElectionWrite) || (requiresSeats && !list(entries).some(seatWrite));
 };
 const namedOfficeholder = (value) => Boolean(normalizeOfficeholder(value));
 const officeWrite = (entry, office) => {
@@ -587,9 +593,8 @@ const structuredPoliticalImpactCompletenessIssue = (event, { world = null, claim
       const actor = world ? getPoliticalProfile(world, polityKey) : null;
       const requiresSeats = actor?.politicalSystem?.representation === "electoral"
         && Number(actor?.government?.legislatureSeats) > 0;
-      const hasLandscape = polityEntries.some(quantifiedElectionWrite);
       const hasGovernmentOutcome = polityEntries.some(governmentOutcomeWrite);
-      if (!hasLandscape || (requiresSeats && !polityEntries.some(seatWrite))) {
+      if (missingLegislativeElectionResult(actor,polityEntries)) {
         return {
           kind: "election-result",
           expected: [requiresSeats ? "party seat result" : "quantified political landscape"],

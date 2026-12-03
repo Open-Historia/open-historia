@@ -5,6 +5,7 @@ import { resolveNationalStatReading } from "../../runtime/statsMetricBindings.js
 import { STATS_BACKEND_BOUNDS, STATS_BACKEND_KEYS, statsBackendFieldsOf, statsBackendPatch } from "../../runtime/statsBackend.js";
 import { initialStatsBackendCalibrationError } from "../../runtime/statsBackendCalibration.js";
 import { readStatMetricEvidence } from "../../runtime/statAssessmentReceipts.js";
+import { decodeMetricEvidenceTransport } from "./statAssessmentTransport.js";
 
 const record = value => value && typeof value === "object" && !Array.isArray(value);
 // An explicitly bound, applicable assessment-owned reading is part of a
@@ -291,7 +292,7 @@ export const readCustomStatsAssessment = (payload, plan, definition, {
     if (field) before[root] = { ...(before[root] ?? {}), [field]: value };
     else before[root] = value;
   }
-  const citations = readStatMetricEvidence(payload.metricEvidence, patch, before, evidence, assessmentEvidenceResolver(plan));
+  const citations = readStatMetricEvidence(decodeMetricEvidenceTransport(payload.metricEvidence), patch, before, evidence, assessmentEvidenceResolver(plan));
   if (citations.error) return fail(citations.error);
   return { error: "", patch, ...(citations.metricEvidence === undefined ? {} : { metricEvidence: citations.metricEvidence }) };
 };

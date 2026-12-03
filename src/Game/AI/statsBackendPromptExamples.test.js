@@ -85,7 +85,8 @@ test("P1D: GDP-only background refresh uses the existing partial transaction wri
   assert.deepEqual(statsBackendPatch(singleField, { partial: true }), { economy: { gdp: 30_000_000_000 } });
   const source = readFileSync(new URL("./gameplay.js", import.meta.url), "utf8");
   const refresh = source.slice(source.indexOf("export const refreshStaleStatSheets ="), source.indexOf("export const assessPoliticalLandscape ="));
-  assert.match(refresh, /const reading = readCustomStatsAssessment\(candidate, assessment, definition,/,
+  assert.match(refresh, /const prepared = prepareScopedCountryAssessment\(candidate, \{ targets: \[name\], customAssessment: assessment \}\);/);
+  assert.match(refresh, /const reading = readCustomStatsAssessment\(prepared\.payload, assessment, definition,/,
     "the refresh must apply the same scoped patch validator as manual reading");
   assert.match(refresh, /if \(reading\.error\) \{[\s\S]*?continue;/);
   assert.match(refresh, /assessmentPatch = reading\.patch/);

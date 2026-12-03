@@ -251,3 +251,57 @@ test("STATS8-007 a redundant exact single-country envelope is lossless; an inval
   const partial={countryStatSheet:{Aland:{customStats:{cohesion:0},backend:stats.backend,intelligenceService:40}}};
   assert.match(readCustomStatsAssessment(prepareScopedCountryAssessment(partial,opts).payload,plan,definition,{allowIntelligence:true}).error,/missing required.*grain/);
 });
+
+test("STATS9-003A exact captured Ukraine wire shapes preserve readings and validate every citation",()=>{
+  const priorValues={nationalStability:45,intelligenceService:42,sovereignty:65,foodAutonomy:85,energyAutonomy:30,economicIndependence:35,internalSecurity:55,internationalReputation:50,totalPopulation:49000000,gdp:90000000000,gdpPerCapita:1836,inflation:18.5,unemployment:12,publicDebt:50,budgetBalance:-4,agricultureShare:12,industryShare:35,servicesShare:53};
+  const def=normalizeStatSheetDefinition({version:2,sections:[{key:"national",label:"National",stats:Object.keys(priorValues).map(key=>({key,label:key,kind:"number"}))}]});
+  const prior=mergeCountryStatPatch(null,{customStats:priorValues,population:{total:49000000},economy:{gdp:90000000000,budgetBalance:-4,publicDebt:50}});
+  const plan=assess(prior,"changed-canonical-evidence","gdp-proxy",def);
+  const changes={nationalStability:43,economicIndependence:37,internationalReputation:52,industryShare:36,servicesShare:52};
+  const metricEvidence=["customStats.nationalStability: [1, 5, 7]","customStats.economicIndependence: [3, 4, 8, 9]","customStats.internationalReputation: [3, 4, 8, 9]","customStats.industryShare: [8, 9]","customStats.servicesShare: [8, 9]"];
+  const ids=["event-ai-r0002-20000102-001","event-ai-r0002-20000103-002","event-ai-r0002-20000105-003","event-ai-r0002-20000111-009","event-ai-r0002-20000115-013","event-ai-r0003-20000116-001","event-ai-r0003-20000118-002","event-ai-r0003-20000120-003","event-ai-r0003-20000121-004"];
+  const evidence=ids.map(id=>({id}));
+  const opts={targets:["Ukraine"],customAssessment:plan};
+  for(const raw of [{countryStatSheet:{customStats:changes},metricEvidence},{customStats:changes,metricEvidence}]){
+    const original=structuredClone(raw);
+    const prepared=prepareScopedCountryAssessment(raw,opts);
+    const accepted=readCustomStatsAssessment(prepared.payload,plan,def,{evidence});
+    assert.equal(accepted.error,"");
+    assert.deepEqual(accepted.patch,{customStats:changes});
+    assert.deepEqual(accepted.metricEvidence.map(({metric,events})=>[metric,events]),[
+      ["customStats.nationalStability",[1,5,7]],["customStats.economicIndependence",[3,4,8,9]],
+      ["customStats.internationalReputation",[3,4,8,9]],["customStats.industryShare",[8,9]],["customStats.servicesShare",[8,9]],
+    ]);
+    assert.deepEqual(raw,original);
+  }
+  for(const invalid of ["customStats.nationalStability: [99]","customStats.nationalStability: [1, 1]","customStats.other: [1]","customStats.nationalStability: [1] extra"]){
+    const prepared=prepareScopedCountryAssessment({customStats:changes,metricEvidence:[invalid]},opts);
+    assert.match(readCustomStatsAssessment(prepared.payload,plan,def,{evidence}).error,/Invalid metricEvidence/);
+  }
+  const bad={countryStatSheet:{customStats:changes,metricEvidence:[]},metricEvidence};
+  assert.ok(readCustomStatsAssessment(prepareScopedCountryAssessment(bad,opts).payload,plan,def,{evidence}).error);
+});
+
+test("STATS9-003B only an unambiguous flat authorized custom sheet is routed; native missing fields remain required",()=>{
+  const def=normalizeStatSheetDefinition({version:2,sections:[{key:"national",label:"National",stats:[
+    {key:"cohesion",label:"Cohesion",kind:"index"},{key:"gdp",label:"GDP",kind:"number"},{key:"publicDebt",label:"Debt",kind:"number"},
+  ]}]});
+  const prev=mergeCountryStatPatch(null,{population:{total:80000000},economy:{gdp:580000000000,publicDebt:40},customStats:{cohesion:45,gdp:580000000000,publicDebt:40}});
+  const plan=assess(prev,"changed-canonical-evidence","gdp-proxy",def);
+  const opts={targets:["Bulgaria"],customAssessment:plan};
+  const raw={cohesion:46,gdp:600000000000,publicDebt:41};
+  const parsed=prepareScopedCountryAssessment(raw,opts).payload;
+  assert.deepEqual(parsed,{customStats:raw});
+  const accepted=readCustomStatsAssessment(parsed,plan,def);
+  assert.equal(accepted.error,"");
+  assert.deepEqual(accepted.patch,{customStats:raw});
+  for(const bad of [{gdp:1},{cohesion:46,gdp:1},{...raw,unexpected:1},{...raw,customStats:{cohesion:47}}]){
+    assert.equal(prepareScopedCountryAssessment(bad,opts).payload,bad);
+    assert.ok(readCustomStatsAssessment(bad,plan,def).error);
+  }
+  const fresh=assess(null,"incomplete-baseline","gdp-proxy",def);
+  const freshOpts={targets:["Bulgaria"],customAssessment:fresh};
+  assert.match(readCustomStatsAssessment(prepareScopedCountryAssessment(raw,freshOpts).payload,fresh,def).error,/backend missing required/);
+  const complete={...raw,backend:{population:80000000,gdp:580000000000}};
+  assert.equal(readCustomStatsAssessment(prepareScopedCountryAssessment(complete,freshOpts).payload,fresh,def).error,"");
+});

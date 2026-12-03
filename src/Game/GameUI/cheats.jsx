@@ -2008,7 +2008,7 @@ const InteractiveEventView = ({ meta, header, busy, status, statusFailed, game, 
 
             {offer && !sceneInProgress && (
                 <div style={warnStyle}>
-                    <span data-no-translate>{offeredTitle || cleanEventText(offer.eventId)}</span> is offered now.
+                    <span data-no-translate>&quot;{offeredTitle || cleanEventText(offer.eventId)}&quot;</span> is offered now.
                     <div style={{ display: "flex", gap: "0.35rem", marginTop: "0.4rem" }}>
                         <button type="button" className="oh-tap-row" onClick={openScene} style={{ ...primaryButtonStyle, flex: 1 }}>Play it out</button>
                         <button type="button" className="oh-tap-row" disabled={busy} onClick={clearOffer} style={{ ...buttonStyle, flex: 1 }}>Clear the offer</button>

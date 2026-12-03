@@ -42,6 +42,9 @@
 .oh-treasury-review p { margin:0; line-height:1.5; }
 .oh-treasury-review label { display:grid; gap:.3rem; min-width:0; }
 .oh-treasury-review select,.oh-treasury-review input:not([type="checkbox"]) { box-sizing:border-box; width:100%; min-width:0; max-width:100%; padding:.5rem; background:var(--oh-ui-bg,#15202b); color:var(--oh-ui-text,#eef3f7); border:1px solid var(--oh-ui-line,#394653); border-radius:7px; font:inherit; }
+.oh-native-scope-review textarea { box-sizing:border-box; width:100%; min-width:0; max-width:100%; padding:.5rem; resize:vertical; background:var(--oh-ui-bg,#15202b); color:var(--oh-ui-text,#eef3f7); border:1px solid var(--oh-ui-line,#394653); border-radius:7px; font:inherit; }
+.oh-native-scope-mapping { display:grid; gap:.55rem; min-width:0; max-height:22rem; overflow:auto; }
+.oh-native-scope-mapping small { overflow-wrap:anywhere; }
 .oh-treasury-source { display:grid; gap:.5rem; min-width:0; background:var(--oh-ui-overlay-card,#202c38); padding:.6rem; border-radius:8px; overflow-wrap:anywhere; white-space:pre-wrap; }
 .oh-treasury-review .oh-treasury-confirm { display:flex; align-items:flex-start; gap:.5rem; line-height:1.5; }
 .oh-treasury-confirm input { flex-shrink:0; }

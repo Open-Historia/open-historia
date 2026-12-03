@@ -6,7 +6,7 @@ import {
 } from "../../runtime/advisorThreads.js";
 import { inSharedGame, requestFromHost } from "../../multiplayer/client/sharedGameBridge.js";
 import { PROJECT_OPS_MAX } from "../../multiplayer/game/messages.js";
-import { projectOpsContainPlan, projectStatTargetIssue } from "../../runtime/projectEngine.js";
+import { assertProjectOpsEffectCapacity, projectOpsContainPlan, projectStatTargetIssue } from "../../runtime/projectEngine.js";
 import { findProjectIndexForOp, projectOpKind } from "../../runtime/gameState.js";
 
 // A typed minister contact may author Project operations during a conversation.
@@ -102,6 +102,9 @@ export const applyAdvisorProjectProposal = async ({
   proposal, gameDate, round, playerCountry = "", mutateWorldState, applyProjectOpsToWorld, loadStatDefinition = null, onPlanRefused = null,
 } = {}) => {
   if (!Array.isArray(proposal) || proposal.length === 0) return null;
+  // Validate before the independent-target partition: an oversized replacement
+  // cannot leave its preceding cancellation committed.
+  assertProjectOpsEffectCapacity(proposal);
   let items = [], admitted = proposal, refused = [];
   const shared = inSharedGame();
   await mutateWorldState(async (world) => {
@@ -133,6 +136,7 @@ export const applyAdvisorGroupProjectBatch = async ({
   const pending = (Array.isArray(entries) ? entries : []).filter((entry) =>
     Array.isArray(entry.proposal) && entry.proposal.length > 0);
   if (!pending.length) return new Map();
+  for (const entry of pending) assertProjectOpsEffectCapacity(entry.proposal);
   const changesBySpeaker = new Map();
   const shared = inSharedGame();
   let anyChange = false;

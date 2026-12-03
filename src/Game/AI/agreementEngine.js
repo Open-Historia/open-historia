@@ -294,7 +294,7 @@ const endedRecord = (agreement, { date = "", round = 0, status = "ended", by = "
 
 // Whether two agreements bind the exact same parties (and in the same order
 // for directed types like protection, sponsorship, crackdown, or guarantee).
-const sameAgreementParties = (a, b) => {
+export const sameAgreementParties = (a, b) => {
   const left = list(a?.parties).map(fold).filter(Boolean);
   const right = list(b?.parties).map(fold).filter(Boolean);
   if (left.length !== right.length) return false;

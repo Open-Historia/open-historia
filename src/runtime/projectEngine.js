@@ -414,7 +414,7 @@ export const normalizeProjectEffect = (value, { scale = "once", benefitVersion, 
 // A list of effects as a plan keeps it: each bounded, a stat or a relation said
 // twice summed and bounded again, at most `most` of them, at most
 // STRUCTURES_MOST structures, one unit type and TERRITORY_MOST regions.
-export const normalizeProjectEffects = (list, { scale = "once", most = scale === "once" ? EFFECTS_MOST : YIELDS_MOST, benefitVersion, customPrecision = false } = {}) => {
+export const normalizeProjectEffects = (list, { scale = "once", most = scale === "once" ? EFFECTS_MOST : YIELDS_MOST, benefitVersion, customPrecision = false, onCapacityExceeded = null } = {}) => {
   const out = [];
   let structures = 0;
   let unitTypes = 0;
@@ -434,10 +434,45 @@ export const normalizeProjectEffects = (list, { scale = "once", most = scale ===
     if (effect.type === "structure" && (structures += 1) > STRUCTURES_MOST) continue;
     if (effect.type === "unitType" && (unitTypes += 1) > 1) continue;
     if (effect.type === "territory" && (territory += 1) > TERRITORY_MOST) continue;
-    if (out.length >= most) break;
+    if (out.length >= most) {
+      onCapacityExceeded?.();
+      break;
+    }
     out.push(effect);
   }
   return out;
+};
+
+// Inspect raw non-event Project proposals BEFORE normalization discards a
+// distinct effect beyond the native list capacity. Use the same normalizer
+// (including legitimate duplicate merging), not a competing counting rule.
+// Refuse the whole batch: a cancel and differently named replacement may be
+// dependent, and neither should take effect if the replacement loses benefits.
+// Saved plans and event normalization keep their existing bounded behavior.
+export const assertProjectOpsEffectCapacity = (ops) => {
+  for (const raw of asArray(ops)) {
+    if (!isRecord(raw)) continue;
+    const kind = asText(raw.op || raw.action).toLowerCase();
+    const source = kind === "create" ? (isRecord(raw.project) ? raw.project : raw)
+      : kind === "update" ? (raw.patch ?? raw.project ?? raw) : null;
+    const plan = source?.plan;
+    if (!isRecord(plan)) continue;
+    const name = asText(source.name || raw.name || source.title || raw.title || raw.projectId || raw.id, 120) || "Unnamed Project";
+    const refuse = (label, most) => () => {
+      throw new Error(`Project "${name}" has too many ${label} (maximum ${most}). No Project changes in this batch were applied. Revise the plan before replacing existing work.`);
+    };
+    const benefitVersion = plan.benefitVersion === PROJECT_BENEFIT_VERSION ? PROJECT_BENEFIT_VERSION : undefined;
+    normalizeProjectEffects(plan.effects, {
+      scale: "once", benefitVersion, customPrecision: true,
+      onCapacityExceeded: refuse("completion effects", EFFECTS_MOST),
+    });
+    if (plan.ongoing === true || plan.ongoing === "true") {
+      normalizeProjectEffects(plan.yields, {
+        scale: "month", customPrecision: true,
+        onCapacityExceeded: refuse("monthly yields", YIELDS_MOST),
+      });
+    }
+  }
 };
 
 // ---- the plan -----------------------------------------------------------------

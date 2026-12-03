@@ -441,3 +441,30 @@ test("another country's entry from before the engine stays known to the player; 
   const [opened] = applyProjectOps([], [{ op: "create", name: "Jet Programme", ownerCode: "Germany", secrecy: "covert", summary: "s", plan: PLAN }]);
   assert.equal(opened.known, false);
 });
+
+test("an over-capacity replacement plan cannot silently close existing work or lose completion effects", () => {
+  const base = worldWith(open());
+  const before = structuredClone(base);
+  const effects = Array.from({length:10}, (_,i) => ({type:"relation",country:"Partner "+i,change:1}));
+  const replacement = {op:"create",project:{name:"Replacement",plan:{...PLAN,effects}}};
+  const cancel = {op:"cancel",name:leviathan.name};
+  for (const actor of ["ai","player"]) {
+    assert.throws(() => applyProjectOpsToWorld({actor,playerCountry:"France",world:base,ops:[cancel,replacement]}), /completion effects.*8/i);
+    assert.deepEqual(base,before);
+  }
+  const legal = structuredClone(replacement);
+  legal.project.plan.effects = effects.slice(0,8);
+  const {world:next} = applyProjectOpsToWorld({actor:"ai",playerCountry:"France",world:base,ops:[cancel,legal]});
+  assert.equal(next.projects.find(p=>p.name===leviathan.name).status,"cancelled");
+  assert.equal(next.projects.find(p=>p.name==="Replacement").plan.effects.length,8);
+  assert.deepEqual(base,before);
+});
+
+test("capacity preflight respects existing duplicate merging and refuses excess ongoing yields before admission", () => {
+  const base = worldWith([]);
+  const duplicates = Array.from({length:10}, () => ({type:"relation",country:"Partner",change:1}));
+  const merged = applyProjectOpsToWorld({actor:"ai",playerCountry:"France",world:base,ops:[{...leviathan,plan:{...PLAN,effects:duplicates}}]}).world;
+  assert.equal(merged.projects[0].plan.effects.length,1);
+  const yields = Array.from({length:5}, (_,i) => ({type:"relation",country:"Partner "+i,change:1}));
+  assert.throws(() => applyProjectOpsToWorld({actor:"ai",playerCountry:"France",world:base,ops:[{...leviathan,plan:{...PLAN,ongoing:true,yields}}]}), /monthly yields.*4/i);
+});

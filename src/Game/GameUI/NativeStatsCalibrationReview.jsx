@@ -1,8 +1,8 @@
 /*! Open Historia - explicit native backend review, separate from custom readings. */
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import { confirmNativeStatsCalibration, proposeNativeStatsCalibration } from "../AI/gameplayLazy.js";
 import { isSimulationBusy } from "../AI/simulationStatus.js";
-import { nativeStatsCalibrationAllowed } from "../../runtime/nativeStatsCalibrationReview.js";
+import { nativeStatsCalibrationAllowed, nativeStatsCalibrationIntent } from "../../runtime/nativeStatsCalibrationReview.js";
 import { uiString } from "../../runtime/translator.js";
 import "./governmentPortfolio.css";
 
@@ -14,17 +14,91 @@ const ValueRow = ({ label, before, after, format }) => <>
   <dd data-no-translate>{format(before)}{after !== undefined && <> {"\u2192"} {format(after)}</>}</dd>
 </>;
 
+const parseIds = value => String(value??"").split(",").map(id=>id.trim()).filter(Boolean);
+
+function ScopeReviewDraft({draft,busy,onSubmit,onCancel}){
+  const scope=draft.scopeDraft,legacy=scope.kind==="legacy";
+  const previous=draft.basis.scopeReview;
+  const [source,setSource]=useState(previous?.source??"");
+  const [confirmed,setConfirmed]=useState(false);
+  const [showAll,setShowAll]=useState(false);
+  const [mapping,setMapping]=useState(()=>Object.fromEntries((scope.membership??[]).map(row=>[row.geography,row.regionIds.join(", ")])));
+  const [values,setValues]=useState(()=>Object.fromEntries((scope.rows??[]).map(row=>[row.geography,{population:"",gdpPerCapita:"",group:"",source:""}])));
+  const regionList=useId(),regions=new Map((scope.regions??[]).map(region=>[region.id,region.name]));
+  const rows=(scope.membership??[]).map(row=>({geography:row.geography,regionIds:parseIds(mapping[row.geography])}));
+  const ids=rows.flatMap(row=>row.regionIds);
+  const validMapping=rows.length>0&&rows.every(row=>row.regionIds.length)&&new Set(ids).size===ids.length;
+  const validValues=(scope.rows??[]).every(row=>{
+    const v=values[row.geography];
+    return v.group&&v.population.trim()&&v.gdpPerCapita.trim()&&v.source.trim()
+      && Number.isSafeInteger(Number(v.population))&&Number(v.population)>=0
+      && Number.isFinite(Number(v.gdpPerCapita))&&Number(v.gdpPerCapita)>0;
+  });
+  const ready=source.trim()&&confirmed&&(legacy?validMapping:validValues);
+  const change=(name,key,value)=>{setValues(old=>({...old,[name]:{...old[name],[key]:value}}));setConfirmed(false);};
+  const submit=()=>{
+    if(!ready||busy)return;
+    const input=legacy?{source,membership:rows,additions:[]}:
+      {...previous,source,additions:[...(previous?.additions??[]),...scope.rows.map(row=>{
+        const v=values[row.geography];
+        return {regionIds:row.regionIds,population:Number(v.population),gdpPerCapita:Number(v.gdpPerCapita),group:v.group,source:v.source};
+      })]};
+    onSubmit(input);
+  };
+  return <div className="oh-treasury-review oh-native-scope-review" data-oh-native-scope-draft={scope.kind}>
+    <strong>{uiString("Territorial reconciliation")}</strong>
+    {legacy ? <>
+      <p className="oh-treasury-muted">{uiString("Review region IDs against your source. Exact names are suggestions, not proof. Enter comma-separated stable IDs for multi-region components.")}</p>
+      <p>{number(rows.filter(row=>row.regionIds.length).length)} / {uiString("{{componentCount}} territorial components",{componentCount:rows.length})}</p>
+      <label className="oh-treasury-confirm"><input type="checkbox" checked={showAll} onChange={event=>setShowAll(event.target.checked)}/>{uiString("Show all")}</label>
+      <datalist id={regionList}>{(scope.regions??[]).map(region=><option key={region.id} value={region.id}>{region.name}</option>)}</datalist>
+      <div className="oh-native-scope-mapping">
+        {scope.membership.filter(row=>showAll||!row.regionIds.length).map(row=><label key={row.geography}>
+          <span data-no-translate>{row.geography}</span>
+          <input aria-label={uiString("Stable region ID")+" - "+row.geography} list={regionList} value={mapping[row.geography]}
+            onChange={event=>{setMapping(old=>({...old,[row.geography]:event.target.value}));setConfirmed(false);}}/>
+          <small data-no-translate>{parseIds(mapping[row.geography]).map(id=>(regions.get(id)??uiString("Not assessed"))+" ["+id+"]").join(", ")}</small>
+        </label>)}
+      </div>
+    </> : <>
+      <p className="oh-treasury-muted">{uiString("Review only the unassessed territorial components below. Retained economic values will not change.")}</p>
+      {scope.rows.map(row=><div className="oh-treasury-source" key={row.geography} data-oh-native-new-component={row.regionIds.join(",")}>
+        <strong data-no-translate>{row.geography}</strong>
+        <small data-no-translate>{row.names.join(", ")} [{row.regionIds.join(", ")}]</small>
+        <label>{uiString("Economic group")}
+          <select value={values[row.geography].group} onChange={event=>change(row.geography,"group",event.target.value)}>
+            <option value="">{uiString("Select")}</option>
+            <option value="core">{uiString("Core")}</option>
+            <option value="integrated">{uiString("Integrated")}</option>
+            <option value="overseas/dependent">{uiString("Overseas/dependent")}</option>
+          </select>
+        </label>
+        <label>{uiString("Population")}<input type="number" min="0" step="1" value={values[row.geography].population} onChange={event=>change(row.geography,"population",event.target.value)}/></label>
+        <label>{uiString("GDP per capita · 2026-USD equivalent")}<input type="number" min="0.01" step="0.01" value={values[row.geography].gdpPerCapita} onChange={event=>change(row.geography,"gdpPerCapita",event.target.value)}/></label>
+        <label>{uiString("Source")}<textarea rows={2} maxLength={1200} value={values[row.geography].source} onChange={event=>change(row.geography,"source",event.target.value)}/></label>
+      </div>)}
+    </>}
+    <label>{uiString("Source")}<textarea rows={3} maxLength={1200} value={source} onChange={event=>{setSource(event.target.value);setConfirmed(false);}}/></label>
+    <label className="oh-treasury-confirm"><input type="checkbox" checked={confirmed} onChange={event=>setConfirmed(event.target.checked)}/>{uiString("I have reviewed the mapping and sources.")}</label>
+    <button type="button" disabled={!ready||busy} onClick={submit}>{uiString("Review territorial reconciliation")}</button>
+    <button type="button" disabled={busy} onClick={onCancel}>{uiString("Cancel")}</button>
+  </div>;
+}
+
 export default function NativeStatsCalibrationReview({ target, sheet, definition, own, shared, gameKey, date, round }) {
   const eligible = nativeStatsCalibrationAllowed(sheet, definition, { own, shared });
-  const calibrated = Boolean(definition?.custom && sheet?.territorialComponents?.length && sheet?.statAssessmentReceipts?.some(row=>row.kind==="manual-native-calibration"));
+  const intent = nativeStatsCalibrationIntent(sheet);
+  const canRevalue = nativeStatsCalibrationAllowed(sheet,definition,{own,shared,intent:"revalue"});
+  const calibrated = Boolean(definition?.custom && sheet?.territorialComponents?.length && sheet?.statAssessmentReceipts?.some(row=>["manual-native-calibration","manual-native-reconciliation","manual-native-revaluation"].includes(row.kind)));
   const [review,setReview] = useState(null);
+  const [scopeDraft,setScopeDraft] = useState(null);
   const [busy,setBusy] = useState("");
   const [error,setError] = useState("");
   const controller = useRef(null);
   // The keyed parent remounts on campaign/polity/date/round. Discard all
   // unsaved proposals when it closes; never commit from a stale selection.
   useEffect(()=>()=>controller.current?.abort(),[]);
-  const start = async (apply=false) => {
+  const start = async (apply=false, requestedIntent=intent, scopeReview, draft) => {
     if (busy || isSimulationBusy() || !eligible) return;
     const request = new AbortController();
     controller.current?.abort();
@@ -32,13 +106,14 @@ export default function NativeStatsCalibrationReview({ target, sheet, definition
     setBusy(apply?"apply":"estimate");setError("");
     try {
       if (apply) {
-        await confirmNativeStatsCalibration({ review, approved:true, signal:request.signal });
-        if (!request.signal.aborted) setReview(null);
+        await confirmNativeStatsCalibration({ review, approved:true, revaluationApproved:review.intent==="revalue", signal:request.signal });
+        if (!request.signal.aborted) {setReview(null);setScopeDraft(null);}
       } else {
-        const next=await proposeNativeStatsCalibration({code:target,signal:request.signal});
+        const next=await proposeNativeStatsCalibration({code:target,signal:request.signal,intent:requestedIntent,
+          ...(scopeReview?{scopeReview,scopeDraftBasis:draft.basis,scopeDraftPrevious:draft.expectedPrevious}:{})});
         if (request.signal.aborted) return;
         if (next.basis.gameId!==gameKey || next.basis.country!==target || next.basis.date!==date || next.basis.round!==round) throw new Error(uiString("The campaign or native calibration basis changed. Review it again."));
-        setReview(next);
+        if(next.scopeDraft){setScopeDraft(next);setReview(null);}else{setReview(next);setScopeDraft(null);}
       }
     } catch (err) {
       if (!request.signal.aborted) {
@@ -58,27 +133,52 @@ export default function NativeStatsCalibrationReview({ target, sheet, definition
       <ValueRow label="Native population" before={sheet.population?.total} format={number}/>
     </dl>
     <p className="oh-treasury-muted">{uiString("These are the native backend readings used by the simulation. Independent custom Statistics are not changed by this repair.")}</p>
-    {eligible && !review && <button type="button" className="oh-treasury-review-launch oh-tap-row" disabled={Boolean(busy)||isSimulationBusy()} onClick={()=>start()}>
-      {uiString(busy==="estimate"?"Assessing native baseline.":"Review mapped native baseline")}
+    {eligible && !review && !scopeDraft && <button type="button" className="oh-treasury-review-launch oh-tap-row" disabled={Boolean(busy)||isSimulationBusy()} onClick={()=>start()}>
+      {uiString(busy==="estimate"?"Assessing native baseline.":intent==="reconcile"?"Review territorial reconciliation":"Review mapped native baseline")}
     </button>}
-    {eligible && !review && <p className="oh-treasury-muted">{uiString("Requests a new map-aware estimate for review. No figures are saved until approval.")}</p>}
+    {eligible && !review && !scopeDraft && <p className="oh-treasury-muted">{uiString(intent==="reconcile"?"Preserve established economic values; unresolved territorial mappings cannot be approved.":"Requests a new map-aware estimate for review. No figures are saved until approval.")}</p>}
+    {canRevalue && !review && !scopeDraft && <details>
+      <summary>{uiString("Economic revaluation")}</summary>
+      <p className="oh-treasury-muted">{uiString("Revaluation replaces the established economic baseline. Use it to correct valuation, not to reconcile territory.")}</p>
+      <button type="button" className="oh-treasury-review-launch oh-tap-row" disabled={Boolean(busy)||isSimulationBusy()} onClick={()=>start(false,"revalue")}>{uiString("Review economic revaluation")}</button>
+    </details>}
+    {eligible && scopeDraft && <ScopeReviewDraft key={scopeDraft.scopeDraft.kind+":"+scopeDraft.basis.territory.fingerprint}
+      draft={scopeDraft} busy={Boolean(busy)||isSimulationBusy()}
+      onSubmit={input=>start(false,"reconcile",input,scopeDraft)}
+      onCancel={()=>{setScopeDraft(null);setError("");}}/>}
     {eligible && review && <div className="oh-treasury-review">
-      <strong>{uiString("Proposed native calibration")}</strong>
-      <p className="oh-treasury-muted">{uiString("Current → proposed. These are estimates, not independently verified historical measurements.")}</p>
+      <strong>{uiString(review.intent==="reconcile"?"Territorial reconciliation":review.intent==="revalue"?"Economic revaluation":"Proposed native calibration")}</strong>
+      {review.intent!=="reconcile" && <p className="oh-treasury-muted">{uiString("Current → proposed. These are estimates, not independently verified historical measurements.")}</p>}
+      {review.intent==="revalue" && <p className="oh-treasury-muted">{uiString("Revaluation replaces the established economic baseline. Use it to correct valuation, not to reconcile territory.")}</p>}
       <dl className="oh-treasury-rows">
         <ValueRow label="Native GDP (USD 2026)" before={review.before.gdp} after={review.after.gdp} format={money}/>
         <ValueRow label="Native population" before={review.before.population} after={review.after.population} format={number}/>
         <ValueRow label="Public debt (% of GDP)" before={review.before.publicDebt} after={review.after.publicDebt} format={percent}/>
         <ValueRow label="Budget balance (% of GDP)" before={review.before.budgetBalance} after={review.after.budgetBalance} format={percent}/>
       </dl>
-      <div className="oh-treasury-source">
+      {[["Current",review.expectedPrevious],["Proposed",review.expectedNext]].map(([label,record])=>
+        record.population?.coreIntegrated!==undefined && record.population?.otherTerritories!==undefined &&
+        <p key={label} className="oh-treasury-muted">{uiString(label)}: {uiString("Core/integrated {{formatPopulation}} · Other territories {{formatPopulation2}}",{formatPopulation:number(record.population.coreIntegrated),formatPopulation2:number(record.population.otherTerritories)})}</p>)}
+      {review.accounting ? <div className="oh-treasury-source">
+        <strong>{uiString("Territorial reconciliation")}</strong>
+        <dl className="oh-treasury-rows">
+          {[[ "Retained",review.accounting.retained ],["Removed",review.accounting.removed],["Added",review.accounting.added.map(row=>row.component)]].map(([label,rows])=><React.Fragment key={label}>
+            <dt>{uiString(label)}</dt><dd data-no-translate>{number(rows.length)} · {money(Math.round(rows.reduce((sum,row)=>sum+row.population*row.gdpPerCapita,0)))}</dd>
+          </React.Fragment>)}
+        </dl>
+      </div> : <div className="oh-treasury-source">
         <strong>{uiString("Calibration evidence")}</strong>
         <p data-no-translate>{review.estimate.populationCalibration.historyAuthorityCutoff}: {review.estimate.populationCalibration.basis}</p>
         <p data-no-translate>{review.estimate.economicCalibration.anchorYear} {review.estimate.economicCalibration.anchorCurrency}: {review.estimate.economicCalibration.basis}</p>
         <p data-no-translate>{review.estimate.components.length} {uiString("Territorial components")}</p>
-      </div>
+      </div>}
+      {review.basis.scopeReview && <div className="oh-treasury-source">
+        <strong>{uiString("Source")}</strong>
+        <p data-no-translate>{review.basis.scopeReview.source}</p>
+        {review.accounting.added.filter(row=>row.source).map(row=><p key={row.regionIds.join(",")} data-no-translate>{row.component.geography}: {row.source}</p>)}
+      </div>}
       <p className="oh-treasury-muted">{uiString("Approval replaces only the native territorial population and GDP baseline. Existing booked debt amounts and cash are preserved; a debt ratio may change with GDP. Independent custom readings remain separate.")}</p>
-      <button type="button" disabled={Boolean(busy)||isSimulationBusy()} onClick={()=>start(true)}>{uiString(busy==="apply"?"Saving native baseline.":"Approve native calibration")}</button>
+      <button type="button" disabled={Boolean(busy)||isSimulationBusy()} onClick={()=>start(true)}>{uiString(busy==="apply"?"Saving native baseline.":review.intent==="revalue"?"Approve economic revaluation":review.intent==="reconcile"?"Approve territorial reconciliation":"Approve native calibration")}</button>
       <button type="button" disabled={Boolean(busy)} onClick={()=>{setReview(null);setError("");}}>{uiString("Cancel")}</button>
     </div>}
     {error && <p role="alert" className="oh-treasury-muted">{error}</p>}

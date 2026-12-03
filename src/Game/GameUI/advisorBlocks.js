@@ -206,16 +206,17 @@ export const recoverOpsElementwise = (body) => {
 //      inside a string value never miscounts depth), remember the offset just past
 //      each top-level element that closed cleanly, and rebuild from that.
 //
-// Returns null when nothing at all is recoverable, so callers can tell "salvaged
-// some of it" from "there was nothing usable here".
-export const repairTruncatedJsonArray = (text) => {
+// Keep the receipt with the recovery that produced the returned operations.
+// A second, line-based parse of the original text cannot count lost entries:
+// a compact array with only its final bracket missing can be recovered whole.
+const recoverJsonArray = (text) => {
   const source = String(text ?? "").trim();
   if (!source) return null;
 
   // Whole-payload attempt first: this catches the complete-but-invalid case, and
   // an already-valid payload passes straight through untouched.
   const whole = unwrapOpsArray(lenientJsonParse(source));
-  if (whole && whole.length > 0) return whole;
+  if (whole && whole.length > 0) return { ops: whole, dropped: 0 };
 
   // Tolerate a wrapper object around a truncated array by starting the walk at
   // the first bracket rather than demanding the text begin with one.
@@ -252,15 +253,28 @@ export const repairTruncatedJsonArray = (text) => {
 
   if (lastCompleteEnd !== -1) {
     const rebuilt = lenientJsonParse(`${body.slice(0, lastCompleteEnd)}]`);
-    if (Array.isArray(rebuilt) && rebuilt.length > 0) return rebuilt;
+    if (Array.isArray(rebuilt) && rebuilt.length > 0) {
+      const suffix = body.slice(lastCompleteEnd).trim();
+      // A complete top-level array prefix followed only by its absent/present
+      // closing bracket proves no entry was omitted. A wrapper or unparsed
+      // tail does not prove that: retain a partial receipt for that case.
+      if (start === 0 && (suffix === "" || suffix === "]")) {
+        return { ops: rebuilt, dropped: 0 };
+      }
+      const omitted = recoverOpsElementwise(suffix.replace(/^,\s*/, ""));
+      return { ops: rebuilt, dropped: Math.max(1, omitted.ops.length + omitted.dropped) };
+    }
   }
 
   // Last resort: recover entry by entry. This is what survives a single bad
   // entry in the MIDDLE of an otherwise good batch — the walk above gives up at
   // the corruption, this one keeps everything on both sides of it.
-  const { ops } = recoverOpsElementwise(body);
-  return ops.length > 0 ? ops : null;
+  const recovered = recoverOpsElementwise(body);
+  return recovered.ops.length > 0 ? recovered : null;
 };
+
+// Existing array-only API for callers that do not need a recovery receipt.
+export const repairTruncatedJsonArray = (text) => recoverJsonArray(text)?.ops ?? null;
 
 // An object the model forgot to close before closing the list around it:
 // {"kind":"action"] for {"kind":"action"}] (a player's log, 2026-11-06: the
@@ -373,7 +387,13 @@ export const extractFencedJson = (text, lang, { salvageTruncated = false, stream
           }
         }
       }
-      if (json === null) json = salvageTruncated ? repairTruncatedJsonArray(body) : null;
+      if (json === null && salvageTruncated) {
+        const recovered = recoverJsonArray(body);
+        if (recovered) {
+          json = recovered.ops;
+          dropped = recovered.dropped;
+        }
+      }
       if (adjacent === null) {
         excerpt = excerptAroundError(body, err.message);
         if (json === null) {
@@ -385,14 +405,14 @@ export const extractFencedJson = (text, lang, { salvageTruncated = false, stream
             console.warn(`[advisor] the block that failed:\n${body.slice(0, 2000)}`);
           }
         } else {
-          // Something was recovered, but say how much was not: silently importing
-          // eight of ten and implying ten is worse than importing eight and saying so.
-          dropped = Math.max(0, recoverOpsElementwise(body).dropped);
+          // Only the chosen recovery can tell us what it discarded. A successful
+          // complete JSON repair has dropped zero entries.
           if (!streaming) console.warn(`[advisor] repaired a malformed \`\`\`${lang} block (${err.message})`);
         }
       }
     }
-    return { rest: text.replace(regex, (_matched, precedingBreak) => precedingBreak), json, truncated: false, reason, dropped, excerpt };
+    return { rest: text.replace(regex, (_matched, precedingBreak) => precedingBreak), json, truncated: false, reason, dropped, excerpt,
+      startIndex: match.index, endIndex: match.index + match[0].length };
   }
 
   if (!salvageTruncated && !streaming) return { rest: text, json: null, truncated: false, reason: "", dropped: 0, excerpt: "" };
@@ -400,7 +420,8 @@ export const extractFencedJson = (text, lang, { salvageTruncated = false, stream
   const openRegex = new RegExp(opening, "m");
   const open = text.match(openRegex);
   if (!open) return { rest: text, json: null, truncated: false, reason: "", dropped: 0, excerpt: "" };
-  if (streaming) return { rest: text.slice(0, open.index + open[1].length), json: null, truncated: false, reason: "", dropped: 0, excerpt: "" };
+  if (streaming) return { rest: text.slice(0, open.index + open[1].length), json: null, truncated: false, reason: "", dropped: 0, excerpt: "",
+    startIndex: open.index, endIndex: text.length };
 
   // Everything after the opening fence is the (incomplete) payload. Report
   // `truncated` even when the repair works, so the caller can tell the player the

@@ -5,6 +5,8 @@ import {
   defaultCustomStatSheetDefinition, toStatIndexKey, reconcileStatsLayout, validateStatsLayout, MAX_COMPOSITION_CATEGORIES, eligibleCompositionTotal,
 } from "../../runtime/statIndexDefinitions.js";
 
+import { BUDGET_BALANCE_DEFINITION, PUBLIC_DEBT_DEFINITION } from "../../runtime/statsDoctrine.js";
+
 const fail = message => { throw new Error(message); };
 const rowsOf = sections => sections.flatMap(section => section.stats);
 const compositionColors=["#60a5fa","#f97316","#34d399","#e879f9","#facc15","#22d3ee","#fb7185","#a78bfa","#84cc16","#f472b6","#38bdf8","#d97706","#14b8a6","#c084fc","#a3e635","#f43f5e"];
@@ -88,7 +90,24 @@ export function validateAdvancedStatsSections(sections) {
   return sections;
 }
 export const advancedStatsValue = (sections, layout) => ({ custom: true, version: 2, sections: validateAdvancedStatsSections(sections), ...(layout === undefined ? {} : { layout: reconcileStatsLayout(layout, sections) }) });
-export const customizeStats = () => defaultCustomStatSheetDefinition();
+// Customizing the built-in layout is a presentation edit. These five
+// template-owned cards already have canonical backend sources. Connect
+// them only on creation of a fresh draft, never by inspecting a saved key
+// or label. Other authored/custom cards retain their original semantics.
+const DEFAULT_CONNECTED_ECONOMIC_DESCRIPTIONS = Object.freeze({
+  totalPopulation: "Canonical national population count.",
+  gdp: "Annual nominal economic output in constant 2026 USD.",
+  gdpPerCapita: "Native GDP divided by the same national population.",
+  budgetBalance: BUDGET_BALANCE_DEFINITION,
+  publicDebt: PUBLIC_DEBT_DEFINITION,
+});
+export const customizeStats = () => {
+  const definition = defaultCustomStatSheetDefinition();
+  for (const [id, description] of Object.entries(DEFAULT_CONNECTED_ECONOMIC_DESCRIPTIONS)) {
+    definition.sections = patchStatsMetric(definition.sections, id, { nativeMetric: id, description });
+  }
+  return definition;
+};
 export const standardStats = () => ({ ...defaultCustomStatSheetDefinition(), custom: false });
 
 export function moveStatsItem(sections, source, destination) {

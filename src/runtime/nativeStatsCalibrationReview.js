@@ -1,10 +1,13 @@
 /*! Open Historia - explicit review of a custom sheet's unresolved native territorial backend. */
-import { aggregateTerritorialEconomy, appendCountryStatHistorySample, COUNTRY_STATS_POPULATION_CALIBRATION_VERSION, normalizeCountryStatSheet, normalizeTerritorialComponents } from "./countryStats.js";
+import { aggregateTerritorialEconomy, appendCountryStatHistorySample, COUNTRY_STATS_POPULATION_CALIBRATION_VERSION, normalizeCountryStatSheet, normalizeStatsTerritorialMembership, normalizeTerritorialComponents } from "./countryStats.js";
 import { applyCountryStatPatchToWorld } from "./gameState.js";
 import { isGameDate } from "./gameDates.js";
 import { initialStatsBackendCalibrationError } from "./statsBackendCalibration.js";
 import { validateNativeEconomicCalibration } from "./countryStatsCalibration.js";
 import { statAssessmentContext } from "./statAssessmentReceipts.js";
+import { reconcileNativeTerritory } from "./nativeStatsTerritorialReconciliation.js";
+import { normalizeNativeScopeReview } from "./nativeStatsScopeReview.js";
+import { sha256HexPure } from "./sha256.js";
 
 const record = value => value && typeof value === "object" && !Array.isArray(value);
 const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
@@ -25,9 +28,21 @@ export const nativeStatsCalibrationEligible = (sheet,definition) => Boolean(defi
 
 // Solo foreign repair is limited to an actual native geographical hold; it
 // cannot become a general-purpose calibration of any foreign economy.
-export const nativeStatsCalibrationAllowed = (sheet,definition,{own=false,shared=false}={}) =>
-  !shared && nativeStatsCalibrationEligible(sheet,definition)
-  && (own || sheet.continuity?.progressionBlocked === true);
+export const nativeStatsCalibrationIntent = (sheet, requested) => {
+  const established = Boolean(aggregateTerritorialEconomy(sheet?.territorialComponents));
+  const intent = requested ?? (established ? "reconcile" : "reconstruct");
+  if (established ? !["reconcile","revalue"].includes(intent) : intent!=="reconstruct") {
+    throw new Error("Native calibration intent does not match the existing economic ledger.");
+  }
+  return intent;
+};
+export const nativeStatsCalibrationAllowed = (sheet,definition,{own=false,shared=false,intent}={}) => {
+  if (shared || !nativeStatsCalibrationEligible(sheet,definition)) return false;
+  try {
+    return nativeStatsCalibrationIntent(sheet,intent)==="revalue" ? own
+      : own || sheet.continuity?.progressionBlocked === true;
+  } catch { return false; }
+};
 
 const readings = sheet => ({
   gdp: sheet.economy.gdp,
@@ -62,15 +77,42 @@ const estimatePatch = (basis,estimate) => {
   return {territorialScope:"mapped",territorialComponents:components};
 };
 
-const applyEstimate = (world,basis,estimate) => {
+const applyEstimate = (world,basis,estimate,intent,accounting) => {
   const {country,date,round}=basis;
-  const patch=estimatePatch(basis,estimate);
+  const prior=snapshot(world.countryStats[country]);
+  const patch=intent==="reconcile"
+    ? {territorialScope:"mapped",territorialComponents:accounting.components}
+    : estimatePatch(basis,estimate);
+  const membership=normalizeStatsTerritorialMembership(basis.territory.membership);
+  if(basis.territory.membership!==undefined && (!membership?.length
+      || !same(membership.map(r=>fold(r.geography)).sort(),patch.territorialComponents.map(r=>fold(r.geography)).sort()))) {
+    throw new Error("Native calibration membership does not match the component plan.");
+  }
+  const continuity=intent==="reconcile" ? {
+    assessedDate:date,assessedRound:round,territorialFingerprint:basis.territory.fingerprint,
+    ...(prior.continuity?.populationCalibrationVersion?{populationCalibrationVersion:prior.continuity.populationCalibrationVersion}:{}),
+    ...(prior.continuity?.stateFingerprint?{stateFingerprint:prior.continuity.stateFingerprint}:{}),
+    accountedEventIds:prior.continuity?.accountedEventIds ?? [],
+    // Reconciliation changes scope, not which economic evidence was assessed.
+    semanticSplitComponents:(prior.continuity?.semanticSplitComponents ?? []).filter(row=>
+      accounting.components.some(component=>same(component,prior.territorialComponents.find(old=>fold(old.geography)===fold(row.geography))))
+      && accounting.components.some(component=>fold(component.geography)===fold(row.geography))),
+  } : estimate.continuity;
+  const sourceMembership=intent==="reconcile"?accounting.membership:membership;
+  const reviewedScope=intent==="reconcile"?normalizeNativeScopeReview(prior,basis.scopeReview):undefined;
+  const scopeProvenance=reviewedScope?{
+    date,round,source:reviewedScope.source,
+    digest:sha256HexPure(JSON.stringify([basis.sourceDigest,basis.territory.fingerprint,reviewedScope])),
+    additionSources:reviewedScope.additions.map(row=>({regionIds:row.regionIds,source:row.source})),
+  }:undefined;
   // Work on a private mutation copy. Finance-aware merge keeps exact booked
   // principal and residual amounts; no cash, project or custom field is edited.
   const next={...world,countryStats:{...world.countryStats}};
   const sheet=applyCountryStatPatchToWorld(next,country,patch,{
-    replaceComponents:true,allowPerCapitaRescale:false,continuity:estimate.continuity,
-    assessmentContext:statAssessmentContext("manual-native-calibration",[],[]),date,round,
+    replaceComponents:true,allowPerCapitaRescale:false,
+    continuity:{...continuity,...(sourceMembership?{territorialMembership:sourceMembership}:{}),
+      ...(scopeProvenance?{territorialScopeReview:scopeProvenance}:{})},
+    assessmentContext:statAssessmentContext(intent==="revalue"?"manual-native-revaluation":intent==="reconcile"?"manual-native-reconciliation":"manual-native-calibration",[],[]),date,round,
   });
   if (!sheet) throw new Error("Native calibration target is no longer an active polity.");
   next.countryStatsHistory=appendCountryStatHistorySample(world.countryStatsHistory,country,sheet,{date,round});
@@ -83,15 +125,21 @@ export const previewNativeStatsCalibration = ({world,basis,estimate}={}) => {
     || !Array.isArray(basis.economicEvidenceIds) || !own(world?.countryStats,basis.country)) throw new Error("A current campaign calibration basis is required.");
   const prior=snapshot(world.countryStats[basis.country]);
   if (!nativeStatsCalibrationEligible(prior,basis.definition)) throw new Error("The native backend is not eligible for this calibration.");
-  const next=applyEstimate(world,basis,estimate);
+  const intent=nativeStatsCalibrationIntent(prior,basis.intent);
+  if(intent==="reconcile" && estimate!==undefined) throw new Error("Territorial reconciliation cannot authorize an economic revaluation.");
+  if(intent!=="reconcile" && basis.scopeReview!==undefined)throw new Error("Territorial scope review cannot authorize an economic revaluation.");
+  const accounting=intent==="reconcile"?reconcileNativeTerritory(world,basis,prior):null;
+  const next=applyEstimate(world,basis,estimate,intent,accounting);
   const revised=next.countryStats[basis.country];
-  return {basis:structuredClone(basis),estimate:structuredClone(estimate),expectedPrevious:prior,expectedNext:revised,before:readings(prior),after:readings(revised)};
+  return {basis:structuredClone(basis),intent,...(estimate!==undefined?{estimate:structuredClone(estimate)}:{}),
+    ...(accounting?{accounting}:{}),expectedPrevious:prior,expectedNext:revised,before:readings(prior),after:readings(revised)};
 };
 
-export const applyReviewedNativeStatsCalibration = ({world,basis,review,approved}={}) => {
+export const applyReviewedNativeStatsCalibration = ({world,basis,review,approved,revaluationApproved=false}={}) => {
   if (approved!==true) throw new Error("Native calibration requires explicit approval.");
   if (!review || !same(basis,review.basis) || !same(snapshot(world?.countryStats?.[basis?.country]),review.expectedPrevious)) throw new Error("The campaign or native calibration basis changed. Review it again.");
   const fresh=previewNativeStatsCalibration({world,basis,estimate:review.estimate});
   if (!same(fresh,review)) throw new Error("The native calibration review changed. Review it again.");
-  return applyEstimate(world,basis,review.estimate);
+  if(fresh.intent==="revalue" && revaluationApproved!==true) throw new Error("Economic revaluation requires separate explicit approval.");
+  return applyEstimate(world,basis,review.estimate,fresh.intent,fresh.accounting);
 };

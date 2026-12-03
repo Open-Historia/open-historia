@@ -15,6 +15,8 @@ import {
   POLITICAL_SYSTEM_TYPES,
   resolvePoliticalParty,
   resolvePoliticalPowerBloc,
+  politicalPartyMatches,
+  politicalPowerBlocMatches,
 } from "./politicalActors.js";
 import { normalizePoliticalPressureState } from "./politicalPressure.js";
 import { governmentApprovalInvalidated, GOVERNMENT_APPROVAL_BOUNDARY_OPS } from "./governmentApproval.js";
@@ -183,13 +185,17 @@ const commitActor = (world, key, actor, operation) => {
 };
 
 const requireParty = (actor, partyToken) => {
-  const party = resolvePoliticalParty(actor, partyToken);
+  const matches = politicalPartyMatches(actor, partyToken);
+  if (matches.length > 1) return { error: "Ambiguous party: " + clean(partyToken) + "; use an exact canonical party id." };
+  const party = matches[0];
   if (!party) return { error: `Unknown party: ${clean(partyToken) || "(blank)"}` };
   return { party };
 };
 
 const requirePowerBloc = (actor, blocToken) => {
-  const bloc = resolvePoliticalPowerBloc(actor, blocToken);
+  const matches = politicalPowerBlocMatches(actor, blocToken);
+  if (matches.length > 1) return { error: "Ambiguous power bloc: " + clean(blocToken) + "; use an exact canonical bloc id." };
+  const bloc = matches[0];
   if (!bloc) return { error: `Unknown power bloc: ${clean(blocToken) || "(blank)"}` };
   return { bloc };
 };
@@ -198,8 +204,8 @@ const normalizePartyIdList = (actor, input) => {
   const out = [];
   const seen = new Set();
   for (const token of asArray(input)) {
-    const party = resolvePoliticalParty(actor, token);
-    if (!party) return { error: `Unknown party: ${clean(token) || "(blank)"}`, ids: [] };
+    const {party,error} = requireParty(actor, token);
+    if (error) return { error, ids: [] };
     if (seen.has(party.id)) continue;
     seen.add(party.id);
     out.push(party.id);

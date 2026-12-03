@@ -48,7 +48,7 @@ import { playerFacingJumpError } from "./jumpErrorCopy.js";
 import { filedFateLabel, normalizeFiledEvents } from "../../runtime/filedEvents.js";
 import { useUnseenEventIds } from "./useUnseenEvents.js";
 import { isMainMenuOpen, useMainMenuOpen } from "./libraryBar";
-import { useLibraryState } from "../../runtime/library.js";
+import { getLibraryState, useLibraryState } from "../../runtime/library.js";
 import { bundledFlagUrl } from "../../runtime/countryFlags.js";
 import {
     applyEventImpactsToWorld,
@@ -866,6 +866,7 @@ const EventCard = ({ event, footer = null, lookups, openMapChanges = null, onTog
         {event.source === "fallback" && (
             <MetricPill tone="accent">Fallback</MetricPill>
         )}
+        {event.politicalOutcomeIncomplete === true && <MetricPill tone="default">Political outcome incomplete</MetricPill>}
         </div>
         </div>
         <h3 className="oh-events-card-title" data-no-translate={written}>{event.title}</h3>
@@ -894,6 +895,7 @@ const EventCard = ({ event, footer = null, lookups, openMapChanges = null, onTog
 
         {compact && !forceOpen && !footer && <button type="button" className="oh-events-read-toggle oh-tap-row" aria-expanded={!collapsed} onClick={() => setCompactOpen(value => !value)}>{collapsed ? "Show details" : "Hide details"}</button>}
         {!collapsed && <div className="oh-events-prose">
+        {event.politicalOutcomeIncomplete === true && <div style={{color:"var(--oh-ui-muted, rgba(228,228,231,0.76))",fontSize:"0.74rem",lineHeight:1.55}}>Some political changes in this report were not recorded. The current Political World records take precedence.</div>}
         {event.description && (
             <Markdown bare className="timeline-markdown" written={written !== undefined} style={{ color: "rgba(228,228,231,0.82)", fontSize: "0.77rem", lineHeight: "1.58" }}>
             {event.description}
@@ -2864,7 +2866,11 @@ const DateWidget = ({
     // because nothing else re-renders this when the player finally enters the
     // game.
     const mainMenuOpen = useMainMenuOpen();
-    const pregameAttemptedRef = React.useRef(false);
+    const pregameAttemptedRef = React.useRef(null);
+    useEffect(() => () => {
+        pregameAttemptedRef.current?.abort();
+        pregameAttemptedRef.current = null;
+    }, [flagGameId]);
     useEffect(() => {
         if (pregameAttemptedRef.current || !gameData || !worldState) {
             return;
@@ -2879,9 +2885,16 @@ const DateWidget = ({
         if (isMainMenuOpen()) {
             return;
         }
-        pregameAttemptedRef.current = true;
-        maybeGeneratePregameHistory().catch(() => {});
-    }, [gameData, worldState, events, mainMenuOpen]);
+        const controller = new AbortController();
+        pregameAttemptedRef.current = controller;
+        maybeGeneratePregameHistory({
+            waitForIdle: true,
+            signal: controller.signal,
+            canStart: () => !isMainMenuOpen() && String(getLibraryState()?.activeGame?.id || "") === flagGameId,
+        }).then((outcome) => {
+            if (outcome === "later" && pregameAttemptedRef.current === controller) pregameAttemptedRef.current = null;
+        }).catch(() => {});
+    }, [gameData, worldState, events, mainMenuOpen, flagGameId]);
 
     // The fronts a scenario begins with (runtime/fronts/scenarioFronts.js) are
     // built into battlefields once, when the game is entered: no request is

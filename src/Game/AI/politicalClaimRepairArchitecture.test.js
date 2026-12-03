@@ -5,15 +5,21 @@ import fs from "node:fs";
 const source = fs.readFileSync(new URL("./gameplay.js", import.meta.url), "utf8");
 const providerConfig = fs.readFileSync(new URL("./providerConfig.js", import.meta.url), "utf8");
 
-test("normal timeline settles generated operations individually, without an AI claim repair",()=>{
+test("normal timeline settles operations individually, with only bounded conditional pre-admission correction",()=>{
  assert.ok(source.includes("settleGeneratedPoliticalEvent(politicalValidationWorld,event,"));
  const start=source.indexOf("const runJumpSegments = async");
  const end=source.indexOf("const ledgerError = validateSegmentLedgers",start);
  assert.ok(start>=0&&end>start);
  const jump=source.slice(start,end);
- assert.match(jump,/gracefulTimeline: true/);
+ assert.match(jump,/gracefulTimeline: true,\s*preflightPoliticalRefusals,/);
+ assert.match(jump,/onPoliticalRefused:\(event,refusal\)=>\{\s*preflightPoliticalRefusals\.add\(event\.id\)/);
+ assert.match(source,/if\(gracefulTimeline\)resetPoliticalOutcomeAnnotations\(containers\.map\(\(\{event\}\)=>event\),preflightPoliticalRefusals\)/);
+ const correction=jump.indexOf("await runTimelineConsequenceCorrection(");
+ const insertion=jump.indexOf("ensureScriptedEventsWithImpacts(candidate.events,due");
+ assert.ok(correction>=0&&insertion>correction,"correction must precede authored fallback insertion");
+ assert.match(jump,/!state\.timelineConsequenceCorrectionAttempted&&state\.requests\?\.budget\?\.free>0/);
  assert.doesNotMatch(jump,/politicalClaimRepair:|repairGeneratedPoliticalClaims\(|reviewValidPayload:|repairInvalidPayload:/);
- assert.match(source,/if\(gracefulTimeline\)\{\s*for\(const issue of politicalIssues\)noteReceipt/);
+ assert.match(source,/if\(gracefulTimeline\)\{\s*for\(const issue of politicalIssues\)\{[\s\S]*?event\.politicalOutcomeIncomplete=true;\s*noteReceipt/);
 });
 
 test("unresolved canonical Political World repair bypasses canned fallback and is held", () => {

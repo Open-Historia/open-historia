@@ -20,6 +20,7 @@ import { fallbackAvailability, formatResetTime, runWithFallback } from "./fallba
 import { BACKGROUND_REQUEST, PLAYER_REQUEST, lookupRoundLimit, noRequestLimit, requestLedger, savingRequests, unlimitedRequests } from "./requestBudget.js";
 import { requestActivity } from "./requestActivity.js";
 import { isPoliticalActorTool, collectPoliticalActorToolCalls } from "./politicalWorldV2/stagedActorContract.js";
+import { TIMELINE_CONSEQUENCE_TOOL_NAME, collectTimelineConsequenceToolCalls } from "./timelineConsequenceWire.js";
 import { agentClient } from "./agentConnection.js";
 import { onSimulationsIdle } from "./simulationStatus.js";
 import { hostingSharedGame } from "../../runtime/humanPolities.js";
@@ -161,7 +162,7 @@ import { militaryReadinessOf } from "../../runtime/militaryStats.js";
 import { describeCountryStatsForAdvisor, normalizeCountryStatsHistory } from "../../runtime/countryStats.js";
 import { describeWorldLedgersForAdvisor, polityEntry } from "./advisorLedgers.js";
 import { loadStatSheetDefinition } from "../../runtime/statsSheet.js";
-import { describeProjectStatTargets } from "../../runtime/projectEngine.js";
+import { EFFECTS_MOST, YIELDS_MOST, describeProjectStatTargets } from "../../runtime/projectEngine.js";
 import { renderReminders } from "../../runtime/gmChanges.js";
 import { describeGoalForAdvisor, playerGoalOf } from "../../runtime/playerGoal.js";
 import { describeReportsForPrompt, normalizeReports } from "../../runtime/reports.js";
@@ -465,6 +466,7 @@ function extractOpenAIReasoning(data) {
 }
 
 function extractOpenAIToolInput(data, tool) {
+    if (tool?.name === TIMELINE_CONSEQUENCE_TOOL_NAME) return collectTimelineConsequenceToolCalls(data?.choices?.[0]?.message?.tool_calls,tool);
     if (isPoliticalActorTool(tool)) return collectPoliticalActorToolCalls(data?.choices?.[0]?.message?.tool_calls,tool);
     const call = (data?.choices?.[0]?.message?.tool_calls ?? [])
     .find((entry) => entry?.function?.name === tool?.name);
@@ -3621,6 +3623,8 @@ How many regions a power holds says how much land it has, never how strong it is
 // directives above.
 // The advisor must not offer what the UI cannot deliver: the player places
 // formations and states intent for them, and never moves or fights them by hand.
+// i18n-ignore: model-only placement advice contract, not player interface text.
+const ADVISOR_DEPLOY_ADVICE_ONLY = "[Placing Forces] Advise on formations in prose only. This conversation cannot offer placement buttons. Refer the player to their chief advisor or the Forces panel for placement; never claim a unit was placed.";
 const ADVISOR_DEPLOY_DIRECTIVE = `[Placing Forces]
 The player can place their own formations on the map; they cannot move or fight them, so never offer to march or attack with anything. When you specifically recommend placing a NEW formation of theirs somewhere, and you know where, append a fenced \`\`\`deploy block after your normal prose (never instead of it) containing a JSON array with one entry per recommended deployment: {"type":"infantry|armor|air|naval|artillery|garrison","name":"<what to call it>","composition":"<what it is made of, e.g. 2 frigates>","strength":<1-100, percent of established strength>,"lng":<real longitude>,"lat":<real latitude>}.
 Use real coordinates for the place you are actually recommending — 0,0 is open ocean and is never valid. Omit the block entirely unless you are recommending a specific placement at a specific place; most replies need none, and a general discussion of strategy is not a deployment. Anything the player places is a REQUEST: the simulation confirms, repositions or rejects it, so say so rather than promising it will stand.
@@ -3691,7 +3695,7 @@ You can change the board directly from this conversation, with no separate confi
 That is all you can do to the board. You never move a project's progress, complete it, or set it back: the engine runs it, and only the world's events set a project back. You never open another country's project: the world opens those, in its time skips. Proactively RECOMMEND projects in prose during strategy discussions; a recommendation is not a board change. Never reopen an abandoned effort unless the player explicitly asks.
 
 [How a Plan Is Written]
-durationDays: the days of work at normal funding (14 to 3650), as long as it would really take in this era and this country. monthlyCost: for monetary Projects, what it costs a month at normal funding in constant 2026 USD accounting units, never domestic currency (e.g. lev) or the player's display currency; the country's Project allowance is about 2% of canonical GDP a year (adjusted for deficit and debt), and one Project may cost at most half of it per month at creation. In non-monetary scenarios set monthlyCost to 0; no cash is recorded. milestones: two to five checkpoints, each at the share of the work when it is reached (atProgress, 1-99). effects: what it does to the world once, when done. ${PROJECT_EFFECTS_RULE}
+durationDays: the days of work at normal funding (14 to 3650), as long as it would really take in this era and this country. monthlyCost: for monetary Projects, what it costs a month at normal funding in constant 2026 USD accounting units, never domestic currency (e.g. lev) or the player's display currency; the country's Project allowance is about 2% of canonical GDP a year (adjusted for deficit and debt), and one Project may cost at most half of it per month at creation. In non-monetary scenarios set monthlyCost to 0; no cash is recorded. milestones: two to five checkpoints, each at the share of the work when it is reached (atProgress, 1-99). effects: what it does to the world once, when done. At most ${EFFECTS_MOST} distinct completion effects and ${YIELDS_MOST} monthly yields per plan. ${PROJECT_EFFECTS_RULE}
 Scenario metric targets: ${describeProjectStatTargets(statDefinition) || "[]"} Use only listed independent customStats keys; if a valid measurable benefit is uncertain, open a planning entry without a plan for review.
 
 [Whose project it is]
@@ -3987,7 +3991,7 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
             "Available public audiences (IDs and labels): "+JSON.stringify(publicAudienceOptions(worldData)),
         ].join("\n") : "",
         discussionOnly || meetingMode ? "" : ADVISOR_INSTITUTION_DRAFT_DIRECTIVE,
-        discussionOnly || meetingMode ? "" : ADVISOR_DEPLOY_DIRECTIVE,
+        discussionOnly || meetingMode ? "" : recipient ? ADVISOR_DEPLOY_ADVICE_ONLY : ADVISOR_DEPLOY_DIRECTIVE,
         discussionOnly ? "" : buildAdvisorProjectsDirective(variables.projectsSummary, statDefinition),
         // Subordinations as the PLAYER knows them (runtime/puppets.js). worldData
         // is already the world as the player has been shown it (viewAsSeen), so a

@@ -356,8 +356,8 @@ export const buildScriptedEventsInstruction = (beats, { language = "" } = {}) =>
         ].join("\n");
     });
     return "[Scripted events this period — set by this scenario's author, checked by the engine]\n"
-        + "These happen in this period. Write each as its own event, dated as given, with the impacts it implies, and let the rest of the period feel its consequences. "
-        + "Set that event's scriptedBeat to the id in square brackets at the start of the entry's line exactly once. Use an empty string for other events. "
+        + "Each eligible ID is one engine-owned event slot. Write its single telling, dated as given, with implied impacts; let other events show only distinct setup or downstream consequences. "
+        + "Set that event's scriptedBeat to the id in square brackets at the start of the entry's line exactly once. Use an empty string for other events; never repeat an authored outcome or its effects in them. "
         + "Ordinary entries are instructions: write their final event in your own words. For a branched event, the selected outcome refines the parent event rather than replacing its context. "
         + (hasExact
             ? (inLanguage

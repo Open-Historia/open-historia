@@ -52,7 +52,7 @@
 // means from, its own chart of the map (runtime/warRoomChart.js chartOf), and a
 // maker of ids.
 
-import { EFFECT_TYPES, assertReviewedProjectPrice, normalizeProjectPlan, pricePlanForOwner, projectFundingMode, projectPlanHasReadiness, projectStatSheetOf, sheetOf } from "../../runtime/projectEngine.js";
+import { EFFECT_TYPES, assertProjectOpsEffectCapacity, assertReviewedProjectPrice, normalizeProjectPlan, pricePlanForOwner, projectFundingMode, projectPlanHasReadiness, projectStatSheetOf, sheetOf } from "../../runtime/projectEngine.js";
 import { isProjectOpen } from "../../runtime/projects.js";
 // The sea off a country's own land, as a structure may be moved to it.
 import { STRUCTURE_SEA_KM } from "../../runtime/structurePlacement.js";
@@ -158,6 +158,7 @@ export const seatPlanOf = (plan, { owner = "", world = {}, chart = null, focus =
 // `mint()` makes a project's id; `chart` is the host's map, read when the ops
 // build a structure at a point (opsPlaceStructures).
 export const seatProjectOps = (ops, { board = [], world = {}, country = "", mint = () => "", chart = null, statDefinition = null } = {}) => {
+  assertProjectOpsEffectCapacity(ops);
   const out = [];
   let refusal = "";
   const refuse = (reason) => {

@@ -10,7 +10,7 @@
 // kept on the message: what the advisor offered and the panel did not draw, told
 // to it before the next question (advisorBlocks.js describeReplyProblems).
 import { extractProjectBlocks, extractFencedJson, filterAdvisorDeployments, validateChartConfig } from "./advisorBlocks.js";
-import { buildMessageDrafts } from "./advisorDrafts.js";
+import { buildMessageDrafts, extractBlockquotes } from "./advisorDrafts.js";
 import { normalizePublicDraft } from "../../runtime/publicCommunications.js";
 import { buildInstitutionDrafts } from "./advisorInstitutionDrafts.js";
 import { stripAdvisorActionHistoryAnnotations } from "../AI/advisorActionHistory.js";
@@ -41,6 +41,31 @@ const publicReviewDraft = (input) => {
   if (valid || !input || typeof input !== "object" || Array.isArray(input) || Object.hasOwn(input, "audience")) return valid;
   const wording = normalizePublicDraft({ ...input, audience: { kind: "domestic", target: "" } });
   return wording ? { ...wording, audience: { kind: "", target: "" } } : null;
+};
+
+// Each senddraft fence owns the preceding letters in its own interval, not
+// the last blockquotes of the entire reply. A later or broken fence cannot
+// claim an earlier letter. Keep a paragraph boundary when hiding a fence so
+// consecutive quoted letters retain their rendered quote indices.
+const extractMessageDraftBlocks = (rawText, { streaming }) => {
+  let tail = rawText, text = "", usable = false;
+  const drafts = [], problems = [];
+  while (true) {
+    const block = extractFencedJson(tail, "senddraft", { streaming: true });
+    if (block.rest === tail) break;
+    const local = tail.slice(0, block.startIndex);
+    const offset = extractBlockquotes(text).length;
+    if (Array.isArray(block.json)) {
+      usable = true;
+      for (const draft of buildMessageDrafts(block.json, local, problems)) {
+        drafts.push({ ...draft, quoteIndex: Number.isInteger(draft.quoteIndex) ? offset + draft.quoteIndex : null });
+      }
+    } else if (block.json !== null || block.reason) problems.push(...blockProblems(block.json, block.reason));
+    else if (!streaming) problems.push("it was cut off before it closed, so nothing in it was offered");
+    text += local + "\n\n";
+    tail = tail.slice(block.endIndex);
+  }
+  return { rest: text + tail, drafts: usable ? drafts : null, problems };
 };
 
 // A provider may emit several independent ```actions arrays even though the
@@ -75,7 +100,7 @@ const extractActionBlocks = (rawText, { streaming }) => {
 // any other type gets no button.
 // `streaming`: the reply is still arriving, so an open fence is hidden rather
 // than salvaged (advisorBlocks.js extractFencedJson).
-export const parseAdvisorReply = (rawText, { allowedUnitTypes = null, streaming = false } = {}) => {
+export const parseAdvisorReply = (rawText, { allowedUnitTypes = null, streaming = false, canPlaceDeployments = true } = {}) => {
   const { rest: chartRest, json: chartJson, reason: chartReason } = extractFencedJson(String(rawText ?? ""), "chart");
   const unclosedChart = !chartJson && !chartReason && UNCLOSED_CHART.test(chartRest);
   const afterChart = unclosedChart ? chartRest.replace(UNCLOSED_CHART, "") : chartRest;
@@ -100,18 +125,20 @@ export const parseAdvisorReply = (rawText, { allowedUnitTypes = null, streaming 
   if (!streaming && publicDrafts.some(draft => draft?.audience.kind === "")) {
     publicProblems.push("The advisor omitted the public audience. Select it before authorizing publication.");
   }
-  const { rest: afterDrafts, json: draftsRaw, reason: draftsReason } = extractFencedJson(afterPublic, "senddraft", { streaming });
-  const { rest: afterInstitutionDrafts, json: institutionDraftsRaw, reason: institutionDraftsReason } = extractFencedJson(afterDrafts, "institutiondraft", { streaming });
+  const { rest: afterInstitutionDrafts, json: institutionDraftsRaw, reason: institutionDraftsReason } = extractFencedJson(afterPublic, "institutiondraft", { streaming });
   const { rest: afterDeploy, json: deployRaw, reason: deployReason } = extractFencedJson(afterInstitutionDrafts, "deploy", { streaming });
-  const { rest, json: projectsRaw, truncated: projectsTruncated } = extractProjectBlocks(afterDeploy, { salvageTruncated: true, streaming });
+  const { rest: afterProjects, json: projectsRaw, truncated: projectsTruncated } = extractProjectBlocks(afterDeploy, { salvageTruncated: true, streaming });
 
-  const draftProblems = blockProblems(draftsRaw, draftsReason);
-  const messageDrafts = Array.isArray(draftsRaw) ? buildMessageDrafts(draftsRaw, afterPublic, draftProblems) : null;
+  const { rest, drafts: messageDrafts, problems: draftProblems } = extractMessageDraftBlocks(afterProjects, { streaming });
   const institutionDraftProblems = blockProblems(institutionDraftsRaw, institutionDraftsReason);
   const institutionDrafts = buildInstitutionDrafts(institutionDraftsRaw, institutionDraftProblems);
   // A deployment the advisor is recommending, ready to place with one click.
   const deployProblems = blockProblems(deployRaw, deployReason);
-  const deployments = filterAdvisorDeployments(deployRaw, allowedUnitTypes, deployProblems);
+  const validDeployments = filterAdvisorDeployments(deployRaw, allowedUnitTypes, deployProblems);
+  if (!canPlaceDeployments && validDeployments.length) {
+    deployProblems.push("This conversation is advisory only, so no placement button was drawn. Authorize placement through your chief advisor or the Forces panel.");
+  }
+  const deployments = canPlaceDeployments ? validDeployments : [];
 
   return {
     text: stripAdvisorActionHistoryAnnotations(rest.trim()),

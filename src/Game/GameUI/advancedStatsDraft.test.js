@@ -216,3 +216,37 @@ test("pasting a percentage style is one undoable draft edit and preserves source
  assert.equal(history.past.length,1);
  assert.deepEqual(replayDesignerEdit(history,true,()=>after).value,before);
 });
+
+test("N024: fresh customization preserves native population, GDP, per-capita output and fiscal authority",async()=>{
+ const {customizeStats,standardStats}=await import("./advancedStatsDraft.js");
+ const {defaultCustomStatSheetDefinition}=await import("../../runtime/statIndexDefinitions.js");
+ const {seedScenarioStatBaselines,validateStartingStatBaselines}=await import("../../runtime/scenarioStatBaselines.js");
+ const {normalizeCountryStatSheet}=await import("../../runtime/countryStats.js");
+ const {buildCustomStatsAssessment}=await import("../AI/customStatsAssessment.js");
+ const {resolveNationalStatReading,assertNoLegacyNativeStatCopies}=await import("../../runtime/statsMetricBindings.js");
+ const {ownerMeans}=await import("../../runtime/projectEngine.js");
+ const ids=["totalPopulation","gdp","gdpPerCapita","budgetBalance","publicDebt"];
+ const legacy=serializeStatSheet(defaultCustomStatSheetDefinition());
+ const draft=customizeStats(),definition=normalizeStatSheetDefinition(serializeStatSheet(draft));
+ const rows=definition.sections.flatMap(s=>s.stats);
+ for(const id of ids)assert.equal(rows.find(r=>r.key===id).nativeMetric,id);
+ assert.equal(rows.find(r=>r.key==="agricultureShare").nativeMetric,undefined);
+ assert.equal(rows.find(r=>r.key==="nationalStability").nativeMetric,undefined);
+ assert.equal(standardStats().custom,false);
+ for(const id of ids)assert.equal(normalizeStatSheetDefinition(legacy).sections.flatMap(s=>s.stats).find(r=>r.key===id).nativeMetric,undefined);
+ const polity="Brazil";
+ const source={ownerCodes:[polity],polityOverrides:{[polity]:{name:polity}},startingStatBaselines:{[polity]:{native:{totalPopulation:150000000,gdp:600000000000,budgetBalance:-2.5,publicDebt:45}}}};
+ const world=seedScenarioStatBaselines(source,source,definition),sheet=normalizeCountryStatSheet(world.countryStats[polity]);
+ assertNoLegacyNativeStatCopies(definition,sheet);
+ const plan=buildCustomStatsAssessment({previous:sheet,definition,decision:{reason:"incomplete-baseline"},requireBoundNativeReadings:true});
+ for(const id of ids)assert.ok(!plan.customKeys.includes(id),id+" must not become an independently writable duplicate");
+ assert.ok(!plan.backendKeys.includes("gdp"));
+ assert.equal(resolveNationalStatReading(rows.find(r=>r.key==="gdp"),sheet).value,600000000000);
+ assert.equal(resolveNationalStatReading(rows.find(r=>r.key==="gdpPerCapita"),sheet).value,4000);
+ assert.equal(resolveNationalStatReading(rows.find(r=>r.key==="budgetBalance"),sheet).value,-2.5);
+ assert.equal(ownerMeans(world,polity).budget,950000000);
+ assert.throws(()=>validateStartingStatBaselines({[polity]:{customStats:{gdp:580e9}}},source,definition),/Unknown or connected statistic/);
+ const independent=patchStatsMetric(draft.sections,"gdp",{nativeMetric:undefined});
+ assert.equal(independent.flatMap(s=>s.stats).find(r=>r.key==="gdp").nativeMetric,undefined);
+ assert.equal(draft.sections.flatMap(s=>s.stats).find(r=>r.key==="gdp").nativeMetric,"gdp");
+});

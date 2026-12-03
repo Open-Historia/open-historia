@@ -384,3 +384,21 @@ test("STATS8-003/005: explicitly addressed root political operations and order o
   assert.equal(Object.hasOwn(duplicate,"politicalActorOps"),false);
   assert.equal(Object.hasOwn(duplicate,"actionOutcomeAssociations"),false);
 });
+
+test("STATS9 P05: explicit claim wire names map only to their existing strict canonical meanings",async()=>{
+ const {preparePoliticalClaimContext,declaredPoliticalClaimRows}=await import("./politicalImpactCompleteness.js");
+ for(const claim of ["North~legislative-election-result,government-formation","North~election,government"]){
+  const fixed=reshelveJumpAnswer(answer([{politicalClaims:claim}])).payload;
+  const ctx=preparePoliticalClaimContext(fixed);
+  assert.equal(ctx.mode,"structured",ctx.error);
+  assert.deepEqual(declaredPoliticalClaimRows(ctx,fixed.events[0]),[{polityKey:"North",effects:["election","government"]}]);
+ }
+ const root=answer([{}],{politicalClaims:"1~North~legislative-election-result,government-formation"});
+ const context=preparePoliticalClaimContext(root);
+ assert.equal(context.mode,"structured",context.error);
+ assert.deepEqual(declaredPoliticalClaimRows(context,root.events[0]),[{polityKey:"North",effects:["election","government"]}]);
+ for(const invalid of ["North~election-result","North~government-reform","North~legislative-election-result,unknown"]){
+  const fixed=reshelveJumpAnswer(answer([{politicalClaims:invalid}])).payload;
+  assert.equal(preparePoliticalClaimContext(fixed).mode,"invalid",invalid);
+ }
+});

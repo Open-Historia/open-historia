@@ -250,3 +250,11 @@ test("government card does not invent an office for a generic leader",()=>{
   assert.match(politics,/\{leader&&<div><small>Leader<\/small>/);
   assert.match(politics,/\{headOfGovernment&&<div><small>Head of government<\/small>/);
 });
+
+test("STATS9-001 country navigation wraps long labels at drawer width rather than only viewport width",()=>{
+  const buttonRule=css.match(/\.oh-country-dossier-tabs button\s*\{([^}]+)\}/)?.[1];
+  assert.ok(buttonRule);
+  assert.match(buttonRule,/white-space:\s*normal/);
+  assert.match(buttonRule,/overflow-wrap:\s*anywhere/);
+  assert.match(buttonRule,/text-align:\s*center/);
+});

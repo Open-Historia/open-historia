@@ -149,3 +149,19 @@ test("invalid advisor plan is refused intact while distinct valid named work is 
   }), /independently authored/);
   assert.equal(h.writes,1);
 });
+
+test("over-capacity advisor replacement fails before distinct-name partition or any board mutation", async () => {
+  const h = makeHarness({projects:[project("old","First Programme")],flags:{intact:true}});
+  const before = structuredClone(h.world);
+  const proposal = [
+    {op:"cancel",name:"First Programme"},
+    {op:"create",name:"Grand Programme",plan:{durationDays:540,monthlyCost:930000000,effects:Array.from({length:10},(_,i)=>({type:"relation",country:"Partner "+i,change:1}))}},
+  ];
+  await assert.rejects(applyAdvisorProjectProposal({proposal,...h,mutateWorldState:h.mutateWorldState,onPlanRefused:()=>{}}), /completion effects.*8/i);
+  assert.equal(h.writes,0);
+  assert.deepEqual(h.world,before);
+  const {applyAdvisorGroupProjectBatch}=await import("./advisorProjectRouting.js");
+  await assert.rejects(applyAdvisorGroupProjectBatch({entries:[{speakerId:"a",proposal:[proposal[0]]},{speakerId:"b",proposal:[proposal[1]]}],...h,mutateWorldState:h.mutateWorldState}), /completion effects.*8/i);
+  assert.equal(h.writes,0);
+  assert.deepEqual(h.world,before);
+});

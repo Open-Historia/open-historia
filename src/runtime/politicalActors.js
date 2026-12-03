@@ -567,19 +567,20 @@ const powerBlocTokens = (bloc) => [
     ...(Array.isArray(bloc?.aliases) ? bloc.aliases : []),
 ].map(clean).filter(Boolean);
 
-export const resolvePoliticalPowerBloc = (actorOrWorld, polityOrToken, maybeToken) => {
-    const actor = maybeToken === undefined
-        ? actorOrWorld
-        : getPoliticalProfile(actorOrWorld, polityOrToken);
-    const token = maybeToken === undefined ? polityOrToken : maybeToken;
-    if (!actor || !Array.isArray(actor.powerBlocs)) return null;
-    const exact = actor.powerBlocs.find((bloc) => bloc?.id === clean(token));
-    if (exact) return exact;
+// Exact stable IDs take priority over display names and aliases. Mutation
+// callers require a unique match; legacy display readers retain their view.
+const politicalEntityMatches = (rows, token, tokensOf) => {
+    if (!Array.isArray(rows)) return [];
+    const exact = rows.filter(row => row?.id === clean(token));
+    if (exact.length) return exact;
     const target = partyTokenKey(token);
-    if (!target) return null;
-    return actor.powerBlocs.find((bloc) =>
-        powerBlocTokens(bloc).some((candidate) => partyTokenKey(candidate) === target),
-    ) || null;
+    return target ? rows.filter(row => tokensOf(row).some(candidate => partyTokenKey(candidate) === target)) : [];
+};
+export const politicalPowerBlocMatches = (actor, token) => politicalEntityMatches(actor?.powerBlocs, token, powerBlocTokens);
+export const resolvePoliticalPowerBloc = (actorOrWorld, polityOrToken, maybeToken) => {
+    const actor = maybeToken === undefined ? actorOrWorld : getPoliticalProfile(actorOrWorld, polityOrToken);
+    const token = maybeToken === undefined ? polityOrToken : maybeToken;
+    return politicalPowerBlocMatches(actor, token)[0] || null;
 };
 
 // A polity's system as its record says it: the type and the representation
@@ -620,20 +621,11 @@ const partyTokens = (party) => [
     ...(Array.isArray(party?.aliases) ? party.aliases : []),
 ].map(clean).filter(Boolean);
 
+export const politicalPartyMatches = (actor, token) => politicalEntityMatches(actor?.parties, token, partyTokens);
 export const resolvePoliticalParty = (actorOrWorld, polityOrToken, maybeToken) => {
-    const actor = maybeToken === undefined
-        ? actorOrWorld
-        : getPoliticalProfile(actorOrWorld, polityOrToken);
+    const actor = maybeToken === undefined ? actorOrWorld : getPoliticalProfile(actorOrWorld, polityOrToken);
     const token = maybeToken === undefined ? polityOrToken : maybeToken;
-    if (!actor || !Array.isArray(actor.parties)) return null;
-    // A stable canonical ID must win over another party's display name or alias.
-    const exactId = actor.parties.find(party => party.id === clean(token));
-    if (exactId) return exactId;
-    const target = partyTokenKey(token);
-    if (!target) return null;
-    return actor.parties.find((party) =>
-        partyTokens(party).some((candidate) => partyTokenKey(candidate) === target),
-    ) || null;
+    return politicalPartyMatches(actor, token)[0] || null;
 };
 
 const normalizePartyReferenceList = (value, parties, { deriveFromFlags = null } = {}) => {

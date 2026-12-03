@@ -20,6 +20,7 @@ import {
   collectPoliticalClaimRepairTargets,
   collectElectionResolutionGaps,
   completeGeneratedElectionReason,
+  settleGeneratedPoliticalEvent,
   createPoliticalClaimCorrection,
   politicalClaimRepairHoldError,
   shouldPreventDeterministicFallback,
@@ -1155,4 +1156,156 @@ test("early typed election replacement completes only redundant native bookkeepi
  }
  f.candidate.events[0].impacts.politicalActorOps=[packed("set-government",electionPolity,{patch:{nextElection:base},electionResolution:null})];
  assert.deepEqual(completeGeneratedElectionAddresses(f.candidate,f.world),[]);
+});
+
+test("STATS9 P05: presidential alias in both typed schedule and resolution carries reason before strict native validation",()=>{
+ const f=electionGapFixture(),old=f.gaps[0].obligation;
+ const schedule={status:"scheduled",kind:"presidential",earliestDate:"2026-01-31",latestDate:"2026-01-31"};
+ const resolution={id:old.id,outcome:"superseded",kind:"presidential",reason:"Snap election announced by the President"};
+ const source=packed("set-government",electionPolity,{patch:{nextElection:schedule},electionResolution:resolution});
+ const e={...f.candidate.events[0],impacts:{politicalActorOps:[source]}};
+ const before=JSON.stringify(f.world),sourceBefore=JSON.stringify(source);
+ const settled=settleGeneratedPoliticalEvent(f.world,e);
+ assert.equal(settled.refused.length,0,JSON.stringify(settled.refused));
+ assert.equal(settled.operations.length,1);
+ const args=JSON.parse(settled.operations[0].argsJson);
+ assert.equal(args.patch.nextElection.kind,"head-of-state");
+ assert.equal(args.electionResolution.kind,"head-of-state");
+ assert.equal(args.electionResolution.id,old.id);
+ assert.equal(args.patch.nextElection.reason,resolution.reason);
+ assert.equal(args.patch.nextElection.earliestDate,schedule.earliestDate);
+ assert.equal(JSON.stringify(f.world),before);
+ assert.equal(JSON.stringify(source),sourceBefore);
+ for(const invalid of [
+  {...resolution,id:"election:head-of-state:1999-01-01..1999-01-01"},
+  {...resolution,kind:"legislative"}
+ ]){
+  const op=packed("set-government",electionPolity,{patch:{nextElection:schedule},electionResolution:invalid});
+  const result=settleGeneratedPoliticalEvent(f.world,{...e,impacts:{politicalActorOps:[op]}});
+  // A legacy unspecified obligation can legitimately be superseded by a
+  // differently typed successor. The strict writer, not this transport, decides.
+  if(invalid.id!==old.id)assert.equal(result.operations.length,0);
+  else if(old.kind!=="unspecified"&&old.kind!==invalid.kind)assert.equal(result.operations.length,0);
+ }
+ const conflict=packed("set-government",electionPolity,{patch:{nextElection:{...schedule,reason:"Contradictory explanation"}},electionResolution:resolution});
+ assert.equal(settleGeneratedPoliticalEvent(f.world,{...e,impacts:{politicalActorOps:[conflict]}}).operations.length,0);
+});
+
+test("STATS9 P05 live: reaffirming the same typed schedule preserves its omitted historical reason, never an explicit change",()=>{
+ const f=electionGapFixture(),gov=getPoliticalProfile(f.world,electionPolity).government;
+ const prior={status:"scheduled",kind:"head-of-state",earliestDate:"2026-01-31",latestDate:"2026-01-31",reason:"Snap election announced by the President"};
+ gov.nextElection=prior;
+ const {reason,...same}=prior;
+ const event={date:"2026-01-23",impacts:{politicalActorOps:[]}};
+ const attempt=nextElection=>settleGeneratedPoliticalEvent(f.world,{...event,impacts:{politicalActorOps:[packed("set-government",electionPolity,{patch:{nextElection}})]}});
+ const before=JSON.stringify(f.world);
+ const result=attempt(same);
+ assert.equal(result.refused.length,0,JSON.stringify(result.refused));
+ assert.deepEqual(getPoliticalProfile(result.world,electionPolity).government.nextElection,prior);
+ assert.deepEqual(JSON.parse(result.operations[0].argsJson).patch.nextElection,prior);
+ for(const bad of [{...same,reason:"Different reason"},{...same,reason:null},{...same,kind:"legislative"},{...same,earliestDate:"2026-02-01",latestDate:"2026-02-01"},{...same,unknown:true}]){
+  assert.equal(attempt(bad).operations.length,0,JSON.stringify(bad));
+ }
+ assert.equal(JSON.stringify(f.world),before);
+});
+
+test("STATS9 P05 live: an explicit held resolution of the exact current obligation with omitted successor records unknown, not an invented date",()=>{
+ const f=electionGapFixture(),gov=getPoliticalProfile(f.world,electionPolity).government;
+ gov.nextElection={status:"scheduled",kind:"head-of-state",earliestDate:"2026-01-31",latestDate:"2026-01-31",reason:"Snap election announced"};
+ const res={id:"election:head-of-state:2026-01-31..2026-01-31",outcome:"held",kind:"head-of-state",reason:"Regular snap election process completed"};
+ const patch={form:"Republic",ideology:"Existing policy"};
+ const leader=packed("replace-leader",electionPolity,{office:"headOfState",leader:"Incumbent"});
+ const make=(resolution,providedPatch=patch,date="2026-01-31")=>({date,title:"Incumbent wins scheduled election",description:"The scheduled presidential election was held and the incumbent won.",impacts:{politicalActorOps:[leader,packed("set-government",electionPolity,{patch:providedPatch,electionResolution:resolution})]}});
+ const before=JSON.stringify(f.world),event=make(res),original=JSON.stringify(event);
+ const result=settleGeneratedPoliticalEvent(f.world,event);
+ assert.equal(result.refused.length,0,JSON.stringify(result.refused));
+ assert.equal(result.operations.length,2);
+ const fixed=JSON.parse(result.operations[1].argsJson);
+ assert.deepEqual(fixed.electionResolution,res);
+ assert.equal(fixed.patch.form,patch.form);
+ assert.equal(fixed.patch.ideology,patch.ideology);
+ assert.equal(fixed.patch.nextElection.status,"unknown");
+ assert.equal(fixed.patch.nextElection.kind,"unspecified");
+ assert.ok(fixed.patch.nextElection.reason);
+ assert.equal(Object.hasOwn(fixed.patch.nextElection,"earliestDate"),false);
+ assert.equal(getPoliticalProfile(result.world,electionPolity).government.nextElection.status,"unknown");
+ assert.equal(validatePoliticalImpactCompleteness({events:[{...event,impacts:{politicalActorOps:result.operations}}]},{world:f.world}),"");
+ for(const bad of [
+  {...res,id:"election:head-of-state:2030-01-01..2030-01-01"},
+  {...res,kind:"legislative"},{...res,kind:"unspecified"},
+  {...res,outcome:"superseded"},{...res,reason:""}
+ ]){
+  assert.equal(settleGeneratedPoliticalEvent(f.world,make(bad)).operations.length,1,JSON.stringify(bad));
+ }
+ for(const bad of [null,{status:"unknown",kind:"unspecified"}, "2030-01-01"]){
+  assert.equal(settleGeneratedPoliticalEvent(f.world,make(res,{...patch,nextElection:bad})).operations.length,1);
+ }
+ assert.equal(settleGeneratedPoliticalEvent(f.world,make(res,patch,"2026-01-23")).operations.length,1);
+ assert.equal(JSON.stringify(f.world),before);
+ assert.equal(JSON.stringify(event),original);
+});
+
+test("STATS9 live: snap is only a timing label for an explicit supersession of a legacy obligation",()=>{
+ const f=electionGapFixture(),old=f.gaps[0].obligation;
+ const schedule={status:"scheduled",kind:"presidential",earliestDate:"2026-01-31",latestDate:"2026-01-31"};
+ const resolution={id:old.id,outcome:"superseded",kind:"snap",reason:"Presidential decree"};
+ const attempt=(nextElection,electionResolution,world=f.world)=>settleGeneratedPoliticalEvent(world,{...f.candidate.events[0],impacts:{politicalActorOps:[packed("set-government",electionPolity,{patch:{nextElection},electionResolution})]}});
+ const before=JSON.stringify(f.world);
+ for(const kind of ["presidential","head-of-state","legislative"]){
+  const out=attempt({...schedule,kind},resolution);
+  assert.equal(out.refused.length,0,JSON.stringify(out.refused));
+  const result=JSON.parse(out.operations[0].argsJson);
+  assert.deepEqual(result.electionResolution,{...resolution,kind:kind==="legislative"?"legislative":"head-of-state"});
+  assert.deepEqual(result.patch.nextElection,{...schedule,kind:result.electionResolution.kind,reason:resolution.reason});
+ }
+ for(const [s,r] of [
+  [schedule,{...resolution,id:"election:unspecified:2031-01-01..2031-01-01"}],
+  [schedule,{...resolution,outcome:"held"}],
+  [schedule,{...resolution,outcome:"deferred"}],
+  [{...schedule,kind:"unspecified"},resolution],
+  [{...schedule,kind:"snap"},resolution],
+  [{...schedule,reason:"Conflicting reason"},resolution],
+  [{...schedule,earliestDate:"2026-02-31"},resolution],
+ ])assert.equal(attempt(s,r).operations.length,0,JSON.stringify({s,r}));
+ const typed=structuredClone(f.world);
+ getPoliticalProfile(typed,electionPolity).government.nextElection={status:"scheduled",kind:"legislative",earliestDate:"2026-09-20",latestDate:"2026-09-20"};
+ assert.equal(attempt(schedule,{...resolution,id:"election:legislative:2026-09-20..2026-09-20"},typed).operations.length,0);
+ assert.equal(JSON.stringify(f.world),before);
+});
+
+test("STATS9 final: strategy-only wire recovery withholds only well-formed surplus domestic pressure",()=>{
+ const trial=(patch,existing=[],polityKey="Latvia",extra={})=>{
+  const world=latviaWorld(),a=getPoliticalProfile(world,"Latvia");
+  a.domesticPressures=["Existing pressure"];
+  const e=event("National priorities revised","The cabinet established a new long-term national priority.");
+  e.impacts.politicalActorOps=existing;
+  const candidate={events:[e],politicalClaims:"1~Latvia~strategy"};
+  const claimContext=preparePoliticalClaimContext(candidate),targets=collectPoliticalClaimRepairTargets(candidate,claimContext,{world});
+  const payload={eventRepairs:[{eventNumber:1,reason:"Complete strategy",politicalActorOps:[packed("set-strategy",polityKey,{patch,...extra})]}],summary:"Repair"};
+  const options={candidate,world,claimContext,targets,payload};
+  const before=JSON.stringify(candidate),worldBefore=JSON.stringify(world),payloadBefore=JSON.stringify(payload);
+  const strict=applyPoliticalClaimRepairResponse(options);
+  assert.equal(strict.applied,false);
+  assert.equal(JSON.stringify(candidate),before);
+  const out=applyPoliticalClaimRepairWireResponse(options);
+  assert.equal(JSON.stringify(world),worldBefore);
+  assert.equal(JSON.stringify(payload),payloadBefore);
+  if(!out.applied)assert.equal(JSON.stringify(candidate),before);
+  else {
+   const after=getPoliticalProfile(advancePoliticalActorPreview(world,candidate.events),"Latvia");
+   assert.deepEqual(after.domesticPressures,["Existing pressure"]);
+   assert.deepEqual(after.goals,patch.goals);
+   assert.deepEqual(out.projectedFields,[{eventNumber:1,polityKey:"Latvia",fields:["domesticPressures"]}]);
+   assert.deepEqual(JSON.parse(e.impacts.politicalActorOps.at(-1).argsJson),{patch:{goals:patch.goals}});
+  }
+  return out.applied;
+ };
+ assert.equal(trial({goals:["New goal"],domesticPressures:["Unauthorized pressure"]}),true);
+ for(const patch of [
+  {domesticPressures:["Pressure only"]},{goals:["Goal"],domesticPressures:"Wrong shape"},
+  {goals:["Goal"],domesticPressures:["Pressure"],unknown:["Unrelated"]},
+  {goals:[{text:"Malformed"}],domesticPressures:["Pressure"]}
+ ])assert.equal(trial(patch),false);
+ assert.equal(trial({goals:["Goal"],domesticPressures:["Pressure"]},[],"Estonia"),false);
+ assert.equal(trial({goals:["Goal"],domesticPressures:["Pressure"]},[],"Latvia",{other:true}),false);
 });

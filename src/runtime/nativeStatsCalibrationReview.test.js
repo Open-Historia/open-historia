@@ -86,9 +86,11 @@ test("reviewed calibration uses the same canonical planner for estimate and appr
  assert.match(source,/const statSheetDefinition = await loadStatSheetDefinition\(\{ force: calibrationOnly \}\)/);
  assert.match(source,/\{ signal, forceReassess, reviewedCalibration: calibrationOnly \}/);
  assert.match(source,/const territorialBasis = await buildTargetStatsTerritorialBasis\(\s*bundle,\s*code,\s*normalizedWorld,/);
- assert.match(source,/const territory = await buildTargetStatsTerritorialBasis\(bundle, country, world, \{ signal \}\)/);
+ assert.match(source,/const territory = await buildTargetStatsTerritorialBasis\(bundle, country, world, \{ signal,\s*reviewedMembership:reviewed\?\.membership,includeScopeReview:resolvedIntent==="reconcile" \}\)/);
+ assert.match(source,/const original=await readNativeCalibrationBasis\(bundle,statCode,\{signal,intent:calibrationIntent,scopeReview:scopeDraftBasis.scopeReview\}\)/);
+ assert.match(source,/scopeReview:review\?\.basis\?\.scopeReview/);
  assert.match(source,/JSON.stringify\(repairBasis\) !== JSON.stringify\(currentBasis\) \|\| changedSheet/);
- assert.match(source,/applyReviewedNativeStatsCalibration\(\{ world, basis, review, approved \}\)/);
+ assert.match(source,/applyReviewedNativeStatsCalibration\(\{ world, basis, review, approved, revaluationApproved \}\)/);
 });
 
 test("review on owner-only map after legal annexation remains valid until actual ownership changes",async()=>{
@@ -119,4 +121,44 @@ test("review on owner-only map after legal annexation remains valid until actual
  const changed={...world,regionOwnershipOverrides:{annex:donor}};
  const c=await plan(map,changed);
  assert.throws(()=>applyReviewedNativeStatsCalibration({world:changed,basis:{...basis,territory:{...basis.territory,fingerprint:c.fingerprint,plan:c.plan}},review,approved:true}),/changed/i);
+});
+
+test("N024: reviewed mapped repair restores real project funding without copying legacy GDP or fiscal shadows",async()=>{
+ const {ownerMeans,tickProjects}=await import("./projectEngine.js");
+ const {initialStatsBackendCalibrationError}=await import("./statsBackendCalibration.js");
+ const {previewNationalStatsSourceReconciliation,applyNationalStatsSourceReviewToWorld}=await import("./statsSourceReconciliation.js");
+ const {KEEP_NATIVE_DECISION}=await import("./statsSourceReconciliationRecord.js");
+ const {resolveNationalStatReading}=await import("./statsMetricBindings.js");
+ const w=worldOf(),basis=basisOf();
+ w.countryStats[country].customStats.budgetBalance=10;
+ w.projects=[{id:"p1",name:"Education",ownerCode:country,status:"stalled",stallReason:"funds",funding:"normal",progress:0,spent:0,starvedDays:30,plan:{durationDays:365,monthlyCost:500e6,effects:[]}},
+ {id:"p2",name:"Brasilia",ownerCode:country,status:"stalled",stallReason:"funds",funding:"high",progress:0,spent:0,starvedDays:30,plan:{durationDays:365,monthlyCost:150e6,effects:[]}}];
+ const before=structuredClone(w);
+ assert.match(initialStatsBackendCalibrationError({population:150000000,gdp:150000}),/implausibly small/);
+ assert.equal(ownerMeans(w,country,w.projects,country).budget,237.5);
+ assert.equal(Math.round(ownerMeans(w,country,w.projects,country).committed),725e6);
+ const bound=normalizeStatSheetDefinition({version:2,sections:[{key:"economy",label:"Economy",stats:[
+  {key:"gdp",label:"Output",kind:"currency",nativeMetric:"gdp"},
+  {key:"budgetBalance",label:"Fiscal balance",kind:"percentage",nativeMetric:"budgetBalance"},
+  {key:"loyalty",label:"Loyalty",kind:"index"}
+ ]}]});
+ const reviewSource=world=>previewNationalStatsSourceReconciliation({definition:bound,country,sheet:world.countryStats[country],date,round,projectWorld:world,projectHost:country});
+ assert.equal(reviewSource(w).canApply,false);
+ const review=preview(w,basis);
+ // Controlled estimate is a fixture, not the reporter's real map or historical GDP.
+ const repaired=applyReviewedNativeStatsCalibration({world:w,basis,review,approved:true});
+ assert.deepEqual(repaired.countryStats[country].customStats,w.countryStats[country].customStats);
+ const sourceReview=reviewSource(repaired);
+ assert.equal(sourceReview.canApply,true,sourceReview.blockers.join("; "));
+ const linked=applyNationalStatsSourceReviewToWorld(repaired,sourceReview,bound,KEEP_NATIVE_DECISION,{projectHost:country});
+ const sheet=linked.countryStats[country],means=ownerMeans(linked,country,linked.projects,country);
+ assert.equal(resolveNationalStatReading(bound.sections[0].stats[0],sheet).value,600e9);
+ assert.equal(resolveNationalStatReading(bound.sections[0].stats[1],sheet).value,-2.5);
+ assert.deepEqual(sheet.customStats,{loyalty:70});
+ assert.deepEqual(sheet.statSourceReconciliations.map(r=>[r.legacyKey,r.legacyValue]),[["gdp",580e9],["budgetBalance",10]]);
+ assert.equal(means.budget,950e6);assert.equal(means.covered,1);
+ const result=tickProjects({world:linked,projects:linked.projects,host:country,fromDate:date,toDate:"1981-07-31",round:round+1});
+ assert.ok(result.projects.every(p=>p.progress>0&&p.spent>0));
+ assert.ok(result.outcomes.some(row=>row.type==="resume"));
+ assert.deepEqual(w,before);
 });

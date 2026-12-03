@@ -12,6 +12,7 @@ import {
 } from "../../runtime/countryStats.js";
 import { gameDateDayNumber, parseGameDate } from "../../runtime/gameDates.js";
 import { standardStatsPreviousSummary } from "../../runtime/countryStatsOwnership.js";
+import { nativeStatsMembershipOf, partitionNativeStatsRows } from "../../runtime/nativeStatsScopeReview.js";
 import { regionOwnerName } from "./regionVocab.js";
 import { STATS_DEMOGRAPHIC_TAGS, STATS_ECONOMIC_TAGS, eventConcernsTarget, eventHasAnyTag } from "./statsEventEvidence.js";
 
@@ -797,6 +798,8 @@ export const buildTargetStatsTerritorialBasisKernel = async ({
   fallbackCatalog = [],
   pause = null,
   debug = false,
+  reviewedMembership,
+  includeScopeReview = false,
 } = {}) => {
   const world = bundle?.world || {};
   const target = canonicalStatsPolity(code, world);
@@ -951,6 +954,10 @@ export const buildTargetStatsTerritorialBasisKernel = async ({
   const legalByBase = new Map();
   const controlledByBase = new Map();
   const displacedSovereigns = new Set();
+  const priorMembership = renderedCatalog.length
+    ? (reviewedMembership ?? nativeStatsMembershipOf(world.countryStats?.[target])) : null;
+  const priorRegionIds = new Set(normalizeArray(priorMembership).flatMap(row => normalizeArray(row?.regionIds)));
+  const priorTitles = Object.create(null);
 
   let occupiedByTarget = 0;
   let targetOccupiedByOthers = 0;
@@ -988,6 +995,7 @@ export const buildTargetStatsTerritorialBasisKernel = async ({
       id: regionId,
       name: normalizeString(region?.name) || regionId,
       sovereign,
+      ...(includeScopeReview ? {baseOwner} : {}),
       lng: coordinateOrNull(region?.lng),
       lat: coordinateOrNull(region?.lat),
       weight: Math.max(0.1, Number(region?.weight) || 1),
@@ -1012,6 +1020,7 @@ export const buildTargetStatsTerritorialBasisKernel = async ({
     }
 
     if (sameTarget(sovereign)) pushRegion(legalByBase, baseGeography, row);
+    if (renderedCatalog.length && priorRegionIds.has(regionId)) priorTitles[regionId] = canonicalCached(sovereign);
 
   }
 
@@ -1127,7 +1136,7 @@ export const buildTargetStatsTerritorialBasisKernel = async ({
     );
   }
 
-  const rows = [...selectedByBase.entries()]
+  const baseRows = [...selectedByBase.entries()]
     .map(([baseGeography, regions]) => ({
       baseGeography,
       regions,
@@ -1137,6 +1146,7 @@ export const buildTargetStatsTerritorialBasisKernel = async ({
       b.regions.length - a.regions.length ||
       a.baseGeography.localeCompare(b.baseGeography));
 
+  const rows = partitionNativeStatsRows(baseRows,priorMembership);
   if (!rows.length) {
     return {
       context: [
@@ -1294,6 +1304,16 @@ export const buildTargetStatsTerritorialBasisKernel = async ({
   return {
     context: lines.join("\n"),
     plan: plannedRows.map((row) => ({ index: row.index, geography: row.geography })),
+    // Keep exact scope separately from the bounded AI plan. A fallback catalog
+    // is not sufficient proof for carrying money across a changed map.
+    ...(renderedCatalog.length ? { membership: plannedRows.map(row => ({
+      geography: row.geography, regionIds: row.regions.map(region => region.id).sort(),
+    })), priorTitles,
+      ...(includeScopeReview ? {scopeRegions: rows.flatMap(row=>row.regions.map(region=>({
+        id:region.id,name:region.name,baseOwner:canonicalCached(region.baseOwner),
+        sovereign:canonicalCached(region.sovereign),
+      }))).sort((a,b)=>a.id.localeCompare(b.id))} : {}),
+    } : {}),
     macroPlan: macroPlan.map((bucket) => ({
       index: bucket.index,
       lng: bucket.lng,

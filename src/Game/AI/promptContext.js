@@ -321,6 +321,7 @@ export const buildEventHistoryText = (
       const date = normalizeString(event.date) || "undated";
       const description = inFull(event) ? normalizeString(event.description) : eventDigestOf(event);
       const impactNotes = [];
+      if (event.politicalOutcomeIncomplete === true) impactNotes.push("Political outcome incomplete: the narrative is not proof of unapplied political changes; current canonical Political World prevails.");
 
       if (event.impacts.regionTransfers.length > 0) {
         impactNotes.push(
@@ -376,7 +377,7 @@ export const buildEventHistoryText = (
   for (const event of others.slice().reverse()) {
     if (lines.length >= alsoListed) break;
     const digest = normalizeString(event.digest);
-    const line = `- ${normalizeString(event.date) || "undated"}: ${event.title}${digest ? ` — ${digest}` : ""}`;
+    const line = `- ${normalizeString(event.date) || "undated"}: ${event.title}${digest ? ` — ${digest}` : ""}${event.politicalOutcomeIncomplete===true ? " [Political outcome incomplete; canonical state prevails.]" : ""}`;
     if (line.length + 1 > room) break;
     room -= line.length + 1;
     lines.unshift(line);

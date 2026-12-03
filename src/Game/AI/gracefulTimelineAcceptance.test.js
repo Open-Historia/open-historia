@@ -13,6 +13,8 @@ import {ensureScriptedEventsWithImpacts} from "./scriptedEventImpacts.js";
 import {prepareNativeScriptedOutcomes,bindNativeScriptedOutcomes,verifyNativeScriptedOutcomes,verifyNativeScriptedRecords} from "./scriptedNativeOutcomes.js";
 import {giveSegmentEventIds} from "./ledgerPins.js";
 import {decodeRelationUpdates} from "./nativeDiplomaticDirector.js";
+import {resetPoliticalOutcomeAnnotations} from "./timelineConsequenceCorrection.js";
+import {settleOrders} from "./playerFocus.js";
 const date="2026-01-03", country="Test Republic", other="Other Republic";
 const world=()=>normalizeWorldState({customRegions:true,ownerCodes:[country,other],polityOverrides:{[country]:{code:country,name:country,status:"active"},[other]:{code:other,name:other,status:"active"}},politicalActors:{byPolity:{[country]:{
  polityKey:country,politicalSystem:{type:"presidential_republic",representation:"electoral"},government:{form:"Republic",headOfState:"Outgoing Person",headOfGovernment:"Outgoing Person",nextElection:"2030-03-14",legislatureSeats:100,legislatureVacancies:0,rulingPartyIds:["party-a"]},
@@ -89,6 +91,26 @@ test("missing and repeated bindings do not defeat authored seats or unrelated na
  assert.equal(name(actor(applied.world,other).government.headOfState),"Independent Successor");
 });
 
+test("authored reference preflight refusal remains incomplete after main validation begins",()=>{
+ const base=world();
+ const beats=[{id:"authored-seats",date:"2026-01-04",title:"Election",text:"Election result.",impactRows:[{type:"set_party_seats",polity:country,partyId:"party-a",seats:"55"},{type:"set_party_seats",polity:country,partyId:"party-b",seats:"45"}]}];
+ const e=event([pack("update-party",{partyId:"nonexistent",patch:{seats:1}})]);
+ e.impacts.actionIds=["a"]; const quiet=event([],{id:"quiet",politicalOutcomeIncomplete:true});
+ const candidate={events:[e,quiet,event([],{id:"authored",date:beats[0].date,scriptedBeat:beats[0].id})]};
+ const refused=new Set();
+ const bound=bindNativeScriptedOutcomes(candidate,beats,prepareNativeScriptedOutcomes(beats,base),base,{onPoliticalRefused:event=>refused.add(event.id)});
+ assert.deepEqual([...refused],[e.id]);
+ assert.deepEqual(e.impacts.politicalActorOps,[]);
+ resetPoliticalOutcomeAnnotations(candidate.events,refused);
+ assert.equal(e.politicalOutcomeIncomplete,true);
+ assert.equal(quiet.politicalOutcomeIncomplete,undefined);
+ assert.equal(settleOrders([{id:"a",kind:"action",status:"planned"}],normalizeEvents(candidate.events))[0].status,"planned");
+ verifyNativeScriptedRecords(bound,candidate,base);
+ const applied=commit(base,candidate.events,bound);
+ assert.equal(actor(applied.world).parties.find(p=>p.id==="party-a").seats,55);
+ assert.equal(actor(applied.world).parties.find(p=>p.id==="party-b").seats,45);
+});
+
 test("inapplicable generated seat batch leaves parliament intact, independent country survives",()=>{
  const base=world(),e=event([pack("update-party",{partyId:"party-b",patch:{seats:95}}),pack("replace-leader",{office:"headOfState",leader:{name:"Independent Successor"}},other)]);
  const settled=settleGeneratedPoliticalEvent(base,e);
@@ -155,4 +177,68 @@ test("STATS8-005: authored singular succession follows the same titled executive
  }
  const generatedOnly=settleGeneratedPoliticalEvent(base,event([pack("replace-leader",{office:"headOfState",leader:"Incoming Person"})]));
  assert.equal(name(actor(generatedOnly.world).government.headOfGovernment),"Outgoing Person","no speculative promotion without authored authority");
+});
+
+test("STATS9 P05: incomplete held legislative closure is withheld, not the turn; admitted peers replay normally",()=>{
+ const base=world(),gov=actor(base).government;
+ gov.nextElection={status:"scheduled",kind:"legislative",earliestDate:date,latestDate:date};
+ const prior=structuredClone(gov.nextElection),before=JSON.stringify(base);
+ const resolution={id:"election:legislative:"+date+".."+date,kind:"legislative",outcome:"held",reason:"Result"};
+ const held=pack("set-government",{patch:{nextElection:{status:"unknown",kind:"unspecified",reason:"Next date unknown"},legislatureVacancies:0},electionResolution:resolution});
+ const support=pack("set-party-support",{partyId:"party-a",percent:55});
+ const otherOp=pack("replace-leader",{office:"headOfState",leader:"Independent Successor"},other);
+ const seats=[pack("update-party",{partyId:"party-a",patch:{seats:55}}),pack("update-party",{partyId:"party-b",patch:{seats:45}})];
+ for(const ops of [[held,support,otherOp],[support,held,otherOp]]){
+  const e=event(ops);e.impacts.actionIds=["a"];
+  const original=JSON.stringify(e),settled=settleGeneratedPoliticalEvent(base,e);
+  assert.deepEqual(settled.operations,[support,otherOp]);
+  assert.equal(settled.refused.length,1);
+  assert.deepEqual(settled.refused[0].source,held);
+  assert.equal(JSON.stringify(e),original);
+  assert.deepEqual(actor(settled.world).government.nextElection,prior);
+  e.politicalOutcomeIncomplete=Boolean(settled.refused.length);e.impacts.politicalActorOps=settled.operations;
+  const applied=commit(base,[e]).world;
+  assert.deepEqual(actor(applied).government.nextElection,prior);
+  assert.equal(actor(applied).parties[0].support.percent,55);
+  assert.equal(name(actor(applied,other).government.headOfState),"Independent Successor");
+  assert.equal(settleOrders([{id:"a",kind:"action",status:"planned"}],normalizeEvents([e]))[0].status,"planned");
+ }
+ for(const ops of [[held,...seats,otherOp],[...seats,held,otherOp]]){
+  const e=event(ops),settled=settleGeneratedPoliticalEvent(base,e);
+  assert.equal(settled.refused.length,0,JSON.stringify(settled.refused));
+  assert.deepEqual(settled.operations,ops);
+  e.impacts.politicalActorOps=settled.operations;
+  const applied=commit(base,[e]).world;
+  assert.equal(actor(applied).government.nextElection.status,"unknown");
+  assert.deepEqual(actor(applied).parties.map(p=>p.seats),[55,45]);
+ }
+ const invalid=pack("update-party",{partyId:"missing",patch:{seats:50}});
+ const settled=settleGeneratedPoliticalEvent(base,event([held,invalid,otherOp]));
+ assert.deepEqual(settled.operations,[otherOp]);
+ assert.equal(settled.refused.length,2);
+ assert.deepEqual(actor(settled.world).government.nextElection,prior);
+ assert.equal(JSON.stringify(base),before);
+});
+
+test("STATS9 P05: generated legislative closure requires admitted results, including unknown-chamber representation, without changing historical replay",()=>{
+ const base=world(),gov=actor(base).government;
+ const prior={status:"scheduled",kind:"legislative",earliestDate:date,latestDate:date};
+ gov.nextElection=prior;
+ const res={id:"election:legislative:"+date+".."+date,kind:"legislative",outcome:"held",reason:"Result"};
+ const successor={status:"unknown",kind:"unspecified",reason:"Not established"};
+ const held=pack("set-government",{patch:{nextElection:successor,legislatureVacancies:0},electionResolution:res});
+ // Existing history replays exactly; the new admission rule applies to generated candidates.
+ const historic=commit(base,[event([held])]).world;
+ assert.deepEqual(actor(historic).government.nextElection,successor);
+ // Without a known chamber capacity, the existing completeness contract
+ // permits an explicit quantified result rather than inventing seats.
+ delete gov.legislatureSeats;delete gov.legislatureVacancies;
+ const support=pack("set-party-support",{partyId:"party-a",percent:48});
+ const unknown=settleGeneratedPoliticalEvent(base,event([held,support]));
+ assert.equal(unknown.refused.length,0);
+ assert.deepEqual(actor(unknown.world).government.nextElection,successor);
+ const missing=settleGeneratedPoliticalEvent(base,event([held]));
+ assert.equal(missing.operations.length,0);
+ assert.equal(missing.refused.length,1);
+ assert.deepEqual(actor(missing.world).government.nextElection,prior);
 });

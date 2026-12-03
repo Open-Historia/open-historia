@@ -46,6 +46,7 @@ import {
   RELATION_BOUNDS,
   STALL_REASONS,
   acceptProjectPlanInWorld,
+  assertProjectOpsEffectCapacity,
   assertReviewedProjectPrice,
   boundStatChange,
   boundProjectYield,
@@ -1903,6 +1904,12 @@ const touchMarker = (marker, context = {}) => {
 // the object; it only records that the event touched the existing feature.
 // Removal matches id first, then exact name or alias — the AI usually knows the
 // name, rarely the id.
+// Historical/closed facilities may retain their former owner's identity.
+// Operational and proposed facilities require a surviving owner.
+const markerOperational = (marker) => !["inactive", "abandoned", "destroyed"].includes(marker.status);
+const markerOwnerRefused = (marker, context) =>
+  markerOperational(marker) && Boolean(context.isDissolvedOwner?.(marker.ownerCode));
+
 export const applyMarkerOps = (markers, ops, context = {}) => {
   let next = normalizeMarkers(markers);
   for (const rawOp of normalizeArray(ops)) {
@@ -1910,6 +1917,7 @@ export const applyMarkerOps = (markers, ops, context = {}) => {
     if (!op) continue;
 
     if (op.op === "build") {
+      if (markerOwnerRefused(op.marker, context)) continue;
       const existingIndex = next.findIndex((marker) => markerNameMatches(marker, op.marker.name));
       if (existingIndex >= 0) {
         next = next.map((marker, index) => index === existingIndex ? touchMarker(marker, context) : marker);
@@ -1922,7 +1930,9 @@ export const applyMarkerOps = (markers, ops, context = {}) => {
     if (op.op === "update") {
       next = next.map((marker) => {
         if (!markerMatchesOp(marker, op)) return marker;
-        return touchMarker({ ...marker, ...op.changes }, context);
+        const changed = { ...marker, ...op.changes };
+        if (markerOwnerRefused(changed, context)) return marker;
+        return touchMarker(changed, context);
       });
       continue;
     }
@@ -3822,6 +3832,8 @@ export const normalizeEventEntry = (entry, index = 0) => {
     id: normalizeOptionalString(entry.id) || generateId(`event-${index}`),
     impacts: normalizeEventImpacts(entry.impacts, entry),
     ...(entry.fiscalOutcome === undefined ? {} : {fiscalOutcome:normalizeFiscalOutcome(entry.fiscalOutcome)}),
+    // Native admission evidence, not an AI-writable political record.
+    ...(entry.politicalOutcomeIncomplete === true ? {politicalOutcomeIncomplete:true} : {}),
     agency: normalizeEventAgency(entry.agency),
     importance: normalizeOptionalString(entry.importance) || "minor",
     kind: normalizeRenamedKind(entry.kind) || "world",
@@ -6293,6 +6305,20 @@ export const dissolvePolity = (world, code, { heir = "", heirOf = null, date = "
     }
     return { ...war, sideA, sideB, lastUpdatedDate };
   });
+  // Structures are persistent assets, unlike formations. A sole named heir
+  // inherits the dissolved owner's operational assets. With a partition or
+  // no heir we cannot infer a facility's successor from coordinates alone:
+  // retain its historical owner and record it inactive, not destroyed.
+  const markerOwner = createOwnerResolver(buildOwnerAliasMap(world.polityOverrides));
+  const successor = markerOwner(resolveOwner(heir) || heir);
+  const markerHeir = successor && !samePolity(successor, code) && !isDissolvedPolity(world, successor)
+    && typeof heirOf !== "function" ? successor : "";
+  world.markers = normalizeArray(world.markers).map(marker => {
+    if (!markerOperational(marker) || !samePolity(markerOwner(marker.ownerCode), code)) return marker;
+    if (!markerHeir) console.warn("[polity lifecycle] facility ownership unresolved after dissolution", { markerId: marker.id, owner: code });
+    return touchMarker(markerHeir ? { ...marker, ownerCode: markerHeir } : { ...marker, status: "inactive" },
+      { gameDate: endedDate, eventId });
+  });
   world.units = normalizeArray(world.units).filter((unit) => !samePolity(unit?.ownerCode, code));
   const unitIds = new Set(world.units.map((unit) => unit?.id));
   world.pendingUnitOrders = normalizeArray(world.pendingUnitOrders).filter((order) => unitIds.has(order?.unitId));
@@ -6730,6 +6756,7 @@ export const applyEventImpactsToWorld = ({
       }), {
         eventId: event.id,
         gameDate: event.date || "",
+        isDissolvedOwner: owner => isDissolvedPolity(nextWorld, owner),
       });
       // A rename that matched no existing structure is a STOCK-map city or region rename (stock
       // cities and regions live in PMTiles, not world.markers) — record it as an override layer so
@@ -6870,6 +6897,7 @@ export const applyProjectOpsToWorld = ({
   statDefinition = null,
   reviewedPlan = false,
 }) => {
+  if (actor !== "engine") assertProjectOpsEffectCapacity(ops);
   const nextWorld = normalizeWorldState(world);
   const resolveOwner = createOwnerResolver(buildOwnerAliasMap(nextWorld.polityOverrides));
   const resolved = normalizeArray(ops).map((raw) => resolveProjectOpOwner(withoutBelief(raw), resolveOwner));
@@ -7272,6 +7300,7 @@ const applyProjectOutcomeBatch = (nextWorld, projectBoard, outcomes, {
         const done = applyRelation(owner, effect, "once", 1);
         if (done) applied.push({ project: project.name, owner, date: outcome.date, effect: { ...effect, change: done } });
       } else if (effect.type === "structure") {
+        if (isDissolvedPolity(nextWorld, owner)) continue;
         const at = Number.isFinite(effect.lng) && Number.isFinite(effect.lat) ? { lng: effect.lng, lat: effect.lat } : project.focus;
         if (!at) continue;
         structures.push({ op: "build", marker: { name: effect.name, kind: effect.kind, ownerCode: owner, lng: at.lng, lat: at.lat, foundedAt: outcome.date, note: project.summary } });

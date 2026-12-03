@@ -38,6 +38,7 @@ import { STATS_CORE_DOCTRINE } from "../../runtime/statsDoctrine.js";
 import { treasuryFiscalContext } from "../../runtime/nationalTreasuryFiscalView.js";
 import { describeCustomStatsAssessment, describeCustomMetricEvidence } from "./customStatsAssessment.js";
 import { readStatMetricEvidence } from "../../runtime/statAssessmentReceipts.js";
+import { decodeMetricEvidenceTransport } from "./statAssessmentTransport.js";
 import { validateGameplayPayload } from "./gameplaySchemas.js";
 
 // How often, in game months. 0 is Off. The old cadence's choices, so its
@@ -406,7 +407,7 @@ export const readStandardStatsRefresh = (update, previous, indexRows, { evidence
   // accepted through the remaining fields. The original sheet stands.
   if (guarded.restored.length) return fail("Unsupported discontinuity in standard assessment.");
   if (!isCompleteCountryStatSheet(sheet)) return fail("The assessment would invalidate the standard baseline.");
-  const citations = readStatMetricEvidence(metricEvidence, patch, previous, evidence);
+  const citations = readStatMetricEvidence(decodeMetricEvidenceTransport(metricEvidence), patch, previous, evidence);
   if (citations.error) return fail(citations.error);
   return { error: "", patch, sheet, ...(citations.metricEvidence === undefined ? {} : { metricEvidence: citations.metricEvidence }) };
 };

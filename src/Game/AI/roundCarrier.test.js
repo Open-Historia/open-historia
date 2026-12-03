@@ -349,7 +349,9 @@ test("callAI carries the round's calls once its prompt is whole, the engine inst
   assert.doesNotMatch(requests, /unlimitedRequests\(\)|savingRequests\(\)/, "the budget's cap is the payer's");
   assert.equal(gameplay.match(/getMapSetting\(MAP_SETTING_KEYS\.chunkLongJumps\)/g)?.length, 1, "segments read once, in skipRules");
   assert.match(gameplay, /lookupRoundLimit\(\{ unlimited: skipRules\(\)\.unlimited \}\)/);
-  assert.match(gameplay, /buildTaskLookups\(segmentBundle, \{ enabled: skipRules\(\)\.lookups \}\)/);
+  assert.match(gameplay, /const spending = skipRules\(\);\s+const baseSegmentLookups = withFrontOrderFunction\(buildTaskLookups\(segmentBundle, \{ enabled: spending\.lookups \}\)/);
+  assert.match(gameplay, /const richSegmentLookups = withPoliticalWorldLookups\(baseSegmentLookups, \{\s*world: ledgerWorld, audience: SIMULATION_AUDIENCE, enabled: spending\.lookups,/);
+  assert.match(gameplay, /lookups: segmentLookups,/);
   assert.match(gameplay, /spending\.declares \?\? geminiDeclaresTaskFunction\(/);
   // (After its taskKey: contextDemand.test.js scans each call's options up to its first bracket.)
   assert.match(gameplay, /taskKey: mode === "auto" \? "autoJumpForward" : "jumpForward",\s+\/\/[^\n]*\n\s+spending: skipRules\(\),/);

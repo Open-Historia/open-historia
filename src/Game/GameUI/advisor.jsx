@@ -829,8 +829,8 @@ const formatAdvisorDate = (dateStr) => {
 // default shallow prop comparison skips everything else, including every
 // keystroke in the composer below.
 const AdvisorMessageRow = React.memo(({ msg, msgIndex, speakerName = "Advisor", canExecute = true, canDraft = true, canReviewActions = true, canReviewPublicStatements = false, threadId, allowedUnitTypes, chatDiffers, chatDir, actionStates, onOpenActions, onOpenProjects, onRetryProjects, onRetry, retrying, onDraftMessage, onDiscussPublicStatement, onDiscussAction, onProceedAction, onCancelAction, onExecuteInstitutionDraft, onPlaceDeployment }) => {
-    const { text, chartConfig, chartProblem, messageDrafts: parsedDrafts, publicDrafts, publicProblems, institutionDrafts, deployments } = msg.role === "advisor"
-        ? parseAdvisorReply(msg.text, { allowedUnitTypes: allowedUnitTypes ? allowedUnitTypes.split(",") : null, streaming: Boolean(msg.streaming) })
+    const { text, chartConfig, chartProblem, messageDrafts: parsedDrafts, publicDrafts, publicProblems, institutionDrafts, deployments, deployProblems } = msg.role === "advisor"
+        ? parseAdvisorReply(msg.text, { allowedUnitTypes: allowedUnitTypes ? allowedUnitTypes.split(",") : null, canPlaceDeployments: canExecute, streaming: Boolean(msg.streaming) })
         : { text: msg.text, chartConfig: null, chartProblem: "", messageDrafts: null, institutionDrafts: null, deployments: null };
     // Each letter's own id (advisorDrafts.js draftIdOf), which the message sent
     // from it carries: how its button knows it went.
@@ -909,6 +909,9 @@ const AdvisorMessageRow = React.memo(({ msg, msgIndex, speakerName = "Advisor", 
                 />
             ))}
             </div>
+        )}
+        {!msg.streaming && deployProblems?.length > 0 && (
+            <div role="status" style={{ marginTop: "0.5rem", fontSize: "0.72rem", opacity: 0.75 }}>{deployProblems.join(" ")}</div>
         )}
         {canExecute && deployments && deployments.length > 0 && (
             <div style={{ marginTop: "0.75rem", display: "flex", flexDirection: "column", gap: "0.4rem" }}>
@@ -1637,6 +1640,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
                     const staged = stageAdvisorGroupBatch(rawRecords, {
                         allowedUnitTypes: Array.isArray(moment.world?.allowedUnitTypes) ? moment.world.allowedUnitTypes : null,
                         currentActions: await readJson(JSON_URLS.actions, { force: true }),
+                        round: gameRound,
                         makeReplyId: () => "advisor-reply-" + (globalThis.crypto?.randomUUID?.()
                             || Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 14)),
                     });
@@ -1716,15 +1720,16 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             // reviewable, with none silently left as raw JSON in the message.
             const { actionsProposal, actionBlockProblems, chartProblem, draftProblems, institutionDraftProblems, deployProblems } = parseAdvisorReply(reply, {
                 allowedUnitTypes: Array.isArray(moment.world?.allowedUnitTypes) ? moment.world.allowedUnitTypes : null,
+                canPlaceDeployments: threadId === CHIEF_ADVISOR_THREAD,
             });
-            const { proposals: actionProposals, problems: invalidProposals } =
+            const { proposals: actionProposals, problems: invalidProposals, repeatProblems } =
                 canProposeActions
                     ? reviewAdvisorActionProposals(actionsProposal, replyId,
-                        await readJson(JSON_URLS.actions, { force: true }))
-                    : { proposals: [], problems: [] };
+                        await readJson(JSON_URLS.actions, { force: true }), { round: gameRound })
+                    : { proposals: [], problems: [], repeatProblems: [] };
             const actionsProblems = [
                 ...(completion.problem ? [completion.problem] : []),
-                ...actionBlockProblems, ...invalidProposals,
+                ...actionBlockProblems, ...invalidProposals, ...repeatProblems,
             ];
             // Same one-shot treatment for the projects board, with truncation
             // salvage: a full backfill of a long campaign is the one block big

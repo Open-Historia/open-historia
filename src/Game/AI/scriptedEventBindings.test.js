@@ -387,7 +387,10 @@ test("scripted identity survives normalization, folded provider schema, and nati
   const ensure=gameplay.indexOf("ensureScriptedEventsWithImpacts(candidate.events,due",reconcile);
   const check=gameplay.indexOf("validateScriptedEventBindings(candidate.events,due)",ensure);
   assert.ok(reconcile>0 && ensure>reconcile && check>ensure);
-  assert.match(gameplay,/candidate\.events=scripted\.events;\s*giveSegmentEventIds\(candidate\.events,segmentIndex\)/);
+  const adopted=gameplay.indexOf("candidate.events=scripted.events;",ensure);
+  const dedup=gameplay.indexOf("deduplicateAuthoredSlotEffects(candidate.events,due)",adopted);
+  const assign=gameplay.indexOf("giveSegmentEventIds(candidate.events,segmentIndex)",dedup);
+  assert.ok(adopted>ensure && dedup>adopted && assign>dedup && check>assign);
   assert.match(gameplay,/if \(state\.scriptedBindingFailure\) throw new Error\(state\.scriptedBindingFailure\)/);
   assert.match(gameplay,/shouldPreventDeterministicFallback\(error\) \|\| state\.scriptedBindingFailure/);
 });

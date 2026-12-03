@@ -284,6 +284,24 @@ const normalizePopulation = (value) => {
 };
 
 
+// Exact scope of a native assessed component. Reject ambiguous identities as a
+// whole; a partial list must never be treated as proof of the old territory.
+export const normalizeStatsTerritorialMembership = value => {
+  if (!Array.isArray(value)) return undefined;
+  const keys = new Set(), ids = new Set(), rows = [];
+  for (const row of value) {
+    const geography = clean(row?.geography), key = componentKey(geography);
+    if (!geography || keys.has(key) || !Array.isArray(row.regionIds) || !row.regionIds.length) return undefined;
+    const regionIds = [];
+    for (const id of row.regionIds) {
+      if (typeof id !== "string" || !id || id.trim() !== id || ids.has(id)) return undefined;
+      ids.add(id);regionIds.push(id);
+    }
+    keys.add(key);rows.push({geography,regionIds:regionIds.sort()});
+  }
+  return rows;
+};
+
 const MAX_ACCOUNTED_ECONOMIC_EVENTS = 64;
 const MAX_SEMANTIC_SPLIT_COMPONENTS = 64;
 
@@ -322,6 +340,26 @@ export const normalizeCountryStatContinuity = (value) => {
     if (keys.length) out.customNativeAssessmentKeys = keys;
   }
   if (territorialFingerprint) out.territorialFingerprint = territorialFingerprint;
+  if (value.territorialMembership !== undefined) {
+    // An explicitly invalid/empty replacement cannot resurrect older evidence
+    // through mergeCountryStatContinuity.
+    out.territorialMembership = normalizeStatsTerritorialMembership(value.territorialMembership) ?? [];
+  }
+  if(value.territorialScopeReview!==undefined){
+    const review=value.territorialScopeReview;
+    const validText=text=>typeof text==="string"&&text.trim()&&text.length<=1200;
+    if(!review || !validText(review.source) || !/^[0-9a-f]{64}$/.test(review.digest??"")
+      || !isGameDate(review.date) || !Number.isSafeInteger(review.round) || review.round<0
+      || !Array.isArray(review.additionSources)
+      || review.additionSources.some(row=>!validText(row?.source)||!Array.isArray(row.regionIds)
+        || !row.regionIds.length||row.regionIds.some(id=>typeof id!=="string"||!id||id.trim()!==id))){
+      throw new Error("Malformed native territorial scope review provenance.");
+    }
+    const ids=review.additionSources.flatMap(row=>row.regionIds);
+    if(new Set(ids).size!==ids.length)throw new Error("Malformed native territorial scope review provenance.");
+    out.territorialScopeReview={date:review.date,round:review.round,source:review.source,digest:review.digest,
+      additionSources:review.additionSources.map(row=>({regionIds:[...row.regionIds].sort(),source:row.source}))};
+  }
   if (Number.isInteger(populationCalibrationVersion) && populationCalibrationVersion > 0) {
     out.populationCalibrationVersion = populationCalibrationVersion;
   }
@@ -1090,6 +1128,8 @@ export const mergeCountryStatPatch = (
     if (replaceComponents && patchHasExplicitComponents && assessed) {
       merged.continuity.progressionBlocked = false;
       merged.continuity.lastProgressedDate = assessed;
+      const scope = mergeCountryStatContinuity(patch.continuity, continuity)?.territorialMembership;
+      if (scope === undefined) delete merged.continuity.territorialMembership;
     }
   }
   if (components.length && populationPatch) {

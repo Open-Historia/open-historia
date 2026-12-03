@@ -17,7 +17,7 @@ import {
 import StatsColorBandsEditor from "./StatsColorBandsEditor.jsx";
 import CharacterLimitCounter from "./CharacterLimitCounter.jsx";
 import StatsDeletionReview from "./StatsDeletionReview.jsx";
-import { statsRemovalDependencies, removeStatsItem } from "./advancedStatsDraft.js";
+import { statsRemovalDependencies, removeStatsItem, customizeStats } from "./advancedStatsDraft.js";
 import { uiString } from "../../runtime/translator.js";
 import { useTouchPrimary } from "../../runtime/mobileUi.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
@@ -385,7 +385,7 @@ const StatsSheetEditor = ({ value, onChange }) => {
     setEditingStatKey("");
     setEditingSectionKey("");
     const restored = lastCustomSectionsRef.current;
-    onChange?.(restored ? { custom: true, version: 2, sections: restored } : defaultCustomStatSheetDefinition());
+    onChange?.(restored ? { custom: true, version: 2, sections: restored } : customizeStats());
   };
 
   // Replaces every section, stat, description and AI guidance at once: asked first.

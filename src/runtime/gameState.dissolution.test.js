@@ -139,3 +139,75 @@ test("Haze: a renamed dissolved polity cannot acquire a new Stats sheet through 
  assert.equal(restored.polityOverrides[name].status,"active");
  assert.equal(restored.countryStats[name].customStats.unity,50);
 });
+
+test("N057: the explicit single heir succeeds active structures without losing historical records", async()=>{
+ const {normalizeWorldState}=await import("./gameState.js");
+ const {buildMarkerFeatureCollection}=await import("../Game/Map/markerFeatures.js");
+ const marker=(id,ownerCode,status="active")=>({id,name:id,ownerCode,status,kind:"port",lng:24,lat:57,note:"Preserve original",aliases:["Old "+id],createdAt:"2026-01-01T00:00:00Z",sourceEventIds:["old"]});
+ const before=normalizeWorldState({...world(),markers:[marker("port",JUNTA),marker("damaged",JUNTA,"damaged"),marker("foreign","Latvia"),marker("ruins",JUNTA,"destroyed"),marker("historic",JUNTA,"abandoned")]});
+ const snapshot=JSON.stringify(before);
+ const next=applyEventImpactsToWorld({world:before,events:[dissolving([{regionId:"r1",fromCode:JUNTA,toCode:UNION}])]}).world;
+ assert.equal(next.markers.length,5);
+ for(const id of ["port","damaged"]){
+  const row=next.markers.find(m=>m.id===id),old=before.markers.find(m=>m.id===id);
+  assert.equal(row.ownerCode,UNION);assert.equal(row.status,old.status);
+  for(const key of ["name","lng","lat","note","aliases","createdAt","kind"])assert.deepEqual(row[key],old[key]);
+  assert.deepEqual(row.sourceEventIds,["old","e1"]);
+ }
+ for(const id of ["foreign","ruins","historic"])assert.deepEqual(next.markers.find(m=>m.id===id),before.markers.find(m=>m.id===id));
+ assert.equal(buildMarkerFeatureCollection(next.markers).features.find(f=>f.id==="port").properties.ownerCode,UNION);
+ assert.equal(JSON.stringify(before),snapshot);
+ assert.deepEqual(normalizeWorldState(JSON.parse(JSON.stringify(next))).markers,next.markers);
+});
+test("N057: partition or no heir retains an inactive facility without pretending an active owner survives",async()=>{
+ const {normalizeWorldState,dissolvePolity}=await import("./gameState.js");
+ const marker={id:"base",name:"Base",kind:"airfield",ownerCode:JUNTA,status:"active",lng:24,lat:57,note:"Preserve"};
+ const w=normalizeWorldState({...world(),markers:[marker]});
+ assert.equal(dissolvePolity(w,JUNTA,{heir:UNION,heirOf:id=>id==="r1"?"Latvia":UNION,date:"1991-08-22"}),true);
+ assert.equal(w.markers.length,1);assert.equal(w.markers[0].status,"inactive");
+ assert.equal(w.markers[0].ownerCode,JUNTA);assert.equal(w.markers[0].note,"Preserve");
+ const gone=normalizeWorldState({polityOverrides:world().polityOverrides,markers:[marker]});
+ assert.equal(dissolvePolity(gone,JUNTA,{date:"1991-08-22"}),true);
+ assert.equal(gone.markers[0].status,"inactive");
+});
+test("N057: ordinary occupation and refused dissolution do not transfer marker ownership",async()=>{
+ const {normalizeWorldState}=await import("./gameState.js");
+ const w=normalizeWorldState({...world(),markers:[{id:"base",name:"Base",ownerCode:JUNTA,kind:"airfield",lng:24,lat:57}]});
+ const event={id:"e2",date:"1991-08-22",title:"Occupation",description:"The Union takes control.",impacts:{regionControlOps:[{op:"control",regionId:"r1",fromCode:JUNTA,toCode:UNION}]}};
+ const occupied=applyEventImpactsToWorld({world:w,events:[event]}).world;
+ assert.deepEqual(occupied.markers,w.markers);
+ const refused=applyEventImpactsToWorld({world:w,events:[dissolving([])]}).world;
+ assert.deepEqual(refused.markers,w.markers);
+});
+test("N057: event marker mutations cannot recreate an active facility for a dissolved owner",async()=>{
+ const {normalizeWorldState}=await import("./gameState.js");
+ const w=normalizeWorldState({...world(),markers:[{id:"base",name:"Base",ownerCode:JUNTA,kind:"airfield",lng:24,lat:57}]});
+ const event=dissolving([{regionId:"r1",fromCode:JUNTA,toCode:UNION}]);
+ event.impacts.markerOps=[
+  {op:"update",markerId:"base",ownerCode:JUNTA},
+  {op:"build",id:"ghost",name:"Ghost",ownerCode:JUNTA,lng:25,lat:58},
+  {op:"build",id:"valid",name:"Valid",ownerCode:"Latvia",lng:25,lat:58}
+ ];
+ const next=applyEventImpactsToWorld({world:w,events:[event]}).world;
+ assert.equal(next.markers.find(m=>m.id==="base").ownerCode,UNION);
+ assert.equal(next.markers.some(m=>m.id==="ghost"),false);
+ assert.equal(next.markers.find(m=>m.id==="valid").ownerCode,"Latvia");
+});
+
+test("N057: a partition fallback is not a facility heir, even when no mapped land remains",async()=>{
+ const {normalizeWorldState,dissolvePolity}=await import("./gameState.js");
+ const w=normalizeWorldState({polityOverrides:world().polityOverrides,markers:[
+  {id:"m",name:"Base",ownerCode:JUNTA,status:"active",lng:24,lat:57}
+ ]});
+ assert.equal(dissolvePolity(w,JUNTA,{heir:UNION,heirOf:()=>"",date:"1991-08-22"}),true);
+ assert.equal(w.markers[0].status,"inactive");
+ assert.equal(w.markers[0].ownerCode,JUNTA);
+ const next=applyEventImpactsToWorld({world:w,events:[{id:"later",date:"1991-08-23",title:"Reopen",description:"A proposed reopening.",impacts:{markerOps:[
+  {op:"update",markerId:"m",status:"active"},
+ ]}}]}).world;
+ assert.equal(next.markers[0].status,"inactive");
+ const assigned=applyEventImpactsToWorld({world:next,events:[{id:"assign",date:"1991-08-24",title:"Facility reopened",description:"Latvia assumes operation.",impacts:{markerOps:[
+  {op:"update",markerId:"m",ownerCode:"Latvia",status:"active"},
+ ]}}]}).world;
+ assert.equal(assigned.markers[0].status,"active");assert.equal(assigned.markers[0].ownerCode,"Latvia");
+});

@@ -15,7 +15,7 @@ test("a skip's events are sent with impacts required", () => {
   assert.ok(!(tool.schema.properties.events.items.required ?? []).includes("impacts"), "the stored contract leaves it optional");
   const sent = withEventImpacts(tool);
   // (And its one-line digest, for the same reason: below.)
-  assert.deepEqual(sent.schema.properties.events.items.required, [...(tool.schema.properties.events.items.required ?? []), "impacts", "digest", "politicalClaims"]);
+  assert.deepEqual(sent.schema.properties.events.items.required, [...(tool.schema.properties.events.items.required ?? []), "impacts", "digest", "politicalClaims", "concerns"]);
   assert.equal(withEventImpacts(sent), sent, "asked twice, the same tool");
   const other = getGameplayTool("countryStatSheet");
   assert.equal(withEventImpacts(other), other, "a tool with no events is handed back as it is");

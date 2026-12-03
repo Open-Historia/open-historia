@@ -14,7 +14,7 @@ test("world-change validation reports incomplete timeline politics but preserves
   assert.match(gameplay, /if \(politicalIssues\.length && strict\) return politicalIssues\[0\]\.message;/);
   assert.match(gameplay, /if \(politicalIssues\.length\) throw politicalClaimRepairHoldError\(politicalIssues\[0\]\.message\)/);
   assert.match(gameplay, /preparePoliticalClaimContext\(candidate,\{partial:true\}\)/);
-  assert.match(gameplay, /if\(gracefulTimeline\)\{\s*for\(const issue of politicalIssues\)noteReceipt/);
+  assert.match(gameplay, /if\(gracefulTimeline\)\{\s*for\(const issue of politicalIssues\)\{[\s\S]*?event\.politicalOutcomeIncomplete=true;\s*noteReceipt/);
   assert.match(gameplay, /operations remain the only state authority; incomplete claims are reported/);
 });
 
