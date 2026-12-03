@@ -203,6 +203,9 @@ export const createForcesRun = (input = {}, from = null) => {
     // (And of the wars alone: who is at peace with whom, for what an order makes an incursion on.)
     warRelations: relationsOf({ wars: input.wars, access: input.access, kinOf: input.kinOf }),
     incursionPairs,
+    // (A number that changes whenever the incursions are read again: what was asked of who is hostile to whom is
+    // kept until then, parties.js; and the run's views of a country's enemies, lines.js foesNear.)
+    incursionStamp,
     // Each incursion made in the run, by "owner|victim": { by, on, date, regions: Set of region names }.
     incursionLog: new Map(),
     holders: holdersOf(atlas, input),

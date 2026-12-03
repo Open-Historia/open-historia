@@ -74,7 +74,7 @@ import { attackOf, defenceOf, presses } from "./combat.js";
 import { KM_PER_DEGREE, cosine, cosineOfDegrees, kmBetween, localKm, offsetBy, pointBetween, sine } from "./globe.js";
 import { ashore } from "./ashore.js";
 import { mayStand } from "./march.js";
-import { fileNearby } from "./nearby.js";
+import { fileNearby, foesNear } from "./nearby.js";
 import { takeable } from "./taking.js";
 
 const RAD = 3.141592653589793 / 180;
@@ -158,9 +158,10 @@ export const nearestOnWay = (measure, way, lng, lat) => {
 const offWay = (measure, way, place) => nearestOnWay(measure, way, place[0], place[1]).km;
 
 // The formations within so many kilometres of a place that a test says yes to: by the run's sheet of squares, or
-// region by region where the map is measured its own way (nearby.js).
-const troopsNear = (run, lng, lat, km, keep = () => true) => {
-  const found = run.nearby ? run.nearby.near(lng, lat, km) : run.atlas.regionsNear(lng, lat, km).flatMap((region) => run.byRegion.get(region) ?? []);
+// region by region where the map is measured its own way (nearby.js). (`foesOf`: a country all of them are hostile
+// to, its enemies alone looked among: nearby.js foesNear.)
+const troopsNear = (run, lng, lat, km, keep = () => true, foesOf = "") => {
+  const found = run.nearby ? (foesOf ? foesNear(run, foesOf, lng, lat, km) : run.nearby.near(lng, lat, km)) : run.atlas.regionsNear(lng, lat, km).flatMap((region) => run.byRegion.get(region) ?? []);
   return found.filter((other) => !other.gone && other.region >= 0 && keep(other) && kmBetween(lng, lat, other.lng, other.lat, run.atlas.measure) <= km);
 };
 
@@ -171,7 +172,7 @@ const troopsNear = (run, lng, lat, km, keep = () => true) => {
 // `owner`. What a group brings against him is counted the same way: combat.js attackOf, 1 for an ordinary formation.
 const resistanceAt = (run, owner, enemy) => {
   let worth = 0;
-  for (const other of troopsNear(run, enemy.lng, enemy.lat, CLUSTER_REACHES * CONTACT_KM[run.era], (one) => run.relations.hostile(owner, one.owner))) {
+  for (const other of troopsNear(run, enemy.lng, enemy.lat, CLUSTER_REACHES * CONTACT_KM[run.era], (one) => run.relations.hostile(owner, one.owner), owner)) {
     const standing = !other.out && !presses(other);
     worth += ((other.strength / 100) * defenceOf(run, other, standing)) / (standing && other.mode !== "ease" ? DEFENDER_EDGE : 1);
   }
@@ -373,7 +374,7 @@ const groupDay = (run, order, named) => {
   for (const troop of keenOnes) {
     if (centres.some((centre) => kmBetween(centre.lng, centre.lat, troop.lng, troop.lat, measure) <= step)) continue;
     centres.push(troop);
-    for (const other of troopsNear(run, troop.lng, troop.lat, corridor + budget / 2 + step, hostile)) foes.add(other);
+    for (const other of troopsNear(run, troop.lng, troop.lat, corridor + budget / 2 + step, hostile, owner)) foes.add(other);
     for (const region of atlas.regionsNear(troop.lng, troop.lat, corridor + step)) regions.add(region);
   }
   const enemies = [...foes].sort((one, other) => one.at - other.at);
@@ -396,7 +397,7 @@ const groupDay = (run, order, named) => {
       if (!mayGo(foe.region)) continue;
       // (No more than can bear on him: those of its side in contact with him pressing a fight, and those sent at him.)
       let bearing = run.upon.get(foe) ?? 0;
-      for (const other of troopsNear(run, foe.lng, foe.lat, reach)) if (presses(other) && run.relations.hostile(other.owner, foe.owner)) bearing += 1;
+      for (const other of troopsNear(run, foe.lng, foe.lat, reach, () => true, foe.owner)) if (presses(other) && run.relations.hostile(other.owner, foe.owner)) bearing += 1;
       const wanted = Math.min(left, FRONTAGE - Math.min(FRONTAGE, bearing));
       if (wanted <= 0) continue;
       const helpers = takers([foe.lng, foe.lat], corridor - reach, (other) => other !== troop).slice(0, wanted);
