@@ -89,9 +89,19 @@ const gunsKept = (run) => {
 //   key   what the place is kept by for the day, where it is one of the map's own (a region's inside, a crossing)
 export const underGuns = (run, side, lng, lat, key = "") => {
   const { atlas, ground, holders, relations } = run;
-  const kept = gunsKept(run);
-  const asked = key ? `${nameKey(side)}|${key}` : "";
-  if (asked && kept.has(asked)) return kept.get(asked);
+  const guns = gunsKept(run);
+  // (By the side, then the place: no word is made to ask it by.)
+  const sideKey = nameKey(side);
+  let kept = null;
+  if (key) {
+    kept = guns.get(sideKey);
+    if (!kept) {
+      kept = new Map();
+      guns.set(sideKey, kept);
+    }
+    const known = kept.get(key);
+    if (known !== undefined) return known;
+  }
   const enemy = (name) => Boolean(name) && relations.hostile(side, name);
   const enemyIn = (region) => {
     const near = `${nameKey(side)}|${region}`;
@@ -132,7 +142,7 @@ export const underGuns = (run, side, lng, lat, key = "") => {
       if (region >= 0 && enemyIn(region) && enemy(ground.holderAt(x, y, region))) found = true;
     }
   }
-  if (asked) kept.set(asked, found);
+  if (kept) kept.set(key, found);
   return found;
 };
 // What `km` of supply carried from one place to another counts as: CORRIDOR_COST times over for the share of its two
@@ -145,7 +155,16 @@ export const carriedKm = (run, side, from, to, km) => {
 };
 // A region's inside place, and a place of a border, as carriedKm's ends.
 const insideEnd = (atlas, region) => [atlas.regions[region].at[0], atlas.regions[region].at[1], `r${region}`];
-const crossingEnd = (place, link, at) => [place[0], place[1], `l${link.index}|${at}`];
+// (Each border's ends made once a map, kept with its link: every formation's carts are asked of them every morning.)
+const crossingEnd = (place, link, at) => {
+  if (!link.ends) link.ends = new Map();
+  let end = link.ends.get(at);
+  if (!end || end[0] !== place[0] || end[1] !== place[1]) {
+    end = [place[0], place[1], `l${link.index}|${at}`];
+    link.ends.set(at, end);
+  }
+  return end;
+};
 
 // The levels of every region as a run begins: 1 for all but those the world kept as less.
 export const readLevels = (atlas, lines) => {
