@@ -141,8 +141,13 @@ const AchievementBlockEditor = ({ program, kind = "achievement", variables = [],
         try {
           Blockly.serialization.workspaces.load(programToBlocks(program), workspace);
           // The scripts in a column, none over another (their heights are known
-          // only once drawn), in the order they were written.
-          workspace.cleanUp();
+          // only once drawn), in the order they were written, clear of the menu's edge.
+          let top = 24;
+          for (const block of workspace.getTopBlocks(true)) {
+            const at = block.getRelativeToSurfaceXY();
+            block.moveBy(24 - at.x, top - at.y);
+            top += block.getHeightWidth().height + 36;
+          }
         } finally {
           Blockly.Events.enable();
         }
