@@ -9,7 +9,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { CASCADE_MOST, checkSaveMods, createProgramSession } from "./programSession.js";
+import { CASCADE_MOST, MOST_MESSAGES_PER_BATCH, MOST_QUEUED_PER_MOD, checkSaveMods, createProgramSession } from "./programSession.js";
 import { blankMod, modSaveRecord, normalizeMod } from "./mods.js";
 import { parseProgramText } from "./text.js";
 
@@ -143,4 +143,44 @@ test("an old save, with no program events and no mods, runs nothing and writes n
   assert.equal("programState" in plan.world, false);
   // And a save that records no mods has nothing missing or changed.
   assert.deepEqual(checkSaveMods(undefined, [faith]), { entries: [], missing: [], changed: [] });
+});
+
+// --- Review of 2026-12-03: what one batch may cost and say -------------------------
+
+test("one batch carries out at most its share of world changes, across every round its actions set off, and says a bounded few words", () => {
+  const flood = normalizeMod({
+    ...blankMod({ name: "Flood" }),
+    programs: [{ id: "main", name: "Main", program: program(`when game start {
+  repeat 1000 {
+    changeStat("France", "stability", 0.01)
+    message("Again")
+  }
+}
+when scripted event {
+  repeat 1000 {
+    changeStat("Spain", "stability", 0.01)
+  }
+}
+when region changed {
+  repeat 1000 {
+    changeStat("Spain", "stability", 0.01)
+  }
+}`, "mod") }],
+  }).mod;
+  const session = createProgramSession({ game: { id: "g9" }, mods: [flood] });
+  const world = baseWorld();
+  session.begin(docsAt("1900-01-01", 1, world), { catalog });
+  const plan = session.apply(world, { triggers: [{ type: "game_start", payload: {} }], context: session.read(docsAt("1900-01-01", 1, world)).context }, { date: "1900-01-01", round: 1, regionCatalog: catalog });
+  const changes = plan.refused.filter((entry) => entry.reason === "too-many-actions").length;
+  assert.ok(changes > 0, "the rest were refused");
+  assert.ok(plan.messages.filter((message) => message.kind !== "ui").length <= MOST_MESSAGES_PER_BATCH, `${plan.messages.length} messages`);
+});
+
+test("a stage's messages to its game side are bounded while they wait to be heard", () => {
+  const session = createProgramSession({ game: { id: "g10" }, mods: [faith] });
+  for (let index = 0; index < 5000; index += 1) session.stageMessage(faith.id, `m${index}`);
+  const world = baseWorld();
+  session.begin(docsAt("1900-01-01", 1, world), { catalog });
+  const reading = session.read(docsAt("1900-01-01", 1, world));
+  assert.ok(reading.triggers.filter((trigger) => trigger.type === "stage_message").length <= MOST_QUEUED_PER_MOD);
 });
