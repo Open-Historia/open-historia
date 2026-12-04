@@ -16,7 +16,11 @@ pub const MAX_LAYERS: usize = 120;
 pub const MAX_NAME: usize = 60;
 pub const MAX_TEXT: usize = 120;
 pub const MAX_PATH_DATA: usize = 60_000;
+/// Largest artwork a saved design may carry (read back as it was saved).
 pub const MAX_ART: usize = 200_000;
+/// Largest artwork an import makes: an artwork is saved twice (the picture and the design), so a
+/// larger one could be imported but never saved within the policy's `maxBytes`.
+pub const MAX_IMPORT_ART: usize = 110_000;
 pub const MAX_IMAGE: usize = 3_000_000;
 pub const MAX_RATIO_TERM: u32 = 40;
 
@@ -339,7 +343,13 @@ impl Layer {
                 if d.len() > MAX_PATH_DATA {
                     return None;
                 }
-                kurbo::BezPath::from_svg(&d).ok()?;
+                let path = kurbo::BezPath::from_svg(&d).ok()?;
+                // The creator writes path data in the unit box (-0.5..0.5); anything far outside
+                // it (or not finite) would only break the booleans.
+                let bb = kurbo::Shape::bounding_box(&path);
+                if ![bb.x0, bb.y0, bb.x1, bb.y1].iter().all(|v| v.is_finite() && v.abs() <= 4.0) {
+                    return None;
+                }
                 self.d = Some(d);
             }
             Kind::Text => {

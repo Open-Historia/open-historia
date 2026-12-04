@@ -3,14 +3,19 @@
 // unchanged except for their Cargo.toml (workspace inheritance written out), and
 // records a SHA-256 for every copied file. `--check` compares the vendored tree
 // with the manifest instead of copying, so a hand edit to upstream code fails.
+// `--verify-upstream` does that and then fetches VectorCraft at the pinned
+// commit and compares the manifest with upstream itself, so an edit to a file
+// together with its hash in the manifest fails too (CI runs this one).
 //
 //   node scripts/flagcraft/vendor-vectorcraft.mjs <vectorcraft checkout>
 //   node scripts/flagcraft/vendor-vectorcraft.mjs --check
+//   node scripts/flagcraft/vendor-vectorcraft.mjs --verify-upstream   (needs git and the network)
 //
 // VectorCraft: https://github.com/storytold/vectorcraft (MIT OR Apache-2.0).
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -102,6 +107,39 @@ function check() {
   console.log(`vendored VectorCraft ${VECTORCRAFT_COMMIT.slice(0, 12)}: ${Object.keys(manifest.files).length} files match`);
 }
 
+// Every manifest entry against VectorCraft itself, fetched at the pinned commit; and no upstream
+// source file of a vendored crate left out.
+function verifyUpstream() {
+  check();
+  const manifest = JSON.parse(fs.readFileSync(MANIFEST, "utf8"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vectorcraft-"));
+  try {
+    const git = (...args) => execFileSync("git", ["-C", dir, ...args], { stdio: ["ignore", "ignore", "inherit"] });
+    git("init", "-q");
+    git("fetch", "-q", "--depth", "1", manifest.upstream, VECTORCRAFT_COMMIT);
+    git("-c", "advice.detachedHead=false", "checkout", "-q", "FETCH_HEAD");
+    const upstreamOf = (rel) => (ROOT_FILES.includes(rel) ? rel : `crates/${rel}`);
+    const problems = [];
+    for (const [rel, hash] of Object.entries(manifest.files)) {
+      const file = path.join(dir, upstreamOf(rel));
+      if (!fs.existsSync(file)) problems.push(`not upstream: ${rel}`);
+      else if (sha(file) !== hash) problems.push(`differs from upstream: ${rel}`);
+    }
+    for (const key of Object.keys(CRATES)) {
+      for (const f of walk(path.join(dir, "crates", key, "src"))) {
+        if (!(`${key}/src/${f}` in manifest.files)) problems.push(`upstream file not vendored: ${key}/src/${f}`);
+      }
+    }
+    if (problems.length) {
+      console.error(problems.join("\n"));
+      process.exit(1);
+    }
+    console.log(`vendored VectorCraft: all ${Object.keys(manifest.files).length} files equal upstream ${VECTORCRAFT_COMMIT.slice(0, 12)}`);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 function vendor(checkout) {
   const head = execFileSync("git", ["-C", checkout, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
   if (head !== VECTORCRAFT_COMMIT) {
@@ -128,8 +166,9 @@ function vendor(checkout) {
 }
 
 if (process.argv[2] === "--check") check();
+else if (process.argv[2] === "--verify-upstream") verifyUpstream();
 else if (process.argv[2]) vendor(path.resolve(process.argv[2]));
 else {
-  console.error("usage: vendor-vectorcraft.mjs <vectorcraft checkout> | --check");
+  console.error("usage: vendor-vectorcraft.mjs <vectorcraft checkout> | --check | --verify-upstream");
   process.exit(2);
 }
