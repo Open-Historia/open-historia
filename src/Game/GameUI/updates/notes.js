@@ -238,7 +238,7 @@ const NEW_UPDATES = [
     // a game the cheats changed (the owner's rulings, 2026-12-01).
     id: "2026-12-achievements",
     kind: "major",
-    date: "2026-12-01",
+    date: "2026-12-03",
     channel: "alpha",
     banners: [
       {
