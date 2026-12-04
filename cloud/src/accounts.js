@@ -151,6 +151,8 @@ export const accessClaims = (row, config, sessionId) => {
     role: row.role,
     tv: row.token_version,
     sid: sessionId,
+    // A verified identity: Google's, or an email proved by a sender.
+    ...(row.google_sub || row.email_verified ? { vi: 1 } : {}),
     iat: now,
     exp: now + config.accessTtlSeconds,
     ...(inForce(row.mp_ban_until, now) ? { mb: Number(row.mp_ban_until), mbr: String(row.mp_ban_reason || "").slice(0, 300) } : {}),

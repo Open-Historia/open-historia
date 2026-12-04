@@ -101,3 +101,17 @@ test("I7: a mute reaches an open socket, takes its rooms down, and a muted accou
   const hosted = await hostRoom(lobby, undefined, {}, { connect: { account: host.account } });
   assert.ok(hosted.room.roomId);
 });
+
+test("I6: with OH_LOBBY_VERIFIED_ONLY on, an account with an unverified email cannot open a public lobby socket", async () => {
+  __resetGoogleKeys();
+  const env = fakeEnv({ ...GOOGLE, OH_LOBBY_VERIFIED_ONLY: "on" });
+  const ada = await makeAccount(env, { email: "ada@example.test", name: "Ada" });
+  const socket = (token) => call(env, "GET", "/v1/lobby/ws", { headers: { Upgrade: "websocket", "Sec-WebSocket-Protocol": `oh-lobby.v1, bearer.${token}` } });
+  const refused = await socket(ada.token);
+  assert.equal(refused.status, 403);
+  assert.equal(refused.data.error, "verify-identity");
+  const kim = await fakeGoogle({ sub: "g-kim", email: "kim@gmail.test", name: "Kim" });
+  const answer = await (await googleSignIn(googleRequest({ code: "c", verifier: VERIFIER }), env, readConfig(env), { fetchImpl: kim.fetchImpl })).json();
+  const opened = await socket(answer.access);
+  assert.notEqual(opened.status, 403);
+});

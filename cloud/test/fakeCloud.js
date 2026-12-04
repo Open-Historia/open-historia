@@ -72,13 +72,14 @@ export class FakeD1 {
   prepare(sql) {
     return new FakeStatement(this, sql);
   }
-  pause() {
-    return this.latencyMs ? new Promise((resolve) => setTimeout(resolve, this.latencyMs)) : null;
+  // `batchLatencyMs`: a batch's round trip, when it is slower than one call's.
+  pause(ms = this.latencyMs) {
+    return ms ? new Promise((resolve) => setTimeout(resolve, ms)) : null;
   }
   // D1's batch is one transaction: all or nothing. `latencyMs` (tests of
   // races) makes every call take a round trip, the way real D1 does.
   async batch(statements) {
-    await this.pause();
+    await this.pause(this.batchLatencyMs ?? this.latencyMs);
     this.sqlite.exec("BEGIN");
     try {
       const out = statements.map((statement) => statement.runSync());

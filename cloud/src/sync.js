@@ -19,7 +19,9 @@
 // fee; D1 holds one small row per item, written only when the item changed.
 // Chunks nothing points at any more are deleted by the hourly cron, a day after
 // they stop being referenced (so an upload is never collected before the
-// commit that names it).
+// commit that names it, and a commit never points at a collected chunk).
+// R2 writes are bounded per account and per day (uploadChunks): R2 bills
+// writes past its free allowance.
 //
 // Batch framing, both ways: repeated [u8 id length][id, ASCII][u32 little-endian byte count][bytes].
 
@@ -80,10 +82,17 @@ export const decodeFrames = (buffer, { maxEntries = MAX_BATCH_CHUNKS, maxEntry =
   return entries;
 };
 
-const syncUser = async (db, account) => {
-  await db.prepare("INSERT OR IGNORE INTO sync_users (account_id) VALUES (?)").bind(account).run();
-  return db.prepare("SELECT rev, used_bytes, gc_due FROM sync_users WHERE account_id = ?").bind(account).first();
+// The account's sync row, made at its first upload or commit, and only for an
+// account that exists: a deleted account's other devices cannot bring it back
+// (with its R2 objects) after the cron has purged it.
+const ensureSyncUser = async (db, account) => {
+  await db.prepare("INSERT OR IGNORE INTO sync_users (account_id) SELECT ?1 WHERE EXISTS (SELECT 1 FROM accounts WHERE id = ?1)").bind(account).run();
+  const user = await db.prepare("SELECT rev, used_bytes FROM sync_users WHERE account_id = ?").bind(account).first();
+  if (!user) fail(401, "deleted", "This account no longer exists.");
+  return user;
 };
+
+const utcDay = (seconds = nowSeconds()) => new Date(seconds * 1000).toISOString().slice(0, 10);
 
 const rowOut = (row) => ({
   id: row.item_id,
@@ -97,17 +106,22 @@ const rowOut = (row) => ({
 });
 
 // GET /v1/sync/index?since=<rev>
+// The account's revision and the rows past `since` are read in one batch,
+// which D1 runs as one transaction, as a commit writes its revision and its
+// rows: so the revision answered never counts a row this answer does not
+// carry, and a device that stores it never skips that row.
 export const syncIndex = async (request, env, config, auth, url) => {
   const since = Math.max(0, Math.trunc(Number(url.searchParams.get("since")) || 0));
-  const user = await syncUser(env.DB, auth.sub);
-  const { results } = await env.DB.prepare(
-    "SELECT * FROM sync_items WHERE account_id = ? AND rev > ? ORDER BY rev LIMIT ?",
-  ).bind(auth.sub, since, INDEX_PAGE + 1).all();
-  const rows = results || [];
+  const [userAnswer, rowsAnswer] = await env.DB.batch([
+    env.DB.prepare("SELECT rev, used_bytes FROM sync_users WHERE account_id = ?").bind(auth.sub),
+    env.DB.prepare("SELECT * FROM sync_items WHERE account_id = ? AND rev > ? ORDER BY rev LIMIT ?").bind(auth.sub, since, INDEX_PAGE + 1),
+  ]);
+  const user = userAnswer?.results?.[0] ?? { rev: 0, used_bytes: 0 };
+  const rows = rowsAnswer?.results || [];
   const more = rows.length > INDEX_PAGE;
   const items = rows.slice(0, INDEX_PAGE).map(rowOut);
   return json({
-    rev: more ? items.at(-1).rev : user.rev,
+    rev: more ? items.at(-1).rev : Math.max(since, Number(user.rev || 0)),
     more,
     used: Number(user.used_bytes || 0),
     quota: config.syncQuotaBytes,
@@ -116,25 +130,73 @@ export const syncIndex = async (request, env, config, auth, url) => {
   });
 };
 
-// POST /v1/sync/chunks: stores each chunk under the account. 413 "quota" when
-// the account would go past its quota (the screen says so, with the numbers).
+// Gives back what an upload reserved, when its writes to R2 failed.
+const release = (db, account, day, bytes, puts) => db.batch([
+  db.prepare("UPDATE sync_users SET used_bytes = MAX(0, used_bytes - ?1), puts = MAX(0, puts - ?2) WHERE account_id = ?3 AND put_day = ?4").bind(bytes, puts, account, day),
+  db.prepare("UPDATE cloud_budget SET puts = MAX(0, puts - ?1) WHERE day = ?2").bind(puts, day),
+]);
+
+// POST /v1/sync/chunks: stores each chunk the account does not hold yet.
+//   - A chunk it holds (sync_chunks) is skipped: neither written to R2 again
+//     nor counted again.
+//   - The space and the day's writes are RESERVED in one conditional update
+//     before anything is written, so uploads sent together cannot pass the
+//     quota between them; 413 "quota" says the numbers.
+//   - R2 writes are bounded per account and for everyone together, per UTC
+//     day (OH_SYNC_PUTS_PER_DAY, OH_SYNC_PUTS_PER_DAY_TOTAL): R2 bills writes
+//     past its free allowance. 429 "sync-daily-limit", 503 "sync-busy".
+// The chunk's row is written only once R2 holds it, so a row always means
+// the object exists (a commit may point at it, and an upload skip it).
 export const uploadChunks = async (request, env, config, auth) => {
   const length = Number(request.headers.get("Content-Length") || 0);
   if (length > MAX_BATCH_BYTES) fail(413, "too-large", "Upload in smaller batches.");
   const body = new Uint8Array(await request.arrayBuffer());
   if (body.length > MAX_BATCH_BYTES) fail(413, "too-large", "Upload in smaller batches.");
-  const entries = decodeFrames(body);
-  const user = await syncUser(env.DB, auth.sub);
-  const incoming = entries.reduce((sum, entry) => sum + entry.bytes.byteLength, 0);
-  const used = Number(user.used_bytes || 0);
-  if (used + incoming > config.syncQuotaBytes) {
-    fail(413, "quota", "Your synced things have reached the space your account has.", { used, quota: config.syncQuotaBytes });
+  const entries = [...new Map(decodeFrames(body).map((entry) => [entry.id, entry])).values()];
+  const db = env.DB;
+  const user = await ensureSyncUser(db, auth.sub);
+  const { results: heldRows } = await db.prepare("SELECT chunk_id FROM sync_chunks WHERE account_id = ? AND chunk_id IN (SELECT value FROM json_each(?))")
+    .bind(auth.sub, JSON.stringify(entries.map((entry) => entry.id))).all();
+  const held = new Set((heldRows || []).map((row) => row.chunk_id));
+  const fresh = entries.filter((entry) => !held.has(entry.id));
+  if (!fresh.length) return json({ stored: 0, used: Number(user.used_bytes || 0), quota: config.syncQuotaBytes });
+  const incoming = fresh.reduce((sum, entry) => sum + entry.bytes.byteLength, 0);
+  const puts = fresh.length;
+  const day = utcDay();
+  const budget = await db.prepare(
+    `INSERT INTO cloud_budget (day, puts) VALUES (?1, ?2)
+     ON CONFLICT(day) DO UPDATE SET puts = puts + excluded.puts WHERE puts + excluded.puts <= ?3 RETURNING puts`,
+  ).bind(day, puts, config.syncPutsPerDayTotal).first();
+  if (!budget || Number(budget.puts) > config.syncPutsPerDayTotal) {
+    if (budget) await db.prepare("UPDATE cloud_budget SET puts = MAX(0, puts - ?1) WHERE day = ?2").bind(puts, day).run();
+    fail(503, "sync-busy", "Sync has done all it can for today. It goes on by itself tomorrow; nothing on this device is lost.");
   }
-  await Promise.all(entries.map((entry) => env.BLOBS.put(chunkKey(auth.sub, entry.id), entry.bytes)));
-  // Counted on upload; the cron's collection recounts from what R2 holds, so a
-  // chunk uploaded twice (an interrupted sync) is not counted twice for long.
-  await env.DB.prepare("UPDATE sync_users SET used_bytes = used_bytes + ?, gc_due = 1 WHERE account_id = ?").bind(incoming, auth.sub).run();
-  return json({ stored: entries.length, used: used + incoming, quota: config.syncQuotaBytes });
+  const reserved = await db.prepare(
+    `UPDATE sync_users SET used_bytes = used_bytes + ?1, gc_due = 1,
+       puts = CASE WHEN put_day = ?2 THEN puts + ?3 ELSE ?3 END, put_day = ?2
+     WHERE account_id = ?4 AND used_bytes + ?1 <= ?5 AND (put_day IS NOT ?2 OR puts + ?3 <= ?6)
+     RETURNING used_bytes`,
+  ).bind(incoming, day, puts, auth.sub, config.syncQuotaBytes, config.syncPutsPerDay).first();
+  if (!reserved) {
+    await db.prepare("UPDATE cloud_budget SET puts = MAX(0, puts - ?1) WHERE day = ?2").bind(puts, day).run();
+    const now = await db.prepare("SELECT used_bytes FROM sync_users WHERE account_id = ?").bind(auth.sub).first();
+    const used = Number(now?.used_bytes || 0);
+    if (used + incoming > config.syncQuotaBytes) {
+      fail(413, "quota", "Your synced things have reached the space your account has.", { used, quota: config.syncQuotaBytes });
+    }
+    fail(429, "sync-daily-limit", "This account has synced as much as it can today. Sync goes on by itself tomorrow; nothing on this device is lost.");
+  }
+  try {
+    await Promise.all(fresh.map((entry) => env.BLOBS.put(chunkKey(auth.sub, entry.id), entry.bytes)));
+  } catch (error) {
+    await release(db, auth.sub, day, incoming, puts).catch(() => {});
+    throw error;
+  }
+  await db.prepare(
+    `INSERT OR IGNORE INTO sync_chunks (account_id, chunk_id, size, uploaded_at)
+     SELECT ?1, json_extract(value, '$.id'), json_extract(value, '$.size'), ?2 FROM json_each(?3)`,
+  ).bind(auth.sub, nowSeconds(), JSON.stringify(fresh.map((entry) => ({ id: entry.id, size: entry.bytes.byteLength })))).run();
+  return json({ stored: fresh.length, used: Number(reserved.used_bytes), quota: config.syncQuotaBytes });
 };
 
 // POST /v1/sync/chunks/get { ids } → the chunks found, framed; a missing one is left out.
@@ -172,10 +234,21 @@ const checkItem = (item, config) => {
   return { id: item.id, baseRev, deleted, chunks: [...new Set(chunks)], size, meta };
 };
 
+// The chunks of a list (bound as JSON) that the account does not hold.
+const MISSING_CHUNKS = "SELECT j.value AS id FROM json_each(?2) j WHERE NOT EXISTS (SELECT 1 FROM sync_chunks c WHERE c.account_id = ?1 AND c.chunk_id = j.value)";
+
 // POST /v1/sync/commit { device, items: [{ id, baseRev, deleted?, size, chunks, meta }] }
-// Each item is written only if its revision is still baseRev (0: it must not
-// exist yet); otherwise it is a conflict, answered with the current row, and
-// the device keeps both copies (src/account/sync/engine.js).
+// Each item is written only if
+//   - its revision is still baseRev (0: it must not exist yet); otherwise it
+//     is a conflict, answered with the current row, and the device keeps
+//     both copies (src/account/sync/engine.js);
+//   - and the account holds every chunk it points at; otherwise it is
+//     answered { id, missing: [chunk ids] }, and the device uploads them and
+//     commits again. Nothing points at a chunk the cron has collected.
+// The revision's bump, the rows, and the clearing of the cron's marks on the
+// chunks they point at are one batch, which D1 runs as one transaction: a
+// pull sees all of a commit or none of it, revisions are written in the order
+// they were given, and the cron never deletes a chunk a commit just took.
 export const commitItems = async (request, env, config, auth) => {
   const body = await readJson(request, 8 * 1024 * 1024);
   const list = Array.isArray(body.items) ? body.items : [];
@@ -184,37 +257,63 @@ export const commitItems = async (request, env, config, auth) => {
   if (new Set(items.map((item) => item.id)).size !== items.length) fail(400, "bad-commit", "An item appears twice.");
   const device = String(body.device ?? "").replace(/[\p{Cc}\p{Cf}]/gu, "").slice(0, 60);
   const db = env.DB;
-  await syncUser(db, auth.sub);
-  const bumped = await db.prepare("UPDATE sync_users SET rev = rev + ? WHERE account_id = ? RETURNING rev").bind(items.length, auth.sub).first();
-  const top = Number(bumped.rev);
+  await ensureSyncUser(db, auth.sub);
+  const count = items.length;
   const now = nowSeconds();
-  const statements = items.map((item, index) => {
-    const rev = top - items.length + 1 + index;
-    const values = [auth.sub, item.id, rev, item.deleted ? 1 : 0, item.size, JSON.stringify(item.chunks), item.meta, device, now];
+  // Chunks may be left unreferenced by a replacement or a deletion: the cron looks.
+  const replacing = items.some((item) => item.baseRev > 0 || item.deleted);
+  const statements = [
+    db.prepare("UPDATE sync_users SET rev = rev + ?1, gc_due = CASE WHEN ?2 THEN 1 ELSE gc_due END WHERE account_id = ?3 RETURNING rev").bind(count, replacing ? 1 : 0, auth.sub),
+  ];
+  const writes = [];
+  for (const [index, item] of items.entries()) {
+    const chunks = JSON.stringify(item.chunks);
+    // ?1 account, ?2 chunk list: the row is written only if none is missing.
+    const held = `NOT EXISTS (${MISSING_CHUNKS})`;
+    const rev = "(SELECT rev FROM sync_users WHERE account_id = ?1) - ?4";
+    const offset = count - 1 - index;
+    writes.push(statements.length);
     if (item.baseRev === 0) {
       // baseRev 0: the item must not exist yet, not even as a deletion.
-      return db.prepare(
-        `INSERT INTO sync_items (account_id, item_id, rev, deleted, size, chunks, meta, device, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      statements.push(db.prepare(
+        `INSERT INTO sync_items (account_id, item_id, rev, deleted, size, chunks, meta, device, updated_at)
+         SELECT ?1, ?3, ${rev}, ?5, ?6, ?2, ?7, ?8, ?9 WHERE ${held}
          ON CONFLICT(account_id, item_id) DO NOTHING`,
-      ).bind(...values);
+      ).bind(auth.sub, chunks, item.id, offset, item.deleted ? 1 : 0, item.size, item.meta, device, now));
+    } else {
+      statements.push(db.prepare(
+        `UPDATE sync_items SET rev = ${rev}, deleted = ?5, size = ?6, chunks = ?2, meta = ?7, device = ?8, updated_at = ?9
+         WHERE account_id = ?1 AND item_id = ?3 AND rev = ?10 AND ${held}`,
+      ).bind(auth.sub, chunks, item.id, offset, item.deleted ? 1 : 0, item.size, item.meta, device, now, item.baseRev));
     }
-    return db.prepare(
-      "UPDATE sync_items SET rev = ?, deleted = ?, size = ?, chunks = ?, meta = ?, device = ?, updated_at = ? WHERE account_id = ? AND item_id = ? AND rev = ?",
-    ).bind(rev, values[3], values[4], values[5], values[6], values[7], values[8], auth.sub, item.id, item.baseRev);
-  });
+    if (item.chunks.length) {
+      statements.push(db.prepare("UPDATE sync_chunks SET orphan_at = NULL WHERE account_id = ?1 AND orphan_at IS NOT NULL AND chunk_id IN (SELECT value FROM json_each(?2))")
+        .bind(auth.sub, chunks));
+    }
+  }
+  // The rows as they stand once written: what a refused item is answered with.
+  statements.push(db.prepare("SELECT * FROM sync_items WHERE account_id = ? AND item_id IN (SELECT value FROM json_each(?))")
+    .bind(auth.sub, JSON.stringify(items.map((item) => item.id))));
   const outcomes = await db.batch(statements);
+  const top = Number(outcomes[0]?.results?.[0]?.rev ?? 0);
+  const current = new Map((outcomes.at(-1)?.results || []).map((row) => [row.item_id, row]));
   const results = [];
-  let replaced = false;
   for (const [index, item] of items.entries()) {
-    if (outcomes[index]?.meta?.changes) {
-      results.push({ id: item.id, ok: true, rev: top - items.length + 1 + index });
-      replaced = replaced || item.baseRev > 0;
+    if (outcomes[writes[index]]?.meta?.changes) {
+      results.push({ id: item.id, ok: true, rev: top - (count - 1 - index) });
       continue;
     }
-    const current = await db.prepare("SELECT * FROM sync_items WHERE account_id = ? AND item_id = ?").bind(auth.sub, item.id).first();
-    results.push({ id: item.id, conflict: true, current: current ? rowOut(current) : null });
+    const row = current.get(item.id) ?? null;
+    const stillBase = item.baseRev === 0 ? !row : row && Number(row.rev) === item.baseRev;
+    if (stillBase && item.chunks.length) {
+      const { results: missing } = await db.prepare(MISSING_CHUNKS).bind(auth.sub, JSON.stringify(item.chunks)).all();
+      if (missing?.length) {
+        results.push({ id: item.id, missing: missing.map((entry) => entry.id) });
+        continue;
+      }
+    }
+    results.push({ id: item.id, conflict: true, current: row ? rowOut(row) : null });
   }
-  if (replaced) await db.prepare("UPDATE sync_users SET gc_due = 1 WHERE account_id = ?").bind(auth.sub).run();
   return json({ rev: top, results });
 };
 
@@ -229,40 +328,42 @@ const listAll = async (bucket, prefix, onPage) => {
   } while (cursor);
 };
 
-// Chunks no item points at any more, a day after they were uploaded, are
-// deleted, and the account's use is counted again from what is left.
+// The chunks the account's live items point at, for the statements below.
+const REFERENCED = "SELECT j.value FROM sync_items i, json_each(i.chunks) j WHERE i.account_id = ?1 AND i.deleted = 0";
+
+// Chunks no live item points at are collected in two looks at least a day
+// apart: the first marks each (orphan_at), a later one deletes those still
+// unreferenced a full day after their mark (and a day after their upload, so
+// an upload waiting for its commit is never taken). A commit clears the mark
+// of every chunk it points at, in its own transaction, so it never points at
+// a chunk this deletes. The account's use is then counted from what is left.
 export const collectGarbage = async (env, { accounts = 10, now = nowSeconds() } = {}) => {
-  const { results } = await env.DB.prepare("SELECT account_id FROM sync_users WHERE gc_due = 1 LIMIT ?").bind(accounts).all();
+  const db = env.DB;
+  const { results } = await db.prepare("SELECT account_id FROM sync_users WHERE gc_due = 1 LIMIT ?").bind(accounts).all();
   let deleted = 0;
   for (const { account_id: account } of results || []) {
-    const { results: rows } = await env.DB.prepare("SELECT chunks FROM sync_items WHERE account_id = ? AND deleted = 0").bind(account).all();
-    const keep = new Set();
-    for (const row of rows || []) for (const id of JSON.parse(row.chunks || "[]")) keep.add(id);
-    let used = 0;
-    let young = false;
-    await listAll(env.BLOBS, `u/${account}/c/`, async (objects) => {
-      const doomed = [];
-      for (const object of objects) {
-        const id = object.key.slice(object.key.lastIndexOf("/") + 1);
-        const uploaded = Math.floor(new Date(object.uploaded).getTime() / 1000);
-        if (keep.has(id)) used += object.size;
-        else if (now - uploaded < GC_GRACE_SECONDS) {
-          used += object.size;
-          young = true;
-        } else doomed.push(object.key);
-      }
-      if (doomed.length) {
-        await env.BLOBS.delete(doomed);
-        deleted += doomed.length;
-      }
-    });
-    await env.DB.prepare("UPDATE sync_users SET used_bytes = ?, gc_due = ? WHERE account_id = ?").bind(used, young ? 1 : 0, account).run();
+    const cutoff = now - GC_GRACE_SECONDS;
+    const outcomes = await db.batch([
+      db.prepare(`UPDATE sync_chunks SET orphan_at = NULL WHERE account_id = ?1 AND orphan_at IS NOT NULL AND chunk_id IN (${REFERENCED})`).bind(account),
+      db.prepare(`UPDATE sync_chunks SET orphan_at = ?2 WHERE account_id = ?1 AND orphan_at IS NULL AND chunk_id NOT IN (${REFERENCED})`).bind(account, now),
+      db.prepare(`DELETE FROM sync_chunks WHERE account_id = ?1 AND orphan_at <= ?2 AND uploaded_at <= ?2 AND chunk_id NOT IN (${REFERENCED}) RETURNING chunk_id`).bind(account, cutoff),
+      db.prepare(
+        `UPDATE sync_users SET used_bytes = (SELECT COALESCE(SUM(size), 0) FROM sync_chunks WHERE account_id = ?1),
+           gc_due = EXISTS (SELECT 1 FROM sync_chunks WHERE account_id = ?1 AND orphan_at IS NOT NULL)
+         WHERE account_id = ?1`,
+      ).bind(account),
+    ]);
+    const doomed = (outcomes[2]?.results || []).map((row) => chunkKey(account, row.chunk_id));
+    for (let at = 0; at < doomed.length; at += 1000) await env.BLOBS.delete(doomed.slice(at, at + 1000));
+    deleted += doomed.length;
   }
   return deleted;
 };
 
 // A deleted account's chunks, emptied out of R2.
-export const purgeDeleted = async (env, { accounts = 5 } = {}) => {
+// Fifty accounts an hour: what the privacy policy's "within the hour" needs
+// for all but a wave of deletions, which then takes the hours after.
+export const purgeDeleted = async (env, { accounts = 50 } = {}) => {
   const { results } = await env.DB.prepare("SELECT account_id FROM purge_queue LIMIT ?").bind(accounts).all();
   let deleted = 0;
   for (const { account_id: account } of results || []) {

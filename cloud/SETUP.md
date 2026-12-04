@@ -17,7 +17,7 @@ Until step 12 is done, every build hides accounts, sync, the leaderboard and pub
 
 2. **D1, the database.** `npx wrangler d1 create oh-cloud`. Paste the `database_id` it prints over `PLACEHOLDER-D1-DATABASE-ID` in `wrangler.toml`. Then `npm run migrate:remote` (creates the tables from `migrations/`).
 
-3. **R2, the encrypted blobs.** In the dashboard, R2 → enable it (Cloudflare asks for a payment method even for the free allowance; set a spending notification, nothing is charged within the free tier). Then `npx wrangler r2 bucket create oh-cloud-blobs`. No public access, no CORS: only the Worker reads it.
+3. **R2, the encrypted blobs.** In the dashboard, R2 → enable it (Cloudflare asks for a payment method even for the free allowance). Set a billing notification (Manage account → Billing → Billable usage notifications, R2) at $1, so any charge is heard of at once; the Worker bounds R2 writes per day (`OH_SYNC_PUTS_PER_DAY_TOTAL`) so the free tier is not passed. Then `npx wrangler r2 bucket create oh-cloud-blobs`. No public access, no CORS: only the Worker reads it.
 
 4. **Two secrets the Worker makes its tokens with.** Each one random, long, never written anywhere else:
    ```
@@ -63,6 +63,9 @@ Until step 12 is done, every build hides accounts, sync, the leaderboard and pub
 |---|---|---|
 | `OH_SYNC_QUOTA_MB` | 100 | Space per account for synced things (encrypted, compressed). |
 | `OH_SYNC_MAX_ITEM_MB` | 64 | The largest single item (a game or scenario, before compression). |
+| `OH_SYNC_PUTS_PER_DAY` | 4,000 | Chunks one account may upload in a UTC day (each is one R2 write). A full first sync of a 100 MB quota is about 3,200. Past it, sync waits for the next day and says so. |
+| `OH_SYNC_PUTS_PER_DAY_TOTAL` | 30,000 | Chunks everyone together may upload in a UTC day: 900,000 a month, under R2's free 1,000,000 writes with room for the leaderboard and profiles. Past it, sync waits for the next day. Raise it only with a spending notification set (step 3). |
+| `OH_LOBBY_VERIFIED_ONLY` | off | `on`: public lobbies only for accounts signed in with Google, so a banned player cannot come back with a made-up address. Off, a ban follows the address or Google account it was given to, even through deleting the account and signing up again. |
 | `OH_MAX_TURNS_PER_DAY` | 600 | Turns one account may add to the leaderboard in a UTC day. |
 | `OH_MAX_TOKENS_PER_DAY` | 30,000,000 | Output tokens one account may add in a UTC day. |
 | `OH_TURN_TTL_SECONDS` | 43200 | With a TURN relay, how long a credential lasts, and so how long a relayed game connection can last: the game does not renew one mid-game. 12 hours; at most 172800 (Cloudflare's 48 h). |
