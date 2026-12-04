@@ -202,6 +202,7 @@ export const recoveryKeys = (codeBytes) => ({
 // --- What the vault key gives ----------------------------------------------------
 
 export const vaultKeys = (vaultKey) => {
+  // i18n-ignore: a programming error, never shown to a player.
   if (!(vaultKey instanceof Uint8Array) || vaultKey.length !== 32) throw new TypeError("A vault key is 32 bytes.");
   return Object.freeze({
     itemId: derive(vaultKey, "sync/item-id"),
