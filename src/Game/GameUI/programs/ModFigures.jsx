@@ -7,12 +7,18 @@
 import React from "react";
 import { readModStat } from "../../../runtime/language/ledgers.js";
 import { useActiveGameMods } from "../../../runtime/mods/activeGameMods.js";
+import { useSharedGame } from "../../../multiplayer/client/sharedGame.js";
 import { AchievementIcon } from "../achievements/achievementIcons.jsx";
 
 const ACCENT = "#2bc1f3";
 
 const ModFigures = ({ world, country }) => {
-  const mods = useActiveGameMods().filter((mod) => mod.stats?.length);
+  // The open game's mods; in a shared game, which runs them on its host, the
+  // lobby's word of them (their figures' names and bounds, never a program).
+  const active = useActiveGameMods();
+  const shared = useSharedGame();
+  const inShared = shared?.mode && shared.mode !== "off" && shared.mode !== "ended";
+  const mods = (active.length ? active : inShared ? (shared.lobby?.mods ?? []).filter((mod) => mod?.id) : []).filter((mod) => mod.stats?.length);
   if (!mods.length || !country) return null;
   return (
     <div style={{ display: "grid", gap: "0.55rem", marginTop: "1rem" }}>

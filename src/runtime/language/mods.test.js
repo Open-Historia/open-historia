@@ -133,3 +133,14 @@ test("a mod's picture says its size in its bytes, and one too large for any stag
     assert.equal(modPictureOf(pictureHead(kind, 20000, 10)), "", `a ${kind} 20000 wide is refused`);
   }
 });
+
+// Review of 2026-12-03: a shared game's players are sent the mods' figures
+// (world.modStats) and nothing to name them by; a save's record of a mod now
+// keeps its figures' names and bounds (never its programs), for every seat.
+test("a save's record of a mod keeps its figures' names and bounds, and nothing of its programs", () => {
+  const mod = normalizeMod({ ...blankMod({ name: "Faith" }), stats: [{ id: "Faith", name: "Faith", initial: 50, min: 0, max: 100, format: "percent" }, { id: "Zeal", name: "Zeal" }] }).mod;
+  const record = modSaveRecord(mod);
+  assert.deepEqual(record.stats, [{ id: "Faith", name: "Faith", initial: 50, min: 0, max: 100, format: "percent" }, { id: "Zeal", name: "Zeal", initial: 0 }]);
+  assert.equal("programs" in record, false);
+  assert.equal("stats" in modSaveRecord(normalizeMod(blankMod({ name: "Plain" })).mod), false);
+});

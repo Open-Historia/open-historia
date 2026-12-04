@@ -4008,3 +4008,21 @@ test("the lobby names the host's mods, by name and version only, before a seat i
   await plain.clock.flush();
   assert.equal("mods" in plain.to(plain.hostPlayer, "lobby").at(-1), false);
 });
+
+// The figures a host's mod keeps for each country reach every player's
+// country panel: the lobby names them (never a program), by the id the
+// world's ledger keeps them under.
+test("the lobby names the host's mods' figures, so every player's country panel can show them", async () => {
+  const s = setup({ mods: [
+    { name: "Faith and Crowns", version: "1.2", changesWorld: false, id: "faith", stats: [{ id: "Faith", name: "Faith", initial: 50, min: 0, max: 100, format: "percent", program: "CANARY" }] },
+    { name: "Clock", version: "0.1", id: "clock" },
+  ] });
+  s.host.join(s.hostPlayer);
+  s.host.join(s.guest);
+  await s.clock.flush();
+  const lobby = s.to(s.guest, "lobby").at(-1);
+  assert.deepEqual(lobby.mods[0], { name: "Faith and Crowns", version: "1.2", changesWorld: false, id: "faith", stats: [{ id: "Faith", name: "Faith", initial: 50, min: 0, max: 100, format: "percent" }] });
+  assert.deepEqual(lobby.mods[1], { name: "Clock", version: "0.1", changesWorld: false, id: "clock" });
+  assert.equal(validate(HOST_MESSAGES.lobby, lobby).ok, true);
+  assert.equal(JSON.stringify(s.sent).includes("CANARY"), false);
+});

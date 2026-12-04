@@ -393,14 +393,26 @@ export const modWorldChanges = (mod) => {
 // mod it was made with changed since.
 export const modHash = (mod) => programHash(mod);
 
-// What a save keeps of each mod it uses (game.json `mods`).
+// What a save keeps of each mod it uses (game.json `mods`): with its figures'
+// names and bounds, so a shared game's every seat can show them (never its programs).
 export const modSaveRecord = (mod) => ({
   id: mod.id,
   name: mod.name,
   version: mod.version,
   hash: modHash(mod),
   blocksGlobal: modWorldChanges(mod).blocksGlobal,
+  ...(list(mod.stats).length ? { stats: modStatDefinitions(mod.stats) } : {}),
 });
+
+// A mod's figures as a screen names them: { id, name, initial, min?, max?, format? }, nothing else.
+export const modStatDefinitions = (stats) => list(stats).filter(isRecord).slice(0, MOD_LIMITS.stats).map((stat) => ({
+  id: String(stat.id ?? "").slice(0, 40),
+  name: clean(stat.name, MOD_LIMITS.statName),
+  initial: Number.isFinite(Number(stat.initial)) ? Number(stat.initial) : 0,
+  ...(Number.isFinite(stat.min) ? { min: stat.min } : {}),
+  ...(Number.isFinite(stat.max) ? { max: stat.max } : {}),
+  ...(stat.format === "percent" ? { format: "percent" } : {}),
+})).filter((stat) => KEY.test(stat.id) && stat.name);
 
 // The AI rules of a game's mods, in their order, held to the game's budget.
 export const aiRulesOfMods = (mods) => {
