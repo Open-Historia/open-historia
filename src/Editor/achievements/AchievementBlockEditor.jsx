@@ -18,7 +18,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import * as Blockly from "blockly/core";
 import * as English from "blockly/msg/en";
-import { validateProgram } from "../../runtime/achievements/programFormat.js";
+import { checkProgram } from "../../runtime/language/check.js";
 import { uiString } from "../../runtime/translator.js";
 import { getStoredLanguage } from "../../runtime/i18n.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
@@ -75,17 +75,22 @@ const mediaPath = () => {
   return `${base.endsWith("/") ? base : `${base}/`}blockly-media/`;
 };
 
+// Every kind of program (an achievement, a scripted event, a mod) opens here,
+// its toolbox its kind's own (toolbox.js).
+//
 // Props:
-//   program     the achievement's program (as saved)
+//   program     the program (as saved)
+//   kind        "achievement" (the default) | "event" | "mod"
 //   variables   its variables (the panel's form edits them)
 //   pickerData  the scenario's names for the menus (blockDefinitions.js setPickerData)
 //   onChange    ({ program, problems, loose, unknown }) on each edit, a moment after it
 //   readOnly    a program shown, not edited
 //   height      the editor's height (CSS)
-const AchievementBlockEditor = ({ program, variables = [], pickerData = {}, onChange, readOnly = false, height = "28rem" }) => {
+const AchievementBlockEditor = ({ program, kind = "achievement", variables = [], pickerData = {}, onChange, readOnly = false, height = "28rem" }) => {
   const hostRef = useRef(null);
   const workspaceRef = useRef(null);
   const variablesRef = useRef(variables);
+  const noteRef = useRef(program?.note ?? "");
   const onChangeRef = useRef(onChange);
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState("");
@@ -93,12 +98,13 @@ const AchievementBlockEditor = ({ program, variables = [], pickerData = {}, onCh
 
   useEffect(() => {
     variablesRef.current = variables;
+    noteRef.current = program?.note ?? "";
     onChangeRef.current = onChange;
   });
 
   useEffect(() => {
-    setPickerData({ ...pickerData, variables: (variables ?? []).map((variable) => variable?.name).filter(Boolean) });
-  }, [pickerData, variables]);
+    setPickerData({ ...pickerData, kind, variables: (variables ?? []).map((variable) => variable?.name).filter(Boolean) });
+  }, [pickerData, variables, kind]);
 
   // The workspace, made once for the program it opens with (the panel keys
   // this editor by achievement, so another achievement is another editor).
@@ -112,7 +118,7 @@ const AchievementBlockEditor = ({ program, variables = [], pickerData = {}, onCh
         if (disposed || !hostRef.current) return;
         defineAchievementBlocks(Blockly, { translate: uiString });
         const workspace = Blockly.inject(hostRef.current, {
-          toolbox: readOnly ? undefined : toolboxDefinition((text) => uiString(text)),
+          toolbox: readOnly ? undefined : toolboxDefinition((text) => uiString(text), { kind }),
           theme: blocklyTheme(Blockly),
           renderer: "zelos",
           // A phone has no room for a column of categories: they run across the top.
@@ -122,7 +128,8 @@ const AchievementBlockEditor = ({ program, variables = [], pickerData = {}, onCh
           readOnly,
           sounds: false,
           trashcan: !readOnly,
-          comments: false,
+          // A script's comment rides on its hat; a comment put on any block is kept (astBlocks.js).
+          comments: true,
           disable: false,
           collapse: true,
           grid: { spacing: 28, length: 2, colour: "#2a2a2f", snap: false },
@@ -139,8 +146,8 @@ const AchievementBlockEditor = ({ program, variables = [], pickerData = {}, onCh
         // Left as Blockly lays it out: the first script at the top left, beside the menu.
         const report = () => {
           const saved = Blockly.serialization.workspaces.save(workspace);
-          const back = blocksToProgram(saved, { variables: variablesRef.current });
-          const checked = validateProgram(back.program);
+          const back = blocksToProgram(saved, { variables: variablesRef.current, note: noteRef.current, kind });
+          const checked = checkProgram(back.program, { kind });
           onChangeRef.current?.({ program: back.program, problems: checked.problems, loose: back.loose, unknown: back.unknown });
         };
         workspace.addChangeListener((event) => {

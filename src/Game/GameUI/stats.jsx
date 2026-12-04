@@ -1,5 +1,6 @@
 /*! Open Historia — national stats pane © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import React, { memo, startTransition, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import ModFigures from "./programs/ModFigures.jsx";
 import { APP_HEIGHT, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP, useTouchPrimary } from "../../runtime/mobileUi.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { useBackToClose } from "../../runtime/backToClose.js";
@@ -2695,6 +2696,9 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                 Loading diplomatic state…
                 </p>
             )}
+
+            {/* The figures the game's mods keep for this country (programs/ModFigures.jsx). */}
+            {statsView === "economy" && worldSnapshot && <ModFigures country={targetCountry} world={worldSnapshot} />}
 
             {statsView === "economy" && !statSheetDefinitionError && sheet && state.status === "ready" && (
                 <>

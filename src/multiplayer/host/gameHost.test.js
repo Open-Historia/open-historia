@@ -223,6 +223,7 @@ const setup = (options = {}) => {
     campaign: options.campaign ?? "",
     ...(options.features ? { features: options.features } : {}),
     ...(options.rules ? { rules: options.rules } : {}),
+    ...(options.mods ? { mods: options.mods } : {}),
     restored: options.restored ?? null,
     now: clock.now,
     timers: clock.timers,
@@ -3982,4 +3983,27 @@ test("what the engine writes for a request is handed that request's fence, open 
   await s.request(s.guest, { t: "flag", id: id(2), country: RUSSIA, image: "" });
   assert.equal(s.ack(s.guest, id(2))?.ok, true);
   assert.deepEqual(seen, [true]);
+});
+
+// The host's mods run on the host alone (runtime/language/programRuntime.js);
+// every player is told which, by name and version, before taking a seat, and
+// nothing of a mod's programs, nor any key, goes out with it.
+test("the lobby names the host's mods, by name and version only, before a seat is taken", async () => {
+  const s = setup({ mods: [
+    { name: "Faith and Crowns", version: "1.2", changesWorld: true, programs: [{ secret: "CANARY-PROGRAM" }], apiKey: "CANARY-KEY" },
+    { name: "Clock", version: "0.1" },
+  ] });
+  s.host.join(s.hostPlayer);
+  s.host.join(s.guest);
+  await s.clock.flush();
+  const lobby = s.to(s.guest, "lobby").at(-1);
+  assert.deepEqual(lobby.mods, [{ name: "Faith and Crowns", version: "1.2", changesWorld: true }, { name: "Clock", version: "0.1", changesWorld: false }]);
+  assert.equal(validate(HOST_MESSAGES.lobby, lobby).ok, true);
+  const wire = JSON.stringify(s.sent);
+  for (const canary of ["CANARY-PROGRAM", "CANARY-KEY", "apiKey"]) assert.equal(wire.includes(canary), false, canary);
+  // A game without mods says nothing of them.
+  const plain = setup();
+  plain.host.join(plain.hostPlayer);
+  await plain.clock.flush();
+  assert.equal("mods" in plain.to(plain.hostPlayer, "lobby").at(-1), false);
 });

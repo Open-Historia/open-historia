@@ -348,6 +348,10 @@ const boot = async () => {
   await refreshLibraryCatalog({ force: true });
   const identity = loadDeviceIdentity(localStorage);
   let gameHost = null;
+  // The game's scripted events' and mods' programs, run here on the host alone
+  // (runtime/language/programRuntime.js): a question they ask is answered by
+  // its first answer, as nobody on the host's engine can be asked.
+  let stopPrograms = null;
   let session = null;
   let token = "";
   let campaign = "";
@@ -605,6 +609,8 @@ const boot = async () => {
       scenario: lobbyScenario,
       features: sharedGameFeaturesOf(getActiveFeatures()),
       rules: readRules(),
+      // The game's mods, as its save recorded them: every player is told them before taking a seat.
+      mods: (Array.isArray(started.game?.mods) ? started.game.mods : []).map((record) => ({ name: record?.name, version: record?.version, changesWorld: record?.blocksGlobal === true })),
       countries: gameCountries(started.world, started.game),
       countriesOf: (now) => gameCountries(now.world, now.game),
       campaign,
@@ -764,6 +770,12 @@ const boot = async () => {
       },
       log: (level, text, detail) => console[level === "warn" ? "warn" : "info"](`[shared game] ${text}`, detail ?? ""),
     });
+    // The game's scripted events' and mods' programs, on the host alone.
+    stopPrograms?.();
+    stopPrograms = null;
+    void import("../../runtime/language/programRuntime.js").then(({ startProgramRuntime }) => {
+      if (gameHost) stopPrograms = startProgramRuntime({ id: campaign, shared: true, autoAnswer: true });
+    }).catch((error) => console.warn("[programs] could not start on the host:", error?.message || error));
     // The relays' time, which the lobby's signaling is stamped by
     // (client/clock.js): a host whose clock is out cannot be found at all.
     const clock = await readSignalingClock({ customRelays: usesCustomRelays() });
@@ -918,6 +930,8 @@ const boot = async () => {
         // window goes.
         const stopping = gameHost;
         gameHost = null;
+        stopPrograms?.();
+        stopPrograms = null;
         forgetRules();
         session?.stop();
         session = null;

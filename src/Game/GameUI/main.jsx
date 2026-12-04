@@ -112,6 +112,7 @@ const baseStyle = {
   boxShadow: "var(--oh-hud-shadow-soft)",
 };
 
+const LazyProgramOverlay = lazy(() => import("./programs/ProgramOverlay.jsx"));
 const LazyAdvisorPanel = lazy(() =>
   import("./advisor").then((module) => ({ default: module.AdvisorPanel })),
 );
@@ -856,6 +857,23 @@ const Main = ({
   // The game's name may change while it is open; the achievements follow the game, not its name.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gameEntered, activeGame?.id, activeGame?.scenarioId, sharedRole, runtimeScenario?.id]);
+  // The scenario's scripted events decided by a program, and the game's mods
+  // (runtime/language/programRuntime.js): run here for a game of one player; a
+  // shared game's run on its host's engine (multiplayer/host/engineMain.js).
+  // They make no AI request: the next time skip is told what they did.
+  useEffect(() => {
+    if (!gameEntered || !activeGame?.id || sharedRole || inSharedGame()) return undefined;
+    let stop = null;
+    let cancelled = false;
+    void import("../../runtime/language/programRuntime.js").then(({ startProgramRuntime }) => {
+      if (cancelled) return;
+      stop = startProgramRuntime({ id: activeGame.id });
+    }).catch((error) => console.warn("[programs] could not start:", error?.message || error));
+    return () => {
+      cancelled = true;
+      stop?.();
+    };
+  }, [gameEntered, activeGame?.id, sharedRole]);
   // A tap on an unlock toast opens the Achievements panel.
   useEffect(() => {
     const openAchievements = () => {
@@ -1013,6 +1031,12 @@ const Main = ({
           unlock made while the game is loading, or while the AI setup prompt
           covers it, waits until the map can be seen. */}
       <AchievementToast hidden={Boolean(sharedRole) || !gameEntered || showGameLoading || showApiPrompt} top={TOP_BAR_OFFSET} />
+      {/* What the scenario's scripted events and the game's mods say and ask, and the mods' panels. */}
+      {gameEntered && !sharedRole ? (
+        <Suspense fallback={null}>
+          <LazyProgramOverlay gameId={activeGame?.id || ""} hidden={showGameLoading || showApiPrompt} playerCountry={activeCountryName || activeGame?.country || ""} />
+        </Suspense>
+      ) : null}
       <Suspense fallback={null}>
         {shouldLoadAchievements && !sharedRole && (
           <LazyAchievementsOverlay open={isAchievementsOpen} onClose={() => setIsAchievementsOpen(false)} />

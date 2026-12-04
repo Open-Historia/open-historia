@@ -47,7 +47,8 @@ import { pickerRegionRows } from "./scriptedEventAuthoring.js";
 import { FIELD_TEXT, TRIGGER_TEXT } from "../../Editor/achievements/blockDefinitions.js";
 import { createWorkshopTest, readTypedField } from "../../Editor/achievements/workshopTest.js";
 
-const AchievementBlockEditor = lazy(() => import("../../Editor/achievements/AchievementBlockEditor.jsx"));
+// The program as blocks or as text, with Describe it (Editor/language/ProgramEditor.jsx).
+const ProgramEditor = lazy(() => import("../../Editor/language/ProgramEditor.jsx"));
 
 const ACCENT = "#2bc1f3";
 
@@ -308,8 +309,8 @@ const TestPanel = ({ achievement, world, country, gameDate, catalog, scenarioNam
 
 // One achievement being edited.
 const AchievementEditor = ({ achievement, problems, onChange, pickerData, world, country, gameDate, catalog, scenarioName, touch, isMobile }) => {
-  const [blockReport, setBlockReport] = useState(null);
   const [testing, setTesting] = useState(false);
+  const [view, setView] = useState("blocks");
   const variables = Array.isArray(achievement.program?.variables) ? achievement.program.variables : [];
   const set = (patch) => onChange({ ...achievement, ...patch });
   const setVariables = (next) => set({ program: { ...(achievement.program ?? starterProgram()), variables: next } });
@@ -380,30 +381,26 @@ const AchievementEditor = ({ achievement, problems, onChange, pickerData, world,
           </Field>
         </div>
       ) : null}
-      <div style={cardStyle}>
-        <div style={{ ...labelStyle, marginBottom: "0.5rem" }}>Variables</div>
-        <VariablesForm onChange={setVariables} touch={touch} variables={variables} />
-      </div>
+      {view === "blocks" ? (
+        <div style={cardStyle}>
+          <div style={{ ...labelStyle, marginBottom: "0.5rem" }}>Variables</div>
+          <VariablesForm onChange={setVariables} touch={touch} variables={variables} />
+        </div>
+      ) : null}
       <div>
         <div style={{ ...labelStyle, marginBottom: "0.4rem" }}>Program</div>
         <Suspense fallback={<div style={{ ...cardStyle, ...hintStyle, minHeight: "20rem" }}>Opening the block editor…</div>}>
-          <AchievementBlockEditor
+          <ProgramEditor
             height={isMobile ? "60vh" : "30rem"}
             key={achievement.id}
-            onChange={(report) => {
-              setBlockReport(report);
-              set({ program: report.program });
-            }}
-            pickerData={pickerData}
+            kind="achievement"
+            names={pickerData}
+            onChange={(report) => set({ program: report.program })}
+            onViewChange={setView}
             program={achievement.program ?? starterProgram()}
             variables={variables}
           />
         </Suspense>
-        {blockReport && blockReport.loose > 0 ? (
-          <div style={{ ...hintStyle, color: "#fde68a", marginTop: "0.35rem" }}>
-            {blockReport.loose === 1 ? "1 block is not under a trigger and will not run." : `${blockReport.loose} blocks are not under a trigger and will not run.`}
-          </div>
-        ) : null}
         <Problems problems={problems} />
       </div>
       <div style={cardStyle}>

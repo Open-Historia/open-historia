@@ -215,6 +215,8 @@ export default defineConfig(({ mode }) => ({
           'vendor-maplibre': ['maplibre-gl'],
           'vendor-chartjs': ['chart.js'],
           'vendor-ol': ['ol'],
+          // The program editor's text view (Editor/language/ProgramTextEditor.jsx), loaded with it.
+          'vendor-codemirror': ['@codemirror/state', '@codemirror/view', '@codemirror/language', '@codemirror/autocomplete', '@codemirror/lint', '@codemirror/commands', '@lezer/highlight'],
           'vendor-geo': [
             '@turf/area',
             '@turf/boolean-point-in-polygon',

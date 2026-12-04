@@ -67,14 +67,34 @@ export const GameMasterChanges = ({ shared }) => {
   );
 };
 
+// The mods the host's game runs (runtime/language/programRuntime.js runs them
+// on the host): every player sees them before taking a seat.
+export const GameMods = ({ shared }) => {
+  const mods = shared.lobby?.mods ?? [];
+  if (!mods.length) return null;
+  return (
+    <div>
+      <div style={heading}>Mods in this game</div>
+      {mods.map((mod) => (
+        <div key={`${mod.name}-${mod.version}`} style={{ fontSize: "0.74rem", lineHeight: 1.5 }}>
+          <span data-no-translate="">{`${mod.name} ${mod.version}`}</span>
+          {mod.changesWorld ? <span style={{ color: "#fde68a" }}>{" · changes the world"}</span> : null}
+        </div>
+      ))}
+    </div>
+  );
+};
+
 export const GameRules = ({ shared }) => {
   const settings = shared.lobby?.settings;
   if (!settings) return null;
   const host = shared.role === "host";
   const changes = shared.lobby?.gameMaster ?? [];
-  if (!(host && settings.replies === "own") && !changes.length) return null;
+  const mods = shared.lobby?.mods ?? [];
+  if (!(host && settings.replies === "own") && !changes.length && !mods.length) return null;
   return (
     <div style={{ marginTop: "0.4rem" }}>
+      <GameMods shared={shared} />
       {host && settings.replies === "own" ? <HostAnswersSetting settings={settings} /> : null}
       {changes.length ? <div style={heading}>Game Master changes</div> : null}
       <GameMasterLog entries={changes} />

@@ -232,6 +232,8 @@ export const createGameHost = ({
   // What decides every round beyond the settings (host/hostRules.js
   // roundRulesOf): stated in the lobby; the host's engine says when it changes.
   rules = null,
+  // The host's game's mods, as every player is told them: [{ name, version, changesWorld }].
+  mods = [],
   countries = [],
   // The game's countries as the world has them now, every one (a country
   // founded mid-game is among them, one dissolved or annexed whole is not):
@@ -404,6 +406,11 @@ export const createGameHost = ({
     answers.get(device).set(ack.id, ack);
   }
   let roundRules = rules && typeof rules === "object" ? { ...rules } : null;
+  const gameMods = (Array.isArray(mods) ? mods : []).slice(0, 16).map((mod) => ({
+    name: clean(mod?.name).slice(0, 80),
+    version: clean(mod?.version).slice(0, 24),
+    changesWorld: mod?.changesWorld === true,
+  })).filter((mod) => mod.name);
   // Who answers a player's message to a government the AI plays (settings.js
   // `replies`): the host's computer, or the writer's own device. The host may
   // change it while the game runs (control.setReplies).
@@ -651,6 +658,8 @@ export const createGameHost = ({
     ...(roundRules ? { rules: roundRules } : {}),
     // What the Game Master changed, for every player to read (decision 8).
     ...(gameMasterLog.length ? { gameMaster: gameMasterLog } : {}),
+    // The mods the host's game runs.
+    ...(gameMods.length ? { mods: gameMods } : {}),
   });
 
   // Why the last round failed, in the host's words, for every player but the

@@ -93,3 +93,17 @@ Everything is read without signing in. The list of posts is the hub's own index
 costs no API request. GitHub's unauthenticated API allows 60 requests an hour, and they
 go to one thing: a post's comments, read only when its comment count has moved or while
 a suggestion on it is still waiting for the hub's check.
+
+## Mods
+
+- **`mod.yml`** — the "Share a mod" form. The Modding tab's Publish saves the mod as a
+  `.ohmod.json` file and opens `…/issues/new?template=mod.yml` with the name, author,
+  description and the technical lines (`Mod-Id`, `Mod-Version`, `Mod-Changes-World`)
+  filled in. The form declares `labels: [mod]`.
+
+  **One-time setup:** create a label named exactly `mod` in the hub repo, copy
+  `mod.yml` to `.github/ISSUE_TEMPLATE/mod.yml`, and deploy the hub workflow that
+  checks mod files (the hub repo's `feature/mods-on-hub` branch: a mod post's
+  file is a JSON file of the format `oh-mod`, at most 2 MB, copied into the
+  `mods-1` release once it passes). Until then the Modding tab's Community list
+  is empty: it lists only posts whose file the hub has checked.

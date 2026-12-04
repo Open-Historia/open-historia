@@ -118,6 +118,7 @@ import { accountsOffered } from "../../account/session.js";
 import { noteMainMenu } from "../../account/sync/status.js";
 import { AccountEntry } from "./account/AccountEntry.jsx";
 import { takeAccountPageCall, useAccountNotices } from "./account/accountNotices.js";
+import { newGameModRecords } from "../../runtime/mods/modStore.js";
 
 const UNIT_TYPE_LABELS = {
   infantry: "Infantry",
@@ -137,6 +138,15 @@ const CommunityPanel = lazy(() => import("./communityHub.jsx"));
 const LobbiesTab = lazy(() => import("../../multiplayer/ui/LobbiesTab.jsx"));
 // Achievements: every one, as this player stands with it (achievements/AchievementsScreen.jsx).
 const AchievementsScreen = lazy(() => import("./achievements/AchievementsScreen.jsx"));
+// Modding: the mods installed on this device, their editor and the hub's mods (mods/ModdingScreen.jsx).
+const ModdingScreen = lazy(() => import("./mods/ModdingScreen.jsx"));
+// The mods a new game takes, on its difficulty step (mods/NewGameMods.jsx).
+const LazyNewGameMods = lazy(() => import("./mods/NewGameMods.jsx"));
+// The mods turned on now, as a new game's save records them (runtime/mods/modStore.js).
+const newGameModsPatch = async () => {
+  const mods = await newGameModRecords();
+  return mods.length ? { mods } : {};
+};
 // The leaderboard with the players' public profiles, and the player's own
 // account: signing in, sync, security (account/). Both only where the build
 // has a cloud to talk to (account/session.js accountsOffered).
@@ -418,6 +428,13 @@ const ButtonIcon = ({ kind, size = 15, strokeWidth = 1.9 }) => {
           <path d="M12 13v3.5M8.5 19.5h7M10 16.5h4v3h-4z" />
         </svg>
       );
+    case "modding":
+      return (
+        <svg aria-hidden="true" {...common}>
+          <path d="M9.5 3.5h5v3.2a1.8 1.8 0 1 0 0 3.6v3.2h-3.2a1.8 1.8 0 1 1-3.6 0H4.5V9.5h3.2a1.8 1.8 0 1 0 0-3.6H4.5" />
+          <path d="M14.5 13.5h5v6h-6v-3.2a1.8 1.8 0 1 0-3.6 0v3.2" />
+        </svg>
+      );
     case "lobbies":
       return (
         <svg aria-hidden="true" {...common}>
@@ -450,6 +467,7 @@ const MENU_TABS = Object.freeze([
   Object.freeze({ id: "community", label: "Community" }),
   Object.freeze({ id: "lobbies", label: "Lobbies" }),
   Object.freeze({ id: "achievements", label: "Achievements" }),
+  Object.freeze({ id: "modding", label: "Modding" }),
   Object.freeze({ id: "leaderboard", label: "Leaderboard" }),
 ]);
 // A build with no cloud (account/session.js accountsOffered) has no
@@ -3068,7 +3086,9 @@ const LibraryTopBar = ({ onOpenSettings }) => {
       // the game, the opening cover and the HUD named the scenario's default
       // country until it landed.
       const canonicalCountry = toCountryName(countryCode);
-      const gamePatch = { ...(canonicalCountry ? { country: canonicalCountry } : null), ...(difficulty ? { difficulty } : null) };
+      // The mods turned on now are the game's, recorded in its save (runtime/mods/modStore.js).
+      const mods = await newGameModRecords();
+      const gamePatch = { ...(canonicalCountry ? { country: canonicalCountry } : null), ...(difficulty ? { difficulty } : null), ...(mods.length ? { mods } : null) };
       await createGame({
         name: `${scenario.name} Session`,
         scenarioId: scenario.id,
@@ -3108,7 +3128,7 @@ const LibraryTopBar = ({ onOpenSettings }) => {
         // The faction's name from the first moment the game is active (the
         // opening cover reads it); the save below writes it again once the
         // faction is in the world it resolves against.
-        gamePatch: { country: faction.name, ...(difficulty ? { difficulty } : null), economicDisplayCurrency: normalizeEconomicDisplayCurrency(displayCurrency) },
+        gamePatch: { country: faction.name, ...(difficulty ? { difficulty } : null), economicDisplayCurrency: normalizeEconomicDisplayCurrency(displayCurrency), ...(await newGameModsPatch()) },
         setActive: true,
       });
       gameId = details.game.id;
@@ -3177,7 +3197,7 @@ const LibraryTopBar = ({ onOpenSettings }) => {
       const details = await createGame({
         name: `${name} — ${scenario.name}`,
         scenarioId: scenario.id,
-        gamePatch: { country: name, ...(difficulty ? { difficulty } : null), economicDisplayCurrency: normalizeEconomicDisplayCurrency(displayCurrency) },
+        gamePatch: { country: name, ...(difficulty ? { difficulty } : null), economicDisplayCurrency: normalizeEconomicDisplayCurrency(displayCurrency), ...(await newGameModsPatch()) },
         setActive: true,
       });
       gameId = details.game.id;
@@ -4896,7 +4916,7 @@ const LibraryTopBar = ({ onOpenSettings }) => {
 
   // The open tab's own actions: in the bar on a desktop, heading the page on a
   // phone. The Community tab brings its own; the Lobbies tab's is hosting one.
-  const tabActions = activeTab === "community" || activeTab === "achievements" || activeTab === "leaderboard" || activeTab === "account" ? [] : activeTab === "lobbies" ? [
+  const tabActions = activeTab === "community" || activeTab === "achievements" || activeTab === "modding" || activeTab === "leaderboard" || activeTab === "account" ? [] : activeTab === "lobbies" ? [
     { icon: "host", label: "Host a lobby", run: () => setLobbyHosting(true) },
   ] : [
     { icon: "refresh", label: "Refresh", run: () => { refreshTrash(); refreshLibraryCatalog({ force: true }).catch(() => {}); } },
@@ -5122,6 +5142,11 @@ const LibraryTopBar = ({ onOpenSettings }) => {
                       <span style={{ fontSize: "0.68rem", color: "rgba(255,255,255,0.45)", fontWeight: 400 }}>Selected Group</span>
                     </div>
                   </div>
+                )}
+                {!playGameId && (
+                  <Suspense fallback={null}>
+                    <LazyNewGameMods onOpenModding={() => { setDifficultyPick(null); setCountryPicker(null); openLibraryTab("modding"); }} />
+                  </Suspense>
                 )}
                 {!playGameId && (
                   <div style={{ marginBottom: "0.85rem" }}>
@@ -5673,7 +5698,7 @@ const LibraryTopBar = ({ onOpenSettings }) => {
                 ))}
               </div>
             )}
-            {activeTab !== "community" && activeTab !== "lobbies" && activeTab !== "achievements" && activeTab !== "leaderboard" && activeTab !== "account" && (
+            {activeTab !== "community" && activeTab !== "lobbies" && activeTab !== "achievements" && activeTab !== "modding" && activeTab !== "leaderboard" && activeTab !== "account" && (
               <SuggestionsBanner scenarios={scenarios} onOpen={(scenario) => openScenarioEditor(scenario.id)} />
             )}
             {/* While a page, or what it lists, is on its way: the outlines of
@@ -5685,6 +5710,10 @@ const LibraryTopBar = ({ onOpenSettings }) => {
                   place="menu"
                   scenario={activeGame?.scenarioId ? { key: activeGame.scenarioId, name: scenarios.find((entry) => entry.id === activeGame.scenarioId)?.name || "" } : null}
                 />
+              </Suspense>
+            ) : activeTab === "modding" ? (
+              <Suspense fallback={null}>
+                <ModdingScreen scenarios={scenarios} />
               </Suspense>
             ) : activeTab === "leaderboard" ? (
               <Suspense fallback={null}>
