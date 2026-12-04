@@ -24,25 +24,12 @@
 // body for that.
 
 import { useSyncExternalStore } from "react";
+import { fromBase64Url, toBase64Url } from "./wire.js";
 
 // The keys (Argon2id, XChaCha20) load with the first sign-in or sync, not
 // with the menu, which only asks whether anyone is signed in.
 let cryptoModule = null;
 const loadCrypto = () => (cryptoModule ??= import("./crypto.js"));
-
-const toBase64Url = (bytes) => {
-  let text = "";
-  for (let at = 0; at < bytes.length; at += 0x8000) text += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
-  return btoa(text).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-};
-const fromBase64Url = (text) => {
-  const clean = String(text ?? "");
-  if (!/^[A-Za-z0-9_-]*$/.test(clean)) throw new TypeError("not base64url");
-  const binary = atob(clean.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((clean.length + 3) % 4));
-  const out = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index += 1) out[index] = binary.charCodeAt(index);
-  return out;
-};
 
 export const ACCOUNT_STORE_KEY = "oh:account:v1";
 export const VAULT_STORE_KEY = "oh:account:vault:v1";

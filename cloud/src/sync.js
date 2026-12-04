@@ -25,6 +25,7 @@
 //
 // Batch framing, both ways: repeated [u8 id length][id, ASCII][u32 little-endian byte count][bytes].
 
+import { FrameError, decodeFrames as decodeWire, encodeFrames } from "../../src/account/wire.js";
 import { fail, json, readJson } from "./http.js";
 import { nowSeconds } from "./accounts.js";
 
@@ -41,44 +42,21 @@ const GC_GRACE_SECONDS = 24 * 3600;
 
 export const chunkKey = (account, id) => `u/${account}/c/${id}`;
 
-export const encodeFrames = (entries) => {
-  let total = 0;
-  for (const { id, bytes } of entries) total += 1 + id.length + 4 + bytes.byteLength;
-  const out = new Uint8Array(total);
-  const view = new DataView(out.buffer);
-  let at = 0;
-  for (const { id, bytes } of entries) {
-    out[at] = id.length;
-    at += 1;
-    for (let index = 0; index < id.length; index += 1) out[at + index] = id.charCodeAt(index);
-    at += id.length;
-    view.setUint32(at, bytes.byteLength, true);
-    at += 4;
-    out.set(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), at);
-    at += bytes.byteLength;
-  }
-  return out;
-};
+// The framing is the device's own (src/account/wire.js): one copy for both.
+export { encodeFrames };
 
+// A batch as the Worker reads one: framing errors answered as HTTP errors,
+// and every id a chunk id.
 export const decodeFrames = (buffer, { maxEntries = MAX_BATCH_CHUNKS, maxEntry = MAX_CHUNK_BYTES } = {}) => {
-  const data = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
-  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
-  const entries = [];
-  let at = 0;
-  while (at < data.length) {
-    if (entries.length >= maxEntries) fail(413, "too-many", `At most ${maxEntries} chunks a request.`);
-    const idLength = data[at];
-    at += 1;
-    if (at + idLength + 4 > data.length) fail(400, "bad-frame", "A chunk frame is cut short.");
-    const id = String.fromCharCode(...data.subarray(at, at + idLength));
-    at += idLength;
-    const length = view.getUint32(at, true);
-    at += 4;
-    if (!CHUNK_ID.test(id)) fail(400, "bad-chunk-id", "A chunk id is malformed.");
-    if (length > maxEntry || at + length > data.length) fail(400, "bad-frame", "A chunk is too large or cut short.");
-    entries.push({ id, bytes: data.subarray(at, at + length) });
-    at += length;
+  let entries;
+  try {
+    entries = decodeWire(buffer, { maxEntries, maxEntry });
+  } catch (error) {
+    if (!(error instanceof FrameError)) throw error;
+    if (error.code === "too-many") fail(413, "too-many", `At most ${maxEntries} chunks a request.`);
+    fail(400, "bad-frame", "A chunk is too large or cut short.");
   }
+  for (const { id } of entries) if (!CHUNK_ID.test(id)) fail(400, "bad-chunk-id", "A chunk id is malformed.");
   return entries;
 };
 

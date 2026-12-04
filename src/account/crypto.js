@@ -40,6 +40,7 @@ import { argon2idAsync } from "@noble/hashes/argon2.js";
 import { hkdf } from "@noble/hashes/hkdf.js";
 import { hmac } from "@noble/hashes/hmac.js";
 import { sha256 } from "@noble/hashes/sha2.js";
+import { fromBase64Url, toBase64Url } from "./wire.js";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -63,19 +64,7 @@ export const randomBytes = (length) => {
   return out;
 };
 
-export const toBase64Url = (bytes) => {
-  let text = "";
-  for (let at = 0; at < bytes.length; at += 0x8000) text += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
-  return btoa(text).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-};
-export const fromBase64Url = (text) => {
-  const clean = String(text ?? "");
-  if (!/^[A-Za-z0-9_-]*$/.test(clean)) throw new TypeError("not base64url");
-  const binary = atob(clean.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((clean.length + 3) % 4));
-  const out = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index += 1) out[index] = binary.charCodeAt(index);
-  return out;
-};
+export { fromBase64Url, toBase64Url };
 export const toHex = (bytes) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 
 const derive = (secret, label, length = 32) => hkdf(sha256, secret, undefined, utf8(`oh/v1/${label}`), length);
