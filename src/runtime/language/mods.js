@@ -87,14 +87,21 @@ export const modIdFromName = (name) => clean(name, 80).toLowerCase().normalize("
 export const DEFAULT_MOD_ICON = "gear";
 
 const RASTER_DATA_URL = /^data:image\/(png|jpeg|gif|webp);base64,([A-Za-z0-9+/]+={0,2})$/;
-// The kind of picture its first bytes say, or "".
-const pictureKindOf = (base64) => {
-  let head;
+// The largest picture a mod may carry, as its bytes say it is: wider or taller
+// than any stage, or more pixels than the stage's window decodes, and it is
+// refused (a few kilobytes can say "30000 by 30000", gigabytes once drawn).
+export const MOD_PICTURE_MOST_SIDE = 4096;
+export const MOD_PICTURE_MOST_PIXELS = 4_000_000;
+const bytesOf = (base64, most) => {
   try {
-    head = atob(base64.slice(0, 24));
+    // Whole groups of four characters only, so a cut never breaks the decoding.
+    return atob(most ? base64.slice(0, Math.ceil(most / 3) * 4) : base64);
   } catch {
     return "";
   }
+};
+// The kind of picture its first bytes say, or "".
+const pictureKindOf = (head) => {
   const at = (index) => head.charCodeAt(index);
   if (at(0) === 0x89 && head.slice(1, 4) === "PNG") return "png";
   if (at(0) === 0xff && at(1) === 0xd8 && at(2) === 0xff) return "jpeg";
@@ -102,12 +109,59 @@ const pictureKindOf = (base64) => {
   if (head.slice(0, 4) === "RIFF" && head.slice(8, 12) === "WEBP") return "webp";
   return "";
 };
-// A picture a mod may carry: a raster data URL whose bytes are what it says, or "".
+// Its size, as its own bytes say: { width, height }, or null when they say none.
+const pictureSizeOf = (kind, base64) => {
+  const head = bytesOf(base64, 64);
+  const at = (index) => head.charCodeAt(index);
+  const be16 = (bytes, index) => (bytes.charCodeAt(index) << 8) | bytes.charCodeAt(index + 1);
+  const le16 = (index) => at(index) | (at(index + 1) << 8);
+  const le24 = (index) => at(index) | (at(index + 1) << 8) | (at(index + 2) << 16);
+  if (kind === "png" && head.slice(12, 16) === "IHDR" && head.length >= 24) {
+    return { width: ((at(16) << 24) | (at(17) << 16) | (at(18) << 8) | at(19)) >>> 0, height: ((at(20) << 24) | (at(21) << 16) | (at(22) << 8) | at(23)) >>> 0 };
+  }
+  if (kind === "gif" && head.length >= 10) return { width: le16(6), height: le16(8) };
+  if (kind === "webp" && head.length >= 30) {
+    const chunk = head.slice(12, 16);
+    if (chunk === "VP8X") return { width: le24(24) + 1, height: le24(27) + 1 };
+    if (chunk === "VP8L") {
+      const bits = (at(21) | (at(22) << 8) | (at(23) << 16) | (at(24) << 24)) >>> 0;
+      return { width: (bits & 0x3fff) + 1, height: ((bits >>> 14) & 0x3fff) + 1 };
+    }
+    if (chunk === "VP8 ") return { width: le16(26) & 0x3fff, height: le16(28) & 0x3fff };
+    return null;
+  }
+  if (kind === "jpeg") {
+    // The frame's header (a start-of-frame marker), wherever it stands.
+    const bytes = bytesOf(base64, 0);
+    let index = 2;
+    while (index + 9 < bytes.length) {
+      if (bytes.charCodeAt(index) !== 0xff) return null;
+      const marker = bytes.charCodeAt(index + 1);
+      if (marker === 0xff) {
+        index += 1;
+        continue;
+      }
+      if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
+        return { width: be16(bytes, index + 7), height: be16(bytes, index + 5) };
+      }
+      if (marker === 0xd9 || marker === 0xda) return null;
+      index += 2 + be16(bytes, index + 2);
+    }
+    return null;
+  }
+  return null;
+};
+// A picture a mod may carry: a raster data URL whose bytes are what it says,
+// of a size a stage can draw, or "".
 export const modPictureOf = (value) => {
   const text = String(value ?? "");
   if (text.length > MOD_LIMITS.picture) return "";
   const match = RASTER_DATA_URL.exec(text);
-  return match && pictureKindOf(match[2]) === match[1] ? text : "";
+  if (!match || pictureKindOf(bytesOf(match[2], 24)) !== match[1]) return "";
+  const size = pictureSizeOf(match[1], match[2]);
+  if (!size || size.width < 1 || size.height < 1) return "";
+  if (size.width > MOD_PICTURE_MOST_SIDE || size.height > MOD_PICTURE_MOST_SIDE || size.width * size.height > MOD_PICTURE_MOST_PIXELS) return "";
+  return text;
 };
 const finiteOr = (value, fallback, low, high) => {
   const n = Number(value);
