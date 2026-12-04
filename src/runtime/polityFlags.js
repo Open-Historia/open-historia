@@ -12,6 +12,7 @@ import { mutateFlagsState } from "./gameState.js";
 import { flagImageUrlFromGid } from "./countryFlags.js";
 import { buildPolityIdentityIndex, resolvePolityIdentity, resolveStockCountryCode } from "./polityIdentity.js";
 import { inSharedGame, requestFromHost } from "../multiplayer/client/sharedGameBridge.js";
+import { flagValueForStorage } from "../../server/flagSvg.js";
 
 const str = (value) => String(value ?? "").trim();
 const norm = (value) => str(value).toLowerCase();
@@ -246,9 +247,16 @@ export const resolveWritablePolityKey = (polity, world) => {
 
 // `fence`: the entry of a shared game's host queue it is set in (the "flag"
 // request, multiplayer/host/gameHost.js), which its write carries.
-export const setPolityFlag = async ({ polity, world, dataUrl, fence = null }) => {
+//
+// Every flag set here passes flagValueForStorage first (server/flagSvg.js): an
+// SVG flag is cleaned to the flag SVG policy and stored as base64, anything
+// else is kept as it is. This is the one door for a country's flag, so the
+// flag creator, an upload, a community flag, and a shared game's guest (whose
+// request the host applies through this same function) all arrive cleaned.
+export const setPolityFlag = async ({ polity, world, dataUrl: rawDataUrl, fence = null }) => {
   const key = resolveWritablePolityKey(polity, world);
   if (!key) throw new Error("Cannot change a flag without a resolvable polity identity.");
+  const dataUrl = flagValueForStorage(str(rawDataUrl));
 
   // In a shared game the flags are the host's, drawn on every map: a page asks
   // for the change ("flag" request), the host makes it for the asker's own

@@ -13,6 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { migrateDocumentOwners, OWNER_SCHEMA } from "./documentMigration.js";
 import { normalizeTagList } from "../runtime/countryTags.js";
 import { findPolityKey, renamePolityInDocument } from "../../server/polityRename.js";
+import { flagValueForStorage } from "../../server/flagSvg.js";
 import { mergeCityMarkers } from "./cityMarkers.js";
 import { mergePolityRoster } from "./polityRoster.js";
 import { withoutPolities } from "./scenarioPuppets.js";
@@ -222,17 +223,29 @@ export const useMapDocument = (initial) => {
     setSaveStatus("dirty");
   }, [setSaveStatus]);
 
-  // Set (or clear, with null) one country's flag. The value is an already
-  // downscaled PNG data URL — see flagImage.js; we never store the raw upload.
+  // Set (or clear, with null) one country's flag: the Workshop's one door for
+  // flags (a pick, a paste or import, a reviewed suggestion). An upload is an
+  // already downscaled PNG (flagImage.js); an SVG flag, a flag-creator design
+  // or one from anywhere else, is cleaned to the flag SVG policy as the game's
+  // own door cleans it (server/flagSvg.js). One that cannot be used is not set,
+  // and false says so.
   const setFlag = useCallback((country, dataUrl) => {
     const owner = String(country || "").trim();
-    if (!owner) return;
+    if (!owner) return false;
+    let value = dataUrl;
+    try {
+      value = dataUrl ? flagValueForStorage(dataUrl) : dataUrl;
+    } catch (error) {
+      console.warn(`[editor] the flag for ${owner} was not set:`, error?.message || error);
+      return false;
+    }
     setDoc((d) => {
       const next = { ...(d.flags || {}) };
-      if (dataUrl) next[owner] = dataUrl; else delete next[owner];
+      if (value) next[owner] = value; else delete next[owner];
       return { ...d, flags: next };
     });
     setSaveStatus("dirty");
+    return true;
   }, [setSaveStatus]);
 
   // Set (or clear) one country's tags. Note the .length check rather than the

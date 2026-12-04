@@ -29,3 +29,10 @@ public/models/** -text
 # script): one entry per line, the longest of a repeated key counts, so a merge
 # keeps both sides and the next run of the script tidies it.
 src/Game/AI/guidanceLengths.js merge=union
+# The flag creator (docs/flag-creator.md). Its Rust (and the SVG policy it embeds) is LF
+# everywhere, so the WebAssembly builds the same bytes from any checkout; the built files are
+# committed exactly as built.
+crates/** text eol=lf
+crates/**/*.ttf binary
+src/Editor/FlagCreator/wasm/** -text
+public/flagcraft/fonts/*.ttf binary

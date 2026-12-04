@@ -83,3 +83,7 @@ dist-wiki-preview/
 # The cloud Worker's local development state and secrets (cloud/SETUP.md).
 cloud/.dev.vars
 cloud/.wrangler/
+
+# The flag creator's Rust build output (scripts/flagcraft/build-wasm.mjs writes the
+# WebAssembly it ships into src/Editor/FlagCreator/wasm/, which is committed).
+/crates/target/

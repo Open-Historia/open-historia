@@ -38,6 +38,7 @@ New to the codebase? Read **[Architecture Overview](architecture.md)** first —
 
 ### Editor
 - [Map Editor](map-editor.md) — The OpenLayers map editor: tools, region/owner/flag/tag editing, tier-1/tier-2 game-seed export, and how edits reach the game.
+- [Flag Creator](flag-creator.md) — The vector flag creator in the flag menus: its Rust core on VectorCraft's geometry and booleans, the flag document, saving and cleaning SVG flags, shared games, the pinned WebAssembly build.
 
 ### Backend & Data
 - [Server & API](server.md) — The Node/Express game server: routes, data-dir layout, asset serving, owner migration, and portability.

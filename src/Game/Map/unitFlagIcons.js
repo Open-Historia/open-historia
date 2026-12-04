@@ -16,6 +16,7 @@
 //     later replacement flag for the same stable polity identity.
 
 import { bundledFlagUrl } from "../../runtime/countryFlags.js";
+import { svgFlagAsPng } from "../../runtime/flagRaster.js";
 import { resolvePolityFlag } from "../../runtime/polityFlags.js";
 import { buildPolityIdentityIndex } from "../../runtime/polityIdentity.js";
 
@@ -165,7 +166,9 @@ const toCircularImageData = (image) => {
 };
 
 const loadFlagPixels = (url) =>
-  new Promise((resolve, reject) => {
+  // An SVG flag (the flag creator's) as a PNG first, at the width the built-in
+  // flags have (runtime/flagRaster.js); anything else as it is.
+  svgFlagAsPng(url).then((source) => new Promise((resolve, reject) => {
     const image = new window.Image();
     // Without this the canvas is tainted and getImageData throws. With it, a host
     // that sends no CORS headers fails the load outright instead — a clean miss
@@ -175,8 +178,8 @@ const loadFlagPixels = (url) =>
     image.onerror = () => reject(new Error(`flag image failed: ${url}`));
     // The copy that shipped with the game, as a PNG: a canvas cannot size an SVG
     // that has no width (countryFlags.js bundledFlagUrl).
-    image.src = bundledFlagUrl(url, { raster: true });
-  });
+    image.src = bundledFlagUrl(source, { raster: true });
+  }));
 
 // Make sure every owner in `wanted` has its flag on the map, and report which
 // ones are ready RIGHT NOW as ownerCode -> icon id.
