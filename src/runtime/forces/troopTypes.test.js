@@ -34,7 +34,9 @@ const TYPES = [GUARDS, SAPPERS, GUNS, LEVY, DRAGON];
 // (Squares `step` degrees a side:
 // a patch of no more than CLEAR_SHARE of its region is forgotten, constants.js, and a broad one must fit inside it.)
 const standingPaint = (unitType, step = 1) => {
-  const kit = worldOf({ layout: ["AB"], legend, step, wars: atWar, era: ERA });
+  // (Borduria's land runs on past the region measured: in a region half a degree across, a formation standing in its
+  // middle all but cuts it in two between Aland's border and the sea, and a half of it with nobody in it falls: rings.test.js.)
+  const kit = worldOf({ layout: ["ABB"], legend, step, wars: atWar, era: ERA });
   const [lng, lat] = kit.place(0, 1);
   kit.stand("Aland", 0, 1, { mode: "conquer", ...(unitType ? { unitType } : {}) });
   const run = kit.begin({ unitTypes: TYPES });

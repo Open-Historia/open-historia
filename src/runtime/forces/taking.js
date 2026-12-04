@@ -105,7 +105,7 @@
 import { forceGroupName } from "../groups.js";
 import { acrossLink, inRegion, linkPlace, samplesOf } from "./atlas.js";
 import { CLEAR_SHARE, CONTACT_KM, FINISH_SHARE, LINK_KM, MOP_UP_DAYS, TAKE_KM, TRIAL_FIDELITY, TRIAL_FRONT_OF_BRUSH } from "./constants.js";
-import { cosine, drawFrom, kmBetween, localKm, offsetBy, pointBetween, sine } from "./globe.js";
+import { cosine, drawFrom, homeLng, kmBetween, localKm, offsetBy, pointBetween, sine } from "./globe.js";
 import { enemyNearShape } from "./lines.js";
 import { sheetOf } from "./nearby.js";
 import { nameKey } from "./parties.js";
@@ -865,6 +865,59 @@ const SURROUNDED_MOST = 40;
 // ground itself (narrowReader, below), and that reading decides it.
 //   painted   the regions that had ground taken in them as the evening began (some may have been handed over since)
 //   narrow    the evening's narrowReader
+// Rings all but closed: "if you surround an area and there are no enemy troops in it it just fills it in" (the owner).
+// Ground of the enemy's beside what was taken today that a formation's brush, going through, would take from side to
+// side wherever it leads out (ground.js roomsClosed: narrower than TAKE_KM between the ground taken round it and the
+// enemy's own, the sea, or a country nobody may cross), so that it is cut off from the country behind it, falls to the
+// one whose taking closed it, flooded through its holder's ground, where nobody of its holder's side stands in it and
+// it does not hold his seat. A way out as broad as a brush, or broader, leaves it open.
+// (A room is at least this many times the square of a brush's breadth: a disc two brushes across.)
+const ROOM_LEAST = 3.14;
+const closeRings = (run) => {
+  const { atlas, ground, relations, holders, era } = run;
+  const sides = {
+    together: (one, other) => relations.together(one, other),
+    hostile: (one, other) => relations.hostile(one, other),
+    lets: (holder, other) => relations.feeds(holder, other),
+  };
+  for (const room of ground.roomsClosed(sides, TAKE_KM[era])) {
+    // (Ground no broader than a few brushes is narrow ground, not a room: closeNarrow's.)
+    if (room.km2 < ROOM_LEAST * TAKE_KM[era] * TAKE_KM[era]) continue;
+    const inRoom = new Set(room.leaves);
+    if (run.troops.some((troop) => !troop.gone && !troop.out && troop.region >= 0 && relations.together(troop.owner, room.holder) && inRoom.has(ground.leafAt(troop.lng, troop.lat)))) continue;
+    // Not its country itself: ground that holds its seat, or, with none known, the most of its land (fillSurrounded).
+    // (A seat it has lost is no seat: then what it holds most of is.)
+    const known = run.capitalRegionOf(room.holder);
+    const town = known >= 0 ? run.townsIn(known).find((entry) => entry.capital) ?? null : null;
+    const seated = known >= 0 && relations.together(holders.holder(known), room.holder) && (!town || relations.together(ground.holderAt(town.lng, town.lat, known), room.holder));
+    if (seated && (town ? inRoom.has(ground.leafAt(town.lng, town.lat)) : room.leaves.some((n) => ground.tree().reg[n] === known))) continue;
+    if (!seated) {
+      const ours = (name) => Boolean(name) && relations.together(name, room.holder);
+      let all = 0;
+      for (let other = 0; other < atlas.regions.length; other += 1) all += atlas.regions[other].areaKm2 * (ground.has(other) ? ground.shareOf(other, ours) : ours(holders.holder(other)) ? 1 : 0);
+      if (room.km2 >= 0.5 * all) continue;
+    }
+    // Its own land given back needs nobody to march for it; anything else needs one of his conquering near it.
+    const homecoming = room.leaves.every((n) => relations.together(room.to, holders.sovereign(ground.tree().reg[n])));
+    const reach = LINK_KM[era] + TAKE_KM[era];
+    const [west, south, east, north] = room.box;
+    const near = (troop) => {
+      const lng = west + homeLng(troop.lng - west);
+      return kmBetween(troop.lng, troop.lat, Math.min(east, Math.max(west, lng)), Math.min(north, Math.max(south, troop.lat)), atlas.measure) <= reach;
+    };
+    if (!homecoming && !run.troops.some((troop) => !troop.gone && !troop.out && troop.mode === "conquer" && relations.together(troop.owner, room.to) && near(troop))) continue;
+    // (Of the regions the story has said who they go to, only what goes to him.)
+    const may = (region) => takeable(run, room.to, region) && !(run.driven.get(region) && !relations.together(room.to, run.driven.get(region).to));
+    const made = ground.fillRoom(room.to, room.leaves, may, (name) => Boolean(name) && relations.together(name, room.holder));
+    if (!made) continue;
+    const ids = made.regions.map((region) => atlas.regions[region].id);
+    if (run.drawFills) for (const region of made.regions) run.fillsMade.push({ pocket: run.filled.length, region: atlas.regions[region].id, cells: made.cells.get(region) });
+    run.filled.push({ at: run.dateOf(run.day), from: room.holder, to: room.to, regions: ids, whole: [] });
+    const first = atlas.regions[made.regions[0]];
+    run.say({ k: "pocket", region: first.id, name: first.name, from: room.holder, to: room.to, regions: ids });
+  }
+};
+
 const fillSurrounded = (run, painted = [], narrow = null) => {
   const { atlas, ground, relations, holders, era } = run;
   const { measure } = atlas;
@@ -1804,6 +1857,7 @@ export const settleGround = (run) => {
   const narrow = run.fidelity === TRIAL_FIDELITY ? null : narrowReader(run);
   fillSurrounded(run, painted, narrow);
   if (narrow) closeNarrow(run, narrow);
+  if (run.fidelity !== TRIAL_FIDELITY) closeRings(run);
 
   const changed = ground.changed();
   if (changed.length === 0) return;

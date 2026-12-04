@@ -283,6 +283,8 @@ export const regionsIn = (t, map, n) => {
   return found.sort((one, other) => one - other);
 };
 const scratchRegions = new Float64Array(6);
+// The map's borders and coasts that run through a leaf: their edges' numbers (map.edges).
+export const bordersIn = (t, map, n) => (t.flag[n] & MIXED ? mixOf(map, cornersOf(t, n, scratchRegions), null, true).list : []);
 
 // ---- the tree ------------------------------------------------------------------------------------------------------
 
