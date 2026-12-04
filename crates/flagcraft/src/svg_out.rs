@@ -142,10 +142,24 @@ fn gradient_def(id: &str, g: &crate::doc::Gradient, bounds: Rect, out: &mut Stri
 }
 
 /// Give every id in sanitised artwork markup a prefix, and every reference to one the same, so two
-/// artworks (or two copies of one) never share ids. The markup is the sanitiser's own output,
-/// whose attributes are always written `name="value"`.
+/// artworks (or two copies of one) never share ids. The markup is the sanitiser's own output: its
+/// attributes are always written `name="value"` with `"`, `<` and `>` escaped inside, and every
+/// local reference is written `url(#id)` or `href="#id"`. So only the inside of a tag (from `<` to
+/// the next `>`) is rewritten, never the words of a `<text>`.
 pub fn prefix_ids(markup: &str, prefix: &str) -> String {
-    markup.replace(" id=\"", &format!(" id=\"{prefix}")).replace("url(#", &format!("url(#{prefix}")).replace("href=\"#", &format!("href=\"#{prefix}"))
+    let (id, url, href) = (format!(" id=\"{prefix}"), format!("url(#{prefix}"), format!("href=\"#{prefix}"));
+    let mut out = String::with_capacity(markup.len() + 64);
+    let mut rest = markup;
+    while let Some(lt) = rest.find('<') {
+        let (text, tag_on) = rest.split_at(lt);
+        out.push_str(text);
+        let end = tag_on.find('>').map_or(tag_on.len(), |g| g + 1);
+        let (tag, after) = tag_on.split_at(end);
+        out.push_str(&tag.replace(" id=\"", &id).replace("url(#", &url).replace("href=\"#", &href));
+        rest = after;
+    }
+    out.push_str(rest);
+    out
 }
 
 fn common_attrs(l: &Layer, out: &mut String) {
@@ -267,5 +281,15 @@ mod tests {
     fn ids_are_prefixed() {
         let m = r##"<linearGradient id="g"/><rect fill="url(#g)"/><use href="#g"/>"##;
         assert_eq!(prefix_ids(m, "a1-"), r##"<linearGradient id="a1-g"/><rect fill="url(#a1-g)"/><use href="#a1-g"/>"##);
+        let words = r##"<text x="1">see url(#g) and id="x"</text>"##;
+        assert_eq!(prefix_ids(words, "a1-"), words, "the words of a text are left alone");
+    }
+
+    #[test]
+    fn quoted_references_in_imported_artwork_still_point_at_their_ids() {
+        let doc = crate::svg_in::read(r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 20"><defs><linearGradient id="g"><stop offset="0" stop-color="red"/></linearGradient></defs><rect width="30" height="20" fill="url('#g')"/><rect width="3" height="2" style="fill:url(&quot;#g&quot;)"/><text>url(#g) id="x"</text></svg>"##).unwrap();
+        let out = write(&doc, &text::Fonts::default(), Options::default());
+        assert!(out.contains(r##"id="a0-g""##) && out.contains(r##"fill="url(#a0-g)""##) && out.contains("fill:url(#a0-g)"), "{out}");
+        assert!(out.contains(r##"<text>url(#g) id="x"</text>"##), "{out}");
     }
 }

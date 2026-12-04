@@ -1,8 +1,10 @@
 {
-  "version": 1,
+  "version": 2,
   "maxBytes": 262144,
   "maxImportBytes": 1048576,
   "maxElements": 20000,
+  "maxDepth": 64,
+  "maxInstances": 20000,
   "elements": [
     "svg",
     "g",
@@ -122,6 +124,32 @@
     "text-anchor",
     "letter-spacing",
     "dominant-baseline"
+  ],
+  "valueFunctions": [
+    "hsl",
+    "hsla",
+    "matrix",
+    "rgb",
+    "rgba",
+    "rotate",
+    "scale",
+    "skewx",
+    "skewy",
+    "translate",
+    "url"
+  ],
+  "valueForbidden": [
+    "\\",
+    "@",
+    "{",
+    "}",
+    "<",
+    ">",
+    "/*"
+  ],
+  "referenceOnly": [
+    "clip-path",
+    "mask"
   ],
   "imageTypes": [
     "png",

@@ -9,7 +9,7 @@
 use kurbo::{Affine, BezPath, Point, Rect};
 use vectorcraft_geom::{PathData, shapes};
 
-use crate::doc::{FlagDoc, Kind, Layer, MAX_LAYERS, Paint, Ratio};
+use crate::doc::{FlagDoc, Kind, Layer, MAX_IMPORT_ART, MAX_LAYERS, Paint, Ratio};
 use crate::svg_out::{META_ID, unit_path_data};
 use crate::{FLAG_HEIGHT, color, geometry, sanitize};
 
@@ -17,16 +17,8 @@ const SVG_NS: &str = "http://www.w3.org/2000/svg";
 
 /// Read a flag from SVG text.
 pub fn read(text: &str) -> Result<FlagDoc, String> {
-    let p = sanitize::policy();
-    if text.len() > p.max_import_bytes {
-        return Err(format!("the SVG is too large ({} KB, at most {} KB)", text.len() / 1024, p.max_import_bytes / 1024));
-    }
-    let opts = roxmltree::ParsingOptions { allow_dtd: false, nodes_limit: p.max_elements.saturating_mul(4).max(1), ..roxmltree::ParsingOptions::default() };
-    let doc = roxmltree::Document::parse_with_options(text, opts).map_err(|e| format!("not a readable SVG: {e}"))?;
+    let doc = sanitize::parse_limited(text)?;
     let root = doc.root_element();
-    if root.tag_name().name() != "svg" || !matches!(root.tag_name().namespace(), None | Some(SVG_NS)) {
-        return Err("not an SVG".into());
-    }
     if let Some(meta) = root.children().find(|n| n.is_element() && n.tag_name().name() == "metadata" && n.attribute("id") == Some(META_ID)) {
         let json: String = meta.children().filter_map(|c| c.text()).collect();
         let parsed: FlagDoc = serde_json::from_str(&json).map_err(|e| format!("the flag's saved design could not be read: {e}"))?;
@@ -39,6 +31,10 @@ pub fn read(text: &str) -> Result<FlagDoc, String> {
     let mut layers = Vec::new();
     let decomposed = walk(root, &Style::default(), Affine::IDENTITY, to_flag, &mut layers).is_ok() && !layers.is_empty() && layers.len() <= MAX_LAYERS;
     if !decomposed {
+        let art = sanitize::root_children(&doc)?;
+        if art.len() > MAX_IMPORT_ART {
+            return Err(format!("this SVG is too detailed to keep as one artwork (at most {} KB once cleaned)", MAX_IMPORT_ART / 1024));
+        }
         layers = vec![Layer {
             kind: Kind::Artwork,
             x: width / 2.0,
@@ -46,7 +42,7 @@ pub fn read(text: &str) -> Result<FlagDoc, String> {
             w: width,
             h: FLAG_HEIGHT,
             stretch: true,
-            art: Some(sanitize::root_children(&doc)),
+            art: Some(art),
             art_box: Some([vb.x0, vb.y0, vb.width(), vb.height()]),
             ..Layer::default()
         }];

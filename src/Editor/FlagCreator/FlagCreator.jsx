@@ -136,6 +136,7 @@ const FlagCreator = ({ onClose, onSave, initialSvg = null, currentFlagUrl = null
     }, []);
 
     const dirty = !!state && startDoc.current !== JSON.stringify(state.doc);
+    const fontsMissing = (state?.missingFonts?.length || 0) > 0;
     const requestClose = () => {
         if (dirty) {
             setConfirmDiscard(true);
@@ -409,7 +410,8 @@ const FlagCreator = ({ onClose, onSave, initialSvg = null, currentFlagUrl = null
             <div style={{ flex: 1 }} />
             {!isMobile && <button type="button" className="oh-tap" aria-label="About the flag creator" title="About the flag creator" onClick={() => { setAbout(true); loadLicences(); }} style={{ ...iconButton, background: "transparent" }}><Icon name="info" /></button>}
             {!isMobile && <button type="button" className="oh-tap-row" onClick={requestClose} style={button}>Cancel</button>}
-            <button type="button" className="oh-tap-row" disabled={saving || !core} onClick={save} style={{ ...accentButton, opacity: saving || !core ? 0.6 : 1 }}>{saving ? "Saving…" : "Save flag"}</button>
+            {/* Not while a typeface the lettering uses is still arriving: the picture would leave the lettering out (the core refuses too). */}
+            <button type="button" className="oh-tap-row" disabled={saving || !core || fontsMissing} onClick={save} style={{ ...accentButton, opacity: saving || !core || fontsMissing ? 0.6 : 1 }}>{saving ? "Saving…" : "Save flag"}</button>
         </header>
     );
 

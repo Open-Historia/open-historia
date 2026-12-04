@@ -172,7 +172,9 @@ export function catalog() {
 }
 
 /**
- * An SVG document cleaned to the flag policy (`server/flagSvgPolicy.js`).
+ * An SVG document cleaned to the flag policy (`server/flagSvgPolicy.js`). The game stores flags
+ * through the JavaScript cleaner (`server/flagSvg.js`); this one is here so the tests
+ * (`src/Editor/FlagCreator/flagCreator.test.js`) hold the shipped build to the same output.
  * @param {string} svg
  * @returns {string}
  */

@@ -124,6 +124,7 @@ import { noteOpenEditor } from "../../account/sync/openEditors.js";
 import { AccountEntry } from "./account/AccountEntry.jsx";
 import { takeAccountPageCall, useAccountNotices } from "./account/accountNotices.js";
 import { newGameModRecords } from "../../runtime/mods/modStore.js";
+import { flagValueForStorage } from "../../../server/flagSvg.js";
 
 const UNIT_TYPE_LABELS = {
   infantry: "Infantry",
@@ -3164,7 +3165,8 @@ const LibraryTopBar = ({ onOpenSettings }) => {
       if (faction.flag) {
         try {
           const flags = await readJson(JSON_URLS.flags, { defaultValue: {}, force: true });
-          await writeJson(JSON_URLS.flags, { ...flags, [name]: faction.flag }, { pretty: true });
+          // (Cleaned as every stored flag is: server/flagSvg.js.)
+          await writeJson(JSON_URLS.flags, { ...flags, [name]: flagValueForStorage(faction.flag) }, { pretty: true });
         } catch { /* flag is cosmetic */ }
       }
     } catch (nextError) {
@@ -3222,7 +3224,7 @@ const LibraryTopBar = ({ onOpenSettings }) => {
       if (group.flag) {
         try {
           const flags = await readJson(JSON_URLS.flags, { defaultValue: {}, force: true });
-          await writeJson(JSON_URLS.flags, { ...flags, [key]: group.flag }, { pretty: true });
+          await writeJson(JSON_URLS.flags, { ...flags, [key]: flagValueForStorage(group.flag) }, { pretty: true });
         } catch { /* flag is cosmetic */ }
       }
     } catch (nextError) {
