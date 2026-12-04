@@ -26,6 +26,8 @@ const ALIVE_UNIT = (row) => row.status !== "defeated" && row.status !== "pending
 const STANDING = new Set(["active", "damaged", "inactive"]);
 const OPEN_PROJECT = new Set(["planning", "active", "stalled", "paused"]);
 
+const PROFILE_READS = new Set(["achievementsUnlocked", "achievementUnlocked"]);
+
 // A reader over one reading. `facts` from buildFacts, `world` the world it was
 // built from, `profile` { unlockedCount(), isUnlocked(key) }, `scenarioKey` the
 // key of this game's scenario (its achievements are "scenario:<key>:<id>").
@@ -135,7 +137,10 @@ export const createReader = ({ facts, world = {}, profile = null, scenarioKey = 
 
   return {
     has: (op) => Object.prototype.hasOwnProperty.call(reads, op),
+    // A reading of the world is remembered for the batch; what the profile
+    // holds is not (an unlock earlier in the batch changes it).
     read: (op, args) => {
+      if (PROFILE_READS.has(op)) return reads[op](args);
       const key = `${op}|${JSON.stringify(args)}`;
       return remember(key, () => reads[op](args));
     },

@@ -642,3 +642,16 @@ test("M5: a batch shows at most 3 toasts of one achievement and 6 in all", () =>
   const result = engine.process(Array.from({ length: 50 }, (_, index) => statChanged(index)), contextOf(profile));
   assert.equal(result.toasts.length, 6);
 });
+
+// Review 2026-12-03, M2: the profile changes during a batch, so what it is
+// read for (achievements unlocked) is read afresh each time, not remembered.
+test("M2: a meta achievement counts the unlocks made earlier in the same batch", () => {
+  const profile = createMemoryProfile({ unlocked: ["global:old-1", "global:old-2"] });
+  const unlockedCount = { op: "achievementsUnlocked" };
+  const first = entry("first", program(on("turn", unlock())));
+  const collector = entry("collector", program(on("achievement_unlocked", ge(unlockedCount, 4), unlock())));
+  const chain = entry("chain", program(on("achievement_unlocked", is("achievement", "first"), unlock())));
+  const engine = createAchievementEngine({ entries: [first, collector, chain], profile });
+  const result = engine.process([turn("1900-01-01", "1900-02-01")], contextOf(profile, "1900-02-01"));
+  assert.deepEqual(keys(result), ["global:first", "global:chain", "global:collector"]);
+});
