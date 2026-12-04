@@ -84,7 +84,14 @@ export const normalizeAchievement = (raw, { source = "scenario" } = {}) => {
     if (!Number.isInteger(target) || target < 1 || target > MAX_PROGRESS_TARGET) problems.push({ path: ["progress", "target"], code: "bad-target" });
     else progress = { target, scope };
   }
-  const checked = validateProgram(raw.program);
+  // The checker never throws; should anything in a file still make it, the
+  // achievement is refused, not the scenario's list nor the game's start.
+  let checked;
+  try {
+    checked = validateProgram(raw.program);
+  } catch {
+    checked = { ok: false, program: null, problems: [{ path: [], code: "not-a-program" }] };
+  }
   for (const entry of checked.problems) problems.push({ ...entry, path: ["program", ...entry.path] });
   const ok = problems.length === 0;
   return {

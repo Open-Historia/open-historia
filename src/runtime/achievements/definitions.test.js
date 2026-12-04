@@ -28,6 +28,8 @@ import {
   scenarioKey,
 } from "./definitions.js";
 import { addProgress, is, on, program, unlock } from "./build.js";
+import { validateProgram } from "./programFormat.js";
+import { checkProgram } from "../language/check.js";
 
 const good = (overrides = {}) => ({
   id: "first-victory",
@@ -175,4 +177,29 @@ test("what a scenario saves reads back as the same achievements", () => {
 test("an achievement's key says whose it is", () => {
   assert.equal(globalKey("first-victory"), "global:first-victory");
   assert.equal(scenarioKey("modern-day", "hold-the-line"), "scenario:modern-day:hold-the-line");
+});
+
+// Review 2026-12-03, I6: the checker is the boundary for files from the hub,
+// and it never throws: a program nested far past the depth limit is refused.
+test("I6: a program nested 20,000 deep is refused, never thrown", () => {
+  let node = { op: "unlock" };
+  for (let depth = 0; depth < 20000; depth += 1) node = { op: "if", cond: { op: "bool", value: true }, then: [node], else: [] };
+  const deepWait = (() => {
+    let inner = { op: "waitFor", trigger: "turn" };
+    for (let depth = 0; depth < 20000; depth += 1) inner = { op: "repeat", times: { op: "num", value: 1 }, do: [inner] };
+    return inner;
+  })();
+  for (const statement of [node, deepWait]) {
+    const raw = { id: "deep", title: "Deep", program: { scripts: [{ when: { trigger: "turn" }, do: [statement] }] } };
+    // The checker itself, for every kind.
+    assert.equal(validateProgram(raw.program).ok, false);
+    for (const kind of ["event", "mod"]) assert.equal(checkProgram(raw.program, { kind }).ok, false);
+    let checked = null;
+    assert.doesNotThrow(() => { checked = normalizeAchievement(raw); });
+    assert.equal(checked.ok, false);
+    let scenario = null;
+    assert.doesNotThrow(() => { scenario = normalizeScenarioAchievements({ list: [raw] }); });
+    assert.equal(scenario.list.length, 0);
+    assert.equal(scenario.rejected.length, 1);
+  }
 });
