@@ -25,7 +25,8 @@ import {
 } from "./crypto.js";
 
 // Cheap parameters for tests (the floor the code accepts); the real ones are DEFAULT_KDF.
-const FAST = { alg: "argon2id", m: 8192, t: 1, p: 1 };
+// The floor the device accepts (crypto.js KDF_LIMITS): the cheapest a test can be.
+const FAST = { alg: "argon2id", m: 19_456, t: 2, p: 1 };
 
 test("a password derives the same keys from the same salt, and different ones otherwise", async () => {
   const salt = newSalt();
@@ -127,4 +128,11 @@ test("the vault proof is stable for a key and differs between keys", () => {
   assert.equal(vaultProof(key), vaultProof(key));
   assert.notEqual(vaultProof(key), vaultProof(newVaultKey()));
   assert.notEqual(vaultProof(key), Buffer.from(key).toString("base64url"));
+});
+
+test("M5: weaker key settings than the default, which only a malicious server would send, are refused", async () => {
+  const salt = Buffer.alloc(16, 1).toString("base64url");
+  await assert.rejects(deriveFromPassword("a password", salt, { alg: "argon2id", m: 8_192, t: 1, p: 1 }), /out of range/);
+  await assert.rejects(deriveFromPassword("a password", salt, { alg: "argon2id", m: 19_456, t: 1, p: 1 }), /out of range/);
+  await assert.rejects(deriveFromPassword("a password", salt, { alg: "argon2id", m: 16_384, t: 2, p: 1 }), /out of range/);
 });

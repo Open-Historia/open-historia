@@ -74,6 +74,12 @@ const socket = async (request, env, config) => {
   }
   const { claims, refusal } = await authenticate(socketBearerOf(request), config, {});
   if (refusal) return refusal;
+  // OH_LOBBY_VERIFIED_ONLY: public games only for an identity somebody has
+  // verified (Google; an email once a sender exists), so a ban costs more
+  // than a made-up address. Off by default (SETUP.md).
+  if (config.lobbyVerifiedOnly && !claims.vi) {
+    return json({ error: "verify-identity", message: "Public games need an account signed in with Google." }, 403);
+  }
   // The upgrade goes on to the object with what it needs to know, and
   // nothing the client wrote that claims to be any of it. The token stays
   // here: the object has no use for it.
@@ -204,3 +210,8 @@ const tellLobby = async (env, path, body) => {
 export const pushBan = (env, { account, until, reason = "" }) => tellLobby(env, "/internal/ban", { account, until, reason });
 
 export const pushUnban = (env, { account }) => tellLobby(env, "/internal/unban", { account });
+
+// A mute, made (until in the future) or lifted (until 0) now: the account's
+// open sockets carry it from now on, and its rooms go (a muted account hosts
+// nothing).
+export const pushMute = (env, { account, until }) => tellLobby(env, "/internal/mute", { account, until });

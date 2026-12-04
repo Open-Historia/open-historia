@@ -19,27 +19,15 @@
 //
 // WebCrypto only, so this runs the same in a Worker and in Node's tests.
 
+import { fromBase64Url, toBase64Url } from "../../src/account/wire.js";
+
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
 export const PERMANENT = 253_402_300_799; // 9999-12-31T23:59:59Z, "for good"
 
-export const toBase64Url = (input) => {
-  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
-  let text = "";
-  for (let at = 0; at < bytes.length; at += 0x8000) text += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
-  return btoa(text).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-};
-
-export const fromBase64Url = (text) => {
-  const clean = String(text ?? "");
-  if (!/^[A-Za-z0-9_-]*$/.test(clean)) throw new TypeError("not base64url");
-  const padded = clean.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((clean.length + 3) % 4);
-  const binary = atob(padded);
-  const out = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index += 1) out[index] = binary.charCodeAt(index);
-  return out;
-};
+// The device's own codec (src/account/wire.js): one copy for both sides.
+export { fromBase64Url, toBase64Url };
 
 // Exactly `length` bytes of canonical base64url, or null.
 export const decodeKey = (text, length) => {

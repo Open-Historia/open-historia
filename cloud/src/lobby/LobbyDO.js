@@ -11,6 +11,7 @@
 //   GET  /rooms?…          the listing as text, for GET /v1/lobby/rooms
 //   POST /internal/ban     { account, until, reason }: close its sockets, drop its rooms
 //   POST /internal/unban   { account }
+//   POST /internal/mute    { account, until }: its sockets' mute (0 lifts it); a muted account's rooms go
 //
 // The object trusts those headers because nothing but the Worker can reach it.
 //
@@ -511,6 +512,7 @@ export class LobbyDO {
       if (url.pathname === "/rooms" && request.method === "GET") return this.listing(request, url);
       if (url.pathname === "/internal/ban" && request.method === "POST") return await this.ban(request);
       if (url.pathname === "/internal/unban" && request.method === "POST") return await this.unban(request);
+      if (url.pathname === "/internal/mute" && request.method === "POST") return await this.mute(request);
       return json({ error: "not-found", message: "Not found." }, 404);
     } catch (error) {
       return errorResponse(error);
@@ -647,6 +649,35 @@ export class LobbyDO {
     const account = typeof body.account === "string" ? body.account : "";
     if (!ACCOUNT_ID.test(account)) fail(400, "invalid", "account is not an account id.");
     return this.lift(account, this.now());
+  }
+
+  // A mute made or lifted by a moderator: it reaches the account's open
+  // sockets now (their offers are stamped muted from now on, and their
+  // attachments remember it through a hibernation), not when the token turns.
+  // A muted account hosts nothing: its rooms go at once.
+  async mute(request) {
+    const body = await readJson(request, 4096);
+    const account = typeof body.account === "string" ? body.account : "";
+    if (!ACCOUNT_ID.test(account)) fail(400, "invalid", "account is not an account id.");
+    const until = Number(body.until);
+    if (!Number.isSafeInteger(until) || until < 0) fail(400, "invalid", "until is a time in unix seconds.");
+    const muted = inForce(until, Math.floor(this.now() / 1000));
+    let rooms = 0;
+    if (muted) {
+      for (const record of [...this.registry.records()]) {
+        if (record.account.id !== account) continue;
+        this.lobby.dropRoom(record.id);
+        rooms += 1;
+      }
+    }
+    let sockets = 0;
+    for (const conn of this.conns.values()) {
+      if (conn.account !== account) continue;
+      conn.muted = muted ? until : 0;
+      this.saveConn(conn);
+      sockets += 1;
+    }
+    return json({ ok: true, sockets, rooms });
   }
 
   lift(account, at) {

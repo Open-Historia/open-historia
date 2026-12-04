@@ -108,7 +108,7 @@ input[type="checkbox"] { width:1.15rem; height:1.15rem; min-height:0; padding:0;
             report.reportsAgainst > 1 ? el("span", { class: "pill", text: report.reportsAgainst + " reports in all" }) : null),
           report.room?.name ? el("div", { class: "soft", text: "In the lobby " + report.room.name }) : null,
           report.note ? el("p", { class: "quote", text: report.note }) : null,
-          report.message ? el("div", {}, el("div", { class: "soft", text: "The message they attached:" }), el("p", { class: "quote", text: report.message })) : null,
+          report.message ? el("div", {}, el("div", { class: "soft", text: "Quoted by the reporter (not verified): games are played between players, so the server never sees what was said." }), el("p", { class: "quote", text: report.message })) : null,
           report.status === "open" ? el("div", { class: "row", style: "margin-top:.6rem" }, note,
             el("button", { class: "btn primary", text: "Resolve", onclick: async () => { await api("/v1/mod/reports/" + report.id, { method: "POST", body: JSON.stringify({ status: "resolved", note: note.value }) }); reports(status); } }),
             el("button", { class: "btn", text: "Dismiss", onclick: async () => { await api("/v1/mod/reports/" + report.id, { method: "POST", body: JSON.stringify({ status: "dismissed", note: note.value }) }); reports(status); } }),

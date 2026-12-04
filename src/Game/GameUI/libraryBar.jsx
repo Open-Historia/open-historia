@@ -120,6 +120,7 @@ import { CommunitySkeleton, LobbiesSkeleton, MenuCardSkeletons } from "./menuSke
 import { gameCardActions } from "./gameCardMenu.js";
 import { accountsOffered } from "../../account/session.js";
 import { noteMainMenu } from "../../account/sync/status.js";
+import { noteOpenEditor } from "../../account/sync/openEditors.js";
 import { AccountEntry } from "./account/AccountEntry.jsx";
 import { takeAccountPageCall, useAccountNotices } from "./account/accountNotices.js";
 import { newGameModRecords } from "../../runtime/mods/modStore.js";
@@ -2938,6 +2939,9 @@ const LibraryTopBar = ({ onOpenSettings }) => {
   const editorScenarioIdRef = useRef(null);
   useEffect(() => {
     editorScenarioIdRef.current = editorKind === "scenario" ? editorDetails?.scenario?.id ?? null : null;
+    // Sync never writes under what the drawer has open (account/sync/openEditors.js).
+    noteOpenEditor("scenario", editorKind === "scenario" ? editorDetails?.scenario?.id ?? null : null);
+    noteOpenEditor("game", editorKind === "game" ? editorDetails?.game?.id ?? null : null);
   }, [editorKind, editorDetails]);
   const [editorStats, setEditorStats] = useState(() => normalizeStatsEditorValue(null));
   // The Stats sheet as last loaded or saved, to tell an unsaved edit from none.

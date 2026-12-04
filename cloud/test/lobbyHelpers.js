@@ -100,7 +100,8 @@ const wrap = (lobby, socket) => {
 // `timing` and `fetch` go to the object as test hooks.
 export const startLobby = ({ vars = {}, clock = manualClock(), limits, timing, fetch, env: extraEnv = {} } = {}) => {
   installWorkersGlobals();
-  const env = { OH_SESSION_SECRET: SECRET, OH_APPEAL_CONTACT: APPEAL, ...vars, ...extraEnv };
+  // A server with accounts on has both secrets (config.js accountsEnabled).
+  const env = { OH_SESSION_SECRET: SECRET, OH_PEPPER: "lobby-test-pepper-".padEnd(48, "y"), OH_APPEAL_CONTACT: APPEAL, ...vars, ...extraEnv };
   const state = createFakeState();
   const hooks = {
     now: clock.now,

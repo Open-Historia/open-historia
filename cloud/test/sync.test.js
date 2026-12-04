@@ -10,6 +10,8 @@ import { call, makeAccount } from "./helpers.js";
 const chunkId = (n) => `chunk${String(n).padStart(19, "0")}`;
 const item = (n) => n.toString(16).padStart(32, "0");
 const bytes = (size, fill = 7) => new Uint8Array(size).fill(fill);
+// A commit points only at chunks the account holds: uploaded first.
+const holds = (env, token, ids) => call(env, "POST", "/v1/sync/chunks", { token, body: encodeFrames(ids.map((n) => ({ id: chunkId(n), bytes: bytes(10, n) }))) });
 
 test("frames carry chunks both ways", () => {
   const entries = [{ id: chunkId(1), bytes: bytes(10) }, { id: chunkId(2), bytes: bytes(0) }];
@@ -51,6 +53,7 @@ test("an upload past the quota is refused with the numbers", async () => {
 test("commits are compare-and-set per item; a stale one is a conflict with the current row", async () => {
   const env = fakeEnv();
   const ada = await makeAccount(env, { email: "ada@example.test", name: "Ada" });
+  await holds(env, ada.token, [1, 2, 3]);
   const first = await call(env, "POST", "/v1/sync/commit", { token: ada.token, body: { device: "Desktop", items: [{ id: item(1), baseRev: 0, size: 10, chunks: [chunkId(1)], meta: "sealed1" }] } });
   assert.equal(first.status, 200);
   assert.equal(first.data.results[0].ok, true);
@@ -78,6 +81,7 @@ test("commits are compare-and-set per item; a stale one is a conflict with the c
 test("the index lists only what changed since a revision", async () => {
   const env = fakeEnv();
   const ada = await makeAccount(env, { email: "ada@example.test", name: "Ada" });
+  await holds(env, ada.token, [1, 2, 3]);
   const one = await call(env, "POST", "/v1/sync/commit", { token: ada.token, body: { items: [{ id: item(1), baseRev: 0, size: 1, chunks: [chunkId(1)], meta: "a" }, { id: item(2), baseRev: 0, size: 1, chunks: [chunkId(2)], meta: "b" }] } });
   const since = one.data.rev;
   await call(env, "POST", "/v1/sync/commit", { token: ada.token, body: { items: [{ id: item(3), baseRev: 0, size: 1, chunks: [chunkId(3)], meta: "c" }] } });
@@ -97,22 +101,26 @@ test("an item larger than one item may be is refused before anything is written"
   assert.equal(await env.DB.prepare("SELECT COUNT(*) AS n FROM sync_items").first("n"), 0);
 });
 
-test("the cron deletes chunks nothing points at, a day after their upload, and recounts use", async () => {
+test("the cron deletes chunks nothing points at, a day after it first finds them so, and recounts use", async () => {
   const env = fakeEnv();
   const ada = await makeAccount(env, { email: "ada@example.test", name: "Ada" });
   await call(env, "POST", "/v1/sync/chunks", { token: ada.token, body: encodeFrames([1, 2, 3].map((n) => ({ id: chunkId(n), bytes: bytes(100) }))) });
   await call(env, "POST", "/v1/sync/commit", { token: ada.token, body: { items: [{ id: item(1), baseRev: 0, size: 1, chunks: [chunkId(1)], meta: "a" }] } });
   // Chunk 2 is old and unreferenced; chunk 3 is unreferenced but just uploaded.
-  env.BLOBS.age(`u/${ada.id}/c/${chunkId(2)}`, 2 * 86_400);
   env.BLOBS.age(`u/${ada.id}/c/${chunkId(1)}`, 2 * 86_400);
-  const outcome = await runScheduled(env);
+  env.BLOBS.age(`u/${ada.id}/c/${chunkId(2)}`, 2 * 86_400);
+  // Chunk 3 was uploaded just before the second look.
+  env.BLOBS.age(`u/${ada.id}/c/${chunkId(3)}`, -86_400);
+  const start = Date.now();
+  assert.equal((await runScheduled(env, { at: start })).garbage, 0, "the first look marks");
+  const outcome = await runScheduled(env, { at: start + 86_400_000 + 60_000 });
   assert.equal(outcome.garbage, 1);
   assert.ok(env.BLOBS.objects.has(`u/${ada.id}/c/${chunkId(1)}`));
   assert.ok(!env.BLOBS.objects.has(`u/${ada.id}/c/${chunkId(2)}`));
   assert.ok(env.BLOBS.objects.has(`u/${ada.id}/c/${chunkId(3)}`), "a young chunk waits for its commit");
   const user = await env.DB.prepare("SELECT used_bytes, gc_due FROM sync_users WHERE account_id = ?").bind(ada.id).first();
   assert.equal(user.used_bytes, 200);
-  assert.equal(user.gc_due, 1, "looked at again while a young chunk is unreferenced");
+  assert.equal(user.gc_due, 1, "looked at again while a chunk is unreferenced");
 });
 
 test("a deleted account's chunks are emptied out by the cron", async () => {

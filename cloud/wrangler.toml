@@ -46,6 +46,14 @@ name = "AUTH_LIMITER"
 namespace_id = "2611"
 simple = { limit = 10, period = 60 }
 
+# Signed-in writes (sync uploads and commits, stats, achievements, scenario
+# claims, reports): 120 a minute per account, enough for a full first sync.
+# Free, like AUTH_LIMITER. Counted per Cloudflare location, not worldwide.
+[[ratelimits]]
+name = "WRITE_LIMITER"
+namespace_id = "2612"
+simple = { limit = 120, period = 60 }
+
 # The scenario import counter (tools/import-counter), for the Imports column.
 # A Worker cannot reach another Worker of the same account by its workers.dev
 # address, so it is bound directly. Leave it commented out if the counter is
@@ -69,8 +77,12 @@ OH_APP_ORIGINS = "https://openhistoria.com,https://www.openhistoria.com,http://a
 OH_GOOGLE_CLIENT_ID = ""
 # Cloudflare Turnstile site key. Empty: Turnstile is not asked for (development).
 OH_TURNSTILE_SITE_KEY = ""
-# The accounts that are administrators, by email, comma separated (the owner's).
-OH_ADMIN_EMAILS = ""
+# Administrators are NOT set here: this file is public, and an email in it
+# would tell everyone which address to claim. They are secrets (SETUP.md
+# step 8), and nobody can become one by signing up:
+#   OH_ADMIN_ACCOUNTS  account ids ("a…"), comma separated, set after sign-up
+#   OH_ADMIN_EMAILS    emails that count only for a GOOGLE sign-in, whose
+#                      address Google has verified; never for a password account
 # Shown in a ban message and on the moderation page: where to appeal.
 OH_APPEAL_CONTACT = ""
 # Email verification: "off" (default), or "on" once an email sender is set up
@@ -80,6 +92,13 @@ OH_MAIL_PROVIDER = ""
 # Sync limits, per account (MB). R2's free tier is 10 GB in all.
 OH_SYNC_QUOTA_MB = "100"
 OH_SYNC_MAX_ITEM_MB = "64"
+# Chunk uploads (R2 writes) per UTC day: per account, and for everyone
+# together. R2 bills writes past 1,000,000 a month; 30,000 a day stays under it.
+OH_SYNC_PUTS_PER_DAY = "4000"
+OH_SYNC_PUTS_PER_DAY_TOTAL = "30000"
+# "on": public lobbies only for accounts signed in with Google (a verified
+# identity), so a ban costs more than a made-up address. "off" by default.
+OH_LOBBY_VERIFIED_ONLY = "off"
 # Stats a client may add in one UTC day (cheap sanity bounds, not anti-cheat).
 OH_MAX_TURNS_PER_DAY = "600"
 OH_MAX_TOKENS_PER_DAY = "30000000"

@@ -4,43 +4,19 @@
 // the same framing as the server's), and the commit.
 
 import { CloudError, cloudRequest } from "../session.js";
+import { FrameError, decodeFrames as decodeWire, encodeFrames } from "../wire.js";
 import { QuotaError } from "./errors.js";
 
-export const encodeFrames = (entries) => {
-  let total = 0;
-  for (const { id, bytes } of entries) total += 1 + id.length + 4 + bytes.byteLength;
-  const out = new Uint8Array(total);
-  const view = new DataView(out.buffer);
-  let at = 0;
-  for (const { id, bytes } of entries) {
-    out[at] = id.length;
-    at += 1;
-    for (let index = 0; index < id.length; index += 1) out[at + index] = id.charCodeAt(index);
-    at += id.length;
-    view.setUint32(at, bytes.byteLength, true);
-    at += 4;
-    out.set(bytes, at);
-    at += bytes.byteLength;
-  }
-  return out;
-};
+export { encodeFrames };
 
+// What the server answered, read with the same bounds the server reads with.
 export const decodeFrames = (data) => {
-  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
-  const out = [];
-  let at = 0;
-  while (at < data.length) {
-    const idLength = data[at];
-    at += 1;
-    const id = String.fromCharCode(...data.subarray(at, at + idLength));
-    at += idLength;
-    const length = view.getUint32(at, true);
-    at += 4;
-    if (at + length > data.length) throw new Error("The server's answer was cut short.");
-    out.push({ id, bytes: data.subarray(at, at + length) });
-    at += length;
+  try {
+    return decodeWire(data);
+  } catch (error) {
+    if (error instanceof FrameError) throw new Error("The server's answer was cut short.");
+    throw error;
   }
-  return out;
 };
 
 export const cloudSyncRemote = (request = cloudRequest) => ({

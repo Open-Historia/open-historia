@@ -11,6 +11,7 @@ import { accountsOffered } from "../../../account/session.js";
 import { completeGoogleRedirect } from "../../../account/google.js";
 import { startStats } from "../../../account/stats.js";
 import { configureSync, startSync } from "../../../account/sync/status.js";
+import { hasEnteredGame } from "../../../runtime/gameEntry.js";
 import { isMainMenuOpen } from "../libraryBar.jsx";
 import { callAccountPage, showGoogleError, showRecoveryCode } from "./accountNotices.js";
 
@@ -19,10 +20,11 @@ let started = false;
 export const startAccounts = () => {
   if (started || typeof window === "undefined" || !accountsOffered()) return;
   started = true;
-  // A game counts as open while the main menu is not showing: sync never
-  // writes under the game being played, and what waits for it goes when the
-  // player is back on the menu (libraryBar.jsx calls noteMainMenu).
-  configureSync({ gameOpen: () => !isMainMenuOpen() });
+  // Sync never writes under the game loaded on this device (played, or
+  // behind the menu: leaving it for the menu keeps it loaded), and never reads
+  // the one being played mid-turn; what waits for it goes when another game is
+  // opened or it is left (account/sync/status.js).
+  configureSync({ gameLoaded: () => hasEnteredGame(), gameInPlay: () => !isMainMenuOpen() });
   startSync();
   startStats();
   // The website went to Google in the same tab and has just come back

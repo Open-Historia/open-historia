@@ -17,14 +17,14 @@ Until step 12 is done, every build hides accounts, sync, the leaderboard and pub
 
 2. **D1, the database.** `npx wrangler d1 create oh-cloud`. Paste the `database_id` it prints over `PLACEHOLDER-D1-DATABASE-ID` in `wrangler.toml`. Then `npm run migrate:remote` (creates the tables from `migrations/`).
 
-3. **R2, the encrypted blobs.** In the dashboard, R2 → enable it (Cloudflare asks for a payment method even for the free allowance; set a spending notification, nothing is charged within the free tier). Then `npx wrangler r2 bucket create oh-cloud-blobs`. No public access, no CORS: only the Worker reads it.
+3. **R2, the encrypted blobs.** In the dashboard, R2 → enable it (Cloudflare asks for a payment method even for the free allowance). Set a billing notification (Manage account → Billing → Billable usage notifications, R2) at $1, so any charge is heard of at once; the Worker bounds R2 writes per day (`OH_SYNC_PUTS_PER_DAY_TOTAL`) so the free tier is not passed. Then `npx wrangler r2 bucket create oh-cloud-blobs`. No public access, no CORS: only the Worker reads it.
 
 4. **Two secrets the Worker makes its tokens with.** Each one random, long, never written anywhere else:
    ```
    openssl rand -base64 48 | npx wrangler secret put OH_SESSION_SECRET
    openssl rand -base64 48 | npx wrangler secret put OH_PEPPER
    ```
-   `OH_SESSION_SECRET` signs access tokens (changing it signs everyone out of their access tokens; refresh tokens still work). `OH_PEPPER` is mixed into what is kept of passwords and recovery codes: **never change it after the first sign-up**, or nobody can sign in with a password again (Google sign-in and recovery codes keep working, but a password would have to be reset with the recovery code).
+   Both are needed: without either one (or with one shorter than 32 characters), accounts stay off. `OH_SESSION_SECRET` signs access tokens (changing it signs everyone out of their access tokens; refresh tokens still work). `OH_PEPPER` is mixed into what is kept of passwords and recovery codes: **never change it after the first sign-up**, or nobody can sign in with a password again (Google sign-in and recovery codes keep working, but a password would have to be reset with the recovery code).
 
 5. **Turnstile** (free, stops scripts from making accounts). Dashboard → Turnstile → Add widget: name "Open Historia sign-in", hostname = the API's hostname from step 7 (for example `api.openhistoria.com`), widget mode Managed. Put the site key in `wrangler.toml` as `OH_TURNSTILE_SITE_KEY`, and the secret: `npx wrangler secret put OH_TURNSTILE_SECRET`. The game shows the widget from that hostname inside its own page, so the game's own addresses (the website, `localhost`, the Android app) do not need to be listed.
 
@@ -37,7 +37,7 @@ Until step 12 is done, every build hides accounts, sync, the leaderboard and pub
 
 7. **The API's address.** The edge cache (leaderboard, profiles, lobby list) does nothing on a `*.workers.dev` address, so give the Worker a custom domain on the openhistoria.com zone: in `wrangler.toml` uncomment `routes = [{ pattern = "api.openhistoria.com", custom_domain = true }]` and set `OH_PUBLIC_URL = "https://api.openhistoria.com"`. Wrangler creates the DNS record on deploy.
 
-8. **Who moderates.** In `wrangler.toml`: `OH_ADMIN_EMAILS = "<your email>"` (that account becomes administrator at its first sign-in; administrators name moderators from the moderation page) and `OH_APPEAL_CONTACT = "<where banned players write>"` (an email address or a page).
+8. **Who moderates.** In `wrangler.toml`: `OH_APPEAL_CONTACT = "<where banned players write>"` (an email address or a page). Administrators are named in step 13, after you have an account: never by an email typed into a sign-up, which nobody checks (there is no email sender), and never in `wrangler.toml`, which is public.
 
 9. **Imports of posted scenarios** (the leaderboard's third column). If `oh-import-counter` is deployed, uncomment the `[[services]]` binding in `wrangler.toml`. Without it that column stays at 0.
 
@@ -50,7 +50,10 @@ Until step 12 is done, every build hides accounts, sync, the leaderboard and pub
 
 12. **Point the game at it.** Add `VITE_OH_CLOUD_URL=https://api.openhistoria.com` to `.env.web` and `.env.android`, and to the environment of the desktop installer workflows (`VITE_OH_CLOUD_URL` in `desktop-installer.yml`, `desktop-beta.yml`). Rebuild. The Android build picks up Capacitor's App and Browser plugins (`mobile/package.json`) on its `cap sync`.
 
-13. **First run.** Sign up with the email of step 8 in the website, open Account → Moderation, and check the moderation page opens. Sign in on a second device and watch a game arrive.
+13. **First run, and the first administrator.** Make your account in the website. Then name it administrator in one of two ways (both are secrets, kept out of the public repository; administrators name moderators from the moderation page):
+    - **By account id** (works for any account): find your id in D1 (`npx wrangler d1 execute oh-cloud --remote --command "SELECT id, display_name FROM accounts"`), then `npx wrangler secret put OH_ADMIN_ACCOUNTS` and paste it (several: comma separated).
+    - **By a Google sign-in**: `npx wrangler secret put OH_ADMIN_EMAILS` with your Google address. It counts only for an account signed in with Google, whose address Google has verified; a password account with that address never becomes administrator.
+    The role follows within 30 minutes (the next token renewal), or at once on signing in again; removing an id or address takes the role away the same way. Then open Account → Moderation and check the moderation page opens. Sign in on a second device and watch a game arrive.
 
 14. **Email verification** is off and has no sender. To turn it on later, an email provider must be wired into `cloud/src/` (none is), then `OH_MAIL_PROVIDER` and `OH_EMAIL_VERIFY = "on"`. Until then addresses are not verified; nothing is ever emailed.
 
@@ -60,10 +63,13 @@ Until step 12 is done, every build hides accounts, sync, the leaderboard and pub
 |---|---|---|
 | `OH_SYNC_QUOTA_MB` | 100 | Space per account for synced things (encrypted, compressed). |
 | `OH_SYNC_MAX_ITEM_MB` | 64 | The largest single item (a game or scenario, before compression). |
+| `OH_SYNC_PUTS_PER_DAY` | 4,000 | Chunks one account may upload in a UTC day (each is one R2 write). A full first sync of a 100 MB quota is about 3,200. Past it, sync waits for the next day and says so. |
+| `OH_SYNC_PUTS_PER_DAY_TOTAL` | 30,000 | Chunks everyone together may upload in a UTC day: 900,000 a month, under R2's free 1,000,000 writes with room for the leaderboard and profiles. Past it, sync waits for the next day. Raise it only with a spending notification set (step 3). |
+| `OH_LOBBY_VERIFIED_ONLY` | off | `on`: public lobbies only for accounts signed in with Google, so a banned player cannot come back with a made-up address. Off, a ban follows the address or Google account it was given to, even through deleting the account and signing up again. |
 | `OH_MAX_TURNS_PER_DAY` | 600 | Turns one account may add to the leaderboard in a UTC day. |
 | `OH_MAX_TOKENS_PER_DAY` | 30,000,000 | Output tokens one account may add in a UTC day. |
 | `OH_TURN_TTL_SECONDS` | 43200 | With a TURN relay, how long a credential lasts, and so how long a relayed game connection can last: the game does not renew one mid-game. 12 hours; at most 172800 (Cloudflare's 48 h). |
-| `OH_ACCESS_TTL_SECONDS` | 1800 | Access token lifetime: also how long a ban made elsewhere can take to reach a token (the lobby gets bans at once). |
+| `OH_ACCESS_TTL_SECONDS` | 1800 | Access token lifetime: how long the lobby, which checks tokens without the database, can go on seeing a token made before a ban or mute (both are also pushed to open sockets at once). Every other signed-in request checks its session, so signing out, revoking a device, a password change and a deletion count at once. |
 | `OH_APP_ORIGINS` | the site, the apps, localhost | Pages allowed to call the API. |
 
 ## Expected use of the free plan
@@ -73,11 +79,11 @@ Per **100 daily active players**, each signed in, playing about two hours a day 
 | Service | Free allowance | Expected per 100 DAU | Share |
 |---|---|---|---|
 | Workers requests | 100,000 / day | ~8,000 / day (≈80 a player: ~10 syncs × 3–4 requests, token renewals every 30 min, stats batches, the leaderboard and profiles, the lobby) | 8 % |
-| D1 rows written | 100,000 / day | ~5,500 / day (a session row per renewal, one row per synced item that changed, stats batches) | 6 % |
-| D1 rows read | 5,000,000 / day | ~60,000 / day (incl. the hourly cron) | 1 % |
+| D1 rows written | 100,000 / day | ~12,000 / day (≈120 a player, counting the index entries D1 also counts: a token renewal is 4 rows, about 8 a day; each sync that changed something about 7 (two for its upload, the revision, each changed item and its revision index); a stats batch about 4; the cron one per account it looks at, at most 4 a day) | 12 % |
+| D1 rows read | 5,000,000 / day | ~150,000 / day (each signed-in request checks its session: one read; the hourly leaderboard reads the whole `stats` table, since its indexes cost more in writes than they saved in reads) | 3 % |
 | D1 storage | 5 GB | ~25 MB (one small row per item; sessions; stats) | <1 % |
-| R2 class A (writes, lists) | 1,000,000 / month | ~360,000 / month (≈120 a player a day: each sync uploads only the chunks that changed since the last one, about 15) | 36 % |
-| R2 class B (reads) | 10,000,000 / month | ~300,000 / month (the other device's downloads; edge-cache misses) | 3 % |
+| R2 class A (writes, lists) | 1,000,000 / month | ~390,000 / month (≈120 chunk uploads a player a day, each sync uploading only the chunks that changed, about 12; the cron's listings, a few a day per account; profiles and the leaderboard). Bounded at 30,000 chunk uploads a day in all (`OH_SYNC_PUTS_PER_DAY_TOTAL`) | 39 % |
+| R2 class B (reads) | 10,000,000 / month | ~1,000,000 / month (the other device's downloads; a HEAD for each chunk an upload or a commit names, which is how the Worker knows what the account holds without a database row per chunk; edge-cache misses) | 10 % |
 | R2 storage | 10 GB | ~3 GB (≈30 MB a player; at most `OH_SYNC_QUOTA_MB` each) | 30 % |
 | Durable Object requests | 100,000 / day | ~3,000 / day (lobby sockets, messages at 1/20, alarms; keepalive pings are answered without waking it) | 3 % |
 | Durable Object duration | 13,000 GB-s / day | well under 1 % (hibernates between messages) | <1 % |
@@ -85,6 +91,10 @@ Per **100 daily active players**, each signed in, playing about two hours a day 
 | KV | not used | – | – |
 | Cache API, Turnstile, cron triggers | free | 24 cron runs a day | – |
 
-**What runs out first:** R2 storage, if players fill their quota (100 players × 100 MB = 10 GB); typical use reaches it at around 300 active players. Next, R2 class A writes at roughly 250–300 heavy daily players. Workers requests last, at about 1,200. Lower `OH_SYNC_QUOTA_MB` to stretch storage. On the free plan a limit that is reached makes the requests of that kind fail until 00:00 UTC (R2: until the month turns); the game says "sync stopped" and keeps everything on the device, and single player is never affected.
+**What runs out first:** R2 storage, if players fill their quota (100 players × 100 MB = 10 GB); typical use reaches it at around 300 active players. Next, R2 class A writes at roughly 250 heavy daily players: there the daily bound makes sync wait for the next day instead of billing. Then D1 writes at about 800, and Workers requests at about 1,200. Lower `OH_SYNC_QUOTA_MB` to stretch storage. On the free plan a limit that is reached makes the requests of that kind fail until 00:00 UTC (R2: until the month turns); the game says "sync stopped" and keeps everything on the device, and single player is never affected.
 
 The TURN relay (step 10) is the only part that can cost money, and only in `"cloudflare"` mode past 1,000 GB a month.
+
+**Limits worth knowing:**
+- Every signed-in write (sync, stats, achievements, scenario claims, reports) is limited to 120 a minute per account (`WRITE_LIMITER`), and sign-in to 10 a minute per address (`AUTH_LIMITER`). Both are counted per Cloudflare location, not worldwide. For a wider net, add a free WAF rate-limiting rule on `api.openhistoria.com/v1/*` by IP in the dashboard (Security → WAF → Rate limiting rules).
+- One Durable Object holds the whole public lobby: at most 1,000 sockets, 8 per account. About 125 throwaway accounts could fill it. Sign-up passes Turnstile, a ban follows the address or Google account it was given to, and `OH_LOBBY_VERIFIED_ONLY = "on"` keeps public lobbies to Google accounts if that is ever needed.

@@ -24,11 +24,19 @@ export const readConfig = (env = {}) => {
     publicUrl: String(env.OH_PUBLIC_URL || "").replace(/\/+$/, ""),
     appOrigins: list(env.OH_APP_ORIGINS),
     sessionSecret: String(env.OH_SESSION_SECRET || ""),
-    pepper: String(env.OH_PEPPER || env.OH_SESSION_SECRET || ""),
+    // Its own secret, never the session secret's stand-in: the pepper is in
+    // every password and recovery verifier, and the session secret may be
+    // changed at will (SETUP.md step 4).
+    pepper: String(env.OH_PEPPER || ""),
     googleClientId: String(env.OH_GOOGLE_CLIENT_ID || ""),
     googleClientSecret: String(env.OH_GOOGLE_CLIENT_SECRET || ""),
     turnstileSiteKey: String(env.OH_TURNSTILE_SITE_KEY || ""),
     turnstileSecret: String(env.OH_TURNSTILE_SECRET || ""),
+    // Administrators, by something nobody can claim at sign-up (accounts.js
+    // adminByConfig): account ids set after sign-up, or the email of a Google
+    // identity, which Google has verified. A secret, not a [vars] entry, so the
+    // owner's address is not in the public repository.
+    adminAccounts: new Set(list(env.OH_ADMIN_ACCOUNTS)),
     adminEmails: new Set(list(env.OH_ADMIN_EMAILS).map((email) => email.toLowerCase())),
     appealContact: String(env.OH_APPEAL_CONTACT || "").slice(0, 300),
     emailVerification: env.OH_EMAIL_VERIFY === "on" && Boolean(env.OH_MAIL_PROVIDER),
@@ -37,6 +45,13 @@ export const readConfig = (env = {}) => {
     syncMaxItemBytes: number(env.OH_SYNC_MAX_ITEM_MB, 64, { min: 1, max: 10_000 }) * MB,
     maxTurnsPerDay: number(env.OH_MAX_TURNS_PER_DAY, 600, { min: 1 }),
     maxTokensPerDay: number(env.OH_MAX_TOKENS_PER_DAY, 30_000_000, { min: 1 }),
+    // R2 writes bill past the free allowance (1 million a month): chunk
+    // uploads are bounded per account and for everyone together, per UTC day.
+    syncPutsPerDay: number(env.OH_SYNC_PUTS_PER_DAY, 4_000, { min: 64 }),
+    syncPutsPerDayTotal: number(env.OH_SYNC_PUTS_PER_DAY_TOTAL, 30_000, { min: 64 }),
+    // Public lobbies only for accounts whose identity is verified (Google, or
+    // a verified email once a sender exists): "on" or "off" (default).
+    lobbyVerifiedOnly: env.OH_LOBBY_VERIFIED_ONLY === "on",
     turn: Object.freeze({
       mode: turnMode,
       urls: list(env.OH_TURN_URLS),
@@ -59,4 +74,4 @@ export const readConfig = (env = {}) => {
   return config;
 };
 
-export const accountsEnabled = (config) => config.sessionSecret.length >= 32;
+export const accountsEnabled = (config) => config.sessionSecret.length >= 32 && config.pepper.length >= 32;

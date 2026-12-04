@@ -18,6 +18,7 @@
 
 import { changePassword, createVault, googleSignIn, login, logout, prelogin, publicConfig, readVault, recoverFinish, recoverStart, refresh, replaceRecoveryCode, setPassphrase, signup, vaultByRecovery } from "./auth.js";
 import { clearWarning, deleteAccount, getAccount, listDevices, patchAccount, revokeDevice } from "./accountRoutes.js";
+import { sessionStands } from "./accounts.js";
 import { accountsEnabled, readConfig } from "./config.js";
 import { googleCallback } from "./google.js";
 import { corsHeaders, errorResponse, fail, html, json } from "./http.js";
@@ -31,13 +32,34 @@ import { turnstilePage } from "./turnstile.js";
 
 export { LobbyDO } from "./lobby/LobbyDO.js";
 
-const requireAuth = async (request, config) => {
+// A signed access token whose session still stands: a device signed out,
+// revoked or cut off by a password change or recovery, and a deleted
+// account, lose access at once (accounts.js sessionStands), not when their
+// token runs out. The lobby checks its tokens without a database read, and so
+// keeps them up to OH_ACCESS_TTL_SECONDS; bans reach it at once by push.
+const requireAuth = async (request, env, config) => {
   const claims = await verifyJwt(config.sessionSecret, bearerOf(request));
   if (!claims) fail(401, "signed-out", "Sign in again.");
+  if (!(await sessionStands(env.DB, claims))) fail(401, "signed-out", "Your session ended. Sign in again.");
   return claims;
 };
 
-// [method, pattern, handler(request, env, config, ctx, url, match), needs auth]
+// Signed-in writes, each limited per account (WRITE_LIMITER): without it any
+// account could make them as fast as the Worker answers, up to the plan's
+// daily requests, and R2 bills the writes some of them make. A limiter that
+// cannot be asked lets the request through, as the sign-in limiter does.
+const limitWrites = async (env, auth) => {
+  if (!env.WRITE_LIMITER?.limit) return;
+  let success = true;
+  try {
+    ({ success } = await env.WRITE_LIMITER.limit({ key: `write:${auth.sub}` }));
+  } catch (error) {
+    console.warn("cloud: the write limiter could not be asked", error?.message || error);
+  }
+  if (!success) fail(429, "slow-down", "Too many changes at once. Wait a minute and try again.");
+};
+
+// [method, pattern, handler(request, env, config, ctx, url, match), needs auth, a limited write]
 const ROUTES = [
   ["POST", /^\/v1\/auth\/prelogin$/, (r, e, c) => prelogin(r, e, c)],
   ["POST", /^\/v1\/auth\/signup$/, (r, e, c) => signup(r, e, c)],
@@ -60,13 +82,13 @@ const ROUTES = [
   ["GET", /^\/v1\/account\/devices$/, (r, e, c, x, u, m, a) => listDevices(r, e, c, a), true],
   ["DELETE", /^\/v1\/account\/devices\/([A-Za-z0-9_-]{1,64})$/, (r, e, c, x, u, m, a) => revokeDevice(r, e, c, a, m[1]), true],
   ["GET", /^\/v1\/sync\/index$/, (r, e, c, x, u, m, a) => syncIndex(r, e, c, a, u), true],
-  ["POST", /^\/v1\/sync\/chunks$/, (r, e, c, x, u, m, a) => uploadChunks(r, e, c, a), true],
+  ["POST", /^\/v1\/sync\/chunks$/, (r, e, c, x, u, m, a) => uploadChunks(r, e, c, a), true, true],
   ["POST", /^\/v1\/sync\/chunks\/get$/, (r, e, c, x, u, m, a) => downloadChunks(r, e, c, a), true],
-  ["POST", /^\/v1\/sync\/commit$/, (r, e, c, x, u, m, a) => commitItems(r, e, c, a), true],
-  ["POST", /^\/v1\/stats$/, (r, e, c, x, u, m, a) => reportStats(r, e, c, a, x), true],
-  ["POST", /^\/v1\/profile\/achievements$/, (r, e, c, x, u, m, a) => reportAchievements(r, e, c, a, x), true],
-  ["POST", /^\/v1\/hub\/claim$/, (r, e, c, x, u, m, a) => claimScenario(r, e, c, a), true],
-  ["POST", /^\/v1\/reports$/, (r, e, c, x, u, m, a) => fileReport(r, e, c, a), true],
+  ["POST", /^\/v1\/sync\/commit$/, (r, e, c, x, u, m, a) => commitItems(r, e, c, a), true, true],
+  ["POST", /^\/v1\/stats$/, (r, e, c, x, u, m, a) => reportStats(r, e, c, a, x), true, true],
+  ["POST", /^\/v1\/profile\/achievements$/, (r, e, c, x, u, m, a) => reportAchievements(r, e, c, a, x), true, true],
+  ["POST", /^\/v1\/hub\/claim$/, (r, e, c, x, u, m, a) => claimScenario(r, e, c, a), true, true],
+  ["POST", /^\/v1\/reports$/, (r, e, c, x, u, m, a) => fileReport(r, e, c, a), true, true],
   ["GET", /^\/v1\/mod\/reports$/, (r, e, c, x, u, m, a) => listReports(r, e, c, a, u), true],
   ["POST", /^\/v1\/mod\/reports\/([A-Za-z0-9_-]{1,64})$/, (r, e, c, x, u, m, a) => closeReport(r, e, c, a, m[1]), true],
   ["GET", /^\/v1\/mod\/accounts$/, (r, e, c, x, u, m, a) => searchAccounts(r, e, c, a, u), true],
@@ -103,11 +125,12 @@ export const handleRequest = async (request, env, ctx) => {
     if (path === "/v1/leaderboard" && request.method === "GET") return getLeaderboard(request, env, config, ctx, cors);
     const profile = /^\/v1\/profiles\/([A-Za-z0-9_-]{1,64})$/.exec(path);
     if (profile && request.method === "GET") return await getProfile(request, env, config, ctx, cors, profile[1], url);
-    for (const [method, pattern, handler, needsAuth] of ROUTES) {
+    for (const [method, pattern, handler, needsAuth, limited] of ROUTES) {
       if (method !== request.method) continue;
       const match = pattern.exec(path);
       if (!match) continue;
-      const auth = needsAuth ? await requireAuth(request, config) : null;
+      const auth = needsAuth ? await requireAuth(request, env, config) : null;
+      if (limited) await limitWrites(env, auth);
       return withCors(await handler(request, env, config, ctx, url, match, auth), cors);
     }
     fail(404, "not-found", "There is nothing here.");
@@ -123,7 +146,7 @@ export const runScheduled = async (env, { at = Date.now() } = {}) => {
   const steps = {
     leaderboard: () => materializeLeaderboard(env),
     imports: () => countImports(env),
-    garbage: () => collectGarbage(env),
+    garbage: () => collectGarbage(env, { now }),
     purge: () => purgeDeleted(env),
     sessions: () => env.DB.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(now).run(),
     resets: () => env.DB.prepare("DELETE FROM resets WHERE expires_at < ?").bind(now).run(),

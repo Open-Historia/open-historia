@@ -129,7 +129,9 @@ test("the access token is renewed when it runs out, and a copied refresh token e
   assert.ok(second, "a fresh access token");
   const storedAfter = JSON.parse(memory.get(session.ACCOUNT_STORE_KEY));
   assert.notEqual(storedAfter.refresh, storedBefore.refresh, "the refresh token turns at every use");
-  // Someone presents the old refresh token: the session is ended for both.
+  // Someone presents the old refresh token, past the minute a lost answer's
+  // retry is allowed: the session is ended for both.
+  await env.DB.prepare("UPDATE sessions SET last_used_at = last_used_at - 120").run();
   const stolen = await handleRequest(new Request("https://api.example.test/v1/auth/refresh", { method: "POST", body: JSON.stringify({ refresh: storedBefore.refresh }), headers: { "Content-Type": "application/json" } }), env, fakeCtx());
   assert.equal(stolen.status, 401);
   clock += 31 * 60_000;
@@ -163,4 +165,30 @@ test("the account settings: rename, leaving the leaderboard, devices, deletion",
   assert.equal(await env.DB.prepare("SELECT COUNT(*) AS n FROM accounts").first("n"), 0);
   assert.equal(await env.DB.prepare("SELECT COUNT(*) AS n FROM sessions").first("n"), 0);
   assert.equal(await env.DB.prepare("SELECT COUNT(*) AS n FROM purge_queue").first("n"), 1);
+});
+
+test("M4: a session ended by the server keeps this device's vault key for the same account; signing out forgets it", async () => {
+  await session.signUp({ email: "kai@example.test", password: "a password", displayName: "Kai" });
+  const key = vaultKeyNow();
+  assert.ok(key);
+  memory.set("oh:sync:replaced:v1", JSON.stringify([{ kind: "keys", value: { ai_connections: "[]" } }]));
+  // Revoked elsewhere: the next renewal is refused, and this device is signed out...
+  await env.DB.prepare("DELETE FROM sessions").run();
+  clock += 31 * 60_000;
+  assert.equal(await session.getAccessToken(), "");
+  assert.equal(session.getAccountState().signedIn, false);
+  // ...but the vault key stays, bound to that account: signing back into it opens it again.
+  assert.deepEqual(vaultKeyNow(), key);
+  await session.signIn({ email: "kai@example.test", password: "a password" });
+  assert.equal(session.getAccountState().vault, "open");
+  // Signing out on purpose forgets the key, and the settings this device kept for the account.
+  await session.signOut();
+  assert.equal(vaultKeyNow(), null);
+  assert.equal(memory.has("oh:sync:replaced:v1"), false);
+});
+
+test("N3: a cloud address stored on the device counts only in a development build, never in one players run", () => {
+  assert.equal(session.storedCloudUrlHonoured({ DEV: true, PROD: false }), true);
+  assert.equal(session.storedCloudUrlHonoured({ DEV: false, PROD: true }), false);
+  assert.equal(session.storedCloudUrlHonoured(undefined), true, "outside Vite (these tests)");
 });

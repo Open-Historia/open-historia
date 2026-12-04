@@ -32,12 +32,19 @@ const storage = () => {
   }
 };
 
+// What waits to be sent: loose counts, and the batch made of earlier counts
+// that was sent and not yet acknowledged (sent again, under the same id,
+// until it is: the server counts an id once, cloud/src/stats.js).
+const count = (value) => Math.max(0, Number(value) || 0);
 const readPending = () => {
   try {
     const value = JSON.parse(storage()?.getItem(PENDING_KEY) || "null");
-    return { turns: Math.max(0, Number(value?.turns) || 0), outputTokens: Math.max(0, Number(value?.outputTokens) || 0) };
+    const batch = value?.batch && typeof value.batch.id === "string"
+      ? { id: value.batch.id, turns: count(value.batch.turns), outputTokens: count(value.batch.outputTokens) }
+      : null;
+    return { turns: count(value?.turns), outputTokens: count(value?.outputTokens), batch };
   } catch {
-    return { turns: 0, outputTokens: 0 };
+    return { turns: 0, outputTokens: 0, batch: null };
   }
 };
 const writePending = (value) => {
@@ -66,23 +73,40 @@ export const countOutputTokens = (tokens) => {
   writePending(pending);
 };
 
+const newBatchId = () => {
+  const bytes = new Uint8Array(12);
+  globalThis.crypto.getRandomValues(bytes);
+  return Array.from(bytes, (byte) => byte.toString(36).padStart(2, "0")).join("").slice(0, 20);
+};
+
+// One flush at a time across the pages of this origin (the desktop's engine
+// window shares the screen's storage), as session.js renews tokens.
+const withFlushLock = (task) => (globalThis.navigator?.locks?.request ? globalThis.navigator.locks.request("oh-stats-flush", task) : task());
+
 let flushing = null;
 export const flushStats = async () => {
   if (flushing || !signedIn()) return flushing;
-  const pending = readPending();
-  if (!pending.turns && !pending.outputTokens) return null;
-  flushing = (async () => {
-    try {
-      await cloudRequest("/v1/stats", { method: "POST", body: pending });
-      // What came in meanwhile stays for the next batch.
-      const now = readPending();
-      writePending({ turns: Math.max(0, now.turns - pending.turns), outputTokens: Math.max(0, now.outputTokens - pending.outputTokens) });
-    } catch (error) {
-      if (!(error instanceof CloudError)) console.warn("[stats] not sent:", error?.message || error);
-    } finally {
-      flushing = null;
+  flushing = withFlushLock(async () => {
+    const pending = readPending();
+    let batch = pending.batch;
+    if (!batch) {
+      if (!pending.turns && !pending.outputTokens) return;
+      // The loose counts become a batch with an id, kept until acknowledged.
+      batch = { id: newBatchId(), turns: pending.turns, outputTokens: pending.outputTokens };
+      writePending({ turns: 0, outputTokens: 0, batch });
     }
-  })();
+    try {
+      await cloudRequest("/v1/stats", { method: "POST", body: { turns: batch.turns, outputTokens: batch.outputTokens, batch: batch.id } });
+      // What came in meanwhile stays loose for the next batch.
+      const now = readPending();
+      if (now.batch?.id === batch.id) writePending({ turns: now.turns, outputTokens: now.outputTokens, batch: null });
+    } catch (error) {
+      // Kept as it is: sent again, as the same batch, next time.
+      if (!(error instanceof CloudError)) console.warn("[stats] not sent:", error?.message || error);
+    }
+  }).finally(() => {
+    flushing = null;
+  });
   return flushing;
 };
 

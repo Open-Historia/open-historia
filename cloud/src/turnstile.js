@@ -25,7 +25,14 @@ export const checkTurnstile = async (request, config, token, { fetchImpl = fetch
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ secret: config.turnstileSecret, response: token, remoteip: clientAddress(request) }).toString(),
   }).catch(() => null);
-  const body = response?.ok ? await response.json().catch(() => null) : null;
+  // Cloudflare's own check out of reach (an outage, not an answer): let the
+  // attempt through, as the rate limiter does, rather than lock every player
+  // out. The per-address limits and the device's slow password hashing stand.
+  if (!response || response.status >= 500) {
+    console.warn("cloud: Turnstile's check could not be reached; letting this attempt through");
+    return;
+  }
+  const body = response.ok ? await response.json().catch(() => null) : null;
   if (!body?.success) fail(400, "turnstile", "The robot check did not pass. Try again.");
 };
 

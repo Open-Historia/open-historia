@@ -99,3 +99,49 @@ test("imports count for a scenario claimed before its post was made, and only th
   const rows = await env.DB.prepare("SELECT account_id, imports FROM stats ORDER BY imports DESC").all();
   assert.deepEqual(rows.results.map((row) => [row.account_id, row.imports]), [[ada.id, 40]]);
 });
+
+test("M1: reports sent together are held to the day's bounds between them", async () => {
+  const env = fakeEnv({ OH_MAX_TURNS_PER_DAY: "600" });
+  const ada = await makeAccount(env, { email: "ada@example.test", name: "Ada" });
+  env.DB.latencyMs = 5;
+  const answers = await Promise.all(Array.from({ length: 10 }, () => call(env, "POST", "/v1/stats", { token: ada.token, body: { turns: 600 } })));
+  env.DB.latencyMs = 0;
+  const kept = answers.reduce((sum, answer) => sum + answer.data.kept.turns, 0);
+  assert.equal(kept, 600);
+  assert.equal(await env.DB.prepare("SELECT turns FROM stats WHERE account_id = ?").bind(ada.id).first("turns"), 600);
+});
+
+test("M2: a batch sent again (its answer was lost) is counted once", async () => {
+  const env = fakeEnv();
+  const ada = await makeAccount(env, { email: "ada@example.test", name: "Ada" });
+  const body = { turns: 3, outputTokens: 100, batch: "b-0001" };
+  assert.equal((await call(env, "POST", "/v1/stats", { token: ada.token, body })).data.kept.turns, 3);
+  const again = await call(env, "POST", "/v1/stats", { token: ada.token, body });
+  assert.equal(again.status, 200);
+  assert.deepEqual(again.data.kept, { turns: 0, outputTokens: 0 });
+  await call(env, "POST", "/v1/stats", { token: ada.token, body: { turns: 2, batch: "b-0002" } });
+  assert.equal(await env.DB.prepare("SELECT turns FROM stats WHERE account_id = ?").bind(ada.id).first("turns"), 5);
+});
+
+test("M12: a profile is cached under its id; ?v= reads R2 again only past the cached copy's version", async () => {
+  __clearPublicMemory();
+  const env = fakeEnv();
+  const ada = await makeAccount(env, { email: "ada@example.test", name: "Ada" });
+  await call(env, "POST", "/v1/stats", { token: ada.token, body: { turns: 3 } });
+  const first = await call(env, "GET", `/v1/profiles/${ada.id}?v=1`);
+  assert.equal(first.status, 200);
+  const version = first.data.version;
+  const reads = env.BLOBS.ops.b;
+  for (const v of [0, 1, version, 12345678 % (version + 1)]) assert.equal((await call(env, "GET", `/v1/profiles/${ada.id}?v=${v}`)).status, 200);
+  assert.equal(env.BLOBS.ops.b, reads, "no R2 read for a version the cached copy has");
+  // A newer profile (its links carry the new version) is read once, then cached.
+  await call(env, "POST", "/v1/stats", { token: ada.token, body: { turns: 1 } });
+  const newer = await call(env, "GET", `/v1/profiles/${ada.id}?v=${version + 1}`);
+  assert.equal(newer.data.stats.turns, 4);
+  const after = env.BLOBS.ops.b;
+  await call(env, "GET", `/v1/profiles/${ada.id}?v=${version + 1}`);
+  assert.equal(env.BLOBS.ops.b, after);
+  // A version from the future is no way around the cache either.
+  for (let index = 0; index < 5; index += 1) await call(env, "GET", `/v1/profiles/${ada.id}?v=${version + 1000 + index}`);
+  assert.ok(env.BLOBS.ops.b - after <= 1, `${env.BLOBS.ops.b - after} reads`);
+});

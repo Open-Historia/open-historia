@@ -24,25 +24,12 @@
 // body for that.
 
 import { useSyncExternalStore } from "react";
+import { fromBase64Url, toBase64Url } from "./wire.js";
 
 // The keys (Argon2id, XChaCha20) load with the first sign-in or sync, not
 // with the menu, which only asks whether anyone is signed in.
 let cryptoModule = null;
 const loadCrypto = () => (cryptoModule ??= import("./crypto.js"));
-
-const toBase64Url = (bytes) => {
-  let text = "";
-  for (let at = 0; at < bytes.length; at += 0x8000) text += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
-  return btoa(text).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-};
-const fromBase64Url = (text) => {
-  const clean = String(text ?? "");
-  if (!/^[A-Za-z0-9_-]*$/.test(clean)) throw new TypeError("not base64url");
-  const binary = atob(clean.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((clean.length + 3) % 4));
-  const out = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index += 1) out[index] = binary.charCodeAt(index);
-  return out;
-};
 
 export const ACCOUNT_STORE_KEY = "oh:account:v1";
 export const VAULT_STORE_KEY = "oh:account:vault:v1";
@@ -57,23 +44,35 @@ const storage = () => {
   }
 };
 
-// The cloud's address: a build's VITE_OH_CLOUD_URL, or one this device was
-// pointed at (development, the screenshots' local Worker). "" when there is
-// none, and then everything here says the account features are not offered.
+// An address stored on the device (oh:cloud:url) is a developer's: the
+// screenshots' local Worker. It counts only in a development build (or
+// outside Vite, in node's tests), never in a build players run: anything
+// that could write that key would otherwise send the sign-in's keys and the
+// wrapped vault keys to a server of its choosing.
+export const storedCloudUrlHonoured = (env) => !env || env.DEV === true;
+
+const viteEnv = () => {
+  try {
+    return import.meta.env;
+  } catch {
+    return undefined;
+  }
+};
+
+// The cloud's address: a build's VITE_OH_CLOUD_URL, or in development one
+// this device was pointed at. "" when there is none, and then everything here
+// says the account features are not offered.
 export const cloudBaseUrl = () => {
-  try {
-    const own = String(storage()?.getItem(CLOUD_URL_KEY) || "").trim().replace(/\/+$/, "");
-    if (/^https?:\/\/[^\s/]+$/.test(own)) return own;
-  } catch {
-    // the build's
+  const env = viteEnv();
+  if (storedCloudUrlHonoured(env)) {
+    try {
+      const own = String(storage()?.getItem(CLOUD_URL_KEY) || "").trim().replace(/\/+$/, "");
+      if (/^https?:\/\/[^\s/]+$/.test(own)) return own;
+    } catch {
+      // the build's
+    }
   }
-  let built = "";
-  try {
-    built = String(import.meta.env?.VITE_OH_CLOUD_URL || "");
-  } catch {
-    built = "";
-  }
-  return built.trim().replace(/\/+$/, "");
+  return String(env?.VITE_OH_CLOUD_URL || "").trim().replace(/\/+$/, "");
 };
 
 export const accountsOffered = () => Boolean(cloudBaseUrl());
@@ -286,13 +285,33 @@ const adopt = (answer, { keepVault = true } = {}) => {
     account: answer.account ?? previous?.account ?? null,
   };
   save(next);
-  if (!keepVault) saveVaultKey(null);
+  // A new sign-in: a vault key kept for ANOTHER account goes; one kept for
+  // this same account (its session ended by the server) opens it again.
+  if (!keepVault && !readVaultKey()) saveVaultKey(null);
 };
 
-// The session is over on the server (signed out elsewhere, revoked, the
-// account deleted): this device forgets it. Saved games are never touched.
-const dropSession = () => {
-  saveVaultKey(null);
+// What this device kept for the signed-in account's sync, forgotten when the
+// player signs out or deletes the account (sync/engine.js keeps a copy of
+// settings and AI keys another device's replaced here).
+const SYNC_BACKUPS_KEY = "oh:sync:replaced:v1";
+
+// The session is over: this device forgets it. Saved games are never touched.
+//   - On purpose (signing out, deleting the account): the vault key and the
+//     sync's kept copies go too, so the next person on this device finds
+//     nothing of this account.
+//   - Ended by the server (revoked, signed out by a password change, a lost
+//     renewal answer): the vault key stays, bound to the account's id
+//     (readVaultKey), so signing back into the SAME account opens it again;
+//     no other account can use it. A deleted account's key goes.
+const dropSession = ({ keepVault = false } = {}) => {
+  if (!keepVault) {
+    saveVaultKey(null);
+    try {
+      storage()?.removeItem(SYNC_BACKUPS_KEY);
+    } catch {
+      // nothing kept
+    }
+  }
   save(null);
 };
 
@@ -314,7 +333,9 @@ export const getAccessToken = async () => {
       adopt(answer);
       return answer.access;
     } catch (error) {
-      if (error instanceof CloudError && (error.status === 401 || error.status === 403 && error.code === "deleted")) dropSession();
+      if (error instanceof CloudError && (error.status === 401 || error.status === 403 && error.code === "deleted")) {
+        dropSession({ keepVault: error.code !== "deleted" });
+      }
       return "";
     }
   });
