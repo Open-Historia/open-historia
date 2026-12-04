@@ -591,7 +591,23 @@
       "src/runtime/achievements/cheatMark.js",
       "src/Game/GameUI/achievements/AchievementsScreen.jsx",
       "src/Game/GameUI/ScenarioAchievementsPanel.jsx",
-      "src/Editor/achievements/blockDefinitions.js"
+      "src/Editor/achievements/blockDefinitions.js",
+      "src/runtime/language/writes.js"
+    ],
+    "tools/modding.md": [
+      "src/runtime/language/vocabulary.js",
+      "src/runtime/language/text.js",
+      "src/runtime/language/mods.js",
+      "src/runtime/language/writes.js",
+      "src/runtime/language/aiBuilder.js",
+      "src/runtime/language/programRuntime.js",
+      "src/runtime/mods/modStore.js",
+      "src/runtime/mods/communityMods.js",
+      "src/Game/GameUI/mods/ModdingScreen.jsx",
+      "src/Game/GameUI/mods/ModEditor.jsx",
+      "src/Editor/language/ProgramEditor.jsx",
+      "src/Editor/language/DescribeDialog.jsx",
+      "src/multiplayer/host/gameHost.js"
     ]
   },
   "images": {

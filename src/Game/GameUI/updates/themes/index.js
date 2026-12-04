@@ -25,6 +25,7 @@ import { CHRONICLE_CHROME } from "./chronicleChrome.js";
 import { CODING_AGENTS_CHROME } from "./codingAgentsChrome.js";
 import { DIPLOMATIC_ATLAS_CHROME } from "./diplomaticAtlasChrome.js";
 import { ESPIONAGE_2_CHROME } from "./espionage2Chrome.js";
+import { MODDING_CHROME } from "./moddingChrome.js";
 import { MUSIC_CHROME } from "./musicChrome.js";
 import { PROJECTS_CHROME } from "./projectsChrome.js";
 import { ROSTRA_CHROME } from "./rostraChrome.js";
@@ -35,6 +36,7 @@ import { THEMES_CHROME } from "./themesChrome.js";
 import { WARS_AND_FRONTS_2_CHROME } from "./warsAndFronts2Chrome.js";
 
 export const THEMES = Object.freeze({
+  modding: { Page: lazy(() => import("./Modding.jsx")), chrome: MODDING_CHROME },
   accounts: { Page: lazy(() => import("./Accounts.jsx")), chrome: ACCOUNTS_CHROME },
   achievements: { Page: lazy(() => import("./Achievements.jsx")), chrome: ACHIEVEMENTS_CHROME },
   codingAgents: { Page: lazy(() => import("./CodingAgents.jsx")), chrome: CODING_AGENTS_CHROME },

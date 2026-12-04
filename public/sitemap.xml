@@ -161,6 +161,11 @@
     <priority>0.7</priority>
   </url>
   <url>
+    <loc>https://openhistoria.com/wiki/modding/</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
     <loc>https://openhistoria.com/wiki/editor/</loc>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>

@@ -54,6 +54,103 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    // One safe game language for achievements, scripted events and mods (runtime/language/): every program as blocks or as
+    // text, switched at any time; scripted events that open as blocks with much more control; the main menu's Modding tab
+    // (installed mods, the mod editor, files and the community hub, mods in shared games run on the host); and Describe
+    // it, which writes a program from the player's words with one request to their own AI. Its own look: themes/Modding.jsx.
+    id: "2026-12-modding",
+    kind: "major",
+    date: "2026-12-03",
+    channel: "alpha",
+    banners: [
+      {
+        theme: "modding",
+        scene: "events",
+        title: "Scripted Events, Built Your Way",
+        subtitle: "As blocks or as text, switched at any time",
+        lead: "Any scripted event can now open as blocks in the Workshop. Decide exactly when it happens and what it does, then switch to text and back whenever you like: nothing is lost.",
+        sections: [
+          {
+            heading: "Much more control",
+            icon: "book",
+            items: [
+              "Start an event on any trigger the game knows, not only a date: a war, a treaty, a region changing hands, a figure moving.",
+              "Waits, timers, chance, variables and branching outcomes, all decided by the game, never guessed.",
+              "Ask the player a question with up to four answers, and carry on from the answer.",
+              "Change the world directly: figures, regions, wars, treaties, relations and units. The AI is told what happened and writes what follows.",
+            ],
+          },
+          {
+            heading: "Two views, one program",
+            icon: "note",
+            items: [
+              "The text view colours your program, offers the scenario's own names as you type, and marks mistakes where they are.",
+              "Comments you write are kept, in text and in blocks.",
+              "Your existing events open as blocks exactly as they were, and the simple form is still there for quick ones.",
+              "Achievements can be written as text too.",
+            ],
+          },
+        ],
+      },
+      {
+        theme: "modding",
+        scene: "mods",
+        title: "The Modding Tab",
+        subtitle: "Mods for every game you start",
+        lead: "A new tab in the main menu. Make mods, install them from a file or the community, turn them on and put them in order. Every new game you start takes the mods you turned on.",
+        sections: [
+          {
+            heading: "What a mod can do",
+            icon: "gear",
+            items: [
+              "Add figures of its own to every country, shown in the country panel.",
+              "Add rules the AI follows in games using it, and events that change the world.",
+              "Add simple panels with buttons that run it, and messages and questions for the player.",
+              "Mods are written in blocks or text, never as code: a mod can never run code on your device.",
+            ],
+          },
+          {
+            heading: "Fair and shared",
+            icon: "people",
+            items: [
+              "Each mod says whether it changes the world. A game using one that does earns only its scenario's achievements.",
+              "Your saves remember their mods and tell you if one is missing or has changed.",
+              "Share mods as files or publish them to the community.",
+              "In a shared game the host's mods run for everyone, and players see them before they join.",
+            ],
+          },
+        ],
+      },
+      {
+        theme: "modding",
+        scene: "describe",
+        title: "Describe It",
+        subtitle: "Say what you want, and look before you keep it",
+        lead: "Write in your own words what an achievement, a scripted event or a mod should do. Your own AI writes it, and it opens as blocks for you to check, then save or discard.",
+        sections: [
+          {
+            heading: "One request",
+            icon: "note",
+            items: [
+              "It costs one request to your own AI connection, or two if the first answer needs fixing.",
+              "You see which connection and model will answer before anything is sent.",
+              "Nothing is kept until you choose Save.",
+            ],
+          },
+          {
+            heading: "Change it with words",
+            icon: "palette",
+            items: [
+              "Ask for changes to a program you already have, and get the whole program back to look over.",
+              "It uses your scenario's own countries, regions and events by name.",
+            ],
+          },
+        ],
+        button: "To the workbench",
+      },
+    ],
+  },
+  {
     // Optional accounts, as the owner asked: sign in with Google or an email and a password (account/session.js); every
     // one of a player's things synced across their devices, end-to-end encrypted (account/sync/); a leaderboard of turns
     // played, output tokens and imports of the scenarios a player posted, whose players open into public profiles with all

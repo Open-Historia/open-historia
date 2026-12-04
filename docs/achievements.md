@@ -9,6 +9,20 @@ Both are the same thing: an id, a title, a description, a category, an icon, a h
 
 Achievements make **no AI request**, never change the world, and are deterministic: the same world and the same changes always do the same thing.
 
+Since 2026-12-03 the program format is the **achievement kind of one shared language** that
+scripted events and mods speak too ([modding.md](modding.md)): its tables are in
+`src/runtime/language/vocabulary.js`, its checker in `language/check.js` (`validateProgram` is
+`checkProgram(raw, { kind: "achievement" })`, and an old program checks to exactly what it did, so
+saved progress and waiting scripts carry on). Every achievement can be edited as blocks **or as
+text** (`language/text.js`; the Workshop uses `Editor/language/ProgramEditor.jsx`), and written from
+the author's words with **Describe it** (`language/aiBuilder.js`: one request, at most one repair).
+A comment is a `note` statement (a grey block); a script's comment rides on its hat.
+
+A game using a **mod that changes the world** earns only its scenario's achievements: the mod's mark
+goes through the cheat mark's door (`cheatMark.js markAchievementsVoid("mod", { mod })`) into
+`world.globalAchievementsVoid` and the achievements file's `globalVoid`, and `session.js` runs the
+scenario's achievements alone from then on.
+
 ## Files
 
 | File | What it is |

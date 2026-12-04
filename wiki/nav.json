@@ -218,6 +218,13 @@
           "description": "How campaigns are stored, how to undo, how to clone, and how to move a game or scenario between machines."
         },
         {
+          "slug": "modding",
+          "file": "tools/modding.md",
+          "nav": "Modding",
+          "title": "Modding",
+          "description": "Mods for every game you start: their figures, AI rules, panels and programs, written as blocks or text, Describe it, and how they touch achievements and shared games."
+        },
+        {
           "slug": "editor",
           "file": "tools/editor.md",
           "nav": "The map editor",

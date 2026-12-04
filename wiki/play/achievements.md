@@ -54,6 +54,11 @@ before stays unlocked.
 **Shared games.** A shared (multiplayer) game earns no achievements at all, and the game menu does
 not offer them there.
 
+**Mods that change the world.** A game started with a [mod](/wiki/modding/) that changes the world
+(any of its programs changes figures, the map, wars, treaties, units or the history, or it adds AI
+rules) earns only its scenario's achievements, never the game's own, for good. A mod that only shows
+things leaves every achievement as it was.
+
 ## Making achievements for your scenario
 
 In the scenario editor, open the **Achievements** tab (under *Rules and AI*). For each achievement
@@ -74,6 +79,11 @@ together.
 
 For example: *when a war ends and we won → wait for a peace treaty within 30 days → keep 5 regions
 for 365 days → unlock*.
+
+Every rule can also be written as **text**: switch between **Blocks** and **Text** at any time, and
+nothing is lost, comments included. **Describe it** writes a rule from your words with one request
+to your own AI (two if the first answer needs fixing), and opens it as blocks for you to save or
+discard. The same language writes [mods](/wiki/modding/) and scripted events.
 
 Use **Test** to try a rule against your scenario before you share it. A rule that breaks the format
 or is too large is refused, with the reason, and never runs; players' games load the rest as usual.
