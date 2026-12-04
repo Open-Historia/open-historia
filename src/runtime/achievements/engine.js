@@ -31,6 +31,19 @@ const isRecord = (value) => Boolean(value) && typeof value === "object" && !Arra
 const clone = (value) => JSON.parse(JSON.stringify(value));
 
 export const STATE_VERSION = 1;
+// What one batch (one change of the world) may cost a scenario's programs, on
+// top of each run's own budget (LIMITS.steps): a sloppy program heard on every
+// figure of a busy turn would otherwise run thousands of times, on the page's
+// thread. Past its share, or past the pool all of a scenario's programs share,
+// a program hears nothing more in the batch (it is named in `overBudget`); the
+// game's own achievements are not held to it, so a scenario never starves
+// them. And what a batch may put on the screen.
+export const BATCH_LIMITS = Object.freeze({
+  scenarioSteps: 250000,
+  achievementSteps: 25000,
+  toastsPerAchievement: 3,
+  toasts: 6,
+});
 // Triggers a batch may add (achievement_unlocked, date_reached) on top of what it was given.
 const MAX_ADDED_TRIGGERS = 256;
 
@@ -257,14 +270,45 @@ export const createAchievementEngine = ({ entries = [], state = null, profile, o
           putVar(name, items);
         },
         clearSet: (name) => putVar(name, []),
-        toast: (text) => result.toasts.push({ key, text }),
+        toast: (text) => {
+          if (result.toasts.length >= BATCH_LIMITS.toasts) return;
+          if (result.toasts.filter((item) => item.key === key).length >= BATCH_LIMITS.toastsPerAchievement) return;
+          result.toasts.push({ key, text });
+        },
       },
     };
+  };
+
+  // What this batch has cost the scenario's programs (BATCH_LIMITS).
+  let batch = { pool: 0, used: new Map(), stopped: new Set() };
+  const held = (key) => !key.startsWith("global:");
+  const tallyOf = (key) => {
+    if (!batch.used.has(key)) batch.used.set(key, { steps: 0 });
+    return batch.used.get(key);
+  };
+  // Whether a program has spent its part of the batch; said once in `overBudget`.
+  const spent = (entry, result) => {
+    if (!held(entry.key)) return false;
+    if (batch.stopped.has(entry.key)) return true;
+    if (tallyOf(entry.key).steps < BATCH_LIMITS.achievementSteps && batch.pool < BATCH_LIMITS.scenarioSteps) return false;
+    batch.stopped.add(entry.key);
+    if (!result.overBudget.includes(entry.key)) result.overBudget.push(entry.key);
+    return true;
   };
 
   // The env a value is read in, for one achievement and one thread.
   const envFor = (entry, context, payload, result) => {
     const own = effectsFor(entry, result);
+    const perRun = stepBudget();
+    let spend = perRun;
+    if (held(entry.key)) {
+      const tally = tallyOf(entry.key);
+      spend = () => {
+        perRun();
+        tally.steps += 1;
+        batch.pool += 1;
+      };
+    }
     return {
       env: {
         payload: payload ?? {},
@@ -273,7 +317,7 @@ export const createAchievementEngine = ({ entries = [], state = null, profile, o
         reader: context.reader,
         vars: own.vars,
         progress: own.progress,
-        spend: stepBudget(),
+        spend,
       },
       effects: own.effects,
     };
@@ -289,7 +333,7 @@ export const createAchievementEngine = ({ entries = [], state = null, profile, o
       after = runThread(entry.def.program, thread, env, effects);
     } catch (error) {
       if (!(error instanceof StepBudgetError)) throw error;
-      result.overBudget.push(entry.key);
+      if (!result.overBudget.includes(entry.key)) result.overBudget.push(entry.key);
       after = null;
     }
     result.changed = true;
@@ -322,7 +366,7 @@ export const createAchievementEngine = ({ entries = [], state = null, profile, o
   const fire = (event, context, result) => {
     for (const { key, script } of [...(waiting.get(event.type)?.values() ?? [])]) {
       const entry = byKey.get(key);
-      if (!entry || !live(entry)) continue;
+      if (!entry || !live(entry) || spent(entry, result)) continue;
       const programState = current.programs[entry.key];
       {
         const thread = programState.threads[script];
@@ -350,7 +394,7 @@ export const createAchievementEngine = ({ entries = [], state = null, profile, o
     for (const { key, scriptIndex } of hatIndex.get(event.type) ?? []) {
       if (only && !only.has(key)) continue;
       const entry = byKey.get(key);
-      if (!entry || !live(entry)) continue;
+      if (!entry || !live(entry) || spent(entry, result)) continue;
       const programState = current.programs[key];
       if (programState.threads[scriptIndex]) continue;
       const script = entry.def.program.scripts[scriptIndex];
@@ -391,6 +435,7 @@ export const createAchievementEngine = ({ entries = [], state = null, profile, o
     process(triggers, context) {
       const result = { unlocked: [], toasts: [], overBudget: [], changed: false };
       elsewhere = new Map();
+      batch = { pool: 0, used: new Map(), stopped: new Set() };
       indexWaiting();
       const queue = [...(Array.isArray(triggers) ? triggers : [])];
       let added = 0;
@@ -425,7 +470,7 @@ export const createAchievementEngine = ({ entries = [], state = null, profile, o
         if (!live(entry)) continue;
         const programState = current.programs[entry.key];
         for (const thread of Object.values(programState.threads)) {
-          if (!thread.wait || programState.done) continue;
+          if (!thread.wait || programState.done || spent(entry, result)) continue;
           const { env } = envFor(entry, context, thread.payload, result);
           let outcome = "wait";
           const sinceBefore = thread.wait.since;

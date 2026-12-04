@@ -606,3 +606,39 @@ test("M4: a profile variable named toString starts from its declared value", () 
   assert.deepEqual(profile.getVar("global:names", "constructor"), ["x"]);
   assert.deepEqual(keys(createAchievementEngine({ entries: [entry("names", raw)], profile }).process([turn("1900-02-01", "1900-03-01")], contextOf(profile, "1900-03-01"))), ["global:names"]);
 });
+
+// Review 2026-12-03, I4: a scenario's programs are held to a budget per
+// batch, not only per run, so a busy turn cannot freeze the game; the game's
+// own achievements are never starved by them. M5: and their toasts are capped.
+const statChanged = (index) => ({ type: "stat_changed", payload: { country: "France", stat: `custom${index}`, before: 0, after: 1, delta: 1, isPlayer: true } });
+
+test("I4: a scenario's sloppy programs stop at the batch's budget; the game's own still run", () => {
+  const profile = makeProfile();
+  const sloppy = program({ variables: [declare("n")] }, ...Array.from({ length: 16 }, () => on("stat_changed", repeat(1600, [changeVar("n")]))));
+  const scenarioEntries = Array.from({ length: 10 }, (_, index) => {
+    const checked = validateProgram(sloppy);
+    assert.ok(checked.ok, JSON.stringify(checked.problems));
+    return { key: `scenario:hub:sloppy-${index}`, def: { id: `sloppy-${index}`, title: "Sloppy", program: checked.program } };
+  });
+  const own = entry("own", program({ variables: [declare("seen")] }, on("stat_changed", changeVar("seen"), { op: "if", cond: ge(variable("seen"), 100), then: [unlock()], else: [] })));
+  const engine = createAchievementEngine({ entries: [...scenarioEntries, own], profile });
+  const started = Date.now();
+  const result = engine.process(Array.from({ length: 100 }, (_, index) => statChanged(index)), contextOf(profile));
+  const took = Date.now() - started;
+  assert.ok(took < 1500, `the batch took ${took} ms`);
+  assert.equal(result.overBudget.length, 10, "every sloppy program is reported once");
+  assert.deepEqual(keys(result), ["global:own"], "the game's own heard every trigger");
+});
+
+test("M5: a batch shows at most 3 toasts of one achievement and 6 in all", () => {
+  const profile = makeProfile();
+  const chatty = (index) => {
+    const checked = validateProgram(program(on("stat_changed", toast("Again!"))));
+    return { key: `scenario:hub:chatty-${index}`, def: { id: `chatty-${index}`, title: "Chatty", program: checked.program } };
+  };
+  const alone = createAchievementEngine({ entries: [chatty(0)], profile }).process(Array.from({ length: 50 }, (_, index) => statChanged(index)), contextOf(profile));
+  assert.equal(alone.toasts.length, 3);
+  const engine = createAchievementEngine({ entries: [chatty(1), chatty(2), chatty(3), chatty(4)], profile });
+  const result = engine.process(Array.from({ length: 50 }, (_, index) => statChanged(index)), contextOf(profile));
+  assert.equal(result.toasts.length, 6);
+});
